@@ -694,7 +694,15 @@ fn type_definition_on_a_type_token_is_its_own_decl() {
 
 #[test]
 fn misses_stay_misses() {
-    let mut s = S::boot();
+    // the store mirror rides the session, so the prelude jump below
+    // answers (no env = no vouch = the target drops)
+    let mut io = MemIo::default();
+    io.put(
+        ".rut/core/core.d.rut",
+        include_str!("../../../rut/core/src/core.d.rut"),
+    );
+    let io = std::rc::Rc::new(io);
+    let mut s = S::with_io(&io);
     // keywords and unknown names are empty; a PRIMITIVE's name has a
     // decl to jump to since the numerics re-spell (the widths declare
     // on their own bodies) — pinned below, not here
@@ -702,11 +710,11 @@ fn misses_stay_misses() {
     let hits = s.def_at("file:///t/main.rut", src, "fn", 1);
     assert!(hits.is_empty(), "{hits:?}");
     // `i32` names the integer primitive's own body now — the jump
-    // lands on the declaring row in the prelude
+    // lands on the declaring row in the vouched mirror
     let src = "entry fn main() -> nil {\n    let x = i32::max(1);\n}\n";
     let hits = s.def_at("file:///t/main.rut", src, "i32::max", 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "rut/core/src/core.d.rut");
+    assert_eq!(hits[0]["uri"], ".rut/core/core.d.rut");
     const CORE: &str = include_str!("../../../rut/core/src/core.d.rut");
     let real = CORE.replace("\r\n", "\n");
     let want = byte_of(&real, "prelude builtin primitive i32 {", 1)

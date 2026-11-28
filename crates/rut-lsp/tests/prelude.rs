@@ -1,14 +1,27 @@
 //! The prelude's gate — `core`, the ONE ambient index, driven through
 //! the envelopes (the prelude mounts at boot; the door never names
 //! it): the ambient pair completes plain everywhere, the `pub builtin`
-//! names ride the import gate, F12 lands on the TRUE repo-relative
-//! source path, and a host mod-tree dep mounts through the dep walk
-//! exactly as the store lays it.
+//! names ride the import gate, F12 lands on the vouched store mirror
+//! (`.rut/core/core.d.rut` — the copy `rut install` writes), and a
+//! host mod-tree dep mounts through the dep walk exactly as the store
+//! lays it.
 
 mod common;
 
 use common::*;
 use std::rc::Rc;
+
+/// the store mirror, laid in the env exactly as `rut install` writes
+/// it: `.rut/core/core.d.rut` carrying the repo bytes — the shape the
+/// locate pins here ride (a jump answers only through a vouched
+/// mirror)
+fn mirrored() -> (S, Rc<MemIo>) {
+    const CORE: &str = include_str!("../../../rut/core/src/core.d.rut");
+    let mut io = MemIo::default();
+    io.put(".rut/core/core.d.rut", CORE);
+    let io = Rc::new(io);
+    (S::with_io(&io), io)
+}
 
 #[test]
 fn the_prelude_rides_every_chain_as_core() {
@@ -69,15 +82,17 @@ fn the_ambient_pair_completes_plain_and_the_gated_names_wait_for_use() {
 }
 
 #[test]
-fn definition_on_a_core_name_jumps_to_the_true_source_path() {
-    // the prelude's definition target is the TRUE repo-relative path
-    // (the extension resolves it against the workspace), never a label
-    let mut s = S::boot();
+fn definition_on_a_core_name_jumps_to_the_vouched_store_mirror() {
+    // the prelude's definition target is the STORE MIRROR —
+    // `.rut/core/core.d.rut`, the copy `rut install` writes (every
+    // host anchors it at the real rut home) — and it answers only when
+    // the copy byte-equals the embedded prelude, never a label
     const CORE: &str = include_str!("../../../rut/core/src/core.d.rut");
+    let (mut s, _io) = mirrored();
     let src = "entry fn main() -> nil {\n    let b = StackTrace();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "StackTrace()", 1, 0);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "rut/core/src/core.d.rut");
+    assert_eq!(hits[0]["uri"], ".rut/core/core.d.rut");
     // the range is the declaring row in the REAL source
     let real = CORE.replace("\r\n", "\n");
     let want = byte_of(&real, "StackTrace", 2);
@@ -86,6 +101,39 @@ fn definition_on_a_core_name_jumps_to_the_true_source_path() {
         (want as usize, want as usize + 10),
         "{hits:?}"
     );
+}
+
+#[test]
+fn a_drifted_mirror_drops_the_jump() {
+    // the vouch is the law: a store copy that does not byte-equal the
+    // embedded prelude never serves the jump — a wrong jump is worse
+    // than none
+    let mut io = MemIo::default();
+    io.put(".rut/core/core.d.rut", "// a version-skewed copy\n");
+    let io = Rc::new(io);
+    let mut s = S::with_io(&io);
+    let src = "entry fn main() -> nil {\n    let b = StackTrace();\n}\n";
+    let hits = s.def_in("file:///t/main.rut", src, "StackTrace()", 1, 0);
+    assert!(
+        hits.is_empty(),
+        "a drifted mirror drops the target: {hits:?}"
+    );
+    // the drop rides the hint lane — once per document, naming the fix
+    let notes = io.notes.borrow();
+    assert!(
+        notes.iter().any(|n| n.contains("rut install")),
+        "the dropped answer names `rut install`: {notes:?}"
+    );
+}
+
+#[test]
+fn without_an_env_the_prelude_jump_drops() {
+    // no env = no mirror to vouch — the target drops (the same honesty
+    // as a drifted copy; the prelude's door never guesses)
+    let mut s = S::boot();
+    let src = "entry fn main() -> nil {\n    let b = StackTrace();\n}\n";
+    let hits = s.def_in("file:///t/main.rut", src, "StackTrace()", 1, 0);
+    assert!(hits.is_empty(), "no env, no vouch, no jump: {hits:?}");
 }
 
 #[test]
@@ -106,8 +154,8 @@ fn a_primitive_member_answers_every_door() {
     // numeric methods declare on their OWN primitive bodies, so the
     // ordinary doors answer for `x.wrapping_add` — hover renders the
     // row (verbatim from the prelude doc), completion offers the
-    // members, F12 jumps to the declaring row in `core.d.rut`
-    let mut s = S::boot();
+    // members, F12 jumps to the declaring row in the vouched mirror
+    let (mut s, _io) = mirrored();
     const CORE: &str = include_str!("../../../rut/core/src/core.d.rut");
 
     // hover renders the row
@@ -132,7 +180,7 @@ fn a_primitive_member_answers_every_door() {
     let src = "entry fn main() -> nil {\n    const x: i32 = 1;\n    x.wrapping_add(2);\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, ".wrapping_add", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "rut/core/src/core.d.rut");
+    assert_eq!(hits[0]["uri"], ".rut/core/core.d.rut");
     // the range is the member's name in the REAL source (i32's block:
     // the third `wrapping_add` spelling)
     let real = CORE.replace("\r\n", "\n");
@@ -154,7 +202,7 @@ fn a_primitive_member_answers_every_door() {
 /// cross-package — can never return.
 #[test]
 fn a_builtin_class_member_answers_every_door_from_a_user_file() {
-    let mut s = S::boot();
+    let (mut s, _io) = mirrored();
     const CORE: &str = include_str!("../../../rut/core/src/core.d.rut");
 
     // hover renders the member row
@@ -176,7 +224,7 @@ fn a_builtin_class_member_answers_every_door_from_a_user_file() {
     let src = "entry fn main() -> nil {\n    let t = StackTrace();\n    t.len();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, ".len", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "rut/core/src/core.d.rut");
+    assert_eq!(hits[0]["uri"], ".rut/core/core.d.rut");
     let real = CORE.replace("\r\n", "\n");
     let want = byte_of(&real, "fn len", 1) + "fn ".len() as u32;
     assert_eq!(
@@ -190,7 +238,7 @@ fn a_builtin_class_member_answers_every_door_from_a_user_file() {
     // member's DECLARED type)
     let hits = s.typedef_in("file:///t/main.rut", src, ".len", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "rut/core/src/core.d.rut");
+    assert_eq!(hits[0]["uri"], ".rut/core/core.d.rut");
     let want = byte_of(&real, "prelude builtin primitive i32 {", 1)
         + "prelude builtin primitive ".len() as u32;
     assert_eq!(

@@ -20,12 +20,11 @@ import type {
 
 // a definition target -> a vscode Location. A target with a scheme
 // parses as-is; a walk origin (the crate's `/`-joined rooted string —
-// absolute, or the global store's `.rut/deps/…` spelling) resolves
+// absolute, or the global store's `.rut/…` spelling) resolves
 // through the same env path law (`..` collapses, the store anchors at
-// the real `$RUT_HOME`); a repo-relative path (the core prelude's
-// true source, e.g. `rut/core/src/core.d.rut`) resolves
-// against the workspace folders — a workspace that is the rut repo
-// gets a real jump into the stdlib. Nowhere to resolve: dropped
+// the real `$RUT_HOME`) — the prelude's jump target is the store
+// mirror (`.rut/core/core.d.rut`, the copy `rut install` writes), so
+// the same anchoring serves it. Nowhere to resolve: dropped
 // (never a wrong jump). A FULLY dropped answer — the wasm resolved
 // the symbol but every target is unopenable (a url dep the store
 // never served, mostly) — hints once per document instead of a silent
@@ -60,18 +59,12 @@ export function toTargetUri(raw: string): vscode.Uri | undefined {
         return vscode.Uri.parse(raw);
     }
     // the walk's rooted origins: the crate joins with `/` and never
-    // normalizes, and its global-store spelling is relative — the env
+    // normalizes, and its store spellings are relative — the env
     // path law maps both onto a real path (never a wrong jump: the
     // file must exist)
     const rooted = resolveHostPath(raw);
     if (path.isAbsolute(rooted) && fs.existsSync(rooted)) {
         return vscode.Uri.file(rooted);
-    }
-    for (const folder of vscode.workspace.workspaceFolders ?? []) {
-        const p = path.join(folder.uri.fsPath, raw);
-        if (fs.existsSync(p)) {
-            return vscode.Uri.file(p);
-        }
     }
     return undefined;
 }

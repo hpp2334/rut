@@ -292,10 +292,11 @@ impl Lsp {
 
     /// definitions at an LSP position — the doc index first, then the
     /// prelude + workspace; `null` when the doc is unknown, `[]` when nothing
-    /// resolves. Targets carry the doc URI, a workspace origin, or the prelude's
-    /// true `rut/...` source path (relative — the extension
-    /// resolves it against the workspace). The doc's file-module context
-    /// is its own world entry's stamp — the mod-edge
+    /// resolves. Targets carry the doc URI, a workspace origin, or the
+    /// prelude's store-mirror spelling (`.rut/core/core.d.rut`, relative —
+    /// the host anchors it at the real rut home, and the copy must
+    /// byte-match the embedded prelude or the row drops). The doc's
+    /// file-module context is its own world entry's stamp — the mod-edge
     /// clicks and the own-package use lanes key on it.
     pub async fn definition(&self, uri: String, line: u32, ch: u32) -> String {
         self.text(|tx| {

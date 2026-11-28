@@ -4,7 +4,7 @@
 //! ledger the walk travels with.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rut_driver::{sha256_hex, LockFile, LockRow};
 
@@ -179,6 +179,37 @@ pub(crate) fn install(args: &InstallArgs) {
         install_plain(p);
     }
     cleanup_legacy_unpack(p);
+    write_core_mirror();
+}
+
+/// The prelude store mirror — `$RUT_HOME/core/core.d.rut`, written
+/// from rut-driver's ONE canonical embed ([`rut_driver::CORE_DECL`])
+/// on EVERY install (`--locked` included), the store-relative tail
+/// ([`rut_driver::CORE_MIRROR`]) joined under the rut home. This is
+/// the copy the editor's locate doors jump into the stdlib through —
+/// spelled `.rut/core/core.d.rut` so every host anchors it at the
+/// real home — and they serve it only while it byte-equals the embed,
+/// so a version-skewed store copy heals HERE, on the next install.
+/// Atomic tmp+rename (the lock-write style): the mirror lands whole
+/// or not at all.
+fn write_core_mirror() {
+    let path = PathBuf::from(rut_driver::rut_home()).join(rut_driver::CORE_MIRROR);
+    if let Some(dir) = path.parent() {
+        if let Err(e) = std::fs::create_dir_all(dir) {
+            eprintln!("install: cannot create {}: {e}", dir.display());
+            std::process::exit(2);
+        }
+    }
+    let tmp = path.with_file_name(format!(".core.d.rut.tmp.{}", std::process::id()));
+    if let Err(e) = std::fs::write(&tmp, rut_driver::CORE_DECL) {
+        eprintln!("install: cannot write {}: {e}", tmp.display());
+        std::process::exit(2);
+    }
+    if let Err(e) = std::fs::rename(&tmp, &path) {
+        let _ = std::fs::remove_file(&tmp);
+        eprintln!("install: cannot write {}: {e}", path.display());
+        std::process::exit(2);
+    }
 }
 
 /// The legacy unpack area's cleanup, after a successful install pass:

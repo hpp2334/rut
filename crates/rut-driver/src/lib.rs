@@ -56,5 +56,6 @@ pub use session::HostRow;
 pub use store::{
     deps_dir, install_lock_path, parse_store_meta, run_cache_path, rut_home, store_artifact_name,
     store_dir, store_dir_keyed, store_format, store_meta_json, StoreMeta, StoreMetaError,
-    ARTIFACT_STEM, DEPS_DIR, LOCKS_DIR, META_NAME, RUN_DIR, STORE_META_FORMAT_VERSION, UNPACK_DIR,
+    ARTIFACT_STEM, CORE_DECL, CORE_MIRROR, DEPS_DIR, LOCKS_DIR, META_NAME, RUN_DIR,
+    STORE_META_FORMAT_VERSION, UNPACK_DIR,
 };

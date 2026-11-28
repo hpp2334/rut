@@ -580,7 +580,7 @@ msgid "// 1. compile the module — the core prelude auto-rides\n"
 msgstr ""
 
 #: src/quick-start/installation.md:88 src/core-concepts/host-boundary.md:33
-#: src/reference/embedding.md:95 src/reference/host-fns.md:185
+#: src/reference/embedding.md:95 src/reference/host-fns.md:189
 msgid "\"app\""
 msgstr "\"app\""
 
@@ -857,7 +857,7 @@ msgstr "格式化"
 msgid "The formatter is the style — there is no configuration:"
 msgstr "格式化器就是风格——没有任何配置："
 
-#: src/quick-start/first-program.md:154 src/reference/cli.md:286
+#: src/quick-start/first-program.md:154 src/reference/cli.md:292
 msgid "# rewrite in place\n"
 msgstr "# rewrite in place\n"
 
@@ -998,7 +998,7 @@ msgid "Types"
 msgstr "类型"
 
 #: src/tutorial/values-and-variables.md:13 src/reference/primitive-types.md:7
-#: src/reference/native-containers.md:115 src/reference/cli.md:404
+#: src/reference/native-containers.md:115 src/reference/cli.md:410
 msgid "Notes"
 msgstr "说明"
 
@@ -1422,7 +1422,7 @@ msgstr "这个二元组也是 rut 标准的错误通道——接下来的章节�
 #: src/tutorial/values-and-variables.md:308 src/tutorial/control-flow.md:400
 #: src/tutorial/functions.md:242 src/tutorial/types.md:287
 #: src/tutorial/interfaces.md:400 src/tutorial/errors.md:238
-#: src/tutorial/modules.md:300 src/tutorial/async.md:196
+#: src/tutorial/modules.md:300 src/tutorial/async.md:206
 #: src/tutorial/stdlib.md:409
 msgid "Put it together"
 msgstr "综合运用"
@@ -3406,7 +3406,7 @@ msgstr "形式"
 #: src/reference/async.md:199 src/reference/host-futures.md:34
 #: src/reference/embedding.md:375 src/reference/embedding.md:393
 #: src/reference/embedding.md:422 src/reference/value-boundary.md:97
-#: src/reference/host-fns.md:313 src/reference/native-containers.md:103
+#: src/reference/host-fns.md:317 src/reference/native-containers.md:103
 #: src/reference/templates.md:39
 msgid "Meaning"
 msgstr "含义"
@@ -3784,26 +3784,21 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/async.md:113
+#: src/tutorial/async.md:117
 msgid "The shape, step by step:"
 msgstr "这个形状，一步一步："
 
-#: src/tutorial/async.md:115
+#: src/tutorial/async.md:119
 msgid "`client.get(url)` (or `request()`, `post`, `put`, `patch`, `del`) hands back a `RequestBuilder`; `.method(..)`, `.url(..)`, `.header(k, v)` (repeatable), `.body(bytes)` chain on it."
 msgstr "`client.get(url)`（或 `request()`、`post`、`put`、`patch`、`del`）交还一个 `RequestBuilder`；`.method(..)`、`.url(..)`、`.header(k, v)`（可重复）、`.body(bytes)` 在它上面链式调用。"
 
-#: src/tutorial/async.md:118
+#: src/tutorial/async.md:122
 msgid "`.build()` freezes a re-sendable `Request`."
 msgstr "`.build()` 冻结出一个可重发的 `Request`。"
 
 #: src/tutorial/async.md:123
-msgid ""
-"**`.send()` is the async point.** It answers the **answer channel** — "
-"`(resp, err)`, exactly one side nil, always — and resolves at _headers_: the "
-"wire body is still unread."
-msgstr ""
-"**`.send()` 是异步点。**它应答**应答通道**——`(resp, err)`，恰好一侧为 nil，始终"
-"如此——并在_响应头_处解析：线上响应体仍未读取。"
+msgid "**`.send()` is the async point.** It answers the **answer channel** — `(resp, err)`, exactly one side nil, always — and resolves at _headers_: the wire body is still unread."
+msgstr "**`.send()` 是异步点。**它应答**应答通道**——`(resp, err)`，恰好一侧为 nil，始终如此——并在_响应头_处解析：线上响应体仍未读取。"
 
 #: src/tutorial/async.md:126
 msgid "From the response side, take one of two readbacks:"
@@ -3814,42 +3809,22 @@ msgid "`await resp!.body()` — drain the remaining body in one future;"
 msgstr "`await resp!.body()`——在一个 future 里排干其余响应体；"
 
 #: src/tutorial/async.md:128
-msgid ""
-"`resp!.byte_stream()` then `await stream::next()` — one chunk per future, "
-"`nil` at end-of-stream, for bounded-memory downloads."
-msgstr ""
-"`resp!.byte_stream()` 然后 `await stream::next()`——每次 future 一个数据块，流"
-"结束处为 `nil`，服务于有界内存的下载。"
+msgid "`resp!.byte_stream()` then `await stream::next()` — one chunk per future, `nil` at end-of-stream, for bounded-memory downloads."
+msgstr "`resp!.byte_stream()` 然后 `await stream::next()`——每次 future 一个数据块，流结束处为 `nil`，服务于有界内存的下载。"
 
 #: src/tutorial/async.md:131
-msgid ""
-"Errors come back as data, not traps — on the **answer channel**: success is "
-"`(Response, nil)`, and every status a program observes is real — 4xx and 5xx "
-"included (`resp.ok()` is the 2xx test); a transport failure is `(nil, "
-"SendError)` and `err.reason` carries the text. The channel's invariant (err "
-"nil ⇒ resp real) is the program's knowledge: each use of a nil side spells "
-"the assert — an un-marked use does not compile, and a marked use on nil "
-"traps `NilDeref` at the `!`. A mid-read wire death stays data — `nil` from "
-"`next()` with the reason in `stream.error()`."
-msgstr ""
-"错误以数据的形式回来，而不是陷阱——走**应答通道**：成功是 `(Response, nil)`，程序"
-"观察到的每个状态都是真实的——包括 4xx 和 5xx（`resp.ok()` 是 2xx 测试）；传输失败"
-"是 `(nil, SendError)`，`err.reason` 携带原因文本。通道的不变式（err 为 nil ⇒ "
-"resp 真实）是程序的知识：对 nil 侧的每次使用都拼写出断言——不带标记的使用无法编"
-"译，而对 nil 的带标记使用会在 `!` 自己的位置触发 `NilDeref` 陷阱。读取中途的线路"
-"断开仍是数据——`next()` 返回 `nil`，原因在 `stream.error()` 里。"
+msgid "Errors come back as data, not traps — on the **answer channel**: success is `(Response, nil)`, and every status a program observes is real — 4xx and 5xx included (`resp.ok()` is the 2xx test); a transport failure is `(nil, SendError)` and `err.reason` carries the text. The channel's invariant (err nil ⇒ resp real) is the program's knowledge: each use of a nil side spells the assert — an un-marked use does not compile, and a marked use on nil traps `NilDeref` at the `!`. A mid-read wire death stays data — `nil` from `next()` with the reason in `stream.error()`."
+msgstr "错误以数据的形式回来，而不是陷阱——走**应答通道**：成功是 `(Response, nil)`，程序观察到的每个状态都是真实的——包括 4xx 和 5xx（`resp.ok()` 是 2xx 测试）；传输失败是 `(nil, SendError)`，`err.reason` 携带原因文本。通道的不变式（err 为 nil ⇒ resp 真实）是程序的知识：对 nil 侧的每次使用都拼写出断言——不带标记的使用无法编译，而对 nil 的带标记使用会在 `!` 自己的位置触发 `NilDeref` 陷阱。读取中途的线路断开仍是数据——`next()` 返回 `nil`，原因在 `stream.error()` 里。"
 
-#: src/tutorial/async.md:132
+#: src/tutorial/async.md:141
 msgid "A complete request handler from the repository's GitHub-viewer example — send, then drain:"
 msgstr "来自仓库 GitHub-viewer 示例的一个完整请求处理函数——先 send，再排干："
 
 #: src/tutorial/async.md:144
 msgid ""
 "```rut\n"
-"async fn do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i32 "
-"{\n"
-"    let url = "
-"f\"https://data.jsdelivr.com/v1/packages/gh/{owner}/{repo}@{rf}\";\n"
+"async fn do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i32 {\n"
+"    let url = f\"https://data.jsdelivr.com/v1/packages/gh/{owner}/{repo}@{rf}\";\n"
 "    let (resp, err) = await client.get(url).build().send();\n"
 "    if (err != nil) {\n"
 "        let why: str = err!.reason;\n"
@@ -3872,7 +3847,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/async.md:159
+#: src/tutorial/async.md:168
 msgid "The stream lane walks chunks — send, then loop:"
 msgstr "流路径逐块行走——先 send，再循环："
 
@@ -3880,8 +3855,7 @@ msgstr "流路径逐块行走——先 send，再循环："
 msgid ""
 "```rut\n"
 "let (resp, err) = await client.get(url).build().send();\n"
-"if (err != nil) { return 1; }        // the transport failure — held, "
-"answered\n"
+"if (err != nil) { return 1; }        // the transport failure — held, answered\n"
 "let stream = resp!.byte_stream();\n"
 "while (true) {\n"
 "    let c = await stream.next();\n"
@@ -3896,23 +3870,23 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/async.md:176
+#: src/tutorial/async.md:186
 msgid "Racing futures and the join tier"
 msgstr "竞速 future 与 join 层级"
 
-#: src/tutorial/async.md:178
+#: src/tutorial/async.md:188
 msgid "`select2(a, b)` races two futures and answers the first-ready side as an `Either2` (`is_a()`/`a_value()` or `is_b()`/`b_value()`); the losers are cancelled, their drop paths running at their next checkpoint. `select_all(futs)` extends the race to a cohort, answering `(i, v)`. Joining a launched future's value (`await handle`) is still spelled in the grammar but rejected in this build — the compiler gates it with ``cannot `await` a LaunchedFutureHandle — the receipt is not a Future and cannot be re-launched``. See [launched futures](../reference/launched-futures.md) for the race and completer surfaces."
 msgstr "`select2(a, b)` 对两个 future 竞速，以 `Either2` 应答先就绪的一侧（`is_a()`/`a_value()` 或 `is_b()`/`b_value()`）；落败者会被取消，各自的 drop 路径在下一个检查点运行。`select_all(futs)` 把竞速扩展到一整组，应答 `(i, v)`。连接已启动 future 的值（`await handle`）仍在语法里拼写，但本构建会拒绝——编译器以 ``cannot `await` a LaunchedFutureHandle — the receipt is not a Future and cannot be re-launched`` 设门。竞速与 completer 表面见[已启动的 future](../reference/launched-futures.md)。"
 
-#: src/tutorial/async.md:189
+#: src/tutorial/async.md:199
 msgid "Parallelism"
 msgstr "并行"
 
-#: src/tutorial/async.md:191
+#: src/tutorial/async.md:201
 msgid "The language has none: a VM is single-threaded by construction (`!Send`, one heap — [the VM](../core-concepts/the-vm.md)); async is the whole concurrency story. A host that wants parallelism runs separate VMs — rut defines no surface for sharing between them."
 msgstr "语言层面没有并行：VM 在构造上就是单线程的（`!Send`，一套堆——[VM](../core-concepts/the-vm.md)）；异步就是全部的并发故事。想要并行的宿主运行多个独立的 VM——rut 不为它们之间的共享定义任何表面。"
 
-#: src/tutorial/async.md:198
+#: src/tutorial/async.md:208
 msgid ""
 "```rut\n"
 "use futures::{ launch_future, sleep };\n"
@@ -3935,7 +3909,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/async.md:225
+#: src/tutorial/async.md:235
 msgid "Next: [the standard library](stdlib.md)."
 msgstr "下一章：[标准库](stdlib.md)。"
 
@@ -6359,7 +6333,7 @@ msgstr "运行在显式预算下执行——燃料与堆限额——所以失控
 #: src/examples/00-todolist.md:188 src/examples/01-sort.md:208
 #: src/examples/02-digest.md:199 src/examples/03-plugin.md:216
 #: src/examples/04-custom-async.md:127 src/examples/05-todolist-web.md:245
-#: src/examples/06-github-viewer-cli.md:228
+#: src/examples/06-github-viewer-cli.md:233
 #: src/examples/playground-corpus.md:188
 msgid "Takeaways"
 msgstr "要点"
@@ -6989,12 +6963,12 @@ msgid "The host binds the two `server` rows over its bus. The `emit` body is the
 msgstr "宿主把 `server` 的两行绑定到自己的总线上。`emit` 的函数体是有趣的那个——当正在发事件的处理器还停在操作中途时，它发起一次**嵌套的** `vm.call(\"render_line\")` 来格式化线上的一行："
 
 #: src/examples/03-plugin.md:122 src/reference/embedding.md:85
-#: src/reference/host-fns.md:174
+#: src/reference/host-fns.md:178
 msgid "\"server\""
 msgstr ""
 
 #: src/examples/03-plugin.md:123 src/reference/embedding.md:86
-#: src/reference/host-fns.md:177
+#: src/reference/host-fns.md:181
 msgid "\"emit\""
 msgstr ""
 
@@ -7547,18 +7521,15 @@ msgstr ""
 #: src/examples/06-github-viewer-cli.md:94
 msgid ""
 "```rut\n"
-"async fn do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i32 "
-"{\n"
-"    let url = "
-"f\"https://data.jsdelivr.com/v1/packages/gh/{owner}/{repo}@{rf}\";\n"
+"async fn do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i32 {\n"
+"    let url = f\"https://data.jsdelivr.com/v1/packages/gh/{owner}/{repo}@{rf}\";\n"
 "    let (resp, err) = await client.get(url).build().send();\n"
 "    if (err != nil) {\n"
 "        let why: str = err!.reason;\n"
 "        eprint(f\"rgh: network error: {why}\");\n"
 "        return 1;\n"
 "    }\n"
-"    let err = map_response(resp!, \"no such repo or ref\", "
-"\"data.jsdelivr.com\");\n"
+"    let err = map_response(resp!, \"no such repo or ref\", \"data.jsdelivr.com\");\n"
 "    if (err != nil) {\n"
 "        let why: str = err!;\n"
 "        eprint(why);\n"
@@ -7569,36 +7540,18 @@ msgid ""
 msgstr ""
 
 #: src/examples/06-github-viewer-cli.md:112
-msgid ""
-"`list` is the **drain** lane: one `body()` await pulls the whole tree, and "
-"the JSON decode goes through the std `json` package's reader through this "
-"file's LOCAL shim `decode_root_bytes` — json's generic-fn bodies are "
-"owner-anchored, so the canonical entries could never be seeded for this "
-"pkg's types (the example's README discloses the gap and the shims) — with "
-"`decode` spelled on `Entry`'s own inherent impl in this file. The send "
-"answers the **answer channel** (`(resp, err)`, exactly one side nil): the "
-"transport case is the err side — `err.reason` carries the text — and never "
-"reaches the status mapping, which is one function over a real status: 404 "
-"names the host that was checked, 403 is the rate-limit note, anything else "
-"non-2xx is the bare status."
-msgstr ""
-"`list` 是**排干**路径：一个 `body()` await 拉取整棵树，JSON 解码经由本文件的本地垫"
-"片 `decode_root_bytes` 走 std `json` 包的 reader——json 的泛型函数体以拥有者为"
-"锚，因此这个包的类型永远无法被播种成规范条目（示例的 README 披露了这个缺口和垫"
-"片）——`decode` 拼写在 `Entry` 自身的固有 impl 上。send 应答**应答通道**（`(resp, "
-"err)`，恰好一侧为 nil）：传输情形就是 err 一侧——`err.reason` 携带原因文本——永远"
-"不会到达状态映射；状态映射是作用在真实状态上的一个函数：404 说出被检查的主机，403"
-" 是限流提示，其余非 2xx 就是裸状态。"
+msgid "`list` is the **drain** lane: one `body()` await pulls the whole tree, and the JSON decode goes through the std `json` package's reader through this file's LOCAL shim `decode_root_bytes` — json's generic-fn bodies are owner-anchored, so the canonical entries could never be seeded for this pkg's types (the example's README discloses the gap and the shims) — with `decode` spelled on `Entry`'s own inherent impl in this file. The send answers the **answer channel** (`(resp, err)`, exactly one side nil): the transport case is the err side — `err.reason` carries the text — and never reaches the status mapping, which is one function over a real status: 404 names the host that was checked, 403 is the rate-limit note, anything else non-2xx is the bare status."
+msgstr "`list` 是**排干**路径：一个 `body()` await 拉取整棵树，JSON 解码经由本文件的本地垫片 `decode_root_bytes` 走 std `json` 包的 reader——json 的泛型函数体以拥有者为锚，因此这个包的类型永远无法被播种成规范条目（示例的 README 披露了这个缺口和垫片）——`decode` 拼写在 `Entry` 自身的固有 impl 上。send 应答**应答通道**（`(resp, err)`，恰好一侧为 nil）：传输情形就是 err 一侧——`err.reason` 携带原因文本——永远不会到达状态映射；状态映射是作用在真实状态上的一个函数：404 说出被检查的主机，403 是限流提示，其余非 2xx 就是裸状态。"
 
-#: src/examples/06-github-viewer-cli.md:119
+#: src/examples/06-github-viewer-cli.md:125
 msgid "The download: true streaming, chunk by chunk"
 msgstr "下载：真正的流式，逐块进行"
 
-#: src/examples/06-github-viewer-cli.md:121
+#: src/examples/06-github-viewer-cli.md:127
 msgid "`download` walks a `ByteStream` — `next()` answers one chunk per await (nil = EOF-or-failed; the sticky `error()` names which), and each chunk lands through the **sync** `append_file` host row. The destination is truncated once first, so a stale file never leaks its tail into a fresh download:"
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:127
+#: src/examples/06-github-viewer-cli.md:133
 msgid ""
 "```rut\n"
 "    let stream = resp.byte_stream();\n"
@@ -7627,24 +7580,17 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:153
+#: src/examples/06-github-viewer-cli.md:159
 msgid "Bounded memory end to end, and every failure on the data path is a message plus an exit code — never a panic, never a trap. The lane's one-shot law is worth knowing: per response it is `body()` **xor** `byte_stream()`, and a late/second taker degrades (an empty drain, a dead reader) rather than trapping."
 msgstr "内存全程有界，数据路径上的每个失败都是一条消息加一个退出码——绝不是 panic，绝不是陷阱。这条链路的一次性法则值得知道：每个响应要么 `body()` 要么 `byte_stream()`，**二选一**；迟到者或第二名取用者会退化（空排空、失效 reader）而不是触发陷阱。"
 
-#: src/examples/06-github-viewer-cli.md:159
+#: src/examples/06-github-viewer-cli.md:165
 msgid "The readbacks, on the response handle"
 msgstr "读回，在响应句柄上"
 
 #: src/examples/06-github-viewer-cli.md:167
-msgid ""
-"The `Response` class wraps the host's opaque handle with sync readbacks — "
-"status, the 2xx test, and the sticky mid-read failure ([the std "
-"packages](../reference/stdlib.md)); the transport failure never gets here — "
-"`send()` answers it on the channel before a response exists:"
-msgstr ""
-"`Response` 类用同步读回包装宿主的 opaque 句柄——状态、2xx 测试，以及粘性的读取中"
-"途失败（[std 包](../reference/stdlib.md)）；传输失败永远不会到达这里——`send()` "
-"在响应存在之前就在通道上应答了它："
+msgid "The `Response` class wraps the host's opaque handle with sync readbacks — status, the 2xx test, and the sticky mid-read failure ([the std packages](../reference/stdlib.md)); the transport failure never gets here — `send()` answers it on the channel before a response exists:"
+msgstr "`Response` 类用同步读回包装宿主的 opaque 句柄——状态、2xx 测试，以及粘性的读取中途失败（[std 包](../reference/stdlib.md)）；传输失败永远不会到达这里——`send()` 在响应存在之前就在通道上应答了它："
 
 #: src/examples/06-github-viewer-cli.md:173
 msgid ""
@@ -7684,58 +7630,58 @@ msgstr ""
 "    pub fn read_error(self) -> ?str { return http_read_err(self.r); }\n"
 "```"
 
-#: src/examples/06-github-viewer-cli.md:186
+#: src/examples/06-github-viewer-cli.md:191
 msgid "The embedder's offer list"
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:188
+#: src/examples/06-github-viewer-cli.md:193
 msgid "`src/main.rs` shows the whole program closure in one chain — the walk feeds the run, the async pair and `calc` offer beside it, and the host bodies install through `world::host_pkgs(..)` — the example's ONE world (`src/world.rs`), the same home the offline suite and the live smoke read; `pkg(hp)` coerces:"
 msgstr "`src/main.rs` 把整个程序闭包放进一条链 —— 遍历喂给运行，async 对与 `calc` 在旁 offer，宿主函数体经 `world::host_pkgs(..)` 安装——示例的唯一世界（`src/world.rs`），离线套件与 live smoke 读的是同一个家；`pkg(hp)` 自动转换："
 
-#: src/examples/06-github-viewer-cli.md:196
+#: src/examples/06-github-viewer-cli.md:201
 msgid "\"rgh_host\""
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:196
+#: src/examples/06-github-viewer-cli.md:201
 msgid "// example-local rows\n"
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:200
+#: src/examples/06-github-viewer-cli.md:205
 msgid "\"calc_host\""
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:202
+#: src/examples/06-github-viewer-cli.md:207
 msgid ""
 "// the ONE world's body installs (src/world.rs): math, nmap, strbuild\n"
 "// (json's writer rides it), async_host — and the http lane the binary\n"
 "// names itself (the real reqwest side)\n"
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:212
+#: src/examples/06-github-viewer-cli.md:217
 msgid "The walk pulls json's own `deps` along — `strbuild`, `pouch`, `nmapset` — so the whole serde surface, wrapper families included, is in the closure ([Dependency kinds](../reference/dependency-kinds.md)); the `strbuild_host` rows the writer declares are bound in the same home (`strbuild::pkg()`). The HTTP bodies install through `http::pkg()` (the reqwest lane); the example's own rows are CLI I/O only — `out` (stdout), `eprint`, the file pair, and `exit` — declared in the example-local `rgh_host` decl package and verified against the bindings at boot ([Host fns and declaration files](../reference/host-fns.md)). One consequence: `rut run` cannot host rgh itself — its rows are example-local — but ordinary HTTP programs do run under `rut run`, which offers the std http pair by presence."
 msgstr "遍历会把 json 自己的 `deps` 一并拉进来——`strbuild`、`pouch`、`nmapset`——因此整个 serde表面（包装器家族含在内）都在闭包里（[Dependencykinds](../reference/dependency-kinds.md)）；写它所声明的 `strbuild_host` 行也在同一个家里绑定（`strbuild::pkg()`）。HTTP 请求体经`http::pkg()`（reqwest 车道）安装；本示例自己的行只有 CLII/O——`out`（stdout）、`eprint`、文件对与 `exit`——声明在示例本地的 `rgh_host` decl包里，并在启动时对照绑定校验（[Host fns and declarationfiles](../reference/host-fns.md)）。一个推论：`rut run` 无法自己承载rgh——它的行是示例本地的——但普通 HTTP 程序确实能在 `rut run` 下运行，它会提供 std http 这对包。"
 
-#: src/examples/06-github-viewer-cli.md:230
+#: src/examples/06-github-viewer-cli.md:235
 msgid "**An async rut program in production shape**: the brain awaits at the fetch sites only; the embedder launches, rides the engine's driving loop to idle, and exits with the brain's code."
 msgstr "**一个生产形态的异步 rut 程序**：大脑只在取数站点 await；嵌入方启动、骑引擎的驱动循环直至空闲，然后带着大脑的退出码退出。"
 
-#: src/examples/06-github-viewer-cli.md:233
+#: src/examples/06-github-viewer-cli.md:238
 msgid "**Headers-first send + one-shot body/stream** is the whole mental model of the std http lane — drain JSON in one await, stream files chunk by chunk."
 msgstr "**头部优先的发送 + 一次性 body/流**就是 std http 链路的全部心智模型：一次 await 排空 JSON，逐块流式下载文件。"
 
-#: src/examples/06-github-viewer-cli.md:236
+#: src/examples/06-github-viewer-cli.md:241
 msgid "**Failures are values end to end**: transport errors, 404s, wire deaths, and io errors all become messages plus exit codes."
 msgstr "**失败从头到尾都是值**：传输错误、404、线路死亡和 io 错误全部变成消息加退出码。"
 
-#: src/examples/06-github-viewer-cli.md:238
+#: src/examples/06-github-viewer-cli.md:243
 msgid "**The fixture lane is the test gate**: recorded replies keyed on method + URL, deterministic chunks on a virtual clock, zero network."
 msgstr "**夹具链路就是测试门禁**：按方法 + URL 为键的录制回应、虚拟时钟上确定性的数据块、零网络。"
 
-#: src/examples/06-github-viewer-cli.md:241
+#: src/examples/06-github-viewer-cli.md:246
 msgid "The closure is load-bearing here: json's `Vec<T>` serde wrappers are json's own source, compiled where json compiles — the container packages ride along as json's plain deps."
 msgstr "这里的闭包是承重的：json 的 `Vec<T>` serde 包装器是 json 自己的源码，在 json 编译之处编译——容器包作为json 的普通 deps 随行。"
 
-#: src/examples/06-github-viewer-cli.md:245
+#: src/examples/06-github-viewer-cli.md:250
 msgid "The lane's declarations live in the std tree; for the runner behind `rut run`, see [the rut CLI](../reference/cli.md)."
 msgstr "这条链路的声明住在 std 树里；`rut run` 背后的运行器，见[rut CLI](../reference/cli.md)。"
 
@@ -8205,7 +8151,7 @@ msgstr "关键字集合恰好为："
 msgid "`fn`"
 msgstr "`fn`"
 
-#: src/reference/lexical-structure.md:43 src/reference/host-fns.md:154
+#: src/reference/lexical-structure.md:43 src/reference/host-fns.md:158
 msgid "`let`"
 msgstr "`let`"
 
@@ -8233,11 +8179,11 @@ msgstr "`for`"
 msgid "`of`"
 msgstr "`of`"
 
-#: src/reference/lexical-structure.md:45 src/reference/host-fns.md:155
+#: src/reference/lexical-structure.md:45 src/reference/host-fns.md:159
 msgid "`enum`"
 msgstr "`enum`"
 
-#: src/reference/lexical-structure.md:45 src/reference/host-fns.md:157
+#: src/reference/lexical-structure.md:45 src/reference/host-fns.md:161
 msgid "`struct`"
 msgstr "`struct`"
 
@@ -8245,7 +8191,7 @@ msgstr "`struct`"
 msgid "`class`"
 msgstr "`class`"
 
-#: src/reference/lexical-structure.md:45 src/reference/host-fns.md:156
+#: src/reference/lexical-structure.md:45 src/reference/host-fns.md:160
 msgid "`interface`"
 msgstr "`interface`"
 
@@ -8437,7 +8383,7 @@ msgstr "两个分隔符，一条法则："
 msgid "token"
 msgstr "记号"
 
-#: src/reference/lexical-structure.md:93 src/reference/host-fns.md:343
+#: src/reference/lexical-structure.md:93 src/reference/host-fns.md:347
 #: src/reference/symbol-stripping.md:26
 msgid "role"
 msgstr "角色"
@@ -13539,7 +13485,7 @@ msgid "The `async { }` **block** is the primitive: one expression form (keyword 
 msgstr "`async { }` **块**是原语：一种表达式形式（关键字后接块）。对它的求值**铸造帧**——铸造是纯操作，因此 async 块在同步代码中合法（`launch_future(async { .. })`、一个 `select2` 臂）；帧在被驱动时运行。其类型是 `Future<T>`，`T` 由块的 `return` 语句推断（fn 体法则）；带标注的位置会把它钉死（`let f: Future<str> = async { .. }`）。块的读取在铸造时**按值**捕获外围局部（捕获法则：标量复制，引用头的句柄共享其单元），块内的 `return` 回答的是**这个 future**——不是任何外层 fn。"
 
 #: src/reference/async.md:79 src/reference/host-futures.md:17
-#: src/reference/host-fns.md:74
+#: src/reference/host-fns.md:76
 msgid "Rules:"
 msgstr "规则："
 
@@ -14476,7 +14422,7 @@ msgstr "为自己的宿主行手写的包也走同一链上步骤（裸注册表
 msgid "// re-entrant rut calls are legal here (see \"Native fn rules\")\n"
 msgstr "// re-entrant rut calls are legal here (see \"Native fn rules\")\n"
 
-#: src/reference/embedding.md:93 src/reference/host-fns.md:183
+#: src/reference/embedding.md:93 src/reference/host-fns.md:187
 msgid "/* ..offers.. */"
 msgstr ""
 
@@ -14484,7 +14430,7 @@ msgstr ""
 msgid "**Rows under a surface's `mod` tree register scope-relatively.** A `type = \"host\"` pkg may organize its surface as a module tree (`pub mod net;` in the `.d.rut`, the rows in `net/mod.d.rut` — [project structure](project-structure.md)); a row under `net/` declares as `pkg::net::name` and its body registers under the path spelling **without** the pkg scope — the scope prefixes once, at the install:"
 msgstr "**表面 `mod` 树下的行以作用域相对路径注册。** `type = \"host\"` 包可以把表面组织成一棵模块树（`.d.rut` 里的 `pub mod net;`，各行在 `net/mod.d.rut` —— [项目结构](project-structure.md)）；`net/` 下的一行声明为 `pkg::net::name`，其函数体以**不含**包作用域的路径拼法注册 —— 作用域只在安装时加一次前缀："
 
-#: src/reference/embedding.md:107 src/reference/host-fns.md:279
+#: src/reference/embedding.md:107 src/reference/host-fns.md:283
 msgid "\"http_host\""
 msgstr ""
 
@@ -14773,8 +14719,8 @@ msgid "The standard remote is **`rut_native::HttpRemote`** — cache-first, and 
 msgstr "标准远端是 **`rut_native::HttpRemote`** —— 缓存优先，且**默认只用缓存**：命中绝不碰网络，未命中是大声的离线错误（用嵌入方的 `DepRemote::write` 预热它；CLI 自己的 `install` 车道填充的是 `$RUT_HOME` 下的全局依赖存储）。联网是显式的 `online` 选择：未命中时在远端自己的私有 worker 线程上 GET（开重定向、响亮的状态码错误、大小上限、硬超时——连接 10 秒、整个请求 60 秒）并原子地写回缓存。缓存布局法则：`<root>/<sha256(url)>.rutbundle`。构造器显式地取缓存根——任何东西都不默认写进工程旁边。嵌入方的惯用根是 `rut_driver::deps_dir()`，即 CLI 车道骑乘的全局依赖存储根：远程的扁平条目坐在存储的 `<name>@<pin>/` 目录旁边（两套地址法则，一个根——存储按推导查它的目录、从不扫描，扁平文件绝不冲突），跨项目共享，无需每工程的状态即可保温。future 以 READY 形态返回，任何执行器都能用 —— 包括示例拼写的纯 std noop-waker `block_on` 轮询循环。"
 
 #: src/reference/embedding.md:282 src/reference/templates.md:17
-#: src/reference/cli.md:65 src/reference/cli.md:113 src/reference/cli.md:233
-#: src/reference/cli.md:269
+#: src/reference/cli.md:65 src/reference/cli.md:113 src/reference/cli.md:239
+#: src/reference/cli.md:275
 msgid "behavior"
 msgstr "行为"
 
@@ -16057,7 +16003,7 @@ msgstr "实现位于"
 msgid "bound at link against"
 msgstr "链接时对照什么绑定"
 
-#: src/reference/host-fns.md:7 src/reference/host-fns.md:158
+#: src/reference/host-fns.md:7 src/reference/host-fns.md:162
 msgid "`host fn` / `host struct`"
 msgstr "`host fn` / `host struct`"
 
@@ -16069,7 +16015,7 @@ msgstr "**嵌入侧 Rust**——一次带类型的注册"
 msgid "the load-time contract (below)"
 msgstr "加载期契约（见下）"
 
-#: src/reference/host-fns.md:8 src/reference/host-fns.md:159
+#: src/reference/host-fns.md:8 src/reference/host-fns.md:163
 msgid "`prelude builtin` / `pub builtin` rows"
 msgstr "`prelude builtin` / `pub builtin` 行"
 
@@ -16169,207 +16115,207 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/host-fns.md:76
+#: src/reference/host-fns.md:78
 msgid "**The crossing set** — `host fn` signatures are concrete over: nil, the primitives, `str`, `bytes`, and `opaque`. Returns may additionally use the answer optionals `?str` / `?bytes` / `?opaque`. Named records never cross — a `host struct` decl is surface, not a signature type — and the anonymous-tuple lane belongs to the `entry fn` surface ([value boundary](value-boundary.md)). Everything else (user classes, `Vec<T>`, `[T]`, interface-typed values, closures) is a compile error on the declaration."
 msgstr ""
 
-#: src/reference/host-fns.md:84
+#: src/reference/host-fns.md:86
 msgid "**A surface const is a float literal** — the type must be `f64` (spelled or inferred off the literal), the initializer a float literal or its negation (`pub let INFINITY: f64 = inf;`, `pub let MIN: f64 = -1.7976931348623157e308;`). Anything else — a call, arithmetic, an `f32` literal, another type — refuses loudly at the lowering. One const, one name across the pkg: the rows bind bare at the root, so a name folded twice (here or in a sibling module) refuses. This is the one spelling — the manifest's old `consts` table is retired: the key refuses loudly on the ONE grammar, every lane (directory door, bundle reader, zip boundary — nothing old mounts; stale bytes re-pack)."
 msgstr "**表面常量是浮点字面量**——类型必须是 `f64`（拼出或从字面量推断），初始化器是浮点字面量或其负值（`pub let INFINITY: f64 = inf;`、`pub let MIN: f64 = -1.7976931348623157e308;`）。其他任何东西——调用、算术、`f32` 字面量、别的类型——都在降低时大声拒绝。一个常量、一个名字贯穿整个包：各行在根部裸绑定，因此一个名字折叠两次（这里或兄弟模块里）就会拒绝。这是唯一的拼写——清单里旧的 `consts` 表已退役：该键在唯一语法上、在每条车道上都大声拒绝（目录门、捆绑包读取器、zip 边界——没有任何旧物挂载；陈旧字节重新打包）。"
 
-#: src/reference/host-fns.md:95
+#: src/reference/host-fns.md:97
 msgid "**`any` is not in the language.** An `any` spelling fails at resolution as an unknown type — there is no `any` type to write. Seal polymorphic values with `opaque(v)` / `opaque::downcast<T>(v)` ([opaque](opaque.md))."
 msgstr "**`any` 不在这门语言里。**写出 `any` 会在名称解析阶段以未知类型失败——也不存在可写的 `any` 类型。用 `opaque(v)` / `opaque::downcast<T>(v)` 封存多态值（[opaque](opaque.md)）。"
 
-#: src/reference/host-fns.md:99
+#: src/reference/host-fns.md:101
 msgid "**`builtin` is the engine's reservation** — spelled only in the toolchain's own decl files (`core`, `calc_host`). A `builtin` in an embedder decl is a compile error. The engine's contracts are spellings on types: the bracket markers on inherent impl members and the closed `builtin class` pair; library polymorphism stays plain `interface` ([interfaces](interfaces.md))."
 msgstr ""
 
-#: src/reference/host-fns.md:105
+#: src/reference/host-fns.md:107
 msgid "**`builtin` is a contextual keyword**: `.d.rut`\\-only; elsewhere it is a legal identifier."
 msgstr "**`builtin` 是一个上下文关键字**：仅限 `.d.rut`；在其他地方它是合法的标识符。"
 
-#: src/reference/host-fns.md:108
+#: src/reference/host-fns.md:110
 msgid "The two builtin spellings"
 msgstr "两种内建拼写"
 
-#: src/reference/host-fns.md:110
+#: src/reference/host-fns.md:112
 msgid "A `builtin` decl spells one of two strict forms — a bare `builtin` diagnoses _\"`builtin` must be spelled `prelude builtin` (ambient) or `pub builtin` (import-gated)\"_:"
 msgstr "`builtin` 声明拼写成两种严格形式之一——裸写 `builtin` 会得到诊断 _“`builtin` must be spelled `prelude builtin` (ambient) or `pub builtin` (import-gated)”_："
 
-#: src/reference/host-fns.md:114
+#: src/reference/host-fns.md:116
 msgid "**`prelude builtin`** — the **ambient** engine surface: the name binds in every compilation unit, no `use` needed. The primitives — their numeric members (`wrapping_*`/`saturating_*`/`checked_*`, declared on the integer widths' own bodies) included — `opaque`, `StackTrace`, and `panic`/`string_join`/`capture_stacktrace` are all ambient."
 msgstr "**`prelude builtin`**——**环境自带**的引擎表面：名字在每个编译单元绑定，无需 `use`。基本类型——包括其数值成员（`wrapping_*`/`saturating_*`/`checked_*`，声明在整型宽度自身的体里）——以及 `opaque`、`StackTrace`，还有 `panic`/`string_join`/`capture_stacktrace`，全是环境自带。"
 
-#: src/reference/host-fns.md:118
+#: src/reference/host-fns.md:122
 msgid "**`pub builtin`** — the **import-gated** engine surface: the name resolves only through `use core::{ .. }`, the way a package's names do. Today's rows are the closed async pair — `Future<T>`, `RunContext` — the disposal context, `DisposalContext`, and the weak reference, `Weak<T>` ([interfaces](interfaces.md), [async and await](async.md), [the Rc heap](rc-heap.md), [weak references](weak-refs.md)). The engine's weave never consults the gate — it keys on the engine symbols — so a module with no imports still iterates, awaits, and launches; only spelling a name in source gates."
 msgstr ""
 
-#: src/reference/host-fns.md:129
+#: src/reference/host-fns.md:133
 msgid "Using a `pub builtin` name without the use line is a resolution miss that names the fix, never a bare \"unknown name\":"
 msgstr "不写 use 行就使用 `pub builtin` 名字，是一次会说出修法的解析失败，绝不是一句光秃秃的“unknown name”："
 
-#: src/reference/host-fns.md:136
+#: src/reference/host-fns.md:140
 msgid "The split is per name: a unit that imports one gated name still sees every ambient name for free, and an unused name in a `use core` line stays a lint, not an error."
 msgstr "这个划分按名字进行：导入了一个被把守名字的单元依然免费看到每个环境自带名字，而 `use core` 行里未被使用的名字仍然只是一个 lint，不是错误。"
 
-#: src/reference/host-fns.md:140
+#: src/reference/host-fns.md:144
 msgid "**`opaque` wraps native state; there is no host class.** rut wraps the handle in a class of its own — the wrapper-class pattern ([native containers API surface](native-containers.md)). Destructors still run deterministically: when a box's rc hits 0, the payload's finalize hook runs, then Rust `Drop` ([the Rc heap](rc-heap.md))."
 msgstr "**`opaque` 包装原生状态；没有宿主类。**rut 把句柄包装在自己的类里——包装类模式（[原生容器 API 表面](native-containers.md)）。析构器依然确定性地运行：当一个盒的 rc 降到 0，先运行载荷的 finalize 钩子，然后是 Rust `Drop`（[Rc 堆](rc-heap.md)）。"
 
-#: src/reference/host-fns.md:146 src/reference/frontend.md:170
-#: src/reference/cli.md:383
+#: src/reference/host-fns.md:150 src/reference/frontend.md:170
+#: src/reference/cli.md:389
 msgid "Declaration mode"
 msgstr "声明模式"
 
-#: src/reference/host-fns.md:148
+#: src/reference/host-fns.md:152
 msgid "A `.d.rut` is parsed in **declaration mode**: declarations only, each complete as a surface."
 msgstr "`.d.rut` 以**声明模式**解析：只有声明，每个声明都自身完整地成为一个表面。"
 
-#: src/reference/host-fns.md:151
+#: src/reference/host-fns.md:155
 msgid "allowed"
 msgstr "允许"
 
-#: src/reference/host-fns.md:151 src/reference/stdlib.md:86
+#: src/reference/host-fns.md:155 src/reference/stdlib.md:86
 #: src/reference/compiler.md:25 src/reference/typed-bytecode.md:74
 msgid "notes"
 msgstr "说明"
 
-#: src/reference/host-fns.md:153
+#: src/reference/host-fns.md:157
 msgid "`use` / `pub`"
 msgstr "`use` / `pub`"
 
-#: src/reference/host-fns.md:153
+#: src/reference/host-fns.md:157
 msgid "visibility exactly as in a module; non-exported decls are known inside the file, nameable nowhere else"
 msgstr "可见性与模块中完全一致；未导出的声明在文件内可知，在其他任何地方都不可提名"
 
-#: src/reference/host-fns.md:154
+#: src/reference/host-fns.md:158
 msgid "with load-time constant initializers"
 msgstr "带加载期常量初始化器"
 
-#: src/reference/host-fns.md:155
+#: src/reference/host-fns.md:159
 msgid "the member list is the whole definition"
 msgstr "成员列表就是全部定义"
 
-#: src/reference/host-fns.md:156
+#: src/reference/host-fns.md:160
 msgid "member signatures are the whole definition — signatures-only fits the surface model"
 msgstr ""
 
-#: src/reference/host-fns.md:157
+#: src/reference/host-fns.md:161
 msgid "fields only, with load-time initializers"
 msgstr "只有字段，带加载期初始化器"
 
-#: src/reference/host-fns.md:158
+#: src/reference/host-fns.md:162
 msgid "signatures only, concrete over the crossing set"
 msgstr "只有签名，在跨越集上是具体的"
 
-#: src/reference/host-fns.md:159
+#: src/reference/host-fns.md:163
 msgid "toolchain decl files only — the two spellings above"
 msgstr "仅限工具链的声明文件——上面的两种拼写"
 
-#: src/reference/host-fns.md:161
+#: src/reference/host-fns.md:165
 msgid "Forbidden — the parser errors _\"implementation in a declaration file\"_: any fn/class body, statements. Symmetrically, a `.rut` file that spells `host` errors _\"belongs in a `.d.rut`\"_."
 msgstr "禁止——解析器报错 _\"implementation in a declaration file\"_：任何 fn/类函数体、语句都是。对称地，写出 `host` 的 `.rut` 文件会报错 _\"belongs in a `.d.rut`\"_。"
 
-#: src/reference/host-fns.md:165
+#: src/reference/host-fns.md:169
 msgid "Signatures are derived, not hand-written"
 msgstr "签名是推导的，不是手写的"
 
-#: src/reference/host-fns.md:167
+#: src/reference/host-fns.md:171
 msgid "The registered callable's Rust shape **is** the `.d.rut` row. The **installer lane** is a `HostPkg` builder per pkg — rows under bare names, the scope (the pkg's name) spelled once — handed to the chain with `pkg(Offer::Host(..))` — `pkg(hp)` coerces:"
 msgstr "可调用者的 Rust 形状**就是** `.d.rut` 那一行。**安装车道**是每个包一个 `HostPkg` 构建器 —— 行用裸名，作用域（包名）只拼一次 —— 用 `pkg(Offer::Host(..))` 递给链 —— `pkg(hp)` 自动转换："
 
-#: src/reference/host-fns.md:173
+#: src/reference/host-fns.md:177
 msgid "// one builder per host pkg; the scope string appears exactly once\n"
 msgstr ""
 
-#: src/reference/host-fns.md:175
+#: src/reference/host-fns.md:179
 msgid "\"make\""
 msgstr ""
 
-#: src/reference/host-fns.md:179
+#: src/reference/host-fns.md:183
 msgid ""
 "// the built pkg rides the run chain; .compile() installs it against\n"
 "// the offered rows snapshot\n"
 msgstr ""
 
-#: src/reference/host-fns.md:189
+#: src/reference/host-fns.md:193
 msgid "`pkg_async_fn!` is the async twin: one row spelling emits the five-row family (`__start`/`__yield`/`__take`/`__cancel` + the decl-row trap), the same expansion the ctx declares. The raw macros — `register!` / `register_async!` on the bare registry (see [embedding and native modules](embedding.md)) — remain the escape hatch (hand-spelled `<scope>::<name>` strings, the flat table's own responsibility); everything above them is the same derived-signature machinery:"
 msgstr "`pkg_async_fn!` 是异步孪生：一次行拼写发射五行家族（`__start`/`__yield`/`__take`/`__cancel` + 声明行陷阱），与 ctx 声明的展开相同。原生宏——裸注册表上的 `register!` / `register_async!`（见[嵌入与原生模块](embedding.md)）——仍是逃生口（手写 `<scope>::<name>` 字符串，扁平表自己负责）；它们之上的一切都是同一套派生签名机制："
 
-#: src/reference/host-fns.md:201
+#: src/reference/host-fns.md:205
 msgid "\"server::make\""
 msgstr "\"server::make\""
 
-#: src/reference/host-fns.md:205
+#: src/reference/host-fns.md:209
 msgid "The signature is a fixed array of type ids derived from the closure's parameter and return types; a param type with no crossing impl is a **compile error at the register site**."
 msgstr "签名是从闭包的参数与返回类型推导出的一个固定类型 id 数组；没有跨越 impl 的参数类型是**注册点的编译错误**。"
 
-#: src/reference/host-fns.md:208
+#: src/reference/host-fns.md:212
 msgid "Both body shapes fit: `-> R` (infallible) and `-> Result<R, Trap>` (fallible). Errors travel an explicit trap channel — a trapped body propagates as `Err(Trap)` with a rut backtrace ([embedding and native modules](embedding.md))."
 msgstr "两种函数体形状都适用：`-> R`（不会失败）与 `-> Result<R, Trap>`（可能失败）。错误走一条显式的陷阱通道——被陷阱打断的函数体以 `Err(Trap)` 连同 rut 回溯传播（[嵌入与原生模块](embedding.md)）。"
 
-#: src/reference/host-fns.md:212
+#: src/reference/host-fns.md:216
 msgid "`&str` / `&[u8]` params are zero-copy borrows scoped to exactly the call ([value boundary](value-boundary.md))."
 msgstr "`&str` / `&[u8]` 参数是以恰好这一次调用为作用域的零复制借用（[值边界](value-boundary.md)）。"
 
-#: src/reference/host-fns.md:214
+#: src/reference/host-fns.md:218
 msgid "One installer per pkg: a duplicate row name inside a builder panics, a second `Offer::Host` for the same scope panics (at the `.compile()` install), and a pkg cannot spell another pkg's rows — the scope comes solely from `HostPkg::new`."
 msgstr "每个包一个安装者：构建器内重复的行名会 panic，同一作用域的第二个 `Offer::Host` 会 panic（在 `.compile()` 安装时），且一个包不能拼写别的包的行 —— 作用域只来自 `HostPkg::new`。"
 
-#: src/reference/host-fns.md:220
+#: src/reference/host-fns.md:224
 msgid "The load-time contract — asymmetric, by design"
 msgstr "加载期契约——非对称，有意为之"
 
-#: src/reference/host-fns.md:222
+#: src/reference/host-fns.md:226
 msgid "Offering a host pkg **declares**; the embedding Rust **binds**. The `.compile()` install checks the two sides against each other, per pkg, against the offered rows snapshot (`rut_driver::host_pkg_ctx(pkgs)` — the same snapshot exposed for hosts that bind outside the chain):"
 msgstr "offer 宿主包即是**声明**；嵌入的 Rust 负责**绑定**。`.compile()` 的安装按包、对着 offer 的行快照互相检查两侧（`rut_driver::host_pkg_ctx(pkgs)` —— 同一快照也暴露给在链外绑定的宿主）："
 
-#: src/reference/host-fns.md:228
+#: src/reference/host-fns.md:232
 msgid "**scope offered, a declared row never bound** — a panic naming the pkg (the installer left it out), and `.build()` refuses a boot naming it again when the installer never ran at all;"
 msgstr "**作用域已 offer，声明行从未绑定** —— panic 并指名包（安装者漏了它）；安装者压根没跑时，`.build()` 拒绝启动并再次指名；"
 
-#: src/reference/host-fns.md:231
+#: src/reference/host-fns.md:235
 msgid "**signature drift** on a declared row — a panic; this is the only drift gate on the boot path;"
 msgstr "**已声明行上的签名漂移**——panic；这是启动路径上唯一的漂移门；"
 
-#: src/reference/host-fns.md:233
+#: src/reference/host-fns.md:237
 msgid "**scope NOT offered** — the whole pkg merges **inert**: no panic, no gate. Blanket installs are legal (the CLI installs all of them; a program that offers a subset carries the rest as dead bindings), and rows the decl does not name ride as inert extras."
 msgstr "**作用域未 offer** —— 整个包**惰性**合并：不 panic、无门。全量安装合法（CLI 全都安装；只 offer 子集的程序把其余当作死绑定携带），decl 未点名的行作为惰性附加物搭载。"
 
-#: src/reference/host-fns.md:238
+#: src/reference/host-fns.md:242
 msgid "The raw lane's `verify_against(&rut_driver::declared_host_fns(&pkgs))` re-checks the whole flat table and panics on all three mismatch classes:"
 msgstr "裸车道的 `verify_against(&rut_driver::declared_host_fns(&pkgs))` 重查整张平表，对全部三类不匹配 panic："
 
-#: src/reference/host-fns.md:242
+#: src/reference/host-fns.md:246
 msgid "**declared but unbound** — a rut call would trap mid-run;"
 msgstr "**已声明未绑定**——rut 调用会在运行中途触发陷阱；"
 
-#: src/reference/host-fns.md:243
+#: src/reference/host-fns.md:247
 msgid "**bound but undeclared** — no surface declares what the host installed;"
 msgstr "**已绑定未声明**——没有任何表面声明宿主安装的东西；"
 
-#: src/reference/host-fns.md:244
+#: src/reference/host-fns.md:248
 msgid "**signature drift** — the decl says `(opaque, str, str) -> nil`, the binding took `(opaque, i64, str)`."
 msgstr "**签名漂移**——声明写的是 `(opaque, str, str) -> nil`，绑定收的却是 `(opaque, i64, str)`。"
 
-#: src/reference/host-fns.md:247
+#: src/reference/host-fns.md:251
 msgid "The law follows the offer: **offer what you bind** — with the asymmetry the offer law needs: rut-declares-but-host-never-binds is loud; host-binds-but-rut-never-declares rides inert."
 msgstr "法则随 offer 而来：**绑定什么就 offer 什么** —— 带着 offer 法则需要的非对称性：rut 声明而宿主从不绑定是大声的；宿主绑定而 rut 从不声明则惰性搭载。"
 
-#: src/reference/host-fns.md:251
+#: src/reference/host-fns.md:255
 msgid "Slots, not strings"
 msgstr "槽位，而不是字符串"
 
-#: src/reference/host-fns.md:253
+#: src/reference/host-fns.md:257
 msgid "Compiling a declaration file assigns every host fn a **stable slot id** in declaration order; the module binary carries the slot table. Calls compile to `callnat { slot }` — names are binding-time labels, resolved once at boot, never dispatch keys, never in IR. A typo'd binding is a startup error, never a runtime one. IR cannot inline into native bodies; if a body should be optimizable, it is rut source — the wrapper class is exactly that place."
 msgstr "编译声明文件会按声明顺序给每个宿主函数分配一个**稳定槽位 id**；模块二进制携带槽位表。调用编译成 `callnat { slot }`——名字是绑定期的标签，启动时解析一次，绝不是分派键，也绝不出现在 IR 里。拼错的绑定是启动错误，绝不是运行时错误。IR 不能内联进原生函数体；如果某个函数体应当是可优化的，那它就该是 rut 源码——包装类正是那个地方。"
 
-#: src/reference/host-fns.md:261
+#: src/reference/host-fns.md:265
 msgid "Async host fns"
 msgstr "异步宿主函数"
 
-#: src/reference/host-fns.md:263
+#: src/reference/host-fns.md:267
 msgid ""
 "```rut\n"
 "// http_host/src/net/mod.d.rut — an async row expands into a five-row\n"
@@ -16385,202 +16331,202 @@ msgstr ""
 "                            headers: str, body: bytes) -> opaque;\n"
 "```"
 
-#: src/reference/host-fns.md:270
+#: src/reference/host-fns.md:274
 msgid "The embedder binds the family with one spelling; the sugar mints the wake-wired completer and hands it to the closure as its FIRST parameter — the closure spawns the work, hands out a clone, and returns (the cell is never minted by hand). On the installer lane the row name is the scope-relative spelling — bare for a root row, the mod path for a row under a surface tree (`net::http_send`; the scope itself prefixes once, at the install):"
 msgstr "嵌入方用一次拼写绑定整个家族；糖宏铸造接线好唤醒的 completer，并把它作为闭包的第一个参数交进来——闭包生成工作、交出一个克隆并返回（单元绝不手工铸造）。在安装者车道上，行名是作用域相对拼写——根行是裸名，表面树下的一行带模块路径（`net::http_send`；作用域本身在安装时加一次前缀）："
 
-#: src/reference/host-fns.md:280
+#: src/reference/host-fns.md:284
 msgid "\"net::http_send\""
 msgstr ""
 
-#: src/reference/host-fns.md:292
+#: src/reference/host-fns.md:296
 msgid "/* optional abort hook: */"
 msgstr "/* optional abort hook: */"
 
-#: src/reference/host-fns.md:292
+#: src/reference/host-fns.md:296
 msgid "/* best-effort cancel */"
 msgstr "/* best-effort cancel */"
 
-#: src/reference/host-fns.md:293
+#: src/reference/host-fns.md:297
 msgid "// the built pkg rides the chain: RutRun::new()...pkg(http.build())\n"
 msgstr ""
 
-#: src/reference/host-fns.md:295
+#: src/reference/host-fns.md:299
 msgid ""
 "// the raw lane (bare registry, full `scope::path::name` strings) — the\n"
 "// escape hatch, same emitter:\n"
 "// rut_vm::register_async!(hosts, \"http_host::net::http_send\", ...);\n"
 msgstr ""
 
-#: src/reference/host-fns.md:301
+#: src/reference/host-fns.md:305
 msgid "`pkg_async_fn!(pkg, name, (P…) -> R, start [, abort])` (and its raw twin `register_async!(hosts, …)`) emits the family the compiler's weave joins:"
 msgstr "`pkg_async_fn!(pkg, name, (P…) -> R, start [, abort])`（及其原生孪生 `register_async!(hosts, …)`）发射编译器织入所连接的家族："
 
-#: src/reference/host-fns.md:305
+#: src/reference/host-fns.md:309
 msgid "emitted row"
 msgstr "生成行"
 
-#: src/reference/host-fns.md:305 src/reference/stdlib.md:36
+#: src/reference/host-fns.md:309 src/reference/stdlib.md:36
 #: src/reference/stdlib.md:174 src/reference/stdlib.md:225
 #: src/reference/stdlib.md:406 src/reference/typed-bytecode.md:101
-#: src/reference/project-structure.md:59 src/reference/cli.md:394
+#: src/reference/project-structure.md:59 src/reference/cli.md:400
 #: src/reference/glossary.md:9
 msgid "meaning"
 msgstr "含义"
 
-#: src/reference/host-fns.md:307
+#: src/reference/host-fns.md:311
 msgid "`<name>`"
 msgstr "`<name>`"
 
-#: src/reference/host-fns.md:307
+#: src/reference/host-fns.md:311
 msgid "the decl row itself; calling it directly traps — the weave mints the future at the call site"
 msgstr "声明行本身；直接调用它触发陷阱——织入在调用点铸造 future"
 
-#: src/reference/host-fns.md:308
+#: src/reference/host-fns.md:312
 msgid "`<name>__start(P…) -> opaque`"
 msgstr "`<name>__start(P…) -> opaque`"
 
-#: src/reference/host-fns.md:308
+#: src/reference/host-fns.md:312
 msgid "runs the closure, boxes the `Completer` as the future's state cell"
 msgstr "运行闭包，把 `Completer` 装盒作为 future 的状态单元"
 
-#: src/reference/host-fns.md:309
+#: src/reference/host-fns.md:313
 msgid "`<name>__yield(state, cx) -> i32`"
 msgstr "`<name>__yield(state, cx) -> i32`"
 
-#: src/reference/host-fns.md:309
+#: src/reference/host-fns.md:313
 msgid "resumption probe: `0` pending, `1` ready, `2` failed"
 msgstr "恢复探针：`0` pending，`1` ready，`2` failed"
 
-#: src/reference/host-fns.md:310
+#: src/reference/host-fns.md:314
 msgid "`<name>__take(state) -> R`"
 msgstr "`<name>__take(state) -> R`"
 
-#: src/reference/host-fns.md:310
+#: src/reference/host-fns.md:314
 msgid "marshals the answer onto the VM thread; a failed completer traps here"
 msgstr "把答案编组到 VM 线程上；已失败的 completer 在这里触发陷阱"
 
-#: src/reference/host-fns.md:311
+#: src/reference/host-fns.md:315
 msgid "`<name>__cancel(state)`"
 msgstr "`<name>__cancel(state)`"
 
-#: src/reference/host-fns.md:311
+#: src/reference/host-fns.md:315
 msgid "the abort hook when given; otherwise the disclosed no-op"
 msgstr "给定了 abort 钩子时就是它；否则是明示的空操作"
 
-#: src/reference/host-fns.md:313
+#: src/reference/host-fns.md:317
 msgid "`Completer<T>` API"
 msgstr "`Completer<T>` API"
 
-#: src/reference/host-fns.md:315
+#: src/reference/host-fns.md:319
 msgid "`Completer::with_wake(wakes)`"
 msgstr "`Completer::with_wake(wakes)`"
 
-#: src/reference/host-fns.md:315
+#: src/reference/host-fns.md:319
 msgid "the ONE mint — the row sugars call it and hand the body the cell; `clone()` shares it (one `Arc`)"
 msgstr "唯一的铸造入口——行糖宏调用它并把单元交给函数体；`clone()` 共享它（一个 `Arc`）"
 
-#: src/reference/host-fns.md:316
+#: src/reference/host-fns.md:320
 msgid "`complete(v)` / `fail(msg)`"
 msgstr "`complete(v)` / `fail(msg)`"
 
-#: src/reference/host-fns.md:316
+#: src/reference/host-fns.md:320
 msgid "settle from **any thread** (atomics + mutex only)"
 msgstr "从**任意线程**落定（只用原子量 + 互斥锁）"
 
-#: src/reference/host-fns.md:317
+#: src/reference/host-fns.md:321
 msgid "`poll() -> i32`"
 msgstr "`poll() -> i32`"
 
-#: src/reference/host-fns.md:317
+#: src/reference/host-fns.md:321
 msgid "the driving loop's probe"
 msgstr "驱动循环的探针"
 
-#: src/reference/host-fns.md:318
+#: src/reference/host-fns.md:322
 msgid "`take_result() -> Result<T, Trap>`"
 msgstr "`take_result() -> Result<T, Trap>`"
 
-#: src/reference/host-fns.md:318
+#: src/reference/host-fns.md:322
 msgid "VM thread only; a `fail` message becomes the trap at the `await`"
 msgstr "仅限 VM 线程；`fail` 消息成为 `await` 处的陷阱"
 
-#: src/reference/host-fns.md:320
+#: src/reference/host-fns.md:324
 msgid "Thread law: the VM stays single-threaded; workers touch only the completer. Cancellation is best-effort — a worker runs to its blocking completion and the late answer is discarded. See [the host futures bridge](host-futures.md) and [async and await](async.md)."
 msgstr "线程法则：VM 保持单线程；worker 只触碰 completer。取消是尽力而为的——worker 跑到它的阻塞式完成，迟到的答案被丢弃。见[宿主 future 桥](host-futures.md)与[异步与 await](async.md)。"
 
-#: src/reference/host-fns.md:325
+#: src/reference/host-fns.md:329
 msgid "The abort hook is where cancel becomes REAL, and the std HTTP lane is the worked example: its `__cancel` arms take the cancelled completer's identity and mark the request's shared chunk source with the sticky read failure `\"cancelled\"` — a body producer parked on the stream budget releases and stops BETWEEN chunks, drops the response (the connection closes — the wire-abort), and every remaining reader degrades to nil + `read_error() == \"cancelled\"`, never a trap. A cancel before the row ever parked (the send still waiting on its headers) finds no slot: the disclosed best-effort law above. The contract and the embedder-side doors are in [embedding and native modules](embedding.md#the-std-http-lane--your-own-transport-pkg_over); the rut-side disclosures are in [core and the swappable packages](stdlib.md#calcs-company-async-and-http)."
 msgstr "中止钩子是取消变为真实的地方，std HTTP 链路就是那个实例：它的 `__cancel` 臂取走被取消 completer 的身份，把该请求的共享数据块源标记为粘性读取失败 `\"cancelled\"`——停在流预算上的响应体生产者解除停放并在数据块之间停下，丢弃响应（连接关闭——线路中止），其余每个读取者退化为 nil + `read_error() == \"cancelled\"`，绝不是陷阱。在行尚未停放之前的取消（send 仍在等它的响应头）找不到槽位：就是上文已明示的尽力而为法则。契约与嵌入方的门在[嵌入与原生模块](embedding.md#the-std-http-lane--your-own-transport-pkg_over)；rut 侧的明示在[core 与可换包](stdlib.md#calcs-company-async-and-http)。"
 
-#: src/reference/host-fns.md:339
+#: src/reference/host-fns.md:343
 msgid "Declaration files as artifacts"
 msgstr "作为产物的声明文件"
 
-#: src/reference/host-fns.md:341
+#: src/reference/host-fns.md:345
 msgid "A published package ships:"
 msgstr "已发布的包交付："
 
-#: src/reference/host-fns.md:343
+#: src/reference/host-fns.md:347
 msgid "artifact"
 msgstr "产物"
 
-#: src/reference/host-fns.md:345
+#: src/reference/host-fns.md:349
 msgid "`mod.rutc`"
 msgstr "`mod.rutc`"
 
-#: src/reference/host-fns.md:345
+#: src/reference/host-fns.md:349
 msgid "the compiled module binary: bodies + the surface, the linking truth ([module binary and verification](module-binary.md))"
 msgstr "编译好的模块二进制：函数体 + 表面，链接的真相（[模块二进制与验证](module-binary.md)）"
 
-#: src/reference/host-fns.md:346
+#: src/reference/host-fns.md:350
 msgid "`mod.d.rut`"
 msgstr "`mod.d.rut`"
 
-#: src/reference/host-fns.md:346
+#: src/reference/host-fns.md:350
 msgid "the surface text — hand-written, editable, publishable (humans, LSP); documentation only, never the loader's source of truth"
 msgstr "表面文本——手写、可编辑、可发布（面向人类与 LSP）；仅作文档，绝不是加载器的真相来源"
 
-#: src/reference/host-fns.md:348
+#: src/reference/host-fns.md:352
 msgid "The surface rides the binary: a consumer binds `p`'s exports from `mod.rutc` alone. Nothing is rebuilt from `.d.rut` text — impl-to-fn ids, interface-table indices, and host rows are not derivable from text without guesswork."
 msgstr ""
 
-#: src/reference/host-fns.md:352
+#: src/reference/host-fns.md:356
 msgid "Link compares the consumer's bound surface against the binary's export table — a pure data compare. Drift is a load error naming both modules, never a runtime surprise."
 msgstr "链接把使用方绑定到的表面与二进制的导出表做比较——一次纯粹的数据比对。漂移是点出两个模块的加载错误，绝不会是运行时的惊吓。"
 
-#: src/reference/host-fns.md:355
+#: src/reference/host-fns.md:359
 msgid "Publishing is not encryption: bodies are compiled and local names are stripped (`--release` drops member-name strings), but code is recoverable with effort. What publishing guarantees is API discipline."
 msgstr "发布不是加密：函数体被编译、本地名字被剥离（`--release` 丢弃成员名字符串），但花力气仍可复原代码。发布所保证的是 API 纪律。"
 
-#: src/reference/host-fns.md:359
+#: src/reference/host-fns.md:363
 msgid "Surface resolution during compilation"
 msgstr "编译期间的表面解析"
 
-#: src/reference/host-fns.md:361
+#: src/reference/host-fns.md:365
 msgid "When module `M` uses package `p`, the compiler resolves `p`'s surface, first hit wins:"
 msgstr "当模块 `M` 使用包 `p` 时，编译器解析 `p` 的表面，先命中者胜："
 
-#: src/reference/host-fns.md:364
+#: src/reference/host-fns.md:368
 msgid "**source** — `p`'s rut source on the source path: compile it normally;"
 msgstr "**source**——源码路径上 `p` 的 rut 源码：正常编译它；"
 
-#: src/reference/host-fns.md:365
+#: src/reference/host-fns.md:369
 msgid "**bundle** — a mounted `.rutbundle`: its compiled `.rutc` (bodies + surface on the wire) — or its bundled source for a splice-needed group; explicit mounts outrank stray sources, never dev source;"
 msgstr "**捆绑包**——一个已挂载的 `.rutbundle`：它编译好的 `.rutc`（函数体 + 线上的表面）——需要拼接的组则是它随包的源码；显式挂载压过散落的源码，但绝不压过开发源码；"
 
-#: src/reference/host-fns.md:368
+#: src/reference/host-fns.md:372
 msgid "**host registry** — for host pkgs, the `.d.rut` the embedder ships beside the registered implementation."
 msgstr "**host registry**——对宿主包而言，嵌入方随注册实现一起交付的那份 `.d.rut`。"
 
-#: src/reference/host-fns.md:371
+#: src/reference/host-fns.md:375
 msgid "Bodies resolve only at link/run. Compiling `M` against a package whose implementation is absent is legal and complete — checking passes; only running requires the bodies."
 msgstr "函数体只在链接/运行时解析。针对一个实现缺席的包编译 `M` 是合法且完整的——检查通过；只有运行才需要函数体。"
 
-#: src/reference/host-fns.md:375
+#: src/reference/host-fns.md:379
 msgid "End-to-end shape"
 msgstr "端到端形状"
 
-#: src/reference/host-fns.md:377
+#: src/reference/host-fns.md:381
 msgid "The chat-bus plugin is the canonical walkthrough: a Rust server binds `server::subscribe`/`server::emit` over its own `EventBus` box, the plugin subscribes rut export names per topic, and every `emit` re-enters rut to format the wire line — see [03 — Plugin](../examples/03-plugin.md). For a full application host with mounted std packages and an async entry, see [06 — GitHub viewer CLI](../examples/06-github-viewer-cli.md)."
 msgstr "聊天总线插件是规范的完整演练：一个 Rust 服务器在自己 `EventBus` 盒之上绑定 `server::subscribe`/`server::emit`，插件按主题订阅 rut 导出名，而每次 `emit` 都重入 rut 来格式化线上报文——见 [03 — 插件](../examples/03-plugin.md)。要看一个挂载了标准包、带异步入口的完整应用宿主，见 [06 — GitHub 查看器 CLI](../examples/06-github-viewer-cli.md)。"
 
@@ -17812,20 +17758,8 @@ msgid "`async_host` declares the engine rows (`__launch`, `__abort`, `__sleep`, 
 msgstr "`async_host` 声明引擎行（`__launch`、`__abort`、`__sleep`、`__sleep_yield`）；`futures` 还原类型化面：`launch_future(f: Future<T>) -> LaunchedFutureHandle<T>`、`LaunchedFutureHandle::abort() -> bool`、`sleep(ms: u32) -> Future<nil>`。每个嵌入方都 offer `rut/futures`（一次 `rut_native::tree_pkg` 遍历）并在链上安装 `rut_std::async_host::pkg()`；两者皆不 offer 的世界没有启动器（[已启动的 future](launched-futures.md)、[宿主 future](host-futures.md)）。"
 
 #: src/reference/stdlib.md:440
-msgid ""
-"`http_host` declares the transport rows (three async, five sync readbacks) "
-"as a surface tree — `net/` carries the send + the response readbacks, "
-"`stream/` the body lanes ([project structure](project-structure.md)); `http` "
-"wraps them in `HttpClient` / `RequestBuilder` / `Request` / `Response` / "
-"`ByteStream` (+ the `SendError` details struct beside the response class) — "
-"async only at the points that really wait, and `HttpClient()` constructs "
-"through the designated `new`:"
-msgstr ""
-"`http_host` 把传输各行（三个异步，五个同步读回）声明成一棵表面树——`net/` 载有发送"
-"与各响应读回，`stream/` 载有正文链路（[项目结构](project-structure.md)）；`http` "
-"把它们包装成 `HttpClient` / `RequestBuilder` / `Request` / `Response` / "
-"`ByteStream`（响应类旁边还有 `SendError` 详情结构体）——只在真正等待的点是异步的，"
-"而 `HttpClient()` 经由被指定的 `new` 构造："
+msgid "`http_host` declares the transport rows (three async, five sync readbacks) as a surface tree — `net/` carries the send + the response readbacks, `stream/` the body lanes ([project structure](project-structure.md)); `http` wraps them in `HttpClient` / `RequestBuilder` / `Request` / `Response` / `ByteStream` (+ the `SendError` details struct beside the response class) — async only at the points that really wait, and `HttpClient()` constructs through the designated `new`:"
+msgstr "`http_host` 把传输各行（三个异步，五个同步读回）声明成一棵表面树——`net/` 载有发送与各响应读回，`stream/` 载有正文链路（[项目结构](project-structure.md)）；`http` 把它们包装成 `HttpClient` / `RequestBuilder` / `Request` / `Response` / `ByteStream`（响应类旁边还有 `SendError` 详情结构体）——只在真正等待的点是异步的，而 `HttpClient()` 经由被指定的 `new` 构造："
 
 #: src/reference/stdlib.md:449
 msgid ""
@@ -17847,68 +17781,50 @@ msgid ""
 msgstr ""
 
 #: src/reference/stdlib.md:465
-msgid ""
-"`send` answers the **answer channel** — `(resp, err)`, exactly one side nil, "
-"always (json's law): success `(Response, nil)` — every status a program "
-"observes is real — and a transport failure `(nil, SendError)`, `err.reason` "
-"carrying the text (the host status field's reserved 0 stays the host "
-"protocol's internal encoding, never the face's signal). It resolves at "
-"headers; `body()` drains the remaining wire in one future; `byte_stream()` "
-"mints the reader and `next()` walks it one chunk per await; a mid-read wire "
-"death is data — the sticky `read_error()`/`error()` goes non-nil and stays. "
-"The reqwest lane is native-only; the browser rides `fetch` and any embedder "
-"can bind its own transport ([embedding](embedding.md))."
-msgstr ""
-"`send` 应答**应答通道**——`(resp, err)`，恰好一侧为 nil，始终如此（json 的法则）："
-"成功是 `(Response, nil)`——程序观察到的每个状态都是真实的——传输失败是 `(nil, "
-"SendError)`，`err.reason` 携带原因文本（宿主状态字段的保留值 0 仍是宿主协议的内"
-"部编码，绝不是面的失败信号）。它在响应头处解析；`body()` 在一个 future 里排干线"
-"上的其余响应体；`byte_stream()` 铸造 reader，`next()` 每次 await 走一个数据块；"
-"读取中途的线路死亡是数据——粘性的 `read_error()`/`error()` 变为非 nil 并保持。"
-"reqwest 链路仅限原生构建；浏览器骑 `fetch`，任何嵌入方都能绑定自己的传输（[嵌入]"
-"(embedding.md)）。"
+msgid "`send` answers the **answer channel** — `(resp, err)`, exactly one side nil, always (json's law): success `(Response, nil)` — every status a program observes is real — and a transport failure `(nil, SendError)`, `err.reason` carrying the text (the host status field's reserved 0 stays the host protocol's internal encoding, never the face's signal). It resolves at headers; `body()` drains the remaining wire in one future; `byte_stream()` mints the reader and `next()` walks it one chunk per await; a mid-read wire death is data — the sticky `read_error()`/`error()` goes non-nil and stays. The reqwest lane is native-only; the browser rides `fetch` and any embedder can bind its own transport ([embedding](embedding.md))."
+msgstr "`send` 应答**应答通道**——`(resp, err)`，恰好一侧为 nil，始终如此（json 的法则）：成功是 `(Response, nil)`——程序观察到的每个状态都是真实的——传输失败是 `(nil, SendError)`，`err.reason` 携带原因文本（宿主状态字段的保留值 0 仍是宿主协议的内部编码，绝不是面的失败信号）。它在响应头处解析；`body()` 在一个 future 里排干线上的其余响应体；`byte_stream()` 铸造 reader，`next()` 每次 await 走一个数据块；读取中途的线路死亡是数据——粘性的 `read_error()`/`error()` 变为非 nil 并保持。reqwest 链路仅限原生构建；浏览器骑 `fetch`，任何嵌入方都能绑定自己的传输（[嵌入](embedding.md)）。"
 
-#: src/reference/stdlib.md:468
+#: src/reference/stdlib.md:478
 msgid "**Body xor stream — the one-shot law.** Each response's body is taken by exactly one lane: `await resp.body()` (the drain) or `resp.byte_stream()` (the mint — instant, sync). A late or second taker degrades: the drain answers empty, a second mint answers a dead reader whose `next()` is an immediate EOF — never a trap."
 msgstr "**响应体与流互斥——一次性法则。**每个响应的响应体恰好被一条链路取走：`await resp.body()`（排干）或 `resp.byte_stream()`（铸造——即时、同步）。迟到的或第二名的取用者退化：排干应答为空，第二次铸造应答一个死 reader，其 `next()` 是立即的 EOF——绝不是陷阱。"
 
-#: src/reference/stdlib.md:474
+#: src/reference/stdlib.md:484
 msgid "**Backpressure is real.** The stream lane is bounded: once ~1 MiB (64 × 16 KiB pump chunks) sits queued and unread, the producer parks — one chunk may land past the bound, the next stalls — the socket fills and the server feels it: TCP flow control end to end. One `await next()` per chunk IS the consumer pacing; nothing reads ahead. The drain is exempt by law — its answer IS the whole body, gating buys nothing."
 msgstr "**背压是真的。**流链路是有界的：一旦约 1 MiB（64 × 16 KiB 泵数据块）排队且无人读取，生产者停放——一个数据块可能落过边界，下一个停住——套接字填满，服务器感觉得到：端到端的 TCP 流量控制。每个数据块一次 `await next()` 就是消费者的节律；没有任何东西提前读取。排干依法豁免——它的答案就是整个响应体，门控在那里一无所获。"
 
-#: src/reference/stdlib.md:482
+#: src/reference/stdlib.md:492
 msgid "**Cancel is the wire-abort.** Cancelling the frame parked on a row future — a `select2`/`select_all` loser, or `LaunchedFutureHandle::abort()` ([launched futures](launched-futures.md)) — marks the response's chunk source: the budget-parked pump releases and stops between chunks, the connection closes, and remaining readers degrade to `nil` with `read_error() == \"cancelled\"` — never a trap. Disclosed edges:"
 msgstr "**取消即线路中止。**取消停在行 future 上的帧——`select2`/`select_all` 的落败者，或 `LaunchedFutureHandle::abort()`（[已启动的 future](launched-futures.md)）——会标记该响应的数据块源：预算停放的泵解除停放并在数据块之间停下，连接关闭，其余读取者退化为 `nil` 且 `read_error() == \"cancelled\"`——绝不是陷阱。已明示的边缘："
 
-#: src/reference/stdlib.md:491
+#: src/reference/stdlib.md:501
 msgid "cancel lands BETWEEN chunks — a blocking read already in flight still completes, and its bytes arrive as data;"
 msgstr "取消落在数据块之间——已在飞行中的阻塞式读取仍会完成，其字节作为数据到达；"
 
-#: src/reference/stdlib.md:493
+#: src/reference/stdlib.md:503
 msgid "a cancel before the headers (`send` still waiting) is best-effort: the worker runs to its blocking completion and the late response is simply never taken;"
 msgstr "响应头之前的取消（`send` 仍在等待）是尽力而为：worker 跑完它的阻塞式完成，迟到的响应只是永不入账；"
 
-#: src/reference/stdlib.md:496
+#: src/reference/stdlib.md:506
 msgid "only the frame parked directly on the row future carries the abort — a user wrapper cancelled above its `await` clears only its own pending edge; the row frame (the wire) runs on ([the host futures bridge](host-futures.md));"
 msgstr "只有直接停在行 future 上的帧携带中止——在其 `await` 之上被取消的用户包装器只清掉自己的 pending 边；行帧（这条线）继续运行（[宿主 future 桥](host-futures.md)）；"
 
-#: src/reference/stdlib.md:500
+#: src/reference/stdlib.md:510
 msgid "an abandoned stream — minted, never drained, never cancelled — parks its pump at the budget plateau: the connection and the ~1 MiB queue stay until the read frame is cancelled or the session ends. Bounded, but not free: cancel what you stop reading."
 msgstr "被弃置的流——铸造了、从不排干、也从不取消——把它的泵停放在预算平台处：连接与约 1 MiB 的队列会一直留到读取帧被取消或会话结束。有界，但不是免费的：不读的东西就取消它。"
 
-#: src/reference/stdlib.md:506
+#: src/reference/stdlib.md:516
 msgid "Offering"
 msgstr ""
 
-#: src/reference/stdlib.md:508
+#: src/reference/stdlib.md:518
 msgid "`core` auto-rides — every run's `.compile()` offers the core prelude unless a pkg named `core` was offered. `calc` and the async pair are ordinary tree packages: the host offers them (`rut_native::tree_pkg(..)`) when the program's surface names them, and binds the bodies (`rut_std::math::pkg()`, `rut_std::async_host::pkg()`) on the chain ([embedding](embedding.md)). The `rut` CLI offers the tree packages a loose file names by `use` ([the rut CLI](cli.md))."
 msgstr "`core` 自动承载 —— 每次运行的 `.compile()` 都会 offer 核心前奏，除非已 offer 了名为 `core` 的包。`calc` 与 async 对是普通的树包：程序表面点名时宿主就 offer 它们（`rut_native::tree_pkg(..)`），并在链上绑定函数体（`rut_std::math::pkg()`、`rut_std::async_host::pkg()`）（[嵌入](embedding.md)）。`rut` CLI 会 offer 松散文件 `use` 点名的树包（[rut CLI](cli.md)）。"
 
-#: src/reference/stdlib.md:516
+#: src/reference/stdlib.md:526
 msgid "The rut packages over host rows (`ink`, `strbuild`, `nmapset`, `futures`, `http`) pull their decl pkg along (`deps`) — the embedder pairs the mount with the bodies (`rut_std::logger::pkg()` et al), exactly ink + `logger::pkg`. `json` and `flow` pull their own wrapper-deps the same way; there is no special compilation lane — every module links ([the compiler pipeline](compiler.md))."
 msgstr "架在宿主行上的 rut 包（`ink`、`strbuild`、`nmapset`、`futures`、`http`）会随之拉入各自的 decl包（`deps`）——嵌入方把挂载与函数体配对（`rut_std::logger::pkg()` 等），正是 ink +`logger::pkg` 的样子。`json` 与 `flow` 以同样方式拉入自己的包装器deps；没有特殊编译车道——每个模块都链接（[the compiler pipeline](compiler.md)）。"
 
-#: src/reference/stdlib.md:522
+#: src/reference/stdlib.md:532
 msgid "Generic exports link on their own: instantiation happens where the body lives, consumers request it, and `Vec<i64>` is one type program-wide ([the compiler pipeline](compiler.md))."
 msgstr "泛型导出自行链接：实例化发生在函数体所在之处，消费方发出请求，`Vec<i64>` 在全程序是同一个类型（[编译器流水线](compiler.md)）。"
 
@@ -19840,7 +19756,7 @@ msgstr "# packed plugins/server -> server.rutbundle (...) + symbol table\n"
 msgid "Two files leave the build:"
 msgstr "构建产出两个文件："
 
-#: src/reference/symbol-stripping.md:26 src/reference/cli.md:387
+#: src/reference/symbol-stripping.md:26 src/reference/cli.md:393
 msgid "file"
 msgstr "文件"
 
@@ -21708,7 +21624,7 @@ msgstr "它是**临时运行**车道：运行模块目录与捆绑包，`fmt`、
 msgid "The arg surface is clap: `rut --help` prints the commands, `rut <command> --help` the flags. `run` and `install` take their `<dir>` optionally — omitted, both act on the working directory (`.`): inside a module directory, `rut run` runs it and `rut install` pins it. Running `rut` with no subcommand prints the help to stderr and exits 2; a parse error — an unknown flag, a dangling flag value, an unparsable `--fuel` — is the same exit 2 with clap's message. The usage sketch above stays the quick map."
 msgstr "参数面由 clap 提供：`rut --help` 打印各命令，`rut <command> --help` 打印各标志。`run` 与`install` 的 `<dir>` 可省略 —— 省略时两者都作用于工作目录（`.`）：在模块目录内，`rut run` 运行它，`rutinstall` 把它的依赖固定进 `rut.lock`。不带子命令运行 `rut` 会把帮助打印到 stderr 并以退出码 2 结束；解析错误—— 未知标志、悬空的标志值、无法解析的 `--fuel` —— 同样以退出码 2 结束，并附带 clap 的消息。上面的用法速览仍是快速索引。"
 
-#: src/reference/cli.md:36 src/reference/cli.md:387
+#: src/reference/cli.md:36 src/reference/cli.md:393
 msgid "`run`"
 msgstr "`run`"
 
@@ -21752,7 +21668,7 @@ msgstr "其余输入在门口就被拒绝（退出码 2）：散置的 `.rut` �
 msgid "Flags and defaults:"
 msgstr "旗标与默认值："
 
-#: src/reference/cli.md:65 src/reference/cli.md:113 src/reference/cli.md:269
+#: src/reference/cli.md:65 src/reference/cli.md:113 src/reference/cli.md:275
 msgid "item"
 msgstr "条目"
 
@@ -21975,10 +21891,14 @@ msgid "The lock is machine-generated and **byte-deterministic** — rows sorted 
 msgstr "锁是机器生成的、**字节确定**的——行按 url 排序、字段顺序固定（`pkg`/`url`/`sha256`）、带头注释和结尾换行——同一闭包渲染出同样的字节，文件可以干净地 diff。url 是身份（取回键；一个 url 一行）；`pkg` 仅作显示（第一个拼出该 url 的依赖名）。解析与清单一样 JSONC 宽容（注释和尾逗号合法——手改也能加载），值层面的拒绝是路径定向的（`deps[1].sha256: must be 64 hex digits…`）。空闭包照样写空 deps 锁：记录『闭包解析为空』这件事。"
 
 #: src/reference/cli.md:212
+msgid "Every install (`--locked` included) also writes the **core prelude mirror** `$RUT_HOME/core/core.d.rut`, a byte-exact copy of the engine's embedded prelude that the editor's stdlib jumps resolve against: a missing or skewed copy drops those jumps (never a wrong one) until the next install heals it."
+msgstr "每一次安装（`--locked` 也一样）还会写入 **core prelude 镜像** `$RUT_HOME/core/core.d.rut`——引擎内嵌 prelude 的逐字节一致副本，编辑器跳转标准库时的目标就解析到它：副本缺失或错位时，这些跳转一律丢弃（绝不跳错），直到下一次安装自愈。"
+
+#: src/reference/cli.md:218
 msgid "The streams: progress on **stderr**, summaries on **stdout** —"
 msgstr "两条流：进度走 **stderr**，汇总走 **stdout**——"
 
-#: src/reference/cli.md:214
+#: src/reference/cli.md:220
 msgid ""
 "```text\n"
 "install: ink — downloading https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/ink.zip\n"
@@ -21988,351 +21908,351 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/cli.md:221
+#: src/reference/cli.md:227
 msgid "(a warm cache swaps the miss pair for one `install: ink — cache hit (2883 bytes)` line — no fake re-download flash; a re-run over an identical lock prints `rut.lock unchanged (1 rows, no drift)` and writes nothing)."
 msgstr "（缓存温热时，未命中的两行换成一行 `install: ink — cache hit (2883 bytes)`——没有假装重新下载的闪烁；对完全相同的锁重跑则打印 `rut.lock unchanged (1 rows, no drift)`，什么也不写。）"
 
-#: src/reference/cli.md:226
+#: src/reference/cli.md:232
 msgid "`--locked` never writes and never evicts: it fetches the same closure and verifies every row against the existing lock — the CI gate. A store miss still downloads (the same verify-then-publish), so `--locked` also warms the store on misses without writing the lock — the CI warm-up while the network is up, and the later offline `run` hits only the store."
 msgstr "`--locked` 绝不写入、绝不驱逐：它取回同样的闭包，把每一行对照现有锁校验——CI 的门。存储未命中仍会下载（同一条先校验后发布），所以 `--locked` 也会在未命中时预热存储、绝不写锁——网络畅通时的 CI 预热，之后的离线 `run` 便只命中存储。"
 
-#: src/reference/cli.md:233
+#: src/reference/cli.md:239
 msgid "`--locked` case"
 msgstr "`--locked` 情形"
 
-#: src/reference/cli.md:235
+#: src/reference/cli.md:241
 msgid "lock fresh"
 msgstr "锁是新的"
 
-#: src/reference/cli.md:235
+#: src/reference/cli.md:241
 msgid "`install: 1 url deps verified against rut.lock — 0 downloaded, 1 cache hits, 0 drift`, exit 0"
 msgstr "`install: 1 url deps verified against rut.lock — 0 downloaded, 1 cache hits, 0 drift`，退出码 0"
 
-#: src/reference/cli.md:236
+#: src/reference/cli.md:242
 msgid "no lock, non-empty closure"
 msgstr "无锁，闭包非空"
 
-#: src/reference/cli.md:236
+#: src/reference/cli.md:242
 msgid "the install recipe, exit 2: ``install: no rut.lock in <dir> — run `rut install` first``"
 msgstr "给出安装配方，退出码 2：``install: no rut.lock in <dir> — run `rut install` first``"
 
-#: src/reference/cli.md:237
+#: src/reference/cli.md:243
 msgid "no lock, empty closure"
 msgstr "无锁，闭包为空"
 
-#: src/reference/cli.md:237
+#: src/reference/cli.md:243
 msgid "passes lockless — a no-dep project needs no lock"
 msgstr "无锁通过——无依赖项目不需要锁"
 
-#: src/reference/cli.md:238
+#: src/reference/cli.md:244
 msgid "a dep's url has no lock row"
 msgstr "某依赖的 url 没有锁行"
 
-#: src/reference/cli.md:238
+#: src/reference/cli.md:244
 msgid "the `+` diff row, exit 2: ``+ <url> (dep `X` has no rut.lock row)``"
 msgstr "`+` diff 行，退出码 2：``+ <url> (dep `X` has no rut.lock row)``"
 
-#: src/reference/cli.md:239
+#: src/reference/cli.md:245
 msgid "fetched bytes break the lock's pin"
 msgstr "取回的字节打破锁的固定值"
 
-#: src/reference/cli.md:239
+#: src/reference/cli.md:245
 msgid "the `~` row, exit 2 — it names the url and BOTH hashes: ``~ <url> (dep `X` pins <lock sha>, the fetched bytes hash to <served sha>)``"
 msgstr "`~` 行，退出码 2——点名 url 和两个哈希：``~ <url> (dep `X` pins <lock sha>, the fetched bytes hash to <served sha>)``"
 
-#: src/reference/cli.md:240
+#: src/reference/cli.md:246
 msgid "a lock row no dep names anymore"
 msgstr "锁行不再被任何依赖点名"
 
-#: src/reference/cli.md:240
+#: src/reference/cli.md:246
 msgid "the `-` row, exit 2: `- <url> (no dep names this url anymore)`"
 msgstr "`-` 行，退出码 2：`- <url> (no dep names this url anymore)`"
 
-#: src/reference/cli.md:242
+#: src/reference/cli.md:248
 msgid "Any drift prints `install: --locked found drift, rut.lock untouched:` and the diff block; the lock file on disk is byte-for-byte what it was."
 msgstr "任何漂移都会打印 `install: --locked found drift, rut.lock untouched:` 和 diff 块；磁盘上的锁文件与之前逐字节相同。"
 
-#: src/reference/cli.md:245
+#: src/reference/cli.md:251
 msgid "**Concurrent installs serialize per project.** Before touching anything — every mode, `--locked` included — `install` takes an exclusive, kernel-enforced lock at `$RUT_HOME/locks/<sha256(canonical project path)[:16]>.lock` (the canonical dir's hash, so symlinked spellings share one lock; different projects install in parallel). A second install on the same project waits, announcing it on stderr —"
 msgstr "**并发安装按项目串行。** 在触碰任何东西之前——所有模式，包括 `--locked`——`install` 在 `$RUT_HOME/locks/<sha256(canonical project path)[:16]>.lock` 取得一把独占的、内核强制的锁（规范化目录的哈希，因此符号链接的拼法共享同一把锁；不同项目并行安装）。同一项目上的第二个安装会等待，并在 stderr 上宣告——"
 
-#: src/reference/cli.md:257
+#: src/reference/cli.md:263
 msgid "— and proceeds when the holder finishes (a crashed or Ctrl-C'd holder releases automatically; the lock rides the file descriptor). A holder that outstays **10 minutes** fails the wait loudly, naming the holder's pid and command as recorded in the lockfile. Readers never lock: `run`/`pack` and the editor read the store lock-free — content addressing makes concurrent reads safe by construction."
 msgstr "——并在持有者结束后继续（崩溃或 Ctrl-C 的持有者自动释放；锁搭载在文件描述符上）。超过 **10 分钟** 的持有者会让等待响亮失败，点名锁文件里记录的持有者 pid 与命令。读取者绝不加锁：`run`/`pack` 与编辑器无锁地读存储——按内容寻址让并发读取天然安全。"
 
-#: src/reference/cli.md:264
+#: src/reference/cli.md:270
 msgid "The global dep store"
 msgstr "全局依赖存储"
 
-#: src/reference/cli.md:266
+#: src/reference/cli.md:272
 msgid "`install` fills the store — the online lane; `run`/`pack` read the same store with the wire off:"
 msgstr "`install` 填充存储——联网车道；`run`/`pack` 关着线路读同一个存储："
 
-#: src/reference/cli.md:271
+#: src/reference/cli.md:277
 msgid "store root"
 msgstr "存储根目录"
 
-#: src/reference/cli.md:271
+#: src/reference/cli.md:277
 msgid "`$RUT_HOME/deps/<name>@<sha256[:16]>/` — the global dep store: `RUT_HOME` overrides the home (`~/.rut` the default), the pin IS the address (the manifest row's name + the lock pin's first 16 hex digits). Each dep dir holds `artifact.<zip\\|rutbundle>` (the pinned bytes as downloaded), `meta.json` (the full sha256, url, and artifact kind — readers never re-hash), and `unpack/` (the extracted tree — the tree `.zip` dep runs mount from). No dep cache lands beside a project: the project stays `rut.jsonc` + `rut.lock` + `src/` ([loading](loading.md))"
 msgstr "`$RUT_HOME/deps/<name>@<sha256[:16]>/`——全局依赖存储：`RUT_HOME` 覆盖主目录（默认 `~/.rut`），固定值即地址（清单行的名字 + 锁固定值的前 16 位十六进制）。每个依赖目录持有 `artifact.<zip\\|rutbundle>`（按下载原样的固定字节）、`meta.json`（完整 sha256、url 与工件种类——读取者绝不重新哈希）和 `unpack/`（解包后的树——`.zip` 依赖的运行挂载的就是这棵树）。依赖缓存绝不落在项目旁边：项目保持 `rut.jsonc` + `rut.lock` + `src/`（见[加载](loading.md)）"
 
-#: src/reference/cli.md:272
+#: src/reference/cli.md:278
 msgid "run cache"
 msgstr "运行缓存"
 
-#: src/reference/cli.md:272
+#: src/reference/cli.md:278
 msgid "`$RUT_HOME/run/<key>.rutbundle` — the whole-program archive cache `run` replays ([`run`](#run))"
 msgstr "`$RUT_HOME/run/<key>.rutbundle`——`run` 重放的整程序归档缓存（[`run`](#run)）"
 
-#: src/reference/cli.md:273
+#: src/reference/cli.md:279
 msgid "install locks"
 msgstr "安装锁"
 
-#: src/reference/cli.md:273
+#: src/reference/cli.md:279
 msgid "`$RUT_HOME/locks/<sha256(canonical project path)[:16]>.lock` — `install`'s per-project kernel-enforced mutex (stable files, created if missing; a future `--gc` prunes the accumulation). Readers never lock, and the store itself stays lock-free — content addressing + idempotent publishes make concurrent installs on DIFFERENT projects safe in parallel"
 msgstr "`$RUT_HOME/locks/<sha256(canonical project path)[:16]>.lock`——`install` 的每项目内核强制互斥锁（稳定的文件，缺失即创建；未来的 `--gc` 修剪累积）。读取者绝不加锁，存储本身保持无锁——按内容寻址 + 幂等发布让**不同**项目上的并发安装安全并行"
 
-#: src/reference/cli.md:274
+#: src/reference/cli.md:280
 msgid "store-first"
 msgstr "存储优先"
 
-#: src/reference/cli.md:274
+#: src/reference/cli.md:280
 msgid "a hit never touches the network — offline reloads are the point"
 msgstr "命中则绝不触碰网络 — 离线重载正是目的"
 
-#: src/reference/cli.md:275
+#: src/reference/cli.md:281
 msgid "miss (install)"
 msgstr "未命中（install）"
 
-#: src/reference/cli.md:275
+#: src/reference/cli.md:281
 msgid "GET (redirects on) under hard timeouts (10 s connect, 60 s whole-request — a stalled host fails loudly, never hangs), non-2xx is a loud error, a size cap refuses without buffering; the publish is verify-then-rename — the whole dep dir (artifact + meta + unpack tree) fills a tmp sibling and lands by ONE atomic rename, so a reader never sees a partial dep"
 msgstr "GET（跟随重定向），带硬超时（连接 10 秒、整个请求 60 秒——卡住的宿主响亮失败，绝不悬挂），非 2xx 是响亮的错误，大小上限不缓冲即拒绝；发布是先校验后改名——整个依赖目录（工件 + meta + 解包树）先填进 tmp 兄弟目录，再以一次原子改名落位，读取者绝不会看到半个依赖"
 
-#: src/reference/cli.md:276
+#: src/reference/cli.md:282
 msgid "miss (run/pack)"
 msgstr "未命中（run/pack）"
 
-#: src/reference/cli.md:276
+#: src/reference/cli.md:282
 msgid "the loud install-first refusal — run and pack never download"
 msgstr "响亮的先安装法则拒绝——run 与 pack 绝不下载"
 
-#: src/reference/cli.md:277
+#: src/reference/cli.md:283
 msgid "poisoned entry"
 msgstr "被污染的条目"
 
-#: src/reference/cli.md:277
+#: src/reference/cli.md:283
 msgid "the pin is the loader's law at the mount door — the pin's source is the root's `rut.lock`; when the door refuses, the CLI deletes the store dir whose meta names that url and exits 2 — the next `install` re-fetches and heals"
 msgstr "固定值是加载器在挂载门的法则——固定值的源头是根的 `rut.lock`；门拒绝时，CLI 删除 meta 里点名该 url 的存储目录并以退出码 2 结束——下一次 `install` 重新取回并自愈"
 
-#: src/reference/cli.md:279
+#: src/reference/cli.md:285
 msgid "The wire is `rut-native`'s `http` feature (default on) — a build with `default-features = false` (the wasm graphs) has no transport at all: a store miss on the download lane errors loudly instead of networking."
 msgstr "网络是 `rut-native` 的 `http` feature（默认开）—— `default-features = false` 的构建（wasm 图）没有任何传输：下载车道上的存储未命中会大声报错而不是联网"
 
-#: src/reference/cli.md:283 src/reference/cli.md:387
+#: src/reference/cli.md:289 src/reference/cli.md:393
 msgid "`fmt`"
 msgstr "`fmt`"
 
-#: src/reference/cli.md:290
+#: src/reference/cli.md:296
 msgid "The canonical formatter. Behavior:"
 msgstr "规范的格式化器。行为："
 
-#: src/reference/cli.md:292
+#: src/reference/cli.md:298
 msgid "a **directory** argument is walked recursively; every `.rut` file is collected (sorted) and formatted;"
 msgstr "**目录**实参会被递归遍历；每个 `.rut` 文件被收集（排序）并格式化；"
 
-#: src/reference/cli.md:294
+#: src/reference/cli.md:300
 msgid "style comes from the nearest ancestor `rut.jsonc`'s `style` block; no manifest → defaults ([project structure](project-structure.md));"
 msgstr ""
 
-#: src/reference/cli.md:296
+#: src/reference/cli.md:302
 msgid "`.d.rut` files are formatted in declaration mode;"
 msgstr "`.d.rut` 文件以声明模式格式化；"
 
-#: src/reference/cli.md:297
+#: src/reference/cli.md:303
 msgid "a file that does not parse clean is **refused** (diagnostics listed, nonzero exit) — fmt never reformats on a parse error;"
 msgstr "解析不干净的文件会被**拒绝**（列出诊断，非零退出）——fmt 绝不在解析错误时重排；"
 
-#: src/reference/cli.md:299
+#: src/reference/cli.md:305
 msgid "the formatted text is **re-parsed before it is written**: an output that does not parse clean refuses the write (`fmt: <file>: the formatted text does not parse clean`, nonzero exit) and the file is left untouched — fmt never writes what it cannot read back;"
 msgstr "格式化后的文本在写入前会**重新解析**：解析不干净的输出会拒绝写入（`fmt: <file>: the formatted text does not parse clean`，非零退出），文件保持原样——fmt 绝不写出它读不回来的内容；"
 
-#: src/reference/cli.md:303
+#: src/reference/cli.md:309
 msgid "default mode rewrites in place and prints `formatted: <path>` per changed file;"
 msgstr "默认模式就地重写，并对每个变更文件打印 `formatted: <path>`；"
 
-#: src/reference/cli.md:305
+#: src/reference/cli.md:311
 msgid "`--check` writes nothing: it prints `unformatted: <path>` for each would-change file and exits nonzero, or `fmt: N file(s) formatted` when everything is clean."
 msgstr "`--check` 不写任何东西：它为每个将要变更的文件打印 `unformatted: <path>` 并以非零码退出；当一切干净时打印 `fmt: N file(s) formatted`。"
 
-#: src/reference/cli.md:309
+#: src/reference/cli.md:315
 msgid "`pack`"
 msgstr "`pack`"
 
-#: src/reference/cli.md:312
+#: src/reference/cli.md:318
 msgid "# --mode source is the default: the .zip\n"
 msgstr ""
 
-#: src/reference/cli.md:314
+#: src/reference/cli.md:320
 msgid "# packed plugins/server -> plugins/server.rutbundle (18304 bytes)\n"
 msgstr ""
 
-#: src/reference/cli.md:316
+#: src/reference/cli.md:322
 msgid "# packed plugins/server -> plugins/server.rutbundle (...) + symbol table\n"
 msgstr "# packed plugins/server -> plugins/server.rutbundle (...) + symbol table\n"
 
-#: src/reference/cli.md:321
+#: src/reference/cli.md:327
 msgid "Packs a module directory into **one deterministic artifact** — same input, same bytes — in one of two modes:"
 msgstr "把模块目录打包成**一个确定性的工件**——相同输入，相同字节——两种模式之一："
 
-#: src/reference/cli.md:324 src/reference/cli.md:387
+#: src/reference/cli.md:330 src/reference/cli.md:393
 msgid "mode"
 msgstr "模式"
 
-#: src/reference/cli.md:324
+#: src/reference/cli.md:330
 msgid "default out"
 msgstr "默认输出"
 
-#: src/reference/cli.md:324
+#: src/reference/cli.md:330
 msgid "what rides"
 msgstr "承载什么"
 
-#: src/reference/cli.md:326
+#: src/reference/cli.md:332
 msgid "`--mode source` (the default)"
 msgstr "`--mode source`（默认）"
 
-#: src/reference/cli.md:326
+#: src/reference/cli.md:332
 msgid "`<dir>.zip`"
 msgstr ""
 
-#: src/reference/cli.md:326
+#: src/reference/cli.md:332
 msgid "the **source zip** — the directory packed for travel: `rut.jsonc` at the archive root, the module tree under `src/`, and every dep embedded under `deps/<name>@<fp16>/` — a source dep as its own tree, a compiled dep (a `.rutbundle` url dep) as its `.rutbundle` file verbatim ([the source zip](bundles.md#the-source-zip--the-source-transport))"
 msgstr "**源码压缩包**——为旅行打包的目录：档案根的 `rut.jsonc`、`src/` 之下的模块树、以及每个依赖都内嵌于 `deps/<name>@<fp16>/` 之下——源码 dep 以自己的树，编译 dep（`.rutbundle` url dep）以其 `.rutbundle` 文件原样（[源码压缩包](bundles.md#the-source-zip--the-source-transport)）"
 
-#: src/reference/cli.md:327
+#: src/reference/cli.md:333
 msgid "`--mode bin`"
 msgstr ""
 
-#: src/reference/cli.md:327
+#: src/reference/cli.md:333
 msgid "`<dir>.rutbundle`"
 msgstr ""
 
-#: src/reference/cli.md:327
+#: src/reference/cli.md:333
 msgid "the **compiled wire** ([module bundles](bundles.md)): a **lib** pkg packs **compiled** (format_version 13) — the root and every source dep ride as `mod.rutc` binaries (bodies + surface — the linking truth) under `deps/<name>@<fp16>/` identity directories, host pkgs (and declared deps whose unit did not link) ride as declaration file sets, and the scope ledger's rows spell the identities so any loader can rebase the binaries onto its own numbering"
 msgstr "**编译线**（[模块捆绑包](bundles.md)）：**lib** 包**编译**打包（format_version 13）——根与每个源码 dep 都以 `mod.rutc` 二进制承载（函数体 + 表面——链接的真相），落在 `deps/<name>@<fp16>/` 标识目录下；宿主包（以及其单元未链接的声明 dep）以声明文件集承载；作用域台账的行拼写标识，任何加载器都能把二进制重定基到自己的编号上"
 
-#: src/reference/cli.md:329
+#: src/reference/cli.md:335
 msgid "`-o` overrides the default sibling output in both modes. A root that produces no compiled program — a `type = \"host\"` pkg — is refused in bin mode: `pack a source pkg instead`; source mode packs it fine (the surface rides as source). In bin mode a host pkg packs as a **decl root** (its `.d.rut` surface riding as source at the canonical `mod.d.rut` name, single-package) and refuses `--strip` there (`no symbols to strip`); `run` accepts either bundle directly — though running a host bundle refuses with intent: bind its rows from the embedder ([module bundles](bundles.md)). The bin-mode pack door STAMPS the `format`/`format_version` rows into the packed manifest — the directory grammar retired the pair (writing it in `rut.jsonc` refuses loudly), and the packer is its one writer, so the same project publishes both ways without hand-editing (a source zip's manifest does not claim the compiled wire; the rows drop there)."
 msgstr "`-o` 在两种模式下都覆盖默认的旁边输出。产不出编译程序的根——`type = \\\"host\\\"` 包——在 bin 模式被拒绝：`pack a source pkg instead`；source 模式打包它毫无问题（表面以源码搭乘）。bin 模式下宿主包按**声明根**打包（其 `.d.rut` 表面以规范的 `mod.d.rut` 名以源码承载，单包），并在那里拒绝 `--strip`（`no symbols to strip`）；`run` 直接接受两种捆绑包——不过运行宿主捆绑包会带着意图拒绝：从嵌入方绑定它的行（[模块捆绑包](bundles.md)）。bin 模式的打包门把 `format`/`format_version` 行_盖_进打包后的清单——目录文法已淘汰这对键（在 `rut.jsonc` 里写它会大声拒绝），打包器是其唯一写者，因此同一项目无需手改即可两种方式发布（源码压缩包的清单不认领编译线；行在那里丢弃）。"
 
-#: src/reference/cli.md:344
+#: src/reference/cli.md:350
 msgid "**The source zip's manifest is rewritten at pack.** Every `[deps]` descriptor becomes `{ \"path\": \"deps/<name>@<fp16>\" }` — `url` fields and external `path` values drop (everything embeds), the row keys stay, and comments outside the replaced descriptor blocks ride. The dep dirname is the **tree identity**: the first 16 lowercase hex of sha256 over the package's own rewritten manifest and its `src/**.rut` sources — the tree flavor of the content identity, as against the wire flavor's four canonical ride files (the two never cross-compare); two identities of one name coexist side by side."
 msgstr "**源码压缩包的清单在打包时被改写。**每条 `[deps]` 描述符变成 `{ \"path\": \"deps/<name>@<fp16>\" }`——`url` 字段与外部 `path` 值丢弃（一切皆内嵌），行键保留，被替换描述符块之外的注释随行。dep 目录名是**树标识**：对该包自己被改写的清单与其 `src/**.rut` 源码取 sha256 的前 16 位小写十六进制——内容标识的树风味（tree flavor），对照线风味（wire flavor）的四个规范搭乘文件（两种绝不互比）；同一名字的两个标识并肩共存。"
 
-#: src/reference/cli.md:354
+#: src/reference/cli.md:360
 msgid "Pack-time tree gates: a `.rut` outside a `src/` shell refuses — ``rut code rides only under a `src/` shell — declare it (`mod …;`) and move it under `src/`, or delete it`` — and an undeclared `.rut` under `src/` refuses — ``nothing declares this module — `mod …;` it from its parent or delete it``."
 msgstr "打包期的树门：`src/` 壳之外的 `.rut` 拒绝——``rut code rides only under a `src/` shell — declare it (`mod …;`) and move it under `src/`, or delete it``——而 `src/` 之下未被声明的 `.rut` 拒绝——``nothing declares this module — `mod …;` it from its parent or delete it``。"
 
-#: src/reference/cli.md:360
+#: src/reference/cli.md:366
 msgid "`--strip` is a bin-mode lane: `rut pack <dir> --strip` without `--mode bin` refuses at the door — `pack: --strip is a --mode bin lane — a source zip carries source, not symbols; drop the flag or pass --mode bin`. In bin mode it mangles every renameable name and strips the symbolication tables from the emitted binaries, writing the private symbol table at the sibling path `<out-without-ext>.rutsym` — the sidecar is never an entry inside the bundle. It needs a fully-compiled closure: a source group that could bind a compiled group's surface is a pointed refusal. See [Symbol stripping and `.rutsym` sidecars](symbol-stripping.md)."
 msgstr "`--strip` 是 bin 模式的车道：不带 `--mode bin` 的 `rut pack <dir> --strip` 在门口拒绝——``pack: --strip is a --mode bin lane — a source zip carries source, not symbols; drop the flag or pass --mode bin``。bin 模式下它把每个可改名的名字改名，并从产出的二进制里剥离符号化表，把私有符号表写在旁边的路径 `<out-without-ext>.rutsym`——旁车绝不是捆绑包里的一个条目。它需要一个全编译的闭包：可能绑定某编译组表面的源码组会被明确拒绝。见[符号剥离与 `.rutsym` 旁车](symbol-stripping.md)。"
 
-#: src/reference/cli.md:371 src/reference/cli.md:387
+#: src/reference/cli.md:377 src/reference/cli.md:393
 msgid "`dump`"
 msgstr "`dump`"
 
-#: src/reference/cli.md:377
+#: src/reference/cli.md:383
 msgid "Prints the compiler's view of one file: the `== AST ==` section followed by `== IR ==` (per-function typed register tables and op listings). Compilation is the same offered-world pipeline `run` uses, minus execution and verification. `.d.rut` inputs dump in declaration mode — useful for inspecting a host surface's slots."
 msgstr "打印编译器对单个文件的视图：`== AST ==` 段后跟 `== IR ==`（逐函数的类型化寄存器表与 op 列表）。编译与 `run` 用的同一套 offer 世界流水线相同，只省去执行与校验。`.d.rut` 输入以声明模式转储 —— 适合查看宿主表面的槽位。"
 
-#: src/reference/cli.md:385
+#: src/reference/cli.md:391
 msgid "The file extension selects the parser mode:"
 msgstr "文件扩展名选择解析器模式："
 
-#: src/reference/cli.md:389
+#: src/reference/cli.md:395
 msgid "`*.rut`"
 msgstr "`*.rut`"
 
-#: src/reference/cli.md:389
+#: src/reference/cli.md:395
 msgid "implementation"
 msgstr "实现"
 
-#: src/reference/cli.md:389
+#: src/reference/cli.md:395
 msgid "the package's designated `entry fn` (a loose file is refused)"
 msgstr "运行包内被指定的 `entry fn`（松散文件会被拒绝）"
 
-#: src/reference/cli.md:389
+#: src/reference/cli.md:395
 msgid "formats impls"
 msgstr "格式化 impl"
 
-#: src/reference/cli.md:389
+#: src/reference/cli.md:395
 msgid "AST + IR of the module"
 msgstr "模块的 AST + IR"
 
-#: src/reference/cli.md:390
+#: src/reference/cli.md:396
 msgid "`*.d.rut`"
 msgstr "`*.d.rut`"
 
-#: src/reference/cli.md:390
+#: src/reference/cli.md:396
 msgid "declaration"
 msgstr "声明"
 
-#: src/reference/cli.md:390
+#: src/reference/cli.md:396
 msgid "refused (exit 2)"
 msgstr "拒绝（退出码 2）"
 
-#: src/reference/cli.md:390
+#: src/reference/cli.md:396
 msgid "formats the surface"
 msgstr "格式化表面"
 
-#: src/reference/cli.md:390
+#: src/reference/cli.md:396
 msgid "the surface's AST + IR"
 msgstr "表面的 AST + IR"
 
-#: src/reference/cli.md:392
+#: src/reference/cli.md:398
 msgid "Exit codes"
 msgstr "退出码"
 
-#: src/reference/cli.md:394
+#: src/reference/cli.md:400
 msgid "code"
 msgstr "码"
 
-#: src/reference/cli.md:396
+#: src/reference/cli.md:402
 msgid "`0`"
 msgstr "`0`"
 
-#: src/reference/cli.md:396
+#: src/reference/cli.md:402
 msgid "success"
 msgstr "成功"
 
-#: src/reference/cli.md:397
+#: src/reference/cli.md:403
 msgid "`1`"
 msgstr "`1`"
 
-#: src/reference/cli.md:397
+#: src/reference/cli.md:403
 msgid "compile diagnostics; no binary emitted; binary decode or verify failure; VM boot failure; a trap at run; `fmt` refuses a file that does not parse; `fmt --check` found drift; a `pack` output-write failure"
 msgstr "编译诊断；未发出二进制；二进制解码或校验失败；VM 启动失败；运行中的陷阱；`fmt` 拒绝解析不了的文件；`fmt --check` 发现漂移；一次 `pack` 输出写入失败"
 
-#: src/reference/cli.md:398
+#: src/reference/cli.md:404
 msgid "`2`"
 msgstr "`2`"
 
-#: src/reference/cli.md:398
+#: src/reference/cli.md:404
 msgid "usage errors (missing arguments); unreadable input file; `run` on a `.d.rut`; `run` on an input that is neither a module directory nor a `.rutbundle`; a url dep missing from the global dep store (the install-first refusal — `run`/`pack` never download); `fmt` finds no `.rut` files under a directory; a url dep the root's `rut.lock` does not pin, or whose fetched bytes break the lock's pin (the poisoned store entry is evicted); `install` on a `.rutbundle`; `install --locked` drift, including the missing-lock refusal; `install` on a directory whose graph fails to mount against the computed pins; `new` onto an existing `rut.jsonc`/`src/mod.rut`/`rut.lock`, or an illegal package name; a `pack` refusal — `--strip` without `--mode bin`, a `.rut` outside the `src/` shell, an undeclared `.rut` under `src/`, a host root in bin mode, a url dep the lock does not pin"
 msgstr "用法错误（缺参数）；输入文件不可读；对 `.d.rut` 运行 `run`；对既非模块目录也非 `.rutbundle` 的输入运行 `run`；某条 url 依赖不在全局依赖存储里（先安装法则的拒绝——`run`/`pack` 绝不下载）；`fmt` 在目录下找不到 `.rut` 文件；某条 url 依赖遍历根的 `rut.lock` 未固定、或其取回字节打破锁的固定值（被污染的存储条目被驱逐）；对 `.rutbundle` 运行 `install`；`install --locked` 漂移，包括缺锁拒绝；`install` 的目录整图未能按算出的固定值挂载；`new` 落在已有的 `rut.jsonc`/`src/mod.rut`/`rut.lock` 上，或非法的包名；一次 `pack` 拒绝——不带 `--mode bin` 的 `--strip`、`src/` 壳之外的 `.rut`、`src/` 之下未被声明的 `.rut`、bin 模式下的宿主根、锁未固定的 url 依赖"
 
-#: src/reference/cli.md:400
+#: src/reference/cli.md:406
 msgid "Diagnostics go to stderr; the success summaries (`pack`'s packed line, `install`'s resolved/verified lines and lock reports) go to stdout."
 msgstr "诊断走 stderr；成功汇总（`pack` 的打包行、`install` 的解析/校验行与锁报告）走 stdout。"
 
-#: src/reference/cli.md:406
+#: src/reference/cli.md:412
 msgid "The CLI offers and binds on behalf of the program, but it never injects names the program did not declare: a program that never spells `use ink::` gets no logger; one that never offers the async packages has no launcher and `await` stays cold-poll inline ([core and the swappable packages](stdlib.md))."
 msgstr "CLI 替程序 offer 并绑定，但从不注入程序未声明的名字：从不拼 `use ink::` 的程序得不到 logger；从不 offer 异步包的程序没有启动器，`await` 保持内联冷轮询（[core 与可换包](stdlib.md)）。"
 
-#: src/reference/cli.md:411
+#: src/reference/cli.md:417
 msgid "The HTTP lane is native-only: the CLI build carries it, wasm builds do not."
 msgstr "HTTP 链路仅限原生：CLI 构建携带它，wasm 构建不携带。"
 
-#: src/reference/cli.md:413
+#: src/reference/cli.md:419
 msgid "`run` on a module directory is the deployment path for development; `pack` + `run <bundle>` is the shipping path — both run the identical contract ([loading and the embed loop](loading.md))."
 msgstr "对模块目录执行 `run` 是开发期的部署路径；`pack` + `run <bundle>` 是发布路径——两者运行完全相同的契约（[加载与嵌入循环](loading.md)）。"
 

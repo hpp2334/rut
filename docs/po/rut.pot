@@ -1029,7 +1029,7 @@ msgstr ""
 msgid "The formatter is the style — there is no configuration:"
 msgstr ""
 
-#: src/quick-start/first-program.md:154 src/reference/cli.md:286
+#: src/quick-start/first-program.md:154 src/reference/cli.md:292
 msgid "# rewrite in place\n"
 msgstr ""
 
@@ -1226,7 +1226,7 @@ msgid "Types"
 msgstr ""
 
 #: src/tutorial/values-and-variables.md:13 src/reference/primitive-types.md:7
-#: src/reference/native-containers.md:115 src/reference/cli.md:404
+#: src/reference/native-containers.md:115 src/reference/cli.md:410
 msgid "Notes"
 msgstr ""
 
@@ -19160,8 +19160,8 @@ msgid ""
 msgstr ""
 
 #: src/reference/embedding.md:282 src/reference/templates.md:17
-#: src/reference/cli.md:65 src/reference/cli.md:113 src/reference/cli.md:233
-#: src/reference/cli.md:269
+#: src/reference/cli.md:65 src/reference/cli.md:113 src/reference/cli.md:239
+#: src/reference/cli.md:275
 msgid "behavior"
 msgstr ""
 
@@ -20991,7 +20991,7 @@ msgid ""
 msgstr ""
 
 #: src/reference/host-fns.md:150 src/reference/frontend.md:170
-#: src/reference/cli.md:383
+#: src/reference/cli.md:389
 msgid "Declaration mode"
 msgstr ""
 
@@ -21258,7 +21258,7 @@ msgstr ""
 #: src/reference/host-fns.md:309 src/reference/stdlib.md:36
 #: src/reference/stdlib.md:174 src/reference/stdlib.md:225
 #: src/reference/stdlib.md:406 src/reference/typed-bytecode.md:101
-#: src/reference/project-structure.md:59 src/reference/cli.md:394
+#: src/reference/project-structure.md:59 src/reference/cli.md:400
 #: src/reference/glossary.md:9
 msgid "meaning"
 msgstr ""
@@ -25651,7 +25651,7 @@ msgstr ""
 msgid "Two files leave the build:"
 msgstr ""
 
-#: src/reference/symbol-stripping.md:26 src/reference/cli.md:387
+#: src/reference/symbol-stripping.md:26 src/reference/cli.md:393
 msgid "file"
 msgstr ""
 
@@ -28696,7 +28696,7 @@ msgid ""
 "with clap's message. The usage sketch above stays the quick map."
 msgstr ""
 
-#: src/reference/cli.md:36 src/reference/cli.md:387
+#: src/reference/cli.md:36 src/reference/cli.md:393
 msgid "`run`"
 msgstr ""
 
@@ -28766,7 +28766,7 @@ msgstr ""
 msgid "Flags and defaults:"
 msgstr ""
 
-#: src/reference/cli.md:65 src/reference/cli.md:113 src/reference/cli.md:269
+#: src/reference/cli.md:65 src/reference/cli.md:113 src/reference/cli.md:275
 msgid "item"
 msgstr ""
 
@@ -29089,10 +29089,18 @@ msgid ""
 msgstr ""
 
 #: src/reference/cli.md:212
+msgid ""
+"Every install (`--locked` included) also writes the **core prelude mirror** "
+"`$RUT_HOME/core/core.d.rut`, a byte-exact copy of the engine's embedded "
+"prelude that the editor's stdlib jumps resolve against: a missing or skewed "
+"copy drops those jumps (never a wrong one) until the next install heals it."
+msgstr ""
+
+#: src/reference/cli.md:218
 msgid "The streams: progress on **stderr**, summaries on **stdout** —"
 msgstr ""
 
-#: src/reference/cli.md:214
+#: src/reference/cli.md:220
 msgid ""
 "```text\n"
 "install: ink — downloading "
@@ -29104,14 +29112,14 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/cli.md:221
+#: src/reference/cli.md:227
 msgid ""
 "(a warm cache swaps the miss pair for one `install: ink — cache hit (2883 "
 "bytes)` line — no fake re-download flash; a re-run over an identical lock "
 "prints `rut.lock unchanged (1 rows, no drift)` and writes nothing)."
 msgstr ""
 
-#: src/reference/cli.md:226
+#: src/reference/cli.md:232
 msgid ""
 "`--locked` never writes and never evicts: it fetches the same closure and "
 "verifies every row against the existing lock — the CI gate. A store miss "
@@ -29120,71 +29128,71 @@ msgid ""
 "is up, and the later offline `run` hits only the store."
 msgstr ""
 
-#: src/reference/cli.md:233
+#: src/reference/cli.md:239
 msgid "`--locked` case"
 msgstr ""
 
-#: src/reference/cli.md:235
+#: src/reference/cli.md:241
 msgid "lock fresh"
 msgstr ""
 
-#: src/reference/cli.md:235
+#: src/reference/cli.md:241
 msgid ""
 "`install: 1 url deps verified against rut.lock — 0 downloaded, 1 cache hits, "
 "0 drift`, exit 0"
 msgstr ""
 
-#: src/reference/cli.md:236
+#: src/reference/cli.md:242
 msgid "no lock, non-empty closure"
 msgstr ""
 
-#: src/reference/cli.md:236
+#: src/reference/cli.md:242
 msgid ""
 "the install recipe, exit 2: ``install: no rut.lock in <dir> — run `rut "
 "install` first``"
 msgstr ""
 
-#: src/reference/cli.md:237
+#: src/reference/cli.md:243
 msgid "no lock, empty closure"
 msgstr ""
 
-#: src/reference/cli.md:237
+#: src/reference/cli.md:243
 msgid "passes lockless — a no-dep project needs no lock"
 msgstr ""
 
-#: src/reference/cli.md:238
+#: src/reference/cli.md:244
 msgid "a dep's url has no lock row"
 msgstr ""
 
-#: src/reference/cli.md:238
+#: src/reference/cli.md:244
 msgid "the `+` diff row, exit 2: ``+ <url> (dep `X` has no rut.lock row)``"
 msgstr ""
 
-#: src/reference/cli.md:239
+#: src/reference/cli.md:245
 msgid "fetched bytes break the lock's pin"
 msgstr ""
 
-#: src/reference/cli.md:239
+#: src/reference/cli.md:245
 msgid ""
 "the `~` row, exit 2 — it names the url and BOTH hashes: ``~ <url> (dep `X` "
 "pins <lock sha>, the fetched bytes hash to <served sha>)``"
 msgstr ""
 
-#: src/reference/cli.md:240
+#: src/reference/cli.md:246
 msgid "a lock row no dep names anymore"
 msgstr ""
 
-#: src/reference/cli.md:240
+#: src/reference/cli.md:246
 msgid "the `-` row, exit 2: `- <url> (no dep names this url anymore)`"
 msgstr ""
 
-#: src/reference/cli.md:242
+#: src/reference/cli.md:248
 msgid ""
 "Any drift prints `install: --locked found drift, rut.lock untouched:` and "
 "the diff block; the lock file on disk is byte-for-byte what it was."
 msgstr ""
 
-#: src/reference/cli.md:245
+#: src/reference/cli.md:251
 msgid ""
 "**Concurrent installs serialize per project.** Before touching anything — "
 "every mode, `--locked` included — `install` takes an exclusive, "
@@ -29194,7 +29202,7 @@ msgid ""
 "same project waits, announcing it on stderr —"
 msgstr ""
 
-#: src/reference/cli.md:257
+#: src/reference/cli.md:263
 msgid ""
 "— and proceeds when the holder finishes (a crashed or Ctrl-C'd holder "
 "releases automatically; the lock rides the file descriptor). A holder that "
@@ -29204,21 +29212,21 @@ msgid ""
 "reads safe by construction."
 msgstr ""
 
-#: src/reference/cli.md:264
+#: src/reference/cli.md:270
 msgid "The global dep store"
 msgstr ""
 
-#: src/reference/cli.md:266
+#: src/reference/cli.md:272
 msgid ""
 "`install` fills the store — the online lane; `run`/`pack` read the same "
 "store with the wire off:"
 msgstr ""
 
-#: src/reference/cli.md:271
+#: src/reference/cli.md:277
 msgid "store root"
 msgstr ""
 
-#: src/reference/cli.md:271
+#: src/reference/cli.md:277
 msgid ""
 "`$RUT_HOME/deps/<name>@<sha256[:16]>/` — the global dep store: `RUT_HOME` "
 "overrides the home (`~/.rut` the default), the pin IS the address (the "
@@ -29230,21 +29238,21 @@ msgid ""
 "`rut.lock` + `src/` ([loading](loading.md))"
 msgstr ""
 
-#: src/reference/cli.md:272
+#: src/reference/cli.md:278
 msgid "run cache"
 msgstr ""
 
-#: src/reference/cli.md:272
+#: src/reference/cli.md:278
 msgid ""
 "`$RUT_HOME/run/<key>.rutbundle` — the whole-program archive cache `run` "
 "replays ([`run`](#run))"
 msgstr ""
 
-#: src/reference/cli.md:273
+#: src/reference/cli.md:279
 msgid "install locks"
 msgstr ""
 
-#: src/reference/cli.md:273
+#: src/reference/cli.md:279
 msgid ""
 "`$RUT_HOME/locks/<sha256(canonical project path)[:16]>.lock` — `install`'s "
 "per-project kernel-enforced mutex (stable files, created if missing; a "
@@ -29253,19 +29261,19 @@ msgid ""
 "concurrent installs on DIFFERENT projects safe in parallel"
 msgstr ""
 
-#: src/reference/cli.md:274
+#: src/reference/cli.md:280
 msgid "store-first"
 msgstr ""
 
-#: src/reference/cli.md:274
+#: src/reference/cli.md:280
 msgid "a hit never touches the network — offline reloads are the point"
 msgstr ""
 
-#: src/reference/cli.md:275
+#: src/reference/cli.md:281
 msgid "miss (install)"
 msgstr ""
 
-#: src/reference/cli.md:275
+#: src/reference/cli.md:281
 msgid ""
 "GET (redirects on) under hard timeouts (10 s connect, 60 s whole-request — a "
 "stalled host fails loudly, never hangs), non-2xx is a loud error, a size cap "
@@ -29274,19 +29282,19 @@ msgid ""
 "atomic rename, so a reader never sees a partial dep"
 msgstr ""
 
-#: src/reference/cli.md:276
+#: src/reference/cli.md:282
 msgid "miss (run/pack)"
 msgstr ""
 
-#: src/reference/cli.md:276
+#: src/reference/cli.md:282
 msgid "the loud install-first refusal — run and pack never download"
 msgstr ""
 
-#: src/reference/cli.md:277
+#: src/reference/cli.md:283
 msgid "poisoned entry"
 msgstr ""
 
-#: src/reference/cli.md:277
+#: src/reference/cli.md:283
 msgid ""
 "the pin is the loader's law at the mount door — the pin's source is the "
 "root's `rut.lock`; when the door refuses, the CLI deletes the store dir "
@@ -29294,44 +29302,44 @@ msgid ""
 "heals"
 msgstr ""
 
-#: src/reference/cli.md:279
+#: src/reference/cli.md:285
 msgid ""
 "The wire is `rut-native`'s `http` feature (default on) — a build with "
 "`default-features = false` (the wasm graphs) has no transport at all: a "
 "store miss on the download lane errors loudly instead of networking."
 msgstr ""
 
-#: src/reference/cli.md:283 src/reference/cli.md:387
+#: src/reference/cli.md:289 src/reference/cli.md:393
 msgid "`fmt`"
 msgstr ""
 
-#: src/reference/cli.md:290
+#: src/reference/cli.md:296
 msgid "The canonical formatter. Behavior:"
 msgstr ""
 
-#: src/reference/cli.md:292
+#: src/reference/cli.md:298
 msgid ""
 "a **directory** argument is walked recursively; every `.rut` file is "
 "collected (sorted) and formatted;"
 msgstr ""
 
-#: src/reference/cli.md:294
+#: src/reference/cli.md:300
 msgid ""
 "style comes from the nearest ancestor `rut.jsonc`'s `style` block; no "
 "manifest → defaults ([project structure](project-structure.md));"
 msgstr ""
 
-#: src/reference/cli.md:296
+#: src/reference/cli.md:302
 msgid "`.d.rut` files are formatted in declaration mode;"
 msgstr ""
 
-#: src/reference/cli.md:297
+#: src/reference/cli.md:303
 msgid ""
 "a file that does not parse clean is **refused** (diagnostics listed, nonzero "
 "exit) — fmt never reformats on a parse error;"
 msgstr ""
 
-#: src/reference/cli.md:299
+#: src/reference/cli.md:305
 msgid ""
 "the formatted text is **re-parsed before it is written**: an output that "
 "does not parse clean refuses the write (`fmt: <file>: the formatted text "
@@ -29339,63 +29347,63 @@ msgid ""
 "never writes what it cannot read back;"
 msgstr ""
 
-#: src/reference/cli.md:303
+#: src/reference/cli.md:309
 msgid ""
 "default mode rewrites in place and prints `formatted: <path>` per changed "
 "file;"
 msgstr ""
 
-#: src/reference/cli.md:305
+#: src/reference/cli.md:311
 msgid ""
 "`--check` writes nothing: it prints `unformatted: <path>` for each "
 "would-change file and exits nonzero, or `fmt: N file(s) formatted` when "
 "everything is clean."
 msgstr ""
 
-#: src/reference/cli.md:309
+#: src/reference/cli.md:315
 msgid "`pack`"
 msgstr ""
 
-#: src/reference/cli.md:312
+#: src/reference/cli.md:318
 msgid "# --mode source is the default: the .zip\n"
 msgstr ""
 
-#: src/reference/cli.md:314
+#: src/reference/cli.md:320
 msgid "# packed plugins/server -> plugins/server.rutbundle (18304 bytes)\n"
 msgstr ""
 
-#: src/reference/cli.md:316
+#: src/reference/cli.md:322
 msgid ""
 "# packed plugins/server -> plugins/server.rutbundle (...) + symbol table\n"
 msgstr ""
 
-#: src/reference/cli.md:321
+#: src/reference/cli.md:327
 msgid ""
 "Packs a module directory into **one deterministic artifact** — same input, "
 "same bytes — in one of two modes:"
 msgstr ""
 
-#: src/reference/cli.md:324 src/reference/cli.md:387
+#: src/reference/cli.md:330 src/reference/cli.md:393
 msgid "mode"
 msgstr ""
 
-#: src/reference/cli.md:324
+#: src/reference/cli.md:330
 msgid "default out"
 msgstr ""
 
-#: src/reference/cli.md:324
+#: src/reference/cli.md:330
 msgid "what rides"
 msgstr ""
 
-#: src/reference/cli.md:326
+#: src/reference/cli.md:332
 msgid "`--mode source` (the default)"
 msgstr ""
 
-#: src/reference/cli.md:326
+#: src/reference/cli.md:332
 msgid "`<dir>.zip`"
 msgstr ""
 
-#: src/reference/cli.md:326
+#: src/reference/cli.md:332
 msgid ""
 "the **source zip** — the directory packed for travel: `rut.jsonc` at the "
 "archive root, the module tree under `src/`, and every dep embedded under "
@@ -29404,15 +29412,15 @@ msgid ""
 "zip](bundles.md#the-source-zip--the-source-transport))"
 msgstr ""
 
-#: src/reference/cli.md:327
+#: src/reference/cli.md:333
 msgid "`--mode bin`"
 msgstr ""
 
-#: src/reference/cli.md:327
+#: src/reference/cli.md:333
 msgid "`<dir>.rutbundle`"
 msgstr ""
 
-#: src/reference/cli.md:327
+#: src/reference/cli.md:333
 msgid ""
 "the **compiled wire** ([module bundles](bundles.md)): a **lib** pkg packs "
 "**compiled** (format_version 13) — the root and every source dep ride as "
@@ -29423,7 +29431,7 @@ msgid ""
 "onto its own numbering"
 msgstr ""
 
-#: src/reference/cli.md:329
+#: src/reference/cli.md:335
 msgid ""
 "`-o` overrides the default sibling output in both modes. A root that "
 "produces no compiled program — a `type = \"host\"` pkg — is refused in bin "
@@ -29440,7 +29448,7 @@ msgid ""
 "claim the compiled wire; the rows drop there)."
 msgstr ""
 
-#: src/reference/cli.md:344
+#: src/reference/cli.md:350
 msgid ""
 "**The source zip's manifest is rewritten at pack.** Every `[deps]` "
 "descriptor becomes `{ \"path\": \"deps/<name>@<fp16>\" }` — `url` fields and "
@@ -29453,7 +29461,7 @@ msgid ""
 "side."
 msgstr ""
 
-#: src/reference/cli.md:354
+#: src/reference/cli.md:360
 msgid ""
 "Pack-time tree gates: a `.rut` outside a `src/` shell refuses — ``rut code "
 "rides only under a `src/` shell — declare it (`mod …;`) and move it under "
@@ -29461,7 +29469,7 @@ msgid ""
 "``nothing declares this module — `mod …;` it from its parent or delete it``."
 msgstr ""
 
-#: src/reference/cli.md:360
+#: src/reference/cli.md:366
 msgid ""
 "`--strip` is a bin-mode lane: `rut pack <dir> --strip` without `--mode bin` "
 "refuses at the door — `pack: --strip is a --mode bin lane — a source zip "
@@ -29474,11 +29482,11 @@ msgid ""
 "`.rutsym` sidecars](symbol-stripping.md)."
 msgstr ""
 
-#: src/reference/cli.md:371 src/reference/cli.md:387
+#: src/reference/cli.md:377 src/reference/cli.md:393
 msgid "`dump`"
 msgstr ""
 
-#: src/reference/cli.md:377
+#: src/reference/cli.md:383
 msgid ""
 "Prints the compiler's view of one file: the `== AST ==` section followed by "
 "`== IR ==` (per-function typed register tables and op listings). Compilation "
@@ -29487,82 +29495,82 @@ msgid ""
 "inspecting a host surface's slots."
 msgstr ""
 
-#: src/reference/cli.md:385
+#: src/reference/cli.md:391
 msgid "The file extension selects the parser mode:"
 msgstr ""
 
-#: src/reference/cli.md:389
+#: src/reference/cli.md:395
 msgid "`*.rut`"
 msgstr ""
 
-#: src/reference/cli.md:389
+#: src/reference/cli.md:395
 msgid "implementation"
 msgstr ""
 
-#: src/reference/cli.md:389
+#: src/reference/cli.md:395
 msgid "the package's designated `entry fn` (a loose file is refused)"
 msgstr ""
 
-#: src/reference/cli.md:389
+#: src/reference/cli.md:395
 msgid "formats impls"
 msgstr ""
 
-#: src/reference/cli.md:389
+#: src/reference/cli.md:395
 msgid "AST + IR of the module"
 msgstr ""
 
-#: src/reference/cli.md:390
+#: src/reference/cli.md:396
 msgid "`*.d.rut`"
 msgstr ""
 
-#: src/reference/cli.md:390
+#: src/reference/cli.md:396
 msgid "declaration"
 msgstr ""
 
-#: src/reference/cli.md:390
+#: src/reference/cli.md:396
 msgid "refused (exit 2)"
 msgstr ""
 
-#: src/reference/cli.md:390
+#: src/reference/cli.md:396
 msgid "formats the surface"
 msgstr ""
 
-#: src/reference/cli.md:390
+#: src/reference/cli.md:396
 msgid "the surface's AST + IR"
 msgstr ""
 
-#: src/reference/cli.md:392
+#: src/reference/cli.md:398
 msgid "Exit codes"
 msgstr ""
 
-#: src/reference/cli.md:394
+#: src/reference/cli.md:400
 msgid "code"
 msgstr ""
 
-#: src/reference/cli.md:396
+#: src/reference/cli.md:402
 msgid "`0`"
 msgstr ""
 
-#: src/reference/cli.md:396
+#: src/reference/cli.md:402
 msgid "success"
 msgstr ""
 
-#: src/reference/cli.md:397
+#: src/reference/cli.md:403
 msgid "`1`"
 msgstr ""
 
-#: src/reference/cli.md:397
+#: src/reference/cli.md:403
 msgid ""
 "compile diagnostics; no binary emitted; binary decode or verify failure; VM "
 "boot failure; a trap at run; `fmt` refuses a file that does not parse; `fmt "
 "--check` found drift; a `pack` output-write failure"
 msgstr ""
 
-#: src/reference/cli.md:398
+#: src/reference/cli.md:404
 msgid "`2`"
 msgstr ""
 
-#: src/reference/cli.md:398
+#: src/reference/cli.md:404
 msgid ""
 "usage errors (missing arguments); unreadable input file; `run` on a "
 "`.d.rut`; `run` on an input that is neither a module directory nor a "
@@ -29578,13 +29586,13 @@ msgid ""
 "a host root in bin mode, a url dep the lock does not pin"
 msgstr ""
 
-#: src/reference/cli.md:400
+#: src/reference/cli.md:406
 msgid ""
 "Diagnostics go to stderr; the success summaries (`pack`'s packed line, "
 "`install`'s resolved/verified lines and lock reports) go to stdout."
 msgstr ""
 
-#: src/reference/cli.md:406
+#: src/reference/cli.md:412
 msgid ""
 "The CLI offers and binds on behalf of the program, but it never injects "
 "names the program did not declare: a program that never spells `use ink::` "
@@ -29593,12 +29601,12 @@ msgid ""
 "packages](stdlib.md))."
 msgstr ""
 
-#: src/reference/cli.md:411
+#: src/reference/cli.md:417
 msgid ""
 "The HTTP lane is native-only: the CLI build carries it, wasm builds do not."
 msgstr ""
 
-#: src/reference/cli.md:413
+#: src/reference/cli.md:419
 msgid ""
 "`run` on a module directory is the deployment path for development; `pack` + "
 "`run <bundle>` is the shipping path — both run the identical contract "

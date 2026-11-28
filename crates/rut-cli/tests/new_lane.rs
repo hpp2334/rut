@@ -204,6 +204,52 @@ fn template_is_fmt_clean() {
 }
 
 #[test]
+fn install_writes_the_core_mirror() {
+    // the ONE store write every install performs: the prelude mirror
+    // `$RUT_HOME/core/core.d.rut`, byte-equal to the embedded prelude —
+    // the copy the editor's jumps resolve against. A no-deps project
+    // proves it rides EVERY install (offline, no closure to resolve).
+    let root = scratch("core-mirror");
+    let home = root.join("home");
+    let dir = root.join("hello");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("rut.jsonc"), r#"{"name": "hello", "deps": {}}"#).unwrap();
+    std::fs::write(dir.join("src/mod.rut"), "entry fn main() {\n}\n").unwrap();
+
+    let mirror = home.join(rut_driver::CORE_MIRROR);
+    assert!(!mirror.exists(), "nothing writes the mirror before install");
+
+    let out = rut_cmd(&home, &["install", dir.to_str().unwrap()]);
+    assert!(
+        out.status.success(),
+        "install must succeed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bytes = std::fs::read(&mirror).unwrap_or_else(|e| panic!("the core mirror: {e}"));
+    assert_eq!(
+        bytes,
+        rut_driver::CORE_DECL.as_bytes(),
+        "the mirror byte-equals the embedded prelude (the repo bytes)"
+    );
+
+    // idempotent: every install REWRITES — a version-skewed copy heals
+    // on the next install
+    std::fs::write(&mirror, "// drifted by an older toolchain\n").unwrap();
+    let out = rut_cmd(&home, &["install", dir.to_str().unwrap()]);
+    assert!(
+        out.status.success(),
+        "the second install must succeed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bytes = std::fs::read(&mirror).unwrap();
+    assert_eq!(
+        bytes,
+        rut_driver::CORE_DECL.as_bytes(),
+        "the skewed copy heals on the next install"
+    );
+}
+
+#[test]
 fn pins_match_the_frozen_std_snapshot() {
     let (_root, dir) = scaffold("pins", "hello");
     // the scaffolded lock is the carrier — parse ITS rows and hold

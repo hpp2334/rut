@@ -345,49 +345,89 @@ impl Session {
     /// definitions at an LSP position — `None` when the doc is unknown
     /// (the wire's `null`), the rows (maybe empty) when it is open.
     /// The resolver's `DefLocation` is serde-free, so the wire's
-    /// `Location` row is spelled here.
-    pub(crate) fn definition(&self, uri: &str, line: u32, ch: u32) -> Option<Vec<wire::Location>> {
+    /// `Location` row is spelled here. The prelude's rows ride the
+    /// store mirror's vouch ([`Session::vouch_prelude`]).
+    pub(crate) fn definition(
+        &mut self,
+        uri: &str,
+        line: u32,
+        ch: u32,
+    ) -> Option<Vec<wire::Location>> {
         let f = self.open_file(uri)?;
         let pos = self.world.file(f).doc.byte(line, ch);
-        Some(crate::locations(&crate::feature::analysis::definition_on(
-            &self.world,
-            f,
-            pos,
+        Some(crate::locations(&self.vouch_prelude(
+            uri,
+            crate::feature::analysis::definition_on(&self.world, f, pos),
         )))
     }
 
     /// type definitions at an LSP position (an expression -> its type's
     /// declaration) — [`Session::definition`]'s shape
     pub(crate) fn type_definition(
-        &self,
+        &mut self,
         uri: &str,
         line: u32,
         ch: u32,
     ) -> Option<Vec<wire::Location>> {
         let f = self.open_file(uri)?;
         let pos = self.world.file(f).doc.byte(line, ch);
-        Some(crate::locations(
-            &crate::feature::analysis::type_definition_on(&self.world, f, pos),
-        ))
+        Some(crate::locations(&self.vouch_prelude(
+            uri,
+            crate::feature::analysis::type_definition_on(&self.world, f, pos),
+        )))
     }
 
     /// references — the definition index read BACKWARDS. `None` when
-    /// the doc is unknown; `include_decl` follows the LSP toggle.
+    /// the doc is unknown; `include_decl` follows the LSP toggle. The
+    /// prelude's rows ride the store mirror's vouch too.
     pub(crate) fn references(
-        &self,
+        &mut self,
         uri: &str,
         line: u32,
         ch: u32,
         include_decl: u32,
     ) -> Option<Vec<wire::Location>> {
         let f = self.open_file(uri)?;
-        Some(crate::locations(&crate::feature::analysis::references_on(
-            &self.world,
-            f,
-            line,
-            ch,
-            include_decl != 0,
+        Some(crate::locations(&self.vouch_prelude(
+            uri,
+            crate::feature::analysis::references_on(&self.world, f, line, ch, include_decl != 0),
         )))
+    }
+
+    /// the prelude mirror's vouch over a locate answer (definition /
+    /// typeDefinition / references): a row that targets the store
+    /// mirror ([`crate::load::prelude::CORE_PATH`]) survives only when
+    /// the store copy byte-equals the embedded prelude
+    /// ([`crate::load::prelude::mirror_ok`]) — a missing or drifted
+    /// copy drops the row, never a wrong jump, and the drop rides the
+    /// host's `def-dropped` hint lane (once per document, naming `rut
+    /// install`). The vouch runs ONLY when such a row exists — an
+    /// answer that never names the prelude reads nothing.
+    fn vouch_prelude(
+        &mut self,
+        uri: &str,
+        rows: Vec<crate::resolve::DefLocation>,
+    ) -> Vec<crate::resolve::DefLocation> {
+        let mirror = crate::load::prelude::CORE_PATH;
+        if !rows.iter().any(|l| l.uri == mirror) {
+            return rows;
+        }
+        if crate::load::prelude::mirror_ok(self.env.as_deref()) {
+            return rows;
+        }
+        let before = rows.len();
+        let rows: Vec<_> = rows.into_iter().filter(|l| l.uri != mirror).collect();
+        if rows.len() != before {
+            if let Some(io) = self.env.clone() {
+                self.hint_once(
+                    io.as_ref(),
+                    &format!("def-dropped:{uri}"),
+                    "rut: the prelude's store copy is missing or drifted — its jump target \
+                     dropped; run `rut install`, then reload the window",
+                );
+            }
+        }
+        rows
     }
 
     /// signature help at an LSP position over the document's CURRENT

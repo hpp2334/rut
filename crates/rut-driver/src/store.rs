@@ -54,6 +54,18 @@ pub const META_NAME: &str = "meta.json";
 /// groups).
 pub const UNPACK_DIR: &str = "unpack";
 
+/// The engine prelude's ONE canonical embed — `core`, the decl file
+/// the compiler itself carries. The install lane writes the store
+/// mirror from it ([`CORE_MIRROR`]); the editor's prelude re-uses the
+/// same bytes, so a jump target and the compiled truth can never
+/// disagree.
+pub const CORE_DECL: &str = include_str!("../../../rut/core/src/core.d.rut");
+
+/// The prelude mirror's path under the rut home (the store-relative
+/// tail): `<rut_home>/core/core.d.rut` — the copy `rut install`
+/// writes and every host anchors at the real home.
+pub const CORE_MIRROR: &str = "core/core.d.rut";
+
 /// The only meta grammar this store spells — an exact match at parse,
 /// the same forward-compat story as rut.lock's gates: a NEW version
 /// refuses loudly until this grammar learns it.
