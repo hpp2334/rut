@@ -343,7 +343,9 @@ async function main() {
     // asserted, so a stale mirror cannot serve quietly) and the
     // unpack/ tree carrying the repo sources the zips pack. The urls
     // and pins derive from the CLI template's own pin table, so a std
-    // re-cut moves this gate with it. ----
+    // re-cut moves this gate with it. The prelude's mirror row
+    // (`.rut/core/core.d.rut`) joins the deps rows — the store copy
+    // `rut install` writes, byte-equal to the embedded prelude. ----
     const stdZipPath = (name) => path.join(REPO, 'dist', 'std', `${name}.zip`);
     const stdPins = (() => {
         const manifestText = fs.readFileSync(
@@ -435,23 +437,33 @@ async function main() {
                 fs.readFileSync(path.join(REPO, 'rut', name, 'src', 'mod.rut'), 'utf8'),
             );
         }
+        // the prelude MIRROR row: `rut install` writes the core decl file
+        // into the store root (`.rut/core/core.d.rut` — the store-relative
+        // spelling every host anchors at the real rut home), and its bytes
+        // are the repo's own core.d.rut — what the locate doors vouch the
+        // embedded prelude against (a drifted copy drops the jump, never
+        // a wrong one)
+        files.set(
+            '.rut/core/core.d.rut',
+            fs.readFileSync(path.join(REPO, 'rut', 'core', 'src', 'core.d.rut'), 'utf8'),
+        );
         return files;
     })();
-    const makeStdEnv = () => {
+    const makeStdEnv = (files = stdStoreFiles) => {
         const enc = new TextEncoder();
         return {
             read(p) {
-                const v = stdStoreFiles.get(p);
+                const v = files.get(p);
                 return v === undefined ? null : enc.encode(v);
             },
             readDir(p) {
-                const names = [...stdStoreFiles.keys()]
+                const names = [...files.keys()]
                     .filter((k) => k.startsWith(`${p}/`))
                     .map((k) => k.slice(p.length + 1).split('/')[0]);
                 return names.length ? [...new Set(names)] : null;
             },
             isDir(p) {
-                return [...stdStoreFiles.keys()].some((k) => k.startsWith(`${p}/`));
+                return [...files.keys()].some((k) => k.startsWith(`${p}/`));
             },
             notify() {},
         };
@@ -989,6 +1001,68 @@ async function main() {
             );
         } else {
             eqRange(locs, want, 'std usage');
+        }
+        smokes++;
+    }
+
+    // ---- the SHIPPED-BYTES pins (the prelude store mirror through the
+    // wasm the editor loads — the native twins live in
+    // crates/rut-lsp/tests/prelude.rs:
+    // definition_on_a_core_name_jumps_to_the_vouched_store_mirror /
+    // a_drifted_mirror_drops_the_jump). The store fixture lays
+    // `.rut/core/core.d.rut` — the mirror `rut install` writes,
+    // byte-equal to the embedded prelude — so definition on a core name
+    // answers the STORE target with the declaring range; a skewed copy
+    // drops the jump (the vouch is the law through the shipped bytes
+    // too). ----
+    {
+        const CORE_MIRROR = '.rut/core/core.d.rut';
+        const coreReal = fs
+            .readFileSync(path.join(REPO, 'rut', 'core', 'src', 'core.d.rut'), 'utf8')
+            .replace(/\r\n/g, '\n');
+        const jump = 'fn probe() -> nil {\n    let t = StackTrace();\n}\n';
+        const jumpAt = () => identAt(jump, /let t = StackTrace\(\);/, 'StackTrace');
+        const uri = 'file:///ws/e2e-core-mirror.rut';
+        const a = await std.analyze(uri, jump);
+        if (a.diags.length !== 0) {
+            bad.push(
+                `core-mirror probe doc has ${a.diags.length} diagnostic(s): ${JSON.stringify(a.diags[0])}`,
+            );
+        }
+        const want = {
+            uri: CORE_MIRROR,
+            range: identAt(coreReal, /^prelude builtin class StackTrace \{/, 'StackTrace'),
+            len: 'StackTrace'.length,
+        };
+        const locs = await std.definition(uri, ...jumpAt());
+        if (locs.length !== 1 || locs[0].uri !== CORE_MIRROR) {
+            bad.push(
+                `store-mirror jump lost the store target (got ${JSON.stringify(locs.map((l) => l.uri))})`,
+            );
+        } else {
+            eqRange(locs, want, 'store-mirror jump');
+        }
+        smokes++;
+
+        // the COMPANION pin: the SAME fixture with only the mirror row
+        // skewed — the jump drops and the hint names the fix
+        const drifted = new Map(stdStoreFiles);
+        drifted.set(CORE_MIRROR, '// a version-skewed copy\n');
+        const notes = [];
+        const skew = await RutLsp.load(fs.readFileSync(WASM_PATH), {
+            ...makeStdEnv(drifted),
+            notify(message, isError) {
+                notes.push({ message, isError });
+            },
+        });
+        const duri = 'file:///ws/e2e-core-drift.rut';
+        await skew.analyze(duri, jump);
+        const dlocs = await skew.definition(duri, ...jumpAt());
+        if (dlocs.length !== 0) {
+            bad.push(`a drifted mirror must drop the jump: ${JSON.stringify(dlocs)}`);
+        }
+        if (!notes.some((n) => n.message.includes('rut install'))) {
+            bad.push(`the dropped jump names the fix: ${JSON.stringify(notes)}`);
         }
         smokes++;
     }
@@ -2609,7 +2683,7 @@ async function main() {
             `std-store-mount+mounted-bare-import/` +
             `ctor-completion+dot-guard/postfix-removal/` +
             `field-decl-hover/inferred-ident/field-read-receiver/for-of-receiver/primitive-hover/` +
-            `def-within/def-cross/def-std-store-mounted/typeDefinition/` +
+            `def-within/def-cross/def-std-store-mounted/store-mirror-jump+drifted-drop/typeDefinition/` +
             `inlay-corpus-ground-truth/inlay-for-of-corpus/inlay-synthetic-laws/` +
             `refs-shadow/refs-cross/sighelp/` +
             `manifest-dep-table/manifest-decl+error/walked-dep-use-tier/` +
