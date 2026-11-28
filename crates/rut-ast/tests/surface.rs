@@ -26,15 +26,24 @@ fn host_fn_parses() {
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 2);
-    let ItemRef::SurfaceFn(h) = items[0] else {
-        panic!("expected a SurfaceFn item, got {:?}", items[0]);
+    // ONE NODE PER KIND: the crossing `host fn` row IS an FnNode —
+    // linkage rides the modifier chain, the body stays `None` (the
+    // parse mode gated it)
+    let ItemRef::Fn(h) = items[0] else {
+        panic!("expected a Fn item, got {:?}", items[0]);
     };
     let d = h.get(ast);
     assert_eq!(d.linkage(), Linkage::Host);
     assert_eq!(ast.name(d.name.ident), "string_len");
     assert_eq!(d.params.len(), 1);
-    let ItemRef::SurfaceFn(h2) = items[1] else {
-        panic!("expected a SurfaceFn item, got {:?}", items[1]);
+    assert!(
+        d.body.is_none(),
+        "a `host fn` signature is bodiless: {:?}",
+        d.body
+    );
+    assert!(d.closed, "the `;` closed the signature");
+    let ItemRef::Fn(h2) = items[1] else {
+        panic!("expected a Fn item, got {:?}", items[1]);
     };
     let d2 = h2.get(ast);
     assert!(
@@ -59,8 +68,8 @@ fn surface_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
 
-    let ItemRef::SurfaceFn(ah) = items[0] else {
-        panic!("expected a SurfaceFn, got {:?}", items[0]);
+    let ItemRef::Fn(ah) = items[0] else {
+        panic!("expected a Fn item, got {:?}", items[0]);
     };
     let a = ah.get(ast);
     let a_lo = src.find("prelude").unwrap() as u32;
@@ -79,8 +88,8 @@ fn surface_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
     assert_eq!(a.vis(), Vis::Self_);
     assert!(!a.is_async());
 
-    let ItemRef::SurfaceFn(bh) = items[1] else {
-        panic!("expected a SurfaceFn, got {:?}", items[1]);
+    let ItemRef::Fn(bh) = items[1] else {
+        panic!("expected a Fn item, got {:?}", items[1]);
     };
     let b = bh.get(ast);
     let b_lo = src.find("pub builtin").unwrap() as u32;
@@ -99,8 +108,8 @@ fn surface_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
     assert!(matches!(b.linkage(), Linkage::Builtin { ambient: false }));
     assert_eq!(b.vis(), Vis::Pub);
 
-    let ItemRef::SurfaceFn(ch) = items[2] else {
-        panic!("expected a SurfaceFn, got {:?}", items[2]);
+    let ItemRef::Fn(ch) = items[2] else {
+        panic!("expected a Fn item, got {:?}", items[2]);
     };
     let c = ch.get(ast);
     assert_eq!(c.span.lo, src.find("pub host").unwrap() as u32);
@@ -141,8 +150,8 @@ pub host fn legacy_ping() -> bool;
     };
     assert_eq!(edge(0), (Vis::Pub, "net".to_string()));
     assert_eq!(edge(1), (Vis::Self_, "helper".to_string()));
-    let ItemRef::SurfaceFn(h) = items[2] else {
-        panic!("expected a SurfaceFn after the edges, got {:?}", items[2]);
+    let ItemRef::Fn(h) = items[2] else {
+        panic!("expected a Fn after the edges, got {:?}", items[2]);
     };
     let d = h.get(ast);
     assert_eq!(
@@ -158,7 +167,7 @@ pub host fn legacy_ping() -> bool;
 fn builtin_trait_spelling_is_the_ordinary_kind_error() {
     // the removed spelling hits the ordinary expected-arm error —
     // `trait` is an ordinary identifier and no recovery arm mints a
-    // BuiltinTy anymore
+    // builtin type anymore
     let src = "prelude builtin trait Index<T> {\n    fn len(self) -> i32;\n}\n";
     let (doc, diags) = parse(src, Mode::Decl);
     let ast = doc.ast();
@@ -168,7 +177,7 @@ fn builtin_trait_spelling_is_the_ordinary_kind_error() {
             .any(|d| d.msg.contains("`builtin` spells its kind")),
         "the stray kind word draws the kind error: {diags:?}"
     );
-    // the whole item fences — no BuiltinTy recovery
+    // the whole item fences — no builtin-type recovery
     let items = ast.root().items(ast);
     assert!(
         items.iter().any(|i| matches!(i, ItemRef::Error(_))),
@@ -191,13 +200,21 @@ fn builtin_ty_parses() {
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 1);
-    let ItemRef::BuiltinTy(h) = items[0] else {
-        panic!("expected a BuiltinTy item, got {:?}", items[0]);
+    // ONE NODE PER KIND: the `builtin class` row IS a ClassNode — the
+    // linkage rides the modifier chain
+    let ItemRef::Class(h) = items[0] else {
+        panic!("expected a Class item, got {:?}", items[0]);
     };
     let d = h.get(ast);
     assert_eq!(ast.name(d.name.ident), "Option");
     assert_eq!(d.generics.len(), 1);
-    assert_eq!(d.members.len(), 2);
+    assert_eq!(d.methods.len(), 2, "the members ride the methods list");
+    assert!(
+        matches!(d.linkage(), Linkage::Builtin { ambient: true }),
+        "the builtin linkage derives off the chain: {:?}",
+        d.linkage()
+    );
+    assert!(d.ambient(), "`prelude builtin` is ambient");
 }
 
 #[test]
@@ -227,10 +244,10 @@ fn zero_member_builtin_bodies_parse() {
     );
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 1);
-    let ItemRef::BuiltinTy(h) = items[0] else {
-        panic!("expected a BuiltinTy item, got {:?}", items[0]);
+    let ItemRef::Class(h) = items[0] else {
+        panic!("expected a Class item, got {:?}", items[0]);
     };
-    assert!(h.get(ast).members.is_empty());
+    assert!(h.get(ast).methods.is_empty());
 
     // the `trait` kind word is gone: the spelling hits the ordinary
     // expected-arm error and the item fences
@@ -262,12 +279,16 @@ fn host_struct_parses() {
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 1);
-    let ItemRef::SurfaceStruct(h) = items[0] else {
-        panic!("expected a SurfaceStruct item, got {:?}", items[0]);
+    // ONE NODE PER KIND: the `host struct` row IS a StructNode — the
+    // linkage rides the modifier chain
+    let ItemRef::Struct(h) = items[0] else {
+        panic!("expected a Struct item, got {:?}", items[0]);
     };
     let d = h.get(ast);
     assert_eq!(ast.name(d.name.ident), "Location");
     assert_eq!(d.fields.len(), 3);
+    assert!(d.methods.is_empty(), "a host struct carries fields only");
+    assert_eq!(d.linkage(), Linkage::Host);
 }
 
 #[test]
@@ -284,6 +305,89 @@ fn host_struct_members_are_fields_only() {
         diags.iter().any(|d| d.msg.contains("no initializers")),
         "an initializer must be diagnosed: {diags:?}"
     );
+}
+
+#[test]
+fn decl_mode_struct_fields_carry_no_initializers() {
+    // the mode gates the body: USER struct fields parse initializer
+    // slots (the `x: i32 = 0` shape), so a declaration file — which
+    // computes nothing — diagnoses the initializer; the parse stays in
+    // sync (the node carries the field, the panel carries the diag)
+    let (doc, diags) = parse(
+        "pub struct Pair {\n    fst: i32 = 0;\n    snd: i32;\n}",
+        Mode::Decl,
+    );
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.msg.contains("no initializers") && d.msg.contains("computes nothing")),
+        "a Decl-mode initializer must diagnose: {diags:?}"
+    );
+    // the parse stays in sync: both fields ride the struct
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let ItemRef::Struct(h) = items[0] else {
+        panic!("expected the struct, got {:?}", items[0]);
+    };
+    assert_eq!(h.get(ast).fields.len(), 2);
+
+    // the same initializer is FINE in an implementation file
+    let (_, diags) = parse(
+        "pub struct Pair {\n    fst: i32 = 0;\n    snd: i32;\n}",
+        Mode::Impl,
+    );
+    assert!(
+        diags.is_empty(),
+        "an Impl-mode struct initializer is ordinary: {diags:?}"
+    );
+}
+
+#[test]
+fn the_modifier_chain_carries_the_linkage() {
+    // the node accessors derive OFF the chain: `linkage()`/`ambient()`
+    // answer the spelled crossing row; `vis()` stays the SPELLED view —
+    // the vis LAW (linkage Builtin/Host ⇒ `Vis::Pub`) is the
+    // consumer views' one accessor branch, never a second node shape
+    let (doc, diags) = parse(
+        "prelude builtin class A { }\npub builtin class B { }\nhost struct C { x: i32; }\nclass D { }\npub class E { }\n",
+        Mode::Decl,
+    );
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let items = ast.root().items(ast);
+    let row = |i: usize| -> (Linkage, bool, Vis) {
+        let h = items[i].any();
+        if let Some(c) = h.downcast::<rut_ast::ClassNode>() {
+            let c = c.get(ast);
+            return (c.linkage(), c.ambient(), c.vis());
+        }
+        if let Some(s) = h.downcast::<rut_ast::StructNode>() {
+            let s = s.get(ast);
+            return (s.linkage(), s.ambient(), s.vis());
+        }
+        panic!("expected a type decl at {i}, got {:?}", items[i]);
+    };
+    assert_eq!(
+        row(0),
+        (Linkage::Builtin { ambient: true }, true, Vis::Self_),
+        "`prelude builtin class`: ambient builtin, spelled vis"
+    );
+    assert_eq!(
+        row(1),
+        (Linkage::Builtin { ambient: false }, false, Vis::Pub),
+        "`pub builtin class`: the import-gated row, spelled pub"
+    );
+    assert_eq!(
+        row(2),
+        (Linkage::Host, false, Vis::Self_),
+        "`host struct`: the host row, spelled vis"
+    );
+    assert_eq!(
+        row(3),
+        (Linkage::Plain, false, Vis::Self_),
+        "a plain class: Plain linkage, the module-private default"
+    );
+    assert_eq!(row(4), (Linkage::Plain, false, Vis::Pub));
 }
 
 #[test]
@@ -314,8 +418,8 @@ fn host_async_fn_parses() {
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 2);
-    let ItemRef::SurfaceFn(h) = items[0] else {
-        panic!("expected a SurfaceFn item, got {:?}", items[0]);
+    let ItemRef::Fn(h) = items[0] else {
+        panic!("expected a Fn item, got {:?}", items[0]);
     };
     let d = h.get(ast);
     assert_eq!(d.linkage(), Linkage::Host);
@@ -323,9 +427,10 @@ fn host_async_fn_parses() {
     assert_eq!(ast.name(d.name.ident), "fetch");
     assert_eq!(d.params.len(), 1);
     assert!(d.ret.is_some());
+    assert!(d.body.is_none(), "the crossing signature is bodiless");
     // the sync lane keeps its flag down
-    let ItemRef::SurfaceFn(h2) = items[1] else {
-        panic!("expected a SurfaceFn item, got {:?}", items[1]);
+    let ItemRef::Fn(h2) = items[1] else {
+        panic!("expected a Fn item, got {:?}", items[1]);
     };
     assert!(!h2.get(ast).is_async());
 }
@@ -421,8 +526,8 @@ fn builtin_primitive_int_parses() {
         "builtin primitive i32 must parse cleanly: {diags:?}"
     );
     let items = ast.root().items(ast).to_vec();
-    let ItemRef::BuiltinPrimitive(h) = items[0] else {
-        panic!("expected a BuiltinPrimitive item, got {:?}", items[0]);
+    let ItemRef::Primitive(h) = items[0] else {
+        panic!("expected a Primitive item, got {:?}", items[0]);
     };
     let d = h.get(ast);
     assert_eq!(ast.name(d.name.ident), "i32");
@@ -444,8 +549,8 @@ fn builtin_primitive_parses() {
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 1);
-    let ItemRef::BuiltinPrimitive(h) = items[0] else {
-        panic!("expected a BuiltinPrimitive item, got {:?}", items[0]);
+    let ItemRef::Primitive(h) = items[0] else {
+        panic!("expected a Primitive item, got {:?}", items[0]);
     };
     let d = h.get(ast);
     assert_eq!(ast.name(d.name.ident), "opaque");
@@ -480,8 +585,8 @@ fn the_two_builtin_spellings_parse_clean() {
         "`prelude builtin fn` must parse clean: {diags:?}"
     );
     let items = ast.root().items(ast);
-    let ItemRef::SurfaceFn(h) = items[0] else {
-        panic!("expected a SurfaceFn item, got {:?}", items[0]);
+    let ItemRef::Fn(h) = items[0] else {
+        panic!("expected a Fn item, got {:?}", items[0]);
     };
     assert!(
         matches!(h.get(ast).linkage(), Linkage::Builtin { ambient: true }),
@@ -496,8 +601,8 @@ fn the_two_builtin_spellings_parse_clean() {
         "`pub builtin fn` must parse clean: {diags:?}"
     );
     let items = ast.root().items(ast);
-    let ItemRef::SurfaceFn(h) = items[0] else {
-        panic!("expected a SurfaceFn item, got {:?}", items[0]);
+    let ItemRef::Fn(h) = items[0] else {
+        panic!("expected a Fn item, got {:?}", items[0]);
     };
     assert!(
         matches!(h.get(ast).linkage(), Linkage::Builtin { ambient: false }),
@@ -782,13 +887,14 @@ pub struct Pair {
     let f = fh.get(ast);
     assert_eq!(ast.name(f.name.ident), "freeze");
     assert_eq!(f.generics.len(), 0);
-    // the bodiless spelling carries an empty block (the arena's fn
-    // shape) — no machine lowers it
-    let body_span = f.body.span(ast);
-    assert_eq!(
-        body_span.lo, body_span.hi,
-        "the empty body: zero-width at the semi"
+    // the bodiless spelling carries NO body (`Option::None`) — the
+    // mode gated it, no machine lowers it
+    assert!(
+        f.body.is_none(),
+        "the Decl-mode signature is bodiless: {:?}",
+        f.body
     );
+    assert!(f.closed, "the `;` closed the signature");
 
     // implementation files keep the laws
     let (_, diags) = parse("pub fn f(x: i32) -> i32;", Mode::Impl);

@@ -45,19 +45,6 @@ fn classify_item(ast: &Ast, item: ItemRef, out: &mut Vec<(Span, TokenType)>) {
             emit(ast.name(d.name.ident), d.name.span, TokenType::Type, out);
             classify_ty(ast, d.target, out);
         }
-        ItemRef::SurfaceFn(h) => {
-            let d = h.get(ast);
-            emit(
-                ast.name(d.name.ident),
-                d.name.span,
-                TokenType::Function,
-                out,
-            );
-            classify_params(ast, &d.params, out);
-            if let Some(r) = d.ret {
-                classify_ty(ast, r, out);
-            }
-        }
         ItemRef::ModuleLet(h) => {
             let d = h.get(ast);
             emit(
@@ -77,11 +64,15 @@ fn classify_item(ast: &Ast, item: ItemRef, out: &mut Vec<(Span, TokenType)>) {
         }
         ItemRef::Struct(h) => {
             let d = h.get(ast);
+            // the `host struct` row IS a struct (fields only — the
+            // methods list is empty there)
             emit(ast.name(d.name.ident), d.name.span, TokenType::Class, out);
             classify_members(ast, &d.fields, &d.methods, out);
         }
         ItemRef::Class(h) => {
             let d = h.get(ast);
+            // the `builtin class` row IS a class (members only — the
+            // fields list is empty there)
             emit(ast.name(d.name.ident), d.name.span, TokenType::Class, out);
             classify_members(ast, &d.fields, &d.methods, out);
         }
@@ -103,17 +94,7 @@ fn classify_item(ast: &Ast, item: ItemRef, out: &mut Vec<(Span, TokenType)>) {
             }
             classify_methods(ast, &d.methods, out);
         }
-        ItemRef::SurfaceStruct(h) => {
-            let d = h.get(ast);
-            emit(ast.name(d.name.ident), d.name.span, TokenType::Class, out);
-            classify_fields(ast, &d.fields, out);
-        }
-        ItemRef::BuiltinTy(h) => {
-            let d = h.get(ast);
-            emit(ast.name(d.name.ident), d.name.span, TokenType::Class, out);
-            classify_methods(ast, &d.members, out);
-        }
-        ItemRef::BuiltinPrimitive(h) => {
+        ItemRef::Primitive(h) => {
             let d = h.get(ast);
             emit(ast.name(d.name.ident), d.name.span, TokenType::Class, out);
             classify_methods(ast, &d.members, out);
@@ -154,7 +135,9 @@ fn classify_fn(ast: &Ast, d: &FnNode, out: &mut Vec<(Span, TokenType)>) {
     if let Some(r) = d.ret {
         classify_ty(ast, r, out);
     }
-    classify_block(ast, d.body, out);
+    if let Some(b) = d.body {
+        classify_block(ast, b, out);
+    }
 }
 
 /// `pub? enum Name { A, B }` — the enum's own name plus its members,

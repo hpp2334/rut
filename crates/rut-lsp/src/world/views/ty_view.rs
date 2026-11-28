@@ -1,11 +1,10 @@
 //! [`TyView`] — a type decl view (class/struct/interface/enum/
-//! builtin/primitive/host-struct/alias), plus the member-list bridges
-//! (`fields_of`/`methods_of`) that fan its child lists into
-//! [`MemberView`] rows.
+//! primitive/alias), plus the member-list bridges (`fields_of`/
+//! `methods_of`) that fan its child lists into [`MemberView`] rows.
 
 use rut_ast::{
-    AliasNode, AnyHandle, Ast, BuiltinPrimitiveNode, BuiltinTyNode, ClassNode, EnumNode, FieldRef,
-    InterfaceNode, MemberRef, MethodRef, StructNode, SurfaceStructNode, Vis,
+    AliasNode, AnyHandle, Ast, ClassNode, EnumNode, FieldRef, InterfaceNode, Linkage, MemberRef,
+    MethodRef, PrimitiveNode, StructNode, Vis,
 };
 
 use super::{decl_src, doc_lines, head_src, MemberView};
@@ -43,9 +42,7 @@ impl<'a> TyView<'a> {
         nm!(StructNode);
         nm!(InterfaceNode);
         nm!(EnumNode);
-        nm!(BuiltinTyNode);
-        nm!(BuiltinPrimitiveNode);
-        nm!(SurfaceStructNode);
+        nm!(PrimitiveNode);
         nm!(AliasNode);
         unreachable!("a type view addresses a type decl node")
     }
@@ -62,11 +59,28 @@ impl<'a> TyView<'a> {
         f!(StructNode, TyForm::Struct);
         f!(InterfaceNode, TyForm::Interface);
         f!(EnumNode, TyForm::Enum);
-        f!(BuiltinTyNode, TyForm::Builtin);
-        f!(BuiltinPrimitiveNode, TyForm::Primitive);
-        f!(SurfaceStructNode, TyForm::HostStruct);
+        f!(PrimitiveNode, TyForm::Primitive);
         f!(AliasNode, TyForm::Alias);
         unreachable!("a type view addresses a type decl node")
+    }
+
+    /// the spelled linkage — `Plain` / `Host` (`host struct`) /
+    /// `Builtin { ambient }` (`builtin class`, `builtin primitive`);
+    /// DERIVED from the modifier chain at read. The link-free kinds
+    /// answer `Plain` (the grammar spells no linkage on them)
+    pub(crate) fn linkage(&self) -> Linkage {
+        let ast = self.ast();
+        macro_rules! lk {
+            ($t:ty) => {
+                if let Some(d) = self.h.downcast::<$t>() {
+                    return d.get(ast).linkage();
+                }
+            };
+        }
+        lk!(ClassNode);
+        lk!(StructNode);
+        lk!(PrimitiveNode);
+        Linkage::Plain
     }
 
     /// the positional newtype spelling (`class Meters(f64);`) — the
@@ -142,9 +156,7 @@ impl<'a> TyView<'a> {
         hs!(StructNode);
         hs!(InterfaceNode);
         hs!(EnumNode);
-        hs!(BuiltinTyNode);
-        hs!(BuiltinPrimitiveNode);
-        hs!(SurfaceStructNode);
+        hs!(PrimitiveNode);
         // `type X = A;` — the whole decl is the verbatim slice (target
         // as written, terminator trimmed); the head IS the decl text
         if let Some(d) = self.h.downcast::<AliasNode>() {
@@ -154,29 +166,37 @@ impl<'a> TyView<'a> {
     }
 
     /// the declared visibility — the completion/hover tier gate reads
-    /// it (`pub(pkg)`/`pub(super)` are not `pub`). The engine surfaces
-    /// (`builtin`/`builtin primitive`/`host struct`) render `pub`: the
-    /// row-era shape — their gate is the ambient split, never the vis.
+    /// it (`pub(pkg)`/`pub(super)` are not `pub`). THE VIS LAW, one
+    /// accessor branch ([`Linkage::forces_pub`]): a crossing decl —
+    /// `Builtin`/`Host` linkage — answers `Vis::Pub` unless it spelled
+    /// a narrower scope of its own; the engine's/embedder's own
+    /// contract is public by construction.
     pub(crate) fn vis(&self) -> Vis {
         let ast = self.ast();
         macro_rules! v {
+            ($t:ty) => {
+                if let Some(d) = self.h.downcast::<$t>() {
+                    let d = d.get(ast);
+                    return match d.vis() {
+                        Vis::Self_ if d.linkage().forces_pub() => Vis::Pub,
+                        v => v,
+                    };
+                }
+            };
+        }
+        v!(ClassNode);
+        v!(StructNode);
+        v!(PrimitiveNode);
+        macro_rules! pv {
             ($t:ty) => {
                 if let Some(d) = self.h.downcast::<$t>() {
                     return d.get(ast).vis();
                 }
             };
         }
-        v!(ClassNode);
-        v!(StructNode);
-        v!(InterfaceNode);
-        v!(EnumNode);
-        v!(AliasNode);
-        if self.h.is::<BuiltinTyNode>()
-            || self.h.is::<BuiltinPrimitiveNode>()
-            || self.h.is::<SurfaceStructNode>()
-        {
-            return Vis::Pub;
-        }
+        pv!(InterfaceNode);
+        pv!(EnumNode);
+        pv!(AliasNode);
         unreachable!("a type view addresses a type decl node")
     }
 
@@ -191,12 +211,15 @@ impl<'a> TyView<'a> {
     /// modifier chain at read.
     pub(crate) fn ambient(&self) -> bool {
         let ast = self.ast();
-        if let Some(d) = self.h.downcast::<BuiltinTyNode>() {
-            return d.get(ast).ambient();
+        macro_rules! am {
+            ($t:ty) => {
+                if let Some(d) = self.h.downcast::<$t>() {
+                    return d.get(ast).ambient();
+                }
+            };
         }
-        if let Some(d) = self.h.downcast::<BuiltinPrimitiveNode>() {
-            return d.get(ast).ambient();
-        }
+        am!(ClassNode);
+        am!(PrimitiveNode);
         false
     }
 
@@ -212,7 +235,6 @@ impl<'a> TyView<'a> {
         }
         flds!(ClassNode);
         flds!(StructNode);
-        flds!(SurfaceStructNode);
         // an enum's members ride the fields list (the row-era shape:
         // `Color::Red` resolves through the member list)
         if let Some(d) = self.h.downcast::<EnumNode>() {
@@ -234,21 +256,17 @@ impl<'a> TyView<'a> {
         let ast = self.ast();
         let mut out = Vec::new();
         macro_rules! mths {
-            ($t:ty) => {
+            ($t:ty, $list:ident) => {
                 if let Some(d) = self.h.downcast::<$t>() {
-                    out.extend(methods_of(self, &d.get(ast).methods));
+                    out.extend(methods_of(self, &d.get(ast).$list));
                 }
             };
         }
-        mths!(ClassNode);
-        mths!(StructNode);
-        mths!(InterfaceNode);
-        // the engine surfaces carry their member list under `members`
-        if let Some(d) = self.h.downcast::<BuiltinTyNode>() {
-            out.extend(methods_of(self, &d.get(ast).members));
-        } else if let Some(d) = self.h.downcast::<BuiltinPrimitiveNode>() {
-            out.extend(methods_of(self, &d.get(ast).members));
-        }
+        mths!(ClassNode, methods);
+        mths!(StructNode, methods);
+        mths!(InterfaceNode, methods);
+        // the primitive's member contract rides its own list
+        mths!(PrimitiveNode, members);
         out
     }
 
@@ -265,9 +283,7 @@ impl<'a> TyView<'a> {
         dd!(StructNode);
         dd!(InterfaceNode);
         dd!(EnumNode);
-        dd!(BuiltinTyNode);
-        dd!(BuiltinPrimitiveNode);
-        dd!(SurfaceStructNode);
+        dd!(PrimitiveNode);
         dd!(AliasNode);
         unreachable!("a type view addresses a type decl node")
     }

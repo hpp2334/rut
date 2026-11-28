@@ -86,6 +86,8 @@ fn item_symbol(ast: &Ast, item: ItemRef) -> Option<Symbol> {
     match item {
         ItemRef::Fn(h) => {
             let d = h.get(ast);
+            // the crossing `host fn` row rides this arm too — one node
+            // per kind
             Some(sym(
                 ast.name(d.name.ident),
                 SymKind::Function,
@@ -199,38 +201,9 @@ fn item_symbol(ast: &Ast, item: ItemRef) -> Option<Symbol> {
             let name = format!("impl{} {}", gen_head, ty_text(ast, d.target));
             Some(sym(&name, SymKind::Module, None, children))
         }
-        ItemRef::SurfaceFn(h) => {
-            let d = h.get(ast);
-            Some(sym(
-                ast.name(d.name.ident),
-                SymKind::Function,
-                Some(d.name.span),
-                vec![],
-            ))
-        }
-        ItemRef::BuiltinTy(h) => {
+        ItemRef::Primitive(h) => {
             let d = h.get(ast);
             let children = method_symbols(ast, &d.members);
-            Some(sym(
-                ast.name(d.name.ident),
-                SymKind::Class,
-                Some(d.name.span),
-                children,
-            ))
-        }
-        ItemRef::BuiltinPrimitive(h) => {
-            let d = h.get(ast);
-            let children = method_symbols(ast, &d.members);
-            Some(sym(
-                ast.name(d.name.ident),
-                SymKind::Class,
-                Some(d.name.span),
-                children,
-            ))
-        }
-        ItemRef::SurfaceStruct(h) => {
-            let d = h.get(ast);
-            let children = field_symbols(ast, &d.fields);
             Some(sym(
                 ast.name(d.name.ident),
                 SymKind::Class,

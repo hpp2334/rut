@@ -7,9 +7,8 @@
 use ls_types::{Position, Range};
 
 use rut_ast::{
-    AliasNode, AnyHandle, Ast, BuiltinPrimitiveNode, BuiltinTyNode, ClassNode, EnumMemberNode,
-    EnumNode, FieldDeclNode, FnNode, IdentId, InterfaceNode, MethodDeclNode, ModDeclNode,
-    ModuleLetNode, StructNode, SurfaceFnNode, SurfaceStructNode,
+    AliasNode, AnyHandle, Ast, ClassNode, EnumMemberNode, EnumNode, FieldDeclNode, FnNode, IdentId,
+    InterfaceNode, MethodDeclNode, ModDeclNode, ModuleLetNode, PrimitiveNode, StructNode,
 };
 
 use crate::doc::Span;
@@ -63,12 +62,9 @@ pub(crate) fn decl_ident(ast: &Ast, h: AnyHandle) -> Option<(IdentId, Span)> {
     d!(StructNode);
     d!(InterfaceNode);
     d!(EnumNode);
-    d!(BuiltinTyNode);
-    d!(BuiltinPrimitiveNode);
-    d!(SurfaceStructNode);
+    d!(PrimitiveNode);
     d!(AliasNode);
     d!(FnNode);
-    d!(SurfaceFnNode);
     d!(MethodDeclNode);
     d!(FieldDeclNode);
     d!(EnumMemberNode);
@@ -209,11 +205,9 @@ impl Def {
         ty!(StructNode);
         ty!(InterfaceNode);
         ty!(EnumNode);
-        ty!(BuiltinTyNode);
-        ty!(BuiltinPrimitiveNode);
-        ty!(SurfaceStructNode);
+        ty!(PrimitiveNode);
         ty!(AliasNode);
-        if node.is::<FnNode>() || node.is::<SurfaceFnNode>() || node.is::<MethodDeclNode>() {
+        if node.is::<FnNode>() || node.is::<MethodDeclNode>() {
             return Some(View::Fn(FnView { file: f, h: *node }));
         }
         if node.is::<FieldDeclNode>() || node.is::<EnumMemberNode>() {

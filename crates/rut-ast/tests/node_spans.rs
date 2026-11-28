@@ -95,8 +95,13 @@ fn a_block_that_never_saw_its_brace_spans_nothing() {
     );
     let n = fh.get(ast).span.hi;
     // the token-less body block is zero-width at the fn's own end — it
-    // owns no token and claims none of the fn's
-    let body = fh.get(ast).body;
+    // owns no token and claims none of the fn's (the EOF rung's
+    // synthesized block; a Decl-mode `;` signature would carry
+    // `body: None` instead)
+    let body = fh
+        .get(ast)
+        .body
+        .expect("the EOF rung synthesizes the block");
     assert_eq!(
         body.get(ast).span,
         Span::new(n, n),

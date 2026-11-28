@@ -20,24 +20,25 @@ use rut_ast::{
 use crate::world::File;
 
 /// the decl layer's shared type-form vocabulary — the view
-/// classification's dial (`TyView::form`)
+/// classification's dial (`TyView::form`). ONE node per kind, ONE form
+/// per kind: the linkage (host/builtin) rides the modifier chain, never
+/// this axis — `node = TyForm = verdict arm`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TyForm {
+    /// `class Name<..> { .. }` — or the engine's `builtin class` row
+    /// (one node, one form; the linkage derives off the modifiers)
     Class,
+    /// `struct Name<..> { fields }` — or the embedder's `host struct`
+    /// row (same node, same form)
     Struct,
     /// `interface Name<..> { fn sig(..); }` — an observed-capability
     /// declaration (signatures only; satisfaction is structural, so a
     /// type qualifies by having the members, never by registering)
     Interface,
     Enum,
-    /// `builtin Name<..>` — an engine builtin's member contract (core
-    /// only; members are compiler-lowered)
-    Builtin,
     /// `builtin primitive <name>` — a boot primitive's surface statement
     /// (`str`/`bytes`/`opaque`); members are compiler-lowered
     Primitive,
-    /// `host struct Name { fields }` — a flat host-constructed record
-    HostStruct,
     /// `type X = A;` — a transparent alias
     Alias,
 }

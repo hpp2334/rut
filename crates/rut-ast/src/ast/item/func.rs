@@ -7,7 +7,9 @@ use crate::ast::doc::DocData;
 use crate::ast::error::ErrorNode;
 use crate::ast::expr::BlockNode;
 use crate::ast::handle::{AnyHandle, Handle};
-use crate::ast::item::class::{item_is_async, item_vis, ModKind, ModifierNode};
+use crate::ast::item::class::{
+    item_ambient, item_is_async, item_linkage, item_vis, Linkage, ModKind, ModifierNode,
+};
 use crate::ast::item::{ItemRef, Vis};
 use crate::ast::ty::TyRef;
 use crate::slot_alloc;
@@ -15,14 +17,17 @@ use crate::Name;
 use rut_core::IdentId;
 use rut_lexer::span::Span;
 
-/// `pub(..)? async? entry? fn Name<..>(params) -> T { body }`
+/// `pub(..)? async? entry? fn Name<..>(params) -> T { body }` — or
+/// the crossing signatures (`host fn f(..);` / `builtin fn f(..);`):
+/// one node per kind; the linkage rides the modifier chain and the
+/// parse mode gates the body (Decl mode spells `;` — `body: None`).
 #[derive(Clone, Debug)]
 pub struct FnNode {
     /// starts at the item's FIRST token — the leading modifier when
     /// one is spelled, `fn` otherwise
     pub span: Span,
     /// the modifier chain in source order — `vis()`/`is_async()`/
-    /// `entry()` derive from it
+    /// `entry()`/`linkage()` derive from it
     pub modifiers: Vec<ModifierNode>,
     pub name: Name,
     pub generics: Vec<IdentId>,
@@ -30,11 +35,14 @@ pub struct FnNode {
     pub bounds: Vec<(IdentId, TyRef)>,
     pub params: Vec<ParamRef>,
     pub ret: Option<TyRef>,
-    pub body: Handle<BlockNode>,
+    /// `None` for the bodiless signatures (Decl mode's `fn f(..);`,
+    /// the crossing rows) — the parse mode gates the body
+    pub body: Option<Handle<BlockNode>>,
     /// did the body's block eat its own `}`? `false` when the parse
     /// closed the body at EOF — the fn is still open (the edit lane's
-    /// survivor rule asks exactly this); `true` for the synthesized
-    /// bodiless block of a Decl-mode signature
+    /// survivor rule asks exactly this); `true` for the bodiless
+    /// signature (the `;` closed it) and the synthesized bodiless
+    /// fn of an EOF-truncated body
     pub closed: bool,
     pub doc: DocData,
 }
@@ -53,6 +61,15 @@ impl FnNode {
         self.modifiers
             .iter()
             .any(|m| matches!(m.kind, ModKind::Entry))
+    }
+    /// the spelled linkage — `Plain` / `Host` (`host fn`) /
+    /// `Builtin { ambient }` (`builtin fn`)
+    pub fn linkage(&self) -> Linkage {
+        item_linkage(&self.modifiers)
+    }
+    /// `prelude builtin` (ambient) — binds without `use`
+    pub fn ambient(&self) -> bool {
+        item_ambient(&self.modifiers)
     }
 }
 

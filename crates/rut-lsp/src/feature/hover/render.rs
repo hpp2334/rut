@@ -47,7 +47,9 @@ pub(crate) fn render_ty(t: &TyView) -> String {
                 members.join(", ")
             )));
         }
-        TyForm::Interface | TyForm::Builtin | TyForm::Primitive => {
+        // the member-contract bodies: an interface's signatures and the
+        // engine's own rows render their member rows verbatim
+        TyForm::Interface | TyForm::Primitive => {
             let mut body = String::new();
             for m in t.methods() {
                 body.push_str("    ");
@@ -56,9 +58,20 @@ pub(crate) fn render_ty(t: &TyView) -> String {
             }
             out.push_str(&code_block(&format!("{} {{\n{}}}", t.head(), body)));
         }
-        // a dep's host surface renders like a class body: the consts as
-        // fields, the module's fns as the method count
-        TyForm::Class | TyForm::Struct | TyForm::HostStruct => {
+        // a CLASS's own row renders fields + the method count; the
+        // engine's `builtin class` row renders its member contract —
+        // the LINKAGE keys the engine shape (the form no longer
+        // splits it)
+        TyForm::Class if matches!(t.linkage(), rut_ast::Linkage::Builtin { .. }) => {
+            let mut body = String::new();
+            for m in t.methods() {
+                body.push_str("    ");
+                body.push_str(&m.src());
+                body.push('\n');
+            }
+            out.push_str(&code_block(&format!("{} {{\n{}}}", t.head(), body)));
+        }
+        TyForm::Class | TyForm::Struct => {
             let mut body = String::new();
             for f in t.fields() {
                 body.push_str("    ");
@@ -166,14 +179,22 @@ impl Candidate<'_> {
         let (src, kind, provenance) = match &self.row {
             CandRow::Ty(t) => (
                 t.head(),
+                // the kind words: the form names the kind, the linkage
+                // spells the crossing row (`builtin class` /
+                // `host struct` — one node per kind, the linkage
+                // derives off the modifiers)
                 match t.form() {
-                    TyForm::Class => "class",
-                    TyForm::Struct => "struct",
+                    TyForm::Class => match t.linkage() {
+                        rut_ast::Linkage::Builtin { .. } => "builtin class",
+                        _ => "class",
+                    },
+                    TyForm::Struct => match t.linkage() {
+                        rut_ast::Linkage::Host => "host struct",
+                        _ => "struct",
+                    },
                     TyForm::Interface => "interface",
                     TyForm::Enum => "enum",
-                    TyForm::Builtin => "builtin",
                     TyForm::Primitive => "builtin primitive",
-                    TyForm::HostStruct => "host struct",
                     TyForm::Alias => "alias",
                 }
                 .to_string(),
@@ -669,9 +690,7 @@ fn render_member_or_name(
                     || p.is::<rut_ast::StructNode>()
                     || p.is::<rut_ast::InterfaceNode>()
                     || p.is::<rut_ast::EnumNode>()
-                    || p.is::<rut_ast::BuiltinTyNode>()
-                    || p.is::<rut_ast::BuiltinPrimitiveNode>()
-                    || p.is::<rut_ast::SurfaceStructNode>()
+                    || p.is::<rut_ast::PrimitiveNode>()
             });
             if let Some(parent) = ast.parent(*node).filter(|_| in_type_body) {
                 let t = TyView {

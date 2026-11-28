@@ -369,7 +369,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if fd.is_async() {
             return false; // `async` is diagnosed when the body is compiled
         }
-        let body = fd.body;
+        // a bodiless signature (the crossing rows, Decl mode) has no
+        // statements to splice — never a fastpath candidate
+        let Some(body) = fd.body else {
+            return false;
+        };
         let stmts = body.get(self.ctx.ast).stmts.clone();
         if stmts.len() > MAX_STMTS {
             return false;

@@ -21,7 +21,10 @@ pub fn parse(src: &str, mode: Mode) -> (Doc, Vec<Diag>) {
 pub fn first_fn_body(ast: &Ast) -> Handle<BlockNode> {
     for i in ast.root().items(ast) {
         if let ItemRef::Fn(h) = *i {
-            return h.get(ast).body;
+            let Some(b) = h.get(ast).body else {
+                panic!("the fn item spells no body");
+            };
+            return b;
         }
     }
     panic!("no fn item in the module");
@@ -32,7 +35,10 @@ pub fn first_fn_body(ast: &Ast) -> Handle<BlockNode> {
 pub fn last_fn_body(ast: &Ast) -> Handle<BlockNode> {
     for i in ast.root().items(ast).iter().rev() {
         if let ItemRef::Fn(h) = *i {
-            return h.get(ast).body;
+            let Some(b) = h.get(ast).body else {
+                panic!("the fn item spells no body");
+            };
+            return b;
         }
     }
     panic!("no fn item in the module");

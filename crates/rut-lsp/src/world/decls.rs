@@ -3,9 +3,7 @@
 //! doors are questions on a [`File`]: the views carry the owning file
 //! and the node address, deriving every other fact on read.
 
-use rut_ast::{
-    AnyHandle, BuiltinPrimitiveNode, BuiltinTyNode, ItemRef, MethodRef, SurfaceFnNode, UseNode,
-};
+use rut_ast::{AnyHandle, ItemRef, MethodRef, UseNode};
 
 use crate::doc::Document;
 use crate::world::views::{FnView, LetView, ModView, TyView, UseView};
@@ -17,12 +15,12 @@ use crate::world::File;
 /// other fact on read.
 #[derive(Debug, Default)]
 pub(crate) struct DeclMap {
-    /// type decls — class/struct/interface/enum/builtin/primitive/
-    /// host-struct/alias, in source order
-    types: Vec<AnyHandle>,
-    /// fns — free fns, surface fns, and impl-block methods (an impl
-    /// method's owner derives from its parent impl's target), in
+    /// type decls — class/struct/interface/enum/primitive/alias, in
     /// source order
+    types: Vec<AnyHandle>,
+    /// fns — free fns (the crossing `host fn` rows included) and
+    /// impl-block methods (an impl method's owner derives from its
+    /// parent impl's target), in source order
     fns: Vec<AnyHandle>,
     /// module-scope lets
     lets: Vec<AnyHandle>,
@@ -44,12 +42,9 @@ pub(crate) fn decls_of(doc: &Document) -> DeclMap {
             ItemRef::Struct(h) => m.types.push(h.any()),
             ItemRef::Interface(h) => m.types.push(h.any()),
             ItemRef::Enum(h) => m.types.push(h.any()),
-            ItemRef::BuiltinTy(h) => m.types.push(h.any()),
-            ItemRef::BuiltinPrimitive(h) => m.types.push(h.any()),
-            ItemRef::SurfaceStruct(h) => m.types.push(h.any()),
+            ItemRef::Primitive(h) => m.types.push(h.any()),
             ItemRef::Alias(h) => m.types.push(h.any()),
             ItemRef::Fn(h) => m.fns.push(h.any()),
-            ItemRef::SurfaceFn(h) => m.fns.push(h.any()),
             // the inherent impl owns its methods — they ride the fns
             // list at the impl's own position
             ItemRef::Impl(h) => {
@@ -140,7 +135,7 @@ impl File {
         let ast = self.doc.ast();
         let mut out = Vec::new();
         for &h in &self.decls.fns {
-            if let Some(d) = h.downcast::<SurfaceFnNode>() {
+            if let Some(d) = h.downcast::<rut_ast::FnNode>() {
                 let d = d.get(ast);
                 if matches!(d.linkage(), rut_ast::Linkage::Builtin { ambient: false }) {
                     out.push(ast.name(d.name.ident).to_string());
@@ -148,15 +143,18 @@ impl File {
             }
         }
         for &h in &self.decls.types {
-            if let Some(d) = h.downcast::<BuiltinTyNode>() {
-                if !d.get(ast).ambient() {
-                    out.push(ast.name(d.get(ast).name.ident).to_string());
-                }
-            } else if let Some(d) = h.downcast::<BuiltinPrimitiveNode>() {
-                if !d.get(ast).ambient() {
-                    out.push(ast.name(d.get(ast).name.ident).to_string());
-                }
+            macro_rules! gated {
+                ($t:ty) => {
+                    if let Some(d) = h.downcast::<$t>() {
+                        let d = d.get(ast);
+                        if matches!(d.linkage(), rut_ast::Linkage::Builtin { ambient: false }) {
+                            out.push(ast.name(d.name.ident).to_string());
+                        }
+                    }
+                };
             }
+            gated!(rut_ast::PrimitiveNode);
+            gated!(rut_ast::ClassNode);
         }
         out
     }

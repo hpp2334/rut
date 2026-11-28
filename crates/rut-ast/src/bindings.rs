@@ -101,9 +101,13 @@ pub(crate) fn compute(doc: &crate::Doc) -> Vec<Binding> {
         match item {
             ItemRef::Fn(h) => {
                 let d: &FnNode = h.get(ast);
-                let scope = cx.scope_of(d.body.span(ast));
-                cx.push_params(&d.params, scope);
-                cx.walk_block(d.body);
+                // a bodiless signature (Decl mode / the crossing rows)
+                // binds nothing — no body, no scope
+                if let Some(b) = d.body {
+                    let scope = cx.scope_of(b.span(ast));
+                    cx.push_params(&d.params, scope);
+                    cx.walk_block(b);
+                }
             }
             ItemRef::Class(h) => cx.walk_methods(&h.get(ast).methods),
             ItemRef::Struct(h) => cx.walk_methods(&h.get(ast).methods),

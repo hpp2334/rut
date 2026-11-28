@@ -82,6 +82,7 @@ fn fenced_fixture_three_homes() {
     let f = fh.get(ast);
     let stmt_kinds: Vec<&str> = f
         .body
+        .expect("the salvaged fn keeps its body")
         .get(ast)
         .stmts
         .iter()
@@ -255,7 +256,12 @@ fn broken_init_is_a_slot_not_a_lost_let() {
     let ast = doc.ast();
     let items = ast.root().items(ast);
     let ItemRef::Fn(h) = items[0] else { panic!() };
-    let stmts = &h.get(ast).body.get(ast).stmts;
+    let stmts = &h
+        .get(ast)
+        .body
+        .expect("the fn keeps its body")
+        .get(ast)
+        .stmts;
     let StmtRef::Let(lh) = stmts[0] else {
         panic!("the let survived")
     };

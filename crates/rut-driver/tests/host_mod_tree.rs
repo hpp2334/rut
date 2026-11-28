@@ -476,7 +476,8 @@ fn the_same_leaf_name_in_two_mods_is_legal() {
 
 #[test]
 fn ensure_host_synthesizes_the_path_qualified_surface() {
-    // the compiler's host arm: a mod row's SurfaceFn spells the
+    // the compiler's host arm: a mod row's `host fn` (an FnNode with
+    // `Linkage::Host`) spells the
     // mod-path name (`net::connect`) with the REGISTRATION name riding
     // `host` (`myhost::net::connect`); a flat root row stays bare on
     // both. Read off the linked program's bodyless host funcs — the

@@ -773,9 +773,15 @@ impl<'a> P<'a> {
             }
             ItemRef::Struct(h) => {
                 let d = h.get(self.a);
+                // `host struct` reprints its linkage word; the spelled
+                // `pub` rides ahead of it (a builtin struct is no
+                // spelling — the grammar refuses it)
                 if let Some(v) = vis_opt(d.vis()) {
                     self.text(v);
                     self.sp();
+                }
+                if matches!(d.linkage(), Linkage::Host) {
+                    self.text("host ");
                 }
                 self.text("struct ");
                 self.ty_decl(d.name.ident, &d.generics, &[]);
@@ -783,11 +789,24 @@ impl<'a> P<'a> {
             }
             ItemRef::Class(h) => {
                 let d = h.get(self.a);
-                if let Some(v) = vis_opt(d.vis()) {
-                    self.text(v);
-                    self.sp();
+                match d.linkage() {
+                    // the type-shaped builtin items carry the strict
+                    // spelling they were declared with (`prelude
+                    // builtin` ambient / `pub builtin` import-gated) —
+                    // it carries its own `pub`, never doubled
+                    Linkage::Builtin { ambient } => self.text(if ambient {
+                        "prelude builtin class "
+                    } else {
+                        "pub builtin class "
+                    }),
+                    _ => {
+                        if let Some(v) = vis_opt(d.vis()) {
+                            self.text(v);
+                            self.sp();
+                        }
+                        self.text("class ");
+                    }
                 }
-                self.text("class ");
                 self.ty_decl(d.name.ident, &d.generics, &d.requires);
                 // the positional one-field decl prints back in its
                 // spelling — never as the desugared braced body
@@ -838,55 +857,17 @@ impl<'a> P<'a> {
             ItemRef::Fn(h) => {
                 let f = h.get(self.a);
                 self.fn_header(f, true);
-                self.sp();
-                self.block(f.body);
-            }
-            ItemRef::SurfaceFn(h) => {
-                let d = h.get(self.a);
-                if let Some(v) = vis_opt(d.vis()) {
-                    self.text(v);
-                    self.sp();
+                match f.body {
+                    // the mode gated the body: a bodiless signature
+                    // (`host fn` / Decl mode) reprints its `;`
+                    None => self.text(";"),
+                    Some(b) => {
+                        self.sp();
+                        self.block(b);
+                    }
                 }
-                self.text(linkage_str(d.linkage()));
-                self.sp();
-                if d.is_async() {
-                    self.text("async ");
-                }
-                self.text("fn ");
-                self.text(self.a.name(d.name.ident));
-                self.gen_only(&d.generics);
-                self.params_list(&d.params, span);
-                if let Some(r) = d.ret {
-                    self.text(" -> ");
-                    self.ty(r);
-                }
-                self.text(";");
             }
-            ItemRef::SurfaceStruct(h) => {
-                let d = h.get(self.a);
-                if let Some(v) = vis_opt(d.vis()) {
-                    self.text(v);
-                    self.sp();
-                }
-                self.text("host struct ");
-                self.text(self.a.name(d.name.ident));
-                self.fields_body(&d.fields, Some(span));
-            }
-            ItemRef::BuiltinTy(h) => {
-                let d = h.get(self.a);
-                // the type-shaped builtin items carry the strict spelling
-                // they were declared with (`prelude builtin` ambient /
-                // `pub builtin` import-gated)
-                self.text(if d.ambient() {
-                    "prelude builtin class "
-                } else {
-                    "pub builtin class "
-                });
-                self.text(self.a.name(d.name.ident));
-                self.gen_only(&d.generics);
-                self.iface_body(&d.members, span);
-            }
-            ItemRef::BuiltinPrimitive(h) => {
+            ItemRef::Primitive(h) => {
                 let d = h.get(self.a);
                 self.text(if d.ambient() {
                     "prelude builtin primitive "
@@ -965,25 +946,6 @@ impl<'a> P<'a> {
         self.text("}");
     }
 
-    fn fields_body(&mut self, fields: &[FieldRef], enclosing: Option<Span>) {
-        self.sp();
-        self.text("{");
-        if let Some(e) = enclosing {
-            self.passed = self.passed.max(e.lo);
-        }
-        self.level += 1;
-        self.nl();
-        for f in fields {
-            self.member_field(*f);
-        }
-        if let Some(e) = enclosing {
-            self.drain_close(self.content_end(e));
-        }
-        self.level -= 1;
-        self.nl();
-        self.text("}");
-    }
-
     fn iface_body(&mut self, methods: &[MethodRef], enclosing: Span) {
         self.sp();
         self.text("{");
@@ -1048,12 +1010,13 @@ impl<'a> P<'a> {
     }
 }
 
-fn linkage_str(l: Linkage) -> &'static str {
+fn linkage_str(l: Linkage) -> Option<&'static str> {
     match l {
-        Linkage::Host => "host",
+        Linkage::Plain => None,
+        Linkage::Host => Some("host"),
         // the two strict spellings: ambient and import-gated
-        Linkage::Builtin { ambient: true } => "prelude builtin",
-        Linkage::Builtin { ambient: false } => "pub builtin",
+        Linkage::Builtin { ambient: true } => Some("prelude builtin"),
+        Linkage::Builtin { ambient: false } => Some("pub builtin"),
     }
 }
 
@@ -1152,17 +1115,6 @@ impl<'a> P<'a> {
         }
     }
 
-    fn params_list(&mut self, params: &[ParamRef], _enclosing: Span) {
-        self.text("(");
-        if params.is_empty() {
-            self.text(")");
-            return;
-        }
-        let spans: Vec<Span> = params.iter().map(|&p| p.span(self.a)).collect();
-        self.break_list(params, &spans, true, |p, it| p.param(*it));
-        self.text(")");
-    }
-
     /// the generic list with per-name bounds: `<K requires H, V>`
     fn gen_bounds(&mut self, gens: &[IdentId], bounds: &[(IdentId, TyRef)]) {
         if gens.is_empty() {
@@ -1185,11 +1137,21 @@ impl<'a> P<'a> {
     }
 
     fn fn_header(&mut self, f: &FnNode, with_vis: bool) {
-        if with_vis {
+        // the spelled head, in source order: `pub host async fn` /
+        // `prelude builtin fn` / `pub builtin fn` / `entry fn`. The
+        // builtin family's strict spelling carries its own `pub` — the
+        // vis modifier never doubles it (fmt reprints what is written,
+        // and the spelling IS the writing)
+        let builtin = matches!(f.linkage(), Linkage::Builtin { .. });
+        if with_vis && !builtin {
             if let Some(v) = vis_opt(f.vis()) {
                 self.text(v);
                 self.sp();
             }
+        }
+        if let Some(l) = linkage_str(f.linkage()) {
+            self.text(l);
+            self.sp();
         }
         if f.is_async() {
             self.text("async ");

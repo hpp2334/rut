@@ -144,6 +144,73 @@ fn a_primitive_member_answers_every_door() {
     );
 }
 
+/// THE HEALING-FLIP PIN (the C1 review's carried recommendation): a
+/// prelude `builtin class` member (`StackTrace`'s `len`) answers every
+/// door from a USER file — hover renders the verbatim row, completion
+/// offers the member, definition and typeDefinition land. The
+/// linkage-derived vis law states the member door's answer (a
+/// Builtin-linked type's members are the engine's own contract,
+/// `Vis::Pub`), so the C1 interim regression — the member refusing
+/// cross-package — can never return.
+#[test]
+fn a_builtin_class_member_answers_every_door_from_a_user_file() {
+    let mut s = S::boot();
+    const CORE: &str = include_str!("../../../rut/core/src/core.d.rut");
+
+    // hover renders the member row
+    let src = "entry fn main() -> nil {\n    let t = StackTrace();\n    t.len();\n}\n";
+    let md = markdown(s.hover_in("file:///t/main.rut", src, ".len", 1, 2));
+    assert!(md.contains("fn len(self) -> i32"), "the verbatim row: {md}");
+    assert!(md.contains("in `StackTrace`"), "the owning class: {md}");
+
+    // completion offers the member
+    let src = "entry fn main() -> nil {\n    let t = StackTrace();\n    t.\n}\n";
+    let items = s.complete_at("file:///t/main.rut", src, "t.", 1);
+    assert!(
+        offers(&items, "len"),
+        "the builtin class's members complete: {:?}",
+        labels(&items)
+    );
+
+    // definition jumps to the declaring row in the prelude
+    let src = "entry fn main() -> nil {\n    let t = StackTrace();\n    t.len();\n}\n";
+    let hits = s.def_in("file:///t/main.rut", src, ".len", 1, 2);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_eq!(hits[0]["uri"], "rut/core/src/core.d.rut");
+    let real = CORE.replace("\r\n", "\n");
+    let want = byte_of(&real, "fn len", 1) + "fn ".len() as u32;
+    assert_eq!(
+        span_of(&real, &hits[0]),
+        (want as usize, want as usize + "len".len()),
+        "{hits:?}"
+    );
+
+    // typeDefinition on the member prices its declared type (`-> i32`
+    // — the typeDefinition law: a member position resolves the
+    // member's DECLARED type)
+    let hits = s.typedef_in("file:///t/main.rut", src, ".len", 1, 2);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_eq!(hits[0]["uri"], "rut/core/src/core.d.rut");
+    let want = byte_of(&real, "prelude builtin primitive i32 {", 1)
+        + "prelude builtin primitive ".len() as u32;
+    assert_eq!(
+        span_of(&real, &hits[0]),
+        (want as usize, want as usize + "i32".len()),
+        "{hits:?}"
+    );
+
+    // definition on the type-call answers the class's own row
+    let hits = s.def_in("file:///t/main.rut", src, "StackTrace()", 1, 2);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    let want = byte_of(&real, "prelude builtin class StackTrace", 1)
+        + "prelude builtin class ".len() as u32;
+    assert_eq!(
+        span_of(&real, &hits[0]),
+        (want as usize, want as usize + "StackTrace".len()),
+        "{hits:?}"
+    );
+}
+
 /// a host mod-tree dep laid as the store lays it (the unpacked tree):
 /// a `type = "host"` manifest whose surface is a MOD TREE — the root
 /// `.d.rut` carries `pub mod net;`, the child rides `net/mod.d.rut`.

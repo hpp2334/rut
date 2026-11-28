@@ -260,7 +260,9 @@ fn lower_rows_in(
     rows: &mut Vec<HostRow>,
 ) -> Result<(), String> {
     for &it in items {
-        let ItemRef::SurfaceFn(h) = it else {
+        // the crossing `host fn` row IS an FnNode — the linkage
+        // (modifier chain) keys the arm, never a node split
+        let ItemRef::Fn(h) = it else {
             continue;
         };
         let sf = h.get(ast);

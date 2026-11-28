@@ -46,7 +46,7 @@ fn a_decl_surface_dumps_its_ast_and_ir() {
         "decl surface dump must succeed: {rendered}"
     );
     assert!(rendered.contains("== AST =="), "{rendered}");
-    assert!(rendered.contains("SurfaceFn panic"), "{rendered}");
+    assert!(rendered.contains("Fn panic"), "{rendered}");
     assert!(rendered.contains("== IR =="), "{rendered}");
     assert!(
         !rendered.contains("declaration keyword in an implementation file"),

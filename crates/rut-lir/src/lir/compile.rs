@@ -152,16 +152,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return super::asyncfn::compile_async_fn(ctx, inst, fid);
         }
         let (params, ret, generics, body, fn_name) = match found {
-            // Fn bodies are always blocks
+            // Fn bodies are always blocks — a bodiless signature (the
+            // crossing rows, Decl mode) is not queued
             FoundDecl::Fn(fh) => {
                 let f = fh.get(ctx.ast);
-                (
-                    f.params.clone(),
-                    f.ret,
-                    f.generics.clone(),
-                    f.body,
-                    f.name.ident,
-                )
+                let Some(b) = f.body else {
+                    return Ok(()); // bodiless shouldn't be queued
+                };
+                (f.params.clone(), f.ret, f.generics.clone(), b, f.name.ident)
             }
             FoundDecl::Method(mh) => {
                 let m = mh.get(ctx.ast);

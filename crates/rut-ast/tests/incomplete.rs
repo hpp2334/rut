@@ -26,7 +26,8 @@ fn first_let_init(ast: &rut_ast::Ast) -> ExprRef {
     for i in ast.root().items(ast) {
         match *i {
             ItemRef::Fn(h) => {
-                for s in &h.get(ast).body.get(ast).stmts {
+                let Some(fb) = h.get(ast).body else { continue };
+                for s in &fb.get(ast).stmts {
                     if let StmtRef::Let(l) = s {
                         return l.get(ast).init;
                     }
@@ -123,7 +124,8 @@ fn a_missing_member_is_a_partial_method_node_at_the_cursor() {
     let ast = doc.ast();
     for i in ast.root().items(ast) {
         if let ItemRef::Fn(h) = *i {
-            if let StmtRef::Let(l) = h.get(ast).body.get(ast).stmts[0] {
+            let Some(fb) = h.get(ast).body else { continue };
+            if let StmtRef::Let(l) = fb.get(ast).stmts[0] {
                 let ExprRef::Method(m) = l.get(ast).init else {
                     panic!("partial method expected: {:?}", l.get(ast).init)
                 };
@@ -152,7 +154,8 @@ fn an_unclosed_call_records_the_absent_rparen() {
     let ast = doc.ast();
     for i in ast.root().items(ast) {
         if let ItemRef::Fn(h) = *i {
-            if let StmtRef::Let(l) = h.get(ast).body.get(ast).stmts[0] {
+            let Some(fb) = h.get(ast).body else { continue };
+            if let StmtRef::Let(l) = fb.get(ast).stmts[0] {
                 let ExprRef::Call(c) = l.get(ast).init else {
                     panic!("call expected: {:?}", l.get(ast).init)
                 };
@@ -190,7 +193,8 @@ fn a_member_call_keeps_its_member_when_only_the_args_fail() {
     let ast = doc.ast();
     for i in ast.root().items(ast) {
         if let ItemRef::Fn(h) = *i {
-            if let StmtRef::Let(l) = h.get(ast).body.get(ast).stmts[0] {
+            let Some(fb) = h.get(ast).body else { continue };
+            if let StmtRef::Let(l) = fb.get(ast).stmts[0] {
                 let ExprRef::Method(m) = l.get(ast).init else {
                     panic!("partial method expected: {:?}", l.get(ast).init)
                 };

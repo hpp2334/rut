@@ -718,6 +718,15 @@ pub(crate) fn decl_rows(ast: &Ast) -> Vec<DeclRow> {
             continue;
         }
         let (name, vis, kind, is_async) = match it {
+            // a `host fn` surface row — the host tree's leaf decl: the
+            // declaring `pub` rides it, so a qualified use validates
+            // (`pub host fn` crosses, a bare `host fn` is private).
+            // The crossing row IS an FnNode — the LINKAGE keys the
+            // arm, never a node split; the guard rides FIRST
+            ItemRef::Fn(h) if matches!(h.get(ast).linkage(), Linkage::Host) => {
+                let d = h.get(ast);
+                (d.name.ident, d.vis(), DeclKind::HostFn, d.is_async())
+            }
             ItemRef::Fn(h) => {
                 let d = h.get(ast);
                 (d.name.ident, d.vis(), DeclKind::Fn, d.is_async())
@@ -749,13 +758,6 @@ pub(crate) fn decl_rows(ast: &Ast) -> Vec<DeclRow> {
             ItemRef::ModDecl(h) => {
                 let d = h.get(ast);
                 (d.name.ident, d.vis(), DeclKind::Mod, false)
-            }
-            // a `host fn` surface row — the host tree's leaf decl: the
-            // declaring `pub` rides it, so a qualified use validates
-            // (`pub host fn` crosses, a bare `host fn` is private)
-            ItemRef::SurfaceFn(h) if matches!(h.get(ast).linkage(), Linkage::Host) => {
-                let d = h.get(ast);
-                (d.name.ident, d.vis(), DeclKind::HostFn, d.is_async())
             }
             _ => continue,
         };

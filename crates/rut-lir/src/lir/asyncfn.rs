@@ -210,13 +210,16 @@ pub(crate) fn compile_async_fn(ctx: &mut Ctx, inst: &Inst, fid: u32) -> TcResult
             }
         }
     }
+    let Some(body) = f.body else {
+        return Err(()); // a bodiless signature never weaves — nothing to compile
+    };
     let layout = ensure_layout(ctx, fid, name, ret_ty, param_fields.clone());
     weave_async_body_infer(
         ctx,
         fid,
         name,
         layout,
-        f.body,
+        body,
         param_fields,
         param_origins,
         false,

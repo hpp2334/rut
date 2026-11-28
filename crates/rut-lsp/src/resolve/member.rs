@@ -134,8 +134,8 @@ fn member_derived<'a>(
         }
         return MemberHit::None;
     }
-    // fields — only class/struct/host-struct bodies carry them; the
-    // declaring form keys the arm
+    // fields — only class/struct bodies carry them (the `host struct`
+    // row IS a struct); the declaring form keys the arm
     if let Some(m) = ty.fields().into_iter().find(|f| f.name() == member_text) {
         return MemberHit::Found(match ty.form() {
             TyForm::Class => MemberTarget::ClassMember(m),
@@ -388,8 +388,8 @@ pub(crate) fn expr_ty<'a>(w: &'a World, file: FileId, e: ExprRef) -> Option<Ty> 
 fn body_member<'a>(ty: TyView<'a>, member: &str) -> Option<MemberTarget<'a>> {
     let m = ty.methods().into_iter().find(|m| m.name() == member)?;
     Some(match ty.form() {
-        TyForm::Class | TyForm::Builtin => MemberTarget::ClassMember(m),
-        TyForm::Struct | TyForm::HostStruct => MemberTarget::StructMember(m),
+        TyForm::Class => MemberTarget::ClassMember(m),
+        TyForm::Struct => MemberTarget::StructMember(m),
         TyForm::Primitive => MemberTarget::PrimitiveMember(m),
         TyForm::Interface => MemberTarget::IfaceMember(m),
         // an enum's members are variants and an alias transparent —

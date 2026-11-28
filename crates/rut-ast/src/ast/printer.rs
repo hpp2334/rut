@@ -22,8 +22,7 @@ use crate::ast::error::ErrorNode;
 use crate::ast::expr::ExprRef;
 use crate::ast::handle::{AnyHandle, Handle, NodeKind};
 use crate::ast::item::{
-    AliasNode, BuiltinPrimitiveNode, BuiltinTyNode, EnumMemberNode, ImplNode, ModDeclNode,
-    SurfaceFnNode, SurfaceStructNode, UseNode,
+    AliasNode, EnumMemberNode, ImplNode, Linkage, ModDeclNode, PrimitiveNode, UseNode,
 };
 use crate::ast::item::{
     ClassNode, EnumNode, FieldDeclNode, FieldRef, FnNode, InterfaceNode, ItemRef, MemberRef,
@@ -123,6 +122,17 @@ fn segs_dump(a: &Ast, segs: &[PathSeg], next: &mut u32) -> Vec<PrintSeg> {
 
 fn field(label: &'static str, val: PrintVal) -> PrintField {
     PrintField { label, val }
+}
+
+/// the dump's linkage words — `Plain` prints nothing (the caller only
+/// asks for the crossing rows)
+fn linkage_text(l: Linkage) -> &'static str {
+    match l {
+        Linkage::Plain => "plain",
+        Linkage::Host => "host",
+        Linkage::Builtin { ambient: true } => "prelude builtin",
+        Linkage::Builtin { ambient: false } => "pub builtin",
+    }
 }
 
 fn bounds_dump(a: &Ast, bounds: &[(IdentId, TyRef)], next: &mut u32) -> PrintVal {
@@ -264,6 +274,12 @@ fn item_dump(a: &Ast, r: ItemRef, next: &mut u32) -> PrintNode {
                 &d.methods,
                 next,
             );
+            if !matches!(d.linkage(), Linkage::Plain) {
+                fields.push(field(
+                    "linkage",
+                    PrintVal::Str(linkage_text(d.linkage()).to_string()),
+                ));
+            }
             <StructNode as NodeKind>::NAME
         }
         ItemRef::Class(h) => {
@@ -279,6 +295,12 @@ fn item_dump(a: &Ast, r: ItemRef, next: &mut u32) -> PrintNode {
                 &d.methods,
                 next,
             );
+            if !matches!(d.linkage(), Linkage::Plain) {
+                fields.push(field(
+                    "linkage",
+                    PrintVal::Str(linkage_text(d.linkage()).to_string()),
+                ));
+            }
             if d.newtype {
                 fields.push(field("newtype", PrintVal::Flag(true)));
             }
@@ -331,6 +353,12 @@ fn item_dump(a: &Ast, r: ItemRef, next: &mut u32) -> PrintNode {
         ItemRef::Fn(h) => {
             let f: &FnNode = h.get(a);
             fields.push(field("vis", PrintVal::Vis(f.vis())));
+            if !matches!(f.linkage(), Linkage::Plain) {
+                fields.push(field(
+                    "linkage",
+                    PrintVal::Str(linkage_text(f.linkage()).to_string()),
+                ));
+            }
             if f.is_async() {
                 fields.push(field("async", PrintVal::Flag(true)));
             }
@@ -354,110 +382,19 @@ fn item_dump(a: &Ast, r: ItemRef, next: &mut u32) -> PrintNode {
             if !f.bounds.is_empty() {
                 fields.push(field("bounds", bounds_dump(a, &f.bounds, next)));
             }
-            fields.push(field(
-                "body",
-                PrintVal::Node(Box::new(block_dump(a, f.body, next))),
-            ));
+            if let Some(b) = f.body {
+                fields.push(field(
+                    "body",
+                    PrintVal::Node(Box::new(block_dump(a, b, next))),
+                ));
+            }
             <FnNode as NodeKind>::NAME
         }
-        ItemRef::SurfaceFn(h) => {
-            let d: &SurfaceFnNode = h.get(a);
-            fields.push(field("vis", PrintVal::Vis(d.vis())));
+        ItemRef::Primitive(h) => {
+            let d: &PrimitiveNode = h.get(a);
             fields.push(field(
                 "linkage",
-                PrintVal::Str(
-                    match d.linkage() {
-                        crate::ast::item::Linkage::Host => "host",
-                        crate::ast::item::Linkage::Builtin { .. } => "builtin",
-                    }
-                    .to_string(),
-                ),
-            ));
-            if d.is_async() {
-                fields.push(field("is_async", PrintVal::Flag(true)));
-            }
-            fields.push(field(
-                "name",
-                PrintVal::Str(a.name(d.name.ident).to_string()),
-            ));
-            if !d.generics.is_empty() {
-                fields.push(field(
-                    "generics",
-                    PrintVal::Idents(d.generics.iter().map(|&g| a.name(g).to_string()).collect()),
-                ));
-            }
-            fields.push(field(
-                "params",
-                PrintVal::Nodes(d.params.iter().map(|p| param_dump(a, *p, next)).collect()),
-            ));
-            if let Some(r) = d.ret {
-                fields.push(field("ret", PrintVal::Node(Box::new(ty_dump(a, r, next)))));
-            }
-            <SurfaceFnNode as NodeKind>::NAME
-        }
-        ItemRef::SurfaceStruct(h) => {
-            let d: &SurfaceStructNode = h.get(a);
-            fields.push(field("vis", PrintVal::Vis(d.vis())));
-            fields.push(field(
-                "name",
-                PrintVal::Str(a.name(d.name.ident).to_string()),
-            ));
-            fields.push(field(
-                "body",
-                PrintVal::Span(d.body_span.lo, d.body_span.hi),
-            ));
-            fields.push(field(
-                "fields",
-                PrintVal::Nodes(d.fields.iter().map(|f| field_dump(a, *f, next)).collect()),
-            ));
-            <SurfaceStructNode as NodeKind>::NAME
-        }
-        ItemRef::BuiltinTy(h) => {
-            let d: &BuiltinTyNode = h.get(a);
-            fields.push(field("vis", PrintVal::Vis(d.vis())));
-            fields.push(field(
-                "linkage",
-                PrintVal::Str(
-                    if d.ambient() {
-                        "prelude builtin"
-                    } else {
-                        "pub builtin"
-                    }
-                    .to_string(),
-                ),
-            ));
-            fields.push(field(
-                "name",
-                PrintVal::Str(a.name(d.name.ident).to_string()),
-            ));
-            fields.push(field(
-                "body",
-                PrintVal::Span(d.body_span.lo, d.body_span.hi),
-            ));
-            if !d.generics.is_empty() {
-                fields.push(field(
-                    "generics",
-                    PrintVal::Idents(d.generics.iter().map(|&g| a.name(g).to_string()).collect()),
-                ));
-            }
-            fields.push(field(
-                "members",
-                PrintVal::Nodes(d.members.iter().map(|m| method_dump(a, *m, next)).collect()),
-            ));
-            <BuiltinTyNode as NodeKind>::NAME
-        }
-        ItemRef::BuiltinPrimitive(h) => {
-            let d: &BuiltinPrimitiveNode = h.get(a);
-            fields.push(field(
-                "linkage",
-                PrintVal::Str(
-                    if d.ambient() {
-                        "prelude builtin"
-                    } else {
-                        "pub builtin"
-                    }
-                    .to_string(),
-                ),
+                PrintVal::Str(linkage_text(d.linkage()).to_string()),
             ));
             fields.push(field(
                 "name",
@@ -471,7 +408,7 @@ fn item_dump(a: &Ast, r: ItemRef, next: &mut u32) -> PrintNode {
                 "members",
                 PrintVal::Nodes(d.members.iter().map(|m| method_dump(a, *m, next)).collect()),
             ));
-            <BuiltinPrimitiveNode as NodeKind>::NAME
+            <PrimitiveNode as NodeKind>::NAME
         }
         ItemRef::Error(h) => return error_dump(a, h, next),
     };
@@ -1674,17 +1611,8 @@ fn print_node_of(a: &Ast, h: AnyHandle, next: &mut u32) -> PrintNode {
     if let Some(x) = h.downcast::<FnNode>() {
         return item_dump(a, ItemRef::Fn(x), next);
     }
-    if let Some(x) = h.downcast::<SurfaceFnNode>() {
-        return item_dump(a, ItemRef::SurfaceFn(x), next);
-    }
-    if let Some(x) = h.downcast::<SurfaceStructNode>() {
-        return item_dump(a, ItemRef::SurfaceStruct(x), next);
-    }
-    if let Some(x) = h.downcast::<BuiltinTyNode>() {
-        return item_dump(a, ItemRef::BuiltinTy(x), next);
-    }
-    if let Some(x) = h.downcast::<BuiltinPrimitiveNode>() {
-        return item_dump(a, ItemRef::BuiltinPrimitive(x), next);
+    if let Some(x) = h.downcast::<PrimitiveNode>() {
+        return item_dump(a, ItemRef::Primitive(x), next);
     }
     if let Some(x) = h.downcast::<ErrorNode>() {
         return error_dump(a, x, next);

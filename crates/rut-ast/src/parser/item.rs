@@ -6,10 +6,10 @@
 //! its broken regions as ErrorNodes beside the survivors.
 
 use crate::{
-    AliasNode, BlockNode, BuiltinPrimitiveNode, BuiltinTyNode, ClassNode, DocData, EnumNode,
-    FieldDeclNode, FieldRef, FnNode, Handle, IdentId, ImplNode, InterfaceNode, Linkage, MemberRef,
-    MethodDeclNode, MethodRef, ModDeclNode, ModKind, ModifierNode, ModuleLetNode, ParamNode,
-    ParamRef, SelfParamNode, StructNode, SurfaceFnNode, SurfaceStructNode, TyRef, UseNode,
+    AliasNode, BlockNode, ClassNode, DocData, EnumNode, FieldDeclNode, FieldRef, FnNode, Handle,
+    IdentId, ImplNode, InterfaceNode, Linkage, MemberRef, MethodDeclNode, MethodRef, ModDeclNode,
+    ModKind, ModifierNode, ModuleLetNode, ParamNode, ParamRef, PrimitiveNode, SelfParamNode,
+    StructNode, TyRef, UseNode,
 };
 use rut_lexer::span::Span;
 use rut_lexer::token::Tok;
@@ -1239,7 +1239,7 @@ impl TypeBodyFrame {
                     }
                     match p.tok().clone() {
                         // parse (bodiless) to stay in sync; the methods are
-                        // dropped — SurfaceStruct keeps fields only
+                        // dropped — the struct keeps fields only
                         Tok::Ident(kw) if kw == "fn" => {
                             p.err(lo, "host structs declare fields only — methods live in rut wrapper classes");
                             self.stage = TbStage::Method;
@@ -1461,6 +1461,16 @@ impl TypeBodyFrame {
                         p.err(
                             p.span(),
                             "host struct fields have no initializers — the host constructs the record",
+                        );
+                    }
+                    // the mode gates the body: a declaration file
+                    // computes nothing — struct/class fields carry no
+                    // initializers there (the parse stays in sync, the
+                    // initializer rides the node for recovery)
+                    if p.mode == Mode::Decl {
+                        p.err(
+                            p.span(),
+                            "a declaration file computes nothing — struct fields carry no initializers",
                         );
                     }
                     self.stage = TbStage::FieldInit;
@@ -1690,8 +1700,6 @@ pub(crate) struct FnFrame {
     bounds: Vec<(IdentId, TyRef)>,
     params: Option<Vec<ParamRef>>,
     ret: Option<TyRef>,
-    /// the bodiless spelling's `;` end (Decl mode) — the empty body's span
-    semi_hi: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -1717,7 +1725,6 @@ impl FnFrame {
             bounds: Vec::new(),
             params: None,
             ret: None,
-            semi_hi: 0,
         }
     }
 
@@ -1754,7 +1761,6 @@ impl FnFrame {
     fn body(&mut self, p: &mut Parser) -> Step {
         if p.mode == Mode::Decl {
             if matches!(p.tok(), Tok::Semi) {
-                self.semi_hi = p.span().hi;
                 p.bump();
                 return self.pop(p);
             }
@@ -1767,19 +1773,10 @@ impl FnFrame {
         Step::Push(Frame::Block(BlockFrame::lax(p, self.lo)))
     }
 
-    /// The bodiless pop (Decl mode only): the fn node carries an EMPTY
-    /// block (synthesized, no doc of its own).
+    /// The bodiless pop (Decl mode, and the EOF rung): the fn node
+    /// carries NO body — the parse mode gated it (`fn f(..);` is the
+    /// whole signature).
     fn pop(&mut self, p: &mut Parser) -> Step {
-        let at = self.semi_hi;
-        let body = BlockNode {
-            span: Span::new(at, at),
-            // the `;` closed the signature — the synthesized body is
-            // not an open construct
-            closed: true,
-            stmts: Vec::new(),
-            tail: None,
-        }
-        .alloc_plain(&mut p.ast);
         let f = with_doc!(
             p,
             FnNode {
@@ -1793,7 +1790,7 @@ impl FnFrame {
                 params: self.params.take().expect("fn without params"),
                 ret: self.ret.take(),
                 bounds: std::mem::take(&mut self.bounds),
-                body,
+                body: None,
                 closed: true,
                 doc: DocData::default(),
             }
@@ -1829,6 +1826,7 @@ impl FnFrame {
             // slot); the body stage decides the rest
             (FnSStage::Ret, Done::Failed) => self.body(p),
             (FnSStage::Body, Done::Block(body)) => {
+                let closed = body.get(&p.ast).closed;
                 let f = with_doc!(
                     p,
                     FnNode {
@@ -1842,8 +1840,8 @@ impl FnFrame {
                         params: self.params.take().expect("fn without params"),
                         ret: self.ret.take(),
                         bounds: std::mem::take(&mut self.bounds),
-                        body,
-                        closed: body.get(&p.ast).closed,
+                        body: Some(body),
+                        closed,
                         doc: DocData::default(),
                     }
                 );
@@ -1956,6 +1954,8 @@ impl SurfaceFrame {
         match self.linkage {
             Linkage::Host => self.host_step(p),
             Linkage::Builtin { .. } => self.builtin_step(p),
+            // the frame exists only for a spelled `host`/`builtin`
+            Linkage::Plain => unreachable!("the surface frame dispatches a spelled linkage"),
         }
     }
 
@@ -2089,10 +2089,14 @@ impl SurfaceFrame {
             let closed = p.eat_punct(Tok::RBrace);
             if closed || p.at_eof() {
                 let body = p.span_from(self.body_lo);
+                // ONE NODE PER KIND: the `primitive` spelling mints
+                // `PrimitiveNode`, every other member list mints
+                // `ClassNode` (the `builtin class` row — linkage rides
+                // the modifier chain, never the node)
                 let item = if self.is_primitive {
                     with_doc!(
                         p,
-                        BuiltinPrimitiveNode {
+                        PrimitiveNode {
                             span: p.span_from(self.lo),
                             body_span: body,
                             closed,
@@ -2109,17 +2113,20 @@ impl SurfaceFrame {
                 } else {
                     with_doc!(
                         p,
-                        BuiltinTyNode {
+                        ClassNode {
                             span: p.span_from(self.lo),
                             body_span: body,
-                            closed,
                             modifiers: std::mem::take(&mut self.modifiers),
                             name: crate::Name {
                                 ident: self.name.id,
                                 span: self.name.span,
                             },
                             generics: std::mem::take(&mut self.generics),
-                            members: std::mem::take(&mut self.methods),
+                            requires: Vec::new(),
+                            newtype: false,
+                            closed,
+                            fields: Vec::new(),
+                            methods: std::mem::take(&mut self.methods),
                             doc: DocData::default(),
                         }
                     )
@@ -2174,9 +2181,12 @@ impl SurfaceFrame {
             // a host struct body arrives as (fields, no methods) — any
             // `fn` member was diagnosed by the body frame and is dropped
             (SuStage::Members, Done::Body(fields, _methods, body_span, closed)) => {
+                // ONE NODE PER KIND: the `host struct` row is a
+                // `StructNode` — linkage (`Host`) rides the modifier
+                // chain; a host struct carries fields only
                 let node = with_doc!(
                     p,
-                    SurfaceStructNode {
+                    StructNode {
                         span: p.span_from(self.lo),
                         body_span,
                         closed,
@@ -2185,7 +2195,9 @@ impl SurfaceFrame {
                             ident: self.name.id,
                             span: self.name.span,
                         },
+                        generics: Vec::new(),
                         fields,
+                        methods: Vec::new(),
                         doc: DocData::default(),
                     }
                 );
@@ -2196,6 +2208,10 @@ impl SurfaceFrame {
                 match self.linkage {
                     Linkage::Host => Step::Pop(Done::Failed),
                     Linkage::Builtin { .. } => self.members_top(p),
+                    // the frame exists only for a spelled `host`/`builtin`
+                    Linkage::Plain => {
+                        unreachable!("the surface frame dispatches a spelled linkage")
+                    }
                 }
             }
             (_, d) => unreachable!("surface frame received the wrong child: {d:?}"),
@@ -2203,9 +2219,12 @@ impl SurfaceFrame {
     }
 
     fn pop_fn(&mut self, p: &mut Parser) -> Step {
+        // ONE NODE PER KIND: the crossing signature (`host fn` /
+        // `builtin fn`) is an `FnNode` — linkage rides the modifier
+        // chain, the body stays `None` (the parse mode gated it)
         let node = with_doc!(
             p,
-            SurfaceFnNode {
+            FnNode {
                 span: p.span_from(self.lo),
                 modifiers: std::mem::take(&mut self.modifiers),
                 name: crate::Name {
@@ -2213,8 +2232,11 @@ impl SurfaceFrame {
                     span: self.name.span,
                 },
                 generics: std::mem::take(&mut self.generics),
+                bounds: Vec::new(),
                 params: self.params.take().expect("surface fn without params"),
                 ret: self.ret.take(),
+                body: None,
+                closed: true,
                 doc: DocData::default(),
             }
         );

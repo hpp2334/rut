@@ -1,14 +1,15 @@
-//! [`FnView`] — a fn view: a free fn, a surface fn, or an impl-block
-//! method (the owner derives from the parent impl's target).
-
-use rut_ast::{AnyHandle, Ast, FnNode, ImplNode, MethodDeclNode, ParamRef, SurfaceFnNode, Vis};
+//! [`FnView`] — a fn view: a free fn (a crossing `host fn` row
+/// included — one node per kind, the linkage rides the modifier
+/// chain), or an impl-block method (the owner derives from the parent
+/// impl's target).
+use rut_ast::{AnyHandle, Ast, FnNode, ImplNode, MethodDeclNode, ParamRef, Vis};
 
 use super::{doc_lines, param_names, sig_src};
 use crate::world::ty::{Shape, Ty};
 use crate::world::File;
 
-/// a fn view — a free fn, a surface fn, or an impl-block method (the
-/// owner derives from the parent impl's target)
+/// a fn view — a free fn (a crossing `host fn` row included) or an
+/// impl-block method (the owner derives from the parent impl's target)
 #[derive(Clone, Copy)]
 pub(crate) struct FnView<'a> {
     pub(crate) file: &'a File,
@@ -34,7 +35,6 @@ impl<'a> FnView<'a> {
             };
         }
         nm!(FnNode);
-        nm!(SurfaceFnNode);
         nm!(MethodDeclNode);
         unreachable!("a fn view addresses a fn node")
     }
@@ -45,11 +45,7 @@ impl<'a> FnView<'a> {
         let src = self.text();
         if let Some(d) = self.h.downcast::<FnNode>() {
             let d = d.get(ast);
-            return sig_src(src, ast, d.span, Some(d.body));
-        }
-        if let Some(d) = self.h.downcast::<SurfaceFnNode>() {
-            let d = d.get(ast);
-            return sig_src(src, ast, d.span, None);
+            return sig_src(src, ast, d.span, d.body);
         }
         if let Some(d) = self.h.downcast::<MethodDeclNode>() {
             let d = d.get(ast);
@@ -86,7 +82,6 @@ impl<'a> FnView<'a> {
             };
         }
         wr!(FnNode);
-        wr!(SurfaceFnNode);
         unreachable!("a fn view addresses a fn node")
     }
 
@@ -103,7 +98,6 @@ impl<'a> FnView<'a> {
             };
         }
         ay!(FnNode);
-        ay!(SurfaceFnNode);
         ay!(MethodDeclNode);
         unreachable!("a fn view addresses a fn node")
     }
@@ -125,7 +119,6 @@ impl<'a> FnView<'a> {
             };
         }
         gs!(FnNode);
-        gs!(SurfaceFnNode);
         gs!(MethodDeclNode);
         unreachable!("a fn view addresses a fn node")
     }
@@ -143,7 +136,6 @@ impl<'a> FnView<'a> {
             };
         }
         sf!(FnNode);
-        sf!(SurfaceFnNode);
         sf!(MethodDeclNode);
         unreachable!("a fn view addresses a fn node")
     }
@@ -170,7 +162,6 @@ impl<'a> FnView<'a> {
             };
         }
         pt!(FnNode);
-        pt!(SurfaceFnNode);
         pt!(MethodDeclNode);
         unreachable!("a fn view addresses a fn node")
     }
@@ -186,7 +177,6 @@ impl<'a> FnView<'a> {
             };
         }
         ps!(FnNode);
-        ps!(SurfaceFnNode);
         ps!(MethodDeclNode);
         unreachable!("a fn view addresses a fn node")
     }
@@ -201,7 +191,6 @@ impl<'a> FnView<'a> {
             };
         }
         dd!(FnNode);
-        dd!(SurfaceFnNode);
         dd!(MethodDeclNode);
         unreachable!("a fn view addresses a fn node")
     }
@@ -214,9 +203,6 @@ impl<'a> FnView<'a> {
         if let Some(d) = self.h.downcast::<FnNode>() {
             return d.get(ast).vis();
         }
-        if let Some(d) = self.h.downcast::<SurfaceFnNode>() {
-            return d.get(ast).vis();
-        }
         if let Some(d) = self.h.downcast::<MethodDeclNode>() {
             return d.get(ast).vis().unwrap_or(Vis::Self_);
         }
@@ -227,7 +213,7 @@ impl<'a> FnView<'a> {
     /// from the modifier chain at read
     pub(crate) fn ambient(&self) -> bool {
         let ast = self.ast();
-        if let Some(d) = self.h.downcast::<SurfaceFnNode>() {
+        if let Some(d) = self.h.downcast::<FnNode>() {
             return matches!(
                 d.get(ast).linkage(),
                 rut_ast::Linkage::Builtin { ambient: true }

@@ -43,19 +43,13 @@ fn item_names(ast: &crate::Ast, item: ItemRef, out: &mut Vec<(Span, IdentId)>) {
             if let Some(r) = d.ret {
                 ty_names(ast, r, out);
             }
-            block_names(ast, d.body, out);
+            if let Some(b) = d.body {
+                block_names(ast, b, out);
+            }
         }
         ItemRef::Alias(h) => {
             decl!(crate::AliasNode, h);
             ty_names(ast, h.get(ast).target, out);
-        }
-        ItemRef::SurfaceFn(h) => {
-            decl!(crate::SurfaceFnNode, h);
-            let d = h.get(ast);
-            param_names(ast, &d.params, out);
-            if let Some(r) = d.ret {
-                ty_names(ast, r, out);
-            }
         }
         ItemRef::ModuleLet(h) => {
             decl!(crate::ModuleLetNode, h);
@@ -97,16 +91,8 @@ fn item_names(ast: &crate::Ast, item: ItemRef, out: &mut Vec<(Span, IdentId)>) {
             }
             method_names(ast, &d.methods, out);
         }
-        ItemRef::SurfaceStruct(h) => {
-            decl!(crate::SurfaceStructNode, h);
-            field_names(ast, &h.get(ast).fields, out);
-        }
-        ItemRef::BuiltinTy(h) => {
-            decl!(crate::BuiltinTyNode, h);
-            method_names(ast, &h.get(ast).members, out);
-        }
-        ItemRef::BuiltinPrimitive(h) => {
-            decl!(crate::BuiltinPrimitiveNode, h);
+        ItemRef::Primitive(h) => {
+            decl!(crate::PrimitiveNode, h);
             method_names(ast, &h.get(ast).members, out);
         }
         ItemRef::ModDecl(h) => decl!(crate::ModDeclNode, h),

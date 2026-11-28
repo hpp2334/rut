@@ -215,24 +215,14 @@ pub(super) fn typing_edge(w: &World, file: FileId, pos: u32, src: &str) -> Edge 
         // cursor) is the arrow boundary
         let fn_lane = |h: Option<rut_ast::AnyHandle>| -> Option<Edge> {
             let fh = h?;
-            let ret = if let Some(f) = fh.downcast::<rut_ast::FnNode>() {
-                f.get(ast).ret
-            } else {
-                fh.downcast::<rut_ast::SurfaceFnNode>()?.get(ast).ret
-            };
-            let anchor = if let Some(f) = fh.downcast::<rut_ast::FnNode>() {
-                let d = f.get(ast);
-                d.params
-                    .last()
-                    .map(|p| p.span(ast).hi)
-                    .unwrap_or(d.name.span.hi)
-            } else {
-                let d = fh.downcast::<rut_ast::SurfaceFnNode>()?.get(ast);
-                d.params
-                    .last()
-                    .map(|p| p.span(ast).hi)
-                    .unwrap_or(d.name.span.hi)
-            };
+            let f = fh.downcast::<rut_ast::FnNode>()?;
+            let d = f.get(ast);
+            let ret = d.ret;
+            let anchor = d
+                .params
+                .last()
+                .map(|p| p.span(ast).hi)
+                .unwrap_or(d.name.span.hi);
             if let Some(t) = ret {
                 if let Some(prefix) = ty_slot_prefix(head, t, pos) {
                     return Some(Edge::Annotation { prefix });
@@ -251,11 +241,8 @@ pub(super) fn typing_edge(w: &World, file: FileId, pos: u32, src: &str) -> Edge 
             }
             None
         };
-        for h in [
-            a.downcast::<rut_ast::FnNode>().map(|h| h.any()),
-            a.downcast::<rut_ast::SurfaceFnNode>().map(|h| h.any()),
-        ] {
-            if let Some(e) = fn_lane(h) {
+        if let Some(h) = a.downcast::<rut_ast::FnNode>() {
+            if let Some(e) = fn_lane(Some(h.any())) {
                 return e;
             }
         }

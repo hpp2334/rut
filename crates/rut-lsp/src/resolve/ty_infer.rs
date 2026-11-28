@@ -341,10 +341,7 @@ fn call_ty<'a>(
                     .filter_map(|f| f.ty(name).map(|t| (*f, t)))
                     .collect();
                 if let Some((_, ty)) = prefer_mounted(&ty_hits).into_iter().next() {
-                    if matches!(
-                        ty.form(),
-                        TyForm::Class | TyForm::Struct | TyForm::HostStruct
-                    ) {
+                    if matches!(ty.form(), TyForm::Class | TyForm::Struct) {
                         return Some(if segs[0].generics.is_empty() {
                             Ty::named(name)
                         } else {

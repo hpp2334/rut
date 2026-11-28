@@ -9,12 +9,12 @@ mod impl_block;
 mod import;
 mod let_decl;
 mod module_decl;
-mod surface;
 mod type_alias;
 
 pub use class::{
-    ClassNode, FieldDeclNode, FieldRef, InterfaceNode, MethodDeclNode, MethodRef, ModKind,
-    ModifierNode, StructNode,
+    item_ambient, item_is_async, item_linkage, item_vis, ClassNode, FieldDeclNode, FieldRef,
+    InterfaceNode, Linkage, MethodDeclNode, MethodRef, ModKind, ModifierNode, PrimitiveNode,
+    StructNode,
 };
 pub use enum_decl::{EnumMemberNode, EnumNode, MemberRef};
 pub use func::{FnNode, ParamNode, ParamRef, SelfParamNode};
@@ -22,7 +22,6 @@ pub use impl_block::ImplNode;
 pub use import::UseNode;
 pub use let_decl::ModuleLetNode;
 pub use module_decl::{ModDeclNode, ModuleNode};
-pub use surface::{BuiltinPrimitiveNode, BuiltinTyNode, Linkage, SurfaceFnNode, SurfaceStructNode};
 pub use type_alias::AliasNode;
 
 use crate::ast::error::ErrorNode;
@@ -44,10 +43,7 @@ pub enum ItemRef {
     Interface(Handle<InterfaceNode>),
     Impl(Handle<ImplNode>),
     Fn(Handle<FnNode>),
-    SurfaceFn(Handle<SurfaceFnNode>),
-    SurfaceStruct(Handle<SurfaceStructNode>),
-    BuiltinTy(Handle<BuiltinTyNode>),
-    BuiltinPrimitive(Handle<BuiltinPrimitiveNode>),
+    Primitive(Handle<PrimitiveNode>),
     Error(Handle<ErrorNode>),
 }
 
@@ -67,10 +63,7 @@ impl ItemRef {
             ItemRef::Interface,
             ItemRef::Impl,
             ItemRef::Fn,
-            ItemRef::SurfaceFn,
-            ItemRef::SurfaceStruct,
-            ItemRef::BuiltinTy,
-            ItemRef::BuiltinPrimitive,
+            ItemRef::Primitive,
             ItemRef::Error,
         )
     }
@@ -144,27 +137,9 @@ impl ItemRef {
             _ => None,
         }
     }
-    pub fn as_surface_fn(self) -> Option<Handle<SurfaceFnNode>> {
+    pub fn as_primitive(self) -> Option<Handle<PrimitiveNode>> {
         match self {
-            ItemRef::SurfaceFn(h) => Some(h),
-            _ => None,
-        }
-    }
-    pub fn as_surface_struct(self) -> Option<Handle<SurfaceStructNode>> {
-        match self {
-            ItemRef::SurfaceStruct(h) => Some(h),
-            _ => None,
-        }
-    }
-    pub fn as_builtin_ty(self) -> Option<Handle<BuiltinTyNode>> {
-        match self {
-            ItemRef::BuiltinTy(h) => Some(h),
-            _ => None,
-        }
-    }
-    pub fn as_builtin_primitive(self) -> Option<Handle<BuiltinPrimitiveNode>> {
-        match self {
-            ItemRef::BuiltinPrimitive(h) => Some(h),
+            ItemRef::Primitive(h) => Some(h),
             _ => None,
         }
     }
@@ -183,10 +158,7 @@ impl ItemRef {
             ItemRef::Interface,
             ItemRef::Impl,
             ItemRef::Fn,
-            ItemRef::SurfaceFn,
-            ItemRef::SurfaceStruct,
-            ItemRef::BuiltinTy,
-            ItemRef::BuiltinPrimitive,
+            ItemRef::Primitive,
             ItemRef::Error,
         )
     }

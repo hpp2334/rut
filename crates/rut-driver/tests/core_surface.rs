@@ -88,7 +88,7 @@ fn declared_names(int_prims: &std::collections::BTreeSet<String>) -> DeclSurface
     let mut prim_methods = Vec::new();
     for it in ast.root().items(ast) {
         match it {
-            ItemRef::SurfaceFn(h) => {
+            ItemRef::Fn(h) => {
                 let d = h.get(ast);
                 assert!(
                     matches!(d.linkage(), Linkage::Builtin { .. }),
@@ -101,7 +101,7 @@ fn declared_names(int_prims: &std::collections::BTreeSet<String>) -> DeclSurface
                 let ambient = matches!(d.linkage(), Linkage::Builtin { ambient: true });
                 builtin_fns.push((ast.name(d.name.ident).to_string(), ambient));
             }
-            ItemRef::BuiltinTy(h) => {
+            ItemRef::Class(h) => {
                 let d = h.get(ast);
                 let n = ast.name(d.name.ident).to_string();
                 // `str`/`bytes` are language primitives — their
@@ -110,7 +110,7 @@ fn declared_names(int_prims: &std::collections::BTreeSet<String>) -> DeclSurface
                     builtin_types.push((n, d.ambient()));
                 }
             }
-            ItemRef::BuiltinPrimitive(h) => {
+            ItemRef::Primitive(h) => {
                 let d = h.get(ast);
                 let n = ast.name(d.name.ident).to_string();
                 if int_prims.contains(&n) {

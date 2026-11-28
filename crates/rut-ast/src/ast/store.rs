@@ -251,13 +251,7 @@ arenas! {
     interfaces: crate::ast::item::InterfaceNode => Interface, "Interface" (|n: &Self| !n.closed),
     impls: crate::ast::item::ImplNode => Impl, "Impl" (|n: &Self| !n.closed),
     fns: crate::ast::item::FnNode => Fn, "Fn" (|n: &Self| !n.closed),
-    surface_fns: crate::ast::item::SurfaceFnNode => SurfaceFn, "SurfaceFn",
-    surface_structs: crate::ast::item::SurfaceStructNode => SurfaceStruct, "SurfaceStruct" (
-        |n: &Self| !n.closed
-    ),
-    builtin_tys: crate::ast::item::BuiltinTyNode => BuiltinTy, "BuiltinTy" (|n: &Self| !n.closed),
-    builtin_primitives: crate::ast::item::BuiltinPrimitiveNode => BuiltinPrimitive,
-    "BuiltinPrimitive" (|n: &Self| !n.closed),
+    primitives: crate::ast::item::PrimitiveNode => Primitive, "Primitive" (|n: &Self| !n.closed),
     // members
     field_decls: crate::ast::item::FieldDeclNode => FieldDecl, "FieldDecl",
     method_decls: crate::ast::item::MethodDeclNode => MethodDecl, "MethodDecl",

@@ -15,9 +15,8 @@ use crate::ast::expr::{
 };
 use crate::ast::handle::AnyHandle;
 use crate::ast::item::{
-    AliasNode, BuiltinPrimitiveNode, BuiltinTyNode, ClassNode, EnumNode, FieldDeclNode, FnNode,
-    ImplNode, InterfaceNode, MethodDeclNode, ModuleLetNode, ModuleNode, ParamNode, StructNode,
-    SurfaceFnNode, SurfaceStructNode,
+    AliasNode, ClassNode, EnumNode, FieldDeclNode, FnNode, ImplNode, InterfaceNode, MethodDeclNode,
+    ModuleLetNode, ModuleNode, ParamNode, PrimitiveNode, StructNode,
 };
 use crate::ast::pat::{PatLitNode, PatPathNode};
 use crate::ast::stmt::{
@@ -136,18 +135,10 @@ pub(crate) fn children_of(ast: &Ast, h: AnyHandle) -> Vec<AnyHandle> {
         if let Some(r) = d.ret {
             out.push(r.any());
         }
-        out.push(d.body.any());
-    } else if let Some(n) = h.downcast::<SurfaceFnNode>() {
-        let d = n.get(ast);
-        out.extend(d.params.iter().map(|p| p.any()));
-        if let Some(r) = d.ret {
-            out.push(r.any());
+        if let Some(b) = d.body {
+            out.push(b.any());
         }
-    } else if let Some(n) = h.downcast::<SurfaceStructNode>() {
-        out.extend(n.get(ast).fields.iter().map(|f| f.any()));
-    } else if let Some(n) = h.downcast::<BuiltinTyNode>() {
-        out.extend(n.get(ast).members.iter().map(|m| m.any()));
-    } else if let Some(n) = h.downcast::<BuiltinPrimitiveNode>() {
+    } else if let Some(n) = h.downcast::<PrimitiveNode>() {
         out.extend(n.get(ast).members.iter().map(|m| m.any()));
     }
     // members
