@@ -101,6 +101,15 @@ positions resolve names inside one package, `use` paths cross packages
 spells the enclosing type inside an impl body (its class-private
 literal, its members through the ordinary value-access postfix).
 
+A member name rides its `.`'s own line: the name after a dot — a
+tuple index (`t.0`) included — must be a non-reserved identifier on
+that same line. A dot left trailing at end-of-line is the editor's
+mid-typing shape (`p.` just before `p.x`): the parser recovers it as
+an incomplete member — one diagnostic, the node stays at the cursor —
+and never parses across the newline, so the next line's first word
+stays the head of its own statement. A reserved word never names a
+member: `p.const` is refused the same way a binding named `const` is.
+
 ## The async block
 
 `async { .. }` — keyword before a block — is the async primitive: one

@@ -10667,10 +10667,22 @@ msgid ""
 msgstr ""
 
 #: src/reference/lexical-structure.md:104
+msgid ""
+"A member name rides its `.`'s own line: the name after a dot — a tuple index "
+"(`t.0`) included — must be a non-reserved identifier on that same line. A "
+"dot left trailing at end-of-line is the editor's mid-typing shape (`p.` just "
+"before `p.x`): the parser recovers it as an incomplete member — one "
+"diagnostic, the node stays at the cursor — and never parses across the "
+"newline, so the next line's first word stays the head of its own statement. "
+"A reserved word never names a member: `p.const` is refused the same way a "
+"binding named `const` is."
+msgstr ""
+
+#: src/reference/lexical-structure.md:113
 msgid "The async block"
 msgstr ""
 
-#: src/reference/lexical-structure.md:106
+#: src/reference/lexical-structure.md:115
 msgid ""
 "`async { .. }` — keyword before a block — is the async primitive: one "
 "expression form whose evaluation mints the frame (pure; legal in sync code) "
@@ -10678,11 +10690,11 @@ msgid ""
 "`fn` is the declaration sugar over it."
 msgstr ""
 
-#: src/reference/lexical-structure.md:112
+#: src/reference/lexical-structure.md:121
 msgid "Naming conventions (enforced)"
 msgstr ""
 
-#: src/reference/lexical-structure.md:114
+#: src/reference/lexical-structure.md:123
 msgid ""
 "**Types are PascalCase** — user types and parameterized builtins: `Vec<T>`, "
 "`[T]`, `Weak<T>`, `opaque`, `LaunchedFutureHandle<T>`, `Point`, `Drawable`. "
@@ -10690,13 +10702,13 @@ msgid ""
 "`str`, `bytes`."
 msgstr ""
 
-#: src/reference/lexical-structure.md:119
+#: src/reference/lexical-structure.md:128
 msgid ""
 "**Functions and methods are lower_snake_case** — `unwrap_or(d)`, `push(v)`, "
 "`checked_add(y)`, `string_len(s)`."
 msgstr ""
 
-#: src/reference/lexical-structure.md:121
+#: src/reference/lexical-structure.md:130
 msgid ""
 "**Construction is a method call; the call form binds by designation.** User "
 "classes construct through their own class methods: `Rect::new(3, 4)`, "
@@ -10712,7 +10724,7 @@ msgid ""
 "types](builtin-generic-types.md))."
 msgstr ""
 
-#: src/reference/lexical-structure.md:134
+#: src/reference/lexical-structure.md:143
 msgid ""
 "The trailing-`$` marker is kept meaningful by this style rule alone; the "
 "compiler attaches no semantics to it."

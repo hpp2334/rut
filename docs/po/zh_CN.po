@@ -8421,30 +8421,34 @@ msgid "A path never spells `.`; a value access never spells `::`. Qualified posi
 msgstr "路径绝不拼 `.`；值访问绝不拼 `::`。限定位置在同一个包内解析名字，`use` 路径跨包（见[模块与可见性](modules-and-visibility.md)）；`Self` 在 impl 块体内指代外围类型（类私有字面量，其成员经由普通的值访问后缀）。"
 
 #: src/reference/lexical-structure.md:104
+msgid "A member name rides its `.`'s own line: the name after a dot — a tuple index (`t.0`) included — must be a non-reserved identifier on that same line. A dot left trailing at end-of-line is the editor's mid-typing shape (`p.` just before `p.x`): the parser recovers it as an incomplete member — one diagnostic, the node stays at the cursor — and never parses across the newline, so the next line's first word stays the head of its own statement. A reserved word never names a member: `p.const` is refused the same way a binding named `const` is."
+msgstr "成员名与它的 `.` 同行：点号之后的名字——包括元组索引（`t.0`）在内——必须是同一行上的非保留标识符。行尾遗留的孤立点号是编辑器的输入中途形态（`p.`，正要写下 `p.x`）：解析器将其恢复为不完整的成员——一条诊断，节点留在光标处——绝不跨换行解析，因此下一行的第一个词仍是它自己语句的头。保留字永远不能为成员命名：`p.const` 会像名为 `const` 的绑定一样被拒绝。"
+
+#: src/reference/lexical-structure.md:113
 msgid "The async block"
 msgstr "async 块"
 
-#: src/reference/lexical-structure.md:106
+#: src/reference/lexical-structure.md:115
 msgid "`async { .. }` — keyword before a block — is the async primitive: one expression form whose evaluation mints the frame (pure; legal in sync code) and whose type is `Future<T>` ([async and await](async.md)). `async` before `fn` is the declaration sugar over it."
 msgstr "`async { .. }` —— 关键字后接块——就是 async 原语：一种表达式形式，求值即铸造帧（纯操作；同步代码中合法），其类型是 `Future<T>`（[async and await](async.md)）。`fn` 前的 `async` 是它之上的声明糖。"
 
-#: src/reference/lexical-structure.md:112
+#: src/reference/lexical-structure.md:121
 msgid "Naming conventions (enforced)"
 msgstr "命名约定（强制执行）"
 
-#: src/reference/lexical-structure.md:114
+#: src/reference/lexical-structure.md:123
 msgid "**Types are PascalCase** — user types and parameterized builtins: `Vec<T>`, `[T]`, `Weak<T>`, `opaque`, `LaunchedFutureHandle<T>`, `Point`, `Drawable`. Scalars and simple buffers stay lowercase: `i32`, `u8`, `f32`, `bool`, `str`, `bytes`."
 msgstr "**类型采用 PascalCase** —— 用户类型与参数化的内置类型：`Vec<T>`、`[T]`、`Weak<T>`、`opaque`、`LaunchedFutureHandle<T>`、`Point`、`Drawable`。标量与简单缓冲区保持小写：`i32`、`u8`、`f32`、`bool`、`str`、`bytes`。"
 
-#: src/reference/lexical-structure.md:119
+#: src/reference/lexical-structure.md:128
 msgid "**Functions and methods are lower_snake_case** — `unwrap_or(d)`, `push(v)`, `checked_add(y)`, `string_len(s)`."
 msgstr "**函数与方法采用 lower_snake_case** —— `unwrap_or(d)`、`push(v)`、`checked_add(y)`、`string_len(s)`。"
 
-#: src/reference/lexical-structure.md:121
+#: src/reference/lexical-structure.md:130
 msgid "**Construction is a method call; the call form binds by designation.** User classes construct through their own class methods: `Rect::new(3, 4)`, `Rect::from(other)`, `Version::parse(s)` — see [Classes and constructors](classes.md). A class that designates a `[constructor]` member additionally takes the call form: `Point(1.0, 2.0)` is sugar for the designated member call, byte-identical lowering. The newtype decl's own constructor needs no marker: `class JsonI64(i64);` constructs as the call `JsonI64(64)` — the compiler-provided positional mint (see [Newtypes](classes.md#newtypes-the-one-field-wrapper)). Only builtin surfaces keep the other call forms: `bytes::zeroed(n)`, `opaque(v)`, the repeat `[v; n]`, and `Vec<T>::from(..)` (see [Builtin generic types](builtin-generic-types.md))."
 msgstr "**构造是方法调用；调用形式以指定来绑定。** 用户类通过自己的类方法进行构造：`Rect::new(3, 4)`、`Rect::from(other)`、`Version::parse(s)` —— 参见[类与构造器](classes.md)。指定了 `[constructor]` 成员的类还接受调用形式：`Point(1.0, 2.0)` 是指定成员调用的构造糖——lowering 逐字节相同。新类型（newtype）声明自己的构造器无需标记：`class JsonI64(i64);` 以调用 `JsonI64(64)` 的形式构造——编译器提供的位置铸造（参见[新类型](classes.md#newtypes-the-one-field-wrapper)）。只有内置表面保留其余调用形式：`bytes::zeroed(n)`、`opaque(v)`、重复形式 `[v; n]`，以及 `Vec<T>::from(..)`（参见[内置泛型类型](builtin-generic-types.md)）。"
 
-#: src/reference/lexical-structure.md:134
+#: src/reference/lexical-structure.md:143
 msgid "The trailing-`$` marker is kept meaningful by this style rule alone; the compiler attaches no semantics to it."
 msgstr "尾部 `$` 标记仅靠这条风格规则保持其意义；编译器不为它附加任何语义。"
 
