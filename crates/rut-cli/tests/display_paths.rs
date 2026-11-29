@@ -53,7 +53,7 @@ fn run(tag: &str, dir: &Path) -> String {
 
 /// `rut pack <dir>`'s stderr through a scratch home — the pack lane's
 /// own door (a pack failure exits 2 through `pack_failed`). Bin mode:
-/// the unit-diag poison gate (err_poison.rs's `pack_dir` shape) lives
+/// the unit-diag poison gate (err_poison.rs's `pack_bin` shape) lives
 /// on the compile-before-encode arm — a source zip carries source and
 /// packs clean.
 fn pack(tag: &str, dir: &Path) -> String {

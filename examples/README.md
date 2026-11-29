@@ -27,12 +27,12 @@ the generic owners, served from the committed bundles' templates);
 program names it (`01`/`02` spell the row; `00` never uses `calc` and
 declares nothing for it), and their embedders
 (`src/main.rs`, `tests/session.rs`) mount through the manifest lane
-(`load_path_session_with`, the committed artifacts seeding the fetcher
-— the seed IS the cache, the gates never touch the network) instead of
-in-code `mount_dir` calls — same host half, new mount lane. `03`'s
-plugin pins `pouch` the same way, and its pack lane seeds the same
-fetcher (`pack_dir_fetched`) — the pack carries the pouch
-group inside the plugin's own published bundle. `04`'s manifest is the
+(the packer over the primed depot — the committed artifacts ARE the
+depot, the gates never touch the network) instead of in-code
+`mount_dir` calls — same host half, new mount lane. `03`'s plugin pins
+`pouch` the same way, and its pack lane reads the same primed depot —
+the pack carries the pouch group inside the plugin's own published
+bundle. `04`'s manifest is the
 shape law alone: parse-only, nothing loads that dir yet.
 
 Short, self-contained programs — the classics — live in

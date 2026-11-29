@@ -18,9 +18,9 @@
 //!
 //! `&Bundle` and `HostPkg` coerce into [`Offer`] (`impl Into`), so the
 //! call site spells the verb, not the wrapping. Ephemeral source rides
-//! a source bundle: `pack_inline_pkg(name, text)` assembles one —
-//! assembly only, never compiles; the run compiles the member when it
-//! is offered. The walked pkg data — a dir/srczip walk's yield, a hand
+//! a source bundle: `Bundle::builder()` composes one — assembly
+//! only, never compiles; the run compiles the member when it is
+//! offered. The walked pkg data — a dir/srczip walk's yield, a hand
 //! mount's builder shape — mounts through [`RutRun::mount`], the data
 //! door beside the classification. First offer wins: a pkg whose name
 //! is already offered is ignored.
@@ -87,7 +87,7 @@ impl Walk {
 pub enum Offer<'a> {
     /// A rut package: a compiled archive (`Bundle::parse` — decoded
     /// once, relocated + mounted per world) or an in-memory source
-    /// member (`pack_inline_pkg` — assembled, never compiled; the run
+    /// member (`Bundle::builder()` — assembled, never compiled; the run
     /// compiles it when offered).
     Lib(&'a Bundle),
     /// Host bodies — the embedding Rust's own rows
@@ -272,7 +272,7 @@ impl RutRun {
 
     /// Offer a pkg — the ONE offering verb, over the [`Offer`]
     /// classification: `&Bundle` (a decoded archive — relocated +
-    /// mounted per world; or a source member from `pack_inline_pkg`)
+    /// mounted per world; or a source member from `Bundle::builder()`)
     /// coerces to [`Offer::Lib`], a `rut_vm::HostPkg` to
     /// [`Offer::Host`]. Walked pkg data rides the data door,
     /// [`RutRun::mount`].

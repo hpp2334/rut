@@ -29,9 +29,11 @@
 //! follow-then-canonicalize walk). The staged url trees mount through
 //! [`EntryFs`], an entries-backed read-only view of the same seam.
 //!
-//! The doors below stay `pub` through one phase only: rut-native's
-//! pack lanes still drive them (the packer lands in Phase 4 and every
-//! door here seals `pub(crate)` with it).
+//! The doors below stay `pub` through the editor host's interim only
+//! (`walk_dir`/`World::new`/`read_lock`/`into_loaded` — the 05
+//! manifest lane rides them until its surface phase seals them);
+//! everything else here is `pub(crate)` — assembled inside the
+//! Packer, invisible to every caller.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -77,21 +79,21 @@ pub(crate) enum Loc {
 /// recorded so far), the archives the url deps opened (slot-ordered),
 /// and the staged trees the source-zip url deps mounted in memory (the
 /// depot's [`DepBody::Source`] bodies — the pack lanes read them
-/// through [`World::staged_trees`]). The world carries the DEPOT seam:
+/// through `World::staged_trees`). The world carries the DEPOT seam:
 /// every url row resolves through it, vouched (the pin gate lives at
 /// the depot).
 pub struct World<'a> {
     depot: &'a dyn Depot,
-    /// The mounted pkgs, keyed by mount key — the pack lanes' reads and
-    /// the first-mount-wins law's table.
-    pub pkgs: BTreeMap<String, Mounted>,
+    /// The mounted pkgs, keyed by mount key — the first-mount-wins
+    /// law's table (the packer's reads dispatch on it).
+    pub(crate) pkgs: BTreeMap<String, Mounted>,
     pub(crate) locs: BTreeMap<String, Loc>,
     ledger: BTreeMap<ScopeId, String>,
-    /// The archives the url deps opened (slot-ordered) — the pack
-    /// lanes' rode-along reads dispatch on the slots.
-    pub archives: Vec<Archive>,
+    /// The archives the url deps opened (slot-ordered) — the packer's
+    /// rode-along reads dispatch on the slots.
+    pub(crate) archives: Vec<Archive>,
     /// The staged source-zip trees, keyed by the mount spec they
-    /// mounted under — the pack lanes' `Unpacked` group reads.
+    /// mounted under — the packer's `Unpacked` group reads.
     staged: BTreeMap<String, Vec<(String, Vec<u8>)>>,
 }
 
@@ -110,35 +112,41 @@ impl<'a> World<'a> {
         }
     }
 
+    /// The world's DEPOT seam — the pinned url-dep reads (the packer's
+    /// source lane reads the same entry the walk mounted back).
+    pub(crate) fn depot(&self) -> &dyn Depot {
+        self.depot
+    }
+
     /// A mounted pkg's body — the pack lane's group-kind decisions read
     /// it.
-    pub fn pkg_body(&self, spec: &str) -> Option<&MountedBody> {
+    pub(crate) fn pkg_body(&self, spec: &str) -> Option<&MountedBody> {
         self.pkgs.get(spec).map(|p| &p.body)
     }
 
     /// The archive location a spec mounted from: `(slot, prefix)`.
-    pub fn archive_of(&self, spec: &str) -> Option<(usize, String)> {
+    pub(crate) fn archive_of(&self, spec: &str) -> Option<(usize, String)> {
         match self.locs.get(spec) {
             Some(Loc::Archive { slot, prefix }) => Some((*slot, prefix.clone())),
             _ => None,
         }
     }
 
-    /// The staged entries a source-zip url dep mounted from — the pack
-    /// lanes read its tree like any dir dep's, in memory.
-    pub fn unpacked_of(&self, spec: &str) -> Option<&[(String, Vec<u8>)]> {
+    /// The staged entries a source-zip url dep mounted from — the
+    /// packer reads its tree like any dir dep's, in memory.
+    pub(crate) fn unpacked_of(&self, spec: &str) -> Option<&[(String, Vec<u8>)]> {
         self.staged.get(spec).map(Vec::as_slice)
     }
 
-    /// Every staged tree, keyed by mount spec — the pack lanes capture
+    /// Every staged tree, keyed by mount spec — the packer captures
     /// it (the world dies into [`World::into_loaded`], the staged reads
-    /// outlive it through the emission's reader).
-    pub fn staged_trees(&self) -> &BTreeMap<String, Vec<(String, Vec<u8>)>> {
+    /// outlive it through the emission).
+    pub(crate) fn staged_trees(&self) -> &BTreeMap<String, Vec<(String, Vec<u8>)>> {
         &self.staged
     }
 
     /// Every archive-mounted spec: `(slot, prefix)`, spec order.
-    pub fn archive_locs(&self) -> BTreeMap<String, (usize, String)> {
+    pub(crate) fn archive_locs(&self) -> BTreeMap<String, (usize, String)> {
         self.locs
             .iter()
             .filter_map(|(spec, loc)| match loc {
@@ -260,13 +268,13 @@ fn read_source_text(fs: &dyn Fs, key: &str) -> Result<String, LoadError> {
 /// is one module and its manifest is `rut.jsonc` (JSONC: comments and
 /// trailing commas legal). A directory still holding the retired name
 /// below gets the pointed refusal in [`read_manifest`].
-pub const MANIFEST_RETIRED: &str = "rut.json";
+pub(crate) const MANIFEST_RETIRED: &str = "rut.json";
 
 /// Read a directory's `rut.jsonc` through the seam — the one grammar,
 /// every lane: the directory door, the zip boundary, the staged tree.
 /// A directory still holding the RETIRED `rut.json` name gets the
 /// pointed cutover refusal — no fallback lane reads it.
-pub fn read_manifest(fs: &dyn Fs, dir: &str) -> Result<Manifest, RunError> {
+pub(crate) fn read_manifest(fs: &dyn Fs, dir: &str) -> Result<Manifest, RunError> {
     read_manifest_inner(fs, dir).map_err(RunError::from)
 }
 
@@ -322,84 +330,6 @@ fn read_lock_inner(
         .iter()
         .map(|row| (row.url.clone(), (row.pkg.clone(), row.sha256.clone())))
         .collect())
-}
-
-// ---------------------------------------------------------------------
-// the url rows (the closure's url-dep enumeration — the prefetch's
-// input, interim: native's async pack lanes read it until Phase 4
-// deletes them with the bytes seam)
-// ---------------------------------------------------------------------
-
-/// One url dep row collected by the closure walk: the spec it was
-/// declared under and the url (the identity — the fetch key and the
-/// lock's).
-struct UrlDep {
-    spec: String,
-    url: String,
-}
-
-/// Walk the root manifest (`[deps]` + `[dev-deps]`) and every directory
-/// dep's manifest, collecting the url rows. Url deps are LEAVES — the
-/// walk never follows them; directory recursion is cycle-guarded by
-/// normalized keys.
-fn collect_url_deps(fs: &dyn Fs, dir: &str) -> Result<Vec<UrlDep>, LoadError> {
-    let mut out = Vec::new();
-    let mut visiting = Vec::new();
-    collect_url_deps_walk(fs, dir, &mut visiting, &mut out)?;
-    Ok(out)
-}
-
-fn collect_url_deps_walk(
-    fs: &dyn Fs,
-    dir: &str,
-    visiting: &mut Vec<String>,
-    out: &mut Vec<UrlDep>,
-) -> Result<(), LoadError> {
-    let key = normalize(dir);
-    if visiting.contains(&key) {
-        return Err(LoadError::law(format!(
-            "cyclic use: `{dir}` is already being scanned for url deps"
-        )));
-    }
-    visiting.push(key);
-    let manifest = read_manifest_inner(fs, dir)?;
-    for table in [&manifest.deps, &manifest.dev_deps] {
-        for (spec, desc) in table {
-            if let Some(url) = desc.get("url") {
-                out.push(UrlDep {
-                    spec: spec.clone(),
-                    url: url.clone(),
-                });
-            } else if let Some(rel) = desc.get("path") {
-                let dep_dir = join(dir, rel);
-                collect_url_deps_walk(fs, &dep_dir, visiting, out)?;
-            }
-        }
-    }
-    visiting.pop();
-    Ok(())
-}
-
-/// The closure's url dep rows — `(spec, url)` — the collector the
-/// bytes lanes' prefetch reads before it can fetch anything: root
-/// manifest + every path-dep manifest's `[deps]`/`[dev-deps]` url
-/// rows, url deps are leaves. Deduped by url (the identity): the FIRST
-/// spec in collect order wins (the lock's `pkg` column — display
-/// only). Deterministic: the manifest tables are ordered maps, the
-/// recursion is depth-first.
-///
-/// INTERIM door: native's async pack lanes read it until Phase 4
-/// deletes them (install's resolve lane owns its own enumeration).
-pub fn url_rows(fs: &dyn Fs, dir: &str) -> Result<Vec<(String, String)>, RunError> {
-    let rows = collect_url_deps(fs, dir).map_err(RunError::from)?;
-    let mut out = Vec::new();
-    let mut seen = BTreeSet::new();
-    for row in rows {
-        if seen.insert(row.url.clone()) {
-            out.push((row.spec, row.url));
-        }
-    }
-    Ok(out)
 }
 
 // ---------------------------------------------------------------------
@@ -504,7 +434,7 @@ fn read_decl_root_module(fs: &dyn Fs, dir: &str) -> Result<Option<(String, Strin
 /// opens. `root_canon` answers the record when the probe key's shape
 /// left the root's directory.
 #[allow(clippy::too_many_arguments)] // the walk threads exactly this state
-pub fn dir_child_lookup(
+pub(crate) fn dir_child_lookup(
     fs: &dyn Fs,
     dir: &str,
     files: &mut BTreeMap<String, String>,
@@ -878,7 +808,7 @@ fn dir_key_dir(dir: &str) -> String {
 /// `<name>@<fp16>` (an identity dir — the wire group loop's law,
 /// dir-flavored) mounts under its identity, a plain name under the
 /// row's bare key.
-pub fn mount_key_for(dep_dir: &str, spec: &str) -> String {
+pub(crate) fn mount_key_for(dep_dir: &str, spec: &str) -> String {
     let base = dep_dir.rsplit('/').next().unwrap_or_default().to_string();
     if is_identity(&base) {
         base
@@ -908,7 +838,7 @@ fn resolve_deps(
 /// its unit compiles over the same closure wherever it is packed.
 /// NEVER part of a consumer's world.
 /// `parent` is the group's own spec (the first-mount edge).
-pub fn mount_dev_table(
+pub(crate) fn mount_dev_table(
     world: &mut World<'_>,
     fs: &dyn Fs,
     dir: &str,
@@ -1434,46 +1364,6 @@ fn bundle_entry_pkg_shim(
 ) -> Result<Mounted, LoadError> {
     bundle_entry_pkg(entries, prefix, manifest)
         .map_err(|e| LoadError::law(format!("{origin}: {e}")))
-}
-
-// ---------------------------------------------------------------------
-// the offer lane (no dev pass)
-// ---------------------------------------------------------------------
-
-/// Offer one package directory — and, recursively, its `[deps]` — as
-/// walked pkgs: the programmatic counterpart of a manifest's dep walk
-/// (native hosts, tests, plugin loaders). The root is [`Walk::root`].
-///
-/// This is an OFFER to someone else's program, not "building the pkg
-/// itself": no dev-deps are mounted (pass 2 is root-only).
-pub fn offer_dir(
-    world: &mut World<'_>,
-    fs: &dyn Fs,
-    dir: &str,
-    lock: &BTreeMap<String, (String, String)>,
-) -> Result<String, RunError> {
-    offer_dir_inner(world, fs, dir, lock).map_err(RunError::from)
-}
-
-fn offer_dir_inner(
-    world: &mut World<'_>,
-    fs: &dyn Fs,
-    dir: &str,
-    lock: &BTreeMap<String, (String, String)>,
-) -> Result<String, LoadError> {
-    let manifest = read_manifest_inner(fs, dir)?;
-    let name = manifest.name.clone().ok_or_else(|| {
-        LoadError::law(format!("{}{MANIFEST_NAME} has no `name`", dir_key_dir(dir)))
-    })?;
-    if world.pkgs.contains_key(&name) {
-        return Ok(name); // the embedder's mount outranks the directory
-    }
-    let pkg = load_entry_module(fs, dir, &manifest)?;
-    world.register(&name, pkg)?;
-    world.locs.insert(name.clone(), Loc::Dir);
-    let mut visiting = vec![normalize(dir)];
-    resolve_deps(world, fs, lock, dir, &name, &manifest, &mut visiting)?;
-    Ok(name)
 }
 
 // ---------------------------------------------------------------------

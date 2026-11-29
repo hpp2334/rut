@@ -12,7 +12,7 @@
 //! lane and the zip lane alike.
 
 mod common;
-use common::empty;
+use common::{empty, pack_bin, pack_zip};
 
 use std::path::Path;
 
@@ -173,8 +173,8 @@ fn the_file_lane_mounts_a_child_beside_a_single_file_parent() {
 fn the_pack_lane_accepts_a_child_beside_a_single_file_parent() {
     for dir_form in [false, true] {
         let root = proj(if dir_form { "pack-dir" } else { "pack" }, dir_form);
-        let zip = rut_native::pack_dir_zip(&root.join("proj"))
-            .expect("the pack gate accepts a mounted child");
+        let zip =
+            pack_zip(&root.join("proj"), &empty()).expect("the pack gate accepts a mounted child");
         let entries = rut_driver::bundle::read_srczip(&zip).expect("read the packed zip");
         let want = format!("src/{}", record(dir_form));
         assert!(
@@ -244,7 +244,7 @@ fn a_nested_roots_child_records_the_display_form_on_the_zip_lane() {
 fn the_bundle_lane_mounts_a_child_beside_a_single_file_parent() {
     for dir_form in [false, true] {
         let root = proj(if dir_form { "bundle-dir" } else { "bundle" }, dir_form);
-        let bytes = rut_native::pack_dir(&root.join("proj")).expect("pack the bundle");
+        let bytes = pack_bin(&root.join("proj"), &empty()).expect("pack the bundle");
         let walk = rut_driver::Bundle::parse(&bytes)
             .and_then(|b| b.walk())
             .expect("load the bundle");
@@ -272,14 +272,14 @@ fn a_child_of_a_single_file_parent_mounts_on_every_lane() {
             "disk, dir_form={dir_form}"
         );
         // 2. the pack gate, then 3. the packed source zip
-        let zip = rut_native::pack_dir_zip(&pkg).expect("pack lane");
+        let zip = pack_zip(&pkg, &empty()).expect("pack lane");
         assert_eq!(
             run(rut_driver::Mounted::from_srczip(&zip).expect("source-zip lane")),
             1,
             "source zip, dir_form={dir_form}"
         );
         // 4. the compiled bundle
-        let bundle = rut_native::pack_dir(&pkg).expect("bundle lane");
+        let bundle = pack_bin(&pkg, &empty()).expect("bundle lane");
         let walk = rut_driver::Bundle::parse(&bundle)
             .and_then(|b| b.walk())
             .expect("bundle walk");

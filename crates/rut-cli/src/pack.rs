@@ -3,11 +3,13 @@
 //! `rut.jsonc` + `src/` + the whole closure embedded under `deps/`;
 //! `--mode bin` packs the `.rutbundle` — the compiled wire (the root
 //! and every linkable dep as `.rutc`, host surfaces as source), with
-//! the optional sidecar symbol table. Both ride the cache-only remote
-//! — pack never downloads (the install-first law: `rut install` fills
-//! the cache).
+//! the optional sidecar symbol table. Both ride the driver's packer
+//! over the DEPOT (`Packer::builder(&fs, &depot)` — the store's reads
+//! through `FileDepot::entry`): pack never downloads (the
+//! install-first law: `rut install` fills the store).
 
 use crate::cache;
+use rut_driver::FileDepot;
 
 /// what to pack the directory into.
 #[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,29 +59,32 @@ pub(crate) fn pack(args: &PackArgs) {
         eprintln!("{e}");
         std::process::exit(2);
     }
-    let fetcher = cache::cache_fetcher(&closure);
-    let (bytes, symtab) = match mode {
-        PackMode::Bin => match cache::block_on(rut_native::pack_dir_opts_with(
-            p,
-            &rut_driver::PackOpts { strip },
-            &fetcher,
-        )) {
-            Ok(b) => b,
-            Err(e) => pack_failed(p, e),
-        },
-        PackMode::Source => match cache::block_on(rut_native::pack_dir_zip_with(p, &fetcher)) {
-            Ok(b) => (b, None),
-            Err(e) => pack_failed(p, e),
-        },
+    // the packer over the two seams: the real filesystem reads the
+    // project, the depot (the global store) serves the url rows — the
+    // walk, the dev tables, the compile, and the emission are the
+    // driver's (the STATELESS-MEDIA law: a reader and a depot pass
+    // TWO `Disk` instances — a second `Disk` IS the same medium)
+    let fs = rut_native::Disk::new();
+    let mut depot_fs = rut_native::Disk::new();
+    let depot = FileDepot::at(&mut depot_fs, &rut_native::rut_home());
+    let builder = rut_driver::Packer::builder(&fs, &depot).mode(match mode {
+        PackMode::Source => rut_driver::PackMode::Source,
+        PackMode::Bin => rut_driver::PackMode::Bin,
+    });
+    let packed = match builder.strip(strip).build().pack(&p.to_string_lossy()) {
+        Ok(packed) => packed,
+        Err(e) => pack_failed(p, e),
     };
+    let bytes = packed.bytes();
+    let symtab = packed.symtab();
     let out = out.map(std::path::PathBuf::from).unwrap_or_else(|| {
         let m = match mode {
-            PackMode::Source => rut_native::PackMode::Source,
-            PackMode::Bin => rut_native::PackMode::Bin,
+            PackMode::Source => rut_driver::PackMode::Source,
+            PackMode::Bin => rut_driver::PackMode::Bin,
         };
         rut_native::default_out_path(p, m)
     });
-    if let Err(e) = std::fs::write(&out, &bytes) {
+    if let Err(e) = std::fs::write(&out, bytes) {
         eprintln!("pack: cannot write {}: {e}", out.display());
         std::process::exit(1);
     }
@@ -91,7 +96,7 @@ pub(crate) fn pack(args: &PackArgs) {
     );
     if let Some(sym) = symtab {
         let sym_path = out.with_extension("rutsym");
-        if let Err(e) = std::fs::write(&sym_path, &sym) {
+        if let Err(e) = std::fs::write(&sym_path, sym) {
             eprintln!("pack: cannot write {}: {e}", sym_path.display());
             std::process::exit(1);
         }

@@ -25,6 +25,9 @@
 //! pack gate (a diag-carrying unit refuses the pack — no `Err` ever
 //! encodes into bundle bytes).
 
+mod common;
+use common::{empty, pack_bin};
+
 use rut_ast::parser::Mode;
 use rut_lexer::diag::Diag;
 use rut_lexer::span::Span;
@@ -538,7 +541,7 @@ fn pack_refuses_a_diag_carrying_unit() {
         "entry fn main() {\n    let n: Bogus = 10;\n}\n",
     )
     .unwrap();
-    let err = rut_native::pack_dir(&d).expect_err("a diag-carrying unit refuses the pack");
+    let err = pack_bin(&d, &empty()).expect_err("a diag-carrying unit refuses the pack");
     let text = err.to_string();
     assert!(
         text.contains("pack: unknown type `Bogus`"),

@@ -429,7 +429,16 @@ fn a_generic_url_dep_runs_identically_on_the_miss_and_the_hit() {
     let home = root.join("home");
     // the dep rides the url lane as a SOURCE ZIP (std's lane since v14),
     // whose group mounts as source at load
-    let zip = rut_native::pack_dir_zip(&root.join("gen")).expect("pack gen source zip");
+    let zip = {
+        let fs = rut_native::Disk::new();
+        let depot = rut_native::MemDepot::new();
+        rut_driver::Packer::builder(&fs, &depot)
+            .build()
+            .pack(&root.join("gen").to_string_lossy())
+            .expect("pack gen source zip")
+            .bytes()
+            .to_vec()
+    };
     let port = serve(zip.clone());
     let url = format!("http://127.0.0.1:{port}/gen.zip");
     let pin = rut_driver::sha256_hex(&zip);
@@ -502,7 +511,17 @@ fn a_url_dep_closure_writes_only_the_resolved_key_and_the_second_run_hits_it() {
         "src/mod.rut",
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
-    let bytes = rut_native::pack_dir(&util).expect("pack util");
+    let bytes = {
+        let fs = rut_native::Disk::new();
+        let depot = rut_native::MemDepot::new();
+        rut_driver::Packer::builder(&fs, &depot)
+            .mode(rut_driver::PackMode::Bin)
+            .build()
+            .pack(&util.to_string_lossy())
+            .expect("pack util")
+            .bytes()
+            .to_vec()
+    };
     let port = serve(bytes.clone());
     let url = format!("http://127.0.0.1:{port}/util.rutbundle");
     let pin = rut_driver::sha256_hex(&bytes);

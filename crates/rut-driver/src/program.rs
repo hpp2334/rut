@@ -51,7 +51,7 @@ enum Inner {
         layout: Layout,
     },
     /// an assembled one-member source bundle
-    /// (`crate::pack::pack_inline_pkg`): identity + the text. No
+    /// ([`BundleBuilder::build`]): identity + the name. No
     /// container bytes, no CRC, never compiled here — a run compiles
     /// the member when it is offered.
     Source { name: String },
@@ -96,24 +96,6 @@ pub enum MissWhy {
 }
 
 impl Bundle {
-    /// The source-member constructor — crate-internal by law (the
-    /// capsule stays opaque; the public door is
-    /// [`crate::pack::pack_inline_pkg`], the pack verb).
-    pub(crate) fn from_source_member(name: &str, text: String) -> Bundle {
-        Bundle {
-            mount: Ok((
-                vec![Pkg {
-                    inner: Mounted::source(name, text),
-                }],
-                name.to_string(),
-            )),
-            missing: Vec::new(),
-            inner: Inner::Source {
-                name: name.to_string(),
-            },
-        }
-    }
-
     /// Parse + verify a `.rutbundle` once: the container's entry CRCs,
     /// the manifest/`format_version` gate, and every group's binary
     /// decode + verification. The DECODE gate only — a per-world mount

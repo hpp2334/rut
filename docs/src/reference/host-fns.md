@@ -40,8 +40,12 @@ Consumers reach a host pkg two ways:
 - declared in the manifest's `deps`
   ([project structure](project-structure.md), [dependency kinds](dependency-kinds.md));
   resolution is recursive, **first mount wins**;
-- offered programmatically: `rut_native::dir_pkgs(dir)` for a dep-style
-  walk, `rut_native::tree_pkg(name)` for a toolchain-tree package
+- offered programmatically: a DIRECTORY becomes a program through the
+  packer's one door — `rut_driver::Packer::builder(&fs, &depot)`
+  packed and parsed back ([embedding](embedding.md)); the offer lane
+  (`rut_native::dir_pkgs(dir)` for a walked closure,
+  `rut_native::tree_pkg(name)` for a toolchain-tree package) mounts
+  hand lanes beside it
   ([embedding and native modules](embedding.md)).
 
 The loader lowers the declared signatures into the mounted surface at load

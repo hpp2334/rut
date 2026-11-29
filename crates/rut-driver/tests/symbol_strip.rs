@@ -9,10 +9,10 @@
 //! lazy, per-index, against the loaded program's interner + `pos`
 //! table, and degrades to pc-only text when the positions are gone.
 
-use std::path::Path;
+mod common;
+use common::{empty, pack_opts};
 
-use rut_driver::PackOpts;
-use rut_native::pack_dir_opts;
+use std::path::Path;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -236,9 +236,9 @@ fn load_and_run<R: rut_vm::interp::Ret>(bytes: &[u8], entry: &str, symtab: Optio
 fn stripped_bundle_loads_verifies_and_runs_like_the_plain_pack() {
     let root = fc_world("run");
     let dir = root.join("app");
-    let (plain, no_sym) = pack_dir_opts(&dir, &PackOpts::default()).expect("plain pack");
+    let (plain, no_sym) = pack_opts(&dir, &empty(), false).expect("plain pack");
     assert!(no_sym.is_none(), "the default packs no sidecar");
-    let (stripped, symtab) = pack_dir_opts(&dir, &PackOpts { strip: true }).expect("strip pack");
+    let (stripped, symtab) = pack_opts(&dir, &empty(), true).expect("strip pack");
     let symtab = symtab.expect("--strip returns the sidecar");
     assert!(!symtab.is_empty());
     // the sidecar is the PRIVATE half — never an entry inside the bundle
@@ -262,8 +262,8 @@ fn stripped_bundle_loads_verifies_and_runs_like_the_plain_pack() {
 fn sidecar_restores_names_and_positions_for_the_trace() {
     let root = trace_world("trace");
     let dir = root.join("app");
-    let (plain, _) = pack_dir_opts(&dir, &PackOpts::default()).expect("plain pack");
-    let (stripped, symtab) = pack_dir_opts(&dir, &PackOpts { strip: true }).expect("strip pack");
+    let (plain, _) = pack_opts(&dir, &empty(), false).expect("plain pack");
+    let (stripped, symtab) = pack_opts(&dir, &empty(), true).expect("strip pack");
     let symtab = symtab.expect("sidecar");
 
     // the plain pack: real fn names, real line/col
@@ -308,10 +308,8 @@ fn mixed_closure_with_a_source_group_refuses_strip() {
     let root = mixed_world("refuse");
     let dir = root.join("app");
     // without --strip the mixed world packs as always
-    pack_dir_opts(&dir, &PackOpts::default()).expect("plain pack rides mixed");
-    let err = pack_dir_opts(&dir, &PackOpts { strip: true })
-        .unwrap_err()
-        .to_string();
+    pack_opts(&dir, &empty(), false).expect("plain pack rides mixed");
+    let err = pack_opts(&dir, &empty(), true).unwrap_err().to_string();
     assert!(err.contains("boxy"), "names the source group: {err}");
     assert!(err.contains("util"), "names the compiled dep: {err}");
     assert!(err.contains("fully-compiled"), "says why: {err}");
@@ -357,8 +355,7 @@ fn strip_serves_a_generic_owning_closure() {
     );
     // the strip pack succeeds — the app is the root pkg, the whole
     // closure strips
-    let (bytes, _sidecar) =
-        pack_dir_opts(&app, &PackOpts { strip: true }).expect("the stripped generic pack");
+    let (bytes, _sidecar) = pack_opts(&app, &empty(), true).expect("the stripped generic pack");
     // the bundle carries no source entries (the delivery law: ledger |
     // templates, never source)
     let parsed = rut_driver::bundle::parse_bundle(&bytes).expect("parse");
@@ -414,8 +411,8 @@ fn strip_serves_a_generic_owning_closure() {
 fn strip_packing_is_deterministic() {
     let root = fc_world("det");
     let dir = root.join("app");
-    let (b1, s1) = pack_dir_opts(&dir, &PackOpts { strip: true }).expect("pack 1");
-    let (b2, s2) = pack_dir_opts(&dir, &PackOpts { strip: true }).expect("pack 2");
+    let (b1, s1) = pack_opts(&dir, &empty(), true).expect("pack 1");
+    let (b2, s2) = pack_opts(&dir, &empty(), true).expect("pack 2");
     assert_eq!(b1, b2, "same dir => byte-identical bundle");
     assert_eq!(s1, s2, "same dir => byte-identical sidecar");
 }

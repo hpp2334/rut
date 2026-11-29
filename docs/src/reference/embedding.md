@@ -45,11 +45,15 @@ nightly pin, a runnable smoke test) is
 //    `[deps]` recursion, the rut.lock pins, the root-only dev pass —
 //    packed by the packer over the two seams, then parsed back. Url
 //    deps mount from the depot: a miss names `rut install`.
-let mut fs = rut_native::FsSource::new();
-let depot = rut_driver::FileDepot::at(&mut fs, &rut_native::rut_home()); // the global dep store — the home explicit
+let fs = rut_native::Disk::new();
+// the depot holds its fs EXCLUSIVELY (`&mut`), so a reader + a depot
+// pass TWO instances (the stateless-media law: a second `Disk` IS
+// the same medium)
+let mut depot_fs = rut_native::Disk::new();
+let depot = rut_driver::FileDepot::at(&mut depot_fs, &rut_native::rut_home()); // the global dep store — the home explicit
 let program = rut_driver::Bundle::parse(
-    &rut_driver::Packer::builder(&fs, &depot).build()
-    .pack("plugins/server")?.bytes)?;
+    &rut_driver::Packer::builder(&fs, &depot)
+    .build().pack("plugins/server")?.bytes)?;
 
 // 2. The chain (rut-driver): the frozen program mounts as ONE value,
 //    the host bodies ride the binding lane — and ONE terminal step

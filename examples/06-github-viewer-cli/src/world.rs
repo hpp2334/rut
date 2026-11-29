@@ -94,34 +94,29 @@ pub fn store_warm() -> bool {
         .all(|row| depot.entry(&row.pkg, &row.sha256, &row.url).is_some())
 }
 
-/// The walk doors over the moved walk: the project root through the
-/// DEPOT (`FileDepot::at(&fs, &rut_home())` — install-first: `rut
-/// install` in this directory fills it; a miss is the walk's loud
-/// install recipe, never a network call), everything else — the
-/// tree/local pkg dirs, whose rows are `path` rows only — through the
-/// empty closed world.
+/// The walk doors over the driver's packer: the project root through
+/// the DEPOT (`FileDepot::at(&fs, &rut_home())` — install-first: `rut
+/// install` in this directory fills it; a miss is the loud install
+/// recipe, never a network call), everything else — the tree/local
+/// pkg dirs, whose rows are `path` rows only — through the empty
+/// closed world ([`rut_native::dir_pkgs`]).
 pub fn load_project() -> Result<rut_driver::Walk, String> {
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let fs = rut_native::Disk::new();
     let key = base.to_string_lossy().into_owned();
-    let lock = rut_driver::pack::read_lock(&fs, &key).map_err(|e| e.to_string())?;
     let mut depot_fs = rut_native::Disk::new();
     let depot = rut_driver::FileDepot::at(&mut depot_fs, &rut_native::rut_home());
-    let mut world = rut_driver::pack::World::new(&depot);
-    let root =
-        rut_driver::pack::walk_dir(&mut world, &fs, &key, &lock).map_err(|e| e.to_string())?;
-    Ok(world.into_loaded(root))
+    let packed = rut_driver::Packer::builder(&fs, &depot)
+        .mode(rut_driver::PackMode::Bin)
+        .build()
+        .pack(&key)
+        .map_err(|e| e.to_string())?;
+    let program = rut_driver::Bundle::parse(packed.bytes()).map_err(|e| e.to_string())?;
+    program.walk().map_err(|e| e.to_string())
 }
 
-/// One dep-free package directory, offered as walked pkgs (no dev
-/// pass).
+/// One dep-free package directory, offered as walked pkgs (the
+/// closed-world tree lane).
 pub fn walk_pkgs(dir: &std::path::Path) -> Result<rut_driver::Walk, String> {
-    let fs = rut_native::Disk::new();
-    let key = dir.to_string_lossy().into_owned();
-    let lock = rut_driver::pack::read_lock(&fs, &key).map_err(|e| e.to_string())?;
-    let depot = rut_native::MemDepot::new();
-    let mut world = rut_driver::pack::World::new(&depot);
-    let root =
-        rut_driver::pack::offer_dir(&mut world, &fs, &key, &lock).map_err(|e| e.to_string())?;
-    Ok(world.into_loaded(root))
+    rut_native::dir_pkgs(dir).map_err(|e| e.to_string())
 }

@@ -60,20 +60,21 @@ fn identical_sibling_sites_all_report_exactly_once() {
     );
     let (code, stderr) = run(&dir);
     assert_eq!(code, 1, "stderr: {stderr}");
-    // each sibling line flags, each exactly once
-    for line in ["2", "3", "4"] {
-        let arrow = format!("--&gt; hello:{line}:");
-        let arrow = arrow.replace("&gt;", ">");
-        assert_eq!(
-            count(&arrow, &stderr),
-            1,
-            "site at line {line} must report exactly once; stderr:\n{stderr}"
-        );
-    }
+    // each sibling site flags, each exactly once. The run chain's
+    // answer is the pack lane's one-line flatten (the diagnostics
+    // joined with "; " — law item 10's re-pin: the per-line `-->`
+    // labels rode the walked-source gate, which the packer's
+    // homecoming sealed), so the law reads off the message count:
+    // three sites, three messages — a fourth would be a duplicate.
     assert_eq!(
-        count("error:", &stderr),
+        count("unknown function `nope1`", &stderr),
         3,
-        "exactly three error blocks (one per sibling site); stderr:\n{stderr}"
+        "all three sibling sites report; stderr:\n{stderr}"
+    );
+    assert_eq!(
+        count("; ", &stderr),
+        2,
+        "exactly three diagnostics (one per sibling site, none duplicated); stderr:\n{stderr}"
     );
 }
 
@@ -142,9 +143,13 @@ fn a_use_of_a_failed_binding_diagnoses_only_the_let() {
         stderr.contains("duplicate field `a` in the `P` literal"),
         "the let's own law diagnoses; stderr:\n{stderr}"
     );
+    // exactly one diagnostic — the failed let's use stays silent (a
+    // second diagnostic would read as a false error for a name the
+    // programmer plainly declared). The flatten joins diagnostics
+    // with "; ", so one diagnostic joins nothing.
     assert_eq!(
-        count("error:", &stderr),
-        1,
-        "exactly one error block — the failed let's use stays silent; stderr:\n{stderr}"
+        count("; ", &stderr),
+        0,
+        "exactly one diagnostic — the failed let's use stays silent; stderr:\n{stderr}"
     );
 }

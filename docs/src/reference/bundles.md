@@ -394,19 +394,20 @@ also the whole-closure lane: a consumer's
 
 The container codec, the `rut.jsonc` grammar, the source file-set
 collector, and the reader (both root kinds) live in the driver's
-`rut_driver::bundle` module — **pure and in-memory**: the walk adds
-every filesystem read. That half lives in `rut-native`, whose
-one-method `Source` trait is the one filesystem door:
-`rut_native::FsSource::at(dir)` is the real filesystem (the CLI,
-native hosts); an in-memory path→bytes map serves tests and wasm
-hosts. The packer needs the walk and lives beside it
-(`rut_native::pack_dir`) — it returns the bundle bytes; writing the
+`rut_driver::bundle` module — **pure and in-memory**. The filesystem
+reads ride the driver's `Fs` seam: `rut_native::Disk` is the real
+filesystem's medium (the CLI, native hosts); an in-memory map serves
+tests and wasm hosts. The packer lives beside it — the directory's ONE
+door, `rut_driver::Packer::builder(&fs, &depot)..build().pack(dir)`:
+the manifest gates, the closure walk (url rows resolve through the
+`Depot` — a miss names `rut install`), the compile, and the emission
+all live in the driver; it returns the packed bytes (`Packed::bytes()`
+plus the strip sidecar). Writing the
 output file stays with the caller. Loading a bundle into a run goes
-through `rut_native::load_bundle_session(path)` (the file read) or
-`rut_driver::Bundle::parse(&bytes)` (the decode-once handle) over the
-parsed `rut_driver::bundle::Bundle` and its `rut_driver::bundle::Layout`
-— the compiled root and its ledger + groups, or the decl root and its
-surface.
+through `rut_driver::Bundle::parse(&bytes)` — the decode-once handle
+over the parsed `rut_driver::bundle::Bundle` and its
+`rut_driver::bundle::Layout` — the compiled root and its ledger +
+groups, or the decl root and its surface.
 
 ## Deterministic packing
 
@@ -541,9 +542,9 @@ A bundle is one more resolution source alongside the directory form —
 same name resolution, same compile, same identity-keyed groups:
 
 ```rust
-// from a file
-let loaded = rut_native::load_bundle_session(Path::new("vendor/plugin.rutbundle"))?;
-// from bytes (embedders, tests, wasm) — the pure container parse
+// from bytes (embedders, tests, wasm) — the pure container parse;
+// the file read is the caller's (std::fs::read), the decode-once
+// handle is the driver's
 let bundle = rut_driver::Bundle::parse(&bytes)?;
 ```
 

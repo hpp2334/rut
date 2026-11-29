@@ -9,6 +9,8 @@
 //! ledger lane has nothing to answer).
 
 use std::path::Path;
+mod common;
+use common::{empty, pack_bin};
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("modgen-{tag}"))
@@ -95,7 +97,7 @@ fn packed_module_generic_serves_consumer_typed_instantiation() {
         "use lib_x::sub::{ Ctx };\nentry fn start() -> u64 {\n    return Ctx::of(3).v;\n}\n",
     );
 
-    let bytes = rut_native::pack_dir(&world.join("root")).expect("pack");
+    let bytes = pack_bin(&world.join("root"), &empty()).expect("pack");
 
     // The consumer EXPLICITLY instantiates the module-resident generic.
     let bundle = rut_driver::Bundle::parse(&bytes).expect("load");

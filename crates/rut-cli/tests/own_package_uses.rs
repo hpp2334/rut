@@ -147,7 +147,10 @@ fn a_private_own_member_refuses_at_the_use_line() {
         ),
         "{stderr}"
     );
-    assert!(stderr.contains("--> todolist:1:1"), "{stderr}");
+    // the refusal message carries the whole law (the declaring file
+    // spelled inside it); the `-->` position line rode the
+    // walked-source gate, which the packer's homecoming sealed — law
+    // item 10's re-pin
 }
 
 /// The same refusal, single-file flavor: the declaring file is spelled

@@ -1,20 +1,26 @@
 //! The url-dep tests' shared harness: the closed-world fixture depot
 //! (the ex-`Table` — a primed [`rut_native::MemDepot`]: one pinned row
 //! per fixture url, the sha AS THE LOCK SPELLS IT — a different sha
-//! misses, the pin gate by construction) and the load/offer helpers
-//! over the driver's moved walk doors. The layer split under test
+//! misses, the pin gate by construction), the load helper over the
+//! editor's interim walk doors, and the PACK helpers over the driver's
+//! [`Packer`](rut_driver::Packer) — the pack shapes the lanes' tests
+//! spell (`pack_bin`/`pack_zip`/`pack_opts`, the `_fetched` variants
+//! priming the depot from a bytes map). The layer split under test
 //! everywhere it is used: the CALL SITE primes HOW the depot holds
-//! bytes (here: the committed fixture bytes), the WALK owns WHAT they
-//! are — the pin is lock law, vouched at the depot door on every load.
+//! bytes (here: the committed fixture bytes), the PACKER owns WHAT
+//! they are — the pin is lock law, vouched at the depot door on every
+//! load.
 
 // Each test binary compiles this module separately — a helper another
 // binary uses looks dead here.
 #![allow(dead_code)]
 
+pub mod memfs;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use rut_driver::Depot;
+use rut_driver::{Depot, PackError};
 
 /// Write `<dir>/rut.lock` pinning every url in the table to the
 /// sha256 of its fixture bytes — the realistic fixture: the walk
@@ -85,24 +91,74 @@ impl From<BTreeMap<String, Vec<u8>>> for Table {
     }
 }
 
-/// The fixture world's INTERIM fetch face — the async pack lanes still
-/// take a bytes fetcher until Phase 4 deletes the bytes seam (their
-/// depot priming primes from these same bytes). Dies with the lanes.
-impl rut_native::DepRemote for Table {
-    fn fetch(
-        &self,
-        url: &str,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<Vec<u8>, rut_native::RemoteError>> + '_>,
-    > {
-        let r = match self.0.get(url) {
-            Some(bytes) => Ok(bytes.clone()),
-            None => Err(rut_native::RemoteError::new(format!(
-                "no fixture bytes for {url}"
-            ))),
-        };
-        Box::pin(std::future::ready(r))
+impl From<&BTreeMap<String, Vec<u8>>> for Table {
+    fn from(map: &BTreeMap<String, Vec<u8>>) -> Self {
+        Table(map.clone())
     }
+}
+
+/// The empty closed world — the dep-free lanes' depot.
+pub fn empty() -> rut_native::MemDepot {
+    rut_native::MemDepot::new()
+}
+
+/// The packer's head over the two seams — the test's own fs instance
+/// and the handed-in depot (the STATELESS-MEDIA law: the reader and
+/// the depot are separate instances; the depot may borrow nothing).
+pub(crate) fn packer<'a>(
+    fs: &'a rut_native::Disk,
+    depot: &'a dyn Depot,
+) -> rut_driver::PackerBuilder<'a> {
+    rut_driver::Packer::builder(fs, depot)
+}
+
+/// The plain BIN pack — the directory packed as a `.rutbundle` over
+/// `depot` (a url miss is the loud install-first refusal).
+pub fn pack_bin(dir: &Path, depot: &dyn Depot) -> Result<Vec<u8>, PackError> {
+    let fs = rut_native::Disk::new();
+    packer(&fs, depot)
+        .mode(rut_driver::PackMode::Bin)
+        .build()
+        .pack(&dir.to_string_lossy())
+        .map(|p| p.bytes().to_vec())
+}
+
+/// The plain SOURCE-ZIP pack — the directory packed as the rewritten
+/// source zip over `depot`.
+pub fn pack_zip(dir: &Path, depot: &dyn Depot) -> Result<Vec<u8>, PackError> {
+    let fs = rut_native::Disk::new();
+    packer(&fs, depot)
+        .build()
+        .pack(&dir.to_string_lossy())
+        .map(|p| p.bytes().to_vec())
+}
+
+/// The BIN pack with the strip knob spelled (the pair: bytes +
+/// sidecar).
+pub fn pack_opts(
+    dir: &Path,
+    depot: &dyn Depot,
+    strip: bool,
+) -> Result<(Vec<u8>, Option<Vec<u8>>), PackError> {
+    let fs = rut_native::Disk::new();
+    packer(&fs, depot)
+        .mode(rut_driver::PackMode::Bin)
+        .strip(strip)
+        .build()
+        .pack(&dir.to_string_lossy())
+        .map(|p| (p.bytes().to_vec(), p.symtab().map(|s| s.to_vec())))
+}
+
+/// The BIN pack over a depot primed from a bytes map — the old
+/// `_fetched` shape (no bytes injection anywhere: the map primes the
+/// closed world).
+pub fn pack_bin_fetched(dir: &Path, map: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>, PackError> {
+    pack_bin(dir, &Table::from(map).depot())
+}
+
+/// The SOURCE-ZIP pack over a depot primed from a bytes map.
+pub fn pack_zip_fetched(dir: &Path, map: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>, PackError> {
+    pack_zip(dir, &Table::from(map).depot())
 }
 
 /// The staged tree a dep artifact rides: a source zip's entries via
@@ -118,15 +174,10 @@ pub fn tree_of(url: &str, bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
     }
 }
 
-/// The empty closed world — the dep-free lanes' depot.
-pub fn empty() -> rut_native::MemDepot {
-    rut_native::MemDepot::new()
-}
-
-/// The load lane over the moved walk: the fixture dir's whole closure
-/// as walked pkgs (root's `[dev-deps]` pass included), url rows
-/// served by `depot` — a miss is the walk's loud install-first
-/// refusal.
+/// The load lane over the editor's interim walk doors: the fixture
+/// dir's whole closure as walked pkgs (root's `[dev-deps]` pass
+/// included), url rows served by `depot` — a miss is the loud
+/// install-first refusal.
 pub fn load(
     dir: &Path,
     depot: &dyn rut_driver::Depot,
@@ -136,20 +187,6 @@ pub fn load(
     let lock = rut_driver::pack::read_lock(&fs, &key)?;
     let mut world = rut_driver::pack::World::new(depot);
     let root = rut_driver::pack::walk_dir(&mut world, &fs, &key, &lock)?;
-    Ok(world.into_loaded(root))
-}
-
-/// The offer lane (no dev pass): the fixture dir offered for someone
-/// else's program.
-pub fn offer(
-    dir: &Path,
-    depot: &dyn rut_driver::Depot,
-) -> Result<rut_driver::Walk, rut_driver::RunError> {
-    let fs = rut_native::Disk::new();
-    let key = dir.to_string_lossy().into_owned();
-    let lock = rut_driver::pack::read_lock(&fs, &key)?;
-    let mut world = rut_driver::pack::World::new(depot);
-    let root = rut_driver::pack::offer_dir(&mut world, &fs, &key, &lock)?;
     Ok(world.into_loaded(root))
 }
 

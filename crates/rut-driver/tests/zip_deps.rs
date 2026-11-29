@@ -10,9 +10,8 @@ mod common;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use common::{load, Table};
+use common::{empty, load, pack_bin, pack_zip, pack_zip_fetched, Table};
 use rut_driver::sha256_hex;
-use rut_native::{pack_dir, pack_dir_zip};
 
 // ------------------------------------------------------------------
 // the fixture world
@@ -99,7 +98,7 @@ fn a_source_zip_dep_packs_mounts_and_runs() {
     // the dep, packed as a source zip
     let util = root.join("util");
     lib_pkg(&util, "util");
-    let zip = pack_dir_zip(&util).expect("pack the dep as a zip");
+    let zip = pack_zip(&util, &empty()).expect("pack the dep as a zip");
     // the zip's shape: the manifest + src/ + the closure under deps/
     let entries = rut_driver::bundle::read_srczip(&zip).expect("read back");
     assert!(
@@ -164,7 +163,7 @@ fn a_packed_zip_embeds_its_path_deps_and_the_consumer_sees_them() {
         "src/mod.rut",
         "pub fn tag() -> str { return \"ink\"; }\n",
     );
-    let zip = pack_dir_zip(&ink).expect("pack");
+    let zip = pack_zip(&ink, &empty()).expect("pack");
     let entries = rut_driver::bundle::read_srczip(&zip).expect("read back");
     // the host dep rode under its identity dir, and the rewritten
     // manifest points inside
@@ -223,7 +222,7 @@ fn a_rutbundle_url_dep_embeds_as_ir_and_loads_through_the_wire_lane() {
     // the dep, packed as a compiled bundle
     let util = root.join("util");
     lib_pkg(&util, "util");
-    let bundle = pack_dir(&util).expect("pack the dep as a rutbundle");
+    let bundle = pack_bin(&util, &empty()).expect("pack the dep as a rutbundle");
     // the consumer packs it into ITS zip — the IR file rides verbatim
     let app = root.join("app");
     let url = "https://cdn.example/dist/util.rutbundle";
@@ -247,7 +246,7 @@ fn a_rutbundle_url_dep_embeds_as_ir_and_loads_through_the_wire_lane() {
     );
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), bundle);
-    let zip = rut_native::pack_dir_zip_fetched(&app, &map).expect("pack the consumer's zip");
+    let zip = pack_zip_fetched(&app, &map).expect("pack the consumer's zip");
     let entries = rut_driver::bundle::read_srczip(&zip).expect("read back");
     assert!(
         entries
@@ -290,8 +289,8 @@ fn the_same_zip_packs_byte_identically() {
     let root = scratch("det");
     let util = root.join("util");
     lib_pkg(&util, "util");
-    let a = pack_dir_zip(&util).expect("pack");
-    let b = pack_dir_zip(&util).expect("pack again");
+    let a = pack_zip(&util, &empty()).expect("pack");
+    let b = pack_zip(&util, &empty()).expect("pack again");
     assert_eq!(a, b, "same input ⇒ byte-identical zip");
 }
 
@@ -305,7 +304,7 @@ fn a_stale_pin_misses_at_the_depot_door() {
     let root = scratch("pin");
     let util = root.join("util");
     lib_pkg(&util, "util");
-    let zip = pack_dir_zip(&util).expect("pack");
+    let zip = pack_zip(&util, &empty()).expect("pack");
     let app = root.join("app");
     let url = "https://cdn.example/dist/util.zip";
     let stale = "2f6e6a20c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e";
@@ -345,7 +344,7 @@ fn the_pack_tree_gates_refuse_stray_and_undeclared_rut_code() {
     lib_pkg(&util, "util");
     // a stray `.rut` beside the manifest — outside the src shell
     write(&util, "stray.rut", "fn stray() {}\n");
-    let err = pack_dir_zip(&util).expect_err("gate A");
+    let err = pack_zip(&util, &empty()).expect_err("gate A");
     assert!(
         err.to_string()
             .contains("rut code rides only under a `src/` shell"),
@@ -354,14 +353,14 @@ fn the_pack_tree_gates_refuse_stray_and_undeclared_rut_code() {
     std::fs::remove_file(util.join("stray.rut")).unwrap();
     // an undeclared module under src/ — nothing mounts it
     write(&util, "src/orphan.rut", "fn orphan() {}\n");
-    let err = pack_dir_zip(&util).expect_err("gate B");
+    let err = pack_zip(&util, &empty()).expect_err("gate B");
     assert!(
         err.to_string().contains("nothing declares this module"),
         "{err}"
     );
     std::fs::remove_file(util.join("src/orphan.rut")).unwrap();
     // clean again, the pack succeeds
-    pack_dir_zip(&util).expect("clean tree packs");
+    pack_zip(&util, &empty()).expect("clean tree packs");
 }
 
 #[test]
@@ -372,7 +371,7 @@ fn the_bin_mode_refuses_a_src_orphan_like_the_zip_mode() {
     let util = root.join("util");
     lib_pkg(&util, "util");
     write(&util, "src/orphan.rut", "fn orphan() {}\n");
-    let err = match pack_dir(&util) {
+    let err = match pack_bin(&util, &empty()) {
         Ok(bytes) => panic!(
             "the bin mode packed an orphan silently ({} bytes) — the file is dropped",
             bytes.len()
@@ -385,7 +384,7 @@ fn the_bin_mode_refuses_a_src_orphan_like_the_zip_mode() {
     );
     std::fs::remove_file(util.join("src/orphan.rut")).unwrap();
     // clean again, the bin pack succeeds
-    pack_dir(&util).expect("clean tree packs");
+    pack_bin(&util, &empty()).expect("clean tree packs");
 }
 
 #[test]
@@ -407,7 +406,7 @@ fn a_nested_custom_root_packs_its_declared_children() {
         "src/app/tool/mod.d.rut",
         "pub host fn helper() -> i32;\n",
     );
-    let zip = pack_dir_zip(&hh).expect("a nested custom root is a legal layout");
+    let zip = pack_zip(&hh, &empty()).expect("a nested custom root is a legal layout");
     let entries = rut_driver::bundle::read_srczip(&zip).expect("read back");
     assert!(
         entries.iter().any(|(n, _)| n == "src/app/tool/mod.d.rut"),
@@ -434,7 +433,7 @@ fn the_bin_mode_refuses_a_host_roots_orphan_like_the_zip_mode() {
         "pub host fn helper() -> i32;\n",
     );
     write(&hh, "src/app/orphan.d.rut", "pub host fn stray() -> i32;\n");
-    let err = match pack_dir(&hh) {
+    let err = match pack_bin(&hh, &empty()) {
         Ok(bytes) => panic!(
             "the bin mode packed a host orphan silently ({} bytes) — the file is dropped",
             bytes.len()
@@ -445,15 +444,15 @@ fn the_bin_mode_refuses_a_host_roots_orphan_like_the_zip_mode() {
         err.to_string().contains("nothing declares this module"),
         "{err}"
     );
-    let err = pack_dir_zip(&hh).expect_err("the source lane gates the same tree");
+    let err = pack_zip(&hh, &empty()).expect_err("the source lane gates the same tree");
     assert!(
         err.to_string().contains("nothing declares this module"),
         "{err}"
     );
     std::fs::remove_file(hh.join("src/app/orphan.d.rut")).unwrap();
     // clean again, BOTH modes pack
-    pack_dir(&hh).expect("clean host tree packs in bin mode");
-    pack_dir_zip(&hh).expect("clean host tree packs in source mode");
+    pack_bin(&hh, &empty()).expect("clean host tree packs in bin mode");
+    pack_zip(&hh, &empty()).expect("clean host tree packs in source mode");
 }
 
 #[test]
@@ -475,7 +474,7 @@ fn the_bin_mode_refuses_a_dir_deps_orphan_like_the_zip_mode() {
         "src/mod.rut",
         "use helper::{answer};\nentry fn go() -> i64 { return answer(); }\n",
     );
-    let err = match pack_dir(&app) {
+    let err = match pack_bin(&app, &empty()) {
         Ok(bytes) => panic!(
             "the bin mode packed a dep's orphan silently ({} bytes) — the file is dropped",
             bytes.len()
@@ -486,15 +485,15 @@ fn the_bin_mode_refuses_a_dir_deps_orphan_like_the_zip_mode() {
         err.to_string().contains("nothing declares this module"),
         "{err}"
     );
-    let err = pack_dir_zip(&app).expect_err("the source lane gates the same tree");
+    let err = pack_zip(&app, &empty()).expect_err("the source lane gates the same tree");
     assert!(
         err.to_string().contains("nothing declares this module"),
         "{err}"
     );
     std::fs::remove_file(helper.join("src/orphan.rut")).unwrap();
     // clean again, BOTH modes pack
-    pack_dir(&app).expect("clean dep tree packs in bin mode");
-    pack_dir_zip(&app).expect("clean dep tree packs in source mode");
+    pack_bin(&app, &empty()).expect("clean dep tree packs in bin mode");
+    pack_zip(&app, &empty()).expect("clean dep tree packs in source mode");
 }
 
 #[test]
@@ -523,12 +522,12 @@ fn a_lib_documentation_surface_never_declares_a_colliding_stray() {
     );
     // the clean tree (the documentation surface + the real child)
     // packs in BOTH modes — the surface file itself stays declared
-    pack_dir(&lib).expect("clean lib tree packs in bin mode");
-    pack_dir_zip(&lib).expect("clean lib tree packs in source mode");
+    pack_bin(&lib, &empty()).expect("clean lib tree packs in bin mode");
+    pack_zip(&lib, &empty()).expect("clean lib tree packs in source mode");
     // the colliding stray: the child record `tool/mod.rut` must NOT
     // gain the documentation surface's `app/` prefix
     write(&lib, "src/app/tool/mod.rut", "fn stray() {}\n");
-    let err = match pack_dir(&lib) {
+    let err = match pack_bin(&lib, &empty()) {
         Ok(bytes) => panic!(
             "the bin mode packed a colliding stray silently ({} bytes) — the file is dropped",
             bytes.len()
@@ -539,7 +538,7 @@ fn a_lib_documentation_surface_never_declares_a_colliding_stray() {
         err.to_string().contains("nothing declares this module"),
         "{err}"
     );
-    let err = pack_dir_zip(&lib).expect_err("the source lane gates the same tree");
+    let err = pack_zip(&lib, &empty()).expect_err("the source lane gates the same tree");
     assert!(
         err.to_string().contains("nothing declares this module"),
         "{err}"
@@ -547,12 +546,12 @@ fn a_lib_documentation_surface_never_declares_a_colliding_stray() {
     // the control: a non-colliding stray refuses in both modes
     std::fs::remove_file(lib.join("src/app/tool/mod.rut")).unwrap();
     write(&lib, "src/app/tool/modx.rut", "fn stray() {}\n");
-    let err = pack_dir(&lib).expect_err("a non-colliding stray refuses in bin mode");
+    let err = pack_bin(&lib, &empty()).expect_err("a non-colliding stray refuses in bin mode");
     assert!(
         err.to_string().contains("nothing declares this module"),
         "{err}"
     );
-    let err = pack_dir_zip(&lib).expect_err("a non-colliding stray refuses in source mode");
+    let err = pack_zip(&lib, &empty()).expect_err("a non-colliding stray refuses in source mode");
     assert!(
         err.to_string().contains("nothing declares this module"),
         "{err}"

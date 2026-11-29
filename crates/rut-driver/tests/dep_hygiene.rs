@@ -19,7 +19,7 @@
 //!   row renders D5's host clause).
 
 mod common;
-use common::empty;
+use common::{empty, pack_bin};
 
 use std::path::Path;
 
@@ -285,7 +285,7 @@ fn bundle_world(tag: &str) -> (rut_testkit::Scratch, Vec<u8>) {
         "src/mod.rut",
         "use u::{leaf};\npub fn twice() -> i32 { return leaf() * 2; }\n",
     );
-    let bytes = rut_native::pack_dir(&app).expect("pack");
+    let bytes = pack_bin(&app, &empty()).expect("pack");
     (root, bytes)
 }
 
@@ -370,7 +370,7 @@ fn the_pack_lane_refuses_through_the_same_resolver() {
         "rut.jsonc",
         r#"{"name": "a", "deps": {"b": {"path": "../b"}}}"#,
     );
-    let err = rut_native::pack_dir(&root.join("app"))
+    let err = pack_bin(&root.join("app"), &empty())
         .unwrap_err()
         .to_string();
     assert!(

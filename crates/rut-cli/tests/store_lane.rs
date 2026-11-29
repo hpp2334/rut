@@ -27,15 +27,11 @@
 //!    collide.
 
 use std::collections::BTreeMap;
-use std::future::Future;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::task::{Context, Poll};
-
-use rut_native::DepRemote;
 
 /// One localhost HTTP server serving fixed payloads by path — the tail
 /// after `host:port/`; 404 for anything the table does not name.
@@ -150,7 +146,27 @@ fn leaf_bundle(tag: &str, name: &str, body: &str) -> Vec<u8> {
     let dir = root.join(name);
     write(&dir, "rut.jsonc", &manifest(name, ""));
     write(&dir, "src/mod.rut", body);
-    rut_native::pack_dir(&dir).expect("pack the leaf")
+    let fs = rut_native::Disk::new();
+    let depot = rut_native::MemDepot::new();
+    rut_driver::Packer::builder(&fs, &depot)
+        .mode(rut_driver::PackMode::Bin)
+        .build()
+        .pack(&dir.to_string_lossy())
+        .expect("pack the leaf")
+        .bytes()
+        .to_vec()
+}
+
+/// Pack one pkg directory into SOURCE-ZIP bytes — the served payload
+/// of the zip-kind url rows.
+fn pack_srczip(dir: &std::path::Path) -> Result<Vec<u8>, rut_driver::pack::PackError> {
+    let fs = rut_native::Disk::new();
+    let depot = rut_native::MemDepot::new();
+    Ok(rut_driver::Packer::builder(&fs, &depot)
+        .build()
+        .pack(&dir.to_string_lossy())?
+        .bytes()
+        .to_vec())
 }
 
 fn consumer_world(tag: &str, deps: &str, body: &str) -> (rut_testkit::Scratch, PathBuf) {
@@ -274,7 +290,7 @@ fn a_zip_dep_publishes_the_unpacked_tree_and_runs_offline() {
         "src/mod.rut",
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
-    let zip = rut_native::pack_dir_zip(&gen).expect("pack the source zip");
+    let zip = pack_srczip(&gen).expect("pack the source zip");
     let mut payloads = BTreeMap::new();
     payloads.insert("gen.zip".to_string(), zip.clone());
     let server = TestServer::serve(payloads);
@@ -427,106 +443,4 @@ fn cold_run_names_every_missing_dep_at_once() {
     assert!(err.contains("run `rut install` first"), "{err}");
     assert!(err.contains("a — "), "{err}");
     assert!(err.contains("b — "), "{err}");
-}
-
-// -- 5 ----------------------------------------------------------------
-
-/// A temp `$RUT_HOME` for the test's lifetime — the in-process
-/// `rut_home()` derivation never touches the real `~/.rut`. Mutating
-/// the process env here is safe under nextest's one-process-per-test
-/// model (the suite's runner), which is the only runner this repo
-/// uses; this binary's other tests pass `RUT_HOME` to their spawned
-/// `rut` children explicitly, so the process env never crosses with
-/// them.
-#[allow(dead_code)] // the FIELD is never read — holding it is the point
-struct Home(rut_testkit::Scratch);
-impl Home {
-    fn new(tag: &str) -> Home {
-        let d = scratch(&format!("{tag} home"));
-        std::env::set_var("RUT_HOME", &*d);
-        Home(d)
-    }
-}
-impl Drop for Home {
-    fn drop(&mut self) {
-        std::env::remove_var("RUT_HOME");
-    }
-}
-
-/// The examples' std-only driver: the remote's fetch futures come
-/// back READY (its wire runs on its own worker thread), so one
-/// noop-waker poll settles them.
-fn block_on<F: Future>(fut: F) -> F::Output {
-    let mut fut = std::pin::pin!(fut);
-    let mut cx = Context::from_waker(std::task::Waker::noop());
-    loop {
-        match fut.as_mut().poll(&mut cx) {
-            Poll::Ready(v) => return v,
-            Poll::Pending => std::thread::yield_now(),
-        }
-    }
-}
-
-#[test]
-fn the_embedder_remote_caches_flat_beside_the_store_dirs() {
-    let bytes = leaf_bundle(
-        "embedder leaf",
-        "util",
-        "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
-    );
-    let mut payloads = BTreeMap::new();
-    payloads.insert("util.rutbundle".to_string(), bytes.clone());
-    let server = TestServer::serve(payloads);
-    let url = server.url("util.rutbundle");
-    let pin = rut_driver::sha256_hex(&bytes);
-    let _home = Home::new("embedder");
-    let deps = PathBuf::from(rut_native::rut_home()).join("deps");
-
-    // the flat cache's interim shape: an `at` remote writes its entry
-    // FLAT under the root — `path_for`'s sha-addressed name (the
-    // rootless `online` is the wire alone; nothing writes on its
-    // path — the store's publish is install's verify-then-rename)
-    let remote = rut_native::HttpRemote::at(&deps);
-    DepRemote::write(&remote, &url, &bytes).expect("the flat write");
-    let entry = remote.path_for(&url).expect("the flat entry");
-    assert_eq!(
-        entry,
-        deps.join(format!(
-            "{}{}",
-            rut_driver::sha256_hex(url.as_bytes()),
-            rut_driver::bundle::cache_ext(&url)
-        )),
-        "the entry is the flat sha-addressed file under $RUT_HOME/deps"
-    );
-    assert_eq!(
-        std::fs::read(&entry).unwrap(),
-        bytes,
-        "the cache entry IS the fetched bytes"
-    );
-
-    // the cache-only shape over the same root answers OFFLINE — the
-    // server's silence proves the hit never touched the wire
-    server.set_up(false);
-    let offline = block_on(rut_native::HttpRemote::at(&deps).fetch(&url)).expect("the offline hit");
-    assert_eq!(offline, bytes, "the flat cache serves the same bytes");
-
-    // and the store dir coexists: an install into the same home
-    // publishes `<deps>/util@<pin16>/` BESIDE the flat entry — the
-    // store looks its dirs up by derivation and never scans, so the
-    // embedder's flat file never collides
-    server.set_up(true);
-    let (root, app) = consumer_world(
-        "embedder consumer",
-        &format!(r#""util": {{"url": "{url}"}}"#),
-        "use util::{twice};\n\nentry fn main() {\n    let x = twice(21);\n}\n",
-    );
-    let home = root.join("home");
-    let (code, _out, err) = rut(&home, &["install", app.to_str().unwrap()]);
-    assert_eq!(code, 0, "install publishes beside the flat entry: {err}");
-    let dir = store_dir_for(&home, "util", &url, &pin);
-    assert!(dir.is_dir(), "the store dir landed: {:?}", dir);
-    assert!(
-        entry.is_file(),
-        "the embedder's flat entry survived: {entry:?}"
-    );
 }

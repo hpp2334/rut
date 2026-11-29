@@ -5,12 +5,10 @@
 
 use std::path::Path;
 
-use common::{empty, load_path};
 use rut_driver::Mounted;
-use rut_native::{pack_dir, pack_dir_zip};
 
 mod common;
-use common::{dep_dir, pkg_named};
+use common::{dep_dir, empty, load_path, pack_bin, pack_zip, pkg_named};
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -102,7 +100,7 @@ fn bundle_round_trip_matches_the_directory() {
     let from_dir = linked_binary(&loaded);
 
     // the packed form: same sources, same linked bytes
-    let bytes = pack_dir(&dir).unwrap();
+    let bytes = pack_bin(&dir, &empty()).unwrap();
     let bundle_path = base.join("mod.rutbundle");
     std::fs::write(&bundle_path, &bytes).unwrap();
     let loaded = load_path(&bundle_path, &empty()).unwrap();
@@ -120,7 +118,7 @@ fn bundle_round_trip_matches_the_directory() {
 fn in_memory_bytes_load_without_a_file() {
     let base = rut_testkit::Scratch::new("bundle-mem");
     let dir = make_dir(&base);
-    let bytes = pack_dir(&dir).unwrap();
+    let bytes = pack_bin(&dir, &empty()).unwrap();
     let loaded = rut_driver::Bundle::parse(&bytes)
         .and_then(|b| b.walk())
         .unwrap();
@@ -168,7 +166,7 @@ fn a_single_file_child_mounts_beside_the_declaring_file_in_the_zip_lane() {
         "pub fn three() -> i32 { return 3; }\n",
     )
     .unwrap();
-    let zip = pack_dir_zip(&dep).expect("pack the dep as a source zip");
+    let zip = pack_zip(&dep, &empty()).expect("pack the dep as a source zip");
     let url = "https://fixtures.test/dep.zip";
 
     let app = base.join("app");
@@ -287,7 +285,7 @@ fn refusals() {
     // corruption: flip a payload byte, the CRC check fires (gate 1 —
     // before any manifest is read)
     let dir = make_dir(&base);
-    let mut bytes = pack_dir(&dir).unwrap();
+    let mut bytes = pack_bin(&dir, &empty()).unwrap();
     let at = 30 + make_dir_manifest().len();
     bytes[at] ^= 0x01;
     let err = rut_driver::Bundle::parse(&bytes)
@@ -312,7 +310,7 @@ fn refusals() {
     )
     .unwrap();
     std::fs::remove_file(dir.join("src/surface.d.rut")).unwrap();
-    let err = pack_dir(&dir).unwrap_err().to_string();
+    let err = pack_bin(&dir, &empty()).unwrap_err().to_string();
     assert!(err.contains("surface.d.rut"), "{err}");
 
     // a loose .rut file is not a path-form module
@@ -354,7 +352,7 @@ fn the_declared_kind_dispatches_in_bundle_groups_too() {
     )
     .unwrap();
 
-    let bytes = pack_dir(&m).unwrap();
+    let bytes = pack_bin(&m, &empty()).unwrap();
 
     // TWIN 1 — the same group re-spelled `type = "lib"` (and nothing
     // else changed): the surface rides the LIB arm at load, and its
@@ -389,7 +387,7 @@ fn the_declared_kind_dispatches_in_bundle_groups_too() {
         "entry fn main() -> i32 { return 7; }\n",
     )
     .unwrap();
-    let lib_bytes = pack_dir(&m_lib);
+    let lib_bytes = pack_bin(&m_lib, &empty());
     let err = lib_bytes.unwrap_err().to_string();
     assert!(err.contains("s.d.rut"), "{err}");
     assert!(err.contains("`host fn ping`"), "{err}");
@@ -423,7 +421,7 @@ fn the_declared_kind_dispatches_in_bundle_groups_too() {
         "entry fn main() -> i32 { return 7; }\n",
     )
     .unwrap();
-    let dev_bytes = pack_dir(&m2).unwrap();
+    let dev_bytes = pack_bin(&m2, &empty()).unwrap();
     let session = rut_driver::Bundle::parse(&dev_bytes)
         .and_then(|b| b.walk())
         .unwrap();
@@ -508,7 +506,7 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
     )
     .unwrap();
 
-    let bytes = pack_dir(&main).unwrap();
+    let bytes = pack_bin(&main, &empty()).unwrap();
     let entries = rut_driver::bundle::parse_bundle(&bytes).unwrap();
     // v12: the root's own files at the archive root (canonical names —
     // the GENERATED declaration entry beside the binary), each dep
@@ -539,7 +537,7 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
     // determinism with deps too
     assert_eq!(
         bytes,
-        pack_dir(&main).unwrap(),
+        pack_bin(&main, &empty()).unwrap(),
         "same dir => byte-identical bundle"
     );
 
@@ -713,7 +711,7 @@ fn a_packed_re_export_loads_when_the_re_exporter_owns_no_fn() {
         "use midx::{ f };\nentry fn main() -> i32 { return f(); }\n",
     );
 
-    let bytes = pack_dir(&app).unwrap();
+    let bytes = pack_bin(&app, &empty()).unwrap();
     let loaded = match rut_driver::Bundle::parse(&bytes).and_then(|b| b.walk()) {
         Ok(l) => l,
         Err(e) => panic!("LOAD REFUSED: {e}"),

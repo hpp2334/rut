@@ -10,10 +10,9 @@
 use std::path::{Path, PathBuf};
 
 use rut_driver::MountedBody;
-use rut_native::pack_dir;
 
 mod common;
-use common::{dep_dir, empty, pkg_named};
+use common::{dep_dir, empty, pack_bin, pkg_named};
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -173,7 +172,7 @@ fn mixed_closure_pack_load_run_equals_the_directory() {
     let dir_loaded = common::load(&root.join("app"), &empty()).expect("dir load");
     let from_dir = run_entry::<i64>(dir_loaded, "go");
 
-    let bytes = pack_dir(&root.join("app")).expect("pack");
+    let bytes = pack_bin(&root.join("app"), &empty()).expect("pack");
     let loaded = rut_driver::Bundle::parse(&bytes)
         .and_then(|b| b.walk())
         .expect("load");
@@ -244,7 +243,7 @@ fn a_source_group_splices_into_a_consumer_session() {
     // binds the compiled groups' surfaces — the two kinds meet in one
     // session, no directory in sight
     let root = mixed_world("splice");
-    let bytes = pack_dir(&root.join("app")).expect("pack");
+    let bytes = pack_bin(&root.join("app"), &empty()).expect("pack");
     let mut loaded = rut_driver::Bundle::parse(&bytes)
         .and_then(|b| b.walk())
         .expect("load");
@@ -294,8 +293,8 @@ fn a_source_group_splices_into_a_consumer_session() {
 #[test]
 fn same_dir_packs_byte_identical() {
     let root = mixed_world("det");
-    let a = pack_dir(&root.join("app")).unwrap();
-    let b = pack_dir(&root.join("app")).unwrap();
+    let a = pack_bin(&root.join("app"), &empty()).unwrap();
+    let b = pack_bin(&root.join("app"), &empty()).unwrap();
     assert_eq!(a, b, "same dir => byte-identical bundle");
 }
 
@@ -325,7 +324,7 @@ fn generic_and_iface_param_roots_publish_compiled() {
          \x20   return p.fst + p.snd;\n\
          }\n",
     );
-    let bytes = pack_dir(&app).expect("a generic root publishes compiled");
+    let bytes = pack_bin(&app, &empty()).expect("a generic root publishes compiled");
     let names: Vec<String> = rut_driver::bundle::parse_bundle(&bytes)
         .unwrap()
         .into_iter()
@@ -363,7 +362,7 @@ fn generic_and_iface_param_roots_publish_compiled() {
          \x20   pub fn area(self) -> i32 { return self.side * self.side; }\n\
          }\n",
     );
-    let bytes = pack_dir(&app).expect("an iface-param root publishes compiled");
+    let bytes = pack_bin(&app, &empty()).expect("an iface-param root publishes compiled");
     let loaded = rut_driver::Bundle::parse(&bytes)
         .and_then(|b| b.walk())
         .expect("load");
@@ -374,7 +373,7 @@ fn generic_and_iface_param_roots_publish_compiled() {
 #[test]
 fn stale_and_corrupt_group_binaries_are_refused() {
     let root = mixed_world("refuse");
-    let bytes = pack_dir(&root.join("app")).expect("pack");
+    let bytes = pack_bin(&root.join("app"), &empty()).expect("pack");
 
     // a pre-v16 `.rutc` (no surface section) inside the archive: the
     // decode gate refuses it loudly, before any mount
@@ -539,7 +538,7 @@ fn staged_lane_produces_what_the_reference_lane_would() {
 
     // (b) the staged lane: pack the closure to an archive, walk +
     // mount it, compile the consumer against its surface
-    let bytes = pack_dir(&pouch).expect("pack the closure");
+    let bytes = pack_bin(&pouch, &empty()).expect("pack the closure");
     let archive = rut_driver::Bundle::parse(&bytes)
         .and_then(|b| b.walk())
         .expect("decode the archive");
@@ -1031,7 +1030,8 @@ fn staged_and_reference_lanes_agree_across_the_substitution_matrix() {
         let dir = scratch(cell.tag);
         write(&dir, "rut.jsonc", &bundle_manifest("lib", "mod.rut", ""));
         write(&dir, "src/mod.rut", &lib_text);
-        let bytes = pack_dir(&dir).unwrap_or_else(|e| panic!("{}: pack: {e:?}", cell.tag));
+        let bytes =
+            pack_bin(&dir, &empty()).unwrap_or_else(|e| panic!("{}: pack: {e:?}", cell.tag));
         let archive = rut_driver::Bundle::parse(&bytes)
             .and_then(|b| b.walk())
             .unwrap_or_else(|e| panic!("{}: load: {e:?}", cell.tag));
@@ -1288,7 +1288,8 @@ fn staged_and_reference_lanes_agree_across_the_interface_dispatch_matrix() {
         let dir = scratch(cell.tag);
         write(&dir, "rut.jsonc", &bundle_manifest("lib", "mod.rut", ""));
         write(&dir, "src/mod.rut", &lib_text);
-        let bytes = pack_dir(&dir).unwrap_or_else(|e| panic!("{}: pack: {e:?}", cell.tag));
+        let bytes =
+            pack_bin(&dir, &empty()).unwrap_or_else(|e| panic!("{}: pack: {e:?}", cell.tag));
         let archive = rut_driver::Bundle::parse(&bytes)
             .and_then(|b| b.walk())
             .unwrap_or_else(|e| panic!("{}: load: {e:?}", cell.tag));
@@ -1351,7 +1352,7 @@ entry fn main() -> i32 {
     let dir = scratch("iface-det");
     write(&dir, "rut.jsonc", &bundle_manifest("lib", "mod.rut", ""));
     write(&dir, "src/mod.rut", &lib_text);
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
     let mut encodings: Vec<Vec<u8>> = Vec::new();
     for _ in 0..2 {
         let archive = rut_driver::Bundle::parse(&bytes)

@@ -4,48 +4,58 @@
 //! and from a packed `.rutbundle`; both forms must behave
 //! identically.
 
-use std::future::Future;
 use std::path::Path;
 
 use plugin::Plugin;
+use rut_driver::{Depot as _, FileDepot};
 
 /// The pack lane with the url dep's bytes primed from the committed
-/// artifacts — dist/std-v20 plays the wire: an OFFLINE remote is warmed
-/// via `DepRemote::write` (the stand-in for the GET), so the gate
-/// cannot network by construction. The rode-along law carries the
-/// pouch group inside the output.
+/// artifacts — dist/std-v20 plays the depot: a scratch `FileDepot` is
+/// primed (the stand-in for the GET), so the gate cannot network by
+/// construction. The rode-along law carries the pouch group inside
+/// the output.
 fn pack_seeded() -> Result<Vec<u8>, String> {
     let d = dir();
-    // the cache root is a `Scratch`: each call gets its own directory
+    // the depot root is a `Scratch`: each call gets its own directory
     // (the tests run in parallel threads, so the prime never races a
     // sibling) and it dies when this function returns
     let cache = rut_testkit::Scratch::new("03-plugin-cache");
-    let remote = rut_native::HttpRemote::at(&*cache);
     let manifest_text =
         std::fs::read_to_string(d.join("rut.jsonc")).map_err(|e| format!("rut.jsonc: {e}"))?;
     let manifest = rut_driver::bundle::parse_manifest(&manifest_text).map_err(|e| e.to_string())?;
     let dist = d.join("../../../dist/std-v20");
+    let fs = rut_native::Disk::new();
+    let mut depot_fs = rut_native::Disk::new();
+    let mut depot = FileDepot::at(&mut depot_fs, &cache.to_string_lossy());
     for desc in manifest.deps.values() {
         let Some(url) = desc.get("url") else { continue };
         let artifact = url.rsplit('/').next().unwrap_or_default();
         let bytes = std::fs::read(dist.join(artifact)).map_err(|e| {
-            format!("the committed artifact is the cache — cannot read {artifact}: {e}")
+            format!("the committed artifact is the depot — cannot read {artifact}: {e}")
         })?;
-        rut_native::DepRemote::write(&remote, url, &bytes).map_err(|e| e.to_string())?;
+        let tree = match rut_native::cache_ext(url) {
+            ".zip" => rut_driver::bundle::read_srczip(&bytes).map_err(|e| format!("{url}: {e}"))?,
+            _ => rut_driver::bundle::Bundle::parse(&bytes)
+                .map_err(|e| format!("{url}: {e}"))?
+                .entries()
+                .to_vec(),
+        };
+        let spec = artifact
+            .rsplit_once('.')
+            .map(|(stem, _)| stem.to_string())
+            .unwrap_or_else(|| artifact.to_string());
+        depot
+            .put(&spec, url, &bytes, &tree)
+            .map_err(|e| e.to_string())?;
     }
-    // the pack lane over the warmed remote: the prefetch hits only the
-    // cache — one noop-waker poll settles the READY futures
-    let opts = rut_driver::PackOpts::default();
-    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-    let mut pinned = std::pin::pin!(rut_native::pack_dir_opts_with(d, &opts, &remote));
-    loop {
-        match pinned.as_mut().poll(&mut cx) {
-            std::task::Poll::Ready(v) => {
-                break v.map(|(bytes, _)| bytes).map_err(|e| e.to_string())
-            }
-            std::task::Poll::Pending => std::thread::yield_now(),
-        }
-    }
+    // the packer over the primed depot: the url rows resolve through
+    // `FileDepot::entry` — cache-only by construction
+    rut_driver::Packer::builder(&fs, &depot)
+        .mode(rut_driver::PackMode::Bin)
+        .build()
+        .pack(&d.to_string_lossy())
+        .map(|packed| packed.bytes().to_vec())
+        .map_err(|e| e.to_string())
 }
 
 fn dir() -> &'static Path {

@@ -8,10 +8,8 @@
 
 use std::path::Path;
 
-use rut_native::pack_dir;
-
 mod common;
-use common::{dep_dir, empty};
+use common::{dep_dir, empty, pack_bin};
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -385,7 +383,7 @@ fn packaged_generic_owner_serves_consumer_requests() {
          }\n",
     );
 
-    let bytes = pack_dir(&app).expect("pack");
+    let bytes = pack_bin(&app, &empty()).expect("pack");
     // the generic lib rode compiled — and, the delivery law (v22), its
     // generic bodies ride as template rows INSIDE the binary, so
     // consumer-spelled shapes stay servable at load
@@ -457,7 +455,7 @@ fn packaged_generic_owner_serves_consumer_requests() {
     // delivery law (v22) answers it: the lib packed ALONE carries its
     // generic bodies as templates, so the consumer-spelled shape
     // monomorphizes at the link and runs
-    let standalone = pack_dir(&pairz).expect("the lib packs alone");
+    let standalone = pack_bin(&pairz, &empty()).expect("the lib packs alone");
     let mut lone = rut_driver::Bundle::parse(&standalone)
         .and_then(|b| b.walk())
         .expect("load");
@@ -524,8 +522,8 @@ fn request_order_is_canonical_and_the_pack_is_byte_deterministic() {
          \x20   return a.fst + b.snd;\n\
          }\n",
     );
-    let a = pack_dir(&app).expect("pack");
-    let b = pack_dir(&app).expect("pack again");
+    let a = pack_bin(&app, &empty()).expect("pack");
+    let b = pack_bin(&app, &empty()).expect("pack again");
     assert_eq!(
         a, b,
         "same dir => byte-identical bundle (canonical request order)"
@@ -582,7 +580,7 @@ fn compiled_bundle_matches_the_directory_with_a_generic_lib() {
         assert!(g.diags.is_empty(), "{:?}", g.diags);
         rut_core::binary::encode(&g.program.expect("linked"))
     };
-    let bytes = pack_dir(&app).expect("pack");
+    let bytes = pack_bin(&app, &empty()).expect("pack");
     let session = rut_driver::Bundle::parse(&bytes)
         .and_then(|b| b.walk())
         .expect("load");

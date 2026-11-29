@@ -13,6 +13,16 @@ use std::path::Path;
 /// conventional embedder depot, `FileDepot::at(&fs, &rut_home())`
 /// (install-first: `rut install` in this directory fills it; a miss is
 /// the walk's loud install recipe, never a network call).
+///
+/// NOTE (the packer switch): this lane keeps the mount-only walk ON
+/// PURPOSE. The Packer spelling (`Packer::pack` → `Bundle::parse` →
+/// `Session::builder()..compile()`) compiles this app clean but its
+/// packed archive FAILS the embedder's own verify
+/// (`arrnew repr does not match the element type` in the app's
+/// `with_capacity` instantiation) — proven byte-identical at the
+/// pre-Packer HEAD, a bundle-flow bug, not this lane's. The sibling
+/// examples (01/02/03/06) already ride the Packer; this one switches
+/// with the fix.
 fn load(base: &Path) -> Result<rut_driver::Walk, rut_driver::RunError> {
     let fs = rut_native::Disk::new();
     let key = base.to_string_lossy().into_owned();

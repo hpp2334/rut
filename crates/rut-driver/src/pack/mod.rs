@@ -1,16 +1,14 @@
-//! The packer — the driver's PURE half: compile the walked closure and
-//! emit one deterministic `.rutbundle`. The DISCOVERY engine is the
-//! crate's own (`walk` — the directory walk over the
-//! [`Fs`](crate::Fs) and [`Depot`](crate::Depot) seams); the FS half
-//! of the EMISSION (the root manifest bytes read, the tree
-//! validation, the group-source collection, and the file reader the
-//! emission reads through) lives in rut-native (`pack_dir*`) until it
-//! moves home (Phase 4). They
-//! meet here: the [`PackWorld`] the walk assembles compiles over the
-//! crate-internal table (auto core — the §0.14 law;
-//! every OTHER package is the program's own closure, `calc` included,
-//! an ordinary tree package) and emits from the pkgs and the reader.
-//! Same input directory ⇒ byte-identical bundle.
+//! The packer — the driver's PURE half: the directory's ONE door.
+//! [`Packer::pack`] owns the dir→program conversion: the manifest
+//! gates, the closure walk (the DISCOVERY engine, `walk` — over the
+//! [`Fs`] and [`Depot`] seams), the dev
+//! tables, compile, emission — the FS half of the reads lives in
+//! `dir`, the group-source collection in `groups`, the strip arm
+//! in `strip`, the decl-entry rendering in `decl_entry`. A
+//! program's origins are the wire ([`crate::Bundle::parse`]) and hands
+//! ([`crate::Bundle::builder`]); a DIRECTORY becomes a program by
+//! packing it and parsing the bytes back. Same input directory ⇒
+//! byte-identical artifact.
 //!
 //! TWO root kinds, ONE wire family (`format_version` is 13, always;
 //! the manifest's `type` routes): a **lib** root packs **compiled**
@@ -18,20 +16,23 @@
 //! surface — the linking truth); host/decl pkgs ride as their
 //! declaration file sets), and a **host** root packs a **decl root**
 //! (single-package: its `.d.rut` surface rides as source, nothing to
-//! compile — that arm lives in rut-native, no compiler needed).
-//! Instantiation is owner-anchored (a generic export
+//! compile — that arm lives in `dir::pack_host_root`, no compiler
+//! needed). Instantiation is owner-anchored (a generic export
 //! links, its consumers request), class methods cross on the surface's
 //! inherent rows, and the pack-time scope ledger lets a loader rebase
 //! every decoded program onto its own numbering.
 //!
-//! A `[deps]` row may pin a **url**: the fetched `.rutbundle`'s groups
-//! ride along ([`PkgSource::Archive`] locations, enumerated closed — no
-//! recursion). `.rutc` emission stays ONE path: archive-backed
-//! compiled modules were rebased onto the run's numbering by the
-//! walk, so they encode from `units` exactly like dir deps; only the
-//! group's FILE reads (manifests, `.d.rut`, source sets) dispatch on
-//! the source. The manifest rides byte-for-byte (the law) — url+sha256
-//! rows carry into the output satisfied by the rode-along groups.
+//! A `[deps]` row may pin a **url**: the pinned entry the [`Depot`]
+//! serves — its groups ride along (`PkgSource::Archive` locations or
+//! the staged `PkgSource::Unpacked` tree, enumerated closed — no
+//! recursion); a miss is the loud `rut install` refusal (the
+//! install-first law, structural — no fetch lane exists here).
+//! `.rutc` emission stays ONE path: archive-backed compiled modules
+//! were rebased onto the run's numbering by the walk, so they encode
+//! from `units` exactly like dir deps; only the group's FILE reads
+//! (manifests, `.d.rut`, source sets) dispatch on the source. The
+//! manifest rides byte-for-byte (the law) — url+sha256 rows carry into
+//! the output satisfied by the rode-along groups.
 //!
 //! Groups emit at `deps/<name>@<fp16>/` — the package's CONTENT
 //! IDENTITY, fingerprinted over its own rode source set (the four
@@ -46,117 +47,190 @@
 //! directory (`rut run <dir>`).
 
 mod decl_entry;
+mod dir;
 mod error;
 mod groups;
 pub(crate) mod staging;
 mod strip;
 mod walk;
 
-pub use decl_entry::{
-    check_round_trip, facts_of_program, facts_of_text, lower_rows_envelope, render_program_entry,
-    rows_agree,
+pub(crate) use decl_entry::{
+    check_round_trip, lower_rows_envelope, render_program_entry, rows_agree,
 };
 
+use dir::{group_file, group_manifest};
 pub(crate) use error::LoadError;
 pub use error::PackError;
-pub use groups::{collect_source_group, generic_surface_served, has_generic_bodies};
-use groups::{group_file, group_manifest, rides_compiled};
+use groups::rides_compiled;
+pub(crate) use groups::{collect_source_group, generic_surface_served, has_generic_bodies};
 use strip::strip_arm;
-pub use walk::{
-    dir_child_lookup, mount_dev_table, mount_key_for, offer_dir, read_lock, read_manifest,
-    url_rows, walk_dir, World, MANIFEST_RETIRED,
-};
+/// The walk doors the editor hosts still spell through `pack::` — the
+/// manifest lane's interim (the editor-host phase seals them with its
+/// own switch to the Packer).
+pub use walk::{read_lock, walk_dir, World};
 
 use std::collections::BTreeMap;
-use std::rc::Rc;
 
 use crate::bundle::{bundle_key, write_bundle, Manifest, MANIFEST_NAME};
+use crate::depot::Depot;
+use crate::fs::Fs;
 use crate::graph::compile_units;
 use crate::mods::{rows_json, ROWS_NAME};
 use crate::run::Walk;
 use crate::session::{MountedBody, Session};
 
+/// What the packer emits (moved here from rut-native): the artifact
+/// bytes and — under `strip` — the serialized symbol-table sidecar.
+pub struct Packed {
+    bytes: Vec<u8>,
+    symtab: Option<Vec<u8>>,
+}
+
+impl Packed {
+    /// The artifact bytes.
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// The symbol-table sidecar — `Some` only under
+    /// [`PackerBuilder::strip`] (bin mode; a source zip carries source,
+    /// not symbols).
+    pub fn symtab(&self) -> Option<&[u8]> {
+        self.symtab.as_deref()
+    }
+
+    /// The one constructor — the pack lanes' yield.
+    pub(crate) fn compiled(bytes: Vec<u8>, symtab: Option<Vec<u8>>) -> Packed {
+        Packed { bytes, symtab }
+    }
+}
+
+/// What the packer emits (moves here from rut-native — the mode knob).
+/// `Source` is the source zip — the directory grammar over the wire
+/// (`rut.jsonc` + `src/` + the closure embedded under `deps/`); `Bin`
+/// is the rutbundle lane — the root compiled, the closure's groups
+/// riding as `.rutc`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackMode {
+    Source,
+    Bin,
+}
+
+/// The pack — FROZEN: the seams + the knobs, ready for its one act.
+/// (The same capsule law: composed only through [`Packer::builder()`].)
+pub struct Packer<'a> {
+    fs: &'a dyn Fs,
+    depot: &'a dyn Depot,
+    mode: PackMode,
+    strip: bool,
+}
+
+impl<'a> Packer<'a> {
+    /// The compose lane's entry — the standard builder door; the
+    /// seams ride the entry (the requireds, like `Pkg::builder`'s
+    /// name/src/mode).
+    pub fn builder(fs: &'a dyn Fs, depot: &'a dyn Depot) -> PackerBuilder<'a> {
+        PackerBuilder {
+            fs,
+            depot,
+            mode: PackMode::Source,
+            strip: false,
+        }
+    }
+
+    /// Pack the directory at `dir`: the manifest gates, the closure
+    /// walk, the dev tables, compile, emission. Url deps ride the
+    /// depot lane — a miss is the loud `rut install` refusal. The
+    /// root's `rut.lock` pins are law at the mount door, read through
+    /// the seam.
+    pub fn pack(self, dir: &str) -> Result<Packed, PackError> {
+        match self.mode {
+            PackMode::Source => dir::pack_source(self.fs, self.depot, dir),
+            PackMode::Bin => dir::pack_bin(self.fs, self.depot, dir, self.strip),
+        }
+    }
+}
+
+/// The pack's compose lane — the knobs, then freeze.
+pub struct PackerBuilder<'a> {
+    fs: &'a dyn Fs,
+    depot: &'a dyn Depot,
+    mode: PackMode,
+    strip: bool,
+}
+
+impl<'a> PackerBuilder<'a> {
+    /// `Source` (default) | `Bin`.
+    pub fn mode(mut self, m: PackMode) -> PackerBuilder<'a> {
+        self.mode = m;
+        self
+    }
+
+    /// The symbol-strip pass (default off) — a bin-mode knob (a source
+    /// zip carries source, not symbols).
+    pub fn strip(mut self, on: bool) -> PackerBuilder<'a> {
+        self.strip = on;
+        self
+    }
+
+    /// Freeze — the fixed pack.
+    pub fn build(self) -> Packer<'a> {
+        Packer {
+            fs: self.fs,
+            depot: self.depot,
+            mode: self.mode,
+            strip: self.strip,
+        }
+    }
+}
+
 /// The bundle wire version — 13, always, ONE number for both root
 /// kinds. The manifest's `type` routes the layout (a lib root packs
 /// compiled, a `type = "host"` root packs its decl surface); a reader
 /// refuses anything else with one re-pack recipe — never guesses.
-/// v13: the grammar's inline `mod NAME { .. }` form is GONE (one mod
-/// grammar, both modes) — a host tree rides the `rut.mods` rows
-/// envelope (the root surface verbatim beside it, file-form edges),
-/// structure in the rows, never in the grammar; a compiled group's
-/// `mod.d.rut` stays ONE generated entry rendered from the validated
-/// surface (the `.d.ts` pattern: generated, never hand-maintained;
-/// omitted under `--strip`). (v12 consolidated a host tree into the
-/// inline form inside its entry — the form the grammar dropped; the
-/// 12 lane is GONE, stale bytes re-pack.)
-pub const FORMAT_VERSION: u64 = 13;
-
-/// Assemble a one-member **source** bundle — a rut package whose body
-/// is the text — as a [`Bundle`](crate::Bundle) handle. A pack method
-/// that ONLY assembles: identity + the text, no container bytes, no
-/// CRC, and NEVER a compile (a run compiles the source member when it
-/// is offered — [`crate::Offer::Lib`]). The ephemeral-source door:
-/// per-load apps, playground snippets, REPL — offering fresh source
-/// must not pay the container/pack tax, while `pack_dir` (which
-/// compiles a closure for distribution) stays the lane for *stable*
-/// source being published. The handle is opaque either way — one
-/// offering verb over both member kinds.
-pub fn pack_inline_pkg(name: &str, text: impl Into<String>) -> crate::program::Bundle {
-    crate::program::Bundle::from_source_member(name, text.into())
-}
+pub(crate) const FORMAT_VERSION: u64 = 13;
 
 /// Where a group's files ride from — the emission's read dispatch. The
-/// `Dir` arm carries the DIRECTORY KEY (an opaque string; the FS math
-/// is the caller reader's), the `Archive` arm the walked archive's
-/// slot and the group's in-archive prefix. `Unpacked` is a
-/// source-zip dep's tree (read like a `Dir`, but its identity dirs are
-/// TREE-flavored — the staged group's wire fingerprint never has to
-/// match them).
+/// `Dir` arm carries the DIRECTORY KEY (read through the packer's own
+/// [`Fs`] seam), the `Archive` arm the walked archive's slot and the
+/// group's in-archive prefix. `Unpacked` is a source-zip dep's staged
+/// tree (read from the entries the depot lane mounted).
 #[derive(Clone, Debug)]
-pub enum PkgSource {
+pub(crate) enum PkgSource {
     Dir(String),
     Unpacked(String),
     Archive { slot: usize, prefix: String },
 }
 
-/// One fetched archive's decoded entries, kept by the CALLER (the walk
-/// stays I/O-free beyond the source; it records only where files
-/// live: slot + prefix). `origin` is the url, for error messages.
+/// One fetched archive's decoded entries, kept by the walk (it records
+/// only where files live: slot + prefix). `origin` is the url, for
+/// error messages.
 #[derive(Clone, Debug)]
-pub struct Archive {
-    pub origin: String,
-    pub entries: Vec<(String, Vec<u8>)>,
+pub(crate) struct Archive {
+    pub(crate) origin: String,
+    pub(crate) entries: Vec<(String, Vec<u8>)>,
 }
 
-/// The reader the emission's dir reads go through: `(dir key, rel) →
-/// bytes`. String keys by law — the driver never does key math and
-/// never sees a `Path`.
-pub type PackRead = Rc<dyn Fn(&str, &str) -> Result<Vec<u8>, String>>;
-
-/// The walked world the pack compiles over — rut-native's `pack_dir*`
+/// The walked world the pack compiles over — [`Packer::pack`]
 /// assembles it: the walked closure (gate run, dev tables mounted),
 /// the root manifest (bytes + parse), the group-source map, the
-/// archives the url deps opened, and the file reader.
-pub struct PackWorld {
-    pub loaded: Walk,
+/// archives the url deps opened, the staged trees the source-zip url
+/// deps mounted, and the [`Fs`] seam the group reads dispatch through.
+pub(crate) struct PackWorld<'a> {
+    pub(crate) loaded: Walk,
     /// the root's `rut.jsonc`, byte-for-byte (the law)
-    pub manifest_bytes: Vec<u8>,
-    pub manifest: Manifest,
-    /// the root's dir key — the emission's root-file reads go through
-    /// the reader with it
-    pub root_dir: String,
-    pub sources: BTreeMap<String, PkgSource>,
-    pub archives: Vec<Archive>,
-    pub read: PackRead,
-}
-
-/// Pack options. `strip` mangles every renameable name and strips the
-/// symbolication tables from the emitted binaries — the restore data
-/// rides a PRIVATE symbol-table sidecar beside the bundle (never an
-/// entry inside it).
-#[derive(Clone, Debug, Default)]
-pub struct PackOpts {
-    pub strip: bool,
+    pub(crate) manifest_bytes: Vec<u8>,
+    pub(crate) manifest: Manifest,
+    /// The root's dir key — the emission spells it in the diagnostics'
+    /// tree-side labels. (Reserved for the emission's group reads; the
+    /// Dir reads themselves dispatch through [`PackWorld::fs`].)
+    pub(crate) sources: BTreeMap<String, PkgSource>,
+    pub(crate) archives: Vec<Archive>,
+    /// the staged trees (the depot's `Source` bodies), keyed by mount
+    /// spec — the `Unpacked` group reads
+    pub(crate) staged: BTreeMap<String, Vec<(String, Vec<u8>)>>,
+    /// the project tree seam — the Dir group reads
+    pub(crate) fs: &'a dyn Fs,
 }
 
 /// The pkg's own source text as the rows' `""` spelling: a source
@@ -174,11 +248,14 @@ fn rows_root_text(pkg: &crate::session::Mounted) -> String {
 }
 
 /// Pack the walked world: compile the closure (auto core rides; every
-/// other pkg is program-owned), run the strip arm under `opts`, emit
+/// other pkg is program-owned), run the strip arm under `strip`, emit
 /// the entries. Answers the bundle bytes and — under `strip` — the
 /// serialized symbol table. Deterministic end to end: same input dir
 /// ⇒ byte-identical bundle ⇒ byte-identical symtab.
-pub fn pack(w: &PackWorld, opts: &PackOpts) -> Result<(Vec<u8>, Option<Vec<u8>>), PackError> {
+pub(crate) fn pack(
+    w: &PackWorld<'_>,
+    strip: bool,
+) -> Result<(Vec<u8>, Option<Vec<u8>>), PackError> {
     // the name gate: the entries spell the manifest's name, so a
     // nameless manifest refuses here (the value itself rides the walk)
     if w.manifest.name.is_none() {
@@ -220,7 +297,7 @@ pub fn pack(w: &PackWorld, opts: &PackOpts) -> Result<(Vec<u8>, Option<Vec<u8>>)
     // the check matches by name half.
     for (spec, source) in &w.sources {
         if let PkgSource::Archive { .. } = source {
-            let dm = group_manifest(source, &w.archives, &w.read)
+            let dm = group_manifest(source, &w.archives, &w.staged, w.fs)
                 .map_err(|e| PackError::law(format!("pack: {e}")))?;
             for dep in dm.deps.keys() {
                 let ridden = *dep == root
@@ -269,7 +346,7 @@ pub fn pack(w: &PackWorld, opts: &PackOpts) -> Result<(Vec<u8>, Option<Vec<u8>>)
     }
     // the root's compiled program — produced before the strip arm (the
     // mangle mutates `units` in place); a host root cannot pack (the
-    // decl arm lives in rut-native)
+    // decl arm lives in [`dir::pack_host_root`])
     let root_linked = units.linked.get(&root);
     let root_ok = matches!(
         (&session.resolve(&root).unwrap().body, root_linked),
@@ -300,10 +377,11 @@ pub fn pack(w: &PackWorld, opts: &PackOpts) -> Result<(Vec<u8>, Option<Vec<u8>>)
         &session,
         &w.sources,
         &w.archives,
-        &w.read,
+        &w.staged,
+        w.fs,
         &root,
         root_idx,
-        opts.strip,
+        strip,
     )?;
     // the templates-must-emit law (v22): a compiled program whose
     // surface exports an OPEN generic surface must carry template
@@ -360,9 +438,9 @@ pub fn pack(w: &PackWorld, opts: &PackOpts) -> Result<(Vec<u8>, Option<Vec<u8>>)
         .resolve(&root)
         .map_err(|e| PackError::law(format!("pack: {e}")))?;
     let mut root_files: Vec<(String, Vec<u8>)> = Vec::new();
-    if !opts.strip {
-        let entry = decl_entry::render_program_entry(&units.programs[root_idx]);
-        decl_entry::check_round_trip(&root, &units.programs[root_idx], &entry)
+    if !strip {
+        let entry = render_program_entry(&units.programs[root_idx]);
+        check_round_trip(&root, &units.programs[root_idx], &entry)
             .map_err(|e| PackError::law(format!("pack: {e}")))?;
         root_files.push(("mod.d.rut".into(), entry.into_bytes()));
     }
@@ -387,7 +465,7 @@ pub fn pack(w: &PackWorld, opts: &PackOpts) -> Result<(Vec<u8>, Option<Vec<u8>>)
         if *spec == root || session.resolve(spec).is_err() {
             continue; // the root rode above; unmounted names never ride
         }
-        let dm = group_manifest(source, &w.archives, &w.read)
+        let dm = group_manifest(source, &w.archives, &w.staged, w.fs)
             .map_err(|e| PackError::law(format!("pack: {e}")))?;
         let gname = crate::bundle::mount_name(spec);
         if dm.name.as_deref() != Some(gname) {
@@ -401,7 +479,7 @@ pub fn pack(w: &PackWorld, opts: &PackOpts) -> Result<(Vec<u8>, Option<Vec<u8>>)
             let &(idx, _) = units.linked.get(spec).unwrap();
             // the group's manifest rides byte-for-byte: the loader reads
             // its name and mount flags from it
-            let toml = group_file(source, MANIFEST_NAME, &w.archives, &w.read)
+            let toml = group_file(source, MANIFEST_NAME, &w.archives, &w.staged, w.fs)
                 .map_err(|e| PackError::law(format!("pack: {e}")))?;
             files.push((MANIFEST_NAME.into(), toml));
             files.push((
@@ -413,9 +491,9 @@ pub fn pack(w: &PackWorld, opts: &PackOpts) -> Result<(Vec<u8>, Option<Vec<u8>>)
             // (the strip law). ONE grammar, one rendering: whatever the
             // group's files rode from, the entry is THIS toolchain's
             // rendering of the validated surface — stale bytes re-pack.
-            if !opts.strip {
-                let entry = decl_entry::render_program_entry(&units.programs[idx]);
-                decl_entry::check_round_trip(spec, &units.programs[idx], &entry)
+            if !strip {
+                let entry = render_program_entry(&units.programs[idx]);
+                check_round_trip(spec, &units.programs[idx], &entry)
                     .map_err(|e| PackError::law(format!("pack: {e}")))?;
                 files.push(("mod.d.rut".into(), entry.into_bytes()));
             }
@@ -459,18 +537,18 @@ pub fn pack(w: &PackWorld, opts: &PackOpts) -> Result<(Vec<u8>, Option<Vec<u8>>)
                             } => (root_surface.clone().unwrap_or_default(), host_funcs.clone()),
                             _ => (String::new(), Vec::new()),
                         };
-                        let toml = group_file(source, MANIFEST_NAME, &w.archives, &w.read)
+                        let toml = group_file(source, MANIFEST_NAME, &w.archives, &w.staged, w.fs)
                             .map_err(|e| PackError::law(format!("pack: {e}")))?;
                         files.push((MANIFEST_NAME.into(), toml));
                         files.push(("mod.d.rut".into(), root_text.clone().into_bytes()));
                         if !m.mods.is_empty() {
-                            let envelope_rows = decl_entry::lower_rows_envelope(
+                            let envelope_rows = lower_rows_envelope(
                                 &root_text,
                                 &m.mods,
                                 &format!("{gdir}/mod.d.rut"),
                             )
                             .map_err(|e| PackError::law(format!("pack: {e}")))?;
-                            if !decl_entry::rows_agree(&host_rows, &envelope_rows) {
+                            if !rows_agree(&host_rows, &envelope_rows) {
                                 return Err(PackError::law(format!(
                                     "pack: dep `{spec}`: the rows envelope does not lower to \
                                      the tree's own rows — the generation invariant refuses \
@@ -483,7 +561,7 @@ pub fn pack(w: &PackWorld, opts: &PackOpts) -> Result<(Vec<u8>, Option<Vec<u8>>)
                             ));
                         }
                     } else {
-                        collect_source_group(gdir, &dm, &mods, "", &w.read, &mut files)
+                        collect_source_group(gdir, &dm, &mods, "", &w.staged, w.fs, &mut files)
                             .map_err(|e| PackError::law(format!("pack: {e}")))?;
                         // the module rows, group flavor (see the root arm
                         // above): the tree rides beside the file set

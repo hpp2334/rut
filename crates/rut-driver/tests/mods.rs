@@ -32,7 +32,7 @@ use rut_driver::mods::{collect_module_set, DeclKind, ModSource};
 use rut_driver::{MountedBody, Walk};
 
 mod common;
-use common::{dep_dir, empty, pkg_named};
+use common::{dep_dir, empty, pack_bin, pkg_named};
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("mods-{tag}"))
@@ -504,9 +504,9 @@ fn no_entry_at_all_names_the_mod_rut_recipe() {
 #[test]
 fn a_mod_package_packs_rows_and_loads_the_same_tree() {
     let root = world("pack", true);
-    let bytes = rut_native::pack_dir(&root.join("pkg")).expect("pack");
+    let bytes = pack_bin(&root.join("pkg"), &empty()).expect("pack");
     // deterministic: same dir ⇒ byte-identical bundle
-    assert_eq!(bytes, rut_native::pack_dir(&root.join("pkg")).unwrap());
+    assert_eq!(bytes, pack_bin(&root.join("pkg"), &empty()).unwrap());
     // the additive section: the rows entry rides the compiled root
     let names: Vec<String> = rut_driver::bundle::parse_bundle(&bytes)
         .unwrap()
@@ -541,7 +541,7 @@ fn flat_packages_pack_without_a_rows_entry() {
         "src/mod.rut",
         "entry fn main() -> i32 { return 7; }\n",
     );
-    let bytes = rut_native::pack_dir(&pkg).expect("pack");
+    let bytes = pack_bin(&pkg, &empty()).expect("pack");
     let names: Vec<String> = rut_driver::bundle::parse_bundle(&bytes)
         .unwrap()
         .into_iter()
@@ -585,7 +585,7 @@ fn a_mod_dep_group_packs_its_rows_and_mounts_as_a_dep() {
         "src/mod.rut",
         "mod layout;\npub fn who() -> str { return \"pkg\"; }\nentry fn main() -> i32 { return 7; }\n",
     );
-    let bytes = rut_native::pack_dir(&app).expect("pack");
+    let bytes = pack_bin(&app, &empty()).expect("pack");
     let names: Vec<String> = rut_driver::bundle::parse_bundle(&bytes)
         .unwrap()
         .into_iter()
@@ -612,10 +612,10 @@ fn an_old_envelopes_legacy_splice_refuses() {
     // re-spelled into the flat envelope (the manifest swaps to the
     // legacy keys, the root source takes the legacy name, the rows
     // section is dropped).
-    let bytes = rut_native::pack_dir(&PathBuf::from(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../rut/pouch"
-    )))
+    let bytes = pack_bin(
+        &PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/pouch")),
+        &empty(),
+    )
     .expect("pack the tree pouch");
     let legacy = r#"{"format": "rutbundle", "format_version": 13, "name": "pouch", "entry": {"lib": "./pouch.rut", "libs": ["./extra.rut"]}}"#;
     let entries: Vec<(String, Vec<u8>)> = rut_driver::bundle::parse_bundle(&bytes)
@@ -1812,15 +1812,14 @@ fn member_visibility_fields_cross_package() {
 /// field; the private dial refuses at compile with the carried wording.
 #[test]
 fn member_visibility_fields_cross_package_runs() {
-    use common::{load, Table};
-    use rut_native::pack_dir_zip;
+    use common::{load, pack_zip, Table};
     use std::collections::BTreeMap;
 
     let box_dep = |dial: &str, root: &Path| {
         let dep = root.join("dep");
         write(&dep, "rut.jsonc", r#"{ "name": "dep" }"#);
         write(&dep, "src/mod.rut", box_mod(dial).as_str());
-        pack_dir_zip(&dep).expect("pack the dep")
+        pack_zip(&dep, &empty()).expect("pack the dep")
     };
     let app_with = |body: &str, root: &Path| {
         let app = root.join("app");

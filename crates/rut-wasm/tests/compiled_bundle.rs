@@ -31,7 +31,15 @@ fn pack_world() -> Vec<u8> {
         "use lib::{ four };\nentry fn main() -> i64 { return four(); }\n",
     )
     .unwrap();
-    rut_native::pack_dir(&app).expect("pack")
+    let fs = rut_native::Disk::new();
+    let depot = rut_native::MemDepot::new();
+    rut_driver::Packer::builder(&fs, &depot)
+        .mode(rut_driver::PackMode::Bin)
+        .build()
+        .pack(&app.to_string_lossy())
+        .expect("pack")
+        .bytes()
+        .to_vec()
 }
 
 #[test]

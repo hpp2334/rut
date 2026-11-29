@@ -12,10 +12,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 mod common;
-use common::{load, write_lock};
+use common::{empty, load, pack_bin, pack_opts, write_lock};
 
-use rut_driver::{MountedBody, PackOpts};
-use rut_native::{pack_dir, pack_dir_opts};
+use rut_driver::MountedBody;
 
 // ------------------------------------------------------------------
 // the fixture world: a host pkg + a consumer, in scratch dirs
@@ -141,7 +140,7 @@ fn host_root_packs_and_loads_back() {
     );
 
     // pack: two entries, the surface riding as source
-    let bytes = pack_dir(&dir).expect("pack the host pkg");
+    let bytes = pack_bin(&dir, &empty()).expect("pack the host pkg");
     let names = entry_names(&bytes);
     assert_eq!(
         names,
@@ -191,7 +190,7 @@ fn consumer_compiles_against_a_decl_bundle_url_dep() {
         "logger_host.d.rut",
         "pub host fn log(line: str);\n",
     );
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
     let url = "https://cdn.test/std-v2/dist/std/logger_host.rutbundle";
 
     let app_base = scratch("urllane-app");
@@ -266,7 +265,7 @@ fn the_real_tree_host_pkgs_pack_and_load() {
         ("core", "core.d.rut"),
     ] {
         let (_base, dir) = shim_tree_host("tree", name, surface);
-        let bytes = pack_dir(&dir).unwrap_or_else(|e| panic!("pack rut/{name}: {e}"));
+        let bytes = pack_bin(&dir, &empty()).unwrap_or_else(|e| panic!("pack rut/{name}: {e}"));
         let names = entry_names(&bytes);
         assert_eq!(
             names,
@@ -292,8 +291,8 @@ fn host_pack_is_deterministic() {
         "h.d.rut",
         "pub host fn f(x: i32) -> i32;\n",
     );
-    let a = pack_dir(&dir).expect("pack a");
-    let b = pack_dir(&dir).expect("pack b");
+    let a = pack_bin(&dir, &empty()).expect("pack a");
+    let b = pack_bin(&dir, &empty()).expect("pack b");
     assert_eq!(a, b, "same host dir ⇒ byte-identical bundle");
 }
 
@@ -310,7 +309,7 @@ fn a_lib_root_packs_the_one_wire_number_too() {
         "src/mod.rut",
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
-    let bytes = pack_dir(&lib).expect("pack the lib");
+    let bytes = pack_bin(&lib, &empty()).expect("pack the lib");
     let m = rut_driver::bundle::parse_manifest(
         &rut_driver::bundle::Bundle::parse(&bytes)
             .unwrap()
@@ -328,15 +327,13 @@ fn a_lib_root_packs_the_one_wire_number_too() {
     assert!(names.contains(&"mod.rutc".to_string()), "{names:?}");
     // and the same dir packs byte-identically twice (no drift from the
     // host arm sharing the code path)
-    assert_eq!(bytes, pack_dir(&lib).unwrap());
+    assert_eq!(bytes, pack_bin(&lib, &empty()).unwrap());
 }
 
 #[test]
 fn strip_refuses_on_a_host_root() {
     let (_base, dir) = host_world("strip", "h", "h.d.rut", "pub host fn f(x: i32) -> i32;\n");
-    let err = pack_dir_opts(&dir, &PackOpts { strip: true })
-        .unwrap_err()
-        .to_string();
+    let err = pack_opts(&dir, &empty(), true).unwrap_err().to_string();
     assert!(err.contains("no symbols to strip"), "{err}");
 }
 
@@ -346,7 +343,7 @@ fn any_other_version_refuses_with_the_one_recipe() {
     // same uniform re-pack recipe; and 11 refuses TOO — the old lane
     // is gone, stale bytes re-pack, nothing is grandfathered
     let (_base, dir) = host_world("pairing", "h", "h.d.rut", "pub host fn f(x: i32) -> i32;\n");
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
     let v9_host = r#"{"format": "rutbundle", "format_version": 9, "name": "h", "type": "host", "entry": {"type": "./h.d.rut"}}"#.to_string();
     let err = rut_driver::Bundle::parse(&resealed(&bytes, "rut.jsonc", &v9_host))
         .and_then(|b| b.walk())
@@ -379,7 +376,7 @@ fn any_other_version_refuses_with_the_one_recipe() {
 #[test]
 fn a_decl_root_refuses_compiled_shaped_entries() {
     let (_base, dir) = host_world("shapes", "h", "h.d.rut", "pub host fn f(x: i32) -> i32;\n");
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
 
     // a root `.rutc` in a host bundle: the contradiction refusal —
     // a host bundle's root is its surface, not a compiled unit
@@ -441,7 +438,7 @@ fn the_retired_manifest_pin_refuses_and_the_name_key_holds_for_host_bundles() {
         "logger_host.d.rut",
         "pub host fn log(line: str);\n",
     );
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
     let url = "https://cdn.test/std-v2/dist/std/logger_host.rutbundle";
 
     // the retired manifest pin refuses at parse (pins live in
@@ -496,7 +493,7 @@ fn url_host_bundle_is_a_leaf_no_fetch_walk() {
         "logger_host.d.rut",
         "pub host fn log(line: str);\n",
     );
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
     let url = "https://cdn.test/std-v2/dist/std/logger_host.rutbundle";
 
     let root_dir = scratch("leaf");
@@ -544,7 +541,7 @@ fn std_then_a_decl_bundle_consumer_runs_the_pattern() {
         "logger_host.d.rut",
         "pub host fn log(line: str);\n",
     );
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
     let url = "https://cdn.test/std-v2/dist/std/logger_host.rutbundle";
     let embed_base = scratch("embed");
     let app = embed_base.join("app");

@@ -48,37 +48,37 @@ fn tree_of(url: &str, bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
     }
 }
 
-fn load() -> rut_driver::Walk {
+fn load() -> rut_driver::Bundle {
     let base = Path::new(env!("CARGO_MANIFEST_DIR"));
     let depot = warm(base);
     let fs = rut_native::Disk::new();
     let key = base.to_string_lossy().into_owned();
-    let lock = rut_driver::pack::read_lock(&fs, &key).expect("read rut.lock");
-    let mut world = rut_driver::pack::World::new(&depot);
-    let root =
-        rut_driver::pack::walk_dir(&mut world, &fs, &key, &lock).expect("load the module dir");
-    world.into_loaded(root)
+    let packed = rut_driver::Packer::builder(&fs, &depot)
+        .mode(rut_driver::PackMode::Bin)
+        .build()
+        .pack(&key)
+        .expect("pack the module dir");
+    rut_driver::Bundle::parse(packed.bytes()).expect("parse the packed program")
 }
 
 fn session(fuel: u64, heap: u64) -> rut_vm::interp::Vm {
     // the manifest lane: `rut.jsonc` carries pouch + json (CDN bundles
     // — the LIGHT consumer world — the manifest header owns that
     // story; calc is a declared path row into the toolchain tree), the
-    // walk yields exactly the declared closure — then the chain (the
-    // core prelude auto-rides; no hand offers)
-    let loaded = load();
-    let compiled = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
+    // packer mounts exactly the declared closure — then the run chain
+    // (the core prelude auto-rides; the host bodies ride the binding
+    // lane)
+    let program = load();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
         // json's writer rides the strbuild pkg — its `strbuild_host` rows
         // are in this closure's declared set, so the bodies install here
-        .pkg(rut_std::strbuild::pkg())
+        .host(rut_std::strbuild::pkg())
         // nmapset's bundle carries `nmap_host` — its bodies bind beside
         // the writer's (the ledger law brought the group in)
-        .pkg(rut_std::nmap::pkg())
-        .pkg(rut_std::math::pkg()) // calc: .d.rut ↔ bodies, checked at the install
-        .entrypoint(&loaded.root)
+        .host(rut_std::nmap::pkg())
+        .host(rut_std::math::pkg()) // calc: .d.rut ↔ bodies, checked at compile
+        .build()
         .compile()
         .expect("compile the module dir");
     assert!(

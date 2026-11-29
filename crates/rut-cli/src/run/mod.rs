@@ -4,13 +4,13 @@
 //! the hit mounts the cached bytes), compiled through the host chain,
 //! verified, driven. Run 1 and run 2 cannot differ.
 
-mod chain;
 mod door;
 mod drive;
 mod entry;
 mod symbols;
 
 use crate::cache;
+use rut_driver::FileDepot;
 
 /// the `run` arg surface.
 #[derive(clap::Args)]
@@ -101,40 +101,32 @@ pub(crate) fn run(args: &RunArgs) {
         }
     }
     // the miss path — the install-first gate (run never networks — a
-    // missing url dep is one aggregated refusal), then the walk (url
-    // deps ride the DEPOT — the global store's reads through
-    // `FileDepot::entry`, cache-only), then THE ONE LANE: pack the
-    // closure and drive the packed archive — the exact bytes the cache
-    // stores, through the same lane a cache hit replays. Run 1 and
-    // run 2 execute identically by construction; a bundle-lane bug
-    // crashes the FIRST run, never only the cache hit.
+    // missing url dep is one aggregated refusal), then THE ONE LANE:
+    // the driver's packer (the walk, the dev tables, the compile, and
+    // the emission — the directory's only door) over the store-as-depot,
+    // then the packed archive driven exactly like a cache hit — the
+    // exact bytes the cache stores, through the same lane a cache hit
+    // replays. Run 1 and run 2 execute identically by construction; a
+    // bundle-lane bug crashes the FIRST run, never only the cache hit.
+    // (A closure that cannot compile refuses at the pack — the pack
+    // lane's own gate, its messages flattened to one line by design.)
     let closure = cache::closure_of(p);
     if let Err(e) = cache::ensure_deps_cached("run", &closure) {
         eprintln!("{e}");
         std::process::exit(2);
     }
-    let loaded = match cache::load_offline(p) {
-        Ok(x) => x,
-        Err(e) => {
-            eprintln!("{e}");
-            cache::evict_poisoned_cache(p, &e);
-            std::process::exit(2);
-        }
-    };
-    door::refuse_host_walk(&loaded, path);
-    // the source-compile gate: compile diagnostics surface here, with
-    // the walked sources' labels — the pack lane flattens them, and an
-    // archive's root group carries no text to re-render from. No drive:
-    // the archive is the law; this graph is a check.
-    chain::compile(&loaded);
-    let bytes = match cache::block_on(rut_native::pack_dir_opts_with(
-        p,
-        &rut_driver::PackOpts::default(),
-        &cache::cache_fetcher(&closure),
-    )) {
-        Ok((bytes, _)) => bytes,
+    let fs = rut_native::Disk::new();
+    let mut depot_fs = rut_native::Disk::new();
+    let depot = FileDepot::at(&mut depot_fs, &rut_native::rut_home());
+    let bytes = match rut_driver::Packer::builder(&fs, &depot)
+        .mode(rut_driver::PackMode::Bin)
+        .build()
+        .pack(&p.to_string_lossy())
+    {
+        Ok(packed) => packed.bytes().to_vec(),
         Err(e) => {
             eprintln!("run: {e}");
+            cache::evict_poisoned_cache(p, &e.to_string());
             std::process::exit(1);
         }
     };
@@ -261,7 +253,7 @@ fn run_walked(walked: rut_driver::Walk, entry: Option<String>, fuel: Option<u64>
 }
 
 /// The diag renderer's file → text map over a walked archive world —
-/// the archive twin of `chain::loaded_sources`.
+/// the archive twin of the source lane's loaded-sources map.
 fn walked_sources(walked: &rut_driver::Walk) -> std::collections::BTreeMap<String, &str> {
     let mut out = std::collections::BTreeMap::new();
     for pkg in &walked.pkgs {

@@ -24,10 +24,9 @@ mod common;
 
 use std::path::Path;
 
-use common::{empty, load_path};
+use common::{empty, load_path, pack_bin};
 use rut_core::types::{TY_BOOL, TY_OPAQUE, TY_STR};
 use rut_driver::{HostRow, MountedBody};
-use rut_native::pack_dir;
 
 const MYHOST_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/myhost");
 
@@ -344,7 +343,7 @@ fn flat_host_pkgs_pack_byte_identically() {
             ("src/flat_host.d.rut", "pub host fn ping() -> bool;\n"),
         ],
     );
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
     let bundle = rut_driver::bundle::Bundle::parse(&bytes).unwrap();
     let names: Vec<&str> = bundle.entries().iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
@@ -352,7 +351,7 @@ fn flat_host_pkgs_pack_byte_identically() {
         vec!["rut.jsonc", "mod.d.rut"],
         "no rut.mods entry; the surface rides at the canonical name"
     );
-    let again = pack_dir(&dir).expect("repack");
+    let again = pack_bin(&dir, &empty()).expect("repack");
     assert_eq!(bytes, again, "deterministic");
     // and it loads back exactly as before: one flat row
     let loaded = rut_driver::Bundle::parse(&bytes)
@@ -381,7 +380,7 @@ fn a_host_tree_packs_into_the_rows_envelope_and_loads_back() {
     // back path-qualified exactly as the file tree's
     let pack_base = scratch("pack");
     let dir = tree_world(&pack_base);
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
     let bundle = rut_driver::bundle::Bundle::parse(&bytes).unwrap();
     let names: Vec<&str> = bundle.entries().iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
@@ -421,7 +420,7 @@ fn a_host_tree_packs_into_the_rows_envelope_and_loads_back() {
         ],
     );
     // and the pack is deterministic
-    assert_eq!(bytes, pack_dir(&dir).unwrap(), "deterministic");
+    assert_eq!(bytes, pack_bin(&dir, &empty()).unwrap(), "deterministic");
 }
 
 #[test]

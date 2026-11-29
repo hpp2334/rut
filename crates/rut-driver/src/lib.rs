@@ -1,12 +1,14 @@
 //! Pipeline driver: Ast ─► resolve ─► typecheck (fused with
 //! body compilation, M1) ─► LIR ─► binary emit. The embedder doors:
-//! the run chain (`RutRun::new()..compile()`) and
-//! `compile_module` (the single-source lane). PROVABLY PURE: no fs,
-//! no net, no `Path`, no env anywhere in this crate (the grep gate) —
-//! the project tree reads through the [`Fs`] seam, the deps through
-//! the [`Depot`] seam, and the directory walk is the pack flow's own
-//! discovery engine (`pack::walk`) over those two seams. The real
-//! filesystem, the wire, and the env law live in `rut-native`.
+//! the run chain (`RutRun::new()..compile()`, composed through
+//! `Session::builder()`) and `compile_module` (the single-source
+//! lane). PROVABLY PURE: no fs, no paths, no net, no env anywhere in
+//! this crate (the grep gate) — the project tree reads through the
+//! [`Fs`] seam, the deps through the [`Depot`] seam, and a directory
+//! becomes a program through the packer's one door:
+//! `Packer::builder(&fs, &depot)..build()..pack(dir)` → the bytes →
+//! [`Bundle::parse`]. The real filesystem, the wire, and the env law
+//! live in `rut-native`.
 
 pub(crate) mod session;
 
@@ -39,9 +41,9 @@ pub use decl::{lower_decl_module, CORE_DECL, CORE_MIRROR};
 pub use depot::{DepBody, DepEntry, Depot, DepotError, EntryMeta, FileDepot};
 pub use fs::{Fs, FsError, Stat};
 pub use graph::GraphOutput;
-/// The pin law's arithmetic — public while the flat cache lives in
-/// rut-native (its entries name themselves by it); the depot's hashing
-/// door is [`EntryMeta::of`].
+/// The pin law's arithmetic — public while the CLI's run-key law and
+/// the tests' fixture pins hash by it; the depot's hashing door is
+/// [`EntryMeta::of`].
 pub use loader::sha256_hex;
 /// The pin ledger: `rut.lock` parses and renders through here —
 /// one lock per walk root, beside the root `rut.jsonc`.
@@ -50,10 +52,14 @@ pub use mods::{
     collect_module_set, mod_edges_of, mount_edges, mount_mod_children, Child, ChildLookup, Edge,
     ModSource, ModuleSet, ModuleUnit, Refusal,
 };
-pub use pack::{
-    lower_rows_envelope, pack, pack_inline_pkg, rows_agree, Archive, PackError, PackOpts,
-    PackWorld, PkgSource, FORMAT_VERSION,
-};
+/// The pack lane's error currency — everything else in `pack` is the
+/// packer's sealed assembly ([`Packer`] is the door).
+pub use pack::PackError;
+/// The packer — the directory's one door: [`Packer::builder`] takes
+/// the two seams, the knobs (`mode`/`strip`) ride the builder, and
+/// `pack(dir)` answers [`Packed`] (the bytes — parse them back with
+/// [`Bundle::parse`]).
+pub use pack::{PackMode, Packed, Packer, PackerBuilder};
 /// THE PROGRAM VALUE — the frozen program closure: [`Bundle`]
 /// (parse/builder + the reads), [`BundleBuilder`] (the compose lane),
 /// [`Pkg`] (+ [`PkgBuilder`]) and [`MissingDep`] (the recorded-miss

@@ -1029,15 +1029,10 @@ entry fn boot_abort(url: str) -> nil {
     );
 }
 
-/// One dep-free package directory, offered as walked pkgs over the
-/// driver's moved walk (no dev pass; the empty closed world answers
-/// any url row — these tree/fixture dirs carry `path` rows only).
+/// One dep-free package directory, offered as walked pkgs — the
+/// closed-world tree lane ([`rut_native::dir_pkgs`]; the empty depot
+/// answers any url row with the loud install-first refusal — these
+/// tree/fixture dirs carry `path` rows only).
 fn offer_pkgs(dir: &std::path::Path) -> Result<rut_driver::Walk, rut_driver::RunError> {
-    let fs = rut_native::Disk::new();
-    let key = dir.to_string_lossy().into_owned();
-    let lock = rut_driver::pack::read_lock(&fs, &key)?;
-    let depot = rut_native::MemDepot::new();
-    let mut world = rut_driver::pack::World::new(&depot);
-    let root = rut_driver::pack::offer_dir(&mut world, &fs, &key, &lock)?;
-    Ok(world.into_loaded(root))
+    rut_native::dir_pkgs(dir)
 }

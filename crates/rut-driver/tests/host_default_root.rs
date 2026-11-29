@@ -24,10 +24,9 @@ mod common;
 
 use std::path::Path;
 
-use common::{empty, load_path};
+use common::{empty, load_path, pack_bin};
 use rut_core::types::{TY_BYTES, TY_I64, TY_STR};
 use rut_driver::{HostRow, MountedBody};
-use rut_native::pack_dir;
 
 /// A temp module dir from a manifest + file map (the host_pkgs
 /// fixture shape, nested paths included).
@@ -149,7 +148,7 @@ fn neither_door_is_the_loud_no_entry_error() {
         &neither_pack_base,
         &[("rut.jsonc", r#"{"name": "h", "type": "host"}"#)],
     );
-    let err = pack_dir(&dir).unwrap_err().to_string();
+    let err = pack_bin(&dir, &empty()).unwrap_err().to_string();
     assert!(err.contains("host pkg with no entry"), "{err}");
     assert!(err.contains("mod.d.rut"), "{err}");
 }
@@ -198,7 +197,7 @@ fn the_default_root_packs_and_loads_back() {
             ("src/mod.d.rut", "pub host fn ping() -> bool;\n"),
         ],
     );
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
     let bundle = rut_driver::bundle::Bundle::parse(&bytes).unwrap();
     let names: Vec<&str> = bundle.entries().iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
@@ -206,7 +205,7 @@ fn the_default_root_packs_and_loads_back() {
         vec!["rut.jsonc", "mod.d.rut"],
         "the root rides its default key"
     );
-    assert_eq!(bytes, pack_dir(&dir).unwrap(), "deterministic");
+    assert_eq!(bytes, pack_bin(&dir, &empty()).unwrap(), "deterministic");
     let loaded = rut_driver::Bundle::parse(&bytes)
         .and_then(|b| b.walk())
         .expect("load");
@@ -235,7 +234,7 @@ fn the_default_root_packs_and_loads_back() {
             ),
         ],
     );
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
     let bundle = rut_driver::bundle::Bundle::parse(&bytes).unwrap();
     let names: Vec<&str> = bundle.entries().iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
@@ -255,7 +254,7 @@ fn the_default_root_packs_and_loads_back() {
         rows.contains("pub host fn connect"),
         "the child's text rides the envelope: {rows}"
     );
-    assert_eq!(bytes, pack_dir(&dir).unwrap(), "deterministic");
+    assert_eq!(bytes, pack_bin(&dir, &empty()).unwrap(), "deterministic");
     let loaded = rut_driver::Bundle::parse(&bytes)
         .and_then(|b| b.walk())
         .expect("load");
@@ -298,7 +297,7 @@ fn a_host_bundle_packs_its_surface_at_the_canonical_name() {
             ),
         ],
     );
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
     let bundle = rut_driver::bundle::Bundle::parse(&bytes).unwrap();
     let names: Vec<&str> = bundle.entries().iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(

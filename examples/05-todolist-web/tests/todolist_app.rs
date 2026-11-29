@@ -474,17 +474,10 @@ fn an_event_without_a_door_traps_loud() {
 /// module dir, `core` the only mount: no web surface, no nmap, no
 /// widgets (no crossings declared or used is the fixture's point).
 fn make_fixture() -> WebHost<FakeDom> {
-    // the plain walk over the moved doors: the probe's own manifest
-    // lane, an empty depot (dep-free fixture)
+    // the closed-world tree lane over the probe's own manifest dir
+    // (dep-free fixture — the empty depot answers any url row loudly)
     let dir = mount::probe_dir("softfail");
-    let fs = rut_native::Disk::new();
-    let key = dir.to_string_lossy().into_owned();
-    let lock = rut_driver::pack::read_lock(&fs, &key).expect("read rut.lock");
-    let depot = rut_native::MemDepot::new();
-    let mut world = rut_driver::pack::World::new(&depot);
-    let root =
-        rut_driver::pack::offer_dir(&mut world, &fs, &key, &lock).expect("the fixture mounts");
-    let loaded = world.into_loaded(root);
+    let loaded = rut_native::dir_pkgs(&dir).expect("the fixture mounts");
     // no web surface, no nmap, no widgets (no crossings declared or
     // used is the fixture's point) — the bare walk, core riding auto
     let compiled = loaded

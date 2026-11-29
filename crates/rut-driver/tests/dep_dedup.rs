@@ -23,7 +23,7 @@ use rut_driver::Seeds;
 const SIBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/sibs");
 
 mod common;
-use common::empty;
+use common::{empty, pack_bin, pack_bin_fetched};
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -139,8 +139,8 @@ fn same_name_two_identities_one_program() {
 
     write_util(&root, "util_7", 7, "the v1 build");
     write_util(&root, "util_9", 9, "the v2 build");
-    let u1 = rut_native::pack_dir(&root.join("util_7")).expect("pack util v1");
-    let u2 = rut_native::pack_dir(&root.join("util_9")).expect("pack util v2");
+    let u1 = pack_bin(&root.join("util_7"), &empty()).expect("pack util v1");
+    let u2 = pack_bin(&root.join("util_9"), &empty()).expect("pack util v2");
     let url1 = "https://fixtures.test/util-v1.rutbundle";
     let url2 = "https://fixtures.test/util-v2.rutbundle";
 
@@ -161,8 +161,8 @@ fn same_name_two_identities_one_program() {
     let mut fetch_map = std::collections::BTreeMap::new();
     fetch_map.insert(url1.to_string(), u1.clone());
     fetch_map.insert(url2.to_string(), u2.clone());
-    let a = rut_native::pack_dir_fetched(&root.join("a"), &fetch_map).expect("pack a");
-    let b = rut_native::pack_dir_fetched(&root.join("b"), &fetch_map).expect("pack b");
+    let a = pack_bin_fetched(&root.join("a"), &fetch_map).expect("pack a");
+    let b = pack_bin_fetched(&root.join("b"), &fetch_map).expect("pack b");
 
     let app = root.join("app");
     std::fs::create_dir_all(&app).unwrap();
@@ -243,8 +243,8 @@ fn same_identity_via_two_routes_mounts_once() {
 
     write_util(&root, "util_7", 7, "one build");
     write_util(&root, "util_7b", 7, "one build");
-    let u1 = rut_native::pack_dir(&root.join("util_7")).expect("pack util");
-    let u1b = rut_native::pack_dir(&root.join("util_7b")).expect("pack util again");
+    let u1 = pack_bin(&root.join("util_7"), &empty()).expect("pack util");
+    let u1b = pack_bin(&root.join("util_7b"), &empty()).expect("pack util again");
     assert_eq!(
         u1, u1b,
         "same content ⇒ byte-identical bundle (the determinism law)"
@@ -269,8 +269,8 @@ fn same_identity_via_two_routes_mounts_once() {
     let mut fetch_map = std::collections::BTreeMap::new();
     fetch_map.insert(url1.to_string(), u1.clone());
     fetch_map.insert(url2.to_string(), u1b.clone());
-    let a = rut_native::pack_dir_fetched(&root.join("a"), &fetch_map).expect("pack a");
-    let c = rut_native::pack_dir_fetched(&root.join("c"), &fetch_map).expect("pack c");
+    let a = pack_bin_fetched(&root.join("a"), &fetch_map).expect("pack a");
+    let c = pack_bin_fetched(&root.join("c"), &fetch_map).expect("pack c");
 
     let app = root.join("app");
     std::fs::create_dir_all(&app).unwrap();

@@ -4,12 +4,10 @@
 //! ([`read`], whose [`read::Layout`] is the compiled view).
 //!
 //! **The module never touches the filesystem.** Everything is pure:
-//! bytes in, values out. The file-reading half of the format — the
-//! directory walk's [`Fs`](crate::Fs) seam and the manifest reader
-//! over it — lives in `rut-native` (the native host's crate); this
-//! module stays compiler-free and FS-free. Packing itself (compiling
-//! the closure, emitting the `.rutc` groups) lives in the pack module
-//! ([`mod@crate::pack`]); this module stays compiler-free.
+//! bytes in, values out. Packing itself (the directory's reads, the
+//! closure compile, the `.rutc` emission) lives in the pack module
+//! ([`mod@crate::pack`], the Packer's own half); this module stays
+//! compiler-free and FS-free.
 //!
 //! Format, layout ledger, and load-time checks:
 //! `docs/src/reference/bundles.md` (the rut book).

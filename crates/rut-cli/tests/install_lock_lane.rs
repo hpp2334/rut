@@ -132,7 +132,15 @@ fn leaf_bundle(tag: &str, name: &str, body: &str) -> Vec<u8> {
     let dir = root.join(name);
     write(&dir, "rut.jsonc", &manifest(name, ""));
     write(&dir, "src/mod.rut", body);
-    rut_native::pack_dir(&dir).expect("pack the leaf")
+    let fs = rut_native::Disk::new();
+    let depot = rut_native::MemDepot::new();
+    rut_driver::Packer::builder(&fs, &depot)
+        .mode(rut_driver::PackMode::Bin)
+        .build()
+        .pack(&dir.to_string_lossy())
+        .expect("pack the leaf")
+        .bytes()
+        .to_vec()
 }
 
 /// The project's lockfile under `$RUT_HOME/locks/` — the derivation

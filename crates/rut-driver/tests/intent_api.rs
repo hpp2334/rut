@@ -2,18 +2,17 @@
 //! host bodies, over ONE verb — `RutRun::pkg(..)` and the
 //! [`rut_driver::Offer`] classification. The archive handle
 //! ([`rut_driver::Bundle`]) decodes + verifies once and relocates +
-//! mounts per world; `pack_inline_pkg` assembles ephemeral source
+//! mounts per world; `Bundle::builder()` composes ephemeral source
 //! without compiling; strip restore lives on the handle; walked pkg
 //! data mounts through `RutRun::mount(..)`, the data door beside the
 //! classification.
 
 mod common;
-use common::empty;
+use common::{empty, pack_bin};
 
 use std::path::Path;
 
 use rut_driver::Mounted;
-use rut_native::pack_dir;
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("intent-{tag}"))
@@ -68,7 +67,7 @@ fn linked_binary(compiled: &rut_driver::Compiled) -> Vec<u8> {
 fn bundle_parse_once_offers_many_across_runs() {
     let root = util_world("reuse");
     let dir = root.join("app");
-    let bytes = pack_dir(&dir).expect("pack the closure");
+    let bytes = pack_bin(&dir, &empty()).expect("pack the closure");
     let bundle = rut_driver::Bundle::parse(&bytes).expect("decode + verify once");
 
     let dir_run = common::load(&dir, &empty())
@@ -167,14 +166,14 @@ fn pkg_host_offers_the_host_bodies() {
     assert_eq!(got, 40);
 }
 
-/// `pack_inline_pkg` assembles a one-member source bundle — no
+/// `Bundle::builder()` composes a one-member source program — no
 /// compile, no container — and a run compiles the member at the
 /// offer. The linked program equals the same source offered as
 /// mounted data (the data door).
 #[test]
-fn pack_inline_pkg_assembles_and_the_run_compiles() {
+fn a_built_bundle_assembles_and_the_run_compiles() {
     let src = "entry fn go() -> i64 {\n    return 6 * 7;\n}\n";
-    let inline = rut_driver::pack_inline_pkg("app", src);
+    let inline = rut_driver::BundleBuilder::module("app", src, rut_driver::Mode::Impl).build();
     // assembly, never compilation: the handle carries text, not bytes
     let via_handle = rut_driver::RutRun::new()
         .pkg(&inline)
@@ -204,7 +203,7 @@ fn pack_inline_pkg_assembles_and_the_run_compiles() {
 fn a_mount_refusal_surfaces_at_compile_not_at_offer() {
     let root = util_world("defer");
     let dir = root.join("app");
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
     let doctored: Vec<(String, Vec<u8>)> = rut_driver::bundle::parse_bundle(&bytes)
         .unwrap()
         .into_iter()

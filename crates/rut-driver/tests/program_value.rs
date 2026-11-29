@@ -4,6 +4,9 @@
 //! (`children`/`manifest`/`build`), and `Session::builder()`
 //! (`bundle`/`host`/`entrypoint`/`build` → `compile`).
 
+mod common;
+use common::{empty, pack_bin};
+
 use rut_driver::{BundleBuilder, Session};
 
 const APP: &str = "use util::{twice};\n\nentry fn go() -> i64 {\n    return twice(21);\n}\n";
@@ -104,7 +107,7 @@ fn a_parsed_bundle_answers_the_program_reads_and_the_demand_side() {
         "pub host fn ping(x: i32) -> i32;\n",
     )
     .unwrap();
-    let bytes = rut_native::pack_dir(&dir).expect("pack the host pkg");
+    let bytes = pack_bin(&dir, &empty()).expect("pack the host pkg");
     let program = rut_driver::Bundle::parse(&bytes).expect("the decl root parses");
     assert!(program.is_host());
     assert_eq!(program.root(), "host");
@@ -144,7 +147,7 @@ fn the_run_chain_compiles_a_parsed_program() {
         "entry fn go() -> i64 { return 42; }\n",
     )
     .unwrap();
-    let bytes = rut_native::pack_dir(&dir).expect("pack the app");
+    let bytes = pack_bin(&dir, &empty()).expect("pack the app");
     let compiled = Session::builder()
         .bundle(rut_driver::Bundle::parse(&bytes).expect("parse"))
         .build()

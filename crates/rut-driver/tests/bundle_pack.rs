@@ -1,96 +1,127 @@
-//! Source file-set tests: `collect_source_group` (the source group a
-//! splice-needed dep rides inside a bundle), entry-name
-//! normalization, and the string-keyed in-memory reader — the
-//! wasm/test shape of the dependency injection. The compiled-bundle
-//! pack/load round trips live in the sibling driver tests — this file
-//! never builds a session.
+//! Source file-set tests — the source group a declared-but-unused dep
+//! rides inside a bundle (manifest first, then the root module), the
+//! missing-root-module refusal through the same lane, entry-name
+//! normalization, and the conventional output path. The pack/load
+//! round trips live in the sibling driver tests — this file never
+//! builds a session. The group-collection law itself sealed
+//! `pub(crate)` with the packer's homecoming; the tests below pin it
+//! through the door every embedder spells ([`rut_driver::Packer`]).
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 
-use rut_driver::bundle::{bundle_key, parse_manifest};
-use rut_driver::pack::{collect_source_group, PackRead};
+use rut_driver::bundle::bundle_key;
 use rut_native::default_out_path;
 
-/// The in-memory reader — a key→bytes map behind the world's
-/// `(dir key, rel)` door: the join is the test's own key math, exactly
-/// what `FsSource` does for the real filesystem.
-fn map_read(files: &BTreeMap<String, Vec<u8>>) -> PackRead {
-    let files = files.clone();
-    Rc::new(move |dir: &str, rel: &str| {
-        let key = format!("{dir}/{rel}");
-        files
-            .get(&key)
-            .cloned()
-            .ok_or_else(|| format!("cannot read {key}: no such path"))
-    })
+mod common;
+use common::{empty, pack_bin};
+
+fn scratch(tag: &str) -> rut_testkit::Scratch {
+    rut_testkit::Scratch::new(&format!("bundle-pack-{tag}"))
+}
+
+fn write(dir: &Path, rel: &str, text: &str) {
+    let p = dir.join(rel);
+    if let Some(parent) = p.parent() {
+        std::fs::create_dir_all(parent).unwrap();
+    }
+    std::fs::write(p, text).unwrap();
 }
 
 #[test]
 fn bundles_the_source_file_set_in_manifest_order() {
     // a FLAT package's file set: its `rut.jsonc` byte-for-byte and the
-    // root module (`mod.rut`) — the post-repeal group shape
-    let mut files = BTreeMap::new();
-    files.insert(
-        "json/rut.jsonc".to_string(),
-        br#"{"name": "json"}"#.to_vec(),
+    // root module (`mod.rut`) — the post-repeal group shape. The shape
+    // rides a declared-but-unused dep (nothing links it, so it never
+    // compiles to a `.rutc`): the group stages as its source file set,
+    // the manifest first.
+    let root = scratch("order");
+    let app = root.join("app");
+    let json = root.join("json");
+    write(&json, "rut.jsonc", r#"{"name": "json"}"#);
+    write(
+        &json,
+        "src/mod.rut",
+        "pub fn f() -> str { return \"j\"; }\n",
     );
-    files.insert(
-        "json/src/mod.rut".to_string(),
-        b"pub fn f() -> str { return \"j\"; }\n".to_vec(),
+    write(
+        &app,
+        "rut.jsonc",
+        r#"{"name": "app", "deps": {"json": {"path": "../json"}}}"#,
     );
-
-    let manifest =
-        parse_manifest(&String::from_utf8(files["json/rut.jsonc"].clone()).unwrap()).unwrap();
-    let mut out = Vec::new();
-    collect_source_group(
-        "json",
-        &manifest,
-        &Default::default(),
-        "json/",
-        &map_read(&files),
-        &mut out,
-    )
-    .unwrap();
-    let names: Vec<&str> = out.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(
-        names,
-        vec!["json/rut.jsonc", "json/mod.rut"],
-        "the manifest rides first, then the root module"
+    write(
+        &app,
+        "src/mod.rut",
+        "entry fn main() -> i64 { return 0; }\n", // no `use json::` — the dep stays source
     );
-    // the manifest rides byte-for-byte
-    assert_eq!(
-        out[0].1,
-        files["json/rut.jsonc"].as_slice(),
-        "rut.jsonc verbatim"
+    let bytes = pack_bin(&app, &empty()).expect("pack");
+    let names: Vec<String> = rut_driver::bundle::parse_bundle(&bytes)
+        .unwrap()
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+    let group_at = names
+        .iter()
+        .find_map(|n| {
+            n.strip_prefix("deps/")
+                .and_then(|rest| rest.split('/').next())
+                .filter(|comp| {
+                    rut_driver::bundle::parse_identity(comp)
+                        .map(|(nm, _)| nm == "json")
+                        .unwrap_or(false)
+                })
+                .map(|comp| format!("deps/{comp}"))
+        })
+        .expect("the json group rides");
+    let idx = names
+        .iter()
+        .enumerate()
+        .find(|(_, n)| n.starts_with(&format!("{group_at}/rut.jsonc")))
+        .unwrap()
+        .0;
+    assert!(
+        names[idx + 1].starts_with(&format!("{group_at}/mod.rut")),
+        "the manifest rides first, then the root module: {names:?}"
     );
 
     // the OLD envelope's spelling (the repealed keys) REFUSES at
     // parse — no lane repacks it: the group shape is the root module
     // + the rows entry, nothing else
-    let err = parse_manifest(
-        r#"{"name": "json", "entry": {"lib": "./json.rut", "libs": ["./store.rut"]}}"#,
-    )
-    .unwrap_err();
-    assert!(err.to_string().starts_with("entry.lib: repealed"), "{err}");
+    let bad = root.join("bad");
+    write(
+        &bad,
+        "rut.jsonc",
+        r#"{"name": "bad", "entry": {"lib": "./bad.rut", "libs": ["./store.rut"]}}"#,
+    );
+    write(&bad, "src/mod.rut", "pub fn b()\n");
+    write(
+        &app,
+        "rut.jsonc",
+        r#"{"name": "app", "deps": {"bad": {"path": "../bad"}}}"#,
+    );
+    let err = pack_bin(&app, &empty()).unwrap_err().to_string();
+    assert!(err.contains("entry.lib: repealed"), "{err}");
 }
 
 #[test]
-fn a_manifest_named_file_the_map_lacks_is_a_read_error() {
-    let mut files = BTreeMap::new();
-    files.insert("mod/rut.jsonc".to_string(), br#"{"name": "mod"}"#.to_vec());
-    let manifest = parse_manifest(r#"{"name": "mod"}"#).unwrap();
-    let mut out = Vec::new();
-    let err = collect_source_group(
-        "mod",
-        &manifest,
-        &Default::default(),
-        "",
-        &map_read(&files),
-        &mut out,
-    )
-    .unwrap_err();
+fn a_manifest_named_file_the_tree_lacks_is_a_read_error() {
+    // a flat pkg with no root module and no spelled surface — the
+    // walk's entry law, surfaced through the pack: the same texts the
+    // group collector spelled when the read seam was a closure.
+    let root = scratch("noentry");
+    let app = root.join("app");
+    let json = root.join("json");
+    write(&json, "rut.jsonc", r#"{"name": "json"}"#);
+    write(
+        &app,
+        "rut.jsonc",
+        r#"{"name": "app", "deps": {"json": {"path": "../json"}}}"#,
+    );
+    write(
+        &app,
+        "src/mod.rut",
+        "entry fn main() -> i64 { return 0; }\n",
+    );
+    let err = pack_bin(&app, &empty()).unwrap_err().to_string();
     assert!(err.contains("has no entry"), "{err}");
     assert!(err.contains("the root module is `src/mod.rut`"), "{err}");
 }
@@ -106,8 +137,8 @@ fn entry_names_normalize_and_escape_refuses() {
 
 #[test]
 fn default_out_path_is_a_sibling() {
-    let p = default_out_path(Path::new("demo/mod"), rut_native::PackMode::Bin);
+    let p = default_out_path(Path::new("demo/mod"), rut_driver::PackMode::Bin);
     assert_eq!(p, PathBuf::from("demo/mod.rutbundle"));
-    let z = default_out_path(Path::new("demo/mod"), rut_native::PackMode::Source);
+    let z = default_out_path(Path::new("demo/mod"), rut_driver::PackMode::Source);
     assert_eq!(z, PathBuf::from("demo/mod.zip"));
 }

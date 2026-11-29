@@ -1,12 +1,15 @@
-//! The toolchain-tree lane — the offer door over the driver's moved
-//! walk. The directory walk itself lives in `rut_driver::pack` (the
-//! packer's discovery engine); what stays here is the OFFER lane the
-//! hosts and tests ride until the packer lands (Phase 4), and the
-//! tree helpers.
+//! The toolchain-tree lane — the mount-only walk over the real
+//! filesystem. The Packer ([`rut_driver::Packer::pack`]) is a
+//! directory's one DOOR to the wire (pack + parse); what stays here is
+//! the OFFER lane the hosts and tests ride — the walked pkgs for
+//! someone else's program (a mount-only yield: source and host bodies,
+//! no compile, no emission — exactly the shape a hand-mounted world
+//! composes against). It rides the driver's walk doors, which stay
+//! `pub` for the editor hosts' manifest lanes (the same consumer set;
+//! the editor-host phase seals them with its own Packer switch).
 
 use std::path::PathBuf;
 
-use rut_driver::pack::{offer_dir, read_lock, World};
 use rut_driver::{Mounted, RunError, Walk};
 
 use crate::mem_depot::MemDepot;
@@ -38,20 +41,19 @@ pub fn tree_pkg(name: &str) -> Result<Mounted, RunError> {
     }
 }
 
-/// The OFFER lane: a package directory — and, recursively, its
-/// `[deps]` — walked for someone else's program (no dev pass). The
-/// root is [`Walk::root`]; mount every pkg to a run with
-/// `RutRun::new().mount(..)`. Url rows ride the closed world: the
-/// root's `rut.lock` is read from disk and any url row resolves
-/// through the EMPTY depot — the loud install-first refusal, never a
-/// network call. INTERIM: the toolchain-tree/fixture consumers ride it
-/// until the packer lands (Phase 4); `tree_pkg` composes this.
+/// The closed-world offer lane: a package directory — and, recursively,
+/// its `[deps]` — walked for someone else's program (a mount-only
+/// yield; the root's `[dev-deps]` mounts too, pass 2 is root-only).
+/// Url rows ride the empty [`MemDepot`] — the loud install-first
+/// refusal (these tree/fixture dirs carry `path` rows only). The root
+/// is [`Walk::root`]; mount every pkg to a run with `RutRun::new()
+/// .mount(..)`.
 pub fn dir_pkgs(dir: &std::path::Path) -> Result<Walk, RunError> {
     let fs = Disk::new();
     let key = dir.to_string_lossy().into_owned();
-    let lock = read_lock(&fs, &key)?;
+    let lock = rut_driver::pack::read_lock(&fs, &key)?;
     let depot = MemDepot::new();
-    let mut world = World::new(&depot);
-    let name = offer_dir(&mut world, &fs, &key, &lock)?;
+    let mut world = rut_driver::pack::World::new(&depot);
+    let name = rut_driver::pack::walk_dir(&mut world, &fs, &key, &lock)?;
     Ok(world.into_loaded(name))
 }

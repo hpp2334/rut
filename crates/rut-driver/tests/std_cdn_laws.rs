@@ -36,7 +36,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 mod common;
-use common::{load, write_lock, Table};
+use common::{empty, load, pack_bin, write_lock, Table};
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -114,7 +114,7 @@ const PKGS: &[(&str, &str)] = &[
 /// `.rutbundle`).
 fn artifact(key: &str) -> (String, Vec<u8>) {
     let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut")).join(key);
-    let bytes = rut_native::pack_dir(&tree).unwrap_or_else(|e| panic!("pack rut/{key}: {e}"));
+    let bytes = pack_bin(&tree, &empty()).unwrap_or_else(|e| panic!("pack rut/{key}: {e}"));
     let url = format!("https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/{key}.rutbundle");
     (url, bytes)
 }
@@ -162,7 +162,7 @@ fn every_toolchain_tree_packs_clean() {
     // byte-compare)
     for (dir, _) in PKGS {
         let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut")).join(dir);
-        rut_native::pack_dir(&tree).unwrap_or_else(|e| panic!("pack rut/{dir}: {e}"));
+        pack_bin(&tree, &empty()).unwrap_or_else(|e| panic!("pack rut/{dir}: {e}"));
     }
 }
 

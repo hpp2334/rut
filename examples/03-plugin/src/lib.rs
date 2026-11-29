@@ -43,9 +43,9 @@ pub struct Plugin {
 /// write beside the project (the `.rut/cache` lane is retired) — a
 /// throwaway in the tmp dir, the same home the packed bundle below is
 /// written to. The demo PRIMES it from the committed dist artifacts
-/// (`DepRemote::write` is the stand-in for the GET — see
+/// (the depot's `put` is the stand-in for the GET — see
 /// `main.rs`/the test gate), so no lane here networks by
-/// construction; the remote is CACHE-ONLY over this root.
+/// construction; the reads are the depot's, cache-only by law.
 pub fn cache_root() -> std::path::PathBuf {
     std::env::temp_dir().join("rut-03-plugin-cache")
 }
@@ -54,24 +54,26 @@ impl Plugin {
     /// Load the plugin module from a module directory (`rut.jsonc`) or a
     /// packed `.rutbundle` — the two forms of the same
     /// contract; the root spec comes from the manifest, not the caller.
-    /// ONE shape for both: the walk over the two seams, the url rows
-    /// served by the plugin demo's OWN depot (the hermetic scratch
-    /// cache, primed from the committed artifacts — cache-only by
-    /// construction; a bundle never fetches — it is closed, its
-    /// closure rode inside at pack time). `init`
+    /// ONE shape for both: the driver's packer over the two seams (the
+    /// directory's one door), the url rows served by the plugin demo's
+    /// OWN depot (the hermetic scratch cache, primed from the committed
+    /// artifacts — cache-only by construction; a bundle never fetches —
+    /// it is closed, its closure rode inside at pack time). `init`
     /// registers the callback names; the table is frozen from then on.
     pub fn load(path: &std::path::Path, limits: &Limits) -> Result<Plugin, Trap> {
         let loaded = if path.is_dir() {
             let fs = rut_native::Disk::new();
             let key = path.to_string_lossy().into_owned();
-            let lock = rut_driver::pack::read_lock(&fs, &key)
-                .map_err(|e| Trap::new(TrapKind::Invalid, e.to_string()))?;
             let mut depot_fs = rut_native::Disk::new();
             let depot = rut_driver::FileDepot::at(&mut depot_fs, &cache_root().to_string_lossy());
-            let mut world = rut_driver::pack::World::new(&depot);
-            let root = rut_driver::pack::walk_dir(&mut world, &fs, &key, &lock)
+            let packed = rut_driver::Packer::builder(&fs, &depot)
+                .mode(rut_driver::PackMode::Bin)
+                .build()
+                .pack(&key)
                 .map_err(|e| Trap::new(TrapKind::Invalid, e.to_string()))?;
-            world.into_loaded(root)
+            rut_driver::Bundle::parse(packed.bytes())
+                .and_then(|b| b.walk())
+                .map_err(|e| Trap::new(TrapKind::Invalid, e.to_string()))?
         } else if path.extension().is_some_and(|e| e == "rutbundle") {
             // bundles are closed — the depot never enters the picture
             let bytes = std::fs::read(path).map_err(|e| {

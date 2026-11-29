@@ -93,43 +93,44 @@ fn rut_sdbm(vm: &mut rut_vm::interp::Vm, data: &[u8]) -> u64 {
     vm.call("sdbm", (data.to_vec(),)).unwrap()
 }
 
-/// The embedder's ENTIRE load half — the walk door over the two seams.
-/// The project is this directory; the deps ride the DEPOT — the
-/// conventional embedder depot, `FileDepot::at(&fs, &rut_home())`
-/// (install-first: `rut install` fills it; a miss is the walk's loud
-/// install recipe, never a network call).
-fn load(base: &std::path::Path) -> Result<rut_driver::Walk, rut_driver::RunError> {
+/// The embedder's ENTIRE load half — the packer's one door: pack the
+/// directory over the two seams and parse the bytes back. The project
+/// is this directory; the deps ride the DEPOT — the conventional
+/// embedder depot, `FileDepot::at(&fs, &rut_home())` (install-first:
+/// `rut install` fills it; a miss is the loud install recipe, never a
+/// network call).
+fn load(base: &std::path::Path) -> Result<rut_driver::Bundle, rut_driver::RunError> {
     let fs = rut_native::Disk::new();
     let key = base.to_string_lossy().into_owned();
-    let lock = rut_driver::pack::read_lock(&fs, &key)?;
     let mut depot_fs = rut_native::Disk::new();
     let depot = rut_driver::FileDepot::at(&mut depot_fs, &rut_native::rut_home());
-    let mut world = rut_driver::pack::World::new(&depot);
-    let root = rut_driver::pack::walk_dir(&mut world, &fs, &key, &lock)?;
-    Ok(world.into_loaded(root))
+    let packed = rut_driver::Packer::builder(&fs, &depot)
+        .mode(rut_driver::PackMode::Bin)
+        .build()
+        .pack(&key)
+        .map_err(|e| rut_driver::RunError::law(e.to_string()))?;
+    rut_driver::Bundle::parse(packed.bytes())
 }
 
 fn main() {
     // the manifest lane: this dir's `rut.jsonc` carries the deps
     // (`pouch` + `json` as CDN bundles — the LIGHT consumer world; the
     // manifest header owns that story; calc is a declared path row
-    // into the toolchain tree), the walk mounts exactly the declared
-    // closure — then the chain (the core prelude auto-rides; no hand
-    // offers), verify, drive
-    let loaded =
+    // into the toolchain tree), the packer mounts exactly the declared
+    // closure — then the run chain (the core prelude auto-rides; the
+    // host bodies ride the binding lane), verify, drive
+    let program =
         load(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))).expect("load the module dir");
-    let compiled = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
         // json's writer rides the strbuild pkg — its `strbuild_host` rows
         // are in this closure's declared set, so the bodies install here
-        .pkg(rut_std::strbuild::pkg())
+        .host(rut_std::strbuild::pkg())
         // nmapset's bundle carries `nmap_host` — its bodies bind beside
         // the writer's (the ledger law brought the group in)
-        .pkg(rut_std::nmap::pkg())
-        .pkg(rut_std::math::pkg()) // calc: .d.rut ↔ bodies, checked at the install
-        .entrypoint(&loaded.root)
+        .host(rut_std::nmap::pkg())
+        .host(rut_std::math::pkg()) // calc: .d.rut ↔ bodies, checked at compile
+        .build()
         .compile()
         .expect("compile the module dir");
     assert!(compiled.graph.diags.is_empty());

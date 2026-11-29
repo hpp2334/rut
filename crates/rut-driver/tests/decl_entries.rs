@@ -8,12 +8,10 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use rut_driver::{lower_decl_module, ModSource, MountedBody, PackOpts};
-use rut_native::{pack_dir, pack_dir_opts};
+use rut_driver::{lower_decl_module, ModSource, MountedBody};
 
-// `pack_dir_opts_fetched` answers the pair; the tests below take the
-// bytes half.
-use rut_native::pack_dir_opts_fetched as pack_fetched;
+mod common;
+use common::{empty, pack_bin, pack_bin_fetched, pack_opts};
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("decl-entry-{tag}"))
@@ -81,7 +79,7 @@ fn a_compiled_group_carries_one_generated_entry() {
     let app = root.join("app");
     write(&app, "rut.jsonc", r#"{"name": "app"}"#);
     write(&app, "src/mod.rut", LIB_SRC);
-    let bytes = pack_dir(&app).expect("pack");
+    let bytes = pack_bin(&app, &empty()).expect("pack");
 
     let entries = rut_driver::bundle::parse_bundle(&bytes).unwrap();
     let names: Vec<&str> = entries.iter().map(|(n, _)| n.as_str()).collect();
@@ -120,22 +118,14 @@ fn a_compiled_group_carries_one_generated_entry() {
         entry.contains("// interface Shape<0 generic params>"),
         "{entry}"
     );
-    // the generation invariant, restated: the text parses back and
-    // states the same surface (the decoded binary needs the identity
-    // rebase that rebuilds the type bookkeeping — the mount's own
-    // first half)
-    let prog = rut_core::link::rebase(
-        rut_core::binary::decode(&entries.iter().find(|(n, _)| n == "mod.rutc").unwrap().1)
-            .unwrap(),
-        &|s| s,
-    );
-    rut_driver::pack::check_round_trip("app", &prog, &entry)
-        .expect("the entry re-states the surface");
-    // and the pack is byte-identical twice (the determinism golden
-    // covers the decl text bytes too)
+    // the generation invariant rides the pack itself now: the pack
+    // gate re-renders the validated surface and refuses on any
+    // mismatch, so a succeeding pack IS the round-trip proof. The
+    // pack is byte-identical twice (the determinism golden covers the
+    // decl text bytes too)
     assert_eq!(
         bytes,
-        pack_dir(&app).unwrap(),
+        pack_bin(&app, &empty()).unwrap(),
         "deterministic incl. the entry text"
     );
 }
@@ -155,7 +145,7 @@ fn the_loader_never_reads_a_compiled_groups_entry() {
         "src/mod.rut",
         "pub fn seven() -> i64 { return 7; }\nentry fn main() -> i64 { return seven(); }\n",
     );
-    let bytes = pack_dir(&app).expect("pack");
+    let bytes = pack_bin(&app, &empty()).expect("pack");
 
     let mut doctored: Vec<(String, Vec<u8>)> = rut_driver::bundle::parse_bundle(&bytes).unwrap();
     for (n, b) in doctored.iter_mut() {
@@ -187,7 +177,7 @@ fn strip_omits_the_declaration_entry() {
     let app = root.join("app");
     write(&app, "rut.jsonc", r#"{"name": "app"}"#);
     write(&app, "src/mod.rut", LIB_SRC);
-    let (bytes, symtab) = pack_dir_opts(&app, &PackOpts { strip: true }).expect("strip-pack");
+    let (bytes, symtab) = pack_opts(&app, &empty(), true).expect("strip-pack");
     assert!(symtab.is_some(), "the sidecar still rides");
     let entries = rut_driver::bundle::parse_bundle(&bytes).unwrap();
     let names: Vec<&str> = entries.iter().map(|(n, _)| n.as_str()).collect();
@@ -203,7 +193,7 @@ fn strip_omits_the_declaration_entry() {
     assert_eq!(loaded.root, "app");
     // and an unstripped pack of the same dir differs (the entry moved
     // the identity basis, as intended)
-    assert_ne!(bytes, pack_dir(&app).unwrap());
+    assert_ne!(bytes, pack_bin(&app, &empty()).unwrap());
 }
 
 #[test]
@@ -212,7 +202,10 @@ fn a_host_tree_packs_the_rows_envelope_and_lowers_the_same() {
     // SERIALIZED rows envelope lower to the SAME rows — the pack gate
     // checks it (refuse, never guess); this test checks the pieces.
     // The envelope's root row is the tree's own root surface verbatim
-    // (file-form edges, the directory's bytes).
+    // (file-form edges, the directory's bytes). The END-TO-END half
+    // (the envelope mounts + lowers to the tree lowering's rows) rides
+    // the pack itself now: a real host directory packs through the
+    // generation-invariant gate — a succeeding pack IS the agreement.
     let mods = BTreeMap::from([
         (
             "net".to_string(),
@@ -243,23 +236,14 @@ fn a_host_tree_packs_the_rows_envelope_and_lowers_the_same() {
     );
     // deterministic
     assert_eq!(envelope, rut_driver::mods::rows_json(root_text, &mods));
-    // the round-trip: the envelope mounts + lowers to the tree
-    // lowering's rows, path-qualified — the pack gate's two halves
+    // the tree lowers into the same rows the envelope must serve —
+    // the nesting stamps the paths
     let tree = lower_decl_module(root_text, &mods, "tree").expect("the tree lowers");
     let tree_rows = match tree.body {
         MountedBody::Host { host_funcs, .. } => host_funcs,
         _ => panic!("host rows"),
     };
-    let envelope_rows =
-        rut_driver::lower_rows_envelope(root_text, &mods, "envelope").expect("the envelope lowers");
-    assert!(
-        rut_driver::rows_agree(&tree_rows, &envelope_rows),
-        "one truth, two renderings:\ntree: {tree_rows:?}\nenvelope: {envelope_rows:?}"
-    );
-    let names: Vec<String> = envelope_rows
-        .iter()
-        .map(|r| r.full_name("myhost"))
-        .collect();
+    let names: Vec<String> = tree_rows.iter().map(|r| r.full_name("myhost")).collect();
     assert_eq!(
         names,
         vec![
@@ -268,6 +252,42 @@ fn a_host_tree_packs_the_rows_envelope_and_lowers_the_same() {
             "myhost::net::tls::handshake"
         ],
         "the nesting stamps the paths"
+    );
+    // END-TO-END: the real directory — root surface + `net/mod.d.rut`
+    // + `net/tls/mod.d.rut` — packs through the gate (the envelope
+    // lowers to the tree's own rows, or the pack refuses), and the
+    // packed tree mounts back to the SAME rows
+    let root = scratch("host-envelope");
+    let dir = root.join("myhost");
+    write(
+        &dir,
+        "rut.jsonc",
+        r#"{"name": "myhost", "type": "host", "entry": {"type": "mod.d.rut"}}"#,
+    );
+    write(&dir, "src/mod.d.rut", root_text);
+    write(&dir, "src/net/mod.d.rut", &mods["net"].text);
+    write(&dir, "src/net/tls/mod.d.rut", &mods["net/tls"].text);
+    let bytes = pack_bin(&dir, &empty()).expect("the host tree packs — the envelope agrees");
+    let loaded = rut_driver::Bundle::parse(&bytes)
+        .and_then(|b| b.walk())
+        .expect("the decl root mounts");
+    let packed_rows = match &loaded
+        .pkgs
+        .iter()
+        .find(|p| p.spec == "myhost")
+        .expect("the host pkg mounts")
+        .body
+    {
+        MountedBody::Host { host_funcs, .. } => host_funcs.clone(),
+        _ => panic!("host rows"),
+    };
+    assert_eq!(
+        packed_rows
+            .iter()
+            .map(|r| r.full_name("myhost"))
+            .collect::<Vec<_>>(),
+        names,
+        "the packed tree mounts back to the same rows"
     );
 }
 
@@ -324,7 +344,7 @@ fn a_v11_url_pin_refuses_at_the_mount_door() {
         "src/mod.rut",
         "pub fn tag() -> i64 { return 5; }\nentry fn main() -> i64 { return tag(); }\n",
     );
-    let fresh = pack_dir(&dep_dir).unwrap();
+    let fresh = pack_bin(&dep_dir, &empty()).unwrap();
     let dep_bytes = {
         let mut entries = rut_driver::bundle::parse_bundle(&fresh).unwrap();
         for (n, b) in entries.iter_mut() {
@@ -365,9 +385,7 @@ fn a_v11_url_pin_refuses_at_the_mount_door() {
         },
     }]);
     write(&root, "rut.lock", &rut_driver::render_lock(&lock));
-    let err = pack_fetched(&root, &PackOpts::default(), &urls)
-        .unwrap_err()
-        .to_string();
+    let err = pack_bin_fetched(&root, &urls).unwrap_err().to_string();
     assert!(err.contains("reads bundle format_version 13 only"), "{err}");
     assert!(err.contains("found 11"), "{err}");
 }

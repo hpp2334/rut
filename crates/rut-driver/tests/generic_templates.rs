@@ -20,6 +20,9 @@
 
 use std::path::PathBuf;
 
+mod common;
+use common::{empty, pack_bin, pack_opts};
+
 // ---- the parity law -------------------------------------------------
 
 /// A boot-arg consumer-spelled shape (`Vec<i64>`): the IR lane's
@@ -291,7 +294,7 @@ fn packed_std_bundles_carry_template_rows_in_surface_order() {
     // declared window and whose param rows spell `#<param>`
     let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     for name in ["json", "flow", "pouch", "nmapset"] {
-        let bytes = rut_native::pack_dir(&base.join("rut").join(name))
+        let bytes = pack_bin(&base.join("rut").join(name), &empty())
             .unwrap_or_else(|e| panic!("pack rut/{name}: {e}"));
         for pkg in rut_driver::Bundle::parse(&bytes)
             .and_then(|b| b.walk())
@@ -371,9 +374,8 @@ fn v21_binaries_refuse_with_the_standard_version_error() {
 fn strip_with_a_generic_surface_is_legal_and_still_serves_shapes() {
     let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let pouch_dir = base.join("rut/pouch");
-    let (bytes, _sidecar) =
-        rut_native::pack_dir_opts(&pouch_dir, &rut_driver::pack::PackOpts { strip: true })
-            .expect("the stripped pouch pack succeeds — the templates cover by construction");
+    let (bytes, _sidecar) = pack_opts(&pouch_dir, &empty(), true)
+        .expect("the stripped pouch pack succeeds — the templates cover by construction");
     // the stripped bundle carries NO source entries (a host group's
     // `.d.rut` declaration surface is the host envelope, not source)
     let parsed = rut_driver::bundle::parse_bundle(&bytes).expect("parse");
