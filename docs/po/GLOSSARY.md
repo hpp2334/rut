@@ -64,6 +64,8 @@ source text by design; a partially translated book is a valid book.
 | weak reference | 弱引用 | |
 | cycle | 循环引用 | the cycle collector → 循环收集器 |
 | string view | 字符串视图 | slicing → 切片 |
+| bytes window | 字节窗口 | `b.slice(from, to)` beside the `str` view → `str` 视图旁的字节窗口；octet bounds → 八位组边界；octet-exact → 按八位组精确；reads go through the window → 读取穿过窗口 |
+| materialize | 物化 | concatenation materializes → 拼接即物化；the materializing copy/op → 物化复制/物化操作；fresh owned join → 全新的拥有型拼接 |
 | literal level | 字面量级别 | the `#` count after `r`/`f` → `r`/`f` 之后的 `#` 个数；level 0 → 级别 0；multi-line literal → 多行字面量；`r#"..."#` / `f#"..."#` stay code |
 | standard library | 标准库 | |
 | playground | Playground | 专有名词，不译 |
@@ -241,3 +243,9 @@ context; after that, use the zh-CN rendering alone.
 | peel | 剥掉一层 | `?T → T` peels one `?` layer → `?T → T` 剥掉一层 `?`；the peel is never implicit → 解包从不隐式（只有显式断言） |
 | deref | 解引用 | dereference → 解引用（既有译法）；auto-deref → 自动解引用（旧法已废——现在只有显式断言 `e!`） |
 | guard | 守卫 | the `f != nil` guard → `f != nil` 守卫；the guard idiom → 守卫惯用法；no flow typing → 没有流类型化 |
+| reconnect / reconnection time | 重连 / 重连时间 | the pkg OWNS the connection → 包拥有连接；"Reconnect is the pkg's" → 重连是包的事；the delay is the last `retry:` seen → 延迟是最后一次见到的 `retry:` |
+| terminator | 终止符 | `\r\n` and lone `\r` are one terminator each → `\r\n` 与单独的 `\r` 各是一个终止符；undecided trailing CR → 未决的尾随 CR |
+| blank line | 空行 | dispatch happens only on a blank line → 只在空行上分派（dispatch → 分派，同既有行） |
+| pending frame | 悬挂帧 | a pending frame at stream end is never dispatched → 流末尾的悬挂帧绝不分派 |
+| observability readback | 可观测回读 | `last_event_id()`/`retry_hint()` stay code；surface for looking, not threading → 供查看，不供穿线 |
+| carried buffer | 携带的缓冲 | the spec's last event ID buffer → 规范的末次事件 ID 缓冲；an empty `id:` value CLEARS it → 空值清空它 |

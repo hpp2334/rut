@@ -1,7 +1,7 @@
 //! The `rut new` lane through the binary: the scaffold's three files
 //! (manifest + lock + root module), the refusals (clobber, illegal
 //! name), the born-formatted template, the pins against the committed
-//! `dist/std-v19` snapshot, and the offline end-to-end — the
+//! `dist/std-vNN` snapshot, and the offline end-to-end — the
 //! full-deps manifest mounts clean and the ink-only hello runs.
 //!
 //! The templates are real files (`../template/`), so every byte law
@@ -22,10 +22,10 @@ const MOD_RUT: &str = include_str!("../template/src/mod.rut");
 const MANIFEST_TEMPLATE: &str = include_str!("../template/rut.jsonc");
 const LOCK_TEMPLATE: &str = include_str!("../template/rut.lock");
 
-/// The nine dep keys the template declares — the swappable std set
+/// The ten dep keys the template declares — the swappable std set
 /// (no `core`, no `*_host`, no `bench_cross`).
-const STD_PKGS: [&str; 9] = [
-    "ink", "pouch", "flow", "nmapset", "json", "strbuild", "calc", "futures", "http",
+const STD_PKGS: [&str; 10] = [
+    "ink", "pouch", "flow", "nmapset", "json", "strbuild", "calc", "futures", "http", "sse",
 ];
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
@@ -74,8 +74,8 @@ fn scaffold_creates_the_manifest_and_root_module() {
     );
     assert_eq!(
         m.deps.len(),
-        9,
-        "exactly the nine — no core, no *_host, no bench_cross"
+        10,
+        "exactly the ten — no core, no *_host, no bench_cross"
     );
     for pkg in STD_PKGS {
         let dep = m
@@ -256,7 +256,7 @@ fn pins_match_the_frozen_std_snapshot() {
     // each pin against the committed artifact; no table duplication
     let lock_text = std::fs::read_to_string(dir.join("rut.lock")).unwrap();
     let lock = rut_driver::parse_lock(&lock_text).expect("the scaffolded rut.lock parses");
-    assert_eq!(lock.deps().len(), 9, "the lock pins exactly the nine");
+    assert_eq!(lock.deps().len(), 10, "the lock pins exactly the ten");
     // the live tag is DERIVED from the lock's own urls (the cut
     // advances it; nothing here spells a number)
     let tag = lock
@@ -356,7 +356,7 @@ impl BundleServer {
 
 #[test]
 fn scaffolded_project_runs_against_a_local_server() {
-    // the wire: the whole FROZEN snapshot — the nine the manifest
+    // the wire: the whole FROZEN snapshot — the ten the manifest
     // names, plus the host surfaces they can pull (bundles are closed,
     // but the server answers whatever the graph asks). The tag is
     // DERIVED from the scaffold's own lock (the cut advances it).

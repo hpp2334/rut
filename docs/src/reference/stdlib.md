@@ -56,9 +56,14 @@ builtin primitive str {
 builtin primitive bytes {
     fn len(self) -> i32;                     // octets
     fn decode(self) -> str;                  // UTF-8, lossy
-    fn clone(self) -> bytes;                 // the one copy escape hatch
+    fn clone(self) -> bytes;                 // a materializing copy —
+                                             // `concat` is the other one
+    fn slice(self, from: i32, to: i32) -> bytes; // O(1) view [from, to),
+                                             // OCTET bounds — the result is
+                                             // an ordinary `bytes` cell
 }
-// type-methods: bytes::zeroed(n) -> bytes, bytes::from(a: [u8]) -> bytes
+// type-methods: bytes::zeroed(n) -> bytes, bytes::from(a: [u8]) -> bytes,
+// bytes::concat(a: bytes, b: bytes) -> bytes (the fresh owned join)
 
 builtin primitive opaque {
     fn downcast<T>(o: Self) -> ?T;           // nil on mismatch; `x is T` probes
@@ -427,7 +432,7 @@ For the common accumulator shape no builder is needed at all:
 `out = f"{out}{t}"` appends in place, linear in the total output
 ([f-strings](literals-and-inference.md)).
 
-### `calc`'s company: `async` and `http`
+### `calc`'s company: `async`, `http`, and `sse`
 
 - `async_host` declares the engine rows (`__launch`, `__abort`,
   `__sleep`, `__sleep_yield`); `futures` restores the typed surface:
@@ -512,6 +517,45 @@ For the common accumulator shape no builder is needed at all:
     ~1 MiB queue stay until the read frame is cancelled or the
     session ends. Bounded, but not free: cancel what you stop
     reading.
+- `sse` is pure rut over the bytes pair — no host rows of its own —
+  with two deps: `http` (the client, for `EventSource`'s reconnects)
+  and `futures` (`sleep`, for the delay). It owns the WHATWG
+  `text/event-stream` processing model in one place: `\r\n` and lone
+  `\r` are one terminator each (a trailing `\r` at a chunk boundary
+  stays undecided until the next byte); one leading BOM stripped at
+  stream start (mid-stream BOMs are data); `:`-prefixed lines are
+  dropped; dispatch happens only on a blank line and only when at
+  least one `data:` line was seen (an empty `data:` value still
+  dispatches); `event` defaults to `"message"`; multi-`data` joins
+  with `\n`; an `id:` with a NUL is ignored and an empty value CLEARS
+  the carried buffer (no `Last-Event-ID` on the next reconnect);
+  `retry` parses only all-ASCII-digits and saturates at `u32`'s max;
+  unknown fields are ignored; a pending frame at stream end is never
+  dispatched. **Reconnect is the pkg's — `close()` is your one knob.**
+  `EventSource::follow(client, url)` + `.header(name, value)` chains,
+  `await src.next()` answers `?SseEvent`:
+
+  ```rut
+  let src = EventSource::follow(client, url)
+      .header("Accept", "text/event-stream");
+  while (true) {
+      let ev = await src.next();   // nil = closed, or the server said stop
+      if (ev == nil) { break; }
+      let e = ev!;
+      log.info(f"[{e.event}] {e.data}");
+  }
+  ```
+
+  The door laws: the reconnect delay is the last `retry:` seen, else
+  the 3000 ms default; a reconnect that answers a status other than
+  200 ENDS the source (a 204 is the server's stop), one that fails at
+  transport waits and retries; the re-sends carry `Last-Event-ID`
+  from the carried buffer (no header when nil); `close()` is
+  best-effort — a parked `next()` applies it at its next checkpoint.
+  `last_event_id()`/`retry_hint()` are observability readbacks of the
+  spec's buffer and reconnection time. For non-http byte sources,
+  `SseParser` is the sync engine — `feed(chunk)` / `next()` — the
+  same grammar, no connection.
 
 ## Offering
 
@@ -526,8 +570,9 @@ For the common accumulator shape no builder is needed at all:
 - The rut packages over host rows (`ink`, `strbuild`, `nmapset`,
   `futures`, `http`) pull their decl pkg along (`deps`) — the embedder
   pairs the mount with the bodies (`rut_std::logger::pkg()` et al),
-  exactly ink + `logger::pkg`. `json` and `flow` pull their own
-  wrapper-deps the same way; there is no special compilation lane —
+  exactly ink + `logger::pkg`. `json`, `flow`, and `sse` pull their
+  own wrapper-deps the same way (`sse` is pure rut — `http` +
+  `futures` are its deps); there is no special compilation lane —
   every module links ([the compiler pipeline](compiler.md)).
 - Generic exports link on their own: instantiation happens where the
   body lives, consumers request it, and `Vec<i64>` is one type

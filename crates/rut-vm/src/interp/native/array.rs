@@ -7,6 +7,10 @@ impl Vm {
         let cell = cell_of(self.reg(recv.unwrap()));
         let n = match &cell.data {
             crate::heap::CellData::Array { items, .. } => items.borrow().len() as i64,
+            // a window answers its own length (the view read-through:
+            // `w.len()` is the window's, not the parent's — the same
+            // law the scalar-field intercept serves Vec windows)
+            crate::heap::CellData::ArrView { len, .. } => *len as i64,
             _ => return Err(Trap::new(TrapKind::Invalid, "len on non-sequence")),
         };
         if let Some(d) = dst {

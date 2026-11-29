@@ -1,0 +1,20 @@
+{
+  // sse — the text/event-stream pkg over the bytes pair (the json
+  // pattern: PURE RUT, no host rows of its own, no embedder bindings).
+  // The grammar's one home, TWO public doors: SseParser (feed/next,
+  // sync — the engine) and EventSource (the follow door — the spec's
+  // reconnect semantics owned by the pkg; close() is the consumer's
+  // one knob). EventSource needs http (the client) and futures (the
+  // delay) — the deps ride the closure; the parser alone needs
+  // neither. The dep arrow is one-way (sse → http; http stays
+  // oblivious — the layer law holds).
+  "name": "sse",
+  "deps": {
+    "http": {
+      "path": "../http"
+    },
+    "futures": {
+      "path": "../futures"
+    }
+  }
+}

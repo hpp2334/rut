@@ -17,9 +17,11 @@ closures' captured cells — is a **heap cell handle**:
   sharing.
 
 There is no eager copy of any composite — bindings share by reference.
-**`bytes::clone()` is the one copy escape hatch**: a one-shot deep copy
-of a buffer's octets. Every other type shares on binding; a divergent
-value of any other type is unreachable — build a new one instead.
+**`bytes::clone()` and `bytes.concat()` are the two copy escape
+hatches**: one-shot deep copies of a buffer's octets (`concat` joins
+two into a fresh third). Every other type shares on binding; a
+divergent value of any other type is unreachable — build a new one
+instead.
 
 Recursive shapes (`next: ?Node`, trees, lists) are legal: composite
 fields and elements are pointer-sized handle slots, and the refcount

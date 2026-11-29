@@ -227,6 +227,11 @@ pub const WELL_KNOWN: &[&str] = &[
     // lane's swap). Appended at the END: interner ids are wire
     // vocabulary — append-only, never renumbered.
     "<err>", // ERR
+    // the bytes pair's fresh owned join: `bytes.concat(a, b)` — the
+    // second materializing op beside `clone`. Appended at the END
+    // (interner ids are wire vocabulary — append-only, never
+    // renumbered).
+    "concat", // CONCAT
 ];
 
 /// The well-known symbols — ids into [`WELL_KNOWN`], meaningful in every
@@ -287,8 +292,8 @@ pub const CHECKED_ADD: IdentId = IdentId(43);
 pub const CHECKED_SUB: IdentId = IdentId(44);
 pub const CHECKED_MUL: IdentId = IdentId(45);
 pub const NAN: IdentId = IdentId(46);
-// the one copy escape hatch — `bytes.clone()` (every other
-// binding shares its cell)
+// a copy escape hatch — `bytes.clone()` (`bytes.concat` is the
+// other; every other binding shares its cell)
 pub const CLONE: IdentId = IdentId(47);
 // the StackTrace surface: the opt-in
 // capture fn, the builtin class name, and its member contract —
@@ -353,6 +358,9 @@ pub const UNOPAQUE: IdentId = IdentId(83);
 // the poison type's row name (the boot row's label — never a surface
 // spelling; see the WELL_KNOWN tail)
 pub const ERR: IdentId = IdentId(84);
+// the bytes pair's fresh owned join — `bytes.concat(a, b)` (appended:
+// ids are wire vocabulary)
+pub const CONCAT: IdentId = IdentId(85);
 
 /// The text of a well-known id, if it is one — the bridge back to text at
 /// host-facing boundaries (e.g. mounting `core` into a `Session`).
@@ -483,6 +491,8 @@ mod tests {
             ("unopaque", UNOPAQUE),
             // the poison type's row name
             ("<err>", ERR),
+            // the bytes pair's fresh owned join
+            ("concat", CONCAT),
         ];
         for (text, id) in cases {
             assert_eq!(WELL_KNOWN.get(id.0 as usize), Some(text), "id {id:?}");

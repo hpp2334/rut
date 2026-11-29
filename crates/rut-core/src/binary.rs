@@ -3100,6 +3100,7 @@ fn nat(b: u8) -> Result<Nat, String> {
         14 => Nat::StrScan,
         15 => Nat::StrStartsWith,
         16 => Nat::StrFromCode,
+        17 => Nat::BytesConcat,
         _ => return Err("bad nat tag".into()),
     })
 }

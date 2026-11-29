@@ -654,8 +654,16 @@ impl CellVal {
         self.seq_bytes_copy().unwrap_or_default()
     }
     /// Content equality of two sequences (`bytes` compares by
-    /// content — it is a `u8` array). Element-wise, shallow.
+    /// content — it is a `u8` array). Element-wise, shallow. Windows
+    /// read through (the str view law's content-equality arm,
+    /// mirrored): a window side flattens onto its backing, so a
+    /// window equals an owned cell with the same octets.
     pub fn array_eq(&self, other: &CellVal) -> bool {
+        if matches!(&self.data, CellData::ArrView { .. })
+            || matches!(&other.data, CellData::ArrView { .. })
+        {
+            return self.window_eq(other);
+        }
         let (a, b) = match (&self.data, &other.data) {
             (CellData::Array { items: a, .. }, CellData::Array { items: b, .. }) => {
                 (a.borrow(), b.borrow())
@@ -681,6 +689,38 @@ impl CellVal {
             }
         }
     }
+    /// The window side of content equality: each side flattens to
+    /// (backing items, offset, length), then element `i` compares
+    /// through the bounds-checked accessors — packed stores widen to
+    /// slots, the same shallow compare the owned path's slot arm runs.
+    fn window_eq(&self, other: &CellVal) -> bool {
+        let (a, b) = match (Self::seq_parts(self), Self::seq_parts(other)) {
+            (Some(a), Some(b)) => (a, b),
+            _ => return false,
+        };
+        a.2 == b.2
+            && (0..a.2 as usize).all(|i| {
+                let x = a.0.borrow().get(a.1 as usize + i);
+                let y = b.0.borrow().get(b.1 as usize + i);
+                match (x, y) {
+                    (Some(x), Some(y)) => Slot::same_ref(x, y),
+                    _ => false,
+                }
+            })
+    }
+    /// A sequence side flattened for a read: the backing items, the
+    /// element offset, and the length. A window's parent is always the
+    /// root backing array (the minting law flattens view-of-view).
+    fn seq_parts(cell: &CellVal) -> Option<(&std::cell::RefCell<ArrData>, u32, u32)> {
+        match &cell.data {
+            CellData::Array { items, .. } => Some((items, 0, items.borrow().len() as u32)),
+            CellData::ArrView { parent, off, len } => match &cell_of(*parent).data {
+                CellData::Array { items, .. } => Some((items, *off, *len)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
     /// Option/Result payload: (tag 0=some/ok 1=none/err, payload)
     pub fn as_enum_member(&self) -> Option<u32> {
         match &self.data {
@@ -702,6 +742,8 @@ impl CellVal {
     }
     /// Copy a `Vec<u8>`/`Array<u8>` cell's packed payload to a flat byte
     /// vector (the `bytes` conversion path); avoids widening through `Slot`.
+    /// A window copies its own octets out of the parent's block (offset
+    /// ..offset+len) — the read-through the clone/concat/host lane rides.
     pub fn seq_bytes_copy(&self) -> Option<Vec<u8>> {
         match &self.data {
             CellData::Array { items, .. } => {
@@ -712,6 +754,29 @@ impl CellVal {
                     },
                     _ => (0..b.len())
                         .map(|i| b.get(i).map(|s| unsafe { s.i } as u8).unwrap_or(0))
+                        .collect(),
+                })
+            }
+            CellData::ArrView { parent, off, len } => {
+                let p = cell_of(*parent);
+                let CellData::Array { items, .. } = &p.data else {
+                    return None;
+                };
+                let b = items.borrow();
+                Some(match b.kind {
+                    // the window bounds were validated against the
+                    // parent's live length at slice time, so off+len
+                    // never runs past the block (blocks never move)
+                    ArrKind::U8 => unsafe {
+                        std::slice::from_raw_parts(b.block.add(*off as usize), *len as usize)
+                            .to_vec()
+                    },
+                    _ => (0..*len as usize)
+                        .map(|i| {
+                            b.get(*off as usize + i)
+                                .map(|s| unsafe { s.i } as u8)
+                                .unwrap_or(0)
+                        })
                         .collect(),
                 })
             }
@@ -731,6 +796,21 @@ impl CellVal {
                 // SAFETY: the block lives as long as the cell (the same
                 // contract boundary's `&[u8]` crossing runs on)
                 unsafe { std::slice::from_raw_parts(d.block, d.len as usize) }
+            }
+            CellData::ArrView { parent, off, len } => {
+                let p = cell_of(*parent);
+                match &p.data {
+                    CellData::Array { items, .. } if items.borrow().kind == ArrKind::U8 => {
+                        let d = items.borrow();
+                        // SAFETY: the block lives as long as the cell —
+                        // the view retains the parent, and the window
+                        // bounds were validated at slice time
+                        unsafe {
+                            std::slice::from_raw_parts(d.block.add(*off as usize), *len as usize)
+                        }
+                    }
+                    _ => &[],
+                }
             }
             _ => &[],
         }

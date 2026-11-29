@@ -120,12 +120,20 @@ prelude builtin primitive str {
 prelude builtin primitive bytes {
     fn len(self) -> i32;            // octets
     fn decode(self) -> str;         // UTF-8 (lossy)
-    fn clone(self) -> bytes;        // a one-shot buffer copy — the ONLY
-                                    // copy escape hatch:
-                                    // every binding shares its cell,
-                                    // this member mints a fresh one
+    fn clone(self) -> bytes;        // a materializing copy — every
+                                    // binding shares its cell, this
+                                    // member mints a fresh one
+                                    // (`concat` is the other one)
+    fn slice(self, from: i32, to: i32) -> bytes;  // O(1) view [from, to) —
+                                    // OCTET bounds (bytes is octet-exact
+                                    // where `str` is codepoint-exact);
+                                    // bounds violations trap; the result
+                                    // is an ordinary `bytes` cell, every
+                                    // read goes through the view
 }
-// type-methods: bytes::zeroed(n) -> bytes, bytes::from(a: [u8]) -> bytes
+// type-methods: bytes::zeroed(n) -> bytes, bytes::from(a: [u8]) -> bytes,
+// bytes::concat(a: bytes, b: bytes) -> bytes (the fresh owned join —
+// concatenation materializes, both operands' window bytes copy out)
 // NOTE: `Option`/`Result`/`own` were removed in v1.1 — absence is
 // `nil` on a `?T` or a `(T, err)` tuple; a use site diagnoses
 // through the ordinary unknown-name ladder.

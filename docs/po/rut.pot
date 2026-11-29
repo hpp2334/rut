@@ -1288,7 +1288,7 @@ msgstr ""
 
 #: src/tutorial/values-and-variables.md:19 src/reference/primitive-types.md:13
 #: src/reference/literals-and-inference.md:210
-#: src/reference/rc-dispose-identity.md:124
+#: src/reference/rc-dispose-identity.md:126
 #: src/reference/by-reference-and-nullable.md:135
 #: src/reference/value-boundary.md:36 src/reference/value-boundary.md:37
 #: src/reference/templates.md:19
@@ -1304,7 +1304,7 @@ msgid "binary"
 msgstr ""
 
 #: src/tutorial/values-and-variables.md:20 src/examples/playground-corpus.md:55
-#: src/reference/primitive-types.md:14 src/reference/rc-dispose-identity.md:125
+#: src/reference/primitive-types.md:14 src/reference/rc-dispose-identity.md:127
 #: src/reference/by-reference-and-nullable.md:136
 #: src/reference/value-boundary.md:38 src/reference/value-boundary.md:39
 msgid "`bytes`"
@@ -1637,7 +1637,7 @@ msgid "Operands"
 msgstr ""
 
 #: src/tutorial/values-and-variables.md:268
-#: src/reference/rc-dispose-identity.md:121
+#: src/reference/rc-dispose-identity.md:123
 #: src/reference/by-reference-and-nullable.md:132
 msgid "`==` means"
 msgstr ""
@@ -1668,27 +1668,27 @@ msgstr ""
 
 #: src/tutorial/values-and-variables.md:274
 msgid ""
-"The one copy escape hatch is `bytes::clone()` — a fresh buffer with the same "
-"octets. There is no generic copy for any other type; if you need a divergent "
-"value, build a new one."
+"The copy escape hatches are `bytes::clone()` and `bytes.concat()` — fresh "
+"buffers with the same (or joined) octets. There is no generic copy for any "
+"other type; if you need a divergent value, build a new one."
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:278
+#: src/tutorial/values-and-variables.md:279
 msgid ""
 "Absence is `nil` on a nullable `?T` — a nullable peels only through the "
 "postfix assert `e!` — see [errors and optionality](errors.md)."
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:282
+#: src/tutorial/values-and-variables.md:283
 #: src/reference/literals-and-inference.md:97
 msgid "Tuples"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:284
+#: src/tutorial/values-and-variables.md:285
 msgid "Records `(A, B)` are first-class values with numeric fields:"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:286
+#: src/tutorial/values-and-variables.md:287
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -1706,13 +1706,13 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:305
+#: src/tutorial/values-and-variables.md:306
 msgid ""
 "The pair is also rut's standard error channel — the next chapters use it "
 "constantly."
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:308 src/tutorial/control-flow.md:400
+#: src/tutorial/values-and-variables.md:309 src/tutorial/control-flow.md:400
 #: src/tutorial/functions.md:242 src/tutorial/types.md:287
 #: src/tutorial/interfaces.md:400 src/tutorial/errors.md:238
 #: src/tutorial/modules.md:300 src/tutorial/async.md:206
@@ -1720,13 +1720,13 @@ msgstr ""
 msgid "Put it together"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:310
+#: src/tutorial/values-and-variables.md:311
 msgid ""
 "Put this in a module directory and run it: `literals/rut.jsonc` names the "
 "two packages the program uses, and the program is `literals/src/mod.rut`:"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:314
+#: src/tutorial/values-and-variables.md:315
 msgid ""
 "```jsonc\n"
 "// literals/rut.jsonc\n"
@@ -1744,13 +1744,13 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:327
+#: src/tutorial/values-and-variables.md:328
 msgid ""
 "Save the program as `literals/src/mod.rut`, then `rut install literals` "
 "(fetches the two url deps and writes `rut.lock`) and `rut run literals`:"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:331
+#: src/tutorial/values-and-variables.md:332
 msgid ""
 "```rut\n"
 "use pouch::{ Vec };\n"
@@ -1793,7 +1793,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:371
+#: src/tutorial/values-and-variables.md:372
 msgid "Next: [control flow and `when`](control-flow.md)."
 msgstr ""
 
@@ -4797,7 +4797,7 @@ msgid ""
 "    let log = Logger(\"bytes\");\n"
 "    let b = \"rut runs\".encode();\n"
 "    log.info(f\"len={b.len()} decode={b.decode()}\");\n"
-"    let copy = b.clone();     // the ONLY copy escape hatch\n"
+"    let copy = b.clone();     // a copy escape hatch (concat is the other)\n"
 "    let z = bytes::zeroed(4);\n"
 "    let from = bytes::from([1, 2, 3]);\n"
 "    log.info(f\"same={copy == b} zeroed={z.len()} from={from.len()}\");\n"
@@ -4929,7 +4929,7 @@ msgid ""
 "/ `HashSet()` are the designated `new`; `with_capacity(n)` stays named."
 msgstr ""
 
-#: src/tutorial/stdlib.md:209 src/reference/stdlib.md:185
+#: src/tutorial/stdlib.md:209 src/reference/stdlib.md:190
 msgid "`flow` — the push pipeline"
 msgstr ""
 
@@ -6924,7 +6924,7 @@ msgid ""
 "`upgrade()` sees `nil`, deterministically."
 msgstr ""
 
-#: src/core-concepts/memory.md:110 src/reference/rc-dispose-identity.md:87
+#: src/core-concepts/memory.md:110 src/reference/rc-dispose-identity.md:89
 msgid "Weak references"
 msgstr ""
 
@@ -11248,7 +11248,7 @@ msgstr ""
 msgid "form"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:349 src/reference/stdlib.md:86
+#: src/reference/modules-and-visibility.md:349 src/reference/stdlib.md:91
 #: src/reference/typed-bytecode.md:114
 msgid "spelling"
 msgstr ""
@@ -11499,7 +11499,7 @@ msgstr ""
 msgid "seq"
 msgstr ""
 
-#: src/reference/primitive-types.md:15 src/reference/stdlib.md:353
+#: src/reference/primitive-types.md:15 src/reference/stdlib.md:358
 msgid "`Vec<T>`"
 msgstr ""
 
@@ -11509,7 +11509,7 @@ msgid ""
 "generic types](builtin-generic-types.md))"
 msgstr ""
 
-#: src/reference/primitive-types.md:16 src/reference/stdlib.md:352
+#: src/reference/primitive-types.md:16 src/reference/stdlib.md:357
 msgid "`[T]`"
 msgstr ""
 
@@ -11523,7 +11523,7 @@ msgstr ""
 
 #: src/reference/primitive-types.md:17
 #: src/reference/builtin-generic-types.md:56
-#: src/reference/by-reference-and-nullable.md:66 src/reference/stdlib.md:351
+#: src/reference/by-reference-and-nullable.md:66 src/reference/stdlib.md:356
 msgid "`?T`"
 msgstr ""
 
@@ -11612,16 +11612,29 @@ msgid ""
 "`str` members: `len()`, `code()`, `code_at(i)`, `encode() -> bytes`, "
 "`slice(from, to) -> str`, `starts_with(from, head) -> bool`, `scan(from, "
 "set) -> i64`. `bytes` members: `len()`, `decode() -> str` (UTF-8, lossy), "
-"`clone() -> bytes`; type-methods `bytes::zeroed(n) -> bytes` and "
-"`bytes::from(a: [u8]) -> bytes`. `str::encode()` and `bytes::decode()` "
-"convert between text and octets."
+"`clone() -> bytes`, `slice(from, to) -> bytes`; type-methods "
+"`bytes::zeroed(n) -> bytes`, `bytes::from(a: [u8]) -> bytes`, and "
+"`bytes::concat(a: bytes, b: bytes) -> bytes`. `str::encode()` and "
+"`bytes::decode()` convert between text and octets."
 msgstr ""
 
-#: src/reference/primitive-types.md:47
+#: src/reference/primitive-types.md:48
+msgid ""
+"`bytes` indexes and iterates like a sequence: `b[i]` is the octet (`u8`) and "
+"`for (x of b)` walks the octets. `b.slice(from, to)` mints an **O(1) "
+"window** — an ordinary `bytes` cell whose bounds are **octet bounds** "
+"(`bytes` is octet-exact where `str.slice` is codepoint-exact); a bounds "
+"violation traps, and every read goes through the window (`b[i]`, `len()`, "
+"`decode()`, iteration, `==`), exactly as the `str` view does — see [String "
+"views](string-views.md). `bytes::concat(a, b)` is the fresh owned join: "
+"concatenation materializes, both operands' window bytes copy out."
+msgstr ""
+
+#: src/reference/primitive-types.md:59
 msgid "One regime: primitives by value, everything else shared"
 msgstr ""
 
-#: src/reference/primitive-types.md:49
+#: src/reference/primitive-types.md:61
 msgid ""
 "Primitives (`u8..u64`, `i8..i64`, `f32`/`f64`, `bool`) and `fn` values copy "
 "on assignment, passing, and return — plain slot moves. **Every other type is "
@@ -11632,108 +11645,110 @@ msgid ""
 "visibility](modules-and-visibility.md)), never by the sharing."
 msgstr ""
 
-#: src/reference/primitive-types.md:58
+#: src/reference/primitive-types.md:70
 msgid ""
-"There is no eager copy: **`bytes::clone()` is the one copy escape hatch**. "
-"There is no `&`/`*` syntax anywhere. `==` on cells is **identity** (the raw "
-"slot compare); `str`/`bytes` compare by content — the full table is in [Rc, "
-"dispose, and identity](rc-dispose-identity.md)."
+"There is no eager copy: the two materializing ops are **`bytes::clone()`** "
+"(a one-shot buffer copy) and **`bytes::concat(a, b)`** (the fresh owned "
+"join) — both explicit, both by design. There is no `&`/`*` syntax anywhere. "
+"`==` on cells is **identity** (the raw slot compare); `str`/`bytes` compare "
+"by content — the full table is in [Rc, dispose, and "
+"identity](rc-dispose-identity.md)."
 msgstr ""
 
-#: src/reference/primitive-types.md:64
+#: src/reference/primitive-types.md:78
 msgid ""
 "No `box<T>`, no loans: a loan needs an exclusivity proof, and rut has no "
 "borrow checker. The construct is rejected, not deferred. The only borrows "
 "anywhere are host-side, call-scoped ones at the embedding boundary."
 msgstr ""
 
-#: src/reference/primitive-types.md:69
+#: src/reference/primitive-types.md:83
 msgid "Tuples and the answer channel"
 msgstr ""
 
-#: src/reference/primitive-types.md:71
+#: src/reference/primitive-types.md:85
 msgid ""
 "Tuples are first-class values: type `(A, B)`, value `(a, b)`, numeric field "
 "access `.0`, `.1`, .., destructuring:"
 msgstr ""
 
-#: src/reference/primitive-types.md:79
+#: src/reference/primitive-types.md:93
 msgid ""
 "**`(?T, err)` — concretely `(value, ok)` / `(T, str)` — is the answer "
 "channel** for results and errors. The convention is law:"
 msgstr ""
 
-#: src/reference/primitive-types.md:82
+#: src/reference/primitive-types.md:96
 msgid "empty err + a value = **success**"
 msgstr ""
 
-#: src/reference/primitive-types.md:83
+#: src/reference/primitive-types.md:97
 msgid "empty err + `nil` = **\"not found\"** (a legitimately absent value)"
 msgstr ""
 
-#: src/reference/primitive-types.md:84
+#: src/reference/primitive-types.md:98
 msgid "non-empty err = **failed**"
 msgstr ""
 
-#: src/reference/primitive-types.md:86
+#: src/reference/primitive-types.md:100
 msgid ""
 "`checked_add`/`checked_sub`/`checked_mul` return `(value, ok)` — `false` "
 "exactly on overflow, `value` the wrapped bits either way."
 msgstr ""
 
-#: src/reference/primitive-types.md:89
+#: src/reference/primitive-types.md:103
 msgid "Integer semantics"
 msgstr ""
 
-#: src/reference/primitive-types.md:91
+#: src/reference/primitive-types.md:105
 msgid ""
 "Overflow in `+ - * <<` **traps** in debug and release. Wrapping escapes are "
 "compiler-lowered methods, ambient on every integer primitive (no `use`):"
 msgstr ""
 
-#: src/reference/primitive-types.md:95
+#: src/reference/primitive-types.md:109
 msgid "Family"
 msgstr ""
 
-#: src/reference/primitive-types.md:95
+#: src/reference/primitive-types.md:109
 msgid "Members"
 msgstr ""
 
-#: src/reference/primitive-types.md:97
+#: src/reference/primitive-types.md:111
 msgid "wrapping (two's complement)"
 msgstr ""
 
-#: src/reference/primitive-types.md:97
+#: src/reference/primitive-types.md:111
 msgid "`wrapping_add` `wrapping_sub` `wrapping_mul` `wrapping_shl`"
 msgstr ""
 
-#: src/reference/primitive-types.md:98
+#: src/reference/primitive-types.md:112
 msgid "saturating"
 msgstr ""
 
-#: src/reference/primitive-types.md:98
+#: src/reference/primitive-types.md:112
 msgid "`saturating_add` `saturating_sub` `saturating_mul`"
 msgstr ""
 
-#: src/reference/primitive-types.md:99
+#: src/reference/primitive-types.md:113
 msgid "checked (`(T, bool)`)"
 msgstr ""
 
-#: src/reference/primitive-types.md:99
+#: src/reference/primitive-types.md:113
 msgid "`checked_add` `checked_sub` `checked_mul`"
 msgstr ""
 
-#: src/reference/primitive-types.md:101
+#: src/reference/primitive-types.md:115
 msgid "Division by zero traps; `int / int` is integer division."
 msgstr ""
 
-#: src/reference/primitive-types.md:102
+#: src/reference/primitive-types.md:116
 msgid ""
 "**Mixed-width arithmetic is an error** — both operands must have equal "
 "width; convert first with `as`."
 msgstr ""
 
-#: src/reference/primitive-types.md:104
+#: src/reference/primitive-types.md:118
 msgid ""
 "Conversions are the numeric cast `expr as T`, truncating like C/Rust — see "
 "[Literals and inference](literals-and-inference.md). There are no implicit "
@@ -11999,7 +12014,7 @@ msgstr ""
 msgid "element access; out-of-bounds traps"
 msgstr ""
 
-#: src/reference/builtin-generic-types.md:103 src/reference/stdlib.md:412
+#: src/reference/builtin-generic-types.md:103 src/reference/stdlib.md:417
 msgid "`len() -> i32`"
 msgstr ""
 
@@ -12015,7 +12030,7 @@ msgstr ""
 msgid "iteration; `x` is the shared element"
 msgstr ""
 
-#: src/reference/builtin-generic-types.md:105 src/reference/stdlib.md:180
+#: src/reference/builtin-generic-types.md:105 src/reference/stdlib.md:185
 msgid "`slice(from, to) -> ?Vec<T>`"
 msgstr ""
 
@@ -13601,8 +13616,8 @@ msgstr ""
 msgid "marker"
 msgstr ""
 
-#: src/reference/classes.md:102 src/reference/stdlib.md:122
-#: src/reference/stdlib.md:225
+#: src/reference/classes.md:102 src/reference/stdlib.md:127
+#: src/reference/stdlib.md:230
 msgid "surface"
 msgstr ""
 
@@ -13618,7 +13633,7 @@ msgstr ""
 msgid "body compiled"
 msgstr ""
 
-#: src/reference/classes.md:104 src/reference/stdlib.md:89
+#: src/reference/classes.md:104 src/reference/stdlib.md:94
 msgid "`[disposal]`"
 msgstr ""
 
@@ -13638,7 +13653,7 @@ msgstr ""
 msgid "eagerly queued at death ([the Rc heap](rc-heap.md))"
 msgstr ""
 
-#: src/reference/classes.md:105 src/reference/stdlib.md:88
+#: src/reference/classes.md:105 src/reference/stdlib.md:93
 msgid "`[iterable]`"
 msgstr ""
 
@@ -13658,7 +13673,7 @@ msgstr ""
 msgid "fused into the loop ([interfaces](interfaces.md))"
 msgstr ""
 
-#: src/reference/classes.md:106 src/reference/stdlib.md:90
+#: src/reference/classes.md:106 src/reference/stdlib.md:95
 msgid "`[constructor]`"
 msgstr ""
 
@@ -13986,12 +14001,13 @@ msgstr ""
 #: src/reference/rc-dispose-identity.md:19
 msgid ""
 "There is no eager copy of any composite — bindings share by reference. "
-"**`bytes::clone()` is the one copy escape hatch**: a one-shot deep copy of a "
-"buffer's octets. Every other type shares on binding; a divergent value of "
-"any other type is unreachable — build a new one instead."
+"**`bytes::clone()` and `bytes.concat()` are the two copy escape hatches**: "
+"one-shot deep copies of a buffer's octets (`concat` joins two into a fresh "
+"third). Every other type shares on binding; a divergent value of any other "
+"type is unreachable — build a new one instead."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:24
+#: src/reference/rc-dispose-identity.md:26
 msgid ""
 "Recursive shapes (`next: ?Node`, trees, lists) are legal: composite fields "
 "and elements are pointer-sized handle slots, and the refcount walk sees "
@@ -13999,18 +14015,18 @@ msgid ""
 "layout](reified-types.md))."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:29
+#: src/reference/rc-dispose-identity.md:31
 msgid "Disposal — the cell-death contract (the `[disposal]` marker)"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:31
+#: src/reference/rc-dispose-identity.md:33
 msgid ""
 "Destructors are implemented, not attached. A type opts in with one "
 "`[disposal]`\\-marked member on its inherent impl (the name is free — the "
 "bracket designates):"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:35
+#: src/reference/rc-dispose-identity.md:37
 msgid ""
 "```rut\n"
 "use core::{ DisposalContext };\n"
@@ -14032,7 +14048,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:54
+#: src/reference/rc-dispose-identity.md:56
 msgid ""
 "```text\n"
 "main is done\n"
@@ -14040,7 +14056,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:59
+#: src/reference/rc-dispose-identity.md:61
 msgid ""
 "A `[disposal]` member runs when the cell's refcount reaches **zero** — "
 "deterministic destruction, not a collector callback. The dying value arrives "
@@ -14049,14 +14065,14 @@ msgid ""
 "member per class)."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:64
+#: src/reference/rc-dispose-identity.md:66
 msgid ""
 "`cx: DisposalContext` is **engine-minted**, one per call. It is empty today "
 "— the parameter exists so the context can grow additively without ever "
 "touching the marker's signature."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:67
+#: src/reference/rc-dispose-identity.md:69
 msgid ""
 "`DisposalContext` is the **import-gated** builtin class: `use core::{ "
 "DisposalContext };` brings it in ([core and the swappable "
@@ -14066,39 +14082,39 @@ msgid ""
 "import for the bracket word itself."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:74
+#: src/reference/rc-dispose-identity.md:76
 msgid ""
 "One marked member per class, by the marker's own law — there is no per-value "
 "attach and nothing to attach twice."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:76
+#: src/reference/rc-dispose-identity.md:78
 msgid ""
 "The body runs at a call boundary, not re-entrantly inside the release; the "
 "full sequence — weak boxes nulled first, then `dispose`, then the recursive "
 "field walk — is [the Rc heap](rc-heap.md)'s destruction order."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:80
+#: src/reference/rc-dispose-identity.md:82
 msgid ""
 "The host side of the same law: a host payload's finalizer runs at cell "
 "death, before the payload's own Rust `Drop`."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:83
+#: src/reference/rc-dispose-identity.md:85
 msgid ""
 "Because every shared value now has a single knowable death — its refcount "
 "reaching zero — a struct can carry its own destructor: no wrapper class and "
 "no mint-site bookkeeping, just the impl."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:89
+#: src/reference/rc-dispose-identity.md:91
 msgid ""
 "`Weak<T>` (see [Builtin generic types](builtin-generic-types.md)) demotes "
 "any handle to a non-keeping reference:"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:92
+#: src/reference/rc-dispose-identity.md:94
 msgid ""
 "```rut\n"
 "use core::{ Weak };\n"
@@ -14116,7 +14132,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:111
+#: src/reference/rc-dispose-identity.md:113
 msgid ""
 "The referent's death nulls every weak box before any user code runs. A weak "
 "edge closes no cycle: strong cycles (two records holding each other, a "
@@ -14124,74 +14140,74 @@ msgid ""
 "memory law is the program's; break cycles with `Weak`."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:116
+#: src/reference/rc-dispose-identity.md:118
 msgid "Identity — `==`"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:118
+#: src/reference/rc-dispose-identity.md:120
 msgid ""
 "`a == b` is a builtin operator: no dispatch, no opting in, no element-wise "
 "story. `a != b` is its negation."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:121
+#: src/reference/rc-dispose-identity.md:123
 #: src/reference/by-reference-and-nullable.md:132
 msgid "Operand type"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:121
+#: src/reference/rc-dispose-identity.md:123
 #: src/reference/by-reference-and-nullable.md:132
 msgid "Lowering"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:123
+#: src/reference/rc-dispose-identity.md:125
 #: src/reference/by-reference-and-nullable.md:134
 msgid "numeric / `bool` primitives"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:123
+#: src/reference/rc-dispose-identity.md:125
 #: src/reference/by-reference-and-nullable.md:134
 msgid "value"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:123
+#: src/reference/rc-dispose-identity.md:125
 msgid "compare, IEEE 754 for floats (`NaN != NaN`, `-0.0 == 0.0`)"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:124
+#: src/reference/rc-dispose-identity.md:126
 #: src/reference/by-reference-and-nullable.md:135
 msgid "content (codepoints)"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:124
-#: src/reference/rc-dispose-identity.md:125
+#: src/reference/rc-dispose-identity.md:126
+#: src/reference/rc-dispose-identity.md:127
 #: src/reference/by-reference-and-nullable.md:135
 #: src/reference/by-reference-and-nullable.md:136
 msgid "content compare"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:125
+#: src/reference/rc-dispose-identity.md:127
 #: src/reference/by-reference-and-nullable.md:136
 msgid "content (octets)"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:126
+#: src/reference/rc-dispose-identity.md:128
 msgid ""
 "everything else — records, arrays, `Vec`, enums, closures, interface "
 "objects, `opaque`, `?T`"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:126
+#: src/reference/rc-dispose-identity.md:128
 #: src/reference/by-reference-and-nullable.md:137
 msgid "**cell identity**"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:126
+#: src/reference/rc-dispose-identity.md:128
 #: src/reference/by-reference-and-nullable.md:137
 msgid "the raw slot compare"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:128
+#: src/reference/rc-dispose-identity.md:130
 msgid ""
 "Identity is the only `==` sharing can defend: with aliasing everywhere, "
 "structural equality of two independently built cells is ambiguous, and "
@@ -14199,33 +14215,33 @@ msgid ""
 "cells."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:132
+#: src/reference/rc-dispose-identity.md:134
 msgid ""
 "Enum members are immortal singletons, so `Flavor::Sour == Flavor::Sour` is "
 "`true` — the one place identity quietly behaves as value."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:134
+#: src/reference/rc-dispose-identity.md:136
 msgid ""
 "`?T == ?T` is slot identity: two `nil`s are equal, a null and a box are not; "
 "`p == nil` compares against the null slot — the payload reads only through "
 "the assert (`p!`)."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:137
+#: src/reference/rc-dispose-identity.md:139
 msgid ""
 "An **identity-compare lint** flags `==` between two obviously fresh "
 "composites (`Vec::from([..]) == Vec::from([..])`): \"always false — compare "
 "fields\". Asserting distinctness is legitimate and suppressible."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:141
+#: src/reference/rc-dispose-identity.md:143
 msgid ""
 "Field-wise comparison is a library interface contract (`hash` + `eq` spelled "
 "per type) — the mechanism value-keyed maps ride. It is not connected to `==`."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:144
+#: src/reference/rc-dispose-identity.md:146
 msgid ""
 "`when` literal patterns are unaffected: arms match compile-time values, "
 "never runtime `==`."
@@ -15836,8 +15852,10 @@ msgstr ""
 msgid ""
 "The asymmetry is deliberate: `str`/`bytes` are immutable, so their views "
 "carry no mutability law — purely an optimization plus a nicer parsing "
-"surface. Array windows change what writes mean, which is why they surface as "
-"an explicit `?Vec<T>` value while the string view is invisible."
+"surface (`b.slice(from, to)` is the bytes window beside the `str` view: "
+"O(1), octet bounds, reads through, an ordinary `bytes` cell). Array windows "
+"change what writes mean, which is why they surface as an explicit `?Vec<T>` "
+"value while the string view is invisible."
 msgstr ""
 
 #: src/reference/type-aliases.md:3
@@ -16279,19 +16297,19 @@ msgid ""
 msgstr ""
 
 #: src/reference/by-reference-and-nullable.md:146
-#: src/reference/typed-bytecode.md:121
-msgid "`bytes::clone()` — the one copy escape hatch"
+msgid "`bytes::clone()` — a copy escape hatch"
 msgstr ""
 
 #: src/reference/by-reference-and-nullable.md:148
 msgid ""
 "`b.clone() -> bytes` mints a fresh buffer with `b`'s octets — a one-shot "
-"deep copy, the **only copy syntax in the language**. `bytes::from(a)` also "
-"deep-copies. Every other type shares on binding, and a divergent value of "
-"any other type is unreachable — build a new one instead."
+"deep copy. `bytes.concat(a, b)` is the second materializing op (by design, "
+"disclosed): the fresh owned join, both operands' window bytes copying out. "
+"`bytes::from(a)` also deep-copies. Every other type shares on binding, and a "
+"divergent value of any other type is unreachable — build a new one instead."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:153
+#: src/reference/by-reference-and-nullable.md:155
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -16306,11 +16324,11 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:169
+#: src/reference/by-reference-and-nullable.md:171
 msgid "Containers under sharing"
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:171
+#: src/reference/by-reference-and-nullable.md:173
 msgid ""
 "`Vec<T>` backs on `buf: [?T]` — `[nil; cap]` is the generic zero (`nil` is "
 "the slot's zero); `push` takes the `T → ?T`\\-boxed handle; loads yield the "
@@ -16318,32 +16336,32 @@ msgid ""
 "types](builtin-generic-types.md)."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:175
+#: src/reference/by-reference-and-nullable.md:177
 msgid ""
 "Keyed collections: `get(k) -> ?V` — `nil` = absent, a hit answers the "
 "**stored cell** (the aliasing law: two gets of one key name one cell until a "
 "replace re-stores)."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:178
+#: src/reference/by-reference-and-nullable.md:180
 msgid ""
 "Array windows (`v.slice(a, b) -> ?Vec<T>`) are the shared cell: writes "
 "through the window hit the parent (see [String slicing and "
 "views](string-views.md))."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:181
+#: src/reference/by-reference-and-nullable.md:183
 msgid ""
 "Erasure rides the same laws: `opaque(v)` aliases the payload's cell, and "
 "`opaque::downcast<T>(o)`'s match is the box's own inner cell (see [opaque — "
 "erasure and downcast](opaque.md))."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:185
+#: src/reference/by-reference-and-nullable.md:187
 msgid "The answer channel"
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:187
+#: src/reference/by-reference-and-nullable.md:189
 msgid ""
 "**`(?T, err)` — concretely `(value, ok)` / `(T, str)` — is THE answer "
 "channel.** The convention is law: empty err + a value = success; empty err + "
@@ -16750,7 +16768,7 @@ msgid ""
 "back-pointers) as well as through collections."
 msgstr ""
 
-#: src/reference/weak-refs.md:24 src/reference/stdlib.md:78
+#: src/reference/weak-refs.md:24 src/reference/stdlib.md:83
 msgid "`Weak<T>`"
 msgstr ""
 
@@ -20036,7 +20054,7 @@ msgstr ""
 msgid "`bench_cross::pkg()`"
 msgstr ""
 
-#: src/reference/embedding.md:540 src/reference/stdlib.md:135
+#: src/reference/embedding.md:540 src/reference/stdlib.md:140
 msgid "the crossing-tax benchmark rows"
 msgstr ""
 
@@ -21017,7 +21035,7 @@ msgstr ""
 msgid "allowed"
 msgstr ""
 
-#: src/reference/host-fns.md:155 src/reference/stdlib.md:86
+#: src/reference/host-fns.md:155 src/reference/stdlib.md:91
 #: src/reference/compiler.md:25 src/reference/typed-bytecode.md:74
 msgid "notes"
 msgstr ""
@@ -21268,8 +21286,8 @@ msgid "emitted row"
 msgstr ""
 
 #: src/reference/host-fns.md:309 src/reference/stdlib.md:36
-#: src/reference/stdlib.md:174 src/reference/stdlib.md:225
-#: src/reference/stdlib.md:406 src/reference/typed-bytecode.md:101
+#: src/reference/stdlib.md:179 src/reference/stdlib.md:230
+#: src/reference/stdlib.md:411 src/reference/typed-bytecode.md:101
 #: src/reference/project-structure.md:59 src/reference/cli.md:400
 #: src/reference/glossary.md:9
 msgid "meaning"
@@ -21376,7 +21394,7 @@ msgid ""
 "above. The contract and the embedder-side doors are in [embedding and native "
 "modules](embedding.md#the-std-http-lane--your-own-transport-pkg_over); the "
 "rut-side disclosures are in [core and the swappable "
-"packages](stdlib.md#calcs-company-async-and-http)."
+"packages](stdlib.md#calcs-company-async-http-and-sse)."
 msgstr ""
 
 #: src/reference/host-fns.md:343
@@ -22004,9 +22022,15 @@ msgid ""
 "builtin primitive bytes {\n"
 "    fn len(self) -> i32;                     // octets\n"
 "    fn decode(self) -> str;                  // UTF-8, lossy\n"
-"    fn clone(self) -> bytes;                 // the one copy escape hatch\n"
+"    fn clone(self) -> bytes;                 // a materializing copy —\n"
+"                                             // `concat` is the other one\n"
+"    fn slice(self, from: i32, to: i32) -> bytes; // O(1) view [from, to),\n"
+"                                             // OCTET bounds — the result "
+"is\n"
+"                                             // an ordinary `bytes` cell\n"
 "}\n"
-"// type-methods: bytes::zeroed(n) -> bytes, bytes::from(a: [u8]) -> bytes\n"
+"// type-methods: bytes::zeroed(n) -> bytes, bytes::from(a: [u8]) -> bytes,\n"
+"// bytes::concat(a: bytes, b: bytes) -> bytes (the fresh owned join)\n"
 "\n"
 "builtin primitive opaque {\n"
 "    fn downcast<T>(o: Self) -> ?T;           // nil on mismatch; `x is T` "
@@ -22015,7 +22039,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:68
+#: src/reference/stdlib.md:73
 msgid ""
 "Construction keeps its builtin forms: `opaque(v)` seals, `Weak::new(v)` "
 "wraps (the class-method construction; the `Weak` name itself is import-gated "
@@ -22023,63 +22047,63 @@ msgid ""
 "references](weak-refs.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:73
+#: src/reference/stdlib.md:78
 msgid "Builtin classes"
 msgstr ""
 
-#: src/reference/stdlib.md:75
+#: src/reference/stdlib.md:80
 msgid "class"
 msgstr ""
 
-#: src/reference/stdlib.md:75 src/reference/stdlib.md:347
+#: src/reference/stdlib.md:80 src/reference/stdlib.md:352
 msgid "members"
 msgstr ""
 
-#: src/reference/stdlib.md:77
+#: src/reference/stdlib.md:82
 msgid "`StackTrace`"
 msgstr ""
 
-#: src/reference/stdlib.md:77
+#: src/reference/stdlib.md:82
 msgid ""
 "`len() -> i32`, `name(i) -> str`, `line(i) -> i32`, `col(i) -> i32`, "
 "`render() -> str`"
 msgstr ""
 
-#: src/reference/stdlib.md:78
+#: src/reference/stdlib.md:83
 msgid ""
 "`Weak::new(v)` (traps on nil; reference types only), `upgrade() -> ?T` — "
 "`nil` once the referent died. **import-gated** — `use core::{ Weak }`"
 msgstr ""
 
-#: src/reference/stdlib.md:79
+#: src/reference/stdlib.md:84
 msgid "`DisposalContext`"
 msgstr ""
 
-#: src/reference/stdlib.md:79
+#: src/reference/stdlib.md:84
 msgid ""
 "no members — the engine-minted parameter of a `[disposal]` member; it exists "
 "so the context can grow without touching the marker's signature"
 msgstr ""
 
-#: src/reference/stdlib.md:81
+#: src/reference/stdlib.md:86
 msgid "Engine contracts — markers and the closed async pair"
 msgstr ""
 
-#: src/reference/stdlib.md:83
+#: src/reference/stdlib.md:88
 msgid ""
 "The engine's contracts are spellings on types, standing alone — no interface "
 "machinery behind them:"
 msgstr ""
 
-#: src/reference/stdlib.md:86
+#: src/reference/stdlib.md:91
 msgid "contract"
 msgstr ""
 
-#: src/reference/stdlib.md:88
+#: src/reference/stdlib.md:93
 msgid "`fn <free>(self, emit: fn(E) -> bool)` on an inherent impl"
 msgstr ""
 
-#: src/reference/stdlib.md:88
+#: src/reference/stdlib.md:93
 msgid ""
 "`for (x of it)` calls that ONE designated member; `emit` returning `false` "
 "stops; the element type falls out of the marked member's signature. No "
@@ -22087,22 +22111,22 @@ msgid ""
 "never mark one"
 msgstr ""
 
-#: src/reference/stdlib.md:89
+#: src/reference/stdlib.md:94
 msgid "`fn <free>(self, cx: DisposalContext)` on an inherent impl"
 msgstr ""
 
-#: src/reference/stdlib.md:89
+#: src/reference/stdlib.md:94
 msgid ""
 "the cell-death contract: the engine calls it at refcount zero ([the Rc "
 "heap](rc-heap.md)); `DisposalContext` is **import-gated** — `use core::{ "
 "DisposalContext }`"
 msgstr ""
 
-#: src/reference/stdlib.md:90
+#: src/reference/stdlib.md:95
 msgid "`fn <free>(..) -> Self` (or `?Self`) on a class's inherent impl"
 msgstr ""
 
-#: src/reference/stdlib.md:90
+#: src/reference/stdlib.md:95
 msgid ""
 "the construction surface: the call form `Type(..)` binds to the ONE "
 "designated member — user-invoked, the lowering byte-identical to "
@@ -22110,69 +22134,69 @@ msgid ""
 "positional mint already IS `Name(v)` ([classes](classes.md))"
 msgstr ""
 
-#: src/reference/stdlib.md:91
+#: src/reference/stdlib.md:96
 msgid "`Future<T>`"
 msgstr ""
 
-#: src/reference/stdlib.md:91
+#: src/reference/stdlib.md:96
 msgid "`pub builtin class` — closed"
 msgstr ""
 
-#: src/reference/stdlib.md:91
+#: src/reference/stdlib.md:96
 msgid ""
 "every async producer's answer ([async and await](async.md)); "
 "**import-gated** — `use core::{ Future }` (a launcher's `f: Future<T>`, "
 "`downcast<Future<..>>`). No constructor, no impl lane — engine-minted only"
 msgstr ""
 
-#: src/reference/stdlib.md:92
+#: src/reference/stdlib.md:97
 msgid "`RunContext`"
 msgstr ""
 
-#: src/reference/stdlib.md:92
+#: src/reference/stdlib.md:97
 msgid ""
 "`pub builtin class` — closed; `checkpoint() -> u32`, `cancelled() -> bool`"
 msgstr ""
 
-#: src/reference/stdlib.md:92
+#: src/reference/stdlib.md:97
 msgid ""
 "the cx the weave INJECTS into every async body; **import-gated** — `use "
 "core::{ RunContext }` (a `cx` probe's type). No constructor — engine-minted "
 "per async call"
 msgstr ""
 
-#: src/reference/stdlib.md:94
+#: src/reference/stdlib.md:99
 msgid ""
 "The ENGINE weaves without any of them — async frames, the minted cx, and the "
 "fused `for..of` loops never consult user scope: a module that imports "
 "nothing still iterates builtins, awaits, and launches."
 msgstr ""
 
-#: src/reference/stdlib.md:98
+#: src/reference/stdlib.md:103
 msgid "Numeric methods (per integer width `i8`–`u64`)"
 msgstr ""
 
-#: src/reference/stdlib.md:107
+#: src/reference/stdlib.md:112
 msgid ""
 "Ambient like the primitives themselves: `x.wrapping_add(y)` needs no `use`. "
 "The trap-on-overflow `+`/`-`/`*`/`<<` stay the default operators."
 msgstr ""
 
-#: src/reference/stdlib.md:110
+#: src/reference/stdlib.md:115
 msgid "Constants"
 msgstr ""
 
-#: src/reference/stdlib.md:112
+#: src/reference/stdlib.md:117
 msgid ""
 "`NAN` (f64) — core's one surface const, behind `use core::{NAN}`. All other "
 "float constants are `calc_host`'s."
 msgstr ""
 
-#: src/reference/stdlib.md:115
+#: src/reference/stdlib.md:120
 msgid "The swappable set"
 msgstr ""
 
-#: src/reference/stdlib.md:117
+#: src/reference/stdlib.md:122
 msgid ""
 "A **rut pkg** below is an ordinary source package — every module links, and "
 "the published bundle form is compiled (there is no inline lane; see [the "
@@ -22180,160 +22204,160 @@ msgid ""
 "whose bodies the embedder binds."
 msgstr ""
 
-#: src/reference/stdlib.md:122 src/reference/project-structure.md:277
+#: src/reference/stdlib.md:127 src/reference/project-structure.md:277
 msgid "package"
 msgstr ""
 
-#: src/reference/stdlib.md:122
+#: src/reference/stdlib.md:127
 msgid "kind"
 msgstr ""
 
-#: src/reference/stdlib.md:124
+#: src/reference/stdlib.md:129
 msgid "`ink_host`"
 msgstr ""
 
-#: src/reference/stdlib.md:124 src/reference/stdlib.md:132
-#: src/reference/stdlib.md:135
+#: src/reference/stdlib.md:129 src/reference/stdlib.md:137
+#: src/reference/stdlib.md:140
 msgid "host pkg"
 msgstr ""
 
-#: src/reference/stdlib.md:124
+#: src/reference/stdlib.md:129
 msgid ""
 "`create_logger(name: str) -> opaque`, `logger_log(log: opaque, level: i32, "
 "msg: str)`"
 msgstr ""
 
-#: src/reference/stdlib.md:125
+#: src/reference/stdlib.md:130
 msgid "`ink`"
 msgstr ""
 
-#: src/reference/stdlib.md:125
+#: src/reference/stdlib.md:130
 msgid "rut pkg (over `ink_host`)"
 msgstr ""
 
-#: src/reference/stdlib.md:125
+#: src/reference/stdlib.md:130
 msgid "the `Logger` class"
 msgstr ""
 
-#: src/reference/stdlib.md:126 src/reference/project-structure.md:285
+#: src/reference/stdlib.md:131 src/reference/project-structure.md:285
 msgid "`pouch`"
 msgstr ""
 
-#: src/reference/stdlib.md:126
+#: src/reference/stdlib.md:131
 msgid "rut pkg"
 msgstr ""
 
-#: src/reference/stdlib.md:126
+#: src/reference/stdlib.md:131
 msgid "the growable sequence `Vec<T>`"
 msgstr ""
 
-#: src/reference/stdlib.md:127 src/reference/project-structure.md:286
+#: src/reference/stdlib.md:132 src/reference/project-structure.md:286
 msgid "`flow`"
 msgstr ""
 
-#: src/reference/stdlib.md:127
+#: src/reference/stdlib.md:132
 msgid "rut pkg (`pouch` + `nmapset` as deps)"
 msgstr ""
 
-#: src/reference/stdlib.md:127
+#: src/reference/stdlib.md:132
 msgid "the push pipeline (`Flow<E>`, the wrappers)"
 msgstr ""
 
-#: src/reference/stdlib.md:128
+#: src/reference/stdlib.md:133
 msgid "`nmap_host` / `nmapset`"
 msgstr ""
 
-#: src/reference/stdlib.md:128 src/reference/stdlib.md:130
-#: src/reference/stdlib.md:133
+#: src/reference/stdlib.md:133 src/reference/stdlib.md:135
+#: src/reference/stdlib.md:138
 msgid "host pkg + rut pkg"
 msgstr ""
 
-#: src/reference/stdlib.md:128
+#: src/reference/stdlib.md:133
 msgid "the native key table; `HashMap`/`HashSet`"
 msgstr ""
 
-#: src/reference/stdlib.md:129 src/reference/project-structure.md:287
+#: src/reference/stdlib.md:134 src/reference/project-structure.md:287
 msgid "`json`"
 msgstr ""
 
-#: src/reference/stdlib.md:129
+#: src/reference/stdlib.md:134
 msgid "rut pkg (`strbuild` + `pouch` + `nmapset` as deps)"
 msgstr ""
 
-#: src/reference/stdlib.md:129
+#: src/reference/stdlib.md:134
 msgid ""
 "`encodeJson` / `decodeJson` / `decodeJsonBytes` + the serde interfaces and "
 "the wrapper families"
 msgstr ""
 
-#: src/reference/stdlib.md:130
+#: src/reference/stdlib.md:135
 msgid "`strbuild_host` / `strbuild`"
 msgstr ""
 
-#: src/reference/stdlib.md:130
+#: src/reference/stdlib.md:135
 msgid "the builder rows; the `StringBuilder` class"
 msgstr ""
 
-#: src/reference/stdlib.md:131 src/reference/project-structure.md:280
+#: src/reference/stdlib.md:136 src/reference/project-structure.md:280
 msgid "`calc`"
 msgstr ""
 
-#: src/reference/stdlib.md:131
+#: src/reference/stdlib.md:136
 msgid "rut pkg (over `calc_host`)"
 msgstr ""
 
-#: src/reference/stdlib.md:131
+#: src/reference/stdlib.md:136
 msgid ""
 "the generic float surface — the `math` module (`sqrt<T requires f32 \\| "
 "f64>`, the width falls out of the argument)"
 msgstr ""
 
-#: src/reference/stdlib.md:132 src/reference/project-structure.md:281
+#: src/reference/stdlib.md:137 src/reference/project-structure.md:281
 msgid "`calc_host`"
 msgstr ""
 
-#: src/reference/stdlib.md:132
+#: src/reference/stdlib.md:137
 msgid ""
 "the math rows + the `PI` constants (bound bare at its root, re-exported "
 "through `calc`'s `math`)"
 msgstr ""
 
-#: src/reference/stdlib.md:133
+#: src/reference/stdlib.md:138
 msgid "`async_host` / `futures`"
 msgstr ""
 
-#: src/reference/stdlib.md:133
+#: src/reference/stdlib.md:138
 msgid "the launcher rows; `launch_future` / `sleep`"
 msgstr ""
 
-#: src/reference/stdlib.md:134
+#: src/reference/stdlib.md:139
 msgid "`http_host` / `http`"
 msgstr ""
 
-#: src/reference/stdlib.md:134
+#: src/reference/stdlib.md:139
 msgid "host pkg (a mod-tree surface: `net/` + `stream/`) + rut pkg"
 msgstr ""
 
-#: src/reference/stdlib.md:134 src/reference/cli.md:82
+#: src/reference/stdlib.md:139 src/reference/cli.md:82
 msgid "the std HTTP lanes"
 msgstr ""
 
-#: src/reference/stdlib.md:135
+#: src/reference/stdlib.md:140
 msgid "`bench-cross`"
 msgstr ""
 
-#: src/reference/stdlib.md:137
+#: src/reference/stdlib.md:142
 msgid "`ink_host` and `ink` — logging"
 msgstr ""
 
-#: src/reference/stdlib.md:139
+#: src/reference/stdlib.md:144
 msgid ""
 "There is no global output builtin. All logging goes through a used logger; "
 "the host owns the sink, and an uninstalled sink is a silent no-op — a script "
 "cannot accidentally spam an embedded host's stdout."
 msgstr ""
 
-#: src/reference/stdlib.md:143
+#: src/reference/stdlib.md:148
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -22345,116 +22369,116 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:156
+#: src/reference/stdlib.md:161
 msgid ""
 "`Logger(\"app\")` constructs through the class's `[constructor]` member — "
 "the call form spells the construction."
 msgstr ""
 
-#: src/reference/stdlib.md:159
+#: src/reference/stdlib.md:164
 msgid "method"
 msgstr ""
 
-#: src/reference/stdlib.md:159
+#: src/reference/stdlib.md:164
 msgid "level passed to `ink_host`"
 msgstr ""
 
-#: src/reference/stdlib.md:161
+#: src/reference/stdlib.md:166
 msgid "`debug(msg)`"
 msgstr ""
 
-#: src/reference/stdlib.md:161
+#: src/reference/stdlib.md:166
 msgid "0"
 msgstr ""
 
-#: src/reference/stdlib.md:162
+#: src/reference/stdlib.md:167
 msgid "`info(msg)` / `log(msg)`"
 msgstr ""
 
-#: src/reference/stdlib.md:162 src/reference/frontend.md:107
+#: src/reference/stdlib.md:167 src/reference/frontend.md:107
 msgid "1"
 msgstr ""
 
-#: src/reference/stdlib.md:163
+#: src/reference/stdlib.md:168
 msgid "`warn(msg)`"
 msgstr ""
 
-#: src/reference/stdlib.md:163 src/reference/frontend.md:108
+#: src/reference/stdlib.md:168 src/reference/frontend.md:108
 msgid "2"
 msgstr ""
 
-#: src/reference/stdlib.md:164
+#: src/reference/stdlib.md:169
 msgid "`error(msg)`"
 msgstr ""
 
-#: src/reference/stdlib.md:164 src/reference/frontend.md:109
+#: src/reference/stdlib.md:169 src/reference/frontend.md:109
 msgid "3"
 msgstr ""
 
-#: src/reference/stdlib.md:166
+#: src/reference/stdlib.md:171
 msgid ""
 "Embedder side: `.pkg(rut_std::logger::pkg(|s| println!(\"{s}\")))` on the "
 "run chain ([embedding](embedding.md)). Offering `ink` pulls `ink_host` along "
 "(`deps`)."
 msgstr ""
 
-#: src/reference/stdlib.md:170
+#: src/reference/stdlib.md:175
 msgid "`pouch` — `Vec<T>`"
 msgstr ""
 
-#: src/reference/stdlib.md:172
+#: src/reference/stdlib.md:177
 msgid "The growable sequence, written in rut over the fixed `[T]` array:"
 msgstr ""
 
-#: src/reference/stdlib.md:174 src/reference/stdlib.md:406
+#: src/reference/stdlib.md:179 src/reference/stdlib.md:411
 msgid "member"
 msgstr ""
 
-#: src/reference/stdlib.md:176
+#: src/reference/stdlib.md:181
 msgid "`new()` / `with_capacity(cap)` / `filled(v, n)`"
 msgstr ""
 
-#: src/reference/stdlib.md:176
+#: src/reference/stdlib.md:181
 msgid "construction (`[v; n]` under the hood)"
 msgstr ""
 
-#: src/reference/stdlib.md:177
+#: src/reference/stdlib.md:182
 msgid "`push(v)` / `pop() -> T`"
 msgstr ""
 
-#: src/reference/stdlib.md:177
+#: src/reference/stdlib.md:182
 msgid ""
 "`pop` returns the removed element; **traps on empty** — guard with `len() > "
 "0`"
 msgstr ""
 
-#: src/reference/stdlib.md:178
+#: src/reference/stdlib.md:183
 msgid "`get`/`set` via `v[i]`, `for (x of v)`"
 msgstr ""
 
-#: src/reference/stdlib.md:178
+#: src/reference/stdlib.md:183
 msgid "compiler-lowered; element access aliases the stored cell"
 msgstr ""
 
-#: src/reference/stdlib.md:179
+#: src/reference/stdlib.md:184
 msgid "`from([T])` / `as_array() -> [T]`"
 msgstr ""
 
-#: src/reference/stdlib.md:179
+#: src/reference/stdlib.md:184
 msgid "bridges to the fixed array"
 msgstr ""
 
-#: src/reference/stdlib.md:180
+#: src/reference/stdlib.md:185
 msgid "compiler-lowered O(1) fixed-length window; detaches on grow"
 msgstr ""
 
-#: src/reference/stdlib.md:182
+#: src/reference/stdlib.md:187
 msgid ""
 "`Vec<u8>` has no `freeze` member: the module-level `freeze_bytes(v)` copies "
 "exactly the live octets into the immutable `bytes`."
 msgstr ""
 
-#: src/reference/stdlib.md:187
+#: src/reference/stdlib.md:192
 msgid ""
 "`Flow<E>` chains the push contract: a type is iterable when it marks an "
 "`[iterable]` member, and a Flow wraps one drive in adapter stages — a "
@@ -22462,7 +22486,7 @@ msgid ""
 "fused builtin loops stay the perf tier."
 msgstr ""
 
-#: src/reference/stdlib.md:192
+#: src/reference/stdlib.md:197
 msgid ""
 "Entry and sink are **interfaces, satisfied structurally**: `IntoFlow<E>` is "
 "`fn into_flow(self) -> Flow<E>` — `Flow` itself carries the identity member "
@@ -22475,7 +22499,7 @@ msgid ""
 "every time."
 msgstr ""
 
-#: src/reference/stdlib.md:203
+#: src/reference/stdlib.md:208
 msgid ""
 "```rut\n"
 "use pouch::{ Vec };\n"
@@ -22496,91 +22520,91 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:227
+#: src/reference/stdlib.md:232
 msgid "`x.into_flow() -> Flow<E>`"
 msgstr ""
 
-#: src/reference/stdlib.md:227
+#: src/reference/stdlib.md:232
 msgid ""
 "the entry — `IntoFlow<E>`'s member; `Flow` carries the identity row, the "
 "wrappers `ArrFlow<T>` / `StrFlow` / `BytesFlow` / `VecFlow<T>` carry the rest"
 msgstr ""
 
-#: src/reference/stdlib.md:228
+#: src/reference/stdlib.md:233
 msgid "`VecFlow<T>(vec)` / `ArrFlow<T>(arr)` / `StrFlow(s)` / `BytesFlow(b)`"
 msgstr ""
 
-#: src/reference/stdlib.md:228
+#: src/reference/stdlib.md:233
 msgid ""
 "the adapters — newtype wrappers manufactured at the call site; a primitive "
 "or bare container cannot carry members, the wrapper does"
 msgstr ""
 
-#: src/reference/stdlib.md:229
+#: src/reference/stdlib.md:234
 msgid "`map<R>(f: fn(E) -> R) -> Flow<R>`"
 msgstr ""
 
-#: src/reference/stdlib.md:229
+#: src/reference/stdlib.md:234
 msgid ""
 "transform — introduces a new type variable, so annotate the lambda or spell "
 "the type argument; a fn path infers"
 msgstr ""
 
-#: src/reference/stdlib.md:230
+#: src/reference/stdlib.md:235
 msgid "`filter(p: fn(E) -> bool) -> Self`"
 msgstr ""
 
-#: src/reference/stdlib.md:230
+#: src/reference/stdlib.md:235
 msgid "keep the elements the predicate admits"
 msgstr ""
 
-#: src/reference/stdlib.md:231
+#: src/reference/stdlib.md:236
 msgid "`take(n)` / `skip(n)`"
 msgstr ""
 
-#: src/reference/stdlib.md:231
+#: src/reference/stdlib.md:236
 msgid ""
 "the first `n` / everything after the first `n` — the counter is a record the "
 "drive mutates, so a drained stage stays drained"
 msgstr ""
 
-#: src/reference/stdlib.md:232
+#: src/reference/stdlib.md:237
 msgid ""
 "`count() -> i32` / `for_each(f)` / `fold<R>(init, f) -> R` / `enumerate() -> "
 "Flow<(i32, E)>`"
 msgstr ""
 
-#: src/reference/stdlib.md:232
+#: src/reference/stdlib.md:237
 msgid "the one-drive consumers"
 msgstr ""
 
-#: src/reference/stdlib.md:233
+#: src/reference/stdlib.md:238
 msgid "`W<T>::from_flow(it: Flow<E>) -> W<T>`"
 msgstr ""
 
-#: src/reference/stdlib.md:233
+#: src/reference/stdlib.md:238
 msgid ""
 "the sink — `FromFlow<E>`'s no-self member, carried by `VecFlow<T>` and "
 "`SetFlow<T>`; `collected()` / `items()` unwrap the materialized container"
 msgstr ""
 
-#: src/reference/stdlib.md:234
+#: src/reference/stdlib.md:239
 msgid "`for (x of chain)`"
 msgstr ""
 
-#: src/reference/stdlib.md:234
+#: src/reference/stdlib.md:239
 msgid ""
 "chains are iterable — the `[iterable]` member on `Flow<E>` feeds the "
 "ordinary desugar"
 msgstr ""
 
-#: src/reference/stdlib.md:236
+#: src/reference/stdlib.md:241
 msgid ""
 "**Import the interfaces you spell and the pipeline type**: `use flow::{ "
 "Flow, IntoFlow, FromFlow }` — the use-both law names each one."
 msgstr ""
 
-#: src/reference/stdlib.md:239
+#: src/reference/stdlib.md:244
 msgid ""
 "**Deferred, documented**: `IntoFlow` for the mapset — nmapset HAS the walk "
 "(its `[iterable] iterate` on both classes), but no `into_flow` member; the "
@@ -22592,17 +22616,17 @@ msgid ""
 "decode-only `JMap*` wrappers are the precedent such a family would follow)."
 msgstr ""
 
-#: src/reference/stdlib.md:249
+#: src/reference/stdlib.md:254
 msgid "`nmapset` — `HashMap`/`HashSet`"
 msgstr ""
 
-#: src/reference/stdlib.md:251
+#: src/reference/stdlib.md:256
 msgid ""
 "Thin wrappers over the native key table (`nmap_host` rows): the whole state "
 "is one `opaque` handle, every method one host call."
 msgstr ""
 
-#: src/reference/stdlib.md:254
+#: src/reference/stdlib.md:259
 msgid ""
 "```rut\n"
 "pub class HashMap<K requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | "
@@ -22621,13 +22645,13 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:267
+#: src/reference/stdlib.md:272
 msgid ""
 "Both classes designate `new` — `HashMap()` / `HashSet()` spell the "
 "construction; `with_capacity` stays a named constructor."
 msgstr ""
 
-#: src/reference/stdlib.md:270
+#: src/reference/stdlib.md:275
 msgid ""
 "Laws: the key set is closed (no floats — no stable equality; encode a custom "
 "key canonically to `bytes`); `get` answers the stored cell, so two gets of "
@@ -22638,11 +22662,11 @@ msgid ""
 "views](string-views.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:278
+#: src/reference/stdlib.md:283
 msgid "`calc` — the generic float surface"
 msgstr ""
 
-#: src/reference/stdlib.md:280
+#: src/reference/stdlib.md:285
 msgid ""
 "```rut\n"
 "use calc::{ math };\n"
@@ -22661,7 +22685,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:299
+#: src/reference/stdlib.md:304
 msgid ""
 "The surface is `calc`'s `math` module — bind it (`use calc::{ math }`) and "
 "reach the members qualified (`math::sqrt(x)`), or spell the path fully "
@@ -22679,11 +22703,11 @@ msgid ""
 "Integer numeric methods are core's, not `calc`'s."
 msgstr ""
 
-#: src/reference/stdlib.md:315
+#: src/reference/stdlib.md:320
 msgid "`json` — the serde package"
 msgstr ""
 
-#: src/reference/stdlib.md:317
+#: src/reference/stdlib.md:322
 msgid ""
 "Pure rut, zero host fns — offering json adds no host bindings. Its container "
 "wrapper families are json's OWN source, and `strbuild`, `pouch`, and "
@@ -22691,21 +22715,21 @@ msgid ""
 "kinds](dependency-kinds.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:331
+#: src/reference/stdlib.md:336
 msgid ""
 "**The pair law**: `(?T, ?E)` with exactly one nil — success = `(value, "
 "nil)`, failure = `(nil, err)`. Encode returns `?EncodeJsonError` because a "
 "cyclic structure is expected, recoverable data, not a trap."
 msgstr ""
 
-#: src/reference/stdlib.md:334
+#: src/reference/stdlib.md:339
 msgid ""
 "**Direct decode**: no intermediate document; a type's `decode` reads its "
 "expectations straight off the cursor. A `Vec<Row>` decode mints exactly the "
 "program's values, once."
 msgstr ""
 
-#: src/reference/stdlib.md:337
+#: src/reference/stdlib.md:342
 msgid ""
 "**Satisfaction is structural**: your type satisfies "
 "`JsonSerialize`/`JsonDeserialize` by spelling the members on its own "
@@ -22714,7 +22738,7 @@ msgid ""
 "them without asking."
 msgstr ""
 
-#: src/reference/stdlib.md:342
+#: src/reference/stdlib.md:347
 msgid ""
 "**The wrapper law**: primitives and bare containers never satisfy — no "
 "inherent members to have. The wrapper families are the spelled, per-call "
@@ -22722,46 +22746,46 @@ msgid ""
 "auto-inserted, forever."
 msgstr ""
 
-#: src/reference/stdlib.md:347
+#: src/reference/stdlib.md:352
 msgid "wrapper"
 msgstr ""
 
-#: src/reference/stdlib.md:347
+#: src/reference/stdlib.md:352
 msgid "wraps"
 msgstr ""
 
-#: src/reference/stdlib.md:349
+#: src/reference/stdlib.md:354
 msgid "`JsonI64` / `JsonF64` / `JsonBool` / `JsonStr`"
 msgstr ""
 
-#: src/reference/stdlib.md:349
+#: src/reference/stdlib.md:354
 msgid "`i64` / `f64` / `bool` / `str`"
 msgstr ""
 
-#: src/reference/stdlib.md:349
+#: src/reference/stdlib.md:354
 msgid "both directions; `get()` unwraps"
 msgstr ""
 
-#: src/reference/stdlib.md:350
+#: src/reference/stdlib.md:355
 msgid "`JsonU64`"
 msgstr ""
 
-#: src/reference/stdlib.md:350
+#: src/reference/stdlib.md:355
 msgid "`u64`"
 msgstr ""
 
-#: src/reference/stdlib.md:350
+#: src/reference/stdlib.md:355
 msgid ""
 "decode-only — satisfaction is per-interface, so it satisfies "
 "`JsonDeserialize` alone (an out-of-`i64`\\-range producer has no encode "
 "row); `get()` unwraps"
 msgstr ""
 
-#: src/reference/stdlib.md:351
+#: src/reference/stdlib.md:356
 msgid "`SOpt<T requires JsonSerialize \\| JsonDeserialize>`"
 msgstr ""
 
-#: src/reference/stdlib.md:351
+#: src/reference/stdlib.md:356
 msgid ""
 "both; `nil` → `null`, `null` → `nil`; `get()` unwraps (admission needs ANY "
 "union member — `SOpt<JsonU64>` admits through `JsonDeserialize` — while the "
@@ -22769,50 +22793,50 @@ msgid ""
 "has no method `encode` ``)"
 msgstr ""
 
-#: src/reference/stdlib.md:352
+#: src/reference/stdlib.md:357
 msgid "`JsonArr<T requires JsonSerialize \\| JsonDeserialize>`"
 msgstr ""
 
-#: src/reference/stdlib.md:352
+#: src/reference/stdlib.md:357
 msgid "both; `to_arr()` unwraps"
 msgstr ""
 
-#: src/reference/stdlib.md:353
+#: src/reference/stdlib.md:358
 msgid "`JsonVec<T requires JsonSerialize \\| JsonDeserialize>`"
 msgstr ""
 
-#: src/reference/stdlib.md:353
+#: src/reference/stdlib.md:358
 msgid "both (over pouch's `Vec<T>`); `to_vec()` unwraps"
 msgstr ""
 
-#: src/reference/stdlib.md:354
+#: src/reference/stdlib.md:359
 msgid ""
 "`JMapStr<V>` / `JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>`"
 msgstr ""
 
-#: src/reference/stdlib.md:354
+#: src/reference/stdlib.md:359
 msgid "`HashMap<K, V>` per key shape"
 msgstr ""
 
-#: src/reference/stdlib.md:354
+#: src/reference/stdlib.md:359
 msgid ""
 "decode-only (over nmapset's `HashMap`); `to_map()` unwraps — `JMapBytes` "
 "answers the bytes-keys disclosure"
 msgstr ""
 
-#: src/reference/stdlib.md:355
+#: src/reference/stdlib.md:360
 msgid "`JSet<T requires JsonDeserialize>`"
 msgstr ""
 
-#: src/reference/stdlib.md:355
+#: src/reference/stdlib.md:360
 msgid "`HashSet<T>`"
 msgstr ""
 
-#: src/reference/stdlib.md:355
+#: src/reference/stdlib.md:360
 msgid "decode-only (over nmapset's `HashSet`); `to_set()` unwraps"
 msgstr ""
 
-#: src/reference/stdlib.md:357
+#: src/reference/stdlib.md:362
 msgid ""
 "**Numbers**: `i64` accepts integer lexemes only (overflow/decimal lexeme = "
 "`WrongType`, never a silent wrap); `f64` parses IEEE-exact in the common "
@@ -22820,13 +22844,13 @@ msgid ""
 "decimal."
 msgstr ""
 
-#: src/reference/stdlib.md:361
+#: src/reference/stdlib.md:366
 msgid ""
 "**Depth**: capped at 128 both directions, recoverable "
 "(`DecodeErrorKind::Depth` / `EncodeErrorKind::Depth`)."
 msgstr ""
 
-#: src/reference/stdlib.md:363
+#: src/reference/stdlib.md:368
 msgid ""
 "**Errors**: payloadless kind enums + fixed-field structs — `DecodeErrorKind "
 "{ Unexpected, Truncated, InvalidUtf8, WrongType, Depth, Trailing }`, "
@@ -22835,11 +22859,11 @@ msgid ""
 "`$.rows[3].name` path."
 msgstr ""
 
-#: src/reference/stdlib.md:368
+#: src/reference/stdlib.md:373
 msgid "`decodeJsonBytes` is strict UTF-8 (`InvalidUtf8`), never lossy."
 msgstr ""
 
-#: src/reference/stdlib.md:369
+#: src/reference/stdlib.md:374
 msgid ""
 "**Ownership**: json owns everything — the interfaces AND the container "
 "wrapper families (json's own source); `pouch` and `nmapset` are plain "
@@ -22847,17 +22871,17 @@ msgid ""
 "([dependency kinds](dependency-kinds.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:374
+#: src/reference/stdlib.md:379
 msgid ""
 "The writer accumulates through `strbuild`'s `StringBuilder`; the reader "
 "rides the core `str::scan`/`starts_with` primitives and O(1) string views."
 msgstr ""
 
-#: src/reference/stdlib.md:378
+#: src/reference/stdlib.md:383
 msgid "`strbuild` — the builder"
 msgstr ""
 
-#: src/reference/stdlib.md:380
+#: src/reference/stdlib.md:385
 msgid ""
 "The builder is a host package now (the `ink`/`Logger` pattern): the "
 "`strbuild_host` decl pkg declares the five rows (`sb_new` / `sb_push` / "
@@ -22867,7 +22891,7 @@ msgid ""
 "bodies:"
 msgstr ""
 
-#: src/reference/stdlib.md:387
+#: src/reference/stdlib.md:392
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -22885,54 +22909,54 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:408
+#: src/reference/stdlib.md:413
 msgid "`new()`"
 msgstr ""
 
-#: src/reference/stdlib.md:408
+#: src/reference/stdlib.md:413
 msgid ""
 "grow from small — the designated `[constructor]`: `StringBuilder()` spells it"
 msgstr ""
 
-#: src/reference/stdlib.md:409
+#: src/reference/stdlib.md:414
 msgid "`with_cap(cap: i32)`"
 msgstr ""
 
-#: src/reference/stdlib.md:409
+#: src/reference/stdlib.md:414
 msgid ""
 "pre-size to an octet hint (negative traps; the hint is advisory — identical "
 "behavior for every cap)"
 msgstr ""
 
-#: src/reference/stdlib.md:410
+#: src/reference/stdlib.md:415
 msgid "`append(self, value: str)`"
 msgstr ""
 
-#: src/reference/stdlib.md:410
+#: src/reference/stdlib.md:415
 msgid "amortized O(\\|s\\|), in place"
 msgstr ""
 
-#: src/reference/stdlib.md:411
+#: src/reference/stdlib.md:416
 msgid "`append_code(self, cp: u32)`"
 msgstr ""
 
-#: src/reference/stdlib.md:411
+#: src/reference/stdlib.md:416
 msgid "one codepoint; invalid scalars mint U+FFFD"
 msgstr ""
 
-#: src/reference/stdlib.md:412
+#: src/reference/stdlib.md:417
 msgid "codepoints so far, O(1)"
 msgstr ""
 
-#: src/reference/stdlib.md:413
+#: src/reference/stdlib.md:418
 msgid "`build() -> str`"
 msgstr ""
 
-#: src/reference/stdlib.md:413
+#: src/reference/stdlib.md:418
 msgid "fresh immutable str; the builder keeps its buffer"
 msgstr ""
 
-#: src/reference/stdlib.md:415
+#: src/reference/stdlib.md:420
 msgid ""
 "Sharing is the default: appends through an alias (or a parameter) land in "
 "the caller's document; copies happen at exactly two engineered points — "
@@ -22942,25 +22966,25 @@ msgid ""
 "engine allocations."
 msgstr ""
 
-#: src/reference/stdlib.md:422
+#: src/reference/stdlib.md:427
 msgid ""
 "Embedder side: `.pkg(rut_std::strbuild::pkg())` on the run chain. Offering "
 "`strbuild` pulls `strbuild_host` along (`deps`); offering `json` pulls both "
 "(its writer rides the builder)."
 msgstr ""
 
-#: src/reference/stdlib.md:426
+#: src/reference/stdlib.md:431
 msgid ""
 "For the common accumulator shape no builder is needed at all: `out = "
 "f\"{out}{t}\"` appends in place, linear in the total output "
 "([f-strings](literals-and-inference.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:430
-msgid "`calc`'s company: `async` and `http`"
+#: src/reference/stdlib.md:435
+msgid "`calc`'s company: `async`, `http`, and `sse`"
 msgstr ""
 
-#: src/reference/stdlib.md:432
+#: src/reference/stdlib.md:437
 msgid ""
 "`async_host` declares the engine rows (`__launch`, `__abort`, `__sleep`, "
 "`__sleep_yield`); `futures` restores the typed surface: `launch_future(f: "
@@ -22971,7 +22995,7 @@ msgid ""
 "futures](launched-futures.md), [host futures](host-futures.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:440
+#: src/reference/stdlib.md:445
 msgid ""
 "`http_host` declares the transport rows (three async, five sync readbacks) "
 "as a surface tree — `net/` carries the send + the response readbacks, "
@@ -22982,7 +23006,7 @@ msgid ""
 "through the designated `new`:"
 msgstr ""
 
-#: src/reference/stdlib.md:449
+#: src/reference/stdlib.md:454
 msgid ""
 "```rut\n"
 "use http::{ HttpClient, ClientQueryMethod };\n"
@@ -23001,7 +23025,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:465
+#: src/reference/stdlib.md:470
 msgid ""
 "`send` answers the **answer channel** — `(resp, err)`, exactly one side nil, "
 "always (json's law): success `(Response, nil)` — every status a program "
@@ -23015,7 +23039,7 @@ msgid ""
 "can bind its own transport ([embedding](embedding.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:478
+#: src/reference/stdlib.md:483
 msgid ""
 "**Body xor stream — the one-shot law.** Each response's body is taken by "
 "exactly one lane: `await resp.body()` (the drain) or `resp.byte_stream()` "
@@ -23024,7 +23048,7 @@ msgid ""
 "immediate EOF — never a trap."
 msgstr ""
 
-#: src/reference/stdlib.md:484
+#: src/reference/stdlib.md:489
 msgid ""
 "**Backpressure is real.** The stream lane is bounded: once ~1 MiB (64 × 16 "
 "KiB pump chunks) sits queued and unread, the producer parks — one chunk may "
@@ -23034,7 +23058,7 @@ msgid ""
 "answer IS the whole body, gating buys nothing."
 msgstr ""
 
-#: src/reference/stdlib.md:492
+#: src/reference/stdlib.md:497
 msgid ""
 "**Cancel is the wire-abort.** Cancelling the frame parked on a row future — "
 "a `select2`/`select_all` loser, or `LaunchedFutureHandle::abort()` "
@@ -23044,27 +23068,27 @@ msgid ""
 "== \"cancelled\"` — never a trap. Disclosed edges:"
 msgstr ""
 
-#: src/reference/stdlib.md:501
+#: src/reference/stdlib.md:506
 msgid ""
 "cancel lands BETWEEN chunks — a blocking read already in flight still "
 "completes, and its bytes arrive as data;"
 msgstr ""
 
-#: src/reference/stdlib.md:503
+#: src/reference/stdlib.md:508
 msgid ""
 "a cancel before the headers (`send` still waiting) is best-effort: the "
 "worker runs to its blocking completion and the late response is simply never "
 "taken;"
 msgstr ""
 
-#: src/reference/stdlib.md:506
+#: src/reference/stdlib.md:511
 msgid ""
 "only the frame parked directly on the row future carries the abort — a user "
 "wrapper cancelled above its `await` clears only its own pending edge; the "
 "row frame (the wire) runs on ([the host futures bridge](host-futures.md));"
 msgstr ""
 
-#: src/reference/stdlib.md:510
+#: src/reference/stdlib.md:515
 msgid ""
 "an abandoned stream — minted, never drained, never cancelled — parks its "
 "pump at the budget plateau: the connection and the ~1 MiB queue stay until "
@@ -23072,11 +23096,58 @@ msgid ""
 "cancel what you stop reading."
 msgstr ""
 
-#: src/reference/stdlib.md:516
+#: src/reference/stdlib.md:520
+msgid ""
+"`sse` is pure rut over the bytes pair — no host rows of its own — with two "
+"deps: `http` (the client, for `EventSource`'s reconnects) and `futures` "
+"(`sleep`, for the delay). It owns the WHATWG `text/event-stream` processing "
+"model in one place: `\\r\\n"
+"` and lone `\\r` are one terminator each (a trailing `\\r` at a chunk "
+"boundary stays undecided until the next byte); one leading BOM stripped at "
+"stream start (mid-stream BOMs are data); `:`\\-prefixed lines are dropped; "
+"dispatch happens only on a blank line and only when at least one `data:` "
+"line was seen (an empty `data:` value still dispatches); `event` defaults to "
+"`\"message\"`; multi-`data` joins with `\\n"
+"`; an `id:` with a NUL is ignored and an empty value CLEARS the carried "
+"buffer (no `Last-Event-ID` on the next reconnect); `retry` parses only "
+"all-ASCII-digits and saturates at `u32`'s max; unknown fields are ignored; a "
+"pending frame at stream end is never dispatched. **Reconnect is the pkg's — "
+"`close()` is your one knob.** `EventSource::follow(client, url)` + "
+"`.header(name, value)` chains, `await src.next()` answers `?SseEvent`:"
+msgstr ""
+
+#: src/reference/stdlib.md:538
+msgid ""
+"```rut\n"
+"let src = EventSource::follow(client, url)\n"
+"    .header(\"Accept\", \"text/event-stream\");\n"
+"while (true) {\n"
+"    let ev = await src.next();   // nil = closed, or the server said stop\n"
+"    if (ev == nil) { break; }\n"
+"    let e = ev!;\n"
+"    log.info(f\"[{e.event}] {e.data}\");\n"
+"}\n"
+"```"
+msgstr ""
+
+#: src/reference/stdlib.md:549
+msgid ""
+"The door laws: the reconnect delay is the last `retry:` seen, else the 3000 "
+"ms default; a reconnect that answers a status other than 200 ENDS the source "
+"(a 204 is the server's stop), one that fails at transport waits and retries; "
+"the re-sends carry `Last-Event-ID` from the carried buffer (no header when "
+"nil); `close()` is best-effort — a parked `next()` applies it at its next "
+"checkpoint. `last_event_id()`/`retry_hint()` are observability readbacks of "
+"the spec's buffer and reconnection time. For non-http byte sources, "
+"`SseParser` is the sync engine — `feed(chunk)` / `next()` — the same "
+"grammar, no connection."
+msgstr ""
+
+#: src/reference/stdlib.md:560
 msgid "Offering"
 msgstr ""
 
-#: src/reference/stdlib.md:518
+#: src/reference/stdlib.md:562
 msgid ""
 "`core` auto-rides — every run's `.compile()` offers the core prelude unless "
 "a pkg named `core` was offered. `calc` and the async pair are ordinary tree "
@@ -23087,17 +23158,18 @@ msgid ""
 "CLI](cli.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:526
+#: src/reference/stdlib.md:570
 msgid ""
 "The rut packages over host rows (`ink`, `strbuild`, `nmapset`, `futures`, "
 "`http`) pull their decl pkg along (`deps`) — the embedder pairs the mount "
 "with the bodies (`rut_std::logger::pkg()` et al), exactly ink + "
-"`logger::pkg`. `json` and `flow` pull their own wrapper-deps the same way; "
-"there is no special compilation lane — every module links ([the compiler "
+"`logger::pkg`. `json`, `flow`, and `sse` pull their own wrapper-deps the "
+"same way (`sse` is pure rut — `http` + `futures` are its deps); there is no "
+"special compilation lane — every module links ([the compiler "
 "pipeline](compiler.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:532
+#: src/reference/stdlib.md:577
 msgid ""
 "Generic exports link on their own: instantiation happens where the body "
 "lives, consumers request it, and `Vec<i64>` is one type program-wide ([the "
@@ -24507,7 +24579,7 @@ msgid ""
 "against the example programs and the benchmark corpus."
 msgstr ""
 
-#: src/reference/compiler.md:185 src/reference/typed-bytecode.md:170
+#: src/reference/compiler.md:185 src/reference/typed-bytecode.md:171
 msgid "Async lowering"
 msgstr ""
 
@@ -25046,46 +25118,60 @@ msgstr ""
 msgid "`BytesClone`"
 msgstr ""
 
+#: src/reference/typed-bytecode.md:121
+msgid "`bytes::clone()` — a copy escape hatch (`concat` is the other)"
+msgstr ""
+
 #: src/reference/typed-bytecode.md:122
+msgid "`BytesConcat`"
+msgstr ""
+
+#: src/reference/typed-bytecode.md:122
+msgid ""
+"`bytes.concat(a, b)` — the fresh owned join; both operands' window bytes "
+"copy out"
+msgstr ""
+
+#: src/reference/typed-bytecode.md:123
 msgid "`CaptureTrace`, `TraceLen/Name/Line/Col/Render`"
 msgstr ""
 
-#: src/reference/typed-bytecode.md:122
+#: src/reference/typed-bytecode.md:123
 msgid "the stack-trace surface ([Diagnostics](diagnostics.md))"
 msgstr ""
 
-#: src/reference/typed-bytecode.md:123
+#: src/reference/typed-bytecode.md:124
 msgid "`StrScan`, `StrStartsWith`"
 msgstr ""
 
-#: src/reference/typed-bytecode.md:123
+#: src/reference/typed-bytecode.md:124
 msgid "fused host-side scan/classify and prefix test"
 msgstr ""
 
-#: src/reference/typed-bytecode.md:124
+#: src/reference/typed-bytecode.md:125
 msgid "`StrFromCode`"
 msgstr ""
 
-#: src/reference/typed-bytecode.md:124
+#: src/reference/typed-bytecode.md:125
 msgid "`str::from_code(n)` — one codepoint to `str`"
 msgstr ""
 
-#: src/reference/typed-bytecode.md:126
+#: src/reference/typed-bytecode.md:127
 msgid ""
 "Everything else rut spells with a name is ordinary rut code (`Vec`'s "
 "methods) or a bodyless host function. There is no `strcat` op and no "
 "template op."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:130
+#: src/reference/typed-bytecode.md:131
 msgid "What is not an op"
 msgstr ""
 
-#: src/reference/typed-bytecode.md:132
+#: src/reference/typed-bytecode.md:133
 msgid "An op exists for exactly one of three reasons:"
 msgstr ""
 
-#: src/reference/typed-bytecode.md:134
+#: src/reference/typed-bytecode.md:135
 msgid ""
 "**Nothing static.** What the type table answers is a constant, never an op: "
 "`type_id<T>()` folds at compile time; `Array<T, N>.len()` _is_ the constant "
@@ -25093,7 +25179,7 @@ msgid ""
 "op."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:138
+#: src/reference/typed-bytecode.md:139
 msgid ""
 "**Nothing polymorphic, nothing named.** An interface-typed receiver gets "
 "exactly one op (`CallI`) through its itable. Slice-view indexing and `len` "
@@ -25103,7 +25189,7 @@ msgid ""
 "`use` gates them ([opaque — erasure and downcast](opaque.md))."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:146
+#: src/reference/typed-bytecode.md:147
 msgid ""
 "**Concrete memory + control + the type machine's two readbacks.** Ops touch "
 "memory only through compile-time-known layouts (inline blocks, cells with "
@@ -25111,24 +25197,24 @@ msgid ""
 "reification needs: `TidOf` (what is it?) and `Unbox` (the payload, guarded)."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:152
+#: src/reference/typed-bytecode.md:153
 msgid "`is` and `downcast` lowering"
 msgstr ""
 
-#: src/reference/typed-bytecode.md:154
+#: src/reference/typed-bytecode.md:155
 msgid ""
 "`x is T` with concrete `T`: one `TidOf` + an integer compare. On an erasure "
 "box, `is` answers **by the box** — it misses for every payload type; "
 "`downcast` is the only see-through."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:157
+#: src/reference/typed-bytecode.md:158
 msgid ""
 "`x is I` with interface `I`: one `IsIface` descriptor scan — pure in `(recv, "
 "want)`, so repeated probes CSE and invariant ones hoist."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:159
+#: src/reference/typed-bytecode.md:160
 msgid ""
 "`opaque::downcast<T>(o)` (yielding `?T`): `TidOf`; branch on the compare "
 "against `T`'s id; `Unbox` on the hit arm, a nil box on the miss. The check "
@@ -25139,39 +25225,39 @@ msgid ""
 "check."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:167
+#: src/reference/typed-bytecode.md:168
 msgid ""
 "Statically-answered `is` expressions never emit an op — the checker folded "
 "them ([The compiler pipeline](compiler.md))."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:172
+#: src/reference/typed-bytecode.md:173
 msgid "`async fn` compiles to a state machine with **zero extra opcodes**:"
 msgstr ""
 
-#: src/reference/typed-bytecode.md:174
+#: src/reference/typed-bytecode.md:175
 msgid ""
 "Each `await` is a checkpoint state — one enum-member-style singleton per "
 "suspension point, stored in the hidden frame's state field."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:176
+#: src/reference/typed-bytecode.md:177
 msgid "Resume dispatch is the existing `BrTable` over that state."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:177
+#: src/reference/typed-bytecode.md:178
 msgid ""
 "Locals live across suspension as cell-backed frame fields (`GetF`/`SetF`)."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:179
+#: src/reference/typed-bytecode.md:180
 msgid ""
 "The driven half is an ordinary `CallI` through the `Future<T>` class's "
 "designated yield slot (the engine ABI — the vtable row is keyed by the "
 "hidden frame type, never spelled in source); suspension is a plain `Ret`."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:184
+#: src/reference/typed-bytecode.md:185
 msgid ""
 "The async plan rides the version gate like every surface change (v20 carried "
 "the closed `Future` class) — bundles and binaries from different compiler "
@@ -25180,11 +25266,11 @@ msgid ""
 "[Async and await](async.md)."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:190
+#: src/reference/typed-bytecode.md:191
 msgid "Budget hooks in the stream"
 msgstr ""
 
-#: src/reference/typed-bytecode.md:192
+#: src/reference/typed-bytecode.md:193
 msgid ""
 "The only budget artifacts in the op stream are `LoopHead` markers: loop "
 "back-edges are natural checkpoints where fuel is accounted ([Resource limits "

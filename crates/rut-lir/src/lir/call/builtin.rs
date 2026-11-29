@@ -200,6 +200,54 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
                 return Ok(TY_BYTES);
             }
+            (sym::BYTES, sym::CONCAT) => {
+                // bytes.concat(a, b) — the fresh owned join:
+                // concatenation materializes, both operands' window
+                // bytes copy out (views flatten to owned)
+                if args.len() != 2 {
+                    self.ctx.err(sp, "bytes.concat(a, b) takes two `bytes`");
+                    return Err(());
+                }
+                let at = self.compile_expr(args[0], Some(TY_BYTES))?;
+                if !matches!(self.ctx.types.kind(at), TyKind::Bytes) {
+                    self.ctx.err(
+                        args[0].span(self.ctx.ast),
+                        format!(
+                            "bytes.concat expects `bytes` — found `{}`",
+                            self.ctx.type_name(at)
+                        ),
+                    );
+                    return Err(());
+                }
+                let a = self.last_reg;
+                let bt = self.compile_expr(args[1], Some(TY_BYTES))?;
+                if !matches!(self.ctx.types.kind(bt), TyKind::Bytes) {
+                    self.ctx.err(
+                        args[1].span(self.ctx.ast),
+                        format!(
+                            "bytes.concat expects `bytes` — found `{}`",
+                            self.ctx.type_name(bt)
+                        ),
+                    );
+                    return Err(());
+                }
+                let b = self.last_reg;
+                let dst = self.new_reg(TY_BYTES);
+                {
+                    let (argv_off, argc) = self.pool_args(&[b]);
+                    self.emit(
+                        Op::CallNat {
+                            nat: Nat::BytesConcat,
+                            recv: a,
+                            argv_off,
+                            argc,
+                            dst,
+                        },
+                        sp.lo,
+                    );
+                }
+                return Ok(TY_BYTES);
+            }
             (sym::STR, sym::FROM_CODE) => {
                 // str.from_code(n) -> str — the 1-codepoint str for the
                 // codepoint `n` (`char` is gone)

@@ -156,6 +156,12 @@ pub enum Nat {
     /// dead `PrimTy::Char` static type; the codepoint rides a plain u32
     /// register, so the native says what it is)
     StrFromCode,
+    /// `bytes.concat(a, b)` — the fresh owned join: concatenation
+    /// materializes, both operands' window bytes copy out (views
+    /// flatten to owned). recv = the first operand, args = [the
+    /// second], dst = the fresh buffer. Appended LAST — nat tags are
+    /// positional (`as u8` is the wire encoding; v19's shift law).
+    BytesConcat,
 }
 
 #[derive(Clone, Debug, PartialEq)]

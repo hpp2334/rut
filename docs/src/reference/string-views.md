@@ -113,6 +113,8 @@ window **is** the shared cell:
 
 The asymmetry is deliberate: `str`/`bytes` are immutable, so their
 views carry no mutability law — purely an optimization plus a nicer
-parsing surface. Array windows change what writes mean, which is why
+parsing surface (`b.slice(from, to)` is the bytes window beside the
+`str` view: O(1), octet bounds, reads through, an ordinary `bytes`
+cell). Array windows change what writes mean, which is why
 they surface as an explicit `?Vec<T>` value while the string view is
 invisible.

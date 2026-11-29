@@ -118,7 +118,8 @@ compiled-in table:
 | `StrLen` / `ArrLen` | `s.len()` (codepoints) / array and bytes length |
 | `StrJoin` | join an array of strings in one pass |
 | `StrSlice` / `ArrSlice` | `slice(from, to)` — O(1) views ([String slicing and views](string-views.md)) |
-| `BytesClone` | `bytes::clone()` — the one copy escape hatch |
+| `BytesClone` | `bytes::clone()` — a copy escape hatch (`concat` is the other) |
+| `BytesConcat` | `bytes.concat(a, b)` — the fresh owned join; both operands' window bytes copy out |
 | `CaptureTrace`, `TraceLen/Name/Line/Col/Render` | the stack-trace surface ([Diagnostics](diagnostics.md)) |
 | `StrScan`, `StrStartsWith` | fused host-side scan/classify and prefix test |
 | `StrFromCode` | `str::from_code(n)` — one codepoint to `str` |

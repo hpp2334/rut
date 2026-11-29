@@ -143,12 +143,14 @@ hash/eq interface contract for keys). `?T == ?T` is slot identity: two
 [Rc, dispose, and identity](rc-dispose-identity.md) for the full law
 and the lint on obviously-fresh composites.
 
-## `bytes::clone()` — the one copy escape hatch
+## `bytes::clone()` — a copy escape hatch
 
-`b.clone() -> bytes` mints a fresh buffer with `b`'s octets — a one-shot
-deep copy, the **only copy syntax in the language**. `bytes::from(a)`
-also deep-copies. Every other type shares on binding, and a divergent
-value of any other type is unreachable — build a new one instead.
+`b.clone() -> bytes` mints a fresh buffer with `b`'s octets — a
+one-shot deep copy. `bytes.concat(a, b)` is the second materializing
+op (by design, disclosed): the fresh owned join, both operands'
+window bytes copying out. `bytes::from(a)` also deep-copies. Every
+other type shares on binding, and a divergent value of any other type
+is unreachable — build a new one instead.
 
 ```rut
 use ink::{ Logger };

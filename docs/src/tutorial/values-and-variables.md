@@ -271,9 +271,10 @@ Equality follows the same split:
 | `str`, `bytes` | content comparison |
 | everything else | cell identity — two separately-built literals are never equal |
 
-The one copy escape hatch is `bytes::clone()` — a fresh buffer with the
-same octets. There is no generic copy for any other type; if you need a
-divergent value, build a new one.
+The copy escape hatches are `bytes::clone()` and `bytes.concat()` —
+fresh buffers with the same (or joined) octets. There is no generic
+copy for any other type; if you need a divergent value, build a new
+one.
 
 Absence is `nil` on a nullable `?T` — a nullable peels only through
 the postfix assert `e!` — see

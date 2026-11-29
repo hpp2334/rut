@@ -40,9 +40,21 @@ Absence is `nil` on a nullable
 `slice(from, to) -> str`, `starts_with(from, head) -> bool`,
 `scan(from, set) -> i64`.
 `bytes` members: `len()`, `decode() -> str` (UTF-8, lossy),
-`clone() -> bytes`; type-methods `bytes::zeroed(n) -> bytes` and
-`bytes::from(a: [u8]) -> bytes`. `str::encode()` and `bytes::decode()`
-convert between text and octets.
+`clone() -> bytes`, `slice(from, to) -> bytes`; type-methods
+`bytes::zeroed(n) -> bytes`, `bytes::from(a: [u8]) -> bytes`, and
+`bytes::concat(a: bytes, b: bytes) -> bytes`. `str::encode()` and
+`bytes::decode()` convert between text and octets.
+
+`bytes` indexes and iterates like a sequence: `b[i]` is the octet
+(`u8`) and `for (x of b)` walks the octets. `b.slice(from, to)` mints
+an **O(1) window** — an ordinary `bytes` cell whose bounds are
+**octet bounds** (`bytes` is octet-exact where `str.slice` is
+codepoint-exact); a bounds violation traps, and every read goes
+through the window (`b[i]`, `len()`, `decode()`, iteration, `==`),
+exactly as the `str` view does — see
+[String views](string-views.md). `bytes::concat(a, b)` is the fresh
+owned join: concatenation materializes, both operands' window bytes
+copy out.
 
 ## One regime: primitives by value, everything else shared
 
@@ -55,8 +67,10 @@ interface-typed values, `?T` boxes alike. Writing is gated by the
 const-binding law (see [Modules and visibility](modules-and-visibility.md)),
 never by the sharing.
 
-There is no eager copy: **`bytes::clone()` is the one
-copy escape hatch**. There is no `&`/`*` syntax anywhere.
+There is no eager copy: the two materializing ops are
+**`bytes::clone()`** (a one-shot buffer copy) and **`bytes::concat(a,
+b)`** (the fresh owned join) — both explicit, both by design. There
+is no `&`/`*` syntax anywhere.
 `==` on cells is **identity** (the raw slot compare); `str`/`bytes`
 compare by content — the full table is in
 [Rc, dispose, and identity](rc-dispose-identity.md).

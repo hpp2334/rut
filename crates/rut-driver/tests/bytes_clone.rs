@@ -1,4 +1,5 @@
-//! `bytes::clone()` — the one copy escape hatch. Every cell
+//! `bytes::clone()` — a copy escape hatch (`bytes.concat` is the
+//! other). Every cell
 //! type shares on binding; the clone member is the ONE explicit,
 //! one-shot buffer copy. These tests pin the surface end-to-end: the
 //! member compiles, lowers to the `BytesClone` native (a fresh buffer,

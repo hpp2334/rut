@@ -324,7 +324,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 if name == sym::CLONE && args.is_empty() {
                     // b.clone() -> bytes — a one-shot buffer copy (RFC
-                    // 0044): the ONLY copy escape hatch. Every binding
+                    // 0044): a materializing copy (`concat` is the
+                    // other one, by design). Every binding
                     // shares its cell; this member mints a fresh one.
                     let dst = self.new_reg(TY_BYTES);
                     {
@@ -343,12 +344,63 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.last_reg = dst;
                     return Ok(TY_BYTES);
                 }
+                if name == sym::SLICE && args.len() == 2 {
+                    // b.slice(from, to) -> bytes — an O(1) window: mints
+                    // an `ArrView` over the octets and answers it as a
+                    // plain `bytes` (str.slice's law: the view IS the
+                    // value, NOT boxed). Bounds are OCTET bounds,
+                    // validated by the native against the live octet
+                    // count — the exact emission of the Array-source
+                    // window (`ArrLen` for live, then `ArrSlice`).
+                    let ft = self.compile_expr(args[0], Some(TY_I32))?;
+                    if ft != TY_I32 {
+                        self.ctx.err(sp, "slice(from, to) takes `i32` bounds");
+                        return Err(());
+                    }
+                    let fr = self.last_reg;
+                    let tt = self.compile_expr(args[1], Some(TY_I32))?;
+                    if tt != TY_I32 {
+                        self.ctx.err(sp, "slice(from, to) takes `i32` bounds");
+                        return Err(());
+                    }
+                    let tr = self.last_reg;
+                    let live = self.new_reg(TY_I32);
+                    {
+                        let (argv_off, argc) = self.pool_args(&[]);
+                        self.emit(
+                            Op::CallNat {
+                                nat: Nat::ArrLen,
+                                recv: rreg,
+                                argv_off,
+                                argc,
+                                dst: live,
+                            },
+                            sp.lo,
+                        );
+                    }
+                    let dst = self.new_reg(TY_BYTES);
+                    {
+                        let (argv_off, argc) = self.pool_args(&[fr, tr, live]);
+                        self.emit(
+                            Op::CallNat {
+                                nat: Nat::ArrSlice,
+                                recv: rreg,
+                                argv_off,
+                                argc,
+                                dst,
+                            },
+                            sp.lo,
+                        );
+                    }
+                    self.last_reg = dst;
+                    return Ok(TY_BYTES);
+                }
                 // a registered trait impl on the ref target dispatches
                 // statically on the bare receiver (same law as `str`
                 // above — one ABI variant, the raw register crosses)
                 let who = recv_name(self.ctx, recv);
                 self.ctx.err(sp, format!(
-                    "`bytes` has no method `{}` — its members are `len`/`decode`/`clone` (`bytes_len({who})` is the free-fn spelling)",
+                    "`bytes` has no method `{}` — its members are `len`/`decode`/`clone`/`slice` (`bytes_len({who})` is the free-fn spelling)",
                     self.ctx.name(name)
                 ));
                 return Err(());

@@ -1,0 +1,205 @@
+// the sse pkg's test-fixture consumer (the bytes-pair batch,
+// phase 2). Every entry answers a CANONICAL STRING so the Rust-side
+// suite asserts exact values with zero marshalling guesswork:
+//
+//   a nil next() answer   ->  `N`
+//   a dispatched event    ->  `EV:<event>|<data>|<id or ->`
+//   the sticky facts      ->  the id / the retry hint, `-` when nil
+//
+// Entries drive SseParser directly with `.encode()` str feeds or
+// `bytes::from` octet feeds; the traces pin the plan's test names one
+// to one.
+
+use sse::{ SseParser, SseEvent };
+
+fn ev_text(e: ?SseEvent) -> str {
+    if (e == nil) { return "N"; }
+    let v: SseEvent = e!;
+    let id: str = "-";
+    if (v.id != nil) { id = v.id!; }
+    return f"EV:{v.event}|{v.data}|{id}";
+}
+
+fn id_text(v: ?str) -> str {
+    if (v == nil) { return "-"; }
+    return v!;
+}
+
+fn retry_text(v: ?u32) -> str {
+    if (v == nil) { return "-"; }
+    let n: u32 = v!;
+    return f"{n}";
+}
+
+// ---- the terminators --------------------------------------------------
+
+// "\r\n" is ONE terminator and a trailing "\r" stays undecided: the
+// first feed parks the scan cursor ON its CR (next() is nil), the
+// second feed's "\n" folds the pair (no spurious blank line), the
+// third completes the frame.
+entry fn split_feeds() -> str {
+    let p = SseParser::new();
+    p.feed("event: a\r".encode());
+    let a = ev_text(p.next());
+    p.feed("\ndata: he".encode());
+    let b = ev_text(p.next());
+    p.feed("llo\n\n".encode());
+    let c = ev_text(p.next());
+    return f"{a};{b};{c}";
+}
+
+// lone CRs are terminators too — "\r\r" ends the data line, then the
+// undecided trailing CR waits for one more octet ("\n" pairs with it
+// into the blank line). The mixed "\r\n" run dispatches exactly once.
+entry fn lone_cr() -> str {
+    let p = SseParser::new();
+    p.feed("data: x\r\r".encode());
+    let a = ev_text(p.next());
+    p.feed("\n".encode());
+    let b = ev_text(p.next());
+    let q = SseParser::new();
+    q.feed("event: t\r\ndata: y\r\n\r\n".encode());
+    let c = ev_text(q.next());
+    return f"{a};{b};{c}";
+}
+
+// ---- losslessness ------------------------------------------------------
+
+// a codepoint split across feeds reassembles: the line decodes only
+// once COMPLETE, so the CJK lead + continuation octets survive.
+entry fn multibyte() -> str {
+    // the "data: " prefix rides the first feed so the reassembled
+    // codepoint lands in the data payload (a bare CJK line is an
+    // unknown-field line — the ignored_fields entry pins that path)
+    let p = SseParser::new();
+    p.feed("data: ".encode());
+    p.feed(bytes::from([0xE4, 0xB8]));
+    let a = ev_text(p.next());
+    p.feed(bytes::from([0xAD, 0x0A]));
+    let b = ev_text(p.next());
+    p.feed("\n".encode());
+    let c = ev_text(p.next());
+    return f"{a};{b};{c};{id_text(p.last_event_id())}";
+}
+
+// ---- the BOM gate -------------------------------------------------------
+
+// one leading BOM stripped (whole, and split across feeds); a
+// mid-stream BOM is data.
+entry fn bom() -> str {
+    let p = SseParser::new();
+    p.feed("\u{FEFF}data: a\n\n".encode());
+    let a = ev_text(p.next());
+    let q = SseParser::new();
+    q.feed("data: \u{FEFF}x\n\n".encode());
+    let b = ev_text(q.next());
+    let r = SseParser::new();
+    r.feed(bytes::from([0xEF, 0xBB]));
+    let c = ev_text(r.next());
+    r.feed(bytes::from([0xBF]));
+    let d = ev_text(r.next());
+    r.feed("data: b\n\n".encode());
+    let e = ev_text(r.next());
+    return f"{a};{b};{c};{d};{e}";
+}
+
+// ---- comments and the dispatch law --------------------------------------
+
+entry fn comments() -> str {
+    let p = SseParser::new();
+    p.feed(": keepalive\n\n".encode());
+    let a = ev_text(p.next());
+    p.feed("data: x\n: c\n\n".encode());
+    let b = ev_text(p.next());
+    return f"{a};{b}";
+}
+
+// multi-data joins "\n"; an empty data value (with or without the
+// colon) still dispatches.
+entry fn multi_data() -> str {
+    let p = SseParser::new();
+    p.feed("data: a\ndata: b\n\n".encode());
+    let a = ev_text(p.next());
+    let q = SseParser::new();
+    q.feed("data:\n\n".encode());
+    let b = ev_text(q.next());
+    let r = SseParser::new();
+    r.feed("data\n\n".encode());
+    let c = ev_text(r.next());
+    return f"{a};{b};{c}";
+}
+
+// ---- the fields and the sticky facts -------------------------------------
+
+entry fn fields() -> str {
+    let p = SseParser::new();
+    p.feed("event: tick\nid: 7\nretry: 250\ndata: 1\n\n".encode());
+    let a = ev_text(p.next());
+    return f"{a};{id_text(p.last_event_id())};{retry_text(p.retry_hint())}";
+}
+
+// id-only / retry-only frames set the line-time facts but dispatch
+// nothing; the data frame dispatches alone (its id reset by the first
+// blank line).
+entry fn fact_only() -> str {
+    let p = SseParser::new();
+    p.feed("id: 9\n\nretry: 100\n\ndata: x\n\n".encode());
+    let a = ev_text(p.next());
+    return f"{a};{id_text(p.last_event_id())};{retry_text(p.retry_hint())}";
+}
+
+entry fn nul_id() -> str {
+    let p = SseParser::new();
+    p.feed("id: a\0b\n\ndata: x\n\n".encode());
+    let a = ev_text(p.next());
+    return f"{a};{id_text(p.last_event_id())}";
+}
+
+// the spec's reset: a bare `id:` clears the fact — no Last-Event-ID
+// on the next reconnect.
+entry fn empty_id_clears() -> str {
+    let p = SseParser::new();
+    p.feed("id: 1\ndata: a\n\n".encode());
+    let a = ev_text(p.next());
+    let i1 = id_text(p.last_event_id());
+    p.feed("id\ndata: b\n\n".encode());
+    let b = ev_text(p.next());
+    let i2 = id_text(p.last_event_id());
+    return f"{a};{i1};{b};{i2}";
+}
+
+entry fn ignored_fields() -> str {
+    let p = SseParser::new();
+    p.feed("retry: fast\ncustom: v\ndata: 1\n\n".encode());
+    let a = ev_text(p.next());
+    return f"{a};{retry_text(p.retry_hint())}";
+}
+
+entry fn retry_saturates() -> str {
+    let p = SseParser::new();
+    p.feed("retry: 99999999999999999999\ndata: x\n\n".encode());
+    let a = ev_text(p.next());
+    return f"{a};{retry_text(p.retry_hint())}";
+}
+
+// ---- stream-end laws ------------------------------------------------------
+
+// a pending frame without its blank line never dispatches — no event
+// on any number of next() calls after.
+entry fn eof_discards() -> str {
+    let p = SseParser::new();
+    p.feed("data: half".encode());
+    let a = ev_text(p.next());
+    let b = ev_text(p.next());
+    return f"{a};{b}";
+}
+
+// buffered frames answer one per call, then nil.
+entry fn buffered() -> str {
+    let p = SseParser::new();
+    p.feed("data: 1\n\ndata: 2\n\n".encode());
+    let a = ev_text(p.next());
+    let b = ev_text(p.next());
+    let c = ev_text(p.next());
+    return f"{a};{b};{c}";
+}

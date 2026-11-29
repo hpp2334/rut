@@ -97,7 +97,7 @@ entry fn main() {
     let log = Logger("bytes");
     let b = "rut runs".encode();
     log.info(f"len={b.len()} decode={b.decode()}");
-    let copy = b.clone();     // the ONLY copy escape hatch
+    let copy = b.clone();     // a copy escape hatch (concat is the other)
     let z = bytes::zeroed(4);
     let from = bytes::from([1, 2, 3]);
     log.info(f"same={copy == b} zeroed={z.len()} from={from.len()}");

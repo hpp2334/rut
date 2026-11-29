@@ -338,7 +338,7 @@ headers) finds no slot: the disclosed best-effort law above. The
 contract and the embedder-side doors are in
 [embedding and native modules](embedding.md#the-std-http-lane--your-own-transport-pkg_over);
 the rut-side disclosures are in
-[core and the swappable packages](stdlib.md#calcs-company-async-and-http).
+[core and the swappable packages](stdlib.md#calcs-company-async-http-and-sse).
 
 ## Declaration files as artifacts
 
