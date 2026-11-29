@@ -120,6 +120,18 @@ fn leaf_world(tag: &str, name: &str, body: &str) -> rut_testkit::Scratch {
 
 const UTIL_BODY: &str = "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
 
+/// `<name>@<pin16>` — the store dir one pinned dep lands at (the pin
+/// IS the address). Local twin: the derivation is `FileDepot`'s
+/// private law now; this test lays fixtures where `rut install`
+/// would publish.
+fn store_dir(name: &str, pin: &str) -> String {
+    let pin = pin.to_ascii_lowercase();
+    format!("{name}@{}", &pin[..pin.len().min(16)])
+}
+
+/// Inside a store dep dir: the extracted tree.
+const UNPACK_DIR: &str = "unpack";
+
 /// A deep util tree: the root declares `pub mod layout;`, layout
 /// declares `pub mod grid;` — two levels of declared children — and
 /// the consumer walks `use util::layout::grid::{deep}` to the leaf.
@@ -477,8 +489,8 @@ fn embedder_offer_mounts_the_store_unpack_tree() {
     let unpack = home
         .path()
         .join("deps")
-        .join(rut_driver::store_dir("util", &pin))
-        .join(rut_driver::UNPACK_DIR);
+        .join(store_dir("util", &pin))
+        .join(UNPACK_DIR);
     std::fs::create_dir_all(unpack.join("src")).unwrap();
     std::fs::write(unpack.join("rut.jsonc"), manifest("util", "mod.rut", "")).unwrap();
     std::fs::write(
@@ -616,8 +628,8 @@ fn a_gutted_store_tree_falls_back_to_the_temp_unpack() {
     let unpack = home
         .path()
         .join("deps")
-        .join(rut_driver::store_dir("util", &pin))
-        .join(rut_driver::UNPACK_DIR);
+        .join(store_dir("util", &pin))
+        .join(UNPACK_DIR);
     std::fs::create_dir_all(&unpack).unwrap();
     std::fs::write(unpack.join("rut.jsonc"), manifest("util", "mod.rut", "")).unwrap();
 
@@ -683,8 +695,8 @@ fn a_gutted_store_tree_falls_back_in_the_pack_lane_too() {
     let unpack = _home
         .path()
         .join("deps")
-        .join(rut_driver::store_dir("util", &pin))
-        .join(rut_driver::UNPACK_DIR);
+        .join(store_dir("util", &pin))
+        .join(UNPACK_DIR);
     std::fs::create_dir_all(&unpack).unwrap();
     std::fs::write(unpack.join("rut.jsonc"), manifest("util", "mod.rut", "")).unwrap();
 
@@ -748,8 +760,8 @@ fn a_gutted_mod_child_falls_back_to_the_temp_unpack() {
     let unpack = home
         .path()
         .join("deps")
-        .join(rut_driver::store_dir("util", &pin))
-        .join(rut_driver::UNPACK_DIR);
+        .join(store_dir("util", &pin))
+        .join(UNPACK_DIR);
     std::fs::create_dir_all(unpack.join("src/layout/grid")).unwrap();
     std::fs::write(unpack.join("rut.jsonc"), manifest("util", "mod.rut", "")).unwrap();
     std::fs::write(unpack.join("src/mod.rut"), DEEP_ROOT).unwrap();
@@ -836,8 +848,8 @@ fn a_whole_deep_store_tree_mounts_from_the_store() {
     let unpack = home
         .path()
         .join("deps")
-        .join(rut_driver::store_dir("util", &pin))
-        .join(rut_driver::UNPACK_DIR);
+        .join(store_dir("util", &pin))
+        .join(UNPACK_DIR);
     std::fs::create_dir_all(unpack.join("src/layout/grid")).unwrap();
     std::fs::write(unpack.join("rut.jsonc"), manifest("util", "mod.rut", "")).unwrap();
     std::fs::write(

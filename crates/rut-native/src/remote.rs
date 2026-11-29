@@ -1,21 +1,24 @@
 //! The remote-deps policy: how url bytes arrive and how they are
 //! cached. [`DepRemote`] is the trait — all bytes-level, no paths
 //! cross it; [`HttpRemote`] is the standard implementation —
-//! cache-first (a hit NEVER touches the network). THE DEFAULT IS
-//! CACHE-ONLY: a miss errors loudly — the `rut install` door (or
-//! an embedder's [`DepRemote::write`] priming) fills the
-//! cache; run/pack-style loads never download. Networking is the
-//! EXPLICIT [`HttpRemote::online`] choice: a miss GETs on a private
-//! worker thread and writes the cache back atomically, under hard
-//! timeouts (10 s connect, 60 s whole-request) — a stalled host fails
-//! loudly, never hangs.
+//! cache-first for `at` (a hit NEVER touches the network), the WIRE
+//! for `online`. THE DEFAULT IS CACHE-ONLY: a miss errors loudly —
+//! the `rut install` door (or an embedder's [`DepRemote::write`]
+//! priming) fills the cache; run/pack-style loads never download.
+//! Networking is the EXPLICIT [`HttpRemote::online`] choice: a miss
+//! GETs on a private worker thread and hands the bytes back under
+//! hard timeouts (10 s connect, 60 s whole-request) — a stalled host
+//! fails loudly, never hangs. Nothing writes a flat cache on the wire
+//! lane: the global store's publish is install's verify-then-rename,
+//! never a side effect of a fetch.
 //!
-//! Layout law: `<root>/<sha256(url)><ext>` — the filename never
+//! The flat cache (`<root>/<sha256(url)><ext>` — the filename never
 //! carries the url's syntax, only its identity; the extension is the
-//! artifact kind (`.zip` for source zips, `.rutbundle` otherwise — the
-//! same split the url's own tail names). The `http` feature (default
-//! on) arms the wire for the online remotes; without it even they error
-//! loudly on a miss.
+//! artifact kind) rides `at`'s root ONLY, interim: the family dies in
+//! Phase 4 with the bytes seam (the walk reads the store, install
+//! publishes it — the remote becomes the wire alone). The `http`
+//! feature (default on) arms the wire for the online remotes; without
+//! it even they error loudly on a miss.
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -68,16 +71,19 @@ pub trait DepRemote {
     }
 }
 
-/// The standard remote: cache-first, and CACHE-ONLY by default —
-/// `at` never networks (a miss is the loud offline error; prime the
-/// cache with `rut install` or an embedder's `DepRemote::write`).
-/// `online` is the explicit wire-on flavor: a miss GETs, under hard
-/// timeouts. Both take the cache root EXPLICITLY — the conventional
-/// embedder root is `rut_driver::deps_dir()` (the global dep store
-/// root the CLI lanes ride); nothing ever defaults to a write beside
-/// the project.
+/// The standard remote: `at` is cache-first and CACHE-ONLY — a miss
+/// is the loud offline error, never a GET (prime the cache with `rut
+/// install` or an embedder's `DepRemote::write`). `online` is the
+/// explicit wire-on flavor: a miss GETs, under hard timeouts —
+/// ROOTLESS, nothing writes a flat cache on its path (the walk reads
+/// the depot; install publishes it). The conventional embedder depot
+/// is `FileDepot::at(&fs, &rut_native::rut_home())` — the remote is
+/// only the wire beside it, and never defaults to a write beside the
+/// project.
 pub struct HttpRemote {
-    root: PathBuf,
+    /// the flat cache root — `at()`'s only (`None` on a rootless
+    /// `online`); interim: the whole family dies in Phase 4
+    root: Option<PathBuf>,
     /// `true` — a miss may GET; `false` — cache-only.
     wire: bool,
     #[cfg(feature = "http")]
@@ -89,20 +95,21 @@ impl HttpRemote {
     /// error, never a GET. The default remote.
     pub fn at(root: impl Into<PathBuf>) -> Self {
         HttpRemote {
-            root: root.into(),
+            root: Some(root.into()),
             wire: false,
             #[cfg(feature = "http")]
             client: Self::plain_client(),
         }
     }
 
-    /// An explicit cache root with the wire armed — a miss GETs on a
-    /// private worker thread (redirects on, loud status errors, the
-    /// size cap) under hard timeouts and writes the cache back
-    /// atomically. The ONLY flavor that networks.
-    pub fn online(root: impl Into<PathBuf>) -> Self {
+    /// The wire, armed and ROOTLESS — a miss GETs on a private worker
+    /// thread (redirects on, loud status errors, the size cap) under
+    /// hard timeouts and hands the bytes back. The ONLY flavor that
+    /// networks, and it caches nothing: the store's publish is
+    /// install's verify-then-rename.
+    pub fn online() -> Self {
         HttpRemote {
-            root: root.into(),
+            root: None,
             wire: true,
             #[cfg(feature = "http")]
             client: Self::wired_client(),
@@ -128,32 +135,45 @@ impl HttpRemote {
             .expect("http client")
     }
 
-    /// The cache path for a url: `<root>/<sha256(url)><ext>` — the
-    /// extension follows the url's own artifact kind (`.zip` for
+    /// The flat cache entry's name for a url: `<sha256(url)><ext>` —
+    /// the extension follows the url's own artifact kind (`.zip` for
     /// source zips, `.rutbundle` otherwise), the hash the identity.
-    /// Concrete, so a host can inspect or delete one entry.
-    pub fn path_for(&self, url: &str) -> PathBuf {
-        self.root.join(format!(
+    fn flat_name(&self, url: &str) -> String {
+        format!(
             "{}{}",
             sha256_hex(url.as_bytes()),
             rut_driver::bundle::cache_ext(url)
-        ))
+        )
+    }
+
+    /// The cache path for a url — `<root>/<sha256(url)><ext>` —
+    /// `None` on a rootless remote (the wire-only flavor caches
+    /// nothing). Concrete, so a host can inspect or delete one entry.
+    /// interim: the flat-cache family dies in Phase 4.
+    pub fn path_for(&self, url: &str) -> Option<PathBuf> {
+        self.root
+            .as_ref()
+            .map(|root| root.join(self.flat_name(url)))
     }
 
     /// Delete a poisoned entry (a pin mismatch poisons by definition —
     /// the pin is checked at the mount door on every load, so a bad
     /// entry reloads bad forever). `true` when an entry was removed.
     pub fn evict(&self, url: &str) -> bool {
-        std::fs::remove_file(self.path_for(url)).is_ok()
+        self.root
+            .as_ref()
+            .and_then(|root| std::fs::remove_file(root.join(self.flat_name(url))).ok())
+            .is_some()
     }
 
-    /// The miss arm: the wire when this remote has one, the loud
-    /// refusal when it does not (an `at()` remote, or a build without
-    /// the `http` feature).
+    /// The miss arm: the wire when this remote has one (the bytes
+    /// ONLY — no cache write: the store's publish is install's
+    /// verify-then-rename), the loud refusal when it does not (an
+    /// `at()` remote, or a build without the `http` feature).
     #[cfg(feature = "http")]
     fn fetch_miss(&self, url: &str) -> Result<Vec<u8>, RemoteError> {
         if self.wire {
-            self.get(url)
+            self.get_bytes(url)
         } else {
             self.get_offline(url)
         }
@@ -170,20 +190,6 @@ impl HttpRemote {
         } else {
             self.get_offline(url)
         }
-    }
-
-    /// The wire half: GET with redirects, loud status errors, the size
-    /// cap — the CLI's old transport, verbatim, run to completion on a
-    /// private worker thread so `fetch` can hand back a READY future
-    /// (any executor works, noop-waker `block_on` included).
-    #[cfg(feature = "http")]
-    fn get(&self, url: &str) -> Result<Vec<u8>, RemoteError> {
-        let bytes = self.get_bytes(url)?;
-        let joined_url = url.to_string();
-        // write the cache back atomically — a half-fetched entry never
-        // masquerades as a hit (the same law the CLI's fetcher had)
-        DepRemote::write(self, &joined_url, &bytes)?;
-        Ok(bytes)
     }
 
     /// The bare GET — the transport only, NO cache write: redirects
@@ -278,24 +284,30 @@ impl DepRemote for HttpRemote {
     }
 
     /// Read the sha-named entry — `None` on any miss or IO error (a
-    /// missing or unreadable cache entry is a miss, not a failure).
+    /// missing or unreadable cache entry is a miss, not a failure). A
+    /// rootless remote caches nothing.
     fn lookup(&self, url: &str) -> Option<Vec<u8>> {
-        std::fs::read(self.path_for(url)).ok()
+        self.root
+            .as_ref()
+            .and_then(|root| std::fs::read(root.join(self.flat_name(url))).ok())
     }
 
-    /// Atomic tmp+rename store: a reader never sees a partial entry.
-    /// The tmp name is unique per WRITER (pid + call counter) — two
+    /// Atomic tmp+rename store — `at`'s cache fill; a ROOTLESS remote
+    /// refuses loudly (it is the wire alone). The tmp name is unique
+    /// per WRITER (pid + call counter) — two
     /// processes storing the same entry concurrently each own their
     /// tmp, so one's rename can never steal the other's (a shared
     /// `<sha>.part` made concurrent primes abort with a spurious
     /// `cannot finalize: No such file or directory`).
     fn write(&self, url: &str, bytes: &[u8]) -> Result<(), RemoteError> {
-        let path = self.path_for(url);
-        std::fs::create_dir_all(&self.root).map_err(|e| {
+        let root = self.root.as_ref().ok_or_else(|| {
             RemoteError::new(format!(
-                "{}: cannot create cache dir: {e}",
-                self.root.display()
+                "this remote does not cache — refused to store {url}"
             ))
+        })?;
+        let path = root.join(self.flat_name(url));
+        std::fs::create_dir_all(root).map_err(|e| {
+            RemoteError::new(format!("{}: cannot create cache dir: {e}", root.display()))
         })?;
         static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let n = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

@@ -138,12 +138,12 @@ fn leaf_bundle(tag: &str, name: &str, body: &str) -> Vec<u8> {
 /// The project's lockfile under `$RUT_HOME/locks/` — the derivation
 /// law (`sha256(canonical project path)[:16]`), spelled against this
 /// lane's scratch home (the children carry it as `RUT_HOME`; this
-/// side computes rather than env-reads).
+/// side computes rather than env-reads). Local twin: the lock path is
+/// `install_lock.rs`'s own law now.
 fn lockfile_for(home: &Path, project: &Path) -> PathBuf {
     let canonical = project.canonicalize().unwrap();
     let hash = rut_driver::sha256_hex(canonical.to_string_lossy().as_bytes());
-    home.join(rut_driver::LOCKS_DIR)
-        .join(format!("{}.lock", &hash[..16]))
+    home.join("locks").join(format!("{}.lock", &hash[..16]))
 }
 
 #[test]

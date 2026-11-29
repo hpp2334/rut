@@ -62,8 +62,16 @@ fn cache_entries(home: &Path) -> Vec<PathBuf> {
 /// The store dir a pinned dep lands in
 /// (`<RUT_HOME>/deps/<spec>@<sha[:16]>/`) — the pin IS the address.
 fn store_dir_for(home: &Path, spec: &str, url: &str, pin: &str) -> PathBuf {
-    home.join("deps")
-        .join(rut_driver::store_dir_keyed(spec, pin, url))
+    let pin = pin.to_ascii_lowercase();
+    let dir = format!("{spec}@{}", &pin[..pin.len().min(16)]);
+    // a COMPILED artifact's address carries the module-binary wire
+    // VERSION — served only to the toolchain that wrote it
+    let dir = if rut_native::cache_ext(url).trim_start_matches('.') == "rutbundle" {
+        format!("{dir}.v{}", rut_core::binary::VERSION)
+    } else {
+        dir
+    };
+    home.join("deps").join(dir)
 }
 
 #[test]

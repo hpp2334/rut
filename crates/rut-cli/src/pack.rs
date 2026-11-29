@@ -64,11 +64,11 @@ pub(crate) fn pack(args: &PackArgs) {
             &remote,
         )) {
             Ok(b) => b,
-            Err(e) => pack_failed(e),
+            Err(e) => pack_failed(p, e),
         },
         PackMode::Source => match cache::block_on(rut_native::pack_dir_zip_with(p, &remote)) {
             Ok(b) => (b, None),
-            Err(e) => pack_failed(e),
+            Err(e) => pack_failed(p, e),
         },
     };
     let out = out.map(std::path::PathBuf::from).unwrap_or_else(|| {
@@ -104,9 +104,10 @@ pub(crate) fn pack(args: &PackArgs) {
 }
 
 /// A pack failure: the message, the poisoned-cache eviction when the
-/// pin law names one, exit 2.
-fn pack_failed(e: rut_driver::pack::PackError) -> ! {
+/// pin law names one, exit 2. The project dir rides so the eviction
+/// can read the lock row that names the poisoned entry.
+fn pack_failed(dir: &std::path::Path, e: rut_driver::pack::PackError) -> ! {
     eprintln!("{e}");
-    cache::evict_poisoned_cache(&e.to_string());
+    cache::evict_poisoned_cache(dir, &e.to_string());
     std::process::exit(2);
 }

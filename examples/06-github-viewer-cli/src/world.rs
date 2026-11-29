@@ -21,6 +21,7 @@
 //! shared home, not dead code:
 #![allow(dead_code)]
 
+use rut_driver::Depot;
 use rut_vm::HostPkg;
 
 /// The host-body installs: the calc Math surface, the nmap table,
@@ -83,17 +84,17 @@ pub fn expected() -> rut_vm::interp::ExpectedHostFns {
 /// lock pins — the walk then resolves cache-only. A cold store would
 /// push the mount to the network (or fail it offline); the boot gate
 /// SKIPS on cold, it never fails for a cold store. (`rut install` in
-/// the example dir warms it — the pin IS the address:
-/// `<name>@<sha256[:16]>`.)
+/// the example dir warms it — the depot's vouching read answers: the
+/// meta.json vouches the pin.) The conventional embedder depot is
+/// `FileDepot::at(&fs, &rut_home())` — the ENDGAME shape.
 pub fn store_warm() -> bool {
     let lock_text =
         std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("rut.lock"))
             .expect("read rut.lock");
     let lock = rut_driver::parse_lock(&lock_text).expect("parse rut.lock");
-    let deps = rut_driver::deps_dir();
-    lock.deps().iter().all(|row| {
-        std::path::Path::new(&deps)
-            .join(rut_driver::store_dir(&row.pkg, &row.sha256))
-            .is_dir()
-    })
+    let mut fs = rut_native::FsSource::new();
+    let depot = rut_driver::FileDepot::at(&mut fs, &rut_native::rut_home());
+    lock.deps()
+        .iter()
+        .all(|row| depot.entry(&row.pkg, &row.sha256, &row.url).is_some())
 }

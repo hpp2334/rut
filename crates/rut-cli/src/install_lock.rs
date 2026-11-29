@@ -1,9 +1,10 @@
 //! The per-project install lock — `rut install`'s kernel-enforced
 //! mutual exclusion, acquired ONCE at CLI entry before any download
 //! or rut.lock write. One lockfile per project under
-//! `$RUT_HOME/locks/` (the CANONICAL dir's sha256 names it —
-//! rut-driver's derivation law, so symlinked spellings share one
-//! lock); different projects never wait on each other, readers
+//! `$RUT_HOME/locks/` (the CANONICAL dir's sha256 names it — this
+//! crate's own derivation law, the home resolved through
+//! rut-native's [`rut_native::rut_home`]; symlinked spellings share
+//! one lock); different projects never wait on each other, readers
 //! (`run`/`pack`, the editor) never lock at all, and the global
 //! store stays lock-free — content addressing + idempotent publishes
 //! make cross-project races safe by construction.
@@ -24,6 +25,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use fd_lock::{RwLock, RwLockWriteGuard};
+use sha2::{Digest, Sha256};
 
 /// The production wait: how long a second install keeps trying before
 /// failing loudly — ten minutes, never an open-ended block.
@@ -31,6 +33,30 @@ const WAIT: Duration = Duration::from_secs(10 * 60);
 
 /// The try-again cadence while waiting.
 const POLL: Duration = Duration::from_millis(250);
+
+/// The locks root under the rut home — install's mutexes, NOT deps:
+/// the path law lives here (rut-native's [`rut_native::rut_home`] is
+/// the `$RUT_HOME` resolution).
+const LOCKS_DIR: &str = "locks";
+
+/// `<rut_home>/locks/<sha256(canonical project path)[:16]>.lock` —
+/// the per-project INSTALL lock: `rut install`'s kernel-enforced
+/// mutual exclusion (readers never lock; the global store stays
+/// lock-free). The input must be the project dir's CANONICAL spelling
+/// (the caller canonicalizes) so symlinked paths share one lockfile.
+/// The file is a STABLE flock target — created if missing, never
+/// renamed or deleted (locking rut.lock itself is broken by its own
+/// tmp+rename write), and accumulation is accepted (a future `--gc`
+/// prunes). The hash is this crate's own sha2 dep.
+fn lock_path(canonical_project: &str) -> PathBuf {
+    let digest = Sha256::digest(canonical_project.as_bytes());
+    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    PathBuf::from(format!(
+        "{}/{LOCKS_DIR}/{}.lock",
+        rut_native::rut_home(),
+        &hex[..16]
+    ))
+}
 
 /// The lockfile's open recipe: create if missing (a STABLE file — it
 /// is never renamed or deleted), read+write (the holder truncates its
@@ -88,7 +114,7 @@ pub(crate) fn acquire_with_deadline(
     let canonical = project_dir
         .canonicalize()
         .map_err(|e| format!("{}: {e}", project_dir.display()))?;
-    let path = PathBuf::from(rut_driver::install_lock_path(&canonical.to_string_lossy()));
+    let path = lock_path(&canonical.to_string_lossy());
     let root = path.parent().unwrap_or_else(|| Path::new("/"));
     std::fs::create_dir_all(root).map_err(|e| {
         format!(
@@ -226,10 +252,13 @@ mod tests {
         rut_testkit::Scratch::new(&format!("cli-lock-proj-{tag}"))
     }
 
-    /// The lockfile a project's install lock rides.
+    /// The lockfile a project's install lock rides — this lane's own
+    /// derivation, spelled against the test's env (the children carry
+    /// `RUT_HOME`; this side reads it per call, the same door prod
+    /// spells).
     fn lockfile(dir: &Path) -> PathBuf {
         let canonical = dir.canonicalize().unwrap();
-        PathBuf::from(rut_driver::install_lock_path(&canonical.to_string_lossy()))
+        lock_path(&canonical.to_string_lossy())
     }
 
     // a test's wait: short enough to fail fast, long enough for a
@@ -245,7 +274,7 @@ mod tests {
         let path = lockfile(&dir);
         assert!(path.is_file(), "{}: the lockfile lands", path.display());
         assert!(
-            path.starts_with(_home.0.join(rut_driver::LOCKS_DIR)),
+            path.starts_with(_home.0.join(LOCKS_DIR)),
             "the lockfile lives under $RUT_HOME/locks"
         );
         let text = std::fs::read_to_string(&path).unwrap();

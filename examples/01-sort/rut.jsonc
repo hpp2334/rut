@@ -8,10 +8,12 @@
   // (dist/std-v23/pouch.zip, jsDelivr-served at the tag, pinned in
   // rut.lock — the pin is law at the mount door on every load). pouch is a
   // GENERIC owner — this app's consumer-spelled `Vec<i32>` compiles
-  // from the source at the link. The embedder names
-  // its remote policy (`load_path_session_with` + `HttpRemote::online`
-  // over `rut_driver::deps_dir()` — the global store root)
-  // — a cold start networks on the miss, a warm start is pure cache; the TESTS prime an
+  // from the source at the link. The embedder names its load half
+  // (`load_path_session_with` + the rootless `HttpRemote::online` —
+  // the wire beside the conventional embedder depot,
+  // `FileDepot::at(&fs, &rut_home())`)
+  // — a cold start networks on the miss, a warm store mounts its
+  // trees; the TESTS prime an
   // offline remote from the committed artifacts (dist/std plays the
   // wire), so the gates never touch the network.
   "name": "sort",

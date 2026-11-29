@@ -117,7 +117,7 @@ pub(crate) fn run(args: &RunArgs) {
         Ok(x) => x,
         Err(e) => {
             eprintln!("{e}");
-            cache::evict_poisoned_cache(&e);
+            cache::evict_poisoned_cache(p, &e);
             std::process::exit(2);
         }
     };

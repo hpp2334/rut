@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use rut_driver::{sha256_hex, LockFile, LockRow};
+use rut_driver::{Depot, EntryMeta, LockFile, LockRow};
 
 use crate::cache;
 use crate::install_lock;
@@ -74,13 +74,15 @@ fn law_pins(dir: &Path) -> BTreeMap<String, String> {
 /// address with a meta that vouches it (full sha256 == pin) ⇒ HIT —
 /// the artifact bytes ride, no wire, no re-hash (install-time
 /// verification is the only hash pass). Else MISS: GET through the
-/// remote's bare door, hash the bytes, and — `locked` mode — verify
+/// remote's bare door, hash the bytes (`EntryMeta::of` — the depot's
+/// one hashing door; no caller hashes), and — `locked` mode — verify
 /// against the law pin: a mismatch is a `~` drift row and publishes
 /// NOTHING (drift never enters the store); a url the lock has no row
 /// for is a `+` drift row whose bytes publish under their own hash
 /// (the address is content-derived, so the entry stays internally
 /// truthful — it is simply never what the lock pins). Everything else
-/// publishes into the store (tmp sibling → one atomic rename).
+/// publishes into the store through the depot's `put` (tmp sibling →
+/// one atomic rename — the depot's own law).
 ///
 /// Note on the rows: in practice they carry only `[deps]` url rows —
 /// `[dev-deps]` descriptors are path-only by grammar (a url there is
@@ -103,6 +105,8 @@ pub(crate) fn progress_loop(
         bytes: 0,
         drift: Vec::new(),
     };
+    let mut fs = rut_native::FsSource::new();
+    let mut depot = rut_driver::FileDepot::at(&mut fs, &rut_native::rut_home());
     for (spec, url) in &out.rows {
         let law_pin = law.get(url);
         // the store hit: the dir present, the meta vouching the pin
@@ -122,7 +126,7 @@ pub(crate) fn progress_loop(
         eprintln!("{cmd}: {spec} — downloaded ({} bytes)", bytes.len());
         out.downloaded += 1;
         out.bytes += bytes.len();
-        let hashed = sha256_hex(&bytes);
+        let hashed = EntryMeta::of(spec, url, &bytes).sha256().to_string();
         let mut publish = true;
         if locked {
             match law_pin {
@@ -139,7 +143,10 @@ pub(crate) fn progress_loop(
             }
         }
         if publish {
-            cache::store_publish(spec, url, &hashed, &bytes)?;
+            let tree = cache::unpack_entries(url, &bytes)?;
+            depot
+                .put(spec, url, &bytes, &tree)
+                .map_err(|e| e.to_string())?;
         }
         out.pins.insert(url.clone(), hashed);
         out.map.insert(url.clone(), bytes);
@@ -193,7 +200,7 @@ pub(crate) fn install(args: &InstallArgs) {
 /// Atomic tmp+rename (the lock-write style): the mirror lands whole
 /// or not at all.
 fn write_core_mirror() {
-    let path = PathBuf::from(rut_driver::rut_home()).join(rut_driver::CORE_MIRROR);
+    let path = PathBuf::from(rut_native::rut_home()).join(rut_driver::CORE_MIRROR);
     if let Some(dir) = path.parent() {
         if let Err(e) = std::fs::create_dir_all(dir) {
             eprintln!("install: cannot create {}: {e}", dir.display());
@@ -281,7 +288,7 @@ fn install_plain(p: &Path) {
     );
     if let Err(e) = rut_native::load_dir_resolved(p, &got.map, &got.pins) {
         eprintln!("install: {e}");
-        cache::evict_poisoned_cache(&e.to_string());
+        cache::evict_poisoned_cache(p, &e.to_string());
         std::process::exit(2);
     }
     let lock_path = p.join("rut.lock");

@@ -2,30 +2,45 @@
 //! body compilation, M1) ─► LIR ─► binary emit. The embedder doors:
 //! the run chain (`RutRun::new()..compile()`) and
 //! `compile_module` (the single-source lane). PROVABLY PURE: no fs,
-//! no net, no walk, no `Path` anywhere in this crate (the grep gate)
-//! — the directory walk, the `Source`/`DepRemote` traits, the
-//! remotes, and the pack lanes live in `rut-native`.
+//! no net, no walk, no `Path`, no env anywhere in this crate (the
+//! grep gate) — the project tree reads through the [`Fs`] seam, the
+//! deps through the [`Depot`] seam, the directory walk, the remotes,
+//! and the pack lanes live in `rut-native`.
 
 pub(crate) mod session;
 
 pub mod bundle;
 pub mod compile;
 pub mod decl;
+pub(crate) mod depot;
+pub(crate) mod fs;
 pub(crate) mod graph;
 pub mod loader;
 pub mod lock;
 pub mod mods;
 pub mod pack;
 pub mod run;
-pub mod store;
 
 pub use bundle::{parse_manifest, Manifest};
 pub use compile::{
     compile_module, compile_program, compile_program_pre, compile_program_resolved, ir_dump_of,
     CompileOutput, ProgramOutput, SeedGroup, Seeds,
 };
-pub use decl::lower_decl_module;
+/// The decl surface: the core prelude's canonical embed and its
+/// store-mirror tail — the toolchain's core-mirror paths, DECL
+/// vocabulary.
+pub use decl::{lower_decl_module, CORE_DECL, CORE_MIRROR};
+/// The dep depot contract — where deps are put and read back with
+/// their metadata: [`FileDepot`] over an [`Fs`] seam (the layout's
+/// one home, keys private), [`EntryMeta`] (the vouching record), and
+/// the CRUD face every dep crossing spells.
+pub use depot::{DepBody, DepEntry, Depot, DepotError, EntryMeta, FileDepot};
+pub use fs::{Fs, FsError, Stat};
 pub use graph::GraphOutput;
+/// The pin law's arithmetic — public while the walk lives in
+/// `rut-native` (its mount door pins bytes by hash on every load and
+/// its flat cache names entries by it); the depot's hashing door is
+/// [`EntryMeta::of`].
 pub use loader::{bundle_entry_pkg, sha256_hex};
 /// The pin ledger: `rut.lock` parses and renders through here —
 /// one lock per walk root, beside the root `rut.jsonc`.
@@ -50,12 +65,3 @@ pub use rut_ast::parser::Mode;
 /// tests and embedders that spell a unit's module layout directly.
 pub use rut_lir::check::{ModInputs, ModScope};
 pub use session::HostRow;
-/// The global dep store's derivation core — addresses, file names,
-/// the meta shape (`$RUT_HOME` resolution included): one helper set,
-/// shared by the CLI's writer and every reader.
-pub use store::{
-    deps_dir, install_lock_path, parse_store_meta, run_cache_path, rut_home, store_artifact_name,
-    store_dir, store_dir_keyed, store_format, store_meta_json, StoreMeta, StoreMetaError,
-    ARTIFACT_STEM, CORE_DECL, CORE_MIRROR, DEPS_DIR, LOCKS_DIR, META_NAME, RUN_DIR,
-    STORE_META_FORMAT_VERSION, UNPACK_DIR,
-};

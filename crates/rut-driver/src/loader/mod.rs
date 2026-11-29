@@ -23,9 +23,11 @@ use crate::run::{RunError, Walk};
 use crate::session::{Mounted, MountedBody};
 use crate::Mode;
 
-/// The hex sha256 of `bytes` — the pin law's arithmetic. Public so a
-/// call site can key its cache by url (the CLI does) without a sha2
-/// dependency of its own.
+/// The hex sha256 of `bytes` — the pin law's arithmetic. Public while
+/// the walk lives in rut-native: its mount door pins those bytes by
+/// hash on every load, and its flat cache names entries by it. The
+/// depot's hashing door is [`EntryMeta::of`](crate::EntryMeta::of) —
+/// a depot consumer never hashes.
 pub fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(bytes);

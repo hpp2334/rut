@@ -39,8 +39,36 @@ fn session(p: &mut plugin::Plugin) -> i64 {
     p.shutdown().unwrap()
 }
 
+/// Prime the plugin's HERMETIC SCRATCH cache from the committed
+/// dist/std artifacts — the pin's bytes are the committed bytes, so
+/// the demo is hermetic by construction (the CDN is never a lane
+/// here; the rootless `online` wire belongs to the store lanes, and
+/// this demo owns its cache wholesale). `DepRemote::write` is the
+/// stand-in for the GET.
+fn prime_cache() {
+    let remote = rut_native::HttpRemote::at(plugin::cache_root());
+    let manifest_text = std::fs::read_to_string(Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/plugin/rut.jsonc"
+    )))
+    .expect("read the plugin manifest");
+    let manifest = rut_driver::bundle::parse_manifest(&manifest_text).expect("parse manifest");
+    let dist = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../dist/std-v20"
+    ));
+    for desc in manifest.deps.values() {
+        let Some(url) = desc.get("url") else { continue };
+        let artifact = url.rsplit('/').next().unwrap_or_default();
+        let bytes = std::fs::read(dist.join(artifact))
+            .unwrap_or_else(|e| panic!("the committed artifact is the cache — {artifact}: {e}"));
+        rut_native::DepRemote::write(&remote, url, &bytes).expect("prime the cache");
+    }
+}
+
 fn main() {
     let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/plugin"));
+    prime_cache();
 
     // form 1: the module directory
     let mut p = plugin::Plugin::load(dir, &limits()).unwrap();
@@ -55,13 +83,13 @@ fn main() {
     };
 
     // form 2: the same directory, packed — deterministically. The pack
-    // lane takes the SAME remote the load lane does (the url dep's
-    // bytes come from the hermetic scratch cache, a miss over the
-    // wire), and the rode-along law carries the pouch group inside the
-    // output, so the packed form stays closed (loading it never
-    // fetches).
+    // lane takes the SAME cache-first remote the load lane does (the
+    // url dep's bytes come from the hermetic scratch cache, primed
+    // above from the committed artifacts), and the rode-along law
+    // carries the pouch group inside the output, so the packed form
+    // stays closed (loading it never fetches).
     let bytes = {
-        let remote = rut_native::HttpRemote::online(plugin::cache_root());
+        let remote = rut_native::HttpRemote::at(plugin::cache_root());
         let opts = rut_driver::PackOpts::default();
         // the remote's fetch futures come back READY: one noop-waker
         // poll settles the pack lane's prefetch

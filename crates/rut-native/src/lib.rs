@@ -1,13 +1,18 @@
 //! The native host half — everything with a filesystem or a wire.
 //!
 //! The driver (`rut-driver`) is provably pure: no fs, no net, no walk,
-//! no `std::path`. This crate is its counterpart — the walk and the
-//! world:
+//! no `std::path`, no env. This crate is its counterpart — the host
+//! facts and the world:
 //!
+//! - [`rut_home`] — the env law's one home: `$RUT_HOME`, else
+//!   `~/.rut`, else the degenerate `.rut`. The conventional embedder
+//!   depot's constructor argument
+//!   (`rut_driver::FileDepot::at(&fs, &rut_home())`).
 //! - [`Source`] — the one filesystem door, STRING keys: the key math
 //!   (joins, roots, canonicalization) is the impl's, never the walk's.
-//!   [`FsSource`] is the real filesystem with the root baked in
-//!   ([`FsSource::at`]); a `Path` crosses nothing.
+//!   [`FsSource`] is the real filesystem — rooted for the walk
+//!   ([`FsSource::at`]), ROOTLESS for the driver's [`Fs`] seam
+//!   ([`FsSource::new`]); a `Path` crosses nothing.
 //! - [`DepRemote`] / [`HttpRemote`] — the url-dep policy: how bytes
 //!   arrive and how they cache. Cache-first, wire-on-miss, offline
 //!   flavor included.
@@ -34,12 +39,14 @@
 //! tests pack a bundle host-side.)
 
 mod error;
+mod home;
 mod pack;
 mod remote;
 mod source;
 mod walk;
 
 pub use error::{LoadError, RemoteError};
+pub use home::rut_home;
 pub use pack::{
     default_out_path, pack_dir, pack_dir_fetched, pack_dir_opts, pack_dir_opts_fetched,
     pack_dir_opts_with, pack_dir_zip, pack_dir_zip_fetched, pack_dir_zip_with, PackMode,

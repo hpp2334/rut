@@ -1240,11 +1240,11 @@ fn mod_tree_present(dir: &Path, root_file: &Path, mode: Mode, child_file: &str) 
 /// TREE MOUNTS: `rut install` already published the extracted tree at
 /// `<deps>/<spec>@<sha16>/unpack/` (verify-then-rename,
 /// content-addressed, lock-free readers) — the walk derives that ONE
-/// address (`deps_dir` + `store_dir` + [`rut_driver::UNPACK_DIR`], the
-/// same derivation install keys on) and mounts it as the directory
-/// package it carries. A store entry whose `unpack/` is missing,
-/// manifest-less, or has lost the entry module's files while the
-/// artifact vouches (hand deletion, partial eviction) unpacks ONCE
+/// address (the interim local join below — the same derivation
+/// install keys on, and `FileDepot`'s private law) and mounts it as
+/// the directory package it carries. A store entry whose `unpack/` is
+/// missing, manifest-less, or has lost the entry module's files while
+/// the artifact vouches (hand deletion, partial eviction) unpacks ONCE
 /// into a run-scoped temp dir — the [`World::tempdirs`] guards hold it
 /// for the walk's lifetime — and mounts that; NEVER `<project>/.rut`
 /// (the project is `rut.jsonc` + `rut.lock` + `src/`, nothing else).
@@ -1252,6 +1252,24 @@ fn mod_tree_present(dir: &Path, root_file: &Path, mode: Mode, child_file: &str) 
 /// gate, the entry mount, then the dep recursion (the rewritten rows
 /// resolve inside; an open url row resolves from the fetched closure,
 /// loudly absent otherwise).
+/// From either tree it is the ordinary dir lane: the name-vs-key
+/// gate, the entry mount, then the dep recursion (the rewritten rows
+/// resolve inside; an open url row resolves from the fetched closure,
+/// loudly absent otherwise).
+/// interim: dies in Phase 3 when the walk moves onto the Depot seam —
+/// the one place the store's unpack address is spelled outside the
+/// depot (`<rut_home>/deps/<name>@<pin16>/unpack` — the bare pin16
+/// cut: this lane mounts SOURCE zips, whose bytes are
+/// toolchain-independent; the derivation is `FileDepot`'s private
+/// law, spelled here only while the walk still composes paths).
+fn store_unpack_dir(home: &str, name: &str, pin: &str) -> PathBuf {
+    let pin = pin.to_ascii_lowercase();
+    PathBuf::from(home)
+        .join("deps")
+        .join(format!("{name}@{}", &pin[..pin.len().min(16)]))
+        .join("unpack")
+}
+
 fn mount_zip_dep(
     world: &mut World,
     spec: &str,
@@ -1263,15 +1281,10 @@ fn mount_zip_dep(
 ) -> Result<(), LoadError> {
     let entries = rut_driver::bundle::read_srczip(bytes)
         .map_err(|e| LoadError::law(format!("{url}: {e}")))?;
-    // the store's unpack tree — the ONE derivation law: the spec is
-    // the manifest row's dep name (the same string install's
-    // `store_publish` keys on — both sides read the same `[deps]`
-    // row), the pin is the verified hash of these very bytes
-    // (lowercase full hex), so `store_dir`'s pin16 cut is install's
-    // address exactly
-    let store = PathBuf::from(rut_driver::deps_dir())
-        .join(rut_driver::store_dir(spec, sha_hex))
-        .join(rut_driver::UNPACK_DIR);
+    // the store's unpack tree — the interim local join (the home is
+    // this crate's env fact; the address is the one `rut install`
+    // publishes to)
+    let store = store_unpack_dir(&crate::rut_home(), spec, sha_hex);
     // the store gate: the tree must exist AND feed the entry mount —
     // the manifest reads and the entry module's files are present,
     // recursively through the declared `mod` children (a gutted
