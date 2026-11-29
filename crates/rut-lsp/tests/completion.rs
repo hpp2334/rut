@@ -1446,6 +1446,89 @@ fn already_imported_names_are_not_re_offered() {
     );
 }
 
+// ---- the type slot offers the import (the unbound-name law) ----
+
+both_uri_shapes! {
+#[test]
+fn a_type_slot_offers_the_auto_import() {
+    // the law: an unbound name offers the use line that binds it — a
+    // TYPE slot included. The four annotation shapes (param, return,
+    // let annotation, struct field) each merge the auto-import tier's
+    // Type rows beside the type tier, with the same insert the bare
+    // tier carries.
+    let (io, root) = std_io_world();
+    let mut s = S::with_io(&io);
+    s.resolve(&[&root]);
+    let uri = "file:///t/main.rut";
+    for (src, needle) in [
+        ("fn f(x: Ve) -> nil {\n}\n", "x: Ve"),
+        ("fn f() -> Ve {\n    return nil;\n}\n", "-> Ve"),
+        ("entry fn main() -> nil {\n    let c: Ve\n}\n", ": Ve"),
+        ("struct S {\n    inner: Ve\n}\n", ": Ve"),
+    ] {
+        let items = s.complete_at(uri, src, needle, 1);
+        let imp = import_offer(&items, "Vec").unwrap_or_else(|| {
+            panic!("no `Vec` import offer at `{needle}`: {:?}", labels(&items))
+        });
+        assert_eq!(imp["detail"], "pouch::Vec — import", "at `{needle}`");
+        assert_eq!(
+            imp["sortText"], "~Vec",
+            "the tier sorts after the locals at `{needle}`",
+        );
+        let edits = imp["additionalTextEdits"].as_array().unwrap();
+        assert_eq!(edits.len(), 1, "exactly one edit at `{needle}`");
+        // no leading uses, no leading comments → top of the body
+        assert_eq!(pos_pair(&edits[0]["range"]["start"]), (0, 0), "at `{needle}`");
+        assert_eq!(edits[0]["newText"], "use pouch::Vec;\n", "at `{needle}`");
+    }
+}
+}
+
+#[test]
+fn a_type_slot_offers_no_value_import() {
+    // the slot is the compiler's cut: json's pub fn `decodeJson`
+    // never rides a type slot — the Type ask filters the tier to
+    // types, and the answered labels stay types
+    let (io, root) = std_io_world();
+    let mut s = S::with_io(&io);
+    s.resolve(&[&root]);
+    let uri = "file:///t/main.rut";
+    let src = "entry fn main() -> nil {\n    let e: decodeJso\n}\n";
+    let items = s.complete_at(uri, src, ": decodeJso", 1);
+    assert!(
+        import_offer(&items, "decodeJson").is_none(),
+        "a fn never rides a type slot: {:?}",
+        labels(&items)
+    );
+    for it in &items {
+        let kind = it["kind"].as_i64().expect("every item spells a kind");
+        assert!(
+            kind == k::CLASS || kind == k::INTERFACE,
+            "a value row leaked onto a type slot: {}",
+            it
+        );
+    }
+}
+
+#[test]
+fn the_empty_type_slot_offers_the_import() {
+    // `let v: ⏐` — the empty prefix matches everything: the foreign
+    // pub types ride beside the primitives, inserts and all
+    let (io, root) = std_io_world();
+    let mut s = S::with_io(&io);
+    s.resolve(&[&root]);
+    let uri = "file:///t/main.rut";
+    let src = "entry fn main() -> nil {\n    let v: \n}\n";
+    let items = s.complete_at(uri, src, "let v:", 1);
+    assert!(
+        offers(&items, "u32"),
+        "the primitives stay: {:?}",
+        labels(&items)
+    );
+    let imp = import_offer(&items, "Vec").expect("the empty slot offers the import");
+    assert_eq!(imp["detail"], "pouch::Vec — import", "{}", imp);
+}
+
 // ---- constructor-call inference + the dot guard ----
 
 #[test]

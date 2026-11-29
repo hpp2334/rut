@@ -1,6 +1,7 @@
-//! The auto-import tier — the foreign public names matching the bare
+//! The auto-import tier — the foreign public names matching the typed
 //! prefix, each carrying the `use mod::Name;` insert, sorted after
-//! every local item.
+//! every local item. The slot picks the rows: a value position rides
+//! every row, a type position only the types.
 
 use std::collections::HashSet;
 
@@ -15,11 +16,22 @@ use crate::world::{File, FileId, World};
 
 // ---- the auto-import tier ----
 
+/// the slot the offer rides — the compiler's binding cut
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ImportSlot {
+    /// a value position: types, fns, and same-package lets
+    Value,
+    /// a type position: types only — a value never rides a type position
+    Type,
+}
+
 /// the foreign public names (indexes whose module is named) matching
-/// the bare prefix, each carrying the `use mod::Name;` insert — after
-/// the local results (the caller extends bare_completions' output), so
-/// `sortText` sorts them after everything already offered. Names the
-/// document already imports are NOT re-offered and the `pub builtin`
+/// the typed prefix, each carrying the `use mod::Name;` insert —
+/// `sortText` sorts them after everything already offered. The slot is
+/// the compiler's binding cut ([`ImportSlot`]): a value position offers
+/// types, fns, and same-package lets; a TYPE position offers types
+/// only — a value never rides a type position. Names the document
+/// already imports are NOT re-offered and the `pub builtin`
 /// gate keeps holding (an import offer for a gated name would complete
 /// a name the compile still rejects until the use lands — the gate is
 /// the compiler's ambient split, mirrored).
@@ -41,6 +53,7 @@ pub(super) fn auto_import_completions(
     src: &str,
     prefix: &str,
     direct_deps: &HashSet<String>,
+    slot: ImportSlot,
 ) -> Vec<CompletionOut> {
     // the gate itself: the ambient prelude (origin `core` — a walked
     // dep's origin is always a uri, never the bare label, so no
@@ -115,6 +128,9 @@ pub(super) fn auto_import_completions(
             );
         }
         for fv in f.fns() {
+            if slot == ImportSlot::Type {
+                continue; // a type position: values never ride it
+            }
             if fv.owner().is_some() {
                 continue;
             }
@@ -122,6 +138,9 @@ pub(super) fn auto_import_completions(
             foreign(fv.name(), &doc, CompletionKind::Fn);
         }
         for l in f.lets() {
+            if slot == ImportSlot::Type {
+                continue; // a type position: values never ride it
+            }
             // the compiler's own law: a module let crosses no package
             // surface (`program.rs`) — a foreign let is no import
             // offer (the host surface's folded consts are the one

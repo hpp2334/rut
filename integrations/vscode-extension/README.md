@@ -259,8 +259,10 @@ delete, and no fetch on it, by construction.
   honest: the document's own decls, the ambient `prelude builtin`
   rows, and the names the document already `use`s — everything else
   lives on this tier only. Annotation positions (`let x: ⏐`,
-  `id: u⏐`, `-> T⏐`) get the type tier instead — primitives +
-  document/imported types, no keywords, fns, or locals — and `{` is
+  `id: u⏐`, `-> T⏐`) get the type tier — primitives +
+  document/imported types + the auto-import tier's TYPE rows (a
+  foreign pub type matching the prefix, with the same
+  `use mod::Name;` insert) — no keywords, fns, or locals. `{` is
   a trigger key for the brace form of a use (`use pouch::{ ⏐`).
 - `rut.jsonc` is schema-validated (`schemas/rut.manifest.schema.json`,
   contributed via `jsonValidation`): every field's `description` is the

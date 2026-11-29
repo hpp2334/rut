@@ -20,8 +20,10 @@
 //! document already `use`s — every other foreign name rides only the
 //! auto-import tier (with the `use mod::Name;` insert, sorted after
 //! the local items). Annotation boundaries (`let x: ⏐`, `-> T⏐`) get
-//! the type tier: primitives + document/imported types, never
-//! keywords, fns, or locals. The `mod NAME;` name slot (item level
+//! the type tier then the auto-import tier's TYPE rows: primitives +
+//! document/imported types + foreign pub types (the same use insert),
+//! never keywords, fns, or locals — a value never rides a type
+//! position. The `mod NAME;` name slot (item level
 //! only) is its own tier: the module files beside the open document,
 //! probed on DISK through the env — the loader's own spellings,
 //! nothing indexed.
@@ -68,7 +70,7 @@ use crate::resolve::cursor::{self, Cursor};
 use crate::world::{File, FileId, World};
 
 use crate::resolve::{members, members_for, use_exports};
-use auto_import::auto_import_completions;
+use auto_import::{auto_import_completions, ImportSlot};
 use edge::typing_edge;
 use paths::{position_path_completions, type_head_completions, type_tier_completions};
 use rows::filtered;
@@ -77,8 +79,11 @@ use tiers::{bare_tier_out, local_completions, member_tier_out, mod_name_tier_out
 /// Completions at `pos`: use-path tiers inside a `use` statement
 /// (walking a package's mod namespaces), qualified-position tiers
 /// after `modname::` in the package's own files, member items after
-/// `recv.` (filtered by the typed prefix), the type tier at an
-/// annotation boundary, otherwise the visible fn-local bindings ahead
+/// `recv.` (filtered by the typed prefix), the type tier then the
+/// auto-import tier's Type rows at an annotation boundary (an unbound
+/// name offers the use line that binds it at every slot a `use` leaf
+/// could bind — the slot is the compiler's cut: a value never rides a
+/// type position), otherwise the visible fn-local bindings ahead
 /// of the keyword table plus the visible decls under the bare-name law
 /// plus the auto-import tier, deduped by label. The document's own
 /// normalized text (the spans' currency — the auto-import edits ride
@@ -116,9 +121,27 @@ pub fn complete(
         // annotation boundary — the type tier answers it: the primitive
         // table, the document's types, and the imported foreign types
         // (no keywords, fns, or locals — values never ride a type
-        // position). `Vec<⏐` stays ambiguous (`<` vs the comparison)
+        // position), then the auto-import tier's TYPE rows: an unbound
+        // name offers the use line that binds it at a type slot too.
+        // The type tier's rows outrank the imports — the retain keeps
+        // the first occurrence of a label.
+        // `Vec<⏐` stays ambiguous (`<` vs the comparison)
         // and is not this tier.
-        Edge::Annotation { prefix } => filtered(type_tier_completions(w, file), &prefix),
+        Edge::Annotation { prefix } => {
+            let mut out = filtered(type_tier_completions(w, file), &prefix);
+            out.extend(auto_import_completions(
+                w,
+                file,
+                ast,
+                src,
+                &prefix,
+                direct_deps,
+                ImportSlot::Type,
+            ));
+            let mut seen: HashSet<String> = HashSet::new();
+            out.retain(|c| seen.insert(c.label.clone()));
+            out
+        }
         Edge::Qualified { segs, prefix } => {
             if let Some(out) = position_path_completions(w, file, &segs) {
                 return filtered(out, &prefix);
@@ -143,6 +166,7 @@ pub fn complete(
                 src,
                 &prefix,
                 direct_deps,
+                ImportSlot::Value,
             ));
             let mut seen: HashSet<String> = HashSet::new();
             out.retain(|c| seen.insert(c.label.clone()));
@@ -208,6 +232,7 @@ pub fn complete(
                 src,
                 &prefix,
                 direct_deps,
+                ImportSlot::Value,
             ));
             // one final retain-by-label over the merged list (A4): the
             // extend order IS the precedence — locals > keywords >

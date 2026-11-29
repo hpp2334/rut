@@ -16,7 +16,10 @@ use crate::world::{FileId, World};
 /// `PRIMITIVE_TYS` — enumerated, never a duplicated list), the open
 /// document's own types, the world's AMBIENT builtin rows, and the
 /// foreign types the document already `use`s. Keywords, fns, and
-/// locals stay off: values never ride a type position.
+/// locals stay off: values never ride a type position. The caller
+/// merges the auto-import tier's TYPE rows behind these — a foreign
+/// pub type matching the prefix rides with the same `use mod::Name;`
+/// insert ([`super::auto_import::ImportSlot::Type`]).
 pub(super) fn type_tier_completions(w: &World, file: FileId) -> Vec<CompletionOut> {
     let mut out: Vec<CompletionOut> = Vec::new();
     for p in crate::doc::PRIMITIVE_TYS {
