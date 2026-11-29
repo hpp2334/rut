@@ -26,45 +26,25 @@
 //! this file never branches on test env, and nothing here touches the
 //! network at test time.
 
-use std::future::Future;
 use std::io::Write as _;
-use std::task::{Context, Poll};
 
 use rut_vm::interp::Vm;
 use rut_vm::Trap;
 
 mod world;
 
-/// The std-only driver for the Loader's future: the remote's fetch
-/// futures come back READY (its wire runs on its own worker thread),
-/// so one noop-waker poll settles them.
-fn block_on<F: Future>(fut: F) -> F::Output {
-    let mut fut = std::pin::pin!(fut);
-    let mut cx = Context::from_waker(std::task::Waker::noop());
-    loop {
-        match fut.as_mut().poll(&mut cx) {
-            Poll::Ready(v) => return v,
-            Poll::Pending => std::thread::yield_now(),
-        }
-    }
-}
-
-/// The manifest lane's walk: the project root through the walk door,
-/// the remote the WIRE, rootless (`online` — the manifest is the ONLY
-/// url carrier — a cold start networks on its one miss, the pinned
-/// `http` bundle; a warm store mounts its trees without the wire),
-/// then the embedder half every lane owns (rgh_host's rows, offered
-/// beside the closure). The conventional embedder depot is
-/// `FileDepot::at(&fs, &rut_home())` — the remote is only the wire
-/// beside it.
+/// The manifest lane's walk: the project root through the DEPOT (the
+/// conventional embedder depot, `FileDepot::at(&fs, &rut_home())` —
+/// install-first: `rut install` in this directory fills it; a miss is
+/// the walk's loud install recipe, never a network call), then the
+/// embedder half every lane owns (rgh_host's rows, offered beside the
+/// closure).
 fn load_rgh() -> Result<(rut_driver::Walk, rut_driver::Walk), String> {
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let remote = rut_native::HttpRemote::online();
-    let loaded =
-        block_on(rut_native::load_path_session_with(base, &remote)).map_err(|e| e.to_string())?;
+    let loaded = world::load_project()?;
     // the example's own CLI-I/O pkg (nothing fetches — the embedder
     // binds the bodies)
-    let rgh_host = rut_native::dir_pkgs(&base.join("rgh_host")).map_err(|e| e.to_string())?;
+    let rgh_host = world::walk_pkgs(&base.join("rgh_host"))?;
     Ok((loaded, rgh_host))
 }
 
@@ -88,7 +68,7 @@ fn main() {
         }
     };
     let root = loaded.root.clone();
-    let async_pkgs = rut_native::dir_pkgs(
+    let async_pkgs = world::walk_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
     )
     .expect("the async pair walks")

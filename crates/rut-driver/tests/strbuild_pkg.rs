@@ -21,6 +21,9 @@
 //!   BEFORE growing — a builder growing past a small budget traps OOM,
 //!   mirroring the engine cell's discipline
 
+mod common;
+use common::empty;
+
 use std::path::Path;
 use std::rc::Rc;
 
@@ -79,7 +82,7 @@ fn vm() -> Vm {
 /// A VM over the fixture with a caller-chosen heap budget — the
 /// charge-hook test grows the builder past a SMALL budget on purpose.
 fn vm_with_heap(heap_limit_bytes: u64) -> Vm {
-    let loaded = rut_native::load_dir(Path::new(PKG)).expect("mount");
+    let loaded = common::load(Path::new(PKG), &empty()).expect("mount");
     let g = loaded
         .pkgs
         .iter()

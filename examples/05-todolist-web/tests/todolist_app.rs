@@ -1,6 +1,6 @@
 //! The app's twin gate: the REAL project closure (`rut/` — the app
 //! package, the two view builders, the store, t1 and the components,
-//! mounted through the MANIFEST: `rut_native::load_dir_with` on the
+//! mounted through the MANIFEST: the moved walk over the primed
 //! rut/biz root, the four passes for real) driven end to end on the fake
 //! DOM — scripted sessions asserting the tree AND the turn order, on
 //! the LOWERED DOM (the framework's tags and tokens). The laws checked
@@ -474,7 +474,17 @@ fn an_event_without_a_door_traps_loud() {
 /// module dir, `core` the only mount: no web surface, no nmap, no
 /// widgets (no crossings declared or used is the fixture's point).
 fn make_fixture() -> WebHost<FakeDom> {
-    let loaded = rut_native::load_dir(&mount::probe_dir("softfail")).expect("the fixture mounts");
+    // the plain walk over the moved doors: the probe's own manifest
+    // lane, an empty depot (dep-free fixture)
+    let dir = mount::probe_dir("softfail");
+    let fs = rut_native::Disk::new();
+    let key = dir.to_string_lossy().into_owned();
+    let lock = rut_driver::pack::read_lock(&fs, &key).expect("read rut.lock");
+    let depot = rut_native::MemDepot::new();
+    let mut world = rut_driver::pack::World::new(&depot);
+    let root =
+        rut_driver::pack::offer_dir(&mut world, &fs, &key, &lock).expect("the fixture mounts");
+    let loaded = world.into_loaded(root);
     // no web surface, no nmap, no widgets (no crossings declared or
     // used is the fixture's point) — the bare walk, core riding auto
     let compiled = loaded

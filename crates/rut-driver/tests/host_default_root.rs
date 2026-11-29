@@ -20,11 +20,14 @@
 //! - the pack lane mirrors the discovery (it verifies the exact
 //!   layout the reader mounts back) and refuses the both-missing dir.
 
+mod common;
+
 use std::path::Path;
 
+use common::{empty, load_path};
 use rut_core::types::{TY_BYTES, TY_I64, TY_STR};
 use rut_driver::{HostRow, MountedBody};
-use rut_native::{load_path_session, pack_dir};
+use rut_native::pack_dir;
 
 /// A temp module dir from a manifest + file map (the host_pkgs
 /// fixture shape, nested paths included).
@@ -63,7 +66,7 @@ fn the_default_root_is_discovered_without_an_entry_type() {
             ("src/mod.d.rut", "pub host fn ping() -> bool;\n"),
         ],
     );
-    let loaded = load_path_session(&dir).expect("loads");
+    let loaded = load_path(&dir, &empty()).expect("loads");
     assert_eq!(loaded.root, "flat_host");
     assert!(loaded.pkg("flat_host").unwrap().mods.is_empty());
     assert_eq!(
@@ -88,7 +91,7 @@ fn the_default_root_is_discovered_without_an_entry_type() {
             ),
         ],
     );
-    let loaded = load_path_session(&dir).expect("loads");
+    let loaded = load_path(&dir, &empty()).expect("loads");
     let m = loaded.pkg("myhost").unwrap();
     assert_eq!(m.mods.keys().collect::<Vec<_>>(), vec!["net"]);
     assert_eq!(
@@ -117,7 +120,7 @@ fn a_spelled_entry_type_wins_over_the_default_root() {
             ("src/mod.d.rut", "pub host fn default_root() -> bool;\n"),
         ],
     );
-    let loaded = load_path_session(&dir).expect("loads");
+    let loaded = load_path(&dir, &empty()).expect("loads");
     let names: Vec<String> = rows_of(loaded.pkg("duo").unwrap())
         .iter()
         .map(|r| r.full_name("duo"))
@@ -134,7 +137,7 @@ fn neither_door_is_the_loud_no_entry_error() {
         &neither_base,
         &[("rut.jsonc", r#"{"name": "h", "type": "host"}"#)],
     );
-    let err = load_path_session(&dir).unwrap_err().to_string();
+    let err = load_path(&dir, &empty()).unwrap_err().to_string();
     assert!(err.contains("host pkg with no entry"), "{err}");
     assert!(err.contains("mod.d.rut"), "{err}");
 
@@ -174,7 +177,7 @@ fn a_stray_body_beside_a_host_manifest_is_inert() {
                 ("mod.rut", "entry fn main() {}\n"),
             ],
         );
-        let loaded = load_path_session(&dir).expect("the stray body is unread, the pkg loads");
+        let loaded = load_path(&dir, &empty()).expect("the stray body is unread, the pkg loads");
         let names: Vec<String> = rows_of(loaded.pkg("h").unwrap())
             .iter()
             .map(|r| r.full_name("h"))

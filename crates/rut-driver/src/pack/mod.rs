@@ -1,10 +1,13 @@
 //! The packer — the driver's PURE half: compile the walked closure and
-//! emit one deterministic `.rutbundle`. The FS half lives in
-//! rut-native (`pack_dir*`): the root manifest bytes, the `[deps]`
-//! walk, the dev-table mounts (compile once per owner — a dep's unit
-//! is the same bytes wherever it is packed), and the
-//! file reader. They meet here: the [`PackWorld`] the walk assembles
-//! compiles over the crate-internal table (auto core — the §0.14 law;
+//! emit one deterministic `.rutbundle`. The DISCOVERY engine is the
+//! crate's own (`walk` — the directory walk over the
+//! [`Fs`](crate::Fs) and [`Depot`](crate::Depot) seams); the FS half
+//! of the EMISSION (the root manifest bytes read, the tree
+//! validation, the group-source collection, and the file reader the
+//! emission reads through) lives in rut-native (`pack_dir*`) until it
+//! moves home (Phase 4). They
+//! meet here: the [`PackWorld`] the walk assembles compiles over the
+//! crate-internal table (auto core — the §0.14 law;
 //! every OTHER package is the program's own closure, `calc` included,
 //! an ordinary tree package) and emits from the pkgs and the reader.
 //! Same input directory ⇒ byte-identical bundle.
@@ -45,17 +48,24 @@
 mod decl_entry;
 mod error;
 mod groups;
+pub(crate) mod staging;
 mod strip;
+mod walk;
 
 pub use decl_entry::{
     check_round_trip, facts_of_program, facts_of_text, lower_rows_envelope, render_program_entry,
     rows_agree,
 };
 
+pub(crate) use error::LoadError;
 pub use error::PackError;
 pub use groups::{collect_source_group, generic_surface_served, has_generic_bodies};
 use groups::{group_file, group_manifest, rides_compiled};
 use strip::strip_arm;
+pub use walk::{
+    dir_child_lookup, mount_dev_table, mount_key_for, offer_dir, read_lock, read_manifest,
+    url_rows, walk_dir, World, MANIFEST_RETIRED,
+};
 
 use std::collections::BTreeMap;
 use std::rc::Rc;

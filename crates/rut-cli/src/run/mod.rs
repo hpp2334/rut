@@ -102,14 +102,14 @@ pub(crate) fn run(args: &RunArgs) {
     }
     // the miss path — the install-first gate (run never networks — a
     // missing url dep is one aggregated refusal), then the walk (url
-    // deps ride the cache-first fetcher — offline here: every dep is
-    // already cached), then THE ONE LANE: pack the closure and drive
-    // the packed archive — the exact bytes the cache stores, through
-    // the same lane a cache hit replays. Run 1 and run 2 execute
-    // identically by construction; a bundle-lane bug crashes the
-    // FIRST run, never only the cache hit.
-    let remote = cache::offline_remote_for(p);
-    if let Err(e) = cache::ensure_deps_cached("run", &remote) {
+    // deps ride the DEPOT — the global store's reads through
+    // `FileDepot::entry`, cache-only), then THE ONE LANE: pack the
+    // closure and drive the packed archive — the exact bytes the cache
+    // stores, through the same lane a cache hit replays. Run 1 and
+    // run 2 execute identically by construction; a bundle-lane bug
+    // crashes the FIRST run, never only the cache hit.
+    let closure = cache::closure_of(p);
+    if let Err(e) = cache::ensure_deps_cached("run", &closure) {
         eprintln!("{e}");
         std::process::exit(2);
     }
@@ -130,7 +130,7 @@ pub(crate) fn run(args: &RunArgs) {
     let bytes = match cache::block_on(rut_native::pack_dir_opts_with(
         p,
         &rut_driver::PackOpts::default(),
-        &remote,
+        &cache::cache_fetcher(&closure),
     )) {
         Ok((bytes, _)) => bytes,
         Err(e) => {

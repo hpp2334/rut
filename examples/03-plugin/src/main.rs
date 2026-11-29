@@ -39,14 +39,15 @@ fn session(p: &mut plugin::Plugin) -> i64 {
     p.shutdown().unwrap()
 }
 
-/// Prime the plugin's HERMETIC SCRATCH cache from the committed
+/// Prime the plugin's HERMETIC SCRATCH depot from the committed
 /// dist/std artifacts — the pin's bytes are the committed bytes, so
 /// the demo is hermetic by construction (the CDN is never a lane
 /// here; the rootless `online` wire belongs to the store lanes, and
-/// this demo owns its cache wholesale). `DepRemote::write` is the
-/// stand-in for the GET.
+/// this demo owns its depot wholesale). The LOAD lane reads it through
+/// `FileDepot::entry`; the pack lane's interim flat cache
+/// (`HttpRemote::at` + `DepRemote::write` — the bytes seam, dies in
+/// Phase 4 with the pack lanes) primes from the same bytes beside it.
 fn prime_cache() {
-    let remote = rut_native::HttpRemote::at(plugin::cache_root());
     let manifest_text = std::fs::read_to_string(Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/plugin/rut.jsonc"
@@ -57,12 +58,27 @@ fn prime_cache() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../../dist/std-v20"
     ));
-    for desc in manifest.deps.values() {
+    let mut depot_fs = rut_native::Disk::new();
+    let mut depot =
+        rut_driver::FileDepot::at(&mut depot_fs, &plugin::cache_root().to_string_lossy());
+    let flat = rut_native::HttpRemote::at(plugin::cache_root());
+    for (spec, desc) in &manifest.deps {
         let Some(url) = desc.get("url") else { continue };
         let artifact = url.rsplit('/').next().unwrap_or_default();
         let bytes = std::fs::read(dist.join(artifact))
-            .unwrap_or_else(|e| panic!("the committed artifact is the cache — {artifact}: {e}"));
-        rut_native::DepRemote::write(&remote, url, &bytes).expect("prime the cache");
+            .unwrap_or_else(|e| panic!("the committed artifact is the depot — {artifact}: {e}"));
+        let tree = match rut_native::cache_ext(url) {
+            ".zip" => rut_driver::bundle::read_srczip(&bytes).expect("unzip the source zip"),
+            _ => rut_driver::bundle::Bundle::parse(&bytes)
+                .expect("parse the bundle")
+                .entries()
+                .to_vec(),
+        };
+        use rut_driver::Depot as _;
+        depot
+            .put(spec, url, &bytes, &tree)
+            .expect("prime the depot");
+        rut_native::DepRemote::write(&flat, url, &bytes).expect("prime the interim flat cache");
     }
 }
 

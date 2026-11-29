@@ -23,6 +23,7 @@ use rut_driver::Seeds;
 const SIBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/sibs");
 
 mod common;
+use common::empty;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -69,7 +70,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
 }
 
 fn load(rel: &str) -> Result<rut_driver::Walk, String> {
-    rut_native::load_dir(Path::new(&format!("{SIBS}/{rel}"))).map_err(|e| e.to_string())
+    common::load(Path::new(&format!("{SIBS}/{rel}")), &empty()).map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------------
@@ -183,8 +184,7 @@ fn same_name_two_identities_one_program() {
     map.insert(url1.to_string(), a);
     map.insert(url2.to_string(), b);
     common::write_lock(&app, &map);
-    let loaded = common::block_on(rut_native::load_dir_with(&app, &common::Table::from(map)))
-        .expect("the diamond loads");
+    let loaded = common::load(&app, &common::Table::from(map).depot()).expect("the diamond loads");
     // both identities of `util` mounted
     let utils = identity_pkgs(&loaded, "util");
     assert_eq!(
@@ -292,8 +292,8 @@ fn same_identity_via_two_routes_mounts_once() {
     map.insert(url1.to_string(), a);
     map.insert(url2.to_string(), c);
     common::write_lock(&app, &map);
-    let loaded = common::block_on(rut_native::load_dir_with(&app, &common::Table::from(map)))
-        .expect("the shared-dep world loads");
+    let loaded =
+        common::load(&app, &common::Table::from(map).depot()).expect("the shared-dep world loads");
     let utils = identity_pkgs(&loaded, "util");
     assert_eq!(
         utils.len(),

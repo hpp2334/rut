@@ -13,7 +13,6 @@
 //! borrow guards.
 
 use std::collections::HashMap;
-use std::future::Future;
 
 use rut_vm::interp::{CallArg, Limits, Vm};
 use rut_vm::{Opaque, OpaqueRef, Trap, TrapKind};
@@ -55,27 +54,44 @@ impl Plugin {
     /// Load the plugin module from a module directory (`rut.jsonc`) or a
     /// packed `.rutbundle` — the two forms of the same
     /// contract; the root spec comes from the manifest, not the caller.
-    /// ONE shape for both: the Loader door with the hermetic scratch
-    /// cache named (a directory's url dep rows hit the primed cache —
-    /// CACHE-ONLY, never a wire; a bundle never fetches — it is
-    /// closed, its closure rode inside at pack time). `init`
+    /// ONE shape for both: the walk over the two seams, the url rows
+    /// served by the plugin demo's OWN depot (the hermetic scratch
+    /// cache, primed from the committed artifacts — cache-only by
+    /// construction; a bundle never fetches — it is closed, its
+    /// closure rode inside at pack time). `init`
     /// registers the callback names; the table is frozen from then on.
     pub fn load(path: &std::path::Path, limits: &Limits) -> Result<Plugin, Trap> {
-        let loaded = {
-            let remote = rut_native::HttpRemote::at(cache_root());
-            // the std-only driver for the walk's future: the remote's
-            // fetch futures come back READY, so one noop-waker poll
-            // settles them
-            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-            let mut pinned = std::pin::pin!(rut_native::load_path_session_with(path, &remote));
-            loop {
-                match pinned.as_mut().poll(&mut cx) {
-                    std::task::Poll::Ready(v) => break v,
-                    std::task::Poll::Pending => std::thread::yield_now(),
-                }
-            }
-        }
-        .map_err(|e| Trap::new(TrapKind::Invalid, e.to_string()))?;
+        let loaded = if path.is_dir() {
+            let fs = rut_native::Disk::new();
+            let key = path.to_string_lossy().into_owned();
+            let lock = rut_driver::pack::read_lock(&fs, &key)
+                .map_err(|e| Trap::new(TrapKind::Invalid, e.to_string()))?;
+            let mut depot_fs = rut_native::Disk::new();
+            let depot = rut_driver::FileDepot::at(&mut depot_fs, &cache_root().to_string_lossy());
+            let mut world = rut_driver::pack::World::new(&depot);
+            let root = rut_driver::pack::walk_dir(&mut world, &fs, &key, &lock)
+                .map_err(|e| Trap::new(TrapKind::Invalid, e.to_string()))?;
+            world.into_loaded(root)
+        } else if path.extension().is_some_and(|e| e == "rutbundle") {
+            // bundles are closed — the depot never enters the picture
+            let bytes = std::fs::read(path).map_err(|e| {
+                Trap::new(
+                    TrapKind::Invalid,
+                    format!("cannot read {}: {e}", path.display()),
+                )
+            })?;
+            rut_driver::Bundle::parse(&bytes)
+                .and_then(|b| b.walk())
+                .map_err(|e| Trap::new(TrapKind::Invalid, e.to_string()))?
+        } else {
+            return Err(Trap::new(
+                TrapKind::Invalid,
+                format!(
+                    "{} is neither a module directory (no `rut.jsonc`) nor a `.rutbundle`",
+                    path.display()
+                ),
+            ));
+        };
         // the embedder offers what the plugin uses: the walk's closure —
         // `server` and `pouch` resolved from the plugin manifest's
         // `[deps]` (the server surface is server/server.d.rut, no

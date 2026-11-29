@@ -10,7 +10,7 @@ use std::path::Path;
 use plugin::Plugin;
 
 /// The pack lane with the url dep's bytes primed from the committed
-/// artifacts — dist/std plays the wire: an OFFLINE remote is warmed
+/// artifacts — dist/std-v20 plays the wire: an OFFLINE remote is warmed
 /// via `DepRemote::write` (the stand-in for the GET), so the gate
 /// cannot network by construction. The rode-along law carries the
 /// pouch group inside the output.
@@ -24,7 +24,7 @@ fn pack_seeded() -> Result<Vec<u8>, String> {
     let manifest_text =
         std::fs::read_to_string(d.join("rut.jsonc")).map_err(|e| format!("rut.jsonc: {e}"))?;
     let manifest = rut_driver::bundle::parse_manifest(&manifest_text).map_err(|e| e.to_string())?;
-    let dist = d.join("../../../dist/std");
+    let dist = d.join("../../../dist/std-v20");
     for desc in manifest.deps.values() {
         let Some(url) = desc.get("url") else { continue };
         let artifact = url.rsplit('/').next().unwrap_or_default();
@@ -65,30 +65,42 @@ fn load_dir() -> Plugin {
     Plugin::load(dir(), &limits()).unwrap()
 }
 
-/// Prime the plugin's HERMETIC SCRATCH cache (`<tmp>/rut-03-plugin-cache`,
-/// the remote `Plugin::load` names — [`plugin::cache_root`]) from the
+/// Prime the plugin's HERMETIC SCRATCH depot (`<tmp>/rut-03-plugin-cache`,
+/// the depot `Plugin::load` names — [`plugin::cache_root`]) from the
 /// committed dist/std artifacts — the same doctrine `pack_seeded`
-/// applies to the pack lane: the pin's bytes are the committed bytes,
-/// so the gate is hermetic by construction (the CDN is only the human
-/// lane). ONCE per process: the tests run on parallel threads and the
-/// cache write is write-then-rename, so concurrent primers would race
-/// the `.part`.
+/// applies to the pack lane's interim flat cache: the pin's bytes are
+/// the committed bytes, so the gate is hermetic by construction (the
+/// CDN is only the human lane). ONCE per process: the tests run on
+/// parallel threads; the depot's own publish is atomic (tmp sibling →
+/// one rename), so concurrent primers are idempotent.
 fn prime_project_cache() {
     static PRIMED: std::sync::Once = std::sync::Once::new();
     PRIMED.call_once(|| {
+        use rut_driver::Depot as _;
         let d = dir();
         let manifest_text =
             std::fs::read_to_string(d.join("rut.jsonc")).expect("read the plugin manifest");
         let manifest = rut_driver::bundle::parse_manifest(&manifest_text).expect("parse manifest");
-        let dist = d.join("../../../dist/std");
-        let remote = rut_native::HttpRemote::at(plugin::cache_root());
-        for desc in manifest.deps.values() {
+        let dist = d.join("../../../dist/std-v20");
+        let mut depot_fs = rut_native::Disk::new();
+        let mut depot =
+            rut_driver::FileDepot::at(&mut depot_fs, &plugin::cache_root().to_string_lossy());
+        for (spec, desc) in &manifest.deps {
             let Some(url) = desc.get("url") else { continue };
             let artifact = url.rsplit('/').next().unwrap_or_default();
             let bytes = std::fs::read(dist.join(artifact)).unwrap_or_else(|e| {
-                panic!("the committed artifact is the cache — {artifact}: {e}")
+                panic!("the committed artifact is the depot — {artifact}: {e}")
             });
-            rut_native::DepRemote::write(&remote, url, &bytes).expect("prime the cache");
+            let tree = match rut_native::cache_ext(url) {
+                ".zip" => rut_driver::bundle::read_srczip(&bytes).expect("unzip the source zip"),
+                _ => rut_driver::bundle::Bundle::parse(&bytes)
+                    .expect("parse the bundle")
+                    .entries()
+                    .to_vec(),
+            };
+            depot
+                .put(spec, url, &bytes, &tree)
+                .expect("prime the depot");
         }
     });
 }

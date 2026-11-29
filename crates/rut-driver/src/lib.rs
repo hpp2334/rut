@@ -2,10 +2,11 @@
 //! body compilation, M1) ─► LIR ─► binary emit. The embedder doors:
 //! the run chain (`RutRun::new()..compile()`) and
 //! `compile_module` (the single-source lane). PROVABLY PURE: no fs,
-//! no net, no walk, no `Path`, no env anywhere in this crate (the
-//! grep gate) — the project tree reads through the [`Fs`] seam, the
-//! deps through the [`Depot`] seam, the directory walk, the remotes,
-//! and the pack lanes live in `rut-native`.
+//! no net, no `Path`, no env anywhere in this crate (the grep gate) —
+//! the project tree reads through the [`Fs`] seam, the deps through
+//! the [`Depot`] seam, and the directory walk is the pack flow's own
+//! discovery engine (`pack::walk`) over those two seams. The real
+//! filesystem, the wire, and the env law live in `rut-native`.
 
 pub(crate) mod session;
 
@@ -37,11 +38,10 @@ pub use decl::{lower_decl_module, CORE_DECL, CORE_MIRROR};
 pub use depot::{DepBody, DepEntry, Depot, DepotError, EntryMeta, FileDepot};
 pub use fs::{Fs, FsError, Stat};
 pub use graph::GraphOutput;
-/// The pin law's arithmetic — public while the walk lives in
-/// `rut-native` (its mount door pins bytes by hash on every load and
-/// its flat cache names entries by it); the depot's hashing door is
-/// [`EntryMeta::of`].
-pub use loader::{bundle_entry_pkg, sha256_hex};
+/// The pin law's arithmetic — public while the flat cache lives in
+/// rut-native (its entries name themselves by it); the depot's hashing
+/// door is [`EntryMeta::of`].
+pub use loader::sha256_hex;
 /// The pin ledger: `rut.lock` parses and renders through here —
 /// one lock per walk root, beside the root `rut.jsonc`.
 pub use lock::{parse_lock, render_lock, LockError, LockFile, LockRow};

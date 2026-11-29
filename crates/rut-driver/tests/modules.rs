@@ -1,6 +1,9 @@
 //! Module loading: compile a library, use one of its functions, link
 //!.
 
+mod common;
+use common::empty;
+
 use rut_ast::parser::Mode;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
@@ -315,7 +318,7 @@ fn pouch_module_source_compiles() {
     // rut/pouch/src/mod.rut — one file, one module unit
     let pouch =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/pouch/src/mod.rut");
-    let merged = rut_native::load_module_source(&pouch).expect("read");
+    let merged = std::fs::read_to_string(&pouch).expect("read");
     assert!(merged.contains("class Vec<T>"), "Vec is here");
     let src = format!(
         "{merged}\nentry fn main() -> i32 {{\n\
@@ -373,7 +376,7 @@ fn loads_a_directory_graph() {
     )
     .unwrap();
 
-    let loaded = rut_native::load_dir(&app).expect("load_dir");
+    let loaded = common::load(&app, &empty()).expect("load_dir");
     let out = loaded
         .pkgs
         .iter()
@@ -403,7 +406,7 @@ fn consumer_uses_pouch_vec() {
     // through the surface's inherent rows
     let pouch =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/pouch/src/mod.rut");
-    let coll_src = rut_native::load_module_source(&pouch).expect("read");
+    let coll_src = std::fs::read_to_string(&pouch).expect("read");
     let out = graph_of(
         rut_driver::RutRun::new()
             // core first: the pouch source uses its prelude names

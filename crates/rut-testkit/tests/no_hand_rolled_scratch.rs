@@ -4,19 +4,20 @@
 //! `rut_testkit::Scratch` — it dies when the guard drops, and the guard
 //! has one home. No test builds a temp path itself.
 //!
-//! The only files allowed to spell the temp root are the four PRODUCT
-//! files that own a runtime temp dir: the guard's own `temp_root`, the
-//! native walk's `RunTempDir`, and the 03-plugin example's fixed cache
-//! paths. A fifth name on that list is a finding, not an edit.
+//! The only files allowed to spell the temp root are the PRODUCT files
+//! that own a runtime temp dir: the guard's own `temp_root` and the
+//! 03-plugin example's fixed cache paths. (The walk's `RunTempDir`
+//! died in Phase 3 — the depot lane stages trees in memory; there is
+//! no temp tree anywhere anymore.) A new name on that list is a
+//! finding, not an edit.
 
 use std::path::{Path, PathBuf};
 
-/// The four product files that own a runtime temp dir; every other
-/// `.rs` file under `crates/` and `examples/` must ride
+/// The product files that own a runtime temp dir; every other `.rs`
+/// file under `crates/` and `examples/` must ride
 /// `rut_testkit::Scratch` / `rut_testkit::temp_root()`.
 const PRODUCT: &[&str] = &[
     "crates/rut-testkit/src/lib.rs",
-    "crates/rut-native/src/walk.rs",
     "examples/03-plugin/src/lib.rs",
     "examples/03-plugin/src/main.rs",
 ];

@@ -7,33 +7,22 @@
 //! bank, and reads results back as one JSON array string (`serialize`);
 //! `Vec<i32>` itself never crosses.
 
-use std::future::Future;
 use std::path::Path;
-use std::task::{Context, Poll};
 
-/// The embedder's ENTIRE load half — the Loader door. The project is
-/// this directory; the remote is the WIRE, rootless (`online` — the
-/// explicit opt-in: a loader may fetch). A cold start networks on its
-/// misses (the CDN, pinned by the manifest); a warm store mounts its
-/// trees without the wire. The conventional embedder depot is
-/// `FileDepot::at(&fs, &rut_home())` — the remote is only the wire
-/// beside it.
+/// The embedder's ENTIRE load half — the walk door over the two seams.
+/// The project is this directory; the deps ride the DEPOT — the
+/// conventional embedder depot, `FileDepot::at(&fs, &rut_home())`
+/// (install-first: `rut install` fills it; a miss is the walk's loud
+/// install recipe, never a network call).
 fn load(base: &Path) -> Result<rut_driver::Walk, rut_driver::RunError> {
-    let remote = rut_native::HttpRemote::online();
-    block_on(rut_native::load_path_session_with(base, &remote))
-}
-
-/// The std-only driver for the `_with` lane: the fetched futures are
-/// `ready`, so one noop-waker poll settles them.
-fn block_on<F: Future>(fut: F) -> F::Output {
-    let mut fut = std::pin::pin!(fut);
-    let mut cx = Context::from_waker(std::task::Waker::noop());
-    loop {
-        match fut.as_mut().poll(&mut cx) {
-            Poll::Ready(v) => return v,
-            Poll::Pending => std::thread::yield_now(),
-        }
-    }
+    let fs = rut_native::Disk::new();
+    let key = base.to_string_lossy().into_owned();
+    let lock = rut_driver::pack::read_lock(&fs, &key)?;
+    let mut depot_fs = rut_native::Disk::new();
+    let depot = rut_driver::FileDepot::at(&mut depot_fs, &rut_native::rut_home());
+    let mut world = rut_driver::pack::World::new(&depot);
+    let root = rut_driver::pack::walk_dir(&mut world, &fs, &key, &lock)?;
+    Ok(world.into_loaded(root))
 }
 
 fn main() {

@@ -43,7 +43,7 @@ fn render(src: &str, diags: &[rut_lexer::diag::Diag]) -> String {
 fn load(path: &str) -> String {
     // one file is one module unit — there is no include form (
     // use paths are inter-module), so loading is a plain read
-    match rut_native::load_module_source(std::path::Path::new(path)) {
+    match std::fs::read_to_string(std::path::Path::new(path)) {
         Ok(src) => src,
         Err(e) => {
             eprintln!("cannot read {path}: {e}");

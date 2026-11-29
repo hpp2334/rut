@@ -5,8 +5,9 @@
 
 use std::path::Path;
 
+use common::{empty, load_path};
 use rut_driver::Mounted;
-use rut_native::{load_bundle_session, load_dir, load_path_session, pack_dir};
+use rut_native::{pack_dir, pack_dir_zip};
 
 mod common;
 use common::{dep_dir, pkg_named};
@@ -97,20 +98,20 @@ fn bundle_round_trip_matches_the_directory() {
     let dir = make_dir(&base);
 
     // the directory form
-    let loaded = load_dir(&dir).unwrap();
+    let loaded = load_path(&dir, &empty()).unwrap();
     let from_dir = linked_binary(&loaded);
 
     // the packed form: same sources, same linked bytes
     let bytes = pack_dir(&dir).unwrap();
     let bundle_path = base.join("mod.rutbundle");
     std::fs::write(&bundle_path, &bytes).unwrap();
-    let loaded = load_bundle_session(&bundle_path).unwrap();
+    let loaded = load_path(&bundle_path, &empty()).unwrap();
     let from_bundle = linked_binary(&loaded);
     assert_eq!(from_dir, from_bundle, "dir and bundle compile identically");
 
     // dispatch agrees on both forms
-    let s1 = load_path_session(&dir).unwrap();
-    let s2 = load_path_session(&bundle_path).unwrap();
+    let s1 = load_path(&dir, &empty()).unwrap();
+    let s2 = load_path(&bundle_path, &empty()).unwrap();
     assert_eq!(linked_binary(&s1), from_dir);
     assert_eq!(linked_binary(&s2), from_dir);
 }
@@ -142,57 +143,59 @@ fn in_memory_bytes_load_without_a_file() {
 }
 
 #[test]
-fn a_loose_entry_bundle_mounts_the_single_file_twin() {
-    // F51: a hand-built entry set (no `rut.mods` rows — the loose
-    // entries lane) carries its child as the SINGLE-FILE spelling
-    // `tool.rut` beside the declaring root. The mount probes BESIDE THE
-    // DECLARING FILE (the `mods.rs` `child_probes` law), never in a
-    // directory named after the parent's mod path — so `mod tool;`
-    // mounts `tool.rut`, records it by the display law's form, and the
-    // child's own declaration is consumable.
-    let root = "mod tool;\nuse tool::{ three };\nentry fn main() -> i32 { return three(); }\n";
-    let child = "pub fn three() -> i32 { return 3; }\n";
-    let manifest_src = r#"{"format": "rutbundle", "format_version": 13, "name": "loose"}"#;
-    let bytes = rut_driver::bundle::write_bundle(&[
-        ("rut.jsonc".into(), manifest_src.as_bytes().to_vec()),
-        ("mod.rut".into(), root.as_bytes().to_vec()),
-        ("tool.rut".into(), child.as_bytes().to_vec()),
-    ])
+fn a_single_file_child_mounts_beside_the_declaring_file_in_the_zip_lane() {
+    // F51's law over the wire: a carried tree's child mounts at the
+    // SINGLE-FILE spelling `tool.rut` beside the declaring root (the
+    // `mods.rs` `child_probes` law), never in a directory named after
+    // the parent's mod path — so `mod tool;` mounts `tool.rut` and
+    // records it by the display law's form. The shape rides the
+    // source-zip dep lane: the staged tree mounts over the entries
+    // view of the same dir lane (a compiled group's tree rides the
+    // rows envelope instead, whose records are dir-form by the rows
+    // law).
+    let base = rut_testkit::Scratch::new("bundle-loose");
+    let dep = base.join("dep");
+    std::fs::create_dir_all(&dep).unwrap();
+    std::fs::write(dep.join("rut.jsonc"), r#"{"name": "dep"}"#).unwrap();
+    std::fs::create_dir_all(dep.join("src")).unwrap();
+    std::fs::write(
+        dep.join("src/mod.rut"),
+        "mod tool;\nuse tool::{ three };\npub fn go() -> i32 { return three(); }\n",
+    )
     .unwrap();
-    let bundle = rut_driver::bundle::Bundle::parse(&bytes).unwrap();
-    let manifest = rut_driver::bundle::parse_manifest(manifest_src).unwrap();
-    let pkg = rut_driver::bundle_entry_pkg(bundle.entries(), "", &manifest)
-        .unwrap()
-        .named("loose");
-    assert_eq!(pkg.mods.keys().collect::<Vec<_>>(), vec!["tool"]);
+    std::fs::write(
+        dep.join("src/tool.rut"),
+        "pub fn three() -> i32 { return 3; }\n",
+    )
+    .unwrap();
+    let zip = pack_dir_zip(&dep).expect("pack the dep as a source zip");
+    let url = "https://fixtures.test/dep.zip";
+
+    let app = base.join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::write(
+        app.join("rut.jsonc"),
+        format!(r#"{{"name": "app", "deps": {{"dep": {{"url": "{url}"}}}}}}"#),
+    )
+    .unwrap();
+    std::fs::create_dir_all(app.join("src")).unwrap();
+    std::fs::write(
+        app.join("src/mod.rut"),
+        "use dep::{go};\nentry fn main() -> i32 { return go(); }\n",
+    )
+    .unwrap();
+    let mut table = std::collections::BTreeMap::new();
+    table.insert(url.to_string(), zip);
+    common::write_lock(&app, &table);
+
+    let loaded =
+        common::load(&app, &common::Table::from(table).depot()).expect("the zip dep mounts");
+    let dep_pkg = common::pkg_named(&loaded, "dep");
+    assert_eq!(dep_pkg.mods.keys().collect::<Vec<_>>(), vec!["tool"]);
     assert_eq!(
-        pkg.mods["tool"].file, "tool.rut",
+        dep_pkg.mods["tool"].file, "tool.rut",
         "the single-file twin's record is its own name beside the declaring file"
     );
-    let compiled = rut_driver::RutRun::new()
-        .mount(pkg)
-        .entrypoint("loose")
-        .compile()
-        .expect("compile the loose-entry mount");
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "{:?}",
-        compiled.graph.diags
-    );
-    let flat = rut_core::link::flatten(compiled.graph.program.expect("linked program"));
-    rut_vm::verify::verify(&flat).expect("verify");
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(2_000_000),
-        heap_limit_bytes: Some(16 * 1024 * 1024),
-        interrupt_every: 1024,
-    };
-    let mut vm = rut_vm::interp::Vm::builder()
-        .program(std::rc::Rc::new(flat))
-        .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
-        .build()
-        .expect("vm");
-    assert_eq!(vm.call::<_, i32>("main", ()).expect("run"), 3);
 }
 
 #[test]
@@ -315,7 +318,7 @@ fn refusals() {
     // a loose .rut file is not a path-form module
     let loose = base.join("loose.rut");
     std::fs::write(&loose, src).unwrap();
-    assert!(load_path_session(&loose).is_err());
+    assert!(load_path(&loose, &empty()).is_err());
 }
 
 #[test]
@@ -543,7 +546,7 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
     // the packed form compiles like the directory form
     let bundle = base.join("main.rutbundle");
     std::fs::write(&bundle, &bytes).unwrap();
-    let session = load_path_session(&bundle).unwrap();
+    let session = load_path(&bundle, &empty()).unwrap();
     assert_eq!(session.root, "main");
     assert!(matches!(
         session.pkg("main").expect("m mounted").body,
@@ -649,7 +652,7 @@ fn the_directory_manifest_speaks_jsonc() {
         "pub fn seven() -> i32 { return 7; }\nfn main() -> i32 { return seven(); }\n",
     )
     .unwrap();
-    let loaded = rut_native::load_dir(&dir).unwrap();
+    let loaded = load_path(&dir, &empty()).unwrap();
     let root = loaded.root;
     assert_eq!(root, "mod");
 }
@@ -670,7 +673,7 @@ fn a_directory_still_holding_rut_json_gets_the_pointed_refusal() {
         "pub fn seven() -> i32 { return 7; }\nfn main() -> i32 { return seven(); }\n",
     )
     .unwrap();
-    let err = rut_native::load_dir(&dir).unwrap_err().to_string();
+    let err = load_path(&dir, &empty()).unwrap_err().to_string();
     assert!(err.contains("rut.json"), "{err}");
     assert!(err.contains("rut.jsonc"), "{err}");
     assert!(

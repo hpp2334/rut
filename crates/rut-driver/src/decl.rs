@@ -410,7 +410,7 @@ fn join_path(path: &str, name: &str) -> String {
 /// carrying mods), while an implementation body refuses `host` text
 /// at parse — so `host fn` rows under a mounted tree can only ever
 /// come from the host lane's own lowering.
-pub fn refuse_host_rows(src: &str, origin: &str) -> Result<(), String> {
+pub(crate) fn refuse_host_rows(src: &str, origin: &str) -> Result<(), String> {
     // the probe borrows — clone to move into the parse
     let p = parse_with_recover(src.to_string(), Mode::Decl);
     if !p.ast().is_clean() {

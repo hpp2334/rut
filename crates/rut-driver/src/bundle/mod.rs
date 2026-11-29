@@ -5,7 +5,7 @@
 //!
 //! **The module never touches the filesystem.** Everything is pure:
 //! bytes in, values out. The file-reading half of the format — the
-//! directory walk's `Source`/`FsSource` seam and the manifest reader
+//! directory walk's [`Fs`](crate::Fs) seam and the manifest reader
 //! over it — lives in `rut-native` (the native host's crate); this
 //! module stays compiler-free and FS-free. Packing itself (compiling
 //! the closure, emitting the `.rutc` groups) lives in the pack module

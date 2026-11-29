@@ -1,7 +1,6 @@
-//! The global dep store's CLI lanes: the store-backed CACHE-ONLY
-//! remote run/pack read through, install's verify-then-publish
-//! (through the driver's depot), poisoned-entry eviction, and the
-//! run-key cache.
+//! The global dep store's CLI lanes: the store-backed reads run/pack
+//! go through, install's verify-then-publish (through the driver's
+//! depot), poisoned-entry eviction, and the run-key cache.
 //!
 //! The store lives at `$RUT_HOME/deps/<name>@<sha256[:16]>/` (the
 //! home is rut-native's `rut_home()` — the env law's one door; the
@@ -13,6 +12,11 @@
 //! ATOMIC: everything lands in a tmp sibling, then ONE rename — the
 //! depot's own law. The project's own directory carries no cache at
 //! all — a project is `rut.jsonc` + `rut.lock` + `src/`.
+//!
+//! The reads are THE DEPOT's: `FileDepot::entry` vouches the pin and
+//! answers the body — the walk (the driver's moved walk, through the
+//! interim doors) resolves every url row through it, cache-only (run/
+//! pack never download; a miss is the loud `rut install` refusal).
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -21,69 +25,7 @@ use std::task::{Context, Poll};
 
 use sha2::{Digest, Sha256};
 
-use rut_driver::{Depot, EntryMeta, FileDepot};
-use rut_native::{DepRemote, RemoteError};
-
-// ── the interim store layout math (dies in Phase 3, when
-//    `load_offline` switches to pack+parse and the depot owns the
-//    reads) ────────────────────────────────────────────────────────────
-
-/// `<rut_home>/deps` — the store root the dep dirs land in (the home
-/// is rut-native's env door).
-fn store_root() -> PathBuf {
-    PathBuf::from(rut_native::rut_home()).join("deps")
-}
-
-/// `<name>@<sha256[:16]>` — the pin IS the address, lowercase
-/// (interim: the derivation is `FileDepot`'s private law; spelled here
-/// only while the CLI's walk-facing remote still composes paths).
-fn store_dir(name: &str, pin: &str) -> String {
-    let pin = pin.to_ascii_lowercase();
-    format!("{name}@{}", &pin[..pin.len().min(16)])
-}
-
-/// The store dir for one pinned row, keyed by what determines the
-/// bytes: a COMPILED artifact's address carries the module-binary
-/// wire VERSION (a compiled dependency is served only to the
-/// toolchain that wrote it).
-fn store_dir_keyed(name: &str, pin: &str, url: &str) -> String {
-    let dir = store_dir(name, pin);
-    if rut_native::cache_ext(url).trim_start_matches('.') == "rutbundle" {
-        format!("{dir}.v{}", rut_core::binary::VERSION)
-    } else {
-        dir
-    }
-}
-
-/// The store dir for one pinned row: `<deps>/<spec>@<pin16>[.vN]/`.
-fn store_dep_dir(spec: &str, url: &str, pin: &str) -> PathBuf {
-    store_root().join(store_dir_keyed(spec, pin, url))
-}
-
-/// `artifact.<ext>` — the pinned bytes as downloaded, named by the
-/// url's own artifact kind.
-fn artifact_name(url: &str) -> String {
-    format!("artifact{}", rut_native::cache_ext(url))
-}
-
-/// A dep dir's meta, parsed — `None` on any absence or parse refusal
-/// (a missing/corrupt meta is a miss, never a failure).
-fn store_meta_of(dir: &std::path::Path) -> Option<EntryMeta> {
-    let text = std::fs::read_to_string(dir.join("meta.json")).ok()?;
-    EntryMeta::parse(&text).ok()
-}
-
-// ── the store-backed remote: run/pack's CACHE-ONLY url lane ──────────
-
-/// The remote for a project: url bytes come from the GLOBAL store,
-/// addressed by the derivation law (`<spec>@<lock-pin16>` — the
-/// manifest row's name + the lock's pin). CACHE-ONLY: a hit never
-/// touches the network and a miss REFUSES — `rut run`/`rut pack`
-/// never download (the install-first law: `rut install` fills the
-/// store).
-pub(crate) fn offline_remote_for(project: &std::path::Path) -> StoreRemote {
-    StoreRemote::for_project(project)
-}
+use rut_driver::{DepBody, Depot, FileDepot};
 
 /// The GET door for the two lanes whose JOB is downloading: the wire
 /// armed ([`HttpRemote::online`](rut_native::HttpRemote::online)'s
@@ -96,14 +38,14 @@ pub(crate) fn get_remote() -> rut_native::HttpRemote {
     rut_native::HttpRemote::online()
 }
 
-/// The store's read face over one project's url rows: the rows (spec,
-/// url — the walk's collect order, the lock's `pkg` law) plus the root
-/// lock's pins (url → sha256). A store address is derived per row;
-/// `lookup` answers with the artifact bytes when the dir's meta
-/// vouches the pin. A malformed lock travels as [`Self::lock_error`]
-/// so the install-first gate can refuse with the walk's own message
-/// instead of a misleading "not cached".
-pub(crate) struct StoreRemote {
+/// One project's url-dep closure for the run/pack pre-gate: the rows
+/// (spec, url — the moved walk's enumeration door, collect order, the
+/// lock's `pkg` law) plus the root lock's pins (url → sha256). A
+/// malformed lock travels as [`Self::lock_error`] so the gate can
+/// refuse with the walk's own message instead of a misleading
+/// "not cached". INTERIM: the gate dies in Phase 4 when run/pack ride
+/// `Packer::pack` (whose url miss IS the gate's refusal).
+pub(crate) struct Closure {
     /// the closure's url rows in collect order — (spec, url)
     pub(crate) rows: Vec<(String, String)>,
     /// the root rut.lock's pins — url → sha256
@@ -113,11 +55,12 @@ pub(crate) struct StoreRemote {
     pub(crate) lock_error: Option<String>,
 }
 
-impl StoreRemote {
-    fn for_project(project: &std::path::Path) -> StoreRemote {
+impl Closure {
+    fn of_project(project: &std::path::Path) -> Closure {
         // the rows: no manifest / bad manifest ⇒ empty — the walk
         // diagnoses with its own message
-        let rows = rut_native::url_dep_rows(project).unwrap_or_default();
+        let fs = rut_native::Disk::new();
+        let rows = rut_driver::pack::url_rows(&fs, &project.to_string_lossy()).unwrap_or_default();
         // the pins: the ONE lock per walk root
         let lock_path = project.join("rut.lock");
         let (pins, lock_error) = match std::fs::read_to_string(&lock_path) {
@@ -136,68 +79,88 @@ impl StoreRemote {
                 ),
             },
         };
-        StoreRemote {
+        Closure {
             rows,
             pins,
             lock_error,
         }
     }
-
-    /// The store's bytes for one url row: derive the address (spec +
-    /// pin), let the meta vouch the pin (the FULL sha256 — the dir
-    /// name carries only its 16-hex prefix), then hand back the
-    /// artifact bytes. A reader never re-hashes: install-time
-    /// verification is the only hash pass. Any miss along the chain
-    /// (no spec, no pin, no dir, no meta, unvouching meta, unreadable
-    /// artifact) is a cache MISS, not a failure.
-    pub(crate) fn lookup(&self, url: &str) -> Option<Vec<u8>> {
-        let spec = self.rows.iter().find(|(_, u)| u == url)?.0.as_str();
-        let pin = self.pins.get(url)?;
-        let dir = store_dep_dir(spec, url, pin);
-        let meta = store_meta_of(&dir)?;
-        if meta.sha256() != pin {
-            return None;
-        }
-        std::fs::read(dir.join(artifact_name(url))).ok()
-    }
 }
 
-impl DepRemote for StoreRemote {
+/// The url-dep closure pre-gate's snapshot for one project — the
+/// rows + pins + the lock's parse state.
+pub(crate) fn closure_of(project: &std::path::Path) -> Closure {
+    Closure::of_project(project)
+}
+
+/// The interim cache-only fetcher over the depot — run/pack's bytes
+/// lane until Phase 4 deletes the bytes seam (the packer reads the
+/// depot directly then). A hit answers from the depot's vouching read:
+/// a compiled artifact's raw bytes (the wire rides them verbatim), a
+/// source zip's tree re-sealed (the zip lane extracts the entries
+/// right back — the container bytes themselves never ride). A miss is
+/// the loud offline error — the gate ran first, so this is
+/// belt-and-braces. The gate's snapshot supplies the (spec, pin)
+/// addresses.
+pub(crate) fn cache_fetcher(closure: &Closure) -> DepotFetch<'_> {
+    DepotFetch { closure }
+}
+
+pub(crate) struct DepotFetch<'a> {
+    closure: &'a Closure,
+}
+
+impl rut_native::DepRemote for DepotFetch<'_> {
     fn fetch(
         &self,
         url: &str,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Vec<u8>, RemoteError>> + '_>> {
-        // hit ⇒ never touch the network; a miss is the loud offline
-        // error (run/pack never download — the gate names the fix
-        // first, this is the walk's belt-and-braces)
-        match StoreRemote::lookup(self, url) {
-            Some(bytes) => Box::pin(std::future::ready(Ok(bytes))),
-            None => Box::pin(std::future::ready(Err(RemoteError::new(format!(
-                "{url} is not in the dep store and this remote is cache-only — \
-                 run `rut install` first (or `rut install --locked` to pre-warm)"
-            ))))),
-        }
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Vec<u8>, rut_native::RemoteError>> + '_>>
+    {
+        let r = (|| {
+            let spec = self
+                .closure
+                .rows
+                .iter()
+                .find(|(_, u)| u == url)
+                .map(|(s, _)| s.as_str())
+                .unwrap_or(url);
+            let Some(pin) = self.closure.pins.get(url) else {
+                return Err(rut_native::RemoteError::new(format!(
+                    "{url} is not pinned — rut.lock has no row for it: run `rut install` first"
+                )));
+            };
+            let mut fs = rut_native::Disk::new();
+            let depot = FileDepot::at(&mut fs, &rut_native::rut_home());
+            let Some(entry) = depot.entry(spec, pin, url) else {
+                return Err(rut_native::RemoteError::new(format!(
+                    "{url} is not in the dep depot and this lane is cache-only — \
+                     run `rut install` first"
+                )));
+            };
+            match entry.body() {
+                DepBody::Compiled(bytes) => Ok(bytes.clone()),
+                DepBody::Source(tree) => {
+                    // the tree re-sealed in the pack emission's own
+                    // order (rut.jsonc first, then sorted — the law
+                    // `pack_dir_zip` writes by): for every store zip a
+                    // pack produced, the re-seal is the ORIGINAL bytes
+                    // (the fixed-epoch writer is deterministic), so
+                    // the bytes still hash to the pin; the zip lane
+                    // extracts the entries right back. INTERIM: dies
+                    // with the bytes seam in Phase 4.
+                    let mut sorted = tree.clone();
+                    sorted.sort_by(|a, b| {
+                        let a_root = a.0 == "rut.jsonc";
+                        let b_root = b.0 == "rut.jsonc";
+                        b_root.cmp(&a_root).then_with(|| a.0.cmp(&b.0))
+                    });
+                    rut_driver::bundle::write_srczip(&sorted)
+                        .map_err(|e| rut_native::RemoteError::new(format!("{url}: {e}")))
+                }
+            }
+        })();
+        Box::pin(std::future::ready(r))
     }
-
-    fn lookup(&self, url: &str) -> Option<Vec<u8>> {
-        StoreRemote::lookup(self, url)
-    }
-}
-
-// ── the store lanes: hit / eviction ──────────────────────────────────
-
-/// The store hit: the dir present AND its meta vouches the pin (the
-/// full sha256, the same check the dir's 16-hex suffix abbreviates)
-/// ⇒ the artifact bytes. `install` warms through here — a hit
-/// never touches the wire and never re-hashes. interim: dies in
-/// Phase 3 when install's warm lane switches to the depot's `entry`.
-pub(crate) fn store_hit(spec: &str, url: &str, pin: &str) -> Option<Vec<u8>> {
-    let dir = store_dep_dir(spec, url, pin);
-    let meta = store_meta_of(&dir)?;
-    if meta.sha256() != pin {
-        return None;
-    }
-    std::fs::read(dir.join(artifact_name(url))).ok()
 }
 
 /// The extracted tree for an artifact's bytes: a source zip's entries
@@ -215,29 +178,34 @@ pub(crate) fn unpack_entries(url: &str, bytes: &[u8]) -> Result<Vec<(String, Vec
     }
 }
 
-/// The eviction law: a driver pin error names dep + url; the lock row
-/// that pins the url names the entry — the poisoning entry is always
-/// lock-referenced (stale unreferenced entries were never eviction's
-/// business) — and the depot evicts it entry-precise
-/// (`remove(row.pkg, row.sha256, url)`); the next install re-fetches.
-/// Idempotent: any other error evicts nothing.
+/// The eviction law: a driver pin error names dep + url, and a dep
+/// whose BYTES fail their mount gate names the url (the walk's
+/// `origin` is the url) — the lock row that pins the url names the
+/// entry — the poisoning entry is always lock-referenced (stale
+/// unreferenced entries were never eviction's business) — and the
+/// depot evicts it entry-precise (`remove(row.pkg, row.sha256,
+/// url)`); the next install re-fetches. Idempotent: any other error
+/// evicts nothing.
 pub(crate) fn evict_poisoned_cache(project: &std::path::Path, err: &str) {
-    let Some(rest) = err.split("sha256 pin mismatch for ").nth(1) else {
-        return;
-    };
-    let Some(url) = rest.split(": ").next() else {
-        return;
-    };
     let Ok(text) = std::fs::read_to_string(project.join("rut.lock")) else {
         return;
     };
     let Ok(lock) = rut_driver::parse_lock(&text) else {
         return;
     };
-    let Some(row) = lock.deps().iter().find(|r| r.url == url) else {
+    // the pin phrase names the url mid-sentence; the mount gate's
+    // refusal OPENS with the url (`{url}: {message}` — the walk's
+    // origin is the url it vouched). Either way, the lock row that
+    // pins the url names the entry.
+    let hit = lock.deps().iter().find(|r| {
+        err.contains(&format!("sha256 pin mismatch for {}", r.url))
+            || err.starts_with(&format!("{}: ", r.url))
+    });
+    let Some(row) = hit else {
         return;
     };
-    let mut fs = rut_native::FsSource::new();
+    let url = row.url.as_str();
+    let mut fs = rut_native::Disk::new();
     let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
     if matches!(depot.remove(&row.pkg, &row.sha256, url), Ok(true)) {
         eprintln!("evicted the poisoned cache entry for {url} — it re-fetches on the next install");
@@ -253,18 +221,18 @@ pub(crate) fn evict_poisoned_cache(project: &std::path::Path, err: &str) {
 /// set is ONE aggregated refusal naming the fix, not a first-miss
 /// mid-walk. The per-row hit check rides the depot's vouching read
 /// (`entry(spec, pin, url)` — the meta vouches, the full sha256).
-pub(crate) fn ensure_deps_cached(cmd: &str, remote: &StoreRemote) -> Result<(), String> {
+pub(crate) fn ensure_deps_cached(cmd: &str, closure: &Closure) -> Result<(), String> {
     // a malformed lock refuses with the walk's own message — the
     // "not cached" complaint would misname the problem
-    if let Some(e) = &remote.lock_error {
+    if let Some(e) = &closure.lock_error {
         return Err(e.clone());
     }
-    let mut fs = rut_native::FsSource::new();
+    let mut fs = rut_native::Disk::new();
     let depot = FileDepot::at(&mut fs, &rut_native::rut_home());
-    let missing: Vec<&(String, String)> = remote
+    let missing: Vec<&(String, String)> = closure
         .rows
         .iter()
-        .filter(|(spec, url)| match remote.pins.get(url) {
+        .filter(|(spec, url)| match closure.pins.get(url) {
             Some(pin) => depot.entry(spec, pin, url).is_none(),
             None => true, // no pin ⇒ no derivable address ⇒ not cached
         })
@@ -298,12 +266,36 @@ pub(crate) fn block_on<F: Future>(fut: F) -> F::Output {
 }
 
 /// The fetched load lane for `run`: a module dir or a
-/// `.rutbundle`, with url deps served by the store-backed CACHE-ONLY
-/// remote — every dep is already in the store (run never
-/// downloads; the gate ran, or an install just primed).
+/// `.rutbundle`, with url deps served by the DEPOT (the global store
+/// reads through `FileDepot::entry` — cache-only: every dep is
+/// already in the store — run never downloads; the gate ran, or an
+/// install just primed; a miss is the walk's loud install-first
+/// refusal). The walk rides the driver's moved walk through the
+/// interim doors (the Packer replaces them in Phase 4).
 pub(crate) fn load_offline(path: &std::path::Path) -> Result<rut_driver::Walk, String> {
-    let remote = offline_remote_for(path);
-    block_on(rut_native::load_path_session_with(path, &remote)).map_err(|e| e.to_string())
+    if path.is_dir() {
+        let fs = rut_native::Disk::new();
+        let key = path.to_string_lossy().into_owned();
+        let lock = rut_driver::pack::read_lock(&fs, &key).map_err(|e| e.to_string())?;
+        let mut depot_fs = rut_native::Disk::new();
+        let depot = FileDepot::at(&mut depot_fs, &rut_native::rut_home());
+        let mut world = rut_driver::pack::World::new(&depot);
+        let root =
+            rut_driver::pack::walk_dir(&mut world, &fs, &key, &lock).map_err(|e| e.to_string())?;
+        Ok(world.into_loaded(root))
+    } else if path.extension().is_some_and(|e| e == "rutbundle") {
+        // bundles are closed — the depot never enters the picture
+        let bytes =
+            std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        rut_driver::Bundle::parse(&bytes)
+            .and_then(|b| b.walk())
+            .map_err(|e| e.to_string())
+    } else {
+        Err(format!(
+            "{} is neither a module directory (no `rut.jsonc`) nor a `.rutbundle`",
+            path.display()
+        ))
+    }
 }
 
 // ── the run cache: cache-first `rut run <dir>` ────────────────────────
@@ -384,14 +376,14 @@ fn run_cache_key_buffer(dir: &std::path::Path, resolved: &mut bool) -> Result<Ve
     // version string is a different compiler — its key must differ
     field(&mut buf, &tool_identity());
     // the store's address law travels with the key: a url dep's
-    // resolved BYTES key the run — a re-pinned dep (new pin ⇒ new
-    // store address ⇒ new bytes) moves the key, so the walk (and its
-    // pin door) always sees the truth
-    let rows = rut_native::url_dep_rows(dir).unwrap_or_default();
-    let specs: BTreeMap<String, String> = rows.into_iter().collect();
+    // resolved ENTRY keys the run — a re-pinned dep (new pin ⇒ new
+    // store address) moves the key, so the walk (and its pin door)
+    // always sees the truth. The depot owns the reads.
     let pins = lock_pins(dir)?;
+    let mut fs = rut_native::Disk::new();
+    let depot = FileDepot::at(&mut fs, &rut_native::rut_home());
     let mut seen = std::collections::BTreeSet::new();
-    hash_closure(dir, &specs, &pins, &mut buf, &mut seen, resolved)?;
+    hash_closure(dir, &pins, &depot, &mut buf, &mut seen, resolved)?;
     Ok(buf)
 }
 
@@ -423,11 +415,13 @@ fn tool_identity() -> Vec<u8> {
     buf
 }
 
-/// The root lock's pins (url → sha256) — the store addresses' right
-/// half. A missing lock is an empty map (a project with no url deps
-/// needs no lock); a malformed lock is the loud keyed-refusal (the
-/// walk's own message shape), not a silent fallback.
-fn lock_pins(dir: &std::path::Path) -> Result<BTreeMap<String, String>, String> {
+/// The root lock's rows (url → `(pkg, sha256)`) — the store
+/// addresses, both halves (the pkg the lock's own column spells, the
+/// sha the pin). A missing lock is an empty map (a project with no
+/// url deps needs no lock); a malformed lock is the loud
+/// keyed-refusal (the walk's own message shape), not a silent
+/// fallback.
+fn lock_pins(dir: &std::path::Path) -> Result<BTreeMap<String, (String, String)>, String> {
     let lock_path = dir.join("rut.lock");
     let text = match std::fs::read_to_string(&lock_path) {
         Ok(t) => t,
@@ -438,7 +432,7 @@ fn lock_pins(dir: &std::path::Path) -> Result<BTreeMap<String, String>, String> 
     Ok(lock
         .deps()
         .iter()
-        .map(|r| (r.url.clone(), r.sha256.clone()))
+        .map(|r| (r.url.clone(), (r.pkg.clone(), r.sha256.clone())))
         .collect())
 }
 
@@ -450,13 +444,16 @@ fn field(buf: &mut Vec<u8>, bytes: &[u8]) {
 
 /// Walk one package directory into the key: manifest, lock, the dir's
 /// files, then the path deps' directories, depth-first, cycle-guarded.
-/// A url dep whose resolved bytes are not in the store yet clears
+/// A url dep whose resolved entry is not in the store yet clears
 /// `resolved` — the key is honest (it cannot pretend to know the
-/// bytes) but no entry may ride it (see `run_cache_path`).
+/// bytes) but no entry may ride it (see `run_cache_path`). The store
+/// addresses ride the LOCK's own rows (the pkg column + the pin —
+/// exactly what the walk's depot ask names).
+#[allow(clippy::too_many_arguments)] // the closure key threads exactly this state
 fn hash_closure(
     dir: &std::path::Path,
-    specs: &BTreeMap<String, String>,
-    pins: &BTreeMap<String, String>,
+    pins: &BTreeMap<String, (String, String)>,
+    depot: &FileDepot<'_>,
     buf: &mut Vec<u8>,
     seen: &mut std::collections::BTreeSet<PathBuf>,
     resolved: &mut bool,
@@ -485,7 +482,7 @@ fn hash_closure(
     // every file under the directory, sorted by relative path — over-
     // inclusive on purpose (dot entries skipped: editor droppings are
     // not closure; the loader's retired `.rut/unpacked` plant never
-    // returns — the walk mounts the store's unpack trees now)
+    // returns — the walk mounts the depot's trees now)
     let mut files: Vec<PathBuf> = Vec::new();
     collect_files(&canonical, &mut files)?;
     files.sort();
@@ -513,23 +510,37 @@ fn hash_closure(
             let dep_dir = canonical.join(rel);
             field(buf, b"dep");
             field(buf, name.as_bytes());
-            hash_closure(&dep_dir, specs, pins, buf, seen, resolved)?;
+            hash_closure(&dep_dir, pins, depot, buf, seen, resolved)?;
         }
         if let Some(url) = dep.get("url") {
             field(buf, b"url");
             field(buf, name.as_bytes());
             field(buf, url.as_bytes());
-            // the resolved bytes: the store artifact's content keys
-            // the run, addressed by the derivation law (the closure's
-            // collect-order spec — the lock's `pkg` law — plus the
-            // lock's pin). Absent = uncached — the key differs until
-            // the install lands, and no entry may ride it.
-            let spec = specs.get(url).map(String::as_str).unwrap_or(name);
+            // the resolved ENTRY: the depot's vouching read answers,
+            // and the CONTENT keys the run (a compiled artifact's
+            // bytes; a source zip's sorted tree — the tree derives
+            // from the artifact, so a re-published dep or a tampered
+            // one moves the key), addressed by the lock's own row
+            // (the store address, both halves). Absent = uncached —
+            // the key differs until the install lands, and no entry
+            // may ride it.
             let entry = pins
                 .get(url)
-                .map(|pin| store_dep_dir(spec, url, pin).join(artifact_name(url)));
-            match entry.and_then(|p| std::fs::read(&p).ok()) {
-                Some(bytes) => field(buf, &bytes),
+                .and_then(|(pkg, pin)| depot.entry(pkg, pin, url));
+            match entry {
+                Some(e) => match e.body() {
+                    DepBody::Compiled(bytes) => field(buf, bytes),
+                    DepBody::Source(tree) => {
+                        // sorted, length-framed: the same tree content
+                        // keys the same, whatever the listing order
+                        let mut sorted = tree.clone();
+                        sorted.sort_by(|a, b| a.0.cmp(&b.0));
+                        for (rel, bytes) in &sorted {
+                            field(buf, rel.as_bytes());
+                            field(buf, bytes);
+                        }
+                    }
+                },
                 None => {
                     *resolved = false;
                     field(buf, b"<uncached>");
@@ -602,6 +613,7 @@ pub(crate) fn store_run_cache(entry: &std::path::Path, bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rut_driver::EntryMeta;
 
     fn scratch(tag: &str) -> rut_testkit::Scratch {
         rut_testkit::Scratch::new(&format!("cli-cache-{tag}"))
@@ -632,6 +644,65 @@ mod tests {
             std::fs::create_dir_all(parent).unwrap();
         }
         std::fs::write(p, text).unwrap();
+    }
+
+    // ---- the layout twins (observation only) ----
+    //
+    // The address law is `FileDepot`'s private layout; the prod lanes
+    // never spell it (the depot owns the reads). These fixtures spell
+    // it only to OBSERVE what the depot laid — the same twins the
+    // url-deps suite keeps.
+
+    /// `<name>@<sha256[:16]>` — the pin IS the address, lowercase.
+    fn store_dir(name: &str, pin: &str) -> String {
+        let pin = pin.to_ascii_lowercase();
+        format!("{name}@{}", &pin[..pin.len().min(16)])
+    }
+
+    /// The store dir for one pinned row, keyed by what determines the
+    /// bytes: a COMPILED artifact's address carries the module-binary
+    /// wire VERSION.
+    fn store_dir_keyed(name: &str, pin: &str, url: &str) -> String {
+        let dir = store_dir(name, pin);
+        if rut_native::cache_ext(url).trim_start_matches('.') == "rutbundle" {
+            format!("{dir}.v{}", rut_core::binary::VERSION)
+        } else {
+            dir
+        }
+    }
+
+    /// `<rut_home>/deps` — the store root.
+    fn store_root() -> PathBuf {
+        PathBuf::from(rut_native::rut_home()).join("deps")
+    }
+
+    /// The store dir for one pinned row: `<deps>/<spec>@<pin16>[.vN]/`.
+    fn store_dep_dir(spec: &str, url: &str, pin: &str) -> PathBuf {
+        store_root().join(store_dir_keyed(spec, pin, url))
+    }
+
+    /// `artifact.<ext>` — the pinned bytes as downloaded.
+    fn artifact_name(url: &str) -> String {
+        format!("artifact{}", rut_native::cache_ext(url))
+    }
+
+    /// A dep dir's meta, parsed — `None` on any absence or parse
+    /// refusal.
+    fn store_meta_of(dir: &std::path::Path) -> Option<EntryMeta> {
+        let text = std::fs::read_to_string(dir.join("meta.json")).ok()?;
+        EntryMeta::parse(&text).ok()
+    }
+
+    /// The depot's vouching read over the real home — the compiled
+    /// body's bytes (the read lane's twin of the old store hit: the
+    /// meta vouches, the reader never re-hashes).
+    fn store_hit(spec: &str, url: &str, pin: &str) -> Option<Vec<u8>> {
+        let mut fs = rut_native::Disk::new();
+        let depot = FileDepot::at(&mut fs, &rut_native::rut_home());
+        depot.entry(spec, pin, url).and_then(|e| match e.body() {
+            DepBody::Compiled(bytes) => Some(bytes.clone()),
+            DepBody::Source(_) => None,
+        })
     }
 
     fn hello_world(tag: &str) -> rut_testkit::Scratch {
@@ -822,7 +893,7 @@ mod tests {
         }]);
         write(&dir, "rut.lock", &rut_driver::render_lock(&lock));
         {
-            let mut fs = rut_native::FsSource::new();
+            let mut fs = rut_native::Disk::new();
             let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
             publish(&mut depot, "util", url, &bytes).expect("publish");
         }
@@ -853,7 +924,7 @@ mod tests {
         // stays internally truthful by construction)
         let pin = rut_driver::sha256_hex(&bytes);
         {
-            let mut fs = rut_native::FsSource::new();
+            let mut fs = rut_native::Disk::new();
             let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
             let meta = publish(&mut depot, "util", url, &bytes).expect("publish");
             // the sha derives in the put — and the caller's verify is
@@ -902,7 +973,7 @@ mod tests {
         // before any tmp dir survives) — and no tmp siblings survive
         // the rename either
         {
-            let mut fs = rut_native::FsSource::new();
+            let mut fs = rut_native::Disk::new();
             let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
             let bad = publish(&mut depot, "bad", url, b"definitely not a bundle");
             assert!(bad.is_err(), "{bad:?}");
@@ -922,7 +993,7 @@ mod tests {
         let pin = rut_driver::sha256_hex(&bytes);
         let project = locked_project("idempotent-lock", &[("util", url, &pin)]);
         {
-            let mut fs = rut_native::FsSource::new();
+            let mut fs = rut_native::Disk::new();
             let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
             publish(&mut depot, "util", url, &bytes).expect("first publish");
         }
@@ -933,7 +1004,7 @@ mod tests {
         // the second publish of the same pin: the meta vouches ⇒ skip,
         // the artifact untouched
         {
-            let mut fs = rut_native::FsSource::new();
+            let mut fs = rut_native::Disk::new();
             let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
             publish(&mut depot, "util", url, &bytes).expect("idempotent");
         }
@@ -948,7 +1019,7 @@ mod tests {
         // re-hashes) — the mount door refuses it and EVICTION heals:
         std::fs::write(&artifact, b"garbage").unwrap();
         {
-            let mut fs = rut_native::FsSource::new();
+            let mut fs = rut_native::Disk::new();
             let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
             publish(&mut depot, "util", url, &bytes).expect("the vouch still skips");
         }
@@ -959,7 +1030,7 @@ mod tests {
         evict_poisoned_cache(&project, &err);
         assert!(!store_dep_dir("util", url, &pin).exists(), "evicted");
         {
-            let mut fs = rut_native::FsSource::new();
+            let mut fs = rut_native::Disk::new();
             let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
             publish(&mut depot, "util", url, &bytes).expect("re-publish after eviction");
         }
@@ -970,7 +1041,7 @@ mod tests {
         let meta_path = store_dep_dir("util", url, &pin).join("meta.json");
         std::fs::write(&meta_path, b"not json at all").unwrap();
         {
-            let mut fs = rut_native::FsSource::new();
+            let mut fs = rut_native::Disk::new();
             let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
             publish(&mut depot, "util", url, &bytes).expect("republish over the corrupt meta");
         }
@@ -999,7 +1070,7 @@ mod tests {
         let zip = rut_driver::bundle::write_srczip(&entries).expect("pack the zip");
         let pin = rut_driver::sha256_hex(&zip);
         {
-            let mut fs = rut_native::FsSource::new();
+            let mut fs = rut_native::Disk::new();
             let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
             publish(&mut depot, "ink", url, &zip).expect("publish");
         }
@@ -1030,8 +1101,15 @@ mod tests {
                 .is_file(),
             "the embedded dep group rides"
         );
-        // and the hit answers with the zip bytes
-        assert_eq!(store_hit("ink", url, &pin).as_deref(), Some(zip.as_slice()));
+        // and the depot answers the entry — the SOURCE body (the
+        // staged tree; a zip's raw bytes ride the artifact file above)
+        let mut fs = rut_native::Disk::new();
+        let depot = FileDepot::at(&mut fs, &rut_native::rut_home());
+        let entry = depot.entry("ink", &pin, url).expect("the depot vouches");
+        assert!(
+            matches!(entry.body(), DepBody::Source(_)),
+            "a zip url's body is the staged tree"
+        );
     }
 
     #[test]
@@ -1047,7 +1125,7 @@ mod tests {
         let pin = rut_driver::sha256_hex(&bundle(b"u"));
         let other = rut_driver::sha256_hex(&bundle(b"p"));
         {
-            let mut fs = rut_native::FsSource::new();
+            let mut fs = rut_native::Disk::new();
             let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
             publish(&mut depot, "util", url, &bundle(b"u")).unwrap();
             publish(&mut depot, "pouch", other_url, &bundle(b"p")).unwrap();

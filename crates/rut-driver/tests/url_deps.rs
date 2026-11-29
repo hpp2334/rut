@@ -1,24 +1,25 @@
 //! url deps — `[deps]` rows naming a remote `.rutbundle` url, the
-//! rut.lock pin, and the injected remote. The layer split under test:
-//! the CALL SITE owns HOW bytes arrive (here: the shared ready-map
-//! fixture — no network, no runtime dep), the LOADER owns WHAT they
-//! are — the pin is lock law, read from `<root>/rut.lock` and
-//! verified at the mount door on every load.
+//! rut.lock pin, and the closed-world depot. The layer split under
+//! test: the CALL SITE primes HOW the depot holds bytes (here: the
+//! fixture world — no network, no runtime dep), the WALK owns WHAT
+//! they are — the pin is lock law, read from `<root>/rut.lock` and
+//! vouched at the depot door on every load (a miss is the loud
+//! install-first refusal; there is no fetch arm and no temp tree).
 //!
 //! Fixtures are real packed bundles (`pack_dir`, no net); the consumer
-//! worlds mount them through the fetcher, and their `rut.lock` pins
-//! the fixture urls (`common::write_lock`). Bundles stay CLOSED: no
-//! test fetches at bundle load, and the inert-url-row case proves the
-//! loader refuses rather than fetches.
+//! worlds mount them through the primed depot, and their `rut.lock`
+//! pins the fixture urls (`common::write_lock`). Bundles stay CLOSED:
+//! no test fetches at bundle load, and the inert-url-row case proves
+//! the loader refuses rather than fetches.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 mod common;
-use common::{block_on, dep_dir, write_lock, Table};
+use common::{dep_dir, empty, load, offer, write_lock, Table};
 
 use rut_driver::sha256_hex;
-use rut_native::{load_dir, pack_dir, pack_dir_zip};
+use rut_native::{pack_dir, pack_dir_zip};
 
 // ------------------------------------------------------------------
 // the fixture world: real dirs, real packed bundles
@@ -71,6 +72,20 @@ fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("url-deps-{tag}"))
 }
 
+/// The std-only driver for the async PACK lanes (interim — the bytes
+/// seam dies in Phase 4): the fetched futures are `ready`, so one
+/// noop-waker poll settles them.
+fn block_on_pack<F: std::future::Future>(fut: F) -> F::Output {
+    let mut fut = std::pin::pin!(fut);
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    loop {
+        match fut.as_mut().poll(&mut cx) {
+            std::task::Poll::Ready(v) => return v,
+            std::task::Poll::Pending => std::thread::yield_now(),
+        }
+    }
+}
+
 fn write(dir: &Path, rel: &str, text: &str) {
     let p = dir.join(rel);
     if let Some(parent) = p.parent() {
@@ -79,25 +94,26 @@ fn write(dir: &Path, rel: &str, text: &str) {
     std::fs::write(p, text).unwrap();
 }
 
-/// A temp `$RUT_HOME` for the test's lifetime — the store doors never
-/// touch the real `~/.rut`. Mutating the process env here is safe
-/// under nextest's one-process-per-test model (the suite's runner),
-/// which is the only runner this repo uses.
+/// A scratch DEPOT home for the test's lifetime — the store doors
+/// never touch the real `~/.rut`. The home is an EXPLICIT
+/// constructor argument now (`FileDepot::at(&fs, &home)`): no env
+/// mutation anywhere.
 struct Home(rut_testkit::Scratch);
 impl Home {
     fn new(tag: &str) -> Home {
-        let d = scratch(&format!("{tag}-home"));
-        std::env::set_var("RUT_HOME", &*d);
-        Home(d)
+        Home(scratch(&format!("{tag}-home")))
     }
 
     fn path(&self) -> &Path {
         &self.0
     }
-}
-impl Drop for Home {
-    fn drop(&mut self) {
-        std::env::remove_var("RUT_HOME");
+
+    /// The depot over this home — the vouching read the walk's url
+    /// lane resolves through. `fs` rides in (the stateless-media law:
+    /// the depot holds the fs exclusively; the medium is stateless, a
+    /// fresh `Disk` IS it).
+    fn depot<'a>(&self, fs: &'a mut rut_native::Disk) -> rut_driver::FileDepot<'a> {
+        rut_driver::FileDepot::at(fs, &self.0.to_string_lossy())
     }
 }
 
@@ -131,6 +147,15 @@ fn store_dir(name: &str, pin: &str) -> String {
 
 /// Inside a store dep dir: the extracted tree.
 const UNPACK_DIR: &str = "unpack";
+
+/// The meta.json the tests lay where `rut install` would publish —
+/// the byte shape `EntryMeta::to_json` renders (the depot's parse is
+/// exact, the depot_laws suite pins the render).
+fn meta_json(name: &str, url: &str, pin: &str, format: &str) -> String {
+    format!(
+        "{{\n  \"name\": \"{name}\",\n  \"url\": \"{url}\",\n  \"sha256\": \"{pin}\",\n  \"format\": \"{format}\",\n  \"format_version\": 1\n}}\n"
+    )
+}
 
 /// A deep util tree: the root declares `pub mod layout;`, layout
 /// declares `pub mod grid;` — two levels of declared children — and
@@ -237,7 +262,7 @@ fn url_dep_mounts_compiles_and_equals_the_dir_twin() {
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), bytes.clone());
     write_lock(&app, &table);
-    let loaded = block_on(rut_native::load_dir_with(&app, &Table::from(table))).expect("url load");
+    let loaded = load(&app, &Table::from(table).depot()).expect("url load");
     assert_eq!(loaded.root, "app");
     // the url dep is a leaf: mounted, not walked — its body is the
     // bundle's compiled root
@@ -264,13 +289,13 @@ fn url_dep_mounts_compiles_and_equals_the_dir_twin() {
         "src/mod.rut",
         "use util::{twice};\n\nentry fn go() -> i64 {\n    return twice(21);\n}\n",
     );
-    let dir_loaded = load_dir(&twin).expect("dir load");
+    let dir_loaded = load(&twin, &empty()).expect("dir load");
     assert_eq!(
         linked_binary(&dir_loaded),
         {
             let mut table = BTreeMap::new();
             table.insert(url.to_string(), bytes);
-            let s = block_on(rut_native::load_dir_with(&app, &Table::from(table))).unwrap();
+            let s = load(&app, &Table::from(table).depot()).unwrap();
             linked_binary(&s)
         },
         "dir and url lanes compile identically"
@@ -308,7 +333,7 @@ fn the_manifest_pin_retires_loudly_even_with_a_fetcher() {
 
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), bytes.clone());
-    let err = block_on(rut_native::load_dir_with(&app, &Table::from(table.clone())))
+    let err = load(&app, &Table::from(table.clone()).depot())
         .unwrap_err()
         .to_string();
     assert!(err.contains("deps.util: 'sha256' retired"), "{err}");
@@ -316,7 +341,7 @@ fn the_manifest_pin_retires_loudly_even_with_a_fetcher() {
 
     // the same refusal on the vendored-map lane: the parse is the
     // door, not the fetcher
-    let err = rut_native::load_dir_fetched(&app, &table)
+    let err = load(&app, &Table::from(table).depot())
         .unwrap_err()
         .to_string();
     assert!(err.contains("'sha256' retired"), "{err}");
@@ -347,7 +372,7 @@ fn name_vs_key_refuses() {
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), bytes);
     write_lock(&app, &table);
-    let err = block_on(rut_native::load_dir_with(&app, &Table::from(table)))
+    let err = load(&app, &Table::from(table).depot())
         .unwrap_err()
         .to_string();
     assert!(
@@ -404,7 +429,7 @@ fn bundle_stays_closed_no_fetch_at_bundle_load() {
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), doctored);
     write_lock(&app, &table);
-    let err = block_on(rut_native::load_dir_with(&app, &Table::from(table)))
+    let err = load(&app, &Table::from(table).depot())
         .unwrap_err()
         .to_string();
     assert!(
@@ -443,7 +468,7 @@ fn embedder_mount_outranks_the_url_dep() {
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), bytes);
     write_lock(&app, &table);
-    let walked = block_on(rut_native::dir_pkgs_with(&app, &Table::from(table))).expect("mount");
+    let walked = offer(&app, &Table::from(table).depot()).expect("mount");
     assert_eq!(walked.root, "app");
     chain = walked.pkgs.iter().fold(chain, |r, p| r.mount(p.clone()));
     // the compile closes the world; the closure check would name a
@@ -457,11 +482,12 @@ fn embedder_mount_outranks_the_url_dep() {
 
 #[test]
 fn embedder_offer_mounts_the_store_unpack_tree() {
-    // the offer lane's SOURCE transport: `dir_pkgs_with` mounts a
-    // source-zip url dep through the STORE's unpack tree — the same
-    // address `rut install` publishes (`<deps>/<spec>@<pin16>/unpack/`).
-    // The project dir gains NO `.rut`; the mounted pkg's text is the
-    // STORE tree's bytes (the marker comment below rides only there).
+    // the offer lane's SOURCE transport: the walk mounts a source-zip
+    // url dep through the DEPOT's staged tree — the entries of the
+    // unpack tree `rut install` publishes (`<deps>/<spec>@<pin16>/`,
+    // the meta vouching the pin). The project dir gains NO `.rut`; the
+    // mounted pkg's text is the STORE tree's bytes (the marker comment
+    // below rides only there).
     let root = leaf_world("zipstore", "util", UTIL_BODY);
     let zip = pack_dir_zip(&root.join("util")).expect("pack util as a source zip");
     let url = "https://fixtures.test/util.zip";
@@ -481,16 +507,13 @@ fn embedder_offer_mounts_the_store_unpack_tree() {
         "use util::{twice};\nentry fn go() -> i64 {\n    return twice(21);\n}\n",
     );
 
-    // the store entry: the walk's ONE derivation law lays it where
-    // install would — the pin is the bytes' sha256, the tree carries
+    // the store entry: the tests lay it where install would — the pin
+    // is the bytes' sha256, the meta vouches it, and the tree carries
     // the marker the fixture zip never had
     let home = Home::new("zipstore");
     let pin = sha256_hex(&zip);
-    let unpack = home
-        .path()
-        .join("deps")
-        .join(store_dir("util", &pin))
-        .join(UNPACK_DIR);
+    let dep_dir = home.path().join("deps").join(store_dir("util", &pin));
+    let unpack = dep_dir.join(UNPACK_DIR);
     std::fs::create_dir_all(unpack.join("src")).unwrap();
     std::fs::write(unpack.join("rut.jsonc"), manifest("util", "mod.rut", "")).unwrap();
     std::fs::write(
@@ -498,12 +521,18 @@ fn embedder_offer_mounts_the_store_unpack_tree() {
         format!("// mounted from the store\n{UTIL_BODY}"),
     )
     .unwrap();
+    std::fs::write(
+        dep_dir.join("meta.json"),
+        meta_json("util", url, &pin, "zip"),
+    )
+    .unwrap();
 
     let mut table = BTreeMap::new();
-    table.insert(url.to_string(), zip.clone());
+    table.insert(url.to_string(), zip);
     write_lock(&app, &table);
-    let walked =
-        block_on(rut_native::dir_pkgs_with(&app, &Table::from(table))).expect("mount the zip dep");
+    let mut depot_fs = rut_native::Disk::new();
+    let depot = home.depot(&mut depot_fs);
+    let walked = offer(&app, &depot).expect("mount the zip dep");
     assert_eq!(walked.root, "app");
     let util = walked
         .pkgs
@@ -532,12 +561,11 @@ fn embedder_offer_mounts_the_store_unpack_tree() {
 }
 
 #[test]
-fn the_temp_fallback_unpacks_when_the_store_tree_is_absent() {
-    // the store entry's `unpack/` missing while the artifact vouches
-    // (partial eviction, hand deletion): the walk unpacks ONCE into a
-    // run-scoped temp dir and mounts that — the mount still succeeds,
-    // the project gains NO `.rut`, and the temp tree dies with the
-    // walk (zero traces).
+fn a_cold_depot_refuses_the_url_dep_loudly() {
+    // the DEPOT lane's miss: no store entry for the pinned url — the
+    // loud install-first refusal (the temp fallback is gone: there is
+    // no unpack door and no temp tree; the depot is the url row's one
+    // source). The project stays exactly the law's shape.
     let root = leaf_world("ziptmp", "util", UTIL_BODY);
     let zip = pack_dir_zip(&root.join("util")).expect("pack util as a source zip");
     let url = "https://fixtures.test/util.zip";
@@ -557,52 +585,30 @@ fn the_temp_fallback_unpacks_when_the_store_tree_is_absent() {
         "use util::{twice};\nentry fn go() -> i64 {\n    return twice(21);\n}\n",
     );
 
-    let _home = Home::new("ziptmp"); // a COLD store — no entry for util
+    let home = Home::new("ziptmp"); // a COLD depot — no entry for util
     let mut table = BTreeMap::new();
-    table.insert(url.to_string(), zip.clone());
+    table.insert(url.to_string(), zip);
     write_lock(&app, &table);
-    let walked =
-        block_on(rut_native::dir_pkgs_with(&app, &Table::from(table))).expect("mount the zip dep");
-    assert_eq!(walked.root, "app");
-    assert!(
-        walked.pkgs.iter().any(|p| p.spec == "util"),
-        "the fallback mount succeeds"
-    );
-    let answer: i64 = run_entry(walked, "go");
-    assert_eq!(answer, 42);
+    let mut depot_fs = rut_native::Disk::new();
+    let depot = home.depot(&mut depot_fs);
+    let err = offer(&app, &depot).unwrap_err().to_string();
+    assert!(err.contains("it is not in the dep depot"), "{err}");
+    assert!(err.contains("run `rut install`"), "{err}");
     assert!(
         !app.join(".rut").exists(),
-        "the fallback never writes the project"
-    );
-    let leftovers: Vec<String> = std::fs::read_dir(rut_testkit::temp_root())
-        .unwrap()
-        .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.starts_with(&format!("rut-unpack-{}-", std::process::id())))
-        .collect();
-    assert!(
-        leftovers.is_empty(),
-        "the run-scoped temp dirs die with the walk: {leftovers:?}"
+        "the refusal never writes the project"
     );
 }
 
 #[test]
-fn a_gutted_store_tree_falls_back_to_the_temp_unpack() {
+fn a_gutted_depot_tree_refuses_loudly() {
     // the store entry's `unpack/` carries the manifest but the entry
     // module's files are GUTTED (hand deletion, partial eviction):
-    // mounting it would die at the entry mount — and the state is
-    // unhealable (`store_hit` answers from the artifact bytes, the
-    // idempotent publish skips a present dir). The gate probes the
-    // entry files and takes the temp fallback instead: the validated
-    // bytes unpack, the dep loads and runs, the project stays clean.
-    //
-    // (The reviewer's one-url-two-specs shape needs no pin: it is
-    // UNREACHABLE — `[deps]` keys are bare names at parse
-    // (`descriptor.rs`), and a second name that disagrees with the
-    // zip's own pkg refuses at the name-vs-key gate
-    // (`name_vs_key_refuses` pins the refusal). One url mounts under
-    // exactly one name — the zip's own — so the address always
-    // matches the mount site.)
+    // the depot's vouching read still answers (the meta vouches the
+    // pin — the DEPOT's law), and the staged tree mounts... into the
+    // entry mount's loud refusal (the mount door is the compile's
+    // loud half — the temp fallback that healed this state is gone:
+    // no unpack door, no temp tree). Re-install is the repair lane.
     let root = leaf_world("zipgut", "util", UTIL_BODY);
     let zip = pack_dir_zip(&root.join("util")).expect("pack util as a source zip");
     let url = "https://fixtures.test/util.zip";
@@ -625,114 +631,46 @@ fn a_gutted_store_tree_falls_back_to_the_temp_unpack() {
     // the store entry: the manifest rides, `src/` does not
     let home = Home::new("zipgut");
     let pin = sha256_hex(&zip);
-    let unpack = home
-        .path()
-        .join("deps")
-        .join(store_dir("util", &pin))
-        .join(UNPACK_DIR);
+    let dep_dir = home.path().join("deps").join(store_dir("util", &pin));
+    let unpack = dep_dir.join(UNPACK_DIR);
     std::fs::create_dir_all(&unpack).unwrap();
     std::fs::write(unpack.join("rut.jsonc"), manifest("util", "mod.rut", "")).unwrap();
+    std::fs::write(
+        dep_dir.join("meta.json"),
+        meta_json("util", url, &pin, "zip"),
+    )
+    .unwrap();
 
     let mut table = BTreeMap::new();
-    table.insert(url.to_string(), zip.clone());
+    table.insert(url.to_string(), zip);
     write_lock(&app, &table);
-    let walked = block_on(rut_native::dir_pkgs_with(&app, &Table::from(table)))
-        .expect("the gutted store tree falls back, the dep mounts");
-    assert_eq!(walked.root, "app");
-    let util = walked
-        .pkgs
-        .iter()
-        .find(|p| p.spec == "util")
-        .expect("the dep mounted");
-    match &util.body {
-        rut_driver::MountedBody::Source { text, .. } => assert_eq!(
-            text, UTIL_BODY,
-            "the mount is the validated bytes' tree, not the gutted store tree"
-        ),
-        b => panic!("the fallback mount is a source pkg, got {b:?}"),
-    }
-    let answer: i64 = run_entry(walked, "go");
-    assert_eq!(answer, 42);
+    let mut depot_fs = rut_native::Disk::new();
+    let depot = home.depot(&mut depot_fs);
+    let err = offer(&app, &depot).unwrap_err().to_string();
+    assert!(
+        err.contains("module in") && err.contains("has no entry"),
+        "the gutted tree dies at the entry mount: {err}"
+    );
     assert!(
         !app.join(".rut").exists(),
-        "the fallback never writes the project"
+        "the refusal never writes the project"
     );
-    // and the gutted entry stays as-it-was — the walk is a pure store
+    // the gutted entry stays as-it-was — the walk is a pure depot
     // reader (install's own lanes own any repair)
     assert!(unpack.join("rut.jsonc").is_file());
     assert!(!unpack.join("src").exists());
 }
 
 #[test]
-fn a_gutted_store_tree_falls_back_in_the_pack_lane_too() {
-    // the compiled-bundle pack lane consumes the world (and with it
-    // the fallback's temp guards) BEFORE the emission re-reads the
-    // unpacked trees through its `read` closure — the guards ride the
-    // lane's scope instead, so the gutted-store fallback packs clean
-    // (the crash this pins: `cannot read /tmp/rut-unpack-*/rut.jsonc`
-    // from the emission's re-read).
-    let root = leaf_world("zipgutpack", "util", UTIL_BODY);
-    let zip = pack_dir_zip(&root.join("util")).expect("pack util as a source zip");
-    let url = "https://fixtures.test/util.zip";
-    let app = root.join("app");
-    write(
-        &app,
-        "rut.jsonc",
-        &manifest(
-            "app",
-            "mod.rut",
-            &format!(r#", "deps": {{"util": {{"url": "{url}"}}}}"#),
-        ),
-    );
-    write(
-        &app,
-        "src/mod.rut",
-        "use util::{twice};\nentry fn go() -> i64 {\n    return twice(21);\n}\n",
-    );
-
-    let _home = Home::new("zipgutpack"); // manifest rides, src/ gutted
-    let pin = sha256_hex(&zip);
-    let unpack = _home
-        .path()
-        .join("deps")
-        .join(store_dir("util", &pin))
-        .join(UNPACK_DIR);
-    std::fs::create_dir_all(&unpack).unwrap();
-    std::fs::write(unpack.join("rut.jsonc"), manifest("util", "mod.rut", "")).unwrap();
-
-    let mut table = BTreeMap::new();
-    table.insert(url.to_string(), zip.clone());
-    write_lock(&app, &table);
-    let a = block_on(rut_native::pack_dir_opts_with(
-        &app,
-        &rut_driver::PackOpts::default(),
-        &Table::from(table.clone()),
-    ))
-    .expect("the fallback packs (guards outlive the emission)");
-    let b = block_on(rut_native::pack_dir_opts_with(
-        &app,
-        &rut_driver::PackOpts::default(),
-        &Table::from(table),
-    ))
-    .expect("deterministic");
-    assert_eq!(a.0, b.0, "the packed bytes are deterministic");
-    assert!(
-        !app.join(".rut").exists(),
-        "the pack never writes the project"
-    );
-}
-
-#[test]
-fn a_gutted_mod_child_falls_back_to_the_temp_unpack() {
-    // the round-1 shape one level deeper: the store entry's root and
-    // level-1 files ride, but a declared mod grandchild's module file
-    // is GUTTED (the `grid/` dir present, `grid/mod.rut` deleted).
-    // The entry-only probe chose the store tree and the mount died at
-    // the child lookup — a state unhealable by install. The deepened
-    // probe walks the declared mod edges, finds the missing
-    // descendant, and takes the temp fallback: the validated bytes
-    // unpack once, the dep loads and runs at full depth, the project
-    // stays clean, and the store entry is left as found.
+fn a_gutted_mod_child_refuses_loudly() {
+    // one level deeper: the store entry's root and level-1 files ride,
+    // but a declared mod grandchild's module file is GUTTED (the
+    // `grid/` dir present, `grid/mod.rut` deleted). The depot vouches
+    // (the meta is whole), the staged tree mounts, and the child
+    // lookup dies — the loud half the mount door shares with the
+    // compile. No fallback exists anymore (no unpack door, no temp
+    // tree); the walk is a pure depot reader and leaves the entry as
+    // found.
     let root = scratch("zipdeepgut");
     let util = root.join("util");
     write(&util, "rut.jsonc", &manifest("util", "mod.rut", ""));
@@ -757,41 +695,33 @@ fn a_gutted_mod_child_falls_back_to_the_temp_unpack() {
     // there, its module file is not
     let home = Home::new("zipdeepgut");
     let pin = sha256_hex(&zip);
-    let unpack = home
-        .path()
-        .join("deps")
-        .join(store_dir("util", &pin))
-        .join(UNPACK_DIR);
+    let dep_dir = home.path().join("deps").join(store_dir("util", &pin));
+    let unpack = dep_dir.join(UNPACK_DIR);
     std::fs::create_dir_all(unpack.join("src/layout/grid")).unwrap();
     std::fs::write(unpack.join("rut.jsonc"), manifest("util", "mod.rut", "")).unwrap();
     std::fs::write(unpack.join("src/mod.rut"), DEEP_ROOT).unwrap();
     std::fs::write(unpack.join("src/layout/mod.rut"), DEEP_LAYOUT).unwrap();
+    std::fs::write(
+        dep_dir.join("meta.json"),
+        meta_json("util", url, &pin, "zip"),
+    )
+    .unwrap();
 
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), zip);
     write_lock(&app, &table);
-    let walked = block_on(rut_native::dir_pkgs_with(&app, &Table::from(table)))
-        .expect("the gutted grandchild falls back, the dep mounts");
-    assert_eq!(walked.root, "app");
-    let util = walked
-        .pkgs
-        .iter()
-        .find(|p| p.spec == "util")
-        .expect("the dep mounted");
-    // the mount is the validated bytes' tree at FULL depth — the
-    // declared edges resolved, from the fallback, not the gutted store
+    let mut depot_fs = rut_native::Disk::new();
+    let depot = home.depot(&mut depot_fs);
+    let err = offer(&app, &depot).unwrap_err().to_string();
     assert!(
-        util.mods.contains_key("layout") && util.mods.contains_key("layout/grid"),
-        "the fallback mounts the whole tree: {:?}",
-        util.mods.keys().collect::<Vec<_>>()
+        err.contains("layout/grid") || err.contains("grid"),
+        "the gutted grandchild dies at the child lookup: {err}"
     );
-    let answer: i64 = run_entry(walked, "go");
-    assert_eq!(answer, 48);
     assert!(
         !app.join(".rut").exists(),
-        "the fallback never writes the project"
+        "the refusal never writes the project"
     );
-    // the store entry stays as found — the walk is a pure store
+    // the store entry stays as found — the walk is a pure depot
     // reader (install's own lanes own any repair)
     assert!(unpack.join("rut.jsonc").is_file());
     assert!(unpack.join("src/mod.rut").is_file());
@@ -800,17 +730,6 @@ fn a_gutted_mod_child_falls_back_to_the_temp_unpack() {
     assert!(
         !unpack.join("src/layout/grid/mod.rut").exists(),
         "the walk never repairs the store tree"
-    );
-    // and the run-scoped temp dir died with the walk (zero traces)
-    let leftovers: Vec<String> = std::fs::read_dir(rut_testkit::temp_root())
-        .unwrap()
-        .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.starts_with(&format!("rut-unpack-{}-", std::process::id())))
-        .collect();
-    assert!(
-        leftovers.is_empty(),
-        "the run-scoped temp dirs die with the walk: {leftovers:?}"
     );
 }
 
@@ -863,12 +782,18 @@ fn a_whole_deep_store_tree_mounts_from_the_store() {
         format!("// mounted from the store\n{DEEP_GRID}"),
     )
     .unwrap();
+    std::fs::write(
+        unpack.parent().unwrap().join("meta.json"),
+        meta_json("util", url, &pin, "zip"),
+    )
+    .unwrap();
 
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), zip);
     write_lock(&app, &table);
-    let walked = block_on(rut_native::dir_pkgs_with(&app, &Table::from(table)))
-        .expect("the whole deep tree mounts from the store");
+    let mut depot_fs = rut_native::Disk::new();
+    let depot = home.depot(&mut depot_fs);
+    let walked = offer(&app, &depot).expect("the whole deep tree mounts from the depot");
     assert_eq!(walked.root, "app");
     let util = walked
         .pkgs
@@ -890,17 +815,6 @@ fn a_whole_deep_store_tree_mounts_from_the_store() {
         grid.text.starts_with("// mounted from the store"),
         "the deep files read from the store path: {}",
         grid.text
-    );
-    // no temp fallback ran — the store tree probed complete
-    let leftovers: Vec<String> = std::fs::read_dir(rut_testkit::temp_root())
-        .unwrap()
-        .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| n.starts_with(&format!("rut-unpack-{}-", std::process::id())))
-        .collect();
-    assert!(
-        leftovers.is_empty(),
-        "the probe spared the temp unpack: {leftovers:?}"
     );
     let answer: i64 = run_entry(walked, "go");
     assert_eq!(answer, 48);
@@ -1004,7 +918,7 @@ fn colliding_pack_numberings_namespace_per_archive() {
     table.insert("https://fixtures.test/a.rutbundle".to_string(), bytes_a);
     table.insert("https://fixtures.test/b.rutbundle".to_string(), bytes_b);
     write_lock(&app, &table);
-    let session = block_on(rut_native::load_dir_with(&app, &Table::from(table)))
+    let session = load(&app, &Table::from(table).depot())
         .expect("colliding numberings namespace per archive");
     assert!(matches!(
         session.pkg("util_a").unwrap().body,
@@ -1020,8 +934,9 @@ fn colliding_pack_numberings_namespace_per_archive() {
 
 #[test]
 fn sync_wrapper_refuses_url_dep_loudly() {
-    // the old sync names keep their signatures: no fetcher, no future
-    // — a url row is the loud error naming the FIX
+    // the DEPOT lane's no-bytes law (was: no fetcher, no future): a
+    // url row against an empty closed world is the loud refusal naming
+    // the FIX
     let root = leaf_world("nofetch", "util", UTIL_BODY);
     let url = "https://fixtures.test/util.rutbundle";
     let app = root.join("app");
@@ -1040,10 +955,21 @@ fn sync_wrapper_refuses_url_dep_loudly() {
         "entry fn go() -> i64 {\n    return 1;\n}\n",
     );
 
-    let err = load_dir(&app).unwrap_err().to_string();
-    assert!(err.contains("this loader has no fetcher"), "{err}");
-    assert!(err.contains("`load_dir_with`"), "{err}");
-    assert!(err.contains("vendor the dep"), "{err}");
+    // the lock pins the url (install's ledger); the depot is empty
+    write(
+        &app,
+        "rut.lock",
+        &rut_driver::render_lock(&rut_driver::LockFile::from_rows(vec![
+            rut_driver::LockRow {
+                pkg: "util".into(),
+                url: url.to_string(),
+                sha256: "2f6e6a20c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e".into(),
+            },
+        ])),
+    );
+    let err = load(&app, &empty()).unwrap_err().to_string();
+    assert!(err.contains("it is not in the dep depot"), "{err}");
+    assert!(err.contains("run `rut install`"), "{err}");
     assert!(err.contains(url), "{err}");
 }
 
@@ -1112,7 +1038,7 @@ fn pack_url_dep_rode_along_and_deterministic() {
     assert_eq!(run_entry::<i64>(session, "go"), 42);
 
     // the async lane settles identically through the noop-waker driver
-    let via_with = block_on(rut_native::pack_dir_opts_with(
+    let via_with = block_on_pack(rut_native::pack_dir_opts_with(
         &app,
         &rut_driver::PackOpts::default(),
         &Table::from(map),
@@ -1211,10 +1137,9 @@ fn pack_refuses_unused_compiled_url_dep() {
 
 #[test]
 fn an_unpinned_url_row_refuses_with_the_install_recipe() {
-    // the lock deleted / never committed: the `_with` lane refuses
-    // BEFORE any fetch — the prefetch runs against an EMPTY table, so
-    // a fetch attempt would answer "no fixture bytes"; the refusal is
-    // the lock's, not the wire's
+    // the lock deleted / never committed: the walk refuses BEFORE any
+    // depot read — the pin gate is the lock's, not the depot's (the
+    // bytes lane's fetch gate rides the same law until Phase 4)
     let root = leaf_world("unpinned", "util", UTIL_BODY);
     let bytes = pack_dir(&root.join("util")).expect("pack util");
     let url = "https://fixtures.test/util.rutbundle";
@@ -1234,9 +1159,7 @@ fn an_unpinned_url_row_refuses_with_the_install_recipe() {
         "entry fn go() -> i64 {\n    return 1;\n}\n",
     );
 
-    let err = block_on(rut_native::load_dir_with(&app, &Table::new()))
-        .unwrap_err()
-        .to_string();
+    let err = load(&app, &Table::new().depot()).unwrap_err().to_string();
     assert!(
         err.contains(&format!(
             "dep `util` ({url}) is not pinned — rut.lock has no row for it: run `rut install`"
@@ -1244,12 +1167,12 @@ fn an_unpinned_url_row_refuses_with_the_install_recipe() {
         "{err}"
     );
 
-    // the vendored-map lane: the bytes are in hand, but the lock has
-    // no row — the mount door refuses (the no-fetcher lane with an
-    // empty map keeps ITS law: no bytes, no load, pin or no pin)
+    // and through a primed depot: the bytes are held, but the lock has
+    // no row — the pin gate refuses first (no depot read, pin or no
+    // pin)
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), bytes);
-    let err = rut_native::load_dir_fetched(&app, &map)
+    let err = load(&app, &Table::from(map).depot())
         .unwrap_err()
         .to_string();
     assert!(
@@ -1261,9 +1184,13 @@ fn an_unpinned_url_row_refuses_with_the_install_recipe() {
 
 #[test]
 fn a_lock_pin_mismatch_names_both_hashes() {
-    // the poisoned-cache law, lock-sourced: the "sha256 pin mismatch
-    // for " phrase survives (the CLI's eviction matches on it), the
-    // pin's source phrase is rut.lock's now
+    // the poisoned-cache law: through the DEPOT the mismatch is a miss
+    // (the vouching read answers the lock's pin; a stale pin names no
+    // held entry — the install-first refusal, the depot's law), and
+    // through the bytes lane the fetched bytes verify against the pin
+    // AT THE FETCH — the "sha256 pin mismatch for " phrase survives
+    // there (the CLI's eviction matches on it) until Phase 4 takes the
+    // lane.
     let root = leaf_world("lockpin", "util", UTIL_BODY);
     let bytes = pack_dir(&root.join("util")).expect("pack util");
     let url = "https://fixtures.test/util.rutbundle";
@@ -1298,16 +1225,32 @@ fn a_lock_pin_mismatch_names_both_hashes() {
         ])),
     );
 
-    let err = rut_native::load_dir_fetched(&app, &table)
+    let err = load(&app, &Table::from(table.clone()).depot())
         .unwrap_err()
         .to_string();
+    assert!(
+        err.contains("it is not in the dep depot"),
+        "a stale pin names no held entry: {err}"
+    );
+    assert!(err.contains("run `rut install`"), "{err}");
+
+    // the bytes lane's interim verify: the fetch hashes against the
+    // lock's pin, the mismatch names BOTH hashes (the eviction law's
+    // phrase)
+    let got = rut_driver::sha256_hex(table.get(url).unwrap());
+    let err = block_on_pack(rut_native::pack_dir_opts_with(
+        &app,
+        &rut_driver::PackOpts::default(),
+        &Table::from(table),
+    ))
+    .unwrap_err()
+    .to_string();
     assert!(err.contains("sha256 pin mismatch for "), "{err}");
     assert!(
         err.contains(&format!("dep `util` — sha256 pin mismatch for {url}")),
         "{err}"
     );
     assert!(err.contains(&format!("rut.lock pins {stale}")), "{err}");
-    let got = rut_driver::sha256_hex(table.get(url).unwrap());
     assert!(
         err.contains(&format!("the fetched bytes hash to {got}")),
         "{err}"
@@ -1332,7 +1275,7 @@ fn a_malformed_lock_refuses_loudly_naming_the_file() {
         r#"{"format": "rutlock", "format_version": 1, "deps": [{ "pkg": "util", "url": "https://x/u.rutbundle", "sha256": "nothex" }]}"#,
     );
 
-    let err = load_dir(&app).unwrap_err().to_string();
+    let err = load(&app, &empty()).unwrap_err().to_string();
     assert!(err.contains("rut.lock"), "{err}");
     assert!(
         err.contains("deps[0].sha256: must be 64 hex digits, found 'nothex'"),
@@ -1341,10 +1284,11 @@ fn a_malformed_lock_refuses_loudly_naming_the_file() {
 }
 
 #[test]
-fn the_resolved_lane_validates_computed_pins_without_a_lock_file() {
-    // install's chicken-and-egg lane: mount-validate against COMPUTED
-    // pins (the map install is about to write as rut.lock) — no lock
-    // file on disk, no fetcher, the same mount-door laws
+fn the_computed_pins_validate_through_the_served_lock() {
+    // install's chicken-and-egg lane, interim shape: the computed pins
+    // ride the lock the fs SERVES (the walk reads it at the root — the
+    // depot primes the same pins, so every row vouches; the Packer +
+    // the CLI-local lock wrapper take this over in Phase 4)
     let root = leaf_world("resolved", "util", UTIL_BODY);
     let bytes = pack_dir(&root.join("util")).expect("pack util");
     let url = "https://fixtures.test/util.rutbundle";
@@ -1366,23 +1310,34 @@ fn the_resolved_lane_validates_computed_pins_without_a_lock_file() {
 
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), bytes);
-    let mut pins = BTreeMap::new();
-    pins.insert(
-        url.to_string(),
-        rut_driver::sha256_hex(map.get(url).unwrap()),
-    );
-    let loaded = rut_native::load_dir_resolved(&app, &map, &pins).expect("computed pins load");
+    // the computed pins written as the lock: the walk vouches every
+    // row through the primed depot
+    write_lock(&app, &map);
+    let loaded = load(&app, &Table::from(map.clone()).depot()).expect("computed pins load");
     assert_eq!(run_entry::<i64>(loaded, "go"), 42);
 
-    // and the same door refuses a wrong computed pin
-    pins.insert(
-        url.to_string(),
-        "2f6e6a20c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e".into(),
+    // and a wrong computed pin refuses: the depot primed with the TRUE
+    // sha misses the stale pin's address (the vouching read — the old
+    // both-hashes text died with the walk's hash pass)
+    let stale = "2f6e6a20c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e";
+    write(
+        &app,
+        "rut.lock",
+        &rut_driver::render_lock(&rut_driver::LockFile::from_rows(vec![
+            rut_driver::LockRow {
+                pkg: "util".into(),
+                url: url.to_string(),
+                sha256: stale.into(),
+            },
+        ])),
     );
-    let err = rut_native::load_dir_resolved(&app, &map, &pins)
+    let err = load(&app, &Table::from(map).depot())
         .unwrap_err()
         .to_string();
-    assert!(err.contains("sha256 pin mismatch for "), "{err}");
+    assert!(
+        err.contains("it is not in the dep depot"),
+        "a stale pin names no held entry: {err}"
+    );
 }
 
 #[test]
@@ -1430,7 +1385,11 @@ fn url_dep_rows_collect_the_closure_deduped_by_url() {
         ),
     );
 
-    let rows = rut_native::url_dep_rows(&app).expect("collect");
+    // the moved walk's interim enumeration door (install's resolve
+    // loop enumerates itself now; this door is the bytes lanes' input
+    // until Phase 4 takes them)
+    let rows = rut_driver::pack::url_rows(&rut_native::Disk::new(), &app.to_string_lossy())
+        .expect("collect");
     assert_eq!(
         rows,
         vec![

@@ -5,11 +5,14 @@
 //! an embedded `.rutbundle` dep rides through the wire lane. The pin
 //! law and the pack-time tree gates hold at every door.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use common::{load, Table};
 use rut_driver::sha256_hex;
-use rut_native::{load_dir_fetched, pack_dir, pack_dir_zip};
+use rut_native::{pack_dir, pack_dir_zip};
 
 // ------------------------------------------------------------------
 // the fixture world
@@ -132,7 +135,7 @@ fn a_source_zip_dep_packs_mounts_and_runs() {
     );
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), zip.clone());
-    let loaded = load_dir_fetched(&app, &map).expect("mount the zip dep");
+    let loaded = load(&app, &Table::from(map).depot()).expect("mount the zip dep");
     assert_eq!(loaded.root, "app");
     let answer: i64 = run_entry(loaded, "go");
     assert_eq!(answer, 42);
@@ -209,7 +212,7 @@ fn a_packed_zip_embeds_its_path_deps_and_the_consumer_sees_them() {
     );
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), zip.clone());
-    let loaded = load_dir_fetched(&app, &map).expect("mount");
+    let loaded = load(&app, &Table::from(map).depot()).expect("mount");
     let tag: String = run_entry(loaded, "go");
     assert_eq!(tag, "ink");
 }
@@ -276,7 +279,8 @@ fn a_rutbundle_url_dep_embeds_as_ir_and_loads_through_the_wire_lane() {
     );
     let mut map2 = BTreeMap::new();
     map2.insert(zip_url.to_string(), zip);
-    let loaded = load_dir_fetched(&fan, &map2).expect("mount the zip, then the IR file inside");
+    let loaded =
+        load(&fan, &Table::from(map2).depot()).expect("mount the zip, then the IR file inside");
     let answer: i64 = run_entry(loaded, "go");
     assert_eq!(answer, 42);
 }
@@ -292,13 +296,19 @@ fn the_same_zip_packs_byte_identically() {
 }
 
 #[test]
-fn a_pin_mismatch_refuses_at_the_mount_door() {
+fn a_stale_pin_misses_at_the_depot_door() {
+    // the pin is law at the DEPOT: the fixture world primes the TRUE
+    // sha (the bytes' hash); a stale lock pin names no held entry —
+    // the loud install-first refusal (the old both-hashes text died
+    // with the walk's hash pass; the depot's vouching read is the pin
+    // gate now)
     let root = scratch("pin");
     let util = root.join("util");
     lib_pkg(&util, "util");
     let zip = pack_dir_zip(&util).expect("pack");
     let app = root.join("app");
     let url = "https://cdn.example/dist/util.zip";
+    let stale = "2f6e6a20c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e";
     write(
         &app,
         "rut.jsonc",
@@ -313,14 +323,19 @@ fn a_pin_mismatch_refuses_at_the_mount_door() {
         &app,
         "rut.lock",
         &format!(
-            r#"{{ "format": "rutlock", "format_version": 1, "deps": [{{ "pkg": "util", "url": "{url}", "sha256": "{}" }}] }}"#,
-            "0".repeat(64)
+            r#"{{ "format": "rutlock", "format_version": 1, "deps": [{{ "pkg": "util", "url": "{url}", "sha256": "{stale}" }}] }}"#
         ),
     );
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), zip);
-    let err = load_dir_fetched(&app, &map).expect_err("the pin is law");
-    assert!(err.to_string().contains("sha256 pin mismatch"), "{err}");
+    let err = load(&app, &Table::from(map).depot())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("it is not in the dep depot"),
+        "a stale pin names no held entry: {err}"
+    );
+    assert!(err.contains("run `rut install`"), "{err}");
 }
 
 #[test]

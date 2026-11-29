@@ -18,6 +18,9 @@
 //!   mechanism — `Manifest::lib(..)` / `parse_manifest(..)`; a missing
 //!   row renders D5's host clause).
 
+mod common;
+use common::empty;
+
 use std::path::Path;
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
@@ -85,7 +88,7 @@ fn world(
 }
 
 fn load(dir: &Path) -> rut_driver::Walk {
-    rut_native::load_dir(dir).expect("the walk mounts")
+    common::load(dir, &empty()).expect("the walk mounts")
 }
 
 /// Compile the world's `app` root AS WRITTEN (tests overwrite

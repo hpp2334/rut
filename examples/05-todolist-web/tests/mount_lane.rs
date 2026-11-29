@@ -1,6 +1,6 @@
 //! P3 of the appkit-retirement proof (restructure survey §2.5/§5.2):
 //! THE TWO LANES AGREE. The native lane walks the MANIFEST
-//! (`load_dir_with` over `rut/` — the manifest is the truth); the
+//! (the moved walk over `rut/` — the manifest is the truth); the
 //! wasm lane offers the MIRROR (`mirror_pkgs` — one `Mounted` per
 //! package, because wasm has no filesystem and the app's source crosses
 //! the ABI). The mirror cannot drift: this test pins the two closures to

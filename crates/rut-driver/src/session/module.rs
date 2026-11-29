@@ -1,7 +1,8 @@
 //! The package value: its body kinds.
 //!
-//! A `Mounted` is pure data — a named package. The walk (rut-native)
-//! yields them; [`crate::run::RutRun::mount`] mounts them; the
+//! A `Mounted` is pure data — a named package. The walk (the pack
+//! flow's own discovery engine, `pack::walk`) yields them;
+//! [`crate::run::RutRun::mount`] mounts them; the
 //! compile-time mount table (the crate-internal `Session`) holds
 //! them. Walker-found
 //! metadata (the pkg's own manifest — dep tables included) is pub data

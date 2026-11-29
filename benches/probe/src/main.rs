@@ -110,6 +110,19 @@ fn fail(msg: impl std::fmt::Display) -> ! {
     std::process::exit(1);
 }
 
+/// One workload directory, offered as walked pkgs over the moved walk
+/// (no dev pass; the empty closed world answers any url row with the
+/// loud install-first refusal — the bench workloads carry none).
+fn offer_pkgs(dir: &std::path::Path) -> Result<rut_driver::Walk, rut_driver::RunError> {
+    let fs = rut_native::Disk::new();
+    let key = dir.to_string_lossy().into_owned();
+    let lock = rut_driver::pack::read_lock(&fs, &key)?;
+    let depot = rut_native::MemDepot::new();
+    let mut world = rut_driver::pack::World::new(&depot);
+    let root = rut_driver::pack::offer_dir(&mut world, &fs, &key, &lock)?;
+    Ok(world.into_loaded(root))
+}
+
 fn main() {
     let args = parse_args();
 
@@ -129,8 +142,11 @@ fn main() {
     // would.
     let t0 = Instant::now();
     let (ctx, prog) = if path.is_dir() {
-        let loaded = rut_native::load_path_session(path)
-            .unwrap_or_else(|e| fail(format!("load {}: {e}", path.display())));
+        // the offer lane over the moved walk: the workload's own
+        // `[deps]` graph (path rows into the tree), an empty closed
+        // world (a bench workload carries no url rows)
+        let loaded =
+            offer_pkgs(path).unwrap_or_else(|e| fail(format!("load {}: {e}", path.display())));
         let compiled = loaded
             .pkgs
             .iter()

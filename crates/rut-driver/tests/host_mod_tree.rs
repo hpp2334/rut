@@ -20,11 +20,14 @@
 //! resolving through the externs gate) — a consumer spells the root
 //! rows' flat use paths only.
 
+mod common;
+
 use std::path::Path;
 
+use common::{empty, load_path};
 use rut_core::types::{TY_BOOL, TY_OPAQUE, TY_STR};
 use rut_driver::{HostRow, MountedBody};
-use rut_native::{load_path_session, pack_dir};
+use rut_native::pack_dir;
 
 const MYHOST_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/myhost");
 
@@ -81,7 +84,7 @@ fn rows_of(pkg: &rut_driver::Mounted) -> Vec<HostRow> {
 
 #[test]
 fn the_target_shape_loads_with_path_carrying_rows() {
-    let loaded = load_path_session(Path::new(MYHOST_DIR)).expect("rut/myhost loads");
+    let loaded = load_path(Path::new(MYHOST_DIR), &empty()).expect("rut/myhost loads");
     assert_eq!(loaded.root, "myhost");
     let m = loaded.pkg("myhost").expect("myhost mounted");
     // the mounted tree rides the pkg (the phase-2 dep tables read it)
@@ -142,7 +145,7 @@ fn a_declared_child_without_its_file_is_the_loud_error() {
             ),
         ],
     );
-    let err = load_path_session(&dir).unwrap_err().to_string();
+    let err = load_path(&dir, &empty()).unwrap_err().to_string();
     assert!(err.contains("`mod net;` in mod.d.rut"), "{err}");
     assert!(err.contains("no `net/mod.d.rut` beside it"), "{err}");
 
@@ -163,7 +166,7 @@ fn a_declared_child_without_its_file_is_the_loud_error() {
             ),
         ],
     );
-    let err = load_path_session(&dir).unwrap_err().to_string();
+    let err = load_path(&dir, &empty()).unwrap_err().to_string();
     assert!(err.contains("`mod tls;` in net/mod.d.rut"), "{err}");
 
     // and a lower_decl_module hand-off whose mounted map disagrees
@@ -194,7 +197,7 @@ fn a_child_that_does_not_parse_is_loud_too() {
             ("src/net/mod.d.rut", "pub host fn broken( {{\n"),
         ],
     );
-    let err = load_path_session(&dir).unwrap_err().to_string();
+    let err = load_path(&dir, &empty()).unwrap_err().to_string();
     assert!(err.contains("net/mod.d.rut"), "{err}");
     assert!(err.contains("does not parse"), "{err}");
 }
@@ -215,7 +218,7 @@ fn first_mount_wins_and_flat_rows_stay_in_declaration_order() {
             ("src/net/mod.d.rut", "pub host fn connect(url: str) -> opaque;\n"),
         ],
     );
-    let loaded = load_path_session(&dir).expect("loads");
+    let loaded = load_path(&dir, &empty()).expect("loads");
     let m = loaded.pkg("myhost").unwrap();
     assert_eq!(m.mods.keys().collect::<Vec<_>>(), vec!["net"], "one mount");
     assert_eq!(
@@ -251,7 +254,7 @@ fn an_async_row_family_expands_path_qualified() {
             ),
         ],
     );
-    let loaded = load_path_session(&dir).expect("loads");
+    let loaded = load_path(&dir, &empty()).expect("loads");
     let ctx = rut_driver::host_pkg_ctx(&loaded.pkgs);
     let rows = ctx.rows_of("fixture").expect("fixture partitioned");
     // the root row stays bare; the tree row's family is path-qualified
@@ -300,7 +303,7 @@ fn the_registration_contract_speaks_the_path_spelling() {
             ),
         ],
     );
-    let loaded = load_path_session(&dir).expect("loads");
+    let loaded = load_path(&dir, &empty()).expect("loads");
     let mut pkg = HostPkg::new("myhost");
     pkg.register::<_, (), bool, _>("legacy_ping", |_vm: &mut Vm| true);
     pkg.register::<_, (&str,), i64, _>("net::connect", |_vm: &mut Vm, _url: &str| 1);
@@ -436,7 +439,7 @@ fn the_same_leaf_name_in_two_mods_is_legal() {
             ("src/b/mod.d.rut", "pub host fn probe(k: i64) -> i64;\n"),
         ],
     );
-    let loaded = load_path_session(Path::new(&dir)).expect("loads");
+    let loaded = load_path(Path::new(&dir), &empty()).expect("loads");
     let rows = rows_of(loaded.pkg("duo").unwrap());
     assert_eq!(
         rows.iter().map(|r| r.full_name("duo")).collect::<Vec<_>>(),
@@ -484,7 +487,7 @@ fn ensure_host_synthesizes_the_path_qualified_surface() {
     // keys the boot join resolves.
     let surface_base = scratch("surface");
     let dir = tree_world(&surface_base);
-    let loaded = load_path_session(Path::new(&dir)).expect("loads");
+    let loaded = load_path(Path::new(&dir), &empty()).expect("loads");
     let compiled = loaded
         .pkgs
         .iter()
@@ -558,7 +561,7 @@ fn a_stray_body_beside_a_host_manifest_is_inert() {
             ("mod.rut", "entry fn main() {}\n"),
         ],
     );
-    let loaded = load_path_session(&dir).expect("the stray body is unread, the pkg loads");
+    let loaded = load_path(&dir, &empty()).expect("the stray body is unread, the pkg loads");
     let m = loaded.pkg("myhost").unwrap();
     assert_eq!(
         rows_of(m)
@@ -586,7 +589,7 @@ fn the_lib_surface_law_still_refuses_root_host_rows() {
             ("src/s.d.rut", "pub host fn ping() -> bool;\n"),
         ],
     );
-    let err = load_path_session(&dir).unwrap_err().to_string();
+    let err = load_path(&dir, &empty()).unwrap_err().to_string();
     assert!(err.contains("`host fn ping`"), "{err}");
     assert!(err.contains("`type = \"host\"`"), "{err}");
 }

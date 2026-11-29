@@ -88,14 +88,13 @@ entry fn boot_stream(url: str) -> nil {
 fn boot(
     fixture: impl Fn(&str, &str, &str, &[u8]) -> Result<FixtureReply, String> + 'static,
 ) -> (Vm, Rc<std::cell::RefCell<Vec<String>>>, HttpFixture) {
-    let mut world = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the async pair walks")
-    .pkgs;
+    let mut world =
+        offer_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"))
+            .expect("the async pair walks")
+            .pkgs;
     for d in ["ink_host", "http_host", "http"] {
         world.extend(
-            rut_native::dir_pkgs(&std::path::Path::new(PKG_DIR).join(d))
+            offer_pkgs(&std::path::Path::new(PKG_DIR).join(d))
                 .unwrap_or_else(|e| panic!("mount {d}: {e}"))
                 .pkgs,
         );
@@ -308,15 +307,14 @@ entry fn boot(url: str) -> nil {
 }
 "#;
     // splice the probe source over the default one and re-boot by hand
-    let mut world = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the async pair walks")
-    .pkgs;
+    let mut world =
+        offer_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"))
+            .expect("the async pair walks")
+            .pkgs;
     let tree = std::path::Path::new(PKG_DIR);
     for d in ["ink_host", "http_host", "http"] {
         world.extend(
-            rut_native::dir_pkgs(&tree.join(d))
+            offer_pkgs(&tree.join(d))
                 .unwrap_or_else(|e| panic!("mount {d}: {e}"))
                 .pkgs,
         );
@@ -454,15 +452,14 @@ entry fn boot(url: str) -> nil {
     launch_future(probe2(log, url));
 }
 "#;
-    let mut world = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the async pair walks")
-    .pkgs;
+    let mut world =
+        offer_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"))
+            .expect("the async pair walks")
+            .pkgs;
     let tree = std::path::Path::new(PKG_DIR);
     for d in ["ink_host", "http_host", "http"] {
         world.extend(
-            rut_native::dir_pkgs(&tree.join(d))
+            offer_pkgs(&tree.join(d))
                 .unwrap_or_else(|e| panic!("mount {d}: {e}"))
                 .pkgs,
         );
@@ -575,15 +572,14 @@ entry fn boot() -> nil {
     launch_future(probe(log));
 }
 "#;
-    let mut world = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the async pair walks")
-    .pkgs;
+    let mut world =
+        offer_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"))
+            .expect("the async pair walks")
+            .pkgs;
     let tree = std::path::Path::new(PKG_DIR);
     for d in ["ink_host", "http_host", "http"] {
         world.extend(
-            rut_native::dir_pkgs(&tree.join(d))
+            offer_pkgs(&tree.join(d))
                 .unwrap_or_else(|e| panic!("mount {d}: {e}"))
                 .pkgs,
         );
@@ -668,8 +664,8 @@ entry fn boot() -> nil {
 
 #[test]
 fn the_decl_rows_join_both_lanes() {
-    let world = rut_native::dir_pkgs(&std::path::Path::new(PKG_DIR).join("http_host"))
-        .expect("mount http_host");
+    let world =
+        offer_pkgs(&std::path::Path::new(PKG_DIR).join("http_host")).expect("mount http_host");
     // the pilot's tree: net/ (send + the readbacks) and stream/ (the
     // body lanes) — every row carries the mod path it lives under,
     // and the registration strings are path-qualified
@@ -725,15 +721,14 @@ fn a_worker_thread_streams_through_the_reqwest_lane() {
     });
     let url = format!("http://{addr}/stream");
     // reuse the standard boot with the REAL lane bolted on
-    let mut world = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the async pair walks")
-    .pkgs;
+    let mut world =
+        offer_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"))
+            .expect("the async pair walks")
+            .pkgs;
     let tree = std::path::Path::new(PKG_DIR);
     for d in ["ink_host", "http_host", "http"] {
         world.extend(
-            rut_native::dir_pkgs(&tree.join(d))
+            offer_pkgs(&tree.join(d))
                 .unwrap_or_else(|e| panic!("mount {d}: {e}"))
                 .pkgs,
         );
@@ -933,15 +928,14 @@ entry fn boot_abort(url: str) -> nil {
     launch_future(probe(log, url));
 }
 "#;
-    let mut world = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the async pair walks")
-    .pkgs;
+    let mut world =
+        offer_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"))
+            .expect("the async pair walks")
+            .pkgs;
     let tree = std::path::Path::new(PKG_DIR);
     for d in ["ink_host", "http_host", "http"] {
         world.extend(
-            rut_native::dir_pkgs(&tree.join(d))
+            offer_pkgs(&tree.join(d))
                 .unwrap_or_else(|e| panic!("mount {d}: {e}"))
                 .pkgs,
         );
@@ -1033,4 +1027,17 @@ entry fn boot_abort(url: str) -> nil {
         "the aborted read marked the source; the next read degrades to nil \
          with the named error — never a trap"
     );
+}
+
+/// One dep-free package directory, offered as walked pkgs over the
+/// driver's moved walk (no dev pass; the empty closed world answers
+/// any url row — these tree/fixture dirs carry `path` rows only).
+fn offer_pkgs(dir: &std::path::Path) -> Result<rut_driver::Walk, rut_driver::RunError> {
+    let fs = rut_native::Disk::new();
+    let key = dir.to_string_lossy().into_owned();
+    let lock = rut_driver::pack::read_lock(&fs, &key)?;
+    let depot = rut_native::MemDepot::new();
+    let mut world = rut_driver::pack::World::new(&depot);
+    let root = rut_driver::pack::offer_dir(&mut world, &fs, &key, &lock)?;
+    Ok(world.into_loaded(root))
 }

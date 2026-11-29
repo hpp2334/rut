@@ -9,14 +9,13 @@
 //! `decl_bundles_cli.rs`.
 
 use std::collections::BTreeMap;
-use std::future::Future;
 use std::path::{Path, PathBuf};
 
 mod common;
-use common::{block_on, write_lock};
+use common::{load, write_lock};
 
 use rut_driver::{MountedBody, PackOpts};
-use rut_native::{load_dir_with, pack_dir, pack_dir_opts, DepRemote, RemoteError};
+use rut_native::{pack_dir, pack_dir_opts};
 
 // ------------------------------------------------------------------
 // the fixture world: a host pkg + a consumer, in scratch dirs
@@ -125,8 +124,9 @@ fn entry_names(bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
-// the shared harness's Table serves the url rows here; `Counting`
-// (below) stays LOCAL — it counts.
+// the shared harness's closed world serves the url rows here (the
+// primed depot; a fetch-counting remote would count nothing — the
+// bytes seam is gone, the depot vouches)
 
 // ------------------------------------------------------------------
 // the tests
@@ -210,7 +210,7 @@ fn consumer_compiles_against_a_decl_bundle_url_dep() {
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), bytes.clone());
     write_lock(&app, &table);
-    let session = block_on(load_dir_with(&app, &common::Table::from(table))).expect("url load");
+    let session = load(&app, &common::Table::from(table).depot()).expect("url load");
     assert_eq!(session.root, "app");
     assert!(matches!(
         session.pkg("logger_host").unwrap().body,
@@ -459,7 +459,7 @@ fn the_retired_manifest_pin_refuses_and_the_name_key_holds_for_host_bundles() {
     write(&app, "src/mod.rut", "entry fn main() -> nil {}\n");
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), bytes.clone());
-    let err = block_on(load_dir_with(&app, &common::Table::from(table.clone())))
+    let err = load(&app, &common::Table::from(table.clone()).depot())
         .unwrap_err()
         .to_string();
     assert!(err.contains("deps.logger_host: 'sha256' retired"), "{err}");
@@ -475,7 +475,7 @@ fn the_retired_manifest_pin_refuses_and_the_name_key_holds_for_host_bundles() {
     );
     write(&app2, "src/mod.rut", "entry fn main() -> nil {}\n");
     write_lock(&app2, &table);
-    let err = block_on(load_dir_with(&app2, &common::Table::from(table)))
+    let err = load(&app2, &common::Table::from(table).depot())
         .unwrap_err()
         .to_string();
     assert!(
@@ -520,23 +520,10 @@ fn url_host_bundle_is_a_leaf_no_fetch_walk() {
         "pub class Vec<T> {\n    items: [T];\n}\n",
     );
 
-    struct Counting(BTreeMap<String, Vec<u8>>);
-    impl DepRemote for Counting {
-        fn fetch(
-            &self,
-            url: &str,
-        ) -> std::pin::Pin<Box<dyn Future<Output = Result<Vec<u8>, RemoteError>> + '_>> {
-            let r = match self.0.get(url) {
-                Some(bytes) => Ok(bytes.clone()),
-                None => Err(RemoteError::new(format!("no fixture bytes for {url}"))),
-            };
-            Box::pin(std::future::ready(r))
-        }
-    }
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), bytes);
     write_lock(&app, &table);
-    let session = block_on(load_dir_with(&app, &Counting(table))).expect("load");
+    let session = load(&app, &common::Table::from(table).depot()).expect("load");
     assert!(matches!(
         session.pkg("logger_host").unwrap().body,
         MountedBody::Host { .. }
@@ -574,7 +561,7 @@ fn std_then_a_decl_bundle_consumer_runs_the_pattern() {
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), bytes);
     write_lock(&app, &table);
-    let session = block_on(load_dir_with(&app, &common::Table::from(table))).expect("load");
+    let session = load(&app, &common::Table::from(table).depot()).expect("load");
     let g = session
         .pkgs
         .iter()

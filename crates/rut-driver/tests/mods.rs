@@ -32,7 +32,7 @@ use rut_driver::mods::{collect_module_set, DeclKind, ModSource};
 use rut_driver::{MountedBody, Walk};
 
 mod common;
-use common::{dep_dir, pkg_named};
+use common::{dep_dir, empty, pkg_named};
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("mods-{tag}"))
@@ -74,7 +74,7 @@ fn world(tag: &str, _bundle: bool) -> rut_testkit::Scratch {
 }
 
 fn load(dir: &Path) -> Walk {
-    rut_native::load_dir(dir).expect("load the walk")
+    common::load(dir, &empty()).expect("load the walk")
 }
 
 fn run_main(loaded: Walk) -> i64 {
@@ -205,7 +205,7 @@ fn both_forms_are_the_loud_ambiguity() {
         "src/layout/grid.rut",
         "pub fn cell() -> i32 { return 2; }\n",
     );
-    let err = rut_native::load_dir(&pkg).unwrap_err().to_string();
+    let err = common::load(&pkg, &empty()).unwrap_err().to_string();
     assert!(
         err.contains("`mod grid;` in layout/mod.rut — both `grid/mod.rut` and `grid.rut` exist"),
         "{err}"
@@ -236,7 +236,7 @@ fn a_cycle_through_a_file_child_is_the_loud_cyclic_mod_error() {
         pkg.join("src/b.rut"),
     )
     .unwrap();
-    let err = rut_native::load_dir(&pkg).unwrap_err().to_string();
+    let err = common::load(&pkg, &empty()).unwrap_err().to_string();
     assert!(err.contains("cyclic mod:"), "{err}");
     assert!(err.contains("`b` (b.rut)"), "{err}");
 }
@@ -246,7 +246,7 @@ fn missing_child_names_both_spellings() {
     let root = world("missing", false);
     let pkg = root.join("pkg");
     std::fs::remove_dir_all(pkg.join("src/layout/grid")).unwrap();
-    let err = rut_native::load_dir(&pkg).unwrap_err().to_string();
+    let err = common::load(&pkg, &empty()).unwrap_err().to_string();
     assert!(
         err.contains("`mod grid;` in layout/mod.rut — no `grid/mod.rut` beside it"),
         "{err}"
@@ -259,7 +259,7 @@ fn a_directory_without_mod_rut_is_loud() {
     let pkg = root.join("pkg");
     std::fs::remove_file(pkg.join("src/layout/grid/mod.rut")).unwrap();
     write(&pkg, "src/layout/grid/helpers.rut", "// no mod.rut here\n");
-    let err = rut_native::load_dir(&pkg).unwrap_err().to_string();
+    let err = common::load(&pkg, &empty()).unwrap_err().to_string();
     assert!(
         err.contains("`mod grid;` in layout/mod.rut — `grid/` has no `mod.rut`"),
         "{err}"
@@ -267,12 +267,14 @@ fn a_directory_without_mod_rut_is_loud() {
 }
 
 #[test]
-fn a_symlinked_cycle_is_the_loud_cyclic_mod_error() {
+fn a_symlinked_child_dir_is_not_descended() {
     let root = world("cycle", false);
     let pkg = root.join("pkg");
     // the root declares `mod a;`; a/mod.rut declares `mod b;`; `b`
-    // aliases `a` itself — the canonical identity of a/mod.rut repeats
-    // inside the mount chain
+    // aliases `a` itself. The UNFOLLOWED listing: a symlink is a file
+    // entry, not a dir — the walk never descends links, so the cycle
+    // is a MISSING child at the mount door (the lexical key's identity
+    // is sound because links never enter the tree)
     write(
         &pkg,
         "src/mod.rut",
@@ -288,9 +290,12 @@ fn a_symlinked_cycle_is_the_loud_cyclic_mod_error() {
         pkg.join("src/a/b"),
     )
     .unwrap();
-    let err = rut_native::load_dir(&pkg).unwrap_err().to_string();
-    assert!(err.contains("cyclic mod:"), "{err}");
-    assert!(err.contains("`b`"), "{err}");
+    let err = common::load(&pkg, &empty()).unwrap_err().to_string();
+    assert!(err.contains("mod b;"), "{err}");
+    assert!(
+        err.contains("no `b/mod.rut` beside it"),
+        "the linked alias is not a dir: {err}"
+    );
 }
 
 // ---------------------------------------------------------------------
@@ -401,7 +406,7 @@ fn entry_lib_manifests_refuse_loudly_naming_the_fix() {
         "src/lib.rut",
         "entry fn main() -> i32 { return 7; }\n",
     );
-    let err = rut_native::load_dir(&pkg).unwrap_err().to_string();
+    let err = common::load(&pkg, &empty()).unwrap_err().to_string();
     assert!(err.contains("entry.lib: repealed"), "{err}");
     assert!(
         err.contains("the root module is `mod.rut` beside the manifest"),
@@ -417,7 +422,7 @@ fn entry_lib_manifests_refuse_loudly_naming_the_fix() {
         r#"{"name": "pkg", "entry": {"libs": ["./tail.rut"]}}"#,
     );
     write(&pkg2, "src/tail.rut", "// the splice tail\n");
-    let err = rut_native::load_dir(&pkg2).unwrap_err().to_string();
+    let err = common::load(&pkg2, &empty()).unwrap_err().to_string();
     assert!(err.contains("entry.libs: repealed"), "{err}");
     assert!(
         err.contains("structure lives in `mod` directories"),
@@ -487,7 +492,7 @@ fn no_entry_at_all_names_the_mod_rut_recipe() {
     let root = scratch("no-entry");
     let pkg = root.join("pkg");
     write(&pkg, "rut.jsonc", r#"{"name": "pkg"}"#);
-    let err = rut_native::load_dir(&pkg).unwrap_err().to_string();
+    let err = common::load(&pkg, &empty()).unwrap_err().to_string();
     assert!(err.contains("has no entry"), "{err}");
     assert!(err.contains("`src/mod.rut`"), "{err}");
 }
@@ -1807,7 +1812,8 @@ fn member_visibility_fields_cross_package() {
 /// field; the private dial refuses at compile with the carried wording.
 #[test]
 fn member_visibility_fields_cross_package_runs() {
-    use rut_native::{load_dir_fetched, pack_dir_zip};
+    use common::{load, Table};
+    use rut_native::pack_dir_zip;
     use std::collections::BTreeMap;
 
     let box_dep = |dial: &str, root: &Path| {
@@ -1842,7 +1848,7 @@ fn member_visibility_fields_cross_package_runs() {
         );
         let mut map = BTreeMap::new();
         map.insert("https://cdn.example/x/dep.zip".to_string(), zip.to_vec());
-        load_dir_fetched(app, &map).expect("mount the dep zip")
+        load(app, &Table::from(map).depot()).expect("mount the dep zip")
     };
     let run_go = |loaded: rut_driver::Walk| -> i32 {
         let g = loaded

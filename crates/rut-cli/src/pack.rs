@@ -52,21 +52,22 @@ pub(crate) fn pack(args: &PackArgs) {
         );
         std::process::exit(2);
     }
-    let remote = cache::offline_remote_for(p);
-    if let Err(e) = cache::ensure_deps_cached("pack", &remote) {
+    let closure = cache::closure_of(p);
+    if let Err(e) = cache::ensure_deps_cached("pack", &closure) {
         eprintln!("{e}");
         std::process::exit(2);
     }
+    let fetcher = cache::cache_fetcher(&closure);
     let (bytes, symtab) = match mode {
         PackMode::Bin => match cache::block_on(rut_native::pack_dir_opts_with(
             p,
             &rut_driver::PackOpts { strip },
-            &remote,
+            &fetcher,
         )) {
             Ok(b) => b,
             Err(e) => pack_failed(p, e),
         },
-        PackMode::Source => match cache::block_on(rut_native::pack_dir_zip_with(p, &remote)) {
+        PackMode::Source => match cache::block_on(rut_native::pack_dir_zip_with(p, &fetcher)) {
             Ok(b) => (b, None),
             Err(e) => pack_failed(p, e),
         },

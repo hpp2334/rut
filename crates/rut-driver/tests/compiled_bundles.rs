@@ -13,7 +13,7 @@ use rut_driver::MountedBody;
 use rut_native::pack_dir;
 
 mod common;
-use common::{dep_dir, pkg_named};
+use common::{dep_dir, empty, pkg_named};
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -170,7 +170,7 @@ fn mixed_closure_pack_load_run_equals_the_directory() {
     // world's groups compile under their mount keys, so the name
     // table spells `util@<fp16>` where the directory world spells
     // `util` — the key is part of the compile input now.)
-    let dir_loaded = rut_native::load_dir(&root.join("app")).expect("dir load");
+    let dir_loaded = common::load(&root.join("app"), &empty()).expect("dir load");
     let from_dir = run_entry::<i64>(dir_loaded, "go");
 
     let bytes = pack_dir(&root.join("app")).expect("pack");

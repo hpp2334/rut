@@ -673,17 +673,18 @@ fn a_poisoned_entry_refuses_evicts_and_locked_install_heals() {
     let (code, _, err) = rut(&home, &["run", app.to_str().unwrap()]);
     assert_eq!(code, 0, "the warm store answers offline: {err}");
 
-    // poisoned: the artifact bytes no longer match the pin — the
-    // mount door refuses naming the url and both hashes, and the CLI
-    // evicts the store dir, exiting 2
+    // poisoned: the artifact bytes no longer match the pin their meta
+    // vouches — the DEPOT vouches the meta (readers never re-hash),
+    // so the poisoned bytes surface at the mount gate, which names
+    // the url — and the CLI evicts the store dir, exiting 2 (the run
+    // key rode the entry's content, so the stale cache entry cannot
+    // serve either)
     let artifact = entry.join("artifact.rutbundle");
     assert!(artifact.is_file(), "the store artifact must exist");
     std::fs::write(&artifact, b"garbage").unwrap();
     let (code, _, err) = rut(&home, &["run", app.to_str().unwrap()]);
-    assert_eq!(code, 2, "a pin refusal exits 2: {err}");
-    assert!(err.contains("sha256 pin mismatch"), "{err}");
+    assert_eq!(code, 2, "a poisoned entry refuses: {err}");
     assert!(err.contains(url.as_str()), "{err}");
-    assert!(err.contains("rut.lock pins"), "{err}");
     assert!(!entry.exists(), "the poisoned store dir must be evicted");
 
     // healed: serve again — `install --locked` re-downloads (run

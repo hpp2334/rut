@@ -1,9 +1,15 @@
 //! The pack lanes — a module directory (+ its whole `deps` closure) →
 //! one deterministic `.rutbundle`. The FS half lives here: the root
-//! manifest bytes, the `[deps]` walk, the dev-table mounts (compile
-//! once per owner), the group-source collection, and the file reader
-//! the emission reads through. The COMPILE + EMIT half is the
-//! driver's pure [`rut_driver::pack::pack`] over the assembled world.
+//! manifest bytes, the dev-table mounts (compile once per owner), the
+//! group-source collection, and the file reader the emission reads
+//! through. The DISCOVERY engine is the driver's moved walk
+//! ([`rut_driver::pack::walk_dir`] over the two seams): url rows
+//! resolve through a DEPOT — the `*_with` lanes prime a closed-world
+//! [`MemDepot`] from their pre-fetched bytes (the bytes seam's interim
+//! shape; the whole family dies in Phase 4 when the Packer lands) —
+//! and the plain lanes pass the empty depot (the loud install-first
+//! refusal). The COMPILE + EMIT half is the driver's pure
+//! [`rut_driver::pack::pack`] over the assembled world.
 //! Writing the output file stays with the caller (the CLI). Same
 //! input directory ⇒ byte-identical bundle.
 
@@ -11,13 +17,120 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use rut_driver::bundle::{
-    parse_manifest, read_srczip, rewrite_for_zip, write_bundle, Manifest, PkgType,
+    parse_bundle, parse_manifest, read_srczip, rewrite_for_zip, write_bundle, Manifest, PkgType,
 };
-use rut_driver::pack::{PackError, PackOpts, PackWorld, PkgSource};
+use rut_driver::pack::{
+    dir_child_lookup, mount_dev_table, mount_key_for, read_lock, read_manifest, url_rows, walk_dir,
+    Archive, PackError, PackOpts, PackWorld, PkgSource, World, MANIFEST_RETIRED,
+};
 
+use crate::mem_depot::MemDepot;
 use crate::remote::DepRemote;
-use crate::source::{FsSource, Source};
-use crate::walk::{mount_dev_table, read_manifest, walk_dir, Archive, World, MANIFEST_RETIRED};
+use crate::source::Disk;
+
+// ---------------------------------------------------------------------
+// the interim bytes seam: prefetch + the primed closed world (dies in
+// Phase 4 with the `_with` lanes)
+// ---------------------------------------------------------------------
+
+/// One fetched closure: the rows (spec, url — collect order), the
+/// bytes (url → artifact), and the pins (url → sha256 — the lock's).
+struct Fetched {
+    rows: Vec<(String, String)>,
+    map: BTreeMap<String, Vec<u8>>,
+    lock: BTreeMap<String, (String, String)>,
+}
+
+/// The plain closure: the lock read from disk, NO bytes — a url row is
+/// the depot's loud install-first refusal (or the Unpinned recipe).
+fn fetched_plain(dir: &Path) -> Result<Fetched, PackError> {
+    let fs = Disk::new();
+    let key = dir.to_string_lossy().into_owned();
+    let lock = read_lock(&fs, &key).map_err(|e| PackError::law(format!("pack: {e}")))?;
+    Ok(Fetched {
+        rows: Vec::new(),
+        map: BTreeMap::new(),
+        lock,
+    })
+}
+
+/// The fetched closure: the lock, the rows (the moved walk's
+/// enumeration door), then one fetch per url, SEQUENTIALLY, into the
+/// bytes map. The map is the join (a call site wanting concurrency
+/// does it inside its `fetch`). The LOCK gates the wire: an unpinned
+/// url is refused BEFORE any fetch, and the fetched bytes are hashed
+/// AGAINST the pin right here — the interim shape of the mount door's
+/// law (the depot lane vouches; the bytes lane verifies at its one
+/// seam, the fetch) — a mismatch names the dep, the url, and BOTH
+/// hashes, and the phrase is eviction law (the CLI matches on it).
+async fn fetch_closure(dir: &Path, fetch: &dyn DepRemote) -> Result<Fetched, PackError> {
+    let fs = Disk::new();
+    let key = dir.to_string_lossy().into_owned();
+    let lock = read_lock(&fs, &key).map_err(|e| PackError::law(format!("pack: {e}")))?;
+    let rows = url_rows(&fs, &key).map_err(|e| PackError::law(format!("pack: {e}")))?;
+    let mut map = BTreeMap::new();
+    for (spec, url) in &rows {
+        if map.contains_key(url) {
+            continue;
+        }
+        let bytes = fetch
+            .fetch(url)
+            .await
+            .map_err(|e| PackError::law(format!("pack: {e}")))?;
+        let got = rut_driver::sha256_hex(&bytes);
+        let pin = lock.get(url).map(|(_, sha)| sha).ok_or_else(|| {
+            PackError::law(format!(
+                "pack: dep `{spec}` ({url}) is not pinned — rut.lock has no row for it: run `rut install`"
+            ))
+        })?;
+        if got != *pin {
+            return Err(PackError::law(format!(
+                "pack: dep `{spec}` — sha256 pin mismatch for {url}: rut.lock pins {pin}, the fetched bytes hash to {got}"
+            )));
+        }
+        map.insert(url.clone(), bytes);
+    }
+    Ok(Fetched { rows, map, lock })
+}
+
+/// The staged tree a fetched artifact rides: a source zip's entries
+/// via the driver's pure reader (CRC, grammar, zip64 all enforced), a
+/// bundle's entries via the container parse — laid verbatim. The
+/// priming lane's one helper (interim: dies with the bytes seam).
+fn staged_entries(url: &str, bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, PackError> {
+    match crate::cache_ext(url) {
+        ".zip" => read_srczip(bytes).map_err(|e| PackError::law(format!("pack: {url}: {e}"))),
+        _ => {
+            let entries = parse_bundle(bytes).map_err(|e| PackError::law(format!("{url}: {e}")))?;
+            Ok(entries)
+        }
+    }
+}
+
+/// Prime the closed world from the fetched bytes: one pinned row per
+/// fetched url, the sha AS THE LOCK SPELLS IT (the rows were verified
+/// against the pins at the fetch — the primed world answers exactly
+/// what the lock pins, a different sha misses: the pin gate by
+/// construction).
+fn primed_depot(fetched: &Fetched) -> Result<MemDepot, PackError> {
+    let mut depot = MemDepot::new();
+    for (spec, url) in &fetched.rows {
+        let Some(bytes) = fetched.map.get(url) else {
+            continue; // a deduped url with no bytes would have refused at fetch
+        };
+        let tree = staged_entries(url, bytes)?;
+        let (pkg, pin) = fetched.lock.get(url).ok_or_else(|| {
+            PackError::law(format!(
+                "pack: dep `{spec}` ({url}) is not pinned — rut.lock has no row for it: run `rut install`"
+            ))
+        })?;
+        // the closed world answers the walk's own ask: the store
+        // address's left half is the lock's pkg, the vouch its pin
+        // (the fetched bytes verified against it at the fetch)
+        depot.prime(pkg, pin, url, bytes, &tree);
+    }
+    Ok(depot)
+}
 
 /// What the root becomes. `Source` (the default) is the source zip —
 /// the directory grammar over the wire: `rut.jsonc` + `src/` +
@@ -80,13 +193,8 @@ pub async fn pack_dir_opts_with(
     opts: &PackOpts,
     fetch: &dyn DepRemote,
 ) -> Result<(Vec<u8>, Option<Vec<u8>>), PackError> {
-    let src = FsSource::at(dir);
-    let lock = crate::walk::read_lock(&src, dir.to_string_lossy().as_ref())
-        .map_err(|e| PackError::law(format!("pack: {e}")))?;
-    let map = crate::walk::prefetch_urls(&src, dir.to_string_lossy().as_ref(), &lock, fetch)
-        .await
-        .map_err(|e| PackError::law(format!("pack: {e}")))?;
-    pack_dir_opts_locked(dir, opts, &map, &lock)
+    let fetched = fetch_closure(dir, fetch).await?;
+    pack_dir_opts_locked(dir, opts, &fetched)
 }
 
 // ---------------------------------------------------------------------
@@ -107,13 +215,8 @@ pub fn pack_dir_zip(dir: &Path) -> Result<Vec<u8>, PackError> {
 
 /// [`pack_dir_zip`] with a url-dep fetcher — the CLI's lane.
 pub async fn pack_dir_zip_with(dir: &Path, fetch: &dyn DepRemote) -> Result<Vec<u8>, PackError> {
-    let src = FsSource::at(dir);
-    let lock = crate::walk::read_lock(&src, dir.to_string_lossy().as_ref())
-        .map_err(|e| PackError::law(format!("pack: {e}")))?;
-    let map = crate::walk::prefetch_urls(&src, dir.to_string_lossy().as_ref(), &lock, fetch)
-        .await
-        .map_err(|e| PackError::law(format!("pack: {e}")))?;
-    pack_dir_zip_locked(dir, &map, &lock)
+    let fetched = fetch_closure(dir, fetch).await?;
+    pack_dir_zip_locked(dir, &fetched)
 }
 
 /// [`pack_dir_zip`] over pre-fetched url bytes.
@@ -121,21 +224,22 @@ pub fn pack_dir_zip_fetched(
     dir: &Path,
     map: &BTreeMap<String, Vec<u8>>,
 ) -> Result<Vec<u8>, PackError> {
-    let src = FsSource::at(dir);
-    let lock = crate::walk::read_lock(&src, dir.to_string_lossy().as_ref())
-        .map_err(|e| PackError::law(format!("pack: {e}")))?;
-    pack_dir_zip_locked(dir, map, &lock)
+    let mut fetched = fetched_plain(dir)?;
+    fetched.map = map.clone();
+    // the rows the map's bytes mount under: the moved walk's
+    // enumeration door (interim — the map's urls need their specs for
+    // the primed depot)
+    let fs = Disk::new();
+    fetched.rows =
+        url_rows(&fs, &dir.to_string_lossy()).map_err(|e| PackError::law(format!("pack: {e}")))?;
+    pack_dir_zip_locked(dir, &fetched)
 }
 
 /// The zip lane's core: the closure walk (mounts + validates
 /// everything the zip embeds), then the post-order collector — a
 /// node's fingerprint covers its REWRITTEN manifest, which embeds its
 /// deps' identities, so deps fingerprint first.
-fn pack_dir_zip_locked(
-    dir: &Path,
-    map: &BTreeMap<String, Vec<u8>>,
-    lock: &BTreeMap<String, String>,
-) -> Result<Vec<u8>, PackError> {
+fn pack_dir_zip_locked(dir: &Path, fetched: &Fetched) -> Result<Vec<u8>, PackError> {
     let manifest_path = dir.join(rut_driver::bundle::MANIFEST_NAME);
     let manifest_bytes = match std::fs::read(&manifest_path) {
         Ok(bytes) => bytes,
@@ -155,10 +259,11 @@ fn pack_dir_zip_locked(
     let name = manifest.name.clone().ok_or_else(|| {
         PackError::law(format!("pack: {} has no `name`", manifest_path.display()))
     })?;
-    let src = FsSource::at(dir);
+    let fs = Disk::new();
     let dir_key = dir.to_string_lossy().into_owned();
-    let mut world = World::new();
-    let root = walk_dir(&mut world, &src, &dir_key, map, lock)
+    let depot = primed_depot(fetched)?;
+    let mut world = World::new(&depot);
+    let root = walk_dir(&mut world, &fs, &dir_key, &fetched.lock)
         .map_err(|e| PackError::law(format!("pack: {e}")))?;
     if root != name {
         return Err(PackError::law(format!(
@@ -173,9 +278,8 @@ fn pack_dir_zip_locked(
         &manifest_text,
         &name,
         &manifest,
-        &src,
         &world,
-        map,
+        fetched,
         &mut memo,
     )?;
     // the entry order: `rut.jsonc` first, everything else sorted —
@@ -210,9 +314,8 @@ fn collect_tree(
     manifest_text: &str,
     mount_key: &str,
     manifest: &Manifest,
-    src: &FsSource,
-    world: &World,
-    map: &BTreeMap<String, Vec<u8>>,
+    world: &World<'_>,
+    fetched: &Fetched,
     memo: &mut BTreeMap<String, StagedNode>,
 ) -> Result<StagedNode, PackError> {
     let canon = std::fs::canonicalize(dir)
@@ -230,11 +333,9 @@ fn collect_tree(
     let mut embedded: Vec<(String, Vec<u8>)> = Vec::new();
     for (spec, desc) in &manifest.deps {
         let node = if let Some(url) = desc.get("url") {
-            collect_url_node(spec, url, map)?
+            collect_url_node(spec, url, &fetched.map)?
         } else if let Some(rel) = desc.get("path") {
-            let dep_dir_key = src
-                .resolve(dir_key, rel)
-                .map_err(|e| PackError::law(format!("pack: {e}")))?;
+            let dep_dir_key = resolve_rel(dir_key, rel);
             let dep_dir = PathBuf::from(&dep_dir_key);
             let dep_manifest_path = dep_dir.join(rut_driver::bundle::MANIFEST_NAME);
             let dep_text = String::from_utf8(
@@ -245,16 +346,15 @@ fn collect_tree(
                 PackError::law(format!("pack: {}: not UTF-8", dep_manifest_path.display()))
             })?;
             let dep_manifest = parse_manifest(&dep_text)?;
-            let dep_mount_key = crate::walk::mount_key_for(&dep_dir_key, spec);
+            let dep_mount_key = mount_key_for(&dep_dir_key, spec);
             collect_tree(
                 &dep_dir,
                 &dep_dir_key,
                 &dep_text,
                 &dep_mount_key,
                 &dep_manifest,
-                src,
                 world,
-                map,
+                fetched,
                 memo,
             )?
         } else {
@@ -319,8 +419,8 @@ fn collect_url_node(
 ) -> Result<StagedNode, PackError> {
     let bytes = map.get(url).ok_or_else(|| {
         PackError::law(format!(
-            "pack: dep `{spec}` is declared by url ({url}) — the bytes are not in the fetched map; \
-             rut pack never downloads, run `rut install` first"
+            "pack: dep `{spec}` is declared by url ({url}) — it is not in the dep depot: \
+             run `rut install` first"
         ))
     })?;
     if url
@@ -521,29 +621,31 @@ fn validate_tree(
     Ok(())
 }
 
-/// The pack lane's fetched core: read the root's `rut.lock` from disk
-/// (the realistic lane — the walk's mount door verifies against it),
-/// then the manifest's gates, the walk, the dev tables — then the
-/// driver's pure pack over the assembled world.
+/// The pack lane's fetched core: the lock read from disk (the
+/// realistic lane — the walk's mount door vouches against it), the
+/// rows the map's bytes mount under, then the manifest's gates, the
+/// walk, the dev tables — then the driver's pure pack over the
+/// assembled world.
 pub fn pack_dir_opts_fetched(
     dir: &Path,
     opts: &PackOpts,
     map: &BTreeMap<String, Vec<u8>>,
 ) -> Result<(Vec<u8>, Option<Vec<u8>>), PackError> {
-    let src = FsSource::at(dir);
-    let lock = crate::walk::read_lock(&src, dir.to_string_lossy().as_ref())
-        .map_err(|e| PackError::law(format!("pack: {e}")))?;
-    pack_dir_opts_locked(dir, opts, map, &lock)
+    let mut fetched = fetched_plain(dir)?;
+    fetched.map = map.clone();
+    let fs = Disk::new();
+    fetched.rows =
+        url_rows(&fs, &dir.to_string_lossy()).map_err(|e| PackError::law(format!("pack: {e}")))?;
+    pack_dir_opts_locked(dir, opts, &fetched)
 }
 
-/// [`pack_dir_opts_fetched`] with the lock read — the pack lanes'
-/// resolved core. The root manifest's gates, the walk, the
-/// dev tables — then the driver's pure pack over the assembled world.
+/// The pack lanes' resolved core. The root manifest's gates, the walk
+/// (url rows resolving through the PRIMED DEPOT), the dev tables —
+/// then the driver's pure pack over the assembled world.
 fn pack_dir_opts_locked(
     dir: &Path,
     opts: &PackOpts,
-    map: &BTreeMap<String, Vec<u8>>,
-    lock: &BTreeMap<String, String>,
+    fetched: &Fetched,
 ) -> Result<(Vec<u8>, Option<Vec<u8>>), PackError> {
     let manifest_path = dir.join(rut_driver::bundle::MANIFEST_NAME);
     let manifest_bytes = match std::fs::read(&manifest_path) {
@@ -608,11 +710,13 @@ fn pack_dir_opts_locked(
         let (manifest, manifest_bytes) = stage(&manifest)?;
         return pack_host_root(dir, &manifest, manifest_bytes).map(|bytes| (bytes, None));
     }
-    // the closure's world: the [deps] walk + the dev pass
-    let src = FsSource::at(dir);
+    // the closure's world: the [deps] walk + the dev pass, url rows
+    // resolving through the primed closed world
+    let fs = Disk::new();
     let dir_key = dir.to_string_lossy().into_owned();
-    let mut world = World::new();
-    let root = walk_dir(&mut world, &src, &dir_key, map, lock)
+    let depot = primed_depot(fetched)?;
+    let mut world = World::new(&depot);
+    let root = walk_dir(&mut world, &fs, &dir_key, &fetched.lock)
         .map_err(|e| PackError::law(format!("pack: {e}")))?;
     if root != name {
         return Err(PackError::law(format!(
@@ -620,6 +724,10 @@ fn pack_dir_opts_locked(
             manifest_path.display()
         )));
     }
+    // the staged trees: captured BEFORE the world drains into the walk
+    // yield — the emission's reader answers the Unpacked group reads
+    // from them
+    let staged = world.staged_trees().clone();
     // the tree gates ride BOTH modes: the compiled lane gates the same
     // directory the source lane does — an undeclared `.rut` under
     // `src/` refuses here too, never a silent drop from the bundle
@@ -628,7 +736,7 @@ fn pack_dir_opts_locked(
     let (manifest, manifest_bytes) = stage(&manifest)?;
     // the closure's group set: dir deps as directories, url deps as
     // their archive's locations (enumerated closed — no recursion)
-    let sources = collect_group_sources(&src, &dir_key, &manifest, &world)?;
+    let sources = collect_group_sources(&dir_key, &manifest, &world)?;
     // compile once per owner: every DIR dep group's unit is the same
     // bytes wherever it is packed, so each one's own `[dev-deps]` mount
     // too — its unit compiles over the same closure wherever it packs
@@ -640,7 +748,7 @@ fn pack_dir_opts_locked(
         match source {
             PkgSource::Dir(gdir) => {
                 let dm =
-                    read_manifest(&src, gdir).map_err(|e| PackError::law(format!("pack: {e}")))?;
+                    read_manifest(&fs, gdir).map_err(|e| PackError::law(format!("pack: {e}")))?;
                 // the tree gate rides every DIR group too: the compiled
                 // lane reads this group's sources through the same
                 // reader, so an undeclared `.rut` there refuses like the
@@ -649,10 +757,10 @@ fn pack_dir_opts_locked(
                     let mounted = mounted_of(&world, spec)?;
                     validate_tree(Path::new(gdir), mounted, &dm)?;
                 }
-                mount_dev_table(&mut world, &src, gdir, spec, &dm, map, lock)
+                mount_dev_table(&mut world, &fs, gdir, spec, &dm, &fetched.lock)
                     .map_err(|e| PackError::law(format!("pack: {e}")))?;
             }
-            PkgSource::Unpacked(gdir) => {
+            PkgSource::Unpacked(_) => {
                 // a source-zip dep's tree is sealed wire bytes (its
                 // root AND its embedded groups — the ONE grammar at
                 // the zip boundary) and its dev tables never travel:
@@ -660,8 +768,7 @@ fn pack_dir_opts_locked(
                 // Its tree rows already passed THAT pack's own door, so
                 // the bin lane deliberately re-gates nothing inside the
                 // sealed archive
-                let dm =
-                    read_manifest(&src, gdir).map_err(|e| PackError::law(format!("pack: {e}")))?;
+                let dm = group_manifest(source, &world.archives, &staged)?;
                 if !dm.dev_deps.is_empty() {
                     return Err(PackError::law(format!(
                         "pack: packed dep `{spec}` needs its own [dev-deps] directories, which do \
@@ -670,12 +777,12 @@ fn pack_dir_opts_locked(
                 }
             }
             PkgSource::Archive { .. } => {
-                let dm = group_manifest(source, &world.archives);
+                let dm = group_manifest(source, &world.archives, &staged)?;
                 let rides_source = world
                     .pkg_body(spec)
                     .map(|b| matches!(b, rut_driver::MountedBody::Source { .. }))
                     .unwrap_or(false);
-                if rides_source && !dm?.dev_deps.is_empty() {
+                if rides_source && !dm.dev_deps.is_empty() {
                     return Err(PackError::law(format!(
                         "pack: packed dep `{spec}` needs its own [dev-deps] directories, which do not travel in a bundle — vendor this dep (unpack the url dep into your project) instead"
                     )));
@@ -684,18 +791,23 @@ fn pack_dir_opts_locked(
         }
     }
     // the file reader the emission reads through — (dir key, rel) →
-    // bytes; the KEY MATH stays this side, the driver never sees a
-    // `Path`
-    let read = std::rc::Rc::new(|dir_key: &str, rel: &str| -> Result<Vec<u8>, String> {
+    // bytes; a STAGED tree answers from its entries (the key spells
+    // the tree, optionally a prefix inside it), everything else reads
+    // the project fs. The KEY MATH stays this side, the driver never
+    // sees a `Path`
+    let read = std::rc::Rc::new(move |dir_key: &str, rel: &str| -> Result<Vec<u8>, String> {
+        if let Some(entries) = staged.get(dir_key) {
+            return staged_read(entries, "", rel, dir_key);
+        }
+        if let Some((tree, rest)) = dir_key.split_once('/') {
+            if let Some(entries) = staged.get(tree) {
+                return staged_read(entries, &format!("{rest}/"), rel, dir_key);
+            }
+        }
         let joined = Path::new(dir_key).join(rel);
         std::fs::read(&joined).map_err(|e| format!("cannot read {}: {e}", joined.display()))
     });
     let archives = std::mem::take(&mut world.archives);
-    // the zip fallback's temp-dir guards: the emission re-reads the
-    // unpacked trees through `read` AFTER `into_loaded` consumes the
-    // world, so the guards ride THIS scope, dropped only after `pack`
-    // has taken every byte it needs
-    let tempdirs = world.take_tempdirs();
     let world_pack = PackWorld {
         loaded: world.into_loaded(root),
         manifest,
@@ -705,9 +817,22 @@ fn pack_dir_opts_locked(
         archives,
         read,
     };
-    let packed = rut_driver::pack::pack(&world_pack, opts);
-    drop(tempdirs);
-    packed
+    rut_driver::pack::pack(&world_pack, opts)
+}
+
+/// One staged entry read: `(prefix, rel)` → the tree's entry bytes.
+fn staged_read(
+    entries: &[(String, Vec<u8>)],
+    prefix: &str,
+    rel: &str,
+    key: &str,
+) -> Result<Vec<u8>, String> {
+    let full = format!("{prefix}{rel}");
+    entries
+        .iter()
+        .find(|(n, _)| n == &full)
+        .map(|(_, b)| b.clone())
+        .ok_or_else(|| format!("cannot read {key}/{rel}: not in the staged tree"))
 }
 
 /// Stage the wire rows into a manifest text — right after the opening
@@ -753,16 +878,16 @@ fn pack_host_root(
     manifest_bytes: Vec<u8>,
 ) -> Result<Vec<u8>, PackError> {
     let rel = match manifest.entry.type_path.as_deref() {
-        Some(rel) => crate::walk::src_rel(rel),
+        Some(rel) => rut_driver::bundle::src_rel(rel),
         None => {
-            if !dir.join(crate::walk::DECL_ROOT_FILE).is_file() {
+            if !dir.join(rut_driver::bundle::DECL_ROOT_MODULE).is_file() {
                 return Err(PackError::law(format!(
                     "pack: {} is a host pkg with no entry — spell `\"entry\": {{ \"type\": \
                      \"<surface>.d.rut\" }}` or add a `src/mod.d.rut` beside the manifest",
                     dir.join(rut_driver::bundle::MANIFEST_NAME).display()
                 )));
             }
-            crate::walk::DECL_ROOT_FILE.to_string()
+            rut_driver::bundle::DECL_ROOT_MODULE.to_string()
         }
     };
     let src_path = dir.join(&rel);
@@ -775,13 +900,15 @@ fn pack_host_root(
         .unwrap_or_else(|_| src_path.clone())
         .to_string_lossy()
         .into_owned();
+    let fs = Disk::new();
     let mut files = BTreeMap::new();
-    files.insert(String::new(), src_path.clone());
+    files.insert(String::new(), src_path.display().to_string());
     let mut lookup = |parent: &str, name: &str| {
-        crate::walk::dir_child_lookup(
-            dir,
+        dir_child_lookup(
+            &fs,
+            &dir.to_string_lossy(),
             &mut files,
-            Path::new(&root_canon),
+            &root_canon,
             parent,
             name,
             "mod.d.rut",
@@ -839,58 +966,68 @@ fn pack_host_root(
 
 /// The `[deps]` graph, recursively — each package under its name, as
 /// the source its files ride from: dir deps as [`PkgSource::Dir`] keys,
-/// url deps as their archive's [`PkgSource::Archive`] locations (the
-/// archive root at prefix `""`, every group at its prefix — enumerated
-/// from the walk's locations, closed: no recursion into archive
-/// manifests). Name-checked against each manifest (the packer only
-/// ever reads manifest-named paths).
+/// url deps as their archive's [`PkgSource::Archive`] locations or
+/// their STAGED tree ([`PkgSource::Unpacked`], the key spelling the
+/// tree and — for an embedded group — the prefix inside it; the
+/// emission's reader resolves both), enumerated closed: no recursion
+/// into archive manifests. Name-checked against each manifest (the
+/// packer only ever reads manifest-named paths).
 fn collect_group_sources(
-    src: &FsSource,
     root_key: &str,
     manifest: &Manifest,
-    world: &World,
+    world: &World<'_>,
 ) -> Result<BTreeMap<String, PkgSource>, PackError> {
     let mut out = BTreeMap::new();
     collect_group_sources_walk(
-        src,
         root_key,
         manifest,
         world,
         &mut out,
         &mut BTreeSet::new(),
         false,
+        None,
     )?;
     Ok(out)
 }
 
+/// `tree_key` + the entries list when the walk is INSIDE a staged
+/// tree — the zip's EMBEDDED groups read from the same entries.
+type StagedCtx<'a> = Option<(&'a str, &'a [(String, Vec<u8>)])>;
+
+#[allow(clippy::too_many_arguments)] // the staged walk threads exactly this state
 fn collect_group_sources_walk(
-    src: &FsSource,
     dir_key: &str,
     manifest: &Manifest,
-    world: &World,
+    world: &World<'_>,
     out: &mut BTreeMap<String, PkgSource>,
     seen: &mut BTreeSet<String>,
     from_zip: bool,
+    entries: StagedCtx<'_>,
 ) -> Result<(), PackError> {
     for (spec, desc) in &manifest.deps {
         if !seen.insert(spec.clone()) {
             continue;
         }
         if desc.contains_key("url") {
-            // a SOURCE-ZIP url dep mounted as a directory (the unpack
+            // a SOURCE-ZIP url dep mounted as a staged tree (the depot
             // lane): its group reads like any dir dep's, and its own
-            // rewritten rows — pointing inside its unpacked `deps/` —
-            // recurse the same way (the closure is the zip's own
-            // subtree)
-            if let Some(unpacked) = world.unpacked_of(spec) {
-                let unpack_key = unpacked.to_string_lossy().into_owned();
-                out.insert(spec.clone(), PkgSource::Unpacked(unpack_key.clone()));
-                // the unpacked tree rode the wire — its manifest (and
+            // rewritten rows — pointing inside its `deps/` — recurse
+            // the same way (the closure is the zip's own subtree)
+            if let Some(tree) = world.unpacked_of(spec) {
+                out.insert(spec.clone(), PkgSource::Unpacked(spec.clone()));
+                // the staged tree rode the depot — its manifest (and
                 // its embedded groups') parse on the ONE grammar at the
                 // zip boundary
-                let dm = read_manifest(src, &unpack_key)
-                    .map_err(|e| PackError::law(format!("pack: {e}")))?;
-                collect_group_sources_walk(src, &unpack_key, &dm, world, out, seen, true)?;
+                let dm = tree_manifest(spec, tree)?;
+                collect_group_sources_walk(
+                    spec,
+                    &dm,
+                    world,
+                    out,
+                    seen,
+                    true,
+                    Some((spec.as_str(), tree)),
+                )?;
                 continue;
             }
             // the archive root's location, then every group the same
@@ -923,33 +1060,103 @@ fn collect_group_sources_walk(
         let rel = desc
             .get("path")
             .ok_or_else(|| PackError::law(format!("pack: dep `{spec}` has no `path`")))?;
-        let dep_dir = src
-            .resolve(dir_key, rel)
-            .map_err(|e| PackError::law(format!("pack: {e}")))?;
+        // the dep dir: a real key beside the declaring dir, or — inside
+        // a staged tree — the stage key spelling the tree plus the
+        // entry-relative prefix (dir_key ALREADY spells the tree and
+        // the chain of embedded dirs above this row, so the key just
+        // grows)
+        let (dep_dir, dep_manifest, embedded) = match entries {
+            Some((tree_key, tree)) => {
+                // the entry-relative prefix of THIS row: the chain of
+                // embedded dirs above it (empty at the tree's own top)
+                let chain = if dir_key.len() > tree_key.len() {
+                    &dir_key[tree_key.len() + 1..]
+                } else {
+                    ""
+                };
+                let stage_key = format!("{dir_key}/{rel}");
+                let inner = if chain.is_empty() {
+                    rel.clone()
+                } else {
+                    format!("{chain}/{rel}")
+                };
+                let dm = staged_manifest(tree, &inner)?;
+                (stage_key.clone(), dm, true)
+            }
+            None => {
+                let dep_dir = resolve_rel(dir_key, rel);
+                let dm = read_manifest(&Disk::new(), &dep_dir)
+                    .map_err(|e| PackError::law(format!("pack: {e}")))?;
+                (dep_dir.clone(), dm, false)
+            }
+        };
         // the mount key the walk used: identity dirs mount under their
         // identities — the group sources answer under the same key.
-        // Inside an unpacked tree (`from_zip`) the dep dirs are the
-        // zip's EMBEDDED groups — wire bytes, the one grammar at the
-        // zip boundary
-        let mount_key = crate::walk::mount_key_for(&dep_dir, spec);
-        let dm = read_manifest(src, &dep_dir).map_err(|e| PackError::law(format!("pack: {e}")))?;
-        if dm.name.as_deref() != Some(rut_driver::bundle::mount_name(&mount_key)) {
+        // Inside a staged tree the dep dirs are the zip's EMBEDDED
+        // groups — wire bytes, the one grammar at the zip boundary
+        let mount_key = mount_key_for(&dep_dir, spec);
+        if dep_manifest.name.as_deref() != Some(rut_driver::bundle::mount_name(&mount_key)) {
             return Err(PackError::law(format!(
                 "pack: dep `{spec}` points at `{dep_dir}` — the manifest there names it `{}`",
-                dm.name.as_deref().unwrap_or("<unnamed>")
+                dep_manifest.name.as_deref().unwrap_or("<unnamed>")
             )));
         }
         out.insert(
             mount_key,
-            if from_zip {
+            if embedded || from_zip {
                 PkgSource::Unpacked(dep_dir.clone())
             } else {
                 PkgSource::Dir(dep_dir.clone())
             },
         );
-        collect_group_sources_walk(src, &dep_dir, &dm, world, out, seen, from_zip)?;
+        collect_group_sources_walk(
+            &dep_dir,
+            &dep_manifest,
+            world,
+            out,
+            seen,
+            from_zip || embedded,
+            if embedded {
+                match entries {
+                    Some((tree_key, tree)) => Some((tree_key, tree)),
+                    None => unreachable!("an embedded group outside a staged tree"),
+                }
+            } else {
+                None
+            },
+        )?;
     }
     Ok(())
+}
+
+/// A staged tree's root manifest, parsed on the ONE grammar.
+fn tree_manifest(key: &str, tree: &[(String, Vec<u8>)]) -> Result<Manifest, PackError> {
+    let text =
+        staged_read(tree, "", rut_driver::bundle::MANIFEST_NAME, key).map_err(PackError::law)?;
+    let text =
+        String::from_utf8(text).map_err(|_| PackError::law(format!("pack: {key}: not UTF-8")))?;
+    parse_manifest(&text).map_err(PackError::from)
+}
+
+/// A staged tree's embedded group manifest at `rel` (a dep dir inside
+/// the tree), parsed on the ONE grammar.
+fn staged_manifest(tree: &[(String, Vec<u8>)], rel: &str) -> Result<Manifest, PackError> {
+    let text = staged_read(
+        tree,
+        &format!("{rel}/"),
+        rut_driver::bundle::MANIFEST_NAME,
+        rel,
+    )
+    .map_err(PackError::law)?;
+    let text =
+        String::from_utf8(text).map_err(|_| PackError::law(format!("pack: {rel}: not UTF-8")))?;
+    parse_manifest(&text).map_err(PackError::from)
+}
+
+/// `dir/rel` — the pack lanes' own key join (host-side Path math,
+/// byte-identical to the old string-keyed source's resolve).
+fn resolve_rel(dir: &str, rel: &str) -> String {
+    Path::new(dir).join(rel).to_string_lossy().into_owned()
 }
 
 /// One archive group's parsed manifest — the emission's decisions read
@@ -958,8 +1165,9 @@ fn collect_group_sources_walk(
 pub(crate) fn group_manifest(
     source: &PkgSource,
     archives: &[Archive],
+    staged: &BTreeMap<String, Vec<(String, Vec<u8>)>>,
 ) -> Result<Manifest, PackError> {
-    let bytes = group_file(source, rut_driver::bundle::MANIFEST_NAME, archives)?;
+    let bytes = group_file(source, rut_driver::bundle::MANIFEST_NAME, archives, staged)?;
     parse_manifest(&String::from_utf8(bytes).map_err(|_| {
         PackError::law(format!(
             "pack: {}: not UTF-8",
@@ -970,16 +1178,32 @@ pub(crate) fn group_manifest(
 }
 
 /// One group's file — `rel` is relative to the group's source: a dir
-/// key or, for an archive group, archive-relative to its prefix.
+/// key, a STAGED tree key (optionally a prefix inside the tree), or,
+/// for an archive group, archive-relative to its prefix.
 pub(crate) fn group_file(
     source: &PkgSource,
     rel: &str,
     archives: &[Archive],
+    staged: &BTreeMap<String, Vec<(String, Vec<u8>)>>,
 ) -> Result<Vec<u8>, PackError> {
     match source {
-        PkgSource::Dir(dir) | PkgSource::Unpacked(dir) => {
+        PkgSource::Dir(dir) => {
             let path = Path::new(dir).join(rel);
             std::fs::read(&path).map_err(|e| PackError::io(path.display(), e))
+        }
+        PkgSource::Unpacked(key) => {
+            if let Some(entries) = staged.get(key) {
+                return staged_read(entries, "", rel, key).map_err(PackError::law);
+            }
+            if let Some((tree, rest)) = key.split_once('/') {
+                if let Some(entries) = staged.get(tree) {
+                    return staged_read(entries, &format!("{rest}/"), rel, key)
+                        .map_err(PackError::law);
+                }
+            }
+            Err(PackError::law(format!(
+                "pack: {key}/{rel}: not a staged tree"
+            )))
         }
         PkgSource::Archive { slot, prefix } => {
             let rel = rel.strip_prefix("./").unwrap_or(rel);

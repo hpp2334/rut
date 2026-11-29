@@ -12,6 +12,9 @@
 //!   failures   ->  `ERR:<Kind>@<at>:<got>:<expected>`   (decode)
 //!                  `ERR:<Kind>@<at>:<path>`             (encode)
 
+mod common;
+use common::empty;
+
 use std::path::Path;
 use std::rc::Rc;
 
@@ -65,7 +68,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
 }
 
 fn vm_at(dir: &str) -> Vm {
-    let loaded = rut_native::load_dir(Path::new(dir)).expect("mount");
+    let loaded = common::load(Path::new(dir), &empty()).expect("mount");
     let compiled = loaded
         .pkgs
         .iter()

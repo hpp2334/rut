@@ -1,51 +1,58 @@
 //! The example's gate: drive the rut library from the host side and
 //! assert the full CRUD session — `cargo test --workspace` runs it.
 
+use rut_driver::Depot;
 use rut_vm::OpaqueRef;
-use std::future::Future;
 use std::path::Path;
-use std::task::{Context, Poll};
 
-/// dist/std plays the wire: the PINNED artifacts (the published
-/// std-v23 bytes the manifest rows name) prime an OFFLINE
-/// remote (`DepRemote::write` is the stand-in for the GET), so this
-/// gate cannot network by construction — no env, no set_var races.
-/// The Loader + the warmed remote are the same embedder shape
-/// src/main.rs spells, with the offline flavor swapped in.
-fn warm(base: &Path, cache: &Path) -> rut_native::HttpRemote {
-    // the cache root is the caller's `rut_testkit::Scratch`: the tests
-    // run in parallel threads and each call gets its own directory, so
-    // the prime never races a sibling
-    let remote = rut_native::HttpRemote::at(cache);
+/// dist/std-v23 plays the depot: the PINNED artifacts (the published
+/// std-v23 bytes the manifest rows name) prime a closed-world
+/// [`rut_native::MemDepot`] (the dep is data — the artifact bytes and
+/// their extracted tree; the sha derives at the put), so this gate
+/// cannot network by construction — no env, no set_var races.
+/// The walk over the primed depot is the same embedder shape
+/// src/main.rs spells, with the closed world swapped in.
+fn warm(base: &Path) -> rut_native::MemDepot {
     let manifest_text = std::fs::read_to_string(base.join("rut.jsonc")).expect("rut.jsonc");
     let manifest = rut_driver::bundle::parse_manifest(&manifest_text).expect("parse rut.jsonc");
-    let dist = base.join("../../dist/std");
-    for desc in manifest.deps.values() {
+    let dist = base.join("../../dist/std-v23");
+    let mut depot = rut_native::MemDepot::new();
+    for (spec, desc) in &manifest.deps {
         let Some(url) = desc.get("url") else { continue };
         let artifact = url.rsplit('/').next().unwrap_or_default();
         let bytes = std::fs::read(dist.join(artifact))
-            .unwrap_or_else(|e| panic!("the committed artifact is the cache — {artifact}: {e}"));
-        rut_native::DepRemote::write(&remote, url, &bytes).expect("prime the cache");
+            .unwrap_or_else(|e| panic!("the committed artifact is the depot — {artifact}: {e}"));
+        let tree = tree_of(url, &bytes);
+        depot
+            .put(spec, url, &bytes, &tree)
+            .expect("prime the depot");
     }
-    remote
+    depot
 }
 
-fn block_on<F: Future>(fut: F) -> F::Output {
-    let mut fut = std::pin::pin!(fut);
-    let mut cx = Context::from_waker(std::task::Waker::noop());
-    loop {
-        match fut.as_mut().poll(&mut cx) {
-            Poll::Ready(v) => return v,
-            Poll::Pending => std::thread::yield_now(),
-        }
+/// The staged tree a dep artifact rides: a source zip's entries via
+/// the driver's pure reader, a bundle's entries via the container
+/// parse — laid verbatim.
+fn tree_of(url: &str, bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
+    match rut_native::cache_ext(url) {
+        ".zip" => rut_driver::bundle::read_srczip(bytes).expect("unzip the source zip"),
+        _ => rut_driver::bundle::Bundle::parse(bytes)
+            .expect("parse the bundle")
+            .entries()
+            .to_vec(),
     }
 }
 
 fn load() -> rut_driver::Walk {
     let base = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let cache = rut_testkit::Scratch::new("00-todolist-cache");
-    let remote = warm(base, &cache);
-    block_on(rut_native::load_path_session_with(base, &remote)).expect("load the module dir")
+    let depot = warm(base);
+    let fs = rut_native::Disk::new();
+    let key = base.to_string_lossy().into_owned();
+    let lock = rut_driver::pack::read_lock(&fs, &key).expect("read rut.lock");
+    let mut world = rut_driver::pack::World::new(&depot);
+    let root =
+        rut_driver::pack::walk_dir(&mut world, &fs, &key, &lock).expect("load the module dir");
+    world.into_loaded(root)
 }
 
 fn vm() -> (rut_vm::interp::Vm, OpaqueRef) {

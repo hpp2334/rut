@@ -4,8 +4,8 @@
 //! THE MANIFEST (the native lane's truth): `rut/biz/` is the project
 //! root — the TWO-PACKAGE law's biz side — and every package it names
 //! (ui, and through ui pouch/nmapset/nmap_host) is walked by
-//! [`walk_dir`] with the primed OFFLINE REMOTE (`std_remote`;
-//! dist/std plays the wire — the PINNED source zips, so no gate
+//! [`walk_dir`] over the primed closed world (`std_depot`;
+//! dist/std-v23 plays the depot — the PINNED artifacts, so no gate
 //! networks). The four passes run FOR
 //! REAL. The manifest, not a Rust fn, is the pkg list. [`probe_dir`]
 //! walks a test probe the same way.
@@ -71,12 +71,12 @@ pub const WEB_D_RUT: &str = include_str!("../web/src/web.d.rut");
 // against the group's bytes at the mount; its BODIES still cross as
 // the embedder's registration (`rut_std::nmap::pkg()`, the offer
 // lane's install below).
-// the PINNED envelope (`dist/std`) — the same bytes the offline
+// the PINNED envelope (`dist/std-v23`) — the same bytes the offline
 // cache primes below, so the mirror's offers and the manifest lane's
 // walk ride ONE wire; the committed pins name the std-v23 bytes
 // (pack-std --check's mirror == envelope is the byte law).
-const POUCH_ZIP: &[u8] = include_bytes!("../../../dist/std/pouch.zip");
-const NMAPSET_ZIP: &[u8] = include_bytes!("../../../dist/std/nmapset.zip");
+const POUCH_ZIP: &[u8] = include_bytes!("../../../dist/std-v23/pouch.zip");
+const NMAPSET_ZIP: &[u8] = include_bytes!("../../../dist/std-v23/nmapset.zip");
 
 // the module trees, verbatim: root + every mounted child — the
 // mirror's whole job is an independent embedder spelling what the
@@ -265,25 +265,21 @@ pub fn mirror_run() -> Result<RutRun, String> {
     Ok(run.pkg(rut_std::nmap::pkg()))
 }
 
-/// dist/std plays the wire: the pinned source zips prime a
-/// cache-only cache (`DepRemote::write` is the stand-in for the GET —
-/// the ONCE-gated priming is the 03-plugin precedent), and every
-/// manifest-lane walk rides an `HttpRemote::at` over it — a miss NEVER
+/// dist/std-v23 plays the depot: the pinned artifacts prime a
+/// closed-world [`rut_native::MemDepot`] (the dep is data — the
+/// artifact bytes and their extracted tree; the sha derives at the
+/// put), and every manifest-lane walk rides it — a miss NEVER
 /// touches the network, so the gate cannot network by construction.
 /// The pin's bytes are the committed bytes (`pack-std --check` green);
-/// the CDN is only the human lane. The cache root lives in the tmp
-/// dir: a throwaway owned by the walk's `rut_testkit::Scratch` — it
-/// dies when the walk returns, with no project-dir write (the
-/// `.rut/cache` lane is retired; embedders name explicit roots) and no
-/// touch of the global store under `$RUT_HOME`.
+/// the CDN is only the human lane.
 #[cfg(not(target_arch = "wasm32"))]
-fn std_remote(cache: &std::path::Path) -> rut_native::HttpRemote {
+fn std_depot() -> rut_native::MemDepot {
     // every manifest this example loads with deps — the app's two
     // packages and the two probes that name the std closure
     // (harness/softfail are dep-free) — walked for url rows exactly
     // like the loader's own prefetch walks
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let dist = base.join("../../dist/std");
+    let dist = base.join("../../dist/std-v23");
     let mut urls = std::collections::BTreeSet::new();
     for rel in [
         "rut/biz/rut.jsonc",
@@ -303,47 +299,58 @@ fn std_remote(cache: &std::path::Path) -> rut_native::HttpRemote {
             }
         }
     }
-    let warmer = rut_native::HttpRemote::at(cache);
+    let mut depot = rut_native::MemDepot::new();
     for url in &urls {
         let artifact = url.rsplit('/').next().unwrap_or_default();
         let bytes = std::fs::read(dist.join(artifact))
-            .unwrap_or_else(|e| panic!("the committed artifact is the cache — {artifact}: {e}"));
-        rut_native::DepRemote::write(&warmer, url, &bytes).expect("prime the cache");
+            .unwrap_or_else(|e| panic!("the committed artifact is the depot — {artifact}: {e}"));
+        let tree = match rut_native::cache_ext(url) {
+            ".zip" => rut_driver::bundle::read_srczip(&bytes)
+                .unwrap_or_else(|e| panic!("unzip {artifact}: {e}")),
+            _ => rut_driver::bundle::Bundle::parse(&bytes)
+                .unwrap_or_else(|e| panic!("parse {artifact}: {e}"))
+                .entries()
+                .to_vec(),
+        };
+        // the spec is the manifest's own key for the url — the lock's
+        // `pkg` column names the same row (the dep key IS the first
+        // collector's spec; these fixtures name them alike)
+        let spec = artifact
+            .rsplit_once('.')
+            .map(|(stem, _)| stem.to_string())
+            .unwrap_or_else(|| artifact.to_string());
+        use rut_driver::Depot as _;
+        depot
+            .put(&spec, url, &bytes, &tree)
+            .expect("prime the depot");
     }
-    warmer
+    depot
 }
 
-/// The manifest lane's directory walk: [`rut_native::load_dir_with`]
-/// over `std_remote` — the same embedder shape the other examples
-/// spell, with the offline flavor swapped in. One noop-waker poll
-/// settles the READY futures: every url row is a primed cache hit, so
-/// nothing ever awaits the wire. After the walk, the embedder stamps
+/// The manifest lane's directory walk over the primed closed world —
+/// the same embedder shape the other examples spell, with the
+/// closed-world depot swapped in. Every url row is a primed depot hit,
+/// so nothing ever reaches the wire. After the walk, the embedder stamps
 /// the structural `web` row (`declare_web`) onto the walked
 /// consumers that name the surface (`WEB_CONSUMERS`) — their
 /// rut.jsonc text cannot carry it, and the embedder's registration is
 /// what puts `web` in these worlds.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn walk_dir(dir: &std::path::Path) -> Result<Walk, String> {
-    use std::future::Future as _;
-    let cache = rut_testkit::Scratch::new("05-todolist-web-cache");
-    let remote = std_remote(&cache);
-    let fut = rut_native::load_dir_with(dir, &remote);
-    let mut fut = std::pin::pin!(fut);
-    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-    loop {
-        match fut.as_mut().poll(&mut cx) {
-            std::task::Poll::Ready(v) => {
-                let mut loaded = v.map_err(|e| e.to_string())?;
-                for p in loaded.pkgs.iter_mut() {
-                    if WEB_CONSUMERS.contains(&p.spec.as_str()) {
-                        p.manifest = declare_web(p.manifest.clone());
-                    }
-                }
-                return Ok(loaded);
-            }
-            std::task::Poll::Pending => std::thread::yield_now(),
+    let depot = std_depot();
+    let fs = rut_native::Disk::new();
+    let key = dir.to_string_lossy().into_owned();
+    let lock = rut_driver::pack::read_lock(&fs, &key).map_err(|e| e.to_string())?;
+    let mut world = rut_driver::pack::World::new(&depot);
+    let root =
+        rut_driver::pack::walk_dir(&mut world, &fs, &key, &lock).map_err(|e| e.to_string())?;
+    let mut loaded = world.into_loaded(root);
+    for p in loaded.pkgs.iter_mut() {
+        if WEB_CONSUMERS.contains(&p.spec.as_str()) {
+            p.manifest = declare_web(p.manifest.clone());
         }
     }
+    Ok(loaded)
 }
 
 /// THE MANIFEST LANE — the rut/biz project root walked for real (the

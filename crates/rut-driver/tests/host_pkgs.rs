@@ -4,12 +4,14 @@
 //! `rut/ink_host/` and 03-plugin's `server/` load from disk, and a
 //! consumer compiles against them with no hand-written Rust surface.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use common::{empty, load_path};
 use rut_core::types::{TY_I32, TY_NIL, TY_OPAQUE, TY_STR};
 use rut_driver::lower_decl_module;
-use rut_native::load_path_session;
 use rut_vm::OpaqueRef;
 
 const INK_HOST_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/ink_host");
@@ -64,7 +66,8 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
 
 #[test]
 fn ink_host_loads_from_disk_with_its_name_scope() {
-    let loaded = load_path_session(std::path::Path::new(INK_HOST_DIR)).expect("rut/ink_host loads");
+    let loaded =
+        load_path(std::path::Path::new(INK_HOST_DIR), &empty()).expect("rut/ink_host loads");
     assert_eq!(loaded.root, "ink_host");
     let m = loaded.pkg("ink_host").expect("ink_host mounted");
     assert!(
@@ -85,7 +88,7 @@ fn ink_host_loads_from_disk_with_its_name_scope() {
 
 #[test]
 fn server_loads_from_disk() {
-    let loaded = load_path_session(std::path::Path::new(SERVER_DIR)).expect("server loads");
+    let loaded = load_path(std::path::Path::new(SERVER_DIR), &empty()).expect("server loads");
     assert_eq!(loaded.root, "server");
     let m = loaded.pkg("server").expect("server mounted");
     let rut_driver::MountedBody::Host { ref host_funcs, .. } = m.body else {
@@ -102,7 +105,7 @@ fn server_loads_from_disk() {
 
 #[test]
 fn a_consumer_compiles_against_a_loaded_host_pkg() {
-    let server = load_path_session(std::path::Path::new(SERVER_DIR)).unwrap();
+    let server = load_path(std::path::Path::new(SERVER_DIR), &empty()).unwrap();
     let compile_app = |src: &str| {
         server
             .pkgs
@@ -178,7 +181,7 @@ fn a_lib_surfaces_host_fns_are_refused_with_the_fix() {
             ("src/s.d.rut", "pub host fn ping(x: i32) -> i32;\n"),
         ],
     );
-    let err = load_path_session(&dir).unwrap_err().to_string();
+    let err = load_path(&dir, &empty()).unwrap_err().to_string();
     assert!(err.contains("s.d.rut"), "{err}");
     assert!(err.contains("`host fn ping`"), "{err}");
     assert!(err.contains("`type = \"host\"`"), "{err}");
@@ -195,7 +198,7 @@ fn a_lib_surfaces_host_fns_are_refused_with_the_fix() {
             ("src/s.d.rut", "this is not rut source at all <<<\n"),
         ],
     );
-    let loaded = load_path_session(&dir).unwrap();
+    let loaded = load_path(&dir, &empty()).unwrap();
     assert_eq!(loaded.root, "s");
     assert!(matches!(
         loaded.pkg("s").unwrap().body,
@@ -219,7 +222,7 @@ fn the_surface_only_dev_state_mounts_as_a_decl_unit() {
             ("src/s.d.rut", "/// documented surface, no body yet.\n"),
         ],
     );
-    let loaded = load_path_session(&dir).unwrap();
+    let loaded = load_path(&dir, &empty()).unwrap();
     assert_eq!(loaded.root, "s");
     let m = loaded.pkg("s").unwrap();
     assert!(
@@ -341,7 +344,7 @@ fn server_registry(emit_second: Option<rut_core::types::TypeId>) -> rut_vm::inte
 }
 
 fn server_expected() -> rut_vm::interp::ExpectedHostFns {
-    let loaded = load_path_session(std::path::Path::new(SERVER_DIR)).unwrap();
+    let loaded = load_path(std::path::Path::new(SERVER_DIR), &empty()).unwrap();
     rut_driver::declared_host_fns(&loaded.pkgs)
 }
 

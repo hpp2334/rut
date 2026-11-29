@@ -11,7 +11,7 @@ use std::path::Path;
 use rut_native::pack_dir;
 
 mod common;
-use common::dep_dir;
+use common::{dep_dir, empty};
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -566,7 +566,7 @@ fn compiled_bundle_matches_the_directory_with_a_generic_lib() {
          \x20   return p.fst * 2;\n\
          }\n",
     );
-    let dir_loaded = rut_native::load_dir(&app).expect("dir load");
+    let dir_loaded = common::load(&app, &empty()).expect("dir load");
     let from_dir = {
         let g = graph_of(
             dir_loaded

@@ -7,6 +7,9 @@
 //! data mounts through `RutRun::mount(..)`, the data door beside the
 //! classification.
 
+mod common;
+use common::empty;
+
 use std::path::Path;
 
 use rut_driver::Mounted;
@@ -68,7 +71,7 @@ fn bundle_parse_once_offers_many_across_runs() {
     let bytes = pack_dir(&dir).expect("pack the closure");
     let bundle = rut_driver::Bundle::parse(&bytes).expect("decode + verify once");
 
-    let dir_run = rut_native::load_dir(&dir)
+    let dir_run = common::load(&dir, &empty())
         .expect("walk the dir")
         .pkgs
         .iter()

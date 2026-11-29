@@ -152,6 +152,21 @@ impl EntryMeta {
         self.format_version
     }
 
+    /// The impl-side constructor with the sha AS GIVEN — the priming
+    /// door (the closed-world depot's fixtures prime the lock's own
+    /// spelling; [`EntryMeta::of`] derives). The vouching reads
+    /// compare THIS field, so a primed row vouches exactly what its
+    /// key names.
+    pub fn with_sha(name: &str, sha: &str, url: &str) -> EntryMeta {
+        EntryMeta {
+            name: name.to_string(),
+            url: url.to_string(),
+            sha256: sha.to_ascii_lowercase(),
+            format: format_of(url).to_string(),
+            format_version: STORE_META_FORMAT_VERSION,
+        }
+    }
+
     /// Render the meta: fixed field order (`name`/`url`/`sha256`/
     /// `format`/`format_version`), 2-space indent, trailing newline —
     /// byte-deterministic, the rut.lock renderer's law (the same
@@ -268,8 +283,11 @@ pub struct DepEntry {
 }
 
 impl DepEntry {
-    /// the impl-side constructor — the depot impls' yield
-    pub(crate) fn new(meta: EntryMeta, body: DepBody) -> DepEntry {
+    /// the impl-side constructor — every [`Depot`] impl (native's
+    /// `MemDepot` included) builds its `entry` yield through this
+    /// door; the fields stay private (a call site can never poke a
+    /// record it did not build).
+    pub fn new(meta: EntryMeta, body: DepBody) -> DepEntry {
         DepEntry { meta, body }
     }
 

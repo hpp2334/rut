@@ -298,9 +298,8 @@ impl RutRun {
     }
 
     /// Mount one walked pkg — the DATA door beside the [`Offer`]
-    /// classification: the dir/srczip walks' yield
-    /// ([`rut_native`](https://docs.rs/rut-native) `load_dir*`,
-    /// [`crate::run::Walk`]) and the hand mounts' builder shape
+    /// classification: the walks' yield (the pack flow's discovery
+    /// engine, [`crate::run::Walk`]) and the hand mounts' builder shape
     /// (`Mounted::source(..).manifest(..)`, `Mounted::host(..)`)
     /// enter the run here — byte carriers (a decoded archive, an
     /// assembled source member) offer through [`RutRun::pkg`]

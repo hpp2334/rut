@@ -11,6 +11,9 @@
 //! to the ROOT FILE's directory — the display law's form on the FS
 //! lane and the zip lane alike.
 
+mod common;
+use common::empty;
+
 use std::path::Path;
 
 use rut_driver::Walk;
@@ -156,7 +159,7 @@ fn records(walk: &Walk) -> Vec<(String, String)> {
 fn the_file_lane_mounts_a_child_beside_a_single_file_parent() {
     for dir_form in [false, true] {
         let root = proj(if dir_form { "file-dir" } else { "file" }, dir_form);
-        let walk = rut_native::load_dir(&root.join("proj")).expect("load the walk");
+        let walk = common::load(&root.join("proj"), &empty()).expect("load the walk");
         let recs = records(&walk);
         assert!(
             recs.contains(&("m/a/b".to_string(), record(dir_form).to_string())),
@@ -211,7 +214,7 @@ fn a_nested_roots_child_records_the_display_form_on_the_zip_lane() {
             &format!("src/app/{}", nested_record(dir_form)),
             "pub host fn tool_ping() -> bool;\n",
         );
-        let disk = rut_native::load_dir(&pkg).expect("the FS lane mounts the nested root");
+        let disk = common::load(&pkg, &empty()).expect("the FS lane mounts the nested root");
         let fs_record = disk.pkg("nested").expect("nested mounted").mods["tool"]
             .file
             .clone();
@@ -264,7 +267,7 @@ fn a_child_of_a_single_file_parent_mounts_on_every_lane() {
         let pkg = root.join("proj");
         // 1. the disk walk
         assert_eq!(
-            run(rut_native::load_dir(&pkg).expect("disk lane")),
+            run(common::load(&pkg, &empty()).expect("disk lane")),
             1,
             "disk, dir_form={dir_form}"
         );

@@ -36,9 +36,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 mod common;
-use common::{block_on, write_lock, Table};
-
-use rut_native::load_dir_with;
+use common::{load, write_lock, Table};
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -144,7 +142,7 @@ fn load_and_compile(
     std::fs::create_dir_all(app.join("src")).unwrap();
     std::fs::write(app.join("src/mod.rut"), src).unwrap();
     write_lock(&app, &table);
-    let loaded = block_on(load_dir_with(&app, &Table::from(table))).map_err(|e| e.to_string())?;
+    let loaded = load(&app, &Table::from(table).depot()).map_err(|e| e.to_string())?;
     let g = loaded
         .pkgs
         .iter()
@@ -357,7 +355,7 @@ fn load_compile_run(
     std::fs::create_dir_all(app.join("src")).unwrap();
     std::fs::write(app.join("src/mod.rut"), src).unwrap();
     write_lock(&app, &table);
-    let loaded = block_on(load_dir_with(&app, &Table::from(table))).map_err(|e| e.to_string())?;
+    let loaded = load(&app, &Table::from(table).depot()).map_err(|e| e.to_string())?;
     let g = loaded
         .pkgs
         .iter()
@@ -510,8 +508,7 @@ fn a_concrete_class_lib_serves_from_the_bundle() {
     )
     .unwrap();
     write_lock(&app, &table);
-    let session =
-        block_on(load_dir_with(&app, &Table::from(table))).expect("strbuild bundle loads");
+    let session = load(&app, &Table::from(table).depot()).expect("strbuild bundle loads");
     // the builder's host rows demand bodies — the embedder half
     // (calc offered beside; the core prelude auto-rides)
     let mut world = session.pkgs.clone();
