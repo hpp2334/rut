@@ -53,6 +53,7 @@ use std::collections::BTreeMap;
 
 use rut_ast::parser::Mode;
 
+use crate::compile::dump::ir_dump_of;
 use crate::graph::{compile_graph, GraphOutput};
 pub use crate::program::Bundle;
 pub use crate::session::{Mounted, MountedBody};
@@ -151,6 +152,19 @@ impl std::fmt::Debug for Compiled {
             .field("program", &self.graph.program.is_some())
             .field("hosts", &true)
             .finish()
+    }
+}
+
+impl Compiled {
+    /// The IR dump — the record's own door (callers reached into
+    /// `graph.program` themselves). Empty when the compile produced no
+    /// linked program (the diags say why).
+    pub fn ir_dump(&self) -> String {
+        self.graph
+            .program
+            .as_ref()
+            .map(|p| ir_dump_of(&p.funcs, &p.interner))
+            .unwrap_or_default()
     }
 }
 

@@ -706,10 +706,9 @@ fn version_gate_rejects_stale_artifacts() {
         VERSION, 28,
         "the ambient-vocabulary flip owns this VERSION bump"
     );
-    let out = rut_driver::compile_module(
-        "entry fn main() -> i64 { let a: [?i64] = [nil; 2]; a[0] = 1; let x = a[0]!; return x; }",
-        rut_ast::parser::Mode::Impl,
+    let out = compiled(
         "gate",
+        "entry fn main() -> i64 { let a: [?i64] = [nil; 2]; a[0] = 1; let x = a[0]!; return x; }",
     );
     assert!(
         out.diags.is_empty(),
@@ -720,7 +719,7 @@ fn version_gate_rejects_stale_artifacts() {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let bytes = out.binary.expect("encoded module");
+    let bytes = rut_core::binary::encode(out.program.as_ref().expect("encoded module"));
     assert!(decode(&bytes).is_ok(), "current artifacts decode");
 
     let mut stale = bytes.clone();

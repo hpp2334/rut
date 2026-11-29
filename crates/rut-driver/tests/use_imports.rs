@@ -38,6 +38,26 @@ fn dep_pkg() -> rut_driver::Mounted {
     p
 }
 
+/// One source pkg over the auto core — the chain's graph. Closure and
+/// shape refusals come back as one span-0 diagnostic.
+#[allow(dead_code)] // only the version-gate suite needs the bare lane
+fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
+    match rut_driver::RutRun::new()
+        .mount(rut_driver::Mounted::source(spec, src))
+        .entrypoint(spec)
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
+}
+
 /// `app` over [`dep_pkg`]: the root DECLARES its dep (the structural
 /// manifest); the chain's graph diags come back (a closure refusal as
 /// one span-0 diagnostic).
@@ -921,12 +941,9 @@ fn a_stale_artifact_refuses() {
     // LAW 4: the re-export wire bump refuses older artifacts with the
     // STANDARD version error — a v26 bundle (this bump's immediate
     // predecessor) never loads back; stale bytes re-pack at source.
-    let out = rut_driver::compile_module(
-        "entry fn main() -> i32 { return 0; }",
-        rut_ast::parser::Mode::Impl,
-        "gate",
-    );
-    let mut bytes = out.binary.expect("a clean compile encodes");
+    let out = compiled("gate", "entry fn main() -> i32 { return 0; }");
+    let mut bytes =
+        rut_core::binary::encode(out.program.as_ref().expect("a clean compile encodes"));
     // MAGIC (4 bytes) then the version u32
     bytes[4..8].copy_from_slice(&26u32.to_le_bytes());
     let err = match rut_core::binary::decode(&bytes) {

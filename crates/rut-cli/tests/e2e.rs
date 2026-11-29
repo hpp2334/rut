@@ -183,6 +183,19 @@ fn compile(src: &str, module: &str) -> rut_driver::Compiled {
         .expect("compile the case")
 }
 
+/// The bare world: one source pkg over the auto core — the
+/// single-module diags the old `compile_module` lane answered (the
+/// case world's helpers above mount the logger/case libs; these sites
+/// assert the bare lane, and their sources have no `use` heads, so the
+/// closure check passes).
+fn compile_bare(src: &str, module: &str) -> rut_driver::Compiled {
+    rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module(module, src, rut_ast::parser::Mode::Impl).build())
+        .build()
+        .compile()
+        .expect("a bare single-module world composes")
+}
+
 #[test]
 fn case1_hello_format() {
     let src = r#"
@@ -1851,8 +1864,8 @@ entry fn main() -> nil {
     // level — anything else leaves `as` unmatched, so `1 as str` is a
     // syntax error
     let bad = "entry fn main() -> nil { let x = 1 as str; }";
-    let out = rut_driver::compile_module(bad, rut_ast::parser::Mode::Impl, "main");
-    assert!(out.diags.iter().any(|d| d.msg.contains("expected")));
+    let out = compile_bare(bad, "main");
+    assert!(out.graph.diags.iter().any(|d| d.msg.contains("expected")));
 }
 
 #[test]
@@ -1862,50 +1875,53 @@ fn unsuffixed_int_literals_must_fit_i32() {
     // declare its width, even in a `u64` position, so a dropped or
     // doubled digit can't masquerade as a constant
     let ok = "entry fn main() -> nil { let x: u64 = 5; let y = 2147483647; }";
-    let out = rut_driver::compile_module(ok, rut_ast::parser::Mode::Impl, "main");
+    let out = compile_bare(ok, "main");
     assert!(
-        out.diags.is_empty(),
+        out.graph.diags.is_empty(),
         "diags: {:?}",
-        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
 
     let in_u64_ctx = "entry fn main() -> nil { let x: u64 = 13503953896175478587; }";
-    let out = rut_driver::compile_module(in_u64_ctx, rut_ast::parser::Mode::Impl, "main");
+    let out = compile_bare(in_u64_ctx, "main");
     assert!(out
+        .graph
         .diags
         .iter()
         .any(|d| d.msg.contains("exceeds the `i32` default") && d.msg.contains("u64")));
 
     let no_ctx = "entry fn main() -> nil { let x = 99999999999; }";
-    let out = rut_driver::compile_module(no_ctx, rut_ast::parser::Mode::Impl, "main");
+    let out = compile_bare(no_ctx, "main");
     assert!(out
+        .graph
         .diags
         .iter()
         .any(|d| d.msg.contains("exceeds the `i32` default")));
 
     let fixed = "entry fn main() -> nil { let x: u64 = 13503953896175478587u64; }";
-    let out = rut_driver::compile_module(fixed, rut_ast::parser::Mode::Impl, "main");
+    let out = compile_bare(fixed, "main");
     assert!(
-        out.diags.is_empty(),
+        out.graph.diags.is_empty(),
         "diags: {:?}",
-        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
 
     // floats: magnitude is the trigger, precision is not
     let float_ok = "entry fn main() -> nil { let x: f64 = 0.1; }";
-    let out = rut_driver::compile_module(float_ok, rut_ast::parser::Mode::Impl, "main");
-    assert!(out.diags.is_empty());
+    let out = compile_bare(float_ok, "main");
+    assert!(out.graph.diags.is_empty());
 
     let float_bad = "entry fn main() -> nil { let x: f64 = 1.0e300; }";
-    let out = rut_driver::compile_module(float_bad, rut_ast::parser::Mode::Impl, "main");
+    let out = compile_bare(float_bad, "main");
     assert!(out
+        .graph
         .diags
         .iter()
         .any(|d| d.msg.contains("exceeds the `f32` default")));
 
     let float_fixed = "entry fn main() -> nil { let x: f64 = 1.0e300f64; }";
-    let out = rut_driver::compile_module(float_fixed, rut_ast::parser::Mode::Impl, "main");
-    assert!(out.diags.is_empty());
+    let out = compile_bare(float_fixed, "main");
+    assert!(out.graph.diags.is_empty());
 }
 
 #[test]
@@ -2068,11 +2084,11 @@ entry fn main() -> nil {
     let x = NAN;
 }
 "#;
-    let out = rut_driver::compile_module(without, rut_ast::parser::Mode::Impl, "main");
+    let out = compile_bare(without, "main");
     assert!(
-        out.diags.iter().any(|d| d.msg.contains("NAN")),
+        out.graph.diags.iter().any(|d| d.msg.contains("NAN")),
         "the bare name must be diagnosed: {:?}",
-        out.diags
+        out.graph.diags
     );
 }
 
@@ -2837,8 +2853,23 @@ entry fn f(s: str) -> (bytes, str) {
 #[test]
 fn dbg_digest_diags() {
     let src = std::fs::read_to_string("../../examples/02-digest/src/mod.rut").unwrap();
-    let out = rut_driver::compile_module(&src, rut_ast::parser::Mode::Impl, "digests");
-    for d in &out.diags {
+    // the bare world refuses this source's `use` heads at the closure
+    // check — the old envelope folded that refusal into one span-0
+    // diagnostic, and this debug lane prints whatever comes back
+    let out = match rut_driver::Session::builder()
+        .bundle(
+            rut_driver::BundleBuilder::module("digests", &src, rut_ast::parser::Mode::Impl).build(),
+        )
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph.diags,
+        Err(e) => vec![rut_lexer::diag::Diag::new(
+            rut_lexer::span::Span::new(0, 0),
+            e.msg,
+        )],
+    };
+    for d in &out {
         let line = src[..d.span.lo as usize]
             .bytes()
             .filter(|&b| b == b'\n')
@@ -3010,12 +3041,9 @@ fn retired_unit_name_is_an_ordinary_unknown_type() {
     // the removed `unit` name is an ordinary identifier now: the type
     // position falls to the plain unknown-type diagnostic (the book's
     // migration table — stdlib.md — carries the `nil` mapping)
-    let out = rut_driver::compile_module(
-        "entry fn main() -> unit { }",
-        rut_ast::parser::Mode::Impl,
-        "main",
-    );
+    let out = compile_bare("entry fn main() -> unit { }", "main");
     assert!(out
+        .graph
         .diags
         .iter()
         .any(|d| d.msg.contains("unknown type `unit`")));

@@ -193,9 +193,9 @@ struct A { n: i32 = 0; }
 impl A { [disposal] fn release(self, cx: DisposalContext) { } }
 entry fn main() -> i32 { let a = A { n: 9 }; return 0; }
 "#;
-    let out = rut_driver::compile_module(src, rut_ast::parser::Mode::Impl, "app_main");
+    let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
-    let bytes = out.binary.expect("encoded module");
+    let bytes = rut_core::binary::encode(out.program.as_ref().expect("encoded module"));
     let prog = rut_core::binary::decode(&bytes).expect("decode");
     // exactly one disposal row: the `dispose` func id for A — not a boot
     // type, not a fn-less shell
@@ -235,7 +235,7 @@ impl A { [disposal] fn release(self, cx: DisposalContext) { } }
 entry fn main() -> i32 { let a = A { n: 9 }; return a.n; }
 "#;
     // no use at all: the cx-type miss names the fix
-    let out = rut_driver::compile_module(body, rut_ast::parser::Mode::Impl, "app_main");
+    let out = compiled("app_main", body);
     assert!(
         out.diags
             .iter()
@@ -243,13 +243,13 @@ entry fn main() -> i32 { let a = A { n: 9 }; return a.n; }
         "the cx-type miss names the fix: {:?}",
         out.diags
     );
-    assert!(out.binary.is_none(), "the bare source must not compile");
+    assert!(out.program.is_none(), "the bare source must not compile");
 
     // the removed `impl Disposal for Q` spelling dies at the parser
     // (the `for` branch is deleted from the impl grammar — disposal is
     // the `[disposal]` marker on the type's own inherent impl)
     let gone = "use core::{ DisposalContext };\nclass Q { }\nimpl Disposal for Q { fn dispose(self, cx: DisposalContext) { } }\nentry fn main() -> i32 { return 0; }\n".to_string();
-    let out = rut_driver::compile_module(&gone, rut_ast::parser::Mode::Impl, "app_main");
+    let out = compiled("app_main", &gone);
     assert!(
         out.diags
             .iter()
@@ -259,9 +259,9 @@ entry fn main() -> i32 { let a = A { n: 9 }; return a.n; }
     );
 
     let with = format!("use core::{{ DisposalContext }};\n{body}");
-    let out = rut_driver::compile_module(&with, rut_ast::parser::Mode::Impl, "app_main");
+    let out = compiled("app_main", &with);
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
-    let bytes = out.binary.expect("encoded module");
+    let bytes = rut_core::binary::encode(out.program.as_ref().expect("encoded module"));
     let prog = rut_core::link::flatten(rut_core::binary::decode(&bytes).expect("decode"));
     rut_vm::verify::verify(&prog).expect("verify");
     let limits = rut_vm::interp::Limits {

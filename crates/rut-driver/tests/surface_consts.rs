@@ -36,6 +36,31 @@ fn host_pkg(surface: &str) -> Mounted {
         .named("host_pkg")
 }
 
+/// One source pkg over the auto core — the chain's graph. Closure and
+/// shape refusals come back as one span-0 diagnostic.
+fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
+    graph_of(
+        rut_driver::RutRun::new()
+            .mount(rut_driver::Mounted::source(spec, src))
+            .entrypoint(spec)
+            .compile(),
+    )
+}
+
+#[allow(dead_code)] // one suite in this file needs the bare lane
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
+    match c {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
+}
+
 /// app + host as one offered world, compiled with a clean graph
 fn compile_world(host: Mounted, app_src: &str) -> rut_driver::Compiled {
     let world = vec![
@@ -241,14 +266,17 @@ fn inf_literals_in_impl_code_compile_and_run() {
         "    return 0;\n",
         "}\n",
     );
-    let out = rut_driver::compile_module(src, rut_driver::Mode::Impl, "main");
+    let out = compiled("main", src);
     assert!(
         out.diags.is_empty(),
         "{:?}",
         out.diags.iter().map(|d| d.msg.clone()).collect::<Vec<_>>()
     );
     let flat = rut_core::link::flatten(
-        rut_core::binary::decode(&out.binary.expect("linked")).expect("decode"),
+        rut_core::binary::decode(&rut_core::binary::encode(
+            out.program.as_ref().expect("linked"),
+        ))
+        .expect("decode"),
     );
     rut_vm::verify::verify(&flat).expect("verify");
     let mut vm = rut_vm::interp::Vm::builder()

@@ -104,13 +104,12 @@ fn uses_and_links_a_function() {
 
 #[test]
 fn uses_of_an_unmounted_module_error() {
-    // `compile_module` mounts core and the optional packages, but
+    // the run chain mounts core and the optional packages, but
     // resolution is exact: a name nothing answers to is a load error,
     // never a silent binding
-    let out = rut_driver::compile_module(
-        "use math::{add};\nentry fn main() -> i32 { return add(1, 2); }\n",
-        Mode::Impl,
+    let out = compiled(
         "app",
+        "use math::{add};\nentry fn main() -> i32 { return add(1, 2); }\n",
     );
     assert!(
         out.diags
