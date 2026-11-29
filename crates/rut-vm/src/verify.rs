@@ -649,6 +649,10 @@ fn regs_of(op: &Op, f: &FuncCode) -> Vec<u16> {
             push(*recv);
             push(*dst);
         }
+        Op::DecodeUtf8 { dst, src, .. } => {
+            push(*dst);
+            push(*src);
+        }
         Op::SetF { obj, val, .. } => {
             push(*obj);
             push(*val);
@@ -728,7 +732,8 @@ fn tys_of(op: &Op) -> Vec<u32> {
         | Op::MakeRecord { ty, .. }
         | Op::MakeOpt { ty, .. }
         | Op::WeakNew { ty, .. }
-        | Op::WeakUpgrade { ty, .. } => vec![*ty],
+        | Op::WeakUpgrade { ty, .. }
+        | Op::DecodeUtf8 { ty, .. } => vec![*ty],
         _ => Vec::new(),
     }
 }

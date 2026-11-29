@@ -1,9 +1,16 @@
 //! `string_encode` / `bytes_decode` lowered as a composition of
-//! LIR ops — there is no VM native for either. `str` is a `CellData::Str`
+//! LIR ops — no VM native for the walkers. `str` is a `CellData::Str`
 //! (a Rust `String`, UTF-8); `bytes` is a `u8` array. Both routines are
 //! loops over `StrCodeAt` (encode) / `ArrGet` (decode) with the UTF-8 bit
 //! arithmetic emitted inline — the codepoint rides a plain u32 register
 //! end-to-end (the char exorcism: no char intermediates, no Conv pairs).
+//!
+//! The codec family rides this module: `encode_utf8` (the free-fn form,
+//! the gated codec fns in `lir/call/mod.rs`) reuses `emit_string_encode`
+//! verbatim — one walker, two names until the `str.encode` member
+//! retires — while the strict `decode_utf8` and the lossy
+//! `decode_utf8_lossy` answer through VM machinery (`Op::DecodeUtf8` /
+//! `Nat::DecodeUtf8Lossy`) instead of an inline walker.
 //!
 //! `bytes_decode` is lossy like `String::from_utf8_lossy`: an invalid lead
 //! byte or a missing/invalid continuation byte yields U+FFFD and advances

@@ -162,6 +162,14 @@ pub enum Nat {
     /// second], dst = the fresh buffer. Appended LAST — nat tags are
     /// positional (`as u8` is the wire encoding; v19's shift law).
     BytesConcat,
+    /// `decode_utf8_lossy(b) -> str` — the lossy decode: invalid bytes
+    /// yield U+FFFD, one replacement per maximal invalid subsequence
+    /// (`String::from_utf8_lossy`'s law). recv = the bytes,
+    /// no args, dst = the fresh str. Appended LAST — nat tags are
+    /// positional (`as u8` is the wire encoding; v19's shift law).
+    /// (The strict decode rides `Op::DecodeUtf8` — it needs the error
+    /// channel, and an op carries its type.)
+    DecodeUtf8Lossy,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -534,6 +542,16 @@ pub enum Op {
     WeakUpgrade {
         recv: Reg,
         dst: Reg,
+        ty: TypeId,
+    },
+    /// `decode_utf8(b) -> (?str, ?str)` — the STRICT decode with an
+    /// error channel: success is `(Some str, nil)`, failure is
+    /// `(nil, "invalid UTF-8 at octet {i}")` — exactly one leg non-nil.
+    /// `ty` is the tuple's own id (the MakeOpt law: the op carries its
+    /// type — the natives' CallNat form cannot).
+    DecodeUtf8 {
+        dst: Reg,
+        src: Reg,
         ty: TypeId,
     },
 

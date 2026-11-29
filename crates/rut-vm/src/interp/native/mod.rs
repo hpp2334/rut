@@ -36,6 +36,7 @@ impl Vm {
             Nat::ArrSlice => self.nat_arr_slice(recv, args, dst),
             Nat::BytesClone => self.nat_bytes_clone(recv, dst),
             Nat::BytesConcat => self.nat_bytes_concat(recv, args, dst),
+            Nat::DecodeUtf8Lossy => self.nat_decode_utf8_lossy(recv, dst),
             Nat::CaptureTrace => self.nat_capture_trace(dst),
             Nat::TraceLen => self.nat_trace_len(recv, dst),
             Nat::TraceName => self.nat_trace_name(recv, args, dst),

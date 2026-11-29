@@ -370,14 +370,30 @@ pub struct Surface {
     pub native_impls: Vec<(crate::types::TypeId, IdentId, crate::ops::Intrinsic)>,
 }
 
-/// The core prelude function names, in surface order —
-/// well-known symbols, so the ids are meaningful in every interner.
-/// (Exactly three: `panic`, `string_join`, `capture_stacktrace` —
-/// `downcast` rides the `opaque` primitive's `downcast<T>` member and
-/// the `opaque::downcast<T>` static, and `assert` is plain rut code
-/// over `panic` — a bare `assert` spelling is an ordinary unknown
-/// name.)
-pub const CORE_FNS: &[IdentId] = &[sym::PANIC, sym::STRING_JOIN, sym::CAPTURE_STACKTRACE];
+/// The core prelude function rows, in surface order — well-known
+/// symbols, so the ids are meaningful in every interner. Each row
+/// carries its ambient bit: `true` — `prelude builtin` (binds in every
+/// unit, no `use`); `false` — `pub builtin` (the import-gated
+/// spelling, resolved through `use core::{ .. }`; the name's miss is
+/// `pub_core_map`'s use-hint). (The ambient rows: `panic`,
+/// `string_join`, `capture_stacktrace` — `downcast` rides the `opaque`
+/// primitive's `downcast<T>` member and the `opaque::downcast<T>`
+/// static, and `assert` is plain rut code over `panic` — a bare
+/// `assert` spelling is an ordinary unknown name.)
+pub const CORE_FNS: &[(IdentId, bool)] = &[
+    (sym::PANIC, true),
+    (sym::STRING_JOIN, true),
+    (sym::CAPTURE_STACKTRACE, true),
+    // the codec family: the str↔bytes conversions as free fns — the
+    // `str.encode`/`bytes.decode` members' named, import-gated
+    // replacements (the ambient-vocabulary law: `prelude` is
+    // vocabulary, gated `pub` is action). Gated from birth: they bind
+    // only where a file's `use core::{ .. }` spelled them, and no
+    // existing call site spells them yet.
+    (sym::ENCODE_UTF8, false),
+    (sym::DECODE_UTF8, false),
+    (sym::DECODE_UTF8_LOSSY, false),
+];
 
 impl Surface {
     /// The core prelude surface: the builtin containers,
@@ -428,7 +444,7 @@ impl Surface {
                 (sym::FUTURE, NativeTy::Future, false),
                 (sym::RUN_CONTEXT, NativeTy::RunContext, false),
             ],
-            native_fns: CORE_FNS.iter().map(|&n| (n, true)).collect(),
+            native_fns: CORE_FNS.to_vec(),
             // core's one const: `use core::{NAN}` — the unwritable float
             // (f64 bits materialized with `ConstRaw`)
             consts: vec![SurfaceConst {
@@ -458,7 +474,7 @@ pub fn core_native_type(name: IdentId) -> Option<NativeTy> {
 
 /// Is `name` one of the core prelude functions?
 pub fn is_core_fn(name: IdentId) -> bool {
-    CORE_FNS.contains(&name)
+    CORE_FNS.iter().any(|&(n, _)| n == name)
 }
 
 /// Is `name` any core prelude name (type or function)?
@@ -2520,6 +2536,12 @@ fn encode_op(e: &mut Enc, op: &Op) {
             e.u16(*dst);
             e.u32(*ty);
         }
+        Op::DecodeUtf8 { dst, src, ty } => {
+            e.u8(94);
+            e.u16(*dst);
+            e.u16(*src);
+            e.u32(*ty);
+        }
         Op::ArrNew { dst, ty, len, repr } => {
             e.u8(25);
             e.u16(*dst);
@@ -2853,6 +2875,11 @@ fn decode_op(d: &mut Dec) -> Result<Op, String> {
             dst: d.u16()?,
             ty: d.u32()?,
         },
+        94 => Op::DecodeUtf8 {
+            dst: d.u16()?,
+            src: d.u16()?,
+            ty: d.u32()?,
+        },
         49 => Op::MakeRecord {
             dst: d.u16()?,
             ty: d.u32()?,
@@ -3101,6 +3128,7 @@ fn nat(b: u8) -> Result<Nat, String> {
         15 => Nat::StrStartsWith,
         16 => Nat::StrFromCode,
         17 => Nat::BytesConcat,
+        18 => Nat::DecodeUtf8Lossy,
         _ => return Err("bad nat tag".into()),
     })
 }

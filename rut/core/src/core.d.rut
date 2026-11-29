@@ -20,8 +20,9 @@
 // strict spellings. `prelude builtin` binds AMBIENT: in scope in every
 // compilation unit, no `use` needed. `pub builtin` is the import-gated
 // form: it resolves only through `use core::{ .. }` (today the gated
-// rows are the weak reference `Weak<T>` and the disposal pair — every
-// other name here is ambient). (Pkg mounting by `use`
+// rows are the weak reference `Weak<T>`, the disposal pair, the closed
+// async pair, and the codec fns — every other name here is ambient).
+// (Pkg mounting by `use`
 // — ink/pouch/calc — is a different mechanism and unaffected.) The
 // compiler's copy of this surface is `rut_core::binary::Surface::core`;
 // a driver test asserts the two stay in lockstep. Type-calls spelled
@@ -42,6 +43,28 @@ prelude builtin fn panic(msg: str) -> nil;
 // pub type-method  str::from_code(n: u32) -> str
 
 prelude builtin fn string_join(parts: [str]) -> str;  // join in one pass
+
+// the codec family — the str↔bytes conversions as free fns, the
+// `str.encode`/`bytes.decode` members' named, import-gated
+// replacements (the ambient-vocabulary law: `prelude` is VOCABULARY —
+// the names the language's own grammar needs to mean something;
+// anything a program CALLS for a conversion is action and resolves
+// through `use core::{ .. }`). `pub builtin` from birth: nothing binds
+// them ambient, and no existing call site changes until the members
+// retire (phase 2 flips the rest of the surface).
+//
+// `encode_utf8(s)` — the UTF-8 octets (the inline two-pass walker's
+// output; the octet count is `s.len()`'s encoded length).
+// `decode_utf8(b)` — STRICT decode with an error channel: success is
+// `(str, nil)`, failure `(nil, "invalid UTF-8 at octet {i}")` where i
+// is the 0-based index of the first offending octet. Exactly one leg
+// is non-nil — never both, never neither.
+// `decode_utf8_lossy(b)` — the lossy decode: invalid bytes yield
+// U+FFFD, one replacement per maximal invalid subsequence (the old
+// `bytes.decode` behavior under an explicit name).
+pub builtin fn encode_utf8(s: str) -> bytes;
+pub builtin fn decode_utf8(b: bytes) -> (?str, ?str);
+pub builtin fn decode_utf8_lossy(b: bytes) -> str;
 
 // err-channel phase 2 — the opt-in stack snapshot:
 // `capture_stacktrace()` walks the VM's frame chain and stores RAW

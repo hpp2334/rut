@@ -1070,6 +1070,11 @@ fn remap_op(
             dst: *dst,
             ty: sub.run(*ty),
         },
+        Op::DecodeUtf8 { dst, src, ty } => Op::DecodeUtf8 {
+            dst: *dst,
+            src: *src,
+            ty: sub.run(*ty),
+        },
         Op::ArrNew { dst, ty, len, repr } => Op::ArrNew {
             dst: *dst,
             ty: sub.run(*ty),

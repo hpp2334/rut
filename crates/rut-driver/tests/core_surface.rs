@@ -430,9 +430,13 @@ fn own_strbuf_named_type_still_resolves() {
 /// `Surface::core()` row (checked set-wise by the lockstep above); this
 /// pin fixes the phase's intent — the gated native types are `Weak`,
 /// `DisposalContext`, and the closed async pair (`Future`/`RunContext`),
-/// every fn row stays ambient (`prelude builtin`), and the interface
-/// table is EMPTY (the prelude crosses no library interface). A future
-/// row flips only with a deliberate test update.
+/// the gated fns are the codec family (`encode_utf8`/`decode_utf8`/
+/// `decode_utf8_lossy` — the str↔bytes conversions as free fns, the
+/// ambient-vocabulary law: a conversion a program CALLS resolves
+/// through `use core::{ .. }`), every other fn row stays ambient
+/// (`prelude builtin`), and the interface table is EMPTY (the prelude
+/// crosses no library interface). A future row flips only with a
+/// deliberate test update.
 #[test]
 fn engine_trait_rows_are_import_gated_everything_else_ambient() {
     let surface = rut_core::binary::Surface::core();
@@ -453,9 +457,14 @@ fn engine_trait_rows_are_import_gated_everything_else_ambient() {
         "the prelude crosses no interfaces (the row kind is a library concern)"
     );
     for (name, ambient) in &surface.native_fns {
-        assert!(
-            *ambient,
-            "native fn `{}` stays ambient",
+        let gated = matches!(
+            surface.names.name(*name),
+            "encode_utf8" | "decode_utf8" | "decode_utf8_lossy"
+        );
+        assert_eq!(
+            !*ambient,
+            gated,
+            "native fn `{}`: ambient bit",
             surface.names.name(*name)
         );
     }

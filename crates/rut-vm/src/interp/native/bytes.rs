@@ -58,4 +58,26 @@ impl Vm {
         self.store_result(dst, c)?;
         Ok(())
     }
+
+    /// `decode_utf8_lossy(b) -> str` — the lossy decode: invalid octets
+    /// yield U+FFFD (the old `bytes.decode` member's behavior under the
+    /// explicit, import-gated name; the strict decode rides
+    /// `Op::DecodeUtf8`, which needs the error channel a nat cannot
+    /// carry). recv = the bytes, no args.
+    pub(in crate::interp) fn nat_decode_utf8_lossy(
+        &mut self,
+        recv: Option<Reg>,
+        dst: Option<Reg>,
+    ) -> Result<(), Trap> {
+        let cell = cell_of(self.reg(recv.unwrap()));
+        if !is_bytes_cell(cell) {
+            return Err(Trap::new(TrapKind::Invalid, "decode on non-bytes"));
+        }
+        let src = cell.bytes_copy();
+        let c = self
+            .heap
+            .alloc_str(String::from_utf8_lossy(&src).into_owned())?;
+        self.store_result(dst, c)?;
+        Ok(())
+    }
 }

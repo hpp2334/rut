@@ -474,6 +474,99 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 return Ok(TY_STR);
             }
+            sym::ENCODE_UTF8 if core_fn => {
+                // `encode_utf8(s) -> bytes`: the UTF-8 octets. The
+                // lowering is the EXISTING inline two-pass walker (the
+                // one `str.encode` rides) — the free fn is the same
+                // machinery under the gated name.
+                if args.len() != 1 {
+                    self.ctx.err(sp, "encode_utf8(s) takes one `str`");
+                    return Err(());
+                }
+                let t = self.compile_expr(args[0], Some(TY_STR))?;
+                if t != TY_STR {
+                    self.ctx.err(
+                        sp,
+                        format!(
+                            "encode_utf8 expects a `str` — found `{}`",
+                            self.ctx.type_name(t)
+                        ),
+                    );
+                    return Err(());
+                }
+                let src = self.last_reg;
+                let dst = self.emit_string_encode(src, sp.lo);
+                self.last_reg = dst;
+                return Ok(TY_BYTES);
+            }
+            sym::DECODE_UTF8 if core_fn => {
+                // `decode_utf8(b) -> (?str, ?str)`: the STRICT decode —
+                // `(str, nil)` on success, `(nil, "invalid UTF-8 at
+                // octet {i}")` on failure, exactly one leg non-nil. The
+                // op is a native at heart but carries its type (the
+                // MakeOpt law): the tuple row travels in the op, so the
+                // runtime can mint the record and its opt legs without
+                // a CallNat indirection.
+                if args.len() != 1 {
+                    self.ctx.err(sp, "decode_utf8(b) takes one `bytes`");
+                    return Err(());
+                }
+                let t = self.compile_expr(args[0], Some(TY_BYTES))?;
+                if t != TY_BYTES {
+                    self.ctx.err(
+                        sp,
+                        format!(
+                            "decode_utf8 expects `bytes` — found `{}`",
+                            self.ctx.type_name(t)
+                        ),
+                    );
+                    return Err(());
+                }
+                let src = self.last_reg;
+                let os = self.ctx.mk_opt(TY_STR);
+                let tty = self.ctx.mk_tuple(vec![os, os]);
+                let dst = self.new_reg(tty);
+                self.emit(Op::DecodeUtf8 { dst, src, ty: tty }, sp.lo);
+                self.last_reg = dst;
+                return Ok(tty);
+            }
+            sym::DECODE_UTF8_LOSSY if core_fn => {
+                // `decode_utf8_lossy(b) -> str`: the lossy decode —
+                // invalid octets yield U+FFFD. A plain native (no type
+                // to carry: the answer is a `str`), so CallNat with the
+                // bytes in `recv`, no args.
+                if args.len() != 1 {
+                    self.ctx.err(sp, "decode_utf8_lossy(b) takes one `bytes`");
+                    return Err(());
+                }
+                let t = self.compile_expr(args[0], Some(TY_BYTES))?;
+                if t != TY_BYTES {
+                    self.ctx.err(
+                        sp,
+                        format!(
+                            "decode_utf8_lossy expects `bytes` — found `{}`",
+                            self.ctx.type_name(t)
+                        ),
+                    );
+                    return Err(());
+                }
+                let src = self.last_reg;
+                let dst = self.new_reg(TY_STR);
+                {
+                    let (argv_off, argc) = self.pool_args(&[]);
+                    self.emit(
+                        Op::CallNat {
+                            nat: Nat::DecodeUtf8Lossy,
+                            recv: src,
+                            argv_off,
+                            argc,
+                            dst,
+                        },
+                        sp.lo,
+                    );
+                }
+                return Ok(TY_STR);
+            }
             sym::TYPE_ID => {
                 // compile-time constant —never executed
                 if generics.len() != 1 || !args.is_empty() {
