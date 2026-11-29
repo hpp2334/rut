@@ -1714,6 +1714,139 @@ fn the_end_of_buffer_extension_never_leaks_a_closed_block() {
     );
 }
 
+// ---- the mid-typing edge: the trailing dot at end-of-line, the
+//      follower statement below (the member law, phase 2) ----
+
+/// the mid-typing edge's head — a `Response` face with a field and
+/// two impl methods for the member tier to enumerate
+const RESP_HEAD: &str = "\
+class Response {
+    n: i32;
+}
+impl Response {
+    pub fn status(self) -> i32 { return 200; }
+    pub fn ok(self) -> bool { return true; }
+}
+";
+
+#[test]
+fn member_completion_survives_the_next_statement() {
+    // THE regression: the dot keystroke lands at END-OF-LINE with the
+    // follower statement below. The old grammar ate the follower's
+    // head token as the member name — the member span moved BELOW the
+    // cursor, `member_pos` refused, and the one broken query in a
+    // mounted world answered empty. The member law now materializes
+    // the rung (`member: None`), the follower parses whole, and the
+    // full member list answers at the cursor.
+    let mut s = S::boot();
+    let uri = "file:///t/main.rut";
+
+    // the verbatim user shape: a reserved-led follower (`const`) —
+    // the shape that used to steal `const` into the tree
+    let src = format!(
+        "{RESP_HEAD}fn go() -> nil {{\n    const resp: Response = Response {{ n: 1 }};\n\n    const x = resp.\n    const s = resp.status();\n}}\n"
+    );
+    let a = s.analyze(uri, &src);
+    let msgs: Vec<&str> = a["diags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        msgs.len(),
+        2,
+        "the member law + the honest `;` gap — the swallow's noise stays gone: {msgs:?}"
+    );
+    assert!(
+        msgs[0].contains("expected a member name"),
+        "the member law's diag rides the envelope: {msgs:?}"
+    );
+    assert!(
+        msgs[1].contains("expected `;`"),
+        "the honest `;` gap of the statement being typed: {msgs:?}"
+    );
+    let items = s.complete_at(uri, &src, "const x = resp.", 1);
+    let ls = labels(&items);
+    assert!(
+        ls.contains(&"status"),
+        "the member list answers at the mid-typing dot: {ls:?}"
+    );
+    assert!(
+        ls.contains(&"ok"),
+        "the full surface answers, not a filtered guess: {ls:?}"
+    );
+    assert!(!ls.contains(&"fn"), "no keyword dump after a dot: {ls:?}");
+
+    // the ident-led follower (`log.info(..);`) — the shape that used
+    // to swallow into a CLEAN parse (`resp.log.info(..)`): zero
+    // diagnostics, the member span on the next line, an empty answer.
+    // The guard now refuses the later-line member; the list answers
+    // and the law's diag names the line, at the dot.
+    let src = format!(
+        "{RESP_HEAD}fn go() -> nil {{\n    const resp: Response = Response {{ n: 1 }};\n\n    const x = resp.\n    log.info(\"hi\");\n}}\n"
+    );
+    let a = s.analyze(uri, &src);
+    let msgs: Vec<&str> = a["diags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        msgs.len(),
+        2,
+        "the member law + the honest `;` gap — the clean swallow's zero-diag lie stays gone: {msgs:?}"
+    );
+    assert!(
+        msgs[0].contains("a member name must stay on its '.''s line"),
+        "the line law's diag rides the envelope: {msgs:?}"
+    );
+    assert!(
+        msgs[1].contains("expected `;`"),
+        "the honest `;` gap of the statement being typed: {msgs:?}"
+    );
+    let items = s.complete_at(uri, &src, "const x = resp.", 1);
+    let ls = labels(&items);
+    assert!(
+        ls.contains(&"status") && ls.contains(&"ok"),
+        "the list answers over the ident-led follower: {ls:?}"
+    );
+
+    // the typed-member control: a SAME-LINE member never over-refuses
+    // — the `s` prefix filters the surface to exactly `status`
+    let src = format!(
+        "{RESP_HEAD}fn go() -> nil {{\n    const resp: Response = Response {{ n: 1 }};\n    const x = resp.s\n}}\n"
+    );
+    let items = s.complete_at(uri, &src, "const x = resp.s", 1);
+    let ls = labels(&items);
+    assert!(
+        ls.contains(&"status"),
+        "the same-line member completes through the guard: {ls:?}"
+    );
+    assert!(!ls.contains(&"ok"), "the `s` prefix filters: {ls:?}");
+    assert!(!ls.contains(&"n"), "the `s` prefix filters: {ls:?}");
+
+    // THE KEYSTROKE pin: the doc stored as `const x = resp;`, the
+    // complete door carrying the dot-inserted `const x = resp.;` —
+    // the incremental sync (`Edit::between` → `Doc::edit`) the
+    // editor's dot keystroke actually rides; the analyze-and-complete-
+    // same-text shape never exercises it. The `;` after the dot
+    // refuses the member door → the rung → the full list.
+    let done = format!(
+        "{RESP_HEAD}fn go() -> nil {{\n    const resp: Response = Response {{ n: 1 }};\n    const x = resp;\n}}\n"
+    );
+    s.analyze(uri, &done);
+    let typed = done.replace("const x = resp;", "const x = resp.;");
+    let (l, c) = pos_after(&typed, "const x = resp.", 1);
+    let items = s.complete_pos(uri, &typed, l, c);
+    let ls = labels(&items);
+    assert!(
+        ls.contains(&"status") && ls.contains(&"ok"),
+        "the dot keystroke's incremental sync answers the list: {ls:?}"
+    );
+}
+
 both_uri_shapes! {
 #[test]
 fn member_completion_steps_through_self_ret_chains() {
