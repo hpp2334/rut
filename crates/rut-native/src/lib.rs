@@ -24,9 +24,16 @@
 //!   store's publish is install's verify-then-rename through the
 //!   depot). The `http` feature (default on) arms it.
 //! - [`dir_pkgs`] / [`tree_pkg`] / [`tree_dir`] — the toolchain-tree
-//!   lane: a package directory packed and parsed back as walked pkgs
-//!   over an empty closed-world [`MemDepot`], the shape the hosts'
-//!   offers and the tests ride.
+//!   lane: a package directory — and, recursively, its `[deps]` —
+//!   walked as pkgs over an empty closed-world [`MemDepot`] (the
+//!   offer lane: the driver's interim walk doors, `read_lock` /
+//!   `World::new` / `walk_dir` / `into_loaded` — mount-only, no
+//!   compile, no emission; the root's `[dev-deps]` mounts too). The
+//!   doors are INTERIM: they seal when this lane's riders (the ~60
+//!   fixture/tree sites across the workspace tests) switch to the
+//!   Packer (`rut_driver::Packer::builder(&fs, &depot)` packed and
+//!   parsed back with `Bundle::parse`), as the sibling examples
+//!   already spell.
 //! - [`default_out_path`] — the conventional pack output path.
 //!
 //! The wasm hosts (`rut-wasm`, the demo page) mount in memory and

@@ -10,7 +10,7 @@ mod common;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use common::{empty, load, pack_bin, pack_zip, pack_zip_fetched, Table};
+use common::{empty, load, pack_bin, pack_zip, pack_zip_primed, Table};
 use rut_driver::sha256_hex;
 
 // ------------------------------------------------------------------
@@ -246,7 +246,7 @@ fn a_rutbundle_url_dep_embeds_as_ir_and_loads_through_the_wire_lane() {
     );
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), bundle);
-    let zip = pack_zip_fetched(&app, &map).expect("pack the consumer's zip");
+    let zip = pack_zip_primed(&app, &map).expect("pack the consumer's zip");
     let entries = rut_driver::bundle::read_srczip(&zip).expect("read back");
     assert!(
         entries

@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 mod common;
-use common::{dep_dir, empty, load, pack_bin, pack_bin_fetched, pack_zip, write_lock, Table};
+use common::{dep_dir, empty, load, pack_bin, pack_bin_primed, pack_zip, write_lock, Table};
 
 use rut_driver::sha256_hex;
 
@@ -983,9 +983,9 @@ fn pack_url_dep_rode_along_and_deterministic() {
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), bytes);
     write_lock(&app, &map);
-    let packed = pack_bin_fetched(&app, &map).expect("pack");
+    let packed = pack_bin_primed(&app, &map).expect("pack");
     // determinism: the same world ⇒ the same bytes
-    let packed_again = pack_bin_fetched(&app, &map).expect("pack again");
+    let packed_again = pack_bin_primed(&app, &map).expect("pack again");
     assert_eq!(
         packed, packed_again,
         "same inputs must pack byte-identically"
@@ -1065,7 +1065,7 @@ fn pack_refuses_archive_source_group_with_dev_deps() {
     let mut map = BTreeMap::new();
     map.insert(url, bytes);
     write_lock(&app, &map);
-    let err = pack_bin_fetched(&app, &map).unwrap_err().to_string();
+    let err = pack_bin_primed(&app, &map).unwrap_err().to_string();
     // the dep mounts under its content identity — the message spells
     // the mount key
     assert!(
@@ -1103,7 +1103,7 @@ fn pack_refuses_unused_compiled_url_dep() {
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), bytes);
     write_lock(&app, &map);
-    let err = pack_bin_fetched(&app, &map).unwrap_err().to_string();
+    let err = pack_bin_primed(&app, &map).unwrap_err().to_string();
     assert!(err.contains("compiled group `util`"), "{err}");
     assert!(err.contains("cannot ride unpackaged"), "{err}");
     assert!(err.contains("vendor this dep"), "{err}");

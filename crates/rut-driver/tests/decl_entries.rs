@@ -11,7 +11,7 @@ use std::path::Path;
 use rut_driver::{lower_decl_module, ModSource, MountedBody};
 
 mod common;
-use common::{empty, pack_bin, pack_bin_fetched, pack_opts};
+use common::{empty, pack_bin, pack_bin_primed, pack_opts};
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("decl-entry-{tag}"))
@@ -385,7 +385,7 @@ fn a_v11_url_pin_refuses_at_the_mount_door() {
         },
     }]);
     write(&root, "rut.lock", &rut_driver::render_lock(&lock));
-    let err = pack_bin_fetched(&root, &urls).unwrap_err().to_string();
+    let err = pack_bin_primed(&root, &urls).unwrap_err().to_string();
     assert!(err.contains("reads bundle format_version 13 only"), "{err}");
     assert!(err.contains("found 11"), "{err}");
 }

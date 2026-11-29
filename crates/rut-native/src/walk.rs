@@ -4,9 +4,11 @@
 //! the OFFER lane the hosts and tests ride — the walked pkgs for
 //! someone else's program (a mount-only yield: source and host bodies,
 //! no compile, no emission — exactly the shape a hand-mounted world
-//! composes against). It rides the driver's walk doors, which stay
-//! `pub` for the editor hosts' manifest lanes (the same consumer set;
-//! the editor-host phase seals them with its own Packer switch).
+//! composes against). It rides the driver's interim walk doors
+//! (`read_lock` / `World::new` / `walk_dir` / `into_loaded`), which
+//! stay `pub` until THIS lane's riders (the fixture/tree sites across
+//! the workspace tests) switch to the Packer — the same seal that
+//! closes over the editor hosts' manifest lanes (their Packer switch).
 
 use std::path::PathBuf;
 
@@ -42,10 +44,13 @@ pub fn tree_pkg(name: &str) -> Result<Mounted, RunError> {
 }
 
 /// The closed-world offer lane: a package directory — and, recursively,
-/// its `[deps]` — walked for someone else's program (a mount-only
-/// yield; the root's `[dev-deps]` mounts too, pass 2 is root-only).
-/// Url rows ride the empty [`MemDepot`] — the loud install-first
-/// refusal (these tree/fixture dirs carry `path` rows only). The root
+/// its `[deps]` — walked as pkgs for someone else's program over an
+/// empty [`MemDepot`] (url rows are the loud install-first refusal —
+/// these tree/fixture dirs carry `path` rows only). The yield is
+/// MOUNT-ONLY (source and host bodies, no compile, no emission — the
+/// driver's interim walk doors, `read_lock`/`World::new`/`walk_dir`/
+/// `into_loaded`, sealed when the lane's riders switch to the Packer);
+/// the root's `[dev-deps]` mounts too (pass 2 is root-only). The root
 /// is [`Walk::root`]; mount every pkg to a run with `RutRun::new()
 /// .mount(..)`.
 pub fn dir_pkgs(dir: &std::path::Path) -> Result<Walk, RunError> {

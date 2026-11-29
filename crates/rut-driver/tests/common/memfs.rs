@@ -1,8 +1,11 @@
 //! The shared fake filesystem — [`MemFs`], the tests' in-memory
 //! `BTreeMap` medium (the Phase 1 fake: all six doors, `remove_dir`
 //! EMPTY-only like std so the depot's composed eviction exercises).
-//! Each test binary compiles this module separately — a helper another
-//! binary uses looks dead here.
+//! Served to every lane that needs a loader that is not the real
+//! filesystem: the depot laws and the purity gate's seam-sufficiency
+//! falsifier (the packer runs over this fake). Each test binary
+//! compiles this module separately — a helper another binary uses
+//! looks dead here.
 
 #![allow(dead_code)]
 

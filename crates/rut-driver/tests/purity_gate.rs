@@ -191,85 +191,25 @@ fn the_driver_wall_holds_no_host_tokens() {
 }
 
 /// The seam's sufficiency falsifier: the packer runs over a loader
-/// that is not the real filesystem — the [`MemFs`] fake from
-/// `depot_laws` (the crate's own test fake) answers the pack's reads,
-/// proving the [`Packer`](rut_driver::Packer) needs nothing beyond the
-/// two seams.
+/// that is not the real filesystem — the shared [`MemFs`] fake (the
+/// Phase 1 fake, `common/memfs`, the same instance `depot_laws`
+/// spells) answers the pack's reads, proving the
+/// [`Packer`](rut_driver::Packer) needs nothing beyond the two seams.
 #[test]
 fn the_packer_runs_over_a_fake_fs() {
-    use rut_driver::{Depot, Fs, PackMode, Packer, Stat};
-
-    /// The in-memory fake: a `BTreeMap` keyed by plain strings (the
-    /// same shape `depot_laws` spells; duplicated here to keep the
-    /// gate's deps zero) — read/list only, the packer's half.
-    struct FakeFs(std::collections::BTreeMap<String, Vec<u8>>);
-
-    impl FakeFs {
-        fn write(&mut self, key: &str, bytes: &[u8]) {
-            self.0.insert(key.to_string(), bytes.to_vec());
-        }
-    }
-
-    impl Fs for FakeFs {
-        fn read(&self, key: &str) -> Result<Vec<u8>, rut_driver::FsError> {
-            self.0
-                .get(key)
-                .cloned()
-                .ok_or_else(|| rut_driver::FsError::Other(format!("{key}: not found")))
-        }
-
-        fn list(&self, dir: &str) -> Result<Vec<Stat>, rut_driver::FsError> {
-            let prefix = if dir.is_empty() || dir.ends_with('/') {
-                dir.to_string()
-            } else {
-                format!("{dir}/")
-            };
-            let mut names: std::collections::BTreeMap<String, bool> = Default::default();
-            for k in self.0.keys() {
-                let Some(rest) = k.strip_prefix(&prefix) else {
-                    continue;
-                };
-                if rest.is_empty() {
-                    continue;
-                }
-                let seg = rest.split('/').next().unwrap().to_string();
-                let deeper = rest.len() > seg.len();
-                let is_dir = names.entry(seg).or_insert(false);
-                if deeper {
-                    *is_dir = true;
-                }
-            }
-            Ok(names
-                .into_iter()
-                .map(|(name, is_dir)| Stat::new(name, is_dir))
-                .collect())
-        }
-
-        fn write(&mut self, _key: &str, _bytes: &[u8]) -> Result<(), rut_driver::FsError> {
-            Err(rut_driver::FsError::Other("the fake is read-only".into()))
-        }
-
-        fn rename(&mut self, _from: &str, _to: &str) -> Result<(), rut_driver::FsError> {
-            Err(rut_driver::FsError::Other("the fake is read-only".into()))
-        }
-
-        fn remove_file(&mut self, _key: &str) -> Result<(), rut_driver::FsError> {
-            Err(rut_driver::FsError::Other("the fake is read-only".into()))
-        }
-
-        fn remove_dir(&mut self, _key: &str) -> Result<(), rut_driver::FsError> {
-            Err(rut_driver::FsError::Other("the fake is read-only".into()))
-        }
-    }
+    use common::memfs::MemFs;
+    use rut_driver::{Fs, PackMode, Packer};
 
     // a flat one-package project, packed over the fake — the pack
     // walks, compiles, and emits with NO filesystem behind it
-    let mut fake = FakeFs(Default::default());
-    fake.write("app/rut.jsonc", br#"{"name": "app"}"#);
+    let mut fake = MemFs::new();
+    fake.write("app/rut.jsonc", br#"{"name": "app"}"#)
+        .expect("the fake writes");
     fake.write(
         "app/src/mod.rut",
         b"pub fn four() -> i64 { return 4; }\nentry fn main() -> i64 { return four(); }\n",
-    );
+    )
+    .expect("the fake writes");
     let depot = rut_native::MemDepot::new();
     let packed = Packer::builder(&fake, &depot)
         .mode(PackMode::Bin)
@@ -287,5 +227,4 @@ fn the_packer_runs_over_a_fake_fs() {
         "{:?}",
         compiled.graph.diags
     );
-    let _ = Depot::entry(&depot, "app", "", "");
 }

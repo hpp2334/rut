@@ -23,7 +23,7 @@ use rut_driver::Seeds;
 const SIBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/sibs");
 
 mod common;
-use common::{empty, pack_bin, pack_bin_fetched};
+use common::{empty, pack_bin, pack_bin_primed};
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -161,8 +161,8 @@ fn same_name_two_identities_one_program() {
     let mut fetch_map = std::collections::BTreeMap::new();
     fetch_map.insert(url1.to_string(), u1.clone());
     fetch_map.insert(url2.to_string(), u2.clone());
-    let a = pack_bin_fetched(&root.join("a"), &fetch_map).expect("pack a");
-    let b = pack_bin_fetched(&root.join("b"), &fetch_map).expect("pack b");
+    let a = pack_bin_primed(&root.join("a"), &fetch_map).expect("pack a");
+    let b = pack_bin_primed(&root.join("b"), &fetch_map).expect("pack b");
 
     let app = root.join("app");
     std::fs::create_dir_all(&app).unwrap();
@@ -269,8 +269,8 @@ fn same_identity_via_two_routes_mounts_once() {
     let mut fetch_map = std::collections::BTreeMap::new();
     fetch_map.insert(url1.to_string(), u1.clone());
     fetch_map.insert(url2.to_string(), u1b.clone());
-    let a = pack_bin_fetched(&root.join("a"), &fetch_map).expect("pack a");
-    let c = pack_bin_fetched(&root.join("c"), &fetch_map).expect("pack c");
+    let a = pack_bin_primed(&root.join("a"), &fetch_map).expect("pack a");
+    let c = pack_bin_primed(&root.join("c"), &fetch_map).expect("pack c");
 
     let app = root.join("app");
     std::fs::create_dir_all(&app).unwrap();

@@ -4,12 +4,12 @@
 //! misses, the pin gate by construction), the load helper over the
 //! editor's interim walk doors, and the PACK helpers over the driver's
 //! [`Packer`](rut_driver::Packer) — the pack shapes the lanes' tests
-//! spell (`pack_bin`/`pack_zip`/`pack_opts`, the `_fetched` variants
-//! priming the depot from a bytes map). The layer split under test
-//! everywhere it is used: the CALL SITE primes HOW the depot holds
-//! bytes (here: the committed fixture bytes), the PACKER owns WHAT
-//! they are — the pin is lock law, vouched at the depot door on every
-//! load.
+//! spell (`pack_bin`/`pack_zip`/`pack_opts`, plus the depot-priming
+//! sugar `pack_bin_primed`/`pack_zip_primed`). The layer split under
+//! test everywhere it is used: the CALL SITE primes HOW the depot
+//! holds bytes (here: the committed fixture bytes), the PACKER owns
+//! WHAT they are — the pin is lock law, vouched at the depot door on
+//! every load.
 
 // Each test binary compiles this module separately — a helper another
 // binary uses looks dead here.
@@ -149,15 +149,17 @@ pub fn pack_opts(
         .map(|p| (p.bytes().to_vec(), p.symtab().map(|s| s.to_vec())))
 }
 
-/// The BIN pack over a depot primed from a bytes map — the old
-/// `_fetched` shape (no bytes injection anywhere: the map primes the
-/// closed world).
-pub fn pack_bin_fetched(dir: &Path, map: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>, PackError> {
+/// The BIN pack over a depot PRIMED from a bytes map — depot-priming
+/// sugar (the pack lane itself takes only a depot; the bytes-injection
+/// seam died with the packer's homecoming). The map's rows prime the
+/// closed world, then the plain pack runs.
+pub fn pack_bin_primed(dir: &Path, map: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>, PackError> {
     pack_bin(dir, &Table::from(map).depot())
 }
 
-/// The SOURCE-ZIP pack over a depot primed from a bytes map.
-pub fn pack_zip_fetched(dir: &Path, map: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>, PackError> {
+/// The SOURCE-ZIP pack over a depot primed from a bytes map (the same
+/// sugar, zip flavor).
+pub fn pack_zip_primed(dir: &Path, map: &BTreeMap<String, Vec<u8>>) -> Result<Vec<u8>, PackError> {
     pack_zip(dir, &Table::from(map).depot())
 }
 
