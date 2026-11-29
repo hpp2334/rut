@@ -59,6 +59,7 @@ rut — no host, no manifest — so it runs on its own, here checked
 against the algorithm's canonical test value:
 
 ```rut
+use core::{ encode_utf8 };
 use ink::{ Logger };
 
 entry fn crc32(data: bytes) -> u32 {
@@ -78,7 +79,7 @@ entry fn crc32(data: bytes) -> u32 {
 
 entry fn main() {
     let log = Logger("crc");
-    let vector = "123456789".encode();   // the canonical CRC-32 test vector
+    let vector = encode_utf8("123456789");   // the canonical CRC-32 test vector
     log.info(f"crc32(vector) = {crc32(vector)} — check value 0xCBF43926: {crc32(vector) == 0xCBF43926u32}");
 }
 ```

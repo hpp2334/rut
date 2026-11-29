@@ -16,13 +16,16 @@ package**: a declaration file plus Rust bodies registered the same way
 
 ## core — the prelude surface
 
-The builtin fns, primitives, and containers are in scope in every
-compilation unit; no `use` is needed. A `use core::{ … };` statement
-stays legal but is redundant for them. The exceptions — the
-**import-gated** spellings, resolving only through
-`use core::{ .. }`: the surface const `NAN`, the disposal context
+The builtin primitives — their member contracts included — and the
+erasure box are **ambient**: in scope in every compilation unit, no
+`use` needed. Every FN is ACTION and resolves only through
+`use core::{ .. }` — the import-gated spellings: `panic`,
+`string_join`, the codec family
+(`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
+`capture_stacktrace`, and the surface const `NAN`, plus every opt-in
+class — the stack snapshot `StackTrace`, the disposal context
 `DisposalContext`, the weak reference `Weak<T>`, and the closed async
-pair (`Future<T>`, `RunContext`) — the engine's weave itself never
+pair (`Future<T>`, `RunContext`). The engine's weave itself never
 needs the import, only source that spells the names (a `cx: T`
 parameter, a launcher's `f: Future<T>`, a `downcast<Future<..>>`).
 The bracket markers (`[disposal]`/`[iterable]`/`[constructor]`) need
@@ -33,10 +36,15 @@ marker word is the designation, not a name. The two builtin spellings
 
 ### Functions
 
+All import-gated — `use core::{ .. }` names them:
+
 | signature | meaning |
 |---|---|
 | `panic(msg: str) -> nil` | abort with the message |
 | `string_join(parts: [str]) -> str` | join in one pass |
+| `encode_utf8(s: str) -> bytes` | the UTF-8 octets of `s` |
+| `decode_utf8(b: bytes) -> (?str, ?str)` | STRICT decode: success `(str, nil)`, failure `(nil, "invalid UTF-8 at octet {i}")` — exactly one leg non-nil |
+| `decode_utf8_lossy(b: bytes) -> str` | the lossy decode — invalid bytes yield U+FFFD |
 | `capture_stacktrace() -> StackTrace` | opt-in stack snapshot: raw frames only, symbols resolved lazily per access |
 | `str::from_code(n: u32) -> str` | the 1-codepoint string |
 
@@ -45,25 +53,26 @@ marker word is the designation, not a name. The two builtin spellings
 ```rut
 builtin primitive str {
     fn len(self) -> i32;                     // codepoints
-    fn code(self) -> u32;                    // the FIRST codepoint (traps on empty)
-    fn code_at(self, i: i32) -> u32;         // traps out of bounds
-    fn encode(self) -> bytes;                // the UTF-8 octets
+    fn code_at(self, i: i32) -> u32;         // the codepoint at index i
+                                             // (traps out of bounds)
     fn slice(self, from: i32, to: i32) -> str; // O(1) view, codepoint bounds
-    fn scan(self, from: i32, set: [u8]) -> i64;  // fused classify; (stop << 8) | class
-    fn starts_with(self, from: i32, head: str) -> bool;
+    fn starts_with(self, head: str) -> bool; // the prefix test; offset cases
+                                             // spell `slice(pos, len)` and
+                                             // test the window
 }
 
 builtin primitive bytes {
     fn len(self) -> i32;                     // octets
-    fn decode(self) -> str;                  // UTF-8, lossy
-    fn clone(self) -> bytes;                 // a materializing copy —
-                                             // `concat` is the other one
     fn slice(self, from: i32, to: i32) -> bytes; // O(1) view [from, to),
                                              // OCTET bounds — the result is
                                              // an ordinary `bytes` cell
 }
 // type-methods: bytes::zeroed(n) -> bytes, bytes::from(a: [u8]) -> bytes,
-// bytes::concat(a: bytes, b: bytes) -> bytes (the fresh owned join)
+// bytes::concat(a: bytes, b: bytes) -> bytes (the fresh owned join —
+// the ONE materializer: bytes is immutable, no copy member).
+// The str↔bytes conversions are the GATED codec fns:
+// encode_utf8(s) -> bytes, decode_utf8(b) -> (?str, ?str) (strict),
+// decode_utf8_lossy(b) -> str — `use core::{ .. }` resolves them.
 
 builtin primitive opaque {
     fn downcast<T>(o: Self) -> ?T;           // nil on mismatch; `x is T` probes
@@ -79,7 +88,7 @@ import-gated — `use core::{ Weak }`) ([opaque](opaque.md),
 
 | class | members |
 |---|---|
-| `StackTrace` | `len() -> i32`, `name(i) -> str`, `line(i) -> i32`, `col(i) -> i32`, `render() -> str` |
+| `StackTrace` | `len() -> i32`, `name(i) -> str`, `line(i) -> i32`, `col(i) -> i32`, `render() -> str` — **import-gated** with `capture_stacktrace`: `use core::{ capture_stacktrace, StackTrace }` |
 | `Weak<T>` | `Weak::new(v)` (traps on nil; reference types only), `upgrade() -> ?T` — `nil` once the referent died. **import-gated** — `use core::{ Weak }` |
 | `DisposalContext` | no members — the engine-minted parameter of a `[disposal]` member; it exists so the context can grow without touching the marker's signature |
 
@@ -377,7 +386,7 @@ pub interface JsonDeserialize { fn decode(r: JsonReader) -> (?Self, ?DecodeJsonE
   every consumer's closure ([dependency
   kinds](dependency-kinds.md)).
 - The writer accumulates through `strbuild`'s `StringBuilder`; the reader
-  rides the core `str::scan`/`starts_with` primitives and O(1) string
+  rides the core `code_at`/`starts_with` primitives and O(1) string
   views.
 
 ### `strbuild` — the builder

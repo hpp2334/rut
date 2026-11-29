@@ -116,14 +116,17 @@ diagnoses *"`builtin` must be spelled `prelude builtin` (ambient) or
 - **`prelude builtin`** — the **ambient** engine surface: the name
   binds in every compilation unit, no `use` needed. The primitives —
   their numeric members (`wrapping_*`/`saturating_*`/`checked_*`,
-  declared on the integer widths' own bodies) included — `opaque`,
-  `StackTrace`, and
-  `panic`/`string_join`/`capture_stacktrace` are all ambient.
+  declared on the integer widths' own bodies) included — and the
+  erasure box `opaque` are the ambient set: ambient is VOCABULARY,
+  the names the language's own grammar needs to mean something.
 - **`pub builtin`** — the **import-gated** engine surface: the name
   resolves only through `use core::{ .. }`, the way a package's names
-  do. Today's rows are the closed async pair — `Future<T>`,
-  `RunContext` — the disposal context, `DisposalContext`, and the weak
-  reference, `Weak<T>`
+  do. Every FN is ACTION and gated: `panic`, `string_join`, the
+  codec family (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
+  `capture_stacktrace` with its `StackTrace` class, and the surface
+  const `NAN` — plus every opt-in class: the closed async pair
+  `Future<T>`/`RunContext`, the disposal context `DisposalContext`,
+  and the weak reference `Weak<T>`
   ([interfaces](interfaces.md), [async and await](async.md), [the Rc
   heap](rc-heap.md), [weak references](weak-refs.md)). The engine's
   weave never consults the gate — it keys on the engine symbols —

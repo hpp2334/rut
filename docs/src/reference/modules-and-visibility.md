@@ -192,9 +192,11 @@ inner wins:
 2. **file scope** — the file's own module-scope declarations plus the
    bindings its `use` lines wrote. This is the layer the one-name law
    governs: uniqueness exactly where names meet;
-3. **ambient** — the engine's own names (the builtins below). The
+3. **ambient** — the engine's own ambient names (the primitives'
+   vocabulary, the builtin split described below). The
    fallback layer: shadowable, never colliding — `fn panic` in your
-   file is legal, and a call spells yours.
+   file is legal, and a call spells yours (the gated core `panic`
+   never competes: it rides the `use` line or it is a miss).
 
 **Siblings never meet — across kinds.** The law is per FILE (module ↔
 file is 1:1): a fn in one sibling beside a class in the other, two
@@ -313,13 +315,18 @@ a head that is mounted without being declared by *this* package is the
 resolver's dedicated diagnostic, naming who pulled it in and the row
 to add ([dependency kinds](dependency-kinds.md)).
 
-The engine's builtin names — the primitives, `opaque`, `panic`,
-`type_id<T>()`, `str(x)` — are **ambient**: no `use` is
-needed for them. The gated names resolve only through
-`use core::{ .. }`: the surface const `NAN`, the disposal context
-`DisposalContext`, the weak reference `Weak<T>`, and the closed async
-pair (`Future<T>`, `RunContext`) — the engine's weave never needs the
-import, only source that spells one of the names does. The bracket
+The engine's own names split by the ambient-vocabulary law. The
+**ambient** set is vocabulary — the primitives (their members, and
+`type_id<T>()`, `str(x)`) and `opaque`: no `use` is
+needed for them. Everything a program *calls* — `panic`,
+`string_join`, the codec fns
+(`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
+`capture_stacktrace` — plus every opt-in class and the surface const
+resolve only through `use core::{ .. }`: the gated names — `NAN`,
+`StackTrace`, the disposal context `DisposalContext`, the weak
+reference `Weak<T>`, and the closed async pair (`Future<T>`,
+`RunContext`) — the engine's weave never needs the import, only
+source that spells one of the names does. The bracket
 markers (`[disposal]`/`[iterable]`/`[constructor]`) need no import —
 the marker word
 is the designation, not a name

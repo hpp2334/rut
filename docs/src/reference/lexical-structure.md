@@ -72,7 +72,8 @@ Contextual words — ordinary identifiers elsewhere:
 | `primitive` | only directly after `builtin` — the engine's primitive decl (`builtin primitive <name> { .. }`) |
 | `disposal` / `iterable` / `constructor` | the bracket markers — `[disposal] fn` / `[iterable] fn` / `[constructor] fn` designate an inherent impl member as a designated surface (before visibility: `[disposal] pub fn ..`); the set is closed and engine-owned ([interfaces](interfaces.md)) |
 
-`panic(msg)` is a prelude function, not a keyword.
+`panic(msg)` is an import-gated core fn — `use core::{ panic };`
+resolves it — not a keyword.
 
 There is NO reserved-word hard-ban left: every word the lexer scans is
 an identifier token, and the parser's own keyword table decides what a

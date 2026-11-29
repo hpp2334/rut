@@ -261,7 +261,7 @@ Heads are one axis of nameability; the **file** is the other. A head
 must be declared by the package's manifest, and a leaf must be bound
 by the *file* that spells it: a `use` binds its own file — every file
 of a multi-file package writes its own imports, and no ambient tier
-backfills a leaf a file never spelled (the engine's builtin names are
+backfills a leaf a file never spelled (the engine's ambient names are
 the only ambient set). Validation is total and lands at the use line:
 a leaf that binds nothing there is a hard error — a private row of the
 target says `` `helper` is not exported by `pkga` — mark it `pub`

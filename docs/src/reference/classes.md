@@ -6,6 +6,7 @@ construction gated behind class methods, no inheritance.
 ## Declaration and construction
 
 ```rut
+use core::{ panic };
 use ink::{ Logger };
 
 class Rect {

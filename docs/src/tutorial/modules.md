@@ -71,11 +71,15 @@ use pouch::{ Vec };
 use json::{ decodeJsonBytes, JsonDeserialize };
 ```
 
-Builtin names — the primitives, `str`/`bytes` members, `panic`,
-`Vec`-free array grammar, `opaque` — are **ambient**: no
-`use` needed. The exceptions are core's import-gated names — the
-disposal context `DisposalContext` and the weak reference `Weak` —
-they resolve only through `use core::{ .. }`, like any package name.
+Builtin names — the primitives and their members (the
+`str`/`bytes` member contracts), `Vec`-free array grammar, `opaque` —
+are **ambient**: no `use` needed. Everything a program *calls* —
+`panic`, `string_join`, the codec fns
+(`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
+`capture_stacktrace` with its `StackTrace` class, the surface const
+`NAN` — plus every opt-in class (the disposal context
+`DisposalContext`, the closed async pair, the weak reference `Weak`) —
+resolves only through `use core::{ .. }`, like any package name.
 Package names from your manifest are imported the same way; an unused
 name in a `use` is a lint, not an error, while a name the target
 doesn't export is rejected at the use line itself —

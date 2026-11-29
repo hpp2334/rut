@@ -4,8 +4,8 @@ rut's type system has one spine: **every name binds a value**, and there
 are exactly two ways a value can exist. Primitives and `fn` values are
 *immediate* — moved by copying their bits. Every other type is a
 *cell* — a heap object whose **handle** is what gets copied. That single
-split explains assignment, parameter passing, equality, and what
-`bytes::clone()` is for.
+split explains assignment, parameter passing, equality, and why
+`bytes` builds a divergent copy only through `bytes.concat(a, b)`.
 
 ## The two regimes
 
@@ -55,9 +55,10 @@ nothing dangles, and there is no borrow checker because there are no
 loans.
 
 If you want a value that aliases nothing, you build one: a literal, a
-constructor, a copy of the fields you need. The language has exactly one
-copy escape hatch — `bytes::clone()`, a one-shot deep copy of a binary
-buffer, for interop hand-offs. There is no generic `clone`: a divergent
+constructor, a copy of the fields you need. The one materializing op is
+`bytes.concat(a, b)` — the fresh owned join, both operands' octets
+copying out (`bytes::from(a)` copies its array too). There is no generic
+`clone`: a divergent
 value of any other type is unreachable by construction, which is what
 makes aliasing something you can reason about locally.
 
@@ -134,6 +135,7 @@ convention:
 - a **non-empty err** means "failed".
 
 ```rut
+use core::{ decode_utf8_lossy };
 use ink::{ Logger };
 
 fn parse_hex(s: str) -> (bytes, str) {
@@ -163,7 +165,7 @@ entry fn main() {
     let log = Logger("values");
     let (raw, err) = parse_hex("4869");
     if (err != "") { log.info(f"err: {err}"); return; }   // propagate
-    log.info(f"ok: {raw.decode()} ({raw.len()} bytes)");
+    log.info(f"ok: {decode_utf8_lossy(raw)} ({raw.len()} bytes)");
     let (raw, err) = parse_hex("486");
     if (err != "") { log.info(f"err: {err}"); }           // the failure channel
 }
