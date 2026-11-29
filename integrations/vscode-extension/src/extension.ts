@@ -8,7 +8,7 @@
 // at `npm run build:wasm`.
 //
 // Layout: `constants` (the budgets) → `util` (byte reads, the hint
-// gate) → `mapping` (LSP JSON → vscode values), `providers` (the nine
+// gate) → `mapping` (LSP JSON → vscode values), `providers` (the ten
 // language features), `workspace` (the fs scan), `env` (the read-only
 // host environment the crate's dep walk reads through, clock included)
 // — this file is the lifecycle that wires them: one long-lived
@@ -24,6 +24,7 @@ import { ANALYSIS_DEBOUNCE_MS, MANIFEST_NAME } from './constants';
 import { hostEnv } from './env';
 import { toDiagnostic } from './mapping';
 import {
+    registerCodeActions,
     registerCompletion,
     registerDefinition,
     registerDocumentSymbols,
@@ -120,6 +121,7 @@ async function registerAll(context: vscode.ExtensionContext, rut: RutLsp): Promi
         registerReferences(rut),
         registerInlayHints(rut),
         registerSignatureHelp(rut),
+        registerCodeActions(rut),
     );
 
     // the dep reload lane — the extension's WHOLE dep lane: the actor

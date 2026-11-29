@@ -79,10 +79,10 @@ pub(crate) enum Cursor {
     Name {
         id: IdentId,
         span: Span,
-        /// the slot's position flag — Act 4's completion edges key on
-        /// it (the qualified/bare shapes); the hover lanes key on the
-        /// name either way
-        #[allow(dead_code)]
+        /// the slot's position flag — the completion edges key on it
+        /// (the qualified/bare shapes) and the quick-fix lane picks
+        /// its import slot with it; the hover lanes key on the name
+        /// either way
         is_ty: bool,
     },
     Selfy {

@@ -45,8 +45,9 @@
 //! every host and by the extension's wire-shape e2e block.
 //!
 //! THE SURFACE LAW — the ABI is exactly three lanes: the provider
-//! queries (`analyze`, `hover`, `complete`/`signature-help` with src,
-//! definition/inlay/references, `legend`, `forget`);
+//! queries (`analyze`, `hover`, `code-action`, `complete`/
+//! `signature-help` with src, definition/inlay/references, `legend`,
+//! `forget`);
 //! the workspace-scan push (`index_file`/`index_mod_at`/`parse_manifest`
 //! — the host's `findFiles` respects editor ignore semantics the env
 //! cannot); and the dep pull (`set_env` + `resolve_deps`/
@@ -105,6 +106,12 @@ impl RutLsp {
     /// hover at an LSP position — `null` when there's nothing to say
     pub async fn hover(&self, uri: String, line: u32, ch: u32) -> String {
         self.core.hover(uri, line, ch).await
+    }
+
+    /// quick fixes at an LSP position — the use lines that bind the
+    /// unresolved name under the caret, `[]` when none
+    pub async fn code_actions(&self, uri: String, line: u32, ch: u32) -> String {
+        self.core.code_actions(uri, line, ch).await
     }
 
     /// completions over the document's CURRENT text (`uri`+`src`,

@@ -7,6 +7,9 @@
 //! gates, and the wasm attribute layer itself (the exported class, the
 //! promise bridge) is covered by the extension's through-wasm e2e.
 
+mod common;
+
+use common::MemIo;
 use rut_lsp::Lsp;
 
 /// the CDN url's own cache filename (the URL STRING is hashed, never
@@ -180,6 +183,58 @@ fn complete_answers_the_type_tier_at_an_annotation() {
         !labels.contains(&"fn"),
         "no keyword table at the boundary: {labels:?}"
     );
+}
+
+#[test]
+fn code_actions_answers_the_quickfix_envelope() {
+    // the lightbulb's envelope through the bindgen face: the dep world
+    // mounts through the walk (pouch a DIRECT dep — the gate the tier
+    // lives by), and the doc's unresolvable `Vec` offers its one quick
+    // fix. The crate owns this envelope — the exact key set is the law.
+    let mut io = MemIo::default();
+    io.put(
+        "/ws/proj/rut.jsonc",
+        "{\n  \"name\": \"proj\",\n  \"deps\": {\"pouch\": {\"path\": \"/ws/pouch\"}}\n}\n",
+    );
+    io.put("/ws/proj/src/mod.rut", "fn main() -> nil {\n}\n");
+    io.put("/ws/pouch/rut.jsonc", "{\n  \"name\": \"pouch\"\n}\n");
+    io.put("/ws/pouch/src/mod.rut", "pub class Vec {\n    n: i32;\n}\n");
+    let (lsp, mut pool) = Lsp::spawn_native();
+    pool.run_until(lsp.set_env_io(std::rc::Rc::new(io)));
+    let walk = take(pool.run_until(lsp.resolve_deps("[\"/ws/proj\"]".to_string())));
+    assert!(
+        walk["missing"].as_array().is_none_or(|m| m.is_empty()),
+        "the world mounts clean: {walk}"
+    );
+    let uri = "file:///ws/proj/src/mod.rut";
+    let doc = "fn f(r: Vec) -> nil {\n}\n";
+    pool.run_until(lsp.analyze(uri.to_string(), doc.to_string()));
+    let out = take(pool.run_until(lsp.code_actions(uri.to_string(), 0, 11)));
+    let actions = out.as_array().expect("the codeActions answer is an array");
+    assert_eq!(actions.len(), 1, "one quick fix: {actions:?}");
+    let a = &actions[0];
+    let mut keys: Vec<&str> = a
+        .as_object()
+        .expect("an action object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["edit", "kind", "title"], "the exact key set: {a}");
+    assert_eq!(a["title"], "use pouch::Vec;", "{}", a);
+    assert_eq!(a["kind"], "quickfix", "{}", a);
+    let changes = a["edit"]["changes"]
+        .as_object()
+        .expect("the edit's changes map");
+    let edits = changes
+        .get(uri)
+        .expect("the edit keys at the asking uri")
+        .as_array()
+        .unwrap();
+    assert_eq!(edits.len(), 1, "one text edit: {a}");
+    assert_eq!(edits[0]["range"]["start"]["line"], 0, "{}", a);
+    assert_eq!(edits[0]["range"]["start"]["character"], 0, "{}", a);
+    assert_eq!(edits[0]["newText"], "use pouch::Vec;\n", "{}", a);
 }
 
 #[test]

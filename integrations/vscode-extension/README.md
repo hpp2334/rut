@@ -2,16 +2,16 @@
 
 VS Code support for the [rut](https://rut.hpp2334.com) language: grammar
 highlighting (TextMate + semantic tokens), diagnostics, the
-document-symbol outline, hover, completions (with auto-import),
-go-to-definition (plus type definition), references, inlay hints, and
-signature help — powered by the language core running **as an
-in-process wasm module**. No server process, no per-platform binaries:
-one `rut-lsp.wasm` serves every platform. The extension also injects a
-read-only filesystem capability so the crate's own dep walk can read
-your project's `rut.jsonc`: path deps mount from anywhere on disk and
-url deps mount from the global dep store (`rut install`'s) — the
-editor itself NEVER fetches and NEVER writes — and the manifest gets
-schema-validated hovers.
+document-symbol outline, hover, completions (with auto-import), quick
+fixes (auto-import), go-to-definition (plus type definition),
+references, inlay hints, and signature help — powered by the language
+core running **as an in-process wasm module**. No server process, no
+per-platform binaries: one `rut-lsp.wasm` serves every platform. The
+extension also injects a read-only filesystem capability so the crate's
+own dep walk can read your project's `rut.jsonc`: path deps mount from
+anywhere on disk and url deps mount from the global dep store
+(`rut install`'s) — the editor itself NEVER fetches and NEVER writes —
+and the manifest gets schema-validated hovers.
 
 ## Try it
 
@@ -262,8 +262,12 @@ delete, and no fetch on it, by construction.
   `id: u⏐`, `-> T⏐`) get the type tier — primitives +
   document/imported types + the auto-import tier's TYPE rows (a
   foreign pub type matching the prefix, with the same
-  `use mod::Name;` insert) — no keywords, fns, or locals. `{` is
-  a trigger key for the brace form of a use (`use pouch::{ ⏐`).
+  `use mod::Name;` insert) — no keywords, fns, or locals. The same
+  offer answers a Quick Fix: the unresolved name under the caret
+  offers the use line that binds it as a `quickfix` code action
+  (`codeActions`) — one action per exact-label row, the edit keyed at
+  the asking document, the same direct-dep gate the completions ride.
+  `{` is a trigger key for the brace form of a use (`use pouch::{ ⏐`).
 - `rut.jsonc` is schema-validated (`schemas/rut.manifest.schema.json`,
   contributed via `jsonValidation`): every field's `description` is the
   hover in the jsonc editor.

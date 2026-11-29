@@ -106,6 +106,13 @@ export interface LspSignatureHelp {
   activeParameter?: number;
 }
 
+/** an LSP CodeAction — the quick fix: the use line the action writes */
+export interface LspCodeAction {
+  title: string;
+  kind: string;
+  edit: { changes: Record<string, Array<{ range: LspRange; newText: string }>> };
+}
+
 // ---- the answers ----
 
 /** `analyze`'s answer: merged diags + the flat token stream + symbols */
@@ -287,6 +294,9 @@ export class RutLsp {
     character: number,
     src: string
   ): Promise<LspSignatureHelp | null>;
+
+  /** quick fixes at an LSP position — `[]` when nothing to offer */
+  codeActions(uri: string, line: number, character: number): Promise<LspCodeAction[]>;
 
   /**
    * index one workspace file (the host's stand-in for the fs walk);

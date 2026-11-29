@@ -1,4 +1,4 @@
-// the nine language-feature providers — each a thin body over the
+// the ten language-feature providers — each a thin body over the
 // wasm's query: pull the answer, map it onto vscode values (mapping.ts),
 // hand it back. Every binding call is an async RPC bridge (the actor
 // seam), so every provider is async — VS Code's ProviderResult accepts
@@ -9,6 +9,7 @@ import * as vscode from 'vscode';
 import { SELECTOR } from './constants';
 import {
     resolveLocations,
+    toCodeAction,
     toCompletionItem,
     toInlayHint,
     toRange,
@@ -164,6 +165,23 @@ export function registerReferences(rut: RutLsp): vscode.Disposable {
                 ),
                 doc.uri.toString(),
             );
+        },
+    });
+}
+
+// the lightbulb — the quick fixes at the caret: the auto-import offer
+// answering as a `quickfix` action (the use line that binds the
+// unresolved name under the caret). The lightbulb is an idle query —
+// the stored doc is the truth, no src rides (hover's shape).
+export function registerCodeActions(rut: RutLsp): vscode.Disposable {
+    return vscode.languages.registerCodeActionsProvider(SELECTOR, {
+        async provideCodeActions(
+            doc: vscode.TextDocument,
+            range: vscode.Range,
+        ): Promise<vscode.CodeAction[]> {
+            return (
+                await rut.codeActions(doc.uri.toString(), range.start.line, range.start.character)
+            ).map((a) => toCodeAction(a, doc.uri));
         },
     });
 }

@@ -377,8 +377,8 @@ order:
   The extension writes NOTHING, anywhere — a pure reader.
 - **The three-lane ABI law**: `crates/rut-lsp-wasm`'s public surface
   is exactly three lanes — the provider queries (`analyze`, `hover`,
-  `complete`/`signature-help` with src, definition/inlay/references,
-  `legend`, `forget`), the workspace-scan push
+  `codeAction`, `complete`/`signature-help` with src,
+  definition/inlay/references, `legend`, `forget`), the workspace-scan push
   (`indexFile(uri, src, pkg?)`/`indexModAt`/`parseManifest` — the
   host's `findFiles` respects
   the editor's ignore rules the env cannot), and the dep pull

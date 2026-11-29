@@ -107,6 +107,12 @@ pub enum Cmd {
         ch: u32,
         tx: Tx,
     },
+    CodeActions {
+        uri: String,
+        line: u32,
+        ch: u32,
+        tx: Tx,
+    },
     Complete {
         uri: String,
         src: String,
@@ -376,6 +382,7 @@ fn dispatch(l: &mut Loop, cmd: Cmd) {
             done(tx);
         }
         Cmd::Hover { uri, line, ch, tx } => reply(tx, l.session.hover(&uri, line, ch)),
+        Cmd::CodeActions { uri, line, ch, tx } => reply(tx, l.session.code_actions(&uri, line, ch)),
         Cmd::Complete {
             uri,
             src,

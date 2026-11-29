@@ -131,6 +131,26 @@ async function main() {
     const rut = await RutLsp.load(fs.readFileSync(WASM_PATH));
     const bad = [];
     let smokes = 0;
+    // the ABI wire shape's helpers (the .d.ts contract's runtime half),
+    // shared by every block that holds crate-owned envelope data: the
+    // crate-OWNED envelopes get exact key sets; `ls_types` payloads
+    // allow the declared fields only — an unknown key means the .d.ts
+    // drifted from the wire.
+    const keysOf = (o) => Object.keys(o).sort();
+    const eqKeys = (o, want, what) =>
+        assert.deepStrictEqual(
+            keysOf(o),
+            [...want].sort(),
+            `${what} keys: ${JSON.stringify(keysOf(o))}`,
+        );
+    const declaredOnly = (o, allowed, what) => {
+        const extra = keysOf(o).filter((k) => !allowed.includes(k));
+        assert.deepStrictEqual(
+            extra,
+            [],
+            `${what} carries keys the .d.ts does not declare: ${extra}`,
+        );
+    };
 
     // ---- the capability probe (the stale-install seam) ----
     // The old probe checked `hasSrczip`/`hasBundleExtract` on the loaded
@@ -513,6 +533,38 @@ async function main() {
         const vec = bare.find((i) => i.label === 'Vec');
         if (vec && !/^pouch::Vec — import$/.test(vec.detail || '')) {
             bad.push(`mounted 'Vec' is not the import offer: '${vec.detail}'`);
+        }
+        // the quick fix is the caret's offer: the same auto-import tier
+        // answers a `quickfix` code action on the unresolved name (the
+        // title IS the use line; the edit keys at the asking uri — the
+        // crate's own envelope, so the exact key set is the law here too)
+        const fixUri = 'file:///ws/stdproj/fix.rut';
+        const fixSrc = 'fn f(r: Vec) -> nil {\n}\n';
+        await std.analyze(fixUri, fixSrc);
+        const [fixLine, fixCh] = posOf(fixSrc, 'Vec');
+        const actions = await std.codeActions(fixUri, fixLine, fixCh + 'Vec'.length);
+        if (actions.length !== 1) {
+            bad.push(`codeActions answers exactly one row: ${JSON.stringify(actions)}`);
+        }
+        const row = actions[0];
+        if (row) {
+            eqKeys(row, ['title', 'kind', 'edit'], 'codeAction');
+            eqKeys(row.edit, ['changes'], 'codeAction.edit');
+            if (row.title !== 'use pouch::Vec;')
+                bad.push(`the quick fix's title is the use line: '${row.title}'`);
+            if (row.kind !== 'quickfix') bad.push(`the quick fix's kind: '${row.kind}'`);
+            const keyed = row.edit.changes[fixUri];
+            if (!Array.isArray(keyed) || keyed.length !== 1) {
+                bad.push(
+                    `the quick fix's edit keys at the asking uri, one edit: ${JSON.stringify(row.edit)}`,
+                );
+            } else {
+                const { range, newText } = keyed[0];
+                if (range.start.line !== 0 || range.start.character !== 0)
+                    bad.push(`the quick fix lands at the body top: ${JSON.stringify(range)}`);
+                if (newText !== 'use pouch::Vec;\n')
+                    bad.push(`the quick fix's edit text: '${newText}'`);
+            }
         }
         smokes++;
     }
@@ -2495,26 +2547,11 @@ async function main() {
     // The declarations live in the wasm package
     // (crates/rut-lsp-wasm/pkg/index.d.ts, assembled from the crate's js/).
     // `tsc --noEmit` checks the hosts; only this block can catch a
-    // Rust-side rename, because the wire is data. Envelopes the crate OWNS
-    // get exact key sets; `ls_types` payloads allow the declared fields
-    // only — an unknown key means the .d.ts drifted from the wire.
+    // Rust-side rename, because the wire is data. The eqKeys/declaredOnly
+    // helpers live at main's top (the std store block's codeAction row
+    // rides them too).
     {
         const core = await RutLsp.load(fs.readFileSync(WASM_PATH));
-        const keysOf = (o) => Object.keys(o).sort();
-        const eqKeys = (o, want, what) =>
-            assert.deepStrictEqual(
-                keysOf(o),
-                [...want].sort(),
-                `${what} keys: ${JSON.stringify(keysOf(o))}`,
-            );
-        const declaredOnly = (o, allowed, what) => {
-            const extra = keysOf(o).filter((k) => !allowed.includes(k));
-            assert.deepStrictEqual(
-                extra,
-                [],
-                `${what} carries keys the .d.ts does not declare: ${extra}`,
-            );
-        };
 
         // analyze: the crate's own envelope, exactly
         const src =
@@ -2680,7 +2717,7 @@ async function main() {
         `e2e-wasm: PASS — ${files.length} corpus files, 0 false diagnostics, ${symbols} symbols, ` +
             `${smokes} smoke assertions (legend/fixture/?T hover/primitives/member-nullable/` +
             `ambient-core-honest-none/` +
-            `std-store-mount+mounted-bare-import/` +
+            `std-store-mount+mounted-bare-import+quickfix-codeaction/` +
             `ctor-completion+dot-guard/postfix-removal/` +
             `field-decl-hover/inferred-ident/field-read-receiver/for-of-receiver/primitive-hover/` +
             `def-within/def-cross/def-std-store-mounted/store-mirror-jump+drifted-drop/typeDefinition/` +

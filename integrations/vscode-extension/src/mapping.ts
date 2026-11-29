@@ -9,6 +9,7 @@ import * as vscode from 'vscode';
 import { resolveHostPath } from './ownership';
 import { hintOnce } from './util';
 import type {
+    LspCodeAction,
     LspCompletionItem,
     LspDiag,
     LspInlayHint,
@@ -134,6 +135,23 @@ export function toCompletionItem(c: LspCompletionItem): vscode.CompletionItem {
         );
     }
     return item;
+}
+
+// the quick fix: the wasm core spells the whole action (the title IS
+// the use line the action writes; the edit arrives keyed at the
+// asking uri — the request's own spelling). The mapping retargets the
+// edits onto the asking document — nothing derived, everything moved.
+export function toCodeAction(a: LspCodeAction, docUri: vscode.Uri): vscode.CodeAction {
+    const action = new vscode.CodeAction(a.title, vscode.CodeActionKind.QuickFix);
+    const edit = new vscode.WorkspaceEdit();
+    edit.set(
+        docUri,
+        (a.edit.changes[docUri.toString()] ?? []).map(
+            (e) => new vscode.TextEdit(toRange(e.range), e.newText),
+        ),
+    );
+    action.edit = edit;
+    return action;
 }
 
 // LSP and vscode share the inlay-kind numbering (1 Type, 2 Parameter)

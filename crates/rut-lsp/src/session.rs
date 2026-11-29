@@ -309,6 +309,21 @@ impl Session {
         serde_json::to_value(out).unwrap_or_default()
     }
 
+    /// the quick fixes at an LSP position — the use lines that bind
+    /// the unresolved name under the caret (`[]` when none, the wire's
+    /// `null` on a closed doc). The lightbulb is an idle query: the
+    /// stored doc is the truth, no src rides — hover's shape. The
+    /// lsp-types CodeAction values serialize THROUGH the `Value` map,
+    /// exactly like every query lane.
+    pub(crate) fn code_actions(&self, uri: &str, line: u32, ch: u32) -> serde_json::Value {
+        let Some(f) = self.open_file(uri) else {
+            return serde_json::Value::Null;
+        };
+        let pos = self.world.file(f).doc.byte(line, ch);
+        let out = crate::feature::code_action::actions(&self.world, f, pos, uri, &self.direct_deps);
+        serde_json::to_value(out).unwrap_or_default()
+    }
+
     /// completions over the document's CURRENT text — the doc-sync
     /// entry: the CURRENT text syncs FIRST (the analyze lane
     /// debounces, completion fires on the keystroke), then the tiers

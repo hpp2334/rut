@@ -30,7 +30,10 @@ pub(crate) enum ImportSlot {
 /// `sortText` sorts them after everything already offered. The slot is
 /// the compiler's binding cut ([`ImportSlot`]): a value position offers
 /// types, fns, and same-package lets; a TYPE position offers types
-/// only — a value never rides a type position. Names the document
+/// only — a value never rides a type position. This is the ONE
+/// enumeration that answers both askings — the completion offer and
+/// the quick-fix lane (which calls with the FULL name as the prefix
+/// and keeps only exact-label rows). Names the document
 /// already imports are NOT re-offered and the `pub builtin`
 /// gate keeps holding (an import offer for a gated name would complete
 /// a name the compile still rejects until the use lands — the gate is
@@ -46,7 +49,7 @@ pub(crate) enum ImportSlot {
 /// would complete into a compile the program rejects. The gate speaks
 /// only on mounted dep indexes (a named module); plain workspace
 /// files never ride this tier.
-pub(super) fn auto_import_completions(
+pub(crate) fn auto_import_completions(
     w: &World,
     file: FileId,
     ast: &Ast,

@@ -70,7 +70,7 @@ use crate::resolve::cursor::{self, Cursor};
 use crate::world::{File, FileId, World};
 
 use crate::resolve::{members, members_for, use_exports};
-use auto_import::{auto_import_completions, ImportSlot};
+pub(crate) use auto_import::{auto_import_completions, ImportSlot};
 use edge::typing_edge;
 use paths::{position_path_completions, type_head_completions, type_tier_completions};
 use rows::filtered;

@@ -7,6 +7,7 @@
 
 pub mod analysis;
 pub mod check;
+pub mod code_action;
 pub mod completion;
 pub mod definition;
 pub mod hover;

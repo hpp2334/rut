@@ -133,6 +133,16 @@ export class RutLsp {
   }
 
   /**
+   * quick fixes at an LSP position — the use lines that bind the
+   * unresolved name under the caret, [] when nothing to offer. The
+   * lightbulb is an idle query: the stored doc is the truth (no src —
+   * hover's shape).
+   */
+  async codeActions(uri, line, character) {
+    return (JSON.parse(await this.lsp.code_actions(uri, line, character)) ?? []);
+  }
+
+  /**
    * index one workspace file (the host's stand-in for the server's fs
    * walk); `pkg` is the package name the host knows (the owning
    * manifest's) — omitted for a file no manifest owns

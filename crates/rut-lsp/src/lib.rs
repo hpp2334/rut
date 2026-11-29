@@ -51,6 +51,12 @@
 //!                                              {diags, tokens, symbols}
 //!   forget(uri)                                drop a closed doc
 //!   hover(uri, line, ch) -> String             LSP Hover JSON or null
+//!   code_actions(uri, line, ch) -> String      LSP CodeAction array —
+//!                                              the quick fixes: the use
+//!                                              lines that bind the
+//!                                              unresolved name under
+//!                                              the caret ([] when none,
+//!                                              null on a closed doc)
 //!   complete(uri, src, line, ch) -> String     LSP CompletionItem array
 //!                                              over the doc's CURRENT
 //!                                              text (stored first — the
@@ -119,7 +125,7 @@
 //! ├── actor/                event loop, defer queue, wire
 //! ├── session.rs            one method per request
 //! ├── load/                 dep walk, manifest and lock bridge, prelude
-//! ├── feature/              analysis, check, hover, definition, references, completion/, signature_help, inlay
+//! ├── feature/              analysis, check, code_action, hover, definition, references, completion/, signature_help, inlay
 //! ├── resolve/              cursor, def, walk, scope, exports, member, mods, pkg, ty_infer
 //! ├── world/                World, File, Stamp, Lane, FileId, DeclMap, views/, ty.rs
 //! └── doc/                  Document, classifier, symbols, line index
@@ -266,6 +272,18 @@ impl Lsp {
     pub async fn hover(&self, uri: String, line: u32, ch: u32) -> String {
         self.text(|tx| {
             actor::event_loop::Msg::Cmd(actor::event_loop::Cmd::Hover { uri, line, ch, tx })
+        })
+        .await
+    }
+
+    /// quick fixes at an LSP position — the use lines that bind the
+    /// unresolved name under the caret (an LSP CodeAction array; `[]`
+    /// when there's nothing to fix, `null` on a closed doc). The
+    /// lightbulb is an idle query: the stored doc is the truth — no
+    /// src rides, hover's shape.
+    pub async fn code_actions(&self, uri: String, line: u32, ch: u32) -> String {
+        self.text(|tx| {
+            actor::event_loop::Msg::Cmd(actor::event_loop::Cmd::CodeActions { uri, line, ch, tx })
         })
         .await
     }

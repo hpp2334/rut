@@ -479,6 +479,26 @@ impl S {
         .clone()
     }
 
+    /// code actions at the cursor past the `occ`-th needle — the
+    /// stored doc the query reads (the lightbulb is an idle query: no
+    /// src rides — hover's shape)
+    pub fn actions_at(&mut self, uri: &str, src: &str, needle: &str, occ: usize) -> Vec<Value> {
+        self.analyze(uri, src);
+        let (l, c) = pos_after(src, needle, occ);
+        self.actions_pos(uri, l, c)
+    }
+
+    /// code actions at a raw position over the stored doc
+    pub fn actions_pos(&mut self, uri: &str, line: u32, ch: u32) -> Vec<Value> {
+        take(
+            self.pool
+                .run_until(self.lsp.code_actions(spelled(uri), line, ch)),
+        )
+        .as_array()
+        .expect("the codeActions answer is an array")
+        .clone()
+    }
+
     /// `analyze` then definition at the `occ`-th needle — the Location
     /// array (empty when nothing resolves)
     pub fn def_at(&mut self, uri: &str, src: &str, needle: &str, occ: usize) -> Vec<Value> {
