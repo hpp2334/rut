@@ -252,3 +252,5 @@ context; after that, use the zh-CN rendering alone.
 | pending frame | 悬挂帧 | a pending frame at stream end is never dispatched → 流末尾的悬挂帧绝不分派 |
 | observability readback | 可观测回读 | `last_event_id()`/`retry_hint()` stay code；surface for looking, not threading → 供查看，不供穿线 |
 | carried buffer | 携带的缓冲 | the spec's last event ID buffer → 规范的末次事件 ID 缓冲；an empty `id:` value CLEARS it → 空值清空它 |
+| depot | depot | 保留不译（rut 的依赖概念：依赖被放入、按 pin 读回、可驱逐的所在；`Depot`/`FileDepot`/`MemDepot` stay code）；对照 global dep store → 全局依赖存储（depot 承载的正是它） |
+| home | home | rut 的全局家目录：`rut_home()` stays code（`$RUT_HOME` 可覆盖，默认 `~/.rut`）；the home is explicit → home 仍然显式；the real home → 真实 home |

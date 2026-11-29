@@ -6,9 +6,9 @@
  * capability (read/readDir/isDir/notify + the optional clock
  * `wakeAfter` — the crate's `js/index.d.ts`), and it
  * spells its global-store paths `.rut/deps/<name>@<sha256[:16]>/…`
- * (the wasm sandbox cannot read env vars, so `rut_home()` degenerates
- * to `.rut` — the extension's adapter anchors that spelling onto the
- * real home; this one simply IS the store). `install()` lays the
+ * (the crate never reads env — its store spelling is the relative
+ * `.rut` by law; the extension's adapter anchors that spelling onto
+ * the real home; this one simply IS the store). `install()` lays the
  * exact shape `rut install` writes — a vouching `meta.json` (the full
  * sha256, the url, the artifact kind) plus the zip's `unpack/` tree —
  * so the walk's mount door opens the same way it does on disk.

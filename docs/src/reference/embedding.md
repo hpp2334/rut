@@ -41,29 +41,26 @@ nightly pin, a runnable smoke test) is
 ## The embed loop
 
 ```rust
-// 1. The walk (rut-native): a directory's whole closure as walked
-//    pkgs — `[deps]` recursion, the rut.lock pins, the root-only
-//    dev pass.
-let loaded = block_on(rut_native::load_dir_with(
-    std::path::Path::new("plugins/server"),
-    &rut_native::HttpRemote::online(rut_driver::deps_dir()), // the store root, wire armed — or `at(root)` cache-only
-))?;
+// 1. The program (rut-driver): the directory's whole closure —
+//    `[deps]` recursion, the rut.lock pins, the root-only dev pass —
+//    packed by the packer over the two seams, then parsed back. Url
+//    deps mount from the depot: a miss names `rut install`.
+let mut fs = rut_native::FsSource::new();
+let depot = rut_driver::FileDepot::at(&mut fs, &rut_native::rut_home()); // the global dep store — the home explicit
+let program = rut_driver::Bundle::parse(
+    &rut_driver::Packer::builder(&fs, &depot).build()
+    .pack("plugins/server")?.bytes)?;
 
-// 2. The chain (rut-driver): mount the walk's yield, hand over the
-//    host bodies, name the root — and ONE terminal step compiles.
-//    `mount(..)` takes the walk's `Mounted`s; `pkg(..)` is the ONE
-//    offering verb over the Offer classification (`&Bundle` and
-//    `HostPkg` coerce in — `impl Into`).
-let compiled = loaded
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone())) // first-offer-wins
-    .pkg(rut_std::math::pkg())                         // calc's bodies (Offer::Host)
-    .pkg(rut_std::logger::pkg(|s| println!("{s}")))
-    .entrypoint(&loaded.root)
+// 2. The chain (rut-driver): the frozen program mounts as ONE value,
+//    the host bodies ride the binding lane — and ONE terminal step
+//    compiles.
+let compiled = rut_driver::Session::builder()
+    .bundle(program)                                   // first-mount wins
+    .host(rut_std::math::pkg())                        // calc's bodies — the binding lane
+    .host(rut_std::logger::pkg(|s| println!("{s}")))
+    .build()
     .compile()?;
 if !compiled.graph.diags.is_empty() { /* render and exit */ }
-rut_vm::verify::verify(compiled.graph.program.as_ref().unwrap())?;
 
 // 3. Boot and drive — `Vm::builder()` is the only construction door.
 let limits = rut_vm::interp::Limits {
@@ -263,19 +260,19 @@ The standard remote is **`rut_native::HttpRemote`** — cache-first, and
 **cache-only by default**: a hit NEVER touches the network, and a miss
 is the loud offline error (prime it with an embedder's
 `DepRemote::write`; the CLI's own `install` lane fills the
-global dep store under `$RUT_HOME`). Networking is the
+global dep store at `rut_home()`). Networking is the
 EXPLICIT `online` choice: a miss GETs (redirects on,
 loud status errors, a size cap, hard timeouts — 10 s to connect, 60 s
-for the whole request) on the remote's own private worker thread and
-writes the cache back atomically. Cache layout law:
+for the whole request) on the remote's own private worker thread — and
+caches nothing: the store's publish is install's verify-then-rename,
+never a side effect of a fetch. Cache layout law:
 `<root>/<sha256(url)>.rutbundle`. The constructors take the cache root
 EXPLICITLY — nothing defaults to a write beside the project. The
-conventional embedder root is `rut_driver::deps_dir()`, the global
-dep store root the CLI lanes ride: the remote's flat entries sit
-BESIDE the store's `<name>@<pin>/` dirs (two address laws, one root —
-the store looks its dirs up by derivation and never scans, the flat
-files never collide), shared across projects, warm without
-per-project state. The futures come back READY, so any
+conventional embedder depot is
+`rut_driver::FileDepot::at(&mut rut_native::FsSource::new(), &rut_native::rut_home())`
+— the global dep store the CLI lanes ride, shared across projects,
+warm without per-project state; the home is still explicit, and the
+remote is only the wire beside it. The futures come back READY, so any
 executor works — including the std-only noop-waker `block_on` poll
 loop the examples spell.
 
@@ -377,7 +374,7 @@ contain those names.
 | `Source` | the one filesystem door, STRING keys: `read(key)`, `resolve(from, spec)`, `root()` — the key math is the impl's; a `Path` crosses nothing |
 | `FsSource::at(dir)` | the real filesystem with the root baked in |
 | `DepRemote` | the url-dep contract: `fetch(&self, url) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, RemoteError>> + '_>>` (required), `lookup`, `write` — the call site owns HOW bytes arrive (transport, cache, offline policy). Dyn-compatible (hand-rolled boxing, no async-trait), deliberately **not** `+ Send`: a browser `fetch` bridge is `!Send`, and sync impls (cache hits, fixtures) are first-class |
-| `HttpRemote` | the standard remote: cache-first (`<root>/<sha256(url)>.rutbundle`), **cache-only by default** (`at` — a miss is the loud offline error), the wire only on `online` (a miss GETs under hard timeouts and writes back atomically); the root is always explicit — the conventional embedder root is `rut_driver::deps_dir()`; `path_for`/`evict` are concrete |
+| `HttpRemote` | the standard remote: cache-first (`<root>/<sha256(url)>.rutbundle`), **cache-only by default** (`at` — a miss is the loud offline error), the wire only on `online` (ROOTLESS — a miss GETs under hard timeouts and caches nothing; the store's publish is install's verify-then-rename); the conventional embedder depot is `FileDepot::at(&mut fs, &rut_home())` — the home still explicit, the remote only the wire beside it; `path_for`/`evict` are concrete |
 | `load_dir(dir)` / `load_dir_with(dir, &remote)` / `load_dir_fetched(dir, &map)` | the walk and its fetched lanes — the yield is `rut_driver::Walk` ([the walk vs the offer](#the-walk-vs-the-offer)) |
 | `load_path_session(path)` / `load_path_session_with(path, &remote)` | dispatch on the shape: directory walk or closed `.rutbundle` |
 | `load_bundle_session(path)` | load a packed `.rutbundle` from disk — the pure container lane plus the file read |
