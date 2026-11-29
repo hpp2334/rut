@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-use rut_ast::{AnyHandle, BindKind, Binding, ExprRef, IdentId, Lit, MethodDeclNode, UseNode, Vis};
+use rut_ast::{AnyHandle, Binding, ExprRef, IdentId, Lit, MethodDeclNode, UseNode, Vis};
 
 use crate::doc::Span;
 use crate::resolve::cursor::Recv;
@@ -321,29 +321,15 @@ pub(crate) fn qualified_ty_name(w: &World, file: FileId, t: &Ty) -> Option<Strin
         .map(|t| t.name().to_string())
 }
 
-/// a binding row's type — declared-or-inferred, the world as the
-/// inference window (the hover/tooltip text for a local). A loop
-/// variable's iterated ELEMENT is the answer (`[Point]` iterates
-/// `Point`), the survey's for-of rule
+/// a binding row's type — the world-shaped door over the ONE row
+/// pricer ([`crate::resolve::ty_infer::binding_ty`]): the same window
+/// `expr_ty` rides (the chain as the inference window, the qualified
+/// lane as the hook). The row laws — a destructured row's positional
+/// tuple element, a loop var's iterated element — live in the pricer,
+/// never here
 pub(crate) fn binding_ty(w: &World, file: FileId, b: &Binding) -> Option<Ty> {
-    let head = w.file(file);
-    if let Some(sp) = b.ty_span {
-        return Some(Ty::of_annotation(head, sp));
-    }
-    // a destructured row takes its TUPLE element positionally
-    if let (Some(i), Some(ExprRef::Tuple(th))) = (b.destructure_index, b.init) {
-        let ast = head.doc.ast();
-        if let Some(&elem) = th.get(ast).elems.get(i) {
-            return expr_ty(w, file, elem);
-        }
-    }
-    let ty = b.init.and_then(|init| expr_ty(w, file, init))?;
-    if matches!(b.kind, BindKind::IterVar) {
-        if let Some(elem) = ty.first_arg() {
-            return Some(elem.clone());
-        }
-    }
-    Some(ty)
+    let (files, qual) = window(w, file);
+    crate::resolve::ty_infer::binding_ty(w.file(file), &files, b, &qual)
 }
 
 /// the resolver family's expression door — the display-side type
@@ -361,9 +347,23 @@ pub(crate) fn binding_ty(w: &World, file: FileId, b: &Binding) -> Option<Ty> {
 /// [`functions`](super::functions): what the doc binds, never the flat
 /// unique-match a same-named fn elsewhere would break); the
 /// written ret prices the call either way
-pub(crate) fn expr_ty<'a>(w: &'a World, file: FileId, e: ExprRef) -> Option<Ty> {
+pub(crate) fn expr_ty(w: &World, file: FileId, e: ExprRef) -> Option<Ty> {
+    let (files, qual) = window(w, file);
+    crate::resolve::ty_infer::expr_ty(w.file(file), &files, e, &qual)
+}
+
+/// the world as the inference window — the chain's files beside the
+/// qualified-lane hook: the ONE spelling the world-shaped doors
+/// (`expr_ty`, `binding_ty`) ride into the ty_infer family
+fn window<'a>(
+    w: &'a World,
+    file: FileId,
+) -> (
+    Vec<&'a File>,
+    impl Fn(&[String], bool) -> Option<QualHit<'a>> + 'a,
+) {
     let files: Vec<&'a File> = w.chain(file).map(|id| w.file(id)).collect();
-    let qual = |segs: &[String], is_ty: bool| -> Option<QualHit<'a>> {
+    let qual = move |segs: &[String], is_ty: bool| -> Option<QualHit<'a>> {
         if !is_ty && segs.len() == 1 {
             return super::functions(w, file, &segs[0])
                 .into_iter()
@@ -377,7 +377,7 @@ pub(crate) fn expr_ty<'a>(w: &'a World, file: FileId, e: ExprRef) -> Option<Ty> 
             QualHit::Fn(scope.fns.into_iter().next()?)
         })
     };
-    crate::resolve::ty_infer::expr_ty(w.file(file), &files, e, &qual)
+    (files, qual)
 }
 
 /// the type's own body, keyed by declaring form — the ONE

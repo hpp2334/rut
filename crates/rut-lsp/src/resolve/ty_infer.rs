@@ -28,8 +28,8 @@
 use crate::doc::is_cap;
 use crate::doc::IntSuffix;
 use rut_ast::{
-    Ast, BinOp, Binding, BlockNode, ElseBranch, ExprRef, Handle, Lit, PathSeg, SelfNode, StmtRef,
-    TyRef,
+    Ast, BinOp, BindKind, Binding, BlockNode, ElseBranch, ExprRef, Handle, Lit, PathSeg, SelfNode,
+    StmtRef, TyRef,
 };
 
 use crate::resolve::prefer_mounted;
@@ -224,8 +224,20 @@ pub(crate) fn expr_ty<'a>(
 /// a binding row's type, declared-or-inferred: the WRITTEN annotation
 /// (the verbatim span join beside the tree's shape), else the recorded
 /// init through the resolver over `idxs` (the window the caller rides
-/// — the old pass inferred against the whole chain). `None` when
-/// nothing derives — never wrong text.
+/// — the old pass inferred against the whole chain). THE row pricer —
+/// every read of a declared name rides it (expression path reads, the
+/// world-shaped adapter in `member.rs`, the typeDefinition lane), so
+/// the row laws live here, once:
+/// - a DESTRUCTURED row prices as its positional tuple element — a
+///   literal tuple init answers per element (each expr priced on its
+///   own: the tuple's whole-type inference is all-or-nothing, one
+///   miss would sink its siblings), any other init through its
+///   inferred tuple TYPE — never the whole tuple;
+/// - a loop var prices as its iterated ELEMENT (`[Point]` iterates
+///   `Point`, the survey's for-of rule), the whole type only when the
+///   iterated spelling has no element to take.
+///
+/// `None` when nothing derives — never wrong text.
 pub(crate) fn binding_ty<'a>(
     home: &File,
     idxs: &[&'a File],
@@ -235,7 +247,36 @@ pub(crate) fn binding_ty<'a>(
     if let Some(sp) = b.ty_span {
         return Some(Ty::of_annotation(home, sp));
     }
-    b.init.and_then(|init| expr_ty(home, idxs, init, qual))
+    let init = b.init?;
+    if let Some(i) = b.destructure_index {
+        // sub-lane 1 — a LITERAL tuple answers per element: each expr
+        // priced on its own (the whole-tuple inference is
+        // all-or-nothing — `let (a, b) = (1, mystery());` would sink
+        // `a`'s hint with `b`'s miss if priced as one tuple)
+        if let ExprRef::Tuple(th) = init {
+            let ast = home.doc.ast();
+            if let Some(&elem) = th.get(ast).elems.get(i) {
+                return expr_ty(home, idxs, elem, qual);
+            }
+        }
+        // sub-lane 2 — any OTHER init answers through its inferred
+        // tuple TYPE: the call's written ret, the awaited future's
+        // payload, a cast, a field read — whatever prices the init
+        let ty = expr_ty(home, idxs, init, qual)?;
+        if let Shape::Tuple(elems) = ty.shape {
+            return elems.into_iter().nth(i);
+        }
+        // a destructured row prices its element or nothing — never
+        // the whole tuple (arity overflow, non-tuple init)
+        return None;
+    }
+    let ty = expr_ty(home, idxs, init, qual)?;
+    if matches!(b.kind, BindKind::IterVar) {
+        if let Some(elem) = ty.first_arg() {
+            return Some(elem.clone());
+        }
+    }
+    Some(ty)
 }
 
 /// a `::` path names a module-qualified member: an enum-member value

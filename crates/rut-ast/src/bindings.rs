@@ -71,7 +71,8 @@ pub struct Binding {
     /// (`None` for params)
     pub init: Option<ExprRef>,
     /// the row's index within a destructured let (`let (a, b) = ..` —
-    /// the positional key the resolver splits a tuple initializer by)
+    /// the positional key the resolver splits the init's tuple by: a
+    /// literal's element exprs, else the init's inferred tuple type)
     pub destructure_index: Option<usize>,
 }
 

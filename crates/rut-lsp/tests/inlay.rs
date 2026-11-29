@@ -96,6 +96,17 @@ fn for_of_and_for_c_vars_get_hints() {
 }
 
 #[test]
+fn for_of_var_reads_price_the_element_downstream() {
+    // the loop var's READ prices the iterated element now (the row
+    // pricer is one home) — `p.x`'s receiver prices Point, the field
+    // read prices f64, so `v` gets its hint
+    let mut s = S::boot();
+    let src = "struct Point {\n    x: f64;\n}\nfn sum(points: [Point]) -> f64 {\n    for (let p of points) {\n        let v = p.x;\n        return v;\n    }\n    return 0.0;\n}\n";
+    let hs = s.inlay_all("file:///t/main.rut", src);
+    assert_eq!(labels(&hs), [": Point", ": f64"], "{hs:?}");
+}
+
+#[test]
 fn hint_and_hover_agree_on_the_type_text() {
     // the consistency law: the hint's type is the hover's type — one
     // source (the binding pass), defaults included
@@ -147,6 +158,22 @@ fn destructured_literal_tuple_hints_each_name() {
     assert_eq!(
         pos(&hs[1]),
         serde_json::json!({ "line": bl, "character": bc + 1 })
+    );
+}
+
+#[test]
+fn destructured_rows_split_the_init_s_tuple_type() {
+    // a NON-literal init answers through its inferred tuple TYPE —
+    // the fn's written ret — and the whole tuple never prices a row:
+    // an arity overflow, a non-tuple init, and a literal overflow all
+    // stay silent (never wrong text)
+    let mut s = S::boot();
+    let src = "fn pair() -> (i32, str) {\n    return (1, \"x\");\n}\nentry fn main() -> nil {\n    let (n, w) = pair();\n    let (a, b, c) = pair();\n    let (p, q, r) = (1, 2.0);\n    let (x, y) = 5;\n}\n";
+    let hs = s.inlay_all("file:///t/main.rut", src);
+    assert_eq!(
+        labels(&hs),
+        [": i32", ": str", ": i32", ": str", ": i32", ": f32"],
+        "{hs:?}"
     );
 }
 
@@ -517,34 +544,67 @@ fn the_http_chain_prices_through_the_real_members() {
     // reporter's statement in its POST-SEND-FACE form (the pair
     // destructure, the explicit `resp!` deref) inside an async fn.
     // The builder rung prices (`: Request` through the impl fns) and
-    // the send face answers the pair — as the WHOLE tuple per row:
-    // the display lane's destructured-row peel rides a literal tuple
-    // init only (`binding_ty`, a pre-existing shape this phase does
-    // not change), so `resp!` and everything downstream of it prices
-    // nothing in THIS spelling. The downstream rungs pin through the
-    // same real module with the response value arriving typed: the
-    // awaited `bytes` (`body()`'s Future face), then the last rung —
-    // `b.decode()` -> str through the primitive's own body
+    // the send face answers the pair — SPLIT PER ROW: the one row
+    // pricer (`ty_infer::binding_ty`) prices each destructured name
+    // as its positional tuple element of the awaited future's
+    // payload, so `resp!` peels the `?` and every downstream rung
+    // prices through the same real module: the awaited `bytes`
+    // (`body()`'s Future face), then the last rung — `b.decode()` ->
+    // str through the primitive's own body
     let mut s = S::boot();
-    s.index_mod_at(
-        "rut/http/src/mod.rut",
-        "http",
-        "",
-        include_str!("../../../rut/http/src/mod.rut"),
-    );
+    let http = include_str!("../../../rut/http/src/mod.rut");
+    s.index_mod_at("rut/http/src/mod.rut", "http", "", http);
     let src = "use http::HttpClient;\nasync fn go(client: HttpClient, url: str) -> str {\n    const req = client.get(url).build();\n    let (resp, err) = await req.send();\n    if (err != nil) { return \"\"; }\n    const r = resp!;\n    const b = await resp!.body();\n    const s = b.decode();\n    return s;\n}\nasync fn drain(r: Response) -> str {\n    const b = await r.body();\n    const s = b.decode();\n    return s;\n}\n";
-    let hs = s.inlay_all("file:///t/main.rut", src);
+    let uri = "file:///t/main.rut";
+    let hs = s.inlay_all(uri, src);
     assert_eq!(
         labels(&hs),
         [
             ": Request",
             "url:",
-            ": (?Response, ?SendError)",
-            ": (?Response, ?SendError)",
+            ": ?Response",
+            ": ?SendError",
+            ": Response",
+            ": bytes",
+            ": str",
             ": bytes",
             ": str",
         ],
         "{hs:?}"
+    );
+    // the pair destructures PER NAME: each hint anchored at its OWN
+    // ident's end — the rendered line reads
+    // `let (resp: ?Response, err: ?SendError) = await req.send();`
+    assert_eq!(pos(&hs[2]), end_of(src, "let (resp", 1));
+    assert_eq!(pos(&hs[3]), end_of(src, ", err", 1));
+    // one source: each hint's tooltip is its row's hover markdown
+    assert!(
+        tooltip(&hs[2]).contains("let resp: ?Response"),
+        "{}",
+        tooltip(&hs[2])
+    );
+    assert!(
+        tooltip(&hs[3]).contains("let err: ?SendError"),
+        "{}",
+        tooltip(&hs[3])
+    );
+    // hover agrees — the decl site and the `resp!.body()` read site
+    // ("resp" occurrences: 1 = the decl, 3 = the read in `.body()`)
+    let md = markdown(s.hover_in(uri, src, "resp", 1, 0));
+    assert!(md.contains("let resp: ?Response"), "{md}");
+    let md = markdown(s.hover_in(uri, src, "resp", 3, 0));
+    assert!(md.contains("let resp: ?Response"), "{md}");
+    // typeDefinition of the row lands on the element's type: the
+    // Response class in the mounted http module (was: the whole-tuple
+    // head, an empty answer)
+    let ds = s.typedef_at(uri, src, "resp", 1);
+    assert_eq!(ds.len(), 1, "{ds:?}");
+    assert_eq!(ds[0]["uri"], spelled("rut/http/src/mod.rut"), "{ds:?}");
+    let want = byte_of(http, "class Response", 1) + 6;
+    assert_eq!(
+        span_of(http, &ds[0]),
+        (want as usize, want as usize + 8),
+        "the Response class decl: {ds:?}"
     );
 }
 
