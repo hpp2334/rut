@@ -90,8 +90,16 @@ impl Doc {
             pre_items.push(ItemRef::Error(h));
         }
         let grafts = graft_table(source.text(), comments);
-        let (items, parse_diags) =
-            parse_item_window(mode, &mut toks, &mut ast, grafts, pre_items, 0, false);
+        let (items, parse_diags) = parse_item_window(
+            mode,
+            &mut toks,
+            source.line_starts(),
+            &mut ast,
+            grafts,
+            pre_items,
+            0,
+            false,
+        );
         let eof_hi = toks.last().map(|t| t.span.hi).unwrap_or(0);
         let root = ModuleNode {
             span: Span::new(0, eof_hi),
@@ -201,6 +209,7 @@ impl Doc {
         let (fresh, parse_diags) = parse_item_window(
             self.mode,
             &mut window,
+            self.src.line_starts(),
             &mut self.ast,
             grafts,
             Vec::new(),

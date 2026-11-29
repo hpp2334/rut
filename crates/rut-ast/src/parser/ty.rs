@@ -380,7 +380,7 @@ impl TypeFrame {
     }
 }
 
-impl Parser {
+impl Parser<'_> {
     /// §4.2 scan 1: `(` … `)` then `=>` (a `-> Type` may sit between).
     /// Read-only; never mutates parser state.
     pub(crate) fn scan_is_lambda(&self) -> bool {

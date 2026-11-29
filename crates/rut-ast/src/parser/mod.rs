@@ -80,13 +80,17 @@ pub fn parse_with_recover(src: String, mode: Mode) -> crate::Doc {
 ///
 /// `toks` and `ast` are borrowed and swapped out for the frame
 /// machine's duration, then put back — the fresh nodes land in the
-/// caller's store. `grafts` is the enriched comment table the doc
-/// chains graft from ([`graft_table`]; the grammar never consults
-/// comments, but decl nodes carry their chains — always on). `pre_items`
-/// are the lex-tier fences seeded ahead of the window (cold parses
-/// only — an edit window's fences live in the `Doc`'s managed prefix).
-/// `prev_end` seeds the exact-span helper: 0 for a cold parse, the
-/// window's first token lo for an edit (a degenerate fence must not
+/// caller's store. `lines` is the lexer's line-starts table over the
+/// SAME text `toks` indexes (absolute byte offsets — window tokens
+/// carry doc-absolute spans, the f-string hole tokens included); the
+/// member door's line predicate reads it (the lexer computes it in the
+/// same byte scan — no second pass). `grafts` is the enriched comment
+/// table the doc chains graft from ([`graft_table`]; the grammar never
+/// consults comments, but decl nodes carry their chains — always on).
+/// `pre_items` are the lex-tier fences seeded ahead of the window (cold
+/// parses only — an edit window's fences live in the `Doc`'s managed
+/// prefix). `prev_end` seeds the exact-span helper: 0 for a cold parse,
+/// the window's first token lo for an edit (a degenerate fence must not
 /// reach back before the window). `deep_already` presets the once-only
 /// nesting flags when the surviving subtrees already carry a "nesting
 /// too deep" row — the fresh parse then stays ≡ cold (the flat panel
@@ -94,9 +98,11 @@ pub fn parse_with_recover(src: String, mode: Mode) -> crate::Doc {
 ///
 /// Returns the root-level ITEM LIST (the throwaway module frame's
 /// payload — its slot is punched back) and the window's parse diags.
+#[allow(clippy::too_many_arguments)] // the one engine entry — its window and its facts, spelled flat
 pub(crate) fn parse_item_window(
     mode: Mode,
     toks: &mut Vec<Token>,
+    lines: &[u32],
     ast: &mut crate::Ast,
     grafts: Vec<Graft>,
     pre_items: Vec<ItemRef>,
@@ -111,6 +117,7 @@ pub(crate) fn parse_item_window(
     // convergence and the edit lane's mappings both key on it
     let mut p = Parser {
         toks: window.clone(),
+        lines,
         pos: 0,
         max_pos: 0,
         diags: Vec::new(),
@@ -213,8 +220,15 @@ pub(crate) struct Name {
     pub span: Span,
 }
 
-pub(crate) struct Parser {
+pub(crate) struct Parser<'a> {
     pub(crate) toks: Vec<Token>,
+    /// the lexer's line-starts table over the same text `toks`
+    /// indexes (absolute offsets — see [`parse_item_window`]); the
+    /// member door's line predicate reads it. Non-empty:
+    /// `lex_normalized` seeds `[0]`. Swaps nothing — the f-string
+    /// hole sub-parse changes `toks` only, and hole tokens are
+    /// doc-absolute too
+    lines: &'a [u32],
     pub(crate) pos: usize,
     /// debug monotone-cursor witness (C4)
     max_pos: usize,
@@ -238,7 +252,7 @@ pub(crate) struct Parser {
 
 // ---- span/cursor helpers (C4: cursor only ever moves forward) ----
 
-impl Parser {
+impl Parser<'_> {
     pub(crate) fn peek(&self, n: usize) -> &Token {
         self.toks
             .get(self.pos + n)
@@ -264,6 +278,17 @@ impl Parser {
     /// D6: a node's span ends at its OWN last consumed token)
     pub(crate) fn span_from(&self, lo: u32) -> Span {
         Span::new(lo, self.prev_end.max(lo))
+    }
+
+    /// THE MEMBER LAW's line predicate: same line ⟺ no line start in
+    /// `[dot_hi, member_lo)` — the lexer's own table (`lines`) is the
+    /// one fact, binary-searched; the trailing dot at end-of-line is
+    /// the editor's mid-typing shape, never a cross-line member.
+    /// Non-empty table (`lex_normalized` seeds `[0]`), and both bounds
+    /// are doc-absolute token offsets.
+    pub(crate) fn member_on_line(&self, dot_hi: u32, member_lo: u32) -> bool {
+        self.lines.partition_point(|&s| s < member_lo)
+            == self.lines.partition_point(|&s| s < dot_hi)
     }
 
     pub(crate) fn switch_to_hole(&mut self, toks: Vec<Token>) -> (Vec<Token>, usize, u32, u32) {

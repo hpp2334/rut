@@ -688,41 +688,63 @@ impl AtomFrame {
         loop {
             match p.tok() {
                 Tok::Dot => {
-                    p.bump();
-                    // `.0`/`.1` — tuple field access (the int token's
-                    // span IS the member's recorded span)
-                    let member = match p.tok().clone() {
-                        Tok::Int(v, None) => {
-                            let sp = p.bump().span;
-                            crate::Name {
-                                ident: p.ast.intern(&v.to_string()),
-                                span: sp,
+                    let dot = p.bump();
+                    // THE MEMBER LAW: a member name is a non-reserved
+                    // identifier on its dot's OWN line. A reserved head
+                    // or a token on a later line is the mid-typing edge
+                    // — the rung below keeps a real node at the cursor,
+                    // one honest diag reports the gap, and the next
+                    // statement parses whole (the trailing dot at
+                    // end-of-line is the editor's shape by construction)
+                    let reserved = match p.tok() {
+                        Tok::Ident(s) => is_reserved_kw(s),
+                        _ => false,
+                    };
+                    let member = if reserved {
+                        // the `binding_name` precedent: a reserved word
+                        // never names a member
+                        let found = p.peek(0).describe();
+                        p.err_here(format!("expected a member name, found {found}"));
+                        None
+                    } else if !p.member_on_line(dot.span.hi, p.span().lo) {
+                        p.err(dot.span, "a member name must stay on its '.''s line");
+                        None
+                    } else {
+                        // `.0`/`.1` — tuple field access (the int
+                        // token's span IS the member's recorded span);
+                        // the same line predicate gates it — a
+                        // later-line index is the same mid-typing shape
+                        match p.tok().clone() {
+                            Tok::Int(v, None) => {
+                                let sp = p.bump().span;
+                                Some(crate::Name {
+                                    ident: p.ast.intern(&v.to_string()),
+                                    span: sp,
+                                })
                             }
-                        }
-                        _ => {
-                            let Some(n) = p.expect_ident("a member name") else {
-                                // the incomplete rung: the member is
-                                // being typed — the partial METHOD
-                                // shape (absent member) keeps a real
-                                // node at the cursor instead of
-                                // fencing the whole statement
-                                let node = MethodNode {
-                                    span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
-                                    recv: e,
-                                    member: None,
-                                    generics: Vec::new(),
-                                    args: Vec::new(),
-                                    rparen: None,
-                                }
-                                .allocate(&mut p.ast);
-                                e = node;
-                                continue;
-                            };
-                            crate::Name {
+                            _ => p.expect_ident("a member name").map(|n| crate::Name {
                                 ident: n.id,
                                 span: n.span,
-                            }
+                            }),
                         }
+                    };
+                    let Some(member) = member else {
+                        // the incomplete rung: the member is
+                        // being typed — the partial METHOD
+                        // shape (absent member) keeps a real
+                        // node at the cursor instead of
+                        // fencing the whole statement
+                        let node = MethodNode {
+                            span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
+                            recv: e,
+                            member: None,
+                            generics: Vec::new(),
+                            args: Vec::new(),
+                            rparen: None,
+                        }
+                        .allocate(&mut p.ast);
+                        e = node;
+                        continue;
                     };
                     if matches!(p.tok(), Tok::Lt) && p.scan_is_generic_args() {
                         p.bump();

@@ -9,6 +9,7 @@ mod common;
 use common::parse;
 use rut_ast::parser::Mode;
 use rut_ast::{AnyHandle, ExprRef, ItemRef, MethodNode, StmtRef, TyRef, UseNode};
+use rut_lexer::span::Span;
 
 fn let_init_of(src: &str) -> (rut_ast::Doc, ExprRef) {
     let (doc, diags) = parse(src, Mode::Impl);
@@ -144,6 +145,217 @@ fn a_missing_member_is_a_partial_method_node_at_the_cursor() {
         }
     }
     panic!("no fn/let in the module");
+}
+
+// ---- the member law: a member name rides its dot's line ----
+
+/// the shared shape: the rung init of the FIRST let, the fn's stmt
+/// list, and the dot's own byte (the consumer's cursor probe).
+/// `recv_dot` is the receiver-plus-dot spelling to locate (`"obj."`)
+fn trailing_dot_rung(src: &str, recv_dot: &str) -> (rut_ast::Doc, Vec<rut_lexer::diag::Diag>, u32) {
+    let (doc, diags) = parse(src, Mode::Impl);
+    let ast = doc.ast();
+    let Some(ItemRef::Fn(h)) = ast.root().items(ast).first() else {
+        panic!("fn expected")
+    };
+    let fb = h.get(ast).body.expect("the body parsed");
+    let StmtRef::Let(l) = &fb.get(ast).stmts[0] else {
+        panic!("let expected, got {:?}", fb.get(ast).stmts[0])
+    };
+    let ExprRef::Method(m) = l.get(ast).init else {
+        panic!("partial method expected: {:?}", l.get(ast).init)
+    };
+    assert!(
+        m.get(ast).member.is_none(),
+        "the member slot is absent: {:?}",
+        m.get(ast).member
+    );
+    let dot = src
+        .find(recv_dot)
+        .map(|i| i as u32 + recv_dot.len() as u32 - 1)
+        .unwrap();
+    let at = ast.node_at(dot).expect("a real node at the dot");
+    assert!(at.is::<MethodNode>(), "{}", at.kind_name());
+    (doc, diags, dot)
+}
+
+#[test]
+fn a_reserved_head_after_a_trailing_dot_is_the_rung_and_the_follower_parses_whole() {
+    // `obj.` at end-of-line, the follower's head `const` on the next
+    // line — the reserved refusal fires (the binding_name precedent:
+    // a reserved word never names a member) and the follower keeps its
+    // head. The old grammar swallowed `const` as the member name and
+    // re-shaped the statement below into an Assign
+    let src = "fn f(obj: C) -> i32 {\n    let x = obj.\n    const y = 1;\n    return x;\n}\n";
+    let (doc, diags, _) = trailing_dot_rung(src, "obj.");
+    assert_eq!(diags.len(), 2, "{diags:?}");
+    assert_eq!(
+        diags[0].msg, "expected a member name, found `const`",
+        "the reserved refusal, spanned at the keyword"
+    );
+    let kw = src.find("const").unwrap() as u32;
+    assert_eq!(
+        diags[0].span,
+        Span::new(kw, kw + 5),
+        "the reserved refusal, spanned at the keyword"
+    );
+    assert_eq!(
+        diags[1].msg, "expected `;`, found `const`",
+        "the honest `;` gap of the statement being typed"
+    );
+    // the follower statement parsed whole: a `const` binding, then the
+    // return
+    let ast = doc.ast();
+    let stmts = &ast
+        .root()
+        .items(ast)
+        .first()
+        .and_then(|i| match *i {
+            ItemRef::Fn(h) => h.get(ast).body,
+            _ => None,
+        })
+        .expect("the body parsed")
+        .get(ast)
+        .stmts;
+    let StmtRef::Let(follow) = &stmts[1] else {
+        panic!("the follower lost its head: {:?}", stmts[1])
+    };
+    assert!(follow.get(ast).is_const);
+    assert!(matches!(&stmts[2], StmtRef::Return(_)), "{:?}", stmts[2]);
+}
+
+#[test]
+fn an_ident_led_follower_after_a_trailing_dot_is_the_rung_named_at_the_dot() {
+    // the ident-led follower (`log.info(..)` below): the line refusal
+    // names the law, SPANNED AT THE DOT — the old grammar swallowed
+    // `log` cleanly (zero diags, still no completion)
+    let src = "fn f(obj: C) -> i32 {\n    let x = obj.\n    log.info(\"hi\");\n    return x;\n}\n";
+    let (doc, diags, dot) = trailing_dot_rung(src, "obj.");
+    assert_eq!(diags.len(), 2, "{diags:?}");
+    assert_eq!(
+        diags[0].span,
+        Span::new(dot, dot + 1),
+        "the diag sits at the dot"
+    );
+    assert_eq!(diags[0].msg, "a member name must stay on its '.''s line");
+    // the follower statement parsed whole — the member call with its
+    // head AND its member
+    let ast = doc.ast();
+    let stmts = &ast
+        .root()
+        .items(ast)
+        .first()
+        .and_then(|i| match *i {
+            ItemRef::Fn(h) => h.get(ast).body,
+            _ => None,
+        })
+        .expect("the body parsed")
+        .get(ast)
+        .stmts;
+    let StmtRef::Expr(follow) = &stmts[1] else {
+        panic!("the follower lost its head: {:?}", stmts[1])
+    };
+    let ExprRef::Method(call) = follow else {
+        panic!("the member call expected: {follow:?}")
+    };
+    let member = call.get(ast).member.expect("the follower kept its member");
+    assert_eq!(ast.name(member.ident), "info");
+}
+
+#[test]
+fn a_same_line_member_parses_exactly_as_before_the_law() {
+    // the control: same-line members keep today's shapes, and a
+    // receiver on an earlier line is NOT the mid-typing edge — the
+    // predicate compares the member to its DOT, never to the receiver
+    let (doc, diags) = parse(
+        "fn f(obj: C) -> i32 {\n    let a = obj.field;\n    let b = obj\n        .method();\n    return a;\n}\n",
+        Mode::Impl,
+    );
+    assert!(diags.is_empty(), "same-line members parse clean: {diags:?}");
+    let ast = doc.ast();
+    let body = ast
+        .root()
+        .items(ast)
+        .first()
+        .and_then(|i| match *i {
+            ItemRef::Fn(h) => h.get(ast).body,
+            _ => None,
+        })
+        .expect("the body parsed");
+    let stmts = &body.get(ast).stmts;
+    let StmtRef::Let(a) = &stmts[0] else {
+        panic!("let expected")
+    };
+    let ExprRef::Field(field) = a.get(ast).init else {
+        panic!("field access expected: {:?}", a.get(ast).init)
+    };
+    assert_eq!(ast.name(field.get(ast).name.ident), "field");
+    let StmtRef::Let(b) = &stmts[1] else {
+        panic!("let expected")
+    };
+    let ExprRef::Method(call) = b.get(ast).init else {
+        panic!("member call expected: {:?}", b.get(ast).init)
+    };
+    let d = call.get(ast);
+    let member = d.member.expect("the chained member parses");
+    assert_eq!(ast.name(member.ident), "method");
+    assert!(d.rparen.is_some(), "the call closed");
+    assert!(!ast.is_incomplete(call.any()));
+}
+
+#[test]
+fn the_tuple_index_rides_the_same_line_predicate() {
+    // `.0` on its dot's line parses exactly as before the law …
+    let (doc, diags) = parse(
+        "fn f(t: (i32, i32)) -> i32 {\n    let a = t.0;\n    return a;\n}\n",
+        Mode::Impl,
+    );
+    assert!(diags.is_empty(), "{diags:?}");
+    let ast = doc.ast();
+    let stmts = &ast
+        .root()
+        .items(ast)
+        .first()
+        .and_then(|i| match *i {
+            ItemRef::Fn(h) => h.get(ast).body,
+            _ => None,
+        })
+        .expect("the body parsed")
+        .get(ast)
+        .stmts;
+    let StmtRef::Let(l) = &stmts[0] else {
+        panic!("let expected")
+    };
+    let ExprRef::Field(field) = l.get(ast).init else {
+        panic!("tuple index expected: {:?}", l.get(ast).init)
+    };
+    assert_eq!(ast.name(field.get(ast).name.ident), "0");
+
+    // … and a later-line index is the same mid-typing shape: the rung,
+    // the index never swallowed, the diag at the dot
+    let src = "fn f(t: (i32, i32)) -> i32 {\n    let a = t.\n    0;\n    return a;\n}\n";
+    let (doc, diags, dot) = trailing_dot_rung(src, "t.");
+    assert_eq!(diags.len(), 2, "{diags:?}");
+    assert_eq!(diags[0].span, Span::new(dot, dot + 1));
+    assert_eq!(diags[0].msg, "a member name must stay on its '.''s line");
+    let ast = doc.ast();
+    let stmts = &ast
+        .root()
+        .items(ast)
+        .first()
+        .and_then(|i| match *i {
+            ItemRef::Fn(h) => h.get(ast).body,
+            _ => None,
+        })
+        .expect("the body parsed")
+        .get(ast)
+        .stmts;
+    // the `0` stayed a statement of its own
+    let StmtRef::Expr(zero) = &stmts[1] else {
+        panic!("the index was swallowed: {:?}", stmts[1])
+    };
+    assert_eq!(doc.text(zero.span(ast)), "0");
+    assert!(matches!(&stmts[2], StmtRef::Return(_)), "{:?}", stmts[2]);
 }
 
 #[test]
