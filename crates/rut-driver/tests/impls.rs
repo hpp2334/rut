@@ -896,9 +896,11 @@ fn enum_pub_methods_cross_private_ones_stay_home() {
         &[(1, surface, "dial".to_string())],
     );
     let ds: Vec<String> = private.diags.iter().map(|d| d.msg.clone()).collect();
+    // the miss is the receiver-dispatch lane's own answer (the static
+    // lane never sees a variant value's method call): the instance
+    // residue names the receiver and the member
     assert!(
-        ds.iter()
-            .any(|d| d.contains("no method `hidden`") || d.contains("unknown name `Dial::hidden`")),
+        ds.iter().any(|d| d.contains("no method `hidden`")),
         "a private enum method is invisible at the consumer: {ds:?}"
     );
 }

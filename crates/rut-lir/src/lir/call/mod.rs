@@ -168,6 +168,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 &args,
                 expected,
                 sp,
+                segs[1].name.span,
             ) {
                 return r;
             }
@@ -230,6 +231,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 args,
                 expected,
                 sp,
+                // each stage's miss at its own segment's name span
+                segs[0].name.span,
+                segs[1].name.span,
             );
         }
         if segs.len() >= 3 {
@@ -242,6 +246,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 &args,
                 expected,
                 sp,
+                segs[segs.len() - 1].name.span,
             ) {
                 return r;
             }
@@ -712,7 +717,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // class-method call is the construction, the bracket only
             // aims it)
             if let Some(&ctor) = self.ctx.class_ctors.get(&name) {
-                return self.compile_static_call(name, generics, ctor, vec![], args, expected, sp);
+                // the ctor spelling has no member segment — the
+                // type-call IS the member spelling (and the ctor names a
+                // real method: the member stage cannot miss here)
+                return self.compile_static_call(
+                    name,
+                    generics,
+                    ctor,
+                    vec![],
+                    args,
+                    expected,
+                    sp,
+                    segs[0].name.span,
+                    segs[0].name.span,
+                );
             }
             if d.kind == crate::check::DataKind::Class {
                 self.ctx.err(sp, format!(
@@ -738,7 +756,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // byte crossed the surface row, the registry names the member:
         // the identical lowering (`Point(..)` at a distance)
         if let Some(&ctor) = self.ctx.class_ctors.get(&name) {
-            return self.compile_static_call(name, generics, ctor, vec![], args, expected, sp);
+            // the ctor spelling has no member segment — the type-call
+            // IS the member spelling
+            return self.compile_static_call(
+                name,
+                generics,
+                ctor,
+                vec![],
+                args,
+                expected,
+                sp,
+                segs[0].name.span,
+                segs[0].name.span,
+            );
         }
         // a used type's miss — a known name, a known fix: the used
         // class's construction is a (designated) class method, a used
@@ -811,7 +841,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// (`Type::member(..)`) — or the walk exhausts and `name` is the
     /// leaf (a fn, or the module's type-call). Every crossing runs the
     /// visibility predicate. `None` = the head is not a module — the
-    /// caller's ordinary arms carry on.
+    /// caller's ordinary arms carry on. `member_span` is the trailing
+    /// member's name span (the static form's member-stage miss sits
+    /// there).
+    #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     pub(crate) fn compile_qualified_call(
         &mut self,
         segs: &[PathSeg],
@@ -820,6 +853,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         args: &[ExprRef],
         expected: Option<TypeId>,
         sp: rut_lexer::span::Span,
+        member_span: rut_lexer::span::Span,
     ) -> Option<TcResult<TypeId>> {
         if segs.is_empty() || !segs[0].generics.is_empty() {
             return None; // generics on a non-module segment: not a mod path
@@ -891,6 +925,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 args.to_vec(),
                 expected,
                 sp,
+                // the walked type's segment, and the trailing member's
+                seg.name.span,
+                member_span,
             ));
         }
         // the whole receiver walked as mods: `name` is the leaf
@@ -945,6 +982,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Some(self.compile_newtype_ctor(name, &d, g, args.to_vec(), expected, sp));
             }
             if let Some(&ctor) = self.ctx.class_ctors.get(&name) {
+                // the ctor spelling has no member segment — the
+                // type-call IS the member spelling (and the ctor names a
+                // real method: the member stage cannot miss here; the
+                // walked leaf names no segment of its own, so the
+                // call's span carries the impossible arm)
                 return Some(self.compile_static_call(
                     name,
                     generics.to_vec(),
@@ -952,6 +994,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     vec![],
                     args.to_vec(),
                     expected,
+                    sp,
+                    sp,
                     sp,
                 ));
             }

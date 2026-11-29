@@ -1,8 +1,32 @@
 //! Builtin receivers: `bytes(n)` allocation, the `?T` erasure-box recovery, and static calls to named builtins.
 
-use crate::check::{DataDecl, TcResult};
+use crate::check::{DataDecl, EnumDecl, ExternGeneric, TcResult};
 use crate::lir::*;
 use rut_core::sym;
+
+/// The static head's resolved answer — stage 1's vocabulary. The
+/// member stage is an exhaustive match over it; every variant owns its
+/// miss, named per kind, at the member segment. `Nothing` is a
+/// resolved answer, not a fall-through: the head binds no type, and
+/// the type tier's own cascade diagnoses it at the head segment.
+enum ResolvedHead {
+    /// a core native head — the ambient constructor spellings
+    /// (`bytes`/`str`) carry `None`; a surface builtin container
+    /// (`opaque`, the used `Weak`) carries its row
+    Native(Option<rut_core::binary::NativeTy>),
+    /// the current unit's own struct/class decl (the decl cloned —
+    /// stage 2 owns it)
+    Data(IdentId, DataDecl),
+    /// a used generic class — the template row (a generic class rides
+    /// `extern_types` too; this arm answers first)
+    ExternGeneric(ExternGeneric),
+    /// a used plain type — the exporter's scope-qualified id
+    ExternData(TypeId),
+    /// the current unit's own enum
+    Enum(EnumDecl),
+    /// the head binds no type — the type tier's cascade answers
+    Nothing,
+}
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     /// `bytes(n)` — a zeroed immutable buffer of `n` octets.
@@ -114,12 +138,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         args: Vec<ExprRef>,
         expected: Option<TypeId>,
         sp: rut_lexer::span::Span,
+        head_span: rut_lexer::span::Span,
+        member_span: rut_lexer::span::Span,
     ) -> TcResult<TypeId> {
-        // core builtin statics: the erasure primitive's
-        // `new`/`downcast` statics and the `bytes`/`str` constructors —
-        // AMBIENT now: the arms fire
-        // whenever core is mounted, no `use` required
-        let core_ty = self.ctx.extern_native_type(base);
         // Explicit type args on a static head are meaningful only where the
         // member can use them (`Vec<u32>.from(..)` — the element type);
         // everywhere else they stay unsupported rather than silently ignored.
@@ -142,474 +163,589 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // a used namespace's members (`Math.sqrt`) died with the
         // namespace mechanism — the dep-module lane owns qualified
         // member calls now (`math::sqrt(x)`)
-        match (base, member) {
-            (sym::BYTES, sym::FROM) => {
-                // bytes.from(a) — copy an Array<u8> into an immutable
-                // buffer
-                if args.len() != 1 {
-                    self.ctx.err(sp, "bytes.from(source) takes one `Array<u8>`");
-                    return Err(());
+        // STAGE 1 — the head: the ONE resolution, today's arm order.
+        let head = self.resolve_static_head(base);
+        // STAGE 2 — the member: the exhaustive match over the resolved
+        // head. Each arm is today's logic verbatim, plus its own miss —
+        // the kind the arm holds, at the member segment.
+        match head {
+            ResolvedHead::Native(core_ty) => {
+                // core builtin statics: the erasure primitive's
+                // `new`/`downcast` statics and the `bytes`/`str`
+                // constructors — AMBIENT now: the arms fire
+                // whenever core is mounted, no `use` required
+                match (base, member) {
+                    (sym::BYTES, sym::FROM) => {
+                        // bytes.from(a) — copy an Array<u8> into an immutable
+                        // buffer
+                        if args.len() != 1 {
+                            self.ctx.err(sp, "bytes.from(source) takes one `Array<u8>`");
+                            return Err(());
+                        }
+                        let hint = Some(self.ctx.mk_array(TY_U8));
+                        let at = self.compile_expr(args[0], hint)?;
+                        match self.ctx.types.kind(at) {
+                            TyKind::Array { elem } if *elem == TY_U8 => {}
+                            _ => {
+                                self.ctx.err(
+                                    sp,
+                                    format!(
+                                        "bytes.from expects `Array<u8>` — found `{}`",
+                                        self.ctx.type_name(at)
+                                    ),
+                                );
+                                return Err(());
+                            }
+                        }
+                        let src = self.last_reg;
+                        let dst = self.new_reg(TY_BYTES);
+                        self.emit(
+                            Op::Own {
+                                dst,
+                                src,
+                                ty: TY_BYTES,
+                            },
+                            sp.lo,
+                        );
+                        return Ok(TY_BYTES);
+                    }
+                    (sym::BYTES, sym::ZEROED) => {
+                        // bytes.zeroed(n) — n zeroed octets
+                        if args.len() != 1 {
+                            self.ctx.err(sp, "bytes.zeroed(n) takes one `i32`");
+                            return Err(());
+                        }
+                        let t = self.compile_expr(args[0], Some(TY_I32))?;
+                        if t != TY_I32 {
+                            self.ctx.err(sp, "bytes.zeroed takes an `i32`");
+                        }
+                        let len_reg = self.last_reg;
+                        let dst = self.new_reg(TY_BYTES);
+                        self.emit(
+                            Op::ArrNew {
+                                dst,
+                                ty: TY_BYTES,
+                                len: len_reg,
+                                repr: self.ctx.types.repr_of(TY_U8),
+                            },
+                            sp.lo,
+                        );
+                        return Ok(TY_BYTES);
+                    }
+                    (sym::BYTES, sym::CONCAT) => {
+                        // bytes.concat(a, b) — the fresh owned join:
+                        // concatenation materializes, both operands' window
+                        // bytes copy out (views flatten to owned)
+                        if args.len() != 2 {
+                            self.ctx.err(sp, "bytes.concat(a, b) takes two `bytes`");
+                            return Err(());
+                        }
+                        let at = self.compile_expr(args[0], Some(TY_BYTES))?;
+                        if !matches!(self.ctx.types.kind(at), TyKind::Bytes) {
+                            self.ctx.err(
+                                args[0].span(self.ctx.ast),
+                                format!(
+                                    "bytes.concat expects `bytes` — found `{}`",
+                                    self.ctx.type_name(at)
+                                ),
+                            );
+                            return Err(());
+                        }
+                        let a = self.last_reg;
+                        let bt = self.compile_expr(args[1], Some(TY_BYTES))?;
+                        if !matches!(self.ctx.types.kind(bt), TyKind::Bytes) {
+                            self.ctx.err(
+                                args[1].span(self.ctx.ast),
+                                format!(
+                                    "bytes.concat expects `bytes` — found `{}`",
+                                    self.ctx.type_name(bt)
+                                ),
+                            );
+                            return Err(());
+                        }
+                        let b = self.last_reg;
+                        let dst = self.new_reg(TY_BYTES);
+                        {
+                            let (argv_off, argc) = self.pool_args(&[b]);
+                            self.emit(
+                                Op::CallNat {
+                                    nat: Nat::BytesConcat,
+                                    recv: a,
+                                    argv_off,
+                                    argc,
+                                    dst,
+                                },
+                                sp.lo,
+                            );
+                        }
+                        return Ok(TY_BYTES);
+                    }
+                    (sym::STR, sym::FROM_CODE) => {
+                        // str.from_code(n) -> str — the 1-codepoint str for the
+                        // codepoint `n` (`char` is gone)
+                        if args.len() != 1 {
+                            self.ctx
+                                .err(sp, "str.from_code(n) takes one `u32` codepoint");
+                            return Err(());
+                        }
+                        let t = self.compile_expr(args[0], Some(TY_U32))?;
+                        if t != TY_U32 {
+                            self.ctx.err(
+                                args[0].span(self.ctx.ast),
+                                format!(
+                                    "str.from_code takes a `u32`, found `{}`",
+                                    self.ctx.type_name(t)
+                                ),
+                            );
+                        }
+                        let cp = self.last_reg;
+                        let dst = self.new_reg(TY_STR);
+                        {
+                            let (argv_off, argc) = self.pool_args(&[cp]);
+                            self.emit(
+                                Op::CallNat {
+                                    nat: Nat::StrFromCode,
+                                    recv: NOREG,
+                                    argv_off,
+                                    argc,
+                                    dst,
+                                },
+                                sp.lo,
+                            );
+                        }
+                        return Ok(TY_STR);
+                    }
+                    (sym::WEAK, sym::NEW) if self.ctx.used.contains(&sym::WEAK) => {
+                        // Weak::new(v) — the weak box's construction (v1):
+                        // the class-method form of the old type-call.
+                        // IMPORT-GATED like the type position (`use core::{ Weak }`):
+                        // without the use the head misses to the tail's
+                        // not-in-scope diagnostic naming the fix.
+                        // Exactly one argument; its type is the instantiation's
+                        // elem and must be a reference type (every non-primitive
+                        // is — the `Weak<i32>` admission diagnoses here, the
+                        // `is_ref` gate). The op consumes the argument's
+                        // temporary (the one consuming op).
+                        if args.len() != 1 {
+                            self.ctx.err(
+                        sp,
+                        "Weak::new(v) takes exactly one argument — the value to weak-reference",
+                    );
+                            return Err(());
+                        }
+                        let elem = self.compile_expr(args[0], None)?;
+                        if !self.ctx.types.is_ref(elem) {
+                            self.ctx.err(
+                                sp,
+                                format!(
+                                    "weak needs a reference type — `{}` moves by value",
+                                    self.ctx.type_name(elem)
+                                ),
+                            );
+                            return Err(());
+                        }
+                        let weak_ty = self.ctx.mk_weak(elem);
+                        let src = self.last_reg;
+                        let dst = self.new_reg(weak_ty);
+                        self.emit(
+                            Op::WeakNew {
+                                dst,
+                                src,
+                                ty: weak_ty,
+                            },
+                            sp.lo,
+                        );
+                        return Ok(weak_ty);
+                    }
+                    _ => {}
                 }
-                let hint = Some(self.ctx.mk_array(TY_U8));
-                let at = self.compile_expr(args[0], hint)?;
-                match self.ctx.types.kind(at) {
-                    TyKind::Array { elem } if *elem == TY_U8 => {}
-                    _ => {
+                // the erasure primitive's member static (builtin-
+                // surface phase 2): `opaque.downcast<T>(o)` — construction moved
+                // to the call form `opaque(v)`. The lowercase
+                // spelling IS the interner's own (`sym::OPAQUE`)
+                if core_ty == Some(rut_core::binary::NativeTy::Opaque) && base == sym::OPAQUE {
+                    match member {
+                        sym::DOWNCAST => {
+                            if args.len() != 1 || member_generics.len() != 1 {
+                                self.ctx.err(
+                            sp,
+                            "opaque.downcast<T>(o) takes one explicit type argument and one value",
+                        );
+                                return Err(());
+                            }
+                            let want = self.resolve_type_now(member_generics[0]);
+                            // The erasure box recovers concrete types; the ONE trait-
+                            // object exception is the engine-woven Future (the
+                            // async lane's crossings — phase 2b): the box stores
+                            // the construction site's `Future<T>` object spelling,
+                            // so `downcast<Future<nil>>` matches the sleep mint's
+                            // seal by the same id. Every other trait object keeps
+                            // the refusal (the amendment lands with the
+                            // any-removal phase).
+                            let downcastable = match self.ctx.types.kind(want) {
+                                TyKind::IfaceObj { iface_id } => {
+                                    let tid = *iface_id;
+                                    self.ctx
+                                        .iface_inst
+                                        .iter()
+                                        .find(|(_, &id)| id == tid)
+                                        .map(|((n, _), _)| *n == sym::FUTURE)
+                                        .unwrap_or(false)
+                                }
+                                _ => true,
+                            };
+                            if !downcastable {
+                                self.ctx.err(sp, "downcast needs a CONCRETE type — interface objects have no recovery path");
+                                return Err(());
+                            }
+                            let t = self.compile_expr(args[0], Some(TY_OPAQUE))?;
+                            if t != TY_OPAQUE {
+                                self.ctx.err(sp, "downcast takes an `opaque` box");
+                                return Err(());
+                            }
+                            let orecv = self.last_reg;
+                            return self.emit_opaque_downcast(want, orecv, sp);
+                        }
+                        _ => {
+                            self.ctx.err(sp, format!(
+                        "`opaque` has no static `{}` — the primitive's member is `downcast<T>`; construct with `opaque(v)`",
+                        self.ctx.name(member)
+                    ));
+                            return Err(());
+                        }
+                    }
+                }
+                // the arm's miss: the kind the arm holds — the builtin
+                // container — at the member segment
+                self.ctx.err(
+                    member_span,
+                    format!(
+                        "no static `{}` on the builtin type `{}`",
+                        self.ctx.name(member),
+                        self.ctx.name(base)
+                    ),
+                );
+                Err(())
+            }
+            // class method call: `Circle.new(..)` — resolve the
+            // class BY NAME first, then its member: searching for the first
+            // class with a same-named method would shadow every later class
+            // (two `new`s in one module made the second uncallable)
+            // (stage 1 resolved the decl; the clone rides the arm)
+            ResolvedHead::Data(dname, d) => {
+                if let Some((_, fmnode)) = d.methods.iter().find(|(m, _)| *m == member).cloned() {
+                    // the member-visibility law: a static takes the `pub`
+                    // dial like any member — the `[constructor]` sugar
+                    // (`Type(..)`) lowers through this very arm, so the
+                    // construction seal rides the member's `pub` too
+                    let mvis = fmnode.get(self.ctx.ast).vis();
+                    if let Some(msg) =
+                        self.ctx
+                            .member_vis_err(dname, fmnode.span(self.ctx.ast), member, mvis)
+                    {
+                        self.ctx.err(sp, msg);
+                        return Err(());
+                    }
+                    // The mint: (decl name, decl, method node, class args).
+                    //
+                    // The class is looked up BY NAME: `HashMap<K, i64>` IS
+                    // the generic class (one name, one decl — the row form
+                    // is repealed), so the explicit-arguments arm instanti-
+                    // ates it directly and the inference arm follows the
+                    // expected type's own instantiation.
+                    let mint: (IdentId, DataDecl, Handle<MethodDeclNode>, Vec<TypeId>) =
+                        if !base_generics.is_empty() {
+                            let args: Vec<TypeId> = base_generics
+                                .iter()
+                                .map(|g| self.resolve_type_now(*g))
+                                .collect();
+                            (dname, d.clone(), fmnode, args)
+                        } else if !d.generics.is_empty() {
+                            // infer from the expected type first: a method whose
+                            // return elem DIFFERS from the class's (`enumerate ->
+                            // Flow<(i32, E)>` on a `Flow<i32>` receiver)
+                            // constructs at the RETURN's arguments — the
+                            // enclosing method's class args would mint the wrong
+                            // instantiation. `Self`-shaped returns carry the
+                            // same args, so the ordinary `Flow.new` shape mints
+                            // identically; the `Self`-ish arm stays as the
+                            // fallback (`new` with no expected in sight).
+                            match expected.and_then(|e| self.ctx.inst_data.get(&e).cloned()) {
+                                Some((ed, eargs)) if ed == dname => {
+                                    (dname, d.clone(), fmnode, eargs)
+                                }
+                                _ if self.current_class == Some(dname) => {
+                                    let args: Vec<TypeId> = d
+                                        .generics
+                                        .iter()
+                                        .map(|g| {
+                                            self.subst
+                                                .iter()
+                                                .find(|(n, _)| n == g)
+                                                .map(|(_, t)| *t)
+                                                .unwrap_or(TY_I32)
+                                        })
+                                        .collect();
+                                    (dname, d.clone(), fmnode, args)
+                                }
+                                _ => {
+                                    self.ctx.err(sp, format!(
+                                "cannot infer the type arguments for `{b}` — annotate the binding (`let c: {b}<T> = {b}::{m}(..)`)",
+                                b = self.ctx.name(base), m = self.ctx.name(member)
+                            ));
+                                    return Err(());
+                                }
+                            }
+                        } else {
+                            (dname, d.clone(), fmnode, vec![])
+                        };
+                    let (dname, d, mnode, class_args) = mint;
+                    if !d.generics.is_empty() && class_args.len() != d.generics.len() {
                         self.ctx.err(
                             sp,
                             format!(
-                                "bytes.from expects `Array<u8>` — found `{}`",
-                                self.ctx.type_name(at)
+                                "`{}`<..> takes {} type argument(s), {} given",
+                                self.ctx.name(dname),
+                                d.generics.len(),
+                                class_args.len()
                             ),
                         );
                         return Err(());
                     }
+                    let self_ty = if d.generics.is_empty() {
+                        d.ty
+                    } else {
+                        self.ctx.mk_data_inst(dname, class_args.clone(), sp)
+                    };
+                    return self.compile_direct_method(dname, class_args, self_ty, mnode, args, sp);
                 }
-                let src = self.last_reg;
-                let dst = self.new_reg(TY_BYTES);
-                self.emit(
-                    Op::Own {
-                        dst,
-                        src,
-                        ty: TY_BYTES,
-                    },
-                    sp.lo,
-                );
-                return Ok(TY_BYTES);
-            }
-            (sym::BYTES, sym::ZEROED) => {
-                // bytes.zeroed(n) — n zeroed octets
-                if args.len() != 1 {
-                    self.ctx.err(sp, "bytes.zeroed(n) takes one `i32`");
-                    return Err(());
-                }
-                let t = self.compile_expr(args[0], Some(TY_I32))?;
-                if t != TY_I32 {
-                    self.ctx.err(sp, "bytes.zeroed takes an `i32`");
-                }
-                let len_reg = self.last_reg;
-                let dst = self.new_reg(TY_BYTES);
-                self.emit(
-                    Op::ArrNew {
-                        dst,
-                        ty: TY_BYTES,
-                        len: len_reg,
-                        repr: self.ctx.types.repr_of(TY_U8),
-                    },
-                    sp.lo,
-                );
-                return Ok(TY_BYTES);
-            }
-            (sym::BYTES, sym::CONCAT) => {
-                // bytes.concat(a, b) — the fresh owned join:
-                // concatenation materializes, both operands' window
-                // bytes copy out (views flatten to owned)
-                if args.len() != 2 {
-                    self.ctx.err(sp, "bytes.concat(a, b) takes two `bytes`");
-                    return Err(());
-                }
-                let at = self.compile_expr(args[0], Some(TY_BYTES))?;
-                if !matches!(self.ctx.types.kind(at), TyKind::Bytes) {
-                    self.ctx.err(
-                        args[0].span(self.ctx.ast),
-                        format!(
-                            "bytes.concat expects `bytes` — found `{}`",
-                            self.ctx.type_name(at)
-                        ),
-                    );
-                    return Err(());
-                }
-                let a = self.last_reg;
-                let bt = self.compile_expr(args[1], Some(TY_BYTES))?;
-                if !matches!(self.ctx.types.kind(bt), TyKind::Bytes) {
-                    self.ctx.err(
-                        args[1].span(self.ctx.ast),
-                        format!(
-                            "bytes.concat expects `bytes` — found `{}`",
-                            self.ctx.type_name(bt)
-                        ),
-                    );
-                    return Err(());
-                }
-                let b = self.last_reg;
-                let dst = self.new_reg(TY_BYTES);
-                {
-                    let (argv_off, argc) = self.pool_args(&[b]);
-                    self.emit(
-                        Op::CallNat {
-                            nat: Nat::BytesConcat,
-                            recv: a,
-                            argv_off,
-                            argc,
-                            dst,
-                        },
-                        sp.lo,
-                    );
-                }
-                return Ok(TY_BYTES);
-            }
-            (sym::STR, sym::FROM_CODE) => {
-                // str.from_code(n) -> str — the 1-codepoint str for the
-                // codepoint `n` (`char` is gone)
-                if args.len() != 1 {
-                    self.ctx
-                        .err(sp, "str.from_code(n) takes one `u32` codepoint");
-                    return Err(());
-                }
-                let t = self.compile_expr(args[0], Some(TY_U32))?;
-                if t != TY_U32 {
-                    self.ctx.err(
-                        args[0].span(self.ctx.ast),
-                        format!(
-                            "str.from_code takes a `u32`, found `{}`",
-                            self.ctx.type_name(t)
-                        ),
-                    );
-                }
-                let cp = self.last_reg;
-                let dst = self.new_reg(TY_STR);
-                {
-                    let (argv_off, argc) = self.pool_args(&[cp]);
-                    self.emit(
-                        Op::CallNat {
-                            nat: Nat::StrFromCode,
-                            recv: NOREG,
-                            argv_off,
-                            argc,
-                            dst,
-                        },
-                        sp.lo,
-                    );
-                }
-                return Ok(TY_STR);
-            }
-            (sym::WEAK, sym::NEW) if self.ctx.used.contains(&sym::WEAK) => {
-                // Weak::new(v) — the weak box's construction (v1):
-                // the class-method form of the old type-call.
-                // IMPORT-GATED like the type position (`use core::{ Weak }`):
-                // without the use the head misses to the tail's
-                // not-in-scope diagnostic naming the fix.
-                // Exactly one argument; its type is the instantiation's
-                // elem and must be a reference type (every non-primitive
-                // is — the `Weak<i32>` admission diagnoses here, the
-                // `is_ref` gate). The op consumes the argument's
-                // temporary (the one consuming op).
-                if args.len() != 1 {
-                    self.ctx.err(
-                        sp,
-                        "Weak::new(v) takes exactly one argument — the value to weak-reference",
-                    );
-                    return Err(());
-                }
-                let elem = self.compile_expr(args[0], None)?;
-                if !self.ctx.types.is_ref(elem) {
-                    self.ctx.err(
-                        sp,
-                        format!(
-                            "weak needs a reference type — `{}` moves by value",
-                            self.ctx.type_name(elem)
-                        ),
-                    );
-                    return Err(());
-                }
-                let weak_ty = self.ctx.mk_weak(elem);
-                let src = self.last_reg;
-                let dst = self.new_reg(weak_ty);
-                self.emit(
-                    Op::WeakNew {
-                        dst,
-                        src,
-                        ty: weak_ty,
-                    },
-                    sp.lo,
-                );
-                return Ok(weak_ty);
-            }
-            _ => {}
-        }
-        // the erasure primitive's member static (builtin-
-        // surface phase 2): `opaque.downcast<T>(o)` — construction moved
-        // to the call form `opaque(v)`. The lowercase
-        // spelling IS the interner's own (`sym::OPAQUE`)
-        if core_ty == Some(rut_core::binary::NativeTy::Opaque) && base == sym::OPAQUE {
-            match member {
-                sym::DOWNCAST => {
-                    if args.len() != 1 || member_generics.len() != 1 {
-                        self.ctx.err(
-                            sp,
-                            "opaque.downcast<T>(o) takes one explicit type argument and one value",
-                        );
-                        return Err(());
-                    }
-                    let want = self.resolve_type_now(member_generics[0]);
-                    // The erasure box recovers concrete types; the ONE trait-
-                    // object exception is the engine-woven Future (the
-                    // async lane's crossings — phase 2b): the box stores
-                    // the construction site's `Future<T>` object spelling,
-                    // so `downcast<Future<nil>>` matches the sleep mint's
-                    // seal by the same id. Every other trait object keeps
-                    // the refusal (the amendment lands with the
-                    // any-removal phase).
-                    let downcastable = match self.ctx.types.kind(want) {
-                        TyKind::IfaceObj { iface_id } => {
-                            let tid = *iface_id;
-                            self.ctx
-                                .iface_inst
+                // no inherent member: a trait impl's NO-SELF static —
+                // `Vec.from_flow(it)` (the FromFlow surface). The class
+                // instantiation rides the same explicit-or-expected mint.
+                if !d.methods.iter().any(|(m, _)| *m == member) {
+                    let _concrete = if !d.generics.is_empty() {
+                        let cargs = if !base_generics.is_empty() {
+                            base_generics
                                 .iter()
-                                .find(|(_, &id)| id == tid)
-                                .map(|((n, _), _)| *n == sym::FUTURE)
-                                .unwrap_or(false)
-                        }
-                        _ => true,
-                    };
-                    if !downcastable {
-                        self.ctx.err(sp, "downcast needs a CONCRETE type — interface objects have no recovery path");
-                        return Err(());
-                    }
-                    let t = self.compile_expr(args[0], Some(TY_OPAQUE))?;
-                    if t != TY_OPAQUE {
-                        self.ctx.err(sp, "downcast takes an `opaque` box");
-                        return Err(());
-                    }
-                    let orecv = self.last_reg;
-                    return self.emit_opaque_downcast(want, orecv, sp);
-                }
-                _ => {
-                    self.ctx.err(sp, format!(
-                        "`opaque` has no static `{}` — the primitive's member is `downcast<T>`; construct with `opaque(v)`",
-                        self.ctx.name(member)
-                    ));
-                    return Err(());
-                }
-            }
-        }
-        // enum helpers: Color.to_int(c)
-        if self.ctx.name(member) == "to_int" {
-            if let Some(e) = self.ctx.find_enum(base).cloned() {
-                let _ = e;
-                self.ctx
-                    .err(sp, "enum to_int/from_int are not supported in this build");
-                return Err(());
-            }
-        }
-        // class method call: `Circle.new(..)` — resolve the
-        // class BY NAME first, then its member: searching for the first
-        // class with a same-named method would shadow every later class
-        // (two `new`s in one module made the second uncallable)
-        if let Some((dname, d)) = self
-            .ctx
-            .datas
-            .iter()
-            .find(|(n, _)| *n == base)
-            .map(|(n, d)| (*n, d.clone()))
-        {
-            if let Some((_, fmnode)) = d.methods.iter().find(|(m, _)| *m == member).cloned() {
-                // the member-visibility law: a static takes the `pub`
-                // dial like any member — the `[constructor]` sugar
-                // (`Type(..)`) lowers through this very arm, so the
-                // construction seal rides the member's `pub` too
-                let mvis = fmnode.get(self.ctx.ast).vis();
-                if let Some(msg) =
-                    self.ctx
-                        .member_vis_err(dname, fmnode.span(self.ctx.ast), member, mvis)
-                {
-                    self.ctx.err(sp, msg);
-                    return Err(());
-                }
-                // The mint: (decl name, decl, method node, class args).
-                //
-                // The class is looked up BY NAME: `HashMap<K, i64>` IS
-                // the generic class (one name, one decl — the row form
-                // is repealed), so the explicit-arguments arm instanti-
-                // ates it directly and the inference arm follows the
-                // expected type's own instantiation.
-                let mint: (IdentId, DataDecl, Handle<MethodDeclNode>, Vec<TypeId>) =
-                    if !base_generics.is_empty() {
-                        let args: Vec<TypeId> = base_generics
-                            .iter()
-                            .map(|g| self.resolve_type_now(*g))
-                            .collect();
-                        (dname, d.clone(), fmnode, args)
-                    } else if !d.generics.is_empty() {
-                        // infer from the expected type first: a method whose
-                        // return elem DIFFERS from the class's (`enumerate ->
-                        // Flow<(i32, E)>` on a `Flow<i32>` receiver)
-                        // constructs at the RETURN's arguments — the
-                        // enclosing method's class args would mint the wrong
-                        // instantiation. `Self`-shaped returns carry the
-                        // same args, so the ordinary `Flow.new` shape mints
-                        // identically; the `Self`-ish arm stays as the
-                        // fallback (`new` with no expected in sight).
-                        match expected.and_then(|e| self.ctx.inst_data.get(&e).cloned()) {
-                            Some((ed, eargs)) if ed == dname => (dname, d.clone(), fmnode, eargs),
-                            _ if self.current_class == Some(dname) => {
-                                let args: Vec<TypeId> = d
-                                    .generics
-                                    .iter()
-                                    .map(|g| {
-                                        self.subst
-                                            .iter()
-                                            .find(|(n, _)| n == g)
-                                            .map(|(_, t)| *t)
-                                            .unwrap_or(TY_I32)
-                                    })
-                                    .collect();
-                                (dname, d.clone(), fmnode, args)
-                            }
-                            _ => {
-                                self.ctx.err(sp, format!(
-                                "cannot infer the type arguments for `{b}` — annotate the binding (`let c: {b}<T> = {b}::{m}(..)`)",
-                                b = self.ctx.name(base), m = self.ctx.name(member)
-                            ));
-                                return Err(());
-                            }
-                        }
-                    } else {
-                        (dname, d.clone(), fmnode, vec![])
-                    };
-                let (dname, d, mnode, class_args) = mint;
-                if !d.generics.is_empty() && class_args.len() != d.generics.len() {
-                    self.ctx.err(
-                        sp,
-                        format!(
-                            "`{}`<..> takes {} type argument(s), {} given",
-                            self.ctx.name(dname),
-                            d.generics.len(),
-                            class_args.len()
-                        ),
-                    );
-                    return Err(());
-                }
-                let self_ty = if d.generics.is_empty() {
-                    d.ty
-                } else {
-                    self.ctx.mk_data_inst(dname, class_args.clone(), sp)
-                };
-                return self.compile_direct_method(dname, class_args, self_ty, mnode, args, sp);
-            }
-            // no inherent member: a trait impl's NO-SELF static —
-            // `Vec.from_flow(it)` (the FromFlow surface). The class
-            // instantiation rides the same explicit-or-expected mint.
-            if !d.methods.iter().any(|(m, _)| *m == member) {
-                let _concrete = if !d.generics.is_empty() {
-                    let cargs = if !base_generics.is_empty() {
-                        base_generics
-                            .iter()
-                            .map(|g| self.resolve_type_now(*g))
-                            .collect()
-                    } else {
-                        match expected.and_then(|e| self.ctx.inst_data.get(&e).cloned()) {
-                            Some((ed, eargs)) if ed == dname => eargs,
-                            _ => {
-                                self.ctx.err(sp, format!(
+                                .map(|g| self.resolve_type_now(*g))
+                                .collect()
+                        } else {
+                            match expected.and_then(|e| self.ctx.inst_data.get(&e).cloned()) {
+                                Some((ed, eargs)) if ed == dname => eargs,
+                                _ => {
+                                    self.ctx.err(sp, format!(
                                     "cannot infer the type arguments for `{b}` — annotate the binding (`let c: {b}<T> = {b}::{m}(..)`)",
                                     b = self.ctx.name(base), m = self.ctx.name(member)
                                 ));
-                                return Err(());
+                                    return Err(());
+                                }
                             }
-                        }
+                        };
+                        self.ctx.mk_data_inst(dname, cargs, sp)
+                    } else {
+                        d.ty
                     };
-                    self.ctx.mk_data_inst(dname, cargs, sp)
-                } else {
-                    d.ty
+                }
+                // neither the inherent surface nor the trait-impl mint
+                // answered: the arm's miss — the kind the decl holds, at
+                // the member segment
+                let kind = match d.kind {
+                    crate::check::DataKind::Struct => "struct",
+                    crate::check::DataKind::Class => "class",
                 };
+                self.ctx.err(
+                    member_span,
+                    format!(
+                        "no static `{}` on {} `{}`",
+                        self.ctx.name(member),
+                        kind,
+                        self.ctx.name(base)
+                    ),
+                );
+                Err(())
             }
-        }
-        // used classes (the linkable-classes phase): the surface's
-        // inherent rows answer static (class-method) calls — a plain
-        // class binds the exporter's fn, a generic class resolves its
-        // arguments here (explicit ones, else the expected type's own
-        // instantiation) and mints the mirror instantiation the
-        // owner's unit compiles. (Generic classes ride `extern_types`
-        // too — the template row — so the generic arm answers first.)
-        if let Some(g) = self.ctx.extern_generics.get(&base).cloned() {
-            if let Some(ih) = self
-                .ctx
-                .extern_inherents
-                .iter()
-                .position(|x| x.target == g.template)
-            {
-                if let Some(midx) = self.ctx.extern_inherents[ih]
-                    .methods
+            // used classes (the linkable-classes phase): the surface's
+            // inherent rows answer static (class-method) calls — a plain
+            // class binds the exporter's fn, a generic class resolves its
+            // arguments here (explicit ones, else the expected type's own
+            // instantiation) and mints the mirror instantiation the
+            // owner's unit compiles. (Generic classes ride `extern_types`
+            // too — the template row — so the generic arm answers first.)
+            ResolvedHead::ExternGeneric(g) => {
+                if let Some(ih) = self
+                    .ctx
+                    .extern_inherents
                     .iter()
-                    .position(|m| !m.has_self && m.name == member)
+                    .position(|x| x.target == g.template)
                 {
-                    let class_args = if !base_generics.is_empty() {
-                        base_generics
-                            .iter()
-                            .map(|gn| self.resolve_type_now(*gn))
-                            .collect()
-                    } else {
-                        // infer from the expected type's instantiation
-                        match expected.and_then(|e| self.ctx.inst_data.get(&e).cloned()) {
-                            Some((ed, eargs)) if ed == base => eargs,
-                            _ => {
-                                self.ctx.err(sp, format!(
+                    if let Some(midx) = self.ctx.extern_inherents[ih]
+                        .methods
+                        .iter()
+                        .position(|m| !m.has_self && m.name == member)
+                    {
+                        let class_args = if !base_generics.is_empty() {
+                            base_generics
+                                .iter()
+                                .map(|gn| self.resolve_type_now(*gn))
+                                .collect()
+                        } else {
+                            // infer from the expected type's instantiation
+                            match expected.and_then(|e| self.ctx.inst_data.get(&e).cloned()) {
+                                Some((ed, eargs)) if ed == base => eargs,
+                                _ => {
+                                    self.ctx.err(sp, format!(
                                     "cannot infer the type arguments for `{b}` — annotate the binding (`let c: {b}<T> = {b}::{m}(..)`)",
                                     b = self.ctx.name(base), m = self.ctx.name(member)
                                 ));
-                                return Err(());
+                                    return Err(());
+                                }
                             }
-                        }
-                    };
-                    let self_ty = self.ctx.mk_data_inst(base, class_args.clone(), sp);
-                    return self.compile_extern_class_method_call(
-                        ih,
-                        midx,
-                        Some(base),
-                        class_args,
-                        Some(self_ty),
-                        args,
-                        sp,
-                    );
+                        };
+                        let self_ty = self.ctx.mk_data_inst(base, class_args.clone(), sp);
+                        return self.compile_extern_class_method_call(
+                            ih,
+                            midx,
+                            Some(base),
+                            class_args,
+                            Some(self_ty),
+                            args,
+                            sp,
+                        );
+                    }
                 }
+                // the arm's miss: a used generic class is a class
+                self.ctx.err(
+                    member_span,
+                    format!(
+                        "no static `{}` on class `{}`",
+                        self.ctx.name(member),
+                        self.ctx.name(base)
+                    ),
+                );
+                Err(())
             }
+            ResolvedHead::ExternData(t) => {
+                if let Some(ih) = self.ctx.extern_inherents.iter().position(|x| x.target == t) {
+                    if let Some(midx) = self.ctx.extern_inherents[ih]
+                        .methods
+                        .iter()
+                        .position(|m| !m.has_self && m.name == member)
+                    {
+                        return self.compile_extern_class_method_call(
+                            ih,
+                            midx,
+                            None,
+                            vec![],
+                            None,
+                            args,
+                            sp,
+                        );
+                    }
+                }
+                // the arm's miss: the kind the surface row carries — a used
+                // class spells class, a used struct struct
+                let kind = if self.ctx.extern_classes.contains(&t) {
+                    "class"
+                } else {
+                    "struct"
+                };
+                self.ctx.err(
+                    member_span,
+                    format!(
+                        "no static `{}` on {} `{}`",
+                        self.ctx.name(member),
+                        kind,
+                        self.ctx.name(base)
+                    ),
+                );
+                Err(())
+            }
+            ResolvedHead::Enum(e) => {
+                // enum helpers: Color.to_int(c)
+                if self.ctx.name(member) == "to_int" {
+                    let _ = &e;
+                    self.ctx
+                        .err(sp, "enum to_int/from_int are not supported in this build");
+                    return Err(());
+                }
+                // enum statics: `Color.default()` — the decl's own methods,
+                // the struct/class arm's shape with no generics and no
+                // instantiation mint
+                if let Some((_, mnode)) = e.methods.iter().find(|(m, _)| *m == member).cloned() {
+                    // the member-visibility law: enum members take the
+                    // `pub` dial like a class's
+                    let mvis = mnode.get(self.ctx.ast).vis();
+                    if let Some(msg) =
+                        self.ctx
+                            .member_vis_err(base, mnode.span(self.ctx.ast), member, mvis)
+                    {
+                        self.ctx.err(sp, msg);
+                        return Err(());
+                    }
+                    return self.compile_direct_method(base, vec![], e.ty, mnode, args, sp);
+                }
+                // the arm's miss: the kind the decl holds, at the member
+                // segment
+                self.ctx.err(
+                    member_span,
+                    format!(
+                        "no static `{}` on enum `{}`",
+                        self.ctx.name(member),
+                        self.ctx.name(base)
+                    ),
+                );
+                Err(())
+            }
+            // `Nothing` is a resolved answer: the head binds no type.
+            // Its diagnostic is the type tier's own cascade — the
+            // annotation slot's exact words and order (`r: JsonReader`
+            // answers the same way), at the head segment's name span.
+            // Deliberately NOT `unbound_hint`: the type tier does not
+            // run it for type names, and the head matches the
+            // annotation slot exactly.
+            ResolvedHead::Nothing => {
+                let msg = self
+                    .ctx
+                    .not_in_core_scope(base)
+                    .or_else(|| self.ctx.use_elsewhere_hint(base))
+                    .or_else(|| self.ctx.elsewhere_hint(base))
+                    .unwrap_or_else(|| format!("unknown type `{}`", self.ctx.name(base)));
+                self.ctx.err(head_span, msg);
+                Err(())
+            }
+        }
+    }
+
+    /// The static head's resolution — stage 1 (`Type::member`'s
+    /// `Type`). The head sources try in today's arm order — core
+    /// natives, own data, extern generics (a generic class rides
+    /// `extern_types` too: the template row answers first), plain
+    /// extern types, enums — first hit wins; order preservation is
+    /// behavior preservation.
+    fn resolve_static_head(&self, base: IdentId) -> ResolvedHead {
+        // the core natives: the ambient constructor spellings
+        // (`bytes`/`str` — the pair-match arms' heads) and the
+        // surface's builtin containers (`opaque`; the used
+        // `Weak`/`Future`/... — without the `use` the name binds
+        // nowhere and falls to `Nothing`)
+        if base == sym::BYTES || base == sym::STR {
+            return ResolvedHead::Native(None);
+        }
+        if let Some(nt) = self.ctx.extern_native_type(base) {
+            return ResolvedHead::Native(Some(nt));
+        }
+        if let Some((n, d)) = self.ctx.datas.iter().find(|(n, _)| *n == base) {
+            return ResolvedHead::Data(*n, d.clone());
+        }
+        if let Some(g) = self.ctx.extern_generics.get(&base).cloned() {
+            return ResolvedHead::ExternGeneric(g);
         }
         if let Some(t) = self.ctx.extern_type(base) {
-            if let Some(ih) = self.ctx.extern_inherents.iter().position(|x| x.target == t) {
-                if let Some(midx) = self.ctx.extern_inherents[ih]
-                    .methods
-                    .iter()
-                    .position(|m| !m.has_self && m.name == member)
-                {
-                    return self.compile_extern_class_method_call(
-                        ih,
-                        midx,
-                        None,
-                        vec![],
-                        None,
-                        args,
-                        sp,
-                    );
-                }
-            }
+            return ResolvedHead::ExternData(t);
         }
-        // enum statics: `Color.default()` — the decl's own methods,
-        // the struct/class arm's shape with no generics and no
-        // instantiation mint
         if let Some(e) = self.ctx.find_enum(base).cloned() {
-            if let Some((_, mnode)) = e.methods.iter().find(|(m, _)| *m == member).cloned() {
-                // the member-visibility law: enum members take the
-                // `pub` dial like a class's
-                let mvis = mnode.get(self.ctx.ast).vis();
-                if let Some(msg) =
-                    self.ctx
-                        .member_vis_err(base, mnode.span(self.ctx.ast), member, mvis)
-                {
-                    self.ctx.err(sp, msg);
-                    return Err(());
-                }
-                return self.compile_direct_method(base, vec![], e.ty, mnode, args, sp);
-            }
+            return ResolvedHead::Enum(e);
         }
-        let msg = self.ctx.not_in_core_scope(base).unwrap_or_else(|| {
-            format!(
-                "unknown name `{}::{}`",
-                self.ctx.name(base),
-                self.ctx.name(member)
-            )
-        });
-        self.ctx.err(sp, msg);
-        Err(())
+        ResolvedHead::Nothing
     }
 }

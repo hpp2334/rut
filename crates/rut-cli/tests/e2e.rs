@@ -664,15 +664,16 @@ entry fn main() -> nil {
     assert!(out.diags.iter().any(|d| d
         .msg
         .contains("generic type paths (`Option<..>::some`) are not supported")));
-    // and the plain (non-generic) spelling is the same ordinary miss —
-    // every retired spelling falls to the normal resolution path
+    // and the plain (non-generic) spelling is the head stage's own
+    // answer — the annotation slot's exact cascade (`unknown type
+    // `Option``), the head-only squiggle
     let unused =
         "entry fn main() -> nil { let x = Option::some(5); Logger::new(\"app\").info(f\"{x}\"); }";
     let out = compile_out(unused, "main");
     assert!(out
         .diags
         .iter()
-        .any(|d| d.msg.contains("unknown name `Option::some`")));
+        .any(|d| d.msg.contains("unknown type `Option`")));
 }
 
 #[test]
