@@ -133,36 +133,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             };
             return self.compile_intrinsic_method(i, rt, rreg, *rhs, sp);
         }
-        // primitives have no method syntax: `str`/`bytes`
-        // operations are free functions (`string_len`, `string_encode`,
-        // `bytes_len`, `bytes_decode`, `bytes_from`) — except `s.code()`,
-        // the v1.1 codepoint reader that replaced `char`
+        // primitives have no method syntax beyond their declared
+        // member contracts: the `str`/`bytes` conversions are the
+        // GATED free fns (`encode_utf8`/`decode_utf8`/
+        // `decode_utf8_lossy` — the ambient-vocabulary law), the
+        // numeric widths' methods ride the `builtin impl` table above.
         match self.ctx.types.kind(rt) {
             TyKind::Str => {
-                if name == sym::CODE && args.is_empty() {
-                    // s.code() -> u32 — the FIRST codepoint; traps on empty.
-                    // ONE op (the char exorcism: the slot already carried
-                    // the codepoint as bits — no char intermediate, no Conv)
-                    let dst = self.new_reg(TY_U32);
-                    let zero = self.new_reg(TY_I32);
-                    self.emit(Op::ConstRaw { dst: zero, bits: 0 }, sp.lo);
-                    self.emit(
-                        Op::StrCodeAt {
-                            dst,
-                            s: rreg,
-                            idx: zero,
-                        },
-                        sp.lo,
-                    );
-                    self.last_reg = dst;
-                    return Ok(TY_U32);
-                }
-                if name == sym::ENCODE && args.is_empty() {
-                    // s.encode() -> bytes — the UTF-8 octets
-                    let dst = self.emit_string_encode(rreg, sp.lo);
-                    self.last_reg = dst;
-                    return Ok(TY_BYTES);
-                }
                 if name == sym::SLICE && args.len() == 2 {
                     // s.slice(from, to) — an O(1) view
                     let ft = self.compile_expr(args[0], Some(TY_I32))?;
@@ -223,67 +200,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.last_reg = dst;
                     return Ok(TY_U32);
                 }
-                if name == sym::SCAN && args.len() == 2 {
-                    // s.scan(from, set) -> i64 (json-perf phase 2) — the
-                    // fused host-side scan/classify: walk codepoints from
-                    // `from`, classify each through the caller's `[u8]`
-                    // table (`set[min(cp, set.len()-1)]`), stop at the
-                    // first nonzero class. Returns the packed pair
-                    // `(stop_index << 8) | stop_class`; end of input is
-                    // `(s.len() << 8) | 0`. The whole per-byte loop runs
-                    // in the host — a tokenizer pays O(calls), not
-                    // O(bytes) of interpreted ops.
-                    let ft = self.compile_expr(args[0], Some(TY_I32))?;
-                    if ft != TY_I32 {
-                        self.ctx
-                            .err(sp, "scan(from, set) takes an `i32` start index");
-                        return Err(());
-                    }
-                    let fr = self.last_reg;
-                    let st = self.compile_expr(args[1], Some(TY_BYTES))?;
-                    if !matches!(self.ctx.types.kind(st), TyKind::Array { elem } if *elem == TY_U8)
-                    {
-                        self.ctx.err(sp, "scan(from, set) takes a `[u8]` class table — entry `min(cp, len-1)` classes each codepoint, `0` keeps scanning");
-                        return Err(());
-                    }
-                    let sr = self.last_reg;
-                    let dst = self.new_reg(TY_I64);
-                    {
-                        let (argv_off, argc) = self.pool_args(&[fr, sr]);
-                        self.emit(
-                            Op::CallNat {
-                                nat: Nat::StrScan,
-                                recv: rreg,
-                                argv_off,
-                                argc,
-                                dst,
-                            },
-                            sp.lo,
-                        );
-                    }
-                    return Ok(TY_I64);
-                }
-                if name == sym::STARTS_WITH && args.len() == 2 {
-                    // s.starts_with(from, head) -> bool (json-perf phase
-                    // 2) — the prefix test at a codepoint offset,
-                    // compared host-side (no per-char str cells)
-                    let ft = self.compile_expr(args[0], Some(TY_I32))?;
-                    if ft != TY_I32 {
-                        self.ctx
-                            .err(sp, "starts_with(from, head) takes an `i32` start index");
-                        return Err(());
-                    }
-                    let fr = self.last_reg;
-                    let ht = self.compile_expr(args[1], Some(TY_STR))?;
+                if name == sym::STARTS_WITH && args.len() == 1 {
+                    // s.starts_with(head) -> bool — the prefix test at the
+                    // string's start, compared host-side (no per-char str
+                    // cells). The old `from` offset rode the same call
+                    // until the ambient-vocabulary flip; offset cases
+                    // spell `s.slice(pos, s.len()).starts_with(head)`.
+                    let ht = self.compile_expr(args[0], Some(TY_STR))?;
                     if ht != TY_STR {
-                        self.ctx
-                            .err(sp, "starts_with(from, head) takes a `str` head");
+                        self.ctx.err(sp, "starts_with(head) takes a `str` head");
                         return Err(());
                     }
                     let hr = self.last_reg;
                     let dst = self.new_reg(TY_BOOL);
                     {
-                        let (argv_off, argc) = self.pool_args(&[fr, hr]);
+                        let (argv_off, argc) = self.pool_args(&[hr]);
                         self.emit(
                             Op::CallNat {
                                 nat: Nat::StrStartsWith,
@@ -304,45 +235,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // `k.hash_eq(..)` in a monomorphized map body, P4)
                 let who = recv_name(self.ctx, recv);
                 self.ctx.err(sp, format!(
-                    "`str` has no method `{}` — its members are `len`/`slice`/`code`/`code_at`/`scan`/`starts_with`/`encode` (`string_len({who})` is the free-fn spelling)",
+                    "`str` has no method `{}` — its members are `len`/`code_at`/`slice`/`starts_with` (`string_join`/`encode_utf8` are the gated free fns; receiver `{who}`)",
                     self.ctx.name(name)
                 ));
                 return Err(());
             }
             TyKind::Bytes => {
-                if name == sym::DECODE && args.is_empty() {
-                    // b.decode() -> str — UTF-8, lossy
-                    let dst = self.emit_bytes_decode(rreg, sp.lo);
-                    self.last_reg = dst;
-                    return Ok(TY_STR);
-                }
                 if name == sym::LEN && args.is_empty() {
                     if let Some(info) = self.slice_info(rt) {
                         self.emit_slice_len(rreg, &info, sp.lo)?;
                         return Ok(TY_I32);
                     }
-                }
-                if name == sym::CLONE && args.is_empty() {
-                    // b.clone() -> bytes — a one-shot buffer copy (RFC
-                    // 0044): a materializing copy (`concat` is the
-                    // other one, by design). Every binding
-                    // shares its cell; this member mints a fresh one.
-                    let dst = self.new_reg(TY_BYTES);
-                    {
-                        let (argv_off, argc) = self.pool_args(&[]);
-                        self.emit(
-                            Op::CallNat {
-                                nat: Nat::BytesClone,
-                                recv: rreg,
-                                argv_off,
-                                argc,
-                                dst,
-                            },
-                            sp.lo,
-                        );
-                    }
-                    self.last_reg = dst;
-                    return Ok(TY_BYTES);
                 }
                 if name == sym::SLICE && args.len() == 2 {
                     // b.slice(from, to) -> bytes — an O(1) window: mints
@@ -400,7 +303,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // above — one ABI variant, the raw register crosses)
                 let who = recv_name(self.ctx, recv);
                 self.ctx.err(sp, format!(
-                    "`bytes` has no method `{}` — its members are `len`/`decode`/`clone`/`slice` (`bytes_len({who})` is the free-fn spelling)",
+                    "`bytes` has no method `{}` — its members are `len`/`slice` (`decode_utf8`/`decode_utf8_lossy` are the gated free fns; `bytes::concat` is the one materializer; receiver `{who}`)",
                     self.ctx.name(name)
                 ));
                 return Err(());

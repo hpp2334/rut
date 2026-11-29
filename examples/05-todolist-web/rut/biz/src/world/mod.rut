@@ -8,6 +8,7 @@ use ui::store::{ Store, Source, Derived, Mutation };
 use ui::widget::{ Widget };
 use ui::components::{ card, pending };
 use pouch::{ Vec };
+use core::{ panic };
 
 /// The state record: the store, the atoms, the derived, the machine's
 /// mutations. Fields are HANDLES — keys into the store — and the

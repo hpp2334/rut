@@ -1,11 +1,12 @@
-//! Builtin names are AMBIENT: no
-//! `use` is needed for the engine's fns and containers — the erasure
-//! primitive's statics are `opaque(..)` / `opaque::downcast<T>`. The
-//! type-name string itself is `opaque` since phase 2 (interner/boot/
+//! The ambient-vocabulary law: core's AMBIENT layer is vocabulary —
+//! the boot primitives and their member contracts (the erasure
+//! primitive's statics are `opaque(..)` / `opaque::downcast<T>`) —
+//! with no `use` needed. EVERY fn is action and import-gated, and so
+//! is every opt-in class (`StackTrace`, `Weak`, the async pair): a
+//! bare spelling names the `use core::{ .. }` fix. The type-name
+//! string itself is `opaque` since phase 2 (interner/boot/
 //! crossing in lockstep); the old boot/free call spellings are gone
 //! (their removal is pinned in `the_old_spellings_are_gone` below).
-//! The builtin TRAITS are the other half of the split: every one is
-//! `pub builtin` (import-gated) — see `the_gated_traits_require_the_import`.
 
 use rut_ast::parser::Mode;
 use rut_core::binary::Surface;
@@ -91,16 +92,18 @@ fn run_main(src: &str) -> i32 {
 
 #[test]
 fn builtins_resolve_with_no_use_statement() {
-    // every name here is a core builtin — none is imported
+    // every name here is core VOCABULARY — no `use` anywhere: the
+    // erasure primitive, its statics, the member calls. (The fns are
+    // gated now — the ambient-vocabulary law; the miss table pins it.)
     let v = run_main(
         "struct Point { x: i32; y: i32 }\n\
          entry fn main() -> i32 {\n\
              let b = opaque(Point { x: 3, y: 4 });\n\
              let p = opaque::downcast<Point>(b);\n\
-             if (p == nil) { panic(\"point downcast failed\"); }\n\
+             if (p == nil) { return 1; }\n\
              let b2 = opaque(7);\n\
              let n = opaque::downcast<i32>(b2);\n\
-             if (n == nil) { panic(\"int downcast failed\"); }\n\
+             if (n == nil) { return 2; }\n\
              return p!.x + p!.y + n!;\n\
          }\n",
     );
@@ -108,12 +111,14 @@ fn builtins_resolve_with_no_use_statement() {
 }
 
 #[test]
-fn the_ambient_prelude_binds_beyond_the_gated_names() {
-    // the native fns (panic/string_join) and the native
-    // containers still bind with no `use` statement anywhere in this
-    // source. The `for..of` here runs over `[i32]` — a builtin
-    // sequence's FUSED loop, which never names `Iterable` — so it works
-    // without the import too; a gated name in type position
+fn the_ambient_prelude_binds_the_vocabulary_beyond_the_gated_names() {
+    // the ambient VOCABULARY — the native containers (`opaque`, the
+    // member vocabulary) and the bracket contracts — still binds with
+    // no `use` statement anywhere in this source; the FNS are gated
+    // now (the ambient-vocabulary law: ambient is vocabulary, gated
+    // `pub` is action). The `for..of` here runs over `[i32]` — a
+    // builtin sequence's FUSED loop, which never names `Iterable` — so
+    // it works without the import too; a gated name in type position
     // WOULD gate (see the_gated_names_require_the_import below).
     let v = run_main(
         "fn total(v: [i32]) -> i32 {\n\
@@ -122,9 +127,9 @@ fn the_ambient_prelude_binds_beyond_the_gated_names() {
              return t;\n\
          }\n\
          entry fn main() -> i32 {\n\
-             let s = string_join([\"a\", \"b\"]);\n\
-             if (s != \"ab\") { panic(\"join diverged\"); }\n\
-             if (s.len() == 99) { panic(\"unreachable\"); }\n\
+             let b = opaque(\"ab\");\n\
+             let s = opaque::downcast<str>(b);\n\
+             if (s!.len() == 99) { return 99; }\n\
              return total([1, 2, 3]);\n\
          }\n",
     );
@@ -132,7 +137,7 @@ fn the_ambient_prelude_binds_beyond_the_gated_names() {
 }
 
 /// The import-gated core names (the `pub builtin` spellings):
-/// spelling `Future`/`RunContext` in source resolves ONLY through
+/// EVERY fn and every opt-in class resolves ONLY through
 /// `use core::{ .. }` — the bare spelling names the fix exactly —
 /// while the engine's weave never consults user scope: the fused
 /// `for..of` over `[i32]` above and every launched host frame
@@ -150,6 +155,13 @@ fn the_gated_names_require_the_import() {
         ("fn f(cx: RunContext) -> i32 { return cx.checkpoint() as i32; }\nentry fn main() -> i32 { return f(nil); }\n", "`RunContext` is not in scope"),
         ("fn make() -> ?Future<nil> { return nil; }\nentry fn main() -> i32 { let f = make(); return 0; }\n", "`Future` is not in scope"),
         ("use core::{ Future };\nfn make() -> ?Future<nil> { return nil; }\nentry fn main() -> i32 { let f = make(); return 0; }\n", ""),
+        // the ambient-vocabulary flip: EVERY fn gates, the snapshot
+        // class with it — the miss spells the exact use fix
+        ("entry fn main() -> i32 { panic(\"x\"); return 0; }\n", "`panic` is not in scope — `use core::{ panic }`"),
+        ("entry fn main() -> i32 { let s = string_join([\"a\", \"b\"]); return s.len() as i32; }\n", "`string_join` is not in scope — `use core::{ string_join }`"),
+        ("entry fn main() -> i32 { let t = capture_stacktrace(); return t.len(); }\n", "`capture_stacktrace` is not in scope — `use core::{ capture_stacktrace }`"),
+        ("fn f(t: StackTrace) -> i32 { return t.len(); }\nentry fn main() -> i32 { return f(nil); }\n", "`StackTrace` is not in scope — `use core::{ StackTrace }`"),
+        ("entry fn main() -> i32 { let b = encode_utf8(\"\"); return b.len(); }\n", "`encode_utf8` is not in scope — `use core::{ encode_utf8 }`"),
     ] {
         let out = compile(src);
         if !name.is_empty() {
@@ -169,6 +181,17 @@ fn the_gated_names_require_the_import() {
             );
         }
     }
+
+    // with the imports: the gated fns compile and run
+    let v = run_main(
+        "use core::{ panic, string_join };\n\
+         entry fn main() -> i32 {\n\
+             let s = string_join([\"a\", \"b\"]);\n\
+             if (s != \"ab\") { panic(\"join diverged\"); }\n\
+             return s.len() as i32;\n\
+         }\n",
+    );
+    assert_eq!(v, 2);
 
     // with the import: the marked member compiles and for..of drives
     // it (the element type falls out of the marked member's signature)

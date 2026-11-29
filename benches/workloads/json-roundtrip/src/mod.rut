@@ -1,3 +1,4 @@
+use core::{ panic, string_join };
 use ink::{ Logger };
 use pouch::{ Vec };
 use json::{
@@ -339,7 +340,7 @@ impl DocRow {
 
 fn fold_str(h: i64, s: str) -> i64 {
     for (let c of s) {
-        h = h.wrapping_mul(31 as i64).wrapping_add(c.code() as i64);
+        h = h.wrapping_mul(31 as i64).wrapping_add(c.code_at(0) as i64);
     }
     return h;
 }

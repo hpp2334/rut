@@ -1,9 +1,8 @@
 //! The codec family's gate: `encode_utf8` / `decode_utf8` /
 //! `decode_utf8_lossy` — the str↔bytes conversions as free fns (the
-//! ambient-vocabulary law: the `str.encode`/`bytes.decode` members'
-//! named, import-gated replacements). Phase 1 lands them ADDITIVELY:
-//! `pub builtin` from birth, so a bare spelling diagnoses with the
-//! `use core::{ .. }` fix, and the import compiles + runs. The strict
+//! ambient-vocabulary law: the retired `str.encode`/`bytes.decode`
+//! members' named, import-gated replacements; the members are GONE,
+//! pinned at the foot of this file). The strict
 //! decode's law: an error channel, `(str, nil)` on success and
 //! `(nil, "invalid UTF-8 at octet {i}")` on failure — exactly one leg
 //! non-nil; the lossy decode is U+FFFD substitution (the old
@@ -94,12 +93,12 @@ fn encode_utf8_roundtrips() {
              if (back == nil) { return \"nil\"; }\n\
              let lossy = decode_utf8_lossy(b);\n\
              let empty = encode_utf8(\"\");\n\
-             return f\"{b.len()}:{b == s.encode()}:{back!}:{lossy}:{empty.len()}\";\n\
+             return f\"{b.len()}:{b == encode_utf8(s)}:{back!}:{lossy}:{empty.len()}\";\n\
          }\n",
     );
     assert_eq!(
         v, "6:true:héllo:héllo:0",
-        "the octet count, the member's bytes, and both decodes agree"
+        "the octet count, the same walker's bytes, and both decodes agree"
     );
 }
 
@@ -107,17 +106,17 @@ fn encode_utf8_roundtrips() {
 
 /// Success pin: `("héllo", nil)` — exactly one leg non-nil, the str leg
 /// the whole input. A WINDOW input reads through (the view law — the
-/// same read-through `nat_bytes_clone` runs), and the empty input is
-/// `(Some "", nil)` — zero octets are VALID UTF-8.
+/// same `is_bytes_cell` shape the bytes natives run), and the empty
+/// input is `(Some "", nil)` — zero octets are VALID UTF-8.
 #[test]
 fn decode_utf8_success_pin() {
     let v = run_main(
-        "use core::{ decode_utf8 };\n\
+        "use core::{ decode_utf8, encode_utf8 };\n\
          entry fn main() -> str {\n\
-             let (s, e) = decode_utf8(\"héllo\".encode());\n\
+             let (s, e) = decode_utf8(encode_utf8(\"héllo\"));\n\
              if (e != nil) { return \"unexpected-err\"; }\n\
              if (s == nil) { return \"unexpected-nil\"; }\n\
-             let (w, we) = decode_utf8(\"abcd\".encode().slice(1, 3));\n\
+             let (w, we) = decode_utf8(encode_utf8(\"abcd\").slice(1, 3));\n\
              if (we != nil) { return \"win-err\"; }\n\
              if (w == nil) { return \"win-nil\"; }\n\
              let (m, me) = decode_utf8(bytes::from([]));\n\
@@ -207,9 +206,9 @@ fn decode_utf8_lossy_substitutes_fffd() {
 
 // ---- the lowering pins ----
 
-/// Encode lowers as the EXISTING inline walker (the one `str.encode`
-/// rides — no nat), strict decode as the `DecodeUtf8` op, lossy decode
-/// as the `DecodeUtf8Lossy` nat.
+/// Encode lowers as the inline two-pass walker (the module's one
+/// encode lowering — no nat), strict decode as the `DecodeUtf8` op,
+/// lossy decode as the `DecodeUtf8Lossy` nat.
 #[test]
 fn codec_lowers_to_the_walker_the_op_and_the_nat() {
     let out = compile_program(
@@ -270,21 +269,67 @@ fn codec_fns_are_import_gated() {
     assert_eq!(v, 6, "the imported codecs compile and run");
 }
 
-/// The ambient lanes are untouched by the landing: the members and the
-/// ambient fns still resolve without any use (nothing existing broke).
+// The decode-success pin's window read-through comment named the
+// retired clone native's shape — the read-through law itself is
+// unchanged (the same `is_bytes_cell` check beside the bytes natives).
+
+// ---- the flip pins ----
+
+/// The flip landed: the members are GONE — `.encode()`/`.decode()` are
+/// ordinary member misses naming the gated replacements — and `panic`
+/// gates with the rest of the fn family (the ambient-vocabulary law).
 #[test]
-fn existing_surface_still_compiles() {
-    // `.encode()`/`.decode()` and the ambient `panic` all still bind —
-    // the compile succeeds and the trap IS the observable
+fn the_members_are_gone_and_panic_gates() {
+    // `.encode()` — the miss names the free fn
+    let ds: Vec<String> = compiled(
+        "app_main",
+        "entry fn main() -> i32 { let b = \"\".encode(); return b.len(); }\n",
+    )
+    .diags
+    .iter()
+    .map(|d| d.msg.clone())
+    .collect();
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("`str` has no method `encode`")),
+        "the encode member is gone: {ds:?}"
+    );
+    // `.decode()` — the miss names the free fns
+    let ds: Vec<String> = compiled(
+        "app_main",
+        "entry fn main() -> i32 { let b = bytes::from([1u8]); return b.decode().len(); }\n",
+    )
+    .diags
+    .iter()
+    .map(|d| d.msg.clone())
+    .collect();
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("`bytes` has no method `decode`")),
+        "the decode member is gone: {ds:?}"
+    );
+    // the bare `panic` names the exact use fix; the imported spelling
+    // compiles and the trap IS the observable
+    let out = compiled(
+        "app_main",
+        "entry fn main() -> i32 { panic(\"boom\"); return 0; }\n",
+    );
+    assert!(
+        out.diags.iter().any(|d| d
+            .msg
+            .contains("`panic` is not in scope — `use core::{ panic }`")),
+        "the bare panic miss names the fix: {:?}",
+        out.diags
+    );
     let err = make_vm(
-        "entry fn main() -> str {\n\
-             let b = \"ab\".encode();\n\
+        "use core::{ panic };\n\
+         entry fn main() -> i32 {\n\
              panic(\"boom\");\n\
-             return b.decode();\n\
+             return 0;\n\
          }\n",
     )
-    .call::<_, String>("main", ())
-    .expect_err("the ambient panic still traps");
+    .call::<_, i32>("main", ())
+    .expect_err("the imported panic still traps");
     assert_eq!(err.msg, "boom");
     assert_eq!(err.kind, rut_vm::TrapKind::Panic);
 }

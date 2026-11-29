@@ -86,7 +86,8 @@ entry fn main() {
   // 0036 text is pinned here, byte for byte, on the wasm32 build.
   let pad = "";
   for (let i = 0; i < 25; i++) pad += `    let p${i} = ${i};\n`;
-  const src = `use ink::{ Logger };
+  const src = `use core::{ capture_stacktrace };
+use ink::{ Logger };
 fn c_big() -> str {
 ${pad}    let t = capture_stacktrace();
     let r = t.render();
@@ -112,10 +113,10 @@ entry fn main() -> nil {
   // pins. The frame walk and format are IDENTICAL to wasm32's host
   // twin; the unit's file name and line offset are pinned byte-exact.
   const expected = [
-    "at c_big (ink_host:28:13)",  // the capture site: col 13
-    "at b_big (ink_host:58:12)",  // the call that pushed the c_big frame
-    "at a_big (ink_host:86:12)",
-    "at main (ink_host:89:13)",
+    "at c_big (ink_host:29:13)",  // the capture site: col 13 (the two use lines ride above)
+    "at b_big (ink_host:59:12)",  // the call that pushed the c_big frame
+    "at a_big (ink_host:87:12)",
+    "at main (ink_host:90:13)",
   ];
   const got = env.output.length === 1 ? env.output[0].split("\n") : env.output;
   if (JSON.stringify(got) !== JSON.stringify(expected)) {
@@ -123,7 +124,8 @@ entry fn main() -> nil {
   }
 
   // the loud boundary, same on wasm32: out-of-range index traps
-  const loud = `fn grab() -> i32 {
+  const loud = `use core::{ capture_stacktrace };
+fn grab() -> i32 {
     let t = capture_stacktrace();
     return t.name(9).len();
 }

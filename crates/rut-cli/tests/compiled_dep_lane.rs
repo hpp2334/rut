@@ -274,6 +274,7 @@ fn a_futures_consumer_runs_through_the_dependency_lane() {
 // ---------------------------------------------------------------------
 
 const HTTP_CONSUMER_TEMPLATE: &str = r#"
+use core::{ decode_utf8_lossy };
 use http::{ HttpClient };
 use futures::launch_future;
 use ink::{ Logger };
@@ -289,7 +290,7 @@ async fn probe(log: Logger, url: str) -> nil {
     log.info(f"status={resp!.status()}");
     let b = await resp!.body();
     log.info(f"body={b.len()}");
-    log.info(f"text={b.decode()}");
+    log.info(f"text={decode_utf8_lossy(b)}");
 }
 
 entry fn main() {
@@ -506,6 +507,7 @@ fn a_nmapset_consumer_runs_through_the_dependency_lane() {
 // ---------------------------------------------------------------------
 
 const POUCH_CONSUMER: &str = r#"
+use core::{ decode_utf8_lossy };
 use pouch::{ Vec, freeze_bytes };
 use ink::{ Logger };
 
@@ -527,7 +529,7 @@ entry fn main() {
     let bs: Vec<u8> = Vec::filled(65u8, 3);
     bs.push(66u8);
     let b = freeze_bytes(bs);
-    log.info(f"{b.len()} {b.decode()}");
+    log.info(f"{b.len()} {decode_utf8_lossy(b)}");
     let fixed = v.as_array();
     log.info(f"arr={fixed.len()}");
     let big: Vec<i64> = Vec::with_capacity(8);

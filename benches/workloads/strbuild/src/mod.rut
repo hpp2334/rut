@@ -1,3 +1,4 @@
+use core::{ panic };
 use ink::{ Logger };
 use pouch::{ Vec };
 use strbuild::{ StringBuilder };
@@ -108,7 +109,7 @@ fn round(fr: Vec<str>) -> i64 {
             panic("strbuild: sample content diverged");
         }
         for (let c of piece) {
-            ha = ha.wrapping_mul(31 as i64).wrapping_add(c.code() as i64);
+            ha = ha.wrapping_mul(31 as i64).wrapping_add(c.code_at(0) as i64);
         }
         ha = ha.wrapping_mul(31 as i64).wrapping_add(len as i64);
     }

@@ -2,10 +2,13 @@
 //! — and `bytes::concat(a, b)` — the fresh owned join. The law: the
 //! slice result is an ordinary `bytes` cell (a view — no separate
 //! surface type), every read goes through the window (`b[i]`, `len`,
-//! `decode`, iteration, equality), bounds violations trap, and concat
-//! materializes (both operands' window bytes copy out; views flatten
-//! to owned). `b[i] -> u8` and `for (x of b)` are already-true
-//! surface — pinned here over owned and view cells alike.
+//! `decode_utf8`, iteration, equality), bounds violations trap, and
+//! concat materializes (both operands' window bytes copy out; views
+//! flatten to owned). `b[i] -> u8` and `for (x of b)` are already-true
+//! surface — pinned here over owned and view cells alike. The
+//! str↔bytes conversions are the gated codec fns (the
+//! ambient-vocabulary flip retired the `.encode()`/`.decode()`
+//! members): every source here imports them.
 
 use rut_ast::parser::Mode;
 
@@ -88,8 +91,9 @@ fn run_main_trap(src: &str) -> rut_vm::Trap {
 #[test]
 fn slice_lowers_to_the_window_native_and_concat_to_the_join() {
     let out = compile_program(
-        "entry fn main() -> i32 {\n\
-             let b = \"abcd\".encode();\n\
+        "use core::{ encode_utf8 };\n\
+         entry fn main() -> i32 {\n\
+             let b = encode_utf8(\"abcd\");\n\
              let w = b.slice(1, 3);\n\
              let j = bytes::concat(w, b);\n\
              return w.len() * 10 + j.len();\n\
@@ -111,8 +115,9 @@ fn slice_lowers_to_the_window_native_and_concat_to_the_join() {
 #[test]
 fn unknown_members_still_diagnose_and_list_slice() {
     let ds: Vec<String> = compile_program(
-        "entry fn main() -> i32 {\n\
-             let b = \"ab\".encode();\n\
+        "use core::{ encode_utf8 };\n\
+         entry fn main() -> i32 {\n\
+             let b = encode_utf8(\"ab\");\n\
              return b.nope();\n\
          }\n",
     )
@@ -134,8 +139,9 @@ fn unknown_members_still_diagnose_and_list_slice() {
 #[test]
 fn index_and_iteration_disclosed() {
     let v = run_main(
-        "entry fn main() -> str {\n\
-             let b = \"ab\".encode();\n\
+        "use core::{ encode_utf8 };\n\
+         entry fn main() -> str {\n\
+             let b = encode_utf8(\"ab\");\n\
              let sum = 0;\n\
              for (let c of b) { sum += c as i32; }\n\
              let w = b.slice(0, 2);\n\
@@ -157,17 +163,20 @@ fn index_and_iteration_disclosed() {
 #[test]
 fn slice_windows_read_through() {
     let v = run_main(
-        "fn win(b: bytes) -> bytes {\n\
+        "use core::{ decode_utf8, encode_utf8 };\n\
+         fn win(b: bytes) -> bytes {\n\
              return b.slice(1, 5);\n\
          }\n\
          entry fn main() -> str {\n\
-             let b = \"abcdefgh\".encode();\n\
+             let b = encode_utf8(\"abcdefgh\");\n\
              let w = win(b);\n\
              let deep = b.slice(0, 5).slice(1, 3);\n\
-             let eq_owned = w == \"bcde\".encode();\n\
+             let eq_owned = w == encode_utf8(\"bcde\");\n\
              let eq_view = w == b.slice(1, 5);\n\
              let eq_parent = w == b;\n\
-             return f\"{w.len()}:{w[0] as i32}:{w.decode()}:{deep.len()}:{deep.decode()}:{eq_owned}:{eq_view}:{eq_parent}\";\n\
+             let (wt, wte) = decode_utf8(w);\n\
+             let (dt, dte) = decode_utf8(deep);\n\
+             return f\"{w.len()}:{w[0] as i32}:{wt!}:{deep.len()}:{dt!}:{eq_owned}:{eq_view}:{eq_parent}\";\n\
          }\n",
     );
     assert_eq!(
@@ -183,8 +192,9 @@ fn slice_windows_read_through() {
 #[test]
 fn slice_bounds_trap() {
     let t = run_main_trap(
-        "entry fn main() -> i32 {\n\
-             let b = \"abcd\".encode();\n\
+        "use core::{ encode_utf8 };\n\
+         entry fn main() -> i32 {\n\
+             let b = encode_utf8(\"abcd\");\n\
              let w = b.slice(0, 99);\n\
              return w.len();\n\
          }\n",
@@ -192,8 +202,9 @@ fn slice_bounds_trap() {
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds, "{}", t.msg);
 
     let t = run_main_trap(
-        "entry fn main() -> i32 {\n\
-             let b = \"abcd\".encode();\n\
+        "use core::{ encode_utf8 };\n\
+         entry fn main() -> i32 {\n\
+             let b = encode_utf8(\"abcd\");\n\
              let w = b.slice(2, 1);\n\
              return w.len();\n\
          }\n",
@@ -209,18 +220,21 @@ fn slice_bounds_trap() {
 #[test]
 fn concat_materializes_and_flattens_views() {
     let v = run_main(
-        "entry fn main() -> str {\n\
-             let b = \"abcdef\".encode();\n\
+        "use core::{ decode_utf8, encode_utf8 };\n\
+         entry fn main() -> str {\n\
+             let b = encode_utf8(\"abcdef\");\n\
              let j = bytes::concat(b.slice(0, 2), b.slice(2, 4));\n\
              let flat = bytes::concat(b.slice(0, 3).slice(1, 2), b.slice(4, 6));\n\
-             let empty = bytes::concat(\"\".encode(), \"\".encode());\n\
-             let cloned = b.slice(0, 2).clone();\n\
-             return f\"{j.len()}:{j.decode()}:{flat.decode()}:{empty.len()}:{b.decode()}:{b.len()}:{cloned.decode()}\";\n\
+             let empty = bytes::concat(encode_utf8(\"\"), encode_utf8(\"\"));\n\
+             let (jt, jte) = decode_utf8(j);\n\
+             let (ft, fte) = decode_utf8(flat);\n\
+             let (bt, bte) = decode_utf8(b);\n\
+             return f\"{j.len()}:{jt!}:{ft!}:{empty.len()}:{bt!}:{b.len()}\";\n\
          }\n",
     );
     assert_eq!(
-        v, "4:abcd:bef:0:abcdef:6:ab",
-        "the join copies the windows out; the operands stay whole; clone reads a window"
+        v, "4:abcd:bef:0:abcdef:6",
+        "the join copies the windows out; the operands stay whole"
     );
 }
 
@@ -230,11 +244,13 @@ fn concat_materializes_and_flattens_views() {
 #[test]
 fn concat_yields_a_fresh_cell() {
     let v = run_main_i32(
-        "entry fn main() -> i32 {\n\
-             let b = \"ab\".encode();\n\
+        "use core::{ decode_utf8, encode_utf8 };\n\
+         entry fn main() -> i32 {\n\
+             let b = encode_utf8(\"ab\");\n\
              let j = bytes::concat(b, b);\n\
-             if (j != \"abab\".encode()) { return 1; }\n\
-             if (b.decode() != \"ab\") { return 2; }\n\
+             if (j != encode_utf8(\"abab\")) { return 1; }\n\
+             let (bt, e) = decode_utf8(b);\n\
+             if (e != nil || bt! != \"ab\") { return 2; }\n\
              return b.len() * 100 + j.len();\n\
          }\n",
     );

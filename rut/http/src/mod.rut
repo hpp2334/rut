@@ -3,8 +3,9 @@
 // operations that really wait are async points — `send`, `body`,
 // `next` — everything else (the client, the five verbs, the builder
 // chain, `build`, the response readbacks, the reader mint) is sync
-// construction sugar. NO `text()` (callers await `body()` then
-// `.decode()`); NO query/params struct; NO `_async` suffixes anywhere.
+// construction sugar. NO `text()` (callers await `body()` then decode —
+// `decode_utf8`/`decode_utf8_lossy`, the gated core fns); NO
+// query/params struct; NO `_async` suffixes anywhere.
 //
 // THE SHAPE: the verbs hand back a `RequestBuilder`; `build()` freezes
 // a re-sendable `Request`; `send()` is THE async point — the plan's
@@ -44,7 +45,7 @@
 // the sticky `read_error()` goes non-nil and stays. Cancellation is
 // best-effort (a worker thread finishes its blocking read; the late
 // result is discarded — disclosed).
-use core::{ Future };
+use core::{ encode_utf8, Future };
 use http_host::net::{ http_send, http_status, http_err, http_read_err, http_resp_stream };
 use http_host::stream::{ http_body, http_stream_next };
 use strbuild::{ StringBuilder };
@@ -69,7 +70,7 @@ impl HttpClient {
 
     /// the manual entry: method defaults to GET
     pub fn request(self) -> RequestBuilder {
-        return RequestBuilder { c: self.c, m: "GET", url: "", headers: StringBuilder(), body: "".encode() };
+        return RequestBuilder { c: self.c, m: "GET", url: "", headers: StringBuilder(), body: encode_utf8("") };
     }
 
     // the five verbs — BUILD sugars: sync, no I/O, each a one-step

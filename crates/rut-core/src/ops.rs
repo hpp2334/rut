@@ -120,9 +120,6 @@ pub enum Nat {
     /// recv = the backing array, args = [from, to, live_len]; the result
     /// is an `ArrView` cell the caller boxes as the `?Vec<T>`
     ArrSlice,
-    /// `b.clone()` — a one-shot buffer copy: the ONLY copy
-    /// escape hatch; recv = the bytes, no args, dst = the fresh buffer
-    BytesClone,
     /// `capture_stacktrace()`: the
     /// frame walk — RAW frames into a fresh `StackTrace` cell at dst,
     /// no recv, no args
@@ -141,15 +138,8 @@ pub enum Nat {
     /// `StackTrace.render(self)` — the symbolication string,
     /// one whole-trace pass
     TraceRender,
-    /// `s.scan(from, set)` (json-perf phase 2) — the fused host-side
-    /// scan/classify: walk codepoints from `from`, classify each through
-    /// the caller's `[u8]` table, stop at the first nonzero class. The
-    /// result packs `(stop_index << 8) | stop_class` into one i64 — the
-    /// whole per-byte loop runs in the host, so a tokenizer drives it in
-    /// O(calls), not O(bytes) interpreted ops.
-    StrScan,
-    /// `s.starts_with(from, head)` (json-perf phase 2) — the prefix test
-    /// at a codepoint offset, compared host-side (no per-char cells)
+    /// `s.starts_with(head)` — the prefix test at the string's start,
+    /// compared host-side (no per-char str cells)
     StrStartsWith,
     /// `str.from_code(n)` — the 1-codepoint `str` for codepoint `n`
     /// (the char exorcism: the old `Nat::Str` char arm keyed on the now
@@ -161,6 +151,11 @@ pub enum Nat {
     /// flatten to owned). recv = the first operand, args = [the
     /// second], dst = the fresh buffer. Appended LAST — nat tags are
     /// positional (`as u8` is the wire encoding; v19's shift law).
+    /// The copy escapes retired with the ambient-vocabulary flip: the
+    /// old `Nat::BytesClone` (the `b.clone()` member) and `Nat::StrScan`
+    /// (the fused json tokenizer scan) left the enum mid-run and every
+    /// later tag shifted down — the v28 bump refuses the artifacts that
+    /// carry the old tags.
     BytesConcat,
     /// `decode_utf8_lossy(b) -> str` — the lossy decode: invalid bytes
     /// yield U+FFFD, one replacement per maximal invalid subsequence

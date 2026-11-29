@@ -127,15 +127,16 @@ fn address_of_boxes_the_operand() {
 #[test]
 fn bracket_types_need_no_use_statement() {
     // `[T]` is grammar — a module that never named `Array` still spells it.
-    // Builtin fns are AMBIENT now:
-    // `string_join` resolves without a `use` too.
+    // The gated fns ride their use: `string_join` resolves through the
+    // file's `use core::{ .. }` (the ambient-vocabulary law — the fns
+    // are action, not vocabulary).
     let out = compile(
-        "pub fn join_all(parts: [str]) -> str { return string_join(parts); }\n\
+        "use core::{ string_join };\npub fn join_all(parts: [str]) -> str { return string_join(parts); }\n\
          entry fn main() -> i32 { return 0; }\n",
     );
     assert!(
         out.diags.is_empty(),
-        "builtin fns are ambient — `string_join` needs no `use`: {:?}",
+        "the gated `string_join` compiles through its use: {:?}",
         out.diags
     );
     let out = compile(

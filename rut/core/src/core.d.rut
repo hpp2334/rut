@@ -19,10 +19,16 @@
 // Builtin decls spell `prelude builtin` or `pub builtin` — the two
 // strict spellings. `prelude builtin` binds AMBIENT: in scope in every
 // compilation unit, no `use` needed. `pub builtin` is the import-gated
-// form: it resolves only through `use core::{ .. }` (today the gated
-// rows are the weak reference `Weak<T>`, the disposal pair, the closed
-// async pair, and the codec fns — every other name here is ambient).
-// (Pkg mounting by `use`
+// form: it resolves only through `use core::{ .. }`. THE LAW (the
+// ambient-vocabulary law): ambient is VOCABULARY — the boot
+// primitives and their member contracts, the erasure box, and the
+// engine contracts the grammar itself needs to mean something. Every
+// FN is ACTION and resolves through `use core::{ .. }` (the codec
+// family, `panic`, `string_join`, `capture_stacktrace`), and so does
+// every opt-in class (`StackTrace`, `Weak`, `DisposalContext`, and
+// the closed async pair). The one call spelled in this file's
+// vocabulary is the member call — `s.len()`, `s.code_at(i)` — never a
+// free fn. (Pkg mounting by `use`
 // — ink/pouch/calc — is a different mechanism and unaffected.) The
 // compiler's copy of this surface is `rut_core::binary::Surface::core`;
 // a driver test asserts the two stay in lockstep. Type-calls spelled
@@ -31,27 +37,27 @@
 
 // ---- engine functions (compiler-lowered) ----
 
-// abort with the message.
-prelude builtin fn panic(msg: str) -> nil;
+// abort with the message. GATED: action, not vocabulary — every call
+// site imports it (`use core::{ panic }`).
+pub builtin fn panic(msg: str) -> nil;
 
-// v1.1 codepoint access (`char` is gone): `s.code()` reads
-// the FIRST codepoint as a `u32` (traps on empty); `str::from_code(n)`
-// builds the 1-codepoint str. Compiler-lowered, no use needed for
-// the method form; the type-method spells `str::from_code(..)`.
+// v1.1 codepoint access (`char` is gone): `s.code_at(i)` reads the
+// codepoint at codepoint index `i` as a `u32` (traps out of bounds —
+// the index is a bug, not data); `str::from_code(n)` builds the
+// 1-codepoint str. Compiler-lowered member calls — vocabulary, no
+// `use` needed; the type-method spells `str::from_code(..)`.
 //
-// pub method  s.code() -> u32
+// pub method  s.code_at(i: i32) -> u32
 // pub type-method  str::from_code(n: u32) -> str
 
-prelude builtin fn string_join(parts: [str]) -> str;  // join in one pass
+pub builtin fn string_join(parts: [str]) -> str;  // join in one pass
 
 // the codec family — the str↔bytes conversions as free fns, the
-// `str.encode`/`bytes.decode` members' named, import-gated
+// retired `str.encode`/`bytes.decode` members' named, import-gated
 // replacements (the ambient-vocabulary law: `prelude` is VOCABULARY —
 // the names the language's own grammar needs to mean something;
 // anything a program CALLS for a conversion is action and resolves
-// through `use core::{ .. }`). `pub builtin` from birth: nothing binds
-// them ambient, and no existing call site changes until the members
-// retire (phase 2 flips the rest of the surface).
+// through `use core::{ .. }`).
 //
 // `encode_utf8(s)` — the UTF-8 octets (the inline two-pass walker's
 // output; the octet count is `s.len()`'s encoded length).
@@ -74,10 +80,12 @@ pub builtin fn decode_utf8_lossy(b: bytes) -> str;
 // data). Opt-in at raise sites: the err-propagation path stays
 // zero-cost. Builtin CLASS, not a primitive: a trace is a stateful
 // engine snapshot with methods (the `builtin class` row — the
-// decl is a pure signature contract).
-prelude builtin fn capture_stacktrace() -> StackTrace;
+// decl is a pure signature contract). GATED end to end (the snapshot
+// family is opt-in): both the fn and the class resolve only through
+// `use core::{ .. }`.
+pub builtin fn capture_stacktrace() -> StackTrace;
 
-prelude builtin class StackTrace {
+pub builtin class StackTrace {
     fn len(self) -> i32;                 // frame count (innermost first)
     fn name(self, i: i32) -> str;        // frame i's function name
     fn line(self, i: i32) -> i32;        // call-site line (0 when stripped)
@@ -120,33 +128,18 @@ pub builtin class Weak<T> {
 // surface.
 prelude builtin primitive str {
     fn len(self) -> i32;            // codepoints
-    fn code(self) -> u32;           // the FIRST codepoint (traps on empty)
     fn code_at(self, i: i32) -> u32; // the codepoint at codepoint index i
                                      // (traps out of bounds — the index is
                                      // a bug, not data)
-    fn encode(self) -> bytes;       // the UTF-8 octets
     fn slice(self, from: i32, to: i32) -> str;  // O(1) view [from, to) — codepoint bounds
-    // The fused host-side scan/classify (json-perf phase 2) — the
-    // tokenizer primitive: walk codepoints from `from`, classify each
-    // through the caller's `[u8]` table (`set[min(cp, set.len()-1)]`,
-    // `0` keeps scanning), stop at the FIRST nonzero class; the whole
-    // per-byte loop runs in the host, so a tokenizer drives it in
-    // O(calls), not O(bytes) of interpreted ops. Returns the packed
-    // pair `(stop_index << 8) | stop_class`; end of input is
-    // `(s.len() << 8) | 0`.
-    fn scan(self, from: i32, set: [u8]) -> i64;
-    // Does the codepoint run at `from` spell `head`? Compared host-side
-    // (no per-character str cells); false past the end.
-    fn starts_with(self, from: i32, head: str) -> bool;
+    // Does the string's codepoint run spell `head`? Compared host-side
+    // (no per-character str cells); false past the end. Offset cases
+    // spell `slice(pos, len)` and test the window.
+    fn starts_with(self, head: str) -> bool;
 }
 
 prelude builtin primitive bytes {
     fn len(self) -> i32;            // octets
-    fn decode(self) -> str;         // UTF-8 (lossy)
-    fn clone(self) -> bytes;        // a materializing copy — every
-                                    // binding shares its cell, this
-                                    // member mints a fresh one
-                                    // (`concat` is the other one)
     fn slice(self, from: i32, to: i32) -> bytes;  // O(1) view [from, to) —
                                     // OCTET bounds (bytes is octet-exact
                                     // where `str` is codepoint-exact);
@@ -156,7 +149,11 @@ prelude builtin primitive bytes {
 }
 // type-methods: bytes::zeroed(n) -> bytes, bytes::from(a: [u8]) -> bytes,
 // bytes::concat(a: bytes, b: bytes) -> bytes (the fresh owned join —
-// concatenation materializes, both operands' window bytes copy out)
+// concatenation materializes, both operands' window bytes copy out).
+// bytes is immutable in the language, so there is no copy member: every
+// binding shares its cell, `==` is content equality, and `concat` is
+// the ONE materializer left (the str↔bytes conversions are the gated
+// codec fns — `encode_utf8`/`decode_utf8`/`decode_utf8_lossy` above).
 // NOTE: `Option`/`Result`/`own` were removed in v1.1 — absence is
 // `nil` on a `?T` or a `(T, err)` tuple; a use site diagnoses
 // through the ordinary unknown-name ladder.

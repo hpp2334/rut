@@ -1,4 +1,5 @@
 use pouch::{ Vec };
+use core::{ panic, string_join };
 use ink::{ Logger };
 
 // the assert builtin is gone — the workload keeps its sanity checks
@@ -385,7 +386,7 @@ fn unwrap_box(r: (opaque, str)) -> opaque {
 /// Sum the codepoints of `s` into `h` (wrapping i64 ops).
 fn fold_str(h: i64, s: str) -> i64 {
     for (let c of s) {
-        h = h.wrapping_mul(31 as i64).wrapping_add(c.code() as i64);
+        h = h.wrapping_mul(31 as i64).wrapping_add(c.code_at(0) as i64);
     }
     return h;
 }
@@ -403,7 +404,7 @@ fn lex_int(s: str) -> i64 {
             if (c == "-" && acc == 0 && neg == false) {
                 neg = true;
             } else if (is_digit(c)) {
-                let d = ((c.code() - 48) as i32) as i64;
+                let d = ((c.code_at(0) - 48) as i32) as i64;
                 acc = acc.wrapping_mul(10 as i64).wrapping_add(d);
             } else {
                 digits = false;

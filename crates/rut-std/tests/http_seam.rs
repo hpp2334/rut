@@ -37,6 +37,7 @@ const PKG_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut");
 /// free fn over the launcher — send at headers, the readbacks, the
 /// body as the drain
 const SRC: &str = r#"
+use core::{ encode_utf8 };
 use http::HttpClient;
 use http_host::net::{ http_send, http_read_err, http_resp_stream };
 use http_host::stream::{ http_body, http_stream_next };
@@ -45,7 +46,7 @@ use ink_host::{ create_logger, logger_log };
 
 async fn probe(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
-    let (resp, err) = await client.post(url).body("hi".encode()).build().send();
+    let (resp, err) = await client.post(url).body(encode_utf8("hi")).build().send();
     if (err != nil) {
         let t: str = err!.reason;
         logger_log(log, 2, f"err={t}");
@@ -163,7 +164,7 @@ entry fn boot_drain(url: str) -> nil {
 // the mark at its between-chunk check and stops; the taken drain lane
 // degrades every later reader (nil + the named error).
 async fn flood_abort(log: opaque, url: str) -> nil {
-    let r: opaque = await http_send(opaque(nil), "GET", url, "", "".encode());
+    let r: opaque = await http_send(opaque(nil), "GET", url, "", encode_utf8(""));
     await sleep(300);
     let h = launch_future(http_body(r));
     await sleep(1);
@@ -193,7 +194,7 @@ async fn flood_abort(log: opaque, url: str) -> nil {
 // frame: the row's `__cancel` arm fires, the worker stops between
 // chunks, the next read degrades — never a trap.
 async fn read_loser(log: opaque, url: str) -> nil {
-    let r: opaque = await http_send(opaque(nil), "GET", url, "", "".encode());
+    let r: opaque = await http_send(opaque(nil), "GET", url, "", encode_utf8(""));
     let s: opaque = http_resp_stream(r);
     let first = await http_stream_next(s);
     let n: i32 = -1;
@@ -224,7 +225,7 @@ async fn read_loser(log: opaque, url: str) -> nil {
 // cancel arm marks the source; the taken lane degrades the late taker
 // to empty and the error names the cancel.
 async fn drain_abort(log: opaque, url: str) -> nil {
-    let r: opaque = await http_send(opaque(nil), "GET", url, "", "".encode());
+    let r: opaque = await http_send(opaque(nil), "GET", url, "", encode_utf8(""));
     let h = launch_future(http_body(r));
     await sleep(1);
     let ok = h.abort();
@@ -248,7 +249,7 @@ async fn drain_abort(log: opaque, url: str) -> nil {
 // continues; the late completion lands in the retired frame and is
 // never taken. No trap.
 async fn send_loser(log: opaque, url: str) -> nil {
-    let w = await select2(http_send(opaque(nil), "GET", url, "", "".encode()), sleep(1));
+    let w = await select2(http_send(opaque(nil), "GET", url, "", encode_utf8("")), sleep(1));
     logger_log(log, 2, f"send-lost={w.is_b()}");
     await sleep(2);
     logger_log(log, 2, "done");
@@ -281,13 +282,14 @@ entry fn boot_send_loser(url: str) -> nil {
 /// loudness); the marked `resp!` on the nil side is the `NilDeref`
 /// trap at the `!`'s own site.
 const TRAP_SRC: &str = r#"
+use core::{ encode_utf8 };
 use http::HttpClient;
 use futures::launch_future;
 use ink_host::{ create_logger, logger_log };
 
 async fn nil_use(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
-    let (resp, err) = await client.post(url).body("hi".encode()).build().send();
+    let (resp, err) = await client.post(url).body(encode_utf8("hi")).build().send();
     if (err != nil) {
         let t: str = err!.reason;
         logger_log(log, 2, f"err={t}");

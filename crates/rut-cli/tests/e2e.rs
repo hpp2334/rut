@@ -1168,6 +1168,7 @@ fn bytes_are_an_immutable_primitive() {
     // bytes(n)/bytes::from(..), a Vec<u8> builder freezes into one, and ==
     // compares content. `Vec<u8>` is a mutable builder, not the binary type.
     let src = r#"
+use core::{ decode_utf8, encode_utf8 };
 use pouch::{ Vec, freeze_bytes };
 entry fn main() -> nil {
     let z = bytes(3);
@@ -1180,8 +1181,9 @@ entry fn main() -> nil {
     buf.push(8);
     let f = freeze_bytes(buf);
     Logger::new("app").info(f"f={f.len()} f0={f[0]} f1={f[1]}");
-    let enc = "rut".encode();
-    Logger::new("app").info(f"enc={enc.len()} dec={enc.decode()}");
+    let enc = encode_utf8("rut");
+    let (dec, derr) = decode_utf8(enc);
+    Logger::new("app").info(f"enc={enc.len()} dec={dec!}");
     let sum: u8 = 0u8;
     for (let x of a) { sum = sum + x; }
     Logger::new("app").info(f"sum={sum}");
@@ -1753,20 +1755,21 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn plus_shape_concat_is_linear_bytes_decode_at_100k() {
-    // the shape the fast path was BUILT for: the `bytes::decode()` lowering
-    // appends one 1-codepoint str per octet through `Concat([out, c]) ->
-    // out` (dst == args[0], the `+` accumulator). 100k octets must decode
-    // inside the fuel budget (≈ 40 interpreted ops per octet) — only the
-    // in-place path stays anywhere near it; a per-step copy of the prefix
-    // is ≈ 5×10^9 octets of copying. Correctness: every octet survives.
+fn decode_at_100k_stays_in_budget() {
+    // decode at 100k inside the fuel budget: the strict decode is ONE
+    // host op (`Op::DecodeUtf8` — the inline walker that rode the
+    // in-place Concat chain retired with the `bytes.decode` member),
+    // so the ≈40-ops-per-octet budget the old lowering needed is now
+    // trivially met. Correctness: every octet survives.
     let src = r#"
+use core::{ decode_utf8 };
 entry fn main() -> nil {
     let b: [u8] = [0; 100000];
     let i = 0;
     while (i < 100000) { b[i] = (65 + i % 26) as u8; i += 1; }
-    let out = bytes::from(b).decode();
-    Logger::new("app").info(f"{out.len()}");
+    let (out, e) = decode_utf8(bytes::from(b));
+    if (e != nil) { Logger::new("app").info(f"err={e!}"); return; }
+    Logger::new("app").info(f"{out!.len()}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 24_000_000);
@@ -2421,7 +2424,7 @@ entry fn main() -> nil {
 #[test]
 fn a_trap_in_dispose_propagates() {
     let src = r#"
-use core::{ DisposalContext };
+use core::{ DisposalContext, panic };
 struct A { }
 impl A { [disposal] fn boom(self, cx: DisposalContext) { panic("boom in dispose"); } }
 entry fn main() -> nil {
@@ -2439,7 +2442,7 @@ fn the_vm_survives_a_trapping_dispose_for_the_next_call() {
     // the trapping dispose surfaces as a trap AND leaves the Vm usable:
     // the next call on the same interpreter runs to completion
     let src = r#"
-use core::{ DisposalContext };
+use core::{ DisposalContext, panic };
 struct A { }
 impl A { [disposal] fn boom(self, cx: DisposalContext) { panic("boom in dispose"); } }
 entry fn main() -> nil {

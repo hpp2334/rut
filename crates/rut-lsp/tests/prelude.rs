@@ -1,6 +1,7 @@
 //! The prelude's gate — `core`, the ONE ambient index, driven through
 //! the envelopes (the prelude mounts at boot; the door never names
-//! it): the ambient pair completes plain everywhere, the `pub builtin`
+//! it): the ambient vocabulary (the primitives and their member
+//! names) completes plain everywhere, the `pub builtin`
 //! names ride the import gate, F12 lands on the vouched store mirror
 //! (`.rut/core/core.d.rut` — the copy `rut install` writes), and a
 //! host mod-tree dep mounts through the dep walk exactly as the store
@@ -41,30 +42,46 @@ fn the_prelude_rides_every_chain_as_core() {
 
 #[test]
 fn the_ambient_pair_completes_plain_and_the_gated_names_wait_for_use() {
-    // StackTrace/panic spell `prelude builtin` — they bind in every
-    // compilation unit, so their rows are AMBIENT (never an import
-    // offer); the import-gated `pub builtin` names (Weak) only ride
-    // once the document's `use` names them. The editor mirrors the
-    // engine's own ambient split exactly.
+    // StackTrace rides the gate now (the snapshot family is opt-in end
+    // to end) — every `pub builtin` name (StackTrace, Weak, and the
+    // fn family panic/string_join) only rides once the document's
+    // `use` names them. The editor mirrors the engine's own
+    // ambient split exactly: the vocabulary (the primitives, the
+    // member names) is ambient, the action is gated.
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
     let bare = "entry fn main() -> nil {\n    let b = StackTr\n}\n";
     let items = s.complete_at(uri, bare, "StackTr", 1);
-    let st = item(&items, "StackTrace");
     assert!(
-        st["additionalTextEdits"].is_null(),
-        "the ambient row completes plain, no import offer: {st}"
+        !offers(&items, "StackTrace"),
+        "the gated class stays off bare: {:?}",
+        labels(&items)
     );
-    // panic — the other ambient row
+    // panic — gated like every fn (the ambient-vocabulary law)
     let bare = "entry fn main() -> nil {\n    pan\n}\n";
     let items = s.complete_at(uri, bare, "pan", 1);
     assert!(
-        offers(&items, "panic"),
-        "the ambient fn completes: {:?}",
+        !offers(&items, "panic"),
+        "the gated fn stays off bare: {:?}",
         labels(&items)
     );
 
-    // the gated name: off bare, on after the use
+    // the gated names: off bare, on after the use — exactly like Weak
+    let used = "use core::{ StackTrace, panic };\nentry fn main() -> nil {\n    let b = StackTr\n    pan\n}\n";
+    let items = s.complete_at(uri, used, "StackTr", 1);
+    assert!(
+        offers(&items, "StackTrace"),
+        "the imported class completes: {:?}",
+        labels(&items)
+    );
+    let items = s.complete_at(uri, used, "pan", 1);
+    assert!(
+        offers(&items, "panic"),
+        "the imported fn completes: {:?}",
+        labels(&items)
+    );
+
+    // the other gated name: off bare, on after the use
     let bare = "entry fn main() -> nil {\n    let w = Wea\n}\n";
     let items = s.complete_at(uri, bare, "Wea", 1);
     assert!(
@@ -89,13 +106,15 @@ fn definition_on_a_core_name_jumps_to_the_vouched_store_mirror() {
     // the copy byte-equals the embedded prelude, never a label
     const CORE: &str = include_str!("../../../rut/core/src/core.d.rut");
     let (mut s, _io) = mirrored();
-    let src = "entry fn main() -> nil {\n    let b = StackTrace();\n}\n";
+    let src = "use core::{ StackTrace };\nentry fn main() -> nil {\n    let b = StackTrace();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "StackTrace()", 1, 0);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], ".rut/core/core.d.rut");
-    // the range is the declaring row in the REAL source
+    // the range is the declaring row in the REAL source (the class
+    // decl — the third `StackTrace` mention in the mirror: the header
+    // prose names the gated family, then the fn decl, then the class)
     let real = CORE.replace("\r\n", "\n");
-    let want = byte_of(&real, "StackTrace", 2);
+    let want = byte_of(&real, "StackTrace", 3);
     assert_eq!(
         span_of(&real, &hits[0]),
         (want as usize, want as usize + 10),
@@ -112,7 +131,7 @@ fn a_drifted_mirror_drops_the_jump() {
     io.put(".rut/core/core.d.rut", "// a version-skewed copy\n");
     let io = Rc::new(io);
     let mut s = S::with_io(&io);
-    let src = "entry fn main() -> nil {\n    let b = StackTrace();\n}\n";
+    let src = "use core::{ StackTrace };\nentry fn main() -> nil {\n    let b = StackTrace();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "StackTrace()", 1, 0);
     assert!(
         hits.is_empty(),
@@ -131,7 +150,7 @@ fn without_an_env_the_prelude_jump_drops() {
     // no env = no mirror to vouch — the target drops (the same honesty
     // as a drifted copy; the prelude's door never guesses)
     let mut s = S::boot();
-    let src = "entry fn main() -> nil {\n    let b = StackTrace();\n}\n";
+    let src = "use core::{ StackTrace };\nentry fn main() -> nil {\n    let b = StackTrace();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "StackTrace()", 1, 0);
     assert!(hits.is_empty(), "no env, no vouch, no jump: {hits:?}");
 }
@@ -139,7 +158,7 @@ fn without_an_env_the_prelude_jump_drops() {
 #[test]
 fn hover_over_a_core_name_renders_the_row() {
     let mut s = S::boot();
-    let src = "entry fn main() -> nil {\n    let b = StackTrace();\n}\n";
+    let src = "use core::{ StackTrace };\nentry fn main() -> nil {\n    let b = StackTrace();\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "StackTrace()", 1, 0));
     assert!(md.contains("StackTrace"), "{md}");
     assert!(
@@ -206,13 +225,13 @@ fn a_builtin_class_member_answers_every_door_from_a_user_file() {
     const CORE: &str = include_str!("../../../rut/core/src/core.d.rut");
 
     // hover renders the member row
-    let src = "entry fn main() -> nil {\n    let t = StackTrace();\n    t.len();\n}\n";
+    let src = "use core::{ StackTrace };\nentry fn main() -> nil {\n    let t = StackTrace();\n    t.len();\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, ".len", 1, 2));
     assert!(md.contains("fn len(self) -> i32"), "the verbatim row: {md}");
     assert!(md.contains("in `StackTrace`"), "the owning class: {md}");
 
     // completion offers the member
-    let src = "entry fn main() -> nil {\n    let t = StackTrace();\n    t.\n}\n";
+    let src = "use core::{ StackTrace };\nentry fn main() -> nil {\n    let t = StackTrace();\n    t.\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "t.", 1);
     assert!(
         offers(&items, "len"),
@@ -221,7 +240,7 @@ fn a_builtin_class_member_answers_every_door_from_a_user_file() {
     );
 
     // definition jumps to the declaring row in the prelude
-    let src = "entry fn main() -> nil {\n    let t = StackTrace();\n    t.len();\n}\n";
+    let src = "use core::{ StackTrace };\nentry fn main() -> nil {\n    let t = StackTrace();\n    t.len();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, ".len", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], ".rut/core/core.d.rut");
@@ -250,8 +269,8 @@ fn a_builtin_class_member_answers_every_door_from_a_user_file() {
     // definition on the type-call answers the class's own row
     let hits = s.def_in("file:///t/main.rut", src, "StackTrace()", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    let want = byte_of(&real, "prelude builtin class StackTrace", 1)
-        + "prelude builtin class ".len() as u32;
+    let want =
+        byte_of(&real, "pub builtin class StackTrace", 1) + "pub builtin class ".len() as u32;
     assert_eq!(
         span_of(&real, &hits[0]),
         (want as usize, want as usize + "StackTrace".len()),

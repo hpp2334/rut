@@ -224,7 +224,10 @@ pub enum NativeTy {
     /// `StackTrace` — the engine snapshot (err-channel phase
     /// 2): a boot-table type whose members are the engine-builtins
     /// (`len`/`name`/`line`/`col`/`render`); the decl is a pure
-    /// signature contract (the `builtin class` row)
+    /// signature contract (the `builtin class` row). Import-gated
+    /// (ambient=false, the `pub builtin` spelling) WITH
+    /// `capture_stacktrace` — the snapshot family is opt-in end to
+    /// end.
     StackTrace,
     /// `Weak<T>` — the weak reference: a GENERIC builtin
     /// class (instantiated `Weak<T>` at use, the `Array { elem }` shape);
@@ -375,21 +378,17 @@ pub struct Surface {
 /// carries its ambient bit: `true` — `prelude builtin` (binds in every
 /// unit, no `use`); `false` — `pub builtin` (the import-gated
 /// spelling, resolved through `use core::{ .. }`; the name's miss is
-/// `pub_core_map`'s use-hint). (The ambient rows: `panic`,
-/// `string_join`, `capture_stacktrace` — `downcast` rides the `opaque`
-/// primitive's `downcast<T>` member and the `opaque::downcast<T>`
-/// static, and `assert` is plain rut code over `panic` — a bare
-/// `assert` spelling is an ordinary unknown name.)
+/// `pub_core_map`'s use-hint). The ambient-vocabulary law: ambient is
+/// VOCABULARY, gated `pub` is action — and every fn here is action, so
+/// every row is gated (the codec family, `panic`, `string_join`,
+/// `capture_stacktrace`; `downcast` rides the `opaque` primitive's
+/// `downcast<T>` member and the `opaque::downcast<T>` static, and
+/// `assert` is plain rut code over `panic` — a bare `assert` spelling
+/// is an ordinary unknown name).
 pub const CORE_FNS: &[(IdentId, bool)] = &[
-    (sym::PANIC, true),
-    (sym::STRING_JOIN, true),
-    (sym::CAPTURE_STACKTRACE, true),
-    // the codec family: the str↔bytes conversions as free fns — the
-    // `str.encode`/`bytes.decode` members' named, import-gated
-    // replacements (the ambient-vocabulary law: `prelude` is
-    // vocabulary, gated `pub` is action). Gated from birth: they bind
-    // only where a file's `use core::{ .. }` spelled them, and no
-    // existing call site spells them yet.
+    (sym::PANIC, false),
+    (sym::STRING_JOIN, false),
+    (sym::CAPTURE_STACKTRACE, false),
     (sym::ENCODE_UTF8, false),
     (sym::DECODE_UTF8, false),
     (sym::DECODE_UTF8_LOSSY, false),
@@ -430,7 +429,9 @@ impl Surface {
             names: Interner::new(),
             native_types: vec![
                 (sym::OPAQUE, NativeTy::Opaque, true),
-                (sym::STACK_TRACE, NativeTy::StackTrace, true),
+                // StackTrace gates WITH its fn (the ambient-vocabulary
+                // law: the opt-in snapshot family is action end to end)
+                (sym::STACK_TRACE, NativeTy::StackTrace, false),
                 // the gated native types: `pub builtin` — the import-gated
                 // spellings (the binding loops gate on this bit: the
                 // name resolves only through `use core::{ .. }`)
@@ -839,7 +840,28 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// happens to sit there. Refused with the standard version error; the
 /// recipe is `rut run --repack`, and a compiled `.rutbundle` dep re-packs
 /// at its source.
-pub const VERSION: u32 = 27;
+/// v28: the ambient-vocabulary flip — core's callable surface goes
+/// import-gated. THREE wire-visible changes in one bump: (1) the
+/// retired natives leave the `Nat` enum MID-RUN — `Nat::BytesClone`
+/// (the `b.clone()` member) at tag 7 and `Nat::StrScan` (the fused
+/// json tokenizer scan) at tag 14 are WITHDRAWN, never re-meaninged,
+/// and every later nat's tag shifts down (the tags are positional, the
+/// v19 shift law). (2) `StrStartsWith`'s argv arity changes 2→1 — the
+/// `from` parameter retired with the `scan` member (offset cases spell
+/// `slice(pos, len)`); an old artifact's 2-arg call misreads the new
+/// native's arguments. (3) the codec vocabulary crosses: new
+/// `Op::DecodeUtf8 { dst, src, ty }` opcode (the strict decode — the op
+/// carries its tuple type, the MakeOpt law) and the `DecodeUtf8Lossy`
+/// nat. The AMBIENT BITS themselves are data the surface section
+/// carries, but the flip is a LAW, not a format: the declared-surface
+/// rows change which names bind use-less, and only this engine's law
+/// says how. Retired members (`str.code`/`scan`/`encode`,
+/// `bytes.decode`/`clone`) diagnose as ordinary member misses in
+/// either engine — but stale artifacts run under the WRONG surface
+/// law, so they refuse at this byte. Every compiled artifact re-packs
+/// ("stale bytes re-pack, they never load back"); std zips are source,
+/// they just re-compile.
+pub const VERSION: u32 = 28;
 
 pub fn encode(prog: &Program) -> Vec<u8> {
     let mut e = Enc::default();
@@ -3117,18 +3139,16 @@ fn nat(b: u8) -> Result<Nat, String> {
         4 => Nat::StrJoin,
         5 => Nat::StrSlice,
         6 => Nat::ArrSlice,
-        7 => Nat::BytesClone,
-        8 => Nat::CaptureTrace,
-        9 => Nat::TraceLen,
-        10 => Nat::TraceName,
-        11 => Nat::TraceLine,
-        12 => Nat::TraceCol,
-        13 => Nat::TraceRender,
-        14 => Nat::StrScan,
-        15 => Nat::StrStartsWith,
-        16 => Nat::StrFromCode,
-        17 => Nat::BytesConcat,
-        18 => Nat::DecodeUtf8Lossy,
+        7 => Nat::CaptureTrace,
+        8 => Nat::TraceLen,
+        9 => Nat::TraceName,
+        10 => Nat::TraceLine,
+        11 => Nat::TraceCol,
+        12 => Nat::TraceRender,
+        13 => Nat::StrStartsWith,
+        14 => Nat::StrFromCode,
+        15 => Nat::BytesConcat,
+        16 => Nat::DecodeUtf8Lossy,
         _ => return Err("bad nat tag".into()),
     })
 }

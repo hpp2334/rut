@@ -510,16 +510,19 @@ fn own_surface_method_beats_a_same_named_impl_fn() {
 fn body_members_price_their_calls() {
     // a member declared in the type's own body prices the call with
     // its DECLARED signature — the prelude's primitive rows answer
-    // over any file window: `bytes.decode()` -> str and
-    // `str.encode()` -> bytes
+    // over any file window: `bytes.slice(from, to)` -> bytes and
+    // `str.slice(from, to)` -> str (the members that survived the
+    // ambient-vocabulary flip)
     let mut s = S::boot();
-    let src = "fn go(b: bytes) -> str {\n    const s = b.decode();\n    return s;\n}\n";
+    let src = "fn go(b: bytes) -> bytes {\n    const s = b.slice(0, b.len());\n    return s;\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
-    assert_eq!(labels(&hs), [": str"], "{hs:?}");
+    // the type inlay AND the member's two param hints — both priced
+    // through the declared signature
+    assert_eq!(labels(&hs), [": bytes", "from:", "to:"], "{hs:?}");
     assert_eq!(pos(&hs[0]), end_of(src, "const s", 1));
-    let src = "entry fn main() -> nil {\n    const e = \"\".encode();\n}\n";
+    let src = "entry fn main() -> nil {\n    const e = \"ab\".slice(0, 1);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
-    assert_eq!(labels(&hs), [": bytes"], "{hs:?}");
+    assert_eq!(labels(&hs), [": str", "from:", "to:"], "{hs:?}");
 }
 
 #[test]
@@ -549,12 +552,12 @@ fn the_http_chain_prices_through_the_real_members() {
     // as its positional tuple element of the awaited future's
     // payload, so `resp!` peels the `?` and every downstream rung
     // prices through the same real module: the awaited `bytes`
-    // (`body()`'s Future face), then the last rung — `b.decode()` ->
-    // str through the primitive's own body
+    // (`body()`'s Future face), then the last rung — the gated core
+    // fn `decode_utf8_lossy(b)` -> str through the prelude's own row
     let mut s = S::boot();
     let http = include_str!("../../../rut/http/src/mod.rut");
     s.index_mod_at("rut/http/src/mod.rut", "http", "", http);
-    let src = "use http::HttpClient;\nasync fn go(client: HttpClient, url: str) -> str {\n    const req = client.get(url).build();\n    let (resp, err) = await req.send();\n    if (err != nil) { return \"\"; }\n    const r = resp!;\n    const b = await resp!.body();\n    const s = b.decode();\n    return s;\n}\nasync fn drain(r: Response) -> str {\n    const b = await r.body();\n    const s = b.decode();\n    return s;\n}\n";
+    let src = "use core::{ decode_utf8_lossy };\nuse http::HttpClient;\nasync fn go(client: HttpClient, url: str) -> str {\n    const req = client.get(url).build();\n    let (resp, err) = await req.send();\n    if (err != nil) { return \"\"; }\n    const r = resp!;\n    const b = await resp!.body();\n    const s = decode_utf8_lossy(b);\n    return s;\n}\nasync fn drain(r: Response) -> str {\n    const b = await r.body();\n    const s = decode_utf8_lossy(b);\n    return s;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert_eq!(
@@ -567,8 +570,10 @@ fn the_http_chain_prices_through_the_real_members() {
             ": Response",
             ": bytes",
             ": str",
+            "b:",
             ": bytes",
             ": str",
+            "b:",
         ],
         "{hs:?}"
     );

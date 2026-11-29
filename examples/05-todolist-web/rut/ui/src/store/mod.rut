@@ -13,6 +13,7 @@
 
 use pouch::{ Vec };
 use nmapset::{ HashMap };
+use core::{ panic };
 
 // ---- the store's eyes: the handles' CAPABILITY INTERFACES + the
 // shared members they observe. Satisfaction is STRUCTURAL — the

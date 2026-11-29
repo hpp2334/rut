@@ -19,6 +19,7 @@ use ui::components::{
 };
 use nmapset::{ HashMap };
 use pouch::{ Vec };
+use core::{ panic };
 //
 // The "biz" half of this harness is tur's law: every listening widget
 // CARRIES its event mutation (on_click/on_input), the framework runs

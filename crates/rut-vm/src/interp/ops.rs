@@ -484,8 +484,8 @@ impl Vm {
     /// `WeakUpgrade` law, never a box containing nil).
     pub(super) fn op_decode_utf8(&mut self, dst: Reg, src: Reg, ty: TypeId) -> Result<(), Trap> {
         // the bytes read-through: an owned u8 array or a window over one
-        // (the view read-through law — the same shape `nat_bytes_clone`
-        // checks)
+        // (the view read-through law — the same shape `is_bytes_cell`
+        // checks beside the bytes natives)
         use crate::heap::ArrKind;
         let cell = cell_of(self.reg(src));
         let bytes_ok = match &cell.data {

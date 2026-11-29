@@ -125,7 +125,7 @@ fn trace_world(tag: &str) -> rut_testkit::Scratch {
     let root = scratch(tag);
     let app = root.join("app");
     write(&app, "rut.jsonc", r#"{"name": "app"}"#);
-    let mut src = String::from("fn boom() -> str {\n");
+    let mut src = String::from("use core::{ capture_stacktrace };\nfn boom() -> str {\n");
     src.push_str(&pad(25));
     src.push_str("    let t = capture_stacktrace();\n");
     src.push_str("    return t.render();\n");
