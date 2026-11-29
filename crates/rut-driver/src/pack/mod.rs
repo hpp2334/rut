@@ -101,8 +101,8 @@ pub const FORMAT_VERSION: u64 = 13;
 /// compiles a closure for distribution) stays the lane for *stable*
 /// source being published. The handle is opaque either way — one
 /// offering verb over both member kinds.
-pub fn pack_inline_pkg(name: &str, text: impl Into<String>) -> crate::run::Bundle {
-    crate::run::Bundle::from_source_member(name, text.into())
+pub fn pack_inline_pkg(name: &str, text: impl Into<String>) -> crate::program::Bundle {
+    crate::program::Bundle::from_source_member(name, text.into())
 }
 
 /// Where a group's files ride from — the emission's read dispatch. The

@@ -334,8 +334,8 @@ pub enum DepotError {
 /// half — they work iff the backing fs writes (the editor's refuses;
 /// the env's no-write contract is untouched). THE STATELESS-MEDIA
 /// LAW: the disk impls are stateless, so a lane composing a reader
-/// and a depot passes TWO instances (a second `FsSource::new()` IS
-/// the same medium); the stateful fake sequences its borrows
+/// and a depot passes TWO instances (a second `Disk::new()` IS the
+/// same medium); the stateful fake sequences its borrows
 /// test-side.
 pub struct FileDepot<'a> {
     fs: &'a mut dyn Fs,

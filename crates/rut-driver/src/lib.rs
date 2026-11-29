@@ -20,6 +20,7 @@ pub mod loader;
 pub mod lock;
 pub mod mods;
 pub mod pack;
+mod program;
 pub mod run;
 
 pub use bundle::{parse_manifest, Manifest};
@@ -53,9 +54,14 @@ pub use pack::{
     lower_rows_envelope, pack, pack_inline_pkg, rows_agree, Archive, PackError, PackOpts,
     PackWorld, PkgSource, FORMAT_VERSION,
 };
+/// THE PROGRAM VALUE — the frozen program closure: [`Bundle`]
+/// (parse/builder + the reads), [`BundleBuilder`] (the compose lane),
+/// [`Pkg`] (+ [`PkgBuilder`]) and [`MissingDep`] (the recorded-miss
+/// record).
+pub use program::{Bundle, BundleBuilder, MissWhy, MissingDep, Pkg, PkgBuilder};
 pub use run::{
-    declared_host_fns, host_pkg_ctx, Bundle, Compiled, Mounted, MountedBody, Offer, RunError,
-    RutRun, Walk,
+    declared_host_fns, host_pkg_ctx, Compiled, Mounted, MountedBody, Offer, RunError, RutRun,
+    Session, SessionBuilder, Walk,
 };
 /// The parse mode the mount flavors speak (`Mode::Impl` for a lib
 /// body tree, `Mode::Decl` for a host surface tree) — re-exported so

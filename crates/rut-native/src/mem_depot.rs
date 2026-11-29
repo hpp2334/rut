@@ -7,8 +7,10 @@
 //! [`rut_driver::DepBody`]): a `.zip` url carries its staged tree,
 //! anything else the compiled artifact bytes.
 //!
-//! Call sites: install's validate-before-publish lane, the embedder
-//! worlds, the tests' primed fixtures. DIVERGENCE from [`FileDepot`]
+//! Call sites: the embedder worlds, the tests' primed fixtures, and
+//! the interim pack lanes' closed worlds (install's validate lane
+//! rides [`FileDepot`] over the real store — every resolved row is
+//! already published when it validates). DIVERGENCE from [`FileDepot`]
 //! (noted, by design): `put` is trivially idempotent (the map insert),
 //! there is no eviction composition and no tmp/verify/rename — nothing
 //! here persists, so there is nothing to make atomic; a hit is always

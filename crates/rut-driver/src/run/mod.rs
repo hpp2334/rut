@@ -49,15 +49,13 @@
 //!    `Err(RunError)`; compile diagnostics ride INSIDE
 //!    [`Compiled::graph`] exactly as they always did.
 
-mod archive;
-
 use std::collections::BTreeMap;
 
 use rut_ast::parser::Mode;
 
 use crate::graph::{compile_graph, GraphOutput};
+pub use crate::program::Bundle;
 pub use crate::session::{Mounted, MountedBody};
-pub use archive::Bundle;
 
 pub use crate::session::HostRow;
 
@@ -264,7 +262,10 @@ pub fn host_pkg_ctx(pkgs: &[Mounted]) -> rut_vm::interp::HostPkgContext {
 }
 
 impl RutRun {
-    /// The chain's head.
+    /// The chain's head. INTERIM coexistence (Phase 3): the fluent
+    /// chain keeps its callers compiling while the compose door is
+    /// `Session::builder()`; the mount vocabulary seals with the
+    /// surface (its own phase).
     pub fn new() -> RutRun {
         RutRun::default()
     }
@@ -493,5 +494,106 @@ impl RutRun {
         //    load gate's final pass AFTER link)
         let graph = compile_graph(&session, &root);
         Ok(Compiled { graph, hosts })
+    }
+}
+
+/// The run — the FIXED, compiled-from world. Composed ONLY through
+/// [`Session::builder()`]; `compile` is its one act. The mounted pkgs
+/// and the entrypoint are private — the same capsule law as
+/// [`Bundle`].
+///
+/// INTERIM coexistence (Phase 3): the composed state rides today's
+/// [`RutRun`] — the fluent chain — until the mount vocabulary seals
+/// (its own phase); this door is the compose spelling the contract
+/// pins.
+pub struct Session {
+    run: RutRun,
+    /// a bundle whose per-world mount refused — surfacing at
+    /// `compile` (the chain's first fallible step), the fluent
+    /// machinery's own law
+    deferred: Option<RunError>,
+}
+
+impl Session {
+    /// The compose lane's entry — the standard builder door.
+    pub fn builder() -> SessionBuilder {
+        SessionBuilder {
+            run: RutRun::new(),
+            deferred: Vec::new(),
+            default_entrypoint: None,
+            explicit: false,
+        }
+    }
+
+    /// Compile the fixed world — the one terminal.
+    pub fn compile(self) -> Result<Compiled, RunError> {
+        if let Some(e) = self.deferred {
+            return Err(e);
+        }
+        self.run.compile()
+    }
+}
+
+/// The run's compose lane — mount bundles, offer hosts, claim the
+/// entrypoint, freeze.
+pub struct SessionBuilder {
+    run: RutRun,
+    /// a bundle whose per-world mount refused — `bundle` stays
+    /// infallible (the chain stays fluent); the first refusal surfaces
+    /// at `compile`.
+    deferred: Vec<RunError>,
+    /// the last bundle's root — the default entrypoint
+    default_entrypoint: Option<String>,
+    /// an explicit `.entrypoint(..)` outranks every bundle root
+    explicit: bool,
+}
+
+impl SessionBuilder {
+    /// Mount a whole program's pkgs (first-mount wins; its `root`
+    /// claims the default entrypoint — the last bundle's root wins,
+    /// an explicit `.entrypoint(..)` outranks both).
+    pub fn bundle(mut self, bundle: Bundle) -> SessionBuilder {
+        match bundle.walk() {
+            Ok(walk) => {
+                for p in walk.pkgs {
+                    self.run = self.run.mount(p);
+                }
+                if !self.explicit {
+                    self.default_entrypoint = Some(walk.root);
+                }
+            }
+            Err(e) => self.deferred.push(e),
+        }
+        self
+    }
+
+    /// The binding lane — the embedder's own Rust fns as a pkg. The
+    /// ONE non-bundle door, because functions are not program data: a
+    /// wire-parsed [`Bundle`] cannot carry them.
+    pub fn host(mut self, pkg: rut_vm::HostPkg) -> SessionBuilder {
+        self.run = self.run.pkg(pkg);
+        self
+    }
+
+    /// Override the entrypoint (the last bundle's root is the default).
+    pub fn entrypoint(mut self, name: &str) -> SessionBuilder {
+        self.run = self.run.entrypoint(name);
+        self.default_entrypoint = Some(name.to_string());
+        self.explicit = true;
+        self
+    }
+
+    /// Freeze — the fixed run.
+    pub fn build(self) -> Session {
+        let mut run = self.run;
+        if !self.explicit {
+            if let Some(root) = self.default_entrypoint {
+                run = run.entrypoint(&root);
+            }
+        }
+        Session {
+            run,
+            deferred: self.deferred.into_iter().next(),
+        }
     }
 }
