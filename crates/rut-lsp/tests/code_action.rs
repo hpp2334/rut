@@ -1,10 +1,12 @@
 //! The quick-fix lane's gate — the `codeActions` envelope through the
 //! public `Lsp` door (the house law: no unit-test tree). An unbound
-//! name under the caret offers the use line that binds it — one
+//! name under the caret — lone, or the HEAD of a `::` path — offers
+//! the use line that binds it — one
 //! `quickfix` action per exact-label auto-import row, the edit keyed
 //! at the asking document, the same rows the completion offer rides
 //! (the direct-dep gate, the pub-gated ambient split, the one insert
-//! position). Every other cursor shape, a bound name, a transitive-only
+//! position). A path's tail or middle, every other cursor shape, a
+//! bound name, a transitive-only
 //! dep, and a name nothing imports answer nothing.
 
 mod common;
@@ -232,5 +234,110 @@ fn an_unresolvable_name_answers_no_action() {
     assert!(
         actions.is_empty(),
         "no dep imports `Zilch` — no action: {actions:?}"
+    );
+}
+
+// ---- the qualified head asks (b15's head law rides the lightbulb) ----
+
+/// THE user's keystroke: the unbound head of a `::` call path — the
+/// checker answers its miss as the type tier's own, the lightbulb the
+/// same use line the annotation slot answers
+#[test]
+fn the_call_head_offers_the_use_line() {
+    let (io, root) = std_io_world();
+    let mut s = S::with_io(&io);
+    s.resolve(&[&root]);
+    let uri = "file:///t/main.rut";
+    let src = "fn f() -> nil {\n    let r = JsonReader::of(\"x\");\n}\n";
+    let actions = s.actions_at(uri, src, "JsonReader", 1);
+    assert_eq!(actions.len(), 1, "one action: {actions:?}");
+    let a = &actions[0];
+    assert_eq!(a["title"], "use json::JsonReader;", "{}", a);
+    assert_eq!(a["kind"], "quickfix", "{}", a);
+    // no leading uses → top of the document, a fresh line
+    let edit = the_edit(a);
+    assert_eq!(pos_pair(&edit["range"]["start"]), (0, 0), "{}", a);
+    assert_eq!(edit["newText"], "use json::JsonReader;\n", "{}", a);
+}
+
+/// the is_ty symmetry: a TYPE-position path head asks too — the head's
+/// family is position-independent, the slot Type either way
+#[test]
+fn the_type_position_path_head_asks_too() {
+    let (io, root) = std_io_world();
+    let mut s = S::with_io(&io);
+    s.resolve(&[&root]);
+    let uri = "file:///t/main.rut";
+    let src = "fn f(c: JsonReader::Pair) -> nil {\n}\n";
+    let actions = s.actions_at(uri, src, "JsonReader", 1);
+    assert_eq!(actions.len(), 1, "one action: {actions:?}");
+    assert_eq!(
+        actions[0]["title"], "use json::JsonReader;",
+        "{}",
+        actions[0]
+    );
+}
+
+/// the tail is a member miss — an import fixes it never
+#[test]
+fn the_path_tail_answers_no_action() {
+    let (io, root) = std_io_world();
+    let mut s = S::with_io(&io);
+    s.resolve(&[&root]);
+    let uri = "file:///t/main.rut";
+    let src = "fn f() -> nil {\n    let r = JsonReader::of(\"x\");\n}\n";
+    let actions = s.actions_at(uri, src, "of", 1);
+    assert!(
+        actions.is_empty(),
+        "the tail's miss is a member miss: {actions:?}"
+    );
+}
+
+/// the head the document already imports binds — nothing to fix (the
+/// resolve gate AND the imported-set gate both hold)
+#[test]
+fn an_imported_head_answers_no_action() {
+    let (io, root) = std_io_world();
+    let mut s = S::with_io(&io);
+    s.resolve(&[&root]);
+    let uri = "file:///t/main.rut";
+    let src = "use json::{ JsonReader };\nfn f() -> nil {\n    let r = JsonReader::of(\"x\");\n}\n";
+    // occ 2 — the BODY's head occurrence, past the use's own leaf
+    let actions = s.actions_at(uri, src, "JsonReader", 2);
+    assert!(
+        actions.is_empty(),
+        "an imported head binds already: {actions:?}"
+    );
+}
+
+/// the head's slot is Type, never Value — a fn leaf heads no `::`
+/// path, so the fn row that could never fix a head stays off
+#[test]
+fn a_fn_head_never_offers_a_value() {
+    let (io, root) = std_io_world();
+    let mut s = S::with_io(&io);
+    s.resolve(&[&root]);
+    let uri = "file:///t/main.rut";
+    let src = "fn f() -> nil {\n    encodeJson::of(\"x\");\n}\n";
+    let actions = s.actions_at(uri, src, "encodeJson", 1);
+    assert!(
+        actions.is_empty(),
+        "a Value slot here would offer the fn row that fixes nothing: {actions:?}"
+    );
+}
+
+/// a head nothing imports — the tier has no module rows: the honest
+/// empty
+#[test]
+fn an_unbound_module_head_answers_no_action() {
+    let (io, root) = std_io_world();
+    let mut s = S::with_io(&io);
+    s.resolve(&[&root]);
+    let uri = "file:///t/main.rut";
+    let src = "fn f() -> nil {\n    nope::thing(\"x\");\n}\n";
+    let actions = s.actions_at(uri, src, "nope", 1);
+    assert!(
+        actions.is_empty(),
+        "nothing imports `nope` — no action: {actions:?}"
     );
 }
