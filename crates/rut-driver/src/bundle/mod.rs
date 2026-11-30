@@ -40,6 +40,4 @@ pub use identity::{
 pub use manifest::{parse_manifest, valid_spec, Entry, Manifest, ManifestError, PkgType};
 
 pub(crate) use read::{Bundle, GroupKind, Layout};
-pub use srczip::{
-    read_srczip, rewrite_dev_deps_for_zip, rewrite_for_zip, write_srczip, SrcZipError,
-};
+pub use srczip::{read_srczip, rewrite_for_zip, write_srczip, SrcZipError};

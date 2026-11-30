@@ -176,8 +176,10 @@ pub struct Mounted {
 impl Mounted {
     /// The same pkg under another name — the mount lanes re-key their
     /// yield to the name they mount it under (a walked pkg by its
-    /// spec, an archive group by its dep row's key, a root by the
-    /// manifest's `name`).
+    /// spec, a root by the manifest's `name`). The archive groups
+    /// ride the per-row law: a SOURCE group stages under its dep
+    /// row's own key, a COMPILED group's walked yield mounts verbatim
+    /// (the identity keys its rows already spell).
     pub fn named(mut self, spec: &str) -> Mounted {
         self.spec = spec.to_string();
         self
@@ -436,38 +438,49 @@ pub(crate) fn stage_srczip(
                 "{prefix}: dep `{key}` names {path} — the archive carries no such group"
             ));
         }
-        let computed = if files.len() == 1 && files[0].0.ends_with(".rutbundle") {
+        // ONE decode per artifact: a COMPILED group's `.rutbundle`
+        // parses ONCE through the program value — the wire-fingerprint
+        // check reads the handle's entries, the mount rides its walked
+        // yield. A SOURCE group hashes its own files tree-flavored.
+        let compiled = if files.len() == 1 && files[0].0.ends_with(".rutbundle") {
+            Some(crate::program::Bundle::parse(&files[0].1).map_err(|e| {
+                format!("{prefix}: dep `{key}` names {path} — the artifact does not parse: {e}")
+            })?)
+        } else {
+            None
+        };
+        let computed = match &compiled {
             // the COMPILED staging: the group carries the dep's
             // artifact verbatim — the identity is the bundle's WIRE
             // fingerprint (the packer hashed the archive's ride files)
-            let bundle_entries = crate::bundle::parse_bundle(&files[0].1).map_err(|e| {
-                format!("{prefix}: dep `{key}` names {path} — the artifact does not parse: {e}")
-            })?;
-            crate::bundle::identity::fp16_of(&bundle_entries, "")
-        } else {
+            Some(program) => crate::bundle::identity::fp16_of(program.entries(), ""),
             // the SOURCE staging: the group's own files, tree-flavored
-            let own: Vec<(String, Vec<u8>)> = files
-                .iter()
-                .filter(|(rel, _)| !rel.starts_with("deps/"))
-                .cloned()
-                .collect();
-            crate::bundle::identity::fp16_of_tree(&own)
+            None => {
+                let own: Vec<(String, Vec<u8>)> = files
+                    .iter()
+                    .filter(|(rel, _)| !rel.starts_with("deps/"))
+                    .cloned()
+                    .collect();
+                crate::bundle::identity::fp16_of_tree(&own)
+            }
         };
         if computed != fp {
             return Err(format!(
                 "{prefix}: dep `{key}` — the identity {dname}@{fp} does not match the group's bytes (@{computed})"
             ));
         }
-        if files.len() == 1 && files[0].0.ends_with(".rutbundle") {
-            // the COMPILED group: the artifact IS the dep — decode it
-            // once (its own decode gate + scope rebasing ride the
-            // program value) and mount its walked yield (root + its
-            // groups) under the group's CONTENT IDENTITY. The two
-            // spellings coexist by law: a bare `use` head resolves the
-            // bare mount its own row staged (the per-row binding law),
-            // the identity ride dedups per identity (first mount wins)
-            // so the same artifact routed twice mounts once
-            let walked = inner_walk(&files[0].1)?;
+        if let Some(program) = compiled {
+            // the COMPILED group: the artifact IS the dep — the decode
+            // above carried its own gate (the container CRC, the
+            // version gate, every group's decode) and the scope
+            // rebasing rides the program value; mount its walked yield
+            // (root + its groups) under the group's CONTENT IDENTITY.
+            // The two spellings coexist by law: a bare `use` head
+            // resolves the bare mount its own row staged (the per-row
+            // binding law), the identity ride dedups per identity
+            // (first mount wins) so the same artifact routed twice
+            // mounts once
+            let walked = program.walk().map_err(|e| e.to_string())?;
             for p in walked.pkgs {
                 if pkgs.iter().any(|m| m.spec == p.spec) {
                     continue;
@@ -489,12 +502,4 @@ pub(crate) fn stage_srczip(
         )?;
     }
     Ok(())
-}
-
-/// Decode a Compiled dep's artifact once through the program value —
-/// the container CRC, the version gate, and every group's decode ride
-/// `Bundle::parse`; the mount assembly answers the walked yield.
-fn inner_walk(bytes: &[u8]) -> Result<crate::run::Walk, String> {
-    let program = crate::program::Bundle::parse(bytes).map_err(|e| e.to_string())?;
-    program.walk().map_err(|e| e.to_string())
 }

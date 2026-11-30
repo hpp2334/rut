@@ -214,49 +214,9 @@ fn check_entry(name: &str) -> Result<(), SrcZipError> {
 /// RE-PARSED and compared against the original (fields the rewrite
 /// does not touch must survive byte-for-byte in meaning) — any drift
 /// refuses loudly: normalize the manifest's dep rows and re-pack.
-/// The dev-deps twin of [`rewrite_for_zip`]: each `dev-deps` row's
-/// descriptor becomes the one canonical path spelling (`deps/<ident>/`
-/// — the group the archive carries). A manifest whose dev-deps object
-/// is missing refuses when rows exist (the root's dev closure IS the
-/// archive's), and rides as-is when none do.
-pub fn rewrite_dev_deps_for_zip(
-    text: &str,
-    dev_paths: &BTreeMap<String, String>,
-) -> Result<String, SrcZipError> {
-    let original = super::manifest::parse_manifest(text)
-        .map_err(|e| SrcZipError(format!("rut.jsonc: {e}")))?;
-    let mut out = text.to_string();
-    if dev_paths.is_empty() {
-        return Ok(out);
-    }
-    let deps_span = find_object_row(&out, "dev-deps").ok_or_else(|| {
-        SrcZipError(format!(
-            "rut.jsonc has no `dev-deps` object but the dev closure carries {} dep(s)",
-            dev_paths.len()
-        ))
-    })?;
-    let deps_text = &out[deps_span.clone()];
-    let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
-    for (spec, rel) in dev_paths {
-        let desc = find_object_row(deps_text, spec).ok_or_else(|| {
-            SrcZipError(format!(
-                "rut.jsonc lost its `{spec}` dev-dep row — the manifest and the closure disagree"
-            ))
-        })?;
-        let abs = deps_span.start + desc.start..deps_span.start + desc.end;
-        edits.push((abs, format!("{{ \"path\": \"{rel}\" }}")));
-    }
-    edits.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
-    for (span, replacement) in edits {
-        out.replace_range(span, &replacement);
-    }
-    // the re-parse gate: everything the rewrite does not touch must
-    // survive
-    super::manifest::parse_manifest(&out).map_err(|e| SrcZipError(format!("rut.jsonc: {e}")))?;
-    let _ = original;
-    Ok(out)
-}
-
+/// (The dev-deps twin lives in the pack module —
+/// `crate::pack::rewrite_dev_deps_for_zip`, the publication
+/// rewrites' one home beside the packer that emits them.)
 pub fn rewrite_for_zip(
     text: &str,
     dep_paths: &BTreeMap<String, String>,
@@ -373,8 +333,10 @@ pub fn rewrite_for_zip(
 // ---- the JSONC scanner -------------------------------------------------
 
 /// The span of a top-level scalar row (`"key": value`) — the object's
-/// first `{` to its matching `}`.
-fn find_object_row(text: &str, key: &str) -> Option<std::ops::Range<usize>> {
+/// first `{` to its matching `}`. `pub(crate)`: the pack lane's
+/// dev-deps twin scans with the same scanner (ONE grammar, ONE
+/// scanner).
+pub(crate) fn find_object_row(text: &str, key: &str) -> Option<std::ops::Range<usize>> {
     let b = text.as_bytes();
     let mut i = 0usize;
     while i < b.len() {

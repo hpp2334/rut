@@ -12,9 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::pack;
 use crate::bundle::{
-    fp16_of, fp16_of_tree, identity, parse_bundle, parse_manifest, read_entry,
-    rewrite_dev_deps_for_zip, rewrite_for_zip, write_bundle, write_srczip, Manifest, PkgType,
-    DECL_ROOT_MODULE, MANIFEST_NAME,
+    fp16_of, fp16_of_tree, identity, parse_bundle, parse_manifest, read_entry, rewrite_for_zip,
+    write_bundle, write_srczip, Manifest, PkgType, DECL_ROOT_MODULE, MANIFEST_NAME,
 };
 use crate::depot::{DepBody, Depot};
 use crate::fs::{join, normalize, Fs, FsError};
@@ -23,7 +22,8 @@ use crate::pack::walk::{
     MANIFEST_RETIRED,
 };
 use crate::pack::{
-    lower_rows_envelope, rows_agree, Archive, PackError, PackWorld, PkgSource, FORMAT_VERSION,
+    lower_rows_envelope, rewrite_dev_deps_for_zip, rows_agree, Archive, PackError, PackWorld,
+    PkgSource, FORMAT_VERSION,
 };
 use crate::program::{MissWhy, MissingDep};
 use crate::session::{Mounted, MountedBody};

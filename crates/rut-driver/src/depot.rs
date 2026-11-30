@@ -112,10 +112,9 @@ pub struct EntryMeta {
 }
 
 impl EntryMeta {
-    /// The record of `artifact` — the ONE hashing door (the free fn
-    /// `sha256_hex` stays public only while the walk lives in
-    /// rut-native: its mount door pins those bytes by hash on every
-    /// load). The door the depot impls compose.
+    /// The record of `artifact` — the ONE hashing door (the pin law's
+    /// arithmetic lives behind it: a depot consumer never hashes).
+    /// The door the depot impls compose.
     pub fn of(name: &str, url: &str, artifact: &[u8]) -> EntryMeta {
         EntryMeta {
             name: name.to_string(),
@@ -288,15 +287,41 @@ pub trait Depot {
 pub struct DepEntry {
     meta: EntryMeta,
     body: DepBody,
+    /// the ARTIFACT's byte length — the bytes the url delivered (the
+    /// body is its derivative: a compiled body IS the artifact, a
+    /// source tree its unpack)
+    artifact_bytes: usize,
 }
 
 impl DepEntry {
     /// the impl-side constructor — every [`Depot`] impl (native's
     /// `MemDepot` included) builds its `entry` yield through this
     /// door; the fields stay private (a call site can never poke a
-    /// record it did not build).
+    /// record it did not build). The artifact count derives from the
+    /// body here — exact for a compiled body (it IS the artifact);
+    /// an impl holding the artifact bytes states the true count
+    /// through [`DepEntry::with_artifact_bytes`].
     pub fn new(meta: EntryMeta, body: DepBody) -> DepEntry {
-        DepEntry { meta, body }
+        let artifact_bytes = match &body {
+            DepBody::Compiled(bytes) => bytes.len(),
+            DepBody::Source(tree) => tree.iter().map(|(_, b)| b.len()).sum(),
+        };
+        DepEntry {
+            meta,
+            body,
+            artifact_bytes,
+        }
+    }
+
+    /// The impl-side constructor that STATES the artifact: for the
+    /// impls holding the artifact bytes, the ARTIFACT's length rides
+    /// beside the body — never re-derived from the body's shape.
+    pub fn with_artifact_bytes(meta: EntryMeta, body: DepBody, artifact_bytes: usize) -> DepEntry {
+        DepEntry {
+            meta,
+            body,
+            artifact_bytes,
+        }
     }
 
     /// the vouching record
@@ -307,6 +332,14 @@ impl DepEntry {
     /// the held bytes — the url's kind picks the shape
     pub fn body(&self) -> &DepBody {
         &self.body
+    }
+
+    /// the ARTIFACT's byte length — the bytes the url delivered, the
+    /// unit every byte reporter speaks (the download line, the cache
+    /// hit). A source tree's unpacked total is the artifact's
+    /// derivative, never the reported unit.
+    pub fn artifact_bytes(&self) -> usize {
+        self.artifact_bytes
     }
 }
 
@@ -391,6 +424,13 @@ impl Depot for FileDepot<'_> {
     fn entry(&self, name: &str, sha: &str, url: &str) -> Option<DepEntry> {
         let meta = self.vouching_meta(name, sha, url)?;
         let dir = self.entry_dir(name, sha, url);
+        // the artifact rides EVERY entry (`put` lays it beside the
+        // meta) — read ONCE here: the compiled arm's body IS these
+        // bytes, and its length is the entry's ARTIFACT count (the
+        // unit every byte reporter speaks). An entry without its
+        // artifact is gutted — a miss, never a half answer.
+        let artifact = self.fs.read(&join(&dir, &artifact_name(url))).ok()?;
+        let artifact_bytes = artifact.len();
         let body = match meta.format.as_str() {
             "zip" => {
                 // the extracted tree, laid flat under unpack/
@@ -404,9 +444,9 @@ impl Depot for FileDepot<'_> {
                 .ok()?;
                 DepBody::Source(entries)
             }
-            _ => DepBody::Compiled(self.fs.read(&join(&dir, &artifact_name(url))).ok()?),
+            _ => DepBody::Compiled(artifact),
         };
-        Some(DepEntry::new(meta, body))
+        Some(DepEntry::with_artifact_bytes(meta, body, artifact_bytes))
     }
 
     fn put(

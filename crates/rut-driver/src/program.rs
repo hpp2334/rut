@@ -192,6 +192,16 @@ impl Bundle {
         self.mount.as_ref().map(|(_, r)| r.as_str()).unwrap_or("")
     }
 
+    /// The decoded archive's entry table — the wire-fingerprint
+    /// checks' input (the identity law hashes these bytes). A built
+    /// source member carries no archive (empty).
+    pub fn entries(&self) -> &[(String, Vec<u8>)] {
+        match &self.inner {
+            Inner::Archive { entries, .. } => entries,
+            Inner::Source { .. } => &[],
+        }
+    }
+
     /// The recorded url-dep misses — always empty on this door: the
     /// wire is frozen (a parsed archive cannot carry the pack-time
     /// ledger). The ledger's carrier is the pack's own yield,

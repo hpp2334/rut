@@ -32,14 +32,15 @@
 //!
 //! The dep kinds: `[deps]` is today's transitively-mounted
 //! table; `[dev-deps]`
-//! mounts only while building the pkg itself (the loader's law — the
-//! Session never sees a dev table). The retired `[peer-deps]` table
+//! mounts only while building the pkg itself (the walk's law: the
+//! dev table mounts for the root only — the Session never sees one).
+//! The retired `[peer-deps]` table
 //! left the grammar (strict keys) and its mount machinery is gone —
 //! two dep tables remain.
 //!
 //! The `Session` itself does no I/O (wasm hosts mount in memory); the
-//! native file readers are the counterparts that read files (the
-//! loader, over the [`crate::bundle::Source`] trait).
+//! native reads ride the [`crate::Fs`] seam and the pack lane over it
+//! ([`crate::Packer`], the directory's one door).
 
 mod error;
 mod mount;
@@ -53,9 +54,9 @@ use std::collections::BTreeMap;
 use crate::bundle::{valid_mount_key, ManifestError};
 
 /// The business-owned mount table. The host decides what exists; the
-/// resolver maps exact specifiers. Crate-internal: the run chain
-/// (`RutRun`) is the public face — this is where `.compile()` mounts
-/// the offered pkgs and walks the graph.
+/// resolver maps exact specifiers. Crate-internal: the public run
+/// chain ([`crate::Session`]) is the only door — this is where
+/// `.compile()` mounts the offered pkgs and walks the graph.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Session {
     modules: BTreeMap<String, Mounted>,
@@ -265,8 +266,9 @@ impl Session {
         ctx
     }
 
-    /// Record one row of a compiled bundle's pack-time scope ledger (the
-    /// loader reads every row of `rut.scopes` at mount).
+    /// Record one row of a compiled bundle's pack-time scope ledger
+    /// (the archive reader answers every `rut.scopes` row at decode —
+    /// the ledger's one read).
     pub(crate) fn record_bundle_scope(&mut self, scope: rut_core::id::ScopeId, spec: &str) {
         self.bundle_scopes.insert(scope, spec.to_string());
     }

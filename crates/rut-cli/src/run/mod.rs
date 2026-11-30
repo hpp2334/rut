@@ -94,7 +94,7 @@ pub(crate) fn run(args: &RunArgs) {
                 if archive.pkgs().is_empty() {
                     eprintln!("run: {label}: {MOUNT_REFUSED}; re-packing");
                 } else {
-                    run_archive_bytes(archive, entry, fuel, &label);
+                    run_archive_bytes(archive, entry, fuel);
                     return;
                 }
             }
@@ -145,7 +145,7 @@ pub(crate) fn run(args: &RunArgs) {
     // the miss lane holds the decoded handle — it refuses exactly like
     // the direct `.rutbundle` lane
     door::refuse_host_archive(&archive, path);
-    run_archive_bytes(archive, entry, fuel, path);
+    run_archive_bytes(archive, entry, fuel);
     // the run succeeded: the archive that JUST RAN is the cache entry.
     // `None` = the closure cannot be cached honestly (unkeyable, or a
     // `<uncached>` url key — dead by construction); the entry is
@@ -178,18 +178,13 @@ fn run_archive(
         symbols::warn_absent(&archive, &map);
         archive.restore_symbols(&map);
     }
-    run_archive_bytes(archive, entry, fuel, label);
+    run_archive_bytes(archive, entry, fuel);
 }
 
 /// The archive lane's compile gate: the decoded archive offers whole
 /// through the run chain — a run dies on an archive its mount
 /// refuses (the deferred-offer law) — then drive it.
-fn run_archive_bytes(
-    archive: rut_driver::Bundle,
-    entry: Option<String>,
-    fuel: Option<u64>,
-    _label: &str,
-) {
+fn run_archive_bytes(archive: rut_driver::Bundle, entry: Option<String>, fuel: Option<u64>) {
     // the program's own source pkgs back the diag renderer's file
     // labels (source bodies carry text; compiled bodies carry none) —
     // read before the program moves into the chain

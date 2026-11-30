@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use rut_driver::{DepBody, Depot, EntryMeta, LockFile, LockRow};
+use rut_driver::{Depot, EntryMeta, LockFile, LockRow};
 
 use crate::cache;
 use crate::install_lock;
@@ -190,10 +190,10 @@ fn resolve_row(
     // the depot hit: the entry present, the meta vouching the pin
     if let Some(pin) = law_pin {
         if let Some(entry) = depot.entry(spec, pin, url) {
-            let count = match entry.body() {
-                DepBody::Compiled(bytes) => bytes.len(),
-                DepBody::Source(tree) => tree.iter().map(|(_, b)| b.len()).sum(),
-            };
+            // the hit reports the ARTIFACT's bytes — the unit the
+            // download line speaks (the wire moved these bytes; the
+            // staged tree is its unpacked derivative, never the count)
+            let count = entry.artifact_bytes();
             eprintln!("{cmd}: {spec} — cache hit ({count} bytes)");
             out.hits += 1;
             out.bytes += count;
