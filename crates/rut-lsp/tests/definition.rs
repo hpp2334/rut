@@ -82,6 +82,26 @@ fn field_read_jumps_to_the_field_decl() {
 }
 
 #[test]
+fn a_struct_literal_label_answers_the_field() {
+    let mut s = S::boot();
+    let src = "struct Point { x: f64; y: f64; }\nfn f() -> f64 { let p = Point { x: 1, y: 2 }; return p.x; }\n";
+    let uri = "file:///t/main.rut";
+    // the label `x` in `Point { x: 1 }` names the field, like `p.x`
+    let hits = s.def_in(uri, src, "{ x: 1", 1, 2);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_target(src, &hits[0], "x: f64", 1, 1, "the field decl");
+    // the field's references include the label AND the access
+    let hits = s.refs_in(uri, src, "x: f64", 1, 0, false);
+    let mut offs: Vec<u32> = hits.iter().map(|l| span_of(src, l).0 as u32).collect();
+    offs.sort();
+    assert_eq!(
+        offs,
+        vec![byte_of(src, "{ x: 1", 1) + 2, byte_of(src, "p.x", 1) + 2,],
+        "{hits:?}"
+    );
+}
+
+#[test]
 fn method_call_jumps_to_the_impl_fn_name() {
     let mut s = S::boot();
     let src = "class Circle {\n    r: f64;\n}\nimpl Circle {\n    fn area(self) -> f64 { return 3.14; }\n}\nfn go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.area();\n}\n";
@@ -97,6 +117,21 @@ fn enum_member_jumps_to_its_decl_ident() {
     let hits = s.def_in("file:///t/main.rut", src, "Color::Red", 1, 7);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_target(src, &hits[0], "Red,", 1, 3, "the member's decl ident");
+}
+
+#[test]
+fn a_pattern_tail_answers_the_enum_member() {
+    let mut s = S::boot();
+    let src = "enum Color { Red, Green }\nfn f(c: Color) -> nil { when (c) { Color::Red -> nil, _ -> nil, } }\n";
+    let uri = "file:///t/main.rut";
+    // the path's head names the enum
+    let hits = s.def_in(uri, src, "Color::Red", 1, 0);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_target(src, &hits[0], "Color", 1, 5, "the enum decl");
+    // the tail names the member
+    let hits = s.def_in(uri, src, "Color::Red", 1, 7);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_target(src, &hits[0], "Red,", 1, 3, "the enum member");
 }
 
 #[test]

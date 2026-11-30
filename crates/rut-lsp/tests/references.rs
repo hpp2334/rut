@@ -218,6 +218,29 @@ fn field_refs_ride_the_receiver_inference() {
 }
 
 #[test]
+fn references_on_an_enum_member_include_the_pattern() {
+    let mut s = S::boot();
+    let src = "enum Color { Red, Green }\nfn f(c: Color) -> nil { when (c) { Color::Red -> nil, _ -> nil, } }\n";
+    let uri = "file:///t/main.rut";
+    // from the decl: the pattern tail, not the decl
+    let hits = s.refs_in(uri, src, "Red,", 1, 0, false);
+    assert_eq!(
+        ref_offsets(src, uri, &hits),
+        vec![byte_of(src, "Color::Red", 1) + 7],
+        "{hits:?}"
+    );
+    // from the tail: the decl joins with include_declaration
+    let hits = s.refs_in(uri, src, "Color::Red", 1, 7, true);
+    let mut offs = ref_offsets(src, uri, &hits);
+    offs.sort();
+    assert_eq!(
+        offs,
+        vec![byte_of(src, "Red,", 1), byte_of(src, "Color::Red", 1) + 7,],
+        "{hits:?}"
+    );
+}
+
+#[test]
 fn module_let_refs_skip_local_shadows() {
     let mut s = S::boot();
     let src = "let TOTAL = 41;\nfn bump() -> i32 {\n    return TOTAL + 1;\n}\nfn shadow() -> i32 {\n    let TOTAL = 5;\n    return TOTAL;\n}\n";

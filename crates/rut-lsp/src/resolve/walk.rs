@@ -311,11 +311,21 @@ fn member_targets(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
 }
 
 /// the bare-name arm — the name lanes keyed on the cursor's own
-/// recorded name
+/// recorded name; a struct-literal label names a FIELD, never a
+/// binding, so it resolves through the member law instead
 fn name_targets(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
-    let Cursor::Name { id, span, .. } = c else {
+    let Cursor::Name {
+        id, span, field_of, ..
+    } = c
+    else {
         return Vec::new();
     };
+    if let Some(lit) = field_of {
+        return match member::field_init(w, file, span.lo, *lit, *id) {
+            MemberHit::Found(target) => target_defs(w, &target),
+            MemberHit::None | MemberHit::UnknownReceiver => Vec::new(),
+        };
+    }
     name_lane(w, file, *id, span.lo)
 }
 

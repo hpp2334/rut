@@ -82,6 +82,11 @@ pub(crate) fn definition_silent(w: &World, file: FileId, pos: u32, c: &Cursor) -
             let ud = uh.get(ast);
             one_name_refused(w, file, ast.name(ud.names[*i].ident))
         }
+        // a struct-literal label names a field, never a binding; the
+        // one-name gate must not silence it
+        Cursor::Name {
+            field_of: Some(_), ..
+        } => false,
         Cursor::Name { id, .. } => {
             rut_ast::resolve_binding(d.doc.bindings(), pos, *id).is_none()
                 && one_name_refused(w, file, ast.name(*id))

@@ -11,17 +11,18 @@
 //! 4. a `use` edge's own path segment or leaf;
 //! 5. a member node at its member position (a method call, a field
 //!    access — the typing edge carries no member yet);
-//! 6. a multi-segment `::` path, value or type position;
-//! 7. a single name position (a lone path segment, a struct-literal
-//!    label, a single type-slot segment);
+//! 6. a multi-segment `::` path, value or type position; a pattern path
+//!    names its head's type and its tail's member;
+//! 7. a name position (a lone path segment, a struct-literal label —
+//!    which carries its literal — a single type-slot segment);
 //! 8. otherwise nothing — a keyword, an operator, whitespace.
 //!
 //! The token residue lives in `Document::name_at` — no token scans
 //! here.
 
 use rut_ast::{
-    AnyHandle, ExprRef, ForCNode, ForOfNode, IdentId, LetStmtNode, ParamNode, PathNode, SelfNode,
-    SelfTyNode, StructLitNode, TyPathNode, UseNode,
+    AnyHandle, ExprRef, ForCNode, ForOfNode, IdentId, LetStmtNode, ParamNode, PatPathNode,
+    PathNode, PathSeg, SelfNode, SelfTyNode, StructLitNode, TyPathNode, UseNode,
 };
 
 use rut_lexer::span::Span;
@@ -74,8 +75,8 @@ pub(crate) enum Cursor {
         recv: Recv,
         name: Option<IdentId>,
     },
-    /// a single name: a lone path segment, a struct-literal label, a
-    /// type-slot segment
+    /// a name position: a lone path segment, a struct-literal label,
+    /// a type-slot segment
     Name {
         id: IdentId,
         span: Span,
@@ -84,6 +85,9 @@ pub(crate) enum Cursor {
         /// its import slot with it; the hover lanes key on the name
         /// either way
         is_ty: bool,
+        /// the struct literal the name is a field label of (`Some`),
+        /// else `None` — the label lane's member door keys on it
+        field_of: Option<AnyHandle>,
     },
     Selfy {
         /// the type spelling flag — the cursor carries what the tree
@@ -220,6 +224,7 @@ fn classify(w: &World, file: FileId, ast: &rut_ast::Ast, h: Option<AnyHandle>, p
             id,
             span: sp,
             is_ty,
+            field_of: None,
         };
     }
     // 7. a struct-literal field label — the FieldInit rides the
@@ -231,6 +236,7 @@ fn classify(w: &World, file: FileId, ast: &rut_ast::Ast, h: Option<AnyHandle>, p
                     id: fi.name.ident,
                     span: fi.name.span,
                     is_ty: false,
+                    field_of: Some(sl.any()),
                 };
             }
         }
@@ -296,8 +302,9 @@ fn decl_at(w: &World, file: FileId, ast: &rut_ast::Ast, h: AnyHandle, pos: u32) 
 }
 
 /// a path node's segments as (ident, span) pairs beside the
-/// type-position flag — a [`PathNode`] (value) or a [`TyPathNode`]
-/// (type slot). `None` = the node is no path.
+/// type-position flag — a [`PathNode`] (value), a [`TyPathNode`]
+/// (type slot), or a [`PatPathNode`] (pattern, value-shaped). `None` =
+/// the node is no path.
 fn path_segs(ast: &rut_ast::Ast, h: AnyHandle) -> Option<(Vec<(IdentId, Span)>, bool)> {
     if let Some(p) = h.downcast::<PathNode>() {
         let d = p.get(ast);
@@ -311,6 +318,13 @@ fn path_segs(ast: &rut_ast::Ast, h: AnyHandle) -> Option<(Vec<(IdentId, Span)>, 
         return Some((
             d.segs.iter().map(|s| (s.name.ident, s.name.span)).collect(),
             true,
+        ));
+    }
+    if let Some(p) = h.downcast::<PatPathNode>() {
+        let d = p.get(ast);
+        return Some((
+            d.segs.iter().map(|s| (s.name.ident, s.name.span)).collect(),
+            false,
         ));
     }
     None
@@ -359,20 +373,26 @@ pub(crate) fn member_pos(
         };
     }
     if let Some(p) = h.downcast::<PathNode>() {
-        let segs = &p.get(ast).segs;
-        if segs.len() >= 2 {
-            if let Some(i) = segs
-                .iter()
-                .position(|s| s.name.span.lo <= pos && pos <= s.name.span.hi)
-            {
-                if i + 1 == segs.len() {
-                    // the tail segment IS the member lane
-                    return Some((Some(segs[i].name.ident), Recv::Seg(segs[i - 1].name.ident)));
-                }
-            }
-        }
+        return segs_member_pos(&p.get(ast).segs, pos);
+    }
+    if let Some(p) = h.downcast::<PatPathNode>() {
+        return segs_member_pos(&p.get(ast).segs, pos);
     }
     None
+}
+
+/// the tail-segment member position shared by the `::` path shapes
+/// ([`PathNode`], [`PatPathNode`]) — the tail IS the member lane, its
+/// receiver the segment before it. `None` when the path is too short
+/// or the caret is not on its tail.
+fn segs_member_pos(segs: &[PathSeg], pos: u32) -> Option<(Option<IdentId>, Recv)> {
+    if segs.len() < 2 {
+        return None;
+    }
+    let i = segs
+        .iter()
+        .position(|s| s.name.span.lo <= pos && pos <= s.name.span.hi)?;
+    (i + 1 == segs.len()).then_some((Some(segs[i].name.ident), Recv::Seg(segs[i - 1].name.ident)))
 }
 
 /// the span the cursor's lane decorates: the declaring name, the
@@ -412,10 +432,19 @@ pub(crate) fn member_span(ast: &rut_ast::Ast, h: AnyHandle) -> Span {
         return f.get(ast).name.span;
     }
     if let Some(p) = h.downcast::<PathNode>() {
-        let segs = &p.get(ast).segs;
-        if let Some(last) = segs.last() {
-            return last.name.span;
+        if let Some(sp) = segs_tail_span(&p.get(ast).segs) {
+            return sp;
+        }
+    }
+    if let Some(p) = h.downcast::<PatPathNode>() {
+        if let Some(sp) = segs_tail_span(&p.get(ast).segs) {
+            return sp;
         }
     }
     ast.span_of(h)
+}
+
+/// the tail segment's span — the shared cut of the `::` path shapes
+fn segs_tail_span(segs: &[PathSeg]) -> Option<Span> {
+    segs.last().map(|s| s.name.span)
 }
