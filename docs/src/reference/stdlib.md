@@ -374,7 +374,7 @@ member/element after the first requires one.
   | `JsonArr<T requires JsonSerialize \| JsonDeserialize>` | `[T]` | both; `to_arr()` unwraps |
   | `JsonVec<T requires JsonSerialize \| JsonDeserialize>` | `Vec<T>` | both (over pouch's `Vec<T>`); `to_vec()` unwraps |
   | `JMapStr<V>` / `JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>` | `HashMap<K, V>` per key shape | decode-only (over nmapset's `HashMap`); `to_map()` unwraps — `JMapBytes` answers the bytes-keys disclosure, and `{}` is a legal empty map |
-  | `JSet<T requires JsonDeserialize>` | `HashSet<T>` | decode-only (over nmapset's `HashSet`); `to_set()` unwraps |
+  | `JSet<T requires JsonDeserialize>` | `HashSet<T>` | decode-only (over nmapset's `HashSet`); `to_set()` unwraps — **uninstantiable as declared**: nmapset's `HashSet<T>` requires a primitive key type, while this row requires `JsonDeserialize`, and no type satisfies both |
 
 - **Numbers**: `i64` accepts integer lexemes only (overflow/decimal
   lexeme = `WrongType`, never a silent wrap); `f64` parses IEEE-exact in

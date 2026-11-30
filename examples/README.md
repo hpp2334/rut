@@ -20,20 +20,23 @@ declaration table too: a pkg may `use` exactly the heads its own
 manifest names (mounting stays transitive, but a head riding someone
 else's `deps` is mounted-not-nameable — the D5 diagnostic names the
 mount edge and the row to add; the old ambient tier is gone).
-`00`/`01`/`02` declare their third-party pkgs as URL rows pinned to
-the committed artifacts (`pouch`, plus `json` + `nmapset` for `02` —
-the generic owners, served from the committed bundles' templates);
-`calc` is a declared path row into the toolchain tree wherever a
-program names it (`01`/`02` spell the row; `00` never uses `calc` and
-declares nothing for it), and their embedders
+`00`/`01` declare their third-party pkgs as URL rows pinned to the
+committed artifacts (`pouch`); `02` rides the same PATH rows as `06`
+(`pouch`, `json`, `nmapset` from the tree checkout — the generic
+owners' source is the hermetic test input, so the consumer-spelled
+shapes monomorphize without waiting on a std cut), and its `rut.lock`
+carries no url rows. `calc` is a declared path row into the toolchain
+tree wherever a program names it (`01`/`02` spell the row; `00` never
+uses `calc` and declares nothing for it), and their embedders
 (`src/main.rs`, `tests/session.rs`) mount through the manifest lane
-(`load_path_session_with`, the committed artifacts seeding the fetcher
-— the seed IS the cache, the gates never touch the network) instead of
-in-code `mount_dir` calls — same host half, new mount lane. `03`'s
-plugin pins `pouch` the same way, and its pack lane seeds the same
-fetcher (`pack_dir_fetched`) — the pack carries the pouch
-group inside the plugin's own published bundle. `04`'s manifest is the
-shape law alone: parse-only, nothing loads that dir yet.
+(`load_path_session_with`) instead of in-code `mount_dir` calls — same
+host half, new mount lane; `00`/`01` seed the fetcher from the
+committed artifacts (the seed IS the cache, the gates never touch the
+network), while `02`'s path-only closure needs no seed. `03`'s plugin
+pins `pouch` the same way, and its pack lane seeds the same fetcher
+(`pack_dir_fetched`) — the pack carries the pouch group inside the
+plugin's own published bundle. `04`'s manifest is the shape law alone:
+parse-only, nothing loads that dir yet.
 
 Short, self-contained programs — the classics — live in
 [`demo/src/examples/`](../demo/src/examples/): the playground imports

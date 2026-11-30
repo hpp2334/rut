@@ -792,7 +792,10 @@ fn writer_misuse_is_data() {
 }
 
 #[test]
-fn map_and_set_families_decode() {
+fn map_families_decode() {
+    // JSet has no fixture: nmapset's HashSet<T> primitive key bound and
+    // JSet's JsonDeserialize bound are mutually unsatisfiable (the
+    // wrapper is disclosed as uninstantiable in json's source).
     for (entry, doc) in [
         ("dec_map_str", "{}"),
         ("dec_map_str", r#"{"k":1}"#),

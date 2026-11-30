@@ -1388,13 +1388,15 @@ pub class JsonU64(u64);
 
 impl JsonU64 {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
+        // the lexeme's own start — captured BEFORE number() advances
+        let at = r.offset();
         let t = r.number();
         if (r.error() != nil) { return (nil, r.error()); }
         let v = gnu64(t);
         if (v == nil) {
             return (nil, DecodeJsonError {
                 kind: DecodeErrorKind::WrongType,
-                at: r.offset(),
+                at: at,
                 got: t,
                 expected: "a u64",
             });
@@ -1692,8 +1694,9 @@ impl<T> JsonVec<T> {
 // WINS — nmapset's `put` semantics. (`f64` keys have no row: the union
 // bound never admitted them — floats have no stable equality contract
 // — so there was never a shape to wrap.) `bytes` keys have no JSON
-// spelling: the wrapper exists so the LAW is testable — every decode
-// answers WrongType with the disclosure in `expected`.
+// spelling: the wrapper exists so the LAW is testable — an empty
+// object `{}` is a legal empty map, and any member answers WrongType
+// with the disclosure in `expected`.
 //
 // The value lane is V's OWN `decode` dispatch, per instantiation: the
 // scalar values ride json's wrapper shapes (`JsonI64`, `JsonU64`, …)
@@ -1880,6 +1883,10 @@ impl<V> JMapBytes<V> {
     pub fn to_map(self) -> HashMap<bytes, V> { return self.inner; }
 }
 
+// UNINSTANTIABLE AS DECLARED — nmapset's `HashSet<T>` requires its
+// element type in the primitive key union, while this row requires
+// `JsonDeserialize`; no type satisfies both. Kept as the plan's
+// declared row; the decode body stays unexercised until one bound moves.
 pub class JSet<T requires JsonDeserialize>(HashSet<T>);
 
 impl<T> JSet<T> {

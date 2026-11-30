@@ -22912,7 +22912,11 @@ msgid "`HashSet<T>`"
 msgstr ""
 
 #: src/reference/stdlib.md:377
-msgid "decode-only (over nmapset's `HashSet`); `to_set()` unwraps"
+msgid ""
+"decode-only (over nmapset's `HashSet`); `to_set()` unwraps — "
+"**uninstantiable as declared**: nmapset's `HashSet<T>` requires a primitive "
+"key type, while this row requires `JsonDeserialize`, and no type satisfies "
+"both"
 msgstr ""
 
 #: src/reference/stdlib.md:379
