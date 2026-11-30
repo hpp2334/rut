@@ -617,7 +617,7 @@ fn the_decl_rows_join_both_lanes() {
         m.children().keys().collect::<Vec<_>>(),
         vec!["net", "stream"]
     );
-    // TODO(seal-review): the frozen door reads the mounted rows as a
+    // The frozen door reads the mounted rows as a
     // name-ordered snapshot (`ctx.rows_of`), the async rows
     // pre-expanded into their `__start/__take/__yield/__cancel`
     // family — so the declaration-order pin (net's five rows in source

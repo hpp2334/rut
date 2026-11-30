@@ -65,14 +65,14 @@ use crate::env::Io;
 use crate::load::manifest::{DepRow, DepSource};
 use crate::session::Session;
 
-/// the manifest recursion cap — the extension's `MAX_DEP_DEPTH`
-/// mirrored (a guest, not an indexer daemon)
 /// The Decl flavor's module file — the host surface tree's spelling
 /// (`NAME/mod.d.rut`), the twin of a lib body tree's `mod.rut`. The
 /// editor lanes' own statement of the convention (the driver's
 /// vocabulary sealed).
 const DECL_CHILD_FILE: &str = "mod.d.rut";
 
+/// the manifest recursion cap — the extension's `MAX_DEP_DEPTH`
+/// mirrored (a guest, not an indexer daemon)
 pub(crate) const MAX_DEP_DEPTH: usize = 8;
 
 /// the per-root file budget — the extension's `MAX_DEP_FILES`

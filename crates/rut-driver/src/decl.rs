@@ -139,8 +139,9 @@ fn ty_text(ast: &Ast, t: TyRef) -> String {
 /// parse failures and non-crossing signatures are load errors. The
 /// mounted tree rides the pkg (`Mounted::mods`) and the root text rides
 /// the body (`root_surface`) — the bundle lane and the phase-2 dep
-/// tables read both.
-pub fn lower_decl_module(
+/// tables read both. Crate-internal since the seal: the compose door
+/// is `Pkg::host_surface`.
+pub(crate) fn lower_decl_module(
     src: &str,
     children: &BTreeMap<String, ModSource>,
     origin: &str,

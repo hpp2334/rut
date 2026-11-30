@@ -87,23 +87,6 @@ pub struct HostRow {
 }
 
 impl HostRow {
-    /// A root-surface row (`path = ""`) — the flat spelling every
-    /// pre-`mod` surface carries.
-    pub fn root(
-        name: &str,
-        params: Vec<rut_core::types::TypeId>,
-        ret: rut_core::types::TypeId,
-        is_async: bool,
-    ) -> HostRow {
-        HostRow {
-            path: String::new(),
-            name: name.to_string(),
-            params,
-            ret,
-            is_async,
-        }
-    }
-
     /// The scope-relative registration spelling: `name` at the root,
     /// `path::name` under a module (each mod path segment a `::`
     /// component — `net/tls` + `handshake` spells `net::tls::handshake`)
@@ -190,76 +173,12 @@ pub struct Mounted {
 }
 
 impl Mounted {
-    /// The same pkg under another name — `lower_decl_module`'s surface
-    /// with the registration scope spelled at the offer.
+    /// The same pkg under another name — the walk's producers re-key
+    /// the yield (an archive group to its mount key, a root to the
+    /// manifest's stable name).
     pub fn named(mut self, spec: &str) -> Mounted {
         self.spec = spec.to_string();
         self
-    }
-
-    /// Attach the parsed structural manifest — the builder-style door
-    /// for hosts building worlds in memory
-    /// (`Mounted::source("app", src).manifest(Manifest::lib("app", &["ink"]))`).
-    /// The walk's producers stamp the same field; a hand offer without
-    /// one carries `Manifest::default()`. Parsing json text is never
-    /// this method's business — the host calls
-    /// [`crate::bundle::parse_manifest`] itself.
-    pub fn manifest(mut self, m: Manifest) -> Mounted {
-        self.manifest = m;
-        self
-    }
-
-    /// A source pkg — the ordinary `.rut` body. `Mounted::source("app", src)`.
-    pub fn source(name: &str, text: impl Into<String>) -> Mounted {
-        Mounted {
-            spec: name.to_string(),
-            body: MountedBody::Source {
-                text: text.into(),
-                is_decl: false,
-            },
-            ..Default::default()
-        }
-    }
-
-    /// A declaration-mode pkg — a `.d.rut` surface parsed as its own
-    /// unit (the surface-only dev state).
-    pub fn decl(name: &str, text: impl Into<String>) -> Mounted {
-        Mounted {
-            spec: name.to_string(),
-            body: MountedBody::Source {
-                text: text.into(),
-                is_decl: true,
-            },
-            ..Default::default()
-        }
-    }
-
-    /// A host-ABI pkg: declared rows, no rut body — the embedding Rust
-    /// binds them at run time. Async rows carry `is_async = true` and
-    /// expand into their five-row family at the mount.
-    pub fn host(name: &str, rows: Vec<HostRow>) -> Mounted {
-        Mounted {
-            spec: name.to_string(),
-            body: MountedBody::Host {
-                host_funcs: rows,
-                consts: vec![],
-                native_types: vec![],
-                native_fns: vec![],
-                native_impls: vec![],
-                root_surface: None,
-            },
-            ..Default::default()
-        }
-    }
-
-    /// A decoded `.rutc` program as a pkg's body (a compiled bundle's
-    /// payload, already gated).
-    pub fn compiled(name: &str, program: rut_core::binary::Program) -> Mounted {
-        Mounted {
-            spec: name.to_string(),
-            body: MountedBody::Compiled(program),
-            ..Default::default()
-        }
     }
 }
 
@@ -541,11 +460,12 @@ pub(crate) fn stage_srczip(
             // the COMPILED group: the artifact IS the dep — decode it
             // once (its own decode gate + scope rebasing ride the
             // program value) and mount its walked yield (root + its
-            // groups) into this archive's world. FIRST MOUNT WINS per
-            // spec: two routes carrying the same identity mount once
-            let inner = crate::program::Bundle::parse(&files[0].1)
-                .map_err(|e| format!("{prefix}: dep `{key}` — the artifact refuses: {e}"))?;
-            let walked = inner.walk().map_err(|e| e.to_string())?;
+            // groups) under the group's CONTENT IDENTITY. The two
+            // spellings coexist by law: a bare `use` head resolves the
+            // bare mount its own row staged (the per-row binding law),
+            // the identity ride dedups per identity (first mount wins)
+            // so the same artifact routed twice mounts once
+            let walked = inner_walk(&files[0].1)?;
             for p in walked.pkgs {
                 if pkgs.iter().any(|m| m.spec == p.spec) {
                     continue;
@@ -554,13 +474,25 @@ pub(crate) fn stage_srczip(
             }
             continue;
         }
+        // the SOURCE group's root mounts under the ROW's key — the
+        // bare, source-facing spelling (a bare `use` head resolves its
+        // own row's mount first). The identity stays in the directory
+        // layout; the fp verification above keeps the anti-tamper law
         stage_srczip(
             entries,
             &group_prefix,
-            Some(crate::bundle::identity::identity(dname, fp)),
+            Some(key),
             Some(my_spec.clone()),
             pkgs,
         )?;
     }
     Ok(())
+}
+
+/// Decode a Compiled dep's artifact once through the program value —
+/// the container CRC, the version gate, and every group's decode ride
+/// `Bundle::parse`; the mount assembly answers the walked yield.
+fn inner_walk(bytes: &[u8]) -> Result<crate::run::Walk, String> {
+    let program = crate::program::Bundle::parse(bytes).map_err(|e| e.to_string())?;
+    program.walk().map_err(|e| e.to_string())
 }

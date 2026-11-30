@@ -36,7 +36,7 @@ consume:  compile (app; validates `use` against the archive surface)
 The stages are the model's wiring, not the API's surface: embedders
 compose intent-level verbs — publish is `rut pack`
 ([The rut CLI](cli.md)); consume is the run chain,
-`RutRun::new().pkg(..).entrypoint(..).compile()`
+`Session::builder().bundle(..).entrypoint(..).compile()`
 ([Embedding and native modules](embedding.md)).
 
 ## The reference, and the equivalence contract

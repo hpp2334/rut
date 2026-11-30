@@ -21,7 +21,7 @@ community's word and documents only the delta — there are exactly two.
 | pre-instantiated bodies | the ledger rows the pack closure already compiled — ≈ COMDAT-folded duplicates |
 | auto-linked core / prelude | `core` — offered and linked automatically unless overridden, like Go's runtime ([core and the swappable packages](stdlib.md)) |
 | host bindings | host packages and their rows — the FFI surface ([Embedding and native modules](embedding.md)) |
-| compilation session | the run's internal compile state (`RutRun`) — an implementation detail, never user-facing vocabulary |
+| compilation session | the run chain's internal compile state (`.build()` freezes it inside `Session::builder()`) — an implementation detail, never user-facing vocabulary |
 
 Already community-standard, unchanged: **pkg**, **manifest**,
 **`[deps]`**, **`rut.lock`**, **install**, **fetch**,

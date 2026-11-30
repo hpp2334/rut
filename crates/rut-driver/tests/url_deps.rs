@@ -242,14 +242,7 @@ fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, entry: &str) ->
 // ------------------------------------------------------------------
 // the tests
 
-// TODO(seal-review): the lane-equality byte pin drifts through the
-// sealed doors: the Bin lane anchors the url dep's owner under its
-// content identity (`util@fp16` interned), the dir lane (Source pack)
-// anchors it bare — the same closure, two owner-anchor spellings in
-// the interner, byte-different binaries. Same src-level owner-anchor
-// unification as owner_generics' pin (out of this round).
 #[test]
-#[ignore = "TODO(seal-review): lane-equality byte pin — identity-anchored owner spelling in the Bin lane vs bare in the dir lane"]
 fn url_dep_mounts_compiles_and_equals_the_dir_twin() {
     let root = leaf_world("happy", "util", UTIL_BODY);
     let bytes = pack_bin(&root.join("util"), &empty()).expect("pack util");

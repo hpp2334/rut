@@ -297,10 +297,10 @@ fn nmapset_bundle_served_shapes_match_the_directory_lane() {
 // ---- the templates section ------------------------------------------
 
 #[test]
-// TODO(seal-review): the template-ROW pins (fid inside the declared
+// The template-ROW pins (fid inside the declared
 // window, param rows spelling `#<param>`, the exported-generic-surface
-// justification) read the loader's decoded compiled Program — reachable
-// pre-seal through `MountedBody::Compiled`. Raw `binary::decode` of the
+// justification) are reduced: the loader's decoded compiled Program is
+// crate-internal post-seal (raw `binary::decode` of the
 // archive's `mod.rutc` entries is NOT the same value: its packed type
 // table has no scope blocks registered, so a template param row's
 // `(scope, local)` id indexes garbage (`type_name` panics), and no

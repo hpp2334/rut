@@ -28,8 +28,8 @@ fn parse_srczip_mounts_the_real_std_nmapset() {
     let specs: Vec<&str> = program.pkgs().iter().map(|p| p.name()).collect();
     assert_eq!(
         specs,
-        vec!["nmapset", "nmap_host@3b7d4dfb7be29a3c"],
-        "the embedded group rides with its identity spec"
+        vec!["nmapset", "nmap_host"],
+        "the embedded group mounts under its ROW's key — the per-row          binding law (the identity stays in the directory layout, the          fp verification keeps the anti-tamper law)"
     );
     let root = &program.pkgs()[0];
     assert_eq!(root.manifest().name.as_deref(), Some("nmapset"));

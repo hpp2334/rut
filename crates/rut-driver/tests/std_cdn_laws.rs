@@ -427,23 +427,15 @@ fn a_consumer_spelled_shape_compiles_from_a_bundle_mounted_pouch() {
     assert_eq!(out, 2, "the load-time-compiled body runs");
 }
 
-// TODO(seal-review): the per-row binding law drifts through the sealed
-// doors: the dir lane's strbuild (Source pack) and the json archive's
-// embedded strbuild (Compiled artifact) stage under two DIFFERENT
-// content identities — the tree-fingerprint flavor (manifest + src) vs
-// the wire-fingerprint flavor (the archive's ride files) — so the same
-// pkg mounts twice and the bare `use strbuild::` head is the loud
-// ambiguous-coexistence error. The fingerprint flavors are src-level
-// law to unify (out of this round); the test body is intact.
 #[test]
-#[ignore = "TODO(seal-review): tree-vs-wire fingerprint flavors stage one pkg as two identities in the mixed world — src-level flavor unification needed"]
 fn mixed_dir_and_archive_of_one_pkg_bind_per_row() {
-    // the same pkg offered by BOTH lanes: json's url archive carries a
-    // `strbuild` group (mounted under its CONTENT IDENTITY) and the
-    // app's own `strbuild` path row mounts the directory under ITS
-    // mount key — two mounts of one name coexist side by side, and the
-    // consumer binds its OWN row's body. First-mount-wins is
-    // per-identity exact dedup, never per-name.
+    // THE PER-ROW BINDING LAW: a dep mounts under its ROW's spelling —
+    // a path row bare (its row key; a Source group stages under the
+    // row's own name), a url archive's embedded compiled group under
+    // its CONTENT IDENTITY. The bare `use strbuild::` head resolves
+    // the bare mount; the identity ride rides beside it, and routing
+    // the same artifact twice dedups per identity (first mount wins),
+    // never per name.
     let mut table = BTreeMap::new();
     let mut rows = String::new();
     for key in ["json", "pouch", "nmapset"] {

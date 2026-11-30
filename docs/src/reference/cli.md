@@ -70,7 +70,7 @@ Flags and defaults:
 | heap limit | fixed at 64 MiB, charged at every heap allocation |
 | interrupts | no interrupt lane: `interrupt_every` is construct-time config that gates nothing today — a runaway program is bounded by the opt-in fuel budget (the per-op tick), never preempted |
 
-Bodies bound by `run` (each rides the chain as `pkg(Offer::Host(..))`):
+Bodies bound by `run` (each rides the chain as a `.host(..)` binding):
 
 | chain step | purpose |
 |---|---|

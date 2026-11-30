@@ -2,7 +2,7 @@
 //! (the ex-`Table` — a primed [`rut_native::MemDepot`]: one pinned row
 //! per fixture url, the sha AS THE LOCK SPELLS IT — a different sha
 //! misses, the pin gate by construction), the load helper over the
-//! editor's interim walk doors, and the PACK helpers over the driver's
+//! editor's dep-walk doors, and the PACK helpers over the driver's
 //! [`Packer`](rut_driver::Packer) — the pack shapes the lanes' tests
 //! spell (`pack_bin`/`pack_zip`/`pack_opts`, plus the depot-priming
 //! sugar `pack_bin_primed`/`pack_zip_primed`). The layer split under

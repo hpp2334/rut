@@ -130,13 +130,6 @@ fn refuse_root(dir: &Path, src: &str) -> String {
 // ---------------------------------------------------------------------
 
 #[test]
-// TODO(seal-review): the pin expects the mount edge rendered BARE
-// ("pulled by `a`"); the source-zip lane's groups mount under their
-// content identity, so the same D5 now reads "pulled by
-// `a@4207ce81c925d6f6`" — the loader's `mounted_by` for an archive
-// group spells `name@fp16`. Either the render unbares it (a
-// `mount_name` unwrap at the diagnostic) or this pin updates; the
-// law (head, edge, consumer, fix) is otherwise byte-identical.
 fn transitive_head_is_mounted_but_undeclared_is_d5() {
     // app deps {a}; a deps {b}; app uses b — b IS in the closure
     // (transitive mounting is untouched), but app never declared it.
@@ -225,12 +218,6 @@ fn unmounted_head_stays_the_bare_nomodule() {
 // ---------------------------------------------------------------------
 
 #[test]
-// TODO(seal-review): the ROOT's `[dev-deps]` no longer MOUNT through
-// the public lane — the source-zip pack stages only `deps` groups
-// (`collect_tree` never consults `dev_deps`), so the dev dep is
-// unmounted at parse ("no module with that name is mounted"). The
-// interim walk's dev pass (root-only) staged them; the seal must
-// either stage the dev groups too or retire the dev-deps arm here.
 fn root_dev_deps_are_usable_at_the_root() {
     // app's `dev-deps` mount for the self-build, and the root may NAME
     // them: `use b::` at the root compiles
@@ -252,10 +239,6 @@ fn root_dev_deps_are_usable_at_the_root() {
 }
 
 #[test]
-// TODO(seal-review): rides `root_dev_deps_are_usable_at_the_root`'s
-// gap — the dev dep never mounts through the source-zip lane, so the
-// D5 (mounted-but-undeclared) cannot fire; the bare NoModule answers
-// instead. Same staging fix or arm retirement decides this pin too.
 fn the_same_dev_name_used_by_a_non_root_is_d5() {
     // the flip side: `a` (not the root) naming app's dev-dep is D5 —
     // dev tables mount only for a self-build, and nameability follows

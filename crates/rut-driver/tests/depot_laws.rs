@@ -281,8 +281,7 @@ fn the_meta_renders_today_bytes_exactly() {
     assert_eq!(laid, want.as_bytes(), "the meta renders today's bytes");
 
     // the grammar refuses what it does not spell — today's texts,
-    // verbatim (parse is interim-pub: the lsp's local vouching reads
-    // through it until the driver's walk owns discovery)
+    // verbatim
     let err = EntryMeta::parse("[]").unwrap_err();
     assert_eq!(err.to_string(), "meta.json: expected a JSON object");
     for bad in [

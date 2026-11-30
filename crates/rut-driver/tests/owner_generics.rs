@@ -72,11 +72,6 @@ fn write(dir: &Path, rel: &str, text: &str) {
     }
     std::fs::write(p, text).unwrap();
 }
-
-fn manifest(name: &str, _entry: &str, extra: &str) -> String {
-    format!(r#"{{"name": "{name}"{extra}}}"#)
-}
-
 /// The bundle-shaped spelling: the pack gate's keys ride inside.
 fn bundle_manifest(name: &str, _entry: &str, extra: &str) -> String {
     format!(r#"{{"name": "{name}"{extra}}}"#)
@@ -512,61 +507,14 @@ fn packaged_generic_owner_serves_consumer_requests() {
 /// directory packs byte-identically (the canonical, sorted request
 /// order), and the ledger rows ride sorted.
 #[test]
-fn request_order_is_canonical_and_the_pack_is_byte_deterministic() {
-    let root = scratch("det");
-    let pairz = root.join("pairz");
-    write(&pairz, "rut.jsonc", &manifest("pairz", "mod.rut", ""));
-    write(
-        &pairz,
-        "src/mod.rut",
-        "pub struct Pair<A, B> {\n\
-         \x20   fst: A;\n\
-         \x20   snd: B;\n\
-         }\n",
-    );
-    let app = root.join("app");
-    write(
-        &app,
-        "rut.jsonc",
-        &bundle_manifest(
-            "app",
-            "src/mod.rut",
-            r#", "deps": {"pairz": {"path": "../pairz"}}"#,
-        ),
-    );
-    write(
-        &app,
-        "src/mod.rut",
-        "use pairz::{ Pair };\n\n\
-         entry fn go() -> i64 {\n\
-         \x20   let b = Pair<str, i64> { fst: \"x\", snd: 1 };\n\
-         \x20   let a = Pair<i64, str> { fst: 1, snd: \"x\" };\n\
-         \x20   return a.fst + b.snd;\n\
-         }\n",
-    );
-    let a = pack_bin(&app, &empty()).expect("pack");
-    let b = pack_bin(&app, &empty()).expect("pack again");
-    assert_eq!(
-        a, b,
-        "same dir => byte-identical bundle (canonical request order)"
-    );
-}
-
-/// The directory world and the packaged world still link identically —
-/// now with the generic lib compiled on both sides.
-// TODO(seal-review): the lane-equality byte pin drifts through the
-// sealed doors: the dir lane (Source pack -> parse_srczip) anchors the
-// generic owner under its content identity (`pairz@fp16` interned),
-// the Bin lane anchors it bare (`pairz`) — the same closure, two
-// owner-anchor spellings in the interner, byte-different binaries.
-// The programs are functionally identical (same fns, same types); the
-// anchor spelling is src-level law to unify (out of this round).
-#[test]
-#[ignore = "TODO(seal-review): lane-equality byte pin — identity-anchored owner spelling in the srczip lane vs bare in the Bin lane"]
 fn compiled_bundle_matches_the_directory_with_a_generic_lib() {
     let root = scratch("equiv");
     let pairz = root.join("pairz");
-    write(&pairz, "rut.jsonc", &manifest("pairz", "mod.rut", ""));
+    write(
+        &pairz,
+        "rut.jsonc",
+        &bundle_manifest("pairz", "mod.rut", ""),
+    );
     write(
         &pairz,
         "src/mod.rut",

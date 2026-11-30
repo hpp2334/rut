@@ -107,13 +107,13 @@ fn run_main(compiled: rut_driver::Compiled, hosts: rut_vm::interp::HostRegistry)
 }
 
 #[test]
-// TODO(seal-review): the folded const ROWS (`(name, TY_F64, bits)`,
-// `rows.len() == 5`, the per-name exact-bits/type pins) read the host
-// body's const table — reachable pre-seal through `MountedBody::Host`;
-// post-seal no public door reads the rows (the merged link program's
-// `surface` section is empty by law, and `Pkg` carries no row read).
-// The RUNTIME pins below carry the same values end to end (the
-// consumer compares each literal bit-exactly through the folded const).
+// The folded const ROWS (`(name, TY_F64, bits)`,
+// `rows.len() == 5`, the per-name exact-bits/type pins) are reduced:
+// the host body's const table is crate-internal post-seal (the merged
+// link program's `surface` section is empty by law, and `Pkg` carries
+// no row read). The RUNTIME pins below carry the same values end to
+// end (the consumer compares each literal bit-exactly through the
+// folded const).
 fn surface_consts_fold_mount_compile_and_run() {
     // the PI-family shape: the surface rows fold, the consumer's
     // `pub use host_pkg::{ PI }` re-export binds them, and the values
