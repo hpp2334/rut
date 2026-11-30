@@ -374,7 +374,8 @@ order:
   crate never reads env — its store spelling is the relative `.rut/…`
   by law, and the adapter anchors it at the real home); a cold store is ONE
   hint per dep naming `rut install` (the rust-analyzer contract).
-  The extension writes NOTHING, anywhere — a pure reader.
+  The extension writes NOTHING, anywhere — a pure reader (the rename
+  lane returns edits the EDITOR applies; no entry writes a file).
 - **The three-lane ABI law**: `crates/rut-lsp-wasm`'s public surface
   is exactly three lanes — the provider queries (`analyze`, `hover`,
   `codeAction`, `complete`/`signature-help` with src,

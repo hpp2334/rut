@@ -173,6 +173,22 @@ fn a_type_rename_edits_every_type_position() {
 }
 
 #[test]
+fn a_fn_bound_rename_edits_the_requires_spelling() {
+    let mut s = S::boot();
+    let src = "class Circle {\n    r: i32;\n}\nfn kind<T requires Circle>(x: T) -> i32 {\n    return 0;\n}\n";
+    let uri = "file:///t/main.rut";
+    let hits = edits(&s.rename_in(uri, src, "class Circle", 1, 6, "Ring"));
+    assert_eq!(
+        edit_offsets(src, uri, &hits),
+        vec![
+            byte_of(src, "class Circle", 1) + 6,
+            byte_of(src, "requires Circle", 1) + 9,
+        ],
+        "the fn's requires bound is a spelling the walk owns: {hits:?}"
+    );
+}
+
+#[test]
 fn a_module_let_rename_edits_decl_and_reads() {
     let mut s = S::boot();
     let src = "let TOTAL = 41;\nfn bump() -> i32 {\n    return TOTAL + 1;\n}\nfn shadow() -> i32 {\n    let TOTAL = 5;\n    return TOTAL;\n}\n";

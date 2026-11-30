@@ -107,8 +107,9 @@ async function run() {
 //   (a) `vscode.prepareRename` answers the CARET's own ident (the range
 //       text is the old name) beside the declaration's placeholder;
 //   (b) `vscode.executeDocumentRenameProvider` answers a WorkspaceEdit
-//       holding EVERY spelling of the type in the fixture — the class's
-//       six positions, each still spelling the old name;
+//       holding EVERY code spelling of the type in the fixture — the
+//       class's seven positions (its `fn kind<T requires Circle>` bound
+//       included), each still spelling the old name;
 //   (c) a refusal rejects with the core's one-line reason: an interface
 //       signature is never renameable, and neither is a prelude symbol
 //       (both read-only lanes).
@@ -143,7 +144,9 @@ async function renameChecks(log, doc) {
     );
     log(`rename: prepared the caret's own ident (${prep.placeholder})`);
 
-    // (b) the edit set: every `Circle` spelling in the file, exactly
+    // (b) the edit set: every CODE `Circle` spelling in the file, exactly
+    // (the header comment says the name without being one — the walk's
+    // inventory never visits comments, so neither may the expected set)
     const edit = await vscode.commands.executeCommand(
         'vscode.executeDocumentRenameProvider',
         doc.uri,
@@ -157,9 +160,12 @@ async function renameChecks(log, doc) {
     assert.strictEqual(target.toString(), doc.uri.toString(), 'the fixture is the only target');
     const occurrences = [];
     for (let at = text.indexOf('Circle'); at >= 0; at = text.indexOf('Circle', at + 1)) {
-        occurrences.push(at);
+        const lineStart = text.lastIndexOf('\n', at) + 1;
+        if (!text.slice(lineStart, at).trimStart().startsWith('//')) {
+            occurrences.push(at);
+        }
     }
-    assert.strictEqual(occurrences.length, 6, 'fixture layout: six `Circle` spellings');
+    assert.strictEqual(occurrences.length, 7, 'fixture layout: seven code `Circle` spellings');
     assert.deepStrictEqual(
         edits.map((e) => key(e.range.start)).sort(),
         occurrences.map((at) => key(atPos(at))).sort(),

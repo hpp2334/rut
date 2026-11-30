@@ -177,13 +177,20 @@ export function registerReferences(rut: RutLsp): vscode.Disposable {
 // — nothing in the crate writes, and the extension still never writes
 // files itself (the editor applies the edit).
 //
+// The refusal channel is a THROW: VS Code's `RenameAdapter` fills the
+// editor's rejectReason only from a CAUGHT throw (`_asMessage`), and
+// reads any returned object as a `WorkspaceEdit` — a returned
+// `{ rejectReason }` would silently become an empty edit set with no
+// reason shown. Every refusal below rejects, so F2's box shows the
+// core's one-line reason.
+//
 // Freshness is textual by design: one drifted target aborts the whole
 // rename (never a half-renamed world). Residual limit: a CLOSED file
 // changed externally in a way that keeps the identical ident at the
 // identical range cannot be detected here — the rename preview is the
 // human gate; lifting it needs a source-file re-index lane.
 export function registerRename(rut: RutLsp): vscode.Disposable {
-    const provider = {
+    return vscode.languages.registerRenameProvider(SELECTOR, {
         async prepareRename(
             doc: vscode.TextDocument,
             position: vscode.Position,
@@ -204,7 +211,7 @@ export function registerRename(rut: RutLsp): vscode.Disposable {
             doc: vscode.TextDocument,
             position: vscode.Position,
             newName: string,
-        ): Promise<vscode.WorkspaceEdit | { rejectReason: string }> {
+        ): Promise<vscode.WorkspaceEdit> {
             const a = await rut.rename(
                 doc.uri.toString(),
                 position.line,
@@ -213,7 +220,7 @@ export function registerRename(rut: RutLsp): vscode.Disposable {
                 doc.getText(),
             );
             if (a.reject) {
-                return { rejectReason: a.reject };
+                throw new Error(a.reject);
             }
             // one group per target document: the core's rows are uris +
             // ranges, and the newText is the host's own uniform newName
@@ -221,12 +228,12 @@ export function registerRename(rut: RutLsp): vscode.Disposable {
             for (const e of a.edits) {
                 const uri = toTargetUri(e.uri);
                 if (!uri) {
-                    return { rejectReason: `rut: cannot open ${e.uri}` };
+                    throw new Error(`rut: cannot open ${e.uri}`);
                 }
                 const target = await vscode.workspace.openTextDocument(uri);
                 const range = toRange(e.range);
                 if (target.getText(range) !== a.old_name) {
-                    return { rejectReason: `rut: ${uri.toString()} changed on disk — retry` };
+                    throw new Error(`rut: ${uri.toString()} changed on disk — retry`);
                 }
                 const key = uri.toString();
                 const group = groups.get(key) ?? { uri, edits: [] };
@@ -239,12 +246,7 @@ export function registerRename(rut: RutLsp): vscode.Disposable {
             }
             return edit;
         },
-    };
-    // @types/vscode still declares `provideRenameEdits` as
-    // `ProviderResult<WorkspaceEdit>`; the RUNTIME contract carries the
-    // `{ rejectReason }` channel (the editor shows it in the rename box)
-    // — the one assertion names that gap between the types and the API.
-    return vscode.languages.registerRenameProvider(SELECTOR, provider as vscode.RenameProvider);
+    });
 }
 
 // the lightbulb — the quick fixes at the caret: the auto-import offer

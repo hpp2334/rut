@@ -39,6 +39,9 @@ fn item_names(ast: &crate::Ast, item: ItemRef, out: &mut Vec<(Span, IdentId)>) {
         ItemRef::Fn(h) => {
             decl!(crate::FnNode, h);
             let d = h.get(ast);
+            for (_, b) in &d.bounds {
+                ty_names(ast, *b, out);
+            }
             param_names(ast, &d.params, out);
             if let Some(r) = d.ret {
                 ty_names(ast, r, out);

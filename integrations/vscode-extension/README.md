@@ -160,6 +160,25 @@ file outside a package's `src/` shell — keeps today's parse-only
 diagnostics. The check lane never
 makes an editor worse than the compiler-less lane it extends.
 
+## Rename — F2
+
+F2 runs the walk's own edit set: the same reference scan that answers
+Find All References, with the declaration included. A target renames
+iff every spelling the language gives it is a site the walk answers —
+locals, params, free fns, type declarations, module lets, fields, enum
+members, and impl methods no interface contract names. `mod` edges,
+interface signatures, contract-named methods, and anything declared in
+the prelude or a dependency are refused with a one-line reason in the
+rename box. `prepareRename` answers the caret's own ident, so a use
+leaf renames from the leaf and proposes the declaration's spelling as
+the placeholder.
+
+The write lane is the host's: the core answers the edit rows plus the
+declaration's existing spelling, the extension opens each target,
+verifies its current text still spells the old name (one drift aborts
+the whole rename — the preview is the human gate), and returns one
+`WorkspaceEdit`; nothing in the crate writes.
+
 ## Deps — the crate's read-only walk, the editor's store
 
 The dep lane is the crate's, not the extension's: after the workspace
