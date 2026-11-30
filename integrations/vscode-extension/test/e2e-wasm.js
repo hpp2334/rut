@@ -52,6 +52,12 @@
 // No raw-ABI exports exist anymore; every lane below goes through
 // the extension's binding.
 //
+// The rename phase adds prepareRename/rename to the provider queries: a
+// two-file package stamped by the scan lane, where a type rename's edit
+// rows are the EXACT decl + `use` leaf + qualified-site set, the
+// prepared range is the CARET's own ident (the `$name` leaf selects the
+// whole name), and a refusal answers no row beside its one-line reason.
+//
 // Runs headless in plain node — no `code` needed; the Extension Host
 // suite (test:host) stays the loud-skip lane on machines without VS Code.
 
@@ -1611,6 +1617,120 @@ async function main() {
         smokes++;
     }
 
+    // ---- phase 3 (the ABI face): RENAME — the walk's own edit set, or
+    // a refusal, through the SHIPPED artifact. The probe is a two-file
+    // `app` package stamped by the scan lane (the root module at "", its
+    // child at "m"): a type rename carries the declaration file's every
+    // type position PLUS the sibling's `use` leaf and its annotation,
+    // and `prepareRename` answers the CARET's own ident (the `$name`
+    // leaf selects the whole `$name`). ----
+    {
+        const rn = await RutLsp.load(fs.readFileSync(WASM_PATH));
+        const rootUri = 'file:///ws/ren/app/src/mod.rut';
+        const mUri = 'file:///ws/ren/app/src/m/mod.rut';
+        const mSrc = [
+            'pub struct Box2<T> {',
+            '    v: T,',
+            '}',
+            'impl<T> Box2<T> {',
+            '    pub fn get(self) -> T { return self.v; }',
+            '}',
+            'pub fn mk_box<T>(v: T) -> Box2<T> { return Box2 { v: v }; }',
+            '',
+        ].join('\n');
+        const rootSrc = [
+            'mod m;',
+            'use m::{ Box2 };',
+            'entry fn main() -> nil {',
+            '    let b: Box2<i32> = m::mk_box(1);',
+            '}',
+            '',
+        ].join('\n');
+        assert.ok(!(await rn.indexModAt(mUri, 'app', 'm', mSrc)).error, 'the child stamps');
+        assert.ok(!(await rn.indexModAt(rootUri, 'app', '', rootSrc)).error, 'the root stamps');
+
+        // the caret's OWN ident is the prepared range; the placeholder is
+        // the declaration's spelling
+        const [pl, pc] = identAt(rootSrc, /let b: Box2<i32>/, 'Box2');
+        const prep = await rn.prepareRename(rootUri, pl, pc, rootSrc);
+        assert.ok(prep, 'the annotation prepares a rename');
+        eqKeys(prep, ['placeholder', 'range'], 'rename target');
+        assert.strictEqual(prep.placeholder, 'Box2', JSON.stringify(prep));
+        assert.deepStrictEqual(
+            prep.range,
+            { start: { line: pl, character: pc }, end: { line: pl, character: pc + 4 } },
+            `the caret's own range: ${JSON.stringify(prep.range)}`,
+        );
+
+        // rename: the decl file's every type position + the sibling's
+        // `use` leaf and annotation, exactly
+        const ans = await rn.rename(rootUri, pl, pc, 'Pair', rootSrc);
+        eqKeys(ans, ['edits', 'old_name', 'reject'], 'rename answer');
+        assert.strictEqual(ans.reject, null, `the rename is accepted: ${JSON.stringify(ans)}`);
+        assert.strictEqual(ans.old_name, 'Box2', JSON.stringify(ans));
+        assert.strictEqual(
+            ans.edits.length,
+            6,
+            `exactly the two files' rows: ${JSON.stringify(ans)}`,
+        );
+        const got = (uri) =>
+            ans.edits
+                .filter((e) => e.uri === uri)
+                .map((e) => `${e.range.start.line}:${e.range.start.character}`)
+                .sort();
+        const at = ([line, ch]) => `${line}:${ch}`;
+        const [ctorLine, ctorCh] = posOf(mSrc, 'return Box2 {');
+        assert.deepStrictEqual(
+            got(rootUri),
+            [
+                at(identAt(rootSrc, /^use m::\{ Box2 \};/, 'Box2')),
+                at(identAt(rootSrc, /let b: Box2<i32>/, 'Box2')),
+            ].sort(),
+            `the root's spellings: ${JSON.stringify(ans.edits)}`,
+        );
+        assert.deepStrictEqual(
+            got(mUri),
+            [
+                at(identAt(mSrc, /^pub struct Box2/, 'Box2')),
+                at(identAt(mSrc, /^impl<T> Box2/, 'Box2')),
+                at(identAt(mSrc, /^pub fn mk_box/, 'Box2')),
+                `${ctorLine}:${ctorCh + 7}`,
+            ].sort(),
+            `every type position: ${JSON.stringify(ans.edits)}`,
+        );
+
+        // a `$name` leaf prepares the WHOLE `$name` (the ident class
+        // carries `$`)
+        const dUri = 'file:///ws/ren/dollar.rut';
+        const dSrc = 'fn go() -> i32 {\n    let $ok = 1;\n    return $ok;\n}\n';
+        const [dl, dc] = posOf(dSrc, 'return $ok;');
+        const dp = await rn.prepareRename(dUri, dl, dc + 7, dSrc);
+        assert.ok(dp, 'the $name leaf prepares');
+        eqKeys(dp, ['placeholder', 'range'], 'dollar rename target');
+        assert.strictEqual(dp.placeholder, '$ok', JSON.stringify(dp));
+        assert.deepStrictEqual(
+            dp.range,
+            {
+                start: { line: dl, character: dc + 7 },
+                end: { line: dl, character: dc + 10 },
+            },
+            `the whole $name: ${JSON.stringify(dp.range)}`,
+        );
+
+        // a refusal answers no edit row: the module edge names a file —
+        // rename the file instead
+        const [ml, mc] = posOf(rootSrc, 'mod m;');
+        const ref = await rn.rename(rootUri, ml, mc + 4, 'n', rootSrc);
+        eqKeys(ref, ['edits', 'old_name', 'reject'], 'rename refusal');
+        assert.ok(
+            typeof ref.reject === 'string' && ref.reject.includes('names a file'),
+            `the module edge refuses: ${JSON.stringify(ref)}`,
+        );
+        assert.deepStrictEqual(ref.edits, [], 'a refusal carries no edit row');
+        assert.strictEqual(ref.old_name, null, JSON.stringify(ref));
+        smokes++;
+    }
+
     // ---- the postfix `T?` spelling is an ORDINARY error now (the
     // dedicated removal diag is gone — the ladder's, no tailored arm);
     // the prefix `?T` spelling stays the one legal form ----
@@ -2682,6 +2802,42 @@ async function main() {
             eqKeys(sh.signatures[0].parameters[0], ['label'], 'parameter');
         }
 
+        // rename: the crate's own envelopes, exactly — `prepare_rename`
+        // answers the caret's range beside the declaration's spelling
+        // (`null` when the caret names no single declaration); `rename`
+        // answers the edit rows beside `old_name`, or a refusal
+        const [gl, gc] = identAt(src, /^fn go\(w: Widget\)/, 'Widget');
+        const prep = await core.prepareRename(uri, gl, gc, src);
+        assert.ok(prep, 'the class leaf prepares a rename');
+        eqKeys(prep, ['placeholder', 'range'], 'rename target');
+        eqKeys(prep.range, ['start', 'end'], 'rename target range');
+        assert.strictEqual(prep.placeholder, 'Widget', JSON.stringify(prep));
+        assert.deepStrictEqual(
+            prep.range,
+            { start: { line: gl, character: gc }, end: { line: gl, character: gc + 6 } },
+            `the caret's own range: ${JSON.stringify(prep.range)}`,
+        );
+        const ren = await core.rename(uri, gl, gc, 'Gadget', src);
+        eqKeys(ren, ['edits', 'old_name', 'reject'], 'rename answer');
+        assert.ok(ren.edits.length > 0, `the rename edits: ${JSON.stringify(ren)}`);
+        for (const e of ren.edits) eqKeys(e, ['range', 'uri'], 'rename edit');
+        assert.strictEqual(ren.old_name, 'Widget', JSON.stringify(ren));
+        assert.strictEqual(ren.reject, null, JSON.stringify(ren));
+        // a refusal: no edit row, a one-line reason
+        const noop = await core.rename(uri, gl, gc, 'Widget', src);
+        eqKeys(noop, ['edits', 'old_name', 'reject'], 'rename refusal');
+        assert.deepStrictEqual(noop.edits, [], 'a refusal carries no edit row');
+        assert.ok(
+            typeof noop.reject === 'string' && noop.reject.length > 0,
+            `the refusal reason: ${JSON.stringify(noop)}`,
+        );
+        // nothing to prepare on a blank caret — `null`, never a word range
+        assert.strictEqual(
+            await core.prepareRename('file:///ws/wire-blank.rut', 0, 0, ''),
+            null,
+            'a blank caret prepares nothing',
+        );
+
         // the dep face — the crate's own envelopes, exactly
         const manifestPath = path.join(REPO, 'examples', '03-plugin', 'plugin', 'rut.jsonc');
         const table = await core.parseManifest(fs.readFileSync(manifestPath, 'utf8'));
@@ -2816,6 +2972,7 @@ async function main() {
             `def-within/def-cross/def-std-store-mounted/store-mirror-jump+drifted-drop/typeDefinition/` +
             `inlay-corpus-ground-truth/inlay-for-of-corpus/inlay-synthetic-laws/` +
             `refs-shadow/refs-cross/sighelp/` +
+            `prepareRename+rename-edits+refusal/` +
             `manifest-dep-table/manifest-decl+error/walked-dep-use-tier/` +
             `mod-name-slot/` +
             `path-dep-segments/nested-roots+folder-not-a-root/` +

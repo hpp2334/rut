@@ -123,6 +123,28 @@ export interface Analysis {
   symbols: LspSymbol[];
 }
 
+/**
+ * `prepareRename`'s answer — the range the caret's own ident occupies
+ * (never the declaration's) beside the declaration's existing spelling.
+ * `null` answers a caret that names no single declaration.
+ */
+export interface RenameTarget {
+  range: LspRange;
+  placeholder: string;
+}
+
+/**
+ * `rename`'s answer — the edit rows beside the declaration's existing
+ * spelling (`old_name`), or a rejection (`reject`; `edits` is empty and
+ * `old_name` null). `newText` never rides this wire: it is the host's
+ * own new name, uniform across every edit.
+ */
+export interface RenameAnswer {
+  edits: LspLocation[];
+  old_name: string | null;
+  reject: string | null;
+}
+
 /** a parse answer that is the error envelope, never the asked shape */
 export interface Envelope {
   error: string;
@@ -310,6 +332,35 @@ export class RutLsp {
     character: number,
     src: string
   ): Promise<LspSignatureHelp | null>;
+
+  /**
+   * prepare rename at an LSP position (`null` when the caret names no
+   * single declaration). Pass `src` — the document's CURRENT text — to
+   * store it first (the doc-sync lane: F2 fires on the keystroke, an
+   * analyze debounce may still be pending). Legality is `rename`'s
+   * rejection, never this answer's.
+   */
+  prepareRename(
+    uri: string,
+    line: number,
+    character: number,
+    src: string
+  ): Promise<RenameTarget | null>;
+
+  /**
+   * rename at an LSP position over the document's CURRENT text: the
+   * walk's own edit rows beside the declaration's existing spelling, or
+   * a rejection. The host maps the rows into ONE `WorkspaceEdit` with
+   * its own new name as every edit's `newText` — nothing in the crate
+   * writes.
+   */
+  rename(
+    uri: string,
+    line: number,
+    character: number,
+    newName: string,
+    src: string
+  ): Promise<RenameAnswer>;
 
   /** quick fixes at an LSP position — `[]` when nothing to offer */
   codeActions(uri: string, line: number, character: number): Promise<LspCodeAction[]>;
