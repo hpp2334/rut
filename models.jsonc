@@ -8,7 +8,7 @@
     "balance": "zai-coding-plan/glm-5.3-flash"
   },
   "oc": {
-    "main": "opencode-go/glm-5.3",
+    "main": "opencode-go/deepseek-v4.1-flash",
     "balance": "opencode-go/deepseek-v4.1-flash"
   }
 }
