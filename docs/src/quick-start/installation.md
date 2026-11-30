@@ -38,9 +38,8 @@ Name the engine crates as git dependencies:
 ```toml
 [dependencies]
 rut-driver = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
-rut-core   = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
-rut-ast    = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
 rut-vm     = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
+rut-ast    = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
 ```
 
 Grab the current commit and drop it into every `rev`:
@@ -50,10 +49,11 @@ git ls-remote https://github.com/hpp2334/rut.git HEAD
 ```
 
 Pin **all** the rut crates to the **same** rev — cargo then resolves
-them to a single checkout, one consistent engine. These four are the
-minimal embedder set: the run chain, the parser's `Mode`, and the VM
-itself — the compile verifies, the VM decodes. Add `rut-native` the
-same way when the program walks in from a directory — it is the
+them to a single checkout, one consistent engine. These three are the
+minimal embedder set for the smoke below: the run chain, the parser's
+`Mode`, and the VM itself — the compile verifies, the VM decodes (the
+driver pulls `rut-core` and the rest transitively). Add `rut-native`
+the same way when the program walks in from a directory — it is the
 filesystem/wire half
 ([embedding and native modules](../reference/embedding.md)).
 
@@ -205,8 +205,8 @@ cat > hello/rut.jsonc <<'EOF'
   "name": "hello",
   "deps": {
     // ink — the toolchain's logger package, served by jsDelivr at the
-    // std-v19 tag; the pin lives in rut.lock, one install below
-    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/ink.zip" }
+    // std-v22 tag; the pin lives in rut.lock, one install below
+    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v22/dist/std/ink.zip" }
   }
 }
 EOF
@@ -223,7 +223,7 @@ rut run hello
 ```
 
 ```text
-install: ink — downloading https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/ink.zip
+install: ink — downloading https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v22/dist/std/ink.zip
 install: ink — downloaded (2883 bytes)
 install: 1 url deps resolved — 1 downloaded, 0 cache hits (2883 bytes total)
 rut.lock written: 1 rows (1 added, 0 changed, 0 dropped)

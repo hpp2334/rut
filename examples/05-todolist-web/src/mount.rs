@@ -11,7 +11,7 @@
 //! walks a test probe the same way.
 //!
 //! THE MIRROR (the wasm lane): wasm has no filesystem, so
-//! [`mirror_pkgs`] offers the same closure by hand — one `Mounted` per
+//! [`mirror_pkgs`] offers the same closure by hand — one [`Pkg`] per
 //! package, the same mount properties the manifests state, everything
 //! `include_str!`/`include_bytes!` (the rut-wasm ink/ink_host
 //! precedent). Nothing here knows the app's SOURCE: the root's TREE
@@ -58,9 +58,9 @@ use std::collections::BTreeMap;
 /// The `web` pkg's surface, verbatim — the contract the bodies bind.
 pub const WEB_D_RUT: &str = include_str!("../web/src/web.d.rut");
 
-// the url-dep mounts, from the COMMITTED CDN artifacts — the std-v23
+// the url-dep mounts, from the COMMITTED CDN artifacts — the std-v22
 // SOURCE ZIPS the locks pin (the sha256 is law at the mount door).
-// THE OFFER LAW: the mirror mounts `Mounted::from_srczip` per
+// THE OFFER LAW: the mirror mounts `Bundle::parse_srczip` per
 // artifact — the in-memory twin of the walk's cache lane over the
 // SAME bytes, so both lanes compile the same mounted programs
 // (mount_lane's byte pin; the old bundle twin's pack-closure
@@ -74,7 +74,7 @@ pub const WEB_D_RUT: &str = include_str!("../web/src/web.d.rut");
 // lane's install below).
 // the PINNED envelope (`dist/std`) — the same bytes the offline
 // cache primes below, so the mirror's offers and the manifest lane's
-// walk ride ONE wire; the committed pins name the std-v23 bytes
+// walk ride ONE wire; the committed pins name the std-v22 bytes
 // (pack-std --check's mirror == envelope is the byte law).
 const POUCH_ZIP: &[u8] = include_bytes!("../../../dist/std/pouch.zip");
 const NMAPSET_ZIP: &[u8] = include_bytes!("../../../dist/std/nmapset.zip");
@@ -236,7 +236,8 @@ pub fn web_pkg() -> Result<Pkg, String> {
 /// and compiles it).
 pub fn mirror_pkgs() -> Result<Vec<Pkg>, String> {
     // every CDN row the manifest spells, mounted from the committed
-    // source zip — from_srczip over the SAME bytes the walk's cache
+    // source zip — `Bundle::parse_srczip` over the SAME bytes the
+    // walk's cache
     // lane serves, so the two offered closures are the same programs
     // (mount_lane's byte pin). The embedded nmap_host group rides
     // with its identity spec — the archive's own

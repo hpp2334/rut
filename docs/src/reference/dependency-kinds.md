@@ -75,16 +75,19 @@ bundle (the compiled wire):
   `deps.pouch: 'sha256' retired — pins live in rut.lock (run `rut
   install`)`. Pins live in the walk root's **`rut.lock`**
   ([`rut install`](cli.md) writes it), read fresh on every load.
-- **The layer split.** The *call site* owns HOW bytes arrive —
-  transport, caching, offline policy — by implementing the `DepRemote`
-  contract (`fetch(url)` — one required method returning a boxed future
-  of bytes — plus optional `lookup`/`write`; the standard
-  `rut_native::HttpRemote` is cache-first). The *walk* owns WHAT the
-  bytes are declared to be: the pin is **lock law** — the closure's
-  url rows are collected at the root, gated against `rut.lock` before
-  any fetch (an unpinned url is refused before the wire), and the
-  fetched bytes are verified against the lock's pin at the mount door
-  on **every** load — fresh fetch, cache hit, vendored map, test
+- **The layer split.** The *call site* owns HOW bytes arrive — through
+  the **depot seam** (`rut_driver::Depot`): `FileDepot::at(&mut fs,
+  &rut_home())` is the global dep store, `MemDepot` the closed world a
+  test or an offline host primes; the walk never downloads (the
+  install-first law — a store miss is the loud `rut install` recipe),
+  and the WIRE itself is install's own machinery
+  (`rut_native::HttpRemote` — cache-first), invisible to the driver.
+  The *walk* owns WHAT the bytes are declared to be: the pin is **lock
+  law** — the closure's url rows are collected at the root, gated
+  against `rut.lock` before the depot read (an unpinned url is refused
+  before the wire), and the depot's **vouching read**
+  (`entry(name, sha, url)`) checks the entry's metadata against the
+  lock's pin on **every** load — store hit, vendored map, test
   fixture. A check the call site performs would be a check the call
   site could skip; only the mount point holds both the pin and the
   bytes, so only the mount point can enforce it.
@@ -125,7 +128,8 @@ project's `rut.lock`** from this CDN — that is the recommended import
 for everything the toolchain ships. A `path` row is for **your own
 local packages**: a sibling directory in the same project (the modules
 tutorial's `greet` app mounting `../pkg` is the shape). The tag
-advances with format changes (`std-v19` today) and is never re-pointed
+advances with format changes (`std-v22` today) and is never
+re-pointed
 — a lock pin names the current cut's envelope, and an old tag's bytes
 are refused by this toolchain (re-pack, never load back).
 
@@ -337,7 +341,7 @@ through the bundle's scope ledger ([Module bundles](bundles.md)).
 // an app that wants json's whole surface
 {
   "deps": {
-    "json": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/json.zip" }
+    "json": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v22/dist/std/json.zip" }
   }
 }
 ```

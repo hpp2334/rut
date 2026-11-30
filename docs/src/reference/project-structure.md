@@ -48,8 +48,8 @@ the resolution laws, and where everything lives in the toolchain tree.
 
   "deps": {
     "greet": { "path": "../greet" },
-    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/pouch.zip" },
-    "ink":   { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/ink.zip" }
+    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v22/dist/std/pouch.zip" },
+    "ink":   { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v22/dist/std/ink.zip" }
   }
 }
 ```
@@ -229,7 +229,7 @@ rut/
 │   ├── rut-vm/           # heap, interpreter, verifier, driving loop
 │   ├── rut-vm-threaded/  # tail-call threaded dispatch (nightly `become`)
 │   ├── rut-driver/       # the run chain: Bundle, Session, Compiled; bundles, dep graph, decl
-│   ├── rut-native/       # the walk and the world: Source/FsSource, DepRemote/HttpRemote, pack
+│   ├── rut-native/       # the host half: Disk, MemDepot, HttpRemote, dir_pkgs, rut_home
 │   ├── rut-fmt/          # the formatter
 │   ├── rut-std/          # host bodies: log, math, nmap, http, async
 │   ├── rut-wasm/         # the wasm ABI (compile/run envelope)

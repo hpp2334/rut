@@ -34,7 +34,7 @@ use rut_vm::Trap;
 mod world;
 
 /// The manifest lane's walk: the project root through the DEPOT (the
-/// conventional embedder depot, `FileDepot::at(&fs, &rut_home())` —
+/// conventional embedder depot, `FileDepot::at(&mut fs, &rut_home())` —
 /// install-first: `rut install` in this directory fills it; a miss is
 /// the walk's loud install recipe, never a network call), then the
 /// embedder half every lane owns (rgh_host's rows, offered beside the

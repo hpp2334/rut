@@ -86,7 +86,7 @@ pub fn expected() -> rut_vm::interp::ExpectedHostFns {
 /// fails for a cold store. (`rut install` in the example dir warms
 /// it — the depot's vouching read answers: the meta.json vouches the
 /// pin.) The conventional embedder depot is
-/// `FileDepot::at(&fs, &rut_home())` — the ENDGAME shape.
+/// `FileDepot::at(&mut fs, &rut_home())` — the ENDGAME shape.
 pub fn store_warm() -> bool {
     let lock_text =
         std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("rut.lock"))

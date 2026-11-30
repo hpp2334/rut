@@ -14,10 +14,12 @@
   // rut.lock — the pin is law at the mount door on every load). pouch is a
   // GENERIC owner, and the source zip IS the delivery — the plugin's
   // consumer-spelled `Vec<..>` shapes compile from the zip's ridden
-  // source at the link. The loader is
-  // the Loader door with the project-local remote (src/lib.rs); the pack
-  // lane takes the same remote (src/main.rs). The TESTS prime an offline
-  // remote from the committed artifacts (dist/std plays the wire), so the
+  // source at the link. Every lane here rides the driver's packer
+  // over the two seams: the url rows are served by this demo's OWN
+  // hermetic scratch depot — a `FileDepot` under <tmp>, primed from
+  // the committed artifacts (src/lib.rs mounts it, src/main.rs packs
+  // over the same depot). The priming is `put` — the stand-in for the
+  // GET — so the
   // gates never touch the network — and the pack's
   // rode-along law carries the pouch group inside the plugin's own
   // bundle, so the packed form stays closed.

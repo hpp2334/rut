@@ -161,8 +161,8 @@ fn binary_round_trips_the_whole_surface() {
     // consumer reads back what the graph linked. (The unit surface
     // section's own row-level wire law is pinned in rut-core —
     // `binary.rs`'s `surface_round_trips_row_for_row`; the graph's
-    // unit surfaces are internal staging and the linked record's
-    // `.surface` is empty by design.)
+    // unit surfaces are internal staging, and the linked record's
+    // `.surface` carries the merge — populated at link.)
     let out = world(
         "app",
         "use geo::{Point, origin};\n\

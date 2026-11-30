@@ -260,13 +260,15 @@ a `.rutbundle` url dep runs the bundle mount below. Both are
 **closed**: the walk never follows a dep's own url rows, and the lock
 keeps direct rows only.
 
-The compiled lane, in detail: the embedder's
-remote produces the bytes (`DepRemote` — the standard
-`rut_native::HttpRemote` is cache-first), then the loader runs the same container/layout/name checks and —
-before all of them — the **pin law**: the url must have a lock row
-(an unpinned url refuses, naming `rut install`), and the bytes must
-hash to the lock row's `sha256`, on every load, or the load refuses
-naming the dep, the url, and both hashes. The url dep mounts as a
+The compiled lane, in detail: the walk never fetches — the
+pinned entry rides the depot seam (`Depot::entry(name, sha, url)`;
+`rut install` fills it), and the depot's **vouching read** is the pin
+law: the url must have a lock row, and the entry's metadata must
+vouch that pin, on every load, or the mount records a miss — a
+bin-mode pack refuses naming the dep, the url, and the fix (run
+`rut install`), a source pack carries the row on
+`Packed::missing`. The mounted bytes then run the same
+container/layout/name checks. The url dep mounts as a
 **leaf**: its bundle brings the whole closure (every declared dep
 satisfied by an in-archive group — the closure law is unchanged, and a
 url row inside a packed bundle is inert metadata; loading a bundle

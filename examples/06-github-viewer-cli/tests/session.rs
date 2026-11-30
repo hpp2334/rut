@@ -105,8 +105,9 @@ impl Sinks {
 // -------------------------------------------------------------- boot ---
 
 /// The brain pkg with its REAL manifest: `rut.jsonc` parsed once — the
-/// single source of truth the walk lane (`load_path_session_with`)
-/// reads. The hand lane never re-resolves the rows (the url row rides
+/// single source of truth the walk lane (`world::load_project`, the
+/// packer over the depot) reads. The hand lane never re-resolves the
+/// rows (the url row rides
 /// as data), but the declaration law's subject is complete: the
 /// brain's `use` heads — pouch, json, futures, http, rgh_host — are
 /// exactly the manifest's declared rows, so the same text declares for

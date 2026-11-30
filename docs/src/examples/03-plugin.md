@@ -193,7 +193,8 @@ pub host fn subscribe(bus: opaque, topic: str, handler: str);
 pub host fn emit(bus: opaque, topic: str, payload: str);
 ```
 
-`main.rs` packs the same directory with `rut_native::pack_dir_opts_with`
+`main.rs` packs the same directory with
+`rut_driver::Packer::builder(&fs, &depot).mode(rut_driver::PackMode::Bin)`
 — a
 **compiled** bundle: the plugin rides as a `.rutc` binary, its host
 pkg `server` as a source group — writes `plugin.rutbundle` to temp, and

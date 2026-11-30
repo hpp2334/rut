@@ -39,6 +39,12 @@ compose intent-level verbs — publish is `rut pack`
 `Session::builder().bundle(..).entrypoint(..).compile()`
 ([Embedding and native modules](embedding.md)).
 
+**Compilation is use-driven.** The graph compiles the root and its
+transitive `use`s — a package mounted into the world but never named
+by a `use` compiles nothing. The staged lane reads the same law the
+other way: a compiled group the consumer's closure never uses cannot
+ride — the pack refuses it ([Module bundles](bundles.md)).
+
 ## The reference, and the equivalence contract
 
 Two statements are the mode's contract:

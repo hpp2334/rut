@@ -159,9 +159,10 @@ impl EntryMeta {
         self.format_version
     }
 
-    /// The impl-side constructor with the sha AS GIVEN — the priming
-    /// door (the closed-world depot's fixtures prime the lock's own
-    /// spelling; [`EntryMeta::of`] derives). The vouching reads
+    /// The impl-side constructor with the sha AS GIVEN — the
+    /// fixtures' priming constructor (the closed-world depot's
+    /// fixtures prime the lock's own spelling; [`EntryMeta::of`]
+    /// derives). The vouching reads
     /// compare THIS field, so a primed row vouches exactly what its
     /// key names.
     pub fn with_sha(name: &str, sha: &str, url: &str) -> EntryMeta {

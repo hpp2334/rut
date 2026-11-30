@@ -12,7 +12,7 @@ use std::path::Path;
 /// The embedder's ENTIRE load half — the packer's one door: pack the
 /// directory over the two seams and parse the bytes back. The project
 /// is this directory; the deps ride the DEPOT — the conventional
-/// embedder depot, `FileDepot::at(&fs, &rut_home())` (install-first:
+/// embedder depot, `FileDepot::at(&mut fs, &rut_home())` (install-first:
 /// `rut install` fills it; a miss is the loud install recipe, never a
 /// network call).
 fn load(base: &Path) -> Result<rut_driver::Bundle, rut_driver::RunError> {

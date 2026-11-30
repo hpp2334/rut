@@ -75,7 +75,7 @@ fn load_dir() -> Plugin {
 /// Prime the plugin's HERMETIC SCRATCH depot (`<tmp>/rut-03-plugin-cache`,
 /// the depot `Plugin::load` names — [`plugin::cache_root`]) from the
 /// committed dist/std artifacts — the same doctrine `pack_seeded`
-/// applies to the pack lane's interim flat cache: the pin's bytes are
+/// applies to the pack lane's scratch depot: the pin's bytes are
 /// the committed bytes, so the gate is hermetic by construction (the
 /// CDN is only the human lane). ONCE per process: the tests run on
 /// parallel threads; the depot's own publish is atomic (tmp sibling →

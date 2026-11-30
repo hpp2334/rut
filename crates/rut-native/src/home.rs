@@ -2,7 +2,7 @@
 //! `rut-driver` never reads env (its purity law: no fs, no net, no
 //! walk, no `std::path`, no env — this crate is its counterpart), so
 //! the conventional embedder depot's home
-//! (`FileDepot::at(&fs, &rut_home())`) derives here and nowhere else.
+//! (`FileDepot::at(&mut fs, &rut_home())`) derives here and nowhere else.
 
 /// `$RUT_HOME` — the global rut home directory: the env override,
 /// else `~/.rut` (`$HOME`; no `HOME` at all, the degenerate `.rut`

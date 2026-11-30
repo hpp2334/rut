@@ -6,7 +6,7 @@
 //! (through the depot), never a side effect of a fetch. There is no
 //! bytes seam and no default home: the closed world is a primed
 //! [`MemDepot`](crate::MemDepot), and the conventional embedder depot
-//! is `FileDepot::at(&fs, &rut_native::rut_home())`. The `http`
+//! is `FileDepot::at(&mut fs, &rut_native::rut_home())`. The `http`
 //! feature (default on) arms the wire; without it the door errors
 //! loudly.
 

@@ -88,7 +88,7 @@ source text by design; a partially translated book is a valid book.
 | editing truth | 编辑的真相 | the declaration entry → 即声明条目 |
 | surface validation at compile | 编译期表面校验 | the consumer compile reads the object's surface (the rustc-reads-metadata precedent) → 消费者编译读取目标文件的表面（rustc 读元数据的前例） |
 | load + relocate | 加载 + 重定基 | ids rebase onto the loader's numbering → id 重定基到加载者的编号 |
-| compilation session | 编译会话 | impl detail — `RutRun` stays code; never user-facing → 实现细节，绝不出现在用户侧 |
+| compilation session | 编译会话 | impl detail — `Session` stays code; never user-facing → 实现细节，绝不出现在用户侧 |
 | pre-instantiated bodies | 预实例化代码体 | ≈ COMDAT-folded duplicates → ≈ COMDAT 折重的副本 |
 | auto-linked core / prelude | 自动链接的 core / prelude | like Go's runtime → 类似 Go 的运行时 |
 | host bindings | 宿主绑定 | host pkg / rows（FFI）→ 宿主包及其行 |
@@ -174,7 +174,7 @@ context; after that, use the zh-CN rendering alone.
    English in parentheses to titles.
 | seeded fetcher | 预置取回器 | RETIRED — the seed shape is gone; the remote policy is named explicitly now（远程策略） |
 | builder | 构建器 | `HostPkg` builder → `HostPkg` 构建器（`HostPkg` stays code）；`Vm::builder()` stays code |
-| installer lane | 安装者车道 | 对照 the raw lane → 原生车道；宿主函数体经 `hosts.install_host_pkg(&ctx, pkg)` 安装（上下文来自 `rut_driver::host_pkg_ctx(pkgs)`；复用提供走 `RutRun::pkg(Offer::Host(..))`） |
+| installer lane | 安装者车道 | 对照 the raw lane → 原生车道；宿主函数体经 `hosts.install_host_pkg(&ctx, pkg)` 安装（上下文来自 `program.host_pkg_ctx()`；复用提供走 `Session::builder().host(..)`） |
 | rows snapshot | 行快照 | RETIRED as `mount snapshot` — the snapshot now reads off the offered pkgs（`rut_driver::host_pkg_ctx(pkgs)` stays code） |
 | first-mount-wins | 先挂载者胜 | |
 | inert merge | 惰性合并 | inert extras → 惰性额外物 |
@@ -199,7 +199,7 @@ context; after that, use the zh-CN rendering alone.
 | repealed | 已废除 | a retired manifest key refuses loudly → 被废除的键会大声拒绝并给出修复方法 |
 | module rows | 模块行 | the `rut.mods` additive envelope section（path-keyed source rows） |
 | riding source | 承载源码 | generic-source riding：the source that serves consumer-spelled shapes |
-| run chain | 运行链 | `RutRun::new()..compile()` 的组合 —— `Pkg` → `RutRun` → `Compiled` → `Vm` 一值贯通 |
+| run chain | 运行链 | `Session::builder()..compile()` 的组合 —— `Bundle` → `Session` → `Compiled` → `Vm` 一值贯通 |
 | auto-ride / auto-offer | 自动承载 / 自动 offer | core 在 `.compile()` 中自动承载（riding → 承载）；除非已 offer 了名为 `core` 的包 |
 | yield | 产出 | a walk's yield → 遍历的产出（`Walk { pkgs, root }`） |
 | world | 世界 | the walk's world → 遍历的世界；close the world → 收束世界；the consumer's world → 消费者的世界 |

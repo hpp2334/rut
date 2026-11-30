@@ -4,11 +4,9 @@
 //! the OFFER lane the hosts and tests ride — the walked pkgs for
 //! someone else's program (a mount-only yield: source and host bodies,
 //! no compile, no emission — exactly the shape a hand-mounted world
-//! composes against). It rides the driver's interim walk doors
-//! (`read_lock` / `World::new` / `walk_dir` / `into_loaded`), which
-//! stay `pub` until THIS lane's riders (the fixture/tree sites across
-//! the workspace tests) switch to the Packer — the same seal that
-//! closes over the editor hosts' manifest lanes (their Packer switch).
+//! composes against). [`dir_pkgs`] rides that Packer — the
+//! Source-mode pack stages the closure without compiling, and
+//! [`rut_driver::Bundle::parse_srczip`] answers the program value.
 
 use std::path::PathBuf;
 

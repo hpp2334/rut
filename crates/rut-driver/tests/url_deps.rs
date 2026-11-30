@@ -40,7 +40,7 @@ fn write(dir: &Path, rel: &str, text: &str) {
 
 /// A scratch DEPOT home for the test's lifetime — the store doors
 /// never touch the real `~/.rut`. The home is an EXPLICIT
-/// constructor argument now (`FileDepot::at(&fs, &home)`): no env
+/// constructor argument now (`FileDepot::at(&mut fs, &home)`): no env
 /// mutation anywhere.
 struct Home(rut_testkit::Scratch);
 impl Home {

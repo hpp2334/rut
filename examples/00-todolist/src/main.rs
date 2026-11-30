@@ -10,7 +10,7 @@ use std::path::Path;
 
 /// The embedder's ENTIRE load half — the pack+parse door over the two
 /// seams. The project is this directory; the deps ride the DEPOT — the
-/// conventional embedder depot, `FileDepot::at(&fs, &rut_home())`
+/// conventional embedder depot, `FileDepot::at(&mut fs, &rut_home())`
 /// (install-first: `rut install` in this directory fills it; a miss is
 /// the walk's loud install recipe, never a network call). The packed
 /// archive parses back as the program value; the compile happens at

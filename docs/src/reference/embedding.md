@@ -335,7 +335,7 @@ contain those names.
 | `RunError` | why a run refused to compose or compile — shape (bad name, missing entrypoint) or closure (a `use` nothing offered resolves); the message IS the diagnostic |
 | `bundle::{parse_manifest, parse_bundle, write_bundle, read_entry, ..}` | the container codec, the `rut.jsonc` grammar, the entry helpers — pure, in-memory |
 | `pack::{PackMode, Packed, Packer, PackerBuilder, PackError}` | the directory's one door: `Packer::builder(&fs, &depot)` takes the two seams, `.mode(..)`/`.strip(..)` ride the builder, `pack(dir)` answers `Packed` (the bytes) |
-| `sha256_hex(bytes)` | pin arithmetic (pure) |
+| `EntryMeta::of(name, url, artifact)` / `EntryMeta::sha256_of(bytes)` | the depot entry's record — the ONE hashing door (the pin arithmetic lives behind it) / the bare-hex read for a pin that names no entry yet |
 
 `mode` is `Mode::Impl` for `.rut` and `Mode::Decl` for `.d.rut`
 ([host fns and declaration files](host-fns.md)).

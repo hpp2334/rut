@@ -2,15 +2,16 @@
  * The deps panel — the playground's face on the dep lane (phase 5):
  * the project's deps with their live status (the CDN boot fetching,
  * the walk's mounted/refused verdicts), the custom-dep add (a zip url
- * fetched, hashed, installed into the virtual store, declared in the
- * manifest + lock, and re-walked), and the walk's hint lane (the
- * env's `notify` messages — the same rows the extension surfaces).
+ * fetched, hashed, primed into the wasm face's store (`primeDeps`),
+ * declared in the manifest + lock, and re-walked), and the walk's
+ * hint lane (the env's `notify` messages — the same rows the
+ * extension surfaces).
  */
 
 /** one dep row's live status */
 export type DepStatus =
   | "fetching" // the CDN boot fetch is in flight
-  | "installed" // the zip landed in the virtual store (pre-walk)
+  | "installed" // the zip landed in the wasm face's store (pre-walk)
   | "mounted" // the walk's world carries it (no missing row)
   | "refused" // the walk refused it (absent, unpinned, or unverifiable)
   | "failed"; // the boot fetch/hash itself failed

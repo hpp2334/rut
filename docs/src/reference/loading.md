@@ -46,7 +46,7 @@ Everything the host needs is the chain plus a handful of `Vm` methods
 
 | call | purpose |
 |---|---|
-| `rut_driver::Packer::builder(&fs, &depot)..pack(dir)` / `rut_native::dir_pkgs(dir)` | the walk: a directory's whole closure packed over the two seams, the program value parsed back |
+| `rut_driver::Packer::builder(&fs, &depot)..build()..pack(dir)` / `rut_native::dir_pkgs(dir)` | the walk: a directory's whole closure packed over the two seams, the program value parsed back |
 | `rut_driver::Bundle::parse(&bytes)` / `Bundle::parse_srczip(&bytes)` | decode a packed `.rutbundle` / stage a packed source zip — both into a reusable program handle |
 | `HostRegistry::register(name, f)` | bind a host-fn body on the raw lane; signatures derived from the Rust shape |
 | `pkg_fn!` / `pkg_async_fn!` | the `HostPkg` builder's sugar — one spelling → one row / the five-row async family ([embedding and native modules](embedding.md)) |

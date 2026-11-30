@@ -55,7 +55,7 @@ pub(crate) fn refuse_host_archive(archive: &rut_driver::Bundle, path: &str) {
         eprintln!(
             "run: {path} is a host bundle — it carries a declaration surface, \
              nothing to run; bind its rows from the embedder \
-             (`pkg(Offer::Host(..))` over the mounted rows)"
+             (`Session::builder().host(..)` — the binding lane)"
         );
         std::process::exit(2);
     }
