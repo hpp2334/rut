@@ -46,11 +46,11 @@ fn load() -> rut_driver::Bundle {
     let fs = rut_native::Disk::new();
     let key = base.to_string_lossy().into_owned();
     let packed = rut_driver::Packer::builder(&fs, &depot)
-        .mode(rut_driver::PackMode::Source)
+        .mode(rut_driver::PackMode::Bin)
         .build()
         .pack(&key)
         .expect("pack the module dir");
-    rut_driver::Bundle::parse_srczip(packed.bytes()).expect("load the module dir")
+    rut_driver::Bundle::parse(packed.bytes()).expect("load the module dir")
 }
 
 fn vm() -> (rut_vm::interp::Vm, OpaqueRef) {

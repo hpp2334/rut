@@ -749,6 +749,115 @@ impl TypeTable {
             .map(|i| self.id_for(i as u32))
     }
 
+    /// The first REGISTERED row named `name` whose kind resolves —
+    /// through THIS table — to the same structure `kind` spells. The
+    /// structural-dedup door the materializer's mint-and-dedup rides
+    /// (the lanes that rebuild rows by generated name): a name hit is
+    /// trusted only when the row it points at RESOLVES to what the
+    /// caller is building.
+    ///
+    /// Why the resolve check: a decoded compiled unit carries rows whose
+    /// inner ids spell OTHER units' scopes (a pack-time served body
+    /// names its requester's rows), and this table never registered
+    /// those blocks — such an id densifies into the boot prefix and
+    /// reads as an arbitrary unrelated row. The row's NAME is still the
+    /// graph-level truth (`?Todo`), its locally resolvable structure is
+    /// not — a name-only dedup would graft the dead structure onto the
+    /// minted body (the baked repr bytes then spell the misread row).
+    /// Those rows heal at the link merge; until then no pre-link reader
+    /// may resolve them. A dead id fails the resolve check (out of
+    /// bounds reads as unequal), so the scan skips the liar and a fresh,
+    /// faithful, locally resolvable row mints instead — the link merge
+    /// unifies duplicates the same way it already unifies every mirror.
+    pub fn resolved_row_of_name(&self, name: IdentId, kind: &TyKind) -> Option<TypeId> {
+        let own_base = self
+            .scope_base
+            .get(self.scope as usize)
+            .copied()
+            .unwrap_or(self.boot_len);
+        for (i, t) in self.types.iter().enumerate() {
+            if t.name != name || !self.dense_is_registered(i as u32) {
+                continue;
+            }
+            if !self.kinds_resolved_eq(&t.kind, kind, 0) {
+                continue;
+            }
+            // the hit's id spelling mirrors `intern`'s dedup return: a
+            // row at or above the own block under own attribution
+            // re-spells into the own scope
+            return Some(if self.own_attribution && i as u32 >= own_base {
+                pack(self.scope, i as u32 - own_base)
+            } else {
+                self.id_for(i as u32)
+            });
+        }
+        None
+    }
+
+    /// True when two ids resolve, through THIS table, to the same row
+    /// structure. `a == b` short-circuits; every other pair compares
+    /// name + recursively resolved kinds, so two spellings of one shape
+    /// through different (but equally resolving) leaf copies unify and a
+    /// misresolving spelling does not. A depth cap answers false on a
+    /// (never legitimate) cyclic row.
+    fn ids_resolved_eq(&self, a: TypeId, b: TypeId, depth: u32) -> bool {
+        if a == b {
+            return true;
+        }
+        if depth > 32 {
+            return false;
+        }
+        let (ra, rb) = match (
+            self.types.get(self.dense(a) as usize),
+            self.types.get(self.dense(b) as usize),
+        ) {
+            (Some(x), Some(y)) => (x, y),
+            // an id that densifies out of the table (or into nothing):
+            // nothing to resolve — not equal
+            _ => return false,
+        };
+        if ra.name != rb.name {
+            return false;
+        }
+        self.kinds_resolved_eq(&ra.kind, &rb.kind, depth)
+    }
+
+    /// Kind equality with every type-id leaf resolved through this
+    /// table ([`Self::ids_resolved_eq`]'s body).
+    fn kinds_resolved_eq(&self, ka: &TyKind, kb: &TyKind, depth: u32) -> bool {
+        let elem = |x: &TypeId, y: &TypeId| self.ids_resolved_eq(*x, *y, depth + 1);
+        match (ka, kb) {
+            (TyKind::Opt { elem: x }, TyKind::Opt { elem: y })
+            | (TyKind::Array { elem: x }, TyKind::Array { elem: y })
+            | (TyKind::Weak { elem: x }, TyKind::Weak { elem: y })
+            | (TyKind::Future { elem: x }, TyKind::Future { elem: y }) => elem(x, y),
+            (TyKind::Data { fields: x }, TyKind::Data { fields: y }) => {
+                x.len() == y.len()
+                    && x.iter().zip(y.iter()).all(|(fx, fy)| {
+                        fx.name == fy.name
+                            && fx.vis == fy.vis
+                            && self.ids_resolved_eq(fx.ty, fy.ty, depth + 1)
+                    })
+            }
+            (
+                TyKind::Fn {
+                    params: px,
+                    ret: rx,
+                },
+                TyKind::Fn {
+                    params: py,
+                    ret: ry,
+                },
+            ) => {
+                px.len() == py.len()
+                    && px.iter().zip(py.iter()).all(|(a, b)| elem(a, b))
+                    && elem(rx, ry)
+            }
+            // leaf shapes carry no resolvable ids: direct equality
+            _ => ka == kb,
+        }
+    }
+
     /// The descriptor at `id`.
     #[inline]
     pub fn type_at(&self, id: TypeId) -> &RutType {

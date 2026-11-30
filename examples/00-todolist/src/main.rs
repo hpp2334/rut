@@ -8,32 +8,26 @@
 
 use std::path::Path;
 
-/// The embedder's ENTIRE load half — the walk door over the two seams.
-/// The project is this directory; the deps ride the DEPOT — the
+/// The embedder's ENTIRE load half — the pack+parse door over the two
+/// seams. The project is this directory; the deps ride the DEPOT — the
 /// conventional embedder depot, `FileDepot::at(&fs, &rut_home())`
 /// (install-first: `rut install` in this directory fills it; a miss is
-/// the walk's loud install recipe, never a network call).
-///
-/// NOTE (the packer switch): this lane keeps the mount-only walk ON
-/// PURPOSE. The Packer spelling (`Packer::pack` → `Bundle::parse` →
-/// `Session::builder()..compile()`) compiles this app clean but its
-/// packed archive FAILS the embedder's own verify
-/// (`arrnew repr does not match the element type` in the app's
-/// `with_capacity` instantiation) — proven byte-identical at the
-/// pre-Packer HEAD, a bundle-flow bug, not this lane's. The sibling
-/// examples (01/02/03/06) already ride the Packer; this one switches
-/// with the fix.
+/// the walk's loud install recipe, never a network call). The packed
+/// archive parses back as the program value; the compile happens at
+/// `.compile()`, and what the source lane computes the packed lane
+/// runs (the record-shape gate lives at
+/// `crates/rut-driver/tests/packed_record_shapes.rs`).
 fn load(base: &Path) -> Result<rut_driver::Bundle, rut_driver::RunError> {
     let fs = rut_native::Disk::new();
     let key = base.to_string_lossy().into_owned();
     let mut depot_fs = rut_native::Disk::new();
     let depot = rut_driver::FileDepot::at(&mut depot_fs, &rut_native::rut_home());
     let packed = rut_driver::Packer::builder(&fs, &depot)
-        .mode(rut_driver::PackMode::Source)
+        .mode(rut_driver::PackMode::Bin)
         .build()
         .pack(&key)
         .map_err(|e| rut_driver::RunError::law(e.to_string()))?;
-    rut_driver::Bundle::parse_srczip(packed.bytes())
+    rut_driver::Bundle::parse(packed.bytes())
 }
 
 fn main() {

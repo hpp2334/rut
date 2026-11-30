@@ -123,8 +123,19 @@ impl<'a> Substitution<'a> {
     /// `(name, kind)` dedup: their names are positional, not
     /// structural — the template's placeholder-world cell and the
     /// concrete cell are two different rows sharing one name.
+    ///
+    /// "The name fully determines the row" holds at the graph level;
+    /// locally the owner's table may carry a same-named row that
+    /// MISRESOLVES — a decoded served body's row whose inner ids spell
+    /// a scope this table never registered (dead until the link merge
+    /// heals it). The dedup is therefore structure-checked
+    /// ([`TypeTable::resolved_row_of_name`]): a hit must RESOLVE to the
+    /// shape being built, else the scan passes it and a fresh, locally
+    /// faithful row mints — the baked repr bytes then spell what this
+    /// table actually resolves, and the link merge unifies duplicates
+    /// the way it already unifies every mirror.
     fn intern_structural(&mut self, ty: RutType) -> TypeId {
-        if let Some(id) = self.tt.dense_id_of_name(ty.name) {
+        if let Some(id) = self.tt.resolved_row_of_name(ty.name, &ty.kind) {
             return id;
         }
         self.tt.intern(ty)
