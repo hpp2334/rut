@@ -14,8 +14,10 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // the real global rut home — `$RUT_HOME`, else `~/.rut` (the same
-// derivation rut-driver spells natively). Read per call, so a host
-// (or test) that swaps the env is answered with the world it now sees.
+// derivation `rut-native` spells natively — `rut_native::rut_home`,
+// the env law's one home, crates/rut-native/src/home.rs). Read per
+// call, so a host (or test) that swaps the env is answered with the
+// world it now sees.
 function rutHome(): string {
     return process.env.RUT_HOME ?? path.join(os.homedir(), '.rut');
 }

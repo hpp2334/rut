@@ -280,11 +280,15 @@ rode a transitive head now refuse with D5 and the fix row — add the
 head to the consumer's own manifest.
 
 Embedders and hand-mounted worlds are lawed by the same declaration
-table, carried structurally on the `Mounted` — `parse_manifest` for an
-embedded jsonc, `Manifest::lib(name, &[heads])` for an ad-hoc surface
-([embedding](embedding.md)). The wasm playground stamps the same
-shape, defaulting the program's declaration host-side to the offered
-lib names.
+table — no separate embedder switch exists. The table rides what every
+mount answers: the pkg's own parsed manifest (the structural form every
+producer stamps — a `rut.jsonc` the dep walk read, a bundle group's
+in-archive manifest, a builder's hand stamp) declares the heads, and
+the pkg's walked file modules carry the leaves. The doors:
+`parse_manifest` for an embedded jsonc, `Manifest::lib(name, &[heads])`
+for an ad-hoc surface ([embedding](embedding.md)). The wasm playground
+stamps the same shape, defaulting the program's declaration host-side
+to the offered lib names.
 
 ## Coexistence
 

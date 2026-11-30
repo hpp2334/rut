@@ -28751,18 +28751,22 @@ msgstr ""
 
 #: src/reference/dependency-kinds.md:282
 msgid ""
-"Embedders and hand-mounted worlds are lawed by the same declaration table, "
-"carried structurally on the `Mounted` — `parse_manifest` for an embedded "
+"Embedders and hand-mounted worlds are lawed by the same declaration table — "
+"no separate embedder switch exists. The table rides what every mount "
+"answers: the pkg's own parsed manifest (the structural form every producer "
+"stamps — a `rut.jsonc` the dep walk read, a bundle group's in-archive "
+"manifest, a builder's hand stamp) declares the heads, and the pkg's walked "
+"file modules carry the leaves. The doors: `parse_manifest` for an embedded "
 "jsonc, `Manifest::lib(name, &[heads])` for an ad-hoc surface "
 "([embedding](embedding.md)). The wasm playground stamps the same shape, "
 "defaulting the program's declaration host-side to the offered lib names."
 msgstr ""
 
-#: src/reference/dependency-kinds.md:289
+#: src/reference/dependency-kinds.md:293
 msgid "Coexistence"
 msgstr ""
 
-#: src/reference/dependency-kinds.md:291
+#: src/reference/dependency-kinds.md:295
 msgid ""
 "A dep group mounted from a bundle carries its **content identity** — "
 "`name@<16 hex>`, the first 16 hex chars of the sha256 over the group's own "
@@ -28777,23 +28781,23 @@ msgid ""
 "bundles](bundles.md))."
 msgstr ""
 
-#: src/reference/dependency-kinds.md:303
+#: src/reference/dependency-kinds.md:307
 msgid ""
 "A bare `use` head stays exact while one identity spells the name; under "
 "several, it refuses naming them all:"
 msgstr ""
 
-#: src/reference/dependency-kinds.md:310
+#: src/reference/dependency-kinds.md:314
 msgid ""
 "— mount one of them under its bare name (your own `deps` row) or bind "
 "through the bundle's scope ledger ([Module bundles](bundles.md))."
 msgstr ""
 
-#: src/reference/dependency-kinds.md:313
+#: src/reference/dependency-kinds.md:317
 msgid "Interplay"
 msgstr ""
 
-#: src/reference/dependency-kinds.md:315
+#: src/reference/dependency-kinds.md:319
 msgid ""
 "**Dev-deps are invisible to bundles-as-consumers.** A packed package carries "
 "its closure; a consumer packing _their_ app never pulls the package's dev "
@@ -28801,14 +28805,14 @@ msgid ""
 "into consumer worlds ([Module bundles](bundles.md))."
 msgstr ""
 
-#: src/reference/dependency-kinds.md:320
+#: src/reference/dependency-kinds.md:324
 msgid ""
 "**Structural satisfaction is unaffected**: a consumer's own types satisfy "
 "json's interfaces by having the members, whether the interface came from a "
 "path row or a packed bundle."
 msgstr ""
 
-#: src/reference/dependency-kinds.md:323
+#: src/reference/dependency-kinds.md:327
 msgid ""
 "**The LSP is advisory.** The language server embeds the toolchain packages' "
 "sources, never parses manifests, indexes every dep it can reach (any depth, "
@@ -28818,11 +28822,11 @@ msgid ""
 "law."
 msgstr ""
 
-#: src/reference/dependency-kinds.md:330
+#: src/reference/dependency-kinds.md:334
 msgid "Consuming a toolchain package"
 msgstr ""
 
-#: src/reference/dependency-kinds.md:332
+#: src/reference/dependency-kinds.md:336
 msgid ""
 "```jsonc\n"
 "// an app that wants json's whole surface\n"
@@ -28835,7 +28839,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/dependency-kinds.md:341
+#: src/reference/dependency-kinds.md:345
 msgid ""
 "One row is the whole story: the zip is closed, and json's own `deps` — "
 "`strbuild`, `pouch`, `nmapset` — ride inside it as embedded trees, so every "
