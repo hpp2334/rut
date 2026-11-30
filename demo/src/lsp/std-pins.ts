@@ -1,25 +1,23 @@
 /**
  * The playground's std pin table — the SAME pins `rut new` scaffolds
- * (the std-v22 re-cut's `crates/rut-cli/template/rut.lock`),
- * baked here because the browser never reads the repo: the shas are
- * the committed `dist/std/*.zip` bytes the lock vouches, and the urls
- * pin the LANDED COMMIT that carries them on jsDelivr's gh lane (an
- * immutable sha ref serves before `publish-std` cuts the tag —
- * stricter than the tag once it exists, and the bytes are identical).
+ * (`crates/rut-cli/template/rut.lock`), baked here because the browser
+ * never reads the repo: the shas are the committed `dist/std/*.zip` bytes
+ * the lock vouches, and the urls pin the PUBLISHED `std-v22` tag on
+ * jsDelivr's gh lane (publishing ADVANCES, never rewrites — an existing
+ * tag is refused — so the tag names committed bytes immutably; the sha
+ * values still verify every fetch, so a drifted CDN answers refuses the
+ * dep, never mounts quiet bytes).
  *
- * A std re-cut (the next `pack-std` + template re-pin) moves this
- * table with it: the shas here must stay the lock's, and the sha ref
- * must name a commit whose `dist/std/` mirror carries exactly those
- * bytes (the boot lane verifies — a drifted fetch refuses the dep,
- * never mounts quiet bytes).
+ * A std re-cut (`pack-std` → review → `publish-std`) moves this table
+ * with it: `PIN_TAG` and the shas here must stay the lock's.
  */
 
-/** the landed commit whose `dist/std/` mirror the fetches pin */
-export const PIN_SHA = "650f5b68b258dac5427eb79d069e02aead9e86b3";
+/** the published std tag whose source zips the fetches pin */
+export const PIN_TAG = "std-v22";
 
-/** the jsDelivr gh-lane url one std zip serves at (the sha-pinned ref) */
+/** the jsDelivr gh-lane url one std zip serves at (the published tag) */
 export function stdZipUrl(name: string): string {
-  return `https://cdn.jsdelivr.net/gh/hpp2334/rut@${PIN_SHA}/dist/std/${name}.zip`;
+  return `https://cdn.jsdelivr.net/gh/hpp2334/rut@${PIN_TAG}/dist/std/${name}.zip`;
 }
 
 /** one std row: the manifest/lock name, the pinned url, the zip's sha256 */
