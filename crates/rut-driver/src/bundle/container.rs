@@ -168,7 +168,7 @@ pub(crate) fn walk_decoded(
                 .name
                 .clone()
                 .ok_or_else(|| err("rut.jsonc has no `name`".into()))?;
-            let pkg = bundle_entry_pkg(entries, "", &manifest)
+            let pkg = bundle_entry_pkg(entries, "", &manifest, &mut |_| {})
                 .map_err(|e| crate::run::RunError::law(format!("{origin}: {e}")))?
                 .named(&root_spec);
             pkgs.insert(root_spec.clone(), pkg);
@@ -228,7 +228,10 @@ pub(crate) fn walk_decoded(
              directory"
         )));
     }
-    let mods = rows_mods(entries, "").map_err(err)?;
+    // the wire decode: no ledger rides it (a parsed archive cannot
+    // carry the pack-time ledger) — a declared-but-missing row mounts
+    // childless, the compile's loud half
+    let mods = rows_mods(entries, "", &mut |_| {}).map_err(err)?;
     pkgs.insert(
         root_spec.clone(),
         crate::session::Mounted {
@@ -319,7 +322,7 @@ pub(crate) fn walk_decoded(
                     spec: key.clone(),
                     body: crate::session::MountedBody::Compiled(program),
                     entry: dm.entry.clone(),
-                    mods: rows_mods(entries, &format!("{prefix}/")).map_err(err)?,
+                    mods: rows_mods(entries, &format!("{prefix}/"), &mut |_| {}).map_err(err)?,
                     manifest: dm.clone(),
                     // the first-mount edge: the archive root pulled its groups
                     mounted_by: Some(root_spec.clone()),
@@ -327,7 +330,7 @@ pub(crate) fn walk_decoded(
                 }
             }
             crate::bundle::GroupKind::Source => {
-                let p = bundle_entry_pkg(entries, &format!("{prefix}/"), &dm)
+                let p = bundle_entry_pkg(entries, &format!("{prefix}/"), &dm, &mut |_| {})
                     .map_err(|e| crate::run::RunError::law(format!("{origin}: {e}")))?;
                 // the first-mount edge: the archive root pulled its
                 // groups (the `named` door re-keys, the struct-update

@@ -12,19 +12,19 @@
 //!   wins on a repeated path). `visit` sees each outcome and answers
 //!   whether to keep walking — the editor's dep walk rides the same
 //!   core with its budget lanes.
-//! - `mount_mod_children` — the compile's strict door over the
+//! - `mount_mod_children` — the compile's recording door over the
 //!   core: parses the root and collects the [`ModSource`] rows, and
-//!   turns the first refusal into the loud error naming the declaring
-//!   file and the spellings it probed (the walk's FS lane, the archive
-//!   mount in `session::mount`, and the rows staging in `pack::staging`
-//!   mount through it). The flavor rides the caller: a lib body tree
-//!   speaks Impl and mounts `NAME/mod.rut`; a Decl surface tree (a
-//!   `type = "host"` pkg's `.d.rut` set) speaks Decl and mounts
-//!   `NAME/mod.d.rut`. Each child has TWO spellings: the directory
-//!   form (`NAME/<child file>`) first, else the single-file form
-//!   (`NAME.rut` beside the declaring file); both present is the loud
-//!   ambiguity. Missing under both, or a directory without its module
-//!   file, is a loud error naming the spellings.
+//!   turns a lookup miss into a recorded [`MidMiss`] row (the walk's
+//!   ledger carries it; the doors — the CLI's run/bin pack, the
+//!   editor — apply the policy; only a cycle stays the loud error).
+//!   The walk's FS lane, the archive mount in `session::mount`, and
+//!   the rows staging in `pack::staging` mount through it. The flavor
+//!   rides the caller: a lib body tree speaks Impl and mounts
+//!   `NAME/mod.rut`; a Decl surface tree (a `type = "host"` pkg's
+//!   `.d.rut` set) speaks Decl and mounts `NAME/mod.d.rut`. Each
+//!   child has TWO spellings: the directory form (`NAME/<child
+//!   file>`) first, else the single-file form (`NAME.rut` beside the
+//!   declaring file); both present is the recorded ambiguity row.
 //! - `collect_module_set` — the driver-side collection: every
 //!   mounted file parses to its own `ItemKind::Module` root (children
 //!   are NEVER spliced into the parent's AST) and its declarations are
@@ -44,7 +44,7 @@ mod collect;
 mod edges;
 mod rows;
 
-pub use edges::{child_dir, mount_edges, Child, ChildLookup, Edge, Refusal};
+pub use edges::{child_dir, mount_edges, Child, ChildLookup, Edge, MidMiss, Refusal};
 pub use rows::{parse_rows, ModSource};
 
 pub(crate) use collect::{collect_module_set, DeclKind, DeclRow};

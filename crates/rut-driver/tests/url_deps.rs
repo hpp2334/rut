@@ -655,15 +655,16 @@ fn a_gutted_depot_tree_refuses_loudly() {
 }
 
 #[test]
-fn a_gutted_mod_child_refuses_loudly() {
+fn a_gutted_mod_child_is_a_ledger_row_and_the_bin_door_refuses() {
     // one level deeper: the store entry's root and level-1 files ride,
     // but a declared mod grandchild's module file is GUTTED (the
     // `grid/` dir present, `grid/mod.rut` deleted). The depot vouches
     // (the meta is whole), the staged tree mounts, and the child
-    // lookup dies — the loud half the mount door shares with the
-    // compile. No fallback exists anymore (no unpack door, no temp
-    // tree); the walk is a pure depot reader and leaves the entry as
-    // found.
+    // lookup RECORDS the mid-edit row — the walk is a pure depot
+    // reader and leaves the entry as found; the DOORS apply the
+    // policy: the source lane carries the row (the dep mounts
+    // childless at the gutted grandchild), the bin door refuses
+    // naming the gutted child.
     let root = scratch("zipdeepgut");
     let util = root.join("util");
     write(&util, "rut.jsonc", &manifest("util", "mod.rut", ""));
@@ -724,10 +725,35 @@ fn a_gutted_mod_child_refuses_loudly() {
     write_lock(&app, &table);
     let mut depot_fs = rut_native::Disk::new();
     let depot = home.depot(&mut depot_fs);
-    let err = load(&app, &depot).unwrap_err().to_string();
+    let (program, missing) =
+        load_packed(&app, &depot).expect("the source lane carries the recorded row");
+    assert_eq!(missing.len(), 1, "one recorded miss: {missing:?}");
+    let rut_driver::MissWhy::MidEdit {
+        name,
+        declaring,
+        expected,
+    } = missing[0].why()
+    else {
+        panic!("the mid-edit arm: {:?}", missing[0].why());
+    };
+    assert_eq!(name, "grid");
+    assert_eq!(declaring, "layout/mod.rut");
+    assert_eq!(expected, "no `grid/mod.rut` beside it");
+    let util_pkg = program
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "util")
+        .expect("the dep mounts");
+    assert_eq!(
+        util_pkg.children().keys().collect::<Vec<_>>(),
+        vec!["layout"],
+        "the gutted grandchild mounts childless"
+    );
+    // THE BIN DOOR'S POLICY: the recorded row refuses the compiled wire
+    let err = pack_bin(&app, &depot).unwrap_err().to_string();
     assert!(
-        err.contains("layout/grid") || err.contains("grid"),
-        "the gutted grandchild dies at the child lookup: {err}"
+        err.contains("`mod grid;` in layout/mod.rut — no `grid/mod.rut` beside it"),
+        "{err}"
     );
     assert!(
         !app.join(".rut").exists(),

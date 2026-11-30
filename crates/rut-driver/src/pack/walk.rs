@@ -44,7 +44,7 @@ use crate::bundle::{
 };
 use crate::depot::{DepBody, Depot};
 use crate::fs::{join, normalize, Fs, FsError};
-use crate::mods::{child_dir, mount_mod_children, ChildLookup, ModSource};
+use crate::mods::{child_dir, mount_mod_children, ChildLookup, MidMiss, ModSource};
 use crate::program::{MissWhy, MissingDep};
 use crate::run::{RunError, Walk};
 use crate::session::{Mounted, MountedBody};
@@ -140,6 +140,26 @@ impl<'a> World<'a> {
             return;
         }
         self.missing.push(MissingDep::new(name, url, why));
+    }
+
+    /// Record one mid-edit child-mount miss (the mount door's
+    /// [`MidMiss`] row; deduped by declaring file + child name — the
+    /// same refused edge crossed twice records once).
+    pub(crate) fn record_mid_edit(&mut self, miss: MidMiss) {
+        let dup = self.missing.iter().any(|m| match m.why() {
+            MissWhy::MidEdit {
+                name, declaring, ..
+            } => name == &miss.name && declaring == &miss.declaring,
+            _ => false,
+        });
+        if dup {
+            return;
+        }
+        self.missing.push(MissingDep::mid_edit(
+            &miss.name,
+            &miss.declaring,
+            &miss.expected,
+        ));
     }
 
     /// Whether `url` was already recorded as missed — the staging
@@ -617,6 +637,7 @@ fn lib_pkg(
     root_text: String,
     root_file: &str,
     manifest: &Manifest,
+    miss: &mut dyn FnMut(MidMiss),
 ) -> Result<Mounted, LoadError> {
     let root_canon = normalize(root_file);
     let mut files = BTreeMap::new();
@@ -624,9 +645,15 @@ fn lib_pkg(
     let mut lookup = |parent: &str, name: &str| {
         dir_child_lookup(fs, dir, &mut files, &root_canon, parent, name, "mod.rut")
     };
-    let mods: BTreeMap<String, ModSource> =
-        mount_mod_children(&root_text, &root_canon, Mode::Impl, "mod.rut", &mut lookup)
-            .map_err(|e| LoadError::law(format!("{dir}: {e}")))?;
+    let mods: BTreeMap<String, ModSource> = mount_mod_children(
+        &root_text,
+        &root_canon,
+        Mode::Impl,
+        "mod.rut",
+        &mut lookup,
+        miss,
+    )
+    .map_err(|e| LoadError::law(format!("{dir}: {e}")))?;
     Ok(Mounted {
         body: MountedBody::Source {
             text: root_text,
@@ -668,7 +695,12 @@ fn lib_pkg(
 /// The consts are the SURFACE's own `pub let` rows (folded inside the
 /// lowering, bound bare at the pkg's root); the manifest carries no
 /// consts of its own — the retired `consts` table refuses at parse.
-fn load_entry_module(fs: &dyn Fs, dir: &str, manifest: &Manifest) -> Result<Mounted, LoadError> {
+fn load_entry_module(
+    fs: &dyn Fs,
+    dir: &str,
+    manifest: &Manifest,
+    miss: &mut dyn FnMut(MidMiss),
+) -> Result<Mounted, LoadError> {
     match manifest.pkg_type {
         PkgType::Host => {
             // the root surface: a spelled `entry.type` WINS, resolved
@@ -702,9 +734,15 @@ fn load_entry_module(fs: &dyn Fs, dir: &str, manifest: &Manifest) -> Result<Moun
             let mut lookup = |parent: &str, name: &str| {
                 dir_child_lookup(fs, dir, &mut files, &root_canon, parent, name, "mod.d.rut")
             };
-            let mods: BTreeMap<String, ModSource> =
-                mount_mod_children(&src_text, &root_canon, Mode::Decl, "mod.d.rut", &mut lookup)
-                    .map_err(|e| LoadError::law(format!("{dir}: {e}")))?;
+            let mods: BTreeMap<String, ModSource> = mount_mod_children(
+                &src_text,
+                &root_canon,
+                Mode::Decl,
+                "mod.d.rut",
+                &mut lookup,
+                miss,
+            )
+            .map_err(|e| LoadError::law(format!("{dir}: {e}")))?;
             let mut m =
                 crate::decl::lower_decl_module(&src_text, &mods, &key).map_err(LoadError::law)?;
             m.entry = manifest.entry.clone();
@@ -727,7 +765,7 @@ fn load_entry_module(fs: &dyn Fs, dir: &str, manifest: &Manifest) -> Result<Moun
             // spelled with no declared kind and no body names neither
             // host nor lib.
             match read_root_module(fs, dir)? {
-                Some((root, root_file)) => lib_pkg(fs, dir, root, &root_file, manifest),
+                Some((root, root_file)) => lib_pkg(fs, dir, root, &root_file, manifest, miss),
                 None => match surface_only {
                     Some(surface) if manifest.type_declared => Ok(Mounted {
                         body: MountedBody::Source {
@@ -777,7 +815,7 @@ fn walk_dir_inner(
     let root = manifest.name.clone().ok_or_else(|| {
         LoadError::law(format!("{}{MANIFEST_NAME} has no `name`", dir_key_dir(dir),))
     })?;
-    let root_module = load_entry_module(fs, dir, &manifest)?;
+    let root_module = load_entry_module(fs, dir, &manifest, &mut |m| world.record_mid_edit(m))?;
     world.register(&root, root_module)?;
     // the root's dir rides the world, so the pack lanes can answer for
     // the root's own files
@@ -981,7 +1019,7 @@ fn resolve_table(
                 actual: dm.name.as_deref().unwrap_or("<unnamed>").to_string(),
             });
         }
-        let mut dep_pkg = load_entry_module(fs, &dep_dir, &dm)?;
+        let mut dep_pkg = load_entry_module(fs, &dep_dir, &dm, &mut |m| world.record_mid_edit(m))?;
         // the first-mount edge: the declaring pkg's spec (diagnostic
         // data — the uses diagnostic's "pulled by" clause reads it)
         dep_pkg.mounted_by = Some(parent.to_string());
@@ -1029,7 +1067,8 @@ fn mount_zip_tree(
     // the staged tree rides the world — the pack lanes' `Unpacked`
     // group reads dispatch on it
     world.staged.insert(spec.to_string(), entries);
-    let mut root_module = load_entry_module(&fs, &root, &manifest)?;
+    let mut root_module =
+        load_entry_module(&fs, &root, &manifest, &mut |m| world.record_mid_edit(m))?;
     root_module.mounted_by = Some(parent.to_string());
     world.register(spec, root_module)?;
     world.locs.insert(spec.to_string(), Loc::Staged);
@@ -1169,7 +1208,9 @@ fn mount_bundle_bytes(
                     "dep `{spec}` points at {url} — the bundle names itself `{root_spec}`"
                 )));
             }
-            let mut pkg = bundle_entry_pkg_shim(&entries, "", &manifest, url)?;
+            let mut pkg = bundle_entry_pkg_shim(&entries, "", &manifest, url, &mut |m| {
+                world.record_mid_edit(m)
+            })?;
             // the first-mount edge: the declaring pkg's spec pulled this archive
             pkg.mounted_by = Some(parent.to_string());
             world.register(&root_spec, pkg)?;
@@ -1247,7 +1288,8 @@ fn mount_bundle_bytes(
             "{url}: `{root_spec}` owns an open generic surface but its binary serves none of it — no template bodies, no closed-union ledger rows — corrupt or doctored, re-pack the directory"
         )));
     }
-    let mods = rows_mods(&entries, "").map_err(|e| LoadError::law(format!("{url}: {e}")))?;
+    let mods = rows_mods(&entries, "", &mut |m| world.record_mid_edit(m))
+        .map_err(|e| LoadError::law(format!("{url}: {e}")))?;
     world.register(
         &root_spec,
         Mounted {
@@ -1341,8 +1383,10 @@ fn mount_bundle_bytes(
                 Mounted {
                     body: MountedBody::Compiled(program),
                     entry: dm.entry.clone(),
-                    mods: rows_mods(&entries, &format!("{prefix}/"))
-                        .map_err(|e| LoadError::law(format!("{url}: {e}")))?,
+                    mods: rows_mods(&entries, &format!("{prefix}/"), &mut |m| {
+                        world.record_mid_edit(m)
+                    })
+                    .map_err(|e| LoadError::law(format!("{url}: {e}")))?,
                     manifest: dm.clone(),
                     // the first-mount edge: the archive root pulled its groups
                     mounted_by: Some(root_spec.clone()),
@@ -1350,7 +1394,10 @@ fn mount_bundle_bytes(
                 }
             }
             crate::bundle::GroupKind::Source => {
-                let mut pkg = bundle_entry_pkg_shim(&entries, &format!("{prefix}/"), &dm, url)?;
+                let mut pkg =
+                    bundle_entry_pkg_shim(&entries, &format!("{prefix}/"), &dm, url, &mut |m| {
+                        world.record_mid_edit(m)
+                    })?;
                 // the first-mount edge: the archive root pulled its groups
                 pkg.mounted_by = Some(root_spec.clone());
                 pkg
@@ -1405,8 +1452,9 @@ fn bundle_entry_pkg_shim(
     prefix: &str,
     manifest: &Manifest,
     origin: &str,
+    miss: &mut dyn FnMut(MidMiss),
 ) -> Result<Mounted, LoadError> {
-    bundle_entry_pkg(entries, prefix, manifest)
+    bundle_entry_pkg(entries, prefix, manifest, miss)
         .map_err(|e| LoadError::law(format!("{origin}: {e}")))
 }
 

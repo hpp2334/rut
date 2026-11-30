@@ -27,9 +27,10 @@
 //! the staged `PkgSource::Unpacked` tree, enumerated closed — no
 //! recursion); a miss is RECORDED at the mount door and the walk
 //! continues (a partial but coherent program), and the doors apply
-//! policy: bin refuses on any non-empty ledger (the install-first
-//! text), the source lane carries the rows on [`Packed::missing`] —
-//! no fetch lane exists here.
+//! policy: bin refuses on any non-empty ledger (url rows speak the
+//! install-first text, a recorded child-mod miss its own refusal), the
+//! source lane carries the rows on [`Packed::missing`] — no fetch lane
+//! exists here.
 //! `.rutc` emission stays ONE path: archive-backed compiled modules
 //! were rebased onto the run's numbering by the walk, so they encode
 //! from `units` exactly like dir deps; only the group's FILE reads
@@ -111,12 +112,13 @@ impl Packed {
         self.symtab.as_deref()
     }
 
-    /// The walk's recorded url-dep misses — why a declared dep did not
-    /// mount. A source-mode pack continues past them (a partial but
-    /// coherent program: the unbound `use` fails at compile with the
-    /// NoModule diagnostic); a bin-mode pack refuses on any non-empty
-    /// ledger (the install-first text), so a compiled artifact always
-    /// answers empty here.
+    /// The walk's recorded misses — why a declared dep or child mod
+    /// did not mount. A source-mode pack continues past them (a
+    /// partial but coherent program: the unbound `use` fails at
+    /// compile with the NoModule diagnostic); a bin-mode pack refuses
+    /// on any non-empty ledger (url rows speak the install-first text,
+    /// a recorded child-mod miss its own refusal), so a compiled
+    /// artifact always answers empty here.
     pub fn missing(&self) -> &[MissingDep] {
         &self.missing
     }
@@ -187,9 +189,9 @@ impl<'a> Packer<'a> {
     /// Pack the directory at `dir`: the manifest gates, the closure
     /// walk, the dev tables, compile, emission. Url deps ride the
     /// depot lane — a miss is RECORDED and the walk continues (a
-    /// partial but coherent program); the doors apply policy: a
-    /// bin-mode pack refuses on any non-empty ledger (the
-    /// install-first text), the source-mode ledger rides
+    /// partial but coherent program), and so is a child mod the mount
+    /// door cannot resolve; the doors apply policy: a bin-mode pack
+    /// refuses on any non-empty ledger, the source-mode ledger rides
     /// [`Packed::missing`] (the editor's staging lane). The root's
     /// `rut.lock` pins are law at the mount door, read through the
     /// seam.

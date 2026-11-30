@@ -6,11 +6,13 @@
 //!   `pub mod` vs `mod` carried on the edge;
 //! - the single-file spelling: `mod imp;` mounts `imp.rut` beside the
 //!   declaring file (mixed trees mount both forms), both spellings
-//!   present is the loud ambiguity naming both, and a cycle through a
+//!   present is the recorded ambiguity row, and a cycle through a
 //!   file child is still the loud `cyclic mod` error;
-//! - the loud mounting laws: a missing child names both spellings and
-//!   a directory without its `mod.rut` says so (the symlinked cycle
-//!   alias included);
+//! - the mounting laws (the policy law): a lookup miss is a ledger
+//!   row — the source lane carries it, the bin door refuses on it
+//!   naming the child, the declaring file, and the expectation (a
+//!   directory without its `mod.rut` says so; the symlinked alias
+//!   included);
 //! - the collection: every mounted file's declarations gathered with
 //!   the mod path attached (the plumbing phase 3 gates on) — and a
 //!   mounted module nothing declares is named at compile;
@@ -206,7 +208,10 @@ fn a_mixed_tree_mounts_both_forms_at_every_level() {
 #[test]
 fn both_forms_are_the_loud_ambiguity() {
     // `layout/grid/mod.rut` AND `layout/grid.rut` — which mounts is
-    // undecidable; the error names both spellings
+    // undecidable; the mount RECORDS the miss, and the bin door
+    // refuses naming both spellings (the source lane's own tree gate
+    // refuses the unread files, so the row's rendering lives at the
+    // bin door)
     let root = world("ambiguous", false);
     let pkg = root.join("pkg");
     write(
@@ -214,7 +219,7 @@ fn both_forms_are_the_loud_ambiguity() {
         "src/layout/grid.rut",
         "pub fn cell() -> i32 { return 2; }\n",
     );
-    let err = common::load(&pkg, &empty()).unwrap_err().to_string();
+    let err = pack_bin(&pkg, &empty()).unwrap_err().to_string();
     assert!(
         err.contains("`mod grid;` in layout/mod.rut — both `grid/mod.rut` and `grid.rut` exist"),
         "{err}"
@@ -251,11 +256,39 @@ fn a_cycle_through_a_file_child_is_the_loud_cyclic_mod_error() {
 }
 
 #[test]
-fn missing_child_names_both_spellings() {
+fn a_missing_child_is_a_ledger_row_and_the_bin_door_refuses() {
+    // `layout/grid/` gone entirely: the mount records the mid-edit row
+    // (the source lane carries it; the tree mounts childless — the
+    // use-site miss is the compile's loud half), and the bin door
+    // refuses naming the child, the declaring file, and the expectation
     let root = world("missing", false);
     let pkg = root.join("pkg");
     std::fs::remove_dir_all(pkg.join("src/layout/grid")).unwrap();
-    let err = common::load(&pkg, &empty()).unwrap_err().to_string();
+    let (program, missing) =
+        common::load_packed(&pkg, &empty()).expect("the source lane carries the row");
+    assert_eq!(missing.len(), 1, "one recorded miss: {missing:?}");
+    let rut_driver::MissWhy::MidEdit {
+        name,
+        declaring,
+        expected,
+    } = missing[0].why()
+    else {
+        panic!("the mid-edit arm: {:?}", missing[0].why());
+    };
+    assert_eq!(name, "grid");
+    assert_eq!(declaring, "layout/mod.rut");
+    assert_eq!(expected, "no `grid/mod.rut` beside it");
+    let root_pkg = program
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "pkg")
+        .expect("pkg mounted");
+    assert_eq!(
+        root_pkg.children().keys().collect::<Vec<_>>(),
+        vec!["layout"],
+        "the missed child mounts childless"
+    );
+    let err = pack_bin(&pkg, &empty()).unwrap_err().to_string();
     assert!(
         err.contains("`mod grid;` in layout/mod.rut — no `grid/mod.rut` beside it"),
         "{err}"
@@ -263,16 +296,25 @@ fn missing_child_names_both_spellings() {
 }
 
 #[test]
-fn a_directory_without_mod_rut_is_loud() {
+fn a_directory_without_mod_rut_records_and_the_bin_door_refuses() {
     let root = world("nomodrut", false);
     let pkg = root.join("pkg");
     std::fs::remove_file(pkg.join("src/layout/grid/mod.rut")).unwrap();
     write(&pkg, "src/layout/grid/helpers.rut", "// no mod.rut here\n");
-    let err = common::load(&pkg, &empty()).unwrap_err().to_string();
+    // THE BIN DOOR'S POLICY: the recorded row refuses the compiled wire
+    // (the ledger door fires before the tree gate)
+    let err = pack_bin(&pkg, &empty()).unwrap_err().to_string();
     assert!(
         err.contains("`mod grid;` in layout/mod.rut — `grid/` has no `mod.rut`"),
         "{err}"
     );
+    // the source lane's tree gate refuses the unread file its own way —
+    // never a silent ride-along
+    let err = common::load_packed(&pkg, &empty())
+        .map(|_| ())
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("nothing declares this module"), "{err}");
 }
 
 #[test]
@@ -299,7 +341,7 @@ fn a_symlinked_child_dir_is_not_descended() {
         pkg.join("src/a/b"),
     )
     .unwrap();
-    let err = common::load(&pkg, &empty()).unwrap_err().to_string();
+    let err = pack_bin(&pkg, &empty()).unwrap_err().to_string();
     assert!(err.contains("mod b;"), "{err}");
     assert!(
         err.contains("no `b/mod.rut` beside it"),

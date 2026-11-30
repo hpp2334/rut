@@ -58,13 +58,14 @@ enum Inner {
     Source { name: String },
 }
 
-/// One recorded miss — why a url dep did not mount. The walk RECORDS
-/// the miss and continues (a partial but coherent program: an unbound
-/// `use` of the missing pkg fails at compile with the NoModule
-/// diagnostic); the DOORS apply policy — a bin-mode pack and the run
-/// lane refuse on any non-empty ledger (the same install-first text),
-/// the source lane (the editor's staging) carries the rows on
-/// [`crate::Packed::missing`].
+/// One recorded miss — why a declared dep or child mod did not
+/// mount. The walk RECORDS the miss and continues (a partial but
+/// coherent program: an unbound `use` of the missing pkg fails at
+/// compile with the NoModule diagnostic); the DOORS apply policy —
+/// a bin-mode pack and the run lane refuse on any non-empty ledger
+/// (url rows speak the install-first text, a [`MissWhy::MidEdit`]
+/// child row speaks its own refusal), the source lane (the editor's
+/// staging) carries the rows on [`crate::Packed::missing`].
 #[derive(Debug, Clone)]
 pub struct MissingDep {
     name: String,
@@ -82,12 +83,29 @@ impl MissingDep {
         }
     }
 
+    /// the mid-edit row's constructor — the mount door's recorded
+    /// child miss. No url: the miss is a child FILE, not a dep (the
+    /// field stays empty; the ledger dedups the row by declaring
+    /// file + child name).
+    pub(crate) fn mid_edit(name: &str, declaring: &str, expected: &str) -> MissingDep {
+        MissingDep {
+            name: name.to_string(),
+            url: String::new(),
+            why: MissWhy::MidEdit {
+                name: name.to_string(),
+                declaring: declaring.to_string(),
+                expected: expected.to_string(),
+            },
+        }
+    }
+
     /// the dep's manifest row name
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// the url the row declared
+    /// the url the row declared — empty on a [`MissWhy::MidEdit`]
+    /// row (a child miss, not a dep)
     pub fn url(&self) -> &str {
         &self.url
     }
@@ -98,7 +116,7 @@ impl MissingDep {
     }
 }
 
-/// Why a url dep did not mount.
+/// Why a url dep or a child mod did not mount.
 #[derive(Debug, Clone)]
 pub enum MissWhy {
     /// the lock has no row for the url
@@ -111,6 +129,20 @@ pub enum MissWhy {
     /// [`MissWhy::NoStore`]; the arm stays the contract's vocabulary
     /// for a depot that reports the distinction.
     NoVerify,
+    /// a declared-but-unresolvable child mod — the mid-edit row the
+    /// mount door records: `mod NAME;` probed and nothing resolvable
+    /// was there. The doors apply the policy: the CLI's run/bin doors
+    /// refuse on the row (the strict pack-time Err's content,
+    /// reshaped as a ledger refusal), the editor maps it to a hint.
+    MidEdit {
+        /// the child the declaration names (`util`)
+        name: String,
+        /// the declaring file's display record (`src/mod.rut`)
+        declaring: String,
+        /// the expectation, in the refusal's own spelling (`no
+        /// `util/mod.rut` beside it`)
+        expected: String,
+    },
 }
 
 impl Bundle {

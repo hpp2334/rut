@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use rut_ast::parser::Mode;
 use rut_ast::Vis;
 
-use super::edges::{mount_mod_children, ChildLookup};
+use super::edges::{mount_mod_children, ChildLookup, MidMiss};
 
 /// The bundle entry that carries a package's module rows — the
 /// additive envelope section (`<pkg>/rut.mods` for a dep group).
@@ -68,7 +68,10 @@ pub(crate) fn rows_json(root_text: &str, mods: &BTreeMap<String, ModSource>) -> 
 /// internals.
 pub fn parse_rows(text: &str) -> Result<(String, BTreeMap<String, ModSource>), String> {
     let (root, rows) = parse_rows_text(text)?;
-    let mounted = mount_rows(&root, &rows, Mode::Impl, "mod.rut")?;
+    // the codec's wire door: no ledger rides it (the sealed wire has
+    // no ledger section) — a declared-but-missing row mounts childless
+    // and the compile's use-site miss is the loud half
+    let mounted = mount_rows(&root, &rows, Mode::Impl, "mod.rut", &mut |_| {})?;
     Ok((root, mounted))
 }
 
@@ -115,8 +118,8 @@ fn valid_mod_path(path: &str) -> bool {
 
 /// Mount the mod tree a rows set carries: the same declaration-driven
 /// core the FS lane runs, over the row keys (a missing row is the
-/// missing-file error; rows cannot alias, so the cycle guard keys on
-/// the path itself). The flavor rides the caller — a lib body tree
+/// recorded mid-edit miss; rows cannot alias, so the cycle guard keys
+/// on the path itself). The flavor rides the caller — a lib body tree
 /// speaks Impl and names `mod.rut`, a host surface tree speaks Decl
 /// and names `mod.d.rut`. A row NOTHING declares is refused —
 /// declarations are the graph, even inside a bundle.
@@ -125,6 +128,7 @@ pub(crate) fn mount_rows(
     rows: &BTreeMap<String, String>,
     mode: Mode,
     child_file: &str,
+    miss: &mut dyn FnMut(MidMiss),
 ) -> Result<BTreeMap<String, ModSource>, String> {
     let mut read = |parent: &str, name: &str| -> Result<ChildLookup, String> {
         let child = if parent.is_empty() {
@@ -144,7 +148,14 @@ pub(crate) fn mount_rows(
             None => Ok(ChildLookup::Missing),
         }
     };
-    let mounted = mount_mod_children(root_text, "\u{0}rows-root", mode, child_file, &mut read)?;
+    let mounted = mount_mod_children(
+        root_text,
+        "\u{0}rows-root",
+        mode,
+        child_file,
+        &mut read,
+        miss,
+    )?;
     if mounted.len() != rows.len() {
         for path in rows.keys() {
             if !mounted.contains_key(path) {

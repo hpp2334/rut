@@ -151,8 +151,23 @@ pub(super) fn pack_bin(
         // its kind, so the staged re-parse is ambiguity-free here
         let manifest_bytes = manifest_bytes_of(fs, dir)?;
         let (manifest, manifest_bytes) = stage_manifest(dir, &manifest, &manifest_bytes)?;
-        return pack_host_root(fs, dir, &manifest, manifest_bytes)
-            .map(|bytes| super::Packed::compiled(bytes, None, Vec::new(), BTreeMap::new()));
+        // THE BIN DOOR'S POLICY, host arm: the arm's walk records
+        // mid-edit misses into its own ledger — a non-empty one refuses
+        // here (the same law the closure arm applies below; the early
+        // return must not skip the door)
+        let mut missing: Vec<MissingDep> = Vec::new();
+        let bytes = pack_host_root(fs, dir, &manifest, manifest_bytes, &mut |m| {
+            missing.push(MissingDep::mid_edit(&m.name, &m.declaring, &m.expected))
+        })?;
+        if !missing.is_empty() {
+            return Err(PackError::law(missing_refusal(&missing)));
+        }
+        return Ok(super::Packed::compiled(
+            bytes,
+            None,
+            Vec::new(),
+            BTreeMap::new(),
+        ));
     }
     let (mut world, root, lock, manifest) = walked_root(fs, depot, dir)?;
     // THE BIN DOOR'S POLICY: a compiled artifact needs its whole
@@ -290,6 +305,7 @@ pub(super) fn pack_host_root(
     dir: &str,
     manifest: &Manifest,
     manifest_bytes: Vec<u8>,
+    miss: &mut dyn FnMut(crate::mods::MidMiss),
 ) -> Result<Vec<u8>, PackError> {
     let rel = match manifest.entry.type_path.as_deref() {
         Some(rel) => crate::bundle::src_rel(rel),
@@ -312,16 +328,24 @@ pub(super) fn pack_host_root(
     })?;
     // the surface's mod tree mounts from the directory —
     // `NAME/mod.d.rut` beside the declaring file, recursively,
-    // cycle-guarded (the load lane's Decl flavor, spelled identically)
+    // cycle-guarded (the load lane's Decl flavor, spelled identically);
+    // a lookup miss records through `miss` (the ledger law — the bin
+    // door refuses on the recorded rows)
     let root_canon = normalize(&src_key);
     let mut files = BTreeMap::new();
     files.insert(String::new(), src_key.clone());
     let mut lookup = |parent: &str, name: &str| {
         dir_child_lookup(fs, dir, &mut files, &root_canon, parent, name, "mod.d.rut")
     };
-    let mods: BTreeMap<String, crate::mods::ModSource> =
-        crate::mods::mount_mod_children(&src, &root_canon, Mode::Decl, "mod.d.rut", &mut lookup)
-            .map_err(|e| PackError::law(format!("pack: {e}")))?;
+    let mods: BTreeMap<String, crate::mods::ModSource> = crate::mods::mount_mod_children(
+        &src,
+        &root_canon,
+        Mode::Decl,
+        "mod.d.rut",
+        &mut lookup,
+        miss,
+    )
+    .map_err(|e| PackError::law(format!("pack: {e}")))?;
     // the verification, half one: the surface + its tree parse and
     // lower into host rows — the exact lane a mount runs
     let tree = crate::decl::lower_decl_module(&src, &mods, &src_key)
@@ -491,9 +515,11 @@ pub(super) fn pack_source(
     ))
 }
 
-/// The bin door's install-first refusal over the recorded ledger — the
-/// same texts the mount door's miss spelled before the recording law
-/// (one line per miss, joined).
+/// The bin door's install-first refusal over the recorded ledger —
+/// one line per miss, joined. A url row speaks the install-first text;
+/// a [`MissWhy::MidEdit`] row (a declared-but-unresolvable child mod,
+/// recorded at the mount door) speaks the child refusal — the strict
+/// pack-time Err's content, reshaped as a ledger refusal.
 fn missing_refusal(missing: &[MissingDep]) -> String {
     let rows: Vec<String> = missing
         .iter()
@@ -515,6 +541,11 @@ fn missing_refusal(missing: &[MissingDep]) -> String {
                 m.name(),
                 m.url()
             ),
+            MissWhy::MidEdit {
+                name,
+                declaring,
+                expected,
+            } => format!("`mod {name};` in {declaring} — {expected}"),
         })
         .collect();
     format!("pack: {}", rows.join("; "))

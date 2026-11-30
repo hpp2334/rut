@@ -124,7 +124,11 @@ fn parse_srczip_refuses_a_tampered_identity() {
 }
 
 #[test]
-fn parse_srczip_names_the_child_spelling_ambiguity() {
+fn parse_srczip_mounts_past_the_child_spelling_ambiguity() {
+    // both child spellings in a SEALED zip: the wire lane keeps no
+    // ledger (the row's home is the pack doors' — the policy law), so
+    // the mount takes neither spelling and the zip still loads; the
+    // compile's use-site miss is the loud half
     let entries = entries_of(&[
         ("rut.jsonc", r#"{"name": "amb"}"#),
         ("src/mod.rut", "mod m;\nfn f() -> i64 {\n    1\n}\n"),
@@ -132,8 +136,11 @@ fn parse_srczip_names_the_child_spelling_ambiguity() {
         ("src/m.rut", "fn h() -> i64 {\n    3\n}\n"),
     ]);
     let zip = write_srczip(&entries).expect("zip writes");
+    let program = rut_driver::Bundle::parse_srczip(&zip).expect("the zip mounts");
+    let pkg = program.pkgs().first().expect("the root pkg mounts");
     assert!(
-        rut_driver::Bundle::parse_srczip(&zip).is_err(),
-        "both child spellings is the loader's loud ambiguity"
+        !pkg.children().contains_key("m"),
+        "neither ambiguous spelling mounts: {:?}",
+        pkg.children().keys().collect::<Vec<_>>()
     );
 }

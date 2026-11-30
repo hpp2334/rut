@@ -136,9 +136,11 @@ fn the_target_shape_loads_with_path_carrying_rows() {
 
 #[test]
 fn a_declared_child_without_its_file_is_the_loud_error() {
-    // the latent silent drop is fixed: `mod net;` with no
-    // `net/mod.d.rut` beside it refuses at load, naming the declaring
-    // file and the expected spelling (the FS mount's loud half)
+    // the mount records the mid-edit row, but a host surface cannot
+    // lower without its declared child — the LOWERING is the loud half
+    // (the same law the hand-off door names below: declared rows must
+    // mount, never guess), naming the declaring file and the loader's
+    // spelling
     let missing_base = scratch("missing");
     let dir = make_pkg(
         &missing_base,
@@ -151,8 +153,9 @@ fn a_declared_child_without_its_file_is_the_loud_error() {
         ],
     );
     let err = load_path(&dir, &empty()).unwrap_err().to_string();
-    assert!(err.contains("`mod net;` in mod.d.rut"), "{err}");
-    assert!(err.contains("no `net/mod.d.rut` beside it"), "{err}");
+    assert!(err.contains("`mod net;`"), "{err}");
+    assert!(err.contains("myhost.d.rut"), "{err}");
+    assert!(err.contains("no `net` module is mounted"), "{err}");
 
     // the same law one level down: `net/mod.d.rut` declaring `mod
     // tls;` with no `net/tls/` names the DECLARING child file
@@ -173,6 +176,7 @@ fn a_declared_child_without_its_file_is_the_loud_error() {
     );
     let err = load_path(&dir, &empty()).unwrap_err().to_string();
     assert!(err.contains("`mod tls;` in net/mod.d.rut"), "{err}");
+    assert!(err.contains("no `net/tls` module is mounted"), "{err}");
 
     // and a `Pkg::host_surface` hand-off whose mounted map disagrees
     // with the declarations errors the same way (the loader's mount is

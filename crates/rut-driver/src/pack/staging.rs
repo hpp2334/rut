@@ -11,7 +11,7 @@ type ModHead = (String, BTreeMap<String, ModSource>);
 use crate::bundle::{bundle_key, parse_identity, read_entry, Manifest, PkgType, DEPS_DIR};
 use crate::decl::DECL_CHILD_FILE;
 use crate::mods::{
-    mount_mod_children, mount_rows, parse_rows_text, ChildLookup, ModSource, ROWS_NAME,
+    mount_mod_children, mount_rows, parse_rows_text, ChildLookup, MidMiss, ModSource, ROWS_NAME,
 };
 use crate::session::{Mounted, MountedBody};
 use crate::Mode;
@@ -136,14 +136,18 @@ pub(crate) fn rebind_identity_owners(
 /// written), so a flat archive is root source only, nothing to
 /// mount. The mounted children ride the same declaration-driven
 /// mount a directory would; a carried-but-undeclared row is refused.
-fn rows_body(entries: &[(String, Vec<u8>)], prefix: &str) -> Result<Option<ModHead>, String> {
+fn rows_body(
+    entries: &[(String, Vec<u8>)],
+    prefix: &str,
+    miss: &mut dyn FnMut(MidMiss),
+) -> Result<Option<ModHead>, String> {
     let key = bundle_key(&format!("{prefix}{ROWS_NAME}"))?;
     let text = match read_entry(entries, &key) {
         Ok(t) => t,
         Err(_) => return Ok(None),
     };
     let (root, rows) = parse_rows_text(&text)?;
-    let mods = mount_rows(&root, &rows, Mode::Impl, "mod.rut")?;
+    let mods = mount_rows(&root, &rows, Mode::Impl, "mod.rut", miss)?;
     Ok(Some((root, mods)))
 }
 
@@ -154,14 +158,18 @@ fn rows_body(entries: &[(String, Vec<u8>)], prefix: &str) -> Result<Option<ModHe
 /// the archive carries no rows entry — the writer's shape law: a
 /// childless host pkg packs flat (no `rut.mods` written), the root
 /// surface only.
-fn decl_rows_body(entries: &[(String, Vec<u8>)], prefix: &str) -> Result<Option<ModHead>, String> {
+fn decl_rows_body(
+    entries: &[(String, Vec<u8>)],
+    prefix: &str,
+    miss: &mut dyn FnMut(MidMiss),
+) -> Result<Option<ModHead>, String> {
     let key = bundle_key(&format!("{prefix}{ROWS_NAME}"))?;
     let text = match read_entry(entries, &key) {
         Ok(t) => t,
         Err(_) => return Ok(None),
     };
     let (root, rows) = parse_rows_text(&text)?;
-    let mods = mount_rows(&root, &rows, Mode::Decl, DECL_CHILD_FILE)?;
+    let mods = mount_rows(&root, &rows, Mode::Decl, DECL_CHILD_FILE, miss)?;
     Ok(Some((root, mods)))
 }
 
@@ -170,8 +178,9 @@ fn decl_rows_body(entries: &[(String, Vec<u8>)], prefix: &str) -> Result<Option<
 pub(crate) fn rows_mods(
     entries: &[(String, Vec<u8>)],
     prefix: &str,
+    miss: &mut dyn FnMut(MidMiss),
 ) -> Result<BTreeMap<String, ModSource>, String> {
-    Ok(rows_body(entries, prefix)?
+    Ok(rows_body(entries, prefix, miss)?
         .map(|(_, mods)| mods)
         .unwrap_or_default())
 }
@@ -252,12 +261,13 @@ pub(crate) fn bundle_entry_pkg(
     entries: &[(String, Vec<u8>)],
     prefix: &str,
     manifest: &Manifest,
+    miss: &mut dyn FnMut(MidMiss),
 ) -> Result<Mounted, String> {
     // the host lane: the decl tree rides the rows envelope when the
     // tree mounts (the packer's host lane), else the flat surface
     // entry lowers alone — the flat pack shape
     if manifest.pkg_type == PkgType::Host {
-        return host_entry_pkg(entries, prefix, manifest);
+        return host_entry_pkg(entries, prefix, manifest, miss);
     }
     let read = |rel: &str| -> Result<String, String> {
         let rel = rel.strip_prefix("./").unwrap_or(rel);
@@ -267,7 +277,7 @@ pub(crate) fn bundle_entry_pkg(
     // the rows lane first: a new-format module set mounts whole (the
     // `""` row is the root source; children mount by declaration) —
     // regardless of the entry keys the manifest spells
-    if let Some((root, mods)) = rows_body(entries, prefix)? {
+    if let Some((root, mods)) = rows_body(entries, prefix, miss)? {
         return Ok(Mounted {
             body: MountedBody::Source {
                 text: root,
@@ -292,7 +302,7 @@ pub(crate) fn bundle_entry_pkg(
         let src = read(crate::decl::DECL_CHILD_FILE)?;
         crate::decl::refuse_host_rows(&src, &origin)?;
         match root_source(entries, prefix)? {
-            Some(root) => plain_source_pkg(entries, prefix, manifest, root)?,
+            Some(root) => plain_source_pkg(entries, prefix, manifest, root, miss)?,
             None if !manifest.type_declared => {
                 return Err(format!(
                     "module at bundle prefix `{prefix}` spells `entry.type` but no kind — \
@@ -311,7 +321,7 @@ pub(crate) fn bundle_entry_pkg(
             },
         }
     } else {
-        plain_entry_pkg(entries, prefix, manifest)?
+        plain_entry_pkg(entries, prefix, manifest, miss)?
     };
     Ok(pkg)
 }
@@ -327,13 +337,14 @@ fn host_entry_pkg(
     entries: &[(String, Vec<u8>)],
     prefix: &str,
     manifest: &Manifest,
+    miss: &mut dyn FnMut(MidMiss),
 ) -> Result<Mounted, String> {
     let stamp = |mut m: Mounted| -> Result<Mounted, String> {
         m.entry = manifest.entry.clone();
         m.manifest = manifest.clone();
         Ok(m)
     };
-    if let Some((root, children)) = decl_rows_body(entries, prefix)? {
+    if let Some((root, children)) = decl_rows_body(entries, prefix, miss)? {
         let rel = manifest
             .entry
             .type_path
@@ -367,6 +378,7 @@ fn plain_entry_pkg(
     entries: &[(String, Vec<u8>)],
     prefix: &str,
     manifest: &Manifest,
+    miss: &mut dyn FnMut(MidMiss),
 ) -> Result<Mounted, String> {
     let src = match root_source(entries, prefix)? {
         Some(src) => src,
@@ -377,7 +389,7 @@ fn plain_entry_pkg(
             ));
         }
     };
-    plain_source_pkg(entries, prefix, manifest, src)
+    plain_source_pkg(entries, prefix, manifest, src, miss)
 }
 
 /// The bundle mount's body reader: the `mod.rut` entry beside the
@@ -404,6 +416,7 @@ fn plain_source_pkg(
     prefix: &str,
     manifest: &Manifest,
     src: String,
+    miss: &mut dyn FnMut(MidMiss),
 ) -> Result<Mounted, String> {
     let mut lookup = entry_child_lookup(entries, prefix, "mod.rut");
     let mods = mount_mod_children(
@@ -412,6 +425,7 @@ fn plain_source_pkg(
         Mode::Impl,
         "mod.rut",
         &mut lookup,
+        miss,
     )?;
     Ok(Mounted {
         body: MountedBody::Source {

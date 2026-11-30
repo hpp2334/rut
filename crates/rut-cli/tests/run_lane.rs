@@ -397,3 +397,30 @@ fn a_missing_return_diagnoses_and_aborts_before_the_entry_runs() {
         "the full diagnostic message: {stderr}"
     );
 }
+
+/// THE POLICY LAW's observable through the CLI's own door: a declared
+/// child mod with no file behind it no longer refuses at the pack-time
+/// mount (the walk records the mid-edit row and continues); the BIN
+/// door refuses on the non-empty ledger — a broken project still
+/// exits non-zero, naming the missing child, its declaring file, and
+/// the expectation.
+#[test]
+fn a_missing_child_mod_refuses_the_run_naming_the_child() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home-missing-child");
+    let root = scratch("missing-child");
+    let dir = root.join("app");
+    write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
+    write(
+        &dir,
+        "src/mod.rut",
+        "mod util;\nentry fn main() -> nil { return; }\n",
+    );
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap()])
+        .output()
+        .expect("run rut run <missing child>");
+    assert_eq!(out.status.code(), Some(1), "the broken project refuses");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("`mod util;`"), "{stderr}");
+    assert!(stderr.contains("no `util/mod.rut` beside it"), "{stderr}");
+}

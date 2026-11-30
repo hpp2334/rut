@@ -274,12 +274,16 @@ fn srczip_mods(
             (None, None) => Ok(crate::mods::ChildLookup::Missing),
         }
     };
+    // the source-zip wire lane: no ledger rides it (a parsed srczip
+    // cannot carry the pack-time ledger) — a declared-but-missing child
+    // mounts childless, the compile's use-site miss is the loud half
     crate::mods::mount_mod_children(
         root_text,
         &format!("{prefix}{root_rel}"),
         mode,
         child_file,
         &mut read,
+        &mut |_| {},
     )
 }
 

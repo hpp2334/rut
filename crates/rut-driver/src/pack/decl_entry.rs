@@ -626,7 +626,17 @@ pub(crate) fn lower_rows_envelope(
     origin: &str,
 ) -> Result<Vec<HostRow>, String> {
     let (root, rows) = crate::mods::parse_rows_text(&crate::mods::rows_json(root_text, mods))?;
-    let mounted = crate::mods::mount_rows(&root, &rows, Mode::Decl, crate::decl::DECL_CHILD_FILE)?;
+    // the round-trip gate over the envelope the pack ITSELF serialized:
+    // a mid-edit tree mounted childless, so its own envelope's missing
+    // child must mount childless here too — the gate compares rows, it
+    // never refuses the pack's own recorded misses
+    let mounted = crate::mods::mount_rows(
+        &root,
+        &rows,
+        Mode::Decl,
+        crate::decl::DECL_CHILD_FILE,
+        &mut |_| {},
+    )?;
     let m = crate::decl::lower_decl_module(&root, &mounted, origin)?;
     match m.body {
         crate::session::MountedBody::Host { host_funcs, .. } => Ok(host_funcs),
