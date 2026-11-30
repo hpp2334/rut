@@ -3,9 +3,11 @@
 //! state live in [`rut_lsp`] (the core crate — native-clean AND
 //! wasm32-clean; the VS Code extension instantiates this face and
 //! registers its providers directly — no server process, no
-//! per-platform binaries). The face is the boundary only: ONE class,
+//! per-platform binaries). The face is the boundary: ONE class,
 //! [`RutLsp`], every method a one-line delegation onto the core's
-//! [`rut_lsp::Lsp`] handle — the names, the signatures, and the JSON
+//! [`rut_lsp::Lsp`] handle (the one exception: [`RutLsp::prime_deps`],
+//! the prime door — a face-level store mutation, see `prime`) — the
+//! names, the signatures, and the JSON
 //! envelopes are frozen (the JS glue in `js/` and the hosts depend on
 //! them byte for byte).
 //!
@@ -29,11 +31,22 @@
 //!                                              plus the OPTIONAL clock
 //!                                              `wakeAfter` — wrapped into
 //!                                              the core's `env::Io` by
-//!                                              `JsEnv`, `js_env`)
+//!                                              `JsEnv`, composed with the
+//!                                              primed dep store by
+//!                                              `PrimeIo`, `prime`)
+//!   prime_deps(rows)                           THE PRIME DOOR — the host
+//!                                              pushes resolved dep rows
+//!                                              (fetched, hashed, unzipped);
+//!                                              the face's store serves them
+//!                                              to the dep walk through the
+//!                                              env, so no host re-derives
+//!                                              the store layout (the demo's
+//!                                              TS mirror died behind it)
 //!
 //! plus the provider queries, the workspace-scan push, and the dep
 //! pull — all delegated verbatim (their contracts are spelled on the
-//! core's `Lsp` methods).
+//! core's `Lsp` methods); the prime door is the one face-owned
+//! mutation (`prime`).
 //!
 //! The package the hosts consume is `pkg/`: `wasm-pack build --target
 //! web` writes the generated glue there, then `scripts/build-lsp-pkg.mjs`
@@ -53,24 +66,41 @@
 //! cannot); and the dep pull (`set_env` + `resolve_deps`/
 //! `reload_deps`, the deferred door the hosts ride; `resolve_deps`
 //! stays as the eager manual door — tests, cold boot, env-less
-//! hosts). No entry may bypass the env capability to mutate dep
-//! state — the law lives in the core now; this face cannot spell a
-//! violation (it only forwards the core's own messages).
+//! hosts — plus `prime_deps`, the ONE prime door: the host pushes
+//! RESOLVED dep rows and the face's own store layer serves them to
+//! the walk through the env). Dep state reaches the core only
+//! through the env the walk reads — the prime door fills that env's
+//! store half; no message bypasses the walk (the law lives in the
+//! core now; the prime door mutates the face-level store the
+//! composed env serves, never the core's session).
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use wasm_bindgen::prelude::wasm_bindgen;
+use wasm_bindgen::{JsCast, JsValue};
 
 mod js_env;
+mod prime;
 use js_env::JsEnv;
+use prime::{PrimeIo, PrimeStore};
 
 /// the wasm face of the language core — one per editing session.
 /// Not the state itself: the DELEGATION HANDLE over the core's
 /// [`rut_lsp::Lsp`] inbox (the loop task owns the session state
 /// exclusively; see the core's `Lsp` docs for the actor seam).
+/// Beside the handle it owns ONE face-level store: the primed dep
+/// rows ([`RutLsp::prime_deps`]) the composed env serves to the dep
+/// walk.
 #[wasm_bindgen]
 pub struct RutLsp {
     core: rut_lsp::Lsp,
+    /// the primed dep store — shared with every env this face
+    /// composes (`set_env` wraps the host object in [`PrimeIo`], the
+    /// store layer answers the store addresses the walk derives),
+    /// mutated only by [`RutLsp::prime_deps`], read only by the walk
+    /// through the env
+    store: Rc<RefCell<PrimeStore>>,
 }
 
 #[wasm_bindgen]
@@ -82,6 +112,7 @@ impl RutLsp {
     pub fn new() -> RutLsp {
         RutLsp {
             core: rut_lsp::Lsp::boot(wasm_bindgen_futures::spawn_local),
+            store: Rc::new(RefCell::new(PrimeStore::default())),
         }
     }
 
@@ -172,11 +203,76 @@ impl RutLsp {
     /// hand the core the READ-ONLY host environment — one object
     /// carrying `read` / `readDir` / `isDir` / `notify` (the JS face's
     /// `HostEnv`, `js/index.d.ts`), wrapped into the core's
-    /// [`rut_lsp::env::Io`] by `JsEnv`. Replace-on-reinject; the
-    /// await is ordering only.
+    /// [`rut_lsp::env::Io`] by `JsEnv` and composed with the primed
+    /// dep store (the `PrimeIo` layer, `prime`: the store answers the
+    /// addresses the walk derives, the host object answers everything
+    /// else). Replace-on-reinject — every new composition shares the
+    /// same store. The await is ordering only.
     pub async fn set_env(&self, env: js_sys::Object) {
-        let io = Rc::new(JsEnv::new(env)) as Rc<dyn rut_lsp::env::Io>;
+        let io = Rc::new(PrimeIo::new(JsEnv::new(env), Rc::clone(&self.store)))
+            as Rc<dyn rut_lsp::env::Io>;
         self.core.set_env_io(io).await;
+    }
+
+    /// THE PRIME DOOR — the host pushes resolved dep rows: one
+    /// fetched, hashed, unzipped url dep per row (`{name, url,
+    /// sha256, files}` — the JS face's `PrimedDep`, `js/index.d.ts`;
+    /// the name parsed through the `parse_manifest` door, never by
+    /// hand). The face's store serves the rows to the dep walk
+    /// through the injected env, so the walk's url lane opens exactly
+    /// as it does over a real `$RUT_HOME`. ONE door, no dual path:
+    /// the host answers the rows, the wasm consumes them, and no host
+    /// re-derives the store layout or its meta anywhere (the demo's
+    /// TS mirror died behind this door). Rows replace by identity
+    /// (name + sha256). A bad row — a sha that is not 64 hex, an
+    /// empty name, an empty or escaping tree — REJECTS the promise
+    /// and leaves the store untouched (validate-then-commit).
+    pub async fn prime_deps(&self, rows: js_sys::Array) -> Result<(), JsValue> {
+        let mut parsed = Vec::with_capacity(rows.length() as usize);
+        for row in rows.iter() {
+            let obj = row
+                .dyn_ref::<js_sys::Object>()
+                .ok_or_else(|| JsValue::from_str("prime: a row is not an object"))?;
+            let field = |key: &str| -> Result<String, JsValue> {
+                let v = js_sys::Reflect::get(obj, &JsValue::from_str(key))
+                    .map_err(|_| JsValue::from_str(&format!("prime: a row is missing `{key}`")))?;
+                v.as_string().ok_or_else(|| {
+                    JsValue::from_str(&format!("prime: a row's `{key}` is not a string"))
+                })
+            };
+            let name = field("name")?;
+            let url = field("url")?;
+            let sha256 = field("sha256")?;
+            let files_obj = js_sys::Reflect::get(obj, &JsValue::from_str("files"))
+                .map_err(|_| JsValue::from_str("prime: a row is missing `files`"))?
+                .dyn_into::<js_sys::Object>()
+                .map_err(|_| JsValue::from_str("prime: a row's `files` is not an object"))?;
+            let mut files = std::collections::BTreeMap::new();
+            for key in js_sys::Object::keys(&files_obj).iter() {
+                let key = key
+                    .as_string()
+                    .ok_or_else(|| JsValue::from_str("prime: a `files` key is not a string"))?;
+                let value = js_sys::Reflect::get(&files_obj, &JsValue::from_str(&key))
+                    .map_err(|_| JsValue::from_str("prime: a `files` value is missing"))?;
+                let text = value.as_string().ok_or_else(|| {
+                    JsValue::from_str(&format!(
+                        "prime: `files[{key:?}]` is not a string (the tree is text)"
+                    ))
+                })?;
+                files.insert(key, text);
+            }
+            parsed.push(
+                PrimeStore::admit(&name, &url, &sha256, files)
+                    .map_err(|e| JsValue::from_str(&e))?,
+            );
+        }
+        // validate-then-commit: a rejected row leaves the store
+        // untouched
+        let mut store = self.store.borrow_mut();
+        for row in parsed {
+            store.prime(row);
+        }
+        Ok(())
     }
 
     /// the READ-ONLY dep walk — one JSON array of workspace roots in,

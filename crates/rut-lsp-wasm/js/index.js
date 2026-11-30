@@ -205,6 +205,19 @@ export class RutLsp {
   async resolveDeps(roots) {
     return JSON.parse(await this.lsp.resolve_deps(JSON.stringify(roots)));
   }
+
+  /**
+   * THE PRIME DOOR — push resolved dep rows (fetched, hashed,
+   * unzipped) into the face's store; the dep walk reads them through
+   * the injected env, and the promise REJECTS on a bad row (see
+   * `PrimedDep` in index.d.ts for the contract).
+   *
+   * @param {PrimedDep[]} rows
+   * @returns {Promise<void>}
+   */
+  async primeDeps(rows) {
+    await this.lsp.prime_deps(rows);
+  }
 }
 
 /**

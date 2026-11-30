@@ -222,6 +222,22 @@ export interface WalkOut {
   missing: MissingDep[];
 }
 
+/**
+ * one resolved dep row — the prime door's input (`primeDeps`). The
+ * host did the resolving: it fetched `url`, hashed the bytes to
+ * `sha256` (FULL lowercase hex — the pin the lock row carries), and
+ * unzipped the tree into `files` (the zip's own entry paths → text;
+ * directory markers never enter). `name` is the package name the
+ * zip's own manifest declares — parse it through
+ * {@link RutLsp.parseManifest}, never by hand.
+ */
+export interface PrimedDep {
+  name: string;
+  url: string;
+  sha256: string;
+  files: Record<string, string>;
+}
+
 // ---- the binding ----
 
 /**
@@ -341,6 +357,21 @@ export class RutLsp {
    * exactly `resolveDeps`.
    */
   reloadDeps(roots: string[]): Promise<WalkOut | null>;
+
+  /**
+   * THE PRIME DOOR — push resolved dep rows into the face's store.
+   * One door, no dual path: the host answers the rows, the wasm
+   * consumes them — the store's address
+   * (`.rut/deps/<name>@<sha256[:16]>`) and its vouching `meta.json`
+   * are the wasm side's facts now, served to the dep walk through
+   * the injected env, and NO host re-derives the store layout
+   * anywhere (the demo's TS mirror died behind this door). Rows
+   * replace by identity (name + sha256): a re-primed dep re-vouches,
+   * nothing doubles. A bad row — a sha that is not 64 hex, an empty
+   * name, an empty or escaping tree — REJECTS the promise and leaves
+   * the store untouched.
+   */
+  primeDeps(rows: PrimedDep[]): Promise<void>;
 }
 
 /** one decoded semantic token — absolute 0-based LSP coordinates */

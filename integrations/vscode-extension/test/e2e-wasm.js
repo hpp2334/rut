@@ -2711,6 +2711,92 @@ async function main() {
             notify: () => {},
         });
         eqKeys(await walkCore.resolveDeps(['/ws/none']), ['missing'], 'walk out');
+
+        // the ONE prime door: the host pushes resolved dep rows (the
+        // demo's TS mirror died behind it). The arity IS the call
+        // shape; the mount proof is the walk's own store lane answering
+        // — the primed row mounts at the address the WALK derives
+        // (`<name>@<sha256[:16]>` under the anchored home), and a row
+        // that does not vouch 64 hex REJECTS with the store untouched.
+        assert.strictEqual(
+            core.primeDeps.length,
+            1,
+            `primeDeps carries (rows): arity ${core.primeDeps.length}`,
+        );
+        {
+            const enc2 = new TextEncoder();
+            const PRIME_PIN = 'feedface12345678'.repeat(4);
+            const PRIME_URL = 'https://cdn.jsdelivr.net/gh/example/rut@std-v1/dist/std/primed.zip';
+            const ws = new Map([
+                [
+                    '/ws/primed/rut.jsonc',
+                    JSON.stringify({
+                        name: 'primeapp',
+                        deps: { primed: { url: PRIME_URL } },
+                    }),
+                ],
+                [
+                    '/ws/primed/rut.lock',
+                    JSON.stringify({
+                        format: 'rutlock',
+                        format_version: 1,
+                        deps: [{ pkg: 'primed', url: PRIME_URL, sha256: PRIME_PIN }],
+                    }),
+                ],
+                ['/ws/primed/src/mod.rut', 'fn main() -> nil {\n}\n'],
+            ]);
+            const primeCore = await RutLsp.load(fs.readFileSync(WASM_PATH), {
+                read: (p) => (ws.has(p) ? enc2.encode(ws.get(p)) : null),
+                readDir: () => null,
+                isDir: () => false,
+                notify: () => {},
+            });
+            await primeCore.primeDeps([
+                {
+                    name: 'primed',
+                    url: PRIME_URL,
+                    sha256: PRIME_PIN,
+                    files: {
+                        'rut.jsonc': JSON.stringify({ name: 'primed' }),
+                        'src/mod.rut': 'pub fn primed_tag() -> i32 {\n    return 3;\n}\n',
+                    },
+                },
+            ]);
+            const pout = await primeCore.resolveDeps(['/ws/primed']);
+            assert.ok(
+                !pout.error && pout.missing.length === 0,
+                `the primed row mounts: ${JSON.stringify(pout)}`,
+            );
+            const pdoc = 'use primed::{ primed_tag };\nfn main() -> nil {\n}\n';
+            const puri = 'file:///ws/wire-primed.rut';
+            const pa = await primeCore.analyze(puri, pdoc);
+            assert.strictEqual(pa.diags.length, 0, JSON.stringify(pa.diags));
+            const plocs = await primeCore.definition(puri, ...posOf(pdoc, 'primed_tag'));
+            assert.strictEqual(plocs.length, 1, JSON.stringify(plocs));
+            assert.strictEqual(
+                plocs[0].uri,
+                `.rut/deps/primed@${PRIME_PIN.slice(0, 16)}/unpack/src/mod.rut`,
+                `the primed row mounts at the walk's own store address: ${plocs[0].uri}`,
+            );
+            await assert.rejects(
+                primeCore.primeDeps([
+                    {
+                        name: 'bad',
+                        url: 'https://example.com/bad.zip',
+                        sha256: 'nothex',
+                        files: { 'rut.jsonc': '{"name":"bad"}' },
+                    },
+                ]),
+                /sha256/,
+                'the prime door refuses a non-64-hex sha',
+            );
+            // the store survived the rejection: the good row still mounts
+            const pout2 = await primeCore.resolveDeps(['/ws/primed']);
+            assert.ok(
+                !pout2.error && pout2.missing.length === 0,
+                `the store stays untouched after a rejected row: ${JSON.stringify(pout2)}`,
+            );
+        }
         smokes++;
     }
 

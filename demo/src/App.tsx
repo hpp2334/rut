@@ -13,6 +13,7 @@ import {
   MANIFEST_PATH,
   MemoryEnv,
   WORKSPACE_ROOT,
+  installDep,
   renderLockText,
   renderManifestText,
   sha256Hex,
@@ -153,9 +154,10 @@ export function App(): JSX.Element {
   const sourceRef = useRef(source);
   sourceRef.current = source;
 
-  // ---- the virtual dep world (phase 5): the in-memory `$RUT_HOME` +
-  // workspace the walk reads; the manifest/lock/demo rows are demo
-  // state the env serves at their walked paths ----
+  // ---- the virtual workspace (the env half of the dep world): the
+  // manifest/lock/demo rows are demo state the env serves at their
+  // walked paths; the STORE half lives in the wasm face (the prime
+  // door, `installDep`) ----
   const envRef = useRef<MemoryEnv | null>(null);
   const manifestRowsRef = useRef(initialDepRows());
   const lockRowsRef = useRef(initialLockRows());
@@ -250,8 +252,9 @@ export function App(): JSX.Element {
   }, [lsp]);
 
   // ---- the std boot: fetch the nine zips from the CDN in parallel,
-  // verify each against the pin table, install into the virtual store
-  // — then (and only then) the first walk runs ----
+  // verify each against the pin table, resolve into the wasm face's
+  // store through the ONE prime door — then (and only then) the first
+  // walk runs ----
   useEffect(() => {
     if (!lsp) return;
     let cancelled = false;
@@ -266,7 +269,7 @@ export function App(): JSX.Element {
             if (sha !== pin.sha256) {
               throw new Error(`sha256 mismatch (fetched ${sha.slice(0, 8)}…)`);
             }
-            const name = await env.install(pin.url, bytes, pin.name);
+            const name = await installDep(lsp, pin.url, bytes, sha, pin.name);
             return { pin, name, err: null as string | null };
           } catch (err) {
             return {
@@ -295,10 +298,10 @@ export function App(): JSX.Element {
     };
   }, [lsp, env, walkWorld]);
 
-  // ---- the custom-dep lane: fetch a zip url, install it into the
-  // store, declare it (manifest row + lock row at the computed sha),
-  // and re-walk — exactly the `rut add`-shaped flow over the same
-  // read-only walk ----
+  // ---- the custom-dep lane: fetch a zip url, resolve it into the
+  // wasm face's store through the ONE prime door, declare it
+  // (manifest row + lock row at the computed sha), and re-walk —
+  // exactly the `rut add`-shaped flow over the same read-only walk ----
   const addCustomDep = useCallback(
     (url: string) => {
       if (!lsp) return;
@@ -311,8 +314,8 @@ export function App(): JSX.Element {
           const fallback =
             url.split("/").pop()?.replace(/\.zip$/, "") ?? "dep";
           setAddState(`installing ${fallback}…`);
-          const name = await env.install(url, bytes, fallback);
           const sha = await sha256Hex(bytes);
+          const name = await installDep(lsp, url, bytes, sha, fallback);
           // declare: the manifest row (replacing any earlier row at
           // the same url) + the lock pin. A name another row already
           // mounted keeps its first mount (the walk's
