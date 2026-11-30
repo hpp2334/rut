@@ -284,7 +284,7 @@ fn pins_match_the_frozen_std_snapshot() {
             .unwrap_or_else(|e| panic!("the frozen dist/{tag}/{}.zip: {e}", row.pkg));
         assert_eq!(
             row.sha256,
-            rut_driver::sha256_hex(&bytes),
+            rut_driver::EntryMeta::of(&row.pkg, &row.url, &bytes).sha256(),
             "the `{}` pin is the sha256 of the frozen artifact",
             row.pkg
         );

@@ -441,7 +441,9 @@ fn a_generic_url_dep_runs_identically_on_the_miss_and_the_hit() {
     };
     let port = serve(zip.clone());
     let url = format!("http://127.0.0.1:{port}/gen.zip");
-    let pin = rut_driver::sha256_hex(&zip);
+    let pin = rut_driver::EntryMeta::of("gen", &url, &zip)
+        .sha256()
+        .to_string();
     write(&app, "rut.jsonc", &gen_app_manifest("", Some(&url)));
     write(
         &app,
@@ -524,7 +526,9 @@ fn a_url_dep_closure_writes_only_the_resolved_key_and_the_second_run_hits_it() {
     };
     let port = serve(bytes.clone());
     let url = format!("http://127.0.0.1:{port}/util.rutbundle");
-    let pin = rut_driver::sha256_hex(&bytes);
+    let pin = rut_driver::EntryMeta::of("util", &url, &bytes)
+        .sha256()
+        .to_string();
 
     let root = scratch("url-dep");
     let app = root.join("app");

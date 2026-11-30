@@ -190,7 +190,9 @@ fn install_publishes_the_store_layout_and_reruns_are_store_first() {
     payloads.insert("util.rutbundle".to_string(), bytes.clone());
     let server = TestServer::serve(payloads);
     let url = server.url("util.rutbundle");
-    let pin = rut_driver::sha256_hex(&bytes);
+    let pin = rut_driver::EntryMeta::of("util", &url, &bytes)
+        .sha256()
+        .to_string();
     let (root, app) = consumer_world(
         "layout consumer",
         &format!(r#""util": {{"url": "{url}"}}"#),
@@ -295,7 +297,9 @@ fn a_zip_dep_publishes_the_unpacked_tree_and_runs_offline() {
     payloads.insert("gen.zip".to_string(), zip.clone());
     let server = TestServer::serve(payloads);
     let url = server.url("gen.zip");
-    let pin = rut_driver::sha256_hex(&zip);
+    let pin = rut_driver::EntryMeta::of("gen", &url, &zip)
+        .sha256()
+        .to_string();
 
     let app = root.join("app");
     write(
@@ -412,7 +416,7 @@ fn cold_run_names_every_missing_dep_at_once() {
     let url_b = server.url("b.rutbundle");
     // the pins are never consulted — the store is cold, the gate
     // refuses before any mount door opens
-    let pin = rut_driver::sha256_hex(b"same bytes, two names");
+    let pin = rut_driver::EntryMeta::sha256_of(b"same bytes, two names");
     let (root, app) = consumer_world(
         "agg consumer",
         &format!(r#""a": {{"url": "{url_a}"}}, "b": {{"url": "{url_b}"}}"#),

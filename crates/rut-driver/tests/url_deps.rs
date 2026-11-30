@@ -20,64 +20,10 @@ use common::{
     dep_dir, empty, load, load_packed, pack_bin, pack_bin_primed, pack_zip, write_lock, Table,
 };
 
-use rut_driver::sha256_hex;
-use rut_driver::Mode;
+use rut_driver::{Depot, Mode};
 
 // ------------------------------------------------------------------
 // the fixture world: real dirs, real packed bundles
-
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::Session::builder()
-            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
-            .build()
-            .compile(),
-    )
-}
-
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::Session::builder()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .bundle(
-                rut_driver::Bundle::builder()
-                    .pkg(
-                        rut_driver::Pkg::builder(spec, src, Mode::Impl)
-                            .manifest(rut_driver::Manifest::lib(spec, &["calc_host"]))
-                            .build(),
-                    )
-                    .pkg(
-                        rut_native::tree_pkg("calc_host")
-                            .expect("the toolchain tree's rut/calc_host"),
-                    )
-                    .build(),
-            )
-            .entrypoint(spec)
-            .build()
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
-    match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
-    }
-}
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("url-deps-{tag}"))
@@ -133,25 +79,18 @@ fn leaf_world(tag: &str, name: &str, body: &str) -> rut_testkit::Scratch {
 
 const UTIL_BODY: &str = "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n";
 
-/// `<name>@<pin16>` — the store dir one pinned dep lands at (the pin
-/// IS the address). Local twin: the derivation is `FileDepot`'s
-/// private law now; this test lays fixtures where `rut install`
-/// would publish.
-fn store_dir(name: &str, pin: &str) -> String {
-    let pin = pin.to_ascii_lowercase();
-    format!("{name}@{}", &pin[..pin.len().min(16)])
-}
-
-/// Inside a store dep dir: the extracted tree.
-const UNPACK_DIR: &str = "unpack";
-
-/// The meta.json the tests lay where `rut install` would publish —
-/// the byte shape `EntryMeta::to_json` renders (the depot's parse is
-/// exact, the depot_laws suite pins the render).
-fn meta_json(name: &str, url: &str, pin: &str, format: &str) -> String {
-    format!(
-        "{{\n  \"name\": \"{name}\",\n  \"url\": \"{url}\",\n  \"sha256\": \"{pin}\",\n  \"format\": \"{format}\",\n  \"format_version\": 1\n}}\n"
-    )
+/// The store's ONE entry dir under `<home>/deps` — DISCOVERED from
+/// the store itself (every fixture store here holds exactly one),
+/// never derived: the address is `FileDepot`'s private law, spelled
+/// nowhere. The fixtures observe what `put` laid.
+fn the_entry(home: &Home) -> std::path::PathBuf {
+    let deps = home.path().join("deps");
+    let mut rows: Vec<std::path::PathBuf> = std::fs::read_dir(&deps)
+        .expect("the store's deps/ dir exists")
+        .map(|row| row.expect("read the store row").path())
+        .collect();
+    assert_eq!(rows.len(), 1, "the fixture store holds one entry: {rows:?}");
+    rows.pop().expect("one entry")
 }
 
 /// A deep util tree: the root declares `pub mod layout;`, layout
@@ -320,7 +259,9 @@ fn the_manifest_pin_retires_loudly_even_with_a_fetcher() {
     let root = leaf_world("pin", "util", UTIL_BODY);
     let bytes = pack_bin(&root.join("util"), &empty()).expect("pack util");
     let url = "https://fixtures.test/util.rutbundle";
-    let pin = sha256_hex(&bytes);
+    let pin = rut_driver::EntryMeta::of("util", url, &bytes)
+        .sha256()
+        .to_string();
 
     let app = root.join("app");
     write(
@@ -522,25 +463,33 @@ fn embedder_offer_mounts_the_store_unpack_tree() {
         "use util::{twice};\nentry fn go() -> i64 {\n    return twice(21);\n}\n",
     );
 
-    // the store entry: the tests lay it where install would — the pin
-    // is the bytes' sha256, the meta vouches it, and the tree carries
-    // the marker the fixture zip never had
+    // the store entry: primed where install publishes — through the
+    // depot's own `put` (the artifact, the vouching meta, this tree
+    // verbatim); the marker rides the store copies the fixture zip
+    // never had
     let home = Home::new("zipstore");
-    let pin = sha256_hex(&zip);
-    let dep_dir = home.path().join("deps").join(store_dir("util", &pin));
-    let unpack = dep_dir.join(UNPACK_DIR);
-    std::fs::create_dir_all(unpack.join("src")).unwrap();
-    std::fs::write(unpack.join("rut.jsonc"), manifest("util", "mod.rut", "")).unwrap();
-    std::fs::write(
-        unpack.join("src/mod.rut"),
-        format!("// mounted from the store\n{UTIL_BODY}"),
-    )
-    .unwrap();
-    std::fs::write(
-        dep_dir.join("meta.json"),
-        meta_json("util", url, &pin, "zip"),
-    )
-    .unwrap();
+    let unpack = {
+        let mut depot_fs = rut_native::Disk::new();
+        let mut depot = home.depot(&mut depot_fs);
+        depot
+            .put(
+                "util",
+                url,
+                &zip,
+                &[
+                    (
+                        "rut.jsonc".to_string(),
+                        manifest("util", "mod.rut", "").into_bytes(),
+                    ),
+                    (
+                        "src/mod.rut".to_string(),
+                        format!("// mounted from the store\n{UTIL_BODY}").into_bytes(),
+                    ),
+                ],
+            )
+            .expect("prime the store");
+        the_entry(&home).join("unpack")
+    };
 
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), zip);
@@ -663,18 +612,26 @@ fn a_gutted_depot_tree_refuses_loudly() {
         "use util::{twice};\nentry fn go() -> i64 {\n    return twice(21);\n}\n",
     );
 
-    // the store entry: the manifest rides, `src/` does not
+    // the store entry: the manifest rides, `src/` does not — primed
+    // through the depot's own `put` (the artifact, the vouching meta,
+    // this tree verbatim)
     let home = Home::new("zipgut");
-    let pin = sha256_hex(&zip);
-    let dep_dir = home.path().join("deps").join(store_dir("util", &pin));
-    let unpack = dep_dir.join(UNPACK_DIR);
-    std::fs::create_dir_all(&unpack).unwrap();
-    std::fs::write(unpack.join("rut.jsonc"), manifest("util", "mod.rut", "")).unwrap();
-    std::fs::write(
-        dep_dir.join("meta.json"),
-        meta_json("util", url, &pin, "zip"),
-    )
-    .unwrap();
+    let unpack = {
+        let mut depot_fs = rut_native::Disk::new();
+        let mut depot = home.depot(&mut depot_fs);
+        depot
+            .put(
+                "util",
+                url,
+                &zip,
+                &[(
+                    "rut.jsonc".to_string(),
+                    manifest("util", "mod.rut", "").into_bytes(),
+                )],
+            )
+            .expect("prime the store");
+        the_entry(&home).join("unpack")
+    };
 
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), zip);
@@ -726,21 +683,40 @@ fn a_gutted_mod_child_refuses_loudly() {
     );
     write(&app, "src/mod.rut", DEEP_APP);
 
-    // the store entry: manifest + root + layout ride; the grid dir is
-    // there, its module file is not
+    // the store entry: primed WHOLE through the depot's own `put`
+    // (artifact + vouching meta + tree), then the gut — the grid dir
+    // stays, its module file is removed
     let home = Home::new("zipdeepgut");
-    let pin = sha256_hex(&zip);
-    let dep_dir = home.path().join("deps").join(store_dir("util", &pin));
-    let unpack = dep_dir.join(UNPACK_DIR);
-    std::fs::create_dir_all(unpack.join("src/layout/grid")).unwrap();
-    std::fs::write(unpack.join("rut.jsonc"), manifest("util", "mod.rut", "")).unwrap();
-    std::fs::write(unpack.join("src/mod.rut"), DEEP_ROOT).unwrap();
-    std::fs::write(unpack.join("src/layout/mod.rut"), DEEP_LAYOUT).unwrap();
-    std::fs::write(
-        dep_dir.join("meta.json"),
-        meta_json("util", url, &pin, "zip"),
-    )
-    .unwrap();
+    let unpack = {
+        let mut depot_fs = rut_native::Disk::new();
+        let mut depot = home.depot(&mut depot_fs);
+        depot
+            .put(
+                "util",
+                url,
+                &zip,
+                &[
+                    (
+                        "rut.jsonc".to_string(),
+                        manifest("util", "mod.rut", "").into_bytes(),
+                    ),
+                    ("src/mod.rut".to_string(), DEEP_ROOT.as_bytes().to_vec()),
+                    (
+                        "src/layout/mod.rut".to_string(),
+                        DEEP_LAYOUT.as_bytes().to_vec(),
+                    ),
+                    (
+                        "src/layout/grid/mod.rut".to_string(),
+                        DEEP_GRID.as_bytes().to_vec(),
+                    ),
+                ],
+            )
+            .expect("prime the store");
+        the_entry(&home).join("unpack")
+    };
+    // the gut: an EMPTY real dir — the child lookup must die there,
+    // and the walk must never repair it
+    std::fs::remove_file(unpack.join("src/layout/grid/mod.rut")).unwrap();
 
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), zip);
@@ -795,33 +771,40 @@ fn a_whole_deep_store_tree_mounts_from_the_store() {
     );
     write(&app, "src/mod.rut", DEEP_APP);
 
-    // the store entry: the whole tree laid out, the store's own
-    // copies marked where it matters (root + the deep grandchild)
+    // the store entry: the whole tree primed through the depot's own
+    // `put`, the store's own copies marked where it matters (root +
+    // the deep grandchild)
     let home = Home::new("zipdeepstore");
-    let pin = sha256_hex(&zip);
-    let unpack = home
-        .path()
-        .join("deps")
-        .join(store_dir("util", &pin))
-        .join(UNPACK_DIR);
-    std::fs::create_dir_all(unpack.join("src/layout/grid")).unwrap();
-    std::fs::write(unpack.join("rut.jsonc"), manifest("util", "mod.rut", "")).unwrap();
-    std::fs::write(
-        unpack.join("src/mod.rut"),
-        format!("// mounted from the store\n{DEEP_ROOT}"),
-    )
-    .unwrap();
-    std::fs::write(unpack.join("src/layout/mod.rut"), DEEP_LAYOUT).unwrap();
-    std::fs::write(
-        unpack.join("src/layout/grid/mod.rut"),
-        format!("// mounted from the store\n{DEEP_GRID}"),
-    )
-    .unwrap();
-    std::fs::write(
-        unpack.parent().unwrap().join("meta.json"),
-        meta_json("util", url, &pin, "zip"),
-    )
-    .unwrap();
+    let unpack = {
+        let mut depot_fs = rut_native::Disk::new();
+        let mut depot = home.depot(&mut depot_fs);
+        depot
+            .put(
+                "util",
+                url,
+                &zip,
+                &[
+                    (
+                        "rut.jsonc".to_string(),
+                        manifest("util", "mod.rut", "").into_bytes(),
+                    ),
+                    (
+                        "src/mod.rut".to_string(),
+                        format!("// mounted from the store\n{DEEP_ROOT}").into_bytes(),
+                    ),
+                    (
+                        "src/layout/mod.rut".to_string(),
+                        DEEP_LAYOUT.as_bytes().to_vec(),
+                    ),
+                    (
+                        "src/layout/grid/mod.rut".to_string(),
+                        format!("// mounted from the store\n{DEEP_GRID}").into_bytes(),
+                    ),
+                ],
+            )
+            .expect("prime the store");
+        the_entry(&home).join("unpack")
+    };
 
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), zip);

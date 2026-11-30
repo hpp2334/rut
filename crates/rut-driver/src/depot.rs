@@ -126,6 +126,15 @@ impl EntryMeta {
         }
     }
 
+    /// The bare-hex read off the ONE hashing door: the sha256 of
+    /// `bytes` alone, for a pin that names no entry yet (a fixture's
+    /// cache key, a path derivation). The arithmetic stays
+    /// `sha256_hex` (`pub(crate)`) — this read and [`EntryMeta::of`]
+    /// are its whole public face.
+    pub fn sha256_of(artifact: &[u8]) -> String {
+        sha256_hex(artifact)
+    }
+
     /// the manifest row's name — the address's left half
     pub fn name(&self) -> &str {
         &self.name

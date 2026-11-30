@@ -150,7 +150,7 @@ fn leaf_bundle(tag: &str, name: &str, body: &str) -> Vec<u8> {
 /// `install_lock.rs`'s own law now.
 fn lockfile_for(home: &Path, project: &Path) -> PathBuf {
     let canonical = project.canonicalize().unwrap();
-    let hash = rut_driver::sha256_hex(canonical.to_string_lossy().as_bytes());
+    let hash = rut_driver::EntryMeta::sha256_of(canonical.to_string_lossy().as_bytes());
     home.join("locks").join(format!("{}.lock", &hash[..16]))
 }
 
@@ -241,7 +241,9 @@ fn a_second_install_waits_for_the_holder_then_proceeds() {
     );
     let (code, _out, err) = output(first.wait_with_output().unwrap());
     assert_eq!(code, 0, "the first install lands: {err}");
-    let pin = rut_driver::sha256_hex(&bytes);
+    let pin = rut_driver::EntryMeta::of("util", &url, &bytes)
+        .sha256()
+        .to_string();
     let lock = rut_driver::parse_lock(&std::fs::read_to_string(app.join("rut.lock")).unwrap())
         .expect("rut.lock is whole after both installs");
     assert_eq!(lock.deps()[0].sha256, pin);

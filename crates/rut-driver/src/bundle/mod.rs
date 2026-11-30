@@ -30,9 +30,12 @@ pub use files::{
     bundle_key, cache_ext, entry_rel, read_entry, src_rel, DECL_ROOT_MODULE, MANIFEST_NAME,
     ROOT_MODULE,
 };
+/// the pin law's arithmetic — the crate's one hasher; its public face
+/// is [`EntryMeta`](crate::EntryMeta)'s door and reads
+pub(crate) use identity::sha256_hex;
 pub use identity::{
-    fp16_of, fp16_of_tree, identity, is_identity, mount_name, parse_identity, sha256_hex,
-    valid_mount_key, DEPS_DIR,
+    fp16_of, fp16_of_tree, identity, is_identity, mount_name, parse_identity, valid_mount_key,
+    DEPS_DIR,
 };
 pub use manifest::{parse_manifest, valid_spec, Entry, Manifest, ManifestError, PkgType};
 

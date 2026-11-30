@@ -32,7 +32,7 @@ pub fn write_lock(dir: &Path, table: &BTreeMap<String, Vec<u8>>) {
         .map(|(url, bytes)| rut_driver::LockRow {
             pkg: spec_of(url),
             url: url.clone(),
-            sha256: rut_driver::sha256_hex(bytes),
+            sha256: rut_driver::EntryMeta::sha256_of(bytes),
         })
         .collect();
     std::fs::write(

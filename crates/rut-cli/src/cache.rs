@@ -842,7 +842,7 @@ mod tests {
             b"the-compiled-ir".to_vec(),
         )])
         .expect("pack the bundle");
-        let pin = rut_driver::sha256_hex(&bytes);
+        let pin = EntryMeta::of("util", url, &bytes).sha256().to_string();
         let lock = rut_driver::LockFile::from_rows(vec![rut_driver::LockRow {
             pkg: "util".into(),
             url: url.into(),
@@ -877,9 +877,9 @@ mod tests {
             b"the-compiled-ir".to_vec(),
         )])
         .expect("pack the bundle");
-        // the pin IS the bytes' hash — the depot derives it (the entry
+        // the pin IS the bytes' hash — the door derives it (the entry
         // stays internally truthful by construction)
-        let pin = rut_driver::sha256_hex(&bytes);
+        let pin = EntryMeta::of("util", url, &bytes).sha256().to_string();
         {
             let mut fs = rut_native::Disk::new();
             let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
@@ -947,7 +947,7 @@ mod tests {
             b"the-compiled-ir".to_vec(),
         )])
         .expect("pack the bundle");
-        let pin = rut_driver::sha256_hex(&bytes);
+        let pin = EntryMeta::of("util", url, &bytes).sha256().to_string();
         let project = locked_project("idempotent-lock", &[("util", url, &pin)]);
         {
             let mut fs = rut_native::Disk::new();
@@ -1025,7 +1025,7 @@ mod tests {
             ),
         ];
         let zip = rut_driver::bundle::write_srczip(&entries).expect("pack the zip");
-        let pin = rut_driver::sha256_hex(&zip);
+        let pin = EntryMeta::of("ink", url, &zip).sha256().to_string();
         {
             let mut fs = rut_native::Disk::new();
             let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
@@ -1079,8 +1079,12 @@ mod tests {
         };
         // the pins are the bytes' real hashes — the lock rows name the
         // entries the depot laid
-        let pin = rut_driver::sha256_hex(&bundle(b"u"));
-        let other = rut_driver::sha256_hex(&bundle(b"p"));
+        let pin = EntryMeta::of("util", url, &bundle(b"u"))
+            .sha256()
+            .to_string();
+        let other = EntryMeta::of("pouch", other_url, &bundle(b"p"))
+            .sha256()
+            .to_string();
         {
             let mut fs = rut_native::Disk::new();
             let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());

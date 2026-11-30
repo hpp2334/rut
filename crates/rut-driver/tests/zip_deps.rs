@@ -11,7 +11,6 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use common::{empty, load, load_packed, pack_bin, pack_zip, pack_zip_primed, Table};
-use rut_driver::sha256_hex;
 
 // ------------------------------------------------------------------
 // the fixture world
@@ -130,7 +129,9 @@ fn a_source_zip_dep_packs_mounts_and_runs() {
         "src/mod.rut",
         "use util::{answer};\nentry fn go() -> i64 { return answer(); }\n",
     );
-    let zip_sha = sha256_hex(&zip);
+    let zip_sha = rut_driver::EntryMeta::of("util", url, &zip)
+        .sha256()
+        .to_string();
     write(
         &app,
         "rut.lock",
@@ -207,7 +208,9 @@ fn a_packed_zip_embeds_its_path_deps_and_the_consumer_sees_them() {
         "src/mod.rut",
         "use ink::{tag};\nentry fn go() -> str { return tag(); }\n",
     );
-    let zip_sha = sha256_hex(&zip);
+    let zip_sha = rut_driver::EntryMeta::of("ink", url, &zip)
+        .sha256()
+        .to_string();
     write(
         &app,
         "rut.lock",
@@ -242,7 +245,9 @@ fn a_rutbundle_url_dep_embeds_as_ir_and_loads_through_the_wire_lane() {
         "src/mod.rut",
         "use util::{answer};\npub fn the_answer() -> i64 { return answer(); }\n",
     );
-    let bundle_sha = sha256_hex(&bundle);
+    let bundle_sha = rut_driver::EntryMeta::of("util", url, &bundle)
+        .sha256()
+        .to_string();
     write(
         &app,
         "rut.lock",
@@ -274,7 +279,9 @@ fn a_rutbundle_url_dep_embeds_as_ir_and_loads_through_the_wire_lane() {
         "src/mod.rut",
         "use app::{the_answer};\nentry fn go() -> i64 { return the_answer(); }\n",
     );
-    let zip_sha = sha256_hex(&zip);
+    let zip_sha = rut_driver::EntryMeta::of("app", zip_url, &zip)
+        .sha256()
+        .to_string();
     write(
         &fan,
         "rut.lock",

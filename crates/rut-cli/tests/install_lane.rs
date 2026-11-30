@@ -257,7 +257,10 @@ fn install_writes_a_deterministic_lock() {
     assert_eq!(parsed.deps().len(), 1, "one row: {:?}", parsed.deps());
     assert_eq!(parsed.deps()[0].pkg, "util");
     assert_eq!(parsed.deps()[0].url, url);
-    assert_eq!(parsed.deps()[0].sha256, rut_driver::sha256_hex(&bytes));
+    assert_eq!(
+        parsed.deps()[0].sha256,
+        rut_driver::EntryMeta::of("util", &url, &bytes).sha256()
+    );
 }
 
 // -- 2 ----------------------------------------------------------------
@@ -468,7 +471,10 @@ fn locked_refuses_content_drift_and_never_touches_the_lock() {
     let stale_pin = rut_driver::parse_lock(&lock).unwrap().deps()[0]
         .sha256
         .clone();
-    assert_eq!(stale_pin, rut_driver::sha256_hex(&bytes));
+    assert_eq!(
+        stale_pin,
+        rut_driver::EntryMeta::of("util", &url, &bytes).sha256()
+    );
 
     // the CDN re-serves different bytes: swap the payload AND clear the
     // store dir (the fetcher is store-first — a warm entry would
@@ -478,7 +484,9 @@ fn locked_refuses_content_drift_and_never_touches_the_lock() {
         "util",
         "pub fn twice(v: i64) -> i64 {\n    return v * 3;\n}\n",
     );
-    let fresh_pin = rut_driver::sha256_hex(&fresh);
+    let fresh_pin = rut_driver::EntryMeta::of("util", &url, &fresh)
+        .sha256()
+        .to_string();
     assert_ne!(stale_pin, fresh_pin);
     server.re_serve("util.rutbundle", fresh);
     let entry = store_dir_for(&home, "util", &url, &stale_pin);

@@ -39,9 +39,6 @@ pub mod decl;
 mod lock;
 pub mod mods;
 
-/// The pin law's arithmetic — public while the tests' fixture pins
-/// hash by it; the depot's hashing door is [`EntryMeta::of`].
-pub use bundle::sha256_hex;
 pub use bundle::{parse_manifest, Manifest};
 /// The wasm envelope's compile record — `ir_dump` rides
 /// [`Compiled::ir_dump`] (the record's own door; no free fn on the

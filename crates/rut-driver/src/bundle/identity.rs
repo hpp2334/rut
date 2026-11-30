@@ -12,8 +12,11 @@
 //! (`deps/<identity>/`), scope-ledger rows, and the mount table's
 //! keys (a mount key is a bare name OR an identity). The packer
 //! computes the fingerprint from the staged entries it is about to
-//! emit; the loader recomputes it from the archive and REFUSES a
-//! mismatch (a doctored dirname).
+//! emit; the read side recomputes it and REFUSES a mismatch (a
+//! doctored dirname) at its two gates — the bundle reader's group
+//! check (the layout walk's fingerprint-over-content law) and the
+//! session mount's staging check (the archive's dep groups,
+//! flavor-matched to the packer's staging).
 
 use crate::bundle::manifest::valid_spec;
 
@@ -40,11 +43,11 @@ fn fp16_of_parts(parts: [&[u8]; 4]) -> String {
     s
 }
 
-/// The hex sha256 of `bytes` — the pin law's arithmetic. Public
-/// while the tests' fixture pins hash by it; the depot's hashing
-/// door is [`EntryMeta::of`](crate::EntryMeta::of) — a depot
-/// consumer never hashes.
-pub fn sha256_hex(bytes: &[u8]) -> String {
+/// The hex sha256 of `bytes` — the pin law's arithmetic, the crate's
+/// one hasher (`pub(crate)`: only the crate composes it). The public
+/// face is [`EntryMeta::of`](crate::EntryMeta::of) and its reads — a
+/// depot consumer never hashes.
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(bytes);
     let mut out = String::with_capacity(digest.len() * 2);
