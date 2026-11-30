@@ -1,16 +1,15 @@
-//! The compile pipeline: the program compiler ([`program`]), the seed
-//! types ([`seeds`]), and the IR dump renderer ([`dump`]). The engine's
-//! own packages are no constructors: `core` auto-rides in `.compile()`
-//! (the §0.14 law made literal), and every other package — `calc`
-//! included — is an ordinary walked tree package (rut-native's
-//! `tree_pkg`).
+//! The compile pipeline — the engine room: every unit compiles here
+//! ([`program`]'s pre lane: parse → check → LIR, one unit per mounted
+//! file), the seed types ([`seeds`]) stage the merged world's
+//! surfaces, and [`dump`] renders the IR pane. All of it sits behind
+//! the run chain — `Session::builder()..build()..compile()` is the
+//! one compile door, and [`Compiled::ir_dump`] the one dump read; no
+//! free compile door and no free dump fn are public.
 
-pub mod dump;
-pub mod material;
-pub mod program;
-pub mod seeds;
-
-pub use dump::ir_dump_of;
+pub(crate) mod dump;
+pub(crate) mod material;
+pub(crate) mod program;
+pub(crate) mod seeds;
 
 pub(crate) use program::compile_program_pre;
 pub(crate) use seeds::{SeedGroup, Seeds};

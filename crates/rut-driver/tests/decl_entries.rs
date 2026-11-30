@@ -227,15 +227,34 @@ fn a_host_tree_packs_the_rows_envelope_and_lowers_the_same() {
         ),
     ]);
     let root_text = "pub mod net;\n\n// the root's own row\npub host fn legacy_ping() -> bool;\n";
-    // the envelope IS the rows: root verbatim, children path-keyed
-    let envelope = rut_driver::mods::rows_json(root_text, &mods);
+    // END-TO-END first: the real directory — root surface +
+    // `net/mod.d.rut` + `net/tls/mod.d.rut` — packs through the gate
+    // (the envelope lowers to the tree's own rows, or the pack
+    // refuses), and the packed `rut.mods` entry IS the rows render:
+    // root verbatim, the children path-keyed, comments surviving
+    // verbatim
+    let root = scratch("host-envelope");
+    let dir = root.join("myhost");
+    write(
+        &dir,
+        "rut.jsonc",
+        r#"{"name": "myhost", "type": "host", "entry": {"type": "mod.d.rut"}}"#,
+    );
+    write(&dir, "src/mod.d.rut", root_text);
+    write(&dir, "src/net/mod.d.rut", &mods["net"].text);
+    write(&dir, "src/net/tls/mod.d.rut", &mods["net/tls"].text);
+    let bytes = pack_bin(&dir, &empty()).expect("the host tree packs — the envelope agrees");
+    let envelope = rut_driver::bundle::parse_bundle(&bytes)
+        .expect("the pack is a container")
+        .into_iter()
+        .find(|(n, _)| n == "rut.mods")
+        .map(|(_, b)| String::from_utf8(b).expect("the rows are utf-8"))
+        .expect("the rows envelope rides the pack");
     assert!(envelope.contains("pub mod net;"), "{envelope}");
     assert!(
         envelope.contains("// the request lane"),
         "comments survive verbatim: {envelope}"
     );
-    // deterministic
-    assert_eq!(envelope, rut_driver::mods::rows_json(root_text, &mods));
     // the tree lowers into the same rows the envelope must serve —
     // the nesting stamps the paths
     let tree = lower_decl_module(root_text, &mods, "tree").expect("the tree lowers");
@@ -253,21 +272,7 @@ fn a_host_tree_packs_the_rows_envelope_and_lowers_the_same() {
         ],
         "the nesting stamps the paths"
     );
-    // END-TO-END: the real directory — root surface + `net/mod.d.rut`
-    // + `net/tls/mod.d.rut` — packs through the gate (the envelope
-    // lowers to the tree's own rows, or the pack refuses), and the
-    // packed tree mounts back to the SAME rows
-    let root = scratch("host-envelope");
-    let dir = root.join("myhost");
-    write(
-        &dir,
-        "rut.jsonc",
-        r#"{"name": "myhost", "type": "host", "entry": {"type": "mod.d.rut"}}"#,
-    );
-    write(&dir, "src/mod.d.rut", root_text);
-    write(&dir, "src/net/mod.d.rut", &mods["net"].text);
-    write(&dir, "src/net/tls/mod.d.rut", &mods["net/tls"].text);
-    let bytes = pack_bin(&dir, &empty()).expect("the host tree packs — the envelope agrees");
+    // the packed tree mounts back to the SAME rows the tree lowered
     let loaded = rut_driver::Bundle::parse(&bytes)
         .and_then(|b| b.walk())
         .expect("the decl root mounts");
@@ -296,26 +301,16 @@ fn an_old_v11_archive_refuses_the_11_lane_is_gone() {
     // the old lane is GONE: a hand-built v11 archive — manifest 11, a
     // host tree riding the rows envelope — refuses at the ONE version
     // gate with the re-pack recipe. Stale bytes re-pack; nothing is
-    // grandfathered.
-    let mods_rows = rut_driver::mods::rows_json(
-        "pub mod net;\npub host fn legacy_ping() -> bool;\n",
-        &BTreeMap::from([(
-            "net".to_string(),
-            ModSource {
-                path: "net".into(),
-                vis: rut_ast::Vis::Pub,
-                text: "pub host fn connect(url: str) -> opaque;\n".into(),
-                file: "mod.d.rut".into(),
-            },
-        )]),
-    );
+    // grandfathered. (The rows JSON is hand-spelled: a forged old
+    // artifact's fixture bytes.)
+    let mods_rows = r#"{"": "pub mod net;\npub host fn legacy_ping() -> bool;\n", "net": "pub host fn connect(url: str) -> opaque;\n"}"#;
     let bytes = rut_driver::bundle::write_bundle(&[
         (
             "rut.jsonc".into(),
             br#"{ "format": "rutbundle", "format_version": 11, "name": "oldie", "type": "host", "entry": { "type": "./oldie.d.rut" } }"#.to_vec(),
         ),
         ("mod.d.rut".into(), b"pub mod net;\npub host fn legacy_ping() -> bool;\n".to_vec()),
-        ("rut.mods".into(), mods_rows.into_bytes()),
+        ("rut.mods".into(), mods_rows.as_bytes().to_vec()),
     ])
     .unwrap();
     let err = rut_driver::Bundle::parse(&bytes)

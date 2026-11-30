@@ -1,9 +1,37 @@
 //! The `.rutbundle` container's round-trip laws — moved verbatim from
 //! `src/bundle/container.rs`'s `#[cfg(test)]` module (Phase 5, the
 //! movers): byte-determinism, the CRC gate, the STORE-only and zip64
-//! refusals, and the golden byte pin on the writer.
+//! refusals, and the golden byte pin on the writer. The raw zip layer's
+//! own pins (Phase 5 movers from `src/bundle/zip.rs`) re-pin here
+//! through the same container doors (Phase 8): round-trip order and
+//! payloads, determinism, and the refusal texts.
 
 use rut_driver::bundle::{parse_bundle, write_bundle};
+
+#[test]
+fn round_trip_keeps_order_names_and_payloads() {
+    // the zip layer's round-trip law, through the container doors:
+    // entries come back in archive order, every payload byte-identical
+    let entries = vec![
+        ("rut.json".to_string(), br#"{"name": "x"}"#.to_vec()),
+        (
+            "x.rut".to_string(),
+            b"fn main() -> i32 { return 7; }\n".to_vec(),
+        ),
+    ];
+    let parsed = parse_bundle(&write_bundle(&entries).unwrap()).unwrap();
+    assert_eq!(parsed.len(), 2);
+    assert_eq!(parsed[0].0, "rut.json");
+    assert_eq!(parsed[0].1, br#"{"name": "x"}"#);
+    assert_eq!(parsed[1].0, "x.rut");
+    assert_eq!(parsed[1].1, entries[1].1);
+    // unknown names ride through untouched (forward compat is the
+    // layer's default, the policy refines it)
+    let odd = vec![("pouch/pouch.rut".to_string(), b"src".to_vec())];
+    let parsed = parse_bundle(&write_bundle(&odd).unwrap()).unwrap();
+    assert_eq!(parsed[0].0, "pouch/pouch.rut");
+    assert_eq!(parsed[0].1, b"src");
+}
 
 #[test]
 fn round_trip_and_determinism() {
@@ -36,12 +64,25 @@ fn crc_corruption_is_caught() {
     assert_ne!(bytes[at], bytes[at] ^ 0x01);
     bytes[at] ^= 0x01;
     let err = parse_bundle(&bytes).unwrap_err();
-    assert!(err.0.contains("CRC"), "{err}");
+    // the CRC refusal names the entry (the ZipLayerError::Checksum
+    // mapping, pinned verbatim — the variant distinction is
+    // layer-internal, the public face is the text)
+    assert_eq!(
+        err.0, "corrupt bundle: entry `x.rut` fails its CRC-32 check",
+        "{err}"
+    );
 }
 
 #[test]
 fn not_a_zip_and_deflate_refused() {
-    assert!(parse_bundle(b"definitely not a zip").is_err());
+    // the ZipLayerError::NotAZip mapping, pinned verbatim: a
+    // not-a-zip input is its own refusal, spelled the same at both
+    // layers
+    let err = parse_bundle(b"definitely not a zip").unwrap_err();
+    assert_eq!(
+        err.0, "not a zip archive (no end-of-central-directory)",
+        "{err}"
+    );
     // a real deflate entry: method 8 in the central directory must refuse
     let mut bytes = write_bundle(&[("x.rut".to_string(), b"hi".to_vec())]).unwrap();
     // central dir: find the CDH signature and patch its method field

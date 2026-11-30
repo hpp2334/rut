@@ -28,8 +28,8 @@
 use std::path::{Path, PathBuf};
 
 use rut_ast::Vis;
-use rut_driver::mods::{collect_module_set, DeclKind, ModSource};
-use rut_driver::{MountedBody, Walk};
+use rut_driver::mods::ModSource;
+use rut_driver::{MountedBody, RutRun, Walk};
 
 mod common;
 use common::{dep_dir, empty, pack_bin, pkg_named};
@@ -304,35 +304,53 @@ fn a_symlinked_child_dir_is_not_descended() {
 
 #[test]
 fn collection_gathers_every_file_with_its_mod_path() {
+    // the collection (the compile lane's plumbing) through the door:
+    // the decl rows the walk mounted — root, `layout`, `layout/grid`,
+    // each with its mod path attached — are what a qualified
+    // own-package use binds (every leaf found at the mod path it was
+    // collected under)
     let root = world("collect", false);
     let loaded = load(&root.join("pkg"));
-    let pkg = loaded.pkg("pkg").expect("pkg mounted");
-    let (set, problems) = collect_module_set("pkg", pkg);
-    assert!(problems.is_empty(), "{problems:?}");
-    assert_eq!(set.paths(), vec!["", "layout", "layout/grid"]);
-    let root_unit = &set.units[0];
-    assert_eq!(root_unit.path, "");
-    let layout_rows = &set.units[1];
-    assert_eq!(layout_rows.path, "layout");
-    let grid = &layout_rows
-        .decls
+    let mut pkg = loaded.pkg("pkg").expect("pkg mounted").clone();
+    let MountedBody::Source { text, is_decl } = &mut pkg.body else {
+        panic!("pkg has a source body");
+    };
+    assert!(!*is_decl);
+    *text = "mod layout;\nentry fn main() -> i32 { return layout::grid::cell(); }\n".to_string();
+    let c = RutRun::new()
+        .mount(pkg)
+        .entrypoint("pkg")
+        .compile()
+        .expect("the collected rows bind the qualified use");
+    assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
+    assert!(c.graph.program.is_some());
+}
+
+#[test]
+fn a_broken_child_file_is_diagnosed_at_its_own_file() {
+    // the broken child's loud half is the compile's: the mount stays
+    // silent (decl-walking a broken file would guess), and the compile
+    // names the broken file — the display law, the file the error
+    // points at is the one that exists
+    let root = world("broken-child", false);
+    let pkg = root.join("pkg");
+    write(&pkg, "src/layout/mod.rut", "pub fn broken( {{\n");
+    let compiled = load(&root.join("pkg"))
+        .pkgs
         .iter()
-        .find(|d| d.kind == DeclKind::Mod)
-        .expect("layout declares grid");
-    assert_eq!(grid.name, "grid");
-    assert_eq!(grid.vis, Vis::Pub);
-    let span_fn = &layout_rows
-        .decls
-        .iter()
-        .find(|d| d.kind == DeclKind::Fn)
-        .expect("layout declares span");
-    assert_eq!(span_fn.name, "span");
-    let cell_fn = &set.units[2]
-        .decls
-        .iter()
-        .find(|d| d.kind == DeclKind::Fn)
-        .expect("grid declares cell");
-    assert_eq!(cell_fn.name, "cell");
+        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
+        .entrypoint("pkg")
+        .compile()
+        .expect("the compile carries the diags");
+    assert!(
+        compiled
+            .graph
+            .diags
+            .iter()
+            .any(|d| d.file.as_deref() == Some("pkg/layout")),
+        "the broken child's syntax is the compile's loud half, at the child: {:?}",
+        compiled.graph.diags
+    );
 }
 
 #[test]

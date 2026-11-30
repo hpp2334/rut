@@ -397,14 +397,13 @@ contain those names.
 | `.mount(mounted)` | the data door beside the classification — the walk's `Mounted`s and the hand mounts' builder shape enter here; byte carriers (a decoded archive, an assembled source member) offer through `.pkg(..)` instead. First offer wins, exactly like the classification |
 | `.entrypoint(name)` | the root pkg — the graph compiles it and its transitive uses |
 | `.compile() -> Result<Compiled, RunError>` | the terminal step ([the law](#the-compile-law)) |
-| `Compiled { graph, hosts }` | the linked graph (diags inside — check `graph.diags` before trusting `graph.program`) and the host registry every `Offer::Host` installed |
+| `Compiled { graph, hosts }` | the linked graph (diags inside — check `graph.diags` before trusting `graph.program`), the host registry every `Offer::Host` installed, and `Compiled::ir_dump()` — the record's own IR read |
 | `Bundle::parse(&bytes)` | decode + verify an archive ONCE (CRC, version, group decode) — the handle is reusable across runs; `bundle.restore_symbols(&map)` restores a stripped artifact's names on the handle ([symbol stripping](symbol-stripping.md)); `bundle.walk()` is the raw mount assembly |
 | `Walk { pkgs, root }` | a walk's yield; `walked.pkg(name)` picks one pkg |
 | `Mounted::source / decl / host / compiled` | the walked pkg data's constructors ([the offer](#the-walk-vs-the-offer)) |
 | `RunError` | why a run refused to compose or compile — shape (bad name, missing entrypoint) or closure (a `use` nothing offered resolves); the message IS the diagnostic |
 | `declared_host_fns(pkgs)` | the declared rows, async-expanded, flattened — the raw lane's `verify_against` input |
 | `host_pkg_ctx(pkgs)` | the declared rows, partitioned by scope — for hosts that build registries OUTSIDE the chain (a bench probe's fresh `Vm` per iteration, a raw-row host's `verify_against`) |
-| `ir_dump_of(..)` | the raw pipeline piece (tooling): the IR dump renderer behind `Compiled::ir_dump()` |
 | `lower_decl_module(text, children, file)` | lower a `.d.rut` surface to host rows (`children` = the mounted `mod` tree — a declared child with no mounted `NAME/mod.d.rut` is a loud error; registration is path-qualified, `pkg::net::connect`) |
 | `bundle::{parse_manifest, Bundle, Layout, ..}` | the container codec, the `rut.jsonc` grammar, the reader (both root kinds) — pure, in-memory |
 | `pack::{pack, pack_inline_pkg, PackOpts, ..}` | the pure emit half of packing (`rut-native` owns the walk + dev tables + the gate); `pack_inline_pkg(name, text)` assembles a one-member source bundle — never compiles |

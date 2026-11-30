@@ -1,7 +1,8 @@
 //! The `.rutbundle` container — one module owns the whole format:
 //! the container codec ([`container`]), the manifest grammar
 //! ([`manifest`]), the entry-key helpers ([`files`]), and the reader
-//! ([`read`], whose [`read::Layout`] is the compiled view).
+//! (`read`, whose `Layout` is the compiled view — crate internal;
+//! `run::Bundle` is the program value the run chain answers).
 //!
 //! **The module never touches the filesystem.** Everything is pure:
 //! bytes in, values out. Packing itself (the directory's reads, the
@@ -16,7 +17,7 @@ pub mod container;
 pub mod files;
 pub mod identity;
 pub mod manifest;
-pub mod read;
+mod read;
 pub mod srczip;
 
 /// The archive mechanics layer — pure zip plumbing over the `zip`

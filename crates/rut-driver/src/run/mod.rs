@@ -1,29 +1,36 @@
 //! The run chain — the fluent composition of ONE run:
-//! **`Offer` → `RutRun` → `Compiled` → `Vm`**.
+//! **`Session::builder()` → `Compiled` → `Vm`**.
 //!
-//! The offered world is bundles + host bodies (L6 — the pipeline
-//! stages stay internal). Offers ride ONE verb, [`RutRun::pkg`], over
-//! the [`Offer`] classification — the same lib/host pair the manifest
-//! `type` field spells:
+//! The composed world is bundles + host bodies (L6 — the pipeline
+//! stages stay internal). Bundles ride the compose door,
+//! [`SessionBuilder::bundle`] — the frozen program ([`Bundle::parse`]
+//! over packed bytes, or `Bundle::builder()`) mounts whole, its root
+//! claiming the default entrypoint; host bodies ride
+//! [`SessionBuilder::host`] (`rut_vm::HostPkg`), the ONE non-bundle
+//! door because functions are not program data. An explicit
+//! [`SessionBuilder::entrypoint`] outranks every bundle root.
 //!
 //! ```ignore
 //! let bundle = rut_driver::Bundle::parse(&bytes)?;   // decode + verify once
-//! let compiled = RutRun::new()
-//!     .pkg(&bundle)                                  // Offer::Lib — relocate + mount per world
-//!     .pkg(rut_std::math::pkg())                     // Offer::Host — the host bodies
-//!     .entrypoint("app")
+//! let compiled = rut_driver::Session::builder()
+//!     .bundle(bundle)                                // the whole program mounts
+//!     .host(rut_std::math::pkg())                    // the host bodies
+//!     .build()
 //!     .compile()?;
 //! let mut vm = Vm::builder().compiled(compiled).build()?;
 //! ```
 //!
 //! `&Bundle` and `HostPkg` coerce into [`Offer`] (`impl Into`), so the
-//! call site spells the verb, not the wrapping. Ephemeral source rides
-//! a source bundle: `Bundle::builder()` composes one — assembly
-//! only, never compiles; the run compiles the member when it is
-//! offered. The walked pkg data — a dir/srczip walk's yield, a hand
-//! mount's builder shape — mounts through [`RutRun::mount`], the data
-//! door beside the classification. First offer wins: a pkg whose name
-//! is already offered is ignored.
+//! fluent chain (`RutRun::new()..pkg(..)..mount(..)`) spells the same
+//! world verb by verb — the interim coexistence while the walk's
+//! yield still crosses as staged pkgs (the compose door absorbs the
+//! fold when that vocabulary seals). Ephemeral source rides a source
+//! bundle: `Bundle::builder()` composes one — assembly only, never
+//! compiles; the run compiles the member when it is offered. The
+//! walked pkg data — a dir/srczip walk's yield, a hand mount's builder
+//! shape — mounts through [`RutRun::mount`], the data door beside the
+//! classification. First offer wins: a pkg whose name is already
+//! offered is ignored.
 //!
 //! The `.compile()` law, in order:
 //! 1. any deferred offer refusal surfaces (an archive that decoded at
@@ -57,8 +64,6 @@ use crate::compile::dump::ir_dump_of;
 use crate::graph::{compile_graph, GraphOutput};
 pub use crate::program::Bundle;
 pub use crate::session::{Mounted, MountedBody};
-
-pub use crate::session::HostRow;
 
 /// A walk's yield: the pkgs in the closure (root included) and the
 /// root's name — mount them to a run through [`RutRun::mount`], one
@@ -276,10 +281,10 @@ pub fn host_pkg_ctx(pkgs: &[Mounted]) -> rut_vm::interp::HostPkgContext {
 }
 
 impl RutRun {
-    /// The chain's head. INTERIM coexistence (Phase 3): the fluent
-    /// chain keeps its callers compiling while the compose door is
-    /// `Session::builder()`; the mount vocabulary seals with the
-    /// surface (its own phase).
+    /// The chain's head. INTERIM coexistence: the fluent chain keeps
+    /// its callers compiling while the compose door is
+    /// `Session::builder()`; the staged vocabulary seals when the
+    /// walk lanes switch (their own phase).
     pub fn new() -> RutRun {
         RutRun::default()
     }
@@ -516,10 +521,10 @@ impl RutRun {
 /// and the entrypoint are private — the same capsule law as
 /// [`Bundle`].
 ///
-/// INTERIM coexistence (Phase 3): the composed state rides today's
-/// [`RutRun`] — the fluent chain — until the mount vocabulary seals
-/// (its own phase); this door is the compose spelling the contract
-/// pins.
+/// INTERIM coexistence: the composed state rides today's
+/// [`RutRun`] — the fluent chain — until the staged vocabulary seals
+/// (the walk lanes' phase); this door is the compose spelling the
+/// contract pins.
 pub struct Session {
     run: RutRun,
     /// a bundle whose per-world mount refused — surfacing at

@@ -9,8 +9,8 @@
 //! (Today's `run::Bundle` archive handle unified here, Phase 3: the
 //! decode engine behind `parse` lives in `bundle/`, the mount
 //! assembly runs once at parse, and the walked staging yield —
-//! [`Walk`], [`Mounted`] — stays the interim coexistence the fluent
-//! chain and the strip lane ride until their own phases seal it.)
+//! [`Walk`], [`Mounted`] — stays the interim coexistence the walk
+//! lanes (the CLI's, the editor's) ride until their phases seal it.)
 
 use super::{RunError, Walk};
 use crate::bundle::{container, GroupKind, Layout};
@@ -160,8 +160,18 @@ impl Bundle {
     /// mounted rows). The embedder reads this, provides them via
     /// `SessionBuilder::host`, and `compile()` verifies the match.
     pub fn expected_host_fns(&self) -> rut_vm::interp::ExpectedHostFns {
+        self.host_pkg_ctx().flatten()
+    }
+
+    /// The demand side's UN-FLATTENED form — the mounted host pkgs'
+    /// declared rows, partitioned by registration scope (the snapshot
+    /// `HostRegistry::install_host_pkg` checks against). The read a
+    /// host that installs per scope (a blanket-install lane building a
+    /// fresh registry per run) answers to; [`Bundle::expected_host_fns`]
+    /// is its flat twin.
+    pub fn host_pkg_ctx(&self) -> rut_vm::interp::HostPkgContext {
         let inners: Vec<Mounted> = self.pkgs().iter().map(|p| p.inner.clone()).collect();
-        crate::run::host_pkg_ctx(&inners).flatten()
+        crate::run::host_pkg_ctx(&inners)
     }
 
     /// Restore a symbol table's names and positions into the decoded
@@ -241,11 +251,10 @@ impl Bundle {
         }
     }
 
-    /// The walked staging yield — INTERIM coexistence (Phase 3): the
-    /// fluent chain's data door (`RutRun::pkg`/`mount`) and the strip
-    /// lanes ride it today; the compose door is
-    /// `Session::builder().bundle(..)`, which absorbs the fold in the
-    /// surface-seal phase.
+    /// The walked staging yield — the interim data door the fluent
+    /// chain's riders spell (`RutRun::pkg`/`mount` over the staged
+    /// pkgs); the compose door is `Session::builder().bundle(..)`,
+    /// which absorbs the fold when the staged vocabulary seals.
     pub fn walk(&self) -> Result<Walk, RunError> {
         let (pkgs, root) = self.mount.as_ref().map_err(|e| e.clone())?;
         Ok(Walk {
@@ -397,6 +406,24 @@ impl Pkg {
         PkgBuilder::new(name, src, mode)
     }
 
+    /// A host surface pkg — the `.d.rut` compose door: `src` lowers to
+    /// host rows (the embedding Rust binds the bodies at run time),
+    /// `children` rides the mounted mod tree, `origin` names the
+    /// declaring file in the refusals. `Err` is the lowering's loud
+    /// half (the surface does not parse, a non-crossing signature, a
+    /// declared child with no mounted module); `.manifest(..)` and
+    /// `.build()` compose the rest of the pkg from here.
+    pub fn host_surface(
+        name: &str,
+        src: &str,
+        origin: &str,
+        children: BTreeMap<String, crate::mods::ModSource>,
+    ) -> Result<PkgBuilder, String> {
+        let mut inner = crate::decl::lower_decl_module(src, &children, origin)?;
+        inner.spec = name.to_string();
+        Ok(PkgBuilder { inner })
+    }
+
     /// The walk-facing constructor — every loaded pkg (the mount
     /// assembly's yield) crosses as this capsule.
     pub(crate) fn from_mounted(inner: Mounted) -> Pkg {
@@ -446,51 +473,43 @@ impl Pkg {
     }
 }
 
-/// The pkg's compose lane — children, manifest, freeze.
+/// The pkg's compose lane — children, manifest, freeze. The state is
+/// the pkg under construction (the [`Mounted`] record inside until
+/// `.build()` freezes it — the staging vocabulary stays
+/// crate-internal).
 pub struct PkgBuilder {
-    name: String,
-    src: String,
-    mode: Mode,
-    children: BTreeMap<String, crate::mods::ModSource>,
-    manifest: crate::bundle::Manifest,
+    inner: Mounted,
 }
 
 impl PkgBuilder {
     fn new(name: &str, src: &str, mode: Mode) -> PkgBuilder {
         PkgBuilder {
-            name: name.to_string(),
-            src: src.to_string(),
-            mode,
-            children: BTreeMap::new(),
-            manifest: crate::bundle::Manifest::lib(name, &[]),
+            inner: Mounted {
+                spec: name.to_string(),
+                body: MountedBody::Source {
+                    text: src.to_string(),
+                    is_decl: mode == Mode::Decl,
+                },
+                manifest: crate::bundle::Manifest::lib(name, &[]),
+                ..Default::default()
+            },
         }
     }
 
     /// The `mod` children (from `parse_rows`).
     pub fn children(mut self, children: BTreeMap<String, crate::mods::ModSource>) -> PkgBuilder {
-        self.children = children;
+        self.inner.mods = children;
         self
     }
 
     /// The pkg's manifest (from `parse_manifest`).
     pub fn manifest(mut self, m: crate::bundle::Manifest) -> PkgBuilder {
-        self.manifest = m;
+        self.inner.manifest = m;
         self
     }
 
     /// Freeze — the fixed pkg, ready for [`BundleBuilder::pkg`].
     pub fn build(self) -> Pkg {
-        Pkg {
-            inner: Mounted {
-                spec: self.name,
-                body: MountedBody::Source {
-                    text: self.src,
-                    is_decl: self.mode == Mode::Decl,
-                },
-                mods: self.children,
-                manifest: self.manifest,
-                ..Default::default()
-            },
-        }
+        Pkg { inner: self.inner }
     }
 }

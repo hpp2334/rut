@@ -43,37 +43,6 @@ pub fn describe(s: Shape) -> f64 {
 }
 ";
 
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
     match c {
         Ok(c) => c.graph,
@@ -108,10 +77,31 @@ fn graph(modules: &[(&str, &str)]) -> GraphOutput {
     graph_of(chain.entrypoint(root).compile())
 }
 
-fn linked(modules: &[(&str, &str)]) -> rut_core::binary::Program {
-    let g = graph(modules);
-    assert!(g.diags.is_empty(), "{:?}", g.diags);
-    g.program.expect("linked program")
+fn linked(modules: &[(&str, &str)]) -> rut_driver::Compiled {
+    let mut chain = rut_driver::RutRun::new();
+    // the hand world declares loosely: every pkg names every other
+    // (the law bounds uses by declarations, never declarations by
+    // uses — a suite-wide loose table is this helper's deliberate
+    // shape; the negative closure shapes mount nothing)
+    for (spec, src) in modules {
+        let heads: Vec<&str> = modules
+            .iter()
+            .map(|(s, _)| *s)
+            .filter(|s| *s != *spec)
+            .collect();
+        chain = chain.mount(
+            rut_driver::Mounted::source(spec, *src)
+                .manifest(rut_driver::Manifest::lib(spec, &heads)),
+        );
+    }
+    let (root, _) = modules.last().expect("root module");
+    let compiled = chain.entrypoint(root).compile().expect("the world links");
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "{:?}",
+        compiled.graph.diags
+    );
+    compiled
 }
 
 /// Compile a graph's linked program down to a runnable VM and answer
@@ -133,10 +123,6 @@ fn run_main(p: rut_core::binary::Program) -> i32 {
     vm.call("main", ()).expect("main runs")
 }
 
-fn ir(p: &rut_core::binary::Program) -> String {
-    rut_driver::ir_dump_of(&p.funcs, &p.interner)
-}
-
 fn iface_of<'p>(
     p: &'p rut_core::binary::Program,
     name: &str,
@@ -156,7 +142,7 @@ fn type_of(p: &rut_core::binary::Program, name: &str) -> Option<u32> {
 fn cross_module_member_call_binds_statically() {
     // the member lives on Point's inherent impl in `shapes`; the call
     // binds to its compiled fn directly — static dispatch, no vtable hop
-    let p = linked(&[
+    let compiled = linked(&[
         ("shapes", SHAPES),
         (
             "app",
@@ -170,7 +156,7 @@ entry fn main() -> i32 {
 ",
         ),
     ]);
-    let dump = ir(&p);
+    let dump = compiled.ir_dump();
     assert!(
         dump.contains("callm"),
         "static bind through the foreign impl:\n{dump}"
@@ -186,7 +172,7 @@ fn cross_module_iface_call_uses_the_vtable_when_origins_merge() {
     // `pick` returns the interface: both origins (Point, Circle) flow
     // through one global interface, and the dispatch hops the slot —
     // each concrete type's row carries its own fill
-    let p = linked(&[
+    let compiled = linked(&[
         ("shapes", SHAPES),
         (
             "app",
@@ -200,11 +186,12 @@ entry fn main() -> i32 {
 ",
         ),
     ]);
-    let dump = ir(&p);
+    let dump = compiled.ir_dump();
     assert!(
         dump.contains("calli"),
         "merged origins dispatch through the vtable:\n{dump}"
     );
+    let p = compiled.graph.program.expect("linked program");
     let Some((gid, tdesc)) = iface_of(&p, "Shape") else {
         panic!(
             "one global Shape interface: {:?}",
@@ -357,7 +344,7 @@ fn iface_typed_parameter_links_and_dispatches_through_the_vtable() {
     // ordinary value and the call dispatches through the itable slot
     // the consumer's boxing site filled. `main` calls the linked fn
     // through a plain Call, and the fn's body hops the slot (CallI).
-    let g = graph(&[
+    let compiled = linked(&[
         (
             "shapes",
             &format!("{SHAPES}\npub fn describe(s: Shape) -> f64 {{ return s.area(); }}\n"),
@@ -374,12 +361,11 @@ entry fn main() -> i32 {
 ",
         ),
     ]);
-    assert!(g.diags.is_empty(), "{:?}", g.diags);
-    let p = g.program.expect("program");
+    let p = compiled.graph.program.clone().expect("program");
     // `describe` linked as one fn; `main` calls it directly — never
     // through a spliced clone
     let didx = p.funcs.iter().position(|f| p.name_of(f.name) == "describe");
-    let didx = didx.unwrap_or_else(|| panic!("describe linked:\n{}", ir(&p)));
+    let didx = didx.unwrap_or_else(|| panic!("describe linked:\n{}", compiled.ir_dump()));
     let main = p
         .funcs
         .iter()
@@ -390,7 +376,7 @@ entry fn main() -> i32 {
             .iter()
             .any(|op| matches!(op, rut_core::ops::Op::Call { func, .. } if *func as usize == didx)),
         "main calls the linked describe:\n{}",
-        ir(&p)
+        compiled.ir_dump()
     );
     // the linked body dispatches through the interface slot — the
     // per-type fill, not a per-argument clone
@@ -400,7 +386,7 @@ entry fn main() -> i32 {
             .iter()
             .any(|op| matches!(op, rut_core::ops::Op::CallI { .. })),
         "describe dispatches through the vtable:\n{}",
-        ir(&p)
+        compiled.ir_dump()
     );
     // and the dispatch answers at run time
     let got = run_main(p);
@@ -480,7 +466,7 @@ fn two_phase_surfaces_carry_interfaces() {
     // interface decls; a consumer compiled against it links into one
     // program with one merged interface table (no impl registrations —
     // the fills are demand-recorded at boxing sites)
-    let out = linked(&[
+    let compiled = linked(&[
         ("shapes", SHAPES),
         (
             "app",
@@ -492,8 +478,9 @@ fn two_phase_surfaces_carry_interfaces() {
              }\n",
         ),
     ]);
-    assert!(iface_of(&out, "Shape").is_some(), "one merged Shape");
-    let dump = ir(&out);
+    let dump = compiled.ir_dump();
+    let p = compiled.graph.program.expect("linked program");
+    assert!(iface_of(&p, "Shape").is_some(), "one merged Shape");
     assert!(
         dump.contains("callm") && !dump.contains("calli"),
         "\n{dump}"

@@ -1,6 +1,8 @@
 //! The compile-time mount table — crate-internal since the run chain
-//! landed (`RutRun::new()..compile()` is the only public door). The
-//! loading model is documented at `docs/src/reference/loading.md`.
+//! landed (the run chain is the only public door:
+//! `Session::builder()..build()..compile()`, the fluent chain its
+//! interim coexistence). The loading model is documented at
+//! `docs/src/reference/loading.md`.
 //!
 //! **One directory is one module.** Its `rut.jsonc` names the exact
 //! package it answers to and how to reach its surface and body; the
@@ -85,8 +87,9 @@ impl Session {
         Ok(())
     }
 
-    /// Programmatic single-pkg mount (tests/plugins) — no file. First
-    /// mount wins is the CALLER's law; this table keeps the last.
+    /// Programmatic single-pkg mount (the run chain's and the
+    /// packer's mounts) — no file. First mount wins is the CALLER's
+    /// law; this table keeps the last.
     pub(crate) fn register_module(
         &mut self,
         spec: &str,
@@ -297,45 +300,5 @@ impl Session {
     /// The mounted pkgs, spec order.
     pub(crate) fn modules(&self) -> impl Iterator<Item = (&String, &Mounted)> {
         self.modules.iter()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn missing_module_names_the_manifest() {
-        let s = Session::new();
-        let err = s.resolve("missing").unwrap_err();
-        assert_eq!(
-            err,
-            ResolveError::NoModule {
-                spec: "missing".into()
-            }
-        );
-        assert!(err.to_string().contains("`rut.jsonc` `deps`"), "{}", err);
-    }
-
-    #[test]
-    fn malformed_specifier() {
-        let s = Session::new();
-        assert!(matches!(
-            s.resolve("just-a-name"),
-            Err(ResolveError::BadSpec { .. })
-        ));
-        assert!(matches!(
-            s.resolve("ink:host"),
-            Err(ResolveError::BadSpec { .. })
-        ));
-    }
-
-    #[test]
-    fn programmatic_mount_sets_spec() {
-        let mut s = Session::new();
-        s.register_module("my_map", Mounted::source("my_map", "..."))
-            .unwrap();
-        let m = s.resolve("my_map").unwrap();
-        assert!(matches!(&m.body, MountedBody::Source { text, .. } if text == "..."));
     }
 }

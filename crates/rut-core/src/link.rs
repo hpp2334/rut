@@ -479,6 +479,15 @@ fn set_scope_base(tt: &mut TypeTable, scope: crate::id::ScopeId, off: u32) {
 }
 
 /// Merge `modules` (in use order) into one [`Program`].
+/// Merge module binaries into one program — the load/link pass every
+/// composed world rides (the run chain's link step, the tests' lane
+/// equality probes). NOTE on the merged record's `surface` section:
+/// link leaves it EMPTY (`Default::default()` — no write below). The
+/// per-module surfaces ride the INPUTS (the driver's dep tables and
+/// use gates read those before link); the merged program's own
+/// `surface` has no reader on the boot path, so nothing populates it.
+/// A consumer needing exported names from a LINKED program reads them
+/// from the modules it linked, never from the merge.
 pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     if modules.is_empty() {
         return Err(LinkError("link: no modules".into()));

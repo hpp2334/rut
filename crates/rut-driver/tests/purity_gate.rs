@@ -1,11 +1,11 @@
 //! The wall law's mechanical gate: rut-driver's src is PURE — no fs,
 //! no paths, no net, no env. The gate walks `src/**/*.rs` at test
-//! time, strips `//` line comments, `/* */` block comments, and
-//! `#[cfg(test)] mod … { … }` bodies (a crude brace-depth skipper —
-//! `session/module.rs`'s one `std::fs::read` lives in a cfg(test)
-//! block until it moves to tests/), then asserts the remaining text
-//! spells none of the forbidden tokens. Crate doc prose stays
-//! token-free by law, so the raw scan stays honest.
+//! time, strips `//` line comments and `/* */` block comments, then
+//! asserts the remaining text spells none of the forbidden tokens.
+//! (Since Phase 8 the crate's src carries NO `#[cfg(test)]` module —
+//! Phases 5 and 8 moved or rewrote them all — so the old cfg(test)
+//! region skipper is gone: the raw scan is the whole gate.) Crate doc
+//! prose stays token-free by law, so the raw scan stays honest.
 
 mod common;
 
@@ -44,8 +44,8 @@ fn src_files() -> Vec<PathBuf> {
     out
 }
 
-/// Strip line comments, block comments, and `#[cfg(test)] mod … { … }`
-/// bodies — everything left is prod text.
+/// Strip line comments and block comments — everything left is prod
+/// text (the crate's src carries no `#[cfg(test)]` module to skip).
 fn strip(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let bytes = text.as_bytes();
@@ -100,69 +100,11 @@ fn strip(text: &str) -> String {
             }
             continue;
         }
-        // a cfg(test) module: skip its whole body (brace-depth)
-        if text[i..].starts_with("#[cfg(test)]") {
-            let rest = &text[i + "#[cfg(test)]".len()..];
-            if let Some(brace) = rest.find('{') {
-                // only a module declaration follows the attribute —
-                // other cfg(test) uses (allow lists) pass through
-                let between = rest[..brace].trim();
-                if between == "mod" || between.starts_with("mod ") {
-                    let body_start = i + "#[cfg(test)]".len() + brace;
-                    let Some(body_end) = matching_brace(text, body_start) else {
-                        // unbalanced (a macro's odd braces) — keep the
-                        // text; the crate has none today
-                        out.push(text[i..].chars().next().unwrap());
-                        i += 1;
-                        continue;
-                    };
-                    i = body_end + 1;
-                    out.push(' ');
-                    continue;
-                }
-            }
-        }
         let c = text[i..].chars().next().unwrap();
         out.push(c);
         i += c.len_utf8();
     }
     out
-}
-
-/// The index of the `}` matching the `{` at `open`.
-fn matching_brace(text: &str, open: usize) -> Option<usize> {
-    let bytes = text.as_bytes();
-    let mut depth = 0usize;
-    let mut i = open;
-    let n = bytes.len();
-    while i < n {
-        match bytes[i] {
-            b'"' => {
-                // skip the string literal
-                i += 1;
-                while i < n {
-                    if bytes[i] == b'\\' {
-                        i += 2;
-                        continue;
-                    }
-                    if bytes[i] == b'"' {
-                        break;
-                    }
-                    i += 1;
-                }
-            }
-            b'{' => depth += 1,
-            b'}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(i);
-                }
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    None
 }
 
 #[test]

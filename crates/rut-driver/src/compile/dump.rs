@@ -4,8 +4,11 @@ use rut_core::ops::{Op, NOREG};
 
 /// irDump — the demo page's IR pane: per-function typed
 /// register tables and op listings. Names resolve through the program's
-/// interner.
-pub fn ir_dump_of(funcs: &[rut_core::binary::FuncCode], interner: &rut_core::Interner) -> String {
+/// interner. Crate-internal: the read is [`crate::Compiled::ir_dump`].
+pub(crate) fn ir_dump_of(
+    funcs: &[rut_core::binary::FuncCode],
+    interner: &rut_core::Interner,
+) -> String {
     let mut out = String::new();
     for (i, f) in funcs.iter().enumerate() {
         if f.code.is_empty() {

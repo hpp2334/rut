@@ -20,25 +20,6 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     )
 }
 
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
     match c {
         Ok(c) => c.graph,
@@ -89,6 +70,22 @@ fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::GraphOutpu
             .build()
             .compile(),
     )
+}
+
+/// [`compile`] through the run chain's own door — the Compiled, whose
+/// `ir_dump` is the IR sites' read (the record's own door, not a reach
+/// into `graph.program`).
+fn compiled_module(src: &str) -> rut_driver::Compiled {
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+    {
+        Ok(c) => c,
+        // these are bare single-module bodies over the auto core: a
+        // chain refusal is a suite bug, never a test expectation
+        Err(e) => panic!("a bare single-module world composes: {}", e.msg),
+    }
 }
 
 fn diags_of(src: &str) -> Vec<String> {
@@ -213,7 +210,7 @@ fn empty_interface_admits_every_class() {
 fn static_dispatch_when_the_origin_is_single() {
     // `w` is interface-typed with ONE concrete origin — the call binds
     // statically to the member (no vtable hop)
-    let out = compile(
+    let out = compiled_module(
         "interface Get { fn get(self) -> i32; }\n\
          struct B { v: i32 }\n\
          impl B {\n\
@@ -226,9 +223,8 @@ fn static_dispatch_when_the_origin_is_single() {
              return w.get();\n\
          }\n",
     );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let p = out.program.expect("program");
-    let ir = rut_driver::ir_dump_of(&p.funcs, &p.interner);
+    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
+    let ir = out.ir_dump();
     assert!(
         !ir.contains("calli"),
         "single origin must bind statically:\n{ir}"
@@ -239,7 +235,7 @@ fn static_dispatch_when_the_origin_is_single() {
 fn vtable_dispatch_when_origins_merge() {
     // branch-merged origins: the compiler cannot name one concrete
     // receiver, so the call consults the descriptor (CallI)
-    let out = compile(
+    let out = compiled_module(
         "interface Get { fn get(self) -> i32; }\n\
          struct A { v: i32 }\n\
          struct B { v: i32 }\n\
@@ -254,9 +250,8 @@ fn vtable_dispatch_when_origins_merge() {
              return g.get();\n\
          }\n",
     );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let p = out.program.expect("program");
-    let ir = rut_driver::ir_dump_of(&p.funcs, &p.interner);
+    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
+    let ir = out.ir_dump();
     assert!(
         ir.contains("calli"),
         "merged origins must go through the vtable:\n{ir}"
@@ -344,7 +339,7 @@ fn reassignment_invalidates_a_stale_origin() {
     // A's member on a B (a mis-analysis must not be able
     // to produce a wrong call). Runtime-checked in rut-cli's e2e
     // (`reassigned_trait_binding_dispatches_as_the_new_type`).
-    let out = compile(
+    let out = compiled_module(
         "interface Get { fn get(self) -> i32; }\n\
          struct A { v: i32 }\n\
          struct B { v: i32 }\n\
@@ -356,12 +351,11 @@ fn reassignment_invalidates_a_stale_origin() {
              return w.get();\n\
          }\n",
     );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     // whatever call form the origin analysis chose, A's member body must
     // not be the statically bound callee (its id would be `callm f0`,
     // the first compiled fn here)
-    let p = out.program.expect("program");
-    let ir = rut_driver::ir_dump_of(&p.funcs, &p.interner);
+    let ir = out.ir_dump();
     assert!(
         !ir.contains("callm f0"),
         "A's member must not be the static callee after reassignment:\n{ir}"
@@ -443,9 +437,8 @@ fn prim_capability_rides_a_wrapper_and_dispatches_statically() {
                 }}\n"
     );
     assert_eq!(run_main(src), 105);
-    let out = compile(src);
-    let p = out.program.expect("program");
-    let ir = rut_driver::ir_dump_of(&p.funcs, &p.interner);
+    let out = compiled_module(src);
+    let ir = out.ir_dump();
     assert!(
         !ir.contains("calli"),
         "single origin must bind statically:\n{ir}"
@@ -492,7 +485,7 @@ fn merged_origins_wrapper_and_struct_emit_calli() {
     // a wrapper class and a struct both satisfy Num: the merged-origin
     // call consults the vtable (IR-level — the wrapper fills the same
     // slot as the record)
-    let out = compile(
+    let out = compiled_module(
         "interface Num { fn m(self) -> i32; }\n\
          class WI(i32);\n\
          impl WI { pub fn m(self) -> i32 { return self.inner + 1; } }\n\
@@ -508,9 +501,8 @@ fn merged_origins_wrapper_and_struct_emit_calli() {
              return 0;\n\
          }\n",
     );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let p = out.program.expect("program");
-    let ir = rut_driver::ir_dump_of(&p.funcs, &p.interner);
+    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
+    let ir = out.ir_dump();
     assert!(
         ir.contains("calli"),
         "merged origins must go through the vtable:\n{ir}"

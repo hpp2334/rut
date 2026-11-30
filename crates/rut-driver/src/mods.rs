@@ -12,7 +12,7 @@
 //!   wins on a repeated path). `visit` sees each outcome and answers
 //!   whether to keep walking — the editor's dep walk rides the same
 //!   core with its budget lanes.
-//! - [`mount_mod_children`] — the compile's strict door over the
+//! - `mount_mod_children` — the compile's strict door over the
 //!   core: parses the root and collects the [`ModSource`] rows, and
 //!   turns the first refusal into the loud error naming the declaring
 //!   file and the spellings it probed (the FS lane in rut-native and
@@ -25,7 +25,7 @@
 //!   (`NAME.rut` beside the declaring file); both present is the loud
 //!   ambiguity. Missing under both, or a directory without its module
 //!   file, is a loud error naming the spellings.
-//! - [`collect_module_set`] — the driver-side collection: every
+//! - `collect_module_set` — the driver-side collection: every
 //!   mounted file parses to its own `ItemKind::Module` root (children
 //!   are NEVER spliced into the parent's AST) and its declarations are
 //!   collected with the mod path attached — the plumbing phase 3
@@ -42,7 +42,7 @@
 use std::collections::BTreeMap;
 
 use rut_ast::parser::{parse_with_recover, Mode};
-use rut_ast::{Ast, Doc, ItemRef, Linkage, Vis};
+use rut_ast::{Ast, ItemRef, Linkage, Vis};
 
 use crate::session::{Mounted, MountedBody};
 
@@ -125,7 +125,7 @@ pub fn child_dir(parent_file: &str) -> &str {
 /// (`<dir>/NAME/<child_file>`) and the single-file form
 /// (`<dir>/NAME.rut`). `child_file` is the caller's flavor (`mod.rut`
 /// for a lib body tree, `mod.d.rut` for a host surface tree).
-pub fn child_probes(parent_file: &str, name: &str, child_file: &str) -> (String, String) {
+pub(crate) fn child_probes(parent_file: &str, name: &str, child_file: &str) -> (String, String) {
     let dir = child_dir(parent_file);
     let stem = if dir.is_empty() {
         name.to_string()
@@ -268,7 +268,7 @@ fn walk_edges(
 }
 
 /// the `mod` declarations of a parsed file, in source order
-pub fn mod_edges_of(ast: &Ast) -> Vec<(String, Vis)> {
+pub(crate) fn mod_edges_of(ast: &Ast) -> Vec<(String, Vis)> {
     let mut out = Vec::new();
     for it in ast.root().items(ast) {
         let ItemRef::ModDecl(h) = it else {
@@ -303,7 +303,7 @@ pub fn mod_edges_of(ast: &Ast) -> Vec<(String, Vis)> {
 /// error is the compile's loud half, and decl-walking a broken file
 /// would guess. Every lookup failure is the loud error naming the
 /// spellings (the declaration and the file it expected).
-pub fn mount_mod_children(
+pub(crate) fn mount_mod_children(
     root_text: &str,
     root_canon: &str,
     mode: Mode,
@@ -412,7 +412,7 @@ pub fn mount_mod_children(
 /// follows it to the declaring module (a row that is not a re-export
 /// carries none).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DeclRow {
+pub(crate) struct DeclRow {
     pub name: String,
     pub vis: Vis,
     pub kind: DeclKind,
@@ -428,7 +428,7 @@ pub struct DeclRow {
 
 /// The declaration kinds the collection records.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DeclKind {
+pub(crate) enum DeclKind {
     Fn,
     Struct,
     Enum,
@@ -449,12 +449,11 @@ pub enum DeclKind {
     HostFn,
 }
 
-/// One mounted file, parsed: its mod path (`""` = the pkg root), the
-/// parsed document (whose root is the module — never spliced into the
-/// parent's), and the declarations collected off it.
-pub struct ModuleUnit {
+/// One mounted file, parsed: its mod path (`""` = the pkg root) and
+/// the declarations collected off its own root (the module is never
+/// spliced into the parent's).
+pub(crate) struct ModuleUnit {
     pub path: String,
-    pub doc: Doc,
     pub decls: Vec<DeclRow>,
 }
 
@@ -462,16 +461,9 @@ pub struct ModuleUnit {
 /// plumbing the compile lanes see; phase 3 gates resolution and
 /// visibility on it.
 #[derive(Default)]
-pub struct ModuleSet {
+pub(crate) struct ModuleSet {
     /// the root unit first (`""`), then the children in mod-path order
     pub units: Vec<ModuleUnit>,
-}
-
-impl ModuleSet {
-    /// The mounted mod paths, in unit order (the root's `""` first).
-    pub fn paths(&self) -> Vec<&str> {
-        self.units.iter().map(|u| u.path.as_str()).collect()
-    }
 }
 
 /// Collect a pkg's module set: every mounted file parses to its own
@@ -489,7 +481,7 @@ impl ModuleSet {
 /// use validates against the path-carrying tree). A hand-built host
 /// body with no retained surface (`core`, `Mounted::host`) collects no
 /// root unit — its rows carry no mod tree to speak of.
-pub fn collect_module_set(spec: &str, pkg: &Mounted) -> (ModuleSet, Vec<String>) {
+pub(crate) fn collect_module_set(spec: &str, pkg: &Mounted) -> (ModuleSet, Vec<String>) {
     let mut problems: Vec<String> = Vec::new();
     let mut set = ModuleSet::default();
     // the flavor: a host body's tree speaks Decl and mounts
@@ -525,7 +517,6 @@ pub fn collect_module_set(spec: &str, pkg: &Mounted) -> (ModuleSet, Vec<String>)
                     .collect();
                 set.units.push(ModuleUnit {
                     path: String::new(),
-                    doc: p,
                     decls,
                 });
                 declared
@@ -572,7 +563,6 @@ pub fn collect_module_set(spec: &str, pkg: &Mounted) -> (ModuleSet, Vec<String>)
                     .collect();
                 set.units.push(ModuleUnit {
                     path: String::new(),
-                    doc: p,
                     decls,
                 });
                 declared
@@ -596,7 +586,6 @@ pub fn collect_module_set(spec: &str, pkg: &Mounted) -> (ModuleSet, Vec<String>)
             child_decls.insert(path.clone(), BTreeMap::new());
             set.units.push(ModuleUnit {
                 path: path.clone(),
-                doc: p,
                 decls: vec![],
             });
             continue;
@@ -610,7 +599,6 @@ pub fn collect_module_set(spec: &str, pkg: &Mounted) -> (ModuleSet, Vec<String>)
         child_decls.insert(path.clone(), declared);
         set.units.push(ModuleUnit {
             path: path.clone(),
-            doc: p,
             decls,
         });
     }
@@ -780,7 +768,7 @@ pub(crate) fn decl_rows(ast: &Ast) -> Vec<DeclRow> {
 /// source text, `""` = the pkg's own source (the assembled root).
 /// Key order is sorted (serde's BTreeMap-backed object) — same tree ⇒
 /// same bytes, the pack determinism law.
-pub fn rows_json(root_text: &str, mods: &BTreeMap<String, ModSource>) -> String {
+pub(crate) fn rows_json(root_text: &str, mods: &BTreeMap<String, ModSource>) -> String {
     let mut map = serde_json::Map::new();
     map.insert(
         String::new(),
@@ -839,7 +827,7 @@ fn valid_mod_path(path: &str) -> bool {
 /// speaks Impl and names `mod.rut`, a host surface tree speaks Decl
 /// and names `mod.d.rut`. A row NOTHING declares is refused —
 /// declarations are the graph, even inside a bundle.
-pub fn mount_rows(
+pub(crate) fn mount_rows(
     root_text: &str,
     rows: &BTreeMap<String, String>,
     mode: Mode,

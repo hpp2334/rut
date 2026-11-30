@@ -21,25 +21,6 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     )
 }
 
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
     match c {
         Ok(c) => c.graph,
@@ -53,22 +34,18 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     }
 }
 
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-fn compile(src: &str) -> rut_driver::GraphOutput {
+/// One source pkg over the auto core — the chain's Compiled (the
+/// record's `ir_dump` is the IR sites' read).
+fn compile(src: &str) -> rut_driver::Compiled {
     match rut_driver::Session::builder()
         .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
         .build()
         .compile()
     {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
+        Ok(c) => c,
+        // these are bare single-module bodies over the auto core: a
+        // chain refusal is a suite bug, never a test expectation
+        Err(e) => panic!("a bare single-module world composes: {}", e.msg),
     }
 }
 
@@ -76,27 +53,29 @@ fn compile(src: &str) -> rut_driver::GraphOutput {
 /// the root's manifest names the heads it uses (the nameability law)
 /// and the graph builds each dep's surface from its source, linking
 /// internally.
-fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::GraphOutput {
+fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::Compiled {
     let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
     let mut program = rut_driver::BundleBuilder::module(root, src, Mode::Impl)
         .manifest(rut_driver::Manifest::lib(root, &names));
     for (name, dep_src) in deps {
         program = program.pkg(rut_driver::Pkg::builder(name, dep_src, Mode::Impl).build());
     }
-    graph_of(
-        rut_driver::Session::builder()
-            .bundle(program.build())
-            .build()
-            .compile(),
-    )
+    match rut_driver::Session::builder()
+        .bundle(program.build())
+        .build()
+        .compile()
+    {
+        Ok(c) => c,
+        Err(e) => panic!("the dep world composes: {}", e.msg),
+    }
 }
 
 /// Compile, flatten, verify, and run a single-module
 /// `main` returning i32.
 fn run_main(src: &str) -> i32 {
     let out = compile(src);
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let prog = rut_core::link::flatten(out.program.expect("program"));
+    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
+    let prog = rut_core::link::flatten(out.graph.program.expect("program"));
     rut_vm::verify::verify(&prog).expect("verify");
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),
@@ -133,13 +112,13 @@ fn mix64_shaped_free_fn_flattens() {
          \x20   return h;\n\
          }\n",
     );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let p = out.program.expect("program");
+    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
+    let ir = out.ir_dump();
+    let p = out.graph.program.expect("program");
     let main = main_of(&p);
     assert!(
         main.code.iter().all(|op| !matches!(op, Op::Call { .. })),
-        "free-fn call site must flatten:\n{}",
-        rut_driver::ir_dump_of(&p.funcs, &p.interner)
+        "free-fn call site must flatten:\n{ir}"
     );
 }
 
@@ -216,14 +195,14 @@ fn slot_path_still_binds_statically() {
                \x20   return hk.m();\n\
                }\n";
     let out = compile(src);
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let p = out.program.expect("program");
+    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
+    let ir = out.ir_dump();
+    let p = out.graph.program.expect("program");
     let main = main_of(&p);
     // a ref-repr receiver crosses as a reference — no box op
     assert!(
         main.code.iter().all(|op| !matches!(op, Op::Box { .. })),
-        "ref-repr slot path never boxes:\n{}",
-        rut_driver::ir_dump_of(&p.funcs, &p.interner)
+        "ref-repr slot path never boxes:\n{ir}"
     );
     assert_eq!(run_main(src), 105);
 }
@@ -252,15 +231,15 @@ fn cross_module_member_call_binds_the_exporters_fn() {
          }\n",
         &[("dep", dep_src)],
     );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let linked = out.program.expect("linked program");
+    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
+    let ir = out.ir_dump();
+    let linked = out.graph.program.expect("linked program");
     assert!(
         main_of(&linked)
             .code
             .iter()
             .all(|op| !matches!(op, Op::Box { .. })),
-        "cross-module member call is boxless:\n{}",
-        rut_driver::ir_dump_of(&linked.funcs, &linked.interner)
+        "cross-module member call is boxless:\n{ir}"
     );
 
     let main = main_of(&linked);

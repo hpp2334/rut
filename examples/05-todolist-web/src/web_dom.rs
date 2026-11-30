@@ -231,12 +231,12 @@ fn boot_page(rows: &str) -> Result<(), String> {
     // every package the manifest names; the loader hands over the biz
     // module's tree as the ROWS WIRE (the `rut.mods` codec: `""` = the
     // root module, one row per mounted child — the same bytes a packed
-    // bundle rides), parsed and mounted exactly as the loader would
+    // bundle rides). The grammar constructs: the rows parse, and the
+    // children map attaches to the pkg directly — a carried row no
+    // `mod` declares is the compile's own loud diag (the mount lane's
+    // undeclared-row law, surfaced where the compile reports it)
     let (root, children) = rut_driver::mods::parse_rows(rows)
         .map_err(|e| format!("the app's module rows did not parse: {e}"))?;
-    let mods =
-        rut_driver::mods::mount_rows(&root, &children, rut_ast::parser::Mode::Impl, "mod.rut")
-            .map_err(|e| format!("the app's module tree did not mount: {e}"))?;
     // the SAME declaration the native mirror's `biz_pkg` states
     // (mount.rs): the manifest row set (ui + the std closure + the
     // structural `web` row) is what makes the app's crossings nameable
@@ -245,7 +245,7 @@ fn boot_page(rows: &str) -> Result<(), String> {
     let base = rut_driver::Mounted::source("app", root).manifest(crate::mount::biz_manifest());
     let app = rut_driver::Mounted {
         spec: "app".into(),
-        mods,
+        mods: children,
         ..base
     };
     let run = crate::mount::mirror_run()?;

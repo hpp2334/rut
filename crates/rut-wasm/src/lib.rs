@@ -441,60 +441,44 @@ impl rut_std::http::HttpBackend for NoFetchBackend {
 
 // ---- compile ----
 
-/// Mount a decl tree over an in-memory file map — the wasm host's
-/// lookup closure (no filesystem on wasm32): a `mod NAME;` in the
-/// surface resolves against the map's `<mod path>` row through the
-/// SAME declaration-driven mount core the FS lane runs (missing row ⇒
-/// the loud missing-child spelling). The embedded surfaces are flat
-/// today; a child is one map entry.
-fn mount_memory(root: &str, children: &[(&str, &str)]) -> BTreeMap<String, rut_driver::ModSource> {
-    let map: BTreeMap<String, String> = children
+/// The wasm host's children map — a `mod NAME;` child per row (no
+/// filesystem on wasm32): the map attaches to the pkg compose door
+/// directly, the records the Decl flavor's directory-form spelling
+/// (every embedded child is a `pub mod`).
+fn mount_children(children: &[(&str, &str)]) -> BTreeMap<String, rut_driver::ModSource> {
+    children
         .iter()
-        .map(|(p, t)| (p.to_string(), t.to_string()))
-        .collect();
-    let mut read = |parent: &str, name: &str| -> Result<rut_driver::ChildLookup, String> {
-        let path = if parent.is_empty() {
-            name.to_string()
-        } else {
-            format!("{parent}/{name}")
-        };
-        match map.get(&path) {
-            Some(text) => Ok(rut_driver::ChildLookup::Found {
-                text: text.clone(),
-                canon: path.clone(),
-                // the map is keyed by LOGICAL mod path — the record is
-                // the flavor's directory-form spelling
-                file: format!("{path}/mod.d.rut"),
-            }),
-            None => Ok(rut_driver::ChildLookup::Missing),
-        }
-    };
-    rut_driver::mount_mod_children(
-        root,
-        "\u{0}wasm",
-        rut_driver::Mode::Decl,
-        "mod.d.rut",
-        &mut read,
-    )
-    .expect("the embedded surface's mod tree mounts")
+        .map(|(p, t)| {
+            (
+                p.to_string(),
+                rut_driver::ModSource {
+                    path: p.to_string(),
+                    vis: rut_ast::Vis::Pub,
+                    text: t.to_string(),
+                    file: format!("{p}/mod.d.rut"),
+                },
+            )
+        })
+        .collect()
 }
 
-/// One embedded host surface as a pkg: the `.d.rut` text lowers with
-/// its (include_str!-fed) mod tree, under the registration scope the
-/// spec spells.
+/// One embedded host surface as a pkg compose lane: the `.d.rut` text
+/// lowers with its (include_str!-fed) mod tree, under the registration
+/// scope the spec spells. A declared child with no map entry is the
+/// lowering's loud refusal (the expect names it at the mount). The
+/// lane stays UNFROZEN — `calc_host` stamps its manifest before
+/// `.build()`.
 fn host_surface(
     spec: &str,
     src: &str,
     origin: &str,
     children: &[(&str, &str)],
-) -> rut_driver::Mounted {
-    let mods = mount_memory(src, children);
-    rut_driver::lower_decl_module(src, &mods, origin)
+) -> rut_driver::PkgBuilder {
+    rut_driver::Pkg::host_surface(spec, src, origin, mount_children(children))
         .expect("the embedded surface is valid")
-        .named(spec)
 }
 
-/// One std pkg mounted from the repo tree's OWN files — the source AND
+/// One std pkg composed from the repo tree's OWN files — the source AND
 /// the manifest ride `include_str!`, so `rut/<name>/rut.jsonc` stays
 /// the single source of truth (no hand-maintained dep table here; the
 /// parsed structural form carries the `deps` rows). `children` mounts
@@ -502,18 +486,19 @@ fn host_surface(
 /// `pub mod math;` in the root, `math.rut` the module file).
 macro_rules! std_pkg {
     ($name:literal) => {
-        rut_driver::Mounted::source(
+        rut_driver::Pkg::builder(
             $name,
             include_str!(concat!("../../../rut/", $name, "/src/mod.rut")),
+            rut_ast::parser::Mode::Impl,
         )
         .manifest(
             rut_driver::parse_manifest(include_str!(concat!("../../../rut/", $name, "/rut.jsonc")))
                 .expect(concat!("the std `", $name, "` manifest is valid")),
         )
+        .build()
     };
     ($name:literal, $($child:literal => $file:literal),+ $(,)?) => {{
-        let mut pkg = std_pkg!($name);
-        $( pkg.mods.insert(
+        let children = BTreeMap::from([$((
             $child.to_string(),
             rut_driver::ModSource {
                 path: $child.to_string(),
@@ -524,8 +509,18 @@ macro_rules! std_pkg {
                 .to_string(),
                 file: concat!($file, ".rut").to_string(),
             },
-        ); )+
-        pkg
+        ),)+]);
+        rut_driver::Pkg::builder(
+            $name,
+            include_str!(concat!("../../../rut/", $name, "/src/mod.rut")),
+            rut_ast::parser::Mode::Impl,
+        )
+        .manifest(
+            rut_driver::parse_manifest(include_str!(concat!("../../../rut/", $name, "/rut.jsonc")))
+                .expect(concat!("the std `", $name, "` manifest is valid")),
+        )
+        .children(children)
+        .build()
     }};
 }
 
@@ -578,7 +573,8 @@ fn compile_playground(
         include_str!("../../../rut/ink_host/src/ink_host.d.rut"),
         "ink_host.d.rut",
         &[],
-    );
+    )
+    .build();
     // the nmap lane (survey D6): the host surface lowers exactly like
     // `ink_host` — its registration scope is the default (the pkg
     // spec `nmap_host`), the scope `rut_std::nmap::pkg()` installs under
@@ -587,7 +583,8 @@ fn compile_playground(
         include_str!("../../../rut/nmap_host/src/nmap.d.rut"),
         "nmap.d.rut",
         &[],
-    );
+    )
+    .build();
     // the async set: the engine rows lower from their decl,
     // the typed launcher surface offers as a linked source pkg —
     // `rut_std::async_host::pkg()` binds the crossings in `run`
@@ -596,7 +593,8 @@ fn compile_playground(
         include_str!("../../../rut/async_host/src/engine.d.rut"),
         "engine.d.rut",
         &[],
-    );
+    )
+    .build();
     // the book lane (the run buttons in docs/): `json` and `strbuild`
     // complete the CLI's loose-file host set — a book block that
     // `use json::` / `use strbuild::` gets the same packages `rut run`
@@ -609,7 +607,8 @@ fn compile_playground(
         include_str!("../../../rut/strbuild_host/src/strbuild_host.d.rut"),
         "strbuild_host.d.rut",
         &[],
-    );
+    )
+    .build();
     // the http pair: the decl surface lowers exactly like the other
     // host surfaces — its MOD TREE rides the children map (`net/` the
     // request lane + readbacks, `stream/` the body lanes; the rows
@@ -635,7 +634,8 @@ fn compile_playground(
                 include_str!("../../../rut/http_host/src/stream/mod.d.rut"),
             ),
         ],
-    );
+    )
+    .build();
     // calc_host rides as a lowered surface — the same shape a
     // `tree_pkg("calc_host")` walk yields (the wasm host has no
     // filesystem, so the files ride `include_str!`; the core prelude
@@ -656,7 +656,8 @@ fn compile_playground(
         "calc.d.rut",
         &[],
     )
-    .manifest(calc_host_manifest);
+    .manifest(calc_host_manifest)
+    .build();
     // the library world (everything but the program's own source): the
     // run-side install snapshot reads its declared rows. Every source
     // pkg mounts through `std_pkg!` — the tree's own rut.jsonc is the
@@ -682,9 +683,17 @@ fn compile_playground(
         calc_host,
         std_pkg!("calc", "math" => "math"),
     ];
-    // the rows snapshot `run`'s installs answer to (owned; the
-    // compile-time world dies here, the table travels)
-    let ctx = rut_driver::host_pkg_ctx(&lib_pkgs);
+    // the library world as its own program: the rows snapshot `run`'s
+    // installs answer to reads off it (owned; the compile-time world
+    // dies here, the table travels), and its pkgs fold into the final
+    // program below — so a manifest that refuses at the door still
+    // returns the snapshot
+    let mut libs = rut_driver::Bundle::builder();
+    for pkg in lib_pkgs {
+        libs = libs.pkg(pkg);
+    }
+    let libs = libs.build();
+    let ctx = libs.host_pkg_ctx();
     // the `main` lane's structural declaration: the page's manifest
     // when it passes one, else the host-side DEFAULT — the offered lib
     // names (core stays row-free: the prelude is free by law). One
@@ -711,31 +720,29 @@ fn compile_playground(
         },
         None => rut_driver::Manifest::lib(
             "main",
-            &lib_pkgs
+            &libs
+                .pkgs()
                 .iter()
-                .map(|p| p.spec.as_str())
+                .map(|p| p.name())
                 .filter(|s| *s != "core")
                 .collect::<Vec<_>>(),
         ),
     };
-    let compiled = rut_driver::Walk {
-        pkgs: lib_pkgs,
-        root: String::new(),
+    // THE PROGRAM VALUE: the `main` root (its manifest the declaration
+    // above), every library pkg beside it — one frozen `Bundle` the
+    // run chain consumes
+    let mut program = rut_driver::BundleBuilder::module("main", src, rut_ast::parser::Mode::Impl)
+        .manifest(main_manifest);
+    for pkg in libs.pkgs().to_vec() {
+        program = program.pkg(pkg);
     }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .mount(rut_driver::Mounted::source("main", src).manifest(main_manifest))
-    .entrypoint("main")
-    .compile();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program.build())
+        .build()
+        .compile();
     match compiled {
         Ok(c) => {
-            let ir_dump = c
-                .graph
-                .program
-                .as_ref()
-                .map(|p| rut_driver::ir_dump_of(&p.funcs, &p.interner))
-                .unwrap_or_default();
+            let ir_dump = c.ir_dump();
             (
                 CompileOutput {
                     diags: c.graph.diags,
@@ -1103,27 +1110,34 @@ entry fn main() {
             "pub mod net;\npub host fn legacy_ping() -> bool;\n",
             "tree_host.d.rut",
             &[("net", "pub host async fn probe(k: str) -> i64;\n")],
-        );
-        let rut_driver::MountedBody::Host { host_funcs, .. } = &pkg.body else {
-            panic!("a host body");
-        };
-        assert_eq!(pkg.mods.keys().collect::<Vec<_>>(), vec!["net"]);
-        assert_eq!(
-            host_funcs
-                .iter()
-                .map(|r| r.full_name("tree_host"))
-                .collect::<Vec<_>>(),
-            vec!["tree_host::legacy_ping", "tree_host::net::probe"],
-            "the root row stays flat, the tree row registers path-qualified"
+        )
+        .build();
+        // the demand-side read: the lowered rows, keyed by the full
+        // registration name (the pkg scope prefixes at the mount)
+        let program = rut_driver::Bundle::builder().pkg(pkg.clone()).build();
+        let expected = program.expected_host_fns();
+        assert!(
+            expected.contains_key("tree_host::legacy_ping")
+                && expected.contains_key("tree_host::net::probe"),
+            "the root row stays flat, the tree row registers path-qualified: {expected:?}"
         );
         assert!(
-            host_funcs[1].is_async,
-            "the child's async row keeps its lane"
+            expected.contains_key("tree_host::net::probe__start"),
+            "the child's async row keeps its lane — the row family rides the same qualified name"
+        );
+        assert!(
+            expected.contains_key("tree_host::net::probe__start"),
+            "the child's async row keeps its lane — the row family rides the same qualified name"
+        );
+        assert_eq!(
+            pkg.children().keys().collect::<Vec<_>>(),
+            vec!["net"],
+            "the tree rode the pkg"
         );
         // a declared child with no map entry is the loud missing-child
         // spelling, named for the wasm host's map lane
         let err = std::panic::catch_unwind(|| {
-            host_surface("broken", "pub mod gone;\n", "broken.d.rut", &[])
+            host_surface("broken", "pub mod gone;\n", "broken.d.rut", &[]).build()
         })
         .expect_err("the missing child must panic at the mount");
         let msg = err.downcast_ref::<String>().cloned().unwrap_or_default();
@@ -1141,17 +1155,16 @@ entry fn main() {
             "pub mod net;\npub host fn legacy_ping() -> bool;\n",
             "mod.d.rut",
             &[("net", "pub host fn connect(url: str) -> opaque;\n")],
-        );
-        let rut_driver::MountedBody::Host { host_funcs, .. } = &pkg.body else {
-            panic!("a host body");
-        };
-        assert_eq!(pkg.mods.keys().collect::<Vec<_>>(), vec!["net"]);
-        assert_eq!(
-            host_funcs
-                .iter()
-                .map(|r| r.full_name("root_host"))
-                .collect::<Vec<_>>(),
-            vec!["root_host::legacy_ping", "root_host::net::connect"],
+        )
+        .build();
+        let expected = rut_driver::Bundle::builder()
+            .pkg(pkg)
+            .build()
+            .expected_host_fns();
+        assert!(
+            expected.contains_key("root_host::legacy_ping")
+                && expected.contains_key("root_host::net::connect"),
+            "the rows register path-qualified: {expected:?}"
         );
     }
 
