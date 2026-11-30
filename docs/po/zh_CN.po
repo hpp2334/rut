@@ -10520,12 +10520,12 @@ msgid "`fn`"
 msgstr "`fn`"
 
 
-#: src/reference/lexical-structure.md:43 src/reference/host-fns.md:161
+#: src/reference/lexical-structure.md:43
 msgid "`let`"
 msgstr "`let`"
 
 
-#: src/reference/lexical-structure.md:43
+#: src/reference/lexical-structure.md:43 src/reference/host-fns.md:161
 msgid "`const`"
 msgstr "`const`"
 
@@ -10984,7 +10984,7 @@ msgstr "绑定"
 
 #: src/reference/modules-and-visibility.md:15
 msgid "`const name: T = expr;` (also under `pub`)"
-msgstr ""
+msgstr "`const name: T = expr;`（也可置于 `pub` 之下）"
 
 
 #: src/reference/modules-and-visibility.md:16
@@ -21430,8 +21430,8 @@ msgstr "可见性与模块中完全一致；未导出的声明在文件内可知
 
 
 #: src/reference/host-fns.md:161
-msgid "with load-time constant initializers"
-msgstr "带加载期常量初始化器"
+msgid "the surface `pub const`, with load-time constant initializers"
+msgstr "表面 `pub const`，带加载期常量初始化器"
 
 
 #: src/reference/host-fns.md:162
@@ -24409,7 +24409,7 @@ msgstr "条目分派"
 
 
 #: src/reference/frontend.md:136
-msgid "peek 1 (`use` `let` `enum` `struct` `class` `interface` `impl` `fn`)"
+msgid "peek 1 (`use` `const` `enum` `struct` `class` `interface` `impl` `fn`)"
 msgstr ""
 
 

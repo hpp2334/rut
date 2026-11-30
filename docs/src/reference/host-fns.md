@@ -162,7 +162,7 @@ complete as a surface.
 | allowed | notes |
 |---|---|
 | `use` / `pub` | visibility exactly as in a module; non-exported decls are known inside the file, nameable nowhere else |
-| `let` | with load-time constant initializers |
+| `const` | the surface `pub const`, with load-time constant initializers |
 | `enum` | the member list is the whole definition |
 | `interface` | member signatures are the whole definition — signatures-only fits the surface model |
 | `struct` | fields only, with load-time initializers |

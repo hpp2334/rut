@@ -133,7 +133,7 @@ stage — no lookahead).
 
 | decision | mechanism |
 |---|---|
-| item dispatch | peek 1 (`use` `let` `enum` `struct` `class` `interface` `impl` `fn`) |
+| item dispatch | peek 1 (`use` `const` `enum` `struct` `class` `interface` `impl` `fn`) |
 | statement vs expression-statement | peek 1 (leading keyword) |
 | `for`-of vs C-style `for` | peek 4: `for ( let Ident <of or =>` |
 | instance vs class method | peek 4: `fn Ident ( <self? …>` |
