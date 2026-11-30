@@ -6,6 +6,7 @@
 // its output are `pub(pkg)` (the diff reads them; nothing past the
 // package does), and the widget::Widget it reads is the widget module's —
 // spelled through the `widget.` qualified positions.
+use core::{ panic };
 
 // widget::Widget -> Lowered: the tag, the space-joined class tokens, and the
 // event the widget listens to. This table is THE styling contract

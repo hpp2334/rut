@@ -165,7 +165,7 @@ fn run_main(app_src: &str) -> i32 {
 #[test]
 fn hashmap_i32_keys_grow_get_replace_remove_and_reuse() {
     let checksum = run_main(
-        "fn assert(c: bool, m: str) { if (!c) { panic(m); } }\n\
+        "use core::{ panic };\nfn assert(c: bool, m: str) { if (!c) { panic(m); } }\n\
          use nmapset::{ HashMap };\n\
          entry fn main() -> i32 {\n\
          \x20   let acc = 0;\n\
@@ -213,7 +213,7 @@ fn hashmap_i32_keys_grow_get_replace_remove_and_reuse() {
 #[test]
 fn hashmap_str_keys_and_hashset() {
     let checksum = run_main(
-        "fn assert(c: bool, m: str) { if (!c) { panic(m); } }\n\
+        "use core::{ panic };\nfn assert(c: bool, m: str) { if (!c) { panic(m); } }\n\
          use nmapset::{ HashMap, HashSet };\n\
          entry fn main() -> i32 {\n\
          \x20   let acc = 0;\n\
@@ -267,7 +267,7 @@ fn hashmap_str_keys_and_hashset() {
 #[test]
 fn str_key_remove_readd_get_tombstone_round_trip() {
     let checksum = run_main(
-        "fn assert(c: bool, m: str) { if (!c) { panic(m); } }\n\
+        "use core::{ panic };\nfn assert(c: bool, m: str) { if (!c) { panic(m); } }\n\
          use nmapset::{ HashMap };\n\
          entry fn main() -> i32 {\n\
          \x20   let m: HashMap<str, str> = HashMap::new();\n\
@@ -299,7 +299,7 @@ fn str_key_remove_readd_get_tombstone_round_trip() {
 #[test]
 fn a_user_record_key_fails_at_compile_time_naming_the_union() {
     let ds = diags_of(
-        "fn assert(c: bool, m: str) { if (!c) { panic(m); } }\n\
+        "use core::{ panic };\nfn assert(c: bool, m: str) { if (!c) { panic(m); } }\n\
          use nmapset::{ HashMap };\n\
          struct Pt { x: i32; y: i32 }\n\
          entry fn main() -> i32 {\n\
@@ -370,7 +370,7 @@ fn nmapset_instantiates_the_wrapper_classes() {
 /// with the pkg; the scenario and its checksum pin remain the
 /// wrapper's own semantics law. History: git.)
 const PARITY_BODY: &str = "\
-         fn assert(c: bool, m: str) { if (!c) { panic(m); } }\n\
+         use core::{ panic };\n         fn assert(c: bool, m: str) { if (!c) { panic(m); } }\n\
          entry fn main() -> i32 {\n\
          \x20   let fails = 0;\n\
          \x20   let m: HashMap<str, str> = HashMap::new();\n\

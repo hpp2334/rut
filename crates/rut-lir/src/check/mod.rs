@@ -1203,19 +1203,14 @@ impl<'a> Ctx<'a> {
     /// `` `Disposal` is not in scope — `use core::{ Disposal }` ``.
     /// `None` when `n` is not one — the caller keeps its ordinary
     /// message (retired names are ordinary identifiers: they fall to
-    /// the caller's plain unknown-name diagnostic).
+    /// the caller's plain unknown-name diagnostic). Every core name
+    /// that can MISS is gated under the ambient-vocabulary law — the
+    /// one ambient core name (`opaque`) resolves as a type head, so no
+    /// ambient lane reaches this door.
     pub fn not_in_core_scope(&self, n: IdentId) -> Option<String> {
-        let text = self.interner.name(n);
-        if let Some(name) = self.pub_core.get(&n) {
-            return Some(format!(
-                "`{name}` is not in scope — `use core::{{ {name} }}`"
-            ));
-        }
-        rut_core::binary::is_core_name(n).then(|| {
-            format!(
-                "`{text}` is not in scope — `use core::{{{text}}}` (the prelude is used, never implicit)"
-            )
-        })
+        self.pub_core
+            .get(&n)
+            .map(|name| format!("`{name}` is not in scope — `use core::{{ {name} }}`"))
     }
 
     // ---- file-module resolution helpers (phase 3) ----

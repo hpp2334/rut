@@ -281,18 +281,22 @@ phase 2:
   unit-pinned over all 256 codepoints (`classify_report` /
   `classify_more_report` + the `reader_byte_classification_*` tests —
   the pin any future classification change must keep).
-- **The octet-view charset scan in `quote` (the one call site today's
-  str surface admits): REVERTED.** `s.encode()` + indexed bytes
-  replaces the per-codepoint `slice(i,i+1).code()` walk exactly
-  (continuation octets cannot alias the three escape classes), but it
-  measured +84 ops/call (writer micro: 18.7 → 26.3 M) and +1.96 M
-  fuel/rep on the row with no exec win — rut's `bytes` indexing is
-  fuel-expensive per read. The survey's gap list stands as the fix:
-  `code_at` / a host-side class-scan primitive (phase 2), not a
-  rut-side spelling. With that, the "charset-scan call sites" lever
-  on TODAY's surface is measured EMPTY, and the writer's
-  `quote_slow`/`unescape`/`lit` slice-per-char walks stay as-is —
-  recorded, not approximated.
+- **The octet-view charset scan in `quote`: REVERTED.** The octet
+  spelling (`encode_utf8(s)` on today's surface, `.encode()` in the
+  batch's own surface) replaces the per-codepoint slice-per-char walk
+  (`slice(i,i+1).code()` then; `code_at(i)` is the surviving read)
+  exactly (continuation octets cannot alias the three escape classes),
+  but it measured +84 ops/call (writer micro: 18.7 → 26.3 M) and
+  +1.96 M fuel/rep on the row with no exec win — rut's `bytes`
+  indexing is fuel-expensive per read. The survey's gap list landed:
+  `code_at` is the ambient codepoint read. The fused host-side
+  class-scan the same batch added (`str.scan(from, set)`) was later
+  RETIRED by the ambient-vocabulary law — the fused member is gone;
+  tokenizing is an explicit `code_at` walk over a caller-owned
+  `[u8]` class table (the shape json's reader spells). With that, the
+  "charset-scan call sites" lever stays measured EMPTY, and the
+  writer's `quote_slow`/`unescape`/`lit` slice-per-char walks stay
+  as-is — recorded, not approximated.
 
 What phase 2's growable builder must finish (the honest residual): the
 chunk shape still pays one O(|out|) copy per ~KB chunk (a fixed ~

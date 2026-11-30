@@ -1472,6 +1472,7 @@ entry fn main() -> (?str, str) {
 "#;
 
     const SOFT_PANIC: &str = r#"
+use core::{ panic };
 entry fn main() -> (?str, str) {
     panic("wiring drift");
     return (nil, ""); // unreachable: the panic above is the loud answer

@@ -195,14 +195,14 @@ fn own_surface_method_means_no_help() {
 #[test]
 fn a_primitive_body_member_answers_its_signature() {
     // a member declared in the primitive's own body answers the call:
-    // `b.decode(` renders the prelude's declared signature — `self`
-    // never surfaces, and no parameter slots ride
+    // `b.slice(` renders the prelude's declared signature — `self`
+    // never surfaces, and the two bounds ride as named slots
     let mut s = S::boot();
-    let src = "fn go(b: bytes) -> str {\n    return b.decode();\n}\n";
-    let (lbl, slot, pieces) = slot_of(&s.sig_in("file:///t/main.rut", src, "b.decode(", 1, 9));
-    assert_eq!(lbl, "fn decode(self) -> str");
-    assert_eq!(slot, None);
-    assert!(pieces.is_empty());
+    let src = "fn go(b: bytes) -> bytes {\n    return b.slice(0, b.len());\n}\n";
+    let (lbl, slot, pieces) = slot_of(&s.sig_in("file:///t/main.rut", src, "b.slice(", 1, 9));
+    assert_eq!(lbl, "fn slice(self, from: i32, to: i32) -> bytes");
+    assert_eq!(slot, Some(0));
+    assert_eq!(pieces, ["from: i32", "to: i32"]);
 }
 
 #[test]

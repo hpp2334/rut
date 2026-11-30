@@ -630,18 +630,10 @@ impl<'a> Ctx<'a> {
             TyKind::Str => {
                 matches!(
                     name,
-                    sym::LEN
-                        | sym::SLICE
-                        | sym::CODE
-                        | sym::ENCODE
-                        | sym::CODE_AT
-                        | sym::SCAN
-                        | sym::STARTS_WITH
+                    sym::LEN | sym::SLICE | sym::CODE_AT | sym::STARTS_WITH
                 )
             }
-            TyKind::Bytes => {
-                matches!(name, sym::LEN | sym::DECODE | sym::CLONE)
-            }
+            TyKind::Bytes => matches!(name, sym::LEN | sym::SLICE),
             TyKind::Prim(_) => self.builtin_impl(name, ty).is_some(),
             TyKind::Data { .. } => {
                 // inherent: the declaring class/struct's methods — or a

@@ -4,8 +4,8 @@
   "format": "rutlock",
   "format_version": 1,
   "deps": [
-    { "pkg": "json",    "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v20/dist/std/json.zip",    "sha256": "88a798b2ea2dfa355de13fd320321404240130448bfc491b9d3acc4e3e619fc8" },
-    { "pkg": "nmapset", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v20/dist/std/nmapset.zip", "sha256": "b9c7b81e520e7d2f39e60dfd64fe303669ddc870e18dae55609aa635cf373472" },
-    { "pkg": "pouch",   "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v20/dist/std/pouch.zip",   "sha256": "bd823a4903c93f72ac48723f5249fd5592590ffffdd15faf9da6de4821bd510a" }
+    { "pkg": "json",    "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@650f5b68b258dac5427eb79d069e02aead9e86b3/dist/std/json.zip",    "sha256": "3cbf295170c0a8723654ac8774417bc55863522525aa615147140273392b0033" },
+    { "pkg": "nmapset", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@650f5b68b258dac5427eb79d069e02aead9e86b3/dist/std/nmapset.zip", "sha256": "b9c7b81e520e7d2f39e60dfd64fe303669ddc870e18dae55609aa635cf373472" },
+    { "pkg": "pouch",   "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@650f5b68b258dac5427eb79d069e02aead9e86b3/dist/std/pouch.zip",   "sha256": "bd823a4903c93f72ac48723f5249fd5592590ffffdd15faf9da6de4821bd510a" }
   ]
 }

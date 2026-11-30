@@ -37,12 +37,13 @@ world
   one (the append fast path, the host crossing).
 
 ```rut
+use core::{ encode_utf8 };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger("t");
     let accented = "héllo!";
-    log.info(f"{accented.len()} {accented.encode().len()} {accented.slice(1, 2)}");
+    log.info(f"{accented.len()} {encode_utf8(accented).len()} {accented.slice(1, 2)}");
 }
 ```
 

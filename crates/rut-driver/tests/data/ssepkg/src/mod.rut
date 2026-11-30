@@ -6,10 +6,11 @@
 //   a dispatched event    ->  `EV:<event>|<data>|<id or ->`
 //   the sticky facts      ->  the id / the retry hint, `-` when nil
 //
-// Entries drive SseParser directly with `.encode()` str feeds or
+// Entries drive SseParser directly with `encode_utf8` str feeds or
 // `bytes::from` octet feeds; the traces pin the plan's test names one
 // to one.
 
+use core::{ encode_utf8 };
 use sse::{ SseParser, SseEvent };
 
 fn ev_text(e: ?SseEvent) -> str {
@@ -39,11 +40,11 @@ fn retry_text(v: ?u32) -> str {
 // third completes the frame.
 entry fn split_feeds() -> str {
     let p = SseParser::new();
-    p.feed("event: a\r".encode());
+    p.feed(encode_utf8("event: a\r"));
     let a = ev_text(p.next());
-    p.feed("\ndata: he".encode());
+    p.feed(encode_utf8("\ndata: he"));
     let b = ev_text(p.next());
-    p.feed("llo\n\n".encode());
+    p.feed(encode_utf8("llo\n\n"));
     let c = ev_text(p.next());
     return f"{a};{b};{c}";
 }
@@ -53,12 +54,12 @@ entry fn split_feeds() -> str {
 // into the blank line). The mixed "\r\n" run dispatches exactly once.
 entry fn lone_cr() -> str {
     let p = SseParser::new();
-    p.feed("data: x\r\r".encode());
+    p.feed(encode_utf8("data: x\r\r"));
     let a = ev_text(p.next());
-    p.feed("\n".encode());
+    p.feed(encode_utf8("\n"));
     let b = ev_text(p.next());
     let q = SseParser::new();
-    q.feed("event: t\r\ndata: y\r\n\r\n".encode());
+    q.feed(encode_utf8("event: t\r\ndata: y\r\n\r\n"));
     let c = ev_text(q.next());
     return f"{a};{b};{c}";
 }
@@ -72,12 +73,12 @@ entry fn multibyte() -> str {
     // codepoint lands in the data payload (a bare CJK line is an
     // unknown-field line — the ignored_fields entry pins that path)
     let p = SseParser::new();
-    p.feed("data: ".encode());
+    p.feed(encode_utf8("data: "));
     p.feed(bytes::from([0xE4, 0xB8]));
     let a = ev_text(p.next());
     p.feed(bytes::from([0xAD, 0x0A]));
     let b = ev_text(p.next());
-    p.feed("\n".encode());
+    p.feed(encode_utf8("\n"));
     let c = ev_text(p.next());
     return f"{a};{b};{c};{id_text(p.last_event_id())}";
 }
@@ -88,17 +89,17 @@ entry fn multibyte() -> str {
 // mid-stream BOM is data.
 entry fn bom() -> str {
     let p = SseParser::new();
-    p.feed("\u{FEFF}data: a\n\n".encode());
+    p.feed(encode_utf8("\u{FEFF}data: a\n\n"));
     let a = ev_text(p.next());
     let q = SseParser::new();
-    q.feed("data: \u{FEFF}x\n\n".encode());
+    q.feed(encode_utf8("data: \u{FEFF}x\n\n"));
     let b = ev_text(q.next());
     let r = SseParser::new();
     r.feed(bytes::from([0xEF, 0xBB]));
     let c = ev_text(r.next());
     r.feed(bytes::from([0xBF]));
     let d = ev_text(r.next());
-    r.feed("data: b\n\n".encode());
+    r.feed(encode_utf8("data: b\n\n"));
     let e = ev_text(r.next());
     return f"{a};{b};{c};{d};{e}";
 }
@@ -107,9 +108,9 @@ entry fn bom() -> str {
 
 entry fn comments() -> str {
     let p = SseParser::new();
-    p.feed(": keepalive\n\n".encode());
+    p.feed(encode_utf8(": keepalive\n\n"));
     let a = ev_text(p.next());
-    p.feed("data: x\n: c\n\n".encode());
+    p.feed(encode_utf8("data: x\n: c\n\n"));
     let b = ev_text(p.next());
     return f"{a};{b}";
 }
@@ -118,13 +119,13 @@ entry fn comments() -> str {
 // colon) still dispatches.
 entry fn multi_data() -> str {
     let p = SseParser::new();
-    p.feed("data: a\ndata: b\n\n".encode());
+    p.feed(encode_utf8("data: a\ndata: b\n\n"));
     let a = ev_text(p.next());
     let q = SseParser::new();
-    q.feed("data:\n\n".encode());
+    q.feed(encode_utf8("data:\n\n"));
     let b = ev_text(q.next());
     let r = SseParser::new();
-    r.feed("data\n\n".encode());
+    r.feed(encode_utf8("data\n\n"));
     let c = ev_text(r.next());
     return f"{a};{b};{c}";
 }
@@ -133,7 +134,7 @@ entry fn multi_data() -> str {
 
 entry fn fields() -> str {
     let p = SseParser::new();
-    p.feed("event: tick\nid: 7\nretry: 250\ndata: 1\n\n".encode());
+    p.feed(encode_utf8("event: tick\nid: 7\nretry: 250\ndata: 1\n\n"));
     let a = ev_text(p.next());
     return f"{a};{id_text(p.last_event_id())};{retry_text(p.retry_hint())}";
 }
@@ -143,14 +144,14 @@ entry fn fields() -> str {
 // blank line).
 entry fn fact_only() -> str {
     let p = SseParser::new();
-    p.feed("id: 9\n\nretry: 100\n\ndata: x\n\n".encode());
+    p.feed(encode_utf8("id: 9\n\nretry: 100\n\ndata: x\n\n"));
     let a = ev_text(p.next());
     return f"{a};{id_text(p.last_event_id())};{retry_text(p.retry_hint())}";
 }
 
 entry fn nul_id() -> str {
     let p = SseParser::new();
-    p.feed("id: a\0b\n\ndata: x\n\n".encode());
+    p.feed(encode_utf8("id: a\0b\n\ndata: x\n\n"));
     let a = ev_text(p.next());
     return f"{a};{id_text(p.last_event_id())}";
 }
@@ -159,10 +160,10 @@ entry fn nul_id() -> str {
 // on the next reconnect.
 entry fn empty_id_clears() -> str {
     let p = SseParser::new();
-    p.feed("id: 1\ndata: a\n\n".encode());
+    p.feed(encode_utf8("id: 1\ndata: a\n\n"));
     let a = ev_text(p.next());
     let i1 = id_text(p.last_event_id());
-    p.feed("id\ndata: b\n\n".encode());
+    p.feed(encode_utf8("id\ndata: b\n\n"));
     let b = ev_text(p.next());
     let i2 = id_text(p.last_event_id());
     return f"{a};{i1};{b};{i2}";
@@ -170,14 +171,14 @@ entry fn empty_id_clears() -> str {
 
 entry fn ignored_fields() -> str {
     let p = SseParser::new();
-    p.feed("retry: fast\ncustom: v\ndata: 1\n\n".encode());
+    p.feed(encode_utf8("retry: fast\ncustom: v\ndata: 1\n\n"));
     let a = ev_text(p.next());
     return f"{a};{retry_text(p.retry_hint())}";
 }
 
 entry fn retry_saturates() -> str {
     let p = SseParser::new();
-    p.feed("retry: 99999999999999999999\ndata: x\n\n".encode());
+    p.feed(encode_utf8("retry: 99999999999999999999\ndata: x\n\n"));
     let a = ev_text(p.next());
     return f"{a};{retry_text(p.retry_hint())}";
 }
@@ -188,7 +189,7 @@ entry fn retry_saturates() -> str {
 // on any number of next() calls after.
 entry fn eof_discards() -> str {
     let p = SseParser::new();
-    p.feed("data: half".encode());
+    p.feed(encode_utf8("data: half"));
     let a = ev_text(p.next());
     let b = ev_text(p.next());
     return f"{a};{b}";
@@ -197,7 +198,7 @@ entry fn eof_discards() -> str {
 // buffered frames answer one per call, then nil.
 entry fn buffered() -> str {
     let p = SseParser::new();
-    p.feed("data: 1\n\ndata: 2\n\n".encode());
+    p.feed(encode_utf8("data: 1\n\ndata: 2\n\n"));
     let a = ev_text(p.next());
     let b = ev_text(p.next());
     let c = ev_text(p.next());

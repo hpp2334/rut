@@ -22,7 +22,7 @@ For the full grammar of literals and inference rules, see
 
 There is no character type. A `str`
 iterates as one-codepoint `str`s, and codepoints read as `u32`
-(`s.code()`, `s.code_at(i)`) — see
+(`s.code_at(i)`) — see
 [string slicing and views](../reference/string-views.md).
 
 ## Variables: `let` and `const`
@@ -219,17 +219,19 @@ The growable sequence is `Vec<T>` (from the `pouch` package —
 `for..of` work the same on both. See [the standard library](stdlib.md)
 for the full surface.
 
-`bytes` is the binary primitive. `s.encode()` turns text into octets,
-`b.decode()` reads it back (lossy UTF-8), `bytes::zeroed(n)` and
-`bytes::from(a)` build buffers directly:
+`bytes` is the binary primitive. `encode_utf8(s)` turns text into
+octets, `decode_utf8_lossy(b)` reads it back (invalid bytes yield
+U+FFFD) — gated core fns, imported with `use core::{ .. }` — while
+`bytes::zeroed(n)` and `bytes::from(a)` build buffers directly:
 
 ```rut
+use core::{ decode_utf8_lossy, encode_utf8 };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger("bytes");
-    let b = "rut runs".encode();
-    let ok = b.decode() == "rut runs";   // true — content comparison
+    let b = encode_utf8("rut runs");
+    let ok = decode_utf8_lossy(b) == "rut runs";   // true — content comparison
     log.info(f"len={b.len()} roundtrip={ok}");
 }
 ```
@@ -271,8 +273,9 @@ Equality follows the same split:
 | `str`, `bytes` | content comparison |
 | everything else | cell identity — two separately-built literals are never equal |
 
-The copy escape hatches are `bytes::clone()` and `bytes.concat()` —
-fresh buffers with the same (or joined) octets. There is no generic
+The one materializer on `bytes` is `bytes.concat(a, b)` — a fresh
+buffer with the joined octets (there is no copy member: `bytes` is
+immutable). There is no generic
 copy for any other type; if you need a divergent value, build a new
 one.
 

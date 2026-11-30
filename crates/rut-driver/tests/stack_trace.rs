@@ -115,20 +115,21 @@ fn pad(n: usize) -> String {
 /// The three-deep chain, each body padded past the inline budget.
 /// Line numbers are load-bearing (pinned below).
 fn chain_src() -> String {
-    let mut s = String::from("fn c_big() -> str {\n");
-    s.push_str(&pad(25)); // lines 2..26
-    s.push_str("    let t = capture_stacktrace();\n"); // line 27, col 13
+    let mut s = String::from("use core::{ capture_stacktrace };\n"); // line 1
+    s.push_str("fn c_big() -> str {\n"); // line 2
+    s.push_str(&pad(25)); // lines 3..27
+    s.push_str("    let t = capture_stacktrace();\n"); // line 28, col 13
     s.push_str("    return t.render();\n");
-    s.push_str("}\n"); // line 29
-    s.push_str("fn b_big() -> str {\n"); // line 30
+    s.push_str("}\n"); // line 30
+    s.push_str("fn b_big() -> str {\n"); // line 31
     s.push_str(&pad(25));
-    s.push_str("    return c_big();\n"); // line 56, col 12
+    s.push_str("    return c_big();\n"); // line 57, col 12
     s.push_str("}\n");
     s.push_str("fn a_big() -> str {\n");
     s.push_str(&pad(25));
-    s.push_str("    return b_big();\n"); // line 84, col 12
+    s.push_str("    return b_big();\n"); // line 85, col 12
     s.push_str("}\n");
-    s.push_str("entry fn main() -> str {\n    return a_big();\n}\n"); // call at line 87, col 12
+    s.push_str("entry fn main() -> str {\n    return a_big();\n}\n"); // call at line 88, col 12
     s
 }
 
@@ -136,7 +137,7 @@ fn chain_src() -> String {
 fn capture_lowers_to_the_capture_native() {
     let collection = rut_core::binary::Surface::default();
     let out = rut_driver::compile_program(
-        "fn go() -> i32 {\n    let t = capture_stacktrace();\n    return t.len();\n}\nentry fn main() -> i32 {\n    return go();\n}\n",
+        "use core::{ capture_stacktrace };\nfn go() -> i32 {\n    let t = capture_stacktrace();\n    return t.len();\n}\nentry fn main() -> i32 {\n    return go();\n}\n",
         Mode::Impl,
         "test",
         1,
@@ -160,7 +161,7 @@ fn frame_names_order_and_depth_are_exact() {
     // a_big -> b_big -> c_big captures: [c_big, b_big, a_big, main],
     // names EXACT, depth exact — innermost first
     let full = {
-        let mut s2 = String::from("fn c_big() -> i32 {\n");
+        let mut s2 = String::from("use core::{ capture_stacktrace };\nfn c_big() -> i32 {\n");
         s2.push_str(&pad(25));
         s2.push_str("    let t = capture_stacktrace();\n");
         s2.push_str("    if (t.len() != 4) { return 10; }\n"); // c,b,a,main
@@ -190,22 +191,23 @@ fn frame_names_order_and_depth_are_exact() {
 fn call_site_lines_and_cols_are_exact() {
     // the render carries every frame's call site: line = the call line,
     // col = the 1-based column of the CALLEE IDENT. chain_src pins the
-    // sites: c_big captures at 27:13, b_big calls c_big at 56:12,
-    // a_big calls b_big at 84:12, main calls a_big at 87:12.
+    // sites (the use line is line 1): c_big captures at 28:13, b_big
+    // calls c_big at 57:12, a_big calls b_big at 85:12, main calls
+    // a_big at 88:12.
     let src = chain_src();
     let (_flat, mut vm) = compile_vm(&src);
     let r: String = vm.call::<_, String>("main", ()).expect("run");
     let lines: Vec<&str> = r.lines().collect();
     assert_eq!(
-        lines[0], "at c_big (core:27:13)",
+        lines[0], "at c_big (core:28:13)",
         "capture site: the CallNat op's own position"
     );
     assert_eq!(
-        lines[1], "at b_big (core:56:12)",
+        lines[1], "at b_big (core:57:12)",
         "the call that pushed the c_big frame"
     );
-    assert_eq!(lines[2], "at a_big (core:84:12)");
-    assert_eq!(lines[3], "at main (core:87:12)");
+    assert_eq!(lines[2], "at a_big (core:85:12)");
+    assert_eq!(lines[3], "at main (core:88:12)");
     assert_eq!(lines.len(), 4, "innermost first, one line per frame: {r}");
 }
 
@@ -213,19 +215,20 @@ fn call_site_lines_and_cols_are_exact() {
 fn members_report_positions_individually() {
     // line(i)/col(i) — the lazy per-index path — agree with render()'s
     // positions: frame 0 = the capture site, frame 1 = the call in main
-    let main_call_line = 35; // counted: 1 sig + 25 pad + 27 capture + 4 ifs + 32 ret + 33 brace + 34 sig + 35 call
-    let mut sum = String::from("fn c_big() -> i32 {\n");
-    sum.push_str(&pad(25)); // lines 2..26
-    sum.push_str("    let t = capture_stacktrace();\n"); // line 27, col 13
-    sum.push_str("    if (t.line(0) != 27) { return 1; }\n");
+    let main_call_line = 36; // counted: 1 use + 2 sig + 26 pad + 28 capture + 4 ifs + 33 ret + 34 brace + 35 sig + 36 call
+    let mut sum = String::from("use core::{ capture_stacktrace };\n"); // line 1
+    sum.push_str("fn c_big() -> i32 {\n"); // line 2
+    sum.push_str(&pad(25)); // lines 3..27
+    sum.push_str("    let t = capture_stacktrace();\n"); // line 28, col 13
+    sum.push_str("    if (t.line(0) != 28) { return 1; }\n");
     sum.push_str("    if (t.col(0) != 13) { return 2; }\n");
     sum.push_str(&format!(
         "    if (t.line(1) != {main_call_line}) {{ return 3; }}\n"
     ));
     sum.push_str("    if (t.col(1) != 12) { return 4; }\n");
     sum.push_str("    return 9;\n");
-    sum.push_str("}\n"); // line 29
-    sum.push_str("entry fn main() -> i32 {\n    return c_big();\n}\n"); // call at line 30, col 12
+    sum.push_str("}\n"); // line 30
+    sum.push_str("entry fn main() -> i32 {\n    return c_big();\n}\n"); // call at line 31, col 12
     assert_eq!(run_main(&sum), 9);
 }
 
@@ -233,7 +236,7 @@ fn members_report_positions_individually() {
 fn out_of_range_index_traps_loud() {
     // `grab` is tiny, so it checker-inlines into main — the trace has one
     // frame (see the inline-law test); the LOUD part is what's pinned:
-    let src = "fn grab() -> i32 {\n    let t = capture_stacktrace();\n    return t.name(5).len();\n}\nentry fn main() -> i32 {\n    return grab();\n}\n";
+    let src = "use core::{ capture_stacktrace };\nfn grab() -> i32 {\n    let t = capture_stacktrace();\n    return t.name(5).len();\n}\nentry fn main() -> i32 {\n    return grab();\n}\n";
     let (_flat, mut vm) = compile_vm(src);
     let err = vm.call::<_, i32>("main", ()).unwrap_err();
     assert_eq!(err.kind, rut_vm::TrapKind::IndexOutOfBounds);
@@ -249,7 +252,7 @@ fn out_of_range_index_traps_loud() {
     );
 
     // a negative index is out of range too — the index is a bug, not data
-    let src = "fn grab() -> i32 {\n    let t = capture_stacktrace();\n    return t.line(-1);\n}\nentry fn main() -> i32 {\n    return grab();\n}\n";
+    let src = "use core::{ capture_stacktrace };\nfn grab() -> i32 {\n    let t = capture_stacktrace();\n    return t.line(-1);\n}\nentry fn main() -> i32 {\n    return grab();\n}\n";
     let (_flat, mut vm) = compile_vm(src);
     let err = vm.call::<_, i32>("main", ()).unwrap_err();
     assert_eq!(err.kind, rut_vm::TrapKind::IndexOutOfBounds);
@@ -261,7 +264,8 @@ fn prim_and_ref_member_paths_flow() {
     // len/line/col are prims (arithmetic works), name is a str (content
     // compares), the trace itself is a shared cell (passes through a
     // call argument by reference and stays readable on both sides)
-    let src = r#"fn read(t: StackTrace, side: i32) -> i32 {
+    let src = r#"use core::{ capture_stacktrace, StackTrace };
+fn read(t: StackTrace, side: i32) -> i32 {
     let p0 = 0;
     let p1 = 1;
     let p2 = 2;
@@ -336,7 +340,7 @@ fn capture_reflects_the_pipelines_frames_the_inline_law() {
     // statements): the capture inside it reports the frame it LANDED in
     // — `main` — with the ORIGINAL capture-site position. The trace is
     // the pipeline's truth, not the source's shape.
-    let src = "fn tiny() -> i32 {\n    let t = capture_stacktrace();\n    if (t.len() != 1) { return 1; }\n    if (t.name(0) != \"main\") { return 2; }\n    if (t.line(0) != 2) { return 3; }\n    if (t.col(0) != 13) { return 4; }\n    return 5;\n}\nentry fn main() -> i32 {\n    return tiny();\n}\n";
+    let src = "use core::{ capture_stacktrace };\nfn tiny() -> i32 {\n    let t = capture_stacktrace();\n    if (t.len() != 1) { return 1; }\n    if (t.name(0) != \"main\") { return 2; }\n    if (t.line(0) != 3) { return 3; }\n    if (t.col(0) != 13) { return 4; }\n    return 5;\n}\nentry fn main() -> i32 {\n    return tiny();\n}\n";
     assert_eq!(run_main(src), 5);
 }
 
@@ -344,7 +348,7 @@ fn capture_reflects_the_pipelines_frames_the_inline_law() {
 fn recursion_pads_every_frame() {
     // each recursive activation is a real frame; the padded body keeps
     // the checker inliner out so the count is the source's shape
-    let mut src = String::from("fn down(n: i32) -> i32 {\n");
+    let mut src = String::from("use core::{ capture_stacktrace };\nfn down(n: i32) -> i32 {\n");
     src.push_str(&pad(25));
     src.push_str("    if (n == 0) {\n        let t = capture_stacktrace();\n        return t.len() * 100 + t.name(0).len();\n    }\n");
     src.push_str("    return down(n - 1);\n");
@@ -389,7 +393,7 @@ fn render_degrades_when_stripped() {
 fn discarded_capture_releases_cleanly() {
     // `capture_stacktrace();` as a statement: the minted cell releases
     // (no leak), the run stays green under a tight heap budget
-    let mut src = String::from("fn noiser() -> i32 {\n");
+    let mut src = String::from("use core::{ capture_stacktrace };\nfn noiser() -> i32 {\n");
     src.push_str(&pad(25));
     src.push_str("    capture_stacktrace();\n");
     src.push_str("    return 3;\n");
@@ -400,7 +404,11 @@ fn discarded_capture_releases_cleanly() {
 
 #[test]
 fn stale_versions_reject_stale_artifacts() {
-    // v13 is the weak batch (`TyKind::Weak` + the two Weak
+    // v28 is the ambient-vocabulary flip (the codec-gate batch: the
+    // retired `Nat::BytesClone`/`Nat::StrScan` shift the positional nat
+    // tags, `StrStartsWith` re-args 2→1, and the new
+    // `Op::DecodeUtf8`/`DecodeUtf8Lossy` vocabulary crosses — the v19
+    // shift law); v13 was the weak batch (`TyKind::Weak` + the two Weak
     // ops — new encoded vocabulary, the bump law); v12 was the char
     // exorcism (the nmap-hostvals batch phase 1: the
     // enumerated `char` finishes dying — the char prim tag (11) withdrawn,
@@ -418,7 +426,7 @@ fn stale_versions_reject_stale_artifacts() {
     bytes.extend_from_slice(&7u32.to_le_bytes());
     let err = rut_core::binary::decode(&bytes).unwrap_err();
     assert!(err.contains("unsupported module binary version 7"), "{err}");
-    // and a fresh compile round-trips under v27 (surfaces on the wire
+    // and a fresh compile round-trips under v28 (surfaces on the wire
     // since v16; v17 added the owner-anchored instantiation ledger,
     // v18 the exported generic fns' placeholder signatures, v19 the
     // builder's engine-surface withdrawal, v20 the bracket markers +
@@ -432,10 +440,11 @@ fn stale_versions_reject_stale_artifacts() {
     // one block per scope — `use_block` no longer appends a later
     // surface's re-shipped copy of an already-registered scope, v27 a
     // re-export is a surface row — fn rows gain a declaring-unit scope
-    // tag, type / generic-fn rows an owner tag)
+    // tag, type / generic-fn rows an owner tag, v28 the
+    // ambient-vocabulary flip — the codec gate)
     let out = compiled("app_main", "entry fn main() -> i32 { return 4; }");
     let prog = out.program.expect("program");
     let bytes = rut_core::binary::encode(&prog);
-    assert_eq!(&bytes[4..8], &27u32.to_le_bytes(), "the header carries v27");
+    assert_eq!(&bytes[4..8], &28u32.to_le_bytes(), "the header carries v28");
     assert!(rut_core::binary::decode(&bytes).is_ok());
 }

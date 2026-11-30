@@ -24,7 +24,6 @@ integers:
 
 | Member | Meaning |
 |---|---|
-| `s.code() -> u32` | the FIRST codepoint of `s` (traps on empty) |
 | `s.code_at(i: i32) -> u32` | the codepoint at codepoint index `i` (traps out of bounds — the index is a bug, not data) |
 | `str::from_code(n: u32) -> str` | the 1-codepoint `str` for `n` |
 
@@ -36,21 +35,23 @@ Absence is `nil` on a nullable
 `.len()` is the sequence member shared by every sequence: `[T]`,
 `Vec<T>`, `str` (codepoints), `bytes` (octets).
 
-`str` members: `len()`, `code()`, `code_at(i)`, `encode() -> bytes`,
-`slice(from, to) -> str`, `starts_with(from, head) -> bool`,
-`scan(from, set) -> i64`.
-`bytes` members: `len()`, `decode() -> str` (UTF-8, lossy),
-`clone() -> bytes`, `slice(from, to) -> bytes`; type-methods
+`str` members: `len()`, `code_at(i)`, `slice(from, to) -> str`,
+`starts_with(head) -> bool`; type-method `str::from_code(n) -> str`.
+`bytes` members: `len()`, `slice(from, to) -> bytes`; type-methods
 `bytes::zeroed(n) -> bytes`, `bytes::from(a: [u8]) -> bytes`, and
-`bytes::concat(a: bytes, b: bytes) -> bytes`. `str::encode()` and
-`bytes::decode()` convert between text and octets.
+`bytes::concat(a: bytes, b: bytes) -> bytes`. The text↔octet
+conversions are the **gated codec fns** — `encode_utf8(s) -> bytes`,
+`decode_utf8(b) -> (?str, ?str)` (strict: success `(str, nil)`,
+failure `(nil, "invalid UTF-8 at octet {i}")`), `decode_utf8_lossy(b)
+-> str` (U+FFFD substitution) — resolving only through
+`use core::{ .. }`.
 
 `bytes` indexes and iterates like a sequence: `b[i]` is the octet
 (`u8`) and `for (x of b)` walks the octets. `b.slice(from, to)` mints
 an **O(1) window** — an ordinary `bytes` cell whose bounds are
 **octet bounds** (`bytes` is octet-exact where `str.slice` is
 codepoint-exact); a bounds violation traps, and every read goes
-through the window (`b[i]`, `len()`, `decode()`, iteration, `==`),
+through the window (`b[i]`, `len()`, iteration, `==`),
 exactly as the `str` view does — see
 [String views](string-views.md). `bytes::concat(a, b)` is the fresh
 owned join: concatenation materializes, both operands' window bytes
@@ -67,9 +68,11 @@ interface-typed values, `?T` boxes alike. Writing is gated by the
 const-binding law (see [Modules and visibility](modules-and-visibility.md)),
 never by the sharing.
 
-There is no eager copy: the two materializing ops are
-**`bytes::clone()`** (a one-shot buffer copy) and **`bytes::concat(a,
-b)`** (the fresh owned join) — both explicit, both by design. There
+There is no eager copy: the one materializing op on `bytes` is
+**`bytes::concat(a, b)`** (the fresh owned join — both operands'
+window bytes copy out; `bytes::from(a)` copies the array too). Bytes
+is immutable, so there is no copy member — a "diverged" buffer is a
+newly built one. There
 is no `&`/`*` syntax anywhere.
 `==` on cells is **identity** (the raw slot compare); `str`/`bytes`
 compare by content — the full table is in

@@ -86,6 +86,8 @@ on `p`'s payload — every use of a nullable demands the assert first,
 spelled `p!.x`, `p!.m(..)`, `p![i]`, `for (x of p!)`.
 
 ```rut
+use core::{ panic };
+
 class Foo {}
 
 impl Foo {
@@ -143,14 +145,15 @@ hash/eq interface contract for keys). `?T == ?T` is slot identity: two
 [Rc, dispose, and identity](rc-dispose-identity.md) for the full law
 and the lint on obviously-fresh composites.
 
-## `bytes::clone()` — a copy escape hatch
+## `bytes` is immutable — no copy member
 
-`b.clone() -> bytes` mints a fresh buffer with `b`'s octets — a
-one-shot deep copy. `bytes.concat(a, b)` is the second materializing
-op (by design, disclosed): the fresh owned join, both operands'
-window bytes copying out. `bytes::from(a)` also deep-copies. Every
-other type shares on binding, and a divergent value of any other type
-is unreachable — build a new one instead.
+`bytes` bindings share the cell like every other value, and `bytes`
+is immutable in the language: there is no `clone` member, no copy
+escape hatch. `bytes.concat(a, b)` is the ONE materializing op (by
+design, disclosed): the fresh owned join, both operands' window bytes
+copying out. `bytes::from(a)` also deep-copies. Every other type
+shares on binding, and a divergent value of any other type is
+unreachable — build a new one instead.
 
 ```rut
 use ink::{ Logger };
@@ -158,8 +161,8 @@ use ink::{ Logger };
 entry fn main() {
     let log = Logger("t");
     let header = bytes::from([1, 2, 3]);
-    let alias = header;              // shares: one buffer, two names
-    let diverged = header.clone();   // a fresh buffer, same octets
+    let alias = header;                                     // shares: one buffer, two names
+    let diverged = bytes::concat(header, bytes::zeroed(0)); // a fresh buffer, same octets
     log.info(f"{alias == header} {diverged == header}");
 }
 ```

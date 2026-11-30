@@ -78,7 +78,8 @@ match vm.run_until_idle(rut_vm::interp::Wait::Block) {
 ```
 
 The awaits live at the fetch sites and only there — everything else
-(argv carving with the `scan`/`slice` tokenizer primitives, flags,
+(argv carving with a `code_at` walk over its own whitespace class
+table, flags,
 JSON, formatting) is the same sync code it always was.
 
 ### The http face: build a request, await the send

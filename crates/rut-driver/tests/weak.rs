@@ -281,7 +281,7 @@ fn weak_back_pointer_breaks_the_cycle_and_dispose_sees_nil() {
     // user code ran, so the answer is nil — the deterministic-ordering
     // pin (no resurrection, the shape frees to the last cell).
     let src = r#"
-use core::{ DisposalContext, Weak };
+use core::{ DisposalContext, Weak, panic };
 class Node {
     name: str;
     other: ?Node = nil;            // the STRONG edge (parent -> child)

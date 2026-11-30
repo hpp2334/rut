@@ -111,6 +111,7 @@ fn walk_type_ids(prog: &Program, f: &mut impl FnMut(TypeId)) {
             | Op::Own { ty, .. }
             | Op::MakeOpt { ty, .. }
             | Op::WeakNew { ty, .. }
+            | Op::DecodeUtf8 { ty, .. }
             | Op::ArrNew { ty, .. }
             | Op::ArrLit { ty, .. }
             | Op::EnumNew { ty, .. }
@@ -1339,6 +1340,11 @@ fn remap_op(
         Op::WeakUpgrade { recv, dst, ty } => Op::WeakUpgrade {
             recv,
             dst,
+            ty: map(ty),
+        },
+        Op::DecodeUtf8 { dst, src, ty } => Op::DecodeUtf8 {
+            dst,
+            src,
             ty: map(ty),
         },
         Op::ArrNew { dst, ty, len, repr } => Op::ArrNew {

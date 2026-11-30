@@ -138,9 +138,12 @@ fn a_builtin_heads_member_miss_names_the_builtin_type_at_the_member_segment() {
     );
 }
 
-/// THE CORE-NAME HEAD: a core surface name used as a static head
+/// THE CORE-NAME HEAD: a gated core surface name used as a static head
 /// without the `use` keeps the not-in-scope fix — the head stage's
-/// cascade rides `not_in_core_scope` verbatim, head-only.
+/// cascade rides `not_in_core_scope` verbatim, head-only. (Under the
+/// ambient-vocabulary law every core name that can miss is gated; the
+/// merge retired the old ambient arm — the one ambient core name,
+/// `opaque`, resolves as a type head and never reaches this door.)
 #[test]
 fn a_core_name_head_keeps_the_not_in_scope_fix_at_the_head_segment() {
     let src = "entry fn main() {\n    let p = panic::nope();\n}\n";
@@ -148,8 +151,7 @@ fn a_core_name_head_keeps_the_not_in_scope_fix_at_the_head_segment() {
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one head miss, and nothing else: {ms:?}");
     assert_eq!(
-        ms[0],
-        "`panic` is not in scope — `use core::{panic}` (the prelude is used, never implicit)",
+        ms[0], "`panic` is not in scope — `use core::{ panic }`",
         "{ms:?}"
     );
     let lo = src.find("panic").expect("the head segment") as u32;

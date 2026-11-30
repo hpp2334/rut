@@ -14,7 +14,7 @@
 // calls). Line bytes decode only once COMPLETE, so every decode is
 // lossless (0x0A/0x0D never occur inside UTF-8 continuations).
 
-use core::{ Future };
+use core::{ decode_utf8_lossy, encode_utf8, Future };
 use http::{ HttpClient, RequestBuilder };
 use futures::{ sleep };
 
@@ -43,7 +43,7 @@ pub class SseParser {
 
 impl SseParser {
     [constructor] pub fn new() -> Self {
-        return Self { buf: "".encode(), scan: 0, bom: 0, last_event_id: nil,
+        return Self { buf: encode_utf8(""), scan: 0, bom: 0, last_event_id: nil,
                       retry: nil, ev_name: "", data: nil, frame_id: nil,
                       saw_id: false };
     }
@@ -116,8 +116,11 @@ impl SseParser {
                 continue;
             }
             // the line decodes only once COMPLETE — lossless (the
-            // terminator octets never sit inside a continuation)
-            let line = self.buf.slice(0, le).decode();
+            // terminator octets never sit inside a continuation). The
+            // lossy decoder by name (`decode_utf8_lossy`): complete
+            // lines are valid UTF-8 by that law, so substitution never
+            // fires.
+            let line = decode_utf8_lossy(self.buf.slice(0, le));
             self.field(line);
             self.consume(le, term);
         }

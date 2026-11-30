@@ -55,18 +55,21 @@
 // walking a cyclic structure answers (nil, Depth-err) — the
 // expected failure. Decode enforces it on container entry.
 //
-// THE READER (survey §2.2, reshaped by the json-perf batch phase 2): a
+// THE READER (survey §2.2, reshaped by the json-perf batch phase 2,
+// re-walked by the ambient-vocabulary flip): a
 // direct cursor over the doc str. The codepoint-split column is GONE —
 // `JsonReader::of` materializes nothing (the split was 15.1% of the
-// json-roundtrip row's fuel); every classify rides the general
-// scan/classify primitive (`str::scan`: a host-side loop over a
-// caller-supplied `[u8]` class table, one rut call per token boundary
-// instead of one op per codepoint), single-codepoint reads ride
+// json-roundtrip row's fuel); every classify rides the module's own
+// `class_scan` loop (the same `[u8]` class tables, the same packed
+// `(stop << 8) | class` result — the host-side fused `str.scan` member
+// it rode retired with the ambient-vocabulary law, so the walk is
+// ordinary rut ops now), single-codepoint reads ride
 // `code_at`, and literal prefixes ride `starts_with`. Cursor arithmetic
 // and offsets stay CODEPOINT-based exactly as before (`at`/`got`
 // semantics unchanged; token payloads still carve as O(1)
 // views of `src`). The strict UTF-8 DFA (§2.2) gates the bytes entry —
-// `bytes::decode()` is LOSSY, never trusted on unvalidated input;
+// the LOSSY decoder is only spelled `decode_utf8_lossy` and is never
+// trusted on unvalidated input;
 // invalid octets answer `InvalidUtf8`, never a silent U+FFFD.
 //
 // THE WRITER (survey §2.3, reshaped by the json-perf batch: phase 1's
@@ -104,6 +107,7 @@
 // constructor is where a pre-size is spelled). The exactly-one-nil
 // laws, the sticky failure, the offsets — all untouched.
 
+use core::{ decode_utf8 };
 use strbuild::{ StringBuilder };
 
 // ---- errors (survey §0: kind enum + fixed-field struct) ----
@@ -313,12 +317,11 @@ impl JsonWriter {
 
     // the escape policy: exactly RFC 8259 — `"` `\` and C0 controls; the
     // shorthands first, other controls \u00xx, everything else verbatim.
-    // The clean check is ONE host-side scan (the escape-class table's
-    // first nonzero class is the first escape; class 0 at end = clean) —
-    // the phase-1 reverted octet scan and the slice-per-char walk it
-    // replaced both die here.
+    // The clean check is ONE classify walk (the escape-class table's
+    // first nonzero class is the first escape; class 0 at end = clean)
+    // — the slice-per-char walk it replaced stays dead.
     fn quote(self, s: str) -> str {
-        let r = s.scan(0, self.qt);
+        let r = class_scan(s, 0, self.qt);
         if ((r & 255) == 0) {
             // the clean path: one append, zero per-char work
             return f"\"{s}\"";
@@ -373,6 +376,35 @@ impl JsonWriter {
 }
 
 // ---- the reader (survey §2.2: the direct cursor) ----
+
+// the tokenizer's scan, spelled in-language (the ambient-vocabulary
+// flip retired the fused host-side `str.scan` member): walk codepoints
+// from `from`, class each through the caller's `[u8]` table — entry
+// `min(cp, set.len()-1)` classes each codepoint, `0` keeps scanning —
+// and stop at the FIRST nonzero class. The SAME packed contract the
+// member answered: `(stop_index << 8) | stop_class`; end of input is
+// `(src.len() << 8) | 0`. The host-side fused loop is gone BY DESIGN
+// (the json-perf bench rows regress; accepted) — the per-codepoint
+// loop is ordinary rut ops now.
+fn class_scan(src: str, from: i32, set: [u8]) -> i64 {
+    let n = src.len();
+    let i: i32 = from;
+    // an empty table classes everything 0 — the whole walk keeps
+    // scanning (the retired member's law); the min(cp, len-1) clamp
+    // needs a slot to name
+    if (set.len() == 0) { return (n as i64) << 8; }
+    while (i < n) {
+        let cp = src.code_at(i) as i32;
+        let slot: i32 = set.len() - 1;
+        if (cp < slot) { slot = cp; }
+        let cls = set[slot];
+        if (cls != 0) {
+            return ((i as i64) << 8) | (cls as i64);
+        }
+        i += 1;
+    }
+    return (n as i64) << 8;
+}
 
 pub class JsonReader {
     src: str;     // the doc itself — token payloads carve as views
@@ -461,9 +493,9 @@ impl JsonReader {
     }
 
     pub fn skip_ws(self) {
-        // ONE host-side scan: ws is exactly the tok table's class-0 set,
-        // so the scan's stop is the first non-whitespace codepoint
-        let r = self.src.scan(self.pos, self.tok);
+        // ONE classify walk: ws is exactly the tok table's class-0 set,
+        // so the walk's stop is the first non-whitespace codepoint
+        let r = class_scan(self.src, self.pos, self.tok);
         self.pos = (r >> 8) as i32;
     }
 
@@ -496,10 +528,10 @@ impl JsonReader {
         return false;
     }
 
-    // does the codepoint run at pos spell `lit`? (no consume) — one
-    // host-side compare, no per-index str cells
+    // does the codepoint run at pos spell `lit`? (no consume) — the
+    // window's own prefix test, one call, no per-index str cells
     fn lit(self, lit: str) -> bool {
-        return self.src.starts_with(self.pos, lit);
+        return self.src.slice(self.pos, self.n).starts_with(lit);
     }
 
     // the first `k` codepoints at pos as text (bounded — for `got`)
@@ -538,10 +570,10 @@ impl JsonReader {
 
     // a plain digit run — the RFC 8259 leading-zero law belongs to the
     // INTEGER part only (frac digits may lead with zeros), so it lives
-    // in check_lead_zero, not here. ONE host-side scan over the dig
+    // in check_lead_zero, not here. ONE classify walk over the dig
     // table (digits are its class-0 set).
     fn digit_run(self) -> i32 {
-        let r = self.src.scan(self.pos, self.dig);
+        let r = class_scan(self.src, self.pos, self.dig);
         let end = (r >> 8) as i32;
         let count = end - self.pos;
         self.pos = end;
@@ -865,10 +897,10 @@ impl JsonReader {
     }
 
     // read_str — verbatim docs carve as ONE view; escaped docs
-    // build through a StringBuilder. The body scan is ONE host-side pass per
+    // build through a StringBuilder. The body classify is ONE pass per
     // token piece: the stp table's classes are `"`->1, control->2,
-    // `\`->3, content 0 (keep scanning) — the walk the phase-2 scan
-    // primitive replaces paid one peek + three compares per codepoint
+    // `\`->3, content 0 (keep scanning) — the same table shape the
+    // retired host-side scan primitive carried
     pub fn read_str(self) -> str {
         self.skip_ws();
         if (self.peek() != 0x22) {
@@ -883,7 +915,7 @@ impl JsonReader {
         let start = self.pos;
         let esc = false;
         while (true) {
-            let r = self.src.scan(self.pos, self.stp);
+            let r = class_scan(self.src, self.pos, self.stp);
             let stop = (r >> 8) as i32;
             let cls = (r & 255) as i32;
             if (cls == 0) {
@@ -1065,12 +1097,12 @@ impl JsonReader {
     // more elements/members? consumes the separating comma — the loop
     // shape every decode impl spells:
     //   r.begin_array(); while (r.more()) { .. T::decode(r) .. } r.end_array();
-    // The ws-skip and the look-ahead are ONE fused scan: the tok
+    // The ws-skip and the look-ahead are ONE classify walk: the tok
     // table's classes dispatch `,` `]` `}` and "a value" without a
     // second peek.
     pub fn more(self) -> bool {
         if (self.failed()) { return false; }
-        let r = self.src.scan(self.pos, self.tok);
+        let r = class_scan(self.src, self.pos, self.tok);
         self.pos = (r >> 8) as i32;
         let c = (r & 255) as i32;
         if (c == 0) { return false; }   // end of input
@@ -1078,7 +1110,7 @@ impl JsonReader {
             // ',': consumed — but a comma promises another element/
             // member: `[1,]` is a grammar miss, never silent acceptance
             self.pos += 1;
-            let r2 = self.src.scan(self.pos, self.tok);
+            let r2 = class_scan(self.src, self.pos, self.tok);
             self.pos = (r2 >> 8) as i32;
             let c2 = (r2 & 255) as i32;
             if (c2 == 5 || c2 == 3) {
@@ -1109,11 +1141,11 @@ impl JsonReader {
 
     // skip one value grammatically — unknown keys and the [T] two-pass
     // count ride this; container recursion re-enters the depth law.
-    // The dispatch is the fused scan: ws-skip + the token's class in
-    // one host-side call.
+    // The dispatch is the classify walk: ws-skip + the token's class in
+    // one call.
     pub fn skip_value(self) {
         if (self.failed()) { return; }
-        let r = self.src.scan(self.pos, self.tok);
+        let r = class_scan(self.src, self.pos, self.tok);
         self.pos = (r >> 8) as i32;
         let c = (r & 255) as i32;
         if (c == 0) { return; }
@@ -1391,7 +1423,7 @@ fn gnu64(t: str) -> ?u64 {
     let acc: u64 = 0;
     let i: i32 = 0;
     while (i < n) {
-        let c = t.slice(i, i + 1).code() as i32;
+        let c = t.code_at(i) as i32;
         if (c < 0x30 || c > 0x39) { return nil; }
         let (m, ok1) = acc.checked_mul(10u64);
         let d = (c - 0x30) as u64;
@@ -1571,7 +1603,16 @@ pub fn decodeJsonBytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJson
         }
         return (nil, utf8_err(c as u32, i));
     }
-    let r = JsonReader::of(b.decode());
+    // the strict decode through the gated core fn: the DFA above
+    // already validated every octet, so the error leg is unreachable —
+    // handled anyway (the exactly-one-nil invariant demands it). The
+    // walk STAYS the owner of the rich InvalidUtf8 positions; this leg
+    // would only fire on an engine/grammar divergence.
+    let (text, derr) = decode_utf8(b);
+    if (derr != nil) {
+        return (nil, DecodeJsonError { kind: DecodeErrorKind::InvalidUtf8, at: 0, got: derr!, expected: "UTF-8" });
+    }
+    let r = JsonReader::of(text!);
     let (v, e) = T::decode(r);
     if (e != nil) { return (nil, e); }
     if (!r.at_end()) {
@@ -1705,7 +1746,7 @@ fn key_i64(t: str) -> ?i64 {
     if (n == 0) { return nil; }
     let i: i32 = 0;
     let neg = false;
-    let first = t.slice(0, 1).code() as i32;
+    let first = t.code_at(0) as i32;
     if (first == 0x2D) {
         neg = true;
         i = 1;
@@ -1713,7 +1754,7 @@ fn key_i64(t: str) -> ?i64 {
     }
     let acc: i64 = 0;
     while (i < n) {
-        let c = t.slice(i, i + 1).code() as i32;
+        let c = t.code_at(i) as i32;
         if (c < 0x30 || c > 0x39) { return nil; }
         if (acc < -922337203685477580i64) { return nil; }
         acc = acc * 10;

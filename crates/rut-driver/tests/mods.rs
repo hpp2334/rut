@@ -2522,11 +2522,11 @@ fn other_file_binding_names_the_module() {
 }
 
 #[test]
-fn core_prelude_stays_ambient() {
-    // the control: the flagged prelude rows (`string_join`, `panic`)
-    // resolve use-less in EVERY file of a multi-file pkg — the ambient
-    // bit is the documented prelude law, untouched by the per-file
-    // binding of dep names
+fn core_fns_are_gated_per_file() {
+    // the flipped law (the ambient-vocabulary flip): the fns resolve
+    // only through each FILE's own `use core::{ .. }` — the ambient
+    // bit is the vocabulary law, and a child module needs its own use
+    // (dep names bind per file; core's gated names are no different)
     let pkgs = vec![
         modpkg(
             "app",
@@ -2534,7 +2534,7 @@ fn core_prelude_stays_ambient() {
             vec![(
                 "child",
                 Vis::Pub,
-                "pub fn go() -> i32 {\n    let s = string_join([\"a\", \"b\"]);\n    if (s != \"ab\") { panic(\"join diverged\"); }\n    return 9;\n}\n",
+                "use core::{ panic, string_join };\npub fn go() -> i32 {\n    let s = string_join([\"a\", \"b\"]);\n    if (s != \"ab\") { panic(\"join diverged\"); }\n    return 9;\n}\n",
             )],
         ),
     ];

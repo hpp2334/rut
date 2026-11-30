@@ -4,15 +4,15 @@
   "format": "rutlock",
   "format_version": 1,
   "deps": [
-    { "pkg": "calc",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v21/dist/std/calc.zip",     "sha256": "af9725c26ddcb0f0437f9387c552fbbcbcb130cf1bc7d13d2d4b32dcc68838b3" },
-    { "pkg": "flow",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v21/dist/std/flow.zip",     "sha256": "4c7e99f5fbec0f787049fb0067e1252ac98a1ae426a7d741ec16adf0ec68f8e7" },
-    { "pkg": "futures",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v21/dist/std/futures.zip",  "sha256": "5f74efeac2d81a08e434a580d79e71e468d519b783c3b06c5c722f9e2fd73bc4" },
-    { "pkg": "http",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v21/dist/std/http.zip",     "sha256": "adfb6a952c8e7fd75d06f89776f8fe9c236f3f4c2cf2e93c5d306206d6671195" },
-    { "pkg": "ink",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v21/dist/std/ink.zip",      "sha256": "359a93a2e32f2ef09ae710b81b57ba0a691b588971dcf7110301b39a9ffba11e" },
-    { "pkg": "json",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v21/dist/std/json.zip",     "sha256": "88a798b2ea2dfa355de13fd320321404240130448bfc491b9d3acc4e3e619fc8" },
-    { "pkg": "nmapset",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v21/dist/std/nmapset.zip",  "sha256": "b9c7b81e520e7d2f39e60dfd64fe303669ddc870e18dae55609aa635cf373472" },
-    { "pkg": "pouch",    "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v21/dist/std/pouch.zip",    "sha256": "bd823a4903c93f72ac48723f5249fd5592590ffffdd15faf9da6de4821bd510a" },
-    { "pkg": "sse",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v21/dist/std/sse.zip",      "sha256": "f207f640f021a981ef05fb92989471628a4e8649a52de654fbc97a058582f1ab" },
-    { "pkg": "strbuild", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v21/dist/std/strbuild.zip", "sha256": "b1000f1752fd24970c9bb0e519a45fbf7184d98a54318c0a19edccae4a4c273c" }
+    { "pkg": "calc",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v22/dist/std/calc.zip",     "sha256": "af9725c26ddcb0f0437f9387c552fbbcbcb130cf1bc7d13d2d4b32dcc68838b3" },
+    { "pkg": "flow",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v22/dist/std/flow.zip",     "sha256": "4c7e99f5fbec0f787049fb0067e1252ac98a1ae426a7d741ec16adf0ec68f8e7" },
+    { "pkg": "futures",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v22/dist/std/futures.zip",  "sha256": "5f74efeac2d81a08e434a580d79e71e468d519b783c3b06c5c722f9e2fd73bc4" },
+    { "pkg": "http",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v22/dist/std/http.zip",     "sha256": "c86593a6e69b0dc6cd900f75cd1056b2f7a0c2bb4a82d08643a9b41905a875ea" },
+    { "pkg": "ink",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v22/dist/std/ink.zip",      "sha256": "359a93a2e32f2ef09ae710b81b57ba0a691b588971dcf7110301b39a9ffba11e" },
+    { "pkg": "json",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v22/dist/std/json.zip",     "sha256": "3cbf295170c0a8723654ac8774417bc55863522525aa615147140273392b0033" },
+    { "pkg": "nmapset",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v22/dist/std/nmapset.zip",  "sha256": "b9c7b81e520e7d2f39e60dfd64fe303669ddc870e18dae55609aa635cf373472" },
+    { "pkg": "pouch",    "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v22/dist/std/pouch.zip",    "sha256": "bd823a4903c93f72ac48723f5249fd5592590ffffdd15faf9da6de4821bd510a" },
+    { "pkg": "sse",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v22/dist/std/sse.zip",      "sha256": "8044973715056385eb7ff0c37430fadbde11eb0828da4c9c24343e20fb72ffa6" },
+    { "pkg": "strbuild", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v22/dist/std/strbuild.zip", "sha256": "b1000f1752fd24970c9bb0e519a45fbf7184d98a54318c0a19edccae4a4c273c" }
   ]
 }

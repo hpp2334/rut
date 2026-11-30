@@ -84,7 +84,7 @@ machine):
 | control | `Jmp`, `Br`, `BrTable` | `BrTable` arms in the `labels` pool |
 | calls | `Call`, `CallM`, `CallI`, `CallFn`, `CallNat`, `Ret` | see below |
 | records | `NewCell`, `MakeRecord`, `GetF`, `SetF` | `MakeRecord` allocates + initializes every field in one op; field operands bake the field's `Repr` |
-| ownership | `Own` (payload copy; `bytes::clone()`'s lowering) | opcode 90 (`OnDrop`) is retired — cell-death code is the `[disposal]` marker, dispatched by the release path, not an op ([the Rc heap](rc-heap.md)) |
+| ownership | `Own` (payload copy; `bytes::from`'s lowering) | opcode 90 (`OnDrop`) is retired — cell-death code is the `[disposal]` marker, dispatched by the release path, not an op ([the Rc heap](rc-heap.md)) |
 | nullables | `MakeOpt` | `T -> ?T`: box into a one-slot cell (shares, never copies) |
 | weak refs | `WeakNew`, `WeakUpgrade` | [Weak references](weak-refs.md) |
 | arrays | `ArrNew` (zeroed), `ArrLit` (fixed), `ArrGet`/`ArrSet`, `ArrGetF`/`ArrSetF` (fused field+index) | bounds trap; element repr baked in |
@@ -118,10 +118,9 @@ compiled-in table:
 | `StrLen` / `ArrLen` | `s.len()` (codepoints) / array and bytes length |
 | `StrJoin` | join an array of strings in one pass |
 | `StrSlice` / `ArrSlice` | `slice(from, to)` — O(1) views ([String slicing and views](string-views.md)) |
-| `BytesClone` | `bytes::clone()` — a copy escape hatch (`concat` is the other) |
 | `BytesConcat` | `bytes.concat(a, b)` — the fresh owned join; both operands' window bytes copy out |
 | `CaptureTrace`, `TraceLen/Name/Line/Col/Render` | the stack-trace surface ([Diagnostics](diagnostics.md)) |
-| `StrScan`, `StrStartsWith` | fused host-side scan/classify and prefix test |
+| `StrStartsWith` | the prefix test at the string's start, compared host-side; offset cases spell `slice(pos, len)` and test the window |
 | `StrFromCode` | `str::from_code(n)` — one codepoint to `str` |
 
 Everything else rut spells with a name is ordinary rut code (`Vec`'s

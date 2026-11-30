@@ -102,6 +102,7 @@ const APP_IMPORTS: &[(&str, &[&str])] = &[
             "live",
         ],
     ),
+    ("core", &["panic"]), // the gated core fn — the drift aborts (the ambient-vocabulary law)
     ("pouch", &["Vec"]),
     ("web", &["tim_after"]),
 ];

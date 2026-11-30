@@ -1167,6 +1167,11 @@ pub(crate) fn def_use(op: &Op, argv: &[Reg]) -> (Vec<u16>, Vec<u16>) {
             d.push(*dst);
             u.push(*recv);
         }
+        // DecodeUtf8 defs the fresh tuple and reads the bytes
+        Op::DecodeUtf8 { dst, src, .. } => {
+            d.push(*dst);
+            u.push(*src);
+        }
         Op::Const { dst, .. }
         | Op::ConstRaw { dst, .. }
         | Op::NewCell { dst, .. }

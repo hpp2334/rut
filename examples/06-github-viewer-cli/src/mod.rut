@@ -18,13 +18,15 @@
 // byte stream chunk by chunk and appends each to the dest through the
 // sync `append_file` row (disk writes are sync embedder rows; blocking
 // the loop briefly is the CLI norm, disclosed). No `panic` on a data
-// path — every failure is a message + code.
+// path — every failure is a message + code (the ONE exception: the
+// strict decode's unreachable error leg fails loudly — drift, not data).
 //
 // Division of labor: this file is the brain; every byte that leaves the
 // process (stdout lines, stderr lines, file writes, the exit code)
 // crosses a `rgh_host` row, and every byte that enters (the HTTP
 // bodies) crosses the std `rut/http` lane.
 
+use core::{ decode_utf8, encode_utf8, panic };
 use pouch::{ Vec };
 use json::{
     DecodeErrorKind, DecodeJsonError, EncodeJsonError, JsonDeserialize,
@@ -38,13 +40,14 @@ use rgh_host::{ out, eprint, write_file, append_file, exit };
 
 // The argv splitter. No `str::split` primitive exists — the 02-digest
 // `split_chars` precedent — so carve on the three whitespace kinds the
-// host joins with (space/tab/newline) using the tokenizer primitive
-// `s.scan(from, set)`: a `[u8]` class table marks the three octets, the
-// host walks codepoints, and each stop either ends a token or skips a
-// run of separators. Empty arguments cannot survive the join — argv
-// tokens are never empty — so the carve loses nothing.
+// host joins with (space/tab/newline): a `[u8]` class table marks the
+// three codepoints (the same table shape the retired fused scan member
+// carried), and a local `code_at` loop walks the text one codepoint at
+// a time, carving a token at each separator boundary. Empty arguments
+// cannot survive the join — argv tokens are never empty — so the carve
+// loses nothing.
 fn ws_table() -> [u8] {
-    // `scan` clamps codepoints at the table's end (`set[min(cp, len-1)]`),
+    // the classify clamp is spelled in the walk below (`min(cp, len-1)`),
     // so the table must seat every classified codepoint EXACTLY and end
     // with a zero slot: size 34 seats space (32) exactly and leaves
     // index 33 — every codepoint above it — matching as token text.
@@ -55,25 +58,33 @@ fn ws_table() -> [u8] {
     return t;
 }
 
+// the table's class for the codepoint at `i` — entry `min(cp, len-1)`
+// classes each codepoint (the retired scan member's clamp, spelled)
+fn sep_at(args: str, ws: [u8], i: i32) -> bool {
+    let cp = args.code_at(i) as i32;
+    let slot: i32 = ws.len() - 1;
+    if (cp < slot) { slot = cp; }
+    return ws[slot] != 0;
+}
+
 fn split_argv(args: str) -> Vec<str> {
     let ws = ws_table();
     let out: Vec<str> = Vec::new();
     let n = args.len();
     let i: i32 = 0;
+    let tok_start: i32 = 0;
+    let in_tok = false;
     while (i < n) {
-        // (stop << 8) | class — class 0 means end of input; the tail
-        // before it is still a token (the join's last argument carries
-        // no separator after it)
-        let r = args.scan(i, ws);
-        let stop = (r >> 8) as i32;
-        let cls = (r & 255) as i32;
-        if (cls == 0) {
-            if (stop > i) { out.push(args.slice(i, stop)); }
-            break;
+        if (sep_at(args, ws, i)) {
+            if (in_tok) { out.push(args.slice(tok_start, i)); in_tok = false; }
+        } else {
+            if (!in_tok) { tok_start = i; in_tok = true; }
         }
-        if (stop > i) { out.push(args.slice(i, stop)); }
-        i = stop + 1;
+        i += 1;
     }
+    // the tail before the end is still a token (the join's last
+    // argument carries no separator after it)
+    if (in_tok) { out.push(args.slice(tok_start, n)); }
     return out;
 }
 
@@ -253,11 +264,13 @@ struct Root {
 // Root's own `decode` member, and the wrapper's trailing-data check is
 // spelled
 // verbatim. The wrapper's strict UTF-8 DFA stays json-side — jsDelivr's
-// tree JSON is UTF-8, and `bytes::decode()` (lossy) never fires on it;
-// a body that somehow carried a broken octet surfaces as a reader
-// parse error, same exit code, one message.
+// tree JSON is UTF-8, so `decode_utf8`'s error leg is unreachable here;
+// it fails LOUDLY anyway (a body that somehow carried a broken octet is
+// engine/grammar drift, not data — never a silent lossy substitution).
 fn decode_root_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonError) {
-    let r = JsonReader::of(b.decode());
+    let (text, derr) = decode_utf8(b);
+    if (derr != nil) { panic(derr!); }
+    let r = JsonReader::of(text!);
     let (v, e) = T::decode(r);
     if (e != nil) { return (nil, e); }
     if (!r.at_end()) {
@@ -412,7 +425,7 @@ async fn do_download(client: HttpClient, owner: str, repo: str, rf: str, path: s
     }
     // truncate first: the stream appends (a stale dest never leaks an
     // old file's tail into a fresh download)
-    let terr: ?str = write_file(dest, "".encode());
+    let terr: ?str = write_file(dest, encode_utf8(""));
     if (terr != nil) {
         let why: str = terr!;
         eprint(f"rgh: {dest}: {why}");
@@ -463,8 +476,8 @@ async fn rgh_run(args: str) -> i32 {
     let i: i32 = 0;
     while (i < argc) {
         let a = argv[i]!;
-        if (!a.starts_with(0, "--")) { break; }
-        if (a.starts_with(0, "--repo=")) {
+        if (!a.starts_with("--")) { break; }
+        if (a.starts_with("--repo=")) {
             if (have_repo) { return usage("--repo given twice"); }
             let v = a.slice(7, a.len());
             let (ok, o, r) = carve_repo(v);
@@ -473,7 +486,7 @@ async fn rgh_run(args: str) -> i32 {
             repo = r;
             have_repo = true;
         } else {
-            if (a.starts_with(0, "--ref=")) {
+            if (a.starts_with("--ref=")) {
                 if (have_ref) { return usage("--ref given twice"); }
                 let v = a.slice(6, a.len());
                 if (v.len() == 0) { return usage("--ref wants a nonempty value"); }

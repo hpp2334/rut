@@ -1,8 +1,12 @@
 # The standard library
 
 The standard library splits in two. **`core`** is the only true
-standard — a prelude of builtin names that are *ambient*: in scope in
-every compilation unit, no `use` needed. Everything else is a set of
+standard — the engine's own surface. Its *ambient* half is
+**vocabulary**: the primitives and their members, in scope in every
+compilation unit, no `use` needed. Everything a program *calls* —
+`panic`, `string_join`, the `str`↔`bytes` codec fns,
+`capture_stacktrace` — plus every opt-in class is **import-gated**: it
+resolves only through `use core::{ .. }`. Everything else is a set of
 **swappable packages** shipped in the toolchain tree — a program that
 wants one says so: a `use` line in the source and the package's
 `deps` row in its `rut.jsonc` ([project
@@ -16,6 +20,8 @@ The reference page is [core and the swappable packages](../reference/stdlib.md).
 ### Reporting and bugs
 
 ```rut
+use core::{ panic };
+
 panic("Rect: negative extents");       // abort with a message
 ```
 
@@ -23,6 +29,8 @@ panic("Rect: negative extents");       // abort with a message
 over `panic` ([bugs, not flow](errors.md#panic-for-bugs-not-for-flow)):
 
 ```rut
+use core::{ panic };
+
 fn assert(c: bool, m: str) { if (!c) { panic(m); } }
 assert(total == expected, "checksum"); // abort when false
 ```
@@ -55,16 +63,17 @@ way. Pick per call site: a checksum wraps, a length checks.
 ### `str` members
 
 ```rut
+use core::{ encode_utf8, string_join };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger("str");
     let s = "héllo rut";
-    log.info(f"len={s.len()} first={s.code()}");
-    log.info(f"at1={s.code_at(1)} octets={s.encode().len()}");
+    log.info(f"len={s.len()} first={s.code_at(0)}");
+    log.info(f"at1={s.code_at(1)} octets={encode_utf8(s).len()}");
     log.info(f"view={s.slice(6, 9)}");
     let head: str = "héllo";
-    log.info(f"starts={s.starts_with(0, head)}");
+    log.info(f"starts={s.starts_with(head)}");
     let joined = string_join(["rut", "runs"]);
     log.info(f"joined={joined}");
     let h = str::from_code(72);
@@ -84,30 +93,46 @@ from_code=H
 `s.slice` deserves a second look: no octets move; the view records a
 window over the parent, prints, compares by content, iterates, and can
 re-slice. Codepoint access is spelled with integers — `str::from_code(n)`
-builds the 1-codepoint `str` for a `u32`. Tokenizing rides
-`s.scan(from, set)` over a caller-owned `[u8]` class
-table. See [string slicing and views](../reference/string-views.md).
+builds the 1-codepoint `str` for a `u32`. Tokenizing is ordinary rut:
+a `code_at` walk over a caller-owned `[u8]` class table (exactly the
+shape the `json` package's reader runs). See
+[string slicing and views](../reference/string-views.md).
 
 ### `bytes` members
 
+The text↔octet conversions are the gated codec fns — `encode_utf8`,
+`decode_utf8`, `decode_utf8_lossy` — imported like any `core` name:
+
 ```rut
+use core::{ decode_utf8, decode_utf8_lossy, encode_utf8 };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger("bytes");
-    let b = "rut runs".encode();
-    log.info(f"len={b.len()} decode={b.decode()}");
-    let copy = b.clone();     // a copy escape hatch (concat is the other)
+    let b = encode_utf8("rut runs");
+    let (text, err) = decode_utf8(b);   // STRICT: success is (str, nil)
+    log.info(f"len={b.len()} text={text!} ok={err == nil}");
+    let (bad, bad_err) = decode_utf8(bytes::from([104, 255]));
+    log.info(f"bad={bad == nil} err={bad_err!}");
+    log.info(f"lossy={decode_utf8_lossy(bytes::from([104, 255]))}");
     let z = bytes::zeroed(4);
     let from = bytes::from([1, 2, 3]);
-    log.info(f"same={copy == b} zeroed={z.len()} from={from.len()}");
+    log.info(f"zeroed={z.len()} from={from.len()}");
 }
 ```
 
 ```text
-len=8 decode=rut runs
-same=true zeroed=4 from=3
+len=8 text=rut runs ok=true
+bad=true err=invalid UTF-8 at octet 1
+lossy=h�
+zeroed=4 from=3
 ```
+
+`decode_utf8` is the strict decode: success `(str, nil)`, failure
+`(nil, "invalid UTF-8 at octet {i}")` — exactly one leg is non-nil.
+`decode_utf8_lossy` substitutes U+FFFD for invalid bytes. Bindings
+share the buffer like every cell — `bytes` is immutable and has no
+copy member (`bytes::concat(a, b)` is the one materializer).
 
 ### Erasure and cleanup
 
@@ -409,6 +434,7 @@ byte streams — in [async: futures and await](async.md).
 ## Put it together
 
 ```rut
+use core::{ panic, string_join };
 use pouch::{ Vec };
 use strbuild::{ StringBuilder };
 use calc::{ math };

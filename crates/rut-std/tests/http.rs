@@ -22,6 +22,7 @@ const PKG_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut");
 /// The awaits deliver (the answer lane): send at headers, body as
 /// the drain, stream reads per chunk.
 const SRC: &str = r#"
+use core::{ encode_utf8 };
 use http::{ HttpClient, ClientQueryMethod };
 use http_host::net::{ http_status, http_err, http_read_err };
 use futures::launch_future;
@@ -29,7 +30,7 @@ use ink_host::{ create_logger, logger_log };
 
 async fn probe(log: opaque, url: str) -> nil {
     let client = HttpClient::new();
-    let (resp, err) = await client.post(url).body("hi".encode()).build().send();
+    let (resp, err) = await client.post(url).body(encode_utf8("hi")).build().send();
     if (err != nil) {
         let t: str = err!.reason;
         logger_log(log, 2, f"err={t}");
@@ -283,6 +284,7 @@ fn a_mid_read_death_is_data_never_a_trap() {
 #[test]
 fn the_body_lane_answers_the_short_drain_after_a_mid_read_death() {
     let src = r#"
+use core::{ encode_utf8 };
 use http::HttpClient;
 use futures::launch_future;
 use ink_host::{ create_logger, logger_log };
@@ -391,6 +393,7 @@ entry fn boot(url: str) -> nil {
 #[test]
 fn the_one_shot_law_degrades_second_takers() {
     let src = r#"
+use core::{ encode_utf8 };
 use http::HttpClient;
 use futures::launch_future;
 use ink_host::{ create_logger, logger_log };
@@ -544,6 +547,7 @@ entry fn boot(url: str) -> nil {
 #[test]
 fn the_builder_walks_every_verb_and_header() {
     let src = r#"
+use core::{ encode_utf8 };
 use http::{ HttpClient, ClientQueryMethod };
 use futures::launch_future;
 use ink_host::{ create_logger, logger_log };
@@ -551,16 +555,16 @@ use ink_host::{ create_logger, logger_log };
 async fn probe(log: opaque) -> nil {
     let client = HttpClient::new();
     let _ = await client.get("fixture://get").build().send();
-    let _ = await client.post("fixture://post").body("p".encode()).build().send();
-    let _ = await client.put("fixture://put").body("p".encode()).build().send();
-    let _ = await client.patch("fixture://patch").body("p".encode()).build().send();
+    let _ = await client.post("fixture://post").body(encode_utf8("p")).build().send();
+    let _ = await client.put("fixture://put").body(encode_utf8("p")).build().send();
+    let _ = await client.patch("fixture://patch").body(encode_utf8("p")).build().send();
     let _ = await client.del("fixture://delete").build().send();
     let _ = await client.request()
         .method(ClientQueryMethod::Put)
         .url("fixture://manual")
         .header("Accept", "application/json")
         .header("X-Trace", "t-1")
-        .body("m".encode())
+        .body(encode_utf8("m"))
         .build()
         .send();
     logger_log(log, 2, "all-sent");
@@ -887,13 +891,14 @@ fn a_cancelled_stream_read_aborts_the_wire() {
     });
     let url = format!("http://{addr}/abort");
     let src = r#"
+use core::{ encode_utf8 };
 use http_host::net::{ http_send, http_read_err, http_resp_stream };
 use http_host::stream::{ http_stream_next };
 use futures::{ launch_future, sleep, LaunchedFutureHandle };
 use ink_host::{ create_logger, logger_log };
 
 async fn probe(log: opaque, url: str) -> nil {
-    let r: opaque = await http_send(opaque(nil), "GET", url, "", "".encode());
+    let r: opaque = await http_send(opaque(nil), "GET", url, "", encode_utf8(""));
     let s: opaque = http_resp_stream(r);
     let first = await http_stream_next(s);
     let n: i32 = -1;

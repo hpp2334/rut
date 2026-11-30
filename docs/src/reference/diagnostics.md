@@ -57,8 +57,9 @@ naming the mount edge and the fix
 ### Capture — raw pcs, nothing else
 
 `capture_stacktrace() -> StackTrace` (a builtin: the engine itself
-implements it, compiler-lowered) walks the frame stack and stores raw
-frames:
+implements it, compiler-lowered — import-gated like every core fn:
+`use core::{ capture_stacktrace, StackTrace }`) walks the frame stack
+and stores raw frames:
 
 - the active frame innermost, then every saved frame outward, as
   `(func, call-site pc)` pairs — about 8 bytes per frame;
@@ -74,7 +75,7 @@ by handle, safe to store in error tuples. It takes no user impls and
 object ([The host boundary](../core-concepts/host-boundary.md)).
 
 ```rut
-builtin class StackTrace {
+pub builtin class StackTrace {
     fn len(self) -> i32;          // frame count (innermost first)
     fn name(self, i: i32) -> str; // frame i's function name
     fn line(self, i: i32) -> i32; // call-site line (0 when stripped)
@@ -147,11 +148,13 @@ the message, and (via `vm.fuel_used`, `heap_usage()`) the budget context
 
 ## Where the surfaces live
 
-- `panic(msg)` — the core builtin that raises;
+- `panic(msg)` — the core builtin that raises (import-gated:
+  `use core::{ panic }`);
   the `[disposal]` marker is the cleanup surface
   ([The Rc heap and destructors](rc-heap.md)).
-- `capture_stacktrace()` and the `StackTrace` class — ambient builtin
-  names, no `use` required ([core and the swappable
+- `capture_stacktrace()` and the `StackTrace` class — import-gated
+  builtin names: `use core::{ capture_stacktrace, StackTrace }`
+  ([core and the swappable
   packages](stdlib.md)).
 - The web runner surfaces the same data in its envelope: `"trap"` beside
   `"err"` ([Loading and the embed loop](loading.md)).

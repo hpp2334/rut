@@ -47,6 +47,7 @@ fn op_str(op: &Op, f: &rut_core::binary::FuncCode) -> String {
         Op::MakeOpt { dst, src, .. } => format!("makeopt r{dst}, r{src}"),
         Op::WeakNew { dst, src, .. } => format!("weaknew r{dst}, r{src}"),
         Op::WeakUpgrade { recv, dst, .. } => format!("weakupgrade r{dst}, r{recv}"),
+        Op::DecodeUtf8 { dst, src, .. } => format!("decodeutf8 r{dst}, r{src}"),
         Op::Mov { dst, src } => format!("mov r{dst}, r{src}"),
         Op::MovRef { dst, src } => format!("movref r{dst}, r{src}"),
         Op::Const { dst, k } => format!("const r{dst}, k{k}"),

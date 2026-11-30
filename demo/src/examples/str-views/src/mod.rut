@@ -3,11 +3,12 @@
 // parent (`from`/`to` are codepoint indices) and there is no separate
 // view type on the surface — a slice of a `str` IS a `str`: it prints,
 // compares by content, iterates, and `len()` counts its own codepoints.
-// Codepoints, not bytes: `char` is gone — `s.code()`
-// reads the FIRST codepoint as a `u32` and `str::from_code(n)` builds the
-// 1-codepoint str back. Slicing a view flattens onto the root, so views
-// never chain.
+// Codepoints, not bytes: `char` is gone — `s.code_at(i)`
+// reads the codepoint at index i as a `u32` and `str::from_code(n)` builds
+// the 1-codepoint str back. Slicing a view flattens onto the root, so
+// views never chain.
 
+use core::{ encode_utf8 };
 use ink::{ Logger };
 
 entry fn main() {
@@ -26,11 +27,11 @@ entry fn main() {
 
     // codepoints vs bytes: the accented string has 6 codepoints, 7 octets
     let accented = "héllo!";
-    log.info(f"chars={accented.len()} octets={accented.encode().len()}");
+    log.info(f"chars={accented.len()} octets={encode_utf8(accented).len()}");
     log.info(f"accent={accented.slice(1, 2)}");
 
     // the codepoint surface: read the first codepoint, build one back
-    let first = accented.code();
+    let first = accented.code_at(0);
     let same = str::from_code(first);
     log.info(f"code={first} back={same} round={same == accented.slice(0, 1)}");
 }

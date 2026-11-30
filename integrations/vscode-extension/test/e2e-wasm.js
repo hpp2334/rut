@@ -318,13 +318,16 @@ async function main() {
         smokes++;
     }
 
-    // ---- the ambient lane is the PRELUDE alone (std rides the dep
+    // ---- the ambient lane is the PRELUDE's VOCABULARY (the
+    // ambient-vocabulary law; std rides the dep
     // lane now): a lone projectless doc gets the ambient core rows —
-    // StackTrace and panic complete PLAIN (`prelude builtin` binds in
-    // every unit, no import edit rides the item) — and NOTHING else
-    // from std: no Vec, no HashMap, no Logger. The honest none is the
-    // point (a lone file declares no deps, exactly like any
-    // third-party lib); the mounted world below lights std up. ----
+    // `opaque` completes PLAIN (no import edit rides the item) — while
+    // every FN and the opt-in classes (panic, StackTrace, Weak) are
+    // GATED: no bare offer, the row rides only once the doc's `use`
+    // names it. And NOTHING else from std: no Vec, no HashMap, no
+    // Logger. The honest none is the point (a lone file declares no
+    // deps, exactly like any third-party lib); the mounted world below
+    // lights std up. ----
     {
         const uri = 'file:///ws/e2e-ambient.rut';
         const src = 'fn main() -> nil {\n}\n';
@@ -336,14 +339,17 @@ async function main() {
         }
         const bareItems = await rut.complete(uri, 0, 0, src);
         const labels = bareItems.map((i) => i.label);
-        // the ambient core rows stay PLAIN bare offers (the `prelude
-        // builtin` spellings bind in every unit — no import edit on them)
-        for (const want of ['StackTrace', 'panic']) {
-            const hit = bareItems.find((i) => i.label === want);
-            if (!hit) bad.push(`bare completion lacks the ambient core row '${want}'`);
-            else if ((hit.additionalTextEdits || []).length !== 0) {
-                bad.push(`ambient core row '${want}' must complete plain, no import edit`);
-            }
+        // the ambient VOCABULARY row stays a PLAIN bare offer (`opaque`
+        // binds in every unit — no import edit on it)
+        const hit = bareItems.find((i) => i.label === 'opaque');
+        if (!hit) bad.push(`bare completion lacks the ambient core row 'opaque'`);
+        else if ((hit.additionalTextEdits || []).length !== 0) {
+            bad.push(`ambient core row 'opaque' must complete plain, no import edit`);
+        }
+        // the gated rows: action is import-gated — no bare offer
+        for (const absent of ['panic', 'StackTrace', 'Weak']) {
+            if (labels.includes(absent))
+                bad.push(`bare completion offers the gated core row '${absent}' — the fns gate`);
         }
         // std is NOT ambient: none of its names complete for a doc that
         // declares no deps
@@ -1072,7 +1078,8 @@ async function main() {
         const coreReal = fs
             .readFileSync(path.join(REPO, 'rut', 'core', 'src', 'core.d.rut'), 'utf8')
             .replace(/\r\n/g, '\n');
-        const jump = 'fn probe() -> nil {\n    let t = StackTrace();\n}\n';
+        const jump =
+            'use core::{ StackTrace };\nfn probe() -> nil {\n    let t = StackTrace();\n}\n';
         const jumpAt = () => identAt(jump, /let t = StackTrace\(\);/, 'StackTrace');
         const uri = 'file:///ws/e2e-core-mirror.rut';
         const a = await std.analyze(uri, jump);
@@ -1083,7 +1090,7 @@ async function main() {
         }
         const want = {
             uri: CORE_MIRROR,
-            range: identAt(coreReal, /^prelude builtin class StackTrace \{/, 'StackTrace'),
+            range: identAt(coreReal, /^pub builtin class StackTrace \{/, 'StackTrace'),
             len: 'StackTrace'.length,
         };
         const locs = await std.definition(uri, ...jumpAt());

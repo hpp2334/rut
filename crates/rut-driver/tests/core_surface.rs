@@ -333,9 +333,11 @@ fn vm_for(src: &str) -> rut_vm::interp::Vm {
 fn own_assert_helper_still_resolves() {
     // the helper compiles and answers at run time: a failing condition
     // traps with the CALLER's message, kind `Panic` (the user fn's
-    // abort — there is no `Assert` trap kind anymore)
+    // abort — there is no `Assert` trap kind anymore). The gated
+    // `panic` rides the file's use (the ambient-vocabulary law)
     let err = vm_for(
-        "fn assert(c: bool, m: str) { if (!c) { panic(m); } }\n\
+        "use core::{ panic };\n\
+         fn assert(c: bool, m: str) { if (!c) { panic(m); } }\n\
          fn check(total: i32) { assert(total == 42, \"checksum failed\"); }\n\
          entry fn main() -> i32 { check(7); return 0; }\n",
     )
@@ -346,7 +348,8 @@ fn own_assert_helper_still_resolves() {
 
     // the passing side stays silent
     let v = vm_for(
-        "fn assert(c: bool, m: str) { if (!c) { panic(m); } }\n\
+        "use core::{ panic };\n\
+         fn assert(c: bool, m: str) { if (!c) { panic(m); } }\n\
          entry fn main() -> i32 { assert(1 == 1, \"never\"); return 5; }\n",
     )
     .call::<_, i32>("main", ())
@@ -428,18 +431,23 @@ fn own_strbuf_named_type_still_resolves() {
 /// VISIBILITY AGREEMENT, spelled out per row: each decl's
 /// `Linkage::Builtin { ambient }` matches the ambient bit on its
 /// `Surface::core()` row (checked set-wise by the lockstep above); this
-/// pin fixes the phase's intent — the gated native types are `Weak`,
-/// `DisposalContext`, and the closed async pair (`Future`/`RunContext`),
-/// every fn row stays ambient (`prelude builtin`), and the interface
-/// table is EMPTY (the prelude crosses no library interface). A future
-/// row flips only with a deliberate test update.
+/// pin fixes the phase's intent — the gated native types are the
+/// opt-in snapshot family (`StackTrace` WITH `capture_stacktrace`),
+/// `Weak`, `DisposalContext`, and the closed async pair
+/// (`Future`/`RunContext`), and EVERY fn row is gated
+/// (`pub builtin` — the ambient-vocabulary law: ambient is vocabulary,
+/// gated `pub` is action; the codec family
+/// `encode_utf8`/`decode_utf8`/`decode_utf8_lossy`, `panic`,
+/// `string_join`, `capture_stacktrace`), and the interface table is
+/// EMPTY (the prelude crosses no library interface). A future row
+/// flips only with a deliberate test update.
 #[test]
-fn engine_trait_rows_are_import_gated_everything_else_ambient() {
+fn the_gated_rows_are_the_action_family() {
     let surface = rut_core::binary::Surface::core();
     for (name, _, ambient) in &surface.native_types {
         let expected = matches!(
             surface.names.name(*name),
-            "Weak" | "DisposalContext" | "Future" | "RunContext"
+            "StackTrace" | "Weak" | "DisposalContext" | "Future" | "RunContext"
         );
         assert_eq!(
             !*ambient,
@@ -454,8 +462,8 @@ fn engine_trait_rows_are_import_gated_everything_else_ambient() {
     );
     for (name, ambient) in &surface.native_fns {
         assert!(
-            *ambient,
-            "native fn `{}` stays ambient",
+            !*ambient,
+            "native fn `{}`: every core fn is gated (the ambient-vocabulary law)",
             surface.names.name(*name)
         );
     }

@@ -9,6 +9,7 @@ use ui::widget::{ Widget };
 use ui::diff::{ T1Root, t1_mount, t1_render, t1_event };
 use ui::components::{ col, row, field, check, text, done, pending, muted, btn, quiet, live };
 use web::{ tim_after };
+use core::{ panic };
 
 /// The app container: everything a turn needs, built once at boot and
 /// returned to the host, which re-passes it on every event turn.

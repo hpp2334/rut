@@ -183,6 +183,8 @@ next to it, test it.
 ## `panic`: for bugs, not for flow
 
 ```rut
+use core::{ panic };
+
 panic("Rect: negative extents");        // abort with a message
 ```
 
@@ -195,12 +197,15 @@ There is no builtin `assert`: if a package wants one, it writes the
 two-line helper over `panic` and owns it:
 
 ```rut
+use core::{ panic };
+
 fn assert(c: bool, m: str) { if (!c) { panic(m); } }
 
 assert(total == expected, "checksum");  // abort when the condition is false
 ```
 
-A trap's message and a stack trace (opt-in via `capture_stacktrace()`)
+A trap's message and a stack trace (opt-in via the gated
+`capture_stacktrace()` — `use core::{ capture_stacktrace, StackTrace }`)
 land in the host's diagnostics — see
 [diagnostics, traces, and symbolication](../reference/diagnostics.md).
 
