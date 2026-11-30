@@ -14,9 +14,10 @@ use rut_ast::parser::Mode;
 
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
             .entrypoint(spec)
+            .build()
             .compile(),
     )
 }
@@ -36,18 +37,12 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
 }
 
 /// Compile-only harness: keeps the IR dump for the lowering assertions.
-fn compile_program(src: &str) -> rut_driver::ProgramOutput {
-    let collection = rut_core::binary::Surface::default();
-    rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[
-            (2, rut_core::binary::Surface::core(), "core".to_string()),
-            (3, collection, "collection".to_string()),
-        ],
-    )
+fn compile_program(src: &str) -> rut_driver::Compiled {
+    rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+        .expect("the module composes")
 }
 
 /// Compile, flatten, verify, and build the VM — entries answer strings.
@@ -99,16 +94,16 @@ fn slice_lowers_to_the_window_native_and_concat_to_the_join() {
              return w.len() * 10 + j.len();\n\
          }\n",
     );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     assert!(
-        out.ir_dump.contains("callnat ArrSlice"),
+        out.ir_dump().contains("callnat ArrSlice"),
         "the slice must lower to the ArrSlice window native (the view IS the value — not a copy): {}",
-        out.ir_dump
+        out.ir_dump()
     );
     assert!(
-        out.ir_dump.contains("callnat BytesConcat"),
+        out.ir_dump().contains("callnat BytesConcat"),
         "concat must lower to the BytesConcat join native (materializes): {}",
-        out.ir_dump
+        out.ir_dump()
     );
 }
 
@@ -121,6 +116,7 @@ fn unknown_members_still_diagnose_and_list_slice() {
              return b.nope();\n\
          }\n",
     )
+    .graph
     .diags
     .iter()
     .map(|d| d.msg.clone())

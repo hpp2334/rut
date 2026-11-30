@@ -10,7 +10,7 @@ use plugin::Plugin;
 use rut_driver::{Depot as _, FileDepot};
 
 /// The pack lane with the url dep's bytes primed from the committed
-/// artifacts — dist/std-v20 plays the depot: a scratch `FileDepot` is
+/// artifacts — dist/std plays the depot: a scratch `FileDepot` is
 /// primed (the stand-in for the GET), so the gate cannot network by
 /// construction. The rode-along law carries the pouch group inside
 /// the output.
@@ -23,7 +23,7 @@ fn pack_seeded() -> Result<Vec<u8>, String> {
     let manifest_text =
         std::fs::read_to_string(d.join("rut.jsonc")).map_err(|e| format!("rut.jsonc: {e}"))?;
     let manifest = rut_driver::bundle::parse_manifest(&manifest_text).map_err(|e| e.to_string())?;
-    let dist = d.join("../../../dist/std-v20");
+    let dist = d.join("../../../dist/std");
     let fs = rut_native::Disk::new();
     let mut depot_fs = rut_native::Disk::new();
     let mut depot = FileDepot::at(&mut depot_fs, &cache.to_string_lossy());
@@ -88,7 +88,7 @@ fn prime_project_cache() {
         let manifest_text =
             std::fs::read_to_string(d.join("rut.jsonc")).expect("read the plugin manifest");
         let manifest = rut_driver::bundle::parse_manifest(&manifest_text).expect("parse manifest");
-        let dist = d.join("../../../dist/std-v20");
+        let dist = d.join("../../../dist/std");
         let mut depot_fs = rut_native::Disk::new();
         let mut depot =
             rut_driver::FileDepot::at(&mut depot_fs, &plugin::cache_root().to_string_lossy());

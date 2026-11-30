@@ -10,6 +10,7 @@
 //! `http.rs` — the fixture lane is feature-free (the http_seam
 //! precedent).
 
+use rut_ast::parser::Mode;
 use rut_std::http::{pkg_with, FixtureReply, HttpFixture};
 use rut_std::{async_host, logger, strbuild};
 use rut_vm::interp::Vm;
@@ -118,40 +119,41 @@ fn boot(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
     )
     .expect("the async pair walks")
-    .pkgs;
+    .pkgs()
+    .to_vec();
     for d in ["ink_host", "http_host", "http", "sse"] {
         world.extend(
             rut_native::dir_pkgs(&std::path::Path::new(PKG_DIR).join(d))
                 .unwrap_or_else(|e| panic!("mount {d}: {e}"))
-                .pkgs,
+                .pkgs()
+                .iter()
+                .cloned(),
         );
     }
-    world.push(
-        rut_driver::Mounted::source("app", SRC)
-            // the app declares the heads it names (the nameability
-            // law — mounted-but-undeclared is D5)
-            .manifest(rut_driver::Manifest::lib(
-                "app",
-                &[
-                    "http",
-                    "http_host",
-                    "futures",
-                    "async_host",
-                    "ink_host",
-                    "sse",
-                ],
-            )),
+    let mut bb = rut_driver::BundleBuilder::module("app", SRC, Mode::Impl).manifest(
+        rut_driver::Manifest::lib(
+            "app",
+            &[
+                "http",
+                "http_host",
+                "futures",
+                "async_host",
+                "ink_host",
+                "sse",
+            ],
+        ),
     );
-    let compiled = rut_driver::Walk {
-        pkgs: world.clone(),
-        root: String::new(),
+    for p in world {
+        bb = bb.pkg(p);
     }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+    let bundle = bb.build();
+    let ctx = bundle.host_pkg_ctx();
+    let compiled = rut_driver::Session::builder()
+        .bundle(bundle)
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "{}",
@@ -171,7 +173,6 @@ fn boot(
         interrupt_every: 1024,
     };
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
-    let ctx = rut_driver::host_pkg_ctx(&world);
     let mut hosts = rut_vm::interp::HostRegistry::new();
     let sink2 = sink.clone();
     hosts.install_host_pkg(

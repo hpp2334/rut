@@ -5,7 +5,7 @@ use rut_driver::Depot;
 use rut_vm::OpaqueRef;
 use std::path::Path;
 
-/// dist/std-v23 plays the depot: the PINNED artifacts (the published
+/// dist/std plays the depot: the PINNED artifacts (the published
 /// std-v23 bytes the manifest rows name) prime a closed-world
 /// [`rut_native::MemDepot`], so this gate cannot network by
 /// construction — no env, no set_var races. The walk over the primed
@@ -14,7 +14,7 @@ use std::path::Path;
 fn warm(base: &Path) -> rut_native::MemDepot {
     let manifest_text = std::fs::read_to_string(base.join("rut.jsonc")).expect("rut.jsonc");
     let manifest = rut_driver::bundle::parse_manifest(&manifest_text).expect("parse rut.jsonc");
-    let dist = base.join("../../dist/std-v23");
+    let dist = base.join("../../dist/std");
     let mut depot = rut_native::MemDepot::new();
     for (spec, desc) in &manifest.deps {
         let Some(url) = desc.get("url") else { continue };

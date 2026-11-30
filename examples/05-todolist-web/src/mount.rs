@@ -5,7 +5,7 @@
 //! root — the TWO-PACKAGE law's biz side — and every package it names
 //! (ui, and through ui pouch/nmapset/nmap_host) is walked by
 //! [`walk_dir`] over the primed closed world (`std_depot`;
-//! dist/std-v23 plays the depot — the PINNED artifacts, so no gate
+//! dist/std plays the depot — the PINNED artifacts, so no gate
 //! networks). The four passes run FOR
 //! REAL. The manifest, not a Rust fn, is the pkg list. [`probe_dir`]
 //! walks a test probe the same way.
@@ -72,12 +72,12 @@ pub const WEB_D_RUT: &str = include_str!("../web/src/web.d.rut");
 // against the group's bytes at the mount; its BODIES still cross as
 // the embedder's registration (`rut_std::nmap::pkg()`, the offer
 // lane's install below).
-// the PINNED envelope (`dist/std-v23`) — the same bytes the offline
+// the PINNED envelope (`dist/std`) — the same bytes the offline
 // cache primes below, so the mirror's offers and the manifest lane's
 // walk ride ONE wire; the committed pins name the std-v23 bytes
 // (pack-std --check's mirror == envelope is the byte law).
-const POUCH_ZIP: &[u8] = include_bytes!("../../../dist/std-v23/pouch.zip");
-const NMAPSET_ZIP: &[u8] = include_bytes!("../../../dist/std-v23/nmapset.zip");
+const POUCH_ZIP: &[u8] = include_bytes!("../../../dist/std/pouch.zip");
+const NMAPSET_ZIP: &[u8] = include_bytes!("../../../dist/std/nmapset.zip");
 
 // the module trees, verbatim: root + every mounted child — the
 // mirror's whole job is an independent embedder spelling what the
@@ -265,7 +265,7 @@ pub fn mirror_run() -> Result<SessionBuilder, String> {
         .host(rut_std::nmap::pkg()))
 }
 
-/// dist/std-v23 plays the depot: the pinned artifacts prime a
+/// dist/std plays the depot: the pinned artifacts prime a
 /// closed-world [`rut_native::MemDepot`] (the dep is data — the
 /// artifact bytes and their extracted tree; the sha derives at the
 /// put), and every manifest-lane walk rides it — a miss NEVER
@@ -279,7 +279,7 @@ fn std_depot() -> rut_native::MemDepot {
     // (harness/softfail are dep-free) — walked for url rows exactly
     // like the loader's own prefetch walks
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let dist = base.join("../../dist/std-v23");
+    let dist = base.join("../../dist/std");
     let mut urls = std::collections::BTreeSet::new();
     for rel in [
         "rut/biz/rut.jsonc",

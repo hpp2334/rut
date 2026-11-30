@@ -13,14 +13,14 @@ use base64::Engine as _;
 use md5::Digest as _;
 use rut_vm::OpaqueRef;
 
-/// dist/std-v20 plays the depot: the PINNED artifacts (the published
+/// dist/std plays the depot: the PINNED artifacts (the published
 /// std-v20 bytes the manifest rows name) prime a closed-world
 /// [`rut_native::MemDepot`], so this gate cannot network by
 /// construction — no env, no set_var races.
 fn warm(base: &Path) -> rut_native::MemDepot {
     let manifest_text = std::fs::read_to_string(base.join("rut.jsonc")).expect("rut.jsonc");
     let manifest = rut_driver::bundle::parse_manifest(&manifest_text).expect("parse rut.jsonc");
-    let dist = base.join("../../dist/std-v20");
+    let dist = base.join("../../dist/std");
     let mut depot = rut_native::MemDepot::new();
     for (spec, desc) in &manifest.deps {
         let Some(url) = desc.get("url") else { continue };

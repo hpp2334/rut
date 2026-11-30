@@ -31,12 +31,11 @@ const PKG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/ssepkg");
 /// declares — here through the feature-free fixture lane, whose arm
 /// never fires: a parser test that sends would answer a loud Err).
 fn vm_at(dir: &str) -> Vm {
-    let loaded = rut_native::load_dir(Path::new(dir)).expect("mount");
-    let compiled = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+    let bundle = rut_native::dir_pkgs(Path::new(dir)).expect("pack the fixture");
+    let ctx = bundle.host_pkg_ctx();
+    let compiled = rut_driver::Session::builder()
+        .bundle(bundle)
+        .build()
         .compile()
         .expect("compile the walk");
     assert!(
@@ -52,7 +51,6 @@ fn vm_at(dir: &str) -> Vm {
     );
     let flat = rut_core::link::flatten(compiled.graph.program.expect("linked program"));
     rut_vm::verify::verify(&flat).expect("verify");
-    let ctx = rut_driver::host_pkg_ctx(&loaded.pkgs);
     let mut hosts = rut_vm::interp::HostRegistry::new();
     // the closure's declared rows: the async set, strbuild (the http
     // face's StringBuilder), and the http rows over a never-fired

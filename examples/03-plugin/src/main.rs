@@ -52,10 +52,7 @@ fn prime_cache() {
     )))
     .expect("read the plugin manifest");
     let manifest = rut_driver::bundle::parse_manifest(&manifest_text).expect("parse manifest");
-    let dist = Path::new(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../dist/std-v20"
-    ));
+    let dist = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../dist/std"));
     let mut depot_fs = rut_native::Disk::new();
     let mut depot =
         rut_driver::FileDepot::at(&mut depot_fs, &plugin::cache_root().to_string_lossy());
