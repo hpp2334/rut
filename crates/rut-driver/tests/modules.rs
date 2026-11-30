@@ -179,10 +179,10 @@ fn binary_round_trips_the_whole_surface() {
     // the linked program rides the wire row-for-row: its fns, type
     // descriptors, and exports survive decode(encode(p)) exactly — a
     // consumer reads back what the graph linked. (The unit surface
-    // section's own wire law is pinned at the pack lane —
-    // `compiled_bundles.rs`/`decl_bundles.rs`; the graph's unit
-    // surfaces are internal staging and the linked record's `.surface`
-    // is empty by design.)
+    // section's own row-level wire law is pinned in rut-core —
+    // `binary.rs`'s `surface_round_trips_row_for_row`; the graph's
+    // unit surfaces are internal staging and the linked record's
+    // `.surface` is empty by design.)
     let out = world(
         "app",
         "use geo::{Point, origin};\n\

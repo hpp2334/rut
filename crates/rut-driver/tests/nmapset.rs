@@ -74,19 +74,19 @@ fn world_with(app_src: &str) -> rut_driver::Walk {
     loaded
 }
 
-fn compile_pkg_app(app_src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        world_with(app_src)
-            .pkgs
-            .iter()
-            .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-            .entrypoint("app_main")
-            .compile(),
-    )
+fn compile_pkg_app(app_src: &str) -> rut_driver::Compiled {
+    world_with(app_src)
+        .pkgs
+        .iter()
+        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
+        .entrypoint("app_main")
+        .compile()
+        .expect("compose")
 }
 
 fn diags_of(app_src: &str) -> Vec<String> {
     compile_pkg_app(app_src)
+        .graph
         .diags
         .iter()
         .map(|d| d.msg.clone())
@@ -348,13 +348,13 @@ fn nmapset_instantiates_the_wrapper_classes() {
          \x20   return m.len() + s.len();\n\
          }\n",
     );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let p = out.program.expect("program");
+    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
+    let p = out.graph.program.as_ref().expect("program");
     for name in ["HashMap<i32, i32>", "HashSet<i32>"] {
         assert!(
             p.types.types.iter().any(|t| p.name_of(t.name) == name),
             "{name} instantiated:\n{}",
-            rut_driver::ir_dump_of(&p.funcs, &p.interner)
+            out.ir_dump()
         );
     }
 }

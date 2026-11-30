@@ -106,18 +106,22 @@ fn run_main(app_src: &str) -> i64 {
         .expect("run")
 }
 
-/// The linked program's IR dump (lowering evidence).
+/// The compiled run's IR dump (lowering evidence) — the record's own
+/// door over the linked program.
 fn ir_dump(app_src: &str) -> String {
-    let out = graph_of(
-        world_with(app_src)
-            .pkgs
-            .iter()
-            .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-            .entrypoint("app_main")
-            .compile(),
+    let compiled = world_with(app_src)
+        .pkgs
+        .iter()
+        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
+        .entrypoint("app_main")
+        .compile()
+        .expect("compose");
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "{:?}",
+        compiled.graph.diags
     );
-    let prog = out.program.expect("linked program");
-    rut_driver::ir_dump_of(&prog.funcs, &prog.interner)
+    compiled.ir_dump()
 }
 
 // ---- the lowering: element ops ride the opt-prim repr family -----------
