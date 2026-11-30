@@ -4,6 +4,6 @@
   "format": "rutlock",
   "format_version": 1,
   "deps": [
-    { "pkg": "pouch", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v21/dist/std/pouch.zip", "sha256": "bd823a4903c93f72ac48723f5249fd5592590ffffdd15faf9da6de4821bd510a" }
+    { "pkg": "pouch", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v22/dist/std/pouch.zip", "sha256": "bd823a4903c93f72ac48723f5249fd5592590ffffdd15faf9da6de4821bd510a" }
   ]
 }

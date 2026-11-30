@@ -42,6 +42,6 @@
     "futures": {
       "path": "../../rut/futures"
     },
-    "http": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@650f5b68b258dac5427eb79d069e02aead9e86b3/dist/std/http.zip" }
+    "http": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v22/dist/std/http.zip" }
   }
 }
