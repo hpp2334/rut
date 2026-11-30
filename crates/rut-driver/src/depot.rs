@@ -264,6 +264,9 @@ pub trait Depot {
     /// Read: one pinned dep — its metadata and its body — if this
     /// depot holds it and the metadata vouches the sha. Any absence
     /// or refusal along the way is a MISS (`None`), never a failure.
+    /// The entry answers its ORIGIN too ([`DepEntry::origin`]) — the
+    /// store key the entry was read from, in the impl's own shape —
+    /// so a consumer never re-derives the layout.
     fn entry(&self, name: &str, sha: &str, url: &str) -> Option<DepEntry>;
 
     /// Create: publish one pinned dep — the artifact bytes + its
@@ -291,6 +294,13 @@ pub struct DepEntry {
     /// body is its derivative: a compiled body IS the artifact, a
     /// source tree its unpack)
     artifact_bytes: usize,
+    /// the ORIGIN — the store key the entry was read from, the seam's
+    /// ANSWER (the origins law): a [`FileDepot`] spells the
+    /// home-relative `deps/<name>@<pin16>` (the pin16 cut stays
+    /// inside the impl — the key arrives already cut), the closed
+    /// world its own key (the url). Consumers read it off the entry
+    /// and its carriers; none re-derives the layout.
+    origin: String,
 }
 
 impl DepEntry {
@@ -300,8 +310,10 @@ impl DepEntry {
     /// record it did not build). The artifact count derives from the
     /// body here — exact for a compiled body (it IS the artifact);
     /// an impl holding the artifact bytes states the true count
-    /// through [`DepEntry::with_artifact_bytes`].
-    pub fn new(meta: EntryMeta, body: DepBody) -> DepEntry {
+    /// through [`DepEntry::with_artifact_bytes`]. `origin` is the
+    /// impl's OWN key for the entry (see the field's doc) — the
+    /// `entry` that computes the dir computes it in the same breath.
+    pub fn new(meta: EntryMeta, body: DepBody, origin: String) -> DepEntry {
         let artifact_bytes = match &body {
             DepBody::Compiled(bytes) => bytes.len(),
             DepBody::Source(tree) => tree.iter().map(|(_, b)| b.len()).sum(),
@@ -310,17 +322,24 @@ impl DepEntry {
             meta,
             body,
             artifact_bytes,
+            origin,
         }
     }
 
     /// The impl-side constructor that STATES the artifact: for the
     /// impls holding the artifact bytes, the ARTIFACT's length rides
     /// beside the body — never re-derived from the body's shape.
-    pub fn with_artifact_bytes(meta: EntryMeta, body: DepBody, artifact_bytes: usize) -> DepEntry {
+    pub fn with_artifact_bytes(
+        meta: EntryMeta,
+        body: DepBody,
+        artifact_bytes: usize,
+        origin: String,
+    ) -> DepEntry {
         DepEntry {
             meta,
             body,
             artifact_bytes,
+            origin,
         }
     }
 
@@ -332,6 +351,12 @@ impl DepEntry {
     /// the held bytes — the url's kind picks the shape
     pub fn body(&self) -> &DepBody {
         &self.body
+    }
+
+    /// the ORIGIN — the store key the entry was read from (the seam's
+    /// answer; the field's doc spells the per-impl shapes)
+    pub fn origin(&self) -> &str {
+        &self.origin
     }
 
     /// the ARTIFACT's byte length — the bytes the url delivered, the
@@ -424,6 +449,13 @@ impl Depot for FileDepot<'_> {
     fn entry(&self, name: &str, sha: &str, url: &str) -> Option<DepEntry> {
         let meta = self.vouching_meta(name, sha, url)?;
         let dir = self.entry_dir(name, sha, url);
+        // the ORIGIN — computed where the dir is: the home-relative
+        // store key `deps/<name>@<pin16>` (the BARE pin16 cut, the
+        // same key `rut install` publishes to — the wire-tagged
+        // physical dir is the layout's business, the origin names the
+        // address). The cut stays INSIDE this impl: the key rides the
+        // entry already cut, consumers never re-derive the layout.
+        let origin = join(DEPS_DIR, &store_dir(name, sha));
         // the artifact rides EVERY entry (`put` lays it beside the
         // meta) — read ONCE here: the compiled arm's body IS these
         // bytes, and its length is the entry's ARTIFACT count (the
@@ -446,7 +478,12 @@ impl Depot for FileDepot<'_> {
             }
             _ => DepBody::Compiled(artifact),
         };
-        Some(DepEntry::with_artifact_bytes(meta, body, artifact_bytes))
+        Some(DepEntry::with_artifact_bytes(
+            meta,
+            body,
+            artifact_bytes,
+            origin,
+        ))
     }
 
     fn put(

@@ -83,13 +83,19 @@ use crate::run::Walk;
 use crate::session::{MountedBody, Session};
 
 /// What the packer emits (moved here from rut-native): the artifact
-/// bytes, the symbol-table sidecar under `strip`, and the walk's
+/// bytes, the symbol-table sidecar under `strip`, the walk's
 /// url-dep miss ledger (the doors' policy input — bin refuses on it,
-/// source hands the rows to the editor).
+/// source hands the rows to the editor), and the origins the url hits
+/// mounted from (the seam's answers — the editor's per-dep reads).
 pub struct Packed {
     bytes: Vec<u8>,
     symtab: Option<Vec<u8>>,
     missing: Vec<MissingDep>,
+    /// spec → the origin key the depot seam answered for the url hit
+    /// that mounted it. IN-MEMORY ONLY — never wire data (the missing
+    /// ledger's law: pre-parse, no `format_version` change, no
+    /// archive bytes change).
+    origins: BTreeMap<String, String>,
 }
 
 impl Packed {
@@ -115,16 +121,32 @@ impl Packed {
         &self.missing
     }
 
+    /// The origin key one url dep mounted from — the DEPOT SEAM's
+    /// answer ([`crate::depot::DepEntry::origin`]: a
+    /// [`crate::depot::FileDepot`] spells the home-relative
+    /// `deps/<name>@<pin16>` — the same key `rut install` publishes
+    /// to — the closed world its own key), recorded by the walk on
+    /// the hit and carried here. The editor reads origins from this
+    /// door and never re-derives the store layout. NOT wire data —
+    /// the packer's in-memory yield (the missing ledger's law).
+    /// `None` for a dep that mounted from no depot entry (a path dep,
+    /// a recorded miss, the root itself).
+    pub fn origin_of(&self, spec: &str) -> Option<&str> {
+        self.origins.get(spec).map(String::as_str)
+    }
+
     /// The one constructor — the pack lanes' yield.
     pub(crate) fn compiled(
         bytes: Vec<u8>,
         symtab: Option<Vec<u8>>,
         missing: Vec<MissingDep>,
+        origins: BTreeMap<String, String>,
     ) -> Packed {
         Packed {
             bytes,
             symtab,
             missing,
+            origins,
         }
     }
 }

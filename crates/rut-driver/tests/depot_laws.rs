@@ -98,6 +98,66 @@ fn put_entry_roundtrips_and_vouches() {
 }
 
 #[test]
+fn the_entry_answers_its_origin_key() {
+    // THE ORIGINS LAW, the seam's arm: `entry` answers the ORIGIN —
+    // the home-relative store key `deps/<name>@<pin16>`, computed
+    // where the dir is (the pin16 cut stays INSIDE FileDepot; the key
+    // arrives already cut — the same key `rut install` publishes to,
+    // asserted literally). The compiled flavor's PHYSICAL dir carries
+    // the wire tag; the origin is the bare pin16 cut either way.
+    let mut fs = MemFs::new();
+    let mut depot = FileDepot::at(&mut fs, "/store-home");
+    let meta = depot
+        .put(
+            "ink",
+            ZIP_URL,
+            b"ink-bytes",
+            &tree(&[("src/mod.rut", b"pub fn dot()\n")]),
+        )
+        .expect("put");
+    let entry = depot
+        .entry("ink", meta.sha256(), ZIP_URL)
+        .expect("the vouched entry answers");
+    let pin16 = &meta.sha256()[..16];
+    assert_eq!(
+        entry.origin(),
+        format!("deps/ink@{pin16}"),
+        "the origin is the home-relative store key"
+    );
+    let rest = entry
+        .origin()
+        .strip_prefix("deps/ink@")
+        .expect("the deps/<name>@ prefix");
+    assert_eq!(rest, pin16, "the pin16 cut, lowercase hex");
+    assert!(
+        entry
+            .origin()
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() || c.is_ascii_lowercase() || c == '/' || c == '@'),
+        "no uppercase hex, no wire tag: {}",
+        entry.origin()
+    );
+
+    // the compiled flavor: the physical dir is wire-tagged
+    // (`<addr>.v<wire>` — see the layout pin), the origin stays the
+    // bare cut
+    let bmeta = depot.put("futures", BUNDLE_URL, b"wire", &[]).expect("put");
+    let bentry = depot
+        .entry("futures", bmeta.sha256(), BUNDLE_URL)
+        .expect("the bundle entry answers");
+    assert_eq!(
+        bentry.origin(),
+        format!("deps/futures@{}", &bmeta.sha256()[..16]),
+        "the origin is the bare pin16 cut for every artifact kind"
+    );
+    assert!(
+        !bentry.origin().contains(".v"),
+        "no wire tag in the origin: {}",
+        bentry.origin()
+    );
+}
+
+#[test]
 fn a_wrong_sha_misses() {
     let mut fs = MemFs::new();
     let mut depot = FileDepot::at(&mut fs, "/store-home");

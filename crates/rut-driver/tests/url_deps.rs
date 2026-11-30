@@ -17,7 +17,8 @@ use std::path::Path;
 
 mod common;
 use common::{
-    dep_dir, empty, load, load_packed, pack_bin, pack_bin_primed, pack_zip, write_lock, Table,
+    dep_dir, empty, load, load_packed, pack_bin, pack_bin_primed, pack_zip, packer, write_lock,
+    Table,
 };
 
 use rut_driver::{Depot, Mode};
@@ -1072,6 +1073,104 @@ fn pack_url_dep_rode_along_and_deterministic() {
     // bytes exactly
     let via_depot = pack_bin(&app, &Table::from(map).depot()).expect("pack over the depot");
     assert_eq!(packed, via_depot);
+}
+
+#[test]
+fn the_origin_rides_from_the_seam_through_the_yield() {
+    // THE ORIGINS LAW, the pin: the store entry primed where
+    // `rut install` publishes (the depot's own `put`), the walk
+    // records the hit's origin, and the pack's yield answers it per
+    // spec — the SAME key, asserted literally (`deps/<name>@<pin16>`,
+    // home-relative; the name@pin16 shape the lock's store address
+    // spells). A miss records no origin and still rides the missing
+    // ledger (unchanged).
+    let root = leaf_world("origin", "util", UTIL_BODY);
+    let zip = pack_zip(&root.join("util"), &empty()).expect("pack util as a source zip");
+    let url = "https://fixtures.test/util.zip";
+    let pin = rut_driver::EntryMeta::sha256_of(&zip);
+    let app = root.join("app");
+    write(
+        &app,
+        "rut.jsonc",
+        &manifest(
+            "app",
+            "mod.rut",
+            &format!(r#", "deps": {{"util": {{"url": "{url}"}}}}"#),
+        ),
+    );
+    write(
+        &app,
+        "src/mod.rut",
+        "use util::{twice};\nentry fn go() -> i64 {\n    return twice(21);\n}\n",
+    );
+
+    // the store: primed through the depot's own `put` — exactly the
+    // layout `rut install` publishes
+    let home = Home::new("origin");
+    {
+        let mut depot_fs = rut_native::Disk::new();
+        let mut depot = home.depot(&mut depot_fs);
+        depot
+            .put(
+                "util",
+                url,
+                &zip,
+                &[
+                    (
+                        "rut.jsonc".to_string(),
+                        manifest("util", "mod.rut", "").into_bytes(),
+                    ),
+                    ("src/mod.rut".to_string(), UTIL_BODY.as_bytes().to_vec()),
+                ],
+            )
+            .expect("prime the store");
+    }
+    // the published row: the store dir `put` laid, spelled relative to
+    // the home — the key the origin must name
+    let store_row = home.path().join(format!("deps/util@{}", &pin[..16]));
+    assert!(store_row.is_dir(), "the store row `rut install` publishes");
+
+    let mut table = BTreeMap::new();
+    table.insert(url.to_string(), zip);
+    write_lock(&app, &table);
+
+    // the walk + store pin: the pack's yield carries the origin — the
+    // seam's answer, the name@pin16 key
+    let mut depot_fs = rut_native::Disk::new();
+    let depot = home.depot(&mut depot_fs);
+    let fs = rut_native::Disk::new();
+    let packed = packer(&fs, &depot)
+        .build()
+        .pack(&app.to_string_lossy())
+        .expect("pack over the store");
+    assert!(packed.missing().is_empty(), "{:?}", packed.missing());
+    assert_eq!(
+        packed.origin_of("util"),
+        Some(format!("deps/util@{}", &pin[..16]).as_str()),
+        "the origin rides from the seam through the yield"
+    );
+    // and the answer names the store row itself (the same key, one law)
+    let origin = packed.origin_of("util").expect("the origin rode");
+    assert_eq!(
+        home.path().join(origin),
+        store_row,
+        "the origin is the store key `rut install` publishes to"
+    );
+
+    // the miss arm keeps its shape: a cold store records the ledger
+    // and answers no origin
+    let fs = rut_native::Disk::new();
+    let packed = packer(&fs, &empty())
+        .build()
+        .pack(&app.to_string_lossy())
+        .expect("pack over a cold store");
+    assert_eq!(packed.origin_of("util"), None, "a miss has no origin");
+    assert_eq!(packed.missing().len(), 1, "the ledger rides unchanged");
+    assert!(
+        matches!(packed.missing()[0].why(), rut_driver::MissWhy::NoStore),
+        "{:?}",
+        packed.missing()[0].why()
+    );
 }
 
 #[test]

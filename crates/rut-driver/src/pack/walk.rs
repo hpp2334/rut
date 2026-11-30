@@ -100,6 +100,13 @@ pub struct World<'a> {
     /// abort the walk: the world stays partial but coherent, and the
     /// DOORS apply policy (bin refuses, source carries the rows).
     pub(crate) missing: Vec<MissingDep>,
+    /// The origins the url HITS mounted from — spec → the seam's
+    /// ANSWER ([`DepEntry::origin`]: the store key the depot read the
+    /// entry from, already cut). Recorded at the mount door on the
+    /// hit; the pack lanes carry it to [`super::Packed::origin_of`].
+    /// WALK-LOCAL bookkeeping like the locs — never rides the
+    /// [`Mounted`] (pure data).
+    pub(crate) origins: BTreeMap<String, String>,
 }
 
 impl<'a> World<'a> {
@@ -115,7 +122,15 @@ impl<'a> World<'a> {
             archives: Vec::new(),
             staged: BTreeMap::new(),
             missing: Vec::new(),
+            origins: BTreeMap::new(),
         }
+    }
+
+    /// Record one url hit's origin — the seam's answer rides the
+    /// mount, spec-keyed (the consumer asks per dep row). A recorded
+    /// miss records nothing: a dep that mounted nothing has no origin.
+    pub(crate) fn record_origin(&mut self, spec: &str, origin: &str) {
+        self.origins.insert(spec.to_string(), origin.to_string());
     }
 
     /// Record one url-dep miss (deduped by url — the same url crossed
@@ -1077,6 +1092,11 @@ fn mount_url_dep(
         world.record_miss(spec, url, MissWhy::NoStore);
         return Ok(());
     };
+    // THE ORIGINS LAW, the walk's half: the hit's origin — the seam's
+    // answer (the store key the entry was read from, already cut) —
+    // rides the mount. The pack lanes carry it to the yield
+    // ([`Packed::origin_of`]); no consumer ever re-derives the layout.
+    world.record_origin(spec, entry.origin());
     let r = match entry.body() {
         DepBody::Source(entries) => {
             mount_zip_tree(world, spec, url, parent, fetched.lock, entries.clone())

@@ -152,7 +152,7 @@ pub(super) fn pack_bin(
         let manifest_bytes = manifest_bytes_of(fs, dir)?;
         let (manifest, manifest_bytes) = stage_manifest(dir, &manifest, &manifest_bytes)?;
         return pack_host_root(fs, dir, &manifest, manifest_bytes)
-            .map(|bytes| super::Packed::compiled(bytes, None, Vec::new()));
+            .map(|bytes| super::Packed::compiled(bytes, None, Vec::new(), BTreeMap::new()));
     }
     let (mut world, root, lock, manifest) = walked_root(fs, depot, dir)?;
     // THE BIN DOOR'S POLICY: a compiled artifact needs its whole
@@ -230,6 +230,9 @@ pub(super) fn pack_bin(
         }
     }
     let archives = std::mem::take(&mut world.archives);
+    // the origins: the walk's recorded url hits — the seam's answers
+    // riding the yield (captured before the world drains)
+    let origins = std::mem::take(&mut world.origins);
     let world_pack = PackWorld {
         loaded: world.into_loaded(root),
         manifest,
@@ -240,7 +243,7 @@ pub(super) fn pack_bin(
         fs,
     };
     let (bytes, symtab) = pack(&world_pack, strip)?;
-    Ok(super::Packed::compiled(bytes, symtab, Vec::new()))
+    Ok(super::Packed::compiled(bytes, symtab, Vec::new(), origins))
 }
 
 /// The staged wire rows: the packed manifest text re-parses through
@@ -484,6 +487,7 @@ pub(super) fn pack_source(
         bytes,
         None,
         std::mem::take(&mut world.missing),
+        std::mem::take(&mut world.origins),
     ))
 }
 
