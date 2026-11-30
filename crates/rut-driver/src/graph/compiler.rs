@@ -246,6 +246,21 @@ impl<'a> GraphCompiler<'a> {
         else {
             return None;
         };
+        // the collection's loud half, the same consult the source lane
+        // spells (`ensure_source`'s dep-cache arm): the host pkg's
+        // `mod.d.rut` set is collected for the use validation anyway
+        // (`dep_mod_table`'s cache pays for it once), and its problems —
+        // a mounted child nothing declares, a child that fails to
+        // parse — join the graph diags here, never stay cached-only.
+        // The use-line walk stays the loud half it is; the collection
+        // problems join it.
+        if !module.mods.is_empty() {
+            if let Some(problems) = self.dep_mount_problems(spec) {
+                for p in problems {
+                    self.diags.push(Diag::new(Span::new(0, 0), p));
+                }
+            }
+        }
         {
             use rut_core::binary::{FuncCode, Program};
             // the host-fn registration scope IS the package NAME (the
