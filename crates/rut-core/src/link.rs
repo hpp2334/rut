@@ -33,7 +33,8 @@
 //! `rut-vm`'s `verify`).
 
 use crate::binary::{
-    ConstVal, FuncCode, IfaceDesc, IfaceMethod, InstFn, InstFnKind, InstTy, Program,
+    ConstVal, FuncCode, IfaceDesc, IfaceMethod, InstFn, InstFnKind, InstTy, Program, SurfaceConst,
+    SurfaceFn, SurfaceGenericFn, SurfaceIface, SurfaceInherent, SurfaceMethod, SurfaceType,
 };
 use crate::ops::Op;
 use crate::sym::IdentId;
@@ -478,16 +479,24 @@ fn set_scope_base(tt: &mut TypeTable, scope: crate::id::ScopeId, off: u32) {
     tt.scope_base[scope as usize] = boot_len + off;
 }
 
-/// Merge `modules` (in use order) into one [`Program`].
-/// Merge module binaries into one program — the load/link pass every
-/// composed world rides (the run chain's link step, the tests' lane
-/// equality probes). NOTE on the merged record's `surface` section:
-/// link leaves it EMPTY (`Default::default()` — no write below). The
-/// per-module surfaces ride the INPUTS (the driver's dep tables and
-/// use gates read those before link); the merged program's own
-/// `surface` has no reader on the boot path, so nothing populates it.
-/// A consumer needing exported names from a LINKED program reads them
-/// from the modules it linked, never from the merge.
+/// Merge `modules` (in use order) into one [`Program`] — the
+/// load/link pass every composed world rides (the run chain's link
+/// step, the tests' lane equality probes).
+///
+/// The merged record carries its SURFACE: every unit's exported rows
+/// ride the merge (funcs, consts, type exports, the carried blocks —
+/// the whole [`Surface`](crate::binary::Surface)), rebased into the
+/// record's own vocabularies and concatenated in link order, no dedup
+/// (two units may export one name — `exports` keeps both, so does the
+/// surface). Names re-intern into the merged interner; fn locals
+/// rebase into the merged func table and interface rows re-key onto
+/// the merged iface table (a v27 re-export row's
+/// declaring-unit pair is consumed by the rebase — the row spells the
+/// global id); type ids keep the units' packed `(scope, local)`
+/// spellings, which the carried `scope_blocks` (offsets shifted into
+/// the concatenated descriptors) keep resolvable — the one vocabulary
+/// the wire validates. A consumer reads a linked program's exported
+/// names straight off [`Program::surface`](crate::binary::Program::surface).
 pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     if modules.is_empty() {
         return Err(LinkError("link: no modules".into()));
@@ -1234,6 +1243,133 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             });
         }
 
+        // the merged surface (the honest record): every unit's exported
+        // rows ride the merge, in link order, no dedup — the exports
+        // table keeps two units' shared name, and so does the surface.
+        // Each family rebases into the record's own vocabulary: names
+        // re-intern into the merged interner; fn locals rebase into the
+        // merged func table (a v27 re-export row's declaring-unit pair
+        // is consumed by the rebase — the row spells the global id, no
+        // scope); type ids keep the units' packed `(scope, local)`
+        // spellings, which the carried blocks below (offsets shifted
+        // into the concatenated descriptors) keep resolvable — the one
+        // vocabulary the wire validates. Inherent method locals ride
+        // verbatim: a generic class's rows spell 0 by law (bodies ride
+        // the request machinery), and the rebase must not mistake the
+        // placeholder for a fn id.
+        let sbase = out.surface.types.len() as u32;
+        for t in &m.surface.types {
+            out.surface.types.push(RutType {
+                name: nm(t.name),
+                // names re-intern; the packed `(scope, local)` ids inside
+                // ride verbatim — the shifted blocks below keep them
+                // resolvable in the merged record. `IfaceObj` refs are
+                // the exception: they re-lay through the global iface
+                // table (`tm`), the table the merged iface rows below
+                // are re-keyed to
+                kind: remap_kind(&t.kind, &|t: TypeId| t, &nm, &tm),
+            });
+        }
+        for &(scope, off) in &m.surface.scope_blocks {
+            out.surface.scope_blocks.push((scope, sbase + off));
+        }
+        for f in &m.surface.funcs {
+            let local = match f.scope {
+                Some(s) => map_func(crate::id::pack(s, f.local)),
+                None => map_func(f.local),
+            };
+            out.surface.funcs.push(SurfaceFn {
+                name: nm(f.name),
+                params: f.params.clone(),
+                ret: f.ret,
+                local,
+                scope: None,
+                is_async: f.is_async,
+                host: f.host.map(nm),
+            });
+        }
+        for c in &m.surface.consts {
+            out.surface.consts.push(SurfaceConst {
+                name: nm(c.name),
+                ty: c.ty,
+                bits: c.bits,
+            });
+        }
+        for t in &m.surface.type_exports {
+            // the (scope, local) pair is the row's packed identity: an
+            // ordinary row's `None` reads as "the exporter's own
+            // scope", which a union of units leaves ambiguous — the
+            // unit's own scope is spelled out, and the pair resolves
+            // through the merged blocks exactly like a re-export row's
+            out.surface.type_exports.push(SurfaceType {
+                name: nm(t.name),
+                local: t.local,
+                is_class: t.is_class,
+                is_generic: t.is_generic,
+                newtype: t.newtype,
+                params: t.params.iter().map(|&p| nm(p)).collect(),
+                scope: Some(t.scope.unwrap_or(m.scope)),
+                owner: t.owner.map(nm),
+            });
+        }
+        for g in &m.surface.fn_generics {
+            out.surface.fn_generics.push(SurfaceGenericFn {
+                name: nm(g.name),
+                params: g.params.iter().map(|&p| nm(p)).collect(),
+                args: g.args.clone(),
+                ret: g.ret,
+                owner: g.owner.map(nm),
+            });
+        }
+        for t in &m.surface.ifaces {
+            out.surface.ifaces.push(SurfaceIface {
+                // the row re-keys onto the GLOBAL iface table (`tm`: the
+                // unit's trait index -> the dedup'd global id) — the
+                // merged table collapses duplicate-name inst descriptors
+                // (a staged copy and its own copy are one row), so the
+                // unit-local index would dangle past it
+                local: tm(t.local),
+                name: nm(t.name),
+                generics: t.generics,
+                methods: t
+                    .methods
+                    .iter()
+                    .map(|meth| IfaceMethod {
+                        name: nm(meth.name),
+                        params: meth.params.clone(),
+                        ret: meth.ret,
+                    })
+                    .collect(),
+            });
+        }
+        for ih in &m.surface.inherents {
+            out.surface.inherents.push(SurfaceInherent {
+                target: ih.target,
+                methods: ih
+                    .methods
+                    .iter()
+                    .map(|meth| SurfaceMethod {
+                        name: nm(meth.name),
+                        params: meth.params.clone(),
+                        ret: meth.ret,
+                        local: meth.local,
+                        has_self: meth.has_self,
+                        generics: meth.generics.clone(),
+                        marker: meth.marker,
+                    })
+                    .collect(),
+            });
+        }
+        for (n, k, ambient) in &m.surface.native_types {
+            out.surface.native_types.push((nm(*n), *k, *ambient));
+        }
+        for (n, ambient) in &m.surface.native_fns {
+            out.surface.native_fns.push((nm(*n), *ambient));
+        }
+        for (t, n, i) in &m.surface.native_impls {
+            out.surface.native_impls.push((*t, nm(*n), *i));
+        }
+
         // exports: function ids
         for (n, fid) in m.exports {
             out.exports.push((nm(n), map_func(fid)));
@@ -1243,6 +1379,10 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         const_off += nconsts;
     }
 
+    // the merged surface's name context: the producer law (the
+    // compiler mounts a clone of the program interner; decode rebuilds
+    // the same) — every surface id is an id into the one table
+    out.surface.names = out.interner.clone();
     out.inst_types = out_types_ledger;
     out.inst_fns = out_fns_ledger;
 
