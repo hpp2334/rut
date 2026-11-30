@@ -782,7 +782,24 @@ pub(crate) fn rows_json(root_text: &str, mods: &BTreeMap<String, ModSource>) -> 
 
 /// Parse a rows entry: the root text (`""`) plus the child rows keyed
 /// by mod path. Malformed keys and shapes are loud, naming the entry.
-pub fn parse_rows(text: &str) -> Result<(String, BTreeMap<String, String>), String> {
+/// Parse a `rut.mods` rows payload — the grammar IS the record
+/// constructor: the root row plus one MOUNTED child per row (the
+/// declaration-driven mount over the payload itself — the vis read off
+/// its own declaring edge, the directory-form record), ready for
+/// [`crate::program::PkgBuilder::children`]. A carried row no
+/// declaration declares refuses here, naming the fix. The lib body
+/// tree's flavor (`mod.rut`); the Decl flavor rides the walk's own
+/// internals.
+pub fn parse_rows(text: &str) -> Result<(String, BTreeMap<String, ModSource>), String> {
+    let (root, rows) = parse_rows_text(text)?;
+    let mounted = mount_rows(&root, &rows, Mode::Impl, "mod.rut")?;
+    Ok((root, mounted))
+}
+
+/// The rows codec's raw face — the grammar checks only (crate
+/// internal: the two-flavor mount lanes stage their own flavor over
+/// these rows).
+pub(crate) fn parse_rows_text(text: &str) -> Result<(String, BTreeMap<String, String>), String> {
     let bad = |msg: String| format!("{ROWS_NAME}: {msg}");
     let value: serde_json::Value = serde_json::from_str(text).map_err(|e| bad(e.to_string()))?;
     let obj = value

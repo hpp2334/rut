@@ -48,30 +48,35 @@ pub fn host_pkgs(http: HostPkg) -> Vec<HostPkg> {
 /// walk's root; the pinned http zip offers the same names — the mount
 /// door's sha256 law keeps the two spellings one world); its expected
 /// table reads THIS, the same home the suite reads.
-pub fn decl_world() -> Vec<rut_driver::Mounted> {
+pub fn decl_world() -> rut_driver::Bundle {
     let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut");
-    let mut pkgs = Vec::new();
+    let mut program = rut_driver::Bundle::builder();
     for d in ["pouch", "nmapset", "json", "http_host", "http"] {
-        pkgs.extend(walk_pkgs(&tree.join(d)).expect("mount tree pkg").pkgs);
+        for p in walk_pkgs(&tree.join(d)).expect("mount tree pkg").pkgs() {
+            program = program.pkg(p.clone());
+        }
     }
-    pkgs.extend(
-        walk_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("rgh_host"))
-            .expect("mount rgh_host")
-            .pkgs,
-    );
-    pkgs.extend(
-        walk_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"))
-            .expect("the async pair walks")
-            .pkgs,
-    );
-    pkgs.push(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
-    pkgs
+    for p in walk_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("rgh_host"))
+        .expect("mount rgh_host")
+        .pkgs()
+    {
+        program = program.pkg(p.clone());
+    }
+    for p in walk_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"))
+        .expect("the async pair walks")
+        .pkgs()
+    {
+        program = program.pkg(p.clone());
+    }
+    program
+        .pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
+        .build()
 }
 
 /// The declared host-fn table over [`decl_world`] — the raw rows'
 /// contract check reads it (`HostRegistry::verify_against`).
 pub fn expected() -> rut_vm::interp::ExpectedHostFns {
-    rut_driver::declared_host_fns(&decl_world())
+    decl_world().expected_host_fns()
 }
 
 /// TRUE when the global dep depot already holds every url row the
@@ -94,13 +99,11 @@ pub fn store_warm() -> bool {
         .all(|row| depot.entry(&row.pkg, &row.sha256, &row.url).is_some())
 }
 
-/// The walk doors over the driver's packer: the project root through
-/// the DEPOT (`FileDepot::at(&fs, &rut_home())` — install-first: `rut
-/// install` in this directory fills it; a miss is the loud install
-/// recipe, never a network call), everything else — the tree/local
-/// pkg dirs, whose rows are `path` rows only — through the empty
-/// closed world ([`rut_native::dir_pkgs`]).
-pub fn load_project() -> Result<rut_driver::Walk, String> {
+/// The packer over the DEPOT: the project root packed (install-first:
+/// `rut install` in this directory fills it; a miss is the loud
+/// install recipe, never a network call) and parsed back as the
+/// program value.
+pub fn load_project() -> Result<rut_driver::Bundle, String> {
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let fs = rut_native::Disk::new();
     let key = base.to_string_lossy().into_owned();
@@ -111,12 +114,11 @@ pub fn load_project() -> Result<rut_driver::Walk, String> {
         .build()
         .pack(&key)
         .map_err(|e| e.to_string())?;
-    let program = rut_driver::Bundle::parse(packed.bytes()).map_err(|e| e.to_string())?;
-    program.walk().map_err(|e| e.to_string())
+    rut_driver::Bundle::parse(packed.bytes()).map_err(|e| e.to_string())
 }
 
 /// One dep-free package directory, offered as walked pkgs (the
 /// closed-world tree lane).
-pub fn walk_pkgs(dir: &std::path::Path) -> Result<rut_driver::Walk, String> {
+pub fn walk_pkgs(dir: &std::path::Path) -> Result<rut_driver::Bundle, String> {
     rut_native::dir_pkgs(dir).map_err(|e| e.to_string())
 }

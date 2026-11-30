@@ -23,15 +23,17 @@ use std::path::Path;
 /// pre-Packer HEAD, a bundle-flow bug, not this lane's. The sibling
 /// examples (01/02/03/06) already ride the Packer; this one switches
 /// with the fix.
-fn load(base: &Path) -> Result<rut_driver::Walk, rut_driver::RunError> {
+fn load(base: &Path) -> Result<rut_driver::Bundle, rut_driver::RunError> {
     let fs = rut_native::Disk::new();
     let key = base.to_string_lossy().into_owned();
-    let lock = rut_driver::pack::read_lock(&fs, &key)?;
     let mut depot_fs = rut_native::Disk::new();
     let depot = rut_driver::FileDepot::at(&mut depot_fs, &rut_native::rut_home());
-    let mut world = rut_driver::pack::World::new(&depot);
-    let root = rut_driver::pack::walk_dir(&mut world, &fs, &key, &lock)?;
-    Ok(world.into_loaded(root))
+    let packed = rut_driver::Packer::builder(&fs, &depot)
+        .mode(rut_driver::PackMode::Source)
+        .build()
+        .pack(&key)
+        .map_err(|e| rut_driver::RunError::law(e.to_string()))?;
+    rut_driver::Bundle::parse_srczip(packed.bytes())
 }
 
 fn main() {
@@ -40,13 +42,13 @@ fn main() {
     // core prelude auto-offers at `.compile()`; `pouch` rode the
     // manifest — a third-party pkg the app declares, which the driver
     // does not know by name), verify, drive
-    let loaded =
+    let program =
         load(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))).expect("load the module dir");
-    let compiled = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+    let root = program.root().to_string();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint(&root)
+        .build()
         .compile()
         .expect("compile the module dir");
     assert!(

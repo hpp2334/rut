@@ -21,7 +21,6 @@
 //! moved (judgment recorded: the wire face and the wasm lane are
 //! untouched by the seam).
 
-use rut_driver::Mounted;
 use rut_std::http::{pkg_over, HttpBackend, HttpBodyWriter, HttpRequest, HttpResponse};
 use rut_std::{async_host, logger, strbuild};
 use rut_vm::interp::Vm;
@@ -476,38 +475,40 @@ fn boot_src(
         pushed: Arc::new(AtomicUsize::new(0)),
         stopped_early: Arc::new(AtomicBool::new(false)),
     });
-    let mut world = rut_native::dir_pkgs(
+    let mut program = rut_driver::Bundle::builder();
+    let fut = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
     )
-    .expect("the async pair walks")
-    .pkgs;
+    .expect("the async pair walks");
+    for p in fut.pkgs() {
+        program = program.pkg(p.clone());
+    }
     let tree = std::path::Path::new(PKG_DIR);
     for d in ["ink_host", "http_host", "http"] {
-        world.extend(
-            rut_native::dir_pkgs(&tree.join(d))
-                .unwrap_or_else(|e| panic!("mount {d}: {e}"))
-                .pkgs,
-        );
+        let b = rut_native::dir_pkgs(&tree.join(d)).unwrap_or_else(|e| panic!("mount {d}: {e}"));
+        for p in b.pkgs() {
+            program = program.pkg(p.clone());
+        }
     }
-    world.push(
-        Mounted::source("app", src)
+    program = program.pkg(
+        rut_driver::Pkg::builder("app", src, rut_driver::Mode::Impl)
             // the app declares the heads it names (the nameability
             // law — mounted-but-undeclared is D5)
             .manifest(rut_driver::Manifest::lib(
                 "app",
                 &["http", "http_host", "futures", "async_host", "ink_host"],
-            )),
+            ))
+            .build(),
     );
-    let compiled = rut_driver::Walk {
-        pkgs: world.clone(),
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+    let program = program.build();
+    // the world's rows snapshot the installs answer to
+    let ctx = program.host_pkg_ctx();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "{}",
@@ -522,7 +523,6 @@ fn boot_src(
     let prog = compiled.graph.program.expect("compile");
     rut_vm::verify::verify(&prog).unwrap();
     let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
-    let ctx = rut_driver::host_pkg_ctx(&world);
     let mut hosts = rut_vm::interp::HostRegistry::new();
     let sink2 = sink.clone();
     hosts.install_host_pkg(

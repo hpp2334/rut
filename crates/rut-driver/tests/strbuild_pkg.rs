@@ -24,6 +24,7 @@
 mod common;
 use common::empty;
 
+use rut_driver::Mode;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -36,9 +37,9 @@ const PKG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/strbuildpkg")
 #[allow(dead_code)] // not every suite in this file needs both lanes
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .build()
             .compile(),
     )
 }
@@ -48,15 +49,19 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
 #[allow(dead_code)]
 fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
+        rut_driver::Session::builder()
             // the root DECLARES its calc use (the structural form; the
             // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
+            .bundle(
+                rut_driver::BundleBuilder::module(spec, src, Mode::Impl)
+                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"]))
+                    .pkg(
+                        rut_native::tree_pkg("calc_host")
+                            .expect("the toolchain tree's rut/calc_host"),
+                    )
+                    .build(),
             )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
+            .build()
             .compile(),
     )
 }
@@ -83,12 +88,17 @@ fn vm() -> Vm {
 /// charge-hook test grows the builder past a SMALL budget on purpose.
 fn vm_with_heap(heap_limit_bytes: u64) -> Vm {
     let loaded = common::load(Path::new(PKG), &empty()).expect("mount");
-    let g = loaded
-        .pkgs
+    let program = loaded
+        .pkgs()
         .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-        .entrypoint(&loaded.root)
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
+        .build();
+    let g = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint(loaded.root())
+        .build()
         .compile()
         .expect("compile the walk");
     assert!(
@@ -110,7 +120,13 @@ fn vm_with_heap(heap_limit_bytes: u64) -> Vm {
     };
     // the builder's bodies (the host strbuild pkg): the fixture's
     // closure declares the `strbuild_host` rows through the pkg's own dep
-    let ctx = rut_driver::host_pkg_ctx(&loaded.pkgs);
+    let ctx = loaded
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build()
+        .host_pkg_ctx();
     let mut hosts = HostRegistry::new();
     hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
 

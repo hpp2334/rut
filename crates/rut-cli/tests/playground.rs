@@ -52,14 +52,24 @@ fn classics_run_clean() {
                 .unwrap_or_else(|e| panic!("{name}: read its rut.jsonc: {e}")),
         )
         .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let mut chain = rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source("main", &src).manifest(manifest));
+        let mut program = rut_driver::Bundle::builder().pkg(
+            rut_driver::Pkg::builder("main", &src, rut_driver::Mode::Impl)
+                .manifest(manifest)
+                .build(),
+        );
         for d in ["rut/ink", "rut/pouch", "rut/nmapset", "rut/calc"] {
             let pkgs =
                 rut_native::dir_pkgs(&tree.join(d)).unwrap_or_else(|e| panic!("mount {d}: {e}"));
-            chain = pkgs.pkgs.iter().fold(chain, |r, p| r.mount(p.clone()));
+            for p in pkgs.pkgs() {
+                program = program.pkg(p.clone());
+            }
         }
-        let out = match chain.entrypoint("main").compile() {
+        let out = match rut_driver::Session::builder()
+            .bundle(program.build())
+            .entrypoint("main")
+            .build()
+            .compile()
+        {
             Ok(c) => c,
             Err(e) => {
                 failures.push(format!("{name}: {e}"));
@@ -93,20 +103,20 @@ fn classics_run_clean() {
         // discards: the run's truth here is the trap channel, not the
         // bytes.
         // the installs against the offered world's rows snapshot
-        let mut world = Vec::new();
+        let mut program = rut_driver::Bundle::builder();
         for d in ["rut/ink", "rut/pouch", "rut/nmapset"] {
-            world.extend(
-                rut_native::dir_pkgs(&tree.join(d))
-                    .unwrap_or_else(|e| panic!("mount {d}: {e}"))
-                    .pkgs,
-            );
+            let walked =
+                rut_native::dir_pkgs(&tree.join(d)).unwrap_or_else(|e| panic!("mount {d}: {e}"));
+            for p in walked.pkgs() {
+                program = program.pkg(p.clone());
+            }
         }
-        world.extend(
-            rut_native::dir_pkgs(&tree.join("rut/calc"))
-                .unwrap_or_else(|e| panic!("mount calc: {e}"))
-                .pkgs,
-        );
-        let ctx = rut_driver::host_pkg_ctx(&world);
+        let walked = rut_native::dir_pkgs(&tree.join("rut/calc"))
+            .unwrap_or_else(|e| panic!("mount calc: {e}"));
+        for p in walked.pkgs() {
+            program = program.pkg(p.clone());
+        }
+        let ctx = program.build().host_pkg_ctx();
         let mut hosts = rut_vm::interp::HostRegistry::new();
         hosts.install_host_pkg(&ctx, rut_std::logger::pkg(|_| {}));
         hosts.install_host_pkg(&ctx, rut_std::math::pkg());

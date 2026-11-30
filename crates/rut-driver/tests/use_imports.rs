@@ -14,19 +14,21 @@
 use std::collections::BTreeMap;
 
 use rut_ast::Vis;
+use rut_driver::Mode;
 
 const DEP: &str = "util";
 
 /// The local dep: a flat source pkg with a pub fn, a private fn, and a
 /// mounted `pub mod sub` — the leaf gate's shapes in one package.
-fn dep_pkg() -> rut_driver::Mounted {
-    let mut p = rut_driver::Mounted::source(
+fn dep_pkg() -> rut_driver::Pkg {
+    rut_driver::Pkg::builder(
         DEP,
         "pub fn half(x: i32) -> i32 { return x / 2; }\n\
          fn hidden() -> i32 { return 7; }\n\
          pub mod sub;\n",
-    );
-    p.mods.insert(
+        Mode::Impl,
+    )
+    .children(BTreeMap::from([(
         "sub".to_string(),
         rut_driver::ModSource {
             path: "sub".to_string(),
@@ -34,17 +36,17 @@ fn dep_pkg() -> rut_driver::Mounted {
             text: "pub fn one() -> i32 { return 1; }\n".to_string(),
             file: "mod.rut".to_string(),
         },
-    );
-    p
+    )]))
+    .build()
 }
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
 #[allow(dead_code)] // only the version-gate suite needs the bare lane
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    match rut_driver::RutRun::new()
-        .mount(rut_driver::Mounted::source(spec, src))
-        .entrypoint(spec)
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+        .build()
         .compile()
     {
         Ok(c) => c.graph,
@@ -62,13 +64,19 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
 /// manifest); the chain's graph diags come back (a closure refusal as
 /// one span-0 diagnostic).
 fn graph_of(app_src: &str) -> rut_driver::GraphOutput {
-    match rut_driver::RutRun::new()
-        .mount(dep_pkg())
-        .mount(
-            rut_driver::Mounted::source("app", app_src)
-                .manifest(rut_driver::Manifest::lib("app", &[DEP])),
+    match rut_driver::Session::builder()
+        .bundle(
+            rut_driver::Bundle::builder()
+                .pkg(dep_pkg())
+                .pkg(
+                    rut_driver::Pkg::builder("app", app_src, Mode::Impl)
+                        .manifest(rut_driver::Manifest::lib("app", &[DEP]))
+                        .build(),
+                )
+                .build(),
         )
         .entrypoint("app")
+        .build()
         .compile()
     {
         Ok(c) => c.graph,
@@ -230,20 +238,31 @@ fn reexport_graph_of(reexport: bool, app_src: &str) -> rut_driver::GraphOutput {
     } else {
         "use util::{ helper };\n"
     };
-    match rut_driver::RutRun::new()
-        .mount(rut_driver::Mounted::source(
-            "util",
-            "pub fn helper() -> i32 { return 3; }\n",
-        ))
-        .mount(
-            rut_driver::Mounted::source("mid", mid_root)
-                .manifest(rut_driver::Manifest::lib("mid", &["util"])),
-        )
-        .mount(
-            rut_driver::Mounted::source("app", app_src)
-                .manifest(rut_driver::Manifest::lib("app", &["mid"])),
+    match rut_driver::Session::builder()
+        .bundle(
+            rut_driver::Bundle::builder()
+                .pkg(
+                    rut_driver::Pkg::builder(
+                        "util",
+                        "pub fn helper() -> i32 { return 3; }\n",
+                        Mode::Impl,
+                    )
+                    .build(),
+                )
+                .pkg(
+                    rut_driver::Pkg::builder("mid", mid_root, Mode::Impl)
+                        .manifest(rut_driver::Manifest::lib("mid", &["util"]))
+                        .build(),
+                )
+                .pkg(
+                    rut_driver::Pkg::builder("app", app_src, Mode::Impl)
+                        .manifest(rut_driver::Manifest::lib("app", &["mid"]))
+                        .build(),
+                )
+                .build(),
         )
         .entrypoint("app")
+        .build()
         .compile()
     {
         Ok(c) => c.graph,
@@ -292,32 +311,43 @@ fn a_qualified_leaf_reads_the_re_exported_row_of_the_walked_module() {
     // the qualified lane: `mid`'s `sub` module re-exports `util`'s
     // `helper`, so `use mid::sub::{ helper }` binds the surface row
     // the walked module laid — the call runs.
-    let mid = rut_driver::Mounted::source("mid", "pub mod sub;\n")
-        .manifest(rut_driver::Manifest::lib("mid", &["util"]));
-    let mut mid = mid;
-    mid.mods.insert(
-        "sub".to_string(),
-        rut_driver::ModSource {
-            path: "sub".to_string(),
-            vis: rut_ast::Vis::Pub,
-            text: "pub use util::{ helper };\n".to_string(),
-            file: "mod.rut".to_string(),
-        },
-    );
-    let g = match rut_driver::RutRun::new()
-        .mount(rut_driver::Mounted::source(
-            "util",
-            "pub fn helper() -> i32 { return 3; }\n",
-        ))
-        .mount(mid)
-        .mount(
-            rut_driver::Mounted::source(
-                "app",
-                "use mid::sub::{ helper };\nentry fn main() -> i32 { return helper(); }\n",
-            )
-            .manifest(rut_driver::Manifest::lib("app", &["mid"])),
+    let mid = rut_driver::Pkg::builder("mid", "pub mod sub;\n", Mode::Impl)
+        .manifest(rut_driver::Manifest::lib("mid", &["util"]))
+        .children(BTreeMap::from([(
+            "sub".to_string(),
+            rut_driver::ModSource {
+                path: "sub".to_string(),
+                vis: rut_ast::Vis::Pub,
+                text: "pub use util::{ helper };\n".to_string(),
+                file: "mod.rut".to_string(),
+            },
+        )]))
+        .build();
+    let g = match rut_driver::Session::builder()
+        .bundle(
+            rut_driver::Bundle::builder()
+                .pkg(
+                    rut_driver::Pkg::builder(
+                        "util",
+                        "pub fn helper() -> i32 { return 3; }\n",
+                        Mode::Impl,
+                    )
+                    .build(),
+                )
+                .pkg(mid)
+                .pkg(
+                    rut_driver::Pkg::builder(
+                        "app",
+                        "use mid::sub::{ helper };\nentry fn main() -> i32 { return helper(); }\n",
+                        Mode::Impl,
+                    )
+                    .manifest(rut_driver::Manifest::lib("app", &["mid"]))
+                    .build(),
+                )
+                .build(),
         )
         .entrypoint("app")
+        .build()
         .compile()
     {
         Ok(c) => c.graph,
@@ -339,21 +369,28 @@ fn a_qualified_leaf_reads_the_re_exported_row_of_the_walked_module() {
 /// files (`a` the declarations, `b`/`c` the re-export hops). Every
 /// module is a `pub mod` child, single-file form.
 fn own_graph_of(root_src: &str, modules: &[(&str, String)]) -> rut_driver::GraphOutput {
-    let mut pkg = rut_driver::Mounted::source("app", root_src);
-    for (path, text) in modules {
-        pkg.mods.insert(
-            (*path).to_string(),
-            rut_driver::ModSource {
-                path: (*path).to_string(),
-                vis: Vis::Pub,
-                text: text.clone(),
-                file: "mod.rut".to_string(),
-            },
-        );
-    }
-    match rut_driver::RutRun::new()
-        .mount(pkg)
+    let pkg = rut_driver::Pkg::builder("app", root_src, Mode::Impl)
+        .children(
+            modules
+                .iter()
+                .map(|(path, text)| {
+                    (
+                        (*path).to_string(),
+                        rut_driver::ModSource {
+                            path: (*path).to_string(),
+                            vis: Vis::Pub,
+                            text: text.clone(),
+                            file: "mod.rut".to_string(),
+                        },
+                    )
+                })
+                .collect(),
+        )
+        .build();
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::Bundle::builder().pkg(pkg).build())
         .entrypoint("app")
+        .build()
         .compile()
     {
         Ok(c) => c.graph,
@@ -537,24 +574,34 @@ fn a_pub_use_of_a_dependency_name_inside_the_own_lane_binds() {
     // surface row of `b`, so the binding is handed to somepkg's surface
     // — the root's call runs, and a `pub use` of it re-exports in turn.
     let root = "mod b;\n\nuse b::{ f };\n\nentry fn main() -> i32 { return f(); }\n";
-    let mut app = rut_driver::Mounted::source("app", root)
-        .manifest(rut_driver::Manifest::lib("app", &["somepkg"]));
-    app.mods.insert(
-        "b".to_string(),
-        rut_driver::ModSource {
-            path: "b".to_string(),
-            vis: Vis::Pub,
-            text: "pub use somepkg::{ f };\n".to_string(),
-            file: "mod.rut".to_string(),
-        },
-    );
-    let g = match rut_driver::RutRun::new()
-        .mount(rut_driver::Mounted::source(
-            "somepkg",
-            "pub fn f() -> i32 { return 3; }\n",
-        ))
-        .mount(app)
+    let app = rut_driver::Pkg::builder("app", root, Mode::Impl)
+        .manifest(rut_driver::Manifest::lib("app", &["somepkg"]))
+        .children(BTreeMap::from([(
+            "b".to_string(),
+            rut_driver::ModSource {
+                path: "b".to_string(),
+                vis: Vis::Pub,
+                text: "pub use somepkg::{ f };\n".to_string(),
+                file: "mod.rut".to_string(),
+            },
+        )]))
+        .build();
+    let g = match rut_driver::Session::builder()
+        .bundle(
+            rut_driver::Bundle::builder()
+                .pkg(
+                    rut_driver::Pkg::builder(
+                        "somepkg",
+                        "pub fn f() -> i32 { return 3; }\n",
+                        Mode::Impl,
+                    )
+                    .build(),
+                )
+                .pkg(app)
+                .build(),
+        )
         .entrypoint("app")
+        .build()
         .compile()
     {
         Ok(c) => c.graph,
@@ -579,15 +626,21 @@ fn std_graph_of(app_src: &str) -> rut_driver::GraphOutput {
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/ink"),
     )
     .expect("the ink walk");
-    match tree
-        .pkgs
+    let program = tree
+        .pkgs()
         .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .mount(
-            rut_driver::Mounted::source("app", app_src)
-                .manifest(rut_driver::Manifest::lib("app", &["ink"])),
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .pkg(
+            rut_driver::Pkg::builder("app", app_src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("app", &["ink"]))
+                .build(),
         )
+        .build();
+    match rut_driver::Session::builder()
+        .bundle(program)
         .entrypoint("app")
+        .build()
         .compile()
     {
         Ok(c) => c.graph,
@@ -645,27 +698,39 @@ fn cross_chain_graph(
     midx_mods: &[(&str, String)],
     app: &str,
 ) -> rut_driver::GraphOutput {
-    let mut midx = rut_driver::Mounted::source("midx", midx_root)
-        .manifest(rut_driver::Manifest::lib("midx", &["utilx"]));
-    for (sub, text) in midx_mods {
-        midx.mods.insert(
-            (*sub).to_string(),
-            rut_driver::ModSource {
-                path: (*sub).to_string(),
-                vis: Vis::Pub,
-                text: text.clone(),
-                file: "mod.rut".to_string(),
-            },
-        );
-    }
-    match rut_driver::RutRun::new()
-        .mount(rut_driver::Mounted::source("utilx", utilx))
-        .mount(midx)
-        .mount(
-            rut_driver::Mounted::source("app", app)
-                .manifest(rut_driver::Manifest::lib("app", &["midx"])),
+    let midx = rut_driver::Pkg::builder("midx", midx_root, Mode::Impl)
+        .manifest(rut_driver::Manifest::lib("midx", &["utilx"]))
+        .children(
+            midx_mods
+                .iter()
+                .map(|(sub, text)| {
+                    (
+                        (*sub).to_string(),
+                        rut_driver::ModSource {
+                            path: (*sub).to_string(),
+                            vis: Vis::Pub,
+                            text: text.clone(),
+                            file: "mod.rut".to_string(),
+                        },
+                    )
+                })
+                .collect(),
+        )
+        .build();
+    match rut_driver::Session::builder()
+        .bundle(
+            rut_driver::Bundle::builder()
+                .pkg(rut_driver::Pkg::builder("utilx", utilx, Mode::Impl).build())
+                .pkg(midx)
+                .pkg(
+                    rut_driver::Pkg::builder("app", app, Mode::Impl)
+                        .manifest(rut_driver::Manifest::lib("app", &["midx"]))
+                        .build(),
+                )
+                .build(),
         )
         .entrypoint("app")
+        .build()
         .compile()
     {
         Ok(c) => c.graph,
@@ -825,23 +890,14 @@ fn a_re_exported_host_const_binds_across_packages() {
     // the const kind crosses from its only lawful source — a host
     // surface const. `host_pkg` folds `PI`, `midx` re-exports it, and
     // `app` reads it through both the flat and the qualified column.
-    use rut_driver::MountedBody;
-    let host = rut_driver::lower_decl_module(
+    let host = rut_driver::Pkg::host_surface(
+        "host_pkg",
         "pub let PI: f64 = 3.141592653589793;\n",
-        &BTreeMap::new(),
         "host_pkg.d.rut",
+        BTreeMap::new(),
     )
     .expect("the surface lowers")
-    .named("host_pkg");
-    let host_rows = match &host.body {
-        MountedBody::Host { consts, .. } => consts.clone(),
-        _ => panic!("the host pkg carries a host body"),
-    };
-    let pi_bits = host_rows
-        .iter()
-        .find(|(n, _, _)| n == "PI")
-        .expect("PI folds")
-        .2;
+    .build();
     for column in ["leaf", "qualified"] {
         let (midx_root, midx_mods, app_src) = if column == "leaf" {
             (
@@ -856,27 +912,39 @@ fn a_re_exported_host_const_binds_across_packages() {
                 "use midx::sub::{ PI };\nentry fn main() -> i32 { if (PI == 3.141592653589793f64) { return 1; } return 0; }\n".to_string(),
             )
         };
-        let mut midx = rut_driver::Mounted::source("midx", &midx_root)
-            .manifest(rut_driver::Manifest::lib("midx", &["host_pkg"]));
-        for (sub, text) in midx_mods {
-            midx.mods.insert(
-                sub.to_string(),
-                rut_driver::ModSource {
-                    path: sub.to_string(),
-                    vis: Vis::Pub,
-                    text,
-                    file: "mod.rut".to_string(),
-                },
-            );
-        }
-        let g = match rut_driver::RutRun::new()
-            .mount(host.clone())
-            .mount(midx)
-            .mount(
-                rut_driver::Mounted::source("app", app_src)
-                    .manifest(rut_driver::Manifest::lib("app", &["midx"])),
+        let midx = rut_driver::Pkg::builder("midx", &midx_root, Mode::Impl)
+            .manifest(rut_driver::Manifest::lib("midx", &["host_pkg"]))
+            .children(
+                midx_mods
+                    .into_iter()
+                    .map(|(sub, text)| {
+                        (
+                            sub.to_string(),
+                            rut_driver::ModSource {
+                                path: sub.to_string(),
+                                vis: Vis::Pub,
+                                text,
+                                file: "mod.rut".to_string(),
+                            },
+                        )
+                    })
+                    .collect(),
+            )
+            .build();
+        let g = match rut_driver::Session::builder()
+            .bundle(
+                rut_driver::Bundle::builder()
+                    .pkg(host.clone())
+                    .pkg(midx)
+                    .pkg(
+                        rut_driver::Pkg::builder("app", &app_src, Mode::Impl)
+                            .manifest(rut_driver::Manifest::lib("app", &["midx"]))
+                            .build(),
+                    )
+                    .build(),
             )
             .entrypoint("app")
+            .build()
             .compile()
         {
             Ok(c) => c.graph,
@@ -894,23 +962,30 @@ fn a_re_exported_host_const_binds_across_packages() {
             msgs(&g)
         );
         assert_eq!(run_main_i32(&g), 1, "[host const / {column}]");
-        let _ = pi_bits;
     }
     // HIGH 2's const twin: the same `pub use` gate lays the const row,
     // so a package-private const re-export crosses nothing either.
-    let midx = rut_driver::Mounted::source("midx", "pub(pkg) use host_pkg::{ PI };\n")
-        .manifest(rut_driver::Manifest::lib("midx", &["host_pkg"]));
-    let g = match rut_driver::RutRun::new()
-        .mount(host.clone())
-        .mount(midx)
-        .mount(
-            rut_driver::Mounted::source(
-                "app",
-                "use midx::{ PI };\nentry fn main() -> i32 { return 0; }\n",
-            )
-            .manifest(rut_driver::Manifest::lib("app", &["midx"])),
+    let midx = rut_driver::Pkg::builder("midx", "pub(pkg) use host_pkg::{ PI };\n", Mode::Impl)
+        .manifest(rut_driver::Manifest::lib("midx", &["host_pkg"]))
+        .build();
+    let g = match rut_driver::Session::builder()
+        .bundle(
+            rut_driver::Bundle::builder()
+                .pkg(host)
+                .pkg(midx)
+                .pkg(
+                    rut_driver::Pkg::builder(
+                        "app",
+                        "use midx::{ PI };\nentry fn main() -> i32 { return 0; }\n",
+                        Mode::Impl,
+                    )
+                    .manifest(rut_driver::Manifest::lib("app", &["midx"]))
+                    .build(),
+                )
+                .build(),
         )
         .entrypoint("app")
+        .build()
         .compile()
     {
         Ok(c) => c.graph,

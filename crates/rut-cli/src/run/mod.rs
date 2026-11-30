@@ -35,6 +35,9 @@ pub(crate) struct RunArgs {
     no_cache: bool,
 }
 
+const MOUNT_REFUSED: &str =
+    "the cached archive's mount refused — the cached bytes are not loadable";
+
 pub(crate) fn run(args: &RunArgs) {
     let path = args.path.as_str();
     let fuel = args.fuel;
@@ -81,17 +84,18 @@ pub(crate) fn run(args: &RunArgs) {
                 // cache, but the hit lane holds the decoded handle — it
                 // refuses exactly like the direct `.rutbundle` lane
                 door::refuse_host_archive(&archive, &label);
-                // the law — stale bytes re-pack, they never load back: an entry
-                // whose walk this toolchain refuses (a scope ledger its
-                // numbering cannot fit, a group's ledger row disagreeing with
-                // its binary) is a miss, never a failed run; the miss path
-                // below rewrites it
-                match archive.walk() {
-                    Ok(walked) => {
-                        run_walked(walked, entry, fuel);
-                        return;
-                    }
-                    Err(e) => eprintln!("run: {label}: {e}; re-packing"),
+                // the law — stale bytes re-pack, they never load back: an
+                // entry whose mount this toolchain refuses (a scope
+                // ledger its numbering cannot fit, a group's ledger row
+                // disagreeing with its binary) is a MISS, never a failed
+                // run — the read face of the deferred-offer law (a
+                // refused mount answers no pkgs); the miss path below
+                // rewrites the entry
+                if archive.pkgs().is_empty() {
+                    eprintln!("run: {label}: {MOUNT_REFUSED}; re-packing");
+                } else {
+                    run_archive_bytes(archive, entry, fuel, &label);
+                    return;
                 }
             }
             Err(_) => {
@@ -177,61 +181,47 @@ fn run_archive(
     run_archive_bytes(archive, entry, fuel, label);
 }
 
-/// The archive lane's load gate: walk the decoded archive — the direct
-/// and miss lanes refuse here (a run dies on an archive its walk
-/// cannot mount) — then drive the walked world.
+/// The archive lane's compile gate: the decoded archive offers whole
+/// through the run chain — a run dies on an archive its mount
+/// refuses (the deferred-offer law) — then drive it.
 fn run_archive_bytes(
     archive: rut_driver::Bundle,
     entry: Option<String>,
     fuel: Option<u64>,
-    label: &str,
+    _label: &str,
 ) {
-    // the walked world backs the diag renderer's file labels (source
-    // groups carry text; compiled groups carry none)
-    let walked = match archive.walk() {
-        Ok(w) => w,
+    // the program's own source pkgs back the diag renderer's file
+    // labels (source bodies carry text; compiled bodies carry none) —
+    // read before the program moves into the chain
+    let sources = program_sources(&archive);
+    let root = archive.root().to_string();
+    let mut chain = rut_driver::Session::builder().bundle(archive);
+    for pkg in [
+        rut_std::math::pkg(),
+        rut_std::nmap::pkg(),
+        rut_std::bench_cross::pkg(),
+        rut_std::async_host::pkg(),
+        rut_std::strbuild::pkg(),
+        rut_std::http::pkg(),
+    ] {
+        chain = chain.host(pkg);
+    }
+    chain = chain.host(rut_std::logger::pkg(|s| println!("{s}")));
+    let compiled = match chain.entrypoint(&root).build().compile() {
+        Ok(c) => c,
         Err(e) => {
-            eprintln!("run: {label}: {e}");
-            std::process::exit(2);
-        }
-    };
-    run_walked(walked, entry, fuel);
-}
-
-/// Compile the walked world through the host chain and drive it.
-fn run_walked(walked: rut_driver::Walk, entry: Option<String>, fuel: Option<u64>) {
-    let compiled = {
-        let mut chain = walked
-            .pkgs
-            .iter()
-            .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()));
-        for pkg in [
-            rut_std::math::pkg(),
-            rut_std::nmap::pkg(),
-            rut_std::bench_cross::pkg(),
-            rut_std::async_host::pkg(),
-            rut_std::strbuild::pkg(),
-            rut_std::http::pkg(),
-        ] {
-            chain = chain.pkg(pkg);
-        }
-        chain = chain.pkg(rut_std::logger::pkg(|s| println!("{s}")));
-        match chain.entrypoint(&walked.root).compile() {
-            Ok(c) => c,
-            Err(e) => {
-                eprintln!("{e}");
-                std::process::exit(1);
-            }
+            eprintln!("{e}");
+            std::process::exit(1);
         }
     };
     if !compiled.graph.diags.is_empty() {
+        let borrowed: std::collections::BTreeMap<String, &str> = sources
+            .iter()
+            .map(|(k, v)| (k.clone(), v.as_str()))
+            .collect();
         eprint!(
             "{}",
-            rut_lexer::diag::render_diags_grouped(
-                &compiled.graph.diags,
-                &walked_sources(&walked),
-                None
-            )
+            rut_lexer::diag::render_diags_grouped(&compiled.graph.diags, &borrowed, None)
         );
         std::process::exit(1);
     }
@@ -252,16 +242,18 @@ fn run_walked(walked: rut_driver::Walk, entry: Option<String>, fuel: Option<u64>
     drive::run_entry(compiled, &entry_name, fuel);
 }
 
-/// The diag renderer's file → text map over a walked archive world —
-/// the archive twin of the source lane's loaded-sources map.
-fn walked_sources(walked: &rut_driver::Walk) -> std::collections::BTreeMap<String, &str> {
+/// The diag renderer's file → text map over a program's source pkgs —
+/// the root body plus every mod-tree file (compiled bodies carry no
+/// text and no tree, so a compiled group labels nothing).
+fn program_sources(program: &rut_driver::Bundle) -> std::collections::BTreeMap<String, String> {
     let mut out = std::collections::BTreeMap::new();
-    for pkg in &walked.pkgs {
-        if let rut_driver::MountedBody::Source { text, .. } = &pkg.body {
-            out.insert(pkg.spec.clone(), text.as_str());
+    for pkg in program.pkgs() {
+        let src = pkg.src();
+        if !src.is_empty() {
+            out.insert(pkg.name().to_string(), src.to_string());
         }
-        for m in pkg.mods.values() {
-            out.insert(format!("{}/{}", pkg.spec, m.path), m.text.as_str());
+        for (path, m) in pkg.children() {
+            out.insert(format!("{}/{}", pkg.name(), path), m.text.clone());
         }
     }
     out

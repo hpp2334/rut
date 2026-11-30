@@ -14,13 +14,13 @@
 
 use rut_ast::parser::Mode;
 
-/// A compile-and-run harness: core + the std surfaces mounted, the test
-/// source compiled as the root module, encoded + decoded —
-/// the same loop the example suites run.
+/// A compile-and-run harness: the test source composed as the root
+/// module over the auto core, compiled, encoded + decoded — the same
+/// loop the example suites run.
 fn boot(src: &str) -> Result<rut_vm::interp::Vm, String> {
-    let compiled = rut_driver::RutRun::new()
-        .mount(rut_driver::Mounted::source("testroot", src))
-        .entrypoint("testroot")
+    let compiled = rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("testroot", src, Mode::Impl).build())
+        .build()
         .compile()
         .map_err(|e| e.to_string())?;
     if !compiled.graph.diags.is_empty() {

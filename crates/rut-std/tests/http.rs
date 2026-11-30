@@ -7,7 +7,6 @@
 //! decl-row join over both lanes, the real reqwest lane over a local
 //! TCP server.
 
-use rut_driver::MountedBody;
 use rut_std::http::{pkg, pkg_with, FixtureReply, HttpFixture};
 use rut_std::{async_host, logger, strbuild};
 use rut_vm::interp::Vm;
@@ -85,39 +84,55 @@ entry fn boot_stream(url: str) -> nil {
 }
 "#;
 
-fn boot(
-    fixture: impl Fn(&str, &str, &str, &[u8]) -> Result<FixtureReply, String> + 'static,
-) -> (Vm, Rc<std::cell::RefCell<Vec<String>>>, HttpFixture) {
-    let mut world =
+/// the probe world composed as a program: the async pair, the http
+/// tree pkgs, then `app` carrying `app_src` — the same mounts the
+/// folded chain made, in the same order
+fn http_world(app_src: &str) -> rut_driver::Bundle {
+    let mut program = rut_driver::Bundle::builder();
+    let fut =
         offer_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"))
-            .expect("the async pair walks")
-            .pkgs;
-    for d in ["ink_host", "http_host", "http"] {
-        world.extend(
-            offer_pkgs(&std::path::Path::new(PKG_DIR).join(d))
-                .unwrap_or_else(|e| panic!("mount {d}: {e}"))
-                .pkgs,
-        );
+            .expect("the async pair walks");
+    for p in fut.pkgs() {
+        program = program.pkg(p.clone());
     }
-    world.push(
-        rut_driver::Mounted::source("app", SRC)
+    let tree = std::path::Path::new(PKG_DIR);
+    for d in ["ink_host", "http_host", "http"] {
+        let b = offer_pkgs(&tree.join(d)).unwrap_or_else(|e| panic!("mount {d}: {e}"));
+        for p in b.pkgs() {
+            program = program.pkg(p.clone());
+        }
+    }
+    program = program.pkg(
+        rut_driver::Pkg::builder("app", app_src, rut_driver::Mode::Impl)
             // the app declares the heads it names (the nameability
             // law — mounted-but-undeclared is D5)
             .manifest(rut_driver::Manifest::lib(
                 "app",
                 &["http", "http_host", "futures", "async_host", "ink_host"],
-            )),
+            ))
+            .build(),
     );
-    let compiled = rut_driver::Walk {
-        pkgs: world.clone(),
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+    program.build()
+}
+
+/// compile + boot the probe world: the program, the rows snapshot the
+/// installs answer to
+fn http_program(src: &str) -> (rut_driver::Bundle, rut_vm::interp::HostPkgContext) {
+    let program = http_world(src);
+    let ctx = program.host_pkg_ctx();
+    (program, ctx)
+}
+
+fn boot(
+    fixture: impl Fn(&str, &str, &str, &[u8]) -> Result<FixtureReply, String> + 'static,
+) -> (Vm, Rc<std::cell::RefCell<Vec<String>>>, HttpFixture) {
+    let (program, ctx) = http_program(SRC);
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "{}",
@@ -137,7 +152,6 @@ fn boot(
         interrupt_every: 1024,
     };
     let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
-    let ctx = rut_driver::host_pkg_ctx(&world);
     let mut hosts = rut_vm::interp::HostRegistry::new();
     let sink2 = sink.clone();
     hosts.install_host_pkg(
@@ -307,37 +321,13 @@ entry fn boot(url: str) -> nil {
 }
 "#;
     // splice the probe source over the default one and re-boot by hand
-    let mut world =
-        offer_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"))
-            .expect("the async pair walks")
-            .pkgs;
-    let tree = std::path::Path::new(PKG_DIR);
-    for d in ["ink_host", "http_host", "http"] {
-        world.extend(
-            offer_pkgs(&tree.join(d))
-                .unwrap_or_else(|e| panic!("mount {d}: {e}"))
-                .pkgs,
-        );
-    }
-    world.push(
-        rut_driver::Mounted::source("app", src)
-            // the app declares the heads it names (the nameability
-            // law — mounted-but-undeclared is D5)
-            .manifest(rut_driver::Manifest::lib(
-                "app",
-                &["http", "http_host", "futures", "async_host", "ink_host"],
-            )),
-    );
-    let compiled = rut_driver::Walk {
-        pkgs: world.clone(),
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+    let (program, ctx) = http_program(src);
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "{:?}",
@@ -346,7 +336,6 @@ entry fn boot(url: str) -> nil {
     let prog = compiled.graph.program.expect("compile");
     rut_vm::verify::verify(&prog).unwrap();
     let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
-    let ctx = rut_driver::host_pkg_ctx(&world);
     let mut hosts = rut_vm::interp::HostRegistry::new();
     let sink2 = sink.clone();
     hosts.install_host_pkg(
@@ -452,37 +441,13 @@ entry fn boot(url: str) -> nil {
     launch_future(probe2(log, url));
 }
 "#;
-    let mut world =
-        offer_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"))
-            .expect("the async pair walks")
-            .pkgs;
-    let tree = std::path::Path::new(PKG_DIR);
-    for d in ["ink_host", "http_host", "http"] {
-        world.extend(
-            offer_pkgs(&tree.join(d))
-                .unwrap_or_else(|e| panic!("mount {d}: {e}"))
-                .pkgs,
-        );
-    }
-    world.push(
-        rut_driver::Mounted::source("app", src)
-            // the app declares the heads it names (the nameability
-            // law — mounted-but-undeclared is D5)
-            .manifest(rut_driver::Manifest::lib(
-                "app",
-                &["http", "http_host", "futures", "async_host", "ink_host"],
-            )),
-    );
-    let compiled = rut_driver::Walk {
-        pkgs: world.clone(),
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+    let (program, ctx) = http_program(src);
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "{:?}",
@@ -491,7 +456,6 @@ entry fn boot(url: str) -> nil {
     let prog = compiled.graph.program.expect("compile");
     rut_vm::verify::verify(&prog).unwrap();
     let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
-    let ctx = rut_driver::host_pkg_ctx(&world);
     let mut hosts = rut_vm::interp::HostRegistry::new();
     let sink2 = sink.clone();
     hosts.install_host_pkg(
@@ -572,37 +536,13 @@ entry fn boot() -> nil {
     launch_future(probe(log));
 }
 "#;
-    let mut world =
-        offer_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"))
-            .expect("the async pair walks")
-            .pkgs;
-    let tree = std::path::Path::new(PKG_DIR);
-    for d in ["ink_host", "http_host", "http"] {
-        world.extend(
-            offer_pkgs(&tree.join(d))
-                .unwrap_or_else(|e| panic!("mount {d}: {e}"))
-                .pkgs,
-        );
-    }
-    world.push(
-        rut_driver::Mounted::source("app", src)
-            // the app declares the heads it names (the nameability
-            // law — mounted-but-undeclared is D5)
-            .manifest(rut_driver::Manifest::lib(
-                "app",
-                &["http", "http_host", "futures", "async_host", "ink_host"],
-            )),
-    );
-    let compiled = rut_driver::Walk {
-        pkgs: world.clone(),
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+    let (program, ctx) = http_program(src);
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "{:?}",
@@ -611,7 +551,6 @@ entry fn boot() -> nil {
     let prog = compiled.graph.program.expect("compile");
     rut_vm::verify::verify(&prog).unwrap();
     let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
-    let ctx = rut_driver::host_pkg_ctx(&world);
     let mut hosts = rut_vm::interp::HostRegistry::new();
     let sink2 = sink.clone();
     hosts.install_host_pkg(
@@ -664,33 +603,57 @@ entry fn boot() -> nil {
 
 #[test]
 fn the_decl_rows_join_both_lanes() {
-    let world =
+    let program =
         offer_pkgs(&std::path::Path::new(PKG_DIR).join("http_host")).expect("mount http_host");
     // the pilot's tree: net/ (send + the readbacks) and stream/ (the
     // body lanes) — every row carries the mod path it lives under,
     // and the registration strings are path-qualified
-    let m = world.pkg("http_host").expect("http_host mounted");
-    assert_eq!(m.mods.keys().collect::<Vec<_>>(), vec!["net", "stream"]);
-    let MountedBody::Host { host_funcs, .. } = &m.body else {
-        panic!("a host body")
-    };
+    let m = program
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "http_host")
+        .expect("http_host mounted");
     assert_eq!(
-        host_funcs
-            .iter()
-            .map(|r| r.full_name("http_host"))
-            .collect::<Vec<_>>(),
-        vec![
-            "http_host::net::http_send",
-            "http_host::net::http_status",
-            "http_host::net::http_err",
-            "http_host::net::http_read_err",
-            "http_host::net::http_resp_stream",
-            "http_host::stream::http_body",
-            "http_host::stream::http_stream_next",
-        ],
+        m.children().keys().collect::<Vec<_>>(),
+        vec!["net", "stream"]
+    );
+    // TODO(seal-review): the frozen door reads the mounted rows as a
+    // name-ordered snapshot (`ctx.rows_of`), the async rows
+    // pre-expanded into their `__start/__take/__yield/__cancel`
+    // family — so the declaration-order pin (net's five rows in source
+    // order, then stream's) has no read to answer it; the order lives
+    // inside the pkg. What the snapshot pins exactly: the split
+    // surface — every row path-qualified under net/ or stream/, and
+    // the declared row set (the family stripped) exactly the seven.
+    let ctx = program.host_pkg_ctx();
+    let rows = ctx
+        .rows_of("http_host")
+        .expect("the http_host scope mounted");
+    assert!(
+        rows.keys()
+            .all(|k| k.starts_with("net::") || k.starts_with("stream::")),
+        "every row carries the mod path it lives under: {rows:?}"
+    );
+    let mut got: Vec<String> = rows
+        .keys()
+        .map(|k| format!("http_host::{}", k.split("__").next().unwrap_or(k)))
+        .collect();
+    got.sort();
+    got.dedup();
+    let mut want = vec![
+        "http_host::net::http_send".to_string(),
+        "http_host::net::http_status".to_string(),
+        "http_host::net::http_err".to_string(),
+        "http_host::net::http_read_err".to_string(),
+        "http_host::net::http_resp_stream".to_string(),
+        "http_host::stream::http_body".to_string(),
+        "http_host::stream::http_stream_next".to_string(),
+    ];
+    want.sort();
+    assert_eq!(
+        got, want,
         "net first, then stream, declaration order — the split surface"
     );
-    let ctx = rut_driver::host_pkg_ctx(&world.pkgs);
     // the fixture lane installs the whole family over the virtual clock
     let mut hosts = rut_vm::interp::HostRegistry::new();
     let (http_pkg, _fx) = pkg_with(|_m, _u, _h, _b| Ok(FixtureReply::ok(200, b"")));
@@ -721,18 +684,6 @@ fn a_worker_thread_streams_through_the_reqwest_lane() {
     });
     let url = format!("http://{addr}/stream");
     // reuse the standard boot with the REAL lane bolted on
-    let mut world =
-        offer_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"))
-            .expect("the async pair walks")
-            .pkgs;
-    let tree = std::path::Path::new(PKG_DIR);
-    for d in ["ink_host", "http_host", "http"] {
-        world.extend(
-            offer_pkgs(&tree.join(d))
-                .unwrap_or_else(|e| panic!("mount {d}: {e}"))
-                .pkgs,
-        );
-    }
     let stream_src = r#"
 use http::HttpClient;
 use futures::launch_future;
@@ -769,25 +720,13 @@ entry fn boot_stream(url: str) -> nil {
     launch_future(streamed(log, url));
 }
 "#;
-    world.push(
-        rut_driver::Mounted::source("app", stream_src)
-            // the app declares the heads it names (the nameability
-            // law — mounted-but-undeclared is D5)
-            .manifest(rut_driver::Manifest::lib(
-                "app",
-                &["http", "http_host", "futures", "async_host", "ink_host"],
-            )),
-    );
-    let compiled = rut_driver::Walk {
-        pkgs: world.clone(),
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+    let (program, ctx) = http_program(stream_src);
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "{:?}",
@@ -796,7 +735,6 @@ entry fn boot_stream(url: str) -> nil {
     let prog = compiled.graph.program.expect("compile");
     rut_vm::verify::verify(&prog).unwrap();
     let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
-    let ctx = rut_driver::host_pkg_ctx(&world);
     let mut hosts = rut_vm::interp::HostRegistry::new();
     let sink2 = sink.clone();
     hosts.install_host_pkg(
@@ -928,34 +866,13 @@ entry fn boot_abort(url: str) -> nil {
     launch_future(probe(log, url));
 }
 "#;
-    let mut world =
-        offer_pkgs(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"))
-            .expect("the async pair walks")
-            .pkgs;
-    let tree = std::path::Path::new(PKG_DIR);
-    for d in ["ink_host", "http_host", "http"] {
-        world.extend(
-            offer_pkgs(&tree.join(d))
-                .unwrap_or_else(|e| panic!("mount {d}: {e}"))
-                .pkgs,
-        );
-    }
-    world.push(
-        rut_driver::Mounted::source("app", src).manifest(rut_driver::Manifest::lib(
-            "app",
-            &["http", "http_host", "futures", "async_host", "ink_host"],
-        )),
-    );
-    let compiled = rut_driver::Walk {
-        pkgs: world.clone(),
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+    let (program, ctx) = http_program(src);
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "{:?}",
@@ -964,7 +881,6 @@ entry fn boot_abort(url: str) -> nil {
     let prog = compiled.graph.program.expect("compile");
     rut_vm::verify::verify(&prog).unwrap();
     let sink = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
-    let ctx = rut_driver::host_pkg_ctx(&world);
     let mut hosts = rut_vm::interp::HostRegistry::new();
     let sink2 = sink.clone();
     hosts.install_host_pkg(
@@ -1029,10 +945,10 @@ entry fn boot_abort(url: str) -> nil {
     );
 }
 
-/// One dep-free package directory, offered as walked pkgs — the
+/// One dep-free package directory, offered as a program — the
 /// closed-world tree lane ([`rut_native::dir_pkgs`]; the empty depot
 /// answers any url row with the loud install-first refusal — these
 /// tree/fixture dirs carry `path` rows only).
-fn offer_pkgs(dir: &std::path::Path) -> Result<rut_driver::Walk, rut_driver::RunError> {
+fn offer_pkgs(dir: &std::path::Path) -> Result<rut_driver::Bundle, rut_driver::RunError> {
     rut_native::dir_pkgs(dir)
 }

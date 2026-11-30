@@ -11,9 +11,9 @@ use rut_ast::parser::Mode;
 #[allow(dead_code)] // not every suite in this file needs both lanes
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .build()
             .compile(),
     )
 }
@@ -23,15 +23,19 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
 #[allow(dead_code)]
 fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
+        rut_driver::Session::builder()
             // the root DECLARES its calc use (the structural form; the
             // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
+            .bundle(
+                rut_driver::BundleBuilder::module(spec, src, Mode::Impl)
+                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"]))
+                    .pkg(
+                        rut_native::tree_pkg("calc_host")
+                            .expect("the toolchain tree's rut/calc_host"),
+                    )
+                    .build(),
             )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
+            .build()
             .compile(),
     )
 }
@@ -214,23 +218,34 @@ fn binary_round_trips_the_whole_surface() {
 #[test]
 fn graph_compiles_and_links_uses_in_order() {
     let out = graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(
-                "math",
-                "pub fn seven() -> i32 { return 7; }\n\
-                 entry fn main() -> i32 { return seven(); }\n",
-            ))
-            // the consumer declares the head it names (the nameability
-            // law — mounted-but-undeclared is D5)
-            .mount(
-                rut_driver::Mounted::source(
-                    "app_main",
-                    "use math::{ seven };\n\
-                     entry fn main() -> i32 { return seven(); }\n",
-                )
-                .manifest(rut_driver::Manifest::lib("app_main", &["math"])),
+        rut_driver::Session::builder()
+            .bundle(
+                rut_driver::Bundle::builder()
+                    .pkg(
+                        rut_driver::Pkg::builder(
+                            "math",
+                            "pub fn seven() -> i32 { return 7; }\n\
+                             entry fn main() -> i32 { return seven(); }\n",
+                            Mode::Impl,
+                        )
+                        .build(),
+                    )
+                    // the consumer declares the head it names (the nameability
+                    // law — mounted-but-undeclared is D5)
+                    .pkg(
+                        rut_driver::Pkg::builder(
+                            "app_main",
+                            "use math::{ seven };\n\
+                             entry fn main() -> i32 { return seven(); }\n",
+                            Mode::Impl,
+                        )
+                        .manifest(rut_driver::Manifest::lib("app_main", &["math"]))
+                        .build(),
+                    )
+                    .build(),
             )
             .entrypoint("app_main")
+            .build()
             .compile(),
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -253,37 +268,50 @@ fn graph_compiles_and_links_uses_in_order() {
 #[test]
 fn graph_threads_a_type_through_a_chain() {
     let out = graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(
-                "geo_base",
-                "struct Point { x: i32; y: i32; }\n\
-                 pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n\
-                 entry fn main() -> i32 { return 0; }\n",
-            ))
-            // the chain's consumers declare the heads they name (the
-            // nameability law — mounted-but-undeclared is D5)
-            .mount(
-                rut_driver::Mounted::source(
-                    "geo_mid",
-                    "use geo_base::{Point, origin};\n\
-                     pub fn shifted() -> Point { return origin(); }\n\
-                     entry fn main() -> i32 { return 0; }\n",
-                )
-                .manifest(rut_driver::Manifest::lib("geo_mid", &["geo_base"])),
-            )
-            .mount(
-                rut_driver::Mounted::source(
-                    "app_main",
-                    "use geo_base::{Point};\n\
-                     use geo_mid::{shifted};\n\
-                     entry fn main() -> i32 { let p: Point = shifted(); return p.x; }\n",
-                )
-                .manifest(rut_driver::Manifest::lib(
-                    "app_main",
-                    &["geo_base", "geo_mid"],
-                )),
+        rut_driver::Session::builder()
+            .bundle(
+                rut_driver::Bundle::builder()
+                    .pkg(
+                        rut_driver::Pkg::builder(
+                            "geo_base",
+                            "struct Point { x: i32; y: i32; }\n\
+                             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n\
+                             entry fn main() -> i32 { return 0; }\n",
+                            Mode::Impl,
+                        )
+                        .build(),
+                    )
+                    // the chain's consumers declare the heads they name (the
+                    // nameability law — mounted-but-undeclared is D5)
+                    .pkg(
+                        rut_driver::Pkg::builder(
+                            "geo_mid",
+                            "use geo_base::{Point, origin};\n\
+                             pub fn shifted() -> Point { return origin(); }\n\
+                             entry fn main() -> i32 { return 0; }\n",
+                            Mode::Impl,
+                        )
+                        .manifest(rut_driver::Manifest::lib("geo_mid", &["geo_base"]))
+                        .build(),
+                    )
+                    .pkg(
+                        rut_driver::Pkg::builder(
+                            "app_main",
+                            "use geo_base::{Point};\n\
+                             use geo_mid::{shifted};\n\
+                             entry fn main() -> i32 { let p: Point = shifted(); return p.x; }\n",
+                            Mode::Impl,
+                        )
+                        .manifest(rut_driver::Manifest::lib(
+                            "app_main",
+                            &["geo_base", "geo_mid"],
+                        ))
+                        .build(),
+                    )
+                    .build(),
             )
             .entrypoint("app_main")
+            .build()
             .compile(),
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -353,11 +381,17 @@ fn loads_a_directory_graph() {
     .unwrap();
 
     let loaded = common::load(&app, &empty()).expect("load_dir");
-    let out = loaded
-        .pkgs
+    let program = loaded
+        .pkgs()
         .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build();
+    let root = loaded.root().to_string();
+    let out = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint(&root)
+        .build()
         .compile()
         .expect("compile_dir");
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
@@ -384,25 +418,32 @@ fn consumer_uses_pouch_vec() {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/pouch/src/mod.rut");
     let coll_src = std::fs::read_to_string(&pouch).expect("read");
     let out = graph_of(
-        rut_driver::RutRun::new()
-            // core first: the pouch source uses its prelude names
-            .mount(rut_driver::Mounted::source("pouch", coll_src))
-            .mount(
-                rut_driver::Mounted::source(
-                    "app_main",
-                    "use pouch::{ Vec };\n\
-                     entry fn main() -> i32 {\n\
-                         let v: Vec<i32> = Vec::new();\n\
-                         v.push(1);\n\
-                         v.push(2);\n\
-                         return v.len();\n\
-                     }\n",
-                )
-                // the consumer declares the head it names (the
-                // nameability law — mounted-but-undeclared is D5)
-                .manifest(rut_driver::Manifest::lib("app_main", &["pouch"])),
+        rut_driver::Session::builder()
+            .bundle(
+                rut_driver::Bundle::builder()
+                    // core first: the pouch source uses its prelude names
+                    .pkg(rut_driver::Pkg::builder("pouch", coll_src.as_str(), Mode::Impl).build())
+                    .pkg(
+                        rut_driver::Pkg::builder(
+                            "app_main",
+                            "use pouch::{ Vec };\n\
+                             entry fn main() -> i32 {\n\
+                                 let v: Vec<i32> = Vec::new();\n\
+                                 v.push(1);\n\
+                                 v.push(2);\n\
+                                 return v.len();\n\
+                             }\n",
+                            Mode::Impl,
+                        )
+                        // the consumer declares the head it names (the
+                        // nameability law — mounted-but-undeclared is D5)
+                        .manifest(rut_driver::Manifest::lib("app_main", &["pouch"]))
+                        .build(),
+                    )
+                    .build(),
             )
             .entrypoint("app_main")
+            .build()
             .compile(),
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);

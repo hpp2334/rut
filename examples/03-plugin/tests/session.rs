@@ -35,10 +35,7 @@ fn pack_seeded() -> Result<Vec<u8>, String> {
         })?;
         let tree = match rut_native::cache_ext(url) {
             ".zip" => rut_driver::bundle::read_srczip(&bytes).map_err(|e| format!("{url}: {e}"))?,
-            _ => rut_driver::bundle::Bundle::parse(&bytes)
-                .map_err(|e| format!("{url}: {e}"))?
-                .entries()
-                .to_vec(),
+            _ => rut_driver::bundle::parse_bundle(&bytes).expect("parse the bundle"),
         };
         let spec = artifact
             .rsplit_once('.')
@@ -103,10 +100,7 @@ fn prime_project_cache() {
             });
             let tree = match rut_native::cache_ext(url) {
                 ".zip" => rut_driver::bundle::read_srczip(&bytes).expect("unzip the source zip"),
-                _ => rut_driver::bundle::Bundle::parse(&bytes)
-                    .expect("parse the bundle")
-                    .entries()
-                    .to_vec(),
+                _ => rut_driver::bundle::parse_bundle(&bytes).expect("parse the bundle"),
             };
             depot
                 .put(spec, url, &bytes, &tree)

@@ -6,14 +6,13 @@
 //! [`Bundle::expected_host_fns`]. The run consumes it through
 //! `Session::builder()` (the run module's compose door).
 //!
-//! (Today's `run::Bundle` archive handle unified here, Phase 3: the
-//! decode engine behind `parse` lives in `bundle/`, the mount
-//! assembly runs once at parse, and the walked staging yield —
-//! [`Walk`], [`Mounted`] — stays the interim coexistence the walk
-//! lanes (the CLI's, the editor's) ride until their phases seal it.)
+//! (The decode engine behind `parse` lives in `bundle/`; the mount
+//! assembly runs once at parse. The staged yield — `Walk`, `Mounted`
+//! — is the crate-internal machinery the compose door folds.)
 
-use super::{RunError, Walk};
+use super::RunError;
 use crate::bundle::{container, GroupKind, Layout};
+use crate::run::Walk;
 use crate::session::{Mounted, MountedBody};
 use crate::Mode;
 use std::collections::BTreeMap;
@@ -25,6 +24,7 @@ use std::collections::BTreeMap;
 /// dir→program walk; pack it, parse the bytes back) and HANDS
 /// ([`Bundle::builder()`]). From nothing else. Reads only.
 /// (Today's `run::Bundle` archive handle unified here.)
+#[derive(Debug, Clone)]
 pub struct Bundle {
     inner: Inner,
     /// the per-world mount assembly — the decoded archive relocates
@@ -42,6 +42,7 @@ pub struct Bundle {
 // the payloads ARE the enum: decoded bundles move as values
 // through the graph — boxing would churn every construction/match
 // for a size win the graph never sees
+#[derive(Debug, Clone)]
 enum Inner {
     /// a decoded archive: the entry table (CRC-verified at parse) and
     /// the parsed layout (the manifest/version gate and every group's
@@ -58,10 +59,11 @@ enum Inner {
 }
 
 /// One recorded miss — why a url dep did not mount (the editor's hint
-/// data; the CLI's run door refuses on any non-empty `missing`).
-/// INTERIM: the walk records nothing yet (a url-dep miss is the loud
-/// install-first refusal); this slice stays empty until the miss
-/// becomes recorded data (the editor-host phase).
+/// data; the CLI's run door refuses on any non-empty `missing`). The
+/// walk records nothing yet (a url-dep miss is the loud install-first
+/// refusal); this slice stays empty until the miss becomes recorded
+/// data (the editor-host phase).
+#[derive(Debug, Clone)]
 pub struct MissingDep {
     name: String,
     url: String,
@@ -86,6 +88,7 @@ impl MissingDep {
 }
 
 /// Why a url dep did not mount.
+#[derive(Debug, Clone)]
 pub enum MissWhy {
     /// the lock has no row for the url
     NoPin,
@@ -119,6 +122,32 @@ impl Bundle {
         })
     }
 
+    /// The source-zip wire door — a packed source zip's bytes → the
+    /// program value (the twin of [`Bundle::parse`], the `.rutbundle`
+    /// wire): the entry manifest, the declaration-driven `mod` tree,
+    /// and every embedded `deps/<identity>/` group — identity-verified
+    /// against the archive's own spelling — stage as SOURCE pkgs,
+    /// nothing compiled. The toolchain-tree lane's face (rut-native's
+    /// tree_dir/tree_pkg ride Source-mode pack → this door), and the
+    /// mirror lanes' door onto the same bytes a primed depot serves.
+    pub fn parse_srczip(bytes: &[u8]) -> Result<Bundle, RunError> {
+        let entries =
+            crate::bundle::read_srczip(bytes).map_err(|e| RunError::law(format!("srczip: {e}")))?;
+        let mut mounted = Vec::new();
+        crate::session::stage_srczip(&entries, "", None, None, &mut mounted)
+            .map_err(RunError::law)?;
+        let root = mounted
+            .first()
+            .map(|p| crate::bundle::identity::mount_name(&p.spec).to_string())
+            .unwrap_or_default();
+        let pkgs = mounted.into_iter().map(Pkg::from_mounted).collect();
+        Ok(Bundle {
+            inner: Inner::Source { name: root.clone() },
+            mount: Ok((pkgs, root)),
+            missing: Vec::new(),
+        })
+    }
+
     /// The compose lane's entry — the standard builder door: start
     /// here, set the root module, add pkgs, freeze.
     pub fn builder() -> BundleBuilder {
@@ -148,8 +177,8 @@ impl Bundle {
         self.mount.as_ref().map(|(_, r)| r.as_str()).unwrap_or("")
     }
 
-    /// The recorded url-dep misses. INTERIM: always empty — a url-dep
-    /// miss is the loud install-first refusal today; the miss becomes
+    /// The recorded url-dep misses. Always empty today — a url-dep
+    /// miss is the loud install-first refusal; the miss becomes
     /// recorded data in the editor-host phase.
     pub fn missing(&self) -> &[MissingDep] {
         &self.missing
@@ -251,11 +280,9 @@ impl Bundle {
         }
     }
 
-    /// The walked staging yield — the interim data door the fluent
-    /// chain's riders spell (`RutRun::pkg`/`mount` over the staged
-    /// pkgs); the compose door is `Session::builder().bundle(..)`,
-    /// which absorbs the fold when the staged vocabulary seals.
-    pub fn walk(&self) -> Result<Walk, RunError> {
+    /// The staged yield behind the compose door — `Session::builder()
+    /// .bundle(..)` folds it; crate-internal machinery.
+    pub(crate) fn walk(&self) -> Result<Walk, RunError> {
         let (pkgs, root) = self.mount.as_ref().map_err(|e| e.clone())?;
         Ok(Walk {
             pkgs: pkgs.iter().map(|p| p.inner.clone()).collect(),
@@ -474,7 +501,7 @@ impl Pkg {
 }
 
 /// The pkg's compose lane — children, manifest, freeze. The state is
-/// the pkg under construction (the [`Mounted`] record inside until
+/// the pkg under construction (the `Mounted` record inside until
 /// `.build()` freezes it — the staging vocabulary stays
 /// crate-internal).
 pub struct PkgBuilder {
@@ -511,5 +538,28 @@ impl PkgBuilder {
     /// Freeze — the fixed pkg, ready for [`BundleBuilder::pkg`].
     pub fn build(self) -> Pkg {
         Pkg { inner: self.inner }
+    }
+}
+
+impl Pkg {
+    /// The consumer's declaration, restamped — the compose door for
+    /// lanes that add a structural row to a loaded pkg's manifest (a
+    /// hand-registered host surface's presence row: the declaration is
+    /// structural data the grammar's text cannot carry). Consumes the
+    /// pkg; the restamped manifest replaces it.
+    pub fn with_manifest(self, m: crate::bundle::Manifest) -> Pkg {
+        let mut inner = self.inner;
+        inner.manifest = m;
+        Pkg { inner }
+    }
+    /// The same pkg under another name — the rename door for lanes
+    /// that mount content-keyed groups under the bare name-half (the
+    /// name the host-row scopes spell). The BODY rides untouched (a
+    /// host surface stays a host surface — a rebuild would drop the
+    /// lowered rows).
+    pub fn named(self, name: &str) -> Pkg {
+        let mut inner = self.inner;
+        inner.spec = name.to_string();
+        Pkg { inner }
     }
 }

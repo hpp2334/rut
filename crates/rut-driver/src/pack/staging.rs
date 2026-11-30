@@ -10,7 +10,9 @@ type ModHead = (String, BTreeMap<String, ModSource>);
 
 use crate::bundle::{bundle_key, parse_identity, read_entry, Manifest, PkgType, DEPS_DIR};
 use crate::decl::DECL_CHILD_FILE;
-use crate::mods::{mount_mod_children, mount_rows, parse_rows, ChildLookup, ModSource, ROWS_NAME};
+use crate::mods::{
+    mount_mod_children, mount_rows, parse_rows_text, ChildLookup, ModSource, ROWS_NAME,
+};
 use crate::session::{Mounted, MountedBody};
 use crate::Mode;
 
@@ -140,7 +142,7 @@ fn rows_body(entries: &[(String, Vec<u8>)], prefix: &str) -> Result<Option<ModHe
         Ok(t) => t,
         Err(_) => return Ok(None),
     };
-    let (root, rows) = parse_rows(&text)?;
+    let (root, rows) = parse_rows_text(&text)?;
     let mods = mount_rows(&root, &rows, Mode::Impl, "mod.rut")?;
     Ok(Some((root, mods)))
 }
@@ -158,7 +160,7 @@ fn decl_rows_body(entries: &[(String, Vec<u8>)], prefix: &str) -> Result<Option<
         Ok(t) => t,
         Err(_) => return Ok(None),
     };
-    let (root, rows) = parse_rows(&text)?;
+    let (root, rows) = parse_rows_text(&text)?;
     let mods = mount_rows(&root, &rows, Mode::Decl, DECL_CHILD_FILE)?;
     Ok(Some((root, mods)))
 }

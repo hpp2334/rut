@@ -292,7 +292,7 @@ fn guard_stale_listener_ids_are_host_drift() {
 
 // ---- the boot contract, both ways ----
 
-fn mounted_probe() -> rut_driver::Walk {
+fn mounted_probe() -> rut_driver::Bundle {
     mount::probe("harness").expect("the harness probe mounts")
 }
 
@@ -339,7 +339,7 @@ fn rfc0025_declared_but_unbound_is_a_vm_construction_error() {
 fn rfc0025_bound_but_undeclared_panics_at_verify() {
     // NO `web` pkg offered — core only (the auto-ride). The binding's
     // shape is the correct one; the SURFACE is what's missing.
-    let expected = rut_driver::declared_host_fns(&[]);
+    let expected = rut_driver::Bundle::builder().build().expected_host_fns();
     let mut hosts = HostRegistry::new();
     hosts.register::<_, (&str,), OpaqueRef, _>("web::ui_get", {
         move |_vm: &mut Vm, _id: &str| -> Result<OpaqueRef, Trap> {

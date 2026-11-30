@@ -64,10 +64,8 @@ pub use error::PackError;
 use groups::rides_compiled;
 pub(crate) use groups::{collect_source_group, generic_surface_served, has_generic_bodies};
 use strip::strip_arm;
-/// The walk doors the editor hosts still spell through `pack::` — the
-/// manifest lane's interim (the editor-host phase seals them with its
-/// own switch to the Packer).
-pub use walk::{read_lock, walk_dir, World};
+#[allow(unused_imports)] // the walk doors ride dir.rs's own imports
+pub(crate) use walk::{read_lock, walk_dir, World};
 
 use std::collections::BTreeMap;
 

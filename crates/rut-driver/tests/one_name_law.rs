@@ -29,7 +29,7 @@
 
 use rut_ast::parser::Mode;
 use rut_ast::Vis;
-use rut_driver::{ModSource, Mounted, MountedBody};
+use rut_driver::{ModSource, Pkg};
 
 // ---- flat single-file harness (the same-file law) ----------------------
 
@@ -89,66 +89,70 @@ fn run_returns(src: &str) -> Result<i64, String> {
 
 // ---- multi-pkg harness (the sibling law) -------------------------------
 
-fn modpkg(spec: &str, root: &str, mods: Vec<(&str, Vis, &str)>) -> Mounted {
-    Mounted {
-        spec: spec.to_string(),
-        body: MountedBody::Source {
-            text: root.to_string(),
-            is_decl: false,
-        },
-        mods: mods
-            .into_iter()
-            .map(|(p, v, t)| {
-                (
-                    p.to_string(),
-                    ModSource {
-                        path: p.to_string(),
-                        vis: v,
-                        text: t.to_string(),
-                        file: format!("{p}/mod.rut"),
-                    },
-                )
-            })
-            .collect(),
-        ..Default::default()
-    }
+fn modpkg(spec: &str, root: &str, mods: Vec<(&str, Vis, &str)>) -> Pkg {
+    Pkg::builder(spec, root, Mode::Impl)
+        .children(
+            mods.into_iter()
+                .map(|(p, v, t)| {
+                    (
+                        p.to_string(),
+                        ModSource {
+                            path: p.to_string(),
+                            vis: v,
+                            text: t.to_string(),
+                            file: format!("{p}/mod.rut"),
+                        },
+                    )
+                })
+                .collect(),
+        )
+        .build()
 }
 
-fn compile_with_diags(pkgs: &[Mounted], entry: &str) -> Vec<String> {
-    let mut run = rut_driver::RutRun::new();
+fn compile_with_diags(pkgs: &[Pkg], entry: &str) -> Vec<String> {
     // the hand world declares loosely: every pkg names every other
-    for p in pkgs {
-        let heads: Vec<&str> = pkgs
-            .iter()
-            .map(|q| q.spec.as_str())
-            .filter(|s| *s != p.spec)
-            .collect();
-        run = run.mount(
+    let program = pkgs
+        .iter()
+        .map(|p| {
+            let heads: Vec<&str> = pkgs
+                .iter()
+                .map(|q| q.name())
+                .filter(|s| *s != p.name())
+                .collect();
             p.clone()
-                .manifest(rut_driver::Manifest::lib(&p.spec, &heads)),
-        );
-    }
-    let c = run
+                .with_manifest(rut_driver::Manifest::lib(p.name(), &heads))
+        })
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build();
+    let c = rut_driver::Session::builder()
+        .bundle(program)
         .entrypoint(entry)
+        .build()
         .compile()
         .expect("compile carries the diags");
     c.graph.diags.iter().map(|d| d.msg.clone()).collect()
 }
 
-fn run_main_pkgs(pkgs: &[Mounted], entry: &str) -> i64 {
-    let mut run = rut_driver::RutRun::new();
-    for p in pkgs {
-        let heads: Vec<&str> = pkgs
-            .iter()
-            .map(|q| q.spec.as_str())
-            .filter(|s| *s != p.spec)
-            .collect();
-        run = run.mount(
+fn run_main_pkgs(pkgs: &[Pkg], entry: &str) -> i64 {
+    let program = pkgs
+        .iter()
+        .map(|p| {
+            let heads: Vec<&str> = pkgs
+                .iter()
+                .map(|q| q.name())
+                .filter(|s| *s != p.name())
+                .collect();
             p.clone()
-                .manifest(rut_driver::Manifest::lib(&p.spec, &heads)),
-        );
-    }
-    let c = run.entrypoint(entry).compile().expect("compile the walk");
+                .with_manifest(rut_driver::Manifest::lib(p.name(), &heads))
+        })
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build();
+    let c = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint(entry)
+        .build()
+        .compile()
+        .expect("compile the walk");
     assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
     let flat = rut_core::link::flatten(c.graph.program.expect("linked program"));
     rut_vm::verify::verify(&flat).expect("verify");

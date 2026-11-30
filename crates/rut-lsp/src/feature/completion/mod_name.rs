@@ -46,12 +46,9 @@ pub(crate) fn list_child_mods(io: &dyn Io, dir: &str, decl: bool) -> Vec<ModCand
     let Some(entries) = io.read_dir(dir) else {
         return Vec::new();
     };
-    // the flavor's child file — the loader's own spelling
-    let child_file = if decl {
-        rut_driver::decl::DECL_CHILD_FILE
-    } else {
-        "mod.rut"
-    };
+    // the flavor's child file — the convention's own spelling
+    // (`NAME/mod.d.rut` for a host surface tree, `NAME/mod.rut` beside)
+    let child_file = if decl { "mod.d.rut" } else { "mod.rut" };
     let mut out: Vec<ModCandidate> = Vec::new();
     for e in entries {
         if e.ends_with(".rut") {

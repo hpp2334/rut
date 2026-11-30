@@ -12,8 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::pack;
 use crate::bundle::{
-    fp16_of, fp16_of_tree, identity, parse_bundle, parse_manifest, read_entry, rewrite_for_zip,
-    write_bundle, write_srczip, Manifest, PkgType, DECL_ROOT_MODULE, MANIFEST_NAME,
+    fp16_of, fp16_of_tree, identity, parse_bundle, parse_manifest, read_entry,
+    rewrite_dev_deps_for_zip, rewrite_for_zip, write_bundle, write_srczip, Manifest, PkgType,
+    DECL_ROOT_MODULE, MANIFEST_NAME,
 };
 use crate::depot::{DepBody, Depot};
 use crate::fs::{join, normalize, Fs, FsError};
@@ -379,7 +380,7 @@ pub(super) fn pack_source(
     // REWRITTEN manifest, which embeds its deps' identities, so deps
     // fingerprint first
     let mut memo: BTreeMap<String, StagedNode> = BTreeMap::new();
-    let node = collect_tree(
+    let mut node = collect_tree(
         fs,
         dir,
         &manifest_text,
@@ -389,6 +390,67 @@ pub(super) fn pack_source(
         &lock,
         &mut memo,
     )?;
+    // the ROOT's dev-deps ride the archive (the self-build's closure —
+    // the walk's law: the dev table mounts for the root only, and the
+    // source zip IS the root's own build input); a dep's dev-deps
+    // refuse in collect_tree, so only the root's ever arrive here
+    let mut dev_rows: BTreeMap<String, String> = BTreeMap::new();
+    for (spec, desc) in &manifest.dev_deps {
+        let staged = if let Some(url) = desc.get("url") {
+            let (pkg, pin) = lock.get(url).ok_or_else(|| {
+                PackError::law(format!(
+                    "pack: dev-dep `{spec}` is declared by url ({url}) — it is not in the dep \
+                     depot: run `rut install` first"
+                ))
+            })?;
+            collect_url_node(spec, url, pkg, pin, &world)?
+        } else if let Some(rel) = desc.get("path") {
+            let dep_dir_key = join(dir, rel);
+            let dep_manifest_key = join(&dep_dir_key, MANIFEST_NAME);
+            let dep_text = String::from_utf8(fs_read(fs, &dep_manifest_key)?)
+                .map_err(|_| PackError::law(format!("pack: {dep_manifest_key}: not UTF-8")))?;
+            let dep_manifest = parse_manifest(&dep_text)?;
+            let dep_mount_key = mount_key_for(&dep_dir_key, spec);
+            collect_tree(
+                fs,
+                &dep_dir_key,
+                &dep_text,
+                &dep_mount_key,
+                &dep_manifest,
+                &world,
+                &lock,
+                &mut memo,
+            )?
+        } else {
+            return Err(PackError::law(format!(
+                "pack: dev-dep `{spec}` has no `path` or `url`"
+            )));
+        };
+        dev_rows.insert(spec.clone(), format!("deps/{}", staged.ident));
+        for (n, b) in staged.entries {
+            node.entries
+                .push((format!("deps/{}/{}", staged.ident, n), b));
+        }
+    }
+    if !dev_rows.is_empty() {
+        // the manifest inside the archive points its dev rows inside
+        let staged_manifest = String::from_utf8(
+            node.entries
+                .iter()
+                .find(|(n, _)| n == MANIFEST_NAME)
+                .expect("the staged manifest rides the node")
+                .1
+                .clone(),
+        )
+        .expect("the manifest is UTF-8");
+        let manifest_with_dev = rewrite_dev_deps_for_zip(&staged_manifest, &dev_rows)
+            .map_err(|e| PackError::law(format!("pack: {e}")))?;
+        for entry in node.entries.iter_mut() {
+            if entry.0 == MANIFEST_NAME {
+                entry.1 = manifest_with_dev.clone().into_bytes();
+            }
+        }
+    }
     // the entry order: `rut.jsonc` first, everything else sorted —
     // the deterministic face of the archive
     let mut entries = node.entries;
@@ -492,7 +554,14 @@ fn collect_tree(
             fp_files.push((rel.clone(), bytes.clone()));
         }
     }
-    let ident = format!("{mount_key}@{}", fp16_of_tree(&fp_files));
+    // the staged dir's spelling: the mount key, content-fingerprinted
+    // — UNLESS the row already spells an identity (a committed tree's
+    // rewritten rows): the identity IS the content-derived pointer, so
+    // it rides as-is
+    let ident = match crate::bundle::identity::parse_identity(mount_key) {
+        Some(_) => mount_key.to_string(),
+        None => format!("{mount_key}@{}", fp16_of_tree(&fp_files)),
+    };
     let mut entries = vec![(MANIFEST_NAME.to_string(), rewritten.into_bytes())];
     entries.extend(src_files);
     entries.extend(embedded);

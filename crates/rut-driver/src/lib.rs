@@ -35,8 +35,9 @@ pub use bundle::{parse_manifest, Manifest};
 pub use compile::CompileOutput;
 /// The decl surface: the core prelude's canonical embed and its
 /// store-mirror tail — the toolchain's core-mirror paths, DECL
-/// vocabulary.
-pub use decl::{lower_decl_module, CORE_DECL, CORE_MIRROR};
+/// vocabulary (the lowering demoted: the compose door is
+/// [`Pkg::host_surface`]).
+pub use decl::{CORE_DECL, CORE_MIRROR};
 /// The dep depot contract — where deps are put and read back with
 /// their metadata: [`FileDepot`] over an [`Fs`] seam (the layout's
 /// one home, keys private), [`EntryMeta`] (the vouching record), and
@@ -70,18 +71,12 @@ pub use pack::{PackMode, Packed, Packer, PackerBuilder};
 /// record).
 pub use program::{Bundle, BundleBuilder, MissWhy, MissingDep, Pkg, PkgBuilder};
 /// The run chain's public face: [`Session`] (`Session::builder()` —
-/// the compose door), [`Compiled`] — the yield, [`RunError`]. The rest
-/// of the list is the interim coexistence the staged vocabulary's
-/// live consumers still spell (the walk lanes' phase seals it): each
-/// name here answers a consumer outside the crate.
-pub use run::{
-    declared_host_fns, host_pkg_ctx, Compiled, Mounted, MountedBody, Offer, RunError, RutRun,
-    Session, SessionBuilder, Walk,
-};
+/// the compose door), [`Compiled`] — the yield, [`RunError`]. The
+/// staged vocabulary (the walk's `Mounted`s, the fluent chain) is
+/// crate-internal: every program composes through the frozen
+/// [`Bundle`] door.
+pub use run::{Compiled, RunError, Session, SessionBuilder};
 /// The parse mode the mount flavors speak (`Mode::Impl` for a lib
 /// body tree, `Mode::Decl` for a host surface tree) — re-exported so
 /// the FS/archive lanes can name the mount core's parameter.
 pub use rut_ast::parser::Mode;
-/// Structurally public: the payload type of the public
-/// `MountedBody::Host` variant (a host pkg's declared rows).
-pub use session::HostRow;

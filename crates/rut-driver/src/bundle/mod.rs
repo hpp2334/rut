@@ -17,7 +17,7 @@ pub mod container;
 pub mod files;
 pub mod identity;
 pub mod manifest;
-mod read;
+pub(crate) mod read;
 pub mod srczip;
 
 /// The archive mechanics layer — pure zip plumbing over the `zip`
@@ -35,5 +35,8 @@ pub use identity::{
     DEPS_DIR,
 };
 pub use manifest::{parse_manifest, valid_spec, Entry, Manifest, ManifestError, PkgType};
-pub use read::{Bundle, GroupKind, Layout};
-pub use srczip::{read_srczip, rewrite_for_zip, write_srczip, SrcZipError};
+
+pub(crate) use read::{Bundle, GroupKind, Layout};
+pub use srczip::{
+    read_srczip, rewrite_dev_deps_for_zip, rewrite_for_zip, write_srczip, SrcZipError,
+};

@@ -17,6 +17,7 @@
 use std::collections::BTreeMap;
 
 use rut_ast::Vis;
+use rut_driver::{ModSource, Mode};
 
 fn mod_source(path: &str, vis: Vis, text: &str) -> rut_driver::ModSource {
     mod_file_source(path, vis, text, "mod.rut")
@@ -26,7 +27,7 @@ fn mod_source(path: &str, vis: Vis, text: &str) -> rut_driver::ModSource {
 /// diagnostics spell that physical name. The directory form records
 /// the lane's root-relative path (`<path>/mod.rut`).
 fn mod_file_source(path: &str, vis: Vis, text: &str, file: &str) -> rut_driver::ModSource {
-    let record = if file == "mod.rut" || file == rut_driver::decl::DECL_CHILD_FILE {
+    let record = if file == "mod.rut" || file == "mod.d.rut" {
         if path.is_empty() {
             file.to_string()
         } else {
@@ -45,8 +46,8 @@ fn mod_file_source(path: &str, vis: Vis, text: &str, file: &str) -> rut_driver::
 
 /// The todolist shape: `use imp::{ TodoList, Task };` + `mod imp;` in
 /// the root, `imp/mod.rut` beside it with `pub` members.
-fn todo_app() -> rut_driver::Mounted {
-    let mut p = rut_driver::Mounted::source(
+fn todo_app() -> rut_driver::Pkg {
+    let mut p = source_pkg(
         "app",
         r#"use imp::{ TodoList, Task };
 
@@ -91,15 +92,59 @@ impl TodoList {
 "#,
         ),
     );
-    p
+    p.freeze()
 }
 
-fn graph_of(pkgs: Vec<rut_driver::Mounted>, root: &str) -> rut_driver::GraphOutput {
-    let mut run = rut_driver::RutRun::new();
-    for p in pkgs {
-        run = run.mount(p);
+/// A pkg under composition — the builder wrapped so the hand-built
+/// world's call shapes survive (`app.mods.insert(..)`), frozen into the
+/// program value's open record.
+#[derive(Default)]
+struct PkgComp {
+    name: Option<String>,
+    src: Option<String>,
+    mods: BTreeMap<String, ModSource>,
+    manifest: Option<rut_driver::Manifest>,
+}
+
+/// The lib body's compose head.
+fn source_pkg(name: &str, src: &str) -> PkgComp {
+    PkgComp {
+        name: Some(name.to_string()),
+        src: Some(src.to_string()),
+        ..Default::default()
     }
-    match run.entrypoint(root).compile() {
+}
+
+impl PkgComp {
+    /// The declaration restamp (the builder-style tail some sites spell).
+    fn manifest(mut self, m: rut_driver::Manifest) -> PkgComp {
+        self.manifest = Some(m);
+        self
+    }
+
+    /// Freeze into the program value's open record.
+    fn freeze(self) -> rut_driver::Pkg {
+        let name = self.name.expect("pkg name");
+        let mut b = rut_driver::Pkg::builder(&name, &self.src.unwrap_or_default(), Mode::Impl)
+            .children(self.mods);
+        if let Some(m) = self.manifest {
+            b = b.manifest(m);
+        }
+        b.build()
+    }
+}
+
+fn graph_of(pkgs: Vec<rut_driver::Pkg>, root: &str) -> rut_driver::GraphOutput {
+    let mut program = rut_driver::Bundle::builder();
+    for p in pkgs {
+        program = program.pkg(p);
+    }
+    match rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(root)
+        .build()
+        .compile()
+    {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
             diags: vec![rut_lexer::diag::Diag::new(
@@ -157,7 +202,7 @@ fn the_todolist_shape_imports_and_runs() {
 fn the_own_pkg_name_head_imports_from_the_root_module() {
     // a CHILD file imports through the package's own name: the root
     // module's `pub` names come to it
-    let mut app = rut_driver::Mounted::source(
+    let mut app = source_pkg(
         "app",
         r#"mod imp;
 mod sub;
@@ -182,7 +227,7 @@ pub fn use_helper() -> i64 { return helper() + 1; }
         "imp".to_string(),
         mod_source("imp", Vis::Self_, "pub fn ignored() -> i64 { return 0; }\n"),
     );
-    let g = graph_of(vec![app], "app");
+    let g = graph_of(vec![app.freeze()], "app");
     run_main(g, 5);
 }
 
@@ -191,7 +236,7 @@ fn interior_segments_walk_the_own_tree() {
     // `use imp::grid::{ Cell };` — the interior segment walks the
     // child mods from the head's module (edges walk regardless of
     // vis — `mod grid;` is plain — the LEAF visibility-gates)
-    let mut app = rut_driver::Mounted::source(
+    let mut app = source_pkg(
         "app",
         r#"use imp::grid::{ Cell };
 
@@ -215,7 +260,7 @@ entry fn main() -> i64 {
         "imp/grid".to_string(),
         mod_source("imp/grid", Vis::Self_, "pub struct Cell { x: i64; }\n"),
     );
-    let g = graph_of(vec![app], "app");
+    let g = graph_of(vec![app.freeze()], "app");
     run_main(g, 3);
 }
 
@@ -223,7 +268,7 @@ entry fn main() -> i64 {
 fn the_pkg_name_head_walks_interior_segments_too() {
     // `use app::sub::{ go };` from the root — the own pkg name names
     // the root module, then `sub` walks
-    let mut app = rut_driver::Mounted::source(
+    let mut app = source_pkg(
         "app",
         r#"use app::sub::{ go };
 
@@ -236,7 +281,7 @@ entry fn main() -> i64 { return go(); }
         "sub".to_string(),
         mod_source("sub", Vis::Self_, "pub fn go() -> i64 { return 7; }\n"),
     );
-    let g = graph_of(vec![app], "app");
+    let g = graph_of(vec![app.freeze()], "app");
     run_main(g, 7);
 }
 
@@ -252,7 +297,7 @@ fn a_flat_packages_own_name_is_refused() {
     // carries no span of its own, which is why this pin asserts the
     // message alone. The graph compiler's own-use door is a separate
     // site with the use's span.
-    let flat = rut_driver::Mounted::source(
+    let flat = source_pkg(
         "flat",
         r#"use flat::{ x };
 
@@ -261,7 +306,7 @@ pub fn x() -> i32 { return 1; }
 entry fn main() -> i32 { return x(); }
 "#,
     );
-    let g = graph_of(vec![flat], "flat");
+    let g = graph_of(vec![flat.freeze()], "flat");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert_eq!(
         g.diags[0].msg,
@@ -276,7 +321,7 @@ fn a_private_leaf_is_not_importable() {
     // import is no visibility bypass: a bare (private) member of imp
     // is refused at the use line — the text names the importing file
     // and the declaring file (the physical name the loader recorded)
-    let mut app = rut_driver::Mounted::source(
+    let mut app = source_pkg(
         "app",
         "use imp::{ Task };\n\
          mod imp;\n\
@@ -293,7 +338,7 @@ fn a_private_leaf_is_not_importable() {
     let src = "use imp::{ Task };\n\
                mod imp;\n\
                entry fn main() -> i32 { return 0; }\n";
-    let g = graph_of(vec![app], "app");
+    let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     let d = &g.diags[0];
     assert_eq!(
@@ -312,7 +357,7 @@ fn a_private_leaf_is_not_importable() {
 fn a_private_leaf_spells_the_single_file_mount() {
     // the physical-name law: `imp` mounted as `imp.rut` (not the
     // directory-form guess) — the declaring file is spelled `imp.rut`
-    let mut app = rut_driver::Mounted::source(
+    let mut app = source_pkg(
         "app",
         "use imp::{ Task };\n\
          mod imp;\n\
@@ -327,7 +372,7 @@ fn a_private_leaf_spells_the_single_file_mount() {
             "imp.rut",
         ),
     );
-    let g = graph_of(vec![app], "app");
+    let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert_eq!(
         g.diags[0].msg,
@@ -339,7 +384,7 @@ fn a_private_leaf_spells_the_single_file_mount() {
 fn a_missing_leaf_is_the_unknown_import() {
     // a name the walked module never declared reads the walked module
     // the way the use spelled it
-    let mut app = rut_driver::Mounted::source(
+    let mut app = source_pkg(
         "app",
         "use imp::{ Ghost };\n\
          mod imp;\n\
@@ -349,7 +394,7 @@ fn a_missing_leaf_is_the_unknown_import() {
         "imp".to_string(),
         mod_source("imp", Vis::Self_, "pub fn ignored() -> i64 { return 0; }\n"),
     );
-    let g = graph_of(vec![app], "app");
+    let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert_eq!(g.diags[0].msg, "`imp` has no `Ghost` — unknown import");
 }
@@ -359,7 +404,7 @@ fn a_missing_leaf_hint_names_the_module_it_lives_in() {
     // the name exists in the package but in a DIFFERENT module — the
     // hint names it (`TodoList` lives in `imp::grid`, the use spelled
     // `imp::{TodoList}`)
-    let mut app = rut_driver::Mounted::source(
+    let mut app = source_pkg(
         "app",
         "use imp::{ TodoList };\n\
          mod imp;\n\
@@ -377,7 +422,7 @@ fn a_missing_leaf_hint_names_the_module_it_lives_in() {
         "imp/grid".to_string(),
         mod_source("imp/grid", Vis::Self_, "pub class TodoList { n: i64; }\n"),
     );
-    let g = graph_of(vec![app], "app");
+    let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert_eq!(
         g.diags[0].msg,
@@ -391,7 +436,7 @@ fn a_bare_call_to_a_sibling_modules_name_names_the_module() {
     // suite (its only pin there): `use helpers::deep::{ triple }`
     // binds deep's leaf alone; helpers' own root fn `twice` stays
     // module-resident, and the miss names where it lives
-    let mut app = rut_driver::Mounted::source(
+    let mut app = source_pkg(
         "app",
         "use helpers::deep::{ triple };\n\
          mod helpers;\n\
@@ -413,7 +458,7 @@ fn a_bare_call_to_a_sibling_modules_name_names_the_module() {
             "pub fn triple(x: i32) -> i32 { return x * 3; }\n",
         ),
     );
-    let g = graph_of(vec![app], "app");
+    let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
         g.diags[0]
@@ -427,7 +472,7 @@ fn a_bare_call_to_a_sibling_modules_name_names_the_module() {
 #[test]
 fn a_deep_walk_miss_reads_the_walked_module() {
     // `use imp::grid::{ Tool };` — the walked module spells `::`-joined
-    let mut app = rut_driver::Mounted::source(
+    let mut app = source_pkg(
         "app",
         "use imp::grid::{ Tool };\n\
          mod imp;\n\
@@ -449,7 +494,7 @@ fn a_deep_walk_miss_reads_the_walked_module() {
             "pub fn ignored() -> i64 { return 0; }\n",
         ),
     );
-    let g = graph_of(vec![app], "app");
+    let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert_eq!(g.diags[0].msg, "`imp::grid` has no `Tool` — unknown import");
 }
@@ -457,7 +502,7 @@ fn a_deep_walk_miss_reads_the_walked_module() {
 #[test]
 fn a_pub_pkg_leaf_imports_within_the_package() {
     // `pub(pkg)` crosses inside the package — the import included
-    let mut app = rut_driver::Mounted::source(
+    let mut app = source_pkg(
         "app",
         r#"use imp::{ Counter };
 
@@ -487,7 +532,7 @@ impl Counter {
 "#,
         ),
     );
-    let g = graph_of(vec![app], "app");
+    let g = graph_of(vec![app.freeze()], "app");
     run_main(g, 41);
 }
 
@@ -496,7 +541,7 @@ fn a_head_naming_both_dep_and_mod_edge_is_ambiguous() {
     // mounts and mod edges are different namespaces: a head that
     // answers as BOTH the declared dep and the own module is the loud
     // ambiguity naming both — never a silent pick
-    let mut app = rut_driver::Mounted::source(
+    let mut app = source_pkg(
         "app",
         "use util::{ half };\n\
          mod util;\n\
@@ -511,8 +556,8 @@ fn a_head_naming_both_dep_and_mod_edge_is_ambiguous() {
             "pub fn ignored() -> i64 { return 0; }\n",
         ),
     );
-    let dep = rut_driver::Mounted::source("util", "pub fn half(x: i32) -> i32 { return x / 2; }\n");
-    let g = graph_of(vec![dep, app], "app");
+    let dep = source_pkg("util", "pub fn half(x: i32) -> i32 { return x / 2; }\n");
+    let g = graph_of(vec![dep.freeze(), app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
         g.diags[0]
@@ -538,7 +583,7 @@ fn bindings_do_not_leak_across_files() {
     // the per-file law: the root's `use imp::{ helper }` binds in the
     // ROOT only — a sibling module needs its own `use`, and the miss
     // says where the name is bound and what it was imported from
-    let mut app = rut_driver::Mounted::source(
+    let mut app = source_pkg(
         "app",
         r#"use imp::{ helper };
 
@@ -560,7 +605,7 @@ entry fn main() -> i64 { return sub::go(); }
             "pub fn go() -> i64 { return helper(); }\n",
         ),
     );
-    let g = graph_of(vec![app], "app");
+    let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
         g.diags[0].msg.contains(
@@ -575,7 +620,7 @@ entry fn main() -> i64 { return sub::go(); }
 fn a_child_module_binds_with_its_own_use() {
     // the per-file law's fix: the child spells its own import and the
     // name binds there
-    let mut app = rut_driver::Mounted::source(
+    let mut app = source_pkg(
         "app",
         r#"mod imp;
 mod sub;
@@ -598,7 +643,7 @@ pub fn go() -> i64 { return helper() + 1; }
 "#,
         ),
     );
-    let g = graph_of(vec![app], "app");
+    let g = graph_of(vec![app.freeze()], "app");
     run_main(g, 5);
 }
 
@@ -606,7 +651,7 @@ pub fn go() -> i64 { return helper() + 1; }
 fn a_module_name_is_not_an_import() {
     // modules are namespaces, never values: the leaf gate refuses a
     // module name with the walk fix
-    let mut app = rut_driver::Mounted::source(
+    let mut app = source_pkg(
         "app",
         "use imp::{ grid };\n\
          mod imp;\n\
@@ -628,7 +673,7 @@ fn a_module_name_is_not_an_import() {
             "pub fn ignored() -> i64 { return 0; }\n",
         ),
     );
-    let g = graph_of(vec![app], "app");
+    let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert_eq!(
         g.diags[0].msg,
@@ -640,7 +685,7 @@ fn a_module_name_is_not_an_import() {
 fn a_true_miss_keeps_todays_text() {
     // a head that is neither a declared dep nor an own lane keeps the
     // resolver's bare NoModule text
-    let mut app = rut_driver::Mounted::source(
+    let mut app = source_pkg(
         "app",
         "use nope::{ x };\n\
          entry fn main() -> i32 { return 0; }\n",
@@ -649,7 +694,7 @@ fn a_true_miss_keeps_todays_text() {
         "imp".to_string(),
         mod_source("imp", Vis::Self_, "pub fn ignored() -> i64 { return 0; }\n"),
     );
-    let g = graph_of(vec![app], "app");
+    let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
         g.diags[0]
@@ -665,7 +710,7 @@ fn the_own_lanes_bare_names_resolve_everywhere() {
     // the ladder: an own-imported enum (member path + when pattern),
     // module let, fn (call + value), and struct all resolve through
     // the target module
-    let mut app = rut_driver::Mounted::source(
+    let mut app = source_pkg(
         "app",
         r#"use imp::{ Color, MAX, bump, Boxed };
 
@@ -698,7 +743,7 @@ pub struct Boxed { v: i64; }
 "#,
         ),
     );
-    let g = graph_of(vec![app], "app");
+    let g = graph_of(vec![app.freeze()], "app");
     run_main(g, 13); // bump(10) = 11, Green = 2
 }
 
@@ -712,25 +757,23 @@ fn a_host_dep_keeps_the_d_rut_spelling() {
         "net".to_string(),
         mod_source("net", Vis::Pub, "pub host fn connect(url: str) -> i64;\n"),
     );
-    let mut host = rut_driver::lower_decl_module(root, &children, "myhost.d.rut")
+    let host = rut_driver::Pkg::host_surface("myhost", root, "myhost.d.rut", children)
         .expect("lowers")
-        .named("myhost");
-    // the mount carries the root file the manifest spells — the
-    // structural entry the walk's producers stamp
-    host.entry.type_path = Some("./myhost.d.rut".to_string());
-    let app = rut_driver::Mounted::source(
+        .build();
+    let app = source_pkg(
         "app",
         "use myhost::nope::{ x };\n\
          entry fn main() -> i32 { return 0; }\n",
     )
-    .manifest(rut_driver::Manifest::lib("app", &["myhost"]));
+    .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
+    .freeze();
     let g = graph_of(vec![host, app], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
         g.diags[0]
             .msg
-            .contains("`nope` is not a module of `myhost` — no `mod nope;` under myhost.d.rut"),
-        "got: {}",
+            .contains("`nope` is not a module of `myhost` — no `mod nope;` under mod.d.rut"),
+        "the miss names the Decl flavor's file — the file that exists: {}",
         g.diags[0].msg
     );
 }
@@ -754,7 +797,7 @@ enum Dim { Low }
 pub mod deep;
 "#;
     let deep_src = "pub fn twice(x: i32) -> i32 { return x * 2; }\n";
-    let mut app = rut_driver::Mounted::source(
+    let mut app = source_pkg(
         "app",
         r#"mod m;
 
@@ -773,14 +816,14 @@ entry fn main() -> i64 {
         "m/deep".to_string(),
         mod_source("m/deep", Vis::Self_, deep_src),
     );
-    let g = graph_of(vec![app], "app");
+    let g = graph_of(vec![app.freeze()], "app");
     run_main(g, 15); // f(1)=2, f(2)=3, twice(5)=10
 
     // the controls, over the same module source: the private fn, the
     // module let, the enum, the enum-member segment, and the type are
     // refused with today's messages — each qualified spelling is the
     // law's `m::name`, matching the call lane
-    let mut app = rut_driver::Mounted::source(
+    let mut app = source_pkg(
         "app",
         r#"mod m;
 
@@ -800,7 +843,7 @@ entry fn main() -> i64 {
         "m/deep".to_string(),
         mod_source("m/deep", Vis::Self_, deep_src),
     );
-    let g = graph_of(vec![app], "app");
+    let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(
         msgs(&g),
         vec![

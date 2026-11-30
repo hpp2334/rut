@@ -66,10 +66,7 @@ fn prime_cache() {
             .unwrap_or_else(|e| panic!("the committed artifact is the depot — {artifact}: {e}"));
         let tree = match rut_native::cache_ext(url) {
             ".zip" => rut_driver::bundle::read_srczip(&bytes).expect("unzip the source zip"),
-            _ => rut_driver::bundle::Bundle::parse(&bytes)
-                .expect("parse the bundle")
-                .entries()
-                .to_vec(),
+            _ => rut_driver::bundle::parse_bundle(&bytes).expect("parse the bundle"),
         };
         use rut_driver::Depot as _;
         depot

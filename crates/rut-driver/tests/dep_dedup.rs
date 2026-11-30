@@ -29,9 +29,9 @@ use common::{empty, pack_bin, pack_bin_primed};
 #[allow(dead_code)] // not every suite in this file needs both lanes
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .build()
             .compile(),
     )
 }
@@ -41,15 +41,24 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
 #[allow(dead_code)]
 fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
+        rut_driver::Session::builder()
             // the root DECLARES its calc use (the structural form; the
             // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
+            .bundle(
+                rut_driver::Bundle::builder()
+                    .pkg(
+                        rut_driver::Pkg::builder(spec, src, Mode::Impl)
+                            .manifest(rut_driver::Manifest::lib(spec, &["calc_host"]))
+                            .build(),
+                    )
+                    .pkg(
+                        rut_native::tree_pkg("calc_host")
+                            .expect("the toolchain tree's rut/calc_host"),
+                    )
+                    .build(),
             )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
             .entrypoint(spec)
+            .build()
             .compile(),
     )
 }
@@ -87,7 +96,7 @@ fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::GraphOutpu
     )
 }
 
-fn load(rel: &str) -> Result<rut_driver::Walk, String> {
+fn load(rel: &str) -> Result<rut_driver::Bundle, String> {
     common::load(Path::new(&format!("{SIBS}/{rel}")), &empty()).map_err(|e| e.to_string())
 }
 
@@ -138,11 +147,11 @@ fn write_consumer(root: &Path, name: &str, url: &str, bytes: &[u8], fndecl: &str
     common::write_lock(&dir, &lock);
 }
 
-fn identity_pkgs<'a>(loaded: &'a rut_driver::Walk, name: &str) -> Vec<&'a rut_driver::Mounted> {
+fn identity_pkgs<'a>(loaded: &'a rut_driver::Bundle, name: &str) -> Vec<&'a rut_driver::Pkg> {
     loaded
-        .pkgs
+        .pkgs()
         .iter()
-        .filter(|p| rut_driver::bundle::parse_identity(&p.spec).map(|(n, _)| n) == Some(name))
+        .filter(|p| rut_driver::bundle::parse_identity(p.name()).map(|(n, _)| n) == Some(name))
         .collect()
 }
 
@@ -210,17 +219,21 @@ fn same_name_two_identities_one_program() {
         2,
         "two identities of one name: {:?}",
         loaded
-            .pkgs
+            .pkgs()
             .iter()
-            .map(|p| p.spec.clone())
+            .map(|p| p.name().to_string())
             .collect::<Vec<_>>()
     );
     // and the program runs over BOTH (v1 answers 7, v2 answers 9)
-    let g = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+    let mut program = rut_driver::Bundle::builder();
+    for p in loaded.pkgs().iter().cloned() {
+        program = program.pkg(p);
+    }
+    let root = loaded.root().to_string();
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(&root)
+        .build()
         .compile()
         .expect("compile the diamond");
     assert!(
@@ -312,22 +325,30 @@ fn same_identity_via_two_routes_mounts_once() {
     common::write_lock(&app, &map);
     let loaded =
         common::load(&app, &common::Table::from(map).depot()).expect("the shared-dep world loads");
+    eprintln!(
+        "SPECS: {:?}",
+        loaded.pkgs().iter().map(|p| p.name()).collect::<Vec<_>>()
+    );
     let utils = identity_pkgs(&loaded, "util");
     assert_eq!(
         utils.len(),
         1,
         "one identity mounts once: {:?}",
         loaded
-            .pkgs
+            .pkgs()
             .iter()
-            .map(|p| p.spec.clone())
+            .map(|p| p.name().to_string())
             .collect::<Vec<_>>()
     );
-    let g = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+    let mut program = rut_driver::Bundle::builder();
+    for p in loaded.pkgs().iter().cloned() {
+        program = program.pkg(p);
+    }
+    let root = loaded.root().to_string();
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(&root)
+        .build()
         .compile()
         .expect("compile");
     assert!(
@@ -360,12 +381,16 @@ fn same_identity_via_two_routes_mounts_once() {
 }
 
 /// Compile, flatten, verify, and run `main` — the i64 result.
-fn run_main(loaded: rut_driver::Walk) -> i64 {
-    let g = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+fn run_main(loaded: rut_driver::Bundle) -> i64 {
+    let mut program = rut_driver::Bundle::builder();
+    for p in loaded.pkgs().iter().cloned() {
+        program = program.pkg(p);
+    }
+    let root = loaded.root().to_string();
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(&root)
+        .build()
         .compile()
         .expect("compile the walk");
     assert!(
@@ -403,7 +428,7 @@ fn t10_sibling_imports_of_a_shared_inline_pkg_compile() {
     // `appkit` workaround retires as a NECESSITY (it stays legal; the
     // example is another lane's property and is not touched).
     let loaded = load("cons_sibs").expect("mount");
-    assert_eq!(loaded.root, "cons_sibs");
+    assert_eq!(loaded.root(), "cons_sibs");
     assert_eq!(
         run_main(loaded),
         16,
@@ -414,32 +439,45 @@ fn t10_sibling_imports_of_a_shared_inline_pkg_compile() {
 #[test]
 fn walked_pkgs_carry_their_manifest_and_first_mount_edge() {
     // the structural-manifest law: every walked pkg rides its OWN
-    // parsed manifest (dep rows included), and `mounted_by` records the
-    // FIRST-mount edge — the parent spec whose dep row pulled it (the
-    // walk root itself has none). sib_a walks before sib_b, so the
-    // shared `pouch` records sib_a's edge even though sib_b declares
-    // it too.
+    // parsed manifest (dep rows included), and the FIRST-mount law —
+    // the parent whose dep row pulled a pkg wins — reads through the
+    // parents' manifest rows (the edge record itself is the walk's
+    // internal bookkeeping): sib_a walks before sib_b, so the shared
+    // `pouch` mounts ONCE under sib_a's pull even though sib_b
+    // declares it too.
     let loaded = load("cons_sibs").expect("mount");
-    let by_spec: BTreeMap<_, _> = loaded.pkgs.iter().map(|p| (p.spec.as_str(), p)).collect();
+    let by_spec: BTreeMap<_, _> = loaded
+        .pkgs()
+        .iter()
+        .map(|p| (rut_driver::bundle::mount_name(p.name()), p))
+        .collect();
     let root = by_spec["cons_sibs"];
-    assert!(root.mounted_by.is_none(), "the walk root has no parent");
-    assert_eq!(root.manifest.name.as_deref(), Some("cons_sibs"));
+    assert_eq!(root.manifest().name.as_deref(), Some("cons_sibs"));
     assert!(
-        root.manifest.deps.contains_key("sib_a"),
+        root.manifest().deps.contains_key("sib_a"),
         "the root's own dep rows ride"
     );
     let sib_a = by_spec["sib_a"];
-    assert_eq!(sib_a.mounted_by.as_deref(), Some("cons_sibs"));
-    assert_eq!(sib_a.manifest.name.as_deref(), Some("sib_a"));
-    assert!(sib_a.manifest.deps.contains_key("pouch"));
+    assert_eq!(sib_a.manifest().name.as_deref(), Some("sib_a"));
+    assert!(sib_a.manifest().deps.contains_key("pouch"));
+    // the sibling declaring the same dep rides its own row too — and
+    // the first mount wins: exactly ONE pouch pkg mounts
+    let sib_b = by_spec["sib_b"];
+    assert!(sib_b.manifest().deps.contains_key("pouch"));
     let pouch = by_spec["pouch"];
     assert_eq!(
-        pouch.mounted_by.as_deref(),
-        Some("sib_a"),
-        "first mount wins — sib_a's edge, not sib_b's"
+        loaded
+            .pkgs()
+            .iter()
+            .map(|p| rut_driver::bundle::mount_name(p.name()))
+            .filter(|n| *n == "pouch")
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        1,
+        "first mount wins — the shared dep mounts under ONE identity"
     );
     assert!(
-        pouch.manifest.deps.contains_key("base"),
+        pouch.manifest().deps.contains_key("base"),
         "pouch's own dep rows ride"
     );
 }
@@ -526,17 +564,26 @@ entry fn main() -> i64 {
     // export alone no longer forces it (owner-anchored instantiation)
     // each hand pkg declares the head it names (the nameability law —
     // the declarations bound uses, never the reverse)
-    let chain = rut_driver::RutRun::new()
-        .mount(rut_driver::Mounted::source("cell", cell_src))
-        .mount(
-            rut_driver::Mounted::source("wrap", wrap_src)
-                .manifest(rut_driver::Manifest::lib("wrap", &["cell"])),
+    let program = rut_driver::Bundle::builder()
+        .pkg(rut_driver::Pkg::builder("cell", cell_src, Mode::Impl).build())
+        .pkg(
+            rut_driver::Pkg::builder("wrap", wrap_src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("wrap", &["cell"]))
+                .build(),
         )
-        .mount(
-            rut_driver::Mounted::source("app", app_src)
-                .manifest(rut_driver::Manifest::lib("app", &["wrap"])),
-        );
-    let g = graph_of(chain.entrypoint("app").compile());
+        .pkg(
+            rut_driver::Pkg::builder("app", app_src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("app", &["wrap"]))
+                .build(),
+        )
+        .build();
+    let g = graph_of(
+        rut_driver::Session::builder()
+            .bundle(program)
+            .entrypoint("app")
+            .build()
+            .compile(),
+    );
     assert!(g.diags.is_empty(), "{:?}", g.diags);
     let chain = g.program.expect("linked program");
 
@@ -659,22 +706,30 @@ entry fn main() -> i64 {
     // export alone no longer forces it (owner-anchored instantiation)
     // each hand pkg declares the heads it names (the nameability law)
     let g = graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source("cell", cell_src))
-            .mount(
-                rut_driver::Mounted::source("wrap", wrap_src)
-                    .manifest(rut_driver::Manifest::lib("wrap", &["cell"])),
-            )
-            .mount(rut_driver::Mounted::source("boxx", box_src))
-            .mount(
-                rut_driver::Mounted::source("held", held_src)
-                    .manifest(rut_driver::Manifest::lib("held", &["boxx"])),
-            )
-            .mount(
-                rut_driver::Mounted::source("app", app_src)
-                    .manifest(rut_driver::Manifest::lib("app", &["wrap", "held"])),
+        rut_driver::Session::builder()
+            .bundle(
+                rut_driver::Bundle::builder()
+                    .pkg(rut_driver::Pkg::builder("cell", cell_src, Mode::Impl).build())
+                    .pkg(
+                        rut_driver::Pkg::builder("wrap", wrap_src, Mode::Impl)
+                            .manifest(rut_driver::Manifest::lib("wrap", &["cell"]))
+                            .build(),
+                    )
+                    .pkg(rut_driver::Pkg::builder("boxx", box_src, Mode::Impl).build())
+                    .pkg(
+                        rut_driver::Pkg::builder("held", held_src, Mode::Impl)
+                            .manifest(rut_driver::Manifest::lib("held", &["boxx"]))
+                            .build(),
+                    )
+                    .pkg(
+                        rut_driver::Pkg::builder("app", app_src, Mode::Impl)
+                            .manifest(rut_driver::Manifest::lib("app", &["wrap", "held"]))
+                            .build(),
+                    )
+                    .build(),
             )
             .entrypoint("app")
+            .build()
             .compile(),
     );
     assert!(

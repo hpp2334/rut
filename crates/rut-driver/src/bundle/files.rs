@@ -18,8 +18,8 @@ pub const MANIFEST_NAME: &str = "rut.jsonc";
 pub const ROOT_MODULE: &str = "src/mod.rut";
 
 /// The host pkg's default root surface file — the lib root d-flavored
-/// ([`crate::decl::DECL_CHILD_FILE`] remains the child file name and
-/// the archive's canonical root name).
+/// (`mod.d.rut` remains the child file name and the archive's
+/// canonical root name).
 pub const DECL_ROOT_MODULE: &str = "src/mod.d.rut";
 
 /// A spelled surface's manifest-relative path under the package's

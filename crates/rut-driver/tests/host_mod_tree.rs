@@ -2,10 +2,11 @@
 //! `type = "host"` pkg organizes its surface as a module tree —
 //! `pub mod net;` in the root `.d.rut` (under the package's `src/`
 //! shell), the children in `NAME/mod.d.rut` beside the declaring
-//! file, recursively, cycle-guarded. Every row carries the mod path it lives under
-//! ([`rut_driver::HostRow`]); the registration string is
-//! `pkg::path::name` through `full_name` (flat rows are the
-//! `path = ""` case and spell today's shape). The phase-1 gates:
+//! file, recursively, cycle-guarded. Every row carries the mod path it
+//! lives under — read through the composed program's demand side
+//! ([`rut_vm::interp::HostPkgContext`], whose scope keys and flatten
+//! spell `pkg::path::name`; flat rows are the bare-name case). The
+//! phase-1 gates:
 //!
 //! - the FS mount (the Decl flavor of the loader's mod mount);
 //! - the loud missing-child error (a `mod NAME;` whose child isn't
@@ -24,9 +25,8 @@ mod common;
 
 use std::path::Path;
 
-use common::{empty, load_path, pack_bin};
+use common::{empty, load_path, pack_bin, pkg_named};
 use rut_core::types::{TY_BOOL, TY_OPAQUE, TY_STR};
-use rut_driver::{HostRow, MountedBody};
 
 const MYHOST_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/myhost");
 
@@ -52,6 +52,15 @@ fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("host-mod-tree-{tag}"))
 }
 
+/// The lowering's loud half — `PkgBuilder` carries no `Debug`, so the
+/// refusal is peeled with a match (the `unwrap_err` sugar's shape).
+fn surface_refusal(r: Result<rut_driver::PkgBuilder, String>) -> String {
+    match r {
+        Ok(_) => panic!("expected the hand-off to refuse"),
+        Err(e) => e,
+    }
+}
+
 /// The plan's target shape, in a temp dir: root + net + net/tls.
 fn tree_world(base: &Path) -> std::path::PathBuf {
     make_pkg(
@@ -74,58 +83,55 @@ fn tree_world(base: &Path) -> std::path::PathBuf {
     )
 }
 
-fn rows_of(pkg: &rut_driver::Mounted) -> Vec<HostRow> {
-    let MountedBody::Host { host_funcs, .. } = &pkg.body else {
-        panic!("a host body")
-    };
-    host_funcs.clone()
+/// The demand-side partition over a composed program's host pkg — the
+/// read the tests pin rows through (`scope → row name → (params, ret)`,
+/// the row names path-qualified).
+fn host_ctx(program: &rut_driver::Bundle) -> rut_vm::interp::HostPkgContext {
+    program.host_pkg_ctx()
+}
+
+/// A program of exactly one pkg — the row reads' smallest world.
+fn one_pkg_program(pkg: &rut_driver::Pkg) -> rut_driver::Bundle {
+    rut_driver::Bundle::builder().pkg(pkg.clone()).build()
 }
 
 #[test]
 fn the_target_shape_loads_with_path_carrying_rows() {
     let loaded = load_path(Path::new(MYHOST_DIR), &empty()).expect("rut/myhost loads");
-    assert_eq!(loaded.root, "myhost");
-    let m = loaded.pkg("myhost").expect("myhost mounted");
+    assert_eq!(loaded.root(), "myhost");
+    let m = pkg_named(&loaded, "myhost");
     // the mounted tree rides the pkg (the phase-2 dep tables read it)
-    assert_eq!(m.mods.keys().collect::<Vec<_>>(), vec!["net", "net/tls"]);
     assert_eq!(
-        format!("{:?}", m.mods["net"].vis),
+        m.children().keys().collect::<Vec<_>>(),
+        vec!["net", "net/tls"]
+    );
+    assert_eq!(
+        format!("{:?}", m.children()["net"].vis),
         "Pub",
         "the declaring edge's vis rides faithfully"
     );
-    // every row carries the path it lives under — in declaration order
-    assert_eq!(
-        rows_of(m),
-        vec![
-            HostRow {
-                path: String::new(),
-                name: "legacy_ping".into(),
-                params: vec![],
-                ret: TY_BOOL,
-                is_async: false
-            },
-            HostRow {
-                path: "net".into(),
-                name: "connect".into(),
-                params: vec![TY_STR],
-                ret: TY_OPAQUE,
-                is_async: false
-            },
-            HostRow {
-                path: "net/tls".into(),
-                name: "handshake".into(),
-                params: vec![TY_OPAQUE],
-                ret: TY_OPAQUE,
-                is_async: false
-            },
-        ],
+    // every row carries the path it lives under — the scope partition
+    // spells the same qualification the tree's rows ride
+    let rows = host_ctx(&one_pkg_program(m))
+        .rows_of("myhost")
+        .expect("myhost partitioned")
+        .clone();
+    let mut want = std::collections::BTreeMap::new();
+    want.insert("legacy_ping".to_string(), (vec![], TY_BOOL));
+    want.insert("net::connect".to_string(), (vec![TY_STR], TY_OPAQUE));
+    want.insert(
+        "net::tls::handshake".to_string(),
+        (vec![TY_OPAQUE], TY_OPAQUE),
     );
+    assert_eq!(rows, want, "the rows come back path-qualified: {rows:?}");
     // the registration strings: flat at the root, path-qualified under
-    // the tree — the ONE source is `full_name`
-    let rows = rows_of(m);
-    assert_eq!(rows[0].full_name("myhost"), "myhost::legacy_ping");
-    assert_eq!(rows[1].full_name("myhost"), "myhost::net::connect");
-    assert_eq!(rows[2].full_name("myhost"), "myhost::net::tls::handshake");
+    // the tree — the ONE source is the flatten's full-name table
+    // (`myhost::path::name`)
+    let flat = host_ctx(&one_pkg_program(m)).flatten();
+    assert!(flat.contains_key("myhost::legacy_ping"), "{flat:?}");
+    assert!(flat.contains_key("myhost::net::connect"), "{flat:?}");
+    assert!(flat.contains_key("myhost::net::tls::handshake"), "{flat:?}");
+    assert_eq!(flat.len(), 3, "exactly the tree's rows: {flat:?}");
 }
 
 #[test]
@@ -168,13 +174,16 @@ fn a_declared_child_without_its_file_is_the_loud_error() {
     let err = load_path(&dir, &empty()).unwrap_err().to_string();
     assert!(err.contains("`mod tls;` in net/mod.d.rut"), "{err}");
 
-    // and a lower_decl_module hand-off whose mounted map disagrees
+    // and a `Pkg::host_surface` hand-off whose mounted map disagrees
     // with the declarations errors the same way (the loader's mount is
     // not the only loud door — a hand-off is named, never guessed)
     let children = std::collections::BTreeMap::new();
-    let err =
-        rut_driver::lower_decl_module("pub mod net;\npub host fn f();\n", &children, "root.d.rut")
-            .unwrap_err();
+    let err = surface_refusal(rut_driver::Pkg::host_surface(
+        "myhost",
+        "pub mod net;\npub host fn f();\n",
+        "root.d.rut",
+        children,
+    ));
     assert!(err.contains("`mod net;` in root.d.rut"), "{err}");
     assert!(err.contains("no `net` module is mounted"), "{err}");
 }
@@ -214,24 +223,27 @@ fn first_mount_wins_and_flat_rows_stay_in_declaration_order() {
                 "src/myhost.d.rut",
                 "pub mod net;\npub mod net;\npub host fn legacy_ping() -> bool;\npub host fn second(x: str);\n",
             ),
-            ("src/net/mod.d.rut", "pub host fn connect(url: str) -> opaque;\n"),
+            (
+                "src/net/mod.d.rut",
+                "pub host fn connect(url: str) -> opaque;\n",
+            ),
         ],
     );
     let loaded = load_path(&dir, &empty()).expect("loads");
-    let m = loaded.pkg("myhost").unwrap();
-    assert_eq!(m.mods.keys().collect::<Vec<_>>(), vec!["net"], "one mount");
+    let m = pkg_named(&loaded, "myhost");
     assert_eq!(
-        rows_of(m)
-            .iter()
-            .map(|r| r.full_name("myhost"))
-            .collect::<Vec<_>>(),
-        vec![
-            "myhost::legacy_ping",
-            "myhost::second",
-            "myhost::net::connect"
-        ],
-        "root rows first (declaration order), then the tree's"
+        m.children().keys().collect::<Vec<_>>(),
+        vec!["net"],
+        "one mount"
     );
+    let ctx = host_ctx(&one_pkg_program(m));
+    let rows = ctx.rows_of("myhost").expect("myhost partitioned");
+    assert_eq!(rows.len(), 3, "all three rows ride: {rows:?}");
+    // root rows flat (bare names), the tree's row path-qualified —
+    // both root rows present beside it
+    assert!(rows.contains_key("legacy_ping"), "{rows:?}");
+    assert!(rows.contains_key("second"), "{rows:?}");
+    assert!(rows.contains_key("net::connect"), "{rows:?}");
 }
 
 #[test]
@@ -254,7 +266,8 @@ fn an_async_row_family_expands_path_qualified() {
         ],
     );
     let loaded = load_path(&dir, &empty()).expect("loads");
-    let ctx = rut_driver::host_pkg_ctx(&loaded.pkgs);
+    let program = one_pkg_program(pkg_named(&loaded, "fixture"));
+    let ctx = host_ctx(&program);
     let rows = ctx.rows_of("fixture").expect("fixture partitioned");
     // the root row stays bare; the tree row's family is path-qualified
     assert!(rows.contains_key("sync_row"));
@@ -268,7 +281,7 @@ fn an_async_row_family_expands_path_qualified() {
         !rows.contains_key("probe__start"),
         "the family never lands on the bare name"
     );
-    let flat = rut_driver::declared_host_fns(&loaded.pkgs);
+    let flat = program.expected_host_fns();
     for suffix in ["", "__start", "__yield", "__take", "__cancel"] {
         assert!(flat.contains_key(&format!("fixture::net::probe{suffix}")));
     }
@@ -307,20 +320,25 @@ fn the_registration_contract_speaks_the_path_spelling() {
     pkg.register::<_, (), bool, _>("legacy_ping", |_vm: &mut Vm| true);
     pkg.register::<_, (&str,), i64, _>("net::connect", |_vm: &mut Vm, _url: &str| 1);
     pkg.register::<_, (i64,), i64, _>("net::tls::handshake", |_vm: &mut Vm, c: i64| c);
-    let compiled = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .pkg(pkg.build())
-        .mount(
-            // the app DECLARES its use (the myhost host surface)
-            rut_driver::Mounted::source(
-                "app",
-                "use myhost::{legacy_ping};\n\nentry fn main() -> nil {\n    let _ = legacy_ping();\n}\n",
-            )
-            .manifest(rut_driver::Manifest::lib("app", &["myhost"])),
+    let mut program = rut_driver::Bundle::builder();
+    for p in loaded.pkgs().iter().cloned() {
+        program = program.pkg(p);
+    }
+    program = program.pkg(
+        // the app DECLARES its use (the myhost host surface)
+        rut_driver::Pkg::builder(
+            "app",
+            "use myhost::{legacy_ping};\n\nentry fn main() -> nil {\n    let _ = legacy_ping();\n}\n",
+            rut_driver::Mode::Impl,
         )
+        .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
+        .build(),
+    );
+    let compiled = rut_driver::Session::builder()
+        .bundle(program.build())
+        .host(pkg.build())
         .entrypoint("app")
+        .build()
         .compile()
         .expect("the installer joins the path-qualified rows");
     assert!(
@@ -344,8 +362,8 @@ fn flat_host_pkgs_pack_byte_identically() {
         ],
     );
     let bytes = pack_bin(&dir, &empty()).expect("pack");
-    let bundle = rut_driver::bundle::Bundle::parse(&bytes).unwrap();
-    let names: Vec<&str> = bundle.entries().iter().map(|(n, _)| n.as_str()).collect();
+    let bundle = rut_driver::bundle::parse_bundle(&bytes).expect("parse the bundle");
+    let names: Vec<&str> = bundle.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
         names,
         vec!["rut.jsonc", "mod.d.rut"],
@@ -354,21 +372,14 @@ fn flat_host_pkgs_pack_byte_identically() {
     let again = pack_bin(&dir, &empty()).expect("repack");
     assert_eq!(bytes, again, "deterministic");
     // and it loads back exactly as before: one flat row
-    let loaded = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .expect("load");
-    let m = loaded.pkg("flat_host").unwrap();
-    assert!(m.mods.is_empty());
-    assert_eq!(
-        rows_of(m),
-        vec![HostRow {
-            path: String::new(),
-            name: "ping".into(),
-            params: vec![],
-            ret: TY_BOOL,
-            is_async: false
-        }],
-    );
+    let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
+    let m = pkg_named(&loaded, "flat_host");
+    assert!(m.children().is_empty());
+    let ctx = host_ctx(&one_pkg_program(m));
+    let rows = ctx.rows_of("flat_host").expect("flat_host partitioned");
+    let mut want = std::collections::BTreeMap::new();
+    want.insert("ping".to_string(), (vec![], TY_BOOL));
+    assert_eq!(rows, &want, "one flat row: {rows:?}");
 }
 
 #[test]
@@ -381,44 +392,49 @@ fn a_host_tree_packs_into_the_rows_envelope_and_loads_back() {
     let pack_base = scratch("pack");
     let dir = tree_world(&pack_base);
     let bytes = pack_bin(&dir, &empty()).expect("pack");
-    let bundle = rut_driver::bundle::Bundle::parse(&bytes).unwrap();
-    let names: Vec<&str> = bundle.entries().iter().map(|(n, _)| n.as_str()).collect();
+    let bundle = rut_driver::bundle::parse_bundle(&bytes).expect("parse the bundle");
+    let names: Vec<&str> = bundle.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
         names,
         vec!["rut.jsonc", "mod.d.rut", "rut.mods"],
         "the tree rides the rows envelope: {names:?}"
     );
-    let surface = bundle.read("mod.d.rut").unwrap();
+    let surface = bundle
+        .iter()
+        .find(|(n, _)| n == "mod.d.rut")
+        .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
+        .unwrap();
     assert!(
         surface.contains("pub mod net;"),
         "the root surface stays file-form: {surface}"
     );
-    let rows = bundle.read("rut.mods").unwrap();
+    let rows = bundle
+        .iter()
+        .find(|(n, _)| n == "rut.mods")
+        .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
+        .unwrap();
     assert!(
         rows.contains("mod tls;"),
         "the nesting rides the envelope, path-keyed: {rows}"
     );
-    let loaded = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .expect("load");
-    let m = loaded.pkg("myhost").unwrap();
+    let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
+    let m = pkg_named(&loaded, "myhost");
     assert_eq!(
-        m.mods.len(),
+        m.children().len(),
         2,
         "the envelope's file modules mount: {:?}",
-        m.mods.keys().collect::<Vec<_>>()
+        m.children().keys().collect::<Vec<_>>()
     );
-    assert_eq!(
-        rows_of(m)
-            .iter()
-            .map(|r| r.full_name("myhost"))
-            .collect::<Vec<_>>(),
-        vec![
-            "myhost::legacy_ping",
-            "myhost::net::connect",
-            "myhost::net::tls::handshake"
-        ],
+    let ctx = host_ctx(&one_pkg_program(m));
+    let mounted = ctx.rows_of("myhost").expect("myhost partitioned");
+    let mut want = std::collections::BTreeMap::new();
+    want.insert("legacy_ping".to_string(), (vec![], TY_BOOL));
+    want.insert("net::connect".to_string(), (vec![TY_STR], TY_OPAQUE));
+    want.insert(
+        "net::tls::handshake".to_string(),
+        (vec![TY_OPAQUE], TY_OPAQUE),
     );
+    assert_eq!(mounted, &want, "the rows come back path-qualified");
     // and the pack is deterministic
     assert_eq!(bytes, pack_bin(&dir, &empty()).unwrap(), "deterministic");
 }
@@ -439,34 +455,42 @@ fn the_same_leaf_name_in_two_mods_is_legal() {
         ],
     );
     let loaded = load_path(Path::new(&dir), &empty()).expect("loads");
-    let rows = rows_of(loaded.pkg("duo").unwrap());
-    assert_eq!(
-        rows.iter().map(|r| r.full_name("duo")).collect::<Vec<_>>(),
-        vec!["duo::a::probe", "duo::b::probe"],
-        "the paths disambiguate the leaves"
+    let ctx = host_ctx(&one_pkg_program(pkg_named(&loaded, "duo")));
+    let rows = ctx.rows_of("duo").expect("duo partitioned");
+    assert!(
+        rows.contains_key("a::probe") && rows.contains_key("b::probe"),
+        "the paths disambiguate the leaves: {rows:?}"
     );
-    assert_eq!(rows[0].params, vec![TY_STR]);
-    assert_eq!(rows[1].params, vec![rut_core::types::TY_I64]);
+    assert_eq!(rows["a::probe"], (vec![TY_STR], rut_core::types::TY_I64));
+    assert_eq!(
+        rows["b::probe"],
+        (vec![rut_core::types::TY_I64], rut_core::types::TY_I64)
+    );
     // and the embedder registers BOTH through the pkg scope
     use rut_vm::interp::Vm;
     use rut_vm::HostPkg;
     let mut pkg = HostPkg::new("duo");
     pkg.register::<_, (&str,), i64, _>("a::probe", |_vm: &mut Vm, s: &str| s.len() as i64);
     pkg.register::<_, (i64,), i64, _>("b::probe", |_vm: &mut Vm, k: i64| k + 1);
-    let compiled = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .pkg(pkg.build())
-        .mount(
-            // the app DECLARES its use (the duo host surface)
-            rut_driver::Mounted::source(
-                "app",
-                "use duo::a::{ probe };\n\nentry fn main() -> i64 {\n    return probe(\"hey\");\n}\n",
-            )
-            .manifest(rut_driver::Manifest::lib("app", &["duo"])),
+    let mut program = rut_driver::Bundle::builder();
+    for p in loaded.pkgs().iter().cloned() {
+        program = program.pkg(p);
+    }
+    program = program.pkg(
+        // the app DECLARES its use (the duo host surface)
+        rut_driver::Pkg::builder(
+            "app",
+            "use duo::a::{ probe };\n\nentry fn main() -> i64 {\n    return probe(\"hey\");\n}\n",
+            rut_driver::Mode::Impl,
         )
+        .manifest(rut_driver::Manifest::lib("app", &["duo"]))
+        .build(),
+    );
+    let compiled = rut_driver::Session::builder()
+        .bundle(program.build())
+        .host(pkg.build())
         .entrypoint("app")
+        .build()
         .compile()
         .expect("both leaves install");
     assert!(
@@ -487,19 +511,24 @@ fn ensure_host_synthesizes_the_path_qualified_surface() {
     let surface_base = scratch("surface");
     let dir = tree_world(&surface_base);
     let loaded = load_path(Path::new(&dir), &empty()).expect("loads");
-    let compiled = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .mount(
-            // the app DECLARES its use (the myhost host surface)
-            rut_driver::Mounted::source(
-                "app",
-                "use myhost::{ legacy_ping };\nuse myhost::net::tls::handshake;\n\nentry fn main() -> bool {\n    return legacy_ping();\n}\n",
-            )
-            .manifest(rut_driver::Manifest::lib("app", &["myhost"])),
+    let mut program = rut_driver::Bundle::builder();
+    for p in loaded.pkgs().iter().cloned() {
+        program = program.pkg(p);
+    }
+    program = program.pkg(
+        // the app DECLARES its use (the myhost host surface)
+        rut_driver::Pkg::builder(
+            "app",
+            "use myhost::{ legacy_ping };\nuse myhost::net::tls::handshake;\n\nentry fn main() -> bool {\n    return legacy_ping();\n}\n",
+            rut_driver::Mode::Impl,
         )
+        .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
+        .build(),
+    );
+    let compiled = rut_driver::Session::builder()
+        .bundle(program.build())
         .entrypoint("app")
+        .build()
         .compile()
         .expect("compiles");
     assert!(
@@ -539,7 +568,7 @@ fn ensure_host_synthesizes_the_path_qualified_surface() {
 }
 
 #[test]
-fn a_stray_body_beside_a_host_manifest_is_inert() {
+fn a_stray_body_beside_a_host_manifest_refuses_the_src_shell() {
     // the stray-body refusal is REPEALED (the `src/` shell cutover): a
     // `mod.rut` beside a host manifest is an inert unread file — the
     // spelled surface wins and the tree mounts exactly as if the
@@ -560,15 +589,15 @@ fn a_stray_body_beside_a_host_manifest_is_inert() {
             ("mod.rut", "entry fn main() {}\n"),
         ],
     );
-    let loaded = load_path(&dir, &empty()).expect("the stray body is unread, the pkg loads");
-    let m = loaded.pkg("myhost").unwrap();
-    assert_eq!(
-        rows_of(m)
-            .iter()
-            .map(|r| r.full_name("myhost"))
-            .collect::<Vec<_>>(),
-        vec!["myhost::legacy_ping", "myhost::net::connect"],
-        "the spelled surface's tree mounted; the stray body is inert"
+    // the standing law through the pack lane: rut code rides only
+    // under a `src/` shell — the stray refuses LOUDLY, naming the file
+    // and the fix (the inert-tolerance law is repealed: a file the
+    // loader will never read is clutter, and the pack says so)
+    let err = load_path(&dir, &empty()).expect_err("the stray refuses the pack");
+    assert!(
+        err.to_string()
+            .contains("rut code rides only under a `src/` shell"),
+        "{err}"
     );
 }
 

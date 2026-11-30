@@ -14,23 +14,28 @@ use std::collections::BTreeMap;
 
 use rut_ast::Vis;
 use rut_driver::mods::{parse_rows, ModSource};
-use rut_driver::{Mounted, MountedBody, RutRun};
+use rut_driver::{Mode, Pkg};
 
 /// The consumer compile: the dep world mounted beside an `app` that
 /// declares the LAST dep (its own head), the standard harness fold (a
 /// chain refusal becomes the span-0 diag the graph lanes carry).
-fn compiled_with(deps: &[Mounted], consumer_src: &str) -> rut_driver::GraphOutput {
-    let head = deps.last().expect("a dep world").spec.clone();
-    let mut run = RutRun::new();
+fn compiled_with(deps: &[Pkg], consumer_src: &str) -> rut_driver::GraphOutput {
+    let head = deps.last().expect("a dep world").name().to_string();
+    let mut program = rut_driver::Bundle::builder();
     for dep in deps {
-        run = run.mount(dep.clone());
+        program = program.pkg(dep.clone());
     }
-    match run
-        .mount(
-            Mounted::source("app", consumer_src)
-                .manifest(rut_driver::Manifest::lib("app", &[&head])),
+    let program = program
+        .pkg(
+            Pkg::builder("app", consumer_src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("app", &[&head]))
+                .build(),
         )
+        .build();
+    match rut_driver::Session::builder()
+        .bundle(program)
         .entrypoint("app")
+        .build()
         .compile()
     {
         Ok(c) => c.graph,
@@ -62,32 +67,14 @@ fn mod_map(children: &[(&str, Vis, &str)]) -> BTreeMap<String, ModSource> {
     mods
 }
 
-/// The hand-built spelling — a Host body with NO lowered rows, for
-/// the shape the lowering refuses (a declared child with no mounted
-/// module is the lowering's loud error): exactly the loud-half
-/// fixture.
-fn raw_host_pkg(root: &str, children: &[(&str, Vis, &str)]) -> Mounted {
-    Mounted {
-        spec: "myhost".to_string(),
-        body: MountedBody::Host {
-            host_funcs: vec![],
-            consts: vec![],
-            native_types: vec![],
-            native_fns: vec![],
-            native_impls: vec![],
-            root_surface: Some(root.to_string()),
-        },
-        mods: mod_map(children),
-        ..Default::default()
-    }
-}
-
 /// The plan's host tree: root + net + net/tls, the private probe
 /// riding beside the pub handshake.
-fn myhost() -> Mounted {
-    rut_driver::lower_decl_module(
+fn myhost() -> Pkg {
+    rut_driver::Pkg::host_surface(
+        "myhost",
         "pub mod net;\npub host fn legacy_ping() -> bool;\n",
-        &mod_map(&[
+        "myhost.d.rut",
+        mod_map(&[
             (
                 "net",
                 Vis::Pub,
@@ -99,10 +86,9 @@ fn myhost() -> Mounted {
                 "host fn private_probe();\npub host fn handshake(c: i64) -> i64;\n",
             ),
         ]),
-        "myhost.d.rut",
     )
     .expect("the host tree lowers")
-    .named("myhost")
+    .build()
 }
 
 #[test]
@@ -117,39 +103,16 @@ fn rows_round_trip_and_laws() {
     assert!(err.contains("is not a module path"), "{err}");
     let err = parse_rows(r#"{"": "x", "a": 3}"#).unwrap_err();
     assert!(err.contains("expected the module's source text"), "{err}");
-    // a carried-but-undeclared row: the children map attaches to the
-    // pkg directly, and the mount lane's law surfaces where the
-    // compile reports it (the span-0 diag names the carried file)
-    let (_, rows) = parse_rows(
+    // a carried-but-undeclared row: the grammar's loud half names the
+    // carried file at parse (the compile-side twin — a hand-composed
+    // children map with an undeclared ghost — is pinned in mods.rs)
+    let err = parse_rows(
         r#"{"": "mod a;\n", "a": "pub fn one() -> i32 { return 1; }\n", "b": "pub fn two() -> i32 { return 2; }\n"}"#,
     )
-    .unwrap();
-    let mut pkg = Mounted::source("app", "mod a;\nentry fn main() {}\n");
-    for (path, text) in rows {
-        let file = format!("{path}/mod.rut");
-        pkg.mods.insert(
-            path.clone(),
-            ModSource {
-                path,
-                vis: Vis::Self_,
-                text,
-                file,
-            },
-        );
-    }
-    let compiled = RutRun::new()
-        .mount(pkg)
-        .entrypoint("app")
-        .compile()
-        .expect("the compile carries the diags");
+    .expect_err("an undeclared carried row refuses at parse");
     assert!(
-        compiled.graph.diags.iter().any(|d| d
-            .msg
-            .contains("`b/mod.rut` is carried but no `mod b;` declares it")
-            || d.msg
-                .contains("`b/mod.rut` is mounted but no `mod b;` declares it")),
-        "{:?}",
-        compiled.graph.diags
+        err.contains("`b/mod.rut` is carried but no `mod b;` declares it"),
+        "{err}"
     );
 }
 
@@ -198,26 +161,43 @@ fn a_host_tree_collects_its_decl_rows() {
 #[test]
 fn the_host_tree_checks_speak_the_mod_d_rut_spelling() {
     // the loud half names the Decl flavor's files — the records the
-    // errors point at are the ones that exist. Through the run chain
-    // the walk is the loud half: a consumer walking INTO a declared
-    // child the tree does not carry diagnoses at the use line, naming
-    // the declaring file's `mod.d.rut` record (the same file the
-    // collection's own problem list spells)
-    let out = compiled_with(
-        &[raw_host_pkg(
-            "pub mod net;\npub host fn legacy_ping() -> bool;\n",
-            &[(
+    // errors point at are the ones that exist. TWO doors carry it:
+    // the lowering refuses a declared child with no mounted module AT
+    // THE COMPOSE DOOR (naming the declaring file and the mount the
+    // loader would make), and the consumer walking INTO a missing
+    // segment diagnoses at the use line, naming the walked module's
+    // `mod.d.rut` record
+    let err = rut_driver::Pkg::host_surface(
+        "myhost",
+        "pub mod net;\npub mod gone;\n",
+        "myhost.d.rut",
+        mod_map(&[
+            (
                 "net",
                 Vis::Pub,
                 "pub mod tls;\npub host fn connect(url: str) -> i64;\n",
-            )],
-        )],
-        "use myhost::net::tls::handshake2;\nentry fn main() {}\n",
+            ),
+            (
+                "net/tls",
+                Vis::Pub,
+                "pub host fn handshake(c: i64) -> i64;\n",
+            ),
+        ]),
+    )
+    .err()
+    .expect("a declared child with no mounted module refuses the lowering");
+    assert!(
+        err.contains("`mod gone;` in myhost.d.rut") && err.contains("`gone/mod.d.rut`"),
+        "{err}"
+    );
+    let out = compiled_with(
+        &[myhost()],
+        "use myhost::net::gone::thing;\nentry fn main() {}\n",
     );
     assert!(
         out.diags.iter().any(|d| d
             .msg
-            .contains("`tls` is not a module of `myhost` — no `mod tls;` under net/mod.d.rut")),
+            .contains("`gone` is not a module of `myhost` — no `mod gone;` under net/mod.d.rut")),
         "{:?}",
         out.diags
     );
@@ -232,22 +212,21 @@ fn a_source_tree_collects_exactly_as_before() {
     // the lib shape is untouched by the host arm: Impl children,
     // `mod.rut` spellings, no host rows — the tree compiles clean and
     // the child's pub row binds
-    let mut app = Mounted::source(
+    let app = Pkg::builder(
         "app",
         "mod layout;\nentry fn main() -> i32 { return layout::span(); }\n",
-    );
-    app.mods.insert(
-        "layout".to_string(),
-        ModSource {
-            path: "layout".into(),
-            vis: Vis::Pub,
-            text: "pub fn span() -> i32 { return 1; }\n".into(),
-            file: "layout/mod.rut".into(),
-        },
-    );
-    let compiled = RutRun::new()
-        .mount(app)
+        Mode::Impl,
+    )
+    .children(mod_map(&[(
+        "layout",
+        Vis::Pub,
+        "pub fn span() -> i32 { return 1; }\n",
+    )]))
+    .build();
+    let compiled = rut_driver::Session::builder()
+        .bundle(rut_driver::Bundle::builder().pkg(app).build())
         .entrypoint("app")
+        .build()
         .compile()
         .expect("the source tree compiles");
     assert!(
@@ -264,20 +243,24 @@ fn a_pub_use_joins_the_module_surface_a_private_use_does_not() {
     // names ride the module's decl rows (the gates read them like any
     // decl), a `pub(pkg) use` carries its own vis, and a private `use`
     // imports only — no row, so a consumer naming it finds nothing
-    let util = Mounted::source(
+    let util = Pkg::builder(
         "util",
         "pub fn helper() -> i32 { return 1; }\n\
          pub fn Widget() -> i32 { return 2; }\n\
          pub fn scoped() -> i32 { return 3; }\n",
+        Mode::Impl,
     )
-    .manifest(rut_driver::Manifest::lib("util", &[]));
-    let mid = Mounted::source(
+    .manifest(rut_driver::Manifest::lib("util", &[]))
+    .build();
+    let mid = Pkg::builder(
         "mid",
         "pub use util::{ Widget };\n\
          use util::{ helper };\n\
          pub(pkg) use util::{ scoped };\n",
+        Mode::Impl,
     )
-    .manifest(rut_driver::Manifest::lib("mid", &["util"]));
+    .manifest(rut_driver::Manifest::lib("mid", &["util"]))
+    .build();
     // the pub re-export crosses
     let out = compiled_with(
         &[util.clone(), mid.clone()],

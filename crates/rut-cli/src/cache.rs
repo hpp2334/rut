@@ -174,16 +174,12 @@ pub(crate) fn read_manifest(dir: &Path) -> Result<rut_driver::bundle::Manifest, 
 
 /// The extracted tree for an artifact's bytes: a source zip's entries
 /// via rut-driver's pure reader (CRC, grammar, zip64 all enforced), a
-/// bundle's entries via `Bundle::parse` — laid verbatim under
+/// bundle's entries via the container codec — laid verbatim under
 /// `unpack/`. install's one helper: the tree it hands `depot.put`.
 pub(crate) fn unpack_entries(url: &str, bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
     match rut_native::cache_ext(url) {
         ".zip" => rut_driver::bundle::read_srczip(bytes).map_err(|e| format!("{url}: {e}")),
-        _ => {
-            let bundle =
-                rut_driver::bundle::Bundle::parse(bytes).map_err(|e| format!("{url}: {e}"))?;
-            Ok(bundle.entries().to_vec())
-        }
+        _ => rut_driver::bundle::parse_bundle(bytes).map_err(|e| format!("{url}: {e}")),
     }
 }
 

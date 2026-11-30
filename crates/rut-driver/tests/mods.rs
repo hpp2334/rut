@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 
 use rut_ast::Vis;
 use rut_driver::mods::ModSource;
-use rut_driver::{MountedBody, RutRun, Walk};
+use rut_driver::{Mode, Pkg};
 
 mod common;
 use common::{dep_dir, empty, pack_bin, pkg_named};
@@ -73,16 +73,16 @@ fn world(tag: &str, _bundle: bool) -> rut_testkit::Scratch {
     root
 }
 
-fn load(dir: &Path) -> Walk {
+fn load(dir: &Path) -> rut_driver::Bundle {
     common::load(dir, &empty()).expect("load the walk")
 }
 
-fn run_main(loaded: Walk) -> i64 {
-    let c = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+fn run_main(program: rut_driver::Bundle) -> i64 {
+    let root = program.root().to_string();
+    let c = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint(&root)
+        .build()
         .compile()
         .expect("compile the walk");
     assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
@@ -109,21 +109,22 @@ fn run_main(loaded: Walk) -> i64 {
 fn mod_tree_mounts_two_levels_and_runs() {
     let root = world("two-levels", false);
     let loaded = load(&root.join("pkg"));
-    assert_eq!(loaded.root, "pkg");
-    let pkg = loaded.pkg("pkg").expect("pkg mounted");
+    assert_eq!(loaded.root(), "pkg");
+    let pkg = loaded
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "pkg")
+        .expect("pkg mounted");
     // the root file IS the body — never spliced, never a child row
-    let MountedBody::Source { text, is_decl } = &pkg.body else {
-        panic!("pkg has a source body");
-    };
-    assert!(!*is_decl);
-    assert!(text.starts_with("// pkg root"), "{text:?}");
+    assert_eq!(pkg.mode(), Mode::Impl, "the body is an implementation body");
+    assert!(pkg.src().starts_with("// pkg root"), "{:?}", pkg.src());
     // the children: declarations are the graph — both levels mounted
-    let keys: Vec<&str> = pkg.mods.keys().map(String::as_str).collect();
+    let keys: Vec<&str> = pkg.children().keys().map(String::as_str).collect();
     assert_eq!(keys, vec!["layout", "layout/grid"]);
     // `pub mod` vs `mod` carried faithfully on the edge
-    assert_eq!(pkg.mods["layout"].vis, Vis::Self_);
-    assert_eq!(pkg.mods["layout/grid"].vis, Vis::Pub);
-    assert!(pkg.mods["layout/grid"].text.contains("pub fn cell()"));
+    assert_eq!(pkg.children()["layout"].vis, Vis::Self_);
+    assert_eq!(pkg.children()["layout/grid"].vis, Vis::Pub);
+    assert!(pkg.children()["layout/grid"].text.contains("pub fn cell()"));
     // the root compiles (the decl is inert — resolution is phase 3)
     // and runs
     assert_eq!(run_main(loaded), 7);
@@ -148,14 +149,18 @@ fn a_file_module_mounts_and_runs() {
         "pub fn span() -> i32 { return 5; }\npub fn plus(v: i32) -> i32 { return v + 40; }\n",
     );
     let loaded = load(&pkg);
-    let pkg = loaded.pkg("pkg").expect("pkg mounted");
-    let keys: Vec<&str> = pkg.mods.keys().map(String::as_str).collect();
+    let pkg = loaded
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "pkg")
+        .expect("pkg mounted");
+    let keys: Vec<&str> = pkg.children().keys().map(String::as_str).collect();
     assert_eq!(
         keys,
         vec!["imp"],
         "the file child mounts at its logical mod path"
     );
-    assert!(pkg.mods["imp"].text.contains("pub fn span"));
+    assert!(pkg.children()["imp"].text.contains("pub fn span"));
     assert_eq!(run_main(loaded), 47);
 }
 
@@ -188,8 +193,12 @@ fn a_mixed_tree_mounts_both_forms_at_every_level() {
         "pub fn two() -> i32 { return 20; }\n",
     );
     let loaded = load(&pkg);
-    let pkg = loaded.pkg("pkg").expect("pkg mounted");
-    let keys: Vec<&str> = pkg.mods.keys().map(String::as_str).collect();
+    let pkg = loaded
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "pkg")
+        .expect("pkg mounted");
+    let keys: Vec<&str> = pkg.children().keys().map(String::as_str).collect();
     assert_eq!(keys, vec!["helper", "layout", "layout/grid"]);
     assert_eq!(run_main(loaded), 23);
 }
@@ -311,15 +320,24 @@ fn collection_gathers_every_file_with_its_mod_path() {
     // collected under)
     let root = world("collect", false);
     let loaded = load(&root.join("pkg"));
-    let mut pkg = loaded.pkg("pkg").expect("pkg mounted").clone();
-    let MountedBody::Source { text, is_decl } = &mut pkg.body else {
-        panic!("pkg has a source body");
-    };
-    assert!(!*is_decl);
-    *text = "mod layout;\nentry fn main() -> i32 { return layout::grid::cell(); }\n".to_string();
-    let c = RutRun::new()
-        .mount(pkg)
+    let pkg = loaded
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "pkg")
+        .expect("pkg mounted");
+    assert_eq!(pkg.mode(), Mode::Impl, "the body is an implementation body");
+    let pkg = Pkg::builder(
+        "pkg",
+        "mod layout;\nentry fn main() -> i32 { return layout::grid::cell(); }\n",
+        Mode::Impl,
+    )
+    .children(pkg.children().clone())
+    .manifest(pkg.manifest().clone())
+    .build();
+    let c = rut_driver::Session::builder()
+        .bundle(rut_driver::Bundle::builder().pkg(pkg).build())
         .entrypoint("pkg")
+        .build()
         .compile()
         .expect("the collected rows bind the qualified use");
     assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
@@ -334,12 +352,16 @@ fn a_broken_child_file_is_diagnosed_at_its_own_file() {
     // points at is the one that exists
     let root = world("broken-child", false);
     let pkg = root.join("pkg");
-    write(&pkg, "src/layout/mod.rut", "pub fn broken( {{\n");
-    let compiled = load(&root.join("pkg"))
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint("pkg")
+    // the LEAF breaks (a broken parent could not stage its own
+    // children — the pack's declaration walk needs the parent's
+    // edges); the compile still names the broken file
+    write(&pkg, "src/layout/grid/mod.rut", "pub fn broken( {{\n");
+    let program = load(&root.join("pkg"));
+    let root = program.root().to_string();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint(&root)
+        .build()
         .compile()
         .expect("the compile carries the diags");
     assert!(
@@ -347,7 +369,7 @@ fn a_broken_child_file_is_diagnosed_at_its_own_file() {
             .graph
             .diags
             .iter()
-            .any(|d| d.file.as_deref() == Some("pkg/layout")),
+            .any(|d| d.file.as_deref() == Some("pkg/layout/grid")),
         "the broken child's syntax is the compile's loud half, at the child: {:?}",
         compiled.graph.diags
     );
@@ -357,10 +379,17 @@ fn a_broken_child_file_is_diagnosed_at_its_own_file() {
 fn a_mounted_module_nothing_declares_is_named_at_compile() {
     let root = world("undeclared", false);
     let loaded = load(&root.join("pkg"));
-    let mut pkg = loaded.pkg("pkg").expect("pkg mounted").clone();
+    let pkg = loaded
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "pkg")
+        .expect("pkg mounted");
     // a hand-offered disagreement: the loader never mounts one of
-    // these, so the compile lane names it instead of guessing around
-    pkg.mods.insert(
+    // these, so the compile lane names it instead of guessing around —
+    // the pkg's declaration restamps with the ghost row (the compose
+    // door carries the children map)
+    let mut children = pkg.children().clone();
+    children.insert(
         "ghost".to_string(),
         ModSource {
             path: "ghost".to_string(),
@@ -369,9 +398,14 @@ fn a_mounted_module_nothing_declares_is_named_at_compile() {
             file: "ghost/mod.rut".to_string(),
         },
     );
-    let c = rut_driver::RutRun::new()
-        .mount(pkg)
+    let pkg = Pkg::builder("pkg", pkg.src(), Mode::Impl)
+        .children(children)
+        .manifest(pkg.manifest().clone())
+        .build();
+    let c = rut_driver::Session::builder()
+        .bundle(rut_driver::Bundle::builder().pkg(pkg).build())
         .entrypoint("pkg")
+        .build()
         .compile()
         .expect("compile carries the diags");
     assert!(
@@ -390,13 +424,14 @@ fn a_mod_files_uses_join_the_closure_check() {
     write(
         &pkg,
         "src/layout/mod.rut",
-        "use nosuch::{Thing};\npub fn span() -> i32 { return 1; }\n",
+        "pub mod grid;\nuse nosuch::{Thing};\npub fn span() -> i32 { return 1; }\n",
     );
-    let err = load(&pkg)
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint("pkg")
+    let program = load(&pkg);
+    let root = program.root().to_string();
+    let err = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint(&root)
+        .build()
         .compile()
         .unwrap_err()
         .to_string();
@@ -470,12 +505,17 @@ fn mod_rut_beside_an_entry_type_surface_is_the_root() {
         "entry fn main() -> i32 { return 7; }\n",
     );
     let loaded = load(&pkg);
-    let pkg = loaded.pkg("pkg").expect("pkg mounted");
-    let MountedBody::Source { text, is_decl } = &pkg.body else {
-        panic!("source body")
-    };
-    assert!(!*is_decl, "the mod.rut is a body, not the dev state");
-    assert_eq!(text, "entry fn main() -> i32 { return 7; }\n");
+    let pkg = loaded
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "pkg")
+        .expect("pkg mounted");
+    assert_eq!(
+        pkg.mode(),
+        Mode::Impl,
+        "the mod.rut is a body, not the dev state"
+    );
+    assert_eq!(pkg.src(), "entry fn main() -> i32 { return 7; }\n");
     assert_eq!(run_main(loaded), 7);
 }
 
@@ -494,15 +534,16 @@ fn entry_type_only_without_mod_rut_is_still_the_dev_state() {
         "/// documented surface, no body yet.\n",
     );
     let loaded = load(&pkg);
-    let pkg = loaded.pkg("pkg").expect("pkg mounted");
-    let MountedBody::Source { is_decl, .. } = &pkg.body else {
-        panic!("source body")
-    };
+    let pkg = loaded
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "pkg")
+        .expect("pkg mounted");
     assert!(
-        *is_decl,
+        pkg.mode() == Mode::Decl,
         "no `mod.rut` — today's surface-only dev state stands"
     );
-    assert!(pkg.mods.is_empty());
+    assert!(pkg.children().is_empty());
 }
 
 #[test]
@@ -534,14 +575,17 @@ fn a_mod_package_packs_rows_and_loads_the_same_tree() {
     assert!(names.contains(&"rut.mods".to_string()), "{names:?}");
     // loading the bundle mounts the tree exactly as the directory did
     // (the group mounts under its content identity)
-    let loaded = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .expect("load");
+    let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
     let bundled = pkg_named(&loaded, "pkg");
     let dir = load(&root.join("pkg"));
-    let on_disk = dir.pkg("pkg").expect("pkg mounted");
+    let on_disk = dir
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "pkg")
+        .expect("pkg mounted");
     assert_eq!(
-        bundled.mods, on_disk.mods,
+        bundled.children(),
+        on_disk.children(),
         "the bundle mounts the same tree"
     );
     assert_eq!(run_main(loaded), 7);
@@ -613,11 +657,9 @@ fn a_mod_dep_group_packs_its_rows_and_mounts_as_a_dep() {
         names.contains(&format!("{}/rut.mods", dep_dir(&names, "pkg"))),
         "{names:?}"
     );
-    let loaded = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .expect("load");
+    let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
     let pkg = pkg_named(&loaded, "pkg");
-    let keys: Vec<&str> = pkg.mods.keys().map(String::as_str).collect();
+    let keys: Vec<&str> = pkg.children().keys().map(String::as_str).collect();
     assert_eq!(keys, vec!["layout", "layout/grid"]);
 }
 
@@ -650,8 +692,8 @@ fn an_old_envelopes_legacy_splice_refuses() {
         .collect();
     let legacy_bytes = rut_driver::bundle::write_bundle(&entries).unwrap();
     let err = rut_driver::Bundle::parse(&legacy_bytes)
-        .and_then(|b| b.walk())
-        .unwrap_err()
+        .err()
+        .unwrap()
         .to_string();
     assert!(
         err.contains("entry.lib: repealed"),
@@ -668,36 +710,31 @@ fn an_old_envelopes_legacy_splice_refuses() {
 // take a package head — uses are the only cross-package door.
 // =====================================================================
 
-/// A mod pkg offered by hand (the run lane's pure mount — the walker's
-/// shape, no filesystem).
-fn modpkg(spec: &str, root: &str, mods: Vec<(&str, Vis, &str)>) -> rut_driver::Mounted {
-    rut_driver::Mounted {
-        spec: spec.to_string(),
-        body: rut_driver::MountedBody::Source {
-            text: root.to_string(),
-            is_decl: false,
-        },
-        mods: mods
-            .into_iter()
-            .map(|(p, v, t)| {
-                (
-                    p.to_string(),
-                    ModSource {
-                        path: p.to_string(),
-                        vis: v,
-                        text: t.to_string(),
-                        file: format!("{p}/mod.rut"),
-                    },
-                )
-            })
-            .collect(),
-        ..Default::default()
-    }
+/// A mod pkg composed by hand (the program value's open record — no
+/// filesystem).
+fn modpkg(spec: &str, root: &str, mods: Vec<(&str, Vis, &str)>) -> rut_driver::Pkg {
+    Pkg::builder(spec, root, Mode::Impl)
+        .children(
+            mods.into_iter()
+                .map(|(p, v, t)| {
+                    (
+                        p.to_string(),
+                        ModSource {
+                            path: p.to_string(),
+                            vis: v,
+                            text: t.to_string(),
+                            file: format!("{p}/mod.rut"),
+                        },
+                    )
+                })
+                .collect(),
+        )
+        .build()
 }
 
 /// Compile the offered pkgs (entrypoint `spec`), handing back the
 /// diagnostic messages.
-fn compile_with_diags(pkgs: &[rut_driver::Mounted], entry: &str) -> Vec<String> {
+fn compile_with_diags(pkgs: &[rut_driver::Pkg], entry: &str) -> Vec<String> {
     compile_with_diags_spanned(pkgs, entry)
         .into_iter()
         .map(|d| d.msg)
@@ -706,27 +743,26 @@ fn compile_with_diags(pkgs: &[rut_driver::Mounted], entry: &str) -> Vec<String> 
 
 /// [`compile_with_diags`] with the spans kept — the "at the call" half
 /// of a diagnostic's law is unreadable through the messages alone.
-fn compile_with_diags_spanned(
-    pkgs: &[rut_driver::Mounted],
-    entry: &str,
-) -> Vec<rut_lexer::diag::Diag> {
-    let mut run = rut_driver::RutRun::new();
+fn compile_with_diags_spanned(pkgs: &[rut_driver::Pkg], entry: &str) -> Vec<rut_lexer::diag::Diag> {
+    let mut program = rut_driver::Bundle::builder();
     // the hand world declares loosely: every pkg names every other
     // (the law bounds uses by declarations, never declarations by
     // uses — these tests pin visibility/positions, not nameability)
     for p in pkgs {
         let heads: Vec<&str> = pkgs
             .iter()
-            .map(|q| q.spec.as_str())
-            .filter(|s| *s != p.spec)
+            .map(|q| q.name())
+            .filter(|s| *s != p.name())
             .collect();
-        run = run.mount(
+        program = program.pkg(
             p.clone()
-                .manifest(rut_driver::Manifest::lib(&p.spec, &heads)),
+                .with_manifest(rut_driver::Manifest::lib(p.name(), &heads)),
         );
     }
-    let c = run
+    let c = rut_driver::Session::builder()
+        .bundle(program.build())
         .entrypoint(entry)
+        .build()
         .compile()
         .expect("compile carries the diags");
     c.graph.diags
@@ -746,21 +782,26 @@ fn assert_diag_at(src: &str, d: &rut_lexer::diag::Diag, needle: &str) {
     );
 }
 
-fn run_main_pkgs(pkgs: &[rut_driver::Mounted], entry: &str) -> i64 {
-    let mut run = rut_driver::RutRun::new();
+fn run_main_pkgs(pkgs: &[rut_driver::Pkg], entry: &str) -> i64 {
+    let mut program = rut_driver::Bundle::builder();
     // the same loose table as [`compile_with_diags`]
     for p in pkgs {
         let heads: Vec<&str> = pkgs
             .iter()
-            .map(|q| q.spec.as_str())
-            .filter(|s| *s != p.spec)
+            .map(|q| q.name())
+            .filter(|s| *s != p.name())
             .collect();
-        run = run.mount(
+        program = program.pkg(
             p.clone()
-                .manifest(rut_driver::Manifest::lib(&p.spec, &heads)),
+                .with_manifest(rut_driver::Manifest::lib(p.name(), &heads)),
         );
     }
-    let c = run.entrypoint(entry).compile().expect("compile the walk");
+    let c = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(entry)
+        .build()
+        .compile()
+        .expect("compile the walk");
     assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
     let flat = rut_core::link::flatten(c.graph.program.expect("linked program"));
     rut_vm::verify::verify(&flat).expect("verify");
@@ -1669,7 +1710,7 @@ fn member_visibility_fields_matrix() {
 /// The exporting package's fixture: the class module `a` (the
 /// `box_mod` shape) under a `pub mod a;` root — the consumer's
 /// `use dep::a::{ .. }` door.
-fn box_pkg(dial: &str) -> rut_driver::Mounted {
+fn box_pkg(dial: &str) -> rut_driver::Pkg {
     modpkg(
         "dep",
         "pub mod a;\nentry fn main() -> i32 { return 0; }\n",
@@ -1867,12 +1908,12 @@ fn member_visibility_fields_cross_package_runs() {
         map.insert("https://cdn.example/x/dep.zip".to_string(), zip.to_vec());
         load(app, &Table::from(map).depot()).expect("mount the dep zip")
     };
-    let run_go = |loaded: rut_driver::Walk| -> i32 {
-        let g = loaded
-            .pkgs
-            .iter()
-            .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-            .entrypoint(&loaded.root)
+    let run_go = |program: rut_driver::Bundle| -> i32 {
+        let root = program.root().to_string();
+        let g = rut_driver::Session::builder()
+            .bundle(program)
+            .entrypoint(&root)
+            .build()
             .compile()
             .expect("compile the walk");
         assert!(
@@ -1923,11 +1964,11 @@ fn member_visibility_fields_cross_package_runs() {
         &root,
     );
     let loaded = mount(&app, &zip);
-    let g = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+    let program_root = loaded.root().to_string();
+    let g = rut_driver::Session::builder()
+        .bundle(loaded)
+        .entrypoint(&program_root)
+        .build()
         .compile()
         .expect("compile carries the diags");
     assert!(
@@ -1946,11 +1987,11 @@ fn member_visibility_fields_cross_package_runs() {
         &root,
     );
     let loaded = mount(&app, &zip);
-    let g = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+    let program_root = loaded.root().to_string();
+    let g = rut_driver::Session::builder()
+        .bundle(loaded)
+        .entrypoint(&program_root)
+        .build()
         .compile()
         .expect("compile carries the diags");
     assert!(
@@ -2799,20 +2840,22 @@ fn anchor_no_longer_feeds_the_child() {
             )],
         ),
     ];
-    let mut run = rut_driver::RutRun::new();
+    let mut program = rut_driver::Bundle::builder();
     for p in &pkgs {
         let heads: Vec<&str> = pkgs
             .iter()
-            .map(|q| q.spec.as_str())
-            .filter(|s| *s != p.spec)
+            .map(|q| q.name())
+            .filter(|s| *s != p.name())
             .collect();
-        run = run.mount(
+        program = program.pkg(
             p.clone()
-                .manifest(rut_driver::Manifest::lib(&p.spec, &heads)),
+                .with_manifest(rut_driver::Manifest::lib(p.name(), &heads)),
         );
     }
-    let c = run
+    let c = rut_driver::Session::builder()
+        .bundle(program.build())
         .entrypoint("app")
+        .build()
         .compile()
         .expect("compile carries the diags");
     let hit = c

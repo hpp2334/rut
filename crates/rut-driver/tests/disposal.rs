@@ -13,14 +13,16 @@
 //! - the per-type rows ride the binary: a compiled module decodes with
 //!   its disposal row, and the func id survives encode → decode.
 
+use rut_driver::Mode;
+
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
 #[allow(dead_code)] // not every suite in this file needs both lanes
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .build()
             .compile(),
     )
 }
@@ -30,15 +32,19 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
 #[allow(dead_code)]
 fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
+        rut_driver::Session::builder()
             // the root DECLARES its calc use (the structural form; the
             // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
+            .bundle(
+                rut_driver::BundleBuilder::module(spec, src, Mode::Impl)
+                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"]))
+                    .pkg(
+                        rut_native::tree_pkg("calc_host")
+                            .expect("the toolchain tree's rut/calc_host"),
+                    )
+                    .build(),
             )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
+            .build()
             .compile(),
     )
 }
@@ -61,18 +67,30 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
     let combined = format!("{src}\nuse ink::{{Logger}};\n");
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let ink = rut_native::dir_pkgs(&root.join("rut/ink")).expect("mount ink (+rt)");
-    let compiled = ink
-        .pkgs
+    let world: Vec<rut_driver::Pkg> = ink
+        .pkgs()
         .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-        .mount(
+        .chain(std::iter::once(
+            &rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"),
+        ))
+        .cloned()
+        .collect();
+    let program = world
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .pkg(
             // the root DECLARES its uses structurally (ink + calc, the
             // world this helper mounts; the logger use is appended above)
-            rut_driver::Mounted::source("app_main", &combined)
-                .manifest(rut_driver::Manifest::lib("app_main", &["calc", "ink"])),
+            rut_driver::Pkg::builder("app_main", &combined, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("app_main", &["calc", "ink"]))
+                .build(),
         )
+        .build();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
         .entrypoint("app_main")
+        .build()
         .compile()
         .unwrap();
     assert!(
@@ -84,9 +102,12 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
     rut_vm::verify::verify(&prog).expect("verify");
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = lines.clone();
-    let mut world = ink.pkgs.clone();
-    world.push(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
-    let ctx = rut_driver::host_pkg_ctx(&world);
+    let ctx = world
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build()
+        .host_pkg_ctx();
     let mut hosts = rut_vm::interp::HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,

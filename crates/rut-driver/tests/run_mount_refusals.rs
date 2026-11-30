@@ -9,7 +9,7 @@
 //! its observable — a mounted pkg answers to its spec, first offer
 //! wins — is pinned by `intent_api.rs` and the run-chain tests).
 
-use rut_driver::{Mounted, RunError, RutRun};
+use rut_driver::{Mode, RunError};
 
 /// A bare world: one source module, nothing else offered.
 fn bare(src: &str) -> rut_driver::Bundle {
@@ -37,14 +37,19 @@ fn malformed_specifier_refuses_the_mount() {
     // a spec that is not a bare package name (`ink:host` — and the
     // hyphenated shape) is the mount table's refusal, spelled at
     // `.compile()` where the world closes
-    let err = RutRun::new()
-        .mount(Mounted {
-            spec: "ink:host".into(),
-            ..Default::default()
-        })
-        .entrypoint("app")
-        .compile()
-        .expect_err("a non-package-name spec refuses the mount");
+    let bad_spec = |spec: &str| {
+        rut_driver::Session::builder()
+            .bundle(
+                rut_driver::Bundle::builder()
+                    .pkg(rut_driver::Pkg::builder(spec, "", Mode::Impl).build())
+                    .build(),
+            )
+            .entrypoint("app")
+            .build()
+            .compile()
+            .expect_err("a non-package-name spec refuses the mount")
+    };
+    let err = bad_spec("ink:host");
     assert!(
         err.msg.contains("`ink:host` is not a package name"),
         "{}",
@@ -57,14 +62,7 @@ fn malformed_specifier_refuses_the_mount() {
         err.msg
     );
     // the hyphenated spelling refuses the same way
-    let err = RutRun::new()
-        .mount(Mounted {
-            spec: "just-a-name".into(),
-            ..Default::default()
-        })
-        .entrypoint("app")
-        .compile()
-        .expect_err("a hyphenated spec refuses the mount");
+    let err = bad_spec("just-a-name");
     assert!(
         err.msg.contains("`just-a-name` is not a package name"),
         "{}",

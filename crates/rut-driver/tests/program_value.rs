@@ -92,8 +92,7 @@ fn a_decl_module_mounts_as_its_own_mode() {
 fn a_parsed_bundle_answers_the_program_reads_and_the_demand_side() {
     // the wire origin: a directory packs, the bytes parse back — the
     // frozen value answers root/pkgs and the demand-side host rows
-    // (the same snapshot `declared_host_fns` spells, read off the
-    // program itself)
+    // (the demand side's own snapshot, read off the program itself)
     let base = rut_testkit::Scratch::new("program-value");
     let dir = base.join("host");
     std::fs::create_dir_all(dir.join("src")).unwrap();

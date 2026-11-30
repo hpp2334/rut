@@ -29,11 +29,8 @@
 //! follow-then-canonicalize walk). The staged url trees mount through
 //! [`EntryFs`], an entries-backed read-only view of the same seam.
 //!
-//! The doors below stay `pub` through the editor host's interim only
-//! (`walk_dir`/`World::new`/`read_lock`/`into_loaded` — the 05
-//! manifest lane rides them until its surface phase seals them);
-//! everything else here is `pub(crate)` — assembled inside the
-//! Packer, invisible to every caller.
+//! Every door here is `pub(crate)` — assembled inside the Packer,
+//! invisible to every caller.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -229,7 +226,7 @@ impl<'a> World<'a> {
 
     /// The yield: drain the pkgs (the world dies, the pkgs travel) —
     /// [`Walk`].
-    pub fn into_loaded(self, root: String) -> Walk {
+    pub(crate) fn into_loaded(self, root: String) -> Walk {
         Walk {
             pkgs: self.pkgs.into_values().collect(),
             root,

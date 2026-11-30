@@ -112,10 +112,12 @@ impl Sinks {
 /// exactly the manifest's declared rows, so the same text declares for
 /// both mounts. The one head no row can name is absent here by
 /// construction: the brain uses no embedder-registered surface.
-fn brain(src: &str) -> rut_driver::Mounted {
+fn brain(src: &str) -> rut_driver::Pkg {
     let m = rut_driver::parse_manifest(include_str!("../rut.jsonc"))
         .expect("the rgh manifest is valid");
-    rut_driver::Mounted::source("rgh", src).manifest(m)
+    rut_driver::Pkg::builder("rgh", src, rut_driver::Mode::Impl)
+        .manifest(m)
+        .build()
 }
 
 /// Compile `src` as the brain over the ONE world (`world::decl_world`
@@ -123,16 +125,14 @@ fn brain(src: &str) -> rut_driver::Mounted {
 /// included), the core prelude riding auto, the body installs riding
 /// the chain, one `.compile()` (the gate ran inside).
 fn compile_brain(src: &str, extra_hosts: Vec<rut_vm::HostPkg>) -> rut_driver::Compiled {
-    let mut chain = rut_driver::RutRun::new();
-    for p in world::decl_world() {
-        chain = chain.mount(p);
-    }
+    let mut chain = rut_driver::Session::builder().bundle(world::decl_world());
     for hp in extra_hosts {
-        chain = chain.pkg(hp);
+        chain = chain.host(hp);
     }
     let compiled = chain
-        .mount(brain(src))
+        .bundle(rut_driver::Bundle::builder().pkg(brain(src)).build())
         .entrypoint("rgh")
+        .build()
         .compile()
         .expect("compile the brain");
     assert!(

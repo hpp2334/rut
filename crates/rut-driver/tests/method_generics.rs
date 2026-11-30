@@ -38,16 +38,21 @@ fn compile(src: &str) -> rut_driver::GraphOutput {
 /// The app compiled over the tree's ink pkg (its `ink_host` path dep
 /// rides the walk): diags only — the arity refusal needs no host.
 fn ink_diags(app_src: &str) -> Vec<Diag> {
-    let mut loaded = rut_native::dir_pkgs(std::path::Path::new(INK_DIR)).expect("mount ink");
-    loaded.pkgs.push(
-        rut_driver::Mounted::source("app", app_src)
-            .manifest(rut_driver::Manifest::lib("app", &["ink"])),
-    );
-    match loaded
-        .pkgs
+    let program = rut_native::dir_pkgs(std::path::Path::new(INK_DIR))
+        .expect("mount ink")
+        .pkgs()
         .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+    let program = program.pkg(
+        rut_driver::Pkg::builder("app", app_src, Mode::Impl)
+            .manifest(rut_driver::Manifest::lib("app", &["ink"]))
+            .build(),
+    );
+    match rut_driver::Session::builder()
+        .bundle(program.build())
         .entrypoint("app")
+        .build()
         .compile()
     {
         Ok(c) => c.graph.diags,

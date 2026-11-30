@@ -36,23 +36,21 @@ fn warm(base: &Path) -> rut_native::MemDepot {
 fn tree_of(url: &str, bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
     match rut_native::cache_ext(url) {
         ".zip" => rut_driver::bundle::read_srczip(bytes).expect("unzip the source zip"),
-        _ => rut_driver::bundle::Bundle::parse(bytes)
-            .expect("parse the bundle")
-            .entries()
-            .to_vec(),
+        _ => rut_driver::bundle::parse_bundle(bytes).expect("parse the bundle"),
     }
 }
 
-fn load() -> rut_driver::Walk {
+fn load() -> rut_driver::Bundle {
     let base = Path::new(env!("CARGO_MANIFEST_DIR"));
     let depot = warm(base);
     let fs = rut_native::Disk::new();
     let key = base.to_string_lossy().into_owned();
-    let lock = rut_driver::pack::read_lock(&fs, &key).expect("read rut.lock");
-    let mut world = rut_driver::pack::World::new(&depot);
-    let root =
-        rut_driver::pack::walk_dir(&mut world, &fs, &key, &lock).expect("load the module dir");
-    world.into_loaded(root)
+    let packed = rut_driver::Packer::builder(&fs, &depot)
+        .mode(rut_driver::PackMode::Source)
+        .build()
+        .pack(&key)
+        .expect("pack the module dir");
+    rut_driver::Bundle::parse_srczip(packed.bytes()).expect("load the module dir")
 }
 
 fn vm() -> (rut_vm::interp::Vm, OpaqueRef) {
@@ -60,11 +58,11 @@ fn vm() -> (rut_vm::interp::Vm, OpaqueRef) {
     // CDN bundle, pinned), the walk yields the pkgs — then the chain
     // (the core prelude auto-offers at `.compile()`)
     let loaded = load();
-    let compiled = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+    let root = loaded.root().to_string();
+    let compiled = rut_driver::Session::builder()
+        .bundle(loaded)
+        .entrypoint(&root)
+        .build()
         .compile()
         .expect("compile the module dir");
     assert!(compiled.graph.diags.is_empty());

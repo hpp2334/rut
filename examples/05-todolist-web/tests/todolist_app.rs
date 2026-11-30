@@ -480,11 +480,17 @@ fn make_fixture() -> WebHost<FakeDom> {
     let loaded = rut_native::dir_pkgs(&dir).expect("the fixture mounts");
     // no web surface, no nmap, no widgets (no crossings declared or
     // used is the fixture's point) — the bare walk, core riding auto
-    let compiled = loaded
-        .pkgs
+    let program = loaded
+        .pkgs()
         .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build();
+    let root = loaded.root().to_string();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint(&root)
+        .build()
         .compile()
         .expect("the fixture compiles");
 

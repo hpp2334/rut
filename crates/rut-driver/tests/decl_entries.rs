@@ -8,10 +8,11 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use rut_driver::{lower_decl_module, ModSource, MountedBody};
+use rut_core::types::{TY_BOOL, TY_OPAQUE, TY_STR};
+use rut_driver::ModSource;
 
 mod common;
-use common::{empty, pack_bin, pack_bin_primed, pack_opts};
+use common::{empty, pack_bin, pack_bin_primed, pack_opts, pkg_named};
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("decl-entry-{tag}"))
@@ -154,15 +155,12 @@ fn the_loader_never_reads_a_compiled_groups_entry() {
         }
     }
     let sealed = rut_driver::bundle::write_bundle(&doctored).unwrap();
-    let loaded = rut_driver::Bundle::parse(&sealed)
-        .and_then(|b| b.walk())
-        .expect("the loader never reads the entry");
-    assert_eq!(loaded.root, "app");
-    let g = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
+    let loaded = rut_driver::Bundle::parse(&sealed).expect("the loader never reads the entry");
+    assert_eq!(loaded.root(), "app");
+    let g = rut_driver::Session::builder()
+        .bundle(loaded)
         .entrypoint("app")
+        .build()
         .compile()
         .expect("the run compiles from the binary");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
@@ -187,10 +185,8 @@ fn strip_omits_the_declaration_entry() {
         "no declaration entry under --strip: {names:?}"
     );
     // the load still works (L5 — nothing editor-facing is load-required)
-    let loaded = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .expect("loads without the entry");
-    assert_eq!(loaded.root, "app");
+    let loaded = rut_driver::Bundle::parse(&bytes).expect("loads without the entry");
+    assert_eq!(loaded.root(), "app");
     // and an unstripped pack of the same dir differs (the entry moved
     // the identity basis, as intended)
     assert_ne!(bytes, pack_bin(&app, &empty()).unwrap());
@@ -256,42 +252,40 @@ fn a_host_tree_packs_the_rows_envelope_and_lowers_the_same() {
         "comments survive verbatim: {envelope}"
     );
     // the tree lowers into the same rows the envelope must serve —
-    // the nesting stamps the paths
-    let tree = lower_decl_module(root_text, &mods, "tree").expect("the tree lowers");
-    let tree_rows = match tree.body {
-        MountedBody::Host { host_funcs, .. } => host_funcs,
-        _ => panic!("host rows"),
-    };
-    let names: Vec<String> = tree_rows.iter().map(|r| r.full_name("myhost")).collect();
+    // the nesting stamps the paths (read through the composed
+    // program's demand side)
+    let tree_pkg = rut_driver::Pkg::host_surface("myhost", root_text, "tree", mods)
+        .expect("the tree lowers")
+        .build();
+    let tree_rows = rut_driver::Bundle::builder()
+        .pkg(tree_pkg)
+        .build()
+        .host_pkg_ctx()
+        .rows_of("myhost")
+        .expect("host rows")
+        .clone();
+    let mut want = BTreeMap::new();
+    want.insert("legacy_ping".to_string(), (vec![], TY_BOOL));
+    want.insert("net::connect".to_string(), (vec![TY_STR], TY_OPAQUE));
+    want.insert(
+        "net::tls::handshake".to_string(),
+        (vec![TY_OPAQUE], TY_OPAQUE),
+    );
     assert_eq!(
-        names,
-        vec![
-            "myhost::legacy_ping",
-            "myhost::net::connect",
-            "myhost::net::tls::handshake"
-        ],
-        "the nesting stamps the paths"
+        tree_rows, want,
+        "the nesting stamps the paths: {tree_rows:?}"
     );
     // the packed tree mounts back to the SAME rows the tree lowered
-    let loaded = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .expect("the decl root mounts");
-    let packed_rows = match &loaded
-        .pkgs
-        .iter()
-        .find(|p| p.spec == "myhost")
-        .expect("the host pkg mounts")
-        .body
-    {
-        MountedBody::Host { host_funcs, .. } => host_funcs.clone(),
-        _ => panic!("host rows"),
-    };
+    let loaded = rut_driver::Bundle::parse(&bytes).expect("the decl root mounts");
+    let packed_rows = rut_driver::Bundle::builder()
+        .pkg(pkg_named(&loaded, "myhost").clone())
+        .build()
+        .host_pkg_ctx()
+        .rows_of("myhost")
+        .expect("host rows")
+        .clone();
     assert_eq!(
-        packed_rows
-            .iter()
-            .map(|r| r.full_name("myhost"))
-            .collect::<Vec<_>>(),
-        names,
+        packed_rows, tree_rows,
         "the packed tree mounts back to the same rows"
     );
 }
@@ -313,10 +307,7 @@ fn an_old_v11_archive_refuses_the_11_lane_is_gone() {
         ("rut.mods".into(), mods_rows.as_bytes().to_vec()),
     ])
     .unwrap();
-    let err = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .unwrap_err()
-        .to_string();
+    let err = rut_driver::Bundle::parse(&bytes).unwrap_err().to_string();
     assert!(err.contains("reads bundle format_version 13 only"), "{err}");
     assert!(err.contains("found 11"), "{err}");
     assert!(err.contains("re-pack the directory"), "{err}");

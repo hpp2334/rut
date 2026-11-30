@@ -9,6 +9,7 @@
 //! sees.
 
 use rut_driver::GraphOutput;
+use rut_driver::Mode;
 
 /// The shapes library: the interface AND both satisfying types live
 /// here (each type's inherent impl carries `area`).
@@ -57,45 +58,58 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
 }
 
 fn graph(modules: &[(&str, &str)]) -> GraphOutput {
-    let mut chain = rut_driver::RutRun::new();
     // the hand world declares loosely: every pkg names every other
     // (the law bounds uses by declarations, never declarations by
     // uses — a suite-wide loose table is this helper's deliberate
     // shape; the negative closure shapes mount nothing)
+    let mut program = rut_driver::Bundle::builder();
     for (spec, src) in modules {
         let heads: Vec<&str> = modules
             .iter()
             .map(|(s, _)| *s)
             .filter(|s| *s != *spec)
             .collect();
-        chain = chain.mount(
-            rut_driver::Mounted::source(spec, *src)
-                .manifest(rut_driver::Manifest::lib(spec, &heads)),
+        program = program.pkg(
+            rut_driver::Pkg::builder(spec, src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib(spec, &heads))
+                .build(),
         );
     }
     let (root, _) = modules.last().expect("root module");
-    graph_of(chain.entrypoint(root).compile())
+    graph_of(
+        rut_driver::Session::builder()
+            .bundle(program.build())
+            .entrypoint(root)
+            .build()
+            .compile(),
+    )
 }
 
 fn linked(modules: &[(&str, &str)]) -> rut_driver::Compiled {
-    let mut chain = rut_driver::RutRun::new();
     // the hand world declares loosely: every pkg names every other
     // (the law bounds uses by declarations, never declarations by
     // uses — a suite-wide loose table is this helper's deliberate
     // shape; the negative closure shapes mount nothing)
+    let mut program = rut_driver::Bundle::builder();
     for (spec, src) in modules {
         let heads: Vec<&str> = modules
             .iter()
             .map(|(s, _)| *s)
             .filter(|s| *s != *spec)
             .collect();
-        chain = chain.mount(
-            rut_driver::Mounted::source(spec, *src)
-                .manifest(rut_driver::Manifest::lib(spec, &heads)),
+        program = program.pkg(
+            rut_driver::Pkg::builder(spec, src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib(spec, &heads))
+                .build(),
         );
     }
     let (root, _) = modules.last().expect("root module");
-    let compiled = chain.entrypoint(root).compile().expect("the world links");
+    let compiled = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(root)
+        .build()
+        .compile()
+        .expect("the world links");
     assert!(
         compiled.graph.diags.is_empty(),
         "{:?}",

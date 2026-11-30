@@ -25,6 +25,7 @@
 
 use std::rc::Rc;
 
+use rut_driver::Mode;
 use rut_vm::interp::Vm;
 
 const NMAPSET_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/nmapset");
@@ -34,9 +35,9 @@ const NMAPSET_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/nmapse
 #[allow(dead_code)] // not every suite in this file needs both lanes
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .build()
             .compile(),
     )
 }
@@ -46,15 +47,19 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
 #[allow(dead_code)]
 fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
+        rut_driver::Session::builder()
             // the root DECLARES its calc use (the structural form; the
             // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
+            .bundle(
+                rut_driver::BundleBuilder::module(spec, src, Mode::Impl)
+                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"]))
+                    .pkg(
+                        rut_native::tree_pkg("calc_host")
+                            .expect("the toolchain tree's rut/calc_host"),
+                    )
+                    .build(),
             )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
+            .build()
             .compile(),
     )
 }
@@ -73,19 +78,29 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     }
 }
 
-fn vm_nmapset(src: &str) -> Vm {
-    let mut loaded = rut_native::dir_pkgs(std::path::Path::new(NMAPSET_DIR)).expect("mount pkg");
+fn world(src: &str) -> rut_driver::Bundle {
     // the root DECLARES its nmapset use
-    loaded.pkgs.push(
-        rut_driver::Mounted::source("app", src)
-            .manifest(rut_driver::Manifest::lib("app", &["nmapset"])),
-    );
-    let ctx = rut_driver::host_pkg_ctx(&loaded.pkgs);
-    let g = loaded
-        .pkgs
+    rut_native::dir_pkgs(std::path::Path::new(NMAPSET_DIR))
+        .expect("mount pkg")
+        .pkgs()
         .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .pkg(
+            rut_driver::Pkg::builder("app", src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("app", &["nmapset"]))
+                .build(),
+        )
+        .build()
+}
+
+fn vm_nmapset(src: &str) -> Vm {
+    let program = world(src);
+    let ctx = program.host_pkg_ctx();
+    let g = rut_driver::Session::builder()
+        .bundle(program)
         .entrypoint("app")
+        .build()
         .compile()
         .unwrap();
     assert!(
@@ -304,7 +319,11 @@ entry fn main() -> i64 {
 
 #[test]
 fn lane_interchange_both_directions_on_one_table() {
-    assert_eq!(run_main(INTERLEAVE_SRC), 0, "range key == slice key of the same content, both directions; a view parent flattens to the root");
+    assert_eq!(
+        run_main(INTERLEAVE_SRC),
+        0,
+        "range key == slice key of the same content, both directions; a view parent flattens to the root"
+    );
 }
 
 // ---- growth through the range path -----------------------------------

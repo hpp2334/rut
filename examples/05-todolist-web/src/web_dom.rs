@@ -242,12 +242,10 @@ fn boot_page(rows: &str) -> Result<(), String> {
     // structural `web` row) is what makes the app's crossings nameable
     // — a pkg composed without its manifest refuses its own `use`s at
     // the link (nameability is declaration-scoped)
-    let base = rut_driver::Mounted::source("app", root).manifest(crate::mount::biz_manifest());
-    let app = rut_driver::Mounted {
-        spec: "app".into(),
-        mods: children,
-        ..base
-    };
+    let app = rut_driver::Pkg::builder("app", &root, rut_ast::parser::Mode::Impl)
+        .children(children)
+        .manifest(crate::mount::biz_manifest())
+        .build();
     let run = crate::mount::mirror_run()?;
     let mut compiled = crate::mount::compile_root_pkg(run, app)?;
 

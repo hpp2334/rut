@@ -22,14 +22,14 @@
 //!   parse error arrives again) and keeps every distinct site the
 //!   checker reports (the B3 emission law: multiple sites per body).
 //!
-//! The world assembly is conservative by law: a package mounts from its
-//! (module, mod_path)-stamped file indexes; a lib body mounts as
-//! `Mounted::source` + its mod tree, a host surface (a `.d.rut` group)
-//! lowers through `lower_decl_module` into real host rows (so `use
+//! The world assembly is conservative by law: a package composes from
+//! its (module, mod_path)-stamped file indexes; a lib body composes as
+//! a `Pkg::builder` + its mod tree, a host surface (a `.d.rut` group)
+//! lowers through `Pkg::host_surface` into real host rows (so `use
 //! ink_host::{ create_logger }` binds and type-checks); `core` never
-//! mounts (the engine auto-offers the real prelude, and first-pkg-wins
+//! composes (the engine auto-offers the real prelude, and first-pkg-wins
 //! would let a def-store group replace it); a group that refuses to
-//! assemble mounts nothing, and its consumers' misses degrade to
+//! assemble composes nothing, and its consumers' misses degrade to
 //! span-0 diags, which skip.
 
 use std::collections::BTreeMap;
@@ -38,7 +38,7 @@ use crate::doc::Diag;
 use crate::world::World;
 use ls_types::Diagnostic;
 use rut_ast::{ItemRef, Vis};
-use rut_driver::{lower_decl_module, Manifest, ModSource, Mounted, RutRun};
+use rut_driver::{Manifest, ModSource, Mode, Pkg};
 
 /// One assembled package's file modules, keyed by mod path (`""` = the
 /// pkg root's module file).
@@ -262,12 +262,21 @@ pub fn check_doc(
 /// One compile attempt over an assembled world: `None` = the run's
 /// shape/closure refusal — the `Err` carries no spans, the caller
 /// decides what stands.
-fn compile_world(world: Vec<Mounted>, doc_pkg: &str) -> Option<Vec<Diag>> {
-    let mut run = RutRun::new();
+fn compile_world(world: Vec<Pkg>, doc_pkg: &str) -> Option<Vec<Diag>> {
+    let mut program = rut_driver::Bundle::builder();
     for p in world {
-        run = run.mount(p);
+        program = program.pkg(p);
     }
-    Some(run.entrypoint(doc_pkg).compile().ok()?.graph.diags)
+    Some(
+        rut_driver::Session::builder()
+            .bundle(program.build())
+            .entrypoint(doc_pkg)
+            .build()
+            .compile()
+            .ok()?
+            .graph
+            .diags,
+    )
 }
 
 /// The degraded retry (the full world's compile refused): the doc's
@@ -373,7 +382,7 @@ fn child_file(root_uri: &str, path: &str, uri: &str) -> String {
 /// CLI's business — an unmounted head misses as a span-0 diag, which
 /// skips. Impl-only for source bodies: mixed-mode groups are not a
 /// coherent unit and mount nothing.
-fn build_world(groups: &[PkgFiles]) -> Vec<Mounted> {
+fn build_world(groups: &[PkgFiles]) -> Vec<Pkg> {
     let names: Vec<String> = groups.iter().map(|g| g.module.clone()).collect();
     let mut out = Vec::new();
     for g in groups {
@@ -385,16 +394,16 @@ fn build_world(groups: &[PkgFiles]) -> Vec<Mounted> {
             .filter(|n| n.as_str() != g.module)
             .map(|n| n.as_str())
             .collect();
-        let mut pkg = if root.mode == crate::doc::Mode::Impl {
+        let pkg = if root.mode == crate::doc::Mode::Impl {
             if g.files.values().any(|f| f.mode != crate::doc::Mode::Impl) {
                 continue;
             }
-            let mut p = Mounted::source(&g.module, root.text.clone());
+            let mut children: BTreeMap<String, ModSource> = BTreeMap::new();
             for (path, f) in &g.files {
                 if path.is_empty() {
                     continue;
                 }
-                p.mods.insert(
+                children.insert(
                     path.clone(),
                     ModSource {
                         path: path.clone(),
@@ -404,11 +413,22 @@ fn build_world(groups: &[PkgFiles]) -> Vec<Mounted> {
                     },
                 );
             }
-            p
+            Pkg::builder(&g.module, &root.text, Mode::Impl)
+                .children(children)
+                .manifest(Manifest::lib(&g.module, &deps))
+                .build()
         } else {
             // a host surface: the `.d.rut` tree lowers into bodyless
             // rows; a surface that refuses (a non-crossing signature, a
-            // parse failure) is inert — consumers' misses skip
+            // parse failure) is inert — consumers' misses skip. The
+            // registration scope rides the compose door's own `name` —
+            // the lowering's surface, named at the compose. The
+            // surface's own `pub let NAME: f64 = <literal>;` rows fold
+            // into the host body's const rows INSIDE the lowering
+            // (bound bare at the pkg's root) — a `pub use calc_host::{
+            // PI }` re-export resolves against them. The manifest
+            // carries no consts of its own (the retired table refuses
+            // at parse)
             let mut children: BTreeMap<String, ModSource> = BTreeMap::new();
             for (path, f) in &g.files {
                 if path.is_empty() || f.mode != crate::doc::Mode::Decl {
@@ -424,20 +444,11 @@ fn build_world(groups: &[PkgFiles]) -> Vec<Mounted> {
                     },
                 );
             }
-            match lower_decl_module(&root.text, &children, &g.module) {
-                // the registration scope rides [`Mounted::named`] — the
-                // door's own case (the lowering's surface, named at the
-                // offer). The surface's own `pub let NAME: f64 =
-                // <literal>;` rows folded into the host body's const
-                // rows INSIDE the lowering (bound bare at the pkg's
-                // root) — a `pub use calc_host::{ PI }` re-export
-                // resolves against them. The manifest carries no consts
-                // of its own (the retired table refuses at parse)
-                Ok(p) => p.named(&g.module),
+            match Pkg::host_surface(&g.module, &root.text, &g.module, children) {
+                Ok(p) => p.manifest(Manifest::lib(&g.module, &deps)).build(),
                 Err(_) => continue,
             }
         };
-        pkg = pkg.manifest(Manifest::lib(&g.module, &deps));
         out.push(pkg);
     }
     out

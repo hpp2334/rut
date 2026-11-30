@@ -96,8 +96,7 @@ fn store_dir_keyed(name: &str, pin: &str, url: &str) -> String {
 /// the crate hand-rolls its load-bearing bytes (the bundle wire, the
 /// lock text, the manifest jsonc; the meta joins that family — NO
 /// serde dep for one small private format whose bytes persist on disk
-/// across toolchain versions). `parse` is interim-pub (the lsp's
-/// Phase 1-10 local vouching spelling) and demotes with it (Ph 10).
+/// across toolchain versions).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EntryMeta {
     /// the manifest row's name — the address's left half

@@ -14,14 +14,16 @@ use common::{empty, pack_opts};
 
 use std::path::Path;
 
+use rut_driver::Mode;
+
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
 #[allow(dead_code)] // not every suite in this file needs both lanes
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .build()
             .compile(),
     )
 }
@@ -31,15 +33,24 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
 #[allow(dead_code)]
 fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
+        rut_driver::Session::builder()
             // the root DECLARES its calc use (the structural form; the
             // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
+            .bundle(
+                rut_driver::Bundle::builder()
+                    .pkg(
+                        rut_driver::Pkg::builder(spec, src, Mode::Impl)
+                            .manifest(rut_driver::Manifest::lib(spec, &["calc_host"]))
+                            .build(),
+                    )
+                    .pkg(
+                        rut_native::tree_pkg("calc_host")
+                            .expect("the toolchain tree's rut/calc_host"),
+                    )
+                    .build(),
             )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
             .entrypoint(spec)
+            .build()
             .compile(),
     )
 }
@@ -208,11 +219,18 @@ fn load_and_run<R: rut_vm::interp::Ret>(bytes: &[u8], entry: &str, symtab: Optio
         }
         archive.restore_symbols(&map);
     }
-    let root = archive.walk().expect("walk").root;
-    let g = rut_driver::RutRun::new()
-        .pkg(&archive)
-        .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
+    let root = archive.root().to_string();
+    let mut program = archive
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
         .entrypoint(&root)
+        .build()
         .compile()
         .expect("compile the walk");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
@@ -294,10 +312,17 @@ fn sidecar_restores_names_and_positions_for_the_trace() {
     let mut archive = rut_driver::Bundle::parse(&stripped).expect("decode");
     archive.restore_symbols(&map);
     archive.restore_symbols(&map);
-    let g = rut_driver::RutRun::new()
-        .pkg(&archive)
-        .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
+    let mut program = archive
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
         .entrypoint("app")
+        .build()
         .compile()
         .expect("compile the walk");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
@@ -369,30 +394,30 @@ fn strip_serves_a_generic_owning_closure() {
     // and a consumer of the stripped bundle still materializes the
     // consumer-spelled shape from the templates
     let mut world = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
         .expect("mount the stripped bundle")
-        .pkgs;
-    world.push(
-        rut_driver::Mounted::source(
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+    world = world.pkg(
+        rut_driver::Pkg::builder(
             "app2",
             "use pairz::{ Pair };\n\n\
              entry fn go() -> i64 {\n\
              \x20   let p = Pair<i64, str> { fst: 1, snd: \"x\" };\n\
              \x20   return p.fst;\n\
              }\n",
+            rut_driver::Mode::Impl,
         )
-        .manifest(rut_driver::Manifest::lib("app2", &["pairz"])),
+        .manifest(rut_driver::Manifest::lib("app2", &["pairz"]))
+        .build(),
     );
-    let c = rut_driver::Walk {
-        pkgs: world,
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app2")
-    .compile()
-    .expect("the consumer of the stripped generic bundle compiles");
+    let c = rut_driver::Session::builder()
+        .bundle(world.build())
+        .entrypoint("app2")
+        .build()
+        .compile()
+        .expect("the consumer of the stripped generic bundle compiles");
     assert!(
         c.graph.diags.is_empty(),
         "diags:\n{}",

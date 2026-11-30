@@ -20,6 +20,7 @@
 //!   in its modern form).
 
 use rut_driver::GraphOutput;
+use rut_driver::Mode;
 
 /// An interface pkg — LINKED into its users (its names bind as used
 /// decls carrying the exporter's spec).
@@ -51,9 +52,9 @@ impl IntBox {
 /// shape refusals come back as one span-0 diagnostic.
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .build()
             .compile(),
     )
 }
@@ -63,15 +64,19 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
 #[allow(dead_code)]
 fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
+        rut_driver::Session::builder()
             // the root DECLARES its calc use (the structural form; the
             // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
+            .bundle(
+                rut_driver::BundleBuilder::module(spec, src, Mode::Impl)
+                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"]))
+                    .pkg(
+                        rut_native::tree_pkg("calc_host")
+                            .expect("the toolchain tree's rut/calc_host"),
+                    )
+                    .build(),
             )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
+            .build()
             .compile(),
     )
 }
@@ -91,24 +96,31 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
 }
 
 fn graph(modules: &[(&str, &str)]) -> GraphOutput {
-    let mut chain = rut_driver::RutRun::new();
     // the hand world declares loosely: every pkg names every other
     // (the law bounds uses by declarations, never declarations by
     // uses — a suite-wide loose table is this helper's deliberate
     // shape; the negative closure shapes mount nothing)
+    let mut program = rut_driver::Bundle::builder();
     for (spec, src) in modules {
         let heads: Vec<&str> = modules
             .iter()
             .map(|(s, _)| *s)
             .filter(|s| *s != *spec)
             .collect();
-        chain = chain.mount(
-            rut_driver::Mounted::source(spec, *src)
-                .manifest(rut_driver::Manifest::lib(spec, &heads)),
+        program = program.pkg(
+            rut_driver::Pkg::builder(spec, src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib(spec, &heads))
+                .build(),
         );
     }
     let (root, _) = modules.last().expect("root module");
-    graph_of(chain.entrypoint(root).compile())
+    graph_of(
+        rut_driver::Session::builder()
+            .bundle(program.build())
+            .entrypoint(root)
+            .build()
+            .compile(),
+    )
 }
 
 fn diags_of(g: &GraphOutput) -> String {
@@ -307,37 +319,34 @@ fn consumer_proves_jsonserialize_on_its_own_type() {
     // — the boundary check at the encodeJson entry admits it and the
     // document comes back
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut world = Vec::new();
+    let mut program = rut_driver::Bundle::builder();
     for dir in ["rut/pouch", "rut/nmapset", "rut/json"] {
-        world.extend(
-            rut_native::dir_pkgs(&root.join(dir))
-                .expect("mount tree pkg")
-                .pkgs,
-        );
+        for p in rut_native::dir_pkgs(&root.join(dir))
+            .expect("mount tree pkg")
+            .pkgs()
+        {
+            program = program.pkg(p.clone());
+        }
     }
-    let mut chain = rut_driver::RutRun::new();
-    for p in &world {
-        chain = chain.mount(p.clone());
-    }
-    let g = graph_of(
-        chain
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .mount(
-                rut_driver::Mounted::source(
-                    "main",
-                    "\
-use json::{ encodeJson, JsonSerialize, JsonWriter };
+    let program = program
+        .pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
+        .pkg(
+            rut_driver::Pkg::builder(
+                "main",
+                "\
+use json::{ encodeJson, JsonSerialize, JsonWriter, EncodeJsonError };
 
 class Todo { name: str; n: i64; }
 
 impl Todo {
-    pub fn encode(self, w: JsonWriter) -> nil {
+    pub fn encode(self, w: JsonWriter) -> ?EncodeJsonError {
         w.begin_object();
         w.key(\"name\");
-        w.string(self.name);
+        w.write_str(self.name);
         w.key(\"n\");
-        w.number(f\"{self.n}\");
+        w.write_i64(self.n);
         w.end_object();
+        return nil;
     }
 }
 
@@ -347,12 +356,19 @@ entry fn main() -> ?str {
     return doc;
 }
 ",
-                )
-                // the root declares the tree pkgs it names (the
-                // nameability law — mounted-but-undeclared is D5)
-                .manifest(rut_driver::Manifest::lib("main", &["json", "calc"])),
+                Mode::Impl,
             )
+            // the root declares the tree pkgs it names (the
+            // nameability law — mounted-but-undeclared is D5)
+            .manifest(rut_driver::Manifest::lib("main", &["json", "calc"]))
+            .build(),
+        )
+        .build();
+    let g = graph_of(
+        rut_driver::Session::builder()
+            .bundle(program)
             .entrypoint("main")
+            .build()
             .compile(),
     );
     let ds = diags_of(&g);

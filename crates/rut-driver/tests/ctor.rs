@@ -29,9 +29,9 @@ use rut_vm::interp::{HostRegistry, Limits, Vm};
 #[allow(dead_code)] // not every suite in this file needs both lanes
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .build()
             .compile(),
     )
 }
@@ -106,24 +106,31 @@ fn run_returns(src: &str) -> Result<i64, String> {
 
 /// A multi-pkg graph (the last module is the root).
 fn graph(modules: &[(&str, &str)]) -> rut_driver::GraphOutput {
-    let mut chain = rut_driver::RutRun::new();
     // the hand world declares loosely: every pkg names every other
     // (the law bounds uses by declarations, never declarations by
     // uses — a suite-wide loose table is this helper's deliberate
     // shape; the negative closure shapes mount nothing)
+    let mut program = rut_driver::Bundle::builder();
     for (spec, src) in modules {
         let heads: Vec<&str> = modules
             .iter()
             .map(|(s, _)| *s)
             .filter(|s| *s != *spec)
             .collect();
-        chain = chain.mount(
-            rut_driver::Mounted::source(spec, *src)
-                .manifest(rut_driver::Manifest::lib(spec, &heads)),
+        program = program.pkg(
+            rut_driver::Pkg::builder(spec, src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib(spec, &heads))
+                .build(),
         );
     }
     let (root, _) = modules.last().expect("root module");
-    graph_of(chain.entrypoint(root).compile())
+    graph_of(
+        rut_driver::Session::builder()
+            .bundle(program.build())
+            .entrypoint(root)
+            .build()
+            .compile(),
+    )
 }
 
 /// run a linked graph's `main` (i64 through the typed boundary).

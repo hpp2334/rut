@@ -1,8 +1,6 @@
-//! The compile-time mount table — crate-internal since the run chain
-//! landed (the run chain is the only public door:
-//! `Session::builder()..build()..compile()`, the fluent chain its
-//! interim coexistence). The loading model is documented at
-//! `docs/src/reference/loading.md`.
+//! The compile-time mount table — crate-internal: the run chain is
+//! the only public door (`Session::builder()..build()..compile()`).
+//! The loading model is documented at `docs/src/reference/loading.md`.
 //!
 //! **One directory is one module.** Its `rut.jsonc` names the exact
 //! package it answers to and how to reach its surface and body; the
@@ -47,7 +45,8 @@ mod error;
 mod module;
 
 pub(crate) use error::ResolveError;
-pub use module::{HostRow, Mounted, MountedBody};
+pub(crate) use module::stage_srczip;
+pub(crate) use module::{HostRow, Mounted, MountedBody};
 
 use std::collections::BTreeMap;
 
@@ -163,12 +162,13 @@ impl Session {
         if head == "core" || self.declares(consumer, head, root) {
             Ok(pkg)
         } else {
-            // the diagnostic spells the consumer's BARE name (an
-            // identity-keyed group's row reads like any dep's)
+            // the diagnostic spells BARE names on both sides (an
+            // identity-keyed group's row reads like any dep's — the
+            // mount edge included)
             Err(ResolveError::not_declared(
                 head,
                 crate::bundle::mount_name(consumer),
-                pkg.mounted_by.as_deref(),
+                pkg.mounted_by.as_deref().map(crate::bundle::mount_name),
             ))
         }
     }

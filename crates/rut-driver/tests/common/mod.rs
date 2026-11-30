@@ -165,40 +165,39 @@ pub fn pack_zip_primed(dir: &Path, map: &BTreeMap<String, Vec<u8>>) -> Result<Ve
 
 /// The staged tree a dep artifact rides: a source zip's entries via
 /// the driver's pure reader (CRC, grammar, zip64 all enforced), a
-/// bundle's entries via the container parse — laid verbatim.
+/// bundle's entries via the container codec.
 pub fn tree_of(url: &str, bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
     match rut_native::cache_ext(url) {
         ".zip" => rut_driver::bundle::read_srczip(bytes).expect("unzip the source zip"),
-        _ => rut_driver::bundle::Bundle::parse(bytes)
-            .expect("parse the bundle")
-            .entries()
-            .to_vec(),
+        _ => rut_driver::bundle::parse_bundle(bytes).expect("parse the bundle"),
     }
 }
 
-/// The load lane over the editor's interim walk doors: the fixture
-/// dir's whole closure as walked pkgs (root's `[dev-deps]` pass
-/// included), url rows served by `depot` — a miss is the loud
-/// install-first refusal.
+/// The load lane: the fixture dir's whole closure packed (Source mode
+/// — the no-compile staging, the root's `[dev-deps]` staged with it)
+/// and parsed back as the program value; url rows served by `depot` —
+/// a miss is the loud install-first refusal.
 pub fn load(
     dir: &Path,
     depot: &dyn rut_driver::Depot,
-) -> Result<rut_driver::Walk, rut_driver::RunError> {
+) -> Result<rut_driver::Bundle, rut_driver::RunError> {
     let fs = rut_native::Disk::new();
     let key = dir.to_string_lossy().into_owned();
-    let lock = rut_driver::pack::read_lock(&fs, &key)?;
-    let mut world = rut_driver::pack::World::new(depot);
-    let root = rut_driver::pack::walk_dir(&mut world, &fs, &key, &lock)?;
-    Ok(world.into_loaded(root))
+    let packed = rut_driver::Packer::builder(&fs, depot)
+        .mode(rut_driver::PackMode::Source)
+        .build()
+        .pack(&key)
+        .map_err(|e| rut_driver::RunError::law(e.to_string()))?;
+    rut_driver::Bundle::parse_srczip(packed.bytes())
 }
 
-/// The two-shape load: a module directory walked over `depot`, a
-/// `.rutbundle` decoded and walked (bundles are closed — the depot
+/// The two-shape load: a module directory packed + parsed over
+/// `depot`, a `.rutbundle` decoded (bundles are closed — the depot
 /// never enters). A loose file is neither shape: the loud refusal.
 pub fn load_path(
     path: &Path,
     depot: &dyn rut_driver::Depot,
-) -> Result<rut_driver::Walk, rut_driver::RunError> {
+) -> Result<rut_driver::Bundle, rut_driver::RunError> {
     if path.is_dir() {
         return load(path, depot);
     }
@@ -206,7 +205,7 @@ pub fn load_path(
         let bytes = std::fs::read(path).map_err(|e| {
             rut_driver::RunError::law(format!("cannot read {}: {e}", path.display()))
         })?;
-        return rut_driver::Bundle::parse(&bytes).and_then(|b| b.walk());
+        return rut_driver::Bundle::parse(&bytes);
     }
     Err(rut_driver::RunError::law(format!(
         "{} is neither a module directory (no `rut.jsonc`) nor a `.rutbundle`",
@@ -232,22 +231,18 @@ pub fn dep_dir(names: &[String], pkg: &str) -> String {
     format!("deps/{comp}")
 }
 
-/// The walked pkg whose mount key spells `name` — a bare root or an
+/// The program pkg whose mount key spells `name` — a bare root or an
 /// identity-keyed group (`name@fp16`); single-instance worlds only.
 #[allow(dead_code)]
-pub fn pkg_named<'a>(loaded: &'a rut_driver::Walk, name: &str) -> &'a rut_driver::Mounted {
-    loaded
-        .pkgs
+pub fn pkg_named<'a>(program: &'a rut_driver::Bundle, name: &str) -> &'a rut_driver::Pkg {
+    program
+        .pkgs()
         .iter()
-        .find(|p| rut_driver::bundle::mount_name(&p.spec) == name)
+        .find(|p| rut_driver::bundle::mount_name(p.name()) == name)
         .unwrap_or_else(|| {
             panic!(
                 "no pkg named `{name}` (mounted: {:?})",
-                loaded
-                    .pkgs
-                    .iter()
-                    .map(|p| p.spec.clone())
-                    .collect::<Vec<_>>()
+                program.pkgs().iter().map(|p| p.name()).collect::<Vec<_>>()
             )
         })
 }

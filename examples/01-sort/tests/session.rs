@@ -35,10 +35,7 @@ fn warm(base: &Path) -> rut_native::MemDepot {
 fn tree_of(url: &str, bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
     match rut_native::cache_ext(url) {
         ".zip" => rut_driver::bundle::read_srczip(bytes).expect("unzip the source zip"),
-        _ => rut_driver::bundle::Bundle::parse(bytes)
-            .expect("parse the bundle")
-            .entries()
-            .to_vec(),
+        _ => rut_driver::bundle::parse_bundle(bytes).expect("parse the bundle"),
     }
 }
 

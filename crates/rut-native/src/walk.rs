@@ -12,7 +12,7 @@
 
 use std::path::PathBuf;
 
-use rut_driver::{Mounted, RunError, Walk};
+use rut_driver::RunError;
 
 use crate::mem_depot::MemDepot;
 use crate::source::Disk;
@@ -27,38 +27,44 @@ pub fn tree_dir() -> PathBuf {
         .expect("the toolchain tree's rut/ dir")
 }
 
-/// One toolchain-tree package as a walked pkg — `rut/<name>`. The
+/// One toolchain-tree package as a program pkg — `rut/<name>`. The
 /// hosts' offer for the engine-adjacent surfaces (`calc`, …). A
 /// package whose `[deps]` pull MORE pkgs into the walk is refused:
-/// offer the whole closure instead (`dir_pkgs` over the same
+/// offer the whole closure instead ([`dir_pkgs`] over the same
 /// directory), never a silently-truncated world.
-pub fn tree_pkg(name: &str) -> Result<Mounted, RunError> {
-    let loaded = dir_pkgs(&tree_dir().join(name))?;
-    match loaded.pkgs.len() {
-        1 => Ok(loaded.pkgs.into_iter().next().unwrap()),
-        n => Err(RunError::law(format!(
-            "rut/{name} walks to {n} pkgs (its `[deps]` pull a closure) — offer the walk's \
-             whole yield (`dir_pkgs`), not a single pkg"
-        ))),
+pub fn tree_pkg(name: &str) -> Result<rut_driver::Pkg, RunError> {
+    let program = dir_pkgs(&tree_dir().join(name))?;
+    let mut pkgs = program.pkgs().iter();
+    let first = pkgs
+        .next()
+        .ok_or_else(|| RunError::law(format!("rut/{name} stages an empty closure")))?;
+    if pkgs.next().is_some() {
+        return Err(RunError::law(format!(
+            "rut/{name} walks to a closure ({} pkgs) — offer the whole yield (`dir_pkgs`), \
+             not a single pkg",
+            program.pkgs().len()
+        )));
     }
+    Ok(first.clone())
 }
 
 /// The closed-world offer lane: a package directory — and, recursively,
-/// its `[deps]` — walked as pkgs for someone else's program over an
-/// empty [`MemDepot`] (url rows are the loud install-first refusal —
-/// these tree/fixture dirs carry `path` rows only). The yield is
-/// MOUNT-ONLY (source and host bodies, no compile, no emission — the
-/// driver's interim walk doors, `read_lock`/`World::new`/`walk_dir`/
-/// `into_loaded`, sealed when the lane's riders switch to the Packer);
-/// the root's `[dev-deps]` mounts too (pass 2 is root-only). The root
-/// is [`Walk::root`]; mount every pkg to a run with `RutRun::new()
-/// .mount(..)`.
-pub fn dir_pkgs(dir: &std::path::Path) -> Result<Walk, RunError> {
+/// its `[deps]` — walked as program pkgs for someone else's program
+/// over an empty [`MemDepot`] (url rows are the loud install-first
+/// refusal — these tree/fixture dirs carry `path` rows only). The law's
+/// own shape: the Source-mode pack stages the closure WITHOUT
+/// compiling (sources, manifest rows, the rewritten dep groups), and
+/// [`rut_driver::Bundle::parse_srczip`] answers the program value —
+/// source bodies, mount-only semantics. `Bundle::root` names the root
+/// pkg; fold `program.pkgs()` into a `Bundle::builder()` to compose.
+pub fn dir_pkgs(dir: &std::path::Path) -> Result<rut_driver::Bundle, RunError> {
     let fs = Disk::new();
     let key = dir.to_string_lossy().into_owned();
-    let lock = rut_driver::pack::read_lock(&fs, &key)?;
     let depot = MemDepot::new();
-    let mut world = rut_driver::pack::World::new(&depot);
-    let name = rut_driver::pack::walk_dir(&mut world, &fs, &key, &lock)?;
-    Ok(world.into_loaded(name))
+    let packed = rut_driver::Packer::builder(&fs, &depot)
+        .mode(rut_driver::PackMode::Source)
+        .build()
+        .pack(&key)
+        .map_err(|e| RunError::law(e.to_string()))?;
+    rut_driver::Bundle::parse_srczip(packed.bytes())
 }

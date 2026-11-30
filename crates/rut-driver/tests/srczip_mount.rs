@@ -1,6 +1,6 @@
 //! The source-zip mount laws — moved verbatim from
 //! `src/session/module.rs`'s `#[cfg(test)]` module (Phase 5, the
-//! movers): [`Mounted::from_srczip`] over the real std envelope (the
+//! movers): [`Bundle::parse_srczip`] over the real std envelope (the
 //! committed fixture) and over hand-built archives — the declaration
 //! driven mod tree with its vis records, the identity verification on
 //! embedded groups, and the loud child-spelling ambiguity.
@@ -8,7 +8,7 @@
 use rut_ast::Vis;
 
 use rut_driver::bundle::write_srczip;
-use rut_driver::{Mounted, MountedBody};
+use rut_driver::Mode;
 
 fn entries_of(list: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
     list.iter()
@@ -17,33 +17,39 @@ fn entries_of(list: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
 }
 
 #[test]
-fn from_srczip_mounts_the_real_std_nmapset() {
+fn parse_srczip_mounts_the_real_std_nmapset() {
     // the current std envelope — committed, immutable, the exact
     // bytes a primed cache serves for the pinned url (the dist/std
     // mirror of the std-vNN cut)
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../dist/std/nmapset.zip");
     let bytes = std::fs::read(path).expect("the committed std envelope");
-    let walk = Mounted::from_srczip(&bytes).expect("the real zip mounts");
-    assert_eq!(walk.root, "nmapset");
-    let specs: Vec<&str> = walk.pkgs.iter().map(|p| p.spec.as_str()).collect();
+    let program = rut_driver::Bundle::parse_srczip(&bytes).expect("the real zip mounts");
+    assert_eq!(program.root(), "nmapset");
+    let specs: Vec<&str> = program.pkgs().iter().map(|p| p.name()).collect();
     assert_eq!(
         specs,
         vec!["nmapset", "nmap_host@3b7d4dfb7be29a3c"],
         "the embedded group rides with its identity spec"
     );
-    let root = &walk.pkgs[0];
-    assert_eq!(root.manifest.name.as_deref(), Some("nmapset"));
-    assert!(matches!(
-        root.body,
-        MountedBody::Source { is_decl: false, .. }
-    ));
-    let host = &walk.pkgs[1];
-    assert_eq!(host.manifest.name.as_deref(), Some("nmap_host"));
-    assert!(
-        matches!(&host.body, MountedBody::Host { host_funcs, .. } if !host_funcs.is_empty()),
-        "the host pkg's `.d.rut` surface lowers to host rows"
+    let root = &program.pkgs()[0];
+    assert_eq!(root.manifest().name.as_deref(), Some("nmapset"));
+    assert_eq!(
+        root.mode(),
+        Mode::Impl,
+        "the lib root stages as a source body"
     );
-    assert_eq!(host.mounted_by.as_deref(), Some("nmapset"));
+    let host = &program.pkgs()[1];
+    assert_eq!(host.manifest().name.as_deref(), Some("nmap_host"));
+    // the host pkg's `.d.rut` surface lowers to host rows — the
+    // demand-side read answers them
+    let rows = rut_driver::Bundle::builder()
+        .pkg(host.clone())
+        .build()
+        .expected_host_fns();
+    assert!(
+        !rows.is_empty(),
+        "the surface lowers to host rows: {rows:?}"
+    );
 }
 
 #[test]
@@ -53,14 +59,14 @@ fn from_srczip_mounts_a_flat_lib() {
         ("src/mod.rut", "fn f() -> i64 {\n    7\n}\n"),
     ]);
     let zip = write_srczip(&entries).expect("zip writes");
-    let walk = Mounted::from_srczip(&zip).expect("the flat lib mounts");
-    assert_eq!(walk.pkgs.len(), 1);
-    assert_eq!(walk.pkgs[0].spec, "flat");
-    assert!(walk.pkgs[0].mods.is_empty());
+    let program = rut_driver::Bundle::parse_srczip(&zip).expect("the flat lib mounts");
+    assert_eq!(program.pkgs().len(), 1);
+    assert_eq!(program.pkgs()[0].name(), "flat");
+    assert!(program.pkgs()[0].children().is_empty());
 }
 
 #[test]
-fn from_srczip_mounts_children_by_declaration_with_vis() {
+fn parse_srczip_mounts_children_by_declaration_with_vis() {
     let entries = entries_of(&[
         ("rut.jsonc", r#"{"name": "tree"}"#),
         (
@@ -72,20 +78,23 @@ fn from_srczip_mounts_children_by_declaration_with_vis() {
         ("src/layout/mod.rut", "fn k() -> i64 {\n    4\n}\n"),
     ]);
     let zip = write_srczip(&entries).expect("zip writes");
-    let walk = Mounted::from_srczip(&zip).expect("the tree mounts");
-    let tree = &walk.pkgs[0];
-    assert_eq!(tree.mods.len(), 3);
-    let math = tree.mods.get("math").expect("the single-file child");
+    let program = rut_driver::Bundle::parse_srczip(&zip).expect("the tree mounts");
+    let tree = &program.pkgs()[0];
+    assert_eq!(tree.children().len(), 3);
+    let math = tree.children().get("math").expect("the single-file child");
     assert_eq!(math.vis, Vis::Pub);
     assert_eq!(math.file, "math.rut");
-    let imp = tree.mods.get("imp").expect("the private child");
+    let imp = tree.children().get("imp").expect("the private child");
     assert_eq!(imp.vis, Vis::Self_);
-    let layout = tree.mods.get("layout").expect("the directory-form child");
+    let layout = tree
+        .children()
+        .get("layout")
+        .expect("the directory-form child");
     assert_eq!(layout.file, "layout/mod.rut");
 }
 
 #[test]
-fn from_srczip_refuses_a_tampered_identity() {
+fn parse_srczip_refuses_a_tampered_identity() {
     // a root naming an embedded group whose directory spelling no
     // longer matches its bytes
     let entries: Vec<(String, Vec<u8>)> = vec![
@@ -107,7 +116,7 @@ fn from_srczip_refuses_a_tampered_identity() {
         ),
     ];
     let zip = write_srczip(&entries).expect("zip writes");
-    let err = Mounted::from_srczip(&zip).expect_err("the identity must not verify");
+    let err = rut_driver::Bundle::parse_srczip(&zip).expect_err("the identity must not verify");
     assert!(
         err.to_string().contains("identity"),
         "the error names the identity law: {err}"
@@ -115,7 +124,7 @@ fn from_srczip_refuses_a_tampered_identity() {
 }
 
 #[test]
-fn from_srczip_names_the_child_spelling_ambiguity() {
+fn parse_srczip_names_the_child_spelling_ambiguity() {
     let entries = entries_of(&[
         ("rut.jsonc", r#"{"name": "amb"}"#),
         ("src/mod.rut", "mod m;\nfn f() -> i64 {\n    1\n}\n"),
@@ -124,7 +133,7 @@ fn from_srczip_names_the_child_spelling_ambiguity() {
     ]);
     let zip = write_srczip(&entries).expect("zip writes");
     assert!(
-        Mounted::from_srczip(&zip).is_err(),
+        rut_driver::Bundle::parse_srczip(&zip).is_err(),
         "both child spellings is the loader's loud ambiguity"
     );
 }

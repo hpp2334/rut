@@ -62,7 +62,7 @@ impl PackError {
 /// depot's law, never a hash the walk re-runs), `Remote` (the wire is
 /// rut-native's, invisible here), and `Shape` (the two-shape entry
 /// lanes died with the load doors). The remaining variants flatten
-/// into the run chain's one error type at the interim doors.
+/// into the run chain's one error type at the walk doors.
 #[derive(Debug, Error)]
 pub(crate) enum LoadError {
     /// the manifest grammar refused (a syntax or value law)
@@ -94,7 +94,7 @@ impl LoadError {
     }
 }
 
-/// The interim doors surface the run chain's one error type (the
+/// The walk doors surface the run chain's one error type (the
 /// message IS the diagnostic — the walk's own callers flattened the
 /// structured variants the same way before the move).
 impl From<LoadError> for RunError {

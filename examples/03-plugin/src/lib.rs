@@ -61,7 +61,7 @@ impl Plugin {
     /// it is closed, its closure rode inside at pack time). `init`
     /// registers the callback names; the table is frozen from then on.
     pub fn load(path: &std::path::Path, limits: &Limits) -> Result<Plugin, Trap> {
-        let loaded = if path.is_dir() {
+        let program = if path.is_dir() {
             let fs = rut_native::Disk::new();
             let key = path.to_string_lossy().into_owned();
             let mut depot_fs = rut_native::Disk::new();
@@ -72,7 +72,6 @@ impl Plugin {
                 .pack(&key)
                 .map_err(|e| Trap::new(TrapKind::Invalid, e.to_string()))?;
             rut_driver::Bundle::parse(packed.bytes())
-                .and_then(|b| b.walk())
                 .map_err(|e| Trap::new(TrapKind::Invalid, e.to_string()))?
         } else if path.extension().is_some_and(|e| e == "rutbundle") {
             // bundles are closed — the depot never enters the picture
@@ -83,7 +82,6 @@ impl Plugin {
                 )
             })?;
             rut_driver::Bundle::parse(&bytes)
-                .and_then(|b| b.walk())
                 .map_err(|e| Trap::new(TrapKind::Invalid, e.to_string()))?
         } else {
             return Err(Trap::new(
@@ -101,12 +99,12 @@ impl Plugin {
         // Offering `calc` would DECLARE its host fns, and the
         // install-time contract (below) would rightly demand their
         // bodies.
-        let compiled = loaded
-            .pkgs
-            .iter()
-            .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-            .pkg(install())
-            .entrypoint(&loaded.root)
+        let root = program.root().to_string();
+        let compiled = rut_driver::Session::builder()
+            .bundle(program)
+            .host(install())
+            .entrypoint(&root)
+            .build()
             .compile()
             .map_err(|e| Trap::new(TrapKind::Invalid, e.to_string()))?;
         if !compiled.graph.diags.is_empty() {

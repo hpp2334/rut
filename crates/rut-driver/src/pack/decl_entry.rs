@@ -625,7 +625,7 @@ pub(crate) fn lower_rows_envelope(
     mods: &std::collections::BTreeMap<String, crate::mods::ModSource>,
     origin: &str,
 ) -> Result<Vec<HostRow>, String> {
-    let (root, rows) = crate::mods::parse_rows(&crate::mods::rows_json(root_text, mods))?;
+    let (root, rows) = crate::mods::parse_rows_text(&crate::mods::rows_json(root_text, mods))?;
     let mounted = crate::mods::mount_rows(&root, &rows, Mode::Decl, crate::decl::DECL_CHILD_FILE)?;
     let m = crate::decl::lower_decl_module(&root, &mounted, origin)?;
     match m.body {

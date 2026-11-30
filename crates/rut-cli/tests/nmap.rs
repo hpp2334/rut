@@ -418,26 +418,26 @@ entry fn iter_flavor_trap(t: opaque) -> opaque {
 "#;
 
 fn vm_with_nmap() -> Vm {
+    let mut program = rut_driver::Bundle::builder();
     // `nmap_host` — this test's host pkg, declared in tests/data/nmap_host
-    let mut world = rut_native::dir_pkgs(std::path::Path::new(PKG_DIR))
-        .expect("mount nmap_host")
-        .pkgs;
-    // the root DECLARES its use (the nmap_host surface's names)
-    world.push(
-        rut_driver::Mounted::source("app", SRC)
-            .manifest(rut_driver::Manifest::lib("app", &["nmap_host"])),
-    );
-    let ctx = rut_driver::host_pkg_ctx(&world);
-    let compiled = rut_driver::Walk {
-        pkgs: world,
-        root: String::new(),
+    let walked = rut_native::dir_pkgs(std::path::Path::new(PKG_DIR)).expect("mount nmap_host");
+    for p in walked.pkgs() {
+        program = program.pkg(p.clone());
     }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+    // the root DECLARES its use (the nmap_host surface's names)
+    program = program.pkg(
+        rut_driver::Pkg::builder("app", SRC, rut_driver::Mode::Impl)
+            .manifest(rut_driver::Manifest::lib("app", &["nmap_host"]))
+            .build(),
+    );
+    let program = program.build();
+    let ctx = program.host_pkg_ctx();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "{}",

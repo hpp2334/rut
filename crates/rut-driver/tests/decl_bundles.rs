@@ -12,9 +12,20 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 mod common;
-use common::{empty, load, pack_bin, pack_opts, write_lock};
+use common::{empty, load, pack_bin, pack_opts, pkg_named, write_lock};
 
-use rut_driver::MountedBody;
+use rut_driver::Mode;
+
+use rut_core::types::{TY_NIL, TY_OPAQUE, TY_STR};
+
+/// The demand-side context of one loaded pkg — the read the host-row
+/// pins go through (`rows_of(scope)` / `is_mounted(scope)`).
+fn host_ctx(pkg: &rut_driver::Pkg) -> rut_vm::interp::HostPkgContext {
+    rut_driver::Bundle::builder()
+        .pkg(pkg.clone())
+        .build()
+        .host_pkg_ctx()
+}
 
 // ------------------------------------------------------------------
 // the fixture world: a host pkg + a consumer, in scratch dirs
@@ -24,9 +35,9 @@ use rut_driver::MountedBody;
 #[allow(dead_code)] // not every suite in this file needs both lanes
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .build()
             .compile(),
     )
 }
@@ -36,15 +47,24 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
 #[allow(dead_code)]
 fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
+        rut_driver::Session::builder()
             // the root DECLARES its calc use (the structural form; the
             // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
+            .bundle(
+                rut_driver::Bundle::builder()
+                    .pkg(
+                        rut_driver::Pkg::builder(spec, src, Mode::Impl)
+                            .manifest(rut_driver::Manifest::lib(spec, &["calc_host"]))
+                            .build(),
+                    )
+                    .pkg(
+                        rut_native::tree_pkg("calc_host")
+                            .expect("the toolchain tree's rut/calc_host"),
+                    )
+                    .build(),
             )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
             .entrypoint(spec)
+            .build()
             .compile(),
     )
 }
@@ -151,9 +171,11 @@ fn host_root_packs_and_loads_back() {
     // the pack door stamps (the directory grammar carries neither key;
     // the staged rows land right after the opening brace, everything
     // else byte-for-byte)
-    let toml = rut_driver::bundle::Bundle::parse(&bytes)
+    let toml = rut_driver::bundle::parse_bundle(&bytes)
         .unwrap()
-        .read("rut.jsonc")
+        .into_iter()
+        .find(|(n, _)| n == "rut.jsonc")
+        .map(|(_, b)| String::from_utf8_lossy(&b).into_owned())
         .unwrap();
     let dir_manifest = std::fs::read_to_string(dir.join("rut.jsonc")).unwrap();
     let staged = format!(
@@ -166,17 +188,16 @@ fn host_root_packs_and_loads_back() {
     assert_eq!(m.format_version, Some(13), "a decl root declares 13");
 
     // load: the root mounts as the pkg's host rows
-    let session = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .expect("load");
-    assert_eq!(session.root, "logger_host");
-    match &session.pkg("logger_host").unwrap().body {
-        MountedBody::Host { host_funcs, .. } => {
-            let names: Vec<&str> = host_funcs.iter().map(|r| r.name.as_str()).collect();
-            assert_eq!(names, vec!["make_logger", "log"], "{names:?}");
-        }
-        other => panic!("the decl root mounts as host rows: {other:?}"),
-    }
+    let session = rut_driver::Bundle::parse(&bytes).expect("load");
+    assert_eq!(session.root(), "logger_host");
+    let rows = host_ctx(pkg_named(&session, "logger_host"))
+        .rows_of("logger_host")
+        .expect("the decl root mounts as host rows")
+        .clone();
+    let mut want = BTreeMap::new();
+    want.insert("make_logger".to_string(), (vec![TY_STR], TY_OPAQUE));
+    want.insert("log".to_string(), (vec![TY_STR], TY_NIL));
+    assert_eq!(rows, want, "the decl root mounts as host rows: {rows:?}");
 }
 
 #[test]
@@ -210,16 +231,14 @@ fn consumer_compiles_against_a_decl_bundle_url_dep() {
     table.insert(url.to_string(), bytes.clone());
     write_lock(&app, &table);
     let session = load(&app, &common::Table::from(table).depot()).expect("url load");
-    assert_eq!(session.root, "app");
-    assert!(matches!(
-        session.pkg("logger_host").unwrap().body,
-        MountedBody::Host { .. }
-    ));
-    let units = session
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&session.root)
+    assert_eq!(session.root(), "app");
+    assert!(
+        host_ctx(pkg_named(&session, "logger_host")).is_mounted("logger_host"),
+        "the root mounting as host rows"
+    );
+    let units = rut_driver::Session::builder()
+        .bundle(session)
+        .build()
         .compile()
         .expect("compile the walk");
     assert!(
@@ -272,14 +291,20 @@ fn the_real_tree_host_pkgs_pack_and_load() {
             vec!["rut.jsonc".to_string(), "mod.d.rut".to_string()],
             "rut/{name}: the surface rides at the canonical name: {names:?}"
         );
-        let session = rut_driver::Bundle::parse(&bytes)
-            .and_then(|b| b.walk())
-            .unwrap_or_else(|e| panic!("load rut/{name}: {e}"));
-        assert_eq!(session.root, name);
-        assert!(matches!(
-            session.pkg(name).unwrap().body,
-            MountedBody::Host { .. }
-        ));
+        let session =
+            rut_driver::Bundle::parse(&bytes).unwrap_or_else(|e| panic!("load rut/{name}: {e}"));
+        assert_eq!(session.root(), name);
+        // the ctx partitions the real host pkgs' rows (ink/nmap/async
+        // mount host rows under their bare-name scopes); `core` mounts
+        // NO host rows — the tree's own law ("core registers no host
+        // bodies at all"): its builtin surface loads as the decl unit
+        // it is, the kind read off the rows
+        let mounted = host_ctx(pkg_named(&session, name)).is_mounted(name);
+        if name == "core" {
+            assert!(!mounted, "rut/{name}: core registers no host bodies");
+        } else {
+            assert!(mounted, "rut/{name}: the root mounts as host rows");
+        }
     }
 }
 
@@ -310,13 +335,13 @@ fn a_lib_root_packs_the_one_wire_number_too() {
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let bytes = pack_bin(&lib, &empty()).expect("pack the lib");
-    let m = rut_driver::bundle::parse_manifest(
-        &rut_driver::bundle::Bundle::parse(&bytes)
-            .unwrap()
-            .read("rut.jsonc")
-            .unwrap(),
-    )
-    .unwrap();
+    let manifest_text = rut_driver::bundle::parse_bundle(&bytes)
+        .unwrap()
+        .into_iter()
+        .find(|(n, _)| n == "rut.jsonc")
+        .map(|(_, b)| String::from_utf8_lossy(&b).into_owned())
+        .unwrap();
+    let m = rut_driver::bundle::parse_manifest(&manifest_text).unwrap();
     assert_eq!(
         m.format_version,
         Some(13),
@@ -346,7 +371,6 @@ fn any_other_version_refuses_with_the_one_recipe() {
     let bytes = pack_bin(&dir, &empty()).expect("pack");
     let v9_host = r#"{"format": "rutbundle", "format_version": 9, "name": "h", "type": "host", "entry": {"type": "./h.d.rut"}}"#.to_string();
     let err = rut_driver::Bundle::parse(&resealed(&bytes, "rut.jsonc", &v9_host))
-        .and_then(|b| b.walk())
         .unwrap_err()
         .to_string();
     assert!(err.contains("reads bundle format_version 13 only"), "{err}");
@@ -357,7 +381,6 @@ fn any_other_version_refuses_with_the_one_recipe() {
     // ONE number, and the re-pack recipe is the migration
     let v11_host = r#"{"format": "rutbundle", "format_version": 11, "name": "h", "type": "host", "entry": {"type": "./h.d.rut"}}"#;
     let err = rut_driver::Bundle::parse(&resealed(&bytes, "rut.jsonc", v11_host))
-        .and_then(|b| b.walk())
         .unwrap_err()
         .to_string();
     assert!(err.contains("reads bundle format_version 13 only"), "{err}");
@@ -367,7 +390,6 @@ fn any_other_version_refuses_with_the_one_recipe() {
     let nov =
         r#"{"format": "rutbundle", "name": "h", "type": "host", "entry": {"type": "./h.d.rut"}}"#;
     let err = rut_driver::Bundle::parse(&resealed(&bytes, "rut.jsonc", nov))
-        .and_then(|b| b.walk())
         .unwrap_err()
         .to_string();
     assert!(err.contains("found none"), "{err}");
@@ -382,7 +404,6 @@ fn a_decl_root_refuses_compiled_shaped_entries() {
     // a host bundle's root is its surface, not a compiled unit
     let with_rutc = appended(&bytes, "mod.rutc", b"not a real program");
     let err = rut_driver::Bundle::parse(&with_rutc)
-        .and_then(|b| b.walk())
         .unwrap_err()
         .to_string();
     assert!(err.contains("a host bundle's root is its surface"), "{err}");
@@ -391,7 +412,6 @@ fn a_decl_root_refuses_compiled_shaped_entries() {
     // a scope ledger: no programs, no ledger
     let with_ledger = appended(&bytes, "rut.scopes", b"0 = \"h\"\n");
     let err = rut_driver::Bundle::parse(&with_ledger)
-        .and_then(|b| b.walk())
         .unwrap_err()
         .to_string();
     assert!(err.contains("no programs"), "{err}");
@@ -409,7 +429,6 @@ fn a_decl_root_refuses_compiled_shaped_entries() {
         .collect();
     let with_group = rut_driver::bundle::write_bundle(&entries).unwrap();
     let err = rut_driver::Bundle::parse(&with_group)
-        .and_then(|b| b.walk())
         .unwrap_err()
         .to_string();
     assert!(err.contains("single-package"), "{err}");
@@ -421,7 +440,6 @@ fn a_decl_root_refuses_compiled_shaped_entries() {
         .filter(|(n, _)| n != "mod.d.rut")
         .collect();
     let err = rut_driver::Bundle::parse(&rut_driver::bundle::write_bundle(&stripped).unwrap())
-        .and_then(|b| b.walk())
         .unwrap_err()
         .to_string();
     assert!(
@@ -521,13 +539,20 @@ fn url_host_bundle_is_a_leaf_no_fetch_walk() {
     table.insert(url.to_string(), bytes);
     write_lock(&app, &table);
     let session = load(&app, &common::Table::from(table).depot()).expect("load");
-    assert!(matches!(
-        session.pkg("logger_host").unwrap().body,
-        MountedBody::Host { .. }
-    ));
+    assert!(
+        host_ctx(pkg_named(&session, "logger_host")).is_mounted("logger_host"),
+        "the leaf mounts as host rows"
+    );
     // the leaf mounted; the dir dep mounted beside it — one fetch shape,
-    // zero walking
-    assert!(session.pkg("pouch").is_some());
+    // zero walking (the source-zip group lane mounts under the dep's
+    // content identity; the bare name-half is what consumers bind)
+    assert!(
+        session
+            .pkgs()
+            .iter()
+            .any(|p| rut_driver::bundle::identity::mount_name(p.name()) == "pouch"),
+        "the dir dep mounted beside the leaf"
+    );
 }
 
 #[test]
@@ -559,12 +584,18 @@ fn std_then_a_decl_bundle_consumer_runs_the_pattern() {
     table.insert(url.to_string(), bytes);
     write_lock(&app, &table);
     let session = load(&app, &common::Table::from(table).depot()).expect("load");
-    let g = session
-        .pkgs
+    let mut program = session
+        .pkgs()
         .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-        .entrypoint(&session.root)
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    let root = session.root().to_string();
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(&root)
+        .build()
         .compile()
         .expect("compile the walk");
     assert!(

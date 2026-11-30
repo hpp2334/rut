@@ -55,25 +55,25 @@ entry fn twins_agree(n: i64) -> i64 {
 /// bodies, boot the Vm. Bindings before the Vm, contract
 /// checked by `verify_against` at boot.
 fn vm_with_surface(pkg_dir: &str) -> Vm {
-    let mut world = rut_native::dir_pkgs(std::path::Path::new(pkg_dir))
-        .expect("mount bench_cross")
-        .pkgs;
-    // the root DECLARES its use (the bench_cross surface's names)
-    world.push(
-        rut_driver::Mounted::source("app", SRC)
-            .manifest(rut_driver::Manifest::lib("app", &["bench_cross"])),
-    );
-    let ctx = rut_driver::host_pkg_ctx(&world);
-    let compiled = rut_driver::Walk {
-        pkgs: world,
-        root: String::new(),
+    let mut program = rut_driver::Bundle::builder();
+    let walked = rut_native::dir_pkgs(std::path::Path::new(pkg_dir)).expect("mount bench_cross");
+    for p in walked.pkgs() {
+        program = program.pkg(p.clone());
     }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+    // the root DECLARES its use (the bench_cross surface's names)
+    program = program.pkg(
+        rut_driver::Pkg::builder("app", SRC, rut_driver::Mode::Impl)
+            .manifest(rut_driver::Manifest::lib("app", &["bench_cross"]))
+            .build(),
+    );
+    let program = program.build();
+    let ctx = program.host_pkg_ctx();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "{}",
@@ -108,14 +108,10 @@ fn vm_with_surface(pkg_dir: &str) -> Vm {
 /// surfaces is a boot panic or this assert, never a silent skew.
 #[test]
 fn both_surfaces_declare_the_same_contract() {
-    let world_a = rut_native::dir_pkgs(std::path::Path::new(FIXTURE_DIR))
-        .unwrap()
-        .pkgs;
-    let world_b = rut_native::dir_pkgs(std::path::Path::new(COMMITTED_DIR))
-        .unwrap()
-        .pkgs;
-    let ctx_a = rut_driver::host_pkg_ctx(&world_a);
-    let ctx_b = rut_driver::host_pkg_ctx(&world_b);
+    let program_a = rut_native::dir_pkgs(std::path::Path::new(FIXTURE_DIR)).unwrap();
+    let program_b = rut_native::dir_pkgs(std::path::Path::new(COMMITTED_DIR)).unwrap();
+    let ctx_a = program_a.host_pkg_ctx();
+    let ctx_b = program_b.host_pkg_ctx();
     assert_eq!(ctx_a.flatten(), ctx_b.flatten());
     // and the binding set satisfies the contract exactly
     let mut hosts = rut_vm::interp::HostRegistry::new();

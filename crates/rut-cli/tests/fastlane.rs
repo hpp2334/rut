@@ -71,25 +71,25 @@ fn install_fastlane(hosts: &mut rut_vm::interp::HostRegistry, kept_str: Rc<RefCe
 }
 
 fn vm_with_surface(kept_str: Rc<RefCell<String>>) -> Vm {
-    let mut world = rut_native::dir_pkgs(std::path::Path::new(FIXTURE_DIR))
-        .expect("mount fastlane")
-        .pkgs;
-    // the root DECLARES its use (the fastlane host surface's names)
-    world.push(
-        rut_driver::Mounted::source("app", SRC)
-            .manifest(rut_driver::Manifest::lib("app", &["fastlane"])),
-    );
-    let expected = rut_driver::declared_host_fns(&world);
-    let compiled = rut_driver::Walk {
-        pkgs: world,
-        root: String::new(),
+    let mut program = rut_driver::Bundle::builder();
+    let walked = rut_native::dir_pkgs(std::path::Path::new(FIXTURE_DIR)).expect("mount fastlane");
+    for p in walked.pkgs() {
+        program = program.pkg(p.clone());
     }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+    // the root DECLARES its use (the fastlane host surface's names)
+    program = program.pkg(
+        rut_driver::Pkg::builder("app", SRC, rut_driver::Mode::Impl)
+            .manifest(rut_driver::Manifest::lib("app", &["fastlane"]))
+            .build(),
+    );
+    let program = program.build();
+    let expected = program.expected_host_fns();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "{}",

@@ -16,18 +16,16 @@ use rut_core::ops::{Nat, Op};
 /// The case world: the toolchain libs a case declares by use (`ink`
 /// with `ink_host`, `pouch`) — walked from the tree as real packages —
 /// plus calc.
-fn case_world() -> Vec<rut_driver::Mounted> {
+fn case_world() -> Vec<rut_driver::Pkg> {
     let mut world = Vec::new();
     for d in ["rut/ink", "rut/pouch", "rut/calc"] {
-        world.extend(
-            rut_native::dir_pkgs(
-                &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../..")
-                    .join(d),
-            )
-            .expect("mount case libs")
-            .pkgs,
-        );
+        let walked = rut_native::dir_pkgs(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join(d),
+        )
+        .expect("mount case libs");
+        world.extend(walked.pkgs().iter().cloned());
     }
     world
 }
@@ -35,17 +33,19 @@ fn case_world() -> Vec<rut_driver::Mounted> {
 fn case_ctx() -> rut_vm::interp::HostPkgContext {
     let mut world = Vec::new();
     for d in ["rut/ink", "rut/pouch", "rut/calc"] {
-        world.extend(
-            rut_native::dir_pkgs(
-                &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../..")
-                    .join(d),
-            )
-            .expect("mount case libs")
-            .pkgs,
-        );
+        let walked = rut_native::dir_pkgs(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join(d),
+        )
+        .expect("mount case libs");
+        world.extend(walked.pkgs().iter().cloned());
     }
-    rut_driver::host_pkg_ctx(&world)
+    let mut program = rut_driver::Bundle::builder();
+    for p in world {
+        program = program.pkg(p);
+    }
+    program.build().host_pkg_ctx()
 }
 
 /// The logger use line the harness appends so the original spans of
@@ -159,10 +159,14 @@ fn compile_out(src: &str, module: &str) -> rut_driver::CompileOutput {
 /// mounts, `Logger`'s use appended above included).
 fn compile(src: &str, module: &str) -> rut_driver::Compiled {
     let combined = with_logger_use(src);
-    let mut chain =
-        rut_driver::RutRun::new().mount(rut_driver::Mounted::source(module, &combined).manifest(
-            rut_driver::Manifest::lib(module, &["calc", "calc_host", "ink", "pouch"]),
-        ));
+    let mut program = rut_driver::Bundle::builder().pkg(
+        rut_driver::Pkg::builder(module, &combined, rut_driver::Mode::Impl)
+            .manifest(rut_driver::Manifest::lib(
+                module,
+                &["calc", "calc_host", "ink", "pouch"],
+            ))
+            .build(),
+    );
     for d in ["rut/ink", "rut/pouch", "rut/calc"] {
         let pkgs = rut_native::dir_pkgs(
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -170,10 +174,16 @@ fn compile(src: &str, module: &str) -> rut_driver::Compiled {
                 .join(d),
         )
         .expect("mount case libs");
-        chain = pkgs.pkgs.iter().fold(chain, |r, p| r.mount(p.clone()));
+        for p in pkgs.pkgs() {
+            program = program.pkg(p.clone());
+        }
     }
-    chain
+    rut_driver::Session::builder()
+        .bundle(program.build())
+        .host(rut_std::logger::pkg(|_msg| {}))
+        .host(rut_std::math::pkg())
         .entrypoint(module)
+        .build()
         .compile()
         .expect("compile the case")
 }
@@ -1498,9 +1508,12 @@ fn pouch_vec_via_module_loader_runs() {
     // the full std shape (not just core): the run installs calc's
     // bodies too, and the load-time contract requires mount ↔ bindings
     // to agree
-    let mut world = case_world(); // ink (+ink_host), pouch, calc — from the tree
-    world.push(
-        rut_driver::Mounted::source(
+    let mut program = rut_driver::Bundle::builder();
+    for p in case_world() {
+        program = program.pkg(p); // ink (+ink_host), pouch, calc — from the tree
+    }
+    program = program.pkg(
+        rut_driver::Pkg::builder(
             "app_main",
             r#"
 use pouch::{ Vec };
@@ -1514,25 +1527,24 @@ entry fn main() -> nil {
     Logger::new("app").info(f"{v.len()} {top}");
 }
 "#,
+            rut_driver::Mode::Impl,
         )
         // the root declares the heads it names (the nameability law —
         // mounted-but-undeclared is D5)
         .manifest(rut_driver::Manifest::lib(
             "app_main",
             &["pouch", "ink", "ink_host", "calc"],
-        )),
+        ))
+        .build(),
     );
-    let ctx = rut_driver::host_pkg_ctx(&world);
-    let out = rut_driver::Walk {
-        pkgs: world,
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app_main")
-    .compile()
-    .expect("compile the walk");
+    let program = program.build();
+    let ctx = program.host_pkg_ctx();
+    let out = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app_main")
+        .build()
+        .compile()
+        .expect("compile the walk");
     assert!(
         out.graph.diags.is_empty(),
         "diags: {:?}",
@@ -1571,9 +1583,12 @@ fn std_collection_via_module_loader_runs() {
     // the real rut/pouch source, mounted and used by a
     // consumer: `Vec<T>` is rut source over the engine's `[T]` cell,
     // so this exercises the rut-source module loader end to end
-    let mut world = case_world(); // pouch + ink (+ink_host), calc — from the tree
-    world.push(
-        rut_driver::Mounted::source(
+    let mut program = rut_driver::Bundle::builder();
+    for p in case_world() {
+        program = program.pkg(p); // pouch + ink (+ink_host), calc — from the tree
+    }
+    program = program.pkg(
+        rut_driver::Pkg::builder(
             "app_main",
             r#"
 use core::{ string_join };
@@ -1588,25 +1603,24 @@ entry fn main() -> nil {
     Logger::new("app").info(f"{s.len()} {s}");
 }
 "#,
+            rut_driver::Mode::Impl,
         )
         // the root declares the heads it names (the nameability law —
         // mounted-but-undeclared is D5; core rides free)
         .manifest(rut_driver::Manifest::lib(
             "app_main",
             &["pouch", "ink", "ink_host", "calc"],
-        )),
+        ))
+        .build(),
     );
-    let ctx = rut_driver::host_pkg_ctx(&world);
-    let out = rut_driver::Walk {
-        pkgs: world,
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app_main")
-    .compile()
-    .expect("compile the walk");
+    let program = program.build();
+    let ctx = program.host_pkg_ctx();
+    let out = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app_main")
+        .build()
+        .compile()
+        .expect("compile the walk");
     assert!(
         out.graph.diags.is_empty(),
         "diags: {:?}",
@@ -2652,39 +2666,38 @@ entry fn main() -> nil {
 #[test]
 fn dbg_digest() {
     let src = std::fs::read_to_string("../../examples/02-digest/src/mod.rut").expect("digest.rut");
-    let mut world = Vec::new();
+    let mut program = rut_driver::Bundle::builder();
     // json mounted light (the base only — the encode half's traits and
     // writer)
     for d in ["rut/pouch", "rut/json"] {
-        world.extend(
-            rut_native::dir_pkgs(
-                &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../..")
-                    .join(d),
-            )
-            .expect("mount pkg")
-            .pkgs,
-        );
+        let walked = rut_native::dir_pkgs(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join(d),
+        )
+        .expect("mount pkg");
+        for p in walked.pkgs() {
+            program = program.pkg(p.clone());
+        }
     }
-    world.push(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
-    let out = rut_driver::Walk {
-        pkgs: world,
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
     // the root declares the heads it names (the nameability law —
     // mounted-but-undeclared is D5)
-    .mount(
-        rut_driver::Mounted::source("digests", &src).manifest(rut_driver::Manifest::lib(
-            "digests",
-            &["pouch", "json", "calc"],
-        )),
-    )
-    .entrypoint("digests")
-    .compile()
-    .expect("compile digests");
+    program = program.pkg(
+        rut_driver::Pkg::builder("digests", &src, rut_driver::Mode::Impl)
+            .manifest(rut_driver::Manifest::lib(
+                "digests",
+                &["pouch", "json", "calc"],
+            ))
+            .build(),
+    );
+    let out = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint("digests")
+        .build()
+        .compile()
+        .expect("compile digests");
     assert!(
         out.graph.diags.is_empty(),
         "{:?}",

@@ -67,6 +67,12 @@ use crate::session::Session;
 
 /// the manifest recursion cap — the extension's `MAX_DEP_DEPTH`
 /// mirrored (a guest, not an indexer daemon)
+/// The Decl flavor's module file — the host surface tree's spelling
+/// (`NAME/mod.d.rut`), the twin of a lib body tree's `mod.rut`. The
+/// editor lanes' own statement of the convention (the driver's
+/// vocabulary sealed).
+const DECL_CHILD_FILE: &str = "mod.d.rut";
+
 pub(crate) const MAX_DEP_DEPTH: usize = 8;
 
 /// the per-root file budget — the extension's `MAX_DEP_FILES`
@@ -352,7 +358,7 @@ fn mount_mod_tree(
     // single-file one — the `child_dir` rule).
     let root_dir = dirname(&root_path);
     let child_file = if decl_flavor {
-        rut_driver::decl::DECL_CHILD_FILE
+        DECL_CHILD_FILE
     } else {
         "mod.rut"
     };

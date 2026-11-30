@@ -74,35 +74,36 @@ struct Widget {
 }
 
 fn session(fuel: Option<u64>, invocations: &Rc<Cell<u32>>) -> rut_vm::interp::Vm {
+    let mut program = rut_driver::Bundle::builder();
     // the source uses `pouch` — a third-party pkg, walked from the tree
-    let mut world = rut_native::dir_pkgs(
+    let pouch = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/pouch"),
     )
-    .expect("mount pouch")
-    .pkgs;
-    // `re` — this test's own host pkg, declared in tests/data/re
-    world.extend(
-        rut_native::dir_pkgs(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/re"),
-        )
-        .expect("mount re")
-        .pkgs,
-    );
-    let expected = rut_driver::declared_host_fns(&world);
-    let compiled = rut_driver::Walk {
-        pkgs: world,
-        root: String::new(),
+    .expect("mount pouch");
+    for p in pouch.pkgs() {
+        program = program.pkg(p.clone());
     }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .mount(
-        rut_driver::Mounted::source("app_re", SRC)
-            .manifest(rut_driver::Manifest::lib("app_re", &["pouch", "re"])),
+    // `re` — this test's own host pkg, declared in tests/data/re
+    let re = rut_native::dir_pkgs(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/re"),
     )
-    .entrypoint("app_re")
-    .compile()
-    .unwrap();
+    .expect("mount re");
+    for p in re.pkgs() {
+        program = program.pkg(p.clone());
+    }
+    program = program.pkg(
+        rut_driver::Pkg::builder("app_re", SRC, rut_driver::Mode::Impl)
+            .manifest(rut_driver::Manifest::lib("app_re", &["pouch", "re"]))
+            .build(),
+    );
+    let program = program.build();
+    let expected = program.expected_host_fns();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app_re")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "{}",

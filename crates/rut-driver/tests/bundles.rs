@@ -5,19 +5,19 @@
 
 use std::path::Path;
 
-use rut_driver::Mounted;
-
 mod common;
 use common::{dep_dir, empty, load_path, pack_bin, pack_zip, pkg_named};
+
+use rut_driver::Mode;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
 #[allow(dead_code)] // not every suite in this file needs both lanes
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .build()
             .compile(),
     )
 }
@@ -27,15 +27,24 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
 #[allow(dead_code)]
 fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
+        rut_driver::Session::builder()
             // the root DECLARES its calc use (the structural form; the
             // offer stays the walked tree pkg)
-            .mount(
-                Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
+            .bundle(
+                rut_driver::Bundle::builder()
+                    .pkg(
+                        rut_driver::Pkg::builder(spec, src, Mode::Impl)
+                            .manifest(rut_driver::Manifest::lib(spec, &["calc_host"]))
+                            .build(),
+                    )
+                    .pkg(
+                        rut_native::tree_pkg("calc_host")
+                            .expect("the toolchain tree's rut/calc_host"),
+                    )
+                    .build(),
             )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
             .entrypoint(spec)
+            .build()
             .compile(),
     )
 }
@@ -78,12 +87,16 @@ fn make_dir(base: &Path) -> std::path::PathBuf {
     dir
 }
 
-fn linked_binary(loaded: &rut_driver::Walk) -> Vec<u8> {
-    let g = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+fn linked_binary(loaded: &rut_driver::Bundle) -> Vec<u8> {
+    let mut program = rut_driver::Bundle::builder();
+    for p in loaded.pkgs().iter().cloned() {
+        program = program.pkg(p);
+    }
+    let root = loaded.root().to_string();
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(&root)
+        .build()
         .compile()
         .expect("compile the walk");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
@@ -119,25 +132,26 @@ fn in_memory_bytes_load_without_a_file() {
     let base = rut_testkit::Scratch::new("bundle-mem");
     let dir = make_dir(&base);
     let bytes = pack_bin(&dir, &empty()).unwrap();
-    let loaded = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .unwrap();
-    assert_eq!(loaded.root, "mod");
-    // the root mounts as a compiled body — the decoded `.rutc`
-    assert!(matches!(
-        loaded.pkg("mod").unwrap().body,
-        rut_driver::MountedBody::Compiled(_)
-    ));
-    assert!(loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+    let loaded = rut_driver::Bundle::parse(&bytes).unwrap();
+    assert_eq!(loaded.root(), "mod");
+    // the root mounts as a compiled body — the decoded `.rutc` (no
+    // source text rides it)
+    assert!(
+        pkg_named(&loaded, "mod").src().is_empty(),
+        "the root mounts as the decoded `.rutc` binary"
+    );
+    let mut program = rut_driver::Bundle::builder();
+    for p in loaded.pkgs().iter().cloned() {
+        program = program.pkg(p);
+    }
+    let root = loaded.root().to_string();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(&root)
+        .build()
         .compile()
-        .unwrap()
-        .graph
-        .program
-        .is_some());
+        .unwrap();
+    assert!(compiled.graph.program.is_some());
 }
 
 #[test]
@@ -189,9 +203,10 @@ fn a_single_file_child_mounts_beside_the_declaring_file_in_the_zip_lane() {
     let loaded =
         common::load(&app, &common::Table::from(table).depot()).expect("the zip dep mounts");
     let dep_pkg = common::pkg_named(&loaded, "dep");
-    assert_eq!(dep_pkg.mods.keys().collect::<Vec<_>>(), vec!["tool"]);
+    assert_eq!(dep_pkg.children().keys().collect::<Vec<_>>(), vec!["tool"]);
     assert_eq!(
-        dep_pkg.mods["tool"].file, "tool.rut",
+        dep_pkg.children()["tool"].file,
+        "tool.rut",
         "the single-file twin's record is its own name beside the declaring file"
     );
 }
@@ -204,7 +219,6 @@ fn refusals() {
     // no rut.jsonc entry at all
     let not_a_bundle = rut_driver::bundle::write_bundle(&[("x.rut".into(), src.to_vec())]).unwrap();
     let err = rut_driver::Bundle::parse(&not_a_bundle)
-        .and_then(|b| b.walk())
         .unwrap_err()
         .to_string();
     assert!(err.contains("rut.jsonc"), "{err}");
@@ -223,10 +237,7 @@ fn refusals() {
             ("x.rut".into(), src.to_vec()),
         ])
         .unwrap();
-        let err = rut_driver::Bundle::parse(&old)
-            .and_then(|b| b.walk())
-            .unwrap_err()
-            .to_string();
+        let err = rut_driver::Bundle::parse(&old).unwrap_err().to_string();
         assert!(err.contains("entry.lib: repealed"), "{err}");
     }
 
@@ -241,10 +252,7 @@ fn refusals() {
             ("x.rut".into(), src.to_vec()),
         ])
         .unwrap();
-        let err = rut_driver::Bundle::parse(&old)
-            .and_then(|b| b.walk())
-            .unwrap_err()
-            .to_string();
+        let err = rut_driver::Bundle::parse(&old).unwrap_err().to_string();
         assert!(err.contains("format_version"), "{err}");
         assert!(err.contains("reads bundle format_version 13 only"), "{err}");
         assert!(err.contains("re-pack the directory"), "{err}");
@@ -263,7 +271,6 @@ fn refusals() {
     ])
     .unwrap();
     let err = rut_driver::Bundle::parse(&old_name)
-        .and_then(|b| b.walk())
         .unwrap_err()
         .to_string();
     assert!(err.contains("no `rut.jsonc` entry"), "{err}");
@@ -277,7 +284,6 @@ fn refusals() {
     ])
     .unwrap();
     let err = rut_driver::Bundle::parse(&no_format)
-        .and_then(|b| b.walk())
         .unwrap_err()
         .to_string();
     assert!(err.contains("rutbundle"), "{err}");
@@ -288,10 +294,7 @@ fn refusals() {
     let mut bytes = pack_bin(&dir, &empty()).unwrap();
     let at = 30 + make_dir_manifest().len();
     bytes[at] ^= 0x01;
-    let err = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .unwrap_err()
-        .to_string();
+    let err = rut_driver::Bundle::parse(&bytes).unwrap_err().to_string();
     assert!(err.contains("CRC"), "{err}");
 
     // a pack whose declared surface file is missing refuses loudly
@@ -422,37 +425,31 @@ fn the_declared_kind_dispatches_in_bundle_groups_too() {
     )
     .unwrap();
     let dev_bytes = pack_bin(&m2, &empty()).unwrap();
-    let session = rut_driver::Bundle::parse(&dev_bytes)
-        .and_then(|b| b.walk())
-        .unwrap();
+    let session = rut_driver::Bundle::parse(&dev_bytes).unwrap();
     let sf = pkg_named(&session, "s");
-    assert!(
-        matches!(
-            sf.body,
-            rut_driver::MountedBody::Source { is_decl: true, .. }
-        ),
+    assert_eq!(
+        sf.mode(),
+        rut_driver::Mode::Decl,
         "the surface-only group is a decl unit: {:?}",
-        sf.body
+        sf.mode()
     );
-    let g = session
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&session.root)
+    let g = rut_driver::Session::builder()
+        .bundle(session.clone())
+        .build()
         .compile()
         .unwrap();
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
     assert!(g.graph.program.is_some());
 
     // and the declared host spelling still mounts as a host body (the
-    // kind is honored from the field, pack to load)
-    let session = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .unwrap();
-    assert!(matches!(
-        pkg_named(&session, "s").body,
-        rut_driver::MountedBody::Host { .. }
-    ));
+    // kind is honored from the field, pack to load — the ctx
+    // partitions the rows under the pkg's bare-name scope)
+    let session = rut_driver::Bundle::parse(&bytes).unwrap();
+    assert!(rut_driver::Bundle::builder()
+        .pkg(pkg_named(&session, "s").clone())
+        .build()
+        .host_pkg_ctx()
+        .is_mounted("s"));
 }
 
 #[test]
@@ -545,54 +542,59 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
     let bundle = base.join("main.rutbundle");
     std::fs::write(&bundle, &bytes).unwrap();
     let session = load_path(&bundle, &empty()).unwrap();
-    assert_eq!(session.root, "main");
-    assert!(matches!(
-        session.pkg("main").expect("m mounted").body,
-        rut_driver::MountedBody::Compiled(_)
-    ));
-    let sf = pkg_named(&session, "s");
+    assert_eq!(session.root(), "main");
     assert!(
-        matches!(sf.body, rut_driver::MountedBody::Host { .. }),
+        pkg_named(&session, "main").src().is_empty(),
+        "m mounted as a compiled body"
+    );
+    let sf = pkg_named(&session, "s");
+    // the host pkg rode along as a host body — its rows mount under
+    // the pkg's bare-name scope
+    assert!(
+        rut_driver::Bundle::builder()
+            .pkg(sf.clone())
+            .build()
+            .host_pkg_ctx()
+            .is_mounted("s"),
         "the host pkg rode along as a host body"
     );
-    // the first-mount edge + the structural manifest: a group records
-    // the ARCHIVE ROOT as its puller, and every archive pkg rides its
-    // own in-archive manifest
+    // the first-mount edge + the structural manifest: the ARCHIVE ROOT
+    // pulls its groups (they mount under the root's closure — the edge
+    // record itself is the walk's internal bookkeeping; the reads pin
+    // the root and each group's own manifest), and every archive pkg
+    // rides its own in-archive manifest
     let mf = pkg_named(&session, "m");
     assert_eq!(
-        sf.mounted_by.as_deref(),
-        Some("main"),
-        "the archive root pulled its groups"
+        session.root(),
+        "main",
+        "the archive root pulled its groups and leads the program"
     );
-    assert_eq!(mf.mounted_by.as_deref(), Some("main"));
+    assert_eq!(mf.manifest().name.as_deref(), Some("m"));
     assert!(
-        session.pkg("main").unwrap().mounted_by.is_none(),
-        "the bundle root has no parent"
-    );
-    assert_eq!(mf.manifest.name.as_deref(), Some("m"));
-    assert!(
-        mf.manifest.deps.contains_key("s"),
+        mf.manifest().deps.contains_key("s"),
         "the group's own dep rows ride"
     );
-    let g = session
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&session.root)
+    let g = rut_driver::Session::builder()
+        .bundle(session.clone())
+        .build()
         .compile()
         .unwrap();
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
     assert!(g.graph.program.is_some());
 
-    // a bundle missing a declared dep group is a load error naming it
+    // a bundle missing a declared dep group is a load error naming it —
+    // the decode gate passes (the handle builds); the missing group is
+    // the run chain's first fallible step (the deferred-offer law)
     let stripped: Vec<(String, Vec<u8>)> = entries
         .iter()
         .filter(|(n, _)| !n.starts_with(&format!("{m_dir}/")))
         .cloned()
         .collect();
     let bytes = rut_driver::bundle::write_bundle(&stripped).unwrap();
-    let err = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
+    let err = rut_driver::Session::builder()
+        .bundle(rut_driver::Bundle::parse(&bytes).expect("the decode gate passes"))
+        .build()
+        .compile()
         .unwrap_err()
         .to_string();
     assert!(err.contains("missing its `m` dependency group"), "{err}");
@@ -651,7 +653,7 @@ fn the_directory_manifest_speaks_jsonc() {
     )
     .unwrap();
     let loaded = load_path(&dir, &empty()).unwrap();
-    let root = loaded.root;
+    let root = loaded.root();
     assert_eq!(root, "mod");
 }
 
@@ -712,16 +714,20 @@ fn a_packed_re_export_loads_when_the_re_exporter_owns_no_fn() {
     );
 
     let bytes = pack_bin(&app, &empty()).unwrap();
-    let loaded = match rut_driver::Bundle::parse(&bytes).and_then(|b| b.walk()) {
+    let loaded = match rut_driver::Bundle::parse(&bytes) {
         Ok(l) => l,
         Err(e) => panic!("LOAD REFUSED: {e}"),
     };
     // the program runs on the loaded bundle: `main` answers f's 7
-    let g = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+    let mut program = rut_driver::Bundle::builder();
+    for p in loaded.pkgs().iter().cloned() {
+        program = program.pkg(p);
+    }
+    let root = loaded.root().to_string();
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(&root)
+        .build()
         .compile()
         .expect("compile the loaded walk");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);

@@ -9,8 +9,8 @@
 //! recurses into the mounted `net/mod.d.rut` (a `mod` whose child is
 //! not mounted is the loud error — the parse-only silent drop is
 //! gone), and every row carries the mod path it lives under
-//! ([`HostRow::path`]). The registration string is
-//! [`HostRow::full_name`] — `pkg::net::connect` — and an async row's
+//! (`HostRow::path` — crate internal). The registration string is
+//! `HostRow::full_name` — `pkg::net::connect` — and an async row's
 //! family (`__start`/`__yield`/`__take`/`__cancel`) expands onto that
 //! same qualified name.
 //!
@@ -49,7 +49,7 @@ use crate::session::{HostRow, Mounted, MountedBody};
 
 /// The host surface tree's module file — the Decl flavor's spelling
 /// (`NAME/mod.d.rut`), the twin of a lib body tree's `mod.rut`.
-pub const DECL_CHILD_FILE: &str = "mod.d.rut";
+pub(crate) const DECL_CHILD_FILE: &str = "mod.d.rut";
 
 /// The engine prelude's ONE canonical embed — `core`, the decl file
 /// the compiler itself carries. The install lane writes the store
@@ -127,7 +127,7 @@ fn ty_text(ast: &Ast, t: TyRef) -> String {
     }
 }
 
-/// Lower a `.d.rut` surface into a host-body [`Mounted`]: every
+/// Lower a `.d.rut` surface into a host-body `Mounted`: every
 /// `host fn` becomes a bodyless host entry carrying its mod path —
 /// the embedding Rust binds the bodies at run time. `children` is the
 /// MOUNTED tree (mod path → source, the `crate::mods::mount_mod_children`

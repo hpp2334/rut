@@ -34,7 +34,9 @@ fn lib_pkg(dir: &Path, name: &str) {
     write(
         dir,
         "src/mod.rut",
-        &format!("pub fn answer() -> i64 {{ return {name}_answer(); }}\nfn {name}_answer() -> i64 {{ return 42; }}\n"),
+        &format!(
+            "pub fn answer() -> i64 {{ return {name}_answer(); }}\nfn {name}_answer() -> i64 {{ return 42; }}\n"
+        ),
     );
 }
 
@@ -55,12 +57,16 @@ fn host_pkg(dir: &Path, name: &str) {
     );
 }
 
-fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Walk, entry: &str) -> R {
-    let g = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, entry: &str) -> R {
+    let mut program = rut_driver::Bundle::builder();
+    for p in loaded.pkgs().iter().cloned() {
+        program = program.pkg(p);
+    }
+    let root = loaded.root().to_string();
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(&root)
+        .build()
         .compile()
         .expect("compile the walk");
     assert!(
@@ -135,7 +141,7 @@ fn a_source_zip_dep_packs_mounts_and_runs() {
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), zip.clone());
     let loaded = load(&app, &Table::from(map).depot()).expect("mount the zip dep");
-    assert_eq!(loaded.root, "app");
+    assert_eq!(loaded.root(), "app");
     let answer: i64 = run_entry(loaded, "go");
     assert_eq!(answer, 42);
 }

@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 /// Compile a module graph and run its `main`, returning the exit code.
 fn run_graph(modules: &[(&str, &str)]) -> i32 {
-    let mut chain = rut_driver::RutRun::new();
+    let mut program = rut_driver::Bundle::builder();
     // the hand world declares loosely: every pkg names every other
     // (the law bounds uses by declarations, never declarations by
     // uses — the suites' negative shapes are satisfaction/closure
@@ -23,13 +23,19 @@ fn run_graph(modules: &[(&str, &str)]) -> i32 {
             .map(|(s, _)| *s)
             .filter(|s| *s != *spec)
             .collect();
-        chain = chain.mount(
-            rut_driver::Mounted::source(spec, *src)
-                .manifest(rut_driver::Manifest::lib(spec, &heads)),
+        program = program.pkg(
+            rut_driver::Pkg::builder(spec, src, rut_driver::Mode::Impl)
+                .manifest(rut_driver::Manifest::lib(spec, &heads))
+                .build(),
         );
     }
     let (root, _) = modules.last().expect("root");
-    let g = chain.entrypoint(root).compile().expect("compile the graph");
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(root)
+        .build()
+        .compile()
+        .expect("compile the graph");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
     let binary = rut_core::binary::encode(g.graph.program.as_ref().expect("program"));
     let prog = rut_core::binary::decode(&binary).expect("decode");
@@ -51,7 +57,7 @@ fn run_graph(modules: &[(&str, &str)]) -> i32 {
 
 /// Compile a module graph and return its diagnostics (the refusal lane).
 fn compile_expect_err(modules: &[(&str, &str)]) -> Vec<String> {
-    let mut chain = rut_driver::RutRun::new();
+    let mut program = rut_driver::Bundle::builder();
     // the same loose table as [`run_graph`]: every pkg names every other
     for (spec, src) in modules {
         let heads: Vec<&str> = modules
@@ -59,13 +65,19 @@ fn compile_expect_err(modules: &[(&str, &str)]) -> Vec<String> {
             .map(|(s, _)| *s)
             .filter(|s| *s != *spec)
             .collect();
-        chain = chain.mount(
-            rut_driver::Mounted::source(spec, *src)
-                .manifest(rut_driver::Manifest::lib(spec, &heads)),
+        program = program.pkg(
+            rut_driver::Pkg::builder(spec, src, rut_driver::Mode::Impl)
+                .manifest(rut_driver::Manifest::lib(spec, &heads))
+                .build(),
         );
     }
     let (root, _) = modules.last().expect("root");
-    let g = chain.entrypoint(root).compile().expect("compile the graph");
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(root)
+        .build()
+        .compile()
+        .expect("compile the graph");
     g.graph.diags.iter().map(|d| d.msg.clone()).collect()
 }
 
