@@ -44,7 +44,7 @@ entry fn main() {
   a transparent name.
 - **One name = one type**: an alias may not share its name with any
   other module-scope binding of the same file — alias, enum, struct,
-  class, interface, fn, module `let`, `mod` edge, or use leaf (the
+  class, interface, fn, module `const`, `mod` edge, or use leaf (the
   one-name law). The check is symmetric: the second spelling errors,
   whichever order they spell, citing the first's kind.
 - Visibility: `pub`, `pub(super)`, `pub(pkg)` parse on

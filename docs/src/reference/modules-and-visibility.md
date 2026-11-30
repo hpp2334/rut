@@ -12,12 +12,15 @@ Allowed at module scope:
 |---|---|
 | import | `use pkg::{ A, B };` / `use pkg::A;` / `use pkg::a::b::{ C };` — `pub`-prefixed to re-export (see below) |
 | child module | `mod name;` / `pub mod name;` — declares a **file module** |
-| binding | `let name: T = expr;` (also under `pub`) |
+| binding | `const name: T = expr;` (also under `pub`) |
 | enum / struct / class / interface | `enum E { .. }`, `struct S { .. }`, `class C { .. }`, `interface I { .. }` |
 | impl block | `impl T { .. }` — inherent, the type's module only |
 | function | `fn f(..) { .. }`, `async fn f(..) { .. }` |
 | entry point | `entry fn f(..) { .. }` |
 | alias | `type X = A;` (see [Type aliases and union bounds](type-aliases.md)) |
+
+`let` is a function-local binding; a module-scope `let` is a diagnostic
+naming the `const` fix.
 
 Anything else — calls, any statement — is a compile error:
 *statements are not allowed at module scope — modules contain
@@ -167,7 +170,7 @@ name is a mounted export no use spells at all:
 package-level, and it covers every module-scope binding — not just
 use leaves. A file's scope binds each name at most once, by a
 declaration of any kind (class, struct, enum, interface, alias, fn,
-module `let`, `mod` edge) or by a use leaf; the SECOND spelling of a
+module `const`, `mod` edge) or by a use leaf; the SECOND spelling of a
 name in the same file errors, citing the first:
 
 ```text
@@ -200,7 +203,7 @@ inner wins:
 
 **Siblings never meet — across kinds.** The law is per FILE (module ↔
 file is 1:1): a fn in one sibling beside a class in the other, two
-module `let`s of one name, or a `mod NAME;` edge beside a sibling's
+module `const`s of one name, or a `mod NAME;` edge beside a sibling's
 decl — all legal, each file resolving its own. Two of the SAME kind
 still refuse across siblings — two fns, or two types, of one name
 (the two exceptions spelled out below). Cross-module access stays
@@ -261,7 +264,7 @@ Consequences:
   a fn, generic fn, type (class/struct), enum, interface, or host-surface
   const re-export binds through it like any of the exporter's own `pub`
   names, and a chain of re-exports collapses to the original declaration.
-  A module `let` has no surface row (it is not a surface const), so a
+  A module `const` has no surface row (it is not a surface const), so a
   `pub use` naming one refuses at the re-exporting use line.
 - **The editor reads the edge.** Re-exported names complete through
   the module (`use mid::{ ⏐` offers `helper`, the detail naming the
@@ -358,15 +361,17 @@ doors:
 | use path | `use pkg::a::b::{ C }` | `::` — cross-package **and own-package module**, the import |
 | qualified position | `a::b::C` / `a::b::f(..)` | `::` — intra-package, at the use site |
 
-### Module-level `let`
+### Module-level `const`
 
-Initializers must be **load-time literals** — this build accepts an
+A module constant is declared with `const`; `let` is a function-local
+binding, so a module-scope `let` is a diagnostic naming the `const`
+fix. Initializers must be **load-time literals** — this build accepts an
 `Int`, `Float`, `Str`, or `Bool` literal and nothing else. An operator,
 an enum member, a record literal, `[nil; n]`, `type_id<T>()`, or any
 call is refused:
 
 ```text
-error: module `let` initializers must be load-time expressions — literals only in this build
+error: module `const` initializers must be load-time expressions — literals only in this build
 ```
 
 ```rut
@@ -413,12 +418,18 @@ Sharing is not gated at all: every non-primitive is a shared cell (see
 visible through every handle, and a const binding shares like any
 other — `const` is *about the name*, never a copy or a fence.
 
-> **Two meanings of "const".** This page's `const` is the *const
-> binding* — the statement head `const x = e;` in rut source. The
-> **surface const** is a different animal: the load-time constants a
-> dependency's `.d.rut` interface (or a host package) exports, bound
-> bare by a `use` — spelled `let` in the interface, never `const`
-> (see [Host fns and declaration files](host-fns.md#the-surface-grammar)).
+The same keyword at module scope declares the load-time constant (see
+[Module-level `const`](#module-level-const)); there `const` is the
+declaration head, and `let` is not a module-scope item.
+
+> **Two meanings of "const".** This page's `const` is the *binding
+> head*: inside a body, `const x = e;` is the shallow reassignment
+> opt-out; at module scope, the same keyword declares the load-time
+> constant. The **surface const** is a different animal: the load-time
+> constants a dependency's `.d.rut` interface (or a host package)
+> exports, bound bare by a `use` — spelled `pub const` in the interface,
+> the one surface-const spelling (see
+> [Host fns and declaration files](host-fns.md#the-surface-grammar)).
 
 ## Visibility
 
@@ -437,7 +448,7 @@ and every class member — carries a visibility:
   (a child module sees its ancestors' privates, never a sibling's).
 - The paren forms `pub(mod)` / `pub(self)` are gone — a paren scope
   other than `super`/`pkg` is the ordinary `pub(..)` error.
-- Applies uniformly: `let`, `enum`, `struct`, `class`, `interface`,
+- Applies uniformly: `const`, `enum`, `struct`, `class`, `interface`,
   `impl` (an impl exports with its target type), `fn`, `type` aliases,
   the `mod` edge itself (`pub mod` opens the child's `pub` members
   to other packages; a plain `mod` keeps the child package-internal),

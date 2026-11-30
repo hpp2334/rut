@@ -89,15 +89,15 @@ Rules:
   declaration.
 - **A surface const is a float literal** — the type must be `f64`
   (spelled or inferred off the literal), the initializer a float
-  literal or its negation (`pub let INFINITY: f64 = inf;`, `pub let
+  literal or its negation (`pub const INFINITY: f64 = inf;`, `pub const
   MIN: f64 = -1.7976931348623157e308;`). Anything else — a call,
   arithmetic, an `f32` literal, another type — refuses loudly at the
   lowering. One const, one name across the pkg: the rows bind bare at
   the root, so a name folded twice (here or in a sibling module) refuses.
-  This is the one spelling — the manifest's old `consts` table is
-  retired: the key refuses loudly on the ONE grammar, every lane
-  (directory door, bundle reader, zip boundary — nothing old mounts;
-  stale bytes re-pack).
+  The surface `pub const` is the one spelling — the manifest's old
+  `consts` table is retired: the key refuses loudly on the ONE grammar,
+  every lane (directory door, bundle reader, zip boundary — nothing old
+  mounts; stale bytes re-pack).
 - **`any` is not in the language.** An `any` spelling fails at
   resolution as an unknown type — there is no `any` type to write.
   Seal polymorphic values with `opaque(v)` / `opaque::downcast<T>(v)`
