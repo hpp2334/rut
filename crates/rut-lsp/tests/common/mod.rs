@@ -871,7 +871,7 @@ pub mod rut_new {
         format!("file://{}", calc(rel))
     }
 
-    pub const ROOT: &str = "mod child;\nmod m;\n\npub let LIMIT: i32 = 7;\nlet HIDDEN: i32 = 3;\n\npub fn rootfn() -> i32 { return 1; }\nfn rootpriv() -> i32 { return 2; }\n\npub struct RootTy {\n    a: i32,\n}\n\nentry fn main() -> nil {\n    let x = m::mk(41).bump();\n}\n";
+    pub const ROOT: &str = "mod child;\nmod m;\n\npub const LIMIT: i32 = 7;\nconst HIDDEN: i32 = 3;\n\npub fn rootfn() -> i32 { return 1; }\nfn rootpriv() -> i32 { return 2; }\n\npub struct RootTy {\n    a: i32,\n}\n\nentry fn main() -> nil {\n    let x = m::mk(41).bump();\n}\n";
 
     /// `child`'s on-disk head (a pin's open document replaces it —
     /// this indexed text is what the index lane laid down on the uri,
@@ -879,15 +879,15 @@ pub mod rut_new {
     pub const CHILD_HEAD: &str = "mod sub;\n\npub fn kid() -> i32 { return 3; }\n";
 
     /// the leaf module `m`: the leaf kinds the lanes gate — a fn, a
-    /// type (+ its impl), a module let, a `pub(pkg)` fn, a private
+    /// type (+ its impl), a module const, a `pub(pkg)` fn, a private
     /// fn, a nested `grid`, and the use rows (a private import, a
     /// `pub use` re-export, a private import of the nested module's
-    /// let)
-    pub const M: &str = "pub mod grid;\n\nuse grid::{ cell };\npub use grid::{ G };\nuse grid::{ GK };\n\npub struct Counter {\n    n: i32,\n}\nimpl Counter {\n    pub fn bump(self) -> i32 { return self.n + 1; }\n}\npub fn mk(n: i32) -> Counter { return Counter { n: n }; }\nfn secret() -> i32 { return 5; }\npub(pkg) fn pkgfn() -> i32 { return 6; }\npub let STEP: i32 = 2;\npub struct Box2<T> {\n    v: T,\n}\nimpl<T> Box2<T> {\n    pub fn get(self) -> T { return self.v; }\n}\npub fn mk_box<T>(v: T) -> Box2<T> { return Box2 { v: v }; }\n";
+    /// const)
+    pub const M: &str = "pub mod grid;\n\nuse grid::{ cell };\npub use grid::{ G };\nuse grid::{ GK };\n\npub struct Counter {\n    n: i32,\n}\nimpl Counter {\n    pub fn bump(self) -> i32 { return self.n + 1; }\n}\npub fn mk(n: i32) -> Counter { return Counter { n: n }; }\nfn secret() -> i32 { return 5; }\npub(pkg) fn pkgfn() -> i32 { return 6; }\npub const STEP: i32 = 2;\npub struct Box2<T> {\n    v: T,\n}\nimpl<T> Box2<T> {\n    pub fn get(self) -> T { return self.v; }\n}\npub fn mk_box<T>(v: T) -> Box2<T> { return Box2 { v: v }; }\n";
 
     /// `m`'s nested module (`GK`, the let the private import names)
     pub const GRID: &str =
-        "pub fn cell() -> i32 { return 9; }\npub let G: i32 = 1;\npub let GK: i32 = 1;\n";
+        "pub fn cell() -> i32 { return 9; }\npub const G: i32 = 1;\npub const GK: i32 = 1;\n";
 
     /// `child`'s own child
     pub const SUB: &str = "pub fn deep() -> i32 { return 4; }\n";
@@ -897,10 +897,10 @@ pub mod rut_new {
     pub const CALC_ROOT: &str = "pub mod math;\npub fn ctop() -> i32 { return 10; }\n";
 
     /// the dep's `math` module — `m`'s shape under its own names
-    pub const CALC_MATH: &str = "pub mod grid;\n\nuse grid::{ cell };\npub use grid::{ G };\nuse grid::{ GK };\n\npub struct Calc {\n    d: i32,\n}\nimpl Calc {\n    pub fn deg(self) -> i32 { return self.d; }\n}\npub fn cmk(d: i32) -> Calc { return Calc { d: d }; }\nfn hidden() -> i32 { return 0; }\npub(pkg) fn cpkg() -> i32 { return 6; }\npub let CPI: f64 = 3.14;\n";
+    pub const CALC_MATH: &str = "pub mod grid;\n\nuse grid::{ cell };\npub use grid::{ G };\nuse grid::{ GK };\n\npub struct Calc {\n    d: i32,\n}\nimpl Calc {\n    pub fn deg(self) -> i32 { return self.d; }\n}\npub fn cmk(d: i32) -> Calc { return Calc { d: d }; }\nfn hidden() -> i32 { return 0; }\npub(pkg) fn cpkg() -> i32 { return 6; }\npub const CPI: f64 = 3.14;\n";
 
     pub const CALC_GRID: &str =
-        "pub fn cell() -> i32 { return 9; }\npub let G: i32 = 1;\npub let GK: i32 = 1;\n";
+        "pub fn cell() -> i32 { return 9; }\npub const G: i32 = 1;\npub const GK: i32 = 1;\n";
 
     /// the app package's files: (the uri-relative path, its mod path,
     /// its text) — what both lanes mount

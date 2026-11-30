@@ -137,12 +137,12 @@ pub(super) fn walk_top_lane(
             ));
         }
         // the host body's constants (`calc_host`'s `PI` family) RETIRED:
-        // the surface `let` row is the one spelling (`pub let PI: f64 =
+        // the surface `const` row is the one spelling (`pub const PI: f64 =
         // 3.141592653589793;`, `inf`/`-inf` for the non-finite pair) —
         // the key refuses loudly, everywhere (no discard-by-decree lane)
         "consts" => {
             return Err(ManifestError(
-                "consts: retired — declare `pub let NAME: f64 = <literal>;` in the surface; \
+                "consts: retired — declare `pub const NAME: f64 = <literal>;` in the surface; \
                  delete the key"
                     .into(),
             ));

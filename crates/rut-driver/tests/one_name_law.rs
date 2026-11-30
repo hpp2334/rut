@@ -15,7 +15,7 @@
 //!   decl-vs-use pair keeps the use-citation shape;
 //! - the a/b/c illustration: siblings bind freely, the third file's
 //!   two use leaves collide at the second leaf;
-//! - the LEGAL relaxations: fn↔type and let↔let across siblings —
+//! - the LEGAL relaxations: fn↔type and const↔const across siblings —
 //!   each file resolves its own, qualified access works;
 //! - the conservative boundary: fn↔fn across siblings still refuses
 //!   (the compile keys are name-keyed); type↔type rides the same
@@ -198,41 +198,41 @@ fn same_file_kind_pairs_refuse_citing_the_first() {
             "{kind} x fn: {ds:?}"
         );
     }
-    // let↔let and let↔fn/let↔type (module lets ride pass 2 in source
+    // const↔const and const↔fn/const↔type (module consts ride pass 2 in source
     // order, so the citation follows the source order)
-    let ds = diags_of("let V = 1;\nlet V = 2;\nentry fn main() { }\n");
+    let ds = diags_of("const V = 1;\nconst V = 2;\nentry fn main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `V`")
-            && d.contains("the module let already declares it in this file")),
-        "let x let: {ds:?}"
+            && d.contains("the module const already declares it in this file")),
+        "const x const: {ds:?}"
     );
-    let ds = diags_of("fn V() { }\nlet V = 1;\nentry fn main() { }\n");
+    let ds = diags_of("fn V() { }\nconst V = 1;\nentry fn main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `V`")
             && d.contains("the fn already declares it in this file")),
         "fn x let: {ds:?}"
     );
-    let ds = diags_of("let V = 1;\nfn V() { }\nentry fn main() { }\n");
+    let ds = diags_of("const V = 1;\nfn V() { }\nentry fn main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `V`")
-            && d.contains("the module let already declares it in this file")),
-        "let x fn: {ds:?}"
+            && d.contains("the module const already declares it in this file")),
+        "const x fn: {ds:?}"
     );
-    let ds = diags_of("struct V { v: i32 }\nlet V = 1;\nentry fn main() { }\n");
+    let ds = diags_of("struct V { v: i32 }\nconst V = 1;\nentry fn main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `V`")
             && d.contains("the struct already declares it in this file")),
         "type x let (the let always cites the type): {ds:?}"
     );
     // mod edge ↔ every kind: `mod m;` binds a file-scope name
-    // like any decl (the edge registers in pass 1a, so fns/lets cite
+    // like any decl (the edge registers in pass 1a, so fns/consts cite
     // it)
     for decl in [
         "fn m() { }",
         "class m { }",
         "struct m { v: i32 }",
         "enum m { M }",
-        "let m = 1;",
+        "const m = 1;",
     ] {
         let ds = diags_of(&format!("mod m;\n{decl}\nentry fn main() {{ }}\n"));
         assert!(
@@ -270,7 +270,7 @@ fn decl_vs_use_refuses_with_the_use_citation() {
         "interface Foo { }",
         "type Foo = i64;",
         "fn Foo() { }",
-        "let Foo = 1;",
+        "const Foo = 1;",
     ] {
         let pkgs = vec![
             modpkg("pkga", "pub fn Foo() -> i32 { return 1; }\n", vec![]),
@@ -389,17 +389,17 @@ fn fn_vs_type_in_sibling_modules_is_legal_each_file_resolves_its_own() {
 }
 
 #[test]
-fn lets_share_names_across_siblings() {
+fn consts_share_names_across_siblings() {
     // a's `LIMIT` is 3, b's is 5 — the value lane resolves per file
-    // (let_in), the qualified spellings never blur
+    // (const_in), the qualified spellings never blur
     let pkgs = vec![
         modpkg("dep", "entry fn main() -> i32 { return 0; }\n", vec![]),
         modpkg(
             "pkg",
             "mod a;\nmod b;\nentry fn main() -> i32 { return a::LIMIT + b::LIMIT; }\n",
             vec![
-                ("a", Vis::Self_, "pub let LIMIT = 3;\n"),
-                ("b", Vis::Self_, "pub let LIMIT = 5;\n"),
+                ("a", Vis::Self_, "pub const LIMIT = 3;\n"),
+                ("b", Vis::Self_, "pub const LIMIT = 5;\n"),
             ],
         ),
     ];

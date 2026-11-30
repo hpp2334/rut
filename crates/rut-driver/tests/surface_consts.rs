@@ -1,4 +1,4 @@
-//! Surface consts (P1): a `.d.rut` surface's `let` rows fold into the
+//! Surface consts (P1): a `.d.rut` surface's `const` rows fold into the
 //! host body's const table — the literal-only law (D3: f64 typed or
 //! inferred off a FLOAT LITERAL, `inf`/`-inf` included, negation
 //! folded at the lowering; the surface computes nothing). One const,
@@ -17,16 +17,16 @@ use rut_driver::{Mode, Pkg};
 /// fold)
 const PI_SURFACE: &str = "\
 pub host fn sqrt_f64(x: f64) -> f64;
-pub let PI: f64 = 3.141592653589793;
-pub let TAU = 6.283185307179586;
-pub let SQRT_2: f64 = 1.4142135623730951;
-pub let TWO: f64 = 2.0f64;
-pub let NEG_E: f64 = -2.718281828459045;
+pub const PI: f64 = 3.141592653589793;
+pub const TAU = 6.283185307179586;
+pub const SQRT_2: f64 = 1.4142135623730951;
+pub const TWO: f64 = 2.0f64;
+pub const NEG_E: f64 = -2.718281828459045;
 ";
 
 const INF_SURFACE: &str = "\
-pub let INFINITY: f64 = inf;
-pub let NEG_INFINITY: f64 = -inf;
+pub const INFINITY: f64 = inf;
+pub const NEG_INFINITY: f64 = -inf;
 ";
 
 /// the host pkg lowered and named — the compose shape
@@ -177,20 +177,20 @@ fn inf_consts_fold_to_the_right_bits_and_run() {
 }
 
 #[test]
-fn non_literal_and_non_f64_lets_refuse_loudly() {
+fn non_literal_and_non_f64_consts_refuse_loudly() {
     // D3's law, every refusal shape: a non-literal initializer (the
     // untyped spelling too), a computed initializer, and every non-f64
     // type — each error names the law and the offender
     for (src, lead) in [
-        ("pub let X: f64 = compute();", "let X"),
-        ("pub let X = compute();", "let X"),
-        ("pub let X: f64 = 1.0 + 2.0;", "let X"),
-        ("pub let X: f32 = 1.0;", "let X: f32"),
-        ("pub let X = 2.5f32;", "let X"),
-        ("pub let X: i64 = 3;", "let X: i64"),
-        ("pub let X: str = \"hi\";", "let X: str"),
-        ("pub let X = 3;", "let X"),
-        ("pub let X = \"hi\";", "let X"),
+        ("pub const X: f64 = compute();", "const X"),
+        ("pub const X = compute();", "const X"),
+        ("pub const X: f64 = 1.0 + 2.0;", "const X"),
+        ("pub const X: f32 = 1.0;", "const X: f32"),
+        ("pub const X = 2.5f32;", "const X"),
+        ("pub const X: i64 = 3;", "const X: i64"),
+        ("pub const X: str = \"hi\";", "const X: str"),
+        ("pub const X = 3;", "const X"),
+        ("pub const X = \"hi\";", "const X"),
     ] {
         let err = Pkg::host_surface("t", src, "t.d.rut", BTreeMap::new())
             .err()
@@ -208,6 +208,18 @@ fn non_literal_and_non_f64_lets_refuse_loudly() {
             "{src}: the error names the offender and the file: {err}"
         );
     }
+}
+
+#[test]
+fn the_old_let_head_refuses_at_parse_naming_pub_const() {
+    // the surface's one const spelling is `pub const`; the old `pub let`
+    // head is a hard parse error naming the fix — no surface keeps it
+    let err = lower_decl_module("pub let PI: f64 = 3.14;\n", &BTreeMap::new(), "t.d.rut")
+        .expect_err("`pub let` does not parse");
+    assert!(
+        err.contains("`pub const`"),
+        "the one diagnostic names the surface spelling: {err}"
+    );
 }
 
 #[test]
@@ -255,7 +267,7 @@ fn one_const_one_name_across_the_whole_pkg() {
     // a sibling — is the loud refusal
     let Err(err) = Pkg::host_surface(
         "h",
-        "pub let PI: f64 = 3.141592653589793;\npub let PI: f64 = 3.14;\n",
+        "pub const PI: f64 = 3.141592653589793;\npub const PI: f64 = 3.14;\n",
         "h.d.rut",
         BTreeMap::new(),
     ) else {
@@ -273,13 +285,13 @@ fn one_const_one_name_across_the_whole_pkg() {
         rut_driver::ModSource {
             path: "net".to_string(),
             vis: rut_ast::Vis::Pub,
-            text: "pub let PI: f64 = 3.141592653589793;\n".to_string(),
+            text: "pub const PI: f64 = 3.141592653589793;\n".to_string(),
             file: "mod.d.rut".to_string(),
         },
     );
     let Err(err) = Pkg::host_surface(
         "h",
-        "pub mod net;\npub let PI: f64 = 3.141592653589793;\n",
+        "pub mod net;\npub const PI: f64 = 3.141592653589793;\n",
         "h.d.rut",
         children,
     ) else {

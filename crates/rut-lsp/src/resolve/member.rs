@@ -266,7 +266,7 @@ pub(crate) fn member_dial_allows(w: &World, site: FileId, decl_file: &File, vis:
 /// the receiver's type — the node-derived answer: the receiver value
 /// (`self` → the enclosing type), a path segment (capitalized and
 /// primitive names spell themselves, locals ride the bindings — read
-/// internally, never a caller-run pass — then module lets). The
+/// internally, never a caller-run pass — then module consts). The
 /// member lookup keys on the QUALIFIED lane's answer first, else
 /// [`Ty::head`] — as today
 pub(crate) fn recv_ty(w: &World, file: FileId, pos: u32, recv: Recv) -> Option<Ty> {
@@ -303,7 +303,7 @@ pub(crate) fn recv_ty(w: &World, file: FileId, pos: u32, recv: Recv) -> Option<T
 /// a plain name receiver's TYPE — capitalized and primitive spellings
 /// name themselves; anything else is the bindings' resolve (the
 /// declared-or-inferred type — the FULL type, so the qualified lane
-/// can walk it), then the module lets (the HEAD only — a computed
+/// can walk it), then the module consts (the HEAD only — a computed
 /// head keys a name, never the qualified walk)
 fn named_recv_ty(w: &World, file: FileId, pos: u32, id: IdentId) -> Option<Ty> {
     let doc = w.file(file);
@@ -314,13 +314,13 @@ fn named_recv_ty(w: &World, file: FileId, pos: u32, id: IdentId) -> Option<Ty> {
     let b = rut_ast::resolve_binding(doc.doc.bindings(), pos, id)?;
     binding_ty(w, file, b).or_else(|| {
         let files: Vec<&File> = w.chain(file).map(|id| w.file(id)).collect();
-        crate::resolve::ty_infer::module_let_ty(files, text).map(|t| t.headed())
+        crate::resolve::ty_infer::module_const_ty(files, text).map(|t| t.headed())
     })
 }
 
 /// a plain name receiver — capitalized and primitive spellings
 /// name themselves; anything else is the bindings' resolve (the
-/// declared-or-inferred head) then the module lets. A QUALIFIED
+/// declared-or-inferred head) then the module consts. A QUALIFIED
 /// annotation (`c: m::Counter`) resolves through the TYPE
 /// ladder's qualified lane to its declaring view; the view's bare
 /// name then reaches the type through the computed-head lane
@@ -336,7 +336,7 @@ pub(crate) fn named_recv(w: &World, file: FileId, pos: u32, id: IdentId) -> Opti
         .map(|t| qualified_ty_name(w, file, &t).unwrap_or_else(|| t.head()))
         .or_else(|| {
             let files: Vec<&File> = w.chain(file).map(|id| w.file(id)).collect();
-            crate::resolve::ty_infer::module_let_ty(files, text).map(|t| t.head())
+            crate::resolve::ty_infer::module_const_ty(files, text).map(|t| t.head())
         })
 }
 
@@ -373,7 +373,7 @@ pub(crate) fn binding_ty(w: &World, file: FileId, b: &Binding) -> Option<Ty> {
 /// the resolver family's expression door — the display-side type
 /// of `e`, the world as the file window (the receiver resolver
 /// generalized: literals → primitives, paths → the bindings (read
-/// internally) and module let, calls → the callee's written ret,
+/// internally) and module const, calls → the callee's written ret,
 /// member chains → the member lanes). The hook rides the value
 /// ladder with the queried file's OWN stamp — the
 /// ancestor's edge and the own-pkg head resolve exactly as the

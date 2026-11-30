@@ -255,7 +255,7 @@ fn entry_child_lookup<'a>(
 /// dispatches (a `type = "host"` pkg is a decl surface whose mod tree
 /// rides the rows envelope; a `type = "lib"` pkg with a surface and no
 /// body is the surface-only dev state). The consts are the SURFACE's
-/// own `pub let` rows — folded inside the lowering, bound bare at the
+/// own `pub const` rows — folded inside the lowering, bound bare at the
 /// pkg's root.
 pub(crate) fn bundle_entry_pkg(
     entries: &[(String, Vec<u8>)],

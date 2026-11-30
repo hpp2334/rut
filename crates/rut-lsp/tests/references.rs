@@ -241,19 +241,19 @@ fn references_on_an_enum_member_include_the_pattern() {
 }
 
 #[test]
-fn module_let_refs_skip_local_shadows() {
+fn module_const_refs_skip_local_shadows() {
     let mut s = S::boot();
-    let src = "let TOTAL = 41;\nfn bump() -> i32 {\n    return TOTAL + 1;\n}\nfn shadow() -> i32 {\n    let TOTAL = 5;\n    return TOTAL;\n}\n";
+    let src = "const TOTAL = 41;\nfn bump() -> i32 {\n    return TOTAL + 1;\n}\nfn shadow() -> i32 {\n    let TOTAL = 5;\n    return TOTAL;\n}\n";
     let uri = "file:///t/main.rut";
-    // the module let: bump's return only — the shadow's decl and its
+    // the module const: bump's return only — the shadow's decl and its
     // return belong to the local
     assert_refs(
         &mut s,
         uri,
         src,
-        "let TOTAL = 41;", // the decl ident
+        "const TOTAL = 41;", // the decl ident
         1,
-        4,
+        6,
         &[byte_of(src, "return TOTAL + 1;", 1) + 7],
     );
     // the LOCAL TOTAL: its own return only
@@ -450,8 +450,8 @@ fn qualified_leaves_never_leak_through_use_rows() {
 
 both_uri_shapes! {
 #[test]
-fn cross_package_module_lets_have_no_references() {
-    // the references face of the lets rule: a module let behind a
+fn cross_package_module_consts_have_no_references() {
+    // the references face of the consts rule: a module const behind a
     // cross-package head resolves to nothing, so its reference set is
     // empty (the compiler refuses the spelling)
     let mut s = S::boot();
@@ -465,14 +465,14 @@ fn cross_package_module_lets_have_no_references() {
         "file:///deps/calc/src/math.rut",
         "calc",
         "math",
-        "pub let PI2: f64 = 6.28;\npub fn half() -> f64 { return 1.0; }\n",
+        "pub const PI2: f64 = 6.28;\npub fn half() -> f64 { return 1.0; }\n",
     );
     let doc = "entry fn main() -> f64 {\n    return calc::math::PI2;\n}\n";
     let uri = "file:///t/main.rut";
     let hits = s.refs_in(uri, doc, "calc::math::PI2", 1, 13, true);
     assert!(
         hits.is_empty(),
-        "a cross-package module let has no references: {hits:?}"
+        "a cross-package module const has no references: {hits:?}"
     );
 }
 }
@@ -484,7 +484,7 @@ both_uri_shapes! {
     #[test]
     fn references_reach_a_qualified_site_through_the_own_pkg_head() {
         // DEFECT 1: `app::LIMIT` from a child — the site is a
-        // reference of the root's let (queried from the site, and
+        // reference of the root's const (queried from the site, and
         // from the declaration: the scan resolves the child's token
         // in the CHILD's own context)
         let (mut s, _io) = rut_new::boot();
@@ -499,7 +499,7 @@ both_uri_shapes! {
         assert!(hits.iter().any(|l| l["uri"] == root), "{hits:?}");
         // from the declaration: the sibling file's qualified site
         s.index_mod_at(&uri, "app", "child", src);
-        let hits = s.refs_in(&root, rut_new::ROOT, "pub let LIMIT", 1, 8, false);
+        let hits = s.refs_in(&root, rut_new::ROOT, "pub const LIMIT", 1, 10, false);
         assert_eq!(hits.len(), 1, "the child's site: {hits:?}");
         assert_eq!(hits[0]["uri"], uri, "{hits:?}");
         assert_eq!(span_of(src, &hits[0]), (site as usize, site as usize + 5), "{hits:?}");

@@ -278,7 +278,7 @@ fn path_targets(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
                 .map(|t| node_def(w, t.file, t.h))
                 .collect();
             if !*is_ty {
-                defs.extend(scope.lets.iter().map(|l| node_def(w, l.file, l.h)));
+                defs.extend(scope.consts.iter().map(|l| node_def(w, l.file, l.h)));
                 defs.extend(scope.fns.iter().map(|f| node_def(w, f.file, f.h)));
             }
             defs
@@ -371,11 +371,11 @@ pub(crate) fn name_lane(w: &World, file: FileId, id: IdentId, at: u32) -> Vec<De
     if let Some(rows) = refusal_defs(w, file, name) {
         return rows;
     }
-    // 6. module-let use sites — the file scope's lets, every hit
+    // 6. module-const use sites — the file scope's lets, every hit
     let scope = file_scope(w, file, name);
-    if !scope.lets.is_empty() {
+    if !scope.consts.is_empty() {
         return scope
-            .lets
+            .consts
             .iter()
             .map(|l| node_def(w, l.file, l.h))
             .collect();
@@ -406,7 +406,7 @@ fn refusal_defs(w: &World, file: FileId, name: &str) -> Option<Vec<Def>> {
         .iter()
         .filter_map(|c| match &c.row {
             CandRow::Ty(t) => Some(node_def(w, t.file, t.h)),
-            CandRow::Let(l) => Some(node_def(w, l.file, l.h)),
+            CandRow::Const(l) => Some(node_def(w, l.file, l.h)),
             CandRow::Fn(f) => Some(node_def(w, f.file, f.h)),
             CandRow::Mod(m) => Some(node_def(w, m.file, m.h)),
             // a leaf that binds nothing: no declaration to name
@@ -432,7 +432,7 @@ fn target_defs(w: &World, target: &MemberTarget) -> Vec<Def> {
 }
 
 /// the own-lane leaf: the walked mod path's scope answers the
-/// declaring type / module-let / free-fn defs — each row VISIBLE from
+/// declaring type / module-const / free-fn defs — each row VISIBLE from
 /// the importing file (`rut_lir::check::vis_crosses`: "import is no
 /// visibility bypass" — a leaf the use line refuses jumps nowhere),
 /// a `pub use` row followed to its DECLARING module (law 5's one
@@ -460,7 +460,7 @@ fn own_leaf_defs(w: &World, file: FileId, walked: &str, name: &str) -> Vec<Def> 
         defs.push(Def::Node { file: f, node: t.h });
     }
     if let Some(l) = scope
-        .lets()
+        .consts()
         .into_iter()
         .find(|l| l.name() == name && allows(l.vis()))
     {
@@ -479,7 +479,7 @@ fn own_leaf_defs(w: &World, file: FileId, walked: &str, name: &str) -> Vec<Def> 
     // law 3's cross-package hand-off: the walked module's row names a
     // DEPENDENCY (the compiler binds the row from that surface) — the
     // target's declaration is the answer, `pub` like any crossing leaf.
-    // Only the kinds the surface carries: a module `let` has no row.
+    // Only the kinds the surface carries: a module `const` has no row.
     if defs.is_empty() {
         for t in super::scope::reexport_target_files(w, file, name, &[f]) {
             let target = w.file(t);
@@ -633,7 +633,7 @@ fn use_graph_defs(
             ));
         }
         if let Some(l) = f
-            .lets()
+            .consts()
             .into_iter()
             .find(|l| l.name() == name && l.vis() == Vis::Pub)
         {
@@ -661,7 +661,7 @@ fn use_graph_defs(
     }
     // no declaration in scope: a `pub use` re-export row of the dep is
     // the surface edge the compiler binds — its target is the answer.
-    // Only the kinds the surface carries: a module `let` has no row.
+    // Only the kinds the surface carries: a module `const` has no row.
     if out.is_empty() {
         for t in super::scope::reexport_target_files(w, file, name, &in_scope) {
             let f = w.file(t);
@@ -701,7 +701,7 @@ fn use_graph_defs(
 /// a type head's declaration targets — typeDefinition's computed-head
 /// lane (today's `ty_name_locations`): the type name here was REACHED
 /// THROUGH A VALUE (a member's declared type, a binding's inferred
-/// head, a module let's), not spelled at the cursor, so the
+/// head, a module const's), not spelled at the cursor, so the
 /// file-scope law does not gate it — the use graph restricts the
 /// search ([`chain_for`]), the body over the decl surface
 /// ([`prefer_bodies`]), and `None` when the name has no indexed decl

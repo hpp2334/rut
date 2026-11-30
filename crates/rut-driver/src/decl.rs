@@ -22,16 +22,16 @@
 //! sites into the host future and the embedder registers the row
 //! family with `rut_vm::register_async!`.
 //!
-//! A surface `let` lowers as a CONST: every `ModuleLet` whose type is
-//! `f64` (spelled or inferred off a float literal) and whose
+//! A surface `pub const` lowers as a CONST: every `ModuleConst` whose
+//! type is `f64` (spelled or inferred off a float literal) and whose
 //! initializer is a float literal — or its negation, `inf`/`-inf`
 //! included — folds into the host body's const rows (the literal-only
 //! law, D3: the surface computes nothing). Anything else refuses
-//! loudly at the lowering; one const, one name — a `let` spelling a
+//! loudly at the lowering; one const, one name — a `const` spelling a
 //! name another module of the same pkg already folded is the loud
 //! refusal (the rows bind BARE at the pkg's root). The manifest's
 //! `consts` table is RETIRED: the grammar refuses the key everywhere
-//! (no lane grandfathered) — the surface `pub let` is the one
+//! (no lane grandfathered) — the surface `pub const` is the one
 //! spelling.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -210,7 +210,7 @@ fn const_lit_bits(ast: &Ast, e: ExprRef) -> Option<u64> {
 
 /// The surface-const law's refusal text — one sentence, every shape
 /// (a non-`f64` type, a non-literal initializer, an `f32` literal).
-/// `lead` names the offender (`let X: i64` / `let X`).
+/// `lead` names the offender (`const X: i64` / `const X`).
 fn const_law(display: &str, lead: &str) -> String {
     format!(
         "{display}: `{lead}` — a surface const is a FLOAT LITERAL \
@@ -218,11 +218,11 @@ fn const_law(display: &str, lead: &str) -> String {
     )
 }
 
-/// Fold one module's `let` items into const rows: the type must be
+/// Fold one module's `const` items into const rows: the type must be
 /// `f64` (spelled or inferred off the literal — the family is f64
 /// end-to-end), the initializer a float literal or its negation.
 /// Names ride BARE at the pkg's root, so one name folds ONCE across
-/// the whole pkg — a second `let` of an already-folded name (here or
+/// the whole pkg — a second `const` of an already-folded name (here or
 /// in a sibling module) is the loud refusal, mod path aside.
 fn lower_const_rows(
     ast: &Ast,
@@ -231,26 +231,26 @@ fn lower_const_rows(
     consts: &mut Vec<(String, TypeId, u64)>,
 ) -> Result<(), String> {
     for &it in items {
-        let ItemRef::ModuleLet(h) = it else {
+        let ItemRef::ModuleConst(h) = it else {
             continue;
         };
-        let ml = h.get(ast);
-        let name = ast.name(ml.name.ident).to_string();
-        if let Some(t) = ml.ty {
+        let mc = h.get(ast);
+        let name = ast.name(mc.name.ident).to_string();
+        if let Some(t) = mc.ty {
             let tyname = ty_text(ast, t);
             if tyname != "f64" {
-                return Err(const_law(display, &format!("let {name}: {tyname}")));
+                return Err(const_law(display, &format!("const {name}: {tyname}")));
             }
         }
-        let Some(bits) = const_lit_bits(ast, ml.init) else {
+        let Some(bits) = const_lit_bits(ast, mc.init) else {
             // inferred-off-the-literal covers the untyped spelling;
             // everything else — a call, an arithmetic shape, an `f32`
             // literal, an int/str/bool — refuses here
-            return Err(const_law(display, &format!("let {name}")));
+            return Err(const_law(display, &format!("const {name}")));
         };
         if consts.iter().any(|(n, _, _)| *n == name) {
             return Err(format!(
-                "{display}: `let {name}` — the const `{name}` is already declared in this \
+                "{display}: `const {name}` — the const `{name}` is already declared in this \
                  pkg (one const, one name; the rows bind bare at the pkg's root)"
             ));
         }
@@ -327,7 +327,7 @@ fn lower_rows_in(
 }
 
 /// Lower one module of the surface tree: its own `host fn`s as
-/// path-carrying rows and its `let` items as const rows, then each
+/// path-carrying rows and its `const` items as const rows, then each
 /// `mod NAME;` recursed (first mount wins — a repeated declaration
 /// lowers its child once, `lowered` tracking the paths already
 /// walked). `display` is the declaring file's diagnostics name (the

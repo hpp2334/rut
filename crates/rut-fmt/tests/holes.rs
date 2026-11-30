@@ -53,7 +53,7 @@ fn constructs() -> Vec<(&'static str, String)> {
 /// level
 fn spell(level: usize, hole: &str) -> String {
     let h = "#".repeat(level);
-    format!("let s = f{h}\"{{{hole}}}\"{h};\n")
+    format!("const s = f{h}\"{{{hole}}}\"{h};\n")
 }
 
 /// the first differing line of two dumps, for a readable failure

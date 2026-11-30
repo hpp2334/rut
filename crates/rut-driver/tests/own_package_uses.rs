@@ -708,7 +708,7 @@ fn a_true_miss_keeps_todays_text() {
 #[test]
 fn the_own_lanes_bare_names_resolve_everywhere() {
     // the ladder: an own-imported enum (member path + when pattern),
-    // module let, fn (call + value), and struct all resolve through
+    // module const, fn (call + value), and struct all resolve through
     // the target module
     let mut app = source_pkg(
         "app",
@@ -735,7 +735,7 @@ entry fn main() -> i64 {
             Vis::Self_,
             r#"pub enum Color { Red, Green }
 
-pub let MAX: i64 = 10;
+pub const MAX: i64 = 10;
 
 pub fn bump(x: i64) -> i64 { return x + 1; }
 
@@ -790,7 +790,7 @@ pub fn f(x: i32) -> i32 { return x + 1; }
 
 fn secret() -> i32 { return 0; }
 
-let hidden: i32 = 3;
+const hidden: i32 = 3;
 
 enum Dim { Low }
 
@@ -820,7 +820,7 @@ entry fn main() -> i64 {
     run_main(g, 15); // f(1)=2, f(2)=3, twice(5)=10
 
     // the controls, over the same module source: the private fn, the
-    // module let, the enum, the enum-member segment, and the type are
+    // module const, the enum, the enum-member segment, and the type are
     // refused with today's messages — each qualified spelling is the
     // law's `m::name`, matching the call lane
     let mut app = source_pkg(
@@ -863,6 +863,6 @@ entry fn main() -> i64 {
              submodules; declare it `pub` (or `pub(pkg)`) to widen"
                 .to_string(),
         ],
-        "the private fn, module let, enum and member segment keep their refusals"
+        "the private fn, module const, enum and member segment keep their refusals"
     );
 }

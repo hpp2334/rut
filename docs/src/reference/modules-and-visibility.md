@@ -370,8 +370,8 @@ error: module `let` initializers must be load-time expressions — literals only
 ```
 
 ```rut
-let KIND_ADD: i64 = 1;                 // fine: an Int literal
-let NAME: str = "app";                 // fine: a Str literal
+const KIND_ADD: i64 = 1;                 // fine: an Int literal
+const NAME: str = "app";                 // fine: a Str literal
 ```
 
 There is no mutable module state: program state is constructed in

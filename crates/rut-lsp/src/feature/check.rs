@@ -445,6 +445,12 @@ fn build_world(groups: &[PkgFiles]) -> Vec<Pkg> {
                 );
             }
             match Pkg::host_surface(&g.module, &root.text, &g.module, children) {
+                // the surface's own `pub const NAME: f64 = <literal>;`
+                // rows fold into the host body's const rows inside the
+                // lowering (bound bare at the pkg's root) — a
+                // `pub use calc_host::{ PI }` re-export resolves
+                // against them. The manifest carries no consts of its
+                // own (the retired table refuses at parse)
                 Ok(p) => p.manifest(Manifest::lib(&g.module, &deps)).build(),
                 Err(_) => continue,
             }

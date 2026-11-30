@@ -8,7 +8,7 @@
 use crate::{
     AliasNode, BlockNode, ClassNode, DocData, EnumNode, FieldDeclNode, FieldRef, FnNode, Handle,
     IdentId, ImplNode, InterfaceNode, Linkage, MemberRef, MethodDeclNode, MethodRef, ModDeclNode,
-    ModKind, ModifierNode, ModuleLetNode, ParamNode, ParamRef, PrimitiveNode, SelfParamNode,
+    ModKind, ModifierNode, ModuleConstNode, ParamNode, ParamRef, PrimitiveNode, SelfParamNode,
     StructNode, TyRef, UseNode,
 };
 use rut_lexer::span::Span;
@@ -44,7 +44,19 @@ pub(crate) fn classify_item(p: &mut Parser) -> Option<Frame> {
             "mod" => Some(Frame::ModDecl(ModDeclFrame::new(Vec::new()))),
             "pub" => Some(Frame::Pub(PubFrame::new())),
             "type" => Some(Frame::Alias(TypeAliasFrame::new(Vec::new()))),
-            "let" => Some(Frame::ModuleLet(ModuleLetFrame::new(Vec::new()))),
+            // the module-constant head: `const` declares, `let` binds
+            // locally (the rejected head is CONSUMED so the module
+            // frame's recovery sees progress and emits no generic row)
+            "const" => Some(Frame::ModuleConst(ModuleConstFrame::new(Vec::new()))),
+            "let" => {
+                p.err(
+                    sp,
+                    "`let` is a function-local binding — a module constant is \
+                     declared with `const` (`const NAME: T = value;`)",
+                );
+                p.bump();
+                None
+            }
             "enum" => Some(Frame::Enum(EnumFrame::new(Vec::new()))),
             "struct" => Some(Frame::Struct(TyDeclFrame::new(false, Vec::new()))),
             "class" => Some(Frame::Class(TyDeclFrame::new(true, Vec::new()))),
@@ -115,7 +127,15 @@ pub(crate) fn classify_item(p: &mut Parser) -> Option<Frame> {
 pub(crate) fn classify_pub(p: &mut Parser, mods: Vec<ModifierNode>) -> Option<Frame> {
     match p.tok().clone() {
         Tok::Ident(kw) => match kw.as_str() {
-            "let" => Some(Frame::ModuleLet(ModuleLetFrame::new(mods))),
+            "const" => Some(Frame::ModuleConst(ModuleConstFrame::new(mods))),
+            "let" => {
+                p.err_here(
+                    "`pub let` is no declaration — a surface constant is declared \
+                     with `pub const` (`pub const NAME: T = value;`)",
+                );
+                p.bump();
+                None
+            }
             "mod" => Some(Frame::ModDecl(ModDeclFrame::new(mods))),
             // `pub use` — the re-export: the imported names join the
             // module's public surface (a private `use` imports only)
@@ -479,28 +499,28 @@ impl TypeAliasFrame {
     }
 }
 
-// ---- module-level `let` ----
+// ---- module-level `const` ----
 
-pub(crate) struct ModuleLetFrame {
+pub(crate) struct ModuleConstFrame {
     modifiers: Vec<ModifierNode>,
     lo: u32,
-    stage: MlStage,
+    stage: ConstStage,
     name: Name,
     ty: Option<TyRef>,
 }
 
 #[derive(Clone, Copy)]
-enum MlStage {
+enum ConstStage {
     Ty,
     Init,
 }
 
-impl ModuleLetFrame {
+impl ModuleConstFrame {
     pub(crate) fn new(modifiers: Vec<ModifierNode>) -> Self {
-        ModuleLetFrame {
+        ModuleConstFrame {
             modifiers,
             lo: 0,
-            stage: MlStage::Ty,
+            stage: ConstStage::Ty,
             name: Name {
                 id: IdentId(0),
                 span: Span::new(0, 0),
@@ -511,7 +531,7 @@ impl ModuleLetFrame {
 
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
         self.lo = item_lo(&self.modifiers, p.span().lo);
-        p.bump(); // let
+        p.bump(); // const
         let Some(name) = p.expect_ident("a binding name") else {
             return Step::Pop(Done::Failed);
         };
@@ -524,21 +544,21 @@ impl ModuleLetFrame {
 
     fn eq(&mut self, p: &mut Parser) -> Step {
         p.expect(Tok::Eq);
-        self.stage = MlStage::Init;
+        self.stage = ConstStage::Init;
         Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
     }
 
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
         match (self.stage, d) {
-            (MlStage::Ty, Done::Ty(t)) => {
+            (ConstStage::Ty, Done::Ty(t)) => {
                 self.ty = Some(t);
                 self.eq(p)
             }
-            (MlStage::Init, Done::Expr(init)) => {
+            (ConstStage::Init, Done::Expr(init)) => {
                 p.expect(Tok::Semi);
                 let node = with_doc!(
                     p,
-                    ModuleLetNode {
+                    ModuleConstNode {
                         span: p.span_from(self.lo),
                         modifiers: std::mem::take(&mut self.modifiers),
                         name: crate::Name {
@@ -553,7 +573,7 @@ impl ModuleLetFrame {
                 Step::Pop(Done::Item(node.allocate(&mut p.ast)))
             }
             (_, Done::Failed) => Step::Pop(Done::Failed),
-            _ => unreachable!("module let receives a type or an initializer"),
+            _ => unreachable!("module const receives a type or an initializer"),
         }
     }
 }

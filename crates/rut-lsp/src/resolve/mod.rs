@@ -32,7 +32,7 @@ pub(crate) use member::{
     qualified_ty_name, recv_ty, unique_free_fn, unique_free_fn_in, MemberHit, MemberTarget,
 };
 pub(crate) use scope::{
-    ambiguous_scope, bound_has, file_scope, functions, module_let_ty, one_name_refused,
+    ambiguous_scope, bound_has, file_scope, functions, module_const_ty, one_name_refused,
     prefer_bodies, prefer_mounted, qualified_module, qualified_scope, type_decl, type_via_imports,
     use_bound_scope, CandRow, Candidate, FileScope,
 };

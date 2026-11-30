@@ -299,7 +299,7 @@ prelude builtin primitive u64 {
 // Constants: `NAN` — core's one const (f64 bits, materialized with
 // `ConstRaw`), name-explicit like every other prelude name:
 // `use core::{NAN}`. The float constants (`PI`, `E`, `INFINITY`, …)
-// are `calc_host`'s surface `pub let` rows — they bind bare at the
+// are `calc_host`'s surface `pub const` rows — they bind bare at the
 // pkg root (`use calc_host::{ PI }`), and the `math` module
 // re-exports the family (`math::PI`).
 

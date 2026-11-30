@@ -18,7 +18,7 @@ type Meters = i64;
 type Km = Meters;             // chains expand: Km is Meters is i64
 type Row = [i32];
 
-let trip: Km = 1500;          // Km is Meters is i64 — all one type
+const trip: Km = 1500;          // Km is Meters is i64 — all one type
 
 entry fn main() {
     let log = Logger("t");

@@ -12,7 +12,7 @@
 //! * within-file: the binding pass answers locals/params/iter-vars —
 //!   shadow-aware by construction (a shadowing decl and its uses resolve
 //!   to the shadow, never to the outer binding) and scope-exit correct;
-//! * cross-file: for a module-level name (a fn, a type, a module let)
+//! * cross-file: for a module-level name (a fn, a type, a module const)
 //!   EVERY world file is a candidate — each of its name positions runs
 //!   through the same walk IN THAT FILE'S OWN CONTEXT (its own stamp —
 //!   the own-package lanes key on it, so a sibling's `use m::{ x }` and
@@ -107,7 +107,7 @@ pub(crate) fn scan(w: &World, file: FileId, pos: u32, include_decl: bool) -> Sca
     // 2. the files worth scanning — the asking document first, each
     //    target's own file; a name the one walk can resolve from ANY
     //    world file reaches every world file: a module-level name (a
-    //    fn, a type, a module let — a sibling's bare use binding, its
+    //    fn, a type, a module const — a sibling's bare use binding, its
     //    qualified spelling, a pkg-rooted dep path all count) AND a
     //    member (a field / enum member — a receiver types cross-file,
     //    so `p.x`, `Point { x: 1 }` and `Color::Red` in another file
@@ -117,7 +117,7 @@ pub(crate) fn scan(w: &World, file: FileId, pos: u32, include_decl: bool) -> Sca
     let module_level = targets.iter().any(|d| {
         matches!(
             d.view(w),
-            Some(View::Ty(_)) | Some(View::Fn(_)) | Some(View::Let(_)) | Some(View::Member(_))
+            Some(View::Ty(_)) | Some(View::Fn(_)) | Some(View::Const(_)) | Some(View::Member(_))
         )
     });
     let mut cand: Vec<FileId> = vec![file];

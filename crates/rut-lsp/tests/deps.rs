@@ -4,7 +4,7 @@
 //! keys' loud refusals, the host shapes), the lock's pin stamping (and
 //! a missing row staying honest `null`), the dev-deps rows, and the
 //! named-dep mounts the walk lays down (impl methods riding the dep
-//! index, the surface `pub let` rows, the mod-path stamps).
+//! index, the surface `pub const` rows, the mod-path stamps).
 
 mod common;
 
@@ -188,14 +188,14 @@ fn the_retired_keys_refuse_loudly_and_calc_host_parses() {
         "the host surface: decl mode, no body — {}",
         t["entries"]
     );
-    // the refusal names the fix: the surface `pub let` row
+    // the refusal names the fix: the surface `pub const` row
     let bad = s.parse_manifest(
         r#"{"name": "calc_host", "type": "host", "consts": {"PI": 3.141592653589793}}"#,
     );
     let err = bad["error"].as_str().unwrap();
     assert!(
         err.contains("consts: retired")
-            && err.contains("declare `pub let NAME: f64 = <literal>;` in the surface"),
+            && err.contains("declare `pub const NAME: f64 = <literal>;` in the surface"),
         "the refusal names the fix: {err}"
     );
     // the wire pair parses on the ONE grammar — the packer stamps it
@@ -274,7 +274,7 @@ fn cache_path_hashes_the_url_not_the_bytes() {
 #[test]
 fn a_host_surface_mount_indexes_the_lets_and_fns() {
     // the walk mounts a host pkg's `.d.rut` surface named: the flat
-    // fns AND the surface `pub let` rows ride the ordinary paths (the
+    // fns AND the surface `pub const` rows ride the ordinary paths (the
     // `use calc_host::{ PI }` form indexes exactly as authored source;
     // `inf` spells the non-finite literal)
     let mut io = MemIo::default();
@@ -284,7 +284,7 @@ fn a_host_surface_mount_indexes_the_lets_and_fns() {
     );
     io.put(
         "/ws/calchost/src/mod.d.rut",
-        "pub host fn sqrt(x: f64) -> f64;\npub let PI: f64 = 3.141592653589793;\npub let INFINITY: f64 = inf;\n",
+        "pub host fn sqrt(x: f64) -> f64;\npub const PI: f64 = 3.141592653589793;\npub const INFINITY: f64 = inf;\n",
     );
     io.put(
         "/ws/proj/rut.jsonc",
@@ -296,7 +296,7 @@ fn a_host_surface_mount_indexes_the_lets_and_fns() {
     let out = s.resolve(&["/ws/proj"]);
     assert_eq!(out["missing"].as_array().unwrap().len(), 0, "{out}");
 
-    // the brace tier offers the fns and the lets (PI a constant)
+    // the brace tier offers the fns and the consts (PI a constant)
     let uri = "file:///t/main.rut";
     let items = s.complete_pos(uri, "use calchost::{", 0, 15);
     let ls = labels(&items);
@@ -311,7 +311,7 @@ fn a_host_surface_mount_indexes_the_lets_and_fns() {
     // the verbatim head rides the detail: the spelled `pub` + the row
     let detail = pi["detail"].as_str().unwrap();
     assert!(
-        detail.starts_with("pub let PI: f64 = 3.141592653589793"),
+        detail.starts_with("pub const PI: f64 = 3.141592653589793"),
         "the verbatim row: {detail}"
     );
 

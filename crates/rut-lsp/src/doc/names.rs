@@ -45,7 +45,7 @@ fn classify_item(ast: &Ast, item: ItemRef, out: &mut Vec<(Span, TokenType)>) {
             emit(ast.name(d.name.ident), d.name.span, TokenType::Type, out);
             classify_ty(ast, d.target, out);
         }
-        ItemRef::ModuleLet(h) => {
+        ItemRef::ModuleConst(h) => {
             let d = h.get(ast);
             emit(
                 ast.name(d.name.ident),

@@ -26,7 +26,7 @@ use crate::ast::item::{
 };
 use crate::ast::item::{
     ClassNode, EnumNode, FieldDeclNode, FieldRef, FnNode, InterfaceNode, ItemRef, MemberRef,
-    MethodDeclNode, MethodRef, ModuleLetNode, ModuleNode, ParamNode, ParamRef, SelfParamNode,
+    MethodDeclNode, MethodRef, ModuleConstNode, ModuleNode, ParamNode, ParamRef, SelfParamNode,
     StructNode, Vis,
 };
 use crate::ast::pat::{PatElseNode, PatRef, PatWildNode};
@@ -216,8 +216,8 @@ fn item_dump(a: &Ast, r: ItemRef, next: &mut u32) -> PrintNode {
             ));
             <AliasNode as NodeKind>::NAME
         }
-        ItemRef::ModuleLet(h) => {
-            let d: &ModuleLetNode = h.get(a);
+        ItemRef::ModuleConst(h) => {
+            let d: &ModuleConstNode = h.get(a);
             fields.push(field("vis", PrintVal::Vis(d.vis())));
             fields.push(field(
                 "name",
@@ -230,7 +230,7 @@ fn item_dump(a: &Ast, r: ItemRef, next: &mut u32) -> PrintNode {
                 "init",
                 PrintVal::Node(Box::new(expr_dump(a, d.init, next))),
             ));
-            <ModuleLetNode as NodeKind>::NAME
+            <ModuleConstNode as NodeKind>::NAME
         }
         ItemRef::Enum(h) => {
             let d: &EnumNode = h.get(a);
@@ -1590,8 +1590,8 @@ fn print_node_of(a: &Ast, h: AnyHandle, next: &mut u32) -> PrintNode {
     if let Some(x) = h.downcast::<AliasNode>() {
         return item_dump(a, ItemRef::Alias(x), next);
     }
-    if let Some(x) = h.downcast::<ModuleLetNode>() {
-        return item_dump(a, ItemRef::ModuleLet(x), next);
+    if let Some(x) = h.downcast::<ModuleConstNode>() {
+        return item_dump(a, ItemRef::ModuleConst(x), next);
     }
     if let Some(x) = h.downcast::<EnumNode>() {
         return item_dump(a, ItemRef::Enum(x), next);

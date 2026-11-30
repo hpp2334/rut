@@ -20,7 +20,7 @@ use rut_lexer::token::Tok;
 use crate::parser::expr::{AtomFrame, ExprFrame, ExprMode, FStrFrame, LambdaFrame};
 use crate::parser::item::{
     classify_item, classify_pub, EnumFrame, FnFrame, ImplFrame, InterfaceFrame, MethodFrame,
-    ModDeclFrame, ModuleLetFrame, ParamsFrame, SurfaceFrame, TyDeclFrame, TypeAliasFrame,
+    ModDeclFrame, ModuleConstFrame, ParamsFrame, SurfaceFrame, TyDeclFrame, TypeAliasFrame,
     TypeBodyFrame, UseFrame,
 };
 use crate::parser::stmt::{BlockFrame, IfFrame, PatternFrame, StmtFrame, WhenFrame};
@@ -69,7 +69,7 @@ pub(crate) enum Frame {
     Use(UseFrame),
     ModDecl(ModDeclFrame),
     Alias(TypeAliasFrame),
-    ModuleLet(ModuleLetFrame),
+    ModuleConst(ModuleConstFrame),
     Enum(EnumFrame),
     Struct(TyDeclFrame),
     Class(TyDeclFrame),
@@ -101,7 +101,7 @@ impl Frame {
                 Frame::Use(f) => f.step(p),
                 Frame::ModDecl(f) => f.step(p),
                 Frame::Alias(f) => f.step(p),
-                Frame::ModuleLet(f) => f.step(p),
+                Frame::ModuleConst(f) => f.step(p),
                 Frame::Enum(f) => f.step(p),
                 Frame::Struct(f) => f.step(p),
                 Frame::Class(f) => f.step(p),
@@ -129,7 +129,7 @@ impl Frame {
                 Frame::Use(f) => f.absorb(p, d),
                 Frame::ModDecl(f) => f.absorb(p, d),
                 Frame::Alias(f) => f.absorb(p, d),
-                Frame::ModuleLet(f) => f.absorb(p, d),
+                Frame::ModuleConst(f) => f.absorb(p, d),
                 Frame::Enum(f) => f.absorb(p, d),
                 Frame::Struct(f) => f.absorb(p, d),
                 Frame::Class(f) => f.absorb(p, d),

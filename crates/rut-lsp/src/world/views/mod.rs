@@ -6,15 +6,15 @@
 //! views' shared verbatim cuts (signature/head/decl spans, doc lines,
 //! parameter names); they are private to this subtree.
 
+mod const_view;
 mod fn_view;
-mod let_view;
 mod member_view;
 mod mod_view;
 mod ty_view;
 mod use_view;
 
+pub(crate) use const_view::ConstView;
 pub(crate) use fn_view::FnView;
-pub(crate) use let_view::LetView;
 pub(crate) use member_view::MemberView;
 pub(crate) use mod_view::ModView;
 pub(crate) use ty_view::TyView;

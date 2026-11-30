@@ -68,11 +68,11 @@ fn unbound_use_msg(
         // a `pub async fn` that crossed nowhere is the generic refusal
         // (the weave refuses generics, so the surface carried no row)
         Some(d) if d.kind == crate::mods::DeclKind::Fn && d.is_async => pub_async_surface_gap(leaf),
-        // a module `let` is not a surface const: it has no surface row,
+        // a module `const` is not a surface const: it has no surface row,
         // so a `pub use` naming one refuses at the re-exporting use
         // line — the honest name for the ONE kind that stays refused
-        Some(d) if d.kind == crate::mods::DeclKind::ModuleLet => format!(
-            "`{leaf}` is a module let — a module let does not cross package surfaces; \
+        Some(d) if d.kind == crate::mods::DeclKind::ModuleConst => format!(
+            "`{leaf}` is a module const — a module const does not cross package surfaces; \
              it binds only inside its own package"
         ),
         // everything else (a compiled dep's binary, a `pub` shape the
@@ -1181,8 +1181,8 @@ fn compile_program_inner(
     // signature rides WITH the bodies' diagnostics — the unit flows on,
     // and the stage-end check after the roots owns the fail
     ctx.check_entries();
-    // module lets (load-time expression check)
-    ctx.compile_module_lets();
+    // module consts (load-time expression check)
+    ctx.compile_module_consts();
     // compilation roots: every `entry fn` — the host-callable
     // surface. A module may have none (pure library shape);
     // `main` is an ordinary name, never a root by convention.

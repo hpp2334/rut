@@ -19,7 +19,7 @@ use super::member::used_ifaces;
 use super::scope::{bound_has, type_decl, type_via_imports, use_bound_scope};
 use crate::resolve::cursor::Recv;
 use crate::world::ty::TyForm;
-use crate::world::views::{FnView, LetView, MemberView, ModView, TyView, UseView};
+use crate::world::views::{ConstView, FnView, MemberView, ModView, TyView, UseView};
 use crate::world::{FileId, World};
 
 /// one member-tier row — the view the door found it from
@@ -37,7 +37,7 @@ pub(crate) enum ExportRow<'a> {
     Mod(ModView<'a>, String),
     Ty(TyView<'a>),
     Fn(FnView<'a>),
-    Let(LetView<'a>),
+    Const(ConstView<'a>),
     ReExport(UseView<'a>),
 }
 
@@ -341,17 +341,17 @@ pub(crate) fn walked_surface<'a>(
                 rows.push(ExportRow::Fn(fv));
             }
         }
-        for l in f.lets() {
-            // the compiler's own law: a module let crosses no package
+        for l in f.consts() {
+            // the compiler's own law: a module const crosses no package
             // surface (`program.rs`) — a foreign let is no use-tier
             // row (the host surface's folded consts are the one
             // exemption the compiler spells; see `pkg::same_pkg`)
             if l.vis() == Vis::Pub && crate::resolve::pkg::same_pkg(asking, f) {
-                rows.push(ExportRow::Let(l));
+                rows.push(ExportRow::Const(l));
             }
         }
         // a `pub use` re-export: the imported name joined the
-        // module's surface — the tier's gate mirrors the fns/lets
+        // module's surface — the tier's gate mirrors the fns/consts
         // above (a walked path binds only `pub` edges across
         // packages, flat spellings included)
         for u in f.uses() {

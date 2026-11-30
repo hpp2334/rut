@@ -36,7 +36,7 @@ page's async facts are DOM events and timers, and they cross as
 host-enqueued turns through doors named for their events. The pattern:
 
 * **state lives in ONE container the host holds.** rut has no mutable
-  module state (module lets are load-time literals —
+  module state (module consts are load-time literals —
   [modules and visibility](../../docs/src/reference/modules-and-visibility.md)), so
   `main` builds `AppRoot{world, t1, toggles, removes}` and RETURNS it
   as an opaque; the pump hands it back on every turn:

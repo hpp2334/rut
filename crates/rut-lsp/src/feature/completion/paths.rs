@@ -279,7 +279,7 @@ pub(super) fn position_path_completions(
             ),
         );
     }
-    for l in scope_file.lets() {
+    for l in scope_file.consts() {
         if !rut_lir::check::vis_crosses(from, &path, l.vis()) {
             continue;
         }

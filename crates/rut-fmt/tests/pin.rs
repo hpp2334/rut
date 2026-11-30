@@ -135,8 +135,8 @@ fn ints_keep_their_radix_and_underscores() {
     );
     // the reported case: the color literal's hex + suffix survive
     assert_eq!(
-        fmt("pub let PAGE_BG: u64 = 0xF8FAFCFFu64;\n"),
-        "pub let PAGE_BG: u64 = 0xF8FAFCFFu64;\n"
+        fmt("pub const PAGE_BG: u64 = 0xF8FAFCFFu64;\n"),
+        "pub const PAGE_BG: u64 = 0xF8FAFCFFu64;\n"
     );
     assert_eq!(
         fmt("fn f() {\n    let a = 0b1010;\n    let b = 0o777;\n    let c = 1_000_000;\n    let d = 7u64;\n}"),
@@ -170,7 +170,7 @@ fn non_canonical_escapes_stay_as_written() {
 
 #[test]
 fn the_reported_repro_formats_to_itself() {
-    let src = "pub let PAGE_BG: u64 = 0xF8FAFCFFu64;\n";
+    let src = "pub const PAGE_BG: u64 = 0xF8FAFCFFu64;\n";
     let once = fmt(src);
     assert_eq!(once, src, "byte-identical");
     assert_eq!(fmt(&once), once, "idempotent");

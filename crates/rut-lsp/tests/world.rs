@@ -143,14 +143,14 @@ fn body_over_decl_applies_to_unstamped_surfaces_too() {
 
 both_uri_shapes! {
 #[test]
-fn hover_lists_the_candidates_for_an_ambiguous_module_let() {
+fn hover_lists_the_candidates_for_an_ambiguous_module_const() {
     let mut s = S::boot();
-    let src = "let A: i32 = 1;\nlet A: i32 = 2;\nfn f() -> i32 {\n    return A;\n}\n";
+    let src = "const A: i32 = 1;\nconst A: i32 = 2;\nfn f() -> i32 {\n    return A;\n}\n";
     let uri = "file:///t/amb.rut";
     let md = markdown(s.hover_in(uri, src, "return A;", 1, 7));
     assert_eq!(
         md,
-        "multiple definitions:\n- `let A: i32 = 1;` — module let — file:///t/amb.rut:1\n- `let A: i32 = 2;` — module let — file:///t/amb.rut:2",
+        "multiple definitions:\n- `const A: i32 = 1;` — module const — file:///t/amb.rut:1\n- `const A: i32 = 2;` — module const — file:///t/amb.rut:2",
         "{md}"
     ); // stays: delta 5 realized by 21332ebe — hover lists the candidates
     // stays (HEAD's law, beyond the plan's After): 21332ebe's

@@ -27,8 +27,8 @@ use ink::{ Logger };
 
 struct Point { x: f32; y: f32 }
 
-let version = 1;                       // fine: a literal
-let app_name = "app";                  // any literal works
+const version = 1;                       // fine: a literal
+const app_name = "app";                  // any literal works
 
 fn main_body() { /* statements live here */ }
 

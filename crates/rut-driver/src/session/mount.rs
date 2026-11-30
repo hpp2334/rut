@@ -43,7 +43,7 @@ pub enum MountedBody {
         /// at the mount)
         host_funcs: Vec<HostRow>,
         /// exported constants: `(name, type, raw bits)` — the surface
-        /// `pub let` rows folded in (`calc_host::PI`)
+        /// `pub const` rows folded in (`calc_host::PI`)
         consts: Vec<(String, rut_core::types::TypeId, u64)>,
         /// Builtin containers published by name (`core` only), each
         /// with its ambient bit — `true` (`prelude builtin`) binds in
@@ -316,7 +316,7 @@ pub(crate) fn stage_srczip(
     // the entry mount, by pkg type — the dir lane's own dispatch: a
     // HOST pkg's surface is a `.d.rut` (a spelled `entry.type` wins,
     // `src/mod.d.rut` the default root), LOWERED to host rows — the
-    // surface `pub let` rows fold into the const rows inside the
+    // surface `pub const` rows fold into the const rows inside the
     // lowering; a LIB pkg's body is `src/mod.rut` (a spelled decl
     // surface on a lib is the dir lane's law — refused here, named)
     let pkg = match manifest.pkg_type {

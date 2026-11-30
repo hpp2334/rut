@@ -23,7 +23,7 @@ fn crlf_normalization_keeps_positions() {
     // the diag range decodes onto the same text slice in the CRLF
     // source the client holds
     let mut s = S::boot();
-    let original = "entry fn main() -> nil {\n    let x = ;\n}\r\nlet b = 2;\r\n";
+    let original = "entry fn main() -> nil {\n    let x = ;\n}\r\nconst b = 2;\r\n";
     let uri = "file:///t/crlf.rut";
     let a = s.analyze(uri, original);
     let diags = a["diags"].as_array().unwrap();
@@ -44,10 +44,10 @@ fn crlf_normalization_keeps_positions() {
     );
     // and the CR-carrying line's positions ride the SAME convention:
     // hover a name on the CRLF line at its UTF-16 column
-    let h = s.hover_pos(uri, 3, 4); // `b` of `let b = 2;` (line 3 after \r\n)
+    let h = s.hover_pos(uri, 3, 6); // `b` of `const b = 2;` (line 3 after \r\n)
     let md = markdown(h);
     assert!(
-        md.contains("let b = 2"),
+        md.contains("const b = 2"),
         "the hover decodes the CR-carrying line: {md}"
     );
 }
@@ -58,19 +58,19 @@ fn astral_plane_counts_two_units() {
     // hover position a client computes must land on the ident the
     // server's own index decodes
     let mut s = S::boot();
-    let src = "let x = \"𝕏\"; let n = 1;\n";
+    let src = "const x = \"𝕏\"; const n = 1;\n";
     let uri = "file:///t/wide.rut";
     s.analyze(uri, src);
     // the char after the astral one sits 2 UTF-16 units later: `n`'s
     // column is its byte column + 2
-    let n_byte = byte_of(src, "let n", 1) + 4;
+    let n_byte = byte_of(src, "const n", 1) + 6;
     let col = utf16_col(src, n_byte as usize);
     // a client that counted the astral char as ONE unit would ask for
     // col - 1 — the server's walk must NOT land there
     let h = s.hover_pos(uri, 0, col);
     let md = markdown(h);
     assert!(
-        md.contains("let n = 1"),
+        md.contains("const n = 1"),
         "the hover lands on `n` at the UTF-16 column: {md}"
     );
     let h = s.hover_pos(uri, 0, col - 1);

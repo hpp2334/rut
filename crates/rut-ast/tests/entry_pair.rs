@@ -283,11 +283,11 @@ fn broken_init_is_a_slot_not_a_lost_let() {
 
 // ---- the canonical-text law: the CRLF twin is the SAME artifact ----
 
-/// A runnable fixture — a comment, a module let, a string literal, a
+/// A runnable fixture — a comment, a module const, a string literal, a
 /// call: the equivalence must cover docs, token text, and spans.
 const EQUIV_SRC: &str = concat!(
     "// the answer\n",
-    "let ANSWER = 42;\n",
+    "const ANSWER = 42;\n",
     "\n",
     "entry fn main() -> nil {\n",
     "    let s = \"hi\";\n",
@@ -315,13 +315,13 @@ fn the_crlf_twin_parses_to_the_identical_tree_and_spans() {
     assert_eq!(tree_spans(&twin), tree_spans(&lf));
     // and the span×src join over the twin's own text reads the fixture
     let items = twin.ast().root().items(twin.ast());
-    let ItemRef::ModuleLet(h) = items[0] else {
+    let ItemRef::ModuleConst(h) = items[0] else {
         panic!()
     };
-    // exact spans: the let ends at its own `;` (prev_end law)
+    // exact spans: the const ends at its own `;` (prev_end law)
     assert_eq!(
         h.get(twin.ast()).span.text(twin.text(twin.span())),
-        "let ANSWER = 42;"
+        "const ANSWER = 42;"
     );
 }
 

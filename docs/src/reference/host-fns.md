@@ -62,7 +62,7 @@ host struct Name { fields }           // flat record; every field a crossing
                                       // type; no methods, no field
                                       // initializers — the shape IS the
                                       // whole surface
-pub let NAME: f64 = <float literal>;  // a SURFACE CONST — f64 end-to-end, a
+pub const NAME: f64 = <float literal>;  // a SURFACE CONST — f64 end-to-end, a
                                       // float literal (or its negation) only,
                                       // `inf`/`-inf` included; the surface
                                       // computes nothing. Binds bare at the

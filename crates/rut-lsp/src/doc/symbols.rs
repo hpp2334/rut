@@ -131,7 +131,7 @@ fn item_symbol(ast: &Ast, item: ItemRef) -> Option<Symbol> {
                 vec![],
             ))
         }
-        ItemRef::ModuleLet(h) => {
+        ItemRef::ModuleConst(h) => {
             let d = h.get(ast);
             Some(sym(
                 ast.name(d.name.ident),

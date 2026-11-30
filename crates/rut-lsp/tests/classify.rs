@@ -368,7 +368,7 @@ fn comments_never_enter_the_token_stream() {
     // (the comment side table itself is the lexer's own lane, beyond
     // this door)
     let mut s = S::boot();
-    let src = "let s = \"a\"/*c*/;\nlet t = \"// not a comment\"; // real\n// lead\n";
+    let src = "const s = \"a\"/*c*/;\nconst t = \"// not a comment\"; // real\n// lead\n";
     let a = s.analyze("file:///t/comments.rut", src);
     let toks = decode_tokens(src, &a);
     // the string interior `//` is TOKEN interior — one string token
@@ -425,7 +425,7 @@ fn doc_chains_graft_onto_decl_nodes() {
     // doc chain lands on the decl node itself (D7) — through the door
     // the hover carries the chain lines
     let mut s = S::boot();
-    let src = "// the total\n// in two lines\nlet TOTAL = 10;\n";
+    let src = "// the total\n// in two lines\nconst TOTAL = 10;\n";
     let h = s.hover_at("file:///t/total.rut", src, "TOTAL", 1);
     let md = markdown(h);
     assert!(md.contains("the total"), "{md}");

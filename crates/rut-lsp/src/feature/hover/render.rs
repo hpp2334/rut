@@ -1,7 +1,7 @@
 //! Markdown rendering — verbatim-signature code blocks, provenance
 //! lines, doc paragraphs; a candidate list on ambiguity. Plus the
 //! phase-1 shapes: the binding pass's identifier hover, the M7
-//! primitive blurbs, and the module-let decl render. Every verbatim
+//! primitive blurbs, and the module-const decl render. Every verbatim
 //! slice is a span×src join on the OWNING file's document (the views'
 //! law) — nothing rendered is stored text.
 
@@ -10,11 +10,11 @@ use crate::resolve::cursor::{self, Cursor, UseAt};
 use crate::resolve::def::{Def, View};
 use crate::resolve::{ambiguous_scope, binding_ty, CandRow, Candidate};
 use crate::world::ty::{Ty, TyForm};
-use crate::world::views::{FnView, LetView, MemberView, ModView, TyView};
+use crate::world::views::{ConstView, FnView, MemberView, ModView, TyView};
 use crate::world::{File, FileId, World};
 use rut_ast::{
     AnyHandle, BindKind, Binding, EnumMemberNode, FieldDeclNode, IdentId, ModDeclNode,
-    ModuleLetNode, UseNode,
+    ModuleConstNode, UseNode,
 };
 
 use super::lookup::HoverOut;
@@ -200,9 +200,9 @@ impl Candidate<'_> {
                 .to_string(),
                 Some((t.file.stamp.origin.clone(), t.line())),
             ),
-            CandRow::Let(l) => (
+            CandRow::Const(l) => (
                 l.src(),
-                "module let".to_string(),
+                "module const".to_string(),
                 Some((l.file.stamp.origin.clone(), l.line())),
             ),
             CandRow::Fn(f) => (
@@ -311,12 +311,12 @@ fn prim_line(name: &str, signedness: &str, bits: u32, range: &str) -> String {
     )
 }
 
-/// the module-let decl render — verbatim slice, provenance, doc; the
+/// the module-const decl render — verbatim slice, provenance, doc; the
 /// type line shows the annotation or the inferred head
-pub(crate) fn render_let(w: &World, l: &LetView) -> String {
+pub(crate) fn render_const(w: &World, l: &ConstView) -> String {
     let mut out = code_block(&l.src());
-    out.push_str("\nmodule let");
-    if let Some(ty) = crate::resolve::module_let_ty(w, w.id_of(l.file), l) {
+    out.push_str("\nmodule const");
+    if let Some(ty) = crate::resolve::module_const_ty(w, w.id_of(l.file), l) {
         out.push_str(&format!(" — `{ty}`"));
     }
     let origin = &l.file.stamp.origin;
@@ -454,9 +454,9 @@ fn render_decl(w: &World, file: FileId, d: &Def) -> Option<String> {
         };
         return Some(render_ty(&t));
     }
-    if node.is::<ModuleLetNode>() {
-        let l = crate::world::views::LetView { file: di, h: *node };
-        return Some(render_let(w, &l));
+    if node.is::<ModuleConstNode>() {
+        let l = crate::world::views::ConstView { file: di, h: *node };
+        return Some(render_const(w, &l));
     }
     if let Some(mh) = node.downcast::<ModDeclNode>() {
         let md_node = mh.get(ast);
@@ -620,15 +620,15 @@ fn render_path(w: &World, file: FileId, pos: u32, c: &Cursor, defs: &[Def]) -> O
         return Some(md);
     }
     // the single let (the scope bound the name to exactly one)
-    let lets: Vec<LetView> = defs
+    let consts: Vec<ConstView> = defs
         .iter()
         .filter_map(|def| match def.view(w) {
-            Some(View::Let(l)) => Some(l),
+            Some(View::Const(l)) => Some(l),
             _ => None,
         })
         .collect();
-    if let [one] = lets.as_slice() {
-        return Some(render_let(w, one));
+    if let [one] = consts.as_slice() {
+        return Some(render_const(w, one));
     }
     match defs {
         [] => None,
@@ -710,7 +710,7 @@ fn render_member_or_name(
         }
         if matches!(
             d.view(w),
-            Some(View::Member(_)) | Some(View::Mod(_)) | Some(View::Let(_))
+            Some(View::Member(_)) | Some(View::Mod(_)) | Some(View::Const(_))
         ) {
             return render_def(w, d);
         }
@@ -722,7 +722,7 @@ fn render_member_or_name(
 /// answer, in the same order: the file scope's types (first wins, the
 /// ctor section riding a class callee), the primitive blurbs, the
 /// binding pass's row, the one-name candidates (provenance — rule A),
-/// the bare rows over a multi-answer, the module let, the fns
+/// the bare rows over a multi-answer, the module const, the fns
 fn render_name(w: &World, file: FileId, pos: u32, id: IdentId, defs: &[Def]) -> Option<String> {
     let d = w.file(file);
     let name = d.doc.ast().name(id);
@@ -771,12 +771,12 @@ fn render_name(w: &World, file: FileId, pos: u32, id: IdentId, defs: &[Def]) -> 
     if defs.len() > 1 {
         return Some(candidates(w, defs));
     }
-    // module-let use sites — the file scope's unique match — then the
+    // module-const use sites — the file scope's unique match — then the
     // bare fn (free fns, methods; the scope bound the name to more
     // than one of its own only under a refusal, answered above)
     if let [def] = defs {
         match def.view(w) {
-            Some(View::Let(l)) => return Some(render_let(w, &l)),
+            Some(View::Const(l)) => return Some(render_const(w, &l)),
             Some(View::Fn(f)) => return Some(render_fn_hits(&f)),
             // a struct-literal label resolves to a field — render it
             // exactly as the access site's member lane does
@@ -795,7 +795,7 @@ fn render_def(w: &World, d: &Def) -> Option<String> {
     Some(match view {
         View::Ty(t) => render_ty(&t),
         View::Fn(f) => render_fn_hits(&f),
-        View::Let(l) => render_let(w, &l),
+        View::Const(l) => render_const(w, &l),
         View::Member(m) => {
             // the owning type decides the shape (the enum block for a
             // variant — matching the use site)
@@ -817,7 +817,7 @@ pub(crate) fn candidates(w: &World, defs: &[Def]) -> String {
         .iter()
         .filter_map(|def| match def.view(w) {
             Some(View::Ty(t)) => Some(Candidate::own(CandRow::Ty(t))),
-            Some(View::Let(l)) => Some(Candidate::own(CandRow::Let(l))),
+            Some(View::Const(l)) => Some(Candidate::own(CandRow::Const(l))),
             Some(View::Fn(f)) => Some(Candidate::own(CandRow::Fn(f))),
             Some(View::Mod(m)) => Some(Candidate::own(CandRow::Mod(m))),
             _ => None,

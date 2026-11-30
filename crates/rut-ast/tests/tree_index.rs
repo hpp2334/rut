@@ -15,7 +15,7 @@ use rut_ast::{
 };
 
 const SRC: &str = "\
-let g = 1;
+const g = 1;
 
 fn area(w: i32, h: i32) -> i32 {
     w * h
@@ -42,7 +42,7 @@ impl Boxed {
 
 /// the garbage item fenced at the top level (the fence's span carries
 /// the diag rows) — node_at must land ON it
-const BROKEN: &str = "let ok = 1;\noops here\n";
+const BROKEN: &str = "const ok = 1;\noops here\n";
 
 #[test]
 fn node_at_finds_the_deepest_node() {

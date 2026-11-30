@@ -1029,7 +1029,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let found = self.ctx.fn_in(&m, name).is_some()
             || self.ctx.data_in(&m, name).is_some()
             || self.ctx.enum_in(&m, name).is_some()
-            || self.ctx.let_in(&m, name).is_some();
+            || self.ctx.const_in(&m, name).is_some();
         if !found {
             let msg = match self.ctx.decl_home(name) {
                 Some(home) => format!(
@@ -1122,9 +1122,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             );
             return Some(Err(()));
         }
-        // a module let is a constant, not a callable
-        if self.ctx.let_in(&m, name).is_some() {
-            if let Some((_, _, _, lvis)) = self.ctx.let_in(&m, name) {
+        // a module const is a constant, not a callable
+        if self.ctx.const_in(&m, name).is_some() {
+            if let Some((_, _, _, lvis)) = self.ctx.const_in(&m, name) {
                 if let Some(msg) = vis_gate(self.ctx, name, lvis) {
                     self.ctx.err(sp, msg);
                     return Some(Err(()));

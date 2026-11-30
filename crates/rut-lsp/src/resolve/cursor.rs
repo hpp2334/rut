@@ -55,7 +55,7 @@ pub(crate) enum UseAt {
 #[derive(Clone)]
 pub(crate) enum Cursor {
     /// the caret rides a declaring name: param, let, loop var, field,
-    /// enum member, module let, fn, method, type, alias, `mod` edge
+    /// enum member, module const, fn, method, type, alias, `mod` edge
     Decl(Def),
     Use {
         node: AnyHandle,
@@ -251,7 +251,7 @@ fn classify(w: &World, file: FileId, ast: &rut_ast::Ast, h: Option<AnyHandle>, p
 /// `None` = the node is no decl (or the cursor is off its name).
 fn decl_at(w: &World, file: FileId, ast: &rut_ast::Ast, h: AnyHandle, pos: u32) -> Option<Cursor> {
     // the node decls — the type decls, aliases, fns, methods, fields,
-    // enum members, module lets, and the `mod` edges
+    // enum members, module consts, and the `mod` edges
     if let Some((_, sp)) = decl_ident(ast, h) {
         if on_name(sp, pos) {
             return Some(Cursor::Decl(Def::Node { file, node: h }));

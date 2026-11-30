@@ -3,7 +3,7 @@
 // a mutation through any binding is visible through all of them. All
 // fields public. Methods and impl blocks ARE allowed (see classes for
 // impls); here the idiom stays data + free functions. Constructed ONLY
-// by literal, everywhere (module-level let initializers included).
+// by literal, everywhere (module-level `const` initializers included).
 
 use ink::{ Logger };
 use calc::{ math };

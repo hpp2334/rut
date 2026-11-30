@@ -362,7 +362,7 @@ fn scaffolded_project_runs_against_a_local_server() {
     // DERIVED from the scaffold's own lock (the cut advances it).
     // This gate PROVES the pinned std world keeps working: the
     // envelope's zips are STRICT-CLEAN on the one grammar (the surface
-    // `pub let` rows are the one constants spelling), so calc's `pub
+    // `pub const` rows are the one constants spelling), so calc's `pub
     // use` re-exports resolve, current pins intact
     let (_probe_root, probe_dir) = scaffold("e2e-tag", "hello");
     let probe_lock = std::fs::read_to_string(probe_dir.join("rut.lock")).unwrap();

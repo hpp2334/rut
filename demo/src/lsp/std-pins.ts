@@ -29,7 +29,7 @@ export interface StdPin {
 
 /** the nine std source pkgs, in lock order (sorted by url) */
 export const STD_PINS: StdPin[] = [
-  { name: "calc", url: stdZipUrl("calc"), sha256: "af9725c26ddcb0f0437f9387c552fbbcbcb130cf1bc7d13d2d4b32dcc68838b3" },
+  { name: "calc", url: stdZipUrl("calc"), sha256: "4eb5956847f0938dca82e7c0cf6ea0148b5f7c4246b834111bdeb6c6088870f4" },
   { name: "flow", url: stdZipUrl("flow"), sha256: "4c7e99f5fbec0f787049fb0067e1252ac98a1ae426a7d741ec16adf0ec68f8e7" },
   { name: "futures", url: stdZipUrl("futures"), sha256: "5f74efeac2d81a08e434a580d79e71e468d519b783c3b06c5c722f9e2fd73bc4" },
   { name: "http", url: stdZipUrl("http"), sha256: "c86593a6e69b0dc6cd900f75cd1056b2f7a0c2bb4a82d08643a9b41905a875ea" },

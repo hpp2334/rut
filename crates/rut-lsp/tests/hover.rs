@@ -345,12 +345,12 @@ fn an_unbound_sibling_name_hovers_nothing() {
 
 #[test]
 fn a_use_bound_name_hovers_through_the_import() {
-    // the file's use edges bind: the leaf (fn, type, and module let)
+    // the file's use edges bind: the leaf (fn, type, and module const)
     // — each hover answers the EXPORTING file's decl
     let mut s = S::boot();
     s.index_file(
         "file:///t/gadgets.rut",
-        "pub fn tag() -> i32 { return 1; }\npub struct Cog {\n    n: i32;\n}\npub let LIMIT: i32 = 9;\n",
+        "pub fn tag() -> i32 { return 1; }\npub struct Cog {\n    n: i32;\n}\npub const LIMIT: i32 = 9;\n",
     );
     let uri = "file:///t/main.rut";
     let src = "use gadgets::{ tag, Cog, LIMIT };\nentry fn main() -> nil {\n    let n = tag();\n    let c: Cog = nil;\n    let m = LIMIT;\n}\n";
@@ -364,8 +364,8 @@ fn a_use_bound_name_hovers_through_the_import() {
     assert!(md.contains("struct Cog"), "{md}");
     let md = markdown(s.hover_in(uri, src, "let m = LIMIT", 1, 8));
     assert!(
-        md.contains("pub let LIMIT"),
-        "the use-bound module let: {md}"
+        md.contains("pub const LIMIT"),
+        "the use-bound module const: {md}"
     );
 }
 
@@ -554,31 +554,31 @@ fn enum_member_decl_hover_shows_the_enum() {
 }
 
 #[test]
-fn module_let_decl_and_use_hover() {
+fn module_const_decl_and_use_hover() {
     let mut s = S::boot();
     let src = "\
-let MAX: i32 = 100;
+const MAX: i32 = 100;
 fn f() -> i32 {
 return MAX;
 }
 ";
     // the decl site — the verbatim slice carries the annotation
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "MAX", 1));
-    assert!(md.contains("let MAX: i32 = 100"), "{md}");
-    assert!(md.contains("module let"), "{md}");
-    // the use site — the unique module-let match
+    assert!(md.contains("const MAX: i32 = 100"), "{md}");
+    assert!(md.contains("module const"), "{md}");
+    // the use site — the unique module-const match
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "MAX", 2));
-    assert!(md.contains("let MAX: i32 = 100"), "{md}");
+    assert!(md.contains("const MAX: i32 = 100"), "{md}");
 }
 
 #[test]
-fn module_let_initializer_infers() {
-    // a module let with no annotation still answers (its head feeds
+fn module_const_initializer_infers() {
+    // a module const with no annotation still answers (its head feeds
     // receiver inference)
     let mut s = S::boot();
-    let src = "let W = 3.5;\nfn f() -> f64 { return W; }\n";
+    let src = "const W = 3.5;\nfn f() -> f64 { return W; }\n";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "W", 1));
-    assert!(md.contains("let W = 3.5;"), "{md}");
+    assert!(md.contains("const W = 3.5;"), "{md}");
     assert!(md.contains("`f32`"), "{md}");
 }
 
@@ -1387,19 +1387,19 @@ fn qualified_path_through_use_bound_module_hovers() {
         "file:///deps/calc/src/math.rut",
         "calc",
         "math",
-        "pub fn sqrt(x: f64) -> f64 { return x; }\npub let PI: f64 = 3.14;\n",
+        "pub fn sqrt(x: f64) -> f64 { return x; }\npub const PI: f64 = 3.14;\n",
     );
     let doc = "use calc::{ math };\nfn go(x: f64) -> f64 {\n    return math::sqrt(x);\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", doc, "math::sqrt", 1, 9));
     assert!(md.contains("pub fn sqrt(x: f64) -> f64"), "{md}");
     assert!(md.contains("math.rut"), "the module's provenance: {md}");
-    // the module's pub let: silent behind a use-bound module head
-    // (module lets cross no package boundary through a qualified path)
+    // the module's pub const: silent behind a use-bound module head
+    // (module consts cross no package boundary through a qualified path)
     let doc2 = "use calc::{ math };\nfn go() -> f64 {\n    return math::PI;\n}\n";
     let h = s.hover_in("file:///t/main2.rut", doc2, "math::PI", 1, 7);
     assert!(
         no_hover(&h),
-        "a module let is silent behind a use-bound head: {h}"
+        "a module const is silent behind a use-bound head: {h}"
     );
 }
 }
@@ -1477,13 +1477,13 @@ fn pkg_rooted_dep_name_answers_through_the_lane() {
         "file:///deps/calc/src/mod.rut",
         "calc",
         "",
-        "pub mod math;\npub let ROOT: i32 = 1;\n",
+        "pub mod math;\npub const ROOT: i32 = 1;\n",
     );
     s.index_mod_at(
         "file:///deps/calc/src/math.rut",
         "calc",
         "math",
-        "pub fn sqrt(x: f64) -> f64 { return x; }\npub struct Angle {\n    deg: i32;\n}\npub let PI2: f64 = 6.28;\nfn hidden() -> i32 { return 0; }\n",
+        "pub fn sqrt(x: f64) -> f64 { return x; }\npub struct Angle {\n    deg: i32;\n}\npub const PI2: f64 = 6.28;\nfn hidden() -> i32 { return 0; }\n",
     );
     let uri = "file:///t/main.rut";
     // the fn cell
@@ -1491,14 +1491,14 @@ fn pkg_rooted_dep_name_answers_through_the_lane() {
     let md = markdown(s.hover_in(uri, doc, "calc::math::sqrt", 1, 13));
     assert!(md.contains("pub fn sqrt(x: f64) -> f64"), "{md}");
     assert!(md.contains("math.rut"), "the module's provenance: {md}");
-    // the let cell: module lets cross NO package boundary through a
+    // the let cell: module consts cross NO package boundary through a
     // qualified path (the compiler refuses `mathkit::advanced::SCALE`
     // and the use-bound `advanced::SCALE` in every lane) — silent
     let doc3 = "entry fn main() -> f64 {\n    return calc::math::PI2;\n}\n";
     let h = s.hover_in(uri, doc3, "calc::math::PI2", 1, 13);
     assert!(
         no_hover(&h),
-        "a module let is silent behind a dep head: {h}"
+        "a module const is silent behind a dep head: {h}"
     );
     // the type cell: the type ladder takes no dep head
     let doc2 = "entry fn main() -> i32 {\n    let a: calc::math::Angle = nil;\n    return 0;\n}\n";
@@ -1568,7 +1568,7 @@ fn qualified_leaves_are_the_module_own_decls_only() {
         LAYOUT_URI,
         "pkg",
         "layout",
-        "pub fn span() -> i32 { return 1; }\npub let LIMIT: i32 = 5;\nfn internal() -> i32 { return 2; }\n",
+        "pub fn span() -> i32 { return 1; }\npub const LIMIT: i32 = 5;\nfn internal() -> i32 { return 2; }\n",
     );
     let amb = "mod layout;\nentry fn main() -> i32 { return layout::keep(1); }\n";
     let h = s.hover_in(ROOT_URI, amb, "layout::keep", 1, 9);
@@ -1832,8 +1832,8 @@ fn generic_qualified_receiver_resolves_members() {
 
 both_uri_shapes! {
 #[test]
-fn intra_package_module_let_answers_through_the_lane() {
-    // the LET cell behind the own edge: module lets cross no package
+fn intra_package_module_const_answers_through_the_lane() {
+    // the LET cell behind the own edge: module consts cross no package
     // boundary qualified, but INTRA-package heads answer them (the
     // compiler compiles `a::LIMIT`)
     let mut s = S::boot();
@@ -1847,12 +1847,12 @@ fn intra_package_module_let_answers_through_the_lane() {
         "file:///deps/gadgets/src/core_mod.rut",
         "gadgets",
         "core_mod",
-        "pub let LIMIT: i32 = 9;\npub fn tag() -> i32 { return LIMIT; }\n",
+        "pub const LIMIT: i32 = 9;\npub fn tag() -> i32 { return LIMIT; }\n",
     );
     let doc = "mod core_mod;\nentry fn main() -> i32 {\n    return core_mod::LIMIT;\n}\n";
     let uri = "file:///t/main.rut";
     let md = markdown(s.hover_in(uri, doc, "core_mod::LIMIT", 1, 13));
-    assert!(md.contains("pub let LIMIT: i32 = 9"), "{md}");
+    assert!(md.contains("pub const LIMIT: i32 = 9"), "{md}");
     let hits = s.def_in(uri, doc, "core_mod::LIMIT", 1, 13);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///deps/gadgets/src/core_mod.rut");
@@ -1881,7 +1881,7 @@ both_uri_shapes! {
             1,
             6,
         ));
-        assert!(md.contains("pub let LIMIT: i32 = 7"), "{md}");
+        assert!(md.contains("pub const LIMIT: i32 = 7"), "{md}");
         assert!(
             md.contains(&format!("— {root}:4")),
             "the ROOT's decl, never the open document: {md}"
@@ -1981,7 +1981,7 @@ both_uri_shapes! {
         assert!(md.contains("pub fn mk(n: i32) -> Counter"), "{md}");
         assert!(md.contains(&format!("— {m}:13")), "{md}");
         let md = markdown(s.hover_in(&uri, "fn k() -> i32 { return m::STEP; }\n", "m::STEP", 1, 3));
-        assert!(md.contains("pub let STEP: i32 = 2"), "{md}");
+        assert!(md.contains("pub const STEP: i32 = 2"), "{md}");
         let md = markdown(s.hover_in(
             &uri,
             "fn k() -> i32 { return m::pkgfn(); }\n",
@@ -2151,12 +2151,12 @@ both_uri_shapes! {
         }
         let md = markdown(s.hover_in(&uri, src, ".bump()", 1, 1));
         assert!(md.contains("pub fn bump(self) -> i32"), "{md}");
-        // a module let
+        // a module const
         let src = "use m::{ STEP };\nfn k() -> i32 { return STEP; }\n";
         let md = markdown(s.hover_in(&uri, src, "return STEP", 1, 7));
-        assert!(md.contains("pub let STEP: i32 = 2"), "{md}");
+        assert!(md.contains("pub const STEP: i32 = 2"), "{md}");
         let md = markdown(s.hover_in(&uri, src, "{ STEP }", 1, 2));
-        assert!(md.contains("pub let STEP: i32 = 2"), "{md}");
+        assert!(md.contains("pub const STEP: i32 = 2"), "{md}");
         // nested: `use m::grid::{ cell }` — and the path's segments
         let src = "use m::grid::{ cell };\nfn k() -> i32 { return cell(); }\n";
         let md = markdown(s.hover_in(&uri, src, "cell()", 1, 0));
@@ -2170,7 +2170,7 @@ both_uri_shapes! {
         // visible own decls
         for (leaf, call, needle, off, text) in [
             ("mk", "mk(41).bump()", "mk(41)", 0, "pub fn mk(n: i32) -> Counter"),
-            ("STEP", "STEP", "return STEP", 7, "pub let STEP: i32 = 2"),
+            ("STEP", "STEP", "return STEP", 7, "pub const STEP: i32 = 2"),
             ("pkgfn", "pkgfn()", "return pkgfn", 7, "pub(pkg) fn pkgfn() -> i32"),
         ] {
             let src = format!("use m::{{ {leaf} }};\nfn k() -> i32 {{ return {call}; }}\n");
@@ -2180,7 +2180,7 @@ both_uri_shapes! {
         // the own-package NAME as the use head, from a child
         let src = "use app::{ LIMIT };\nfn k() -> i32 { return LIMIT; }\n";
         let md = markdown(s.hover_in(&uri, src, "return LIMIT", 1, 7));
-        assert!(md.contains("pub let LIMIT: i32 = 7"), "{md}");
+        assert!(md.contains("pub const LIMIT: i32 = 7"), "{md}");
         assert!(md.contains(&format!("— {root}:4")), "{md}");
         // ... and the ancestor's edge from a grandchild
         let sub = rut_new::at("src/child/sub/mod.rut");
@@ -2231,12 +2231,12 @@ both_uri_shapes! {
             ("{ G }", 2, "the leaf's spelling"),
         ] {
             let md = markdown(s.hover_in(&uri, leaf, needle, 1, off));
-            assert!(md.contains("pub let G: i32 = 1"), "[{what}] {md}");
+            assert!(md.contains("pub const G: i32 = 1"), "[{what}] {md}");
             assert!(md.contains(&format!("— {grid}:2")), "[{what}] {md}");
         }
         let qualified = "fn k() -> i32 { return m::G; }\n";
         let md = markdown(s.hover_in(&uri, qualified, "m::G", 1, 3));
-        assert!(md.contains("pub let G: i32 = 1"), "the qualified spelling: {md}");
+        assert!(md.contains("pub const G: i32 = 1"), "the qualified spelling: {md}");
         assert!(md.contains(&format!("— {grid}:2")), "the qualified spelling: {md}");
     }
 }
@@ -2287,7 +2287,7 @@ both_uri_shapes! {
     #[test]
     fn a_twice_bound_type_or_let_hovers_its_candidates() {
         // the same law for the registry's other kinds — a type, a
-        // module let: each candidate with its kind and the `use` that
+        // module const: each candidate with its kind and the `use` that
         // bound it
         let (mut s, _io) = rut_new::boot();
         let uri = rut_new::at("src/child/mod.rut");
@@ -2299,7 +2299,7 @@ both_uri_shapes! {
         assert_eq!(markdown(s.hover_in(&uri, src, "c: Counter", 1, 3)), want);
         let src = "use m::{ STEP };\nuse app::m::{ STEP };\nfn k() -> i32 { return STEP; }\n";
         let want = format!(
-            "multiple definitions:\n- `pub let STEP: i32 = 2;` — module let — via `use m::{{ STEP }}` — {m}:16\n- `pub let STEP: i32 = 2;` — module let — via `use app::m::{{ STEP }}` — {m}:16"
+            "multiple definitions:\n- `pub const STEP: i32 = 2;` — module const — via `use m::{{ STEP }}` — {m}:16\n- `pub const STEP: i32 = 2;` — module const — via `use app::m::{{ STEP }}` — {m}:16"
         );
         assert_eq!(markdown(s.hover_in(&uri, src, "return STEP", 1, 7)), want);
     }
@@ -2422,7 +2422,7 @@ both_uri_shapes! {
         assert!(!md.contains("multiple definitions"), "{md}");
         let src = "use app::{ LIMIT };\nfn k() -> i32 { return LIMIT; }\n";
         let md = markdown(s.hover_in(&uri, src, "return LIMIT", 1, 7));
-        assert!(md.contains("pub let LIMIT: i32 = 7"), "{md}");
+        assert!(md.contains("pub const LIMIT: i32 = 7"), "{md}");
         // the walk's indexed copy of the doc's file lags an open edit —
         // the live document's decls answer for the doc's own names
         let src = "fn own() -> i32 { return 1; }\nfn k() -> i32 { return own(); }\n";
@@ -2754,9 +2754,9 @@ fn qualified_tail_caret_past_the_name_still_answers_the_member() {
 
 both_uri_shapes! {
 #[test]
-fn a_deps_module_let_crosses_no_surface_in_hover() {
-    // law 6 / F40: the compiler refuses a module let across a package
-    // surface ("a module let does not cross package surfaces; it binds
+fn a_deps_module_const_crosses_no_surface_in_hover() {
+    // law 6 / F40: the compiler refuses a module const across a package
+    // surface ("a module const does not cross package surfaces; it binds
     // only inside its own package" — `program.rs`), so the editor
     // answers none: the file scope's cross-package sweep keeps only
     // files of the asking file's own package. The `pub` fn beside it
@@ -2765,7 +2765,7 @@ fn a_deps_module_let_crosses_no_surface_in_hover() {
     let uri = rut_new::at("src/child/mod.rut");
     let src = "use calc::math::{ CPI };\nfn k() -> f64 { return CPI; }\n";
     let h = s.hover_at(&uri, src, "CPI", 2);
-    assert!(no_hover(&h), "a dep's module let answers no hover: {h:?}");
+    assert!(no_hover(&h), "a dep's module const answers no hover: {h:?}");
     let md = markdown(s.hover_at(
         &uri,
         "use calc::math::{ cmk };\nfn k() -> i32 { return cmk(1).deg(); }\n",

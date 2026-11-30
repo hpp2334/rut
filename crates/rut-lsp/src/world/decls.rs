@@ -6,7 +6,7 @@
 use rut_ast::{AnyHandle, ItemRef, MethodRef, UseNode};
 
 use crate::doc::Document;
-use crate::world::views::{FnView, LetView, ModView, TyView, UseView};
+use crate::world::views::{ConstView, FnView, ModView, TyView, UseView};
 use crate::world::File;
 
 /// one file's decl inventory: the node ADDRESSES in source order, the
@@ -22,8 +22,8 @@ pub(crate) struct DeclMap {
     /// impl-block methods (an impl method's owner derives from its
     /// parent impl's target), in source order
     fns: Vec<AnyHandle>,
-    /// module-scope lets
-    lets: Vec<AnyHandle>,
+    /// module-scope consts
+    consts: Vec<AnyHandle>,
     /// use edges (one row per imported name rides the view, not here)
     uses: Vec<AnyHandle>,
     /// `mod NAME;` namespace edges
@@ -55,7 +55,7 @@ pub(crate) fn decls_of(doc: &Document) -> DeclMap {
                     m.fns.push(mh.any());
                 }
             }
-            ItemRef::ModuleLet(h) => m.lets.push(h.any()),
+            ItemRef::ModuleConst(h) => m.consts.push(h.any()),
             ItemRef::Use(h) => m.uses.push(h.any()),
             ItemRef::ModDecl(h) => m.mods.push(h.any()),
             ItemRef::Module(_) | ItemRef::Error(_) => {}
@@ -90,11 +90,11 @@ impl File {
             .collect()
     }
 
-    pub(crate) fn lets(&self) -> Vec<LetView<'_>> {
+    pub(crate) fn consts(&self) -> Vec<ConstView<'_>> {
         self.decls
-            .lets
+            .consts
             .iter()
-            .map(|&h| LetView { file: self, h })
+            .map(|&h| ConstView { file: self, h })
             .collect()
     }
 
