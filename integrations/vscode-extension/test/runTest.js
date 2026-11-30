@@ -72,6 +72,9 @@ async function run() {
     }
     log(`symbols: ${names.join(' | ')}`);
 
+    // 4b. rename — the F2 lane: the prepared target, the edit set, refusals
+    await renameChecks(log, doc);
+
     // 5. diagnostics: a broken document must produce a rut-sourced error
     const broken = await vscode.workspace.openTextDocument({
         language: 'rut',
@@ -93,6 +96,104 @@ async function run() {
     await nestedChecks(log);
 
     log('ALL CHECKS PASSED');
+}
+
+// ---- the rename provider (F2) ----
+//
+// F2 is VS Code's stock editor.action.rename: the handler resolves a
+// RenameProvider and asks it for the prepared target, then for the edit
+// set. Both are asserted through the same public commands the editor
+// rides:
+//   (a) `vscode.prepareRename` answers the CARET's own ident (the range
+//       text is the old name) beside the declaration's placeholder;
+//   (b) `vscode.executeDocumentRenameProvider` answers a WorkspaceEdit
+//       holding EVERY spelling of the type in the fixture — the class's
+//       six positions, each still spelling the old name;
+//   (c) a refusal rejects with the core's one-line reason: an interface
+//       signature is never renameable, and neither is a prelude symbol
+//       (both read-only lanes).
+async function renameChecks(log, doc) {
+    const vscode = require('vscode');
+    const text = doc.getText();
+    // a needle's 0-based position, offset by `offset` chars
+    const posOf = (needle, offset = 0) => {
+        const at = text.indexOf(needle);
+        assert.ok(at >= 0, `probe ${JSON.stringify(needle)} missing from the fixture`);
+        const lineStart = text.lastIndexOf('\n', at) + 1;
+        return new vscode.Position(
+            text.slice(0, at).split('\n').length - 1,
+            at - lineStart + offset,
+        );
+    };
+    const atPos = (at) => {
+        const lineStart = text.lastIndexOf('\n', at) + 1;
+        return new vscode.Position(text.slice(0, at).split('\n').length - 1, at - lineStart);
+    };
+    const key = (p) => `${p.line}:${p.character}`;
+
+    // (a) prepare: the caret's `Circle` leaf, not the declaration's
+    const use = posOf('let c: ?Circle', 8); // the `C` of the annotation's type
+    const prep = await vscode.commands.executeCommand('vscode.prepareRename', doc.uri, use);
+    assert.ok(prep?.range, `prepareRename answered nothing: ${JSON.stringify(prep)}`);
+    assert.strictEqual(prep.placeholder, 'Circle', JSON.stringify(prep));
+    assert.strictEqual(
+        doc.getText(prep.range),
+        'Circle',
+        `the caret's own range: ${JSON.stringify(prep.range)}`,
+    );
+    log(`rename: prepared the caret's own ident (${prep.placeholder})`);
+
+    // (b) the edit set: every `Circle` spelling in the file, exactly
+    const edit = await vscode.commands.executeCommand(
+        'vscode.executeDocumentRenameProvider',
+        doc.uri,
+        use,
+        'Ring',
+    );
+    assert.ok(edit instanceof vscode.WorkspaceEdit, `not a WorkspaceEdit: ${edit}`);
+    const entries = edit.entries();
+    assert.strictEqual(entries.length, 1, `one target file, got ${entries.length}`);
+    const [target, edits] = entries[0];
+    assert.strictEqual(target.toString(), doc.uri.toString(), 'the fixture is the only target');
+    const occurrences = [];
+    for (let at = text.indexOf('Circle'); at >= 0; at = text.indexOf('Circle', at + 1)) {
+        occurrences.push(at);
+    }
+    assert.strictEqual(occurrences.length, 6, 'fixture layout: six `Circle` spellings');
+    assert.deepStrictEqual(
+        edits.map((e) => key(e.range.start)).sort(),
+        occurrences.map((at) => key(atPos(at))).sort(),
+        `every spelling, exactly: ${JSON.stringify(edits.map((e) => e.range))}`,
+    );
+    assert.ok(
+        edits.every((e) => e.newText === 'Ring' && doc.getText(e.range) === 'Circle'),
+        'each row replaces the old spelling with the host name',
+    );
+    log(`rename: ${edits.length} spellings of the type in one WorkspaceEdit`);
+
+    // (c) refusals: an interface signature and a prelude symbol are both
+    // outside the walk's owned set, and both answer one-line reasons
+    await assert.rejects(
+        vscode.commands.executeCommand(
+            'vscode.executeDocumentRenameProvider',
+            doc.uri,
+            posOf('fn draw', 3),
+            'paint',
+        ),
+        /is an interface signature/,
+        'an interface signature must never rename',
+    );
+    await assert.rejects(
+        vscode.commands.executeCommand(
+            'vscode.executeDocumentRenameProvider',
+            doc.uri,
+            posOf('s: str', 3),
+            'text',
+        ),
+        /declared in the prelude/,
+        'a prelude symbol must never rename',
+    );
+    log('rename: interface + prelude targets refused with their reasons');
 }
 
 // ---- the dep walk (the store lane) ----
