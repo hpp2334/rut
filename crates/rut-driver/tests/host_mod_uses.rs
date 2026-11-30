@@ -7,6 +7,14 @@
 //! invisible from outside), `pub host fn` leaves (a bare `host fn` is
 //! private), and each leaf must be declared in the walked module.
 //!
+//! The brace law (the residue plan's L3): a braced leaf binds exactly
+//! as its unbraced kin — the grammar pops the single-name leaf into
+//! `names` for both spellings (`use pkg::A::B::C;` and
+//! `use pkg::A::B::{ C }` shape identically), so one binding key (the
+//! head-stripped composed spelling, the decl table's mod-path key)
+//! serves both, for the binding AND for the walked-module the
+//! diagnostics name.
+//!
 //! Phase 1's flat lane rides unchanged: `use myhost::{ legacy_ping }`
 //! binds the root row exactly as before, and flat host pkgs are
 //! byte-identical.
@@ -105,6 +113,27 @@ fn a_deep_single_name_spelling_binds() {
 }
 
 #[test]
+fn a_deep_braced_spelling_binds_like_its_unbraced_kin() {
+    // the brace law (the residue plan's L3, task B): the braced twin of
+    // the spelling above binds exactly as its kin. The plan pinned this
+    // scenario as a flip — the braced form refused "`handshake` is not
+    // part of `myhost`'s exported surface" while the unbraced form
+    // bound — but the divergence verified GONE at this base: the use
+    // grammar pops the single-name leaf into `names` for BOTH spellings
+    // (`crates/rut-ast/src/parser/item.rs`, the `UseFrame` pop), so the
+    // binding rows shape identically and one head-stripped composed key
+    // (`net::tls::handshake` — the decl table's root-relative mod-path
+    // key) serves binding and diagnostics alike. The scenario stays;
+    // the expectation is binding.
+    let out = compile(
+        myhost(),
+        "use myhost::net::tls::{ handshake };\n\nentry fn main() -> i64 {\n    return handshake(7);\n}\n",
+    );
+    assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
+    assert!(out.program.is_some());
+}
+
+#[test]
 fn a_flat_root_row_binds_unchanged() {
     // phase 1's lane: the flat use of a ROOT row is today's shape
     let out = compile(
@@ -147,7 +176,9 @@ fn a_wrong_leaf_is_diagnosed_against_the_walked_module() {
         "the wrong leaf is named: {:?}",
         out.diags
     );
-    // deep: the walked module is the child's child
+    // deep: the walked module is the child's child — braced AND
+    // unbraced alike (the brace law's diag half: one walked-module key,
+    // the root-relative `net/tls`, names the module for both spellings)
     let out = compile(
         myhost(),
         "use myhost::net::tls::{ nope };\n\nentry fn main() -> nil {}\n",
@@ -157,6 +188,17 @@ fn a_wrong_leaf_is_diagnosed_against_the_walked_module() {
             .msg
             .contains("`nope` is not declared in `myhost`'s module `net/tls`")),
         "the deep wrong leaf names the walked module: {:?}",
+        out.diags
+    );
+    let out = compile(
+        myhost(),
+        "use myhost::net::tls::nope;\n\nentry fn main() -> nil {}\n",
+    );
+    assert!(
+        out.diags.iter().any(|d| d
+            .msg
+            .contains("`nope` is not declared in `myhost`'s module `net/tls`")),
+        "the unbraced deep wrong leaf names the same walked module: {:?}",
         out.diags
     );
 }
