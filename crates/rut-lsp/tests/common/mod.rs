@@ -660,12 +660,6 @@ impl S {
         .clone()
     }
 
-    /// prepare rename at the `occ`-th needle (the CURRENT text rides —
-    /// the doc-sync door)
-    pub fn prepare_at(&mut self, uri: &str, src: &str, needle: &str, occ: usize) -> Value {
-        self.prepare_in(uri, src, needle, occ, 0)
-    }
-
     /// prepare rename at `off` past the needle's start
     pub fn prepare_in(
         &mut self,

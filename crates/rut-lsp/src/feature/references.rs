@@ -32,9 +32,12 @@
 //! Honest limits (recorded, never wrong): unimported (flat-world) names
 //! are scanned in the asking file and the declaring file only — the
 //! flat sweep does not pull the whole workspace in; a member reference needs
-//! the receiver to resolve exactly where the walk resolves it. Field /
-//! enum-member / local targets never cross files (locals can't escape;
-//! imports carry type and fn names, not members).
+//! the receiver to resolve exactly where the walk resolves it. A
+//! field / enum-member target DOES cross files: the receiver types from
+//! any world file, so `p.x`, `Point { x: 1 }` and `Color::Red` in a
+//! sibling resolve to the same declaration and the scan visits every
+//! non-scratch world file. Local bindings never cross files (they
+//! can't escape).
 //!
 //! Every candidate is a world [`File`] — its document and tree are
 //! KEPT, so there is no re-parse lane: the scan rides each file's own
@@ -75,7 +78,7 @@ pub fn references(w: &World, file: FileId, pos: u32, include_decl: bool) -> Vec<
 }
 
 /// the one scan both reference consumers read — the query resolves
-/// through the unified walk ([[`cursor`]] → [`walk::resolve`]) and
+/// through the unified walk ([`cursor`] → [`walk::resolve`]) and
 /// answers its targets beside every candidate site's own walk answer.
 /// `include_decl` gates the DECLARING ident: a `Decl` site's answer is
 /// the def it declares, never a re-walk.
@@ -102,18 +105,19 @@ pub(crate) fn scan(w: &World, file: FileId, pos: u32, include_decl: bool) -> Sca
     }
 
     // 2. the files worth scanning — the asking document first, each
-    //    target's own file; a module-level name (a fn, a type, a
-    //    module let) reaches every world file (a sibling's bare use
-    //    binding, its qualified spelling, a pkg-rooted dep path —
-    //    all are references, none spells a leaf an import map could
-    //    pre-filter on); locals stay in the doc and members add
-    //    only their declaring file. One entry per file (the store's
-    //    own law — one entry per origin, nothing to dedupe beyond the
-    //    id set).
+    //    target's own file; a name the one walk can resolve from ANY
+    //    world file reaches every world file: a module-level name (a
+    //    fn, a type, a module let — a sibling's bare use binding, its
+    //    qualified spelling, a pkg-rooted dep path all count) AND a
+    //    member (a field / enum member — a receiver types cross-file,
+    //    so `p.x`, `Point { x: 1 }` and `Color::Red` in another file
+    //    resolve to the same declaration). Locals stay in the doc.
+    //    One entry per file (the store's own law — one entry per
+    //    origin, nothing to dedupe beyond the id set).
     let module_level = targets.iter().any(|d| {
         matches!(
             d.view(w),
-            Some(View::Ty(_)) | Some(View::Fn(_)) | Some(View::Let(_))
+            Some(View::Ty(_)) | Some(View::Fn(_)) | Some(View::Let(_)) | Some(View::Member(_))
         )
     });
     let mut cand: Vec<FileId> = vec![file];

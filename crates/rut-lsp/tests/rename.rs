@@ -234,6 +234,84 @@ fn an_impl_method_rename_edits_decl_and_call_sites() {
     );
 }
 
+#[test]
+fn a_field_rename_reaches_another_files_access_and_label() {
+    let mut s = S::boot();
+    let root = "file:///ws/app/src/mod.rut";
+    let geom = "file:///ws/app/src/geom/mod.rut";
+    let site = "file:///ws/app/src/use_site/mod.rut";
+    let root_src = "mod geom;\nmod use_site;\n";
+    let geom_src = "pub struct Point {\n    x: f64,\n    y: f64,\n}\n";
+    let site_src = "use geom::{ Point };\nfn f(p: Point) -> f64 {\n    let q = Point { x: 1, y: 2 };\n    return p.x;\n}\n";
+    s.index_mod_at(geom, "app", "geom", geom_src);
+    s.index_mod_at(site, "app", "use_site", site_src);
+    s.index_mod_at(root, "app", "", root_src);
+
+    // rename from the declaration file: the OTHER file's label + access
+    // join (a member is resolvable from any world file through the one
+    // walk — the candidate set is world-wide, like a module-level name)
+    let a = s.rename_in(geom, geom_src, "x: f64", 1, 0, "px");
+    let hits = edits(&a);
+    assert_eq!(
+        edit_offsets(geom_src, geom, &hits),
+        vec![byte_of(geom_src, "x: f64", 1)],
+        "{hits:?}"
+    );
+    assert_eq!(
+        edit_offsets(site_src, site, &hits),
+        vec![
+            byte_of(site_src, "x: 1", 1),
+            byte_of(site_src, "p.x;", 1) + 2,
+        ],
+        "the other file's label + access: {hits:?}"
+    );
+
+    // references from the OTHER file's access see the declaration too
+    let hits = s.refs_in(site, site_src, "p.x", 1, 2, true);
+    assert_eq!(
+        edit_offsets(geom_src, geom, &hits),
+        vec![byte_of(geom_src, "x: f64", 1)],
+        "the declaration joins with include_decl: {hits:?}"
+    );
+    assert_eq!(
+        edit_offsets(site_src, site, &hits),
+        vec![
+            byte_of(site_src, "x: 1", 1),
+            byte_of(site_src, "p.x;", 1) + 2,
+        ],
+        "{hits:?}"
+    );
+}
+
+#[test]
+fn an_enum_member_rename_reaches_another_files_path_and_pattern() {
+    let mut s = S::boot();
+    let root = "file:///ws/app/src/mod.rut";
+    let geom = "file:///ws/app/src/geom/mod.rut";
+    let site = "file:///ws/app/src/use_site/mod.rut";
+    let root_src = "mod geom;\nmod use_site;\n";
+    let geom_src = "pub enum Color {\n    Red,\n    Green,\n}\n";
+    let site_src = "use geom::{ Color };\nfn f(c: Color) -> nil {\n    let r = Color::Red;\n    when (c) { Color::Red -> nil, _ -> nil, }\n}\n";
+    s.index_mod_at(geom, "app", "geom", geom_src);
+    s.index_mod_at(site, "app", "use_site", site_src);
+    s.index_mod_at(root, "app", "", root_src);
+
+    let hits = edits(&s.rename_at(geom, geom_src, "Red,", 1, "Crimson"));
+    assert_eq!(
+        edit_offsets(geom_src, geom, &hits),
+        vec![byte_of(geom_src, "Red,", 1)],
+        "{hits:?}"
+    );
+    assert_eq!(
+        edit_offsets(site_src, site, &hits),
+        vec![
+            byte_of(site_src, "Color::Red", 1) + 7,
+            byte_of(site_src, "Color::Red", 2) + 7,
+        ],
+        "the other file's path + pattern: {hits:?}"
+    );
+}
+
 // ---- the refusals ----
 
 #[test]

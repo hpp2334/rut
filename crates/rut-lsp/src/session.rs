@@ -491,19 +491,17 @@ impl Session {
             return rename_rejection("rut: document is not open");
         };
         let pos = self.world.file(f).doc.byte(line, ch);
-        let answer = match crate::feature::rename::edits(&self.world, f, pos, new_name) {
-            Ok((old_name, rows)) => wire::RenameAnswer {
-                edits: crate::locations(&rows),
-                old_name: Some(old_name),
-                reject: None,
-            },
-            Err(reason) => wire::RenameAnswer {
-                edits: Vec::new(),
-                old_name: None,
-                reject: Some(reason),
-            },
-        };
-        serde_json::to_value(answer).unwrap_or_default()
+        match crate::feature::rename::edits(&self.world, f, pos, new_name) {
+            Ok((old_name, rows)) => {
+                let answer = wire::RenameAnswer {
+                    edits: crate::locations(&rows),
+                    old_name: Some(old_name),
+                    reject: None,
+                };
+                serde_json::to_value(answer).unwrap_or_default()
+            }
+            Err(reason) => rename_rejection(reason),
+        }
     }
 
     /// the prelude mirror's vouch over a locate answer (definition /

@@ -51,6 +51,10 @@ pub(crate) fn prepare(w: &World, file: FileId, pos: u32) -> Option<(Span, String
     let [target] = targets.as_slice() else {
         return None;
     };
+    // a module target is a file rename, not an ident range
+    if matches!(target, Def::Module { .. }) {
+        return None;
+    }
     Some((cursor_span(w, file, &c), target.name(w).to_string()))
 }
 
@@ -88,18 +92,18 @@ pub(crate) fn edits(
         if !answer.contains(&target) {
             continue;
         }
-        // a site in a read-only lane refuses — a defensive arm for a
-        // workspace target, never an edit into the global store
-        if matches!(w.file(site_id).stamp.lane, Lane::Prelude | Lane::Dep) {
-            return Err(format!(
-                "rut: '{old_name}' is referenced in a read-only file"
-            ));
-        }
         if answer.len() != 1 {
             return Err(format!(
                 "rut: '{old_name}' is ambiguous at {}:{}",
                 loc.uri,
                 loc.range.start.line + 1
+            ));
+        }
+        // a site in a read-only lane refuses — a defensive arm for a
+        // workspace target, never an edit into the global store
+        if matches!(w.file(site_id).stamp.lane, Lane::Prelude | Lane::Dep) {
+            return Err(format!(
+                "rut: '{old_name}' is referenced in a read-only file"
             ));
         }
         if seen.insert(loc_key(&loc)) {
