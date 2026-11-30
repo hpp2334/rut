@@ -16,10 +16,9 @@
 //!   members, and the wrapper manufacture is the only door;
 //! - a unit compiled with no origin map has no registration machinery
 //!   to consult at all — a local type's members compile untouched
-//!   through the raw compile_program path (the no-map inertness, in its
-//!   modern form).
+//!   through the bare single-module run chain (the no-map inertness,
+//!   in its modern form).
 
-use rut_ast::parser::Mode;
 use rut_driver::GraphOutput;
 
 /// An interface pkg — LINKED into its users (its names bind as used
@@ -50,7 +49,6 @@ impl IntBox {
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
         rut_driver::RutRun::new()
@@ -368,8 +366,9 @@ fn no_map_unit_is_inert() {
     // the single-file law (the survey §2.3's fallback, in its modern
     // form): a unit compiled with no origin map has no registration
     // machinery at all — a local type's inherent members compile
-    // untouched through the raw compile_program path
-    let out = rut_driver::compile_program(
+    // untouched through the bare single-module run chain
+    let out = compiled(
+        "app",
         "\
 interface Mark { fn mark(self) -> i32; }
 struct Thing { n: i32 }
@@ -378,10 +377,6 @@ impl Thing {
 }
 entry fn main() -> i32 { let t = Thing { n: 7 }; return t.mark(); }
 ",
-        Mode::Impl,
-        "app",
-        1,
-        &[],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     assert!(out.program.is_some());

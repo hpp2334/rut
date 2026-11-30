@@ -11,7 +11,6 @@ use rut_vm::interp::{HostRegistry, Limits, Vm};
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
         rut_driver::RutRun::new()
@@ -53,15 +52,42 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     }
 }
 
-fn compile(src: &str) -> rut_driver::ProgramOutput {
-    // core bound as the one use: these tests exercise construction
-    // and widening, not use discipline
-    rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[(2, rut_core::binary::Surface::core(), "core".to_string())],
+/// One source pkg over the auto core — the chain's graph. Closure and
+/// shape refusals come back as one span-0 diagnostic. These tests
+/// exercise construction and widening, not use discipline.
+fn compile(src: &str) -> rut_driver::GraphOutput {
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
+}
+
+/// One world: `root` plus its declared deps, each dep a source pkg —
+/// the root's manifest names the heads it uses (the nameability law)
+/// and the graph builds each dep's surface from its source, linking
+/// internally.
+fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::GraphOutput {
+    let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
+    let mut program = rut_driver::BundleBuilder::module(root, src, Mode::Impl)
+        .manifest(rut_driver::Manifest::lib(root, &names));
+    for (name, dep_src) in deps {
+        program = program.pkg(rut_driver::Pkg::builder(name, dep_src, Mode::Impl).build());
+    }
+    graph_of(
+        rut_driver::Session::builder()
+            .bundle(program.build())
+            .build()
+            .compile(),
     )
 }
 
@@ -321,52 +347,45 @@ impl<T> Wrap<T> {
 pub class Blanket<T>(str);
 ";
 
-fn theirs_surface() -> rut_core::binary::Surface {
-    let dep = rut_driver::compile_program(THEIRS, Mode::Impl, "theirjson", 1, &[]);
-    assert!(dep.diags.is_empty(), "{:?}", dep.diags);
-    dep.program.expect("dep program").surface
-}
-
 #[test]
 fn adapter_wrapper_constructs_across_modules() {
     // the adapter's package declares the wrapper; the CONSUMER
-    // manufactures it — the surface row's flag is the crossing paper
-    let surface = theirs_surface();
-    let row = surface
-        .type_exports
-        .iter()
-        .find(|t| surface.names.name(t.name) == "TheirJson")
-        .expect("TheirJson exported");
-    assert!(row.newtype, "the flag crosses on the surface row");
-    assert!(row.is_class, "a newtype is a class");
-    assert!(
-        !surface
-            .type_exports
-            .iter()
-            .find(|t| surface.names.name(t.name) == "TheirVal")
-            .expect("TheirVal exported")
-            .newtype,
-        "a braced class carries no flag"
-    );
+    // manufactures it — the newtype flag is the crossing paper, and the
+    // construction running at a distance is its proof. The dep
+    // compiles clean as its own root first.
+    let dep = compiled("theirjson", THEIRS);
+    assert!(dep.diags.is_empty(), "{:?}", dep.diags);
 
-    let root = rut_driver::compile_program(
+    let out = world(
+        "app",
         "use theirjson::{ TheirJson, TheirVal };\n\
          entry fn main() -> i32 {\n\
              let w = TheirJson(TheirVal::new(7));\n\
              return w.n();\n\
          }\n",
-        Mode::Impl,
-        "app",
-        2,
-        &[
-            (1, surface, "theirjson".to_string()),
-            (3, rut_core::binary::Surface::core(), "core".to_string()),
-        ],
+        &[("theirjson", THEIRS)],
     );
     assert!(
-        root.diags.is_empty(),
+        out.diags.is_empty(),
         "cross-module construction: {:?}",
-        root.diags
+        out.diags
+    );
+    // the manufactured wrapper is a real cell: `n()` reads through it
+    let flat = rut_core::link::flatten(out.program.expect("linked program"));
+    let mut vm = Vm::builder()
+        .program(std::rc::Rc::new(flat))
+        .limits(Limits {
+            fuel: Some(1_000_000),
+            heap_limit_bytes: Some(4 * 1024 * 1024),
+            interrupt_every: 1024,
+        })
+        .hosts(HostRegistry::new())
+        .build()
+        .expect("vm");
+    assert_eq!(
+        vm.call::<_, i32>("main", ()).expect("run"),
+        7,
+        "the call form manufactured the wrapper at a distance"
     );
 }
 
@@ -374,7 +393,6 @@ fn adapter_wrapper_constructs_across_modules() {
 fn generic_adapter_wrapper_spells_across_modules() {
     // `Wrap(5)` at a distance: the template's placeholder field
     // unifies against the wrapped argument; `Wrap<i32>(5)` spells it
-    let surface = theirs_surface();
     for src in [
         "use theirjson::{ Wrap };\n\
          entry fn main() {\n\
@@ -385,40 +403,25 @@ fn generic_adapter_wrapper_spells_across_modules() {
              let w = Wrap<i32>(5);\n\
          }\n",
     ] {
-        let root = rut_driver::compile_program(
-            src,
-            Mode::Impl,
-            "app",
-            2,
-            &[
-                (1, surface.clone(), "theirjson".to_string()),
-                (3, rut_core::binary::Surface::core(), "core".to_string()),
-            ],
-        );
-        assert!(root.diags.is_empty(), "{src}: {:?}", root.diags);
+        let out = world("app", src, &[("theirjson", THEIRS)]);
+        assert!(out.diags.is_empty(), "{src}: {:?}", out.diags);
     }
 }
 
 #[test]
 fn undetermined_binder_at_a_distance_names_the_spelling() {
     // `Blanket<T>(str)` — the wrapped `str` names no binder, there or here
-    let surface = theirs_surface();
-    let root = rut_driver::compile_program(
+    let out = world(
+        "app",
         "use theirjson::{ Blanket };\n\
          entry fn main() {\n\
              let w = Blanket(\"x\");\n\
          }\n",
-        Mode::Impl,
-        "app",
-        2,
-        &[
-            (1, surface, "theirjson".to_string()),
-            (3, rut_core::binary::Surface::core(), "core".to_string()),
-        ],
+        &[("theirjson", THEIRS)],
     );
     assert!(
-        root.diags.iter().any(|d| d.msg.contains("not determined")),
+        out.diags.iter().any(|d| d.msg.contains("not determined")),
         "{:?}",
-        root.diags
+        out.diags
     );
 }

@@ -11,7 +11,6 @@ use rut_ast::parser::Mode;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
         rut_driver::RutRun::new()
@@ -53,19 +52,42 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     }
 }
 
-fn compile(src: &str) -> rut_driver::ProgramOutput {
-    // core + pouch bound as the uses; these
-    // tests exercise impl semantics, not use discipline
-    let collection = rut_core::binary::Surface::default();
-    rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[
-            (2, rut_core::binary::Surface::core(), "core".to_string()),
-            (3, collection, "collection".to_string()),
-        ],
+/// One source pkg over the auto core — the chain's graph. Closure and
+/// shape refusals come back as one span-0 diagnostic. These tests
+/// exercise impl semantics, not use discipline.
+fn compile(src: &str) -> rut_driver::GraphOutput {
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
+}
+
+/// One world: `root` plus its declared deps, each dep a source pkg —
+/// the root's manifest names the heads it uses (the nameability law)
+/// and the graph builds each dep's surface from its source, linking
+/// internally.
+fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::GraphOutput {
+    let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
+    let mut program = rut_driver::BundleBuilder::module(root, src, Mode::Impl)
+        .manifest(rut_driver::Manifest::lib(root, &names));
+    for (name, dep_src) in deps {
+        program = program.pkg(rut_driver::Pkg::builder(name, dep_src, Mode::Impl).build());
+    }
+    graph_of(
+        rut_driver::Session::builder()
+            .bundle(program.build())
+            .build()
+            .compile(),
     )
 }
 
@@ -275,18 +297,14 @@ fn impl_target_must_be_a_local_type() {
     );
     // ...and a USED class refuses the block outright: its members live
     // where the type was declared (the structural fork's placement law)
-    let dep =
-        rut_driver::compile_program("pub struct Used { v: i32 }\n", Mode::Impl, "dep", 1, &[]);
+    let dep = compiled("dep", "pub struct Used { v: i32 }\n");
     assert!(dep.diags.is_empty(), "{:?}", dep.diags);
-    let dep = dep.program.expect("dep program");
-    let ds: Vec<String> = rut_driver::compile_program(
+    let ds: Vec<String> = world(
+        "app",
         "use dep::{Used};\n\
          impl Used { pub fn probe(self) -> i32 { return 7; } }\n\
          entry fn main() -> i32 { return 0; }\n",
-        Mode::Impl,
-        "app",
-        2,
-        &[(1, dep.surface.clone(), "dep".to_string())],
+        &[("dep", "pub struct Used { v: i32 }\n")],
     )
     .diags
     .iter()
@@ -505,29 +523,28 @@ fn dep_manufactures_capability_via_a_wrapper() {
     // registry; the surviving cross-module shape: the dep exports a
     // WRAPPER over the value type, its inherent impl carries the
     // members, and the consumer wraps at the spelled constructor
-    let dep = rut_driver::compile_program(
+    let dep = compiled(
+        "dep",
         "pub class Tag(str);\n\
          impl Tag {\n\
              pub fn m(self) -> i32 { return 7; }\n\
          }\n",
-        Mode::Impl,
-        "dep",
-        1,
-        &[],
     );
     assert!(dep.diags.is_empty(), "{:?}", dep.diags);
-    let dep = dep.program.expect("dep program");
-    let surface = dep.surface.clone();
 
-    let app = rut_driver::compile_program(
+    let out = world(
+        "app",
         "use dep::{Tag};\n\
          entry fn main() -> i32 { return Tag(\"s\").m(); }\n",
-        Mode::Impl,
-        "app",
-        2,
-        &[(1, surface, "dep".to_string())],
+        &[(
+            "dep",
+            "pub class Tag(str);\n\
+             impl Tag {\n\
+                 pub fn m(self) -> i32 { return 7; }\n\
+             }\n",
+        )],
     );
-    assert!(app.diags.is_empty(), "{:?}", app.diags);
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
 }
 
 #[test]
@@ -537,33 +554,24 @@ fn class_vtable_fill_survives_the_link() {
     // when the module merges — pre-fix, rows below the boot prefix hit
     // `continue` and the fill was silently lost. The cross-module call
     // then runs end-to-end.
-    let dep = rut_driver::compile_program(
-        "interface Num { fn m(self) -> i32; }\n\
-         class WI(i32);\n\
-         impl WI { pub fn m(self) -> i32 { return self.inner + 100; } }\n\
-         pub fn boxed() -> Num { return WI(5); }\n",
-        Mode::Impl,
-        "dep",
-        1,
-        &[],
-    );
+    let dep_src = "interface Num { fn m(self) -> i32; }\n\
+                   class WI(i32);\n\
+                   impl WI { pub fn m(self) -> i32 { return self.inner + 100; } }\n\
+                   pub fn boxed() -> Num { return WI(5); }\n";
+    let dep = compiled("dep", dep_src);
     assert!(dep.diags.is_empty(), "{:?}", dep.diags);
-    let dep = dep.program.expect("dep program");
-    let surface = dep.surface.clone();
 
-    let app = rut_driver::compile_program(
+    let out = world(
+        "app",
         "use dep::{Num, boxed};\n\
          entry fn main() -> i32 {\n\
              let w: Num = boxed();\n\
              return w.m();\n\
          }\n",
-        Mode::Impl,
-        "app",
-        2,
-        &[(1, surface, "dep".to_string())],
+        &[("dep", dep_src)],
     );
-    assert!(app.diags.is_empty(), "{:?}", app.diags);
-    let linked = rut_core::link::link(vec![dep, app.program.expect("app program")]).expect("link");
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let linked = out.program.expect("linked program");
 
     // the fill survived: the global WI row carries the dep's member
     let gid = linked
@@ -656,48 +664,41 @@ pub fn fresh() -> Counter { return Counter::new(); }\n";
 
 #[test]
 fn pub_struct_methods_cross_private_ones_stay_home() {
-    let dep = rut_driver::compile_program(VIS_DEP, Mode::Impl, "counter", 1, &[]);
+    let dep = compiled("counter", VIS_DEP);
     assert!(
         dep.diags.is_empty(),
         "the plain fn is fine same-module: {:?}",
         dep.diags
     );
-    let dep = dep.program.expect("dep");
-    let surface = dep.surface.clone();
 
     // the consumer calls the pub methods; the private one is a
     // standard no-method error (visibility enforcement is structural)
-    let pub_only = rut_driver::compile_program(
+    let pub_only = world(
+        "app",
         "use counter::{Counter, fresh, peek};\n\
          entry fn main() -> i32 {\n\
          \x20   let c = fresh().bump();\n\
          \x20   if (peek(c) != 1) { return -1; }\n\
          \x20   return 0;\n\
          }\n",
-        Mode::Impl,
-        "app",
-        2,
-        &[(1, surface.clone(), "counter".to_string())],
+        &[("counter", VIS_DEP)],
     );
     assert!(
         pub_only.diags.is_empty(),
         "pub methods cross: {:?}",
         pub_only.diags
     );
-    let out =
-        rut_core::link::link(vec![dep.clone(), pub_only.program.expect("app")]).expect("link");
+    let out = pub_only.program.expect("linked");
     assert_eq!(run_main_src(out), 0, "the linked pub-method call runs");
 
-    let private = rut_driver::compile_program(
+    let private = world(
+        "app",
         "use counter::{fresh};\n\
          entry fn main() -> i32 {\n\
          \x20   let c = fresh();\n\
          \x20   return c.secret();\n\
          }\n",
-        Mode::Impl,
-        "app",
-        2,
-        &[(1, surface, "counter".to_string())],
+        &[("counter", VIS_DEP)],
     );
     let ds: Vec<String> = private.diags.iter().map(|d| d.msg.clone()).collect();
     assert!(
@@ -843,57 +844,46 @@ fn disposal_stays_data_only_for_enums() {
 fn enum_pub_methods_cross_private_ones_stay_home() {
     // the surface lane is kind-blind now: an enum's pub inherent
     // methods cross exactly like a class's, via the inherent rows
-    let dep = rut_driver::compile_program(
-        "pub enum Dial { Low, High }\n\
-         impl Dial {\n\
-         \x20   pub fn default() -> Self { return Dial::Low; }\n\
-         \x20   pub fn flipped(self) -> Self {\n\
-         \x20       return when (self) { Dial::Low -> Dial::High, Dial::High -> Dial::Low };\n\
-         \x20   }\n\
-         \x20   fn hidden(self) -> i32 { return 5; }\n\
-         }\n",
-        Mode::Impl,
-        "dial",
-        1,
-        &[],
-    );
+    const DIAL: &str = "\
+pub enum Dial { Low, High }\n\
+impl Dial {\n\
+\x20   pub fn default() -> Self { return Dial::Low; }\n\
+\x20   pub fn flipped(self) -> Self {\n\
+\x20       return when (self) { Dial::Low -> Dial::High, Dial::High -> Dial::Low };\n\
+\x20   }\n\
+\x20   fn hidden(self) -> i32 { return 5; }\n\
+}\n";
+    let dep = compiled("dial", DIAL);
     assert!(dep.diags.is_empty(), "{:?}", dep.diags);
-    let dep = dep.program.expect("dep");
-    let surface = dep.surface.clone();
 
-    let pub_only = rut_driver::compile_program(
+    let pub_only = world(
+        "app",
         "use dial::{Dial};\n\
          entry fn main() -> i32 {\n\
          \x20   let d = Dial::default().flipped();\n\
          \x20   return when (d) { Dial::Low -> 1, Dial::High -> 2 };\n\
          }\n",
-        Mode::Impl,
-        "app",
-        2,
-        &[(1, surface.clone(), "dial".to_string())],
+        &[("dial", DIAL)],
     );
     assert!(
         pub_only.diags.is_empty(),
         "pub enum methods cross: {:?}",
         pub_only.diags
     );
-    let out =
-        rut_core::link::link(vec![dep.clone(), pub_only.program.expect("app")]).expect("link");
+    let out = pub_only.program.expect("linked");
     assert_eq!(
         run_main_src(out),
         2,
         "the static chains through the flipped self method"
     );
 
-    let private = rut_driver::compile_program(
+    let private = world(
+        "app",
         "use dial::{Dial};\n\
          entry fn main() -> i32 {\n\
          \x20   return Dial::High.hidden();\n\
          }\n",
-        Mode::Impl,
-        "app",
-        2,
-        &[(1, surface, "dial".to_string())],
+        &[("dial", DIAL)],
     );
     let ds: Vec<String> = private.diags.iter().map(|d| d.msg.clone()).collect();
     // the miss is the receiver-dispatch lane's own answer (the static

@@ -28,8 +28,8 @@ use rut_lexer::span::Span;
 
 use rut_ast::{Ast, ItemRef, Vis};
 
+use crate::compile::Seeds;
 use crate::session::{MountedBody, Session};
-use crate::Seeds;
 
 /// A resolved module: the claim ticket into the walk's tables — the
 /// pushed program's index and the unit's scope. One compilation model:

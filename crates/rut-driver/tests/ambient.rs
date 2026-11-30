@@ -9,7 +9,6 @@
 //! (their removal is pinned in `the_old_spellings_are_gone` below).
 
 use rut_ast::parser::Mode;
-use rut_core::binary::Surface;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -55,18 +54,23 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     }
 }
 
-fn compile(src: &str) -> rut_driver::ProgramOutput {
-    let collection = Surface::default();
-    rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[
-            (2, Surface::core(), "core".to_string()),
-            (3, collection, "collection".to_string()),
-        ],
-    )
+/// One source pkg over the auto core — the chain's graph. Closure and
+/// shape refusals come back as one span-0 diagnostic.
+fn compile(src: &str) -> rut_driver::GraphOutput {
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
 }
 
 /// Compile, flatten, verify, and run a single-module

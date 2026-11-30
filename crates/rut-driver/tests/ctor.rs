@@ -50,16 +50,24 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     }
 }
 
-fn compile(src: &str) -> rut_driver::ProgramOutput {
-    // core bound as the one use: these tests exercise construction,
-    // not use discipline
-    rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[(2, rut_core::binary::Surface::core(), "core".to_string())],
-    )
+/// One source pkg over the auto core — the chain's graph. Closure and
+/// shape refusals come back as one span-0 diagnostic. These tests
+/// exercise construction, not use discipline.
+fn compile(src: &str) -> rut_driver::GraphOutput {
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
 }
 
 fn diags_of(src: &str) -> Vec<String> {
@@ -146,12 +154,20 @@ fn run_graph(g: &rut_driver::GraphOutput) -> Result<i64, String> {
 }
 
 /// The IR dump of a module's `main` — the lowering-evidence text the
-/// byte-identity pin compares.
+/// byte-identity pin compares. The record's own door over the linked
+/// program.
 fn ir_of_main(src: &str) -> String {
-    let out = compile(src);
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let prog = out.program.expect("program");
-    rut_driver::ir_dump_of(&prog.funcs, &prog.interner)
+    let compiled = rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+        .expect("compose");
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "{:?}",
+        compiled.graph.diags
+    );
+    compiled.ir_dump()
 }
 
 const POINT: &str = "\

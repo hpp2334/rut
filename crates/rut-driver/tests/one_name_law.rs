@@ -33,16 +33,25 @@ use rut_driver::{ModSource, Mounted, MountedBody};
 
 // ---- flat single-file harness (the same-file law) ----------------------
 
-fn compile(src: &str) -> rut_driver::ProgramOutput {
-    // core bound as the one use: the law tests exercise name binding,
-    // and the ambient-shadow test needs the engine name present
-    rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[(2, rut_core::binary::Surface::core(), "core".to_string())],
-    )
+/// One source pkg over the auto core — the chain's graph. Closure and
+/// shape refusals come back as one span-0 diagnostic. The law tests
+/// exercise name binding, and the ambient-shadow test needs the engine
+/// name present.
+fn compile(src: &str) -> rut_driver::GraphOutput {
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
 }
 
 fn diags_of(src: &str) -> Vec<String> {

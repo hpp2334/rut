@@ -11,8 +11,9 @@ pub mod program;
 pub mod seeds;
 
 pub use dump::ir_dump_of;
-pub use program::{compile_program, compile_program_pre, compile_program_resolved, ProgramOutput};
-pub use seeds::{SeedGroup, Seeds};
+
+pub(crate) use program::compile_program_pre;
+pub(crate) use seeds::{SeedGroup, Seeds};
 
 use rut_lexer::diag::Diag;
 

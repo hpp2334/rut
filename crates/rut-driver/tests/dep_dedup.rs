@@ -4,11 +4,11 @@
 //! first position wins, topological order preserved. The t1 collision
 //! shape (two pkgs both splicing a shared transitive dep, imported
 //! separately) becomes structurally impossible: T10 compiles it green.
-//! T13 pins the other half — the dedup is semantics-preserving: in the
-//! no-collision case the composed text is byte-identical to the old
-//! per-dep `extra + "\n" + src` shape, so every existing program
-//! compiles identically (the rest of T13 is the gates: every existing
-//! suite green untouched, bench pins BIT-IDENTICAL).
+//! T13 pins the other half — the dedup is semantics-preserving: the
+//! no-collision chains compile clean through the graph, and one
+//! compiled body materializes per instantiation (the rest of T13 is
+//! the gates: every existing suite green untouched, bench pins
+//! BIT-IDENTICAL).
 //!
 //! Fixtures: the hermetic sibling world under `tests/data/sibs/`
 //! (`sib_a`/`sib_b` share the transitive `pouch` dep; `cons_sibs`
@@ -18,7 +18,6 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use rut_ast::parser::Mode;
-use rut_driver::Seeds;
 
 const SIBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/sibs");
 
@@ -67,6 +66,25 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
             program: None,
         },
     }
+}
+
+/// One world: `root` plus its declared deps, each dep a source pkg —
+/// the root's manifest names the heads it uses (the nameability law)
+/// and the graph builds each dep's surface from its source, linking
+/// internally.
+fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::GraphOutput {
+    let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
+    let mut program = rut_driver::BundleBuilder::module(root, src, Mode::Impl)
+        .manifest(rut_driver::Manifest::lib(root, &names));
+    for (name, dep_src) in deps {
+        program = program.pkg(rut_driver::Pkg::builder(name, dep_src, Mode::Impl).build());
+    }
+    graph_of(
+        rut_driver::Session::builder()
+            .bundle(program.build())
+            .build()
+            .compile(),
+    )
 }
 
 fn load(rel: &str) -> Result<rut_driver::Walk, String> {
@@ -431,44 +449,36 @@ fn t10_the_collision_was_real() {
     // the control: WITHOUT dedup this exact shape spliced pouch's text
     // twice into one unit — and a doubly-spliced text does not compile
     // (duplicate type definitions). The fixture only goes green because
-    // the dedup removed the second splice.
+    // the dedup removed the second splice. Through the door the doubled
+    // text mounts as its own root with the real base fixture as the
+    // declared dep: the doubled `use base::{base_tag}` heads resolve,
+    // so the closure check passes and the duplicate error surfaces in
+    // the graph's diags.
     let pouch_src = std::fs::read_to_string(Path::new(&format!("{SIBS}/pouch/src/mod.rut")))
         .expect("pouch fixture source");
+    let base_src = std::fs::read_to_string(Path::new(&format!("{SIBS}/base/src/mod.rut")))
+        .expect("base fixture source");
     let twice = format!("{pouch_src}\n\n{pouch_src}");
-    // loading is OFF here: the spliced text's `use` statements name deps
-    // this bare compile binds nothing of, and the validated-must-bind
-    // gate would preempt the duplicate error this test exists to prove —
-    // the use rows err-and-continue in collect, the doubly-spliced text
-    // still answers with its duplicate type definitions
-    let out = rut_driver::compile_program_resolved(
-        &twice,
-        Mode::Impl,
-        "twice",
-        1,
-        &[],
-        false,
-        &Seeds::none(),
-        &rut_driver::ModInputs::flat(),
-        &[],
-        &[],
-        &[],
-    );
+    let out = world("twice", &twice, &[("base", &base_src)]);
     assert!(
-        out.program.is_none() && out.diags.iter().any(|d| d.msg.contains("duplicate")),
+        out.program.is_none()
+            && out
+                .diags
+                .iter()
+                .any(|d| d.msg.contains("duplicate name `Vec`")),
         "the same inline text spliced twice must be a compile error: {:?}",
         out.diags
     );
 }
 
 #[test]
-fn t13_no_collision_chain_compiles_byte_identically() {
-    // T13's in-tree pin: for a no-collision splice chain the graph must
-    // compose EXACTLY the old law's text — each dep's combined source +
-    // "\n", then "\n" + the unit's own source. The chain world compiles
-    // through the graph; the comparison world compiles the hand-written
-    // old-law composition directly (same spec, same scope, same empty
-    // bound list — `compile_program_resolved` is a pure function of
-    // those inputs, so equal binaries prove equal composed text).
+fn t13_no_collision_chain_compiles_clean_one_body_per_instantiation() {
+    // T13's in-tree pin, restated for the one-door law: a no-collision
+    // splice chain compiles clean through the graph and runs — plus the
+    // single-instantiation ledger proving the generic bodies
+    // materialized once (the direct lane's hand-composed comparison
+    // world died with it; the chain's behavior IS the preservation
+    // law's answer).
     let cell_src = "\
 pub class Cell<T> {
     v: T;
@@ -563,10 +573,12 @@ entry fn main() -> i64 {
 }
 
 #[test]
-fn t13_no_collision_multi_dep_composition_byte_identical() {
+fn t13_no_collision_multi_dep_composition_compiles_clean() {
     // the multi-dep variant: TWO inline deps, each with its own
     // transitive inline leaf — the extension order (first dep's leaves,
-    // then second's) must reproduce the old law's concatenation.
+    // then second's) composes, compiles clean through the graph, and
+    // one body materializes per instantiation (the ledger's cell rows
+    // are unique)
     let cell_src = "\
 pub class Cell<T> {
     v: T;

@@ -8,7 +8,6 @@
 //! member), and the use statement governs which names the call site
 //! sees.
 
-use rut_ast::parser::Mode;
 use rut_driver::GraphOutput;
 
 /// The shapes library: the interface AND both satisfying types live
@@ -481,31 +480,18 @@ fn two_phase_surfaces_carry_interfaces() {
     // interface decls; a consumer compiled against it links into one
     // program with one merged interface table (no impl registrations —
     // the fills are demand-recorded at boxing sites)
-    let dep = rut_driver::compile_program(SHAPES, Mode::Impl, "shapes", 1, &[]);
-    assert!(dep.diags.is_empty(), "{:?}", dep.diags);
-    let dep = dep.program.expect("dep");
-    let surface = dep.surface.clone();
-    assert!(
-        surface
-            .ifaces
-            .iter()
-            .any(|t| surface.names.name(t.name) == "Shape"),
-        "surface exports the Shape decl"
-    );
-    let app = rut_driver::compile_program(
-        "use shapes::{Shape, Point, make_point};\n\
-         entry fn main() -> i32 {\n\
-             let p = make_point();\n\
-             let a = p.area();\n\
-             return 0;\n\
-         }\n",
-        Mode::Impl,
-        "app",
-        2,
-        &[(1, surface, "shapes".to_string())],
-    );
-    assert!(app.diags.is_empty(), "{:?}", app.diags);
-    let out = rut_core::link::link(vec![dep, app.program.expect("app")]).expect("link");
+    let out = linked(&[
+        ("shapes", SHAPES),
+        (
+            "app",
+            "use shapes::{Shape, Point, make_point};\n\
+             entry fn main() -> i32 {\n\
+                 let p = make_point();\n\
+                 let a = p.area();\n\
+                 return 0;\n\
+             }\n",
+        ),
+    ]);
     assert!(iface_of(&out, "Shape").is_some(), "one merged Shape");
     let dump = ir(&out);
     assert!(

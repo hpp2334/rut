@@ -25,14 +25,10 @@ mod program;
 pub mod run;
 
 pub use bundle::{parse_manifest, Manifest};
-// `compile_program*`/`ProgramOutput`/`Seeds`/`SeedGroup`/`ir_dump_of`
-// stay until their phases: the tests migrate onto the run chain in the
-// next phase, the wasm envelope switches to `Compiled::ir_dump` at the
-// surface seal — then the whole list slims to `CompileOutput`.
-pub use compile::{
-    compile_program, compile_program_pre, compile_program_resolved, ir_dump_of, CompileOutput,
-    ProgramOutput, SeedGroup, Seeds,
-};
+/// `ir_dump_of` stays until the wasm envelope switches to
+/// `Compiled::ir_dump` at the surface seal — then the whole list slims
+/// to `CompileOutput`.
+pub use compile::{ir_dump_of, CompileOutput};
 /// The decl surface: the core prelude's canonical embed and its
 /// store-mirror tail — the toolchain's core-mirror paths, DECL
 /// vocabulary.
@@ -76,7 +72,4 @@ pub use run::{
 /// body tree, `Mode::Decl` for a host surface tree) — re-exported so
 /// the FS/archive lanes can name the mount core's parameter.
 pub use rut_ast::parser::Mode;
-/// The file-module compile inputs (phase 3) — re-exported for the
-/// tests and embedders that spell a unit's module layout directly.
-pub use rut_lir::check::{ModInputs, ModScope};
 pub use session::HostRow;

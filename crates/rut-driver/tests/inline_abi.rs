@@ -12,7 +12,6 @@ use rut_core::ops::Op;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
         rut_driver::RutRun::new()
@@ -54,17 +53,41 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     }
 }
 
-fn compile(src: &str) -> rut_driver::ProgramOutput {
-    let collection = rut_core::binary::Surface::default();
-    rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[
-            (2, rut_core::binary::Surface::core(), "core".to_string()),
-            (3, collection, "collection".to_string()),
-        ],
+/// One source pkg over the auto core — the chain's graph. Closure and
+/// shape refusals come back as one span-0 diagnostic.
+fn compile(src: &str) -> rut_driver::GraphOutput {
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
+}
+
+/// One world: `root` plus its declared deps, each dep a source pkg —
+/// the root's manifest names the heads it uses (the nameability law)
+/// and the graph builds each dep's surface from its source, linking
+/// internally.
+fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::GraphOutput {
+    let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
+    let mut program = rut_driver::BundleBuilder::module(root, src, Mode::Impl)
+        .manifest(rut_driver::Manifest::lib(root, &names));
+    for (name, dep_src) in deps {
+        program = program.pkg(rut_driver::Pkg::builder(name, dep_src, Mode::Impl).build());
+    }
+    graph_of(
+        rut_driver::Session::builder()
+            .bundle(program.build())
+            .build()
+            .compile(),
     )
 }
 
@@ -214,39 +237,33 @@ fn cross_module_member_call_binds_the_exporters_fn() {
                    class WI(i32);\n\
                    impl WI { pub fn m(self) -> i32 { return self.inner + 100; } }\n\
                    pub fn make() -> WI { return WI(5); }\n";
-    let dep = rut_driver::compile_program(dep_src, Mode::Impl, "dep", 1, &[]);
+    // the dep compiles clean as its own root first
+    let dep = compiled("dep", dep_src);
     assert!(dep.diags.is_empty(), "{:?}", dep.diags);
-    let dep = dep.program.expect("dep program");
-    let surface = dep.surface.clone();
 
-    let app = rut_driver::compile_program(
+    // one world: the graph builds the dep's surface from its source and
+    // links internally
+    let out = world(
+        "app",
         "use dep::{WI, make};\n\
          entry fn main() -> i32 {\n\
          \x20   let w = make();\n\
          \x20   return w.m();\n\
          }\n",
-        Mode::Impl,
-        "app",
-        2,
-        &[(1, surface, "dep".to_string())],
+        &[("dep", dep_src)],
     );
-    assert!(app.diags.is_empty(), "{:?}", app.diags);
-    let app = app.program.expect("app program");
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let linked = out.program.expect("linked program");
     assert!(
-        main_of(&app)
+        main_of(&linked)
             .code
             .iter()
             .all(|op| !matches!(op, Op::Box { .. })),
         "cross-module member call is boxless:\n{}",
-        rut_driver::ir_dump_of(&app.funcs, &app.interner)
+        rut_driver::ir_dump_of(&linked.funcs, &linked.interner)
     );
 
-    let linked = rut_core::link::link(vec![dep, app]).expect("link");
-    let main = linked
-        .funcs
-        .iter()
-        .find(|f| linked.name_of(f.name) == "main")
-        .expect("main in the linked program");
+    let main = main_of(&linked);
     let callee = main
         .code
         .iter()

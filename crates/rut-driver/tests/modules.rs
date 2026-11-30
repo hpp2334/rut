@@ -50,40 +50,41 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     }
 }
 
+/// One world: `root` plus its declared deps, each dep a source pkg —
+/// the root's manifest names the heads it uses (the nameability law)
+/// and the graph builds each dep's surface from its source, linking
+/// internally.
+fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::GraphOutput {
+    let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
+    let mut program = rut_driver::BundleBuilder::module(root, src, Mode::Impl)
+        .manifest(rut_driver::Manifest::lib(root, &names));
+    for (name, dep_src) in deps {
+        program = program.pkg(rut_driver::Pkg::builder(name, dep_src, Mode::Impl).build());
+    }
+    graph_of(
+        rut_driver::Session::builder()
+            .bundle(program.build())
+            .build()
+            .compile(),
+    )
+}
+
 #[test]
 fn uses_and_links_a_function() {
-    // dependency "math" under scope 1 (main keeps `add` monomorphized)
-    let dep = rut_driver::compile_program(
-        "pub fn add(a: i32, b: i32) -> i32 { return a + b; }\n\
-         entry fn main() -> i32 { return add(1, 2); }\n",
-        Mode::Impl,
-        "math",
-        1,
-        &[],
-    );
-    assert!(dep.diags.is_empty(), "{:?}", dep.diags);
-    let dep = dep.program.expect("dep program");
-    let surface = dep.surface.clone();
-    assert!(
-        surface
-            .funcs
-            .iter()
-            .any(|f| surface.names.name(f.name) == "add"),
-        "surface has add"
-    );
-
-    // root "app" under scope 2 uses `add`
-    let root = rut_driver::compile_program(
-        "use math::{add};\nentry fn main() -> i32 { return add(2, 3); }\n",
-        Mode::Impl,
+    // dep "math" exports `add`; the root uses the name and the LINKED
+    // program carries both units — the graph builds the dep's surface
+    // from its source and links internally
+    let out = world(
         "app",
-        2,
-        &[(1, surface, "math".to_string())],
+        "use math::{add};\nentry fn main() -> i32 { return add(2, 3); }\n",
+        &[(
+            "math",
+            "pub fn add(a: i32, b: i32) -> i32 { return a + b; }\n\
+             entry fn main() -> i32 { return add(1, 2); }\n",
+        )],
     );
-    assert!(root.diags.is_empty(), "{:?}", root.diags);
-    let root = root.program.expect("root program");
-
-    let linked = rut_core::link::link(vec![dep, root]).expect("link");
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let linked = out.program.expect("linked program");
     // math: main(0), add(1); app: main(2)
     assert_eq!(linked.funcs.len(), 3);
     let call = linked.funcs[2]
@@ -122,34 +123,15 @@ fn uses_of_an_unmounted_module_error() {
 
 #[test]
 fn uses_and_links_a_type() {
-    // dependency "geo" scope 1 exports a record + a fn returning it
-    let dep = rut_driver::compile_program(
-        "struct Point { x: i32; y: i32; }\n\
-         pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n\
-         entry fn main() -> i32 { return 0; }\n",
-        Mode::Impl,
-        "geo",
-        1,
-        &[],
-    );
-    assert!(dep.diags.is_empty(), "{:?}", dep.diags);
-    let dep = dep.program.expect("dep program");
-    let surface = dep.surface.clone();
-    assert!(
-        surface
-            .type_exports
-            .iter()
-            .any(|t| surface.names.name(t.name) == "Point"),
-        "surface exports Point"
-    );
-
-    // root "app" scope 2 constructs the used type and reads its fields.
-    // The constructed Point escapes through `sink` — a recursive fn is
-    // never inlined, so the record is a real call argument and keeps its
-    // mint (the err-channel phase-1 return-position fusion elides an
-    // inlined construct-then-read; an escaping construction must still
-    // mint, and this test pins the linked-type id on that mint).
-    let root = rut_driver::compile_program(
+    // dep "geo" exports a record + a fn returning it; the root
+    // constructs the used type and reads its fields. The constructed
+    // Point escapes through `sink` — a recursive fn is never inlined,
+    // so the record is a real call argument and keeps its mint (the
+    // err-channel phase-1 return-position fusion elides an inlined
+    // construct-then-read; an escaping construction must still mint,
+    // and this test pins the linked-type id on that mint).
+    let out = world(
+        "app",
         "use geo::{Point, origin};\n\
          fn mk() -> Point { return Point { x: 1, y: 2 }; }\n\
          fn sink(p: Point, n: i32) -> i32 {\n\
@@ -161,16 +143,15 @@ fn uses_and_links_a_type() {
              let q: Point = origin();\n\
              return sink(p, 1) + q.y;\n\
          }\n",
-        Mode::Impl,
-        "app",
-        2,
-        &[(1, surface, "geo".to_string())],
+        &[(
+            "geo",
+            "struct Point { x: i32; y: i32; }\n\
+             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n\
+             entry fn main() -> i32 { return 0; }\n",
+        )],
     );
-    assert!(root.diags.is_empty(), "{:?}", root.diags);
-    let app_ir = root.ir_dump.clone();
-    let root = root.program.expect("root program");
-
-    let linked = rut_core::link::link(vec![dep, root]).expect("link");
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let linked = out.program.expect("linked program");
     // the used type made it into the global table once
     let point_ids: Vec<u32> = (0..linked.types.types.len() as u32)
         .filter(|&i| linked.type_name(i) == "Point")
@@ -189,41 +170,45 @@ fn uses_and_links_a_type() {
         .iter()
         .flat_map(|f| &f.code)
         .any(|op| matches!(op, rut_core::ops::Op::GetF { .. }));
-    assert!(made, "app constructs the used Point\n{app_ir}");
-    assert!(read, "app reads a used field\n{app_ir}");
+    assert!(made, "app constructs the used Point");
+    assert!(read, "app reads a used field");
 }
 
 #[test]
 fn binary_round_trips_the_whole_surface() {
-    // v16: the exported surface rides the wire row-for-row — a
-    // compiled module's fns, type descriptors + scope blocks + type
-    // exports, interface decls, and the inherent method rows
-    // survive decode(encode(p)) exactly, so a consumer reads the same
-    // surface the exporter compiled
-    let dep = rut_driver::compile_program(
-        "pub struct Point { x: i32; y: i32; }\n\
-         impl Point { pub fn area(self) -> i32 { return self.x * self.y; } }\n\
-         pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n\
-         entry fn main() -> i32 { return 0; }\n",
-        Mode::Impl,
-        "geo",
-        1,
-        &[],
+    // the linked program rides the wire row-for-row: its fns, type
+    // descriptors, and exports survive decode(encode(p)) exactly — a
+    // consumer reads back what the graph linked. (The unit surface
+    // section's own wire law is pinned at the pack lane —
+    // `compiled_bundles.rs`/`decl_bundles.rs`; the graph's unit
+    // surfaces are internal staging and the linked record's `.surface`
+    // is empty by design.)
+    let out = world(
+        "app",
+        "use geo::{Point, origin};\n\
+         entry fn main() -> i32 { let p: Point = origin(); return p.x; }\n",
+        &[(
+            "geo",
+            "pub struct Point { x: i32; y: i32; }\n\
+             impl Point { pub fn area(self) -> i32 { return self.x * self.y; } }\n\
+             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n\
+             entry fn main() -> i32 { return 0; }\n",
+        )],
     );
-    assert!(dep.diags.is_empty(), "{:?}", dep.diags);
-    let dep = dep.program.expect("dep program");
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let p = out.program.expect("linked program");
     assert!(
-        !dep.surface.type_exports.is_empty(),
-        "the surface exports Point"
+        p.funcs.iter().any(|f| p.name_of(f.name) == "area")
+            && (0..p.types.types.len() as u32).any(|i| p.type_name(i) == "Point"),
+        "the linked world carries geo's members"
     );
-    // the inherent method surface is the satisfaction mechanism now —
-    // nothing registers
-    assert!(
-        !dep.surface.inherents.is_empty(),
-        "the surface carries Point's inherent rows"
+    let back = rut_core::binary::decode(&rut_core::binary::encode(&p)).expect("decode");
+    assert_eq!(back.funcs.len(), p.funcs.len(), "every fn rides");
+    assert_eq!(
+        back.types.types.len(),
+        p.types.types.len(),
+        "every type row rides"
     );
-    let back = rut_core::binary::decode(&rut_core::binary::encode(&dep)).expect("decode");
-    assert_eq!(back.surface, dep.surface);
 }
 
 #[test]
@@ -327,15 +312,7 @@ fn pouch_module_source_compiles() {
              return v.len();\n\
          }}\n"
     );
-    let out = rut_driver::compile_program(
-        &src,
-        Mode::Impl,
-        "pouch",
-        1,
-        // the prelude surface as the unit's one use: the
-        // pouch source itself uses core
-        &[(2, rut_core::binary::Surface::core(), "core".to_string())],
-    );
+    let out = compiled("pouch", &src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let p = out.program.expect("program");
     assert_eq!(

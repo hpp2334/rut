@@ -138,12 +138,7 @@ fn compile_out(src: &str, module: &str) -> rut_driver::CompileOutput {
         };
     }
     let compiled = compile(src, module);
-    let ir_dump = compiled
-        .graph
-        .program
-        .as_ref()
-        .map(|p| rut_driver::ir_dump_of(&p.funcs, &p.interner))
-        .unwrap_or_default();
+    let ir_dump = compiled.ir_dump();
     let binary = compiled
         .graph
         .program
@@ -2699,13 +2694,7 @@ fn dbg_digest() {
             .map(|d| d.msg.clone())
             .collect::<Vec<_>>()
     );
-    println!(
-        "{}",
-        rut_driver::ir_dump_of(
-            &out.graph.program.as_ref().unwrap().funcs,
-            &out.graph.program.as_ref().unwrap().interner
-        )
-    );
+    println!("{}", out.ir_dump());
 }
 
 #[test]
@@ -2770,11 +2759,7 @@ entry fn main() -> nil {
 }
 "#;
     let out = compile(src, "main");
-    let prog = out.graph.program.as_ref().expect("program");
-    println!(
-        "IR:\n{}",
-        rut_driver::ir_dump_of(&prog.funcs, &prog.interner)
-    );
+    println!("IR:\n{}", out.ir_dump());
     let (lines, trap, _) = run_case(src, 100_000);
     println!("LINES {lines:?} TRAP {trap:?}");
 }
