@@ -395,10 +395,16 @@ pub fn probe(probe: &str) -> Result<rut_driver::Bundle, String> {
 /// val-column row `HashMap<str, i64>` — a mounted decl pkg's rows
 /// demand bodies; probes without the scope skip the install, the
 /// blanket law's gate). The core prelude auto-offers at `.compile()`.
-pub fn offer(mut run: SessionBuilder, program: &rut_driver::Bundle) -> SessionBuilder {
-    let web_extra = rut_driver::Bundle::builder()
-        .pkg(web_pkg().expect("the web surface is include_str!'d"))
-        .build();
+/// DEGRADE, never a panic: the `web` surface's lowering refusal is the
+/// Err — the refusal TEXT rides the boot path's error channel (the
+/// twin's harness asserts on the compile Err; the wasm boot threads it
+/// to `rut_web_last_error` and the loader renders it), so a compose
+/// refusal is a rendered error state, never a panic.
+pub fn offer(
+    mut run: SessionBuilder,
+    program: &rut_driver::Bundle,
+) -> Result<SessionBuilder, String> {
+    let web_extra = rut_driver::Bundle::builder().pkg(web_pkg()?).build();
     run = run.bundle(clone_pkgs(&web_extra));
     run = run.bundle(clone_pkgs(program));
     if program
@@ -408,7 +414,7 @@ pub fn offer(mut run: SessionBuilder, program: &rut_driver::Bundle) -> SessionBu
     {
         run = run.host(rut_std::nmap::pkg());
     }
-    run
+    Ok(run)
 }
 
 /// The walked program's pkgs, cloned into a fresh compose lane.
@@ -422,15 +428,28 @@ fn clone_pkgs(program: &rut_driver::Bundle) -> rut_driver::Bundle {
 
 /// The declared host rows of a walked world + the `web` surface — the
 /// `.d.rut` ↔ binding contract's expected table (`verify_against`).
+/// DEGRADE, never a panic: a refused `web` surface contributes no rows
+/// — the table answers the world's own rows, truthfully, never a
+/// fabricated one — while the refusal TEXT renders through the boot
+/// path that consumes the same surface ([`offer`]'s Err: a contract
+/// check fed this degraded table fires its loud mismatch arm naming
+/// the unbound `web` rows, and the same boot's compile half carries
+/// the refusal itself).
 pub fn expected_host_fns(program: &rut_driver::Bundle) -> rut_vm::interp::ExpectedHostFns {
     let mut expected = rut_driver::Bundle::builder();
     for p in program.pkgs() {
         expected = expected.pkg(p.clone());
     }
-    let expected = expected
-        .pkg(web_pkg().expect("the web surface is include_str!'d"))
-        .build();
-    expected.expected_host_fns()
+    let mut rows = expected.build().expected_host_fns();
+    if let Ok(web) = web_pkg() {
+        rows.extend(
+            rut_driver::Bundle::builder()
+                .pkg(web)
+                .build()
+                .expected_host_fns(),
+        );
+    }
+    rows
 }
 
 /// Compile a run with a handed-in root pkg — the mirror lane's compile
@@ -464,7 +483,7 @@ pub fn compile_walk(program: &rut_driver::Bundle) -> Result<Compiled, String> {
         .expect("the walked world mounts its root first")
         .name()
         .to_string();
-    let compiled = offer(rut_driver::Session::builder(), program)
+    let compiled = offer(rut_driver::Session::builder(), program)?
         .entrypoint(&root)
         .build()
         .compile()

@@ -368,3 +368,128 @@ fn a_garbage_tree_refuses_before_anything_lands() {
     );
     assert_eq!(laid.len(), 3, "artifact + meta + the tree: {laid:?}");
 }
+
+#[test]
+fn a_corrupted_dir_self_heals_at_the_same_address() {
+    // THE SELF-HEAL LAW (the content-addressed store): meta.json is
+    // the verification surface — a put never re-hashes a dir whose
+    // meta vouches (the skip is `rut install`'s idempotence), so a
+    // corrupted ARTIFACT under a vouching meta is not a put's problem:
+    // the mount door refuses the bytes on the pin, and its hand is the
+    // eviction (`Depot::remove` — the same door the CLI's
+    // `evict_poisoned_cache` rides) — then the NEXT put of the same
+    // bytes, hashing to the same address, re-lays the dir whole and
+    // the entry vouches again. A corrupt META, by contrast, vouches
+    // nothing: the very next put repairs the dir IN PLACE.
+    //
+    // Both repairs ride put's `let _ =` pre-clears, and best-effort is
+    // the DESIGN, not sloppiness: a stale-tmp eviction failure is
+    // transient, never data — the tmp sibling is garbage by definition
+    // (a crashed pass's leftover; the next put re-clears it, the same
+    // law the CLI's publish always carried), and the bytes a
+    // pre-clear evicts from a real address are, the vouch having
+    // refused them, not the incoming entry. Ignoring the result can
+    // delay a heal by one put; it cannot lose an entry.
+    let mut fs = MemFs::new();
+    let home = "/store-home";
+    let artifact = b"the-pinned-zip-bytes";
+    let entries = tree(&[
+        ("rut.jsonc", br#"{"name": "ink"}"#),
+        ("src/mod.rut", b"pub fn dot()\n"),
+    ]);
+    let meta;
+    let dir;
+    {
+        let mut depot = FileDepot::at(&mut fs, home);
+        meta = depot.put("ink", ZIP_URL, artifact, &entries).expect("put");
+        dir = format!("{home}/deps/{}", store_dir("ink", meta.sha256()));
+    }
+    let artifact_key = format!("{dir}/artifact.zip");
+    let meta_key = format!("{dir}/meta.json");
+
+    // corrupt the ARTIFACT bytes under the still-vouching meta
+    fs.files.insert(artifact_key.clone(), b"garbage".to_vec());
+    {
+        let mut depot = FileDepot::at(&mut fs, home);
+        // the same bytes hash to the same address, and the meta
+        // vouches ⇒ the skip: the same record rides back, nothing
+        // rewrites
+        let again = depot
+            .put("ink", ZIP_URL, artifact, &entries)
+            .expect("the skipped put");
+        assert_eq!(again, meta, "the same bytes answer the same meta");
+        // the entry still vouches — the meta is the surface, and the
+        // artifact lie is invisible to it (the mount door's hash pass
+        // is what refuses those bytes)
+        assert!(
+            depot.entry("ink", meta.sha256(), ZIP_URL).is_some(),
+            "the vouching read answers over the corrupted artifact"
+        );
+    }
+    assert_eq!(
+        fs.file(&artifact_key),
+        Some(b"garbage".as_slice()),
+        "the skip never re-hashed — the corrupted bytes stayed as laid"
+    );
+    // the eviction — the mount door's hand after its refusal
+    {
+        let mut depot = FileDepot::at(&mut fs, home);
+        assert!(
+            depot.remove("ink", meta.sha256(), ZIP_URL).expect("remove"),
+            "the poisoned dir evicts"
+        );
+    }
+    assert!(
+        fs.keys_under(&dir).is_empty(),
+        "the evicted dir is gone: {:?}",
+        fs.keys_under(&dir)
+    );
+
+    // the next put re-lays the dir at the same content address
+    {
+        let mut depot = FileDepot::at(&mut fs, home);
+        depot
+            .put("ink", ZIP_URL, artifact, &entries)
+            .expect("the healing put");
+    }
+    assert_eq!(
+        fs.file(&artifact_key),
+        Some(artifact.as_slice()),
+        "the artifact is whole again"
+    );
+    assert_eq!(
+        fs.keys_under(&dir).len(),
+        4,
+        "artifact + meta + the two-file tree, re-laid: {:?}",
+        fs.keys_under(&dir)
+    );
+
+    // a corrupt META vouches nothing: the same put repairs IN PLACE —
+    // the pre-clear evicts the poisoned dir, the same bytes re-land
+    fs.files
+        .insert(meta_key.clone(), b"not json at all".to_vec());
+    {
+        let mut depot = FileDepot::at(&mut fs, home);
+        depot
+            .put("ink", ZIP_URL, artifact, &entries)
+            .expect("the in-place repair");
+        let healed = depot
+            .entry("ink", meta.sha256(), ZIP_URL)
+            .expect("the entry vouches after the repair");
+        assert_eq!(healed.meta(), &meta, "the same record rides back");
+        match healed.body() {
+            DepBody::Source(got) => assert_eq!(got, &entries, "the tree rides back flat"),
+            b => panic!("a zip entry carries the Source tree, got {b:?}"),
+        }
+    }
+    assert_eq!(
+        fs.file(&meta_key).map(|b| b[0]),
+        Some(b'{'),
+        "the vouching meta is whole again"
+    );
+    assert_eq!(
+        fs.file(&artifact_key),
+        Some(artifact.as_slice()),
+        "the in-place repair re-lays the artifact too"
+    );
+}
