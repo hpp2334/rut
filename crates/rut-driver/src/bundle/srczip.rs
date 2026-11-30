@@ -260,6 +260,7 @@ pub fn rewrite_dev_deps_for_zip(
 pub fn rewrite_for_zip(
     text: &str,
     dep_paths: &BTreeMap<String, String>,
+    missed: &[String],
 ) -> Result<String, SrcZipError> {
     let original = super::manifest::parse_manifest(text)
         .map_err(|e| SrcZipError(format!("rut.jsonc: {e}")))?;
@@ -300,12 +301,21 @@ pub fn rewrite_for_zip(
         }
     }
     // rows the closure did not collect: a descriptor that would keep
-    // pointing outside the archive
+    // pointing outside the archive — EXCEPT a RECORDED MISS (the
+    // walk's url-dep ledger): its row keeps its url spelling (the zip
+    // is partial but coherent — the reader mounts no group for it and
+    // an unbound `use` fails at compile, the doors' signal)
     let parsed_deps = super::manifest::parse_manifest(text)
         .map_err(|e| SrcZipError(format!("rut.jsonc: {e}")))?
         .deps;
     for spec in parsed_deps.keys() {
-        if !dep_paths.contains_key(spec) {
+        if dep_paths.contains_key(spec) {
+            continue;
+        }
+        let is_missed = parsed_deps[spec]
+            .get("url")
+            .is_some_and(|url| missed.iter().any(|m| m == url));
+        if !is_missed {
             return Err(SrcZipError(format!(
                 "rut.jsonc's `{spec}` dep row has no embedded tree — the closure and the \
                  manifest disagree"
@@ -336,7 +346,13 @@ pub fn rewrite_for_zip(
                 .into(),
         ));
     }
-    if result.deps.len() != dep_paths.len() {
+    // the count check: collected rows + the rows this manifest itself
+    // keeps as recorded misses (url-spelled)
+    let missed_here = parsed_deps
+        .values()
+        .filter(|d| d.get("url").is_some_and(|u| missed.iter().any(|m| m == u)))
+        .count();
+    if result.deps.len() != dep_paths.len() + missed_here {
         return Err(SrcZipError(
             "the rewritten rut.jsonc's dep rows and the closure disagree".into(),
         ));

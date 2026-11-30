@@ -176,11 +176,20 @@ pub fn tree_of(url: &str, bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
 /// The load lane: the fixture dir's whole closure packed (Source mode
 /// — the no-compile staging, the root's `[dev-deps]` staged with it)
 /// and parsed back as the program value; url rows served by `depot` —
-/// a miss is the loud install-first refusal.
+/// a miss is RECORDED on the pack's answer, the program loads partial.
 pub fn load(
     dir: &Path,
     depot: &dyn rut_driver::Depot,
 ) -> Result<rut_driver::Bundle, rut_driver::RunError> {
+    load_packed(dir, depot).map(|(program, _)| program)
+}
+
+/// The same lane WITH the walk's recorded url-dep miss ledger — the
+/// source lane hands the rows to its door (the editor).
+pub fn load_packed(
+    dir: &Path,
+    depot: &dyn rut_driver::Depot,
+) -> Result<(rut_driver::Bundle, Vec<rut_driver::MissingDep>), rut_driver::RunError> {
     let fs = rut_native::Disk::new();
     let key = dir.to_string_lossy().into_owned();
     let packed = rut_driver::Packer::builder(&fs, depot)
@@ -188,7 +197,9 @@ pub fn load(
         .build()
         .pack(&key)
         .map_err(|e| rut_driver::RunError::law(e.to_string()))?;
-    rut_driver::Bundle::parse_srczip(packed.bytes())
+    let missing = packed.missing().to_vec();
+    let program = rut_driver::Bundle::parse_srczip(packed.bytes())?;
+    Ok((program, missing))
 }
 
 /// The two-shape load: a module directory packed + parsed over

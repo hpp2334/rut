@@ -71,10 +71,6 @@ pub(crate) enum LoadError {
     /// the container or the layout refused (CRC, version, decode)
     #[error("{origin}: {message}")]
     Bundle { origin: String, message: String },
-    /// a url dep with no lock row — the pin lives in rut.lock, and a
-    /// url without one is not the install law yet
-    #[error("dep `{spec}` ({url}) is not pinned — rut.lock has no row for it: run `rut install`")]
-    Unpinned { spec: String, url: String },
     /// a dep's manifest name disagrees with its key
     #[error("dep `{spec}` points at `{location}` — the manifest there names it `{actual}`")]
     DepName {

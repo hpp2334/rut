@@ -7,8 +7,10 @@
 //! `.rutbundle` or source zip whose PINNED entry the [`Depot`] serves
 //! — the sha256 pin is LOCK law (`rut.lock` beside the root manifest;
 //! the manifest row's `sha256` is retired), read fresh on every walk
-//! and vouched at the depot door (a miss is the loud `rut install`
-//! refusal — there is no fetch lane and no temp tree here).
+//! and vouched at the depot door (a miss is RECORDED at the door and
+//! the walk continues — a partial but coherent world; the doors apply
+//! policy: bin refuses with the `rut install` recipe, source hands the
+//! ledger to its caller — there is no fetch lane and no temp tree).
 //!
 //! The walk yields [`Walk`](crate::run::Walk) — pure pkgs plus the root's
 //! name. The mount order is the law:
@@ -43,6 +45,7 @@ use crate::bundle::{
 use crate::depot::{DepBody, Depot};
 use crate::fs::{join, normalize, Fs, FsError};
 use crate::mods::{child_dir, mount_mod_children, ChildLookup, ModSource};
+use crate::program::{MissWhy, MissingDep};
 use crate::run::{RunError, Walk};
 use crate::session::{Mounted, MountedBody};
 use crate::Mode;
@@ -92,6 +95,11 @@ pub struct World<'a> {
     /// The staged source-zip trees, keyed by the mount spec they
     /// mounted under — the packer's `Unpacked` group reads.
     staged: BTreeMap<String, Vec<(String, Vec<u8>)>>,
+    /// The url-dep misses, recorded at the mount door (deduped by url
+    /// — the same url crossed twice records once). A miss does not
+    /// abort the walk: the world stays partial but coherent, and the
+    /// DOORS apply policy (bin refuses, source carries the rows).
+    pub(crate) missing: Vec<MissingDep>,
 }
 
 impl<'a> World<'a> {
@@ -106,7 +114,24 @@ impl<'a> World<'a> {
             ledger: BTreeMap::new(),
             archives: Vec::new(),
             staged: BTreeMap::new(),
+            missing: Vec::new(),
         }
+    }
+
+    /// Record one url-dep miss (deduped by url — the same url crossed
+    /// through two rows records once).
+    pub(crate) fn record_miss(&mut self, name: &str, url: &str, why: MissWhy) {
+        if self.missing.iter().any(|m| m.url() == url) {
+            return;
+        }
+        self.missing.push(MissingDep::new(name, url, why));
+    }
+
+    /// Whether `url` was already recorded as missed — the staging
+    /// lanes' skip gate (a missed row stages nothing: no rewrite, no
+    /// embedded group).
+    pub(crate) fn missed(&self, url: &str) -> bool {
+        self.missing.iter().any(|m| m.url() == url)
     }
 
     /// The world's DEPOT seam — the pinned url-dep reads (the packer's
@@ -1003,15 +1028,22 @@ fn mount_zip_tree(
 /// metadata's sha256 IS the vouch — the mount door never re-hashes; a
 /// mismatch is a miss by the depot's law). Gate order:
 ///
-/// 0. the pin: the LOCK pins the url (a missing row is the loud
-///    `Unpinned` install recipe);
-/// 1. the depot's vouching read — a miss is the loud install-first
-///    refusal (the depot names the fix; there is no fetch arm and no
-///    temp tree to fall back to);
+/// 0. the pin: the LOCK pins the url — a missing row RECORDS
+///    [`MissWhy::NoPin`] and the walk continues;
+/// 1. the depot's vouching read — a miss RECORDS
+///    [`MissWhy::NoStore`] and the walk continues (the no-bytes law:
+///    `rut install` fills the entry, nothing here fetches — the
+///    install-first law, structural; the flat `Depot::entry` seam
+///    folds a vouch failure into the same miss, never a distinct
+///    why);
 /// 2. the body's kind dispatches: a source zip's staged tree rides the
 ///    in-memory dir lane, a compiled bundle the wire lane below;
 /// 3. name-vs-key, the ledger namespacing, the group loop, the closure
 ///    check — the wire lane's laws (unchanged).
+///
+/// A recorded miss mounts nothing: the world stays partial but
+/// coherent, and the DOORS apply policy (bin refuses, source carries
+/// the rows — [`Packed::missing`]).
 fn mount_url_dep(
     world: &mut World<'_>,
     spec: &str,
@@ -1023,15 +1055,11 @@ fn mount_url_dep(
         return Ok(()); // first mount wins — the embedder's (or an earlier) mount
     }
     // gate 0 — the pin law: the LOCK pins the url (the manifest row
-    // lost its `sha256`); no row is the loud install recipe. The ask
-    // rides the LOCK's OWN row: the pkg is the store address's left
-    // half (install published under it — the manifest key may spell
-    // differently, the mount door re-keys off the manifest row below)
+    // lost its `sha256`); no row records the miss — the install recipe
+    // is the door's policy, spelled by the pack lanes
     let Some((pkg, pin)) = fetched.lock.get(url) else {
-        return Err(LoadError::Unpinned {
-            spec: spec.to_string(),
-            url: url.to_string(),
-        });
+        world.record_miss(spec, url, MissWhy::NoPin);
+        return Ok(());
     };
     // UNREACHABLE today: a url row mounts straight from the depot and
     // is never recursively walked, so the guard never trips — kept as
@@ -1043,13 +1071,12 @@ fn mount_url_dep(
     }
     // gate 1 — the depot's vouching read. THE NO-BYTES LAW: the row is
     // not in the dep depot — `rut install` fills it, nothing here
-    // fetches (the install-first law, structural).
-    let entry = world.depot.entry(pkg, pin, url).ok_or_else(|| {
-        LoadError::law(format!(
-            "dep `{spec}` is declared by url (`{url}`) — it is not in the dep depot: \
-             run `rut install` first"
-        ))
-    })?;
+    // fetches; the miss records and the walk continues (the doors
+    // apply policy)
+    let Some(entry) = world.depot.entry(pkg, pin, url) else {
+        world.record_miss(spec, url, MissWhy::NoStore);
+        return Ok(());
+    };
     let r = match entry.body() {
         DepBody::Source(entries) => {
             mount_zip_tree(world, spec, url, parent, fetched.lock, entries.clone())

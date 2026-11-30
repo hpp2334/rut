@@ -117,7 +117,7 @@ fn rewrite_drops_wire_rows_and_paths_every_dep() {
         "deps/ink_host@a1b2c3d4e5f60718".to_string(),
     );
     idents.insert("calc".to_string(), "deps/calc@b1b2c3d4e5f60718".to_string());
-    let out = rewrite_for_zip(MANIFEST, &idents).unwrap();
+    let out = rewrite_for_zip(MANIFEST, &idents, &[]).unwrap();
     assert!(!out.contains("rutbundle\""), "the wire rows drop: {out}");
     assert!(!out.contains("format_version"), "{out}");
     assert!(
@@ -148,5 +148,5 @@ fn rewrite_refuses_drift() {
         "deps/ink_host@a1b2c3d4e5f60718".to_string(),
     );
     // a dep the closure did not collect stays behind → refuse
-    assert!(rewrite_for_zip(MANIFEST, &idents).is_err());
+    assert!(rewrite_for_zip(MANIFEST, &idents, &[]).is_err());
 }

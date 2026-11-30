@@ -10,7 +10,7 @@ mod common;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use common::{empty, load, pack_bin, pack_zip, pack_zip_primed, Table};
+use common::{empty, load, load_packed, pack_bin, pack_zip, pack_zip_primed, Table};
 use rut_driver::sha256_hex;
 
 // ------------------------------------------------------------------
@@ -304,9 +304,9 @@ fn the_same_zip_packs_byte_identically() {
 fn a_stale_pin_misses_at_the_depot_door() {
     // the pin is law at the DEPOT: the fixture world primes the TRUE
     // sha (the bytes' hash); a stale lock pin names no held entry —
-    // the loud install-first refusal (the old both-hashes text died
-    // with the walk's hash pass; the depot's vouching read is the pin
-    // gate now)
+    // the miss RECORDS (the partial program loads; the BIN door
+    // refuses with the install recipe — the depot's vouching read is
+    // the pin gate)
     let root = scratch("pin");
     let util = root.join("util");
     lib_pkg(&util, "util");
@@ -333,14 +333,15 @@ fn a_stale_pin_misses_at_the_depot_door() {
     );
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), zip);
-    let err = load(&app, &Table::from(map).depot())
-        .unwrap_err()
-        .to_string();
+    let (_, missing) = load_packed(&app, &Table::from(map).depot())
+        .expect("a stale pin names no held entry — recorded, the program loads partial");
+    assert_eq!(missing.len(), 1, "{missing:?}");
+    assert_eq!(missing[0].name(), "util");
     assert!(
-        err.contains("it is not in the dep depot"),
-        "a stale pin names no held entry: {err}"
+        matches!(missing[0].why(), rut_driver::MissWhy::NoStore),
+        "{:?}",
+        missing[0].why()
     );
-    assert!(err.contains("run `rut install`"), "{err}");
 }
 
 #[test]

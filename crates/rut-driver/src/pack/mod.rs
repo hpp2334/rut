@@ -25,8 +25,11 @@
 //! A `[deps]` row may pin a **url**: the pinned entry the [`Depot`]
 //! serves — its groups ride along (`PkgSource::Archive` locations or
 //! the staged `PkgSource::Unpacked` tree, enumerated closed — no
-//! recursion); a miss is the loud `rut install` refusal (the
-//! install-first law, structural — no fetch lane exists here).
+//! recursion); a miss is RECORDED at the mount door and the walk
+//! continues (a partial but coherent program), and the doors apply
+//! policy: bin refuses on any non-empty ledger (the install-first
+//! text), the source lane carries the rows on [`Packed::missing`] —
+//! no fetch lane exists here.
 //! `.rutc` emission stays ONE path: archive-backed compiled modules
 //! were rebased onto the run's numbering by the walk, so they encode
 //! from `units` exactly like dir deps; only the group's FILE reads
@@ -42,9 +45,8 @@
 //! side by side. The identity order is the archive's group order.
 //!
 //! Refusals (never guesses): cycles and name collisions — the graph's
-//! own laws, surfaced as pack errors; plus the v1 url-dep refusals
-//! below. Source sharing stays what it always was outside bundles: a
-//! directory (`rut run <dir>`).
+//! own laws, surfaced as pack errors. Source sharing stays what it
+//! always was outside bundles: a directory (`rut run <dir>`).
 
 mod decl_entry;
 mod dir;
@@ -74,14 +76,18 @@ use crate::depot::Depot;
 use crate::fs::Fs;
 use crate::graph::compile_units;
 use crate::mods::{rows_json, ROWS_NAME};
+use crate::program::MissingDep;
 use crate::run::Walk;
 use crate::session::{MountedBody, Session};
 
 /// What the packer emits (moved here from rut-native): the artifact
-/// bytes and — under `strip` — the serialized symbol-table sidecar.
+/// bytes, the symbol-table sidecar under `strip`, and the walk's
+/// url-dep miss ledger (the doors' policy input — bin refuses on it,
+/// source hands the rows to the editor).
 pub struct Packed {
     bytes: Vec<u8>,
     symtab: Option<Vec<u8>>,
+    missing: Vec<MissingDep>,
 }
 
 impl Packed {
@@ -97,9 +103,27 @@ impl Packed {
         self.symtab.as_deref()
     }
 
+    /// The walk's recorded url-dep misses — why a declared dep did not
+    /// mount. A source-mode pack continues past them (a partial but
+    /// coherent program: the unbound `use` fails at compile with the
+    /// NoModule diagnostic); a bin-mode pack refuses on any non-empty
+    /// ledger (the install-first text), so a compiled artifact always
+    /// answers empty here.
+    pub fn missing(&self) -> &[MissingDep] {
+        &self.missing
+    }
+
     /// The one constructor — the pack lanes' yield.
-    pub(crate) fn compiled(bytes: Vec<u8>, symtab: Option<Vec<u8>>) -> Packed {
-        Packed { bytes, symtab }
+    pub(crate) fn compiled(
+        bytes: Vec<u8>,
+        symtab: Option<Vec<u8>>,
+        missing: Vec<MissingDep>,
+    ) -> Packed {
+        Packed {
+            bytes,
+            symtab,
+            missing,
+        }
     }
 }
 
@@ -138,9 +162,13 @@ impl<'a> Packer<'a> {
 
     /// Pack the directory at `dir`: the manifest gates, the closure
     /// walk, the dev tables, compile, emission. Url deps ride the
-    /// depot lane — a miss is the loud `rut install` refusal. The
-    /// root's `rut.lock` pins are law at the mount door, read through
-    /// the seam.
+    /// depot lane — a miss is RECORDED and the walk continues (a
+    /// partial but coherent program); the doors apply policy: a
+    /// bin-mode pack refuses on any non-empty ledger (the
+    /// install-first text), the source-mode ledger rides
+    /// [`Packed::missing`] (the editor's staging lane). The root's
+    /// `rut.lock` pins are law at the mount door, read through the
+    /// seam.
     pub fn pack(self, dir: &str) -> Result<Packed, PackError> {
         match self.mode {
             PackMode::Source => dir::pack_source(self.fs, self.depot, dir),

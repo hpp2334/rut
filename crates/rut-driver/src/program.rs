@@ -58,11 +58,13 @@ enum Inner {
     Source { name: String },
 }
 
-/// One recorded miss — why a url dep did not mount (the editor's hint
-/// data; the CLI's run door refuses on any non-empty `missing`). The
-/// walk records nothing yet (a url-dep miss is the loud install-first
-/// refusal); this slice stays empty until the miss becomes recorded
-/// data (the editor-host phase).
+/// One recorded miss — why a url dep did not mount. The walk RECORDS
+/// the miss and continues (a partial but coherent program: an unbound
+/// `use` of the missing pkg fails at compile with the NoModule
+/// diagnostic); the DOORS apply policy — a bin-mode pack and the run
+/// lane refuse on any non-empty ledger (the same install-first text),
+/// the source lane (the editor's staging) carries the rows on
+/// [`crate::Packed::missing`].
 #[derive(Debug, Clone)]
 pub struct MissingDep {
     name: String,
@@ -71,6 +73,15 @@ pub struct MissingDep {
 }
 
 impl MissingDep {
+    /// the walk-side constructor — the mount door's recorded yield.
+    pub(crate) fn new(name: impl Into<String>, url: impl Into<String>, why: MissWhy) -> MissingDep {
+        MissingDep {
+            name: name.into(),
+            url: url.into(),
+            why,
+        }
+    }
+
     /// the dep's manifest row name
     pub fn name(&self) -> &str {
         &self.name
@@ -94,7 +105,11 @@ pub enum MissWhy {
     NoPin,
     /// the dep depot does not hold the pinned entry
     NoStore,
-    /// the held entry's metadata does not vouch the pin
+    /// the held entry's metadata does not vouch the pin. UNREACHABLE
+    /// through the flat [`crate::Depot::entry`] seam today — a vouch
+    /// failure answers `None` (the depot's miss law), so it records as
+    /// [`MissWhy::NoStore`]; the arm stays the contract's vocabulary
+    /// for a depot that reports the distinction.
     NoVerify,
 }
 
@@ -177,9 +192,11 @@ impl Bundle {
         self.mount.as_ref().map(|(_, r)| r.as_str()).unwrap_or("")
     }
 
-    /// The recorded url-dep misses. Always empty today — a url-dep
-    /// miss is the loud install-first refusal; the miss becomes
-    /// recorded data in the editor-host phase.
+    /// The recorded url-dep misses — always empty on this door: the
+    /// wire is frozen (a parsed archive cannot carry the pack-time
+    /// ledger). The ledger's carrier is the pack's own yield,
+    /// [`crate::Packed::missing`] — the source lane hands the rows to the
+    /// editor, the bin lane refuses on them.
     pub fn missing(&self) -> &[MissingDep] {
         &self.missing
     }

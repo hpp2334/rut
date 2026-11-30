@@ -16,7 +16,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 mod common;
-use common::{dep_dir, empty, load, pack_bin, pack_bin_primed, pack_zip, write_lock, Table};
+use common::{
+    dep_dir, empty, load, load_packed, pack_bin, pack_bin_primed, pack_zip, write_lock, Table,
+};
 
 use rut_driver::sha256_hex;
 use rut_driver::Mode;
@@ -572,11 +574,11 @@ fn embedder_offer_mounts_the_store_unpack_tree() {
 }
 
 #[test]
-fn a_cold_depot_refuses_the_url_dep_loudly() {
-    // the DEPOT lane's miss: no store entry for the pinned url — the
-    // loud install-first refusal (the temp fallback is gone: there is
-    // no unpack door and no temp tree; the depot is the url row's one
-    // source). The project stays exactly the law's shape.
+fn a_cold_depot_records_the_url_dep_and_the_use_fails_at_compile() {
+    // the DEPOT lane's miss, RECORDED: the walk continues (a partial
+    // but coherent program — the unbound `use` fails at compile with
+    // the NoModule diagnostic, the doors' signal) and the ledger rides
+    // the pack's answer. The project stays exactly the law's shape.
     let root = leaf_world("ziptmp", "util", UTIL_BODY);
     let zip = pack_zip(&root.join("util"), &empty()).expect("pack util as a source zip");
     let url = "https://fixtures.test/util.zip";
@@ -602,9 +604,31 @@ fn a_cold_depot_refuses_the_url_dep_loudly() {
     write_lock(&app, &table);
     let mut depot_fs = rut_native::Disk::new();
     let depot = home.depot(&mut depot_fs);
-    let err = load(&app, &depot).unwrap_err().to_string();
-    assert!(err.contains("it is not in the dep depot"), "{err}");
-    assert!(err.contains("run `rut install`"), "{err}");
+    let (program, missing) = load_packed(&app, &depot).expect("the partial program loads");
+    assert_eq!(missing.len(), 1, "one recorded miss: {missing:?}");
+    assert_eq!(missing[0].name(), "util");
+    assert_eq!(missing[0].url(), url);
+    assert!(
+        matches!(missing[0].why(), rut_driver::MissWhy::NoStore),
+        "{:?}",
+        missing[0].why()
+    );
+    // the program is partial: the dep mounted nothing
+    assert!(
+        program.pkgs().iter().all(|p| p.name() != "util"),
+        "a recorded miss mounts nothing: {:?}",
+        program.pkgs().iter().map(|p| p.name()).collect::<Vec<_>>()
+    );
+    // the unbound `use` fails at compile — the run chain's closure
+    // check naming the missing dep and its manifest table
+    let err = rut_driver::Session::builder()
+        .bundle(program)
+        .build()
+        .compile()
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("util"), "{err}");
+    assert!(err.contains("deps"), "{err}");
     assert!(
         !app.join(".rut").exists(),
         "the refusal never writes the project"
@@ -942,10 +966,10 @@ fn colliding_pack_numberings_namespace_per_archive() {
 }
 
 #[test]
-fn sync_wrapper_refuses_url_dep_loudly() {
+fn sync_wrapper_records_url_dep_miss() {
     // the DEPOT lane's no-bytes law (was: no fetcher, no future): a
-    // url row against an empty closed world is the loud refusal naming
-    // the FIX
+    // url row against an empty closed world RECORDS the miss — the
+    // partial program loads; the BIN door refuses naming the FIX
     let root = leaf_world("nofetch", "util", UTIL_BODY);
     let url = "https://fixtures.test/util.rutbundle";
     let app = root.join("app");
@@ -976,10 +1000,24 @@ fn sync_wrapper_refuses_url_dep_loudly() {
             },
         ])),
     );
-    let err = load(&app, &empty()).unwrap_err().to_string();
-    assert!(err.contains("it is not in the dep depot"), "{err}");
-    assert!(err.contains("run `rut install`"), "{err}");
-    assert!(err.contains(url), "{err}");
+    let (_, missing) = load_packed(&app, &empty()).expect("the partial program loads");
+    assert_eq!(missing.len(), 1, "{missing:?}");
+    assert_eq!(missing[0].name(), "util");
+    assert_eq!(missing[0].url(), url);
+    assert!(
+        matches!(missing[0].why(), rut_driver::MissWhy::NoStore),
+        "{:?}",
+        missing[0].why()
+    );
+    // the bin door applies the policy — the same install-first text
+    let err = pack_bin(&app, &empty()).unwrap_err().to_string();
+    assert!(
+        err.contains(&format!(
+            "dep `util` is declared by url (`{url}`) — it is not in the dep depot: \
+             run `rut install` first"
+        )),
+        "{err}"
+    );
 }
 
 #[test]
@@ -1137,10 +1175,10 @@ fn pack_refuses_unused_compiled_url_dep() {
 // the lock law: rut.lock is the pin's only source (phase 2)
 
 #[test]
-fn an_unpinned_url_row_refuses_with_the_install_recipe() {
-    // the lock deleted / never committed: the walk refuses BEFORE any
-    // depot read — the pin gate is the lock's, not the depot's (the
-    // bytes lane's fetch gate rides the same law until Phase 4)
+fn an_unpinned_url_row_records_no_pin_and_never_reads_the_depot() {
+    // the lock deleted / never committed: the walk records NoPin
+    // BEFORE any depot read — the pin gate is the lock's, not the
+    // depot's. The partial program loads; the ledger names the row.
     let root = leaf_world("unpinned", "util", UTIL_BODY);
     let bytes = pack_bin(&root.join("util"), &empty()).expect("pack util");
     let url = "https://fixtures.test/util.rutbundle";
@@ -1160,36 +1198,51 @@ fn an_unpinned_url_row_refuses_with_the_install_recipe() {
         "entry fn go() -> i64 {\n    return 1;\n}\n",
     );
 
-    let err = load(&app, &Table::new().depot()).unwrap_err().to_string();
+    let (_, missing) = load_packed(&app, &Table::new().depot())
+        .expect("the unpinned row records — the program loads partial");
+    assert_eq!(missing.len(), 1, "{missing:?}");
+    assert_eq!(missing[0].name(), "util");
+    assert_eq!(missing[0].url(), url);
+    assert!(
+        matches!(missing[0].why(), rut_driver::MissWhy::NoPin),
+        "{:?}",
+        missing[0].why()
+    );
+
+    // and through a primed depot: the bytes are held, but the lock has
+    // no row — the pin gate records first (no depot read, pin or no
+    // pin)
+    let mut map = BTreeMap::new();
+    map.insert(url.to_string(), bytes);
+    let (_, missing) = load_packed(&app, &Table::from(map.clone()).depot())
+        .expect("the warm depot never opens an unpinned row");
+    assert_eq!(missing.len(), 1, "{missing:?}");
+    assert!(
+        matches!(missing[0].why(), rut_driver::MissWhy::NoPin),
+        "{:?}",
+        missing[0].why()
+    );
+
+    // the BIN door applies the policy: the recorded NoPin refuses with
+    // the install recipe
+    let err = pack_bin(&app, &Table::from(map).depot())
+        .unwrap_err()
+        .to_string();
     assert!(
         err.contains(&format!(
             "dep `util` ({url}) is not pinned — rut.lock has no row for it: run `rut install`"
         )),
         "{err}"
     );
-
-    // and through a primed depot: the bytes are held, but the lock has
-    // no row — the pin gate refuses first (no depot read, pin or no
-    // pin)
-    let mut map = BTreeMap::new();
-    map.insert(url.to_string(), bytes);
-    let err = load(&app, &Table::from(map).depot())
-        .unwrap_err()
-        .to_string();
-    assert!(
-        err.contains("is not pinned — rut.lock has no row for it"),
-        "{err}"
-    );
-    assert!(err.contains("run `rut install`"), "{err}");
 }
 
 #[test]
 fn a_lock_pin_mismatch_names_both_hashes() {
     // the poisoned-cache law: through the DEPOT the mismatch is a miss
     // (the vouching read answers the lock's pin; a stale pin names no
-    // held entry — the install-first refusal, the depot's law — and
-    // the pack lane rides the same depot door: the stale-pinned row
-    // refuses there too, in both pack modes).
+    // held entry) — RECORDED on the source lane, the partial program
+    // loading; the pack lane rides the same depot door and the BIN
+    // door refuses the stale-pinned row with the install recipe.
     let root = leaf_world("lockpin", "util", UTIL_BODY);
     let bytes = pack_bin(&root.join("util"), &empty()).expect("pack util");
     let url = "https://fixtures.test/util.rutbundle";
@@ -1224,17 +1277,18 @@ fn a_lock_pin_mismatch_names_both_hashes() {
         ])),
     );
 
-    let err = load(&app, &Table::from(table.clone()).depot())
-        .unwrap_err()
-        .to_string();
+    let (_, missing) = load_packed(&app, &Table::from(table.clone()).depot())
+        .expect("a stale pin names no held entry — recorded, the program loads partial");
+    assert_eq!(missing.len(), 1, "{missing:?}");
+    assert_eq!(missing[0].name(), "util");
     assert!(
-        err.contains("it is not in the dep depot"),
-        "a stale pin names no held entry: {err}"
+        matches!(missing[0].why(), rut_driver::MissWhy::NoStore),
+        "{:?}",
+        missing[0].why()
     );
-    assert!(err.contains("run `rut install`"), "{err}");
 
-    // the pack lane rides the same depot door — the stale-pinned row
-    // refuses identically in the compiled lane
+    // the pack lane rides the same depot door — the BIN door refuses
+    // the stale pin with the install recipe
     let err = pack_bin(&app, &Table::from(table).depot())
         .unwrap_err()
         .to_string();
@@ -1319,11 +1373,12 @@ fn the_computed_pins_validate_through_the_served_lock() {
             },
         ])),
     );
-    let err = load(&app, &Table::from(map).depot())
-        .unwrap_err()
-        .to_string();
+    let (_, missing) = load_packed(&app, &Table::from(map).depot())
+        .expect("a stale pin names no held entry — recorded, the program loads partial");
+    assert_eq!(missing.len(), 1, "{missing:?}");
     assert!(
-        err.contains("it is not in the dep depot"),
-        "a stale pin names no held entry: {err}"
+        matches!(missing[0].why(), rut_driver::MissWhy::NoStore),
+        "{:?}",
+        missing[0].why()
     );
 }

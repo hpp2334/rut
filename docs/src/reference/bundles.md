@@ -400,7 +400,9 @@ filesystem's medium (the CLI, native hosts); an in-memory map serves
 tests and wasm hosts. The packer lives beside it — the directory's ONE
 door, `rut_driver::Packer::builder(&fs, &depot)..build().pack(dir)`:
 the manifest gates, the closure walk (url rows resolve through the
-`Depot` — a miss names `rut install`), the compile, and the emission
+`Depot` — a miss is recorded, a partial but coherent program whose
+ledger rides `Packed::missing`; the compiled lane refuses on it with
+the `rut install` recipe), the compile, and the emission
 all live in the driver; it returns the packed bytes (`Packed::bytes()`
 plus the strip sidecar). Writing the
 output file stays with the caller. Loading a bundle into a run goes

@@ -25,6 +25,7 @@ use crate::pack::walk::{
 use crate::pack::{
     lower_rows_envelope, rows_agree, Archive, PackError, PackWorld, PkgSource, FORMAT_VERSION,
 };
+use crate::program::{MissWhy, MissingDep};
 use crate::session::{Mounted, MountedBody};
 use crate::Mode;
 
@@ -123,8 +124,9 @@ fn walked_root<'a>(
 /// Pack the directory at `dir` into a deterministic `.rutbundle` —
 /// the compiled wire: the root compiled, the closure's groups riding
 /// as `.rutc` binaries, host surfaces as source; the symbol-strip
-/// sidecar under `strip`. Url rows resolve through the DEPOT — a miss
-/// is the loud install-first refusal.
+/// sidecar under `strip`. Url rows resolve through the DEPOT — a
+/// recorded miss refuses here (the compiled wire needs its whole
+/// closure; the install-first text).
 pub(super) fn pack_bin(
     fs: &dyn Fs,
     depot: &dyn Depot,
@@ -150,9 +152,16 @@ pub(super) fn pack_bin(
         let manifest_bytes = manifest_bytes_of(fs, dir)?;
         let (manifest, manifest_bytes) = stage_manifest(dir, &manifest, &manifest_bytes)?;
         return pack_host_root(fs, dir, &manifest, manifest_bytes)
-            .map(|bytes| super::Packed::compiled(bytes, None));
+            .map(|bytes| super::Packed::compiled(bytes, None, Vec::new()));
     }
     let (mut world, root, lock, manifest) = walked_root(fs, depot, dir)?;
+    // THE BIN DOOR'S POLICY: a compiled artifact needs its whole
+    // closure — a recorded url-dep miss refuses with the install-first
+    // text (the compile could not succeed anyway; the run lane's own
+    // pre-gate answers the same recipe)
+    if !world.missing.is_empty() {
+        return Err(PackError::law(missing_refusal(&world.missing)));
+    }
     // the staged trees: captured BEFORE the world drains into the walk
     // yield — the group reads answer the Unpacked sources from them
     let staged = world.staged_trees().clone();
@@ -231,7 +240,7 @@ pub(super) fn pack_bin(
         fs,
     };
     let (bytes, symtab) = pack(&world_pack, strip)?;
-    Ok(super::Packed::compiled(bytes, symtab))
+    Ok(super::Packed::compiled(bytes, symtab, Vec::new()))
 }
 
 /// The staged wire rows: the packed manifest text re-parses through
@@ -369,7 +378,7 @@ pub(super) fn pack_source(
 ) -> Result<super::Packed, PackError> {
     let (manifest, manifest_text) = root_manifest_of(fs, dir)?;
     let name = manifest.name.clone().unwrap_or_default();
-    let (world, root, lock, _manifest) = walked_root(fs, depot, dir)?;
+    let (mut world, root, lock, _manifest) = walked_root(fs, depot, dir)?;
     let manifest_key = join(dir, MANIFEST_NAME);
     if root != name {
         return Err(PackError::law(format!(
@@ -396,14 +405,25 @@ pub(super) fn pack_source(
     // refuse in collect_tree, so only the root's ever arrive here
     let mut dev_rows: BTreeMap<String, String> = BTreeMap::new();
     for (spec, desc) in &manifest.dev_deps {
-        let staged = if let Some(url) = desc.get("url") {
+        if let Some(url) = desc.get("url") {
+            // the walk recorded the miss — the dev dep stages nothing
+            // (the row keeps its url spelling; the self-build's use
+            // fails at compile, the doors' signal)
+            if world.missed(url) {
+                continue;
+            }
             let (pkg, pin) = lock.get(url).ok_or_else(|| {
                 PackError::law(format!(
                     "pack: dev-dep `{spec}` is declared by url ({url}) — it is not in the dep \
                      depot: run `rut install` first"
                 ))
             })?;
-            collect_url_node(spec, url, pkg, pin, &world)?
+            let staged = collect_url_node(spec, url, pkg, pin, &world)?;
+            dev_rows.insert(spec.clone(), format!("deps/{}", staged.ident));
+            for (n, b) in staged.entries {
+                node.entries
+                    .push((format!("deps/{}/{}", staged.ident, n), b));
+            }
         } else if let Some(rel) = desc.get("path") {
             let dep_dir_key = join(dir, rel);
             let dep_manifest_key = join(&dep_dir_key, MANIFEST_NAME);
@@ -411,7 +431,7 @@ pub(super) fn pack_source(
                 .map_err(|_| PackError::law(format!("pack: {dep_manifest_key}: not UTF-8")))?;
             let dep_manifest = parse_manifest(&dep_text)?;
             let dep_mount_key = mount_key_for(&dep_dir_key, spec);
-            collect_tree(
+            let staged = collect_tree(
                 fs,
                 &dep_dir_key,
                 &dep_text,
@@ -420,16 +440,16 @@ pub(super) fn pack_source(
                 &world,
                 &lock,
                 &mut memo,
-            )?
+            )?;
+            dev_rows.insert(spec.clone(), format!("deps/{}", staged.ident));
+            for (n, b) in staged.entries {
+                node.entries
+                    .push((format!("deps/{}/{}", staged.ident, n), b));
+            }
         } else {
             return Err(PackError::law(format!(
                 "pack: dev-dep `{spec}` has no `path` or `url`"
             )));
-        };
-        dev_rows.insert(spec.clone(), format!("deps/{}", staged.ident));
-        for (n, b) in staged.entries {
-            node.entries
-                .push((format!("deps/{}/{}", staged.ident, n), b));
         }
     }
     if !dev_rows.is_empty() {
@@ -460,7 +480,40 @@ pub(super) fn pack_source(
         b_root.cmp(&a_root).then_with(|| a.0.cmp(&b.0))
     });
     let bytes = write_srczip(&entries).map_err(|e| PackError::law(format!("pack: {e}")))?;
-    Ok(super::Packed::compiled(bytes, None))
+    Ok(super::Packed::compiled(
+        bytes,
+        None,
+        std::mem::take(&mut world.missing),
+    ))
+}
+
+/// The bin door's install-first refusal over the recorded ledger — the
+/// same texts the mount door's miss spelled before the recording law
+/// (one line per miss, joined).
+fn missing_refusal(missing: &[MissingDep]) -> String {
+    let rows: Vec<String> = missing
+        .iter()
+        .map(|m| match m.why() {
+            MissWhy::NoPin => format!(
+                "dep `{}` ({}) is not pinned — rut.lock has no row for it: run `rut install`",
+                m.name(),
+                m.url()
+            ),
+            MissWhy::NoStore => format!(
+                "dep `{}` is declared by url (`{}`) — it is not in the dep depot: \
+                 run `rut install` first",
+                m.name(),
+                m.url()
+            ),
+            MissWhy::NoVerify => format!(
+                "dep `{}` — the store entry at ({}) does not verify against the rut.lock pin: \
+                 run `rut install` first",
+                m.name(),
+                m.url()
+            ),
+        })
+        .collect();
+    format!("pack: {}", rows.join("; "))
 }
 
 /// One collected package's staged shape: its entries relative to the
@@ -502,6 +555,13 @@ fn collect_tree(
     let mut embedded: Vec<(String, Vec<u8>)> = Vec::new();
     for (spec, desc) in &manifest.deps {
         let node = if let Some(url) = desc.get("url") {
+            // the walk recorded the miss — the dep stages nothing (the
+            // row keeps its url spelling in the rewritten manifest, so
+            // the reader mounts no group for it and an unbound `use`
+            // fails at compile: the doors' signal)
+            if world.missed(url) {
+                continue;
+            }
             let (pkg, pin) = lock.get(url).ok_or_else(|| {
                 PackError::law(format!(
                     "pack: dep `{spec}` is declared by url ({url}) — it is not in the dep depot: \
@@ -542,9 +602,12 @@ fn collect_tree(
     // `src/` the mount never reads
     let mounted = mounted_of(world, mount_key)?;
     validate_tree(fs, dir_key, mounted, manifest)?;
-    // the rewrite: every row points inside, the wire rows drop
-    let rewritten =
-        rewrite_for_zip(manifest_text, &rows).map_err(|e| PackError::law(format!("pack: {e}")))?;
+    // the rewrite: every collected row points inside, the wire rows
+    // drop; a recorded miss keeps its url spelling (the partial
+    // closure's honest manifest)
+    let missed: Vec<String> = world.missing.iter().map(|m| m.url().to_string()).collect();
+    let rewritten = rewrite_for_zip(manifest_text, &rows, &missed)
+        .map_err(|e| PackError::law(format!("pack: {e}")))?;
     // the fingerprint: the rewritten manifest + the `src/` `.rut`
     // sources — content-derived, context-free
     let mut fp_files: Vec<(String, Vec<u8>)> =
@@ -571,8 +634,9 @@ fn collect_tree(
 }
 
 /// A pinned url dep's staged node — read back through the DEPOT (the
-/// same entry the walk mounted; a miss is the loud install-first
-/// refusal). A source zip's tree rides VERBATIM (its own rewritten
+/// same entry the walk mounted; the ledger's miss gate skipped the
+/// row, so a miss never reaches here). A source zip's tree rides
+/// VERBATIM (its own rewritten
 /// rows resolve inside its subtree), its fingerprint over its own
 /// `rut.jsonc` + `src/` sources; a `.rutbundle` rides as its IR file,
 /// named by the wire fingerprint of the bundle's root.
