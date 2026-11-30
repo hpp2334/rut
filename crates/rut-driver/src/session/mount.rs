@@ -64,7 +64,7 @@ pub enum MountedBody {
         /// the `.d.rut` root surface the rows lowered from — `Some`
         /// for a loaded `type = "host"` pkg (the rows' only carrier;
         /// the dep-side decl tables of phase 2 read the tree off it),
-        /// `None` for hand-built row sets (`core`, `Mounted::host`)
+        /// `None` for hand-built row sets (`core`, a `.host(..)` mount)
         root_surface: Option<String>,
     },
 }
@@ -156,8 +156,9 @@ pub struct Mounted {
     pub mods: BTreeMap<String, ModSource>,
     /// The pkg's own parsed manifest — the STRUCTURAL form every
     /// producer stamps: the walk's `rut.jsonc` read, a bundle group's
-    /// in-archive manifest, a host's in-memory build
-    /// ([`Mounted::manifest`]). Json text is only a loader input; this is
+    /// in-archive manifest, a hand pkg's builder stamp
+    /// ([`PkgBuilder::manifest`](crate::PkgBuilder::manifest)). Json
+    /// text is only a loader input; this is
     /// the one mechanism — the dep tables (`deps`, `dev-deps`) are read
     /// off it, never off pkg fields (the old flat `deps` field folded
     /// in here). For a walked pkg the WHOLE
@@ -173,9 +174,10 @@ pub struct Mounted {
 }
 
 impl Mounted {
-    /// The same pkg under another name — the walk's producers re-key
-    /// the yield (an archive group to its mount key, a root to the
-    /// manifest's stable name).
+    /// The same pkg under another name — the mount lanes re-key their
+    /// yield to the name they mount it under (a walked pkg by its
+    /// spec, an archive group by its dep row's key, a root by the
+    /// manifest's `name`).
     pub fn named(mut self, spec: &str) -> Mounted {
         self.spec = spec.to_string();
         self

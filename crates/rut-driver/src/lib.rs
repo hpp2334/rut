@@ -13,21 +13,35 @@
 //! [`Bundle::parse`]. The real filesystem, the wire, and the env law
 //! live in `rut-native`.
 
-pub(crate) mod session;
-
-pub mod bundle;
-mod compile;
-pub mod decl;
+// the seams — WALL 1 (the filesystem) and WALL 2 (the dep depot)
 pub(crate) mod depot;
 pub(crate) mod fs;
-pub(crate) mod graph;
-pub mod loader;
-mod lock;
-pub mod mods;
-pub mod pack;
+
+// the value
 mod program;
+
+// the flow — the packer (the directory's one door)
+pub mod pack;
+
+// the door — the run chain (the only compile door)
 mod run;
 
+// the engine room — the mount store, the graph compiler, the
+// pipeline (all sealed)
+mod compile;
+pub(crate) mod graph;
+pub(crate) mod session;
+
+// the vocabulary — the bundle format, the mod-tree law, the decl
+// surface, the lock grammar
+pub mod bundle;
+pub mod decl;
+mod lock;
+pub mod mods;
+
+/// The pin law's arithmetic — public while the tests' fixture pins
+/// hash by it; the depot's hashing door is [`EntryMeta::of`].
+pub use bundle::sha256_hex;
 pub use bundle::{parse_manifest, Manifest};
 /// The wasm envelope's compile record — `ir_dump` rides
 /// [`Compiled::ir_dump`] (the record's own door; no free fn on the
@@ -45,10 +59,6 @@ pub use decl::{CORE_DECL, CORE_MIRROR};
 pub use depot::{DepBody, DepEntry, Depot, DepotError, EntryMeta, FileDepot};
 pub use fs::{Fs, FsError, Stat};
 pub use graph::GraphOutput;
-/// The pin law's arithmetic — public while the CLI's run-key law and
-/// the tests' fixture pins hash by it; the depot's hashing door is
-/// [`EntryMeta::of`].
-pub use loader::sha256_hex;
 /// The pin ledger: `rut.lock` parses and renders through here —
 /// one lock per walk root, beside the root `rut.jsonc`.
 pub use lock::{parse_lock, render_lock, LockError, LockFile, LockRow};

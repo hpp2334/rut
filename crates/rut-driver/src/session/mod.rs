@@ -42,11 +42,11 @@
 //! loader, over the [`crate::bundle::Source`] trait).
 
 mod error;
-mod module;
+mod mount;
 
 pub(crate) use error::ResolveError;
-pub(crate) use module::stage_srczip;
-pub(crate) use module::{HostRow, Mounted, MountedBody};
+pub(crate) use mount::stage_srczip;
+pub(crate) use mount::{HostRow, Mounted, MountedBody};
 
 use std::collections::BTreeMap;
 

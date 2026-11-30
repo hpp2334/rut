@@ -40,6 +40,20 @@ fn fp16_of_parts(parts: [&[u8]; 4]) -> String {
     s
 }
 
+/// The hex sha256 of `bytes` — the pin law's arithmetic. Public
+/// while the tests' fixture pins hash by it; the depot's hashing
+/// door is [`EntryMeta::of`](crate::EntryMeta::of) — a depot
+/// consumer never hashes.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(digest.len() * 2);
+    for b in digest {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
 /// The fingerprint over an archive's entries at `prefix` — the four
 /// canonical names under it, raw bytes, fixed order, absent skipped.
 /// The reader's half of the identity law (and the packer's, over the

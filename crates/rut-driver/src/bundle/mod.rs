@@ -31,8 +31,8 @@ pub use files::{
     ROOT_MODULE,
 };
 pub use identity::{
-    fp16_of, fp16_of_tree, identity, is_identity, mount_name, parse_identity, valid_mount_key,
-    DEPS_DIR,
+    fp16_of, fp16_of_tree, identity, is_identity, mount_name, parse_identity, sha256_hex,
+    valid_mount_key, DEPS_DIR,
 };
 pub use manifest::{parse_manifest, valid_spec, Entry, Manifest, ManifestError, PkgType};
 

@@ -17,8 +17,8 @@
 //! are strings; the layout is private.
 
 use crate::bundle::cache_ext;
+use crate::bundle::sha256_hex;
 use crate::fs::{join, Fs, FsError};
-use crate::loader::sha256_hex;
 
 // ── the seam's layout vocabulary (PRIVATE — the one home) ────────────
 
