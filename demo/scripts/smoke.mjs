@@ -179,6 +179,14 @@ for (const c of all) {
   // default) it would hang this gate — the resume lane below covers
   // its compile+run at explicit budgets
   if (c.id === 'fuel-demo') continue;
+  // THE FAILED-COMPILE GUARD (phase 1, task B): a failed compile has
+  // NO binary, and `run(undefined)` crashes the whole process in the
+  // generated glue (passArray8ToWasm0 reads `.length` of undefined) —
+  // one stale case used to kill every check after it. The compile
+  // checks above already recorded the failure LOUD (the diags + the
+  // binary-emitted check); the run is skipped, the verdict stays red,
+  // and the gate completes with the full census instead of dying.
+  if (!compiled.binary) continue;
   const res = runner.run(compiled.binary, api.DEFAULT_BUDGET);
   const taught = TAUGHT_TRAPS[c.id];
   if (taught) {
