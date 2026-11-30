@@ -16,54 +16,6 @@ use rut_vm::interp::{HostRegistry, Limits, Vm};
 
 const INK_HOST_DECL: &str = include_str!("../../../rut/ink_host/src/ink_host.d.rut");
 
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::Session::builder()
-            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
-            .build()
-            .compile(),
-    )
-}
-
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::Session::builder()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .bundle(
-                rut_driver::BundleBuilder::module(spec, src, Mode::Impl)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"]))
-                    .pkg(
-                        rut_native::tree_pkg("calc_host")
-                            .expect("the toolchain tree's rut/calc_host"),
-                    )
-                    .build(),
-            )
-            .build()
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
-    match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
-    }
-}
-
 /// The pkgs as one program — the demand-side reads and the compile all
 /// compose over the same program value.
 fn program_of(pkgs: &[Pkg]) -> rut_driver::Bundle {
@@ -149,38 +101,6 @@ fn run_loop(vm: &mut Vm, cap: usize) {
         "the driving loop stalled: {} task(s) pending",
         vm.pending_tasks()
     );
-}
-
-#[allow(dead_code)] // the diag lane some scenarios re-arm
-fn diags_of(src: &str) -> Vec<String> {
-    let ink_host = Pkg::host_surface("ink_host", INK_HOST_DECL, "ink_host.d.rut", BTreeMap::new())
-        .expect("ink_host")
-        .build();
-    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
-    )
-    .expect("the async pair walks")
-    .pkgs()
-    .to_vec();
-    pkgs.push(ink_host);
-    // the root DECLARES its uses structurally (the async pair + the
-    // lowered ink_host surface)
-    pkgs.push(
-        rut_driver::Pkg::builder("app", src, Mode::Impl)
-            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink_host"]))
-            .build(),
-    );
-    rut_driver::Session::builder()
-        .bundle(program_of(&pkgs))
-        .entrypoint("app")
-        .build()
-        .compile()
-        .unwrap()
-        .graph
-        .diags
-        .iter()
-        .map(|d| d.msg.clone())
-        .collect()
 }
 
 // ---- the weave runs ----
