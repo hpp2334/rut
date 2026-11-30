@@ -13,4 +13,5 @@ pub mod definition;
 pub mod hover;
 pub mod inlay;
 pub mod references;
+pub mod rename;
 pub mod signature_help;

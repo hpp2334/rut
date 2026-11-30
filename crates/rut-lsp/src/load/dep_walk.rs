@@ -19,12 +19,14 @@
 //!   clears the previous root's ledger silently (multi-root
 //!   precedence: root order decides).
 //! - **entries + mod trees index through the ABI's own lanes** — the
-//!   [`Session::index_named_at`] / [`Session::index_mod_at`] bodies the
-//!   `index_mod_at` handler runs, so a walked dep
+//!   [`Session::index_named_at`] / [`Session::index_dep_at`] bodies the
+//!   dep walk runs (the mod-file mount is the `index_mod_at` handler's
+//!   body under the DEP lane), so a walked dep
 //!   resolves in hover/completion/definition exactly like a
-//!   host-indexed one (one store, replace-by-origin, no drift). The
+//!   host-indexed one (one store, replace-by-origin, no drift) while
+//!   its declarations stay READ-ONLY (the rename lane's gate). The
 //!   mod-tree recursion follows the wasm-parsed decls (the
-//!   `index_mod_at` reply), `NAME/mod.rut` (or `NAME/mod.d.rut` in a
+//!   `index_dep_at` reply), `NAME/mod.rut` (or `NAME/mod.d.rut` in a
 //!   host surface) then `NAME.rut` spellings, beside the declaring
 //!   file.
 //! - **url rows mount from the GLOBAL DEP STORE** — the address is
@@ -350,7 +352,7 @@ fn mount_mod_tree(
     // the root re-stamp REPLACES the entries loop's row (same origin) —
     // the fresh read moves into the parse; the reply's `mod` edges
     // open the mount
-    let root_edges = mod_edges(state.index_mod_at(&root_path, module, "", text, tree_mode));
+    let root_edges = mod_edges(state.index_dep_at(&root_path, module, "", text, tree_mode));
     // the children mount BESIDE THE ROOT FILE — inside the package's
     // `src/` shell. The map both closures share: mod path → the
     // directory its edges declare in (the found file's own directory
@@ -438,7 +440,7 @@ fn mount_mod_tree(
                 // parse the mount below runs)
                 let mod_path = path.to_string();
                 let clean = Document::parse(mode, text.clone()).ast().is_clean();
-                let decls = state.index_mod_at(&canon, module, &mod_path, text, mode);
+                let decls = state.index_dep_at(&canon, module, &mod_path, text, mode);
                 if !clean {
                     return (Child::Childless, true);
                 }

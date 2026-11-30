@@ -154,6 +154,21 @@ pub enum Cmd {
         ch: u32,
         tx: Tx,
     },
+    PrepareRename {
+        uri: String,
+        src: String,
+        line: u32,
+        ch: u32,
+        tx: Tx,
+    },
+    Rename {
+        uri: String,
+        src: String,
+        line: u32,
+        ch: u32,
+        new_name: String,
+        tx: Tx,
+    },
     IndexFile {
         uri: String,
         src: String,
@@ -426,6 +441,21 @@ fn dispatch(l: &mut Loop, cmd: Cmd) {
             ch,
             tx,
         } => reply(tx, l.session.signature_help(&uri, &src, line, ch)),
+        Cmd::PrepareRename {
+            uri,
+            src,
+            line,
+            ch,
+            tx,
+        } => reply(tx, l.session.prepare_rename(&uri, &src, line, ch)),
+        Cmd::Rename {
+            uri,
+            src,
+            line,
+            ch,
+            new_name,
+            tx,
+        } => reply(tx, l.session.rename(&uri, &src, line, ch, &new_name)),
         Cmd::IndexFile { uri, src, pkg, tx } => {
             // the wire's String moves into the parse — a fresh read,
             // zero copies end to end. The file rides the workspace

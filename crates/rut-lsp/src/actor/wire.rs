@@ -61,6 +61,25 @@ pub struct Location {
     pub range: Range,
 }
 
+/// `prepare_rename`'s answer — the range the caret's own ident
+/// occupies and the declaration's existing spelling.
+#[derive(Serialize)]
+pub struct RenameTarget {
+    pub range: Range,
+    pub placeholder: String,
+}
+
+/// `rename`'s answer — the edit rows beside the declaration's existing
+/// spelling (`old_name`), or a rejection (`reject`; `edits` is empty
+/// and `old_name` `None`). The host maps `range` into the `newText` it
+/// carries itself — `newText` never rides this wire.
+#[derive(Serialize)]
+pub struct RenameAnswer {
+    pub edits: Vec<Location>,
+    pub old_name: Option<String>,
+    pub reject: Option<String>,
+}
+
 /// where a dep row's bytes live. The tag spells the manifest's own
 /// spelling (`kind: "path" | "url"`); the url row carries the pin the
 /// lock supplied (`null` when unpinned — the honest refusal) and the

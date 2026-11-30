@@ -44,13 +44,42 @@ use std::collections::HashSet;
 
 use crate::feature::definition;
 use crate::resolve::cursor::{self, Cursor};
-use crate::resolve::def::{loc_at, DefLocation, View};
+use crate::resolve::def::{loc_at, Def, DefLocation, View};
 use crate::resolve::walk;
 use crate::world::{FileId, World};
+
+/// one scan's whole raw material — the walk's targets beside ONE ROW
+/// PER CANDIDATE SITE: the site's file, its location, and the walk's
+/// answer there. The scanner has no per-site policy (which answers
+/// join, what refuses): the CONSUMER owns that; the file id lets a
+/// consumer read the site's [`Lane`](crate::world::Lane) without a
+/// uri round-trip.
+pub(crate) struct Scan {
+    pub targets: Vec<Def>,
+    pub sites: Vec<(FileId, DefLocation, Vec<Def>)>,
+}
 
 /// `textDocument/references` — every position whose definition is the
 /// declaration under `pos`. Sorted by uri then position; deduplicated.
 pub fn references(w: &World, file: FileId, pos: u32, include_decl: bool) -> Vec<DefLocation> {
+    let Scan { targets, sites } = scan(w, file, pos, include_decl);
+    let mut out: Vec<DefLocation> = Vec::new();
+    let mut seen: HashSet<(String, u32, u32, u32, u32)> = HashSet::new();
+    for (_, loc, answer) in sites {
+        if answer.iter().any(|d| targets.contains(d)) && seen.insert(loc_key(&loc)) {
+            out.push(loc);
+        }
+    }
+    sort_locations(&mut out);
+    out
+}
+
+/// the one scan both reference consumers read — the query resolves
+/// through the unified walk ([[`cursor`]] → [`walk::resolve`]) and
+/// answers its targets beside every candidate site's own walk answer.
+/// `include_decl` gates the DECLARING ident: a `Decl` site's answer is
+/// the def it declares, never a re-walk.
+pub(crate) fn scan(w: &World, file: FileId, pos: u32, include_decl: bool) -> Scan {
     // 1. the targets — the one walk's answer at the query position,
     //    silenced at the same cursor kinds definition silences (a
     //    twice-bound name counts nothing). Multiple hits = the walk's
@@ -59,11 +88,17 @@ pub fn references(w: &World, file: FileId, pos: u32, include_decl: bool) -> Vec<
     //    silent pick).
     let c = cursor::cursor(w, file, pos);
     if definition::definition_silent(w, file, pos, &c) {
-        return Vec::new();
+        return Scan {
+            targets: Vec::new(),
+            sites: Vec::new(),
+        };
     }
     let targets = walk::resolve(w, file, &c);
     if targets.is_empty() {
-        return Vec::new();
+        return Scan {
+            targets,
+            sites: Vec::new(),
+        };
     }
 
     // 2. the files worth scanning — the asking document first, each
@@ -104,8 +139,7 @@ pub fn references(w: &World, file: FileId, pos: u32, include_decl: bool) -> Vec<
     //    for its idents) — and the matcher compares DEFS, the walk's
     //    typed answers on both sides.
     let names: HashSet<&str> = targets.iter().map(|d| d.name(w)).collect();
-    let mut out: Vec<DefLocation> = Vec::new();
-    let mut seen_locs: HashSet<(String, u32, u32, u32, u32)> = HashSet::new();
+    let mut sites: Vec<(FileId, DefLocation, Vec<Def>)> = Vec::new();
     for id in files {
         let f = w.file(id);
         let ast = f.doc.ast();
@@ -117,16 +151,15 @@ pub fn references(w: &World, file: FileId, pos: u32, include_decl: bool) -> Vec<
             }
             let loc = loc_at(f, sp);
             let site = cursor::cursor(w, id, sp.lo);
-            match site {
+            let answer = match site {
                 // a declaring ident joins only through include_decl —
-                // and only when it declares a TARGET (a same-named
-                // decl of another binding is no reference of this one;
-                // a use-statement leaf is no Decl — importing IS a
-                // reference)
+                // its answer IS the def it declares (a use-statement
+                // leaf is no Decl — importing IS a reference)
                 Cursor::Decl(d) => {
-                    if include_decl && targets.contains(&d) && seen_locs.insert(loc_key(&loc)) {
-                        out.push(loc);
+                    if !include_decl {
+                        continue;
                     }
+                    vec![d]
                 }
                 site => {
                     // the silence, at the same cursor kinds definition
@@ -134,17 +167,18 @@ pub fn references(w: &World, file: FileId, pos: u32, include_decl: bool) -> Vec<
                     if definition::definition_silent(w, id, sp.lo, &site) {
                         continue;
                     }
-                    if walk::resolve(w, id, &site)
-                        .iter()
-                        .any(|d| targets.contains(d))
-                        && seen_locs.insert(loc_key(&loc))
-                    {
-                        out.push(loc);
-                    }
+                    walk::resolve(w, id, &site)
                 }
-            }
+            };
+            sites.push((id, loc, answer));
         }
     }
+    Scan { targets, sites }
+}
+
+/// the reference set's one sort — uri then position, as both
+/// consumers answer
+pub(crate) fn sort_locations(out: &mut [DefLocation]) {
     out.sort_by(|a, b| {
         (
             &a.uri,
@@ -161,10 +195,9 @@ pub fn references(w: &World, file: FileId, pos: u32, include_decl: bool) -> Vec<
                 b.range.end.character,
             ))
     });
-    out
 }
 
-fn loc_key(l: &DefLocation) -> (String, u32, u32, u32, u32) {
+pub(crate) fn loc_key(l: &DefLocation) -> (String, u32, u32, u32, u32) {
     (
         l.uri.clone(),
         l.range.start.line,

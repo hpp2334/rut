@@ -869,6 +869,18 @@ fn is_ident_start(b: u8) -> bool {
 fn is_ident_continue(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b == b'$'
 }
+
+/// is `s` exactly ONE lexer identifier? The character classes are the
+/// lexer's own (`is_ident_start`/`is_ident_continue`) — `$` is an
+/// ordinary identifier character, and an empty string is no ident.
+/// The rename lane's name gate; the parser's reserved table stays its
+/// own question.
+pub fn is_ident(s: &str) -> bool {
+    let Some((&first, rest)) = s.as_bytes().split_first() else {
+        return false;
+    };
+    is_ident_start(first) && rest.iter().all(|&b| is_ident_continue(b))
+}
 fn utf8_len(b: u8) -> usize {
     match b {
         0x00..=0x7F => 1,
