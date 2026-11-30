@@ -489,7 +489,7 @@ fn writer_not_finite() {
     assert_eq!(out, "ERR:NotFinite@7:$.bad");
 }
 
-// ---- the reader's public surface + skip_value ----
+// ---- the reader's public surface + skip ----
 
 #[test]
 fn reader_surface() {
@@ -685,16 +685,14 @@ fn reader_byte_classification_total() {
 
 #[test]
 fn reader_byte_classification_more() {
-    // the array-context classification: the pair survives the byte
-    // (comma, whitespace, and bytes the element grammar merges: digits
-    // and `-`), `]` closes cleanly, everything else is rejected — with
-    // the recorded honesty that a wrong closer and element-missed
-    // content share the rejection bucket (the element decoder's
-    // opinion follows more()'s "other" class on the public surface)
+    // the array-context classification under the comma law: only the
+    // comma itself and bytes the element grammar merges (digits) keep
+    // the pair alive; `]` closes cleanly; whitespace and `-` are now
+    // rejected (a missing comma is Unexpected), as is everything else
     let mut want = String::new();
     for cp in 0..=255u32 {
         want.push(match cp {
-            0x09 | 0x0A | 0x0D | 0x20 | 0x2C | 0x2D | 0x30..=0x39 => ',',
+            0x2C | 0x30..=0x39 => ',',
             0x5D => ']',
             _ => '.',
         });
@@ -738,10 +736,87 @@ fn writer_chunk_flat_stream_and_dangling() {
     let out: String = vm.call("writer_flat_stream", ()).unwrap();
     assert_eq!(out, format!("OK:{flat}"));
 
-    // the unbalanced clamp: a dangling key survives in the chunk
+    // the terminal door: a dangling key is Misuse, not a partial buffer
     let mut vm = vm_at(PKG);
     let out: String = vm.call("writer_finish_dangling", ()).unwrap();
-    assert_eq!(out, "RAW:{\"dangling\":");
+    assert_eq!(out, "ERR:Misuse@12:$.dangling");
+}
+
+// ---- the new-law fixtures: the comma law, empty keys, offset, Misuse,
+// and the map/set family ----
+
+#[test]
+fn comma_law_is_strict() {
+    // a member/element after the first requires a comma
+    let mut vm = vm_at(PKG);
+    let obj: String = vm
+        .call("dec_comma_obj", (r#"{"id":1 "name":"a"}"#.to_string(),))
+        .unwrap();
+    assert!(obj.starts_with("ERR:Unexpected@8:"), "{obj}");
+
+    let mut vm = vm_at(PKG);
+    let arr: String = vm.call("dec_comma_arr", ("[1 2]".to_string(),)).unwrap();
+    assert!(arr.starts_with("ERR:Unexpected@3:"), "{arr}");
+
+    // a trailing comma is still a grammar miss
+    let mut vm = vm_at(PKG);
+    let trailing: String = vm.call("dec_comma_arr", ("[1,]".to_string(),)).unwrap();
+    assert_eq!(trailing, "ERR:Unexpected@3:]:an element or member");
+}
+
+#[test]
+fn empty_key_is_a_key() {
+    let mut vm = vm_at(PKG);
+    let out: String = vm
+        .call("dec_empty_key", (r#"{"":1}"#.to_string(),))
+        .unwrap();
+    assert_eq!(out, "OK:1");
+}
+
+#[test]
+fn reader_offset_skips_whitespace() {
+    let mut vm = vm_at(PKG);
+    let out: String = vm.call("reader_offset", ("  {}".to_string(),)).unwrap();
+    assert_eq!(out, "OK:4");
+}
+
+#[test]
+fn writer_misuse_is_data() {
+    let mut vm = vm_at(PKG);
+    let key: String = vm.call("writer_misuse_key", ()).unwrap();
+    assert_eq!(key, "ERR:Misuse@0:$");
+
+    let mut vm = vm_at(PKG);
+    let end: String = vm.call("writer_misuse_end", ()).unwrap();
+    assert_eq!(end, "ERR:Misuse@1:$.?");
+}
+
+#[test]
+fn map_and_set_families_decode() {
+    for (entry, doc) in [
+        ("dec_map_str", "{}"),
+        ("dec_map_str", r#"{"k":1}"#),
+        ("dec_map_i64", r#"{"1":2}"#),
+        ("dec_map_bool", r#"{"true":2}"#),
+        ("dec_map_u64", r#"{"1":2}"#),
+    ] {
+        let mut vm = vm_at(PKG);
+        let out: String = vm.call(entry, (doc.to_string(),)).unwrap();
+        assert_eq!(out, "OK", "{entry}({doc})");
+    }
+
+    // JMapBytes: `{}` is a legal empty map; any member is rejected
+    let mut vm = vm_at(PKG);
+    let empty_bytes: String = vm.call("dec_map_bytes", ("{}".to_string(),)).unwrap();
+    assert_eq!(empty_bytes, "OK");
+    let mut vm = vm_at(PKG);
+    let member: String = vm
+        .call("dec_map_bytes", (r#"{"k":1}"#.to_string(),))
+        .unwrap();
+    assert_eq!(
+        member,
+        "ERR:WrongType@5:k:a key type JSON can spell (bytes keys have no JSON spelling)"
+    );
 }
 
 #[test]

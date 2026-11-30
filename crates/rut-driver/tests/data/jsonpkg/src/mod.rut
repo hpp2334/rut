@@ -14,6 +14,7 @@ use json::{DecodeErrorKind, DecodeJsonError};
 use json::{EncodeErrorKind, EncodeJsonError};
 use json::{JsonReader, JsonWriter};
 use json::{JsonI64, JsonF64, JsonBool, JsonStr, JsonU64, JsonArr, SOpt};
+use json::{JMapStr, JMapI64, JMapBool, JMapU64, JMapBytes};
 
 // equality chains — the enum name spells the member; the exhaustive
 // `when` covers every member of the used module's enum
@@ -33,6 +34,7 @@ fn ek_name(k: EncodeErrorKind) -> str {
         EncodeErrorKind::Depth -> "Depth",
         EncodeErrorKind::NotFinite -> "NotFinite",
         EncodeErrorKind::KeyUnsupported -> "KeyUnsupported",
+        EncodeErrorKind::Misuse -> "Misuse",
     };
 }
 
@@ -243,32 +245,33 @@ struct DocRow {
 }
 
 impl DocRow {
-    pub fn encode(self, w: JsonWriter) -> ?EncodeJsonError {
+    pub fn encode(self, w: JsonWriter) -> nil {
         w.begin_object();
         w.key("id");
-        w.write_i64(self.id);
+        w.number(f"{self.id}");
         w.key("name");
-        w.write_str(self.name);
+        w.string(self.name);
         w.end_object();
-        return nil;
     }
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         r.begin_object();
         let id: i64 = 0;
         let name = "";
-        while (r.more()) {
-            let k = r.next_key();
-            if (k == "id") {
-                id = r.read_i64();
-            } else if (k == "name") {
-                name = r.read_str();
+        while (true) {
+            let k = r.key();
+            if (r.error() != nil) { return (nil, r.error()); }
+            if (k == nil) { break; }
+            if (k! == "id") {
+                id = r.int();
+            } else if (k! == "name") {
+                name = r.string();
             } else {
-                r.skip_value();
+                r.skip();
             }
-            if (r.failed()) { return (nil, r.error()); }
+            if (r.error() != nil) { return (nil, r.error()); }
         }
         r.end_object();
-        if (r.failed()) { return (nil, r.error()); }
+        if (r.error() != nil) { return (nil, r.error()); }
         return (DocRow { id: id, name: name }, nil);
     }
     pub fn new(id: i64, name: str) -> Self {
@@ -296,11 +299,11 @@ entry fn reader_depth_ok() -> str {
         doc = f"{doc}[";
         k += 1;
     }
-    let r = JsonReader::of(doc);
+    let r = JsonReader::new(doc);
     let k2: i32 = 0;
     while (k2 < 100) {
         r.begin_array();
-        if (r.failed()) { return dec_err(r.error()); }
+        if (r.error() != nil) { return dec_err(r.error()); }
         k2 += 1;
     }
     return "NOERR";
@@ -313,11 +316,11 @@ entry fn reader_depth() -> str {
         doc = f"{doc}[";
         k += 1;
     }
-    let r = JsonReader::of(doc);
+    let r = JsonReader::new(doc);
     let k2: i32 = 0;
     while (k2 < 200) {
         r.begin_array();
-        if (r.failed()) { return dec_err(r.error()); }
+        if (r.error() != nil) { return dec_err(r.error()); }
         k2 += 1;
     }
     return "NOERR";
@@ -341,29 +344,32 @@ entry fn writer_demo() -> str {
     let w = JsonWriter::new();
     w.begin_object();
     w.key("name");
-    w.write_str("rut");
+    w.string("rut");
     w.key("n");
-    w.write_i64(-7);
+    w.number(f"{-7}");
     w.key("ok");
-    w.write_bool(true);
+    w.boolean(true);
     w.key("x");
-    w.write_f64(1.5);
+    w.number(f"{1.5}");
     w.key("rows");
     w.begin_array();
-    w.write_raw("1");
-    w.write_raw("2");
+    w.number("1");
+    w.number("2");
     w.end_array();
     w.end_object();
     let e = w.error();
     if (e != nil) { return enc_err(e); }
-    return f"OK:{w.finish()}";
+    let (s, f) = w.finish();
+    if (f != nil) { return enc_err(f); }
+    return f"OK:{s!}";
 }
 
 entry fn writer_not_finite(v: f64) -> str {
     let w = JsonWriter::new();
     w.begin_object();
     w.key("bad");
-    w.write_f64(v);
+    let j = JsonF64(v);
+    j.encode(w);
     let e = w.error();
     if (e != nil) { return enc_err(e); }
     return "NOERR";
@@ -372,23 +378,25 @@ entry fn writer_not_finite(v: f64) -> str {
 // ---- the reader's public surface ----
 
 entry fn reader_walk(s: str) -> str {
-    let r = JsonReader::of(s);
+    let r = JsonReader::new(s);
     r.begin_object();
     let got_name = "";
     let got_age: i64 = 0;
-    while (r.more()) {
-        let k = r.next_key();
-        if (k == "name") {
-            got_name = r.read_str();
-        } else if (k == "age") {
-            got_age = r.read_i64();
+    while (true) {
+        let k = r.key();
+        if (r.error() != nil) { return dec_err(r.error()); }
+        if (k == nil) { break; }
+        if (k! == "name") {
+            got_name = r.string();
+        } else if (k! == "age") {
+            got_age = r.int();
         } else {
-            r.skip_value();
+            r.skip();
         }
-        if (r.failed()) { return dec_err(r.error()); }
+        if (r.error() != nil) { return dec_err(r.error()); }
     }
     r.end_object();
-    if (r.failed()) { return dec_err(r.error()); }
+    if (r.error() != nil) { return dec_err(r.error()); }
     return f"OK:{got_name}:{got_age}";
 }
 
@@ -436,16 +444,18 @@ entry fn enc_arr_nested() -> str {
     let w = JsonWriter::new();
     w.begin_array();
     w.begin_array();
-    w.write_i64(1);
-    w.write_i64(2);
+    w.number(f"{1}");
+    w.number(f"{2}");
     w.end_array();
     w.begin_array();
-    w.write_i64(3);
+    w.number(f"{3}");
     w.end_array();
     w.end_array();
     let e = w.error();
     if (e != nil) { return enc_err(e); }
-    return f"OK:{w.finish()}";
+    let (s, f) = w.finish();
+    if (f != nil) { return enc_err(f); }
+    return f"OK:{s!}";
 }
 
 // ---- the json-perf batch phase 1: the reader's per-byte classification
@@ -537,7 +547,7 @@ entry fn writer_chunk_shapes() -> str {
     w.begin_array();
     let i: i32 = 0;
     while (i < 400) {
-        w.write_i64(i as i64);
+        w.number(f"{i as i64}");
         i += 1;
     }
     w.end_array();
@@ -546,14 +556,14 @@ entry fn writer_chunk_shapes() -> str {
     w.key("a");
     w.begin_array();
     w.begin_array();
-    w.write_str("x\"y");
-    w.write_raw("null");
+    w.string("x\"y");
+    w.null();
     w.end_array();
     w.begin_object();
     w.end_object();
     w.end_array();
     w.key("s");
-    w.write_str("tab\there\n");
+    w.string("tab\there\n");
     w.end_object();
     w.key("empty");
     w.begin_object();
@@ -561,38 +571,42 @@ entry fn writer_chunk_shapes() -> str {
     w.end_object();
     let e = w.error();
     if (e != nil) { return enc_err(e); }
-    return f"OK:{w.finish()}";
+    let (s, f) = w.finish();
+    if (f != nil) { return enc_err(f); }
+    return f"OK:{s!}";
 }
 
-// a top-level flat stream with no containers at all: the chunk cap is
-// what keeps this shape linear
+// a top-level flat stream with no containers at all
 entry fn writer_flat_stream() -> str {
     let w = JsonWriter::new();
     let i: i32 = 0;
     while (i < 300) {
-        w.write_i64(i as i64);
+        w.number(f"{i as i64}");
         i += 1;
     }
     let e = w.error();
     if (e != nil) { return enc_err(e); }
-    return f"OK:{w.finish()}";
+    let (s, f) = w.finish();
+    if (f != nil) { return enc_err(f); }
+    return f"OK:{s!}";
 }
 
 // NotFinite after a field run: the error offset must count every byte
-// already drained AND the pending chunk at fail time
+// already drained
 entry fn writer_not_finite_after_run(v: f64) -> str {
     let w = JsonWriter::new();
     w.begin_object();
     w.key("a");
-    w.write_i64(1);
+    w.number(f"{1}");
     w.key("bad");
-    w.write_f64(v);
+    let j = JsonF64(v);
+    j.encode(w);
     let e = w.error();
     if (e != nil) { return enc_err(e); }
     return "NOERR";
 }
 
-// Depth with a pending chunk: the key's bytes count in the offset
+// Depth with a pending key: the key's bytes count in the offset
 entry fn writer_depth_key_offset() -> str {
     let w = JsonWriter::new();
     w.begin_object();
@@ -609,11 +623,116 @@ entry fn writer_depth_key_offset() -> str {
     return "NOERR";
 }
 
-// the unbalanced clamp: a dangling key with no value and no end —
-// finish returns the accumulator as-is, chunk included
+// the terminal door: a dangling key is Misuse, not a partial buffer
 entry fn writer_finish_dangling() -> str {
     let w = JsonWriter::new();
     w.begin_object();
     w.key("dangling");
-    return f"RAW:{w.finish()}";
+    let (s, e) = w.finish();
+    if (e != nil) { return enc_err(e); }
+    return f"RAW:{s!}";
+}
+
+// ---- the new-law fixtures -------------------------------------------
+
+// the comma law: an element/member after the first requires a comma
+entry fn dec_comma_obj(s: str) -> str {
+    let (v, e) = decodeJson<DocRow>(s);
+    if (e != nil) { return dec_err(e); }
+    let row: DocRow = v!;
+    return f"OK:{row.id}:{row.name}";
+}
+
+entry fn dec_comma_arr(s: str) -> str {
+    return dec_arr(s);
+}
+
+// an empty key is a legitimate key — distinct from the nil "no more"
+struct EmptyKey {
+    v: i64;
+}
+
+impl EmptyKey {
+    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
+        r.begin_object();
+        let v: i64 = 0;
+        while (true) {
+            let k = r.key();
+            if (k == nil) { break; }
+            if (k! == "") {
+                v = r.int();
+            } else {
+                r.skip();
+            }
+        }
+        r.end_object();
+        if (r.error() != nil) { return (nil, r.error()); }
+        return (EmptyKey { v: v }, nil);
+    }
+}
+
+entry fn dec_empty_key(s: str) -> str {
+    let (v, e) = decodeJson<EmptyKey>(s);
+    if (e != nil) { return dec_err(e); }
+    let ek: EmptyKey = v!;
+    return f"OK:{ek.v}";
+}
+
+// the reader's codepoint offset of the next token
+entry fn reader_offset(s: str) -> str {
+    let r = JsonReader::new(s);
+    r.begin_object();
+    r.end_object();
+    if (r.error() != nil) { return dec_err(r.error()); }
+    return f"OK:{r.offset()}";
+}
+
+// Misuse: a key outside an object, and a close of the wrong kind
+entry fn writer_misuse_key() -> str {
+    let w = JsonWriter::new();
+    w.key("x");
+    let e = w.error();
+    if (e != nil) { return enc_err(e); }
+    return "NOERR";
+}
+
+entry fn writer_misuse_end() -> str {
+    let w = JsonWriter::new();
+    w.begin_object();
+    w.end_array();
+    let e = w.error();
+    if (e != nil) { return enc_err(e); }
+    return "NOERR";
+}
+
+// ---- the map/set family (decode-only) -------------------------------
+
+entry fn dec_map_str(s: str) -> str {
+    let (v, e) = decodeJson<JMapStr<JsonI64>>(s);
+    if (e != nil) { return dec_err(e); }
+    return "OK";
+}
+
+entry fn dec_map_i64(s: str) -> str {
+    let (v, e) = decodeJson<JMapI64<JsonI64>>(s);
+    if (e != nil) { return dec_err(e); }
+    return "OK";
+}
+
+entry fn dec_map_bool(s: str) -> str {
+    let (v, e) = decodeJson<JMapBool<JsonI64>>(s);
+    if (e != nil) { return dec_err(e); }
+    return "OK";
+}
+
+entry fn dec_map_u64(s: str) -> str {
+    let (v, e) = decodeJson<JMapU64<JsonI64>>(s);
+    if (e != nil) { return dec_err(e); }
+    return "OK";
+}
+
+entry fn dec_map_bytes(s: str) -> str {
+    let (v, e) = decodeJson<JMapBytes<JsonI64>>(s);
+    if (e != nil) { return dec_err(e); }
+    return "OK";
 }

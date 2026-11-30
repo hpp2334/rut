@@ -120,8 +120,8 @@ class Point {
 
 impl Point {
     pub fn encode(self, w: JsonWriter) -> nil {
-        w.key("x"); w.write_i64(self.x);
-        w.key("y"); w.write_i64(self.y);
+        w.key("x"); w.number(f"{self.x}");
+        w.key("y"); w.number(f"{self.y}");
     }
 }
 ```

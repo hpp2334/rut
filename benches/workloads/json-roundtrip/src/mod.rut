@@ -141,14 +141,13 @@ struct DocRow {
 }
 
 impl DocMeta {
-    pub fn encode(self, w: JsonWriter) -> ?EncodeJsonError {
+    pub fn encode(self, w: JsonWriter) -> nil {
         w.begin_object();
         w.key("rev");
-        w.write_i64(self.rev);
+        w.number(f"{self.rev}");
         w.key("kind");
-        w.write_str(self.kind);
+        w.string(self.kind);
         w.end_object();
-        return nil;
     }
 }
 
@@ -160,40 +159,42 @@ impl DocMeta {
 // (`self.meta.encode(w)` — the interface satisfaction is structural).
 
 impl DocRow {
-    pub fn encode(self, w: JsonWriter) -> ?EncodeJsonError {
+    pub fn encode(self, w: JsonWriter) -> nil {
         w.begin_object();
         w.key("id");
-        w.write_i64(self.id);
+        w.number(f"{self.id}");
         w.key("name");
-        w.write_str(self.name);
+        w.string(self.name);
         w.key("active");
-        w.write_bool(self.active);
+        w.boolean(self.active);
         w.key("score");
-        w.write_f64(self.score);
+        w.number(f"{self.score}");
         w.key("vals");
+        w.begin_array();
         for (let v of self.vals) {
-            w.write_i64(v!);
+            w.number(f"{v!}");
         }
+        w.end_array();
         w.key("tags");
+        w.begin_array();
         for (let tag of self.tags) {
-            w.write_str(tag!);
+            w.string(tag!);
         }
+        w.end_array();
         w.key("note");
         // the optional, spelled explicitly (the tree's law: deref then
         // delegate — nil writes null, else the inner value's writer;
         // a method call ON a ?T receiver nil-derefs at runtime, so the
         // nil test is spelled out here)
         if (self.note == nil) {
-            w.write_raw("null");
+            w.null();
         } else {
             let nv: i64 = self.note!;
-            w.write_i64(nv);
+            w.number(f"{nv}");
         }
         w.key("meta");
-        let e = self.meta.encode(w);
-        if (e != nil) { return e; }
+        self.meta.encode(w);
         w.end_object();
-        return nil;
     }
 }
 
@@ -212,65 +213,48 @@ impl DocRow {
         let tags: ?Vec<str> = nil;
         let note: ?i64 = nil;
         let meta: ?DocMeta = nil;
-        while (r.more()) {
-            let k = r.next_key();
-            if (r.failed()) { return (nil, r.error()); }
-            when (k) {
+        while (true) {
+            let k = r.key();
+            if (k == nil) { break; }
+            when (k!) {
                 "id" -> {
-                    let v = r.read_i64();
-                    if (r.failed()) { return (nil, r.error()); }
-                    id = v;
+                    id = r.int();
                 },
                 "name" -> {
-                    let v = r.read_str();
-                    if (r.failed()) { return (nil, r.error()); }
-                    name = v;
+                    name = r.string();
                 },
                 "active" -> {
-                    let v = r.read_bool();
-                    if (r.failed()) { return (nil, r.error()); }
-                    active = v;
+                    active = r.boolean();
                     have_active = true;
                 },
                 "score" -> {
-                    let v = r.read_f64();
-                    if (r.failed()) { return (nil, r.error()); }
-                    score = v;
+                    score = r.float();
                 },
                 "vals" -> {
                     let v = Vec<i64>::new();
                     r.begin_array();
                     while (r.more()) {
-                        let x = r.read_i64();
-                        if (r.failed()) { return (nil, r.error()); }
-                        v.push(x);
+                        v.push(r.int());
                     }
                     r.end_array();
-                    if (r.failed()) { return (nil, r.error()); }
                     vals = v;
                 },
                 "tags" -> {
                     let v = Vec<str>::new();
                     r.begin_array();
                     while (r.more()) {
-                        let x = r.read_str();
-                        if (r.failed()) { return (nil, r.error()); }
-                        v.push(x);
+                        v.push(r.string());
                     }
                     r.end_array();
-                    if (r.failed()) { return (nil, r.error()); }
                     tags = v;
                 },
                 "note" -> {
-                    // the ?T row, spelled directly on the reader (survey
-                    // §2.6: null -> nil, else T)
-                    if (r.try_null()) {
+                    // the ?T row, spelled directly on the reader:
+                    // null -> nil, else T
+                    if (r.null()) {
                         note = nil;
                     } else {
-                        if (r.failed()) { return (nil, r.error()); }
-                        let v = r.read_i64();
-                        if (r.failed()) { return (nil, r.error()); }
-                        note = v;
+                        note = r.int();
                     }
                 },
                 "meta" -> {
@@ -283,44 +267,38 @@ impl DocRow {
                     r.begin_object();
                     let rev: ?i64 = nil;
                     let kind: ?str = nil;
-                    while (r.more()) {
-                        let mk = r.next_key();
-                        if (r.failed()) { return (nil, r.error()); }
-                        when (mk) {
+                    while (true) {
+                        let mk = r.key();
+                        if (mk == nil) { break; }
+                        when (mk!) {
                             "rev" -> {
-                                let v = r.read_i64();
-                                if (r.failed()) { return (nil, r.error()); }
-                                rev = v;
+                                rev = r.int();
                             },
                             "kind" -> {
-                                let v = r.read_str();
-                                if (r.failed()) { return (nil, r.error()); }
-                                kind = v;
+                                kind = r.string();
                             },
-                            else -> { r.skip_value(); },
+                            else -> { r.skip(); },
                         }
-                        if (r.failed()) { return (nil, r.error()); }
                     }
                     r.end_object();
-                    if (r.failed()) { return (nil, r.error()); }
+                    if (r.error() != nil) { return (nil, r.error()); }
                     if (rev == nil || kind == nil) {
                         let kd: DecodeErrorKind = DecodeErrorKind::WrongType;
-                        return (nil, DecodeJsonError { kind: kd, at: r.err_at() as i64, got: "", expected: "rev and kind" });
+                        return (nil, DecodeJsonError { kind: kd, at: r.offset(), got: "", expected: "rev and kind" });
                     }
                     let ri: i64 = rev!;
                     let ki: str = kind!;
                     meta = DocMeta { rev: ri, kind: ki };
                 },
-                else -> { r.skip_value(); },
+                else -> { r.skip(); },
             }
-            if (r.failed()) { return (nil, r.error()); }
         }
         r.end_object();
-        if (r.failed()) { return (nil, r.error()); }
+        if (r.error() != nil) { return (nil, r.error()); }
         if (id == nil || have_active == false || name == nil || score == nil
             || vals == nil || tags == nil || meta == nil) {
             let kd: DecodeErrorKind = DecodeErrorKind::WrongType;
-            return (nil, DecodeJsonError { kind: kd, at: r.err_at() as i64, got: "", expected: "every key of the row" });
+            return (nil, DecodeJsonError { kind: kd, at: r.offset(), got: "", expected: "every key of the row" });
         }
         let idi: i64 = id!;
         let ni: str = name!;

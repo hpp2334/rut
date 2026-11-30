@@ -338,21 +338,29 @@ fn encodeJson<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError);
 fn decodeJson<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError);
 fn decodeJsonBytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonError);
 
-pub interface JsonSerialize   { fn encode(self, w: JsonWriter) -> ?EncodeJsonError; }
+pub interface JsonSerialize   { fn encode(self, w: JsonWriter) -> nil; }
 pub interface JsonDeserialize { fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError); }
 ```
 
+The cursor law: a cursor speaks JSON grammar, width lives in the schema
+(the wrappers), and the entry owns the one terminal door. The reader and
+writer share one name per production (`begin_object`, `begin_array`,
+`key`, `string`, `number`/`int`/`float`, `boolean`, `null`, `end_object`,
+`end_array`, `finish`, `error`); the advance owns the comma, and a
+member/element after the first requires one.
+
 - **The pair law**: `(?T, ?E)` with exactly one nil — success = `(value,
-  nil)`, failure = `(nil, err)`. Encode returns `?EncodeJsonError`
-  because a cyclic structure is expected, recoverable data, not a trap.
+  nil)`, failure = `(nil, err)`. Encode reports through the sink:
+  `fn encode(self, w: JsonWriter) -> nil`, and an impl that must fail
+  calls `w.fail(kind)`; the entry's `finish()` owns the terminal pair.
 - **Direct decode**: no intermediate document; a type's `decode` reads its
   expectations straight off the cursor. A `Vec<Row>` decode mints exactly
   the program's values, once.
 - **Satisfaction is structural**: your type satisfies
   `JsonSerialize`/`JsonDeserialize` by spelling the members on its own
   inherent impl — `impl Row { pub fn encode(self, w: JsonWriter)
-  -> ?EncodeJsonError { .. } }`. json owns the interfaces; user types
-  satisfy them without asking.
+  -> nil { .. } }`. json owns the interfaces; user types satisfy them
+  without asking.
 - **The wrapper law**: primitives and bare containers never satisfy —
   no inherent members to have. The wrapper families are the spelled,
   per-call manufacture: `encodeJson(JsonI64(64))`, never
@@ -365,20 +373,22 @@ pub interface JsonDeserialize { fn decode(r: JsonReader) -> (?Self, ?DecodeJsonE
   | `SOpt<T requires JsonSerialize \| JsonDeserialize>` | `?T` | both; `nil` → `null`, `null` → `nil`; `get()` unwraps (admission needs ANY union member — `SOpt<JsonU64>` admits through `JsonDeserialize` — while the `encode` member is the one a decode-only `T` cannot satisfy: `` `JsonU64` has no method `encode` ``) |
   | `JsonArr<T requires JsonSerialize \| JsonDeserialize>` | `[T]` | both; `to_arr()` unwraps |
   | `JsonVec<T requires JsonSerialize \| JsonDeserialize>` | `Vec<T>` | both (over pouch's `Vec<T>`); `to_vec()` unwraps |
-  | `JMapStr<V>` / `JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>` | `HashMap<K, V>` per key shape | decode-only (over nmapset's `HashMap`); `to_map()` unwraps — `JMapBytes` answers the bytes-keys disclosure |
+  | `JMapStr<V>` / `JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>` | `HashMap<K, V>` per key shape | decode-only (over nmapset's `HashMap`); `to_map()` unwraps — `JMapBytes` answers the bytes-keys disclosure, and `{}` is a legal empty map |
   | `JSet<T requires JsonDeserialize>` | `HashSet<T>` | decode-only (over nmapset's `HashSet`); `to_set()` unwraps |
 
 - **Numbers**: `i64` accepts integer lexemes only (overflow/decimal
   lexeme = `WrongType`, never a silent wrap); `f64` parses IEEE-exact in
   the common range, ±1 ulp beyond (disclosed); encode renders the
-  shortest round-trip decimal.
+  shortest round-trip decimal through `w.number(f"{v}")`.
 - **Depth**: capped at 128 both directions, recoverable
   (`DecodeErrorKind::Depth` / `EncodeErrorKind::Depth`).
 - **Errors**: payloadless kind enums + fixed-field structs —
   `DecodeErrorKind { Unexpected, Truncated, InvalidUtf8, WrongType,
   Depth, Trailing }`, `EncodeErrorKind { Depth, NotFinite,
-  KeyUnsupported }`; decode details carry `at`/`got`/`expected`, encode
-  details carry `at` and the lazily built `$.rows[3].name` path.
+  KeyUnsupported, Misuse }`; decode details carry `at`/`got`/`expected`,
+  encode details carry `at` and the lazily built `$.rows[3].name` path.
+  `Misuse` is data, not a clamp: an unbalanced stack, a close of the
+  wrong kind, a key outside an object, or a dangling key.
 - `decodeJsonBytes` is strict UTF-8 (`InvalidUtf8`), never lossy.
 - **Ownership**: json owns everything — the interfaces AND the
   container wrapper families (json's own source); `pouch` and

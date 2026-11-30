@@ -391,11 +391,15 @@ impl.
 Decode is direct and schema-driven: your type's `decode` member reads
 exactly the fields it expects, no intermediate tree. Your types opt in
 with two small members (satisfaction is structural — nothing to
-declare); the wrapper families (`JsonVec<T>` for `Vec<T>`, the
-map/set family) mount automatically when those packages are in your
-program. Error values are a kind enum plus a
-struct with `.at`/`.got`/`.expected` — see
-[errors and optionality](errors.md).
+declare): `pub fn encode(self, w: JsonWriter) -> nil` (an impl that must
+fail calls `w.fail(kind)`) and `pub fn decode(r: JsonReader) ->
+(?Self, ?DecodeJsonError)`. The cursor speaks JSON grammar — `key`,
+`string`, `int`/`float`, `boolean`, `null`, `begin_*`/`end_*`, `skip`,
+and the terminal `finish()` — while width lives in the wrapper schema
+(`JsonVec<T>` for `Vec<T>`, the map/set family); those wrappers mount
+automatically when their packages are in your program. Error values are
+a kind enum plus a struct with `.at`/`.got`/`.expected` (decode) or
+`.at`/`.path` (encode) — see [errors and optionality](errors.md).
 
 ## `ink` — logging
 

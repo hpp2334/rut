@@ -136,8 +136,8 @@ no pair placement rule, no orphan rule (the
 [interfaces reference](../docs/src/reference/interfaces.md), the
 compiler's law). 02-digest's `Json` is the cross-pkg case: json owns
 the `JsonSerialize` interface, `Json` is that file's, and `Json`
-qualifies by spelling `pub fn encode(self, w: JsonWriter) ->
-?EncodeJsonError` on its own inherent impl.
+qualifies by spelling `pub fn encode(self, w: JsonWriter) -> nil`
+on its own inherent impl.
 
 - **Primitives and bare containers never satisfy** — the primitives,
   `[T]`, `?T`, `opaque`, and another pkg's container class carry no
@@ -169,7 +169,7 @@ fn encodeJson<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError);
 fn decodeJson<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError);
 fn decodeJsonBytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonError);
 
-interface JsonSerialize   { fn encode(self, w: JsonWriter) -> ?EncodeJsonError; }
+interface JsonSerialize   { fn encode(self, w: JsonWriter) -> nil; }
 interface JsonDeserialize { fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError); }
 ```
 
@@ -179,11 +179,20 @@ families (`JsonI64(i64)` with encode + decode + `get()`, decode-only
 `JsonU64`, optional `SOpt<T>`, array `JsonArr<T>`, and json's own
 `JsonVec<T>` with `to_vec()`).
 
+The cursor law: a cursor speaks JSON grammar, width lives in the schema
+(the wrappers), and the entry owns the one terminal door. Both sides
+share one name per production (`begin_object`, `begin_array`, `key`,
+`string`, `number`/`int`/`float`, `boolean`, `null`, `end_object`,
+`end_array`, `finish`, `error`); the advance owns the comma, and a
+member/element after the first requires one.
+
 The locked rulings, user-visible as spells:
 
 - **`(?T, ?E)` with EXACTLY-ONE-NIL**: success is `(value, nil)`,
   failure is `(nil, err)` — never a non-nullable `E`, never both
-  halves filled. Your destructure reads the wire: `let (s, e) =
+  halves filled. Encode reports through the sink (`fn encode(self,
+  w: JsonWriter) -> nil`; an impl that must fail calls `w.fail(kind)`),
+  and the entry's `finish()` owns the terminal pair: `let (s, e) =
   encodeJson(v);` then check `e == nil`.
 - **`Self`, not a `<T>` param, on `JsonDeserialize`** — you cannot
   decode an A-reader into B; the decode member's `Self` IS the type.
@@ -200,6 +209,9 @@ The locked rulings, user-visible as spells:
   `DecodeJsonError { kind, at, got, expected }` and
   `EncodeJsonError { kind, at, path }` — `path` is the lazily-built
   `$.rows[3].name` spelling, assembled only on failure.
+  `EncodeErrorKind::Misuse` is data, not a clamp: an unbalanced stack,
+  a close of the wrong kind, a key outside an object, or a dangling
+  key.
 
 The fusion interplay: the happy path mints `(str, nil)` shaped
 pairs — and in `return encodeJson(v);` the pair never exists: the

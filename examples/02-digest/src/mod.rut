@@ -1359,13 +1359,13 @@ fn unwrap_box(r: (opaque, str)) -> opaque {
 /// the writer's recoverable `Depth` err instead of exhausting the call
 /// stack.
 impl Json {
-    pub fn encode(self, w: JsonWriter) -> ?EncodeJsonError {
+    pub fn encode(self, w: JsonWriter) -> nil {
         when (self.tag) {
-            JTag::Null -> { w.write_raw("null"); },
-            JTag::False -> { w.write_raw("false"); },
-            JTag::True -> { w.write_raw("true"); },
-            JTag::Num -> { w.write_raw(self.num); },
-            JTag::Str -> { w.write_str(self.str); },
+            JTag::Null -> { w.null(); },
+            JTag::False -> { w.boolean(false); },
+            JTag::True -> { w.boolean(true); },
+            JTag::Num -> { w.number(self.num); },
+            JTag::Str -> { w.string(self.str); },
             JTag::Arr -> {
                 w.begin_array();
                 for (let i = 0; i < self.arr.len(); i += 1) {
@@ -1374,10 +1374,7 @@ impl Json {
                     // call ON the ?Json form is "CallM to a non-method"
                     // in the verifier — coerce first, then dispatch)
                     let ae: Json = opaque::downcast<Json>(self.arr[i]!)!;
-                    let e = ae.encode(w);
-                    if (e != nil) {
-                        return e;
-                    }
+                    ae.encode(w);
                 }
                 w.end_array();
             },
@@ -1386,15 +1383,11 @@ impl Json {
                 for (let i = 0; i < self.keys.len(); i += 1) {
                     w.key(self.keys[i]!);
                     let ve: Json = opaque::downcast<Json>(self.vals[i]!)!;
-                    let e = ve.encode(w);
-                    if (e != nil) {
-                        return e;
-                    }
+                    ve.encode(w);
                 }
                 w.end_object();
             },
         }
-        return nil;
     }
 }
 
@@ -1436,7 +1429,8 @@ entry fn json_enc(o: opaque) -> str {
     // `j.encode(w)` binds Json's own inherent member). Same semantics
     // as the `encodeJson` wrapper it replaces.
     let w = JsonWriter::new();
-    let e = j!.encode(w);
+    j!.encode(w);
+    let (out, e) = w.finish();
     if (e != nil) {
         // unreachable for any tree this file builds (the private
         // decoder caps depth at 64; the writer's cap is 128) — and the
@@ -1444,8 +1438,7 @@ entry fn json_enc(o: opaque) -> str {
         // Depth/NotFinite anyway
         return "";
     }
-    let out: str = w.finish();
-    return out;
+    return out!;
 }
 
 entry fn json_roundtrip(s: str) -> (str, str) {
@@ -1457,13 +1450,13 @@ entry fn json_roundtrip(s: str) -> (str, str) {
     // the member+writer route — see json_enc's note (the CDN-bundle
     // law); same semantics as the `encodeJson` wrapper it replaces
     let w = JsonWriter::new();
-    let e = vv!.encode(w);
+    vv!.encode(w);
+    let (text, e) = w.finish();
     if (e != nil) {
         let err: EncodeJsonError = e!;
         return ("", f"json: encode failed at {err.at}");
     }
-    let text: str = w.finish();
-    return (text, "");
+    return (text!, "");
 }
 
 /// A hand-built document for the embedder demo.
