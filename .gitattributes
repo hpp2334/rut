@@ -2,3 +2,11 @@
 # tag — the artifact IS the delivery (unlike docs/wasm/, build output).
 # Never pollute diffs with the bytes; pack-std --check gates freshness.
 *.rutbundle -diff
+
+# npm regenerates the lockfile on every install; keep git's eol
+# machinery off it (no clean/smudge conversion ever applies to the
+# bytes, on any platform). Verified this session: the observed 4,561-line
+# churn is INDENT (npm mirrors package.json's 4-space style into the
+# lock; the committed blob is 2-space) — ending it takes a one-time
+# renormalization of the blob to npm's output, not an attribute.
+integrations/vscode-extension/package-lock.json -text
