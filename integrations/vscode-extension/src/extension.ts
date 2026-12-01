@@ -8,7 +8,7 @@
 // at `npm run build:wasm`.
 //
 // Layout: `constants` (the budgets) → `util` (byte reads, the hint
-// gate) → `mapping` (LSP JSON → vscode values), `providers` (the ten
+// gate) → `mapping` (LSP JSON → vscode values), `providers` (the eleven
 // language features), `workspace` (the fs scan), `env` (the read-only
 // host environment the crate's dep walk reads through, clock included)
 // — this file is the lifecycle that wires them: one long-lived
@@ -31,6 +31,7 @@ import {
     registerHover,
     registerInlayHints,
     registerReferences,
+    registerRename,
     registerSemanticTokens,
     registerSignatureHelp,
     registerTypeDefinition,
@@ -119,6 +120,7 @@ async function registerAll(context: vscode.ExtensionContext, rut: RutLsp): Promi
         registerDefinition(rut),
         registerTypeDefinition(rut),
         registerReferences(rut),
+        registerRename(rut),
         registerInlayHints(rut),
         registerSignatureHelp(rut),
         registerCodeActions(rut),

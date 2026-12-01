@@ -202,11 +202,36 @@ impl Session {
         src: String,
         mode: crate::doc::Mode,
     ) -> Vec<wire::ModDecl> {
-        self.drop_shifted_inlays(uri);
         let mut stamp = crate::world::Stamp::workspace(uri, Some(pkg), Some(mod_path));
         // the lane's word: a mount stamps the mode it parsed with; the
         // filename convention answers only where no mount owns the file
         stamp.mode = mode;
+        self.mount_mod_file(stamp, src)
+    }
+
+    /// [`Session::index_mod_at`]'s DEP twin — the dep walk's mount
+    /// door. The lane is the walk's own word ([`Stamp::dep`]): a walked
+    /// dependency is READ-ONLY, and the rename lane refuses its
+    /// declarations. The body is the same mount; only the stamp's lane
+    /// differs.
+    pub(crate) fn index_dep_at(
+        &mut self,
+        uri: &str,
+        pkg: &str,
+        mod_path: &str,
+        src: String,
+        mode: crate::doc::Mode,
+    ) -> Vec<wire::ModDecl> {
+        let mut stamp = crate::world::Stamp::dep(pkg, uri, Some(mod_path));
+        stamp.mode = mode;
+        self.mount_mod_file(stamp, src)
+    }
+
+    /// the one mod-file mount body behind the workspace scan door and
+    /// the dep walk's door (a stamp in, the parsed file's `mod` edges
+    /// out — the walk's next hop).
+    fn mount_mod_file(&mut self, stamp: crate::world::Stamp, src: String) -> Vec<wire::ModDecl> {
+        self.drop_shifted_inlays(&stamp.origin.clone());
         let file = File::from_src(stamp, src);
         let decls: Vec<wire::ModDecl> = file
             .mods()
@@ -409,6 +434,76 @@ impl Session {
         )))
     }
 
+    /// prepare rename at an LSP position over the document's CURRENT
+    /// text — the doc-sync entry (the analyze lane debounces; F2 fires
+    /// on the keystroke). The prepared range maps over the QUERY
+    /// document's own text; a caret that names no single declaration
+    /// answers `null`. Legality is [`Session::rename`]'s question: VS
+    /// Code's `prepareRename` has no reject channel.
+    pub(crate) fn prepare_rename(
+        &mut self,
+        uri: &str,
+        src: &str,
+        line: u32,
+        ch: u32,
+    ) -> serde_json::Value {
+        self.sync(uri, src);
+        let Some(f) = self.open_file(uri) else {
+            return serde_json::Value::Null;
+        };
+        let pos = self.world.file(f).doc.byte(line, ch);
+        let Some((span, placeholder)) = crate::feature::rename::prepare(&self.world, f, pos) else {
+            return serde_json::Value::Null;
+        };
+        let (l1, c1) = self.world.file(f).doc.position(span.lo);
+        let (l2, c2) = self.world.file(f).doc.position(span.hi);
+        let out = wire::RenameTarget {
+            range: ls_types::Range {
+                start: ls_types::Position {
+                    line: l1,
+                    character: c1,
+                },
+                end: ls_types::Position {
+                    line: l2,
+                    character: c2,
+                },
+            },
+            placeholder,
+        };
+        serde_json::to_value(out).unwrap_or_default()
+    }
+
+    /// rename at an LSP position over the document's CURRENT text —
+    /// the doc-sync entry beside [`Session::prepare_rename`]. The edit
+    /// rows are the walk's own set (`feature::rename::edits`); a
+    /// refusal answers empty edits beside the reason. The prelude
+    /// vouch is NOT applied: a prelude target refuses outright.
+    pub(crate) fn rename(
+        &mut self,
+        uri: &str,
+        src: &str,
+        line: u32,
+        ch: u32,
+        new_name: &str,
+    ) -> serde_json::Value {
+        self.sync(uri, src);
+        let Some(f) = self.open_file(uri) else {
+            return rename_rejection("rut: document is not open");
+        };
+        let pos = self.world.file(f).doc.byte(line, ch);
+        match crate::feature::rename::edits(&self.world, f, pos, new_name) {
+            Ok((old_name, rows)) => {
+                let answer = wire::RenameAnswer {
+                    edits: crate::locations(&rows),
+                    old_name: Some(old_name),
+                    reject: None,
+                };
+                serde_json::to_value(answer).unwrap_or_default()
+            }
+            Err(reason) => rename_rejection(reason),
+        }
+    }
+
     /// the prelude mirror's vouch over a locate answer (definition /
     /// typeDefinition / references): a row that targets the store
     /// mirror ([`crate::load::prelude::CORE_PATH`]) survives only when
@@ -552,4 +647,14 @@ impl Session {
     pub(crate) fn set_env(&mut self, io: Rc<dyn env::Io>) {
         self.env = Some(io);
     }
+}
+
+/// a rename refusal's envelope — empty rows, no spelling, the reason
+fn rename_rejection(reason: impl Into<String>) -> serde_json::Value {
+    let answer = wire::RenameAnswer {
+        edits: Vec::new(),
+        old_name: None,
+        reject: Some(reason.into()),
+    };
+    serde_json::to_value(answer).unwrap_or_default()
 }

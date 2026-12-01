@@ -7,7 +7,9 @@
 
 use std::collections::HashSet;
 
-use rut_ast::{AnyHandle, Binding, ExprRef, IdentId, Lit, MethodDeclNode, UseNode, Vis};
+use rut_ast::{
+    AnyHandle, Binding, ExprRef, IdentId, Lit, MethodDeclNode, StructLitNode, UseNode, Vis,
+};
 
 use crate::doc::Span;
 use crate::resolve::cursor::Recv;
@@ -90,6 +92,20 @@ fn member_derived<'a>(
     let Some(ty) = ty else {
         return MemberHit::UnknownReceiver;
     };
+    resolve_on_ty(w, file, pos, ty, member_text)
+}
+
+/// the member law's post-receiver half — given the receiver's type,
+/// where its member declares. The spelling/resolve half lives in
+/// [`member_derived`]; the struct-literal label lane reaches this
+/// same body through [`field_init`] (one member law, two entries).
+fn resolve_on_ty<'a>(
+    w: &'a World,
+    file: FileId,
+    _pos: u32,
+    ty: Ty,
+    member_text: &str,
+) -> MemberHit<'a> {
     let ty_name = qualified_ty_name(w, file, &ty).unwrap_or_else(|| ty.head());
     // an interface receiver: the declared signatures ARE the members —
     // satisfaction is structural (a type qualifies by having the
@@ -183,6 +199,28 @@ fn member_derived<'a>(
     } else {
         MemberHit::None
     }
+}
+
+/// the struct-literal label lane — a `Point { x: 1 }` label `x` is
+/// the type's field, resolved through the SAME member law: the
+/// literal types itself (its written type), then [`resolve_on_ty`]
+/// answers. One member law, two entry shapes (the receiver path is
+/// the other).
+pub(crate) fn field_init<'a>(
+    w: &'a World,
+    file: FileId,
+    pos: u32,
+    lit: AnyHandle,
+    name: IdentId,
+) -> MemberHit<'a> {
+    let ast = w.file(file).doc.ast();
+    let Some(h) = lit.downcast::<StructLitNode>() else {
+        return MemberHit::UnknownReceiver;
+    };
+    let Some(ty) = expr_ty(w, file, ExprRef::Struct(h)) else {
+        return MemberHit::UnknownReceiver;
+    };
+    resolve_on_ty(w, file, pos, ty, ast.name(name))
 }
 
 /// the resolved target's half of the member-vis gate — the same

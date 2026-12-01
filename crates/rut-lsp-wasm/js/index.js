@@ -133,6 +133,28 @@ export class RutLsp {
   }
 
   /**
+   * prepare rename at an LSP position over the document's CURRENT text —
+   * the source always rides the call (the doc-sync law): F2 fires on the
+   * keystroke while an analyze debounce may be pending. `null` when the
+   * caret names no single declaration; legality is `rename`'s rejection
+   * (VS Code's `prepareRename` has no reject channel).
+   */
+  async prepareRename(uri, line, character, src) {
+    return JSON.parse(await this.lsp.prepare_rename(uri, line, character, src));
+  }
+
+  /**
+   * rename at an LSP position over the document's CURRENT text — the
+   * walk's own edit rows beside the declaration's existing spelling, or
+   * a one-line refusal. `newText` never rides this wire: it is the
+   * host's own new name, uniform across every edit, and the host owns
+   * the write.
+   */
+  async rename(uri, line, character, newName, src) {
+    return JSON.parse(await this.lsp.rename(uri, line, character, newName, src));
+  }
+
+  /**
    * quick fixes at an LSP position — the use lines that bind the
    * unresolved name under the caret, [] when nothing to offer. The
    * lightbulb is an idle query: the stored doc is the truth (no src —

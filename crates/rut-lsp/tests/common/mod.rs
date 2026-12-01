@@ -660,6 +660,69 @@ impl S {
         .clone()
     }
 
+    /// prepare rename at `off` past the needle's start
+    pub fn prepare_in(
+        &mut self,
+        uri: &str,
+        src: &str,
+        needle: &str,
+        occ: usize,
+        off: u32,
+    ) -> Value {
+        let (l, c) = pos_of(src, needle, occ);
+        self.prepare_pos(uri, src, (l, c + off))
+    }
+
+    /// prepare rename at a raw position over `src`
+    pub fn prepare_pos(&mut self, uri: &str, src: &str, pos: (u32, u32)) -> Value {
+        take(
+            self.pool.run_until(self.lsp.prepare_rename(
+                spelled(uri),
+                pos.0,
+                pos.1,
+                src.to_string(),
+            )),
+        )
+    }
+
+    /// rename at the `occ`-th needle (the CURRENT text rides — the
+    /// doc-sync door)
+    pub fn rename_at(
+        &mut self,
+        uri: &str,
+        src: &str,
+        needle: &str,
+        occ: usize,
+        new_name: &str,
+    ) -> Value {
+        self.rename_in(uri, src, needle, occ, 0, new_name)
+    }
+
+    /// rename at `off` past the needle's start
+    pub fn rename_in(
+        &mut self,
+        uri: &str,
+        src: &str,
+        needle: &str,
+        occ: usize,
+        off: u32,
+        new_name: &str,
+    ) -> Value {
+        let (l, c) = pos_of(src, needle, occ);
+        self.rename_pos(uri, src, (l, c + off), new_name)
+    }
+
+    /// rename at a raw position over `src`
+    pub fn rename_pos(&mut self, uri: &str, src: &str, pos: (u32, u32), new_name: &str) -> Value {
+        take(self.pool.run_until(self.lsp.rename(
+            spelled(uri),
+            pos.0,
+            pos.1,
+            new_name.to_string(),
+            src.to_string(),
+        )))
+    }
+
     /// signature help at `off` past the needle's start (mid-arg)
     pub fn sig_in(&mut self, uri: &str, src: &str, needle: &str, occ: usize, off: u32) -> Value {
         self.analyze(uri, src);

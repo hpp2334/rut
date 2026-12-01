@@ -778,6 +778,9 @@ fn render_name(w: &World, file: FileId, pos: u32, id: IdentId, defs: &[Def]) -> 
         match def.view(w) {
             Some(View::Let(l)) => return Some(render_let(w, &l)),
             Some(View::Fn(f)) => return Some(render_fn_hits(&f)),
+            // a struct-literal label resolves to a field — render it
+            // exactly as the access site's member lane does
+            Some(View::Member(_)) => return render_def(w, def),
             _ => {}
         }
     }

@@ -59,8 +59,8 @@
 //!
 //! THE SURFACE LAW — the ABI is exactly three lanes: the provider
 //! queries (`analyze`, `hover`, `code-action`, `complete`/
-//! `signature-help` with src, definition/inlay/references, `legend`,
-//! `forget`);
+//! `signature-help` with src, definition/inlay/references,
+//! prepare-rename/rename with src, `legend`, `forget`);
 //! the workspace-scan push (`index_file`/`index_mod_at`/`parse_manifest`
 //! — the host's `findFiles` respects editor ignore semantics the env
 //! cannot); and the dep pull (`set_env` + `resolve_deps`/
@@ -185,6 +185,31 @@ impl RutLsp {
     /// null
     pub async fn signature_help(&self, uri: String, src: String, line: u32, ch: u32) -> String {
         self.core.signature_help(uri, src, line, ch).await
+    }
+
+    /// prepare rename at an LSP position over the document's CURRENT
+    /// text (`uri`+`src`, the doc-sync lane — F2 fires on the keystroke
+    /// while `analyze` debounces) — the JSON `RenameTarget`
+    /// (`{range, placeholder}`: the caret's own ident and the
+    /// declaration's existing spelling) or `null`
+    pub async fn prepare_rename(&self, uri: String, line: u32, ch: u32, src: String) -> String {
+        self.core.prepare_rename(uri, line, ch, src).await
+    }
+
+    /// rename at an LSP position over the document's CURRENT text — the
+    /// JSON `RenameAnswer` (`{edits, old_name, reject}`): the walk's own
+    /// edit rows beside the declaration's spelling, or a one-line
+    /// refusal. `newText` never rides the wire — it is the host's own
+    /// name, and the host owns the write
+    pub async fn rename(
+        &self,
+        uri: String,
+        line: u32,
+        ch: u32,
+        new_name: String,
+        src: String,
+    ) -> String {
+        self.core.rename(uri, line, ch, new_name, src).await
     }
 
     /// index one workspace file (the host's stand-in for an fs walk)

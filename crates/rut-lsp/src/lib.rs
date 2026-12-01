@@ -68,6 +68,17 @@
 //!   type_definition(uri, line, ch) -> String   same shape
 //!   inlay(uri, sl, sc, el, ec) -> String       LSP InlayHint array or null
 //!   references(uri, line, ch, incl) -> String  LSP Location array or null
+//!   prepare_rename(uri, line, ch, src) -> String
+//!                                              JSON {range, placeholder}
+//!                                              or null (the caret's own
+//!                                              ident over the CURRENT
+//!                                              text — the doc-sync lane)
+//!   rename(uri, line, ch, newName, src) -> String
+//!                                              JSON {edits, old_name,
+//!                                              reject} — the walk's own
+//!                                              edit set, or a refusal
+//!                                              (the doc-sync lane; the
+//!                                              crate never writes)
 //!   signature_help(uri, src, line, ch) -> String
 //!                                              LSP SignatureHelp or null
 //!                                              over the doc's CURRENT
@@ -125,7 +136,7 @@
 //! ├── actor/                event loop, defer queue, wire
 //! ├── session.rs            one method per request
 //! ├── load/                 dep walk, manifest and lock bridge, prelude
-//! ├── feature/              analysis, check, code_action, hover, definition, references, completion/, signature_help, inlay
+//! ├── feature/              analysis, check, code_action, hover, definition, references, rename, completion/, signature_help, inlay
 //! ├── resolve/              cursor, def, walk, scope, exports, member, mods, pkg, ty_infer
 //! ├── world/                World, File, Stamp, Lane, FileId, DeclMap, views/, ty.rs
 //! └── doc/                  Document, classifier, symbols, line index
@@ -401,6 +412,56 @@ impl Lsp {
                 src,
                 line,
                 ch,
+                tx,
+            })
+        })
+        .await
+    }
+
+    /// prepare rename at an LSP position over the document's CURRENT
+    /// text — the doc-sync entry (`complete`/`signature_help`'s
+    /// shape): F2 fires on the keystroke while `analyze` debounces, so
+    /// the source always rides the call. The answer is the JSON
+    /// `RenameTarget` (`{range, placeholder}`) — the caret's own ident
+    /// and the declaration's existing spelling — or `null` when the
+    /// caret names no single declaration. Legality is `rename`'s
+    /// rejection (VS Code's `prepareRename` has no reject channel).
+    pub async fn prepare_rename(&self, uri: String, line: u32, ch: u32, src: String) -> String {
+        self.text(|tx| {
+            actor::event_loop::Msg::Cmd(actor::event_loop::Cmd::PrepareRename {
+                uri,
+                src,
+                line,
+                ch,
+                tx,
+            })
+        })
+        .await
+    }
+
+    /// rename at an LSP position over the document's CURRENT text —
+    /// the json `RenameAnswer` (`{edits, old_name, reject}`). The edit
+    /// set is the references scan at the caret: a site joins iff the
+    /// one walk answers exactly the target declaration; what the walk
+    /// does not own (a module, an interface signature, a contract-named
+    /// impl method, a prelude / dependency declaration) is refused with
+    /// a one-line reason. The crate never writes — the host maps the
+    /// rows into its `WorkspaceEdit`.
+    pub async fn rename(
+        &self,
+        uri: String,
+        line: u32,
+        ch: u32,
+        new_name: String,
+        src: String,
+    ) -> String {
+        self.text(|tx| {
+            actor::event_loop::Msg::Cmd(actor::event_loop::Cmd::Rename {
+                uri,
+                src,
+                line,
+                ch,
+                new_name,
                 tx,
             })
         })

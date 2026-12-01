@@ -1,4 +1,4 @@
-// the ten language-feature providers — each a thin body over the
+// the eleven language-feature providers — each a thin body over the
 // wasm's query: pull the answer, map it onto vscode values (mapping.ts),
 // hand it back. Every binding call is an async RPC bridge (the actor
 // seam), so every provider is async — VS Code's ProviderResult accepts
@@ -15,6 +15,7 @@ import {
     toRange,
     toSignatureHelp,
     toSymbol,
+    toTargetUri,
 } from './mapping';
 import { analyzeDoc } from './util';
 import { decodeTokens, type RutLsp } from './wasm';
@@ -165,6 +166,85 @@ export function registerReferences(rut: RutLsp): vscode.Disposable {
                 ),
                 doc.uri.toString(),
             );
+        },
+    });
+}
+
+// F2 — rename. The core answers the walk's own edit rows beside the
+// declaration's existing spelling, or a one-line rejection. The write
+// lane is the HOST's: this body builds the ONE WorkspaceEdit, verifies
+// each target's CURRENT text still spells the old name, and returns it
+// — nothing in the crate writes, and the extension still never writes
+// files itself (the editor applies the edit).
+//
+// The refusal channel is a THROW: VS Code's `RenameAdapter` fills the
+// editor's rejectReason only from a CAUGHT throw (`_asMessage`), and
+// reads any returned object as a `WorkspaceEdit` — a returned
+// `{ rejectReason }` would silently become an empty edit set with no
+// reason shown. Every refusal below rejects, so F2's box shows the
+// core's one-line reason.
+//
+// Freshness is textual by design: one drifted target aborts the whole
+// rename (never a half-renamed world). Residual limit: a CLOSED file
+// changed externally in a way that keeps the identical ident at the
+// identical range cannot be detected here — the rename preview is the
+// human gate; lifting it needs a source-file re-index lane.
+export function registerRename(rut: RutLsp): vscode.Disposable {
+    return vscode.languages.registerRenameProvider(SELECTOR, {
+        async prepareRename(
+            doc: vscode.TextDocument,
+            position: vscode.Position,
+        ): Promise<{ range: vscode.Range; placeholder: string } | undefined> {
+            // the CURRENT text rides the request (the doc-sync entry):
+            // F2 fires on the keystroke while the analyze lane debounces
+            // — the stored doc may already be stale by one edit
+            const t = await rut.prepareRename(
+                doc.uri.toString(),
+                position.line,
+                position.character,
+                doc.getText(),
+            );
+            // no name: let VS Code fall back to the word range
+            return t ? { range: toRange(t.range), placeholder: t.placeholder } : undefined;
+        },
+        async provideRenameEdits(
+            doc: vscode.TextDocument,
+            position: vscode.Position,
+            newName: string,
+        ): Promise<vscode.WorkspaceEdit> {
+            const a = await rut.rename(
+                doc.uri.toString(),
+                position.line,
+                position.character,
+                newName,
+                doc.getText(),
+            );
+            if (a.reject) {
+                throw new Error(a.reject);
+            }
+            // one group per target document: the core's rows are uris +
+            // ranges, and the newText is the host's own uniform newName
+            const groups = new Map<string, { uri: vscode.Uri; edits: vscode.TextEdit[] }>();
+            for (const e of a.edits) {
+                const uri = toTargetUri(e.uri);
+                if (!uri) {
+                    throw new Error(`rut: cannot open ${e.uri}`);
+                }
+                const target = await vscode.workspace.openTextDocument(uri);
+                const range = toRange(e.range);
+                if (target.getText(range) !== a.old_name) {
+                    throw new Error(`rut: ${uri.toString()} changed on disk — retry`);
+                }
+                const key = uri.toString();
+                const group = groups.get(key) ?? { uri, edits: [] };
+                group.edits.push(new vscode.TextEdit(range, newName));
+                groups.set(key, group);
+            }
+            const edit = new vscode.WorkspaceEdit();
+            for (const { uri, edits } of groups.values()) {
+                edit.set(uri, edits);
+            }
+            return edit;
         },
     });
 }

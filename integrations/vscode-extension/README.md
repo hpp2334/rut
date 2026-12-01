@@ -4,14 +4,14 @@ VS Code support for the [rut](https://rut.hpp2334.com) language: grammar
 highlighting (TextMate + semantic tokens), diagnostics, the
 document-symbol outline, hover, completions (with auto-import), quick
 fixes (auto-import), go-to-definition (plus type definition),
-references, inlay hints, and signature help — powered by the language
-core running **as an in-process wasm module**. No server process, no
-per-platform binaries: one `rut-lsp.wasm` serves every platform. The
-extension also injects a read-only filesystem capability so the crate's
-own dep walk can read your project's `rut.jsonc`: path deps mount from
-anywhere on disk and url deps mount from the global dep store
-(`rut install`'s) — the editor itself NEVER fetches and NEVER writes —
-and the manifest gets schema-validated hovers.
+references, rename, inlay hints, and signature help — powered by the
+language core running **as an in-process wasm module**. No server
+process, no per-platform binaries: one `rut-lsp.wasm` serves every
+platform. The extension also injects a read-only filesystem capability
+so the crate's own dep walk can read your project's `rut.jsonc`: path
+deps mount from anywhere on disk and url deps mount from the global dep
+store (`rut install`'s) — the editor itself NEVER fetches and NEVER
+writes — and the manifest gets schema-validated hovers.
 
 ## Try it
 
@@ -41,9 +41,12 @@ extension imports that package and declares **no** LSP shapes of its
 own — `src/wasm.ts` is a re-export, and `src/extension.ts` only maps
 the values onto `vscode.*` while registering semantic tokens,
 diagnostics, symbols, hover, completion, definition, type-definition,
-references, inlay-hint, and signature-help providers against
-`vscode.languages`. There is
-no JSON-RPC and no language-client dependency — the module's results
+references, rename, inlay-hint, and signature-help providers against
+`vscode.languages`. The rename's write lane is the host's: the core
+answers the edit rows plus the declaration's existing spelling (or a
+one-line refusal), and the extension verifies each target and returns
+the one `WorkspaceEdit` — no entry in the crate writes. There is no
+JSON-RPC and no language-client dependency — the module's results
 are already LSP values, serialized by serde_json. The workspace is
 indexed with `workspace.findFiles` and pushed into the module
 (`index_file(uri, src, pkg?)` — the package name rides the push
@@ -156,6 +159,25 @@ No package context — a stray file under no manifest, a non-`mod.rut`
 file outside a package's `src/` shell — keeps today's parse-only
 diagnostics. The check lane never
 makes an editor worse than the compiler-less lane it extends.
+
+## Rename — F2
+
+F2 runs the walk's own edit set: the same reference scan that answers
+Find All References, with the declaration included. A target renames
+iff every spelling the language gives it is a site the walk answers —
+locals, params, free fns, type declarations, module lets, fields, enum
+members, and impl methods no interface contract names. `mod` edges,
+interface signatures, contract-named methods, and anything declared in
+the prelude or a dependency are refused with a one-line reason in the
+rename box. `prepareRename` answers the caret's own ident, so a use
+leaf renames from the leaf and proposes the declaration's spelling as
+the placeholder.
+
+The write lane is the host's: the core answers the edit rows plus the
+declaration's existing spelling, the extension opens each target,
+verifies its current text still spells the old name (one drift aborts
+the whole rename — the preview is the human gate), and returns one
+`WorkspaceEdit`; nothing in the crate writes.
 
 ## Deps — the crate's read-only walk, the editor's store
 

@@ -33,6 +33,17 @@ return p.x;
 }
 
 #[test]
+fn a_label_hovers_like_an_access() {
+    let mut s = S::boot();
+    let src = "struct Point { x: f64; y: f64; }\nfn f() -> f64 { let p = Point { x: 1, y: 2 }; return p.x; }\n";
+    let uri = "file:///t/hov.rut";
+    let label = markdown(s.hover_in(uri, src, "{ x: 1", 1, 2));
+    let access = markdown(s.hover_in(uri, src, "p.x", 1, 2));
+    assert_eq!(label, access, "the label hovers like the access");
+    assert!(label.contains("x: f64"), "field decl: {label}");
+}
+
+#[test]
 fn class_hover_shows_struct_definition() {
     let mut s = S::boot();
     let src = "\
@@ -768,9 +779,11 @@ return 0.0;
     // inside the if: the Dot binding (declared later, scope contains)
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "return x.x", 1, 7));
     assert!(md.contains("let x: Dot"), "{md}");
-    // the literal's label — still the Dot binding
+    // the literal's label names the FIELD (the label lane) — never
+    // the shadowing binding the old bare-name arm picked
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "x: 1.0", 1, 0));
-    assert!(md.contains("let x: Dot"), "{md}");
+    assert!(md.contains("x: f64"), "the field decl: {md}");
+    assert!(md.contains("in `Dot`"), "the owner: {md}");
 }
 
 #[test]
