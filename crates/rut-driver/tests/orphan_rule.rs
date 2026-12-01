@@ -334,19 +334,18 @@ fn consumer_proves_jsonserialize_on_its_own_type() {
             rut_driver::Pkg::builder(
                 "main",
                 "\
-use json::{ encodeJson, JsonSerialize, JsonWriter, EncodeJsonError };
+use json::{ encodeJson, JsonSerialize, JsonWriter };
 
 class Todo { name: str; n: i64; }
 
 impl Todo {
-    pub fn encode(self, w: JsonWriter) -> ?EncodeJsonError {
+    pub fn encode(self, w: JsonWriter) -> nil {
         w.begin_object();
         w.key(\"name\");
-        w.write_str(self.name);
+        w.string(self.name);
         w.key(\"n\");
-        w.write_i64(self.n);
+        w.number(f\"{self.n}\");
         w.end_object();
-        return nil;
     }
 }
 

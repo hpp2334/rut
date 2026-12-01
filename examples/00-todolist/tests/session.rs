@@ -6,7 +6,7 @@ use rut_vm::OpaqueRef;
 use std::path::Path;
 
 /// dist/std plays the depot: the PINNED artifacts (the published
-/// std-v22 bytes the manifest rows name) prime a closed-world
+/// std-v23 bytes the manifest rows name) prime a closed-world
 /// [`rut_native::MemDepot`] (the dep is data — the artifact bytes and
 /// their extracted tree; the sha derives at the put), so this gate
 /// cannot network by construction — no env, no set_var races.
