@@ -1071,6 +1071,32 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // pointer (the receiver is its first parameter) ----
         if segs.len() == 2 {
             let (head, member) = (&segs[0], &segs[1]);
+            // law 4 — the head is available exactly where the call
+            // lane's is: a bare type name resolves in the CURRENT
+            // module, another module's type names its qualified spelling.
+            if let Some(home) = self.ctx.type_home(head.name.ident) {
+                if home != self.ctx.cur_mod {
+                    let q = home.replace('/', "::");
+                    let prefix = if q.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{q}::")
+                    };
+                    self.ctx.err(
+                        sp,
+                        format!(
+                            "`{}` is declared in module `{home}` ({}) — bind it with `use {q}::{{ {} }}` (or qualify: `{}{}::{}`)",
+                            self.ctx.name(head.name.ident),
+                            self.ctx.mods.display(&home),
+                            self.ctx.name(head.name.ident),
+                            prefix,
+                            self.ctx.name(head.name.ident),
+                            self.ctx.name(member.name.ident),
+                        ),
+                    );
+                    return Err(());
+                }
+            }
             if self.ctx.find_iface(head.name.ident).is_some() {
                 self.ctx.err(
                     sp,
@@ -1082,12 +1108,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
                 return Err(());
             }
-            if !matches!(
+            // the lane answers only the arms it implements (local data,
+            // local enum, builtin); the ladder diagnoses the rest
+            // (used types arrive in phase 2).
+            if matches!(
                 self.resolve_static_head(head.name.ident),
-                ResolvedHead::Nothing
+                ResolvedHead::Data(..) | ResolvedHead::Enum(..) | ResolvedHead::Native(_)
             ) {
-                let home = self.ctx.cur_mod.clone();
-                let proj = self.project_path(head, member, &home, expected, sp)?;
+                let proj = self.project_path(head, member, expected, sp)?;
                 let fid = proj.mint(self.ctx, vec![]);
                 return self.make_fn_value(fid, proj.ptys, proj.ret, sp);
             }
@@ -1560,14 +1588,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the member's own binders are spelled at the site
         let site_args = self.check_method_generics(mname, md.generics.len(), method_generics)?;
         if site_args.len() != md.generics.len() {
+            // the value grammar cannot spell member generics, so the fix
+            // is the CALL form — the one spelling that parses.
+            let binders = md
+                .generics
+                .iter()
+                .map(|g| self.ctx.name(*g).to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
             self.ctx.err(
                 member_span,
                 format!(
-                    "`{}::{}` is generic — spell the type arguments (`{}::{}<..>`)",
+                    "`{}::{}` is generic — a generic member has no value; call it with its type arguments (`{}::{}<{}>(..)`)",
                     self.ctx.name(dname),
                     self.ctx.name(mname),
                     self.ctx.name(dname),
-                    self.ctx.name(mname)
+                    self.ctx.name(mname),
+                    binders,
                 ),
             );
             return Err(());
@@ -1613,7 +1650,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         &mut self,
         head: &PathSeg,
         member: &PathSeg,
-        head_mod: &str,
         expected: Option<TypeId>,
         sp: Span,
     ) -> TcResult<MemberProj> {
@@ -1649,18 +1685,34 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.ctx.mk_data_inst(n, args.clone(), sp)
                 };
                 let subst: Vec<(IdentId, TypeId)> = d.generics.iter().copied().zip(args).collect();
+                // the callee's module owns the signature (the placement
+                // law puts the impl in the type's module).
+                let head_mod = self.ctx.mod_of(mnode.span(self.ctx.ast)).to_string();
                 self.project_member(
                     n,
                     &subst,
                     self_ty,
                     mnode,
                     &member.generics,
-                    head_mod,
+                    &head_mod,
                     sp,
                     member.name.span,
                 )
             }
             ResolvedHead::Enum(e) => {
+                // enums declare no generics — the spelled head args are
+                // refused exactly as on the call lane.
+                if !head.generics.is_empty() {
+                    self.ctx.err(
+                        sp,
+                        format!(
+                            "generic type paths (`{}<..>::{}`) are not supported in this build",
+                            self.ctx.name(dname),
+                            self.ctx.name(mname)
+                        ),
+                    );
+                    return Err(());
+                }
                 let Some((_, mnode)) = e.methods.iter().find(|(m, _)| *m == mname).cloned() else {
                     self.ctx.err(
                         member.name.span,
@@ -1672,13 +1724,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     );
                     return Err(());
                 };
+                let head_mod = self.ctx.mod_of(mnode.span(self.ctx.ast)).to_string();
                 self.project_member(
                     dname,
                     &[],
                     e.ty,
                     mnode,
                     &member.generics,
-                    head_mod,
+                    &head_mod,
                     sp,
                     member.name.span,
                 )
@@ -1695,9 +1748,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
                 Err(())
             }
-            // Phase 2 adds ExternData / ExternGeneric; the lane gates on
-            // a non-Nothing head, so Nothing never reaches here
-            _ => Err(()),
+            // The used-type face arrives with phase 2; the value lane
+            // gates on the arms it implements, so the ladder diagnoses
+            // these — no message-less failure rides this path.
+            ResolvedHead::ExternData(_)
+            | ResolvedHead::ExternGeneric(_)
+            | ResolvedHead::Nothing => Err(()),
         }
     }
 
@@ -1714,15 +1770,29 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         takes_self: bool,
         expected: Option<TypeId>,
     ) -> TcResult<Vec<TypeId>> {
-        if generics.is_empty() {
-            return Ok(vec![]);
-        }
         if !head.generics.is_empty() {
+            // the spelled head args are the class's binders, by arity —
+            // the call lane's own text.
+            if head.generics.len() != generics.len() {
+                self.ctx.err(
+                    head.name.span,
+                    format!(
+                        "`{}`<..> takes {} type argument(s), {} given",
+                        self.ctx.name(dname),
+                        generics.len(),
+                        head.generics.len()
+                    ),
+                );
+                return Err(());
+            }
             return Ok(head
                 .generics
                 .iter()
                 .map(|g| self.resolve_type_now(*g))
                 .collect());
+        }
+        if generics.is_empty() {
+            return Ok(vec![]);
         }
         if takes_self {
             if let Some(e) = expected {

@@ -45,6 +45,51 @@ fn bundle_with(src: &str, children: &[(&str, &str)]) -> rut_driver::Bundle {
     program.build()
 }
 
+/// A used class / used enum live in a mounted package (`libx`), so the
+/// head resolves as `extern_types` — the arm phase 1 gates out.
+fn bundle_dep(app_src: &str) -> rut_driver::Bundle {
+    let mut program = rut_driver::Bundle::builder();
+    let ink = rut_native::dir_pkgs(&root().join("rut/ink")).expect("mount ink");
+    for p in ink.pkgs() {
+        program = program.pkg(p.clone());
+    }
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    program = program.pkg(
+        rut_driver::Pkg::builder(
+            "libx",
+            "pub class Bar { n: i32; }\n\
+             impl Bar {\n\
+             \x20   pub fn of(n: i32) -> Self { return Self { n: n }; }\n\
+             \x20   pub fn g(self, x: i32) -> i32 { return self.n + x; }\n\
+             }\n\
+             pub enum E { A, B }\n",
+            rut_driver::Mode::Impl,
+        )
+        .manifest(rut_driver::Manifest::lib("libx", &[]))
+        .build(),
+    );
+    program = program.pkg(
+        rut_driver::Pkg::builder("app", app_src, rut_driver::Mode::Impl)
+            .manifest(rut_driver::Manifest::lib("app", &["ink", "libx"]))
+            .build(),
+    );
+    program.build()
+}
+
+fn diags_dep(src: &str) -> Vec<String> {
+    let program = bundle_dep(src);
+    match rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph.diags.iter().map(|d| d.msg.clone()).collect(),
+        Err(e) => vec![e.msg],
+    }
+}
+
 fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
     let program = bundle(src);
     let ctx = program.host_pkg_ctx();
@@ -294,7 +339,9 @@ entry fn main() {
 }
 
 #[test]
-fn a_bare_generic_member_diagnoses_with_the_spelling() {
+fn a_generic_member_value_names_the_call_form() {
+    // the value grammar cannot spell `Bar::put<i32>`, so the fix is the
+    // call spelling — the one that parses
     let ds = diags(
         r#"
 class Bar { n: i32; }
@@ -306,12 +353,13 @@ impl Bar {
 
 entry fn main() {
     let f = Bar::put;
+    let _ = f;
 }
 "#,
     );
     assert!(
-        ds.iter()
-            .any(|d| d == "`Bar::put` is generic — spell the type arguments (`Bar::put<..>`)"),
+        ds.iter().any(|d| d
+            == "`Bar::put` is generic — a generic member has no value; call it with its type arguments (`Bar::put<T>(..)`)"),
         "{ds:?}"
     );
 }
@@ -362,33 +410,155 @@ entry fn main() {
     );
 }
 
-/// A private member is refused through the member dial, exactly as on a
-/// call: the access stands outside the declaring module.
+/// Law 4 — the head is available exactly where the call lane's is: a
+/// type of another module names its qualified spelling (the call lane's
+/// bind-it diagnostic), never a value minted through the bare name.
 #[test]
-fn a_private_member_keeps_the_visibility_dial() {
+fn a_cross_module_head_names_its_module() {
     let root_src = r#"
 mod a;
 
 entry fn main() {
-    let f = C::secret;
+    let f = C::g;
     let _ = f;
 }
 "#;
     let child = r#"
-pub class C { n: i32; }
+class C { n: i32; }
+
+impl C {
+    pub fn of(n: i32) -> Self { return Self { n: n }; }
+    pub fn g(self) -> i32 { return self.n; }
+}
+"#;
+    let ds = diags_with(root_src, &[("a", child)]);
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("`C` is declared in module `a`")
+                && d.contains("bind it with `use a::{ C }`")),
+        "{ds:?}"
+    );
+}
+
+/// The member dial's allow side: a non-`pub` member in the declaring
+/// module is visible to its own module — the value form mints.
+#[test]
+fn a_same_module_private_member_is_a_value() {
+    let lines = run(r#"
+use ink::{ Logger };
+
+class C { n: i32; }
 
 impl C {
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     fn secret(self) -> i32 { return self.n; }
 }
-"#;
-    let ds = diags_with(root_src, &[("a", child)]);
+
+entry fn main() {
+    let log = Logger("t");
+    let b = C::of(2);
+    let f = C::secret;
+    log.info(f"{f(b)}");
+}
+"#);
+    assert_eq!(lines, vec!["2"], "{lines:?}");
+}
+
+/// The head's spelled class args are the class's binders, by arity —
+/// the call lane's own text. A non-generic head refuses spelled args.
+#[test]
+fn a_head_with_too_many_class_args_is_refused() {
+    let ds = diags(
+        r#"
+class Box<T> { v: T; }
+
+impl<T> Box<T> {
+    pub fn make(v: T) -> Self { return Self { v: v }; }
+}
+
+class Pair { a: i32; }
+
+impl Pair {
+    pub fn make() -> Self { return Self { a: 0 }; }
+}
+
+entry fn main() {
+    let f = Box<i32, str>::make;
+    let _ = f;
+    let g = Pair<i32>::make;
+    let _ = g;
+}
+"#,
+    );
     assert!(
-        ds.iter().any(|d| d.contains("`C.secret`")
-            && d.contains("is private to module")
-            && d.contains("declare it `pub`")),
+        ds.iter()
+            .any(|d| d == "`Box`<..> takes 1 type argument(s), 2 given"),
         "{ds:?}"
     );
+    assert!(
+        ds.iter()
+            .any(|d| d == "`Pair`<..> takes 0 type argument(s), 1 given"),
+        "{ds:?}"
+    );
+}
+
+/// An enum declares no generics — a spelled enum head is refused, as on
+/// the call lane.
+#[test]
+fn an_enum_head_with_generics_is_refused() {
+    let ds = diags(
+        r#"
+enum Color { Red, Blue }
+
+impl Color {
+    pub fn red(self) -> bool { return self == Color::Red; }
+}
+
+entry fn main() {
+    let f = Color<i32>::red;
+    let _ = f;
+}
+"#,
+    );
+    assert!(
+        ds.iter()
+            .any(|d| d == "generic type paths (`Color<..>::red`) are not supported in this build"),
+        "{ds:?}"
+    );
+}
+
+/// A used class's member value is phase 2: the lane gates it out and
+/// the ladder diagnoses — never a message-less failure.
+#[test]
+fn a_used_class_head_names_the_path_it_could_not_resolve() {
+    let ds = diags_dep(
+        r#"
+use libx::{ Bar };
+
+entry fn main() {
+    let f = Bar::g;
+    let _ = f;
+}
+"#,
+    );
+    assert!(ds.iter().any(|d| d == "unknown name `Bar::g`"), "{ds:?}");
+}
+
+/// A used enum's variant miss also reaches the ladder (the used-type
+/// face is phase 2) — never silence.
+#[test]
+fn a_used_enum_miss_is_diagnosed() {
+    let ds = diags_dep(
+        r#"
+use libx::{ E };
+
+entry fn main() {
+    let v = E::Nope;
+    let _ = v;
+}
+"#,
+    );
+    assert!(ds.iter().any(|d| d == "unknown name `E::Nope`"), "{ds:?}");
 }
 
 #[test]
