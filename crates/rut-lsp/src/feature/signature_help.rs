@@ -16,6 +16,10 @@
 //!   signature, FINAL over the impl sweep (a same-named impl fn's
 //!   signature can never leak through: the known-receiver-is-final
 //!   law), an inherent impl fn with its own;
+//! * a two-segment callee (`T::m(..)`) is the member's UNBOUND value
+//!   applied to the receiver: the same callee door answers the member,
+//!   and its verbatim signature renders with `self` in place
+//!   (`is_method = false` — argument 1 IS the receiver);
 //! * a capitalized single-seg callee misses the free-fn lane into the
 //!   CTOR fallback, gated by the FILE SCOPE (`type_decl` — an unbound
 //!   or ambiguous name answers nothing, never wrong help from a

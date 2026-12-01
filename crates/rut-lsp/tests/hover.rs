@@ -702,6 +702,76 @@ fn a_generic_member_value_is_a_miss() {
 }
 
 #[test]
+fn a_member_values_self_params_bind_to_the_owner() {
+    // an impl member's `Self` names its owner — the compiler resolves
+    // it, so the inferred fn value must render the owner, never the
+    // residual word (nested under `?` / `[]` too)
+    let mut s = S::boot();
+    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub fn add(self, o: Self) -> i32 { return self.n + o.n; }\n    pub fn maybe(self, o: ?Self) -> i32 { return self.n; }\n    pub fn many(self, xs: [Self]) -> i32 { return self.n; }\n    pub fn wrap(self, o: Self) -> ?Self { return nil; }\n}\nfn go(b: Bar) -> nil {\n    let f = Bar::add;\n    let g = Bar::maybe;\n    let h = Bar::many;\n    let w = Bar::wrap(b, b);\n}\n";
+    let uri = "file:///t/hov.rut";
+    let md = markdown(s.hover_in(uri, src, "let f", 1, 4));
+    assert!(md.contains("let f: fn(Bar, Bar) -> i32"), "{md}");
+    let md = markdown(s.hover_in(uri, src, "let g", 1, 4));
+    assert!(md.contains("let g: fn(Bar, ?Bar) -> i32"), "{md}");
+    let md = markdown(s.hover_in(uri, src, "let h", 1, 4));
+    assert!(md.contains("let h: fn(Bar, [Bar]) -> i32"), "{md}");
+    assert!(!md.contains("Self"), "no residual `Self`: {md}");
+    // the unbound call's ret resolves `Self` too (the receiver is not
+    // part of the ret's spelling)
+    let md = markdown(s.hover_in(uri, src, "let w", 1, 4));
+    assert!(md.contains("let w: ?Bar"), "{md}");
+}
+
+#[test]
+fn an_async_member_has_no_value_or_unbound_call() {
+    // the compiler refuses `T::m` for an async member (no value in
+    // this build) — the display must not price it, while the receiver
+    // call keeps its `Future<R>` answer
+    let mut s = S::boot();
+    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub async fn h(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> nil {\n    let f = Bar::h;\n    let g = Bar::h(b, \"x\");\n    let k = b.h(\"x\");\n}\n";
+    let uri = "file:///t/hov.rut";
+    let md = markdown(s.hover_in(uri, src, "let f", 1, 4));
+    assert!(!md.contains("let f:"), "no value type: {md}");
+    assert!(!md.contains("fn("), "no fn shape: {md}");
+    let md = markdown(s.hover_in(uri, src, "let g", 1, 4));
+    assert!(!md.contains("let g:"), "no unbound call ret: {md}");
+    let md = markdown(s.hover_in(uri, src, "let k", 1, 4));
+    assert!(md.contains("let k: Future<i32>"), "{md}");
+}
+
+#[test]
+fn a_generic_owners_unbound_member_call_is_a_miss() {
+    // the unbound call lane has no class substitution — a residual
+    // binder is silence, never `T` or a half-substituted `Box<i32>`
+    let mut s = S::boot();
+    let src = "class Box<T> {\n    v: T;\n}\nimpl<T> Box<T> {\n    pub fn get(self) -> T { return self.v; }\n    pub fn put(self, v: T) -> Box<T> { return self; }\n}\nfn go(b: Box<i32>) -> nil {\n    let c = Box<i32>::get(b);\n    let e = Box<i32>::put(b, 2);\n}\n";
+    let uri = "file:///t/hov.rut";
+    let md = markdown(s.hover_in(uri, src, "let c", 1, 4));
+    assert!(!md.contains("let c:"), "a generic owner is a miss: {md}");
+    assert!(!md.contains("T"), "never the unresolved binder: {md}");
+    let md = markdown(s.hover_in(uri, src, "let e", 1, 4));
+    assert!(!md.contains("let e:"), "a generic owner is a miss: {md}");
+    assert!(!md.contains("Box<i32>"), "never a wrong spelling: {md}");
+}
+
+#[test]
+fn a_written_fn_annotation_renders_and_its_member_head_misses() {
+    // the WRITTEN fn type renders its parts (`ty_src` no longer spells
+    // empty), and its head names no type decl — member lookup stays a
+    // miss
+    let mut s = S::boot();
+    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> nil {\n    let f: fn(Bar, str) -> i32 = Bar::g;\n    let x = f.g;\n}\n";
+    let uri = "file:///t/hov.rut";
+    let md = markdown(s.hover_in(uri, src, "let f", 1, 4));
+    assert!(md.contains("let f: fn(Bar, str) -> i32"), "{md}");
+    assert!(!md.contains("inferred"), "declared, not inferred: {md}");
+    // the fn shape's head (`fn`) names no type decl: the field/member
+    // walk misses, so the read types nothing
+    let md = markdown(s.hover_in(uri, src, "let x", 1, 4));
+    assert!(!md.contains("let x:"), "a fn value has no members: {md}");
+}
+
+#[test]
 fn for_of_var_resolves_members() {
     // the for-of binding is a receiver today's naive inference misses;
     // `[Point]` → `Point` (the elem rule)

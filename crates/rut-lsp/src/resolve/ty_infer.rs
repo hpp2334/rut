@@ -426,17 +426,40 @@ fn call_ty<'a>(
                 );
             }
             // `Bar::g(..)` — the unbound member applied to the receiver
-            if let Some(t) = member_ret(
-                home,
-                idxs,
-                ast,
-                ast.name(segs[0].name.ident),
-                ast.name(segs[1].name.ident),
-                &segs[1].generics,
-                args,
-                qual,
-            ) {
-                return Some(t);
+            let ty_head = ast.name(segs[0].name.ident);
+            let member = ast.name(segs[1].name.ident);
+            if let Some(f) = super::member_callee_in(idxs.iter().copied(), ty_head, member)
+                .and_then(super::callee_fn_view)
+            {
+                // an async member has no unbound call (the compiler
+                // refuses it); an unresolved class binder or a bare
+                // generic member would be wrong text — misses, never
+                // guesses
+                if f.is_async()
+                    || head_is_generic(idxs, ty_head)
+                    || (!f.generics().is_empty() && segs[1].generics.len() != f.generics().len())
+                {
+                    return None;
+                }
+                // the receiver is argument 1 of the unbound form; the
+                // declared parameters align after it
+                let call_args = if f.takes_self() {
+                    args.get(1..).unwrap_or(&[])
+                } else {
+                    args
+                };
+                if let Some(t) = member_ret(
+                    home,
+                    idxs,
+                    ast,
+                    ty_head,
+                    member,
+                    &segs[1].generics,
+                    call_args,
+                    qual,
+                ) {
+                    return Some(t);
+                }
             }
         }
         // `m::mk(..)` — a module-qualified callee: the namespace lane
@@ -531,36 +554,34 @@ fn member_value_ty(idxs: &[&File], ty_head: &str, member: &str) -> Option<Ty> {
     else {
         return None; // a field / enum variant is not a value
     };
-    if !fv.generics().is_empty() || owner_is_generic(&fv) {
+    // an async member has no value (the free-fn rule)
+    if fv.is_async() || !fv.generics().is_empty() || head_is_generic(idxs, ty_head) {
         return None;
     }
-    let ret = fv.ret()?;
+    let owner = fv.owner()?;
+    let ret = fv.ret()?.subst_self(&owner);
     let takes_self = fv.takes_self();
     let mut params = Vec::new();
     if takes_self {
-        let owner = fv.owner()?;
         params.push(Ty::named(&owner));
     }
     for (i, p) in fv.param_tys().into_iter().enumerate() {
         if takes_self && i == 0 {
             continue; // the receiver slot, pushed above
         }
-        params.push(p?);
+        params.push(p?.subst_self(&owner));
     }
     Some(Ty::fn_ty(params, ret))
 }
 
-/// does the member's owning type spell generic parameters? Its concrete
-/// arguments would be the head's (`Box<i32>::get`); without a
-/// substitution here the unresolved binder would be wrong text
-fn owner_is_generic(fv: &FnView<'_>) -> bool {
-    let Some(owner) = fv.owner() else {
+/// does the head type spell generic parameters? Its concrete arguments
+/// would be the head's (`Box<i32>::get`); without a substitution here
+/// the unresolved binder would be wrong text
+fn head_is_generic(idxs: &[&File], ty_name: &str) -> bool {
+    let Some(ty) = idxs.iter().copied().find_map(|i| i.ty(ty_name)) else {
         return false;
     };
-    let Some(ty) = fv.file.ty(&owner) else {
-        return false;
-    };
-    let ast = fv.file.doc.ast();
+    let ast = ty.file.doc.ast();
     if let Some(d) = ty.h.downcast::<rut_ast::ClassNode>() {
         return !d.get(ast).generics.is_empty();
     }
@@ -633,6 +654,12 @@ fn call_ret<'a>(
         // unwritten = `nil` (the engine's law) — only an async callee
         // answers it
         return f.is_async().then(|| future_ty(Ty::named("nil")));
+    };
+    // an impl member's `Self` — nested under a wrapper too — names its
+    // owner (the compiler's law)
+    let ret = match f.owner() {
+        Some(owner) => ret.subst_self(&owner),
+        None => ret,
     };
     let priced = ret.subst(&map);
     if priced.mentions_any(&vars) {

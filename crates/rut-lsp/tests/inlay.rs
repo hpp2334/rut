@@ -475,6 +475,43 @@ fn a_member_value_call_labels_the_params_after_the_receiver() {
 }
 
 #[test]
+fn a_member_values_self_params_type_as_the_owner() {
+    // the compiler resolves `Self` in an impl member's params to the
+    // owner — the hint carries the owner, never the residual word
+    let mut s = S::boot();
+    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub fn add(self, o: Self) -> i32 { return self.n + o.n; }\n    pub fn maybe(self, o: ?Self) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> nil {\n    let f = Bar::add;\n    let g = Bar::maybe;\n}\n";
+    let hs = s.inlay_all("file:///t/main.rut", src);
+    assert_eq!(
+        labels(&hs),
+        [": fn(Bar, Bar) -> i32", ": fn(Bar, ?Bar) -> i32"],
+        "{hs:?}"
+    );
+    assert!(
+        hs.iter().all(|h| !tooltip(h).contains("Self")),
+        "no residual `Self`: {hs:?}"
+    );
+}
+
+#[test]
+fn async_and_generic_owner_members_stay_silent() {
+    // the compiler refuses an async member's value and an unbound call
+    // on an unresolved class binder — both are misses here
+    let mut s = S::boot();
+    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub async fn h(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> nil {\n    let f = Bar::h;\n    let g = Bar::h(b, \"x\");\n    let k = b.h(\"x\");\n}\n";
+    let hs = s.inlay_all("file:///t/main.rut", src);
+    let type_hints: Vec<&str> = hs.iter().filter(|h| h["kind"] == 1).map(label).collect();
+    assert_eq!(
+        type_hints,
+        [": Future<i32>"],
+        "only the receiver call types"
+    );
+    let src = "class Box<T> {\n    v: T;\n}\nimpl<T> Box<T> {\n    pub fn get(self) -> T { return self.v; }\n    pub fn put(self, v: T) -> Box<T> { return self; }\n}\nfn go(b: Box<i32>) -> nil {\n    let c = Box<i32>::get(b);\n    let e = Box<i32>::put(b, 2);\n}\n";
+    let hs = s.inlay_all("file:///t/main.rut", src);
+    let type_hints: Vec<&str> = hs.iter().filter(|h| h["kind"] == 1).map(label).collect();
+    assert!(type_hints.is_empty(), "{:?}", labels(&hs));
+}
+
+#[test]
 fn arity_mismatch_means_no_hints() {
     // the lets are annotated (type hints would otherwise fire —
     // inference doesn't arity-check); only the PARAMETER hints are

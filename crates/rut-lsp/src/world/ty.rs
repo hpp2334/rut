@@ -252,6 +252,84 @@ impl Ty {
         out
     }
 
+    /// replace every `Self` in the shape with `owner` — an impl
+    /// member's `Self` names its owning type (the compiler's law).
+    /// Wrappers and nested generics are walked, so `?Self`, `[Self]`,
+    /// and `Box<Self>` all render the owner
+    pub(crate) fn subst_self(&self, owner: &str) -> Ty {
+        if !self.mentions_self() {
+            return self.clone();
+        }
+        match &self.shape {
+            Shape::Selfy => Ty::named(owner),
+            Shape::Named { segs, args } => {
+                let args: Vec<Ty> = args.iter().map(|a| a.subst_self(owner)).collect();
+                Ty {
+                    text: render_named(segs, &args),
+                    shape: Shape::Named {
+                        segs: segs.clone(),
+                        args,
+                    },
+                }
+            }
+            Shape::Opt(inner) => {
+                let inner = inner.subst_self(owner);
+                Ty {
+                    text: format!("?{}", inner.text),
+                    shape: Shape::Opt(Box::new(inner)),
+                }
+            }
+            Shape::Array(inner) => {
+                let inner = inner.subst_self(owner);
+                Ty {
+                    text: format!("[{}]", inner.text),
+                    shape: Shape::Array(Box::new(inner)),
+                }
+            }
+            Shape::Tuple(elems) => {
+                let elems: Vec<Ty> = elems.iter().map(|e| e.subst_self(owner)).collect();
+                Ty {
+                    text: render_joined(&elems, "(", ")", ", "),
+                    shape: Shape::Tuple(elems),
+                }
+            }
+            Shape::Union(elems) => {
+                let elems: Vec<Ty> = elems.iter().map(|e| e.subst_self(owner)).collect();
+                Ty {
+                    text: render_joined(&elems, "", "", " | "),
+                    shape: Shape::Union(elems),
+                }
+            }
+            Shape::Fn { params, ret } => {
+                let params: Vec<Ty> = params.iter().map(|p| p.subst_self(owner)).collect();
+                let ret = ret.subst_self(owner);
+                Ty {
+                    text: render_fn(&params, &ret),
+                    shape: Shape::Fn {
+                        params,
+                        ret: Box::new(ret),
+                    },
+                }
+            }
+            Shape::Opaque => self.clone(),
+        }
+    }
+
+    /// does the shape spell `Self` anywhere? — the walk gate
+    /// [`subst_self`](Self::subst_self) rides
+    fn mentions_self(&self) -> bool {
+        match &self.shape {
+            Shape::Selfy => true,
+            Shape::Named { args, .. } => args.iter().any(Self::mentions_self),
+            Shape::Opt(inner) | Shape::Array(inner) => inner.mentions_self(),
+            Shape::Tuple(elems) | Shape::Union(elems) => elems.iter().any(Self::mentions_self),
+            Shape::Fn { params, ret } => {
+                params.iter().any(Self::mentions_self) || ret.mentions_self()
+            }
+            Shape::Opaque => false,
+        }
+    }
+
     /// one first-order structural match: heads equal, generic arity
     /// equal, non-var text equal (today's `unify`). A bare variable
     /// binds whatever the arg inferred; later occurrences of a bound
