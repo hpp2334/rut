@@ -667,6 +667,41 @@ let r = Thing().m();
 }
 
 #[test]
+fn a_member_value_infers_its_unbound_fn_type() {
+    // the member-value law's display half: `T::m` is a value whose
+    // type is the member's signature with the receiver first
+    let mut s = S::boot();
+    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub fn mk(n: i32) -> Self { return Self { n: n }; }\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> i32 {\n    let y = Bar::g;\n    let z = Bar::mk;\n    let v = y(b, \"ab\");\n    let w = Bar::g(b, \"ab\");\n    return v + w;\n}\n";
+    let uri = "file:///t/hov.rut";
+    let md = markdown(s.hover_in(uri, src, "let y", 1, 4));
+    assert!(md.contains("let y: fn(Bar, str) -> i32"), "{md}");
+    // a class method's value takes no receiver
+    let md = markdown(s.hover_in(uri, src, "let z", 1, 4));
+    assert!(md.contains("let z: fn(i32) -> Bar"), "{md}");
+    // a local of fn type prices its call's ret
+    let md = markdown(s.hover_in(uri, src, "let v", 1, 4));
+    assert!(md.contains("let v: i32"), "{md}");
+    // the unbound call prices through the member lane
+    let md = markdown(s.hover_in(uri, src, "let w", 1, 4));
+    assert!(md.contains("let w: i32"), "{md}");
+}
+
+#[test]
+fn a_generic_member_value_is_a_miss() {
+    // never wrong text: an unsolved binder is silence (a bare generic
+    // member is refused at the value position; the spelling that fixes
+    // it is the compiler's own diagnosis)
+    let mut s = S::boot();
+    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub fn put<T>(self, v: T) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> nil {\n    let y = Bar::put;\n}\n";
+    let md = markdown(s.hover_in("file:///t/hov.rut", src, "let y", 1, 4));
+    assert!(
+        !md.contains("fn(Bar, T)"),
+        "never the unsolved binder: {md}"
+    );
+    assert!(!md.contains("let y:"), "a miss states no type: {md}");
+}
+
+#[test]
 fn for_of_var_resolves_members() {
     // the for-of binding is a receiver today's naive inference misses;
     // `[Point]` → `Point` (the elem rule)

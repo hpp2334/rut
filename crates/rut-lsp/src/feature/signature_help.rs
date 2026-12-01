@@ -43,7 +43,7 @@ use ls_types::{
     SignatureInformation,
 };
 
-use rut_ast::{CallNode, ExprRef, MethodNode};
+use rut_ast::{Ast, CallNode, ExprRef, MethodNode};
 
 use crate::resolve::View;
 use crate::world::ty::Ty;
@@ -143,15 +143,32 @@ pub fn signature_help(w: &World, file: FileId, pos: u32) -> Option<SignatureHelp
         )
     } else {
         let cd = call.downcast::<CallNode>()?.get(ast);
+        let ExprRef::Path(ph) = cd.callee else {
+            return None;
+        };
+        let segs = &ph.get(ast).segs;
+        // `Bar::g(` — the unbound member: the label is the member's
+        // own signature, `self` included (argument 1 IS the receiver)
+        if segs.len() == 2 {
+            let fv = crate::resolve::callee_fn_view(crate::resolve::member_callee(
+                w,
+                file,
+                ast.name(segs[0].name.ident),
+                ast.name(segs[1].name.ident),
+            )?)?;
+            return render_help(
+                ast,
+                &fv.src(),
+                &fv.params_unbound(),
+                &fv.doc_lines(),
+                &cd.args,
+                pos,
+                /* is_method */ false,
+            );
+        }
         // free fn by unique match (the call_ty law: ambiguity is a
         // miss); the callee must be a plain single-seg name
-        let callee_id = match cd.callee {
-            ExprRef::Path(ph) => {
-                let segs = &ph.get(ast).segs;
-                (segs.len() == 1).then(|| segs[0].name.ident)
-            }
-            _ => None,
-        }?;
+        let callee_id = (segs.len() == 1).then(|| segs[0].name.ident)?;
         let name = ast.name(callee_id);
         // the ctor fallback lane — a single capitalized callee
         // names a class in call position. The FILE SCOPE gates the
@@ -194,7 +211,24 @@ pub fn signature_help(w: &World, file: FileId, pos: u32) -> Option<SignatureHelp
     };
 
     // render: the verbatim signature, params as written
-    let (label, pieces) = signature_parts(&fndef, &params, is_method)?;
+    render_help(ast, &fndef, &params, &fndef_doc, &args, pos, is_method)
+}
+
+/// the signature answer's render half — the verbatim label, each
+/// parameter's as-written piece, and the active slot from the child
+/// spans. `is_method` decides whether `self` is a surface parameter
+/// (the bound call's `params` drop it; the unbound `T::m` keeps it).
+#[allow(clippy::too_many_arguments)] // the render's inputs ARE the call's shape
+fn render_help(
+    ast: &Ast,
+    src: &str,
+    params: &[String],
+    docs: &[String],
+    args: &[ExprRef],
+    pos: u32,
+    is_method: bool,
+) -> Option<SignatureHelp> {
+    let (label, pieces) = signature_parts(src, params, is_method)?;
 
     // the ACTIVE parameter from the child spans: the argument the
     // cursor rides (closed on both ends — a cursor at an arg's start
@@ -226,7 +260,7 @@ pub fn signature_help(w: &World, file: FileId, pos: u32) -> Option<SignatureHelp
     Some(SignatureHelp {
         signatures: vec![SignatureInformation {
             label,
-            documentation: doc_markdown(&fndef_doc),
+            documentation: doc_markdown(docs),
             parameters: Some(
                 pieces
                     .into_iter()

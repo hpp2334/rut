@@ -63,7 +63,12 @@ pub(crate) enum Shape {
     Tuple(Vec<Ty>),
     Union(Vec<Ty>),
     Selfy,
-    /// a spelling kept for display but not decomposed (fn types, a damaged slot)
+    /// `fn(A, B) -> R` — a fn type, decomposed (never `Opaque`)
+    Fn {
+        params: Vec<Ty>,
+        ret: Box<Ty>,
+    },
+    /// a spelling kept for display but not decomposed (a damaged slot)
     Opaque,
 }
 
@@ -71,8 +76,8 @@ impl Ty {
     /// from the tree, rendered by today's `ty_src` rules — path
     /// segments join `::`, the last segment's generics join `, `, the
     /// opt prefix spells `?`, arrays `[t]`, tuples `(a, b)`, unions
-    /// `a | b`, `Self` its own word; a fn type or a damaged slot
-    /// renders empty (an `Opaque` shape)
+    /// `a | b`, `Self` its own word, a fn type `fn(A, B) -> R`; a
+    /// damaged slot renders empty (an `Opaque` shape)
     pub(crate) fn of(ast: &Ast, t: TyRef) -> Ty {
         Ty {
             text: render(ast, t),
@@ -110,6 +115,17 @@ impl Ty {
         }
     }
 
+    /// a fn type built from parts — the member value's inferred type
+    pub(crate) fn fn_ty(params: Vec<Ty>, ret: Ty) -> Ty {
+        Ty {
+            text: render_fn(&params, &ret),
+            shape: Shape::Fn {
+                params,
+                ret: Box::new(ret),
+            },
+        }
+    }
+
     /// the lookup head — what member lookup keys on: `?Vec<i32>` →
     /// `Vec`, `m::Counter` → `m::Counter` (today's `head_of_ty`: the
     /// `?` peeled, the path joined, the generic arguments cut).
@@ -120,6 +136,9 @@ impl Ty {
         match &self.shape {
             Shape::Opt(inner) => inner.head(),
             Shape::Named { segs, .. } => segs.join("::"),
+            // no type decl answers the head `fn` — member lookup on a
+            // fn value stays a miss
+            Shape::Fn { .. } => "fn".to_string(),
             _ => self.text.clone(),
         }
     }
@@ -212,6 +231,17 @@ impl Ty {
                     shape: Shape::Union(elems),
                 }
             }
+            Shape::Fn { params, ret } => {
+                let params: Vec<Ty> = params.iter().map(|p| p.subst(map)).collect();
+                let ret = ret.subst(map);
+                Ty {
+                    text: render_fn(&params, &ret),
+                    shape: Shape::Fn {
+                        params,
+                        ret: Box::new(ret),
+                    },
+                }
+            }
             // `Self` spells itself; an opaque slot keeps its spelling
             Shape::Selfy | Shape::Opaque => return self.clone(),
         };
@@ -274,6 +304,9 @@ impl Ty {
             }
             Shape::Opt(inner) | Shape::Array(inner) => inner.mentions_any(vars),
             Shape::Tuple(elems) | Shape::Union(elems) => elems.iter().any(|e| e.mentions_any(vars)),
+            Shape::Fn { params, ret } => {
+                params.iter().any(|p| p.mentions_any(vars)) || ret.mentions_any(vars)
+            }
             // `Self` names no variable; an opaque slot spells no tree
             // names (its text is empty by construction)
             Shape::Selfy | Shape::Opaque => false,
@@ -384,14 +417,21 @@ fn render(ast: &Ast, t: TyRef) -> String {
         // render shows the written word, never silent empty. Member
         // lookups key on it and miss — no type is NAMED `Self`
         TyRef::Self_(_) => "Self".to_string(),
-        // a fn type or a damaged slot spells nothing
+        // a fn type renders its parts — `fn(A, B) -> R` (the member
+        // value's inferred spelling)
+        TyRef::Fn(h) => {
+            let d = h.get(ast);
+            let params: Vec<Ty> = d.params.iter().map(|&p| Ty::of(ast, p)).collect();
+            render_fn(&params, &Ty::of(ast, d.ret))
+        }
+        // a damaged slot spells nothing
         _ => String::new(),
     }
 }
 
 /// the shape read off the tree — the segments, the wrappers, the
-/// `Self` word; a fn type or a damaged slot stays `Opaque` (kept for
-/// display, never decomposed)
+/// `Self` word, a fn type's parts; a damaged slot stays `Opaque`
+/// (kept for display, never decomposed)
 fn shape_of(ast: &Ast, t: TyRef) -> Shape {
     match t {
         TyRef::Path(h) => {
@@ -425,8 +465,28 @@ fn shape_of(ast: &Ast, t: TyRef) -> Shape {
                 .collect::<Vec<_>>(),
         ),
         TyRef::Self_(_) => Shape::Selfy,
-        TyRef::Fn(_) | TyRef::Error(_) => Shape::Opaque,
+        TyRef::Fn(h) => {
+            let d = h.get(ast);
+            Shape::Fn {
+                params: d.params.iter().map(|&p| Ty::of(ast, p)).collect(),
+                ret: Box::new(Ty::of(ast, d.ret)),
+            }
+        }
+        TyRef::Error(_) => Shape::Opaque,
     }
+}
+
+/// a fn type's rendering — `fn(A, B) -> R`
+fn render_fn(params: &[Ty], ret: &Ty) -> String {
+    format!(
+        "fn({}) -> {}",
+        params
+            .iter()
+            .map(|p| p.text.as_str())
+            .collect::<Vec<_>>()
+            .join(", "),
+        ret.text
+    )
 }
 
 /// the type node under an `AnyHandle` — the annotation shape's probe

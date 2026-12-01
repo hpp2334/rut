@@ -453,6 +453,28 @@ fn param_hints_at_a_method_call_skip_self() {
 }
 
 #[test]
+fn a_member_value_call_labels_the_params_after_the_receiver() {
+    // `Bar::g(recv, args…)` — the receiver slot takes no hint; the
+    // declared names label the rest positionally
+    let mut s = S::boot();
+    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> i32 {\n    return Bar::g(b, \"ab\");\n}\n";
+    let hs = s.inlay_all("file:///t/main.rut", src);
+    assert_eq!(labels(&hs), ["x:"], "{hs:?}");
+    assert_eq!(pos(&hs[0]), pos_json(src, "\"ab\"", 1), "{}", hs[0]);
+    // a class method's value has no receiver slot: its first param
+    // labels the first argument
+    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub fn mk(n: i32) -> Self { return Self { n: n }; }\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go() -> nil {\n    let b = Bar::mk(1);\n}\n";
+    let hs = s.inlay_all("file:///t/main.rut", src);
+    assert_eq!(labels(&hs), [": Bar", "n:"], "{hs:?}");
+    assert_eq!(pos(&hs[1]), pos_json(src, "1);", 1), "{}", hs[1]);
+    // a partial call is short one arg for the receiver-inclusive
+    // arity: no labels, never wrong ones
+    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> nil {\n    Bar::g(b);\n}\n";
+    let hs = s.inlay_all("file:///t/main.rut", src);
+    assert!(hs.is_empty(), "{:?}", labels(&hs));
+}
+
+#[test]
 fn arity_mismatch_means_no_hints() {
     // the lets are annotated (type hints would otherwise fire —
     // inference doesn't arity-check); only the PARAMETER hints are

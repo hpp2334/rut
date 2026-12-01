@@ -499,6 +499,39 @@ fn a_cross_module_ctor_impl_is_no_signature_of_the_class() {
 }
 }
 
+// ---- the unbound member call: `T::m(recv, ..)` ----
+
+#[test]
+fn a_member_value_call_shows_the_receiver_as_parameter_one() {
+    let mut s = S::boot();
+    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> i32 {\n    return Bar::g(b, \"ab\");\n}\n";
+    let uri = "file:///t/main.rut";
+    let (lbl, slot, pieces) = slot_of(&s.sig_at(uri, src, "\"ab\"", 1));
+    assert_eq!(lbl, "pub fn g(self, x: str) -> i32");
+    assert_eq!(slot, Some(1), "the second argument is `x`");
+    assert_eq!(pieces, ["self", "x: str"], "`self` IS argument 1");
+    // on the receiver itself: the first slot
+    let (_, slot, _) = slot_of(&s.sig_at(uri, src, "b, \"ab\"", 1));
+    assert_eq!(slot, Some(0));
+    // mid-typing after the receiver: `x`'s slot
+    let (_, slot, _) = slot_of(&s.sig_in(uri, src, "Bar::g(b,", 1, 9));
+    assert_eq!(slot, Some(1));
+}
+
+#[test]
+fn a_class_method_value_call_counts_only_its_params() {
+    let mut s = S::boot();
+    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub fn mk(n: i32) -> Self { return Self { n: n }; }\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go() -> nil {\n    let b = Bar::mk(1);\n}\n";
+    let (lbl, slot, pieces) = slot_of(&s.sig_at("file:///t/main.rut", src, "1);", 1));
+    assert_eq!(lbl, "pub fn mk(n: i32) -> Self");
+    assert_eq!(slot, Some(0));
+    assert_eq!(pieces, ["n: i32"], "no receiver slot on a class method");
+    // one argument too many: no slot left, never a clamped answer
+    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> i32 {\n    return Bar::g(b, \"ab\", 3);\n}\n";
+    let h = s.sig_at("file:///t/main.rut", src, "3);", 1);
+    assert!(h.is_null(), "{h}");
+}
+
 both_uri_shapes! {
 #[test]
 fn a_generic_newtype_call_mints_with_its_binder() {

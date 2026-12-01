@@ -305,6 +305,18 @@ impl<'a> CallCx<'a> {
         };
         let ast = self.w.file(self.file).doc.ast();
         let segs = &h.get(ast).segs;
+        // `T::m(recv, args…)` — the receiver slot is argument 1 and
+        // takes no hint; the declared names label the rest
+        if segs.len() == 2 {
+            if let Some(names) = self
+                .member_params_unbound(ast.name(segs[0].name.ident), ast.name(segs[1].name.ident))
+            {
+                // only a self-bearing member's value has a receiver slot
+                let skip = usize::from(names.first().is_some_and(|n| n == "self"));
+                self.arg_hints_skipping(&names, args, skip);
+            }
+            return;
+        }
         if segs.len() != 1 {
             return;
         }
@@ -382,14 +394,27 @@ impl<'a> CallCx<'a> {
         Some(crate::resolve::callee_fn_view(t)?.params())
     }
 
+    /// the unbound member's parameter names, `self` in place — the
+    /// receiver is argument 1 of `T::m(recv, ..)`
+    fn member_params_unbound(&self, ty_name: &str, member: &str) -> Option<Vec<String>> {
+        let t = crate::resolve::member_callee(self.w, self.file, ty_name, member)?;
+        Some(crate::resolve::callee_fn_view(t)?.params_unbound())
+    }
+
     /// one PARAMETER hint per arg, at the arg's first byte — only on
     /// the exact-arity match (the survey's "mismatch → no hints, never
     /// wrong hints" law)
     fn arg_hints(&mut self, params: &[String], args: &[ExprRef]) {
+        self.arg_hints_skipping(params, args, 0);
+    }
+
+    /// [`arg_hints`](Self::arg_hints) with the leading `skip` slots
+    /// unpriced — the unbound member call's receiver carries no label
+    fn arg_hints_skipping(&mut self, params: &[String], args: &[ExprRef], skip: usize) {
         if params.len() != args.len() || args.is_empty() {
             return;
         }
-        for (p, a) in params.iter().zip(args) {
+        for (p, a) in params.iter().zip(args).skip(skip) {
             self.out.push(InlayRow {
                 byte: a.span(self.w.file(self.file).doc.ast()).lo,
                 label: format!("{p}:"),

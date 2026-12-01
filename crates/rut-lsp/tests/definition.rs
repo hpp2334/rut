@@ -111,6 +111,17 @@ fn method_call_jumps_to_the_impl_fn_name() {
 }
 
 #[test]
+fn a_member_value_jumps_to_the_impl_fn_name() {
+    // `Bar::g` in a VALUE position (no call parens) is the member's
+    // function value — definition still lands on the declaring member
+    let mut s = S::boot();
+    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go() -> nil {\n    let y = Bar::g;\n}\n";
+    let hits = s.def_in("file:///t/main.rut", src, "Bar::g;", 1, 5);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_target(src, &hits[0], "g(self, x", 1, 1, "the impl fn name");
+}
+
+#[test]
 fn enum_member_jumps_to_its_decl_ident() {
     let mut s = S::boot();
     let src = "enum Color { Red, Blue }\nfn pick(c: Color) -> Color {\n    return c;\n}\nfn go() -> Color {\n    return Color::Red;\n}\n";

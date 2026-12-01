@@ -307,8 +307,16 @@ fn path_ty<'a>(
             });
         if let Some(start) = head_ty {
             let mut cur = start;
-            for seg in &segs[1..] {
-                cur = field_ty(idxs, &cur.head(), ast.name(seg.name.ident))?;
+            for (i, seg) in segs[1..].iter().enumerate() {
+                match field_ty(idxs, &cur.head(), ast.name(seg.name.ident)) {
+                    Some(t) => cur = t,
+                    // the member-value law: `T::m` is the member's
+                    // function pointer, not a field
+                    None if i + 1 == segs.len() - 1 => {
+                        return member_value_ty(idxs, &cur.head(), ast.name(seg.name.ident));
+                    }
+                    None => return None,
+                }
             }
             return Some(cur);
         }
@@ -335,9 +343,19 @@ fn call_ty<'a>(
     qual: &impl Fn(&[String], bool) -> Option<QualHit<'a>>,
 ) -> Option<Ty> {
     if let ExprRef::Path(h) = callee {
+        let pos = h.span(ast).lo;
         let segs = &h.get(ast).segs;
         if segs.len() == 1 {
             let name = ast.name(segs[0].name.ident);
+            // a local of fn type shadows the file scope (the layer law)
+            if let Some(b) = rut_ast::resolve_binding(home.doc.bindings(), pos, segs[0].name.ident)
+            {
+                if let Some(t) = binding_ty(home, idxs, b, qual) {
+                    if let Shape::Fn { ret, .. } = t.shape {
+                        return Some(*ret);
+                    }
+                }
+            }
             // the ONE home first: what the QUERIED FILE binds by this
             // name (its own decl, a use leaf, the ambient rows)
             // — the flat unique-match below is the hook-less callers'
@@ -393,18 +411,33 @@ fn call_ty<'a>(
             }
             return None;
         }
-        // `Type::new(..)` — the two-seg shape IS the head's type; the
-        // args ride whichever seg the tree recorded them on (the head,
-        // in the `HashMap<i32, str>::new(..)` spelling the parser's
-        // PathGen staging builds)
-        if segs.len() == 2 && ast.name(segs[1].name.ident) == "new" {
-            let name = ast.name(segs[0].name.ident);
-            return Some(
-                segs.iter()
-                    .find(|s| !s.generics.is_empty())
-                    .map(|s| written_arg_ty(home, ast, name, &s.generics))
-                    .unwrap_or_else(|| Ty::named(name)),
-            );
+        if segs.len() == 2 {
+            // `Type::new(..)` — the two-seg shape IS the head's type;
+            // the args ride whichever seg the tree recorded them on
+            // (the head, in the `HashMap<i32, str>::new(..)` spelling
+            // the parser's PathGen staging builds)
+            if ast.name(segs[1].name.ident) == "new" {
+                let name = ast.name(segs[0].name.ident);
+                return Some(
+                    segs.iter()
+                        .find(|s| !s.generics.is_empty())
+                        .map(|s| written_arg_ty(home, ast, name, &s.generics))
+                        .unwrap_or_else(|| Ty::named(name)),
+                );
+            }
+            // `Bar::g(..)` — the unbound member applied to the receiver
+            if let Some(t) = member_ret(
+                home,
+                idxs,
+                ast,
+                ast.name(segs[0].name.ident),
+                ast.name(segs[1].name.ident),
+                &segs[1].generics,
+                args,
+                qual,
+            ) {
+                return Some(t);
+            }
         }
         // `m::mk(..)` — a module-qualified callee: the namespace lane
         // resolves it (the ONE home — the collection's
@@ -487,6 +520,54 @@ fn member_ret<'a>(
         // an enum variant is no callee — nothing to price
         MemberTarget::EnumMember(_) => None,
     }
+}
+
+/// `T::m` — the member's unbound value: the receiver first, then the
+/// declared parameters. An undeclared parameter type is a miss (never
+/// wrong text); a `self` slot types as the head's own name. A generic
+/// member (or a generic owner) is no monomorphic value — a miss too.
+fn member_value_ty(idxs: &[&File], ty_head: &str, member: &str) -> Option<Ty> {
+    let MemberTarget::ImplFn(fv) = super::member_callee_in(idxs.iter().copied(), ty_head, member)?
+    else {
+        return None; // a field / enum variant is not a value
+    };
+    if !fv.generics().is_empty() || owner_is_generic(&fv) {
+        return None;
+    }
+    let ret = fv.ret()?;
+    let takes_self = fv.takes_self();
+    let mut params = Vec::new();
+    if takes_self {
+        let owner = fv.owner()?;
+        params.push(Ty::named(&owner));
+    }
+    for (i, p) in fv.param_tys().into_iter().enumerate() {
+        if takes_self && i == 0 {
+            continue; // the receiver slot, pushed above
+        }
+        params.push(p?);
+    }
+    Some(Ty::fn_ty(params, ret))
+}
+
+/// does the member's owning type spell generic parameters? Its concrete
+/// arguments would be the head's (`Box<i32>::get`); without a
+/// substitution here the unresolved binder would be wrong text
+fn owner_is_generic(fv: &FnView<'_>) -> bool {
+    let Some(owner) = fv.owner() else {
+        return false;
+    };
+    let Some(ty) = fv.file.ty(&owner) else {
+        return false;
+    };
+    let ast = fv.file.doc.ast();
+    if let Some(d) = ty.h.downcast::<rut_ast::ClassNode>() {
+        return !d.get(ast).generics.is_empty();
+    }
+    if let Some(d) = ty.h.downcast::<rut_ast::StructNode>() {
+        return !d.get(ast).generics.is_empty();
+    }
+    false
 }
 
 /// a callee fn view's ret at a call site — the written ret priced for

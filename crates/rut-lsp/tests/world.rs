@@ -377,6 +377,24 @@ fn self_hovers_the_enclosing_type_and_defines_nothing() {
 
 both_uri_shapes! {
 #[test]
+fn a_used_types_member_value_types_over_the_world_window() {
+    // the member value's inference asks the same window the member
+    // call does — a used class's impl fn answers from its own file
+    let mut s = S::boot();
+    s.index_mod_at(
+        "file:///ws/lib/mod.rut",
+        "lib",
+        "",
+        "pub class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\n",
+    );
+    let src = "use lib::{ Bar };\nfn go(b: Bar) -> nil {\n    let y = Bar::g;\n}\n";
+    let md = markdown(s.hover_in("file:///t/main.rut", src, "let y", 1, 4));
+    assert!(md.contains("let y: fn(Bar, str) -> i32"), "{md}");
+}
+}
+
+both_uri_shapes! {
+#[test]
 fn reference_scans_resolve_each_file_under_its_own_package_context() {
     let mut s = S::boot();
     s.index_mod_at("file:///ws/app/mod.rut", "app", "", "mod helper;\nmod x;\n");

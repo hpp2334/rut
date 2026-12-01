@@ -181,6 +181,32 @@ impl<'a> FnView<'a> {
         unreachable!("a fn view addresses a fn node")
     }
 
+    /// the declared parameter names with the receiver in place — the
+    /// unbound member call (`T::m(recv, ..)`) prices its arguments
+    /// positionally, so `self` is argument 1
+    pub(crate) fn params_unbound(&self) -> Vec<String> {
+        let ast = self.ast();
+        macro_rules! pu {
+            ($t:ty) => {
+                if let Some(d) = self.h.downcast::<$t>() {
+                    return d
+                        .get(ast)
+                        .params
+                        .iter()
+                        .map(|p| match p {
+                            ParamRef::Param(ph) => ast.name(ph.get(ast).name.ident).to_string(),
+                            ParamRef::SelfParam(_) => "self".to_string(),
+                            ParamRef::Error(_) => String::new(),
+                        })
+                        .collect();
+                }
+            };
+        }
+        pu!(FnNode);
+        pu!(MethodDeclNode);
+        unreachable!("a fn view addresses a fn node")
+    }
+
     pub(crate) fn doc_lines(&self) -> Vec<String> {
         let ast = self.ast();
         macro_rules! dd {
