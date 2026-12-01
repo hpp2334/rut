@@ -1,0 +1,468 @@
+//! The member-value law, phase 1 (local types): every inherent member of
+//! a type is a function value at `T::m` — the receiver is its first
+//! parameter, never captured. The value form is a 0-capture closure over
+//! the same instantiation the direct call mints.
+
+use rut_vm::interp::{HostRegistry, Limits, Vm};
+use std::path::PathBuf;
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// The consumer world: ink mounted for the logger, the app package's own
+/// source. A `mod` child rides the same manifest (the file-form module).
+fn bundle(src: &str) -> rut_driver::Bundle {
+    bundle_with(src, &[])
+}
+
+fn bundle_with(src: &str, children: &[(&str, &str)]) -> rut_driver::Bundle {
+    let mut program = rut_driver::Bundle::builder();
+    let ink = rut_native::dir_pkgs(&root().join("rut/ink")).expect("mount ink");
+    for p in ink.pkgs() {
+        program = program.pkg(p.clone());
+    }
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    let mut map = std::collections::BTreeMap::new();
+    for (name, text) in children {
+        map.insert(
+            name.to_string(),
+            rut_driver::ModSource {
+                path: name.to_string(),
+                vis: rut_ast::Vis::Self_,
+                text: text.to_string(),
+                file: format!("{name}/mod.rut"),
+            },
+        );
+    }
+    program = program.pkg(
+        rut_driver::Pkg::builder("app", src, rut_driver::Mode::Impl)
+            .children(map)
+            .manifest(rut_driver::Manifest::lib("app", &["ink"]))
+            .build(),
+    );
+    program.build()
+}
+
+fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
+    let program = bundle(src);
+    let ctx = program.host_pkg_ctx();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
+        .expect("the module composes");
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "diags:\n{}",
+        compiled
+            .graph
+            .diags
+            .iter()
+            .map(|d| d.msg.clone())
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    let prog = compiled.graph.program.expect("linked program");
+    let flat = rut_core::link::flatten(prog);
+    rut_vm::verify::verify(&flat).expect("verify");
+    let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let sink = lines.clone();
+    let mut hosts = HostRegistry::new();
+    hosts.install_host_pkg(
+        &ctx,
+        rut_std::logger::pkg(move |m| sink.borrow_mut().push(m.to_string())),
+    );
+    hosts.install_host_pkg(&ctx, rut_std::math::pkg());
+    hosts.verify_against(&ctx.flatten());
+    let limits = Limits {
+        fuel: Some(8_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+        interrupt_every: 1024,
+    };
+    let vm = Vm::builder()
+        .program(std::rc::Rc::new(flat))
+        .limits(limits)
+        .hosts(hosts)
+        .build()
+        .expect("vm");
+    (vm, lines)
+}
+
+fn run(src: &str) -> Vec<String> {
+    let (mut vm, lines) = setup(src);
+    vm.call::<_, ()>("main", ()).expect("main");
+    let out = lines.borrow().clone();
+    out
+}
+
+fn diags(src: &str) -> Vec<String> {
+    let program = bundle(src);
+    match rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph.diags.iter().map(|d| d.msg.clone()).collect(),
+        Err(e) => vec![e.msg],
+    }
+}
+
+fn diags_with(src: &str, children: &[(&str, &str)]) -> Vec<String> {
+    let program = bundle_with(src, children);
+    match rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph.diags.iter().map(|d| d.msg.clone()).collect(),
+        Err(e) => vec![e.msg],
+    }
+}
+
+#[test]
+fn a_member_value_is_the_unbound_member() {
+    let lines = run(r#"
+use ink::{ Logger };
+
+class Tally { n: i32; }
+
+impl Tally {
+    pub fn of(n: i32) -> Self { return Self { n: n }; }
+    pub fn plus(self, k: i32) -> i32 { return self.n + k; }
+}
+
+entry fn main() {
+    let log = Logger("t");
+    let b = Tally::of(1);
+    let f: fn(Tally, i32) -> i32 = Tally::plus;   // the member value
+    log.info(f"{f(b, 2)}");
+}
+"#);
+    assert_eq!(lines, vec!["3"], "{lines:?}");
+}
+
+/// The acceptance surface's own spelling: `let y = Bar::g; y(b, "ab")`
+/// runs the member's body with `b` as the receiver.
+#[test]
+fn a_member_value_takes_the_receiver_as_its_first_parameter() {
+    let lines = run(r#"
+use ink::{ Logger };
+
+class Bar { n: i32; }
+
+impl Bar {
+    pub fn mk(n: i32) -> Self { return Self { n: n }; }
+    pub fn g(self, x: str) -> i32 { return self.n + x.len(); }
+}
+
+entry fn main() {
+    let log = Logger("t");
+    let b = Bar::mk(1);
+    let y = Bar::g;
+    log.info(f"{y(b, "ab")}");
+}
+"#);
+    assert_eq!(lines, vec!["3"], "{lines:?}");
+}
+
+/// A class method (no `self`) has a value too — the law has no
+/// static/instance split at the value position.
+#[test]
+fn a_class_method_value_has_no_receiver_slot() {
+    let lines = run(r#"
+use ink::{ Logger };
+
+class Tally { n: i32; }
+
+impl Tally {
+    pub fn of(n: i32) -> Self { return Self { n: n }; }
+    pub fn plus(self, k: i32) -> i32 { return self.n + k; }
+}
+
+entry fn main() {
+    let log = Logger("t");
+    let mk = Tally::of;
+    let b = mk(4);
+    let f: fn(Tally, i32) -> i32 = Tally::plus;
+    log.info(f"{f(b, 2)}");
+}
+"#);
+    assert_eq!(lines, vec!["6"], "{lines:?}");
+}
+
+#[test]
+fn a_struct_member_is_a_value_too() {
+    let lines = run(r#"
+use ink::{ Logger };
+
+struct Pair { a: i32; b: i32 }
+
+impl Pair {
+    pub fn sum(self) -> i32 { return self.a + self.b; }
+    pub fn zero() -> i32 { return 0; }
+}
+
+entry fn main() {
+    let log = Logger("t");
+    let f = Pair::sum;
+    let g = Pair::zero;
+    let p = Pair { a: 2, b: 3 };
+    log.info(f"{f(p)} {g()}");
+}
+"#);
+    assert_eq!(lines, vec!["5 0"], "{lines:?}");
+}
+
+/// An enum's inherent member is a value; the variant namespace keeps
+/// precedence (`Color::Red` is the variant).
+#[test]
+fn an_enum_member_is_a_value_and_variants_still_win() {
+    let lines = run(r#"
+use ink::{ Logger };
+
+enum Color { Red, Blue }
+
+impl Color {
+    pub fn score(self) -> i32 {
+        if (self == Color::Red) { return 10; }
+        return 20;
+    }
+}
+
+entry fn main() {
+    let log = Logger("t");
+    let red = Color::Red;
+    let f = Color::score;
+    log.info(f"{f(red)} {f(Color::Blue)}");
+}
+"#);
+    assert_eq!(lines, vec!["10 20"], "{lines:?}");
+}
+
+/// Cell values share: the value form moves the caller's object exactly
+/// like `b.bump()` would — nothing copies.
+#[test]
+fn the_value_form_shares_the_receiver_cell() {
+    let lines = run(r#"
+use ink::{ Logger };
+
+class Counter { n: i32; }
+
+impl Counter {
+    pub fn of(n: i32) -> Self { return Self { n: n }; }
+    pub fn bump(self) -> i32 { self.n += 1; return self.n; }
+}
+
+entry fn main() {
+    let log = Logger("t");
+    let b = Counter::of(0);
+    let y = Counter::bump;
+    let a = y(b);
+    log.info(f"{a} {b.n}");
+}
+"#);
+    assert_eq!(lines, vec!["1 1"], "{lines:?}");
+}
+
+/// `Box::get` in a value position takes the class arguments from the
+/// expected `fn` type's first parameter (the receiver slot).
+#[test]
+fn the_expected_fn_type_names_the_class_arguments() {
+    let lines = run(r#"
+use ink::{ Logger };
+
+class Box<T> { v: T; }
+
+impl<T> Box<T> {
+    pub fn make(v: T) -> Self { return Self { v: v }; }
+    pub fn get(self) -> T { return self.v; }
+}
+
+entry fn main() {
+    let log = Logger("t");
+    let f: fn(Box<i32>) -> i32 = Box::get;
+    let b = Box<i32>::make(9);
+    log.info(f"{f(b)}");
+}
+"#);
+    assert_eq!(lines, vec!["9"], "{lines:?}");
+}
+
+#[test]
+fn a_bare_generic_member_diagnoses_with_the_spelling() {
+    let ds = diags(
+        r#"
+class Bar { n: i32; }
+
+impl Bar {
+    pub fn of(n: i32) -> Self { return Self { n: n }; }
+    pub fn put<T>(self, v: T) -> i32 { return 1; }
+}
+
+entry fn main() {
+    let f = Bar::put;
+}
+"#,
+    );
+    assert!(
+        ds.iter()
+            .any(|d| d == "`Bar::put` is generic — spell the type arguments (`Bar::put<..>`)"),
+        "{ds:?}"
+    );
+}
+
+#[test]
+fn a_bare_generic_class_diagnoses_with_the_spelling() {
+    let ds = diags(
+        r#"
+class Box<T> { v: T; }
+
+impl<T> Box<T> {
+    pub fn make(v: T) -> Self { return Self { v: v }; }
+}
+
+entry fn main() {
+    let f: fn(i32) -> i32 = Box::make;
+}
+"#,
+    );
+    assert!(
+        ds.iter().any(
+            |d| d == "cannot infer the type arguments for `Box` — spell them (`Box<..>::make`)"
+        ),
+        "{ds:?}"
+    );
+}
+
+#[test]
+fn an_async_member_has_no_value() {
+    let ds = diags(
+        r#"
+class A { n: i32; }
+
+impl A {
+    pub fn of() -> Self { return Self { n: 1 }; }
+    pub async fn go(self) -> i32 { return self.n; }
+}
+
+entry fn main() {
+    let f = A::go;
+}
+"#,
+    );
+    assert!(
+        ds.iter()
+            .any(|d| d == "`A::go` is async — async methods have no value in this build"),
+        "{ds:?}"
+    );
+}
+
+/// A private member is refused through the member dial, exactly as on a
+/// call: the access stands outside the declaring module.
+#[test]
+fn a_private_member_keeps_the_visibility_dial() {
+    let root_src = r#"
+mod a;
+
+entry fn main() {
+    let f = C::secret;
+    let _ = f;
+}
+"#;
+    let child = r#"
+pub class C { n: i32; }
+
+impl C {
+    pub fn of(n: i32) -> Self { return Self { n: n }; }
+    fn secret(self) -> i32 { return self.n; }
+}
+"#;
+    let ds = diags_with(root_src, &[("a", child)]);
+    assert!(
+        ds.iter().any(|d| d.contains("`C.secret`")
+            && d.contains("is private to module")
+            && d.contains("declare it `pub`")),
+        "{ds:?}"
+    );
+}
+
+#[test]
+fn a_builtin_head_names_the_builtin_type() {
+    let ds = diags(
+        r#"
+entry fn main() {
+    let f = str::len;
+}
+"#,
+    );
+    assert_eq!(
+        ds,
+        vec!["no member `len` on the builtin type `str`"],
+        "{ds:?}"
+    );
+}
+
+#[test]
+fn an_interface_head_has_signatures_not_values() {
+    let ds = diags(
+        r#"
+interface Shape {
+    fn area(self) -> i32;
+}
+
+entry fn main() {
+    let f = Shape::area;
+}
+"#,
+    );
+    assert!(
+        ds.iter().any(|d| d
+            == "`Shape` is an interface — its members are signatures; call one on a value (`x.area(..)`)"),
+        "{ds:?}"
+    );
+}
+
+/// The unknown-name join is `::` — the path the author actually wrote.
+#[test]
+fn an_unresolved_qualified_path_joins_with_colons() {
+    let ds = diags(
+        r#"
+entry fn main() {
+    let f = Nope::thing;
+}
+"#,
+    );
+    assert!(
+        ds.iter().any(|d| d == "unknown name `Nope::thing`"),
+        "{ds:?}"
+    );
+}
+
+/// The function-type pin: the outer grouping parens and elided
+/// parameter types bind under the expected `fn` type.
+#[test]
+fn the_outer_grouping_parens_and_elided_params_bind() {
+    let lines = run(r#"
+use ink::{ Logger };
+
+class Tally { n: i32; }
+
+impl Tally {
+    pub fn of(n: i32) -> Self { return Self { n: n }; }
+    pub fn plus(self, k: i32) -> i32 { return self.n + k; }
+}
+
+entry fn main() {
+    let log = Logger("t");
+    let f: (fn (Tally, i32) -> u64) = fn (t, n) -> u64 { return t.plus(n) as u64; };
+    let b = Tally::of(1);
+    log.info(f"{f(b, 2)}");
+}
+"#);
+    assert_eq!(lines, vec!["3"], "{lines:?}");
+}

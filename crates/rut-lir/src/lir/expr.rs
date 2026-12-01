@@ -4,8 +4,42 @@
 
 use super::*;
 use crate::check::{float_suffix_ty, int_suffix_ty, numeric_prim, TcResult};
+use crate::lir::call::ResolvedHead;
 use rut_core::binary::ConstVal;
 use rut_core::sym;
+
+/// The member-value law's one projection: a resolved member's concrete
+/// signature (receiver first) plus everything the mint needs. The value
+/// lane and the call lane are the only consumers.
+pub(crate) struct MemberProj {
+    pub dname: IdentId,
+    pub mname: IdentId,
+    /// class substitution ++ the member's own (already spelled) args
+    pub subst: Vec<(IdentId, TypeId)>,
+    /// [self_ty?, ...declared] — the callee body's own `params` rows
+    pub ptys: Vec<TypeId>,
+    pub ret: TypeId,
+    /// the exporter's fn for a plain used class; `None` = mint locally
+    pub fixed: Option<u32>,
+}
+
+impl MemberProj {
+    /// The one mint: `ensure_inst` is keyed on (method, subst), so a
+    /// value and a direct call of the same member share one body.
+    pub(crate) fn mint(&self, ctx: &mut Ctx, iface_origins: Vec<TypeId>) -> u32 {
+        if let Some(fid) = self.fixed {
+            return fid;
+        }
+        ctx.ensure_inst(crate::check::Inst {
+            key: crate::check::FnKey::Method {
+                data: self.dname,
+                name: self.mname,
+            },
+            subst: self.subst.clone(),
+            iface_origins,
+        })
+    }
+}
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     // ---- expressions ----
@@ -980,11 +1014,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if segs.len() == 2 {
             let base = segs[0].name.ident;
             let member = segs[1].name.ident;
-            if !segs[0].generics.is_empty() || !segs[1].generics.is_empty() {
-                self.ctx
-                    .err(sp, "generic paths are not supported in this build");
-                return Err(());
-            }
             // a LOCAL enum (the decl's member list) or a USED enum (the
             // carried descriptor row — the member values ride it), with
             // the own-package import lane between: the name binds
@@ -1019,6 +1048,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 };
             if let Some((ty, members)) = enum_hit {
                 if let Some(i) = members.iter().position(|(m, _)| *m == member) {
+                    if !segs[0].generics.is_empty() || !segs[1].generics.is_empty() {
+                        self.ctx
+                            .err(sp, "generic paths are not supported in this build");
+                        return Err(());
+                    }
                     let reg = self.new_reg(ty);
                     self.emit(
                         Op::EnumNew {
@@ -1030,15 +1064,32 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     );
                     return Ok(ty);
                 }
+                // NOT a variant — the member lane answers below (`Color::red`)
+            }
+        }
+        // ---- the member-value lane: `T::m` is the member's function
+        // pointer (the receiver is its first parameter) ----
+        if segs.len() == 2 {
+            let (head, member) = (&segs[0], &segs[1]);
+            if self.ctx.find_iface(head.name.ident).is_some() {
                 self.ctx.err(
                     sp,
                     format!(
-                        "`{}` is not a member of enum {}",
-                        self.ctx.name(member),
-                        self.ctx.name(base)
+                        "`{}` is an interface — its members are signatures; call one on a value (`x.{}(..)`)",
+                        self.ctx.name(head.name.ident),
+                        self.ctx.name(member.name.ident)
                     ),
                 );
                 return Err(());
+            }
+            if !matches!(
+                self.resolve_static_head(head.name.ident),
+                ResolvedHead::Nothing
+            ) {
+                let home = self.ctx.cur_mod.clone();
+                let proj = self.project_path(head, member, &home, expected, sp)?;
+                let fid = proj.mint(self.ctx, vec![]);
+                return self.make_fn_value(fid, proj.ptys, proj.ret, sp);
             }
         }
         // qualified value path (`mod.CONST`, `mod.Enum.Member`) —
@@ -1066,7 +1117,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 segs.iter()
                     .map(|s| self.ctx.name(s.name.ident).to_string())
                     .collect::<Vec<_>>()
-                    .join(".")
+                    .join("::")
             ),
         );
         Err(())
@@ -1468,6 +1519,235 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             );
         }
         Ok(fty)
+    }
+
+    // ---- the member-value law's projection ----
+
+    #[allow(clippy::too_many_arguments)] // the law's one face: owner, subst, signature scope, span
+    pub(crate) fn project_member(
+        &mut self,
+        dname: IdentId,
+        class_subst: &[(IdentId, TypeId)],
+        self_ty: TypeId,
+        mnode: Handle<MethodDeclNode>,
+        method_generics: &[TyRef],
+        head_mod: &str,
+        sp: Span,
+        member_span: Span,
+    ) -> TcResult<MemberProj> {
+        let md = mnode.get(self.ctx.ast).clone();
+        let mname = md.name.ident;
+        // the member dial, exactly as on a call
+        if let Some(msg) = self
+            .ctx
+            .member_vis_err(dname, mnode.span(self.ctx.ast), mname, md.vis())
+        {
+            self.ctx.err(sp, msg);
+            return Err(());
+        }
+        // an async member has no value (the free-fn rule)
+        if md.is_async() {
+            self.ctx.err(
+                sp,
+                format!(
+                    "`{}::{}` is async — async methods have no value in this build",
+                    self.ctx.name(dname),
+                    self.ctx.name(mname)
+                ),
+            );
+            return Err(());
+        }
+        // the member's own binders are spelled at the site
+        let site_args = self.check_method_generics(mname, md.generics.len(), method_generics)?;
+        if site_args.len() != md.generics.len() {
+            self.ctx.err(
+                member_span,
+                format!(
+                    "`{}::{}` is generic — spell the type arguments (`{}::{}<..>`)",
+                    self.ctx.name(dname),
+                    self.ctx.name(mname),
+                    self.ctx.name(dname),
+                    self.ctx.name(mname)
+                ),
+            );
+            return Err(());
+        }
+        let mut subst = class_subst.to_vec();
+        subst.extend(md.generics.iter().copied().zip(site_args));
+        // the callee's module and instantiation own the signature
+        let saved_mod = self.ctx.cur_mod.clone();
+        let saved_self = self.self_ty;
+        let saved_subst = std::mem::replace(&mut self.subst, subst.clone());
+        self.ctx.cur_mod = head_mod.to_string();
+        self.self_ty = Some(self_ty);
+        self.ctx.admit_bounds(&md.bounds, &subst, sp);
+        let mut ptys = Vec::with_capacity(md.params.len());
+        for p in &md.params {
+            ptys.push(if self.ctx.is_self_param(*p) {
+                self_ty // `param_ty` is None for `self`
+            } else {
+                self.ctx
+                    .param_ty(*p)
+                    .map(|t| self.resolve_type_now(t))
+                    .unwrap_or(TY_I32)
+            });
+        }
+        let ret = md.ret.map(|r| self.resolve_type_now(r)).unwrap_or(TY_NIL);
+        self.self_ty = saved_self;
+        self.subst = saved_subst;
+        self.ctx.cur_mod = saved_mod;
+        Ok(MemberProj {
+            dname,
+            mname,
+            subst,
+            ptys,
+            ret,
+            fixed: None,
+        })
+    }
+
+    /// The path face: `T::m` segments → the projection. The head comes
+    /// through the one head door; the class arguments are the head's
+    /// spelled generics, else the expected `fn` type's receiver slot.
+    pub(crate) fn project_path(
+        &mut self,
+        head: &PathSeg,
+        member: &PathSeg,
+        head_mod: &str,
+        expected: Option<TypeId>,
+        sp: Span,
+    ) -> TcResult<MemberProj> {
+        let dname = head.name.ident;
+        let mname = member.name.ident;
+        match self.resolve_static_head(dname) {
+            ResolvedHead::Data(n, d) => {
+                let Some((_, mnode)) = d.methods.iter().find(|(m, _)| *m == mname).cloned() else {
+                    self.ctx.err(
+                        member.name.span,
+                        format!(
+                            "no member `{}` on {} `{}`",
+                            self.ctx.name(mname),
+                            if matches!(d.kind, crate::check::DataKind::Class) {
+                                "class"
+                            } else {
+                                "struct"
+                            },
+                            self.ctx.name(n)
+                        ),
+                    );
+                    return Err(());
+                };
+                let takes_self = mnode
+                    .get(self.ctx.ast)
+                    .params
+                    .first()
+                    .is_some_and(|p| self.ctx.is_self_param(*p));
+                let args = self.class_args(head, &d.generics, n, mname, takes_self, expected)?;
+                let self_ty = if d.generics.is_empty() {
+                    d.ty
+                } else {
+                    self.ctx.mk_data_inst(n, args.clone(), sp)
+                };
+                let subst: Vec<(IdentId, TypeId)> = d.generics.iter().copied().zip(args).collect();
+                self.project_member(
+                    n,
+                    &subst,
+                    self_ty,
+                    mnode,
+                    &member.generics,
+                    head_mod,
+                    sp,
+                    member.name.span,
+                )
+            }
+            ResolvedHead::Enum(e) => {
+                let Some((_, mnode)) = e.methods.iter().find(|(m, _)| *m == mname).cloned() else {
+                    self.ctx.err(
+                        member.name.span,
+                        format!(
+                            "no member `{}` on enum `{}`",
+                            self.ctx.name(mname),
+                            self.ctx.name(dname)
+                        ),
+                    );
+                    return Err(());
+                };
+                self.project_member(
+                    dname,
+                    &[],
+                    e.ty,
+                    mnode,
+                    &member.generics,
+                    head_mod,
+                    sp,
+                    member.name.span,
+                )
+            }
+            ResolvedHead::Native(_) => {
+                // `str::len`, `bytes::from` — compiler-lowered, no body
+                self.ctx.err(
+                    member.name.span,
+                    format!(
+                        "no member `{}` on the builtin type `{}`",
+                        self.ctx.name(mname),
+                        self.ctx.name(dname)
+                    ),
+                );
+                Err(())
+            }
+            // Phase 2 adds ExternData / ExternGeneric; the lane gates on
+            // a non-Nothing head, so Nothing never reaches here
+            _ => Err(()),
+        }
+    }
+
+    /// `Box<i32>::g` spelled the arguments; `Box::get` in a value
+    /// position takes them from the expected `fn` type's first
+    /// parameter (the receiver slot — the only place the class appears).
+    #[allow(clippy::too_many_arguments)] // the law's face — head, member, expected, span
+    fn class_args(
+        &mut self,
+        head: &PathSeg,
+        generics: &[IdentId],
+        dname: IdentId,
+        mname: IdentId,
+        takes_self: bool,
+        expected: Option<TypeId>,
+    ) -> TcResult<Vec<TypeId>> {
+        if generics.is_empty() {
+            return Ok(vec![]);
+        }
+        if !head.generics.is_empty() {
+            return Ok(head
+                .generics
+                .iter()
+                .map(|g| self.resolve_type_now(*g))
+                .collect());
+        }
+        if takes_self {
+            if let Some(e) = expected {
+                if let TyKind::Fn { params, .. } = self.ctx.types.kind(e) {
+                    let hit = params
+                        .first()
+                        .and_then(|p| self.ctx.inst_data.get(p))
+                        .filter(|(ed, _)| *ed == dname)
+                        .map(|(_, args)| args.clone());
+                    if let Some(args) = hit {
+                        return Ok(args);
+                    }
+                }
+            }
+        }
+        self.ctx.err(
+            head.name.span,
+            format!(
+                "cannot infer the type arguments for `{}` — spell them (`{}<..>::{}`)",
+                self.ctx.name(dname),
+                self.ctx.name(dname),
+                self.ctx.name(mname)
+            ),
+        );
+        Err(())
     }
 
     pub(crate) fn load_const_let(

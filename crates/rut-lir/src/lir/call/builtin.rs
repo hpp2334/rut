@@ -9,7 +9,7 @@ use rut_core::sym;
 /// miss, named per kind, at the member segment. `Nothing` is a
 /// resolved answer, not a fall-through: the head binds no type, and
 /// the type tier's own cascade diagnoses it at the head segment.
-enum ResolvedHead {
+pub(crate) enum ResolvedHead {
     /// a core native head — the ambient constructor spellings
     /// (`bytes`/`str`) carry `None`; a surface builtin container
     /// (`opaque`, the used `Weak`) carries its row
@@ -722,7 +722,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// `extern_types` too: the template row answers first), plain
     /// extern types, enums — first hit wins; order preservation is
     /// behavior preservation.
-    fn resolve_static_head(&self, base: IdentId) -> ResolvedHead {
+    pub(crate) fn resolve_static_head(&self, base: IdentId) -> ResolvedHead {
         // the core natives: the ambient constructor spellings
         // (`bytes`/`str` — the pair-match arms' heads) and the
         // surface's builtin containers (`opaque`; the used

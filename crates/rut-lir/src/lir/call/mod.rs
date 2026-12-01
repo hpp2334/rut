@@ -25,6 +25,8 @@ mod inline;
 mod method;
 mod trait_static;
 
+pub(crate) use builtin::ResolvedHead;
+
 impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_call(
         &mut self,
