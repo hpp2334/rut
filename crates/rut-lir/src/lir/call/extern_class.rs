@@ -565,28 +565,43 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         class_args: &[TypeId],
         self_ty: TypeId,
         member_generics: &[TyRef],
-        sp: Span,
         member_span: Span,
+        as_value: bool,
     ) -> TcResult<MemberProj> {
         let m = self.ctx.extern_inherents[ih].methods[midx].clone();
         let (name, func, has_self, mgen) = (m.name, m.local, m.has_self, m.generics);
-        let _ = sp;
         // the method's own binders: spelled, or the law's fix
         let site_args = self.check_method_generics(name, mgen.len(), member_generics)?;
         if site_args.len() != mgen.len() {
             let owner = dname
                 .map(|d| self.ctx.name(d).to_string())
                 .unwrap_or_else(|| self.ctx.name(name).to_string());
-            self.ctx.err(
-                member_span,
+            let msg = if as_value {
+                // the value grammar cannot spell member generics, so the
+                // fix is the CALL form — the one spelling that parses.
+                let binders = mgen
+                    .iter()
+                    .map(|g| self.ctx.name(*g).to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!(
+                    "`{}::{}` is generic — a generic member has no value; call it with its type arguments (`{}::{}<{}>(..)`)",
+                    owner,
+                    self.ctx.name(name),
+                    owner,
+                    self.ctx.name(name),
+                    binders
+                )
+            } else {
                 format!(
                     "`{}::{}` is generic — spell the type arguments (`{}::{}<..>`)",
                     owner,
                     self.ctx.name(name),
                     owner,
                     self.ctx.name(name)
-                ),
-            );
+                )
+            };
+            self.ctx.err(member_span, msg);
             return Err(());
         }
         let subst = self.extern_class_subst(dname, class_args);
@@ -661,7 +676,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self_ty.unwrap_or(TY_NIL),
             member_generics,
             sp,
-            sp,
+            false,
         )?;
         if args.len() != proj.ptys.len() {
             self.ctx.err(
@@ -675,7 +690,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         let mut aregs = Vec::new();
-        let mut arg_tys = Vec::new();
         for (i, a) in args.iter().enumerate() {
             let t = self.compile_expr(*a, Some(proj.ptys[i]))?;
             if !self.widens_val(*a, t, proj.ptys[i]) {
@@ -690,19 +704,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
             }
             aregs.push(self.last_reg);
-            arg_tys.push(t);
         }
-        // trait-typed parameters specialize per concrete argument (the
-        // static lane's own origins law)
-        let mut iface_origins = Vec::new();
-        for (i, _) in args.iter().enumerate() {
-            if matches!(self.ctx.types.kind(proj.ptys[i]), TyKind::IfaceObj { .. })
-                && !matches!(self.ctx.types.kind(arg_tys[i]), TyKind::IfaceObj { .. })
-            {
-                iface_origins.push(arg_tys[i]);
-            }
-        }
-        let fid = proj.mint(self.ctx, iface_origins);
+        // the mirror request carries no interface origins: the owner-side
+        // body request never does (`compile_extern_method_call`'s rule),
+        // and link keys the ledger on them — minting with origins here
+        // would leave the stub unclaimed
+        let fid = proj.mint(self.ctx, vec![]);
         let dst = if proj.ret == TY_NIL {
             None
         } else {

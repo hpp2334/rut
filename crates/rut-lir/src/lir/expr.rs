@@ -1827,8 +1827,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     &args,
                     t,
                     &member.generics,
-                    sp,
                     member.name.span,
+                    true,
                 )
             }
             ResolvedHead::ExternGeneric(g) => {
@@ -1867,8 +1867,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     &args,
                     self_ty,
                     &member.generics,
-                    sp,
                     member.name.span,
+                    true,
                 )
             }
             ResolvedHead::Native(_) => {

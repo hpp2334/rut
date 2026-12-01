@@ -69,6 +69,17 @@ fn bundle_dep(app_src: &str) -> rut_driver::Bundle {
              \x20   pub fn of(v: T) -> Self { return Self { v: v }; }\n\
              \x20   pub fn get(self) -> T { return self.v; }\n\
              \x20   pub fn put(self, x: T) -> T { self.v = x; return self.v; }\n\
+             }\n\
+             pub interface Shape { fn area(self) -> i32; }\n\
+             pub class Circle { r: i32; }\n\
+             impl Circle {\n\
+             \x20   pub fn of(r: i32) -> Self { return Self { r: r }; }\n\
+             \x20   pub fn area(self) -> i32 { return self.r * self.r; }\n\
+             }\n\
+             pub class Holder<T> { v: T; }\n\
+             impl<T> Holder<T> {\n\
+             \x20   pub fn of(v: T) -> Self { return Self { v: v }; }\n\
+             \x20   pub fn show(self, s: Shape) -> i32 { return s.area(); }\n\
              }\n",
             rut_driver::Mode::Impl,
         )
@@ -631,6 +642,61 @@ entry fn main() {
 "#,
     );
     assert_eq!(lines, vec!["4 7 7"], "{lines:?}");
+}
+
+/// A used generic class's member whose parameter is interface-typed: the
+/// three spellings must share one mirror instantiation (the origins a
+/// mirror request carries must match the receiver lane's empty list).
+#[test]
+fn the_three_spellings_agree_on_a_used_classes_interface_param() {
+    let lines = run_dep(
+        r#"
+use ink::{ Logger };
+use libx::{ Circle, Holder };
+
+entry fn main() {
+    let log = Logger("t");
+
+    let h1 = Holder<i32>::of(0);
+    let c1 = Circle::of(4);
+    let a = Holder<i32>::show(h1, c1);    // direct
+
+    let h2 = Holder<i32>::of(0);
+    let c2 = Circle::of(4);
+    let b = h2.show(c2);                  // receiver
+
+    let h3 = Holder<i32>::of(0);
+    let c3 = Circle::of(4);
+    let f = Holder<i32>::show;            // value
+    let d = f(h3, c3);
+
+    log.info(f"{a} {b} {d}");
+}
+"#,
+    );
+    assert_eq!(lines, vec!["16 16 16"], "{lines:?}");
+}
+
+/// The `.`-read hint answers a used class's methods too (the extern rows
+/// are the only place the used class's method names live).
+#[test]
+fn a_used_class_method_read_names_the_value_spelling() {
+    let ds = diags_dep(
+        r#"
+use libx::{ Holder };
+
+entry fn main() {
+    let h = Holder<i32>::of(0);
+    let y = h.show;
+    let _ = y;
+}
+"#,
+    );
+    assert!(
+        ds.iter().any(|d| d
+            == "`Holder<i32>` has no field `show` — a method is a value at `Holder<i32>::show`, or call it (`x.show(..)`)"),
+        "{ds:?}"
+    );
 }
 
 /// A used enum's variant miss is the member lane's miss, named per kind.

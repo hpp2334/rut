@@ -270,7 +270,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             member_generics,
             &head_mod,
             sp,
-            sp,
+            mnode.span(self.ctx.ast),
             false,
         )?;
         if args.len() != proj.ptys.len() {
