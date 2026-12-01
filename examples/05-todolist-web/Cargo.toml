@@ -13,9 +13,9 @@ crate-type = ["cdylib", "rlib"]
 rut-core = { path = "../../crates/rut-core" }
 rut-ast = { path = "../../crates/rut-ast" }
 rut-driver = { path = "../../crates/rut-driver" }
-# no `http` feature: the page never wires — its walks ride
-# `HttpRemote::offline` over the build-time cache (primed via
-# `DepRemote::write`), so the wasm32 graph carries neither reqwest
+# no `http` feature: the page never wires — its walks ride the
+# depot over the build-time cache (primed via `Depot::put`), so the
+# wasm32 graph carries neither reqwest
 # nor tokio (whose rt-multi-thread does not exist on wasm).
 rut-native = { path = "../../crates/rut-native", default-features = false }
 rut-vm = { path = "../../crates/rut-vm" }

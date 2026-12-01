@@ -1,29 +1,29 @@
 //! The run chain — the fluent composition of ONE run:
-//! **`Offer` → `RutRun` → `Compiled` → `Vm`**.
+//! **`Session::builder()` → `Compiled` → `Vm`**.
 //!
-//! The offered world is bundles + host bodies (L6 — the pipeline
-//! stages stay internal). Offers ride ONE verb, [`RutRun::pkg`], over
-//! the [`Offer`] classification — the same lib/host pair the manifest
-//! `type` field spells:
+//! The composed world is bundles + host bodies (L6 — the pipeline
+//! stages stay internal). Bundles ride the compose door,
+//! [`SessionBuilder::bundle`] — the frozen program ([`Bundle::parse`]
+//! over packed bytes, or `Bundle::builder()`) mounts whole, its root
+//! claiming the default entrypoint; host bodies ride
+//! [`SessionBuilder::host`] (`rut_vm::HostPkg`), the ONE non-bundle
+//! door because functions are not program data. An explicit
+//! [`SessionBuilder::entrypoint`] outranks every bundle root.
 //!
 //! ```ignore
 //! let bundle = rut_driver::Bundle::parse(&bytes)?;   // decode + verify once
-//! let compiled = RutRun::new()
-//!     .pkg(&bundle)                                  // Offer::Lib — relocate + mount per world
-//!     .pkg(rut_std::math::pkg())                     // Offer::Host — the host bodies
-//!     .entrypoint("app")
+//! let compiled = rut_driver::Session::builder()
+//!     .bundle(bundle)                                // the whole program mounts
+//!     .host(rut_std::math::pkg())                    // the host bodies
+//!     .build()
 //!     .compile()?;
 //! let mut vm = Vm::builder().compiled(compiled).build()?;
 //! ```
 //!
-//! `&Bundle` and `HostPkg` coerce into [`Offer`] (`impl Into`), so the
-//! call site spells the verb, not the wrapping. Ephemeral source rides
-//! a source bundle: `pack_inline_pkg(name, text)` assembles one —
-//! assembly only, never compiles; the run compiles the member when it
-//! is offered. The walked pkg data — a dir/srczip walk's yield, a hand
-//! mount's builder shape — mounts through [`RutRun::mount`], the data
-//! door beside the classification. First offer wins: a pkg whose name
-//! is already offered is ignored.
+//! Ephemeral source rides a source bundle: `Bundle::builder()`
+//! composes one — assembly only, never compiles; the run compiles the
+//! member when it is offered. First offer wins: a pkg whose name is
+//! already offered is ignored.
 //!
 //! The `.compile()` law, in order:
 //! 1. any deferred offer refusal surfaces (an archive that decoded at
@@ -33,7 +33,7 @@
 //!    (first-pkg-wins override; the §0.14 law made literal);
 //! 3. close the world, mount rows — the offered pkgs mount into the
 //!    crate-internal table;
-//! 4. the host registry: every `Offer::Host` installs against the
+//! 4. the host registry: every `.host(..)` pkg installs against the
 //!    rows snapshot (the context is internal now — a wiring drift is
 //!    the loud panic, exactly as before);
 //! 5. the closure check — every `use` name in every offered source
@@ -49,47 +49,38 @@
 //!    `Err(RunError)`; compile diagnostics ride INSIDE
 //!    [`Compiled::graph`] exactly as they always did.
 
-mod archive;
-
 use std::collections::BTreeMap;
 
 use rut_ast::parser::Mode;
 
+use crate::compile::dump::ir_dump_of;
 use crate::graph::{compile_graph, GraphOutput};
-pub use crate::session::{Mounted, MountedBody};
-pub use archive::Bundle;
-
-pub use crate::session::HostRow;
+pub use crate::program::Bundle;
+pub(crate) use crate::session::{Mounted, MountedBody};
 
 /// A walk's yield: the pkgs in the closure (root included) and the
 /// root's name — mount them to a run through [`RutRun::mount`], one
 /// pkg at a time (or offer a decoded archive whole with
 /// [`RutRun::pkg`]).
 #[derive(Clone, Debug)]
-pub struct Walk {
+pub(crate) struct Walk {
     pub pkgs: Vec<Mounted>,
     pub root: String,
 }
 
-impl Walk {
-    /// The pkg mounted under `name` — `None` when the walk did not
-    /// carry it (first-mount-wins decided).
-    pub fn pkg(&self, name: &str) -> Option<&Mounted> {
-        self.pkgs.iter().find(|p| p.spec == name)
-    }
-}
-
-/// What one [`RutRun::pkg`] offer IS — the classification of the
-/// offered package, the same lib/host pair the manifest `type` field
-/// spells. Kinds as variants, not methods.
+/// What one offer IS — the classification of the offered package, the
+/// same lib/host pair the manifest `type` field spells. Kinds as
+/// variants, not methods. Crate-internal: the public door is
+/// `SessionBuilder::bundle(..)` (a whole program) + `.host(..)` (the
+/// bodies).
 #[allow(clippy::large_enum_variant)]
 // the payloads ARE the enum: decoded bundles move as values
 // through the graph — boxing would churn every construction/match
 // for a size win the graph never sees
-pub enum Offer<'a> {
+pub(crate) enum Offer<'a> {
     /// A rut package: a compiled archive (`Bundle::parse` — decoded
     /// once, relocated + mounted per world) or an in-memory source
-    /// member (`pack_inline_pkg` — assembled, never compiled; the run
+    /// member (`Bundle::builder()` — assembled, never compiled; the run
     /// compiles it when offered).
     Lib(&'a Bundle),
     /// Host bodies — the embedding Rust's own rows
@@ -137,7 +128,7 @@ impl std::error::Error for RunError {}
 
 /// A composed, compiled run: the linked graph (diags inside — check
 /// [`GraphOutput::diags`] before trusting [`GraphOutput::program`]) and
-/// the host registry every `Offer::Host` installed. Feeds the VM:
+/// the host registry every `.host(..)` pkg installed. Feeds the VM:
 /// `Vm::builder().compiled(compiled).build()`.
 pub struct Compiled {
     pub graph: GraphOutput,
@@ -153,6 +144,19 @@ impl std::fmt::Debug for Compiled {
             .field("program", &self.graph.program.is_some())
             .field("hosts", &true)
             .finish()
+    }
+}
+
+impl Compiled {
+    /// The IR dump — the record's own door (callers reached into
+    /// `graph.program` themselves). Empty when the compile produced no
+    /// linked program (the diags say why).
+    pub fn ir_dump(&self) -> String {
+        self.graph
+            .program
+            .as_ref()
+            .map(|p| ir_dump_of(&p.funcs, &p.interner))
+            .unwrap_or_default()
     }
 }
 
@@ -174,10 +178,11 @@ impl rut_vm::IntoVmParts for Compiled {
     }
 }
 
-/// The fluent run builder — `RutRun::new()`. An unnameable impl detail:
-/// compose with the chain methods and end at `.compile()`.
+/// The fluent run builder — `RutRun::new()`. Crate-internal since the
+/// seal: the compose door is `Session::builder()`, the program value
+/// is `Bundle` — this chain is the door's own machinery.
 #[derive(Default)]
-pub struct RutRun {
+pub(crate) struct RutRun {
     pkgs: BTreeMap<String, Mounted>,
     /// Offer refusals deferred from `pkg(..)` — an archive that
     /// decoded at `Bundle::parse` but failed its per-world mount.
@@ -241,21 +246,12 @@ pub(crate) fn core_pkg() -> Mounted {
     }
 }
 
-/// The declared host rows of a pkg set, async-expanded — the same
-/// snapshot `.compile()` installs against, exposed for hosts that bind
-/// RAW rows (full `scope::name` registrations on the registry) and want
-/// the `.d.rut` ↔ binding contract checked both ways
-/// (`HostRegistry::verify_against`). Pure: data in, table out.
-pub fn declared_host_fns(pkgs: &[Mounted]) -> rut_vm::interp::ExpectedHostFns {
-    host_pkg_ctx(pkgs).flatten()
-}
-
 /// The mounted host pkgs' declared rows, partitioned by registration
 /// scope — the snapshot `.compile()` installs against, for hosts that
 /// build registries OUTSIDE the chain (a bench probe's fresh `Vm` per
 /// iteration, a raw-row host's `verify_against`). Pure: data in,
 /// snapshot out.
-pub fn host_pkg_ctx(pkgs: &[Mounted]) -> rut_vm::interp::HostPkgContext {
+pub(crate) fn host_pkg_ctx(pkgs: &[Mounted]) -> rut_vm::interp::HostPkgContext {
     let mut session = crate::session::Session::new();
     for pkg in pkgs {
         let _ = session.mount(pkg.clone());
@@ -264,14 +260,14 @@ pub fn host_pkg_ctx(pkgs: &[Mounted]) -> rut_vm::interp::HostPkgContext {
 }
 
 impl RutRun {
-    /// The chain's head.
-    pub fn new() -> RutRun {
+    /// The chain's head — the compose door's own machinery.
+    pub(crate) fn new() -> RutRun {
         RutRun::default()
     }
 
     /// Offer a pkg — the ONE offering verb, over the [`Offer`]
     /// classification: `&Bundle` (a decoded archive — relocated +
-    /// mounted per world; or a source member from `pack_inline_pkg`)
+    /// mounted per world; or a source member from `Bundle::builder()`)
     /// coerces to [`Offer::Lib`], a `rut_vm::HostPkg` to
     /// [`Offer::Host`]. Walked pkg data rides the data door,
     /// [`RutRun::mount`].
@@ -282,7 +278,7 @@ impl RutRun {
     ///
     /// Infallible by law (the chain stays fluent): an archive whose
     /// per-world mount refuses defers the error to `.compile()`.
-    pub fn pkg<'a>(mut self, pkg: impl Into<Offer<'a>>) -> Self {
+    pub(crate) fn pkg<'a>(mut self, pkg: impl Into<Offer<'a>>) -> Self {
         match pkg.into() {
             Offer::Lib(bundle) => match bundle.walk() {
                 Ok(walk) => {
@@ -298,20 +294,19 @@ impl RutRun {
     }
 
     /// Mount one walked pkg — the DATA door beside the [`Offer`]
-    /// classification: the dir/srczip walks' yield
-    /// ([`rut_native`](https://docs.rs/rut-native) `load_dir*`,
-    /// [`crate::run::Walk`]) and the hand mounts' builder shape
+    /// classification: the walks' yield (the pack flow's discovery
+    /// engine, [`crate::run::Walk`]) and the hand mounts' builder shape
     /// (`Mounted::source(..).manifest(..)`, `Mounted::host(..)`)
     /// enter the run here — byte carriers (a decoded archive, an
     /// assembled source member) offer through [`RutRun::pkg`]
     /// instead. First offer wins, exactly like the classification.
-    pub fn mount(mut self, pkg: Mounted) -> Self {
+    pub(crate) fn mount(mut self, pkg: Mounted) -> Self {
         self.pkgs.entry(pkg.spec.clone()).or_insert(pkg);
         self
     }
 
     /// The root pkg — the graph compiles it and its transitive uses.
-    pub fn entrypoint(mut self, name: &str) -> Self {
+    pub(crate) fn entrypoint(mut self, name: &str) -> Self {
         self.entrypoint = Some(name.to_string());
         self
     }
@@ -319,7 +314,7 @@ impl RutRun {
     /// The terminal step: validate + compile (the law in the module
     /// docs). `Ok` always carries a [`Compiled`]; check
     /// `Compiled::graph.diags` for the compile's own diagnostics.
-    pub fn compile(self) -> Result<Compiled, RunError> {
+    pub(crate) fn compile(self) -> Result<Compiled, RunError> {
         let RutRun {
             pkgs,
             mut deferred,
@@ -419,7 +414,7 @@ impl RutRun {
                 .register_module(&name, pkg)
                 .map_err(|e| RunError::law(e.to_string()))?;
         }
-        // 4. HostRegistry + install every Offer::Host against the rows
+        // 4. HostRegistry + install every `.host(..)` pkg against the rows
         //    snapshot (a wiring drift panics — the contract, unchanged)
         let ctx = session.host_pkg_context();
         let mut hosts = rut_vm::interp::HostRegistry::new();
@@ -494,5 +489,104 @@ impl RutRun {
         //    load gate's final pass AFTER link)
         let graph = compile_graph(&session, &root);
         Ok(Compiled { graph, hosts })
+    }
+}
+
+/// The run — the FIXED, compiled-from world. Composed ONLY through
+/// [`Session::builder()`]; `compile` is its one act. The mounted pkgs
+/// and the entrypoint are private — the same capsule law as
+/// [`Bundle`].
+///
+/// The composed state rides `RutRun` — this door is the compose
+/// spelling the contract pins.
+pub struct Session {
+    run: RutRun,
+    /// a bundle whose per-world mount refused — surfacing at
+    /// `compile` (the chain's first fallible step), the fluent
+    /// machinery's own law
+    deferred: Option<RunError>,
+}
+
+impl Session {
+    /// The compose lane's entry — the standard builder door.
+    pub fn builder() -> SessionBuilder {
+        SessionBuilder {
+            run: RutRun::new(),
+            deferred: Vec::new(),
+            default_entrypoint: None,
+            explicit: false,
+        }
+    }
+
+    /// Compile the fixed world — the one terminal.
+    pub fn compile(self) -> Result<Compiled, RunError> {
+        if let Some(e) = self.deferred {
+            return Err(e);
+        }
+        self.run.compile()
+    }
+}
+
+/// The run's compose lane — mount bundles, offer hosts, claim the
+/// entrypoint, freeze.
+pub struct SessionBuilder {
+    run: RutRun,
+    /// a bundle whose per-world mount refused — `bundle` stays
+    /// infallible (the chain stays fluent); the first refusal surfaces
+    /// at `compile`.
+    deferred: Vec<RunError>,
+    /// the last bundle's root — the default entrypoint
+    default_entrypoint: Option<String>,
+    /// an explicit `.entrypoint(..)` outranks every bundle root
+    explicit: bool,
+}
+
+impl SessionBuilder {
+    /// Mount a whole program's pkgs (first-mount wins; its `root`
+    /// claims the default entrypoint — the last bundle's root wins,
+    /// an explicit `.entrypoint(..)` outranks both).
+    pub fn bundle(mut self, bundle: Bundle) -> SessionBuilder {
+        match bundle.walk() {
+            Ok(walk) => {
+                for p in walk.pkgs {
+                    self.run = self.run.mount(p);
+                }
+                if !self.explicit {
+                    self.default_entrypoint = Some(walk.root);
+                }
+            }
+            Err(e) => self.deferred.push(e),
+        }
+        self
+    }
+
+    /// The binding lane — the embedder's own Rust fns as a pkg. The
+    /// ONE non-bundle door, because functions are not program data: a
+    /// wire-parsed [`Bundle`] cannot carry them.
+    pub fn host(mut self, pkg: rut_vm::HostPkg) -> SessionBuilder {
+        self.run = self.run.pkg(pkg);
+        self
+    }
+
+    /// Override the entrypoint (the last bundle's root is the default).
+    pub fn entrypoint(mut self, name: &str) -> SessionBuilder {
+        self.run = self.run.entrypoint(name);
+        self.default_entrypoint = Some(name.to_string());
+        self.explicit = true;
+        self
+    }
+
+    /// Freeze — the fixed run.
+    pub fn build(self) -> Session {
+        let mut run = self.run;
+        if !self.explicit {
+            if let Some(root) = self.default_entrypoint {
+                run = run.entrypoint(&root);
+            }
+        }
+        Session {
+            run,
+            deferred: self.deferred.into_iter().next(),
+        }
     }
 }

@@ -13,7 +13,6 @@
 //! borrow guards.
 
 use std::collections::HashMap;
-use std::future::Future;
 
 use rut_vm::interp::{CallArg, Limits, Vm};
 use rut_vm::{Opaque, OpaqueRef, Trap, TrapKind};
@@ -40,13 +39,13 @@ pub struct Plugin {
 
 /// The plugin cache's HERMETIC SCRATCH root: `<tmp>/rut-03-plugin-cache`.
 /// The plugin demo owns its cache wholesale — never the global dep
-/// store under `$RUT_HOME` (that address law is the CLI's), never a
+/// store under `$RUT_HOME` (that address law is the depot's), never a
 /// write beside the project (the `.rut/cache` lane is retired) — a
 /// throwaway in the tmp dir, the same home the packed bundle below is
-/// written to. Warm across runs (the CDN is only the cold lane), and
-/// the TEST gate primes it from the committed dist artifacts
-/// (`DepRemote::write` is the stand-in for the GET), so the gate
-/// cannot network by construction.
+/// written to. The demo PRIMES it from the committed dist artifacts
+/// (the depot's `put` is the stand-in for the GET — see
+/// `main.rs`/the test gate), so no lane here networks by
+/// construction; the reads are the depot's, cache-only by law.
 pub fn cache_root() -> std::path::PathBuf {
     std::env::temp_dir().join("rut-03-plugin-cache")
 }
@@ -55,27 +54,44 @@ impl Plugin {
     /// Load the plugin module from a module directory (`rut.jsonc`) or a
     /// packed `.rutbundle` — the two forms of the same
     /// contract; the root spec comes from the manifest, not the caller.
-    /// ONE shape for both: the Loader door with the hermetic scratch
-    /// remote named (a directory's url dep rows hit the cache/network;
-    /// a bundle never fetches — it is closed, its closure rode inside
-    /// at pack time). `init` registers the callback names; the table
-    /// is frozen from then on.
+    /// ONE shape for both: the driver's packer over the two seams (the
+    /// directory's one door), the url rows served by the plugin demo's
+    /// OWN depot (the hermetic scratch cache, primed from the committed
+    /// artifacts — cache-only by construction; a bundle never fetches —
+    /// it is closed, its closure rode inside at pack time). `init`
+    /// registers the callback names; the table is frozen from then on.
     pub fn load(path: &std::path::Path, limits: &Limits) -> Result<Plugin, Trap> {
-        let loaded = {
-            let remote = rut_native::HttpRemote::online(cache_root());
-            // the std-only driver for the walk's future: the remote's
-            // fetch futures come back READY, so one noop-waker poll
-            // settles them
-            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-            let mut pinned = std::pin::pin!(rut_native::load_path_session_with(path, &remote));
-            loop {
-                match pinned.as_mut().poll(&mut cx) {
-                    std::task::Poll::Ready(v) => break v,
-                    std::task::Poll::Pending => std::thread::yield_now(),
-                }
-            }
-        }
-        .map_err(|e| Trap::new(TrapKind::Invalid, e.to_string()))?;
+        let program = if path.is_dir() {
+            let fs = rut_native::Disk::new();
+            let key = path.to_string_lossy().into_owned();
+            let mut depot_fs = rut_native::Disk::new();
+            let depot = rut_driver::FileDepot::at(&mut depot_fs, &cache_root().to_string_lossy());
+            let packed = rut_driver::Packer::builder(&fs, &depot)
+                .mode(rut_driver::PackMode::Bin)
+                .build()
+                .pack(&key)
+                .map_err(|e| Trap::new(TrapKind::Invalid, e.to_string()))?;
+            rut_driver::Bundle::parse(packed.bytes())
+                .map_err(|e| Trap::new(TrapKind::Invalid, e.to_string()))?
+        } else if path.extension().is_some_and(|e| e == "rutbundle") {
+            // bundles are closed — the depot never enters the picture
+            let bytes = std::fs::read(path).map_err(|e| {
+                Trap::new(
+                    TrapKind::Invalid,
+                    format!("cannot read {}: {e}", path.display()),
+                )
+            })?;
+            rut_driver::Bundle::parse(&bytes)
+                .map_err(|e| Trap::new(TrapKind::Invalid, e.to_string()))?
+        } else {
+            return Err(Trap::new(
+                TrapKind::Invalid,
+                format!(
+                    "{} is neither a module directory (no `rut.jsonc`) nor a `.rutbundle`",
+                    path.display()
+                ),
+            ));
+        };
         // the embedder offers what the plugin uses: the walk's closure —
         // `server` and `pouch` resolved from the plugin manifest's
         // `[deps]` (the server surface is server/server.d.rut, no
@@ -83,12 +99,12 @@ impl Plugin {
         // Offering `calc` would DECLARE its host fns, and the
         // install-time contract (below) would rightly demand their
         // bodies.
-        let compiled = loaded
-            .pkgs
-            .iter()
-            .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-            .pkg(install())
-            .entrypoint(&loaded.root)
+        let root = program.root().to_string();
+        let compiled = rut_driver::Session::builder()
+            .bundle(program)
+            .host(install())
+            .entrypoint(&root)
+            .build()
             .compile()
             .map_err(|e| Trap::new(TrapKind::Invalid, e.to_string()))?;
         if !compiled.graph.diags.is_empty() {

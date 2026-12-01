@@ -7,6 +7,7 @@
 //! registered host fn (the `boxes` pattern), the body
 //! reads the payload through the accessor, and rut sees only the tag.
 
+use rut_driver::Mode;
 use std::rc::Rc;
 
 use rut_vm::interp::{KeyPayload, Vm};
@@ -43,64 +44,32 @@ const STR: i64 = 2;
 const BYTES: i64 = 3;
 const UNSUPPORTED: i64 = 4;
 
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
-    match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
-    }
-}
-
 fn vm_with_host() -> Vm {
-    let mut loaded = rut_native::dir_pkgs(std::path::Path::new(PKG_DIR)).expect("mount keypayload");
-    let expected = rut_driver::declared_host_fns(&loaded.pkgs);
-    loaded.pkgs.push(
+    let mut pkgs: Vec<rut_driver::Pkg> = rut_native::dir_pkgs(std::path::Path::new(PKG_DIR))
+        .expect("mount keypayload")
+        .pkgs()
+        .to_vec();
+    let expected = pkgs
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build()
+        .expected_host_fns();
+    pkgs.push(
         // the app declares the host surface it names (the nameability
         // law — mounted-but-undeclared is D5)
-        rut_driver::Mounted::source("app", SRC)
-            .manifest(rut_driver::Manifest::lib("app", &["keypayload"])),
+        rut_driver::Pkg::builder("app", SRC, Mode::Impl)
+            .manifest(rut_driver::Manifest::lib("app", &["keypayload"]))
+            .build(),
     );
-    let g = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
+    let g = rut_driver::Session::builder()
+        .bundle(
+            pkgs.into_iter()
+                .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+                .build(),
+        )
         .entrypoint("app")
+        .build()
         .compile()
         .unwrap();
     assert!(

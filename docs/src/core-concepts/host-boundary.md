@@ -13,24 +13,28 @@ both sides.
 
 ```rust
 // the surface offers as a pkg — a .d.rut lowered to host rows
-let gfx = rut_driver::Mounted::decl("app:gfx", GFX_DECL);
+let gfx = rut_driver::Pkg::host_surface("gfx", GFX_DECL, "gfx.d.rut", Default::default())
+    .expect("the surface lowers");
 
 // the raw lane: bind the bodies on a bare registry, full `scope::name`
 // strings (the HostPkg/pkg_fn! builder lane is [host fns](../reference/host-fns.md))
 let mut hosts = HostRegistry::new();
 hosts.register::<_, (i32, i32), Opaque<Canvas>, _>(
-    "app:gfx::newCanvas",
+    "gfx::newCanvas",
     |_vm, w: i32, h: i32| Ok(Canvas::new(w, h)),
 );
 
 // one chain composes and compiles; the boot join (at .build()) proves
 // every declared row the world mounts has a binding — BEFORE any
-// script runs. `verify_against` checks both directions, now.
-hosts.verify_against(&rut_driver::declared_host_fns(&[gfx.clone()]))?;
+// script runs. `verify_against` checks both directions, now — the
+// demand side reads off the program value
+let world = rut_driver::Bundle::builder().pkg(gfx.clone()).build();
+hosts.verify_against(&world.expected_host_fns())?;
 
-let compiled = rut_driver::RutRun::new()
-    .pkg(gfx)
+let compiled = rut_driver::Session::builder()
+    .bundle(world)
     .entrypoint("app")
+    .build()
     .compile()?;
 
 let mut vm = Vm::builder().compiled(compiled).limits(limits).hosts(hosts).build()?;

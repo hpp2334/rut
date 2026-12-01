@@ -110,6 +110,14 @@ fn fail(msg: impl std::fmt::Display) -> ! {
     std::process::exit(1);
 }
 
+/// One workload directory, offered as a program — the closed-world
+/// tree lane ([`rut_native::dir_pkgs`]; the empty depot answers any
+/// url row with the loud install-first refusal — the bench workloads
+/// carry none).
+fn offer_pkgs(dir: &std::path::Path) -> Result<rut_driver::Bundle, rut_driver::RunError> {
+    rut_native::dir_pkgs(dir)
+}
+
 fn main() {
     let args = parse_args();
 
@@ -129,14 +137,21 @@ fn main() {
     // would.
     let t0 = Instant::now();
     let (ctx, prog) = if path.is_dir() {
-        let loaded = rut_native::load_path_session(path)
-            .unwrap_or_else(|e| fail(format!("load {}: {e}", path.display())));
-        let compiled = loaded
-            .pkgs
-            .iter()
-            .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-            .mount(rut_native::tree_pkg("calc").expect("the toolchain tree's rut/calc"))
-            .entrypoint(&loaded.root)
+        // the offer lane over the moved walk: the workload's own
+        // `[deps]` graph (path rows into the tree), an empty closed
+        // world (a bench workload carries no url rows)
+        let loaded =
+            offer_pkgs(path).unwrap_or_else(|e| fail(format!("load {}: {e}", path.display())));
+        let root = loaded.root().to_string();
+        let mut program = rut_driver::Bundle::builder();
+        for p in loaded.pkgs() {
+            program = program.pkg(p.clone());
+        }
+        program = program.pkg(rut_native::tree_pkg("calc").expect("the toolchain tree's rut/calc"));
+        let compiled = rut_driver::Session::builder()
+            .bundle(program.build())
+            .entrypoint(&root)
+            .build()
             .compile()
             .unwrap_or_else(|e| fail(format!("compile: {e}")));
         if !compiled.graph.diags.is_empty() {
@@ -151,9 +166,15 @@ fn main() {
             .unwrap_or_else(|| fail("no program emitted"));
         // the rows snapshot replaces the walk — the installs answer to
         // the ctx, owned
-        let mut world = loaded.pkgs;
-        world.push(rut_native::tree_pkg("calc").expect("the toolchain tree's rut/calc"));
-        (rut_driver::host_pkg_ctx(&world), prog)
+        let mut program = loaded;
+        program = program
+            .pkgs()
+            .iter()
+            .cloned()
+            .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+            .pkg(rut_native::tree_pkg("calc").expect("the toolchain tree's rut/calc"))
+            .build();
+        (program.host_pkg_ctx(), prog)
     } else {
         let src = std::fs::read_to_string(path)
             .unwrap_or_else(|e| fail(format!("cannot read {}: {e}", path.display())));
@@ -162,32 +183,36 @@ fn main() {
         // slots after pouch and nmapset; strbuild is 10th, after json
         // (though json's `[deps]` pulls it regardless, so the offer
         // here is idempotent by first-wins)
-        let mut world = Vec::new();
+        let mut program = rut_driver::Bundle::builder();
         for d in ["ink", "pouch", "nmapset", "json", "strbuild"] {
-            world.extend(
-                rut_native::dir_pkgs(&tree.join("rut").join(d))
-                    .unwrap_or_else(|e| fail(format!("mount {d}: {e}")))
-                    .pkgs,
-            );
+            let loaded = rut_native::dir_pkgs(&tree.join("rut").join(d))
+                .unwrap_or_else(|e| fail(format!("mount {d}: {e}")));
+            for p in loaded.pkgs() {
+                program = program.pkg(p.clone());
+            }
         }
-        world.push(rut_native::tree_pkg("calc").expect("the toolchain tree's rut/calc"));
+        program = program.pkg(rut_native::tree_pkg("calc").expect("the toolchain tree's rut/calc"));
         // the bench root rides a STRUCTURAL manifest: a loose file has
         // no rut.jsonc of its own, so `Manifest::lib` declares exactly
         // the heads this embedder's fixed offer carries — the workload
         // may `use` any subset (declarations bound uses, never the
         // reverse). A bench harness's root is not the law's gate; the
         // dir-workload lane (rut run / the walked closure) is.
-        let bench = rut_driver::Mounted::source("bench", &src).manifest(rut_driver::Manifest::lib(
-            "bench",
-            &["calc", "ink", "pouch", "nmapset", "json", "strbuild"],
-        ));
-        let mut chain = rut_driver::RutRun::new();
-        for p in &world {
-            chain = chain.mount(p.clone());
-        }
-        let compiled = chain
-            .mount(bench)
+        let program = program
+            .pkg(
+                rut_driver::Pkg::builder("bench", &src, rut_driver::Mode::Impl)
+                    .manifest(rut_driver::Manifest::lib(
+                        "bench",
+                        &["calc", "ink", "pouch", "nmapset", "json", "strbuild"],
+                    ))
+                    .build(),
+            )
+            .build();
+        let ctx = program.host_pkg_ctx();
+        let compiled = rut_driver::Session::builder()
+            .bundle(program)
             .entrypoint("bench")
+            .build()
             .compile()
             .unwrap_or_else(|e| fail(format!("compile: {e}")));
         if !compiled.graph.diags.is_empty() {
@@ -201,7 +226,7 @@ fn main() {
             .graph
             .program
             .unwrap_or_else(|| fail("no binary emitted"));
-        (rut_driver::host_pkg_ctx(&world), prog)
+        (ctx, prog)
     };
     let compile_ms = t0.elapsed().as_secs_f64() * 1e3;
 

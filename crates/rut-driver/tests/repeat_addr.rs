@@ -6,38 +6,14 @@
 use rut_ast::parser::Mode;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
-    match c {
+/// shape refusals come back as one span-0 diagnostic. These tests
+/// exercise the migrated surface, not use discipline.
+fn compile(src: &str) -> rut_driver::GraphOutput {
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+    {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
             diags: vec![rut_lexer::diag::Diag::new(
@@ -49,20 +25,20 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     }
 }
 
-fn compile(src: &str) -> rut_driver::ProgramOutput {
-    // core + pouch bound as the uses; these tests exercise the
-    // migrated surface, not use discipline
-    let collection = rut_core::binary::Surface::default();
-    rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[
-            (2, rut_core::binary::Surface::core(), "core".to_string()),
-            (3, collection, "collection".to_string()),
-        ],
-    )
+/// The linked run's IR dump — the record's own door over the linked
+/// program (the lowering pins).
+fn ir_dump(src: &str) -> String {
+    let compiled = rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+        .expect("compose");
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "{:?}",
+        compiled.graph.diags
+    );
+    compiled.ir_dump()
 }
 
 fn diags_of(src: &str) -> Vec<String> {
@@ -91,14 +67,12 @@ fn repeat_compiles_scalar_nil_and_ref_fills() {
 #[test]
 fn nil_fill_lowers_to_arrnew_alone() {
     // the nil fill IS the zero-fill: the memset-class op needs no loop
-    let out = compile(
+    let ir = ir_dump(
         "entry fn main() -> i32 {\n\
              let b: [?i32] = [nil; 4];\n\
              return b.len();\n\
          }\n",
     );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let ir = out.ir_dump;
     let arrnews = ir.matches("arrnew").count();
     let arrsets = ir.matches("arrset").count();
     assert_eq!(arrnews, 1, "one ArrNew: {ir}");
@@ -109,7 +83,7 @@ fn nil_fill_lowers_to_arrnew_alone() {
 fn address_of_boxes_the_operand() {
     // a `T` widening into `?T` boxes (the old `make_ptr(v)`):
     // the box the deref-position read consumes
-    let out = compile(
+    let ir = ir_dump(
         "struct P { x: i32 = 0 }\n\
          fn poke(p: ?P) -> i32 { return p!.x; }\n\
          entry fn main() -> i32 {\n\
@@ -119,8 +93,6 @@ fn address_of_boxes_the_operand() {
              return poke(p) + q!;\n\
          }\n",
     );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let ir = out.ir_dump;
     assert!(ir.contains("makeopt"), "the box op must be there: {ir}");
 }
 
@@ -182,19 +154,6 @@ fn nullable_widen_narrow_and_nil_typing() {
     // the let peel demands it (one diagnostic); `nil` types as the
     // expected `?T`, and a nil-vs-primitive let is the mismatch
     // diagnostic. The `== nil` compare stays the guard.
-    let out = compile(
-        "struct P { x: i32 = 0 }\n\
-         fn poke(p: ?P) -> i32 { return p!.x; }\n\
-         entry fn main() -> i32 {\n\
-             let v = P { x: 8 };\n\
-             let p: ?P = v;\n\
-             let q: ?i32 = nil;\n\
-             let n: i32 = q!;\n\
-             return poke(v) + n * 0 + p!.x * 0 + (q == nil) as i32;\n\
-         }\n",
-    );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    // the flipped half: the UN-asserted let peel is the demand error
     let ds = diags_of(
         "struct P { x: i32 = 0 }\n\
          entry fn main() -> i32 {\n\
@@ -208,7 +167,17 @@ fn nullable_widen_narrow_and_nil_typing() {
             .any(|d| d.contains("`?i32` derefs only through `!`")),
         "the un-asserted payload let demands the assert: {ds:?}"
     );
-    let ir = out.ir_dump;
+    let ir = ir_dump(
+        "struct P { x: i32 = 0 }\n\
+         fn poke(p: ?P) -> i32 { return p!.x; }\n\
+         entry fn main() -> i32 {\n\
+             let v = P { x: 8 };\n\
+             let p: ?P = v;\n\
+             let q: ?i32 = nil;\n\
+             let n: i32 = q!;\n\
+             return poke(v) + n * 0 + p!.x * 0 + (q == nil) as i32;\n\
+         }\n",
+    );
     assert!(ir.contains("makeopt"), "the T → ?T widen must box: {ir}");
     // a nil literal against a primitive annotation is a type mismatch
     let ds = diags_of(
@@ -232,7 +201,7 @@ fn prefix_question_binds_the_following_type_term() {
     // the parser shapes: a nil ELEMENT stores into `[?i32]`, nil itself
     // types as `?[i32]`, `T → ?T` boxes the plain array, and the two
     // shapes are not interchangeable.
-    let out = compile(
+    let ir = ir_dump(
         "fn count(xs: [?i32]) -> i32 { return xs.len(); }\n\
          entry fn main() -> i32 {\n\
              let a: [?i32] = [7; 3];\n\
@@ -244,8 +213,6 @@ fn prefix_question_binds_the_following_type_term() {
              return count(a) + (b == nil) as i32 + (n == nil) as i32 + e!;\n\
          }\n",
     );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let ir = out.ir_dump;
     assert!(
         ir.contains("makeopt"),
         "the `[i32] -> ?[i32]` widen must box: {ir}"

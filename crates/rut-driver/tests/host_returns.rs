@@ -5,7 +5,7 @@
 //! the minted boxes, and the exact heap balance.
 
 use rut_core::types::{TY_BYTES, TY_I64, TY_OPT_BYTES, TY_OPT_OPAQUE, TY_OPT_STR};
-use rut_driver::lower_decl_module;
+use rut_driver::Mode;
 use std::collections::BTreeMap;
 
 /// The host-decl surface under test: one row per new answer lane.
@@ -16,47 +16,19 @@ pub host fn qopaque_pick() -> ?opaque;
 pub host fn bytes_give() -> bytes;
 ";
 
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
-            .compile(),
-    )
+/// The lowered `rets` host pkg — the compose door over [`DECL`].
+fn rets_pkg(src: &str) -> rut_driver::Pkg {
+    rut_driver::Pkg::host_surface("rets", src, "rets.d.rut", BTreeMap::new())
+        .expect("the answer rows lower")
+        .build()
 }
 
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
-    match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
+/// The lowering's loud half — `PkgBuilder` carries no `Debug`, so the
+/// refusal is peeled with a match (the `expect_err` sugar's shape).
+fn surface_refusal(what: &str, r: Result<rut_driver::PkgBuilder, String>) -> String {
+    match r {
+        Ok(_) => panic!("{what}: expected the lowering to refuse"),
+        Err(e) => e,
     }
 }
 
@@ -64,19 +36,16 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
 fn the_answer_lanes_spell_in_the_decl_grammar() {
     // `-> ?T` renders through ty_text's `?` shape and maps to its fixed
     // boot `Opt` row; plain `bytes` keeps its own boot id
-    let m = lower_decl_module(DECL, &BTreeMap::new(), "rets.d.rut").expect("the answer rows lower");
-    let rut_driver::MountedBody::Host { ref host_funcs, .. } = m.body else {
-        panic!("a lowered decl is a host body");
-    };
+    let program = rut_driver::Bundle::builder().pkg(rets_pkg(DECL)).build();
+    let rows = program.expected_host_fns();
+    let mut want = BTreeMap::new();
+    want.insert("rets::qstr_pick".to_string(), (vec![], TY_OPT_STR));
+    want.insert("rets::qbytes_pick".to_string(), (vec![], TY_OPT_BYTES));
+    want.insert("rets::qopaque_pick".to_string(), (vec![], TY_OPT_OPAQUE));
+    want.insert("rets::bytes_give".to_string(), (vec![], TY_BYTES));
     assert_eq!(
-        *host_funcs,
-        vec![
-            rut_driver::HostRow::root("qstr_pick", vec![], TY_OPT_STR, false),
-            rut_driver::HostRow::root("qbytes_pick", vec![], TY_OPT_BYTES, false),
-            rut_driver::HostRow::root("qopaque_pick", vec![], TY_OPT_OPAQUE, false),
-            rut_driver::HostRow::root("bytes_give", vec![], TY_BYTES, false),
-        ],
-        "each answer lane maps to its boot row"
+        rows, want,
+        "each answer lane maps to its boot row: {rows:?}"
     );
 }
 
@@ -84,8 +53,15 @@ fn the_answer_lanes_spell_in_the_decl_grammar() {
 fn a_q_param_still_refuses() {
     // the lanes are ANSWER-position: params keep the plain crossing
     // table (no Option param impls exist host-side to bind them)
-    let err = lower_decl_module("pub host fn f(x: ?str);", &BTreeMap::new(), "rets.d.rut")
-        .expect_err("a ?str param refuses");
+    let err = surface_refusal(
+        "a ?str param refuses",
+        rut_driver::Pkg::host_surface(
+            "rets",
+            "pub host fn f(x: ?str);",
+            "rets.d.rut",
+            BTreeMap::new(),
+        ),
+    );
     assert!(err.contains("not a crossing type"), "{err}");
 }
 
@@ -93,20 +69,37 @@ fn a_q_param_still_refuses() {
 fn nesting_beyond_the_answer_optionals_still_refuses() {
     // the `?` shape is the ONE legal nesting, one level deep — a nested
     // optional and a qualified path both refuse naming their text
-    let err = lower_decl_module("pub host fn f() -> ??str;", &BTreeMap::new(), "rets.d.rut")
-        .expect_err("a nested optional refuses");
+    let err = surface_refusal(
+        "a nested optional refuses",
+        rut_driver::Pkg::host_surface(
+            "rets",
+            "pub host fn f() -> ??str;",
+            "rets.d.rut",
+            BTreeMap::new(),
+        ),
+    );
     assert!(err.contains("??str"), "{err}");
-    let err = lower_decl_module(
-        "pub host fn f() -> ?Vec<?str>;",
-        &BTreeMap::new(),
-        "rets.d.rut",
-    )
-    .expect_err("a generic optional refuses");
+    let err = surface_refusal(
+        "a generic optional refuses",
+        rut_driver::Pkg::host_surface(
+            "rets",
+            "pub host fn f() -> ?Vec<?str>;",
+            "rets.d.rut",
+            BTreeMap::new(),
+        ),
+    );
     // ty_text never renders generic args (the pre-existing house shape) —
     // the refusal names the `?` head it saw
     assert!(err.contains("?Vec"), "{err}");
-    let err = lower_decl_module("pub host fn f() -> ?i32;", &BTreeMap::new(), "rets.d.rut")
-        .expect_err("?i32 has no answer lane");
+    let err = surface_refusal(
+        "?i32 has no answer lane",
+        rut_driver::Pkg::host_surface(
+            "rets",
+            "pub host fn f() -> ?i32;",
+            "rets.d.rut",
+            BTreeMap::new(),
+        ),
+    );
     assert!(err.contains("?i32"), "{err}");
 }
 
@@ -114,14 +107,10 @@ fn nesting_beyond_the_answer_optionals_still_refuses() {
 fn verify_against_names_the_q_rows_on_drift() {
     // the boot join is by boot-id identity: a `-> ?str` row against
     // a `-> f64` binding panics naming BOTH shapes, the `?` spelled
-    let module = lower_decl_module(
-        "pub host fn pick() -> ?str;",
-        &BTreeMap::new(),
-        "rets.d.rut",
-    )
-    .unwrap()
-    .named("rets");
-    let expected = rut_driver::declared_host_fns(&[module]);
+    let program = rut_driver::Bundle::builder()
+        .pkg(rets_pkg("pub host fn pick() -> ?str;"))
+        .build();
+    let expected = program.expected_host_fns();
     assert_eq!(
         expected.get("rets::pick"),
         Some(&(vec![], TY_OPT_STR)),
@@ -185,18 +174,20 @@ fn registry(some: std::rc::Rc<std::cell::Cell<bool>>) -> rut_vm::interp::HostReg
 /// Mount the host pkg + its consumer, run `main`, answer the result and
 /// the heap balance (the answers must release exactly with the frame).
 fn run_app(src: &str, some: bool) -> (i64, u64) {
-    let rets = lower_decl_module(DECL, &BTreeMap::new(), "rets.d.rut")
-        .expect("the answer rows lower")
-        .named("rets");
-    let compiled = rut_driver::RutRun::new()
-        .mount(rets)
+    let program = rut_driver::Bundle::builder()
+        .pkg(rets_pkg(DECL))
         // the consumer declares the host surface it names (the
         // nameability law — mounted-but-undeclared is D5)
-        .mount(
-            rut_driver::Mounted::source("app", src)
-                .manifest(rut_driver::Manifest::lib("app", &["rets"])),
+        .pkg(
+            rut_driver::Pkg::builder("app", src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("app", &["rets"]))
+                .build(),
         )
+        .build();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
         .entrypoint("app")
+        .build()
         .compile()
         .unwrap();
     assert!(
@@ -215,13 +206,11 @@ fn run_app(src: &str, some: bool) -> (i64, u64) {
     let hosts = registry(std::rc::Rc::new(std::cell::Cell::new(some)));
     // the load-time contract: the lanes verify by identity (the rets
     // rows are declared by the offered pkg)
-    hosts.verify_against(&rut_driver::declared_host_fns(&[lower_decl_module(
-        DECL,
-        &BTreeMap::new(),
-        "rets.d.rut",
-    )
-    .expect("rows")
-    .named("rets")]));
+    let expected = rut_driver::Bundle::builder()
+        .pkg(rets_pkg(DECL))
+        .build()
+        .expected_host_fns();
+    hosts.verify_against(&expected);
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))
         .limits(limits)

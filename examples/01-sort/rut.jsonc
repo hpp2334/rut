@@ -1,19 +1,21 @@
 {
   // 01-sort — the app is a module dir, like every rut program: the
   // manifest carries the deps, and the embedder (`src/main.rs`,
-  // `tests/session.rs`) loads this dir through the manifest lane
-  // (`load_path_session_with`) — same host half, new mount lane.
+  // `tests/session.rs`) loads this dir through the packer over the
+  // two seams (`Packer::builder(&fs, &depot)`) — the directory's one
+  // door.
   //
   // THE CDN ROW: `pouch` ships as a COMMITTED source zip
   // (dist/std-v23/pouch.zip, jsDelivr-served at the tag, pinned in
   // rut.lock — the pin is law at the mount door on every load). pouch is a
   // GENERIC owner — this app's consumer-spelled `Vec<i32>` compiles
-  // from the source at the link. The embedder names
-  // its remote policy (`load_path_session_with` + `HttpRemote::online`
-  // over `rut_driver::deps_dir()` — the global store root)
-  // — a cold start networks on the miss, a warm start is pure cache; the TESTS prime an
-  // offline remote from the committed artifacts (dist/std plays the
-  // wire), so the gates never touch the network.
+  // from the source at the link. The embedder names its load half
+  // (the depot seam: `FileDepot::at(&mut fs, &rut_home())` — the
+  // global dep store; `rut install` fills it, every run reads it
+  // cache-only — a cold start misses loud, a warm store mounts its
+  // trees; the TESTS prime an
+  // offline `MemDepot` from the committed artifacts (dist/std plays
+  // the wire), so the gates never touch the network.
   "name": "sort",
     "deps": {
     "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v23/dist/std/pouch.zip" }

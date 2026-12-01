@@ -13,39 +13,21 @@
 
 use std::rc::Rc;
 
+use rut_driver::Mode;
+
 const POUCH_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/pouch");
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .build()
             .compile(),
     )
 }
 
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
     match c {
         Ok(c) => c.graph,
@@ -59,27 +41,38 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     }
 }
 
-fn world_with(app_src: &str) -> rut_driver::Walk {
-    let mut loaded = rut_native::dir_pkgs(std::path::Path::new(POUCH_DIR)).expect("mount pouch");
+fn world_with(app_src: &str) -> rut_driver::Bundle {
     // the root DECLARES its pouch use (the nmapset worlds extend the
     // world and the declaration beside it)
-    loaded.pkgs.push(
-        rut_driver::Mounted::source("app_main", app_src)
-            .manifest(rut_driver::Manifest::lib("app_main", &["nmapset", "pouch"])),
-    );
-    loaded
+    rut_native::dir_pkgs(std::path::Path::new(POUCH_DIR))
+        .expect("mount pouch")
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .pkg(
+            rut_driver::Pkg::builder("app_main", app_src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("app_main", &["nmapset", "pouch"]))
+                .build(),
+        )
+        .build()
+}
+
+/// The chain's graph over a composed world — the entrypoint is
+/// `app_main` in every world this file builds.
+fn compile_world(program: rut_driver::Bundle) -> rut_driver::GraphOutput {
+    graph_of(
+        rut_driver::Session::builder()
+            .bundle(program)
+            .entrypoint("app_main")
+            .build()
+            .compile(),
+    )
 }
 
 /// Compile, verify, and run `main` — the i64 return.
 fn run_main(app_src: &str) -> i64 {
-    let out = graph_of(
-        world_with(app_src)
-            .pkgs
-            .iter()
-            .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-            .entrypoint("app_main")
-            .compile(),
-    );
+    let out = compile_world(world_with(app_src));
     assert!(
         out.diags.is_empty(),
         "{}",
@@ -106,18 +99,21 @@ fn run_main(app_src: &str) -> i64 {
         .expect("run")
 }
 
-/// The linked program's IR dump (lowering evidence).
+/// The compiled run's IR dump (lowering evidence) — the record's own
+/// door over the linked program.
 fn ir_dump(app_src: &str) -> String {
-    let out = graph_of(
-        world_with(app_src)
-            .pkgs
-            .iter()
-            .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-            .entrypoint("app_main")
-            .compile(),
+    let compiled = rut_driver::Session::builder()
+        .bundle(world_with(app_src))
+        .entrypoint("app_main")
+        .build()
+        .compile()
+        .expect("compose");
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "{:?}",
+        compiled.graph.diags
     );
-    let prog = out.program.expect("linked program");
-    rut_driver::ir_dump_of(&prog.funcs, &prog.interner)
+    compiled.ir_dump()
 }
 
 // ---- the lowering: element ops ride the opt-prim repr family -----------
@@ -501,28 +497,32 @@ fn nmapset_primitive_values_round_trip_through_the_raw_sidecar() {
             return -555;
         }
     "#;
-    let mut world = world_with(src);
     // nmapset pulls the `nmap_host` host pkg through its own [deps]
-    world.pkgs.extend(
-        rut_native::dir_pkgs(std::path::Path::new(NMAPSET_DIR))
-            .expect("mount nmapset")
-            .pkgs,
-    );
-    let ctx = rut_driver::host_pkg_ctx(&world.pkgs);
+    let world = rut_native::dir_pkgs(std::path::Path::new(POUCH_DIR))
+        .expect("mount pouch")
+        .pkgs()
+        .iter()
+        .chain(
+            rut_native::dir_pkgs(std::path::Path::new(NMAPSET_DIR))
+                .expect("mount nmapset")
+                .pkgs(),
+        )
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .pkg(
+            rut_driver::Pkg::builder("app_main", src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("app_main", &["nmapset", "pouch"]))
+                .build(),
+        )
+        .build();
+    let ctx = world.host_pkg_ctx();
     for f in ["map_new", "map_len", "map_hput", "map_hfind", "map_hremove"] {
         assert!(
             ctx.rows_of("nmap_host").is_some_and(|r| r.contains_key(f)),
             "the nmap_host surface must cross through the [deps] mount: {ctx:?}"
         );
     }
-    let out = graph_of(
-        world
-            .pkgs
-            .iter()
-            .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-            .entrypoint("app_main")
-            .compile(),
-    );
+    let out = compile_world(world);
     assert!(
         out.diags.is_empty(),
         "{}",
@@ -573,14 +573,7 @@ fn prim_store_release_walk_skips_element_slots() {
             return s;
         }
     "#;
-    let out = graph_of(
-        world_with(src)
-            .pkgs
-            .iter()
-            .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-            .entrypoint("app_main")
-            .compile(),
-    );
+    let out = compile_world(world_with(src));
     let prog = out.program.expect("linked program");
     rut_vm::verify::verify(&prog).expect("verify");
     let limits = rut_vm::interp::Limits {
@@ -706,10 +699,9 @@ fn version_gate_rejects_stale_artifacts() {
         VERSION, 28,
         "the ambient-vocabulary flip owns this VERSION bump"
     );
-    let out = rut_driver::compile_module(
-        "entry fn main() -> i64 { let a: [?i64] = [nil; 2]; a[0] = 1; let x = a[0]!; return x; }",
-        rut_ast::parser::Mode::Impl,
+    let out = compiled(
         "gate",
+        "entry fn main() -> i64 { let a: [?i64] = [nil; 2]; a[0] = 1; let x = a[0]!; return x; }",
     );
     assert!(
         out.diags.is_empty(),
@@ -720,7 +712,7 @@ fn version_gate_rejects_stale_artifacts() {
             .collect::<Vec<_>>()
             .join("\n")
     );
-    let bytes = out.binary.expect("encoded module");
+    let bytes = rut_core::binary::encode(out.program.as_ref().expect("encoded module"));
     assert!(decode(&bytes).is_ok(), "current artifacts decode");
 
     let mut stale = bytes.clone();

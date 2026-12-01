@@ -4,15 +4,13 @@
 
 /// The toolchain libs a single-file case declares by use (`ink`,
 /// `pouch`) — walked from the tree as real packages.
-fn case_world() -> Vec<rut_driver::Mounted> {
+fn case_world() -> Vec<rut_driver::Pkg> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."); // repo root
     let mut world = Vec::new();
     for d in ["rut/ink", "rut/pouch"] {
-        world.extend(
-            rut_native::dir_pkgs(&root.join(d))
-                .unwrap_or_else(|e| panic!("mount {d}: {e}"))
-                .pkgs,
-        );
+        let walked =
+            rut_native::dir_pkgs(&root.join(d)).unwrap_or_else(|e| panic!("mount {d}: {e}"));
+        world.extend(walked.pkgs().iter().cloned());
     }
     world.push(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
     world
@@ -32,16 +30,21 @@ fn with_logger_use(src: &str) -> String {
 fn compile(src: &str, module: &str) -> rut_driver::Compiled {
     let combined = with_logger_use(src);
     let world = case_world();
-    match world
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .mount(
-            rut_driver::Mounted::source(module, &combined)
-                .manifest(rut_driver::Manifest::lib(module, &["calc", "ink", "pouch"])),
-        )
-        .pkg(rut_std::logger::pkg(|_msg| {}))
-        .pkg(rut_std::math::pkg())
+    let mut program = rut_driver::Bundle::builder();
+    for p in &world {
+        program = program.pkg(p.clone());
+    }
+    program = program.pkg(
+        rut_driver::Pkg::builder(module, &combined, rut_driver::Mode::Impl)
+            .manifest(rut_driver::Manifest::lib(module, &["calc", "ink", "pouch"]))
+            .build(),
+    );
+    match rut_driver::Session::builder()
+        .bundle(program.build())
+        .host(rut_std::logger::pkg(|_msg| {}))
+        .host(rut_std::math::pkg())
         .entrypoint(module)
+        .build()
         .compile()
     {
         Ok(c) => c,

@@ -8,20 +8,23 @@
 
 use rut_ast::parser::Mode;
 
-fn compile(src: &str) -> rut_driver::ProgramOutput {
-    // core + pouch bound as the uses; these tests exercise root
-    // selection, not use discipline
-    let collection = rut_core::binary::Surface::default();
-    rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[
-            (2, rut_core::binary::Surface::core(), "core".to_string()),
-            (3, collection, "collection".to_string()),
-        ],
-    )
+/// One source pkg over the auto core — the chain's graph. Closure and
+/// shape refusals come back as one span-0 diagnostic.
+fn compile(src: &str) -> rut_driver::GraphOutput {
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
 }
 
 fn diags_of(src: &str) -> Vec<String> {

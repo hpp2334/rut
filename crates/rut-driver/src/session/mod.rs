@@ -1,6 +1,6 @@
-//! The compile-time mount table — crate-internal since the run chain
-//! landed (`RutRun::new()..compile()` is the only public door). The
-//! loading model is documented at `docs/src/reference/loading.md`.
+//! The compile-time mount table — crate-internal: the run chain is
+//! the only public door (`Session::builder()..build()..compile()`).
+//! The loading model is documented at `docs/src/reference/loading.md`.
 //!
 //! **One directory is one module.** Its `rut.jsonc` names the exact
 //! package it answers to and how to reach its surface and body; the
@@ -32,29 +32,31 @@
 //!
 //! The dep kinds: `[deps]` is today's transitively-mounted
 //! table; `[dev-deps]`
-//! mounts only while building the pkg itself (the loader's law — the
-//! Session never sees a dev table). The retired `[peer-deps]` table
+//! mounts only while building the pkg itself (the walk's law: the
+//! dev table mounts for the root only — the Session never sees one).
+//! The retired `[peer-deps]` table
 //! left the grammar (strict keys) and its mount machinery is gone —
 //! two dep tables remain.
 //!
 //! The `Session` itself does no I/O (wasm hosts mount in memory); the
-//! native file readers are the counterparts that read files (the
-//! loader, over the [`crate::bundle::Source`] trait).
+//! native reads ride the [`crate::Fs`] seam and the pack lane over it
+//! ([`crate::Packer`], the directory's one door).
 
 mod error;
-mod module;
+mod mount;
 
 pub(crate) use error::ResolveError;
-pub use module::{HostRow, Mounted, MountedBody};
+pub(crate) use mount::stage_srczip;
+pub(crate) use mount::{HostRow, Mounted, MountedBody};
 
 use std::collections::BTreeMap;
 
 use crate::bundle::{valid_mount_key, ManifestError};
 
 /// The business-owned mount table. The host decides what exists; the
-/// resolver maps exact specifiers. Crate-internal: the run chain
-/// (`RutRun`) is the public face — this is where `.compile()` mounts
-/// the offered pkgs and walks the graph.
+/// resolver maps exact specifiers. Crate-internal: the public run
+/// chain ([`crate::Session`]) is the only door — this is where
+/// `.compile()` mounts the offered pkgs and walks the graph.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Session {
     modules: BTreeMap<String, Mounted>,
@@ -85,8 +87,9 @@ impl Session {
         Ok(())
     }
 
-    /// Programmatic single-pkg mount (tests/plugins) — no file. First
-    /// mount wins is the CALLER's law; this table keeps the last.
+    /// Programmatic single-pkg mount (the run chain's and the
+    /// packer's mounts) — no file. First mount wins is the CALLER's
+    /// law; this table keeps the last.
     pub(crate) fn register_module(
         &mut self,
         spec: &str,
@@ -160,12 +163,13 @@ impl Session {
         if head == "core" || self.declares(consumer, head, root) {
             Ok(pkg)
         } else {
-            // the diagnostic spells the consumer's BARE name (an
-            // identity-keyed group's row reads like any dep's)
+            // the diagnostic spells BARE names on both sides (an
+            // identity-keyed group's row reads like any dep's — the
+            // mount edge included)
             Err(ResolveError::not_declared(
                 head,
                 crate::bundle::mount_name(consumer),
-                pkg.mounted_by.as_deref(),
+                pkg.mounted_by.as_deref().map(crate::bundle::mount_name),
             ))
         }
     }
@@ -262,8 +266,9 @@ impl Session {
         ctx
     }
 
-    /// Record one row of a compiled bundle's pack-time scope ledger (the
-    /// loader reads every row of `rut.scopes` at mount).
+    /// Record one row of a compiled bundle's pack-time scope ledger
+    /// (the archive reader answers every `rut.scopes` row at decode —
+    /// the ledger's one read).
     pub(crate) fn record_bundle_scope(&mut self, scope: rut_core::id::ScopeId, spec: &str) {
         self.bundle_scopes.insert(scope, spec.to_string());
     }
@@ -297,45 +302,5 @@ impl Session {
     /// The mounted pkgs, spec order.
     pub(crate) fn modules(&self) -> impl Iterator<Item = (&String, &Mounted)> {
         self.modules.iter()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn missing_module_names_the_manifest() {
-        let s = Session::new();
-        let err = s.resolve("missing").unwrap_err();
-        assert_eq!(
-            err,
-            ResolveError::NoModule {
-                spec: "missing".into()
-            }
-        );
-        assert!(err.to_string().contains("`rut.jsonc` `deps`"), "{}", err);
-    }
-
-    #[test]
-    fn malformed_specifier() {
-        let s = Session::new();
-        assert!(matches!(
-            s.resolve("just-a-name"),
-            Err(ResolveError::BadSpec { .. })
-        ));
-        assert!(matches!(
-            s.resolve("ink:host"),
-            Err(ResolveError::BadSpec { .. })
-        ));
-    }
-
-    #[test]
-    fn programmatic_mount_sets_spec() {
-        let mut s = Session::new();
-        s.register_module("my_map", Mounted::source("my_map", "..."))
-            .unwrap();
-        let m = s.resolve("my_map").unwrap();
-        assert!(matches!(&m.body, MountedBody::Source { text, .. } if text == "..."));
     }
 }

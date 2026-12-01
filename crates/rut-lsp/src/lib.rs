@@ -459,8 +459,10 @@ impl Lsp {
     /// pin ledger, its `rut.jsonc` walks — entries and mod trees index
     /// through the SAME index lanes the workspace scan uses, path
     /// rows recurse cycle-safe under the depth/file budgets, and url
-    /// rows mount from the global dep store (`$RUT_HOME/deps`, the
-    /// address rut-driver derives) when its `meta.json` vouches the
+    /// rows mount from the global dep store (the host-anchored
+    /// `.rut/deps` — the address `rut install` publishes to, anchored
+    /// onto the real home by the host's env) when its `meta.json`
+    /// vouches the
     /// lock pin — never fetched, never written; a refused row answers
     /// one `missing` row plus ONE hint per reason through the env's
     /// notify lane. The answer is `{"missing": [...]}` (see

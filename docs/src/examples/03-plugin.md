@@ -133,8 +133,7 @@ rut_vm::pkg_fn!(pkg, "emit", (Opaque<EventBus>, &str, &str) -> (),
     },
 );
 // the built pkg rides the run chain:
-// loaded.pkgs.iter().fold(RutRun::new(), |r, p| r.pkg(p.clone()))
-//   .pkg(pkg.build())...compile()
+// Session::builder().bundle(program).host(pkg.build())...compile()
 ```
 
 (The comment above this code in the source is worth reading too.) The
@@ -194,7 +193,8 @@ pub host fn subscribe(bus: opaque, topic: str, handler: str);
 pub host fn emit(bus: opaque, topic: str, payload: str);
 ```
 
-`main.rs` packs the same directory with `rut_native::pack_dir_opts_with`
+`main.rs` packs the same directory with
+`rut_driver::Packer::builder(&fs, &depot).mode(rut_driver::PackMode::Bin)`
 — a
 **compiled** bundle: the plugin rides as a `.rutc` binary, its host
 pkg `server` as a source group — writes `plugin.rutbundle` to temp, and

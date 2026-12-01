@@ -5,11 +5,12 @@
 //! an embedded `.rutbundle` dep rides through the wire lane. The pin
 //! law and the pack-time tree gates hold at every door.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use rut_driver::sha256_hex;
-use rut_native::{load_dir_fetched, pack_dir, pack_dir_zip};
+use common::{empty, load, load_packed, pack_bin, pack_zip, pack_zip_primed, Table};
 
 // ------------------------------------------------------------------
 // the fixture world
@@ -32,7 +33,9 @@ fn lib_pkg(dir: &Path, name: &str) {
     write(
         dir,
         "src/mod.rut",
-        &format!("pub fn answer() -> i64 {{ return {name}_answer(); }}\nfn {name}_answer() -> i64 {{ return 42; }}\n"),
+        &format!(
+            "pub fn answer() -> i64 {{ return {name}_answer(); }}\nfn {name}_answer() -> i64 {{ return 42; }}\n"
+        ),
     );
 }
 
@@ -53,12 +56,16 @@ fn host_pkg(dir: &Path, name: &str) {
     );
 }
 
-fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Walk, entry: &str) -> R {
-    let g = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, entry: &str) -> R {
+    let mut program = rut_driver::Bundle::builder();
+    for p in loaded.pkgs().iter().cloned() {
+        program = program.pkg(p);
+    }
+    let root = loaded.root().to_string();
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(&root)
+        .build()
         .compile()
         .expect("compile the walk");
     assert!(
@@ -96,7 +103,7 @@ fn a_source_zip_dep_packs_mounts_and_runs() {
     // the dep, packed as a source zip
     let util = root.join("util");
     lib_pkg(&util, "util");
-    let zip = pack_dir_zip(&util).expect("pack the dep as a zip");
+    let zip = pack_zip(&util, &empty()).expect("pack the dep as a zip");
     // the zip's shape: the manifest + src/ + the closure under deps/
     let entries = rut_driver::bundle::read_srczip(&zip).expect("read back");
     assert!(
@@ -122,7 +129,9 @@ fn a_source_zip_dep_packs_mounts_and_runs() {
         "src/mod.rut",
         "use util::{answer};\nentry fn go() -> i64 { return answer(); }\n",
     );
-    let zip_sha = sha256_hex(&zip);
+    let zip_sha = rut_driver::EntryMeta::of("util", url, &zip)
+        .sha256()
+        .to_string();
     write(
         &app,
         "rut.lock",
@@ -132,8 +141,8 @@ fn a_source_zip_dep_packs_mounts_and_runs() {
     );
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), zip.clone());
-    let loaded = load_dir_fetched(&app, &map).expect("mount the zip dep");
-    assert_eq!(loaded.root, "app");
+    let loaded = load(&app, &Table::from(map).depot()).expect("mount the zip dep");
+    assert_eq!(loaded.root(), "app");
     let answer: i64 = run_entry(loaded, "go");
     assert_eq!(answer, 42);
 }
@@ -161,7 +170,7 @@ fn a_packed_zip_embeds_its_path_deps_and_the_consumer_sees_them() {
         "src/mod.rut",
         "pub fn tag() -> str { return \"ink\"; }\n",
     );
-    let zip = pack_dir_zip(&ink).expect("pack");
+    let zip = pack_zip(&ink, &empty()).expect("pack");
     let entries = rut_driver::bundle::read_srczip(&zip).expect("read back");
     // the host dep rode under its identity dir, and the rewritten
     // manifest points inside
@@ -199,7 +208,9 @@ fn a_packed_zip_embeds_its_path_deps_and_the_consumer_sees_them() {
         "src/mod.rut",
         "use ink::{tag};\nentry fn go() -> str { return tag(); }\n",
     );
-    let zip_sha = sha256_hex(&zip);
+    let zip_sha = rut_driver::EntryMeta::of("ink", url, &zip)
+        .sha256()
+        .to_string();
     write(
         &app,
         "rut.lock",
@@ -209,7 +220,7 @@ fn a_packed_zip_embeds_its_path_deps_and_the_consumer_sees_them() {
     );
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), zip.clone());
-    let loaded = load_dir_fetched(&app, &map).expect("mount");
+    let loaded = load(&app, &Table::from(map).depot()).expect("mount");
     let tag: String = run_entry(loaded, "go");
     assert_eq!(tag, "ink");
 }
@@ -220,7 +231,7 @@ fn a_rutbundle_url_dep_embeds_as_ir_and_loads_through_the_wire_lane() {
     // the dep, packed as a compiled bundle
     let util = root.join("util");
     lib_pkg(&util, "util");
-    let bundle = pack_dir(&util).expect("pack the dep as a rutbundle");
+    let bundle = pack_bin(&util, &empty()).expect("pack the dep as a rutbundle");
     // the consumer packs it into ITS zip — the IR file rides verbatim
     let app = root.join("app");
     let url = "https://cdn.example/dist/util.rutbundle";
@@ -234,7 +245,9 @@ fn a_rutbundle_url_dep_embeds_as_ir_and_loads_through_the_wire_lane() {
         "src/mod.rut",
         "use util::{answer};\npub fn the_answer() -> i64 { return answer(); }\n",
     );
-    let bundle_sha = sha256_hex(&bundle);
+    let bundle_sha = rut_driver::EntryMeta::of("util", url, &bundle)
+        .sha256()
+        .to_string();
     write(
         &app,
         "rut.lock",
@@ -244,7 +257,7 @@ fn a_rutbundle_url_dep_embeds_as_ir_and_loads_through_the_wire_lane() {
     );
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), bundle);
-    let zip = rut_native::pack_dir_zip_fetched(&app, &map).expect("pack the consumer's zip");
+    let zip = pack_zip_primed(&app, &map).expect("pack the consumer's zip");
     let entries = rut_driver::bundle::read_srczip(&zip).expect("read back");
     assert!(
         entries
@@ -266,7 +279,9 @@ fn a_rutbundle_url_dep_embeds_as_ir_and_loads_through_the_wire_lane() {
         "src/mod.rut",
         "use app::{the_answer};\nentry fn go() -> i64 { return the_answer(); }\n",
     );
-    let zip_sha = sha256_hex(&zip);
+    let zip_sha = rut_driver::EntryMeta::of("app", zip_url, &zip)
+        .sha256()
+        .to_string();
     write(
         &fan,
         "rut.lock",
@@ -276,7 +291,8 @@ fn a_rutbundle_url_dep_embeds_as_ir_and_loads_through_the_wire_lane() {
     );
     let mut map2 = BTreeMap::new();
     map2.insert(zip_url.to_string(), zip);
-    let loaded = load_dir_fetched(&fan, &map2).expect("mount the zip, then the IR file inside");
+    let loaded =
+        load(&fan, &Table::from(map2).depot()).expect("mount the zip, then the IR file inside");
     let answer: i64 = run_entry(loaded, "go");
     assert_eq!(answer, 42);
 }
@@ -286,19 +302,25 @@ fn the_same_zip_packs_byte_identically() {
     let root = scratch("det");
     let util = root.join("util");
     lib_pkg(&util, "util");
-    let a = pack_dir_zip(&util).expect("pack");
-    let b = pack_dir_zip(&util).expect("pack again");
+    let a = pack_zip(&util, &empty()).expect("pack");
+    let b = pack_zip(&util, &empty()).expect("pack again");
     assert_eq!(a, b, "same input ⇒ byte-identical zip");
 }
 
 #[test]
-fn a_pin_mismatch_refuses_at_the_mount_door() {
+fn a_stale_pin_misses_at_the_depot_door() {
+    // the pin is law at the DEPOT: the fixture world primes the TRUE
+    // sha (the bytes' hash); a stale lock pin names no held entry —
+    // the miss RECORDS (the partial program loads; the BIN door
+    // refuses with the install recipe — the depot's vouching read is
+    // the pin gate)
     let root = scratch("pin");
     let util = root.join("util");
     lib_pkg(&util, "util");
-    let zip = pack_dir_zip(&util).expect("pack");
+    let zip = pack_zip(&util, &empty()).expect("pack");
     let app = root.join("app");
     let url = "https://cdn.example/dist/util.zip";
+    let stale = "2f6e6a20c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e";
     write(
         &app,
         "rut.jsonc",
@@ -313,14 +335,20 @@ fn a_pin_mismatch_refuses_at_the_mount_door() {
         &app,
         "rut.lock",
         &format!(
-            r#"{{ "format": "rutlock", "format_version": 1, "deps": [{{ "pkg": "util", "url": "{url}", "sha256": "{}" }}] }}"#,
-            "0".repeat(64)
+            r#"{{ "format": "rutlock", "format_version": 1, "deps": [{{ "pkg": "util", "url": "{url}", "sha256": "{stale}" }}] }}"#
         ),
     );
     let mut map = BTreeMap::new();
     map.insert(url.to_string(), zip);
-    let err = load_dir_fetched(&app, &map).expect_err("the pin is law");
-    assert!(err.to_string().contains("sha256 pin mismatch"), "{err}");
+    let (_, missing) = load_packed(&app, &Table::from(map).depot())
+        .expect("a stale pin names no held entry — recorded, the program loads partial");
+    assert_eq!(missing.len(), 1, "{missing:?}");
+    assert_eq!(missing[0].name(), "util");
+    assert!(
+        matches!(missing[0].why(), rut_driver::MissWhy::NoStore),
+        "{:?}",
+        missing[0].why()
+    );
 }
 
 #[test]
@@ -330,7 +358,7 @@ fn the_pack_tree_gates_refuse_stray_and_undeclared_rut_code() {
     lib_pkg(&util, "util");
     // a stray `.rut` beside the manifest — outside the src shell
     write(&util, "stray.rut", "fn stray() {}\n");
-    let err = pack_dir_zip(&util).expect_err("gate A");
+    let err = pack_zip(&util, &empty()).expect_err("gate A");
     assert!(
         err.to_string()
             .contains("rut code rides only under a `src/` shell"),
@@ -339,14 +367,14 @@ fn the_pack_tree_gates_refuse_stray_and_undeclared_rut_code() {
     std::fs::remove_file(util.join("stray.rut")).unwrap();
     // an undeclared module under src/ — nothing mounts it
     write(&util, "src/orphan.rut", "fn orphan() {}\n");
-    let err = pack_dir_zip(&util).expect_err("gate B");
+    let err = pack_zip(&util, &empty()).expect_err("gate B");
     assert!(
         err.to_string().contains("nothing declares this module"),
         "{err}"
     );
     std::fs::remove_file(util.join("src/orphan.rut")).unwrap();
     // clean again, the pack succeeds
-    pack_dir_zip(&util).expect("clean tree packs");
+    pack_zip(&util, &empty()).expect("clean tree packs");
 }
 
 #[test]
@@ -357,7 +385,7 @@ fn the_bin_mode_refuses_a_src_orphan_like_the_zip_mode() {
     let util = root.join("util");
     lib_pkg(&util, "util");
     write(&util, "src/orphan.rut", "fn orphan() {}\n");
-    let err = match pack_dir(&util) {
+    let err = match pack_bin(&util, &empty()) {
         Ok(bytes) => panic!(
             "the bin mode packed an orphan silently ({} bytes) — the file is dropped",
             bytes.len()
@@ -370,7 +398,7 @@ fn the_bin_mode_refuses_a_src_orphan_like_the_zip_mode() {
     );
     std::fs::remove_file(util.join("src/orphan.rut")).unwrap();
     // clean again, the bin pack succeeds
-    pack_dir(&util).expect("clean tree packs");
+    pack_bin(&util, &empty()).expect("clean tree packs");
 }
 
 #[test]
@@ -392,7 +420,7 @@ fn a_nested_custom_root_packs_its_declared_children() {
         "src/app/tool/mod.d.rut",
         "pub host fn helper() -> i32;\n",
     );
-    let zip = pack_dir_zip(&hh).expect("a nested custom root is a legal layout");
+    let zip = pack_zip(&hh, &empty()).expect("a nested custom root is a legal layout");
     let entries = rut_driver::bundle::read_srczip(&zip).expect("read back");
     assert!(
         entries.iter().any(|(n, _)| n == "src/app/tool/mod.d.rut"),
@@ -419,7 +447,7 @@ fn the_bin_mode_refuses_a_host_roots_orphan_like_the_zip_mode() {
         "pub host fn helper() -> i32;\n",
     );
     write(&hh, "src/app/orphan.d.rut", "pub host fn stray() -> i32;\n");
-    let err = match pack_dir(&hh) {
+    let err = match pack_bin(&hh, &empty()) {
         Ok(bytes) => panic!(
             "the bin mode packed a host orphan silently ({} bytes) — the file is dropped",
             bytes.len()
@@ -430,15 +458,15 @@ fn the_bin_mode_refuses_a_host_roots_orphan_like_the_zip_mode() {
         err.to_string().contains("nothing declares this module"),
         "{err}"
     );
-    let err = pack_dir_zip(&hh).expect_err("the source lane gates the same tree");
+    let err = pack_zip(&hh, &empty()).expect_err("the source lane gates the same tree");
     assert!(
         err.to_string().contains("nothing declares this module"),
         "{err}"
     );
     std::fs::remove_file(hh.join("src/app/orphan.d.rut")).unwrap();
     // clean again, BOTH modes pack
-    pack_dir(&hh).expect("clean host tree packs in bin mode");
-    pack_dir_zip(&hh).expect("clean host tree packs in source mode");
+    pack_bin(&hh, &empty()).expect("clean host tree packs in bin mode");
+    pack_zip(&hh, &empty()).expect("clean host tree packs in source mode");
 }
 
 #[test]
@@ -460,7 +488,7 @@ fn the_bin_mode_refuses_a_dir_deps_orphan_like_the_zip_mode() {
         "src/mod.rut",
         "use helper::{answer};\nentry fn go() -> i64 { return answer(); }\n",
     );
-    let err = match pack_dir(&app) {
+    let err = match pack_bin(&app, &empty()) {
         Ok(bytes) => panic!(
             "the bin mode packed a dep's orphan silently ({} bytes) — the file is dropped",
             bytes.len()
@@ -471,15 +499,15 @@ fn the_bin_mode_refuses_a_dir_deps_orphan_like_the_zip_mode() {
         err.to_string().contains("nothing declares this module"),
         "{err}"
     );
-    let err = pack_dir_zip(&app).expect_err("the source lane gates the same tree");
+    let err = pack_zip(&app, &empty()).expect_err("the source lane gates the same tree");
     assert!(
         err.to_string().contains("nothing declares this module"),
         "{err}"
     );
     std::fs::remove_file(helper.join("src/orphan.rut")).unwrap();
     // clean again, BOTH modes pack
-    pack_dir(&app).expect("clean dep tree packs in bin mode");
-    pack_dir_zip(&app).expect("clean dep tree packs in source mode");
+    pack_bin(&app, &empty()).expect("clean dep tree packs in bin mode");
+    pack_zip(&app, &empty()).expect("clean dep tree packs in source mode");
 }
 
 #[test]
@@ -508,12 +536,12 @@ fn a_lib_documentation_surface_never_declares_a_colliding_stray() {
     );
     // the clean tree (the documentation surface + the real child)
     // packs in BOTH modes — the surface file itself stays declared
-    pack_dir(&lib).expect("clean lib tree packs in bin mode");
-    pack_dir_zip(&lib).expect("clean lib tree packs in source mode");
+    pack_bin(&lib, &empty()).expect("clean lib tree packs in bin mode");
+    pack_zip(&lib, &empty()).expect("clean lib tree packs in source mode");
     // the colliding stray: the child record `tool/mod.rut` must NOT
     // gain the documentation surface's `app/` prefix
     write(&lib, "src/app/tool/mod.rut", "fn stray() {}\n");
-    let err = match pack_dir(&lib) {
+    let err = match pack_bin(&lib, &empty()) {
         Ok(bytes) => panic!(
             "the bin mode packed a colliding stray silently ({} bytes) — the file is dropped",
             bytes.len()
@@ -524,7 +552,7 @@ fn a_lib_documentation_surface_never_declares_a_colliding_stray() {
         err.to_string().contains("nothing declares this module"),
         "{err}"
     );
-    let err = pack_dir_zip(&lib).expect_err("the source lane gates the same tree");
+    let err = pack_zip(&lib, &empty()).expect_err("the source lane gates the same tree");
     assert!(
         err.to_string().contains("nothing declares this module"),
         "{err}"
@@ -532,12 +560,12 @@ fn a_lib_documentation_surface_never_declares_a_colliding_stray() {
     // the control: a non-colliding stray refuses in both modes
     std::fs::remove_file(lib.join("src/app/tool/mod.rut")).unwrap();
     write(&lib, "src/app/tool/modx.rut", "fn stray() {}\n");
-    let err = pack_dir(&lib).expect_err("a non-colliding stray refuses in bin mode");
+    let err = pack_bin(&lib, &empty()).expect_err("a non-colliding stray refuses in bin mode");
     assert!(
         err.to_string().contains("nothing declares this module"),
         "{err}"
     );
-    let err = pack_dir_zip(&lib).expect_err("a non-colliding stray refuses in source mode");
+    let err = pack_zip(&lib, &empty()).expect_err("a non-colliding stray refuses in source mode");
     assert!(
         err.to_string().contains("nothing declares this module"),
         "{err}"

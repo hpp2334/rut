@@ -1,15 +1,14 @@
 //! The `.rutbundle` container — one module owns the whole format:
 //! the container codec ([`container`]), the manifest grammar
 //! ([`manifest`]), the entry-key helpers ([`files`]), and the reader
-//! ([`read`], whose [`read::Layout`] is the compiled view).
+//! (`read`, whose `Layout` is the compiled view — crate internal;
+//! `run::Bundle` is the program value the run chain answers).
 //!
 //! **The module never touches the filesystem.** Everything is pure:
-//! bytes in, values out. The file-reading half of the format — the
-//! directory walk's `Source`/`FsSource` seam and the manifest reader
-//! over it — lives in `rut-native` (the native host's crate); this
-//! module stays compiler-free and FS-free. Packing itself (compiling
-//! the closure, emitting the `.rutc` groups) lives in the pack module
-//! ([`mod@crate::pack`]); this module stays compiler-free.
+//! bytes in, values out. Packing itself (the directory's reads, the
+//! closure compile, the `.rutc` emission) lives in the pack module
+//! ([`mod@crate::pack`], the Packer's own half); this module stays
+//! compiler-free and FS-free.
 //!
 //! Format, layout ledger, and load-time checks:
 //! `docs/src/reference/bundles.md` (the rut book).
@@ -18,7 +17,7 @@ pub mod container;
 pub mod files;
 pub mod identity;
 pub mod manifest;
-pub mod read;
+pub(crate) mod read;
 pub mod srczip;
 
 /// The archive mechanics layer — pure zip plumbing over the `zip`
@@ -31,10 +30,14 @@ pub use files::{
     bundle_key, cache_ext, entry_rel, read_entry, src_rel, DECL_ROOT_MODULE, MANIFEST_NAME,
     ROOT_MODULE,
 };
+/// the pin law's arithmetic — the crate's one hasher; its public face
+/// is [`EntryMeta`](crate::EntryMeta)'s door and reads
+pub(crate) use identity::sha256_hex;
 pub use identity::{
     fp16_of, fp16_of_tree, identity, is_identity, mount_name, parse_identity, valid_mount_key,
     DEPS_DIR,
 };
 pub use manifest::{parse_manifest, valid_spec, Entry, Manifest, ManifestError, PkgType};
-pub use read::{Bundle, GroupKind, Layout};
+
+pub(crate) use read::{Bundle, GroupKind, Layout};
 pub use srczip::{read_srczip, rewrite_for_zip, write_srczip, SrcZipError};

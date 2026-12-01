@@ -15,34 +15,35 @@ fn run(src: &str) -> Result<Vec<String>, String> {
     let sink_lines = Rc::clone(&lines);
 
     let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut world = Vec::new();
+    let mut program = rut_driver::Bundle::builder();
     for d in ["rut/ink", "rut/pouch", "rut/futures"] {
-        world.extend(
-            rut_native::dir_pkgs(&tree.join(d))
-                .map_err(|e| e.to_string())?
-                .pkgs,
-        );
+        let bundle = rut_native::dir_pkgs(&tree.join(d)).map_err(|e| e.to_string())?;
+        for p in bundle.pkgs() {
+            program = program.pkg(p.clone());
+        }
     }
-    world.push(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
-    let compiled = rut_driver::Walk {
-        pkgs: world.clone(),
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .mount(
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    program = program.pkg(
         // the probe DECLARES its uses structurally — the world's
         // heads (the fmt lane must not change them, and doesn't:
         // both texts compile over the same declaration)
-        rut_driver::Mounted::source("probe", src).manifest(rut_driver::Manifest::lib(
-            "probe",
-            &["calc_host", "ink", "pouch", "futures"],
-        )),
-    )
-    .entrypoint("probe")
-    .compile()
-    .map_err(|e| format!("compile: {e}"))?;
+        rut_driver::Pkg::builder("probe", src, rut_ast::parser::Mode::Impl)
+            .manifest(rut_driver::Manifest::lib(
+                "probe",
+                &["calc_host", "ink", "pouch", "futures"],
+            ))
+            .build(),
+    );
+    let program = program.build();
+    // the world's rows snapshot the installs answer to
+    let ctx = program.host_pkg_ctx();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("probe")
+        .build()
+        .compile()
+        .map_err(|e| format!("compile: {e}"))?;
     if !compiled.graph.diags.is_empty() {
         return Err(format!("compile: {}", compiled.graph.diags[0].msg));
     }
@@ -50,7 +51,6 @@ fn run(src: &str) -> Result<Vec<String>, String> {
     rut_vm::verify::verify(prog).map_err(|e| format!("verify: {e}"))?;
     let prog = prog.clone();
 
-    let ctx = rut_driver::host_pkg_ctx(&world);
     let mut hosts = HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,

@@ -1,63 +1,15 @@
-//! Where a group's files live: the dir-vs-archive reads the encode
-//! loop and the strip arm share. Dir reads go through the world's
-//! string-keyed reader (the FS math is rut-native's); archive reads
-//! index the walked archives' entries.
+//! Where a group's files live: the dir-vs-archive shape the encode
+//! loop and the strip arm share. Dir reads go through the packer's own
+//! [`Fs`](crate::Fs) seam; the group file readers live in [`dir`]
+//! (the packer's FS half — `group_manifest`/`group_file`). Archive
+//! reads index the walked archives' entries.
 
-use crate::bundle::{bundle_key, parse_manifest, read_entry};
-use crate::pack::Archive;
-use crate::pack::{PackRead, PkgSource};
+use crate::bundle::bundle_key;
+use crate::fs::Fs;
 use crate::session::MountedBody;
-
 use std::collections::BTreeMap;
 
-/// A group's parsed manifest, read from wherever its files live — the
-/// ONE grammar everywhere (the wire pair a packed manifest carries is
-/// legal-optional; nothing else survives the boundary).
-pub(super) fn group_manifest(
-    source: &PkgSource,
-    archives: &[Archive],
-    read: &PackRead,
-) -> Result<crate::bundle::Manifest, String> {
-    match source {
-        PkgSource::Dir(gdir) | PkgSource::Unpacked(gdir) => {
-            let bytes = read(gdir, crate::bundle::files::MANIFEST_NAME)?;
-            let text = String::from_utf8(bytes)
-                .map_err(|_| format!("{}: not UTF-8", crate::bundle::files::MANIFEST_NAME))?;
-            parse_manifest(&text).map_err(|e| e.to_string())
-        }
-        PkgSource::Archive { slot, prefix } => {
-            let archive = &archives[*slot];
-            let name = crate::bundle::files::MANIFEST_NAME;
-            let text = read_entry(&archive.entries, &format!("{prefix}{name}"))
-                .map_err(|e| format!("{}: {e}", archive.origin))?;
-            parse_manifest(&text).map_err(|e| format!("{}: {prefix}{name}: {e}", archive.origin))
-        }
-    }
-}
-
-/// One group file's bytes, read from wherever its files live (a
-/// `.rutc`-riding group's manifest / surface text).
-pub(super) fn group_file(
-    source: &PkgSource,
-    rel: &str,
-    archives: &[Archive],
-    read: &PackRead,
-) -> Result<Vec<u8>, String> {
-    match source {
-        PkgSource::Dir(gdir) | PkgSource::Unpacked(gdir) => read(gdir, rel),
-        PkgSource::Archive { slot, prefix } => {
-            let archive = &archives[*slot];
-            let rel = rel.strip_prefix("./").unwrap_or(rel);
-            let key = bundle_key(&format!("{prefix}{rel}"))?;
-            archive
-                .entries
-                .iter()
-                .find(|(n, _)| n == &key)
-                .map(|(_, b)| b.clone())
-                .ok_or_else(|| format!("{}: the archive has no entry `{key}`", archive.origin))
-        }
-    }
-}
+use super::dir::group_read;
 
 /// Collect a package's SOURCE file set — the group shape — under
 /// `prefix` (empty for a root, `<pkg>/` for a dep group): its `rut.jsonc`
@@ -68,18 +20,19 @@ pub(super) fn group_file(
 /// no standalone file). A
 /// compiled group does not take this shape (its `.rutc` is the linking
 /// truth); host pkgs and declared-but-unused pkgs ride the bundle
-/// exactly like this. Dir reads go through the world's reader; same
+/// exactly like this. Dir reads go through the seam; same
 /// input ⇒ same bytes.
-pub fn collect_source_group(
+pub(crate) fn collect_source_group(
     dir_key: &str,
     manifest: &crate::bundle::Manifest,
     mods: &BTreeMap<String, crate::mods::ModSource>,
     prefix: &str,
-    read: &PackRead,
+    staged: &BTreeMap<String, Vec<(String, Vec<u8>)>>,
+    fs: &dyn Fs,
     out: &mut Vec<(String, Vec<u8>)>,
 ) -> Result<(), String> {
     let name = crate::bundle::files::MANIFEST_NAME;
-    let text = read(dir_key, name)?;
+    let text = group_read(dir_key, name, staged, fs)?;
     out.push((format!("{prefix}{name}"), text));
     // the body: the rows entry carries the tree when children mount
     // (the root text is the `""` row), so the standalone file is a
@@ -95,12 +48,12 @@ pub fn collect_source_group(
         // (wire 13: the archive is name-free; the directory keeps
         // whatever spelling its grammar allows). Both probes live
         // under the package's `src/` shell.
-        if let Ok(body) = read(dir_key, "src/mod.rut") {
+        if let Ok(body) = group_read(dir_key, "src/mod.rut", staged, fs) {
             let key = bundle_key(&format!("{prefix}mod.rut"))?;
             out.push((key, body));
         } else if let Some(rel) = &manifest.entry.type_path {
             let rel = crate::bundle::src_rel(rel);
-            let body = read(dir_key, &rel)?;
+            let body = group_read(dir_key, &rel, staged, fs)?;
             let key = bundle_key(&format!("{prefix}mod.d.rut"))?;
             out.push((key, body));
         } else {
@@ -146,7 +99,7 @@ pub(super) fn rides_compiled(
 /// retired with the riding law — the binary-only delivery needs the
 /// BODY-level predicate, and a generic type export alone passes the
 /// seam trivially.)
-pub fn has_generic_bodies(prog: &rut_core::binary::Program) -> bool {
+pub(crate) fn has_generic_bodies(prog: &rut_core::binary::Program) -> bool {
     let s = &prog.surface;
     !s.fn_generics.is_empty()
         || s.inherents.iter().any(|ih| {
@@ -180,7 +133,7 @@ fn leaf_of(text: &str) -> &str {
 /// same-leaf collision across two modules could over-serve a row, but
 /// the delivery lane never reads this table — a false pass here only
 /// weakens the anti-doctoring trip, never correctness.
-pub fn generic_surface_served(prog: &rut_core::binary::Program) -> bool {
+pub(crate) fn generic_surface_served(prog: &rut_core::binary::Program) -> bool {
     let s = &prog.surface;
     let body_at = |fid: u32| {
         prog.funcs

@@ -29,7 +29,7 @@ fn root() -> PathBuf {
 /// source transport's own lane (`rut install` unpacks the same bytes
 /// into `deps/<name>@<fp16>/` and mounts the directory package it
 /// carries).
-fn unpacked_flow() -> Vec<rut_driver::Mounted> {
+fn unpacked_flow() -> Vec<rut_driver::Pkg> {
     let base = root();
     let bytes = std::fs::read(base.join("dist/std/flow.zip"))
         .unwrap_or_else(|e| panic!("dist/std/flow.zip: {e}"));
@@ -43,40 +43,44 @@ fn unpacked_flow() -> Vec<rut_driver::Mounted> {
         }
         std::fs::write(&p, data).unwrap();
     }
-    rut_native::dir_pkgs(&dir)
-        .unwrap_or_else(|e| panic!("mount flow (unpacked zip): {e}"))
-        .pkgs
+    let program =
+        rut_native::dir_pkgs(&dir).unwrap_or_else(|e| panic!("mount flow (unpacked zip): {e}"));
+    program.pkgs().to_vec()
 }
 
 /// The consumer world: core + calc mounted, the flow closure's
 /// unpacked zip, ink for the logger.
 fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
     let base = root();
-    let mut world = rut_native::dir_pkgs(&base.join("rut/ink"))
-        .expect("mount ink")
-        .pkgs;
-    world.extend(unpacked_flow());
-    world.push(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    let mut program = rut_driver::Bundle::builder();
+    let ink = rut_native::dir_pkgs(&base.join("rut/ink")).expect("mount ink");
+    for p in ink.pkgs() {
+        program = program.pkg(p.clone());
+    }
+    for p in unpacked_flow() {
+        program = program.pkg(p);
+    }
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
     // the root DECLARES its uses structurally — exactly the heads this
     // world mounts (calc, ink, pouch, nmapset, flow; the bundles ride
     // their own committed manifests)
-    world.push(
-        rut_driver::Mounted::source("app", src).manifest(rut_driver::Manifest::lib(
-            "app",
-            &["calc", "flow", "ink", "nmapset", "pouch"],
-        )),
+    program = program.pkg(
+        rut_driver::Pkg::builder("app", src, rut_driver::Mode::Impl)
+            .manifest(rut_driver::Manifest::lib(
+                "app",
+                &["calc", "flow", "ink", "nmapset", "pouch"],
+            ))
+            .build(),
     );
-    let ctx = rut_driver::host_pkg_ctx(&world);
-    let compiled = rut_driver::Walk {
-        pkgs: world,
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+    let program = program.build();
+    let ctx = program.host_pkg_ctx();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "diags:\n{}",
@@ -466,13 +470,18 @@ entry fn main() -> nil {
 fn unannotated_lambda_diagnoses_with_the_fix() {
     // the inference ladder's last rung is the diagnostic: an
     // unannotated lambda cannot drive the method's inference
-    let mut world = rut_native::dir_pkgs(&root().join("rut/ink"))
-        .expect("ink")
-        .pkgs;
-    world.extend(unpacked_flow());
-    world.push(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
-    world.push(
-        rut_driver::Mounted::source(
+    let mut program = rut_driver::Bundle::builder();
+    let ink = rut_native::dir_pkgs(&root().join("rut/ink")).expect("ink");
+    for p in ink.pkgs() {
+        program = program.pkg(p.clone());
+    }
+    for p in unpacked_flow() {
+        program = program.pkg(p);
+    }
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    program = program.pkg(
+        rut_driver::Pkg::builder(
             "app",
             r#"
 use pouch::{ Vec };
@@ -483,24 +492,22 @@ entry fn main() -> nil {
     let out: Vec<i32> = VecFlow<i32>::from_flow(VecFlow<i32>(nums).into_flow().map(fn(x) { return x * 2; })).collected();
 }
 "#,
+            rut_driver::Mode::Impl,
         )
         // the root declares the heads it names (the nameability law —
         // mounted-but-undeclared is D5)
         .manifest(rut_driver::Manifest::lib(
             "app",
             &["pouch", "nmapset", "flow", "ink", "ink_host", "calc"],
-        )),
+        ))
+        .build(),
     );
-    let out = rut_driver::Walk {
-        pkgs: world,
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+    let out = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         out.graph.diags.iter().any(|d| {
             d.msg

@@ -1,12 +1,12 @@
 //! the `install` subcommand: resolve the closure's url deps and fill
-//! the GLOBAL dep store — store-hit first, else GET → verify → unpack
+//! the GLOBAL dep store — depot-hit first, else GET → verify → unpack
 //! → publish (one atomic rename) — and write `rut.lock`, the pin
 //! ledger the walk travels with.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use rut_driver::{sha256_hex, LockFile, LockRow};
+use rut_driver::{Depot, EntryMeta, LockFile, LockRow};
 
 use crate::cache;
 use crate::install_lock;
@@ -31,9 +31,7 @@ pub(crate) struct Progress {
     /// in collect order names it (the lock's `pkg` column, the store
     /// address's left half, the same identity law as the rows)
     rows: Vec<(String, String)>,
-    /// url → the bytes (a store hit or a fresh download)
-    map: BTreeMap<String, Vec<u8>>,
-    /// url → the pins the bytes verify to (the meta's vouch on a hit,
+    /// url → the pins the bytes verify to (the depot's vouch on a hit,
     /// the computed hash on a miss) — the lock install is about to
     /// write, or the law `--locked` verifies against
     pins: BTreeMap<String, String>,
@@ -62,25 +60,36 @@ fn law_pins(dir: &Path) -> BTreeMap<String, String> {
         .unwrap_or_default()
 }
 
-/// The progress loop `install` runs — the walk owns WHAT
-/// (the closure's rows, via `rut_native::url_dep_rows`), the CLI owns
-/// the chatter and the store: per-dep lines on stderr (`{cmd}: {spec}
-/// — downloading {url}` / `— downloaded (N bytes)` for a miss, one `—
-/// cache hit (N bytes)` line when the store answers), sizes in plain
-/// bytes (`pack`'s style, no KiB machinery). Fetches are SEQUENTIAL
-/// (the existing law) so the line-per-dep output stays sane.
+/// The progress loop `install` runs — the resolve lane OWNS the
+/// enumeration: it reads each manifest as it resolves (the retired
+/// collector re-walked the same bytes for the same rows; the resolve
+/// walk below is the one read). The CLI owns the chatter and the
+/// store: per-dep lines on stderr (`{cmd}: {spec} — downloading {url}`
+/// / `— downloaded (N bytes)` for a miss, one `— cache hit (N bytes)`
+/// line when the depot answers), sizes in plain bytes (`pack`'s
+/// style, no KiB machinery). Fetches are SEQUENTIAL (the existing
+/// law) so the line-per-dep output stays sane.
 ///
-/// The protocol per url row: a store dir present under the law pin's
-/// address with a meta that vouches it (full sha256 == pin) ⇒ HIT —
-/// the artifact bytes ride, no wire, no re-hash (install-time
+/// The closure walk: the root manifest's tables (`[deps]`, then the
+/// dev table for pins — a url there is refused at parse, so the rows
+/// are `[deps]`'), each `path` row recursed depth-first (cycle-guarded
+/// by canonical dirs), each url row resolved on FIRST sight (the dedup
+/// law: the url is the identity, the first spec in collect order names
+/// it).
+///
+/// The protocol per url row: the depot's dir present under the law
+/// pin's address with a meta that vouches it (full sha256 == pin) ⇒
+/// HIT — the body rides, no wire, no re-hash (install-time
 /// verification is the only hash pass). Else MISS: GET through the
-/// remote's bare door, hash the bytes, and — `locked` mode — verify
+/// remote's bare door, hash the bytes (`EntryMeta::of` — the depot's
+/// one hashing door; no caller hashes), and — `locked` mode — verify
 /// against the law pin: a mismatch is a `~` drift row and publishes
 /// NOTHING (drift never enters the store); a url the lock has no row
 /// for is a `+` drift row whose bytes publish under their own hash
 /// (the address is content-derived, so the entry stays internally
 /// truthful — it is simply never what the lock pins). Everything else
-/// publishes into the store (tmp sibling → one atomic rename).
+/// publishes into the store through the depot's `put` (tmp sibling →
+/// one atomic rename — the depot's own law).
 ///
 /// Note on the rows: in practice they carry only `[deps]` url rows —
 /// `[dev-deps]` descriptors are path-only by grammar (a url there is
@@ -92,59 +101,138 @@ pub(crate) fn progress_loop(
     remote: &rut_native::HttpRemote,
     locked: bool,
 ) -> Result<Progress, String> {
-    let rows = rut_native::url_dep_rows(dir).map_err(|e| e.to_string())?;
     let law = law_pins(dir);
     let mut out = Progress {
-        rows,
-        map: BTreeMap::new(),
+        rows: Vec::new(),
         pins: BTreeMap::new(),
         downloaded: 0,
         hits: 0,
         bytes: 0,
         drift: Vec::new(),
     };
-    for (spec, url) in &out.rows {
-        let law_pin = law.get(url);
-        // the store hit: the dir present, the meta vouching the pin
-        if let Some(pin) = law_pin {
-            if let Some(bytes) = cache::store_hit(spec, url, pin) {
-                eprintln!("{cmd}: {spec} — cache hit ({} bytes)", bytes.len());
-                out.hits += 1;
-                out.bytes += bytes.len();
-                out.pins.insert(url.clone(), pin.clone());
-                out.map.insert(url.clone(), bytes);
-                continue;
-            }
-        }
-        // the miss: the GET through the bare door, the hash, the law
-        eprintln!("{cmd}: {spec} — downloading {url}");
-        let bytes = remote.get_bytes(url).map_err(|e| e.to_string())?;
-        eprintln!("{cmd}: {spec} — downloaded ({} bytes)", bytes.len());
-        out.downloaded += 1;
-        out.bytes += bytes.len();
-        let hashed = sha256_hex(&bytes);
-        let mut publish = true;
-        if locked {
-            match law_pin {
-                None => out
-                    .drift
-                    .push(format!("  + {url} (dep `{spec}` has no rut.lock row)")),
-                Some(pin) if *pin != hashed => {
-                    out.drift.push(format!(
-                        "  ~ {url} (dep `{spec}` pins {pin}, the fetched bytes hash to {hashed})"
-                    ));
-                    publish = false; // drift publishes nothing
-                }
-                Some(_) => {}
-            }
-        }
-        if publish {
-            cache::store_publish(spec, url, &hashed, &bytes)?;
-        }
-        out.pins.insert(url.clone(), hashed);
-        out.map.insert(url.clone(), bytes);
-    }
+    let mut fs = rut_native::Disk::new();
+    let mut depot = rut_driver::FileDepot::at(&mut fs, &rut_native::rut_home());
+    let mut seen_urls: BTreeMap<String, String> = BTreeMap::new();
+    let mut seen_dirs: BTreeSet<PathBuf> = BTreeSet::new();
+    resolve_closure(
+        cmd,
+        dir,
+        remote,
+        locked,
+        &law,
+        &mut depot,
+        &mut out,
+        &mut seen_urls,
+        &mut seen_dirs,
+    )?;
     Ok(out)
+}
+
+/// One manifest's tables, depth-first — the resolve lane's enumeration.
+/// `dir` is the manifest's directory; `spec` the row that pulled it in
+/// (unused at the root). The manifest read is the CLI's own host-side
+/// lane ([`cache::read_manifest`] — the one grammar door, the
+/// retired-name refusal riding it).
+#[allow(clippy::too_many_arguments)] // the resolve walk threads exactly this state
+fn resolve_closure(
+    cmd: &str,
+    dir: &Path,
+    remote: &rut_native::HttpRemote,
+    locked: bool,
+    law: &BTreeMap<String, String>,
+    depot: &mut rut_driver::FileDepot<'_>,
+    out: &mut Progress,
+    seen_urls: &mut BTreeMap<String, String>,
+    seen_dirs: &mut BTreeSet<PathBuf>,
+) -> Result<(), String> {
+    let canonical = dir
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", dir.display()))?;
+    if !seen_dirs.insert(canonical) {
+        return Ok(()); // a dep cycle: the closure already resolved this dir
+    }
+    let dm = cache::read_manifest(dir)?;
+    for table in [&dm.deps, &dm.dev_deps] {
+        for (spec, desc) in table {
+            if let Some(url) = desc.get("url") {
+                // first sight wins (the dedup law — the url is the
+                // identity); a second spec's row is display-inert
+                if seen_urls.contains_key(url) {
+                    continue;
+                }
+                seen_urls.insert(url.clone(), spec.clone());
+                resolve_row(cmd, spec, url, remote, locked, law, depot, out)?;
+            } else if let Some(rel) = desc.get("path") {
+                let dep_dir = dir.join(rel);
+                resolve_closure(
+                    cmd, &dep_dir, remote, locked, law, depot, out, seen_urls, seen_dirs,
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Resolve ONE url row: the depot hit (the law pin vouches) or the
+/// wire, then — `locked` — the drift law, then the publish.
+#[allow(clippy::too_many_arguments)] // the resolve walk threads exactly this state
+fn resolve_row(
+    cmd: &str,
+    spec: &str,
+    url: &str,
+    remote: &rut_native::HttpRemote,
+    locked: bool,
+    law: &BTreeMap<String, String>,
+    depot: &mut rut_driver::FileDepot<'_>,
+    out: &mut Progress,
+) -> Result<(), String> {
+    let law_pin = law.get(url);
+    // the depot hit: the entry present, the meta vouching the pin
+    if let Some(pin) = law_pin {
+        if let Some(entry) = depot.entry(spec, pin, url) {
+            // the hit reports the ARTIFACT's bytes — the unit the
+            // download line speaks (the wire moved these bytes; the
+            // staged tree is its unpacked derivative, never the count)
+            let count = entry.artifact_bytes();
+            eprintln!("{cmd}: {spec} — cache hit ({count} bytes)");
+            out.hits += 1;
+            out.bytes += count;
+            out.pins.insert(url.to_string(), pin.clone());
+            out.rows.push((spec.to_string(), url.to_string()));
+            return Ok(());
+        }
+    }
+    // the miss: the GET through the bare door, the hash, the law
+    eprintln!("{cmd}: {spec} — downloading {url}");
+    let bytes = remote.get_bytes(url).map_err(|e| e.to_string())?;
+    eprintln!("{cmd}: {spec} — downloaded ({} bytes)", bytes.len());
+    out.downloaded += 1;
+    out.bytes += bytes.len();
+    let hashed = EntryMeta::of(spec, url, &bytes).sha256().to_string();
+    let mut publish = true;
+    if locked {
+        match law_pin {
+            None => out
+                .drift
+                .push(format!("  + {url} (dep `{spec}` has no rut.lock row)")),
+            Some(pin) if *pin != hashed => {
+                out.drift.push(format!(
+                    "  ~ {url} (dep `{spec}` pins {pin}, the fetched bytes hash to {hashed})"
+                ));
+                publish = false; // drift publishes nothing
+            }
+            Some(_) => {}
+        }
+    }
+    if publish {
+        let tree = cache::unpack_entries(url, &bytes)?;
+        depot
+            .put(spec, url, &bytes, &tree)
+            .map_err(|e| e.to_string())?;
+    }
+    out.pins.insert(url.to_string(), hashed);
+    out.rows.push((spec.to_string(), url.to_string()));
+    Ok(())
 }
 
 /// `rut install <dir> [--locked]` — resolve the closure's url deps and
@@ -193,7 +281,7 @@ pub(crate) fn install(args: &InstallArgs) {
 /// Atomic tmp+rename (the lock-write style): the mirror lands whole
 /// or not at all.
 fn write_core_mirror() {
-    let path = PathBuf::from(rut_driver::rut_home()).join(rut_driver::CORE_MIRROR);
+    let path = PathBuf::from(rut_native::rut_home()).join(rut_driver::CORE_MIRROR);
     if let Some(dir) = path.parent() {
         if let Err(e) = std::fs::create_dir_all(dir) {
             eprintln!("install: cannot create {}: {e}", dir.display());
@@ -255,6 +343,59 @@ fn cleanup_legacy_unpack(p: &Path) {
     }
 }
 
+/// The CLI-local pins-override host act: the real filesystem with the
+/// rendered resolved `rut.lock` served at the project root — the ONE
+/// override install's validate lane needs (the pins are computed, the
+/// lock file is not written yet). Every other read delegates; the
+/// write half delegates too and is never called (the packer reads).
+struct ResolvedLockFs<'a> {
+    inner: &'a rut_native::Disk,
+    /// the project root's dir key — the lock's read key is exactly
+    /// `<root>/rut.lock` (the packer reads the lock beside the root
+    /// manifest, through the same string keys)
+    root: String,
+    lock: String,
+}
+
+impl rut_driver::Fs for ResolvedLockFs<'_> {
+    fn read(&self, key: &str) -> Result<Vec<u8>, rut_driver::FsError> {
+        if key == format!("{}/rut.lock", self.root) {
+            return Ok(self.lock.clone().into_bytes());
+        }
+        self.inner.read(key)
+    }
+
+    fn list(&self, dir: &str) -> Result<Vec<rut_driver::Stat>, rut_driver::FsError> {
+        self.inner.list(dir)
+    }
+
+    /// The write half is refused — the validate lane is read-only (the
+    /// read-only host's refusal, the seam's law).
+    fn write(&mut self, key: &str, _bytes: &[u8]) -> Result<(), rut_driver::FsError> {
+        Err(rut_driver::FsError::Other(format!(
+            "{key}: the install validate lane never writes"
+        )))
+    }
+
+    fn rename(&mut self, from: &str, _to: &str) -> Result<(), rut_driver::FsError> {
+        Err(rut_driver::FsError::Other(format!(
+            "{from}: the install validate lane never writes"
+        )))
+    }
+
+    fn remove_file(&mut self, key: &str) -> Result<(), rut_driver::FsError> {
+        Err(rut_driver::FsError::Other(format!(
+            "{key}: the install validate lane never writes"
+        )))
+    }
+
+    fn remove_dir(&mut self, key: &str) -> Result<(), rut_driver::FsError> {
+        Err(rut_driver::FsError::Other(format!(
+            "{key}: the install validate lane never writes"
+        )))
+    }
+}
+
 /// The plain lane: warm the store with progress, mount-validate the
 /// graph against the COMPUTED pins (install never writes a lock over
 /// garbage bytes — a 200 HTML error page dies at the same mount doors
@@ -279,10 +420,49 @@ fn install_plain(p: &Path) {
         got.hits,
         got.bytes,
     );
-    if let Err(e) = rut_native::load_dir_resolved(p, &got.map, &got.pins) {
-        eprintln!("install: {e}");
-        cache::evict_poisoned_cache(&e.to_string());
-        std::process::exit(2);
+    // the validate-before-publish lane: the driver's packer mounts the
+    // closure against the COMPUTED pins (install never writes a lock
+    // over garbage bytes — a 200 HTML error page dies at the same
+    // mount doors every load dies at; the compile IS the validation).
+    // The store IS the depot here — every resolved row was published
+    // (or hit) above, so `FileDepot::entry` answers each one; a miss
+    // is the validation's refusal. The computed pins ride a
+    // CLI-local [`ResolvedLockFs`] — the rendered resolved `rut.lock`
+    // served around the real fs, the pins-override host act.
+    {
+        // the resolved pins as the lock the packer travels with: the
+        // rows' specs ARE the store addresses' left half (the lock
+        // install is about to write spells the same columns)
+        let lock = rut_driver::LockFile::from_rows(
+            got.rows
+                .iter()
+                .filter_map(|(spec, url)| {
+                    got.pins.get(url).map(|sha| rut_driver::LockRow {
+                        pkg: spec.clone(),
+                        url: url.clone(),
+                        sha256: sha.clone(),
+                    })
+                })
+                .collect(),
+        );
+        let fs = rut_native::Disk::new();
+        let key = p.to_string_lossy().into_owned();
+        let mut depot_fs = rut_native::Disk::new();
+        let depot = rut_driver::FileDepot::at(&mut depot_fs, &rut_native::rut_home());
+        let vfs = ResolvedLockFs {
+            inner: &fs,
+            root: key.clone(),
+            lock: rut_driver::render_lock(&lock),
+        };
+        let packed = rut_driver::Packer::builder(&vfs, &depot)
+            .mode(rut_driver::PackMode::Bin)
+            .build()
+            .pack(&key);
+        if let Err(e) = packed {
+            eprintln!("install: {e}");
+            cache::evict_poisoned_cache(p, &e.to_string());
+            std::process::exit(2);
+        }
     }
     let lock_path = p.join("rut.lock");
     let rows: Vec<LockRow> = got
@@ -365,7 +545,10 @@ fn install_plain(p: &Path) {
 /// is content-derived, so the entry stays truthful — it is simply
 /// never what the lock pins).
 fn install_locked(p: &Path) {
-    let rows = match rut_native::url_dep_rows(p) {
+    // the pre-check's enumeration is the CLI's own (the resolve lane's
+    // law — see `resolve_closure`; the driver's collector was a second
+    // walk over the same bytes and died with the packer's homecoming)
+    let rows = match cache::collect_url_rows(p) {
         Ok(rows) => rows,
         Err(e) => {
             eprintln!("install: {e}");

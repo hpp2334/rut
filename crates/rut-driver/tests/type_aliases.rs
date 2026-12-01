@@ -7,16 +7,13 @@
 
 use rut_ast::parser::Mode;
 
-use rut_core::types::TY_I64;
-
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .build()
             .compile(),
     )
 }
@@ -26,15 +23,19 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
 #[allow(dead_code)]
 fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
+        rut_driver::Session::builder()
             // the root DECLARES its calc use (the structural form; the
             // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
+            .bundle(
+                rut_driver::BundleBuilder::module(spec, src, Mode::Impl)
+                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"]))
+                    .pkg(
+                        rut_native::tree_pkg("calc_host")
+                            .expect("the toolchain tree's rut/calc_host"),
+                    )
+                    .build(),
             )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
+            .build()
             .compile(),
     )
 }
@@ -53,15 +54,42 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     }
 }
 
-fn compile(src: &str) -> rut_driver::ProgramOutput {
-    // core bound as the one use: these tests exercise alias
-    // and bound semantics, not use discipline
-    rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[(2, rut_core::binary::Surface::core(), "core".to_string())],
+/// One source pkg over the auto core — the chain's graph. Closure and
+/// shape refusals come back as one span-0 diagnostic. These tests
+/// exercise alias and bound semantics, not use discipline.
+fn compile(src: &str) -> rut_driver::GraphOutput {
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
+}
+
+/// One world: `root` plus its declared deps, each dep a source pkg —
+/// the root's manifest names the heads it uses (the nameability law)
+/// and the graph builds each dep's surface from its source, linking
+/// internally.
+fn world(root: &str, src: &str, deps: &[(&str, &str)]) -> rut_driver::GraphOutput {
+    let names: Vec<&str> = deps.iter().map(|(n, _)| *n).collect();
+    let mut program = rut_driver::BundleBuilder::module(root, src, Mode::Impl)
+        .manifest(rut_driver::Manifest::lib(root, &names));
+    for (name, dep_src) in deps {
+        program = program.pkg(rut_driver::Pkg::builder(name, dep_src, Mode::Impl).build());
+    }
+    graph_of(
+        rut_driver::Session::builder()
+            .bundle(program.build())
+            .build()
+            .compile(),
     )
 }
 
@@ -291,78 +319,57 @@ fn method_bounds_parse_and_collect() {
 
 #[test]
 fn alias_exports_transparently_across_modules() {
-    // dep "units" scope 1: `pub type Meters = i64;` adds a surface row
-    // keyed by i64's id — the root uses the NAME with zero changes
-    let dep = rut_driver::compile_program(
+    // dep "units": `pub type Meters = i64;` adds a surface row keyed by
+    // i64's id — the root uses the NAME with zero changes. The dep
+    // compiles clean as its own root first.
+    let units = compiled(
+        "units",
         "pub type Meters = i64;\n\
          type Mix = i32 | str;\n\
          pub fn m(v: Meters) -> Meters { return v; }\n",
-        Mode::Impl,
-        "units",
-        1,
-        &[],
     );
-    assert!(dep.diags.is_empty(), "{:?}", dep.diags);
-    let dep = dep.program.expect("dep program");
-    let surface = dep.surface.clone();
-    let meters = surface
-        .type_exports
-        .iter()
-        .find(|t| surface.names.name(t.name) == "Meters")
-        .expect("Meters exported");
-    // the alias binds the TARGET's id: i64 lives in the shared boot
-    // table, so the row points at scope 0 with i64's local
-    assert_eq!(meters.scope, Some(rut_core::BOOT_SCOPE));
-    assert_eq!(meters.local, rut_core::local_of(TY_I64));
-    assert!(!meters.is_class && !meters.is_generic);
-    // the union alias stays module-local — never exported
-    assert!(
-        !surface
-            .type_exports
-            .iter()
-            .any(|t| surface.names.name(t.name) == "Mix"),
-        "union aliases are not exported"
-    );
+    assert!(units.diags.is_empty(), "{:?}", units.diags);
 
-    let root = rut_driver::compile_program(
+    // the root uses the name with zero changes: one world, the use
+    // rides the surface the graph builds from the dep's source — and
+    // the alias minted NO type row of its own (target-keyed
+    // transparency: the row points at i64's boot-table id)
+    let out = world(
+        "app",
         "use units::{ Meters, m };\n\
          entry fn main() -> i32 {\n\
              let d: Meters = 9;\n\
              return m(d) as i32;\n\
          }\n",
-        Mode::Impl,
-        "app",
-        2,
-        &[
-            (1, surface, "units".to_string()),
-            (3, rut_core::binary::Surface::core(), "core".to_string()),
-        ],
+        &[(
+            "units",
+            "pub type Meters = i64;\n\
+             type Mix = i32 | str;\n\
+             pub fn m(v: Meters) -> Meters { return v; }\n",
+        )],
     );
     assert!(
-        root.diags.is_empty(),
+        out.diags.is_empty(),
         "cross-module transparency: {:?}",
-        root.diags
+        out.diags
+    );
+    let linked = out.program.expect("linked program");
+    assert!(
+        !linked
+            .types
+            .types
+            .iter()
+            .any(|t| linked.name_of(t.name) == "Meters"),
+        "the alias is transparent — no `Meters` row of its own"
     );
 
     // ... but the union alias's name never crossed — using it diagnoses
-    let ds = rut_driver::compile_program(
-        "use units::{ Mix };\nentry fn main() -> i32 { let x: Mix = 0; return 0; }\n",
-        Mode::Impl,
+    let ds = world(
         "app",
-        2,
+        "use units::{ Mix };\nentry fn main() -> i32 { let x: Mix = 0; return 0; }\n",
         &[(
-            1,
-            {
-                let dep = rut_driver::compile_program(
-                    "type Mix = i32 | str;\nentry fn main() -> i32 { return 0; }\n",
-                    Mode::Impl,
-                    "units",
-                    1,
-                    &[],
-                );
-                dep.program.expect("dep").surface.clone()
-            },
-            "units".to_string(),
+            "units",
+            "type Mix = i32 | str;\nentry fn main() -> i32 { return 0; }\n",
         )],
     )
     .diags

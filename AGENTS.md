@@ -371,8 +371,8 @@ order:
   is an injected capability); the extension's whole dep lane is
   watchers + `void rut.reloadDeps(roots).then(() => re-schedule
   analysis of open docs)`. Url deps mount from the global store (`$RUT_HOME` — the
-  wasm cannot read env vars, so its store spelling arrives relative
-  and the adapter anchors it at the real home); a cold store is ONE
+  crate never reads env — its store spelling is the relative `.rut/…`
+  by law, and the adapter anchors it at the real home); a cold store is ONE
   hint per dep naming `rut install` (the rust-analyzer contract).
   The extension writes NOTHING, anywhere — a pure reader.
 - **The three-lane ABI law**: `crates/rut-lsp-wasm`'s public surface

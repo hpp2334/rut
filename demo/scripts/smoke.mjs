@@ -179,6 +179,14 @@ for (const c of all) {
   // default) it would hang this gate — the resume lane below covers
   // its compile+run at explicit budgets
   if (c.id === 'fuel-demo') continue;
+  // THE FAILED-COMPILE GUARD (phase 1, task B): a failed compile has
+  // NO binary, and `run(undefined)` crashes the whole process in the
+  // generated glue (passArray8ToWasm0 reads `.length` of undefined) —
+  // one stale case used to kill every check after it. The compile
+  // checks above already recorded the failure LOUD (the diags + the
+  // binary-emitted check); the run is skipped, the verdict stays red,
+  // and the gate completes with the full census instead of dying.
+  if (!compiled.binary) continue;
   const res = runner.run(compiled.binary, api.DEFAULT_BUDGET);
   const taught = TAUGHT_TRAPS[c.id];
   if (taught) {
@@ -663,47 +671,61 @@ if (!existsSync(LSP_ARTIFACT)) {
   }
 }
 
-// ---- 7. THE DEP LANE (phase 5): std rides the manifest+store+walk
-// through the demo's OWN pieces — MemoryEnv (the virtual `$RUT_HOME` +
-// workspace), the std pin table, the rendered manifest/lock — over the
-// SHIPPED public/rut-lsp.wasm, offline: the zips come from the
-// COMMITTED dist/std mirror (the same bytes the CDN serves at the
-// pinned sha), installed exactly the way the browser boots. ----
+// ---- 7. THE DEP LANE (phase 6): std rides the manifest+prime-door+
+// walk through the demo's OWN pieces — MemoryEnv (the virtual
+// workspace), the std pin table, the rendered manifest/lock, and the
+// ONE prime door (`installDep` — the resolved rows land in the wasm
+// face's store; no layout is derived in TS) — over the SHIPPED
+// public/rut-lsp.wasm, offline: the zips come from the COMMITTED
+// dist/std mirror (the same bytes the CDN serves at the pinned sha),
+// resolved exactly the way the browser boots. ----
 
-console.log('\n[7] the dep lane: CDN-shaped boot over the virtual store (offline mirror)');
+console.log('\n[7] the dep lane: CDN-shaped boot over the primed store (offline mirror)');
 
 {
   const REPO = join(DEMO, '..');
   const readZip = (n) => exactAB(readFileSync(join(REPO, 'dist', 'std', `${n}.zip`)));
 
-  // the browser boot, offline: install pouch (a std row) + myhost (a
-  // custom-dep shape — a committed zip OUTSIDE the pin table)
+  // the browser boot, offline: the lsp boots FIRST (the prime door is
+  // an ABI call), then pouch (a std row) + myhost (a custom-dep shape
+  // — a committed zip OUTSIDE the pin table) resolve through it
   const env = new api.MemoryEnv();
   const notes = [];
   env.onNotify = (m) => notes.push(m);
   const manifestRows = [];
   const lockRows = [];
+  const dep = await api.RutLsp.boot(async () => exactAB(readFileSync(LSP_ARTIFACT)), env);
   for (const pin of api.STD_PINS.filter((p) => p.name === 'pouch')) {
     const bytes = readZip(pin.name);
     check(
       (await api.sha256Hex(bytes)) === pin.sha256,
       `${pin.name}: the committed mirror hashes to the baked pin`,
     );
-    const name = await env.install(pin.url, bytes, pin.name);
+    const name = await api.installDep(dep, pin.url, bytes, pin.sha256, pin.name);
     manifestRows.push({ name, url: pin.url });
     lockRows.push({ pkg: name, url: pin.url, sha256: pin.sha256 });
-    check(
-      env.read(`${api.storeDir(name, pin.sha256)}/meta.json`) !== null,
-      `${pin.name}: the store address is <name>@<sha256[:16]> with a vouching meta`,
-    );
   }
   const myhostUrl = 'https://cdn.jsdelivr.net/gh/hpp2334/rut/example/myhost.zip';
   const myhostBytes = readZip('myhost');
   const myhostSha = await api.sha256Hex(myhostBytes);
-  const myhostName = await env.install(myhostUrl, myhostBytes, 'myhost');
+  const myhostName = await api.installDep(dep, myhostUrl, myhostBytes, myhostSha, 'myhost');
   check(myhostName === 'myhost', 'the custom dep names itself off its own manifest', myhostName);
   manifestRows.push({ name: myhostName, url: myhostUrl });
   lockRows.push({ pkg: myhostName, url: myhostUrl, sha256: myhostSha });
+  // the prime door's own law: a row that does not vouch 64 hex
+  // REJECTS — loud, and the store stays untouched (the good myhost
+  // row above survives)
+  let refused = 'no throw';
+  try {
+    await api.installDep(dep, myhostUrl, myhostBytes, 'nothex', 'myhost');
+  } catch (e) {
+    refused = String(e && e.message ? e.message : e);
+  }
+  check(
+    /sha256/.test(refused),
+    'the prime door refuses a row whose sha is not 64 hex',
+    refused,
+  );
   // a declared row whose store entry never landed: the honest refusal
   const ghostUrl = 'https://cdn.jsdelivr.net/gh/hpp2334/rut/example/ghost.zip';
   manifestRows.push({ name: 'ghost', url: ghostUrl });
@@ -713,7 +735,6 @@ console.log('\n[7] the dep lane: CDN-shaped boot over the virtual store (offline
   env.setFile(api.LOCK_PATH, api.renderLockText(lockRows));
   env.setFile(api.PLAYGROUND_DOC, 'entry fn main() {\n}\n');
 
-  const dep = await api.RutLsp.boot(async () => exactAB(readFileSync(LSP_ARTIFACT)), env);
   const table = await dep.parseManifest(api.renderManifestText(manifestRows));
   check(!table.error, 'the rendered manifest parses', JSON.stringify(table));
   const wout = await dep.resolveDeps(['/playground']);

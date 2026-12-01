@@ -1,8 +1,9 @@
 {
   // 02-digest — the app is a module dir, like every rut program: the
   // manifest carries the deps, and the embedder (`src/main.rs`,
-  // `tests/session.rs`) loads this dir through the manifest lane
-  // (`load_path_session_with`) — same host half, new mount lane.
+  // `tests/session.rs`) loads this dir through the packer over the
+  // two seams (`Packer::builder(&fs, &depot)`) — the directory's one
+  // door.
   //
   // THE CDN ROWS: pouch, json and nmapset ship as COMMITTED source
   // zips (dist/std/<pkg>.zip, jsDelivr-served at the landed cut
@@ -13,11 +14,13 @@
   // own `encode` member (json's interface observes it structurally),
   // and
   // the shapes monomorphize from the bundles at the link. The embedder names
-  // its remote policy (`load_path_session_with` + `HttpRemote::online`
-  // over `rut_driver::deps_dir()` — the global store root)
-  // — a cold start networks on its misses, a warm start is pure cache; the TESTS prime
-  // an offline remote from the committed artifacts (dist/std plays the
-  // wire), so the gates never touch the network. json's container
+  // its load half (the depot seam:
+  // `FileDepot::at(&mut fs, &rut_home())` — the global dep store;
+  // `rut install` fills it, every run reads it cache-only)
+  // — a cold start misses loud, a warm store mounts its
+  // trees; the TESTS prime
+  // an offline `MemDepot` from the committed artifacts (dist/std plays
+  // the wire), so the gates never touch the network. json's container
   // wrappers are json's OWN source, and its `[deps]` pull
   // strbuild/pouch/nmapset along (the bundle is closed), so the `nmapset`
   // row here is redundant-but-legal — an unused declared row is inert,

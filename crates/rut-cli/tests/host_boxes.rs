@@ -72,35 +72,36 @@ struct Widget {
 }
 
 fn session(dropped: &Rc<Cell<bool>>) -> rut_vm::interp::Vm {
+    let mut program = rut_driver::Bundle::builder();
     // the sources use `pouch` — a third-party pkg, walked from the tree
-    let mut world = rut_native::dir_pkgs(
+    let pouch = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/pouch"),
     )
-    .expect("mount pouch")
-    .pkgs;
-    // `boxes` — this test's own host pkg, declared in tests/data/boxes
-    world.extend(
-        rut_native::dir_pkgs(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/boxes"),
-        )
-        .expect("mount boxes")
-        .pkgs,
-    );
-    let expected = rut_driver::declared_host_fns(&world);
-    let compiled = rut_driver::Walk {
-        pkgs: world,
-        root: String::new(),
+    .expect("mount pouch");
+    for p in pouch.pkgs() {
+        program = program.pkg(p.clone());
     }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .mount(
-        rut_driver::Mounted::source("app_boxes", SRC)
-            .manifest(rut_driver::Manifest::lib("app_boxes", &["boxes", "pouch"])),
+    // `boxes` — this test's own host pkg, declared in tests/data/boxes
+    let boxes = rut_native::dir_pkgs(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/boxes"),
     )
-    .entrypoint("app_boxes")
-    .compile()
-    .unwrap();
+    .expect("mount boxes");
+    for p in boxes.pkgs() {
+        program = program.pkg(p.clone());
+    }
+    program = program.pkg(
+        rut_driver::Pkg::builder("app_boxes", SRC, rut_driver::Mode::Impl)
+            .manifest(rut_driver::Manifest::lib("app_boxes", &["boxes", "pouch"]))
+            .build(),
+    );
+    let program = program.build();
+    let expected = program.expected_host_fns();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app_boxes")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "{}",
@@ -292,26 +293,29 @@ entry fn churn(n: i64) -> nil {
     }
 }
 "#;
-    let mut world = rut_native::dir_pkgs(
+    let mut program = rut_driver::Bundle::builder();
+    let pouch = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/pouch"),
     )
-    .expect("mount pouch")
-    .pkgs;
-    world.push(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
-    let compiled = rut_driver::Walk {
-        pkgs: world.clone(),
-        root: String::new(),
+    .expect("mount pouch");
+    for p in pouch.pkgs() {
+        program = program.pkg(p.clone());
     }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .mount(
-        rut_driver::Mounted::source("churn", src)
-            .manifest(rut_driver::Manifest::lib("churn", &["calc", "pouch"])),
-    )
-    .entrypoint("churn")
-    .compile()
-    .unwrap();
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    program = program.pkg(
+        rut_driver::Pkg::builder("churn", src, rut_driver::Mode::Impl)
+            .manifest(rut_driver::Manifest::lib("churn", &["calc", "pouch"]))
+            .build(),
+    );
+    let program = program.build();
+    let ctx = program.host_pkg_ctx();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("churn")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "{}",
@@ -330,7 +334,6 @@ entry fn churn(n: i64) -> nil {
         heap_limit_bytes: Some(8 * 1024 * 1024),
         interrupt_every: 1024,
     };
-    let ctx = rut_driver::host_pkg_ctx(&world);
     let mut hosts0 = rut_vm::interp::HostRegistry::new();
     hosts0.install_host_pkg(&ctx, rut_std::logger::pkg(|_msg| {}));
     hosts0.install_host_pkg(&ctx, rut_std::math::pkg());

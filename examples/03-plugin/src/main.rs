@@ -7,13 +7,13 @@
 //!
 //! The plugin loads twice from the same source: as a module **directory**
 //! (`plugin/rut.jsonc`) and as a packed **`.rutbundle`** produced by
-//! `rut_native::pack_dir` — the two forms of one contract.
-//! Both run the identical scripted session; the transcript printed at
-//! the end is what `tests/session.rs` asserts.
+//! the driver's packer (`Packer::builder(&fs, &depot)`) — the two
+//! forms of one contract. Both run the identical scripted session; the
+//! transcript printed at the end is what `tests/session.rs` asserts.
 
-use std::future::Future;
 use std::path::Path;
 
+use rut_driver::FileDepot;
 use rut_vm::interp::Limits;
 
 fn limits() -> Limits {
@@ -39,8 +39,42 @@ fn session(p: &mut plugin::Plugin) -> i64 {
     p.shutdown().unwrap()
 }
 
+/// Prime the plugin's HERMETIC SCRATCH depot from the committed
+/// dist/std artifacts — the pin's bytes are the committed bytes, so
+/// the demo is hermetic by construction (the CDN is never a lane
+/// here; the rootless `online` wire belongs to the store lanes, and
+/// this demo owns its depot wholesale). The LOAD and PACK lanes read
+/// it through `FileDepot::entry` — the depot is the only bytes home.
+fn prime_cache() {
+    let manifest_text = std::fs::read_to_string(Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/plugin/rut.jsonc"
+    )))
+    .expect("read the plugin manifest");
+    let manifest = rut_driver::bundle::parse_manifest(&manifest_text).expect("parse manifest");
+    let dist = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../dist/std"));
+    let mut depot_fs = rut_native::Disk::new();
+    let mut depot =
+        rut_driver::FileDepot::at(&mut depot_fs, &plugin::cache_root().to_string_lossy());
+    for (spec, desc) in &manifest.deps {
+        let Some(url) = desc.get("url") else { continue };
+        let artifact = url.rsplit('/').next().unwrap_or_default();
+        let bytes = std::fs::read(dist.join(artifact))
+            .unwrap_or_else(|e| panic!("the committed artifact is the depot — {artifact}: {e}"));
+        let tree = match rut_native::cache_ext(url) {
+            ".zip" => rut_driver::bundle::read_srczip(&bytes).expect("unzip the source zip"),
+            _ => rut_driver::bundle::parse_bundle(&bytes).expect("parse the bundle"),
+        };
+        use rut_driver::Depot as _;
+        depot
+            .put(spec, url, &bytes, &tree)
+            .expect("prime the depot");
+    }
+}
+
 fn main() {
     let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/plugin"));
+    prime_cache();
 
     // form 1: the module directory
     let mut p = plugin::Plugin::load(dir, &limits()).unwrap();
@@ -54,26 +88,23 @@ fn main() {
         p.transcript()
     };
 
-    // form 2: the same directory, packed — deterministically. The pack
-    // lane takes the SAME remote the load lane does (the url dep's
-    // bytes come from the hermetic scratch cache, a miss over the
-    // wire), and the rode-along law carries the pouch group inside the
-    // output, so the packed form stays closed (loading it never
-    // fetches).
+    // form 2: the same directory, packed — deterministically. The
+    // packer takes the SAME depot the load lane does (the url dep's
+    // bytes come from the hermetic scratch depot, primed above from
+    // the committed artifacts), and the rode-along law carries the
+    // pouch group inside the output, so the packed form stays closed
+    // (loading it never fetches).
     let bytes = {
-        let remote = rut_native::HttpRemote::online(plugin::cache_root());
-        let opts = rut_driver::PackOpts::default();
-        // the remote's fetch futures come back READY: one noop-waker
-        // poll settles the pack lane's prefetch
-        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-        let mut pinned = std::pin::pin!(rut_native::pack_dir_opts_with(dir, &opts, &remote));
-        let (bytes, _) = loop {
-            match pinned.as_mut().poll(&mut cx) {
-                std::task::Poll::Ready(v) => break v.unwrap(),
-                std::task::Poll::Pending => std::thread::yield_now(),
-            }
-        };
-        bytes
+        let fs = rut_native::Disk::new();
+        let mut depot_fs = rut_native::Disk::new();
+        let depot = FileDepot::at(&mut depot_fs, &plugin::cache_root().to_string_lossy());
+        rut_driver::Packer::builder(&fs, &depot)
+            .mode(rut_driver::PackMode::Bin)
+            .build()
+            .pack(&dir.to_string_lossy())
+            .expect("pack the plugin dir")
+            .bytes()
+            .to_vec()
     };
     let bundle = std::env::temp_dir().join("rut-03-plugin-demo.rutbundle");
     std::fs::write(&bundle, &bytes).unwrap();

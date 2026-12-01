@@ -15,14 +15,12 @@ use rut_ast::parser::Mode;
 use rut_lexer::diag::Diag;
 use rut_lexer::span::Span;
 
-fn compile(src: &str) -> rut_driver::ProgramOutput {
-    rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[(2, rut_core::binary::Surface::core(), "core".to_string())],
-    )
+fn compile(src: &str) -> rut_driver::Compiled {
+    rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+        .expect("the module composes")
 }
 
 fn msgs(ds: &[Diag]) -> Vec<String> {
@@ -36,7 +34,7 @@ fn msgs(ds: &[Diag]) -> Vec<String> {
 #[test]
 fn an_unbound_head_names_the_type_at_the_head_segment() {
     let src = "entry fn main() {\n    let r = JsonReader::of(\"x\");\n}\n";
-    let ds = compile(src).diags;
+    let ds = compile(src).graph.diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one head miss, and nothing else: {ms:?}");
     assert_eq!(ms[0], "unknown type `JsonReader`", "{ms:?}");
@@ -59,7 +57,7 @@ fn an_enum_heads_member_miss_names_the_enum_at_the_member_segment() {
                entry fn main() {\n\
                \x20   let x = Dial::hidden();\n\
                }\n";
-    let ds = compile(src).diags;
+    let ds = compile(src).graph.diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one member miss, and nothing else: {ms:?}");
     assert_eq!(ms[0], "no static `hidden` on enum `Dial`", "{ms:?}");
@@ -82,7 +80,7 @@ fn a_struct_heads_member_miss_names_the_struct_at_the_member_segment() {
                entry fn main() {\n\
                \x20   let v = S::missing();\n\
                }\n";
-    let ds = compile(src).diags;
+    let ds = compile(src).graph.diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one member miss, and nothing else: {ms:?}");
     assert_eq!(ms[0], "no static `missing` on struct `S`", "{ms:?}");
@@ -105,7 +103,7 @@ fn a_class_heads_member_miss_names_the_class_at_the_member_segment() {
                entry fn main() {\n\
                \x20   let v = C::missing();\n\
                }\n";
-    let ds = compile(src).diags;
+    let ds = compile(src).graph.diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one member miss, and nothing else: {ms:?}");
     assert_eq!(ms[0], "no static `missing` on class `C`", "{ms:?}");
@@ -123,7 +121,7 @@ fn a_class_heads_member_miss_names_the_class_at_the_member_segment() {
 #[test]
 fn a_builtin_heads_member_miss_names_the_builtin_type_at_the_member_segment() {
     let src = "entry fn main() {\n    let b = bytes::nonsense();\n}\n";
-    let ds = compile(src).diags;
+    let ds = compile(src).graph.diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one member miss, and nothing else: {ms:?}");
     assert_eq!(
@@ -147,7 +145,7 @@ fn a_builtin_heads_member_miss_names_the_builtin_type_at_the_member_segment() {
 #[test]
 fn a_core_name_head_keeps_the_not_in_scope_fix_at_the_head_segment() {
     let src = "entry fn main() {\n    let p = panic::nope();\n}\n";
-    let ds = compile(src).diags;
+    let ds = compile(src).graph.diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one head miss, and nothing else: {ms:?}");
     assert_eq!(

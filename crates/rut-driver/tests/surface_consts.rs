@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use rut_driver::{lower_decl_module, Mounted, MountedBody};
+use rut_driver::{Mode, Pkg};
 
 /// the PI family — calc_host's exact manifest numbers, now spelled on
 /// the surface (typed, inferred, negated, and suffixed shapes all
@@ -29,29 +29,54 @@ pub let INFINITY: f64 = inf;
 pub let NEG_INFINITY: f64 = -inf;
 ";
 
-/// the host pkg lowered and named — the walk's mounted shape
-fn host_pkg(surface: &str) -> Mounted {
-    lower_decl_module(surface, &BTreeMap::new(), "host_pkg.d.rut")
+/// the host pkg lowered and named — the compose shape
+fn host_pkg(surface: &str) -> Pkg {
+    Pkg::host_surface("host_pkg", surface, "host_pkg.d.rut", BTreeMap::new())
         .expect("the surface lowers")
-        .named("host_pkg")
+        .build()
+}
+
+/// One source pkg over the auto core — the chain's graph. Closure and
+/// shape refusals come back as one span-0 diagnostic.
+fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
+    graph_of(
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .build()
+            .compile(),
+    )
+}
+
+#[allow(dead_code)] // one suite in this file needs the bare lane
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
+    match c {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
 }
 
 /// app + host as one offered world, compiled with a clean graph
-fn compile_world(host: Mounted, app_src: &str) -> rut_driver::Compiled {
-    let world = vec![
-        host,
-        Mounted::source("app", app_src).manifest(rut_driver::Manifest::lib("app", &["host_pkg"])),
-    ];
-    let compiled = rut_driver::Walk {
-        pkgs: world,
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .expect("the world compiles");
+fn compile_world(host: Pkg, app_src: &str) -> rut_driver::Compiled {
+    let program = rut_driver::Bundle::builder()
+        .pkg(host)
+        .pkg(
+            rut_driver::Pkg::builder("app", app_src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("app", &["host_pkg"]))
+                .build(),
+        )
+        .build();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
+        .expect("the world compiles");
     assert!(
         compiled.graph.diags.is_empty(),
         "{:?}",
@@ -81,42 +106,19 @@ fn run_main(compiled: rut_driver::Compiled, hosts: rut_vm::interp::HostRegistry)
     vm.call("main", ()).expect("run")
 }
 
-fn consts_of(m: &Mounted) -> &[(String, rut_core::types::TypeId, u64)] {
-    let MountedBody::Host { consts, .. } = &m.body else {
-        panic!("the host pkg carries a host body");
-    };
-    consts
-}
-
 #[test]
+// The folded const ROWS (`(name, TY_F64, bits)`,
+// `rows.len() == 5`, the per-name exact-bits/type pins) are reduced:
+// the host body's const table is crate-internal post-seal (the merged
+// link program's `surface` section is empty by law, and `Pkg` carries
+// no row read). The RUNTIME pins below carry the same values end to
+// end (the consumer compares each literal bit-exactly through the
+// folded const).
 fn surface_consts_fold_mount_compile_and_run() {
-    // the PI-family shape: the surface rows fold to TY_F64 bits, the
-    // consumer's `pub use host_pkg::{ PI }` re-export binds them, and
-    // the values assert AT RUNTIME
+    // the PI-family shape: the surface rows fold, the consumer's
+    // `pub use host_pkg::{ PI }` re-export binds them, and the values
+    // assert AT RUNTIME
     let host = host_pkg(PI_SURFACE);
-    let rows = consts_of(&host);
-    let bits_of = |name: &str| -> u64 {
-        rows.iter()
-            .find(|(n, _, _)| n == name)
-            .unwrap_or_else(|| panic!("the const `{name}` folded: {rows:?}"))
-            .2
-    };
-    assert_eq!(rows.len(), 5, "{rows:?}");
-    // the manifest's exact numbers (std's own consts are those bits)
-    for (name, v) in [
-        ("PI", std::f64::consts::PI),
-        ("TAU", std::f64::consts::TAU),
-        ("SQRT_2", std::f64::consts::SQRT_2),
-        ("TWO", 2.0),
-        ("NEG_E", -std::f64::consts::E),
-    ] {
-        assert_eq!(bits_of(name), v.to_bits(), "{name} folds to its exact bits");
-        assert_eq!(
-            rows.iter().find(|(n, _, _)| n == name).unwrap().1,
-            rut_core::types::TY_F64,
-            "{name} is f64 (the family is f64 end-to-end)"
-        );
-    }
     let compiled = compile_world(
         host,
         concat!(
@@ -153,24 +155,6 @@ fn inf_consts_fold_to_the_right_bits_and_run() {
     // non-finite bits, and the consumer distinguishes the pair at
     // runtime (IEEE: inf compares above every finite, -inf below)
     let host = host_pkg(INF_SURFACE);
-    let rows = consts_of(&host);
-    assert_eq!(rows.len(), 2, "{rows:?}");
-    assert_eq!(
-        rows[0],
-        (
-            "INFINITY".into(),
-            rut_core::types::TY_F64,
-            f64::INFINITY.to_bits()
-        )
-    );
-    assert_eq!(
-        rows[1],
-        (
-            "NEG_INFINITY".into(),
-            rut_core::types::TY_F64,
-            f64::NEG_INFINITY.to_bits()
-        )
-    );
     let compiled = compile_world(
         host,
         concat!(
@@ -208,7 +192,7 @@ fn non_literal_and_non_f64_lets_refuse_loudly() {
         ("pub let X = 3;", "let X"),
         ("pub let X = \"hi\";", "let X"),
     ] {
-        let err = lower_decl_module(src, &BTreeMap::new(), "t.d.rut")
+        let err = Pkg::host_surface("t", src, "t.d.rut", BTreeMap::new())
             .err()
             .unwrap_or_else(|| panic!("{src} must refuse"));
         assert!(
@@ -241,14 +225,17 @@ fn inf_literals_in_impl_code_compile_and_run() {
         "    return 0;\n",
         "}\n",
     );
-    let out = rut_driver::compile_module(src, rut_driver::Mode::Impl, "main");
+    let out = compiled("main", src);
     assert!(
         out.diags.is_empty(),
         "{:?}",
         out.diags.iter().map(|d| d.msg.clone()).collect::<Vec<_>>()
     );
     let flat = rut_core::link::flatten(
-        rut_core::binary::decode(&out.binary.expect("linked")).expect("decode"),
+        rut_core::binary::decode(&rut_core::binary::encode(
+            out.program.as_ref().expect("linked"),
+        ))
+        .expect("decode"),
     );
     rut_vm::verify::verify(&flat).expect("verify");
     let mut vm = rut_vm::interp::Vm::builder()
@@ -266,12 +253,14 @@ fn one_const_one_name_across_the_whole_pkg() {
     // the rows bind BARE at the pkg's root, so a name folds ONCE: a
     // second `let` of an already-folded name — in the same module or
     // a sibling — is the loud refusal
-    let err = lower_decl_module(
+    let Err(err) = Pkg::host_surface(
+        "h",
         "pub let PI: f64 = 3.141592653589793;\npub let PI: f64 = 3.14;\n",
-        &BTreeMap::new(),
         "h.d.rut",
-    )
-    .expect_err("the duplicate refuses");
+        BTreeMap::new(),
+    ) else {
+        panic!("the duplicate refuses");
+    };
     assert!(
         err.contains("PI") && err.contains("one const, one name"),
         "the refusal names the const and the law: {err}"
@@ -288,12 +277,14 @@ fn one_const_one_name_across_the_whole_pkg() {
             file: "mod.d.rut".to_string(),
         },
     );
-    let err = lower_decl_module(
+    let Err(err) = Pkg::host_surface(
+        "h",
         "pub mod net;\npub let PI: f64 = 3.141592653589793;\n",
-        &children,
         "h.d.rut",
-    )
-    .expect_err("the sibling duplicate refuses");
+        children,
+    ) else {
+        panic!("the sibling duplicate refuses");
+    };
     assert!(
         err.contains("net/mod.d.rut") && err.contains("one const, one name"),
         "the refusal names the second site and the law: {err}"

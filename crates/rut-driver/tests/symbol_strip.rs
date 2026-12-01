@@ -9,54 +9,10 @@
 //! lazy, per-index, against the loaded program's interner + `pos`
 //! table, and degrades to pc-only text when the positions are gone.
 
+mod common;
+use common::{empty, pack_opts};
+
 use std::path::Path;
-
-use rut_driver::PackOpts;
-use rut_native::pack_dir_opts;
-
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
-    match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
-    }
-}
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("strip-{tag}"))
@@ -208,11 +164,18 @@ fn load_and_run<R: rut_vm::interp::Ret>(bytes: &[u8], entry: &str, symtab: Optio
         }
         archive.restore_symbols(&map);
     }
-    let root = archive.walk().expect("walk").root;
-    let g = rut_driver::RutRun::new()
-        .pkg(&archive)
-        .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
+    let root = archive.root().to_string();
+    let mut program = archive
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
         .entrypoint(&root)
+        .build()
         .compile()
         .expect("compile the walk");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
@@ -236,9 +199,9 @@ fn load_and_run<R: rut_vm::interp::Ret>(bytes: &[u8], entry: &str, symtab: Optio
 fn stripped_bundle_loads_verifies_and_runs_like_the_plain_pack() {
     let root = fc_world("run");
     let dir = root.join("app");
-    let (plain, no_sym) = pack_dir_opts(&dir, &PackOpts::default()).expect("plain pack");
+    let (plain, no_sym) = pack_opts(&dir, &empty(), false).expect("plain pack");
     assert!(no_sym.is_none(), "the default packs no sidecar");
-    let (stripped, symtab) = pack_dir_opts(&dir, &PackOpts { strip: true }).expect("strip pack");
+    let (stripped, symtab) = pack_opts(&dir, &empty(), true).expect("strip pack");
     let symtab = symtab.expect("--strip returns the sidecar");
     assert!(!symtab.is_empty());
     // the sidecar is the PRIVATE half — never an entry inside the bundle
@@ -262,8 +225,8 @@ fn stripped_bundle_loads_verifies_and_runs_like_the_plain_pack() {
 fn sidecar_restores_names_and_positions_for_the_trace() {
     let root = trace_world("trace");
     let dir = root.join("app");
-    let (plain, _) = pack_dir_opts(&dir, &PackOpts::default()).expect("plain pack");
-    let (stripped, symtab) = pack_dir_opts(&dir, &PackOpts { strip: true }).expect("strip pack");
+    let (plain, _) = pack_opts(&dir, &empty(), false).expect("plain pack");
+    let (stripped, symtab) = pack_opts(&dir, &empty(), true).expect("strip pack");
     let symtab = symtab.expect("sidecar");
 
     // the plain pack: real fn names, real line/col
@@ -294,10 +257,17 @@ fn sidecar_restores_names_and_positions_for_the_trace() {
     let mut archive = rut_driver::Bundle::parse(&stripped).expect("decode");
     archive.restore_symbols(&map);
     archive.restore_symbols(&map);
-    let g = rut_driver::RutRun::new()
-        .pkg(&archive)
-        .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
+    let mut program = archive
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
         .entrypoint("app")
+        .build()
         .compile()
         .expect("compile the walk");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
@@ -308,10 +278,8 @@ fn mixed_closure_with_a_source_group_refuses_strip() {
     let root = mixed_world("refuse");
     let dir = root.join("app");
     // without --strip the mixed world packs as always
-    pack_dir_opts(&dir, &PackOpts::default()).expect("plain pack rides mixed");
-    let err = pack_dir_opts(&dir, &PackOpts { strip: true })
-        .unwrap_err()
-        .to_string();
+    pack_opts(&dir, &empty(), false).expect("plain pack rides mixed");
+    let err = pack_opts(&dir, &empty(), true).unwrap_err().to_string();
     assert!(err.contains("boxy"), "names the source group: {err}");
     assert!(err.contains("util"), "names the compiled dep: {err}");
     assert!(err.contains("fully-compiled"), "says why: {err}");
@@ -357,8 +325,7 @@ fn strip_serves_a_generic_owning_closure() {
     );
     // the strip pack succeeds — the app is the root pkg, the whole
     // closure strips
-    let (bytes, _sidecar) =
-        pack_dir_opts(&app, &PackOpts { strip: true }).expect("the stripped generic pack");
+    let (bytes, _sidecar) = pack_opts(&app, &empty(), true).expect("the stripped generic pack");
     // the bundle carries no source entries (the delivery law: ledger |
     // templates, never source)
     let parsed = rut_driver::bundle::parse_bundle(&bytes).expect("parse");
@@ -372,30 +339,30 @@ fn strip_serves_a_generic_owning_closure() {
     // and a consumer of the stripped bundle still materializes the
     // consumer-spelled shape from the templates
     let mut world = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
         .expect("mount the stripped bundle")
-        .pkgs;
-    world.push(
-        rut_driver::Mounted::source(
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+    world = world.pkg(
+        rut_driver::Pkg::builder(
             "app2",
             "use pairz::{ Pair };\n\n\
              entry fn go() -> i64 {\n\
              \x20   let p = Pair<i64, str> { fst: 1, snd: \"x\" };\n\
              \x20   return p.fst;\n\
              }\n",
+            rut_driver::Mode::Impl,
         )
-        .manifest(rut_driver::Manifest::lib("app2", &["pairz"])),
+        .manifest(rut_driver::Manifest::lib("app2", &["pairz"]))
+        .build(),
     );
-    let c = rut_driver::Walk {
-        pkgs: world,
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app2")
-    .compile()
-    .expect("the consumer of the stripped generic bundle compiles");
+    let c = rut_driver::Session::builder()
+        .bundle(world.build())
+        .entrypoint("app2")
+        .build()
+        .compile()
+        .expect("the consumer of the stripped generic bundle compiles");
     assert!(
         c.graph.diags.is_empty(),
         "diags:\n{}",
@@ -414,8 +381,8 @@ fn strip_serves_a_generic_owning_closure() {
 fn strip_packing_is_deterministic() {
     let root = fc_world("det");
     let dir = root.join("app");
-    let (b1, s1) = pack_dir_opts(&dir, &PackOpts { strip: true }).expect("pack 1");
-    let (b2, s2) = pack_dir_opts(&dir, &PackOpts { strip: true }).expect("pack 2");
+    let (b1, s1) = pack_opts(&dir, &empty(), true).expect("pack 1");
+    let (b2, s2) = pack_opts(&dir, &empty(), true).expect("pack 2");
     assert_eq!(b1, b2, "same dir => byte-identical bundle");
     assert_eq!(s1, s2, "same dir => byte-identical sidecar");
 }

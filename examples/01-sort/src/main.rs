@@ -7,48 +7,39 @@
 //! bank, and reads results back as one JSON array string (`serialize`);
 //! `Vec<i32>` itself never crosses.
 
-use std::future::Future;
 use std::path::Path;
-use std::task::{Context, Poll};
 
-/// The embedder's ENTIRE load half — the Loader door. The project is
-/// this directory; the remote policy is the GLOBAL dep store root
-/// (`rut_driver::deps_dir()` — the same content-addressed root the
-/// CLI lanes ride) WITH the wire armed (`online` — the explicit
-/// opt-in: a loader may fetch). A cold start networks on its misses
-/// (the CDN, pinned by the manifest); a warm start is pure cache hits.
-fn load(base: &Path) -> Result<rut_driver::Walk, rut_driver::RunError> {
-    let remote = rut_native::HttpRemote::online(rut_driver::deps_dir());
-    block_on(rut_native::load_path_session_with(base, &remote))
-}
-
-/// The std-only driver for the `_with` lane: the fetched futures are
-/// `ready`, so one noop-waker poll settles them.
-fn block_on<F: Future>(fut: F) -> F::Output {
-    let mut fut = std::pin::pin!(fut);
-    let mut cx = Context::from_waker(std::task::Waker::noop());
-    loop {
-        match fut.as_mut().poll(&mut cx) {
-            Poll::Ready(v) => return v,
-            Poll::Pending => std::thread::yield_now(),
-        }
-    }
+/// The embedder's ENTIRE load half — the packer's one door: pack the
+/// directory over the two seams and parse the bytes back. The project
+/// is this directory; the deps ride the DEPOT — the conventional
+/// embedder depot, `FileDepot::at(&mut fs, &rut_home())` (install-first:
+/// `rut install` fills it; a miss is the loud install recipe, never a
+/// network call).
+fn load(base: &Path) -> Result<rut_driver::Bundle, rut_driver::RunError> {
+    let fs = rut_native::Disk::new();
+    let key = base.to_string_lossy().into_owned();
+    let mut depot_fs = rut_native::Disk::new();
+    let depot = rut_driver::FileDepot::at(&mut depot_fs, &rut_native::rut_home());
+    let packed = rut_driver::Packer::builder(&fs, &depot)
+        .mode(rut_driver::PackMode::Bin)
+        .build()
+        .pack(&key)
+        .map_err(|e| rut_driver::RunError::law(e.to_string()))?;
+    rut_driver::Bundle::parse(packed.bytes())
 }
 
 fn main() {
     // the manifest lane: this dir's `rut.jsonc` carries the deps —
     // calc is a DECLARED head like the rest (its path row into the
-    // toolchain tree), so the walk mounts exactly the declared closure
-    // and yields the pkgs — then the chain (the core prelude
-    // auto-rides; no hand offers: the declared rows are the whole
-    // world), verify, drive
-    let loaded = load(Path::new(env!("CARGO_MANIFEST_DIR"))).expect("load the module dir");
-    let compiled = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .pkg(rut_std::math::pkg()) // calc: .d.rut ↔ bodies, checked at the install
-        .entrypoint(&loaded.root)
+    // toolchain tree), so the packer mounts exactly the declared
+    // closure — then the run chain (the core prelude auto-rides; the
+    // host bodies ride the binding lane: calc's `.d.rut` ↔ bodies,
+    // checked at compile), verify, drive
+    let program = load(Path::new(env!("CARGO_MANIFEST_DIR"))).expect("load the module dir");
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .host(rut_std::math::pkg()) // calc: .d.rut ↔ bodies, checked at compile
+        .build()
         .compile()
         .expect("compile the module dir");
     assert!(compiled.graph.diags.is_empty());

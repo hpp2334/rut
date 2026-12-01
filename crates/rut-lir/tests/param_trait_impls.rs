@@ -14,13 +14,13 @@
 
 use rut_ast::parser::Mode;
 
-/// A compile-and-run harness: core + the std surfaces mounted, the test
-/// source compiled as the root module, encoded + decoded —
-/// the same loop the example suites run.
+/// A compile-and-run harness: the test source composed as the root
+/// module over the auto core, compiled, encoded + decoded — the same
+/// loop the example suites run.
 fn boot(src: &str) -> Result<rut_vm::interp::Vm, String> {
-    let compiled = rut_driver::RutRun::new()
-        .mount(rut_driver::Mounted::source("testroot", src))
-        .entrypoint("testroot")
+    let compiled = rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("testroot", src, Mode::Impl).build())
+        .build()
         .compile()
         .map_err(|e| e.to_string())?;
     if !compiled.graph.diags.is_empty() {
@@ -47,16 +47,23 @@ fn boot(src: &str) -> Result<rut_vm::interp::Vm, String> {
         .map_err(|e| format!("{e:?}"))
 }
 
-fn compile(src: &str) -> rut_driver::ProgramOutput {
-    // the core surface bound as the one use: these tests
-    // exercise interface satisfaction, not use discipline
-    rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[(2, rut_core::binary::Surface::core(), "core".to_string())],
-    )
+/// One source pkg over the auto core — the chain's graph. Closure and
+/// shape refusals come back as one span-0 diagnostic.
+fn compile(src: &str) -> rut_driver::GraphOutput {
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
 }
 
 fn diags_of(src: &str) -> Vec<String> {

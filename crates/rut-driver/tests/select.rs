@@ -8,76 +8,49 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use rut_driver::Mode;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
-
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
-    match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
-    }
-}
 
 fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut loaded = rut_native::dir_pkgs(&root.join("rut/ink")).expect("mount ink");
-    loaded.pkgs.extend(
+    let mut pkgs: Vec<rut_driver::Pkg> = rut_native::dir_pkgs(&root.join("rut/ink"))
+        .expect("mount ink")
+        .pkgs()
+        .to_vec();
+    pkgs.extend(
         rut_native::dir_pkgs(
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
         )
         .expect("the async pair walks")
-        .pkgs,
+        .pkgs()
+        .iter()
+        .cloned(),
     );
     // the root DECLARES its uses structurally (the async pair + the
     // ink world it logs through)
-    loaded.pkgs.push(
-        rut_driver::Mounted::source("app", src).manifest(rut_driver::Manifest::lib(
-            "app",
-            &["futures", "ink", "ink_host"],
-        )),
+    pkgs.push(
+        rut_driver::Pkg::builder("app", src, Mode::Impl)
+            .manifest(rut_driver::Manifest::lib(
+                "app",
+                &["futures", "ink", "ink_host"],
+            ))
+            .build(),
     );
-    let expected = rut_driver::declared_host_fns(&loaded.pkgs);
-    let compiled = loaded
-        .pkgs
+    let expected = pkgs
         .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build()
+        .expected_host_fns();
+    let compiled = rut_driver::Session::builder()
+        .bundle(
+            pkgs.iter()
+                .cloned()
+                .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+                .build(),
+        )
         .entrypoint("app")
+        .build()
         .compile()
         .unwrap();
     assert!(
@@ -90,7 +63,12 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
     rut_vm::verify::verify(&flat).expect("verify");
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
-    let ctx = rut_driver::host_pkg_ctx(&loaded.pkgs);
+    let ctx = pkgs
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build()
+        .host_pkg_ctx();
     let mut hosts = HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,

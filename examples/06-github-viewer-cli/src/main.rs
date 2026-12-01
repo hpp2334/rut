@@ -26,45 +26,25 @@
 //! this file never branches on test env, and nothing here touches the
 //! network at test time.
 
-use std::future::Future;
 use std::io::Write as _;
-use std::task::{Context, Poll};
 
 use rut_vm::interp::Vm;
 use rut_vm::Trap;
 
 mod world;
 
-/// The std-only driver for the Loader's future: the remote's fetch
-/// futures come back READY (its wire runs on its own worker thread),
-/// so one noop-waker poll settles them.
-fn block_on<F: Future>(fut: F) -> F::Output {
-    let mut fut = std::pin::pin!(fut);
-    let mut cx = Context::from_waker(std::task::Waker::noop());
-    loop {
-        match fut.as_mut().poll(&mut cx) {
-            Poll::Ready(v) => return v,
-            Poll::Pending => std::thread::yield_now(),
-        }
-    }
-}
-
-/// The manifest lane's walk: the project root through the walk door
-/// with the GLOBAL dep store root named as the cache root
-/// (`rut_driver::deps_dir()` — the same content-addressed root the
-/// CLI lanes ride), wire armed (`online` — the manifest is the ONLY
-/// url carrier — a cold start networks on its one miss, the pinned
-/// `http` bundle; a warm start is pure cache), then the
+/// The manifest lane's walk: the project root through the DEPOT (the
+/// conventional embedder depot, `FileDepot::at(&mut fs, &rut_home())` —
+/// install-first: `rut install` in this directory fills it; a miss is
+/// the walk's loud install recipe, never a network call), then the
 /// embedder half every lane owns (rgh_host's rows, offered beside the
 /// closure).
-fn load_rgh() -> Result<(rut_driver::Walk, rut_driver::Walk), String> {
+fn load_rgh() -> Result<(rut_driver::Bundle, rut_driver::Bundle), String> {
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let remote = rut_native::HttpRemote::online(rut_driver::deps_dir());
-    let loaded =
-        block_on(rut_native::load_path_session_with(base, &remote)).map_err(|e| e.to_string())?;
+    let loaded = world::load_project()?;
     // the example's own CLI-I/O pkg (nothing fetches — the embedder
     // binds the bodies)
-    let rgh_host = rut_native::dir_pkgs(&base.join("rgh_host")).map_err(|e| e.to_string())?;
+    let rgh_host = world::walk_pkgs(&base.join("rgh_host"))?;
     Ok((loaded, rgh_host))
 }
 
@@ -87,36 +67,34 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let root = loaded.root.clone();
-    let async_pkgs = rut_native::dir_pkgs(
+    let root = loaded.root().to_string();
+    let mut program = rut_driver::Bundle::builder();
+    for p in loaded.pkgs() {
+        program = program.pkg(p.clone());
+    }
+    // the async pair (the launcher set `boot` drives)
+    for p in world::walk_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
     )
     .expect("the async pair walks")
-    .pkgs;
-
-    let src = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/mod.rut"),
-    )
-    .expect("read mod.rut");
-    let mut chain = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()));
-    // the async pair (the launcher set `boot` drives)
-    for p in async_pkgs {
-        chain = chain.mount(p);
+    .pkgs()
+    {
+        program = program.pkg(p.clone());
     }
-    let chain = rgh_host.pkgs.iter().fold(
-        chain.mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host")),
-        |r, p| r.mount(p.clone()),
-    );
+    for p in rgh_host.pkgs() {
+        program = program.pkg(p.clone());
+    }
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    let program = program.build();
     // the body installs are the ONE world's (src/world.rs — the suite
     // reads the same home); only the http lane is the binary's own
     // choice — the real reqwest side, UA + redirects live in rut-std
-    let chain = world::host_pkgs(rut_std::http::pkg())
-        .into_iter()
-        .fold(chain, |r, p| r.pkg(p));
-    let compiled = match chain.entrypoint(&root).compile() {
+    let mut chain = rut_driver::Session::builder().bundle(program);
+    for hp in world::host_pkgs(rut_std::http::pkg()) {
+        chain = chain.host(hp);
+    }
+    let compiled = match chain.entrypoint(&root).build().compile() {
         Ok(c) => c,
         Err(e) => {
             eprintln!("rgh: {e}");
@@ -124,6 +102,10 @@ fn main() {
         }
     };
     if !compiled.graph.diags.is_empty() {
+        let src = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/mod.rut"),
+        )
+        .unwrap_or_default();
         eprint!(
             "{}",
             rut_lexer::diag::render_diags(&src, &compiled.graph.diags)

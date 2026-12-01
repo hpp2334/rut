@@ -4,12 +4,14 @@
 //! `rut/ink_host/` and 03-plugin's `server/` load from disk, and a
 //! consumer compiles against them with no hand-written Rust surface.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use common::{empty, load_path, pkg_named};
 use rut_core::types::{TY_I32, TY_NIL, TY_OPAQUE, TY_STR};
-use rut_driver::lower_decl_module;
-use rut_native::load_path_session;
+use rut_driver::Mode;
 use rut_vm::OpaqueRef;
 
 const INK_HOST_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/ink_host");
@@ -18,102 +20,75 @@ const SERVER_DIR: &str = concat!(
     "/../../examples/03-plugin/server"
 );
 
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
-    match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
-    }
+/// A program of exactly one pkg — the row reads' smallest world.
+fn one_pkg_program(pkg: &rut_driver::Pkg) -> rut_driver::Bundle {
+    rut_driver::Bundle::builder().pkg(pkg.clone()).build()
 }
 
 #[test]
 fn ink_host_loads_from_disk_with_its_name_scope() {
-    let loaded = load_path_session(std::path::Path::new(INK_HOST_DIR)).expect("rut/ink_host loads");
-    assert_eq!(loaded.root, "ink_host");
-    let m = loaded.pkg("ink_host").expect("ink_host mounted");
-    assert!(
-        matches!(m.body, rut_driver::MountedBody::Host { .. }),
-        "a host pkg is a host body — no rut source"
+    let loaded =
+        load_path(std::path::Path::new(INK_HOST_DIR), &empty()).expect("rut/ink_host loads");
+    assert_eq!(loaded.root(), "ink_host");
+    let m = pkg_named(&loaded, "ink_host");
+    // a host pkg is a host body — no rut source: the demand-side ctx
+    // partitions it (a decl source unit would not mount a scope)
+    let program = one_pkg_program(m);
+    assert!(program.host_pkg_ctx().is_mounted("ink_host"));
+    let rows = program
+        .host_pkg_ctx()
+        .rows_of("ink_host")
+        .expect("ink_host partitioned")
+        .clone();
+    let mut want = BTreeMap::new();
+    want.insert("create_logger".to_string(), (vec![TY_STR], TY_OPAQUE));
+    want.insert(
+        "logger_log".to_string(),
+        (vec![TY_OPAQUE, TY_I32, TY_STR], TY_NIL),
     );
-    let rut_driver::MountedBody::Host { ref host_funcs, .. } = m.body else {
-        panic!("host body")
-    };
-    assert_eq!(
-        *host_funcs,
-        vec![
-            rut_driver::HostRow::root("create_logger", vec![TY_STR], TY_OPAQUE, false),
-            rut_driver::HostRow::root("logger_log", vec![TY_OPAQUE, TY_I32, TY_STR], TY_NIL, false),
-        ]
-    );
+    assert_eq!(rows, want, "the two root rows, flat: {rows:?}");
 }
 
 #[test]
 fn server_loads_from_disk() {
-    let loaded = load_path_session(std::path::Path::new(SERVER_DIR)).expect("server loads");
-    assert_eq!(loaded.root, "server");
-    let m = loaded.pkg("server").expect("server mounted");
-    let rut_driver::MountedBody::Host { ref host_funcs, .. } = m.body else {
-        panic!("host body")
-    };
-    assert_eq!(
-        *host_funcs,
-        vec![
-            rut_driver::HostRow::root("subscribe", vec![TY_OPAQUE, TY_STR, TY_STR], TY_NIL, false),
-            rut_driver::HostRow::root("emit", vec![TY_OPAQUE, TY_STR, TY_STR], TY_NIL, false),
-        ]
+    let loaded = load_path(std::path::Path::new(SERVER_DIR), &empty()).expect("server loads");
+    assert_eq!(loaded.root(), "server");
+    let m = pkg_named(&loaded, "server");
+    let rows = one_pkg_program(m)
+        .host_pkg_ctx()
+        .rows_of("server")
+        .expect("server partitioned")
+        .clone();
+    let mut want = BTreeMap::new();
+    want.insert(
+        "subscribe".to_string(),
+        (vec![TY_OPAQUE, TY_STR, TY_STR], TY_NIL),
     );
+    want.insert(
+        "emit".to_string(),
+        (vec![TY_OPAQUE, TY_STR, TY_STR], TY_NIL),
+    );
+    assert_eq!(rows, want, "the two root rows, flat: {rows:?}");
 }
 
 #[test]
 fn a_consumer_compiles_against_a_loaded_host_pkg() {
-    let server = load_path_session(std::path::Path::new(SERVER_DIR)).unwrap();
+    let server = load_path(std::path::Path::new(SERVER_DIR), &empty()).unwrap();
     let compile_app = |src: &str| {
-        server
-            .pkgs
-            .iter()
-            .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-            .mount(
-                // the app DECLARES its use (the server host surface)
-                rut_driver::Mounted::source("app", src)
-                    .manifest(rut_driver::Manifest::lib("app", &["server"])),
-            )
+        let mut program = rut_driver::Bundle::builder();
+        for p in server.pkgs().iter().cloned() {
+            program = program.pkg(p);
+        }
+        program = program.pkg(
+            // the app DECLARES its use (the server host surface)
+            rut_driver::Pkg::builder("app", src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("app", &["server"]))
+                .build(),
+        );
+        rut_driver::Session::builder()
+            .bundle(program.build())
             .entrypoint("app")
+            .build()
             .compile()
             .unwrap()
     };
@@ -149,6 +124,15 @@ fn a_consumer_compiles_against_a_loaded_host_pkg() {
 
 // ---- the declared kind: host-pkg-ness is spelled, never inferred ----
 
+/// The lowering's loud half — `PkgBuilder` carries no `Debug`, so the
+/// refusal is peeled with a match (the `unwrap_err` sugar's shape).
+fn surface_refusal(r: Result<rut_driver::PkgBuilder, String>) -> String {
+    match r {
+        Ok(_) => panic!("expected the lowering to refuse"),
+        Err(e) => e,
+    }
+}
+
 /// A temp module dir from a manifest + file map.
 fn make_pkg(base: &Path, files: &[(&str, &str)]) -> std::path::PathBuf {
     let dir = base.join("pkg");
@@ -178,7 +162,7 @@ fn a_lib_surfaces_host_fns_are_refused_with_the_fix() {
             ("src/s.d.rut", "pub host fn ping(x: i32) -> i32;\n"),
         ],
     );
-    let err = load_path_session(&dir).unwrap_err().to_string();
+    let err = load_path(&dir, &empty()).unwrap_err().to_string();
     assert!(err.contains("s.d.rut"), "{err}");
     assert!(err.contains("`host fn ping`"), "{err}");
     assert!(err.contains("`type = \"host\"`"), "{err}");
@@ -195,12 +179,13 @@ fn a_lib_surfaces_host_fns_are_refused_with_the_fix() {
             ("src/s.d.rut", "this is not rut source at all <<<\n"),
         ],
     );
-    let loaded = load_path_session(&dir).unwrap();
-    assert_eq!(loaded.root, "s");
-    assert!(matches!(
-        loaded.pkg("s").unwrap().body,
-        rut_driver::MountedBody::Source { is_decl: true, .. }
-    ));
+    let loaded = load_path(&dir, &empty()).unwrap();
+    assert_eq!(loaded.root(), "s");
+    assert_eq!(
+        pkg_named(&loaded, "s").mode(),
+        Mode::Decl,
+        "the inert surface is a decl unit"
+    );
 }
 
 #[test]
@@ -219,32 +204,41 @@ fn the_surface_only_dev_state_mounts_as_a_decl_unit() {
             ("src/s.d.rut", "/// documented surface, no body yet.\n"),
         ],
     );
-    let loaded = load_path_session(&dir).unwrap();
-    assert_eq!(loaded.root, "s");
-    let m = loaded.pkg("s").unwrap();
-    assert!(
-        matches!(
-            &m.body,
-            rut_driver::MountedBody::Source { is_decl: true, .. }
-        ),
+    let loaded = load_path(&dir, &empty()).unwrap();
+    assert_eq!(loaded.root(), "s");
+    let m = pkg_named(&loaded, "s");
+    let program = one_pkg_program(m);
+    assert_eq!(
+        program.pkgs()[0].mode(),
+        Mode::Decl,
         "the dev state is a decl unit, not a host body: {:?}",
-        m.body
+        program.pkgs()[0].mode()
+    );
+    // and it mounts NO host scope — no host rows ride it
+    assert!(
+        !program.host_pkg_ctx().is_mounted("s"),
+        "the dev state is no host body"
     );
     // a consumer's use of it resolve-misses — the loud, correct answer
     // (the pkg resolves; the ITEM misses as the ordinary unknown name)
-    let out = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .mount(
-            // the app DECLARES its use (the `s` surface)
-            rut_driver::Mounted::source(
-                "app",
-                "use s::{ ping };\nentry fn main() -> nil { ping(1); }\n",
-            )
-            .manifest(rut_driver::Manifest::lib("app", &["s"])),
+    let mut world = rut_driver::Bundle::builder();
+    for p in loaded.pkgs().iter().cloned() {
+        world = world.pkg(p);
+    }
+    world = world.pkg(
+        // the app DECLARES its use (the `s` surface)
+        rut_driver::Pkg::builder(
+            "app",
+            "use s::{ ping };\nentry fn main() -> nil { ping(1); }\n",
+            Mode::Impl,
         )
+        .manifest(rut_driver::Manifest::lib("app", &["s"]))
+        .build(),
+    );
+    let out = rut_driver::Session::builder()
+        .bundle(world.build())
         .entrypoint("app")
+        .build()
         .compile()
         .unwrap();
     assert!(
@@ -262,40 +256,44 @@ fn non_crossing_signatures_refuse_at_load() {
     // the compiler-limitation rule holds at load: a host
     // signature over anything but the crossing set refuses, naming the
     // offender
-    let err = lower_decl_module(
+    let err = surface_refusal(rut_driver::Pkg::host_surface(
+        "test",
         "pub host fn bad(v: [str]) -> str;",
-        &BTreeMap::new(),
         "test.d.rut",
-    )
-    .unwrap_err();
+        BTreeMap::new(),
+    ));
     assert!(
         err.contains("not a crossing type") && err.contains("bad"),
         "the load error names the offender: {err}"
     );
 
-    let err = lower_decl_module(
+    let err = surface_refusal(rut_driver::Pkg::host_surface(
+        "test",
         "pub host fn takes_ptr(p: ?i32);",
-        &BTreeMap::new(),
         "test.d.rut",
-    )
-    .unwrap_err();
+        BTreeMap::new(),
+    ));
     assert!(
         err.contains("not a crossing type"),
         "pointer params refuse: {err}"
     );
 
     // a `self` receiver cannot cross
-    let err = lower_decl_module(
+    let err = surface_refusal(rut_driver::Pkg::host_surface(
+        "test",
         "pub host fn probe(self) -> nil;",
-        &BTreeMap::new(),
         "test.d.rut",
-    )
-    .unwrap_err();
+        BTreeMap::new(),
+    ));
     assert!(err.contains("receiver"), "a self receiver refuses: {err}");
 
     // and a surface that does not parse refuses with the parse errors
-    let err =
-        lower_decl_module("pub host fn broken(;", &BTreeMap::new(), "test.d.rut").unwrap_err();
+    let err = surface_refusal(rut_driver::Pkg::host_surface(
+        "test",
+        "pub host fn broken(;",
+        "test.d.rut",
+        BTreeMap::new(),
+    ));
     assert!(
         err.contains("does not parse"),
         "parse failures refuse: {err}"
@@ -341,8 +339,14 @@ fn server_registry(emit_second: Option<rut_core::types::TypeId>) -> rut_vm::inte
 }
 
 fn server_expected() -> rut_vm::interp::ExpectedHostFns {
-    let loaded = load_path_session(std::path::Path::new(SERVER_DIR)).unwrap();
-    rut_driver::declared_host_fns(&loaded.pkgs)
+    let loaded = load_path(std::path::Path::new(SERVER_DIR), &empty()).unwrap();
+    let program = loaded
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build();
+    program.expected_host_fns()
 }
 
 #[test]
@@ -454,27 +458,29 @@ fn host_pkg_context_partitions_per_pkg_and_expands_async() {
     // the ctx partitions the mounted host pkgs' rows by scope (the pkg
     // name — the registration naming has no override) and expands async
     // rows into their family
-    use rut_core::types::{TY_BOOL, TY_STR};
-
-    let ink_host = lower_decl_module(
+    // ink_host, lowered through the compose door; engine's single row
+    // spelled as the `.d.rut` surface it lowers from
+    let ink_host = rut_driver::Pkg::host_surface(
+        "ink_host",
         include_str!("../../../rut/ink_host/src/ink_host.d.rut"),
-        &BTreeMap::new(),
         "ink_host.d.rut",
+        BTreeMap::new(),
     )
     .expect("ink_host surface")
-    .named("ink_host");
-    let engine_row = rut_driver::HostRow::root("probe", vec![TY_STR], TY_BOOL, true);
-    let mut engine = rut_driver::Mounted::host("engine", vec![engine_row.clone()]);
-    engine.body = rut_driver::MountedBody::Host {
-        host_funcs: vec![engine_row],
-        consts: vec![],
-        native_types: vec![],
-        native_fns: vec![],
-        native_impls: vec![],
-        root_surface: None,
-    };
-    let world = vec![ink_host, engine];
-    let ctx = rut_driver::host_pkg_ctx(&world);
+    .build();
+    let engine = rut_driver::Pkg::host_surface(
+        "engine",
+        "pub host async fn probe(k: str) -> bool;\n",
+        "engine.d.rut",
+        BTreeMap::new(),
+    )
+    .expect("engine surface")
+    .build();
+    let program = rut_driver::Bundle::builder()
+        .pkg(ink_host)
+        .pkg(engine)
+        .build();
+    let ctx = program.host_pkg_ctx();
     // the partition: per-scope rows, scoped from the spec
     let ink = ctx.rows_of("ink_host").expect("ink_host partitioned");
     assert!(ink.contains_key("create_logger"));
@@ -496,8 +502,8 @@ fn host_pkg_context_partitions_per_pkg_and_expands_async() {
         "the scopes iterate in name order"
     );
 
-    // the raw-lane compatibility: declared_host_fns IS the flatten
-    assert_eq!(rut_driver::declared_host_fns(&world), ctx.flatten());
+    // the raw-lane compatibility: the demand side IS the flatten
+    assert_eq!(program.expected_host_fns(), ctx.flatten());
 
     // the pkg contract pins re-run per-pkg: the ink_host pkg satisfies
     // its scope's rows exactly
@@ -525,40 +531,42 @@ fn a_missing_installer_panics_naming_the_pkg_and_blanket_installs_boot_clean() {
     // session that mounts a subset boots clean (the inert-merge law)
     use rut_vm::interp::{HostRegistry, Limits, Vm};
 
-    let ink_host = lower_decl_module(
+    let ink_host = rut_driver::Pkg::host_surface(
+        "ink_host",
         include_str!("../../../rut/ink_host/src/ink_host.d.rut"),
-        &BTreeMap::new(),
         "ink_host.d.rut",
+        BTreeMap::new(),
     )
     .expect("ink_host surface")
-    .named("ink_host");
-    let server = lower_decl_module(
+    .build();
+    let server = rut_driver::Pkg::host_surface(
+        "server",
         "pub host fn subscribe(bus: opaque, topic: str, handler: str) -> nil;\n",
-        &BTreeMap::new(),
         "server.d.rut",
+        BTreeMap::new(),
     )
     .expect("server surface")
-    .named("server");
-    let world = vec![
-        ink_host,
-        server,
-        // the app DECLARES its uses (both host surfaces)
-        rut_driver::Mounted::source(
-            "app",
-            "use ink_host::{ create_logger };\nuse server::{ subscribe };\nentry fn main() -> opaque {\n    let log = create_logger(\"t\");\n    let bus: opaque = opaque(0);\n    subscribe(bus, \"join\", \"on_join\");\n    return log;\n}\n",
+    .build();
+    let program = rut_driver::Bundle::builder()
+        .pkg(ink_host)
+        .pkg(server)
+        .pkg(
+            // the app DECLARES its uses (both host surfaces)
+            rut_driver::Pkg::builder(
+                "app",
+                "use ink_host::{ create_logger };\nuse server::{ subscribe };\nentry fn main() -> opaque {\n    let log = create_logger(\"t\");\n    let bus: opaque = opaque(0);\n    subscribe(bus, \"join\", \"on_join\");\n    return log;\n}\n",
+                Mode::Impl,
+            )
+            .manifest(rut_driver::Manifest::lib("app", &["ink_host", "server"]))
+            .build(),
         )
-        .manifest(rut_driver::Manifest::lib("app", &["ink_host", "server"])),
-    ];
-    let compiled = rut_driver::Walk {
-        pkgs: world.clone(),
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+        .build();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program.clone())
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "{:?}",
@@ -571,7 +579,7 @@ fn a_missing_installer_panics_naming_the_pkg_and_blanket_installs_boot_clean() {
 
     // ONE installer (ink_host's) ran; server's never did — the boot
     // refuses naming the missing pkg's row (the net: today's join)
-    let ctx = rut_driver::host_pkg_ctx(&world);
+    let ctx = program.host_pkg_ctx();
     let mut hosts = HostRegistry::new();
     hosts.install_host_pkg(&ctx, rut_std::logger::pkg(|_| {}));
     let err = match Vm::builder()

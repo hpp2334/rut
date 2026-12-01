@@ -32,35 +32,30 @@ pub(crate) fn admit<'a>(path: &'a str, symbols: Option<&str>) -> &'a std::path::
         );
         std::process::exit(2);
     }
-    p
-}
-
-/// A decl host bundle: nothing to run — its root is a declaration
-/// surface the embedding Rust binds, never a program.
-pub(crate) fn refuse_host_walk(walked: &rut_driver::Walk, path: &str) {
-    if matches!(
-        walked.pkg(&walked.root).map(|m| &m.body),
-        Some(rut_driver::MountedBody::Host { .. })
-    ) {
+    // a directory without its manifest is not a runnable unit either —
+    // the manifest read is the packer's first gate, and its refusal is
+    // a load-stage refusal (exit 2), not a compile failure (exit 1)
+    if p.is_dir() && !p.join("rut.jsonc").is_file() {
         eprintln!(
-            "run: {path} packs the host pkg `{}` — a host bundle carries a \
-             declaration surface, nothing to run; bind its rows from the embedder \
-             (`pkg(Offer::Host(..))` over the mounted rows)",
-            walked.root
+            "run: {} is not a runnable unit — no `rut.jsonc` manifest (a package directory \
+             needs one, or run a packed `.rutbundle`)",
+            p.join("rut.jsonc").display()
         );
         std::process::exit(2);
     }
+    p
 }
 
 /// The archive-shape spelling of the host refusal, for the lanes that
-/// hold the decoded handle (a cached entry, a direct `.rutbundle`):
-/// a host archive's root is its `mod.d.rut` surface — nothing to run.
+/// hold the decoded handle (a cached entry, a direct `.rutbundle`, the
+/// freshly packed miss lane): a host archive's root is its `mod.d.rut`
+/// surface — nothing to run.
 pub(crate) fn refuse_host_archive(archive: &rut_driver::Bundle, path: &str) {
     if archive.is_host() {
         eprintln!(
             "run: {path} is a host bundle — it carries a declaration surface, \
              nothing to run; bind its rows from the embedder \
-             (`pkg(Offer::Host(..))` over the mounted rows)"
+             (`Session::builder().host(..)` — the binding lane)"
         );
         std::process::exit(2);
     }

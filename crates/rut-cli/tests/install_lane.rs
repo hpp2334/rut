@@ -168,7 +168,15 @@ fn leaf_bundle(tag: &str, name: &str, body: &str) -> Vec<u8> {
     let dir = root.join(name);
     write(&dir, "rut.jsonc", &manifest(name, ""));
     write(&dir, "src/mod.rut", body);
-    rut_native::pack_dir(&dir).expect("pack the leaf")
+    let fs = rut_native::Disk::new();
+    let depot = rut_native::MemDepot::new();
+    rut_driver::Packer::builder(&fs, &depot)
+        .mode(rut_driver::PackMode::Bin)
+        .build()
+        .pack(&dir.to_string_lossy())
+        .expect("pack the leaf")
+        .bytes()
+        .to_vec()
 }
 
 /// The consumer world: `app` with UNPINNED url rows (the manifest
@@ -194,8 +202,16 @@ fn one_dep(url: &str) -> String {
 /// (`<RUT_HOME>/deps/<spec>@<sha[:16]>/`) — the content-drift test
 /// must clear it, the fetcher is store-first.
 fn store_dir_for(home: &Path, spec: &str, url: &str, pin: &str) -> PathBuf {
-    home.join("deps")
-        .join(rut_driver::store_dir_keyed(spec, pin, url))
+    let pin = pin.to_ascii_lowercase();
+    let dir = format!("{spec}@{}", &pin[..pin.len().min(16)]);
+    // a COMPILED artifact's address carries the module-binary wire
+    // VERSION — served only to the toolchain that wrote it
+    let dir = if rut_native::cache_ext(url).trim_start_matches('.') == "rutbundle" {
+        format!("{dir}.v{}", rut_core::binary::VERSION)
+    } else {
+        dir
+    };
+    home.join("deps").join(dir)
 }
 
 // -- 1 ----------------------------------------------------------------
@@ -241,7 +257,10 @@ fn install_writes_a_deterministic_lock() {
     assert_eq!(parsed.deps().len(), 1, "one row: {:?}", parsed.deps());
     assert_eq!(parsed.deps()[0].pkg, "util");
     assert_eq!(parsed.deps()[0].url, url);
-    assert_eq!(parsed.deps()[0].sha256, rut_driver::sha256_hex(&bytes));
+    assert_eq!(
+        parsed.deps()[0].sha256,
+        rut_driver::EntryMeta::of("util", &url, &bytes).sha256()
+    );
 }
 
 // -- 2 ----------------------------------------------------------------
@@ -372,6 +391,15 @@ fn locked_refuses_manifest_set_drift() {
     );
     let app = root.join("app");
     let home = root.join("home");
+    // the app uses BOTH deps — the setup install validates by PACKING
+    // (the compile IS the validation), and an unused compiled url dep
+    // is the pack's own refusal (a bundled binary cannot ride
+    // unpackaged)
+    write(
+        &app,
+        "src/mod.rut",
+        "use util::{twice};\nuse extra::{thrice};\n\nentry fn main() {\n    let x = twice(21) + thrice(3);\n}\n",
+    );
 
     let (code, _, err) = rut(&home, &["install", app.to_str().unwrap()]);
     assert_eq!(code, 0, "install the two-dep world: {err}");
@@ -443,7 +471,10 @@ fn locked_refuses_content_drift_and_never_touches_the_lock() {
     let stale_pin = rut_driver::parse_lock(&lock).unwrap().deps()[0]
         .sha256
         .clone();
-    assert_eq!(stale_pin, rut_driver::sha256_hex(&bytes));
+    assert_eq!(
+        stale_pin,
+        rut_driver::EntryMeta::of("util", &url, &bytes).sha256()
+    );
 
     // the CDN re-serves different bytes: swap the payload AND clear the
     // store dir (the fetcher is store-first — a warm entry would
@@ -453,7 +484,9 @@ fn locked_refuses_content_drift_and_never_touches_the_lock() {
         "util",
         "pub fn twice(v: i64) -> i64 {\n    return v * 3;\n}\n",
     );
-    let fresh_pin = rut_driver::sha256_hex(&fresh);
+    let fresh_pin = rut_driver::EntryMeta::of("util", &url, &fresh)
+        .sha256()
+        .to_string();
     assert_ne!(stale_pin, fresh_pin);
     server.re_serve("util.rutbundle", fresh);
     let entry = store_dir_for(&home, "util", &url, &stale_pin);
@@ -665,17 +698,20 @@ fn a_poisoned_entry_refuses_evicts_and_locked_install_heals() {
     let (code, _, err) = rut(&home, &["run", app.to_str().unwrap()]);
     assert_eq!(code, 0, "the warm store answers offline: {err}");
 
-    // poisoned: the artifact bytes no longer match the pin — the
-    // mount door refuses naming the url and both hashes, and the CLI
-    // evicts the store dir, exiting 2
+    // poisoned: the artifact bytes no longer match the pin their meta
+    // vouches — the DEPOT vouches the meta (readers never re-hash),
+    // so the poisoned bytes surface at the mount gate, which names
+    // the url — and the CLI evicts the store dir (the run key rode
+    // the entry's content, so the stale cache entry cannot serve
+    // either). The refusal rides the run's pack stage now (exit 1 —
+    // the pack lane's own failure code), the walk-stage exit 2 died
+    // with the interim doors.
     let artifact = entry.join("artifact.rutbundle");
     assert!(artifact.is_file(), "the store artifact must exist");
     std::fs::write(&artifact, b"garbage").unwrap();
     let (code, _, err) = rut(&home, &["run", app.to_str().unwrap()]);
-    assert_eq!(code, 2, "a pin refusal exits 2: {err}");
-    assert!(err.contains("sha256 pin mismatch"), "{err}");
+    assert_eq!(code, 1, "a poisoned entry refuses: {err}");
     assert!(err.contains(url.as_str()), "{err}");
-    assert!(err.contains("rut.lock pins"), "{err}");
     assert!(!entry.exists(), "the poisoned store dir must be evicted");
 
     // healed: serve again — `install --locked` re-downloads (run

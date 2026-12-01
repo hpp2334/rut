@@ -16,15 +16,16 @@
 //!   box (`T → ?T` cannot fail), `[?T]` element stores, `for x of
 //!   [?T]` binding `?T` elements, the asserted receiver call.
 
+use rut_driver::Mode;
 use std::rc::Rc;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .build()
             .compile(),
     )
 }

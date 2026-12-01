@@ -5,70 +5,29 @@
 
 use std::collections::BTreeMap;
 
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
-    match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
-    }
-}
+use rut_driver::Mode;
 
 fn graph_diags(src: &str) -> Vec<rut_lexer::diag::Diag> {
-    let async_pkgs = rut_native::dir_pkgs(
+    let program = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
     )
     .expect("the async pair walks")
-    .pkgs;
-    let compiled = rut_driver::Walk {
-        pkgs: async_pkgs,
-        root: String::new(),
-    }
-    .pkgs
+    .pkgs()
     .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .mount(
-        rut_driver::Mounted::source("app", src)
-            .manifest(rut_driver::Manifest::lib("app", &["futures"])),
+    .cloned()
+    .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+    .pkg(
+        rut_driver::Pkg::builder("app", src, Mode::Impl)
+            .manifest(rut_driver::Manifest::lib("app", &["futures"]))
+            .build(),
     )
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+    .build();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     compiled.graph.diags
 }
 
@@ -368,13 +327,14 @@ fn a_user_launcher_over_the_same_future_surface() {
     // a minimal private launcher, typed by the SAME core surface: the
     // engine's standard set is untouched, the receipt is a user class,
     // and the driving API is the engine half the user's row binds to
-    let engine = rut_driver::lower_decl_module(
+    let engine = rut_driver::Pkg::host_surface(
+        "my_engine",
         include_str!("../../../rut/async_host/src/engine.d.rut"),
-        &BTreeMap::new(),
         "engine.d.rut",
+        BTreeMap::new(),
     )
     .expect("engine surface")
-    .named("my_engine");
+    .build();
     let src = r#"
 use core::{ Future };
 use my_engine::{ __launch };
@@ -394,13 +354,19 @@ entry fn main() -> nil {
     launch(tick());
 }
 "#;
-    let compiled = rut_driver::RutRun::new()
-        .mount(engine)
-        .mount(
-            rut_driver::Mounted::source("app", src)
-                .manifest(rut_driver::Manifest::lib("app", &["my_engine"])),
+    let compiled = rut_driver::Session::builder()
+        .bundle(
+            rut_driver::Bundle::builder()
+                .pkg(engine)
+                .pkg(
+                    rut_driver::Pkg::builder("app", src, Mode::Impl)
+                        .manifest(rut_driver::Manifest::lib("app", &["my_engine"]))
+                        .build(),
+                )
+                .build(),
         )
         .entrypoint("app")
+        .build()
         .compile()
         .unwrap();
     assert!(

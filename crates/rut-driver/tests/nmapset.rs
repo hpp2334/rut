@@ -16,77 +16,38 @@
 
 use std::rc::Rc;
 
+use rut_driver::Mode;
+
 const NMAPSET_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/nmapset");
 
-/// Offer the `nmapset` pkg (it pulls `nmap_host` through its `[deps]`)
-/// and `app_src` as the root.
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
-    match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
-    }
-}
-
-fn world_with(app_src: &str) -> rut_driver::Walk {
-    let mut loaded = rut_native::dir_pkgs(std::path::Path::new(NMAPSET_DIR)).expect("mount pkg");
+fn world_with(app_src: &str) -> rut_driver::Bundle {
     // the root DECLARES its nmapset use
-    loaded.pkgs.push(
-        rut_driver::Mounted::source("app_main", app_src)
-            .manifest(rut_driver::Manifest::lib("app_main", &["nmapset"])),
-    );
-    loaded
+    rut_native::dir_pkgs(std::path::Path::new(NMAPSET_DIR))
+        .expect("mount pkg")
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .pkg(
+            rut_driver::Pkg::builder("app_main", app_src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("app_main", &["nmapset"]))
+                .build(),
+        )
+        .build()
 }
 
-fn compile_pkg_app(app_src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        world_with(app_src)
-            .pkgs
-            .iter()
-            .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-            .entrypoint("app_main")
-            .compile(),
-    )
+fn compile_pkg_app(app_src: &str) -> rut_driver::Compiled {
+    rut_driver::Session::builder()
+        .bundle(world_with(app_src))
+        .entrypoint("app_main")
+        .build()
+        .compile()
+        .expect("compose")
 }
 
 fn diags_of(app_src: &str) -> Vec<String> {
     compile_pkg_app(app_src)
+        .graph
         .diags
         .iter()
         .map(|d| d.msg.clone())
@@ -98,7 +59,7 @@ fn diags_of(app_src: &str) -> Vec<String> {
 /// `rut/nmap` surface (the contract).
 fn vm_for(app_src: &str) -> rut_vm::interp::Vm {
     let world = world_with(app_src);
-    let ctx = rut_driver::host_pkg_ctx(&world.pkgs);
+    let ctx = world.host_pkg_ctx();
     for f in [
         "map_new",
         "map_len",
@@ -114,11 +75,10 @@ fn vm_for(app_src: &str) -> rut_vm::interp::Vm {
             "the nmap_host surface must cross through the [deps] mount: {ctx:?}"
         );
     }
-    let out = world
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
+    let out = rut_driver::Session::builder()
+        .bundle(world)
         .entrypoint("app_main")
+        .build()
         .compile()
         .unwrap();
     assert!(
@@ -348,13 +308,13 @@ fn nmapset_instantiates_the_wrapper_classes() {
          \x20   return m.len() + s.len();\n\
          }\n",
     );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let p = out.program.expect("program");
+    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
+    let p = out.graph.program.as_ref().expect("program");
     for name in ["HashMap<i32, i32>", "HashSet<i32>"] {
         assert!(
             p.types.types.iter().any(|t| p.name_of(t.name) == name),
             "{name} instantiated:\n{}",
-            rut_driver::ir_dump_of(&p.funcs, &p.interner)
+            out.ir_dump()
         );
     }
 }

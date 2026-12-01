@@ -68,6 +68,7 @@ http-wasm = [
 # compile a probe, `verify_against` — dev-deps never propagate
 rut-driver = { path = "../rut-driver" }
 rut-native = { path = "../rut-native" }
+rut-ast = { path = "../rut-ast" }
 
 # opt into the workspace lint gate (warnings = deny)
 [lints]

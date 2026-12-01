@@ -18,7 +18,12 @@
 //!   mechanism — `Manifest::lib(..)` / `parse_manifest(..)`; a missing
 //!   row renders D5's host clause).
 
+mod common;
+use common::{empty, pack_bin};
+
 use std::path::Path;
+
+use rut_driver::Mode;
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("dep-hygiene-{tag}"))
@@ -84,8 +89,8 @@ fn world(
     root
 }
 
-fn load(dir: &Path) -> rut_driver::Walk {
-    rut_native::load_dir(dir).expect("the walk mounts")
+fn load(dir: &Path) -> rut_driver::Bundle {
+    common::load(dir, &empty()).expect("the walk mounts")
 }
 
 /// Compile the world's `app` root AS WRITTEN (tests overwrite
@@ -93,11 +98,17 @@ fn load(dir: &Path) -> rut_driver::Walk {
 fn compile_root(dir: &Path, src: &str) -> Result<rut_driver::GraphOutput, String> {
     write(&dir.join("app"), "src/mod.rut", src);
     let loaded = load(&dir.join("app"));
-    loaded
-        .pkgs
+    let program = loaded
+        .pkgs()
         .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build();
+    let root = loaded.root().to_string();
+    rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint(&root)
+        .build()
         .compile()
         .map(|c| c.graph)
         .map_err(|e| e.msg)
@@ -282,7 +293,7 @@ fn bundle_world(tag: &str) -> (rut_testkit::Scratch, Vec<u8>) {
         "src/mod.rut",
         "use u::{leaf};\npub fn twice() -> i32 { return leaf() * 2; }\n",
     );
-    let bytes = rut_native::pack_dir(&app).expect("pack");
+    let bytes = pack_bin(&app, &empty()).expect("pack");
     (root, bytes)
 }
 
@@ -293,14 +304,18 @@ fn bundle_group_names_its_declared_in_archive_dep() {
     // (the compiled root's ledger walk re-ensures the source groups)
     // takes g's `use u::` through the same allowlist — declared, green
     let (_root, bytes) = bundle_world("bundle-ok");
-    let loaded = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .expect("load");
-    let c = loaded
-        .pkgs
+    let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
+    let program = loaded
+        .pkgs()
         .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build();
+    let root = loaded.root().to_string();
+    let c = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint(&root)
+        .build()
         .compile()
         .expect("the declared bundle compiles");
     assert!(
@@ -322,21 +337,32 @@ fn bundle_group_with_the_row_stripped_is_d5() {
     // the source group's use of `u` is now mounted-but-undeclared →
     // D5, and the mount edge names the archive root
     let (_root, bytes) = bundle_world("bundle-d5");
-    let mut loaded = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .expect("load");
-    for p in loaded.pkgs.iter_mut() {
-        // groups mount under their content identity — match by the
-        // bare name half
-        if rut_driver::bundle::mount_name(&p.spec) == "g" {
-            p.manifest.deps.remove("u");
-        }
-    }
-    let err = loaded
-        .pkgs
+    let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
+    // groups mount under their content identity — match by the bare
+    // name half; the pkg is pure data, the strip is the test's own
+    // offer (`with_manifest` restamps the row away)
+    let pkgs: Vec<rut_driver::Pkg> = loaded
+        .pkgs()
         .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+        .map(|p| {
+            if rut_driver::bundle::mount_name(p.name()) == "g" {
+                let mut m = p.manifest().clone();
+                m.deps.remove("u");
+                p.clone().with_manifest(m)
+            } else {
+                p.clone()
+            }
+        })
+        .collect();
+    let program = pkgs
+        .into_iter()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build();
+    let root = loaded.root().to_string();
+    let err = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint(&root)
+        .build()
         .compile()
         .unwrap_err();
     assert_eq!(
@@ -367,7 +393,7 @@ fn the_pack_lane_refuses_through_the_same_resolver() {
         "rut.jsonc",
         r#"{"name": "a", "deps": {"b": {"path": "../b"}}}"#,
     );
-    let err = rut_native::pack_dir(&root.join("app"))
+    let err = pack_bin(&root.join("app"), &empty())
         .unwrap_err()
         .to_string();
     assert!(
@@ -390,10 +416,15 @@ fn hand_world_without_a_row_is_d5_host_clause() {
     // two hand offers, no manifest on the consumer: `b` is mounted
     // (offered by the host — no walk edge exists) and `c` never
     // declared it → D5's STRUCTURAL rendering
-    let err = rut_driver::RutRun::new()
-        .mount(rut_driver::Mounted::source("b", B_SRC))
-        .mount(rut_driver::Mounted::source("c", C_USES_B))
+    let err = rut_driver::Session::builder()
+        .bundle(
+            rut_driver::Bundle::builder()
+                .pkg(rut_driver::Pkg::builder("b", B_SRC, Mode::Impl).build())
+                .pkg(rut_driver::Pkg::builder("c", C_USES_B, Mode::Impl).build())
+                .build(),
+        )
         .entrypoint("c")
+        .build()
         .compile()
         .unwrap_err()
         .to_string();
@@ -405,19 +436,25 @@ fn hand_world_without_a_row_is_d5_host_clause() {
 
 #[test]
 fn manifest_lib_fills_the_tables_structurally() {
-    // the builder door: `rut_driver::Mounted::manifest(Manifest::lib(..))` stamps the
+    // the builder door: `Pkg::builder(..).manifest(Manifest::lib(..))` stamps the
     // structural form — no json text anywhere — and the use is
     // declared
-    let c =
-        rut_driver::Mounted::source("c", C_USES_B).manifest(rut_driver::Manifest::lib("c", &["b"]));
+    let c = rut_driver::Pkg::builder("c", C_USES_B, Mode::Impl)
+        .manifest(rut_driver::Manifest::lib("c", &["b"]))
+        .build();
     assert!(
-        c.manifest.deps.contains_key("b"),
+        c.manifest().deps.contains_key("b"),
         "the structural row rides"
     );
-    let compiled = rut_driver::RutRun::new()
-        .mount(rut_driver::Mounted::source("b", B_SRC))
-        .mount(c)
+    let compiled = rut_driver::Session::builder()
+        .bundle(
+            rut_driver::Bundle::builder()
+                .pkg(rut_driver::Pkg::builder("b", B_SRC, Mode::Impl).build())
+                .pkg(c)
+                .build(),
+        )
         .entrypoint("c")
+        .build()
         .compile()
         .expect("the declared hand world compiles");
     assert!(
@@ -434,10 +471,19 @@ fn parse_manifest_stamps_the_same_law() {
     // the same way
     let m = rut_driver::parse_manifest(r#"{"name": "c", "deps": {"b": {"path": "../b"}}}"#)
         .expect("the manifest parses");
-    let compiled = rut_driver::RutRun::new()
-        .mount(rut_driver::Mounted::source("b", B_SRC))
-        .mount(rut_driver::Mounted::source("c", C_USES_B).manifest(m))
+    let compiled = rut_driver::Session::builder()
+        .bundle(
+            rut_driver::Bundle::builder()
+                .pkg(rut_driver::Pkg::builder("b", B_SRC, Mode::Impl).build())
+                .pkg(
+                    rut_driver::Pkg::builder("c", C_USES_B, Mode::Impl)
+                        .manifest(m)
+                        .build(),
+                )
+                .build(),
+        )
         .entrypoint("c")
+        .build()
         .compile()
         .expect("the parsed declaration declares");
     assert!(
@@ -452,13 +498,23 @@ fn over_declaration_stays_legal() {
     // the law bounds uses by declarations, never declarations by
     // uses: a row naming a head the source never spells is inert —
     // declared-unused is legal (D4 guards the bad shape, deps ∩ dev-deps)
-    let compiled = rut_driver::RutRun::new()
-        .mount(rut_driver::Mounted::source("b", B_SRC))
-        .mount(
-            rut_driver::Mounted::source("c", "entry fn main() -> i32 { return 1; }\n")
-                .manifest(rut_driver::Manifest::lib("c", &["b"])),
+    let compiled = rut_driver::Session::builder()
+        .bundle(
+            rut_driver::Bundle::builder()
+                .pkg(rut_driver::Pkg::builder("b", B_SRC, Mode::Impl).build())
+                .pkg(
+                    rut_driver::Pkg::builder(
+                        "c",
+                        "entry fn main() -> i32 { return 1; }\n",
+                        Mode::Impl,
+                    )
+                    .manifest(rut_driver::Manifest::lib("c", &["b"]))
+                    .build(),
+                )
+                .build(),
         )
         .entrypoint("c")
+        .build()
         .compile()
         .expect("declared-unused is legal");
     assert!(
@@ -477,12 +533,17 @@ fn core_names_no_row() {
     // `use core::{ .. }` is legal with no declaration anywhere — the
     // graph rides the prelude into every unit, and the resolver passes
     // the head unconditionally
-    let compiled = rut_driver::RutRun::new()
-        .mount(rut_driver::Mounted::source(
-            "solo",
-            "use core::{panic};\nentry fn main() -> i32 { return 1; }\n",
-        ))
+    let compiled = rut_driver::Session::builder()
+        .bundle(
+            rut_driver::BundleBuilder::module(
+                "solo",
+                "use core::{panic};\nentry fn main() -> i32 { return 1; }\n",
+                Mode::Impl,
+            )
+            .build(),
+        )
         .entrypoint("solo")
+        .build()
         .compile()
         .expect("core is free");
     assert!(

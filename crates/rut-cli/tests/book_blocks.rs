@@ -119,7 +119,7 @@ fn book_blocks_compile_and_run() {
             // form the wasm host stamps; the world's heads are the
             // declaration's rows, calc included)
             let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-            let mut world = Vec::new();
+            let mut program = rut_driver::Bundle::builder();
             let mut heads: Vec<&str> = Vec::new();
             for (name, dir) in [
                 ("ink_host", "rut/ink_host"),
@@ -137,38 +137,34 @@ fn book_blocks_compile_and_run() {
                 ("calc_host", "rut/calc_host"),
             ] {
                 if body.contains(&format!("use {name}::")) {
-                    world.extend(
-                        rut_native::dir_pkgs(&tree.join(dir))
-                            .unwrap_or_else(|e| panic!("{rel}#{n}: mount {name}: {e}"))
-                            .pkgs,
-                    );
+                    let walked = rut_native::dir_pkgs(&tree.join(dir))
+                        .unwrap_or_else(|e| panic!("{rel}#{n}: mount {name}: {e}"));
+                    for p in walked.pkgs() {
+                        program = program.pkg(p.clone());
+                    }
                     heads.push(name);
                 }
             }
-            // the rows snapshot the installs answer to
-            let ctx = rut_driver::host_pkg_ctx(&world);
+            program = program.pkg(
+                rut_driver::Pkg::builder("main", &body, rut_driver::Mode::Impl)
+                    .manifest(rut_driver::Manifest::lib("main", &heads))
+                    .build(),
+            );
+            let program = program.build();
+            // the rows snapshot the installs answer to (the offered
+            // world's rows — main carries none)
+            let ctx = program.host_pkg_ctx();
 
-            let compiled = {
-                let walk = rut_driver::Walk {
-                    pkgs: world,
-                    root: String::new(),
-                };
-                let chain = walk
-                    .pkgs
-                    .iter()
-                    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-                    .mount(
-                        rut_driver::Mounted::source("main", &body)
-                            .manifest(rut_driver::Manifest::lib("main", &heads)),
-                    )
-                    .entrypoint("main")
-                    .compile();
-                match chain {
-                    Ok(c) => c,
-                    Err(e) => {
-                        failures.push(format!("{rel}#{n}: {e}"));
-                        continue;
-                    }
+            let compiled = match rut_driver::Session::builder()
+                .bundle(program)
+                .entrypoint("main")
+                .build()
+                .compile()
+            {
+                Ok(c) => c,
+                Err(e) => {
+                    failures.push(format!("{rel}#{n}: {e}"));
+                    continue;
                 }
             };
             if !compiled.graph.diags.is_empty() {

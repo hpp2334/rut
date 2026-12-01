@@ -7,9 +7,10 @@
  * extension. This module adds only what a browser needs on top: a
  * same-origin fetch of `public/rut-lsp.wasm`, the playground's own
  * document URI, and the dep-lane methods the deps panel drives
- * (`parseManifest` / `reloadDeps` — the walk reads the virtual `$RUT_HOME`
- * through the injected `HostEnv`, see `store-env.ts`). No LSP shape
- * is declared here.
+ * (`parseManifest` / `primeDeps` / `reloadDeps` — the resolved rows
+ * ride the ONE prime door into the face's store; the walk reads the
+ * virtual workspace through the injected `HostEnv`, see
+ * `store-env.ts`). No LSP shape is declared here.
  *
  * The artifact is built from crates/rut-lsp-wasm by `npm run build:wasm`
  * (the same command that builds rut-wasm). The module is CONSUMED here,
@@ -28,6 +29,7 @@ import {
   type Analysis,
   type HostEnv,
   type LspSignatureHelp,
+  type PrimedDep,
 } from "../../../crates/rut-lsp-wasm/pkg/index.js";
 
 export { decodeTokens } from "../../../crates/rut-lsp-wasm/pkg/index.js";
@@ -45,6 +47,7 @@ export type {
   LspPosition,
   LspRange,
   LspSignatureHelp,
+  PrimedDep,
   WalkOut,
 } from "../../../crates/rut-lsp-wasm/pkg/index.js";
 
@@ -66,7 +69,8 @@ export class RutLsp {
   /** Load the module once. `load` overrides the byte source (the
    * headless smoke reads the same file from disk); `env` — the
    * read-only host environment the dep walk reads through (the
-   * virtual `$RUT_HOME` + workspace) — rides `load`'s own env lane.
+   * virtual workspace; the dep STORE rides the prime door into the
+   * face, `installDep` + `primeDeps`) — rides `load`'s own env lane.
    * Everything after the bytes is the one shared path the browser
    * uses. Throws on any failure; the App maps that onto the phase-1
    * error-panel shape. */
@@ -137,5 +141,14 @@ export class RutLsp {
    * rides `reloadDeps` (the deferred door) — this is the manual lane */
   resolveDeps(roots: string[]) {
     return this.core.resolveDeps(roots);
+  }
+
+  /** the ONE prime door: push resolved dep rows (fetched, hashed,
+   * unzipped — `installDep` in `store-env.ts` resolves them) into the
+   * face's store. The wasm consumes the rows; the store layout and
+   * its meta.json are the wasm side's facts — nothing derives them
+   * here. A bad row rejects: loud, and the store stays untouched. */
+  primeDeps(rows: PrimedDep[]) {
+    return this.core.primeDeps(rows);
   }
 }

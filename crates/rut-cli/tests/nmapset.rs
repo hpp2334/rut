@@ -16,7 +16,6 @@
 //! iteration end to end (writes through `get(k)` inside the loop hit
 //! the map's stored cell).
 
-use rut_driver::Mounted;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -29,22 +28,24 @@ fn root() -> PathBuf {
 /// `rut/nmap_host`'s decl surface through the manifest's relative path).
 fn setup(src: &str) -> Vm {
     let base = root();
-    let mut world = rut_native::dir_pkgs(&base.join("rut/nmapset"))
-        .expect("mount nmapset")
-        .pkgs;
-    world
-        .push(Mounted::source("app", src).manifest(rut_driver::Manifest::lib("app", &["nmapset"])));
-    let ctx = rut_driver::host_pkg_ctx(&world);
-    let compiled = rut_driver::Walk {
-        pkgs: world,
-        root: String::new(),
+    let mut program = rut_driver::Bundle::builder();
+    let walked = rut_native::dir_pkgs(&base.join("rut/nmapset")).expect("mount nmapset");
+    for p in walked.pkgs() {
+        program = program.pkg(p.clone());
     }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+    program = program.pkg(
+        rut_driver::Pkg::builder("app", src, rut_driver::Mode::Impl)
+            .manifest(rut_driver::Manifest::lib("app", &["nmapset"]))
+            .build(),
+    );
+    let program = program.build();
+    let ctx = program.host_pkg_ctx();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "diags:\n{}",

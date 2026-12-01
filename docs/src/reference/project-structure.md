@@ -48,8 +48,8 @@ the resolution laws, and where everything lives in the toolchain tree.
 
   "deps": {
     "greet": { "path": "../greet" },
-    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/pouch.zip" },
-    "ink":   { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/ink.zip" }
+    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v23/dist/std/pouch.zip" },
+    "ink":   { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v23/dist/std/ink.zip" }
   }
 }
 ```
@@ -228,8 +228,8 @@ rut/
 │   ├── rut-core/         # types, ops, binary encode/decode, link, sym
 │   ├── rut-vm/           # heap, interpreter, verifier, driving loop
 │   ├── rut-vm-threaded/  # tail-call threaded dispatch (nightly `become`)
-│   ├── rut-driver/       # the run chain: Offer, RutRun, Compiled; bundles, dep graph, decl
-│   ├── rut-native/       # the walk and the world: Source/FsSource, DepRemote/HttpRemote, pack
+│   ├── rut-driver/       # the run chain: Bundle, Session, Compiled; bundles, dep graph, decl
+│   ├── rut-native/       # the host half: Disk, MemDepot, HttpRemote, dir_pkgs, rut_home
 │   ├── rut-fmt/          # the formatter
 │   ├── rut-std/          # host bodies: log, math, nmap, http, async
 │   ├── rut-wasm/         # the wasm ABI (compile/run envelope)
@@ -277,7 +277,7 @@ demand:
 | package | shape |
 |---|---|
 | `core` | the only standard package — the builtin surface, auto-offered by every run's `.compile()` |
-| `calc` | the math surface as a normal lib (its `math` module) — generic fns over `calc_host`; a `deps`-carrying dir mounts through `load_dir`/`dir_pkgs`, never `tree_pkg` ([stdlib](stdlib.md)) |
+| `calc` | the math surface as a normal lib (its `math` module) — generic fns over `calc_host`; a `deps`-carrying dir mounts through `dir_pkgs`, never `tree_pkg` ([stdlib](stdlib.md)) |
 | `calc_host` | host pkg: the math rows + the `PI` constants (bare at its root) — offer `rut_native::tree_pkg("calc_host")`, bind `rut_std::math::pkg()` ([stdlib](stdlib.md)) |
 | `ink_host`, `nmap_host`, `async_host`, `bench_cross` | host pkgs — flat `.d.rut` surfaces; bodies live in `rut-std` |
 | `http_host` | host pkg, the surface-tree pilot — the default `src/mod.d.rut` root over the std HTTP rows, `net/` + `stream/` mods ([project structure](#host-surface-trees)); bodies in `rut-std` |

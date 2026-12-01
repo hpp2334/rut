@@ -260,13 +260,15 @@ a `.rutbundle` url dep runs the bundle mount below. Both are
 **closed**: the walk never follows a dep's own url rows, and the lock
 keeps direct rows only.
 
-The compiled lane, in detail: the embedder's
-remote produces the bytes (`DepRemote` — the standard
-`rut_native::HttpRemote` is cache-first), then the loader runs the same container/layout/name checks and —
-before all of them — the **pin law**: the url must have a lock row
-(an unpinned url refuses, naming `rut install`), and the bytes must
-hash to the lock row's `sha256`, on every load, or the load refuses
-naming the dep, the url, and both hashes. The url dep mounts as a
+The compiled lane, in detail: the walk never fetches — the
+pinned entry rides the depot seam (`Depot::entry(name, sha, url)`;
+`rut install` fills it), and the depot's **vouching read** is the pin
+law: the url must have a lock row, and the entry's metadata must
+vouch that pin, on every load, or the mount records a miss — a
+bin-mode pack refuses naming the dep, the url, and the fix (run
+`rut install`), a source pack carries the row on
+`Packed::missing`. The mounted bytes then run the same
+container/layout/name checks. The url dep mounts as a
 **leaf**: its bundle brings the whole closure (every declared dep
 satisfied by an in-archive group — the closure law is unchanged, and a
 url row inside a packed bundle is inert metadata; loading a bundle
@@ -394,19 +396,22 @@ also the whole-closure lane: a consumer's
 
 The container codec, the `rut.jsonc` grammar, the source file-set
 collector, and the reader (both root kinds) live in the driver's
-`rut_driver::bundle` module — **pure and in-memory**: the walk adds
-every filesystem read. That half lives in `rut-native`, whose
-one-method `Source` trait is the one filesystem door:
-`rut_native::FsSource::at(dir)` is the real filesystem (the CLI,
-native hosts); an in-memory path→bytes map serves tests and wasm
-hosts. The packer needs the walk and lives beside it
-(`rut_native::pack_dir`) — it returns the bundle bytes; writing the
+`rut_driver::bundle` module — **pure and in-memory**. The filesystem
+reads ride the driver's `Fs` seam: `rut_native::Disk` is the real
+filesystem's medium (the CLI, native hosts); an in-memory map serves
+tests and wasm hosts. The packer lives beside it — the directory's ONE
+door, `rut_driver::Packer::builder(&fs, &depot)..build().pack(dir)`:
+the manifest gates, the closure walk (url rows resolve through the
+`Depot` — a miss is recorded, a partial but coherent program whose
+ledger rides `Packed::missing`; the compiled lane refuses on it with
+the `rut install` recipe), the compile, and the emission
+all live in the driver; it returns the packed bytes (`Packed::bytes()`
+plus the strip sidecar). Writing the
 output file stays with the caller. Loading a bundle into a run goes
-through `rut_native::load_bundle_session(path)` (the file read) or
-`rut_driver::Bundle::parse(&bytes)` (the decode-once handle) over the
-parsed `rut_driver::bundle::Bundle` and its `rut_driver::bundle::Layout`
-— the compiled root and its ledger + groups, or the decl root and its
-surface.
+through `rut_driver::Bundle::parse(&bytes)` — the decode-once handle
+over the parsed `rut_driver::bundle::Bundle` and its
+`rut_driver::bundle::Layout` — the compiled root and its ledger +
+groups, or the decl root and its surface.
 
 ## Deterministic packing
 
@@ -541,9 +546,9 @@ A bundle is one more resolution source alongside the directory form —
 same name resolution, same compile, same identity-keyed groups:
 
 ```rust
-// from a file
-let loaded = rut_native::load_bundle_session(Path::new("vendor/plugin.rutbundle"))?;
-// from bytes (embedders, tests, wasm) — the pure container parse
+// from bytes (embedders, tests, wasm) — the pure container parse;
+// the file read is the caller's (std::fs::read), the decode-once
+// handle is the driver's
 let bundle = rut_driver::Bundle::parse(&bytes)?;
 ```
 

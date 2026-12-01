@@ -1,26 +1,26 @@
 /**
- * The playground's virtual dep world — a `$RUT_HOME` in memory.
+ * The playground's virtual WORKSPACE + the dep install lane — the
+ * host acts only.
  *
- * The crate's dep walk (`reloadDeps` / `resolveDeps`) is READ-ONLY by
- * construction: it sees the host only through the injected `HostEnv`
- * capability (read/readDir/isDir/notify + the optional clock
- * `wakeAfter` — the crate's `js/index.d.ts`), and it
- * spells its global-store paths `.rut/deps/<name>@<sha256[:16]>/…`
- * (the wasm sandbox cannot read env vars, so `rut_home()` degenerates
- * to `.rut` — the extension's adapter anchors that spelling onto the
- * real home; this one simply IS the store). `install()` lays the
- * exact shape `rut install` writes — a vouching `meta.json` (the full
- * sha256, the url, the artifact kind) plus the zip's `unpack/` tree —
- * so the walk's mount door opens the same way it does on disk.
- *
- * The env also serves the virtual WORKSPACE: `/playground/rut.jsonc`
- * (the manifest, demo state), `/playground/rut.lock` (the pin ledger,
- * demo state), and `/playground/src/mod.rut` (the CURRENT editor
- * buffer) — the walk re-reads them on every run, so edits re-trigger it.
+ * The dep world has two halves. The STORE lives in the wasm face:
+ * `installDep` below hands each fetched, hashed, verified, unzipped
+ * zip to the ABI's ONE prime door (`lsp.primeDeps`, the `PrimedDep`
+ * shape), and the face serves the rows to the dep walk through the
+ * injected env — the store address and its vouching `meta.json` are
+ * the wasm side's facts, never re-derived here (the old TS mirror —
+ * the `<name>@<sha256[:16]>` dir math and the meta render — died
+ * behind that door). This file keeps the other half: the virtual
+ * WORKSPACE the walk re-reads — `/playground/rut.jsonc` (the
+ * manifest, demo state), `/playground/rut.lock` (the pin ledger, demo
+ * state), and `/playground/src/mod.rut` (the CURRENT editor buffer) —
+ * plus the host acts the crate cannot do: hashing (WebCrypto) and
+ * unzipping (fflate).
  */
 
 import { unzipSync } from "fflate";
+import { isEnvelope } from "../../../crates/rut-lsp-wasm/pkg/index.js";
 import type { HostEnv } from "../../../crates/rut-lsp-wasm/pkg/index.js";
+import type { RutLsp } from "./rut-lsp";
 
 /** the virtual workspace root the walk resolves */
 export const WORKSPACE_ROOT = "/playground";
@@ -47,28 +47,6 @@ const decoder = new TextDecoder();
 export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-/** the store address one pinned dep lives at — `<name>@<sha256[:16]>`
- * under `.rut/deps`, the wasm's own spelling of `$RUT_HOME/deps`
- * (lowercased pin, 16 hex digits — rut-driver's derivation) */
-export function storeDir(name: string, sha256: string): string {
-  const pin = sha256.toLowerCase();
-  return `.rut/deps/${name}@${pin.slice(0, 16)}`;
-}
-
-/**
- * One dep's `meta.json` — the verification surface the walk's mount
- * door reads (the full sha256 vouching the dir name's 16-hex
- * abbreviation). Mirrors rut-driver's `store_meta_json` rendering:
- * fixed field order, 2-space indent, trailing newline.
- */
-export function metaJson(name: string, url: string, sha256: string): string {
-  const field = (v: string) => JSON.stringify(v);
-  return (
-    `{\n  "name": ${field(name)},\n  "url": ${field(url)},\n` +
-    `  "sha256": ${field(sha256)},\n  "format": "zip",\n  "format_version": 1\n}\n`
-  );
 }
 
 /** one lock row — the pin ledger's unit (url-keyed: the manifest row's
@@ -98,15 +76,54 @@ export function renderManifestText(depUrls: Array<{ name: string; url: string }>
   const rows = depUrls.map((d) => `    ${JSON.stringify(d.name)}: { "url": ${JSON.stringify(d.url)} }`);
   return (
     `// rut.jsonc — the playground's manifest (demo state): the deps the\n` +
-    `// editor's walk mounts from the virtual store.\n` +
+    `// editor's walk mounts from the wasm face's primed store.\n` +
     `{\n  "name": ${JSON.stringify(PLAYGROUND_NAME)},\n  "deps": {\n${rows.join(",\n")}\n  }\n}\n`
   );
 }
 
 /**
- * The in-memory `HostEnv`: the store plus the virtual workspace over
- * one `Map<path, bytes>`. The walk never writes — `install()` below is
- * the DEMO's lane (the browser's stand-in for `rut install`), and the
+ * Resolve one fetched zip into the dep world — the browser's
+ * stand-in for `rut install`, ending at the ABI's ONE prime door.
+ * Unzip (fflate), parse the zip's own manifest through the ABI's
+ * `parseManifest` (the name the store row keys on — no grammar
+ * re-spelled here), then `primeDeps` pushes the resolved row and the
+ * wasm side consumes it. `sha256` arrives already computed and
+ * verified by the caller (the std boot checks its pin; the custom
+ * lane vouches what it hashed). Answers the dep's name.
+ */
+export async function installDep(
+  lsp: RutLsp,
+  url: string,
+  bytes: Uint8Array | ArrayBuffer,
+  sha256: string,
+  fallbackName: string,
+): Promise<string> {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const entries = unzipSync(u8);
+  const manifest = entries["rut.jsonc"];
+  if (manifest === undefined) {
+    throw new Error(`${url}: the zip carries no rut.jsonc — not a rut package`);
+  }
+  const table = await lsp.parseManifest(decoder.decode(manifest));
+  if (isEnvelope(table)) {
+    throw new Error(`${url}: ${table.error}`);
+  }
+  const name = table.name ?? fallbackName;
+  const files: Record<string, string> = {};
+  for (const [path, data] of Object.entries(entries)) {
+    if (path.endsWith("/")) continue; // a directory marker, not a file
+    files[path] = decoder.decode(data);
+  }
+  await lsp.primeDeps([{ name, url, sha256, files }]);
+  return name;
+}
+
+/**
+ * The in-memory `HostEnv`: the virtual WORKSPACE over one
+ * `Map<path, bytes>` — the walk's manifest/lock/doc reads, the
+ * mod-name probe's directory listing. The STORE is not here: dep
+ * trees ride the prime door into the wasm face (`installDep`), and
+ * this env never sees a store path. The walk never writes — the
  * workspace files update through the setters as demo state moves.
  */
 export class MemoryEnv implements HostEnv {
@@ -117,11 +134,6 @@ export class MemoryEnv implements HostEnv {
   /** one text file into the virtual filesystem */
   setFile(path: string, text: string): void {
     this.files.set(path, encoder.encode(text));
-  }
-
-  /** the paths currently laid (the smoke's fixture snapshot) */
-  paths(): string[] {
-    return [...this.files.keys()].sort();
   }
 
   read(path: string): Uint8Array | null {
@@ -155,46 +167,5 @@ export class MemoryEnv implements HostEnv {
    */
   wakeAfter(ms: number, wake: () => void): void {
     setTimeout(wake, ms);
-  }
-
-  /**
-   * Install one zip into the store — the `rut install` shape: a
-   * vouching `meta.json` (the FULL sha256) plus the extracted tree
-   * under `unpack/` (entries laid verbatim, the zip's own layout).
-   * Answers the module name the zip's manifest declares (the store
-   * address keys on it).
-   */
-  async install(url: string, bytes: Uint8Array | ArrayBuffer, fallbackName: string): Promise<string> {
-    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-    const sha = await sha256Hex(u8);
-    const entries = unzipSync(u8);
-    const manifest = entries["rut.jsonc"];
-    if (manifest === undefined) {
-      throw new Error(`${url}: the zip carries no rut.jsonc — not a rut package`);
-    }
-    const name = zipPkgName(decoder.decode(manifest), fallbackName);
-    const dir = storeDir(name, sha);
-    this.files.set(`${dir}/meta.json`, encoder.encode(metaJson(name, url, sha)));
-    for (const [path, data] of Object.entries(entries)) {
-      if (path.endsWith("/")) continue; // a directory marker, not a file
-      this.files.set(`${dir}/unpack/${path}`, data);
-    }
-    return name;
-  }
-}
-
-/** the pkg name one zip's own manifest declares — `//` comments
- * stripped, then plain JSON (the std manifests' shape); the url's
- * basename stands in when the manifest spells no name */
-function zipPkgName(manifestText: string, fallback: string): string {
-  const stripped = manifestText
-    .split("\n")
-    .map((l) => l.replace(/^\s*\/\/.*$/, ""))
-    .join("\n");
-  try {
-    const parsed = JSON.parse(stripped) as { name?: string };
-    return parsed.name ?? fallback;
-  } catch {
-    return fallback;
   }
 }

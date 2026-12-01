@@ -13,9 +13,6 @@
 //! prints the verdict per row. Nothing in `mod.rut` knows about the
 //! crates; only the host compares.
 
-use std::future::Future;
-use std::task::{Context, Poll};
-
 use base64::Engine as _;
 use md5::Digest as _;
 
@@ -96,52 +93,44 @@ fn rut_sdbm(vm: &mut rut_vm::interp::Vm, data: &[u8]) -> u64 {
     vm.call("sdbm", (data.to_vec(),)).unwrap()
 }
 
-/// The embedder's ENTIRE load half — the Loader door. The project is
-/// this directory; the remote policy is the GLOBAL dep store root
-/// (`rut_driver::deps_dir()` — the same content-addressed root the
-/// CLI lanes ride) WITH the wire armed (`online` — the explicit
-/// opt-in: a loader may fetch). A cold start networks on its misses
-/// (the CDN, pinned by the manifest); a warm start is pure cache hits.
-fn load(base: &std::path::Path) -> Result<rut_driver::Walk, rut_driver::RunError> {
-    let remote = rut_native::HttpRemote::online(rut_driver::deps_dir());
-    block_on(rut_native::load_path_session_with(base, &remote))
-}
-
-/// The std-only driver for the Loader's future: the remote's fetch
-/// futures come back READY (its wire runs on its own worker thread),
-/// so one noop-waker poll settles them.
-fn block_on<F: Future>(fut: F) -> F::Output {
-    let mut fut = std::pin::pin!(fut);
-    let mut cx = Context::from_waker(std::task::Waker::noop());
-    loop {
-        match fut.as_mut().poll(&mut cx) {
-            Poll::Ready(v) => return v,
-            Poll::Pending => std::thread::yield_now(),
-        }
-    }
+/// The embedder's ENTIRE load half — the packer's one door: pack the
+/// directory over the two seams and parse the bytes back. The project
+/// is this directory; the deps ride the DEPOT — the conventional
+/// embedder depot, `FileDepot::at(&mut fs, &rut_home())` (install-first:
+/// `rut install` fills it; a miss is the loud install recipe, never a
+/// network call).
+fn load(base: &std::path::Path) -> Result<rut_driver::Bundle, rut_driver::RunError> {
+    let fs = rut_native::Disk::new();
+    let key = base.to_string_lossy().into_owned();
+    let mut depot_fs = rut_native::Disk::new();
+    let depot = rut_driver::FileDepot::at(&mut depot_fs, &rut_native::rut_home());
+    let packed = rut_driver::Packer::builder(&fs, &depot)
+        .mode(rut_driver::PackMode::Bin)
+        .build()
+        .pack(&key)
+        .map_err(|e| rut_driver::RunError::law(e.to_string()))?;
+    rut_driver::Bundle::parse(packed.bytes())
 }
 
 fn main() {
     // the manifest lane: this dir's `rut.jsonc` carries the deps
     // (`pouch` + `json` as CDN bundles — the LIGHT consumer world; the
     // manifest header owns that story; calc is a declared path row
-    // into the toolchain tree), the walk mounts exactly the declared
-    // closure — then the chain (the core prelude auto-rides; no hand
-    // offers), verify, drive
-    let loaded =
+    // into the toolchain tree), the packer mounts exactly the declared
+    // closure — then the run chain (the core prelude auto-rides; the
+    // host bodies ride the binding lane), verify, drive
+    let program =
         load(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))).expect("load the module dir");
-    let compiled = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
         // json's writer rides the strbuild pkg — its `strbuild_host` rows
         // are in this closure's declared set, so the bodies install here
-        .pkg(rut_std::strbuild::pkg())
+        .host(rut_std::strbuild::pkg())
         // nmapset's bundle carries `nmap_host` — its bodies bind beside
         // the writer's (the ledger law brought the group in)
-        .pkg(rut_std::nmap::pkg())
-        .pkg(rut_std::math::pkg()) // calc: .d.rut ↔ bodies, checked at the install
-        .entrypoint(&loaded.root)
+        .host(rut_std::nmap::pkg())
+        .host(rut_std::math::pkg()) // calc: .d.rut ↔ bodies, checked at compile
+        .build()
         .compile()
         .expect("compile the module dir");
     assert!(compiled.graph.diags.is_empty());

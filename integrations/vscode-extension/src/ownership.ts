@@ -14,18 +14,20 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // the real global rut home — `$RUT_HOME`, else `~/.rut` (the same
-// derivation rut-driver spells natively). Read per call, so a host
-// (or test) that swaps the env is answered with the world it now sees.
+// derivation `rut-native` spells natively — `rut_native::rut_home`,
+// the env law's one home, crates/rut-native/src/home.rs). Read per
+// call, so a host (or test) that swaps the env is answered with the
+// world it now sees.
 function rutHome(): string {
     return process.env.RUT_HOME ?? path.join(os.homedir(), '.rut');
 }
 
 // one crate-spelled path → a real on-disk path. The crate joins with
 // `/` and never normalizes (`std::path` never enters), so `..` rows
-// collapse HERE; and the wasm sandbox cannot read env vars, so its
-// `rut_home()` degenerates to `.rut` and every global-store path it
-// spells arrives RELATIVE (`.rut/deps/<name>@<pin>/…`) — the host maps
-// that spelling back onto the real home. A `file://` input (the
+// collapse HERE; and the crate never reads env — its store spelling
+// is the relative `.rut` by law, so every global-store path it spells
+// arrives RELATIVE (`.rut/deps/<name>@<pin>/…`) — the host maps that
+// spelling back onto the real home. A `file://` input (the
 // mod-name completion probe hands the open document's directory
 // verbatim — the uri minus its last segment) resolves through
 // `fileURLToPath`: percent-decoding and Windows drive letters for

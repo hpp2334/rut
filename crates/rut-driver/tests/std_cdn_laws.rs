@@ -36,53 +36,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 mod common;
-use common::{block_on, write_lock, Table};
-
-use rut_native::load_dir_with;
-
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
-    match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
-    }
-}
+use common::{empty, load, pack_bin, write_lock, Table};
 
 /// The std tree set: (tree dir, artifact name) — every pkg the cut
 /// packs. The live zip rows are the lock's: crates/rut-cli/template/
@@ -116,7 +70,7 @@ const PKGS: &[(&str, &str)] = &[
 /// `.rutbundle`).
 fn artifact(key: &str) -> (String, Vec<u8>) {
     let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut")).join(key);
-    let bytes = rut_native::pack_dir(&tree).unwrap_or_else(|e| panic!("pack rut/{key}: {e}"));
+    let bytes = pack_bin(&tree, &empty()).unwrap_or_else(|e| panic!("pack rut/{key}: {e}"));
     let url = format!("https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/{key}.rutbundle");
     (url, bytes)
 }
@@ -144,13 +98,19 @@ fn load_and_compile(
     std::fs::create_dir_all(app.join("src")).unwrap();
     std::fs::write(app.join("src/mod.rut"), src).unwrap();
     write_lock(&app, &table);
-    let loaded = block_on(load_dir_with(&app, &Table::from(table))).map_err(|e| e.to_string())?;
-    let g = loaded
-        .pkgs
+    let loaded = load(&app, &Table::from(table).depot()).map_err(|e| e.to_string())?;
+    let mut program = loaded
+        .pkgs()
         .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-        .entrypoint(&loaded.root)
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    let root = loaded.root().to_string();
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(&root)
+        .build()
         .compile()
         .map_err(|e| e.to_string())?;
     Ok(g.graph.diags.iter().map(|d| d.msg.clone()).collect())
@@ -164,7 +124,7 @@ fn every_toolchain_tree_packs_clean() {
     // byte-compare)
     for (dir, _) in PKGS {
         let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut")).join(dir);
-        rut_native::pack_dir(&tree).unwrap_or_else(|e| panic!("pack rut/{dir}: {e}"));
+        pack_bin(&tree, &empty()).unwrap_or_else(|e| panic!("pack rut/{dir}: {e}"));
     }
 }
 
@@ -340,7 +300,7 @@ fn load_compile_run(
     (
         Vec<String>,
         Option<rut_core::binary::Program>,
-        rut_driver::Walk,
+        rut_driver::Bundle,
     ),
     String,
 > {
@@ -357,13 +317,19 @@ fn load_compile_run(
     std::fs::create_dir_all(app.join("src")).unwrap();
     std::fs::write(app.join("src/mod.rut"), src).unwrap();
     write_lock(&app, &table);
-    let loaded = block_on(load_dir_with(&app, &Table::from(table))).map_err(|e| e.to_string())?;
-    let g = loaded
-        .pkgs
+    let loaded = load(&app, &Table::from(table).depot()).map_err(|e| e.to_string())?;
+    let mut program = loaded
+        .pkgs()
         .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-        .entrypoint(&loaded.root)
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    let root = loaded.root().to_string();
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(&root)
+        .build()
         .compile()
         .map_err(|e| e.to_string())?;
     let diags: Vec<String> = g.graph.diags.iter().map(|d| d.msg.clone()).collect();
@@ -408,12 +374,13 @@ fn a_consumer_spelled_shape_compiles_from_a_bundle_mounted_pouch() {
 
 #[test]
 fn mixed_dir_and_archive_of_one_pkg_bind_per_row() {
-    // the same pkg offered by BOTH lanes: json's url archive carries a
-    // `strbuild` group (mounted under its CONTENT IDENTITY) and the
-    // app's own `strbuild` path row mounts the directory under ITS
-    // mount key — two mounts of one name coexist side by side, and the
-    // consumer binds its OWN row's body. First-mount-wins is
-    // per-identity exact dedup, never per-name.
+    // THE PER-ROW BINDING LAW: a dep mounts under its ROW's spelling —
+    // a path row bare (its row key; a Source group stages under the
+    // row's own name), a url archive's embedded compiled group under
+    // its CONTENT IDENTITY. The bare `use strbuild::` head resolves
+    // the bare mount; the identity ride rides beside it, and routing
+    // the same artifact twice dedups per identity (first mount wins),
+    // never per name.
     let mut table = BTreeMap::new();
     let mut rows = String::new();
     for key in ["json", "pouch", "nmapset"] {
@@ -437,22 +404,24 @@ fn mixed_dir_and_archive_of_one_pkg_bind_per_row() {
     assert!(diags.is_empty(), "{}", diags.join("; "));
     // the app's path row bound the DIRECTORY (its own row's body); the
     // archive's compiled group rode beside it under its identity
+    let dir_mount = session
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "strbuild")
+        .expect("the app's own strbuild row");
     assert!(
-        matches!(
-            session.pkg("strbuild").unwrap().body,
-            rut_driver::MountedBody::Source { .. }
-        ),
+        !dir_mount.src().is_empty(),
         "the consumer binds its own row's mount (the dir source)"
     );
     assert!(
-        session.pkgs.iter().any(
-            |p| rut_driver::bundle::parse_identity(&p.spec).map(|(n, _)| n) == Some("strbuild")
+        session.pkgs().iter().any(
+            |p| rut_driver::bundle::parse_identity(p.name()).map(|(n, _)| n) == Some("strbuild")
         ),
         "the archive's strbuild group mounted under its content identity: {:?}",
         session
-            .pkgs
+            .pkgs()
             .iter()
-            .map(|p| p.spec.clone())
+            .map(|p| p.name().to_string())
             .collect::<Vec<_>>()
     );
     let prog = rut_core::link::flatten(program.expect("linked"));
@@ -510,23 +479,32 @@ fn a_concrete_class_lib_serves_from_the_bundle() {
     )
     .unwrap();
     write_lock(&app, &table);
-    let session =
-        block_on(load_dir_with(&app, &Table::from(table))).expect("strbuild bundle loads");
+    let session = load(&app, &Table::from(table).depot()).expect("strbuild bundle loads");
     // the builder's host rows demand bodies — the embedder half
     // (calc offered beside; the core prelude auto-rides)
-    let mut world = session.pkgs.clone();
-    world.push(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
-    let ctx = rut_driver::host_pkg_ctx(&world);
+    let mut world = session
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+    world =
+        world.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    let world = world.build();
+    let ctx = world.host_pkg_ctx();
     let mut hosts = rut_vm::interp::HostRegistry::new();
     hosts.install_host_pkg(&ctx, rut_std::math::pkg());
     hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
     hosts.verify_against(&ctx.flatten());
-    let g = session
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-        .entrypoint(&session.root)
+    let root = world
+        .pkgs()
+        .first()
+        .expect("the walked world mounts its root first")
+        .name()
+        .to_string();
+    let g = rut_driver::Session::builder()
+        .bundle(world)
+        .entrypoint(&root)
+        .build()
         .compile()
         .expect("compile the walk");
     assert!(
@@ -559,11 +537,19 @@ fn a_concrete_class_lib_serves_from_the_bundle() {
     // under the pkg's bare name
     let sbh = common::pkg_named(&session, "strbuild_host");
     assert!(
-        rut_driver::bundle::is_identity(&sbh.spec),
+        rut_driver::bundle::is_identity(sbh.name()),
         "the group mounts under its identity: {}",
-        sbh.spec
+        sbh.name()
     );
-    assert!(matches!(&sbh.body, rut_driver::MountedBody::Host { .. }));
+    // the host body: its rows mount under the pkg's bare-name scope
+    assert!(
+        rut_driver::Bundle::builder()
+            .pkg(sbh.clone())
+            .build()
+            .host_pkg_ctx()
+            .is_mounted("strbuild_host"),
+        "strbuild_host rides as a host body (rows under its bare-name scope)"
+    );
 }
 
 #[test]

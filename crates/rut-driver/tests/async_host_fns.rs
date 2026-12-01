@@ -11,7 +11,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use rut_driver::lower_decl_module;
+use rut_driver::Mode;
+use rut_driver::Pkg;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 use rut_vm::Completer;
 
@@ -37,50 +38,6 @@ struct Fixture {
     hung: RefCell<Vec<Completer<String>>>,
     /// the cancel arm's receipts
     cancels: Cell<usize>,
-}
-
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
-    match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
-    }
 }
 
 fn split_arg(u: &str) -> (String, u64) {
@@ -156,38 +113,46 @@ impl Fixture {
 /// (both macro forms — `hang` carries the abort closure), and pass the
 /// boot join: `expected_host_fns` must have EXPANDED the async
 /// rows into their families, or the verify panics here.
+/// The pkgs as one program — the demand-side reads and the compile all
+/// compose over the same program value.
+fn program_of(pkgs: &[Pkg]) -> rut_driver::Bundle {
+    pkgs.iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build()
+}
+
 fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>, Rc<Fixture>) {
-    let ink_host = lower_decl_module(INK_HOST_DECL, &BTreeMap::new(), "ink_host.d.rut")
+    let ink_host = Pkg::host_surface("ink_host", INK_HOST_DECL, "ink_host.d.rut", BTreeMap::new())
         .expect("the ink_host surface is valid")
-        .named("ink_host");
-    let fixture = lower_decl_module(FIXTURE_DECL, &BTreeMap::new(), "fixture.d.rut")
+        .build();
+    let fixture = Pkg::host_surface("fixture", FIXTURE_DECL, "fixture.d.rut", BTreeMap::new())
         .expect("the fixture surface is valid")
-        .named("fixture");
-    let mut pkgs = rut_native::dir_pkgs(
+        .build();
+    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
     )
     .expect("the async pair walks")
-    .pkgs;
+    .pkgs()
+    .to_vec();
     pkgs.push(ink_host);
     pkgs.push(fixture);
     // the root DECLARES its uses structurally (the async pair, the
     // lowered ink_host + fixture surfaces)
     pkgs.push(
-        rut_driver::Mounted::source("app", src).manifest(rut_driver::Manifest::lib(
-            "app",
-            &["fixture", "futures", "ink_host"],
-        )),
+        rut_driver::Pkg::builder("app", src, Mode::Impl)
+            .manifest(rut_driver::Manifest::lib(
+                "app",
+                &["fixture", "futures", "ink_host"],
+            ))
+            .build(),
     );
-    let compiled = rut_driver::Walk {
-        pkgs: pkgs.clone(),
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program_of(&pkgs))
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "diags: {:?}",
@@ -198,7 +163,7 @@ fn setup(src: &str) -> (Vm, Rc<RefCell<Vec<String>>>, Rc<Fixture>) {
     rut_vm::verify::verify(&flat).expect("verify");
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
-    let ctx = rut_driver::host_pkg_ctx(&pkgs);
+    let ctx = program_of(&pkgs).host_pkg_ctx();
     let mut hosts = HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
@@ -634,16 +599,17 @@ fn a_worker_thread_completes_and_the_poll_lane_drives_it() {
     // session by hand instead of `setup`. Its start closure spawns
     // std::thread — `std::thread` lives in the EMBEDDER closure only;
     // rut-vm touches atomics + the Mutex slot.
-    let ink_host = lower_decl_module(INK_HOST_DECL, &BTreeMap::new(), "ink_host.d.rut")
+    let ink_host = Pkg::host_surface("ink_host", INK_HOST_DECL, "ink_host.d.rut", BTreeMap::new())
         .expect("ink_host")
-        .named("ink_host");
-    let fixture = lower_decl_module(
+        .build();
+    let fixture = Pkg::host_surface(
+        "fixture",
         &format!("{FIXTURE_DECL}pub host async fn wall(u: str) -> str;\n"),
-        &BTreeMap::new(),
         "fixture.d.rut",
+        BTreeMap::new(),
     )
     .expect("fixture")
-    .named("fixture");
+    .build();
     let app = r#"
 use ink_host::{ create_logger, logger_log };
 use futures::launch_future;
@@ -660,32 +626,31 @@ entry fn main() -> nil {
     launch_future(job(log, "t"));
 }
 "#;
-    let mut pkgs = rut_native::dir_pkgs(
+    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
     )
     .expect("the async pair walks")
-    .pkgs;
+    .pkgs()
+    .to_vec();
     pkgs.push(ink_host);
     pkgs.push(fixture);
     // the root declares its heads (the Q2-4a sweep's law — the uses
     // diagnostic (D5) fires for a hand root that names an undeclared
     // mounted pkg): app rides the ink_host surface + the futures pair
     pkgs.push(
-        rut_driver::Mounted::source("app", app).manifest(rut_driver::Manifest::lib(
-            "app",
-            &["ink_host", "futures", "async_host", "fixture"],
-        )),
+        rut_driver::Pkg::builder("app", app, Mode::Impl)
+            .manifest(rut_driver::Manifest::lib(
+                "app",
+                &["ink_host", "futures", "async_host", "fixture"],
+            ))
+            .build(),
     );
-    let compiled = rut_driver::Walk {
-        pkgs: pkgs.clone(),
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program_of(&pkgs))
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "diags: {:?}",
@@ -696,7 +661,7 @@ entry fn main() -> nil {
     rut_vm::verify::verify(&flat).expect("verify");
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
-    let ctx = rut_driver::host_pkg_ctx(&pkgs);
+    let ctx = program_of(&pkgs).host_pkg_ctx();
     let mut hosts = HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
@@ -769,42 +734,42 @@ entry fn main() -> nil {
 /// protocol's own door ([`rut_vm::interp::Wait::Block`] — the CLI
 /// consumer's exact path).
 fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
-    let ink_host = lower_decl_module(INK_HOST_DECL, &BTreeMap::new(), "ink_host.d.rut")
+    let ink_host = Pkg::host_surface("ink_host", INK_HOST_DECL, "ink_host.d.rut", BTreeMap::new())
         .expect("ink_host")
-        .named("ink_host");
-    let fixture = lower_decl_module(
+        .build();
+    let fixture = Pkg::host_surface(
+        "fixture",
         "pub host async fn slow(u: str) -> str;\n",
-        &BTreeMap::new(),
         "fixture.d.rut",
+        BTreeMap::new(),
     )
     .expect("fixture")
-    .named("fixture");
-    let mut pkgs = rut_native::dir_pkgs(
+    .build();
+    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
     )
     .expect("the async pair walks")
-    .pkgs;
+    .pkgs()
+    .to_vec();
     pkgs.push(ink_host);
     pkgs.push(fixture);
     // the root declares its heads (the D5 law — a hand root that names
     // an undeclared mounted pkg refuses); `async_host` rides with the
     // futures pair
     pkgs.push(
-        rut_driver::Mounted::source("app", app).manifest(rut_driver::Manifest::lib(
-            "app",
-            &["ink_host", "futures", "async_host", "fixture"],
-        )),
+        rut_driver::Pkg::builder("app", app, Mode::Impl)
+            .manifest(rut_driver::Manifest::lib(
+                "app",
+                &["ink_host", "futures", "async_host", "fixture"],
+            ))
+            .build(),
     );
-    let compiled = rut_driver::Walk {
-        pkgs: pkgs.clone(),
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program_of(&pkgs))
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "diags: {:?}",
@@ -815,7 +780,7 @@ fn threaded_session(app: &str) -> (Vm, Rc<RefCell<Vec<String>>>) {
     rut_vm::verify::verify(&flat).expect("verify");
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
-    let ctx = rut_driver::host_pkg_ctx(&pkgs);
+    let ctx = program_of(&pkgs).host_pkg_ctx();
     let mut hosts = HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,

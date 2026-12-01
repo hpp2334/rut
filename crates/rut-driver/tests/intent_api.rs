@@ -1,16 +1,16 @@
-//! The intent-level public API (L6): the offered world is bundles +
-//! host bodies, over ONE verb — `RutRun::pkg(..)` and the
-//! [`rut_driver::Offer`] classification. The archive handle
-//! ([`rut_driver::Bundle`]) decodes + verifies once and relocates +
-//! mounts per world; `pack_inline_pkg` assembles ephemeral source
-//! without compiling; strip restore lives on the handle; walked pkg
-//! data mounts through `RutRun::mount(..)`, the data door beside the
-//! classification.
+//! The intent-level public API (L6): the offered world is bundles and
+//!       host bodies, over ONE compose door —
+//!       `Session::builder()..bundle(..)` and `.host(..)`. The archive
+//!       handle ([`rut_driver::Bundle`]) decodes + verifies once and
+//!       relocates + mounts per world; `Bundle::builder()` composes
+//!       ephemeral source without compiling; strip restore lives on the
+//!       handle; composed pkg data rides a second `.bundle(..)` (first
+//!       mount wins). The bundle CLONES — parse once, offer many.
+
+mod common;
+use common::{empty, pack_bin};
 
 use std::path::Path;
-
-use rut_driver::Mounted;
-use rut_native::pack_dir;
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("intent-{tag}"))
@@ -65,23 +65,24 @@ fn linked_binary(compiled: &rut_driver::Compiled) -> Vec<u8> {
 fn bundle_parse_once_offers_many_across_runs() {
     let root = util_world("reuse");
     let dir = root.join("app");
-    let bytes = pack_dir(&dir).expect("pack the closure");
+    let bytes = pack_bin(&dir, &empty()).expect("pack the closure");
     let bundle = rut_driver::Bundle::parse(&bytes).expect("decode + verify once");
 
-    let dir_run = rut_native::load_dir(&dir)
-        .expect("walk the dir")
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
+    let dir_program = common::load(&dir, &empty()).expect("walk the dir");
+    let dir_run = rut_driver::Session::builder()
+        .bundle(dir_program)
         .entrypoint("app")
+        .build()
         .compile()
         .expect("the dir lane compiles");
-
     let mut last: Option<Vec<u8>> = None;
     for _ in 0..2 {
-        let compiled = rut_driver::RutRun::new()
-            .pkg(&bundle) // Offer::Lib — the ONE verb over the handle
+        // the ONE door over the handle — clone per offer, every offer
+        // re-mounts per world (the decode happened once)
+        let compiled = rut_driver::Session::builder()
+            .bundle(bundle.clone())
             .entrypoint("app")
+            .build()
             .compile()
             .expect("the archive lane compiles");
         let bin = linked_binary(&compiled);
@@ -121,25 +122,34 @@ fn run_entry(binary: Vec<u8>) -> i64 {
 fn pkg_host_offers_the_host_bodies() {
     let mut calc = rut_vm::HostPkg::new("calc_host");
     calc.register::<_, (i64,), i64, _>("twice", |_vm: &mut rut_vm::interp::Vm, v: i64| v * 2);
-    let compiled = rut_driver::RutRun::new()
-        .mount(
-            Mounted::source(
-                "app",
-                "use calc_host::{ twice };\n\nentry fn go() -> i64 {\n    return twice(20);\n}\n",
-            )
-            .manifest(rut_driver::Manifest::lib("app", &["calc_host"])),
+    // the demand side: the host surface's `.d.rut` row lowers through
+    // the compose door (the surface text the rows derive from)
+    let surface = rut_driver::Pkg::host_surface(
+        "calc_host",
+        "pub host fn twice(v: i64) -> i64;\n",
+        "calc_host.d.rut",
+        Default::default(),
+    )
+    .expect("the surface lowers")
+    .build();
+    let compiled = rut_driver::Session::builder()
+        .bundle(
+            rut_driver::Bundle::builder()
+                .pkg(
+                    rut_driver::Pkg::builder(
+                        "app",
+                        "use calc_host::{ twice };\n\nentry fn go() -> i64 {\n    return twice(20);\n}\n",
+                        rut_driver::Mode::Impl,
+                    )
+                    .manifest(rut_driver::Manifest::lib("app", &["calc_host"]))
+                    .build(),
+                )
+                .pkg(surface)
+                .build(),
         )
-        .mount(Mounted::host(
-            "calc_host",
-            vec![rut_driver::HostRow::root(
-                "twice",
-                vec![rut_core::types::TY_I64],
-                rut_core::types::TY_I64,
-                false,
-            )],
-        ))
-        .pkg(calc)
+        .host(calc)
         .entrypoint("app")
+        .build()
         .compile()
         .expect("host rows bind");
     assert!(
@@ -164,23 +174,25 @@ fn pkg_host_offers_the_host_bodies() {
     assert_eq!(got, 40);
 }
 
-/// `pack_inline_pkg` assembles a one-member source bundle — no
+/// `Bundle::builder()` composes a one-member source program — no
 /// compile, no container — and a run compiles the member at the
 /// offer. The linked program equals the same source offered as
 /// mounted data (the data door).
 #[test]
-fn pack_inline_pkg_assembles_and_the_run_compiles() {
+fn a_built_bundle_assembles_and_the_run_compiles() {
     let src = "entry fn go() -> i64 {\n    return 6 * 7;\n}\n";
-    let inline = rut_driver::pack_inline_pkg("app", src);
+    let inline = rut_driver::BundleBuilder::module("app", src, rut_driver::Mode::Impl).build();
     // assembly, never compilation: the handle carries text, not bytes
-    let via_handle = rut_driver::RutRun::new()
-        .pkg(&inline)
+    let via_handle = rut_driver::Session::builder()
+        .bundle(inline)
         .entrypoint("app")
+        .build()
         .compile()
         .expect("the run compiles the member");
-    let via_data = rut_driver::RutRun::new()
-        .mount(Mounted::source("app", src))
+    let via_data = rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("app", src, rut_driver::Mode::Impl).build())
         .entrypoint("app")
+        .build()
         .compile()
         .expect("the data-door offer compiles");
     assert_eq!(
@@ -201,7 +213,7 @@ fn pack_inline_pkg_assembles_and_the_run_compiles() {
 fn a_mount_refusal_surfaces_at_compile_not_at_offer() {
     let root = util_world("defer");
     let dir = root.join("app");
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
     let doctored: Vec<(String, Vec<u8>)> = rut_driver::bundle::parse_bundle(&bytes)
         .unwrap()
         .into_iter()
@@ -228,9 +240,10 @@ fn a_mount_refusal_surfaces_at_compile_not_at_offer() {
     // the decode gate passes — the handle builds
     let bundle = rut_driver::Bundle::parse(&sealed).expect("decode (the ledger's shape is legal)");
     // the offer is infallible; the refusal surfaces at .compile()
-    let err = rut_driver::RutRun::new()
-        .pkg(&bundle)
+    let err = rut_driver::Session::builder()
+        .bundle(bundle)
         .entrypoint("app")
+        .build()
         .compile()
         .expect_err("the doctored ledger refuses at the mount");
     assert!(err.msg.contains("ledger"), "{err}");

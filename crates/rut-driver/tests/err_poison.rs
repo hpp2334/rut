@@ -25,18 +25,30 @@
 //! pack gate (a diag-carrying unit refuses the pack — no `Err` ever
 //! encodes into bundle bytes).
 
+mod common;
+use common::{empty, pack_bin};
+
 use rut_ast::parser::Mode;
 use rut_lexer::diag::Diag;
 use rut_lexer::span::Span;
 
-fn compile(src: &str) -> rut_driver::ProgramOutput {
-    rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[(2, rut_core::binary::Surface::core(), "core".to_string())],
-    )
+/// One source pkg over the auto core — the chain's graph. Closure and
+/// shape refusals come back as one span-0 diagnostic.
+fn compile(src: &str) -> rut_driver::GraphOutput {
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
 }
 
 fn msgs(ds: &[Diag]) -> Vec<String> {
@@ -538,7 +550,7 @@ fn pack_refuses_a_diag_carrying_unit() {
         "entry fn main() {\n    let n: Bogus = 10;\n}\n",
     )
     .unwrap();
-    let err = rut_native::pack_dir(&d).expect_err("a diag-carrying unit refuses the pack");
+    let err = pack_bin(&d, &empty()).expect_err("a diag-carrying unit refuses the pack");
     let text = err.to_string();
     assert!(
         text.contains("pack: unknown type `Bogus`"),

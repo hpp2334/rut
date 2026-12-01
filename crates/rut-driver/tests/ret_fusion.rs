@@ -13,41 +13,15 @@
 use std::rc::Rc;
 
 use rut_ast::parser::Mode;
-use rut_core::binary::Surface;
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
-    match c {
+fn compile(src: &str) -> rut_driver::GraphOutput {
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+    {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
             diags: vec![rut_lexer::diag::Diag::new(
@@ -57,20 +31,6 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
             program: None,
         },
     }
-}
-
-fn compile(src: &str) -> rut_driver::ProgramOutput {
-    let collection = Surface::default();
-    rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[
-            (2, Surface::core(), "core".to_string()),
-            (3, collection, "collection".to_string()),
-        ],
-    )
 }
 
 /// Compile, flatten, verify, and run a single-module
@@ -94,12 +54,20 @@ fn run_main(src: &str) -> i64 {
     vm.call::<_, i64>("main", ()).expect("run")
 }
 
-/// The linked program's IR dump (lowering evidence).
+/// The linked run's IR dump (lowering evidence) — the record's own
+/// door over the linked program.
 fn ir_dump(src: &str) -> String {
-    let out = compile(src);
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let prog = out.program.expect("program");
-    rut_driver::ir_dump_of(&prog.funcs, &prog.interner)
+    let compiled = rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+        .expect("compose");
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "{:?}",
+        compiled.graph.diags
+    );
+    compiled.ir_dump()
 }
 
 /// main's own IR stream — the section from `fn #0` to the next `fn #`

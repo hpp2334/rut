@@ -7,6 +7,14 @@
 //! invisible from outside), `pub host fn` leaves (a bare `host fn` is
 //! private), and each leaf must be declared in the walked module.
 //!
+//! The brace law (the residue plan's L3): a braced leaf binds exactly
+//! as its unbraced kin — the grammar pops the single-name leaf into
+//! `names` for both spellings (`use pkg::A::B::C;` and
+//! `use pkg::A::B::{ C }` shape identically), so one binding key (the
+//! head-stripped composed spelling, the decl table's mod-path key)
+//! serves both, for the binding AND for the walked-module the
+//! diagnostics name.
+//!
 //! Phase 1's flat lane rides unchanged: `use myhost::{ legacy_ping }`
 //! binds the root row exactly as before, and flat host pkgs are
 //! byte-identical.
@@ -26,7 +34,7 @@ fn mod_source(path: &str, vis: rut_ast::Vis, text: &str) -> rut_driver::ModSourc
 }
 
 /// The plan's target shape, hand-lowered: root + net + net/tls.
-fn myhost() -> rut_driver::Mounted {
+fn myhost() -> rut_driver::Pkg {
     let root = "pub mod net;\npub host fn legacy_ping() -> bool;\n";
     let mut children = BTreeMap::new();
     children.insert(
@@ -45,9 +53,9 @@ fn myhost() -> rut_driver::Mounted {
             "pub host fn handshake(c: i64) -> i64;\n",
         ),
     );
-    rut_driver::lower_decl_module(root, &children, "myhost.d.rut")
+    rut_driver::Pkg::host_surface("myhost", root, "myhost.d.rut", children)
         .expect("lowers")
-        .named("myhost")
+        .build()
 }
 
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
@@ -63,17 +71,22 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
     }
 }
 
-fn compile(host: rut_driver::Mounted, src: &str) -> rut_driver::GraphOutput {
-    let head = host.spec.clone();
+fn compile(host: rut_driver::Pkg, src: &str) -> rut_driver::GraphOutput {
+    let head = host.name().to_string();
+    let program = rut_driver::Bundle::builder()
+        .pkg(host)
+        .pkg(
+            // the app DECLARES its use (the host surface's spec)
+            rut_driver::Pkg::builder("app", src, rut_driver::Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("app", &[&head]))
+                .build(),
+        )
+        .build();
     graph_of(
-        rut_driver::RutRun::new()
-            .mount(host)
-            .mount(
-                // the app DECLARES its use (the host surface's spec)
-                rut_driver::Mounted::source("app", src)
-                    .manifest(rut_driver::Manifest::lib("app", &[&head])),
-            )
+        rut_driver::Session::builder()
+            .bundle(program)
             .entrypoint("app")
+            .build()
             .compile(),
     )
 }
@@ -97,6 +110,27 @@ fn a_deep_single_name_spelling_binds() {
         "use myhost::net::tls::handshake;\n\nentry fn main() -> i64 {\n    return handshake(7);\n}\n",
     );
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
+}
+
+#[test]
+fn a_deep_braced_spelling_binds_like_its_unbraced_kin() {
+    // the brace law (the residue plan's L3, task B): the braced twin of
+    // the spelling above binds exactly as its kin. The plan pinned this
+    // scenario as a flip — the braced form refused "`handshake` is not
+    // part of `myhost`'s exported surface" while the unbraced form
+    // bound — but the divergence verified GONE at this base: the use
+    // grammar pops the single-name leaf into `names` for BOTH spellings
+    // (`crates/rut-ast/src/parser/item.rs`, the `UseFrame` pop), so the
+    // binding rows shape identically and one head-stripped composed key
+    // (`net::tls::handshake` — the decl table's root-relative mod-path
+    // key) serves binding and diagnostics alike. The scenario stays;
+    // the expectation is binding.
+    let out = compile(
+        myhost(),
+        "use myhost::net::tls::{ handshake };\n\nentry fn main() -> i64 {\n    return handshake(7);\n}\n",
+    );
+    assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
+    assert!(out.program.is_some());
 }
 
 #[test]
@@ -142,7 +176,9 @@ fn a_wrong_leaf_is_diagnosed_against_the_walked_module() {
         "the wrong leaf is named: {:?}",
         out.diags
     );
-    // deep: the walked module is the child's child
+    // deep: the walked module is the child's child — braced AND
+    // unbraced alike (the brace law's diag half: one walked-module key,
+    // the root-relative `net/tls`, names the module for both spellings)
     let out = compile(
         myhost(),
         "use myhost::net::tls::{ nope };\n\nentry fn main() -> nil {}\n",
@@ -152,6 +188,17 @@ fn a_wrong_leaf_is_diagnosed_against_the_walked_module() {
             .msg
             .contains("`nope` is not declared in `myhost`'s module `net/tls`")),
         "the deep wrong leaf names the walked module: {:?}",
+        out.diags
+    );
+    let out = compile(
+        myhost(),
+        "use myhost::net::tls::nope;\n\nentry fn main() -> nil {}\n",
+    );
+    assert!(
+        out.diags.iter().any(|d| d
+            .msg
+            .contains("`nope` is not declared in `myhost`'s module `net/tls`")),
+        "the unbraced deep wrong leaf names the same walked module: {:?}",
         out.diags
     );
 }
@@ -171,9 +218,9 @@ fn a_bare_host_fn_leaf_does_not_cross() {
                 "host fn connect(url: str) -> i64;\n",
             ),
         );
-        rut_driver::lower_decl_module(root, &children, "myhost.d.rut")
+        rut_driver::Pkg::host_surface("myhost", root, "myhost.d.rut", children)
             .expect("lowers")
-            .named("myhost")
+            .build()
     };
     let out = compile(
         host,
@@ -201,9 +248,9 @@ fn a_bare_mod_edge_is_invisible_from_outside() {
                 "pub host fn connect(url: str) -> i64;\n",
             ),
         );
-        rut_driver::lower_decl_module(root, &children, "myhost.d.rut")
+        rut_driver::Pkg::host_surface("myhost", root, "myhost.d.rut", children)
             .expect("lowers")
-            .named("myhost")
+            .build()
     };
     let out = compile(
         host,
@@ -228,18 +275,24 @@ fn a_qualified_host_call_runs_the_registered_body() {
     pkg.register::<_, (), bool, _>("legacy_ping", |_vm: &mut Vm| true);
     pkg.register::<_, (&str,), i64, _>("net::connect", |_vm: &mut Vm, url: &str| url.len() as i64);
     pkg.register::<_, (i64,), i64, _>("net::tls::handshake", |_vm: &mut Vm, c: i64| c * 2);
-    let compiled = rut_driver::RutRun::new()
-        .mount(myhost())
-        .pkg(pkg.build())
-        .mount(
+    let program = rut_driver::Bundle::builder()
+        .pkg(myhost())
+        .pkg(
             // the app DECLARES its use (the myhost host surface)
-            rut_driver::Mounted::source(
+            rut_driver::Pkg::builder(
                 "app",
                 "use myhost::net::{ connect };\nuse myhost::net::tls::handshake;\nuse myhost::{ legacy_ping };\n\nentry fn main() -> i64 {\n    let _ = legacy_ping();\n    return handshake(connect(\"abc\"));\n}\n",
+                rut_driver::Mode::Impl,
             )
-            .manifest(rut_driver::Manifest::lib("app", &["myhost"])),
+            .manifest(rut_driver::Manifest::lib("app", &["myhost"]))
+            .build(),
         )
+        .build();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .host(pkg.build())
         .entrypoint("app")
+        .build()
         .compile()
         .expect("compiles");
     assert!(
@@ -279,9 +332,9 @@ fn an_async_mod_row_binds_through_the_qualified_spelling() {
                 "pub host async fn probe(k: str) -> i64;\n",
             ),
         );
-        rut_driver::lower_decl_module(root, &children, "fixture.d.rut")
+        rut_driver::Pkg::host_surface("fixture", root, "fixture.d.rut", children)
             .expect("lowers")
-            .named("fixture")
+            .build()
     };
     let futures = rut_native::dir_pkgs(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -289,21 +342,27 @@ fn an_async_mod_row_binds_through_the_qualified_spelling() {
             .as_path(),
     )
     .expect("the futures pkg walks");
+    let mut program = futures
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+    program = program.pkg(host);
+    program = program.pkg(
+        // the app DECLARES its uses (futures + the fixture surface)
+        rut_driver::Pkg::builder(
+            "app",
+            "use futures::{ launch_future };\nuse fixture::net::{ probe };\n\nasync fn job() -> nil {\n    let n = await probe(\"k\");\n    let _ = n;\n}\n\nentry fn main() -> nil {\n    launch_future(job());\n}\n",
+            rut_driver::Mode::Impl,
+        )
+        .manifest(rut_driver::Manifest::lib("app", &["fixture", "futures"]))
+        .build(),
+    );
     let out = graph_of(
-        futures
-            .pkgs
-            .iter()
-            .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-            .mount(host)
-            .mount(
-            // the app DECLARES its uses (futures + the fixture surface)
-                rut_driver::Mounted::source(
-                    "app",
-                    "use futures::{ launch_future };\nuse fixture::net::{ probe };\n\nasync fn job() -> nil {\n    let n = await probe(\"k\");\n    let _ = n;\n}\n\nentry fn main() -> nil {\n    launch_future(job());\n}\n",
-                )
-                .manifest(rut_driver::Manifest::lib("app", &["fixture", "futures"])),
-            )
+        rut_driver::Session::builder()
+            .bundle(program.build())
             .entrypoint("app")
+            .build()
             .compile(),
     );
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);

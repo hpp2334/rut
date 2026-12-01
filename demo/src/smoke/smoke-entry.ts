@@ -14,6 +14,7 @@ export { buildOverlay } from "../lsp/overlay";
 export { CASES, DEFAULT_BUDGET } from "../cases";
 export { EXAMPLES } from "../examples";
 export {
+  installDep,
   LOCK_PATH,
   MANIFEST_PATH,
   MemoryEnv,
@@ -21,6 +22,5 @@ export {
   renderLockText,
   renderManifestText,
   sha256Hex,
-  storeDir,
 } from "../lsp/store-env";
 export { STD_PINS } from "../lsp/std-pins";

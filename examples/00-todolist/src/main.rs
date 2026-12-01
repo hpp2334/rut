@@ -6,35 +6,28 @@
 //! opaque container and the list handles, and every call crosses with
 //! plain values only.
 
-use std::future::Future;
 use std::path::Path;
-use std::task::{Context, Poll};
 
-/// The embedder's ENTIRE load half — the walk door. The project is
-/// this directory; the remote policy is the GLOBAL dep store root
-/// (`rut_driver::deps_dir()` — the same content-addressed root the
-/// CLI lanes ride), wire armed (`online` — the explicit opt-in: a
-/// cold start networks on its misses, the CDN pinned by the
-/// manifest; a warm start is pure cache hits). The remote is the
-/// only thing an embedder names, and only when the manifest declares
-/// url rows (this one does).
-fn load(base: &Path) -> Result<rut_driver::Walk, rut_driver::RunError> {
-    let remote = rut_native::HttpRemote::online(rut_driver::deps_dir());
-    block_on(rut_native::load_path_session_with(base, &remote))
-}
-
-/// The std-only driver for the Loader's future: the remote's fetch
-/// futures come back READY (its wire runs on its own worker thread),
-/// so one noop-waker poll settles them.
-fn block_on<F: Future>(fut: F) -> F::Output {
-    let mut fut = std::pin::pin!(fut);
-    let mut cx = Context::from_waker(std::task::Waker::noop());
-    loop {
-        match fut.as_mut().poll(&mut cx) {
-            Poll::Ready(v) => return v,
-            Poll::Pending => std::thread::yield_now(),
-        }
-    }
+/// The embedder's ENTIRE load half — the pack+parse door over the two
+/// seams. The project is this directory; the deps ride the DEPOT — the
+/// conventional embedder depot, `FileDepot::at(&mut fs, &rut_home())`
+/// (install-first: `rut install` in this directory fills it; a miss is
+/// the walk's loud install recipe, never a network call). The packed
+/// archive parses back as the program value; the compile happens at
+/// `.compile()`, and what the source lane computes the packed lane
+/// runs (the record-shape gate lives at
+/// `crates/rut-driver/tests/packed_record_shapes.rs`).
+fn load(base: &Path) -> Result<rut_driver::Bundle, rut_driver::RunError> {
+    let fs = rut_native::Disk::new();
+    let key = base.to_string_lossy().into_owned();
+    let mut depot_fs = rut_native::Disk::new();
+    let depot = rut_driver::FileDepot::at(&mut depot_fs, &rut_native::rut_home());
+    let packed = rut_driver::Packer::builder(&fs, &depot)
+        .mode(rut_driver::PackMode::Bin)
+        .build()
+        .pack(&key)
+        .map_err(|e| rut_driver::RunError::law(e.to_string()))?;
+    rut_driver::Bundle::parse(packed.bytes())
 }
 
 fn main() {
@@ -43,13 +36,13 @@ fn main() {
     // core prelude auto-offers at `.compile()`; `pouch` rode the
     // manifest — a third-party pkg the app declares, which the driver
     // does not know by name), verify, drive
-    let loaded =
+    let program =
         load(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))).expect("load the module dir");
-    let compiled = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&loaded.root)
+    let root = program.root().to_string();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint(&root)
+        .build()
         .compile()
         .expect("compile the module dir");
     assert!(

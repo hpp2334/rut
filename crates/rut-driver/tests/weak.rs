@@ -40,11 +40,13 @@ use rut_vm::OpaqueRef;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use rut_driver::Mode;
+
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .build()
             .compile(),
     )
 }
@@ -54,15 +56,19 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
 #[allow(dead_code)]
 fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
+        rut_driver::Session::builder()
             // the root DECLARES its calc use (the structural form; the
             // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
+            .bundle(
+                rut_driver::BundleBuilder::module(spec, src, Mode::Impl)
+                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"]))
+                    .pkg(
+                        rut_native::tree_pkg("calc_host")
+                            .expect("the toolchain tree's rut/calc_host"),
+                    )
+                    .build(),
             )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
+            .build()
             .compile(),
     )
 }
@@ -132,6 +138,14 @@ fn compile_diags(src: &str) -> Vec<String> {
     out.diags.iter().map(|d| format!("{d:?}")).collect()
 }
 
+/// The pkgs as one program — the demand-side reads and the compile all
+/// compose over the same program value.
+fn program_of(pkgs: &[rut_driver::Pkg]) -> rut_driver::BundleBuilder {
+    pkgs.iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+}
+
 /// The logged lane (the e2e harness shape): ink's Logger captures lines
 /// — the observation channel for `dispose` bodies, which run at the
 /// root call's drain (or a drive's, on the async lanes).
@@ -139,17 +153,32 @@ fn run_logged(src: &str) -> (Vec<String>, Option<String>) {
     let combined = format!("{src}\nuse ink::{{Logger}};\n");
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let ink = rut_native::dir_pkgs(&root.join("rut/ink")).expect("mount ink (+rt)");
+    let world: Vec<rut_driver::Pkg> = ink
+        .pkgs()
+        .iter()
+        .chain(std::iter::once(
+            &rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"),
+        ))
+        .cloned()
+        .collect();
     let out = graph_of(
-        ink.pkgs
-            .iter()
-            .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-            .mount(
-                // the root DECLARES its uses structurally (ink; the
-                // logger use is appended above)
-                rut_driver::Mounted::source("app_main", &combined)
-                    .manifest(rut_driver::Manifest::lib("app_main", &["ink"])),
+        rut_driver::Session::builder()
+            .bundle(
+                world
+                    .iter()
+                    .cloned()
+                    .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+                    .pkg(
+                        // the root DECLARES its uses structurally (ink; the
+                        // logger use is appended above)
+                        rut_driver::Pkg::builder("app_main", &combined, Mode::Impl)
+                            .manifest(rut_driver::Manifest::lib("app_main", &["ink"]))
+                            .build(),
+                    )
+                    .build(),
             )
             .entrypoint("app_main")
+            .build()
             .compile(),
     );
     assert!(
@@ -161,9 +190,12 @@ fn run_logged(src: &str) -> (Vec<String>, Option<String>) {
     rut_vm::verify::verify(&prog).expect("verify");
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = lines.clone();
-    let mut world = ink.pkgs.clone();
-    world.push(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
-    let ctx = rut_driver::host_pkg_ctx(&world);
+    let ctx = world
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build()
+        .host_pkg_ctx();
     let mut hosts = rut_vm::interp::HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
@@ -423,20 +455,22 @@ entry fn main() -> i32 {
     return probe_o(w);
 }
 "#;
-    let mut chain = weak_host
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()));
-    let ctx = rut_driver::host_pkg_ctx(&weak_host.pkgs);
-    chain = chain
-        .mount(
-            // the root DECLARES its uses structurally (the weak_host
-            // surface's names)
-            rut_driver::Mounted::source("app_main", src)
-                .manifest(rut_driver::Manifest::lib("app_main", &["weak_host"])),
-        )
-        .entrypoint("app_main");
-    let out = graph_of(chain.compile());
+    let world: Vec<rut_driver::Pkg> = weak_host.pkgs().to_vec();
+    let ctx = program_of(&world).build().host_pkg_ctx();
+    let program = program_of(&world).pkg(
+        // the root DECLARES its uses structurally (the weak_host
+        // surface's names)
+        rut_driver::Pkg::builder("app_main", src, Mode::Impl)
+            .manifest(rut_driver::Manifest::lib("app_main", &["weak_host"]))
+            .build(),
+    );
+    let out = graph_of(
+        rut_driver::Session::builder()
+            .bundle(program.build())
+            .entrypoint("app_main")
+            .build()
+            .compile(),
+    );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = out.program.expect("linked program");
     rut_vm::verify::verify(&prog).expect("verify");

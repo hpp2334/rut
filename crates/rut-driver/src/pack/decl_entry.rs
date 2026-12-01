@@ -46,7 +46,7 @@ pub const ENTRY_HEADER: &str = "\
 /// names still document the surface), and the consts the same way
 /// (a manifest const has no surface-grammar spelling — the entry
 /// documents it, the manifest remains its only form).
-pub fn render_program_entry(prog: &Program) -> String {
+pub(crate) fn render_program_entry(prog: &Program) -> String {
     let s = &prog.surface;
     let ty = |t: TypeId| ty_text(prog, t);
     let name = |id: rut_core::sym::IdentId| -> String {
@@ -239,7 +239,7 @@ fn ret_spelled(ty: &str) -> String {
 /// with `#<param>` placeholders inline — every `#` drops, so a
 /// template surface renders `Flow<(i32, E)>`, the generic parameter's
 /// own spelling.
-pub fn ty_text(prog: &Program, t: TypeId) -> String {
+pub(crate) fn ty_text(prog: &Program, t: TypeId) -> String {
     let raw_name =
         |id: TypeId| -> String { prog.interner.name(prog.types.type_at(id).name).to_string() };
     let name = |id: TypeId| -> String {
@@ -291,7 +291,7 @@ pub fn ty_text(prog: &Program, t: TypeId) -> String {
 /// do consts (a manifest const has no surface-grammar spelling — the
 /// entry renders its name as a comment, the manifest stays its only
 /// form).
-pub fn facts_of_program(prog: &Program) -> std::collections::BTreeSet<String> {
+fn facts_of_program(prog: &Program) -> std::collections::BTreeSet<String> {
     let s = &prog.surface;
     let own = rut_core::link::own_scope(prog);
     let name = |id: rut_core::sym::IdentId| -> String {
@@ -443,7 +443,7 @@ fn ty_ast_text(ast: &Ast, t: TyRef) -> String {
 /// lines from the AST. The AST's own type texts are the truth here;
 /// the renderer spells types with the same grammar, so equal facts
 /// mean equal surfaces.
-pub fn facts_of_text(text: &str) -> Result<std::collections::BTreeSet<String>, String> {
+fn facts_of_text(text: &str) -> Result<std::collections::BTreeSet<String>, String> {
     // the caller's text is borrowed — clone to move into the parse
     let p = parse_with_recover(text.to_string(), Mode::Decl);
     if !p.ast().is_clean() {
@@ -620,13 +620,23 @@ fn class_facts(
 /// codec a loader runs. `root_text`/`mods` are the mounted tree (the
 /// Decl flavor's mount); `origin` names the surface in the refusals.
 /// Pure: same inputs ⇒ same rows.
-pub fn lower_rows_envelope(
+pub(crate) fn lower_rows_envelope(
     root_text: &str,
     mods: &std::collections::BTreeMap<String, crate::mods::ModSource>,
     origin: &str,
 ) -> Result<Vec<HostRow>, String> {
-    let (root, rows) = crate::mods::parse_rows(&crate::mods::rows_json(root_text, mods))?;
-    let mounted = crate::mods::mount_rows(&root, &rows, Mode::Decl, crate::decl::DECL_CHILD_FILE)?;
+    let (root, rows) = crate::mods::parse_rows_text(&crate::mods::rows_json(root_text, mods))?;
+    // the round-trip gate over the envelope the pack ITSELF serialized:
+    // a mid-edit tree mounted childless, so its own envelope's missing
+    // child must mount childless here too — the gate compares rows, it
+    // never refuses the pack's own recorded misses
+    let mounted = crate::mods::mount_rows(
+        &root,
+        &rows,
+        Mode::Decl,
+        crate::decl::DECL_CHILD_FILE,
+        &mut |_| {},
+    )?;
     let m = crate::decl::lower_decl_module(&root, &mounted, origin)?;
     match m.body {
         crate::session::MountedBody::Host { host_funcs, .. } => Ok(host_funcs),
@@ -638,7 +648,7 @@ pub fn lower_rows_envelope(
 /// must equal the tree's own — the loader law, checked at pack.
 /// `tree_rows` are the mounted tree's rows (the walk lowered them);
 /// `envelope_rows` the serialized envelope's.
-pub fn rows_agree(tree_rows: &[HostRow], envelope_rows: &[HostRow]) -> bool {
+pub(crate) fn rows_agree(tree_rows: &[HostRow], envelope_rows: &[HostRow]) -> bool {
     let key = |r: &HostRow| {
         (
             r.path.clone(),
@@ -658,7 +668,7 @@ pub fn rows_agree(tree_rows: &[HostRow], envelope_rows: &[HostRow]) -> bool {
 /// A compiled group's full gate: the rendered entry parses back clean
 /// and states the same surface facts. `what` names the group in the
 /// refusal.
-pub fn check_round_trip(what: &str, prog: &Program, entry: &str) -> Result<(), String> {
+pub(crate) fn check_round_trip(what: &str, prog: &Program, entry: &str) -> Result<(), String> {
     let inner = |got: std::collections::BTreeSet<String>| -> Result<(), String> {
         let want = facts_of_program(prog);
         if want != got {

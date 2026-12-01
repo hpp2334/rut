@@ -4,14 +4,14 @@
 //! THE MANIFEST (the native lane's truth): `rut/biz/` is the project
 //! root — the TWO-PACKAGE law's biz side — and every package it names
 //! (ui, and through ui pouch/nmapset/nmap_host) is walked by
-//! [`walk_dir`] with the primed OFFLINE REMOTE (`std_remote`;
-//! dist/std plays the wire — the PINNED source zips, so no gate
+//! [`walk_dir`] over the primed closed world (`std_depot`;
+//! dist/std plays the depot — the PINNED artifacts, so no gate
 //! networks). The four passes run FOR
 //! REAL. The manifest, not a Rust fn, is the pkg list. [`probe_dir`]
 //! walks a test probe the same way.
 //!
 //! THE MIRROR (the wasm lane): wasm has no filesystem, so
-//! [`mirror_pkgs`] offers the same closure by hand — one `Mounted` per
+//! [`mirror_pkgs`] offers the same closure by hand — one [`Pkg`] per
 //! package, the same mount properties the manifests state, everything
 //! `include_str!`/`include_bytes!` (the rut-wasm ink/ink_host
 //! precedent). Nothing here knows the app's SOURCE: the root's TREE
@@ -45,8 +45,9 @@
 //! module-private and each layer keeps its privates private for real
 //! in one file.
 
+use rut_ast::parser::Mode;
 use rut_core::binary::Program;
-use rut_driver::{Compiled, Mounted, RutRun, Walk};
+use rut_driver::{Compiled, Pkg, SessionBuilder};
 use std::collections::BTreeMap;
 
 // ---- the packages, embedded verbatim --------------------------------
@@ -59,7 +60,7 @@ pub const WEB_D_RUT: &str = include_str!("../web/src/web.d.rut");
 
 // the url-dep mounts, from the COMMITTED CDN artifacts — the std-v23
 // SOURCE ZIPS the locks pin (the sha256 is law at the mount door).
-// THE OFFER LAW: the mirror mounts `Mounted::from_srczip` per
+// THE OFFER LAW: the mirror mounts `Bundle::parse_srczip` per
 // artifact — the in-memory twin of the walk's cache lane over the
 // SAME bytes, so both lanes compile the same mounted programs
 // (mount_lane's byte pin; the old bundle twin's pack-closure
@@ -156,7 +157,7 @@ pub(crate) fn biz_manifest() -> rut_driver::Manifest {
 /// mounted children (all `pub mod` — biz crosses into each). The pkg
 /// rides its real manifest (`ui_manifest`) — the mirror states the
 /// same declaration the walk reads.
-pub fn ui_pkg() -> Mounted {
+pub fn ui_pkg() -> Pkg {
     let mods: std::collections::BTreeMap<String, rut_driver::ModSource> = [
         child_mod("store", rut_ast::Vis::Pub, UI_STORE),
         child_mod("widget", rut_ast::Vis::Pub, UI_WIDGET),
@@ -165,12 +166,10 @@ pub fn ui_pkg() -> Mounted {
         child_mod("components", rut_ast::Vis::Pub, UI_COMPONENTS),
     ]
     .into();
-    let base = Mounted::source("ui", UI_ROOT).manifest(ui_manifest());
-    Mounted {
-        spec: "ui".into(),
-        mods,
-        ..base
-    }
+    Pkg::builder("ui", UI_ROOT, Mode::Impl)
+        .children(mods)
+        .manifest(ui_manifest())
+        .build()
 }
 
 /// biz's module tree, offered whole: the root module (the law header +
@@ -180,19 +179,17 @@ pub fn ui_pkg() -> Mounted {
 /// wasm lane (loader.js's rows wire) compose. The pkg rides its real
 /// manifest (`biz_manifest`) — the root declares exactly what its
 /// modules `use`.
-pub fn biz_pkg() -> Mounted {
+pub fn biz_pkg() -> Pkg {
     let mods: std::collections::BTreeMap<String, rut_driver::ModSource> = [
         child_mod("domain", rut_ast::Vis::Pub, BIZ_DOMAIN),
         child_mod("world", rut_ast::Vis::Pub, BIZ_WORLD),
         child_mod("app", rut_ast::Vis::Self_, BIZ_APP),
     ]
     .into();
-    let base = Mounted::source("app", BIZ_ROOT).manifest(biz_manifest());
-    Mounted {
-        spec: "app".into(),
-        mods,
-        ..base
-    }
+    Pkg::builder("app", BIZ_ROOT, Mode::Impl)
+        .children(mods)
+        .manifest(biz_manifest())
+        .build()
 }
 
 /// The rut/ project root — the manifest lane's walk point. Native
@@ -221,11 +218,11 @@ pub fn probe_dir(probe: &str) -> std::path::PathBuf {
 /// surface with no artifact and no path/url, so [`rut_driver::Manifest::lib`]
 /// is its only declaration spelling (it `use`s nothing — the row set
 /// is empty).
-pub fn web_pkg() -> Result<Mounted, String> {
+pub fn web_pkg() -> Result<Pkg, String> {
     Ok(
-        rut_driver::lower_decl_module(WEB_D_RUT, &BTreeMap::new(), "web.d.rut")?
-            .named("web")
-            .manifest(rut_driver::Manifest::lib("web", &[])),
+        rut_driver::Pkg::host_surface("web", WEB_D_RUT, "web.d.rut", BTreeMap::new())?
+            .manifest(rut_driver::Manifest::lib("web", &[]))
+            .build(),
     )
 }
 
@@ -237,9 +234,10 @@ pub fn web_pkg() -> Result<Mounted, String> {
 /// the same rut.jsonc text the zip carries. The ROOT is deliberately
 /// absent: the app's SOURCE crosses the ABI ([`compile_app`] offers
 /// and compiles it).
-pub fn mirror_pkgs() -> Result<Vec<Mounted>, String> {
+pub fn mirror_pkgs() -> Result<Vec<Pkg>, String> {
     // every CDN row the manifest spells, mounted from the committed
-    // source zip — from_srczip over the SAME bytes the walk's cache
+    // source zip — `Bundle::parse_srczip` over the SAME bytes the
+    // walk's cache
     // lane serves, so the two offered closures are the same programs
     // (mount_lane's byte pin). The embedded nmap_host group rides
     // with its identity spec — the archive's own
@@ -248,7 +246,8 @@ pub fn mirror_pkgs() -> Result<Vec<Mounted>, String> {
     // bare name half (`identity::mount_name`).
     let mut pkgs = vec![web_pkg()?];
     for zip in [POUCH_ZIP, NMAPSET_ZIP] {
-        pkgs.extend(Mounted::from_srczip(zip).map_err(|e| e.to_string())?.pkgs);
+        let program = rut_driver::Bundle::parse_srczip(zip).map_err(|e| e.to_string())?;
+        pkgs.extend(program.pkgs().iter().cloned());
     }
     pkgs.push(ui_pkg());
     Ok(pkgs)
@@ -257,27 +256,25 @@ pub fn mirror_pkgs() -> Result<Vec<Mounted>, String> {
 /// The mirror as a run: the mirror pkgs + nmap's bodies (the listener
 /// table rides the val-column row `HashMap<str, i64>` — a mounted decl
 /// pkg's rows demand bodies).
-pub fn mirror_run() -> Result<RutRun, String> {
-    let mut run = RutRun::new();
+pub fn mirror_run() -> Result<SessionBuilder, String> {
+    let mut program = rut_driver::Bundle::builder();
     for p in mirror_pkgs()? {
-        run = run.mount(p);
+        program = program.pkg(p);
     }
-    Ok(run.pkg(rut_std::nmap::pkg()))
+    Ok(rut_driver::Session::builder()
+        .bundle(program.build())
+        .host(rut_std::nmap::pkg()))
 }
 
-/// dist/std plays the wire: the pinned source zips prime a
-/// cache-only cache (`DepRemote::write` is the stand-in for the GET —
-/// the ONCE-gated priming is the 03-plugin precedent), and every
-/// manifest-lane walk rides an `HttpRemote::at` over it — a miss NEVER
+/// dist/std plays the depot: the pinned artifacts prime a
+/// closed-world [`rut_native::MemDepot`] (the dep is data — the
+/// artifact bytes and their extracted tree; the sha derives at the
+/// put), and every manifest-lane walk rides it — a miss NEVER
 /// touches the network, so the gate cannot network by construction.
 /// The pin's bytes are the committed bytes (`pack-std --check` green);
-/// the CDN is only the human lane. The cache root lives in the tmp
-/// dir: a throwaway owned by the walk's `rut_testkit::Scratch` — it
-/// dies when the walk returns, with no project-dir write (the
-/// `.rut/cache` lane is retired; embedders name explicit roots) and no
-/// touch of the global store under `$RUT_HOME`.
+/// the CDN is only the human lane.
 #[cfg(not(target_arch = "wasm32"))]
-fn std_remote(cache: &std::path::Path) -> rut_native::HttpRemote {
+fn std_depot() -> rut_native::MemDepot {
     // every manifest this example loads with deps — the app's two
     // packages and the two probes that name the std closure
     // (harness/softfail are dep-free) — walked for url rows exactly
@@ -303,54 +300,82 @@ fn std_remote(cache: &std::path::Path) -> rut_native::HttpRemote {
             }
         }
     }
-    let warmer = rut_native::HttpRemote::at(cache);
+    let mut depot = rut_native::MemDepot::new();
     for url in &urls {
         let artifact = url.rsplit('/').next().unwrap_or_default();
         let bytes = std::fs::read(dist.join(artifact))
-            .unwrap_or_else(|e| panic!("the committed artifact is the cache — {artifact}: {e}"));
-        rut_native::DepRemote::write(&warmer, url, &bytes).expect("prime the cache");
+            .unwrap_or_else(|e| panic!("the committed artifact is the depot — {artifact}: {e}"));
+        let tree = match rut_native::cache_ext(url) {
+            ".zip" => rut_driver::bundle::read_srczip(&bytes)
+                .unwrap_or_else(|e| panic!("unzip {artifact}: {e}")),
+            _ => rut_driver::bundle::parse_bundle(&bytes)
+                .unwrap_or_else(|e| panic!("parse {artifact}: {e}")),
+        };
+        // the spec is the manifest's own key for the url — the lock's
+        // `pkg` column names the same row (the dep key IS the first
+        // collector's spec; these fixtures name them alike)
+        let spec = artifact
+            .rsplit_once('.')
+            .map(|(stem, _)| stem.to_string())
+            .unwrap_or_else(|| artifact.to_string());
+        use rut_driver::Depot as _;
+        depot
+            .put(&spec, url, &bytes, &tree)
+            .expect("prime the depot");
     }
-    warmer
+    depot
 }
 
-/// The manifest lane's directory walk: [`rut_native::load_dir_with`]
-/// over `std_remote` — the same embedder shape the other examples
-/// spell, with the offline flavor swapped in. One noop-waker poll
-/// settles the READY futures: every url row is a primed cache hit, so
-/// nothing ever awaits the wire. After the walk, the embedder stamps
+/// The manifest lane's directory walk over the primed closed world —
+/// the same embedder shape the other examples spell, with the
+/// closed-world depot swapped in. Every url row is a primed depot hit,
+/// so nothing ever reaches the wire. After the walk, the embedder stamps
 /// the structural `web` row (`declare_web`) onto the walked
 /// consumers that name the surface (`WEB_CONSUMERS`) — their
 /// rut.jsonc text cannot carry it, and the embedder's registration is
 /// what puts `web` in these worlds.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn walk_dir(dir: &std::path::Path) -> Result<Walk, String> {
-    use std::future::Future as _;
-    let cache = rut_testkit::Scratch::new("05-todolist-web-cache");
-    let remote = std_remote(&cache);
-    let fut = rut_native::load_dir_with(dir, &remote);
-    let mut fut = std::pin::pin!(fut);
-    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-    loop {
-        match fut.as_mut().poll(&mut cx) {
-            std::task::Poll::Ready(v) => {
-                let mut loaded = v.map_err(|e| e.to_string())?;
-                for p in loaded.pkgs.iter_mut() {
-                    if WEB_CONSUMERS.contains(&p.spec.as_str()) {
-                        p.manifest = declare_web(p.manifest.clone());
-                    }
-                }
-                return Ok(loaded);
-            }
-            std::task::Poll::Pending => std::thread::yield_now(),
-        }
+pub fn walk_dir(dir: &std::path::Path) -> Result<rut_driver::Bundle, String> {
+    let depot = std_depot();
+    let fs = rut_native::Disk::new();
+    let key = dir.to_string_lossy().into_owned();
+    // the Source-mode pack stages the closure WITHOUT compiling (the
+    // no-compile discovery lane's shape); the bytes parse back as the
+    // program value
+    let packed = rut_driver::Packer::builder(&fs, &depot)
+        .mode(rut_driver::PackMode::Source)
+        .build()
+        .pack(&key)
+        .map_err(|e| e.to_string())?;
+    let walked = rut_driver::Bundle::parse_srczip(packed.bytes()).map_err(|e| e.to_string())?;
+    let mut program = rut_driver::Bundle::builder();
+    for p in walked.pkgs() {
+        // the structural `web` row stamps onto the consumers that name
+        // it — their rut.jsonc cannot carry the pathless descriptor
+        // (the walked key fingerprints the dep's content; the bare
+        // name-half is the consumer row the table spells). The walk's
+        // dep keys ride CONTENT IDENTITIES (`ui@fp16` — the archive
+        // group lane's law); the mirror spells BARE names, and the two
+        // lanes must compile one program — so every pkg renames to its
+        // bare name-half (the rename door keeps the body kind: a host
+        // surface stays a host surface)
+        let bare = rut_driver::bundle::identity::mount_name(p.name()).to_string();
+        let stamped = WEB_CONSUMERS.contains(&bare.as_str());
+        let manifest = stamped.then(|| declare_web(p.manifest().clone()));
+        let p = match manifest {
+            Some(m) => p.clone().named(&bare).with_manifest(m),
+            None => p.clone().named(&bare),
+        };
+        program = program.pkg(p);
     }
+    Ok(program.build())
 }
 
 /// THE MANIFEST LANE — the rut/biz project root walked for real (the
 /// four passes), answered as the yield plus its root name. Offer with
 /// [`offer`], compile with [`compile_walk`].
 #[cfg(not(target_arch = "wasm32"))]
-pub fn project() -> Result<Walk, String> {
+pub fn project() -> Result<rut_driver::Bundle, String> {
     walk_dir(&project_dir())
 }
 
@@ -361,66 +386,107 @@ pub fn project() -> Result<Walk, String> {
 /// fixture is the deliberate exception: no crossings is its point, so
 /// its test loads bare.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn probe(probe: &str) -> Result<Walk, String> {
+pub fn probe(probe: &str) -> Result<rut_driver::Bundle, String> {
     walk_dir(&probe_dir(probe))
 }
 
-/// The embedder half every lane owns, as chain steps: the walk's pkgs
-/// and the `web` surface and nmap's bodies WHEN the closure declares
-/// the `nmap_host` scope (the listener table rides the val-column row
-/// `HashMap<str, i64>` — a mounted decl pkg's rows demand bodies;
-/// probes without the scope skip the install, the blanket law's gate).
-/// The core prelude auto-offers at `.compile()`.
-pub fn offer(mut run: RutRun, loaded: &Walk) -> RutRun {
-    run = loaded.pkgs.iter().fold(run, |r, p| r.mount(p.clone()));
-    run = match web_pkg() {
-        Ok(w) => run.mount(w),
-        Err(_) => run, // unreachable: the surface is include_str!'d
-    };
-    if loaded
-        .pkgs
+/// The embedder half every lane owns, as chain steps: the walked
+/// program and the `web` surface and nmap's bodies WHEN the closure
+/// declares the `nmap_host` scope (the listener table rides the
+/// val-column row `HashMap<str, i64>` — a mounted decl pkg's rows
+/// demand bodies; probes without the scope skip the install, the
+/// blanket law's gate). The core prelude auto-offers at `.compile()`.
+/// DEGRADE, never a panic: the `web` surface's lowering refusal is the
+/// Err — the refusal TEXT rides the boot path's error channel (the
+/// twin's harness asserts on the compile Err; the wasm boot threads it
+/// to `rut_web_last_error` and the loader renders it), so a compose
+/// refusal is a rendered error state, never a panic.
+pub fn offer(
+    mut run: SessionBuilder,
+    program: &rut_driver::Bundle,
+) -> Result<SessionBuilder, String> {
+    let web_extra = rut_driver::Bundle::builder().pkg(web_pkg()?).build();
+    run = run.bundle(clone_pkgs(&web_extra));
+    run = run.bundle(clone_pkgs(program));
+    if program
+        .pkgs()
         .iter()
-        .any(|p| rut_driver::bundle::identity::mount_name(&p.spec) == "nmap_host")
+        .any(|p| rut_driver::bundle::identity::mount_name(p.name()) == "nmap_host")
     {
-        run = run.pkg(rut_std::nmap::pkg());
+        run = run.host(rut_std::nmap::pkg());
     }
-    run
+    Ok(run)
+}
+
+/// The walked program's pkgs, cloned into a fresh compose lane.
+fn clone_pkgs(program: &rut_driver::Bundle) -> rut_driver::Bundle {
+    let mut out = rut_driver::Bundle::builder();
+    for p in program.pkgs() {
+        out = out.pkg(p.clone());
+    }
+    out.build()
 }
 
 /// The declared host rows of a walked world + the `web` surface — the
 /// `.d.rut` ↔ binding contract's expected table (`verify_against`).
-pub fn expected_host_fns(loaded: &Walk) -> rut_vm::interp::ExpectedHostFns {
-    let mut pkgs: Vec<Mounted> = loaded.pkgs.clone();
-    if let Ok(w) = web_pkg() {
-        pkgs.push(w);
+/// DEGRADE, never a panic: a refused `web` surface contributes no rows
+/// — the table answers the world's own rows, truthfully, never a
+/// fabricated one — while the refusal TEXT renders through the boot
+/// path that consumes the same surface ([`offer`]'s Err: a contract
+/// check fed this degraded table fires its loud mismatch arm naming
+/// the unbound `web` rows, and the same boot's compile half carries
+/// the refusal itself).
+pub fn expected_host_fns(program: &rut_driver::Bundle) -> rut_vm::interp::ExpectedHostFns {
+    let mut expected = rut_driver::Bundle::builder();
+    for p in program.pkgs() {
+        expected = expected.pkg(p.clone());
     }
-    rut_driver::declared_host_fns(&pkgs)
+    let mut rows = expected.build().expected_host_fns();
+    if let Ok(web) = web_pkg() {
+        rows.extend(
+            rut_driver::Bundle::builder()
+                .pkg(web)
+                .build()
+                .expected_host_fns(),
+        );
+    }
+    rows
 }
 
 /// Compile a run with a handed-in root pkg — the mirror lane's compile
 /// half for the ABI tree (the pkg's root module is its body, its
 /// `mod` children its tree). Diags are the error text; the compiled
 /// run comes back (its registry carries every `.host_pkg` install).
-pub fn compile_root_pkg(run: RutRun, pkg: Mounted) -> Result<Compiled, String> {
-    let spec = pkg.spec.clone();
+pub fn compile_root_pkg(run: SessionBuilder, pkg: Pkg) -> Result<Compiled, String> {
+    let spec = pkg.name().to_string();
     let compiled = run
-        .mount(pkg)
+        .bundle(rut_driver::Bundle::builder().pkg(pkg).build())
         .entrypoint(&spec)
+        .build()
         .compile()
         .map_err(|e| format!("the app does not compile: {e}"))?;
     checked(compiled)
 }
 
 /// [`compile_root_pkg`] over the biz tree.
-pub fn compile_app(run: RutRun) -> Result<Compiled, String> {
+pub fn compile_app(run: SessionBuilder) -> Result<Compiled, String> {
     compile_root_pkg(run, biz_pkg())
 }
 
 /// Compile a walked world from its root pkg — THE MANIFEST LANE's
-/// compile half ([`offer`] runs inside).
-pub fn compile_walk(loaded: &Walk) -> Result<Compiled, String> {
-    let compiled = offer(RutRun::new(), loaded)
-        .entrypoint(&loaded.root)
+/// compile half ([`offer`] runs inside). The entrypoint is the FIRST
+/// pkg (the mount-order law: the root mounts first; a composed program
+/// carries its root there).
+pub fn compile_walk(program: &rut_driver::Bundle) -> Result<Compiled, String> {
+    let root = program
+        .pkgs()
+        .first()
+        .expect("the walked world mounts its root first")
+        .name()
+        .to_string();
+    let compiled = offer(rut_driver::Session::builder(), program)?
+        .entrypoint(&root)
+        .build()
         .compile()
         .map_err(|e| format!("the app does not compile: {e}"))?;
     checked(compiled)

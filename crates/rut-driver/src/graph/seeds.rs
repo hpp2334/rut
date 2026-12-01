@@ -17,7 +17,7 @@ pub(super) fn build_seed_groups<'a>(
     done: &HashMap<String, Unit>,
     owner: &str,
     seeds: &'a [(String, rut_lir::check::InstRequest)],
-) -> Vec<crate::SeedGroup<'a>> {
+) -> Vec<crate::compile::SeedGroup<'a>> {
     // one seed group per requester: the descriptor closure of every
     // request's arguments, sparse at the requester's locals
     let mut per_requester: std::collections::BTreeMap<
@@ -35,7 +35,7 @@ pub(super) fn build_seed_groups<'a>(
             entry.insert((s, l), row);
         }
     }
-    let mut groups: Vec<crate::SeedGroup> = Vec::new();
+    let mut groups: Vec<crate::compile::SeedGroup> = Vec::new();
     for (requester, rows) in &per_requester {
         let Some((ridx, _requester_scope)) = done.get(requester).map(|u| (u.idx, u.scope)) else {
             continue;
@@ -63,7 +63,7 @@ pub(super) fn build_seed_groups<'a>(
             .filter(|(_, r)| r.is_fn)
             .map(|(_, r)| (prog.interner.name(r.decl).to_string(), r.args.clone()))
             .collect();
-        groups.push(crate::SeedGroup {
+        groups.push(crate::compile::SeedGroup {
             rows,
             requester: requester.clone(),
             names: &prog.interner,

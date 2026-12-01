@@ -12,6 +12,9 @@
 //!   failures   ->  `ERR:<Kind>@<at>:<got>:<expected>`   (decode)
 //!                  `ERR:<Kind>@<at>:<path>`             (encode)
 
+mod common;
+use common::empty;
+
 use std::path::Path;
 use std::rc::Rc;
 
@@ -20,63 +23,26 @@ use rut_vm::interp::Vm;
 const PKG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/jsonpkg");
 const LIGHT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/jsonlight");
 
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
-    match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
-    }
-}
-
 fn vm_at(dir: &str) -> Vm {
-    let loaded = rut_native::load_dir(Path::new(dir)).expect("mount");
-    let compiled = loaded
-        .pkgs
+    let loaded = common::load(Path::new(dir), &empty()).expect("mount");
+    // json's writer rides the strbuild pkg — its `strbuild_host` rows
+    // are in this closure's declared set, so the bodies install
+    // through the same chain
+    let program = loaded
+        .pkgs()
         .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-        // json's writer rides the strbuild pkg — its `strbuild_host` rows
-        // are in this closure's declared set, so the bodies install
-        // through the same chain
-        .pkg(rut_std::nmap::pkg())
-        .pkg(rut_std::strbuild::pkg())
-        .entrypoint(&loaded.root)
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
+        .build();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
+        // the host BODY bindings are not program data — they ride the
+        // one non-bundle door
+        .host(rut_std::nmap::pkg())
+        .host(rut_std::strbuild::pkg())
+        .entrypoint(loaded.root())
+        .build()
         .compile()
         .expect("compile the walk");
     assert!(

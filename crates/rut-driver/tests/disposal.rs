@@ -13,37 +13,19 @@
 //! - the per-type rows ride the binary: a compiled module decodes with
 //!   its disposal row, and the func id survives encode → decode.
 
+use rut_driver::Mode;
+
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
+            .build()
             .compile(),
     )
 }
 
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
     match c {
         Ok(c) => c.graph,
@@ -61,18 +43,30 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
     let combined = format!("{src}\nuse ink::{{Logger}};\n");
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let ink = rut_native::dir_pkgs(&root.join("rut/ink")).expect("mount ink (+rt)");
-    let compiled = ink
-        .pkgs
+    let world: Vec<rut_driver::Pkg> = ink
+        .pkgs()
         .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-        .mount(
+        .chain(std::iter::once(
+            &rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"),
+        ))
+        .cloned()
+        .collect();
+    let program = world
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .pkg(
             // the root DECLARES its uses structurally (ink + calc, the
             // world this helper mounts; the logger use is appended above)
-            rut_driver::Mounted::source("app_main", &combined)
-                .manifest(rut_driver::Manifest::lib("app_main", &["calc", "ink"])),
+            rut_driver::Pkg::builder("app_main", &combined, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("app_main", &["calc", "ink"]))
+                .build(),
         )
+        .build();
+    let compiled = rut_driver::Session::builder()
+        .bundle(program)
         .entrypoint("app_main")
+        .build()
         .compile()
         .unwrap();
     assert!(
@@ -84,9 +78,12 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
     rut_vm::verify::verify(&prog).expect("verify");
     let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let sink = lines.clone();
-    let mut world = ink.pkgs.clone();
-    world.push(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
-    let ctx = rut_driver::host_pkg_ctx(&world);
+    let ctx = world
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build()
+        .host_pkg_ctx();
     let mut hosts = rut_vm::interp::HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
@@ -193,9 +190,9 @@ struct A { n: i32 = 0; }
 impl A { [disposal] fn release(self, cx: DisposalContext) { } }
 entry fn main() -> i32 { let a = A { n: 9 }; return 0; }
 "#;
-    let out = rut_driver::compile_module(src, rut_ast::parser::Mode::Impl, "app_main");
+    let out = compiled("app_main", src);
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
-    let bytes = out.binary.expect("encoded module");
+    let bytes = rut_core::binary::encode(out.program.as_ref().expect("encoded module"));
     let prog = rut_core::binary::decode(&bytes).expect("decode");
     // exactly one disposal row: the `dispose` func id for A — not a boot
     // type, not a fn-less shell
@@ -235,7 +232,7 @@ impl A { [disposal] fn release(self, cx: DisposalContext) { } }
 entry fn main() -> i32 { let a = A { n: 9 }; return a.n; }
 "#;
     // no use at all: the cx-type miss names the fix
-    let out = rut_driver::compile_module(body, rut_ast::parser::Mode::Impl, "app_main");
+    let out = compiled("app_main", body);
     assert!(
         out.diags
             .iter()
@@ -243,13 +240,13 @@ entry fn main() -> i32 { let a = A { n: 9 }; return a.n; }
         "the cx-type miss names the fix: {:?}",
         out.diags
     );
-    assert!(out.binary.is_none(), "the bare source must not compile");
+    assert!(out.program.is_none(), "the bare source must not compile");
 
     // the removed `impl Disposal for Q` spelling dies at the parser
     // (the `for` branch is deleted from the impl grammar — disposal is
     // the `[disposal]` marker on the type's own inherent impl)
     let gone = "use core::{ DisposalContext };\nclass Q { }\nimpl Disposal for Q { fn dispose(self, cx: DisposalContext) { } }\nentry fn main() -> i32 { return 0; }\n".to_string();
-    let out = rut_driver::compile_module(&gone, rut_ast::parser::Mode::Impl, "app_main");
+    let out = compiled("app_main", &gone);
     assert!(
         out.diags
             .iter()
@@ -259,9 +256,9 @@ entry fn main() -> i32 { let a = A { n: 9 }; return a.n; }
     );
 
     let with = format!("use core::{{ DisposalContext }};\n{body}");
-    let out = rut_driver::compile_module(&with, rut_ast::parser::Mode::Impl, "app_main");
+    let out = compiled("app_main", &with);
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
-    let bytes = out.binary.expect("encoded module");
+    let bytes = rut_core::binary::encode(out.program.as_ref().expect("encoded module"));
     let prog = rut_core::link::flatten(rut_core::binary::decode(&bytes).expect("decode"));
     rut_vm::verify::verify(&prog).expect("verify");
     let limits = rut_vm::interp::Limits {

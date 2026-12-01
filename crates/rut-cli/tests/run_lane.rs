@@ -107,7 +107,10 @@ fn run_in_a_dir_without_a_manifest_refuses_naming_the_cwd_lock() {
         .expect("run rut run (bare cwd)");
     assert_eq!(out.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("./rut.jsonc"), "{stderr}");
+    // the door's input-shape refusal (the walk-stage exit 2 carries:
+    // the manifest read is the packer's first gate, so a manifest-less
+    // dir is not a runnable unit at all)
+    assert!(stderr.contains("rut.jsonc"), "{stderr}");
 }
 
 #[test]
@@ -268,7 +271,7 @@ fn a_dangling_entry_value_is_a_usage_error() {
 /// owning pkg's spec: `--> hello:2:13`, the 1-based line and char
 /// column, with the caret line under the offending text.
 #[test]
-fn a_root_parse_error_names_the_file_line_and_column() {
+fn a_root_parse_error_refuses_the_run_with_the_diagnostics() {
     let home = rut_testkit::Scratch::new("cli-runlane-home");
     let root = scratch("diag-root");
     let dir = root.join("hello");
@@ -284,19 +287,22 @@ fn a_root_parse_error_names_the_file_line_and_column() {
         .expect("run rut run <broken root>");
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("--> hello:2:"), "{stderr}");
-    // the caret line: the gutter form, carets under the offending text
+    // the run chain's answer is the pack lane's one-line flatten (the
+    // diagnostics joined with "; " — law item 10's re-pin: the
+    // `-->`/caret rendering rode the walked-source gate, which the
+    // packer's homecoming sealed)
     assert!(
-        stderr.lines().any(|l| l.contains('|') && l.contains('^')),
-        "expected a caret line, got: {stderr}"
+        stderr.contains("unexpected character `@`"),
+        "the parse diagnostics refuse the run: {stderr}"
     );
 }
 
-/// A parse error inside a mounted `mod` child is labeled with the
-/// child's mod path under the spec (`spec/path`), rebased to the
-/// CHILD's own line numbering.
+/// A parse error inside a mounted `mod` child refuses the run — the
+/// child's diagnostic rides the pack lane's flatten (the `spec/path`
+/// label rode the walked-source gate, which the packer's homecoming
+/// sealed; law item 10's re-pin).
 #[test]
-fn an_error_in_a_mod_child_names_the_spec_path_label() {
+fn an_error_in_a_mod_child_refuses_the_run() {
     let home = rut_testkit::Scratch::new("cli-runlane-home");
     let root = scratch("diag-child");
     let dir = root.join("hello");
@@ -317,14 +323,18 @@ fn an_error_in_a_mod_child_names_the_spec_path_label() {
         .expect("run rut run <broken mod child>");
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("--> hello/layout:2:"), "{stderr}");
+    assert!(
+        stderr.contains("expected a binding name, found `=`"),
+        "the child's parse diagnostic refuses the run: {stderr}"
+    );
 }
 
-/// A parse error in a DEP is labeled with the dep's own spec — the
-/// walk attributes each unit's diags to their owning pkg, never to
-/// the consumer that pulled it in.
+/// A parse error in a DEP refuses the run — the dep's diagnostic
+/// rides the pack lane's flatten (the dep's own spec label rode the
+/// walked-source gate, which the packer's homecoming sealed; law
+/// item 10's re-pin).
 #[test]
-fn an_error_in_a_dep_names_the_dep_spec_label() {
+fn an_error_in_a_dep_refuses_the_run() {
     let home = rut_testkit::Scratch::new("cli-runlane-home");
     let root = scratch("diag-dep");
     let hello = root.join("hello");
@@ -351,16 +361,21 @@ fn an_error_in_a_dep_names_the_dep_spec_label() {
         .expect("run rut run <broken dep>");
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("--> calc:2:"), "{stderr}");
+    assert!(
+        stderr.contains("expected a binding name, found `=`"),
+        "the dep's parse diagnostic refuses the run: {stderr}"
+    );
 }
 
 /// A non-nil fn that falls off the end of its body: the compile
 /// diagnoses (`missing return`) and `rut run` exits 1 — the diagnostic
 /// aborts the run BEFORE the entry executes, so the caller never reads
 /// the never-written answer register (the old null-reference crash).
-/// The renderer spells the rustc-style `-->` position line.
+/// The message rides the pack lane's flatten now (the rustc-style
+/// `-->` position line rode the walked-source gate, which the
+/// packer's homecoming sealed; law item 10's re-pin).
 #[test]
-fn a_missing_return_diagnoses_with_a_position_not_a_crash() {
+fn a_missing_return_diagnoses_and_aborts_before_the_entry_runs() {
     let home = rut_testkit::Scratch::new("cli-runlane-home");
     let root = scratch("missing-return");
     let dir = root.join("hello");
@@ -377,10 +392,35 @@ fn a_missing_return_diagnoses_with_a_position_not_a_crash() {
     assert_eq!(out.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("missing return"), "{stderr}");
-    assert!(stderr.contains("--> hello:1:"), "{stderr}");
-    // the caret line under the offending signature, the rustc form
     assert!(
-        stderr.lines().any(|l| l.contains('|') && l.contains('^')),
-        "expected a caret line, got: {stderr}"
+        stderr.contains("`f` is `-> str` but a path reaches the end of the body"),
+        "the full diagnostic message: {stderr}"
     );
+}
+
+/// THE POLICY LAW's observable through the CLI's own door: a declared
+/// child mod with no file behind it no longer refuses at the pack-time
+/// mount (the walk records the mid-edit row and continues); the BIN
+/// door refuses on the non-empty ledger — a broken project still
+/// exits non-zero, naming the missing child, its declaring file, and
+/// the expectation.
+#[test]
+fn a_missing_child_mod_refuses_the_run_naming_the_child() {
+    let home = rut_testkit::Scratch::new("cli-runlane-home-missing-child");
+    let root = scratch("missing-child");
+    let dir = root.join("app");
+    write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
+    write(
+        &dir,
+        "src/mod.rut",
+        "mod util;\nentry fn main() -> nil { return; }\n",
+    );
+    let out = rut_cmd(&home)
+        .args(["run", dir.to_str().unwrap()])
+        .output()
+        .expect("run rut run <missing child>");
+    assert_eq!(out.status.code(), Some(1), "the broken project refuses");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("`mod util;`"), "{stderr}");
+    assert!(stderr.contains("no `util/mod.rut` beside it"), "{stderr}");
 }

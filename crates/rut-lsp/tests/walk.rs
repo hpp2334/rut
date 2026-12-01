@@ -8,11 +8,16 @@
 //! hit mounts without ONE write, a miss hints once per reason and
 //! never fetches; monotone idempotency under re-resolve).
 //!
-//! The store rides a tempdir `$RUT_HOME` (the address rut-driver
-//! derives — `store_dir`/`deps_dir`, never re-derived here), the
-//! project rides a sibling tempdir, and the env's paths are rooted
-//! strings the recording `Io` resolves (lexical `..` collapsing — the
-//! host-normalizes law `env` spells).
+//! The crate never reads env: its store paths arrive with the
+//! host-anchored `.rut/deps/…` spelling, and THIS env anchors that
+//! spelling onto the real home it is constructed with
+//! (`FsIo::new(home)` — the extension's `resolveHostPath` mirror).
+//! The store rides a tempdir passed as that home, the project rides a
+//! sibling tempdir, and the env's paths are rooted strings the
+//! recording `Io` resolves (lexical `..` collapsing — the
+//! host-normalizes law `env` spells). The recordings keep the RAW
+//! crate-spelled paths — the store-tree def answers carry `.rut/…`,
+//! exactly as the wasm hosts see them.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -30,24 +35,74 @@ const OTHER_PIN: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9
 
 // ---- the recording, fs-backed host env ----
 
+/// inside a store dep dir: the verification surface, then the
+/// extracted tree
+const META_NAME: &str = "meta.json";
+const UNPACK_DIR: &str = "unpack";
+
+/// the store dir one pinned dep lands at (`<name>@<pin16>` under
+/// `.rut/deps` — the walk's host-anchored derivation, the same
+/// address `rut install` publishes to). Local twin: the derivation is
+/// `FileDepot`'s private law now; the fixtures lay it where install
+/// would.
+fn store_dir(name: &str, pin: &str) -> String {
+    let pin = pin.to_ascii_lowercase();
+    format!("{name}@{}", &pin[..pin.len().min(16)])
+}
+
+/// the meta.json's byte-stable render, hand-pinned (the wire is
+/// `FileDepot`'s private format; the fixtures lay a vouching meta the
+/// walk's `EntryMeta::parse` answers)
+fn meta_json(name: &str, url: &str, sha256: &str, format: &str) -> String {
+    let field = |v: &str| serde_json::to_string(v).unwrap_or_default();
+    format!(
+        "{{\n  \"name\": {},\n  \"url\": {},\n  \"sha256\": {},\n  \"format\": {},\n  \
+         \"format_version\": 1\n}}\n",
+        field(name),
+        field(url),
+        field(sha256),
+        field(format),
+    )
+}
+
 /// the host env the native tests inject: rooted-string paths (lexically
 /// normalized — `..` collapses the way a host would), every call
 /// recorded. The [`Io`] trait has NO write lane, so the read-only law
 /// is structural; the recordings prove what the walk touched, and the
-/// store-tree snapshots prove nothing moved.
-#[derive(Default)]
+/// store-tree snapshots prove nothing moved. The crate's store paths
+/// arrive with the RELATIVE `.rut/…` spelling (it never reads env) —
+/// [`FsIo::resolve`] anchors that spelling onto this env's home (the
+/// extension's `resolveHostPath` mirror).
 struct FsIo {
+    home: PathBuf,
     reads: RefCell<Vec<String>>,
     is_dirs: RefCell<Vec<String>>,
     notes: RefCell<Vec<String>>,
 }
 
 impl FsIo {
-    /// a rooted string → the fs path (lexical `..`/`.` collapsing — the
-    /// host normalizes any spelling a caller hands it)
+    /// the env over `home` — the store the anchored `.rut/…` probes
+    /// resolve onto
+    fn new(home: PathBuf) -> FsIo {
+        FsIo {
+            home,
+            reads: RefCell::new(Vec::new()),
+            is_dirs: RefCell::new(Vec::new()),
+            notes: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// a rooted string → the fs path: a `.rut/`-prefixed input anchors
+    /// onto this env's home FIRST, then `..`/`.` collapse lexically
+    /// (the host normalizes any spelling a caller hands it)
     fn resolve(&self, path: &str) -> PathBuf {
+        let anchored = if let Some(rest) = path.strip_prefix(".rut/") {
+            format!("{}/{rest}", self.home.display())
+        } else {
+            path.to_string()
+        };
         let mut out: Vec<&str> = Vec::new();
-        for seg in path.split('/') {
+        for seg in anchored.split('/') {
             match seg {
                 "" | "." => {}
                 ".." => {
@@ -115,24 +170,25 @@ fn lock_text(rows: Vec<(&str, &str, &str)>) -> String {
 }
 
 /// the store dir one pinned url dep lives at (`<name>@<pin16>` under
-/// `$RUT_HOME/deps` — rut-driver's derivation, the same address
-/// `rut install` publishes to), laid with a vouching meta.json and an
-/// empty `unpack/` the caller fills
+/// the store home's `deps/` — the same address `rut install`
+/// publishes to), laid with a vouching meta.json and an
+/// empty `unpack/` the caller fills. The FIXTURE path is the real
+/// home spelling; the walk probes the anchored `.rut/…` spelling and
+/// this env's anchor maps the probe onto it.
 fn store_dep(home: &Path, name: &str, pin: &str, url: &str) -> PathBuf {
-    let dir = home.join("deps").join(rut_driver::store_dir(name, pin));
-    std::fs::create_dir_all(dir.join(rut_driver::UNPACK_DIR)).expect("the dep dir creates");
+    let dir = home.join("deps").join(store_dir(name, pin));
+    std::fs::create_dir_all(dir.join(UNPACK_DIR)).expect("the dep dir creates");
     std::fs::write(
-        dir.join(rut_driver::META_NAME),
-        rut_driver::store_meta_json(&rut_driver::StoreMeta {
-            name: name.into(),
-            url: url.into(),
-            sha256: pin.into(),
-            format: rut_driver::store_format(url).into(),
-            format_version: rut_driver::STORE_META_FORMAT_VERSION,
-        }),
+        dir.join(META_NAME),
+        meta_json(name, url, pin, format_of(url)),
     )
     .expect("the meta writes");
     dir
+}
+
+/// the artifact kind the url declares — the meta's `format` value
+fn format_of(url: &str) -> &str {
+    url.rsplit('.').next().unwrap_or(url)
 }
 
 /// a plain lib manifest's jsonc — name + optional deps rows
@@ -158,14 +214,12 @@ fn project(root: &Path, name: &str, lock: Option<&str>, deps: &str, body: &str) 
     put(root, "src/mod.rut", body);
 }
 
-/// boot a fresh core with the recording env installed, and point
-/// `$RUT_HOME` at `home` (the store the walk's url rows derive into)
+/// boot a fresh core with the recording env installed over `home`
+/// (the store the walk's anchored `.rut/…` probes resolve onto — no
+/// env is read: the anchor IS the home)
 fn boot(home: &Path) -> (Lsp, LocalPool, Rc<FsIo>) {
-    // Env mutation is safe under nextest's one-process-per-test model
-    // (the suite's runner): this test owns its process's environment.
-    std::env::set_var("RUT_HOME", home);
     let (lsp, mut pool) = Lsp::spawn_native();
-    let io = Rc::new(FsIo::default());
+    let io = Rc::new(FsIo::new(home.to_path_buf()));
     pool.run_until(lsp.set_env_io(io.clone()));
     (lsp, pool, io)
 }
@@ -333,12 +387,12 @@ fn a_missing_lock_clears_the_prior_roots_ledger() {
     let kit_dir = store_dep(&home, "kit", KIT_PIN, KIT_URL);
     put(
         &kit_dir,
-        &format!("{}/rut.jsonc", rut_driver::UNPACK_DIR),
+        &format!("{}/rut.jsonc", UNPACK_DIR),
         &manifest("kit", ""),
     );
     put(
         &kit_dir,
-        &format!("{}/src/mod.rut", rut_driver::UNPACK_DIR),
+        &format!("{}/src/mod.rut", UNPACK_DIR),
         "pub fn kit_tag() -> i32 {\n    return 1;\n}\n",
     );
     // root 2: the SAME url dep, but NO rut.lock beside its manifest
@@ -380,7 +434,7 @@ fn kit_store(home: &Path) -> PathBuf {
     let dir = store_dep(home, "kit", KIT_PIN, KIT_URL);
     put(
         &dir,
-        &format!("{}/rut.jsonc", rut_driver::UNPACK_DIR),
+        &format!("{}/rut.jsonc", UNPACK_DIR),
         &manifest(
             "kit",
             "{\"kitcore\": {\"path\": \"deps/kitcore@feed0123456789abc\"}}",
@@ -388,18 +442,16 @@ fn kit_store(home: &Path) -> PathBuf {
     );
     put(
         &dir,
-        &format!("{}/src/mod.rut", rut_driver::UNPACK_DIR),
+        &format!("{}/src/mod.rut", UNPACK_DIR),
         "pub mod extra;\npub class KitBox {\n    n: i32;\n}\n",
     );
     put(
         &dir,
-        &format!("{}/src/extra/mod.rut", rut_driver::UNPACK_DIR),
+        &format!("{}/src/extra/mod.rut", UNPACK_DIR),
         "pub fn kit_extra() -> i32 {\n    return 7;\n}\n",
     );
     // the embedded group: a whole package under deps/<identity>/
-    let core_dir = dir
-        .join(rut_driver::UNPACK_DIR)
-        .join("deps/kitcore@feed0123456789abc");
+    let core_dir = dir.join(UNPACK_DIR).join("deps/kitcore@feed0123456789abc");
     put(&core_dir, "rut.jsonc", &manifest("kitcore", ""));
     put(
         &core_dir,
@@ -434,29 +486,26 @@ fn a_store_hit_mounts_through_the_dir_lanes_without_one_write() {
     // root (stamped at mod path ""), the mod child (its own path), and
     // the EMBEDDED group mounted through the pkg's own path row
     let doc = "use kit::{ KitBox };\nuse kit::extra::{ kit_extra };\nuse kitcore::{ core_tag };\nfn main() -> nil {\n}\n";
-    let kit = walk_path(
-        &home,
-        &format!(
-            "deps/{}/{}",
-            rut_driver::store_dir("kit", KIT_PIN),
-            rut_driver::UNPACK_DIR
-        ),
-    );
+    // the walk's origins carry the ANCHORED spelling (the crate never
+    // reads env) — the def answers name `.rut/deps/…`, exactly as the
+    // wasm hosts see them; the env's anchor mapped the reads onto the
+    // real fixture tree above
+    // `origin_uri` prefixes `file://` for ABSOLUTE origins only — a
+    // relative origin rides BARE, exactly the wasm's answer shape
+    let kit = format!(".rut/deps/{}/{}", store_dir("kit", KIT_PIN), UNPACK_DIR);
     assert_eq!(
         def_uris(&lsp, &mut pool, doc, "KitBox"),
-        vec![file_uri(format!("{kit}/src/mod.rut"))],
+        vec![format!("{kit}/src/mod.rut")],
         "the pkg root lands in the store"
     );
     assert_eq!(
         def_uris(&lsp, &mut pool, doc, "kit_extra"),
-        vec![file_uri(format!("{kit}/src/extra/mod.rut"))],
+        vec![format!("{kit}/src/extra/mod.rut")],
         "the mod child lands at its own path (the dir-form spelling)"
     );
     assert_eq!(
         def_uris(&lsp, &mut pool, doc, "core_tag"),
-        vec![file_uri(format!(
-            "{kit}/deps/kitcore@feed0123456789abc/src/mod.rut"
-        ))],
+        vec![format!("{kit}/deps/kitcore@feed0123456789abc/src/mod.rut")],
         "the embedded group mounts through the pkg's own path row"
     );
 
@@ -567,19 +616,13 @@ fn a_meta_mismatch_refuses_with_one_hint_and_never_mounts() {
     // corrupt by definition, refused at the door
     let dir = store_dep(&home, "kit", KIT_PIN, KIT_URL);
     std::fs::write(
-        dir.join(rut_driver::META_NAME),
-        rut_driver::store_meta_json(&rut_driver::StoreMeta {
-            name: "kit".into(),
-            url: KIT_URL.into(),
-            sha256: OTHER_PIN.into(),
-            format: rut_driver::store_format(KIT_URL).into(),
-            format_version: rut_driver::STORE_META_FORMAT_VERSION,
-        }),
+        dir.join(META_NAME),
+        meta_json("kit", KIT_URL, OTHER_PIN, format_of(KIT_URL)),
     )
     .expect("the meta overwrites");
     put(
         &dir,
-        &format!("{}/src/mod.rut", rut_driver::UNPACK_DIR),
+        &format!("{}/src/mod.rut", UNPACK_DIR),
         "pub fn kit_tag() -> i32 {\n    return 1;\n}\n",
     );
     let (lsp, mut pool, io) = boot(&home);
@@ -605,7 +648,7 @@ fn a_meta_mismatch_refuses_with_one_hint_and_never_mounts() {
     // a MALFORMED meta is the same REFUSAL — and the same REASON (the
     // entry at the address does not verify), so the once-gate keeps
     // the hint at one across the re-resolve
-    std::fs::write(dir.join(rut_driver::META_NAME), "{ not json").expect("the meta corrupts");
+    std::fs::write(dir.join(META_NAME), "{ not json").expect("the meta corrupts");
     let out = resolve(&lsp, &mut pool, &[proj.to_str().unwrap()]);
     assert_eq!(out["missing"].as_array().unwrap().len(), 1, "{out}");
     assert_eq!(io.notes.borrow().len(), 1, "{:?}", io.notes.borrow());
@@ -955,10 +998,10 @@ fn a_dep_child_with_parse_errors_mounts_childless() {
     let dir = store_dep(&home, "kit", KIT_PIN, KIT_URL);
     put(
         &dir,
-        &format!("{}/rut.jsonc", rut_driver::UNPACK_DIR),
+        &format!("{}/rut.jsonc", UNPACK_DIR),
         &manifest("kit", ""),
     );
-    let unpack = format!("{}/{}", rut_driver::UNPACK_DIR, "src");
+    let unpack = format!("{}/{}", UNPACK_DIR, "src");
     put(
         &dir,
         &format!("{unpack}/mod.rut"),
@@ -988,23 +1031,22 @@ fn a_dep_child_with_parse_errors_mounts_childless() {
     // the set of origins the walk indexed: the pkg root and the broken
     // child are in, NOTHING under the child is — the grandchild's
     // origin never mounts
-    let kit = walk_path(
-        &home,
-        &format!(
-            "deps/{}/{}",
-            rut_driver::store_dir("kit", KIT_PIN),
-            rut_driver::UNPACK_DIR
-        ),
-    );
+    // the walk's origins carry the ANCHORED spelling (the crate never
+    // reads env) — the def answers name `.rut/deps/…`, exactly as the
+    // wasm hosts see them; the env's anchor mapped the reads onto the
+    // real fixture tree above
+    // `origin_uri` prefixes `file://` for ABSOLUTE origins only — a
+    // relative origin rides BARE, exactly the wasm's answer shape
+    let kit = format!(".rut/deps/{}/{}", store_dir("kit", KIT_PIN), UNPACK_DIR);
     let doc = "use kit::{ kit_tag };\nuse kit::broken::{ broken_tag };\nuse kit::broken::deep::{ deep_tag };\nfn main() -> nil {\n}\n";
     assert_eq!(
         def_uris(&lsp, &mut pool, doc, "kit_tag"),
-        vec![file_uri(format!("{kit}/src/mod.rut"))],
+        vec![format!("{kit}/src/mod.rut")],
         "the pkg root mounts"
     );
     assert_eq!(
         def_uris(&lsp, &mut pool, doc, "broken_tag"),
-        vec![file_uri(format!("{kit}/src/broken/mod.rut"))],
+        vec![format!("{kit}/src/broken/mod.rut")],
         "the broken child itself IS indexed"
     );
     assert!(
@@ -1327,7 +1369,7 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
     for (n, zip) in NINE_STD {
         let dir = store_dep(&home, n, &nine_pin(n), &url(n));
         for (rel, bytes) in rut_driver::bundle::read_srczip(zip).expect("the std zip unpacks") {
-            let p = dir.join(rut_driver::UNPACK_DIR).join(&rel);
+            let p = dir.join(UNPACK_DIR).join(&rel);
             std::fs::create_dir_all(p.parent().expect("a parent")).expect("the parent creates");
             std::fs::write(p, bytes).expect("the file writes");
         }
@@ -1378,7 +1420,7 @@ fn a_std_zip_store_dep_mounts_the_pouch_surface() {
     );
     let dir = store_dep(&home, "pouch", POUCH_PIN, POUCH_URL);
     for (rel, bytes) in rut_driver::bundle::read_srczip(POUCH_ZIP).expect("the pouch zip unpacks") {
-        let p = dir.join(rut_driver::UNPACK_DIR).join(&rel);
+        let p = dir.join(UNPACK_DIR).join(&rel);
         std::fs::create_dir_all(p.parent().expect("a parent")).expect("the parent creates");
         std::fs::write(p, bytes).expect("the file writes");
     }
@@ -1400,14 +1442,7 @@ fn a_std_zip_store_dep_mounts_the_pouch_surface() {
     // F12 lands in the REAL unpack tree
     let targets = def_uris(&lsp, &mut pool, doc, "Vec");
     assert!(!targets.is_empty(), "Vec resolves");
-    let prefix = file_uri(walk_path(
-        &home,
-        &format!(
-            "deps/{}/{}",
-            rut_driver::store_dir("pouch", POUCH_PIN),
-            rut_driver::UNPACK_DIR
-        ),
-    ));
+    let prefix = format!(".rut/deps/{}/{}", store_dir("pouch", POUCH_PIN), UNPACK_DIR);
     assert!(
         targets.iter().all(|u| u.starts_with(&prefix)),
         "definitions land under the store's unpack tree: {targets:?}"
@@ -1443,7 +1478,7 @@ fn a_std_zip_store_dep_mounts_the_host_mod_tree() {
     let dir = store_dep(&home, "myhost", MYHOST_PIN, MYHOST_URL);
     for (rel, bytes) in rut_driver::bundle::read_srczip(MYHOST_ZIP).expect("the myhost zip unpacks")
     {
-        let p = dir.join(rut_driver::UNPACK_DIR).join(&rel);
+        let p = dir.join(UNPACK_DIR).join(&rel);
         std::fs::create_dir_all(p.parent().expect("a parent")).expect("the parent creates");
         std::fs::write(p, bytes).expect("the file writes");
     }
@@ -1494,10 +1529,11 @@ fn a_std_zip_store_dep_mounts_the_host_mod_tree() {
     // F12 lands in the REAL child file of the mounted decl tree
     let netdoc = "use myhost::net::{ connect };\nfn main() -> nil {\n}\n";
     let targets = def_uris_at(&lsp, &mut pool, &entry_uri, netdoc, "connect");
-    let want = file_uri(walk_path(
-        &dir,
-        &format!("{}/src/net/{}", rut_driver::UNPACK_DIR, "mod.d.rut"),
-    ));
+    let want = format!(
+        ".rut/deps/{}/{}/src/net/mod.d.rut",
+        store_dir("myhost", MYHOST_PIN),
+        UNPACK_DIR
+    );
     assert_eq!(targets, vec![want], "the net child lands at its own file");
 }
 

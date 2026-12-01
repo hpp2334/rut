@@ -19,7 +19,7 @@
 use std::rc::Rc;
 
 fn compile_graph(modules: &[(&str, &str)]) -> rut_core::binary::Program {
-    let mut chain = rut_driver::RutRun::new();
+    let mut program = rut_driver::Bundle::builder();
     // the hand world declares loosely: every pkg names every other
     // (the law bounds uses by declarations, never declarations by
     // uses — this suite's subject is scope collisions, not nameability)
@@ -29,13 +29,19 @@ fn compile_graph(modules: &[(&str, &str)]) -> rut_core::binary::Program {
             .map(|(s, _)| *s)
             .filter(|s| *s != *spec)
             .collect();
-        chain = chain.mount(
-            rut_driver::Mounted::source(spec, *src)
-                .manifest(rut_driver::Manifest::lib(spec, &heads)),
+        program = program.pkg(
+            rut_driver::Pkg::builder(spec, src, rut_driver::Mode::Impl)
+                .manifest(rut_driver::Manifest::lib(spec, &heads))
+                .build(),
         );
     }
     let (root, _) = modules.last().expect("root");
-    let g = chain.entrypoint(root).compile().expect("compile the graph");
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(root)
+        .build()
+        .compile()
+        .expect("compile the graph");
     assert!(
         g.graph.diags.is_empty(),
         "{}",

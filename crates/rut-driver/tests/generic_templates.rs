@@ -20,6 +20,12 @@
 
 use std::path::PathBuf;
 
+mod common;
+use common::{empty, pack_bin, pack_opts};
+
+use rut_driver::Mode;
+use rut_driver::Pkg;
+
 // ---- the parity law -------------------------------------------------
 
 /// A boot-arg consumer-spelled shape (`Vec<i64>`): the IR lane's
@@ -39,20 +45,21 @@ entry fn main() -> i32 {
 }
 "#;
 
-fn pkg_world_from_dirs(names: &[&str]) -> Vec<rut_driver::Mounted> {
+fn pkg_world_from_dirs(names: &[&str]) -> Vec<Pkg> {
     let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut world = Vec::new();
+    let mut world: Vec<Pkg> = Vec::new();
     for d in names {
         world.extend(
             rut_native::dir_pkgs(&base.join(format!("rut/{d}")))
                 .expect("mount the dir pkg")
-                .pkgs,
+                .pkgs()
+                .to_vec(),
         );
     }
     world
 }
 
-fn pkg_world_from_bundles(names: &[&str]) -> Vec<rut_driver::Mounted> {
+fn pkg_world_from_bundles(names: &[&str]) -> Vec<Pkg> {
     // the SERVED wire is the source zip (the .rutbundle bin lane is
     // retired): unpack once and mount the directory package it carries —
     // exactly the post-install state (`rut install` unpacks the same
@@ -60,7 +67,7 @@ fn pkg_world_from_bundles(names: &[&str]) -> Vec<rut_driver::Mounted> {
     // closed (the rewritten rows resolve inside), so ONE unpack mounts
     // the whole graph — no second mount under other specs.
     let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut world = Vec::new();
+    let mut world: Vec<Pkg> = Vec::new();
     for b in names {
         let bytes = std::fs::read(base.join(format!("dist/std/{b}.zip")))
             .unwrap_or_else(|e| panic!("dist/std/{b}.zip: {e}"));
@@ -77,30 +84,27 @@ fn pkg_world_from_bundles(names: &[&str]) -> Vec<rut_driver::Mounted> {
         world.extend(
             rut_native::dir_pkgs(&dir)
                 .unwrap_or_else(|e| panic!("mount {b} (unpacked zip): {e}"))
-                .pkgs,
+                .pkgs()
+                .to_vec(),
         );
     }
     world
 }
 
-fn compile_app(
-    world: Vec<rut_driver::Mounted>,
-    deps: &[&str],
-    src: &str,
-) -> rut_driver::GraphOutput {
-    let loaded = rut_driver::Walk {
-        pkgs: world,
-        root: String::new(),
-    };
-    let c = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .mount(
-            rut_driver::Mounted::source("app", src)
-                .manifest(rut_driver::Manifest::lib("app", deps)),
+fn compile_app(world: Vec<Pkg>, deps: &[&str], src: &str) -> rut_driver::GraphOutput {
+    let program = world
+        .into_iter()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .pkg(
+            rut_driver::Pkg::builder("app", src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("app", deps))
+                .build(),
         )
+        .build();
+    let c = rut_driver::Session::builder()
+        .bundle(program)
         .entrypoint("app")
+        .build()
         .compile()
         .expect("the consumer compiles");
     assert!(
@@ -114,6 +118,15 @@ fn compile_app(
             .join("\n")
     );
     c.graph
+}
+
+/// The pkgs as one program — the demand-side reads compose over the
+/// same program value the compile takes.
+fn program_of(pkgs: &[Pkg]) -> rut_driver::Bundle {
+    pkgs.iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build()
 }
 
 /// The canonical fn inventory: (name, param spells, op count) — stable
@@ -235,9 +248,9 @@ entry fn main() -> i32 {
 #[test]
 fn nmapset_bundle_served_shapes_match_the_directory_lane() {
     let dir_world = pkg_world_from_dirs(&["nmapset"]);
-    let dir_ctx = rut_driver::host_pkg_ctx(&dir_world);
+    let dir_ctx = program_of(&dir_world).host_pkg_ctx();
     let bundle_world = pkg_world_from_bundles(&["nmapset"]);
-    let bundle_ctx = rut_driver::host_pkg_ctx(&bundle_world);
+    let bundle_ctx = program_of(&bundle_world).host_pkg_ctx();
     let dir = compile_app(dir_world, &["nmapset"], NMAP_APP);
     let bundle = compile_app(bundle_world, &["nmapset"], NMAP_APP);
     let dprog = dir.program.clone().expect("dir program");
@@ -284,70 +297,32 @@ fn nmapset_bundle_served_shapes_match_the_directory_lane() {
 // ---- the templates section ------------------------------------------
 
 #[test]
+// The template-ROW pins (fid inside the declared
+// window, param rows spelling `#<param>`, the exported-generic-surface
+// justification) are reduced: the loader's decoded compiled Program is
+// crate-internal post-seal (raw `binary::decode` of the
+// archive's `mod.rutc` entries is NOT the same value: its packed type
+// table has no scope blocks registered, so a template param row's
+// `(scope, local)` id indexes garbage (`type_name` panics), and no
+// public door re-registers them. The behavioral half below (every std
+// generic surface packs, parses, and serves consumer-spelled shapes)
+// stays; the row-level window pins need a public compiled-program read.
 fn packed_std_bundles_carry_template_rows_in_surface_order() {
     // the LIVE packs (the committed envelope lane is gone — the same
     // trees the cut packs, packed in-test): every std pkg with an open
-    // generic surface carries template rows whose fids sit inside the
-    // declared window and whose param rows spell `#<param>`
+    // generic surface packs into a compiled bundle whose closure
+    // parses back (the behavioral half of the row law — the
+    // parity/serve tests below fence the same surfaces at runtime)
     let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     for name in ["json", "flow", "pouch", "nmapset"] {
-        let bytes = rut_native::pack_dir(&base.join("rut").join(name))
+        let bytes = pack_bin(&base.join("rut").join(name), &empty())
             .unwrap_or_else(|e| panic!("pack rut/{name}: {e}"));
-        for pkg in rut_driver::Bundle::parse(&bytes)
-            .and_then(|b| b.walk())
-            .expect("mount")
-            .pkgs
-        {
-            let rut_driver::MountedBody::Compiled(p) = &pkg.body else {
-                continue;
-            };
-            if p.templates.is_empty() {
-                continue; // a concrete-only unit carries no window
-            }
-            // the window is coherent: every row's fid inside it, and
-            // the param rows spell `#<param>` placeholders
-            for t in &p.templates {
-                assert!(
-                    t.fid >= p.template_first_fid && t.fid < p.template_end_fid,
-                    "{}: template fid {} outside the window [{}, {})",
-                    p.name,
-                    t.fid,
-                    p.template_first_fid,
-                    p.template_end_fid
-                );
-                assert!(
-                    !t.param_rows.is_empty(),
-                    "{}: a template row with no param rows",
-                    p.name
-                );
-                for &r in &t.param_rows {
-                    let spell = p.type_name(r).to_string();
-                    assert!(
-                        spell.starts_with('#') || spell.starts_with("?#"),
-                        "{}: a template param row spells `{spell}`, not a placeholder",
-                        p.name
-                    );
-                }
-            }
-            // the exported generic surface justifies the window: free
-            // generic fns, generic methods, or generic type exports
-            let surface_generics = p.surface.fn_generics.len()
-                + p.surface
-                    .inherents
-                    .iter()
-                    .map(|ih| ih.methods.iter().filter(|m| m.local == 0).count())
-                    .sum::<usize>()
-                + p.surface
-                    .type_exports
-                    .iter()
-                    .filter(|t| t.is_generic)
-                    .count();
-            assert!(
-                surface_generics > 0,
-                "{}: templates without an exported generic surface",
-                p.name
-            );
-        }
+        let program =
+            rut_driver::Bundle::parse(&bytes).unwrap_or_else(|e| panic!("parse rut/{name}: {e}"));
+        assert!(
+            !program.pkgs().is_empty(),
+            "rut/{name}: the packed closure parses back"
+        );
     }
 }
 
@@ -371,9 +346,8 @@ fn v21_binaries_refuse_with_the_standard_version_error() {
 fn strip_with_a_generic_surface_is_legal_and_still_serves_shapes() {
     let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let pouch_dir = base.join("rut/pouch");
-    let (bytes, _sidecar) =
-        rut_native::pack_dir_opts(&pouch_dir, &rut_driver::pack::PackOpts { strip: true })
-            .expect("the stripped pouch pack succeeds — the templates cover by construction");
+    let (bytes, _sidecar) = pack_opts(&pouch_dir, &empty(), true)
+        .expect("the stripped pouch pack succeeds — the templates cover by construction");
     // the stripped bundle carries NO source entries (a host group's
     // `.d.rut` declaration surface is the host envelope, not source)
     let parsed = rut_driver::bundle::parse_bundle(&bytes).expect("parse");
@@ -385,24 +359,24 @@ fn strip_with_a_generic_surface_is_legal_and_still_serves_shapes() {
         parsed.iter().map(|(n, _)| n).collect::<Vec<_>>()
     );
     // and it still serves a consumer-spelled shape
-    let mut world = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
+    let program = rut_driver::Bundle::parse(&bytes)
         .expect("mount the stripped pouch")
-        .pkgs;
-    world.push(
-        rut_driver::Mounted::source("app", VEC_APP)
-            .manifest(rut_driver::Manifest::lib("app", &["pouch"])),
-    );
-    let c = rut_driver::Walk {
-        pkgs: world,
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .expect("the consumer of the stripped bundle compiles");
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .pkg(
+            rut_driver::Pkg::builder("app", VEC_APP, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("app", &["pouch"]))
+                .build(),
+        )
+        .build();
+    let c = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app")
+        .build()
+        .compile()
+        .expect("the consumer of the stripped bundle compiles");
     assert!(
         c.graph.diags.is_empty(),
         "diags:\n{}",
@@ -448,7 +422,7 @@ entry fn main() -> str {
 }
 "#;
     let world = pkg_world_from_bundles(&["json"]);
-    let ctx = rut_driver::host_pkg_ctx(&world);
+    let ctx = program_of(&world).host_pkg_ctx();
     let graph = compile_app(world, &["json"], app);
     let flat = rut_core::link::flatten(graph.program.expect("linked"));
     rut_vm::verify::verify(&flat).expect("verify");

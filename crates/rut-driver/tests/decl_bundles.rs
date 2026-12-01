@@ -9,61 +9,24 @@
 //! `decl_bundles_cli.rs`.
 
 use std::collections::BTreeMap;
-use std::future::Future;
 use std::path::{Path, PathBuf};
 
 mod common;
-use common::{block_on, write_lock};
+use common::{empty, load, pack_bin, pack_opts, pkg_named, write_lock};
 
-use rut_driver::{MountedBody, PackOpts};
-use rut_native::{load_dir_with, pack_dir, pack_dir_opts, DepRemote, RemoteError};
+use rut_core::types::{TY_NIL, TY_OPAQUE, TY_STR};
+
+/// The demand-side context of one loaded pkg — the read the host-row
+/// pins go through (`rows_of(scope)` / `is_mounted(scope)`).
+fn host_ctx(pkg: &rut_driver::Pkg) -> rut_vm::interp::HostPkgContext {
+    rut_driver::Bundle::builder()
+        .pkg(pkg.clone())
+        .build()
+        .host_pkg_ctx()
+}
 
 // ------------------------------------------------------------------
 // the fixture world: a host pkg + a consumer, in scratch dirs
-
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
-    match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
-    }
-}
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("decl-bundles-{tag}"))
@@ -125,8 +88,9 @@ fn entry_names(bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
-// the shared harness's Table serves the url rows here; `Counting`
-// (below) stays LOCAL — it counts.
+// the shared harness's closed world serves the url rows here (the
+// primed depot; a fetch-counting remote would count nothing — the
+// bytes seam is gone, the depot vouches)
 
 // ------------------------------------------------------------------
 // the tests
@@ -141,7 +105,7 @@ fn host_root_packs_and_loads_back() {
     );
 
     // pack: two entries, the surface riding as source
-    let bytes = pack_dir(&dir).expect("pack the host pkg");
+    let bytes = pack_bin(&dir, &empty()).expect("pack the host pkg");
     let names = entry_names(&bytes);
     assert_eq!(
         names,
@@ -152,9 +116,11 @@ fn host_root_packs_and_loads_back() {
     // the pack door stamps (the directory grammar carries neither key;
     // the staged rows land right after the opening brace, everything
     // else byte-for-byte)
-    let toml = rut_driver::bundle::Bundle::parse(&bytes)
+    let toml = rut_driver::bundle::parse_bundle(&bytes)
         .unwrap()
-        .read("rut.jsonc")
+        .into_iter()
+        .find(|(n, _)| n == "rut.jsonc")
+        .map(|(_, b)| String::from_utf8_lossy(&b).into_owned())
         .unwrap();
     let dir_manifest = std::fs::read_to_string(dir.join("rut.jsonc")).unwrap();
     let staged = format!(
@@ -167,17 +133,16 @@ fn host_root_packs_and_loads_back() {
     assert_eq!(m.format_version, Some(13), "a decl root declares 13");
 
     // load: the root mounts as the pkg's host rows
-    let session = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .expect("load");
-    assert_eq!(session.root, "logger_host");
-    match &session.pkg("logger_host").unwrap().body {
-        MountedBody::Host { host_funcs, .. } => {
-            let names: Vec<&str> = host_funcs.iter().map(|r| r.name.as_str()).collect();
-            assert_eq!(names, vec!["make_logger", "log"], "{names:?}");
-        }
-        other => panic!("the decl root mounts as host rows: {other:?}"),
-    }
+    let session = rut_driver::Bundle::parse(&bytes).expect("load");
+    assert_eq!(session.root(), "logger_host");
+    let rows = host_ctx(pkg_named(&session, "logger_host"))
+        .rows_of("logger_host")
+        .expect("the decl root mounts as host rows")
+        .clone();
+    let mut want = BTreeMap::new();
+    want.insert("make_logger".to_string(), (vec![TY_STR], TY_OPAQUE));
+    want.insert("log".to_string(), (vec![TY_STR], TY_NIL));
+    assert_eq!(rows, want, "the decl root mounts as host rows: {rows:?}");
 }
 
 #[test]
@@ -191,7 +156,7 @@ fn consumer_compiles_against_a_decl_bundle_url_dep() {
         "logger_host.d.rut",
         "pub host fn log(line: str);\n",
     );
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
     let url = "https://cdn.test/std-v2/dist/std/logger_host.rutbundle";
 
     let app_base = scratch("urllane-app");
@@ -210,17 +175,15 @@ fn consumer_compiles_against_a_decl_bundle_url_dep() {
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), bytes.clone());
     write_lock(&app, &table);
-    let session = block_on(load_dir_with(&app, &common::Table::from(table))).expect("url load");
-    assert_eq!(session.root, "app");
-    assert!(matches!(
-        session.pkg("logger_host").unwrap().body,
-        MountedBody::Host { .. }
-    ));
-    let units = session
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .entrypoint(&session.root)
+    let session = load(&app, &common::Table::from(table).depot()).expect("url load");
+    assert_eq!(session.root(), "app");
+    assert!(
+        host_ctx(pkg_named(&session, "logger_host")).is_mounted("logger_host"),
+        "the root mounting as host rows"
+    );
+    let units = rut_driver::Session::builder()
+        .bundle(session)
+        .build()
         .compile()
         .expect("compile the walk");
     assert!(
@@ -266,21 +229,27 @@ fn the_real_tree_host_pkgs_pack_and_load() {
         ("core", "core.d.rut"),
     ] {
         let (_base, dir) = shim_tree_host("tree", name, surface);
-        let bytes = pack_dir(&dir).unwrap_or_else(|e| panic!("pack rut/{name}: {e}"));
+        let bytes = pack_bin(&dir, &empty()).unwrap_or_else(|e| panic!("pack rut/{name}: {e}"));
         let names = entry_names(&bytes);
         assert_eq!(
             names,
             vec!["rut.jsonc".to_string(), "mod.d.rut".to_string()],
             "rut/{name}: the surface rides at the canonical name: {names:?}"
         );
-        let session = rut_driver::Bundle::parse(&bytes)
-            .and_then(|b| b.walk())
-            .unwrap_or_else(|e| panic!("load rut/{name}: {e}"));
-        assert_eq!(session.root, name);
-        assert!(matches!(
-            session.pkg(name).unwrap().body,
-            MountedBody::Host { .. }
-        ));
+        let session =
+            rut_driver::Bundle::parse(&bytes).unwrap_or_else(|e| panic!("load rut/{name}: {e}"));
+        assert_eq!(session.root(), name);
+        // the ctx partitions the real host pkgs' rows (ink/nmap/async
+        // mount host rows under their bare-name scopes); `core` mounts
+        // NO host rows — the tree's own law ("core registers no host
+        // bodies at all"): its builtin surface loads as the decl unit
+        // it is, the kind read off the rows
+        let mounted = host_ctx(pkg_named(&session, name)).is_mounted(name);
+        if name == "core" {
+            assert!(!mounted, "rut/{name}: core registers no host bodies");
+        } else {
+            assert!(mounted, "rut/{name}: the root mounts as host rows");
+        }
     }
 }
 
@@ -292,8 +261,8 @@ fn host_pack_is_deterministic() {
         "h.d.rut",
         "pub host fn f(x: i32) -> i32;\n",
     );
-    let a = pack_dir(&dir).expect("pack a");
-    let b = pack_dir(&dir).expect("pack b");
+    let a = pack_bin(&dir, &empty()).expect("pack a");
+    let b = pack_bin(&dir, &empty()).expect("pack b");
     assert_eq!(a, b, "same host dir ⇒ byte-identical bundle");
 }
 
@@ -310,14 +279,14 @@ fn a_lib_root_packs_the_one_wire_number_too() {
         "src/mod.rut",
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
-    let bytes = pack_dir(&lib).expect("pack the lib");
-    let m = rut_driver::bundle::parse_manifest(
-        &rut_driver::bundle::Bundle::parse(&bytes)
-            .unwrap()
-            .read("rut.jsonc")
-            .unwrap(),
-    )
-    .unwrap();
+    let bytes = pack_bin(&lib, &empty()).expect("pack the lib");
+    let manifest_text = rut_driver::bundle::parse_bundle(&bytes)
+        .unwrap()
+        .into_iter()
+        .find(|(n, _)| n == "rut.jsonc")
+        .map(|(_, b)| String::from_utf8_lossy(&b).into_owned())
+        .unwrap();
+    let m = rut_driver::bundle::parse_manifest(&manifest_text).unwrap();
     assert_eq!(
         m.format_version,
         Some(13),
@@ -328,15 +297,13 @@ fn a_lib_root_packs_the_one_wire_number_too() {
     assert!(names.contains(&"mod.rutc".to_string()), "{names:?}");
     // and the same dir packs byte-identically twice (no drift from the
     // host arm sharing the code path)
-    assert_eq!(bytes, pack_dir(&lib).unwrap());
+    assert_eq!(bytes, pack_bin(&lib, &empty()).unwrap());
 }
 
 #[test]
 fn strip_refuses_on_a_host_root() {
     let (_base, dir) = host_world("strip", "h", "h.d.rut", "pub host fn f(x: i32) -> i32;\n");
-    let err = pack_dir_opts(&dir, &PackOpts { strip: true })
-        .unwrap_err()
-        .to_string();
+    let err = pack_opts(&dir, &empty(), true).unwrap_err().to_string();
     assert!(err.contains("no symbols to strip"), "{err}");
 }
 
@@ -346,10 +313,9 @@ fn any_other_version_refuses_with_the_one_recipe() {
     // same uniform re-pack recipe; and 11 refuses TOO — the old lane
     // is gone, stale bytes re-pack, nothing is grandfathered
     let (_base, dir) = host_world("pairing", "h", "h.d.rut", "pub host fn f(x: i32) -> i32;\n");
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
     let v9_host = r#"{"format": "rutbundle", "format_version": 9, "name": "h", "type": "host", "entry": {"type": "./h.d.rut"}}"#.to_string();
     let err = rut_driver::Bundle::parse(&resealed(&bytes, "rut.jsonc", &v9_host))
-        .and_then(|b| b.walk())
         .unwrap_err()
         .to_string();
     assert!(err.contains("reads bundle format_version 13 only"), "{err}");
@@ -360,7 +326,6 @@ fn any_other_version_refuses_with_the_one_recipe() {
     // ONE number, and the re-pack recipe is the migration
     let v11_host = r#"{"format": "rutbundle", "format_version": 11, "name": "h", "type": "host", "entry": {"type": "./h.d.rut"}}"#;
     let err = rut_driver::Bundle::parse(&resealed(&bytes, "rut.jsonc", v11_host))
-        .and_then(|b| b.walk())
         .unwrap_err()
         .to_string();
     assert!(err.contains("reads bundle format_version 13 only"), "{err}");
@@ -370,7 +335,6 @@ fn any_other_version_refuses_with_the_one_recipe() {
     let nov =
         r#"{"format": "rutbundle", "name": "h", "type": "host", "entry": {"type": "./h.d.rut"}}"#;
     let err = rut_driver::Bundle::parse(&resealed(&bytes, "rut.jsonc", nov))
-        .and_then(|b| b.walk())
         .unwrap_err()
         .to_string();
     assert!(err.contains("found none"), "{err}");
@@ -379,13 +343,12 @@ fn any_other_version_refuses_with_the_one_recipe() {
 #[test]
 fn a_decl_root_refuses_compiled_shaped_entries() {
     let (_base, dir) = host_world("shapes", "h", "h.d.rut", "pub host fn f(x: i32) -> i32;\n");
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
 
     // a root `.rutc` in a host bundle: the contradiction refusal —
     // a host bundle's root is its surface, not a compiled unit
     let with_rutc = appended(&bytes, "mod.rutc", b"not a real program");
     let err = rut_driver::Bundle::parse(&with_rutc)
-        .and_then(|b| b.walk())
         .unwrap_err()
         .to_string();
     assert!(err.contains("a host bundle's root is its surface"), "{err}");
@@ -394,7 +357,6 @@ fn a_decl_root_refuses_compiled_shaped_entries() {
     // a scope ledger: no programs, no ledger
     let with_ledger = appended(&bytes, "rut.scopes", b"0 = \"h\"\n");
     let err = rut_driver::Bundle::parse(&with_ledger)
-        .and_then(|b| b.walk())
         .unwrap_err()
         .to_string();
     assert!(err.contains("no programs"), "{err}");
@@ -412,7 +374,6 @@ fn a_decl_root_refuses_compiled_shaped_entries() {
         .collect();
     let with_group = rut_driver::bundle::write_bundle(&entries).unwrap();
     let err = rut_driver::Bundle::parse(&with_group)
-        .and_then(|b| b.walk())
         .unwrap_err()
         .to_string();
     assert!(err.contains("single-package"), "{err}");
@@ -424,7 +385,6 @@ fn a_decl_root_refuses_compiled_shaped_entries() {
         .filter(|(n, _)| n != "mod.d.rut")
         .collect();
     let err = rut_driver::Bundle::parse(&rut_driver::bundle::write_bundle(&stripped).unwrap())
-        .and_then(|b| b.walk())
         .unwrap_err()
         .to_string();
     assert!(
@@ -441,7 +401,7 @@ fn the_retired_manifest_pin_refuses_and_the_name_key_holds_for_host_bundles() {
         "logger_host.d.rut",
         "pub host fn log(line: str);\n",
     );
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
     let url = "https://cdn.test/std-v2/dist/std/logger_host.rutbundle";
 
     // the retired manifest pin refuses at parse (pins live in
@@ -459,7 +419,7 @@ fn the_retired_manifest_pin_refuses_and_the_name_key_holds_for_host_bundles() {
     write(&app, "src/mod.rut", "entry fn main() -> nil {}\n");
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), bytes.clone());
-    let err = block_on(load_dir_with(&app, &common::Table::from(table.clone())))
+    let err = load(&app, &common::Table::from(table.clone()).depot())
         .unwrap_err()
         .to_string();
     assert!(err.contains("deps.logger_host: 'sha256' retired"), "{err}");
@@ -475,7 +435,7 @@ fn the_retired_manifest_pin_refuses_and_the_name_key_holds_for_host_bundles() {
     );
     write(&app2, "src/mod.rut", "entry fn main() -> nil {}\n");
     write_lock(&app2, &table);
-    let err = block_on(load_dir_with(&app2, &common::Table::from(table)))
+    let err = load(&app2, &common::Table::from(table).depot())
         .unwrap_err()
         .to_string();
     assert!(
@@ -496,7 +456,7 @@ fn url_host_bundle_is_a_leaf_no_fetch_walk() {
         "logger_host.d.rut",
         "pub host fn log(line: str);\n",
     );
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
     let url = "https://cdn.test/std-v2/dist/std/logger_host.rutbundle";
 
     let root_dir = scratch("leaf");
@@ -520,30 +480,24 @@ fn url_host_bundle_is_a_leaf_no_fetch_walk() {
         "pub class Vec<T> {\n    items: [T];\n}\n",
     );
 
-    struct Counting(BTreeMap<String, Vec<u8>>);
-    impl DepRemote for Counting {
-        fn fetch(
-            &self,
-            url: &str,
-        ) -> std::pin::Pin<Box<dyn Future<Output = Result<Vec<u8>, RemoteError>> + '_>> {
-            let r = match self.0.get(url) {
-                Some(bytes) => Ok(bytes.clone()),
-                None => Err(RemoteError::new(format!("no fixture bytes for {url}"))),
-            };
-            Box::pin(std::future::ready(r))
-        }
-    }
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), bytes);
     write_lock(&app, &table);
-    let session = block_on(load_dir_with(&app, &Counting(table))).expect("load");
-    assert!(matches!(
-        session.pkg("logger_host").unwrap().body,
-        MountedBody::Host { .. }
-    ));
+    let session = load(&app, &common::Table::from(table).depot()).expect("load");
+    assert!(
+        host_ctx(pkg_named(&session, "logger_host")).is_mounted("logger_host"),
+        "the leaf mounts as host rows"
+    );
     // the leaf mounted; the dir dep mounted beside it — one fetch shape,
-    // zero walking
-    assert!(session.pkg("pouch").is_some());
+    // zero walking (the source-zip group lane mounts under the dep's
+    // content identity; the bare name-half is what consumers bind)
+    assert!(
+        session
+            .pkgs()
+            .iter()
+            .any(|p| rut_driver::bundle::identity::mount_name(p.name()) == "pouch"),
+        "the dir dep mounted beside the leaf"
+    );
 }
 
 #[test]
@@ -557,7 +511,7 @@ fn std_then_a_decl_bundle_consumer_runs_the_pattern() {
         "logger_host.d.rut",
         "pub host fn log(line: str);\n",
     );
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
     let url = "https://cdn.test/std-v2/dist/std/logger_host.rutbundle";
     let embed_base = scratch("embed");
     let app = embed_base.join("app");
@@ -574,13 +528,19 @@ fn std_then_a_decl_bundle_consumer_runs_the_pattern() {
     let mut table = BTreeMap::new();
     table.insert(url.to_string(), bytes);
     write_lock(&app, &table);
-    let session = block_on(load_dir_with(&app, &common::Table::from(table))).expect("load");
-    let g = session
-        .pkgs
+    let session = load(&app, &common::Table::from(table).depot()).expect("load");
+    let mut program = session
+        .pkgs()
         .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-        .entrypoint(&session.root)
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    let root = session.root().to_string();
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(&root)
+        .build()
         .compile()
         .expect("compile the walk");
     assert!(

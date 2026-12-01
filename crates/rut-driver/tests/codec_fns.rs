@@ -12,9 +12,10 @@ use rut_ast::parser::Mode;
 
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
             .entrypoint(spec)
+            .build()
             .compile(),
     )
 }
@@ -34,18 +35,12 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
 }
 
 /// Compile-only harness: keeps the IR dump for the lowering assertions.
-fn compile_program(src: &str) -> rut_driver::ProgramOutput {
-    let collection = rut_core::binary::Surface::default();
-    rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[
-            (2, rut_core::binary::Surface::core(), "core".to_string()),
-            (3, collection, "collection".to_string()),
-        ],
-    )
+fn compile_program(src: &str) -> rut_driver::Compiled {
+    rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+        .expect("the module composes")
 }
 
 /// Compile, flatten, verify, and build the VM — entries answer strings.
@@ -220,21 +215,21 @@ fn codec_lowers_to_the_walker_the_op_and_the_nat() {
              return b.len() + l.len();\n\
          }\n",
     );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     assert!(
-        out.ir_dump.contains("strcodeat"),
+        out.ir_dump().contains("strcodeat"),
         "encode_utf8 reuses the inline two-pass walker (StrCodeAt loop): {}",
-        out.ir_dump
+        out.ir_dump()
     );
     assert!(
-        out.ir_dump.contains("decodeutf8"),
+        out.ir_dump().contains("decodeutf8"),
         "the strict decode lowers to the Op::DecodeUtf8 op: {}",
-        out.ir_dump
+        out.ir_dump()
     );
     assert!(
-        out.ir_dump.contains("callnat DecodeUtf8Lossy"),
+        out.ir_dump().contains("callnat DecodeUtf8Lossy"),
         "the lossy decode lowers to the DecodeUtf8Lossy nat: {}",
-        out.ir_dump
+        out.ir_dump()
     );
 }
 

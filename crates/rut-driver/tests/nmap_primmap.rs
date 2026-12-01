@@ -23,67 +23,34 @@
 
 use std::rc::Rc;
 
+use rut_driver::Mode;
 use rut_vm::interp::Vm;
 
 const NMAPSET_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/nmapset");
 
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
-    match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
-    }
+fn world(src: &str) -> rut_driver::Bundle {
+    // the root DECLARES its nmapset use
+    rut_native::dir_pkgs(std::path::Path::new(NMAPSET_DIR))
+        .expect("mount pkg")
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .pkg(
+            rut_driver::Pkg::builder("app", src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("app", &["nmapset"]))
+                .build(),
+        )
+        .build()
 }
 
 fn vm_nmapset(src: &str) -> Vm {
-    let mut loaded = rut_native::dir_pkgs(std::path::Path::new(NMAPSET_DIR)).expect("mount pkg");
-    // the root DECLARES its nmapset use
-    loaded.pkgs.push(
-        rut_driver::Mounted::source("app", src)
-            .manifest(rut_driver::Manifest::lib("app", &["nmapset"])),
-    );
-    let ctx = rut_driver::host_pkg_ctx(&loaded.pkgs);
-    let g = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
+    let program = world(src);
+    let ctx = program.host_pkg_ctx();
+    let g = rut_driver::Session::builder()
+        .bundle(program)
         .entrypoint("app")
+        .build()
         .compile()
         .unwrap();
     assert!(
@@ -119,17 +86,10 @@ fn run_main(src: &str) -> i64 {
 }
 
 fn diags_of(src: &str) -> Vec<String> {
-    let mut loaded = rut_native::dir_pkgs(std::path::Path::new(NMAPSET_DIR)).expect("mount pkg");
-    // the root DECLARES its nmapset use
-    loaded.pkgs.push(
-        rut_driver::Mounted::source("app", src)
-            .manifest(rut_driver::Manifest::lib("app", &["nmapset"])),
-    );
-    loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
+    rut_driver::Session::builder()
+        .bundle(world(src))
         .entrypoint("app")
+        .build()
         .compile()
         .unwrap()
         .graph

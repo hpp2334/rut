@@ -23,7 +23,7 @@ use rut_lexer::span::Span;
 use super::build_seed_groups;
 use super::compiler::{attribute_diags, GraphCompiler};
 use crate::compile::material::split_top_commas;
-use crate::Seeds;
+use crate::compile::Seeds;
 
 impl<'a> GraphCompiler<'a> {
     /// A request's canonical key — owner, declaration text, and the

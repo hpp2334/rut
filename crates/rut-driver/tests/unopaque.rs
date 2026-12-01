@@ -7,14 +7,27 @@
 /// Compile, flatten, verify, and run a single-module `main` returning i32.
 use rut_ast::parser::Mode;
 
+/// One source pkg over the auto core — the chain's graph. Closure and
+/// shape refusals come back as one span-0 diagnostic.
+fn compile(src: &str) -> rut_driver::GraphOutput {
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
+}
+
 fn run_main(src: &str) -> i32 {
-    let out = rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[(2, rut_core::binary::Surface::core(), "core".to_string())],
-    );
+    let out = compile(src);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let prog = rut_core::link::flatten(out.program.expect("program"));
     rut_vm::verify::verify(&prog).expect("verify");
@@ -34,13 +47,7 @@ fn run_main(src: &str) -> i32 {
 
 /// Compile and return the diagnostics (the refusal lane).
 fn diags_of(src: &str) -> Vec<String> {
-    let out = rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[(2, rut_core::binary::Surface::core(), "core".to_string())],
-    );
+    let out = compile(src);
     out.diags.iter().map(|d| d.msg.clone()).collect()
 }
 
@@ -101,13 +108,7 @@ entry fn main() -> i32 {
     return v as i32;
 }
 ";
-    let out = rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[(2, rut_core::binary::Surface::core(), "core".to_string())],
-    );
+    let out = compile(src);
     assert!(
         out.diags.is_empty(),
         "the mismatch is a runtime fact: {:?}",

@@ -12,11 +12,14 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use rut_driver::Mode;
+use rut_driver::Pkg;
+
 /// The case world: the toolchain lib these cases use (`ink`'s Logger)
 /// walked from the tree as a real package. `pouch` stays out: these
 /// cases need no Vec (plain arrays carry the element views).
-fn world() -> Vec<rut_driver::Mounted> {
-    let mut world = Vec::new();
+fn world() -> Vec<Pkg> {
+    let mut world: Vec<Pkg> = Vec::new();
     {
         let d = "rut/ink";
         world.extend(
@@ -26,26 +29,34 @@ fn world() -> Vec<rut_driver::Mounted> {
                     .join(d),
             )
             .expect("mount case libs")
-            .pkgs,
+            .pkgs()
+            .to_vec(),
         );
     }
     world
 }
 
-fn chain(src: &str) -> rut_driver::RutRun {
-    // the logger use appended so the original spans stay put
+/// The case chain — the fixed program: the walked ink pkg, `test`
+/// (the logger use appended so the original spans stay put) its root.
+fn program(src: &str) -> rut_driver::Bundle {
     let combined = format!("{src}\nuse ink::{{Logger}};\n");
-    let world = world();
-    world
-        .iter()
-        .fold(
-            rut_driver::RutRun::new().mount(
-                rut_driver::Mounted::source("test", &combined)
-                    .manifest(rut_driver::Manifest::lib("test", &["ink"])),
-            ),
-            |r, p| r.mount(p.clone()),
+    world()
+        .into_iter()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .pkg(
+            rut_driver::Pkg::builder("test", &combined, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("test", &["ink"]))
+                .build(),
         )
+        .build()
+}
+
+fn compile(src: &str) -> Result<rut_driver::Compiled, rut_driver::RunError> {
+    rut_driver::Session::builder()
+        .bundle(program(src))
         .entrypoint("test")
+        .build()
+        .compile()
 }
 
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
@@ -62,7 +73,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
 }
 
 fn diags_of(src: &str) -> Vec<String> {
-    graph_of(chain(src).compile())
+    graph_of(compile(src))
         .diags
         .iter()
         .map(|d| d.msg.clone())
@@ -71,7 +82,7 @@ fn diags_of(src: &str) -> Vec<String> {
 
 /// Compile, flatten, verify, and run to the logger sink.
 fn run_lines(src: &str) -> Vec<String> {
-    let compiled = chain(src).compile().expect("compile the case");
+    let compiled = compile(src).expect("compile the case");
     assert!(
         compiled.graph.diags.is_empty(),
         "unexpected diags:\n{:?}",
@@ -81,7 +92,11 @@ fn run_lines(src: &str) -> Vec<String> {
     rut_vm::verify::verify(&prog).expect("verify");
     let lines = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink = lines.clone();
-    let ctx = rut_driver::host_pkg_ctx(&world());
+    let ctx = world()
+        .into_iter()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build()
+        .host_pkg_ctx();
     let mut hosts = rut_vm::interp::HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
@@ -534,40 +549,46 @@ entry fn main() -> nil {
 
 const INK_HOST_DECL: &str = include_str!("../../../rut/ink_host/src/ink_host.d.rut");
 
-fn async_pkgs(src: &str) -> Vec<rut_driver::Mounted> {
-    let ink_host = rut_driver::lower_decl_module(
+fn async_pkgs(src: &str) -> Vec<Pkg> {
+    let ink_host = Pkg::host_surface(
+        "ink_host",
         INK_HOST_DECL,
-        &std::collections::BTreeMap::new(),
         "ink_host.d.rut",
+        std::collections::BTreeMap::new(),
     )
     .expect("the ink_host surface is valid")
-    .named("ink_host");
-    let mut pkgs = rut_native::dir_pkgs(
+    .build();
+    let mut pkgs: Vec<Pkg> = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/futures"),
     )
     .expect("the async pair walks")
-    .pkgs;
+    .pkgs()
+    .to_vec();
     pkgs.push(ink_host);
     pkgs.push(
-        rut_driver::Mounted::source("app", src)
-            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink_host"])),
+        rut_driver::Pkg::builder("app", src, Mode::Impl)
+            .manifest(rut_driver::Manifest::lib("app", &["futures", "ink_host"]))
+            .build(),
     );
     pkgs
 }
 
+fn async_program(pkgs: &[Pkg]) -> rut_driver::Bundle {
+    pkgs.iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .build()
+}
+
 fn async_setup(src: &str) -> (rut_vm::interp::Vm, Rc<RefCell<Vec<String>>>) {
     let pkgs = async_pkgs(src);
-    let expected = rut_driver::declared_host_fns(&pkgs);
-    let compiled = rut_driver::Walk {
-        pkgs: pkgs.clone(),
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap();
+    let expected = async_program(&pkgs).expected_host_fns();
+    let compiled = rut_driver::Session::builder()
+        .bundle(async_program(&pkgs))
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
     assert!(
         compiled.graph.diags.is_empty(),
         "diags: {:?}",
@@ -578,7 +599,7 @@ fn async_setup(src: &str) -> (rut_vm::interp::Vm, Rc<RefCell<Vec<String>>>) {
     rut_vm::verify::verify(&flat).expect("verify");
     let sink = Rc::new(RefCell::new(Vec::<String>::new()));
     let sink2 = sink.clone();
-    let ctx = rut_driver::host_pkg_ctx(&pkgs);
+    let ctx = async_program(&pkgs).host_pkg_ctx();
     let mut hosts = rut_vm::interp::HostRegistry::new();
     hosts.install_host_pkg(
         &ctx,
@@ -602,21 +623,17 @@ fn async_setup(src: &str) -> (rut_vm::interp::Vm, Rc<RefCell<Vec<String>>>) {
 
 fn async_diags_of(src: &str) -> Vec<String> {
     let pkgs = async_pkgs(src);
-    rut_driver::Walk {
-        pkgs,
-        root: String::new(),
-    }
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-    .entrypoint("app")
-    .compile()
-    .unwrap()
-    .graph
-    .diags
-    .iter()
-    .map(|d| d.msg.clone())
-    .collect()
+    rut_driver::Session::builder()
+        .bundle(async_program(&pkgs))
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap()
+        .graph
+        .diags
+        .iter()
+        .map(|d| d.msg.clone())
+        .collect()
 }
 
 /// The async driving loop: drain the ready queue, wake timers by

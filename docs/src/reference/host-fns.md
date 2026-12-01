@@ -40,8 +40,12 @@ Consumers reach a host pkg two ways:
 - declared in the manifest's `deps`
   ([project structure](project-structure.md), [dependency kinds](dependency-kinds.md));
   resolution is recursive, **first mount wins**;
-- offered programmatically: `rut_native::dir_pkgs(dir)` for a dep-style
-  walk, `rut_native::tree_pkg(name)` for a toolchain-tree package
+- offered programmatically: a DIRECTORY becomes a program through the
+  packer's one door — `rut_driver::Packer::builder(&fs, &depot)`
+  packed and parsed back ([embedding](embedding.md)); the offer lane
+  (`rut_native::dir_pkgs(dir)` for a walked closure,
+  `rut_native::tree_pkg(name)` for a toolchain-tree package) mounts
+  hand lanes beside it
   ([embedding and native modules](embedding.md)).
 
 The loader lowers the declared signatures into the mounted surface at load
@@ -174,7 +178,7 @@ any fn/class body, statements. Symmetrically, a `.rut` file that spells
 The registered callable's Rust shape **is** the `.d.rut` row. The
 **installer lane** is a `HostPkg` builder per pkg — rows under bare
 names, the scope (the pkg's name) spelled once — handed to the chain
-with `pkg(Offer::Host(..))` — `pkg(hp)` coerces:
+with `.host(hp)`:
 
 ```rust
 // one builder per host pkg; the scope string appears exactly once
@@ -185,11 +189,12 @@ rut_vm::pkg_fn!(logger, "emit", (OpaqueRef, &str, &str) -> (),
     |_vm, _bus, _topic, _payload| Ok(()));
 
 // the built pkg rides the run chain; .compile() installs it against
-// the offered rows snapshot
-let compiled = rut_driver::RutRun::new()
-    /* ..offers.. */
-    .pkg(logger.build())
+// the mounted rows snapshot
+let compiled = rut_driver::Session::builder()
+    /* ..bundles.. */
+    .host(logger.build())
     .entrypoint("app")
+    .build()
     .compile()?;
 ```
 
@@ -219,7 +224,7 @@ hosts.register::<_, (&str,), OpaqueRef, _>(
 - `&str` / `&[u8]` params are zero-copy borrows scoped to exactly the
   call ([value boundary](value-boundary.md)).
 - One installer per pkg: a duplicate row name inside a builder panics,
-  a second `Offer::Host` for the same scope panics (at the
+  a second `.host(..)` pkg for the same scope panics (at the
   `.compile()` install), and a pkg
   cannot spell another pkg's rows — the scope comes solely from
   `HostPkg::new`.
@@ -228,9 +233,9 @@ hosts.register::<_, (&str,), OpaqueRef, _>(
 
 Offering a host pkg **declares**; the embedding Rust **binds**. The
 `.compile()` install checks the two sides against each other, per
-pkg, against the offered rows snapshot
-(`rut_driver::host_pkg_ctx(pkgs)` — the same snapshot exposed for
-hosts that bind outside the chain):
+pkg, against the mounted rows snapshot
+(`program.host_pkg_ctx()` on the parsed program value — the same
+snapshot exposed for hosts that bind outside the chain):
 
 - **scope offered, a declared row never bound** — a panic naming the
   pkg (the installer left it out), and `.build()` refuses a boot
@@ -242,7 +247,7 @@ hosts that bind outside the chain):
   program that offers a subset carries the rest as dead bindings), and
   rows the decl does not name ride as inert extras.
 
-The raw lane's `verify_against(&rut_driver::declared_host_fns(&pkgs))`
+The raw lane's `verify_against(&program.expected_host_fns())`
 re-checks the whole flat table and
 panics on all three mismatch classes:
 
@@ -298,7 +303,7 @@ rut_vm::pkg_async_fn!(http, "net::http_send",
     },
     /* optional abort hook: */ move |_c| { /* best-effort cancel */ },
 );
-// the built pkg rides the chain: RutRun::new()...pkg(http.build())
+// the built pkg rides the chain: Session::builder()...host(http.build())
 
 // the raw lane (bare registry, full `scope::path::name` strings) — the
 // escape hatch, same emitter:

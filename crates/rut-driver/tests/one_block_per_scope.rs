@@ -21,6 +21,8 @@
 //! block and its base; a later surface's re-shipped copy is not
 //! appended again.
 
+use rut_driver::Mode;
+
 /// The dependency: its own block carries the `fn(u64) -> u64` row —
 /// late in the block, behind a dozen filler classes, so a row spelled
 /// through the NEXT scope's block lands past that scope's real rows
@@ -99,20 +101,26 @@ entry fn main() -> i32 {
 ";
 
 fn graph(modules: &[(&str, &str)]) -> rut_driver::GraphOutput {
-    let mut chain = rut_driver::RutRun::new();
+    let mut program = rut_driver::Bundle::builder();
     for (spec, src) in modules {
         let heads: Vec<&str> = modules
             .iter()
             .map(|(s, _)| *s)
             .filter(|s| *s != *spec)
             .collect();
-        chain = chain.mount(
-            rut_driver::Mounted::source(spec, *src)
-                .manifest(rut_driver::Manifest::lib(spec, &heads)),
+        program = program.pkg(
+            rut_driver::Pkg::builder(spec, src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib(spec, &heads))
+                .build(),
         );
     }
     let (root, _) = modules.last().expect("root");
-    match chain.entrypoint(root).compile() {
+    match rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(root)
+        .build()
+        .compile()
+    {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
             diags: vec![rut_lexer::diag::Diag::new(

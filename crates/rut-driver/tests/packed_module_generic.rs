@@ -9,6 +9,8 @@
 //! ledger lane has nothing to answer).
 
 use std::path::Path;
+mod common;
+use common::{empty, pack_bin};
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("modgen-{tag}"))
@@ -95,24 +97,30 @@ fn packed_module_generic_serves_consumer_typed_instantiation() {
         "use lib_x::sub::{ Ctx };\nentry fn start() -> u64 {\n    return Ctx::of(3).v;\n}\n",
     );
 
-    let bytes = rut_native::pack_dir(&world.join("root")).expect("pack");
+    let bytes = pack_bin(&world.join("root"), &empty()).expect("pack");
 
     // The consumer EXPLICITLY instantiates the module-resident generic.
     let bundle = rut_driver::Bundle::parse(&bytes).expect("load");
-    let mut loaded = bundle.walk().expect("load");
-    loaded.pkgs.push(
-        rut_driver::Mounted::source(
+    let mut program = rut_driver::Bundle::builder();
+    for p in bundle.pkgs().iter().cloned() {
+        program = program.pkg(p);
+    }
+    program = program.pkg(
+        rut_driver::Pkg::builder(
             "consumer",
             "use lib_x::sub::{ Ctx, mutate };\nentry fn start() -> u64 {\n    let m = mutate<u64>(fn (ctx: Ctx, v: u64) { return; });\n    return 41;\n}\n",
+            rut_driver::Mode::Impl,
         )
-        .manifest(rut_driver::Manifest::lib("consumer", &["lib_x"])),
+        // the consumer declares the bundle group it names (the
+        // nameability law — mounted-but-undeclared is D5)
+        .manifest(rut_driver::Manifest::lib("consumer", &["lib_x"]))
+        .build(),
     );
     let g = graph_of(
-        loaded
-            .pkgs
-            .iter()
-            .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
+        rut_driver::Session::builder()
+            .bundle(program.build())
             .entrypoint("consumer")
+            .build()
             .compile(),
     );
     assert!(

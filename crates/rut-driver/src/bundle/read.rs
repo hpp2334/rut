@@ -104,13 +104,12 @@ pub enum Layout {
     },
     /// a decl root: the pkg's declaration surface rides as its own
     /// source — a single-package bundle, no ledger, no groups, nothing
-    /// to decode
+    /// to decode (the surface TEXT rides the archive entries — the
+    /// presence- and UTF-8 checks happen here; the mount re-reads the
+    /// entry)
     Decl {
         /// the root manifest (byte-for-byte `rut.jsonc`, parsed)
         manifest: Manifest,
-        /// the surface text (`mod.d.rut` — the ONE canonical name)
-        /// — presence- and UTF-8-checked here
-        surface: String,
     },
 }
 
@@ -306,9 +305,9 @@ impl Layout {
         }
         // the surface entry: `mod.d.rut` beside the manifest — the ONE
         // canonical name for a host bundle's root surface
-        let surface = bundle.read(crate::decl::DECL_CHILD_FILE).map_err(|_| {
+        bundle.read(crate::decl::DECL_CHILD_FILE).map_err(|_| {
             "a host bundle's root is `mod.d.rut` beside the manifest — no such entry".to_string()
         })?;
-        Ok(Layout::Decl { manifest, surface })
+        Ok(Layout::Decl { manifest })
     }
 }

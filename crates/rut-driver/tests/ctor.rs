@@ -25,20 +25,14 @@ use rut_ast::parser::Mode;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 
 /// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
-    match c {
+/// shape refusals come back as one span-0 diagnostic. These tests
+/// exercise construction, not use discipline.
+fn compile(src: &str) -> rut_driver::GraphOutput {
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+    {
         Ok(c) => c.graph,
         Err(e) => rut_driver::GraphOutput {
             diags: vec![rut_lexer::diag::Diag::new(
@@ -48,18 +42,6 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
             program: None,
         },
     }
-}
-
-fn compile(src: &str) -> rut_driver::ProgramOutput {
-    // core bound as the one use: these tests exercise construction,
-    // not use discipline
-    rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[(2, rut_core::binary::Surface::core(), "core".to_string())],
-    )
 }
 
 fn diags_of(src: &str) -> Vec<String> {
@@ -96,26 +78,48 @@ fn run_returns(src: &str) -> Result<i64, String> {
         .map_err(|e| format!("{e:?}"))
 }
 
+/// The chain's graph: closure and shape refusals come back as one
+/// span-0 diagnostic.
+fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
+    match c {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
+}
+
 /// A multi-pkg graph (the last module is the root).
 fn graph(modules: &[(&str, &str)]) -> rut_driver::GraphOutput {
-    let mut chain = rut_driver::RutRun::new();
     // the hand world declares loosely: every pkg names every other
     // (the law bounds uses by declarations, never declarations by
     // uses — a suite-wide loose table is this helper's deliberate
     // shape; the negative closure shapes mount nothing)
+    let mut program = rut_driver::Bundle::builder();
     for (spec, src) in modules {
         let heads: Vec<&str> = modules
             .iter()
             .map(|(s, _)| *s)
             .filter(|s| *s != *spec)
             .collect();
-        chain = chain.mount(
-            rut_driver::Mounted::source(spec, *src)
-                .manifest(rut_driver::Manifest::lib(spec, &heads)),
+        program = program.pkg(
+            rut_driver::Pkg::builder(spec, src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib(spec, &heads))
+                .build(),
         );
     }
     let (root, _) = modules.last().expect("root module");
-    graph_of(chain.entrypoint(root).compile())
+    graph_of(
+        rut_driver::Session::builder()
+            .bundle(program.build())
+            .entrypoint(root)
+            .build()
+            .compile(),
+    )
 }
 
 /// run a linked graph's `main` (i64 through the typed boundary).
@@ -146,12 +150,20 @@ fn run_graph(g: &rut_driver::GraphOutput) -> Result<i64, String> {
 }
 
 /// The IR dump of a module's `main` — the lowering-evidence text the
-/// byte-identity pin compares.
+/// byte-identity pin compares. The record's own door over the linked
+/// program.
 fn ir_of_main(src: &str) -> String {
-    let out = compile(src);
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let prog = out.program.expect("program");
-    rut_driver::ir_dump_of(&prog.funcs, &prog.interner)
+    let compiled = rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+        .expect("compose");
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "{:?}",
+        compiled.graph.diags
+    );
+    compiled.ir_dump()
 }
 
 const POINT: &str = "\

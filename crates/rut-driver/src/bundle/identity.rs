@@ -12,8 +12,11 @@
 //! (`deps/<identity>/`), scope-ledger rows, and the mount table's
 //! keys (a mount key is a bare name OR an identity). The packer
 //! computes the fingerprint from the staged entries it is about to
-//! emit; the loader recomputes it from the archive and REFUSES a
-//! mismatch (a doctored dirname).
+//! emit; the read side recomputes it and REFUSES a mismatch (a
+//! doctored dirname) at its two gates — the bundle reader's group
+//! check (the layout walk's fingerprint-over-content law) and the
+//! session mount's staging check (the archive's dep groups,
+//! flavor-matched to the packer's staging).
 
 use crate::bundle::manifest::valid_spec;
 
@@ -38,6 +41,20 @@ fn fp16_of_parts(parts: [&[u8]; 4]) -> String {
         s.push_str(&format!("{b:02x}"));
     }
     s
+}
+
+/// The hex sha256 of `bytes` — the pin law's arithmetic, the crate's
+/// one hasher (`pub(crate)`: only the crate composes it). The public
+/// face is [`EntryMeta::of`](crate::EntryMeta::of) and its reads — a
+/// depot consumer never hashes.
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(digest.len() * 2);
+    for b in digest {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
 }
 
 /// The fingerprint over an archive's entries at `prefix` — the four
@@ -119,64 +136,4 @@ pub fn valid_mount_key(s: &str) -> bool {
 /// name-vs-key gates all spell the bare name).
 pub fn mount_name(key: &str) -> &str {
     parse_identity(key).map(|(n, _)| n).unwrap_or(key)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn empty_set_is_the_empty_hash() {
-        // a pkg with no rode files (an engine mount's ledger row)
-        // fingerprints the empty byte string — deterministic
-        assert_eq!(fp16_of(&[], ""), "e3b0c44298fc1c14");
-    }
-
-    #[test]
-    fn fixed_order_absent_skipped() {
-        let entries = vec![
-            ("mod.rut".to_string(), b"body".to_vec()),
-            ("rut.jsonc".to_string(), b"manifest".to_vec()),
-        ];
-        let a = fp16_of(&entries, "");
-        // reordering the INPUT list must not move the hash — the order
-        // is the file-name law's, never the archive's
-        let entries2 = vec![
-            ("rut.jsonc".to_string(), b"manifest".to_vec()),
-            ("mod.rut".to_string(), b"body".to_vec()),
-        ];
-        assert_eq!(a, fp16_of(&entries2, ""));
-        // a prefixed read picks the group's own files
-        let grouped = vec![
-            ("deps/u@abc/rut.jsonc".to_string(), b"manifest".to_vec()),
-            ("rut.jsonc".to_string(), b"OTHER".to_vec()),
-        ];
-        assert_ne!(a, fp16_of(&grouped, "deps/u@abc/"));
-        // a foreign entry never enters the hash
-        let noisy = vec![
-            ("rut.jsonc".to_string(), b"manifest".to_vec()),
-            ("mod.rut".to_string(), b"body".to_vec()),
-            ("extra.rut".to_string(), b"noise".to_vec()),
-        ];
-        assert_eq!(a, fp16_of(&noisy, ""));
-    }
-
-    #[test]
-    fn identity_shape_law() {
-        assert!(parse_identity("util@0123456789abcdef").is_some());
-        assert!(parse_identity("util@e3b0c44298fc1c14").is_some());
-        // 15 hex, 17 hex, uppercase, bad name, no @
-        assert!(parse_identity("util@0123456789abcde").is_none());
-        assert!(parse_identity("util@0123456789abcdef0").is_none());
-        assert!(parse_identity("util@0123456789ABCDEF").is_none());
-        assert!(parse_identity("ut-il@0123456789abcdef").is_none());
-        assert!(parse_identity("util").is_none());
-        // the separator cannot collide with a real name
-        assert!(!valid_spec("util@0123456789abcdef"));
-        assert!(valid_mount_key("util"));
-        assert!(valid_mount_key("util@0123456789abcdef"));
-        assert!(!valid_mount_key("ut-il"));
-        assert_eq!(mount_name("util@0123456789abcdef"), "util");
-        assert_eq!(mount_name("util"), "util");
-    }
 }

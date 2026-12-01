@@ -132,18 +132,26 @@ fn leaf_bundle(tag: &str, name: &str, body: &str) -> Vec<u8> {
     let dir = root.join(name);
     write(&dir, "rut.jsonc", &manifest(name, ""));
     write(&dir, "src/mod.rut", body);
-    rut_native::pack_dir(&dir).expect("pack the leaf")
+    let fs = rut_native::Disk::new();
+    let depot = rut_native::MemDepot::new();
+    rut_driver::Packer::builder(&fs, &depot)
+        .mode(rut_driver::PackMode::Bin)
+        .build()
+        .pack(&dir.to_string_lossy())
+        .expect("pack the leaf")
+        .bytes()
+        .to_vec()
 }
 
 /// The project's lockfile under `$RUT_HOME/locks/` — the derivation
 /// law (`sha256(canonical project path)[:16]`), spelled against this
 /// lane's scratch home (the children carry it as `RUT_HOME`; this
-/// side computes rather than env-reads).
+/// side computes rather than env-reads). Local twin: the lock path is
+/// `install_lock.rs`'s own law now.
 fn lockfile_for(home: &Path, project: &Path) -> PathBuf {
     let canonical = project.canonicalize().unwrap();
-    let hash = rut_driver::sha256_hex(canonical.to_string_lossy().as_bytes());
-    home.join(rut_driver::LOCKS_DIR)
-        .join(format!("{}.lock", &hash[..16]))
+    let hash = rut_driver::EntryMeta::sha256_of(canonical.to_string_lossy().as_bytes());
+    home.join("locks").join(format!("{}.lock", &hash[..16]))
 }
 
 #[test]
@@ -233,7 +241,9 @@ fn a_second_install_waits_for_the_holder_then_proceeds() {
     );
     let (code, _out, err) = output(first.wait_with_output().unwrap());
     assert_eq!(code, 0, "the first install lands: {err}");
-    let pin = rut_driver::sha256_hex(&bytes);
+    let pin = rut_driver::EntryMeta::of("util", &url, &bytes)
+        .sha256()
+        .to_string();
     let lock = rut_driver::parse_lock(&std::fs::read_to_string(app.join("rut.lock")).unwrap())
         .expect("rut.lock is whole after both installs");
     assert_eq!(lock.deps()[0].sha256, pin);

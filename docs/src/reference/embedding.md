@@ -1,10 +1,10 @@
 # Embedding and native modules
 
 The host is a Rust program. It walks the program's packages off disk (or
-offers them by hand), composes **one run** fluently, binds native
+composes them by hand), builds **one frozen program**, binds native
 function **bodies** to declared **surfaces**, and drives rut entry
-points. One value flows end to end: **`Offer` → `RutRun` → `Compiled` →
-`Vm`**. Compiling and type-checking rut code never requires any Rust:
+points. One value flows end to end: **`Bundle` → `Session` →
+`Compiled` → `Vm`**. Compiling and type-checking rut code never requires any Rust:
 surfaces are declared in rut source ([host fns and declaration
 files](host-fns.md)), and the boot join proves every referenced native
 member has a bound, signature-equal implementation before the first
@@ -41,29 +41,30 @@ nightly pin, a runnable smoke test) is
 ## The embed loop
 
 ```rust
-// 1. The walk (rut-native): a directory's whole closure as walked
-//    pkgs — `[deps]` recursion, the rut.lock pins, the root-only
-//    dev pass.
-let loaded = block_on(rut_native::load_dir_with(
-    std::path::Path::new("plugins/server"),
-    &rut_native::HttpRemote::online(rut_driver::deps_dir()), // the store root, wire armed — or `at(root)` cache-only
-))?;
+// 1. The program (rut-driver): the directory's whole closure —
+//    `[deps]` recursion, the rut.lock pins, the root-only dev pass —
+//    packed by the packer over the two seams, then parsed back. Url
+//    deps mount from the depot: a miss names `rut install`.
+let fs = rut_native::Disk::new();
+// the depot holds its fs EXCLUSIVELY (`&mut`), so a reader + a depot
+// pass TWO instances (the stateless-media law: a second `Disk` IS
+// the same medium)
+let mut depot_fs = rut_native::Disk::new();
+let depot = rut_driver::FileDepot::at(&mut depot_fs, &rut_native::rut_home()); // the global dep store — the home explicit
+let program = rut_driver::Bundle::parse(
+    &rut_driver::Packer::builder(&fs, &depot)
+    .build().pack("plugins/server")?.bytes)?;
 
-// 2. The chain (rut-driver): mount the walk's yield, hand over the
-//    host bodies, name the root — and ONE terminal step compiles.
-//    `mount(..)` takes the walk's `Mounted`s; `pkg(..)` is the ONE
-//    offering verb over the Offer classification (`&Bundle` and
-//    `HostPkg` coerce in — `impl Into`).
-let compiled = loaded
-    .pkgs
-    .iter()
-    .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone())) // first-offer-wins
-    .pkg(rut_std::math::pkg())                         // calc's bodies (Offer::Host)
-    .pkg(rut_std::logger::pkg(|s| println!("{s}")))
-    .entrypoint(&loaded.root)
+// 2. The chain (rut-driver): the frozen program mounts as ONE value,
+//    the host bodies ride the binding lane — and ONE terminal step
+//    compiles.
+let compiled = rut_driver::Session::builder()
+    .bundle(program)                                   // first-mount wins
+    .host(rut_std::math::pkg())                        // calc's bodies — the binding lane
+    .host(rut_std::logger::pkg(|s| println!("{s}")))
+    .build()
     .compile()?;
 if !compiled.graph.diags.is_empty() { /* render and exit */ }
-rut_vm::verify::verify(compiled.graph.program.as_ref().unwrap())?;
 
 // 3. Boot and drive — `Vm::builder()` is the only construction door.
 let limits = rut_vm::interp::Limits {
@@ -89,10 +90,11 @@ rut_vm::pkg_fn!(server, "emit", (OpaqueRef, &str, &str) -> (),
         Ok(())
     });
 
-let compiled = rut_driver::RutRun::new()
-    /* ..offers.. */
-    .pkg(server.build())
+let compiled = rut_driver::Session::builder()
+    /* ..bundles + hosts.. */
+    .host(server.build())
     .entrypoint("app")
+    .build()
     .compile()?;
 ```
 
@@ -118,14 +120,14 @@ the graph, the registration strings must spell the same tree.
 
 ### The `.compile()` law
 
-`RutRun::compile()` is the single terminal step. In order:
+`Session::compile()` is the single terminal step. In order:
 
 1. **auto-offer the core prelude** — unless a pkg named `core` was
    offered (first-pkg-wins override);
 2. **close the world** — every offered pkg mounts into the run's
-   internal table; the walk's yield already carried its groups, and
-   every module links — nothing appends after the walk;
-3. **the host registry** — every `Offer::Host` installs against the
+   internal table; the bundle already carried its groups, and
+   every module links — nothing appends after the mount;
+3. **the host registry** — every `.host(..)` pkg installs against the
    mounted rows snapshot. A mounted scope whose declared rows the
    installer does not bind is the loud panic (the `.d.rut` ↔ host-impl
    contract); an unmounted scope's rows merge inert — an embedder
@@ -148,69 +150,43 @@ The registry is consumed by `.build()`: every host thunk the program
 declares is resolved against it once, at boot. A declared-but-unbound
 fn is a **construction error**, never a mid-run trap.
 
-## The walk vs the offer
+## The program value vs the offer
 
-Two doors fill a run: the walk's yield is `Mounted`s — they mount
-through `mount(..)` — and byte carriers (a decoded archive, an
-assembled source member) offer through `pkg(..)`.
+Two doors fill a run: the program value composes (or parses) whole —
+`Session::builder().bundle(..)` — and host bodies ride the ONE
+non-bundle door, `.host(..)` (functions are not program data).
 
 **The walk** ([`rut-native`](#getting-the-crates)) reads a module
-directory — or a packed `.rutbundle` — and yields the closure:
+directory and answers the program value directly:
 
 | lane | what it does |
 |---|---|
-| `load_dir(dir)` | the walk: `[deps]` recursion (cycle guard, first-mount-wins, name-mismatch is an error), the root's `rut.lock` read fresh (an unpinned url refuses, naming `rut install`), the lock pins verified at the mount door, then the root-only `[dev-deps]` pass. Url deps are the loud no-fetcher error. |
-| `load_dir_with(dir, &remote)` | the same walk; url `deps` rows are collected, gated against the root's `rut.lock`, fetched over the host's `DepRemote`, and pinned at the mount door |
-| `load_dir_fetched(dir, &map)` | the walk over PRE-fetched url bytes — the sync core; tests and offline hosts hand a `url → bytes` map |
-| `load_path_session(path)` / `load_path_session_with(path, &remote)` | dispatch on the shape: a directory walks (above); a `.rutbundle` loads closed (below) |
+| `rut_native::dir_pkgs(dir)` | the closure: `[deps]` recursion (cycle guard, first-mount-wins, name-mismatch is an error), the lock pins vouched at the depot door, url rows served by the depot — a miss is the loud install-first refusal. Answers a `rut_driver::Bundle` (the frozen program; `.pkgs()` the members, `.root()` the root's name). |
+| `rut_native::tree_pkg(name)` | one toolchain-tree package (`rut/calc`, `rut/futures`, …) as a `rut_driver::Pkg`. A pkg whose `[deps]` pull a closure is refused — offer the whole closure (`dir_pkgs`) instead, never a silently-truncated world. |
 
-The yield is `rut_driver::Walk { pkgs, root }` — pure `Mounted`s plus
-the root's name. Mount each pkg through `mount(..)` (first-offer-wins —
-fold the walk into the chain) or pick pieces with `walked.pkg(name)`.
+**The program value** — [`rut_driver::Bundle`] — has two origins:
+the WIRE and HANDS:
 
-**The offer** is ONE verb, `RutRun::pkg(..)`, over the `Offer`
-classification — the same lib/host pair the manifest `type` field
-spells; the walk's `Mounted`s take the data door beside it,
-`RutRun::mount(..)` (first offer wins, exactly like the
-classification):
-
-| offer | what it is |
+| door | what it is |
 |---|---|
-| `pkg(&bundle)` — `Offer::Lib(&Bundle)` | a decoded `.rutbundle` archive: `Bundle::parse(&bytes)` decodes + verifies ONCE (CRC, version, group decode), the handle is reusable across runs, and each offer only relocates + mounts |
-| `pkg(rut_std::math::pkg())` — `Offer::Host(hp)` | host bodies — the embedding Rust's own rows |
-| `pkg(pack_inline_pkg(name, text))` | ephemeral source as a one-member source bundle — a pack method that assembles, never compiles; the run compiles the member when it is offered |
-| `mount(mounted)` | the walked pkg data — the dir/srczip walks' yield and the hand mounts' builder shape; the data door beside the classification |
+| `Bundle::parse(&bytes)` | a decoded `.rutbundle` archive: decodes + verifies ONCE (CRC, version, group decode); the handle CLONES — parse once, offer many, every offer re-mounts per world |
+| `Bundle::parse_srczip(&bytes)` | a packed source zip (the tree lane's own wire) staged as source pkgs — nothing compiled |
+| `Bundle::builder()` — `BundleBuilder::module(name, src, mode)` / `.manifest(m)` / `.pkg(pkg)` / `.build()` | composed pkgs — assembly only, never compiles; the run compiles the member when it is offered |
+| `.pkg(Pkg::builder(name, src, mode).children(rows).manifest(m).build())` | one package — the open record: source body, mounted mod tree, declaration |
+| `.pkg(Pkg::host_surface(name, text, file, children)?.build())` | a `.d.rut` surface lowered to host rows — the compose door over the lowering; `Err` is the loud refusal |
 
 An archive handle carries its strip restore too:
-`bundle.restore_symbols(&map)` — applied once, before any offer; every
+`program.restore_symbols(&map)` — applied once, before any offer; every
 subsequent offer carries the restored names
 ([symbol stripping](symbol-stripping.md)).
 
-The mounted pkg **data** behind the walk (the constructors tests and
-hosts spell by hand) is `Mounted`:
-
-| constructor | builds |
-|---|---|
-| `Mounted::source(name, text)` | the ordinary `.rut` body |
-| `Mounted::decl(name, text)` | a `.d.rut` surface (declaration mode) |
-| `Mounted::host(name, rows)` | the native rows — exported constants, bodyless host fns |
-| `Mounted::compiled(name, program)` | a decoded `.rutc` binary pushed as-is |
-| `lower_decl_module(text, children, file)` | a `.d.rut` lowered to host rows — the wasm hosts' surface lane; `children` is the mounted `mod` tree (`NAME/mod.d.rut` files, mount with `mount_mod_children` in Decl mode) and each row carries the path it lives under |
-
-A packed archive enters as `Bundle::parse(&bytes)` — the pure decode +
-verify — and `bundle.walk()` assembles the pkgs as a `Walk` (below);
-its members are `Mounted`s like any walked pkg.
-
-`Mounted` is pure data: the walker-found metadata (the `[deps]` table and
-the declaration rows the nameability law reads) is pub data on it —
-the graph only reads.
-
-Two offer lanes walk a directory **for someone else's program**:
-
-| lane | what it does |
-|---|---|
-| `rut_native::dir_pkgs(dir)` / `dir_pkgs_with(dir, &remote)` | offer one package directory — and, recursively, its `[deps]` — as walked pkgs. No dev-deps pass: the closure is the program's own `.compile()` law. |
-| `rut_native::tree_pkg(name)` | one toolchain-tree package (`rut/calc`, `rut/futures`, …). A pkg whose `[deps]` pull a closure is refused — offer the whole walk (`load_dir`) instead, never a silently-truncated world. |
+`Pkg` is a frozen capsule: reads only — `name()` (the mount spec),
+`src()`, `mode()`, `children()` (the mounted mod tree), `manifest()`
+(the declaration rows the nameability law reads); `named(..)` renames
+(a walked identity key to its bare name-half), `with_manifest(m)`
+restamps the declaration. The composed program rides the run through
+`Session::builder().bundle(program)` (first mount wins per pkg name;
+the LAST bundle's root claims the default entrypoint).
 
 `core` is never offered — `.compile()` auto-rides it. `calc_host` and
 the async pair are ordinary tree packages: the host offers
@@ -227,7 +203,8 @@ exactly the heads ITS manifest names — the manifest just travels
 structurally instead of as a file. Two builder doors:
 
 - **Real manifests** — parse the embedded jsonc and stamp it:
-  `Mounted::manifest(parse_manifest(include_str!("../pkg/rut.jsonc")))`.
+  `Pkg::builder(name, src, mode).manifest(parse_manifest(include_str!(
+      "../pkg/rut.jsonc"))).build()`.
   The tree's own `rut.jsonc` stays the single source of truth; the wasm
   host mounts every std pkg this way.
 - **Ad-hoc surfaces** — `Manifest::lib(name, &[heads])` stamps the
@@ -251,87 +228,53 @@ names (`ink_host`, `nmap_host`, `ink`, `pouch`, `nmapset`, `flow`,
 `core` stays row-free; the prelude is free by law), computed from the
 world the host actually mounts. A `use` outside the declared set is D5.
 
-## Url deps — the remote policy (`DepRemote` + `HttpRemote`)
+## Url deps — the depot (`Depot` + `HttpRemote`)
 
-The embedder supplies exactly three things: the fs policy ([`Source`]),
-the remote policy ([`DepRemote`]), and its own runtime. The `_with`
-lanes take `&dyn DepRemote` and nothing else: the remote matters only
-when the dep walk actually reaches a url row. Url-free projects and
-`.rutbundle`s are closed — they load with no remote named at all.
+The embedder supplies exactly three things: the fs policy
+([`Disk`](#the-two-seams--the-tree-lane-rut-native)), the dep depot
+([`Depot`]), and its own runtime for the wire. Url-free projects and
+`.rutbundle`s are closed — they load with no depot primed at all.
 
-The standard remote is **`rut_native::HttpRemote`** — cache-first, and
-**cache-only by default**: a hit NEVER touches the network, and a miss
-is the loud offline error (prime it with an embedder's
-`DepRemote::write`; the CLI's own `install` lane fills the
-global dep store under `$RUT_HOME`). Networking is the
-EXPLICIT `online` choice: a miss GETs (redirects on,
-loud status errors, a size cap, hard timeouts — 10 s to connect, 60 s
-for the whole request) on the remote's own private worker thread and
-writes the cache back atomically. Cache layout law:
-`<root>/<sha256(url)>.rutbundle`. The constructors take the cache root
-EXPLICITLY — nothing defaults to a write beside the project. The
-conventional embedder root is `rut_driver::deps_dir()`, the global
-dep store root the CLI lanes ride: the remote's flat entries sit
-BESIDE the store's `<name>@<pin>/` dirs (two address laws, one root —
-the store looks its dirs up by derivation and never scans, the flat
-files never collide), shared across projects, warm without
-per-project state. The futures come back READY, so any
-executor works — including the std-only noop-waker `block_on` poll
-loop the examples spell.
+The store is the DEPOT: `rut_driver::FileDepot::at(&mut fs, &rut_home())`
+— the global dep store the CLI lanes ride, shared across projects, warm
+without per-project state. A primed row vouches its pin: `put(name,
+url, artifact, tree)` derives the sha256 inside and rides the meta
+back (the lock render's input); `entry(name, sha, url)` reads the
+metadata + the body — the vouching read, the pin gate at the mount
+door. A row whose sha does not match the lock's is a miss (the loud
+`rut install` recipe), never a fallback.
 
-| constructor | behavior |
-|---|---|
-| `HttpRemote::at(root)` | an explicit cache root, **cache-only** — a miss never networks (the offline default; prime it with `DepRemote::write`) |
-| `HttpRemote::online(root)` | the same cache shape **with the wire armed** — a miss GETs (under hard timeouts); the explicit opt-in for installers and plugin loaders |
-| `path_for(url)` / `evict(url)` | the concrete entry path / delete a poisoned entry |
+The WIRE is `rut_native::HttpRemote` — install's own machinery,
+invisible to the driver: `get_bytes` GETs (redirects on, loud status
+errors, a size cap, hard timeouts — 10 s to connect, 60 s for the
+whole request) and caches nothing; the store's publish is install's
+verify-then-rename, never a side effect of a fetch. `HttpRemote::online()`
+is the wire-armed constructor.
 
 **Guaranteed-offline loads** (tests, CI, wasm-adjacent hosts, and — by
-default — every load): prime a cache-only remote, then load over it.
-The committed std artifacts play the wire — `DepRemote::write` is the
+default — every load): prime a closed-world depot, then pack over it.
+The committed std artifacts play the wire — the primed `put` is the
 stand-in for the GET:
 
 ```rust
-let remote = rut_native::HttpRemote::at(&cache_root);
-for (url, bytes) in vendored_rows {                  // parsed from rut.jsonc
-    rut_native::DepRemote::write(&remote, &url, &bytes)?;  // prime the cache
+let mut depot = rut_native::MemDepot::new();
+for (spec, url, bytes, tree) in vendored_rows {      // parsed from rut.jsonc
+    use rut_driver::Depot as _;
+    depot.put(spec, &url, &bytes, &tree)?;           // prime the depot (sha derives inside)
 }
-let loaded = block_on(rut_native::load_dir_with(project_dir, &remote))?;
+let packed = rut_driver::Packer::builder(&fs, &depot)
+    .build()
+    .pack(project_dir)?;
+let program = rut_driver::Bundle::parse(packed.bytes())?;
 ```
 
-**Memory hosts** (wasm, in-process tests) hand-roll the trait — one
-required method, sync impls are first-class via `std::future::ready`:
-
-```rust
-struct Mem(Vec<(String, Vec<u8>)>);
-
-impl rut_native::DepRemote for Mem {
-    fn fetch(&self, url: &str)
-        -> Pin<Box<dyn Future<Output = Result<Vec<u8>, rut_native::RemoteError>> + '_>> {
-        Box::pin(std::future::ready(
-            self.lookup(url).ok_or_else(|| rut_native::RemoteError::new(
-                format!("no bytes for {url}")))))
-    }
-    fn lookup(&self, url: &str) -> Option<Vec<u8>> {
-        self.0.iter().find(|(u, _)| u == url).map(|(_, b)| b.clone())
-    }
-    fn write(&self, url: &str, bytes: &[u8]) -> Result<(), rut_native::RemoteError> {
-        self.0.retain(|(u, _)| u != url);
-        Ok(self.0.push((url.to_string(), bytes::to_vec())))
-    }
-}
-```
+**Memory hosts** (wasm, in-process tests) prime the same closed world
+— `MemDepot` IS the in-memory depot; the bytes arrive however the host
+gets them (a browser `fetch` bridge, vendored maps, test fixtures).
 
 The walk still owns WHAT the bytes are: the pin is **lock law** — the
-root's `rut.lock` (url → sha256), gated before any fetch and verified
-at the mount door on every load — fresh fetch, cache hit, vendored
-map, test fixture.
-
-**The filesystem policy** is `rut_native::Source` — string keys, all
-key math in the impl. `FsSource::at(dir)` is the real filesystem with
-the root baked in; a `Path` lives only inside its impls. A test or a
-memory host answers `read`/`resolve` with lookups instead of files.
-The `load_dir*` lanes bake `FsSource` in; a custom `Source` hosts the
-walk through `dir_pkgs`-shaped collectors of your own.
+root's `rut.lock` (url → sha256), verified at the depot door on every
+load — fresh fetch, store hit, primed fixture.
 
 ## Module bundles
 
@@ -339,23 +282,18 @@ A packed `.rutbundle` is the same contract zipped — loading it never
 fetches (bundles are closed; their closure rode inside at pack time):
 
 ```rust
-// from a file: the walk adds only the file read
-let loaded = rut_native::load_bundle_session(Path::new("vendor/plugin.rutbundle"))?;
-
 // from bytes (embedders, tests, wasm): decode + verify ONCE —
-// the handle is reusable across runs (offer it with pkg(&bundle))
-let bundle = rut_driver::Bundle::parse(&bytes)?;
+// the handle CLONES across runs (Session::builder().bundle(program.clone()))
+let program = rut_driver::Bundle::parse(&bytes)?;
 ```
 
 Both root kinds load (a compiled root with its groups and its
 pack-time scope ledger, rebased at the close of the world; a decl
 root as the pkg's host rows), first-mount-wins, and the bundle root's
-package name is `loaded.root`. Wasm hosts `include_bytes!` the
-committed artifact and parse through `Bundle::parse`. For the
-url-dep *walk* (pins, closure checks, the archive's identity-keyed
-groups) stay on the `load_dir*` lanes — a bundle mount is the offer,
-not the walk. The container, the manifest grammar, and the reader are
-[module bundles](bundles.md).
+package name claims the default entrypoint. Wasm hosts
+`include_bytes!` the committed artifact and parse through
+`Bundle::parse`. The container, the manifest grammar, and the wire
+are [module bundles](bundles.md).
 
 **What to take from a url** is the engine's instantiation law, read
 from the embedding side: a compiled bundle serves host surfaces,
@@ -370,45 +308,34 @@ the directory), and a bundle-mounted json names its
 pack-time dev closure in its ledger, so the consumer's closure must
 contain those names.
 
-## The walk API (`rut-native`)
+## The two seams + the tree lane (`rut-native`)
 
 | API | Meaning |
 |---|---|
-| `Source` | the one filesystem door, STRING keys: `read(key)`, `resolve(from, spec)`, `root()` — the key math is the impl's; a `Path` crosses nothing |
-| `FsSource::at(dir)` | the real filesystem with the root baked in |
-| `DepRemote` | the url-dep contract: `fetch(&self, url) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, RemoteError>> + '_>>` (required), `lookup`, `write` — the call site owns HOW bytes arrive (transport, cache, offline policy). Dyn-compatible (hand-rolled boxing, no async-trait), deliberately **not** `+ Send`: a browser `fetch` bridge is `!Send`, and sync impls (cache hits, fixtures) are first-class |
-| `HttpRemote` | the standard remote: cache-first (`<root>/<sha256(url)>.rutbundle`), **cache-only by default** (`at` — a miss is the loud offline error), the wire only on `online` (a miss GETs under hard timeouts and writes back atomically); the root is always explicit — the conventional embedder root is `rut_driver::deps_dir()`; `path_for`/`evict` are concrete |
-| `load_dir(dir)` / `load_dir_with(dir, &remote)` / `load_dir_fetched(dir, &map)` | the walk and its fetched lanes — the yield is `rut_driver::Walk` ([the walk vs the offer](#the-walk-vs-the-offer)) |
-| `load_path_session(path)` / `load_path_session_with(path, &remote)` | dispatch on the shape: directory walk or closed `.rutbundle` |
-| `load_bundle_session(path)` | load a packed `.rutbundle` from disk — the pure container lane plus the file read |
-| `dir_pkgs(dir)` / `dir_pkgs_with(dir, &remote)` | the OFFER lane: a package directory walked for someone else's program (no dev pass, no gate) |
-| `tree_pkg(name)` | one toolchain-tree package (`rut/<name>`); a `[deps]` closure is refused |
-| `load_module_source(path)` | one `.rut` file's text — a loose file is a single module, no manifest |
-| `prefetch_urls(&src, &dir, &pins, &remote)` | collect a manifest's url rows and fetch them, gated by the lock's pins — the `_with` lanes' input step |
-| `pack_dir(dir)` / `pack_dir_opts(dir, &opts)` / `pack_dir_zip(dir)` (with the `*_fetched` cores and the async `pack_dir_opts_with` / `pack_dir_zip_with` lanes) | pack a module directory into a deterministic artifact — a **compiled** `.rutbundle` root for a lib pkg, a **decl** root for a host pkg (`type` routes; `format_version` is 13), or the source `.zip` through `pack_dir_zip`; returns the bytes ([module bundles](bundles.md)) |
-| `default_out_path(dir)` | the conventional pack output path |
+| `Disk` (`impl rut_driver::Fs`) | the real filesystem — the walk's read/list/write half over std, STRING keys (`/`-joined), the UNFOLLOWED entry type on `list` (a symlink to a dir is not a dir — the walk never descends links) |
+| `MemDepot` | the closed-world depot — a primed `BTreeMap` keyed `(name, sha, url)`; data only, no law inside (the closed-world flavor of install's validate-before-publish and the embedder tests) |
+| `HttpRemote` | the wire: `get_bytes` (install's fetcher — a miss GETs under hard timeouts and caches nothing; the store's publish is install's verify-then-rename) and `online()`. The conventional embedder depot is `FileDepot::at(&mut fs, &rut_home())` — the home explicit, the wire invisible to the driver |
+| `dir_pkgs(dir)` | one package directory — and, recursively, its `[deps]` — as the program value (`rut_driver::Bundle`): the Source-mode pack stages the closure without compiling, `Bundle::parse_srczip` answers it. Url rows resolve through the handed-in depot — a miss is the loud install-first refusal |
+| `tree_pkg(name)` | one toolchain-tree package (`rut/<name>`) as a `rut_driver::Pkg`; a `[deps]` closure is refused — offer the whole closure (`dir_pkgs`) instead |
+| `rut_home()` | `$RUT_HOME` → `$HOME/.rut` → the degenerate `.rut`, read per call — the env law's one home |
 
 ## The run chain API (`rut-driver`)
 
 | API | Meaning |
 |---|---|
-| `.pkg(offer)` | the ONE offering verb over the `Offer` classification — `pkg(&bundle)` (`Offer::Lib`), `pkg(host_pkg)` (`Offer::Host`), `pkg(pack_inline_pkg(name, text))` for ephemeral source. FIRST OFFER WINS: a pkg whose name is already offered is ignored |
-| `.mount(mounted)` | the data door beside the classification — the walk's `Mounted`s and the hand mounts' builder shape enter here; byte carriers (a decoded archive, an assembled source member) offer through `.pkg(..)` instead. First offer wins, exactly like the classification |
-| `.entrypoint(name)` | the root pkg — the graph compiles it and its transitive uses |
-| `.compile() -> Result<Compiled, RunError>` | the terminal step ([the law](#the-compile-law)) |
-| `Compiled { graph, hosts }` | the linked graph (diags inside — check `graph.diags` before trusting `graph.program`) and the host registry every `Offer::Host` installed |
-| `Bundle::parse(&bytes)` | decode + verify an archive ONCE (CRC, version, group decode) — the handle is reusable across runs; `bundle.restore_symbols(&map)` restores a stripped artifact's names on the handle ([symbol stripping](symbol-stripping.md)); `bundle.walk()` is the raw mount assembly |
-| `Walk { pkgs, root }` | a walk's yield; `walked.pkg(name)` picks one pkg |
-| `Mounted::source / decl / host / compiled` | the walked pkg data's constructors ([the offer](#the-walk-vs-the-offer)) |
+| `Session::builder()` | the compose lane: `.bundle(program)` (first mount wins per pkg name; the LAST bundle's root claims the default entrypoint), `.host(host_pkg)` (the binding lane — the ONE non-bundle door), `.entrypoint(name)` (outranks every bundle root), `.build()`, `.compile()` ([the law](#the-compile-law)) |
+| `Compiled { graph, hosts }` | the linked graph (diags inside — check `graph.diags` before trusting `graph.program`), the host registry every `.host(..)` pkg installed, and `Compiled::ir_dump()` — the record's own IR read |
+| `Bundle::parse(&bytes)` | decode + verify an archive ONCE (CRC, version, group decode) — the handle CLONES (parse once, offer many); `program.restore_symbols(&map)` restores a stripped artifact's names on the handle ([symbol stripping](symbol-stripping.md)) |
+| `Bundle::parse_srczip(&bytes)` | a packed source zip staged as source pkgs — nothing compiled |
+| `Bundle::builder()` / `BundleBuilder::module / manifest / pkg / build` | the compose lane over HANDS: `module(name, src, mode)` starts the root; `.pkg(Pkg)` adds a package; `.build()` freezes |
+| `Pkg::builder(name, src, mode)` / `.children(rows)` / `.manifest(m)` / `.build()` | the open record — a source body, its mounted mod tree, its declaration |
+| `Pkg::host_surface(name, text, file, children)` | a `.d.rut` surface lowered to host rows (`children` = the mounted `mod` tree — a declared child with no mounted `NAME/mod.d.rut` is a loud error; registration is path-qualified, `pkg::net::connect`); `Err` is the loud refusal |
+| `Pkg` reads | `name()` (the mount spec) · `src()` · `mode()` · `children()` · `manifest()`; `named(name)` renames (a walked identity key to its bare half), `with_manifest(m)` restamps the declaration |
+| `program.expected_host_fns()` / `program.host_pkg_ctx()` | the declared rows, flattened (the raw lane's `verify_against` input) / partitioned by scope (hosts building registries OUTSIDE the chain) |
 | `RunError` | why a run refused to compose or compile — shape (bad name, missing entrypoint) or closure (a `use` nothing offered resolves); the message IS the diagnostic |
-| `declared_host_fns(pkgs)` | the declared rows, async-expanded, flattened — the raw lane's `verify_against` input |
-| `host_pkg_ctx(pkgs)` | the declared rows, partitioned by scope — for hosts that build registries OUTSIDE the chain (a bench probe's fresh `Vm` per iteration, a raw-row host's `verify_against`) |
-| `compile_module(src, mode, name)` | the single-source lane: the core prelude auto-rides, the source offers as the root pkg, one `.compile()` — returns diags, AST/IR dumps, and the binary. The walked packages (the calc pair, the async pair) are NOT here: a host that wants them offers `rut_native::tree_pkg(..)` |
-| `compile_program(src, mode, name)` / `compile_program_resolved(..)` / `ir_dump_of(..)` | the raw pipeline pieces (tooling) |
-| `lower_decl_module(text, children, file)` | lower a `.d.rut` surface to host rows (`children` = the mounted `mod` tree — a declared child with no mounted `NAME/mod.d.rut` is a loud error; registration is path-qualified, `pkg::net::connect`) |
-| `bundle::{parse_manifest, Bundle, Layout, ..}` | the container codec, the `rut.jsonc` grammar, the reader (both root kinds) — pure, in-memory |
-| `pack::{pack, pack_inline_pkg, PackOpts, ..}` | the pure emit half of packing (`rut-native` owns the walk + dev tables + the gate); `pack_inline_pkg(name, text)` assembles a one-member source bundle — never compiles |
-| `sha256_hex(bytes)` | pin arithmetic (pure) |
+| `bundle::{parse_manifest, parse_bundle, write_bundle, read_entry, ..}` | the container codec, the `rut.jsonc` grammar, the entry helpers — pure, in-memory |
+| `pack::{PackMode, Packed, Packer, PackerBuilder, PackError}` | the directory's one door: `Packer::builder(&fs, &depot)` takes the two seams, `.mode(..)`/`.strip(..)` ride the builder, `pack(dir)` answers `Packed` (the bytes) |
+| `EntryMeta::of(name, url, artifact)` / `EntryMeta::sha256_of(bytes)` | the depot entry's record — the ONE hashing door (the pin arithmetic lives behind it) / the bare-hex read for a pin that names no entry yet |
 
 `mode` is `Mode::Impl` for `.rut` and `Mode::Decl` for `.d.rut`
 ([host fns and declaration files](host-fns.md)).

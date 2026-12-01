@@ -1,10 +1,9 @@
-//! The one-module compiler: [`compile_program`] /
-//! [`compile_program_resolved`]. One ~1,400-line function by decision —
-//! the phases share too much live state to split without a borrow
-//! fight; the module owns the surface snapshot, the seed attach, and
-//! the debug dumps.
-
-use rut_ast::AstPrinter;
+//! The pre lane — the one-module compiler behind the graph: the Doc
+//! arrives pre-parsed (the graph walk's validation parse), the dumps
+//! are never rendered (embedded lanes never read them). One
+//! ~1,400-line function by decision — the phases share too much live
+//! state to split without a borrow fight; the module owns the surface
+//! snapshot and the seed attach.
 use rut_core::binary::Program;
 use rut_core::ops::Op;
 use rut_core::types::{TyKind, TypeId, TY_I32, TY_NIL};
@@ -20,10 +19,8 @@ type TraitMapRow<'a> = (
     String,
     String,
 );
-use rut_ast::parser::{parse_with_recover, Mode};
 use rut_lir::check::{Ctx, FnKey, Inst, AMBIENT_SITE};
 
-use super::dump::ir_dump_of;
 use super::seeds::Seeds;
 
 /// The marker's wire code (v20): the closed set is validated at
@@ -115,116 +112,38 @@ fn respell_surface_ty(
 
 /// A compiled module. `program` still carries scope-qualified ids — the
 /// driver links a graph and flattens once.
-pub struct ProgramOutput {
-    pub diags: Vec<Diag>,
-    pub ast_dump: String,
-    pub ast_json: String,
-    pub ir_dump: String,
-    pub program: Option<Program>,
+pub(crate) struct ProgramOutput {
+    pub(crate) diags: Vec<Diag>,
+    pub(crate) program: Option<Program>,
     /// the instantiation requests this unit routed to declaring
     /// packages (owner-anchored generics): `(owner, decl, args)` — the
     /// graph resolves them after the walk
-    pub requests: Vec<rut_lir::check::InstRequest>,
+    pub(crate) requests: Vec<rut_lir::check::InstRequest>,
     /// the exported generics whose templates could not lower as
     /// instantiation-independent bodies — `(decl text, construct)`.
     /// FATAL at pack (the pinned stability law); an ordinary compile
     /// runs untouched (the window drops, the unit's own diags are not
     /// the unit's error).
-    pub template_failures: Vec<(String, String)>,
+    pub(crate) template_failures: Vec<(String, String)>,
 }
 
-/// Compile one module under `scope`, binding used function surfaces.
-/// Does not flatten or encode. Each
-/// bound use carries its exporter's spec; no origin map —
-/// the single-file law, so the orphan check is inert here beyond the
-/// bound names' origins.
-pub fn compile_program(
-    src: &str,
-    mode: Mode,
-    module_name: &str,
-    scope: rut_core::ScopeId,
-    uses: &[(rut_core::ScopeId, rut_core::binary::Surface, String)],
-) -> ProgramOutput {
-    // the direct lane's third tuple element is both the mount key and
-    // the spelled head (a hand-offered surface binds under the name
-    // its caller passed)
-    let uses4: Vec<(rut_core::ScopeId, rut_core::binary::Surface, String, String)> = uses
-        .iter()
-        .map(|(s, surf, o)| (*s, surf.clone(), o.clone(), o.clone()))
-        .collect();
-    compile_program_resolved(
-        src,
-        mode,
-        module_name,
-        scope,
-        &uses4,
-        !uses.is_empty(),
-        &Seeds::none(),
-        &rut_lir::check::ModInputs::flat(),
-        &[],
-        &[],
-        &[],
-    )
-}
-
-/// As [`compile_program`] but with an explicit `allow_uses` flag — the
-/// graph compiler resolves every specifier itself — and with `seeds`
-/// carrying the owner side of consumer instantiation requests: the
-/// requesters' type descriptors (one sparse block per requester scope)
-/// and the instantiations to materialize before the compile roots.
-/// `mods` carries the file-module inputs (phase 3): the concatenated
-/// text's file layout and the scope tree — flat for single-file
-/// packages. `own_uses` carries the own-package use bindings the
-/// graph validation recorded: `(importing file mod path, bound name,
-/// target module)` — the bare-name ladder resolves these through the
-/// target module's decls, per file. `dep_decls` carries the deps'
-/// per-module decl rows keyed by the spelled head (the validated-must-
-/// bind classification input: the visibility/kind row that spells the
-/// use-line fix) — a head with no entry (a compiled dep's binary, the
-/// direct lane) classifies generically.
+/// The pre lane's one entry: the caller hands a pre-parsed module (the
+/// graph walk's validation parse — the Doc carries the tree AND the
+/// normalized text its spans index). `Seeds` carries the owner side of
+/// consumer instantiation requests: the requesters' type descriptors
+/// (one sparse block per requester scope) and the instantiations to
+/// materialize before the compile roots. `mods` carries the
+/// file-module inputs (phase 3): the concatenated text's file layout
+/// and the scope tree — flat for single-file packages. `own_uses`
+/// carries the own-package use bindings the graph validation recorded:
+/// `(importing file mod path, bound name, target module)` — the
+/// bare-name ladder resolves these through the target module's decls,
+/// per file. `dep_decls` carries the deps' per-module decl rows keyed
+/// by the spelled head (the validated-must-bind classification input:
+/// the visibility/kind row that spells the use-line fix) — a head with
+/// no entry (a compiled dep's binary) classifies generically.
 #[allow(clippy::too_many_arguments)]
-pub fn compile_program_resolved(
-    src: &str,
-    mode: Mode,
-    module_name: &str,
-    scope: rut_core::ScopeId,
-    uses: &[(rut_core::ScopeId, rut_core::binary::Surface, String, String)],
-    allow_uses: bool,
-    seeds: &Seeds<'_>,
-    mods: &rut_lir::check::ModInputs,
-    own_uses: &[(String, String, String)],
-    foreign_uses: &[(String, String, Vec<String>)],
-    dep_decls: &[(
-        String,
-        std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>,
-    )],
-) -> ProgramOutput {
-    // the CLI's dump lane pays for the AST renders; the graph lane
-    // (every embedded compile) never reads them, and the text+json
-    // render of a real module dwarfs its parse — so the renders are
-    // opt-in and the parse can arrive pre-done (the graph walk already
-    // parsed the unit once for use validation)
-    compile_program_inner(
-        parse_with_recover(src.to_string(), mode),
-        module_name,
-        scope,
-        uses,
-        allow_uses,
-        seeds,
-        mods,
-        own_uses,
-        foreign_uses,
-        dep_decls,
-        true,
-    )
-}
-
-/// As [`compile_program_resolved`], but the caller may hand a
-/// pre-parsed module (the graph walk's validation parse — the Doc
-/// carries the tree AND the normalized text its spans index)
-/// and decline the AST dump renders (embedded lanes never read them).
-#[allow(clippy::too_many_arguments)]
-pub fn compile_program_pre(
+pub(crate) fn compile_program_pre(
     parsed: rut_ast::Doc,
     module_name: &str,
     scope: rut_core::ScopeId,
@@ -250,7 +169,6 @@ pub fn compile_program_pre(
         own_uses,
         foreign_uses,
         dep_decls,
-        false,
     )
 }
 
@@ -295,31 +213,22 @@ fn compile_program_inner(
         String,
         std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>,
     )],
-    want_dumps: bool,
 ) -> ProgramOutput {
-    let fail = |diags: Vec<Diag>, ast_dump: String, ast_json: String| ProgramOutput {
+    let fail = |diags: Vec<Diag>| ProgramOutput {
         diags,
-        ast_dump,
-        ast_json,
-        ir_dump: String::new(),
         program: None,
         requests: Vec::new(),
         template_failures: Vec::new(),
     };
     // the Doc IS the unit's artifact: `text` is the NORMALIZED text
-    // every span indexes (the renders and the line/col table slice
-    // it — never a caller's raw input)
+    // every span indexes (the line/col table slices it — never a
+    // caller's raw input)
     let text = pre.text(pre.span());
     let ast = pre.ast();
     let mut diags: Vec<Diag> = Vec::new();
-    let (ast_dump, ast_json) = if want_dumps {
-        (AstPrinter::text_of(ast, text), AstPrinter::json_of(ast))
-    } else {
-        (String::new(), String::new())
-    };
     if !ast.is_clean() {
         diags.extend(ast.errors().iter().cloned());
-        return fail(diags, ast_dump, ast_json);
+        return fail(diags);
     }
     // Intern every used surface name, so a member reached qualified
     // (`math::sqrt(x)` after a use, or the pkg-rooted
@@ -1252,7 +1161,7 @@ fn compile_program_inner(
         }
         if !bad.is_empty() {
             diags.append(&mut bad);
-            return fail(diags, ast_dump, ast_json);
+            return fail(diags);
         }
     }
     // the carried mirror rows join the instantiation maps (see
@@ -1365,17 +1274,17 @@ fn compile_program_inner(
     for root in roots {
         if ctx.compile_queue(root).is_err() {
             diags.append(&mut ctx.diags);
-            return fail(diags, ast_dump, ast_json);
+            return fail(diags);
         }
     }
     if !ctx.diags.is_empty() {
         diags.append(&mut ctx.diags.clone());
-        return fail(diags, ast_dump, ast_json);
+        return fail(diags);
     }
     diags.append(&mut ctx.diags);
     if ctx.drain_queue().is_err() || !ctx.diags.is_empty() {
         diags.append(&mut ctx.diags);
-        return fail(diags, ast_dump, ast_json);
+        return fail(diags);
     }
     // vtable pass 1: collects the impl fills and queues their bodies
     // (they drain with the seeds below); the SHIPPED rows assemble at
@@ -1383,7 +1292,7 @@ fn compile_program_inner(
     // that cannot compile is a unit error — the diag joins ctx.diags.
     if ctx.build_vtables().is_err() || !ctx.diags.is_empty() {
         diags.append(&mut ctx.diags);
-        return fail(diags, ast_dump, ast_json);
+        return fail(diags);
     }
     // per-type disposal rows: `(target type, dispose func id)` per
     // `impl ..: Disposal` — the release path's table, flowing module→link
@@ -1391,7 +1300,7 @@ fn compile_program_inner(
     let disposal_impls = ctx.disposal_impls();
     if !ctx.diags.is_empty() {
         diags.append(&mut ctx.diags);
-        return fail(diags, ast_dump, ast_json);
+        return fail(diags);
     }
     // finalize the entry table: `entry fn`s — the whole
     // host-callable surface (`main` is an ordinary name: a
@@ -2415,7 +2324,7 @@ fn compile_program_inner(
         for root in late_roots {
             if ctx.compile_queue(root).is_err() {
                 diags.append(&mut ctx.diags);
-                return fail(diags, ast_dump, ast_json);
+                return fail(diags);
             }
         }
     }
@@ -2425,7 +2334,7 @@ fn compile_program_inner(
     diags.append(&mut ctx.diags);
     if ctx.drain_queue().is_err() || !ctx.diags.is_empty() {
         diags.append(&mut ctx.diags);
-        return fail(diags, ast_dump, ast_json);
+        return fail(diags);
     }
     // the trait-method slot table enumerates the FINAL trait table —
     // after the second drain: the seeded bodies mint trait
@@ -2439,7 +2348,7 @@ fn compile_program_inner(
         Ok(v) if ctx.diags.is_empty() => v,
         Err(()) | Ok(_) => {
             diags.append(&mut ctx.diags);
-            return fail(diags, ast_dump, ast_json);
+            return fail(diags);
         }
     };
     let mut iface_slots = Vec::new();
@@ -2528,7 +2437,7 @@ fn compile_program_inner(
             }
             if ctx.drain_queue().is_err() {
                 diags.append(&mut ctx.diags);
-                return fail(diags, ast_dump, ast_json);
+                return fail(diags);
             }
         }
     }
@@ -2797,11 +2706,6 @@ fn compile_program_inner(
     for f in funcs.iter_mut() {
         f.pos = f.spans.iter().map(|(_, lo)| line_col(*lo)).collect();
     }
-    let ir_dump = if want_dumps {
-        ir_dump_of(&funcs, &ctx.interner)
-    } else {
-        String::new()
-    };
     // the program's interner moves out of the Ctx; the surface carries a
     // clone so it stays self-contained when it crosses to a using module
     // (the ids it carries stay valid: interning is append-only, so the
@@ -2854,9 +2758,6 @@ fn compile_program_inner(
     };
     ProgramOutput {
         diags,
-        ast_dump,
-        ast_json,
-        ir_dump,
         program: Some(program),
         requests,
         template_failures,

@@ -38,9 +38,8 @@ Name the engine crates as git dependencies:
 ```toml
 [dependencies]
 rut-driver = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
-rut-core   = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
-rut-ast    = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
 rut-vm     = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
+rut-ast    = { git = "https://github.com/hpp2334/rut.git", rev = "<commit-hash>" }
 ```
 
 Grab the current commit and drop it into every `rev`:
@@ -50,10 +49,12 @@ git ls-remote https://github.com/hpp2334/rut.git HEAD
 ```
 
 Pin **all** the rut crates to the **same** rev — cargo then resolves
-them to a single checkout, one consistent engine. These four are the
-minimal embedder set: the run chain, binary decode, the parser's
-`Mode`, and verify + the VM itself. Add `rut-native` the same way when
-the program walks in from a directory — it is the filesystem/wire half
+them to a single checkout, one consistent engine. These three are the
+minimal embedder set for the smoke below: the run chain, the parser's
+`Mode`, and the VM itself — the compile verifies, the VM decodes (the
+driver pulls `rut-core` and the rest transitively). Add `rut-native`
+the same way when the program walks in from a directory — it is the
+filesystem/wire half
 ([embedding and native modules](../reference/embedding.md)).
 
 ### Pin the nightly
@@ -76,46 +77,41 @@ One rut module — compiled, verified, booted, called from Rust — the
 [embedding loop](../reference/embedding.md) at minimum size:
 
 ```rust
-use std::rc::Rc;
-
-use rut_ast::parser::Mode;
+use rut_driver::{BundleBuilder, Session};
 use rut_vm::interp::{HostRegistry, Limits, Vm};
 
 const SRC: &str = "entry fn answer() -> i32 { return 6 * 7; }";
 
 fn main() -> Result<(), String> {
     // 1. compile the module — the core prelude auto-rides
-    let out = rut_driver::compile_module(SRC, Mode::Impl, "app");
-    if !out.diags.is_empty() {
-        for d in &out.diags {
+    let compiled = Session::builder()
+        .bundle(BundleBuilder::module("app", SRC, rut_ast::parser::Mode::Impl).build())
+        .build()
+        .compile()
+        .map_err(|e| e.msg)?;
+    if !compiled.graph.diags.is_empty() {
+        for d in &compiled.graph.diags {
             eprintln!("error: {}", d.msg);
         }
         std::process::exit(1);
     }
-
-    // 2. decode and verify the binary
-    let prog = rut_core::binary::decode(&out.binary.unwrap())?;
-    rut_vm::verify::verify(&prog)?;
-
-    // 3. boot the VM — `Limits::default()` is uncapped
-    let limits = Limits::default();
+    // 2. boot the VM — `Limits::default()` is uncapped
     let mut vm = Vm::builder()
-        .program(Rc::new(prog))
-        .limits(limits)
+        .compiled(compiled)
+        .limits(Limits::default())
         .hosts(HostRegistry::new())
         .build()
         .map_err(|e| e.msg)?;
-
-    // 4. call an export, get a Rust value back
+    // 3. call an export, get a Rust value back
     let answer: i32 = vm.call::<_, i32>("answer", ()).map_err(|t| t.msg)?;
-    println!("answer = {answer}"); // 42
+    println!("{answer}");
     Ok(())
 }
 ```
 
 `entry fn` is the host-callable surface — what `vm.call` can name.
-`cargo run` prints `answer = 42`: a rut value crossed into Rust
-unchanged, no std bindings involved.
+`cargo run` prints `42`: a rut value crossed into Rust unchanged, no
+std bindings involved.
 
 When the program uses the std packages (`ink`, `pouch`, `json`, …), add
 `rut-std` as a dependency the same way and bind its `pkg()` builders —
@@ -209,8 +205,8 @@ cat > hello/rut.jsonc <<'EOF'
   "name": "hello",
   "deps": {
     // ink — the toolchain's logger package, served by jsDelivr at the
-    // std-v19 tag; the pin lives in rut.lock, one install below
-    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/ink.zip" }
+    // std-v23 tag; the pin lives in rut.lock, one install below
+    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v23/dist/std/ink.zip" }
   }
 }
 EOF
@@ -227,7 +223,7 @@ rut run hello
 ```
 
 ```text
-install: ink — downloading https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/ink.zip
+install: ink — downloading https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v23/dist/std/ink.zip
 install: ink — downloaded (2883 bytes)
 install: 1 url deps resolved — 1 downloaded, 0 cache hits (2883 bytes total)
 rut.lock written: 1 rows (1 added, 0 changed, 0 dropped)

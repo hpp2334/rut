@@ -31,37 +31,52 @@ fn pack_world() -> Vec<u8> {
         "use lib::{ four };\nentry fn main() -> i64 { return four(); }\n",
     )
     .unwrap();
-    rut_native::pack_dir(&app).expect("pack")
+    let fs = rut_native::Disk::new();
+    let depot = rut_native::MemDepot::new();
+    rut_driver::Packer::builder(&fs, &depot)
+        .mode(rut_driver::PackMode::Bin)
+        .build()
+        .pack(&app.to_string_lossy())
+        .expect("pack")
+        .bytes()
+        .to_vec()
 }
 
 #[test]
 fn compiled_bundle_mounts_from_bytes_and_runs() {
     let bytes = pack_world();
-    // the mount: bytes in, no fs — decode once, walk the yield
+    // the mount: bytes in, no fs — decode once, the program's reads
+    // answer what mounted
     let bundle = rut_driver::Bundle::parse(&bytes).expect("load");
-    let loaded = bundle.walk().expect("load");
-    assert_eq!(loaded.root, "app");
+    assert_eq!(bundle.root(), "app");
     // the root and its dep mounted as compiled bodies — decoded
-    // programs, not sources. The dep group mounts under its content
-    // identity, so the lookup goes by the bare name half
-    assert!(matches!(
-        loaded.pkg("app").unwrap().body,
-        rut_driver::MountedBody::Compiled(_)
-    ));
-    let lib = loaded
-        .pkgs
+    // programs, not sources (a compiled body carries NO src). The dep
+    // group mounts under its content identity, so the lookup goes by
+    // the bare name half
+    let app = bundle
+        .pkgs()
         .iter()
-        .find(|p| rut_driver::bundle::parse_identity(&p.spec).map(|(n, _)| n) == Some("lib"))
+        .find(|p| p.name() == "app")
+        .expect("the root mounted");
+    assert!(app.src().is_empty(), "decoded programs, not sources");
+    let lib = bundle
+        .pkgs()
+        .iter()
+        .find(|p| rut_driver::bundle::parse_identity(p.name()).map(|(n, _)| n) == Some("lib"))
         .expect("the lib group mounted");
-    assert!(matches!(lib.body, rut_driver::MountedBody::Compiled(_)));
-    // the ordinary pipeline takes over: compile the chain (the
+    assert!(lib.src().is_empty(), "decoded programs, not sources");
+    // the ordinary pipeline takes over: compose the program (the
     // compiled-mount arm rebases and pushes), link, verify, run
-    let g = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-        .entrypoint(&loaded.root)
+    let mut program = rut_driver::Bundle::builder();
+    for p in bundle.pkgs() {
+        program = program.pkg(p.clone());
+    }
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(bundle.root())
+        .build()
         .compile()
         .expect("compile the walk");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);

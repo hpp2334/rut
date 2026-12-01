@@ -20,11 +20,13 @@
 //! - the pack lane mirrors the discovery (it verifies the exact
 //!   layout the reader mounts back) and refuses the both-missing dir.
 
+mod common;
+
+use std::collections::BTreeMap;
 use std::path::Path;
 
-use rut_core::types::{TY_BYTES, TY_I64, TY_STR};
-use rut_driver::{HostRow, MountedBody};
-use rut_native::{load_path_session, pack_dir};
+use common::{empty, load_path, pack_bin, pkg_named};
+use rut_core::types::{TY_BYTES, TY_I64, TY_OPAQUE, TY_STR};
 
 /// A temp module dir from a manifest + file map (the host_pkgs
 /// fixture shape, nested paths included).
@@ -44,11 +46,17 @@ fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("host-default-root-{tag}"))
 }
 
-fn rows_of(pkg: &rut_driver::Mounted) -> Vec<HostRow> {
-    let MountedBody::Host { host_funcs, .. } = &pkg.body else {
-        panic!("a host body")
-    };
-    host_funcs.clone()
+/// The demand-side rows of one loaded host pkg — `row name →
+/// (params, ret)`, the names path-qualified under the pkg scope.
+fn rows_of(
+    pkg: &rut_driver::Pkg,
+) -> BTreeMap<String, (Vec<rut_core::types::TypeId>, rut_core::types::TypeId)> {
+    let program = rut_driver::Bundle::builder().pkg(pkg.clone()).build();
+    program
+        .host_pkg_ctx()
+        .rows_of(pkg.name())
+        .expect("a host body")
+        .clone()
 }
 
 #[test]
@@ -63,13 +71,14 @@ fn the_default_root_is_discovered_without_an_entry_type() {
             ("src/mod.d.rut", "pub host fn ping() -> bool;\n"),
         ],
     );
-    let loaded = load_path_session(&dir).expect("loads");
-    assert_eq!(loaded.root, "flat_host");
-    assert!(loaded.pkg("flat_host").unwrap().mods.is_empty());
-    assert_eq!(
-        rows_of(loaded.pkg("flat_host").unwrap())[0].full_name("flat_host"),
-        "flat_host::ping",
-    );
+    let loaded = load_path(&dir, &empty()).expect("loads");
+    assert_eq!(loaded.root(), "flat_host");
+    let flat_host = pkg_named(&loaded, "flat_host");
+    assert!(flat_host.children().is_empty());
+    let rows = rows_of(flat_host);
+    let mut want = BTreeMap::new();
+    want.insert("ping".to_string(), (vec![], rut_core::types::TY_BOOL));
+    assert_eq!(rows, want, "the one flat row registers as flat_host::ping");
 
     // then the tree: the root declares children, the rows ride
     // path-qualified — indistinguishable from a spelled entry's mount
@@ -88,16 +97,17 @@ fn the_default_root_is_discovered_without_an_entry_type() {
             ),
         ],
     );
-    let loaded = load_path_session(&dir).expect("loads");
-    let m = loaded.pkg("myhost").unwrap();
-    assert_eq!(m.mods.keys().collect::<Vec<_>>(), vec!["net"]);
-    assert_eq!(
-        rows_of(m)
-            .iter()
-            .map(|r| r.full_name("myhost"))
-            .collect::<Vec<_>>(),
-        vec!["myhost::legacy_ping", "myhost::net::connect"],
+    let loaded = load_path(&dir, &empty()).expect("loads");
+    let m = pkg_named(&loaded, "myhost");
+    assert_eq!(m.children().keys().collect::<Vec<_>>(), vec!["net"]);
+    let rows = rows_of(m);
+    let mut want = BTreeMap::new();
+    want.insert(
+        "legacy_ping".to_string(),
+        (vec![], rut_core::types::TY_BOOL),
     );
+    want.insert("net::connect".to_string(), (vec![TY_STR], TY_OPAQUE));
+    assert_eq!(rows, want, "the rows ride path-qualified: {rows:?}");
 }
 
 #[test]
@@ -117,12 +127,11 @@ fn a_spelled_entry_type_wins_over_the_default_root() {
             ("src/mod.d.rut", "pub host fn default_root() -> bool;\n"),
         ],
     );
-    let loaded = load_path_session(&dir).expect("loads");
-    let names: Vec<String> = rows_of(loaded.pkg("duo").unwrap())
-        .iter()
-        .map(|r| r.full_name("duo"))
-        .collect();
-    assert_eq!(names, vec!["duo::spelled"], "the spelled entry is the root");
+    let loaded = load_path(&dir, &empty()).expect("loads");
+    let rows = rows_of(pkg_named(&loaded, "duo"));
+    let mut want = BTreeMap::new();
+    want.insert("spelled".to_string(), (vec![], rut_core::types::TY_BOOL));
+    assert_eq!(rows, want, "the spelled entry is the root: {rows:?}");
 }
 
 #[test]
@@ -134,7 +143,7 @@ fn neither_door_is_the_loud_no_entry_error() {
         &neither_base,
         &[("rut.jsonc", r#"{"name": "h", "type": "host"}"#)],
     );
-    let err = load_path_session(&dir).unwrap_err().to_string();
+    let err = load_path(&dir, &empty()).unwrap_err().to_string();
     assert!(err.contains("host pkg with no entry"), "{err}");
     assert!(err.contains("mod.d.rut"), "{err}");
 
@@ -146,41 +155,33 @@ fn neither_door_is_the_loud_no_entry_error() {
         &neither_pack_base,
         &[("rut.jsonc", r#"{"name": "h", "type": "host"}"#)],
     );
-    let err = pack_dir(&dir).unwrap_err().to_string();
+    let err = pack_bin(&dir, &empty()).unwrap_err().to_string();
     assert!(err.contains("host pkg with no entry"), "{err}");
     assert!(err.contains("mod.d.rut"), "{err}");
 }
 
 #[test]
-fn a_stray_body_beside_a_host_manifest_is_inert() {
-    // the stray-body refusal is REPEALED (the `src/` shell cutover): a
-    // `mod.rut` beside a host manifest is an inert unread file — the
-    // pkg loads whether the entry is spelled (the spelled surface
-    // wins) or the default root sits in the shell
-    for (manifest, want) in [
-        (
-            r#"{"name": "h", "type": "host", "entry": {"type": "./h.d.rut"}}"#,
-            vec!["h::ping"],
-        ),
-        (r#"{"name": "h", "type": "host"}"#, vec!["h::root_row"]),
-    ] {
-        let body_base = scratch("body");
-        let dir = make_pkg(
-            &body_base,
-            &[
-                ("rut.jsonc", manifest),
-                ("src/h.d.rut", "pub host fn ping() -> bool;\n"),
-                ("src/mod.d.rut", "pub host fn root_row() -> bool;\n"),
-                ("mod.rut", "entry fn main() {}\n"),
-            ],
-        );
-        let loaded = load_path_session(&dir).expect("the stray body is unread, the pkg loads");
-        let names: Vec<String> = rows_of(loaded.pkg("h").unwrap())
-            .iter()
-            .map(|r| r.full_name("h"))
-            .collect();
-        assert_eq!(names, want, "the entry law holds; the stray is inert");
-    }
+fn a_stray_body_beside_a_host_manifest_refuses_the_src_shell() {
+    // the standing law through the pack lane: rut code rides only
+    // under a `src/` shell — a `mod.rut` beside a host manifest is
+    // clutter the loader would never read, and the pack refuses LOUDLY
+    // (the spelled surface's tree is unaffected once the stray is gone)
+    let body_base = scratch("body");
+    let dir = make_pkg(
+        &body_base,
+        &[
+            ("rut.jsonc", r#"{"name": "h", "type": "host"}"#),
+            ("src/h.d.rut", "pub host fn ping() -> bool;\n"),
+            ("src/mod.d.rut", "pub host fn root_row() -> bool;\n"),
+            ("mod.rut", "entry fn main() {}\n"),
+        ],
+    );
+    let err = load_path(&dir, &empty()).expect_err("the stray refuses the pack");
+    assert!(
+        err.to_string()
+            .contains("rut code rides only under a `src/` shell"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -195,22 +196,20 @@ fn the_default_root_packs_and_loads_back() {
             ("src/mod.d.rut", "pub host fn ping() -> bool;\n"),
         ],
     );
-    let bytes = pack_dir(&dir).expect("pack");
-    let bundle = rut_driver::bundle::Bundle::parse(&bytes).unwrap();
-    let names: Vec<&str> = bundle.entries().iter().map(|(n, _)| n.as_str()).collect();
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
+    let bundle = rut_driver::bundle::parse_bundle(&bytes).expect("parse the bundle");
+    let names: Vec<&str> = bundle.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
         names,
         vec!["rut.jsonc", "mod.d.rut"],
         "the root rides its default key"
     );
-    assert_eq!(bytes, pack_dir(&dir).unwrap(), "deterministic");
-    let loaded = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .expect("load");
-    assert_eq!(
-        rows_of(loaded.pkg("flat_host").unwrap())[0].full_name("flat_host"),
-        "flat_host::ping",
-    );
+    assert_eq!(bytes, pack_bin(&dir, &empty()).unwrap(), "deterministic");
+    let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
+    let rows = rows_of(pkg_named(&loaded, "flat_host"));
+    let mut want = BTreeMap::new();
+    want.insert("ping".to_string(), (vec![], rut_core::types::TY_BOOL));
+    assert_eq!(rows, want, "the one flat row registers as flat_host::ping");
 
     // tree: the root surface rides VERBATIM (file-form edges, the
     // directory's own bytes) and the tree rides the `rut.mods` rows
@@ -232,9 +231,9 @@ fn the_default_root_packs_and_loads_back() {
             ),
         ],
     );
-    let bytes = pack_dir(&dir).expect("pack");
-    let bundle = rut_driver::bundle::Bundle::parse(&bytes).unwrap();
-    let names: Vec<&str> = bundle.entries().iter().map(|(n, _)| n.as_str()).collect();
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
+    let bundle = rut_driver::bundle::parse_bundle(&bytes).expect("parse the bundle");
+    let names: Vec<&str> = bundle.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
         names,
         vec!["rut.jsonc", "mod.d.rut", "rut.mods"],
@@ -242,30 +241,42 @@ fn the_default_root_packs_and_loads_back() {
     );
     // the root surface IS the directory's bytes — the edge stays a
     // file-form `mod` declaration, never an inline block
-    let surface = bundle.read("mod.d.rut").unwrap();
+    let surface = bundle
+        .iter()
+        .find(|(n, _)| n == "mod.d.rut")
+        .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
+        .unwrap();
     assert_eq!(
         surface,
         "pub mod net;\npub host fn legacy_ping() -> bool;\n"
     );
-    let rows = bundle.read("rut.mods").unwrap();
+    let rows = bundle
+        .iter()
+        .find(|(n, _)| n == "rut.mods")
+        .map(|(_, b)| String::from_utf8_lossy(b).into_owned())
+        .unwrap();
     assert!(
         rows.contains("pub host fn connect"),
         "the child's text rides the envelope: {rows}"
     );
-    assert_eq!(bytes, pack_dir(&dir).unwrap(), "deterministic");
-    let loaded = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .expect("load");
-    let m = loaded.pkg("myhost").unwrap();
+    assert_eq!(bytes, pack_bin(&dir, &empty()).unwrap(), "deterministic");
+    let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
+    let m = pkg_named(&loaded, "myhost");
     // the tree lives in the rows envelope now — the file modules mount
-    assert_eq!(m.mods.len(), 1, "{:?}", m.mods.keys().collect::<Vec<_>>());
     assert_eq!(
-        rows_of(m)
-            .iter()
-            .map(|r| r.full_name("myhost"))
-            .collect::<Vec<_>>(),
-        vec!["myhost::legacy_ping", "myhost::net::connect"],
+        m.children().len(),
+        1,
+        "{:?}",
+        m.children().keys().collect::<Vec<_>>()
     );
+    let rows = rows_of(m);
+    let mut want = BTreeMap::new();
+    want.insert(
+        "legacy_ping".to_string(),
+        (vec![], rut_core::types::TY_BOOL),
+    );
+    want.insert("net::connect".to_string(), (vec![TY_STR], TY_I64));
+    assert_eq!(rows, want, "the rows re-lower path-qualified: {rows:?}");
 }
 
 #[test]
@@ -295,30 +306,21 @@ fn a_host_bundle_packs_its_surface_at_the_canonical_name() {
             ),
         ],
     );
-    let bytes = pack_dir(&dir).expect("pack");
-    let bundle = rut_driver::bundle::Bundle::parse(&bytes).unwrap();
-    let names: Vec<&str> = bundle.entries().iter().map(|(n, _)| n.as_str()).collect();
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
+    let bundle = rut_driver::bundle::parse_bundle(&bytes).expect("parse the bundle");
+    let names: Vec<&str> = bundle.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
         names,
         vec!["rut.jsonc", "mod.d.rut", "rut.mods"],
         "the root surface rides at the canonical name, the tree in the rows envelope: {names:?}",
     );
-    let loaded = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .expect("load");
-    let names: Vec<String> = rows_of(loaded.pkg("http_host").unwrap())
-        .iter()
-        .map(|r| r.full_name("http_host"))
-        .collect();
+    let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
+    let rows = rows_of(pkg_named(&loaded, "http_host"));
+    let mut want = BTreeMap::new();
+    want.insert("http_send".to_string(), (vec![TY_STR], TY_BYTES));
+    want.insert("net::http_status".to_string(), (vec![TY_OPAQUE], TY_I64));
     assert_eq!(
-        names,
-        vec!["http_host::http_send", "http_host::net::http_status"],
-        "the consolidated entry's tree lowers (root row flat, child qualified)",
+        rows, want,
+        "the consolidated entry's tree lowers (root row flat, child qualified)"
     );
-    // and the surface rows carry their crossings (the readback keeps
-    // the type law)
-    let rows = rows_of(loaded.pkg("http_host").unwrap());
-    assert_eq!(rows[0].params, vec![TY_STR]);
-    assert_eq!(rows[0].ret, TY_BYTES);
-    assert_eq!(rows[1].ret, TY_I64);
 }

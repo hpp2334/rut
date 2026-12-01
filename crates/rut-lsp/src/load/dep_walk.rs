@@ -28,9 +28,11 @@
 //!   host surface) then `NAME.rut` spellings, beside the declaring
 //!   file.
 //! - **url rows mount from the GLOBAL DEP STORE** — the address is
-//!   DERIVED through rut-driver's helpers (`<name>@<sha256[:16]>`
-//!   under `$RUT_HOME/deps` — the same address `rut install`
-//!   publishes to, never a second table). Dir present AND its
+//!   DERIVED through the host-anchored spelling (`<name>@<sha256[:16]>`
+//!   under `.rut/deps` — the same address `rut install`
+//!   publishes to, never a second table; the crate never reads env,
+//!   so its store paths arrive RELATIVE and the host's env anchors
+//!   them onto the real home). Dir present AND its
 //!   `meta.json` sha256 == the lock pin ⇒ the `unpack/` tree mounts
 //!   through the SAME dir lanes (its manifest entries, mod tree,
 //!   embedded dep groups — go-to-definition lands in real files under
@@ -62,6 +64,12 @@ use crate::doc::{mode_of, Document, Mode};
 use crate::env::Io;
 use crate::load::manifest::{DepRow, DepSource};
 use crate::session::Session;
+
+/// The Decl flavor's module file — the host surface tree's spelling
+/// (`NAME/mod.d.rut`), the twin of a lib body tree's `mod.rut`. The
+/// editor lanes' own statement of the convention (the driver's
+/// vocabulary sealed).
+const DECL_CHILD_FILE: &str = "mod.d.rut";
 
 /// the manifest recursion cap — the extension's `MAX_DEP_DEPTH`
 /// mirrored (a guest, not an indexer daemon)
@@ -350,7 +358,7 @@ fn mount_mod_tree(
     // single-file one — the `child_dir` rule).
     let root_dir = dirname(&root_path);
     let child_file = if decl_flavor {
-        rut_driver::decl::DECL_CHILD_FILE
+        DECL_CHILD_FILE
     } else {
         "mod.rut"
     };
@@ -508,9 +516,30 @@ fn mod_edges(decls: Vec<crate::actor::wire::ModDecl>) -> Vec<(String, Vis)> {
         .collect()
 }
 
+/// the host-anchored home — the crate never reads env (rut-driver's
+/// purity law holds through this crate's lanes), so the store paths
+/// it spells arrive RELATIVE and the host's env anchors them onto the
+/// real home (the extension's `resolveHostPath`, the wasm face's
+/// store-env; the `.rut/cache/…` family's sibling spelling)
+const ANCHORED_HOME: &str = ".rut";
+
+/// inside a store dep dir: the verification surface ([`EntryMeta`])
+const META_NAME: &str = "meta.json";
+
+/// inside a store dep dir: the extracted tree
+const UNPACK_DIR: &str = "unpack";
+
+/// `<anchored>/deps/<name>@<sha256[:16]>` — the store dir one pinned
+/// url dep mounts from (the same address `rut install` publishes to).
+/// interim: dies in Phase 10C when the driver's walk owns discovery.
+fn store_dir(name: &str, pin: &str) -> String {
+    let pin = pin.to_ascii_lowercase();
+    format!("{ANCHORED_HOME}/deps/{name}@{}", &pin[..pin.len().min(16)])
+}
+
 /// one url row — the store's mount door. The address is DERIVED
-/// (rut-driver's `store_dir` + `deps_dir`: `<name>@<sha256[:16]>`
-/// under `$RUT_HOME/deps` — the same address `rut install` publishes
+/// (the host-anchored `.rut/deps/<name>@<sha256[:16]>` — the same
+/// address `rut install` publishes
 /// to, never re-derived here). The door: dir present AND its
 /// `meta.json` vouches the FULL sha256 == the lock pin (a reader never
 /// re-hashes the artifact — install-time verification is the only
@@ -547,11 +576,7 @@ fn mount_url_dep(ctx: &mut WalkCtx, state: &mut Session, row: &DepRow, depth: us
         });
         return;
     };
-    let dir = format!(
-        "{}/{}",
-        rut_driver::deps_dir(),
-        rut_driver::store_dir(&row.name, pin)
-    );
+    let dir = store_dir(&row.name, pin);
     if !ctx.io.is_dir(&dir) {
         state.hint_once(
             ctx.io,
@@ -574,10 +599,10 @@ fn mount_url_dep(ctx: &mut WalkCtx, state: &mut Session, row: &DepRow, depth: us
     // malformed, or vouching a different pin — same refusal, one hint.
     let verified = ctx
         .io
-        .read(&format!("{dir}/{}", rut_driver::META_NAME))
+        .read(&format!("{dir}/{META_NAME}"))
         .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .and_then(|t| rut_driver::parse_store_meta(&t).ok())
-        .is_some_and(|m| m.sha256 == pin.to_ascii_lowercase());
+        .and_then(|t| rut_driver::EntryMeta::parse(&t).ok())
+        .is_some_and(|m| m.sha256() == pin.to_ascii_lowercase());
     if !verified {
         state.hint_once(
             ctx.io,
@@ -599,12 +624,7 @@ fn mount_url_dep(ctx: &mut WalkCtx, state: &mut Session, row: &DepRow, depth: us
     // the SAME dir lanes mount it (and its embedded groups through its
     // own path rows). ONE grammar at the store door too — the unpacked
     // manifest parses like any directory's.
-    walk_manifest(
-        ctx,
-        state,
-        &format!("{dir}/{}", rut_driver::UNPACK_DIR),
-        depth + 1,
-    );
+    walk_manifest(ctx, state, &format!("{dir}/{UNPACK_DIR}"), depth + 1);
 }
 
 // ---- the rooted-string path helpers (join with `/` only — `std::path`

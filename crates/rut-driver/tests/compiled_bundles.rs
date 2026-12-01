@@ -9,55 +9,10 @@
 
 use std::path::{Path, PathBuf};
 
-use rut_driver::MountedBody;
-use rut_native::pack_dir;
+use rut_driver::Mode;
 
 mod common;
-use common::{dep_dir, pkg_named};
-
-/// One source pkg over the auto core — the chain's graph. Closure and
-/// shape refusals come back as one span-0 diagnostic.
-#[allow(dead_code)] // not every suite in this file needs both lanes
-fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
-#[allow(dead_code)]
-fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
-    graph_of(
-        rut_driver::RutRun::new()
-            // the root DECLARES its calc use (the structural form; the
-            // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
-            )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-            .entrypoint(spec)
-            .compile(),
-    )
-}
-
-#[allow(dead_code)]
-fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
-    match c {
-        Ok(c) => c.graph,
-        Err(e) => rut_driver::GraphOutput {
-            diags: vec![rut_lexer::diag::Diag::new(
-                rut_lexer::span::Span::new(0, 0),
-                e.msg,
-            )],
-            program: None,
-        },
-    }
-}
+use common::{dep_dir, empty, pack_bin, pkg_named};
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("bundle-{tag}"))
@@ -135,13 +90,19 @@ fn mixed_world(tag: &str) -> rut_testkit::Scratch {
     root
 }
 
-fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Walk, entry: &str) -> R {
-    let g = loaded
-        .pkgs
+fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, entry: &str) -> R {
+    let mut program = loaded
+        .pkgs()
         .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-        .entrypoint(&loaded.root)
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    let root = loaded.root().to_string();
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(&root)
+        .build()
         .compile()
         .expect("compile the walk");
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
@@ -170,14 +131,12 @@ fn mixed_closure_pack_load_run_equals_the_directory() {
     // world's groups compile under their mount keys, so the name
     // table spells `util@<fp16>` where the directory world spells
     // `util` — the key is part of the compile input now.)
-    let dir_loaded = rut_native::load_dir(&root.join("app")).expect("dir load");
+    let dir_loaded = common::load(&root.join("app"), &empty()).expect("dir load");
     let from_dir = run_entry::<i64>(dir_loaded, "go");
 
-    let bytes = pack_dir(&root.join("app")).expect("pack");
-    let loaded = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .expect("load");
-    assert_eq!(loaded.root, "app");
+    let bytes = pack_bin(&root.join("app"), &empty()).expect("pack");
+    let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
+    assert_eq!(loaded.root(), "app");
     assert_eq!(
         run_entry::<i64>(loaded.clone(), "go"),
         from_dir,
@@ -186,18 +145,18 @@ fn mixed_closure_pack_load_run_equals_the_directory() {
 
     // the closure mixed as declared: the linked pkgs compiled, the
     // declared-but-unused one a source group
-    assert!(matches!(
-        loaded.pkg("app").unwrap().body,
-        MountedBody::Compiled(_)
-    ));
-    assert!(matches!(
-        pkg_named(&loaded, "util").body,
-        MountedBody::Compiled(_)
-    ));
-    assert!(matches!(
-        pkg_named(&loaded, "boxy").body,
-        MountedBody::Source { .. }
-    ));
+    assert!(
+        pkg_named(&loaded, "app").src().is_empty(),
+        "the root rode compiled (the Bin pack)"
+    );
+    assert!(
+        pkg_named(&loaded, "util").src().is_empty(),
+        "the linked dep rode compiled"
+    );
+    assert!(
+        !pkg_named(&loaded, "boxy").src().is_empty(),
+        "the declared-but-unused group rode source"
+    );
     let names: Vec<String> = rut_driver::bundle::parse_bundle(&bytes)
         .unwrap()
         .into_iter()
@@ -244,34 +203,44 @@ fn a_source_group_splices_into_a_consumer_session() {
     // binds the compiled groups' surfaces — the two kinds meet in one
     // session, no directory in sight
     let root = mixed_world("splice");
-    let bytes = pack_dir(&root.join("app")).expect("pack");
-    let mut loaded = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .expect("load");
-    loaded.pkgs.push(
-        rut_driver::Mounted::source(
-            "consumer",
-            "use boxy::{ Holder };\nuse util::{ twice };\n\n\
-             entry fn go2() -> i64 {\n\
-             \x20   let h = Holder<i64>::make(5);\n\
-             \x20   return twice(h.get());\n\
-             }\n",
+    let bytes = pack_bin(&root.join("app"), &empty()).expect("pack");
+    let mut loaded = rut_driver::Bundle::parse(&bytes).expect("load");
+    loaded = loaded
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .pkg(
+            rut_driver::Pkg::builder(
+                "consumer",
+                "use boxy::{ Holder };\nuse util::{ twice };\n\n\
+                 entry fn go2() -> i64 {\n\
+                 \x20   let h = Holder<i64>::make(5);\n\
+                 \x20   return twice(h.get());\n\
+                 }\n",
+                Mode::Impl,
+            )
+            // the consumer declares the bundle groups it names (the
+            // nameability law — mounted-but-undeclared is D5)
+            .manifest(rut_driver::Manifest::lib(
+                "consumer",
+                &["boxy", "util", "calc"],
+            ))
+            .build(),
         )
-        // the consumer declares the bundle groups it names (the
-        // nameability law — mounted-but-undeclared is D5)
-        .manifest(rut_driver::Manifest::lib(
-            "consumer",
-            &["boxy", "util", "calc"],
-        )),
-    );
+        .build();
     // the CONSUMER is the root here — a source unit over the bundle's
     // mounted groups, compiled and linked exactly like a directory world
-    let g = loaded
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
+    let mut program = rut_driver::Bundle::builder();
+    for p in loaded.pkgs().iter().cloned() {
+        program = program.pkg(p);
+    }
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
         .entrypoint("consumer")
+        .build()
         .compile()
         .unwrap();
     assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
@@ -294,8 +263,8 @@ fn a_source_group_splices_into_a_consumer_session() {
 #[test]
 fn same_dir_packs_byte_identical() {
     let root = mixed_world("det");
-    let a = pack_dir(&root.join("app")).unwrap();
-    let b = pack_dir(&root.join("app")).unwrap();
+    let a = pack_bin(&root.join("app"), &empty()).unwrap();
+    let b = pack_bin(&root.join("app"), &empty()).unwrap();
     assert_eq!(a, b, "same dir => byte-identical bundle");
 }
 
@@ -325,7 +294,7 @@ fn generic_and_iface_param_roots_publish_compiled() {
          \x20   return p.fst + p.snd;\n\
          }\n",
     );
-    let bytes = pack_dir(&app).expect("a generic root publishes compiled");
+    let bytes = pack_bin(&app, &empty()).expect("a generic root publishes compiled");
     let names: Vec<String> = rut_driver::bundle::parse_bundle(&bytes)
         .unwrap()
         .into_iter()
@@ -336,9 +305,7 @@ fn generic_and_iface_param_roots_publish_compiled() {
     // template rows; NO source rides beside it (the riding law is dead)
     assert!(!names.contains(&"mod.rut".to_string()), "{names:?}");
     let run = |b: &[u8]| {
-        let loaded = rut_driver::Bundle::parse(b)
-            .and_then(|b| b.walk())
-            .expect("load");
+        let loaded = rut_driver::Bundle::parse(b).expect("load");
         run_entry(loaded, "go")
     };
     let got: i64 = run(&bytes);
@@ -363,10 +330,8 @@ fn generic_and_iface_param_roots_publish_compiled() {
          \x20   pub fn area(self) -> i32 { return self.side * self.side; }\n\
          }\n",
     );
-    let bytes = pack_dir(&app).expect("an iface-param root publishes compiled");
-    let loaded = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .expect("load");
+    let bytes = pack_bin(&app, &empty()).expect("an iface-param root publishes compiled");
+    let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
     let got: i32 = run_entry(loaded, "go");
     assert_eq!(got, 36);
 }
@@ -374,7 +339,7 @@ fn generic_and_iface_param_roots_publish_compiled() {
 #[test]
 fn stale_and_corrupt_group_binaries_are_refused() {
     let root = mixed_world("refuse");
-    let bytes = pack_dir(&root.join("app")).expect("pack");
+    let bytes = pack_bin(&root.join("app"), &empty()).expect("pack");
 
     // a pre-v16 `.rutc` (no surface section) inside the archive: the
     // decode gate refuses it loudly, before any mount
@@ -398,7 +363,6 @@ fn stale_and_corrupt_group_binaries_are_refused() {
         })
         .collect();
     let err = rut_driver::Bundle::parse(&rut_driver::bundle::write_bundle(&stale).unwrap())
-        .and_then(|b| b.walk())
         .unwrap_err()
         .to_string();
     assert!(err.contains(&util_bin), "{err}");
@@ -415,10 +379,7 @@ fn stale_and_corrupt_group_binaries_are_refused() {
         .expect("the entry name rides the container");
     let data_at = at + needle.len() + 30; // local header: fixed 30 bytes + name
     corrupt[data_at] ^= 0x01;
-    let err = rut_driver::Bundle::parse(&corrupt)
-        .and_then(|b| b.walk())
-        .unwrap_err()
-        .to_string();
+    let err = rut_driver::Bundle::parse(&corrupt).unwrap_err().to_string();
     assert!(err.contains("CRC"), "{err}");
 
     // a doctored scope ledger: the group's binary carries its own
@@ -443,8 +404,14 @@ fn stale_and_corrupt_group_binaries_are_refused() {
             (n, b)
         })
         .collect();
-    let err = rut_driver::Bundle::parse(&rut_driver::bundle::write_bundle(&doctored).unwrap())
-        .and_then(|b| b.walk())
+    // the ledger mismatch is the mount's loud half too — the run
+    // chain's first fallible step (the deferred-offer law)
+    let bundle = rut_driver::Bundle::parse(&rut_driver::bundle::write_bundle(&doctored).unwrap())
+        .expect("the decode gate passes");
+    let err = rut_driver::Session::builder()
+        .bundle(bundle)
+        .build()
+        .compile()
         .unwrap_err()
         .to_string();
     assert!(err.contains("ledger") || err.contains("scope"), "{err}");
@@ -506,13 +473,19 @@ fn staged_lane_produces_what_the_reference_lane_would() {
 
     // (a) the reference lane: the whole closure as sources, one graph
     let dir_pkg = rut_native::tree_pkg("pouch").expect("walk rut/pouch");
-    let reference = rut_driver::RutRun::new()
-        .mount(dir_pkg)
-        .mount(
-            rut_driver::Mounted::source("app", POUCH_APP)
-                .manifest(rut_driver::Manifest::lib("app", &["pouch"])),
+    let reference = rut_driver::Session::builder()
+        .bundle(
+            rut_driver::Bundle::builder()
+                .pkg(dir_pkg)
+                .pkg(
+                    rut_driver::Pkg::builder("app", POUCH_APP, Mode::Impl)
+                        .manifest(rut_driver::Manifest::lib("app", &["pouch"]))
+                        .build(),
+                )
+                .build(),
         )
         .entrypoint("app")
+        .build()
         .compile()
         .expect("reference compile");
     let ref_bytes =
@@ -521,13 +494,19 @@ fn staged_lane_produces_what_the_reference_lane_would() {
     assert_eq!(run_compiled::<i32>(reference, "go"), 260);
 
     // L-ref sanity: the reference lane recompiles to identical bytes
-    let recompiled = rut_driver::RutRun::new()
-        .mount(rut_native::tree_pkg("pouch").expect("walk rut/pouch"))
-        .mount(
-            rut_driver::Mounted::source("app", POUCH_APP)
-                .manifest(rut_driver::Manifest::lib("app", &["pouch"])),
+    let recompiled = rut_driver::Session::builder()
+        .bundle(
+            rut_driver::Bundle::builder()
+                .pkg(rut_native::tree_pkg("pouch").expect("walk rut/pouch"))
+                .pkg(
+                    rut_driver::Pkg::builder("app", POUCH_APP, Mode::Impl)
+                        .manifest(rut_driver::Manifest::lib("app", &["pouch"]))
+                        .build(),
+                )
+                .build(),
         )
         .entrypoint("app")
+        .build()
         .compile()
         .expect("reference recompile");
     let ref_bytes_again =
@@ -539,24 +518,29 @@ fn staged_lane_produces_what_the_reference_lane_would() {
 
     // (b) the staged lane: pack the closure to an archive, walk +
     // mount it, compile the consumer against its surface
-    let bytes = pack_dir(&pouch).expect("pack the closure");
-    let archive = rut_driver::Bundle::parse(&bytes)
-        .and_then(|b| b.walk())
-        .expect("decode the archive");
-    assert_eq!(archive.root, "pouch");
-    assert!(matches!(
-        archive.pkg("pouch").unwrap().body,
-        MountedBody::Compiled(_)
-    ));
-    let staged = archive
-        .pkgs
-        .iter()
-        .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-        .mount(
-            rut_driver::Mounted::source("app", POUCH_APP)
-                .manifest(rut_driver::Manifest::lib("app", &["pouch"])),
+    let bytes = pack_bin(&pouch, &empty()).expect("pack the closure");
+    let archive = rut_driver::Bundle::parse(&bytes).expect("decode the archive");
+    assert_eq!(archive.root(), "pouch");
+    assert!(
+        pkg_named(&archive, "pouch").src().is_empty(),
+        "the archive root rode compiled"
+    );
+    let staged = rut_driver::Session::builder()
+        .bundle(
+            archive
+                .pkgs()
+                .iter()
+                .cloned()
+                .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+                .pkg(
+                    rut_driver::Pkg::builder("app", POUCH_APP, Mode::Impl)
+                        .manifest(rut_driver::Manifest::lib("app", &["pouch"]))
+                        .build(),
+                )
+                .build(),
         )
         .entrypoint("app")
+        .build()
         .compile()
         .expect("staged compile");
     assert_eq!(
@@ -1004,13 +988,19 @@ fn staged_and_reference_lanes_agree_across_the_substitution_matrix() {
     for cell in MATRIX {
         let lib_text = format!("{}\n{}", MATRIX_LIB_PREAMBLE, cell.lib_tail);
         // (a) the reference lane: the closure as sources, one graph
-        let reference = rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source("lib", &lib_text))
-            .mount(
-                rut_driver::Mounted::source("app", cell.app)
-                    .manifest(rut_driver::Manifest::lib("app", &["lib"])),
+        let reference = rut_driver::Session::builder()
+            .bundle(
+                rut_driver::Bundle::builder()
+                    .pkg(rut_driver::Pkg::builder("lib", &lib_text, Mode::Impl).build())
+                    .pkg(
+                        rut_driver::Pkg::builder("app", cell.app, Mode::Impl)
+                            .manifest(rut_driver::Manifest::lib("app", &["lib"]))
+                            .build(),
+                    )
+                    .build(),
             )
             .entrypoint("app")
+            .build()
             .compile()
             .unwrap_or_else(|e| panic!("{}: reference compile: {e:?}", cell.tag));
         assert!(
@@ -1031,19 +1021,26 @@ fn staged_and_reference_lanes_agree_across_the_substitution_matrix() {
         let dir = scratch(cell.tag);
         write(&dir, "rut.jsonc", &bundle_manifest("lib", "mod.rut", ""));
         write(&dir, "src/mod.rut", &lib_text);
-        let bytes = pack_dir(&dir).unwrap_or_else(|e| panic!("{}: pack: {e:?}", cell.tag));
+        let bytes =
+            pack_bin(&dir, &empty()).unwrap_or_else(|e| panic!("{}: pack: {e:?}", cell.tag));
         let archive = rut_driver::Bundle::parse(&bytes)
-            .and_then(|b| b.walk())
             .unwrap_or_else(|e| panic!("{}: load: {e:?}", cell.tag));
-        let staged = archive
-            .pkgs
-            .iter()
-            .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-            .mount(
-                rut_driver::Mounted::source("app", cell.app)
-                    .manifest(rut_driver::Manifest::lib("app", &["lib"])),
+        let staged = rut_driver::Session::builder()
+            .bundle(
+                archive
+                    .pkgs()
+                    .iter()
+                    .cloned()
+                    .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+                    .pkg(
+                        rut_driver::Pkg::builder("app", cell.app, Mode::Impl)
+                            .manifest(rut_driver::Manifest::lib("app", &["lib"]))
+                            .build(),
+                    )
+                    .build(),
             )
             .entrypoint("app")
+            .build()
             .compile()
             .unwrap_or_else(|e| panic!("{}: staged compile: {e:?}", cell.tag));
         assert!(
@@ -1261,13 +1258,19 @@ fn staged_and_reference_lanes_agree_across_the_interface_dispatch_matrix() {
     for cell in IFACE_MATRIX {
         let lib_text = format!("{IFACE_LIB_PREAMBLE}\n{}", cell.lib_tail);
         // (a) the reference lane: the closure as sources, one graph
-        let reference = rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source("lib", &lib_text))
-            .mount(
-                rut_driver::Mounted::source("app", cell.app)
-                    .manifest(rut_driver::Manifest::lib("app", &["lib"])),
+        let reference = rut_driver::Session::builder()
+            .bundle(
+                rut_driver::Bundle::builder()
+                    .pkg(rut_driver::Pkg::builder("lib", &lib_text, Mode::Impl).build())
+                    .pkg(
+                        rut_driver::Pkg::builder("app", cell.app, Mode::Impl)
+                            .manifest(rut_driver::Manifest::lib("app", &["lib"]))
+                            .build(),
+                    )
+                    .build(),
             )
             .entrypoint("app")
+            .build()
             .compile()
             .unwrap_or_else(|e| panic!("{}: reference compile: {e:?}", cell.tag));
         assert!(
@@ -1288,19 +1291,26 @@ fn staged_and_reference_lanes_agree_across_the_interface_dispatch_matrix() {
         let dir = scratch(cell.tag);
         write(&dir, "rut.jsonc", &bundle_manifest("lib", "mod.rut", ""));
         write(&dir, "src/mod.rut", &lib_text);
-        let bytes = pack_dir(&dir).unwrap_or_else(|e| panic!("{}: pack: {e:?}", cell.tag));
+        let bytes =
+            pack_bin(&dir, &empty()).unwrap_or_else(|e| panic!("{}: pack: {e:?}", cell.tag));
         let archive = rut_driver::Bundle::parse(&bytes)
-            .and_then(|b| b.walk())
             .unwrap_or_else(|e| panic!("{}: load: {e:?}", cell.tag));
-        let staged = archive
-            .pkgs
-            .iter()
-            .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-            .mount(
-                rut_driver::Mounted::source("app", cell.app)
-                    .manifest(rut_driver::Manifest::lib("app", &["lib"])),
+        let staged = rut_driver::Session::builder()
+            .bundle(
+                archive
+                    .pkgs()
+                    .iter()
+                    .cloned()
+                    .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+                    .pkg(
+                        rut_driver::Pkg::builder("app", cell.app, Mode::Impl)
+                            .manifest(rut_driver::Manifest::lib("app", &["lib"]))
+                            .build(),
+                    )
+                    .build(),
             )
             .entrypoint("app")
+            .build()
             .compile()
             .unwrap_or_else(|e| panic!("{}: staged compile: {e:?}", cell.tag));
         assert!(
@@ -1351,21 +1361,26 @@ entry fn main() -> i32 {
     let dir = scratch("iface-det");
     write(&dir, "rut.jsonc", &bundle_manifest("lib", "mod.rut", ""));
     write(&dir, "src/mod.rut", &lib_text);
-    let bytes = pack_dir(&dir).expect("pack");
+    let bytes = pack_bin(&dir, &empty()).expect("pack");
     let mut encodings: Vec<Vec<u8>> = Vec::new();
     for _ in 0..2 {
-        let archive = rut_driver::Bundle::parse(&bytes)
-            .and_then(|b| b.walk())
-            .expect("load");
-        let staged = archive
-            .pkgs
-            .iter()
-            .fold(rut_driver::RutRun::new(), |r, p| r.mount(p.clone()))
-            .mount(
-                rut_driver::Mounted::source("app", app)
-                    .manifest(rut_driver::Manifest::lib("app", &["lib"])),
+        let archive = rut_driver::Bundle::parse(&bytes).expect("load");
+        let staged = rut_driver::Session::builder()
+            .bundle(
+                archive
+                    .pkgs()
+                    .iter()
+                    .cloned()
+                    .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+                    .pkg(
+                        rut_driver::Pkg::builder("app", app, Mode::Impl)
+                            .manifest(rut_driver::Manifest::lib("app", &["lib"]))
+                            .build(),
+                    )
+                    .build(),
             )
             .entrypoint("app")
+            .build()
             .compile()
             .expect("staged compile");
         assert!(staged.graph.diags.is_empty(), "{:?}", staged.graph.diags);

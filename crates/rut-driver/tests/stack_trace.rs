@@ -26,9 +26,10 @@ use rut_ast::parser::Mode;
 
 fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
-            .mount(rut_driver::Mounted::source(spec, src))
+        rut_driver::Session::builder()
+            .bundle(rut_driver::BundleBuilder::module(spec, src, Mode::Impl).build())
             .entrypoint(spec)
+            .build()
             .compile(),
     )
 }
@@ -38,15 +39,20 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
 #[allow(dead_code)]
 fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
-        rut_driver::RutRun::new()
+        rut_driver::Session::builder()
             // the root DECLARES its calc use (the structural form; the
             // offer stays the walked tree pkg)
-            .mount(
-                rut_driver::Mounted::source(spec, src)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"])),
+            .bundle(
+                rut_driver::BundleBuilder::module(spec, src, Mode::Impl)
+                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"]))
+                    .pkg(
+                        rut_native::tree_pkg("calc_host")
+                            .expect("the toolchain tree's rut/calc_host"),
+                    )
+                    .build(),
             )
-            .mount(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
             .entrypoint(spec)
+            .build()
             .compile(),
     )
 }
@@ -135,24 +141,28 @@ fn chain_src() -> String {
 
 #[test]
 fn capture_lowers_to_the_capture_native() {
-    let collection = rut_core::binary::Surface::default();
-    let out = rut_driver::compile_program(
-        "use core::{ capture_stacktrace };\nfn go() -> i32 {\n    let t = capture_stacktrace();\n    return t.len();\n}\nentry fn main() -> i32 {\n    return go();\n}\n",
-        Mode::Impl,
-        "test",
-        1,
-        &[(2, rut_core::binary::Surface::core(), "core".to_string()), (3, collection, "collection".to_string())],
-    );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let out = rut_driver::Session::builder()
+        .bundle(
+            rut_driver::BundleBuilder::module(
+                "test",
+                "use core::{ capture_stacktrace };\nfn go() -> i32 {\n    let t = capture_stacktrace();\n    return t.len();\n}\nentry fn main() -> i32 {\n    return go();\n}\n",
+                Mode::Impl,
+            )
+            .build(),
+        )
+        .build()
+        .compile()
+        .expect("the module composes");
+    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     assert!(
-        out.ir_dump.contains("callnat CaptureTrace"),
+        out.ir_dump().contains("callnat CaptureTrace"),
         "the capture must lower to the CaptureTrace native: {}",
-        out.ir_dump
+        out.ir_dump()
     );
     assert!(
-        out.ir_dump.contains("callnat TraceLen"),
+        out.ir_dump().contains("callnat TraceLen"),
         "the member must lower to the TraceLen native: {}",
-        out.ir_dump
+        out.ir_dump()
     );
 }
 

@@ -12,22 +12,17 @@ use rut_ast::parser::Mode;
 /// Compile-only harness: keeps the diagnostics (the old clone
 /// behavior tests died with the member; the sharing law's run-time
 /// proof lives in `bytes_pair.rs`).
-fn compile_program(src: &str) -> rut_driver::ProgramOutput {
-    let collection = rut_core::binary::Surface::default();
-    rut_driver::compile_program(
-        src,
-        Mode::Impl,
-        "test",
-        1,
-        &[
-            (2, rut_core::binary::Surface::core(), "core".to_string()),
-            (3, collection, "collection".to_string()),
-        ],
-    )
+fn compile_program(src: &str) -> rut_driver::Compiled {
+    rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+        .expect("the module composes")
 }
 
 fn diags_of(src: &str) -> Vec<String> {
     compile_program(src)
+        .graph
         .diags
         .iter()
         .map(|d| d.msg.clone())

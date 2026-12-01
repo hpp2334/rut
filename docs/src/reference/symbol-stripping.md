@@ -112,10 +112,11 @@ rut run <mod.rutbundle> [--symbols <file.rutsym>]
   naming a module the bundle does not carry draws a warning; a table
   from a different build simply matches nothing and errors nothing.
 
-Embedders get the same lane as library calls: the packer's
-`pack_dir_opts` returns the sidecar bytes beside the bundle, and
-`bundle.restore_symbols(&map)` on the decoded archive handle restores into
-pkgs.
+Embedders get the same lane as library calls: the packer's `strip` knob
+(`rut_driver::Packer::builder(&fs, &depot).mode(rut_driver::PackMode::Bin)
+.strip(true).build().pack(dir)`) returns the sidecar bytes beside the
+bundle (`Packed::symtab()`), and `bundle.restore_symbols(&map)` on the
+decoded archive handle restores into pkgs.
 
 ## Determinism and limitations
 

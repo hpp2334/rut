@@ -3,7 +3,7 @@ name = "rut-native"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "the native host half — the directory walk (the Source/DepRemote traits, FsSource, HttpRemote), the pack lanes, and the toolchain-tree pkg offers; everything with a filesystem or a wire lives here"
+description = "the native host half — the filesystem (Disk), the dep depots (MemDepot), the wire (HttpRemote), and the toolchain-tree walk (dir_pkgs/tree_pkg); everything with a filesystem or a wire lives here"
 
 [lib]
 name = "rut_native"
