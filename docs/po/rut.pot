@@ -1720,7 +1720,7 @@ msgstr ""
 #: src/tutorial/functions.md:242 src/tutorial/types.md:288
 #: src/tutorial/interfaces.md:400 src/tutorial/errors.md:243
 #: src/tutorial/modules.md:304 src/tutorial/async.md:206
-#: src/tutorial/stdlib.md:434
+#: src/tutorial/stdlib.md:438
 msgid "Put it together"
 msgstr ""
 
@@ -5173,22 +5173,27 @@ msgstr ""
 msgid ""
 "Decode is direct and schema-driven: your type's `decode` member reads "
 "exactly the fields it expects, no intermediate tree. Your types opt in with "
-"two small members (satisfaction is structural — nothing to declare); the "
-"wrapper families (`JsonVec<T>` for `Vec<T>`, the map/set family) mount "
-"automatically when those packages are in your program. Error values are a "
-"kind enum plus a struct with `.at`/`.got`/`.expected` — see [errors and "
-"optionality](errors.md)."
-msgstr ""
-
-#: src/tutorial/stdlib.md:400
-msgid "`ink` — logging"
-msgstr ""
-
-#: src/tutorial/stdlib.md:402
-msgid "All output goes through a logger:"
+"two small members (satisfaction is structural — nothing to declare): `pub fn "
+"encode(self, w: JsonWriter) -> nil` (an impl that must fail calls "
+"`w.fail(kind)`) and `pub fn decode(r: JsonReader) -> (?Self, "
+"?DecodeJsonError)`. The cursor speaks JSON grammar — `key`, `string`, "
+"`int`/`float`, `boolean`, `null`, `begin_*`/`end_*`, `skip`, and the "
+"terminal `finish()` — while width lives in the wrapper schema (`JsonVec<T>` "
+"for `Vec<T>`, the map/set family); those wrappers mount automatically when "
+"their packages are in your program. Error values are a kind enum plus a "
+"struct with `.at`/`.got`/`.expected` (decode) or `.at`/`.path` (encode) — "
+"see [errors and optionality](errors.md)."
 msgstr ""
 
 #: src/tutorial/stdlib.md:404
+msgid "`ink` — logging"
+msgstr ""
+
+#: src/tutorial/stdlib.md:406
+msgid "All output goes through a logger:"
+msgstr ""
+
+#: src/tutorial/stdlib.md:408
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -5202,7 +5207,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/stdlib.md:422
+#: src/tutorial/stdlib.md:426
 msgid ""
 "`Logger` is a plain rut class over a host-provided handle; the embedder "
 "chooses the sink (the `rut` CLI prints to stdout). The same pattern — "
@@ -5211,18 +5216,18 @@ msgid ""
 "modules](../reference/embedding.md)."
 msgstr ""
 
-#: src/tutorial/stdlib.md:428
+#: src/tutorial/stdlib.md:432
 msgid "`http`"
 msgstr ""
 
-#: src/tutorial/stdlib.md:430
+#: src/tutorial/stdlib.md:434
 msgid ""
 "The async HTTP client lives with the concurrency chapter — builder "
 "construction, `send()` resolving at headers, body drains and byte streams — "
 "in [async: futures and await](async.md)."
 msgstr ""
 
-#: src/tutorial/stdlib.md:436
+#: src/tutorial/stdlib.md:440
 msgid ""
 "```rut\n"
 "use core::{ panic, string_join };\n"
@@ -5271,7 +5276,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/stdlib.md:490
+#: src/tutorial/stdlib.md:494
 msgid ""
 "That completes the tutorial. From here, the [core "
 "concepts](../core-concepts/design-goals.md) explain _why_ the language is "
@@ -8104,9 +8109,9 @@ msgid ""
 msgstr ""
 
 #: src/examples/00-todolist.md:188 src/examples/01-sort.md:208
-#: src/examples/02-digest.md:200 src/examples/03-plugin.md:216
+#: src/examples/02-digest.md:197 src/examples/03-plugin.md:216
 #: src/examples/04-custom-async.md:127 src/examples/05-todolist-web.md:245
-#: src/examples/06-github-viewer-cli.md:234
+#: src/examples/06-github-viewer-cli.md:237
 #: src/examples/playground-corpus.md:188
 msgid "Takeaways"
 msgstr ""
@@ -8619,44 +8624,7 @@ msgid ""
 "dispatch](../core-concepts/interfaces-and-dispatch.md)):"
 msgstr ""
 
-#: src/examples/02-digest.md:132
-msgid ""
-"```rut\n"
-"impl Json {\n"
-"    pub fn encode(self, w: JsonWriter) -> ?EncodeJsonError {\n"
-"        when (self.tag) {\n"
-"            JTag::Null -> { w.write_raw(\"null\"); },\n"
-"            JTag::False -> { w.write_raw(\"false\"); },\n"
-"            JTag::True -> { w.write_raw(\"true\"); },\n"
-"            JTag::Num -> { w.write_raw(self.num); },\n"
-"            JTag::Str -> { w.write_str(self.str); },\n"
-"            JTag::Arr -> {\n"
-"                w.begin_array();\n"
-"                for (let i = 0; i < self.arr.len(); i += 1) {\n"
-"                    let ae: Json = opaque::downcast<Json>(self.arr[i]);\n"
-"                    let e = ae.encode(w);\n"
-"                    if (e != nil) { return e; }\n"
-"                }\n"
-"                w.end_array();\n"
-"            },\n"
-"            JTag::Obj -> {\n"
-"                w.begin_object();\n"
-"                for (let i = 0; i < self.keys.len(); i += 1) {\n"
-"                    w.key(self.keys[i]);\n"
-"                    let ve: Json = opaque::downcast<Json>(self.vals[i]);\n"
-"                    let e = ve.encode(w);\n"
-"                    if (e != nil) { return e; }\n"
-"                }\n"
-"                w.end_object();\n"
-"            },\n"
-"        }\n"
-"        return nil;\n"
-"    }\n"
-"}\n"
-"```"
-msgstr ""
-
-#: src/examples/02-digest.md:166
+#: src/examples/02-digest.md:163
 msgid ""
 "The entry surface then hands the tree to `encodeJson` and flattens the "
 "`(str, err)` pair it answers. The decode half stays a private cursor parser "
@@ -8665,7 +8633,7 @@ msgid ""
 "value, never a trap:"
 msgstr ""
 
-#: src/examples/02-digest.md:172
+#: src/examples/02-digest.md:169
 msgid ""
 "```text\n"
 "hex_dec(\"zz\")   = \"hex: invalid character at index 0\"\n"
@@ -8674,53 +8642,53 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/examples/02-digest.md:178
+#: src/examples/02-digest.md:175
 msgid "The host oracle, in miniature"
 msgstr ""
 
-#: src/examples/02-digest.md:180
+#: src/examples/02-digest.md:177
 msgid ""
 "The host keeps three-line reference implementations for the hash keys with "
 "no canonical crate, and crates for everything else — then compares:"
 msgstr ""
 
-#: src/examples/02-digest.md:185
+#: src/examples/02-digest.md:182
 msgid "// the hash-key trio with no canonical crate: three-line references\n"
 msgstr ""
 
-#: src/examples/02-digest.md:196
+#: src/examples/02-digest.md:193
 msgid ""
 "The same run executes under 50 M fuel for the demos and raises to 500 M for "
 "the 64 KiB stress blob — budgets are the host's call, per call."
 msgstr ""
 
-#: src/examples/02-digest.md:202
+#: src/examples/02-digest.md:199
 msgid ""
 "The integer surface (hex literals, `u32`/`u64`, wrapping ops, logical "
 "shifts) is enough for MD5-through-SHA-512 — verified, not asserted, against "
 "independent Rust."
 msgstr ""
 
-#: src/examples/02-digest.md:205
+#: src/examples/02-digest.md:202
 msgid ""
 "`bytes` crosses the boundary directly; `opaque` is for the one place "
 "recursion needs breaking."
 msgstr ""
 
-#: src/examples/02-digest.md:207
+#: src/examples/02-digest.md:204
 msgid ""
 "The std `json` package is usable from day one: spell its serialize "
 "interface's member on your own type and its writer does the byte work ([core "
 "and the swappable packages](../reference/stdlib.md))."
 msgstr ""
 
-#: src/examples/02-digest.md:210
+#: src/examples/02-digest.md:207
 msgid ""
 "Errors are values, and the host-as-oracle pattern is the strongest test "
 "shape in this chapter."
 msgstr ""
 
-#: src/examples/02-digest.md:213
+#: src/examples/02-digest.md:210
 msgid ""
 "The oracle pattern returns in [06 — GitHub viewer "
 "CLI](06-github-viewer-cli.md), where the fixture is a recorded HTTP lane "
@@ -9671,19 +9639,21 @@ msgid ""
 "file's LOCAL shim `decode_root_bytes` — json's generic-fn bodies are "
 "owner-anchored, so the canonical entries could never be seeded for this "
 "pkg's types (the example's README discloses the gap and the shims) — with "
-"`decode` spelled on `Entry`'s own inherent impl in this file. The send "
-"answers the **answer channel** (`(resp, err)`, exactly one side nil): the "
-"transport case is the err side — `err.reason` carries the text — and never "
-"reaches the status mapping, which is one function over a real status: 404 "
-"names the host that was checked, 403 is the rate-limit note, anything else "
-"non-2xx is the bare status."
+"`decode` spelled on `Entry`'s own inherent impl in this file. The shim's "
+"tail is the cursor's terminal door: `let f = r.finish();` answers the sticky "
+"failure or the trailing-input check, so the inlined trailing block is gone. "
+"The send answers the **answer channel** (`(resp, err)`, exactly one side "
+"nil): the transport case is the err side — `err.reason` carries the text — "
+"and never reaches the status mapping, which is one function over a real "
+"status: 404 names the host that was checked, 403 is the rate-limit note, "
+"anything else non-2xx is the bare status."
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:126
+#: src/examples/06-github-viewer-cli.md:129
 msgid "The download: true streaming, chunk by chunk"
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:128
+#: src/examples/06-github-viewer-cli.md:131
 msgid ""
 "`download` walks a `ByteStream` — `next()` answers one chunk per await (nil "
 "= EOF-or-failed; the sticky `error()` names which), and each chunk lands "
@@ -9691,7 +9661,7 @@ msgid ""
 "once first, so a stale file never leaks its tail into a fresh download:"
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:134
+#: src/examples/06-github-viewer-cli.md:137
 msgid ""
 "```rut\n"
 "    let stream = resp.byte_stream();\n"
@@ -9720,7 +9690,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:160
+#: src/examples/06-github-viewer-cli.md:163
 msgid ""
 "Bounded memory end to end, and every failure on the data path is a message "
 "plus an exit code — never a panic, never a trap. The lane's one-shot law is "
@@ -9729,11 +9699,11 @@ msgid ""
 "trapping."
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:166
+#: src/examples/06-github-viewer-cli.md:169
 msgid "The readbacks, on the response handle"
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:168
+#: src/examples/06-github-viewer-cli.md:171
 msgid ""
 "The `Response` class wraps the host's opaque handle with sync readbacks — "
 "status, the 2xx test, and the sticky mid-read failure ([the std "
@@ -9741,7 +9711,7 @@ msgid ""
 "`send()` answers it on the channel before a response exists:"
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:174
+#: src/examples/06-github-viewer-cli.md:177
 msgid ""
 "```rut\n"
 "impl Response {\n"
@@ -9762,11 +9732,11 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:192
+#: src/examples/06-github-viewer-cli.md:195
 msgid "The embedder's offer list"
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:194
+#: src/examples/06-github-viewer-cli.md:197
 msgid ""
 "`src/main.rs` shows the whole program closure in one chain — the walk feeds "
 "the run, the async pair and `calc` offer beside it, and the host bodies "
@@ -9775,26 +9745,26 @@ msgid ""
 "`pkg(hp)` coerces:"
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:202
+#: src/examples/06-github-viewer-cli.md:205
 msgid "\"rgh_host\""
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:202
+#: src/examples/06-github-viewer-cli.md:205
 msgid "// example-local rows\n"
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:206
+#: src/examples/06-github-viewer-cli.md:209
 msgid "\"calc_host\""
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:208
+#: src/examples/06-github-viewer-cli.md:211
 msgid ""
 "// the ONE world's body installs (src/world.rs): math, nmap, strbuild\n"
 "// (json's writer rides it), async_host — and the http lane the binary\n"
 "// names itself (the real reqwest side)\n"
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:218
+#: src/examples/06-github-viewer-cli.md:221
 msgid ""
 "The walk pulls json's own `deps` along — `strbuild`, `pouch`, `nmapset` — so "
 "the whole serde surface, wrapper families included, is in the closure "
@@ -9809,39 +9779,39 @@ msgid ""
 "under `rut run`, which offers the std http pair by presence."
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:236
+#: src/examples/06-github-viewer-cli.md:239
 msgid ""
 "**An async rut program in production shape**: the brain awaits at the fetch "
 "sites only; the embedder launches, rides the engine's driving loop to idle, "
 "and exits with the brain's code."
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:239
+#: src/examples/06-github-viewer-cli.md:242
 msgid ""
 "**Headers-first send + one-shot body/stream** is the whole mental model of "
 "the std http lane — drain JSON in one await, stream files chunk by chunk."
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:242
+#: src/examples/06-github-viewer-cli.md:245
 msgid ""
 "**Failures are values end to end**: transport errors, 404s, wire deaths, and "
 "io errors all become messages plus exit codes."
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:244
+#: src/examples/06-github-viewer-cli.md:247
 msgid ""
 "**The fixture lane is the test gate**: recorded replies keyed on method + "
 "URL, deterministic chunks on a virtual clock, zero network."
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:247
+#: src/examples/06-github-viewer-cli.md:250
 msgid ""
 "The closure is load-bearing here: json's `Vec<T>` serde wrappers are json's "
 "own source, compiled where json compiles — the container packages ride along "
 "as json's plain deps."
 msgstr ""
 
-#: src/examples/06-github-viewer-cli.md:251
+#: src/examples/06-github-viewer-cli.md:254
 msgid ""
 "The lane's declarations live in the std tree; for the runner behind `rut "
 "run`, see [the rut CLI](../reference/cli.md)."
@@ -11556,7 +11526,7 @@ msgstr ""
 msgid "seq"
 msgstr ""
 
-#: src/reference/primitive-types.md:15 src/reference/stdlib.md:367
+#: src/reference/primitive-types.md:15 src/reference/stdlib.md:375
 msgid "`Vec<T>`"
 msgstr ""
 
@@ -11566,7 +11536,7 @@ msgid ""
 "generic types](builtin-generic-types.md))"
 msgstr ""
 
-#: src/reference/primitive-types.md:16 src/reference/stdlib.md:366
+#: src/reference/primitive-types.md:16 src/reference/stdlib.md:374
 msgid "`[T]`"
 msgstr ""
 
@@ -11580,7 +11550,7 @@ msgstr ""
 
 #: src/reference/primitive-types.md:17
 #: src/reference/builtin-generic-types.md:56
-#: src/reference/by-reference-and-nullable.md:66 src/reference/stdlib.md:365
+#: src/reference/by-reference-and-nullable.md:66 src/reference/stdlib.md:373
 msgid "`?T`"
 msgstr ""
 
@@ -12066,7 +12036,7 @@ msgstr ""
 msgid "element access; out-of-bounds traps"
 msgstr ""
 
-#: src/reference/builtin-generic-types.md:103 src/reference/stdlib.md:426
+#: src/reference/builtin-generic-types.md:103 src/reference/stdlib.md:436
 msgid "`len() -> i32`"
 msgstr ""
 
@@ -13871,7 +13841,8 @@ msgid ""
 "class JsonI32(i32);              // type, each with its own body\n"
 "class JsonF64(f64);\n"
 "impl JsonI64 {\n"
-"    pub fn encode(self, w: JsonWriter) -> nil { w.int(self.inner); }\n"
+"    pub fn encode(self, w: JsonWriter) -> nil { w.number(f\"{self.inner}\"); "
+"}\n"
 "}\n"
 "\n"
 "dump(JsonI64(64));               // manufacture at the boundary\n"
@@ -14546,8 +14517,8 @@ msgid ""
 "\n"
 "impl Point {\n"
 "    pub fn encode(self, w: JsonWriter) -> nil {\n"
-"        w.key(\"x\"); w.write_i64(self.x);\n"
-"        w.key(\"y\"); w.write_i64(self.y);\n"
+"        w.key(\"x\"); w.number(f\"{self.x}\");\n"
+"        w.key(\"y\"); w.number(f\"{self.y}\");\n"
 "    }\n"
 "}\n"
 "```"
@@ -21351,7 +21322,7 @@ msgstr ""
 
 #: src/reference/host-fns.md:312 src/reference/stdlib.md:41
 #: src/reference/stdlib.md:188 src/reference/stdlib.md:239
-#: src/reference/stdlib.md:420 src/reference/typed-bytecode.md:101
+#: src/reference/stdlib.md:430 src/reference/typed-bytecode.md:101
 #: src/reference/project-structure.md:59 src/reference/cli.md:400
 #: src/reference/glossary.md:9
 msgid "meaning"
@@ -22152,7 +22123,7 @@ msgstr ""
 msgid "class"
 msgstr ""
 
-#: src/reference/stdlib.md:89 src/reference/stdlib.md:361
+#: src/reference/stdlib.md:89 src/reference/stdlib.md:369
 msgid "members"
 msgstr ""
 
@@ -22528,7 +22499,7 @@ msgstr ""
 msgid "The growable sequence, written in rut over the fixed `[T]` array:"
 msgstr ""
 
-#: src/reference/stdlib.md:188 src/reference/stdlib.md:420
+#: src/reference/stdlib.md:188 src/reference/stdlib.md:430
 msgid "member"
 msgstr ""
 
@@ -22815,28 +22786,38 @@ msgstr ""
 
 #: src/reference/stdlib.md:345
 msgid ""
-"**The pair law**: `(?T, ?E)` with exactly one nil — success = `(value, "
-"nil)`, failure = `(nil, err)`. Encode returns `?EncodeJsonError` because a "
-"cyclic structure is expected, recoverable data, not a trap."
+"The cursor law: a cursor speaks JSON grammar, width lives in the schema (the "
+"wrappers), and the entry owns the one terminal door. The reader and writer "
+"share one name per production (`begin_object`, `begin_array`, `key`, "
+"`string`, `number`/`int`/`float`, `boolean`, `null`, `end_object`, "
+"`end_array`, `finish`, `error`); the advance owns the comma, and a "
+"member/element after the first requires one."
 msgstr ""
 
-#: src/reference/stdlib.md:348
+#: src/reference/stdlib.md:352
+msgid ""
+"**The pair law**: `(?T, ?E)` with exactly one nil — success = `(value, "
+"nil)`, failure = `(nil, err)`. Encode reports through the sink: `fn "
+"encode(self, w: JsonWriter) -> nil`, and an impl that must fail calls "
+"`w.fail(kind)`; the entry's `finish()` owns the terminal pair."
+msgstr ""
+
+#: src/reference/stdlib.md:356
 msgid ""
 "**Direct decode**: no intermediate document; a type's `decode` reads its "
 "expectations straight off the cursor. A `Vec<Row>` decode mints exactly the "
 "program's values, once."
 msgstr ""
 
-#: src/reference/stdlib.md:351
+#: src/reference/stdlib.md:359
 msgid ""
 "**Satisfaction is structural**: your type satisfies "
 "`JsonSerialize`/`JsonDeserialize` by spelling the members on its own "
-"inherent impl — `impl Row { pub fn encode(self, w: JsonWriter) -> "
-"?EncodeJsonError { .. } }`. json owns the interfaces; user types satisfy "
-"them without asking."
+"inherent impl — `impl Row { pub fn encode(self, w: JsonWriter) -> nil { .. } "
+"}`. json owns the interfaces; user types satisfy them without asking."
 msgstr ""
 
-#: src/reference/stdlib.md:356
+#: src/reference/stdlib.md:364
 msgid ""
 "**The wrapper law**: primitives and bare containers never satisfy — no "
 "inherent members to have. The wrapper families are the spelled, per-call "
@@ -22844,46 +22825,46 @@ msgid ""
 "auto-inserted, forever."
 msgstr ""
 
-#: src/reference/stdlib.md:361
+#: src/reference/stdlib.md:369
 msgid "wrapper"
 msgstr ""
 
-#: src/reference/stdlib.md:361
+#: src/reference/stdlib.md:369
 msgid "wraps"
 msgstr ""
 
-#: src/reference/stdlib.md:363
+#: src/reference/stdlib.md:371
 msgid "`JsonI64` / `JsonF64` / `JsonBool` / `JsonStr`"
 msgstr ""
 
-#: src/reference/stdlib.md:363
+#: src/reference/stdlib.md:371
 msgid "`i64` / `f64` / `bool` / `str`"
 msgstr ""
 
-#: src/reference/stdlib.md:363
+#: src/reference/stdlib.md:371
 msgid "both directions; `get()` unwraps"
 msgstr ""
 
-#: src/reference/stdlib.md:364
+#: src/reference/stdlib.md:372
 msgid "`JsonU64`"
 msgstr ""
 
-#: src/reference/stdlib.md:364
+#: src/reference/stdlib.md:372
 msgid "`u64`"
 msgstr ""
 
-#: src/reference/stdlib.md:364
+#: src/reference/stdlib.md:372
 msgid ""
 "decode-only — satisfaction is per-interface, so it satisfies "
 "`JsonDeserialize` alone (an out-of-`i64`\\-range producer has no encode "
 "row); `get()` unwraps"
 msgstr ""
 
-#: src/reference/stdlib.md:365
+#: src/reference/stdlib.md:373
 msgid "`SOpt<T requires JsonSerialize \\| JsonDeserialize>`"
 msgstr ""
 
-#: src/reference/stdlib.md:365
+#: src/reference/stdlib.md:373
 msgid ""
 "both; `nil` → `null`, `null` → `nil`; `get()` unwraps (admission needs ANY "
 "union member — `SOpt<JsonU64>` admits through `JsonDeserialize` — while the "
@@ -22891,77 +22872,83 @@ msgid ""
 "has no method `encode` ``)"
 msgstr ""
 
-#: src/reference/stdlib.md:366
+#: src/reference/stdlib.md:374
 msgid "`JsonArr<T requires JsonSerialize \\| JsonDeserialize>`"
 msgstr ""
 
-#: src/reference/stdlib.md:366
+#: src/reference/stdlib.md:374
 msgid "both; `to_arr()` unwraps"
 msgstr ""
 
-#: src/reference/stdlib.md:367
+#: src/reference/stdlib.md:375
 msgid "`JsonVec<T requires JsonSerialize \\| JsonDeserialize>`"
 msgstr ""
 
-#: src/reference/stdlib.md:367
+#: src/reference/stdlib.md:375
 msgid "both (over pouch's `Vec<T>`); `to_vec()` unwraps"
 msgstr ""
 
-#: src/reference/stdlib.md:368
+#: src/reference/stdlib.md:376
 msgid ""
 "`JMapStr<V>` / `JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>`"
 msgstr ""
 
-#: src/reference/stdlib.md:368
+#: src/reference/stdlib.md:376
 msgid "`HashMap<K, V>` per key shape"
 msgstr ""
 
-#: src/reference/stdlib.md:368
+#: src/reference/stdlib.md:376
 msgid ""
 "decode-only (over nmapset's `HashMap`); `to_map()` unwraps — `JMapBytes` "
-"answers the bytes-keys disclosure"
+"answers the bytes-keys disclosure, and `{}` is a legal empty map"
 msgstr ""
 
-#: src/reference/stdlib.md:369
+#: src/reference/stdlib.md:377
 msgid "`JSet<T requires JsonDeserialize>`"
 msgstr ""
 
-#: src/reference/stdlib.md:369
+#: src/reference/stdlib.md:377
 msgid "`HashSet<T>`"
 msgstr ""
 
-#: src/reference/stdlib.md:369
-msgid "decode-only (over nmapset's `HashSet`); `to_set()` unwraps"
+#: src/reference/stdlib.md:377
+msgid ""
+"decode-only (over nmapset's `HashSet`); `to_set()` unwraps — "
+"**uninstantiable as declared**: nmapset's `HashSet<T>` requires a primitive "
+"key type, while this row requires `JsonDeserialize`, and no type satisfies "
+"both"
 msgstr ""
 
-#: src/reference/stdlib.md:371
+#: src/reference/stdlib.md:379
 msgid ""
 "**Numbers**: `i64` accepts integer lexemes only (overflow/decimal lexeme = "
 "`WrongType`, never a silent wrap); `f64` parses IEEE-exact in the common "
 "range, ±1 ulp beyond (disclosed); encode renders the shortest round-trip "
-"decimal."
+"decimal through `w.number(f\"{v}\")`."
 msgstr ""
 
-#: src/reference/stdlib.md:375
+#: src/reference/stdlib.md:383
 msgid ""
 "**Depth**: capped at 128 both directions, recoverable "
 "(`DecodeErrorKind::Depth` / `EncodeErrorKind::Depth`)."
 msgstr ""
 
-#: src/reference/stdlib.md:377
+#: src/reference/stdlib.md:385
 msgid ""
 "**Errors**: payloadless kind enums + fixed-field structs — `DecodeErrorKind "
 "{ Unexpected, Truncated, InvalidUtf8, WrongType, Depth, Trailing }`, "
-"`EncodeErrorKind { Depth, NotFinite, KeyUnsupported }`; decode details carry "
-"`at`/`got`/`expected`, encode details carry `at` and the lazily built "
-"`$.rows[3].name` path."
+"`EncodeErrorKind { Depth, NotFinite, KeyUnsupported, Misuse }`; decode "
+"details carry `at`/`got`/`expected`, encode details carry `at` and the "
+"lazily built `$.rows[3].name` path. `Misuse` is data, not a clamp: an "
+"unbalanced stack, a close of the wrong kind, a key outside an object, or a "
+"dangling key."
 msgstr ""
 
-#: src/reference/stdlib.md:382
+#: src/reference/stdlib.md:392
 msgid "`decodeJsonBytes` is strict UTF-8 (`InvalidUtf8`), never lossy."
 msgstr ""
 
-#: src/reference/stdlib.md:383
+#: src/reference/stdlib.md:393
 msgid ""
 "**Ownership**: json owns everything — the interfaces AND the container "
 "wrapper families (json's own source); `pouch` and `nmapset` are plain "
@@ -22969,17 +22956,17 @@ msgid ""
 "([dependency kinds](dependency-kinds.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:388
+#: src/reference/stdlib.md:398
 msgid ""
 "The writer accumulates through `strbuild`'s `StringBuilder`; the reader "
 "rides the core `code_at`/`starts_with` primitives and O(1) string views."
 msgstr ""
 
-#: src/reference/stdlib.md:392
+#: src/reference/stdlib.md:402
 msgid "`strbuild` — the builder"
 msgstr ""
 
-#: src/reference/stdlib.md:394
+#: src/reference/stdlib.md:404
 msgid ""
 "The builder is a host package now (the `ink`/`Logger` pattern): the "
 "`strbuild_host` decl pkg declares the five rows (`sb_new` / `sb_push` / "
@@ -22989,7 +22976,7 @@ msgid ""
 "bodies:"
 msgstr ""
 
-#: src/reference/stdlib.md:401
+#: src/reference/stdlib.md:411
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -23007,54 +22994,54 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:422
+#: src/reference/stdlib.md:432
 msgid "`new()`"
 msgstr ""
 
-#: src/reference/stdlib.md:422
+#: src/reference/stdlib.md:432
 msgid ""
 "grow from small — the designated `[constructor]`: `StringBuilder()` spells it"
 msgstr ""
 
-#: src/reference/stdlib.md:423
+#: src/reference/stdlib.md:433
 msgid "`with_cap(cap: i32)`"
 msgstr ""
 
-#: src/reference/stdlib.md:423
+#: src/reference/stdlib.md:433
 msgid ""
 "pre-size to an octet hint (negative traps; the hint is advisory — identical "
 "behavior for every cap)"
 msgstr ""
 
-#: src/reference/stdlib.md:424
+#: src/reference/stdlib.md:434
 msgid "`append(self, value: str)`"
 msgstr ""
 
-#: src/reference/stdlib.md:424
+#: src/reference/stdlib.md:434
 msgid "amortized O(\\|s\\|), in place"
 msgstr ""
 
-#: src/reference/stdlib.md:425
+#: src/reference/stdlib.md:435
 msgid "`append_code(self, cp: u32)`"
 msgstr ""
 
-#: src/reference/stdlib.md:425
+#: src/reference/stdlib.md:435
 msgid "one codepoint; invalid scalars mint U+FFFD"
 msgstr ""
 
-#: src/reference/stdlib.md:426
+#: src/reference/stdlib.md:436
 msgid "codepoints so far, O(1)"
 msgstr ""
 
-#: src/reference/stdlib.md:427
+#: src/reference/stdlib.md:437
 msgid "`build() -> str`"
 msgstr ""
 
-#: src/reference/stdlib.md:427
+#: src/reference/stdlib.md:437
 msgid "fresh immutable str; the builder keeps its buffer"
 msgstr ""
 
-#: src/reference/stdlib.md:429
+#: src/reference/stdlib.md:439
 msgid ""
 "Sharing is the default: appends through an alias (or a parameter) land in "
 "the caller's document; copies happen at exactly two engineered points — "
@@ -23064,25 +23051,25 @@ msgid ""
 "engine allocations."
 msgstr ""
 
-#: src/reference/stdlib.md:436
+#: src/reference/stdlib.md:446
 msgid ""
 "Embedder side: `.pkg(rut_std::strbuild::pkg())` on the run chain. Offering "
 "`strbuild` pulls `strbuild_host` along (`deps`); offering `json` pulls both "
 "(its writer rides the builder)."
 msgstr ""
 
-#: src/reference/stdlib.md:440
+#: src/reference/stdlib.md:450
 msgid ""
 "For the common accumulator shape no builder is needed at all: `out = "
 "f\"{out}{t}\"` appends in place, linear in the total output "
 "([f-strings](literals-and-inference.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:444
+#: src/reference/stdlib.md:454
 msgid "`calc`'s company: `async`, `http`, and `sse`"
 msgstr ""
 
-#: src/reference/stdlib.md:446
+#: src/reference/stdlib.md:456
 msgid ""
 "`async_host` declares the engine rows (`__launch`, `__abort`, `__sleep`, "
 "`__sleep_yield`); `futures` restores the typed surface: `launch_future(f: "
@@ -23093,7 +23080,7 @@ msgid ""
 "futures](launched-futures.md), [host futures](host-futures.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:454
+#: src/reference/stdlib.md:464
 msgid ""
 "`http_host` declares the transport rows (three async, five sync readbacks) "
 "as a surface tree — `net/` carries the send + the response readbacks, "
@@ -23104,7 +23091,7 @@ msgid ""
 "through the designated `new`:"
 msgstr ""
 
-#: src/reference/stdlib.md:463
+#: src/reference/stdlib.md:473
 msgid ""
 "```rut\n"
 "use http::{ HttpClient, ClientQueryMethod };\n"
@@ -23123,7 +23110,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:479
+#: src/reference/stdlib.md:489
 msgid ""
 "`send` answers the **answer channel** — `(resp, err)`, exactly one side nil, "
 "always (json's law): success `(Response, nil)` — every status a program "
@@ -23137,7 +23124,7 @@ msgid ""
 "can bind its own transport ([embedding](embedding.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:492
+#: src/reference/stdlib.md:502
 msgid ""
 "**Body xor stream — the one-shot law.** Each response's body is taken by "
 "exactly one lane: `await resp.body()` (the drain) or `resp.byte_stream()` "
@@ -23146,7 +23133,7 @@ msgid ""
 "immediate EOF — never a trap."
 msgstr ""
 
-#: src/reference/stdlib.md:498
+#: src/reference/stdlib.md:508
 msgid ""
 "**Backpressure is real.** The stream lane is bounded: once ~1 MiB (64 × 16 "
 "KiB pump chunks) sits queued and unread, the producer parks — one chunk may "
@@ -23156,7 +23143,7 @@ msgid ""
 "answer IS the whole body, gating buys nothing."
 msgstr ""
 
-#: src/reference/stdlib.md:506
+#: src/reference/stdlib.md:516
 msgid ""
 "**Cancel is the wire-abort.** Cancelling the frame parked on a row future — "
 "a `select2`/`select_all` loser, or `LaunchedFutureHandle::abort()` "
@@ -23166,27 +23153,27 @@ msgid ""
 "== \"cancelled\"` — never a trap. Disclosed edges:"
 msgstr ""
 
-#: src/reference/stdlib.md:515
+#: src/reference/stdlib.md:525
 msgid ""
 "cancel lands BETWEEN chunks — a blocking read already in flight still "
 "completes, and its bytes arrive as data;"
 msgstr ""
 
-#: src/reference/stdlib.md:517
+#: src/reference/stdlib.md:527
 msgid ""
 "a cancel before the headers (`send` still waiting) is best-effort: the "
 "worker runs to its blocking completion and the late response is simply never "
 "taken;"
 msgstr ""
 
-#: src/reference/stdlib.md:520
+#: src/reference/stdlib.md:530
 msgid ""
 "only the frame parked directly on the row future carries the abort — a user "
 "wrapper cancelled above its `await` clears only its own pending edge; the "
 "row frame (the wire) runs on ([the host futures bridge](host-futures.md));"
 msgstr ""
 
-#: src/reference/stdlib.md:524
+#: src/reference/stdlib.md:534
 msgid ""
 "an abandoned stream — minted, never drained, never cancelled — parks its "
 "pump at the budget plateau: the connection and the ~1 MiB queue stay until "
@@ -23194,7 +23181,7 @@ msgid ""
 "cancel what you stop reading."
 msgstr ""
 
-#: src/reference/stdlib.md:529
+#: src/reference/stdlib.md:539
 msgid ""
 "`sse` is pure rut over the bytes pair — no host rows of its own — with two "
 "deps: `http` (the client, for `EventSource`'s reconnects) and `futures` "
@@ -23214,7 +23201,7 @@ msgid ""
 "`.header(name, value)` chains, `await src.next()` answers `?SseEvent`:"
 msgstr ""
 
-#: src/reference/stdlib.md:547
+#: src/reference/stdlib.md:557
 msgid ""
 "```rut\n"
 "let src = EventSource::follow(client, url)\n"
@@ -23228,7 +23215,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:558
+#: src/reference/stdlib.md:568
 msgid ""
 "The door laws: the reconnect delay is the last `retry:` seen, else the 3000 "
 "ms default; a reconnect that answers a status other than 200 ENDS the source "
@@ -23241,11 +23228,11 @@ msgid ""
 "grammar, no connection."
 msgstr ""
 
-#: src/reference/stdlib.md:569
+#: src/reference/stdlib.md:579
 msgid "Offering"
 msgstr ""
 
-#: src/reference/stdlib.md:571
+#: src/reference/stdlib.md:581
 msgid ""
 "`core` auto-rides — every run's `.compile()` offers the core prelude unless "
 "a pkg named `core` was offered. `calc` and the async pair are ordinary tree "
@@ -23256,7 +23243,7 @@ msgid ""
 "CLI](cli.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:579
+#: src/reference/stdlib.md:589
 msgid ""
 "The rut packages over host rows (`ink`, `strbuild`, `nmapset`, `futures`, "
 "`http`) pull their decl pkg along (`deps`) — the embedder pairs the mount "
@@ -23267,7 +23254,7 @@ msgid ""
 "pipeline](compiler.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:586
+#: src/reference/stdlib.md:596
 msgid ""
 "Generic exports link on their own: instantiation happens where the body "
 "lives, consumers request it, and `Vec<i64>` is one type program-wide ([the "

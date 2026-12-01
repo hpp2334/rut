@@ -29,7 +29,7 @@
 use core::{ decode_utf8, encode_utf8, panic };
 use pouch::{ Vec };
 use json::{
-    DecodeErrorKind, DecodeJsonError, EncodeJsonError, JsonDeserialize,
+    DecodeErrorKind, DecodeJsonError, JsonDeserialize,
     JsonReader, JsonSerialize, JsonWriter,
 };
 use futures::launch_future;
@@ -149,7 +149,7 @@ fn decode_entry_files<T requires JsonDeserialize>(r: JsonReader) -> (?Vec<T>, ?D
         v.push(x!);
     }
     r.end_array();
-    if (r.failed()) { return (nil, r.error()); }
+    if (r.error() != nil) { return (nil, r.error()); }
     return (v, nil);
 }
 
@@ -164,24 +164,18 @@ impl Entry {
         let size: ?i64 = nil;
         let hash: ?str = nil;
         let files: ?Vec<Entry> = nil;
-        while (r.more()) {
-            let k = r.next_key();
-            if (r.failed()) { return (nil, r.error()); }
-            when (k) {
+        while (true) {
+            let k = r.key();
+            if (k == nil) { break; }
+            when (k!) {
                 "name" -> {
-                    let v = r.read_str();
-                    if (r.failed()) { return (nil, r.error()); }
-                    name = v;
+                    name = r.string();
                 },
                 "size" -> {
-                    let v = r.read_i64();
-                    if (r.failed()) { return (nil, r.error()); }
-                    size = v;
+                    size = r.int();
                 },
                 "hash" -> {
-                    let v = r.read_str();
-                    if (r.failed()) { return (nil, r.error()); }
-                    hash = v;
+                    hash = r.string();
                 },
                 "files" -> {
                     let (v, e) = decode_entry_files<Entry>(r);
@@ -189,14 +183,13 @@ impl Entry {
                     files = v;
                 },
                 // "type", "time", and anything jsDelivr adds later: skipped
-                else -> { r.skip_value(); },
+                else -> { r.skip(); },
             }
-            if (r.failed()) { return (nil, r.error()); }
         }
         r.end_object();
-        if (r.failed()) { return (nil, r.error()); }
+        if (r.error() != nil) { return (nil, r.error()); }
         if (name == nil) {
-            return (nil, DecodeJsonError { kind: DecodeErrorKind::WrongType, at: r.err_at() as i64, got: "", expected: "name" });
+            return (nil, DecodeJsonError { kind: DecodeErrorKind::WrongType, at: r.offset(), got: "", expected: "name" });
         }
         let nm: str = name!;
         let sz: i64 = 0;
@@ -214,38 +207,34 @@ impl Entry {
 // so the array row rides a LOCAL generic shim, the `decode_entry_files`
 // twin: at T = Entry it monomorphizes in THIS unit, and `x.encode(w)`
 // dispatches Entry's own `encode` member recursively.
-fn encode_entry_array<T requires JsonSerialize>(kids: Vec<T>, w: JsonWriter) -> ?EncodeJsonError {
+fn encode_entry_array<T requires JsonSerialize>(kids: Vec<T>, w: JsonWriter) -> nil {
     w.begin_array();
     for (let x of kids) {
-        let e = x!.encode(w);
-        if (e != nil) { return e; }
+        x!.encode(w);
     }
     w.end_array();
-    return nil;
 }
 
 // the entry's encode member — Entry's own inherent impl again (the
 // structural twin of `decode` above).
 impl Entry {
-    pub fn encode(self, w: JsonWriter) -> ?EncodeJsonError {
+    pub fn encode(self, w: JsonWriter) -> nil {
         w.begin_object();
         w.key("name");
-        w.write_str(self.name);
+        w.string(self.name);
         w.key("size");
-        w.write_i64(self.size);
+        w.number(f"{self.size}");
         if (self.hash != nil) {
             let h: str = self.hash!;
             w.key("hash");
-            w.write_str(h);
+            w.string(h);
         }
         if (self.files != nil) {
             let kids: Vec<Entry> = self.files!;
             w.key("files");
-            let e = encode_entry_array<Entry>(kids, w);
-            if (e != nil) { return e; }
+            encode_entry_array<Entry>(kids, w);
         }
         w.end_object();
-        return nil;
     }
 }
 
@@ -270,14 +259,11 @@ struct Root {
 fn decode_root_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonError) {
     let (text, derr) = decode_utf8(b);
     if (derr != nil) { panic(derr!); }
-    let r = JsonReader::of(text!);
+    let r = JsonReader::new(text!);
     let (v, e) = T::decode(r);
     if (e != nil) { return (nil, e); }
-    if (!r.at_end()) {
-        let at = r.here();
-        let got = r.rest();
-        return (nil, DecodeJsonError { kind: DecodeErrorKind::Trailing, at: at as i64, got: got, expected: "end of input" });
-    }
+    let f = r.finish();
+    if (f != nil) { return (nil, f); }
     return (v, nil);
 }
 
@@ -287,21 +273,20 @@ impl Root {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         r.begin_object();
         let files: ?Vec<Entry> = nil;
-        while (r.more()) {
-            let k = r.next_key();
-            if (r.failed()) { return (nil, r.error()); }
-            when (k) {
+        while (true) {
+            let k = r.key();
+            if (k == nil) { break; }
+            when (k!) {
                 "files" -> {
                     let (v, e) = decode_entry_files<Entry>(r);
                     if (e != nil) { return (nil, e); }
                     files = v;
                 },
-                else -> { r.skip_value(); },
+                else -> { r.skip(); },
             }
-            if (r.failed()) { return (nil, r.error()); }
         }
         r.end_object();
-        if (r.failed()) { return (nil, r.error()); }
+        if (r.error() != nil) { return (nil, r.error()); }
         return (Root { files: files }, nil);
     }
 }

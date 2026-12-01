@@ -117,11 +117,14 @@ generic-fn bodies are owner-anchored, so the canonical entries could
 never be seeded for this pkg's types (the example's README discloses
 the gap and the shims) — with `decode` spelled on `Entry`'s own
 inherent impl in this
-file. The send answers the **answer channel** (`(resp, err)`, exactly
-one side nil): the transport case is the err side — `err.reason`
-carries the text — and never reaches the status mapping, which is one
-function over a real status: 404 names the host that was checked, 403
-is the rate-limit note, anything else non-2xx is the bare status.
+file. The shim's tail is the cursor's terminal door: `let f =
+r.finish();` answers the sticky failure or the trailing-input check,
+so the inlined trailing block is gone. The send answers the **answer
+channel** (`(resp, err)`, exactly one side nil): the transport case is
+the err side — `err.reason` carries the text — and never reaches the
+status mapping, which is one function over a real status: 404 names the
+host that was checked, 403 is the rate-limit note, anything else
+non-2xx is the bare status.
 
 ### The download: true streaming, chunk by chunk
 

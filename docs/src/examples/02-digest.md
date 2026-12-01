@@ -131,19 +131,18 @@ whole admission; the package's writer does the byte work
 
 ```rut
 impl Json {
-    pub fn encode(self, w: JsonWriter) -> ?EncodeJsonError {
+    pub fn encode(self, w: JsonWriter) -> nil {
         when (self.tag) {
-            JTag::Null -> { w.write_raw("null"); },
-            JTag::False -> { w.write_raw("false"); },
-            JTag::True -> { w.write_raw("true"); },
-            JTag::Num -> { w.write_raw(self.num); },
-            JTag::Str -> { w.write_str(self.str); },
+            JTag::Null -> { w.null(); },
+            JTag::False -> { w.boolean(false); },
+            JTag::True -> { w.boolean(true); },
+            JTag::Num -> { w.number(self.num); },
+            JTag::Str -> { w.string(self.str); },
             JTag::Arr -> {
                 w.begin_array();
                 for (let i = 0; i < self.arr.len(); i += 1) {
                     let ae: Json = opaque::downcast<Json>(self.arr[i]);
-                    let e = ae.encode(w);
-                    if (e != nil) { return e; }
+                    ae.encode(w);
                 }
                 w.end_array();
             },
@@ -152,13 +151,11 @@ impl Json {
                 for (let i = 0; i < self.keys.len(); i += 1) {
                     w.key(self.keys[i]);
                     let ve: Json = opaque::downcast<Json>(self.vals[i]);
-                    let e = ve.encode(w);
-                    if (e != nil) { return e; }
+                    ve.encode(w);
                 }
                 w.end_object();
             },
         }
-        return nil;
     }
 }
 ```
