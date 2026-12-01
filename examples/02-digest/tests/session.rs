@@ -14,6 +14,29 @@ use base64::Engine as _;
 use md5::Digest as _;
 use rut_vm::OpaqueRef;
 
+/// dist/std plays the wire: the PINNED artifacts (the working mirror =
+/// the current cut's bytes, exactly what the manifest rows' sha-ref
+/// urls name) prime an OFFLINE
+/// remote (`DepRemote::write` is the stand-in for the GET), so this
+/// gate cannot network by construction — no env, no set_var races.
+fn warm(base: &Path, cache: &Path) -> rut_native::HttpRemote {
+    // the cache root is the caller's `rut_testkit::Scratch`: the tests
+    // run in parallel threads and each call gets its own directory, so
+    // the prime never races a sibling
+    let remote = rut_native::HttpRemote::at(cache);
+    let manifest_text = std::fs::read_to_string(base.join("rut.jsonc")).expect("rut.jsonc");
+    let manifest = rut_driver::bundle::parse_manifest(&manifest_text).expect("parse rut.jsonc");
+    let dist = base.join("../../dist/std");
+    for desc in manifest.deps.values() {
+        let Some(url) = desc.get("url") else { continue };
+        let artifact = url.rsplit('/').next().unwrap_or_default();
+        let bytes = std::fs::read(dist.join(artifact))
+            .unwrap_or_else(|e| panic!("the committed artifact is the cache — {artifact}: {e}"));
+        rut_native::DepRemote::write(&remote, url, &bytes).expect("prime the cache");
+    }
+    remote
+}
+
 fn block_on<F: Future>(fut: F) -> F::Output {
     let mut fut = std::pin::pin!(fut);
     let mut cx = Context::from_waker(std::task::Waker::noop());
@@ -27,21 +50,17 @@ fn block_on<F: Future>(fut: F) -> F::Output {
 
 fn load() -> rut_driver::Walk {
     let base = Path::new(env!("CARGO_MANIFEST_DIR"));
-    // the manifest carries PATH rows only (the tree checkout is this
-    // example's hermetic input), so the remote is cache-only and
-    // nothing is primed: the gate cannot network by construction — no
-    // env, no set_var races.
     let cache = rut_testkit::Scratch::new("02-digest-cache");
-    let remote = rut_native::HttpRemote::at(&*cache);
+    let remote = warm(base, &cache);
     block_on(rut_native::load_path_session_with(base, &remote)).expect("load the module dir")
 }
 
 fn session(fuel: u64, heap: u64) -> rut_vm::interp::Vm {
-    // the manifest lane: `rut.jsonc` carries pouch + json + nmapset as
-    // path rows (the tree checkout; calc is a declared path row into
-    // the toolchain tree), the walk yields exactly the declared
-    // closure — then the chain (the core prelude auto-rides; no hand
-    // offers)
+    // the manifest lane: `rut.jsonc` carries pouch + json (CDN bundles
+    // — the LIGHT consumer world — the manifest header owns that
+    // story; calc is a declared path row into the toolchain tree), the
+    // walk yields exactly the declared closure — then the chain (the
+    // core prelude auto-rides; no hand offers)
     let loaded = load();
     let compiled = loaded
         .pkgs

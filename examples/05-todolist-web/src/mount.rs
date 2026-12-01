@@ -57,7 +57,7 @@ use std::collections::BTreeMap;
 /// The `web` pkg's surface, verbatim — the contract the bodies bind.
 pub const WEB_D_RUT: &str = include_str!("../web/src/web.d.rut");
 
-// the url-dep mounts, from the COMMITTED CDN artifacts — the std-v22
+// the url-dep mounts, from the COMMITTED CDN artifacts — the std-v23
 // SOURCE ZIPS the locks pin (the sha256 is law at the mount door).
 // THE OFFER LAW: the mirror mounts `Mounted::from_srczip` per
 // artifact — the in-memory twin of the walk's cache lane over the
@@ -73,7 +73,7 @@ pub const WEB_D_RUT: &str = include_str!("../web/src/web.d.rut");
 // lane's install below).
 // the PINNED envelope (`dist/std`) — the same bytes the offline
 // cache primes below, so the mirror's offers and the manifest lane's
-// walk ride ONE wire; the committed pins name the std-v22 bytes
+// walk ride ONE wire; the committed pins name the std-v23 bytes
 // (pack-std --check's mirror == envelope is the byte law).
 const POUCH_ZIP: &[u8] = include_bytes!("../../../dist/std/pouch.zip");
 const NMAPSET_ZIP: &[u8] = include_bytes!("../../../dist/std/nmapset.zip");

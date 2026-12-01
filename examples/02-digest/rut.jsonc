@@ -4,16 +4,22 @@
   // `tests/session.rs`) loads this dir through the manifest lane
   // (`load_path_session_with`) — same host half, new mount lane.
   //
-  // THE PATH ROWS: pouch, json and nmapset are GENERIC owners, and the
-  // tree checkout is this example's hermetic test input — the path rows
-  // mount their SOURCE, so the consumer-spelled shapes monomorphize at
-  // the link without waiting on a std cut. (06-github-viewer-cli spells
-  // the same choice for the same reason; the url lane is exercised
-  // there by `http`.)
-  // This consumer spells `Vec<opaque>` and drives json's writer directly
-  // through its own `encode` member (json's interface observes it
-  // structurally), and json's container wrappers are json's OWN source.
-  // json's `[deps]` pull strbuild/pouch/nmapset along, so the `nmapset`
+  // THE CDN ROWS: pouch, json and nmapset ship as COMMITTED source
+  // zips (dist/std/<pkg>.zip, jsDelivr-served at the landed cut
+  // commit's sha ref, pinned in rut.lock — the pin is law at the
+  // mount door on every load).
+  // All three are GENERIC owners: this consumer spells `Vec<opaque>`
+  // and drives json's writer directly through its
+  // own `encode` member (json's interface observes it structurally),
+  // and
+  // the shapes monomorphize from the bundles at the link. The embedder names
+  // its remote policy (`load_path_session_with` + `HttpRemote::online`
+  // over `rut_driver::deps_dir()` — the global store root)
+  // — a cold start networks on its misses, a warm start is pure cache; the TESTS prime
+  // an offline remote from the committed artifacts (dist/std plays the
+  // wire), so the gates never touch the network. json's container
+  // wrappers are json's OWN source, and its `[deps]` pull
+  // strbuild/pouch/nmapset along (the bundle is closed), so the `nmapset`
   // row here is redundant-but-legal — an unused declared row is inert,
   // and the app spells no `use nmapset::` head.
   // json's own `[deps]` pulls strbuild (the writer's accumulator), so the
@@ -22,8 +28,8 @@
   // exactly ink + `logger::pkg`).
   "name": "digests",
     "deps": {
-    "pouch": { "path": "../../rut/pouch" },
-    "json": { "path": "../../rut/json" },
-    "nmapset": { "path": "../../rut/nmapset" }
+    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v23/dist/std/pouch.zip" },
+    "json": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v23/dist/std/json.zip" },
+    "nmapset": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v23/dist/std/nmapset.zip" }
   }
 }

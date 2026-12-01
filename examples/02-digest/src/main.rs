@@ -97,13 +97,13 @@ fn rut_sdbm(vm: &mut rut_vm::interp::Vm, data: &[u8]) -> u64 {
 }
 
 /// The embedder's ENTIRE load half — the Loader door. The project is
-/// this directory; every std dep is a PATH row (the tree checkout is
-/// this example's hermetic input), so the remote policy is the GLOBAL
-/// dep store root (`rut_driver::deps_dir()` — the same
-/// content-addressed root the CLI lanes ride) in its cache-only
-/// flavor: the wire is never armed, and there is nothing to fetch.
+/// this directory; the remote policy is the GLOBAL dep store root
+/// (`rut_driver::deps_dir()` — the same content-addressed root the
+/// CLI lanes ride) WITH the wire armed (`online` — the explicit
+/// opt-in: a loader may fetch). A cold start networks on its misses
+/// (the CDN, pinned by the manifest); a warm start is pure cache hits.
 fn load(base: &std::path::Path) -> Result<rut_driver::Walk, rut_driver::RunError> {
-    let remote = rut_native::HttpRemote::at(rut_driver::deps_dir());
+    let remote = rut_native::HttpRemote::online(rut_driver::deps_dir());
     block_on(rut_native::load_path_session_with(base, &remote))
 }
 
@@ -122,11 +122,12 @@ fn block_on<F: Future>(fut: F) -> F::Output {
 }
 
 fn main() {
-    // the manifest lane: this dir's `rut.jsonc` carries pouch + json +
-    // nmapset as path rows (the tree checkout; calc is a declared path
-    // row into the toolchain tree), the walk mounts exactly the
-    // declared closure — then the chain (the core prelude auto-rides;
-    // no hand offers), verify, drive
+    // the manifest lane: this dir's `rut.jsonc` carries the deps
+    // (`pouch` + `json` as CDN bundles — the LIGHT consumer world; the
+    // manifest header owns that story; calc is a declared path row
+    // into the toolchain tree), the walk mounts exactly the declared
+    // closure — then the chain (the core prelude auto-rides; no hand
+    // offers), verify, drive
     let loaded =
         load(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))).expect("load the module dir");
     let compiled = loaded

@@ -7,7 +7,7 @@ use std::path::Path;
 use std::task::{Context, Poll};
 
 /// dist/std plays the wire: the PINNED artifacts (the published
-/// std-v22 bytes the manifest rows name) prime an OFFLINE
+/// std-v23 bytes the manifest rows name) prime an OFFLINE
 /// remote (`DepRemote::write` is the stand-in for the GET), so this
 /// gate cannot network by construction — no env, no set_var races.
 /// The Loader + the warmed remote are the same embedder shape
