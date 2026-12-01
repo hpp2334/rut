@@ -21,6 +21,9 @@ pub(crate) struct MemberProj {
     pub ret: TypeId,
     /// the exporter's fn for a plain used class; `None` = mint locally
     pub fixed: Option<u32>,
+    /// a used class's generic row: the body lives in the owner's unit,
+    /// so the mint requests a mirror instead of compiling here
+    pub mirror: bool,
 }
 
 impl MemberProj {
@@ -30,14 +33,19 @@ impl MemberProj {
         if let Some(fid) = self.fixed {
             return fid;
         }
-        ctx.ensure_inst(crate::check::Inst {
+        let inst = crate::check::Inst {
             key: crate::check::FnKey::Method {
                 data: self.dname,
                 name: self.mname,
             },
             subst: self.subst.clone(),
             iface_origins,
-        })
+        };
+        if self.mirror {
+            ctx.mirror_inst(inst)
+        } else {
+            ctx.ensure_inst(inst)
+        }
     }
 }
 
@@ -1108,14 +1116,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
                 return Err(());
             }
-            // the lane answers only the arms it implements (local data,
-            // local enum, builtin); the ladder diagnoses the rest
-            // (used types arrive in phase 2).
+            // the lane answers the heads the one door resolves: local
+            // data, local enum, builtin, and the used classes (a plain
+            // class binds the exporter's fn, a generic one mirrors).
             if matches!(
                 self.resolve_static_head(head.name.ident),
-                ResolvedHead::Data(..) | ResolvedHead::Enum(..) | ResolvedHead::Native(_)
+                ResolvedHead::Data(..)
+                    | ResolvedHead::Enum(..)
+                    | ResolvedHead::Native(_)
+                    | ResolvedHead::ExternData(_)
+                    | ResolvedHead::ExternGeneric(_)
             ) {
-                let proj = self.project_path(head, member, expected, sp)?;
+                let home = self.ctx.cur_mod.clone();
+                let proj = self.project_path(head, member, &home, expected, sp)?;
                 let fid = proj.mint(self.ctx, vec![]);
                 return self.make_fn_value(fid, proj.ptys, proj.ret, sp);
             }
@@ -1191,6 +1204,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if i != segs.len() - 1 {
                 if i == segs.len() - 2 {
                     let member = segs[segs.len() - 1].name.ident;
+                    // the enum variant namespace keeps precedence: a
+                    // variant is the enum's value; a miss falls through
+                    // to the member lane below (`m::Color::red`).
                     if let Some(e) = self.ctx.enum_in(&m, seg.name.ident) {
                         if !self.ctx.vis_crosses(&from, &m, e.vis) {
                             self.ctx.err(
@@ -1218,15 +1234,34 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             );
                             return Some(Ok(e.ty));
                         }
-                        self.ctx.err(
-                            sp,
-                            format!(
-                                "`{}` is not a member of enum {}",
-                                self.ctx.name(member),
-                                self.ctx.name(seg.name.ident)
-                            ),
-                        );
-                        return Some(Err(()));
+                    }
+                    // a type + member pair: `m::Bar::g` — the member value.
+                    // The type's visibility gates the member exactly as on
+                    // the call lane (an enum's was checked above).
+                    if let Some(d) = self.ctx.data_in(&m, seg.name.ident) {
+                        if !self.ctx.vis_crosses(&from, &m, d.vis) {
+                            self.ctx.err(
+                                sp,
+                                format!(
+                                    "`{m}::{}` — {}",
+                                    self.ctx.name(seg.name.ident),
+                                    self.ctx.vis_hint(seg.name.ident, &from, &m, d.vis)
+                                ),
+                            );
+                            return Some(Err(()));
+                        }
+                    }
+                    if seg.generics.is_empty()
+                        && (self.ctx.data_in(&m, seg.name.ident).is_some()
+                            || self.ctx.enum_in(&m, seg.name.ident).is_some())
+                    {
+                        let proj =
+                            match self.project_path(seg, &segs[segs.len() - 1], &m, expected, sp) {
+                                Ok(p) => p,
+                                Err(()) => return Some(Err(())),
+                            };
+                        let fid = proj.mint(self.ctx, vec![]);
+                        return Some(self.make_fn_value(fid, proj.ptys, proj.ret, sp));
                     }
                 }
                 self.ctx.err(
@@ -1562,6 +1597,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         head_mod: &str,
         sp: Span,
         member_span: Span,
+        as_value: bool,
     ) -> TcResult<MemberProj> {
         let md = mnode.get(self.ctx.ast).clone();
         let mname = md.name.ident;
@@ -1588,16 +1624,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the member's own binders are spelled at the site
         let site_args = self.check_method_generics(mname, md.generics.len(), method_generics)?;
         if site_args.len() != md.generics.len() {
-            // the value grammar cannot spell member generics, so the fix
-            // is the CALL form — the one spelling that parses.
-            let binders = md
-                .generics
-                .iter()
-                .map(|g| self.ctx.name(*g).to_string())
-                .collect::<Vec<_>>()
-                .join(", ");
-            self.ctx.err(
-                member_span,
+            let msg = if as_value {
+                // the value grammar cannot spell member generics, so the
+                // fix is the CALL form — the one spelling that parses.
+                let binders = md
+                    .generics
+                    .iter()
+                    .map(|g| self.ctx.name(*g).to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 format!(
                     "`{}::{}` is generic — a generic member has no value; call it with its type arguments (`{}::{}<{}>(..)`)",
                     self.ctx.name(dname),
@@ -1605,8 +1640,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.ctx.name(dname),
                     self.ctx.name(mname),
                     binders,
-                ),
-            );
+                )
+            } else {
+                format!(
+                    "`{}::{}` is generic — spell the type arguments (`{}::{}<..>`)",
+                    self.ctx.name(dname),
+                    self.ctx.name(mname),
+                    self.ctx.name(dname),
+                    self.ctx.name(mname)
+                )
+            };
+            self.ctx.err(member_span, msg);
             return Err(());
         }
         let mut subst = class_subst.to_vec();
@@ -1640,22 +1684,26 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ptys,
             ret,
             fixed: None,
+            mirror: false,
         })
     }
 
     /// The path face: `T::m` segments → the projection. The head comes
-    /// through the one head door; the class arguments are the head's
-    /// spelled generics, else the expected `fn` type's receiver slot.
+    /// through the one head door, scoped to `head_mod` (the current
+    /// module for a bare head, the walked module for `m::T::m`); the
+    /// class arguments are the head's spelled generics, else the
+    /// expected `fn` type's receiver slot.
     pub(crate) fn project_path(
         &mut self,
         head: &PathSeg,
         member: &PathSeg,
+        head_mod: &str,
         expected: Option<TypeId>,
         sp: Span,
     ) -> TcResult<MemberProj> {
         let dname = head.name.ident;
         let mname = member.name.ident;
-        match self.resolve_static_head(dname) {
+        match self.resolve_member_head(dname, head_mod) {
             ResolvedHead::Data(n, d) => {
                 let Some((_, mnode)) = d.methods.iter().find(|(m, _)| *m == mname).cloned() else {
                     self.ctx.err(
@@ -1687,16 +1735,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let subst: Vec<(IdentId, TypeId)> = d.generics.iter().copied().zip(args).collect();
                 // the callee's module owns the signature (the placement
                 // law puts the impl in the type's module).
-                let head_mod = self.ctx.mod_of(mnode.span(self.ctx.ast)).to_string();
+                let decl_mod = self.ctx.mod_of(mnode.span(self.ctx.ast)).to_string();
                 self.project_member(
                     n,
                     &subst,
                     self_ty,
                     mnode,
                     &member.generics,
-                    &head_mod,
+                    &decl_mod,
                     sp,
                     member.name.span,
+                    true,
                 )
             }
             ResolvedHead::Enum(e) => {
@@ -1724,14 +1773,100 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     );
                     return Err(());
                 };
-                let head_mod = self.ctx.mod_of(mnode.span(self.ctx.ast)).to_string();
+                let decl_mod = self.ctx.mod_of(mnode.span(self.ctx.ast)).to_string();
                 self.project_member(
                     dname,
                     &[],
                     e.ty,
                     mnode,
                     &member.generics,
-                    &head_mod,
+                    &decl_mod,
+                    sp,
+                    member.name.span,
+                    true,
+                )
+            }
+            ResolvedHead::ExternData(t) => {
+                let kind = if matches!(self.ctx.types.kind(t), TyKind::Enum { .. }) {
+                    "enum"
+                } else if self.ctx.extern_classes.contains(&t) {
+                    "class"
+                } else {
+                    "struct"
+                };
+                let hit = self
+                    .ctx
+                    .extern_inherents
+                    .iter()
+                    .position(|x| x.target == t)
+                    .and_then(|ih| {
+                        self.ctx.extern_inherents[ih]
+                            .methods
+                            .iter()
+                            .position(|m| m.name == mname)
+                            .map(|midx| (ih, midx))
+                    });
+                let Some((ih, midx)) = hit else {
+                    self.ctx.err(
+                        member.name.span,
+                        format!(
+                            "no member `{}` on {} `{}`",
+                            self.ctx.name(mname),
+                            kind,
+                            self.ctx.name(dname)
+                        ),
+                    );
+                    return Err(());
+                };
+                let takes_self = self.ctx.extern_inherents[ih].methods[midx].has_self;
+                let args = self.class_args(head, &[], dname, mname, takes_self, expected)?;
+                self.project_extern_member(
+                    ih,
+                    midx,
+                    Some(dname),
+                    &args,
+                    t,
+                    &member.generics,
+                    sp,
+                    member.name.span,
+                )
+            }
+            ResolvedHead::ExternGeneric(g) => {
+                let kind = if g.is_class { "class" } else { "struct" };
+                let hit = self
+                    .ctx
+                    .extern_inherents
+                    .iter()
+                    .position(|x| x.target == g.template)
+                    .and_then(|ih| {
+                        self.ctx.extern_inherents[ih]
+                            .methods
+                            .iter()
+                            .position(|m| m.name == mname)
+                            .map(|midx| (ih, midx))
+                    });
+                let Some((ih, midx)) = hit else {
+                    self.ctx.err(
+                        member.name.span,
+                        format!(
+                            "no member `{}` on {} `{}`",
+                            self.ctx.name(mname),
+                            kind,
+                            self.ctx.name(dname)
+                        ),
+                    );
+                    return Err(());
+                };
+                let takes_self = self.ctx.extern_inherents[ih].methods[midx].has_self;
+                let args = self.class_args(head, &g.params, dname, mname, takes_self, expected)?;
+                let self_ty = self.ctx.mk_data_inst(dname, args.clone(), sp);
+                self.project_extern_member(
+                    ih,
+                    midx,
+                    Some(dname),
+                    &args,
+                    self_ty,
+                    &member.generics,
                     sp,
                     member.name.span,
                 )
@@ -1748,13 +1883,27 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
                 Err(())
             }
-            // The used-type face arrives with phase 2; the value lane
-            // gates on the arms it implements, so the ladder diagnoses
-            // these — no message-less failure rides this path.
-            ResolvedHead::ExternData(_)
-            | ResolvedHead::ExternGeneric(_)
-            | ResolvedHead::Nothing => Err(()),
+            // a head that binds nothing is the type tier's own miss — the
+            // value lane gates on the arms it implements, so this never
+            // rides a bare path.
+            ResolvedHead::Nothing => Err(()),
         }
+    }
+
+    /// The member lane's head door at a scope: the current module uses
+    /// the call lane's full ladder; a walked module answers its own
+    /// types (`m::T::m`).
+    fn resolve_member_head(&self, base: IdentId, head_mod: &str) -> ResolvedHead {
+        if head_mod == self.ctx.cur_mod {
+            return self.resolve_static_head(base);
+        }
+        if let Some(d) = self.ctx.data_in(head_mod, base) {
+            return ResolvedHead::Data(base, d);
+        }
+        if let Some(e) = self.ctx.enum_in(head_mod, base) {
+            return ResolvedHead::Enum(e);
+        }
+        ResolvedHead::Nothing
     }
 
     /// `Box<i32>::g` spelled the arguments; `Box::get` in a value

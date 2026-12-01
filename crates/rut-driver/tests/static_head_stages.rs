@@ -8,7 +8,7 @@
 //! The head's miss is the TYPE tier's own cascade — the same words,
 //! the same order, the same head-only squiggle the annotation slot
 //! (`r: JsonReader`) already answers. The member's miss names the kind
-//! the arm holds (`no static \`m\` on struct \`S\``). The old
+//! the arm holds (`no member \`m\` on struct \`S\``). The old
 //! whole-path spellings (`unknown name \`A::b\``) are dead.
 
 use rut_ast::parser::Mode;
@@ -60,7 +60,7 @@ fn an_enum_heads_member_miss_names_the_enum_at_the_member_segment() {
     let ds = compile(src).graph.diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one member miss, and nothing else: {ms:?}");
-    assert_eq!(ms[0], "no static `hidden` on enum `Dial`", "{ms:?}");
+    assert_eq!(ms[0], "no member `hidden` on enum `Dial`", "{ms:?}");
     let lo = src.find("hidden").expect("the member segment") as u32;
     assert_eq!(
         ds[0].span,
@@ -83,7 +83,7 @@ fn a_struct_heads_member_miss_names_the_struct_at_the_member_segment() {
     let ds = compile(src).graph.diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one member miss, and nothing else: {ms:?}");
-    assert_eq!(ms[0], "no static `missing` on struct `S`", "{ms:?}");
+    assert_eq!(ms[0], "no member `missing` on struct `S`", "{ms:?}");
     let lo = src.find("missing").expect("the member segment") as u32;
     assert_eq!(
         ds[0].span,
@@ -106,7 +106,7 @@ fn a_class_heads_member_miss_names_the_class_at_the_member_segment() {
     let ds = compile(src).graph.diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one member miss, and nothing else: {ms:?}");
-    assert_eq!(ms[0], "no static `missing` on class `C`", "{ms:?}");
+    assert_eq!(ms[0], "no member `missing` on class `C`", "{ms:?}");
     let lo = src.find("missing").expect("the member segment") as u32;
     assert_eq!(
         ds[0].span,
@@ -125,7 +125,7 @@ fn a_builtin_heads_member_miss_names_the_builtin_type_at_the_member_segment() {
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one member miss, and nothing else: {ms:?}");
     assert_eq!(
-        ms[0], "no static `nonsense` on the builtin type `bytes`",
+        ms[0], "no member `nonsense` on the builtin type `bytes`",
         "{ms:?}"
     );
     let lo = src.find("nonsense").expect("the member segment") as u32;

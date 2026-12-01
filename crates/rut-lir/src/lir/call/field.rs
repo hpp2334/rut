@@ -48,14 +48,37 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
                 return Ok(fty);
             }
-            self.ctx.err(
-                sp,
+            // a method spelled with `.` but never called — the law's hint.
+            // The decl is found off the receiver's type (an instantiation
+            // names its decl through `inst_data`; a concrete one matches
+            // `datas` by its own `ty`).
+            let dname = self.ctx.inst_data.get(&rt).map(|(n, _)| *n).or_else(|| {
+                self.ctx
+                    .datas
+                    .iter()
+                    .find(|(_, d)| d.ty == rt)
+                    .map(|(n, _)| *n)
+            });
+            let is_method = dname
+                .and_then(|n| self.ctx.find_data(n))
+                .is_some_and(|d| d.methods.iter().any(|(m, _)| *m == name));
+            let msg = if is_method {
+                format!(
+                    "`{}` has no field `{}` — a method is a value at `{}::{}`, or call it (`x.{}(..)`)",
+                    self.ctx.type_name(rt),
+                    self.ctx.name(name),
+                    self.ctx.type_name(rt),
+                    self.ctx.name(name),
+                    self.ctx.name(name)
+                )
+            } else {
                 format!(
                     "`{}` has no field `{}`",
                     self.ctx.type_name(rt),
                     self.ctx.name(name)
-                ),
-            );
+                )
+            };
+            self.ctx.err(sp, msg);
             return Err(());
         }
         if matches!(self.ctx.types.kind(rt), TyKind::IfaceObj { .. }) {

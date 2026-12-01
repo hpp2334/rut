@@ -235,13 +235,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(ret_ty)
     }
 
-    /// class-method call through the type name (`Circle.new(..)`)
+    /// A member call through the type name (`Circle.new(..)`,
+    /// `Tally::plus(t, 2)`): project the member once, then emit the
+    /// direct call — `CallM` when the member bears `self` (argument 1 is
+    /// the receiver), `Call` when it does not.
+    #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     pub(crate) fn compile_direct_method(
         &mut self,
         dname: IdentId,
         class_args: Vec<TypeId>,
         self_ty: TypeId,
         mnode: Handle<MethodDeclNode>,
+        member_generics: &[TyRef],
         args: Vec<ExprRef>,
         sp: rut_lexer::span::Span,
     ) -> TcResult<TypeId> {
@@ -251,60 +256,51 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             Some(d) => d
                 .generics
                 .iter()
-                .cloned()
-                .zip(class_args.iter().cloned())
+                .copied()
+                .zip(class_args.iter().copied())
                 .collect(),
             None => vec![],
         };
-        let md = mnode.get(self.ctx.ast).clone();
-        let (params, ret, mname) = (md.params, md.ret, md.name.ident);
-        // no-self first param (or no params at all) = class method
-        if params.first().is_some_and(|p| self.ctx.is_self_param(*p)) {
-            self.ctx
-                .err(sp, "instance methods are called on a value, not the class");
-            return Err(());
-        }
-        // inline bounds gate the completed substitution. The callee
-        // method's bounds and signature resolve in the TYPE's module
-        // (the placement law puts the impl there — phase 3).
-        let saved_mod = self.ctx.cur_mod.clone();
-        self.ctx.cur_mod = self.ctx.mod_of(mnode.span(self.ctx.ast)).to_string();
-        self.ctx.admit_bounds(&md.bounds, &class_subst, sp);
-        let mut ptys = Vec::new();
-        // the callee's signature may spell `Self`/`T` — resolve under the
-        // CALLEE's class instantiation (the caller's context is irrelevant)
-        let saved_self = self.self_ty;
-        let saved_subst = std::mem::replace(&mut self.subst, class_subst.clone());
-        self.self_ty = Some(self_ty);
-        for p in &params {
-            match self.ctx.param_ty(*p) {
-                Some(t) => ptys.push(self.resolve_type_now(t)),
-                None => ptys.push(TY_I32),
-            }
-        }
-        let ret_ty = ret.map(|r| self.resolve_type_now(r)).unwrap_or(TY_NIL);
-        self.self_ty = saved_self;
-        self.subst = saved_subst;
-        self.ctx.cur_mod = saved_mod;
-        if args.len() != ptys.len() {
+        let head_mod = self.ctx.mod_of(mnode.span(self.ctx.ast)).to_string();
+        let proj = self.project_member(
+            dname,
+            &class_subst,
+            self_ty,
+            mnode,
+            member_generics,
+            &head_mod,
+            sp,
+            sp,
+            false,
+        )?;
+        if args.len() != proj.ptys.len() {
             self.ctx.err(
                 sp,
-                format!("call arity: {} args for {} params", args.len(), ptys.len()),
+                format!(
+                    "call arity: {} args for {} params",
+                    args.len(),
+                    proj.ptys.len()
+                ),
             );
             return Err(());
         }
+        let takes_self = mnode
+            .get(self.ctx.ast)
+            .params
+            .first()
+            .is_some_and(|p| self.ctx.is_self_param(*p));
         let mut aregs = Vec::new();
         let mut arg_tys = Vec::new();
         for (i, a) in args.iter().enumerate() {
-            let t = self.compile_expr(*a, Some(ptys[i]))?;
-            if !self.widens_val(*a, t, ptys[i]) {
+            let t = self.compile_expr(*a, Some(proj.ptys[i]))?;
+            if !self.widens_val(*a, t, proj.ptys[i]) {
                 self.ctx.err(
                     a.span(self.ctx.ast),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
                         self.ctx.type_name(t),
-                        self.ctx.type_name(ptys[i])
+                        self.ctx.type_name(proj.ptys[i])
                     ),
                 );
             }
@@ -317,7 +313,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // origin through (see compile_free_call's note).
         let mut iface_origins = Vec::new();
         for (i, _) in args.iter().enumerate() {
-            if matches!(self.ctx.types.kind(ptys[i]), TyKind::IfaceObj { .. }) {
+            if matches!(self.ctx.types.kind(proj.ptys[i]), TyKind::IfaceObj { .. }) {
                 if !matches!(self.ctx.types.kind(arg_tys[i]), TyKind::IfaceObj { .. }) {
                     iface_origins.push(arg_tys[i]);
                 } else {
@@ -333,22 +329,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
         }
-        let inst = crate::check::Inst {
-            key: crate::check::FnKey::Method {
-                data: dname,
-                name: mname,
-            },
-            subst: class_subst,
-            iface_origins,
-        };
-        let fid = self.ctx.ensure_inst(inst);
-        let dst = if ret_ty == TY_NIL {
+        let fid = proj.mint(self.ctx, iface_origins);
+        let dst = if proj.ret == TY_NIL {
             None
         } else {
-            Some(self.new_reg(ret_ty))
+            Some(self.new_reg(proj.ret))
         };
-        // class method: no receiver —plain Call
-        {
+        if takes_self {
+            let (argv_off, argc) = self.pool_recv_args(aregs[0], &aregs[1..]);
+            self.emit(
+                Op::CallM {
+                    func: fid,
+                    argv_off,
+                    argc,
+                    dst: opt_reg(dst),
+                },
+                sp.lo,
+            );
+        } else {
             let (argv_off, argc) = self.pool_args(&(aregs));
             self.emit(
                 Op::Call {
@@ -360,6 +358,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 sp.lo,
             );
         }
-        Ok(ret_ty)
+        Ok(proj.ret)
     }
 }

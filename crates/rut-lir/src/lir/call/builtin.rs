@@ -408,7 +408,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         }
                         _ => {
                             self.ctx.err(sp, format!(
-                        "`opaque` has no static `{}` — the primitive's member is `downcast<T>`; construct with `opaque(v)`",
+                        "`opaque` has no member `{}` — the primitive's member is `downcast<T>`; construct with `opaque(v)`",
                         self.ctx.name(member)
                     ));
                             return Err(());
@@ -420,7 +420,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.ctx.err(
                     member_span,
                     format!(
-                        "no static `{}` on the builtin type `{}`",
+                        "no member `{}` on the builtin type `{}`",
                         self.ctx.name(member),
                         self.ctx.name(base)
                     ),
@@ -517,7 +517,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     } else {
                         self.ctx.mk_data_inst(dname, class_args.clone(), sp)
                     };
-                    return self.compile_direct_method(dname, class_args, self_ty, mnode, args, sp);
+                    return self.compile_direct_method(
+                        dname,
+                        class_args,
+                        self_ty,
+                        mnode,
+                        &member_generics,
+                        args,
+                        sp,
+                    );
                 }
                 // no inherent member: a trait impl's NO-SELF static —
                 // `Vec.from_flow(it)` (the FromFlow surface). The class
@@ -556,7 +564,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.ctx.err(
                     member_span,
                     format!(
-                        "no static `{}` on {} `{}`",
+                        "no member `{}` on {} `{}`",
                         self.ctx.name(member),
                         kind,
                         self.ctx.name(base)
@@ -581,7 +589,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     if let Some(midx) = self.ctx.extern_inherents[ih]
                         .methods
                         .iter()
-                        .position(|m| !m.has_self && m.name == member)
+                        .position(|m| m.name == member)
                     {
                         let class_args = if !base_generics.is_empty() {
                             base_generics
@@ -608,6 +616,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             Some(base),
                             class_args,
                             Some(self_ty),
+                            &member_generics,
                             args,
                             sp,
                         );
@@ -617,7 +626,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.ctx.err(
                     member_span,
                     format!(
-                        "no static `{}` on class `{}`",
+                        "no member `{}` on class `{}`",
                         self.ctx.name(member),
                         self.ctx.name(base)
                     ),
@@ -629,22 +638,25 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     if let Some(midx) = self.ctx.extern_inherents[ih]
                         .methods
                         .iter()
-                        .position(|m| !m.has_self && m.name == member)
+                        .position(|m| m.name == member)
                     {
                         return self.compile_extern_class_method_call(
                             ih,
                             midx,
-                            None,
+                            Some(base),
                             vec![],
-                            None,
+                            Some(t),
+                            &member_generics,
                             args,
                             sp,
                         );
                     }
                 }
                 // the arm's miss: the kind the surface row carries — a used
-                // class spells class, a used struct struct
-                let kind = if self.ctx.extern_classes.contains(&t) {
+                // class spells class, a used struct struct, a used enum enum
+                let kind = if matches!(self.ctx.types.kind(t), TyKind::Enum { .. }) {
+                    "enum"
+                } else if self.ctx.extern_classes.contains(&t) {
                     "class"
                 } else {
                     "struct"
@@ -652,7 +664,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.ctx.err(
                     member_span,
                     format!(
-                        "no static `{}` on {} `{}`",
+                        "no member `{}` on {} `{}`",
                         self.ctx.name(member),
                         kind,
                         self.ctx.name(base)
@@ -682,14 +694,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.ctx.err(sp, msg);
                         return Err(());
                     }
-                    return self.compile_direct_method(base, vec![], e.ty, mnode, args, sp);
+                    return self.compile_direct_method(
+                        base,
+                        vec![],
+                        e.ty,
+                        mnode,
+                        &member_generics,
+                        args,
+                        sp,
+                    );
                 }
                 // the arm's miss: the kind the decl holds, at the member
                 // segment
                 self.ctx.err(
                     member_span,
                     format!(
-                        "no static `{}` on enum `{}`",
+                        "no member `{}` on enum `{}`",
                         self.ctx.name(member),
                         self.ctx.name(base)
                     ),

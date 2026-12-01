@@ -9,6 +9,7 @@
 //! the declaring package, consumers request.
 
 use crate::check::TcResult;
+use crate::lir::expr::MemberProj;
 use crate::lir::*;
 use std::collections::HashMap;
 
@@ -552,11 +553,93 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
     }
 
+    /// The used-class face of the projection: a surface row's
+    /// (has_self, params, ret, local, generics) plus the class's
+    /// substitution. `params` excludes the receiver by the row's law.
+    #[allow(clippy::too_many_arguments)] // the projection's face — row, class, site
+    pub(crate) fn project_extern_member(
+        &mut self,
+        ih: usize,
+        midx: usize,
+        dname: Option<IdentId>,
+        class_args: &[TypeId],
+        self_ty: TypeId,
+        member_generics: &[TyRef],
+        sp: Span,
+        member_span: Span,
+    ) -> TcResult<MemberProj> {
+        let m = self.ctx.extern_inherents[ih].methods[midx].clone();
+        let (name, func, has_self, mgen) = (m.name, m.local, m.has_self, m.generics);
+        let _ = sp;
+        // the method's own binders: spelled, or the law's fix
+        let site_args = self.check_method_generics(name, mgen.len(), member_generics)?;
+        if site_args.len() != mgen.len() {
+            let owner = dname
+                .map(|d| self.ctx.name(d).to_string())
+                .unwrap_or_else(|| self.ctx.name(name).to_string());
+            self.ctx.err(
+                member_span,
+                format!(
+                    "`{}::{}` is generic — spell the type arguments (`{}::{}<..>`)",
+                    owner,
+                    self.ctx.name(name),
+                    owner,
+                    self.ctx.name(name)
+                ),
+            );
+            return Err(());
+        }
+        let subst = self.extern_class_subst(dname, class_args);
+        let mut full = subst;
+        full.extend(mgen.iter().copied().zip(site_args));
+        // the row's own signature resolution (`extern_sig`)
+        let (params, ret) = self.extern_sig(ih, midx, &full, Some(self_ty));
+        let mut ptys = Vec::with_capacity(params.len() + usize::from(has_self));
+        if has_self {
+            ptys.push(self_ty);
+        }
+        ptys.extend(params);
+        // a plain used class calls the exporter's fn; a generic class or
+        // a generic method mints the mirror instantiation (the local mint
+        // is `fixed: None`, `mirror: false`)
+        let plain =
+            dname.is_none_or(|d| !self.ctx.extern_generics.contains_key(&d)) && mgen.is_empty();
+        let fixed = if plain { Some(func) } else { None };
+        Ok(MemberProj {
+            dname: dname.unwrap_or(name),
+            mname: name,
+            subst: full,
+            ptys,
+            ret,
+            fixed,
+            mirror: !plain,
+        })
+    }
+
+    /// The class's substitution: a used generic class pairs its template
+    /// parameters with the site's arguments, in the row's own order.
+    fn extern_class_subst(
+        &self,
+        dname: Option<IdentId>,
+        class_args: &[TypeId],
+    ) -> Vec<(IdentId, TypeId)> {
+        match dname.and_then(|d| self.ctx.extern_generics.get(&d)) {
+            Some(g) => g
+                .params
+                .iter()
+                .cloned()
+                .zip(class_args.iter().cloned())
+                .collect(),
+            None => vec![],
+        }
+    }
+
     /// Class-method call through a used class's name
-    /// (`Logger.new(..)`, `Vec<T>.new()`): the same law as
-    /// [`Self::compile_extern_method_call`], no receiver — a plain
-    /// `Call`. `class_args` carries the generic class's resolved
-    /// arguments (empty for a plain class).
+    /// (`Logger.new(..)`, `Vec<T>.new()`): project the member once, then
+    /// emit the direct call — `CallM` when the member bears `self`
+    /// (argument 1 is the receiver), `Call` when it does not.
+    /// `class_args` carries the generic class's resolved arguments
+    /// (empty for a plain class).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn compile_extern_class_method_call(
         &mut self,
@@ -565,65 +648,78 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         dname: Option<IdentId>,
         class_args: Vec<TypeId>,
         self_ty: Option<TypeId>,
+        member_generics: &[TyRef],
         args: Vec<ExprRef>,
         sp: rut_lexer::span::Span,
     ) -> TcResult<TypeId> {
-        let m = self.ctx.extern_inherents[ih].methods[midx].clone();
-        let (name, func, has_self) = (m.name, m.local, m.has_self);
-        debug_assert!(!has_self, "class call routed an instance method");
-        let subst: Vec<(IdentId, TypeId)> = match dname {
-            Some(d) => match self.ctx.extern_generics.get(&d) {
-                Some(g) => g
-                    .params
-                    .iter()
-                    .cloned()
-                    .zip(class_args.iter().cloned())
-                    .collect(),
-                None => vec![],
-            },
-            None => vec![],
-        };
-        let (ptys, ret_ty) = self.extern_sig(ih, midx, &subst, self_ty);
-        if args.len() != ptys.len() {
+        let has_self = self.ctx.extern_inherents[ih].methods[midx].has_self;
+        let proj = self.project_extern_member(
+            ih,
+            midx,
+            dname,
+            &class_args,
+            self_ty.unwrap_or(TY_NIL),
+            member_generics,
+            sp,
+            sp,
+        )?;
+        if args.len() != proj.ptys.len() {
             self.ctx.err(
                 sp,
-                format!("call arity: {} args for {} params", args.len(), ptys.len()),
+                format!(
+                    "call arity: {} args for {} params",
+                    args.len(),
+                    proj.ptys.len()
+                ),
             );
             return Err(());
         }
         let mut aregs = Vec::new();
+        let mut arg_tys = Vec::new();
         for (i, a) in args.iter().enumerate() {
-            let t = self.compile_expr(*a, Some(ptys[i]))?;
-            if !self.widens_val(*a, t, ptys[i]) {
+            let t = self.compile_expr(*a, Some(proj.ptys[i]))?;
+            if !self.widens_val(*a, t, proj.ptys[i]) {
                 self.ctx.err(
                     a.span(self.ctx.ast),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
                         self.ctx.type_name(t),
-                        self.ctx.type_name(ptys[i])
+                        self.ctx.type_name(proj.ptys[i])
                     ),
                 );
             }
             aregs.push(self.last_reg);
+            arg_tys.push(t);
         }
-        let dst = if ret_ty == TY_NIL {
+        // trait-typed parameters specialize per concrete argument (the
+        // static lane's own origins law)
+        let mut iface_origins = Vec::new();
+        for (i, _) in args.iter().enumerate() {
+            if matches!(self.ctx.types.kind(proj.ptys[i]), TyKind::IfaceObj { .. })
+                && !matches!(self.ctx.types.kind(arg_tys[i]), TyKind::IfaceObj { .. })
+            {
+                iface_origins.push(arg_tys[i]);
+            }
+        }
+        let fid = proj.mint(self.ctx, iface_origins);
+        let dst = if proj.ret == TY_NIL {
             None
         } else {
-            Some(self.new_reg(ret_ty))
+            Some(self.new_reg(proj.ret))
         };
-        let fid = match dname {
-            None => func,
-            Some(d) => {
-                let inst = crate::check::Inst {
-                    key: crate::check::FnKey::Method { data: d, name },
-                    subst,
-                    iface_origins: vec![],
-                };
-                self.ctx.mirror_inst(inst)
-            }
-        };
-        {
+        if has_self {
+            let (argv_off, argc) = self.pool_recv_args(aregs[0], &aregs[1..]);
+            self.emit(
+                Op::CallM {
+                    func: fid,
+                    argv_off,
+                    argc,
+                    dst: opt_reg(dst),
+                },
+                sp.lo,
+            );
+        } else {
             let (argv_off, argc) = self.pool_args(&(aregs));
             self.emit(
                 Op::Call {
@@ -635,6 +731,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 sp.lo,
             );
         }
-        Ok(ret_ty)
+        Ok(proj.ret)
     }
 }

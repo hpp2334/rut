@@ -63,7 +63,13 @@ fn bundle_dep(app_src: &str) -> rut_driver::Bundle {
              \x20   pub fn of(n: i32) -> Self { return Self { n: n }; }\n\
              \x20   pub fn g(self, x: i32) -> i32 { return self.n + x; }\n\
              }\n\
-             pub enum E { A, B }\n",
+             pub enum E { A, B }\n\
+             pub class Cell<T> { v: T; }\n\
+             impl<T> Cell<T> {\n\
+             \x20   pub fn of(v: T) -> Self { return Self { v: v }; }\n\
+             \x20   pub fn get(self) -> T { return self.v; }\n\
+             \x20   pub fn put(self, x: T) -> T { self.v = x; return self.v; }\n\
+             }\n",
             rut_driver::Mode::Impl,
         )
         .manifest(rut_driver::Manifest::lib("libx", &[]))
@@ -90,8 +96,7 @@ fn diags_dep(src: &str) -> Vec<String> {
     }
 }
 
-fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
-    let program = bundle(src);
+fn setup_bundle(program: rut_driver::Bundle) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
     let ctx = program.host_pkg_ctx();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
@@ -136,8 +141,30 @@ fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
     (vm, lines)
 }
 
+fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
+    setup_bundle(bundle(src))
+}
+
+fn setup_dep(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
+    setup_bundle(bundle_dep(src))
+}
+
 fn run(src: &str) -> Vec<String> {
     let (mut vm, lines) = setup(src);
+    vm.call::<_, ()>("main", ()).expect("main");
+    let out = lines.borrow().clone();
+    out
+}
+
+fn run_dep(src: &str) -> Vec<String> {
+    let (mut vm, lines) = setup_dep(src);
+    vm.call::<_, ()>("main", ()).expect("main");
+    let out = lines.borrow().clone();
+    out
+}
+
+fn run_with(src: &str, children: &[(&str, &str)]) -> Vec<String> {
+    let (mut vm, lines) = setup_bundle(bundle_with(src, children));
     vm.call::<_, ()>("main", ()).expect("main");
     let out = lines.borrow().clone();
     out
@@ -238,6 +265,38 @@ entry fn main() {
 }
 "#);
     assert_eq!(lines, vec!["6"], "{lines:?}");
+}
+
+#[test]
+fn the_three_spellings_are_one_application() {
+    let lines = run(r#"
+use ink::{ Logger };
+
+class Tally { n: i32; }
+
+impl Tally {
+    pub fn of(n: i32) -> Self { return Self { n: n }; }
+    pub fn bump(self) -> i32 { self.n = self.n + 1; return self.n; }
+}
+
+fn via_value(t: Tally) -> i32 {
+    let f = Tally::bump;          // the value form
+    return f(t);
+}
+
+entry fn main() {
+    let log = Logger("t");
+    let a = Tally::of(0);
+    let b = Tally::of(0);
+    let c = Tally::of(0);
+    let x = via_value(a);         // the value form
+    let y = Tally::bump(b);       // the direct form
+    let z = (Tally::bump)(c);     // the same AST as the line above
+    // the receiver is shared, never copied: all three moved their own `Tally`
+    log.info(f"{x} {y} {z} {a.n} {b.n} {c.n}");
+}
+"#);
+    assert_eq!(lines, vec!["1 1 1 1 1 1"], "{lines:?}");
 }
 
 #[test]
@@ -527,25 +586,54 @@ entry fn main() {
     );
 }
 
-/// A used class's member value is phase 2: the lane gates it out and
-/// the ladder diagnoses — never a message-less failure.
+/// A used (packed) class's member is a value and a direct call too: the
+/// exporter's fn binds directly for a plain class, and `CallM` folds the
+/// receiver into argument 1.
 #[test]
-fn a_used_class_head_names_the_path_it_could_not_resolve() {
-    let ds = diags_dep(
+fn a_used_class_member_is_a_value_and_a_direct_call() {
+    let lines = run_dep(
         r#"
+use ink::{ Logger };
 use libx::{ Bar };
 
 entry fn main() {
+    let log = Logger("t");
+    let b = Bar::of(1);
     let f = Bar::g;
-    let _ = f;
+    let x = f(b, 2);
+    let c = Bar::of(10);
+    let y = Bar::g(c, 5);
+    log.info(f"{x} {y}");
 }
 "#,
     );
-    assert!(ds.iter().any(|d| d == "unknown name `Bar::g`"), "{ds:?}");
+    assert_eq!(lines, vec!["3 15"], "{lines:?}");
 }
 
-/// A used enum's variant miss also reaches the ladder (the used-type
-/// face is phase 2) — never silence.
+/// A used (packed) generic class's member value and direct call ride the
+/// mirror instantiation; the receiver is argument 1, exactly as local.
+#[test]
+fn a_used_generic_class_member_is_a_value_and_a_direct_call() {
+    let lines = run_dep(
+        r#"
+use ink::{ Logger };
+use libx::{ Cell };
+
+entry fn main() {
+    let log = Logger("t");
+    let c = Cell<i32>::of(4);
+    let f: fn(Cell<i32>) -> i32 = Cell::get;
+    let x = f(c);
+    let d = Cell<i32>::of(1);
+    let y = Cell<i32>::put(d, 7);
+    log.info(f"{x} {y} {d.get()}");
+}
+"#,
+    );
+    assert_eq!(lines, vec!["4 7 7"], "{lines:?}");
+}
+
+/// A used enum's variant miss is the member lane's miss, named per kind.
 #[test]
 fn a_used_enum_miss_is_diagnosed() {
     let ds = diags_dep(
@@ -558,7 +646,174 @@ entry fn main() {
 }
 "#,
     );
-    assert!(ds.iter().any(|d| d == "unknown name `E::Nope`"), "{ds:?}");
+    assert!(
+        ds.iter().any(|d| d == "no member `Nope` on enum `E`"),
+        "{ds:?}"
+    );
+}
+
+/// The qualified member lane: `m::Bar::g` is the value, `m::Bar::g(b, s)`
+/// the same application as the bare two-segment spellings.
+#[test]
+fn a_qualified_module_member_is_a_value_and_a_call() {
+    let root = r#"
+use ink::{ Logger };
+
+mod m;
+
+entry fn main() {
+    let log = Logger("t");
+    let b = m::Bar::of(1);
+    let f = m::Bar::g;
+    let x = f(b, 2);
+    let c = m::Bar::of(5);
+    let y = m::Bar::g(c, 3);
+    log.info(f"{x} {y}");
+}
+"#;
+    let child = r#"
+pub class Bar { n: i32; }
+
+impl Bar {
+    pub fn of(n: i32) -> Self { return Self { n: n }; }
+    pub fn g(self, x: i32) -> i32 { return self.n + x; }
+}
+"#;
+    let out = run_with(root, &[("m", child)]);
+    assert_eq!(out, vec!["3 8"], "{out:?}");
+}
+
+/// The direct form prices its arguments exactly like the receiver form:
+/// arity first, then each argument at its parameter's type.
+#[test]
+fn a_direct_call_checks_arity_and_argument_types() {
+    let ds = diags(
+        r#"
+class Bar { n: i32; }
+
+impl Bar {
+    pub fn of(n: i32) -> Self { return Self { n: n }; }
+    pub fn g(self, x: i32) -> i32 { return self.n + x; }
+}
+
+entry fn main() {
+    let b = Bar::of(1);
+    let x = Bar::g(b);
+    let y = Bar::g(b, "s");
+    let _ = x;
+    let _ = y;
+}
+"#,
+    );
+    assert!(
+        ds.iter().any(|d| d == "call arity: 1 args for 2 params"),
+        "{ds:?}"
+    );
+    assert!(
+        ds.iter()
+            .any(|d| d == "argument 2 is `str`, `i32` expected"),
+        "{ds:?}"
+    );
+}
+
+/// The law's bare generic member call names the one spelling that fixes
+/// it; the spelled form runs.
+#[test]
+fn a_generic_member_call_names_the_spelling() {
+    let ds = diags(
+        r#"
+class Bar { n: i32; }
+
+impl Bar {
+    pub fn of(n: i32) -> Self { return Self { n: n }; }
+    pub fn put<T>(self, v: T) -> i32 { self.n = self.n + 1; return self.n; }
+}
+
+entry fn main() {
+    let b = Bar::of(0);
+    let x = Bar::put(b, 1);
+    let _ = x;
+}
+"#,
+    );
+    assert!(
+        ds.iter()
+            .any(|d| d == "`Bar::put` is generic — spell the type arguments (`Bar::put<..>`)"),
+        "{ds:?}"
+    );
+
+    let lines = run(r#"
+use ink::{ Logger };
+
+class Bar { n: i32; }
+
+impl Bar {
+    pub fn of(n: i32) -> Self { return Self { n: n }; }
+    pub fn put<T>(self, v: T) -> i32 { self.n = self.n + 1; return self.n; }
+}
+
+entry fn main() {
+    let log = Logger("t");
+    let b = Bar::of(0);
+    let x = Bar::put<i32>(b, 7);
+    log.info(f"{x} {b.n}");
+}
+"#);
+    assert_eq!(lines, vec!["1 1"], "{lines:?}");
+}
+
+/// A self-less member still has no receiver spelling: only the type
+/// spelling applies it.
+#[test]
+fn a_self_less_member_through_a_receiver_still_refuses() {
+    let ds = diags(
+        r#"
+class Bar { n: i32; }
+
+impl Bar {
+    pub fn mk(n: i32) -> Self { return Self { n: n }; }
+}
+
+entry fn main() {
+    let b = Bar::mk(1);
+    let y = b.mk(2);
+    let _ = y;
+}
+"#,
+    );
+    assert!(
+        ds.iter().any(|d| {
+            d
+            == "`mk` takes no `self` — call it as `Bar::mk`, or spell `self` as its first parameter"
+        }),
+        "{ds:?}"
+    );
+}
+
+/// A method read through `.` is a field miss with the law's hint.
+#[test]
+fn a_method_read_names_the_value_spelling() {
+    let ds = diags(
+        r#"
+class Bar { n: i32; }
+
+impl Bar {
+    pub fn of(n: i32) -> Self { return Self { n: n }; }
+    pub fn g(self, x: i32) -> i32 { return self.n + x; }
+}
+
+entry fn main() {
+    let b = Bar::of(1);
+    let y = b.g;
+    let _ = y;
+}
+"#,
+    );
+    assert!(
+        ds.iter().any(|d| d
+            == "`Bar` has no field `g` — a method is a value at `Bar::g`, or call it (`x.g(..)`)"),
+        "{ds:?}"
+    );
 }
 
 #[test]
