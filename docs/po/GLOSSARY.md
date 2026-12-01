@@ -254,3 +254,6 @@ context; after that, use the zh-CN rendering alone.
 | carried buffer | 携带的缓冲 | the spec's last event ID buffer → 规范的末次事件 ID 缓冲；an empty `id:` value CLEARS it → 空值清空它 |
 | depot | depot | 保留不译（rut 的依赖概念：依赖被放入、按 pin 读回、可驱逐的所在；`Depot`/`FileDepot`/`MemDepot` stay code）；对照 global dep store → 全局依赖存储（depot 承载的正是它） |
 | home | home | rut 的全局家目录：`rut_home()` stays code（`$RUT_HOME` 可覆盖，默认 `~/.rut`）；the home is explicit → home 仍然显式；the real home → 真实 home |
+| receiver | 接收者 | the method's `self` parameter（`self` stays code）；the receiver is explicit → 接收者显式拼写；a self-bearing member → 带 `self` 的成员；the receiver slot → 接收者槽位 |
+| member value | 成员值 | the function value at `Type::member` → `Type::member` 处的函数值；`T::m` stays code；no bound form → 没有绑定形式（接收者作第一参数） |
+| function value | 函数值 | a 0-capture code pointer → 零捕获的代码指针；copyable → 可复制；对照 closure → 闭包 |

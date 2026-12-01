@@ -2046,7 +2046,7 @@ msgid ""
 msgstr ""
 
 #: src/tutorial/functions.md:126
-#: src/reference/functions-closures-generics.md:91
+#: src/reference/functions-closures-generics.md:138
 msgid "Generics"
 msgstr "泛型"
 
@@ -9626,11 +9626,16 @@ msgstr "`self` 方法在值上分派：`d.flipped()`——接收者本来就是�
 msgid "Method visibility is real: `pub fn` exports cross-module, plain `fn` is module-private (see [Modules and visibility](modules-and-visibility.md))."
 msgstr "方法可见性是真实的：`pub fn` 跨模块导出，不带 `pub` 的 `fn` 只在模块内可见（参见[模块与可见性](modules-and-visibility.md)）。"
 
-#: src/reference/enums.md:135
+#: src/reference/enums.md:134 src/reference/structs.md:212
+#: src/reference/classes.md:263
+msgid "A member is also a value at `Type::member`; see [Functions, closures, and generics](functions-closures-generics.md#member-values)."
+msgstr "成员也是 `Type::member` 处的值；参见[函数、闭包与泛型](functions-closures-generics.md#member-values)。"
+
+#: src/reference/enums.md:137
 msgid "A marked member makes enum values iterable — `for (let v of c)` rides the same desugar as a class's (see [The iteration protocol](interfaces.md)):"
 msgstr ""
 
-#: src/reference/enums.md:139
+#: src/reference/enums.md:141
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -9660,23 +9665,23 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/enums.md:172
+#: src/reference/enums.md:174
 msgid "One limit stays: `[disposal]` is for structs and classes only — the engine disposes a record's cell, and an enum member is immortal."
 msgstr ""
 
-#: src/reference/enums.md:175
+#: src/reference/enums.md:177
 msgid "Boundaries"
 msgstr "边界"
 
-#: src/reference/enums.md:177
+#: src/reference/enums.md:179
 msgid "Where another language would use a union of literals (`\"left\" | \"right\"`), rut uses an enum; where it would use a union of _shapes_, rut uses an interface-typed value (see [Interfaces and dispatch](interfaces.md))."
 msgstr ""
 
-#: src/reference/enums.md:181
+#: src/reference/enums.md:183
 msgid "The `|` spelling exists only for bound-only union aliases and `requires` bounds (see [Type aliases and union bounds](type-aliases.md)) — a compile-time admission gate, never a runtime union value."
 msgstr "`|` 写法只用于仅约束的联合别名和 `requires` 约束（参见[类型别名与联合约束](type-aliases.md)）—— 它是编译期的准入门槛，绝不是运行期的联合值。"
 
-#: src/reference/enums.md:184
+#: src/reference/enums.md:186
 msgid "There is no enum↔int cast: `as` is the numeric cast only. Enum values cross the host boundary as their runtime identity plus the integer value."
 msgstr "没有枚举↔整数转换：`as` 只是数值类型转换。枚举值跨越宿主边界时，以运行时同一性加上整数值的形式跨越。"
 
@@ -10506,23 +10511,23 @@ msgstr "**字段永远公开**——字段可见性没有调节项（私有需�
 msgid "**construction is the literal** — `Point { x: 1, y: 2 }` everywhere (open literal vs class-method-gated _is_ the struct/class distinction)."
 msgstr "**构造就是字面量**——`Point { x: 1, y: 2 }` 到处可用（开放字面量 vs 类方法门禁_正是_结构体/类的分界）。"
 
-#: src/reference/structs.md:213
+#: src/reference/structs.md:215
 msgid "Everything else class-shaped is allowed — `impl` blocks, `Self`, `[disposal]`. And the old \"no destructor\" limit is gone: a shared value dies exactly when its cell's refcount reaches zero, so cleanup is one `impl` away — mark a `[disposal]` member on the type and the engine calls `dispose` at that moment (see [Rc, dispose, and identity](rc-dispose-identity.md))."
 msgstr ""
 
-#: src/reference/structs.md:220
+#: src/reference/structs.md:222
 msgid "Interfaces and representation"
 msgstr ""
 
-#: src/reference/structs.md:222
+#: src/reference/structs.md:224
 msgid "Widening a struct to an interface `I` **attaches the itable to the same handle** — no allocation, no copy: the interface-typed value aliases the record, and mutations through it are visible to every other handle."
 msgstr ""
 
-#: src/reference/structs.md:226
+#: src/reference/structs.md:228
 msgid "Representation: one slot per field inside the cell, in declaration order — primitive fields widened into their slot, composite fields as cell-handle slots (see [Reified types and layout](reified-types.md)). Recursive shapes (`next: ?Node`) are legal because composite fields are pointer-sized."
 msgstr "表示：单元内每个字段一个槽，按声明顺序排列 —— 基本类型字段宽化进自己的槽，复合字段作为单元句柄槽（参见[具体化类型与布局](reified-types.md)）。递归形状（`next: ?Node`）是合法的，因为复合字段是指针大小的。"
 
-#: src/reference/structs.md:231
+#: src/reference/structs.md:233
 msgid "Structs are for small data (points, rects, colors, configs), but any size is allowed."
 msgstr "结构体用于小型数据（点、矩形、颜色、配置），但任意大小都允许。"
 
@@ -10835,35 +10840,35 @@ msgstr "**计算属性就是一个方法**（`c.count()`），可写的属性则
 msgid "**Static fields** are declared `static name: T = init;` in the class body, with the same visibility forms as fields."
 msgstr "**静态字段**在类体内声明为 `static name: T = init;`，拥有与字段相同的可见性形式。"
 
-#: src/reference/classes.md:264
+#: src/reference/classes.md:266
 msgid "Member visibility"
 msgstr "成员可见性"
 
-#: src/reference/classes.md:266
+#: src/reference/classes.md:268
 msgid "Members follow the same visibility forms as declarations (see [Modules and visibility](modules-and-visibility.md)): an unannotated field or method is **module-private**; `pub`, `pub(super)`, `pub(pkg)` expose it to the form's audience. The construction surface is therefore explicit: `pub fn new(..)` builds; unannotated members stay the class's own business within its module."
 msgstr "成员遵循与声明相同的可见性形式（参见[模块与可见性](modules-and-visibility.md)）：未加注解的字段或方法是**模块私有**的；`pub`、`pub(super)`、`pub(pkg)` 将其暴露给相应形式的受众。构造面因此是显式的：`pub fn new(..)` 负责构建；未加注解的成员仍是类在其模块内的私事。"
 
-#: src/reference/classes.md:273
+#: src/reference/classes.md:275
 msgid "Reference semantics and equality"
 msgstr "引用语义与相等"
 
-#: src/reference/classes.md:275
+#: src/reference/classes.md:277
 msgid "A class value is a **heap cell handle** like every non-primitive (see [By-reference and nullable](by-reference-and-nullable.md)): assignment shares, mutation is visible through aliases. `==` is cell identity; field-wise comparison is an interface you write for it."
 msgstr ""
 
-#: src/reference/classes.md:280
+#: src/reference/classes.md:282
 msgid "No inheritance"
 msgstr "没有继承"
 
-#: src/reference/classes.md:282
+#: src/reference/classes.md:284
 msgid "**No `extends` for classes** — no base-class constructors (`super(..)`), no method overriding, no `super.m()`, no `protected`."
 msgstr "**类没有 `extends`** —— 没有基类构造器（`super(..)`），没有方法重写，没有 `super.m()`，没有 `protected`。"
 
-#: src/reference/classes.md:284
+#: src/reference/classes.md:286
 msgid "Code sharing is composition (hold a helper object or struct in a field) or free functions; polymorphism is only the structural kind — a type used through an interface whose members it has (see [Interfaces and dispatch](interfaces.md))."
 msgstr ""
 
-#: src/reference/classes.md:288
+#: src/reference/classes.md:290
 msgid "Layout stays trivial: fields at fixed offsets — identical inside every cell payload (see [Reified types and layout](reified-types.md)) — no prefix layout, no fat pointers, and every object has exactly one concrete class forever. That keeps `is` a single descriptor check."
 msgstr "布局保持平凡：字段位于固定偏移 —— 在每个单元载荷内部完全一致（参见[具体化类型与布局](reified-types.md)）—— 没有前缀布局，没有胖指针，每个对象永远恰好只有一个具体类。这让 `is` 只需一次描述符检查。"
 
@@ -11627,14 +11632,65 @@ msgid "Function types are first-class: `fn apply(f: fn(i32) -> i32, v: i32) -> i
 msgstr "函数类型是一等公民：`fn apply(f: fn(i32) -> i32, v: i32) -> i32`。"
 
 #: src/reference/functions-closures-generics.md:50
+msgid "Member values"
+msgstr "成员值"
+
+#: src/reference/functions-closures-generics.md:52
+msgid "Every inherent member is a value at `Type::member`, whether or not it spells `self`. An instance member's value takes the receiver as its first parameter; a class method's takes only its declared parameters. `bar.g(s)` and `Bar::g(bar, s)` are the same application — the receiver is evaluated first, cell values share (nothing copies), and the member's own body runs. The call spelling is sugar: it compiles to a direct call, never through a materialized value."
+msgstr "每个固有成员都是 `Type::member` 处的值，无论它是否拼写 `self`。实例成员的值把接收者作为第一参数；类方法的值只取它声明的参数。`bar.g(s)` 与 `Bar::g(bar, s)` 是同一次应用——接收者先求值，单元值共享（什么都不复制），运行的是成员自己的函数体。调用写法是糖：它编译为直接调用，绝不经过物化的值。"
+
+#: src/reference/functions-closures-generics.md:60
+msgid ""
+"```rut\n"
+"use ink::{ Logger };\n"
+"\n"
+"class Tally { n: i32; }\n"
+"\n"
+"impl Tally {\n"
+"    pub fn of(n: i32) -> Self { return Self { n: n }; }\n"
+"    pub fn plus(self, k: i32) -> i32 { return self.n + k; }\n"
+"}\n"
+"\n"
+"fn apply(f: fn(Tally, i32) -> i32, t: Tally, k: i32) -> i32 { return f(t, k); }\n"
+"\n"
+"entry fn main() {\n"
+"    let log = Logger(\"t\");\n"
+"    let t = Tally::of(1);\n"
+"    let f = Tally::plus;                       // fn(Tally, i32) -> i32\n"
+"    log.info(f\"{f(t, 2)} {apply(Tally::plus, t, 3)} {t.plus(4)}\");\n"
+"}\n"
+"```"
+msgstr ""
+
+#: src/reference/functions-closures-generics.md:84
+msgid "A member value is a function pointer: copyable, no captures, no bound receiver. There is no `bar.g` value spelling — `bar.g` is a field access; write `Bar::g` or call it."
+msgstr "成员值是函数指针：可复制，没有捕获，没有绑定接收者。不存在 `bar.g` 这种值写法——`bar.g` 是字段访问；请写 `Bar::g`，或直接在值上调用它。"
+
+#: src/reference/functions-closures-generics.md:87
+msgid "Concrete at the site: a generic class spells its arguments on the head (`Box<i32>::get`), or takes them from the expected `fn` type's receiver slot (`let f: fn(Box<i32>) -> i32 = Box::get;`). An unspelled generic diagnoses with the fix."
+msgstr "在拼写处就已具体：泛型类在头上拼写自己的类型实参（`Box<i32>::get`），或从期望的 `fn` 类型的接收者槽位取到它们（`let f: fn(Box<i32>) -> i32 = Box::get;`）。未拼写的泛型会带着修复方法诊断。"
+
+#: src/reference/functions-closures-generics.md:91
+msgid "A generic member has no value — call it with its type arguments (`Tally::put<i32>(t, v)`)."
+msgstr "泛型成员没有值——请带着它的类型实参调用（`Tally::put<i32>(t, v)`）。"
+
+#: src/reference/functions-closures-generics.md:93
+msgid "`async` members have no value — call them on a value."
+msgstr "`async` 成员没有值——请在值上调用它们。"
+
+#: src/reference/functions-closures-generics.md:94
+msgid "Interface members are signatures, not bodies: there is nothing to point at."
+msgstr "接口成员是签名，不是函数体：没有可指向的东西。"
+
+#: src/reference/functions-closures-generics.md:97
 msgid "Closures"
 msgstr "闭包"
 
-#: src/reference/functions-closures-generics.md:52
+#: src/reference/functions-closures-generics.md:99
 msgid "The closure spellings are the **anonymous fn** — a block body — and the **arrow form**, `(params) => expr`, whose right-hand side is the body expression. Both mint the same closure value and obey the capture law below:"
 msgstr "闭包有两种写法：**匿名 fn**——块体——以及**箭头形式** `(params) => expr`，其右侧就是体表达式。两者铸造同一个闭包值，并遵守下面的捕获法则："
 
-#: src/reference/functions-closures-generics.md:57
+#: src/reference/functions-closures-generics.md:104
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -11652,15 +11708,15 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/functions-closures-generics.md:76
+#: src/reference/functions-closures-generics.md:123
 msgid "An anonymous fn inhabits `fn(P..) -> R` directly — it is a value of the function type, copyable like a primitive."
 msgstr "匿名 fn 直接栖居于 `fn(P..) -> R` —— 它就是函数类型的值，像基本类型一样可复制。"
 
-#: src/reference/functions-closures-generics.md:78
+#: src/reference/functions-closures-generics.md:125
 msgid "**The capture law**: primitives, `nil`, and `fn` values copy — a captured scalar is the closure's own slot, and reassigning it inside the closure never moves the original. Ref-headed values (records, `Vec`, arrays, `str`/`bytes`, `?T`, enums) cross as handles: writes through the captured handle reach the shared cell, and so does a whole-value REASSIGNMENT — a captured-and-reassigned binding is promoted to a hidden shared-slot cell, so both frames stay linked for the binding's whole scope (a stash-then-reassign, a reassign inside the closure, and the `for..of` loop variable — one binding reassigned per iteration, its reassignment gated by the header's `const` opt-out — all follow this one law). Refcounting keeps captures alive; a closure is itself a shared cell value."
 msgstr "**捕获法则**：标量、`nil` 和 `fn` 值按复制走——被捕获的标量是闭包自己的槽位，在闭包内重新赋值绝不会移动原绑定。以引用为头的值（记录、`Vec`、数组、`str`/`bytes`、`?T`、枚举）以句柄跨越：穿过被捕获句柄的写入抵达共享单元，整体重新赋值也是如此——一个既被捕获又被重新赋值的绑定会晋升为隐藏的共享槽位单元，两个帧在整个绑定作用域内保持联动（先暂存再重赋值、闭包内重赋值、以及 `for..of` 循环变量——每一轮被重新赋值的同一个绑定，其重新赋值由循环头的 `const` 退出把关——都遵循这同一条法则）。引用计数让捕获保持存活；闭包本身就是一个共享单元值。"
 
-#: src/reference/functions-closures-generics.md:93
+#: src/reference/functions-closures-generics.md:140
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -11679,55 +11735,55 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/functions-closures-generics.md:113
+#: src/reference/functions-closures-generics.md:160
 msgid "**Generics monomorphize at compile time**: each instantiation emits its own typed code. `T` infers from the arguments; explicit type arguments may be spelled at call sites, including method calls: `self.st.get<T>(self)`."
 msgstr "**泛型在编译期单态化**：每个实例化发出自己的类型化代码。`T` 从实参推断；显式类型实参可以写在调用点，包括方法调用：`self.st.get<T>(self)`。"
 
-#: src/reference/functions-closures-generics.md:117
+#: src/reference/functions-closures-generics.md:164
 msgid "Interface-typed arguments are ordinary arguments: a `T` instantiated at an interface type becomes a handle slot, satisfying no bound."
 msgstr ""
 
-#: src/reference/functions-closures-generics.md:119
+#: src/reference/functions-closures-generics.md:166
 msgid "**Generic parameters are unconstrained by default** — you cannot call methods on a bare `T`. Pass values in, take an `I`\\-typed parameter, or spell the bound (`T requires I`)."
 msgstr ""
 
-#: src/reference/functions-closures-generics.md:122
+#: src/reference/functions-closures-generics.md:169
 msgid "There are no const-generic user parameters. The builtin surfaces fix their shapes (`[T]` is one type; lengths are runtime values)."
 msgstr "没有常量泛型用户参数。内置接口面固定了它们的形状（`[T]` 是一个类型；长度是运行期值）。"
 
-#: src/reference/functions-closures-generics.md:125
+#: src/reference/functions-closures-generics.md:172
 msgid "Inline bounds — `requires`"
 msgstr "内联约束 —— `requires`"
 
-#: src/reference/functions-closures-generics.md:132
+#: src/reference/functions-closures-generics.md:179
 msgid "`fn f<T requires A | B>(x: T)` — an **admission-only** bound on fn, method, and class generic parameters (struct and interface generic parameters reject `requires`):"
 msgstr ""
 
-#: src/reference/functions-closures-generics.md:136
+#: src/reference/functions-closures-generics.md:183
 msgid "The bound gates which instantiations compile: enforcement is at every substitution-completing site (free-fn calls, method instantiation, impl-method enqueue). A failing instantiation diagnoses with the bound spelled out — \"`bool` does not satisfy `T` requires `i32 | str`\"."
 msgstr "约束把关哪些实例化可以编译：在每一个完成替换的位置强制执行（自由函数调用、方法实例化、impl 方法入队）。失败的实例化会带着写明的约束诊断 —— \"`bool` does not satisfy `T` requires `i32 | str`\"。"
 
-#: src/reference/functions-closures-generics.md:141
+#: src/reference/functions-closures-generics.md:188
 msgid "Members may be concrete type names (satisfied by exact type identity), aliases (expanded first — see [Type aliases and union bounds](type-aliases.md)), a single interface (satisfied structurally — the member set checks where `T` is chosen), or a **type union** of concrete names/aliases. An interface member inside a union spelling is invalid — an interface bound stands alone."
 msgstr ""
 
-#: src/reference/functions-closures-generics.md:148
+#: src/reference/functions-closures-generics.md:195
 msgid "**Interface-typed values satisfy nothing**: a `T` instantiated at an interface type fails any bound — only a concrete type with the members admits."
 msgstr ""
 
-#: src/reference/functions-closures-generics.md:151
+#: src/reference/functions-closures-generics.md:198
 msgid "A non-union bound **proves the widening**: the body may widen a `T`\\-typed value into a bound-interface-typed slot (`let w: Labeled = x;`), but gains no method calls on bare `T`."
 msgstr ""
 
-#: src/reference/functions-closures-generics.md:154
+#: src/reference/functions-closures-generics.md:201
 msgid "A **union bound** carries the whole-bound contract: a method call on a union-bounded value requires **every** member to provide the method — even a member that is never actually instantiated. Dispatch is untouched: each instantiation still binds the concrete member's own method."
 msgstr ""
 
-#: src/reference/functions-closures-generics.md:159
+#: src/reference/functions-closures-generics.md:206
 msgid "Bounds may reference the item's other generics: `fn hold<T, U requires [T]>(x: U)`."
 msgstr "约束可以引用条目的其他泛型：`fn hold<T, U requires [T]>(x: U)`。"
 
-#: src/reference/functions-closures-generics.md:161
+#: src/reference/functions-closures-generics.md:208
 msgid "Generic **classes** take bounds on their parameters — the bound records on the class descriptor and admits every instantiation: `pub class HashMap<K requires i8 | .. | bytes, V>` (see [Builtin generic types](builtin-generic-types.md))."
 msgstr "泛型**类**在其参数上带约束 —— 该约束记录在类描述符上并准入每个实例化：`pub class HashMap<K requires i8 | .. | bytes, V>`（参见[内置泛型类型](builtin-generic-types.md)）。"
 

@@ -209,6 +209,8 @@ Limits, exhaustively:
 - **construction is the literal** — `Point { x: 1, y: 2 }` everywhere
   (open literal vs class-method-gated *is* the struct/class
   distinction).
+- A member is also a value at `Type::member`; see
+  [Functions, closures, and generics](functions-closures-generics.md#member-values).
 
 Everything else class-shaped is allowed — `impl` blocks, `Self`,
 `[disposal]`. And the old "no destructor" limit is gone: a shared value

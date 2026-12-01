@@ -131,6 +131,8 @@ high
 - Method visibility is real: `pub fn` exports cross-module, plain
   `fn` is module-private (see
   [Modules and visibility](modules-and-visibility.md)).
+- A member is also a value at `Type::member`; see
+  [Functions, closures, and generics](functions-closures-generics.md#member-values).
 
 A marked member makes enum values iterable — `for (let v of c)` rides
 the same desugar as a class's (see

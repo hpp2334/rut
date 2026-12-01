@@ -47,6 +47,53 @@ entry fn main() {
   declares a suspending function (see [Async and await](async.md)).
 - Function types are first-class: `fn apply(f: fn(i32) -> i32, v: i32) -> i32`.
 
+## Member values
+
+Every inherent member is a value at `Type::member`, whether or not it
+spells `self`. An instance member's value takes the receiver as its first
+parameter; a class method's takes only its declared parameters.
+`bar.g(s)` and `Bar::g(bar, s)` are the same application — the receiver is
+evaluated first, cell values share (nothing copies), and the member's own
+body runs. The call spelling is sugar: it compiles to a direct call, never
+through a materialized value.
+
+```rut
+use ink::{ Logger };
+
+class Tally { n: i32; }
+
+impl Tally {
+    pub fn of(n: i32) -> Self { return Self { n: n }; }
+    pub fn plus(self, k: i32) -> i32 { return self.n + k; }
+}
+
+fn apply(f: fn(Tally, i32) -> i32, t: Tally, k: i32) -> i32 { return f(t, k); }
+
+entry fn main() {
+    let log = Logger("t");
+    let t = Tally::of(1);
+    let f = Tally::plus;                       // fn(Tally, i32) -> i32
+    log.info(f"{f(t, 2)} {apply(Tally::plus, t, 3)} {t.plus(4)}");
+}
+```
+
+```text
+3 4 5
+```
+
+- A member value is a function pointer: copyable, no captures, no bound
+  receiver. There is no `bar.g` value spelling — `bar.g` is a field
+  access; write `Bar::g` or call it.
+- Concrete at the site: a generic class spells its arguments on the head
+  (`Box<i32>::get`), or takes them from the expected `fn` type's receiver
+  slot (`let f: fn(Box<i32>) -> i32 = Box::get;`). An unspelled generic
+  diagnoses with the fix.
+- A generic member has no value — call it with its type arguments
+  (`Tally::put<i32>(t, v)`).
+- `async` members have no value — call them on a value.
+- Interface members are signatures, not bodies: there is nothing to
+  point at.
+
 ## Closures
 
 The closure spellings are the **anonymous fn** — a block body — and the
