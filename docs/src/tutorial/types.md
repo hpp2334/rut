@@ -8,9 +8,10 @@ rut has three user-defined type forms, each with one job:
 - **`class`** — a sealed record: private fields, construction through
   class methods only.
 
-In all three, **the type body is fields only** — every method lives in
-an `impl` block. A `fn` written inside a type body is a parse error.
-The reference pages are
+A `struct` body is fields only — a `fn` inside it is a parse error. A
+**class** body may also declare its methods inline: the same inherent
+member surface an `impl` block declares (and `impl T { .. }`, in T's own
+module, stays the other spelling). The reference pages are
 [structs](../reference/structs.md),
 [enums](../reference/enums.md), and
 [classes and constructors](../reference/classes.md).
@@ -251,6 +252,35 @@ entry fn main() {
 
 ```text
 area=12 square=4
+```
+
+### Methods may be declared inline
+
+A class body may spell its methods directly instead of opening an
+`impl` block — the same members, the same `pub` forms, one inherent
+surface either way (core's source classes use this form):
+
+```rut
+use ink::{ Logger };
+
+class Counter {
+    n: i32;
+    pub fn new() -> Counter { return Counter { n: 0 }; }
+    fn bump(self) -> i32 { self.n += 1; return self.n; }   // inline method
+    pub fn label(self) -> str { return f"n={self.n}"; }
+}
+
+entry fn main() {
+    let log = Logger("inline");
+    let c = Counter::new();
+    c.bump();
+    c.bump();
+    log.info(f"count={c.bump()} {c.label()}");
+}
+```
+
+```text
+count=3 n=3
 ```
 
 A *try*-constructor answers the nullable — `nil` is a failed

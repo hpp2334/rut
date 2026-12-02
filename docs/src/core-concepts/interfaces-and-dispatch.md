@@ -85,8 +85,12 @@ area = 3
   members and may live only in the module that declares `T`.
   `impl I for T` does not parse — there is no second form.
 
-Type bodies are **fields only** — a `fn` inside a `struct` or `class`
-body is a parse error. Every method a type has lives in an impl block.
+A **struct** body is fields only — a `fn` inside a struct is a parse
+error. A **class** body may also declare its methods inline (bodies and
+`pub` included): the inline form is the same inherent member surface an
+`impl T { .. }` block declares, and the impl form (in T's own module)
+remains the other spelling. Core's own source classes use the inline
+form.
 
 ## Interface-typed values
 

@@ -98,8 +98,9 @@ the language.
 
 ## `impl T { .. }` — the one impl form
 
-Type bodies are fields only; methods live in impl blocks. The inherent
-impl is the only impl form:
+A struct body is fields only; a class body may declare fields plus its
+methods inline — the inline form is the same inherent member surface an
+`impl` block declares. `impl T { .. }` is the only impl form:
 
 | | `impl T { .. }` (inherent) |
 |---|---|

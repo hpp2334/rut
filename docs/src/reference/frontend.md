@@ -206,8 +206,8 @@ enum NodeKind {
     Let { vis, name: IdentId, ty: Option<NodeId>, init: NodeId },
     Enum { vis, name, members: Vec<IdentId> },
     Struct { vis, name, generics, fields: Vec<NodeId> },  // fields only
-    Class  { vis, name, generics, fields: Vec<NodeId> },  // fields only —
-                                                           // methods live in impls
+    Class  { vis, name, generics, fields, methods },      // methods may be
+                                                           // inline; impls too
     Interface { vis, name, generics, methods },           // signatures only
     Impl      { generics, bounds, target: NodeId },       // inherent only —
               // no trait_ref: `impl I for T` does not parse

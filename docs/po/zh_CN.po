@@ -180,7 +180,7 @@ msgstr "基本类型"
 msgid "Built-in generic types"
 msgstr "内置泛型类型"
 
-#: src/SUMMARY.md:58 src/tutorial/types.md:18 src/reference/enums.md:1
+#: src/SUMMARY.md:58 src/tutorial/types.md:19 src/reference/enums.md:1
 msgid "Enums"
 msgstr "枚举"
 
@@ -1924,7 +1924,7 @@ msgid ""
 msgstr "这个二元组也是 rut 标准的错误通道——接下来的章节会不断用到它。"
 
 #: src/tutorial/values-and-variables.md:318 src/tutorial/control-flow.md:400
-#: src/tutorial/functions.md:242 src/tutorial/types.md:288
+#: src/tutorial/functions.md:243 src/tutorial/types.md:318
 #: src/tutorial/interfaces.md:400 src/tutorial/errors.md:243
 #: src/tutorial/modules.md:304 src/tutorial/async.md:206
 #: src/tutorial/stdlib.md:441
@@ -2830,14 +2830,16 @@ msgstr "自由函数是默认惯用法"
 
 #: src/tutorial/functions.md:214
 msgid ""
-"rut's records carry no methods (bodies are fields only; methods live in "
-"`impl` blocks — see [structs, enums, and classes](types.md)), so the "
+"rut's records are plain data — a struct body is fields only, and a class "
+"body's methods (inline or in `impl` blocks) are ordinary functions with "
+"explicit receivers (see [structs, enums, and classes](types.md)) — so the "
 "everyday shape is small data plus free functions over it:"
 msgstr ""
-"rut 的记录不携带方法（主体只有字段；方法住在 `impl` 块里——参见[结构体、枚举与"
-"类](types.md)），因此日常的形状是小数据，外加作用于其上的自由函数："
+"rut 的记录就是纯数据——struct 体只有字段，而 class 体的方法（内联或在 `impl` "
+"块中）都是带显式接收者的普通函数（见[结构体、枚举与类](types.md)）——所以日常"
+"形态是小型数据加作用于其上的自由函数："
 
-#: src/tutorial/functions.md:218
+#: src/tutorial/functions.md:219
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -2856,14 +2858,14 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/functions.md:238
+#: src/tutorial/functions.md:239
 msgid ""
 "Reach for methods when something is genuinely _the receiver's_ behavior, and "
 "for the members other code observes through interfaces — everything else is "
 "a plain function."
 msgstr ""
 
-#: src/tutorial/functions.md:244
+#: src/tutorial/functions.md:245
 msgid ""
 "```rut\n"
 "use pouch::{ Vec };\n"
@@ -2902,7 +2904,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/functions.md:283
+#: src/tutorial/functions.md:284
 msgid "Next: [structs, enums, and classes](types.md)."
 msgstr "下一章：[结构体、枚举与类](types.md)。"
 
@@ -2928,16 +2930,19 @@ msgstr "**`class`**——封闭的记录：字段私有，只能经由类方法�
 
 #: src/tutorial/types.md:11
 msgid ""
-"In all three, **the type body is fields only** — every method lives in an "
-"`impl` block. A `fn` written inside a type body is a parse error. The "
-"reference pages are [structs](../reference/structs.md), [enums](../reference/"
-"enums.md), and [classes and constructors](../reference/classes.md)."
+"A `struct` body is fields only — a `fn` inside it is a parse error. A "
+"**class** body may also declare its methods inline: the same inherent member "
+"surface an `impl` block declares (and `impl T { .. }`, in T's own module, "
+"stays the other spelling). The reference pages are [structs](../reference/"
+"structs.md), [enums](../reference/enums.md), and [classes and constructors]"
+"(../reference/classes.md)."
 msgstr ""
-"在这三者中，**类型主体只有字段**——每个方法都住在 `impl` 块里。写在类型主体里"
-"的 `fn` 是解析错误。参考页是[结构体](../reference/structs.md)、[枚举](../"
-"reference/enums.md)与[类与构造器](../reference/classes.md)。"
+"`struct` 体只有字段——在它里面写 `fn` 是解析错误。**class** 体也可以直接在内联"
+"声明其方法：与 `impl` 块声明的固有成员表面相同（而 T 自己模块里的 `impl T "
+"{ .. }` 仍是另一种拼写）。参考页面是[结构体](../reference/structs.md)、[枚举]"
+"(../reference/enums.md)与[类与构造器](../reference/classes.md)。"
 
-#: src/tutorial/types.md:20
+#: src/tutorial/types.md:21
 msgid ""
 "An enum is a distinct named type over plain symbols. No payloads and no "
 "computed members — where another language would use a union of literal "
@@ -2946,7 +2951,7 @@ msgstr ""
 "枚举是建立在纯粹符号之上的一个独立命名类型。没有载荷，也没有计算型成员——换作"
 "别的语言会在字面量字符串的并集上做文章的地方，rut 用枚举："
 
-#: src/tutorial/types.md:24
+#: src/tutorial/types.md:25
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -2962,7 +2967,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/types.md:41
+#: src/tutorial/types.md:42
 msgid ""
 "Members are the enum's values and are spelled qualified: `Light::Green`. A "
 "member is a symbol — there is no integer value under it to read or spell."
@@ -2970,7 +2975,7 @@ msgstr ""
 "成员就是枚举的值，书写时带限定：`Light::Green`。成员是符号——其下没有可供读取"
 "或书写的整数值。"
 
-#: src/tutorial/types.md:45
+#: src/tutorial/types.md:46
 msgid ""
 "`when` over an enum must be exhaustive — every member, or an `else` arm (see "
 "[control flow and when](control-flow.md)). Enums render as their member name "
@@ -2979,11 +2984,11 @@ msgid ""
 "walk) — see [enums](../reference/enums.md)."
 msgstr ""
 
-#: src/tutorial/types.md:52
+#: src/tutorial/types.md:53
 msgid "Structs — open records"
 msgstr "结构体——开放的记录"
 
-#: src/tutorial/types.md:54
+#: src/tutorial/types.md:55
 msgid ""
 "Declare with `struct`, construct with a literal — anywhere in a function "
 "body, nested inside other literals. Construction is the literal; there is no "
@@ -2992,7 +2997,7 @@ msgstr ""
 "用 `struct` 声明，用字面量构造——函数体内的任何位置，或嵌在其他字面量里。构造"
 "就是字面量；没有构造器门禁："
 
-#: src/tutorial/types.md:58
+#: src/tutorial/types.md:59
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -3024,7 +3029,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/types.md:89
+#: src/tutorial/types.md:90
 msgid ""
 "A literal must cover **every** field — spelled in the literal, or covered by "
 "the field's declared initializer. Omitting a field with no initializer is a "
@@ -3035,7 +3040,7 @@ msgstr ""
 "覆盖。省略一个没有初始化器的字段是编译错误，把一个字段写两遍也是编译错误（确"
 "切的诊断信息见[结构体](../reference/structs.md)）。"
 
-#: src/tutorial/types.md:94
+#: src/tutorial/types.md:95
 msgid ""
 "All fields are public, always — member visibility in a struct is a compile "
 "error. Privacy is what classes are for. Methods live in `impl` blocks with "
@@ -3046,7 +3051,7 @@ msgstr ""
 "法住在 `impl` 块里，可见性是真实的——`pub fn` 跨模块导出，不带 `pub` 的 `fn` "
 "只在模块内可见（参见[结构体](../reference/structs.md)）。"
 
-#: src/tutorial/types.md:100
+#: src/tutorial/types.md:101
 msgid ""
 "**Structs share.** A struct value is a handle to a heap cell: assignment, "
 "arguments, and returns all pass the handle, and a write through any alias is "
@@ -3057,7 +3062,7 @@ msgstr ""
 "经由任何别名做出的写入，经所有别名都可见。任何绑定都可以写——可变是默认，"
 "`const` 只拒绝绑定自身的重新赋值："
 
-#: src/tutorial/types.md:106
+#: src/tutorial/types.md:107
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -3074,7 +3079,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/types.md:124
+#: src/tutorial/types.md:125
 msgid ""
 "`==` on struct values is **cell identity** — `q == p` is true (one cell), `p "
 "== Point { x: 4, y: 2 }` is false (a different cell). To compare field by "
@@ -3083,14 +3088,14 @@ msgstr ""
 "结构体值上的 `==` 是**单元同一性**——`q == p` 为 true（同一个单元），`p == "
 "Point { x: 4, y: 2 }` 为 false（另一个单元）。想逐字段比较，就写一个函数。"
 
-#: src/tutorial/types.md:128
+#: src/tutorial/types.md:129
 msgid ""
 "Recursive shapes are legal — a record may name itself through a nullable "
 "field, because `?Node` is one word:"
 msgstr ""
 "递归的形状是合法的——记录可以经由可空字段指涉自身，因为 `?Node` 就是一个词："
 
-#: src/tutorial/types.md:131
+#: src/tutorial/types.md:132
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -3120,7 +3125,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/types.md:162
+#: src/tutorial/types.md:163
 msgid ""
 "The guard decides absence; the `!` reads the field — the nullable's only "
 "peel is the assert, and inside a true guard it cannot trap."
@@ -3128,11 +3133,11 @@ msgstr ""
 "守卫判定缺失；`!` 负责读取字段——可空值唯一的剥层手段就是断言，并且在为真的守"
 "卫内它绝不会触发陷阱。"
 
-#: src/tutorial/types.md:165
+#: src/tutorial/types.md:166
 msgid "Classes — sealed records"
 msgstr "类——封闭的记录"
 
-#: src/tutorial/types.md:167
+#: src/tutorial/types.md:168
 msgid ""
 "A class adds two things to a struct: module-private fields and construction "
 "gated through class methods. There is no outside literal — the only way to "
@@ -3142,7 +3147,7 @@ msgid ""
 "zero — see [Rc, dispose, and identity](../reference/rc-dispose-identity.md).)"
 msgstr ""
 
-#: src/tutorial/types.md:175
+#: src/tutorial/types.md:176
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -3173,11 +3178,11 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/types.md:207
+#: src/tutorial/types.md:208
 msgid "The pieces:"
 msgstr "组成部分如下："
 
-#: src/tutorial/types.md:209
+#: src/tutorial/types.md:210
 msgid ""
 "**A class method is just a function without `self`.** `Rect::new(w, h)`, "
 "`Version::parse(s)`, `Rect::from_square(s)` — any no-`self` method returning "
@@ -3187,7 +3192,7 @@ msgstr ""
 "`Rect::from_square(s)`——任何不带 `self` 且返回 `Self` 的方法都是构造器。"
 "`new` 是约定，不是语法。"
 
-#: src/tutorial/types.md:212
+#: src/tutorial/types.md:213
 msgid ""
 "**The `Self { .. }` literal is class-private** — legal anywhere in the "
 "class's own impl block, never outside. This is the seal."
@@ -3195,7 +3200,7 @@ msgstr ""
 "**`Self { .. }` 字面量是类私有的**——在类自己的 impl 块内的任何地方都合法，出"
 "了它就再也不合法。这就是封闭。"
 
-#: src/tutorial/types.md:214
+#: src/tutorial/types.md:215
 msgid ""
 "**Instance methods spell `self` explicitly** as the first parameter; every "
 "method may write (mutability is the default). A computed property is a "
@@ -3204,13 +3209,13 @@ msgstr ""
 "**实例方法把 `self` 显式写成第一个参数**；每个方法都可以写（可变是默认）。计"
 "算属性就是一个方法（`c.count()`）。"
 
-#: src/tutorial/types.md:217
+#: src/tutorial/types.md:218
 msgid ""
 "**Construction is validation.** A constructor is an ordinary function — it "
 "can check arguments and refuse:"
 msgstr "**构造即验证。**构造器是一个普通函数——它可以检查实参并拒绝："
 
-#: src/tutorial/types.md:220
+#: src/tutorial/types.md:221
 msgid ""
 "```rut\n"
 "use core::{ panic };\n"
@@ -3245,13 +3250,66 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/types.md:256
+#: src/tutorial/types.md:257
+msgid "Methods may be declared inline"
+msgstr "方法可以直接内联声明"
+
+#: src/tutorial/types.md:259
+msgid ""
+"A class body may spell its methods directly instead of opening an `impl` "
+"block — the same members, the same `pub` forms, one inherent surface either "
+"way (core's source classes use this form):"
+msgstr ""
+"class 体可以直接拼写它的方法，而不必打开一个 `impl` 块——同样的成员、同样的 "
+"`pub` 形式，两种写法都是同一个固有表面（core 的源码类就用这种形式）："
+
+#: src/tutorial/types.md:263
+msgid ""
+"```rut\n"
+"use ink::{ Logger };\n"
+"\n"
+"class Counter {\n"
+"    n: i32;\n"
+"    pub fn new() -> Counter { return Counter { n: 0 }; }\n"
+"    fn bump(self) -> i32 { self.n += 1; return self.n; }   // inline method\n"
+"    pub fn label(self) -> str { return f\"n={self.n}\"; }\n"
+"}\n"
+"\n"
+"entry fn main() {\n"
+"    let log = Logger(\"inline\");\n"
+"    let c = Counter::new();\n"
+"    c.bump();\n"
+"    c.bump();\n"
+"    log.info(f\"count={c.bump()} {c.label()}\");\n"
+"}\n"
+"```"
+msgstr ""
+"```rut\n"
+"use ink::{ Logger };\n"
+"\n"
+"class Counter {\n"
+"    n: i32;\n"
+"    pub fn new() -> Counter { return Counter { n: 0 }; }\n"
+"    fn bump(self) -> i32 { self.n += 1; return self.n; }   // inline method\n"
+"    pub fn label(self) -> str { return f\"n={self.n}\"; }\n"
+"}\n"
+"\n"
+"entry fn main() {\n"
+"    let log = Logger(\"inline\");\n"
+"    let c = Counter::new();\n"
+"    c.bump();\n"
+"    c.bump();\n"
+"    log.info(f\"count={c.bump()} {c.label()}\");\n"
+"}\n"
+"```"
+
+#: src/tutorial/types.md:286
 msgid ""
 "A _try_\\-constructor answers the nullable — `nil` is a failed validation, "
 "not a crash:"
 msgstr "_try_ 构造器以可空作答——`nil` 是一次验证失败，不是崩溃："
 
-#: src/tutorial/types.md:259
+#: src/tutorial/types.md:289
 msgid ""
 "```rut\n"
 "impl Version {\n"
@@ -3271,22 +3329,22 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/tutorial/types.md:268
+#: src/tutorial/types.md:298
 msgid ""
 "**No inheritance.** There is no `extends`, no `super`, no overriding. Code "
 "sharing is composition (hold a helper in a field) or free functions; "
 "polymorphism is structural interfaces — the next chapter."
 msgstr ""
 
-#: src/tutorial/types.md:272
+#: src/tutorial/types.md:302
 msgid "Visibility recap"
 msgstr "可见性小结"
 
-#: src/tutorial/types.md:274
+#: src/tutorial/types.md:304
 msgid "Struct members: public, always."
 msgstr "结构体成员：永远公开。"
 
-#: src/tutorial/types.md:275
+#: src/tutorial/types.md:305
 msgid ""
 "Class members: unannotated is module-private; `pub` exposes to importers "
 "(also `pub(super)`, `pub(pkg)`)."
@@ -3294,7 +3352,7 @@ msgstr ""
 "类成员：不标注即模块私有；`pub` 对导入方可见（另有 `pub(super)`、"
 "`pub(pkg)`）。"
 
-#: src/tutorial/types.md:277
+#: src/tutorial/types.md:307
 msgid ""
 "The types themselves follow the same rule: `pub class Vec<T>` is importable, "
 "a bare `class Helper` stays in its module. See [modules and packages]"
@@ -3303,11 +3361,11 @@ msgstr ""
 "类型本身遵循同一条规则：`pub class Vec<T>` 可被导入，裸的 `class Helper` 则留"
 "在其模块内。参见[模块与包](modules.md)。"
 
-#: src/tutorial/types.md:281
+#: src/tutorial/types.md:311
 msgid "Struct or class?"
 msgstr "结构体还是类？"
 
-#: src/tutorial/types.md:283
+#: src/tutorial/types.md:313
 msgid ""
 "Default to a struct: data in, data out, shared like every other value. Reach "
 "for a class when the type has rules that construction must enforce, holds "
@@ -3317,7 +3375,7 @@ msgstr ""
 "默认选结构体：数据进、数据出，像其他一切值一样共享。当类型带有构造时必须强制"
 "执行的规则、持有外人不得读取的私有状态、或拥有需要显式清理的资源时，才选类。"
 
-#: src/tutorial/types.md:290
+#: src/tutorial/types.md:320
 msgid ""
 "```rut\n"
 "use core::{ panic };\n"
@@ -3371,7 +3429,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/types.md:345
+#: src/tutorial/types.md:375
 msgid "Next: [interfaces and impl blocks](interfaces.md)."
 msgstr ""
 
@@ -6140,7 +6198,7 @@ msgstr ""
 "误，而不是被破坏的状态。"
 
 #: src/core-concepts/design-goals.md:132 src/core-concepts/reified-types.md:139
-#: src/core-concepts/interfaces-and-dispatch.md:289
+#: src/core-concepts/interfaces-and-dispatch.md:293
 #: src/core-concepts/memory.md:210
 msgid "What this buys you"
 msgstr "这给你带来什么"
@@ -7010,21 +7068,28 @@ msgstr ""
 
 #: src/core-concepts/interfaces-and-dispatch.md:88
 msgid ""
-"Type bodies are **fields only** — a `fn` inside a `struct` or `class` body "
-"is a parse error. Every method a type has lives in an impl block."
+"A **struct** body is fields only — a `fn` inside a struct is a parse error. "
+"A **class** body may also declare its methods inline (bodies and `pub` "
+"included): the inline form is the same inherent member surface an `impl T "
+"{ .. }` block declares, and the impl form (in T's own module) remains the "
+"other spelling. Core's own source classes use the inline form."
 msgstr ""
+"**struct** 体只有字段——在 struct 里写 `fn` 是解析错误。**class** 体也可以直接"
+"在内联声明其方法（函数体与 `pub` 都算）：内联形式与 `impl T { .. }` 块声明的"
+"固有成员表面相同，而 impl 形式（在 T 自己的模块里）仍是另一种拼写。core 自己"
+"的源码类使用内联形式。"
 
-#: src/core-concepts/interfaces-and-dispatch.md:91
+#: src/core-concepts/interfaces-and-dispatch.md:95
 msgid "Interface-typed values"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:93
+#: src/core-concepts/interfaces-and-dispatch.md:97
 msgid ""
 "An interface name in type position is the bare name — there is no object-"
 "type keyword:"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:96
+#: src/core-concepts/interfaces-and-dispatch.md:100
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -7073,7 +7138,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:145
+#: src/core-concepts/interfaces-and-dispatch.md:149
 msgid ""
 "An interface-typed value is a reference to a real cell that still carries "
 "its exact class. Passing a concrete value at an interface-typed position is "
@@ -7084,67 +7149,67 @@ msgid ""
 "interface that spells both member sets."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:154
+#: src/core-concepts/interfaces-and-dispatch.md:158
 msgid "Dispatch: the two-rule law"
 msgstr "分派：两条规则的法则"
 
-#: src/core-concepts/interfaces-and-dispatch.md:156
+#: src/core-concepts/interfaces-and-dispatch.md:160
 msgid ""
 "Every method call compiles under one of exactly two rules, fixed at compile "
 "time as a property of the _call site_:"
 msgstr "每个方法调用都恰好按两条规则之一编译，编译期即固定，是_调用点_的属性："
 
-#: src/core-concepts/interfaces-and-dispatch.md:159
+#: src/core-concepts/interfaces-and-dispatch.md:163
 msgid ""
 "**Static** — the call site names exactly one concrete type. The call binds "
 "directly to that type's member, no table involved:"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:161
+#: src/core-concepts/interfaces-and-dispatch.md:165
 msgid "a concrete receiver (`c.area()` on `c: Circle`);"
 msgstr "具体接收者（`c: Circle` 上的 `c.area()`）；"
 
-#: src/core-concepts/interfaces-and-dispatch.md:162
+#: src/core-concepts/interfaces-and-dispatch.md:166
 msgid ""
 "an interface-typed local whose single concrete origin the compiler tracked "
 "(`let s: Area = Point { .. }; s.area()`);"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:164
+#: src/core-concepts/interfaces-and-dispatch.md:168
 msgid ""
 "an interface-typed _parameter_ — the function specializes per concrete "
 "argument at monomorphization, so an interface parameter is effectively an "
 "implicit generic bound;"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:167
+#: src/core-concepts/interfaces-and-dispatch.md:171
 msgid "inside monomorphized generics."
 msgstr "单态化的泛型内部。"
 
-#: src/core-concepts/interfaces-and-dispatch.md:168
-#: src/reference/interfaces.md:247
+#: src/core-concepts/interfaces-and-dispatch.md:172
+#: src/reference/interfaces.md:248
 msgid ""
 "**Itable** — the receiver is interface-typed with multiple possible concrete "
 "origins; the call consults the value's itable — the per-(concrete type × "
 "interface) method table:"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:171
+#: src/core-concepts/interfaces-and-dispatch.md:175
 msgid "elements of a heterogeneous container (`Vec<Area>`);"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:172
+#: src/core-concepts/interfaces-and-dispatch.md:176
 msgid ""
 "interface-typed field and element loads (the cell may hold any satisfier);"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:174
+#: src/core-concepts/interfaces-and-dispatch.md:178
 msgid ""
 "branch-merged bindings (`if` arms carrying different concretes into one "
 "interface-typed variable)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:177
+#: src/core-concepts/interfaces-and-dispatch.md:181
 msgid ""
 "The itable rows are synthesized at the boxing sites — the same boundary "
 "checks that proved satisfaction fill the rows. The origin analysis is "
@@ -7154,32 +7219,32 @@ msgid ""
 "answers itable calls answers `is` probes: one runtime truth per value."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:185
+#: src/core-concepts/interfaces-and-dispatch.md:189
 msgid "Type tests"
 msgstr "类型测试"
 
-#: src/core-concepts/interfaces-and-dispatch.md:187
+#: src/core-concepts/interfaces-and-dispatch.md:191
 msgid ""
 "`expr is Type` yields a `bool` and is total — it never traps. Two probes, "
 "one keyword:"
 msgstr ""
 "`expr is Type` 产出 `bool` 且是全函数——它从不触发陷阱。两个探测，一个关键字："
 
-#: src/core-concepts/interfaces-and-dispatch.md:190
+#: src/core-concepts/interfaces-and-dispatch.md:194
 msgid ""
 "**Concrete RHS**: is the value's exact type `T`? (No inheritance — a single "
 "id compare.)"
 msgstr ""
 "**具体类型右侧**：值的确切类型是不是 `T`？（没有继承——一次单独的 id 比较。）"
 
-#: src/core-concepts/interfaces-and-dispatch.md:192
+#: src/core-concepts/interfaces-and-dispatch.md:196
 msgid ""
 "**Interface RHS**: does the value's concrete type have itable fills for the "
 "interface — i.e. was it satisfaction-boxed somewhere? A capability probe, "
 "usable on any value (`k is Encodable`)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:196
+#: src/core-concepts/interfaces-and-dispatch.md:200
 msgid ""
 "`is` has no flow-sensitive effects: a true probe does not narrow `x`. When "
 "the static type already answers — on an exact receiver the member set "
@@ -7190,11 +7255,11 @@ msgid ""
 "reference on [`opaque`](../reference/opaque.md))."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:205
+#: src/core-concepts/interfaces-and-dispatch.md:209
 msgid "Visibility: the use-both gate"
 msgstr "可见性：use 双侧闸门"
 
-#: src/core-concepts/interfaces-and-dispatch.md:207
+#: src/core-concepts/interfaces-and-dispatch.md:211
 msgid ""
 "Calling an interface's member requires **both** names in scope: the type (by "
 "declaration or `use`) _and_ the interface (`use`). Inherent members need "
@@ -7205,11 +7270,11 @@ msgid ""
 "changes spelling, never meaning)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:216
+#: src/core-concepts/interfaces-and-dispatch.md:220
 msgid "The iteration protocol"
 msgstr "迭代协议"
 
-#: src/core-concepts/interfaces-and-dispatch.md:218
+#: src/core-concepts/interfaces-and-dispatch.md:222
 msgid ""
 "A type is iterable when an inherent impl marks a member `[iterable]` (the "
 "bracket marker — the contract's shape is `fn <free>(self, emit: fn(E) -> "
@@ -7219,7 +7284,7 @@ msgstr ""
 "记——契约的形状是 `fn <自由名>(self, emit: fn(E) -> bool)`，元素类型从被标记成"
 "员自己的签名中掉出来）："
 
-#: src/core-concepts/interfaces-and-dispatch.md:223
+#: src/core-concepts/interfaces-and-dispatch.md:227
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -7246,7 +7311,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:254
+#: src/core-concepts/interfaces-and-dispatch.md:258
 msgid ""
 "`for (let v of it) { body }` desugars to `it.<member>(emit)` with a "
 "synthetic closure: the body runs, then `emit` returns `true`; `break` "
@@ -7264,11 +7329,11 @@ msgstr ""
 "（`[T]`、`str`、`bytes`，以及标准可增长的 `Vec`）反而保留融合索引循环；它们绝"
 "不付出逐元素调用。"
 
-#: src/core-concepts/interfaces-and-dispatch.md:264
+#: src/core-concepts/interfaces-and-dispatch.md:268
 msgid "Engine contracts are not interfaces"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:266
+#: src/core-concepts/interfaces-and-dispatch.md:270
 msgid ""
 "The engine's own contracts stand alone — no polymorphism machinery, no "
 "member-set checks: the bracket markers `[disposal]`, `[iterable]`, and "
@@ -7293,11 +7358,11 @@ msgstr ""
 "(async-model.md)、[接口](../reference/interfaces.md)与 [the Rc heap](../"
 "reference/rc-heap.md)。"
 
-#: src/core-concepts/interfaces-and-dispatch.md:282
+#: src/core-concepts/interfaces-and-dispatch.md:286
 msgid "Equality is not an interface"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:284
+#: src/core-concepts/interfaces-and-dispatch.md:288
 msgid ""
 "`==` is built-in and cannot be opted into or out of: primitives compare by "
 "value, `str`/`bytes` by content, everything else by cell identity. Field-"
@@ -7308,14 +7373,14 @@ msgstr ""
 "余一切按单元身份。逐字段比较是你自己写的循环，或者 map 包自带的键规则。参见"
 "[一切皆值](everything-is-a-value.md)。"
 
-#: src/core-concepts/interfaces-and-dispatch.md:291
+#: src/core-concepts/interfaces-and-dispatch.md:295
 msgid ""
 "**Structural satisfaction keeps the surface small**: one mechanism (the "
 "member set), one checking moment (the boundary), no registry to reason about "
 "— a type's capability is readable off its own impl."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:294
+#: src/core-concepts/interfaces-and-dispatch.md:298
 msgid ""
 "**The two-rule law** makes dispatch predictable: you can tell, per call "
 "site, whether you are paying a hop."
@@ -7323,7 +7388,7 @@ msgstr ""
 "**两条规则的法则**让分派可预测：对每个调用点，你都能说出自己是否在付一次跳转"
 "的钱。"
 
-#: src/core-concepts/interfaces-and-dispatch.md:296
+#: src/core-concepts/interfaces-and-dispatch.md:300
 msgid ""
 "**The boundary check** keeps costs local: satisfaction is proved where the "
 "value crosses, the itable row is filled right there, and nothing anywhere "
@@ -9018,21 +9083,28 @@ msgid "Code tour"
 msgstr "代码导览"
 
 #: src/examples/00-todolist.md:37
-msgid "The data: a class with a fields-only body"
-msgstr "数据：一个只有字段体的类"
+msgid "The data: a class with an `impl`\\-block surface"
+msgstr "数据：一个带 `impl` 块表面的类"
 
 #: src/examples/00-todolist.md:39
 msgid ""
-"`examples/00-todolist/src/mod.rut` — the type body is fields only; methods "
-"live in an inherent `impl` block ([Structs](../reference/structs.md), "
-"[Classes and constructors](../reference/classes.md)). Unannotated members "
-"are module-private. The block below is the class verbatim — `new`, `add`, "
-"and `remove` — closed with a `main` so it runs on its own; the example file "
-"itself has no `main` — it is a library the host drives through its `entry "
-"fn` surface:"
+"`examples/00-todolist/src/mod.rut` — the class body is fields, and its "
+"methods live in an inherent `impl` block (a class may also spell its methods "
+"inline; this example uses the impl form) ([Structs](../reference/"
+"structs.md), [Classes and constructors](../reference/classes.md)). "
+"Unannotated members are module-private. The block below is the class "
+"verbatim — `new`, `add`, and `remove` — closed with a `main` so it runs on "
+"its own; the example file itself has no `main` — it is a library the host "
+"drives through its `entry fn` surface:"
 msgstr ""
+"`examples/00-todolist/src/mod.rut` —— class 体是字段，方法住在一个固有 "
+"`impl` 块里（class 也可以内联声明方法；这个例子用的是 impl 形式）（[结构体]"
+"(../reference/structs.md)、[类与构造器](../reference/classes.md)）。未标注的"
+"成员是模块私有的。下面这块是那个类的逐字副本——`new`、`add` 与 `remove`——外加"
+"一个 `main` 以便独立运行；示例文件本身没有 `main`——它是一个库，宿主经它的 "
+"`entry fn` 表面驱动："
 
-#: src/examples/00-todolist.md:48
+#: src/examples/00-todolist.md:49
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -9094,7 +9166,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/examples/00-todolist.md:110
+#: src/examples/00-todolist.md:111
 msgid ""
 "Note `self`: writing through a class handle needs no header spelling — "
 "mutation is the default, the same law [01 — Sort](01-sort.md) exercises on "
@@ -9112,11 +9184,11 @@ msgstr ""
 "`\"\"`；示例把它与 `has_title` 配对，因为没有 `?.` 语法糖），以及一个用 f-"
 "string 搭出的 `render`。"
 
-#: src/examples/00-todolist.md:120
+#: src/examples/00-todolist.md:121
 msgid "The handle: one opaque box around the world"
 msgstr "句柄：一个包住世界的 opaque 盒"
 
-#: src/examples/00-todolist.md:122
+#: src/examples/00-todolist.md:123
 msgid ""
 "Instances of `TodoList` can never cross into Rust — the crossing set admits "
 "primitives, `str`, `bytes`, and `opaque` only, and `entry fn` signatures are "
@@ -9129,7 +9201,7 @@ msgstr ""
 "(../core-concepts/host-boundary.md)）。所以库把整个容器一次性装盒，宿主持有句"
 "柄："
 
-#: src/examples/00-todolist.md:128
+#: src/examples/00-todolist.md:129
 msgid ""
 "```rut\n"
 "struct Lists {\n"
@@ -9177,7 +9249,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/examples/00-todolist.md:150
+#: src/examples/00-todolist.md:151
 msgid ""
 "Two things to take away. First, `entry fn` marks the host-callable surface — "
 "distinct from `pub`, which is use-visibility for other rut modules and "
@@ -9194,11 +9266,11 @@ msgstr ""
 "（[opaque — 擦除与向下转型](../reference/opaque.md)）。内部辅助函数 `at` 是普"
 "通 `fn`，可以用完整类型说话。"
 
-#: src/examples/00-todolist.md:159
+#: src/examples/00-todolist.md:160
 msgid "The embedder: typed calls, budgets, and honest errors"
 msgstr "嵌入方：带类型的调用、预算与诚实的错误"
 
-#: src/examples/00-todolist.md:161
+#: src/examples/00-todolist.md:162
 msgid ""
 "`examples/00-todolist/src/main.rs` mounts core and the `pouch` package (for "
 "`Vec`), compiles in one call, verifies the binary, and then talks to the "
@@ -9207,27 +9279,27 @@ msgstr ""
 "`examples/00-todolist/src/main.rs` 挂载 core 与 `pouch` 包（为了 `Vec`），一"
 "次调用完成编译，校验二进制，然后透过带类型的闭包与模块对话："
 
-#: src/examples/00-todolist.md:166
+#: src/examples/00-todolist.md:167
 msgid "\"createContainer\""
 msgstr "\"createContainer\""
 
-#: src/examples/00-todolist.md:167
+#: src/examples/00-todolist.md:168
 msgid "\"create\""
 msgstr "\"create\""
 
-#: src/examples/00-todolist.md:170
+#: src/examples/00-todolist.md:171
 msgid "\"add\""
 msgstr "\"add\""
 
-#: src/examples/00-todolist.md:172
+#: src/examples/00-todolist.md:173
 msgid "\"implement the VM\""
 msgstr "\"implement the VM\""
 
-#: src/examples/00-todolist.md:173
+#: src/examples/00-todolist.md:174
 msgid "\"ship the demo\""
 msgstr "\"ship the demo\""
 
-#: src/examples/00-todolist.md:176
+#: src/examples/00-todolist.md:177
 msgid ""
 "The run executes under explicit budgets — fuel and a heap limit — so a "
 "runaway module fails loudly instead of hanging the host ([Resource limits "
@@ -9236,7 +9308,7 @@ msgstr ""
 "运行在显式预算下执行——燃料与堆限额——所以失控的模块会响亮地失败，而不是把宿主"
 "吊死（[资源限制与燃料](../reference/resource-limits.md)）："
 
-#: src/examples/00-todolist.md:188 src/examples/01-sort.md:208
+#: src/examples/00-todolist.md:189 src/examples/01-sort.md:208
 #: src/examples/02-digest.md:197 src/examples/03-plugin.md:216
 #: src/examples/04-custom-async.md:127 src/examples/05-todolist-web.md:245
 #: src/examples/06-github-viewer-cli.md:246
@@ -9244,7 +9316,7 @@ msgstr ""
 msgid "Takeaways"
 msgstr "要点"
 
-#: src/examples/00-todolist.md:190
+#: src/examples/00-todolist.md:191
 msgid ""
 "`entry fn` is the host-callable surface; its signatures are checked against "
 "the crossing rule at compile time, so a bad plan is a diagnostic, never a "
@@ -9253,7 +9325,7 @@ msgstr ""
 "`entry fn` 是宿主可调用接口；它的签名在编译期对照跨越规则检查，所以坏计划是一"
 "个诊断，绝不是调用时的意外。"
 
-#: src/examples/00-todolist.md:193
+#: src/examples/00-todolist.md:194
 msgid ""
 "State lives rut-side in one `opaque` container the host holds and re-passes; "
 "plain values cross, instances never do."
@@ -9261,11 +9333,11 @@ msgstr ""
 "状态活在 rut 一侧的一个 `opaque` 容器里，宿主持有并反复回传它；普通值跨越，实"
 "例永不跨越。"
 
-#: src/examples/00-todolist.md:195
+#: src/examples/00-todolist.md:196
 msgid "Erasure is `opaque(v)`; recovery is `opaque::downcast<T> -> ?T`."
 msgstr "擦除是 `opaque(v)`；恢复是 `opaque::downcast<T> -> ?T`。"
 
-#: src/examples/00-todolist.md:196
+#: src/examples/00-todolist.md:197
 msgid ""
 "Budgets (fuel + heap) are the embedder's call, and every embedder mistake "
 "comes back as a named trap."
@@ -9273,14 +9345,14 @@ msgstr ""
 "预算（燃料 + 堆）由嵌入方说了算，嵌入方的每个失误都会以一个指名道姓的陷阱回"
 "来。"
 
-#: src/examples/00-todolist.md:198
+#: src/examples/00-todolist.md:199
 msgid ""
 "The same file works as a library: entries are compilation roots, so a module "
 "with no `main` still emits every entry."
 msgstr ""
 "同一个文件也能当库用：入口是编译根，所以没有 `main` 的模块仍然产出每个入口。"
 
-#: src/examples/00-todolist.md:201
+#: src/examples/00-todolist.md:202
 msgid ""
 "Next: [01 — Sort](01-sort.md) scales the pattern to five algorithms and "
 "shows what recursion costs in fuel. The crossing rules behind this page are "
@@ -12001,7 +12073,7 @@ msgstr "`pub`"
 msgid "`static`"
 msgstr "`static`"
 
-#: src/reference/lexical-structure.md:46 src/reference/interfaces.md:109
+#: src/reference/lexical-structure.md:46 src/reference/interfaces.md:110
 msgid "`async`"
 msgstr "`async`"
 
@@ -14358,7 +14430,7 @@ msgstr ""
 "（参见[模块与可见性](modules-and-visibility.md)）。"
 
 #: src/reference/enums.md:134 src/reference/structs.md:212
-#: src/reference/classes.md:263
+#: src/reference/classes.md:264
 msgid ""
 "A member is also a value at `Type::member`; see [Functions, closures, and "
 "generics](functions-closures-generics.md#member-values)."
@@ -15936,32 +16008,33 @@ msgstr ""
 
 #: src/reference/classes.md:143
 msgid ""
-"**One designated constructor per class, on the inherent impl only.** Class "
-"bodies stay fields-only; a second `[constructor]` member is refused — "
-"\"`Point` already carries a `[constructor]` member — `origin` and `from_xy` "
-"both designate the construction surface; at most one per class (`Point(..)` "
-"must lower to one member)\". The member takes no receiver — \"a "
-"`[constructor]` member takes no receiver — `fn <free>(..) -> Self` (the call "
-"`Type(..)` spells the class, not a value)\" — and returns `Self` (or `?"
-"Self`): \"a `[constructor]` member returns `Self` (or `?Self` — the try-"
-"construction: `Type(..)` then yields `?Type`)\". An unknown bracket word was "
-"always refused, and the closed set now names three: \"`[fragile]` is not a "
+"**One designated constructor per class, on the inherent impl only.** A class "
+"body carries fields and may spell methods inline, but a marker rides an "
+"`impl` member only; a second `[constructor]` member is refused — \"`Point` "
+"already carries a `[constructor]` member — `origin` and `from_xy` both "
+"designate the construction surface; at most one per class (`Point(..)` must "
+"lower to one member)\". The member takes no receiver — \"a `[constructor]` "
+"member takes no receiver — `fn <free>(..) -> Self` (the call `Type(..)` "
+"spells the class, not a value)\" — and returns `Self` (or `?Self`): \"a "
+"`[constructor]` member returns `Self` (or `?Self` — the try-construction: "
+"`Type(..)` then yields `?Type`)\". An unknown bracket word was always "
+"refused, and the closed set now names three: \"`[fragile]` is not a "
 "designated surface — the closed marker set is `[disposal]`, `[iterable]`, "
 "and `[constructor]`\"."
 msgstr ""
-"**每个类至多一个被指定的构造器，且只在固有 impl 上。** 类主体保持只有字段；第"
-"二个 `[constructor]` 成员会被拒绝——\"`Point` already carries a "
-"`[constructor]` member — `origin` and `from_xy` both designate the "
-"construction surface; at most one per class (`Point(..)` must lower to one "
-"member)\"。该成员不带接收者——\"a `[constructor]` member takes no receiver — "
-"`fn <free>(..) -> Self` (the call `Type(..)` spells the class, not a value)"
-"\"——并且返回 `Self`（或 `?Self`）：\"a `[constructor]` member returns `Self` "
-"(or `?Self` — the try-construction: `Type(..)` then yields `?Type`)\"。未知的"
-"括号词从来都会被拒绝，而封闭集合现在点名三个：\"`[fragile]` is not a "
-"designated surface — the closed marker set is `[disposal]`, `[iterable]`, "
-"and `[constructor]`\"。"
+"**每个类只有一个被指定的构造器，且只在固有 impl 上。** class 体携带字段，也可"
+"以内联声明方法，但标记只骑在 `impl` 成员上；第二个 `[constructor]` 成员会被拒"
+"绝——\"`Point` already carries a `[constructor]` member — `origin` and "
+"`from_xy` both designate the construction surface; at most one per class "
+"(`Point(..)` must lower to one member)\"。该成员不接受接收者——\"a "
+"`[constructor]` member takes no receiver — `fn <free>(..) -> Self` (the call "
+"`Type(..)` spells the class, not a value)\"——并返回 `Self`（或 `?Self`）："
+"\"a `[constructor]` member returns `Self` (or `?Self` — the try-"
+"construction: `Type(..)` then yields `?Type`)\"。未知的括号词一向被拒绝，而封"
+"闭集合现在点名三个：\"`[fragile]` is not a designated surface — the closed "
+"marker set is `[disposal]`, `[iterable]`, and `[constructor]`\"。"
 
-#: src/reference/classes.md:156
+#: src/reference/classes.md:157
 msgid ""
 "**`?Self` is try-construction.** A constructor spelled `fn parse(s: str) -> ?"
 "Self` makes `Type(..)` answer `?Type` — the call yields the nullable, `nil` "
@@ -15971,7 +16044,7 @@ msgstr ""
 "`Type(..)` 应答 `?Type`——调用产出可空，构造被拒时得到 `nil`，与它本来就是的那"
 "次方法调用完全一致。"
 
-#: src/reference/classes.md:160
+#: src/reference/classes.md:161
 msgid ""
 "**Newtypes never carry it** — `JsonI64(64)` is already the newtype's "
 "construction surface, the compiler-provided positional mint; there is "
@@ -15983,7 +16056,7 @@ msgstr ""
 "器提供的位置铸造；标记无可指定之物。结构体与枚举同样被拒绝——结构体以字面量构"
 "造，枚举的成员是它自己的不朽单例。"
 
-#: src/reference/classes.md:165
+#: src/reference/classes.md:166
 msgid ""
 "**The seal holds.** Visibility rides the method's `pub` — an unannotated "
 "(module-private) constructor answers `Type(..)` only inside its own module. "
@@ -15998,7 +16071,7 @@ msgstr ""
 "`[constructor]` to call the class itself\"。参数个数沿用成员调用的——拒绝信息"
 "点名成员（`Point::from_xy`）。"
 
-#: src/reference/classes.md:171
+#: src/reference/classes.md:172
 msgid ""
 "**Resolution order for `Name(args)`** is the layer model derived: the local "
 "layer answers first (a fn body's own fns), then the file scope, then the "
@@ -16016,7 +16089,7 @@ msgstr ""
 "file``）。剩下的是同一个名字之内的阶梯：先新类型铸造，再被指定的构造器，最后"
 "才是错误。"
 
-#: src/reference/classes.md:180
+#: src/reference/classes.md:181
 msgid ""
 "**Generics ride the method-call path.** `Box(3)` infers exactly like "
 "`Box::of(3)` — the sugar IS the member call after resolution."
@@ -16024,7 +16097,7 @@ msgstr ""
 "**泛型走方法调用路径。** `Box(3)` 的推断与 `Box::of(3)` 完全一致——解析之后，"
 "糖**就是**那次成员调用。"
 
-#: src/reference/classes.md:182
+#: src/reference/classes.md:183
 msgid ""
 "**Named constructors stay live.** `new`, `from_square`, `parse`, `open`, "
 "`default` — every existing class method keeps its place; the marker "
@@ -16035,11 +16108,11 @@ msgstr ""
 "个既有类方法都留在原位；标记只是把其中之一指定为调用形式的目标，绝不移除其余"
 "兄弟。"
 
-#: src/reference/classes.md:187
+#: src/reference/classes.md:188
 msgid "Newtypes: the one-field wrapper"
 msgstr "新类型：单字段包装器"
 
-#: src/reference/classes.md:189
+#: src/reference/classes.md:190
 msgid ""
 "`class Name(Wrapped);` — the positional one-field decl. It IS an ordinary "
 "class: exactly one field, `inner`, of the wrapped type. The positional "
@@ -16049,7 +16122,7 @@ msgstr ""
 "`inner`，类型是被包装的类型。位置式写法额外提供了构造器——调用形式 "
 "`Name(value)`："
 
-#: src/reference/classes.md:194
+#: src/reference/classes.md:195
 msgid ""
 "```rut\n"
 "class JsonI64(i64);              // the wrapper family — one per wrapped\n"
@@ -16075,7 +16148,7 @@ msgstr ""
 "dump(JsonI64(64));               // 在边界处制造\n"
 "```"
 
-#: src/reference/classes.md:205
+#: src/reference/classes.md:206
 msgid ""
 "**The wrapped type is unrestricted** — primitives, composites, tuples, fn "
 "types, another module's class: `class Opt(?i64);`, `class Pair((i32, "
@@ -16090,7 +16163,7 @@ msgstr ""
 "装器，就是让原始类型或第三方类型获得满足（satisfaction）够不着的能力的方式："
 "声明包装器，在其上实现，把包装器递过边界。"
 
-#: src/reference/classes.md:212
+#: src/reference/classes.md:213
 msgid ""
 "**No auto-insertion, ever.** `dump(64)` is an error forever; the capability "
 "exists exactly where the constructor is spelled. And no implicit forwarding: "
@@ -16101,7 +16174,7 @@ msgstr ""
 "没有隐式转发：包装器暴露的恰好是它自己的成员——`inner`（普通字段，普通可见性）"
 "与它的 `impl` 方法。"
 
-#: src/reference/classes.md:217
+#: src/reference/classes.md:218
 msgid ""
 "**The naming law**: wrappers are named for what they wrap (`JsonI64`, never "
 "`JsonExt`). Per-type wrappers with type-specific bodies when the bodies "
@@ -16111,7 +16184,7 @@ msgstr ""
 "体各异时用逐类型的包装器，各带自己的方法体；一致的地方用泛型包装器覆盖："
 "`class DebugWrap<T>(T);`。"
 
-#: src/reference/classes.md:221
+#: src/reference/classes.md:222
 msgid ""
 "**The generic instantiation law**: a binder is determined by the wrapped "
 "argument when it appears there (`class Tail<T>([T]);` → `Tail([1, 2])` is a "
@@ -16128,7 +16201,7 @@ msgstr ""
 "绑定名——全有或全无：`class Pair<A, B>(i32);` 接受 `Pair<i32, str>(7)`，绝不接"
 "受 `Pair<i32>(7)`。"
 
-#: src/reference/classes.md:229
+#: src/reference/classes.md:230
 msgid ""
 "**The third-party adapter** (the orphan case, dissolved): `class "
 "TheirJson(TheirType);` plus an inherent `encode` hands THEIR type the "
@@ -16139,7 +16212,7 @@ msgstr ""
 "有的 `encode`，就把能力交到了他们的类型手里——使用方在自己的模块里制造 "
 "`TheirJson(x)`；newtype 标志与类本身一样，搭载在类的接口面行上。"
 
-#: src/reference/classes.md:234
+#: src/reference/classes.md:235
 msgid ""
 "A braced class — even one with a single `inner` field — has no call "
 "construction of its own: the positional spelling is what provides the "
@@ -16152,17 +16225,17 @@ msgstr ""
 "调用形式。新类型本身从不携带该标记——它的铸造**就是** `Name(v)`；其余一切保持"
 "封闭。"
 
-#: src/reference/classes.md:241
+#: src/reference/classes.md:242
 msgid ""
 "At runtime the construction mints a real cell: the wrapper is a value like "
 "every class."
 msgstr "在运行时，这次构造铸造一个真实的单元：包装器和任何类一样，是一个值。"
 
-#: src/reference/classes.md:244
+#: src/reference/classes.md:245
 msgid "Methods: explicit `self`"
 msgstr "方法：显式 `self`"
 
-#: src/reference/classes.md:246
+#: src/reference/classes.md:247
 msgid ""
 "**The receiver is explicit.** An instance method spells its receiver as the "
 "first parameter — `fn add(self, x: i32, y: i32)` — and the body reads fields "
@@ -16176,7 +16249,7 @@ msgstr ""
 "是默认，只受调用方的 const 退出把关（`const` 绑定拒绝自身的重新赋值，绝不拒绝"
 "穿透写入——参见[模块与可见性](modules-and-visibility.md)）。"
 
-#: src/reference/classes.md:253
+#: src/reference/classes.md:254
 msgid ""
 "A method **without** a `self` parameter is a **class method** — invoked on "
 "the class itself (`Rect::new(..)`, `Self.new(..)` inside the body). Presence "
@@ -16187,7 +16260,7 @@ msgstr ""
 "内为 `Self.new(..)`）。有或没有 `self` 就是全部区别。类方法就是普通函数：它们"
 "做校验、给默认值、缓存、注册或发放单例。"
 
-#: src/reference/classes.md:258
+#: src/reference/classes.md:259
 msgid ""
 "**A computed property is a method** (`c.count()`), and a settable one takes "
 "an argument (`c.set_count(n)`). One member kind, one call convention."
@@ -16195,7 +16268,7 @@ msgstr ""
 "**计算属性就是一个方法**（`c.count()`），可写的属性则接受一个参数"
 "（`c.set_count(n)`）。一种成员类别，一种调用约定。"
 
-#: src/reference/classes.md:261
+#: src/reference/classes.md:262
 msgid ""
 "**Static fields** are declared `static name: T = init;` in the class body, "
 "with the same visibility forms as fields."
@@ -16203,11 +16276,11 @@ msgstr ""
 "**静态字段**在类体内声明为 `static name: T = init;`，拥有与字段相同的可见性形"
 "式。"
 
-#: src/reference/classes.md:266
+#: src/reference/classes.md:267
 msgid "Member visibility"
 msgstr "成员可见性"
 
-#: src/reference/classes.md:268
+#: src/reference/classes.md:269
 msgid ""
 "Members follow the same visibility forms as declarations (see [Modules and "
 "visibility](modules-and-visibility.md)): an unannotated field or method is "
@@ -16220,11 +16293,11 @@ msgstr ""
 "`pub(pkg)` 将其暴露给相应形式的受众。构造面因此是显式的：`pub fn new(..)` 负"
 "责构建；未加注解的成员仍是类在其模块内的私事。"
 
-#: src/reference/classes.md:275
+#: src/reference/classes.md:276
 msgid "Reference semantics and equality"
 msgstr "引用语义与相等"
 
-#: src/reference/classes.md:277
+#: src/reference/classes.md:278
 msgid ""
 "A class value is a **heap cell handle** like every non-primitive (see [By-"
 "reference and nullable](by-reference-and-nullable.md)): assignment shares, "
@@ -16232,11 +16305,11 @@ msgid ""
 "comparison is an interface you write for it."
 msgstr ""
 
-#: src/reference/classes.md:282
+#: src/reference/classes.md:283
 msgid "No inheritance"
 msgstr "没有继承"
 
-#: src/reference/classes.md:284
+#: src/reference/classes.md:285
 msgid ""
 "**No `extends` for classes** — no base-class constructors (`super(..)`), no "
 "method overriding, no `super.m()`, no `protected`."
@@ -16244,7 +16317,7 @@ msgstr ""
 "**类没有 `extends`** —— 没有基类构造器（`super(..)`），没有方法重写，没有 "
 "`super.m()`，没有 `protected`。"
 
-#: src/reference/classes.md:286
+#: src/reference/classes.md:287
 msgid ""
 "Code sharing is composition (hold a helper object or struct in a field) or "
 "free functions; polymorphism is only the structural kind — a type used "
@@ -16252,7 +16325,7 @@ msgid ""
 "(interfaces.md))."
 msgstr ""
 
-#: src/reference/classes.md:290
+#: src/reference/classes.md:291
 msgid ""
 "Layout stays trivial: fields at fixed offsets — identical inside every cell "
 "payload (see [Reified types and layout](reified-types.md)) — no prefix "
@@ -16780,61 +16853,64 @@ msgstr ""
 
 #: src/reference/interfaces.md:101
 msgid ""
-"Type bodies are fields only; methods live in impl blocks. The inherent impl "
-"is the only impl form:"
+"A struct body is fields only; a class body may declare fields plus its "
+"methods inline — the inline form is the same inherent member surface an "
+"`impl` block declares. `impl T { .. }` is the only impl form:"
 msgstr ""
+"struct 体只有字段；class 体可以声明字段外加内联的方法——内联形式与 `impl` 块声"
+"明的固有成员表面相同。`impl T { .. }` 是唯一的 impl 形式："
 
-#: src/reference/interfaces.md:104
+#: src/reference/interfaces.md:105
 msgid "`impl T { .. }` (inherent)"
 msgstr "`impl T { .. }` (inherent)"
 
-#: src/reference/interfaces.md:106
+#: src/reference/interfaces.md:107
 msgid "Lives in"
 msgstr "位于"
 
-#: src/reference/interfaces.md:106
+#: src/reference/interfaces.md:107
 msgid "`.rut`, **T's module only**"
 msgstr "`.rut`，**仅在 T 的模块内**"
 
-#: src/reference/interfaces.md:107
+#: src/reference/interfaces.md:108
 msgid "Valid targets"
 msgstr "有效目标"
 
-#: src/reference/interfaces.md:107
+#: src/reference/interfaces.md:108
 msgid ""
 "local `struct`/`class` — the type's own module only (core's classes obey the "
 "same rule)"
 msgstr "本地的 `struct`/`class` —— 仅限类型自己的模块（core 的类遵循同一法则）"
 
-#: src/reference/interfaces.md:108
+#: src/reference/interfaces.md:109
 msgid "`pub(..)`"
 msgstr "`pub(..)`"
 
-#: src/reference/interfaces.md:108
+#: src/reference/interfaces.md:109
 msgid "classes only (structs are all-public)"
 msgstr "仅类（结构体全公开）"
 
-#: src/reference/interfaces.md:109
+#: src/reference/interfaces.md:110
 msgid "legal"
 msgstr "合法"
 
-#: src/reference/interfaces.md:110
+#: src/reference/interfaces.md:111
 msgid "no-`self` methods"
 msgstr "无 `self` 方法"
 
-#: src/reference/interfaces.md:110
+#: src/reference/interfaces.md:111
 msgid "legal (constructors)"
 msgstr "合法（构造器）"
 
-#: src/reference/interfaces.md:111
+#: src/reference/interfaces.md:112
 msgid "fields / empty body"
 msgstr "字段 / 空体"
 
-#: src/reference/interfaces.md:111
+#: src/reference/interfaces.md:112
 msgid "never / legal"
 msgstr "绝不 / 合法"
 
-#: src/reference/interfaces.md:113
+#: src/reference/interfaces.md:114
 msgid ""
 "```rut\n"
 "pub interface Serializable {\n"
@@ -16872,14 +16948,14 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/interfaces.md:131
+#: src/reference/interfaces.md:132
 msgid ""
 "The orphan rule and the one-impl-per-pair link law are **gone** — there is "
 "nothing to register, so there is nothing to duplicate and no placement rule "
 "beyond the inherent one (the type's own module)."
 msgstr ""
 
-#: src/reference/interfaces.md:134
+#: src/reference/interfaces.md:135
 msgid ""
 "**Generic binders are declared after `impl`** — `impl<T> Vec<T> { .. }`, not "
 "`impl Vec<T> { .. }`. The declared list is the definition site: a bare "
@@ -16887,7 +16963,7 @@ msgid ""
 "(\"undeclared type parameter `T` — declare it: `impl<T> ..`\")."
 msgstr ""
 
-#: src/reference/interfaces.md:139
+#: src/reference/interfaces.md:140
 msgid ""
 "**`Self` in impl signatures** names the impl's target under the impl's "
 "substitution: `-> Self` returns, `Self { .. }` constructs."
@@ -16895,17 +16971,17 @@ msgstr ""
 "**impl 签名中的 `Self`** 在该 impl 的替换之下指代 impl 的目标：`-> Self` 用于"
 "返回，`Self { .. }` 用于构造。"
 
-#: src/reference/interfaces.md:141
+#: src/reference/interfaces.md:142
 msgid ""
 "An inherent impl may not carry an interface's name anywhere — there is no "
 "`for` clause to spell."
 msgstr ""
 
-#: src/reference/interfaces.md:144
+#: src/reference/interfaces.md:145
 msgid "The wrapper route — manufacturing a member set"
 msgstr ""
 
-#: src/reference/interfaces.md:146
+#: src/reference/interfaces.md:147
 msgid ""
 "Primitives and composites can never satisfy (no inherent members, no way to "
 "add one — `impl i32 { .. }` diagnoses). The route in is a **newtype class**: "
@@ -16913,7 +16989,7 @@ msgid ""
 "**explicitly at every call site**:"
 msgstr ""
 
-#: src/reference/interfaces.md:151
+#: src/reference/interfaces.md:152
 msgid ""
 "```rut\n"
 "pub interface Encodable {\n"
@@ -16945,20 +17021,20 @@ msgstr ""
 "dump(JsonI64(64));               // 在边界处制造\n"
 "```"
 
-#: src/reference/interfaces.md:169
+#: src/reference/interfaces.md:170
 msgid ""
 "`dump(JsonI64(64))` — ✓ spelled, sound, per-call. The standard library's "
 "json package spells exactly this shape for real (`encodeJson(JsonI64(64))` — "
 "see [core and the swappable packages](stdlib.md))."
 msgstr ""
 
-#: src/reference/interfaces.md:173
+#: src/reference/interfaces.md:174
 msgid ""
 "`dump(64)` — ✗ **forever**. No auto-insertion exists at any layer: the "
 "constructor call IS the manufacture, and its spelling is the audit trail."
 msgstr ""
 
-#: src/reference/interfaces.md:176
+#: src/reference/interfaces.md:177
 msgid ""
 "Wrappers compose: a generic wrapper's bound checks at instantiation — `class "
 "SWrap<T requires Encodable> { v: Vec<T>; }` admits only instantiations whose "
@@ -16966,18 +17042,18 @@ msgid ""
 "turn (recursive wrappers are legal)."
 msgstr ""
 
-#: src/reference/interfaces.md:180
+#: src/reference/interfaces.md:181
 msgid ""
 "The standard library's wrapper families (`JsonI64`/`JsonF64`/…, `ArrFlow`/"
 "`VecFlow`/…) are exactly this shape — see [core and the swappable packages]"
 "(stdlib.md)."
 msgstr ""
 
-#: src/reference/interfaces.md:184
+#: src/reference/interfaces.md:185
 msgid "Using an interface — the four forms"
 msgstr ""
 
-#: src/reference/interfaces.md:186
+#: src/reference/interfaces.md:187
 msgid ""
 "```rut\n"
 "use pouch::{ Vec };\n"
@@ -17014,7 +17090,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/interfaces.md:222
+#: src/reference/interfaces.md:223
 msgid ""
 "An interface-typed value is a reference to a real cell that still carries "
 "its exact class. Passing a concrete value at an interface-typed position is "
@@ -17024,11 +17100,11 @@ msgid ""
 "use it through the interface, or erase explicitly through `opaque`."
 msgstr ""
 
-#: src/reference/interfaces.md:230
+#: src/reference/interfaces.md:231
 msgid "Dispatch — the two-rule law"
 msgstr "分派 —— 双规则法则"
 
-#: src/reference/interfaces.md:232
+#: src/reference/interfaces.md:233
 msgid ""
 "Every method call compiles under exactly one of two rules; the rule is a "
 "property of the call site, fixed at compile time."
@@ -17036,52 +17112,52 @@ msgstr ""
 "每个方法调用恰好在这两条规则之一之下编译；该规则是调用点的属性，在编译期固"
 "定。"
 
-#: src/reference/interfaces.md:235
+#: src/reference/interfaces.md:236
 msgid ""
 "**Static** — the call site names exactly one concrete type; the call binds "
 "directly to the member, no table hop:"
 msgstr ""
 
-#: src/reference/interfaces.md:237
+#: src/reference/interfaces.md:238
 msgid "a concrete receiver — `c.area()` on `c: Circle`;"
 msgstr "具体接收者 —— `c: Circle` 上的 `c.area()`；"
 
-#: src/reference/interfaces.md:238
+#: src/reference/interfaces.md:239
 msgid ""
 "an interface-typed local of **single concrete origin** — `let s: Shape = "
 "Point { .. }; s.area()` binds straight to `Point`'s member;"
 msgstr ""
 
-#: src/reference/interfaces.md:241
+#: src/reference/interfaces.md:242
 msgid ""
 "an interface-typed **parameter** — the callee specializes per concrete "
 "argument type (one clone per argument type — finite, terminating), so an "
 "interface parameter _is_ an implicit generic bound;"
 msgstr ""
 
-#: src/reference/interfaces.md:245
+#: src/reference/interfaces.md:246
 msgid ""
 "a monomorphized generic — inside `fn first<T>(..)`, `T`'s members are static "
 "per instantiation."
 msgstr ""
 "单态化的泛型 —— 在 `fn first<T>(..)` 内部，`T` 的成员按实例化静态确定。"
 
-#: src/reference/interfaces.md:250
+#: src/reference/interfaces.md:251
 msgid ""
 "heterogeneous container elements — `for (s of shapes)` over a `Vec<Shape>`;"
 msgstr "异构容器元素 —— 对 `Vec<Shape>` 的 `for (s of shapes)`；"
 
-#: src/reference/interfaces.md:252
+#: src/reference/interfaces.md:253
 msgid "interface-typed field/element loads;"
 msgstr ""
 
-#: src/reference/interfaces.md:253
+#: src/reference/interfaces.md:254
 msgid ""
 "branch-merged origins — `let s = if (c) { a } else { b };` where the arms "
 "carry different concretes into one interface-typed binding."
 msgstr ""
 
-#: src/reference/interfaces.md:257
+#: src/reference/interfaces.md:258
 msgid ""
 "The itable rows are synthesized **at the boxing sites where satisfaction was "
 "proved** — the same boundary check that admitted the value fills the row. "
@@ -17090,7 +17166,7 @@ msgid ""
 "an uncertain origin costs an itable hop, never a wrong static bind."
 msgstr ""
 
-#: src/reference/interfaces.md:264
+#: src/reference/interfaces.md:265
 msgid ""
 "**The use-both gate**: `x.iface_member()` requires **both** names at the "
 "call site's module — the type (by declaration or `use`) _and_ the interface "
@@ -17099,18 +17175,18 @@ msgid ""
 "change what a call site means."
 msgstr ""
 
-#: src/reference/interfaces.md:270
+#: src/reference/interfaces.md:271
 msgid "Type tests — `is`"
 msgstr "类型测试 —— `is`"
 
-#: src/reference/interfaces.md:272
+#: src/reference/interfaces.md:273
 msgid ""
 "`expr is Type` → `bool`, at relational precedence, non-associative. The "
 "right-hand side is a naming position: a concrete type or a bare interface "
 "name/instantiation."
 msgstr ""
 
-#: src/reference/interfaces.md:276
+#: src/reference/interfaces.md:277
 msgid ""
 "**Concrete RHS — exact-type test**: true when the value's exact class or "
 "struct _is_ `T`. With no inheritance this is a single descriptor lookup."
@@ -17118,41 +17194,41 @@ msgstr ""
 "**具体 RHS —— 精确类型测试**：当值的精确类或结构体 _就是_ `T` 时为真。没有继"
 "承，这只是一次描述符查找。"
 
-#: src/reference/interfaces.md:279
+#: src/reference/interfaces.md:280
 msgid ""
 "**Interface RHS — capability probe**: true when the value's concrete type "
 "has itable fills for that interface — which is exactly when the value was "
 "satisfaction-boxed somewhere (`k is Serializable`)."
 msgstr ""
 
-#: src/reference/interfaces.md:282
+#: src/reference/interfaces.md:283
 msgid ""
 "**No flow sensitivity**: `if (x is Shape) { .. }` grants nothing — no "
 "narrowing, no widening. The keyword answers; it does not admit."
 msgstr ""
 
-#: src/reference/interfaces.md:284
+#: src/reference/interfaces.md:285
 msgid ""
 "**Static folds**: when the receiver's static type already answers, the "
 "result is a compile-time constant, with an always-true/false lint. On an "
 "exact receiver the member set decides at compile time."
 msgstr ""
 
-#: src/reference/interfaces.md:287
+#: src/reference/interfaces.md:288
 msgid ""
 "`is` is total: never traps, yields only `bool`. The same descriptor that "
 "answers the itable answers the probe — one runtime truth per value."
 msgstr ""
 
-#: src/reference/interfaces.md:291
+#: src/reference/interfaces.md:292
 msgid "The iteration protocol — the `[iterable]` marker"
 msgstr "迭代协议——`[iterable]` 标记"
 
-#: src/reference/interfaces.md:293
+#: src/reference/interfaces.md:294
 msgid "A type is iterable when an inherent impl marks a member `[iterable]`:"
 msgstr ""
 
-#: src/reference/interfaces.md:295
+#: src/reference/interfaces.md:296
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -17180,7 +17256,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/interfaces.md:326
+#: src/reference/interfaces.md:327
 msgid ""
 "The contract's shape: `fn <free>(self, emit: fn(E) -> bool)` — the member's "
 "NAME IS FREE (the bracket designates, never the spelling), and the element "
@@ -17208,18 +17284,18 @@ msgstr ""
 "上的一个被标记成员让 `for (let v of c)` 走遍它发出的任何东西（见 [Enums]"
 "(enums.md)）。"
 
-#: src/reference/interfaces.md:342
+#: src/reference/interfaces.md:343
 msgid "Engine contracts — markers and closed classes"
 msgstr "引擎契约——标记与封闭类"
 
-#: src/reference/interfaces.md:344
+#: src/reference/interfaces.md:345
 msgid ""
 "The engine's own contracts stand alone — they are neither interfaces nor "
 "user-visible polymorphism, and they share no machinery with the member-set "
 "law. Two mechanisms, one job each:"
 msgstr ""
 
-#: src/reference/interfaces.md:348
+#: src/reference/interfaces.md:349
 msgid ""
 "**The bracket markers** — `[disposal]`, `[iterable]`, and `[constructor]` "
 "designate an inherent impl member. The parser accepts any contextual word in "
@@ -17237,7 +17313,7 @@ msgstr ""
 "查找；`[constructor]` 的槽位在调用点绑定——调用形式 `Type(..)` 解析到被指定的"
 "成员："
 
-#: src/reference/interfaces.md:358
+#: src/reference/interfaces.md:359
 msgid ""
 "```rut\n"
 "impl Db {\n"
@@ -17262,7 +17338,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/interfaces.md:374
+#: src/reference/interfaces.md:375
 msgid ""
 "`[disposal]`'s contract: `fn <free>(self, cx: DisposalContext)` — the engine "
 "calls it when a value of the type reaches refcount zero ([the Rc heap](rc-"
@@ -17282,7 +17358,7 @@ msgstr ""
 "同，密封跟随方法的 `pub`，新类型被拒绝（它们的位置铸造**就是** `Name(v)`）——"
 "参见[类与构造器](classes.md)。"
 
-#: src/reference/interfaces.md:385
+#: src/reference/interfaces.md:386
 msgid ""
 "**The closed async classes** — `Future<T>` and `RunContext` are ordinary "
 "source classes in `core` that carry the async protocol. Both are **closed to "
@@ -17307,15 +17383,15 @@ msgstr ""
 "针——见[异步与 await](async.md)、[宿主函数与声明文件](host-fns.md)与 [the Rc "
 "heap](rc-heap.md)）。"
 
-#: src/reference/interfaces.md:401
+#: src/reference/interfaces.md:402
 msgid "Accepted debts"
 msgstr ""
 
-#: src/reference/interfaces.md:403
+#: src/reference/interfaces.md:404
 msgid "The model trades two guarantees for its one mechanism, on purpose:"
 msgstr ""
 
-#: src/reference/interfaces.md:405
+#: src/reference/interfaces.md:406
 msgid ""
 "**Shape-equal satisfaction.** Two types with public members of the same "
 "shapes both satisfy an interface, whether or not either author intended it. "
@@ -17323,7 +17399,7 @@ msgid ""
 "member shapes, spelled receivers), documented here as accepted debt."
 msgstr ""
 
-#: src/reference/interfaces.md:410
+#: src/reference/interfaces.md:411
 msgid ""
 "**Wrappers at every primitive boundary.** Because primitives never satisfy, "
 "every polymorphic hand-off of a primitive spells a wrapper construction — "
@@ -17332,18 +17408,18 @@ msgid ""
 "its cost is visible."
 msgstr ""
 
-#: src/reference/interfaces.md:415
+#: src/reference/interfaces.md:416
 msgid ""
 "**Bare containers never derive.** A `[T]`, a tuple, or a `?T` will never "
 "grow members; container polymorphism always goes through an explicit wrapper "
 "family (`JsonArr<T>`, `ArrFlow<T>`, …), never a compiler-derived instance."
 msgstr ""
 
-#: src/reference/interfaces.md:420
+#: src/reference/interfaces.md:421
 msgid "Equality"
 msgstr "相等"
 
-#: src/reference/interfaces.md:422
+#: src/reference/interfaces.md:423
 msgid ""
 "`==` is a built-in operator with no dynamic dispatch: primitives by value, "
 "`str`/`bytes` by content, everything else by cell identity — see [Rc, "
@@ -27881,13 +27957,13 @@ msgstr "// fields only\n"
 
 #: src/reference/frontend.md:209
 msgid ""
-"// fields only —\n"
-"                                                           // methods live "
-"in impls\n"
+"// methods may be\n"
+"                                                           // inline; impls "
+"too\n"
 msgstr ""
-"// fields only —\n"
-"                                                           // methods live "
-"in impls\n"
+"// methods may be\n"
+"                                                           // inline; impls "
+"too\n"
 
 #: src/reference/frontend.md:211
 msgid "// signatures only\n"

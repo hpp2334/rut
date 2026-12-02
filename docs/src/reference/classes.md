@@ -141,7 +141,8 @@ p=(1, 2)
   construction surface is the call form `Type(..)`, never the bare
   name.
 - **One designated constructor per class, on the inherent impl only.**
-  Class bodies stay fields-only; a second `[constructor]` member is
+  A class body carries fields and may spell methods inline, but a
+  marker rides an `impl` member only; a second `[constructor]` member is
   refused — "`Point` already carries a `[constructor]` member —
   `origin` and `from_xy` both designate the construction surface; at
   most one per class (`Point(..)` must lower to one member)". The
