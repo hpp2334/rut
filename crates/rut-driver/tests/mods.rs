@@ -2640,7 +2640,7 @@ fn core_fns_are_gated_per_file() {
             vec![(
                 "child",
                 Vis::Pub,
-                "use core::{ panic, string_join };\npub fn go() -> i32 {\n    let s = string_join([\"a\", \"b\"]);\n    if (s != \"ab\") { panic(\"join diverged\"); }\n    return 9;\n}\n",
+                "use core::{ panic };\npub fn go() -> i32 {\n    let s = str::join([\"a\", \"b\"]);\n    if (s != \"ab\") { panic(\"join diverged\"); }\n    return 9;\n}\n",
             )],
         ),
     ];

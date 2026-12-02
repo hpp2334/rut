@@ -24,9 +24,9 @@
 // primitives and their member contracts, the erasure box, and the
 // engine contracts the grammar itself needs to mean something. Every
 // FN is ACTION and resolves through `use core::{ .. }` (the codec
-// family, `panic`, `string_join`, `capture_stacktrace`), and so does
-// every opt-in class (`StackTrace`, `Weak`, `DisposalContext`, and
-// the closed async pair). The one call spelled in this file's
+// family, `panic`, `capture_stacktrace`), and so does every opt-in
+// class (`StackTrace`, `Weak`, `DisposalContext`, and the closed async
+// pair). The one call spelled in this file's
 // vocabulary is the member call — `s.len()`, `s.code_at(i)` — never a
 // free fn. (Pkg mounting by `use`
 // — ink/pouch/calc — is a different mechanism and unaffected.) The
@@ -43,14 +43,11 @@ pub builtin fn panic(msg: str) -> nil;
 
 // v1.1 codepoint access (`char` is gone): `s.code_at(i)` reads the
 // codepoint at codepoint index `i` as a `u32` (traps out of bounds —
-// the index is a bug, not data); `str::from_code(n)` builds the
+// the index is a bug, not data). `str::from_code(n)` builds the
 // 1-codepoint str. Compiler-lowered member calls — vocabulary, no
-// `use` needed; the type-method spells `str::from_code(..)`.
+// `use` needed.
 //
 // pub method  s.code_at(i: i32) -> u32
-// pub type-method  str::from_code(n: u32) -> str
-
-pub builtin fn string_join(parts: [str]) -> str;  // join in one pass
 
 // the codec family — the str↔bytes conversions as free fns, the
 // retired `str.encode`/`bytes.decode` members' named, import-gated
@@ -136,6 +133,8 @@ prelude builtin primitive str {
     // (no per-character str cells); false past the end. Offset cases
     // spell `slice(pos, len)` and test the window.
     fn starts_with(self, head: str) -> bool;
+    fn from_code(n: u32) -> str;       // type-method: the 1-codepoint str
+    fn join(parts: [str]) -> str;      // type-method: join in one pass
 }
 
 prelude builtin primitive bytes {
@@ -302,6 +301,7 @@ prelude builtin primitive u64 {
 // are `calc_host`'s surface `pub const` rows — they bind bare at the
 // pkg root (`use calc_host::{ PI }`), and the `math` module
 // re-exports the family (`math::PI`).
+pub const NAN: f64 = nan;
 
 // ---- engine contracts ----
 // The engine's contracts are SPELLINGS ON TYPES now (no `builtin

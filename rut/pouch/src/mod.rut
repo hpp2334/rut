@@ -93,7 +93,7 @@ impl<T> Vec<T> {
     // Copy the live elements into a fresh, exactly-sized `[T]`. The
     // backing `buf` may have spare capacity, so `buf.len()` is not the
     // live length — this is the bridge from the growable `Vec` to the
-    // fixed array (`string_join` consumes the chunks of a `Vec<str>`
+    // fixed array (`str::join` consumes the chunks of a `Vec<str>`
     // this way). The seed-fill exists because a `[T]` can only be born
     // from a value: the first live element seeds the allocation, the
     // loop overwrites every slot with its own element.

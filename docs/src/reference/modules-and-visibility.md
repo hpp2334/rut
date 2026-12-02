@@ -319,10 +319,11 @@ resolver's dedicated diagnostic, naming who pulled it in and the row
 to add ([dependency kinds](dependency-kinds.md)).
 
 The engine's own names split by the ambient-vocabulary law. The
-**ambient** set is vocabulary — the primitives (their members, and
-`type_id<T>()`, `str(x)`) and `opaque`: no `use` is
+**ambient** set is vocabulary — the primitives (their members,
+`str::join`/`str::from_code` included, and `type_id<T>()`, `str(x)`)
+and `opaque`: no `use` is
 needed for them. Everything a program *calls* — `panic`,
-`string_join`, the codec fns
+the codec fns
 (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
 `capture_stacktrace` — plus every opt-in class and the surface const
 resolve only through `use core::{ .. }`: the gated names — `NAN`,

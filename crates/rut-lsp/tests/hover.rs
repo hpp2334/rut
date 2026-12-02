@@ -375,12 +375,23 @@ fn host_fn_surface_favors_own_methods() {
     // its use edge (the file-scope law: a bare `pub host fn` the
     // compile refuses hovers nothing)
     let mut s = S::boot();
-    s.index_file("core", "pub host fn string_join(s: [str]) -> i32;\n");
-    let src = "use core::{ string_join };\nfn main() -> i32 { return string_join([]); }\n";
-    let h = s.hover_at("file:///t/hov.rut", src, "string_join", 1);
+    s.index_file("core", "pub host fn concat_host(s: [str]) -> i32;\n");
+    let src = "use core::{ concat_host };\nfn main() -> i32 { return concat_host([]); }\n";
+    let h = s.hover_at("file:///t/hov.rut", src, "concat_host", 1);
     let md = markdown(h);
-    assert!(md.contains("fn string_join"), "{md}");
+    assert!(md.contains("fn concat_host"), "{md}");
     assert!(md.contains("core"), "{md}");
+}
+
+#[test]
+fn str_join_hovers_as_a_primitive_type_method() {
+    // `str::join` is the primitive's type-method — a member of the
+    // `str` surface, not a gated free fn
+    let mut s = S::boot();
+    let src = "entry fn main() -> nil {\n    let s = str::join([\"a\", \"b\"]);\n}\n";
+    let md = markdown(s.hover_in("file:///t/hov.rut", src, "str::join", 1, 5));
+    assert!(md.contains("fn join(parts: [str]) -> str"), "{md}");
+    assert!(md.contains("core"), "the member's provenance: {md}");
 }
 
 #[test]

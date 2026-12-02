@@ -1,7 +1,7 @@
 //! [`MemberView`] — a field, a method, or an enum member of a
 //! [`TyView`]'s body.
 
-use rut_ast::{AnyHandle, Ast, EnumMemberNode, FieldDeclNode, MethodDeclNode, Vis};
+use rut_ast::{AnyHandle, Ast, EnumMemberNode, FieldDeclNode, MethodDeclNode, ParamRef, Vis};
 
 use super::{decl_src, doc_lines, sig_src, TyView};
 use crate::world::ty::Ty;
@@ -123,6 +123,17 @@ impl<'a> MemberView<'a> {
         let ast = self.ast();
         if let Some(d) = self.h.downcast::<FieldDeclNode>() {
             return d.get(ast).is_static();
+        }
+        false
+    }
+
+    /// does the member take a `self` receiver? The `::` versus `.`
+    /// split: a method without `self` IS a type-method (`str::join`),
+    /// offered under `T::` and never on a receiver.
+    pub(crate) fn takes_self(&self) -> bool {
+        let ast = self.ast();
+        if let Some(d) = self.h.downcast::<MethodDeclNode>() {
+            return matches!(d.get(ast).params.first(), Some(ParamRef::SelfParam(_)));
         }
         false
     }

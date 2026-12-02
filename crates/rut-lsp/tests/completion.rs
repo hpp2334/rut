@@ -753,6 +753,27 @@ fn string_receiver_completes_str_surface() {
     assert!(offers(&items, "len"), "{:?}", labels(&items));
 }
 
+#[test]
+fn str_type_methods_complete_after_colon_colon_only() {
+    // `str::` offers the primitive's type-methods (no `self`); the
+    // receiver `s.` does NOT — a type-method is not a member call
+    let mut s = S::boot();
+    let uri = "file:///t/main.rut";
+    let src = "fn f(s: str) -> nil {\n    let a = str::jo;\n    let b = s.le;\n}\n";
+    let items = s.complete_at(uri, src, "str::", 1);
+    let ls = labels(&items);
+    assert!(ls.contains(&"join"), "str:: offers join: {ls:?}");
+    assert!(ls.contains(&"from_code"), "str:: offers from_code: {ls:?}");
+    let items = s.complete_at(uri, src, "s.", 1);
+    let ls = labels(&items);
+    assert!(ls.contains(&"len"), "the receiver still completes: {ls:?}");
+    assert!(!ls.contains(&"join"), "s. never offers join: {ls:?}");
+    assert!(
+        !ls.contains(&"from_code"),
+        "s. never offers from_code: {ls:?}"
+    );
+}
+
 // ---- the use-path tiers ----
 
 #[test]

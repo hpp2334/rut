@@ -20,7 +20,7 @@ The builtin primitives — their member contracts included — and the
 erasure box are **ambient**: in scope in every compilation unit, no
 `use` needed. Every FN is ACTION and resolves only through
 `use core::{ .. }` — the import-gated spellings: `panic`,
-`string_join`, the codec family
+the codec family
 (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
 `capture_stacktrace`, and the surface const `NAN`, plus every opt-in
 class — the stack snapshot `StackTrace`, the disposal context
@@ -41,12 +41,14 @@ All import-gated — `use core::{ .. }` names them:
 | signature | meaning |
 |---|---|
 | `panic(msg: str) -> nil` | abort with the message |
-| `string_join(parts: [str]) -> str` | join in one pass |
 | `encode_utf8(s: str) -> bytes` | the UTF-8 octets of `s` |
 | `decode_utf8(b: bytes) -> (?str, ?str)` | STRICT decode: success `(str, nil)`, failure `(nil, "invalid UTF-8 at octet {i}")` — exactly one leg non-nil |
 | `decode_utf8_lossy(b: bytes) -> str` | the lossy decode — invalid bytes yield U+FFFD |
 | `capture_stacktrace() -> StackTrace` | opt-in stack snapshot: raw frames only, symbols resolved lazily per access |
 | `str::from_code(n: u32) -> str` | the 1-codepoint string |
+
+`str::join(parts: [str]) -> str` is a `str` **type-method** — ambient
+with the primitive, no `use` needed — joining the elements in one pass.
 
 ### Primitives and their members
 

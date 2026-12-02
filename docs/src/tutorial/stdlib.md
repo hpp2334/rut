@@ -4,7 +4,7 @@ The standard library splits in two. **`core`** is the only true
 standard — the engine's own surface. Its *ambient* half is
 **vocabulary**: the primitives and their members, in scope in every
 compilation unit, no `use` needed. Everything a program *calls* —
-`panic`, `string_join`, the `str`↔`bytes` codec fns,
+`panic`, the `str`↔`bytes` codec fns,
 `capture_stacktrace` — plus every opt-in class is **import-gated**: it
 resolves only through `use core::{ .. }`. Everything else is a set of
 **swappable packages** shipped in the toolchain tree — a program that
@@ -63,7 +63,7 @@ way. Pick per call site: a checksum wraps, a length checks.
 ### `str` members
 
 ```rut
-use core::{ encode_utf8, string_join };
+use core::{ encode_utf8 };
 use ink::{ Logger };
 
 entry fn main() {
@@ -74,7 +74,7 @@ entry fn main() {
     log.info(f"view={s.slice(6, 9)}");
     let head: str = "héllo";
     log.info(f"starts={s.starts_with(head)}");
-    let joined = string_join(["rut", "runs"]);
+    let joined = str::join(["rut", "runs"]);
     log.info(f"joined={joined}");
     let h = str::from_code(72);
     log.info(f"from_code={h}");
@@ -438,7 +438,7 @@ byte streams — in [async: futures and await](async.md).
 ## Put it together
 
 ```rut
-use core::{ panic, string_join };
+use core::{ panic };
 use pouch::{ Vec };
 use strbuild::{ StringBuilder };
 use calc::{ math };
@@ -458,9 +458,9 @@ entry fn main() {
     let last = v.pop();
     log.info(f"len={v.len()} last={last} first={v[0]!}");
 
-    // fixed arrays + string_join from core
+    // fixed arrays + str::join from core
     let parts: Vec<str> = Vec::from(["rut", "runs"]);
-    log.info(f"joined={string_join(parts.as_array())}");
+    log.info(f"joined={str::join(parts.as_array())}");
 
     // StringBuilder: amortized appends, one materialization
     let b = StringBuilder();

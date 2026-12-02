@@ -125,7 +125,7 @@ diagnoses *"`builtin` must be spelled `prelude builtin` (ambient) or
   the names the language's own grammar needs to mean something.
 - **`pub builtin`** — the **import-gated** engine surface: the name
   resolves only through `use core::{ .. }`, the way a package's names
-  do. Every FN is ACTION and gated: `panic`, `string_join`, the
+  do. Every FN is ACTION and gated: `panic`, the
   codec family (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
   `capture_stacktrace` with its `StackTrace` class, and the surface
   const `NAN` — plus every opt-in class: the closed async pair

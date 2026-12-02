@@ -118,7 +118,7 @@ fn the_gated_names_require_the_import() {
         // the ambient-vocabulary flip: EVERY fn gates, the snapshot
         // class with it — the miss spells the exact use fix
         ("entry fn main() -> i32 { panic(\"x\"); return 0; }\n", "`panic` is not in scope — `use core::{ panic }`"),
-        ("entry fn main() -> i32 { let s = string_join([\"a\", \"b\"]); return s.len() as i32; }\n", "`string_join` is not in scope — `use core::{ string_join }`"),
+        ("entry fn main() -> i32 { let s = string_join([\"a\", \"b\"]); return s.len() as i32; }\n", "unknown function `string_join`"),
         ("entry fn main() -> i32 { let t = capture_stacktrace(); return t.len(); }\n", "`capture_stacktrace` is not in scope — `use core::{ capture_stacktrace }`"),
         ("fn f(t: StackTrace) -> i32 { return t.len(); }\nentry fn main() -> i32 { return f(nil); }\n", "`StackTrace` is not in scope — `use core::{ StackTrace }`"),
         ("entry fn main() -> i32 { let b = encode_utf8(\"\"); return b.len(); }\n", "`encode_utf8` is not in scope — `use core::{ encode_utf8 }`"),
@@ -144,9 +144,9 @@ fn the_gated_names_require_the_import() {
 
     // with the imports: the gated fns compile and run
     let v = run_main(
-        "use core::{ panic, string_join };\n\
+        "use core::{ panic };\n\
          entry fn main() -> i32 {\n\
-             let s = string_join([\"a\", \"b\"]);\n\
+             let s = str::join([\"a\", \"b\"]);\n\
              if (s != \"ab\") { panic(\"join diverged\"); }\n\
              return s.len() as i32;\n\
          }\n",

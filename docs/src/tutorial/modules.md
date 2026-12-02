@@ -74,7 +74,7 @@ use json::{ decode_json_bytes, JsonDeserialize };
 Builtin names — the primitives and their members (the
 `str`/`bytes` member contracts), `Vec`-free array grammar, `opaque` —
 are **ambient**: no `use` needed. Everything a program *calls* —
-`panic`, `string_join`, the codec fns
+`panic`, the codec fns
 (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
 `capture_stacktrace` with its `StackTrace` class, the surface const
 `NAN` — plus every opt-in class (the disposal context

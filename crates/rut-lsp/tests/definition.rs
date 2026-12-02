@@ -775,6 +775,31 @@ fn misses_stay_misses() {
     assert!(hits.is_empty(), "{hits:?}");
 }
 
+#[test]
+fn nan_definition_lands_on_the_declared_const() {
+    // core's `NAN` is a real declared const now — `use core::{ NAN }`
+    // jumps to the decl in the vouched mirror, not a synthetic row
+    let mut io = MemIo::default();
+    io.put(
+        ".rut/core/core.d.rut",
+        include_str!("../../../rut/core/src/core.d.rut"),
+    );
+    let io = std::rc::Rc::new(io);
+    let mut s = S::with_io(&io);
+    let src = "use core::{ NAN };\nentry fn main() -> nil {\n    let x = NAN;\n}\n";
+    let hits = s.def_at("file:///t/main.rut", src, "NAN", 1);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_eq!(hits[0]["uri"], ".rut/core/core.d.rut");
+    const CORE: &str = include_str!("../../../rut/core/src/core.d.rut");
+    let real = CORE.replace("\r\n", "\n");
+    let want = byte_of(&real, "pub const NAN", 1) + "pub const ".len() as u32;
+    assert_eq!(
+        span_of(&real, &hits[0]),
+        (want as usize, want as usize + "NAN".len()),
+        "the declared const's ident: {hits:?}"
+    );
+}
+
 both_uri_shapes! {
 #[test]
 fn member_definition_gates_the_foreign_privates() {

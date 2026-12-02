@@ -111,6 +111,24 @@ pub(super) fn type_head_completions(
             // builtin/primitive surfaces are compiler-lowered)
             _ => {
                 let class = ty.form() == TyForm::Class;
+                // a primitive's type-methods (`str::join`,
+                // `str::from_code`) ride the `::` tier
+                if ty.form() == TyForm::Primitive {
+                    for m in ty.methods() {
+                        if m.takes_self() {
+                            continue;
+                        }
+                        push_item(
+                            &mut out,
+                            CompletionOut::plain(
+                                m.name().to_string(),
+                                m.src(),
+                                m.doc_lines(),
+                                CompletionKind::Method,
+                            ),
+                        );
+                    }
+                }
                 for m in ty.fields() {
                     // a declared static — the verdict rides the node's
                     // own modifier chain, never a string match on the

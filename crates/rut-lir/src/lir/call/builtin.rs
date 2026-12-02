@@ -280,6 +280,48 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         }
                         return Ok(TY_BYTES);
                     }
+                    (sym::STR, sym::JOIN) => {
+                        // str::join(parts: [str]) -> str — the
+                        // type-method join: every element of an
+                        // `Array<str>` in one pass (the native sizes
+                        // once and allocates once). AMBIENT with the
+                        // primitive itself — no `use` needed.
+                        if args.len() != 1 {
+                            self.ctx.err(sp, "str::join(parts) takes one `Array<str>`");
+                            return Err(());
+                        }
+                        let hint = Some(self.ctx.mk_array(TY_STR));
+                        let at = self.compile_expr(args[0], hint)?;
+                        match self.ctx.types.kind(at) {
+                            TyKind::Array { elem } if *elem == TY_STR => {}
+                            _ => {
+                                self.ctx.err(
+                                    sp,
+                                    format!(
+                                        "str::join expects `Array<str>` — found `{}`",
+                                        self.ctx.type_name(at)
+                                    ),
+                                );
+                                return Err(());
+                            }
+                        }
+                        let src = self.last_reg;
+                        let dst = self.new_reg(TY_STR);
+                        {
+                            let (argv_off, argc) = self.pool_args(&[src]);
+                            self.emit(
+                                Op::CallNat {
+                                    nat: Nat::StrJoin,
+                                    recv: NOREG,
+                                    argv_off,
+                                    argc,
+                                    dst,
+                                },
+                                sp.lo,
+                            );
+                        }
+                        return Ok(TY_STR);
+                    }
                     (sym::STR, sym::FROM_CODE) => {
                         // str.from_code(n) -> str — the 1-codepoint str for the
                         // codepoint `n` (`char` is gone)

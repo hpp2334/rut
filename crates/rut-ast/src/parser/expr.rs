@@ -595,6 +595,19 @@ impl AtomFrame {
                     .allocate(&mut p.ast);
                     return self.finish(p, e);
                 }
+                // `nan` — the NaN float literal (the `inf` twin): the
+                // identifier folds in expression position only, f64
+                // END-TO-END like every non-finite spelling. `-nan` is
+                // ordinary unary negation; the sign bit is not surface.
+                if name == "nan" {
+                    p.bump();
+                    let e = LitNode {
+                        span: sp,
+                        lit: Lit::Float(f64::NAN.to_bits(), Some(FloatSuffix::F64)),
+                    }
+                    .allocate(&mut p.ast);
+                    return self.finish(p, e);
+                }
                 // anonymous closure: handled at the expression start
                 if name == "fn" && matches!(p.peek(1).tok, Tok::LParen) {
                     p.err_here("closures are expressions — `fn (..) { .. }` cannot appear here");

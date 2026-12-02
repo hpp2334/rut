@@ -380,14 +380,15 @@ pub struct Surface {
 /// spelling, resolved through `use core::{ .. }`; the name's miss is
 /// `pub_core_map`'s use-hint). The ambient-vocabulary law: ambient is
 /// VOCABULARY, gated `pub` is action — and every fn here is action, so
-/// every row is gated (the codec family, `panic`, `string_join`,
-/// `capture_stacktrace`; `downcast` rides the `opaque` primitive's
+/// every row is gated (the codec family, `panic`,
+/// `capture_stacktrace`; the primitive type-methods `str::join` /
+/// `str::from_code` ride the primitive bodies, not this table, and
+/// `downcast` rides the `opaque` primitive's
 /// `downcast<T>` member and the `opaque::downcast<T>` static, and
 /// `assert` is plain rut code over `panic` — a bare `assert` spelling
 /// is an ordinary unknown name).
 pub const CORE_FNS: &[(IdentId, bool)] = &[
     (sym::PANIC, false),
-    (sym::STRING_JOIN, false),
     (sym::CAPTURE_STACKTRACE, false),
     (sym::ENCODE_UTF8, false),
     (sym::DECODE_UTF8, false),
@@ -3441,7 +3442,7 @@ mod tests {
             (sym::OPAQUE, NativeTy::Opaque, true),
             (sym::DISPOSAL_CONTEXT, NativeTy::DisposalContext, false),
         ];
-        p.surface.native_fns = vec![(sym::STRING_JOIN, true)];
+        p.surface.native_fns = vec![(sym::JOIN, true)];
         p.surface.native_impls = vec![(TY_I32, sym::WRAPPING_ADD, Intrinsic::WrappingAdd)];
         // the producer's law (the compiler mounts a clone of the
         // program interner — `Surface::names`): the surface's names ARE

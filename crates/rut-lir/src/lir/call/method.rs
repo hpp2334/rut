@@ -235,7 +235,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // `k.hash_eq(..)` in a monomorphized map body, P4)
                 let who = recv_name(self.ctx, recv);
                 self.ctx.err(sp, format!(
-                    "`str` has no method `{}` — its members are `len`/`code_at`/`slice`/`starts_with` (`string_join`/`encode_utf8` are the gated free fns; receiver `{who}`)",
+                    "`str` has no method `{}` — its members are `len`/`code_at`/`slice`/`starts_with` (the type-methods `str::join`/`str::from_code`; the codec `encode_utf8`/`decode_utf8` are gated free fns; receiver `{who}`)",
                     self.ctx.name(name)
                 ));
                 return Err(());

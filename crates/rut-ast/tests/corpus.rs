@@ -1004,3 +1004,52 @@ fn inf_is_the_infinity_float_literal() {
         s => panic!("expected a let named `inf`, got {s:?}"),
     }
 }
+
+#[test]
+fn nan_is_the_nan_float_literal() {
+    // `nan` is the `inf` twin: the identifier folds in EXPRESSION
+    // position to the f64 NaN literal, `-nan` is ordinary unary
+    // negation, and `nan` as a NAME stays a plain ident
+    use rut_ast::{ExprRef, Lit, StmtRef, UnOp};
+    use rut_lexer::token::FloatSuffix;
+
+    let (doc, diags) = parse("fn f() -> nil { let a = nan; let b = -nan; }", Mode::Impl);
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "{diags:?}");
+    let body = common::first_fn_body(ast);
+    let stmts = body.get(ast).stmts.to_vec();
+    let nan_lit = |e: ExprRef, what: &str| match e {
+        ExprRef::Lit(lh) => match &lh.get(ast).lit {
+            Lit::Float(bits, Some(FloatSuffix::F64)) => {
+                assert!(f64::from_bits(*bits).is_nan(), "{what} carries NaN bits");
+            }
+            l => panic!("{what} is the f64 NaN literal, got {l:?}"),
+        },
+        e => panic!("{what} folds to a literal, got {e:?}"),
+    };
+    match stmts[0] {
+        StmtRef::Let(h) => nan_lit(h.get(ast).init, "`nan`"),
+        s => panic!("expected a let, got {s:?}"),
+    }
+    match stmts[1] {
+        StmtRef::Let(h) => match h.get(ast).init {
+            ExprRef::Unary(uh) => {
+                let u = uh.get(ast);
+                assert_eq!(u.op, UnOp::Neg, "`-nan` is unary negation");
+                nan_lit(u.expr, "`-nan`'s operand");
+            }
+            e => panic!("`-nan` is unary negation, got {e:?}"),
+        },
+        s => panic!("expected a let, got {s:?}"),
+    }
+
+    // `nan` as a NAME — a plain ident, zero diags
+    let (doc, diags) = parse("fn f() -> nil { let nan = 1.0; }", Mode::Impl);
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "{diags:?}");
+    let body = common::first_fn_body(ast);
+    match body.get(ast).stmts[0] {
+        StmtRef::Let(h) => assert_eq!(ast.name(h.get(ast).name.ident), "nan"),
+        s => panic!("expected a let named `nan`, got {s:?}"),
+    }
+}

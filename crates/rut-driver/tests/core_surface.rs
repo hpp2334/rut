@@ -9,7 +9,7 @@
 //! it enforced, not aspirational.
 
 use rut_ast::parser::{parse_with_recover, Mode};
-use rut_ast::{ItemRef, Linkage, MethodRef};
+use rut_ast::{ExprRef, ItemRef, Linkage, Lit, MethodRef};
 
 const CORE_DECL: &str = include_str!("../../../rut/core/src/core.d.rut");
 
@@ -19,6 +19,7 @@ type DeclSurfaces = (
     Vec<(String, bool)>,
     Vec<String>,
     Vec<(String, Vec<String>)>,
+    Vec<(String, String, u64)>,
 );
 
 /// One source pkg over the auto core — the chain's graph. Closure and
@@ -66,6 +67,7 @@ fn declared_names(int_prims: &std::collections::BTreeSet<String>) -> DeclSurface
     let mut builtin_types = Vec::new();
     let mut plain_ifaces = Vec::new();
     let mut prim_methods = Vec::new();
+    let mut core_consts = Vec::new();
     for it in ast.root().items(ast) {
         match it {
             ItemRef::Fn(h) => {
@@ -125,12 +127,48 @@ fn declared_names(int_prims: &std::collections::BTreeSet<String>) -> DeclSurface
             ItemRef::Interface(h) => {
                 plain_ifaces.push(ast.name(h.get(ast).name.ident).to_string());
             }
+            // core's declared consts: `pub const NAN: f64 = nan;` —
+            // the surface-const law's declaration form. The lockstep
+            // compares `(name, type, bits)` against `Surface::core`'s
+            // const rows.
+            ItemRef::ModuleConst(h) => {
+                let mc = h.get(ast);
+                let name = ast.name(mc.name.ident).to_string();
+                let ty = mc
+                    .ty
+                    .map(|t| match t {
+                        rut_ast::TyRef::Path(th) => th
+                            .get(ast)
+                            .segs
+                            .iter()
+                            .map(|s| ast.name(s.name.ident))
+                            .collect::<Vec<_>>()
+                            .join("::"),
+                        _ => "<nested>".to_string(),
+                    })
+                    // an unannotated const infers off its float literal
+                    .unwrap_or_else(|| "f64".to_string());
+                let bits = match mc.init {
+                    ExprRef::Lit(lh) => match &lh.get(ast).lit {
+                        Lit::Float(b, _) => *b,
+                        l => panic!("core's const is a float literal, got {l:?}"),
+                    },
+                    e => panic!("core's const is a float literal, got {e:?}"),
+                };
+                core_consts.push((name, ty, bits));
+            }
             // `host fn`/`host struct` are the embedder's surface — a
             // toolchain decl file may not spell them
             other => panic!("core declares an embedder surface item: {other:?}"),
         }
     }
-    (builtin_fns, builtin_types, plain_ifaces, prim_methods)
+    (
+        builtin_fns,
+        builtin_types,
+        plain_ifaces,
+        prim_methods,
+        core_consts,
+    )
 }
 
 #[test]
@@ -158,7 +196,8 @@ fn core_decl_matches_the_compilers_surface() {
         .iter()
         .map(|(t, _, _)| prim_name(*t))
         .collect();
-    let (builtin_fns, builtin_types, plain_ifaces, prim_methods) = declared_names(&int_prims);
+    let (builtin_fns, builtin_types, plain_ifaces, prim_methods, decl_consts) =
+        declared_names(&int_prims);
 
     // builtin types: the decl's `builtin` decls are exactly the native
     // types — name AND ambient bit (the decl spelling vs the row)
@@ -235,14 +274,29 @@ fn core_decl_matches_the_compilers_surface() {
         "core.d.rut primitive bodies == Surface::core native_impls"
     );
 
-    // consts: `NAN` is core's one const — f64, name-explicit
-    let surf_consts: Vec<String> = surface
+    // consts: `NAN` is core's one const — the decl's `pub const`
+    // rows are exactly Surface::core's consts, name + type + bits
+    let mut decl_consts = decl_consts;
+    decl_consts.sort();
+    let mut surf_consts: Vec<(String, String, u64)> = surface
         .consts
         .iter()
-        .map(|c| surface.names.name(c.name).to_string())
+        .map(|c| {
+            assert_eq!(c.ty, rut_core::types::TY_F64, "core's const is f64");
+            (
+                surface.names.name(c.name).to_string(),
+                "f64".to_string(),
+                c.bits,
+            )
+        })
         .collect();
-    assert_eq!(surf_consts, vec!["NAN"], "core's consts are exactly [NAN]");
-    assert_eq!(surface.consts[0].bits, f64::NAN.to_bits());
+    surf_consts.sort();
+    assert_eq!(
+        decl_consts, surf_consts,
+        "core.d.rut consts == Surface::core consts"
+    );
+    assert_eq!(surf_consts.len(), 1, "core's consts are exactly [NAN]");
+    assert_eq!(surf_consts[0].2, f64::NAN.to_bits());
 }
 
 #[test]
@@ -276,6 +330,25 @@ fn retired_names_are_ordinary_unknown_names() {
         out.diags.iter().any(|d| d
             .msg
             .contains("`Option` is not part of `core`'s exported surface")),
+        "diags: {:?}",
+        out.diags
+    );
+}
+
+#[test]
+fn string_join_is_not_part_of_cores_surface() {
+    // the free fn is gone: `string_join` is not an export, so a use
+    // that names it is refused at the use line itself (the
+    // validated-must-bind law)
+    let out = compiled(
+        "app_main",
+        "use core::{ string_join };\n\
+         entry fn main() -> i32 { return 0; }\n",
+    );
+    assert!(
+        out.diags.iter().any(|d| d
+            .msg
+            .contains("`string_join` is not part of `core`'s exported surface")),
         "diags: {:?}",
         out.diags
     );
@@ -418,7 +491,7 @@ fn own_strbuf_named_type_still_resolves() {
 /// (`pub builtin` — the ambient-vocabulary law: ambient is vocabulary,
 /// gated `pub` is action; the codec family
 /// `encode_utf8`/`decode_utf8`/`decode_utf8_lossy`, `panic`,
-/// `string_join`, `capture_stacktrace`), and the interface table is
+/// `capture_stacktrace`), and the interface table is
 /// EMPTY (the prelude crosses no library interface). A future row
 /// flips only with a deliberate test update.
 #[test]

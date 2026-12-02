@@ -136,6 +136,11 @@ pub(crate) fn members_for<'a>(
         rows.push(MemberRow::Field(m));
     }
     for m in ty.methods() {
+        if ty.form() == TyForm::Primitive && !m.takes_self() {
+            // a primitive's type-method (`str::join`) rides the `T::`
+            // tier, never a receiver
+            continue;
+        }
         if class && !super::member_dial_allows(w, file, m.file, m.vis()) {
             continue;
         }

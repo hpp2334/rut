@@ -44,7 +44,7 @@ fn the_prelude_rides_every_chain_as_core() {
 fn the_ambient_pair_completes_plain_and_the_gated_names_wait_for_use() {
     // StackTrace rides the gate now (the snapshot family is opt-in end
     // to end) — every `pub builtin` name (StackTrace, Weak, and the
-    // fn family panic/string_join) only rides once the document's
+    // fn family panic) only rides once the document's
     // `use` names them. The editor mirrors the engine's own
     // ambient split exactly: the vocabulary (the primitives, the
     // member names) is ambient, the action is gated.

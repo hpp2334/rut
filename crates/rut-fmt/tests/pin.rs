@@ -128,6 +128,15 @@ fn inf_reprints_bare_with_no_suffix() {
 }
 
 #[test]
+fn nan_reprints_bare_with_no_suffix() {
+    // `nan` is the `inf` twin — the word's span reprints verbatim
+    assert_eq!(
+        fmt("fn f() {\n    let a = nan;\n    let b = -nan;\n}"),
+        "fn f() {\n    let a = nan;\n    let b = -nan;\n}\n"
+    );
+}
+
+#[test]
 fn ints_keep_their_radix_and_underscores() {
     assert_eq!(
         fmt("fn f() {\n    let a = 0xff;\n}"),

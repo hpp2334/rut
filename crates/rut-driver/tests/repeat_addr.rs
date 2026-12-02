@@ -99,16 +99,15 @@ fn address_of_boxes_the_operand() {
 #[test]
 fn bracket_types_need_no_use_statement() {
     // `[T]` is grammar — a module that never named `Array` still spells it.
-    // The gated fns ride their use: `string_join` resolves through the
-    // file's `use core::{ .. }` (the ambient-vocabulary law — the fns
-    // are action, not vocabulary).
+    // `str::join` is the primitive's type-method — ambient vocabulary,
+    // no `use` needed (the fns are action; a primitive member is not).
     let out = compile(
-        "use core::{ string_join };\npub fn join_all(parts: [str]) -> str { return string_join(parts); }\n\
+        "pub fn join_all(parts: [str]) -> str { return str::join(parts); }\n\
          entry fn main() -> i32 { return 0; }\n",
     );
     assert!(
         out.diags.is_empty(),
-        "the gated `string_join` compiles through its use: {:?}",
+        "the ambient `str::join` compiles with no use: {:?}",
         out.diags
     );
     let out = compile(

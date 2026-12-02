@@ -26,6 +26,7 @@ integers:
 |---|---|
 | `s.code_at(i: i32) -> u32` | the codepoint at codepoint index `i` (traps out of bounds — the index is a bug, not data) |
 | `str::from_code(n: u32) -> str` | the 1-codepoint `str` for `n` |
+| `str::join(parts: [str]) -> str` | join the elements of a `[str]` in one pass |
 
 Absence is `nil` on a nullable
 `?T`.
@@ -36,7 +37,8 @@ Absence is `nil` on a nullable
 `Vec<T>`, `str` (codepoints), `bytes` (octets).
 
 `str` members: `len()`, `code_at(i)`, `slice(from, to) -> str`,
-`starts_with(head) -> bool`; type-method `str::from_code(n) -> str`.
+`starts_with(head) -> bool`; type-methods `str::from_code(n) -> str`
+and `str::join(parts: [str]) -> str`.
 `bytes` members: `len()`, `slice(from, to) -> bytes`; type-methods
 `bytes::zeroed(n) -> bytes`, `bytes::from(a: [u8]) -> bytes`, and
 `bytes::concat(a: bytes, b: bytes) -> bytes`. The text↔octet

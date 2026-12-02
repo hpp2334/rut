@@ -441,46 +441,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 return Ok(TY_STACK_TRACE);
             }
-            sym::STRING_JOIN if core_fn => {
-                // join every element of an `Array<str>` in one pass: the
-                // native sizes once and allocates once.
-                if args.len() != 1 {
-                    self.ctx
-                        .err(sp, "string_join(parts) takes one `Array<str>`");
-                    return Err(());
-                }
-                let hint = Some(self.ctx.mk_array(TY_STR));
-                let at = self.compile_expr(args[0], hint)?;
-                match self.ctx.types.kind(at) {
-                    TyKind::Array { elem } if *elem == TY_STR => {}
-                    _ => {
-                        self.ctx.err(
-                            sp,
-                            format!(
-                                "string_join expects `Array<str>` — found `{}`",
-                                self.ctx.type_name(at)
-                            ),
-                        );
-                        return Err(());
-                    }
-                }
-                let src = self.last_reg;
-                let dst = self.new_reg(TY_STR);
-                {
-                    let (argv_off, argc) = self.pool_args(&[src]);
-                    self.emit(
-                        Op::CallNat {
-                            nat: Nat::StrJoin,
-                            recv: NOREG,
-                            argv_off,
-                            argc,
-                            dst,
-                        },
-                        sp.lo,
-                    );
-                }
-                return Ok(TY_STR);
-            }
             sym::ENCODE_UTF8 if core_fn => {
                 // `encode_utf8(s) -> bytes`: the UTF-8 octets. The
                 // lowering is the EXISTING inline two-pass walker (the

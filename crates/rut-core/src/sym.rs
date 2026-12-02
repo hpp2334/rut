@@ -150,7 +150,7 @@ pub const WELL_KNOWN: &[&str] = &[
     "downcast",           // DOWNCAST
     "panic",              // PANIC
     "make_ptr",           // MAKE_PTR
-    "string_join",        // STRING_JOIN
+    "join",               // JOIN
     "type_id",            // TYPE_ID
     "from",               // FROM
     "zeroed",             // ZEROED
@@ -283,7 +283,7 @@ pub const ITERABLE: IdentId = IdentId(26);
 pub const DOWNCAST: IdentId = IdentId(27);
 pub const PANIC: IdentId = IdentId(28);
 pub const MAKE_PTR: IdentId = IdentId(29);
-pub const STRING_JOIN: IdentId = IdentId(30);
+pub const JOIN: IdentId = IdentId(30);
 pub const TYPE_ID: IdentId = IdentId(31);
 pub const FROM: IdentId = IdentId(32);
 pub const ZEROED: IdentId = IdentId(33);
@@ -445,7 +445,7 @@ mod tests {
             ("downcast", DOWNCAST),
             ("panic", PANIC),
             ("make_ptr", MAKE_PTR),
-            ("string_join", STRING_JOIN),
+            ("join", JOIN),
             ("type_id", TYPE_ID),
             ("from", FROM),
             ("zeroed", ZEROED),
