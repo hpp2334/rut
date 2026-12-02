@@ -29,8 +29,9 @@
 //! 1. any deferred offer refusal surfaces (an archive that decoded at
 //!    `Bundle::parse` but failed its per-world mount — a scope-ledger
 //!    mismatch, an ambiguous identity rebind);
-//! 2. auto-offer the core prelude UNLESS a pkg named `core` was offered
-//!    (first-pkg-wins override; the §0.14 law made literal);
+//! 2. auto-offer the toolchain's core tree (`core` + `core_host`) UNLESS
+//!    a pkg of that name was offered (first-pkg-wins override; the §0.14
+//!    law made literal);
 //! 3. close the world, mount rows — the offered pkgs mount into the
 //!    crate-internal table;
 //! 4. the host registry: every `.host(..)` pkg installs against the
@@ -193,59 +194,6 @@ pub(crate) struct RutRun {
     entrypoint: Option<String>,
 }
 
-/// The `core` prelude pkg — the primitives (the integer widths'
-/// numeric members declared on their own bodies), the erasure
-/// primitive (`opaque`), the engine's builtin surface (`Iterable`, the
-/// disposal pair), and the compiler-lowered functions (`panic`, the
-/// `str`/`bytes` natives).
-/// v1.1 removed `Option`/`Result`/`own` — a use site diagnoses
-/// through the ordinary unknown-name ladder. A native pkg with no
-/// body: its surface is
-/// [`rut_core::binary::Surface::core`], the single source of truth
-/// (`rut/core/core.d.rut` mirrors it for the LSP). Builtin names are
-/// ambient except the `pub builtin` spellings (the disposal pair) —
-/// those resolve only through `use core::{ .. }`; each row
-/// keeps its ambient bit so the binding loops see the split.
-/// `core` needs no `[deps]` declaration: `.compile()` auto-offers it
-/// unconditionally (§0.14), while every other package resolves through
-/// `[deps]` or host registration. Crate-internal: `core` is the one
-/// engine-mounted pkg — there is no public constructor to reach for.
-pub(crate) fn core_pkg() -> Mounted {
-    // the surface is symbol-id based; the host-facing mount table is
-    // string-based — `sym::text` bridges at this boundary only
-    let core = rut_core::binary::Surface::core();
-    let txt = |id: rut_core::IdentId| -> String {
-        rut_core::sym::text(id).unwrap_or_default().to_string()
-    };
-    Mounted {
-        spec: "core".to_string(),
-        // each row keeps its ambient bit — the binding loops read
-        // it off the synthesized surface, so the `pub builtin`
-        // spellings stay import-gated end to end
-        body: MountedBody::Host {
-            native_types: core
-                .native_types
-                .iter()
-                .map(|(n, k, a)| (txt(*n), *k, *a))
-                .collect(),
-            native_fns: core.native_fns.iter().map(|(n, a)| (txt(*n), *a)).collect(),
-            consts: core
-                .consts
-                .iter()
-                .map(|c| (txt(c.name), c.ty, c.bits))
-                .collect(),
-            native_impls: core
-                .native_impls
-                .iter()
-                .map(|(t, n, i)| (*t, txt(*n), *i))
-                .collect(),
-            host_funcs: vec![],
-            root_surface: None,
-        },
-        ..Default::default()
-    }
-}
-
 /// The mounted host pkgs' declared rows, partitioned by registration
 /// scope — the snapshot `.compile()` installs against, for hosts that
 /// build registries OUTSIDE the chain (a bench probe's fresh `Vm` per
@@ -327,11 +275,19 @@ impl RutRun {
         if let Some(e) = deferred.pop() {
             return Err(e);
         }
-        // 2. auto-offer the core prelude unless a pkg named `core` was
-        //    offered (first-pkg-wins override)
+        // 2. auto-offer the toolchain's core tree unless the embedder
+        //    offered the same names (first-pkg-wins override): `core`
+        //    is the lib compiled once per session, `core_host` the
+        //    engine's host surface it depends on
         let mut pkgs = pkgs;
-        if !pkgs.contains_key("core") {
-            pkgs.insert("core".to_string(), core_pkg());
+        if !pkgs.contains_key(crate::core::CORE_PKG) {
+            pkgs.insert(crate::core::CORE_PKG.to_string(), crate::core::core_pkg());
+        }
+        if !pkgs.contains_key(crate::core::CORE_HOST_PKG) {
+            pkgs.insert(
+                crate::core::CORE_HOST_PKG.to_string(),
+                crate::core::core_host_pkg(),
+            );
         }
         // 3. close the world, mount rows
         let mut session = crate::session::Session::new();

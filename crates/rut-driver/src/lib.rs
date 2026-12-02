@@ -35,6 +35,7 @@ pub(crate) mod session;
 // the vocabulary — the bundle format, the mod-tree law, the decl
 // surface, the lock grammar
 pub mod bundle;
+pub mod core;
 pub mod decl;
 mod lock;
 pub mod mods;
@@ -44,11 +45,14 @@ pub use bundle::{parse_manifest, Manifest};
 /// [`Compiled::ir_dump`] (the record's own door; no free fn on the
 /// crate root).
 pub use compile::CompileOutput;
-/// The decl surface: the core prelude's canonical embed and its
-/// store-mirror tail — the toolchain's core-mirror paths, DECL
-/// vocabulary (the lowering demoted: the compose door is
-/// [`Pkg::host_surface`]).
-pub use decl::{CORE_DECL, CORE_MIRROR};
+/// The toolchain's ONE embedded core tree — `core` (the lib) and
+/// `core_host` (the engine's host surface): every file, the package
+/// names, and their store-relative mirror directories. The compiler
+/// mounts it, `rut install` mirrors it, the editor mounts the same
+/// bytes.
+pub use core::{
+    CORE_FILES, CORE_HOST_FILES, CORE_HOST_MIRROR, CORE_HOST_PKG, CORE_MIRROR, CORE_PKG,
+};
 /// The dep depot contract — where deps are put and read back with
 /// their metadata: [`FileDepot`] over an [`Fs`] seam (the layout's
 /// one home, keys private), [`EntryMeta`] (the vouching record), and

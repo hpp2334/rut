@@ -1,0 +1,9 @@
+// core/host.rut — the capture binding's private landing. The public
+// wrapper `capture_stacktrace` lives in `stacktrace`; the imported host
+// row of the same name cannot share that module, so the binding sits
+// here and the wrapper re-exports its result.
+use core_host::{ capture_stacktrace };
+
+pub fn capture_raw() -> opaque {
+    return capture_stacktrace();
+}

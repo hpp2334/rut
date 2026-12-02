@@ -79,17 +79,12 @@ fn walk_type_ids(prog: &Program, f: &mut impl FnMut(TypeId)) {
             | TyKind::Str
             | TyKind::Bytes
             | TyKind::Opaque
-            | TyKind::Trace
-            | TyKind::DisposalContext
             | TyKind::Enum { .. }
             | TyKind::IfaceObj { .. } => {}
             // the poison row (unreachable in clean runs — nothing mints
             // `Err` yet): carries no ids, nothing to walk
             TyKind::Err => {}
-            TyKind::Array { elem }
-            | TyKind::Weak { elem }
-            | TyKind::Opt { elem }
-            | TyKind::Future { elem } => f(*elem),
+            TyKind::Array { elem } | TyKind::Opt { elem } => f(*elem),
             TyKind::Data { fields } => {
                 for fl in fields {
                     f(fl.ty);
@@ -186,9 +181,6 @@ fn walk_type_ids(prog: &Program, f: &mut impl FnMut(TypeId)) {
             id(a);
         }
         id(g.ret);
-    }
-    for (t, _, _) in &s.native_impls {
-        id(*t);
     }
     for r in &prog.inst_types {
         for &a in &r.args {
@@ -422,9 +414,6 @@ pub fn rebase(
     }
     for t in s.type_exports.iter_mut() {
         t.scope = t.scope.map(&map);
-    }
-    for (t, _, _) in s.native_impls.iter_mut() {
-        *t = rb_t(*t);
     }
     for r in prog.inst_types.iter_mut() {
         r.args = r.args.iter().map(|&a| rb_t(a)).collect();
@@ -1360,16 +1349,6 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                     .collect(),
             });
         }
-        for (n, k, ambient) in &m.surface.native_types {
-            out.surface.native_types.push((nm(*n), *k, *ambient));
-        }
-        for (n, ambient) in &m.surface.native_fns {
-            out.surface.native_fns.push((nm(*n), *ambient));
-        }
-        for (t, n, i) in &m.surface.native_impls {
-            out.surface.native_impls.push((*t, nm(*n), *i));
-        }
-
         // exports: function ids
         for (n, fid) in m.exports {
             out.exports.push((nm(n), map_func(fid)));
@@ -1408,10 +1387,6 @@ fn remap_kind(
             kind.clone()
         }
         TyKind::Array { elem } => TyKind::Array { elem: map(*elem) },
-        TyKind::Weak { elem } => TyKind::Weak { elem: map(*elem) },
-        // the async handle: the element rides the rebase like every
-        // per-instantiation generic (`Weak<T>`)
-        TyKind::Future { elem } => TyKind::Future { elem: map(*elem) },
         TyKind::Enum { members } => TyKind::Enum {
             members: members.iter().map(|(n, v)| (nm(*n), *v)).collect(),
         },
@@ -1433,10 +1408,6 @@ fn remap_kind(
             ret: map(*ret),
         },
         TyKind::Opt { elem } => TyKind::Opt { elem: map(*elem) },
-        // the trace snapshot carries no type ids — the boot type is global
-        TyKind::Trace => TyKind::Trace,
-        // the disposal context carries no type ids — the boot type is global
-        TyKind::DisposalContext => TyKind::DisposalContext,
         // the poison row (unreachable in clean runs — nothing mints
         // `Err` yet): carries no ids or names, it rides the rebase verbatim
         TyKind::Err => TyKind::Err,

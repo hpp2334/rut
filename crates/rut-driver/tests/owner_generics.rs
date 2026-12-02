@@ -250,13 +250,22 @@ entry fn go2() -> i64 {
     // ONE body set: every `Cell<i64>` instantiation fn appears once
     // across the whole program
     let flat = rut_core::link::flatten(p);
-    let mut fns: Vec<String> = flat
+    // two distinct functions may legitimately share a leaf name across
+    // packages (core's `capture_stacktrace` and the core_host row); a
+    // DUPLICATE here is one name with the same signature appearing twice
+    let mut fns: Vec<(String, Vec<u32>, u32)> = flat
         .funcs
         .iter()
-        .map(|f| flat.interner.name(f.name).to_string())
+        .map(|f| {
+            (
+                flat.interner.name(f.name).to_string(),
+                f.params.clone(),
+                f.ret,
+            )
+        })
         .collect();
     fns.sort();
-    let dupes: Vec<String> = fns.iter().duplicates().cloned().collect();
+    let dupes: Vec<(String, Vec<u32>, u32)> = fns.iter().duplicates().cloned().collect();
     assert!(
         dupes.is_empty(),
         "no duplicated instantiation bodies: {dupes:?}"

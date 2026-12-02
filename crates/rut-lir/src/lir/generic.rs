@@ -222,7 +222,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if self.ctx.ty_is_err(arg_ty) {
                     return Err(());
                 }
-                let TyKind::Future { elem } = self.ctx.types.kind(arg_ty) else {
+                let Some(elem) = self.ctx.future_elem(arg_ty) else {
                     self.ctx.err(
                         sp,
                         format!(
@@ -232,7 +232,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     );
                     return Err(());
                 };
-                let concrete = [*elem];
+                let concrete = [elem];
                 if concrete.len() != arg_nodes.len() {
                     self.ctx.err(
                         sp,

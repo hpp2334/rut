@@ -406,6 +406,32 @@ pub fn primitive_ty(id: IdentId) -> Option<crate::types::TypeId> {
     })
 }
 
+/// The primitive name a boot type id denotes (`TY_I32` -> `sym::I32`),
+/// or `None` for a non-primitive row. The inverse of [`primitive_ty`],
+/// plus `opaque` (the erasure box is a boot primitive with one member
+/// but no `primitive_ty` row).
+pub fn primitive_name(id: crate::types::TypeId) -> Option<IdentId> {
+    use crate::types::*;
+    Some(match id {
+        TY_NIL => NIL,
+        TY_BOOL => BOOL,
+        TY_STR => STR,
+        TY_BYTES => BYTES,
+        TY_F32 => F32,
+        TY_F64 => F64,
+        TY_I8 => I8,
+        TY_I16 => I16,
+        TY_I32 => I32,
+        TY_I64 => I64,
+        TY_U8 => U8,
+        TY_U16 => U16,
+        TY_U32 => U32,
+        TY_U64 => U64,
+        TY_OPAQUE => OPAQUE,
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

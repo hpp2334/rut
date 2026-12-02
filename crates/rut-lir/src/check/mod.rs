@@ -729,12 +729,6 @@ pub struct Ctx<'a> {
     /// NAME)` (the construction site has the name, and the flag is the
     /// nominal class's, not the row's) — per-file
     pub extern_newtypes: std::collections::HashSet<(String, IdentId)>,
-    /// used core builtin containers: `(binding file, name)` ->
-    /// constructor. The prelude is used, never ambient — `Array`/
-    /// `Opaque` resolve only through this map; the ambient prelude
-    /// rows bind under [`AMBIENT_SITE`]
-    pub extern_native_types:
-        std::collections::HashMap<(String, IdentId), rut_core::binary::NativeTy>,
     /// used core builtin ifaces: name -> contract
     /// (`Disposal`/`Index`/`Iterable`)
     /// ifaces exported by used modules' surfaces:
@@ -775,11 +769,10 @@ pub struct Ctx<'a> {
     /// body). Fid-keyed: one loop body may compile under several
     /// enclosing generic substitutions, each with its own element typing.
     pub for_of_sigs: std::collections::HashMap<u32, (TypeId, Vec<Capture>, Option<TypeId>, bool)>,
-    /// used core compiler-lowered functions (`own`, `downcast`,
-    /// `assert`/`panic`, the `str`/`bytes` natives):
-    /// `(binding file, name)` — the name is callable only where bound;
-    /// the ambient prelude rows bind under [`AMBIENT_SITE`]
-    pub extern_native_fns: std::collections::HashSet<(String, IdentId)>,
+    /// core's compiler-lowered intrinsics bound in a file (the
+    /// bodyless `pub fn` rows): `(binding file, name)` — the name is
+    /// callable only where its `use` was written.
+    pub core_intrinsics: std::collections::HashSet<(String, IdentId)>,
     /// Dep modules bound by a use (`use calc::{ math }`) — the
     /// module-qualified access forms (`math::sqrt(x)`, `math::PI`, and
     /// the pkg-rooted `calc::math::sqrt(x)`) resolve through these
@@ -794,6 +787,19 @@ pub struct Ctx<'a> {
     pub type_inst: std::collections::HashMap<(IdentId, Vec<TypeId>), TypeId>,
     /// generic-trait instantiation cache: (trait, type args) -> trait id
     pub iface_inst: std::collections::HashMap<(IdentId, Vec<TypeId>), u32>,
+    /// the async handle's closed vocabulary: the core `Future<T>` class
+    /// instantiation → its element (the `h` box erases the frame, so the
+    /// element has no structural home in the class row).
+    pub future_elems: std::collections::HashMap<u32, TypeId>,
+    /// core's `Future<T>` generic template, recorded from the compiled
+    /// core surface whether or not this file spelled the name — the
+    /// weave mints class instances without a source `use`.
+    pub future_generic: Option<ExternGeneric>,
+    /// the await shell: a canonical five-field frame view keyed by the
+    /// answer element. `await` unwraps the class's `h` box and types the
+    /// result with this row (the engine frame's fixed prefix; the
+    /// verifier's field indexing needs the static shape).
+    pub future_frames: std::collections::HashMap<TypeId, TypeId>,
     /// the async weave's engine-minted types: the `RunContext`
     /// cx record (lazily interned once), and per-async-fn hidden frame
     /// types with their checkpoint enums. Engine frames are exactly the
@@ -891,10 +897,10 @@ pub struct Ctx<'a> {
     /// the origin map covers only spliced text, a linked dep contributes
     /// no text, so its names carry their exporter's spec here
     pub extern_origins: std::collections::HashMap<IdentId, String>,
-    /// core's import-gated names (the `pub builtin` rows of
-    /// `Surface::core`), keyed by IdentId — a resolution
-    /// miss that hits it names the fix: `use core::{ Name }`
-    pub pub_core: std::collections::HashMap<IdentId, &'static str>,
+    /// core's import-gated `pub` names, keyed by IdentId — a
+    /// resolution miss that hits it names the fix: `use core::{ Name }`.
+    /// Filled from the compiled core surface's exported rows.
+    pub pub_core: std::collections::HashSet<IdentId>,
     /// every value-lane name the mounted dep surfaces EXPORT (fns,
     /// generic fns, consts, types) — the terminal-miss hint's input:
     /// a name in here that no `use` bound in this file spells the
@@ -1106,8 +1112,7 @@ impl<'a> Ctx<'a> {
     pub fn new_scoped(ast: &'a Ast, scope: rut_core::ScopeId) -> Ctx<'a> {
         // the interner clones the AST's — every source id resolves
         // identically; synthesized names intern here only.
-        let mut interner = ast.interner().clone();
-        let pub_core = rut_core::binary::pub_core_map(&mut interner);
+        let interner = ast.interner().clone();
         Ctx {
             ast,
             interner,
@@ -1137,7 +1142,6 @@ impl<'a> Ctx<'a> {
             extern_types: std::collections::HashMap::new(),
             extern_classes: std::collections::HashSet::new(),
             extern_newtypes: std::collections::HashSet::new(),
-            extern_native_types: std::collections::HashMap::new(),
             extern_iface_decls: std::collections::HashMap::new(),
             iface_fills: Vec::new(),
             iface_fill_set: std::collections::HashSet::new(),
@@ -1150,11 +1154,14 @@ impl<'a> Ctx<'a> {
             extern_enums: std::collections::HashMap::new(),
             extern_generic_fns: std::collections::HashMap::new(),
             for_of_sigs: std::collections::HashMap::new(),
-            extern_native_fns: std::collections::HashSet::new(),
+            core_intrinsics: std::collections::HashSet::new(),
             extern_mods: std::collections::HashMap::new(),
             inst_data: std::collections::HashMap::new(),
             type_inst: std::collections::HashMap::new(),
             iface_inst: std::collections::HashMap::new(),
+            future_elems: std::collections::HashMap::new(),
+            future_generic: None,
+            future_frames: std::collections::HashMap::new(),
             run_context_ty: None,
             engine_frames: std::collections::HashSet::new(),
             extra_vtable_fills: Vec::new(),
@@ -1177,7 +1184,7 @@ impl<'a> Ctx<'a> {
             used_pkgs: std::collections::HashSet::new(),
             own_uses: std::collections::HashMap::new(),
             extern_origins: std::collections::HashMap::new(),
-            pub_core,
+            pub_core: std::collections::HashSet::new(),
             dep_exports: std::collections::HashSet::new(),
             inst_map: std::collections::HashMap::new(),
             queue: Vec::new(),
@@ -1208,9 +1215,10 @@ impl<'a> Ctx<'a> {
     /// one ambient core name (`opaque`) resolves as a type head, so no
     /// ambient lane reaches this door.
     pub fn not_in_core_scope(&self, n: IdentId) -> Option<String> {
-        self.pub_core
-            .get(&n)
-            .map(|name| format!("`{name}` is not in scope — `use core::{{ {name} }}`"))
+        self.pub_core.contains(&n).then(|| {
+            let name = self.name(n).to_string();
+            format!("`{name}` is not in scope — `use core::{{ {name} }}`")
+        })
     }
 
     // ---- file-module resolution helpers (phase 3) ----
@@ -2076,8 +2084,6 @@ impl<'a> Ctx<'a> {
             ),
             TyKind::Opt { elem } => format!("?{}", self.kind_spell(*elem)),
             TyKind::Array { elem } => format!("[]{}", self.kind_spell(*elem)),
-            TyKind::Weak { elem } => format!("weak{}", self.kind_spell(*elem)),
-            TyKind::Future { elem } => format!("future{}", self.kind_spell(*elem)),
             TyKind::Fn { params, ret } => format!(
                 "fn({}) -> {}",
                 params
@@ -2625,16 +2631,6 @@ impl<'a> Ctx<'a> {
         self.types.intern(RutType {
             name,
             kind: TyKind::IfaceObj { iface_id },
-        })
-    }
-    /// `?T` — nil-able cell (the old `*T` pointer)
-    /// `Weak<T>` — the weak reference. Generic like
-    /// `Array { elem }`: interned per instantiation, no boot row.
-    pub fn mk_weak(&mut self, elem: TypeId) -> TypeId {
-        let name = self.intern(&format!("Weak<{}>", self.type_name(elem)));
-        self.types.intern(RutType {
-            name,
-            kind: TyKind::Weak { elem },
         })
     }
     /// `?T` — a nil-able cell (the `mk_array`

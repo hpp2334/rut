@@ -14,10 +14,10 @@
 //! family (`__start`/`__yield`/`__take`/`__cancel`) expands onto that
 //! same qualified name.
 //!
-//! What is NOT lowered (yet): `host struct` records and `builtin` decls
-//! stay parse-only surface — `opaque` covers host boxes, and `builtin`
-//! is the engine's (core's d.rut is mounted from `Surface::core`, not
-//! read from disk). An `async` host fn lowers like any other row (its
+//! What is NOT lowered (yet): `host struct` records stay parse-only
+//! surface — `opaque` covers host boxes. `core` is ordinary source and
+//! `core_host` is an ordinary host pkg (both embedded, never read from
+//! disk by the compiler). An `async` host fn lowers like any other row (its
 //! `is_async` flag rides the row); the compiler weaves its call
 //! sites into the host future and the embedder registers the row
 //! family with `rut_vm::register_async!`.
@@ -50,19 +50,6 @@ use crate::session::{HostRow, Mounted, MountedBody};
 /// The host surface tree's module file — the Decl flavor's spelling
 /// (`NAME/mod.d.rut`), the twin of a lib body tree's `mod.rut`.
 pub(crate) const DECL_CHILD_FILE: &str = "mod.d.rut";
-
-/// The engine prelude's ONE canonical embed — `core`, the decl file
-/// the compiler itself carries. The install lane writes the store
-/// mirror from it ([`CORE_MIRROR`]); the editor's prelude re-uses the
-/// same bytes, so a jump target and the compiled truth can never
-/// disagree. DECL vocabulary, not depot: the toolchain's core-mirror
-/// paths live here.
-pub const CORE_DECL: &str = include_str!("../../../rut/core/src/core.d.rut");
-
-/// The prelude mirror's path under the rut home (the store-relative
-/// tail): `<rut_home>/core/core.d.rut` — the copy `rut install`
-/// writes and every host anchors at the real home.
-pub const CORE_MIRROR: &str = "core/core.d.rut";
 
 /// A crossing-set type name → its boot `TypeId`: the
 /// primitives, `str`/`bytes`, and `opaque`. Everything else a host
@@ -173,9 +160,6 @@ pub(crate) fn lower_decl_module(
         body: MountedBody::Host {
             host_funcs,
             consts,
-            native_types: vec![],
-            native_fns: vec![],
-            native_impls: vec![],
             root_surface: Some(src.to_string()),
         },
         mods: children.clone(),
@@ -188,7 +172,7 @@ pub(crate) fn lower_decl_module(
 /// is the literal-only law's READ side: `f32`-suffixed literals are
 /// not the family (f64 end-to-end), and any other expression computes
 /// something — the surface computes nothing.
-fn const_lit_bits(ast: &Ast, e: ExprRef) -> Option<u64> {
+pub(crate) fn const_lit_bits(ast: &Ast, e: ExprRef) -> Option<u64> {
     match e {
         ExprRef::Lit(h) => match &h.get(ast).lit {
             Lit::Float(bits, None) | Lit::Float(bits, Some(FloatSuffix::F64)) => Some(*bits),

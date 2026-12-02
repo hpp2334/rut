@@ -79,7 +79,17 @@ fn ir_dump(src: &str) -> String {
 /// elision pins read main's section, where the fusion must answer.)
 fn main_ir(src: &str) -> String {
     let dump = ir_dump(src);
-    let start = dump.find("fn #0 ").expect("fn #0 (main) in the dump");
+    // core is a real source package now: select the entry by name
+    let start = dump
+        .lines()
+        .scan(0usize, |off, line| {
+            let at = *off;
+            *off += line.len() + 1;
+            Some((at, line))
+        })
+        .find(|(_, line)| line.starts_with("fn #") && line.contains(" main("))
+        .map(|(at, _)| at)
+        .unwrap_or_else(|| dump.find("fn #").expect("a function in the dump"));
     let rest = &dump[start..];
     let end = rest[1..]
         .find("\nfn #")
@@ -372,7 +382,7 @@ fn disposal_record_keeps_its_mint_plain_class_still_elides() {
             return x;
         }
     "#;
-    let dump = ir_dump(disposal_src);
+    let dump = main_ir(disposal_src);
     assert!(
         dump.contains("makerecord"),
         "a Disposal-implementing mint observes its own lifetime — it must survive SROA:\n{dump}"
@@ -386,7 +396,7 @@ fn disposal_record_keeps_its_mint_plain_class_still_elides() {
             return x;
         }
     "#;
-    let dump = ir_dump(plain_src);
+    let dump = main_ir(plain_src);
     assert!(
         !dump.contains("makerecord"),
         "a plain record read only through prim fields still scalarizes:\n{dump}"

@@ -10,10 +10,9 @@ use rut_core::sym;
 /// resolved answer, not a fall-through: the head binds no type, and
 /// the type tier's own cascade diagnoses it at the head segment.
 pub(crate) enum ResolvedHead {
-    /// a core native head — the ambient constructor spellings
-    /// (`bytes`/`str`) carry `None`; a surface builtin container
-    /// (`opaque`, the used `Weak`) carries its row
-    Native(Option<rut_core::binary::NativeTy>),
+    /// a boot primitive's head — the ambient constructor/member
+    /// spellings (`bytes`/`str`/`opaque`)
+    Native,
     /// the current unit's own struct/class decl (the decl cloned —
     /// stage 2 owns it)
     Data(IdentId, DataDecl),
@@ -169,11 +168,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // head. Each arm is today's logic verbatim, plus its own miss —
         // the kind the arm holds, at the member segment.
         match head {
-            ResolvedHead::Native(core_ty) => {
-                // core builtin statics: the erasure primitive's
-                // `new`/`downcast` statics and the `bytes`/`str`
-                // constructors — AMBIENT now: the arms fire
-                // whenever core is mounted, no `use` required
+            ResolvedHead::Native => {
+                // boot primitive statics: the erasure primitive's
+                // `downcast` static and the `bytes`/`str` constructors —
+                // AMBIENT by kind, no `use` required
                 match (base, member) {
                     (sym::BYTES, sym::FROM) => {
                         // bytes.from(a) — copy an Array<u8> into an immutable
@@ -357,55 +355,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         }
                         return Ok(TY_STR);
                     }
-                    (sym::WEAK, sym::NEW) if self.ctx.used.contains(&sym::WEAK) => {
-                        // Weak::new(v) — the weak box's construction (v1):
-                        // the class-method form of the old type-call.
-                        // IMPORT-GATED like the type position (`use core::{ Weak }`):
-                        // without the use the head misses to the tail's
-                        // not-in-scope diagnostic naming the fix.
-                        // Exactly one argument; its type is the instantiation's
-                        // elem and must be a reference type (every non-primitive
-                        // is — the `Weak<i32>` admission diagnoses here, the
-                        // `is_ref` gate). The op consumes the argument's
-                        // temporary (the one consuming op).
-                        if args.len() != 1 {
-                            self.ctx.err(
-                        sp,
-                        "Weak::new(v) takes exactly one argument — the value to weak-reference",
-                    );
-                            return Err(());
-                        }
-                        let elem = self.compile_expr(args[0], None)?;
-                        if !self.ctx.types.is_ref(elem) {
-                            self.ctx.err(
-                                sp,
-                                format!(
-                                    "weak needs a reference type — `{}` moves by value",
-                                    self.ctx.type_name(elem)
-                                ),
-                            );
-                            return Err(());
-                        }
-                        let weak_ty = self.ctx.mk_weak(elem);
-                        let src = self.last_reg;
-                        let dst = self.new_reg(weak_ty);
-                        self.emit(
-                            Op::WeakNew {
-                                dst,
-                                src,
-                                ty: weak_ty,
-                            },
-                            sp.lo,
-                        );
-                        return Ok(weak_ty);
-                    }
                     _ => {}
                 }
-                // the erasure primitive's member static (builtin-
-                // surface phase 2): `opaque.downcast<T>(o)` — construction moved
-                // to the call form `opaque(v)`. The lowercase
-                // spelling IS the interner's own (`sym::OPAQUE`)
-                if core_ty == Some(rut_core::binary::NativeTy::Opaque) && base == sym::OPAQUE {
+                // the erasure primitive's member static:
+                // `opaque.downcast<T>(o)` — construction is the call form
+                // `opaque(v)`. The lowercase spelling IS the interner's
+                // own (`sym::OPAQUE`).
+                if base == sym::OPAQUE {
                     match member {
                         sym::DOWNCAST => {
                             if args.len() != 1 || member_generics.len() != 1 {
@@ -633,25 +589,91 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         .iter()
                         .position(|m| m.name == member)
                     {
-                        let class_args = if !base_generics.is_empty() {
+                        let mut precompiled: Option<(Vec<u16>, Vec<TypeId>)> = None;
+                        let class_args: Vec<TypeId> = if !base_generics.is_empty() {
                             base_generics
                                 .iter()
                                 .map(|gn| self.resolve_type_now(*gn))
                                 .collect()
-                        } else {
-                            // infer from the expected type's instantiation
-                            match expected.and_then(|e| self.ctx.inst_data.get(&e).cloned()) {
-                                Some((ed, eargs)) if ed == base => eargs,
-                                _ => {
-                                    self.ctx.err(sp, format!(
+                        } else if let Some((ed, eargs)) =
+                            expected.and_then(|e| self.ctx.inst_data.get(&e).cloned())
+                        {
+                            if ed == base {
+                                eargs
+                            } else {
+                                self.ctx.err(sp, format!(
                                     "cannot infer the type arguments for `{b}` — annotate the binding (`let c: {b}<T> = {b}::{m}(..)`)",
                                     b = self.ctx.name(base), m = self.ctx.name(member)
                                 ));
-                                    return Err(());
+                                return Err(());
+                            }
+                        } else {
+                            // infer the class's arguments from the call's
+                            // own arguments (`Weak::new(5)` binds
+                            // `T := i32`): compile once here, then reuse
+                            // the registers in the call's tail
+                            let names = g.params.clone();
+                            let row_params =
+                                self.ctx.extern_inherents[ih].methods[midx].params.clone();
+                            if args.len() != row_params.len() {
+                                self.ctx.err(
+                                    sp,
+                                    format!(
+                                        "call arity: {} args for {} params",
+                                        args.len(),
+                                        row_params.len()
+                                    ),
+                                );
+                                return Err(());
+                            }
+                            let mut aregs = Vec::new();
+                            let mut tys = Vec::new();
+                            for (i, a) in args.iter().enumerate() {
+                                let hint = row_params
+                                    .get(i)
+                                    .copied()
+                                    .filter(|p| !self.mentions_template_row(*p, &names));
+                                let t = self.compile_expr(*a, hint)?;
+                                aregs.push(self.last_reg);
+                                tys.push(t);
+                            }
+                            let mut env = std::collections::HashMap::new();
+                            for (i, p) in row_params.iter().enumerate() {
+                                if let Some(t) = tys.get(i) {
+                                    self.infer_named_placeholders(*p, *t, &names, &mut env, sp)?;
                                 }
                             }
+                            let mut cargs = Vec::with_capacity(g.params.len());
+                            for p in &g.params {
+                                let key = format!("#{}", self.ctx.name(*p));
+                                match env.get(&key).copied() {
+                                    Some(t) => cargs.push(t),
+                                    None => {
+                                        self.ctx.err(sp, format!(
+                                            "cannot infer the type arguments for `{b}` — annotate the binding (`let c: {b}<T> = {b}::{m}(..)`)",
+                                            b = self.ctx.name(base), m = self.ctx.name(member)
+                                        ));
+                                        return Err(());
+                                    }
+                                }
+                            }
+                            precompiled = Some((aregs, tys));
+                            cargs
                         };
                         let self_ty = self.ctx.mk_data_inst(base, class_args.clone(), sp);
+                        if let Some((aregs, tys)) = precompiled {
+                            return self.finish_extern_class_method_call(
+                                ih,
+                                midx,
+                                Some(base),
+                                class_args,
+                                Some(self_ty),
+                                &member_generics,
+                                aregs,
+                                tys,
+                                sp,
+                            );
+                        }
                         return self.compile_extern_class_method_call(
                             ih,
                             midx,
@@ -785,16 +807,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// extern types, enums — first hit wins; order preservation is
     /// behavior preservation.
     pub(crate) fn resolve_static_head(&self, base: IdentId) -> ResolvedHead {
-        // the core natives: the ambient constructor spellings
-        // (`bytes`/`str` — the pair-match arms' heads) and the
-        // surface's builtin containers (`opaque`; the used
-        // `Weak`/`Future`/... — without the `use` the name binds
-        // nowhere and falls to `Nothing`)
-        if base == sym::BYTES || base == sym::STR {
-            return ResolvedHead::Native(None);
-        }
-        if let Some(nt) = self.ctx.extern_native_type(base) {
-            return ResolvedHead::Native(Some(nt));
+        // the boot primitives' heads: the ambient constructor and
+        // member spellings (`bytes`/`str`/`opaque`). A used class that
+        // shadows the name resolves through the extern lanes below.
+        if (base == sym::BYTES || base == sym::STR || base == sym::OPAQUE)
+            && self.ctx.extern_type(base).is_none()
+            && !self.ctx.extern_generics.contains_key(&base)
+        {
+            return ResolvedHead::Native;
         }
         if let Some((n, d)) = self.ctx.datas.iter().find(|(n, _)| *n == base) {
             return ResolvedHead::Data(*n, d.clone());

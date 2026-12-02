@@ -271,5 +271,5 @@ fn the_boot_rows_keep_their_positions() {
     // cross-artifact stability)
     assert_eq!(TY_I64, 8);
     assert_eq!(TY_BYTES, 14);
-    assert_eq!(TY_OPT_STR, 16);
+    assert_eq!(TY_OPT_STR, 15);
 }

@@ -291,7 +291,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // core prelude functions: compiler-lowered, visible
         // only when the name was used from the core surface — the
         // prelude is used, never ambient.
-        let core_fn = self.ctx.is_extern_native_fn(name);
+        let core_fn = self.ctx.is_core_intrinsic(name);
         match name {
             sym::OPAQUE => {
                 // `opaque(v)`: the erasure box. The payload IS `v` —
@@ -415,31 +415,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 self.emit(Op::Panic { msg: self.last_reg }, sp.lo);
                 return Ok(TY_NIL);
-            }
-            sym::CAPTURE_STACKTRACE if core_fn => {
-                // capture_stacktrace() -> StackTrace (err-channel
-                // phase 2): the frame walk is the VM's, at
-                // run time — the native mints the trace cell. Opt-in at
-                // the raise site: nothing here touches the hot path.
-                if !args.is_empty() {
-                    self.ctx.err(sp, "capture_stacktrace() takes no arguments");
-                    return Err(());
-                }
-                let dst = self.new_reg(TY_STACK_TRACE);
-                {
-                    let (argv_off, argc) = self.pool_args(&[]);
-                    self.emit(
-                        Op::CallNat {
-                            nat: Nat::CaptureTrace,
-                            recv: NOREG,
-                            argv_off,
-                            argc,
-                            dst,
-                        },
-                        sp.lo,
-                    );
-                }
-                return Ok(TY_STACK_TRACE);
             }
             sym::ENCODE_UTF8 if core_fn => {
                 // `encode_utf8(s) -> bytes`: the UTF-8 octets. The

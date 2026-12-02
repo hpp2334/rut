@@ -388,9 +388,8 @@ fn builtin_composites_take_no_impl_blocks() {
     );
     assert!(
         ds.iter()
-            .any(|d| d.contains("a builtin class takes no impl blocks")
-                && d.contains("closed contract")),
-        "a builtin class takes no impl block: {ds:?}"
+            .any(|d| d.contains("impl target must be a struct, class, or enum")),
+        "the erasure primitive takes no impl block: {ds:?}"
     );
 }
 

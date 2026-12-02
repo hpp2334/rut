@@ -232,19 +232,29 @@ fn sidecar_restores_names_and_positions_for_the_trace() {
     // the plain pack: real fn names, real line/col
     let full: String = load_and_run(&plain, "probe", None);
     let full_lines: Vec<&str> = full.lines().collect();
-    assert_eq!(full_lines.len(), 2, "boom + probe, innermost first: {full}");
-    assert!(full_lines[0].starts_with("at boom ("), "{full}");
+    assert_eq!(
+        full_lines.len(),
+        3,
+        "core_host capture + boom + probe, innermost first: {full}"
+    );
     assert!(
-        full_lines[0].contains(":") && !full_lines[0].contains("@ pc"),
+        full_lines[0].starts_with("at capture_stacktrace ("),
+        "{full}"
+    );
+    assert!(full_lines[1].starts_with("at boom ("), "{full}");
+    assert!(
+        full_lines[1].contains(":") && !full_lines[1].contains("@ pc"),
         "{full}"
     );
 
     // the mangled pack: %N names, pc-only degradation
     let mangled: String = load_and_run(&stripped, "probe", None);
     let mangled_lines: Vec<&str> = mangled.lines().collect();
-    assert_eq!(mangled_lines.len(), 2, "{mangled}");
+    assert_eq!(mangled_lines.len(), 3, "{mangled}");
+    // the toolchain's core_host row keeps its own positions (it is not
+    // packed); the app frames degrade to pc-only
     assert!(
-        mangled_lines[0].starts_with("at %") && mangled_lines[0].contains("@ pc"),
+        mangled_lines[1].starts_with("at %") && mangled_lines[1].contains("@ pc"),
         "stripped renders pc-only: {mangled}"
     );
 

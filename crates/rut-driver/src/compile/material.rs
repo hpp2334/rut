@@ -168,16 +168,6 @@ impl<'a> Substitution<'a> {
         })
     }
 
-    fn mk_weak(&mut self, elem: TypeId) -> TypeId {
-        let name = self
-            .interner
-            .intern(&format!("Weak<{}>", self.name_of(elem)));
-        self.intern_structural(RutType {
-            name,
-            kind: TyKind::Weak { elem },
-        })
-    }
-
     fn mk_fn_ty(&mut self, params: Vec<TypeId>, ret: TypeId) -> TypeId {
         let ps: Vec<String> = params
             .iter()
@@ -216,10 +206,6 @@ impl<'a> Substitution<'a> {
             TyKind::Array { elem } => {
                 let ne = self.run(elem);
                 (ne != elem).then(|| self.mk_array(ne))
-            }
-            TyKind::Weak { elem } => {
-                let ne = self.run(elem);
-                (ne != elem).then(|| self.mk_weak(ne))
             }
             TyKind::Fn { params, ret } => {
                 let np: Vec<TypeId> = params.iter().map(|&p| self.run(p)).collect();

@@ -197,7 +197,7 @@ entry fn main() -> nil {
 "#,
     );
     assert!(
-        msg.contains("`RunContext` has no member `bogus`"),
+        msg.contains("`RunContext` has no method `bogus`"),
         "got: {msg}"
     );
 }

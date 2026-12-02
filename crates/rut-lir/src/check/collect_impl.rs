@@ -158,9 +158,6 @@ impl<'a> Ctx<'a> {
                 return None;
             }
             Some((e.ty, None, name))
-        } else if self.extern_native_type(name).is_some() {
-            self.err(sp, "a builtin class takes no impl blocks — its members are the engine's closed contract (markers and impls live on user struct and class decls)");
-            None
         } else if self.extern_type(name).is_some() || self.extern_generics.contains_key(&name) {
             self.err(sp, "inherent impls live in the type's module — a used type is satisfied where it was declared");
             None
@@ -482,7 +479,10 @@ impl<'a> Ctx<'a> {
                         );
                     }
                     let cx_ok = match params.next().and_then(|p| self.param_ty(*p)) {
-                        Some(t) => self.resolve_sig_ty(t, &param_env, None) == TY_DISPOSAL_CONTEXT,
+                        Some(t) => {
+                            let ty = self.resolve_sig_ty(t, &param_env, None);
+                            self.types.type_at(ty).name == sym::DISPOSAL_CONTEXT
+                        }
                         None => false,
                     };
                     if !cx_ok {
@@ -679,7 +679,6 @@ impl<'a> Ctx<'a> {
             || self.find_data(n).is_some()
             || self.find_iface(n).is_some()
             || self.find_alias(n).is_some()
-            || self.extern_native_type(n).is_some()
             || self.extern_type(n).is_some()
             || self.extern_generics.contains_key(&n)
     }

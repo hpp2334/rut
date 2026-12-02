@@ -108,7 +108,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if !generics.is_empty()
             && matches!(
                 self.ctx.types.kind(rt),
-                TyKind::Prim(_) | TyKind::Str | TyKind::Bytes | TyKind::Trace | TyKind::Weak { .. }
+                TyKind::Prim(_) | TyKind::Str | TyKind::Bytes
             )
         {
             self.check_method_generics(name, 0, &generics)?;
@@ -308,157 +308,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 ));
                 return Err(());
             }
-            TyKind::Trace => {
-                // the StackTrace member contract (err-channel
-                // phase 2): engine-builtins on the snapshot,
-                // lowered to the trace natives — lazy symbolication lives
-                // in the VM, per access
-                match (name, args.len()) {
-                    (sym::LEN, 0) => {
-                        let dst = self.new_reg(TY_I32);
-                        {
-                            let (argv_off, argc) = self.pool_args(&[]);
-                            self.emit(
-                                Op::CallNat {
-                                    nat: Nat::TraceLen,
-                                    recv: rreg,
-                                    argv_off,
-                                    argc,
-                                    dst,
-                                },
-                                sp.lo,
-                            );
-                        }
-                        return Ok(TY_I32);
-                    }
-                    (sym::NAME, 1) => {
-                        let it = self.compile_expr(args[0], Some(TY_I32))?;
-                        if it != TY_I32 {
-                            self.ctx.err(sp, "name(i) takes an `i32` index");
-                            return Err(());
-                        }
-                        let ir = self.last_reg;
-                        let dst = self.new_reg(TY_STR);
-                        {
-                            let (argv_off, argc) = self.pool_args(&[ir]);
-                            self.emit(
-                                Op::CallNat {
-                                    nat: Nat::TraceName,
-                                    recv: rreg,
-                                    argv_off,
-                                    argc,
-                                    dst,
-                                },
-                                sp.lo,
-                            );
-                        }
-                        return Ok(TY_STR);
-                    }
-                    (sym::LINE, 1) => {
-                        let it = self.compile_expr(args[0], Some(TY_I32))?;
-                        if it != TY_I32 {
-                            self.ctx.err(sp, "line(i) takes an `i32` index");
-                            return Err(());
-                        }
-                        let ir = self.last_reg;
-                        let dst = self.new_reg(TY_I32);
-                        {
-                            let (argv_off, argc) = self.pool_args(&[ir]);
-                            self.emit(
-                                Op::CallNat {
-                                    nat: Nat::TraceLine,
-                                    recv: rreg,
-                                    argv_off,
-                                    argc,
-                                    dst,
-                                },
-                                sp.lo,
-                            );
-                        }
-                        return Ok(TY_I32);
-                    }
-                    (sym::COL, 1) => {
-                        let it = self.compile_expr(args[0], Some(TY_I32))?;
-                        if it != TY_I32 {
-                            self.ctx.err(sp, "col(i) takes an `i32` index");
-                            return Err(());
-                        }
-                        let ir = self.last_reg;
-                        let dst = self.new_reg(TY_I32);
-                        {
-                            let (argv_off, argc) = self.pool_args(&[ir]);
-                            self.emit(
-                                Op::CallNat {
-                                    nat: Nat::TraceCol,
-                                    recv: rreg,
-                                    argv_off,
-                                    argc,
-                                    dst,
-                                },
-                                sp.lo,
-                            );
-                        }
-                        return Ok(TY_I32);
-                    }
-                    (sym::RENDER, 0) => {
-                        let dst = self.new_reg(TY_STR);
-                        {
-                            let (argv_off, argc) = self.pool_args(&[]);
-                            self.emit(
-                                Op::CallNat {
-                                    nat: Nat::TraceRender,
-                                    recv: rreg,
-                                    argv_off,
-                                    argc,
-                                    dst,
-                                },
-                                sp.lo,
-                            );
-                        }
-                        return Ok(TY_STR);
-                    }
-                    _ => {
-                        self.ctx.err(sp, format!(
-                            "`StackTrace` has no method `{}` with {} argument(s) — its members are `len`/`name(i)`/`line(i)`/`col(i)`/`render`",
-                            self.ctx.name(name),
-                            args.len()
-                        ));
-                        return Err(());
-                    }
-                }
-            }
-            TyKind::Weak { elem } => {
-                // the Weak member contract: one engine
-                // builtin — `upgrade()` answers the live referent as `?T`
-                // or nil. For `Weak<?U>` the answer is `??U` (MakeOpt
-                // wraps the box — the sticky-`?` law, no unguarded unwrap).
-                match (name, args.len()) {
-                    (sym::UPGRADE, 0) => {
-                        let opt_ty = self.ctx.mk_opt(*elem);
-                        let dst = self.new_reg(opt_ty);
-                        {
-                            let (_argv_off, _argc) = self.pool_args(&[]);
-                            self.emit(
-                                Op::WeakUpgrade {
-                                    recv: rreg,
-                                    dst,
-                                    ty: opt_ty,
-                                },
-                                sp.lo,
-                            );
-                        }
-                        return Ok(opt_ty);
-                    }
-                    _ => {
-                        self.ctx.err(sp, format!(
-                            "`Weak` has no method `{}` with {} argument(s) — its member is `upgrade()`",
-                            self.ctx.name(name),
-                            args.len()
-                        ));
-                        return Err(());
-                    }
-                }
-            }
             _ => {}
         }
         // a generic METHOD call (`store.get<T>(a)`) resolves on a user
@@ -626,15 +475,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // — statically bound for this concrete receiver (nominal, RFC
         // 0012 §5: an impl is registered for exactly this (trait, type))
         if let TyKind::Data { .. } = self.ctx.types.kind(rt).clone() {
-            // the cx protocol members inline as
-            // FIELD OPS on the engine-minted record — no calls, the
-            // frozen surface is the signature set, the lowering is the
-            // compiler's (the state field holds the checkpoint enum's
-            // singleton; `checkpoint()` answers it — the divergence the
-            // survey blessed, invisible off the weave)
-            if rt == self.ctx.run_context_ty() {
-                return self.compile_cx_member(name, rreg, &generics, &args, sp);
-            }
             // the receiver is either an instantiated generic (decl + args in
             // `inst_data`) or a local non-generic record. An
             // owner-anchored body's first touch may race the seed-row

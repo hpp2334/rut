@@ -180,20 +180,86 @@ impl<'a> Ctx<'a> {
         id
     }
 
-    /// The `Future<T>` CLOSED builtin class: the ONE surface spelling of
-    /// every async producer's answer (`async fn` calls, `async { }`
-    /// blocks, `sleep`, the select/completer mints). Interned per
-    /// instantiation like `mk_weak`; the slot row above is its layout
-    /// binding.
-    pub fn mk_future(&mut self, elem: TypeId) -> TypeId {
-        // the designated slot row exists FIRST — awaiting this type
-        // aims its `CallI` through it, and `mk_future_inst` dedups
-        self.mk_future_inst(sym::FUTURE, elem);
-        let name = self.intern(&format!("Future<{}>", self.elem_spelling(elem)));
-        self.types.intern(RutType {
+    /// The canonical engine-frame view an `await` reads after unwrapping
+    /// the core `Future` class's private `h` box. Its fields are the
+    /// frame's fixed prefix, in the engine's order; the answer lane
+    /// carries the element (`state` is the fn's checkpoint enum at
+    /// runtime — both are ref cells, so the repr law agrees).
+    pub fn mk_future_frame(&mut self, elem: TypeId) -> TypeId {
+        if let Some(t) = self.future_frames.get(&elem) {
+            return *t;
+        }
+        let name = self.intern(&format!("#future_frame<{}>", self.elem_spelling(elem)));
+        let state = self.intern("#state");
+        let cancelled = self.intern("#cancelled");
+        let awaiter = self.intern("#awaiter");
+        let pending = self.intern("#pending");
+        let answer = self.intern("#answer");
+        let fields = vec![
+            rut_core::types::FieldInfo {
+                name: state,
+                ty: TY_OPAQUE,
+                vis: rut_core::types::FieldVis::Pub,
+            },
+            rut_core::types::FieldInfo {
+                name: cancelled,
+                ty: TY_BOOL,
+                vis: rut_core::types::FieldVis::Pub,
+            },
+            rut_core::types::FieldInfo {
+                name: awaiter,
+                ty: TY_OPAQUE,
+                vis: rut_core::types::FieldVis::Pub,
+            },
+            rut_core::types::FieldInfo {
+                name: pending,
+                ty: TY_OPAQUE,
+                vis: rut_core::types::FieldVis::Pub,
+            },
+            rut_core::types::FieldInfo {
+                name: answer,
+                ty: elem,
+                vis: rut_core::types::FieldVis::Pub,
+            },
+        ];
+        let ty = self.types.intern(RutType {
             name,
-            kind: TyKind::Future { elem },
-        })
+            kind: TyKind::Data { fields },
+        });
+        self.future_frames.insert(elem, ty);
+        ty
+    }
+
+    /// The `Future<T>` handle: the ONE surface spelling of every async
+    /// producer's answer (`async fn` calls, `async { }` blocks, `sleep`,
+    /// the select/completer mints). It is core's ordinary generic class
+    /// (`Future { h: opaque }`) instantiated at `elem` — the class cell
+    /// carries the engine's frame in its private `h` box. The internal
+    /// `Future<elem>` vtable row (the frame ABI) is minted FIRST so
+    /// every frame's yield slot exists.
+    pub fn mk_future(&mut self, elem: TypeId) -> TypeId {
+        self.mk_future_inst(sym::FUTURE, elem);
+        let ty = match self.future_generic.clone() {
+            Some(g) => self.mk_extern_data_inst(sym::FUTURE, &g, vec![elem]),
+            None => {
+                // no core surface bound (a bare lir unit test): the
+                // shape is still the class's one private field
+                let name = self.intern(&format!("Future<{}>", self.elem_spelling(elem)));
+                let h = self.intern("h");
+                self.types.intern(RutType {
+                    name,
+                    kind: TyKind::Data {
+                        fields: vec![rut_core::types::FieldInfo {
+                            name: h,
+                            ty: TY_OPAQUE,
+                            vis: rut_core::types::FieldVis::Private,
+                        }],
+                    },
+                })
+            }
+        };
+        self.future_elems.insert(ty, elem);
+        ty
     }
 
     /// The impl-head / naming-position diagnostic for a spelled engine
@@ -339,63 +405,37 @@ impl<'a> Ctx<'a> {
                 // `DisposalContext`, …) bind in the module whose file
                 // used them (the per-file binding law); the ambient
                 // prelude rows bind everywhere.
-                let core_ty = self.extern_native_type(name);
-                // a declared or used type shadows a builtin name (RFC
-                // 0005: `pouch`'s `Vec` is an ordinary class, so it
-                // never reaches the builtin table)
-                let shadow = name == sym::OPAQUE
-                    && (self.find_data(name).is_some() || self.extern_type(name).is_some());
-                if let Some(kind) = core_ty.filter(|_| !shadow) {
-                    let generics = seg.generics.clone();
-                    return match (kind, generics.as_slice()) {
-                        (rut_core::binary::NativeTy::Opaque, []) => TY_OPAQUE,
-                        (rut_core::binary::NativeTy::Opaque, _) => {
-                            self.err(sp, "`opaque` takes no type arguments");
-                            TY_ERR
-                        }
-                        (rut_core::binary::NativeTy::StackTrace, []) => TY_STACK_TRACE,
-                        (rut_core::binary::NativeTy::StackTrace, _) => {
-                            self.err(sp, "`StackTrace` takes no type arguments");
-                            TY_ERR
-                        }
-                        // the disposal drain's context cell: the engine mints
-                        // it — the name resolves in type position (a
-                        // `[disposal]` body's `cx` parameter), nothing
-                        // constructs it
-                        (rut_core::binary::NativeTy::DisposalContext, []) => TY_DISPOSAL_CONTEXT,
-                        (rut_core::binary::NativeTy::DisposalContext, _) => {
-                            self.err(sp, "`DisposalContext` takes no type arguments");
-                            TY_ERR
-                        }
-                        // the TWO generic builtins — `Weak<T>` and (v20)
-                        // the closed `Future<T>` — intern per
-                        // instantiation (`mk_weak` / `mk_future`, the
-                        // `mk_array` law). Exactly one parameter each.
-                        (rut_core::binary::NativeTy::Weak, [g]) => {
-                            let elem = self.resolve_type(*g, env);
-                            self.mk_weak(elem)
-                        }
-                        (rut_core::binary::NativeTy::Weak, _) => {
-                            self.err(sp, "`Weak<T>` takes exactly one type parameter — the weak-referenced type");
-                            TY_ERR
-                        }
-                        (rut_core::binary::NativeTy::Future, [g]) => {
+                // `opaque` is the erasure primitive — ambient by kind,
+                // a boot row (a declared/used type of the same name
+                // shadows it, RFC 0005)
+                if name == sym::OPAQUE
+                    && self.find_data(name).is_none()
+                    && self.extern_type(name).is_none()
+                {
+                    if !seg.generics.is_empty() {
+                        self.err(sp, "`opaque` takes no type arguments");
+                        return TY_ERR;
+                    }
+                    return TY_OPAQUE;
+                }
+                // `Future<T>` is core's surface name for the engine's
+                // async handle: bound through `use core::{ Future }`,
+                // the resolver mints the internal frame-handle row (the
+                // weave's ABI). Exactly one parameter.
+                if name == sym::FUTURE
+                    && (self.extern_type(name).is_some()
+                        || self.extern_generics.contains_key(&name))
+                {
+                    return match seg.generics.as_slice() {
+                        [g] => {
                             let elem = self.resolve_type(*g, env);
                             self.mk_future(elem)
                         }
-                        (rut_core::binary::NativeTy::Future, _) => {
+                        _ => {
                             self.err(
                                 sp,
                                 "`Future<T>` takes exactly one type parameter — the answer type",
                             );
-                            TY_ERR
-                        }
-                        // the cx class: the surface name IS the
-                        // engine-minted record — the weave injects it as
-                        // `cx`; nothing constructs it
-                        (rut_core::binary::NativeTy::RunContext, []) => self.run_context_ty(),
-                        (rut_core::binary::NativeTy::RunContext, _) => {
-                            self.err(sp, "`RunContext` takes no type arguments");
                             TY_ERR
                         }
                     };

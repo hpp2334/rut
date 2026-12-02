@@ -28,6 +28,8 @@ pub(crate) fn run(
     mut code: Vec<Op>,
     mut spans: Vec<(u32, u32)>,
     mut pools: Pools,
+    types: &rut_core::types::TypeTable,
+    regs: &[rut_core::types::TypeId],
 ) -> (Vec<Op>, Vec<(u32, u32)>, Pools) {
     // a handful of rounds catches chains (a copy feeding a copy)
     for _ in 0..6 {
@@ -37,7 +39,7 @@ pub(crate) fn run(
         let (c, s, changed2) = forward_once(code, spans, &mut pools);
         code = c;
         spans = s;
-        let (c, s, changed3) = fuse_once(code, spans, &mut pools);
+        let (c, s, changed3) = fuse_once(code, spans, &mut pools, types, regs);
         code = c;
         spans = s;
         let (c, s, _p, changed4) = opt_prim_once(code, spans, Vec::new(), &mut pools);
@@ -496,6 +498,8 @@ fn fuse_once(
     code: Vec<Op>,
     spans: Vec<(u32, u32)>,
     pools: &mut Pools,
+    types: &rut_core::types::TypeTable,
+    regs: &[rut_core::types::TypeId],
 ) -> (Vec<Op>, Vec<(u32, u32)>, bool) {
     let n = code.len();
     if n < 2 {
@@ -558,6 +562,18 @@ fn fuse_once(
             continue;
         }
         if reads.get(&f).is_none_or(|r| r.len() != 1 || r[0] != pc + 1) {
+            continue;
+        }
+        // the fused field-array op's verifier shape is the ARRAY record
+        // field; a `bytes` field indexes through the generic `ArrGet`
+        // (bytes is a sequence but not an `Array` row)
+        let field_is_bytes = match regs.get(obj as usize).map(|&t| types.kind(t)) {
+            Some(rut_core::types::TyKind::Data { fields }) => fields
+                .get(field as usize)
+                .is_some_and(|f| matches!(types.kind(f.ty), rut_core::types::TyKind::Bytes)),
+            _ => false,
+        };
+        if field_is_bytes {
             continue;
         }
         let fused = match &code[pc + 1] {

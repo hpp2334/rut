@@ -121,6 +121,44 @@ impl<'a> Ctx<'a> {
                     self.declare_iface(*it, d.vis(), d.name.ident, &d.generics, &d.methods)
                 }
                 ItemRef::Alias(h) => self.declare_alias(*it, h.get(self.ast)),
+                ItemRef::Primitive(h) => {
+                    let d = h.get(self.ast);
+                    let pname = d.name.ident;
+                    if self.own_spec != "core" {
+                        self.err(
+                            it.span(self.ast),
+                            format!(
+                                "`primitive` is core's boot vocabulary — `{}` is only legal in the `core` package",
+                                self.name(pname)
+                            ),
+                        );
+                    } else if !rut_core::binary::is_boot_primitive(pname) {
+                        self.err(
+                            d.name.span,
+                            format!(
+                                "`{}` is not a boot primitive — the primitive set is `str`/`bytes`/`opaque` and the numeric widths",
+                                self.name(pname)
+                            ),
+                        );
+                    } else {
+                        for m in &d.members {
+                            let MethodRef::Method(mh) = *m else {
+                                continue;
+                            };
+                            let mname = mh.get(self.ast).name.ident;
+                            if !rut_core::binary::is_lowered_prim_member(pname, mname) {
+                                self.err(
+                                    mh.span(self.ast),
+                                    format!(
+                                        "`{}::{}(..)` has no lowering — a primitive member must be one the compiler implements",
+                                        self.name(pname),
+                                        self.name(mname)
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                }
                 _ => {}
             }
         }
@@ -187,6 +225,19 @@ impl<'a> Ctx<'a> {
                 ItemRef::Fn(fh) => {
                     let f = fh.get(self.ast).clone();
                     let is_pub = f.vis() == Vis::Pub;
+                    // a bodyless fn is core's intrinsic surface only;
+                    // every other bodyless declaration is a `host fn`
+                    // (declaration files) — an implementation file must
+                    // spell a body or declare the row
+                    if f.body.is_none()
+                        && !matches!(f.linkage(), Linkage::Host)
+                        && self.own_spec != "core"
+                    {
+                        self.err(
+                            fh.span(self.ast),
+                            "a bodyless fn is core's intrinsic surface — spell a body or declare a `host fn`",
+                        );
+                    }
                     // THE DECLARATION-LEVEL REFUSALS (the weave carried
                     // them; a dead fn never reached it): an async fn's
                     // two legality laws fire at the declaration, call or
@@ -804,6 +855,52 @@ impl<'a> Ctx<'a> {
     /// so recursive shapes (`Node<T> { next: Option<Node<T>> }`) terminate.
     /// The class's inline bounds gate the substitution here (admission-only) — once per concrete argument list, at the spelling
     /// that created it.
+    /// Mint a type from its source spelling (the erasure fields' text is
+    /// the only carrier across a scope block for a placeholder-spelled
+    /// instantiation). Handles boot names, `?T`, tuples, and nested
+    /// generic applications (`Either2<str, str>`) through the same
+    /// instantiations the annotation path mints.
+    pub fn type_from_text(&mut self, text: &str) -> Option<TypeId> {
+        let text = text.trim();
+        if let Some(inner) = text.strip_prefix('?') {
+            let e = self.type_from_text(inner)?;
+            return Some(self.mk_opt(e));
+        }
+        if text.starts_with('(') && text.ends_with(')') {
+            let inner = &text[1..text.len() - 1];
+            let parts = split_top_commas(inner);
+            let mut tys = Vec::with_capacity(parts.len());
+            for p in &parts {
+                tys.push(self.type_from_text(p)?);
+            }
+            return Some(self.mk_tuple(tys));
+        }
+        if let Some((base, rest)) = text.split_once('<') {
+            let args_text = rest.strip_suffix('>')?;
+            let base_id = self.intern(base);
+            let parts = split_top_commas(args_text);
+            let mut args = Vec::with_capacity(parts.len());
+            for p in &parts {
+                args.push(self.type_from_text(p)?);
+            }
+            if let Some(g) = self.extern_generics.get(&base_id).cloned() {
+                if g.params.len() == args.len() {
+                    return Some(self.mk_extern_data_inst(base_id, &g, args));
+                }
+            }
+            if self.find_data(base_id).is_some() {
+                let sp = self.ast.root().span(self.ast);
+                return Some(self.mk_data_inst(base_id, args, sp));
+            }
+            return None;
+        }
+        let id = self.intern(text);
+        if let Some(t) = sym::primitive_ty(id) {
+            return Some(t);
+        }
+        self.types.dense_id_of_name(id)
+    }
+
     pub fn mk_data_inst(&mut self, data: IdentId, args: Vec<TypeId>, sp: Span) -> TypeId {
         if let Some(&t) = self.type_inst.get(&(data, args.clone())) {
             return t;
@@ -1027,6 +1124,35 @@ impl<'a> Ctx<'a> {
                 return arg;
             }
         }
+        // the async handle's element is erased from the class row's
+        // fields; a placeholder-spelled inner (`Future<Either2<#T,#U>>`)
+        // substitutes through the name text, then re-mints the class
+        if let Some(inner) = text
+            .strip_prefix("Future<")
+            .and_then(|s| s.strip_suffix('>'))
+        {
+            if inner.contains('#') {
+                let mut sub = inner.to_string();
+                for (k, v) in env.iter() {
+                    let name = self.type_name(*v).to_string();
+                    sub = sub.replace(k, &name);
+                }
+                if !sub.contains('#') {
+                    if let Some(e) = self.type_from_text(&sub) {
+                        return self.mk_future(e);
+                    }
+                }
+            }
+        }
+        // the async handle: its element rides the instantiation ledger
+        // (the class row's `h` field erases it), so substitution must
+        // re-mint the class over the substituted element
+        if let Some((decl, args)) = self.inst_data.get(&id).cloned() {
+            if decl == sym::FUTURE && args.len() == 1 {
+                let a = self.subst_template_ty(args[0], env);
+                return if a == args[0] { id } else { self.mk_future(a) };
+            }
+        }
         let kind = self.types.kind(id).clone();
         let rebuilt = match kind {
             // a carried NAME-ONLY row (the field lists did not cross —
@@ -1127,17 +1253,6 @@ impl<'a> Ctx<'a> {
             TyKind::Opt { elem } => {
                 let e = self.subst_template_ty(elem, env);
                 Some(self.mk_opt(e))
-            }
-            TyKind::Weak { elem } => {
-                let e = self.subst_template_ty(elem, env);
-                Some(self.mk_weak(e))
-            }
-            // the `Future<E>` handle shape: the element substitutes
-            // structurally (the kind carries it directly — v20's closed
-            // class spelling, no name decoding)
-            TyKind::Future { elem } => {
-                let e = self.subst_template_ty(elem, env);
-                Some(self.mk_future(e))
             }
             TyKind::Fn { params, ret } => {
                 let r = self.subst_template_ty(ret, env);

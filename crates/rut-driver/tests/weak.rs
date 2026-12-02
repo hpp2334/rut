@@ -542,43 +542,30 @@ entry fn main() -> i32 {{
 // ---- admission + runtime diagnostics --------------------------------------------
 
 #[test]
-fn weak_of_a_primitive_diagnoses_at_the_instantiation() {
-    let diags = compile_diags(
-        r#"use core::{ Weak };
+fn weak_of_a_primitive_compiles_and_traps_at_the_instantiation() {
+    // the no-bound law: `Weak<i32>` type-checks; the engine's
+    // `core_host::weak_new` traps on a non-reference referent
+    let src = r#"use core::{ Weak };
 entry fn main() -> i32 {
     let w = Weak::new(5);
     return 0;
 }
-"#,
-    );
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.contains("weak needs a reference type")),
-        "{diags:?}"
-    );
+"#;
+    assert_eq!(run_trap(src), Some("Invalid".into()));
 }
 
 #[test]
-fn weak_of_a_fn_value_diagnoses() {
-    // "everything except primitives and fn values is a heap
-    // cell" — fn values are the one non-prim non-cell, so the admission
-    // refuses them with the same law.
-    let diags = compile_diags(
-        r#"use core::{ Weak };
+fn weak_of_a_fn_value_compiles_and_traps() {
+    // fn values are the one non-prim non-cell; the runtime row refuses
+    // them with the same law
+    let src = r#"use core::{ Weak };
 entry fn main() -> i32 {
     let f: fn(i32) -> i32 = fn (x: i32) -> i32 { return x + 1; };
     let w = Weak::new(f);
     return 0;
 }
-"#,
-    );
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.contains("weak needs a reference type")),
-        "{diags:?}"
-    );
+"#;
+    assert_eq!(run_trap(src), Some("Invalid".into()));
 }
 
 #[test]
@@ -617,7 +604,10 @@ entry fn main() -> i32 {
 "#,
     );
     assert!(
-        diags.iter().any(|d| d.contains("exactly one argument")),
+        diags
+            .iter()
+            .any(|d| d.contains("call arity: 2 args for 1 params")
+                || d.contains("call arity: 0 args for 1 params")),
         "{diags:?}"
     );
     let diags = compile_diags(
@@ -629,7 +619,10 @@ entry fn main() -> i32 {
 "#,
     );
     assert!(
-        diags.iter().any(|d| d.contains("exactly one argument")),
+        diags
+            .iter()
+            .any(|d| d.contains("call arity: 2 args for 1 params")
+                || d.contains("call arity: 0 args for 1 params")),
         "{diags:?}"
     );
     let diags = compile_diags(
@@ -641,9 +634,7 @@ entry fn main() -> i32 {
 "#,
     );
     assert!(
-        diags
-            .iter()
-            .any(|d| d.contains("exactly one type parameter")),
+        diags.iter().any(|d| d.contains("takes 1 type argument")),
         "{diags:?}"
     );
 }
@@ -714,7 +705,9 @@ entry fn main() -> i32 {
 "#,
     );
     assert!(
-        diags.iter().any(|d| d.contains("takes no impl blocks")),
+        diags
+            .iter()
+            .any(|d| d.contains("inherent impls live in the type's module")),
         "{diags:?}"
     );
 }
@@ -735,9 +728,7 @@ entry fn main() -> i32 {{
     );
     let diags = compile_diags(&src);
     assert!(
-        diags
-            .iter()
-            .any(|d| d.contains("its member is `upgrade()`")),
+        diags.iter().any(|d| d.contains("has no method `sniff`")),
         "{diags:?}"
     );
 }

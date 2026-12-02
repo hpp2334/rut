@@ -1,0 +1,132 @@
+// core/primitives.rut — the boot primitive set. `primitive <boot> { .. }`
+// is ambient by kind: a member call needs no `use`, and the name is the
+// language's own vocabulary (never a package import). The members are
+// lowered by rut-lir; the checker validates each declared member against
+// that lowering table.
+//
+// `f32`/`f64`/`bool`/`nil` declare no member body.
+
+primitive str {
+    fn len(self) -> i32;            // codepoints
+    fn code_at(self, i: i32) -> u32; // the codepoint at codepoint index i
+    fn slice(self, from: i32, to: i32) -> str;  // O(1) view [from, to)
+    fn starts_with(self, head: str) -> bool;
+    fn from_code(n: u32) -> str;       // type-method: the 1-codepoint str
+    fn join(parts: [str]) -> str;      // type-method: join in one pass
+}
+
+primitive bytes {
+    fn len(self) -> i32;            // octets
+    fn slice(self, from: i32, to: i32) -> bytes;  // O(1) view [from, to)
+    fn zeroed(n: i32) -> bytes;         // type-method
+    fn from(a: [u8]) -> bytes;          // type-method
+    fn concat(a: bytes, b: bytes) -> bytes; // type-method
+}
+
+primitive opaque {
+    fn downcast<T>(o: Self) -> ?T;
+}
+
+primitive i8 {
+    fn wrapping_add(self, y: i8) -> i8;
+    fn wrapping_sub(self, y: i8) -> i8;
+    fn wrapping_mul(self, y: i8) -> i8;
+    fn wrapping_shl(self, n: i8) -> i8;
+    fn saturating_add(self, y: i8) -> i8;
+    fn saturating_sub(self, y: i8) -> i8;
+    fn saturating_mul(self, y: i8) -> i8;
+    fn checked_add(self, y: i8) -> (i8, bool);
+    fn checked_sub(self, y: i8) -> (i8, bool);
+    fn checked_mul(self, y: i8) -> (i8, bool);
+}
+
+primitive i16 {
+    fn wrapping_add(self, y: i16) -> i16;
+    fn wrapping_sub(self, y: i16) -> i16;
+    fn wrapping_mul(self, y: i16) -> i16;
+    fn wrapping_shl(self, n: i16) -> i16;
+    fn saturating_add(self, y: i16) -> i16;
+    fn saturating_sub(self, y: i16) -> i16;
+    fn saturating_mul(self, y: i16) -> i16;
+    fn checked_add(self, y: i16) -> (i16, bool);
+    fn checked_sub(self, y: i16) -> (i16, bool);
+    fn checked_mul(self, y: i16) -> (i16, bool);
+}
+
+primitive i32 {
+    fn wrapping_add(self, y: i32) -> i32;
+    fn wrapping_sub(self, y: i32) -> i32;
+    fn wrapping_mul(self, y: i32) -> i32;
+    fn wrapping_shl(self, n: i32) -> i32;
+    fn saturating_add(self, y: i32) -> i32;
+    fn saturating_sub(self, y: i32) -> i32;
+    fn saturating_mul(self, y: i32) -> i32;
+    fn checked_add(self, y: i32) -> (i32, bool);
+    fn checked_sub(self, y: i32) -> (i32, bool);
+    fn checked_mul(self, y: i32) -> (i32, bool);
+}
+
+primitive i64 {
+    fn wrapping_add(self, y: i64) -> i64;
+    fn wrapping_sub(self, y: i64) -> i64;
+    fn wrapping_mul(self, y: i64) -> i64;
+    fn wrapping_shl(self, n: i64) -> i64;
+    fn saturating_add(self, y: i64) -> i64;
+    fn saturating_sub(self, y: i64) -> i64;
+    fn saturating_mul(self, y: i64) -> i64;
+    fn checked_add(self, y: i64) -> (i64, bool);
+    fn checked_sub(self, y: i64) -> (i64, bool);
+    fn checked_mul(self, y: i64) -> (i64, bool);
+}
+
+primitive u8 {
+    fn wrapping_add(self, y: u8) -> u8;
+    fn wrapping_sub(self, y: u8) -> u8;
+    fn wrapping_mul(self, y: u8) -> u8;
+    fn wrapping_shl(self, n: u8) -> u8;
+    fn saturating_add(self, y: u8) -> u8;
+    fn saturating_sub(self, y: u8) -> u8;
+    fn saturating_mul(self, y: u8) -> u8;
+    fn checked_add(self, y: u8) -> (u8, bool);
+    fn checked_sub(self, y: u8) -> (u8, bool);
+    fn checked_mul(self, y: u8) -> (u8, bool);
+}
+
+primitive u16 {
+    fn wrapping_add(self, y: u16) -> u16;
+    fn wrapping_sub(self, y: u16) -> u16;
+    fn wrapping_mul(self, y: u16) -> u16;
+    fn wrapping_shl(self, n: u16) -> u16;
+    fn saturating_add(self, y: u16) -> u16;
+    fn saturating_sub(self, y: u16) -> u16;
+    fn saturating_mul(self, y: u16) -> u16;
+    fn checked_add(self, y: u16) -> (u16, bool);
+    fn checked_sub(self, y: u16) -> (u16, bool);
+    fn checked_mul(self, y: u16) -> (u16, bool);
+}
+
+primitive u32 {
+    fn wrapping_add(self, y: u32) -> u32;
+    fn wrapping_sub(self, y: u32) -> u32;
+    fn wrapping_mul(self, y: u32) -> u32;
+    fn wrapping_shl(self, n: u32) -> u32;
+    fn saturating_add(self, y: u32) -> u32;
+    fn saturating_sub(self, y: u32) -> u32;
+    fn saturating_mul(self, y: u32) -> u32;
+    fn checked_add(self, y: u32) -> (u32, bool);
+    fn checked_sub(self, y: u32) -> (u32, bool);
+    fn checked_mul(self, y: u32) -> (u32, bool);
+}
+
+primitive u64 {
+    fn wrapping_add(self, y: u64) -> u64;
+    fn wrapping_sub(self, y: u64) -> u64;
+    fn wrapping_mul(self, y: u64) -> u64;
+    fn wrapping_shl(self, n: u64) -> u64;
+    fn saturating_add(self, y: u64) -> u64;
+    fn saturating_sub(self, y: u64) -> u64;
+    fn saturating_mul(self, y: u64) -> u64;
+    fn checked_add(self, y: u64) -> (u64, bool);
+    fn checked_sub(self, y: u64) -> (u64, bool);
+    fn checked_mul(self, y: u64) -> (u64, bool);
+}
