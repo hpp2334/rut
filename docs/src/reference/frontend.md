@@ -92,7 +92,7 @@ overflow the host stack.
 One loop over the token slice drives two mechanisms:
 
 - A **frame stack** handles structure — one frame kind per grammar rule
-  (`Module`, `Block`, `Pattern`, `When`, `Impl`, `Lambda`, …).
+  (`Module`, `Block`, `Pattern`, `When`, `Lambda`, …).
   A rule that needs a child pushes a frame; a completed frame pops and hands
   its `NodeId` to the parent.
 - An embedded **Pratt engine** handles expressions — an operator stack plus
@@ -174,7 +174,7 @@ The mode is chosen by file extension: `Mode::Impl` for `.rut`,
 the surface declarations — `host fn`, `host struct`, and the builtin
 rows (`prelude builtin` / `pub builtin`, see
 [Host fns and declaration files](host-fns.md)) — and **forbids
-bodies**: any method body, block included, is rejected with
+bodies**: any method body is rejected with
 *implementation in a declaration file*. Implementation mode rejects
 `host`/`builtin` with the mirror
 message. The full surface and how bodies bind at load time live in

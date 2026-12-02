@@ -188,7 +188,7 @@ ordinary class: exactly one field, `inner`, of the wrapped type. The
 positional spelling additionally provides the constructor — the call
 form `Name(value)`. An optional body follows the head and declares
 **methods only** — the wrapped position is the sole field, so a field
-in that body is a compile error:
+in that body diagnoses:
 
 ```rut
 class JsonI64(i64) {
@@ -226,7 +226,7 @@ dump(JsonI64(64));               // manufacture at the boundary
   `class Pair<A, B>(i32);` accepts `Pair<i32, str>(7)`, never
   `Pair<i32>(7)`.
 - **The third-party adapter** (the orphan case, dissolved):
-  `class TheirJson(TheirType);` plus an inherent `encode` hands THEIR
+  `class TheirJson(TheirType);` plus a body `encode` hands THEIR
   type the capability — consumers manufacture `TheirJson(x)` from their
   own modules; the newtype flag rides the class's surface row like the
   class itself does.

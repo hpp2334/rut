@@ -56,7 +56,7 @@ Satisfaction is **structural**: a type satisfies `I` exactly when its
 **public inherent members** cover `I`'s member set. Any `pub` form
 counts — a class method, a struct's body method, a newtype wrapper's
 member. Checking, never searching: there is no registry, no
-registration, no interface body anywhere in the language.
+registration, and no interface-side body to write on the type.
 
 - **The check runs at the boundary** — exactly the positions where a
   value of some type `T` is used *as* the interface:

@@ -132,7 +132,7 @@ ridge geo
   the widening into a bound-member-typed slot. A **union bound**
   carries the whole-bound method contract: a method call on a
   union-bounded value is checked against the WHOLE bound — every member
-  must provide the method through its own impls — even when the
+  must provide the method through its own body — even when the
   offending member is never instantiated. Dispatch is untouched: each
   instantiation still binds the concrete member's own body.
 - **Provenance** — a value is known to carry a union-bounded type when

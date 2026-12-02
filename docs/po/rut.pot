@@ -768,8 +768,8 @@ msgid ""
 "```text\n"
 "install: ink — downloading "
 "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/ink.zip\n"
-"install: ink — downloaded (2883 bytes)\n"
-"install: 1 url deps resolved — 1 downloaded, 0 cache hits (2883 bytes "
+"install: ink — downloaded (2931 bytes)\n"
+"install: 1 url deps resolved — 1 downloaded, 0 cache hits (2931 bytes "
 "total)\n"
 "rut.lock written: 1 rows (1 added, 0 changed, 0 dropped)\n"
 "hello, rut!\n"
@@ -1716,7 +1716,7 @@ msgstr ""
 
 #: src/tutorial/values-and-variables.md:318 src/tutorial/control-flow.md:400
 #: src/tutorial/functions.md:242 src/tutorial/types.md:286
-#: src/tutorial/interfaces.md:401 src/tutorial/errors.md:243
+#: src/tutorial/interfaces.md:402 src/tutorial/errors.md:243
 #: src/tutorial/modules.md:304 src/tutorial/async.md:206
 #: src/tutorial/stdlib.md:437
 msgid "Put it together"
@@ -2555,9 +2555,9 @@ msgstr ""
 
 #: src/tutorial/functions.md:214
 msgid ""
-"rut's records can carry methods in their own bodies (see [structs, enums, "
-"and classes](types.md)), but the everyday shape is still small data plus "
-"free functions over it:"
+"rut's structs and classes can carry methods in their own bodies (see "
+"[structs, enums, and classes](types.md)), but the everyday shape is still "
+"small data plus free functions over it:"
 msgstr ""
 
 #: src/tutorial/functions.md:218
@@ -3170,12 +3170,13 @@ msgstr ""
 #: src/tutorial/interfaces.md:89
 msgid ""
 "A type's own methods — class methods like `new`, instance methods, helpers — "
-"live in the type's body, after its fields. A generic type's binders sit on "
-"the type head, so `class Vec<T> { .. }` gives every body method its `T`; "
-"`requires` bounds ride the head too."
+"live in the type's body: after the fields of a braced type, or in the "
+"optional body after the wrapped position of a newtype. A generic type's "
+"binders sit on the type head, so `class Vec<T> { .. }` gives every body "
+"method its `T`; `requires` bounds ride the head too."
 msgstr ""
 
-#: src/tutorial/interfaces.md:94
+#: src/tutorial/interfaces.md:95
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -3198,29 +3199,29 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/interfaces.md:118
+#: src/tutorial/interfaces.md:119
 msgid ""
 "Every member the satisfaction law reads comes from here — the public members "
 "of the type's body, and nothing else."
 msgstr ""
 
-#: src/tutorial/interfaces.md:121
+#: src/tutorial/interfaces.md:122
 msgid "Using interface values"
 msgstr ""
 
-#: src/tutorial/interfaces.md:123
+#: src/tutorial/interfaces.md:124
 msgid ""
 "An interface name in type position is the bare name. Four forms, one law "
 "each — checking at the boundary, never a search:"
 msgstr ""
 
-#: src/tutorial/interfaces.md:126
+#: src/tutorial/interfaces.md:127
 msgid ""
 "**Interface-typed parameters accept any satisfying type** — write the "
 "function once, call it with each concrete type:"
 msgstr ""
 
-#: src/tutorial/interfaces.md:129
+#: src/tutorial/interfaces.md:130
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -3256,7 +3257,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/interfaces.md:166
+#: src/tutorial/interfaces.md:167
 msgid ""
 "The check fires where the concrete value crosses into the interface — each "
 "call above verifies the argument's member set once. A type without the "
@@ -3264,13 +3265,13 @@ msgid ""
 "interface, and the missing member:"
 msgstr ""
 
-#: src/tutorial/interfaces.md:186
+#: src/tutorial/interfaces.md:187
 msgid ""
 "**Typed lets are satisfaction assertions** — the annotation is the question, "
 "the initializer's member set is the answer:"
 msgstr ""
 
-#: src/tutorial/interfaces.md:189
+#: src/tutorial/interfaces.md:190
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -3293,7 +3294,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/interfaces.md:213
+#: src/tutorial/interfaces.md:214
 msgid ""
 "**Heterogeneous containers** hold mixed satisfiers behind the interface "
 "name. Inside a single-typed context calls bind directly; iterating a "
@@ -3301,7 +3302,7 @@ msgid ""
 "mis-guessing costs one hop, never wrong behavior:"
 msgstr ""
 
-#: src/tutorial/interfaces.md:218
+#: src/tutorial/interfaces.md:219
 msgid ""
 "```rut\n"
 "use pouch::{ Vec };\n"
@@ -3336,11 +3337,11 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/interfaces.md:254
+#: src/tutorial/interfaces.md:255
 msgid "Primitives ride in wrappers"
 msgstr ""
 
-#: src/tutorial/interfaces.md:256
+#: src/tutorial/interfaces.md:257
 msgid ""
 "Primitives, arrays, tuples, and `?T` have no inherent members, so they can "
 "never satisfy — and no layer will invent a satisfaction for you. The route "
@@ -3348,7 +3349,7 @@ msgid ""
 "the members, spelled at every call site:"
 msgstr ""
 
-#: src/tutorial/interfaces.md:261
+#: src/tutorial/interfaces.md:262
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -3373,7 +3374,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/interfaces.md:287
+#: src/tutorial/interfaces.md:288
 msgid ""
 "`print_it(NumI64(64))` — ✓ spelled, sound, per-call. `print_it(64)` — ✗ "
 "forever: no auto-insertion exists. Wrappers compose — a generic wrapper "
@@ -3383,26 +3384,26 @@ msgid ""
 "library](stdlib.md))."
 msgstr ""
 
-#: src/tutorial/interfaces.md:295
+#: src/tutorial/interfaces.md:296
 msgid "Type tests: `is`"
 msgstr ""
 
-#: src/tutorial/interfaces.md:297
+#: src/tutorial/interfaces.md:298
 msgid "`expr is Type` answers with a `bool` and never traps:"
 msgstr ""
 
-#: src/tutorial/interfaces.md:299
+#: src/tutorial/interfaces.md:300
 msgid "**Concrete RHS** — `p is Circle`: an exact-type test."
 msgstr ""
 
-#: src/tutorial/interfaces.md:300
+#: src/tutorial/interfaces.md:301
 msgid ""
 "**Interface RHS** — `p is Shape`: a capability probe — true when the value's "
 "concrete type was satisfaction-boxed somewhere (itable fills exist for "
 "`Shape`)."
 msgstr ""
 
-#: src/tutorial/interfaces.md:304
+#: src/tutorial/interfaces.md:305
 msgid ""
 "```rut\n"
 "use pouch::{ Vec };\n"
@@ -3434,7 +3435,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/interfaces.md:337
+#: src/tutorial/interfaces.md:338
 msgid ""
 "`is` answers the question; it changes nothing — there is no narrowing and no "
 "downcast through an interface. An interface-typed value is used through its "
@@ -3444,11 +3445,11 @@ msgid ""
 "opaque](../reference/opaque.md)."
 msgstr ""
 
-#: src/tutorial/interfaces.md:344
+#: src/tutorial/interfaces.md:345
 msgid "Bounds connect interfaces to generics"
 msgstr ""
 
-#: src/tutorial/interfaces.md:346
+#: src/tutorial/interfaces.md:347
 msgid ""
 "`fn name<T requires Labeled>(x: T)` admits exactly the instantiations whose "
 "concrete type satisfies `Labeled` — the same member-set check, run where `T` "
@@ -3456,11 +3457,11 @@ msgid ""
 "is what makes interface use legal inside the body: `let w: Labeled = x;`."
 msgstr ""
 
-#: src/tutorial/interfaces.md:352
+#: src/tutorial/interfaces.md:353
 msgid "Making your type iterable"
 msgstr ""
 
-#: src/tutorial/interfaces.md:354
+#: src/tutorial/interfaces.md:355
 msgid ""
 "A type becomes a `for..of` target by marking a body method `[iterable]` — "
 "the bracket marker designates the method (the NAME is free; the element type "
@@ -3468,7 +3469,7 @@ msgid ""
 "marker word IS the designation; the builtin sequences never mark one:"
 msgstr ""
 
-#: src/tutorial/interfaces.md:360
+#: src/tutorial/interfaces.md:361
 msgid ""
 "```rut\n"
 "use pouch::{ Vec };\n"
@@ -3497,7 +3498,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/interfaces.md:389
+#: src/tutorial/interfaces.md:390
 msgid ""
 "`for (let v of it)` desugars to `it.iterate(emit)` with a synthetic closure, "
 "and the capture law covers it like every closure: scalars copy (a rebind "
@@ -3508,13 +3509,13 @@ msgid ""
 "through a shared `vec.push(v)` works, and so does plain reassignment."
 msgstr ""
 
-#: src/tutorial/interfaces.md:398
+#: src/tutorial/interfaces.md:399
 msgid ""
 "The builtin sequences (`[T]`, `Vec<T>`, `str`, `bytes`) iterate without the "
 "marker — their loops are fused, never a per-element call."
 msgstr ""
 
-#: src/tutorial/interfaces.md:403
+#: src/tutorial/interfaces.md:404
 msgid ""
 "```rut\n"
 "use pouch::{ Vec };\n"
@@ -3563,7 +3564,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/interfaces.md:455
+#: src/tutorial/interfaces.md:456
 msgid "Next: [errors and optionality](errors.md)."
 msgstr ""
 
@@ -5471,7 +5472,7 @@ msgid ""
 msgstr ""
 
 #: src/core-concepts/design-goals.md:132 src/core-concepts/reified-types.md:139
-#: src/core-concepts/interfaces-and-dispatch.md:279
+#: src/core-concepts/interfaces-and-dispatch.md:280
 #: src/core-concepts/memory.md:205
 msgid "What this buys you"
 msgstr ""
@@ -6086,40 +6087,41 @@ msgid ""
 "An interface in rut is an **observed capability**: a list of method "
 "signatures that a type satisfies by _having the members_. Satisfaction is "
 "structural — checked once, at the boundary where a concrete value is used as "
-"the interface. There is no admission step: no registration, no interface "
-"body, nothing a type can join by saying so."
+"the interface. There is no admission step: no registration, no "
+"interface-side body to write on the type, nothing a type can join by saying "
+"so."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:9
+#: src/core-concepts/interfaces-and-dispatch.md:10
 msgid "The philosophy"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:11
+#: src/core-concepts/interfaces-and-dispatch.md:12
 msgid ""
 "Every polymorphism mechanism in rut answers to one table of equations; they "
 "are worth internalizing before any syntax:"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:14
+#: src/core-concepts/interfaces-and-dispatch.md:15
 msgid ""
 "**inherent = contract** — a type's own body is its contract: the members it "
 "actually declares, visible to whoever can name the type."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:16
+#: src/core-concepts/interfaces-and-dispatch.md:17
 msgid ""
 "**interface = observed capability** — an interface never changes a type; it "
 "is a member set some code observes the type through."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:18
+#: src/core-concepts/interfaces-and-dispatch.md:19
 msgid ""
 "**newtype = manufacture** — a wrapper class manufactures a member set for a "
 "type that cannot carry one (a primitive, a composite); the call site spells "
 "the manufacture, every time."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:21
+#: src/core-concepts/interfaces-and-dispatch.md:22
 msgid ""
 "**marker = designation** — the bracket markers (`[disposal]`, `[iterable]`, "
 "`[constructor]`) are designated surfaces, not polymorphism (`[disposal]` and "
@@ -6127,54 +6129,54 @@ msgid ""
 "call form)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:25
+#: src/core-concepts/interfaces-and-dispatch.md:26
 msgid ""
 "**closed class = engine value** — `Future<T>` and `RunContext` are "
 "engine-minted; no user spelling can become one."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:28
+#: src/core-concepts/interfaces-and-dispatch.md:29
 msgid "And the corollaries that keep the model honest:"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:30
+#: src/core-concepts/interfaces-and-dispatch.md:31
 msgid ""
 "**Scope changes spelling, never meaning.** What a module imports changes "
 "which names resolve, never what a type can do."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:32
+#: src/core-concepts/interfaces-and-dispatch.md:33
 msgid ""
 "**One job per mechanism.** The member-set check admits; the itable "
 "dispatches; the marker designates. No mechanism does two jobs."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:34
+#: src/core-concepts/interfaces-and-dispatch.md:35
 msgid ""
 "**No mechanism may make a type's capability depend on imports.** A type's "
 "members are where the type is declared; no `use` anywhere can add or remove "
 "them."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:37
+#: src/core-concepts/interfaces-and-dispatch.md:38
 msgid ""
 "**Wrappers are explicit manufacture at the call site.** A primitive crosses "
 "into polymorphism inside a spelled wrapper construction — never "
 "auto-inserted."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:40
+#: src/core-concepts/interfaces-and-dispatch.md:41
 msgid ""
 "**Satisfaction is boundary checking, never resolution search.** The compiler "
 "checks the member set at param-passing, typed lets/assigns, returns, and "
 "boxing sites; it never scans the program for \"who might implement this\"."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:45
+#: src/core-concepts/interfaces-and-dispatch.md:46
 msgid "The shape of an interface"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:47
+#: src/core-concepts/interfaces-and-dispatch.md:48
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -6198,7 +6200,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:72
+#: src/core-concepts/interfaces-and-dispatch.md:73
 msgid ""
 "**Signatures only, no bodies.** An interface declares members — no fields, "
 "no properties, and no default implementations, ever. One member kind means "
@@ -6206,43 +6208,43 @@ msgid ""
 "with a resolution law of its own."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:76
+#: src/core-concepts/interfaces-and-dispatch.md:77
 msgid ""
 "**`Self` and generics are legal** in signatures; interface generic "
 "parameters take no bounds. Each type-argument list gives the interface its "
 "own member set."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:79
+#: src/core-concepts/interfaces-and-dispatch.md:80
 msgid ""
 "**No `pub` on members, no `requires` on the interface, no embedding.** A "
 "flat member set; compose by declaring the members."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:81
+#: src/core-concepts/interfaces-and-dispatch.md:82
 msgid ""
 "**One member home.** A `struct` or `class` declares its members in its own "
 "body — fields first, then methods. There is no `impl` form; `impl` is an "
 "ordinary identifier, not a grammar word."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:85
+#: src/core-concepts/interfaces-and-dispatch.md:86
 msgid ""
 "An enum is variants only; its helpers are free functions. A newtype class's "
 "optional body declares methods only (the wrapped position is its sole field)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:89
+#: src/core-concepts/interfaces-and-dispatch.md:90
 msgid "Interface-typed values"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:91
+#: src/core-concepts/interfaces-and-dispatch.md:92
 msgid ""
 "An interface name in type position is the bare name — there is no "
 "object-type keyword:"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:94
+#: src/core-concepts/interfaces-and-dispatch.md:95
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -6285,7 +6287,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:137
+#: src/core-concepts/interfaces-and-dispatch.md:138
 msgid ""
 "An interface-typed value is a reference to a real cell that still carries "
 "its exact class. Passing a concrete value at an interface-typed position is "
@@ -6296,44 +6298,44 @@ msgid ""
 "interface that spells both member sets."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:146
+#: src/core-concepts/interfaces-and-dispatch.md:147
 msgid "Dispatch: the two-rule law"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:148
+#: src/core-concepts/interfaces-and-dispatch.md:149
 msgid ""
 "Every method call compiles under one of exactly two rules, fixed at compile "
 "time as a property of the _call site_:"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:151
+#: src/core-concepts/interfaces-and-dispatch.md:152
 msgid ""
 "**Static** — the call site names exactly one concrete type. The call binds "
 "directly to that type's member, no table involved:"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:153
+#: src/core-concepts/interfaces-and-dispatch.md:154
 msgid "a concrete receiver (`c.area()` on `c: Circle`);"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:154
+#: src/core-concepts/interfaces-and-dispatch.md:155
 msgid ""
 "an interface-typed local whose single concrete origin the compiler tracked "
 "(`let s: Area = Point { .. }; s.area()`);"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:156
+#: src/core-concepts/interfaces-and-dispatch.md:157
 msgid ""
 "an interface-typed _parameter_ — the function specializes per concrete "
 "argument at monomorphization, so an interface parameter is effectively an "
 "implicit generic bound;"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:159
+#: src/core-concepts/interfaces-and-dispatch.md:160
 msgid "inside monomorphized generics."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:160
+#: src/core-concepts/interfaces-and-dispatch.md:161
 #: src/reference/interfaces.md:248
 msgid ""
 "**Itable** — the receiver is interface-typed with multiple possible concrete "
@@ -6341,22 +6343,22 @@ msgid ""
 "interface) method table:"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:163
+#: src/core-concepts/interfaces-and-dispatch.md:164
 msgid "elements of a heterogeneous container (`Vec<Area>`);"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:164
+#: src/core-concepts/interfaces-and-dispatch.md:165
 msgid ""
 "interface-typed field and element loads (the cell may hold any satisfier);"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:166
+#: src/core-concepts/interfaces-and-dispatch.md:167
 msgid ""
 "branch-merged bindings (`if` arms carrying different concretes into one "
 "interface-typed variable)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:169
+#: src/core-concepts/interfaces-and-dispatch.md:170
 msgid ""
 "The itable rows are synthesized at the boxing sites — the same boundary "
 "checks that proved satisfaction fill the rows. The origin analysis is "
@@ -6366,30 +6368,30 @@ msgid ""
 "answers itable calls answers `is` probes: one runtime truth per value."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:177
+#: src/core-concepts/interfaces-and-dispatch.md:178
 msgid "Type tests"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:179
+#: src/core-concepts/interfaces-and-dispatch.md:180
 msgid ""
 "`expr is Type` yields a `bool` and is total — it never traps. Two probes, "
 "one keyword:"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:182
+#: src/core-concepts/interfaces-and-dispatch.md:183
 msgid ""
 "**Concrete RHS**: is the value's exact type `T`? (No inheritance — a single "
 "id compare.)"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:184
+#: src/core-concepts/interfaces-and-dispatch.md:185
 msgid ""
 "**Interface RHS**: does the value's concrete type have itable fills for the "
 "interface — i.e. was it satisfaction-boxed somewhere? A capability probe, "
 "usable on any value (`k is Encodable`)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:188
+#: src/core-concepts/interfaces-and-dispatch.md:189
 msgid ""
 "`is` has no flow-sensitive effects: a true probe does not narrow `x`. When "
 "the static type already answers — on an exact receiver the member set "
@@ -6400,11 +6402,11 @@ msgid ""
 "box (see the reference on [`opaque`](../reference/opaque.md))."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:197
+#: src/core-concepts/interfaces-and-dispatch.md:198
 msgid "Visibility: the use-both gate"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:199
+#: src/core-concepts/interfaces-and-dispatch.md:200
 msgid ""
 "Calling an interface's member requires **both** names in scope: the type (by "
 "declaration or `use`) _and_ the interface (`use`). Inherent members need "
@@ -6415,18 +6417,18 @@ msgid ""
 "changes spelling, never meaning)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:208
+#: src/core-concepts/interfaces-and-dispatch.md:209
 msgid "The iteration protocol"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:210
+#: src/core-concepts/interfaces-and-dispatch.md:211
 msgid ""
 "A type is iterable when its body marks a member `[iterable]` (the bracket "
 "marker — the contract's shape is `fn <free>(self, emit: fn(E) -> bool)`, the "
 "element falling out of the marked member's own signature):"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:215
+#: src/core-concepts/interfaces-and-dispatch.md:216
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -6451,7 +6453,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:244
+#: src/core-concepts/interfaces-and-dispatch.md:245
 msgid ""
 "`for (let v of it) { body }` desugars to `it.<member>(emit)` with a "
 "synthetic closure: the body runs, then `emit` returns `true`; `break` "
@@ -6463,11 +6465,11 @@ msgid ""
 "fused index loops instead; they never pay a per-element call."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:254
+#: src/core-concepts/interfaces-and-dispatch.md:255
 msgid "Engine contracts are not interfaces"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:256
+#: src/core-concepts/interfaces-and-dispatch.md:257
 msgid ""
 "The engine's own contracts stand alone — no polymorphism machinery, no "
 "member-set checks: the bracket markers `[disposal]`, `[iterable]`, and "
@@ -6484,11 +6486,11 @@ msgid ""
 "heap](../reference/rc-heap.md)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:272
+#: src/core-concepts/interfaces-and-dispatch.md:273
 msgid "Equality is not an interface"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:274
+#: src/core-concepts/interfaces-and-dispatch.md:275
 msgid ""
 "`==` is builtin and cannot be opted into or out of: primitives compare by "
 "value, `str`/`bytes` by content, everything else by cell identity. "
@@ -6496,20 +6498,20 @@ msgid ""
 "rules. See [everything is a value](everything-is-a-value.md)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:281
+#: src/core-concepts/interfaces-and-dispatch.md:282
 msgid ""
 "**Structural satisfaction keeps the surface small**: one mechanism (the "
 "member set), one checking moment (the boundary), no registry to reason about "
 "— a type's capability is readable off its own body."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:284
+#: src/core-concepts/interfaces-and-dispatch.md:285
 msgid ""
 "**The two-rule law** makes dispatch predictable: you can tell, per call "
 "site, whether you are paying a hop."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:286
+#: src/core-concepts/interfaces-and-dispatch.md:287
 msgid ""
 "**The boundary check** keeps costs local: satisfaction is proved where the "
 "value crosses, the itable row is filled right there, and nothing anywhere "
@@ -13451,10 +13453,10 @@ msgstr ""
 #: src/reference/structs.md:158
 msgid ""
 "A struct body declares its **fields first, then its methods**; a field after "
-"a method is a compile error. A method is an ordinary body member — "
-"`[marker]? [pub]? [async]? fn ..` — and the body is its one home. There is "
-"no `impl` block: `impl` is an ordinary identifier, not a grammar word (see "
-"[Interfaces and dispatch](interfaces.md)):"
+"a method diagnoses. A method is an ordinary body member — `[marker]? [pub]? "
+"[async]? fn ..` — and the body is its one home. There is no `impl` block: "
+"`impl` is an ordinary identifier, not a grammar word (see [Interfaces and "
+"dispatch](interfaces.md)):"
 msgstr ""
 
 #: src/reference/structs.md:164
@@ -13886,8 +13888,8 @@ msgid ""
 "class: exactly one field, `inner`, of the wrapped type. The positional "
 "spelling additionally provides the constructor — the call form "
 "`Name(value)`. An optional body follows the head and declares **methods "
-"only** — the wrapped position is the sole field, so a field in that body is "
-"a compile error:"
+"only** — the wrapped position is the sole field, so a field in that body "
+"diagnoses:"
 msgstr ""
 
 #: src/reference/classes.md:193
@@ -13944,9 +13946,9 @@ msgstr ""
 #: src/reference/classes.md:228
 msgid ""
 "**The third-party adapter** (the orphan case, dissolved): `class "
-"TheirJson(TheirType);` plus an inherent `encode` hands THEIR type the "
-"capability — consumers manufacture `TheirJson(x)` from their own modules; "
-"the newtype flag rides the class's surface row like the class itself does."
+"TheirJson(TheirType);` plus a body `encode` hands THEIR type the capability "
+"— consumers manufacture `TheirJson(x)` from their own modules; the newtype "
+"flag rides the class's surface row like the class itself does."
 msgstr ""
 
 #: src/reference/classes.md:233
@@ -14424,8 +14426,8 @@ msgid ""
 "Satisfaction is **structural**: a type satisfies `I` exactly when its "
 "**public inherent members** cover `I`'s member set. Any `pub` form counts — "
 "a class method, a struct's body method, a newtype wrapper's member. "
-"Checking, never searching: there is no registry, no registration, no "
-"interface body anywhere in the language."
+"Checking, never searching: there is no registry, no registration, and no "
+"interface-side body to write on the type."
 msgstr ""
 
 #: src/reference/interfaces.md:61
@@ -15676,7 +15678,7 @@ msgstr ""
 #: src/reference/reified-types.md:51
 msgid ""
 "Every struct and class value lives in a heap **cell**: header + (vtable, "
-"when the type has impls) + the payload."
+"when the type has methods) + the payload."
 msgstr ""
 
 #: src/reference/reified-types.md:54
@@ -16210,7 +16212,7 @@ msgid ""
 "bound grants NO method calls on bare `T`; what it proves is the widening "
 "into a bound-member-typed slot. A **union bound** carries the whole-bound "
 "method contract: a method call on a union-bounded value is checked against "
-"the WHOLE bound — every member must provide the method through its own impls "
+"the WHOLE bound — every member must provide the method through its own body "
 "— even when the offending member is never instantiated. Dispatch is "
 "untouched: each instantiation still binds the concrete member's own body."
 msgstr ""
@@ -23659,9 +23661,9 @@ msgstr ""
 #: src/reference/frontend.md:94
 msgid ""
 "A **frame stack** handles structure — one frame kind per grammar rule "
-"(`Module`, `Block`, `Pattern`, `When`, `Impl`, `Lambda`, …). A rule that "
-"needs a child pushes a frame; a completed frame pops and hands its `NodeId` "
-"to the parent."
+"(`Module`, `Block`, `Pattern`, `When`, `Lambda`, …). A rule that needs a "
+"child pushes a frame; a completed frame pops and hands its `NodeId` to the "
+"parent."
 msgstr ""
 
 #: src/reference/frontend.md:98
@@ -23959,10 +23961,10 @@ msgid ""
 "for `.d.rut`. Both share one grammar; declaration mode adds the surface "
 "declarations — `host fn`, `host struct`, and the builtin rows (`prelude "
 "builtin` / `pub builtin`, see [Host fns and declaration files](host-fns.md)) "
-"— and **forbids bodies**: any method body, block included, is rejected with "
-"_implementation in a declaration file_. Implementation mode rejects "
-"`host`/`builtin` with the mirror message. The full surface and how bodies "
-"bind at load time live in [Host fns and declaration files](host-fns.md)."
+"— and **forbids bodies**: any method body is rejected with _implementation "
+"in a declaration file_. Implementation mode rejects `host`/`builtin` with "
+"the mirror message. The full surface and how bodies bind at load time live "
+"in [Host fns and declaration files](host-fns.md)."
 msgstr ""
 
 #: src/reference/frontend.md:183
@@ -24332,8 +24334,8 @@ msgstr ""
 
 #: src/reference/compiler.md:51
 msgid ""
-"`Self` binds inside impls; `pub` visibility is checked per [Modules and "
-"visibility](modules-and-visibility.md)."
+"`Self` binds inside a type's body; `pub` visibility is checked per [Modules "
+"and visibility](modules-and-visibility.md)."
 msgstr ""
 
 #: src/reference/compiler.md:53
@@ -26696,9 +26698,9 @@ msgstr ""
 #: src/reference/diagnostics.md:72
 msgid ""
 "The result lives in a dedicated immutable trace cell: a snapshot, shared by "
-"handle, safe to store in error tuples. It takes no user impls and **never "
-"crosses the host boundary** — a trace is a rut-side diagnostic object ([The "
-"host boundary](../core-concepts/host-boundary.md))."
+"handle, safe to store in error tuples. It takes no user implementations and "
+"**never crosses the host boundary** — a trace is a rut-side diagnostic "
+"object ([The host boundary](../core-concepts/host-boundary.md))."
 msgstr ""
 
 #: src/reference/diagnostics.md:77
@@ -29196,8 +29198,8 @@ msgid ""
 "```text\n"
 "install: ink — downloading "
 "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/ink.zip\n"
-"install: ink — downloaded (2883 bytes)\n"
-"install: 1 url deps resolved — 1 downloaded, 0 cache hits (2883 bytes "
+"install: ink — downloaded (2931 bytes)\n"
+"install: 1 url deps resolved — 1 downloaded, 0 cache hits (2931 bytes "
 "total)\n"
 "rut.lock written: 1 rows (1 added, 0 changed, 0 dropped)\n"
 "```"
@@ -29205,7 +29207,7 @@ msgstr ""
 
 #: src/reference/cli.md:229
 msgid ""
-"(a warm cache swaps the miss pair for one `install: ink — cache hit (2883 "
+"(a warm cache swaps the miss pair for one `install: ink — cache hit (2931 "
 "bytes)` line — no fake re-download flash; a re-run over an identical lock "
 "prints `rut.lock unchanged (1 rows, no drift)` and writes nothing)."
 msgstr ""
@@ -29603,7 +29605,7 @@ msgid "the package's designated `entry fn` (a loose file is refused)"
 msgstr ""
 
 #: src/reference/cli.md:397
-msgid "formats impls"
+msgid "formats implementation files"
 msgstr ""
 
 #: src/reference/cli.md:397

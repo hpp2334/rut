@@ -70,7 +70,7 @@ and stores raw frames:
 - target-independent by construction — the same walk runs on wasm.
 
 The result lives in a dedicated immutable trace cell: a snapshot, shared
-by handle, safe to store in error tuples. It takes no user impls and
+by handle, safe to store in error tuples. It takes no user implementations and
 **never crosses the host boundary** — a trace is a rut-side diagnostic
 object ([The host boundary](../core-concepts/host-boundary.md)).
 

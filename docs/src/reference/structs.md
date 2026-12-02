@@ -156,7 +156,7 @@ also have no `static` members.
 ## Methods live in the type body
 
 A struct body declares its **fields first, then its methods**; a field
-after a method is a compile error. A method is an ordinary body member —
+after a method diagnoses. A method is an ordinary body member —
 `[marker]? [pub]? [async]? fn ..` — and the body is its one home. There
 is no `impl` block: `impl` is an ordinary identifier, not a grammar
 word (see [Interfaces and dispatch](interfaces.md)):

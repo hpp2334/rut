@@ -211,7 +211,7 @@ This is exactly how typed JSON entry points are spelled —
 
 ## Free functions are the default idiom
 
-rut's records can carry methods in their own bodies (see
+rut's structs and classes can carry methods in their own bodies (see
 [structs, enums, and classes](types.md)), but the everyday shape is
 still small data plus free functions over it:
 

@@ -49,7 +49,7 @@ entry fn main() {
 ## Value representation — slot arrays
 
 Every struct and class value lives in a heap **cell**:
-header + (vtable, when the type has impls) + the payload.
+header + (vtable, when the type has methods) + the payload.
 
 - The payload is a **slot array: one untagged 8-byte slot per field, in
   declaration order**. Primitive fields are widened into their slot

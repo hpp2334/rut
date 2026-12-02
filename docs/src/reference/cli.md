@@ -221,13 +221,13 @@ The streams: progress on **stderr**, summaries on **stdout** —
 
 ```text
 install: ink — downloading https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/ink.zip
-install: ink — downloaded (2883 bytes)
-install: 1 url deps resolved — 1 downloaded, 0 cache hits (2883 bytes total)
+install: ink — downloaded (2931 bytes)
+install: 1 url deps resolved — 1 downloaded, 0 cache hits (2931 bytes total)
 rut.lock written: 1 rows (1 added, 0 changed, 0 dropped)
 ```
 
 (a warm cache swaps the miss pair for one `install: ink — cache hit
-(2883 bytes)` line — no fake re-download flash; a re-run over an
+(2931 bytes)` line — no fake re-download flash; a re-run over an
 identical lock prints `rut.lock unchanged (1 rows, no drift)` and
 writes nothing).
 
@@ -394,7 +394,7 @@ The file extension selects the parser mode:
 
 | file | mode | `run` | `fmt` | `dump` |
 |---|---|---|---|---|
-| `*.rut` | implementation | the package's designated `entry fn` (a loose file is refused) | formats impls | AST + IR of the module |
+| `*.rut` | implementation | the package's designated `entry fn` (a loose file is refused) | formats implementation files | AST + IR of the module |
 | `*.d.rut` | declaration | refused (exit 2) | formats the surface | the surface's AST + IR |
 
 ## Exit codes

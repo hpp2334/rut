@@ -4,7 +4,8 @@ An interface in rut is an **observed capability**: a list of method
 signatures that a type satisfies by *having the members*. Satisfaction
 is structural — checked once, at the boundary where a concrete value
 is used as the interface. There is no admission step: no registration,
-no interface body, nothing a type can join by saying so.
+no interface-side body to write on the type, nothing a type can join by
+saying so.
 
 ## The philosophy
 

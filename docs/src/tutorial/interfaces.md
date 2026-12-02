@@ -87,9 +87,10 @@ Rules worth knowing:
 ## The body is the member home
 
 A type's own methods — class methods like `new`, instance methods,
-helpers — live in the type's body, after its fields. A generic type's
-binders sit on the type head, so `class Vec<T> { .. }` gives every body
-method its `T`; `requires` bounds ride the head too.
+helpers — live in the type's body: after the fields of a braced type,
+or in the optional body after the wrapped position of a newtype. A
+generic type's binders sit on the type head, so `class Vec<T> { .. }`
+gives every body method its `T`; `requires` bounds ride the head too.
 
 ```rut
 use ink::{ Logger };

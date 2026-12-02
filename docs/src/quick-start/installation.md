@@ -224,8 +224,8 @@ rut run hello
 
 ```text
 install: ink — downloading https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/ink.zip
-install: ink — downloaded (2883 bytes)
-install: 1 url deps resolved — 1 downloaded, 0 cache hits (2883 bytes total)
+install: ink — downloaded (2931 bytes)
+install: 1 url deps resolved — 1 downloaded, 0 cache hits (2931 bytes total)
 rut.lock written: 1 rows (1 added, 0 changed, 0 dropped)
 hello, rut!
 ```
