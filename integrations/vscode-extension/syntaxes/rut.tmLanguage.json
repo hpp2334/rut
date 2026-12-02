@@ -169,10 +169,10 @@
     },
     "keyword": {
       "name": "keyword.other.rut",
-      "match": "\\b(let|const|enum|class|struct|interface|impl|requires|use|pub|static|is|host|fn|as|super|self|entry)\\b"
+      "match": "\\b(let|const|enum|class|struct|interface|requires|use|pub|static|is|host|fn|as|super|self|entry)\\b"
     },
     "builtin-keyword": {
-      "match": "\\b(?:(builtin)(?=\\s+(?:fn|primitive|impl|class)\\b)|(prelude)(?=\\s+builtin\\b)|(?<=builtin\\s)(primitive)(?=\\s+[A-Za-z_]))",
+      "match": "\\b(?:(builtin)(?=\\s+(?:fn|primitive|class)\\b)|(prelude)(?=\\s+builtin\\b)|(?<=builtin\\s)(primitive)(?=\\s+[A-Za-z_]))",
       "captures": {
         "1": { "name": "keyword.other.rut" },
         "2": { "name": "keyword.other.rut" },
