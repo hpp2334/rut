@@ -563,34 +563,15 @@ pub enum CellData {
         func: u32,
         captures: Vec<Slot>,
     },
-    /// engine stack-trace snapshot —
-    /// the `StackTrace` builtin class's payload: the RAW captured frames,
-    /// innermost first, nothing else. No symbolication data lives in the
-    /// cell: `name`/`line`/`col`/`render` resolve lazily, per access,
-    /// against the loaded program (the interner + the position table).
-    /// One frame is one call site — `(func, pc)`:
-    /// 8 bytes, so `len(frames) * 8` is the whole heap charge.
-    Trace {
-        frames: Vec<TraceFrame>,
-    },
-    /// weak reference — the `Weak<T>` builtin class's
-    /// payload: the referent's raw slot word (tagged for store entries),
-    /// UNRETAINED — a weak never keeps its referent alive. `Cell` for
-    /// interior mutability: referent death nulls every box in its weak
-    /// list through shared `&` handles; null = dead. The full word (not
-    /// a plain pointer) so `retain`/`release` route tagged store-entry
-    /// referents correctly, and so the slot can ride straight into an
-    /// opt box on `upgrade`.
-    WeakBox {
-        referent: std::cell::Cell<Slot>,
-    },
 }
 
 /// One captured frame — the `RawFrame`, rut-only shape: the
 /// frame's function id and the CALL-SITE pc (the op that pushed the
-/// frame; for the innermost frame, the `CallNat` capture op itself).
+/// frame; for the innermost frame, the capture op itself).
 /// No name, no source position — capture is a raw walk of `vm.frames`
 /// and symbolication pays for the lookups only when someone reads them.
+/// A `TraceBox` (the `core_host` trace bindings' opaque payload) owns the
+/// vector; the class cell only holds the box.
 #[derive(Clone, Copy, Debug)]
 pub struct TraceFrame {
     pub func: u32,

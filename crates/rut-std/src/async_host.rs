@@ -23,11 +23,14 @@
 //! — a session that mounts neither simply has no launcher, and `await`
 //! stays cold-poll inline.
 //!
-//! Every `opaque` crossing rides the erasure box: the frames
-//! are sealed rut values (`RutOpaque` store entries), so the bodies
-//! recover the raw frame slot through [`Vm::opaque_rut_value`] — the
-//! `Opaque<T>` host-payload machinery does NOT apply (a rut-side box
-//! answers `downcast<T>`, never a Rust `T`).
+//! Every `opaque` crossing rides the erasure box. A launcher seals a
+//! core `Future<T>` CLASS value (`opaque(f)`), so the bodies recover the
+//! class cell and read its private `h` field — the box the engine minted
+//! over the raw frame. The mints go the other way: build the frame, wrap
+//! it in a core `Future<T>` instance (`Vm::mint_future`), seal the class
+//! under its own type. The yield rows keep the raw-pair ABI: their
+//! compiler-minted sealing wrapper boxes the raw frame and the
+//! `RunContext` class, so those bodies unbox the frame directly.
 
 use rut_vm::heap::cell_of;
 use rut_vm::interp::{HostPkg, Vm};
@@ -35,30 +38,31 @@ use rut_vm::{OpaqueRef, Slot, Trap, TrapKind};
 
 use rut_core::async_frame as af;
 
-/// The sleep mint's seal type: the rut-side `Future<nil>` CLASS
-/// spelling (v20's closed builtin class — `mk_future` interns the
-/// handle type as `Future<nil>`), so this exact name is what `sleep`'s
+/// The sleep mint's seal type: the rut-side `Future<nil>` CLASS spelling
+/// (`core`'s `future.rut`), so this exact name is what `sleep`'s
 /// `opaque.downcast<Future<nil>>` compares the box against (the TidOf
 /// law: a Rut entry answers its recorded `val_ty`).
 const FUTURE_NIL_OBJ: &str = "Future<nil>";
 
-/// The sleep frame type / checkpoint enum / seal type, found by their
-/// reserved names (the compiler mints the frame pair the first time
-/// `__sleep` is called, the object type when the `sleep` surface
-/// compiles).
+/// The frame/class/checkpoint type, found by its reserved name (the
+/// compiler mints the frame pair the first time `__sleep` is called, the
+/// class row when the `sleep`/`select` surface compiles). A core class's
+/// compiled name may carry its module path, so a qualified hit matches
+/// its surface tail.
 fn find_ty(vm: &Vm, name: &str) -> Result<u32, Trap> {
     vm.prog
         .types
         .types
         .iter()
-        .position(|t| vm.prog.interner.name(t.name) == name)
+        .position(|t| {
+            let n = vm.prog.interner.name(t.name);
+            n == name || n.rsplit("::").next() == Some(name)
+        })
         .map(|i| i as u32)
         .ok_or_else(|| {
             Trap::new(
                 TrapKind::Invalid,
-                format!(
-                    "async engine: `{name}` was not minted — the sleep surface was never compiled"
-                ),
+                format!("async engine: `{name}` was not minted — the surface was never compiled"),
             )
         })
 }
@@ -76,6 +80,26 @@ fn unsealed(vm: &Vm, b: &OpaqueRef, what: &str) -> Result<Slot, Trap> {
                 format!("async engine: `{what}` received a box that holds no rut value"),
             )
         })
+}
+
+/// The raw frame behind a core `Future<T>` class cell (the launcher's
+/// sealed `opaque(f)` recovers the class, field `h` the frame).
+fn future_frame(vm: &Vm, fut: Slot, what: &str) -> Result<Slot, Trap> {
+    vm.future_frame(fut)
+        .map_err(|t| Trap::new(t.kind, format!("async engine: `{what}`: {}", t.msg)))
+}
+
+/// A child slot's raw frame. Select frames store the child `Future<T>`
+/// class cells in their opaque child fields; the driving loop needs the
+/// behind-the-class frame.
+fn child_frame(vm: &Vm, child: Slot, what: &str) -> Result<Slot, Trap> {
+    if unsafe { child.r.is_null() } {
+        return Err(Trap::new(
+            TrapKind::Invalid,
+            format!("async engine: `{what}` child is nil"),
+        ));
+    }
+    future_frame(vm, child, what)
 }
 
 // ---- the structured-competition bodies (select2 / select_all / completer)
@@ -191,22 +215,24 @@ fn settle_select2(vm: &Vm, frame: Slot, idx: u32, winner: Slot) -> Result<(), Tr
 /// Arm one live child: the select frame becomes its awaiter (the ONE
 /// shared waker — the first completion wakes the race, the loser's edge
 /// is cleared by its own cancel path). A retired child is left alone.
-fn arm_child(vm: &Vm, select_frame: Slot, child: Slot) {
-    if retired(vm, child) {
+fn arm_child(vm: &Vm, select_frame: Slot, child_frame: Slot) {
+    if retired(vm, child_frame) {
         return;
     }
-    vm.set_record_field(child, af::AWAITER_FIELD as usize, select_frame);
+    vm.set_record_field(child_frame, af::AWAITER_FIELD as usize, select_frame);
 }
 
 /// The mint side common to select2: derive the composite name from the
 /// two children's answer lanes, find the per-composite frame the
-/// compiler minted, and seal the new race frame under the
-/// `Future<Either2<A, B>>` object spelling the wrapper downcasts.
+/// compiler minted, and wrap the new race frame in a core
+/// `Future<Either2<A, B>>` instance sealed for the wrapper's downcast.
 fn mint_select2(vm: &Vm, a: Slot, b: Slot) -> Result<OpaqueRef, Trap> {
-    // the children's type comes off the CELLS (the runtime truth — the
-    // box's recorded type is the wrapper's `Future<T>` object spelling)
-    let a_ans = vm.prog.type_name(answer_ty_of(vm, cell_of(a).ty)?);
-    let b_ans = vm.prog.type_name(answer_ty_of(vm, cell_of(b).ty)?);
+    // the children's type comes off the FRAMES (the class cell is the
+    // surface; the frame is the engine representation)
+    let a_frame = child_frame(vm, a, "__select2")?;
+    let b_frame = child_frame(vm, b, "__select2")?;
+    let a_ans = vm.prog.type_name(answer_ty_of(vm, cell_of(a_frame).ty)?);
+    let b_ans = vm.prog.type_name(answer_ty_of(vm, cell_of(b_frame).ty)?);
     let composite = format!("Either2<{a_ans}, {b_ans}>");
     let frame_ty = find_ty(vm, &format!("{}{}>", af::SELECT2_FRAME_PREFIX, composite))?;
     let fut_obj = find_ty(vm, &format!("Future<{composite}>"))?;
@@ -223,9 +249,12 @@ fn mint_select2(vm: &Vm, a: Slot, b: Slot) -> Result<OpaqueRef, Trap> {
     let frame = vm.alloc_zeroed_record(frame_ty, nfields)?;
     let s0 = vm.enum_member_slot(ckpt, 0)?;
     vm.set_record_field(frame, af::STATE_FIELD as usize, s0);
+    // the child fields are the opaque lane: store the child CLASS cells
+    // (ref-repr handles) — the yield unboxes them to frames through
+    // `child_frame`, the launcher drives the frames
     vm.set_record_field(frame, af::CHILD_A_FIELD as usize, a);
     vm.set_record_field(frame, af::CHILD_B_FIELD as usize, b);
-    vm.seal_opaque(frame, fut_obj)
+    vm.mint_future(frame, frame_ty, fut_obj)
 }
 
 /// Build the async engine's pkg. No sink, no state: everything
@@ -234,12 +263,13 @@ fn mint_select2(vm: &Vm, a: Slot, b: Slot) -> Result<OpaqueRef, Trap> {
 /// crossing.
 pub fn pkg() -> HostPkg {
     let mut pkg = HostPkg::new("async_host");
-    // launch_future's engine half: unbox the sealed frame (the box the
-    // rut launcher minted with `opaque(f)`); the queue takes its own
-    // reference
+    // launch_future's engine half: unbox the sealed `Future<T>` class
+    // (the box the rut launcher minted with `opaque(f)`), read its
+    // private `h` frame, and let the queue take its own reference
     rut_vm::pkg_fn!(pkg, "__launch", (OpaqueRef,) -> (),
     |vm: &mut Vm, f: OpaqueRef| {
-        let frame = unsealed(vm, &f, "__launch")?;
+        let fut = unsealed(vm, &f, "__launch")?;
+        let frame = future_frame(vm, fut, "__launch")?;
         vm.launch(frame);
         Ok(())
     });
@@ -248,13 +278,14 @@ pub fn pkg() -> HostPkg {
     // checkpoint runs the drop path)
     rut_vm::pkg_fn!(pkg, "__abort", (OpaqueRef,) -> bool,
     |vm: &mut Vm, f: OpaqueRef| {
-        let frame = unsealed(vm, &f, "__abort")?;
+        let fut = unsealed(vm, &f, "__abort")?;
+        let frame = future_frame(vm, fut, "__abort")?;
         Ok(vm.cancel(frame))
     });
     // sleep's engine-assisted mint: the sleep frame with `ms` in its
-    // local field, SEALED under the `Future<nil>` object spelling — the
-    // entry owns the mint reference, the owning handle hands the box's
-    // own reference to the return path (`seal_opaque`)
+    // local field, wrapped in a core `Future<nil>` instance and sealed —
+    // the entry owns the seal reference, the owning handle hands it to
+    // the return path
     rut_vm::pkg_fn!(pkg, "__sleep", (u32,) -> OpaqueRef,
     |vm: &mut Vm, ms: u32| {
         let ckpt = find_ty(vm, af::SLEEP_CKPT)?;
@@ -274,14 +305,14 @@ pub fn pkg() -> HostPkg {
         let s0 = vm.enum_member_slot(ckpt, 0)?;
         vm.set_record_field(frame, af::STATE_FIELD as usize, s0);
         vm.set_record_field(frame, af::LOCALS_BASE as usize, Slot::int(ms as i64));
-        vm.seal_opaque(frame, fut_obj)
+        vm.mint_future(frame, frame_ty, fut_obj)
     });
     // the sleep future's yield, engine-backed: the fresh arm arms the
     // timer and parks at s1; the resumed arm (or a fresh arm already
     // cancelled) retires — sleep's drop path has no locals to run. The
     // wire is sealed (the compiler's yield wrapper boxes the raw
-    // frame/cx pair the shared ABI passes); the cx is the engine-minted
-    // record and the body needs none of it.
+    // frame/cx pair the shared ABI passes); the frame is the box's
+    // payload and the cx is unused here.
     rut_vm::pkg_fn!(pkg, "__sleep_yield", (OpaqueRef, OpaqueRef) -> (),
     |vm: &mut Vm, f: OpaqueRef, _cx: OpaqueRef| {
         let ckpt = find_ty(vm, af::SLEEP_CKPT)?;
@@ -316,9 +347,10 @@ pub fn pkg() -> HostPkg {
     });
     // ---- the structured-competition rows ----
     //
-    // `__select2`: unbox both children, mint the race frame sealed under
-    // the composite `Future<Either2<A, B>>` class spelling. Nothing runs here —
-    // the yield's fresh arm arms the cohort and launches it.
+    // `__select2`: unbox both children's class cells, mint the race
+    // frame over their frames, and wrap it in a core
+    // `Future<Either2<A, B>>` instance. Nothing runs here — the yield's
+    // fresh arm arms the cohort and launches it.
     rut_vm::pkg_fn!(pkg, "__select2", (OpaqueRef, OpaqueRef) -> OpaqueRef,
     |vm: &mut Vm, a: OpaqueRef, b: OpaqueRef| {
         let a_slot = unsealed(vm, &a, "__select2")?;
@@ -354,20 +386,30 @@ pub fn pkg() -> HostPkg {
         let b = vm
             .record_field(frame, af::CHILD_B_FIELD as usize)
             .unwrap_or(Slot::null());
+        let a_frame = if unsafe { a.r.is_null() } {
+            Slot::null()
+        } else {
+            child_frame(vm, a, "__select2_yield")?
+        };
+        let b_frame = if unsafe { b.r.is_null() } {
+            Slot::null()
+        } else {
+            child_frame(vm, b, "__select2_yield")?
+        };
         if fresh && !cancelled {
-            let a_done = retired(vm, a);
-            let b_done = retired(vm, b);
+            let a_done = retired(vm, a_frame);
+            let b_done = retired(vm, b_frame);
             if a_done || b_done {
                 let (idx, winner, loser) =
-                    if a_done { (0u32, a, b) } else { (1u32, b, a) };
+                    if a_done { (0u32, a_frame, b_frame) } else { (1u32, b_frame, a_frame) };
                 settle_select2(vm, frame, idx, winner)?;
                 cancel_child(vm, loser);
                 return Ok(());
             }
-            arm_child(vm, frame, a);
-            arm_child(vm, frame, b);
-            vm.launch(a);
-            vm.launch(b);
+            arm_child(vm, frame, a_frame);
+            arm_child(vm, frame, b_frame);
+            vm.launch(a_frame);
+            vm.launch(b_frame);
             let s1 = vm.enum_member_slot(ckpt, 1)?;
             vm.set_record_field(frame, af::STATE_FIELD as usize, s1);
             return Ok(());
@@ -376,32 +418,33 @@ pub fn pkg() -> HostPkg {
             // the race itself was aborted: cascade through the
             // children, then retire — the awaiter's cancelled probe
             // takes the drop path at its own checkpoint
-            cancel_child(vm, a);
-            cancel_child(vm, b);
+            cancel_child(vm, a_frame);
+            cancel_child(vm, b_frame);
             retire(vm, frame);
             return Ok(());
         }
         // resumed: one child completed and woke us
-        let a_done = retired(vm, a);
-        let b_done = retired(vm, b);
+        let a_done = retired(vm, a_frame);
+        let b_done = retired(vm, b_frame);
         if a_done {
-            settle_select2(vm, frame, 0, a)?;
-            cancel_child(vm, b);
+            settle_select2(vm, frame, 0, a_frame)?;
+            cancel_child(vm, b_frame);
         } else if b_done {
-            settle_select2(vm, frame, 1, b)?;
-            cancel_child(vm, a);
+            settle_select2(vm, frame, 1, b_frame)?;
+            cancel_child(vm, a_frame);
         } else {
             // woken by neither child (defensive): re-arm the live
             // edges and stay parked
-            arm_child(vm, frame, a);
-            arm_child(vm, frame, b);
+            arm_child(vm, frame, a_frame);
+            arm_child(vm, frame, b_frame);
         }
         Ok(())
     });
     // `__select_all`: mint the cohort race over the sealed `[Future<T>]`
     // array. The element answer spelling comes off the first member's
-    // answer lane (the typed surface guarantees uniformity); an empty
-    // cohort is a contract breach — a race with no member has no winner.
+    // frame answer lane (the typed surface guarantees uniformity); an
+    // empty cohort is a contract breach — a race with no member has no
+    // winner.
     rut_vm::pkg_fn!(pkg, "__select_all", (OpaqueRef,) -> OpaqueRef,
     |vm: &mut Vm, cohort: OpaqueRef| {
         let (cohort_slot, _cohort_ty) = vm
@@ -416,7 +459,8 @@ pub fn pkg() -> HostPkg {
                 "async engine: `select_all` over an empty cohort — a race with no member has no winner",
             )
         })?;
-        let t_ans = vm.prog.type_name(answer_ty_of(vm, cell_of(first).ty)?);
+        let first_frame = child_frame(vm, first, "__select_all")?;
+        let t_ans = vm.prog.type_name(answer_ty_of(vm, cell_of(first_frame).ty)?);
         let frame_ty = find_ty(vm, &format!("{}{}>", af::SELECT_ALL_FRAME_PREFIX, t_ans))?;
         let fut_obj = find_ty(vm, &format!("Future<(u32, {t_ans})>"))?;
         let ckpt = find_ty(vm, af::SELECT_ALL_CKPT)?;
@@ -428,7 +472,7 @@ pub fn pkg() -> HostPkg {
         let s0 = vm.enum_member_slot(ckpt, 0)?;
         vm.set_record_field(frame, af::STATE_FIELD as usize, s0);
         vm.set_record_field(frame, af::CHILD_A_FIELD as usize, cohort_slot);
-        vm.seal_opaque(frame, fut_obj)
+        vm.mint_future(frame, frame_ty, fut_obj)
     });
     // `__select_all_yield`: the cohort race's `Future::yield`. Same
     // shape as select2's over N members: fresh arms + launches every
@@ -459,17 +503,23 @@ pub fn pkg() -> HostPkg {
         } else {
             cell_of(cohort).seq_items_copy().unwrap_or_default()
         };
+        // the members are core `Future<T>` class cells; every arm below
+        // drives the FRAME behind each class
+        let frames: Vec<Slot> = members
+            .iter()
+            .map(|&m| child_frame(vm, m, "__select_all_yield"))
+            .collect::<Result<_, _>>()?;
         if fresh && !cancelled {
-            if let Some(idx) = members.iter().position(|m| retired(vm, *m)) {
-                settle_select_all(vm, frame, idx as u32, members[idx])?;
-                for (i, m) in members.iter().enumerate() {
+            if let Some(idx) = frames.iter().position(|&m| retired(vm, m)) {
+                settle_select_all(vm, frame, idx as u32, frames[idx])?;
+                for (i, m) in frames.iter().enumerate() {
                     if i != idx {
                         cancel_child(vm, *m);
                     }
                 }
                 return Ok(());
             }
-            for m in &members {
+            for m in &frames {
                 arm_child(vm, frame, *m);
                 vm.launch(*m);
             }
@@ -478,30 +528,30 @@ pub fn pkg() -> HostPkg {
             return Ok(());
         }
         if cancelled {
-            for m in &members {
+            for m in &frames {
                 cancel_child(vm, *m);
             }
             retire(vm, frame);
             return Ok(());
         }
-        if let Some(idx) = members.iter().position(|m| retired(vm, *m)) {
-            settle_select_all(vm, frame, idx as u32, members[idx])?;
-            for (i, m) in members.iter().enumerate() {
+        if let Some(idx) = frames.iter().position(|&m| retired(vm, m)) {
+            settle_select_all(vm, frame, idx as u32, frames[idx])?;
+            for (i, m) in frames.iter().enumerate() {
                 if i != idx {
                     cancel_child(vm, *m);
                 }
             }
         } else {
-            for m in &members {
+            for m in &frames {
                 arm_child(vm, frame, *m);
             }
         }
         Ok(())
     });
     // `__completer`: the manual mint — a cold `#frame@completer<T>`
-    // sealed under the `Future<T>` object spelling. `ty` is the linked
-    // answer id (`type_id<T>()` rebases through link), the same text
-    // the compiler's mint derived from the wrapper's type argument.
+    // wrapped in a core `Future<T>` instance. `ty` is the linked answer
+    // id (`type_id<T>()` rebases through link), the same text the
+    // compiler's mint derived from the wrapper's type argument.
     rut_vm::pkg_fn!(pkg, "__completer", (u32,) -> OpaqueRef,
     |vm: &mut Vm, ty: u32| {
         let t_ans = vm.prog.type_name(ty).to_string();
@@ -515,7 +565,7 @@ pub fn pkg() -> HostPkg {
         let frame = vm.alloc_zeroed_record(frame_ty, nfields)?;
         let s0 = vm.enum_member_slot(ckpt, 0)?;
         vm.set_record_field(frame, af::STATE_FIELD as usize, s0);
-        vm.seal_opaque(frame, fut_obj)
+        vm.mint_future(frame, frame_ty, fut_obj)
     });
     // `__resolve`: the resolution right's engine half — store the
     // answer, retire, wake the awaiter. `__abort`-style stability:
@@ -524,7 +574,8 @@ pub fn pkg() -> HostPkg {
     // own retire path (the queued drive takes it).
     rut_vm::pkg_fn!(pkg, "__resolve", (OpaqueRef, OpaqueRef) -> bool,
     |vm: &mut Vm, f: OpaqueRef, v: OpaqueRef| {
-        let frame = unsealed(vm, &f, "__resolve")?;
+        let fut = unsealed(vm, &f, "__resolve")?;
+        let frame = future_frame(vm, fut, "__resolve")?;
         let (val, _val_ty) = vm
             .opaque_rut_value(Slot { r: v.ptr() })
             .ok_or_else(|| Trap::new(TrapKind::Invalid, "async engine: `__resolve` received a box that holds no rut value"))?;

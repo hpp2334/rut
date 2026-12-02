@@ -1,0 +1,42 @@
+// core_host/core.d.rut — the engine's stateful host rows.
+//
+// These are the ONLY engine values that cross the host boundary. Each
+// payload is an `opaque` erasure box minted by the engine and recognized
+// only by these bindings: `TraceBox` (a captured frame walk),
+// `WeakBox` (a weak side cell), `CtxBox` (the RunContext frame token),
+// `DisposeBox` (a disposal drain token). `core`'s source classes own the
+// boxes in a private `h` field; users cannot reach the box, the field,
+// or the constructors.
+//
+// `panic` and the codec family are core-source bodyless `pub fn`s (the
+// intrinsic lane), never rows here: `decode_utf8` answers a tuple and the
+// `host fn` lane does not admit tuples.
+
+// ---- the stack snapshot (TraceBox) ----
+// Capture walks the VM's frame chain and stores RAW frames only; every
+// reader symbolicates lazily against the loaded program. Out-of-range
+// indices trap (the index is a bug, not data).
+pub host fn capture_stacktrace() -> opaque;
+pub host fn trace_len(t: opaque) -> i32;
+pub host fn trace_name(t: opaque, i: i32) -> str;
+pub host fn trace_line(t: opaque, i: i32) -> i32;
+pub host fn trace_col(t: opaque, i: i32) -> i32;
+pub host fn trace_render(t: opaque) -> str;
+
+// ---- the weak side cell (WeakBox) ----
+// `weak_new` traps on a nil referent ("weak on nil") and on a non-reference
+// referent ("weak needs a reference type") — `Weak<i32>` compiles and dies
+// at runtime, the no-bound contract. An upgrade answers the live referent
+// sealed in a fresh `?opaque` box, or nil once the referent died.
+pub host fn weak_new(v: opaque) -> opaque;
+pub host fn weak_upgrade(w: opaque) -> ?opaque;
+
+// ---- the cx token (CtxBox) ----
+// Both rows read the frame the RunContext was minted over: `checkpoint`
+// answers the frame's resume state, `cancelled` its abort flag.
+pub host fn run_checkpoint(cx: opaque) -> u32;
+pub host fn run_cancelled(cx: opaque) -> bool;
+
+// ---- the disposal token (DisposeBox) ----
+// One token per `[disposal]` drain; the class carries no public members.
+pub host fn disposal_context() -> opaque;

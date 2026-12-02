@@ -237,6 +237,10 @@ const FOP_MOD: i32 = 4;
 
 const TY_ANY: TypeId = u32::MAX;
 
+/// The disposal class's surface spelling — core's `DisposalContext`
+/// (the engine mints it per `[disposal]` call).
+const DISPOSAL_CONTEXT_TYPE: &str = "DisposalContext";
+
 impl Vm {
     /// The construction door — `Vm::builder().program(..)/.compiled(..)..build()`.
     /// `Vm::new` is crate-internal; every embedder boots through the
@@ -373,10 +377,6 @@ impl Vm {
         // record is the `RunContext`-named Data type — both minted by
         // the compiler; programs without async scan to empty
         let mut future_yield_slots: Vec<u32> = Vec::new();
-        let mut cx_ty: Option<TypeId> = None;
-        let cx_name = prog
-            .interner
-            .lookup(rut_core::async_frame::RUN_CONTEXT_TYPE);
         for (tid, t) in prog.ifaces.iter().enumerate() {
             if prog.interner.name(t.name).starts_with("Future<") {
                 if let Some(slot) = prog
@@ -388,14 +388,50 @@ impl Vm {
                 }
             }
         }
-        if let Some(cid) = cx_name {
-            cx_ty = prog
-                .types
-                .types
-                .iter()
-                .enumerate()
-                .find(|(_, t)| t.name == cid && matches!(t.kind, TyKind::Data { .. }))
-                .map(|(i, _)| i as TypeId);
+        // `Future<T>` is ordinary core source now, not an iface row: the
+        // weave still fills a designated vtable slot on each FRAME type
+        // (`#frame@…`, `#hframe@…`, the engine mints). Collect every
+        // filled slot on a frame-named row — a frame's vtable carries
+        // exactly its `yield` fill.
+        for (tid, t) in prog.types.types.iter().enumerate() {
+            let name = prog.interner.name(t.name);
+            let frame = name.starts_with(rut_core::async_frame::FRAME_PREFIX)
+                || name.starts_with(rut_core::async_frame::HOST_FRAME_PREFIX);
+            if !frame {
+                continue;
+            }
+            if let Some(row) = prog.vtables.get(tid) {
+                for (slot, ent) in row.iter().enumerate() {
+                    if ent.is_some() && !future_yield_slots.contains(&(slot as u32)) {
+                        future_yield_slots.push(slot as u32);
+                    }
+                }
+            }
+        }
+        // the cx class is core source (`RunContext`); the compiled type
+        // name may carry its module path
+        let cx_ty: Option<TypeId> = prog
+            .types
+            .types
+            .iter()
+            .enumerate()
+            .find(|(_, t)| {
+                matches!(t.kind, TyKind::Data { .. }) && {
+                    let n = prog.interner.name(t.name);
+                    n == rut_core::async_frame::RUN_CONTEXT_TYPE
+                        || n.rsplit("::").next() == Some(rut_core::async_frame::RUN_CONTEXT_TYPE)
+                }
+            })
+            .map(|(i, _)| i as TypeId);
+        // the class layout is engine law: `RunContext` carries its `h`
+        // frame token in field 0 (a class user code cannot construct)
+        if let Some(ct) = cx_ty {
+            if !matches!(prog.types.kind(ct), TyKind::Data { fields } if !fields.is_empty()) {
+                return Err(Trap::new(
+                    TrapKind::Invalid,
+                    "the core `RunContext` class must carry its `h` opaque field",
+                ));
+            }
         }
         // the host future lane (phase 4): the minted `#hframe@` frame
         // types — reserved prefix, so the name IS the marker (no
@@ -604,7 +640,7 @@ impl Vm {
     fn drain_disposal(&mut self, r: Result<Value, Trap>) -> Result<Value, Trap> {
         let v = r?;
         while let Some((obj, fid)) = self.heap.take_pending_dispose() {
-            let done = match self.heap.alloc_disposal_context() {
+            let done = match self.mint_disposal_context() {
                 Ok(cx) => {
                     let d = self.run_dispose(fid, obj, cx);
                     self.heap.release(cx);
@@ -616,6 +652,52 @@ impl Vm {
             done?;
         }
         Ok(v)
+    }
+
+    /// The disposal drain's `DisposalContext`: core's source class, minted
+    /// with its private field `h` holding a fresh [`DisposeBox`] token
+    /// (the `core_host::disposal_context()` payload).
+    fn mint_disposal_context(&self) -> Result<Slot, Trap> {
+        let ty = self.find_class(DISPOSAL_CONTEXT_TYPE)?;
+        let token = self
+            .heap
+            .alloc_host_box(native::core_host::DisposeBox, None)?;
+        let n = match self.prog.types.kind(ty) {
+            TyKind::Data { fields } if !fields.is_empty() => fields.len(),
+            _ => 1,
+        };
+        let mut fields = vec![Slot::null(); n];
+        fields[0] = token;
+        match self.heap.alloc_record(ty, fields) {
+            Ok(c) => Ok(c),
+            Err(e) => {
+                self.heap.release(token);
+                Err(e)
+            }
+        }
+    }
+
+    /// Find a compiled core class by its surface name (`RunContext`,
+    /// `DisposalContext`) — the name may carry its module path.
+    fn find_class(&self, name: &str) -> Result<TypeId, Trap> {
+        self.prog
+            .types
+            .types
+            .iter()
+            .enumerate()
+            .find(|(_, t)| {
+                matches!(t.kind, TyKind::Data { .. }) && {
+                    let n = self.prog.interner.name(t.name);
+                    n == name || n.rsplit("::").next() == Some(name)
+                }
+            })
+            .map(|(i, _)| i as TypeId)
+            .ok_or_else(|| {
+                Trap::new(
+                    TrapKind::Invalid,
+                    format!("the program has no `{name}` class — core must be mounted"),
+                )
+            })
     }
 
     /// Call one `dispose` with the dying cell as `self` and the minted
@@ -1141,6 +1223,101 @@ impl Vm {
         Ok(self.heap.opaque_handle_take(unsafe { boxed.r }))
     }
 
+    /// The raw engine frame behind a core `Future<T>` class cell: field 0
+    /// (`h`) is the erasure box the engine minted over the frame. The
+    /// class's private layout is the engine's to read; users cannot.
+    pub fn future_frame(&self, fut: Slot) -> Result<Slot, Trap> {
+        if unsafe { fut.r.is_null() } {
+            return Err(Trap::new(TrapKind::NilDeref, "a nil `Future` has no frame"));
+        }
+        let h = self.record_field(fut, 0).ok_or_else(|| {
+            Trap::new(
+                TrapKind::Invalid,
+                "the `Future` class has no `h` frame field",
+            )
+        })?;
+        if unsafe { h.r.is_null() } {
+            return Err(Trap::new(
+                TrapKind::Invalid,
+                "the `Future` class's `h` field is nil — no frame was sealed",
+            ));
+        }
+        self.opaque_rut_value(h)
+            .map(|(frame, _ty)| frame)
+            .ok_or_else(|| {
+                Trap::new(
+                    TrapKind::Invalid,
+                    "the `Future` class's `h` field holds no frame box",
+                )
+            })
+    }
+
+    /// Mint one core `Future<T>` class cell over a freshly minted frame:
+    /// the class's private `h` field takes the frame's erasure box, and
+    /// the class cell is sealed under `future_ty` for the rut-side
+    /// `opaque(f)` crossing. The frame's mint reference moves into the
+    /// box (the caller passes a fresh frame).
+    pub fn mint_future(
+        &self,
+        frame: Slot,
+        frame_ty: TypeId,
+        future_ty: TypeId,
+    ) -> Result<crate::heap::OpaqueRef, Trap> {
+        let n = match self.prog.types.kind(future_ty) {
+            TyKind::Data { fields } if !fields.is_empty() => fields.len(),
+            _ => {
+                return Err(Trap::new(
+                    TrapKind::Invalid,
+                    format!(
+                        "`{}` is not the core `Future` class",
+                        self.prog.type_name(future_ty)
+                    ),
+                ))
+            }
+        };
+        let h = self
+            .heap
+            .alloc_opaque(frame, frame_ty)
+            // the frame's mint reference would otherwise leak
+            .inspect_err(|_| self.heap.release(frame))?;
+        let mut fields = vec![Slot::null(); n];
+        fields[0] = h;
+        let inst = match self.heap.alloc_record(future_ty, fields) {
+            Ok(c) => c,
+            Err(e) => {
+                self.heap.release(h);
+                return Err(e);
+            }
+        };
+        self.seal_opaque(inst, future_ty)
+    }
+
+    /// The per-drive `RunContext`: core's source class, minted with its
+    /// private `h` field holding the erasure box over the frame edge.
+    fn mint_run_context(&self, cx_ty: TypeId, frame: Slot, frame_ty: TypeId) -> Result<Slot, Trap> {
+        self.heap.retain(frame);
+        let h = match self.heap.alloc_opaque(frame, frame_ty) {
+            Ok(h) => h,
+            Err(e) => {
+                self.heap.release(frame);
+                return Err(e);
+            }
+        };
+        let n = match self.prog.types.kind(cx_ty) {
+            TyKind::Data { fields } if !fields.is_empty() => fields.len(),
+            _ => 1,
+        };
+        let mut fields = vec![Slot::null(); n];
+        fields[0] = h;
+        match self.heap.alloc_record(cx_ty, fields) {
+            Ok(c) => Ok(c),
+            Err(e) => {
+                self.heap.release(h);
+                Err(e)
+            }
+        }
+    }
+
     // ---- the async driving loop (the host loop's engine
     // half — the run_until_idle / next_deadline columns;
     // the model: `docs/src/reference/async.md`) ----
@@ -1382,12 +1559,9 @@ impl Vm {
                 "drive: the program has no `RunContext` cx record",
             )
         })?;
-        // the per-drive cx: one field, the frame edge (retained)
-        let cx = self.heap.alloc_record_zeroed(cx_ty, 1)?;
-        if let CellData::Record { fields } = &cell_of(cx).data {
-            self.heap.retain(fut);
-            fields.borrow_mut().set(0, fut);
-        }
+        // the per-drive cx: core's `RunContext` class, minted with its
+        // private `h` field holding the erasure box over the frame edge
+        let cx = self.mint_run_context(cx_ty, fut, ty)?;
         let r = if self.prog.funcs[fid as usize].host_id.is_some() {
             // the engine-backed thunk: a bodyless FuncCode
             // whose host body implements `Future::yield` — the sleep
@@ -1412,6 +1586,8 @@ impl Vm {
                 }
             }
             if let Some(t) = self.host_trap.take() {
+                // the cx mint reference still belongs to this frame
+                self.heap.release(cx);
                 return Err(t);
             }
             Ok(Value::Nil)
@@ -1457,6 +1633,11 @@ impl Vm {
                 self.drain_disposal(r)
             }
         };
+        // the per-drive cx's mint reference is this frame's: the callee's
+        // root ret releases its own param retain, not this one — release
+        // it here so the cx (and the frame box it carries) dies with the
+        // drive, never pinning the frame past the class cell
+        self.heap.release(cx);
         let _ = r?; // a trap (including OutOfFuel) parks the frame at pc;
         let st = cell_of(fut);
         let _ = st;
@@ -1673,17 +1854,17 @@ mod tests {
     #[test]
     fn unsupported_key_kinds_name_their_type() {
         let vm = empty_vm();
-        // floats and stack-trace cells are rut values but not native
-        // keys — the user-defined-key trap's raw material
+        // floats and optionals are rut values but not native keys — the
+        // user-defined-key trap's raw material
         let f = boxed(&vm, Slot::float(1.5), TY_F64);
         assert_eq!(
             vm.opaque_key_payload(&f).unwrap(),
             KeyPayload::Unsupported(TY_F64)
         );
-        let t = boxed(&vm, Slot::null(), rut_core::types::TY_STACK_TRACE);
+        let o = boxed(&vm, Slot::null(), rut_core::types::TY_OPT_STR);
         assert_eq!(
-            vm.opaque_key_payload(&t).unwrap(),
-            KeyPayload::Unsupported(rut_core::types::TY_STACK_TRACE)
+            vm.opaque_key_payload(&o).unwrap(),
+            KeyPayload::Unsupported(rut_core::types::TY_OPT_STR)
         );
     }
 
