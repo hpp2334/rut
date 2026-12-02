@@ -5,9 +5,8 @@ use pouch::{Vec};
 
 pub class Crate {
     v: Vec<i64>;
-}
 
-impl Crate {
+
     pub fn make(v: i64) -> Self {
         let items = Vec<i64>::filled(v, 3);
         return Self { v: items };
@@ -17,3 +16,4 @@ impl Crate {
         return self.v.first();
     }
 }
+

@@ -1252,25 +1252,6 @@ fn compile_program_inner(
             });
         }
     }
-    // library surface, enum half: the same eager roots for an enum's
-    // pub methods — the surface rows carry their fn ids (the decl's
-    // methods slot; enums are concrete, no template lane)
-    for (ename, e) in ctx.enums.clone() {
-        for (mname, mnode) in &e.methods {
-            let md = mnode.get(ctx.ast);
-            if md.vis() != Some(rut_ast::Vis::Pub) || !md.generics.is_empty() {
-                continue;
-            }
-            roots.push(Inst {
-                key: FnKey::Method {
-                    data: ename,
-                    name: *mname,
-                },
-                subst: vec![],
-                iface_origins: vec![],
-            });
-        }
-    }
     for root in roots {
         if ctx.compile_queue(root).is_err() {
             diags.append(&mut ctx.diags);
@@ -1553,72 +1534,6 @@ fn compile_program_inner(
         });
         ctx.cur_mod = saved_mod;
     }
-    // enum inherent rows: the pub law again — the row's target is the
-    // enum's type id (its descriptor crosses in the carried type
-    // block), methods are concrete (no template, no placeholder env),
-    // and generic methods stay call-site shapes like everywhere else
-    for (ename, e) in ctx.enums.clone() {
-        if e.methods.is_empty() {
-            continue;
-        }
-        // the surface signatures resolve in the ENUM's module (phase 3)
-        let saved_mod = ctx.cur_mod.clone();
-        ctx.cur_mod = ctx.mod_of(e.node.span(ctx.ast)).to_string();
-        let mut methods = Vec::new();
-        for (mname, mnode) in &e.methods {
-            let md = mnode.get(ctx.ast);
-            if md.vis() != Some(rut_ast::Vis::Pub) || md.is_async() || !md.generics.is_empty() {
-                continue;
-            }
-            let has_self = matches!(md.params.first(), Some(rut_ast::ParamRef::SelfParam(_)));
-            let self_ty = e.ty;
-            let mut params = Vec::new();
-            for &p in md.params.iter().skip(if has_self { 1 } else { 0 }) {
-                let t = match p {
-                    rut_ast::ParamRef::Param(ph) => ph.get(ctx.ast).ty,
-                    _ => None,
-                };
-                match t {
-                    Some(t) => params.push(ctx.resolve_sig_ty(t, &[], Some(self_ty))),
-                    None => params.push(TY_I32),
-                }
-            }
-            let ret = md
-                .ret
-                .map(|r| ctx.resolve_sig_ty(r, &[], Some(self_ty)))
-                .unwrap_or(TY_NIL);
-            let local = ctx
-                .inst_map
-                .get(&Inst {
-                    key: FnKey::Method {
-                        data: ename,
-                        name: *mname,
-                    },
-                    subst: vec![],
-                    iface_origins: vec![],
-                })
-                .copied()
-                .unwrap_or(0);
-            methods.push(rut_core::binary::SurfaceMethod {
-                name: *mname,
-                params,
-                ret,
-                local,
-                has_self,
-                marker: marker_code(md.marker()),
-                generics: vec![],
-            });
-        }
-        if methods.is_empty() {
-            continue;
-        }
-        surface.inherents.push(rut_core::binary::SurfaceInherent {
-            target: e.ty,
-            methods,
-        });
-        ctx.cur_mod = saved_mod;
-    }
-
     // exported GENERIC fns (the linkable-classes phase): names +
     // placeholder signatures — the bodies exist per argument list, so
     // nothing compiles here; the consumer mints the mirror
@@ -2298,22 +2213,6 @@ fn compile_program_inner(
                 late_roots.push(Inst {
                     key: FnKey::Method {
                         data: dname,
-                        name: *mname,
-                    },
-                    subst: vec![],
-                    iface_origins: vec![],
-                });
-            }
-        }
-        for (ename, e) in ctx.enums.clone() {
-            for (mname, mnode) in &e.methods {
-                let md = mnode.get(ctx.ast);
-                if md.vis() == Some(rut_ast::Vis::Pub) || !md.generics.is_empty() {
-                    continue;
-                }
-                late_roots.push(Inst {
-                    key: FnKey::Method {
-                        data: ename,
                         name: *mname,
                     },
                     subst: vec![],

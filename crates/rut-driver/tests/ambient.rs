@@ -108,10 +108,10 @@ fn the_ambient_prelude_binds_the_vocabulary_beyond_the_gated_names() {
 fn the_gated_names_require_the_import() {
     // no use: each bare spelling names its fix (or its replacement)
     for (src, name) in [
-        // the `for` branch of the impl grammar is DELETED (`impl I for T`
-        // is unparseable — satisfaction is having the members): the head
-        // dies at the parser, naming the one inherent form
-        ("class C { }\nimpl Iterable<i32> for C { fn iterate(self, emit: fn(i32) -> bool) { } }\nentry fn main() -> i32 { for (let v of C { }) { } return 0; }\n", "expected `{`, found `for`"),
+        // `impl` left the grammar (`impl I for T` is unparseable —
+        // satisfaction is having the members): the head dies at the
+        // item dispatcher
+        ("class C { }\nimpl Iterable<i32> for C { fn iterate(self, emit: fn(i32) -> bool) { } }\nentry fn main() -> i32 { for (let v of C { }) { } return 0; }\n", "expected a declaration, found `impl`"),
         ("fn f(cx: RunContext) -> i32 { return cx.checkpoint() as i32; }\nentry fn main() -> i32 { return f(nil); }\n", "`RunContext` is not in scope"),
         ("fn make() -> ?Future<nil> { return nil; }\nentry fn main() -> i32 { let f = make(); return 0; }\n", "`Future` is not in scope"),
         ("use core::{ Future };\nfn make() -> ?Future<nil> { return nil; }\nentry fn main() -> i32 { let f = make(); return 0; }\n", ""),
@@ -156,20 +156,7 @@ fn the_gated_names_require_the_import() {
     // with the import: the marked member compiles and for..of drives
     // it (the element type falls out of the marked member's signature)
     let v = run_main(
-        "use core::{ Future };\n\
-         class CountUp { n: i32 = 0; }\n\
-         impl CountUp { fn new(n: i32) -> Self { return Self { n: n }; } }\n\
-         impl CountUp {\n\
-             [iterable] fn iterate(self, emit: fn(i32) -> bool) {\n\
-                 for (let i = 1; i <= self.n; i += 1) { if (!emit(i)) { return; } }\n\
-             }\n\
-         }\n\
-         class Acc { total: i32 = 0; }\n\
-         entry fn main() -> i32 {\n\
-             let acc: ?Acc = Acc { };\n\
-             for (let v of CountUp::new(4)) { acc!.total = acc!.total + v; }\n\
-             return acc!.total;\n\
-         }\n",
+        "use core::{ Future };\n         class CountUp { n: i32 = 0; \n fn new(n: i32) -> Self { return Self { n: n }; } \n\n             [iterable] fn iterate(self, emit: fn(i32) -> bool) {\n                 for (let i = 1; i <= self.n; i += 1) { if (!emit(i)) { return; } }\n             }\n         }\n         class Acc { total: i32 = 0; }\n         entry fn main() -> i32 {\n             let acc: ?Acc = Acc { };\n             for (let v of CountUp::new(4)) { acc!.total = acc!.total + v; }\n             return acc!.total;\n         }\n",
     );
     assert_eq!(v, 10);
 }

@@ -177,9 +177,8 @@ use ink::{ Logger };
 
 class Counter {
     n: i32 = 0;             // module-private — the class's business
-}
 
-impl Counter {
+
     pub fn new() -> Self {                 // the construction surface
         return Self { };                   // the class-private literal
     }
@@ -190,6 +189,7 @@ impl Counter {
 
     pub fn count(self) -> i32 { return self.n; }
 }
+
 
 entry fn main() {
     let log = Logger("counter");
@@ -224,9 +224,8 @@ use ink::{ Logger };
 class Rect {
     w: f32;
     h: f32;
-}
 
-impl Rect {
+
     pub fn new(w: f32, h: f32) -> Self {
         if (w <= 0 || h <= 0) {
             panic("Rect: negative extents");
@@ -240,6 +239,7 @@ impl Rect {
 
     pub fn area(self) -> f32 { return self.w * self.h; }
 }
+
 
 entry fn main() {
     let log = Logger("rect");
@@ -257,7 +257,7 @@ A *try*-constructor answers the nullable — `nil` is a failed
 validation, not a crash:
 
 ```rut
-impl Version {
+class Version {
     pub fn parse(s: str) -> ?Version {
         // ... split "1.2" — on failure:
         return nil;
@@ -293,9 +293,8 @@ use ink::{ Logger };
 
 class Counter {
     n: i32 = 0;
-}
 
-impl Counter {
+
     pub fn new() -> Self {
         return Self { };
     }
@@ -307,12 +306,12 @@ impl Counter {
     pub fn count(self) -> i32 { return self.n; }
 }
 
+
 class Rect {
     w: f32;
     h: f32;
-}
 
-impl Rect {
+
     pub fn new(w: f32, h: f32) -> Self {
         if (w <= 0 || h <= 0) {
             panic("Rect: negative extents");
@@ -326,6 +325,7 @@ impl Rect {
 
     pub fn area(self) -> f32 { return self.w * self.h; }
 }
+
 
 entry fn main() {
     let log = Logger("classes");

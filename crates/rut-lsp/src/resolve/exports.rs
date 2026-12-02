@@ -27,7 +27,6 @@ use crate::world::{FileId, World};
 pub(crate) enum MemberRow<'a> {
     Field(MemberView<'a>),
     Method(MemberView<'a>),
-    ImplFn(FnView<'a>),
 }
 
 /// one use-tier export row — `Mod` carries the child's mod path (the
@@ -140,27 +139,6 @@ pub(crate) fn members_for<'a>(
             continue;
         }
         rows.push(MemberRow::Method(m));
-    }
-    // inherent impl-block methods — where methods live since type
-    // bodies went fields-only; the owner string IS the target
-    // type's name, and the sweep stays inside the resolved type's
-    // own package (a same-named type elsewhere owns its own).
-    // Gated rows (the compiler dials them like a class's own
-    // members)
-    let ty_pkg = ty.file.stamp.module.as_deref();
-    for id in w.chain(file) {
-        let i = w.file(id);
-        if i.stamp.module.as_deref() != ty_pkg {
-            continue;
-        }
-        for f in i.fns() {
-            if f.owner().as_deref() != Some(ty_name.as_str())
-                || !super::member_dial_allows(w, file, f.file, f.vis())
-            {
-                continue;
-            }
-            rows.push(MemberRow::ImplFn(f));
-        }
     }
     Some(rows)
 }

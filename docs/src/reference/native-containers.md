@@ -67,14 +67,14 @@ use my_map::{ my_map_new, my_map_set, my_map_get, my_map_size };
 
 pub class MyMap {
     h: opaque;
-}
 
-impl MyMap {
+
     pub fn new(cap: i32) -> Self { return Self { h: my_map_new(cap) }; }
     pub fn set(self, k: str, v: opaque) -> nil { my_map_set(self.h, k, v); }
     pub fn get(self, k: str) -> ?opaque { return my_map_get(self.h, k); }
     pub fn size(self) -> i32 { return my_map_size(self.h); }
 }
+
 ```
 
 Consumers recover values with `opaque::downcast<V>(box)` — `nil` on

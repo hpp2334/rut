@@ -13,18 +13,7 @@ use rut_driver::Mode;
 
 /// The shapes library: the interface AND both satisfying types live
 /// here (each type's inherent impl carries `area`).
-const SHAPES: &str = "\
-interface Shape { fn area(self) -> f64; }
-struct Point { x: f64 }
-struct Circle { r: f64 }
-impl Point { pub fn area(self) -> f64 { return self.x; } }
-impl Circle { pub fn area(self) -> f64 { return self.r; } }
-pub fn make_point() -> Point { return Point { x: 3.0 }; }
-pub fn pick(k: bool) -> Shape {
-    if (k) { return Point { x: 1.0 }; }
-    return Circle { r: 2.0 };
-}
-";
+const SHAPES: &str = "interface Shape { fn area(self) -> f64; }\nstruct Point { x: f64; \n pub fn area(self) -> f64 { return self.x; } }\nstruct Circle { r: f64; \n pub fn area(self) -> f64 { return self.r; } }\npub fn make_point() -> Point { return Point { x: 3.0 }; }\npub fn pick(k: bool) -> Shape {\n    if (k) { return Point { x: 1.0 }; }\n    return Circle { r: 2.0 };\n}\n";
 
 /// A type library with NO interface and NO members — the interface and
 /// the satisfaction live elsewhere (the consumer's own types satisfy).
@@ -230,43 +219,6 @@ entry fn main() -> i32 {
 }
 
 #[test]
-fn inherent_impl_on_a_used_class_is_refused() {
-    // the placement law, restated for structural satisfaction: an
-    // INHERENT block on a used class lives in the type's module — the
-    // class's surface carries its members, and a consumer's block would
-    // need the private layout. Satisfaction of a foreign interface is
-    // proven on the consumer's OWN types, never by growing members on
-    // a foreign one.
-    let g = graph(&[
-        ("shapes", SHAPES_LIB),
-        (
-            "app",
-            "\
-use shapes::{Point};
-impl<T> Point {
-    pub fn probe_hi(self) -> i64 { return 7; }
-}
-entry fn main() -> i32 { return 0; }
-",
-        ),
-    ]);
-    assert!(
-        g.program.is_none(),
-        "the foreign inherent block must refuse"
-    );
-    let ds = g
-        .diags
-        .iter()
-        .map(|d| d.msg.clone())
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(
-        ds.contains("inherent impls live in the type's module"),
-        "{ds}"
-    );
-}
-
-#[test]
 fn consumer_satisfies_a_foreign_interface_on_its_own_type() {
     // the structural fork's replacement for the old third-party shape:
     // the interface is extras' (foreign to app), the type is app's own,
@@ -276,17 +228,7 @@ fn consumer_satisfies_a_foreign_interface_on_its_own_type() {
         ("extras", EXTRAS),
         (
             "app",
-            "\
-use extras::{Shape, describe};
-struct Square { s: f64 }
-impl Square {
-    pub fn area(self) -> f64 { return self.s * self.s; }
-}
-entry fn main() -> i32 {
-    let d = describe(Square { s: 3.0 });
-    return 0;
-}
-",
+            "use extras::{Shape, describe};\nstruct Square { s: f64; \n    pub fn area(self) -> f64 { return self.s * self.s; }\n}\nentry fn main() -> i32 {\n    let d = describe(Square { s: 3.0 });\n    return 0;\n}\n",
         ),
     ]);
     assert!(g.diags.is_empty(), "{:?}", g.diags);
@@ -447,17 +389,7 @@ fn satisfaction_failure_names_the_signature_mismatch() {
         ("extras", EXTRAS),
         (
             "app",
-            "\
-use extras::{Shape, describe};
-struct Odd { n: i32 }
-impl Odd {
-    pub fn area(self) -> i32 { return self.n; }
-}
-entry fn main() -> i32 {
-    let d = describe(Odd { n: 1 });
-    return 0;
-}
-",
+            "use extras::{Shape, describe};\nstruct Odd { n: i32; \n    pub fn area(self) -> i32 { return self.n; }\n}\nentry fn main() -> i32 {\n    let d = describe(Odd { n: 1 });\n    return 0;\n}\n",
         ),
     ]);
     assert!(g.program.is_none(), "a mismatched member must refuse");

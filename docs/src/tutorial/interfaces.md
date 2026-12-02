@@ -43,12 +43,12 @@ pub interface Shape {
     fn name(self) -> str;
 }
 
-class Circle { r: f64; }
+class Circle { r: f64; 
 
-impl Circle {
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
     pub fn name(self) -> str { return "circle"; }
 }
+
 
 entry fn main() {
     let log = Logger("interfaces");
@@ -96,13 +96,13 @@ use ink::{ Logger };
 
 class Circle {
     r: f64;
-}
 
-impl Circle {
+
     pub fn new(r: f64) -> Self {
         return Self { r: r };
     }
 }
+
 
 entry fn main() {
     let log = Logger("interfaces");
@@ -134,18 +134,18 @@ pub interface Shape {
     fn name(self) -> str;
 }
 
-class Circle { r: f64; }
-class Square { side: f64; }
+class Circle { r: f64; 
 
-impl Circle {
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
     pub fn name(self) -> str { return "circle"; }
 }
+class Square { side: f64; 
 
-impl Square {
     pub fn area(self) -> f64 { return self.side * self.side; }
     pub fn name(self) -> str { return "square"; }
 }
+
+
 
 fn describe(s: Shape) -> str {
     return f"{s.name()}={s.area()}";
@@ -193,11 +193,11 @@ pub interface Shape {
     fn area(self) -> f64;
 }
 
-class Square { side: f64; }
+class Square { side: f64; 
 
-impl Square {
     pub fn area(self) -> f64 { return self.side * self.side; }
 }
+
 
 entry fn main() {
     let log = Logger("interfaces");
@@ -223,16 +223,16 @@ pub interface Shape {
     fn area(self) -> f64;
 }
 
-class Circle { r: f64; }
-class Square { side: f64; }
+class Circle { r: f64; 
 
-impl Circle {
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
 }
+class Square { side: f64; 
 
-impl Square {
     pub fn area(self) -> f64 { return self.side * self.side; }
 }
+
+
 
 entry fn main() {
     let log = Logger("interfaces");
@@ -265,11 +265,12 @@ pub interface Show {
     fn show(self) -> str;
 }
 
-class NumI64(i64);
+class NumI64(i64) {
 
-impl NumI64 {
     pub fn show(self) -> str { return str(self.inner); }
+
 }
+
 
 fn print_it(x: Show) -> str { return x.show(); }
 
@@ -308,16 +309,16 @@ pub interface Shape {
     fn area(self) -> f64;
 }
 
-class Circle { r: f64; }
-class Square { side: f64; }
+class Circle { r: f64; 
 
-impl Circle {
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
 }
+class Square { side: f64; 
 
-impl Square {
     pub fn area(self) -> f64 { return self.side * self.side; }
 }
+
+
 
 entry fn main() {
     let log = Logger("interfaces");
@@ -360,15 +361,15 @@ sequences never mark one:
 use pouch::{ Vec };
 use ink::{ Logger };
 
-class CountUp { n: i32; }
+class CountUp { n: i32; 
 
-impl CountUp {
     [iterable] pub fn iterate(self, emit: fn(i32) -> bool) {
         for (let i = 1; i <= self.n; i += 1) {
             if (!emit(i)) { return; }   // false = stop
         }
     }
 }
+
 
 entry fn main() {
     let log = Logger("iter");
@@ -408,18 +409,18 @@ pub interface Shape {
     fn name(self) -> str;
 }
 
-class Circle { r: f64; }
-class Square { side: f64; }
+class Circle { r: f64; 
 
-impl Circle {
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
     pub fn name(self) -> str { return "circle"; }
 }
+class Square { side: f64; 
 
-impl Square {
     pub fn area(self) -> f64 { return self.side * self.side; }
     pub fn name(self) -> str { return "square"; }
 }
+
+
 
 fn describe(s: Shape) -> str {
     return f"{s.name()}={s.area()}";

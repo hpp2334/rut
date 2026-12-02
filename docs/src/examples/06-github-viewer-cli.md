@@ -175,7 +175,7 @@ packages](../reference/stdlib.md)); the transport failure never gets
 here — `send()` answers it on the channel before a response exists:
 
 ```rut
-impl Response {
+class Response {
     /// the HTTP status word — always a real status here: the channel's
     /// resp side never carries a failed mint (0 stays the host
     /// protocol's internal reservation, documented on the host side)

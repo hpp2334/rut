@@ -51,13 +51,13 @@ for the marker's surface — the name is free, the bracket designates):
 use core::{ DisposalContext };
 use ink::{ Logger };
 
-struct Audit { log: Logger; n: i32; }
+struct Audit { log: Logger; n: i32; 
 
-impl Audit {
     [disposal] fn release(self, cx: DisposalContext) {
         self.log.info(f"released {self.n} octets");
     }
 }
+
 
 fn work() {
     let log = Logger("work");

@@ -247,8 +247,7 @@ use ink::{ Logger };
 
 class CountUp {
     n: i32;
-}
-impl CountUp {
+
     fn new(n: i32) -> Self { return Self { n: n }; }
     [iterable] fn iterate(self, emit: fn(i32) -> bool) {
         let i = 1;
@@ -305,8 +304,7 @@ use ink::{ Logger };
 
 class Tube<T> {
     items: Vec<T>;
-}
-impl<T> Tube<T> {
+
     fn of(items: Vec<T>) -> Self { return Tube { items: items }; }
     pub fn into_flow(self) -> Flow<T> {
         let src: Vec<T> = self.items;
@@ -401,8 +399,7 @@ use ink::{ Logger };
 
 class Counting {
     n: i32;
-}
-impl Counting {
+
     fn new() -> Self { return Self { n: 0 }; }
     [iterable] fn iterate(self, emit: fn(i32) -> bool) {
         let i = 1;

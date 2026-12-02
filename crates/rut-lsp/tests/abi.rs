@@ -95,7 +95,7 @@ fn complete_answers_locals_and_members_at_the_end_of_buffer() {
     // tier dropped the receiver (an empty list). The fn body's scope
     // extends through the source end, so the member tier answers
     // through the doc-sync entry — never the bare keyword dump.
-    let doc = "class List {\n    items: i32;\n}\nimpl List {\n    fn count(self) -> i32 { return 0; }\n}\nfn go() -> nil {\n    let list = List.new();\n    list.";
+    let doc = "class List {\n    items: i32;\n\n    fn count(self) -> i32 { return 0; }\n}\nfn go() -> nil {\n    let list = List.new();\n    list.";
     let uri = "file:///ws/eof-member.rut";
     let last = doc.rfind('\n').map(|i| i + 1).unwrap_or(0);
     let line = doc[..last].matches('\n').count() as u32;
@@ -452,7 +452,7 @@ fn index_mod_at_stamps_the_tree_and_feeds_the_use_walk() {
 
     // `use gadgets::layout::⏐` — the walked module's exports (the
     // private `secret` edge walked would be empty)
-    let doc = "use gadgets::layout::\nfn main() -> nil {\n}\n";
+    let doc = "use gadgets::layout::;\nfn main() -> nil {\n}\n";
     let uri = "file:///ws/main.rut";
     take(pool.run_until(lsp.analyze(uri.to_string(), doc.to_string())));
     let items = take(pool.run_until(lsp.complete(uri.to_string(), doc.to_string(), 0, 21)));

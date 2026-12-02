@@ -61,9 +61,8 @@ pub enum ClientQueryMethod { Get, Post, Put, Patch, Del }
 /// future per-client lane can key on it.
 pub class HttpClient {
     c: opaque;
-}
 
-impl HttpClient {
+
     [constructor] pub fn new() -> Self {
         return Self { c: opaque(nil) };
     }
@@ -95,6 +94,7 @@ impl HttpClient {
     }
 }
 
+
 /// the chain: every step sync, every step `Self` (the shared-handle
 /// law — a builder mutates in place, the chain is spelling sugar)
 pub class RequestBuilder {
@@ -103,9 +103,8 @@ pub class RequestBuilder {
     url: str;
     headers: StringBuilder;   // repeatable, accumulates
     body: bytes;              // empty = none (the disclosed merge)
-}
 
-impl RequestBuilder {
+
     pub fn method(self, m: ClientQueryMethod) -> Self {
         when (m) {
             ClientQueryMethod::Get -> { self.m = "GET"; },
@@ -145,6 +144,7 @@ impl RequestBuilder {
     }
 }
 
+
 /// the frozen request: canonical method str, the "\n"-joined header
 /// block ("" = none), body bytes (empty = none)
 pub class Request {
@@ -153,9 +153,8 @@ pub class Request {
     url: str;
     headers: str;
     body: bytes;
-}
 
-impl Request {
+
     /// THE async point — resolves at HEADERS. The `async { }` block
     /// mints the frame inside the call; `await` consumes the returned
     /// future. The block's reads (self's fields) capture by value at
@@ -184,6 +183,7 @@ impl Request {
     }
 }
 
+
 /// the send-time transport failure's reason — the answer channel's
 /// err side, json's `?EncodeJsonError` mirror (the details-struct
 /// half of the error-type law). No kind enum in v1: the host
@@ -196,9 +196,8 @@ pub struct SendError {
 /// the response handle: the host owns the layout, rut holds the opaque
 pub class Response {
     r: opaque;
-}
 
-impl Response {
+
     /// the HTTP status word — always a real status here: the channel's
     /// resp side never carries a failed mint (0 stays the host
     /// protocol's internal reservation, documented on the host side)
@@ -231,6 +230,7 @@ impl Response {
     }
 }
 
+
 /// the chunk reader. Two handles, one disclosure: the row set has no
 /// stream-side error readback — `error()` reads the SAME sticky fact
 /// through the response row (`http_read_err`), so the class carries
@@ -238,9 +238,8 @@ impl Response {
 pub class ByteStream {
     s: opaque;
     r: opaque;
-}
 
-impl ByteStream {
+
     /// one chunk per future; nil = EOF-or-failed (`error()` names
     /// which). The chunk source is bounded end to end.
     pub fn next(self) -> Future<?bytes> {
@@ -253,3 +252,4 @@ impl ByteStream {
     /// the same sticky read failure, read through the response row
     pub fn error(self) -> ?str { return http_read_err(self.r); }
 }
+

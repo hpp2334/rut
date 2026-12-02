@@ -136,7 +136,7 @@ pub fn get_type_definition(w: &World, file: FileId, pos: u32) -> Vec<DefLocation
                     | MemberTarget::PrimitiveMember(m)
                     | MemberTarget::EnumMember(m)
                     | MemberTarget::IfaceMember(m) => m.ty(),
-                    MemberTarget::ImplFn(f) => f.ret(),
+                    MemberTarget::Method(f) => f.ret(),
                 };
                 return locate_ty_head(w, file, ty_text.map(|t| t.head()));
             }

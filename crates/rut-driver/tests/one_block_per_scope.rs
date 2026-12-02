@@ -57,9 +57,7 @@ use common::{ apply, bump };
 
 pub class Wrap {
     kid: u64;
-}
 
-impl Wrap {
     [constructor] pub fn of(kid: u64) -> Self {
         return Self { kid: kid };
     }

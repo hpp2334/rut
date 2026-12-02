@@ -81,9 +81,7 @@ entry fn main() -> i64 {
 pub class TodoList {
     pub count: i64;
     pub last: Task;
-}
 
-impl TodoList {
     pub fn add(self, title: str) {
         self.count += 1;
         self.last = Task { id: self.count, title: title, done: false };
@@ -522,13 +520,13 @@ entry fn main() -> i64 {
             Vis::Self_,
             r#"pub(pkg) class Counter {
     pub(pkg) n: i64;
-}
 
-impl Counter {
+
     pub fn bump(self) {
         self.n += 1;
     }
 }
+
 "#,
         ),
     );

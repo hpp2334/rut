@@ -25,9 +25,8 @@ pub class Vec<T> {
     len: i32;           // live length
     cap: i32;           // capacity mirrored, so `push`'s hot path never
                         // re-reads the `buf` handle (its GetF is an RC op)
-}
 
-impl<T> Vec<T> {
+
     pub fn new() -> Self {
         return Vec::with_capacity(0);
     }
@@ -110,6 +109,7 @@ impl<T> Vec<T> {
         return a;
     }
 }
+
 
 // `Vec<u8>` is the mutable binary builder; `freeze_bytes` copies exactly
 // the live length (not the capacity) into the immutable `bytes`. The

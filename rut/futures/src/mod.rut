@@ -28,9 +28,8 @@ use async_host::{ __launch, __abort, __sleep, __select2, __select_all, __complet
 // error, never a runtime check: ruling 6). One member: `abort`.
 pub class LaunchedFutureHandle<T> {
     f: ?Future<T>;
-}
 
-impl<T> LaunchedFutureHandle<T> {
+
     // Mark the frame cancelled and re-enqueue it: the probe at its
     // checkpoint fires the drop path (the frame's locals release in
     // reverse binding order). `false` when the future already finished
@@ -48,6 +47,7 @@ impl<T> LaunchedFutureHandle<T> {
         return __abort(opaque(g));
     }
 }
+
 
 // The trigger: hand the future to the driving loop, keep the receipt.
 // Consuming like `await` consumes, the future cannot be launched twice
@@ -84,9 +84,8 @@ pub fn sleep(ms: u32) -> Future<nil> {
 pub class Either2<A, B> {
     left: ?A;
     right: ?B;
-}
 
-impl<A, B> Either2<A, B> {
+
     // The two constructions — `Either2::a(v)` / `Either2::b(v)`.
     pub fn a(v: A) -> Self {
         return Either2 { left: v, right: nil };
@@ -115,6 +114,7 @@ impl<A, B> Either2<A, B> {
         return self.right!;
     }
 }
+
 
 // First-ready over two futures. The call MINTS the race (nothing
 // runs yet) — `await` (or `launch_future`) drives it; the winner's
@@ -153,9 +153,8 @@ pub fn select_all<T>(futs: [Future<T>]) -> Future<(u32, T)> {
 // NOT a Future (await diagnoses on it), one member: `resolve`.
 pub class Completer<T> {
     f: ?Future<T>;
-}
 
-impl<T> Completer<T> {
+
     // Settle the future with its answer: the engine row stores the
     // value, retires the frame, and wakes the awaiter. `false` when
     // the future already retired — resolved, cancelled, or abandoned
@@ -171,6 +170,7 @@ impl<T> Completer<T> {
         return __resolve(opaque(g), opaque(v));
     }
 }
+
 
 // The mint: a cold `Future<T>` plus the right that settles it. The
 // `type_id<T>()` constant is the linked answer id the engine's frame

@@ -126,9 +126,8 @@ use pouch::{ Vec };
 pub struct Greeting {
     to: str;
     lines: Vec<str>;
-}
 
-impl Greeting {
+
     pub fn new(to: str) -> Self {
         return Self { to: to, lines: Vec::new() };
     }
@@ -145,6 +144,7 @@ impl Greeting {
         return out;
     }
 }
+
 
 fn shout(msg: str) -> str {   // module-private: no `pub`, never importable
     return f"{msg}!";

@@ -19,16 +19,16 @@ interface Labeled {
     fn label(self) -> str;
 }
 
-struct Ridge { h: i32 }
-struct Trench { d: i32 }
+struct Ridge { h: i32; 
 
-impl Ridge {
     pub fn label(self) -> str { return "ridge"; }
 }
+struct Trench { d: i32; 
 
-impl Trench {
     pub fn label(self) -> str { return "trench"; }
 }
+
+
 
 // an interface bound: the concrete type must SATISFY the member set —
 // the widening `let w: Labeled = x` compiles BECAUSE it does

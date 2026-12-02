@@ -79,13 +79,7 @@ fn mixed_world(tag: &str) -> rut_testkit::Scratch {
     write(
         &boxy,
         "src/mod.rut",
-        "pub class Holder<T> {\n\
-         \x20   v: T;\n\
-         }\n\n\
-         impl<T> Holder<T> {\n\
-         \x20   pub fn make(v: T) -> Self { return Self { v: v }; }\n\
-         \x20   pub fn get(self) -> T { return self.v; }\n\
-         }\n",
+        "pub class Holder<T> {\n         \x20   v: T;\n         \n\n         \x20   pub fn make(v: T) -> Self { return Self { v: v }; }\n         \x20   pub fn get(self) -> T { return self.v; }\n         }\n\n",
     );
     root
 }
@@ -320,15 +314,7 @@ fn generic_and_iface_param_roots_publish_compiled() {
     write(
         &app,
         "src/mod.rut",
-        "pub interface Shape { fn area(self) -> i32; }\n\
-         pub fn draw(s: Shape) -> i32 { return s.area(); }\n\n\
-         entry fn go() -> i32 {\n\
-         \x20   return draw(Square { side: 6 });\n\
-         }\n\n\
-         struct Square { side: i32; }\n\n\
-         impl Square {\n\
-         \x20   pub fn area(self) -> i32 { return self.side * self.side; }\n\
-         }\n",
+        "pub interface Shape { fn area(self) -> i32; }\n         pub fn draw(s: Shape) -> i32 { return s.area(); }\n\n         entry fn go() -> i32 {\n         \x20   return draw(Square { side: 6 });\n         }\n\n         struct Square { side: i32; \n\n         \x20   pub fn area(self) -> i32 { return self.side * self.side; }\n         }\n\n",
     );
     let bytes = pack_bin(&app, &empty()).expect("an iface-param root publishes compiled");
     let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
@@ -560,9 +546,7 @@ fn staged_lane_produces_what_the_reference_lane_would() {
 const MATRIX_LIB_PREAMBLE: &str = r#"
 pub class Box {
     v: i32;
-}
 
-impl Box {
     pub fn new(v: i32) -> Self {
         return Self { v: v };
     }
@@ -573,9 +557,7 @@ impl Box {
 
 pub class Cell<T> {
     v: ?T;
-}
 
-impl<T> Cell<T> {
     pub fn put(v: T) -> Self {
         return Self { v: v };
     }
@@ -813,9 +795,7 @@ entry fn main() -> i32 {
 pub class Slot<T> {
     buf: [?T];
     n: i32;
-}
 
-impl<T> Slot<T> {
     pub fn empty() -> Self {
         return Self { buf: [nil; 4], n: 0 };
     }
@@ -854,9 +834,7 @@ entry fn main() -> i32 {
 pub class Slot<T> {
     buf: [?T];
     n: i32;
-}
 
-impl<T> Slot<T> {
     pub fn empty() -> Self {
         return Self { buf: [nil; 4], n: 0 };
     }
@@ -895,9 +873,7 @@ entry fn main() -> i32 {
 pub class Slot<T> {
     buf: [?T];
     n: i32;
-}
 
-impl<T> Slot<T> {
     pub fn empty() -> Self {
         return Self { buf: [nil; 4], n: 0 };
     }
@@ -1089,9 +1065,7 @@ pub interface Readable<T> {
 
 pub class Holder<T> {
   v: T;
-}
 
-impl<T> Holder<T> {
   [constructor] pub fn of(v: T) -> Self {
     return Self { v: v };
   }
@@ -1217,9 +1191,7 @@ pub interface Pair<A, B> {
 pub class PairBox<A, B> {
   a: A;
   b: B;
-}
 
-impl<A, B> PairBox<A, B> {
   [constructor] pub fn of(a: A, b: B) -> Self {
     return Self { a: a, b: b };
   }

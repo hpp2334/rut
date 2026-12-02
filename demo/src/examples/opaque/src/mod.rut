@@ -22,13 +22,13 @@ enum Flavor { Sweet, Sour }
 
 class Session {
     token: str;
-}
 
-impl Session {
+
     fn new(token: str) -> Self {
         return Self { token: token };
     }
 }
+
 
 fn erase_and_recover() {
     let log = Logger("opaque");

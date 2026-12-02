@@ -170,8 +170,7 @@ const POINT: &str = "\
 class Point {
     x: f32;
     y: f32;
-}
-impl Point {
+
     [constructor] pub fn from_xy(x: f32, y: f32) -> Self {
         return Self { x: x, y: y };
     }
@@ -219,21 +218,7 @@ fn try_ctor_yields_the_nullable() {
     // `?Self` makes `Type(..)` a try-construction: nil on the refusal,
     // the record on the success
     let v = run_returns(
-        "use core::{ panic };\
-         class Port { n: i32; }\
-         impl Port {\
-             [constructor] pub fn open(n: i32) -> ?Self {\
-                 if (n <= 0) { return nil; }\
-                 return Self { n: n };\
-             }\
-         }\
-         entry fn main() -> i32 {\
-             let p = Port(41);\
-             if (p == nil) { return 1; }\
-             let none = Port(-1);\
-             if (none != nil) { return 2; }\
-             return 0;\
-         }\n",
+        "use core::{ panic };         class Port { n: i32; \n             [constructor] pub fn open(n: i32) -> ?Self {                 if (n <= 0) { return nil; }                 return Self { n: n };             }         }                  entry fn main() -> i32 {             let p = Port(41);             if (p == nil) { return 1; }             let none = Port(-1);             if (none != nil) { return 2; }             return 0;         }\n",
     )
     .expect("runs");
     assert_eq!(v, 0);
@@ -265,12 +250,7 @@ fn arity_mismatch_is_the_one_voice() {
 #[test]
 fn duplicate_constructor_names_both_members() {
     let ds = diags_of(
-        "class Point { x: f32; y: f32; }\
-         impl Point {\
-             [constructor] pub fn from_xy(x: f32, y: f32) -> Self { return Self { x: x, y: y }; }\
-             [constructor] pub fn origin() -> Self { return Self { x: 0.0, y: 0.0 }; }\
-         }\
-         entry fn main() { }\n",
+        "class Point { x: f32; y: f32; \n             [constructor] pub fn from_xy(x: f32, y: f32) -> Self { return Self { x: x, y: y }; }             [constructor] pub fn origin() -> Self { return Self { x: 0.0, y: 0.0 }; }         }                  entry fn main() { }\n",
     );
     assert!(
         ds.iter()
@@ -279,14 +259,7 @@ fn duplicate_constructor_names_both_members() {
     );
     // an earlier impl block's member counts too (the decl carries it)
     let ds = diags_of(
-        "class Point { x: f32; y: f32; }\
-         impl Point {\
-             [constructor] pub fn from_xy(x: f32, y: f32) -> Self { return Self { x: x, y: y }; }\
-         }\
-         impl Point {\
-             [constructor] pub fn origin() -> Self { return Self { x: 0.0, y: 0.0 }; }\
-         }\
-         entry fn main() { }\n",
+        "class Point { x: f32; y: f32; \n             [constructor] pub fn from_xy(x: f32, y: f32) -> Self { return Self { x: x, y: y }; }         \n             [constructor] pub fn origin() -> Self { return Self { x: 0.0, y: 0.0 }; }         }                           entry fn main() { }\n",
     );
     assert!(
         ds.iter()
@@ -300,11 +273,7 @@ fn a_receiver_is_refused() {
     // Law: class method only, NO self — the call spells the class, not
     // a value
     let ds = diags_of(
-        "class Point { x: f32; y: f32; }\
-         impl Point {\
-             [constructor] pub fn from_self(self) -> Self { return Self { x: 0.0, y: 0.0 }; }\
-         }\
-         entry fn main() { }\n",
+        "class Point { x: f32; y: f32; \n             [constructor] pub fn from_self(self) -> Self { return Self { x: 0.0, y: 0.0 }; }         }                  entry fn main() { }\n",
     );
     assert!(
         ds.iter().any(|d| d == "a `[constructor]` member takes no receiver — `fn <free>(..) -> Self` (the call `Type(..)` spells the class, not a value)"),
@@ -315,11 +284,7 @@ fn a_receiver_is_refused() {
 #[test]
 fn the_return_must_be_self_shaped() {
     let ds = diags_of(
-        "class Point { x: f32; y: f32; }\
-         impl Point {\
-             [constructor] pub fn from_xy(x: f32, y: f32) -> f32 { return x; }\
-         }\
-         entry fn main() { }\n",
+        "class Point { x: f32; y: f32; \n             [constructor] pub fn from_xy(x: f32, y: f32) -> f32 { return x; }         }                  entry fn main() { }\n",
     );
     assert!(
         ds.iter().any(|d| d == "a `[constructor]` member returns `Self` (or `?Self` — the try-construction: `Type(..)` then yields `?Type`)"),
@@ -333,11 +298,7 @@ fn the_return_must_be_self_shaped() {
 fn a_struct_impl_marker_is_refused() {
     // structs construct by literal
     let ds = diags_of(
-        "struct P { x: i32; }\
-         impl P {\
-             [constructor] pub fn new(x: i32) -> Self { return Self { x: x }; }\
-         }\
-         entry fn main() { }\n",
+        "struct P { x: i32; \n             [constructor] pub fn new(x: i32) -> Self { return Self { x: x }; }         }                  entry fn main() { }\n",
     );
     assert!(
         ds.iter().any(|d| d == "`P` cannot carry `[constructor]` — structs construct by literal (`P { .. }`); the marker designates a class's call form"),
@@ -355,31 +316,11 @@ fn a_struct_impl_marker_is_refused() {
 }
 
 #[test]
-fn an_enum_impl_marker_is_refused() {
-    let ds = diags_of(
-        "enum Color { Red, Green }\
-         impl Color {\
-             [constructor] pub fn make() -> Color { return Color::Red; }\
-         }\
-         entry fn main() { }\n",
-    );
-    assert!(
-        ds.iter()
-            .any(|d| d.contains("`Color` cannot carry `[constructor]` — only a class can")),
-        "the enum refusal: {ds:?}"
-    );
-}
-
-#[test]
 fn marker_on_a_newtype_is_refused() {
     // the newtype's `Name(v)` surface already IS the construction —
     // nothing to designate
     let ds = diags_of(
-        "class JsonI64(i64);\
-         impl JsonI64 {\
-             [constructor] pub fn make(v: i64) -> Self { return JsonI64(v); }\
-         }\
-         entry fn main() { }\n",
+        "class JsonI64(i64) {             [constructor] pub fn make(v: i64) -> Self { return JsonI64(v); }         }         entry fn main() { }\n",
     );
     assert!(
         ds.iter().any(|d| d == "`JsonI64` cannot carry `[constructor]` — the newtype's call surface (`JsonI64(v)`) already IS the construction; there is nothing to designate"),
@@ -392,19 +333,7 @@ fn the_newtype_mint_keeps_precedence_beside_a_ctor() {
     // `JsonI64(64)` still mints while an unrelated class carries a
     // constructor — the two call surfaces never collide
     let v = run_returns(
-        "use core::{ panic };\
-         class Point { x: i32; y: i32; }\
-         impl Point {\
-             [constructor] pub fn from_xy(x: i32, y: i32) -> Self { return Self { x: x, y: y }; }\
-         }\
-         class JsonI64(i64);\
-         entry fn main() -> i32 {\
-             let p = Point(1, 2);\
-             if (p.x != 1) { return 1; }\
-             let j = JsonI64(64);\
-             if (j.inner != 64) { return 2; }\
-             return 0;\
-         }\n",
+        "use core::{ panic };         class Point { x: i32; y: i32; \n             [constructor] pub fn from_xy(x: i32, y: i32) -> Self { return Self { x: x, y: y }; }         }                  class JsonI64(i64);         entry fn main() -> i32 {             let p = Point(1, 2);             if (p.x != 1) { return 1; }             let j = JsonI64(64);             if (j.inner != 64) { return 2; }             return 0;         }\n",
     )
     .expect("runs");
     assert_eq!(v, 0);
@@ -415,11 +344,7 @@ fn the_newtype_mint_keeps_precedence_beside_a_ctor() {
 #[test]
 fn unknown_words_name_the_three_designated_surfaces() {
     let ds = diags_of(
-        "class P { x: i32; }\
-         impl P {\
-             [fragile] pub fn m(self) -> i32 { return self.x; }\
-         }\
-         entry fn main() { }\n",
+        "class P { x: i32; \n             [fragile] pub fn m(self) -> i32 { return self.x; }         }                  entry fn main() { }\n",
     );
     assert!(
         ds.iter().any(|d| d == "`[fragile]` is not a designated surface — the closed marker set is `[disposal]`, `[iterable]`, and `[constructor]`"),
@@ -439,7 +364,7 @@ fn markers_outside_inherent_bodies_stay_parse_rejects() {
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("marks an inherent impl member")),
+            .any(|d| d.msg.contains("marks an inherent member")),
         "an interface-body marker must diagnose: {diags:?}"
     );
     // a free fn's marker never parses either (the top level takes no
@@ -464,7 +389,7 @@ fn markers_outside_inherent_bodies_stay_parse_rejects() {
         p.ast()
             .errors()
             .iter()
-            .any(|d| d.msg.contains("expected `{`, found `for`")),
+            .any(|d| d.msg.contains("expected a declaration, found `impl`")),
         "the trait-impl spelling dies at the parser: {:?}",
         p.ast().errors()
     );
@@ -519,29 +444,13 @@ fn generic_class_ctor_rides_the_unification_path() {
     // infer from the expected type's instantiation (or refuse to,
     // identically)
     let v = run_returns(
-        "use core::{ panic };\
-         class Box<T> { v: T; }\
-         impl<T> Box<T> {\
-             [constructor] pub fn of(v: T) -> Self { return Self { v: v }; }\
-             pub fn get(self) -> T { return self.v; }\
-         }\
-         entry fn main() -> i32 {\
-             let b: Box<i32> = Box(3);\
-             if (b.get() != 3) { return 1; }\
-             let b2 = Box<i32>::of(4);\
-             if (b2.get() != 4) { return 2; }\
-             return 0;\
-         }\n",
+        "use core::{ panic };         class Box<T> { v: T; \n             [constructor] pub fn of(v: T) -> Self { return Self { v: v }; }             pub fn get(self) -> T { return self.v; }         }                  entry fn main() -> i32 {             let b: Box<i32> = Box(3);             if (b.get() != 3) { return 1; }             let b2 = Box<i32>::of(4);             if (b2.get() != 4) { return 2; }             return 0;         }\n",
     )
     .expect("runs");
     assert_eq!(v, 0);
     // and the inference miss is the member call's own — identical text
     let ds = diags_of(
-        "class Box<T> { v: T; }\
-         impl<T> Box<T> {\
-             [constructor] pub fn of(v: T) -> Self { return Self { v: v }; }\
-         }\
-         entry fn main() { let b = Box(3); }\n",
+        "class Box<T> { v: T; \n             [constructor] pub fn of(v: T) -> Self { return Self { v: v }; }         }                  entry fn main() { let b = Box(3); }\n",
     );
     assert!(
         ds.iter().any(|d| d == "cannot infer the type arguments for `Box` — annotate the binding (`let c: Box<T> = Box::of(..)`)"),
@@ -555,8 +464,7 @@ const POINT_PKG: &str = "\
 pub class Point {
     x: f32;
     y: f32;
-}
-impl Point {
+
     [constructor] pub fn from_xy(x: f32, y: f32) -> Self {
         return Self { x: x, y: y };
     }
@@ -594,10 +502,7 @@ fn a_private_ctor_does_not_cross() {
     let g = graph(&[
         (
             "geometry",
-            "pub class Point { x: f32; y: f32; }\
-          impl Point {\
-              [constructor] fn from_xy(x: f32, y: f32) -> Self { return Self { x: x, y: y }; }\
-          }\n",
+            "pub class Point { x: f32; y: f32; \n              [constructor] fn from_xy(x: f32, y: f32) -> Self { return Self { x: x, y: y }; }          }          ",
         ),
         (
             "app",

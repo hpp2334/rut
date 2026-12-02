@@ -195,7 +195,7 @@ fn resolve_on_ty<'a>(
         return MemberHit::None;
     };
     if staged.all(|f| std::ptr::eq(f.file, first.file) && f.h == first.h) {
-        MemberHit::Found(MemberTarget::ImplFn(first))
+        MemberHit::Found(MemberTarget::Method(first))
     } else {
         MemberHit::None
     }
@@ -238,7 +238,7 @@ fn target_visible(w: &World, file: FileId, target: &MemberTarget<'_>) -> bool {
         | MemberTarget::PrimitiveMember(_)
         | MemberTarget::EnumMember(_)
         | MemberTarget::IfaceMember(_) => true,
-        MemberTarget::ImplFn(f) => member_dial_allows(w, file, f.file, f.vis()),
+        MemberTarget::Method(f) => member_dial_allows(w, file, f.file, f.vis()),
     }
 }
 
@@ -461,7 +461,7 @@ where
         }
         for f in i.fns() {
             if f.name() == member && f.owner().as_deref() == Some(ty_name) {
-                return Some(MemberTarget::ImplFn(f));
+                return Some(MemberTarget::Method(f));
             }
         }
     }
@@ -487,7 +487,7 @@ pub(crate) fn member_callee<'a>(
 /// callee — nothing prices
 pub(crate) fn callee_fn_view(t: MemberTarget<'_>) -> Option<FnView<'_>> {
     match t {
-        MemberTarget::ImplFn(f) => Some(f),
+        MemberTarget::Method(f) => Some(f),
         MemberTarget::ClassMember(m)
         | MemberTarget::StructMember(m)
         | MemberTarget::PrimitiveMember(m)
@@ -648,7 +648,7 @@ pub(crate) enum MemberTarget<'a> {
     /// an enum member
     EnumMember(MemberView<'a>),
     /// an impl-block method
-    ImplFn(FnView<'a>),
+    Method(FnView<'a>),
     /// an interface's declared member
     IfaceMember(MemberView<'a>),
 }

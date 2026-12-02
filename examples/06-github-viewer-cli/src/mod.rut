@@ -130,34 +130,7 @@ struct Entry {
     size: i64;      // absent (jsDelivr's directories) lands as 0
     hash: ?str;     // the entry's integrity hash, verbatim from the CDN
     files: ?Vec<Entry>;  // present = a directory (walked, never printed)
-}
 
-// The files array. A bare `Vec<Entry>` never satisfies anything —
-// satisfaction is having the members on the type's OWN inherent impl,
-// and a container carries none — so the array shape rides this LOCAL
-// generic fn: at T = Entry it monomorphizes in THIS unit, and
-// `T::decode(r)` dispatches Entry's own `decode` member recursively.
-// (The wrapper route exists — `decode_json<JsonVec<Entry>>` over
-// json's pouch group, `.to_vec()` unwraps — but the direct reader
-// loop keeps the recursive shape in one spelled place.)
-fn decode_entry_files<T requires JsonDeserialize>(r: JsonReader) -> (?Vec<T>, ?DecodeJsonError) {
-    let v = Vec<T>::new();
-    r.begin_array();
-    while (r.more()) {
-        let (x, e) = T::decode(r);
-        if (e != nil) { return (nil, e); }
-        v.push(x!);
-    }
-    r.end_array();
-    if (r.error() != nil) { return (nil, r.error()); }
-    return (v, nil);
-}
-
-// the entry's decode member — spelled on Entry's OWN inherent impl,
-// which is the whole admission: json's `JsonDeserialize` interface is
-// satisfied STRUCTURALLY, by having the member (its `requires` bounds
-// check the member set at instantiation).
-impl Entry {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         r.begin_object();
         let name: ?str = nil;
@@ -199,25 +172,7 @@ impl Entry {
         }
         return (Entry { name: nm, size: sz, hash: hash, files: files }, nil);
     }
-}
 
-// the serialize twin — load-bearing, not decoration. `Vec<T>` has no
-// encode members of its own (a bare container never satisfies — the
-// wrapper route is `JsonVec(kids).encode(w)` over json's pouch group),
-// so the array row rides a LOCAL generic shim, the `decode_entry_files`
-// twin: at T = Entry it monomorphizes in THIS unit, and `x.encode(w)`
-// dispatches Entry's own `encode` member recursively.
-fn encode_entry_array<T requires JsonSerialize>(kids: Vec<T>, w: JsonWriter) -> nil {
-    w.begin_array();
-    for (let x of kids) {
-        x!.encode(w);
-    }
-    w.end_array();
-}
-
-// the entry's encode member — Entry's own inherent impl again (the
-// structural twin of `decode` above).
-impl Entry {
     pub fn encode(self, w: JsonWriter) -> nil {
         w.begin_object();
         w.key("name");
@@ -238,9 +193,72 @@ impl Entry {
     }
 }
 
+// The files array. A bare `Vec<Entry>` never satisfies anything —
+// satisfaction is having the members on the type's OWN body,
+// and a container carries none — so the array shape rides this LOCAL
+// generic fn: at T = Entry it monomorphizes in THIS unit, and
+// `T::decode(r)` dispatches Entry's own `decode` member recursively.
+// (The wrapper route exists — `decode_json<JsonVec<Entry>>` over
+// json's pouch group, `.to_vec()` unwraps — but the direct reader
+// loop keeps the recursive shape in one spelled place.)
+fn decode_entry_files<T requires JsonDeserialize>(r: JsonReader) -> (?Vec<T>, ?DecodeJsonError) {
+    let v = Vec<T>::new();
+    r.begin_array();
+    while (r.more()) {
+        let (x, e) = T::decode(r);
+        if (e != nil) { return (nil, e); }
+        v.push(x!);
+    }
+    r.end_array();
+    if (r.error() != nil) { return (nil, r.error()); }
+    return (v, nil);
+}
+
+// the entry's decode member — spelled on Entry's OWN body,
+// which is the whole admission: json's `JsonDeserialize` interface is
+// satisfied STRUCTURALLY, by having the member (its `requires` bounds
+// check the member set at instantiation).
+
+// the serialize twin — load-bearing, not decoration. `Vec<T>` has no
+// encode members of its own (a bare container never satisfies — the
+// wrapper route is `JsonVec(kids).encode(w)` over json's pouch group),
+// so the array row rides a LOCAL generic shim, the `decode_entry_files`
+// twin: at T = Entry it monomorphizes in THIS unit, and `x.encode(w)`
+// dispatches Entry's own `encode` member recursively.
+fn encode_entry_array<T requires JsonSerialize>(kids: Vec<T>, w: JsonWriter) -> nil {
+    w.begin_array();
+    for (let x of kids) {
+        x!.encode(w);
+    }
+    w.end_array();
+}
+
+// the entry's encode member — Entry's own body again (the
+// structural twin of `decode` above).
+
 // the document root — only its `files` array matters here
 struct Root {
     files: ?Vec<Entry>;
+
+    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
+        r.begin_object();
+        let files: ?Vec<Entry> = nil;
+        while (true) {
+            let k = r.key();
+            if (k == nil) { break; }
+            when (k!) {
+                "files" -> {
+                    let (v, e) = decode_entry_files<Entry>(r);
+                    if (e != nil) { return (nil, e); }
+                    files = v;
+                },
+                else -> { r.skip(); },
+            }
+        }
+        r.end_object();
+        if (r.error() != nil) { return (nil, r.error()); }
+        return (Root { files: files }, nil);
+    }
 }
 
 // the root decode, shimmed locally. The entry `decode_json_bytes<Root>`
@@ -267,29 +285,8 @@ fn decode_root_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonEr
     return (v, nil);
 }
 
-// the root's decode member — Root's own inherent impl (the structural
+// the root's decode member — Root's own body (the structural
 // admission again: having the member is the interface).
-impl Root {
-    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        r.begin_object();
-        let files: ?Vec<Entry> = nil;
-        while (true) {
-            let k = r.key();
-            if (k == nil) { break; }
-            when (k!) {
-                "files" -> {
-                    let (v, e) = decode_entry_files<Entry>(r);
-                    if (e != nil) { return (nil, e); }
-                    files = v;
-                },
-                else -> { r.skip(); },
-            }
-        }
-        r.end_object();
-        if (r.error() != nil) { return (nil, r.error()); }
-        return (Root { files: files }, nil);
-    }
-}
 
 // ------------------------------------------------------- formatting ---
 

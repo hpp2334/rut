@@ -114,8 +114,7 @@ use std::rc::Rc;
 
 const DISP: &str = r#"
 use core::{ DisposalContext };
-struct A { n: i32 = 0; }
-impl A { [disposal] fn release(self, cx: DisposalContext) { Logger::new("t").info(f"gone {self.n}"); } }
+struct A { n: i32 = 0;  [disposal] fn release(self, cx: DisposalContext) { Logger::new("t").info(f"gone {self.n}"); } }
 "#;
 
 #[test]
@@ -186,8 +185,7 @@ entry fn main() -> i32 {{
 fn the_disposal_row_rides_the_binary() {
     let src = r#"
 use core::{ DisposalContext };
-struct A { n: i32 = 0; }
-impl A { [disposal] fn release(self, cx: DisposalContext) { } }
+struct A { n: i32 = 0;  [disposal] fn release(self, cx: DisposalContext) { } }
 entry fn main() -> i32 { let a = A { n: 9 }; return 0; }
 "#;
     let out = compiled("app_main", src);
@@ -227,8 +225,7 @@ entry fn main() -> i32 { let a = A { n: 9 }; return 0; }
 #[test]
 fn disposal_requires_the_import() {
     let body = r#"
-struct A { n: i32 = 0; }
-impl A { [disposal] fn release(self, cx: DisposalContext) { } }
+struct A { n: i32 = 0;  [disposal] fn release(self, cx: DisposalContext) { } }
 entry fn main() -> i32 { let a = A { n: 9 }; return a.n; }
 "#;
     // no use at all: the cx-type miss names the fix
@@ -243,14 +240,14 @@ entry fn main() -> i32 { let a = A { n: 9 }; return a.n; }
     assert!(out.program.is_none(), "the bare source must not compile");
 
     // the removed `impl Disposal for Q` spelling dies at the parser
-    // (the `for` branch is deleted from the impl grammar — disposal is
-    // the `[disposal]` marker on the type's own inherent impl)
+    // (`impl` is no item — disposal is the `[disposal]` marker on the
+    // type's own body)
     let gone = "use core::{ DisposalContext };\nclass Q { }\nimpl Disposal for Q { fn dispose(self, cx: DisposalContext) { } }\nentry fn main() -> i32 { return 0; }\n".to_string();
     let out = compiled("app_main", &gone);
     assert!(
         out.diags
             .iter()
-            .any(|d| d.msg.contains("expected `{`, found `for`")),
+            .any(|d| d.msg.contains("expected a declaration, found `impl`")),
         "the removed spelling dies at the parser: {:?}",
         out.diags
     );

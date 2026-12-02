@@ -40,9 +40,8 @@ use nmap_host::{ map_new, map_len,
 // is the union bound itself.
 pub class HashMap<K requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | bool | str | bytes, V> {
     t: opaque;    // the host table — the whole state
-}
 
-impl<K, V> HashMap<K, V> {
+
     [constructor] pub fn new() -> Self {
         return HashMap::with_capacity(8);
     }
@@ -150,14 +149,14 @@ impl<K, V> HashMap<K, V> {
     }
 }
 
+
 // `HashSet<T>` — the same host table, no value machinery: it shares
 // the map's `hput` lane and reads bit 0 of the packed answer, the
 // handle ignored.
 pub class HashSet<T requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | bool | str | bytes> {
     t: opaque;
-}
 
-impl<T> HashSet<T> {
+
     [constructor] pub fn new() -> Self {
         return HashSet::with_capacity(8);
     }
@@ -196,3 +195,4 @@ impl<T> HashSet<T> {
         }
     }
 }
+

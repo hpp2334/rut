@@ -8,15 +8,15 @@ use ink::{ Logger };
 
 class Tile {
     n: i32;
-}
 
-impl Tile {
+
     fn new(n: i32) -> Self {
         return Self { n: n };
     }
 
     fn id(self) -> i32 { return self.n; }
 }
+
 
 // the cache's whole job today: hold entries, evict on demand.
 // The hit returns the STORED cell — it shares the cache's element.

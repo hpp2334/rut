@@ -60,12 +60,12 @@ through a materialized value.
 ```rut
 use ink::{ Logger };
 
-class Tally { n: i32; }
+class Tally { n: i32; 
 
-impl Tally {
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn plus(self, k: i32) -> i32 { return self.n + k; }
 }
+
 
 fn apply(f: fn(Tally, i32) -> i32, t: Tally, k: i32) -> i32 { return f(t, k); }
 

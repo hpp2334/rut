@@ -16,11 +16,14 @@ use common::*;
 /// member on the same owner
 const ROOT: &str = "mod m;\nmod n;\n\nstruct Counter {\n    n: i32;\n}\n\nfn use_it(c: Counter) -> i32 {\n    return c.bump();\n}\n";
 
-/// the one impl carrier — `m`'s spelling of the member
-const M_IMPL: &str = "impl Counter {\n    pub fn bump(self) -> i32 { return self.n + 1; }\n}\n";
+/// the one carrier — `m`'s spelling of the member (a full type decl:
+/// the body IS the member home)
+const M_IMPL: &str =
+    "struct Counter {\n    n: i32;\n\n    pub fn bump(self) -> i32 { return self.n + 1; }\n}\n";
 
-/// the second impl carrier — `n`'s spelling of the same member
-const N_IMPL: &str = "impl Counter {\n    pub fn bump(self) -> i32 { return self.n + 2; }\n}\n";
+/// the second carrier — `n`'s spelling of the same member
+const N_IMPL: &str =
+    "struct Counter {\n    n: i32;\n\n    pub fn bump(self) -> i32 { return self.n + 2; }\n}\n";
 
 /// two mounted impl fns of the owner name, one package: the sweep
 /// stages both (both are mounts, neither is the embedded prelude) and

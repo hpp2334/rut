@@ -92,16 +92,7 @@ fn run_returns(src: &str) -> Result<i32, String> {
 /// spelled arg node's own span).
 #[test]
 fn non_generic_method_type_args_are_the_arity_error() {
-    let src = "class Box2 {\n\
-               \x20   v: i32 = 0;\n\
-               }\n\
-               impl Box2 {\n\
-               \x20   fn bump(self) -> i32 { return self.v; }\n\
-               }\n\
-               entry fn main() -> i32 {\n\
-               \x20   let b = Box2 {};\n\
-               \x20   return b.bump<i64>();\n\
-               }\n";
+    let src = "class Box2 {\n               \x20   v: i32 = 0;\n               \n\n               \x20   fn bump(self) -> i32 { return self.v; }\n               }\n               entry fn main() -> i32 {\n               \x20   let b = Box2 {};\n               \x20   return b.bump<i64>();\n               }\n";
     let ds = compile(src).diags;
     assert_eq!(ds.len(), 1, "one diagnostic, not a cascade: {ds:?}");
     assert_eq!(
@@ -140,16 +131,7 @@ fn extern_method_type_args_are_the_arity_error() {
 /// span (the same lanes an `x: T` slot rides).
 #[test]
 fn unknown_type_argument_errs_at_the_arg_span() {
-    let src = "class Ctx2 {\n\
-               \x20   n: i32 = 0;\n\
-               }\n\
-               impl Ctx2 {\n\
-               \x20   fn get<T, A>(self, a: A) -> i32 { let _ = a; return self.n; }\n\
-               }\n\
-               entry fn main() -> i32 {\n\
-               \x20   let c = Ctx2 {};\n\
-               \x20   return c.get<Bogus>(1);\n\
-               }\n";
+    let src = "class Ctx2 {\n               \x20   n: i32 = 0;\n               \n\n               \x20   fn get<T, A>(self, a: A) -> i32 { let _ = a; return self.n; }\n               }\n               entry fn main() -> i32 {\n               \x20   let c = Ctx2 {};\n               \x20   return c.get<Bogus>(1);\n               }\n";
     let ds = compile(src).diags;
     assert_eq!(ds.len(), 1, "one diagnostic, not a cascade: {ds:?}");
     assert_eq!(ds[0].msg, "unknown type `Bogus`", "{ds:?}");
@@ -164,20 +146,7 @@ fn unknown_type_argument_errs_at_the_arg_span() {
 #[test]
 fn legal_spelled_inferred_and_bare_calls_compile_and_run() {
     let v = run_returns(
-        "class Store2 {\n\
-         \x20   n: i32 = 7;\n\
-         }\n\
-         impl Store2 {\n\
-         \x20   fn get<T>(self, a: T) -> i32 { let _ = a; return self.n; }\n\
-         \x20   fn one(self) -> i32 { return 1; }\n\
-         }\n\
-         entry fn main() -> i32 {\n\
-         \x20   let s = Store2 { n: 7 };\n\
-         \x20   let exact = s.get<u32>(1);\n\
-         \x20   let inferred = s.get(\"two\");\n\
-         \x20   let bare = s.one();\n\
-         \x20   return exact + inferred + bare;\n\
-         }\n",
+        "class Store2 {\n         \x20   n: i32 = 7;\n         \n\n         \x20   fn get<T>(self, a: T) -> i32 { let _ = a; return self.n; }\n         \x20   fn one(self) -> i32 { return 1; }\n         }\n         entry fn main() -> i32 {\n         \x20   let s = Store2 { n: 7 };\n         \x20   let exact = s.get<u32>(1);\n         \x20   let inferred = s.get(\"two\");\n         \x20   let bare = s.one();\n         \x20   return exact + inferred + bare;\n         }\n",
     )
     .expect("runs");
     assert_eq!(v, 15, "7 + 7 + 1 — every legal shape answered");

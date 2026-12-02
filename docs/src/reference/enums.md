@@ -99,19 +99,18 @@ use ink::{ Logger };
 
 enum Dial { Low, High }
 
-impl Dial {
-    fn default() -> Self { return Dial::Low; }
-    fn flipped(self) -> Dial {
-        return when (self) {
-            Dial::Low  -> Dial::High,
-            Dial::High -> Dial::Low,
-        };
-    }
+fn dial_default() -> Dial { return Dial::Low; }
+
+fn dial_flipped(d: Dial) -> Dial {
+    return when (d) {
+        Dial::Low  -> Dial::High,
+        Dial::High -> Dial::Low,
+    };
 }
 
 entry fn main() {
     let log = Logger("t");
-    let d = Dial::default().flipped();
+    let d = dial_flipped(dial_default());
     log.info(when (d) {
         Dial::Low  -> "low",
         Dial::High -> "high",
@@ -143,9 +142,11 @@ use ink::{ Logger };
 
 enum Light { Green, Yellow, Red }
 
-impl Light {
+class LightCycle {
+    cur: Light;
+
     [iterable] fn iterate(self, emit: fn(Light) -> bool) {
-        let cur = self;
+        let cur = self.cur;
         for (let i = 0; i < 3; i += 1) {
             if (!emit(cur)) { return; }
             cur = when (cur) {
@@ -159,7 +160,7 @@ impl Light {
 
 entry fn main() {
     let log = Logger("t");
-    for (let l of Light::Red) {
+    for (let l of LightCycle { cur: Light::Red }) {
         log.info(f"{l}");
     }
 }

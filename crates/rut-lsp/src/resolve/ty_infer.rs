@@ -539,7 +539,7 @@ fn member_ret<'a>(
             };
             call_ret(home, idxs, ast, &f, m.ty(), written, args, qual)
         }
-        MemberTarget::ImplFn(f) => call_ret(home, idxs, ast, &f, f.ret(), written, args, qual),
+        MemberTarget::Method(f) => call_ret(home, idxs, ast, &f, f.ret(), written, args, qual),
         // an enum variant is no callee — nothing to price
         MemberTarget::EnumMember(_) => None,
     }
@@ -550,9 +550,14 @@ fn member_ret<'a>(
 /// wrong text); a `self` slot types as the head's own name. A generic
 /// member (or a generic owner) is no monomorphic value — a miss too.
 fn member_value_ty(idxs: &[&File], ty_head: &str, member: &str) -> Option<Ty> {
-    let MemberTarget::ImplFn(fv) = super::member_callee_in(idxs.iter().copied(), ty_head, member)?
-    else {
-        return None; // a field / enum variant is not a value
+    let fv = match super::member_callee_in(idxs.iter().copied(), ty_head, member)? {
+        // a body method (the member home) rides its own node
+        MemberTarget::ClassMember(m) | MemberTarget::StructMember(m) => FnView {
+            file: m.file,
+            h: m.h,
+        },
+        MemberTarget::Method(f) => f,
+        _ => return None, // a field / interface signature / enum variant is not a value
     };
     // an async member has no value (the free-fn rule)
     if fv.is_async() || !fv.generics().is_empty() || head_is_generic(idxs, ty_head) {

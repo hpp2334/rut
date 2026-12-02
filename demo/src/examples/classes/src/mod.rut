@@ -15,9 +15,8 @@ use ink::{ Logger };
 
 class Counter {
     n: i32 = 0;             // field initializer — module-private
-}
 
-impl Counter {
+
     pub fn new() -> Self {                 // the construction surface — a
         return Self { };               // class method (no self); free to
     }                                   // run logic. `new` is a convention,
@@ -30,12 +29,12 @@ impl Counter {
     pub fn count(self) -> i32 { return self.n; }  // plain method; no get/set syntax
 }
 
+
 class Rect {
     w: f32;
     h: f32;
-}
 
-impl Rect {
+
     pub fn new(w: f32, h: f32) -> Self {     // construction VALIDATES — it's
         if (w <= 0 || h <= 0) {        // just a function
             panic("Rect: negative extents");
@@ -50,13 +49,13 @@ impl Rect {
     pub fn area(self) -> f32 { return self.w * self.h; }
 }
 
+
 // Try-construction: a class method returning a pointer — nil on failure.
 class Version {
     major: i32;
     minor: i32;
-}
 
-impl Version {
+
     pub fn parse(s: str) -> ?Version {
         // ... split "1.2" — on failure:
         return nil;                        // nil = the validation failed
@@ -64,6 +63,7 @@ impl Version {
 
     pub fn label(self) -> str { return f"{self.major}.{self.minor}"; }
 }
+
 
 fn classes() {
     let log = Logger("classes");

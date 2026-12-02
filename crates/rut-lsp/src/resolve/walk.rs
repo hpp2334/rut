@@ -426,7 +426,7 @@ fn target_defs(w: &World, target: &MemberTarget) -> Vec<Def> {
         | MemberTarget::PrimitiveMember(m)
         | MemberTarget::EnumMember(m)
         | MemberTarget::IfaceMember(m) => node_def(w, m.file, m.h),
-        MemberTarget::ImplFn(f) => node_def(w, f.file, f.h),
+        MemberTarget::Method(f) => node_def(w, f.file, f.h),
     };
     vec![def]
 }

@@ -128,19 +128,8 @@ fn gen_doc(rows: i32, vals_n: i32, alpha: Vec<str>) -> str {
 //    "vals":[v0..v5],"tags":["ab","cd","ef"],"note":null,
 //    "meta":{"rev":R,"kind":"kl"}}
 
-struct DocMeta { rev: i64; kind: str; }
-struct DocRow {
-    id: i64;
-    name: str;
-    active: bool;
-    score: f64;
-    vals: Vec<i64>;
-    tags: Vec<str>;
-    note: ?i64;
-    meta: DocMeta;
-}
+struct DocMeta { rev: i64; kind: str; 
 
-impl DocMeta {
     pub fn encode(self, w: JsonWriter) -> nil {
         w.begin_object();
         w.key("rev");
@@ -150,15 +139,17 @@ impl DocMeta {
         w.end_object();
     }
 }
+struct DocRow {
+    id: i64;
+    name: str;
+    active: bool;
+    score: f64;
+    vals: Vec<i64>;
+    tags: Vec<str>;
+    note: ?i64;
+    meta: DocMeta;
 
-// DocMeta's DECODE is not spelt as a delegating member here: the
-// interface-static form `DocMeta::decode(r)` is not an admitted
-// receiver (struct types aren't in the static-call receiver set), so
-// DocRow's decode inlines the shape directly onto the reader — see
-// the "meta" arm below. The ENCODE side rides normal method dispatch
-// (`self.meta.encode(w)` — the interface satisfaction is structural).
 
-impl DocRow {
     pub fn encode(self, w: JsonWriter) -> nil {
         w.begin_object();
         w.key("id");
@@ -196,9 +187,8 @@ impl DocRow {
         self.meta.encode(w);
         w.end_object();
     }
-}
 
-impl DocRow {
+
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         r.begin_object();
         let id: ?i64 = nil;
@@ -311,6 +301,16 @@ impl DocRow {
                          vals: vi, tags: ti, note: note, meta: mi }, nil);
     }
 }
+
+
+// DocMeta's DECODE is not spelt as a delegating member here: the
+// interface-static form `DocMeta::decode(r)` is not an admitted
+// receiver (struct types aren't in the static-call receiver set), so
+// DocRow's decode inlines the shape directly onto the reader — see
+// the "meta" arm below. The ENCODE side rides normal method dispatch
+// (`self.meta.encode(w)` — the interface satisfaction is structural).
+
+
 
 // ----------------------------------------------------------------- fold ---
 // (the pre-registered value checksum; mirrored bit-for-bit by the JS

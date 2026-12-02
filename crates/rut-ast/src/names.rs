@@ -86,14 +86,6 @@ fn item_names(ast: &crate::Ast, item: ItemRef, out: &mut Vec<(Span, IdentId)>) {
             decl!(crate::InterfaceNode, h);
             method_names(ast, &h.get(ast).methods, out);
         }
-        ItemRef::Impl(h) => {
-            let d = h.get(ast);
-            ty_names(ast, d.target, out);
-            for (_, b) in &d.bounds {
-                ty_names(ast, *b, out);
-            }
-            method_names(ast, &d.methods, out);
-        }
         ItemRef::Primitive(h) => {
             decl!(crate::PrimitiveNode, h);
             method_names(ast, &h.get(ast).members, out);

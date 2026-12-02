@@ -472,35 +472,6 @@ fn host_async_fn_terminates_on_malformed() {
     }
 }
 
-#[test]
-fn builtin_impl_spelling_is_dead() {
-    // the one-surface law: every engine-implemented member declares on
-    // its type's OWN body — `builtin impl <prim> { .. }` is no
-    // grammar. The `builtin` frame refuses at the kind word
-    let (_, diags) = parse(
-        "prelude builtin impl i32 {\n\
-         \x20   fn wrapping_add(self, y: i32) -> i32;\n\
-         }",
-        Mode::Decl,
-    );
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("`builtin` spells its kind")),
-        "a `builtin impl` spelling must diagnose: {diags:?}"
-    );
-    // an implementation file refuses the whole surface family first
-    // (the mode gate fires before the kind word)
-    let (_, diags) = parse(
-        "prelude builtin impl i32 { fn abs(self) -> i32; }",
-        Mode::Impl,
-    );
-    assert!(
-        diags.iter().any(|d| d.msg.contains("belong in a `.d.rut`")),
-        "builtin impl in a .rut must be diagnosed: {diags:?}"
-    );
-}
-
 const BUILTIN_PRIMITIVE: &str = "\
 prelude builtin primitive opaque {
     fn new<T>(v: T) -> Self;
@@ -577,7 +548,7 @@ fn builtin_primitive_takes_no_generics() {
 fn the_two_builtin_spellings_parse_clean() {
     // TWO strict spellings: `prelude builtin` binds ambient, `pub
     // builtin` is the import-gated form. Both parse cleanly and both
-    // keep the full builtin grammar (fn / class / impl / primitive).
+    // keep the full builtin grammar (fn / class / primitive).
     let (doc, diags) = parse("prelude builtin fn own<T>(x: T) -> T;", Mode::Decl);
     let ast = doc.ast();
     assert!(
@@ -619,14 +590,6 @@ fn the_two_builtin_spellings_parse_clean() {
         let (_, diags) = parse(src, Mode::Decl);
         assert!(diags.is_empty(), "`{src}` must parse clean: {diags:?}");
     }
-    // `impl` is no kind word — the spelling diagnoses like a bare one
-    let (_, diags) = parse("pub builtin impl i32 { fn abs(self) -> i32; }", Mode::Decl);
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("`builtin` spells its kind")),
-        "the dead `builtin impl` spelling draws the kind error: {diags:?}"
-    );
     let (_, diags) = parse("pub builtin trait Mark { }", Mode::Decl);
     assert!(
         diags
@@ -868,7 +831,7 @@ pub struct Pair {
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 4, "{items:?}");
-    // a struct stays fields-only (methods are classes' impl surface)
+    // a struct declares its methods in its own body too
     let ItemRef::Struct(sh) = items[3] else {
         panic!("expected the struct, got {:?}", items[3]);
     };
@@ -901,9 +864,7 @@ pub struct Pair {
     assert!(!diags.is_empty(), "a bodiless fn refuses in .rut");
     let (_, diags) = parse("class C {\n    pub fn m(self) -> C;\n}", Mode::Impl);
     assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("methods live in `impl` blocks")),
-        "class members keep the impl-blocks law in .rut: {diags:?}"
+        !diags.is_empty(),
+        "a bodiless body method refuses in .rut: {diags:?}"
     );
 }

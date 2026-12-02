@@ -104,10 +104,28 @@ fn a_struct_literal_label_answers_the_field() {
 #[test]
 fn method_call_jumps_to_the_impl_fn_name() {
     let mut s = S::boot();
-    let src = "class Circle {\n    r: f64;\n}\nimpl Circle {\n    fn area(self) -> f64 { return 3.14; }\n}\nfn go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.area();\n}\n";
+    let src = "class Circle {\n    r: f64;\n\n    fn area(self) -> f64 { return 3.14; }\n}\nfn go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.area();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "c.area", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_target(src, &hits[0], "area(self)", 1, 4, "the impl fn name");
+}
+
+#[test]
+fn a_body_method_resolves_through_the_type_parent() {
+    // the member-home law's LSP pin: hover and definition both find a
+    // method declared in its type's body, the owner read from the
+    // parent class decl (FnView::owner)
+    let mut s = S::boot();
+    let src = "class Counter {\n    n: i32;\n\n    fn bump(self) -> i32 { self.n += 1; return self.n; }\n}\nfn go(c: Counter) -> i32 { return c.bump(); }\n";
+    let uri = "file:///t/main.rut";
+    let md = markdown(s.hover_in(uri, src, "c.bump", 1, 2));
+    assert!(
+        md.contains("fn bump(self) -> i32") && md.contains("in `Counter`"),
+        "{md}"
+    );
+    let hits = s.def_in(uri, src, "c.bump", 1, 2);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_target(src, &hits[0], "bump(self)", 1, 4, "the body method's name");
 }
 
 #[test]
@@ -115,7 +133,7 @@ fn a_member_value_jumps_to_the_impl_fn_name() {
     // `Bar::g` in a VALUE position (no call parens) is the member's
     // function value — definition still lands on the declaring member
     let mut s = S::boot();
-    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go() -> nil {\n    let y = Bar::g;\n}\n";
+    let src = "class Bar {\n    n: i32;\n\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go() -> nil {\n    let y = Bar::g;\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "Bar::g;", 1, 5);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_target(src, &hits[0], "g(self, x", 1, 1, "the impl fn name");
@@ -356,10 +374,10 @@ fn a_ctor_decl_click_answers_itself() {
     // decl click answers ITSELF, never the cross-pkg fan-out of every
     // other class's ctor the name layers would peek
     let mut s = S::boot();
-    let src = "class Logger {\n    internal: opaque;\n}\n\nimpl Logger {\n    [constructor] pub fn new(name: str) -> Self {\n        return Self { internal: 1 };\n    }\n}\n";
+    let src = "class Logger {\n    internal: opaque;\n\n    [constructor] pub fn new(name: str) -> Self {\n        return Self { internal: 1 };\n    }\n}\n";
     s.index_file(
         "file:///ws/flow/lib.rut",
-        "class Ctx {\n    internal: opaque;\n}\n\nimpl Ctx {\n    [constructor] pub fn new(cap: i32) -> Self {\n        return Self { internal: 2 };\n    }\n}\n",
+        "class Ctx {\n    internal: opaque;\n\n    [constructor] pub fn new(cap: i32) -> Self {\n        return Self { internal: 2 };\n    }\n}\n",
     );
     let uri = "file:///t/main.rut";
     let hits = s.def_in(uri, src, "fn new", 1, 3);
@@ -786,8 +804,7 @@ fn member_definition_gates_the_foreign_privates() {
         "file:///deps/http/mod.rut",
         "http",
         "",
-        "pub class RequestBuilder {\nheaders: str;\n}\n\
-         impl RequestBuilder {\npub fn build(self) -> i32 { return 0; }\n}\n\
+        "pub class RequestBuilder {\nheaders: str;\n\npub fn build(self) -> i32 { return 0; }\n}\n\
          pub fn builder() -> RequestBuilder { return nil; }\n",
     );
     let src = "use http::{ builder };\nfn go() -> nil {\n    let b = builder();\n    b.headers;\n    b.build();\n}\n";
@@ -801,7 +818,7 @@ fn member_definition_gates_the_foreign_privates() {
     assert_eq!(hits[0]["uri"], "file:///deps/http/mod.rut", "{hits:?}");
 
     let own =
-        "class C {\nhidden: i32;\n}\nimpl C {\nfn read(self) -> i32 { return self.hidden; }\n}\n";
+        "class C {\nhidden: i32;\n\nfn read(self) -> i32 { return self.hidden; }\n}\n";
     let hits = s.def_in("file:///t/own.rut", own, "self.hidden", 1, 5);
     assert_eq!(hits.len(), 1, "own privates still jump: {hits:?}");
 }
@@ -944,7 +961,7 @@ fn qualified_annotation_receiver_resolves_members() {
     // the member face of the receiver-inference law: the annotated
     // qualified shape's `.bump` jumps to exactly the module's impl fn
     let mut s = S::boot();
-    let m_src = "pub struct Counter {\n    n: i32;\n}\nimpl Counter {\n    pub fn bump(self) -> i32 { return self.n + 1; }\n}\npub fn mk(n: i32) -> Counter { return Counter { n: n }; }\n";
+    let m_src = "pub struct Counter {\n    n: i32;\n\n    pub fn bump(self) -> i32 { return self.n + 1; }\n}\npub fn mk(n: i32) -> Counter { return Counter { n: n }; }\n";
     s.index_mod_at("file:///ws/pkg/src/m.rut", "pkg", "m", m_src);
     let doc = "mod m;\nentry fn main() -> i32 {\n    let c: m::Counter = m::mk(41);\n    return c.bump();\n}\n";
     let uri = "file:///ws/pkg/src/mod.rut";
@@ -1487,7 +1504,7 @@ fn receiver_caret_at_the_dot_answers_the_receiver() {
     // answered null/[]/[]/[] there.
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
-    let src = "class Box2 {\n    n: i32;\n}\nimpl Box2 {\n    fn bump(self) -> i32 { return self.n; }\n}\nfn go() -> i32 {\n    let p = Box2 { n: 1 };\n    return p.bump();\n}\n";
+    let src = "class Box2 {\n    n: i32;\n\n    fn bump(self) -> i32 { return self.n; }\n}\nfn go() -> i32 {\n    let p = Box2 { n: 1 };\n    return p.bump();\n}\n";
     s.analyze(uri, src);
     // the caret at `p`'s end byte — the DOT itself
     let (l, c) = S::pos_at_byte(src, byte_of(src, "p.bump", 1) + 1);
@@ -1495,11 +1512,11 @@ fn receiver_caret_at_the_dot_answers_the_receiver() {
     assert!(md.contains("let p: Box2"), "{md}");
     let hits = s.def_pos(uri, l, c);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(pos_pair(&hits[0]["range"]["start"]), (7, 8), "{hits:?}");
+    assert_eq!(pos_pair(&hits[0]["range"]["start"]), (6, 8), "{hits:?}");
     let refs = s.refs_pos(uri, (l, c), true);
     assert_eq!(refs.len(), 2, "{refs:?}");
-    assert_eq!(pos_pair(&refs[0]["range"]["start"]), (7, 8), "{refs:?}");
-    assert_eq!(pos_pair(&refs[1]["range"]["start"]), (8, 11), "{refs:?}");
+    assert_eq!(pos_pair(&refs[0]["range"]["start"]), (6, 8), "{refs:?}");
+    assert_eq!(pos_pair(&refs[1]["range"]["start"]), (7, 11), "{refs:?}");
     let tys = s.typedef_in(uri, src, "p.bump", 1, 1);
     assert_eq!(tys.len(), 1, "{tys:?}");
     assert_eq!(pos_pair(&tys[0]["range"]["start"]), (0, 6), "{tys:?}");

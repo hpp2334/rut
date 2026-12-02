@@ -72,35 +72,8 @@ pub struct Widget {
     size: i32 = 0;
     // -- layout
     children: Vec<Widget> = Vec::new();
-}
 
-// ---- the raw constructors ---------------------------------------------
-// The struct literal is spellable only in the type's OWN module (the
-// grammar's Ident-only literal heads), so the raw forms live HERE and
-// the component vocabulary (§5) composes them through the fluent
-// builders. `pub(pkg)`: ui-internal construction surface — biz goes
-// through §5.
 
-pub(pkg) fn of_kind(kind: WKind) -> Widget {
-    return Widget { kind: kind };
-}
-
-pub(pkg) fn of_text(tvar: TVariant, t: str) -> Widget {
-    return Widget { kind: WKind::Text, tvar: tvar, text: t };
-}
-
-pub(pkg) fn of_button(bvar: BVariant, t: str) -> Widget {
-    return Widget { kind: WKind::Button, bvar: bvar, text: t };
-}
-
-pub(pkg) fn of_check(on: bool) -> Widget {
-    return Widget { kind: WKind::Checkbox, on: on };
-}
-
-// ---- the fluent builders (impl Widget, `self -> Self`) ----------
-// The constructors live in the component section (§5).
-
-impl Widget {
     /// Append a child (no variadics — one at a time, per §2.4).
     pub fn w(self, child: Widget) -> Self {
         self.children.push(child);
@@ -126,11 +99,6 @@ impl Widget {
 
     pub fn pad(self, n: i32) -> Self {
         self.pad = n;
-        return self;
-    }
-
-    fn size(self, n: i32) -> Self {
-        self.size = n;
         return self;
     }
 
@@ -213,6 +181,33 @@ impl Widget {
         return self;
     }
 }
+
+// ---- the raw constructors ---------------------------------------------
+// The struct literal is spellable only in the type's OWN module (the
+// grammar's Ident-only literal heads), so the raw forms live HERE and
+// the component vocabulary (§5) composes them through the fluent
+// builders. `pub(pkg)`: ui-internal construction surface — biz goes
+// through §5.
+
+pub(pkg) fn of_kind(kind: WKind) -> Widget {
+    return Widget { kind: kind };
+}
+
+pub(pkg) fn of_text(tvar: TVariant, t: str) -> Widget {
+    return Widget { kind: WKind::Text, tvar: tvar, text: t };
+}
+
+pub(pkg) fn of_button(bvar: BVariant, t: str) -> Widget {
+    return Widget { kind: WKind::Button, bvar: bvar, text: t };
+}
+
+pub(pkg) fn of_check(on: bool) -> Widget {
+    return Widget { kind: WKind::Checkbox, on: on };
+}
+
+// ---- the fluent builders (impl Widget, `self -> Self`) ----------
+// The constructors live in the component section (§5).
+
 
 // ---- the predicates (read by the lowering and the diff) -------------
 

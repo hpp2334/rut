@@ -38,10 +38,7 @@ fn dead_private_free_fn_calling_a_missing_method_diagnoses() {
     // now it is a root, so the bogus call diagnoses (a local class, not
     // std, keeps the test dep-free)
     let ds = diags_of(
-        "class Wob { n: i32 }\n\
-         impl Wob { pub fn get(self) -> i32 { return self.n; } }\n\
-         fn dead(w: Wob) -> i32 { return w.add2(1); }\n\
-         entry fn main() -> i32 { return 0; }\n",
+        "class Wob { n: i32 ;\n pub fn get(self) -> i32 { return self.n; } }\n                  fn dead(w: Wob) -> i32 { return w.add2(1); }\n         entry fn main() -> i32 { return 0; }\n",
     );
     assert!(
         ds.iter().any(|d| d.contains("`Wob` has no method `add2`")),
@@ -54,12 +51,7 @@ fn dead_private_class_method_body_is_checked() {
     // a private method nothing calls: its body now compiles too, so a
     // return-type mismatch inside it diagnoses
     let ds = diags_of(
-        "class Counter { n: i32 }\n\
-         impl Counter {\n\
-         \x20   pub fn new() -> Self { return Counter { n: 0 }; }\n\
-         \x20   fn tally(self) -> i32 { return \"nope\"; }\n\
-         }\n\
-         entry fn main() -> i32 { return 0; }\n",
+        "class Counter { n: i32 ;\n\n         \x20   pub fn new() -> Self { return Counter { n: 0 }; }\n         \x20   fn tally(self) -> i32 { return \"nope\"; }\n         }\n                  entry fn main() -> i32 { return 0; }\n",
     );
     assert!(
         ds.iter().any(|d| d.contains("return type mismatch")),
@@ -72,20 +64,7 @@ fn valid_dead_private_code_compiles_clean() {
     // the control: real dead private code must not start diagnosing —
     // only the bogus bodies do
     let out = compile(
-        "class Counter { n: i32 }\n\
-         impl Counter {\n\
-         \x20   pub fn new() -> Self { return Counter { n: 0 }; }\n\
-         \x20   fn bump(self) -> Self { self.n += 1; return self; }\n\
-         }\n\
-         enum Dial { Low, High }\n\
-         impl Dial {\n\
-         \x20   fn flipped(self) -> Dial {\n\
-         \x20       return when (self) { Dial::Low -> Dial::High, Dial::High -> Dial::Low };\n\
-         \x20   }\n\
-         }\n\
-         fn helper(c: Counter) -> i32 { return c.bump().n; }\n\
-         fn unused_dial() -> Dial { return Dial::Low; }\n\
-         entry fn main() -> i32 { return 0; }\n",
+        "class Counter { n: i32 ;\n\n         \x20   pub fn new() -> Self { return Counter { n: 0 }; }\n         \x20   fn bump(self) -> Self { self.n += 1; return self; }\n         }\n                  enum Dial { Low, High }\n         fn flipped(d: Dial) -> Dial {\n         \x20   return when (d) { Dial::Low -> Dial::High, Dial::High -> Dial::Low };\n         }\n         fn helper(c: Counter) -> i32 { return c.bump().n; }\n         fn unused_dial() -> Dial { return Dial::Low; }\n         entry fn main() -> i32 { return 0; }\n",
     );
     assert!(
         out.diags.is_empty(),
@@ -105,15 +84,7 @@ fn a_dead_async_fn_body_is_checked() {
     // origin per box param at its call — an origin-less eager root
     // would be a second instantiation whose boxed lanes refuse), so a
     // dead one of those carries no root and diagnoses nothing
-    let src = "interface Num { fn m(self) -> i32; }\n\
-         class WI(i32);\n\
-         impl WI { pub fn m(self) -> i32 { return self.inner; } }\n\
-         class Wob { n: i32 }\n\
-         impl Wob { pub fn get(self) -> i32 { return self.n; } }\n\
-         fn dead_gen<T>(x: T) -> T { let w = Wob { n: 0 }; return w.add2(1); }\n\
-         async fn dead_async() -> nil { let w = Wob { n: 0 }; let _ = w.add2(1); }\n\
-         fn dead_boxed(r: Num) -> i32 { let w = Wob { n: 0 }; return w.add2(1); }\n\
-         entry fn main() -> i32 { return 0; }\n";
+    let src = "interface Num { fn m(self) -> i32; }\n         class WI(i32) { pub fn m(self) -> i32 { return self.inner; } }\n         class Wob { n: i32 ;\n pub fn get(self) -> i32 { return self.n; } }\n                  fn dead_gen<T>(x: T) -> T { let w = Wob { n: 0 }; return w.add2(1); }\n         async fn dead_async() -> nil { let w = Wob { n: 0 }; let _ = w.add2(1); }\n         fn dead_boxed(r: Num) -> i32 { let w = Wob { n: 0 }; return w.add2(1); }\n         entry fn main() -> i32 { return 0; }\n";
     let ds = compile(src).diags;
     assert_eq!(
         ds.len(),

@@ -58,9 +58,8 @@ struct Todo {
 pub class TodoList {
     items: Vec<Todo>;         // unannotated members = module-private
     next_id: i32;
-}
 
-impl TodoList {
+
     pub fn new() -> Self {
         return Self { items: Vec::new(), next_id: 1 };
     }
@@ -91,6 +90,7 @@ impl TodoList {
         return removed;
     }
 }
+
 
 entry fn main() {
     let log = Logger("todos");

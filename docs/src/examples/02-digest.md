@@ -130,7 +130,8 @@ whole admission; the package's writer does the byte work
 ([Interfaces and dispatch](../core-concepts/interfaces-and-dispatch.md)):
 
 ```rut
-impl Json {
+struct Json {
+    // fields …
     pub fn encode(self, w: JsonWriter) -> nil {
         when (self.tag) {
             JTag::Null -> { w.null(); },

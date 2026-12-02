@@ -480,9 +480,7 @@ fn t13_no_collision_chain_compiles_clean_one_body_per_instantiation() {
     let cell_src = "\
 pub class Cell<T> {
     v: T;
-}
 
-impl<T> Cell<T> {
     pub fn make(v: T) -> Self {
         return Self { v: v };
     }
@@ -497,9 +495,7 @@ use cell::{Cell};
 
 pub class Wrap {
     c: Cell<i64>;
-}
 
-impl Wrap {
     pub fn make(v: i64) -> Self {
         let inner = Cell<i64>::make(v);
         return Self { c: inner };
@@ -589,9 +585,7 @@ fn t13_no_collision_multi_dep_composition_compiles_clean() {
     let cell_src = "\
 pub class Cell<T> {
     v: T;
-}
 
-impl<T> Cell<T> {
     pub fn make(v: T) -> Self {
         return Self { v: v };
     }
@@ -606,9 +600,7 @@ use cell::{Cell};
 
 pub class Wrap {
     c: Cell<i64>;
-}
 
-impl Wrap {
     pub fn make(v: i64) -> Self {
         let inner = Cell<i64>::make(v);
         return Self { c: inner };
@@ -622,9 +614,7 @@ impl Wrap {
     let box_src = "\
 pub class Boxx<T> {
     v: T;
-}
 
-impl<T> Boxx<T> {
     pub fn make(v: T) -> Self {
         return Self { v: v };
     }
@@ -639,9 +629,7 @@ use boxx::{Boxx};
 
 pub class Held {
     b: Boxx<i64>;
-}
 
-impl Held {
     pub fn make(v: i64) -> Self {
         let inner = Boxx<i64>::make(v);
         return Self { b: inner };

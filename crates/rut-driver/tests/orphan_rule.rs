@@ -31,22 +31,7 @@ const IFACE: &str = "pub interface Mark { fn mark(self) -> i32; }\n";
 /// manufacture (a newtype over the generic, minted where the generic is
 /// local — a consumer wrapping a USED generic instantiation is the one
 /// shape the fork does not spell).
-const BOX: &str = "\
-pub class Box<T> {
-    v: T;
-}
-impl<T> Box<T> {
-    pub fn new(v: T) -> Self {
-        return Self { v: v };
-    }
-    pub fn get(self) -> T { return self.v; }
-}
-pub class IntBox(Box<i32>);
-impl IntBox {
-    pub fn new(v: i32) -> Self { return IntBox(Box<i32>::new(v)); }
-    pub fn get(self) -> i32 { return self.inner.get(); }
-}
-";
+const BOX: &str = "pub class Box<T> {\n    v: T;\n\n\n    pub fn new(v: T) -> Self {\n        return Self { v: v };\n    }\n    pub fn get(self) -> T { return self.v; }\n}\npub class IntBox(Box<i32>) {\n    pub fn new(v: i32) -> Self { return IntBox(Box<i32>::new(v)); }\n    pub fn get(self) -> i32 { return self.inner.get(); }\n}\n";
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -142,18 +127,7 @@ fn consumer_proves_a_foreign_interface_on_its_own_type() {
         ("fmt", IFACE),
         (
             "app",
-            "\
-use fmt::{Mark};
-pub fn prove(x: Mark) -> i32 { return x.mark(); }
-struct Thing { n: i32 }
-impl Thing {
-    pub fn mark(self) -> i32 { return self.n; }
-}
-entry fn main() -> i32 {
-    let t = Thing { n: 7 };
-    return prove(t);
-}
-",
+            "use fmt::{Mark};\npub fn prove(x: Mark) -> i32 { return x.mark(); }\nstruct Thing { n: i32; \n\n    pub fn mark(self) -> i32 { return self.n; }\n}\nentry fn main() -> i32 {\n    let t = Thing { n: 7 };\n    return prove(t);\n}\n",
         ),
     ]);
     assert!(g.diags.is_empty(), "{}", diags_of(&g));
@@ -166,14 +140,7 @@ fn the_owning_pkg_proves_its_interface_on_its_own_type() {
     // type in one module, the members on the type's inherent impl
     let g = graph(&[(
         "app",
-        "\
-interface Mark { fn mark(self) -> i32; }
-struct Thing { n: i32 }
-impl Thing {
-    pub fn mark(self) -> i32 { return self.n; }
-}
-entry fn main() -> i32 { let t = Thing { n: 7 }; return t.mark(); }
-",
+        "interface Mark { fn mark(self) -> i32; }\nstruct Thing { n: i32; \n\n    pub fn mark(self) -> i32 { return self.n; }\n}\nentry fn main() -> i32 { let t = Thing { n: 7 }; return t.mark(); }\n",
     )]);
     assert!(g.diags.is_empty(), "{}", diags_of(&g));
 }
@@ -189,18 +156,7 @@ fn a_consumer_wraps_a_foreign_type_to_prove_the_interface() {
         ("box", BOX),
         (
             "app",
-            "\
-use mark::{Mark};
-use box::{IntBox};
-class MarkedBox(IntBox);
-impl MarkedBox {
-    pub fn mark(self) -> i32 { return self.inner.get(); }
-}
-entry fn main() -> i32 {
-    let m: MarkedBox = MarkedBox(IntBox::new(7));
-    return m.mark();
-}
-",
+            "use mark::{Mark};\nuse box::{IntBox};\nclass MarkedBox(IntBox) {\n    pub fn mark(self) -> i32 { return self.inner.get(); }\n}\nentry fn main() -> i32 {\n    let m: MarkedBox = MarkedBox(IntBox::new(7));\n    return m.mark();\n}\n",
         ),
     ]);
     assert!(g.diags.is_empty(), "{}", diags_of(&g));
@@ -210,44 +166,12 @@ entry fn main() -> i32 {
 // ---- the placement errors (the orphan gate's replacements) -----------
 
 #[test]
-fn inherent_impl_on_a_used_class_is_refused() {
-    // the probe A law, restated for linked packages: an INHERENT block
-    // on a used class lives in the type's module — the class's surface
-    // carries its methods, and a consumer's block would need the
-    // private layout. The old `impl Trait for UsedType` escape is gone
-    // with the grammar; satisfaction of a foreign interface is proven
-    // on the consumer's OWN types (or a wrapper over the foreign value).
-    let g = graph(&[
-        ("box", BOX),
-        (
-            "app",
-            "\
-use box::{Box};
-impl<T> Box<T> {
-    pub fn probe_hi(self) -> i64 { return 7; }
-}
-entry fn main() -> i32 { return 0; }
-",
-        ),
-    ]);
-    assert!(g.program.is_none(), "the inherent orphan must refuse");
-    let ds = diags_of(&g);
-    assert!(
-        ds.contains("inherent impls live in the type's module"),
-        "{ds}"
-    );
-}
-
-#[test]
-fn impl_for_is_unparseable() {
-    // the grammar law: `impl I for T` is gone — the impl head is a type
-    // and the body must follow, so the deleted branch dies at the
-    // parser, naming the one inherent form
-    let g = graph(&[
-        ("mark", IFACE),
-        (
-            "app",
-            "\
+fn impl_is_not_an_item() {
+    // the grammar law: `impl` is an ordinary identifier — a module item
+    // spelled `impl ..` dies at the item dispatcher
+    let g = graph(&[(
+        "app",
+        "\
 use mark::{Mark};
 struct Thing { n: i32 }
 impl Mark for Thing {
@@ -255,59 +179,10 @@ impl Mark for Thing {
 }
 entry fn main() -> i32 { return 0; }
 ",
-        ),
-    ]);
-    assert!(g.program.is_none(), "the trait-impl spelling must refuse");
-    let ds = diags_of(&g);
-    assert!(ds.contains("expected `{`, found `for`"), "{ds}");
-}
-
-#[test]
-fn primitive_head_takes_no_impl_blocks() {
-    // the builtin clause, restated: a primitive is in NO pkg and takes
-    // NO impl blocks — the wrapper manufacture is the sanctioned door
-    // (the diagnostic names it)
-    let g = graph(&[(
-        "app",
-        "\
-impl str {
-    pub fn mark(self) -> i32 { return 1; }
-}
-entry fn main() -> i32 { return 0; }
-",
     )]);
-    assert!(g.program.is_none(), "the prim impl must refuse");
+    assert!(g.program.is_none(), "`impl` is no item any more");
     let ds = diags_of(&g);
-    assert!(
-        ds.contains("a primitive takes no impl blocks") && ds.contains("wrapper"),
-        "{ds}"
-    );
-}
-
-#[test]
-fn opt_and_array_heads_take_no_impl_blocks() {
-    // the `?T`/`[T]` matrix: a composite head carries no members and
-    // takes no impl block here — the impl-target diagnosis covers the
-    // whole composite family (the old local-trait escape died with the
-    // grammar)
-    for head in ["?T", "[T]"] {
-        let src = format!(
-            "\
-impl<T> {head} {{
-    pub fn mark(self) -> i32 {{ return 1; }}
-}}
-entry fn main() -> i32 {{ return 0; }}
-"
-        );
-        let g = graph(&[("app", src.as_str())]);
-        assert!(
-            g.diags.iter().any(|d| d
-                .msg
-                .contains("impl target must be a struct, class, or enum of this module")),
-            "{head}: {}",
-            diags_of(&g)
-        );
-    }
+    assert!(ds.contains("expected a declaration, found `impl`"), "{ds}");
 }
 
 // ---- the real std pkgs ------------------------------------------------
@@ -333,28 +208,7 @@ fn consumer_proves_jsonserialize_on_its_own_type() {
         .pkg(
             rut_driver::Pkg::builder(
                 "main",
-                "\
-use json::{ encode_json, JsonSerialize, JsonWriter };
-
-class Todo { name: str; n: i64; }
-
-impl Todo {
-    pub fn encode(self, w: JsonWriter) -> nil {
-        w.begin_object();
-        w.key(\"name\");
-        w.string(self.name);
-        w.key(\"n\");
-        w.number(f\"{self.n}\");
-        w.end_object();
-    }
-}
-
-entry fn main() -> ?str {
-    let (doc, e) = encode_json(Todo { name: \"a\", n: 1 });
-    if (e != nil) { return nil; }
-    return doc;
-}
-",
+                "use json::{ encode_json, JsonSerialize, JsonWriter };\n\nclass Todo { name: str; n: i64; \n\n    pub fn encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.key(\"n\");\n        w.number(f\"{self.n}\");\n        w.end_object();\n    }\n}\n\n\nentry fn main() -> ?str {\n    let (doc, e) = encode_json(Todo { name: \"a\", n: 1 });\n    if (e != nil) { return nil; }\n    return doc;\n}\n",
                 Mode::Impl,
             )
             // the root declares the tree pkgs it names (the
@@ -384,14 +238,7 @@ fn no_map_unit_is_inert() {
     // untouched through the bare single-module run chain
     let out = compiled(
         "app",
-        "\
-interface Mark { fn mark(self) -> i32; }
-struct Thing { n: i32 }
-impl Thing {
-    pub fn mark(self) -> i32 { return self.n; }
-}
-entry fn main() -> i32 { let t = Thing { n: 7 }; return t.mark(); }
-",
+        "interface Mark { fn mark(self) -> i32; }\nstruct Thing { n: i32; \n\n    pub fn mark(self) -> i32 { return self.n; }\n}\nentry fn main() -> i32 { let t = Thing { n: 7 }; return t.mark(); }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     assert!(out.program.is_some());

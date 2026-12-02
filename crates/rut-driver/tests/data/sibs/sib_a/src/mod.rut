@@ -7,9 +7,8 @@ use pouch::{Vec};
 
 pub class Slot {
     v: Vec<i64>;
-}
 
-impl Slot {
+
     pub fn make(v: i64) -> Self {
         let items = Vec<i64>::filled(v, 2);
         return Self { v: items };
@@ -19,3 +18,4 @@ impl Slot {
         return self.v.first();
     }
 }
+

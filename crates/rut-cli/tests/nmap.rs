@@ -159,8 +159,7 @@ entry fn bytes_keys() -> i64 {
 // record's field release
 class Bag {
     t: opaque;
-}
-impl Bag {
+
     fn adopt(t: opaque) -> Self { return Self { t: t }; }
 }
 

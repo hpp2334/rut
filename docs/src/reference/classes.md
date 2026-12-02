@@ -12,9 +12,8 @@ use ink::{ Logger };
 class Rect {
     w: f32;
     h: f32;
-}
 
-impl Rect {
+
     pub fn new(w: f32, h: f32) -> Self {   // construction VALIDATES — it is
         if (w <= 0 || h <= 0) {            // just a function
             panic("Rect: negative extents");
@@ -28,6 +27,7 @@ impl Rect {
 
     pub fn area(self) -> f32 { return self.w * self.h; }
 }
+
 
 entry fn main() {
     let log = Logger("t");
@@ -115,13 +115,13 @@ use ink::{ Logger };
 class Point {
     x: f32;
     y: f32;
-}
 
-impl Point {
+
     [constructor] pub fn from_xy(x: f32, y: f32) -> Self {
         return Self { x: x, y: y };
     }
 }
+
 
 entry fn main() {
     let log = Logger("t");
@@ -192,12 +192,11 @@ positional spelling additionally provides the constructor — the call
 form `Name(value)`:
 
 ```rut
-class JsonI64(i64);              // the wrapper family — one per wrapped
-class JsonI32(i32);              // type, each with its own body
-class JsonF64(f64);
-impl JsonI64 {
+class JsonI64(i64) {
     pub fn encode(self, w: JsonWriter) -> nil { w.number(f"{self.inner}"); }
 }
+class JsonI32(i32);              // the wrapper family — one per wrapped
+class JsonF64(f64);              // type, each with its own body
 
 dump(JsonI64(64));               // manufacture at the boundary
 ```

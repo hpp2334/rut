@@ -236,11 +236,7 @@ fn a_spelled_cx_parameter_refuses_at_its_declaration() {
     // the spelled-`cx` law needs no call site: the fn below is
     // call-site-shaped (a trait-object parameter — no root reaches it
     // uncalled) and refused all the same, at registration
-    let src = "interface Num { fn m(self) -> i32; }\n\
-               class WI(i32);\n\
-               impl WI { pub fn m(self) -> i32 { return self.inner; } }\n\
-               async fn work(cx: Num) -> nil { }\n\
-               entry fn main() { }\n";
+    let src = "interface Num { fn m(self) -> i32; }\n               class WI(i32) { pub fn m(self) -> i32 { return self.inner; } }\n               async fn work(cx: Num) -> nil { }\n               entry fn main() { }\n";
     let ds = graph_diags(src);
     assert_eq!(ds.len(), 1, "expected exactly one diagnostic, got {ds:?}");
     assert!(
@@ -268,11 +264,7 @@ fn a_dead_async_method_refuses_at_its_declaration() {
     // law 3: an async METHOD is refused, dead or called — the private
     // method below is no root-skipped body anymore, so the compile
     // lane's own refusal fires without a call site
-    let src = "class Wob { n: i32 }\n\
-               impl Wob {\n\
-               \x20   async fn tick(self) -> nil { }\n\
-               }\n\
-               entry fn main() -> nil { }\n";
+    let src = "class Wob { n: i32 ;\n\n               \x20   async fn tick(self) -> nil { }\n               }\n                              entry fn main() -> nil { }\n";
     let ds = graph_diags(src);
     assert_eq!(ds.len(), 1, "expected exactly one diagnostic, got {ds:?}");
     assert!(
@@ -296,11 +288,7 @@ fn a_dead_async_method_refuses_at_its_declaration() {
 fn a_dead_pub_async_method_refuses_at_its_declaration() {
     // the pub half: an exported async method roots eagerly — for the
     // refusal only (the surface rows still carry no async method)
-    let src = "class Wob { n: i32 }\n\
-               impl Wob {\n\
-               \x20   pub async fn tick(self) -> nil { }\n\
-               }\n\
-               entry fn main() -> nil { }\n";
+    let src = "class Wob { n: i32 ;\n\n               \x20   pub async fn tick(self) -> nil { }\n               }\n                              entry fn main() -> nil { }\n";
     let ds = graph_diags(src);
     assert_eq!(ds.len(), 1, "expected exactly one diagnostic, got {ds:?}");
     assert!(

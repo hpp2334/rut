@@ -63,7 +63,7 @@ pub fn item_ambient(modifiers: &[ModifierNode]) -> bool {
         .any(|m| matches!(m.kind, ModKind::Builtin { ambient: true }))
 }
 
-/// `struct Name<..> { fields }` — fields only; methods live in `impl`.
+/// `struct Name<..> { fields; methods }` — fields first, then methods.
 #[derive(Clone, Debug)]
 pub struct StructNode {
     pub span: Span,
@@ -78,6 +78,9 @@ pub struct StructNode {
     pub modifiers: Vec<ModifierNode>,
     pub name: Name,
     pub generics: Vec<IdentId>,
+    /// admission-only bounds on the struct's own generics
+    /// (`struct Box<K requires Hash>`)
+    pub requires: Vec<(IdentId, TyRef)>,
     pub fields: Vec<FieldRef>,
     pub methods: Vec<MethodRef>,
     pub doc: DocData,

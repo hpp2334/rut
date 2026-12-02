@@ -174,11 +174,11 @@ interface Labeled {
     fn label(self) -> str;
 }
 
-struct Tag { id: i32 }
+struct Tag { id: i32;
 
-impl Tag {
     fn label(self) -> str { return f"tag-{self.id}"; }
 }
+
 
 fn name<T requires Labeled>(x: T) -> str {
     let w: Labeled = x;     // the bound proves this widening

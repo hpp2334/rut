@@ -46,9 +46,8 @@ use strbuild_host::{ sb_new, sb_push, sb_push_code, sb_len, sb_finish };
 
 pub class StringBuilder {
     out: opaque;          // the host box — the whole pkg is this field
-}
 
-impl StringBuilder {
+
     // grow from small
     [constructor] pub fn new() -> Self {
         return Self { out: sb_new(0) };
@@ -82,3 +81,4 @@ impl StringBuilder {
         return sb_finish(self.out);
     }
 }
+

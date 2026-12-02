@@ -100,7 +100,7 @@ impl<'a> Ctx<'a> {
                         d.vis(),
                         d.name.ident,
                         &d.generics,
-                        &[],
+                        &d.requires,
                         &d.methods,
                     );
                 }
@@ -172,18 +172,13 @@ impl<'a> Ctx<'a> {
                 self.resolve_iface_sigs(*it, name, &methods)
             }
         }
-        // pass 2: impls, fns, consts
+        // pass 2: data-body members, fns, consts
+        for (name, d) in self.datas.clone() {
+            self.validate_data_members(name, &d);
+        }
         for it in &items {
             self.cur_mod = self.mod_of(it.span(self.ast)).to_string();
             match *it {
-                // the one impl form: inherent
-                ItemRef::Impl(h) => {
-                    let (generics, target, methods) = {
-                        let d = h.get(self.ast);
-                        (d.generics.clone(), d.target, d.methods.clone())
-                    };
-                    self.collect_impl(it.span(self.ast), &generics, target, &methods)
-                }
                 ItemRef::Fn(fh) => {
                     let f = fh.get(self.ast).clone();
                     let is_pub = f.vis() == Vis::Pub;
@@ -381,7 +376,6 @@ impl<'a> Ctx<'a> {
             EnumDecl {
                 ty,
                 members: member_ids,
-                methods: Vec::new(),
                 node,
                 vis: _vis,
             },

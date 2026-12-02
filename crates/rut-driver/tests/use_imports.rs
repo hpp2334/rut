@@ -804,10 +804,7 @@ fn a_re_exported_name_binds_across_packages() {
         },
         Shape {
             label: "interface",
-            decls: "pub interface Shape { fn area(self) -> i32; }\n\
-                    pub struct Sq { n: i32 }\n\
-                    impl Sq { pub fn area(self) -> i32 { return self.n; } }\n\
-                    pub fn mk() -> Sq { return Sq { n: 4 }; }\n",
+            decls: "pub interface Shape { fn area(self) -> i32; }\n                    pub struct Sq { n: i32; \n pub fn area(self) -> i32 { return self.n; } }\n                    pub fn mk() -> Sq { return Sq { n: 4 }; }\n",
             names: "Shape, Sq, mk",
             app: "entry fn main() -> i32 { let s: Shape = mk(); return s.area(); }\n",
             want: 4,

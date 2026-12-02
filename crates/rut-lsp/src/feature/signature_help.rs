@@ -50,7 +50,6 @@ use ls_types::{
 use rut_ast::{Ast, CallNode, ExprRef, MethodNode};
 
 use crate::resolve::View;
-use crate::world::ty::Ty;
 use crate::world::{FileId, World};
 
 /// the resolved fn view behind a callee door's [`crate::resolve::Def`]
@@ -318,16 +317,18 @@ fn signature_help_at_decl(
         }
         let name_text = ast.name(name);
         let (view, is_method) = if is_method {
-            // the owner derives from the parent impl's target; an
+            // the owner derives from the parent type decl; an
             // interface decl rides the interface itself — the callee
             // door answers both (the interface's declared signature
-            // is the answer there: FINAL over the impl sweep; the
+            // is the answer there: FINAL over the member sweep; the
             // MethodDeclNode downcast is infallible by the door's
             // contract)
             let owner = ast.parent(a).and_then(|p| {
-                if let Some(t) = p.downcast::<rut_ast::ImplNode>() {
-                    let td = t.get(ast);
-                    return Some(Ty::of(ast, td.target).head());
+                if let Some(t) = p.downcast::<rut_ast::ClassNode>() {
+                    return Some(ast.name(t.get(ast).name.ident).to_string());
+                }
+                if let Some(t) = p.downcast::<rut_ast::StructNode>() {
+                    return Some(ast.name(t.get(ast).name.ident).to_string());
                 }
                 p.downcast::<rut_ast::InterfaceNode>()
                     .map(|t| ast.name(t.get(ast).name.ident).to_string())

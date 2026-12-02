@@ -161,11 +161,11 @@ module only — the one impl form (see
 [Interfaces and dispatch](interfaces.md)):
 
 ```rut
-impl Point {
-    fn dist(self, other: Point) -> f32 { .. }   // inherent — the type's module
-}
+struct Point {
+    x: f32;
+    y: f32;
 
-impl Point {
+    fn dist(self, other: Point) -> f32 { .. }   // inherent — the type's module
     fn hash(self) -> u64 { .. }                 // a member set, if you want one:
     fn eq(self, other: Point) -> bool { .. }    // satisfaction reads these
 }
@@ -179,13 +179,13 @@ alike:
 ```rut
 use ink::{ Logger };
 
-struct Counter { n: i32 }
+struct Counter { n: i32;
 
-impl Counter {
     pub fn new() -> Self { return Counter { n: 0 }; }
     fn bump(self) -> Self { self.n += 1; return self; }
     fn value(self) -> i32 { return self.n; }
 }
+
 
 entry fn main() {
     let log = Logger("t");

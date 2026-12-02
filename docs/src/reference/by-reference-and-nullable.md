@@ -88,12 +88,12 @@ spelled `p!.x`, `p!.m(..)`, `p![i]`, `for (x of p!)`.
 ```rut
 use core::{ panic };
 
-class Foo {}
+class Foo {
 
-impl Foo {
     pub fn mk() -> Self { return Foo {}; }
     pub fn x(self) -> i32 { return 42; }
 }
+
 
 fn maybe(v: i32) -> ?Foo {
     if (v > 0) { return Foo::mk(); }

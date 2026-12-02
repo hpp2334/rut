@@ -53,26 +53,8 @@ pub class Source<T> {
     seed: opaque;
     str_lane: bool = false;
     st: Store;
-}
 
-/// The derived cell: its id and its store. Its program (an erased
-/// fn(DeriveCtx) -> T) lives in the store's table; the handle is a
-/// READ key, and it carries no write verb — a derived is not
-/// writable at the type level (the handle has no `set`; the store's
-/// write lane refuses it again, loud).
-pub class Derived<T> {
-    id: u32 = 0;
-    st: Store;
-}
 
-/// The write program: fn (MutCtx, A) -> R, plus the store that minted
-/// it. `run` invokes it through the ONE write lane.
-pub class Mutation<A, R> {
-    id: u32 = 0;
-    st: Store;
-}
-
-impl<T> Source<T> {
     // ---- the handles' shared members. PUB BY THE CROSSING LAW: the
     // ctx verbs are generic over the handle shape, and their bodies
     // (owner-anchored mirrors over the consumer's shapes) bind
@@ -96,7 +78,16 @@ impl<T> Source<T> {
     }
 }
 
-impl<T> Derived<T> {
+/// The derived cell: its id and its store. Its program (an erased
+/// fn(DeriveCtx) -> T) lives in the store's table; the handle is a
+/// READ key, and it carries no write verb — a derived is not
+/// writable at the type level (the handle has no `set`; the store's
+/// write lane refuses it again, loud).
+pub class Derived<T> {
+    id: u32 = 0;
+    st: Store;
+
+
     /// THE READ, handle-side. No set exists here — a derived is not
     /// writable (the type says so; the store says so again, loud).
     pub fn get(self) -> T {
@@ -109,7 +100,13 @@ impl<T> Derived<T> {
     pub(pkg) fn materialize(self, st: Store) -> nil {}
 }
 
-impl<A, R> Mutation<A, R> {
+/// The write program: fn (MutCtx, A) -> R, plus the store that minted
+/// it. `run` invokes it through the ONE write lane.
+pub class Mutation<A, R> {
+    id: u32 = 0;
+    st: Store;
+
+
     /// THE INVOCATION, handle-side: the program runs through the ONE
     /// write lane (the cycle guard, the in-flight set, all of it).
     pub fn run(self, arg: A) -> R {
@@ -118,6 +115,9 @@ impl<A, R> Mutation<A, R> {
     // the shared write member.
     pub(pkg) fn atom_id(self) -> u32 { return self.id; }
 }
+
+
+
 
 // ---- the ctx types: the whole world a program fn sees ---------------
 
@@ -128,9 +128,8 @@ impl<A, R> Mutation<A, R> {
 pub class DeriveCtx {
     store: Store;
     reader: u32 = 0;
-}
 
-impl DeriveCtx {
+
     /// THE tracking read: records the edge, then pulls the dep fresh.
     /// The value type is the call site's (`ctx.get<T>(a)`) — the
     /// handle's own shape rides the union bound.
@@ -140,14 +139,14 @@ impl DeriveCtx {
     }
 }
 
+
 /// The mutation fn's world: get + set. set delegates to the ONE write
 /// lane (the str content-skip and the gen bump live in Store::set), so
 /// every write in the app lands in exactly one place.
 pub class MutCtx {
     store: Store;
-}
 
-impl MutCtx {
+
     pub fn get<T, A requires Readable>(self, a: A) -> T {
         return self.store.get<T>(a);
     }
@@ -157,6 +156,7 @@ impl MutCtx {
         return self.store.set<A, R>(w, arg);
     }
 }
+
 
 // ---- the store -------------------------------------------------------
 
@@ -181,9 +181,8 @@ pub class Store {
     in_flight: Vec<u32>; // the cycle guard (tur's, returned: discovered
     // edges admit cycles — a re-entrant read is a loud trap)
     n_recomputes: i32 = 0; // the twins' oracle
-}
 
-impl Store {
+
     pub fn new() -> Self {
         return Self {
             ids: 0,
@@ -435,4 +434,5 @@ impl Store {
         return out;
     }
 }
+
 

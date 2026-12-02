@@ -866,7 +866,7 @@ fn main() -> nil {
             ("class C {\n    x: i32,\n", "}\n"),
             ("enum E {\n    A,\n", "}\n"),
             ("interface I {\n    fn m(self);\n", "}\n"),
-            ("impl S {\n    fn m(self) -> i32 {\n", "}\n}\n"),
+            ("class S {\n    fn m(self) -> i32 {\n", "}\n}\n"),
             ("use pkg::{ a,\n", "};\n"),
         ];
         for (src, tail) in cases {

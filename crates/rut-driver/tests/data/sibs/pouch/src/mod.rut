@@ -5,9 +5,8 @@ use base::{base_tag};
 
 pub class Vec<T> {
     items: [T];
-}
 
-impl<T> Vec<T> {
+
     pub fn filled(v: T, n: i32) -> Self {
         let items: [T] = [v; n];
         return Self { items: items };
@@ -21,3 +20,4 @@ impl<T> Vec<T> {
         return base_tag();
     }
 }
+

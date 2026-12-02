@@ -104,8 +104,8 @@ fn arr_lit_element_interface_dispatch_after_exit() {
     let v = run_main(
         r#"
         interface Get { fn get(self) -> i64; }
-        class Box { v: i64; }
-        impl Box { pub fn get(self) -> i64 { return self.v; } }
+        class Box { v: i64; 
+ pub fn get(self) -> i64 { return self.v; } }
         fn make() -> [Box] {
           return [Box { v: 40 }, Box { v: 2 }];
         }

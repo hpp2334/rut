@@ -146,7 +146,7 @@ fn a_type_rename_edits_every_type_position() {
     let mut s = S::boot();
     let root = "file:///ws/pkg/src/mod.rut";
     let m = "file:///ws/pkg/src/m/mod.rut";
-    let m_src = "pub struct Box2<T> {\n    v: T,\n}\nimpl<T> Box2<T> {\n    pub fn get(self) -> T { return self.v; }\n}\npub fn mk_box<T>(v: T) -> Box2<T> { return Box2 { v: v }; }\n";
+    let m_src = "pub struct Box2<T> {\n    v: T,\n\n    pub fn get(self) -> T { return self.v; }\n}\npub fn mk_box<T>(v: T) -> Box2<T> { return Box2 { v: v }; }\n";
     s.index_mod_at(m, "pkg", "m", m_src);
     let src =
         "mod m;\nuse m::{ Box2 };\nentry fn main() -> nil {\n    let b: Box2<i32> = m::mk_box(1);\n}\n";
@@ -164,7 +164,6 @@ fn a_type_rename_edits_every_type_position() {
         edit_offsets(m_src, m, &hits),
         vec![
             byte_of(m_src, "struct Box2", 1) + 7,
-            byte_of(m_src, "impl<T> Box2", 1) + 8,
             byte_of(m_src, "-> Box2<T> { return", 1) + 3,
             byte_of(m_src, "return Box2 {", 1) + 7,
         ],
@@ -237,7 +236,7 @@ fn an_enum_member_rename_edits_decl_path_and_pattern() {
 #[test]
 fn an_impl_method_rename_edits_decl_and_call_sites() {
     let mut s = S::boot();
-    let src = "class Circle {\n    r: f64;\n}\nimpl Circle {\n    fn area(self) -> f64 { return 3.14; }\n}\nfn go(c: Circle) -> f64 {\n    return c.area();\n}\n";
+    let src = "class Circle {\n    r: f64;\n\n    fn area(self) -> f64 { return 3.14; }\n}\nfn go(c: Circle) -> f64 {\n    return c.area();\n}\n";
     let uri = "file:///t/main.rut";
     let hits = edits(&s.rename_in(uri, src, "fn area", 1, 3, "size"));
     assert_eq!(
@@ -342,7 +341,7 @@ fn an_interface_signature_rename_is_refused() {
 #[test]
 fn a_contract_named_method_rename_is_refused() {
     let mut s = S::boot();
-    let src = "interface Shape {\n    fn area(self) -> f64;\n}\nclass P {\n    n: f64;\n}\nimpl P {\n    fn area(self) -> f64 { return self.n; }\n}\n";
+    let src = "interface Shape {\n    fn area(self) -> f64;\n}\nclass P {\n    n: f64;\n\n    fn area(self) -> f64 { return self.n; }\n}\n";
     let a = s.rename_in(
         "file:///t/main.rut",
         src,
@@ -397,7 +396,7 @@ fn a_dep_symbol_rename_is_refused() {
 #[test]
 fn an_ambiguous_site_refuses() {
     let mut s = S::boot();
-    let src = "fn area() -> i32 { return 1; }\nclass P {\n    n: i32;\n}\nimpl P {\n    fn area(self) -> i32 { return self.n; }\n}\nfn go(p: P) -> i32 {\n    return area();\n}\n";
+    let src = "fn area() -> i32 { return 1; }\nclass P {\n    n: i32;\n\n    fn area(self) -> i32 { return self.n; }\n}\nfn go(p: P) -> i32 {\n    return area();\n}\n";
     let a = s.rename_in("file:///t/main.rut", src, "fn area()", 1, 3, "size");
     assert!(edits_empty(&a), "{a:?}");
     assert!(rejection(&a).contains("ambiguous at"), "{a:?}");

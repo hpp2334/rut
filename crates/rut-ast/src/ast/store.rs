@@ -249,7 +249,6 @@ arenas! {
     structs: crate::ast::item::StructNode => Struct, "Struct" (|n: &Self| !n.closed),
     classes: crate::ast::item::ClassNode => Class, "Class" (|n: &Self| !n.closed),
     interfaces: crate::ast::item::InterfaceNode => Interface, "Interface" (|n: &Self| !n.closed),
-    impls: crate::ast::item::ImplNode => Impl, "Impl" (|n: &Self| !n.closed),
     fns: crate::ast::item::FnNode => Fn, "Fn" (|n: &Self| !n.closed),
     primitives: crate::ast::item::PrimitiveNode => Primitive, "Primitive" (|n: &Self| !n.closed),
     // members

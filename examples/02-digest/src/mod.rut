@@ -949,6 +949,38 @@ struct Json {
     arr: Vec<opaque>;
     keys: Vec<str>;
     vals: Vec<opaque>;
+
+
+    pub fn encode(self, w: JsonWriter) -> nil {
+        when (self.tag) {
+            JTag::Null -> { w.null(); },
+            JTag::False -> { w.boolean(false); },
+            JTag::True -> { w.boolean(true); },
+            JTag::Num -> { w.number(self.num); },
+            JTag::Str -> { w.string(self.str); },
+            JTag::Arr -> {
+                w.begin_array();
+                for (let i = 0; i < self.arr.len(); i += 1) {
+                    // downcast binds ?Json; the match law makes the
+                    // coerced binding the box's inner cell (a method
+                    // call ON the ?Json form is "CallM to a non-method"
+                    // in the verifier — coerce first, then dispatch)
+                    let ae: Json = opaque::downcast<Json>(self.arr[i]!)!;
+                    ae.encode(w);
+                }
+                w.end_array();
+            },
+            JTag::Obj -> {
+                w.begin_object();
+                for (let i = 0; i < self.keys.len(); i += 1) {
+                    w.key(self.keys[i]!);
+                    let ve: Json = opaque::downcast<Json>(self.vals[i]!)!;
+                    ve.encode(w);
+                }
+                w.end_object();
+            },
+        }
+    }
 }
 
 fn noopaque() -> opaque {
@@ -1358,38 +1390,6 @@ fn unwrap_box(r: (opaque, str)) -> opaque {
 /// encoder recursed unboundedly — a deeper-than-128 tree now answers
 /// the writer's recoverable `Depth` err instead of exhausting the call
 /// stack.
-impl Json {
-    pub fn encode(self, w: JsonWriter) -> nil {
-        when (self.tag) {
-            JTag::Null -> { w.null(); },
-            JTag::False -> { w.boolean(false); },
-            JTag::True -> { w.boolean(true); },
-            JTag::Num -> { w.number(self.num); },
-            JTag::Str -> { w.string(self.str); },
-            JTag::Arr -> {
-                w.begin_array();
-                for (let i = 0; i < self.arr.len(); i += 1) {
-                    // downcast binds ?Json; the match law makes the
-                    // coerced binding the box's inner cell (a method
-                    // call ON the ?Json form is "CallM to a non-method"
-                    // in the verifier — coerce first, then dispatch)
-                    let ae: Json = opaque::downcast<Json>(self.arr[i]!)!;
-                    ae.encode(w);
-                }
-                w.end_array();
-            },
-            JTag::Obj -> {
-                w.begin_object();
-                for (let i = 0; i < self.keys.len(); i += 1) {
-                    w.key(self.keys[i]!);
-                    let ve: Json = opaque::downcast<Json>(self.vals[i]!)!;
-                    ve.encode(w);
-                }
-                w.end_object();
-            },
-        }
-    }
-}
 
 /// The crossing shape (err-channel phase 3): the value component is
 /// NULLABLE — a parse failure returns `(nil, why)` instead of a

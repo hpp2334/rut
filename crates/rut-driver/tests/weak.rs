@@ -225,8 +225,7 @@ fn run_logged(src: &str) -> (Vec<String>, Option<String>) {
 }
 
 const TILE: &str = r#"
-class Tile { n: i32; }
-impl Tile {
+class Tile { n: i32; 
     fn new(n: i32) -> Self { return Self { n: n }; }
 }
 "#;
@@ -318,8 +317,7 @@ class Node {
     name: str;
     other: ?Node = nil;            // the STRONG edge (parent -> child)
     back: ?Weak<?Node> = nil;      // the WEAK edge (child -> parent): the cycle cannot close
-}
-impl Node {
+
     fn new(name: str) -> Self { return Self { name: name, other: nil, back: nil }; }
     [disposal] fn dispose_node(self, cx: DisposalContext) {
         if (self.back != nil) {
@@ -682,8 +680,7 @@ fn weak_new_consumes_the_argument_temporary() {
     // answering a handle past the rebind.
     let src = r#"
 use core::{ Weak };
-class Gad { n: i32; }
-impl Gad {
+class Gad { n: i32; 
     fn make(n: i32) -> Self { return Self { n: n }; }
 }
 entry fn main() -> i32 {
@@ -700,23 +697,6 @@ entry fn main() -> i32 {
 "#
     .to_string();
     assert_eq!(run_main(&src), 43);
-}
-
-#[test]
-fn weak_takes_no_impl_blocks() {
-    let diags = compile_diags(
-        r#"use core::{ Weak };
-impl Weak {
-}
-entry fn main() -> i32 {
-    return 0;
-}
-"#,
-    );
-    assert!(
-        diags.iter().any(|d| d.contains("takes no impl blocks")),
-        "{diags:?}"
-    );
 }
 
 #[test]

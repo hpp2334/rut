@@ -24,9 +24,8 @@ struct Todo {
 pub class TodoList {
     items: Vec<Todo>;         // unannotated members = module-private
     next_id: i32;             // (the class's own business)
-}
 
-impl TodoList {
+
     pub fn new() -> Self {
         return Self { items: Vec::new(), next_id: 1 };
     }
@@ -103,6 +102,7 @@ impl TodoList {
         return removed;
     }
 }
+
 
 /// The host-held container: one opaque box around all live lists.
 /// `create_container` boxes it; every entry takes it back as its first

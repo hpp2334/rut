@@ -78,16 +78,14 @@ pub interface Held<T> { fn get(self) -> T; }
 pub class Hold<T> {
   v: T;
   tag: i32;
-}
-impl<T> Hold<T> {
+
   [constructor] pub fn of(v: T) -> Self { return Self { v: v, tag: 1 }; }
   pub fn get(self) -> T { return self.v; }
   pub fn tag(self) -> i32 { return self.tag; }
 }
 pub class Pad {
   n: i32;
-}
-impl Pad {
+
   [constructor] pub fn of(n: i32) -> Self { return Self { n: n }; }
   pub fn n(self) -> i32 { return self.n; }
 }

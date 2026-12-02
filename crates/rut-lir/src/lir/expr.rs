@@ -1750,7 +1750,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ResolvedHead::Enum(e) => {
                 // enums declare no generics — the spelled head args are
-                // refused exactly as on the call lane.
+                // refused exactly as on the call lane; and an enum is
+                // variants only, so any member spelling is a miss
                 if !head.generics.is_empty() {
                     self.ctx.err(
                         sp,
@@ -1762,29 +1763,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     );
                     return Err(());
                 }
-                let Some((_, mnode)) = e.methods.iter().find(|(m, _)| *m == mname).cloned() else {
-                    self.ctx.err(
-                        member.name.span,
-                        format!(
-                            "no member `{}` on enum `{}`",
-                            self.ctx.name(mname),
-                            self.ctx.name(dname)
-                        ),
-                    );
-                    return Err(());
-                };
-                let decl_mod = self.ctx.mod_of(mnode.span(self.ctx.ast)).to_string();
-                self.project_member(
-                    dname,
-                    &[],
-                    e.ty,
-                    mnode,
-                    &member.generics,
-                    &decl_mod,
-                    sp,
+                let _ = e;
+                self.ctx.err(
                     member.name.span,
-                    true,
-                )
+                    format!(
+                        "no member `{}` on enum `{}`",
+                        self.ctx.name(mname),
+                        self.ctx.name(dname)
+                    ),
+                );
+                Err(())
             }
             ResolvedHead::ExternData(t) => {
                 let kind = if matches!(self.ctx.types.kind(t), TyKind::Enum { .. }) {

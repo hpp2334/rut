@@ -67,9 +67,7 @@ entry fn main() {
 pub class TodoList {
     pub count: i64;
     pub last: Task;
-}
 
-impl TodoList {
     pub fn add(self, title: str) {
         self.count += 1;
         self.last = Task { id: self.count, title: title, done: false };

@@ -169,10 +169,7 @@ fn binary_round_trips_the_whole_surface() {
          entry fn main() -> i32 { let p: Point = origin(); return p.x; }\n",
         &[(
             "geo",
-            "pub struct Point { x: i32; y: i32; }\n\
-             impl Point { pub fn area(self) -> i32 { return self.x * self.y; } }\n\
-             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n\
-             entry fn main() -> i32 { return 0; }\n",
+            "pub struct Point { x: i32; y: i32; \n pub fn area(self) -> i32 { return self.x * self.y; } }\n             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n             entry fn main() -> i32 { return 0; }\n",
         )],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);

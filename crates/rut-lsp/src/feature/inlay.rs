@@ -172,7 +172,6 @@ fn call_hints(w: &World, file: FileId, out: &mut Vec<InlayRow>) {
             ItemRef::Class(h) => cx.walk_methods(&h.get(ast).methods),
             ItemRef::Struct(h) => cx.walk_methods(&h.get(ast).methods),
             ItemRef::Interface(h) => cx.walk_methods(&h.get(ast).methods),
-            ItemRef::Impl(h) => cx.walk_methods(&h.get(ast).methods),
             ItemRef::ModuleConst(h) => cx.walk_expr(h.get(ast).init),
             _ => {}
         }

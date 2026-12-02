@@ -315,7 +315,7 @@ fn a_host_mod_tree_dep_mounts_through_the_walk() {
     // the rows complete through the mounted tree — the flat row and
     // the module child
     let uri = "file:///t/uses-myhost.rut";
-    let doc = "use myhost::\nfn main() -> nil {\n}\n";
+    let doc = "use myhost::;\nfn main() -> nil {\n}\n";
     let items = s.complete_at(uri, doc, "use myhost::", 1);
     let ls = labels(&items);
     assert!(ls.contains(&"legacy_ping"), "{ls:?}");

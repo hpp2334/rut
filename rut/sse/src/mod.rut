@@ -39,9 +39,8 @@ pub class SseParser {
                       // the sync key that lets a consumer carry the buffer
                       // across id-less connections AND still honor the
                       // empty-id reset (nil alone cannot tell the two apart)
-}
 
-impl SseParser {
+
     [constructor] pub fn new() -> Self {
         return Self { buf: encode_utf8(""), scan: 0, bom: 0, last_event_id: nil,
                       retry: nil, ev_name: "", data: nil, frame_id: nil,
@@ -258,6 +257,7 @@ impl SseParser {
     }
 }
 
+
 /// one connection over a chunk-source closure — EventSource mints
 /// one per connection; the pull-feed machinery lives HERE. The
 /// source answers one future per chunk; a nil chunk is over
@@ -268,9 +268,8 @@ class SseStream {
     f: fn() -> Future<?bytes>;   // the chunk source
     p: SseParser;                // the grammar engine
     ended: bool;                 // the source answered nil once
-}
 
-impl SseStream {
+
     fn over(f: fn() -> Future<?bytes>) -> Self {
         return Self { f: f, p: SseParser::new(), ended: false };
     }
@@ -302,6 +301,7 @@ impl SseStream {
     fn saw_id(self) -> bool { return self.p.saw_id(); }
 }
 
+
 /// the follow door — the EventSource semantics: GET + your headers,
 /// the events of one connection, and on connection end the spec's
 /// reconnect: wait the reconnection time (the last `retry:` seen,
@@ -322,9 +322,8 @@ pub class EventSource {
     conn: ?SseStream;      // the current connection (nil = connect)
     last_event_id: ?str;   // the spec's buffer, carried across connects
     retry: ?u32;           // the spec's reconnection time (sticky)
-}
 
-impl EventSource {
+
     [constructor] pub fn follow(client: HttpClient, url: str) -> Self {
         return Self { client: client, url: url, headers: "",
                       closed: false, conn: nil,
@@ -413,6 +412,7 @@ impl EventSource {
     pub fn last_event_id(self) -> ?str { return self.last_event_id; }
     pub fn retry_hint(self) -> ?u32 { return self.retry; }
 }
+
 
 /// replay a "\n"-joined "Name: value" header block onto a fresh
 /// builder — the connect branch's template walk (the parser's own

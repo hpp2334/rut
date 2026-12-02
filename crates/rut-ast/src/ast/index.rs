@@ -15,7 +15,7 @@ use crate::ast::expr::{
 };
 use crate::ast::handle::AnyHandle;
 use crate::ast::item::{
-    AliasNode, ClassNode, EnumNode, FieldDeclNode, FnNode, ImplNode, InterfaceNode, MethodDeclNode,
+    AliasNode, ClassNode, EnumNode, FieldDeclNode, FnNode, InterfaceNode, MethodDeclNode,
     ModuleConstNode, ModuleNode, ParamNode, PrimitiveNode, StructNode,
 };
 use crate::ast::pat::{PatLitNode, PatPathNode};
@@ -123,11 +123,6 @@ pub(crate) fn children_of(ast: &Ast, h: AnyHandle) -> Vec<AnyHandle> {
         out.extend(d.methods.iter().map(|m| m.any()));
     } else if let Some(n) = h.downcast::<InterfaceNode>() {
         out.extend(n.get(ast).methods.iter().map(|m| m.any()));
-    } else if let Some(n) = h.downcast::<ImplNode>() {
-        let d = n.get(ast);
-        out.extend(d.bounds.iter().map(|&(_, t)| t.any()));
-        out.push(d.target.any());
-        out.extend(d.methods.iter().map(|m| m.any()));
     } else if let Some(n) = h.downcast::<FnNode>() {
         let d = n.get(ast);
         out.extend(d.bounds.iter().map(|&(_, t)| t.any()));

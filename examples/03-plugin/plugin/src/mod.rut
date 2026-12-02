@@ -27,9 +27,8 @@ class Moderator {
     mutes: i64;
     last_sender: str;
     streak: i32;
-}
 
-impl Moderator {
+
     pub fn new(bus: opaque) -> Self {
         return Self { bus: bus, muted: Vec<str>::new(), online: 0,
                       msgs: 0, mutes: 0, last_sender: "", streak: 0 };
@@ -94,6 +93,7 @@ impl Moderator {
         return f"{self.online} online, {self.msgs} msgs, {self.mutes} mutes";
     }
 }
+
 
 // ---- the adapter: the ONLY entry fns. Registration + one-line forwards.
 

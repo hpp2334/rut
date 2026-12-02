@@ -1,9 +1,7 @@
 //! Document symbols — the outline tree, lsp-free so it stays testable
 //! without a protocol dependency.
 
-use rut_ast::{
-    Ast, EnumMemberNode, FieldDeclNode, FieldRef, ItemRef, MethodDeclNode, MethodRef, TyRef,
-};
+use rut_ast::{Ast, EnumMemberNode, FieldDeclNode, FieldRef, ItemRef, MethodDeclNode, MethodRef};
 use rut_lexer::span::Span;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -184,23 +182,6 @@ fn item_symbol(ast: &Ast, item: ItemRef) -> Option<Symbol> {
                 children,
             ))
         }
-        ItemRef::Impl(h) => {
-            let d = h.get(ast);
-            let children = method_symbols(ast, &d.methods);
-            let gen_head = if d.generics.is_empty() {
-                String::new()
-            } else {
-                let gs = d
-                    .generics
-                    .iter()
-                    .map(|&g| ast.name(g).to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                format!("<{}>", gs)
-            };
-            let name = format!("impl{} {}", gen_head, ty_text(ast, d.target));
-            Some(sym(&name, SymKind::Module, None, children))
-        }
         ItemRef::Primitive(h) => {
             let d = h.get(ast);
             let children = method_symbols(ast, &d.members);
@@ -285,29 +266,4 @@ fn method_symbols(ast: &Ast, methods: &[MethodRef]) -> Vec<Symbol> {
         ));
     }
     out
-}
-
-/// Best-effort type text for impl headers (`impl Circle`).
-fn ty_text(ast: &Ast, t: TyRef) -> String {
-    match t {
-        TyRef::Path(h) => {
-            let d = h.get(ast);
-            let names: Vec<&str> = d.segs.iter().map(|s| ast.name(s.name.ident)).collect();
-            names.join(".")
-        }
-        TyRef::Self_(_) => "Self".to_string(),
-        TyRef::Fn(_) => "fn(..)".to_string(),
-        // the prefix spelling renders with its payload: `?i32`, `??str`
-        TyRef::Opt(h) => format!("?{}", ty_text(ast, h.get(ast).inner)),
-        TyRef::Array(h) => format!("[{}]", ty_text(ast, h.get(ast).elem)),
-        TyRef::Tuple(_) => "(..)".to_string(),
-        TyRef::Union(h) => h
-            .get(ast)
-            .elems
-            .iter()
-            .map(|&e| ty_text(ast, e))
-            .collect::<Vec<_>>()
-            .join(" | "),
-        TyRef::Error(_) => String::new(),
-    }
 }

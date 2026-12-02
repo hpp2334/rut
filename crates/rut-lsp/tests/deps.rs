@@ -521,8 +521,7 @@ fn dep_impl_methods_ride_the_dep_index() {
         "use ink_host::{ create_logger, logger_log };\n",
         "pub class Logger {\n",
         "    internal: opaque;\n",
-        "}\n",
-        "impl Logger {\n",
+        "\n",
         "    pub fn info(self, msg: str) -> nil { logger_log(self.internal, 1, msg); }\n",
         "}\n",
     );
@@ -544,7 +543,7 @@ fn dep_impl_methods_ride_the_dep_index() {
 
 /// the self-contained ink surface (the nested e2e fixture's shape — no
 /// dangling heads of its own, so the full world assembles)
-const CLEAN_INK: &str = "pub class Logger {\n    internal: opaque;\n}\nimpl Logger {\n    pub fn info(self, msg: str) -> nil {\n        return;\n    }\n}\n";
+const CLEAN_INK: &str = "pub class Logger {\n    internal: opaque;\n\n    pub fn info(self, msg: str) -> nil {\n        return;\n    }\n}\n";
 
 #[test]
 fn an_unresolvable_closure_keeps_the_docs_own_errors() {

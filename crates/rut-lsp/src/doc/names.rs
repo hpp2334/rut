@@ -86,14 +86,6 @@ fn classify_item(ast: &Ast, item: ItemRef, out: &mut Vec<(Span, TokenType)>) {
             );
             classify_methods(ast, &d.methods, out);
         }
-        ItemRef::Impl(h) => {
-            let d = h.get(ast);
-            classify_ty(ast, d.target, out);
-            for (_, b) in &d.bounds {
-                classify_ty(ast, *b, out);
-            }
-            classify_methods(ast, &d.methods, out);
-        }
         ItemRef::Primitive(h) => {
             let d = h.get(ast);
             emit(ast.name(d.name.ident), d.name.span, TokenType::Class, out);

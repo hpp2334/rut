@@ -13,10 +13,10 @@ use rut_lexer::span::Span;
 use rut_lexer::token::{FloatSuffix, IntSuffix};
 
 pub(crate) mod collect;
-mod collect_impl;
 mod externs;
 mod impls;
 mod inst;
+mod members;
 mod resolve;
 
 pub(crate) use impls::MemberSrc;
@@ -68,9 +68,6 @@ pub struct EnumDecl {
     pub ty: TypeId,
     /// member name → index
     pub members: Vec<IdentId>,
-    /// inherent methods (`impl Color { .. }`): statics and self
-    /// methods alike, exactly the struct decl's slot
-    pub methods: Vec<(IdentId, Handle<MethodDeclNode>)>,
     /// the `enum` item's slot — the declaration's module is read off
     /// its span (file modules, phase 3)
     pub node: ItemRef,

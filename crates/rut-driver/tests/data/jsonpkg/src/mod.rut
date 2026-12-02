@@ -242,9 +242,8 @@ entry fn enc_q_val(v: i64) -> str {
 struct DocRow {
     id: i64;
     name: str;
-}
 
-impl DocRow {
+
     pub fn encode(self, w: JsonWriter) -> nil {
         w.begin_object();
         w.key("id");
@@ -278,6 +277,7 @@ impl DocRow {
         return DocRow { id: id, name: name };
     }
 }
+
 
 entry fn dec_row(s: str) -> str {
     let (v, e) = decode_json<DocRow>(s);
@@ -650,9 +650,8 @@ entry fn dec_comma_arr(s: str) -> str {
 // an empty key is a legitimate key — distinct from the nil "no more"
 struct EmptyKey {
     v: i64;
-}
 
-impl EmptyKey {
+
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         r.begin_object();
         let v: i64 = 0;
@@ -670,6 +669,7 @@ impl EmptyKey {
         return (EmptyKey { v: v }, nil);
     }
 }
+
 
 entry fn dec_empty_key(s: str) -> str {
     let (v, e) = decode_json<EmptyKey>(s);

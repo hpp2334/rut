@@ -108,15 +108,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         };
                         (m, Some(self_ty), true, Some(*data))
                     })
-                } else if let Some((_, e)) = ctx.enums.iter().find(|(n, _)| n == data) {
-                    // an enum's inherent method: concrete, no generics —
-                    // `Self` is the enum's own type, no class context
-                    // (only generic-class bounds care)
-                    let e = e.clone();
-                    e.methods
-                        .iter()
-                        .find(|(n, _)| n == name)
-                        .map(|(_, m)| (*m, Some(e.ty), true, None))
                 } else {
                     None
                 };

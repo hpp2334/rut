@@ -784,7 +784,7 @@ impl<'a> P<'a> {
                     self.text("host ");
                 }
                 self.text("struct ");
-                self.ty_decl(d.name.ident, &d.generics, &[]);
+                self.ty_decl(d.name.ident, &d.generics, &d.requires);
                 self.body_of_fields_methods(&d.fields, &d.methods, Some(span));
             }
             ItemRef::Class(h) => {
@@ -809,13 +809,20 @@ impl<'a> P<'a> {
                 }
                 self.ty_decl(d.name.ident, &d.generics, &d.requires);
                 // the positional one-field decl prints back in its
-                // spelling — never as the desugared braced body
+                // spelling — never as the desugared braced body; a
+                // method-only body follows the wrapped type when the
+                // class declares methods
                 if d.newtype {
                     if let Some(f) = d.fields.first().and_then(|f| f.as_field()) {
                         let fd = f.get(self.a);
                         self.text("(");
                         self.ty(fd.ty);
-                        self.text(");");
+                        self.text(")");
+                        if d.methods.is_empty() {
+                            self.text(";");
+                        } else {
+                            self.methods_body(&d.methods, span);
+                        }
                         return;
                     }
                 }
@@ -841,18 +848,6 @@ impl<'a> P<'a> {
                     self.text(">");
                 }
                 self.iface_body(&d.methods, span);
-            }
-            ItemRef::Impl(h) => {
-                let d = h.get(self.a);
-                self.text("impl");
-                if !d.generics.is_empty() {
-                    self.gen_only(&d.generics);
-                    self.sp();
-                } else {
-                    self.sp();
-                }
-                self.ty(d.target);
-                self.methods_body(&d.methods, span);
             }
             ItemRef::Fn(h) => {
                 let f = h.get(self.a);
@@ -902,20 +897,6 @@ impl<'a> P<'a> {
                 self.ty(*t);
             }
         }
-        self.text(">");
-    }
-
-    fn gen_only(&mut self, gens: &[IdentId]) {
-        if gens.is_empty() {
-            return;
-        }
-        self.text("<");
-        let gs = gens
-            .iter()
-            .map(|&g| self.a.name(g).to_string())
-            .collect::<Vec<_>>()
-            .join(", ");
-        self.text(&gs);
         self.text(">");
     }
 

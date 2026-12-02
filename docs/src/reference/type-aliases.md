@@ -87,11 +87,11 @@ gparam := Ident ('requires' bound)?
 use ink::{ Logger };
 
 interface Labeled { fn label(self) -> str; }
-struct Ridge { depth: i32; }
-struct Trench { depth: i32; }
+struct Ridge { depth: i32; 
+ fn label(self) -> str { return "ridge"; } }
+struct Trench { depth: i32; 
+ fn label(self) -> str { return "trench"; } }
 
-impl Ridge { fn label(self) -> str { return "ridge"; } }
-impl Trench { fn label(self) -> str { return "trench"; } }
 
 fn name<T requires Labeled>(x: T) -> str {
     let w: Labeled = x;      // the widening compiles BECAUSE the bound holds

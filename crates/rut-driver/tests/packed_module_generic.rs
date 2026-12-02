@@ -42,9 +42,7 @@ pub class Ctx {
   // the pack root's probe reads it across the use door — the field
   // dial's law: a field a foreign pkg reads is declared `pub`
   pub v: u64;
-}
 
-impl Ctx {
   [constructor] pub fn of(v: u64) -> Self {
     return Self { v: v };
   }
@@ -53,9 +51,7 @@ impl Ctx {
 pub class MutationOf<A> {
   f: opaque;
   run_atom: u64;
-}
 
-impl<A> MutationOf<A> {
   [constructor] pub fn of(f: opaque, run_atom: u64) -> Self {
     return Self { f: f, run_atom: run_atom };
   }

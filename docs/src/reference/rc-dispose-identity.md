@@ -38,13 +38,13 @@ the bracket designates):
 use core::{ DisposalContext };
 use ink::{ Logger };
 
-struct Conn { log: Logger; url: str; }
+struct Conn { log: Logger; url: str; 
 
-impl Conn {
     [disposal] fn close(self, cx: DisposalContext) {
         self.log.info(f"closed {self.url}");
     }
 }
+
 
 entry fn main() {
     let log = Logger("t");

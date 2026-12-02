@@ -34,9 +34,8 @@ struct AuditLog {
     cancels: u32;       // cancellation probes that answered true
     checkpoints: u32;   // high-water mark of the context ledger
     finished: u32;      // runs that walked every step they booked
-}
 
-impl AuditLog {
+
     fn new() -> Self {
         return Self { launches: 0, yields: 0, cancels: 0, checkpoints: 0, finished: 0 };
     }
@@ -68,6 +67,7 @@ impl AuditLog {
         return out;
     }
 }
+
 
 // ------------------------------------------------------------ producers --
 
@@ -138,9 +138,8 @@ struct CustomLaunched {
     task: ?Future<nil>;  // the cell reference — the driven frame
     log: ?AuditLog;      // shared with the embedder — the stats survive
     alive: bool;         // false once the audit saw the run end
-}
 
-impl CustomLaunched {
+
     fn new(t: ?Future<nil>, log: ?AuditLog) -> Self {
         return Self { task: t, log: log, alive: true };
     }
@@ -164,6 +163,7 @@ impl CustomLaunched {
         return __abort(opaque(t));
     }
 }
+
 
 /// The user launcher. A launcher supplies only the DRIVING and the
 /// audit — the same division the standard `launch_future` keeps, over

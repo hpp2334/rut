@@ -116,14 +116,14 @@ pub interface Serializable {
 class Point {
     x: i32;
     y: i32;
-}
 
-impl Point {
+
     pub fn encode(self, w: JsonWriter) -> nil {
         w.key("x"); w.number(f"{self.x}");
         w.key("y"); w.number(f"{self.y}");
     }
 }
+
 ```
 
 - The orphan rule and the one-impl-per-pair link law are **gone** —
@@ -151,11 +151,12 @@ pub interface Encodable {
     fn encode(self) -> str;
 }
 
-class JsonI64(i64);
+class JsonI64(i64) {
 
-impl JsonI64 {
     pub fn encode(self) -> str { return str(self.inner); }
+
 }
+
 
 fn dump(x: Encodable) -> str { return x.encode(); }
 
@@ -187,11 +188,11 @@ use ink::{ Logger };
 
 pub interface Shape { fn area(self) -> f64; }
 
-class Circle { r: f64; }
-class Square { side: f64; }
+class Circle { r: f64; 
+ pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; } }
+class Square { side: f64; 
+ pub fn area(self) -> f64 { return self.side * self.side; } }
 
-impl Circle { pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; } }
-impl Square { pub fn area(self) -> f64 { return self.side * self.side; } }
 
 fn dump(x: Shape) -> f64 {            // 1. interface-typed parameter
     return x.area();
@@ -295,9 +296,8 @@ use ink::{ Logger };
 
 class CountUp {
     n: i32;
-}
 
-impl CountUp {
+
     pub fn new(n: i32) -> Self { return Self { n: n }; }
 
     [iterable] pub fn iterate(self, emit: fn(i32) -> bool) {
@@ -306,6 +306,7 @@ impl CountUp {
         }
     }
 }
+
 
 entry fn main() {
     let log = Logger("t");
@@ -354,17 +355,17 @@ the for-of weave read their slot directly, never an itable lookup;
 `Type(..)` resolves to the designated member:
 
 ```rut
-impl Db {
+class Db {
     [disposal] fn dispose_db(self, cx: DisposalContext) {  // name FREE —
         self.file.close();                                      // the bracket
     }                                                           // designates
 }
 
-impl Rows {
+class Rows {
     [iterable] fn iterate(self, emit: fn(Row) -> bool) { .. }   // for-of reads
 }                                                               // this slot
 
-impl Point {
+class Point {
     [constructor] fn from_xy(x: f32, y: f32) -> Self { .. }     // Point(..)
 }                                                               // binds this slot
 ```

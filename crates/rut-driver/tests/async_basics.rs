@@ -249,21 +249,17 @@ entry fn main() -> nil {
 /// the engine releases it — the disposal analog of the old on_drop
 /// observation closures.
 const DROPLOG: &str = r#"
-class DropLog { log: opaque; }
-impl DropLog {
+class DropLog { log: opaque; 
     fn new(log: opaque) -> Self { return Self { log: log }; }
-}
-impl DropLog {
+
     [disposal] fn dispose_log(self, cx: DisposalContext) {
         logger_log(self.log, 2, "dropped:buf");
     }
 }
 
-class DropTag { log: opaque; tag: str; }
-impl DropTag {
+class DropTag { log: opaque; tag: str; 
     fn new(log: opaque, tag: str) -> Self { return Self { log: log, tag: tag }; }
-}
-impl DropTag {
+
     [disposal] fn dispose_tag(self, cx: DisposalContext) {
         logger_log(self.log, 2, self.tag);
     }

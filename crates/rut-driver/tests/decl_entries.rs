@@ -34,9 +34,7 @@ pub interface Shape { fn area(self) -> i32; }
 
 pub class Store<T> {
     item: ?T;
-}
 
-impl<T> Store<T> {
     pub fn new() -> Self {
         return Store { item: nil };
     }
@@ -48,9 +46,7 @@ impl<T> Store<T> {
     }
 }
 
-pub class Meter(i64);
-
-impl Meter {
+pub class Meter(i64) {
     pub fn bump(self) -> i64 {
         return self.inner + 1;
     }
