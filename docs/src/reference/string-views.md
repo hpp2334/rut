@@ -95,7 +95,7 @@ entirely; peak heap reports the buffer once instead of per-piece.
 
 `v.slice(from, to)` on a `Vec<T>` (and on `[T]`) mints a fixed-length
 window over the backing array, boxed as **`?Vec<T>`** (the `T → ?T`
-coercion — see [Builtin generic types](builtin-generic-types.md)). The
+coercion — see [Built-in generic types](builtin-generic-types.md)). The
 window **is** the shared cell:
 
 - reads: `w![i]`, `w!.len()`, `for (x of w!)` — the assert peels the

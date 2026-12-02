@@ -69,9 +69,8 @@ Contextual words — ordinary identifiers elsewhere:
 | `as` | the numeric cast (`x as u32`) |
 | `super` | only inside `pub(super)` |
 | `break` / `continue` | loop control — exit the loop / next iteration (see [Control flow and when](control-flow.md)) |
-| `builtin` | declaration modes of the engine's own surface — spelled `prelude builtin` (ambient) or `pub builtin` (import-gated); see [Host fns and declaration files](host-fns.md) |
-| `prelude` | only directly before `builtin` — the AMBIENT engine surface head (`prelude builtin`, [host fns](host-fns.md)) |
-| `primitive` | only directly after `builtin` — the engine's primitive decl (`builtin primitive <name> { .. }`) |
+| `host` | a host pkg's row — `host fn` / `host struct`, declaration files only (see [Host fns and declaration files](host-fns.md)) |
+| `primitive` | core's ambient boot vocabulary — `primitive <boot> { .. }`, a top-level item legal only in `core` ([host fns](host-fns.md)) |
 | `disposal` / `iterable` / `constructor` | the bracket markers — `[disposal] fn` / `[iterable] fn` / `[constructor] fn` designate an inherent impl member as a designated surface (before visibility: `[disposal] pub fn ..`); the set is closed and engine-owned ([interfaces](interfaces.md)) |
 
 `panic(msg)` is an import-gated core fn — `use core::{ panic };`
@@ -123,7 +122,7 @@ sugar over it.
 
 ## Naming conventions (enforced)
 
-- **Types are PascalCase** — user types and parameterized builtins:
+- **Types are PascalCase** — user types and parameterized types:
   `Vec<T>`, `[T]`, `Weak<T>`, `opaque`, `LaunchedFutureHandle<T>`,
   `Point`, `Drawable`.
   Scalars and simple buffers stay lowercase: `i32`, `u8`, `f32`, `bool`,
@@ -139,9 +138,10 @@ sugar over it.
   byte-identical lowering. The newtype decl's own constructor needs
   no marker: `class JsonI64(i64);` constructs as the call
   `JsonI64(64)` — the compiler-provided positional mint (see
-  [Newtypes](classes.md#newtypes-the-one-field-wrapper)). Only builtin
-  surfaces keep the other call forms: `bytes::zeroed(n)`, `opaque(v)`,
-  the repeat `[v; n]`, and `Vec<T>::from(..)` (see
-  [Builtin generic types](builtin-generic-types.md)).
+  [Newtypes](classes.md#newtypes-the-one-field-wrapper)). Only the
+  primitives' own type-method surfaces keep the other call forms:
+  `bytes::zeroed(n)`, `opaque(v)`, the repeat `[v; n]`, and
+  `Vec<T>::from(..)` (see
+  [Built-in generic types](builtin-generic-types.md)).
 - The trailing-`$` marker is kept meaningful by this style rule alone;
   the compiler attaches no semantics to it.

@@ -54,7 +54,7 @@
 - [Lexical structure](reference/lexical-structure.md)
 - [Modules and visibility](reference/modules-and-visibility.md)
 - [Primitive types](reference/primitive-types.md)
-- [Builtin generic types](reference/builtin-generic-types.md)
+- [Built-in generic types](reference/builtin-generic-types.md)
 - [Enums](reference/enums.md)
 - [Literals and inference](reference/literals-and-inference.md)
 - [Control flow and when](reference/control-flow.md)

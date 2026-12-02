@@ -19,7 +19,7 @@ community's word and documents only the delta — there are exactly two.
 | link | scope resolution + relocation + merge — arithmetic only, never type-aware, never code-generating |
 | load + relocate | mounting a decoded archive into a run: its ids rebase onto the loader's own numbering (dynamic relocation, PIE-style) |
 | pre-instantiated bodies | the ledger rows the pack closure already compiled — ≈ COMDAT-folded duplicates |
-| auto-linked core / prelude | `core` — offered and linked automatically unless overridden, like Go's runtime ([core and the swappable packages](stdlib.md)) |
+| auto-offered core | `core` (and its `core_host` host pkg) — compiled and offered to every unit automatically, like Go's runtime ([core and the swappable packages](stdlib.md)) |
 | host bindings | host packages and their rows — the FFI surface ([Embedding and native modules](embedding.md)) |
 | compilation session | the run chain's internal compile state (`.build()` freezes it inside `Session::builder()`) — an implementation detail, never user-facing vocabulary |
 

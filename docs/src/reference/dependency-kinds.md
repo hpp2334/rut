@@ -228,8 +228,8 @@ deps ∪ (dev-deps, only when the package is the program root) ∪ core
 ```
 
 — and there is no ambient tier. `core` rides unconditionally (the
-graph threads the prelude into every unit, and the resolver passes the
-`core` head without a row); every other head must be the consumer's
+graph threads core's compiled surface into every unit, and the resolver
+passes the `core` head without a row); every other head must be the consumer's
 own declaration. Over-declaring stays legal — the law bounds uses by
 declarations, never declarations by uses — so a row naming a head the
 source never spells is inert.

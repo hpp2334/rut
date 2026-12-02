@@ -151,7 +151,7 @@ ridge geo
   The bound records on the class descriptor and admits every
   instantiation: a key type outside the set fails **at the
   instantiation site** (see
-  [Builtin generic types](builtin-generic-types.md)). Inside the
+  [Built-in generic types](builtin-generic-types.md)). Inside the
   class's method bodies the union contract applies through the class's
   own `requires`.
 

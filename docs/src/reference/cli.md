@@ -211,9 +211,10 @@ path-targeted (`deps[1].sha256: must be 64 hex digits…`). An empty
 closure still writes the empty-deps lock: the record that the closure
 resolved to nothing.
 
-Every install (`--locked` included) also writes the **core prelude
-mirror** `$RUT_HOME/core/core.d.rut`, a byte-exact copy of the
-engine's embedded prelude that the editor's stdlib jumps resolve
+Every install (`--locked` included) also writes the **core mirror** —
+the two toolchain-embedded trees at `$RUT_HOME/core/` and
+`$RUT_HOME/core_host/`, byte-exact copies of the engine's embedded
+sources, which the editor's stdlib jumps resolve
 against: a missing or skewed copy drops those jumps (never a wrong
 one) until the next install heals it.
 

@@ -193,7 +193,7 @@ impossible state, a caller error that is a programming mistake. Data
 problems — a bad byte in a file, a missing key, a network error — are
 *values* and belong in the answer channel, so callers can recover.
 
-There is no builtin `assert`: if a package wants one, it writes the
+There is no built-in `assert`: if a package wants one, it writes the
 two-line helper over `panic` and owns it:
 
 ```rut

@@ -66,7 +66,7 @@ closed tcp://edge
 - `cx: DisposalContext` is **engine-minted**, one per call. It is
   empty today — the parameter exists so the context can grow
   additively without ever touching the marker's signature.
-- `DisposalContext` is the **import-gated** builtin class:
+- `DisposalContext` is the **import-gated** core class:
   `use core::{ DisposalContext };` brings it in
   ([core and the swappable packages](stdlib.md)). Using it without the
   use line diagnoses
@@ -88,7 +88,7 @@ wrapper class and no mint-site bookkeeping, just the impl.
 
 ## Weak references
 
-`Weak<T>` (see [Builtin generic types](builtin-generic-types.md))
+`Weak<T>` (see [Built-in generic types](builtin-generic-types.md))
 demotes any handle to a non-keeping reference:
 
 ```rut
@@ -117,7 +117,7 @@ shutdown — the memory law is the program's; break cycles with `Weak`.
 
 ## Identity — `==`
 
-`a == b` is a builtin operator: no dispatch, no opting in, no
+`a == b` is a built-in operator: no dispatch, no opting in, no
 element-wise story. `a != b` is its negation.
 
 | Operand type | `==` means | Lowering |

@@ -45,9 +45,9 @@ pub interface Decoder<E> {
   heterogeneous needs compose an interface that declares both member
   sets.
 - Interfaces may be declared in `.d.rut` declaration files —
-  signatures-only fits the declaration surface; the engine's own
-  prelude carries none (the engine's contracts are the bracket
-  markers and the closed classes below).
+  signatures-only fits the declaration surface; core carries none
+  (the engine's contracts are the bracket
+  markers and the classes below).
 
 ## Satisfaction — the member-set law
 
@@ -81,9 +81,11 @@ the language.
   `Shape` parameter diagnoses
   "`Point` does not satisfy `Shape`: no member `area`".
 - **Who can never satisfy**: primitives, the composites (`[T]`,
-  tuples), `?T`, and foreign closed classes have no inherent members,
-  so no member set — they satisfy nothing. The route in is the
-  **wrapper** (below).
+  tuples), and `?T` have no inherent members,
+  so no member set — they satisfy nothing. Core's classes are ordinary
+  classes: their public members count like any type's (their private
+  fields and constructors only keep outsiders from minting one). The
+  route in for the rest is the **wrapper** (below).
 - **The empty member set is vacuously true**: an interface with no
   members is satisfied by every type — there is no marker idiom. If a
   declaration needs to mean something, it spells a member.
@@ -102,7 +104,7 @@ impl is the only impl form:
 | | `impl T { .. }` (inherent) |
 |---|---|
 | Lives in | `.rut`, **T's module only** |
-| Valid targets | local `struct`/`class`, or a `builtin class` this module declares |
+| Valid targets | local `struct`/`class` — the type's own module only (core's classes obey the same rule) |
 | `pub(..)` | classes only (structs are all-public) |
 | `async` | legal |
 | no-`self` methods | legal (constructors) |
@@ -331,7 +333,7 @@ iteration); `continue` returns `true` immediately; a `return` inside
 the body stops the iteration (not the enclosing function). The loop
 variable is the closure's parameter — a fresh binding per iteration;
 captured enclosing locals are copied by value at the desugar, so
-accumulate through a shared cell or a method. The builtin sequences
+accumulate through a shared cell or a method. The built-in sequences
 (`[T]`, `Vec<T>`, `str`, `bytes`) keep their fused index loops and
 never reach the marker. An enum value iterates the same way — a
 marked member on the enum's impl makes `for (let v of c)` walk
@@ -380,13 +382,15 @@ designated member call, the seal rides the method's `pub`, and
 newtypes are refused (their positional mint already IS `Name(v)`) —
 see [Classes and constructors](classes.md).
 
-**The closed builtin classes** — `Future<T>` and `RunContext` carry
-the async protocol. Both are `pub builtin` (the import-gated spelling)
-and **closed**: no constructor, no impl lane, no user-callable
-members beyond `RunContext`'s two reads — a user type cannot BE a
-future or a cx. The walls hold by nominal closure: the member-set law
-cannot see engine identity, so closure is the only spelling of
-"engine-minted only". The ENGINE weaves without them — async frames,
+**The closed async classes** — `Future<T>` and `RunContext` are ordinary
+source classes in `core` that carry
+the async protocol. Both are **closed to users**: their private fields
+(the engine's `opaque` frame/token) and private constructors live in
+`core`, whose module locality makes the inherent-impl law do the wall —
+a user type cannot BE a
+future or a cx. The compiler is core's implementer: the weave mints the
+frame-bearing `Future<T>` and the cx per async call. The ENGINE weaves
+without them — async frames,
 the minted cx, and the fused `for..of` loops never consult user
 scope; source that SPELLS a name resolves it only through
 `use core::{ .. }` (a launcher's `f: Future<T>`,
@@ -415,7 +419,7 @@ The model trades two guarantees for its one mechanism, on purpose:
 
 ## Equality
 
-`==` is a builtin operator with no dynamic dispatch: primitives by
+`==` is a built-in operator with no dynamic dispatch: primitives by
 value, `str`/`bytes` by content, everything else by cell identity —
 see [Rc, dispose, and identity](rc-dispose-identity.md). Field-wise
 comparison is an interface-shaped contract implemented per type; it

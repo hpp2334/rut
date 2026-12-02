@@ -26,10 +26,12 @@ Anything else — calls, any statement — is a compile error:
 *statements are not allowed at module scope — modules contain
 declarations only*.
 
-`host fn` / `host struct` and `builtin` declarations are
-signature-only native surfaces: `host` rows live in declaration files
-(`.d.rut`) and `builtin` rows in the engine's own `core` surface, never
-as executable bodies in `.rut`.
+`host fn` / `host struct` declarations are
+signature-only native surfaces: they live in declaration files
+(`.d.rut`), never as executable bodies in `.rut`. The engine's
+`core_host` package is exactly such a host pkg; `core` beside it is
+ordinary source. `primitive <boot> { .. }` is core's ambient boot
+vocabulary — a top-level item in core's source, taking no visibility.
 
 ### File modules (`mod`)
 
@@ -151,7 +153,7 @@ visible in the file that wrote it and nowhere else: every file of a
 multi-file package spells its own imports, the root's `use` never
 feeds a child module's file, and a sibling's never feeds its
 sibling's. There is no ambient fallback beyond the engine's own names
-(the builtins below); beyond them, a bare dep name resolves in a file
+(the primitive items below); beyond them, a bare dep name resolves in a file
 iff that file's own `use` bound it, and a miss at the call site says
 exactly which fix applies — the name rides another file's use:
 
@@ -196,7 +198,7 @@ inner wins:
    bindings its `use` lines wrote. This is the layer the one-name law
    governs: uniqueness exactly where names meet;
 3. **ambient** — the engine's own ambient names (the primitives'
-   vocabulary, the builtin split described below). The
+   vocabulary; the gated core surface described below). The
    fallback layer: shadowable, never colliding — `fn panic` in your
    file is legal, and a call spells yours (the gated core `panic`
    never competes: it rides the `use` line or it is a miss).
@@ -319,18 +321,23 @@ resolver's dedicated diagnostic, naming who pulled it in and the row
 to add ([dependency kinds](dependency-kinds.md)).
 
 The engine's own names split by the ambient-vocabulary law. The
-**ambient** set is vocabulary — the primitives (their members,
-`str::join`/`str::from_code` included, and `type_id<T>()`, `str(x)`)
-and `opaque`: no `use` is
-needed for them. Everything a program *calls* — `panic`,
+**ambient** set is the name prelude — exactly the primitive items:
+`primitive str`/`bytes`/`opaque` and the integer widths, with their
+member sets (`str::join`/`str::from_code`, the numeric
+`wrapping_*`/`saturating_*`/`checked_*` rows included): no `use` is
+needed for them. `type_id<T>()` and `str(x)` are compiler syntax folded
+before name resolution — not prelude names. Everything a program
+*calls* is `core`'s `pub` surface and resolves only through
+`use core::{ .. }`: the gated names — `panic`,
 the codec fns
 (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
-`capture_stacktrace` — plus every opt-in class and the surface const
-resolve only through `use core::{ .. }`: the gated names — `NAN`,
-`StackTrace`, the disposal context `DisposalContext`, the weak
-reference `Weak<T>`, and the closed async pair (`Future<T>`,
-`RunContext`) — the engine's weave never needs the import, only
-source that spells one of the names does. The bracket
+`capture_stacktrace` — plus every opt-in class and the constant
+`NAN`: `StackTrace`, the disposal context `DisposalContext`, the weak
+reference `Weak<T>`, and the async pair (`Future<T>`,
+`RunContext`). `core` is a package like any other — a lib over the
+engine's `core_host` host pkg, auto-offered to every unit — so its
+names follow the same import law; the engine's weave never needs the
+import, only source that spells one of the names does. The bracket
 markers (`[disposal]`/`[iterable]`/`[constructor]`) need no import —
 the marker word
 is the designation, not a name

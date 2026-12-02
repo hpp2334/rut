@@ -12,7 +12,7 @@ The primitive types, the one sharing regime, and integer semantics.
 | misc | `bool` | |
 | text | `str` | immutable UTF-8, length-prefixed; compared by content; `s.slice(a, b)` is an O(1) view (see [String slicing and views](string-views.md)) |
 | binary | `bytes` | immutable, content-compared octet buffer; the engine-level `u8` array |
-| seq | `Vec<T>` | mutable, growable buffer — shared; a library class over `[T]` (see [Builtin generic types](builtin-generic-types.md)) |
+| seq | `Vec<T>` | mutable, growable buffer — shared; a library class over `[T]` (see [Built-in generic types](builtin-generic-types.md)) |
 | seq | `[T]` | fixed array — shared; runtime length, non-growable |
 | nullable | `?T` | nil-able cell; `nil` is the null (see [By-reference and nullable](by-reference-and-nullable.md)) |
 | erasure | `opaque` | the erasure box (see [opaque — erasure and downcast](opaque.md)) |
@@ -41,7 +41,9 @@ Absence is `nil` on a nullable
 and `str::join(parts: [str]) -> str`.
 `bytes` members: `len()`, `slice(from, to) -> bytes`; type-methods
 `bytes::zeroed(n) -> bytes`, `bytes::from(a: [u8]) -> bytes`, and
-`bytes::concat(a: bytes, b: bytes) -> bytes`. The text↔octet
+`bytes::concat(a: bytes, b: bytes) -> bytes`. These are core's
+`primitive` items — the declared member sets on `primitive str` /
+`primitive bytes`, ambient by kind (no `use`). The text↔octet
 conversions are the **gated codec fns** — `encode_utf8(s) -> bytes`,
 `decode_utf8(b) -> (?str, ?str)` (strict: success `(str, nil)`,
 failure `(nil, "invalid UTF-8 at octet {i}")`), `decode_utf8_lossy(b)

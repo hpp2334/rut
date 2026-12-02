@@ -122,8 +122,8 @@ the graph, the registration strings must spell the same tree.
 
 `Session::compile()` is the single terminal step. In order:
 
-1. **auto-offer the core prelude** — unless a pkg named `core` was
-   offered (first-pkg-wins override);
+1. **offer the core tree** — the embedded `core` lib and its
+   `core_host` host pkg; every unit is offered core's compiled surface;
 2. **close the world** — every offered pkg mounts into the run's
    internal table; the bundle already carried its groups, and
    every module links — nothing appends after the mount;
@@ -188,7 +188,8 @@ restamps the declaration. The composed program rides the run through
 `Session::builder().bundle(program)` (first mount wins per pkg name;
 the LAST bundle's root claims the default entrypoint).
 
-`core` is never offered — `.compile()` auto-rides it. `calc_host` and
+`core` is never offered by the embedder — every compile offers the
+embedded tree. `calc_host` and
 the async pair are ordinary tree packages: the host offers
 `rut_native::tree_pkg("calc_host")` when the program's surface needs it
 (the `calc` lib beside it mounts through `dir_pkgs` — its `deps` pull
@@ -225,7 +226,8 @@ that does not parse returns as a span-0 diagnostic) — while plain
 `compile` defaults the program's declaration to the offered lib
 names (`ink_host`, `nmap_host`, `ink`, `pouch`, `nmapset`, `flow`,
 `async_host`, `futures`, `strbuild_host`, `strbuild`, `json`, `calc` —
-`core` stays row-free; the prelude is free by law), computed from the
+`core` is auto-offered, its `core_host` rows engine-bound, so offering
+it is free by law), computed from the
 world the host actually mounts. A `use` outside the declared set is D5.
 
 ## Url deps — the depot (`Depot` + `HttpRemote`)

@@ -83,7 +83,7 @@ use rut_vm::interp::{HostRegistry, Limits, Vm};
 const SRC: &str = "entry fn answer() -> i32 { return 6 * 7; }";
 
 fn main() -> Result<(), String> {
-    // 1. compile the module — the core prelude auto-rides
+    // 1. compile the module — core's compiled surface is offered
     let compiled = Session::builder()
         .bundle(BundleBuilder::module("app", SRC, rut_ast::parser::Mode::Impl).build())
         .build()

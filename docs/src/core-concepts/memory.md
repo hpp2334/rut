@@ -111,8 +111,9 @@ Two edge rules worth knowing:
 
 `Weak::new(v)` mints a `Weak<T>` over `v`'s cell that **never keeps
 anything alive**; `w.upgrade()` answers `?T` — the retained referent, or
-`nil` once it died. Construction is the class-method form, admission is
-checked (reference types only — `Weak<i32>` diagnoses), and
+`nil` once it died. Construction is the class-method form, with no type
+bound — `Weak<i32>` compiles and `Weak::new(3)` traps at runtime
+(*"weak needs a reference type"*) — and
 `Weak::new(nil)` traps. The name is **import-gated** — spell
 `use core::{ Weak };`, or the bare `Weak` diagnoses
 `` `Weak` is not in scope — `use core::{ Weak }` ``.

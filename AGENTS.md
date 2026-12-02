@@ -126,7 +126,7 @@ pipeline lives in the `Doc`.
   `;`); a block's and a when-arm's span end at their own last token,
   and a block that never received its `{` spans nothing. The
   brace-bodied type decls (class/struct/interface/enum and
-  the surface/builtin family) also record `body_span` (the `{..}`
+  the `primitive` family) also record `body_span` (the `{..}`
   region, braces included) — the head slice's right cut.
 - **The modifier-node law**: modifiers are spanned child nodes
   (`ModifierNode`/`ModKind`) riding the decl in source order; the old
@@ -179,7 +179,8 @@ pipeline lives in the `Doc`.
   either. The face's deps (rut-lsp + the wasm trio) are the layer
   proof: it spells `rut_lsp::{Lsp, env::…}` and nothing else.
 - **The one-world law**: every file in the session's world — the
-  open doc, the prelude, the walked deps, the workspace pushes — is
+  open doc, core's tree (`core` + `core_host`), the walked deps, the
+  workspace pushes — is
   one `File { doc, stamp, open, decls }` in one `World`
   (rut-lsp's `world/` — the store in its `mod.rs`, the per-node views
   in `views/`), keyed by origin; opening adopts the stamp its loader
@@ -223,7 +224,7 @@ pipeline lives in the `Doc`.
   ├── lib.rs, env.rs        public surface
   ├── actor/                event loop, defer queue, wire
   ├── session.rs            one method per request
-  ├── load/                 dep walk, manifest and lock bridge, prelude
+  ├── load/                 dep walk, manifest and lock bridge, core tree
   ├── feature/              analysis, check, hover, definition, references, completion/, signature_help, inlay
   ├── resolve/              cursor, def, walk, scope, exports, member, mods, pkg, ty_infer
   ├── world/                World, File, Stamp, Lane, FileId, DeclMap, views/, ty.rs

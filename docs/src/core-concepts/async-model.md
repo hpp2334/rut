@@ -1,7 +1,7 @@
 # The async model
 
 rut's concurrency is **pull-based**, built on one noun: `Future<T>` —
-a closed builtin class, engine-minted only. Calling an `async fn` (or
+a closed source class in `core`, engine-minted only. Calling an `async fn` (or
 evaluating an `async { }` block) runs nothing — it produces a cold
 future. The future runs when something *drives* it: an `await` inside
 another async body, or a launch into the VM's queue. There are no promises, no

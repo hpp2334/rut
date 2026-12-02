@@ -76,7 +76,7 @@ machine):
 | moves | `Mov`, `MovRef` | ref move retains new, releases old |
 | constants | `Const` (pool), `ConstRaw` (folded scalar bits) | |
 | int arithmetic | `AddI` `SubI` `MulI` `DivI` `ModI` (+`prim`) | `+ - * / %` trap on overflow / divide-by-zero |
-| wrap arithmetic | `WAddI` `WSubI` `WMulI`, `WrapShlI` | the `wrapping_*`/`wrapping_shl` builtin methods, lowered inline |
+| wrap arithmetic | `WAddI` `WSubI` `WMulI`, `WrapShlI` | the `wrapping_*`/`wrapping_shl` primitive methods, lowered inline |
 | float arithmetic | `AddF` `SubF` `MulF` `DivF` `ModF` `NegF` | |
 | int bitwise | `AndI` `OrI` `XorI` `ShlI` `ShrI` | shifts mask the count; overflow traps |
 | compares | `EqI`…`GeI` (+`prim`), `EqF`…`GeF` | bools and codepoints ride the int slots |
@@ -137,10 +137,11 @@ An op exists for exactly one of three reasons:
    and no `arrlen` op.
 2. **Nothing polymorphic, nothing named.** An interface-typed receiver gets
    exactly one op (`CallI`) through its itable. Slice-view indexing and
-   `len` are ordinary calls through the view's builtin impl. The
+   `len` are ordinary calls through the view's engine impl. The
    erasure primitive's names lower to primitives — the type-call
    `opaque(v)` to the
-   `Box` op, `opaque::downcast<T>(o)` to prelude code (below) — and both
+   `Box` op, `opaque::downcast<T>(o)` to the primitive's member code
+   (below) — and both
    are ambient: no `use` gates them ([opaque — erasure and
    downcast](opaque.md)).
 3. **Concrete memory + control + the type machine's two readbacks.** Ops

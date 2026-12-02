@@ -166,7 +166,8 @@ entry fn main() {
 - **Generic parameters are unconstrained by default** — you cannot call
   methods on a bare `T`. Pass values in, take an `I`-typed parameter,
   or spell the bound (`T requires I`).
-- There are no const-generic user parameters. The builtin surfaces fix
+- There are no const-generic user parameters. The engine's declared
+  surfaces fix
   their shapes (`[T]` is one type; lengths are runtime values).
 
 ### Inline bounds — `requires`
@@ -208,4 +209,4 @@ parameters reject `requires`):
 - Generic **classes** take bounds on their parameters — the bound
   records on the class descriptor and admits every instantiation:
   `pub class HashMap<K requires i8 | .. | bytes, V>` (see
-  [Builtin generic types](builtin-generic-types.md)).
+  [Built-in generic types](builtin-generic-types.md)).

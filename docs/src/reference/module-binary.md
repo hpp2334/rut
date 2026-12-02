@@ -34,8 +34,8 @@ pub struct Program {
 ```
 
 The `Surface` is the export record — functions, constants, types,
-interface declarations, inherent method surfaces, and the builtin
-names `core` publishes. It is how a *using* module binds a *used*
+interface declarations, inherent method surfaces, and the names `core`
+publishes. It is how a *using* module binds a *used*
 module's members at compile time, and it is part of the wire format
 too — the surface section rides after `exports`, and decode validates
 every row against the tables above it.
@@ -89,7 +89,7 @@ offset  field
 - **Name table.** Names are interner ids everywhere — type names, field
   names, enum members, interface/method names, function names, exports.
   The binary carries only the interner's *non-well-known tail*; the fixed
-  well-known prefix (`self`, `nil`, the builtin members, the primitives,
+  well-known prefix (`self`, `nil`, the primitive members, the primitives,
   …) is implied by the format. Decoding rebuilds the interner, so a
   decoded program is self-contained; at link, each module's tail merges
   into the linked program's table with the same rebase the type ids get.
@@ -162,7 +162,7 @@ sidecars](symbol-stripping.md).
 
 Type ids are program-global in a linked binary only because **link**
 already rebased them. At rest (per module, pre-link) ids are module-local;
-the boot table — the fixed primitive and builtin prefix — is shared by
+the boot table — the fixed primitive prefix — is shared by
 every module, and each module's remaining types append after it. Every
 type id reachable from a type descriptor, interface signature, constant,
 function signature, or op operand is remapped at link, and

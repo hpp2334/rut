@@ -95,7 +95,7 @@ numeric primitives. There are no implicit numeric conversions at all.
   expression when every element is (see
   [Modules and visibility](modules-and-visibility.md)).
 - `[v; n]` is the repeat: `n` slots of the **value** `v` — see
-  [Builtin generic types](builtin-generic-types.md).
+  [Built-in generic types](builtin-generic-types.md).
 
 ## Tuples
 
@@ -196,7 +196,7 @@ query:
 - `{{` and `}}` are literal braces. Escapes work exactly like plain
   strings.
 - The literal desugars at compile time to a concatenation of the literal
-  chunks and one `str(x)` conversion per placeholder — a builtin
+  chunks and one `str(x)` conversion per placeholder — an engine
   per-type formatting call, no runtime parsing:
 
 ```text

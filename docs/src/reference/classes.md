@@ -170,7 +170,7 @@ p=(1, 2)
   call's — the refusal names the member (`Point::from_xy`).
 - **Resolution order for `Name(args)`** is the layer model derived:
   the local layer answers first (a fn body's own fns), then the file
-  scope, then the ambient prelude. A class's call form sits in the
+  scope, then the ambient primitive names. A class's call form sits in the
   file scope too — so a free fn named `Point` and a class `Point`
   can no longer both spell: the one-name law refuses the second
   spelling (``duplicate name `Point` — the class already declares it

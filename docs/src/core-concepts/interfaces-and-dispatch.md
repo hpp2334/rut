@@ -23,7 +23,8 @@ they are worth internalizing before any syntax:
   polymorphism (`[disposal]` and `[iterable]` are engine hooks;
   `[constructor]` binds the user's `Type(..)` call form).
 - **closed class = engine value** — `Future<T>` and `RunContext` are
-  engine-minted; no user spelling can become one.
+  closed source classes in `core`: engine-minted, with private fields
+  and constructors, so no user spelling can become one.
 
 And the corollaries that keep the model honest:
 
@@ -256,7 +257,7 @@ returns `false`. The loop variable is ONE variable reassigned per
 iteration — the same law the fused index loops follow (the capture
 law treats the two forms identically; see
 [functions, closures, and generics](../reference/functions-closures-generics.md)).
-The builtin sequences (`[T]`, `str`, `bytes`, and the standard
+The built-in sequences (`[T]`, `str`, `bytes`, and the standard
 growable `Vec`) keep fused index loops instead; they never pay a
 per-element call.
 
@@ -269,18 +270,18 @@ per class, the signature checked against the contract — `[disposal]`
 and `[iterable]` dispatched through a designated slot, never an
 itable lookup; `[constructor]` bound at the call form `Type(..)`,
 byte-identical to the member call), and the async protocol
-lives on two CLOSED `builtin class` rows, `Future<T>` and
-`RunContext`. The closure IS the wall: futures and cx records are
-engine-minted only, so a user type cannot BE one — the member-set law
-cannot see engine identity, and nominal closure is the only spelling
-of "engine-minted only". See
+lives on two closed source classes in `core`, `Future<T>` and
+`RunContext`. Module locality IS the wall: their private fields and
+constructors live in `core`, so a user type cannot BE one — the
+compiler is core's implementer, and it alone mints the frame-bearing
+future and the cx. See
 [the async model](async-model.md),
 [interfaces](../reference/interfaces.md),
 and [the Rc heap](../reference/rc-heap.md).
 
 ## Equality is not an interface
 
-`==` is builtin and cannot be opted into or out of: primitives compare
+`==` is built-in and cannot be opted into or out of: primitives compare
 by value, `str`/`bytes` by content, everything else by cell identity.
 Field-wise comparison is a loop you write, or the map packages' own key
 rules. See [everything is a value](everything-is-a-value.md).
