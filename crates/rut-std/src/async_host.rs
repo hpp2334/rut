@@ -44,6 +44,21 @@ use rut_core::async_frame as af;
 /// law: a Rut entry answers its recorded `val_ty`).
 const FUTURE_NIL_OBJ: &str = "Future<nil>";
 
+/// The element spelling inside a `Future<T>` class name — the compiler's
+/// `Ctx::elem_spelling` mirror. Boot optionals' rows ride the shell
+/// convention (the `?str`/`?bytes`/`?opaque` rows are named `str`/…),
+/// and the class name is the only carrier of the element across the
+/// binding, so an optional element MUST spell its `?` or the mint's
+/// `Future<T>` lookup loses the optionality.
+fn answer_spelling(vm: &Vm, ty: u32) -> String {
+    let n = vm.prog.type_name(ty).to_string();
+    if matches!(vm.prog.types.kind(ty), rut_core::types::TyKind::Opt { .. }) && !n.starts_with('?')
+    {
+        return format!("?{n}");
+    }
+    n
+}
+
 /// The frame/class/checkpoint type, found by its reserved name (the
 /// compiler mints the frame pair the first time `__sleep` is called, the
 /// class row when the `sleep`/`select` surface compiles). A core class's
@@ -551,12 +566,16 @@ pub fn pkg() -> HostPkg {
     // `__completer`: the manual mint — a cold `#frame@completer<T>`
     // wrapped in a core `Future<T>` instance. `ty` is the linked answer
     // id (`type_id<T>()` rebases through link), the same text the
-    // compiler's mint derived from the wrapper's type argument.
+    // compiler's mint derived from the wrapper's type argument. The
+    // frame name spells the raw `type_name` (the compiler's
+    // `ensure_completer_future` does), while the CLASS row rides the
+    // `?`-aware element spelling (`mk_future_inst`'s `elem_spelling`).
     rut_vm::pkg_fn!(pkg, "__completer", (u32,) -> OpaqueRef,
     |vm: &mut Vm, ty: u32| {
         let t_ans = vm.prog.type_name(ty).to_string();
+        let class_ans = answer_spelling(vm, ty);
         let frame_ty = find_ty(vm, &format!("{}{}>", af::COMPLETER_FRAME_PREFIX, t_ans))?;
-        let fut_obj = find_ty(vm, &format!("Future<{t_ans}>"))?;
+        let fut_obj = find_ty(vm, &format!("Future<{class_ans}>"))?;
         let ckpt = find_ty(vm, af::COMPLETER_CKPT)?;
         let nfields = match vm.prog.types.kind(frame_ty) {
             rut_core::types::TyKind::Data { fields } => fields.len(),
