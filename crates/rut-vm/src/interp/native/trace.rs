@@ -20,10 +20,18 @@ pub(crate) struct TraceBox {
 /// `capture_stacktrace()` — the frame walk. The ACTIVE frame is
 /// innermost; each saved frame follows outward. O(depth) pushes, one
 /// payload allocation: pay-per-capture, opt-in at the raise site.
+///
+/// The snapshot is the USER's call chain: capture is reached only
+/// through core's `capture_stacktrace` source wrapper, so the active
+/// frame (the function that called the `core_host` row) is always
+/// engine plumbing — dropped before snapshotting, along with any
+/// further core wrapper frames (`capture_raw`, when the inliner keeps
+/// it). Indices and depth therefore keep the pre-package shape.
 pub(crate) fn capture(vm: &Vm) -> Vec<TraceFrame> {
     let mut frames = Vec::with_capacity(vm.frames.len() + 1);
     // frame 0: the function executing the capture — its call site is
-    // this very crossing (both engines keep cur_pc pinned to it)
+    // this very crossing (both engines keep cur_pc pinned to it). It is
+    // the engine's capture entry, never user code.
     frames.push(TraceFrame {
         func: vm.cur_func,
         pc: vm.cur_pc,
@@ -36,7 +44,32 @@ pub(crate) fn capture(vm: &Vm) -> Vec<TraceFrame> {
             pc: f.pc.saturating_sub(1),
         });
     }
+    // the active frame is the engine's capture entry (unconditionally:
+    // core's wrapper is the only caller of the row, and a stripped
+    // program has no names to check)
+    frames.remove(0);
+    // a non-inlined core wrapper pair (`capture_stacktrace` ->
+    // `capture_raw`) is still plumbing: drop the leading engine frames
+    // by their surface spelling
+    let plumbing = frames
+        .iter()
+        .take_while(|f| {
+            let id = vm.prog.funcs[f.func as usize].name;
+            is_capture_frame(vm.prog.interner.name(id))
+        })
+        .count();
+    frames.drain(..plumbing);
     frames
+}
+
+/// The engine's capture entry frames, by their surface spelling (the
+/// linked program keeps the bare names; a qualified spelling is
+/// tolerated for a separately-compiled core).
+fn is_capture_frame(name: &str) -> bool {
+    matches!(
+        name,
+        "capture_stacktrace" | "capture_raw" | "core::capture_stacktrace" | "core::capture_raw"
+    )
 }
 
 /// The frame count (innermost first).

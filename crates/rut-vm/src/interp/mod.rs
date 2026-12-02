@@ -1662,10 +1662,15 @@ impl Vm {
                 .get(rut_core::async_frame::AWAITER_FIELD as usize)
                 .unwrap_or(Slot::null());
             if unsafe { !awaiter.r.is_null() } {
-                fields
-                    .borrow_mut()
-                    .set(rut_core::async_frame::AWAITER_FIELD as usize, Slot::null());
+                // the launch owns its reference BEFORE the edge is
+                // cleared: the edge can be the awaiter's last owner, so
+                // clearing first would free it mid-wake
                 self.launch(awaiter);
+                self.set_record_field(
+                    fut,
+                    rut_core::async_frame::AWAITER_FIELD as usize,
+                    Slot::null(),
+                );
             }
             Ok(Drive::Done)
         } else {

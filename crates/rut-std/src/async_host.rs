@@ -588,8 +588,12 @@ pub fn pkg() -> HostPkg {
             .record_field(frame, af::AWAITER_FIELD as usize)
             .unwrap_or(Slot::null());
         if unsafe { !awaiter.r.is_null() } {
-            vm.set_record_field(frame, af::AWAITER_FIELD as usize, Slot::null());
+            // the launch takes its own reference BEFORE the edge is
+            // cleared: the edge can be the awaiter's LAST owner (the
+            // future class that minted it may already be gone), so
+            // clearing first would free it mid-wake
             vm.launch(awaiter);
+            vm.set_record_field(frame, af::AWAITER_FIELD as usize, Slot::null());
         }
         Ok(true)
     });
