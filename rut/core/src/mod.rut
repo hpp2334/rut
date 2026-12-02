@@ -3,7 +3,6 @@
 // `primitives`); every other name crosses through `use core::{ .. }`.
 
 pub mod primitives;
-mod host;
 pub mod stacktrace;
 pub mod weak;
 pub mod future;

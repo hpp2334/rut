@@ -2,7 +2,7 @@
 // frames in an engine `opaque` payload; every member symbolicates lazily
 // through the engine's host rows. The class is ordinary source: its
 // private field and constructor are reachable only from `core`.
-use host::capture_raw;
+use codec::capture_raw;
 use core_host::{ trace_len, trace_name, trace_line, trace_col, trace_render };
 
 pub class StackTrace {

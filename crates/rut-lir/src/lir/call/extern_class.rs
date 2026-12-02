@@ -817,6 +817,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 },
                 sp.lo,
             );
+            if dname == Some(sym::WEAK)
+                && self.ctx.extern_inherents[ih].methods[midx].name == sym::NEW
+                && aregs.len() == 1
+            {
+                let null = self.emit_null(sp.lo);
+                self.emit(
+                    Op::MovRef {
+                        dst: aregs[0],
+                        src: null,
+                    },
+                    sp.lo,
+                );
+                // the release's null register must not become the
+                // expression's value: restore the call's dst
+                if let Some(d) = dst {
+                    self.last_reg = d;
+                }
+            }
         }
         Ok(proj.ret)
     }

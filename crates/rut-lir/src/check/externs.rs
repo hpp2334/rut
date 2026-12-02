@@ -431,7 +431,9 @@ impl<'a> Ctx<'a> {
         let Some(elem) = self.future_elem(ret) else {
             return ret;
         };
-        let text = self.type_name(elem).to_string();
+        // the element spelling must keep the `?` (the boot Opt rows are
+        // named after their element, so `type_name` alone loses it)
+        let text = self.elem_spelling(elem);
         let inner_id = self.intern(&text);
         let elem2 = surface_exports
             .iter()

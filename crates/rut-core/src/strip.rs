@@ -293,26 +293,23 @@ pub fn strip_programs(groups: &mut [(String, &mut Program)]) -> Result<SymbolMap
         for c in &prog.surface.consts {
             keep.insert(prog.interner.name(c.name).to_string());
         }
-        // the carried type block's row names are consumer-facing too: a
-        // consumer's mirror construction reads the target row's NAME
-        // spell (the nominal instantiation law — `JsonArr<#T>`
-        // materializes to `JsonArr<JsonI64>` through the target's
-        // text), so the exporter's own block survives whole — the
-        // mangle stays on the fn-name tail, where the unreadable names
-        // actually live
-        if let Some(own_base) = crate::link::own_scope(prog)
-            .and_then(|s| prog.types.scope_base.get(s as usize).copied())
-        {
-            for t in prog.types.types.iter().skip(own_base as usize) {
-                keep.insert(prog.interner.name(t.name).to_string());
-                // a poison row (`TyKind::Err`, unreachable in clean runs
-                // — nothing mints it yet) skips honestly: no `Data`
-                // fields exist to keep, the row's own name above is the
-                // whole keep-set
-                if let crate::types::TyKind::Data { fields } = &t.kind {
-                    for f in fields {
-                        keep.insert(prog.interner.name(f.name).to_string());
-                    }
+        // every type-table row name is consumer-facing: a consumer's
+        // mirror construction reads the target row's NAME spell (the
+        // nominal instantiation law — `JsonArr<#T>` materializes to
+        // `JsonArr<JsonI64>` through the target's text), and a generic
+        // class's `#Self`/`#<param>` placeholder rows are what the
+        // surface method signatures substitute through. A multi-module
+        // package's rows live in SEVERAL scope blocks, so keeping only
+        // the last block orphaned every earlier module's placeholders
+        // (`#Self` → `%0`). Keep the whole type vocabulary; the mangle
+        // stays on the fn-name tail, where the unreadable names
+        // actually live. A poison row (`TyKind::Err`) simply carries no
+        // fields to keep.
+        for t in &prog.types.types {
+            keep.insert(prog.interner.name(t.name).to_string());
+            if let crate::types::TyKind::Data { fields } = &t.kind {
+                for f in fields {
+                    keep.insert(prog.interner.name(f.name).to_string());
                 }
             }
         }

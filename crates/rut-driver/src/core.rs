@@ -26,7 +26,6 @@ pub const CORE_HOST_MIRROR: &str = "core_host";
 
 const CORE_MANIFEST: &str = include_str!("../../../rut/core/rut.jsonc");
 const CORE_MOD: &str = include_str!("../../../rut/core/src/mod.rut");
-const CORE_HOST_MOD: &str = include_str!("../../../rut/core/src/host.rut");
 const CORE_PRIMITIVES: &str = include_str!("../../../rut/core/src/primitives.rut");
 const CORE_STACKTRACE: &str = include_str!("../../../rut/core/src/stacktrace.rut");
 const CORE_WEAK: &str = include_str!("../../../rut/core/src/weak.rut");
@@ -43,7 +42,6 @@ const CORE_HOST_DECL: &str = include_str!("../../../rut/core_host/src/core.d.rut
 pub const CORE_FILES: &[(&str, &str)] = &[
     ("rut.jsonc", CORE_MANIFEST),
     ("src/mod.rut", CORE_MOD),
-    ("src/host.rut", CORE_HOST_MOD),
     ("src/primitives.rut", CORE_PRIMITIVES),
     ("src/stacktrace.rut", CORE_STACKTRACE),
     ("src/weak.rut", CORE_WEAK),
@@ -67,7 +65,6 @@ pub(crate) fn core_pkg() -> Mounted {
         crate::bundle::parse_manifest(CORE_MANIFEST).expect("the embedded core manifest parses");
     let mut mods = BTreeMap::new();
     for (path, text, vis) in [
-        ("host", CORE_HOST_MOD, Vis::Self_),
         ("primitives", CORE_PRIMITIVES, Vis::Pub),
         ("stacktrace", CORE_STACKTRACE, Vis::Pub),
         ("weak", CORE_WEAK, Vis::Pub),

@@ -140,7 +140,7 @@ impl<'a> Ctx<'a> {
     /// "bytes"), and the name is the element's only carrier across a
     /// binding — an optional element must spell the `?` or the
     /// optionality is lost.
-    fn elem_spelling(&self, arg: TypeId) -> String {
+    pub(crate) fn elem_spelling(&self, arg: TypeId) -> String {
         let n = self.type_name(arg).to_string();
         if matches!(self.types.kind(arg), TyKind::Opt { .. }) && !n.starts_with('?') {
             return format!("?{n}");

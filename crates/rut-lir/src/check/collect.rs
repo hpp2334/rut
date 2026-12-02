@@ -763,7 +763,13 @@ impl<'a> Ctx<'a> {
                 "{}<{}>",
                 self.interner.name(name),
                 args.iter()
-                    .map(|a| self.type_name(*a).to_string())
+                    .map(|a| {
+                        if name == sym::FUTURE {
+                            self.elem_spelling(*a)
+                        } else {
+                            self.type_name(*a).to_string()
+                        }
+                    })
                     .collect::<Vec<_>>()
                     .join(", ")
             )
@@ -922,7 +928,13 @@ impl<'a> Ctx<'a> {
             "{}<{}>",
             self.name(data),
             args.iter()
-                .map(|a| self.type_name(*a).to_string())
+                .map(|a| {
+                    if data == sym::FUTURE {
+                        self.elem_spelling(*a)
+                    } else {
+                        self.type_name(*a).to_string()
+                    }
+                })
                 .collect::<Vec<_>>()
                 .join(", ")
         ));
@@ -1008,7 +1020,13 @@ impl<'a> Ctx<'a> {
             "{}<{}>",
             self.name(data),
             args.iter()
-                .map(|a| self.type_name(*a).to_string())
+                .map(|a| {
+                    if data == sym::FUTURE {
+                        self.elem_spelling(*a)
+                    } else {
+                        self.type_name(*a).to_string()
+                    }
+                })
                 .collect::<Vec<_>>()
                 .join(", ")
         ));
@@ -1134,7 +1152,7 @@ impl<'a> Ctx<'a> {
             if inner.contains('#') {
                 let mut sub = inner.to_string();
                 for (k, v) in env.iter() {
-                    let name = self.type_name(*v).to_string();
+                    let name = self.elem_spelling(*v);
                     sub = sub.replace(k, &name);
                 }
                 if !sub.contains('#') {

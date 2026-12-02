@@ -170,12 +170,11 @@ fn frame_names_order_and_depth_are_exact() {
         let mut s2 = String::from("use core::{ capture_stacktrace };\nfn c_big() -> i32 {\n");
         s2.push_str(&pad(25));
         s2.push_str("    let t = capture_stacktrace();\n");
-        s2.push_str("    if (t.len() != 5) { return 10; }\n"); // host,c,b,a,main
-        s2.push_str("    if (t.name(0) != \"capture_stacktrace\") { return 11; }\n");
-        s2.push_str("    if (t.name(1) != \"c_big\") { return 12; }\n");
-        s2.push_str("    if (t.name(2) != \"b_big\") { return 13; }\n");
-        s2.push_str("    if (t.name(3) != \"a_big\") { return 14; }\n");
-        s2.push_str("    if (t.name(4) != \"main\") { return 15; }\n");
+        s2.push_str("    if (t.len() != 4) { return 10; }\n"); // c,b,a,main
+        s2.push_str("    if (t.name(0) != \"c_big\") { return 11; }\n");
+        s2.push_str("    if (t.name(1) != \"b_big\") { return 12; }\n");
+        s2.push_str("    if (t.name(2) != \"a_big\") { return 13; }\n");
+        s2.push_str("    if (t.name(3) != \"main\") { return 14; }\n");
         s2.push_str("    return 7;\n");
         s2.push_str("}\n");
         s2.push_str("fn b_big() -> i32 {\n");
@@ -206,20 +205,16 @@ fn call_site_lines_and_cols_are_exact() {
     let r: String = vm.call::<_, String>("main", ()).expect("run");
     let lines: Vec<&str> = r.lines().collect();
     assert_eq!(
-        lines[0], "at capture_stacktrace (core_host:54:12)",
-        "frame 0 is the engine's core_host capture row"
-    );
-    assert_eq!(
-        lines[1], "at c_big (core_host:28:13)",
+        lines[0], "at c_big (core_host:28:13)",
         "capture site: the call op's own position"
     );
     assert_eq!(
-        lines[2], "at b_big (core_host:57:12)",
+        lines[1], "at b_big (core_host:57:12)",
         "the call that pushed the c_big frame"
     );
-    assert_eq!(lines[3], "at a_big (core_host:85:12)");
-    assert_eq!(lines[4], "at main (core_host:88:12)");
-    assert_eq!(lines.len(), 5, "innermost first, one line per frame: {r}");
+    assert_eq!(lines[2], "at a_big (core_host:85:12)");
+    assert_eq!(lines[3], "at main (core_host:88:12)");
+    assert_eq!(lines.len(), 4, "innermost first, one line per frame: {r}");
 }
 
 #[test]
@@ -231,12 +226,12 @@ fn members_report_positions_individually() {
     sum.push_str("fn c_big() -> i32 {\n"); // line 2
     sum.push_str(&pad(25)); // lines 3..27
     sum.push_str("    let t = capture_stacktrace();\n"); // line 28, col 13
-    sum.push_str("    if (t.line(1) != 28) { return 1; }\n");
-    sum.push_str("    if (t.col(1) != 13) { return 2; }\n");
+    sum.push_str("    if (t.line(0) != 28) { return 1; }\n");
+    sum.push_str("    if (t.col(0) != 13) { return 2; }\n");
     sum.push_str(&format!(
-        "    if (t.line(2) != {main_call_line}) {{ return 3; }}\n"
+        "    if (t.line(1) != {main_call_line}) {{ return 3; }}\n"
     ));
-    sum.push_str("    if (t.col(2) != 12) { return 4; }\n");
+    sum.push_str("    if (t.col(1) != 12) { return 4; }\n");
     sum.push_str("    return 9;\n");
     sum.push_str("}\n"); // line 30
     sum.push_str("entry fn main() -> i32 {\n    return c_big();\n}\n"); // call at line 31, col 12
@@ -257,7 +252,7 @@ fn out_of_range_index_traps_loud() {
         err.msg
     );
     assert!(
-        err.msg.contains("len is 2"),
+        err.msg.contains("len is 1"),
         "the trace's real depth is disclosed: {}",
         err.msg
     );
@@ -303,8 +298,8 @@ fn read(t: StackTrace, side: i32) -> i32 {
     let p23 = 23;
     let p24 = 24;
     if (side == 0) { return t.len(); }
-    if (t.name(1) != "grab") { return 50; }
-    return t.col(1) + 100;
+    if (t.name(0) != "grab") { return 50; }
+    return t.col(0) + 100;
 }
 fn grab() -> i32 {
     let p0 = 0;
@@ -341,8 +336,8 @@ entry fn main() -> i32 {
     return grab();
 }
 "#;
-    // a = len (3 frames: host + grab + main) → 3; b = col(1)+100 = 113
-    assert_eq!(run_main(src), 3113);
+    // a = len (2 frames: grab + main) → 2; b = col(0)+100 = 113
+    assert_eq!(run_main(src), 2113);
 }
 
 #[test]
@@ -351,7 +346,7 @@ fn capture_reflects_the_pipelines_frames_the_inline_law() {
     // statements): the capture inside it reports the frame it LANDED in
     // — `main` — with the ORIGINAL capture-site position. The trace is
     // the pipeline's truth, not the source's shape.
-    let src = "use core::{ capture_stacktrace };\nfn tiny() -> i32 {\n    let t = capture_stacktrace();\n    if (t.len() != 2) { return 1; }\n    if (t.name(0) != \"capture_stacktrace\") { return 2; }\n    if (t.name(1) != \"main\") { return 2; }\n    if (t.line(1) != 3) { return 3; }\n    if (t.col(1) != 13) { return 4; }\n    return 5;\n}\nentry fn main() -> i32 {\n    return tiny();\n}\n";
+    let src = "use core::{ capture_stacktrace };\nfn tiny() -> i32 {\n    let t = capture_stacktrace();\n    if (t.len() != 1) { return 1; }\n    if (t.name(0) != \"main\") { return 2; }\n    if (t.line(0) != 3) { return 3; }\n    if (t.col(0) != 13) { return 4; }\n    return 5;\n}\nentry fn main() -> i32 {\n    return tiny();\n}\n";
     assert_eq!(run_main(src), 5);
 }
 
@@ -365,9 +360,8 @@ fn recursion_pads_every_frame() {
     src.push_str("    return down(n - 1);\n");
     src.push_str("}\n");
     src.push_str("entry fn main() -> i32 {\n    return down(2);\n}\n");
-    // frames: host, down, down, down, main → len 5; name(0) is
-    // "capture_stacktrace" (18 chars)
-    assert_eq!(run_main(&src), 518);
+    // frames: down, down, down, main → len 4; name(0) is "down" (4 chars)
+    assert_eq!(run_main(&src), 404);
 }
 
 #[test]
@@ -395,25 +389,21 @@ fn render_degrades_when_stripped() {
     // pcs: the capture sits at op 25 of c_big (25 pad statements push it
     // there); each padded caller's call op is at op 25 too; main's call
     // is op 0. The func indices are link order.
-    assert_eq!(lines.len(), 5);
+    assert_eq!(lines.len(), 4);
     assert!(
-        lines[0].starts_with("at capture_stacktrace (core_host #") && lines[0].ends_with("@ pc 0)"),
+        lines[0].starts_with("at c_big (core_host #") && lines[0].ends_with("@ pc 25)"),
         "{r}"
     );
     assert!(
-        lines[1].starts_with("at c_big (core_host #") && lines[1].ends_with("@ pc 25)"),
+        lines[1].starts_with("at b_big (core_host #") && lines[1].ends_with("@ pc 25)"),
         "{r}"
     );
     assert!(
-        lines[2].starts_with("at b_big (core_host #") && lines[2].ends_with("@ pc 25)"),
+        lines[2].starts_with("at a_big (core_host #") && lines[2].ends_with("@ pc 25)"),
         "{r}"
     );
     assert!(
-        lines[3].starts_with("at a_big (core_host #") && lines[3].ends_with("@ pc 25)"),
-        "{r}"
-    );
-    assert!(
-        lines[4].starts_with("at main (core_host #") && lines[4].ends_with("@ pc 0)"),
+        lines[3].starts_with("at main (core_host #") && lines[3].ends_with("@ pc 0)"),
         "{r}"
     );
 }

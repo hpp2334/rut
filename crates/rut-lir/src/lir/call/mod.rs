@@ -1271,6 +1271,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if self.ctx.same_instantiation(from, to) {
             return true;
         }
+        // equal TUPLE shapes are one shape: a dep surface's ret row and
+        // the consumer's own annotation may be minted in different scope
+        // blocks (and a carried surface row may be NAME-ONLY — its field
+        // list did not cross). The tuple's spelling — its element types
+        // in order — is the identity, exactly as the link's layout law
+        // speaks it.
+        if self.ctx.type_name(from).starts_with('(') {
+            let a = self.ctx.type_name(from).to_string();
+            let b = self.ctx.type_name(to).to_string();
+            if a == b || self.ctx.spells_same(from, to) {
+                return true;
+            }
+        }
         if let TyKind::IfaceObj { iface_id } = self.ctx.types.kind(to).clone() {
             match self.ctx.check_satisfies(from, iface_id) {
                 Ok(()) => {
