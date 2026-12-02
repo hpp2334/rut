@@ -216,10 +216,10 @@ privacy boundary, which is why there are exactly two
   "deps": {
     // the sibling package — the consumer's own local package
     "ui":      { "path": "../ui" },
-    // the toolchain's packages, from jsDelivr at the std-v23 tag —
+    // the toolchain's packages, from jsDelivr at the std-v24 tag —
     // the pins live in this walk root's rut.lock
-    "pouch":   { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v23/dist/std/pouch.zip" },
-    "nmapset": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v23/dist/std/nmapset.zip" }
+    "pouch":   { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v24/dist/std/pouch.zip" },
+    "nmapset": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v24/dist/std/nmapset.zip" }
   }
 }
 ```

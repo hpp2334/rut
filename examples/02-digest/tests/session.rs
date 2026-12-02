@@ -14,7 +14,7 @@ use md5::Digest as _;
 use rut_vm::OpaqueRef;
 
 /// dist/std plays the depot: the PINNED artifacts (the published
-/// std-v23 bytes the manifest rows name) prime a closed-world
+/// std-v24 bytes the manifest rows name) prime a closed-world
 /// [`rut_native::MemDepot`], so this gate cannot network by
 /// construction — no env, no set_var races.
 fn warm(base: &Path) -> rut_native::MemDepot {
