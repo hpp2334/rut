@@ -180,7 +180,7 @@ impl<'a> Ctx<'a> {
                         self.err(
                             sp,
                             format!(
-                                "`{}` cannot carry `[disposal]` — a generic type has no single concrete cell type; implement it for a concrete struct or class (the engine's row keys the cell's type id)",
+                                "`{}` cannot carry `[disposal]` — a generic type has no single concrete cell type; declare it on a concrete struct or class's own body (the engine's row keys the cell's type id)",
                                 self.name(tname)
                             ),
                         );

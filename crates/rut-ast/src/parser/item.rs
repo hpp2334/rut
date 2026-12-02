@@ -703,7 +703,7 @@ impl EnumFrame {
 // ---- generic parameter list ----
 //
 // fn/method generic parameters may carry inline admission
-// bounds (`<T requires A | B>`), and so do CLASS generics; struct/
+// bounds (`<T requires A | B>`), and so do CLASS and STRUCT generics;
 // interface/surface generics reject them. A bound suspends the
 // enclosing frame at a GenBound stage — the bound itself is a child
 // Type frame.
@@ -736,7 +736,7 @@ fn generic_params_more(
                 return Some(n);
             }
             p.err_here(format!(
-                "`{owner}` generic parameters take no `requires` bounds — inline bounds bind fn/method/class generics only"
+                "`{owner}` generic parameters take no `requires` bounds — inline bounds bind fn/method/class/struct generics only"
             ));
             // skip the rejected bound so the list continues cleanly
             while !matches!(
@@ -1409,16 +1409,16 @@ impl TypeBodyFrame {
                         p.err(lo, "expected `fn` after `async`");
                     }
                     if let Tok::Ident(_) = p.tok().clone() {
-                        let name = p.expect_ident("a field name").unwrap_or(Name {
-                            id: IdentId(0),
-                            span: lo,
-                        });
-                        p.expect(Tok::Colon);
-                        self.stage = TbStage::FieldTy;
-                        self.f_lo = lo;
-                        self.f_mods = Vec::new();
-                        self.f_name = name;
-                        return Step::Push(Frame::Type(TypeFrame::new(p)));
+                        // a stray field in a newtype body: diagnosed
+                        // above, then SKIPPED whole — no Type frame is
+                        // pushed, so its `TyRef` is never allocated and
+                        // the edit arena stays clean
+                        let before = p.pos;
+                        p.sync_stmt();
+                        if p.pos == before {
+                            p.bump();
+                        }
+                        continue;
                     }
                     // anything else: diagnose and resync — the loop
                     // must make progress on every token
@@ -1554,12 +1554,10 @@ impl TypeBodyFrame {
                 doc: DocData::default(),
             }
         );
-        // a newtype body's stray field was diagnosed at the member
-        // head — parse it for sync, but the wrapped position stays the
-        // node's only field
-        if !matches!(self.mode, BodyMode::Newtype) {
-            self.fields.push(node.allocate(&mut p.ast));
-        }
+        // a newtype body never reaches here with a field (its stray
+        // field is skipped at the member head), so the field always
+        // lands in its list
+        self.fields.push(node.allocate(&mut p.ast));
         if !(p.eat_punct(Tok::Semi) || p.eat_punct(Tok::Comma)) {
             // last field before `}` — allowed; otherwise complain
             if !matches!(p.tok(), Tok::RBrace) {

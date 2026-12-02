@@ -14,8 +14,8 @@ use pouch::{ Vec };
 // payloadless kind/variant enums, the fluent builders, and
 // the predicates the lowering and the diff read. Everything here is
 // data + fluent construction — no state, no crossings, no tags, no
-// tokens. The inherent impl lives in the type's module (rut-lir
-// collect.rs's law) — this one. The free CONSTRUCTORS
+// tokens. The fluent builders live in `Widget`'s own body in this
+// module. The free CONSTRUCTORS
 // are not methods — they are the component vocabulary (§5), the layer
 // biz actually speaks.
 

@@ -12,8 +12,8 @@
 use server::{ subscribe, emit };
 use pouch::{ Vec };
 
-// The type body is FIELDS ONLY — methods live in the inherent
-// `impl Moderator` block below. The muted list is a `Vec<str>` — the
+// The type body declares its fields, then its methods below. The
+// muted list is a `Vec<str>` — the
 // growable sequence, served by the pouch bundle this manifest pins
 // (the CDN row): the consumer-spelled `Vec<str>` compiles from the
 // bundle's ridden source at the link, and the pack's rode-along law

@@ -936,9 +936,9 @@ entry fn digest(algo: str, data: bytes) -> (bytes, str) {
 // `Json`.
 //
 // Since the rut-json batch's phase 2, the ENCODE half rides the std
-// json pkg (`impl Json { pub fn encode(..) }` below — this example now
-// teaches the lib: `Json` satisfies json's `JsonSerialize` interface
-// STRUCTURALLY, by spelling the member on its own inherent impl);
+// json pkg (`Json`'s own body carries `pub fn encode(..)` below — this
+// example now teaches the lib: `Json` satisfies json's `JsonSerialize`
+// interface STRUCTURALLY, by spelling the member in its own body);
 // the DECODE half stays the private cursor parser
 // until json's schema-less `JsonValue` lands (survey §2.10 keeps it as
 // the err-channel batch's historical proof).

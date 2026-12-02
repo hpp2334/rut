@@ -102,7 +102,7 @@ fn a_struct_literal_label_answers_the_field() {
 }
 
 #[test]
-fn method_call_jumps_to_the_impl_fn_name() {
+fn method_call_jumps_to_the_method_name() {
     let mut s = S::boot();
     let src = "class Circle {\n    r: f64;\n\n    fn area(self) -> f64 { return 3.14; }\n}\nfn go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.area();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "c.area", 1, 2);

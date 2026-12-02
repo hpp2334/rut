@@ -812,6 +812,7 @@ impl<'a> P<'a> {
                 // spelling — never as the desugared braced body; a
                 // method-only body follows the wrapped type when the
                 // class declares methods
+                let mut printed = false;
                 if d.newtype {
                     if let Some(f) = d.fields.first().and_then(|f| f.as_field()) {
                         let fd = f.get(self.a);
@@ -823,10 +824,12 @@ impl<'a> P<'a> {
                         } else {
                             self.methods_body(&d.methods, span);
                         }
-                        return;
+                        printed = true;
                     }
                 }
-                self.body_of_fields_methods(&d.fields, &d.methods, Some(span));
+                if !printed {
+                    self.body_of_fields_methods(&d.fields, &d.methods, Some(span));
+                }
             }
             ItemRef::Interface(h) => {
                 let d = h.get(self.a);

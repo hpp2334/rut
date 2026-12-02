@@ -1,11 +1,10 @@
-//! Inherent impl blocks and structural interface satisfaction: the
-//! impl forms (struct/class/enum targets, coverage/placement checks),
-//! the boundary satisfaction check (missing member, signature
-//! differs), and the two dispatch rules — static bind when the
-//! call site names exactly one concrete origin, vtable when origins
-//! merge. Primitives carry no members: capability on a value type is
-//! manufactured by a spelled wrapper (a newtype class) whose inherent
-//! impl carries the members.
+//! Body members and structural interface satisfaction: the member-home
+//! grammar (fields first, then methods), the boundary satisfaction
+//! check (missing member, signature differs), and the two dispatch
+//! rules — static bind when the call site names exactly one concrete
+//! origin, vtable when origins merge. Primitives carry no members:
+//! capability on a value type is manufactured by a spelled wrapper (a
+//! newtype class) whose own body carries the members.
 
 use rut_ast::parser::Mode;
 
@@ -213,7 +212,7 @@ fn vtable_dispatch_when_origins_merge() {
 }
 
 #[test]
-fn for_of_without_an_impl_names_the_missing_contract() {
+fn for_of_without_a_member_names_the_missing_contract() {
     let ds = diags_of(
         "class Count { n: i32 ;\n fn new() -> Self { return Self { n: 0 }; } }\n                  entry fn main() -> i32 {\n             let c = Count::new();\n             for (let v of c) { }\n             return 0;\n         }\n",
     );
@@ -227,7 +226,7 @@ fn for_of_without_an_impl_names_the_missing_contract() {
 }
 
 #[test]
-fn self_spells_the_impl_target() {
+fn self_spells_the_declaring_type() {
     // `-> Self` inside an impl block resolves to the target type
     let out = compile(
         "struct P { x: i32 ;\n\n             fn new(x: i32) -> Self { return Self { x: x }; }\n             fn bump(self) -> Self { return P { x: self.x + 1 }; }\n         }\n                  entry fn main() -> i32 {\n             let p = P::new(1);\n             let q = p.bump();\n             return q.x;\n         }\n",

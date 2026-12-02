@@ -8,8 +8,8 @@ use super::{doc_lines, param_names, sig_src};
 use crate::world::ty::Ty;
 use crate::world::File;
 
-/// a fn view — a free fn (a crossing `host fn` row included) or an
-/// impl-block method (the owner derives from the parent impl's target)
+/// a fn view — a free fn (a crossing `host fn` row included) or a
+/// body method (the owner derives from the parent type decl)
 #[derive(Clone, Copy)]
 pub(crate) struct FnView<'a> {
     pub(crate) file: &'a File,
@@ -56,7 +56,7 @@ impl<'a> FnView<'a> {
 
     /// the declared return as written, `Self` resolved to the owning
     /// impl's target (`None` = unwritten); inferred-type hovers read
-    /// it for call initializers. An impl method's `-> Self` answers
+    /// it for call initializers. A body method's `-> Self` answers
     /// `owner()` — the receiver's own type, the builder-chain law
     /// (every std builder rung is `-> Self` style); a free fn's `Self`
     /// names nothing (owner is `None`) and renders the written word.

@@ -74,9 +74,9 @@ pub(crate) fn render_program_entry(prog: &Program) -> String {
         };
         // a newtype renders DESUGARED — the wire's own shape (the one
         // `inner` field); the positional spelling stays the source
-        // grammar's. Methods (an impl block's interface) spell beside
-        // the field, and a comment carries the construction fact the
-        // flag arms.
+        // grammar's. Methods (the body's members) spell beside the
+        // field, and a comment carries the construction fact the flag
+        // arms.
         out.push_str(&format!("\npub class {}{gens} {{\n", name(t.name)));
         for (fname, fty) in &fields {
             out.push_str(&format!("    {fname}: {fty};\n"));

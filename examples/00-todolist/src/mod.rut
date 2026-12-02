@@ -19,8 +19,7 @@ struct Todo {
     done: bool = false; // field initializer — `done` may be omitted
 }
 
-// The type body is FIELDS ONLY — methods live in the inherent
-// `impl TodoList` block below.
+// The type body declares fields first, then methods.
 pub class TodoList {
     items: Vec<Todo>; // unannotated members = module-private
     next_id: i32; // (the class's own business)

@@ -519,8 +519,6 @@ impl<'a> GraphCompiler<'a> {
                     args,
                     methods,
                     is_fn,
-                    is_impl: false,
-                    impl_target: 0,
                 },
             ));
         }

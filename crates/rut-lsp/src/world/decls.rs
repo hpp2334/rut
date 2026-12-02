@@ -18,9 +18,9 @@ pub(crate) struct DeclMap {
     /// type decls — class/struct/interface/enum/primitive/alias, in
     /// source order
     types: Vec<AnyHandle>,
-    /// fns — free fns (the crossing `host fn` rows included) and
-    /// impl-block methods (an impl method's owner derives from its
-    /// parent impl's target), in source order
+    /// fns — free fns (the crossing `host fn` rows included) and body
+    /// methods (a method's owner derives from its parent type decl),
+    /// in source order
     fns: Vec<AnyHandle>,
     /// module-scope consts
     consts: Vec<AnyHandle>,

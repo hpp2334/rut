@@ -230,6 +230,20 @@ fn struct_requires_prints() {
     assert!(out.contains("struct Box<K requires Hash> {"), "{out}");
 }
 
+/// a newtype body's trailing comment stays on the declaration and the
+/// next item keeps its own line (the `end_el` pass must not be skipped).
+#[test]
+fn newtype_body_trailing_comment_stays_on_the_decl() {
+    let src = "class M(i64) {\n    fn f(self) -> i64 { return self.inner; }\n} // trailing note\nfn g() { }\n";
+    let out = rut_fmt::format(src, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
+    assert!(out.contains("} // trailing note"), "{out}");
+    assert!(!out.contains("// trailing note\n)"), "{out}");
+    assert!(
+        out.contains("// trailing note\nfn g()"),
+        "the next item keeps its line: {out}"
+    );
+}
+
 /// The leaf law — a `*` on a use line is refused (the parser's
 /// `STAR_MSG`); the ordinary leaves keep their spellings, and a clean
 /// leaf-less group round-trips to a tree that is still leaf-less.
