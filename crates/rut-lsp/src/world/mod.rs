@@ -59,8 +59,8 @@ pub(crate) fn lexical(path: &str) -> String {
 /// the mounting lane spelled it: the workspace indexer's uri
 /// (`file:///ws/app/src/mod.rut`) and the dep walk's rooted string
 /// (`/ws/app/src/mod.rut`) are ONE file, lexically normalized. An
-/// origin naming no rooted path (the prelude's `core`, a store key, a
-/// virtual-fs uri) is its own key. THE STORE's key law — the
+/// origin naming no rooted path (the prelude's store copies, a store
+/// key, a virtual-fs uri) is its own key. THE STORE's key law — the
 /// `by_origin` map is keyed through it (the resolver's pkg facts live
 /// one layer down; the store names no layer above).
 pub(crate) fn file_key(origin: &str) -> String {
@@ -91,8 +91,8 @@ pub(crate) enum Lane {
 #[derive(Debug, Clone)]
 pub(crate) struct Stamp {
     pub lane: Lane,
-    pub origin: String, // the replace key: a uri, a rooted path, or `core`
-    pub src_path: Option<String>, // an embedded source's true repo path (the prelude)
+    pub origin: String, // the replace key: a uri, a rooted path, or a store copy
+    pub src_path: Option<String>, // an embedded source's true store path (the prelude)
     pub module: Option<String>, // the manifest name a `use` path spells
     pub mod_path: Option<String>, // `""` is the package root; `None` is not a package file
     pub mode: Mode,     // always derived: the lane's word, else `mode_of(origin)`
@@ -182,25 +182,46 @@ impl File {
 }
 
 /// the session's world — every file the session knows, in store order
-/// (mount order; the prelude is `files[0]`), keyed by origin. Rebuilt
-/// never — the store mutates in place per mount/sync/close.
+/// (mount order; the prelude's root is `files[0]`), keyed by origin.
+/// Rebuilt never — the store mutates in place per mount/sync/close.
 pub(crate) struct World {
     files: Vec<File>,
     by_origin: HashMap<String, FileId>,
 }
 
 impl World {
-    /// the world as it boots — the engine prelude pre-mounted (`core`
-    /// alone, the ONE ambient entry; every other std pkg rides the dep
-    /// lane like any third-party lib)
-    pub(crate) fn new(prelude: File) -> World {
-        let key = file_key(&prelude.stamp.origin);
+    /// the world as it boots — the engine's embedded tree pre-mounted
+    /// (`core`'s source files, root first, plus `core_host`'s host
+    /// surface; every other std pkg rides the dep lane like any
+    /// third-party lib)
+    pub(crate) fn new(prelude: Vec<File>) -> World {
         let mut by_origin = HashMap::new();
-        by_origin.insert(key, 0);
-        World {
-            files: vec![prelude],
-            by_origin,
+        let mut files = Vec::with_capacity(prelude.len());
+        for (id, file) in prelude.into_iter().enumerate() {
+            let key = file_key(&file.stamp.origin);
+            by_origin.insert(key, id as FileId);
+            files.push(file);
         }
+        debug_assert!(!files.is_empty(), "the prelude mounts at least its root");
+        World { files, by_origin }
+    }
+
+    /// the stamped root file of package `module` (`mod_path == Some("")`),
+    /// else the flat file that speaks for its root. The package lookup
+    /// replaces the old `get("core")` origin key: a tree package's root is
+    /// named by its `module` stamp and root mod path, never by one origin.
+    pub(crate) fn pkg_root(&self, module: &str) -> Option<FileId> {
+        self.files()
+            .find(|id| {
+                let f = self.file(*id);
+                f.stamp.module.as_deref() == Some(module) && f.stamp.mod_path.as_deref() == Some("")
+            })
+            .or_else(|| {
+                self.files().find(|id| {
+                    let f = self.file(*id);
+                    f.stamp.module.as_deref() == Some(module) && f.stamp.mod_path.is_none()
+                })
+            })
     }
 
     /// the file mounted at `origin` (by identity — either spelling of

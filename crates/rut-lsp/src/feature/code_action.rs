@@ -3,7 +3,7 @@
 //! it, the auto-import tier asked with the FULL name as the prefix
 //! (exact-label rows only — an action binds THE name, not a prefix
 //! family), so the quick fix rides the same rows the completion offer
-//! does: the direct-dep gate, the `pub builtin` gate, the same-package
+//! does: the direct-dep gate, core's `pub` gate, the same-package
 //! let cut, the one insert position. The classification is the caret's
 //! own: `Cursor::Name` asks (its `is_ty` picks the slot), and so does
 //! a `::` path's HEAD — the head is an importable name (b15 answers

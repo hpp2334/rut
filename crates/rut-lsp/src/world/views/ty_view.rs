@@ -64,10 +64,9 @@ impl<'a> TyView<'a> {
         unreachable!("a type view addresses a type decl node")
     }
 
-    /// the spelled linkage — `Plain` / `Host` (`host struct`) /
-    /// `Builtin { ambient }` (`builtin class`, `builtin primitive`);
-    /// DERIVED from the modifier chain at read. The link-free kinds
-    /// answer `Plain` (the grammar spells no linkage on them)
+    /// the spelled linkage — `Plain` / `Host` (`host struct`/`host
+    /// class`); DERIVED from the modifier chain at read. The link-free
+    /// kinds answer `Plain` (the grammar spells no linkage on them)
     pub(crate) fn linkage(&self) -> Linkage {
         let ast = self.ast();
         macro_rules! lk {
@@ -79,7 +78,6 @@ impl<'a> TyView<'a> {
         }
         lk!(ClassNode);
         lk!(StructNode);
-        lk!(PrimitiveNode);
         Linkage::Plain
     }
 
@@ -166,12 +164,16 @@ impl<'a> TyView<'a> {
     }
 
     /// the declared visibility — the completion/hover tier gate reads
-    /// it (`pub(pkg)`/`pub(super)` are not `pub`). THE VIS LAW, one
-    /// accessor branch ([`Linkage::forces_pub`]): a crossing decl —
-    /// `Builtin`/`Host` linkage — answers `Vis::Pub` unless it spelled
-    /// a narrower scope of its own; the engine's/embedder's own
-    /// contract is public by construction.
+    /// it (`pub(pkg)`/`pub(super)` are not `pub`). A primitive is the
+    /// ambient boot vocabulary and answers `Vis::Pub` by kind (it takes
+    /// no visibility). THE VIS LAW, one accessor branch
+    /// ([`Linkage::forces_pub`]): a crossing decl — `Host` linkage —
+    /// answers `Vis::Pub` unless it spelled a narrower scope of its own;
+    /// the embedder's own contract is public by construction.
     pub(crate) fn vis(&self) -> Vis {
+        if self.h.is::<PrimitiveNode>() {
+            return Vis::Pub;
+        }
         let ast = self.ast();
         macro_rules! v {
             ($t:ty) => {
@@ -186,7 +188,6 @@ impl<'a> TyView<'a> {
         }
         v!(ClassNode);
         v!(StructNode);
-        v!(PrimitiveNode);
         macro_rules! pv {
             ($t:ty) => {
                 if let Some(d) = self.h.downcast::<$t>() {
@@ -206,21 +207,11 @@ impl<'a> TyView<'a> {
         self.vis() == Vis::Pub
     }
 
-    /// the ambient builtin linkage (`prelude builtin`) — the name
-    /// binds in every compilation unit with no `use`. DERIVED from the
-    /// modifier chain at read.
+    /// the ambient verdict — a primitive binds in every compilation unit
+    /// with no `use`, by KIND (the boot vocabulary). Every other type is
+    /// import-gated surface.
     pub(crate) fn ambient(&self) -> bool {
-        let ast = self.ast();
-        macro_rules! am {
-            ($t:ty) => {
-                if let Some(d) = self.h.downcast::<$t>() {
-                    return d.get(ast).ambient();
-                }
-            };
-        }
-        am!(ClassNode);
-        am!(PrimitiveNode);
-        false
+        self.h.is::<PrimitiveNode>()
     }
 
     pub(crate) fn fields(&self) -> Vec<MemberView<'a>> {

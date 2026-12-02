@@ -135,7 +135,7 @@
 //! ├── lib.rs, env.rs        public surface
 //! ├── actor/                event loop, defer queue, wire
 //! ├── session.rs            one method per request
-//! ├── load/                 dep walk, manifest and lock bridge, prelude
+//! ├── load/                 dep walk, manifest and lock bridge, core tree
 //! ├── feature/              analysis, check, code_action, hover, definition, references, rename, completion/, signature_help, inlay
 //! ├── resolve/              cursor, def, walk, scope, exports, member, mods, pkg, ty_infer
 //! ├── world/                World, File, Stamp, Lane, FileId, DeclMap, views/, ty.rs
@@ -157,7 +157,7 @@ mod actor;
 mod session;
 
 // ---- the load layer — how files enter the world: the dep walk, the
-// manifest and lock bridge, the prelude ----
+// manifest and lock bridge, the core tree ----
 mod load;
 
 // ---- the feature layer — one module per request family; the
@@ -321,12 +321,12 @@ impl Lsp {
 
     /// definitions at an LSP position — the doc index first, then the
     /// prelude + workspace; `null` when the doc is unknown, `[]` when nothing
-    /// resolves. Targets carry the doc URI, a workspace origin, or the
-    /// prelude's store-mirror spelling (`.rut/core/core.d.rut`, relative —
-    /// the host anchors it at the real rut home, and the copy must
-    /// byte-match the embedded prelude or the row drops). The doc's
-    /// file-module context is its own world entry's stamp — the mod-edge
-    /// clicks and the own-package use lanes key on it.
+    /// resolves. Targets carry the doc URI, a workspace origin, or a
+    /// prelude file's store-mirror spelling (`.rut/core/src/…` /
+    /// `.rut/core_host/src/…`, relative — the host anchors it at the real
+    /// rut home, and every copy must byte-match the embedded tree or the
+    /// row drops). The doc's file-module context is its own world entry's
+    /// stamp — the mod-edge clicks and the own-package use lanes key on it.
     pub async fn definition(&self, uri: String, line: u32, ch: u32) -> String {
         self.text(|tx| {
             actor::event_loop::Msg::Cmd(actor::event_loop::Cmd::Definition { uri, line, ch, tx })

@@ -230,28 +230,27 @@ entry fn main() -> nil { let m: Map<i32, i32> = nil; }
 fn surface_prefixes_render_verbatim() {
     // the Decl-mode rows render as written — through the door the
     // consumer's CALL sites carry the verbatim signatures (`fetch`,
-    // `echo` are import-gated (`pub host` / `pub builtin` — the
-    // compile binds them only where the `use` names them, the
-    // file-scope law), so the doc's use edges ride; `keep` is
-    // `prelude builtin` — ambient, bound in every unit, it hovers
-    // with NO use edge), and the builtin class carries its spelled
-    // head. The surface mounts at a path whose stem segment spells
-    // the pkg head the use edges name.
+    // `echo` are import-gated `pub host` rows — the compile binds them
+    // only where the `use` names them, the file-scope law), so the
+    // doc's use edges ride. A source class carries its spelled head.
+    // The surface mounts at a path whose stem segment spells the pkg
+    // head the use edges name.
     let mut s = S::boot();
     let src = "\
 pub host async fn fetch(u: str) -> bytes;
-pub builtin fn echo<T>(x: T) -> T;
-prelude builtin fn keep<T>(x: T) -> T;
-prelude builtin class Result<T> {
-fn is_ok(self) -> bool;
-}
+pub host fn echo(s: str) -> str;
 ";
     s.index_file("file:///t/surf/surf.d.rut", src);
+    let result = "\
+pub class Result<T> {
+pub fn is_ok(self) -> bool { return true; }
+}
+";
+    s.index_file("file:///t/surf/result.rut", result);
     let call = "\
 use surf::{ echo, fetch };
 async fn go() -> bytes {
 let x = echo(\"a\");
-let y = keep(x);
 return fetch(\"u\");
 }
 ";
@@ -261,11 +260,9 @@ return fetch(\"u\");
         "{md}"
     );
     let md = markdown(s.hover_at("file:///t/call.rut", call, "echo", 1));
-    assert!(md.contains("pub builtin fn echo<T>(x: T) -> T"), "{md}");
-    let md = markdown(s.hover_at("file:///t/call.rut", call, "keep", 1));
-    assert!(md.contains("prelude builtin fn keep<T>(x: T) -> T"), "{md}");
-    let md = markdown(s.hover_at("file:///t/surf.d.rut", src, "Result", 1));
-    assert!(md.contains("prelude builtin class Result<T> {"), "{md}");
+    assert!(md.contains("pub host fn echo(s: str) -> str"), "{md}");
+    let md = markdown(s.hover_at("file:///t/surf/result.rut", result, "Result", 1));
+    assert!(md.contains("pub class Result<T> {"), "{md}");
 }
 
 #[test]
@@ -969,7 +966,7 @@ fn primitive_type_token_hover() {
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "i32", 1));
     assert!(md.contains("i32"), "{md}");
     assert!(
-        md.contains("prelude builtin primitive i32 {"),
+        md.contains("primitive i32 {"),
         "the declaring body wins over the static blurb: {md}"
     );
     assert!(
@@ -978,7 +975,7 @@ fn primitive_type_token_hover() {
     );
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "i32", 2));
     assert!(
-        md.contains("prelude builtin primitive i32 {"),
+        md.contains("primitive i32 {"),
         "the declaring body wins over the static blurb: {md}"
     );
 }
@@ -998,10 +995,7 @@ fn surface_primitives_keep_their_rich_hover() {
     // `str`/`bytes`/`opaque` have surface decls — those must win over
     // the static blurb (the `primitive str {` law)
     let mut s = S::boot();
-    s.index_file(
-        "file:///t/core.d.rut",
-        "prelude builtin primitive str {\nfn len(self) -> i32;\n}\n",
-    );
+    // the embedded core's `primitive str` body supplies the rich head
     let src = "fn f(s: str) -> str { return s; }\n";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "str", 1));
     assert!(md.contains("primitive str {"), "{md}");

@@ -12,7 +12,9 @@
 //! beside it. Structure lives in the rows, never in the grammar.
 //!
 //! The generation invariant is a GATE: a compiled group's emitted text
-//! must parse back clean (Decl mode) and re-state the same surface
+//! must parse back (the one authored-surface `class` diagnostic is
+//! tolerated — this generated editing entry IS the class surface) and
+//! re-state the same surface
 //! ([`decl_facts`]); a host tree's rows envelope must mount and lower
 //! to the same rows its file-tree form did ([`rows_agree`] over
 //! [`lower_rows_envelope`]). A mismatch refuses the pack — never a
@@ -256,19 +258,13 @@ pub(crate) fn ty_text(prog: &Program, t: TypeId) -> String {
         TyKind::Str => "str".to_string(),
         TyKind::Bytes => "bytes".to_string(),
         TyKind::Array { elem } => format!("[{}]", ty_text(prog, *elem)),
-        TyKind::Enum { .. }
-        | TyKind::Data { .. }
-        | TyKind::IfaceObj { .. }
-        | TyKind::Trace
-        | TyKind::DisposalContext => name(t),
+        TyKind::Enum { .. } | TyKind::Data { .. } | TyKind::IfaceObj { .. } => name(t),
         // the poison row (unreachable in clean runs — nothing mints
         // `Err` yet): the honest degrade is the row's own label —
         // `"<err>"`, never a misrendered real type
         TyKind::Err => name(t),
         TyKind::Opaque => "opaque".to_string(),
         TyKind::Opt { elem } => format!("?{}", ty_text(prog, *elem)),
-        TyKind::Weak { elem } => format!("Weak<{}>", ty_text(prog, *elem)),
-        TyKind::Future { elem } => format!("Future<{}>", ty_text(prog, *elem)),
         TyKind::Fn { params, ret } => {
             let ps: Vec<String> = params.iter().map(|&p| ty_text(prog, p)).collect();
             format!("fn({}) -> {}", ps.join(", "), ty_text(prog, *ret))
@@ -438,16 +434,28 @@ fn ty_ast_text(ast: &Ast, t: TyRef) -> String {
     }
 }
 
-/// The parsed-back half of the gate: parse Decl-mode text (diagnostics
-/// refuse — the entry must parse CLEAN), then state the same fact
-/// lines from the AST. The AST's own type texts are the truth here;
-/// the renderer spells types with the same grammar, so equal facts
-/// mean equal surfaces.
+/// The parsed-back half of the gate: parse the entry's text (diagnostics
+/// refuse — the entry must parse CLEAN), then state the same fact lines
+/// from the AST. The ONE tolerated diagnostic is the authored-surface
+/// rule "classes are source": a compiled group's generated editing entry
+/// is the toolchain's own class-surface artifact (the `.d.ts` pattern),
+/// not an authored `.d.rut` host surface, and it rides under the
+/// canonical `mod.d.rut` key. The loader never compiles a compiled
+/// group's entry (its `Compiled` body is the linking truth), so no
+/// class-in-declaration law is being relaxed for user source. The AST's
+/// own type texts are the truth here; the renderer spells types with the
+/// same grammar, so equal facts mean equal surfaces.
 fn facts_of_text(text: &str) -> Result<std::collections::BTreeSet<String>, String> {
     // the caller's text is borrowed — clone to move into the parse
     let p = parse_with_recover(text.to_string(), Mode::Decl);
-    if !p.ast().is_clean() {
-        let msgs: Vec<String> = p.ast().errors().iter().map(|d| d.msg.clone()).collect();
+    let msgs: Vec<String> = p
+        .ast()
+        .errors()
+        .iter()
+        .filter(|d| !d.msg.contains("classes are source"))
+        .map(|d| d.msg.clone())
+        .collect();
+    if !msgs.is_empty() {
         return Err(format!(
             "the declaration entry does not parse: {}",
             msgs.join("; ")

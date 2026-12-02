@@ -270,33 +270,49 @@ pub(crate) fn install(args: &InstallArgs) {
     write_core_mirror();
 }
 
-/// The prelude store mirror — `$RUT_HOME/core/core.d.rut`, written
-/// from rut-driver's ONE canonical embed ([`rut_driver::CORE_DECL`])
-/// on EVERY install (`--locked` included), the store-relative tail
-/// ([`rut_driver::CORE_MIRROR`]) joined under the rut home. This is
-/// the copy the editor's locate doors jump into the stdlib through —
-/// spelled `.rut/core/core.d.rut` so every host anchors it at the
-/// real home — and they serve it only while it byte-equals the embed,
-/// so a version-skewed store copy heals HERE, on the next install.
-/// Atomic tmp+rename (the lock-write style): the mirror lands whole
-/// or not at all.
+/// The core store mirror — `$RUT_HOME/core/` and `$RUT_HOME/core_host/`,
+/// written from rut-driver's ONE canonical embed
+/// ([`rut_driver::CORE_FILES`] / [`rut_driver::CORE_HOST_FILES`]) on
+/// EVERY install (`--locked` included), the store-relative dirs
+/// ([`rut_driver::CORE_MIRROR`] / [`rut_driver::CORE_HOST_MIRROR`])
+/// joined under the rut home. These are the copies the editor's locate
+/// doors jump into the stdlib through — spelled `.rut/core/…` /
+/// `.rut/core_host/…` so every host anchors them at the real home —
+/// and they serve it only while every copy byte-equals the embed, so a
+/// version-skewed store heals HERE, on the next install. Atomic
+/// tmp+rename per file (the lock-write style): a mirror file lands
+/// whole or not at all.
 fn write_core_mirror() {
-    let path = PathBuf::from(rut_native::rut_home()).join(rut_driver::CORE_MIRROR);
-    if let Some(dir) = path.parent() {
+    write_tree(rut_driver::CORE_MIRROR, rut_driver::CORE_FILES);
+    write_tree(rut_driver::CORE_HOST_MIRROR, rut_driver::CORE_HOST_FILES);
+}
+
+/// write one embedded package tree under the rut home, one atomic
+/// tmp+rename per file
+fn write_tree(mirror: &str, files: &[(&str, &str)]) {
+    for (rel, src) in files {
+        let path = PathBuf::from(rut_native::rut_home()).join(mirror).join(rel);
+        let Some(dir) = path.parent() else {
+            continue;
+        };
         if let Err(e) = std::fs::create_dir_all(dir) {
             eprintln!("install: cannot create {}: {e}", dir.display());
             std::process::exit(2);
         }
-    }
-    let tmp = path.with_file_name(format!(".core.d.rut.tmp.{}", std::process::id()));
-    if let Err(e) = std::fs::write(&tmp, rut_driver::CORE_DECL) {
-        eprintln!("install: cannot write {}: {e}", tmp.display());
-        std::process::exit(2);
-    }
-    if let Err(e) = std::fs::rename(&tmp, &path) {
-        let _ = std::fs::remove_file(&tmp);
-        eprintln!("install: cannot write {}: {e}", path.display());
-        std::process::exit(2);
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("source");
+        let tmp = path.with_file_name(format!(".{name}.tmp.{}", std::process::id()));
+        if let Err(e) = std::fs::write(&tmp, src) {
+            eprintln!("install: cannot write {}: {e}", tmp.display());
+            std::process::exit(2);
+        }
+        if let Err(e) = std::fs::rename(&tmp, &path) {
+            let _ = std::fs::remove_file(&tmp);
+            eprintln!("install: cannot write {}: {e}", path.display());
+            std::process::exit(2);
+        }
     }
 }
 

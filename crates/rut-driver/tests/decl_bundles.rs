@@ -205,7 +205,9 @@ fn consumer_compiles_against_a_decl_bundle_url_dep() {
 /// tree's `rut.jsonc` rides byte-for-byte — the point is REAL surfaces
 /// (including `nmap_host`, whose surface is named `nmap.d.rut` — NOT
 /// `<name>.d.rut` — and `async_host`, `engine.d.rut`: the entry's
-/// own rel path keys the archive).
+/// own rel path keys the archive). `core_host` is the engine's host
+/// pkg; `core` is an ordinary lib now (compiled and auto-offered, never
+/// packed as a host decl root).
 fn shim_tree_host(tag: &str, name: &str, surface: &str) -> (rut_testkit::Scratch, PathBuf) {
     let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut")).join(name);
     let root = scratch(tag);
@@ -226,7 +228,7 @@ fn the_real_tree_host_pkgs_pack_and_load() {
         ("ink_host", "ink_host.d.rut"),
         ("nmap_host", "nmap.d.rut"),
         ("async_host", "engine.d.rut"),
-        ("core", "core.d.rut"),
+        ("core_host", "core.d.rut"),
     ] {
         let (_base, dir) = shim_tree_host("tree", name, surface);
         let bytes = pack_bin(&dir, &empty()).unwrap_or_else(|e| panic!("pack rut/{name}: {e}"));
@@ -239,17 +241,9 @@ fn the_real_tree_host_pkgs_pack_and_load() {
         let session =
             rut_driver::Bundle::parse(&bytes).unwrap_or_else(|e| panic!("load rut/{name}: {e}"));
         assert_eq!(session.root(), name);
-        // the ctx partitions the real host pkgs' rows (ink/nmap/async
-        // mount host rows under their bare-name scopes); `core` mounts
-        // NO host rows — the tree's own law ("core registers no host
-        // bodies at all"): its builtin surface loads as the decl unit
-        // it is, the kind read off the rows
+        // every real host pkg mounts its rows under the bare-name scope
         let mounted = host_ctx(pkg_named(&session, name)).is_mounted(name);
-        if name == "core" {
-            assert!(!mounted, "rut/{name}: core registers no host bodies");
-        } else {
-            assert!(mounted, "rut/{name}: the root mounts as host rows");
-        }
+        assert!(mounted, "rut/{name}: the root mounts as host rows");
     }
 }
 

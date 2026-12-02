@@ -91,27 +91,26 @@ impl<'a> MemberView<'a> {
     /// member tier and the hover/definition door read it). Fields and
     /// methods read their modifier chain; enum members carry none.
     /// Unannotated → `Vis::Self_` — the compiler's module-private
-    /// member default — EXCEPT on a crossing decl: the vis law
-    /// ([`rut_ast::Linkage::forces_pub`]) states that a
-    /// `Builtin`/`Host`-linked type's members are the engine's or
-    /// embedder's own contract, public by construction, so the owning
-    /// type's linkage answers for them (the healing law: a prelude
-    /// `builtin class` member answers `Vis::Pub` at this door).
+    /// member default — EXCEPT on a crossing or ambient decl: a `Host`
+    /// type's members are the embedder's own contract, and a primitive's
+    /// members are the ambient boot vocabulary, both public by
+    /// construction, so the owning type answers for them.
     pub(crate) fn vis(&self) -> Vis {
         let ast = self.ast();
         let spelled = |mods: &[rut_ast::ModifierNode]| -> Option<Vis> {
             mods.iter().find_map(rut_ast::ModifierNode::vis)
         };
+        let force_pub = self.ty.ambient() || self.ty.linkage().forces_pub();
         if let Some(d) = self.h.downcast::<FieldDeclNode>() {
             let d = d.get(ast);
             return spelled(&d.modifiers)
-                .or_else(|| self.ty.linkage().forces_pub().then_some(Vis::Pub))
+                .or_else(|| force_pub.then_some(Vis::Pub))
                 .unwrap_or(Vis::Self_);
         }
         if let Some(d) = self.h.downcast::<MethodDeclNode>() {
             let d = d.get(ast);
             return spelled(&d.modifiers)
-                .or_else(|| self.ty.linkage().forces_pub().then_some(Vis::Pub))
+                .or_else(|| force_pub.then_some(Vis::Pub))
                 .unwrap_or(Vis::Self_);
         }
         Vis::Self_

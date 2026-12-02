@@ -16,10 +16,10 @@ use crate::world::views::{ConstView, FnView, MemberView, ModView, TyView};
 use crate::world::{File, FileId, World};
 
 /// one resolved jump target — the uri is the doc itself, a workspace
-/// path/URI, or (for the embedded prelude) the store mirror's relative
-/// spelling (`.rut/core/core.d.rut` — every host anchors it at the
-/// real rut home, and the locate doors serve it only while the copy
-/// vouches the embedded bytes)
+/// path/URI, or (for a core-tree file) its own store-mirror spelling
+/// (`.rut/core/src/…` / `.rut/core_host/src/…` — every host anchors it
+/// at the real rut home, and the locate doors serve it only while every
+/// copy vouches the embedded tree)
 #[derive(Debug, Clone, PartialEq)]
 pub struct DefLocation {
     pub uri: String,

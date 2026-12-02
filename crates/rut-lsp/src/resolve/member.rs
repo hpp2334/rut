@@ -638,12 +638,11 @@ pub(crate) enum MemberHit<'a> {
 /// signature help). The views carry the owning type beside the node;
 /// the vis gate reads the arm.
 pub(crate) enum MemberTarget<'a> {
-    /// a CLASS's own-body member — user `class` + engine `builtin class`;
-    /// carries the vis dial
+    /// a CLASS's own-body member; carries the vis dial
     ClassMember(MemberView<'a>),
     /// a STRUCT's field — user `struct` + embedder `host struct`; no dial
     StructMember(MemberView<'a>),
-    /// a PRIMITIVE's member — `builtin primitive`: compiler-lowered contract
+    /// a PRIMITIVE's member — compiler-lowered contract
     PrimitiveMember(MemberView<'a>),
     /// an enum member
     EnumMember(MemberView<'a>),

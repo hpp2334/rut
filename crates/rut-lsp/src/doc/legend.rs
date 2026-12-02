@@ -74,10 +74,9 @@ impl TokenType {
 /// The highlighting keyword set: the grammar's reserved words
 /// (`rut_ast::parser::is_reserved_kw`) plus the contextual/statement
 /// words the parser matches by text — the item introducers `mod`/`type`
-/// (item.rs:45/47), the engine-surface trio `builtin`/`primitive`/
-/// `prelude` (item.rs:143/1918/85), the statement words `break`/
-/// `continue` (stmt.rs), the numeric cast `as` (expr.rs), the path
-/// head `super` (frame.rs) — and the receiver `self`. Every word in the
+/// (item.rs:45/47), the boot item `primitive`, the statement words
+/// `break`/`continue` (stmt.rs), the numeric cast `as` (expr.rs), the
+/// path head `super` (frame.rs) — and the receiver `self`. Every word in the
 /// `matches!` list joins by TEXT for highlighting only: contextual in
 /// the grammar, never reserved — so a name or path may still legally
 /// carry one, and `owned_by_tokens` semantics then keep the token
@@ -88,17 +87,7 @@ impl TokenType {
 pub fn is_keyword(s: &str) -> bool {
     matches!(
         s,
-        "self"
-            | "break"
-            | "continue"
-            | "as"
-            | "super"
-            | "entry"
-            | "mod"
-            | "type"
-            | "builtin"
-            | "primitive"
-            | "prelude"
+        "self" | "break" | "continue" | "as" | "super" | "entry" | "mod" | "type" | "primitive"
     ) || rut_ast::parser::is_reserved_kw(s)
 }
 

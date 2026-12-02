@@ -58,19 +58,7 @@ pub(crate) fn render_ty(t: &TyView) -> String {
             }
             out.push_str(&code_block(&format!("{} {{\n{}}}", t.head(), body)));
         }
-        // a CLASS's own row renders fields + the method count; the
-        // engine's `builtin class` row renders its member contract —
-        // the LINKAGE keys the engine shape (the form no longer
-        // splits it)
-        TyForm::Class if matches!(t.linkage(), rut_ast::Linkage::Builtin { .. }) => {
-            let mut body = String::new();
-            for m in t.methods() {
-                body.push_str("    ");
-                body.push_str(&m.src());
-                body.push('\n');
-            }
-            out.push_str(&code_block(&format!("{} {{\n{}}}", t.head(), body)));
-        }
+        // a CLASS's or STRUCT's own row renders fields + the method count
         TyForm::Class | TyForm::Struct => {
             let mut body = String::new();
             for f in t.fields() {
@@ -180,21 +168,17 @@ impl Candidate<'_> {
             CandRow::Ty(t) => (
                 t.head(),
                 // the kind words: the form names the kind, the linkage
-                // spells the crossing row (`builtin class` /
-                // `host struct` — one node per kind, the linkage
-                // derives off the modifiers)
+                // spells the crossing row (`host struct` — one node per
+                // kind, the linkage derives off the modifiers)
                 match t.form() {
-                    TyForm::Class => match t.linkage() {
-                        rut_ast::Linkage::Builtin { .. } => "builtin class",
-                        _ => "class",
-                    },
+                    TyForm::Class => "class",
                     TyForm::Struct => match t.linkage() {
                         rut_ast::Linkage::Host => "host struct",
                         _ => "struct",
                     },
                     TyForm::Interface => "interface",
                     TyForm::Enum => "enum",
-                    TyForm::Primitive => "builtin primitive",
+                    TyForm::Primitive => "primitive",
                     TyForm::Alias => "alias",
                 }
                 .to_string(),
@@ -266,7 +250,7 @@ pub(crate) fn binding_markdown(b: &Binding, name: &str, ty: Option<Ty>) -> Strin
 }
 
 /// M7 — the numeric/bool primitives have no surface decl to index
-/// (`str`/`bytes`/`opaque` do, through core's `builtin primitive`
+/// (`str`/`bytes`/`opaque` do, through core's `primitive`
 /// statements, and those keep their rich hover): synthesize the static
 /// blurb from rut-core's documented surface. Truthful constants only;
 /// `None` for names this table doesn't own
@@ -306,7 +290,7 @@ pub(crate) fn render_primitive(name: &str) -> Option<String> {
 
 fn prim_line(name: &str, signedness: &str, bits: u32, range: &str) -> String {
     format!(
-        "{}\n\n{signedness} {bits}-bit integer — {range}\n\nliterals `0`, `0{name}`; the `wrapping_*` / `saturating_*` / `checked_*` members are compiler-lowered (declared on the primitive's own body in `core.d.rut`)",
+        "{}\n\n{signedness} {bits}-bit integer — {range}\n\nliterals `0`, `0{name}`; the `wrapping_*` / `saturating_*` / `checked_*` members are compiler-lowered (declared on the primitive's own body in core's `primitives.rut`)",
         code_block(name)
     )
 }

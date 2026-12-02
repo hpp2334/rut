@@ -71,8 +71,6 @@ fn classify_item(ast: &Ast, item: ItemRef, out: &mut Vec<(Span, TokenType)>) {
         }
         ItemRef::Class(h) => {
             let d = h.get(ast);
-            // the `builtin class` row IS a class (members only — the
-            // fields list is empty there)
             emit(ast.name(d.name.ident), d.name.span, TokenType::Class, out);
             classify_members(ast, &d.fields, &d.methods, out);
         }

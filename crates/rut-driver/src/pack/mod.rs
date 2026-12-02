@@ -299,9 +299,9 @@ fn rows_root_text(pkg: &crate::session::Mounted) -> String {
     }
 }
 
-/// Pack the walked world: compile the closure (auto core rides; every
-/// other pkg is program-owned), run the strip arm under `strip`, emit
-/// the entries. Answers the bundle bytes and — under `strip` — the
+/// Pack the walked world: compile the closure (the engine's core tree
+/// rides; every other pkg is program-owned), run the strip arm under
+/// `strip`, emit the entries. Answers the bundle bytes and — under `strip` — the
 /// serialized symbol table. Deterministic end to end: same input dir
 /// ⇒ byte-identical bundle ⇒ byte-identical symtab.
 pub(crate) fn pack(
@@ -316,8 +316,9 @@ pub(crate) fn pack(
         ));
     }
     let root = w.loaded.root.clone();
-    // the closure's session: the walked pkgs + the prelude (the ONLY
-    // engine mount — `calc` and the rest are the program's own closure)
+    // the closure's session: the walked pkgs + the engine's core tree
+    // (the ONLY engine mount — `calc` and the rest are the program's
+    // own closure)
     let mut session = Session::new();
     // the scope ledger: the walk namespaced each archive against its
     // own growing ledger, so the union of the stamped rows IS the
@@ -340,7 +341,16 @@ pub(crate) fn pack(
             .register_module(&spec, pkg)
             .map_err(|e| PackError::law(format!("pack: {e}")))?;
     }
-    let _ = session.mount(crate::run::core_pkg());
+    // the engine's core tree rides every pack world: the `core` lib and
+    // the `core_host` host surface it depends on (never an archive root).
+    // First mount wins, as in the run chain — a walked pkg of the same
+    // name keeps its own bytes.
+    if session.resolve(crate::core::CORE_HOST_PKG).is_err() {
+        let _ = session.mount(crate::core::core_host_pkg());
+    }
+    if session.resolve(crate::core::CORE_PKG).is_err() {
+        let _ = session.mount(crate::core::core_pkg());
+    }
     // the rode-along closure law: every dep an archive group's manifest
     // declares must ride in this output — a group the mount skipped
     // without a source of its own would leave the output declaring a

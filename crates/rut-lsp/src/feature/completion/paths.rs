@@ -14,7 +14,7 @@ use crate::world::{FileId, World};
 /// The type tier at an annotation boundary — `let x: ⏐`, `id: u⏐`,
 /// `fn f() -> ⏐`: the parser's primitive table (the ONE
 /// `PRIMITIVE_TYS` — enumerated, never a duplicated list), the open
-/// document's own types, the world's AMBIENT builtin rows, and the
+/// document's own types, the world's AMBIENT primitive rows, and the
 /// foreign types the document already `use`s. Keywords, fns, and
 /// locals stay off: values never ride a type position. The caller
 /// merges the auto-import tier's TYPE rows behind these — a foreign
@@ -108,7 +108,7 @@ pub(super) fn type_head_completions(
             // `Counter::⏐` — statics first, then the associated fns,
             // each row through the member-vis dial (class statics
             // gate; struct + host-struct fields have no dial, and the
-            // builtin/primitive surfaces are compiler-lowered)
+            // primitive surfaces are compiler-lowered)
             _ => {
                 let class = ty.form() == TyForm::Class;
                 // a primitive's type-methods (`str::join`,

@@ -126,35 +126,31 @@ impl File {
         self.types().into_iter().find(|t| t.name() == name)
     }
 
-    /// the names whose decl spelled the import-gated builtin linkage
-    /// (`pub builtin` — the core disposal pair): completion offers them
-    /// only when the document's `use` names them, the same ambient
-    /// split the compiler binds by. DERIVED at read from the modifier
-    /// chains — never stored.
+    /// the core package's import-gated `pub` surface names — its `pub`
+    /// types (primitives excepted: they are ambient by kind), free fns,
+    /// and module consts. Completion offers them only when the
+    /// document's `use` names them, the same gate the compiler binds by.
+    /// A non-core file contributes nothing. DERIVED at read — never
+    /// stored.
     pub(crate) fn pub_gated(&self) -> Vec<String> {
-        let ast = self.doc.ast();
+        if self.stamp.module.as_deref() != Some(rut_driver::CORE_PKG) {
+            return Vec::new();
+        }
         let mut out = Vec::new();
-        for &h in &self.decls.fns {
-            if let Some(d) = h.downcast::<rut_ast::FnNode>() {
-                let d = d.get(ast);
-                if matches!(d.linkage(), rut_ast::Linkage::Builtin { ambient: false }) {
-                    out.push(ast.name(d.name.ident).to_string());
-                }
+        for t in self.types() {
+            if t.is_pub() && !t.ambient() {
+                out.push(t.name().to_string());
             }
         }
-        for &h in &self.decls.types {
-            macro_rules! gated {
-                ($t:ty) => {
-                    if let Some(d) = h.downcast::<$t>() {
-                        let d = d.get(ast);
-                        if matches!(d.linkage(), rut_ast::Linkage::Builtin { ambient: false }) {
-                            out.push(ast.name(d.name.ident).to_string());
-                        }
-                    }
-                };
+        for f in self.fns() {
+            if f.owner().is_none() && f.vis() == rut_ast::Vis::Pub {
+                out.push(f.name().to_string());
             }
-            gated!(rut_ast::PrimitiveNode);
-            gated!(rut_ast::ClassNode);
+        }
+        for l in self.consts() {
+            if l.vis() == rut_ast::Vis::Pub {
+                out.push(l.name().to_string());
+            }
         }
         out
     }
