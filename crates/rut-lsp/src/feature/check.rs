@@ -423,7 +423,7 @@ fn build_world(groups: &[PkgFiles]) -> Vec<Pkg> {
             // parse failure) is inert — consumers' misses skip. The
             // registration scope rides the compose door's own `name` —
             // the lowering's surface, named at the compose. The
-            // surface's own `pub let NAME: f64 = <literal>;` rows fold
+            // surface's own `pub const NAME: f64 = <literal>;` rows fold
             // into the host body's const rows INSIDE the lowering
             // (bound bare at the pkg's root) — a `pub use calc_host::{
             // PI }` re-export resolves against them. The manifest

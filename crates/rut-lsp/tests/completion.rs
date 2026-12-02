@@ -822,7 +822,7 @@ fn use_path_completion_lists_the_dep_consts_and_mods() {
     let items = s.complete_pos(uri, "use calc_host::", 0, 15);
     let ls = labels(&items);
     assert!(ls.contains(&"sqrt"), "the module's fns complete: {ls:?}");
-    assert!(ls.contains(&"PI"), "the surface lets complete: {ls:?}");
+    assert!(ls.contains(&"PI"), "the surface consts complete: {ls:?}");
     let pi = item(&items, "PI");
     assert_eq!(pi["kind"], k::CONSTANT, "{}", pi);
     // the dep's mod tree walks: `use calc::` offers the `pub mod` child

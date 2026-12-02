@@ -15,7 +15,7 @@
 //! caret's own ident, never the declaration's.
 //!
 //! Ownership is the legality test ([`legal_target`]): bindings, free
-//! fns, type declarations, module lets, fields, enum members, and impl
+//! fns, type declarations, module consts, fields, enum members, and impl
 //! methods no interface contract names are renameable. Modules and
 //! `mod` edges (a file rename), interface signatures, impl-method
 //! names any interface declares, and anything declared in the prelude

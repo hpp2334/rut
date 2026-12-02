@@ -176,7 +176,7 @@ fn a_malformed_lock_hints_the_error_not_silent_pins() {
 fn the_retired_keys_refuse_loudly_and_calc_host_parses() {
     // the consts RETIRED from the manifest: the ONE grammar refuses
     // the key loudly, naming the surface spelling — no lane
-    // grandfathered. The real calc_host manifest — the surface lets
+    // grandfathered. The real calc_host manifest — the surface consts
     // are the one spelling now — parses clean.
     let mut s = S::boot();
     let calc_host = include_str!("../../../rut/calc_host/rut.jsonc");
@@ -301,7 +301,7 @@ fn a_host_surface_mount_indexes_the_lets_and_fns() {
     let items = s.complete_pos(uri, "use calchost::{", 0, 15);
     let ls = labels(&items);
     assert!(ls.contains(&"sqrt"), "the surface fns complete: {ls:?}");
-    assert!(ls.contains(&"PI"), "the surface lets complete: {ls:?}");
+    assert!(ls.contains(&"PI"), "the surface consts complete: {ls:?}");
     assert!(
         ls.contains(&"INFINITY"),
         "the inf literal indexes like any float: {ls:?}"
@@ -712,8 +712,8 @@ fn mod_path_stamps_spell_the_tree() {
 }
 
 #[test]
-fn a_dep_without_lets_indexes_none() {
-    // a lib dep carries no surface lets — the brace tier offers its
+fn a_dep_without_consts_indexes_none() {
+    // a lib dep carries no surface consts — the brace tier offers its
     // classes and fns, never invented const rows
     let mut s = S::boot();
     s.index_mod_at(
@@ -725,7 +725,7 @@ fn a_dep_without_lets_indexes_none() {
     let items = s.complete_pos("file:///t/main.rut", "use pouch::{", 0, 13);
     let ls = labels(&items);
     assert!(ls.contains(&"Vec"), "{ls:?}");
-    assert!(!ls.contains(&"PI"), "no invented lets: {ls:?}");
+    assert!(!ls.contains(&"PI"), "no invented consts: {ls:?}");
 }
 
 // ---- the host manifest shapes ----

@@ -2,7 +2,7 @@
  * The playground's std pin table — the SAME pins `rut new` scaffolds
  * (`crates/rut-cli/template/rut.lock`), baked here because the browser
  * never reads the repo: the shas are the committed `dist/std/*.zip` bytes
- * the lock vouches, and the urls pin the PUBLISHED `std-v23` tag on
+ * the lock vouches, and the urls pin the PUBLISHED `std-v24` tag on
  * jsDelivr's gh lane (publishing ADVANCES, never rewrites — an existing
  * tag is refused — so the tag names committed bytes immutably; the sha
  * values still verify every fetch, so a drifted CDN answers refuses the
@@ -13,7 +13,7 @@
  */
 
 /** the published std tag whose source zips the fetches pin */
-export const PIN_TAG = "std-v23";
+export const PIN_TAG = "std-v24";
 
 /** the jsDelivr gh-lane url one std zip serves at (the published tag) */
 export function stdZipUrl(name: string): string {

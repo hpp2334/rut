@@ -214,8 +214,9 @@ fn non_literal_and_non_f64_consts_refuse_loudly() {
 fn the_old_let_head_refuses_at_parse_naming_pub_const() {
     // the surface's one const spelling is `pub const`; the old `pub let`
     // head is a hard parse error naming the fix — no surface keeps it
-    let err = lower_decl_module("pub let PI: f64 = 3.14;\n", &BTreeMap::new(), "t.d.rut")
-        .expect_err("`pub let` does not parse");
+    let err = Pkg::host_surface("t", "pub let PI: f64 = 3.14;\n", "t.d.rut", BTreeMap::new())
+        .err()
+        .unwrap_or_else(|| panic!("`pub let` does not parse"));
     assert!(
         err.contains("`pub const`"),
         "the one diagnostic names the surface spelling: {err}"

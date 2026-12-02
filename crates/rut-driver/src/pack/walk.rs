@@ -692,7 +692,7 @@ fn lib_pkg(
 /// package's `src/` shell. The repealed `entry.lib`/`entry.libs` keys
 /// refuse at parse (the manifest walk) — no lane grandfathered.
 ///
-/// The consts are the SURFACE's own `pub let` rows (folded inside the
+/// The consts are the SURFACE's own `pub const` rows (folded inside the
 /// lowering, bound bare at the pkg's root); the manifest carries no
 /// consts of its own — the retired `consts` table refuses at parse.
 fn load_entry_module(
