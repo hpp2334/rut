@@ -20,7 +20,7 @@
     { "include": "#control-keyword" },
     { "include": "#use-line" },
     { "include": "#keyword" },
-    { "include": "#builtin-keyword" },
+    { "include": "#primitive-keyword" },
     { "include": "#nullable-type" },
     { "include": "#operator" },
     { "include": "#punctuation" }
@@ -171,13 +171,9 @@
       "name": "keyword.other.rut",
       "match": "\\b(let|const|enum|class|struct|interface|impl|requires|use|pub|static|is|host|fn|as|super|self|entry)\\b"
     },
-    "builtin-keyword": {
-      "match": "\\b(?:(builtin)(?=\\s+(?:fn|primitive|impl|class)\\b)|(prelude)(?=\\s+builtin\\b)|(?<=builtin\\s)(primitive)(?=\\s+[A-Za-z_]))",
-      "captures": {
-        "1": { "name": "keyword.other.rut" },
-        "2": { "name": "keyword.other.rut" },
-        "3": { "name": "keyword.other.rut" }
-      }
+    "primitive-keyword": {
+      "name": "keyword.other.rut",
+      "match": "\\bprimitive(?=\\s+[A-Za-z_][A-Za-z0-9_]*\\s*\\{)"
     },
     "use-line": {
       "name": "meta.use.rut",

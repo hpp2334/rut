@@ -245,29 +245,11 @@ const SNIPPETS = [
         text: '.',
         scope: 'punctuation.separator.rut',
     },
-    // M8: builtin decl heads color; prose/comment mentions do not.
+    // M8: the boot item head colors; prose/comment mentions do not.
     {
-        name: 'M8 builtin keyword',
-        src: 'builtin primitive opaque {',
-        text: 'builtin',
-        scope: 'keyword.other.rut',
-    },
-    {
-        name: 'M8 primitive keyword in builtin head',
-        src: 'builtin primitive opaque {',
+        name: 'M8 primitive keyword',
+        src: 'primitive opaque {',
         text: 'primitive',
-        scope: 'keyword.other.rut',
-    },
-    {
-        name: 'M8 prelude keyword in ambient head',
-        src: 'prelude builtin primitive opaque {',
-        text: 'prelude',
-        scope: 'keyword.other.rut',
-    },
-    {
-        name: 'M8 builtin keyword in ambient head',
-        src: 'prelude builtin primitive opaque {',
-        text: 'builtin',
         scope: 'keyword.other.rut',
     },
     {

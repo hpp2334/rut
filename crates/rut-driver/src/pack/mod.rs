@@ -487,13 +487,13 @@ pub(crate) fn pack(
     // rut.jsonc, rut.scopes, the root's files, then the deps/ groups
     // in identity order.
 
-    // the root's own file set (prefix ""): the GENERATED declaration
-    // entry at its canonical `mod.d.rut` name (wire 13 — rendered from
-    // the validated surface, the `.d.ts` pattern; round-trip gated
-    // below; `--strip` omits it — plaintext would leak the names the
-    // binary mangles), the module rows. The manifest rides first (below)
-    // and the binary (`mod.rutc`) is NOT part of the fingerprint basis —
-    // the identity fingerprints the SOURCE set. (Since v22 a
+    // the root's own file set (prefix ""): the GENERATED source entry at
+    // its own `mod.entry.rut` name (wire 13 — rendered from the validated
+    // surface, the `.d.ts` pattern; round-trip gated below; `--strip`
+    // omits it — plaintext would leak the names the binary mangles), the
+    // module rows. The manifest rides first (below) and the binary
+    // (`mod.rutc`) is NOT part of the fingerprint basis — the identity
+    // fingerprints the SOURCE set. (Since v22 a
     // generic-owning pkg rides NO source: its generic bodies are
     // template rows inside the binary — the delivery law.)
     let root_pkg = session
@@ -504,7 +504,7 @@ pub(crate) fn pack(
         let entry = render_program_entry(&units.programs[root_idx]);
         check_round_trip(&root, &units.programs[root_idx], &entry)
             .map_err(|e| PackError::law(format!("pack: {e}")))?;
-        root_files.push(("mod.d.rut".into(), entry.into_bytes()));
+        root_files.push(("mod.entry.rut".into(), entry.into_bytes()));
     }
     if !root_pkg.mods.is_empty() {
         let rows = rows_json(&rows_root_text(root_pkg), &root_pkg.mods).into_bytes();
@@ -548,16 +548,16 @@ pub(crate) fn pack(
                 "mod.rutc".into(),
                 rut_core::binary::encode(&units.programs[idx]),
             ));
-            // the GENERATED declaration entry (wire 13) — rendered from
-            // the validated surface, round-trip gated, `--strip` omitted
-            // (the strip law). ONE grammar, one rendering: whatever the
+            // the GENERATED source entry (wire 13) — rendered from the
+            // validated surface, round-trip gated, `--strip` omitted (the
+            // strip law). ONE grammar, one rendering: whatever the
             // group's files rode from, the entry is THIS toolchain's
             // rendering of the validated surface — stale bytes re-pack.
             if !strip {
                 let entry = render_program_entry(&units.programs[idx]);
                 check_round_trip(spec, &units.programs[idx], &entry)
                     .map_err(|e| PackError::law(format!("pack: {e}")))?;
-                files.push(("mod.d.rut".into(), entry.into_bytes()));
+                files.push(("mod.entry.rut".into(), entry.into_bytes()));
             }
             // the module rows, group flavor (see the root arm above)
             if let Ok(m) = session.resolve(spec) {

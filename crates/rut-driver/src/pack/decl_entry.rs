@@ -1,9 +1,13 @@
 //! The declaration entry — the `.d.ts` lane (wire 13). ONE generated
-//! `mod.d.rut` per compiled group: rendered from the VALIDATED
+//! `mod.entry.rut` per compiled group: rendered from the VALIDATED
 //! surface — the binary's own names interner — so the text can never
 //! disagree with what links (one truth, two renderings; the text is
 //! generated, never hand-maintained). Canonical ordering (sorted decl
-//! sections) keeps the bytes deterministic.
+//! sections) keeps the bytes deterministic. Classes are ordinary source
+//! now, so the generated editing entry is SOURCE-shaped (Impl mode) and
+//! rides at its own generated-entry name (`mod.entry.rut` — never the
+//! authored `mod.rut` the delivery law keeps source-free); the loader
+//! never reads a compiled group's entry (its `Compiled` body is the linking truth).
 //!
 //! A host group's tree does NOT consolidate into the entry — the
 //! grammar's inline `mod` form is gone (one mod grammar, both modes):
@@ -12,9 +16,8 @@
 //! beside it. Structure lives in the rows, never in the grammar.
 //!
 //! The generation invariant is a GATE: a compiled group's emitted text
-//! must parse back (the one authored-surface `class` diagnostic is
-//! tolerated — this generated editing entry IS the class surface) and
-//! re-state the same surface
+//! must parse back clean (Impl mode — source classes) and re-state the
+//! same surface
 //! ([`decl_facts`]); a host tree's rows envelope must mount and lower
 //! to the same rows its file-tree form did ([`rows_agree`] over
 //! [`lower_rows_envelope`]). A mismatch refuses the pack — never a
@@ -205,7 +208,13 @@ fn method_line(
         rut_core::binary::MARKER_CONSTRUCTOR => " /* [constructor] */".to_string(),
         _ => String::new(),
     };
-    format!("    pub fn {}{mgens}({ps}){ret};{marker}\n", name(m.name))
+    // a source-shaped class member needs a body (classes are source now);
+    // the empty block is the editing entry's inert implementation — the
+    // compiled body is the linking truth
+    format!(
+        "    pub fn {}{mgens}({ps}){ret} {{ }}{marker}\n",
+        name(m.name)
+    )
 }
 
 /// `mut self, _0: T, _1: U` — value-parameter names are not in the
@@ -434,28 +443,16 @@ fn ty_ast_text(ast: &Ast, t: TyRef) -> String {
     }
 }
 
-/// The parsed-back half of the gate: parse the entry's text (diagnostics
-/// refuse — the entry must parse CLEAN), then state the same fact lines
-/// from the AST. The ONE tolerated diagnostic is the authored-surface
-/// rule "classes are source": a compiled group's generated editing entry
-/// is the toolchain's own class-surface artifact (the `.d.ts` pattern),
-/// not an authored `.d.rut` host surface, and it rides under the
-/// canonical `mod.d.rut` key. The loader never compiles a compiled
-/// group's entry (its `Compiled` body is the linking truth), so no
-/// class-in-declaration law is being relaxed for user source. The AST's
-/// own type texts are the truth here; the renderer spells types with the
-/// same grammar, so equal facts mean equal surfaces.
+/// The parsed-back half of the gate: parse the entry's source-shaped text
+/// (diagnostics refuse — the entry must parse CLEAN), then state the same
+/// fact lines from the AST. The AST's own type texts are the truth here;
+/// the renderer spells types with the same grammar, so equal facts mean
+/// equal surfaces.
 fn facts_of_text(text: &str) -> Result<std::collections::BTreeSet<String>, String> {
     // the caller's text is borrowed — clone to move into the parse
-    let p = parse_with_recover(text.to_string(), Mode::Decl);
-    let msgs: Vec<String> = p
-        .ast()
-        .errors()
-        .iter()
-        .filter(|d| !d.msg.contains("classes are source"))
-        .map(|d| d.msg.clone())
-        .collect();
-    if !msgs.is_empty() {
+    let p = parse_with_recover(text.to_string(), Mode::Impl);
+    if !p.ast().is_clean() {
+        let msgs: Vec<String> = p.ast().errors().iter().map(|d| d.msg.clone()).collect();
         return Err(format!(
             "the declaration entry does not parse: {}",
             msgs.join("; ")

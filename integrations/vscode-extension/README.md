@@ -278,8 +278,8 @@ delete, and no fetch on it, by construction.
   so completing one would write a D5 error. The core prelude rides
   every chain as the ambient dep lane (std's other pkgs mount as
   ordinary manifest deps). The bare list itself stays
-  honest: the document's own decls, the ambient `prelude builtin`
-  rows, and the names the document already `use`s — everything else
+  honest: the document's own decls, the ambient primitive rows, and
+  the names the document already `use`s — everything else
   lives on this tier only. Annotation positions (`let x: ⏐`,
   `id: u⏐`, `-> T⏐`) get the type tier — primitives +
   document/imported types + the auto-import tier's TYPE rows (a
