@@ -8,7 +8,7 @@ use crate::ast::error::ErrorNode;
 use crate::ast::expr::BlockNode;
 use crate::ast::handle::{AnyHandle, Handle};
 use crate::ast::item::class::{
-    item_ambient, item_is_async, item_linkage, item_vis, Linkage, ModKind, ModifierNode,
+    item_is_async, item_linkage, item_vis, Linkage, ModKind, ModifierNode,
 };
 use crate::ast::item::{ItemRef, Vis};
 use crate::ast::ty::TyRef;
@@ -18,9 +18,10 @@ use rut_core::IdentId;
 use rut_lexer::span::Span;
 
 /// `pub(..)? async? entry? fn Name<..>(params) -> T { body }` — or
-/// the crossing signatures (`host fn f(..);` / `builtin fn f(..);`):
-/// one node per kind; the linkage rides the modifier chain and the
-/// parse mode gates the body (Decl mode spells `;` — `body: None`).
+/// the crossing signature (`host fn f(..);`): one node per kind; the
+/// linkage rides the modifier chain and the parse mode gates the body
+/// (Decl mode spells `;` — `body: None`; an Impl-mode bodyless `fn` is
+/// core's compiler-lowered intrinsic surface).
 #[derive(Clone, Debug)]
 pub struct FnNode {
     /// starts at the item's FIRST token — the leading modifier when
@@ -36,7 +37,8 @@ pub struct FnNode {
     pub params: Vec<ParamRef>,
     pub ret: Option<TyRef>,
     /// `None` for the bodiless signatures (Decl mode's `fn f(..);`,
-    /// the crossing rows) — the parse mode gates the body
+    /// core's Impl-mode intrinsic surface, the crossing rows) — the
+    /// parse mode gates the body
     pub body: Option<Handle<BlockNode>>,
     /// did the body's block eat its own `}`? `false` when the parse
     /// closed the body at EOF — the fn is still open (the edit lane's
@@ -62,14 +64,9 @@ impl FnNode {
             .iter()
             .any(|m| matches!(m.kind, ModKind::Entry))
     }
-    /// the spelled linkage — `Plain` / `Host` (`host fn`) /
-    /// `Builtin { ambient }` (`builtin fn`)
+    /// the spelled linkage — `Plain` / `Host` (`host fn`)
     pub fn linkage(&self) -> Linkage {
         item_linkage(&self.modifiers)
-    }
-    /// `prelude builtin` (ambient) — binds without `use`
-    pub fn ambient(&self) -> bool {
-        item_ambient(&self.modifiers)
     }
 }
 

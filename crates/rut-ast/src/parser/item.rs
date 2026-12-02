@@ -61,6 +61,10 @@ pub(crate) fn classify_item(p: &mut Parser) -> Option<Frame> {
             "struct" => Some(Frame::Struct(TyDeclFrame::new(false, Vec::new()))),
             "class" => Some(Frame::Class(TyDeclFrame::new(true, Vec::new()))),
             "interface" => Some(Frame::Interface(InterfaceFrame::new(Vec::new()))),
+            // `primitive <boot> { .. }` — the ambient boot vocabulary.
+            // A top-level item, ambient by KIND: it takes no
+            // visibility and no modifiers.
+            "primitive" => Some(Frame::Primitive(PrimitiveFrame::new())),
             "impl" => Some(Frame::Impl(ImplFrame::new())),
             // `async fn` — the async declaration; the keyword rides as
             // the item's first modifier
@@ -83,23 +87,11 @@ pub(crate) fn classify_item(p: &mut Parser) -> Option<Frame> {
                     ModKind::Entry,
                 ))))
             }
-            // `host` — the one native linkage left: the embedding Rust.
-            // `extern` is removed — the loader + `entry fn`
+            // `host` — the one native linkage left: the embedding host
+            // package. `extern` is removed — the loader + `entry fn`
             // cover it. The keyword is still ahead — the frame records
             // it as the item's own leading modifier
             "host" => Some(Frame::Surface(SurfaceFrame::new(Linkage::Host, Vec::new()))),
-            // `prelude builtin` — the AMBIENT engine surface (core only,
-            // compiler-lowered). `prelude` is contextual: a legal
-            // identifier everywhere except directly before `builtin`.
-            // The `prelude` half is recorded here; the frame widens the
-            // modifier over the `builtin` token
-            "prelude" if p.at_kw2("builtin") => {
-                p.bump();
-                Some(Frame::Surface(SurfaceFrame::new(
-                    Linkage::Builtin { ambient: true },
-                    with_mod(Vec::new(), sp, ModKind::Builtin { ambient: true }),
-                )))
-            }
             // statement keywords at module scope
             "if" | "while" | "for" | "return" | "when" | "break" | "continue" | "await" => {
                 p.err(
@@ -155,14 +147,6 @@ pub(crate) fn classify_pub(p: &mut Parser, mods: Vec<ModifierNode>) -> Option<Fr
             }
             "fn" => Some(Frame::Fn(FnFrame::new(mods))),
             "host" => Some(Frame::Surface(SurfaceFrame::new(Linkage::Host, mods))),
-            // `pub builtin` — the IMPORT-GATED engine surface spelling:
-            // the decl resolves only through `use <pkg>::{ .. }` (the
-            // ambient twin is `prelude builtin`). The `builtin` keyword
-            // is still ahead — the frame records it
-            "builtin" => Some(Frame::Surface(SurfaceFrame::new(
-                Linkage::Builtin { ambient: false },
-                mods,
-            ))),
             _ => {
                 p.err_here(format!("`pub` must precede a declaration, found `{kw}`"));
                 None
@@ -798,7 +782,13 @@ impl TyDeclFrame {
 
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
         self.lo = item_lo(&self.modifiers, p.span().lo);
-        p.bump(); // struct | class
+        let kw = p.bump().span; // struct | class
+        if self.is_class && p.mode == Mode::Decl {
+            p.err(
+                kw,
+                "a declaration file declares host fns, host structs, and consts; classes are source",
+            );
+        }
         let what = if self.is_class {
             "a class name"
         } else {
@@ -1113,7 +1103,9 @@ impl ImplFrame {
 // ---- struct/class/interface/impl bodies ----
 
 pub(crate) enum BodyMode {
-    /// struct/class body: FIELDS ONLY — methods live in `impl` blocks
+    /// struct/class body: fields; a CLASS may also declare methods
+    /// inline (a struct is fields-only — its methods live in `impl`
+    /// blocks)
     Class { allow_pub: bool, is_struct: bool },
     /// `host struct` body: fields only, no initializers
     HostStruct,
@@ -1176,7 +1168,12 @@ impl TypeBodyFrame {
             BodyMode::Interface => "interfaces declare method signatures",
             BodyMode::Inherent => "inherent impl blocks declare methods",
             BodyMode::HostStruct => "host structs declare fields",
-            BodyMode::Class { .. } => "type bodies declare fields — methods live in `impl` blocks",
+            BodyMode::Class {
+                is_struct: true, ..
+            } => "struct bodies declare fields — methods live in `impl` blocks",
+            BodyMode::Class {
+                is_struct: false, ..
+            } => "class bodies declare fields and methods",
         }
     }
 
@@ -1334,10 +1331,14 @@ impl TypeBodyFrame {
                     }
                     match p.tok().clone() {
                         Tok::Ident(kw) if kw == "fn" => {
-                            if p.mode != Mode::Decl {
+                            // a CLASS may declare its methods inline (core's
+                            // source classes do); a STRUCT stays fields-only —
+                            // its methods live in `impl` blocks (the Decl
+                            // lane keeps the bodiless surface form)
+                            if is_struct && p.mode != Mode::Decl {
                                 p.err(
                                     lo,
-                                    "methods live in `impl` blocks — type bodies declare fields only",
+                                    "structs declare fields only — methods live in `impl` blocks",
                                 );
                             }
                             if mods.iter().any(|m| matches!(m.kind, ModKind::Static)) {
@@ -1775,15 +1776,17 @@ impl FnFrame {
         self.body(p)
     }
 
-    /// The fn body. In a DECLARATION file a bodiless signature
-    /// (`fn f(..);`) is the legal spelling; a braced body is
-    /// implementation and diagnoses.
+    /// The fn body. A bodiless signature (`fn f(..);`) is the legal
+    /// spelling in a declaration file AND in an implementation file —
+    /// the latter is core's compiler-lowered intrinsic surface (the
+    /// checker restricts it to `core`). A braced body in a
+    /// declaration file is implementation and diagnoses.
     fn body(&mut self, p: &mut Parser) -> Step {
+        if matches!(p.tok(), Tok::Semi) {
+            p.bump();
+            return self.pop(p);
+        }
         if p.mode == Mode::Decl {
-            if matches!(p.tok(), Tok::Semi) {
-                p.bump();
-                return self.pop(p);
-            }
             p.err(
                 Span::new(self.lo, self.lo + 2),
                 "implementation in a declaration file",
@@ -1793,9 +1796,9 @@ impl FnFrame {
         Step::Push(Frame::Block(BlockFrame::lax(p, self.lo)))
     }
 
-    /// The bodiless pop (Decl mode, and the EOF rung): the fn node
-    /// carries NO body — the parse mode gated it (`fn f(..);` is the
-    /// whole signature).
+    /// The bodiless pop (a Decl-mode signature, core's Impl-mode
+    /// intrinsic, and the EOF rung): the fn node carries NO body — the
+    /// parse mode gated it (`fn f(..);` is the whole signature).
     fn pop(&mut self, p: &mut Parser) -> Step {
         let f = with_doc!(
             p,
@@ -1879,24 +1882,19 @@ impl FnFrame {
     }
 }
 
-// ---- host/builtin surface declarations (.d.rut) ----
+// ---- host surface declarations (.d.rut) and primitive items ----
 
 pub(crate) struct SurfaceFrame {
     /// the dispatch linkage (the modifier chain's derived view stays
     /// the node's truth — the frame needs it before the members parse)
     linkage: Linkage,
     /// the spelled modifiers, in source order — the node's `vis()`/
-    /// `linkage()`/`is_async()`/`ambient()` derive from them
+    /// `linkage()`/`is_async()` derive from them
     modifiers: Vec<ModifierNode>,
     lo: u32,
     stage: SuStage,
-    is_primitive: bool,
     name: Name,
     generics: Vec<IdentId>,
-    methods: Vec<MethodRef>,
-    /// the brace body's left boundary — the `{` (hi recorded at the
-    /// pop); the brace-bodied surface rows' `body_span`
-    body_lo: u32,
     params: Option<Vec<ParamRef>>,
     ret: Option<TyRef>,
 }
@@ -1915,22 +1913,14 @@ impl SurfaceFrame {
             modifiers,
             lo: 0,
             stage: SuStage::Params,
-            is_primitive: false,
             name: Name {
                 id: IdentId(0),
                 span: Span::new(0, 0),
             },
             generics: Vec::new(),
-            methods: Vec::new(),
-            body_lo: 0,
             params: None,
             ret: None,
         }
-    }
-
-    /// the ambient gate of this frame's builtin linkage
-    fn ambient(&self) -> bool {
-        matches!(self.linkage, Linkage::Builtin { ambient: true })
     }
 
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
@@ -1938,15 +1928,13 @@ impl SurfaceFrame {
         if p.mode == Mode::Impl {
             p.err(
                 sp,
-                "declaration keyword in an implementation file — `host`/`builtin` belong in a `.d.rut`",
+                "declaration keyword in an implementation file — `host` belongs in a `.d.rut`",
             );
         }
-        // the linkage keyword — `host`, or the `builtin` of a builtin
-        // spelling — is the item's own leading modifier. `prelude`'s
-        // half is already recorded (classify bumped it): the modifier
-        // WIDENS over the `builtin` token, one node per spelling; the
-        // bare and `pub builtin` keywords are still ahead and land
-        // here. Diagnostics aimed at the keyword keep its own span.
+        // the linkage keyword — `host` — is the item's own leading
+        // modifier; the bare and `pub host` keywords are still ahead
+        // and land here. Diagnostics aimed at the keyword keep its own
+        // span.
         match p.tok().clone() {
             Tok::Ident(k) if k == "host" => {
                 self.modifiers.push(ModifierNode {
@@ -1955,26 +1943,12 @@ impl SurfaceFrame {
                 });
                 p.bump();
             }
-            Tok::Ident(k) if k == "builtin" => {
-                match self.modifiers.last_mut() {
-                    // `prelude builtin` — one modifier covering both tokens
-                    Some(m) if matches!(m.kind, ModKind::Builtin { .. }) => m.span.hi = sp.hi,
-                    _ => self.modifiers.push(ModifierNode {
-                        span: sp,
-                        kind: ModKind::Builtin {
-                            ambient: self.ambient(),
-                        },
-                    }),
-                }
-                p.bump();
-            }
             _ => {}
         }
         self.lo = item_lo(&self.modifiers, sp.lo);
         match self.linkage {
             Linkage::Host => self.host_step(p),
-            Linkage::Builtin { .. } => self.builtin_step(p),
-            // the frame exists only for a spelled `host`/`builtin`
+            // the frame exists only for a spelled `host`
             Linkage::Plain => unreachable!("the surface frame dispatches a spelled linkage"),
         }
     }
@@ -2038,144 +2012,6 @@ impl SurfaceFrame {
         Step::Push(Frame::Params(ParamsFrame::new()))
     }
 
-    fn builtin_step(&mut self, p: &mut Parser) -> Step {
-        match p.tok().clone() {
-            Tok::Ident(k) if k == "fn" => {
-                p.bump();
-                let Some(name) = p.expect_ident("a function name") else {
-                    return Step::Pop(Done::Failed);
-                };
-                self.name = name;
-                if matches!(p.tok(), Tok::Lt) {
-                    let (gens, pending) = generic_params(p, false, "builtin fn");
-                    self.generics = gens;
-                    debug_assert!(pending.is_none(), "rejected bounds never suspend");
-                }
-                self.stage = SuStage::Params;
-                Step::Push(Frame::Params(ParamsFrame::new()))
-            }
-            Tok::Ident(k) if k == "class" => {
-                p.bump();
-                let Some(name) = p.expect_ident("a builtin type name") else {
-                    return Step::Pop(Done::Failed);
-                };
-                self.name = name;
-                if matches!(p.tok(), Tok::Lt) {
-                    let owner = "builtin class";
-                    let (gens, pending) = generic_params(p, false, owner);
-                    self.generics = gens;
-                    debug_assert!(pending.is_none(), "rejected bounds never suspend");
-                }
-                self.stage = SuStage::Members;
-                // the body's left boundary — lo at the `{`, hi at the pop
-                self.body_lo = p.expect(Tok::LBrace).map_or(p.prev_end, |s| s.lo);
-                self.members_top(p)
-            }
-            Tok::Ident(k) if k == "primitive" => {
-                p.bump();
-                let Some(name) = p.expect_ident("a primitive name") else {
-                    return Step::Pop(Done::Failed);
-                };
-                self.name = name;
-                self.is_primitive = true;
-                if matches!(p.tok(), Tok::Lt) {
-                    p.err(p.span(), "a primitive takes no type arguments");
-                    while !matches!(p.tok(), Tok::LBrace | Tok::Semi | Tok::Eof) {
-                        p.bump();
-                    }
-                }
-                self.stage = SuStage::Members;
-                self.body_lo = p.expect(Tok::LBrace).map_or(p.prev_end, |s| s.lo);
-                self.members_top(p)
-            }
-            Tok::Ident(_) => {
-                p.err_here(
-                    "`builtin` spells its kind — `builtin primitive <name> { .. }` or `builtin class Name { .. }`",
-                );
-                Step::Pop(Done::Failed)
-            }
-            _ => {
-                let found = p.peek(0).describe();
-                p.err_here(format!(
-                    "expected `fn`, `primitive`, or `class` after `builtin`, found {found}"
-                ));
-                Step::Pop(Done::Failed)
-            }
-        }
-    }
-
-    fn members_top(&mut self, p: &mut Parser) -> Step {
-        loop {
-            let closed = p.eat_punct(Tok::RBrace);
-            if closed || p.at_eof() {
-                let body = p.span_from(self.body_lo);
-                // ONE NODE PER KIND: the `primitive` spelling mints
-                // `PrimitiveNode`, every other member list mints
-                // `ClassNode` (the `builtin class` row — linkage rides
-                // the modifier chain, never the node)
-                let item = if self.is_primitive {
-                    with_doc!(
-                        p,
-                        PrimitiveNode {
-                            span: p.span_from(self.lo),
-                            body_span: body,
-                            closed,
-                            modifiers: std::mem::take(&mut self.modifiers),
-                            name: crate::Name {
-                                ident: self.name.id,
-                                span: self.name.span,
-                            },
-                            members: std::mem::take(&mut self.methods),
-                            doc: DocData::default(),
-                        }
-                    )
-                    .allocate(&mut p.ast)
-                } else {
-                    with_doc!(
-                        p,
-                        ClassNode {
-                            span: p.span_from(self.lo),
-                            body_span: body,
-                            modifiers: std::mem::take(&mut self.modifiers),
-                            name: crate::Name {
-                                ident: self.name.id,
-                                span: self.name.span,
-                            },
-                            generics: std::mem::take(&mut self.generics),
-                            requires: Vec::new(),
-                            newtype: false,
-                            closed,
-                            fields: Vec::new(),
-                            methods: std::mem::take(&mut self.methods),
-                            doc: DocData::default(),
-                        }
-                    )
-                    .allocate(&mut p.ast)
-                };
-                return Step::Pop(Done::Item(item));
-            }
-            let member_lo = p.span().lo;
-            let mut mods: Vec<ModifierNode> = Vec::new();
-            if p.at_kw("async") {
-                let sp = p.span();
-                p.bump();
-                mods.push(ModifierNode {
-                    span: sp,
-                    kind: ModKind::Async,
-                });
-            }
-            if p.at_kw("fn") {
-                self.stage = SuStage::Members;
-                return Step::Push(Frame::Method(MethodFrame::new(
-                    mods, member_lo, false, false,
-                )));
-            }
-            let found = p.peek(0).describe();
-            p.err_here(format!("expected a method declaration, found {found}"));
-            p.sync_stmt();
-        }
-    }
-
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
         match (self.stage, d) {
             (SuStage::Params, Done::Members(ps)) => {
@@ -2194,10 +2030,6 @@ impl SurfaceFrame {
                 self.pop_fn(p)
             }
             (SuStage::Ret, Done::Failed) => Step::Pop(Done::Failed),
-            (SuStage::Members, Done::Method(m)) => {
-                self.methods.push(m);
-                self.members_top(p)
-            }
             // a host struct body arrives as (fields, no methods) — any
             // `fn` member was diagnosed by the body frame and is dropped
             (SuStage::Members, Done::Body(fields, _methods, body_span, closed)) => {
@@ -2225,23 +2057,16 @@ impl SurfaceFrame {
             }
             (SuStage::Members, Done::Failed) => {
                 p.sync_stmt();
-                match self.linkage {
-                    Linkage::Host => Step::Pop(Done::Failed),
-                    Linkage::Builtin { .. } => self.members_top(p),
-                    // the frame exists only for a spelled `host`/`builtin`
-                    Linkage::Plain => {
-                        unreachable!("the surface frame dispatches a spelled linkage")
-                    }
-                }
+                Step::Pop(Done::Failed)
             }
             (_, d) => unreachable!("surface frame received the wrong child: {d:?}"),
         }
     }
 
     fn pop_fn(&mut self, p: &mut Parser) -> Step {
-        // ONE NODE PER KIND: the crossing signature (`host fn` /
-        // `builtin fn`) is an `FnNode` — linkage rides the modifier
-        // chain, the body stays `None` (the parse mode gated it)
+        // ONE NODE PER KIND: the crossing signature (`host fn`) is an
+        // `FnNode` — linkage rides the modifier chain, the body stays
+        // `None` (the parse mode gated it)
         let node = with_doc!(
             p,
             FnNode {
@@ -2261,6 +2086,104 @@ impl SurfaceFrame {
             }
         );
         Step::Pop(Done::Item(node.allocate(&mut p.ast)))
+    }
+}
+
+/// `primitive <boot> { fn sig(..); .. }` — a top-level item, ambient
+/// by kind: no visibility, no modifiers. The body is method signatures
+/// only (with and without `self`), exactly the surface primitive body
+/// the grammar always parsed.
+pub(crate) struct PrimitiveFrame {
+    lo: u32,
+    name: Name,
+    members: Vec<MethodRef>,
+    /// the brace body's left boundary — the `{` (hi recorded at the
+    /// pop); the node's `body_span`
+    body_lo: u32,
+}
+
+impl PrimitiveFrame {
+    pub(crate) fn new() -> Self {
+        PrimitiveFrame {
+            lo: 0,
+            name: Name {
+                id: IdentId(0),
+                span: Span::new(0, 0),
+            },
+            members: Vec::new(),
+            body_lo: 0,
+        }
+    }
+
+    pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
+        self.lo = p.bump().span.lo; // primitive
+        let Some(name) = p.expect_ident("a primitive name") else {
+            return Step::Pop(Done::Failed);
+        };
+        self.name = name;
+        if matches!(p.tok(), Tok::Lt) {
+            p.err(p.span(), "a primitive takes no type arguments");
+            while !matches!(p.tok(), Tok::LBrace | Tok::Semi | Tok::Eof) {
+                p.bump();
+            }
+        }
+        self.body_lo = p.expect(Tok::LBrace).map_or(p.prev_end, |s| s.lo);
+        self.members_top(p)
+    }
+
+    fn members_top(&mut self, p: &mut Parser) -> Step {
+        loop {
+            let closed = p.eat_punct(Tok::RBrace);
+            if closed || p.at_eof() {
+                let node = with_doc!(
+                    p,
+                    PrimitiveNode {
+                        span: p.span_from(self.lo),
+                        body_span: p.span_from(self.body_lo),
+                        closed,
+                        name: crate::Name {
+                            ident: self.name.id,
+                            span: self.name.span,
+                        },
+                        members: std::mem::take(&mut self.members),
+                        doc: DocData::default(),
+                    }
+                );
+                return Step::Pop(Done::Item(node.allocate(&mut p.ast)));
+            }
+            let member_lo = p.span().lo;
+            let mut mods: Vec<ModifierNode> = Vec::new();
+            if p.at_kw("async") {
+                let sp = p.span();
+                p.bump();
+                mods.push(ModifierNode {
+                    span: sp,
+                    kind: ModKind::Async,
+                });
+            }
+            if p.at_kw("fn") {
+                return Step::Push(Frame::Method(MethodFrame::new(
+                    mods, member_lo, false, false,
+                )));
+            }
+            let found = p.peek(0).describe();
+            p.err_here(format!("expected a method declaration, found {found}"));
+            p.sync_stmt();
+        }
+    }
+
+    pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
+        match d {
+            Done::Method(m) => {
+                self.members.push(m);
+                self.members_top(p)
+            }
+            Done::Failed => {
+                p.sync_stmt();
+                self.members_top(p)
+            }
+            d => unreachable!("primitive frame received the wrong child: {d:?}"),
+        }
     }
 }
 

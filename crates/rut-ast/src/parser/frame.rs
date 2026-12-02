@@ -20,8 +20,8 @@ use rut_lexer::token::Tok;
 use crate::parser::expr::{AtomFrame, ExprFrame, ExprMode, FStrFrame, LambdaFrame};
 use crate::parser::item::{
     classify_item, classify_pub, EnumFrame, FnFrame, ImplFrame, InterfaceFrame, MethodFrame,
-    ModDeclFrame, ModuleConstFrame, ParamsFrame, SurfaceFrame, TyDeclFrame, TypeAliasFrame,
-    TypeBodyFrame, UseFrame,
+    ModDeclFrame, ModuleConstFrame, ParamsFrame, PrimitiveFrame, SurfaceFrame, TyDeclFrame,
+    TypeAliasFrame, TypeBodyFrame, UseFrame,
 };
 use crate::parser::stmt::{BlockFrame, IfFrame, PatternFrame, StmtFrame, WhenFrame};
 use crate::parser::ty::TypeFrame;
@@ -78,6 +78,7 @@ pub(crate) enum Frame {
     Fn(FnFrame),
     Method(MethodFrame),
     Surface(SurfaceFrame),
+    Primitive(PrimitiveFrame),
     TypeBody(TypeBodyFrame),
     Params(ParamsFrame),
     Block(BlockFrame),
@@ -110,6 +111,7 @@ impl Frame {
                 Frame::Fn(f) => f.step(p),
                 Frame::Method(f) => f.step(p),
                 Frame::Surface(f) => f.step(p),
+                Frame::Primitive(f) => f.step(p),
                 Frame::TypeBody(f) => f.step(p),
                 Frame::Params(f) => f.step(p),
                 Frame::Block(f) => f.step(p),
@@ -138,6 +140,7 @@ impl Frame {
                 Frame::Fn(f) => f.absorb(p, d),
                 Frame::Method(f) => f.absorb(p, d),
                 Frame::Surface(f) => f.absorb(p, d),
+                Frame::Primitive(f) => f.absorb(p, d),
                 Frame::TypeBody(f) => f.absorb(p, d),
                 Frame::Params(f) => f.absorb(p, d),
                 Frame::Block(f) => f.absorb(p, d),

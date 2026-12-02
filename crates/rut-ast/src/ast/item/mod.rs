@@ -12,9 +12,8 @@ mod module_decl;
 mod type_alias;
 
 pub use class::{
-    item_ambient, item_is_async, item_linkage, item_vis, ClassNode, FieldDeclNode, FieldRef,
-    InterfaceNode, Linkage, MethodDeclNode, MethodRef, ModKind, ModifierNode, PrimitiveNode,
-    StructNode,
+    item_is_async, item_linkage, item_vis, ClassNode, FieldDeclNode, FieldRef, InterfaceNode,
+    Linkage, MethodDeclNode, MethodRef, ModKind, ModifierNode, PrimitiveNode, StructNode,
 };
 pub use const_decl::ModuleConstNode;
 pub use enum_decl::{EnumMemberNode, EnumNode, MemberRef};

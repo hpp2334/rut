@@ -1,11 +1,10 @@
-//! `host`/`builtin` surface decls: `.d.rut` declares the
-//! host functions/structs the runtime binds and the engine builtin
-//! contracts — `host fn string_len(s: str) -> i32;`, `prelude builtin
-//! primitive opaque { .. }`. Parses in declaration mode only; the
-//! removed `host primitive` falls to the ordinary after-`host` error,
-//! and `builtin` has TWO strict spellings — `prelude builtin`
-//! (ambient) and `pub builtin` (import-gated); the bare keyword
-//! diagnoses.
+//! The surface grammar: `.d.rut` declares the host functions/structs
+//! the runtime binds (`host fn string_len(s: str) -> i32;`,
+//! `pub host struct Location { .. }`), and `primitive <boot> { .. }`
+//! is the ambient boot vocabulary — a TOP-LEVEL item, ambient by kind,
+//! taking no visibility and no modifiers. A bodyless `pub fn` is core's
+//! compiler-lowered intrinsic surface: legal in an implementation file
+//! as well as a declaration file. `builtin`/`prelude` are gone.
 
 mod common;
 
@@ -16,7 +15,7 @@ use rut_ast::{ItemRef, Linkage, Vis};
 const FN_SURFACE: &str = "\
 // the string natives, declared where the host binds them
 pub host fn string_len(s: str) -> i32;
-prelude builtin fn own<T>(x: T) -> T;
+pub host fn string_slice(s: str, from: i32, to: i32) -> str;
 ";
 
 #[test]
@@ -42,79 +41,33 @@ fn host_fn_parses() {
         d.body
     );
     assert!(d.closed, "the `;` closed the signature");
-    let ItemRef::Fn(h2) = items[1] else {
-        panic!("expected a Fn item, got {:?}", items[1]);
-    };
-    let d2 = h2.get(ast);
-    assert!(
-        matches!(d2.linkage(), Linkage::Builtin { ambient: true }),
-        "`prelude builtin fn` is the ambient builtin linkage: {:?}",
-        d2.linkage()
-    );
-    assert_eq!(d2.generics.len(), 1, "builtin fn keeps its generics");
+    assert_eq!(d.vis(), Vis::Pub);
 }
 
 #[test]
 fn surface_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
     // span law v3.1 for items: the span starts at the item's FIRST
     // token and every modifier rides the node as a spanned child in
-    // source order. `prelude builtin` is ONE Builtin modifier covering
-    // both tokens; `pub builtin` spells Pub + Builtin { ambient: false }.
-    let src = "prelude builtin fn own<T>(x: T) -> T;\n\
-               pub builtin fn take<T>(x: T) -> T;\n\
-               pub host async fn fetch(u: str) -> bytes;\n";
+    // source order.
+    let src = "pub host async fn fetch(u: str) -> bytes;\n";
     let (doc, diags) = parse(src, Mode::Decl);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
 
-    let ItemRef::Fn(ah) = items[0] else {
+    let ItemRef::Fn(ch) = items[0] else {
         panic!("expected a Fn item, got {:?}", items[0]);
-    };
-    let a = ah.get(ast);
-    let a_lo = src.find("prelude").unwrap() as u32;
-    assert_eq!(a.span.lo, a_lo, "the span starts at `prelude`");
-    assert_eq!(a.modifiers.len(), 1, "prelude builtin — one modifier");
-    let rut_ast::ModKind::Builtin { ambient } = a.modifiers[0].kind else {
-        panic!("a builtin modifier, got {:?}", a.modifiers[0].kind);
-    };
-    assert!(ambient);
-    assert_eq!(
-        a.modifiers[0].span.text(src),
-        "prelude builtin",
-        "the modifier covers both tokens"
-    );
-    assert!(matches!(a.linkage(), Linkage::Builtin { ambient: true }));
-    assert_eq!(a.vis(), Vis::Self_);
-    assert!(!a.is_async());
-
-    let ItemRef::Fn(bh) = items[1] else {
-        panic!("expected a Fn item, got {:?}", items[1]);
-    };
-    let b = bh.get(ast);
-    let b_lo = src.find("pub builtin").unwrap() as u32;
-    assert_eq!(b.span.lo, b_lo);
-    assert_eq!(b.modifiers.len(), 2, "pub + builtin, in source order");
-    assert!(matches!(
-        b.modifiers[0].kind,
-        rut_ast::ModKind::Pub(Vis::Pub)
-    ));
-    assert_eq!(b.modifiers[0].span.text(src), "pub");
-    let rut_ast::ModKind::Builtin { ambient } = b.modifiers[1].kind else {
-        panic!("a builtin modifier, got {:?}", b.modifiers[1].kind);
-    };
-    assert!(!ambient, "`pub builtin` is the import-gated spelling");
-    assert_eq!(b.modifiers[1].span.text(src), "builtin");
-    assert!(matches!(b.linkage(), Linkage::Builtin { ambient: false }));
-    assert_eq!(b.vis(), Vis::Pub);
-
-    let ItemRef::Fn(ch) = items[2] else {
-        panic!("expected a Fn item, got {:?}", items[2]);
     };
     let c = ch.get(ast);
     assert_eq!(c.span.lo, src.find("pub host").unwrap() as u32);
     assert_eq!(c.modifiers.len(), 3, "pub + host + async, in source order");
+    assert!(matches!(
+        c.modifiers[0].kind,
+        rut_ast::ModKind::Pub(Vis::Pub)
+    ));
+    assert_eq!(c.modifiers[0].span.text(src), "pub");
     assert!(matches!(c.modifiers[1].kind, rut_ast::ModKind::Host));
+    assert_eq!(c.modifiers[1].span.text(src), "host");
     assert!(matches!(c.modifiers[2].kind, rut_ast::ModKind::Async));
     assert_eq!(c.linkage(), Linkage::Host);
     assert!(c.is_async());
@@ -161,107 +114,6 @@ pub host fn legacy_ping() -> bool;
     );
     assert_eq!(d.linkage(), Linkage::Host);
     assert_eq!(ast.name(d.name.ident), "legacy_ping");
-}
-
-#[test]
-fn builtin_trait_spelling_is_the_ordinary_kind_error() {
-    // the removed spelling hits the ordinary expected-arm error —
-    // `trait` is an ordinary identifier and no recovery arm mints a
-    // builtin type anymore
-    let src = "prelude builtin trait Index<T> {\n    fn len(self) -> i32;\n}\n";
-    let (doc, diags) = parse(src, Mode::Decl);
-    let ast = doc.ast();
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("`builtin` spells its kind")),
-        "the stray kind word draws the kind error: {diags:?}"
-    );
-    // the whole item fences — no builtin-type recovery
-    let items = ast.root().items(ast);
-    assert!(
-        items.iter().any(|i| matches!(i, ItemRef::Error(_))),
-        "the item fences as an Error, got {:?}",
-        items
-    );
-}
-
-const BUILTIN_SURFACE: &str = "\
-prelude builtin class Option<T> {
-    fn some(v: T) -> Self;
-    fn is_some(self) -> bool;
-}
-";
-
-#[test]
-fn builtin_ty_parses() {
-    let (doc, diags) = parse(BUILTIN_SURFACE, Mode::Decl);
-    let ast = doc.ast();
-    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
-    let items = ast.root().items(ast);
-    assert_eq!(items.len(), 1);
-    // ONE NODE PER KIND: the `builtin class` row IS a ClassNode — the
-    // linkage rides the modifier chain
-    let ItemRef::Class(h) = items[0] else {
-        panic!("expected a Class item, got {:?}", items[0]);
-    };
-    let d = h.get(ast);
-    assert_eq!(ast.name(d.name.ident), "Option");
-    assert_eq!(d.generics.len(), 1);
-    assert_eq!(d.methods.len(), 2, "the members ride the methods list");
-    assert!(
-        matches!(d.linkage(), Linkage::Builtin { ambient: true }),
-        "the builtin linkage derives off the chain: {:?}",
-        d.linkage()
-    );
-    assert!(d.ambient(), "`prelude builtin` is ambient");
-}
-
-#[test]
-fn builtin_requires_a_kind_word() {
-    // builtin decls spell their kind — `prelude builtin primitive` /
-    // `prelude builtin class`; a
-    // bare `builtin Name { .. }` is diagnosed
-    let (_, diags) = parse(
-        "prelude builtin Option<T> { fn some(v: T) -> Self; }",
-        Mode::Decl,
-    );
-    assert!(
-        diags.iter().any(|d| d.msg.contains("spells its kind")),
-        "a kind-less `builtin` decl must be diagnosed: {diags:?}"
-    );
-}
-
-#[test]
-fn zero_member_builtin_bodies_parse() {
-    // an empty member contract is legal — e.g. a marker trait or a type
-    // whose members are entirely compiler-lowered and invisible
-    let (doc, diags) = parse("prelude builtin class Mark<T> { }", Mode::Decl);
-    let ast = doc.ast();
-    assert!(
-        diags.is_empty(),
-        "zero-member builtin class must parse clean: {diags:?}"
-    );
-    let items = ast.root().items(ast);
-    assert_eq!(items.len(), 1);
-    let ItemRef::Class(h) = items[0] else {
-        panic!("expected a Class item, got {:?}", items[0]);
-    };
-    assert!(h.get(ast).methods.is_empty());
-
-    // the `trait` kind word is gone: the spelling hits the ordinary
-    // expected-arm error and the item fences
-    let (doc, diags) = parse("prelude builtin trait Mark { }", Mode::Decl);
-    let ast = doc.ast();
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("`builtin` spells its kind")),
-        "the stray kind word draws the kind error: {diags:?}"
-    );
-    let items = ast.root().items(ast);
-    assert_eq!(items.len(), 1);
-    assert!(matches!(items[0], ItemRef::Error(_)));
 }
 
 const HOST_STRUCT: &str = "\
@@ -344,51 +196,267 @@ fn decl_mode_struct_fields_carry_no_initializers() {
 
 #[test]
 fn the_modifier_chain_carries_the_linkage() {
-    // the node accessors derive OFF the chain: `linkage()`/`ambient()`
-    // answer the spelled crossing row; `vis()` stays the SPELLED view —
-    // the vis LAW (linkage Builtin/Host ⇒ `Vis::Pub`) is the
-    // consumer views' one accessor branch, never a second node shape
+    // the node accessors derive OFF the chain: `linkage()` answers the
+    // spelled crossing row; `vis()` stays the SPELLED view — the vis
+    // LAW (linkage Host ⇒ `Vis::Pub`) is the consumer views' one
+    // accessor branch, never a second node shape
     let (doc, diags) = parse(
-        "prelude builtin class A { }\npub builtin class B { }\nhost struct C { x: i32; }\nclass D { }\npub class E { }\n",
+        "host struct C { x: i32; }\npub struct D { x: i32; }\n",
         Mode::Decl,
     );
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
-    let row = |i: usize| -> (Linkage, bool, Vis) {
-        let h = items[i].any();
-        if let Some(c) = h.downcast::<rut_ast::ClassNode>() {
-            let c = c.get(ast);
-            return (c.linkage(), c.ambient(), c.vis());
-        }
-        if let Some(s) = h.downcast::<rut_ast::StructNode>() {
-            let s = s.get(ast);
-            return (s.linkage(), s.ambient(), s.vis());
-        }
-        panic!("expected a type decl at {i}, got {:?}", items[i]);
+    let row = |i: usize| -> (Linkage, Vis) {
+        let ItemRef::Struct(h) = items[i] else {
+            panic!("expected a struct decl at {i}, got {:?}", items[i]);
+        };
+        let s = h.get(ast);
+        (s.linkage(), s.vis())
     };
     assert_eq!(
         row(0),
-        (Linkage::Builtin { ambient: true }, true, Vis::Self_),
-        "`prelude builtin class`: ambient builtin, spelled vis"
-    );
-    assert_eq!(
-        row(1),
-        (Linkage::Builtin { ambient: false }, false, Vis::Pub),
-        "`pub builtin class`: the import-gated row, spelled pub"
-    );
-    assert_eq!(
-        row(2),
-        (Linkage::Host, false, Vis::Self_),
+        (Linkage::Host, Vis::Self_),
         "`host struct`: the host row, spelled vis"
     );
     assert_eq!(
-        row(3),
-        (Linkage::Plain, false, Vis::Self_),
-        "a plain class: Plain linkage, the module-private default"
+        row(1),
+        (Linkage::Plain, Vis::Pub),
+        "a plain struct: Plain linkage, spelled pub"
     );
-    assert_eq!(row(4), (Linkage::Plain, false, Vis::Pub));
+
+    // a source class has no linkage word — Plain in an implementation
+    // file (a class in a declaration file is the classes-are-source
+    // error below)
+    let (doc, diags) = parse("class E { }\npub class F { }\n", Mode::Impl);
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let items = ast.root().items(ast);
+    let ItemRef::Class(h) = items[1] else {
+        panic!("expected the class, got {:?}", items[1]);
+    };
+    let c = h.get(ast);
+    assert_eq!(c.linkage(), Linkage::Plain);
+    assert_eq!(c.vis(), Vis::Pub);
 }
+
+// ---- the primitive item (ambient by kind) ----
+
+const PRIMITIVES: &str = "\
+primitive str {
+    fn len(self) -> i32;
+    fn from_code(n: u32) -> str;
+    fn join(parts: [str]) -> str;
+}
+
+primitive bytes {
+    fn len(self) -> i32;
+    fn zeroed(n: i32) -> bytes;
+}
+";
+
+#[test]
+fn primitive_parses_as_a_top_level_item() {
+    let (doc, diags) = parse(PRIMITIVES, Mode::Impl);
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let items = ast.root().items(ast);
+    assert_eq!(items.len(), 2);
+    let ItemRef::Primitive(h) = items[0] else {
+        panic!("expected a Primitive item, got {:?}", items[0]);
+    };
+    let d = h.get(ast);
+    assert_eq!(ast.name(d.name.ident), "str");
+    assert_eq!(d.members.len(), 3, "the members ride the members list");
+    assert_eq!(
+        d.span.lo,
+        PRIMITIVES.find("primitive").unwrap() as u32,
+        "the item span starts at the keyword"
+    );
+    assert!(
+        d.span.text(PRIMITIVES).starts_with("primitive str"),
+        "the span covers the spelling: {}",
+        d.span.text(PRIMITIVES)
+    );
+    assert!(
+        d.body_span.text(PRIMITIVES).starts_with('{'),
+        "the body span covers the braces: {}",
+        d.body_span.text(PRIMITIVES)
+    );
+    let ItemRef::Primitive(h2) = items[1] else {
+        panic!("expected a Primitive item, got {:?}", items[1]);
+    };
+    assert_eq!(ast.name(h2.get(ast).name.ident), "bytes");
+    assert_eq!(h2.get(ast).members.len(), 2);
+}
+
+#[test]
+fn a_zero_member_primitive_parses() {
+    // the floats/bools declare no member body
+    let (doc, diags) = parse("primitive f64 { }\n", Mode::Impl);
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let items = ast.root().items(ast);
+    let ItemRef::Primitive(h) = items[0] else {
+        panic!("expected a Primitive item, got {:?}", items[0]);
+    };
+    assert!(h.get(ast).members.is_empty());
+}
+
+#[test]
+fn primitive_takes_no_generics() {
+    let (_, diags) = parse("primitive str<T> { fn len(self) -> i32; }", Mode::Impl);
+    assert!(
+        diags.iter().any(|d| d.msg.contains("no type arguments")),
+        "a primitive takes no type arguments: {diags:?}"
+    );
+}
+
+#[test]
+fn primitive_takes_no_visibility_and_no_modifiers() {
+    // `pub primitive` is the ordinary pub error, not a surface row
+    let (_, diags) = parse("pub primitive str { fn len(self) -> i32; }", Mode::Impl);
+    assert!(
+        diags.iter().any(|d| d
+            .msg
+            .contains("`pub` must precede a declaration, found `primitive`")),
+        "`pub primitive` draws the ordinary pub error: {diags:?}"
+    );
+    // `async primitive` — `async` only combines with `fn`
+    let (_, diags) = parse("async primitive str { fn len(self) -> i32; }", Mode::Impl);
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.msg.contains("expected a declaration, found `async`")),
+        "`async primitive` is no spelling: {diags:?}"
+    );
+}
+
+#[test]
+fn prelude_and_builtin_are_the_ordinary_unknown_declaration_errors() {
+    // the old surface keywords left the grammar: each is an ordinary
+    // identifier at module scope
+    for (src, want) in [
+        (
+            "prelude builtin primitive str { fn len(self) -> i32; }",
+            "expected a declaration, found `prelude`",
+        ),
+        (
+            "prelude builtin class Option<T> { fn some(v: T) -> Self; }",
+            "expected a declaration, found `prelude`",
+        ),
+        (
+            "builtin primitive str { fn len(self) -> i32; }",
+            "expected a declaration, found `builtin`",
+        ),
+        (
+            "pub builtin fn own<T>(x: T) -> T;",
+            "`pub` must precede a declaration, found `builtin`",
+        ),
+    ] {
+        let (_, diags) = parse(src, Mode::Decl);
+        assert!(
+            diags.iter().any(|d| d.msg.contains(want)),
+            "expected `{want}` for `{src}`: {diags:?}"
+        );
+    }
+}
+
+#[test]
+fn prelude_is_contextual() {
+    // `prelude` is a legal identifier in expression position
+    let (_, diags) = parse(
+        "fn f() -> i32 { let prelude = 3; return prelude; }",
+        Mode::Impl,
+    );
+    assert!(
+        diags.is_empty(),
+        "`prelude` must stay a legal identifier: {diags:?}"
+    );
+    // ...and `prelude fn` is NOT a declaration form
+    let (_, diags) = parse("prelude fn f() -> i32 { return 0; }", Mode::Impl);
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.msg.contains("expected a declaration, found `prelude`")),
+        "`prelude` must diagnose at module scope: {diags:?}"
+    );
+}
+
+// ---- the class-is-source law (.d.rut) ----
+
+#[test]
+fn class_in_a_declaration_file_is_the_classes_are_source_error() {
+    let (doc, diags) = parse(
+        "pub class Option<T> {\n    fn some(v: T) -> Self;\n}\n",
+        Mode::Decl,
+    );
+    assert!(
+        diags.iter().any(|d| d.msg.contains("classes are source")),
+        "a class in a .d.rut must be diagnosed: {diags:?}"
+    );
+    // the parse stays in sync: the item still lands as a Class (the
+    // declaration-file surface is the panel's, not a fence's)
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    assert!(
+        items.iter().any(|i| matches!(i, ItemRef::Class(_))),
+        "the class keeps its node: {items:?}"
+    );
+}
+
+// ---- the bodiless fn (Decl + core's Impl intrinsic) ----
+
+#[test]
+fn bodiless_signatures_parse_clean_in_both_modes() {
+    // Decl mode: the fn signature is the legal spelling.
+    let (doc, diags) = parse("pub fn freeze(v: bytes) -> bytes;\n", Mode::Decl);
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let items = ast.root().items(ast);
+    let ItemRef::Fn(fh) = items[0] else {
+        panic!("expected the free fn, got {:?}", items[0]);
+    };
+    let f = fh.get(ast);
+    assert_eq!(ast.name(f.name.ident), "freeze");
+    // the bodiless spelling carries NO body (`Option::None`)
+    assert!(
+        f.body.is_none(),
+        "the Decl-mode signature is bodiless: {:?}",
+        f.body
+    );
+    assert!(f.closed, "the `;` closed the signature");
+
+    // Impl mode: a bodyless `pub fn` is core's compiler-lowered
+    // intrinsic surface (the checker restricts it to `core`).
+    let (doc, diags) = parse("pub fn panic(msg: str) -> nil;\n", Mode::Impl);
+    let ast = doc.ast();
+    assert!(
+        diags.is_empty(),
+        "a core intrinsic signature must parse clean: {diags:?}"
+    );
+    let items = ast.root().items(ast);
+    let ItemRef::Fn(fh) = items[0] else {
+        panic!("expected the free fn, got {:?}", items[0]);
+    };
+    let f = fh.get(ast);
+    assert!(f.body.is_none(), "the intrinsic is bodiless: {:?}", f.body);
+    assert!(f.closed, "the `;` closed the signature");
+}
+
+#[test]
+fn an_implementation_file_still_refuses_a_decl_body() {
+    // a braced body in a declaration file is implementation
+    let (_, diags) = parse("pub fn f() -> i32 { return 0; }", Mode::Decl);
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.msg.contains("implementation in a declaration file")),
+        "a Decl-mode body must be diagnosed: {diags:?}"
+    );
+}
+
+// ---- host syntax, both modes ----
 
 #[test]
 fn host_fn_generics_are_rejected() {
@@ -454,7 +522,9 @@ fn host_async_fn_is_decl_only() {
     // other decl keyword
     let (_, diags) = parse("pub host async fn fetch(u: str) -> bytes;", Mode::Impl);
     assert!(
-        diags.iter().any(|d| d.msg.contains("belong in a `.d.rut`")),
+        diags
+            .iter()
+            .any(|d| d.msg.contains("belongs in a `.d.rut`")),
         "impl mode must reject `host async fn`: {diags:?}"
     );
 }
@@ -470,209 +540,6 @@ fn host_async_fn_terminates_on_malformed() {
         let (_, diags) = parse(src, Mode::Decl);
         let _ = diags.len(); // termination is the contract
     }
-}
-
-#[test]
-fn builtin_impl_spelling_is_dead() {
-    // the one-surface law: every engine-implemented member declares on
-    // its type's OWN body — `builtin impl <prim> { .. }` is no
-    // grammar. The `builtin` frame refuses at the kind word
-    let (_, diags) = parse(
-        "prelude builtin impl i32 {\n\
-         \x20   fn wrapping_add(self, y: i32) -> i32;\n\
-         }",
-        Mode::Decl,
-    );
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("`builtin` spells its kind")),
-        "a `builtin impl` spelling must diagnose: {diags:?}"
-    );
-    // an implementation file refuses the whole surface family first
-    // (the mode gate fires before the kind word)
-    let (_, diags) = parse(
-        "prelude builtin impl i32 { fn abs(self) -> i32; }",
-        Mode::Impl,
-    );
-    assert!(
-        diags.iter().any(|d| d.msg.contains("belong in a `.d.rut`")),
-        "builtin impl in a .rut must be diagnosed: {diags:?}"
-    );
-}
-
-const BUILTIN_PRIMITIVE: &str = "\
-prelude builtin primitive opaque {
-    fn new<T>(v: T) -> Self;
-    fn downcast<T>(o: Self) -> ?T;
-}
-";
-
-#[test]
-fn builtin_primitive_int_parses() {
-    // the numerics re-spell: the integer widths declare their numeric
-    // methods on their OWN primitive bodies — `i32` parses as a plain
-    // ident (primitive names are contextual), bodiless `self`
-    // receivers, tuple returns allowed (`checked_*`)
-    let src = "prelude builtin primitive i32 {\n\
-               \x20   fn wrapping_add(self, y: i32) -> i32;\n\
-               \x20   fn wrapping_shl(self, n: i32) -> i32;\n\
-               \x20   fn checked_add(self, y: i32) -> (i32, bool);\n\
-               }";
-    let (doc, diags) = parse(src, Mode::Decl);
-    let ast = doc.ast();
-    assert!(
-        diags.is_empty(),
-        "builtin primitive i32 must parse cleanly: {diags:?}"
-    );
-    let items = ast.root().items(ast).to_vec();
-    let ItemRef::Primitive(h) = items[0] else {
-        panic!("expected a Primitive item, got {:?}", items[0]);
-    };
-    let d = h.get(ast);
-    assert_eq!(ast.name(d.name.ident), "i32");
-    assert_eq!(d.members.len(), 3);
-    assert!(
-        d.ambient(),
-        "`prelude builtin` is the ambient spelling: {:?}",
-        d.ambient()
-    );
-}
-
-#[test]
-fn builtin_primitive_parses() {
-    // builtin-surface phase 1: the boot primitives' surface statement —
-    // `builtin primitive <name> { .. }`, never a class. BOTH statics on
-    // the erasure primitive live on it.
-    let (doc, diags) = parse(BUILTIN_PRIMITIVE, Mode::Decl);
-    let ast = doc.ast();
-    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
-    let items = ast.root().items(ast);
-    assert_eq!(items.len(), 1);
-    let ItemRef::Primitive(h) = items[0] else {
-        panic!("expected a Primitive item, got {:?}", items[0]);
-    };
-    let d = h.get(ast);
-    assert_eq!(ast.name(d.name.ident), "opaque");
-    assert_eq!(
-        d.members.len(),
-        2,
-        "`new` and `downcast` are both on the primitive"
-    );
-}
-
-#[test]
-fn builtin_primitive_takes_no_generics() {
-    let (_, diags) = parse(
-        "prelude builtin primitive str<T> { fn len(self) -> i32; }",
-        Mode::Decl,
-    );
-    assert!(
-        diags.iter().any(|d| d.msg.contains("no type arguments")),
-        "a primitive takes no type arguments: {diags:?}"
-    );
-}
-
-#[test]
-fn the_two_builtin_spellings_parse_clean() {
-    // TWO strict spellings: `prelude builtin` binds ambient, `pub
-    // builtin` is the import-gated form. Both parse cleanly and both
-    // keep the full builtin grammar (fn / class / impl / primitive).
-    let (doc, diags) = parse("prelude builtin fn own<T>(x: T) -> T;", Mode::Decl);
-    let ast = doc.ast();
-    assert!(
-        diags.is_empty(),
-        "`prelude builtin fn` must parse clean: {diags:?}"
-    );
-    let items = ast.root().items(ast);
-    let ItemRef::Fn(h) = items[0] else {
-        panic!("expected a Fn item, got {:?}", items[0]);
-    };
-    assert!(
-        matches!(h.get(ast).linkage(), Linkage::Builtin { ambient: true }),
-        "`prelude builtin` is the ambient spelling: {:?}",
-        h.get(ast).linkage()
-    );
-
-    let (doc, diags) = parse("pub builtin fn own<T>(x: T) -> T;", Mode::Decl);
-    let ast = doc.ast();
-    assert!(
-        diags.is_empty(),
-        "`pub builtin fn` must parse clean: {diags:?}"
-    );
-    let items = ast.root().items(ast);
-    let ItemRef::Fn(h) = items[0] else {
-        panic!("expected a Fn item, got {:?}", items[0]);
-    };
-    assert!(
-        matches!(h.get(ast).linkage(), Linkage::Builtin { ambient: false }),
-        "`pub builtin` is the import-gated spelling: {:?}",
-        h.get(ast).linkage()
-    );
-
-    // the kind words compose with both spellings (`trait` is no kind
-    // word — it is an ordinary identifier now)
-    for src in [
-        "pub builtin class opaque { fn new<T>(v: T) -> Self; }",
-        "prelude builtin primitive opaque { fn downcast<T>(o: Self) -> ?T; }",
-    ] {
-        let (_, diags) = parse(src, Mode::Decl);
-        assert!(diags.is_empty(), "`{src}` must parse clean: {diags:?}");
-    }
-    // `impl` is no kind word — the spelling diagnoses like a bare one
-    let (_, diags) = parse("pub builtin impl i32 { fn abs(self) -> i32; }", Mode::Decl);
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("`builtin` spells its kind")),
-        "the dead `builtin impl` spelling draws the kind error: {diags:?}"
-    );
-    let (_, diags) = parse("pub builtin trait Mark { }", Mode::Decl);
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("`builtin` spells its kind")),
-        "the stray kind word draws the kind error: {diags:?}"
-    );
-}
-
-#[test]
-fn bare_builtin_is_an_ordinary_item_error() {
-    // the bare keyword's recovery arm is gone: the word hits the
-    // ordinary item error — only `prelude builtin` and `pub builtin`
-    // spell the surface
-    let (_, diags) = parse(
-        "builtin fn assert(cond: bool, msg: str) -> nil;",
-        Mode::Decl,
-    );
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("expected a declaration, found `builtin`")),
-        "bare `builtin` draws the ordinary item error: {diags:?}"
-    );
-}
-
-#[test]
-fn prelude_is_contextual() {
-    // `prelude` is a legal identifier everywhere except directly
-    // before `builtin`
-    let (_, diags) = parse(
-        "fn f() -> i32 { let prelude = 3; return prelude; }",
-        Mode::Impl,
-    );
-    assert!(
-        diags.is_empty(),
-        "`prelude` must stay a legal identifier: {diags:?}"
-    );
-    // ...and `prelude fn` is NOT a declaration form
-    let (_, diags) = parse("prelude fn f() -> i32 { return 0; }", Mode::Impl);
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("expected a declaration, found `prelude`")),
-        "`prelude` must diagnose when not before `builtin`: {diags:?}"
-    );
 }
 
 #[test]
@@ -714,15 +581,12 @@ fn removed_forms_are_rejected() {
 
 #[test]
 fn host_fn_is_decl_only() {
-    // `host`/`builtin` belong to `.d.rut`
+    // `host` belongs to `.d.rut`
     let (_, diags) = parse("host fn string_len(s: str) -> i32;", Mode::Impl);
     assert!(
-        diags.iter().any(|d| d.msg.contains("belong in a `.d.rut`")),
-        "impl mode must reject the surface keyword: {diags:?}"
-    );
-    let (_, diags) = parse("prelude builtin fn own<T>(x: T) -> T;", Mode::Impl);
-    assert!(
-        diags.iter().any(|d| d.msg.contains("belong in a `.d.rut`")),
+        diags
+            .iter()
+            .any(|d| d.msg.contains("belongs in a `.d.rut`")),
         "impl mode must reject the surface keyword: {diags:?}"
     );
 }
@@ -735,23 +599,38 @@ fn host_fn_terminates_on_malformed() {
         "host class {",
         "host struct L {",
         "host struct L { x",
-        "prelude builtin Option<T> {",
-        "prelude builtin fn f(",
-        "prelude builtin trait I {",
-        "builtin fn f(",
-        "builtin class C {",
-        "extern fn f();",
+        "primitive",
+        "primitive str {",
+        "primitive str { fn len(",
     ] {
-        let (_, diags) = parse(src, Mode::Decl);
+        let (_, diags) = parse(src, Mode::Impl);
         let _ = diags.len(); // termination is the contract
     }
 }
 
-/// `std/**/*.d.rut` is surface-conformance: the toolchain's declaration
-/// files parse clean in Decl mode, like the corpus does for examples.
+/// The toolchain's surface files are conformance material: `rut/core`
+/// is ordinary SOURCE (Impl mode; `core.d.rut` is gone), the host
+/// packages' declaration files parse in Decl mode, and the corpus
+/// parses clean like the examples do.
 #[test]
 fn std_surface_parses_clean() {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../rut");
+    // core is a lib whose source tree is the surface — no declaration
+    // file at its root
+    let core_decl = root.join("core/src/core.d.rut");
+    assert!(
+        !core_decl.exists(),
+        "rut/core/src/core.d.rut is gone — core is a source tree"
+    );
+    assert!(
+        root.join("core/src/mod.rut").exists(),
+        "the core source tree landed"
+    );
+    assert!(
+        root.join("core_host/src/core.d.rut").exists(),
+        "core_host's declaration file landed"
+    );
+
     let mut files = Vec::new();
     let mut stack = vec![root];
     while let Some(dir) = stack.pop() {
@@ -786,9 +665,6 @@ fn std_surface_parses_clean() {
             failures.push(format!("{}: first = {}", f.display(), diags[0].msg));
         }
     }
-    assert!(files
-        .iter()
-        .any(|f| f.to_string_lossy().ends_with("core.d.rut")));
     assert!(
         failures.is_empty(),
         "std surface regressions:\n{}",
@@ -838,72 +714,4 @@ pub host fn legacy() -> bool;
     };
     assert_eq!(ast.name(ph.get(ast).name.ident), "net");
     assert_eq!(ph.get(ast).vis(), Vis::Pub);
-}
-
-#[test]
-fn bodiless_signatures_parse_clean_in_decl_files() {
-    // the declaration entry's fn spellings: a free fn signature and a
-    // class's bodiless method signatures are DECLARATIONS (no bodies) —
-    // they parse clean in Decl mode; the same shapes in an
-    // implementation file keep today's diagnostics.
-    let src = "\
-pub class Flow<E> {
-    drive: fn(fn(E) -> bool) -> nil;
-
-    pub fn new(f: fn(fn(E) -> bool) -> nil) -> Self;
-    pub fn map<R>(f: fn(E) -> R) -> Flow<R>;
-}
-
-pub fn freeze(v: Flow<u8>) -> bytes;
-
-pub async fn tick() -> bool;
-
-pub struct Pair {
-    fst: i32;
-    snd: i32;
-}
-";
-    let (doc, diags) = parse(src, Mode::Decl);
-    let ast = doc.ast();
-    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
-    let items = ast.root().items(ast);
-    assert_eq!(items.len(), 4, "{items:?}");
-    // a struct stays fields-only (methods are classes' impl surface)
-    let ItemRef::Struct(sh) = items[3] else {
-        panic!("expected the struct, got {:?}", items[3]);
-    };
-    assert!(sh.get(ast).methods.is_empty());
-    let ItemRef::Class(ch) = items[0] else {
-        panic!("expected the class, got {:?}", items[0]);
-    };
-    assert_eq!(
-        ch.get(ast).methods.len(),
-        2,
-        "the bodiless members ride the class"
-    );
-    let ItemRef::Fn(fh) = items[1] else {
-        panic!("expected the free fn, got {:?}", items[1]);
-    };
-    let f = fh.get(ast);
-    assert_eq!(ast.name(f.name.ident), "freeze");
-    assert_eq!(f.generics.len(), 0);
-    // the bodiless spelling carries NO body (`Option::None`) — the
-    // mode gated it, no machine lowers it
-    assert!(
-        f.body.is_none(),
-        "the Decl-mode signature is bodiless: {:?}",
-        f.body
-    );
-    assert!(f.closed, "the `;` closed the signature");
-
-    // implementation files keep the laws
-    let (_, diags) = parse("pub fn f(x: i32) -> i32;", Mode::Impl);
-    assert!(!diags.is_empty(), "a bodiless fn refuses in .rut");
-    let (_, diags) = parse("class C {\n    pub fn m(self) -> C;\n}", Mode::Impl);
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("methods live in `impl` blocks")),
-        "class members keep the impl-blocks law in .rut: {diags:?}"
-    );
 }
