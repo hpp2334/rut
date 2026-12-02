@@ -1382,7 +1382,7 @@ fn unwrap_box(r: (opaque, str)) -> opaque {
 /// and this member drives `JsonWriter` exactly as a user type would —
 /// the structural-satisfaction direction: json owns the
 /// `JsonSerialize` interface, `Json` is this file's, and `Json`
-/// qualifies by HAVING the member on its own inherent impl (no
+/// qualifies by HAVING the member in its own body (no
 /// registration exists anymore). Byte-identical to the old encoder on
 /// every input the golden tests pin: same member order, same verbatim
 /// number lexemes, same minimal escapes. Two disclosed deltas: (1) the

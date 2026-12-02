@@ -1,6 +1,6 @@
 // flow/src/mod.rut — the push pipeline: `Flow<E>` is a chainable wrapper
 // over THE push contract. Rut's iteration is push-style, one schema: a
-// type is iterable when an inherent impl marks a member `[iterable]`
+// type is iterable when its own body marks a member `[iterable]`
 // and a `for..of` calls that ONE designated member (`emit` answering
 // `false` stops); a Flow is the same drive
 // wrapped in adapters — every stage wraps `drive` in one new closure
@@ -18,7 +18,7 @@
 // groups under identity dirs).
 
 // The entry interface: a source becomes a pipeline. A type satisfies
-// it STRUCTURALLY — by having `into_flow` on its own inherent impl —
+// it STRUCTURALLY — by having `into_flow` in its own body —
 // so `Flow` itself carries the identity member, and the builtin
 // structural targets (which can carry no members) enter through the
 // spelled adapters (`ArrFlow(xs).into_flow()`). Generic
@@ -178,7 +178,7 @@ struct FoldState<A> {
 }
 
 // A Flow IS an iterable — the for..of weave reads the designated
-// member. The marked member on the class's own inherent impl: the
+// member. The marked member on the class's own body: the
 // exact shape the for-of dispatch keys, `pub` so every consumer's
 // loops (and the flow sinks) drive it. The element type E falls out
 // of the marked member's own emit parameter.
@@ -187,11 +187,11 @@ struct FoldState<A> {
 
 // The identity member: a chain re-enters as a source, so generic
 // `X requires IntoFlow<E>` code accepts pipelines unchanged. `Flow`'s
-// own inherent impl carries it — the one registration-free row.
+// own body carries it — the one registration-free row.
 
 // The builtin structural targets carry no members (primitives and
 // composites never satisfy anything), so they enter through the
-// spelled adapters — newtype classes whose inherent impls carry
+// spelled adapters — newtype classes whose bodies carry
 // `into_flow`.
 
 // The fixed array: a fused loop over the shared handle, the emit's
@@ -252,7 +252,7 @@ pub class BytesFlow(bytes) {
 //
 // THE WRAPPER LAW (the structural-interfaces fork): `Vec` is pouch's
 // class, and satisfaction is having the members on the type's own
-// inherent impl — flow cannot grow members on another module's class.
+// body — flow cannot grow members on another module's class.
 // The adapters are the spelled manufacture: `VecFlow(xs).into_flow()`
 // at the entry, `VecFlow<T>::from_flow(pipe)` at the sink (the call
 // site spells it; nothing is auto-inserted).
@@ -302,7 +302,7 @@ pub class VecFlow<T>(Vec<T>) {
 // IntoFlow for mapset is DEFERRED, not skipped silently: nmapset HAS
 // the walk (its `[iterable] iterate` on both classes), but no
 // `into_flow` member — and the wrapper law puts the member on the
-// type's own inherent impl, so flow cannot grow it on another
+// type's own body, so flow cannot grow it on another
 // module's class. Growing it nmapset-side would point nmapset at flow
 // (the `Flow` constructor lives one dep edge up), inverting the
 // direction that today runs flow -> nmapset; until that

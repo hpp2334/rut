@@ -201,7 +201,7 @@ fn transitive_world() -> (Rc<MemIo>, String) {
 }
 
 #[test]
-fn member_completion_lists_impl_methods_and_fields() {
+fn member_completion_lists_body_methods_and_fields() {
     let mut s = S::boot();
     let src = "struct Counter {\nn: i32;\n\nfn bump(self) -> i32 { return self.n; }\nfn reset(self) -> nil { }\n}\nfn use_it(c: Counter) -> i32 {\nreturn c.\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "c.", 1);

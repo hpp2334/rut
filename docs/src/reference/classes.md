@@ -13,7 +13,6 @@ class Rect {
     w: f32;
     h: f32;
 
-
     pub fn new(w: f32, h: f32) -> Self {   // construction VALIDATES — it is
         if (w <= 0 || h <= 0) {            // just a function
             panic("Rect: negative extents");
@@ -27,7 +26,6 @@ class Rect {
 
     pub fn area(self) -> f32 { return self.w * self.h; }
 }
-
 
 entry fn main() {
     let log = Logger("t");
@@ -116,12 +114,10 @@ class Point {
     x: f32;
     y: f32;
 
-
     [constructor] pub fn from_xy(x: f32, y: f32) -> Self {
         return Self { x: x, y: y };
     }
 }
-
 
 entry fn main() {
     let log = Logger("t");

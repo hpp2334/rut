@@ -217,7 +217,7 @@ struct Entry {
 }
 
 // The files array. A bare `Vec<Entry>` never satisfies anything —
-// satisfaction is having the members on the type's OWN inherent impl,
+// satisfaction is having the members on the type's OWN body,
 // and a container carries none — so the array shape rides this LOCAL
 // generic fn: at T = Entry it monomorphizes in THIS unit, and
 // `T::decode(r)` dispatches Entry's own `decode` member recursively.
@@ -241,7 +241,7 @@ fn decode_entry_files<T requires JsonDeserialize>(r: JsonReader) -> (?Vec<T>, ?D
     return (v, nil);
 }
 
-// the entry's decode member — spelled on Entry's OWN inherent impl,
+// the entry's decode member — spelled on Entry's OWN body,
 // which is the whole admission: json's `JsonDeserialize` interface is
 // satisfied STRUCTURALLY, by having the member (its `requires` bounds
 // check the member set at instantiation).
@@ -260,7 +260,7 @@ fn encode_entry_array<T requires JsonSerialize>(kids: Vec<T>, w: JsonWriter) -> 
     w.end_array();
 }
 
-// the entry's encode member — Entry's own inherent impl again (the
+// the entry's encode member — Entry's own body again (the
 // structural twin of `decode` above).
 
 // the document root — only its `files` array matters here
@@ -324,7 +324,7 @@ fn decode_root_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonEr
     return (v, nil);
 }
 
-// the root's decode member — Root's own inherent impl (the structural
+// the root's decode member — Root's own body (the structural
 // admission again: having the member is the interface).
 
 // ------------------------------------------------------- formatting ---

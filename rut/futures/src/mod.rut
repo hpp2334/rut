@@ -115,7 +115,7 @@ pub class Either2<A, B> {
 // First-ready over two futures. The call MINTS the race (nothing
 // runs yet) — `await` (or `launch_future`) drives it; the winner's
 // type is the fn signature's `Either2<T, U>`, computed at the call
-// site, never in an impl-target position.
+// site, never at a member target.
 pub fn select2<T, U>(a: Future<T>, b: Future<U>) -> Future<Either2<T, U>> {
     return opaque::downcast<Future<Either2<T, U>>>(__select2<T, U>(opaque(a), opaque(b)))!;
 }

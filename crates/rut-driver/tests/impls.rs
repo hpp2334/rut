@@ -97,14 +97,13 @@ fn diags_of(src: &str) -> Vec<String> {
 // nearest surviving laws live at the BOUNDARY (the member-set match:
 // `satisfaction_fails_names_the_missing_member` /
 // `signature_differs_at_the_boundary` below and in
-// cross_traits.rs) and in the duplicate-inherent-member check
-// (`duplicate_inherent_member_diagnoses`).
+// cross_traits.rs) and in the duplicate body-member check
+// (`duplicate_body_member_diagnoses`).
 
 #[test]
-fn duplicate_inherent_member_diagnoses() {
-    // two inherent blocks spelling the same member: the second is a
-    // duplicate-method error (the registry's old duplicate-pair law,
-    // restated for the members that replaced it)
+fn duplicate_body_member_diagnoses() {
+    // two members spelling the same name in one body: the second is a
+    // duplicate-method error (the one-body duplicate check)
     let ds = diags_of(
         "struct S { x: i32 ;\n pub fn m(self) -> i32 { return 1; } \n pub fn m(self) -> i32 { return 2; } }\n                           entry fn main() -> i32 { return 0; }\n",
     );
@@ -492,6 +491,24 @@ fn run_main_src(p: rut_core::binary::Program) -> i32 {
 }
 
 // ---- the member-home law's driver pins ------------------------------
+
+#[test]
+fn engine_contract_hints_spell_the_body_form() {
+    let ds =
+        diags_of("fn f(x: Iterable) -> i32 { return 0; }\nentry fn main() -> i32 { return 0; }\n");
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("[iterable]") && d.contains("class T") && !d.contains("impl T")),
+        "the Iterable hint names the body form: {ds:?}"
+    );
+    let ds =
+        diags_of("fn f(x: Disposal) -> i32 { return 0; }\nentry fn main() -> i32 { return 0; }\n");
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("[disposal]") && d.contains("class T") && !d.contains("impl T")),
+        "the Disposal hint names the body form: {ds:?}"
+    );
+}
 
 #[test]
 fn newtype_body_method_runs() {

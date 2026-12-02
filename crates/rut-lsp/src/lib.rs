@@ -444,7 +444,7 @@ impl Lsp {
     /// set is the references scan at the caret: a site joins iff the
     /// one walk answers exactly the target declaration; what the walk
     /// does not own (a module, an interface signature, a contract-named
-    /// impl method, a prelude / dependency declaration) is refused with
+    /// body method, a prelude / dependency declaration) is refused with
     /// a one-line reason. The crate never writes — the host maps the
     /// rows into its `WorkspaceEdit`.
     pub async fn rename(

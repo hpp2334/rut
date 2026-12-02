@@ -1,4 +1,4 @@
-//! Inherent-impl calls and the inline-at-call-site fast paths (free fns and impl methods).
+//! Body-method calls and the inline-at-call-site fast paths (free fns and methods).
 
 use crate::check::TcResult;
 use crate::lir::*;
@@ -199,7 +199,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // inline bounds gate the completed substitution. The callee
         // method's bounds and signature resolve in the TYPE's module
-        // (the placement law puts the impl there — phase 3).
+        // (the member-home law puts it there).
         let saved_mod = self.ctx.cur_mod.clone();
         self.ctx.cur_mod = self.ctx.mod_of(mnode.span(self.ctx.ast)).to_string();
         self.ctx.admit_bounds(&md.bounds, &subst, sp);

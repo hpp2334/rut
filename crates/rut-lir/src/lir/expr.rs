@@ -1748,7 +1748,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     true,
                 )
             }
-            ResolvedHead::Enum(e) => {
+            ResolvedHead::Enum(_) => {
                 // enums declare no generics — the spelled head args are
                 // refused exactly as on the call lane; and an enum is
                 // variants only, so any member spelling is a miss
@@ -1763,7 +1763,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     );
                     return Err(());
                 }
-                let _ = e;
                 self.ctx.err(
                     member.name.span,
                     format!(

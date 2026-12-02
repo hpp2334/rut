@@ -656,7 +656,7 @@ pub(crate) enum MemberTarget<'a> {
     PrimitiveMember(MemberView<'a>),
     /// an enum member
     EnumMember(MemberView<'a>),
-    /// an body method
+    /// a body method
     Method(FnView<'a>),
     /// an interface's declared member
     IfaceMember(MemberView<'a>),

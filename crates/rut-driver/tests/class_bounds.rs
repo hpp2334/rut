@@ -36,7 +36,7 @@ fn diags_of(src: &str) -> Vec<String> {
 
 #[test]
 fn bound_admits_and_rejects_at_the_class_instantiation() {
-    let shape = "interface Hash { fn hash(self) -> u64; }\nstruct Token { v: i32 ;\n pub fn hash(self) -> u64 { return 9; } }\nclass Box<K requires Hash, V> {\n    k: K;\n    v: V;\n\n\n    pub fn new(k: K, v: V) -> Self {\n        return Self { k: k, v: v };\n    }\n    pub fn key(self) -> K { return self.k; }\n    pub fn val(self) -> V { return self.v; }\n}\n";
+    let shape = "interface Hash { fn hash(self) -> u64; }\nstruct Token { v: i32 ;\n pub fn hash(self) -> u64 { return 9; } }\nclass Box<K requires Hash, V> {\n    k: K;\n    v: V;\n\n    pub fn new(k: K, v: V) -> Self {\n        return Self { k: k, v: v };\n    }\n    pub fn key(self) -> K { return self.k; }\n    pub fn val(self) -> V { return self.v; }\n}\n";
     // Token has the member — the instantiation compiles end to end
     let out = compile(&format!(
         "{shape}\
@@ -86,7 +86,7 @@ fn class_bound_expands_through_an_alias() {
     // `type Key = Hash;` — the bound member expands before interface-vs-
     // concrete detection, so the alias-spelled bound
     // admits the member-carrying key and rejects the rest
-    let shape = "interface Hash { fn hash(self) -> u64; }\ntype Key = Hash;\nstruct Token { v: i32 ;\n pub fn hash(self) -> u64 { return 9; } }\nclass Box<K requires Key, V> {\n    k: K;\n    v: V;\n\n\n    pub fn new(k: K, v: V) -> Self {\n        return Self { k: k, v: v };\n    }\n}\n";
+    let shape = "interface Hash { fn hash(self) -> u64; }\ntype Key = Hash;\nstruct Token { v: i32 ;\n pub fn hash(self) -> u64 { return 9; } }\nclass Box<K requires Key, V> {\n    k: K;\n    v: V;\n\n    pub fn new(k: K, v: V) -> Self {\n        return Self { k: k, v: v };\n    }\n}\n";
     let out = compile(&format!(
         "{shape}\
          entry fn main() -> i32 {{\n\
@@ -116,7 +116,7 @@ fn class_bound_expands_through_an_alias() {
 #[test]
 fn class_union_bound_admits_each_member() {
     // a union bound spans members — either instantiates, the rest don't
-    let shape = "interface Hash { fn hash(self) -> u64; }\nstruct Token { v: i32 ;\n pub fn hash(self) -> u64 { return 9; } }\nclass Box<K requires i32 | Token, V> {\n    k: K;\n    v: V;\n\n\n    pub fn new(k: K, v: V) -> Self {\n        return Self { k: k, v: v };\n    }\n}\n";
+    let shape = "interface Hash { fn hash(self) -> u64; }\nstruct Token { v: i32 ;\n pub fn hash(self) -> u64 { return 9; } }\nclass Box<K requires i32 | Token, V> {\n    k: K;\n    v: V;\n\n    pub fn new(k: K, v: V) -> Self {\n        return Self { k: k, v: v };\n    }\n}\n";
     let out = compile(&format!(
         "{shape}\
          entry fn main() -> i32 {{\n\

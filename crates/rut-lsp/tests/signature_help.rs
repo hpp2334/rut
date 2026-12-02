@@ -185,7 +185,7 @@ fn own_surface_method_means_no_help() {
     // sweep: the interface's own signature renders (`k: i32`), never
     // the same-named impl fn's (`q: f64` would leak the impl)
     let mut s = S::boot();
-    let src = "struct P {\n    x: i32;\n\n\n    pub fn m(self, q: f64) -> i32 { return 0; }\n}\ninterface Draw {\n    fn m(self, k: i32) -> i32;\n}\nfn go(d: Draw) -> i32 {\n    return d.m(1);\n}\n";
+    let src = "struct P {\n    x: i32;\n\n    pub fn m(self, q: f64) -> i32 { return 0; }\n}\ninterface Draw {\n    fn m(self, k: i32) -> i32;\n}\nfn go(d: Draw) -> i32 {\n    return d.m(1);\n}\n";
     let (lbl, slot, pieces) = slot_of(&s.sig_in("file:///t/main.rut", src, "d.m(1)", 1, 5));
     assert_eq!(lbl, "fn m(self, k: i32) -> i32");
     assert_eq!(slot, Some(0), "the interface's own k slot");

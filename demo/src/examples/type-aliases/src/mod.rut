@@ -14,7 +14,7 @@ type Meters = i64;
 type Km = Meters;
 
 // the bound the generic fns name — an interface: a type satisfies it
-// by HAVING the member on its own inherent impl
+// by HAVING the member in its own body
 interface Labeled {
     fn label(self) -> str;
 }

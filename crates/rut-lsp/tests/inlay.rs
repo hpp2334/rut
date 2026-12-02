@@ -254,7 +254,7 @@ fn await_unwraps_a_future_method_ret() {
     // answers `Future<bytes>`, the await unwraps to `bytes` (one
     // source: the hint's label is the hover's binding line)
     let mut s = S::boot();
-    let src = "class Client {\nn: i32;\n\npub fn send(self) -> Future<Response> { return nil; }\n}\n               class Response {\nn: i32;\n\n\npub fn body(self) -> Future<bytes> { return nil; }\n}\n               async fn work(r: Client) -> bytes {\n    const resp: Response = await r.send();\n    const b = await resp.body();\n    return b;\n}\n";
+    let src = "class Client {\nn: i32;\n\npub fn send(self) -> Future<Response> { return nil; }\n}\n               class Response {\nn: i32;\n\npub fn body(self) -> Future<bytes> { return nil; }\n}\n               async fn work(r: Client) -> bytes {\n    const resp: Response = await r.send();\n    const b = await resp.body();\n    return b;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert_eq!(labels(&hs), [": bytes"], "{hs:?}");
@@ -552,13 +552,13 @@ fn the_doc_own_callee_wins_over_a_same_named_foreign_fn() {
 }
 
 #[test]
-fn own_surface_method_beats_a_same_named_impl_fn() {
+fn own_surface_method_beats_a_same_named_body_method() {
     // a member declared in the type's own body (the interface's
-    // declared signature) prices the call — FINAL over the impl
+    // declared signature) prices the call — FINAL over the member
     // sweep: the interface's own param name answers (`k:`), never
-    // the same-named impl fn's (`q:`)
+    // the same-named body method's (`q:`)
     let mut s = S::boot();
-    let src = "struct P {\n    x: i32;\n\n\n    pub fn m(self, q: i32) -> i32 { return q; }\n}\ninterface Draw {\n    fn m(self, k: i32) -> i32;\n}\nfn go(d: Draw) -> i32 {\n    return d.m(1);\n}\n";
+    let src = "struct P {\n    x: i32;\n\n    pub fn m(self, q: i32) -> i32 { return q; }\n}\ninterface Draw {\n    fn m(self, k: i32) -> i32;\n}\nfn go(d: Draw) -> i32 {\n    return d.m(1);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), ["k:"], "{hs:?}");
 }

@@ -139,7 +139,7 @@ fn gen_doc(rows: i32, vals_n: i32, alpha: Vec<str>) -> str {
 //
 // The user story the impl matrix must demo (survey §2.6): the types are
 // THIS module's, the interfaces are json's — satisfaction is
-// structural (the members live on this module's inherent impls). The
+// structural (the members live in this module's type bodies). The
 // doc's fixed shape:
 //   {"id":I,"name":"mm-AB","active":B,"score":IIII.FFFF,
 //    "vals":[v0..v5],"tags":["ab","cd","ef"],"note":null,

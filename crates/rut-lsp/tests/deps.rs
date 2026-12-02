@@ -511,10 +511,10 @@ fn the_ambiguity_hint_names_the_trees_true_child_file() {
 }
 
 #[test]
-fn dep_impl_methods_ride_the_dep_index() {
-    // THE member law: a dep source's inherent impl methods ride the
-    // dep index, so a consumer's `log.info(…)` click resolves through
-    // the impl fallback to the dep index's fn — the ink shape that
+fn dep_body_methods_ride_the_dep_index() {
+    // THE member law: a dep source's body methods ride the dep index,
+    // so a consumer's `log.info(…)` click resolves through the member
+    // fallback to the dep index's fn — the ink shape that
     // stranded every scaffold's method jump
     let mut s = S::boot();
     const INK: &str = concat!(

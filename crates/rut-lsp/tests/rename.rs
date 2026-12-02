@@ -234,7 +234,7 @@ fn an_enum_member_rename_edits_decl_path_and_pattern() {
 }
 
 #[test]
-fn an_impl_method_rename_edits_decl_and_call_sites() {
+fn a_body_method_rename_edits_decl_and_call_sites() {
     let mut s = S::boot();
     let src = "class Circle {\n    r: f64;\n\n    fn area(self) -> f64 { return 3.14; }\n}\nfn go(c: Circle) -> f64 {\n    return c.area();\n}\n";
     let uri = "file:///t/main.rut";

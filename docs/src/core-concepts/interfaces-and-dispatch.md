@@ -55,10 +55,8 @@ class Point {
     x: f64;
     y: f64;
 
-
     pub fn area(self) -> f64 { return self.x * self.y; }
 }
-
 
 entry fn main() {
     let log = Logger("areas");
@@ -103,26 +101,20 @@ pub interface Area {
 class Circle {
     r: f64;
 
-
     pub fn area(self) -> f64 { return 3.14159265358979 * self.r * self.r; }
 }
 
 class UnitSquare {
     side: f64;
 
-
     pub fn area(self) -> f64 { return self.side * self.side; }
 }
-
-
 
 class Canvas {
     log: Logger;
 
-
     pub fn render(self, a: f64) { self.log.info(f"blitted a shape of area {a}"); }
 }
-
 
 fn blit(g: Canvas, s: Area) { g.render(s.area()); }   // a parameter over any Area
 
@@ -225,14 +217,12 @@ use ink::{ Logger };
 class CountUp {
     n: i32;
 
-
     [iterable] pub fn iterate(self, emit: fn(i32) -> bool) {
         for (let i = 1; i <= self.n; i += 1) {
             if (!emit(i)) { return; }
         }
     }
 }
-
 
 entry fn main() {
     let log = Logger("iter");

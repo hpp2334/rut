@@ -34,7 +34,7 @@
 //   wrong kind, a key outside an object, or a dangling key answers
 //   `EncodeErrorKind::Misuse`.
 // - `encode` reports through the sink, not through a return: the
-//   member is `fn encode(self, w: JsonWriter) -> nil`; an impl that
+//   member is `fn encode(self, w: JsonWriter) -> nil`; a member that
 //   must fail calls `w.fail(kind)`. `decode` still returns its pair —
 //   the value channel needs it.
 //
@@ -45,8 +45,8 @@
 // THE DEPENDENCY DIRECTION (the serde model): json owns the interfaces;
 // ALL container wrappers live in json (the wrapper families at the
 // foot of this file, over the pouch/nmapset deps); user types satisfy
-// the interfaces STRUCTURALLY — by spelling the members on their own
-// inherent impls. No runtime reflection, no registration, no
+// the interfaces STRUCTURALLY — by spelling the members in their own
+// bodies. No runtime reflection, no registration, no
 // containers -> json.
 //
 // THE WRAPPER LAW: primitives and bare containers never satisfy
@@ -2096,7 +2096,7 @@ fn utf8_err(byte: u32, at: i32) -> ?DecodeJsonError {
 //
 // THE WRAPPER LAW (the structural-interfaces fork): `Vec` is pouch's
 // class, and satisfaction is having the members on the type's own
-// inherent impl — json cannot grow members on another module's class,
+// body — json cannot grow members on another module's class,
 // and a bare container never derives. The wrapper is the spelled
 // manufacture: `encode_json(JsonVec(rows))` at the entry,
 // `decode_json<JsonVec<DocRow>>(doc)` at the sink, `to_vec()` unwraps.

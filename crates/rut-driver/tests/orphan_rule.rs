@@ -31,7 +31,7 @@ const IFACE: &str = "pub interface Mark { fn mark(self) -> i32; }\n";
 /// manufacture (a newtype over the generic, minted where the generic is
 /// local — a consumer wrapping a USED generic instantiation is the one
 /// shape the fork does not spell).
-const BOX: &str = "pub class Box<T> {\n    v: T;\n\n\n    pub fn new(v: T) -> Self {\n        return Self { v: v };\n    }\n    pub fn get(self) -> T { return self.v; }\n}\npub class IntBox(Box<i32>) {\n    pub fn new(v: i32) -> Self { return IntBox(Box<i32>::new(v)); }\n    pub fn get(self) -> i32 { return self.inner.get(); }\n}\n";
+const BOX: &str = "pub class Box<T> {\n    v: T;\n\n    pub fn new(v: T) -> Self {\n        return Self { v: v };\n    }\n    pub fn get(self) -> T { return self.v; }\n}\npub class IntBox(Box<i32>) {\n    pub fn new(v: i32) -> Self { return IntBox(Box<i32>::new(v)); }\n    pub fn get(self) -> i32 { return self.inner.get(); }\n}\n";
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -208,7 +208,7 @@ fn consumer_proves_jsonserialize_on_its_own_type() {
         .pkg(
             rut_driver::Pkg::builder(
                 "main",
-                "use json::{ encode_json, JsonSerialize, JsonWriter };\n\nclass Todo { name: str; n: i64; \n\n    pub fn encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.key(\"n\");\n        w.number(f\"{self.n}\");\n        w.end_object();\n    }\n}\n\n\nentry fn main() -> ?str {\n    let (doc, e) = encode_json(Todo { name: \"a\", n: 1 });\n    if (e != nil) { return nil; }\n    return doc;\n}\n",
+                "use json::{ encode_json, JsonSerialize, JsonWriter };\n\nclass Todo { name: str; n: i64; \n\n    pub fn encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.key(\"n\");\n        w.number(f\"{self.n}\");\n        w.end_object();\n    }\n}\n\nentry fn main() -> ?str {\n    let (doc, e) = encode_json(Todo { name: \"a\", n: 1 });\n    if (e != nil) { return nil; }\n    return doc;\n}\n",
                 Mode::Impl,
             )
             // the root declares the tree pkgs it names (the

@@ -17,7 +17,7 @@ use core::{ panic };
 
 // ---- the store's eyes: the handles' CAPABILITY INTERFACES + the
 // shared members they observe. Satisfaction is STRUCTURAL — the
-// handles carry the members on their own inherent impls (pub: the
+// handles carry the members in their own bodies (pub: the
 // ctx bodies are owner-anchored mirrors over the consumer's shapes,
 // and they bind `atom_id`/`materialize` through the bound's
 // descriptor). A verb admits a handle because the handle HAS the

@@ -29,7 +29,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             FnKey::Method { data, .. } => {
-                // methods live in the type's file (the placement law),
+                // methods live in the type's file (the member-home law),
                 // so the type decl's module is the body's
                 let dn = ctx
                     .datas

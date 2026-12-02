@@ -28,7 +28,7 @@ pub(crate) struct FileScope<'a> {
     pub types: Vec<TyView<'a>>,
     /// the module consts, walk order
     pub consts: Vec<ConstView<'a>>,
-    /// the fns — free fns and impl methods alike, walk order
+    /// the fns — free fns and body methods alike, walk order
     pub fns: Vec<FnView<'a>>,
 }
 
@@ -547,7 +547,7 @@ fn ambient_layers<'a>(w: &'a World, file: FileId, name: &str, out: &mut FileScop
             }
         }
         for fv in f.fns() {
-            // impl methods are type-scoped, never file scope (the
+            // body methods are type-scoped, never file scope (the
             // one-name law) — the ambient fn lane answers free fns
             if fv.name() == name && fv.owner().is_none() && fv.ambient() {
                 fns.push((f, fv));
@@ -718,7 +718,7 @@ pub(crate) fn qualified_scope<'a>(
         cur = declaring_file(w, pkg, file, cur, tail);
     }
     let mut scope = decl_rows_visible(w.file(cur), tail, |_| true);
-    // the leaf's fns are the module's own FREE fns — impl methods
+    // the leaf's fns are the module's own FREE fns — body methods
     // are type-scoped, never module rows (`fn_in`'s shape)
     scope.fns.retain(|f| f.owner().is_none());
     // the leaves tier-gate by visibility (the compiler's leaf
@@ -947,7 +947,7 @@ pub(crate) fn own_scope_of<'a>(f: &'a File, name: &str) -> FileScope<'a> {
 
 /// one file's OWN module-scope binders of `name` — every one, the
 /// one-name registry's kinds: each type decl, each module const, each
-/// FREE fn (impl methods are type-scoped and never meet the law), each
+/// FREE fn (body methods are type-scoped and never meet the law), each
 /// `mod` edge
 fn own_binders<'a>(f: &'a File, name: &str) -> OwnBinders<'a> {
     OwnBinders {
@@ -967,7 +967,7 @@ fn own_binders<'a>(f: &'a File, name: &str) -> OwnBinders<'a> {
 }
 
 /// one file's DECLARATION rows of `name` — its own type / module const
-/// / FREE fn (impl methods are type-scoped, never module rows), each
+/// / FREE fn (body methods are type-scoped, never module rows), each
 /// passing `gate`: the leaf shape the compiler's use binding and its
 /// qualified leaf both read (`fn_in`/`const_in`/the data tables of the
 /// TARGET module)
@@ -996,7 +996,7 @@ fn decl_rows_visible<'a>(f: &'a File, name: &str, gate: impl Fn(Vis) -> bool) ->
 struct NameBindings<'a> {
     /// the doc's own module-scope decls of the name — the one-name
     /// registry's kinds (a type, a module const, a free fn, a `mod`
-    /// edge; impl methods are type-scoped and never meet the law)
+    /// edge; body methods are type-scoped and never meet the law)
     own: OwnBinders<'a>,
     /// the explicit use leaves naming it, source order
     leaves: Vec<UseView<'a>>,

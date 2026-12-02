@@ -107,7 +107,7 @@ fn method_call_jumps_to_the_method_name() {
     let src = "class Circle {\n    r: f64;\n\n    fn area(self) -> f64 { return 3.14; }\n}\nfn go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.area();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "c.area", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_target(src, &hits[0], "area(self)", 1, 4, "the impl fn name");
+    assert_target(src, &hits[0], "area(self)", 1, 4, "the method name");
 }
 
 #[test]
@@ -129,14 +129,14 @@ fn a_body_method_resolves_through_the_type_parent() {
 }
 
 #[test]
-fn a_member_value_jumps_to_the_impl_fn_name() {
+fn a_member_value_jumps_to_the_method_name() {
     // `Bar::g` in a VALUE position (no call parens) is the member's
     // function value — definition still lands on the declaring member
     let mut s = S::boot();
     let src = "class Bar {\n    n: i32;\n\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go() -> nil {\n    let y = Bar::g;\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "Bar::g;", 1, 5);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_target(src, &hits[0], "g(self, x", 1, 1, "the impl fn name");
+    assert_target(src, &hits[0], "g(self, x", 1, 1, "the method name");
 }
 
 #[test]

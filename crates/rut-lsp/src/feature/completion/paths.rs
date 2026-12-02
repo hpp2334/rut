@@ -67,8 +67,8 @@ pub(super) fn type_tier_completions(w: &World, file: FileId) -> Vec<CompletionOu
 /// lists whose head is a type, reusing the index lookup hover's member
 /// lane keys on (`type_decl` — the file scope's first type): an enum
 /// head offers its members, any
-/// other type head its statics and associated fns (the inherent
-/// `impl T { fn .. }` rows — the owner string IS the type's name). An
+/// other type head its statics and associated fns (the body rows —
+/// the owner string IS the type's name). An
 /// interface head offers nothing: its signatures ride receivers,
 /// never `::`. The member-vis gate rides the site context `doc` (the
 /// same dial the receiver tier applies — enum variants exempt, class

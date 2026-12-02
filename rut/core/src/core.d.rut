@@ -354,7 +354,7 @@ prelude builtin primitive u64 {
 // every async producer answers: an `async fn` call, an `async { }`
 // block, `sleep`, `select2`, `completer` — all `Future<..>`, so
 // `await`/`select2`/`launch_future` never ask "which kind". CLOSED:
-// no constructor, no impl lane, no user-callable members — a user
+// no constructor, no member lane, no user-callable members — a user
 // type cannot BE a Future (the walls are the point: structural
 // satisfaction cannot see engine identity, so nominal closure is the
 // only spelling of "engine-minted only"). The hidden frame is

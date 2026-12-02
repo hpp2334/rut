@@ -88,13 +88,13 @@ pub struct DataDecl {
     /// (name, ty, initializer, member vis — None = the module-private
     /// default; checked when modules load, M2) in decl order
     pub fields: Vec<FieldRow>,
-    /// inherent methods (name → MethodDecl node)
+    /// body methods (name → MethodDecl node)
     pub methods: Vec<(IdentId, Handle<MethodDeclNode>)>,
     pub generics: Vec<IdentId>,
-    /// The class's admission bounds
-    /// (`class HashMap<K requires i8 | … | bytes, V>`, the nmapset key
-    /// union); checked at every
-    /// `mk_data_inst`. Empty for structs and for classes without bounds.
+    /// The type head's admission bounds
+    /// (`class HashMap<K requires i8 | … | bytes, V>` /
+    /// `struct Box<K requires Hash>`, the nmapset key union); checked
+    /// at every `mk_data_inst`. Empty without bounds.
     pub requires: Vec<(IdentId, TyRef)>,
     /// the positional one-field decl (`class JsonI64(i64);`): the flag
     /// that arms the call construction `JsonI64(64)` — the spelled

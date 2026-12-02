@@ -1,6 +1,6 @@
 //! Collection: pass 1 declares types (enums, structs,
-//! classes, ifaces), pass 2 impls/fns/consts. Record payloads are slot arrays
-//!; impl methods enter the instantiation queue eagerly.
+//! classes, ifaces), pass 2 members/fns/consts. Record payloads are slot
+//! arrays; body methods enter the instantiation queue eagerly.
 
 use super::*;
 use rut_core::binary::IfaceDesc;
@@ -627,7 +627,7 @@ impl<'a> Ctx<'a> {
             let mut ptys = Vec::new();
             for (i, p) in md.params.iter().enumerate() {
                 match *p {
-                    ParamRef::SelfParam(_) if i == 0 => {} // receiver — resolved at the impl
+                    ParamRef::SelfParam(_) if i == 0 => {} // receiver — resolved at the member
                     ParamRef::SelfParam(_) => {
                         self.err(p.span(self.ast), "`self` must be the first parameter");
                     }

@@ -23,10 +23,9 @@
 
 // ---------------------------------------------------------------- audit --
 
-// The module-owned record every stat lands in. FIELDS ONLY —
-// the counters live in the inherent impl block below. The launcher takes
-// `?AuditLog`, so the embedder holds one cell and reads the whole run's
-// story out of it afterwards.
+// The module-owned record every stat lands in. The counters live in
+// its own body below. The launcher takes `?AuditLog`, so the embedder
+// holds one cell and reads the whole run's story out of it afterwards.
 
 struct AuditLog {
     launches: u32; // futures this log saw started
