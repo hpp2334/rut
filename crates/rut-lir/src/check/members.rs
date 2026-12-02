@@ -106,7 +106,7 @@ impl<'a> Ctx<'a> {
         let disposal = sym::DISPOSAL_MARKER;
         let iterable = sym::ITERABLE_MARKER;
         let constructor = sym::CONSTRUCTOR_MARKER;
-        for (n, mnode) in mths {
+        for (i, (n, mnode)) in mths.iter().enumerate() {
             let md = mnode.get(self.ast);
             let Some(word) = md.marker() else { continue };
             if word != disposal && word != iterable && word != constructor {
@@ -128,8 +128,10 @@ impl<'a> Ctx<'a> {
                     ),
                 );
             }
-            // at most one per surface per type
-            let already = d.methods.iter().any(|(pn, mh)| {
+            // at most one per surface per type — only an EARLIER member
+            // makes this one a duplicate (the later member is the one
+            // the diagnostic names)
+            let already = mths[..i].iter().any(|(pn, mh)| {
                 let other = mh.get(self.ast);
                 *pn != *n && other.marker() == Some(word)
             });
@@ -137,7 +139,7 @@ impl<'a> Ctx<'a> {
                 if word == constructor {
                     // the duplicate names BOTH member spellings — the
                     // call form `Type(..)` has to pick one
-                    let other = d.methods.iter().find(|(pn, mh)| {
+                    let other = mths[..i].iter().find(|(pn, mh)| {
                         let o = mh.get(self.ast);
                         *pn != *n && o.marker() == Some(word)
                     });

@@ -291,7 +291,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// cell handles) is BOXED: `Op::Box` carries the concrete type, so the
     /// slot always holds a cell handle — every ref op on the slot is safe
     /// and the vtable dispatch reads the cell's own type. The mirror is
-    /// the prim-target impl method's prologue unbox (the slot ABI). A
+    /// the prim-target body method's prologue unbox (the slot ABI). A
     /// no-op for slot-typed and ref-typed values.
     pub(crate) fn widen_to_slot(&mut self, _t: TypeId, to: TypeId, _sp_lo: u32) {
         // The slot always holds a cell handle: only ref-repr values

@@ -72,7 +72,11 @@ fn item_names(ast: &crate::Ast, item: ItemRef, out: &mut Vec<(Span, IdentId)>) {
         }
         ItemRef::Struct(h) => {
             decl!(crate::StructNode, h);
-            member_names(ast, &h.get(ast).fields, &h.get(ast).methods, out);
+            let d = h.get(ast);
+            for (_, b) in &d.requires {
+                ty_names(ast, *b, out);
+            }
+            member_names(ast, &d.fields, &d.methods, out);
         }
         ItemRef::Class(h) => {
             decl!(crate::ClassNode, h);

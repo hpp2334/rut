@@ -85,7 +85,7 @@ return c.area();
 fn interface_member_resolves_through_the_interface() {
     // an interface-typed receiver sees exactly the interface's declared
     // signatures — satisfaction is structural (a type qualifies by
-    // having the members), so no impl lookup rides this path
+    // having the members), so no member-sweep lookup rides this path
     let mut s = S::boot();
     let src = "interface Drawable {\nfn draw(self) -> nil;\n}\nclass Circle {\nr: f64;\n\n\npub fn draw(self) -> nil { }\n}\nfn render(d: Drawable) -> nil {\nd.draw();\n}\n";
     // the call `d.draw()` — param-typed receiver, resolved through the
@@ -96,7 +96,7 @@ fn interface_member_resolves_through_the_interface() {
 }
 
 #[test]
-fn impl_member_hover_shows_the_modifier_prefix_verbatim() {
+fn body_method_hover_shows_the_modifier_prefix_verbatim() {
     // the decl span starts at the member's FIRST token, so the verbatim
     // signature IS the whole prefix — `[marker]`, `pub`, `async` ride
     // the slice
@@ -110,13 +110,13 @@ fn impl_member_hover_shows_the_modifier_prefix_verbatim() {
 }
 
 #[test]
-fn satisfied_member_resolves_to_the_inherent_impl() {
-    // the satisfaction shape: an interface + the inherent impl that
+fn satisfied_member_resolves_to_the_type_body() {
+    // the satisfaction shape: an interface + the type body that
     // carries the members — a CONCRETE receiver resolves to the
-    // inherent impl fn, never to the interface's signature
+    // body method, never to the interface's signature
     let mut s = S::boot();
     let src = "interface Get {\nfn get(self) -> i32;\n}\nclass A {\nx: i32;\n\n\npub fn get(self) -> i32 { return self.x; }\n}\nfn go(a: A) -> i32 {\nreturn a.get();\n}\n";
-    // the call `a.get()` — resolved through the impl
+    // the call `a.get()` — resolved through the body method
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "a.get", 1, 2));
     assert!(md.contains("fn get(self) -> i32"), "{md}");
     assert!(md.contains("in `A`"), "{md}");
@@ -247,7 +247,7 @@ fn the_newtype_head_renders_without_the_terminator() {
 #[test]
 fn ambiguity_lists_the_file_scope_own_ambiguity() {
     // the candidates path survives scoped: the file scope bound the
-    // name to TWO of its own fns — a free fn and an impl method
+    // name to TWO of its own fns — a free fn and a body method
     // (methods are type-scoped, the one-name law never meets them) —
     // and the honest answer lists both, never a silent pick. The
     // world's other same-named decls do NOT join the list: a sibling
@@ -389,9 +389,9 @@ fn miss_is_none() {
 }
 
 #[test]
-fn inherent_impl_block_method_hover() {
-    // methods live in `impl` blocks — the call resolves through the
-    // block's target type (the owner string IS the type's name)
+fn body_method_hover() {
+    // methods live in the type body — the call resolves through the
+    // parent type decl (the owner string IS the type's name)
     let mut s = S::boot();
     let src = "struct Counter {\nn: i32;\n\n\n// add one\nfn bump(self) -> i32 { self.n += 1; return self.n; }\n}\nfn use_it(c: Counter) -> i32 {\nreturn c.bump();\n}\n";
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "c.bump", 1, 2));
@@ -636,7 +636,7 @@ fn a_generic_member_value_is_a_miss() {
 
 #[test]
 fn a_member_values_self_params_bind_to_the_owner() {
-    // an impl member's `Self` names its owner — the compiler resolves
+    // an body member's `Self` names its owner — the compiler resolves
     // it, so the inferred fn value must render the owner, never the
     // residual word (nested under `?` / `[]` too)
     let mut s = S::boot();
@@ -949,7 +949,7 @@ return 0.0;
 
 #[test]
 fn self_receiver_field_read_infers() {
-    // `self.r` inside an inherent impl — the receiver chain rides the
+    // `self.r` inside a type body — the receiver chain rides the
     // enclosing type
     let mut s = S::boot();
     let src = "class Circle {\nr: f64;\n\n\nfn grown(self, k: f64) -> Circle { return self; }\nfn twice(self) -> f64 {\nlet rr = self.r;\nreturn rr;\n}\n}\n";
@@ -1194,7 +1194,7 @@ both_uri_shapes! {
 #[test]
 fn member_hover_gates_the_foreign_privates() {
     // the member-vis law on hover: a foreign class's private field is
-    // a MISS (the compile refuses it — Act 1), the pub impl method
+    // a MISS (the compile refuses it — Act 1), the pub body method
     // still renders, and the doc's own private field still hovers
     let mut s = S::boot();
     s.index_mod_at(
@@ -2358,7 +2358,7 @@ both_uri_shapes! {
 #[test]
 fn a_class_callee_hover_shows_the_class_block_and_the_constructor_section() {
     // hover on a class callee — `Logger("hello")` — shows the class
-    // block (primary) AND the designated ctor's verbatim impl slice
+    // block (primary) AND the designated ctor's verbatim body slice
     // appended (it carries `[constructor] pub fn new(..) -> Self`
     // whole)
     let mut s = S::boot();
@@ -2368,7 +2368,7 @@ fn a_class_callee_hover_shows_the_class_block_and_the_constructor_section() {
     assert!(md.contains("constructor:"), "the ctor section appends: {md}");
     assert!(
         md.contains("[constructor] pub fn new(msg: str) -> Self"),
-        "the ctor's verbatim impl slice: {md}"
+        "the ctor's verbatim body slice: {md}"
     );
 }
 }
@@ -2453,9 +2453,9 @@ fn a_type_position_and_the_decl_site_carry_no_ctor_section() {
 
 both_uri_shapes! {
 #[test]
-fn a_member_call_tail_hovers_the_impl_fn_unchanged() {
+fn a_member_call_tail_hovers_the_method_unchanged() {
     // `Logger::new(..)`'s tail resolves through the member law → the
-    // impl fn's verbatim render — no ctor section appends there
+    // method's verbatim render — no ctor section appends there
     let mut s = S::boot();
     let src = "class Logger {\n    msg: str;\n\n\n    [constructor] pub fn new(msg: str) -> Self { return Self { msg: msg }; }\n}\nentry fn main() -> nil {\n    let l = Logger::new(\"hi\");\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "Logger::new", 1, 10));
@@ -2481,28 +2481,6 @@ fn the_self_lanes_carry_no_ctor_section() {
     let md = markdown(s.hover_in("file:///t/main.rut", src, ") -> Self {", 1, 5));
     assert!(md.contains("class Logger {"), "{md}");
     assert!(!md.contains("constructor:"), "the SelfTy lane appends nothing: {md}");
-}
-}
-
-both_uri_shapes! {
-#[test]
-fn a_cross_module_ctor_impl_is_no_ctor_of_the_class() {
-    // the compiler REFUSES an inherent impl outside the class's own
-    // module ("an inherent impl for `Logger` must live in `Logger`'s
-    // module") — a cross-module `[constructor]` impl is NOT a ctor of
-    // that class: hover shows the class block with NO ctor section
-    // (never-wrong; the diagnostics panel owns the refusal)
-    let mut s = S::boot();
-    s.index_file(
-        "file:///ws/lib/log.rut",
-        "impl Logger {\n    // the maker\n    [constructor] pub fn new(msg: str) -> Self { return Self { msg: msg }; }\n}\n",
-    );
-    let src = "class Logger {\n    msg: str;\n}\nentry fn main() -> nil {\n    let l = Logger(\"hello\");\n}\n";
-    let md = markdown(s.hover_in("file:///t/main.rut", src, "= Logger(", 1, 2));
-    assert!(md.contains("class Logger {"), "{md}");
-    assert!(!md.contains("constructor:"), "a foreign impl is no ctor: {md}");
-    assert!(!md.contains("log.rut"), "no foreign provenance: {md}");
-    assert!(!md.contains("the maker"), "{md}");
 }
 }
 

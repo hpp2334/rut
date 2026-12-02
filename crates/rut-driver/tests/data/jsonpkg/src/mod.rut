@@ -9,33 +9,35 @@
 // The exactly-one-nil invariant pins its own entries: `pair_*` answer
 // `OK` / `ERR` / `BOTH` / `NEITHER` — the disjunction read off the wire.
 
-use json::{encode_json, decode_json, decode_json_bytes};
-use json::{DecodeErrorKind, DecodeJsonError};
-use json::{EncodeErrorKind, EncodeJsonError};
-use json::{JsonReader, JsonWriter};
-use json::{JsonI64, JsonF64, JsonBool, JsonStr, JsonU64, JsonArr, SOpt};
-use json::{JMapStr, JMapI64, JMapBool, JMapU64, JMapBytes};
+use json::{ encode_json, decode_json, decode_json_bytes };
+use json::{ DecodeErrorKind, DecodeJsonError };
+use json::{ EncodeErrorKind, EncodeJsonError };
+use json::{ JsonReader, JsonWriter };
+use json::{ JsonI64, JsonF64, JsonBool, JsonStr, JsonU64, JsonArr, SOpt };
+use json::{ JMapStr, JMapI64, JMapBool, JMapU64, JMapBytes };
 
 // equality chains — the enum name spells the member; the exhaustive
 // `when` covers every member of the used module's enum
 fn dk_name(k: DecodeErrorKind) -> str {
-    return when (k) {
-        DecodeErrorKind::Unexpected -> "Unexpected",
-        DecodeErrorKind::Truncated -> "Truncated",
-        DecodeErrorKind::InvalidUtf8 -> "InvalidUtf8",
-        DecodeErrorKind::WrongType -> "WrongType",
-        DecodeErrorKind::Depth -> "Depth",
-        DecodeErrorKind::Trailing -> "Trailing",
-    };
+    return
+        when (k) {
+            DecodeErrorKind::Unexpected -> "Unexpected",
+            DecodeErrorKind::Truncated -> "Truncated",
+            DecodeErrorKind::InvalidUtf8 -> "InvalidUtf8",
+            DecodeErrorKind::WrongType -> "WrongType",
+            DecodeErrorKind::Depth -> "Depth",
+            DecodeErrorKind::Trailing -> "Trailing",
+        };
 }
 
 fn ek_name(k: EncodeErrorKind) -> str {
-    return when (k) {
-        EncodeErrorKind::Depth -> "Depth",
-        EncodeErrorKind::NotFinite -> "NotFinite",
-        EncodeErrorKind::KeyUnsupported -> "KeyUnsupported",
-        EncodeErrorKind::Misuse -> "Misuse",
-    };
+    return
+        when (k) {
+            EncodeErrorKind::Depth -> "Depth",
+            EncodeErrorKind::NotFinite -> "NotFinite",
+            EncodeErrorKind::KeyUnsupported -> "KeyUnsupported",
+            EncodeErrorKind::Misuse -> "Misuse",
+        };
 }
 
 fn dec_err(e: ?DecodeJsonError) -> str {
@@ -56,7 +58,9 @@ fn enc_err(e: ?EncodeJsonError) -> str {
 }
 
 fn if_true(b: bool) -> str {
-    if (b) { return "true"; }
+    if (b) {
+        return "true";
+    }
     return "false";
 }
 
@@ -64,17 +68,29 @@ fn if_true(b: bool) -> str {
 
 entry fn pair_dec_i64(s: str) -> str {
     let (v, e) = decode_json<JsonI64>(s);
-    if (e != nil && v != nil) { return "BOTH"; }
-    if (e == nil && v == nil) { return "NEITHER"; }
-    if (e != nil) { return "ERR"; }
+    if (e != nil && v != nil) {
+        return "BOTH";
+    }
+    if (e == nil && v == nil) {
+        return "NEITHER";
+    }
+    if (e != nil) {
+        return "ERR";
+    }
     return "OK";
 }
 
 entry fn pair_enc_i64(v: i64) -> str {
     let (s, e) = encode_json(JsonI64(v));
-    if (e != nil && s != nil) { return "BOTH"; }
-    if (e == nil && s == nil) { return "NEITHER"; }
-    if (e != nil) { return "ERR"; }
+    if (e != nil && s != nil) {
+        return "BOTH";
+    }
+    if (e == nil && s == nil) {
+        return "NEITHER";
+    }
+    if (e != nil) {
+        return "ERR";
+    }
     return "OK";
 }
 
@@ -85,7 +101,9 @@ entry fn pair_enc_cycle() -> str {
     w.begin_array();
     w.begin_array();
     let e = w.error();
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     return "NOERR";
 }
 
@@ -93,14 +111,18 @@ entry fn pair_enc_cycle() -> str {
 
 entry fn enc_i64(v: i64) -> str {
     let (s, e) = encode_json(JsonI64(v));
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     let doc: str = s!;
     return doc;
 }
 
 entry fn dec_i64(s: str) -> str {
     let (v, e) = decode_json<JsonI64>(s);
-    if (e != nil) { return dec_err(e); }
+    if (e != nil) {
+        return dec_err(e);
+    }
     let w: JsonI64 = v!;
     return f"OK:{w.get()}";
 }
@@ -109,14 +131,18 @@ entry fn dec_i64(s: str) -> str {
 
 entry fn enc_f64(v: f64) -> str {
     let (s, e) = encode_json(JsonF64(v));
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     let doc: str = s!;
     return doc;
 }
 
 entry fn dec_f64(s: str) -> str {
     let (v, e) = decode_json<JsonF64>(s);
-    if (e != nil) { return dec_err(e); }
+    if (e != nil) {
+        return dec_err(e);
+    }
     let w: JsonF64 = v!;
     return f"OK:{w.get()}";
 }
@@ -124,16 +150,24 @@ entry fn dec_f64(s: str) -> str {
 // f64 round-trip stability: decode(encode(decode(c))) == decode(c)
 entry fn f64_rt(c: str) -> str {
     let (v, e) = decode_json<JsonF64>(c);
-    if (e != nil) { return dec_err(e); }
+    if (e != nil) {
+        return dec_err(e);
+    }
     let w: JsonF64 = v!;
     let x: f64 = w.get();
     let (s, ee) = encode_json(JsonF64(x));
-    if (ee != nil) { return enc_err(ee); }
+    if (ee != nil) {
+        return enc_err(ee);
+    }
     let doc: str = s!;
     let (v2, e2) = decode_json<JsonF64>(doc);
-    if (e2 != nil) { return dec_err(e2); }
+    if (e2 != nil) {
+        return dec_err(e2);
+    }
     let w2: JsonF64 = v2!;
-    if (w2.get() == x) { return "STABLE"; }
+    if (w2.get() == x) {
+        return "STABLE";
+    }
     return "DRIFTED";
 }
 
@@ -141,16 +175,22 @@ entry fn f64_rt(c: str) -> str {
 
 entry fn enc_bool(b: bool) -> str {
     let (s, e) = encode_json(JsonBool(b));
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     let doc: str = s!;
     return doc;
 }
 
 entry fn dec_bool(s: str) -> str {
     let (v, e) = decode_json<JsonBool>(s);
-    if (e != nil) { return dec_err(e); }
+    if (e != nil) {
+        return dec_err(e);
+    }
     let w: JsonBool = v!;
-    if (w.get()) { return "OK:true"; }
+    if (w.get()) {
+        return "OK:true";
+    }
     return "OK:false";
 }
 
@@ -158,14 +198,18 @@ entry fn dec_bool(s: str) -> str {
 
 entry fn enc_str(s: str) -> str {
     let (doc, e) = encode_json(JsonStr(s));
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     let d: str = doc!;
     return d;
 }
 
 entry fn dec_str(s: str) -> str {
     let (v, e) = decode_json<JsonStr>(s);
-    if (e != nil) { return dec_err(e); }
+    if (e != nil) {
+        return dec_err(e);
+    }
     let w: JsonStr = v!;
     return f"OK:{w.get()}";
 }
@@ -176,12 +220,18 @@ entry fn dec_str(s: str) -> str {
 // \u00xx controls — and everything it passes through verbatim
 entry fn str_rt(s: str) -> str {
     let (d, e) = encode_json(JsonStr(s));
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     let doc: str = d!;
     let (v, e2) = decode_json<JsonStr>(doc);
-    if (e2 != nil) { return dec_err(e2); }
+    if (e2 != nil) {
+        return dec_err(e2);
+    }
     let w: JsonStr = v!;
-    if (w.get() == s) { return "RT"; }
+    if (w.get() == s) {
+        return "RT";
+    }
     return f"DRIFT:{w.get()}";
 }
 
@@ -189,7 +239,9 @@ entry fn str_rt(s: str) -> str {
 
 entry fn dec_arr(s: str) -> str {
     let (v, e) = decode_json<JsonArr<JsonI64>>(s);
-    if (e != nil) { return dec_err(e); }
+    if (e != nil) {
+        return dec_err(e);
+    }
     let w: JsonArr<JsonI64> = v!;
     let a: [JsonI64] = w.to_arr();
     let n = a.len();
@@ -206,11 +258,15 @@ entry fn dec_arr(s: str) -> str {
 
 entry fn dec_q_i64(s: str) -> str {
     let (v, e) = decode_json<SOpt<JsonI64>>(s);
-    if (e != nil) { return dec_err(e); }
+    if (e != nil) {
+        return dec_err(e);
+    }
     // the null case: SOpt decodes null to the absent wrapper
     let w: SOpt<JsonI64> = v!;
     let inner: ?JsonI64 = w.get();
-    if (inner == nil) { return "OK:nil"; }
+    if (inner == nil) {
+        return "OK:nil";
+    }
     let ji: JsonI64 = inner!;
     return f"OK:{ji.get()}";
 }
@@ -218,7 +274,9 @@ entry fn dec_q_i64(s: str) -> str {
 entry fn enc_q_nil() -> str {
     let q: ?JsonI64 = nil;
     let (s, e) = encode_json(SOpt(q));
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     let doc: str = s!;
     return doc;
 }
@@ -226,7 +284,9 @@ entry fn enc_q_nil() -> str {
 entry fn enc_q_val(v: i64) -> str {
     let q: ?JsonI64 = JsonI64(v);
     let (s, e) = encode_json(SOpt(q));
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     let doc: str = s!;
     return doc;
 }
@@ -243,7 +303,6 @@ struct DocRow {
     id: i64;
     name: str;
 
-
     pub fn encode(self, w: JsonWriter) -> nil {
         w.begin_object();
         w.key("id");
@@ -258,8 +317,12 @@ struct DocRow {
         let name = "";
         while (true) {
             let k = r.key();
-            if (r.error() != nil) { return (nil, r.error()); }
-            if (k == nil) { break; }
+            if (r.error() != nil) {
+                return (nil, r.error());
+            }
+            if (k == nil) {
+                break;
+            }
             if (k! == "id") {
                 id = r.int();
             } else if (k! == "name") {
@@ -267,10 +330,14 @@ struct DocRow {
             } else {
                 r.skip();
             }
-            if (r.error() != nil) { return (nil, r.error()); }
+            if (r.error() != nil) {
+                return (nil, r.error());
+            }
         }
         r.end_object();
-        if (r.error() != nil) { return (nil, r.error()); }
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
         return (DocRow { id: id, name: name }, nil);
     }
     pub fn new(id: i64, name: str) -> Self {
@@ -278,10 +345,11 @@ struct DocRow {
     }
 }
 
-
 entry fn dec_row(s: str) -> str {
     let (v, e) = decode_json<DocRow>(s);
-    if (e != nil) { return dec_err(e); }
+    if (e != nil) {
+        return dec_err(e);
+    }
     let row: DocRow = v!;
     return f"OK:{row.id}:{row.name}";
 }
@@ -303,7 +371,9 @@ entry fn reader_depth_ok() -> str {
     let k2: i32 = 0;
     while (k2 < 100) {
         r.begin_array();
-        if (r.error() != nil) { return dec_err(r.error()); }
+        if (r.error() != nil) {
+            return dec_err(r.error());
+        }
         k2 += 1;
     }
     return "NOERR";
@@ -320,7 +390,9 @@ entry fn reader_depth() -> str {
     let k2: i32 = 0;
     while (k2 < 200) {
         r.begin_array();
-        if (r.error() != nil) { return dec_err(r.error()); }
+        if (r.error() != nil) {
+            return dec_err(r.error());
+        }
         k2 += 1;
     }
     return "NOERR";
@@ -334,7 +406,9 @@ entry fn enc_deep(levels: i32) -> str {
         k += 1;
     }
     let e = w.error();
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     return "NOERR";
 }
 
@@ -358,9 +432,13 @@ entry fn writer_demo() -> str {
     w.end_array();
     w.end_object();
     let e = w.error();
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     let (s, f) = w.finish();
-    if (f != nil) { return enc_err(f); }
+    if (f != nil) {
+        return enc_err(f);
+    }
     return f"OK:{s!}";
 }
 
@@ -371,7 +449,9 @@ entry fn writer_not_finite(v: f64) -> str {
     let j = JsonF64(v);
     j.encode(w);
     let e = w.error();
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     return "NOERR";
 }
 
@@ -384,8 +464,12 @@ entry fn reader_walk(s: str) -> str {
     let got_age: i64 = 0;
     while (true) {
         let k = r.key();
-        if (r.error() != nil) { return dec_err(r.error()); }
-        if (k == nil) { break; }
+        if (r.error() != nil) {
+            return dec_err(r.error());
+        }
+        if (k == nil) {
+            break;
+        }
         if (k! == "name") {
             got_name = r.string();
         } else if (k! == "age") {
@@ -393,10 +477,14 @@ entry fn reader_walk(s: str) -> str {
         } else {
             r.skip();
         }
-        if (r.error() != nil) { return dec_err(r.error()); }
+        if (r.error() != nil) {
+            return dec_err(r.error());
+        }
     }
     r.end_object();
-    if (r.error() != nil) { return dec_err(r.error()); }
+    if (r.error() != nil) {
+        return dec_err(r.error());
+    }
     return f"OK:{got_name}:{got_age}";
 }
 
@@ -404,14 +492,18 @@ entry fn reader_walk(s: str) -> str {
 
 entry fn dec_bytes(b: bytes) -> str {
     let (v, e) = decode_json_bytes<JsonI64>(b);
-    if (e != nil) { return dec_err(e); }
+    if (e != nil) {
+        return dec_err(e);
+    }
     let w: JsonI64 = v!;
     return f"OK:{w.get()}";
 }
 
 entry fn dec_bytes_str(b: bytes) -> str {
     let (v, e) = decode_json_bytes<JsonStr>(b);
-    if (e != nil) { return dec_err(e); }
+    if (e != nil) {
+        return dec_err(e);
+    }
     let w: JsonStr = v!;
     return f"OK:{w.get()}";
 }
@@ -422,7 +514,9 @@ entry fn dec_bytes_str(b: bytes) -> str {
 entry fn enc_arr_empty() -> str {
     let a: [JsonI64] = [];
     let (s, e) = encode_json(JsonArr(a));
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     let doc: str = s!;
     return doc;
 }
@@ -432,7 +526,9 @@ entry fn enc_arr_three() -> str {
     a[1] = JsonI64(8);
     a[2] = JsonI64(9);
     let (s, e) = encode_json(JsonArr(a));
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     let doc: str = s!;
     return doc;
 }
@@ -452,9 +548,13 @@ entry fn enc_arr_nested() -> str {
     w.end_array();
     w.end_array();
     let e = w.error();
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     let (s, f) = w.finish();
-    if (f != nil) { return enc_err(f); }
+    if (f != nil) {
+        return enc_err(f);
+    }
     return f"OK:{s!}";
 }
 
@@ -473,26 +573,34 @@ fn classify_one(cp: i32) -> str {
     let ch = str::from_code(cp as u32);
     // digit probe: the byte alone is a valid i64
     let (v, e) = decode_json<JsonI64>(ch);
-    if (e == nil) { return "d"; }
+    if (e == nil) {
+        return "d";
+    }
     // whitespace probe: the byte prefix is skipped, the 1 survives
     let doc2 = f"{ch}1";
     let (v2, e2) = decode_json<JsonI64>(doc2);
     if (e2 == nil) {
         let w2: JsonI64 = v2!;
-        if (w2.get() == 1) { return "w"; }
+        if (w2.get() == 1) {
+            return "w";
+        }
     }
     // in-string probe: quote / control / escape / content
     let doc3 = f"\"a{ch}b\"";
     let (v3, e3) = decode_json<JsonStr>(doc3);
     if (e3 != nil) {
         let err: DecodeJsonError = e3!;
-        if (err.kind == DecodeErrorKind::Unexpected) { return "c"; }
+        if (err.kind == DecodeErrorKind::Unexpected) {
+            return "c";
+        }
         return "q"; // the early close answers Trailing
     }
     let sw: JsonStr = v3!;
     let s: str = sw.get();
     let want = f"a{ch}b";
-    if (s == want) { return "."; }
+    if (s == want) {
+        return ".";
+    }
     return "e"; // anything else in-string: the escape char itself
 }
 
@@ -521,9 +629,13 @@ fn classify_more_one(cp: i32) -> str {
     let ch = str::from_code(cp as u32);
     let doc = f"[1{ch}2]";
     let (v, e) = decode_json<JsonArr<JsonI64>>(doc);
-    if (e == nil) { return ","; }
+    if (e == nil) {
+        return ",";
+    }
     let err: DecodeJsonError = e!;
-    if (err.kind == DecodeErrorKind::Trailing) { return "]"; }
+    if (err.kind == DecodeErrorKind::Trailing) {
+        return "]";
+    }
     return ".";
 }
 
@@ -570,9 +682,13 @@ entry fn writer_chunk_shapes() -> str {
     w.end_object();
     w.end_object();
     let e = w.error();
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     let (s, f) = w.finish();
-    if (f != nil) { return enc_err(f); }
+    if (f != nil) {
+        return enc_err(f);
+    }
     return f"OK:{s!}";
 }
 
@@ -585,9 +701,13 @@ entry fn writer_flat_stream() -> str {
         i += 1;
     }
     let e = w.error();
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     let (s, f) = w.finish();
-    if (f != nil) { return enc_err(f); }
+    if (f != nil) {
+        return enc_err(f);
+    }
     return f"OK:{s!}";
 }
 
@@ -602,7 +722,9 @@ entry fn writer_not_finite_after_run(v: f64) -> str {
     let j = JsonF64(v);
     j.encode(w);
     let e = w.error();
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     return "NOERR";
 }
 
@@ -619,7 +741,9 @@ entry fn writer_depth_key_offset() -> str {
     w.key("over");
     w.begin_object();
     let e = w.error();
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     return "NOERR";
 }
 
@@ -629,7 +753,9 @@ entry fn writer_finish_dangling() -> str {
     w.begin_object();
     w.key("dangling");
     let (s, e) = w.finish();
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     return f"RAW:{s!}";
 }
 
@@ -638,7 +764,9 @@ entry fn writer_finish_dangling() -> str {
 // the comma law: an element/member after the first requires a comma
 entry fn dec_comma_obj(s: str) -> str {
     let (v, e) = decode_json<DocRow>(s);
-    if (e != nil) { return dec_err(e); }
+    if (e != nil) {
+        return dec_err(e);
+    }
     let row: DocRow = v!;
     return f"OK:{row.id}:{row.name}";
 }
@@ -651,13 +779,14 @@ entry fn dec_comma_arr(s: str) -> str {
 struct EmptyKey {
     v: i64;
 
-
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         r.begin_object();
         let v: i64 = 0;
         while (true) {
             let k = r.key();
-            if (k == nil) { break; }
+            if (k == nil) {
+                break;
+            }
             if (k! == "") {
                 v = r.int();
             } else {
@@ -665,15 +794,18 @@ struct EmptyKey {
             }
         }
         r.end_object();
-        if (r.error() != nil) { return (nil, r.error()); }
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
         return (EmptyKey { v: v }, nil);
     }
 }
 
-
 entry fn dec_empty_key(s: str) -> str {
     let (v, e) = decode_json<EmptyKey>(s);
-    if (e != nil) { return dec_err(e); }
+    if (e != nil) {
+        return dec_err(e);
+    }
     let ek: EmptyKey = v!;
     return f"OK:{ek.v}";
 }
@@ -683,7 +815,9 @@ entry fn reader_offset(s: str) -> str {
     let r = JsonReader::new(s);
     r.begin_object();
     r.end_object();
-    if (r.error() != nil) { return dec_err(r.error()); }
+    if (r.error() != nil) {
+        return dec_err(r.error());
+    }
     return f"OK:{r.offset()}";
 }
 
@@ -692,7 +826,9 @@ entry fn writer_misuse_key() -> str {
     let w = JsonWriter::new();
     w.key("x");
     let e = w.error();
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     return "NOERR";
 }
 
@@ -701,7 +837,9 @@ entry fn writer_misuse_end() -> str {
     w.begin_object();
     w.end_array();
     let e = w.error();
-    if (e != nil) { return enc_err(e); }
+    if (e != nil) {
+        return enc_err(e);
+    }
     return "NOERR";
 }
 
@@ -712,30 +850,40 @@ entry fn writer_misuse_end() -> str {
 
 entry fn dec_map_str(s: str) -> str {
     let (v, e) = decode_json<JMapStr<JsonI64>>(s);
-    if (e != nil) { return dec_err(e); }
+    if (e != nil) {
+        return dec_err(e);
+    }
     return "OK";
 }
 
 entry fn dec_map_i64(s: str) -> str {
     let (v, e) = decode_json<JMapI64<JsonI64>>(s);
-    if (e != nil) { return dec_err(e); }
+    if (e != nil) {
+        return dec_err(e);
+    }
     return "OK";
 }
 
 entry fn dec_map_bool(s: str) -> str {
     let (v, e) = decode_json<JMapBool<JsonI64>>(s);
-    if (e != nil) { return dec_err(e); }
+    if (e != nil) {
+        return dec_err(e);
+    }
     return "OK";
 }
 
 entry fn dec_map_u64(s: str) -> str {
     let (v, e) = decode_json<JMapU64<JsonI64>>(s);
-    if (e != nil) { return dec_err(e); }
+    if (e != nil) {
+        return dec_err(e);
+    }
     return "OK";
 }
 
 entry fn dec_map_bytes(s: str) -> str {
     let (v, e) = decode_json<JMapBytes<JsonI64>>(s);
-    if (e != nil) { return dec_err(e); }
+    if (e != nil) {
+        return dec_err(e);
+    }
     return "OK";
 }

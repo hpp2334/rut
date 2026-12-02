@@ -55,3 +55,31 @@ fn unbounded_struct_has_no_bound_rows() {
     assert_eq!(d.generics.len(), 2);
     assert!(d.requires.is_empty());
 }
+
+#[test]
+fn struct_bound_rides_the_tree_edges_and_the_name_inventory() {
+    // the index edge + name inventory mirror the class arms: a bound's
+    // `TyRef` is a child of the struct node (cursor/ancestors/
+    // remove_subtree see it) and its `Hash` ident is a name position.
+    let src = "interface Hash { fn hash(self) -> u64; }\nstruct Box<K requires Hash> { k: K; }\n";
+    let (doc, diags) = parse(src, Mode::Impl);
+    assert!(diags.is_empty(), "{diags:?}");
+    let ast = doc.ast();
+    let ItemRef::Struct(sh) = ast.root().items(ast)[1] else {
+        panic!("expected a struct");
+    };
+    let pos = src.rfind("Hash").unwrap() as u32;
+    let h = ast.node_at(pos).expect("the bound type sits in the tree");
+    assert_eq!(
+        ast.parent(h),
+        Some(sh.any()),
+        "the bound hangs off the struct"
+    );
+    let names = rut_ast::name_positions(ast);
+    assert!(
+        names
+            .iter()
+            .any(|(span, id)| span.lo == pos && ast.name(*id) == "Hash"),
+        "the bound's type name is in the inventory"
+    );
+}

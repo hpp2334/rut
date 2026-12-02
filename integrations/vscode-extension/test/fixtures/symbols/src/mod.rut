@@ -17,12 +17,10 @@ class Circle {
     radius: i32;
     color: Color;
 
-
     fn area(self) -> f64 {
         return 3.14;
     }
 }
-
 
 interface Drawable {
     fn draw(self) -> nil;

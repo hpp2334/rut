@@ -2,13 +2,25 @@ use core::{ panic, string_join };
 use ink::{ Logger };
 use pouch::{ Vec };
 use json::{
-    decode_json, encode_json, DecodeErrorKind, DecodeJsonError, EncodeJsonError, JsonVec,
-    JsonDeserialize, JsonReader, JsonSerialize, JsonWriter,
+    decode_json,
+    encode_json,
+    DecodeErrorKind,
+    DecodeJsonError,
+    EncodeJsonError,
+    JsonVec,
+    JsonDeserialize,
+    JsonReader,
+    JsonSerialize,
+    JsonWriter,
 };
 
 // the assert builtin is gone — the workload keeps its sanity checks
 // with the plain-rut helper over `panic`
-fn assert(c: bool, m: str) { if (!c) { panic(m); } }
+fn assert(c: bool, m: str) {
+    if (!c) {
+        panic(m);
+    }
+}
 
 // json-roundtrip — the std json pkg's bench row (rut-json batch,
 // phase 2; this file is its contract — the §2.11 design as written).
@@ -57,7 +69,9 @@ fn alpha_vec() -> Vec<str> {
 }
 
 fn b2s(b: bool) -> str {
-    if (b) { return "true"; }
+    if (b) {
+        return "true";
+    }
     return "false";
 }
 
@@ -78,17 +92,19 @@ fn gen_doc(rows: i32, vals_n: i32, alpha: Vec<str>) -> str {
     let parts: Vec<str> = Vec::new();
     let x: u32 = 42;
     for (let i = 0; i < rows; i += 1) {
-        if (i > 0) { parts.push(","); }
+        if (i > 0) {
+            parts.push(",");
+        }
         x = lcg(x);
-        let id = (((x >> 5) % 899998) as i32) + 100000;
+        let id = ((x >> 5) % 899998) as i32 + 100000;
         x = lcg(x);
         let na = ((x >> 3) % 24) as i32;
         let nb = ((x >> 9) % 24) as i32;
         x = lcg(x);
-        let ok = ((x >> 7) % 2) == 0;
+        let ok = (x >> 7) % 2 == 0;
         x = lcg(x);
-        let si = (((x >> 11) % 9000) as i32) + 1000;
-        let sf = (((x >> 17) % 9000) as i32) + 1000;
+        let si = ((x >> 11) % 9000) as i32 + 1000;
+        let sf = ((x >> 17) % 9000) as i32 + 1000;
         x = lcg(x);
         let v0 = val_text((x >> 13) % 2, (x >> 19) % 100000);
         x = lcg(x);
@@ -109,10 +125,11 @@ fn gen_doc(rows: i32, vals_n: i32, alpha: Vec<str>) -> str {
         let ta3 = ((x >> 25) % 24) as i32;
         let tb3 = ((x >> 1) % 24) as i32;
         x = lcg(x);
-        let rev = (((x >> 7) % 9000) as i32) + 1000;
+        let rev = ((x >> 7) % 9000) as i32 + 1000;
         let ka = ((x >> 3) % 24) as i32;
         let kb = ((x >> 9) % 24) as i32;
-        let row = f"{{\"id\":{id},\"name\":\"mm-{alpha[na]!}{alpha[nb]!}\",\"active\":{b2s(ok)},\"score\":{si}.{sf},\"vals\":[{v0},{v1},{v2},{v3},{v4},{v5}],\"tags\":[\"{alpha[ta1]!}{alpha[tb1]!}\",\"{alpha[ta2]!}{alpha[tb2]!}\",\"{alpha[ta3]!}{alpha[tb3]!}\"],\"note\":null,\"meta\":{{\"rev\":{rev},\"kind\":\"{alpha[ka]!}{alpha[kb]!}\"}}}}";
+        let row =
+            f"{{\"id\":{id},\"name\":\"mm-{alpha[na]!}{alpha[nb]!}\",\"active\":{b2s(ok)},\"score\":{si}.{sf},\"vals\":[{v0},{v1},{v2},{v3},{v4},{v5}],\"tags\":[\"{alpha[ta1]!}{alpha[tb1]!}\",\"{alpha[ta2]!}{alpha[tb2]!}\",\"{alpha[ta3]!}{alpha[tb3]!}\"],\"note\":null,\"meta\":{{\"rev\":{rev},\"kind\":\"{alpha[ka]!}{alpha[kb]!}\"}}}}";
         parts.push(row);
     }
     return f"[{string_join(parts.as_array())}]";
@@ -128,7 +145,9 @@ fn gen_doc(rows: i32, vals_n: i32, alpha: Vec<str>) -> str {
 //    "vals":[v0..v5],"tags":["ab","cd","ef"],"note":null,
 //    "meta":{"rev":R,"kind":"kl"}}
 
-struct DocMeta { rev: i64; kind: str; 
+struct DocMeta {
+    rev: i64;
+    kind: str;
 
     pub fn encode(self, w: JsonWriter) -> nil {
         w.begin_object();
@@ -148,7 +167,6 @@ struct DocRow {
     tags: Vec<str>;
     note: ?i64;
     meta: DocMeta;
-
 
     pub fn encode(self, w: JsonWriter) -> nil {
         w.begin_object();
@@ -188,7 +206,6 @@ struct DocRow {
         w.end_object();
     }
 
-
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         r.begin_object();
         let id: ?i64 = nil;
@@ -205,21 +222,14 @@ struct DocRow {
         let meta: ?DocMeta = nil;
         while (true) {
             let k = r.key();
-            if (k == nil) { break; }
+            if (k == nil) {
+                break;
+            }
             when (k!) {
-                "id" -> {
-                    id = r.int();
-                },
-                "name" -> {
-                    name = r.string();
-                },
-                "active" -> {
-                    active = r.boolean();
-                    have_active = true;
-                },
-                "score" -> {
-                    score = r.float();
-                },
+                "id" -> { id = r.int(); },
+                "name" -> { name = r.string(); },
+                "active" -> { active = r.boolean(); have_active = true; },
+                "score" -> { score = r.float(); },
                 "vals" -> {
                     let v = Vec<i64>::new();
                     r.begin_array();
@@ -259,22 +269,31 @@ struct DocRow {
                     let kind: ?str = nil;
                     while (true) {
                         let mk = r.key();
-                        if (mk == nil) { break; }
+                        if (mk == nil) {
+                            break;
+                        }
                         when (mk!) {
-                            "rev" -> {
-                                rev = r.int();
-                            },
-                            "kind" -> {
-                                kind = r.string();
-                            },
+                            "rev" -> { rev = r.int(); },
+                            "kind" -> { kind = r.string(); },
                             else -> { r.skip(); },
                         }
                     }
                     r.end_object();
-                    if (r.error() != nil) { return (nil, r.error()); }
+                    if (r.error() != nil) {
+                        return (nil, r.error());
+                    }
                     if (rev == nil || kind == nil) {
                         let kd: DecodeErrorKind = DecodeErrorKind::WrongType;
-                        return (nil, DecodeJsonError { kind: kd, at: r.offset(), got: "", expected: "rev and kind" });
+                        return
+                            (
+                                nil,
+                                DecodeJsonError {
+                                    kind: kd,
+                                    at: r.offset(),
+                                    got: "",
+                                    expected: "rev and kind",
+                                }
+                            );
                     }
                     let ri: i64 = rev!;
                     let ki: str = kind!;
@@ -284,11 +303,23 @@ struct DocRow {
             }
         }
         r.end_object();
-        if (r.error() != nil) { return (nil, r.error()); }
-        if (id == nil || have_active == false || name == nil || score == nil
-            || vals == nil || tags == nil || meta == nil) {
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
+        if (id == nil || have_active == false || name == nil || score == nil || vals == nil ||
+            tags == nil ||
+            meta == nil) {
             let kd: DecodeErrorKind = DecodeErrorKind::WrongType;
-            return (nil, DecodeJsonError { kind: kd, at: r.offset(), got: "", expected: "every key of the row" });
+            return
+                (
+                    nil,
+                    DecodeJsonError {
+                        kind: kd,
+                        at: r.offset(),
+                        got: "",
+                        expected: "every key of the row",
+                    }
+                );
         }
         let idi: i64 = id!;
         let ni: str = name!;
@@ -297,11 +328,22 @@ struct DocRow {
         let vi: Vec<i64> = vals!;
         let ti: Vec<str> = tags!;
         let mi: DocMeta = meta!;
-        return (DocRow { id: idi, name: ni, active: ai, score: si,
-                         vals: vi, tags: ti, note: note, meta: mi }, nil);
+        return
+            (
+                DocRow {
+                    id: idi,
+                    name: ni,
+                    active: ai,
+                    score: si,
+                    vals: vi,
+                    tags: ti,
+                    note: note,
+                    meta: mi,
+                },
+                nil
+            );
     }
 }
-
 
 // DocMeta's DECODE is not spelt as a delegating member here: the
 // interface-static form `DocMeta::decode(r)` is not an admitted
@@ -309,8 +351,6 @@ struct DocRow {
 // DocRow's decode inlines the shape directly onto the reader — see
 // the "meta" arm below. The ENCODE side rides normal method dispatch
 // (`self.meta.encode(w)` — the interface satisfaction is structural).
-
-
 
 // ----------------------------------------------------------------- fold ---
 // (the pre-registered value checksum; mirrored bit-for-bit by the JS
@@ -331,7 +371,9 @@ fn row_sum(h: i64, r: DocRow) -> i64 {
     h = h.wrapping_mul(31 as i64).wrapping_add(r.id);
     h = fold_str(h, r.name);
     let b: i64 = 0;
-    if (r.active) { b = 1; }
+    if (r.active) {
+        b = 1;
+    }
     h = h.wrapping_mul(31 as i64).wrapping_add(b);
     h = fold_f64(h, r.score);
     h = h.wrapping_mul(31 as i64).wrapping_add(r.vals.len() as i64);
@@ -366,9 +408,15 @@ fn rows_sum(rows: Vec<DocRow>) -> i64 {
 // Scale constants (keep rut and JS in lockstep — identical to
 // json-decode's): ROWS x VALS values per row, REPS reps of
 // decode + encode + fold.
-fn rows_n() -> i32 { return 1200; }
-fn vals_n() -> i32 { return 6; }
-fn reps_n() -> i32 { return 3; }
+fn rows_n() -> i32 {
+    return 1200;
+}
+fn vals_n() -> i32 {
+    return 6;
+}
+fn reps_n() -> i32 {
+    return 3;
+}
 
 entry fn main() -> nil {
     let rows = rows_n();

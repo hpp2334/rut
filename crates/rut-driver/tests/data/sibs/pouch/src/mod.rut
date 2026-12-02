@@ -1,11 +1,10 @@
 // pouch — the hermetic stand-in: a generic class
 // with one method. In the source walk its text splices into consumers
 // as a dep unit — the world the real pouch lives in.
-use base::{base_tag};
+use base::{ base_tag };
 
 pub class Vec<T> {
     items: [T];
-
 
     pub fn filled(v: T, n: i32) -> Self {
         let items: [T] = [v; n];
@@ -20,4 +19,3 @@ pub class Vec<T> {
         return base_tag();
     }
 }
-

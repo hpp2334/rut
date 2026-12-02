@@ -44,7 +44,6 @@ pub interface FromFlow<E> {
 pub class Flow<E> {
     drive: fn(fn(E) -> bool) -> nil;
 
-
     // Wrap a raw push fn: the escape hatch for hand-written sources.
     pub fn new(d: fn(fn(E) -> bool) -> nil) -> Self {
         return Flow { drive: d };
@@ -156,17 +155,14 @@ pub class Flow<E> {
             );
     }
 
-
     [iterable] pub fn iterate(self, emit: fn(E) -> bool) {
         (self.drive)(emit);
     }
-
 
     pub fn into_flow(self) -> Flow<E> {
         return self;
     }
 }
-
 
 // take/skip's one-field counters — records, so the drive closure's
 // mutations land in shared storage (the capture law: primitives copy,
@@ -292,7 +288,9 @@ pub class VecFlow<T>(Vec<T>) {
     }
 
     // the wrapper's unwrap: the materialized Vec
-    pub fn collected(self) -> Vec<T> { return self.inner; }
+    pub fn collected(self) -> Vec<T> {
+        return self.inner;
+    }
 }
 
 // ---- the mapset sink (over the nmapset dep) ------------------------
@@ -322,5 +320,7 @@ pub class SetFlow<T>(HashSet<T>) {
         return SetFlow(out);
     }
 
-    pub fn items(self) -> HashSet<T> { return self.inner; }
+    pub fn items(self) -> HashSet<T> {
+        return self.inner;
+    }
 }

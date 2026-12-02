@@ -439,7 +439,8 @@ fn md5_impl(msg: bytes) -> bytes {
         for (let j = 0; j < 16; j += 1) {
             let o = blk * 64 + j * 4;
             x.push(
-                m[o]! as u32 | m[o + 1]! as u32 << 8 | m[o + 2]! as u32 << 16 | m[o + 3]! as u32 << 24,
+                m[o]! as u32 | m[o + 1]! as u32 << 8 | m[o + 2]! as u32 << 16 |
+                    m[o + 3]! as u32 << 24,
             );
         }
         let a = a0;
@@ -526,7 +527,8 @@ fn sha1_impl(msg: bytes) -> bytes {
         for (let j = 0; j < 16; j += 1) {
             let o = blk * 64 + j * 4;
             w.push(
-                m[o]! as u32 << 24 | m[o + 1]! as u32 << 16 | m[o + 2]! as u32 << 8 | m[o + 3]! as u32,
+                m[o]! as u32 << 24 | m[o + 1]! as u32 << 16 | m[o + 2]! as u32 << 8 |
+                    m[o + 3]! as u32,
             );
         }
         for (let i = 16; i < 80; i += 1) {
@@ -671,7 +673,8 @@ fn sha256_impl(msg: bytes) -> bytes {
         for (let j = 0; j < 16; j += 1) {
             let o = blk * 64 + j * 4;
             w.push(
-                m[o]! as u32 << 24 | m[o + 1]! as u32 << 16 | m[o + 2]! as u32 << 8 | m[o + 3]! as u32,
+                m[o]! as u32 << 24 | m[o + 1]! as u32 << 16 | m[o + 2]! as u32 << 8 |
+                    m[o + 3]! as u32,
             );
         }
         for (let i = 16; i < 64; i += 1) {
@@ -949,7 +952,6 @@ struct Json {
     arr: Vec<opaque>;
     keys: Vec<str>;
     vals: Vec<opaque>;
-
 
     pub fn encode(self, w: JsonWriter) -> nil {
         when (self.tag) {

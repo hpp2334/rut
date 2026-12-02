@@ -45,7 +45,7 @@ pub(crate) enum Done {
     Pat(PatRef),
     Members(Vec<ParamRef>),
     Method(crate::MethodRef),
-    /// a struct/class/interface/impl/host-struct body: (fields,
+    /// a struct/class/interface/host-struct body: (fields,
     /// methods, the brace pair's span — braces included; the decl
     /// node's `body_span`, the LSP head slice's right cut — and
     /// whether the body's own `}` landed; EOF did not close it, and

@@ -4,9 +4,7 @@
 pub class Logger {
     internal: opaque;
 
-
     pub fn info(self, msg: str) -> nil {
         return;
     }
 }
-

@@ -16,15 +16,14 @@ use pouch::{ Vec };
 struct Todo {
     id: i32;
     title: str;
-    done: bool = false;      // field initializer — `done` may be omitted
+    done: bool = false; // field initializer — `done` may be omitted
 }
 
 // The type body is FIELDS ONLY — methods live in the inherent
 // `impl TodoList` block below.
 pub class TodoList {
-    items: Vec<Todo>;         // unannotated members = module-private
-    next_id: i32;             // (the class's own business)
-
+    items: Vec<Todo>; // unannotated members = module-private
+    next_id: i32; // (the class's own business)
 
     pub fn new() -> Self {
         return Self { items: Vec::new(), next_id: 1 };
@@ -58,7 +57,9 @@ pub class TodoList {
 
     pub fn has_title(self, id: i32) -> bool {
         for (let t of self.items) {
-            if (t!.id == id) { return true; }
+            if (t!.id == id) {
+                return true;
+            }
         }
         return false;
     }
@@ -67,7 +68,11 @@ pub class TodoList {
     pub fn render(self) -> str {
         let out = f"TodoList[{self.len()}]";
         for (let t of self.items) {
-            let mark = when (t!.done) { true -> "x", else -> " " };
+            let mark =
+                when (t!.done) {
+                    true -> "x",
+                    else -> " ",
+                };
             out = f"{out}\n  #{t!.id} [{mark}] {t!.title}";
         }
         return out;
@@ -92,8 +97,8 @@ pub class TodoList {
         let removed = false;
         for (let t of self.items) {
             when (t!.id == id) {
-                true -> { removed = true; },   // drop the row
-                else -> { kept.push(t!); },    // keep everything else
+                true -> { removed = true; }, // drop the row
+                else -> { kept.push(t!); }, // keep everything else
             }
         }
         if (removed) {
@@ -103,12 +108,11 @@ pub class TodoList {
     }
 }
 
-
 /// The host-held container: one opaque box around all live lists.
 /// `create_container` boxes it; every entry takes it back as its first
 /// argument and recovers it with `opaque::downcast<T>` (a wrong box is `nil`).
 struct Lists {
-    lists: Vec<TodoList>;    // handle = index; handles stay stable while held
+    lists: Vec<TodoList>; // handle = index; handles stay stable while held
 }
 
 /// Recover list `h` out of the container. Internal — an ordinary fn,

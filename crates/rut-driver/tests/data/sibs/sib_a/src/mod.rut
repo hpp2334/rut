@@ -3,11 +3,10 @@
 // by the consumer beside its sibling. Plain path deps, no flags —
 // the pkg graph's dedup-by-origin is what makes the pair
 // compile (the pre-dedup graph defined Vec twice here).
-use pouch::{Vec};
+use pouch::{ Vec };
 
 pub class Slot {
     v: Vec<i64>;
-
 
     pub fn make(v: i64) -> Self {
         let items = Vec<i64>::filled(v, 2);
@@ -18,4 +17,3 @@ pub class Slot {
         return self.v.first();
     }
 }
-

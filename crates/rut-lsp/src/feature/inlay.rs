@@ -19,7 +19,7 @@
 //!   ret, member chains → the member lanes) for receivers and
 //!   `member_callee` for the method rule — a member declared in the
 //!   type's own body answers with ITS param names, final over the
-//!   impl sweep (never a same-named impl fn's names).
+//!   member sweep (never a same-named method's names).
 //!
 //! The consistency law: a type hint's text is the SAME string hover
 //! shows for the binding — one source (the declared annotation's span
@@ -355,8 +355,8 @@ impl<'a> CallCx<'a> {
         self.arg_hints(&params, args);
     }
 
-    /// `recv.m(..)` — the receiver's type head, then the inherent impl
-    /// fn's recorded params. A named receiver resolves through the
+    /// `recv.m(..)` — the receiver's type head, then the method's
+    /// recorded params. A named receiver resolves through the
     /// resolver family (self, capitalized, primitive, the bindings —
     /// read internally — module const); anything else (chained calls,
     /// field paths) through the expression door
@@ -386,8 +386,8 @@ impl<'a> CallCx<'a> {
     /// the callee's parameter names, `self` excluded — the shared
     /// callee door answers the verdict and every callee arm prices
     /// from its own view (a member declared in the type's own body
-    /// answers with ITS params — final over the impl sweep, never a
-    /// same-named impl fn's names)
+    /// answers with ITS params — final over the member sweep, never a
+    /// same-named method's names)
     fn method_params(&self, ty_name: &str, member: &str) -> Option<Vec<String>> {
         let t = crate::resolve::member_callee(self.w, self.file, ty_name, member)?;
         Some(crate::resolve::callee_fn_view(t)?.params())

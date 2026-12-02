@@ -62,14 +62,20 @@ pub enum ClientQueryMethod { Get, Post, Put, Patch, Del }
 pub class HttpClient {
     c: opaque;
 
-
     [constructor] pub fn new() -> Self {
         return Self { c: opaque(nil) };
     }
 
     /// the manual entry: method defaults to GET
     pub fn request(self) -> RequestBuilder {
-        return RequestBuilder { c: self.c, m: "GET", url: "", headers: StringBuilder(), body: encode_utf8("") };
+        return
+            RequestBuilder {
+                c: self.c,
+                m: "GET",
+                url: "",
+                headers: StringBuilder(),
+                body: encode_utf8(""),
+            };
     }
 
     // the five verbs — BUILD sugars: sync, no I/O, each a one-step
@@ -94,16 +100,14 @@ pub class HttpClient {
     }
 }
 
-
 /// the chain: every step sync, every step `Self` (the shared-handle
 /// law — a builder mutates in place, the chain is spelling sugar)
 pub class RequestBuilder {
     c: opaque;
     m: str;
     url: str;
-    headers: StringBuilder;   // repeatable, accumulates
-    body: bytes;              // empty = none (the disclosed merge)
-
+    headers: StringBuilder; // repeatable, accumulates
+    body: bytes; // empty = none (the disclosed merge)
 
     pub fn method(self, m: ClientQueryMethod) -> Self {
         when (m) {
@@ -140,10 +144,16 @@ pub class RequestBuilder {
     /// freeze: a re-sendable Request (its own copy of the accumulated
     /// header block; the builder stays mutable for another build)
     pub fn build(self) -> Request {
-        return Request { c: self.c, m: self.m, url: self.url, headers: self.headers.build(), body: self.body };
+        return
+            Request {
+                c: self.c,
+                m: self.m,
+                url: self.url,
+                headers: self.headers.build(),
+                body: self.body,
+            };
     }
 }
-
 
 /// the frozen request: canonical method str, the "\n"-joined header
 /// block ("" = none), body bytes (empty = none)
@@ -153,7 +163,6 @@ pub class Request {
     url: str;
     headers: str;
     body: bytes;
-
 
     /// THE async point — resolves at HEADERS. The `async { }` block
     /// mints the frame inside the call; `await` consumes the returned
@@ -167,22 +176,22 @@ pub class Request {
         let url = self.url;
         let headers = self.headers;
         let body = self.body;
-        return async {
-            let r: opaque = await http_send(c, m, url, headers, body);
-            // the failure's OWN door: http_err answers nil exactly when
-            // the transport did not fail — the face never reads the
-            // status field's reserved 0 (the sentinel stays the host's
-            // internal encoding, never the face's failure signal)
-            let reason: ?str = http_err(r);
-            if (reason != nil) {
-                let why: str = reason!;
-                return (nil, SendError { reason: why });
-            }
-            return (Response { r: r }, nil);
-        };
+        return
+            async {
+                let r: opaque = await http_send(c, m, url, headers, body);
+                // the failure's OWN door: http_err answers nil exactly when
+                // the transport did not fail — the face never reads the
+                // status field's reserved 0 (the sentinel stays the host's
+                // internal encoding, never the face's failure signal)
+                let reason: ?str = http_err(r);
+                if (reason != nil) {
+                    let why: str = reason!;
+                    return (nil, SendError { reason: why });
+                }
+                return (Response { r: r }, nil);
+            };
     }
 }
-
 
 /// the send-time transport failure's reason — the answer channel's
 /// err side, json's `?EncodeJsonError` mirror (the details-struct
@@ -190,18 +199,19 @@ pub class Request {
 /// protocol owns no kind fact — the reason text is everything the
 /// send lane produces.
 pub struct SendError {
-    reason: str;   // the transport failure text (the host's Display)
+    reason: str; // the transport failure text (the host's Display)
 }
 
 /// the response handle: the host owns the layout, rut holds the opaque
 pub class Response {
     r: opaque;
 
-
     /// the HTTP status word — always a real status here: the channel's
     /// resp side never carries a failed mint (0 stays the host
     /// protocol's internal reservation, documented on the host side)
-    pub fn status(self) -> i32 { return http_status(self.r); }
+    pub fn status(self) -> i32 {
+        return http_status(self.r);
+    }
 
     /// the 2xx test
     pub fn ok(self) -> bool {
@@ -211,15 +221,18 @@ pub class Response {
 
     /// the sticky mid-read failure — nil until one fails, then
     /// non-nil forever; meaningful after awaiting `body()`/`next()`
-    pub fn read_error(self) -> ?str { return http_read_err(self.r); }
+    pub fn read_error(self) -> ?str {
+        return http_read_err(self.r);
+    }
 
     /// the drain: the remaining wire in ONE future — empty after the
     /// stream lane took over (the one-shot law's degrade)
     pub fn body(self) -> Future<bytes> {
         let r = self.r;
-        return async {
-            return await http_body(r);
-        };
+        return
+            async {
+                return await http_body(r);
+            };
     }
 
     /// mint the reader: instant, sync. One-shot vs `body()` — a late
@@ -230,7 +243,6 @@ pub class Response {
     }
 }
 
-
 /// the chunk reader. Two handles, one disclosure: the row set has no
 /// stream-side error readback — `error()` reads the SAME sticky fact
 /// through the response row (`http_read_err`), so the class carries
@@ -239,17 +251,18 @@ pub class ByteStream {
     s: opaque;
     r: opaque;
 
-
     /// one chunk per future; nil = EOF-or-failed (`error()` names
     /// which). The chunk source is bounded end to end.
     pub fn next(self) -> Future<?bytes> {
         let s = self.s;
-        return async {
-            return await http_stream_next(s);
-        };
+        return
+            async {
+                return await http_stream_next(s);
+            };
     }
 
     /// the same sticky read failure, read through the response row
-    pub fn error(self) -> ?str { return http_read_err(self.r); }
+    pub fn error(self) -> ?str {
+        return http_read_err(self.r);
+    }
 }
-

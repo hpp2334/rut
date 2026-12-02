@@ -13,9 +13,9 @@
 //!   receiver's type head (a plain-ident receiver only — the
 //!   chained-receiver law's honest miss stays), then the verdict — a
 //!   member declared in the type's own body answers with its DECLARED
-//!   signature, FINAL over the impl sweep (a same-named impl fn's
+//!   signature, FINAL over the member sweep (a same-named method's
 //!   signature can never leak through: the known-receiver-is-final
-//!   law), an inherent impl fn with its own;
+//!   law), an owner-matched method with its own;
 //! * a two-segment callee (`T::m(..)`) is the member's UNBOUND value
 //!   applied to the receiver: the same callee door answers the member,
 //!   and its verbatim signature renders with `self` in place
@@ -129,8 +129,8 @@ pub fn signature_help(w: &World, file: FileId, pos: u32) -> Option<SignatureHelp
         let ty_name = crate::resolve::named_recv(w, file, pos, recv_id)?;
         // the callee door answers the verdict — a member declared in
         // the type's own body prices with ITS signature (FINAL over
-        // the impl sweep — never a same-named impl fn's signature),
-        // an impl fn with its own
+        // the member sweep — never a same-named method's signature),
+        // a method with its own
         let fndef = crate::resolve::callee_fn_view(crate::resolve::member_callee(
             w,
             file,

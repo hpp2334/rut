@@ -28,7 +28,7 @@ use crate::world::{File, FileId, World};
 /// (self → the enclosing type, literals → primitives, paths → the
 /// bindings — read internally, never a caller-run pass — then module
 /// lets), and the member law (the type's own body → enum members →
-/// inherent impl methods → interface signatures) with every gate (the
+/// body methods → interface signatures) with every gate (the
 /// use-both rule, then the member-vis dial against the queried file —
 /// the site context) lives here. One rule for every host — hover,
 /// definition, and completion share it. The display family (type
@@ -139,7 +139,7 @@ fn resolve_on_ty<'a>(
         None => return MemberHit::UnknownReceiver,
     };
     // a member declared in the type's own body first — the form-keyed
-    // answer is FINAL over the impl sweep
+    // answer is FINAL over the member sweep
     if let Some(hit) = body_member(ty, member_text) {
         return MemberHit::Found(hit);
     }
@@ -158,15 +158,15 @@ fn resolve_on_ty<'a>(
             _ => MemberTarget::StructMember(m),
         });
     }
-    // inherent impl-block methods — where methods live since type
-    // bodies went fields-only; the owner string IS the target
-    // type's name. The mounted-over-embed law rides
-    // ([`type_decl`]'s): the world may carry the same owner twice —
-    // the dep walk's real origins and the ambient surface answering
-    // for a name nothing mounted — and the mount wins
-    // the sweep stays inside the resolved type's OWN package (an
-    // inherent impl lives in its type's module — a same-named type
-    // in another package owns its own methods, never these)
+    // owner-matched body methods in the same package — the
+    // duplicate-type sweep: the owner string IS the target type's
+    // name, never a spelling the file binds. The mounted-over-embed
+    // law rides ([`type_decl`]'s): the world may carry the same owner
+    // twice — the dep walk's real origins and the ambient surface
+    // answering for a name nothing mounted — and the mount wins. The
+    // sweep stays inside the resolved type's OWN package (a
+    // same-named type in another package owns its own methods, never
+    // these)
     let ty_pkg = ty.file.stamp.module.as_deref();
     let mut hits: Vec<(&File, FnView<'a>)> = Vec::new();
     for id in w.chain(file) {
@@ -183,7 +183,7 @@ fn resolve_on_ty<'a>(
     // the mounted-over-embed staging over the same hits (one home),
     // then ONE DECLARATION answers: every staged hit must be the same
     // node — the phase-27 same-node law the type lane's computed-head
-    // cell already spells. Two mounted impl fns of the owner name are
+    // cell already spells. Two mounted methods of the owner name are
     // two declarations, and the editor answers NEITHER (the first-take
     // is exactly the pick the compiler would refuse to make). The file
     // is compared by object identity (the world holds one `File` per
@@ -226,16 +226,24 @@ pub(crate) fn field_init<'a>(
 /// the resolved target's half of the member-vis gate — the same
 /// law the completion tier applies per row: the verdict names the
 /// declaring form and the gate reads the arm. A class's members and
-/// impl fns dial (the compiler's member vis); struct + host-struct
-/// members carry no dial, enum variants are the enum lane's rows,
+/// body methods dial; a struct's body methods dial while its fields
+/// stay public by law; enum variants are the enum lane's rows,
 /// interface signatures already answered behind the use-both gate,
 /// and the primitive rows are compiler-lowered (no dial — the
 /// engine's own contract).
 fn target_visible(w: &World, file: FileId, target: &MemberTarget<'_>) -> bool {
     match target {
         MemberTarget::ClassMember(m) => member_dial_allows(w, file, m.file, m.vis()),
-        MemberTarget::StructMember(_)
-        | MemberTarget::PrimitiveMember(_)
+        MemberTarget::StructMember(m) => {
+            // a struct's field is always public; a body METHOD takes
+            // the visibility dial exactly like a class's
+            if m.h.downcast::<MethodDeclNode>().is_some() {
+                member_dial_allows(w, file, m.file, m.vis())
+            } else {
+                true
+            }
+        }
+        MemberTarget::PrimitiveMember(_)
         | MemberTarget::EnumMember(_)
         | MemberTarget::IfaceMember(_) => true,
         MemberTarget::Method(f) => member_dial_allows(w, file, f.file, f.vis()),
@@ -442,8 +450,8 @@ fn body_member<'a>(ty: TyView<'a>, member: &str) -> Option<MemberTarget<'a>> {
 /// inference pass's slice share the body — the [`enclosing_type`]
 /// precedent: one law, two shapes). Per file in window order: a
 /// member declared in the type's own body answers FINAL (never a
-/// same-named impl fn from another file leaks past it — the
-/// known-receiver-is-final law), else the impl fn whose owner is the
+/// same-named method from another file leaks past it — the
+/// known-receiver-is-final law), else the method whose owner is the
 /// target type's name. UNGATED by design — the panel owns refusals;
 /// the display family (type inlay, param hints, signature help)
 /// prices what the door answers.
@@ -483,8 +491,8 @@ pub(crate) fn member_callee<'a>(
 /// the callee verdict's fn view — a body member wraps into the
 /// [`FnView`] over its own node (the `MethodDeclNode` downcast is
 /// infallible by the door's contract: [`body_member`] answers method
-/// rows only), an impl fn rides as recorded; an enum variant is no
-/// callee — nothing prices
+/// rows only), an owner-matched method rides as recorded; an enum
+/// variant is no callee — nothing prices
 pub(crate) fn callee_fn_view(t: MemberTarget<'_>) -> Option<FnView<'_>> {
     match t {
         MemberTarget::Method(f) => Some(f),
@@ -529,12 +537,12 @@ pub(crate) fn unique_free_fn(w: &World, file: FileId, name: &str) -> Option<Def>
     })
 }
 
-/// the class's designated constructor — `impl Logger {
-/// [constructor] pub fn new(..) -> Self }` — the ctor hover /
+/// the class's designated constructor — a body method
+/// `[constructor] pub fn new(..) -> Self` — the ctor hover /
 /// signature-help lanes' shared door. The sweep is the RESOLVED
 /// class's OWN FILE's, never a name-keyed flat sweep over the
-/// world (the compiler's inherent-impl rule: an inherent impl must
-/// live in its class's own module — module ↔ file is 1:1 — so a
+/// world (the compiler's member-home rule: a class's members live in
+/// its own body — module ↔ file is 1:1 — so a
 /// same-named class in another package can never donate a ctor,
 /// and a cross-module `[constructor]` impl is NOT a ctor of that
 /// class). First hit in the file's own source order (the checker
@@ -574,7 +582,7 @@ pub(crate) fn iface_decl<'a>(w: &'a World, file: FileId, name: &str) -> Option<T
 // ---- the enclosing-type walk (the self-receiver's resolver) ----
 
 /// the type whose body contains `pos` — a class/struct/interface body,
-/// or the target of the enclosing impl (via the method's owner). Over
+/// or the owner of the enclosing body method. Over
 /// any file window (the queried file alone or the inference pass's
 /// slice — one law, two shapes).
 pub(crate) fn enclosing_type<'a, I>(files: I, pos: u32) -> Option<TyView<'a>>
@@ -595,8 +603,8 @@ where
             }
         }
         for fv in f.fns() {
-            // the impl's target — the owner string IS the type's name
-            // (inherent impls own their methods)
+            // the body method's owner — the owner string IS the type's
+            // name
             let Some(target) = fv.owner() else {
                 continue;
             };
@@ -641,13 +649,14 @@ pub(crate) enum MemberTarget<'a> {
     /// a CLASS's own-body member — user `class` + engine `builtin class`;
     /// carries the vis dial
     ClassMember(MemberView<'a>),
-    /// a STRUCT's field — user `struct` + embedder `host struct`; no dial
+    /// a STRUCT's member — its fields carry no dial (always public),
+    /// its body methods take the vis dial
     StructMember(MemberView<'a>),
     /// a PRIMITIVE's member — `builtin primitive`: compiler-lowered contract
     PrimitiveMember(MemberView<'a>),
     /// an enum member
     EnumMember(MemberView<'a>),
-    /// an impl-block method
+    /// an body method
     Method(FnView<'a>),
     /// an interface's declared member
     IfaceMember(MemberView<'a>),

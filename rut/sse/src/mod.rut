@@ -20,31 +20,39 @@ use futures::{ sleep };
 
 /// one dispatched event
 pub struct SseEvent {
-    event: str;   // the event: field, "message" when the frame had none
-    data: str;    // the data: lines joined "\n" (no trailing newline)
-    id: ?str;     // this frame's id: field, nil when the frame had none
+    event: str; // the event: field, "message" when the frame had none
+    data: str; // the data: lines joined "\n" (no trailing newline)
+    id: ?str; // this frame's id: field, nil when the frame had none
 }
 
 pub class SseParser {
-    buf: bytes;       // the unconsumed raw octets (consumed prefix is sliced off)
-    scan: i32;        // the buf prefix already scanned terminator-less; an
-                      // UNDECIDED trailing "\r" keeps the cursor ON itself
-    bom: i32;         // BOM prefix matched so far (0..3); 4 = decided
-    last_event_id: ?str;    // the id: line's sticky fact (updated at line time)
-    retry: ?u32;      // the last retry: seen — the reconnection hint
-    ev_name: str;     // the pending frame's event: field ("" = none yet)
-    data: ?str;       // the pending frame's data join (nil = no data lines)
-    frame_id: ?str;   // the pending frame's id: field
-    saw_id: bool;     // THIS stream touched the id fact (set or clear) —
-                      // the sync key that lets a consumer carry the buffer
-                      // across id-less connections AND still honor the
-                      // empty-id reset (nil alone cannot tell the two apart)
-
+    buf: bytes; // the unconsumed raw octets (consumed prefix is sliced off)
+    scan: i32; // the buf prefix already scanned terminator-less; an
+    // UNDECIDED trailing "\r" keeps the cursor ON itself
+    bom: i32; // BOM prefix matched so far (0..3); 4 = decided
+    last_event_id: ?str; // the id: line's sticky fact (updated at line time)
+    retry: ?u32; // the last retry: seen — the reconnection hint
+    ev_name: str; // the pending frame's event: field ("" = none yet)
+    data: ?str; // the pending frame's data join (nil = no data lines)
+    frame_id: ?str; // the pending frame's id: field
+    saw_id: bool; // THIS stream touched the id fact (set or clear) —
+    // the sync key that lets a consumer carry the buffer
+    // across id-less connections AND still honor the
+    // empty-id reset (nil alone cannot tell the two apart)
 
     [constructor] pub fn new() -> Self {
-        return Self { buf: encode_utf8(""), scan: 0, bom: 0, last_event_id: nil,
-                      retry: nil, ev_name: "", data: nil, frame_id: nil,
-                      saw_id: false };
+        return
+            Self {
+                buf: encode_utf8(""),
+                scan: 0,
+                bom: 0,
+                last_event_id: nil,
+                retry: nil,
+                ev_name: "",
+                data: nil,
+                frame_id: nil,
+                saw_id: false,
+            };
     }
 
     /// append one chunk's octets — O(tail + chunk): the consumed prefix
@@ -63,8 +71,8 @@ pub class SseParser {
         while (self.bom < 4) {
             let n = self.buf.len();
             if (n >= 3) {
-                if (self.buf[0] as i32 == 0xEF && self.buf[1] as i32 == 0xBB
-                    && self.buf[2] as i32 == 0xBF) {
+                if (self.buf[0] as i32 == 0xEF && self.buf[1] as i32 == 0xBB &&
+                    self.buf[2] as i32 == 0xBF) {
                     self.buf = self.buf.slice(3, n);
                 }
                 // else: no strip — mid-stream BOMs are data
@@ -73,8 +81,12 @@ pub class SseParser {
                 // a strict prefix of the BOM is undecidable — wait for
                 // more octets; anything else decides "no strip" now
                 let pef = true;
-                if (n >= 1 && self.buf[0] as i32 != 0xEF) { pef = false; }
-                if (n >= 2 && self.buf[1] as i32 != 0xBB) { pef = false; }
+                if (n >= 1 && self.buf[0] as i32 != 0xEF) {
+                    pef = false;
+                }
+                if (n >= 2 && self.buf[1] as i32 != 0xBB) {
+                    pef = false;
+                }
                 if (!pef) {
                     self.bom = 4;
                 } else {
@@ -86,8 +98,12 @@ pub class SseParser {
         while (true) {
             let found = self.find_line();
             let le = found.0;
-            if (le == -2) { return nil; }   // the undecided trailing CR
-            if (le == -1) { return nil; }   // need more octets
+            if (le == -2) {
+                return nil; // the undecided trailing CR
+            }
+            if (le == -1) {
+                return nil; // need more octets
+            }
             let term = found.1;
             if (le == 0) {
                 // the BLANK line — the dispatch point
@@ -97,7 +113,9 @@ pub class SseParser {
                     self.frame_id = nil;
                 } else {
                     let ev = self.ev_name;
-                    if (ev == "") { ev = "message"; }
+                    if (ev == "") {
+                        ev = "message";
+                    }
                     let d: str = self.data!;
                     let e = SseEvent { event: ev, data: d, id: self.frame_id };
                     self.ev_name = "";
@@ -126,16 +144,22 @@ pub class SseParser {
     }
 
     /// the id: line's sticky fact — the Last-Event-ID a reconnect sends
-    pub fn last_event_id(self) -> ?str { return self.last_event_id; }
+    pub fn last_event_id(self) -> ?str {
+        return self.last_event_id;
+    }
 
     /// the server's reconnection hint (the last retry: seen) — a fact
     /// the consumer MAY honor; the parser never sleeps for you
-    pub fn retry_hint(self) -> ?u32 { return self.retry; }
+    pub fn retry_hint(self) -> ?u32 {
+        return self.retry;
+    }
 
     /// whether THIS stream set or cleared the id fact — the consumer's
     /// sync key (an id-less connection must carry the old buffer; an
     /// empty `id:` must clear it)
-    fn saw_id(self) -> bool { return self.saw_id; }
+    fn saw_id(self) -> bool {
+        return self.saw_id;
+    }
 
     /// the next terminator from the scan cursor: `(line_end, term)`;
     /// `(-1, 0)` — no terminator (the cursor parked at the end);
@@ -145,10 +169,14 @@ pub class SseParser {
         let i = self.scan;
         while (i < n) {
             let c = self.buf[i] as i32;
-            if (c == 0x0A) { return (i, 1); }
+            if (c == 0x0A) {
+                return (i, 1);
+            }
             if (c == 0x0D) {
                 if (i + 1 < n) {
-                    if (self.buf[i + 1] as i32 == 0x0A) { return (i, 2); }
+                    if (self.buf[i + 1] as i32 == 0x0A) {
+                        return (i, 2);
+                    }
                     return (i, 1);
                 }
                 // the CR is the LAST octet — it may yet pair with an
@@ -176,7 +204,10 @@ pub class SseParser {
         let c: i32 = -1;
         let i: i32 = 0;
         while (i < n) {
-            if (line.code_at(i) as i32 == 0x3A) { c = i; break; }
+            if (line.code_at(i) as i32 == 0x3A) {
+                c = i;
+                break;
+            }
             i += 1;
         }
         let name: str = line;
@@ -214,7 +245,9 @@ pub class SseParser {
             // a NUL anywhere ignores the line entirely
             let j: i32 = 0;
             while (j < value.len()) {
-                if (value.code_at(j) as i32 == 0) { return; }
+                if (value.code_at(j) as i32 == 0) {
+                    return;
+                }
                 j += 1;
             }
             self.last_event_id = value;
@@ -240,7 +273,9 @@ pub class SseParser {
         let i: i32 = 0;
         while (i < n) {
             let c = v.code_at(i) as i32;
-            if (c < 0x30 || c > 0x39) { return; }   // not all digits — ignored
+            if (c < 0x30 || c > 0x39) {
+                return; // not all digits — ignored
+            }
             let d: i64 = (c - 0x30) as i64;
             if (acc > (4294967295i64 - d) / 10i64) {
                 sat = true;
@@ -257,7 +292,6 @@ pub class SseParser {
     }
 }
 
-
 /// one connection over a chunk-source closure — EventSource mints
 /// one per connection; the pull-feed machinery lives HERE. The
 /// source answers one future per chunk; a nil chunk is over
@@ -265,10 +299,9 @@ pub class SseParser {
 /// the wrapper never knows). Pkg-INTERNAL: the public doors are the
 /// parser above and the follow door below.
 class SseStream {
-    f: fn() -> Future<?bytes>;   // the chunk source
-    p: SseParser;                // the grammar engine
-    ended: bool;                 // the source answered nil once
-
+    f: fn() -> Future<?bytes>; // the chunk source
+    p: SseParser; // the grammar engine
+    ended: bool; // the source answered nil once
 
     fn over(f: fn() -> Future<?bytes>) -> Self {
         return Self { f: f, p: SseParser::new(), ended: false };
@@ -279,28 +312,38 @@ class SseStream {
     /// own repeat-nil law). Buffered events drain one per call
     /// BEFORE the source is pulled again.
     fn next(self) -> Future<?SseEvent> {
-        return async {
-            while (true) {
-                let ev = self.p.next();
-                if (ev != nil) { return ev; }
-                if (self.ended) { return nil; }
-                let f = self.f;
-                let c = await f();
-                if (c == nil) {
-                    self.ended = true;
-                    return nil;
+        return
+            async {
+                while (true) {
+                    let ev = self.p.next();
+                    if (ev != nil) {
+                        return ev;
+                    }
+                    if (self.ended) {
+                        return nil;
+                    }
+                    let f = self.f;
+                    let c = await f();
+                    if (c == nil) {
+                        self.ended = true;
+                        return nil;
+                    }
+                    self.p.feed(c!);
                 }
-                self.p.feed(c!);
-            }
-        };
+            };
     }
 
     /// the parser's sticky facts, forwarded
-    fn last_event_id(self) -> ?str { return self.p.last_event_id(); }
-    fn retry_hint(self) -> ?u32 { return self.p.retry_hint(); }
-    fn saw_id(self) -> bool { return self.p.saw_id(); }
+    fn last_event_id(self) -> ?str {
+        return self.p.last_event_id();
+    }
+    fn retry_hint(self) -> ?u32 {
+        return self.p.retry_hint();
+    }
+    fn saw_id(self) -> bool {
+        return self.p.saw_id();
+    }
 }
-
 
 /// the follow door — the EventSource semantics: GET + your headers,
 /// the events of one connection, and on connection end the spec's
@@ -317,17 +360,23 @@ class SseStream {
 pub class EventSource {
     client: HttpClient;
     url: str;
-    headers: str;          // "\n"-joined "Name: value" lines ("" = none)
-    closed: bool;          // the consumer's stop
-    conn: ?SseStream;      // the current connection (nil = connect)
-    last_event_id: ?str;   // the spec's buffer, carried across connects
-    retry: ?u32;           // the spec's reconnection time (sticky)
-
+    headers: str; // "\n"-joined "Name: value" lines ("" = none)
+    closed: bool; // the consumer's stop
+    conn: ?SseStream; // the current connection (nil = connect)
+    last_event_id: ?str; // the spec's buffer, carried across connects
+    retry: ?u32; // the spec's reconnection time (sticky)
 
     [constructor] pub fn follow(client: HttpClient, url: str) -> Self {
-        return Self { client: client, url: url, headers: "",
-                      closed: false, conn: nil,
-                      last_event_id: nil, retry: nil };
+        return
+            Self {
+                client: client,
+                url: url,
+                headers: "",
+                closed: false,
+                conn: nil,
+                last_event_id: nil,
+                retry: nil,
+            };
     }
 
     /// a request header every connection carries (repeatable)
@@ -343,7 +392,9 @@ pub class EventSource {
     /// the stop — future next() calls answer nil; false when already
     /// closed. A PARKED next() applies at its next checkpoint.
     pub fn close(self) -> bool {
-        if (self.closed) { return false; }
+        if (self.closed) {
+            return false;
+        }
         self.closed = true;
         return true;
     }
@@ -352,67 +403,83 @@ pub class EventSource {
     /// that answered a non-200 status (the server's stop). Never a
     /// trap on network trouble; nil is the only failure.
     pub fn next(self) -> Future<?SseEvent> {
-        return async {
-            while (true) {
-                if (self.closed) { return nil; }
-                if (self.conn == nil) {
-                    // connect: rebuild the request from the template —
-                    // replay the header block, then the carried id
-                    let b = self.client.get(self.url);
-                    b = replay_headers(b, self.headers);
-                    if (self.last_event_id != nil) {
-                        let id: str = self.last_event_id!;
-                        b = b.header("Last-Event-ID", id);
-                    }
-                    let (resp, err) = await b.build().send();
-                    if (err != nil) {
-                        // transport failure: the browser waits and retries
-                        let ms = self.delay();
-                        await sleep(ms);
-                        continue;
-                    }
-                    if (resp!.status() != 200) {
-                        self.closed = true;   // the server's stop
+        return
+            async {
+                while (true) {
+                    if (self.closed) {
                         return nil;
                     }
-                    let s = resp!.byte_stream();
-                    self.conn = SseStream::over(() => s.next());
+                    if (self.conn == nil) {
+                        // connect: rebuild the request from the template —
+                        // replay the header block, then the carried id
+                        let b = self.client.get(self.url);
+                        b = replay_headers(b, self.headers);
+                        if (self.last_event_id != nil) {
+                            let id: str = self.last_event_id!;
+                            b = b.header("Last-Event-ID", id);
+                        }
+                        let (resp, err) = await b.build().send();
+                        if (err != nil) {
+                            // transport failure: the browser waits and retries
+                            let ms = self.delay();
+                            await sleep(ms);
+                            continue;
+                        }
+                        if (resp!.status() != 200) {
+                            self.closed = true; // the server's stop
+                            return nil;
+                        }
+                        let s = resp!.byte_stream();
+                        self.conn = SseStream::over(() => s.next());
+                    }
+                    let c: SseStream = self.conn!;
+                    let ev = await c.next();
+                    // keep the carried facts current — but only the facts
+                    // THIS connection touched: an id-less/retry-less
+                    // connection must carry the old buffer and delay (the
+                    // spec's sticky state), while the empty `id:` reset
+                    // propagates through `saw_id`
+                    if (c.saw_id()) {
+                        self.last_event_id = c.last_event_id();
+                    }
+                    let hint = c.retry_hint();
+                    if (hint != nil) {
+                        self.retry = hint;
+                    }
+                    if (ev != nil) {
+                        return ev;
+                    }
+                    // the connection ended (EOF or wire death — both
+                    // reconnect, the spec's law): drop it, wait, connect
+                    // again
+                    self.conn = nil;
+                    if (self.closed) {
+                        return nil;
+                    }
+                    let ms = self.delay();
+                    await sleep(ms);
                 }
-                let c: SseStream = self.conn!;
-                let ev = await c.next();
-                // keep the carried facts current — but only the facts
-                // THIS connection touched: an id-less/retry-less
-                // connection must carry the old buffer and delay (the
-                // spec's sticky state), while the empty `id:` reset
-                // propagates through `saw_id`
-                if (c.saw_id()) { self.last_event_id = c.last_event_id(); }
-                let hint = c.retry_hint();
-                if (hint != nil) { self.retry = hint; }
-                if (ev != nil) { return ev; }
-                // the connection ended (EOF or wire death — both
-                // reconnect, the spec's law): drop it, wait, connect
-                // again
-                self.conn = nil;
-                if (self.closed) { return nil; }
-                let ms = self.delay();
-                await sleep(ms);
-            }
-        };
+            };
     }
 
     // the delay: the last retry: seen, else the 3000 ms default
     fn delay(self) -> u32 {
         let ms: u32 = 3000;
-        if (self.retry != nil) { ms = self.retry!; }
+        if (self.retry != nil) {
+            ms = self.retry!;
+        }
         return ms;
     }
 
     /// the observable facts — the spec's buffer and the sticky
     /// reconnection time (readbacks, never composition inputs)
-    pub fn last_event_id(self) -> ?str { return self.last_event_id; }
-    pub fn retry_hint(self) -> ?u32 { return self.retry; }
+    pub fn last_event_id(self) -> ?str {
+        return self.last_event_id;
+    }
+    pub fn retry_hint(self) -> ?u32 {
+        return self.retry;
+    }
 }
-
 
 /// replay a "\n"-joined "Name: value" header block onto a fresh
 /// builder — the connect branch's template walk (the parser's own
@@ -430,8 +497,7 @@ fn replay_headers(b: RequestBuilder, block: str) -> RequestBuilder {
                 let at: i32 = -1;
                 let j: i32 = 1;
                 while (j < ln) {
-                    if (line.code_at(j) as i32 == 0x20
-                        && line.code_at(j - 1) as i32 == 0x3A) {
+                    if (line.code_at(j) as i32 == 0x20 && line.code_at(j - 1) as i32 == 0x3A) {
                         at = j - 1;
                         break;
                     }

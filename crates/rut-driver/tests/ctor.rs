@@ -1,6 +1,6 @@
 //! The `[constructor]` designation — the third designated surface beside
 //! `[disposal]`/`[iterable]`. The call form `Type(..)` binds to the ONE
-//! `[constructor]`-marked impl member of the class: a call-site consumer
+//! `[constructor]`-marked body member of the class: a call-site consumer
 //! (the lowering is byte-identical to `Type.ctor(..)`), never an engine
 //! row. The pins here:
 //!
@@ -254,17 +254,17 @@ fn duplicate_constructor_names_both_members() {
     );
     assert!(
         ds.iter()
-            .any(|d| d.contains("`origin` and `from_xy` both designate the construction surface")),
+            .any(|d| d.contains("`from_xy` and `origin` both designate the construction surface")),
         "the duplicate names both spellings: {ds:?}"
     );
-    // an earlier impl block's member counts too (the decl carries it)
+    // an earlier body member counts too (the decl carries it)
     let ds = diags_of(
         "class Point { x: f32; y: f32; \n             [constructor] pub fn from_xy(x: f32, y: f32) -> Self { return Self { x: x, y: y }; }         \n             [constructor] pub fn origin() -> Self { return Self { x: 0.0, y: 0.0 }; }         }                           entry fn main() { }\n",
     );
     assert!(
         ds.iter()
             .any(|d| d.contains("`from_xy` and `origin` both designate the construction surface")),
-        "the second impl block's member names the first: {ds:?}"
+        "the second body member names the first: {ds:?}"
     );
 }
 
@@ -353,8 +353,8 @@ fn unknown_words_name_the_three_designated_surfaces() {
 }
 
 #[test]
-fn markers_outside_inherent_bodies_stay_parse_rejects() {
-    // Law 4's pin: parse_member_marker only runs in the inherent arm —
+fn markers_outside_body_members_stay_parse_rejects() {
+    // Law 4's pin: parse_member_marker only runs in a type body —
     // an interface member's marker dies at the parser
     let p = rut_ast::parser::parse_with_recover(
         "interface I { [constructor] fn make() -> i32; }".to_string(),

@@ -26,12 +26,24 @@
 // needs the members ON the type, and primitives carry none. The box is
 // the spelled, sound shape.)
 
-use nmap_host::{ map_new, map_len,
-            map_hput, map_hfind, map_hremove,
-            map_hput_sv, map_hfind_sv, map_hremove_sv,
-            map_hvput, map_hvget, map_hvremove,
-            map_hvput_sv, map_hvget_sv, map_hvremove_sv,
-            map_iter_new, map_iter_next };
+use nmap_host::{
+    map_new,
+    map_len,
+    map_hput,
+    map_hfind,
+    map_hremove,
+    map_hput_sv,
+    map_hfind_sv,
+    map_hremove_sv,
+    map_hvput,
+    map_hvget,
+    map_hvremove,
+    map_hvput_sv,
+    map_hvget_sv,
+    map_hvremove_sv,
+    map_iter_new,
+    map_iter_next,
+};
 
 // ---------------------------------------------------- the owners ----
 
@@ -39,8 +51,7 @@ use nmap_host::{ map_new, map_len,
 // hashes, handles, and the value cells all live host-side. Admission
 // is the union bound itself.
 pub class HashMap<K requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | bool | str | bytes, V> {
-    t: opaque;    // the host table — the whole state
-
+    t: opaque; // the host table — the whole state
 
     [constructor] pub fn new() -> Self {
         return HashMap::with_capacity(8);
@@ -58,7 +69,7 @@ pub class HashMap<K requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | bool 
     // hash/eq only.
     pub fn put(self, k: K, v: V) -> bool {
         let ans = map_hvput(self.t, opaque(k), opaque(v));
-        return (ans & 1) == 1;
+        return ans & 1 == 1;
     }
 
     // `nil` = absent; a hit answers the stored cell
@@ -67,7 +78,9 @@ pub class HashMap<K requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | bool 
     // reading the pre-replace value exactly as before.
     pub fn get(self, k: K) -> ?V {
         let cell = map_hvget(self.t, opaque(k));
-        if (cell == nil) { return nil; }
+        if (cell == nil) {
+            return nil;
+        }
         return opaque::downcast<V>(cell!);
     }
 
@@ -99,14 +112,16 @@ pub class HashMap<K requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | bool 
     /// seals at this edge, as in `put`.
     pub fn put_range(self, parent: str, off: i32, len: i32, v: V) -> bool {
         let ans = map_hvput_sv(self.t, parent, off, len, opaque(v));
-        return (ans & 1) == 1;
+        return ans & 1 == 1;
     }
 
     /// `nil` = absent; a hit answers the stored value (the `get` law,
     /// through the box).
     pub fn get_range(self, parent: str, off: i32, len: i32) -> ?V {
         let cell = map_hvget_sv(self.t, parent, off, len);
-        if (cell == nil) { return nil; }
+        if (cell == nil) {
+            return nil;
+        }
         return opaque::downcast<V>(cell!);
     }
 
@@ -143,19 +158,19 @@ pub class HashMap<K requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | bool 
         let cur = map_iter_new(self.t, type_id<K>());
         let cell = map_iter_next(cur);
         while (cell != nil) {
-            if (!emit(opaque::downcast<K>(cell!)!)) { break; }
+            if (!emit(opaque::downcast<K>(cell!)!)) {
+                break;
+            }
             cell = map_iter_next(cur);
         }
     }
 }
-
 
 // `HashSet<T>` — the same host table, no value machinery: it shares
 // the map's `hput` lane and reads bit 0 of the packed answer, the
 // handle ignored.
 pub class HashSet<T requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | bool | str | bytes> {
     t: opaque;
-
 
     [constructor] pub fn new() -> Self {
         return HashSet::with_capacity(8);
@@ -167,7 +182,7 @@ pub class HashSet<T requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | bool 
 
     // `true` when the element was newly added (bit 0 of the answer).
     pub fn put(self, t: T) -> bool {
-        return (map_hput(self.t, opaque(t)) & 1) == 1;
+        return map_hput(self.t, opaque(t)) & 1 == 1;
     }
 
     pub fn has(self, t: T) -> bool {
@@ -190,9 +205,10 @@ pub class HashSet<T requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | bool 
         let cur = map_iter_new(self.t, type_id<T>());
         let cell = map_iter_next(cur);
         while (cell != nil) {
-            if (!emit(opaque::downcast<T>(cell!)!)) { break; }
+            if (!emit(opaque::downcast<T>(cell!)!)) {
+                break;
+            }
             cell = map_iter_next(cur);
         }
     }
 }
-

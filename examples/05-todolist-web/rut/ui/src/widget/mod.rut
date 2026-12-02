@@ -73,7 +73,6 @@ pub struct Widget {
     // -- layout
     children: Vec<Widget> = Vec::new();
 
-
     /// Append a child (no variadics — one at a time, per §2.4).
     pub fn w(self, child: Widget) -> Self {
         self.children.push(child);
@@ -208,66 +207,72 @@ pub(pkg) fn of_check(on: bool) -> Widget {
 // ---- the fluent builders (impl Widget, `self -> Self`) ----------
 // The constructors live in the component section (§5).
 
-
 // ---- the predicates (read by the lowering and the diff) -------------
 
 pub(pkg) fn kind_name(w: Widget) -> str {
-    return when (w.kind) {
-        WKind::Column -> "Column",
-        WKind::Row -> "Row",
-        WKind::Spacer -> "Spacer",
-        WKind::Card -> "Card",
-        WKind::Text -> "Text",
-        WKind::Button -> "Button",
-        WKind::Checkbox -> "Checkbox",
-        WKind::Field -> "Field",
-    };
+    return
+        when (w.kind) {
+            WKind::Column -> "Column",
+            WKind::Row -> "Row",
+            WKind::Spacer -> "Spacer",
+            WKind::Card -> "Card",
+            WKind::Text -> "Text",
+            WKind::Button -> "Button",
+            WKind::Checkbox -> "Checkbox",
+            WKind::Field -> "Field",
+        };
 }
 
 pub(pkg) fn is_text(w: Widget) -> bool {
-    return when (w.kind) {
-        WKind::Text -> true,
-        else -> false,
-    };
+    return
+        when (w.kind) {
+            WKind::Text -> true,
+            else -> false,
+        };
 }
 
 pub(pkg) fn is_field(w: Widget) -> bool {
-    return when (w.kind) {
-        WKind::Field -> true,
-        else -> false,
-    };
+    return
+        when (w.kind) {
+            WKind::Field -> true,
+            else -> false,
+        };
 }
 
 pub(pkg) fn is_check(w: Widget) -> bool {
-    return when (w.kind) {
-        WKind::Checkbox -> true,
-        else -> false,
-    };
+    return
+        when (w.kind) {
+            WKind::Checkbox -> true,
+            else -> false,
+        };
 }
 
 pub(pkg) fn is_button(w: Widget) -> bool {
-    return when (w.kind) {
-        WKind::Button -> true,
-        else -> false,
-    };
+    return
+        when (w.kind) {
+            WKind::Button -> true,
+            else -> false,
+        };
 }
 
 /// Whose text content is real: Text's words and a Button's label.
 pub(pkg) fn takes_text(w: Widget) -> bool {
-    return when (w.kind) {
-        WKind::Text -> true,
-        WKind::Button -> true,
-        else -> false,
-    };
+    return
+        when (w.kind) {
+            WKind::Text -> true,
+            WKind::Button -> true,
+            else -> false,
+        };
 }
 
 pub(pkg) fn takes_children(w: Widget) -> bool {
-    return when (w.kind) {
-        WKind::Column -> true,
-        WKind::Row -> true,
-        WKind::Card -> true,
-        else -> false,
-    };
+    return
+        when (w.kind) {
+            WKind::Column -> true,
+            WKind::Row -> true,
+            WKind::Card -> true,
+            else -> false,
+        };
 }
 
 /// The diff's identity for one child among its siblings: the explicit
@@ -283,4 +288,3 @@ pub(pkg) fn key_of(w: Widget, i: i32) -> str {
     }
     return f"@{i}";
 }
-

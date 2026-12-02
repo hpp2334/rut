@@ -1,8 +1,8 @@
 // `struct`: the record keyword. By reference:
 // every binding SHARES its cell — assignment is an O(1) handle move, and
 // a mutation through any binding is visible through all of them. All
-// fields public. Methods and impl blocks ARE allowed (see classes for
-// impls); here the idiom stays data + free functions. Constructed ONLY
+// fields public. Methods live in the body (see classes); here the
+// idiom stays data + free functions. Constructed ONLY
 // by literal, everywhere (module-level `const` initializers included).
 
 use ink::{ Logger };

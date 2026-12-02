@@ -30,9 +30,8 @@
 // cell, whose `out` slot shares the ONE host box): appends through an
 // alias are visible through the original; copies happen at exactly
 // two engineered points (build's materialization, growth's prefix
-// move). Methods live in an `impl` block; mutating members take the
-// `self` receiver (the checker's license to mutate through the
-// shared handle, never a copy trigger).
+// move). Mutating members take the `self` receiver (the checker's
+// license to mutate through the shared handle, never a copy trigger).
 //
 // For the common accumulator shape — `out = f"{out}{t}"` — no builder
 // is needed at all: the engine's concat fast path appends in place,
@@ -45,8 +44,7 @@
 use strbuild_host::{ sb_new, sb_push, sb_push_code, sb_len, sb_finish };
 
 pub class StringBuilder {
-    out: opaque;          // the host box — the whole pkg is this field
-
+    out: opaque; // the host box — the whole pkg is this field
 
     // grow from small
     [constructor] pub fn new() -> Self {
@@ -81,4 +79,3 @@ pub class StringBuilder {
         return sb_finish(self.out);
     }
 }
-

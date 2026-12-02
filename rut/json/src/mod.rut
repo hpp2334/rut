@@ -113,46 +113,58 @@ pub enum EncodeErrorKind { Depth, NotFinite, KeyUnsupported, Misuse }
 
 pub struct DecodeJsonError {
     kind: DecodeErrorKind;
-    at: i64;        // codepoint offset in the input doc
-    got: str;       // the offending text (failure path only — never built on success)
-    expected: str;  // what the schema asked for here
+    at: i64; // codepoint offset in the input doc
+    got: str; // the offending text (failure path only — never built on success)
+    expected: str; // what the schema asked for here
 }
 
 pub struct EncodeJsonError {
     kind: EncodeErrorKind;
-    at: i64;        // codepoint offset in the output so far
-    path: str;      // the lazily-built `$.rows[3].name` spelling
+    at: i64; // codepoint offset in the output so far
+    path: str; // the lazily-built `$.rows[3].name` spelling
 }
 
 // ---- the writer ----
 
 pub class JsonWriter {
-    out: StringBuilder;  // THE accumulator — the std builder pkg's class
-    top: i32;            // open levels (the 128 cap)
-    st_kind: [i32];      // per level: 1 object, 2 array — 128 slots, the cap
-    st_key: [?str];      // per object level: the pending key (nil until key())
-    st_pend: [bool];     // per object level: a key awaits its value
-    st_n: [i32];         // per level: children written (comma bookkeeping)
+    out: StringBuilder; // THE accumulator — the std builder pkg's class
+    top: i32; // open levels (the 128 cap)
+    st_kind: [i32]; // per level: 1 object, 2 array — 128 slots, the cap
+    st_key: [?str]; // per object level: the pending key (nil until key())
+    st_pend: [bool]; // per object level: a key awaits its value
+    st_n: [i32]; // per level: children written (comma bookkeeping)
     err: ?EncodeJsonError; // THE failure channel — the struct itself
-    qt: [u8];            // quote's escape-class table: `"`->1, `\`->2,
-                         // C0 controls->3, everything else 0 (safe)
-
+    qt: [u8]; // quote's escape-class table: `"`->1, `\`->2,
+    // C0 controls->3, everything else 0 (safe)
 
     pub fn new() -> Self {
         let qt: [u8] = [0; 257];
         qt[0x22] = 1;
         qt[0x5C] = 2;
         let c: i32 = 0;
-        while (c < 0x20) { qt[c] = 3; c += 1; }
-        return Self { out: StringBuilder::with_cap(1024), top: 0, st_kind: [0; 128],
-                      st_key: [nil; 128], st_pend: [false; 128], st_n: [0; 128],
-                      err: nil, qt: qt };
+        while (c < 0x20) {
+            qt[c] = 3;
+            c += 1;
+        }
+        return
+            Self {
+                out: StringBuilder::with_cap(1024),
+                top: 0,
+                st_kind: [0; 128],
+                st_key: [nil; 128],
+                st_pend: [false; 128],
+                st_n: [0; 128],
+                err: nil,
+                qt: qt,
+            };
     }
 
     // the terminal door — sticky failure first, then the balance check,
     // then the builder's ONE materialization
     pub fn finish(self) -> (?str, ?EncodeJsonError) {
-        if (self.err != nil) { return (nil, self.err); }
+        if (self.err != nil) {
+            return (nil, self.err);
+        }
         if (self.top != 0) {
             self.fail(EncodeErrorKind::Misuse);
             return (nil, self.err);
@@ -168,12 +180,11 @@ pub class JsonWriter {
     // the first failure wins: `at` is the output offset so far, the
     // path is assembled ONLY here (failure path)
     pub fn fail(self, kind: EncodeErrorKind) {
-        if (self.err != nil) { return; }
-        self.err = EncodeJsonError {
-            kind: kind,
-            at: self.out.len() as i64,
-            path: self.build_path(),
-        };
+        if (self.err != nil) {
+            return;
+        }
+        self.err =
+            EncodeJsonError { kind: kind, at: self.out.len() as i64, path: self.build_path() };
     }
 
     // `$.rows[3].name` — assembled ONLY here (failure path)
@@ -200,10 +211,14 @@ pub class JsonWriter {
     // the value-position advance: top level needs nothing, an array
     // level owns its comma, an object level requires the pending key
     fn before_value(self) -> bool {
-        if (self.top == 0) { return true; }
+        if (self.top == 0) {
+            return true;
+        }
         let idx = self.top - 1;
         if (self.st_kind[idx] == 2) {
-            if (self.st_n[idx] > 0) { self.out.append(","); }
+            if (self.st_n[idx] > 0) {
+                self.out.append(",");
+            }
             self.st_n[idx] += 1;
             return true;
         }
@@ -216,9 +231,16 @@ pub class JsonWriter {
     }
 
     pub fn begin_object(self) {
-        if (self.err != nil) { return; }
-        if (self.top == 128) { self.fail(EncodeErrorKind::Depth); return; }
-        if (!self.before_value()) { return; }
+        if (self.err != nil) {
+            return;
+        }
+        if (self.top == 128) {
+            self.fail(EncodeErrorKind::Depth);
+            return;
+        }
+        if (!self.before_value()) {
+            return;
+        }
         let i = self.top;
         self.st_kind[i] = 1;
         self.st_key[i] = nil;
@@ -229,9 +251,16 @@ pub class JsonWriter {
     }
 
     pub fn begin_array(self) {
-        if (self.err != nil) { return; }
-        if (self.top == 128) { self.fail(EncodeErrorKind::Depth); return; }
-        if (!self.before_value()) { return; }
+        if (self.err != nil) {
+            return;
+        }
+        if (self.top == 128) {
+            self.fail(EncodeErrorKind::Depth);
+            return;
+        }
+        if (!self.before_value()) {
+            return;
+        }
         let i = self.top;
         self.st_kind[i] = 2;
         self.st_key[i] = nil;
@@ -242,32 +271,64 @@ pub class JsonWriter {
     }
 
     pub fn end_object(self) {
-        if (self.err != nil) { return; }
-        if (self.top == 0) { self.fail(EncodeErrorKind::Misuse); return; }
+        if (self.err != nil) {
+            return;
+        }
+        if (self.top == 0) {
+            self.fail(EncodeErrorKind::Misuse);
+            return;
+        }
         let idx = self.top - 1;
-        if (self.st_kind[idx] != 1) { self.fail(EncodeErrorKind::Misuse); return; }
-        if (self.st_pend[idx]) { self.fail(EncodeErrorKind::Misuse); return; }
+        if (self.st_kind[idx] != 1) {
+            self.fail(EncodeErrorKind::Misuse);
+            return;
+        }
+        if (self.st_pend[idx]) {
+            self.fail(EncodeErrorKind::Misuse);
+            return;
+        }
         self.out.append("}");
         self.top -= 1;
     }
 
     pub fn end_array(self) {
-        if (self.err != nil) { return; }
-        if (self.top == 0) { self.fail(EncodeErrorKind::Misuse); return; }
+        if (self.err != nil) {
+            return;
+        }
+        if (self.top == 0) {
+            self.fail(EncodeErrorKind::Misuse);
+            return;
+        }
         let idx = self.top - 1;
-        if (self.st_kind[idx] != 2) { self.fail(EncodeErrorKind::Misuse); return; }
+        if (self.st_kind[idx] != 2) {
+            self.fail(EncodeErrorKind::Misuse);
+            return;
+        }
         self.out.append("]");
         self.top -= 1;
     }
 
     // the `"k":` half — the object level's comma belongs to the key
     pub fn key(self, k: str) {
-        if (self.err != nil) { return; }
-        if (self.top == 0) { self.fail(EncodeErrorKind::Misuse); return; }
+        if (self.err != nil) {
+            return;
+        }
+        if (self.top == 0) {
+            self.fail(EncodeErrorKind::Misuse);
+            return;
+        }
         let idx = self.top - 1;
-        if (self.st_kind[idx] != 1) { self.fail(EncodeErrorKind::Misuse); return; }
-        if (self.st_pend[idx]) { self.fail(EncodeErrorKind::Misuse); return; }
-        if (self.st_n[idx] > 0) { self.out.append(","); }
+        if (self.st_kind[idx] != 1) {
+            self.fail(EncodeErrorKind::Misuse);
+            return;
+        }
+        if (self.st_pend[idx]) {
+            self.fail(EncodeErrorKind::Misuse);
+            return;
+        }
+        if (self.st_n[idx] > 0) {
+            self.out.append(",");
+        }
         self.st_n[idx] += 1;
         self.st_key[idx] = k;
         self.st_pend[idx] = true;
@@ -277,22 +338,34 @@ pub class JsonWriter {
 
     // an escaped JSON string (value position)
     pub fn string(self, s: str) {
-        if (self.err != nil) { return; }
-        if (!self.before_value()) { return; }
+        if (self.err != nil) {
+            return;
+        }
+        if (!self.before_value()) {
+            return;
+        }
         self.out.append(self.quote(s));
     }
 
     // a JSON number lexeme the PROGRAM produced — trusted, never
     // re-validated here
     pub fn number(self, t: str) {
-        if (self.err != nil) { return; }
-        if (!self.before_value()) { return; }
+        if (self.err != nil) {
+            return;
+        }
+        if (!self.before_value()) {
+            return;
+        }
         self.out.append(t);
     }
 
     pub fn boolean(self, b: bool) {
-        if (self.err != nil) { return; }
-        if (!self.before_value()) { return; }
+        if (self.err != nil) {
+            return;
+        }
+        if (!self.before_value()) {
+            return;
+        }
         if (b) {
             self.out.append("true");
             return;
@@ -301,8 +374,12 @@ pub class JsonWriter {
     }
 
     pub fn null(self) {
-        if (self.err != nil) { return; }
-        if (!self.before_value()) { return; }
+        if (self.err != nil) {
+            return;
+        }
+        if (!self.before_value()) {
+            return;
+        }
         self.out.append("null");
     }
 
@@ -313,7 +390,7 @@ pub class JsonWriter {
     // — the slice-per-char walk it replaced stays dead.
     fn quote(self, s: str) -> str {
         let r = class_scan(s, 0, self.qt);
-        if ((r & 255) == 0) {
+        if (r & 255 == 0) {
             // the clean path: one append, zero per-char work
             return f"\"{s}\"";
         }
@@ -328,7 +405,9 @@ pub class JsonWriter {
     fn quote_slow(self, s: str, first: i32) -> str {
         let b = StringBuilder::with_cap(s.len() * 2 + 2);
         b.append("\"");
-        if (first > 0) { b.append(s.slice(0, first)); }
+        if (first > 0) {
+            b.append(s.slice(0, first));
+        }
         let n = s.len();
         let i: i32 = first;
         while (i < n) {
@@ -350,7 +429,7 @@ pub class JsonWriter {
             } else if (c < 0x20) {
                 // \u00xx — c < 0x20, so both hex digits come from the low byte
                 let hex = "0123456789abcdef";
-                let hi = (c >> 4) & 15;
+                let hi = c >> 4 & 15;
                 let lo = c & 15;
                 let hs = hex.slice(hi, hi + 1);
                 let ls = hex.slice(lo, lo + 1);
@@ -365,7 +444,6 @@ pub class JsonWriter {
         return b.build();
     }
 }
-
 
 // ---- the reader (survey §2.2: the direct cursor) ----
 
@@ -384,57 +462,95 @@ fn class_scan(src: str, from: i32, set: [u8]) -> i64 {
     // an empty table classes everything 0 — the whole walk keeps
     // scanning (the retired member's law); the min(cp, len-1) clamp
     // needs a slot to name
-    if (set.len() == 0) { return (n as i64) << 8; }
+    if (set.len() == 0) {
+        return n as i64 << 8;
+    }
     while (i < n) {
         let cp = src.code_at(i) as i32;
         let slot: i32 = set.len() - 1;
-        if (cp < slot) { slot = cp; }
+        if (cp < slot) {
+            slot = cp;
+        }
         let cls = set[slot];
         if (cls != 0) {
-            return ((i as i64) << 8) | (cls as i64);
+            return i as i64 << 8 | cls as i64;
         }
         i += 1;
     }
-    return (n as i64) << 8;
+    return n as i64 << 8;
 }
 
 pub class JsonReader {
-    src: str;      // the doc itself — token payloads carve as views
-    n: i32;        // codepoint count (s.len() at open)
-    pos: i32;      // codepoint cursor (at / offsets are codepoints everywhere)
-    top: i32;      // open container count (the 128 cap)
+    src: str; // the doc itself — token payloads carve as views
+    n: i32; // codepoint count (s.len() at open)
+    pos: i32; // codepoint cursor (at / offsets are codepoints everywhere)
+    top: i32; // open container count (the 128 cap)
     st_kind: [i32]; // per level: 1 object, 2 array — 128 slots, the cap
-    st_n: [i32];   // per level: children read (the comma law)
-    tok: [u8];     // dispatch class table: ws->0 (keep scanning), `{`->2,
-                   // `}`->3, `[`->4, `]`->5, `"`->6, `,`->7, `-`->8,
-                   // digits->9, `t`->10, `f`->11, `n`->12, `+`->13,
-                   // everything else (incl. all non-ASCII)->1
-    dig: [u8];     // number-lexeme table: digits->0 (keep scanning),
-                   // `.`->2, `e`/`E`->3, `+`/`-`->4, everything else->1
-    stp: [u8];     // string-body stop table: `"`->1, C0 controls->2,
-                   // `\`->3, everything else 0 (content)
+    st_n: [i32]; // per level: children read (the comma law)
+    tok: [u8]; // dispatch class table: ws->0 (keep scanning), `{`->2,
+    // `}`->3, `[`->4, `]`->5, `"`->6, `,`->7, `-`->8,
+    // digits->9, `t`->10, `f`->11, `n`->12, `+`->13,
+    // everything else (incl. all non-ASCII)->1
+    dig: [u8]; // number-lexeme table: digits->0 (keep scanning),
+    // `.`->2, `e`/`E`->3, `+`/`-`->4, everything else->1
+    stp: [u8]; // string-body stop table: `"`->1, C0 controls->2,
+    // `\`->3, everything else 0 (content)
     err: ?DecodeJsonError; // THE failure channel — the struct itself
-
 
     pub fn new(s: str) -> Self {
         let tok: [u8] = [1; 257];
-        tok[0x20] = 0; tok[0x09] = 0; tok[0x0A] = 0; tok[0x0D] = 0;
-        tok[0x7B] = 2; tok[0x7D] = 3; tok[0x5B] = 4; tok[0x5D] = 5;
-        tok[0x22] = 6; tok[0x2C] = 7; tok[0x2D] = 8; tok[0x2B] = 13;
-        tok[0x74] = 10; tok[0x66] = 11; tok[0x6E] = 12;
+        tok[0x20] = 0;
+        tok[0x09] = 0;
+        tok[0x0A] = 0;
+        tok[0x0D] = 0;
+        tok[0x7B] = 2;
+        tok[0x7D] = 3;
+        tok[0x5B] = 4;
+        tok[0x5D] = 5;
+        tok[0x22] = 6;
+        tok[0x2C] = 7;
+        tok[0x2D] = 8;
+        tok[0x2B] = 13;
+        tok[0x74] = 10;
+        tok[0x66] = 11;
+        tok[0x6E] = 12;
         let d: i32 = 0x30;
-        while (d <= 0x39) { tok[d] = 9; d += 1; }
+        while (d <= 0x39) {
+            tok[d] = 9;
+            d += 1;
+        }
         let dig: [u8] = [1; 257];
         let g: i32 = 0x30;
-        while (g <= 0x39) { dig[g] = 0; g += 1; }
-        dig[0x2E] = 2; dig[0x65] = 3; dig[0x45] = 3; dig[0x2B] = 4; dig[0x2D] = 4;
+        while (g <= 0x39) {
+            dig[g] = 0;
+            g += 1;
+        }
+        dig[0x2E] = 2;
+        dig[0x65] = 3;
+        dig[0x45] = 3;
+        dig[0x2B] = 4;
+        dig[0x2D] = 4;
         let stp: [u8] = [0; 257];
-        stp[0x22] = 1; stp[0x5C] = 3;
+        stp[0x22] = 1;
+        stp[0x5C] = 3;
         let c: i32 = 0;
-        while (c < 0x20) { stp[c] = 2; c += 1; }
-        return Self { src: s, n: s.len(), pos: 0, top: 0,
-                      st_kind: [0; 128], st_n: [0; 128],
-                      tok: tok, dig: dig, stp: stp, err: nil };
+        while (c < 0x20) {
+            stp[c] = 2;
+            c += 1;
+        }
+        return
+            Self {
+                src: s,
+                n: s.len(),
+                pos: 0,
+                top: 0,
+                st_kind: [0; 128],
+                st_n: [0; 128],
+                tok: tok,
+                dig: dig,
+                stp: stp,
+                err: nil,
+            };
     }
 
     // the sticky failure as the error struct, once, on demand — the
@@ -444,7 +560,9 @@ pub class JsonReader {
     }
 
     fn fail(self, kind: DecodeErrorKind, at: i32, got: str, expected: str) {
-        if (self.err != nil) { return; }
+        if (self.err != nil) {
+            return;
+        }
         self.err = DecodeJsonError { kind: kind, at: at as i64, got: got, expected: expected };
     }
 
@@ -455,19 +573,25 @@ pub class JsonReader {
     }
 
     fn peek(self) -> i32 {
-        if (self.pos >= self.n) { return -1; }
+        if (self.pos >= self.n) {
+            return -1;
+        }
         return self.src.code_at(self.pos) as i32;
     }
 
     fn char_text(self, p: i32) -> str {
-        if (p < 0 || p >= self.n) { return ""; }
+        if (p < 0 || p >= self.n) {
+            return "";
+        }
         return str::from_code(self.src.code_at(p));
     }
 
     // consume `null` if it is next — the ?T row's nil law
     pub fn null(self) -> bool {
         self.ws();
-        if (self.lit_consume("null")) { return true; }
+        if (self.lit_consume("null")) {
+            return true;
+        }
         if (self.peek() == 0x6E) {
             self.fail(DecodeErrorKind::Unexpected, self.pos, self.lit_text(4), "null");
         }
@@ -483,8 +607,12 @@ pub class JsonReader {
     // the first `k` codepoints at pos as text (bounded — for `got`)
     fn lit_text(self, k: i32) -> str {
         let end = self.pos + k;
-        if (end > self.n) { end = self.n; }
-        if (self.pos >= end) { return ""; }
+        if (end > self.n) {
+            end = self.n;
+        }
+        if (self.pos >= end) {
+            return "";
+        }
         return self.src.slice(self.pos, end);
     }
 
@@ -498,8 +626,14 @@ pub class JsonReader {
 
     pub fn boolean(self) -> bool {
         self.ws();
-        if (self.lit("true")) { self.pos += 4; return true; }
-        if (self.lit("false")) { self.pos += 5; return false; }
+        if (self.lit("true")) {
+            self.pos += 4;
+            return true;
+        }
+        if (self.lit("false")) {
+            self.pos += 5;
+            return false;
+        }
         if (self.pos >= self.n) {
             self.fail(DecodeErrorKind::Truncated, self.n, "", "a bool");
             return false;
@@ -537,7 +671,9 @@ pub class JsonReader {
     }
 
     fn lexeme_from(self, start: i32) -> str {
-        if (start >= self.n) { return ""; }
+        if (start >= self.n) {
+            return "";
+        }
         return self.src.slice(start, self.n);
     }
 
@@ -562,11 +698,17 @@ pub class JsonReader {
         self.ws();
         let start = self.pos;
         let neg = self.peek() == 0x2D;
-        if (!self.signed_head("an i64")) { return 0; }
+        if (!self.signed_head("an i64")) {
+            return 0;
+        }
         let digit_start = self.pos;
         let digits = self.digit_run();
-        if (self.err != nil) { return 0; }
-        if (!self.check_lead_zero(digit_start)) { return 0; }
+        if (self.err != nil) {
+            return 0;
+        }
+        if (!self.check_lead_zero(digit_start)) {
+            return 0;
+        }
         if (digits <= 0) {
             // unreachable — signed_head admits a digit — kept for symmetry
             self.fail(DecodeErrorKind::Truncated, self.n, "", "an i64");
@@ -613,7 +755,9 @@ pub class JsonReader {
         }
         // the negative accumulation folds MIN exactly; the positive
         // literal mirrors it (the 2^63 case already demoted above)
-        if (neg) { return acc; }
+        if (neg) {
+            return acc;
+        }
         return -acc;
     }
 
@@ -623,12 +767,19 @@ pub class JsonReader {
         if (self.peek() == 0x2E) {
             self.pos += 1;
             let fd = self.digit_run();
-            if (self.err != nil) { return; }
+            if (self.err != nil) {
+                return;
+            }
             if (fd <= 0) {
                 if (self.pos >= self.n) {
                     self.fail(DecodeErrorKind::Truncated, self.n, "", "a JSON number");
                 } else {
-                    self.fail(DecodeErrorKind::Unexpected, self.pos, self.char_text(self.pos), "a JSON number");
+                    self.fail(
+                        DecodeErrorKind::Unexpected,
+                        self.pos,
+                        self.char_text(self.pos),
+                        "a JSON number",
+                    );
                 }
                 return;
             }
@@ -640,12 +791,19 @@ pub class JsonReader {
                 self.pos += 1;
             }
             let ed = self.digit_run();
-            if (self.err != nil) { return; }
+            if (self.err != nil) {
+                return;
+            }
             if (ed <= 0) {
                 if (self.pos >= self.n) {
                     self.fail(DecodeErrorKind::Truncated, self.n, "", "a JSON number");
                 } else {
-                    self.fail(DecodeErrorKind::Unexpected, self.pos, self.char_text(self.pos), "a JSON number");
+                    self.fail(
+                        DecodeErrorKind::Unexpected,
+                        self.pos,
+                        self.char_text(self.pos),
+                        "a JSON number",
+                    );
                 }
             }
         }
@@ -657,35 +815,56 @@ pub class JsonReader {
     fn number(self) -> str {
         self.ws();
         let start = self.pos;
-        if (!self.signed_head("a number")) { return ""; }
+        if (!self.signed_head("a number")) {
+            return "";
+        }
         let digit_start = self.pos;
         let _ = self.digit_run();
-        if (self.err != nil) { return ""; }
-        if (!self.check_lead_zero(digit_start)) { return ""; }
+        if (self.err != nil) {
+            return "";
+        }
+        if (!self.check_lead_zero(digit_start)) {
+            return "";
+        }
         self.scan_float_tail();
-        if (self.err != nil) { return ""; }
+        if (self.err != nil) {
+            return "";
+        }
         return self.src.slice(start, self.pos);
     }
 
     pub fn float(self) -> f64 {
         self.ws();
         let start = self.pos;
-        if (!self.signed_head("an f64")) { return 0.0; }
+        if (!self.signed_head("an f64")) {
+            return 0.0;
+        }
         let digit_start = self.pos;
         let id = self.digit_run();
-        if (self.err != nil) { return 0.0; }
-        if (!self.check_lead_zero(digit_start)) { return 0.0; }
+        if (self.err != nil) {
+            return 0.0;
+        }
+        if (!self.check_lead_zero(digit_start)) {
+            return 0.0;
+        }
         let frac_len: i32 = 0;
         let exp_val: i64 = 0;
         if (self.peek() == 0x2E) {
             self.pos += 1;
             frac_len = self.digit_run();
-            if (self.err != nil) { return 0.0; }
+            if (self.err != nil) {
+                return 0.0;
+            }
             if (frac_len <= 0) {
                 if (self.pos >= self.n) {
                     self.fail(DecodeErrorKind::Truncated, self.n, "", "an f64");
                 } else {
-                    self.fail(DecodeErrorKind::Unexpected, self.pos, self.char_text(self.pos), "an f64");
+                    self.fail(
+                        DecodeErrorKind::Unexpected,
+                        self.pos,
+                        self.char_text(self.pos),
+                        "an f64",
+                    );
                 }
                 return 0.0;
             }
@@ -698,12 +877,19 @@ pub class JsonReader {
                 self.pos += 1;
             }
             let ed = self.digit_run();
-            if (self.err != nil) { return 0.0; }
+            if (self.err != nil) {
+                return 0.0;
+            }
             if (ed <= 0) {
                 if (self.pos >= self.n) {
                     self.fail(DecodeErrorKind::Truncated, self.n, "", "an f64");
                 } else {
-                    self.fail(DecodeErrorKind::Unexpected, self.pos, self.char_text(self.pos), "an f64");
+                    self.fail(
+                        DecodeErrorKind::Unexpected,
+                        self.pos,
+                        self.char_text(self.pos),
+                        "an f64",
+                    );
                 }
                 return 0.0;
             }
@@ -721,14 +907,20 @@ pub class JsonReader {
                 ev = ev * 10 + d;
                 ei += 1;
             }
-            if (eneg) { exp_val = -ev; } else { exp_val = ev; }
+            if (eneg) {
+                exp_val = -ev;
+            } else {
+                exp_val = ev;
+            }
         }
         // `12` with id == 0 is impossible (signed_head admitted a digit);
         // `.` with no int head (".5") already failed the leading-zero/
         // digit-run law above — id+frac_len ≥ 1 holds here
         let neg = self.src.code_at(start) as i32 == 0x2D;
         let int_start = start;
-        if (neg) { int_start = start + 1; }
+        if (neg) {
+            int_start = start + 1;
+        }
         let int_len = id;
         return self.build_f64(int_start, int_len, frac_len, exp_val, neg);
     }
@@ -745,26 +937,36 @@ pub class JsonReader {
         let p0: i32 = 0;
         while (p0 < total) {
             let zi = int_start + p0;
-            if (p0 >= int_len) { zi = f_start + (p0 - int_len); }
-            if (self.src.code_at(zi) as i32 != 0x30) { break; }
+            if (p0 >= int_len) {
+                zi = f_start + (p0 - int_len);
+            }
+            if (self.src.code_at(zi) as i32 != 0x30) {
+                break;
+            }
             p0 += 1;
         }
         if (p0 >= total) {
             // every digit zero — IEEE zero, sign preserved
-            if (neg) { return -0.0; }
+            if (neg) {
+                return -0.0;
+            }
             return 0.0;
         }
         // fold the first 18 significant digits into i64 (exact — the
         // fold pre-checks its bound, never wraps; anything bigger
         // demotes to tier 2)
         let keep = total - p0;
-        if (keep > 18) { keep = 18; }
+        if (keep > 18) {
+            keep = 18;
+        }
         let m: i64 = 0;
         let overflow = false;
         let taken = 0;
         while (taken < keep) {
             let src_i = int_start + p0 + taken;
-            if (p0 + taken >= int_len) { src_i = f_start + (p0 + taken - int_len); }
+            if (p0 + taken >= int_len) {
+                src_i = f_start + (p0 + taken - int_len);
+            }
             let d = (self.src.code_at(src_i) as i32 - 0x30) as i64;
             if (m > 922337203685477579i64) {
                 overflow = true;
@@ -783,9 +985,13 @@ pub class JsonReader {
         let dropped_zero = true;
         let rest = total - p0 - taken;
         let rest_i = int_start + p0 + taken;
-        if (p0 + taken >= int_len) { rest_i = f_start + (p0 + taken - int_len); }
+        if (p0 + taken >= int_len) {
+            rest_i = f_start + (p0 + taken - int_len);
+        }
         while (rest > 0) {
-            if (self.src.code_at(rest_i) as i32 != 0x30) { dropped_zero = false; }
+            if (self.src.code_at(rest_i) as i32 != 0x30) {
+                dropped_zero = false;
+            }
             rest_i += 1;
             rest -= 1;
         }
@@ -827,17 +1033,29 @@ pub class JsonReader {
             while (e2 > 22) {
                 v = v * pow10_exact(22);
                 e2 -= 22;
-                if (v > 1.7976931348623157e308f64) { v = 1.7976931348623157e308f64 * 2.0; e2 = 0; }
+                if (v > 1.7976931348623157e308f64) {
+                    v = 1.7976931348623157e308f64 * 2.0;
+                    e2 = 0;
+                }
             }
             while (e2 < -22) {
                 v = v / pow10_exact(22);
                 e2 += 22;
-                if (v > 0.0 && v < 2.2250738585072014e-308f64) { v = 0.0; e2 = 0; }
+                if (v > 0.0 && v < 2.2250738585072014e-308f64) {
+                    v = 0.0;
+                    e2 = 0;
+                }
             }
-            if (e2 > 0) { v = v * pow10_exact(e2); }
-            if (e2 < 0) { v = v / pow10_exact(-e2); }
+            if (e2 > 0) {
+                v = v * pow10_exact(e2);
+            }
+            if (e2 < 0) {
+                v = v / pow10_exact(-e2);
+            }
         }
-        if (neg) { return -v; }
+        if (neg) {
+            return -v;
+        }
         return v;
     }
 
@@ -888,7 +1106,9 @@ pub class JsonReader {
             // cls == 1: the close quote — carve the payload as a view
             let raw = self.src.slice(start, stop);
             self.pos = stop + 1;
-            if (!esc) { return raw; }
+            if (!esc) {
+                return raw;
+            }
             return self.unescape(raw);
         }
     }
@@ -910,39 +1130,85 @@ pub class JsonReader {
                 return "";
             }
             let e = raw.code_at(i) as i32;
-            if (e == 0x22) { b.append("\""); i += 1; continue; }
-            if (e == 0x5C) { b.append("\\"); i += 1; continue; }
-            if (e == 0x2F) { b.append("/"); i += 1; continue; }
-            if (e == 0x62) { b.append("\b"); i += 1; continue; }
-            if (e == 0x66) { b.append("\f"); i += 1; continue; }
-            if (e == 0x6E) { b.append("\n"); i += 1; continue; }
-            if (e == 0x72) { b.append("\r"); i += 1; continue; }
-            if (e == 0x74) { b.append("\t"); i += 1; continue; }
+            if (e == 0x22) {
+                b.append("\"");
+                i += 1;
+                continue;
+            }
+            if (e == 0x5C) {
+                b.append("\\");
+                i += 1;
+                continue;
+            }
+            if (e == 0x2F) {
+                b.append("/");
+                i += 1;
+                continue;
+            }
+            if (e == 0x62) {
+                b.append("\b");
+                i += 1;
+                continue;
+            }
+            if (e == 0x66) {
+                b.append("\f");
+                i += 1;
+                continue;
+            }
+            if (e == 0x6E) {
+                b.append("\n");
+                i += 1;
+                continue;
+            }
+            if (e == 0x72) {
+                b.append("\r");
+                i += 1;
+                continue;
+            }
+            if (e == 0x74) {
+                b.append("\t");
+                i += 1;
+                continue;
+            }
             if (e == 0x75) {
                 i += 1;
                 let h = self.hex4_at(raw, i);
-                if (self.err != nil) { return ""; }
+                if (self.err != nil) {
+                    return "";
+                }
                 let cp = h.0;
                 let nx = h.1;
                 if (cp >= 0xD800 && cp <= 0xDBFF) {
                     // a high surrogate MUST pair: \uDC00-\uDFFF next —
                     // an unpaired escape is invalid JSON rut cannot
                     // represent: Unexpected, never a silent replacement
-                    let ok = nx + 6 <= rl
-                        && raw.code_at(nx) as i32 == 0x5C
-                        && raw.code_at(nx + 1) as i32 == 0x75;
+                    let ok =
+                        nx + 6 <= rl && raw.code_at(nx) as i32 == 0x5C &&
+                            raw.code_at(nx + 1) as i32 == 0x75;
                     if (!ok) {
-                        self.fail(DecodeErrorKind::Unexpected, self.pos, raw.slice(i - 2, nx), "a surrogate pair");
+                        self.fail(
+                            DecodeErrorKind::Unexpected,
+                            self.pos,
+                            raw.slice(i - 2, nx),
+                            "a surrogate pair",
+                        );
                         return "";
                     }
                     let h2 = self.hex4_at(raw, nx + 2);
-                    if (self.err != nil) { return ""; }
-                    let lo = h2.0;
-                    if (lo < 0xDC00 || lo > 0xDFFF) {
-                        self.fail(DecodeErrorKind::Unexpected, self.pos, raw.slice(i - 2, nx + 6), "a surrogate pair");
+                    if (self.err != nil) {
                         return "";
                     }
-                    let joined: u32 = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                    let lo = h2.0;
+                    if (lo < 0xDC00 || lo > 0xDFFF) {
+                        self.fail(
+                            DecodeErrorKind::Unexpected,
+                            self.pos,
+                            raw.slice(i - 2, nx + 6),
+                            "a surrogate pair",
+                        );
+                        return "";
+                    }
+                    let joined: u32 = 0x10000 + (cp - 0xD800 << 10) + (lo - 0xDC00);
                     b.append_code(joined);
                     i = nx + 6;
                     continue;
@@ -950,7 +1216,12 @@ pub class JsonReader {
                 if (cp >= 0xDC00 && cp <= 0xDFFF) {
                     // a lone low surrogate cannot occur in any rut str —
                     // never a silent replacement char
-                    self.fail(DecodeErrorKind::Unexpected, self.pos, raw.slice(i - 2, i + 4), "a codepoint");
+                    self.fail(
+                        DecodeErrorKind::Unexpected,
+                        self.pos,
+                        raw.slice(i - 2, i + 4),
+                        "a codepoint",
+                    );
                     return "";
                 }
                 b.append_code(cp);
@@ -974,7 +1245,12 @@ pub class JsonReader {
             let c = raw.code_at(i + j) as i32;
             let d = hex_digit(c);
             if (d < 0) {
-                self.fail(DecodeErrorKind::Unexpected, self.pos, raw.slice(i + j, i + j + 1), "4 hex digits");
+                self.fail(
+                    DecodeErrorKind::Unexpected,
+                    self.pos,
+                    raw.slice(i + j, i + j + 1),
+                    "4 hex digits",
+                );
                 return (0, i);
             }
             v = v * 16 + d as u32;
@@ -994,7 +1270,9 @@ pub class JsonReader {
     }
 
     fn begin_any(self, opener: i32, kind: i32, what: str) {
-        if (self.err != nil) { return; }
+        if (self.err != nil) {
+            return;
+        }
         self.ws();
         if (self.top == 128) {
             // the depth cap is enforced on container entry, at the bracket
@@ -1024,17 +1302,34 @@ pub class JsonReader {
     }
 
     fn end_any(self, kind: i32, closer: i32) {
-        if (self.err != nil) { return; }
+        if (self.err != nil) {
+            return;
+        }
         self.ws();
         if (self.top == 0 || self.st_kind[self.top - 1] != kind) {
-            self.fail(DecodeErrorKind::Unexpected, self.pos, self.char_text(self.pos), "the container's closer");
+            self.fail(
+                DecodeErrorKind::Unexpected,
+                self.pos,
+                self.char_text(self.pos),
+                "the container's closer",
+            );
             return;
         }
         if (self.peek() != closer) {
             if (self.pos >= self.n) {
-                self.fail(DecodeErrorKind::Truncated, self.n, self.char_text(self.pos), "the container's closer");
+                self.fail(
+                    DecodeErrorKind::Truncated,
+                    self.n,
+                    self.char_text(self.pos),
+                    "the container's closer",
+                );
             } else {
-                self.fail(DecodeErrorKind::Unexpected, self.pos, self.char_text(self.pos), "the container's closer");
+                self.fail(
+                    DecodeErrorKind::Unexpected,
+                    self.pos,
+                    self.char_text(self.pos),
+                    "the container's closer",
+                );
             }
             return;
         }
@@ -1045,16 +1340,25 @@ pub class JsonReader {
     // an object member's `"key":` half — the advance owns the comma.
     // nil = no more members (the closer is left for end_object).
     pub fn key(self) -> ?str {
-        if (self.err != nil) { return nil; }
+        if (self.err != nil) {
+            return nil;
+        }
         self.ws();
         if (self.top == 0 || self.st_kind[self.top - 1] != 1) {
-            self.fail(DecodeErrorKind::Unexpected, self.pos, self.char_text(self.pos), "an object member");
+            self.fail(
+                DecodeErrorKind::Unexpected,
+                self.pos,
+                self.char_text(self.pos),
+                "an object member",
+            );
             return nil;
         }
         let idx = self.top - 1;
         // peek the closer first — the last member needs no comma; at end
         // of input the container's closer is what end_object reports
-        if (self.peek() == 0x7D || self.pos >= self.n) { return nil; }
+        if (self.peek() == 0x7D || self.pos >= self.n) {
+            return nil;
+        }
         if (self.st_n[idx] > 0) {
             if (self.peek() != 0x2C) {
                 self.fail(DecodeErrorKind::Unexpected, self.pos, self.char_text(self.pos), "','");
@@ -1064,12 +1368,19 @@ pub class JsonReader {
             self.ws();
             if (self.peek() == 0x7D) {
                 // a trailing comma is a grammar miss, never silent
-                self.fail(DecodeErrorKind::Unexpected, self.pos, self.char_text(self.pos), "an element or member");
+                self.fail(
+                    DecodeErrorKind::Unexpected,
+                    self.pos,
+                    self.char_text(self.pos),
+                    "an element or member",
+                );
                 return nil;
             }
         }
         let k = self.string();
-        if (self.err != nil) { return nil; }
+        if (self.err != nil) {
+            return nil;
+        }
         self.ws();
         if (self.peek() != 0x3A) {
             if (self.pos >= self.n) {
@@ -1087,16 +1398,25 @@ pub class JsonReader {
     // more elements? — the array twin of key(); consumes the comma and
     // leaves the closer for end_array
     pub fn more(self) -> bool {
-        if (self.err != nil) { return false; }
+        if (self.err != nil) {
+            return false;
+        }
         self.ws();
         if (self.top == 0 || self.st_kind[self.top - 1] != 2) {
-            self.fail(DecodeErrorKind::Unexpected, self.pos, self.char_text(self.pos), "an array element");
+            self.fail(
+                DecodeErrorKind::Unexpected,
+                self.pos,
+                self.char_text(self.pos),
+                "an array element",
+            );
             return false;
         }
         let idx = self.top - 1;
         // at end of input the container's closer is what end_array
         // reports; otherwise the closer means "no more elements"
-        if (self.peek() == 0x5D || self.pos >= self.n) { return false; }
+        if (self.peek() == 0x5D || self.pos >= self.n) {
+            return false;
+        }
         if (self.st_n[idx] > 0) {
             if (self.peek() != 0x2C) {
                 self.fail(DecodeErrorKind::Unexpected, self.pos, self.char_text(self.pos), "','");
@@ -1105,7 +1425,12 @@ pub class JsonReader {
             self.pos += 1;
             self.ws();
             if (self.peek() == 0x5D) {
-                self.fail(DecodeErrorKind::Unexpected, self.pos, self.char_text(self.pos), "an element or member");
+                self.fail(
+                    DecodeErrorKind::Unexpected,
+                    self.pos,
+                    self.char_text(self.pos),
+                    "an element or member",
+                );
                 return false;
             }
         }
@@ -1116,38 +1441,70 @@ pub class JsonReader {
     // skip one value grammatically — unknown keys and the [T] two-pass
     // count ride this; container recursion re-enters the depth law
     pub fn skip(self) {
-        if (self.err != nil) { return; }
+        if (self.err != nil) {
+            return;
+        }
         self.ws();
         let c = self.peek();
-        if (c == 0x7B) { self.skip_object(); return; }
-        if (c == 0x5B) { self.skip_array(); return; }
-        if (c == 0x22) { let _ = self.string(); return; }
-        if (c == 0x74 || c == 0x66) { let _ = self.boolean(); return; }
-        if (c == 0x6E) { let _ = self.null(); return; }
+        if (c == 0x7B) {
+            self.skip_object();
+            return;
+        }
+        if (c == 0x5B) {
+            self.skip_array();
+            return;
+        }
+        if (c == 0x22) {
+            let _ = self.string();
+            return;
+        }
+        if (c == 0x74 || c == 0x66) {
+            let _ = self.boolean();
+            return;
+        }
+        if (c == 0x6E) {
+            let _ = self.null();
+            return;
+        }
         // a number: the f64 grammar is the union's superset
-        if (c == 0x2D || (c >= 0x30 && c <= 0x39)) { let _ = self.float(); return; }
+        if (c == 0x2D || c >= 0x30 && c <= 0x39) {
+            let _ = self.float();
+            return;
+        }
         self.fail(DecodeErrorKind::Unexpected, self.pos, self.char_text(self.pos), "a JSON value");
     }
 
     fn skip_object(self) {
         self.begin_object();
-        if (self.err != nil) { return; }
+        if (self.err != nil) {
+            return;
+        }
         while (true) {
             let k = self.key();
-            if (self.err != nil) { return; }
-            if (k == nil) { break; }
+            if (self.err != nil) {
+                return;
+            }
+            if (k == nil) {
+                break;
+            }
             self.skip();
-            if (self.err != nil) { return; }
+            if (self.err != nil) {
+                return;
+            }
         }
         self.end_object();
     }
 
     fn skip_array(self) {
         self.begin_array();
-        if (self.err != nil) { return; }
+        if (self.err != nil) {
+            return;
+        }
         while (self.more()) {
             self.skip();
-            if (self.err != nil) { return; }
+            if (self.err != nil) {
+                return;
+            }
         }
         self.end_array();
     }
@@ -1161,7 +1518,9 @@ pub class JsonReader {
     // the terminal door — sticky failure first, then balance, then the
     // end-of-input check
     pub fn finish(self) -> ?DecodeJsonError {
-        if (self.err != nil) { return self.err; }
+        if (self.err != nil) {
+            return self.err;
+        }
         if (self.top != 0) {
             self.ws();
             self.fail(DecodeErrorKind::Truncated, self.pos, "", "the container's closer");
@@ -1169,19 +1528,29 @@ pub class JsonReader {
         }
         self.ws();
         if (self.pos < self.n) {
-            self.fail(DecodeErrorKind::Trailing, self.pos, self.src.slice(self.pos, self.n), "end of input");
+            self.fail(
+                DecodeErrorKind::Trailing,
+                self.pos,
+                self.src.slice(self.pos, self.n),
+                "end of input",
+            );
             return self.err;
         }
         return nil;
     }
 }
 
-
 // one hex digit's value, or -1 when c is not 0-9/a-f/A-F
 fn hex_digit(c: i32) -> i32 {
-    if (c >= 0x30 && c <= 0x39) { return c - 0x30; }
-    if (c >= 0x61 && c <= 0x66) { return c - 0x57; }
-    if (c >= 0x41 && c <= 0x46) { return c - 0x37; }
+    if (c >= 0x30 && c <= 0x39) {
+        return c - 0x30;
+    }
+    if (c >= 0x61 && c <= 0x66) {
+        return c - 0x57;
+    }
+    if (c >= 0x41 && c <= 0x46) {
+        return c - 0x37;
+    }
     return -1;
 }
 
@@ -1199,7 +1568,9 @@ fn mul_u64_u128(a: u64, b: u64) -> (u64, u64) {
     let mid = lh + hl;
     let lo = ll + ((mid & 0xFFFFFFFFu64) << 32);
     let carry = mid >> 32;
-    if (lo < ll) { carry += 1; }
+    if (lo < ll) {
+        carry += 1;
+    }
     let hi = hh + carry;
     return (hi, lo);
 }
@@ -1236,12 +1607,14 @@ fn round_exact_scaled(hi: u64, lo: u64, shift: i32) -> f64 {
             bl += 1;
         }
     }
-    if (bl == 0) { return 0.0; }
+    if (bl == 0) {
+        return 0.0;
+    }
     // total binary exponent of the value
     let total = bl + shift;
     if (total <= 53) {
         // the whole value fits 53 bits — exact small integer
-        let v = (lo as f64) + (hi as f64) * 18446744073709551616.0f64;
+        let v = lo as f64 + hi as f64 * 18446744073709551616.0f64;
         let k = shift;
         while (k > 0) {
             v = v * 2.0;
@@ -1264,9 +1637,9 @@ fn round_exact_scaled(hi: u64, lo: u64, shift: i32) -> f64 {
         let pos = bl - 1 - i;
         let bit: u64 = 0;
         if (pos >= 64) {
-            bit = (hi >> ((pos - 64) as u64)) & 1u64;
+            bit = hi >> (pos - 64) as u64 & 1u64;
         } else {
-            bit = (lo >> (pos as u64)) & 1u64;
+            bit = lo >> pos as u64 & 1u64;
         }
         if (i < 53) {
             mant = mant * 2 + bit;
@@ -1286,7 +1659,9 @@ fn round_exact_scaled(hi: u64, lo: u64, shift: i32) -> f64 {
     // mant holds min(bl, 53) bits — the scale shrinks when the value
     // was already short
     let k = total - 53;
-    if (bl < 53) { k = shift; }
+    if (bl < 53) {
+        k = shift;
+    }
     while (k > 0) {
         v = v * 2.0;
         k -= 1;
@@ -1320,10 +1695,14 @@ pub class JsonI64(i64) {
     }
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         let v = r.int();
-        if (r.error() != nil) { return (nil, r.error()); }
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
         return (JsonI64(v), nil);
     }
-    pub fn get(self) -> i64 { return self.inner; }
+    pub fn get(self) -> i64 {
+        return self.inner;
+    }
 }
 
 // f64 — shortest round-trip encode (non-finite -> NotFinite); the
@@ -1339,10 +1718,14 @@ pub class JsonF64(f64) {
     }
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         let v = r.float();
-        if (r.error() != nil) { return (nil, r.error()); }
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
         return (JsonF64(v), nil);
     }
-    pub fn get(self) -> f64 { return self.inner; }
+    pub fn get(self) -> f64 {
+        return self.inner;
+    }
 }
 
 // bool — `true`/`false` only; `1`/`0` are WrongType
@@ -1352,10 +1735,14 @@ pub class JsonBool(bool) {
     }
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         let v = r.boolean();
-        if (r.error() != nil) { return (nil, r.error()); }
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
         return (JsonBool(v), nil);
     }
-    pub fn get(self) -> bool { return self.inner; }
+    pub fn get(self) -> bool {
+        return self.inner;
+    }
 }
 
 // str — escaped per RFC 8259; any JSON string decodes
@@ -1365,10 +1752,14 @@ pub class JsonStr(str) {
     }
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         let v = r.string();
-        if (r.error() != nil) { return (nil, r.error()); }
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
         return (JsonStr(v), nil);
     }
-    pub fn get(self) -> str { return self.inner; }
+    pub fn get(self) -> str {
+        return self.inner;
+    }
 }
 
 // u64 — DECODE ONLY (JSON integers beyond i64's reach ride the gnu64
@@ -1381,34 +1772,48 @@ pub class JsonU64(u64) {
         // the lexeme's own start — captured BEFORE number() advances
         let at = r.offset();
         let t = r.number();
-        if (r.error() != nil) { return (nil, r.error()); }
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
         let v = gnu64(t);
         if (v == nil) {
-            return (nil, DecodeJsonError {
-                kind: DecodeErrorKind::WrongType,
-                at: at,
-                got: t,
-                expected: "a u64",
-            });
+            return
+                (
+                    nil,
+                    DecodeJsonError {
+                        kind: DecodeErrorKind::WrongType,
+                        at: at,
+                        got: t,
+                        expected: "a u64",
+                    }
+                );
         }
         return (JsonU64(v!), nil);
     }
-    pub fn get(self) -> u64 { return self.inner; }
+    pub fn get(self) -> u64 {
+        return self.inner;
+    }
 }
 
 // the u64 digit fold — pre-checks its bound (no wrapping ops)
 fn gnu64(t: str) -> ?u64 {
     let n = t.len();
-    if (n == 0) { return nil; }
+    if (n == 0) {
+        return nil;
+    }
     let acc: u64 = 0;
     let i: i32 = 0;
     while (i < n) {
         let c = t.code_at(i) as i32;
-        if (c < 0x30 || c > 0x39) { return nil; }
+        if (c < 0x30 || c > 0x39) {
+            return nil;
+        }
         let (m, ok1) = acc.checked_mul(10u64);
         let d = (c - 0x30) as u64;
         let (a, ok2) = m.checked_add(d);
-        if (!ok1 || !ok2) { return nil; }
+        if (!ok1 || !ok2) {
+            return nil;
+        }
         acc = a;
         i += 1;
     }
@@ -1437,14 +1842,20 @@ pub class SOpt<T requires JsonSerialize | JsonDeserialize>(?T) {
             let none: ?T = nil;
             return (SOpt(none), nil);
         }
-        if (r.error() != nil) { return (nil, r.error()); }
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
         let (v, e) = T::decode(r);
-        if (e != nil) { return (nil, e); }
+        if (e != nil) {
+            return (nil, e);
+        }
         let some: ?T = v;
         let ok: ?Self = SOpt(some);
         return (ok, nil);
     }
-    pub fn get(self) -> ?T { return self.inner; }
+    pub fn get(self) -> ?T {
+        return self.inner;
+    }
 }
 
 // JsonArr<T> — the structural array row. Encode walks forward; decode
@@ -1467,11 +1878,15 @@ pub class JsonArr<T requires JsonSerialize | JsonDeserialize>([T]) {
         let count: i32 = 0;
         while (r.more()) {
             r.skip();
-            if (r.error() != nil) { return (nil, r.error()); }
+            if (r.error() != nil) {
+                return (nil, r.error());
+            }
             count += 1;
         }
         r.end_array();
-        if (r.error() != nil) { return (nil, r.error()); }
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
         // rewind (same-module field access — the reader is json's own)
         r.pos = mark;
         // pass 2: the elements
@@ -1481,13 +1896,19 @@ pub class JsonArr<T requires JsonSerialize | JsonDeserialize>([T]) {
         let i: i32 = 0;
         while (r.more()) {
             let (x, e) = T::decode(r);
-            if (e != nil) { return (nil, e); }
+            if (e != nil) {
+                return (nil, e);
+            }
             buf[i] = x;
-            if (i == 0) { first = x; }
+            if (i == 0) {
+                first = x;
+            }
             i += 1;
         }
         r.end_array();
-        if (r.error() != nil) { return (nil, r.error()); }
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
         if (count == 0) {
             let empty: [T] = [];
             let none: ?Self = JsonArr(empty);
@@ -1505,7 +1926,9 @@ pub class JsonArr<T requires JsonSerialize | JsonDeserialize>([T]) {
         let ok: ?Self = JsonArr(a);
         return (ok, nil);
     }
-    pub fn to_arr(self) -> [T] { return self.inner; }
+    pub fn to_arr(self) -> [T] {
+        return self.inner;
+    }
 }
 
 // ---- the entries (the pair is minted ONLY here) ----
@@ -1523,9 +1946,13 @@ pub fn encode_json<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError) {
 fn decode_text<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError) {
     let r = JsonReader::new(s);
     let (v, e) = T::decode(r);
-    if (e != nil) { return (nil, e); }
+    if (e != nil) {
+        return (nil, e);
+    }
     let f = r.finish();
-    if (f != nil) { return (nil, f); }
+    if (f != nil) {
+        return (nil, f);
+    }
     return (v, nil);
 }
 
@@ -1542,35 +1969,60 @@ pub fn decode_json_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJs
     let i: i32 = 0;
     while (i < n) {
         let c = b[i] as i32;
-        if (c < 0x80) { i += 1; continue; }
-        if (c < 0xC2) { return (nil, utf8_err(c as u32, i)); }
+        if (c < 0x80) {
+            i += 1;
+            continue;
+        }
+        if (c < 0xC2) {
+            return (nil, utf8_err(c as u32, i));
+        }
         if (c < 0xE0) {
             let bad = utf8_cont(b, i + 1, n);
-            if (bad >= 0) { return (nil, utf8_err(bad_byte(b, bad, n), bad)); }
+            if (bad >= 0) {
+                return (nil, utf8_err(bad_byte(b, bad, n), bad));
+            }
             i += 2;
             continue;
         }
         if (c < 0xF0) {
             let bad = utf8_cont(b, i + 1, n);
-            if (bad >= 0) { return (nil, utf8_err(bad_byte(b, bad, n), bad)); }
+            if (bad >= 0) {
+                return (nil, utf8_err(bad_byte(b, bad, n), bad));
+            }
             let c1 = b[i + 1] as i32;
-            if (c == 0xE0 && c1 < 0xA0) { return (nil, utf8_err(c1 as u32, i + 1)); }
-            if (c == 0xED && c1 > 0x9F) { return (nil, utf8_err(c1 as u32, i + 1)); }
+            if (c == 0xE0 && c1 < 0xA0) {
+                return (nil, utf8_err(c1 as u32, i + 1));
+            }
+            if (c == 0xED && c1 > 0x9F) {
+                return (nil, utf8_err(c1 as u32, i + 1));
+            }
             let bad2 = utf8_cont(b, i + 2, n);
-            if (bad2 >= 0) { return (nil, utf8_err(bad_byte(b, bad2, n), bad2)); }
+            if (bad2 >= 0) {
+                return (nil, utf8_err(bad_byte(b, bad2, n), bad2));
+            }
             i += 3;
             continue;
         }
         if (c < 0xF5) {
             let bad = utf8_cont(b, i + 1, n);
-            if (bad >= 0) { return (nil, utf8_err(bad_byte(b, bad, n), bad)); }
+            if (bad >= 0) {
+                return (nil, utf8_err(bad_byte(b, bad, n), bad));
+            }
             let c1 = b[i + 1] as i32;
-            if (c == 0xF0 && c1 < 0x90) { return (nil, utf8_err(c1 as u32, i + 1)); }
-            if (c == 0xF4 && c1 > 0x8F) { return (nil, utf8_err(c1 as u32, i + 1)); }
+            if (c == 0xF0 && c1 < 0x90) {
+                return (nil, utf8_err(c1 as u32, i + 1));
+            }
+            if (c == 0xF4 && c1 > 0x8F) {
+                return (nil, utf8_err(c1 as u32, i + 1));
+            }
             let bad2 = utf8_cont(b, i + 2, n);
-            if (bad2 >= 0) { return (nil, utf8_err(bad_byte(b, bad2, n), bad2)); }
+            if (bad2 >= 0) {
+                return (nil, utf8_err(bad_byte(b, bad2, n), bad2));
+            }
             let bad3 = utf8_cont(b, i + 3, n);
-            if (bad3 >= 0) { return (nil, utf8_err(bad_byte(b, bad3, n), bad3)); }
+            if (bad3 >= 0) {
+                return (nil, utf8_err(bad_byte(b, bad3, n), bad3));
+            }
             i += 4;
             continue;
         }
@@ -1583,7 +2035,16 @@ pub fn decode_json_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJs
     // would only fire on an engine/grammar divergence.
     let (text, derr) = decode_utf8(b);
     if (derr != nil) {
-        return (nil, DecodeJsonError { kind: DecodeErrorKind::InvalidUtf8, at: 0, got: derr!, expected: "UTF-8" });
+        return
+            (
+                nil,
+                DecodeJsonError {
+                    kind: DecodeErrorKind::InvalidUtf8,
+                    at: 0,
+                    got: derr!,
+                    expected: "UTF-8",
+                }
+            );
     }
     return decode_text<T>(text!);
 }
@@ -1591,28 +2052,39 @@ pub fn decode_json_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJs
 // a continuation octet: 0x80..=0xBF; answers the offending index (≥ 0)
 // or −1 when clean; a truncated sequence names the position it ends at
 fn utf8_cont(b: bytes, i: i32, n: i32) -> i32 {
-    if (i >= n) { return i; }
+    if (i >= n) {
+        return i;
+    }
     let c = b[i] as i32;
-    if (c >= 0x80 && c < 0xC0) { return -1; }
+    if (c >= 0x80 && c < 0xC0) {
+        return -1;
+    }
     return i;
 }
 
 // the offending octet's value — 0 when the sequence simply ends (a
 // truncated continuation has no octet to name)
 fn bad_byte(b: bytes, at: i32, n: i32) -> u32 {
-    if (at >= n) { return 0; }
+    if (at >= n) {
+        return 0;
+    }
     return b[at] as u32;
 }
 
 fn utf8_err(byte: u32, at: i32) -> ?DecodeJsonError {
     let hex = "0123456789abcdef";
-    let hi = (byte >> 4) & 15;
+    let hi = byte >> 4 & 15;
     let lo = byte & 15;
     let hs = hex.slice(hi as i32, hi as i32 + 1);
     let ls = hex.slice(lo as i32, lo as i32 + 1);
-    return DecodeJsonError { kind: DecodeErrorKind::InvalidUtf8, at: at as i64, got: f"0x{hs}{ls}", expected: "UTF-8" };
+    return
+        DecodeJsonError {
+            kind: DecodeErrorKind::InvalidUtf8,
+            at: at as i64,
+            got: f"0x{hs}{ls}",
+            expected: "UTF-8",
+        };
 }
-
 
 // ---- the container wrapper families (json's own source) ------------
 //
@@ -1653,17 +2125,23 @@ pub class JsonVec<T requires JsonSerialize | JsonDeserialize>(Vec<T>) {
         r.begin_array();
         while (r.more()) {
             let (x, e) = T::decode(r);
-            if (e != nil) { return (nil, e); }
+            if (e != nil) {
+                return (nil, e);
+            }
             v.push(x!);
         }
         r.end_array();
-        if (r.error() != nil) { return (nil, r.error()); }
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
         let ok: ?Self = JsonVec(v);
         return (ok, nil);
     }
 
     // the unwrap: the materialized Vec
-    pub fn to_vec(self) -> Vec<T> { return self.inner; }
+    pub fn to_vec(self) -> Vec<T> {
+        return self.inner;
+    }
 }
 
 // ---- the map/set wrapper family (over the nmapset dep) -------------
@@ -1705,27 +2183,41 @@ use nmapset::{ HashMap, HashSet };
 // enforced (pre-checked, never wraps)
 fn key_i64(t: str) -> ?i64 {
     let n = t.len();
-    if (n == 0) { return nil; }
+    if (n == 0) {
+        return nil;
+    }
     let i: i32 = 0;
     let neg = false;
     let first = t.code_at(0) as i32;
     if (first == 0x2D) {
         neg = true;
         i = 1;
-        if (n == 1) { return nil; }
+        if (n == 1) {
+            return nil;
+        }
     }
     let acc: i64 = 0;
     while (i < n) {
         let c = t.code_at(i) as i32;
-        if (c < 0x30 || c > 0x39) { return nil; }
-        if (acc < -922337203685477580i64) { return nil; }
+        if (c < 0x30 || c > 0x39) {
+            return nil;
+        }
+        if (acc < -922337203685477580i64) {
+            return nil;
+        }
         acc = acc * 10;
-        if (acc < -9223372036854775807i64 - 1i64 + (c - 0x30) as i64) { return nil; }
+        if (acc < -9223372036854775807i64 - 1i64 + (c - 0x30) as i64) {
+            return nil;
+        }
         acc = acc - (c - 0x30) as i64;
         i += 1;
     }
-    if (!neg && acc == -9223372036854775807i64 - 1i64) { return nil; }
-    if (neg) { return acc; }
+    if (!neg && acc == -9223372036854775807i64 - 1i64) {
+        return nil;
+    }
+    if (neg) {
+        return acc;
+    }
     return -acc;
 }
 
@@ -1735,20 +2227,19 @@ fn key_u64(t: str) -> ?u64 {
 }
 
 fn key_bool(t: str) -> ?bool {
-    if (t == "true") { return true; }
-    if (t == "false") { return false; }
+    if (t == "true") {
+        return true;
+    }
+    if (t == "false") {
+        return false;
+    }
     return nil;
 }
 
 // the WrongType mint for an unparsable key text (the failure law:
 // the text names itself; `at` rides the reader's position)
 fn map_err(at: i64, kt: str, want: str) -> DecodeJsonError {
-    return DecodeJsonError {
-        kind: DecodeErrorKind::WrongType,
-        at: at,
-        got: kt,
-        expected: want,
-    };
+    return DecodeJsonError { kind: DecodeErrorKind::WrongType, at: at, got: kt, expected: want };
 }
 
 // ---- the family ----------------------------------------------------
@@ -1759,19 +2250,29 @@ pub class JMapStr<V requires JsonDeserialize>(HashMap<str, V>) {
         r.begin_object();
         while (true) {
             let kt = r.key();
-            if (r.error() != nil) { return (nil, r.error()); }
-            if (kt == nil) { break; }
+            if (r.error() != nil) {
+                return (nil, r.error());
+            }
+            if (kt == nil) {
+                break;
+            }
             // verbatim (escaped by the reader's string law already)
             let kk: str = kt!;
             let (v, e) = V::decode(r);
-            if (e != nil) { return (nil, e); }
+            if (e != nil) {
+                return (nil, e);
+            }
             let _ = m.put(kk, v!);
         }
         r.end_object();
-        if (r.error() != nil) { return (nil, r.error()); }
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
         return (JMapStr(m), nil);
     }
-    pub fn to_map(self) -> HashMap<str, V> { return self.inner; }
+    pub fn to_map(self) -> HashMap<str, V> {
+        return self.inner;
+    }
 }
 
 pub class JMapI64<V requires JsonDeserialize>(HashMap<i64, V>) {
@@ -1780,20 +2281,32 @@ pub class JMapI64<V requires JsonDeserialize>(HashMap<i64, V>) {
         r.begin_object();
         while (true) {
             let kt = r.key();
-            if (r.error() != nil) { return (nil, r.error()); }
-            if (kt == nil) { break; }
+            if (r.error() != nil) {
+                return (nil, r.error());
+            }
+            if (kt == nil) {
+                break;
+            }
             let k = key_i64(kt!);
-            if (k == nil) { return (nil, map_err(r.offset(), kt!, "a key this map's key type can parse")); }
+            if (k == nil) {
+                return (nil, map_err(r.offset(), kt!, "a key this map's key type can parse"));
+            }
             let kk: i64 = k!;
             let (v, e) = V::decode(r);
-            if (e != nil) { return (nil, e); }
+            if (e != nil) {
+                return (nil, e);
+            }
             let _ = m.put(kk, v!);
         }
         r.end_object();
-        if (r.error() != nil) { return (nil, r.error()); }
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
         return (JMapI64(m), nil);
     }
-    pub fn to_map(self) -> HashMap<i64, V> { return self.inner; }
+    pub fn to_map(self) -> HashMap<i64, V> {
+        return self.inner;
+    }
 }
 
 pub class JMapBool<V requires JsonDeserialize>(HashMap<bool, V>) {
@@ -1802,20 +2315,32 @@ pub class JMapBool<V requires JsonDeserialize>(HashMap<bool, V>) {
         r.begin_object();
         while (true) {
             let kt = r.key();
-            if (r.error() != nil) { return (nil, r.error()); }
-            if (kt == nil) { break; }
+            if (r.error() != nil) {
+                return (nil, r.error());
+            }
+            if (kt == nil) {
+                break;
+            }
             let k = key_bool(kt!);
-            if (k == nil) { return (nil, map_err(r.offset(), kt!, "a key this map's key type can parse")); }
+            if (k == nil) {
+                return (nil, map_err(r.offset(), kt!, "a key this map's key type can parse"));
+            }
             let kk: bool = k!;
             let (v, e) = V::decode(r);
-            if (e != nil) { return (nil, e); }
+            if (e != nil) {
+                return (nil, e);
+            }
             let _ = m.put(kk, v!);
         }
         r.end_object();
-        if (r.error() != nil) { return (nil, r.error()); }
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
         return (JMapBool(m), nil);
     }
-    pub fn to_map(self) -> HashMap<bool, V> { return self.inner; }
+    pub fn to_map(self) -> HashMap<bool, V> {
+        return self.inner;
+    }
 }
 
 pub class JMapU64<V requires JsonDeserialize>(HashMap<u64, V>) {
@@ -1824,20 +2349,32 @@ pub class JMapU64<V requires JsonDeserialize>(HashMap<u64, V>) {
         r.begin_object();
         while (true) {
             let kt = r.key();
-            if (r.error() != nil) { return (nil, r.error()); }
-            if (kt == nil) { break; }
+            if (r.error() != nil) {
+                return (nil, r.error());
+            }
+            if (kt == nil) {
+                break;
+            }
             let k = key_u64(kt!);
-            if (k == nil) { return (nil, map_err(r.offset(), kt!, "a key this map's key type can parse")); }
+            if (k == nil) {
+                return (nil, map_err(r.offset(), kt!, "a key this map's key type can parse"));
+            }
             let kk: u64 = k!;
             let (v, e) = V::decode(r);
-            if (e != nil) { return (nil, e); }
+            if (e != nil) {
+                return (nil, e);
+            }
             let _ = m.put(kk, v!);
         }
         r.end_object();
-        if (r.error() != nil) { return (nil, r.error()); }
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
         return (JMapU64(m), nil);
     }
-    pub fn to_map(self) -> HashMap<u64, V> { return self.inner; }
+    pub fn to_map(self) -> HashMap<u64, V> {
+        return self.inner;
+    }
 }
 
 pub class JMapBytes<V requires JsonDeserialize>(HashMap<bytes, V>) {
@@ -1845,16 +2382,30 @@ pub class JMapBytes<V requires JsonDeserialize>(HashMap<bytes, V>) {
         let m = HashMap<bytes, V>::new();
         r.begin_object();
         let kt = r.key();
-        if (r.error() != nil) { return (nil, r.error()); }
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
         if (kt == nil) {
             // no member ⇒ no bytes key to reject: `{}` is a legal empty map
             r.end_object();
-            if (r.error() != nil) { return (nil, r.error()); }
+            if (r.error() != nil) {
+                return (nil, r.error());
+            }
             return (JMapBytes(m), nil);
         }
-        return (nil, map_err(r.offset(), kt!, "a key type JSON can spell (bytes keys have no JSON spelling)"));
+        return
+            (
+                nil,
+                map_err(
+                    r.offset(),
+                    kt!,
+                    "a key type JSON can spell (bytes keys have no JSON spelling)",
+                )
+            );
     }
-    pub fn to_map(self) -> HashMap<bytes, V> { return self.inner; }
+    pub fn to_map(self) -> HashMap<bytes, V> {
+        return self.inner;
+    }
 }
 
 // UNINSTANTIABLE AS DECLARED — nmapset's `HashSet<T>` requires its
@@ -1867,13 +2418,19 @@ pub class JSet<T requires JsonDeserialize>(HashSet<T>) {
         r.begin_array();
         while (r.more()) {
             let (x, e) = T::decode(r);
-            if (e != nil) { return (nil, e); }
+            if (e != nil) {
+                return (nil, e);
+            }
             let _ = s.put(x!);
         }
         r.end_array();
-        if (r.error() != nil) { return (nil, r.error()); }
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
         let ok: ?Self = JSet(s);
         return (ok, nil);
     }
-    pub fn to_set(self) -> HashSet<T> { return self.inner; }
+    pub fn to_set(self) -> HashSet<T> {
+        return self.inner;
+    }
 }

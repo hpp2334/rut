@@ -297,6 +297,28 @@ fn member_completion_keeps_a_foreign_struct_fields() {
 }
 }
 
+both_uri_shapes! {
+#[test]
+fn member_completion_gates_a_foreign_struct_private_methods() {
+    // a STRUCT's body methods take the visibility dial exactly like a
+    // class's (its fields stay public by law) — the compiler refuses
+    // the private one cross-module, so completion never offers it
+    let mut s = S::boot();
+    s.index_mod_at(
+        "file:///deps/boxes/mod.rut",
+        "boxes",
+        "",
+        "pub struct Counter {\n    n: i32;\n\n    pub fn bump(self) -> i32 { return self.n + 1; }\n    fn secret(self) -> i32 { return self.n; }\n}\npub fn mk() -> Counter { return Counter { n: 1 }; }\n",
+    );
+    let src = "use boxes::{ mk };\nfn go() -> nil {\n    let c = mk();\n    c.\n}\n";
+    let items = s.complete_at("file:///t/main.rut", src, "c.", 1);
+    let ls = labels(&items);
+    assert!(ls.contains(&"bump"), "the pub method stays: {ls:?}");
+    assert!(!ls.contains(&"secret"), "the private method hides: {ls:?}");
+    assert!(ls.contains(&"n"), "the struct field stays public: {ls:?}");
+}
+}
+
 #[test]
 fn member_completion_keeps_the_doc_own_class_privates() {
     // the doc's own class: module-private members stay offered — the
