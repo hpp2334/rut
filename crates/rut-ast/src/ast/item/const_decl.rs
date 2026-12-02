@@ -1,4 +1,4 @@
-//! Module-scope `let` — a real definition.
+//! Module-scope `const` — a real definition.
 
 use crate::ast::doc::DocData;
 use crate::ast::expr::ExprRef;
@@ -10,9 +10,9 @@ use crate::Name;
 use rut_lexer::span::Span;
 
 #[derive(Clone, Debug)]
-pub struct ModuleLetNode {
+pub struct ModuleConstNode {
     /// starts at the item's FIRST token — the leading modifier when
-    /// one is spelled, `let` otherwise
+    /// one is spelled, `const` otherwise
     pub span: Span,
     /// the modifier chain in source order — `vis()` derives from it
     pub modifiers: Vec<ModifierNode>,
@@ -22,11 +22,11 @@ pub struct ModuleLetNode {
     pub doc: DocData,
 }
 
-impl ModuleLetNode {
+impl ModuleConstNode {
     /// the spelled item visibility — `Vis::Self_` when unannotated
     pub fn vis(&self) -> Vis {
         item_vis(&self.modifiers)
     }
 }
 
-slot_alloc!(ModuleLetNode, ItemRef::ModuleLet);
+slot_alloc!(ModuleConstNode, ItemRef::ModuleConst);

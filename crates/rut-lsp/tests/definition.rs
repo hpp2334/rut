@@ -174,12 +174,12 @@ fn type_and_fn_names_jump_to_their_decls() {
 }
 
 #[test]
-fn module_let_use_site_jumps_to_the_decl() {
+fn module_const_use_site_jumps_to_the_decl() {
     let mut s = S::boot();
-    let src = "let TOTAL = 41;\nfn bump() -> i32 {\n    return TOTAL + 1;\n}\n";
+    let src = "const TOTAL = 41;\nfn bump() -> i32 {\n    return TOTAL + 1;\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "return TOTAL", 1, 7);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_target(src, &hits[0], "TOTAL", 1, 5, "the module let's decl");
+    assert_target(src, &hits[0], "TOTAL", 1, 5, "the module const's decl");
 }
 
 // ---- the use graph ----
@@ -903,7 +903,7 @@ fn pkg_rooted_dep_names_resolve() {
     // `calc::math::Angle` with "unknown type"); the non-pub leaf and
     // the flat dep stay empty
     let mut s = S::boot();
-    let math_src = "pub fn sqrt(x: f64) -> f64 { return x; }\npub let PI2: f64 = 6.28;\nfn hidden() -> i32 { return 0; }\n";
+    let math_src = "pub fn sqrt(x: f64) -> f64 { return x; }\npub const PI2: f64 = 6.28;\nfn hidden() -> i32 { return 0; }\n";
     s.index_mod_at(
         "file:///deps/calc/src/mod.rut",
         "calc",
@@ -953,9 +953,9 @@ fn qualified_annotation_receiver_resolves_members() {
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///ws/pkg/src/m.rut");
     assert_target(m_src, &hits[0], "bump(self)", 1, 4, "the module's impl fn");
-    // the let cell behind a dep head: no jump (module lets cross no
+    // the let cell behind a dep head: no jump (module consts cross no
     // package boundary qualified)
-    let math_src = "pub fn sqrt(x: f64) -> f64 { return x; }\npub let PI2: f64 = 6.28;\n";
+    let math_src = "pub fn sqrt(x: f64) -> f64 { return x; }\npub const PI2: f64 = 6.28;\n";
     s.index_mod_at(
         "file:///deps/calc/src/mod.rut",
         "calc",
@@ -967,7 +967,7 @@ fn qualified_annotation_receiver_resolves_members() {
     let hits = s.def_in(uri, doc3, "calc::math::PI2", 1, 13);
     assert!(
         hits.is_empty(),
-        "a module let is no jump behind a dep head: {hits:?}"
+        "a module const is no jump behind a dep head: {hits:?}"
     );
 }
 }
@@ -1005,7 +1005,7 @@ both_uri_shapes! {
         let uri = rut_new::at("src/child/mod.rut");
         let root = rut_new::at("src/mod.rut");
         let hits = s.def_in(&uri, "fn k() -> i32 { return app::LIMIT; }\n", "app::LIMIT", 1, 6);
-        assert_jump(&hits, &root, rut_new::ROOT, "pub let LIMIT", 1, "the root's let");
+        assert_jump(&hits, &root, rut_new::ROOT, "pub const LIMIT", 1, "the root's const");
         let hits = s.def_in(
             &uri,
             "fn k() -> i32 { return app::m::mk(41).bump(); }\n",
@@ -1121,7 +1121,7 @@ both_uri_shapes! {
             &hits,
             &rut_new::at("src/m/grid/mod.rut"),
             rut_new::GRID,
-            "pub let G",
+            "pub const G",
             1,
             "the re-export row's target",
         );
@@ -1133,7 +1133,7 @@ both_uri_shapes! {
     fn an_intra_package_use_edge_jumps_through_the_module_lane() {
         // DEFECT 2: the file scope's use tier answers the doc's own
         // package edge — the call site AND the use leaf, for a fn, a
-        // type, a module let, a nested path, and the own-package name
+        // type, a module const, a nested path, and the own-package name
         // as the head
         let (mut s, _io) = rut_new::boot();
         let uri = rut_new::at("src/child/mod.rut");
@@ -1155,7 +1155,7 @@ both_uri_shapes! {
         assert_jump(&s.def_in(&uri, src, "{ Counter }", 1, 2), &m, rut_new::M, "pub struct Counter", 1, "the type's leaf");
         assert_jump(&s.def_in(&uri, src, ".bump()", 1, 1), &m, rut_new::M, "pub fn bump(", 1, "the member behind the use-bound type");
         let src = "use m::{ STEP };\nfn k() -> i32 { return STEP; }\n";
-        assert_jump(&s.def_in(&uri, src, "return STEP", 1, 7), &m, rut_new::M, "pub let STEP", 1, "the module let");
+        assert_jump(&s.def_in(&uri, src, "return STEP", 1, 7), &m, rut_new::M, "pub const STEP", 1, "the module const");
         let src = "use m::grid::{ cell };\nfn k() -> i32 { return cell(); }\n";
         assert_jump(&s.def_in(&uri, src, "cell()", 1, 0), &grid, rut_new::GRID, "pub fn cell(", 1, "the nested path's leaf");
         assert_jump(&s.def_in(&uri, src, "m::grid:", 1, 3), &m, rut_new::M, "pub mod grid;", 1, "the use path's segment");
@@ -1164,7 +1164,7 @@ both_uri_shapes! {
             &s.def_in(&uri, src, "return LIMIT", 1, 7),
             &root,
             rut_new::ROOT,
-            "pub let LIMIT",
+            "pub const LIMIT",
             1,
             "the own-pkg head",
         );
@@ -1215,7 +1215,7 @@ both_uri_shapes! {
             &s.def_in(&uri, leaf, "return G", 1, 7),
             &grid,
             rut_new::GRID,
-            "pub let G",
+            "pub const G",
             1,
             "the re-exported leaf's use site",
         );
@@ -1223,7 +1223,7 @@ both_uri_shapes! {
             &s.def_in(&uri, leaf, "{ G }", 1, 2),
             &grid,
             rut_new::GRID,
-            "pub let G",
+            "pub const G",
             1,
             "the leaf's spelling",
         );
@@ -1232,7 +1232,7 @@ both_uri_shapes! {
             &s.def_in(&uri, qualified, "m::G", 1, 3),
             &grid,
             rut_new::GRID,
-            "pub let G",
+            "pub const G",
             1,
             "the qualified spelling",
         );
@@ -1402,7 +1402,7 @@ both_uri_shapes! {
             &s.def_in(&uri, src, "return LIMIT", 1, 7),
             &rut_new::at("src/mod.rut"),
             rut_new::ROOT,
-            "pub let LIMIT",
+            "pub const LIMIT",
             1,
             "the root, once",
         );
@@ -1655,8 +1655,8 @@ fn a_package_private_re_export_across_packages_jumps_nowhere() {
 
 both_uri_shapes! {
 #[test]
-fn a_deps_module_let_jumps_nowhere() {
-    // law 6 / F40's definition face: the compiler refuses a module let
+fn a_deps_module_const_jumps_nowhere() {
+    // law 6 / F40's definition face: the compiler refuses a module const
     // across a package surface, so go-to-definition lands nowhere —
     // while the same module's `pub` fn (the control) does land
     let (mut s, _io) = rut_new::boot();
@@ -1665,7 +1665,7 @@ fn a_deps_module_let_jumps_nowhere() {
     let hits = s.def_at(&uri, src, "CPI", 2);
     assert!(
         hits.is_empty(),
-        "a dep's module let jumps nowhere: {hits:?}"
+        "a dep's module const jumps nowhere: {hits:?}"
     );
     let hits = s.def_at(
         &uri,

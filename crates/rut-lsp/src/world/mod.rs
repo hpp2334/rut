@@ -8,7 +8,7 @@
 //!
 //! Two read layers live beside the store (the lsp-features survey §3.2
 //! design): the **decl layer** (the files' decl maps — types, fns,
-//! fields, enum members, module lets, use names, all keyed on the
+//! fields, enum members, module consts, use names, all keyed on the
 //! nodes' own recorded name spans; docs ride the decl nodes' `DocData`
 //! chains — see [`decls`]) and the **binding pass** (`rut_ast`'s
 //! `Doc::bindings()` — every fn-local binding as

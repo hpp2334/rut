@@ -139,29 +139,29 @@ fn roles() -> Vec<(&'static str, Role)> {
 /// the cell's source: the child, parenthesized, in the role
 fn spell(role: Role, child: &str) -> String {
     match role {
-        Role::Callee => format!("let r = ({child})(1);\n"),
-        Role::Receiver => format!("let r = ({child}).m();\n"),
-        Role::AssignTarget => format!("let r = ({child}) = 1;\n"),
-        Role::Bin(op, Side::Lhs) => format!("let r = ({child}) {op} 1;\n"),
-        Role::Bin(op, Side::Rhs) => format!("let r = 1 {op} ({child});\n"),
-        Role::Unary => format!("let r = -({child});\n"),
-        Role::CastOperand => format!("let r = ({child}) as i64;\n"),
-        Role::IsOperand => format!("let r = ({child}) is i64;\n"),
-        Role::AwaitOperand => format!("let r = await ({child});\n"),
-        Role::AssertOperand => format!("let r = ({child})!;\n"),
-        Role::AssignValue => format!("let r = t = ({child});\n"),
+        Role::Callee => format!("const r = ({child})(1);\n"),
+        Role::Receiver => format!("const r = ({child}).m();\n"),
+        Role::AssignTarget => format!("const r = ({child}) = 1;\n"),
+        Role::Bin(op, Side::Lhs) => format!("const r = ({child}) {op} 1;\n"),
+        Role::Bin(op, Side::Rhs) => format!("const r = 1 {op} ({child});\n"),
+        Role::Unary => format!("const r = -({child});\n"),
+        Role::CastOperand => format!("const r = ({child}) as i64;\n"),
+        Role::IsOperand => format!("const r = ({child}) is i64;\n"),
+        Role::AwaitOperand => format!("const r = await ({child});\n"),
+        Role::AssertOperand => format!("const r = ({child})!;\n"),
+        Role::AssignValue => format!("const r = t = ({child});\n"),
     }
 }
 
-/// the init expression of the file's first module `let`
-fn let_init(doc: &Doc) -> ExprRef {
+/// the init expression of the file's first module `const`
+fn const_init(doc: &Doc) -> ExprRef {
     let a = doc.ast();
     for item in a.root().items(a) {
-        if let ItemRef::ModuleLet(h) = item {
+        if let ItemRef::ModuleConst(h) = item {
             return h.get(a).init;
         }
     }
-    panic!("the probe carries no module `let`");
+    panic!("the probe carries no module `const`");
 }
 
 /// the first differing line of two dumps, for a readable failure
@@ -288,7 +288,7 @@ fn paren_matrix_every_kind_in_every_role() {
     let mut failures: Vec<String> = Vec::new();
     // the honesty pass: each representative parses clean, to its kind
     for (kind, child) in KINDS {
-        let src = format!("let r = ({child});\n");
+        let src = format!("const r = ({child});\n");
         let doc = parse_with_recover(src, mode);
         if !doc.ast().is_clean() {
             failures.push(format!(
@@ -297,7 +297,7 @@ fn paren_matrix_every_kind_in_every_role() {
             ));
             continue;
         }
-        let got = kind_of(let_init(&doc));
+        let got = kind_of(const_init(&doc));
         if got != *kind {
             failures.push(format!("{kind}: the representative parses to `{got}`"));
         }

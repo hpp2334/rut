@@ -7,14 +7,14 @@
 use pouch::{ Vec };
 
 // the request kinds (the Req rows' `kind`)
-pub(pkg) let KIND_ADD: i64 = 1;
-pub(pkg) let KIND_TOGGLE: i64 = 2;
-pub(pkg) let KIND_REMOVE: i64 = 3;
+pub(pkg) const KIND_ADD: i64 = 1;
+pub(pkg) const KIND_TOGGLE: i64 = 2;
+pub(pkg) const KIND_REMOVE: i64 = 3;
 
 // the per-kind simulated latency, in ms
-pub(pkg) let LATENCY_ADD: i64 = 400;
-pub(pkg) let LATENCY_TOGGLE: i64 = 250;
-pub(pkg) let LATENCY_REMOVE: i64 = 120;
+pub(pkg) const LATENCY_ADD: i64 = 400;
+pub(pkg) const LATENCY_TOGGLE: i64 = 250;
+pub(pkg) const LATENCY_REMOVE: i64 = 120;
 
 pub struct Todo {
     id: i64;

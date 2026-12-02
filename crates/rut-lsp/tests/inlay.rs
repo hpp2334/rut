@@ -128,21 +128,21 @@ fn hint_and_hover_agree_on_the_type_text() {
 }
 
 #[test]
-fn module_let_gets_a_hint_at_its_decl() {
+fn module_const_gets_a_hint_at_its_decl() {
     let mut s = S::boot();
-    let src = "let TOTAL = 41;\nfn bump() -> i32 {\n    return TOTAL + 1;\n}\n";
+    let src = "const TOTAL = 41;\nfn bump() -> i32 {\n    return TOTAL + 1;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert_eq!(hs.len(), 1, "{hs:?}");
     assert_eq!(label(&hs[0]), ": i32");
-    assert_eq!(pos(&hs[0]), end_of(src, "let TOTAL", 1));
+    assert_eq!(pos(&hs[0]), end_of(src, "const TOTAL", 1));
     assert!(
-        tooltip(&hs[0]).contains("let TOTAL = 41;"),
+        tooltip(&hs[0]).contains("const TOTAL = 41;"),
         "{:?}",
         tooltip(&hs[0])
     );
-    // an annotated module let restates nothing
-    let src = "let TOTAL: i32 = 41;\nfn bump() -> i32 {\n    return TOTAL + 1;\n}\n";
+    // an annotated module const restates nothing
+    let src = "const TOTAL: i32 = 41;\nfn bump() -> i32 {\n    return TOTAL + 1;\n}\n";
     assert!(s.inlay_all(uri, src).is_empty());
 }
 
@@ -686,9 +686,9 @@ fn nested_calls_hint_at_their_own_args() {
 }
 
 #[test]
-fn module_let_initializer_calls_get_param_hints() {
+fn module_const_initializer_calls_get_param_hints() {
     let mut s = S::boot();
-    let src = "fn mk(n: i32) -> i32 {\n    return n;\n}\nlet N = mk(3);\n";
+    let src = "fn mk(n: i32) -> i32 {\n    return n;\n}\nconst N = mk(3);\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": i32", "n:"], "{hs:?}");
 }
@@ -698,12 +698,12 @@ fn module_let_initializer_calls_get_param_hints() {
 #[test]
 fn range_filters_hints() {
     let mut s = S::boot();
-    let src = "let A = 1;\nlet B = 2;\n";
+    let src = "const A = 1;\nconst B = 2;\n";
     let uri = "file:///t/main.rut";
     let all = s.inlay_all(uri, src);
     assert_eq!(labels(&all), [": i32", ": i32"]);
     // only the second line's hint stays inside [line 1, end]
-    let hs = s.inlay_from(uri, src, "let B", 1);
+    let hs = s.inlay_from(uri, src, "const B", 1);
     assert_eq!(hs.len(), 1, "{hs:?}");
     assert_eq!(pos(&hs[0])["line"], 1);
     // a range before everything is empty, never wrong

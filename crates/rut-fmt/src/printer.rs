@@ -733,13 +733,13 @@ impl<'a> P<'a> {
                 self.ty(d.target);
                 self.text(";");
             }
-            ItemRef::ModuleLet(h) => {
+            ItemRef::ModuleConst(h) => {
                 let d = h.get(self.a);
                 if let Some(v) = vis_opt(d.vis()) {
                     self.text(v);
                     self.sp();
                 }
-                self.text("let ");
+                self.text("const ");
                 self.text(self.a.name(d.name.ident));
                 if let Some(t) = d.ty {
                     self.text(": ");

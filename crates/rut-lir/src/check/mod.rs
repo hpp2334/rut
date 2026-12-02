@@ -24,7 +24,7 @@ pub(crate) use impls::MemberSrc;
 // ---- row aliases: the recurring ledger shapes, named once ----
 
 /// A let-decl ledger row: `(name, declared ty, init, visibility)`.
-pub type LetRow = (IdentId, Option<TyRef>, ExprRef, Vis);
+pub type ModuleConstRow = (IdentId, Option<TyRef>, ExprRef, Vis);
 /// A data-decl field row: `(name, ty, default expr, visibility)`.
 pub type FieldRow = (IdentId, TypeId, Option<ExprRef>, Option<Vis>);
 /// A lambda's resolved signature: `(generic params, ret, named params)`.
@@ -586,7 +586,7 @@ pub enum NameKind {
     Interface,
     Alias,
     Fn,
-    ModuleLet,
+    ModuleConst,
     Mod,
     Use,
 }
@@ -601,7 +601,7 @@ impl NameKind {
             NameKind::Interface => "interface",
             NameKind::Alias => "alias",
             NameKind::Fn => "fn",
-            NameKind::ModuleLet => "module let",
+            NameKind::ModuleConst => "module const",
             NameKind::Mod => "`mod` edge",
             NameKind::Use => "use",
         }
@@ -668,7 +668,7 @@ pub struct Ctx<'a> {
     /// carried-type law: the mirror's ledger row names the type's HOME
     /// unit, so link unifies it with the real body)
     pub pending_mirror_owner: Option<String>,
-    pub lets: Vec<LetRow>,
+    pub module_consts: Vec<ModuleConstRow>,
     // name → index maps
     pub fn_index: Vec<IdentId>,
     /// free fn decl nodes: (name, Fn node)
@@ -872,7 +872,7 @@ pub struct Ctx<'a> {
     /// (the binding kind, the item's span, the use head when the
     /// binder is a `use` leaf). Keyed per FILE (module ↔ file is 1:1),
     /// so sibling modules never meet. Every collect pass writes it in
-    /// order (uses → types/`mod` edges → fns/lets); the SECOND
+    /// order (uses → types/`mod` edges → fns/consts); the SECOND
     /// registration errors, citing the first.
     pub one_name: std::collections::HashMap<(String, IdentId), (NameKind, Span, Option<String>)>,
     /// The packages this unit's `use` statements name — a qualified
@@ -1123,7 +1123,7 @@ impl<'a> Ctx<'a> {
             exports: Vec::new(),
             enums: Vec::new(),
             datas: Vec::new(),
-            lets: Vec::new(),
+            module_consts: Vec::new(),
             fn_index: Vec::new(),
             fn_nodes: Vec::new(),
             lambda_info: std::collections::HashMap::new(),
@@ -1482,9 +1482,9 @@ impl<'a> Ctx<'a> {
     }
 
     /// A module `let` declared in module `m`.
-    pub(crate) fn let_in(&self, m: &str, name: IdentId) -> Option<LetRow> {
+    pub(crate) fn const_in(&self, m: &str, name: IdentId) -> Option<ModuleConstRow> {
         let find = |m: &str| {
-            self.lets
+            self.module_consts
                 .iter()
                 .find(|(n, _, init, _)| *n == name && self.mod_of(init.span(self.ast)) == m)
                 .cloned()
@@ -1512,7 +1512,7 @@ impl<'a> Ctx<'a> {
         if let Some((_, node)) = self.fn_nodes.iter().find(|(n, _)| *n == name) {
             return Some(self.mod_of(node.span(self.ast)).to_string());
         }
-        if let Some((_, _, init, _)) = self.lets.iter().find(|(n, ..)| *n == name) {
+        if let Some((_, _, init, _)) = self.module_consts.iter().find(|(n, ..)| *n == name) {
             return Some(self.mod_of(init.span(self.ast)).to_string());
         }
         None
@@ -2440,8 +2440,8 @@ impl<'a> Ctx<'a> {
             .collect()
     }
 
-    pub fn find_let(&self, name: IdentId) -> Option<&LetRow> {
-        self.lets.iter().find(|(n, ..)| *n == name)
+    pub fn find_module_const(&self, name: IdentId) -> Option<&ModuleConstRow> {
+        self.module_consts.iter().find(|(n, ..)| *n == name)
     }
     pub fn find_free_fn(&self, name: IdentId) -> bool {
         self.fn_index.contains(&name)

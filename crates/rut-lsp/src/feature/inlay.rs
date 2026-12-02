@@ -6,7 +6,7 @@
 //!
 //! * **TYPE** (`InlayHintKind::TYPE`) — the bindings pass's
 //!   unannotated rows (`LetStmtNode { ty: None }` — a normal absent
-//!   slot, the trigger) and loop variables, plus the module lets whose
+//!   slot, the trigger) and loop variables, plus the module consts whose
 //!   annotation is absent: the resolver's declared-or-inferred type
 //!   rendered at the binding's end (`let c⌊: Circle⌋ =
 //!   Circle::new(..)`). An explicit annotation is never restated.
@@ -15,7 +15,7 @@
 //!   exact-arity match (mismatch → no hints, never wrong hints). The
 //!   callee resolves through the resolver family's doors —
 //!   `expr_ty` (literals → primitives, paths → the bindings
-//!   read internally and module lets, calls → the callee's written
+//!   read internally and module consts, calls → the callee's written
 //!   ret, member chains → the member lanes) for receivers and
 //!   `member_callee` for the method rule — a member declared in the
 //!   type's own body answers with ITS param names, final over the
@@ -85,7 +85,7 @@ pub fn inlay_hints(w: &World, file: FileId, lo: u32, hi: u32, rows: &[InlayRow])
 }
 
 /// the whole-document pass — TYPE hints on the unannotated bindings
-/// and module lets, PARAMETER hints at the exact-arity call sites —
+/// and module consts, PARAMETER hints at the exact-arity call sites —
 /// sorted by position. Run once per document version; the session
 /// caches the answer.
 pub(crate) fn compute(w: &World, file: FileId) -> Vec<InlayRow> {
@@ -98,7 +98,7 @@ pub(crate) fn compute(w: &World, file: FileId) -> Vec<InlayRow> {
 }
 
 /// TYPE hints — the bindings pass's unannotated rows (the doc's own
-/// lazy pass read internally) and the decl layer's module lets whose
+/// lazy pass read internally) and the decl layer's module consts whose
 /// annotation is absent. Position: the end of the binding's declaring
 /// ident (VS Code's dotted-decoration spot). Label: `: Type` — the
 /// server supplies the colon. Tooltip: the hover markdown.
@@ -128,19 +128,19 @@ fn type_hints(w: &World, file: FileId, out: &mut Vec<InlayRow>) {
             tooltip: Some(tooltip),
         });
     }
-    // module lets — the AST's `ty: None` is the unannotated law; the
+    // module consts — the AST's `ty: None` is the unannotated law; the
     // view's annotation-or-inferred type text (the hover render's own
     // source) supplies the label
-    for l in doc.lets() {
+    for l in doc.consts() {
         if l.h
-            .downcast::<rut_ast::ModuleLetNode>()
+            .downcast::<rut_ast::ModuleConstNode>()
             .map(|n| n.get(ast).ty.is_some())
             == Some(true)
         {
             continue;
         }
         let Some(text) =
-            crate::resolve::module_let_ty(w, file, &l).filter(|t| !t.text.trim().is_empty())
+            crate::resolve::module_const_ty(w, file, &l).filter(|t| !t.text.trim().is_empty())
         else {
             continue;
         };
@@ -149,13 +149,13 @@ fn type_hints(w: &World, file: FileId, out: &mut Vec<InlayRow>) {
             byte: name.hi,
             label: format!(": {text}"),
             kind: InlayHintKind::TYPE,
-            tooltip: Some(crate::feature::hover::render_let(w, &l)),
+            tooltip: Some(crate::feature::hover::render_const(w, &l)),
         });
     }
 }
 
 /// PARAMETER hints — one walk over every body (fns, methods, lambdas,
-/// module-let initializers), a hint per arg where the callee's recorded
+/// module-const initializers), a hint per arg where the callee's recorded
 /// params match the arity exactly.
 fn call_hints(w: &World, file: FileId, out: &mut Vec<InlayRow>) {
     let mut cx = CallCx { w, file, out };
@@ -173,7 +173,7 @@ fn call_hints(w: &World, file: FileId, out: &mut Vec<InlayRow>) {
             ItemRef::Struct(h) => cx.walk_methods(&h.get(ast).methods),
             ItemRef::Interface(h) => cx.walk_methods(&h.get(ast).methods),
             ItemRef::Impl(h) => cx.walk_methods(&h.get(ast).methods),
-            ItemRef::ModuleLet(h) => cx.walk_expr(h.get(ast).init),
+            ItemRef::ModuleConst(h) => cx.walk_expr(h.get(ast).init),
             _ => {}
         }
     }
@@ -359,7 +359,7 @@ impl<'a> CallCx<'a> {
     /// `recv.m(..)` — the receiver's type head, then the inherent impl
     /// fn's recorded params. A named receiver resolves through the
     /// resolver family (self, capitalized, primitive, the bindings —
-    /// read internally — module let); anything else (chained calls,
+    /// read internally — module const); anything else (chained calls,
     /// field paths) through the expression door
     fn method_call(
         &mut self,

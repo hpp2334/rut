@@ -9,7 +9,7 @@ use ls_types::{
 
 use super::CompletionKind;
 use crate::world::ty::{Ty, TyForm};
-use crate::world::views::{FnView, LetView, MemberView, TyView};
+use crate::world::views::{ConstView, FnView, MemberView, TyView};
 
 /// One completion item — plain data; the server maps it to LSP types.
 #[derive(Debug, Clone)]
@@ -83,7 +83,7 @@ pub(super) enum Row<'a> {
     Ty(TyView<'a>),
     Fn(FnView<'a>),
     Member(MemberView<'a>),
-    Let(LetView<'a>),
+    Const(ConstView<'a>),
     Bind(BindRow<'a>),
     Kw(&'static str),
 }
@@ -94,7 +94,7 @@ impl CompletionRow for Row<'_> {
             Row::Ty(t) => t.name(),
             Row::Fn(f) => f.name(),
             Row::Member(m) => m.name(),
-            Row::Let(l) => l.name(),
+            Row::Const(l) => l.name(),
             Row::Bind(r) => r.doc.doc.ast().name(r.b.name),
             Row::Kw(k) => k,
         }
@@ -104,7 +104,7 @@ impl CompletionRow for Row<'_> {
             Row::Ty(t) => t.head(),
             Row::Fn(f) => f.src(),
             Row::Member(m) => m.src(),
-            Row::Let(l) => l.src(),
+            Row::Const(l) => l.src(),
             Row::Bind(r) => match r.ty.clone() {
                 Some(ty) => format!("{} — {ty}", r.b.kind.label()),
                 None => r.b.kind.label().to_string(),
@@ -117,7 +117,7 @@ impl CompletionRow for Row<'_> {
             Row::Ty(t) => t.doc_lines(),
             Row::Fn(f) => f.doc_lines(),
             Row::Member(m) => m.doc_lines(),
-            Row::Let(l) => l.doc_lines(),
+            Row::Const(l) => l.doc_lines(),
             Row::Bind(_) => Vec::new(),
             Row::Kw(_) => Vec::new(),
         }
@@ -142,7 +142,7 @@ impl CompletionRow for Row<'_> {
                     CompletionKind::Field
                 }
             }
-            Row::Let(_) => CompletionKind::Const,
+            Row::Const(_) => CompletionKind::Const,
             Row::Bind(r) => match r.b.kind {
                 rut_ast::BindKind::Param => CompletionKind::Parameter,
                 rut_ast::BindKind::Let | rut_ast::BindKind::IterVar => CompletionKind::Variable,

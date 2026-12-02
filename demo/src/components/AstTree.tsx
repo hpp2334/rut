@@ -88,7 +88,7 @@ function rowsOf(n: AstNode, src: string): Row[] {
         { label: "name", text: n.name },
         { label: "target", node: n.target },
       ];
-    case "ModuleLet":
+    case "ModuleConst":
       return [
         { label: "vis", text: VIS_LABEL[n.vis] },
         { label: "name", text: n.name },

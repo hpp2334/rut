@@ -1,5 +1,5 @@
 //! Collection: pass 1 declares types (enums, structs,
-//! classes, ifaces), pass 2 impls/fns/lets. Record payloads are slot arrays
+//! classes, ifaces), pass 2 impls/fns/consts. Record payloads are slot arrays
 //!; impl methods enter the instantiation queue eagerly.
 
 use super::*;
@@ -172,7 +172,7 @@ impl<'a> Ctx<'a> {
                 self.resolve_iface_sigs(*it, name, &methods)
             }
         }
-        // pass 2: impls, fns, lets
+        // pass 2: impls, fns, consts
         for it in &items {
             self.cur_mod = self.mod_of(it.span(self.ast)).to_string();
             match *it {
@@ -270,13 +270,19 @@ impl<'a> Ctx<'a> {
                         self.exports.push((f.name.ident, u32::MAX));
                     }
                 }
-                ItemRef::ModuleLet(h) => {
+                ItemRef::ModuleConst(h) => {
                     let d = h.get(self.ast);
-                    // THE ONE-NAME LAW: the module let claims its
-                    // file-scope name. Cross-module let↔let needs no
-                    // gate: the let lane resolves per file (`let_in`).
-                    self.claim_one_name(d.name.ident, NameKind::ModuleLet, it.span(self.ast), None);
-                    self.lets.push((d.name.ident, d.ty, d.init, d.vis()));
+                    // THE ONE-NAME LAW: the module const claims its
+                    // file-scope name. Cross-module const↔let needs no
+                    // gate: the const lane resolves per file (`const_in`).
+                    self.claim_one_name(
+                        d.name.ident,
+                        NameKind::ModuleConst,
+                        it.span(self.ast),
+                        None,
+                    );
+                    self.module_consts
+                        .push((d.name.ident, d.ty, d.init, d.vis()));
                 }
                 _ => {}
             }
@@ -289,7 +295,7 @@ impl<'a> Ctx<'a> {
     /// shape when the first binder is a `use` leaf (`` `use
     /// head::{ x }` already binds it in this file ``), the decl shape
     /// otherwise (`the <kind> already declares it in this file`).
-    /// Uses register in pass 0, types/`mod` edges in 1a, fns/lets in
+    /// Uses register in pass 0, types/`mod` edges in 1a, fns/consts in
     /// 2 — so a fn↔type collision always errors AT the fn citing the
     /// type, and any use-involved pair cites the use. `false` = the
     /// name was taken; the caller skips its decl.

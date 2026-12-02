@@ -3,11 +3,11 @@
 //! walk surface with its `Error` variant (D2).
 
 mod class;
+mod const_decl;
 mod enum_decl;
 mod func;
 mod impl_block;
 mod import;
-mod let_decl;
 mod module_decl;
 mod type_alias;
 
@@ -16,11 +16,11 @@ pub use class::{
     InterfaceNode, Linkage, MethodDeclNode, MethodRef, ModKind, ModifierNode, PrimitiveNode,
     StructNode,
 };
+pub use const_decl::ModuleConstNode;
 pub use enum_decl::{EnumMemberNode, EnumNode, MemberRef};
 pub use func::{FnNode, ParamNode, ParamRef, SelfParamNode};
 pub use impl_block::ImplNode;
 pub use import::UseNode;
-pub use let_decl::ModuleLetNode;
 pub use module_decl::{ModDeclNode, ModuleNode};
 pub use type_alias::AliasNode;
 
@@ -36,7 +36,7 @@ pub enum ItemRef {
     ModDecl(Handle<ModDeclNode>),
     Use(Handle<UseNode>),
     Alias(Handle<AliasNode>),
-    ModuleLet(Handle<ModuleLetNode>),
+    ModuleConst(Handle<ModuleConstNode>),
     Enum(Handle<EnumNode>),
     Struct(Handle<StructNode>),
     Class(Handle<ClassNode>),
@@ -56,7 +56,7 @@ impl ItemRef {
             ItemRef::ModDecl,
             ItemRef::Use,
             ItemRef::Alias,
-            ItemRef::ModuleLet,
+            ItemRef::ModuleConst,
             ItemRef::Enum,
             ItemRef::Struct,
             ItemRef::Class,
@@ -95,9 +95,9 @@ impl ItemRef {
             _ => None,
         }
     }
-    pub fn as_module_let(self) -> Option<Handle<ModuleLetNode>> {
+    pub fn as_module_const(self) -> Option<Handle<ModuleConstNode>> {
         match self {
-            ItemRef::ModuleLet(h) => Some(h),
+            ItemRef::ModuleConst(h) => Some(h),
             _ => None,
         }
     }
@@ -151,7 +151,7 @@ impl ItemRef {
             ItemRef::ModDecl,
             ItemRef::Use,
             ItemRef::Alias,
-            ItemRef::ModuleLet,
+            ItemRef::ModuleConst,
             ItemRef::Enum,
             ItemRef::Struct,
             ItemRef::Class,

@@ -114,7 +114,7 @@ naming the module and function — **corrupted binaries never execute**.
 This is also where crossing rules are enforced for host-facing
 signatures, so a non-crossing shape is rejected before any script runs.
 
-Module-level `let` initialization is folded at compile time: an `Int`,
+Module-level `const` initialization is folded at compile time: an `Int`,
 `Float`, `Str`, or `Bool` literal becomes a constant in the binary, and
 any other initializer — an operator, an enum member, a record literal,
 a call — is a compile error at the checker. There is no load-time

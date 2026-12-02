@@ -140,11 +140,11 @@ pub(crate) fn auto_import_completions(
             let doc = fv.doc_lines();
             foreign(fv.name(), &doc, CompletionKind::Fn);
         }
-        for l in f.lets() {
+        for l in f.consts() {
             if slot == ImportSlot::Type {
                 continue; // a type position: values never ride it
             }
-            // the compiler's own law: a module let crosses no package
+            // the compiler's own law: a module const crosses no package
             // surface (`program.rs`) — a foreign let is no import
             // offer (the host surface's folded consts are the one
             // exemption the compiler spells; see `pkg::same_pkg`)

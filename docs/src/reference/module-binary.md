@@ -211,11 +211,11 @@ misbehaving at runtime.
 
 ## The constant pool and load-time expressions
 
-Module-level `let` initializers must be **load-time literals** — the
+Module-level `const` initializers must be **load-time literals** — the
 checker accepts an `Int`, `Float`, `Str`, or `Bool` literal only:
 
 ```text
-error: module `let` initializers must be load-time expressions — literals only in this build
+error: module `const` initializers must be load-time expressions — literals only in this build
 ```
 
 An operator, an enum member, a record literal, a fixed-array literal,

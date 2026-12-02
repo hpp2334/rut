@@ -54,8 +54,8 @@ fn item_names(ast: &crate::Ast, item: ItemRef, out: &mut Vec<(Span, IdentId)>) {
             decl!(crate::AliasNode, h);
             ty_names(ast, h.get(ast).target, out);
         }
-        ItemRef::ModuleLet(h) => {
-            decl!(crate::ModuleLetNode, h);
+        ItemRef::ModuleConst(h) => {
+            decl!(crate::ModuleConstNode, h);
             let d = h.get(ast);
             if let Some(t) = d.ty {
                 ty_names(ast, t, out);

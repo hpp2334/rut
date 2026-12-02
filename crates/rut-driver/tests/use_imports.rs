@@ -436,7 +436,7 @@ fn own_root(consumer: &str, hops: usize) -> String {
 
 #[test]
 fn a_re_exported_name_binds_inside_the_package() {
-    // THE table: {fn, type, module let, enum} × {a leaf `use b::{x}`,
+    // THE table: {fn, type, module const, enum} × {a leaf `use b::{x}`,
     // a qualified `b::x`} × {one hop, two hops}. A re-export row NAMES
     // its target, so the consumer's leaf import and its qualified
     // spelling both reach the DECLARING module and the program runs.
@@ -463,7 +463,7 @@ fn a_re_exported_name_binds_inside_the_package() {
             want: 7,
         },
         Shape {
-            decls: "pub let MAX: i32 = 7;\n",
+            decls: "pub const MAX: i32 = 7;\n",
             name: "MAX",
             leaf: "use HEAD::{ MAX };\nentry fn main() -> i32 { return MAX; }\n",
             qualified: "entry fn main() -> i32 { return HEAD::MAX; }\n",
@@ -750,7 +750,7 @@ fn a_re_exported_name_binds_across_packages() {
     // a qualified `use midx::sub::{ x };`}. `midx` re-exports the
     // names on utilx's surface; the surface row carries the declaring
     // unit, so the consumer binds it like any of midx's exports and
-    // the program runs. The refused kind (a module let) has its own
+    // the program runs. The refused kind (a module const) has its own
     // pin below.
     struct Shape {
         label: &'static str,
@@ -866,19 +866,19 @@ fn a_re_exported_name_binds_across_packages() {
 }
 
 #[test]
-fn a_re_exported_module_let_stays_refused() {
-    // the ONE kind step 1 refuses: a module `let` is not a surface
+fn a_re_exported_module_const_stays_refused() {
+    // the ONE kind step 1 refuses: a module `const` is not a surface
     // const, so the re-exporter's own `pub use` binds nothing and the
     // use line names the kind honestly.
     let g = cross_chain_graph(
-        "pub let MAX: i32 = 7;\n",
+        "pub const MAX: i32 = 7;\n",
         "pub use utilx::{ MAX };\n",
         &[],
         "use midx::{ MAX };\nentry fn main() -> i32 { return MAX; }\n",
     );
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
     assert!(
-        g.diags[0].msg.contains("`MAX` is a module let")
+        g.diags[0].msg.contains("`MAX` is a module const")
             && g.diags[0].msg.contains("does not cross package surfaces"),
         "got: {}",
         g.diags[0].msg
@@ -892,7 +892,7 @@ fn a_re_exported_host_const_binds_across_packages() {
     // `app` reads it through both the flat and the qualified column.
     let host = rut_driver::Pkg::host_surface(
         "host_pkg",
-        "pub let PI: f64 = 3.141592653589793;\n",
+        "pub const PI: f64 = 3.141592653589793;\n",
         "host_pkg.d.rut",
         BTreeMap::new(),
     )

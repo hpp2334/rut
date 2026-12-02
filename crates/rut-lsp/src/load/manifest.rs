@@ -12,8 +12,8 @@
 //!   [`lock_pins`] reads `rut.lock` (the walk root's ledger) and
 //!   [`dep_table_pinned`] stamps its rows onto the url rows.
 //! - [`mount_file`] mounts one dep source file under its stamp (the
-//!   module NAMED, the mod path spelled); the surface `pub let` rows
-//!   of a current tree ride the ordinary ModuleLet path; the
+//!   module NAMED, the mod path spelled); the surface `pub const` rows
+//!   of a current tree ride the ordinary ModuleConst path; the
 //!   qualified forms ride the dep's own `mod` tree: `use calc::{
 //!   math }` + `math::PI`).
 //!
@@ -224,8 +224,8 @@ fn dep_table_of(m: Manifest) -> Result<DepTable, String> {
 /// today's single-file packages) or one file module of a mod-carrying
 /// pkg (`Some(path)`, `""` = the pkg root's `mod.rut`): the ordinary
 /// parse over `src`, the mount — origin, module name, mod path, parse
-/// mode — riding ONE [`Stamp`] built up front. The surface `pub let`
-/// rows ride the ordinary ModuleLet path; the module-qualified forms
+/// mode — riding ONE [`Stamp`] built up front. The surface `pub const`
+/// rows ride the ordinary ModuleConst path; the module-qualified forms
 /// ride the dep's own `mod` tree.
 pub fn mount_file(name: &str, uri: &str, mod_path: Option<&str>, src: String) -> File {
     // `mode_of(uri)` spells the filename convention (every caller
@@ -236,4 +236,4 @@ pub fn mount_file(name: &str, uri: &str, mod_path: Option<&str>, src: String) ->
 }
 
 // (the minted manifest-const rows are gone — the retired `consts`
-// table refuses at parse; the surface `pub let` is the one spelling)
+// table refuses at parse; the surface `pub const` is the one spelling)

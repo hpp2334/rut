@@ -1359,6 +1359,16 @@ msgstr ""
 
 #: src/tutorial/values-and-variables.md:55
 msgid ""
+"The same `const` keyword also declares a **module constant** at module scope "
+"— `const NAME: T = value;`, with a load-time literal initializer (see "
+"[Modules and "
+"visibility](../reference/modules-and-visibility.md#module-level-const)). "
+"`let` is a function-local binding; a module-scope `let` is a diagnostic "
+"naming the `const` fix."
+msgstr ""
+
+#: src/tutorial/values-and-variables.md:61
+msgid ""
 "Every type has a zero value: `0` for numbers, `false` for `bool`, the empty "
 "string, `nil` for nullables. But nothing fills a struct literal's fields for "
 "you: a literal must cover every field — spelled in the literal, or covered "
@@ -1366,18 +1376,18 @@ msgid ""
 "classes](types.md))."
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:61
+#: src/tutorial/values-and-variables.md:67
 msgid "Numbers"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:63
+#: src/tutorial/values-and-variables.md:69
 msgid ""
 "An unsuffixed integer literal defaults to `i32`; an unsuffixed float "
 "defaults to `f32`. The default is also a _ceiling_: a literal adapts to the "
 "expected type only while it fits the default."
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:67
+#: src/tutorial/values-and-variables.md:73
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -1397,13 +1407,13 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:87
+#: src/tutorial/values-and-variables.md:93
 msgid ""
 "Conversions are explicit casts: `expr as T`. Casts truncate like C — they "
 "never trap."
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:90
+#: src/tutorial/values-and-variables.md:96
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -1416,11 +1426,11 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:104
+#: src/tutorial/values-and-variables.md:110
 msgid "Arithmetic has two sharp edges:"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:106
+#: src/tutorial/values-and-variables.md:112
 msgid ""
 "**Mixed widths do not mix.** Both operands must have the same width — "
 "convert one side first. `let total = 0.0;` makes an `f32`, and adding an "
@@ -1428,24 +1438,24 @@ msgid ""
 "double precision."
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:110
+#: src/tutorial/values-and-variables.md:116
 msgid ""
 "**Overflow, division by zero, and out-of-bounds indexing trap.** For the "
 "explicit non-trapping ladder (`wrapping_add`, `saturating_mul`, "
 "`checked_add`), see [the standard library](stdlib.md)."
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:114
+#: src/tutorial/values-and-variables.md:120
 msgid "Text: plain, raw, and format strings"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:116
+#: src/tutorial/values-and-variables.md:122
 msgid ""
 "Four literal forms. A plain string is always inert — no interpolation ever "
 "happens implicitly."
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:119
+#: src/tutorial/values-and-variables.md:125
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -1461,7 +1471,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:136
+#: src/tutorial/values-and-variables.md:142
 msgid ""
 "Plain and format strings share the same escapes (`\\t \\n"
 " \\r \\\\ \\\"` and `\\u{...}`). In an f-string, `{ expr }` splices any "
@@ -1469,7 +1479,7 @@ msgid ""
 "(bind one to a variable first). `{{` and `}}` are literal braces:"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:141
+#: src/tutorial/values-and-variables.md:147
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -1481,7 +1491,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:154
+#: src/tutorial/values-and-variables.md:160
 msgid ""
 "What an f-string can render: integers (decimal), floats (shortest round-trip "
 "decimal: `3.5`, `0.1`), `bool` (`true`/`false`), `str` (contents), and enum "
@@ -1491,12 +1501,12 @@ msgid ""
 "development."
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:161
+#: src/tutorial/values-and-variables.md:167
 #: src/reference/literals-and-inference.md:143
 msgid "Multi-line literals — `r#\"...\"#` and `f#\"...\"#`"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:163
+#: src/tutorial/values-and-variables.md:169
 msgid ""
 "The `#` count after `r` / `f` is the literal's level. Level 0 is single-line "
 "(a newline inside it is an error). From one `#` up, the body spans lines and "
@@ -1505,7 +1515,7 @@ msgid ""
 "the newline right after `r#\"` is part of the value):"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:170
+#: src/tutorial/values-and-variables.md:176
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -1522,7 +1532,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:184
+#: src/tutorial/values-and-variables.md:190
 msgid ""
 "```text\n"
 "query:\n"
@@ -1532,7 +1542,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:191
+#: src/tutorial/values-and-variables.md:197
 msgid ""
 "`f#\"...\"#` is the format string with the same body law: escapes and "
 "`{{`/`}}` work as usual, chunks may span lines, and holes stay single-line. "
@@ -1540,15 +1550,15 @@ msgid ""
 "level rules live in [the reference](../reference/literals-and-inference.md)."
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:197
+#: src/tutorial/values-and-variables.md:203
 msgid "Sequences and buffers"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:199
+#: src/tutorial/values-and-variables.md:205
 msgid "The fixed array `[T]` is built from a literal or a repeat:"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:201
+#: src/tutorial/values-and-variables.md:207
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -1562,7 +1572,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:216
+#: src/tutorial/values-and-variables.md:222
 msgid ""
 "The growable sequence is `Vec<T>` (from the `pouch` package — `use pouch::{ "
 "Vec };`): `Vec::new()`, `Vec::from([..])`, `Vec<i32>::filled(0, 1024)`, "
@@ -1570,7 +1580,7 @@ msgid ""
 "standard library](stdlib.md) for the full surface."
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:222
+#: src/tutorial/values-and-variables.md:228
 msgid ""
 "`bytes` is the binary primitive. `encode_utf8(s)` turns text into octets, "
 "`decode_utf8_lossy(b)` reads it back (invalid bytes yield U+FFFD) — gated "
@@ -1578,7 +1588,7 @@ msgid ""
 "`bytes::from(a)` build buffers directly:"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:227
+#: src/tutorial/values-and-variables.md:233
 msgid ""
 "```rut\n"
 "use core::{ decode_utf8_lossy, encode_utf8 };\n"
@@ -1594,18 +1604,18 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:243
+#: src/tutorial/values-and-variables.md:249
 msgid "Sharing: the one rule"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:245
+#: src/tutorial/values-and-variables.md:251
 msgid ""
 "Primitives and `fn` values **copy** on assignment, argument passing, and "
 "return. **Every other value is a shared cell**: `let q = p` is an O(1) "
 "handle move, and a write through any alias is visible through all of them."
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:250
+#: src/tutorial/values-and-variables.md:256
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -1622,45 +1632,45 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:268
+#: src/tutorial/values-and-variables.md:274
 msgid "Equality follows the same split:"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:270
+#: src/tutorial/values-and-variables.md:276
 msgid "Operands"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:270
+#: src/tutorial/values-and-variables.md:276
 #: src/reference/rc-dispose-identity.md:123
 #: src/reference/by-reference-and-nullable.md:134
 msgid "`==` means"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:272
+#: src/tutorial/values-and-variables.md:278
 msgid "numbers, `bool`"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:272
+#: src/tutorial/values-and-variables.md:278
 msgid "value comparison"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:273
+#: src/tutorial/values-and-variables.md:279
 msgid "`str`, `bytes`"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:273
+#: src/tutorial/values-and-variables.md:279
 msgid "content comparison"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:274
+#: src/tutorial/values-and-variables.md:280
 msgid "everything else"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:274
+#: src/tutorial/values-and-variables.md:280
 msgid "cell identity — two separately-built literals are never equal"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:276
+#: src/tutorial/values-and-variables.md:282
 msgid ""
 "The one materializer on `bytes` is `bytes.concat(a, b)` — a fresh buffer "
 "with the joined octets (there is no copy member: `bytes` is immutable). "
@@ -1668,22 +1678,22 @@ msgid ""
 "build a new one."
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:282
+#: src/tutorial/values-and-variables.md:288
 msgid ""
 "Absence is `nil` on a nullable `?T` — a nullable peels only through the "
 "postfix assert `e!` — see [errors and optionality](errors.md)."
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:286
+#: src/tutorial/values-and-variables.md:292
 #: src/reference/literals-and-inference.md:97
 msgid "Tuples"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:288
+#: src/tutorial/values-and-variables.md:294
 msgid "Records `(A, B)` are first-class values with numeric fields:"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:290
+#: src/tutorial/values-and-variables.md:296
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -1701,13 +1711,13 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:309
+#: src/tutorial/values-and-variables.md:315
 msgid ""
 "The pair is also rut's standard error channel — the next chapters use it "
 "constantly."
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:312 src/tutorial/control-flow.md:400
+#: src/tutorial/values-and-variables.md:318 src/tutorial/control-flow.md:400
 #: src/tutorial/functions.md:242 src/tutorial/types.md:288
 #: src/tutorial/interfaces.md:400 src/tutorial/errors.md:243
 #: src/tutorial/modules.md:304 src/tutorial/async.md:206
@@ -1715,13 +1725,13 @@ msgstr ""
 msgid "Put it together"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:314
+#: src/tutorial/values-and-variables.md:320
 msgid ""
 "Put this in a module directory and run it: `literals/rut.jsonc` names the "
 "two packages the program uses, and the program is `literals/src/mod.rut`:"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:318
+#: src/tutorial/values-and-variables.md:324
 msgid ""
 "```jsonc\n"
 "// literals/rut.jsonc\n"
@@ -1739,13 +1749,13 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:331
+#: src/tutorial/values-and-variables.md:337
 msgid ""
 "Save the program as `literals/src/mod.rut`, then `rut install literals` "
 "(fetches the two url deps and writes `rut.lock`) and `rut run literals`:"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:335
+#: src/tutorial/values-and-variables.md:341
 msgid ""
 "```rut\n"
 "use pouch::{ Vec };\n"
@@ -1788,7 +1798,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:375
+#: src/tutorial/values-and-variables.md:381
 msgid "Next: [control flow and `when`](control-flow.md)."
 msgstr ""
 
@@ -3959,7 +3969,7 @@ msgstr ""
 
 #: src/tutorial/modules.md:12
 msgid ""
-"Module scope contains **declarations only**: `use`, `let`, `fn`, `struct`, "
+"Module scope contains **declarations only**: `use`, `const`, `fn`, `struct`, "
 "`class`, `enum`, `interface`, `impl`. Every statement lives inside a "
 "function — and **loading a module executes nothing**. There is no load-time "
 "side-effect ordering to reason about; the host loads your module and calls "
@@ -3968,7 +3978,7 @@ msgstr ""
 
 #: src/tutorial/modules.md:19
 msgid ""
-"Module-level `let` initializers must be load-time literals — `42`, "
+"Module-level `const` initializers must be load-time literals — `42`, "
 "`\"app\"`, `true`. Arithmetic, record literals, and calls to user functions "
 "are not accepted in this build (there is no mutable module state; programs "
 "build their state in `main`)."
@@ -3982,8 +3992,8 @@ msgid ""
 "\n"
 "struct Point { x: f32; y: f32 }\n"
 "\n"
-"let version = 1;                       // fine: a literal\n"
-"let app_name = \"app\";                  // any literal works\n"
+"const version = 1;                       // fine: a literal\n"
+"const app_name = \"app\";                  // any literal works\n"
 "\n"
 "fn main_body() { /* statements live here */ }\n"
 "\n"
@@ -3996,7 +4006,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/modules.md:46 src/reference/modules-and-visibility.md:423
+#: src/tutorial/modules.md:46 src/reference/modules-and-visibility.md:434
 msgid "Visibility"
 msgstr ""
 
@@ -4006,12 +4016,12 @@ msgid ""
 "— the safe default. Nothing leaks unless it says `pub`:"
 msgstr ""
 
-#: src/tutorial/modules.md:52 src/reference/modules-and-visibility.md:429
+#: src/tutorial/modules.md:52 src/reference/modules-and-visibility.md:440
 #: src/reference/literals-and-inference.md:129
 msgid "Form"
 msgstr ""
 
-#: src/tutorial/modules.md:52 src/reference/modules-and-visibility.md:429
+#: src/tutorial/modules.md:52 src/reference/modules-and-visibility.md:440
 #: src/reference/primitive-types.md:25
 #: src/reference/builtin-generic-types.md:87
 #: src/reference/builtin-generic-types.md:98
@@ -4024,7 +4034,7 @@ msgstr ""
 msgid "Meaning"
 msgstr ""
 
-#: src/tutorial/modules.md:54 src/reference/modules-and-visibility.md:431
+#: src/tutorial/modules.md:54 src/reference/modules-and-visibility.md:442
 msgid "`pub fn ..`"
 msgstr ""
 
@@ -4032,7 +4042,7 @@ msgstr ""
 msgid "public — importable by any module, other packages included"
 msgstr ""
 
-#: src/tutorial/modules.md:55 src/reference/modules-and-visibility.md:432
+#: src/tutorial/modules.md:55 src/reference/modules-and-visibility.md:443
 msgid "`pub(pkg) fn ..`"
 msgstr ""
 
@@ -4040,7 +4050,7 @@ msgstr ""
 msgid "visible everywhere in this package's module tree"
 msgstr ""
 
-#: src/tutorial/modules.md:56 src/reference/modules-and-visibility.md:433
+#: src/tutorial/modules.md:56 src/reference/modules-and-visibility.md:444
 msgid "`pub(super) fn ..`"
 msgstr ""
 
@@ -4058,10 +4068,10 @@ msgstr ""
 
 #: src/tutorial/modules.md:59
 msgid ""
-"The same forms apply to types, module `let`s, and class members. Structs are "
-"the exception: a struct is an open record — all members public, always, and "
-"its impl methods take no visibility annotation (they are as public as the "
-"type)."
+"The same forms apply to types, module `const`s, and class members. Structs "
+"are the exception: a struct is an open record — all members public, always, "
+"and its impl methods take no visibility annotation (they are as public as "
+"the type)."
 msgstr ""
 
 #: src/tutorial/modules.md:64
@@ -5122,7 +5132,7 @@ msgid ""
 "(`calc::math::sqrt(x)`, no `use`). Every member is a closed-union generic "
 "(`sqrt<T requires f32 | f64>`) — the width falls out of the argument, or an "
 "explicit `math::sqrt<f32>(x)` spells it. The constants are `calc_host`'s "
-"SURFACE LETS (`pub let PI: f64 = ..;` rows in its declaration file) "
+"SURFACE CONSTS (`pub const PI: f64 = ..;` rows in its declaration file) "
 "re-exported through the module's `pub use` (callers never touch the host "
 "package). The integer ladder is _not_ here — those are core's, always "
 "available."
@@ -7561,7 +7571,7 @@ msgstr ""
 
 #: src/core-concepts/the-vm.md:117
 msgid ""
-"Module-level `let` initialization is folded at compile time: an `Int`, "
+"Module-level `const` initialization is folded at compile time: an `Int`, "
 "`Float`, `Str`, or `Bool` literal becomes a constant in the binary, and any "
 "other initializer — an operator, an enum member, a record literal, a call — "
 "is a compile error at the checker. There is no load-time execution at all: "
@@ -10385,11 +10395,11 @@ msgstr ""
 msgid "`fn`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:43 src/reference/host-fns.md:165
+#: src/reference/lexical-structure.md:43
 msgid "`let`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:43
+#: src/reference/lexical-structure.md:43 src/reference/host-fns.md:165
 msgid "`const`"
 msgstr ""
 
@@ -10479,142 +10489,143 @@ msgstr ""
 
 #: src/reference/lexical-structure.md:50
 msgid ""
-"`const` is the newest seat: the binding-head opt-out (see [Modules and "
-"visibility](modules-and-visibility.md)) — `mut`'s old place in the table; "
-"the word `mut` itself is an ordinary identifier now. Because `const` is a "
-"binding head, a binding may not be NAMED `const` (`let const = 1;` eats the "
-"ordinary \"expected a binding name\" error), while retired words like `null` "
-"and `var` stay nameable."
+"`const` is the binding head in both scopes: inside a body it is the shallow "
+"reassignment opt-out, and at module scope it declares the load-time constant "
+"(see [Modules and visibility](modules-and-visibility.md)). It took `mut`'s "
+"old seat in the table; the word `mut` itself is an ordinary identifier now. "
+"Because `const` is a binding head, a binding may not be NAMED `const` (`let "
+"const = 1;` eats the ordinary \"expected a binding name\" error), while "
+"retired words like `null` and `var` stay nameable."
 msgstr ""
 
-#: src/reference/lexical-structure.md:57
+#: src/reference/lexical-structure.md:59
 msgid "Contextual words — ordinary identifiers elsewhere:"
 msgstr ""
 
-#: src/reference/lexical-structure.md:59
+#: src/reference/lexical-structure.md:61
 msgid "Word"
 msgstr ""
 
-#: src/reference/lexical-structure.md:59
+#: src/reference/lexical-structure.md:61
 msgid "Special meaning"
 msgstr ""
 
-#: src/reference/lexical-structure.md:61 src/reference/project-structure.md:63
+#: src/reference/lexical-structure.md:63 src/reference/project-structure.md:63
 msgid "`type`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:61
+#: src/reference/lexical-structure.md:63
 msgid ""
 "the alias introducer (`type Km = Meters;` — see [Type aliases and union "
 "bounds](type-aliases.md))"
 msgstr ""
 
-#: src/reference/lexical-structure.md:62
+#: src/reference/lexical-structure.md:64
 msgid "`mod`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:62
+#: src/reference/lexical-structure.md:64
 msgid ""
 "the module introducer (`mod state;` — a `.rut` sibling in the package, see "
 "[Modules and visibility](modules-and-visibility.md))"
 msgstr ""
 
-#: src/reference/lexical-structure.md:63
+#: src/reference/lexical-structure.md:65
 msgid "`entry`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:63
+#: src/reference/lexical-structure.md:65
 msgid "`entry fn` at module scope publishes the function to the embedder"
 msgstr ""
 
-#: src/reference/lexical-structure.md:64
+#: src/reference/lexical-structure.md:66
 msgid "`self`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:64
+#: src/reference/lexical-structure.md:66
 msgid "the explicit receiver, first parameter of an instance method"
 msgstr ""
 
-#: src/reference/lexical-structure.md:65
+#: src/reference/lexical-structure.md:67
 msgid "`Self`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:65
+#: src/reference/lexical-structure.md:67
 msgid ""
 "names the enclosing class inside its body; the class-private literal `Self { "
 ".. }`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:66 src/reference/cli.md:97
+#: src/reference/lexical-structure.md:68 src/reference/cli.md:97
 msgid "`new`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:66
+#: src/reference/lexical-structure.md:68
 msgid "not special — the conventional construction-method name (`Rect::new(..)`)"
 msgstr ""
 
-#: src/reference/lexical-structure.md:67
+#: src/reference/lexical-structure.md:69
 msgid "`as`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:67
+#: src/reference/lexical-structure.md:69
 msgid "the numeric cast (`x as u32`)"
 msgstr ""
 
-#: src/reference/lexical-structure.md:68
+#: src/reference/lexical-structure.md:70
 msgid "`super`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:68
+#: src/reference/lexical-structure.md:70
 msgid "only inside `pub(super)`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:69
+#: src/reference/lexical-structure.md:71
 msgid "`break` / `continue`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:69
+#: src/reference/lexical-structure.md:71
 msgid ""
 "loop control — exit the loop / next iteration (see [Control flow and "
 "when](control-flow.md))"
 msgstr ""
 
-#: src/reference/lexical-structure.md:70
+#: src/reference/lexical-structure.md:72
 msgid "`builtin`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:70
+#: src/reference/lexical-structure.md:72
 msgid ""
 "declaration modes of the engine's own surface — spelled `prelude builtin` "
 "(ambient) or `pub builtin` (import-gated); see [Host fns and declaration "
 "files](host-fns.md)"
 msgstr ""
 
-#: src/reference/lexical-structure.md:71
+#: src/reference/lexical-structure.md:73
 msgid "`prelude`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:71
+#: src/reference/lexical-structure.md:73
 msgid ""
 "only directly before `builtin` — the AMBIENT engine surface head (`prelude "
 "builtin`, [host fns](host-fns.md))"
 msgstr ""
 
-#: src/reference/lexical-structure.md:72
+#: src/reference/lexical-structure.md:74
 msgid "`primitive`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:72
+#: src/reference/lexical-structure.md:74
 msgid ""
 "only directly after `builtin` — the engine's primitive decl (`builtin "
 "primitive <name> { .. }`)"
 msgstr ""
 
-#: src/reference/lexical-structure.md:73
+#: src/reference/lexical-structure.md:75
 msgid "`disposal` / `iterable` / `constructor`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:73
+#: src/reference/lexical-structure.md:75
 msgid ""
 "the bracket markers — `[disposal] fn` / `[iterable] fn` / `[constructor] fn` "
 "designate an inherent impl member as a designated surface (before "
@@ -10622,13 +10633,13 @@ msgid ""
 "([interfaces](interfaces.md))"
 msgstr ""
 
-#: src/reference/lexical-structure.md:75
+#: src/reference/lexical-structure.md:77
 msgid ""
 "`panic(msg)` is an import-gated core fn — `use core::{ panic };` resolves it "
 "— not a keyword."
 msgstr ""
 
-#: src/reference/lexical-structure.md:78
+#: src/reference/lexical-structure.md:80
 msgid ""
 "There is NO reserved-word hard-ban left: every word the lexer scans is an "
 "identifier token, and the parser's own keyword table decides what a word "
@@ -10642,55 +10653,55 @@ msgid ""
 "unresolved-name error at resolution, not a parse diag."
 msgstr ""
 
-#: src/reference/lexical-structure.md:90
+#: src/reference/lexical-structure.md:92
 msgid "Punctuation: `::` and `.`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:92
+#: src/reference/lexical-structure.md:94
 msgid "Two separators, one law:"
 msgstr ""
 
-#: src/reference/lexical-structure.md:94
+#: src/reference/lexical-structure.md:96
 msgid "token"
 msgstr ""
 
-#: src/reference/lexical-structure.md:94 src/reference/host-fns.md:355
+#: src/reference/lexical-structure.md:96 src/reference/host-fns.md:355
 #: src/reference/symbol-stripping.md:26
 msgid "role"
 msgstr ""
 
-#: src/reference/lexical-structure.md:94
+#: src/reference/lexical-structure.md:96
 msgid "spells"
 msgstr ""
 
-#: src/reference/lexical-structure.md:96
+#: src/reference/lexical-structure.md:98
 msgid "`::`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:96
+#: src/reference/lexical-structure.md:98
 msgid "the path separator — segments of any **name-resolution** path"
 msgstr ""
 
-#: src/reference/lexical-structure.md:96
+#: src/reference/lexical-structure.md:98
 msgid ""
 "use paths, module positions, enum members, statics/associated fns, dep "
 "module paths: `use pkg::a::b::{ C }`, `Light::Green`, `Rect::new(..)`, "
 "`math::sqrt(..)`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:97
+#: src/reference/lexical-structure.md:99
 msgid "`.`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:97
+#: src/reference/lexical-structure.md:99
 msgid "**value access** on an expression"
 msgstr ""
 
-#: src/reference/lexical-structure.md:97
+#: src/reference/lexical-structure.md:99
 msgid "fields, instance methods, tuple indices: `p.x`, `v.push(..)`, `t.0`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:99
+#: src/reference/lexical-structure.md:101
 msgid ""
 "A path never spells `.`; a value access never spells `::`. Qualified "
 "positions resolve names inside one package, `use` paths cross packages (see "
@@ -10699,7 +10710,7 @@ msgid ""
 "through the ordinary value-access postfix)."
 msgstr ""
 
-#: src/reference/lexical-structure.md:105
+#: src/reference/lexical-structure.md:107
 msgid ""
 "A member name rides its `.`'s own line: the name after a dot — a tuple index "
 "(`t.0`) included — must be a non-reserved identifier on that same line. A "
@@ -10711,11 +10722,11 @@ msgid ""
 "binding named `const` is."
 msgstr ""
 
-#: src/reference/lexical-structure.md:114
+#: src/reference/lexical-structure.md:116
 msgid "The async block"
 msgstr ""
 
-#: src/reference/lexical-structure.md:116
+#: src/reference/lexical-structure.md:118
 msgid ""
 "`async { .. }` — keyword before a block — is the async primitive: one "
 "expression form whose evaluation mints the frame (pure; legal in sync code) "
@@ -10723,11 +10734,11 @@ msgid ""
 "`fn` is the declaration sugar over it."
 msgstr ""
 
-#: src/reference/lexical-structure.md:122
+#: src/reference/lexical-structure.md:124
 msgid "Naming conventions (enforced)"
 msgstr ""
 
-#: src/reference/lexical-structure.md:124
+#: src/reference/lexical-structure.md:126
 msgid ""
 "**Types are PascalCase** — user types and parameterized builtins: `Vec<T>`, "
 "`[T]`, `Weak<T>`, `opaque`, `LaunchedFutureHandle<T>`, `Point`, `Drawable`. "
@@ -10735,13 +10746,13 @@ msgid ""
 "`str`, `bytes`."
 msgstr ""
 
-#: src/reference/lexical-structure.md:129
+#: src/reference/lexical-structure.md:131
 msgid ""
 "**Functions and methods are lower_snake_case** — `unwrap_or(d)`, `push(v)`, "
 "`checked_add(y)`, `string_len(s)`."
 msgstr ""
 
-#: src/reference/lexical-structure.md:131
+#: src/reference/lexical-structure.md:133
 msgid ""
 "**Construction is a method call; the call form binds by designation.** User "
 "classes construct through their own class methods: `Rect::new(3, 4)`, "
@@ -10757,7 +10768,7 @@ msgid ""
 "types](builtin-generic-types.md))."
 msgstr ""
 
-#: src/reference/lexical-structure.md:144
+#: src/reference/lexical-structure.md:146
 msgid ""
 "The trailing-`$` marker is kept meaningful by this style rule alone; the "
 "compiler attaches no semantics to it."
@@ -10812,7 +10823,7 @@ msgid "binding"
 msgstr ""
 
 #: src/reference/modules-and-visibility.md:15
-msgid "`let name: T = expr;` (also under `pub`)"
+msgid "`const name: T = expr;` (also under `pub`)"
 msgstr ""
 
 #: src/reference/modules-and-visibility.md:16
@@ -10858,11 +10869,17 @@ msgstr ""
 
 #: src/reference/modules-and-visibility.md:22
 msgid ""
+"`let` is a function-local binding; a module-scope `let` is a diagnostic "
+"naming the `const` fix."
+msgstr ""
+
+#: src/reference/modules-and-visibility.md:25
+msgid ""
 "Anything else — calls, any statement — is a compile error: _statements are "
 "not allowed at module scope — modules contain declarations only_."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:26
+#: src/reference/modules-and-visibility.md:29
 msgid ""
 "`host fn` / `host struct` and `builtin` declarations are signature-only "
 "native surfaces: `host` rows live in declaration files (`.d.rut`) and "
@@ -10870,28 +10887,28 @@ msgid ""
 "bodies in `.rut`."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:31
+#: src/reference/modules-and-visibility.md:34
 msgid "File modules (`mod`)"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:33
+#: src/reference/modules-and-visibility.md:36
 msgid ""
 "A `mod NAME;` declaration mounts a **file module**. The child has two "
 "spellings, probed beside the declaring file in order (the whole tree under "
 "the package's `src/` shell — [Project structure](project-structure.md)):"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:38
+#: src/reference/modules-and-visibility.md:41
 msgid ""
 "the **directory form** — `NAME/mod.rut` (or `NAME/mod.d.rut` on a host "
 "surface tree);"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:40
+#: src/reference/modules-and-visibility.md:43
 msgid "the **single-file form** — `NAME.rut` in the same directory."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:42
+#: src/reference/modules-and-visibility.md:45
 msgid ""
 "Both spellings present is a loud ambiguity error naming both — the mount is "
 "undecidable until you delete one. There are no inline `mod X { .. }` blocks "
@@ -10915,11 +10932,11 @@ msgid ""
 "structure in the rows, never in the grammar ([Module bundles](bundles.md))."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:66
+#: src/reference/modules-and-visibility.md:69
 msgid "Uses"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:68
+#: src/reference/modules-and-visibility.md:71
 msgid ""
 "```rut\n"
 "use pouch::{ Vec };\n"
@@ -10933,7 +10950,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:83
+#: src/reference/modules-and-visibility.md:86
 msgid ""
 "The use path is **`pkg::` followed by module segments**: the head is the "
 "mounted package's bare `[a-zA-Z0-9_]+` name — or the consumer's own package "
@@ -10942,7 +10959,7 @@ msgid ""
 "then the leaf — a brace list of names, or a single name:"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:90
+#: src/reference/modules-and-visibility.md:93
 msgid ""
 "```text\n"
 "use tur_kit::layout::grid::Cell;       // one name from a nested module\n"
@@ -10951,7 +10968,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:96
+#: src/reference/modules-and-visibility.md:99
 msgid ""
 "Importing a _module itself_ (`use tur_kit::layout;`) is an error — modules "
 "are namespaces, not values; the diagnostic names the fix (spell a name at "
@@ -10964,7 +10981,7 @@ msgid ""
 "be written. An unreferenced use name is a lint, not an error."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:108
+#: src/reference/modules-and-visibility.md:111
 msgid ""
 "**Every leaf must bind — at the use line.** Validation is total and it "
 "happens where the `use` was written, before any body compiles: a leaf that "
@@ -10973,7 +10990,7 @@ msgid ""
 "exporter's side:"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:118
+#: src/reference/modules-and-visibility.md:121
 msgid ""
 "(a qualified leaf names the walked module: `` not exported by "
 "`pkga::layout::grid` ``; the intra-package lane keeps its own visibility "
@@ -10989,7 +11006,7 @@ msgid ""
 "cross ``."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:132
+#: src/reference/modules-and-visibility.md:135
 msgid ""
 "**A `use` names its leaves — there is no `*`.** The glob leaf is gone from "
 "the grammar, in both of its spellings — bare at the leaf (`use "
@@ -10997,14 +11014,14 @@ msgid ""
 "A `*` on a use line is a parse error at the star, naming the fix:"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:142
+#: src/reference/modules-and-visibility.md:145
 msgid ""
 "Every name a file binds, it spells: its own declaration, or an explicit leaf "
 "on one of its `use` lines. To bring a module's names into a file, list them "
 "— `use tur_kit::layout::{ Cell, Column, Span };`."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:146
+#: src/reference/modules-and-visibility.md:149
 msgid ""
 "**A `use` binds its own file.** The binding a `use` creates is visible in "
 "the file that wrote it and nowhere else: every file of a multi-file package "
@@ -11016,23 +11033,23 @@ msgid ""
 "use:"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:159
+#: src/reference/modules-and-visibility.md:162
 msgid ""
 "(intra-package bindings add where that file imported it from), or the name "
 "is a mounted export no use spells at all:"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:166
+#: src/reference/modules-and-visibility.md:169
 msgid ""
 "**One name, one leaf, per file.** The name law is NAME-level, not "
 "package-level, and it covers every module-scope binding — not just use "
 "leaves. A file's scope binds each name at most once, by a declaration of any "
-"kind (class, struct, enum, interface, alias, fn, module `let`, `mod` edge) "
+"kind (class, struct, enum, interface, alias, fn, module `const`, `mod` edge) "
 "or by a use leaf; the SECOND spelling of a name in the same file errors, "
 "citing the first:"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:173
+#: src/reference/modules-and-visibility.md:176
 msgid ""
 "```text\n"
 "class Widget { }        // fine\n"
@@ -11041,7 +11058,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:178
+#: src/reference/modules-and-visibility.md:181
 msgid ""
 "```text\n"
 "use pkga::{ x };\n"
@@ -11051,32 +11068,32 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:184
+#: src/reference/modules-and-visibility.md:187
 msgid ""
 "`use pkga::{ x }; use pkga::{ y }` is fine — the name is the rule, never the "
 "package, the kind, or the list."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:187
+#: src/reference/modules-and-visibility.md:190
 msgid ""
 "**The layer model.** A name resolves through three lexical layers, inner "
 "wins:"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:190
+#: src/reference/modules-and-visibility.md:193
 msgid ""
 "**local** — the fn body (its params and locals); shadowing is legal inside a "
 "body and is nobody else's business;"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:192
+#: src/reference/modules-and-visibility.md:195
 msgid ""
 "**file scope** — the file's own module-scope declarations plus the bindings "
 "its `use` lines wrote. This is the layer the one-name law governs: "
 "uniqueness exactly where names meet;"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:195
+#: src/reference/modules-and-visibility.md:198
 msgid ""
 "**ambient** — the engine's own ambient names (the primitives' vocabulary, "
 "the builtin split described below). The fallback layer: shadowable, never "
@@ -11084,25 +11101,25 @@ msgid ""
 "gated core `panic` never competes: it rides the `use` line or it is a miss)."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:201
+#: src/reference/modules-and-visibility.md:204
 msgid ""
 "**Siblings never meet — across kinds.** The law is per FILE (module ↔ file "
-"is 1:1): a fn in one sibling beside a class in the other, two module `let`s "
-"of one name, or a `mod NAME;` edge beside a sibling's decl — all legal, each "
-"file resolving its own. Two of the SAME kind still refuse across siblings — "
-"two fns, or two types, of one name (the two exceptions spelled out below). "
-"Cross-module access stays explicit: qualified paths (`a::Foo`) or use "
-"bindings in the importing file. The miss hints point at the `use` fix:"
+"is 1:1): a fn in one sibling beside a class in the other, two module "
+"`const`s of one name, or a `mod NAME;` edge beside a sibling's decl — all "
+"legal, each file resolving its own. Two of the SAME kind still refuse across "
+"siblings — two fns, or two types, of one name (the two exceptions spelled "
+"out below). Cross-module access stays explicit: qualified paths (`a::Foo`) "
+"or use bindings in the importing file. The miss hints point at the `use` fix:"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:214
+#: src/reference/modules-and-visibility.md:217
 msgid ""
 "**Not in the law.** Everything with its own narrower scope keeps its own "
 "checks, unchanged: enum members, fields, methods, impl-block methods "
 "(type-scoped), and params/locals (fn-scoped)."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:218
+#: src/reference/modules-and-visibility.md:221
 msgid ""
 "**Two same-kind refusals across modules.** A package's fn table and its type "
 "table are each keyed by name, so two sibling modules cannot both declare a "
@@ -11114,7 +11131,7 @@ msgid ""
 "the old precedence rule used to arbitrate cannot even spell."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:228
+#: src/reference/modules-and-visibility.md:231
 msgid ""
 "**`entry fn` by name.** The host calls entry fns BY NAME, so a program may "
 "spell many differently-named entries (a dispatcher's surface; the run lane "
@@ -11123,13 +11140,13 @@ msgid ""
 "main` refuse at the second — the ambiguity the entry gate owns."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:235
+#: src/reference/modules-and-visibility.md:238
 msgid ""
 "**`pub use` — the re-export.** A use may carry the `pub` prefix, with the "
 "same scoped forms every declaration takes:"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:238
+#: src/reference/modules-and-visibility.md:241
 msgid ""
 "```rut\n"
 "pub use util::{ helper, Widget };    // both names surface through THIS "
@@ -11140,7 +11157,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:244
+#: src/reference/modules-and-visibility.md:247
 msgid ""
 "The prefix turns the import into a **re-export edge**: the imported names "
 "join the module's public surface as if declared there, each carrying the "
@@ -11149,7 +11166,7 @@ msgid ""
 "consumers never see it). Consequences:"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:251
+#: src/reference/modules-and-visibility.md:254
 msgid ""
 "**The leaf gate reads the row.** A consumer importing the module may spell a "
 "re-exported name like any of its `pub` names — `use mid::{ helper }` names a "
@@ -11157,7 +11174,7 @@ msgid ""
 "the unknown import it always was."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:255
+#: src/reference/modules-and-visibility.md:258
 msgid ""
 "**A dependency's name may ride the edge.** `pub use` of a dep's name is a "
 "re-export edge, not a private import: the name surfaces through the "
@@ -11167,19 +11184,19 @@ msgid ""
 "whose origin is the declaring package: a fn, generic fn, type "
 "(class/struct), enum, interface, or host-surface const re-export binds "
 "through it like any of the exporter's own `pub` names, and a chain of "
-"re-exports collapses to the original declaration. A module `let` has no "
+"re-exports collapses to the original declaration. A module `const` has no "
 "surface row (it is not a surface const), so a `pub use` naming one refuses "
 "at the re-exporting use line."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:266
+#: src/reference/modules-and-visibility.md:269
 msgid ""
 "**The editor reads the edge.** Re-exported names complete through the module "
 "(`use mid::{ ⏐` offers `helper`, the detail naming the edge), and the "
 "imported names carry the re-export visibility."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:270
+#: src/reference/modules-and-visibility.md:273
 msgid ""
 "**`pub async fn` crosses package surfaces.** A plain `pub async fn` exports "
 "like any `pub fn`. The exporter materializes the sugar law's export shape "
@@ -11195,7 +11212,7 @@ msgid ""
 "not cross package surfaces yet ``."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:284
+#: src/reference/modules-and-visibility.md:287
 msgid ""
 "The head may also name the **consumer's own package** — the intra-package "
 "import. The package's own name resolves to its root module, and a `mod` edge "
@@ -11204,7 +11221,7 @@ msgid ""
 "positions take):"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:290
+#: src/reference/modules-and-visibility.md:293
 msgid ""
 "```rut\n"
 "use imp::{ TodoList, Task };   // beside `mod imp;` — imp's pub names\n"
@@ -11213,13 +11230,13 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:296
+#: src/reference/modules-and-visibility.md:299
 msgid ""
 "In a package with no child module the own name is no use head: the compiler "
 "refuses the line — name the declaration's module, or declare the dependency."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:300
+#: src/reference/modules-and-visibility.md:303
 msgid ""
 "The leaves obey the same laws every crossing does. Each must be a "
 "declaration of the walked module, **visible from the importing file**: a "
@@ -11231,7 +11248,7 @@ msgid ""
 "own module edge is a loud ambiguity — rename one of the two."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:310
+#: src/reference/modules-and-visibility.md:313
 msgid ""
 "The head itself is **declaration-scoped**: a package may `use` exactly the "
 "heads its own manifest names — `deps` ∪ (`dev-deps` when the package is the "
@@ -11242,7 +11259,7 @@ msgid ""
 "kinds](dependency-kinds.md))."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:318
+#: src/reference/modules-and-visibility.md:321
 msgid ""
 "The engine's own names split by the ambient-vocabulary law. The **ambient** "
 "set is vocabulary — the primitives (their members, and `type_id<T>()`, "
@@ -11260,11 +11277,11 @@ msgid ""
 "only through `use`."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:337
+#: src/reference/modules-and-visibility.md:340
 msgid "Qualified positions"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:339
+#: src/reference/modules-and-visibility.md:342
 msgid ""
 "Inside one package, a declaration of another module is nameable where a path "
 "is legal — a type annotation, a call, a field read — by **qualified "
@@ -11282,75 +11299,77 @@ msgid ""
 "structure](lexical-structure.md)). One separator, two doors:"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:356
+#: src/reference/modules-and-visibility.md:359
 msgid "form"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:356 src/reference/stdlib.md:100
+#: src/reference/modules-and-visibility.md:359 src/reference/stdlib.md:100
 #: src/reference/typed-bytecode.md:114
 msgid "spelling"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:356 src/reference/embedding.md:170
+#: src/reference/modules-and-visibility.md:359 src/reference/embedding.md:170
 #: src/reference/embedding.md:474
 msgid "door"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:358
+#: src/reference/modules-and-visibility.md:361
 msgid "use path"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:358
+#: src/reference/modules-and-visibility.md:361
 msgid "`use pkg::a::b::{ C }`"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:358
+#: src/reference/modules-and-visibility.md:361
 msgid "`::` — cross-package **and own-package module**, the import"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:359
+#: src/reference/modules-and-visibility.md:362
 msgid "qualified position"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:359
+#: src/reference/modules-and-visibility.md:362
 msgid "`a::b::C` / `a::b::f(..)`"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:359
+#: src/reference/modules-and-visibility.md:362
 msgid "`::` — intra-package, at the use site"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:361
-msgid "Module-level `let`"
+#: src/reference/modules-and-visibility.md:364
+msgid "Module-level `const`"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:363
+#: src/reference/modules-and-visibility.md:366
 msgid ""
+"A module constant is declared with `const`; `let` is a function-local "
+"binding, so a module-scope `let` is a diagnostic naming the `const` fix. "
 "Initializers must be **load-time literals** — this build accepts an `Int`, "
 "`Float`, `Str`, or `Bool` literal and nothing else. An operator, an enum "
 "member, a record literal, `[nil; n]`, `type_id<T>()`, or any call is refused:"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:372
+#: src/reference/modules-and-visibility.md:377
 msgid ""
 "```rut\n"
-"let KIND_ADD: i64 = 1;                 // fine: an Int literal\n"
-"let NAME: str = \"app\";                 // fine: a Str literal\n"
+"const KIND_ADD: i64 = 1;                 // fine: an Int literal\n"
+"const NAME: str = \"app\";                 // fine: a Str literal\n"
 "```"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:377
+#: src/reference/modules-and-visibility.md:382
 msgid ""
 "There is no mutable module state: program state is constructed in `main`, or "
 "held by the embedder and passed across the boundary. **No user code runs at "
 "load.**"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:381
+#: src/reference/modules-and-visibility.md:386
 msgid "Entry points"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:383
+#: src/reference/modules-and-visibility.md:388
 msgid ""
 "The embedder loads a module and then explicitly calls an entry function — "
 "`entry fn main` for a script; an entry fn is sync. `entry fn` publishes a "
@@ -11359,11 +11378,11 @@ msgid ""
 "side-effect ordering, no load-order bugs, deterministic and cheap loads."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:390
+#: src/reference/modules-and-visibility.md:395
 msgid "Bindings: `let` and `const`"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:392
+#: src/reference/modules-and-visibility.md:397
 msgid ""
 "Mutability is the **default**. A `let` binding may be reassigned (`x = e`), "
 "written through (`p.x = 3`, `xs[0] = 7`), and passed where a writer is "
@@ -11372,18 +11391,18 @@ msgid ""
 "parameter spelling to grant it."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:398
+#: src/reference/modules-and-visibility.md:403
 msgid "`let x = e;` — a **mutable binding**, the ordinary shape."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:399
+#: src/reference/modules-and-visibility.md:404
 msgid ""
 "`const x = e;` — the **opt-out**: a _const binding_ refuses the binding's "
 "own reassignment, diagnosing ``cannot reassign `x` — a `const` binding is "
 "not reassignable``."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:403
+#: src/reference/modules-and-visibility.md:408
 msgid ""
 "**The const opt-out is shallow — reassignment only.** It gates the one "
 "operation that rebinds the name: `x = ...` on a const binding errors. It is "
@@ -11394,7 +11413,7 @@ msgid ""
 "rather than expecting `const` to guard it."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:411
+#: src/reference/modules-and-visibility.md:416
 msgid ""
 "Sharing is not gated at all: every non-primitive is a shared cell (see "
 "[By-reference and nullable](by-reference-and-nullable.md)), writes are "
@@ -11402,74 +11421,82 @@ msgid ""
 "`const` is _about the name_, never a copy or a fence."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:416
+#: src/reference/modules-and-visibility.md:421
 msgid ""
-"**Two meanings of \"const\".** This page's `const` is the _const binding_ — "
-"the statement head `const x = e;` in rut source. The **surface const** is a "
-"different animal: the load-time constants a dependency's `.d.rut` interface "
-"(or a host package) exports, bound bare by a `use` — spelled `let` in the "
-"interface, never `const` (see [Host fns and declaration "
-"files](host-fns.md#the-surface-grammar))."
+"The same keyword at module scope declares the load-time constant (see "
+"[Module-level `const`](#module-level-const)); there `const` is the "
+"declaration head, and `let` is not a module-scope item."
 msgstr ""
 
 #: src/reference/modules-and-visibility.md:425
+msgid ""
+"**Two meanings of \"const\".** This page's `const` is the _binding head_: "
+"inside a body, `const x = e;` is the shallow reassignment opt-out; at module "
+"scope, the same keyword declares the load-time constant. The **surface "
+"const** is a different animal: the load-time constants a dependency's "
+"`.d.rut` interface (or a host package) exports, bound bare by a `use` — "
+"spelled `pub const` in the interface, the one surface-const spelling (see "
+"[Host fns and declaration files](host-fns.md#the-surface-grammar))."
+msgstr ""
+
+#: src/reference/modules-and-visibility.md:436
 msgid ""
 "Modules form a tree per package (the package root is the root module "
 "`mod.rut`; each declared child is a module file). Every declaration — and "
 "every class member — carries a visibility:"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:431
+#: src/reference/modules-and-visibility.md:442
 msgid "**public** — nameable by any rut module (other packages included)"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:432
+#: src/reference/modules-and-visibility.md:443
 msgid "visible everywhere inside this **package** (its whole module tree)"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:433
+#: src/reference/modules-and-visibility.md:444
 msgid "visible to the **parent module's subtree** only"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:434
+#: src/reference/modules-and-visibility.md:445
 msgid "_(unannotated)_"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:434
+#: src/reference/modules-and-visibility.md:445
 msgid ""
 "module-private — visible in this module and its descendants; **the default**"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:436
+#: src/reference/modules-and-visibility.md:447
 msgid ""
 "Unannotated = private to the declaring module _and its descendants_ (a child "
 "module sees its ancestors' privates, never a sibling's)."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:438
+#: src/reference/modules-and-visibility.md:449
 msgid ""
 "The paren forms `pub(mod)` / `pub(self)` are gone — a paren scope other than "
 "`super`/`pkg` is the ordinary `pub(..)` error."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:440
+#: src/reference/modules-and-visibility.md:451
 msgid ""
-"Applies uniformly: `let`, `enum`, `struct`, `class`, `interface`, `impl` (an "
-"impl exports with its target type), `fn`, `type` aliases, the `mod` edge "
+"Applies uniformly: `const`, `enum`, `struct`, `class`, `interface`, `impl` "
+"(an impl exports with its target type), `fn`, `type` aliases, the `mod` edge "
 "itself (`pub mod` opens the child's `pub` members to other packages; a plain "
 "`mod` keeps the child package-internal), and the `use` edge (`pub use` "
 "re-exports its imported names — see [Uses](#uses)). On a `class` declaration "
 "it means the _type name_ is visible."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:447
+#: src/reference/modules-and-visibility.md:458
 msgid ""
 "**Class members take the same forms**: an unannotated field or method is "
 "module-private; `pub` (optionally scoped) exposes it. See [Classes and "
 "constructors](classes.md)."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:450
+#: src/reference/modules-and-visibility.md:461
 msgid ""
 "**Struct fields are always public** — the field law has no dial (see "
 "[Structs](structs.md)). **Impl-block methods take the `pub` dial** — `pub "
@@ -11480,7 +11507,7 @@ msgid ""
 "members (see [Interfaces and dispatch](interfaces.md))."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:458
+#: src/reference/modules-and-visibility.md:469
 msgid ""
 "Visibility is checked at compile time; it has no runtime representation. "
 "Only `pub` names enter a module's export table; a non-exported declaration "
@@ -15602,9 +15629,9 @@ msgstr ""
 #: src/reference/reified-types.md:39
 msgid ""
 "It is a **compile-time constant** — folded from the type table at compile "
-"time, never executed — but it is **not accepted in a module-level `let`**: "
-"those initializers are literals only, so `let TID: u32 = type_id<Point>();` "
-"refuses like any other non-literal (see [Modules and "
+"time, never executed — but it is **not accepted in a module-level `const`**: "
+"those initializers are literals only, so `const TID: u32 = "
+"type_id<Point>();` refuses like any other non-literal (see [Modules and "
 "visibility](modules-and-visibility.md))."
 msgstr ""
 
@@ -15991,7 +16018,7 @@ msgid ""
 "type Km = Meters;             // chains expand: Km is Meters is i64\n"
 "type Row = [i32];\n"
 "\n"
-"let trip: Km = 1500;          // Km is Meters is i64 — all one type\n"
+"const trip: Km = 1500;          // Km is Meters is i64 — all one type\n"
 "\n"
 "entry fn main() {\n"
 "    let log = Logger(\"t\");\n"
@@ -16032,9 +16059,9 @@ msgstr ""
 msgid ""
 "**One name = one type**: an alias may not share its name with any other "
 "module-scope binding of the same file — alias, enum, struct, class, "
-"interface, fn, module `let`, `mod` edge, or use leaf (the one-name law). The "
-"check is symmetric: the second spelling errors, whichever order they spell, "
-"citing the first's kind."
+"interface, fn, module `const`, `mod` edge, or use leaf (the one-name law). "
+"The check is symmetric: the second spelling errors, whichever order they "
+"spell, citing the first's kind."
 msgstr ""
 
 #: src/reference/type-aliases.md:50
@@ -20758,7 +20785,7 @@ msgid ""
 "                                      // type; no methods, no field\n"
 "                                      // initializers — the shape IS the\n"
 "                                      // whole surface\n"
-"pub let NAME: f64 = <float literal>;  // a SURFACE CONST — f64 end-to-end, "
+"pub const NAME: f64 = <float literal>;  // a SURFACE CONST — f64 end-to-end, "
 "a\n"
 "                                      // float literal (or its negation) "
 "only,\n"
@@ -20796,14 +20823,14 @@ msgstr ""
 msgid ""
 "**A surface const is a float literal** — the type must be `f64` (spelled or "
 "inferred off the literal), the initializer a float literal or its negation "
-"(`pub let INFINITY: f64 = inf;`, `pub let MIN: f64 = "
+"(`pub const INFINITY: f64 = inf;`, `pub const MIN: f64 = "
 "-1.7976931348623157e308;`). Anything else — a call, arithmetic, an `f32` "
 "literal, another type — refuses loudly at the lowering. One const, one name "
 "across the pkg: the rows bind bare at the root, so a name folded twice (here "
-"or in a sibling module) refuses. This is the one spelling — the manifest's "
-"old `consts` table is retired: the key refuses loudly on the ONE grammar, "
-"every lane (directory door, bundle reader, zip boundary — nothing old "
-"mounts; stale bytes re-pack)."
+"or in a sibling module) refuses. The surface `pub const` is the one spelling "
+"— the manifest's old `consts` table is retired: the key refuses loudly on "
+"the ONE grammar, every lane (directory door, bundle reader, zip boundary — "
+"nothing old mounts; stale bytes re-pack)."
 msgstr ""
 
 #: src/reference/host-fns.md:101
@@ -20918,7 +20945,7 @@ msgid ""
 msgstr ""
 
 #: src/reference/host-fns.md:165
-msgid "with load-time constant initializers"
+msgid "the surface `pub const`, with load-time constant initializers"
 msgstr ""
 
 #: src/reference/host-fns.md:166
@@ -22609,8 +22636,8 @@ msgid ""
 "`fma`, plus the float helpers `abs`, `min`, `max`, `signum`. Constants: "
 "`math::PI`, `TAU`, `E`, `SQRT_2`, `LN_2`, `LN_10`, `LOG2_E`, `LOG10_E`, "
 "`INFINITY`, `NEG_INFINITY`, `EPSILON`, `MAX`, `MIN`, `MIN_POSITIVE` — "
-"`calc_host`'s SURFACE LETS (`pub let PI: f64 = 3.141592653589793;` rows in "
-"its declaration file, `inf`/`-inf` for the non-finite pair) re-exported "
+"`calc_host`'s SURFACE CONSTS (`pub const PI: f64 = 3.141592653589793;` rows "
+"in its declaration file, `inf`/`-inf` for the non-finite pair) re-exported "
 "through the module's `pub use` (callers never touch the host package). "
 "Integer numeric methods are core's, not `calc`'s."
 msgstr ""
@@ -23790,7 +23817,7 @@ msgid "item dispatch"
 msgstr ""
 
 #: src/reference/frontend.md:136
-msgid "peek 1 (`use` `let` `enum` `struct` `class` `interface` `impl` `fn`)"
+msgid "peek 1 (`use` `const` `enum` `struct` `class` `interface` `impl` `fn`)"
 msgstr ""
 
 #: src/reference/frontend.md:137
@@ -25617,8 +25644,8 @@ msgstr ""
 
 #: src/reference/module-binary.md:214
 msgid ""
-"Module-level `let` initializers must be **load-time literals** — the checker "
-"accepts an `Int`, `Float`, `Str`, or `Bool` literal only:"
+"Module-level `const` initializers must be **load-time literals** — the "
+"checker accepts an `Int`, `Float`, `Str`, or `Bool` literal only:"
 msgstr ""
 
 #: src/reference/module-binary.md:221
@@ -27145,7 +27172,7 @@ msgid ""
 "stamps it, the reader gates on it, and a directory manifest carrying it is "
 "legal. The retired keys — `consts`, `entry.lib`/`entry.libs`, `sha256`, "
 "`peer-deps`, `inline`, … — refuse loudly on every lane, each error naming "
-"the fix; the surface `pub let` is the one constants spelling."
+"the fix; the surface `pub const` is the one constants spelling."
 msgstr ""
 
 #: src/reference/bundles.md:234
@@ -27847,8 +27874,8 @@ msgid ""
 "packed manifest at the pack door, the bundle reader gates on it, and a "
 "directory manifest carrying it is unusual but harmless and legal. Two keys "
 "are **retired** and refuse loudly — everywhere, nothing grandfathered — each "
-"error naming the fix: `consts` (declare `pub let NAME: f64 = <literal>;` in "
-"the surface instead — see [Host fns and declaration files](host-fns.md)), "
+"error naming the fix: `consts` (declare `pub const NAME: f64 = <literal>;` "
+"in the surface instead — see [Host fns and declaration files](host-fns.md)), "
 "and `namespace` (module paths and `pub use` re-exports are the spellings)."
 msgstr ""
 

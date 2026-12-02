@@ -192,8 +192,8 @@ pub(super) fn use_tier_out(
                     crate::resolve::ExportRow::Fn(fv) => {
                         push_item(&mut out, CompletionOut::of(&Row::Fn(fv)));
                     }
-                    crate::resolve::ExportRow::Let(l) => {
-                        push_item(&mut out, CompletionOut::of(&Row::Let(l)));
+                    crate::resolve::ExportRow::Const(l) => {
+                        push_item(&mut out, CompletionOut::of(&Row::Const(l)));
                     }
                     // a `pub use` re-export: the imported name joined
                     // the module's surface. The cap law picks the icon

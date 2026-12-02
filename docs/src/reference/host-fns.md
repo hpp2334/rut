@@ -62,7 +62,7 @@ host struct Name { fields }           // flat record; every field a crossing
                                       // type; no methods, no field
                                       // initializers — the shape IS the
                                       // whole surface
-pub let NAME: f64 = <float literal>;  // a SURFACE CONST — f64 end-to-end, a
+pub const NAME: f64 = <float literal>;  // a SURFACE CONST — f64 end-to-end, a
                                       // float literal (or its negation) only,
                                       // `inf`/`-inf` included; the surface
                                       // computes nothing. Binds bare at the
@@ -89,15 +89,15 @@ Rules:
   declaration.
 - **A surface const is a float literal** — the type must be `f64`
   (spelled or inferred off the literal), the initializer a float
-  literal or its negation (`pub let INFINITY: f64 = inf;`, `pub let
+  literal or its negation (`pub const INFINITY: f64 = inf;`, `pub const
   MIN: f64 = -1.7976931348623157e308;`). Anything else — a call,
   arithmetic, an `f32` literal, another type — refuses loudly at the
   lowering. One const, one name across the pkg: the rows bind bare at
   the root, so a name folded twice (here or in a sibling module) refuses.
-  This is the one spelling — the manifest's old `consts` table is
-  retired: the key refuses loudly on the ONE grammar, every lane
-  (directory door, bundle reader, zip boundary — nothing old mounts;
-  stale bytes re-pack).
+  The surface `pub const` is the one spelling — the manifest's old
+  `consts` table is retired: the key refuses loudly on the ONE grammar,
+  every lane (directory door, bundle reader, zip boundary — nothing old
+  mounts; stale bytes re-pack).
 - **`any` is not in the language.** An `any` spelling fails at
   resolution as an unknown type — there is no `any` type to write.
   Seal polymorphic values with `opaque(v)` / `opaque::downcast<T>(v)`
@@ -162,7 +162,7 @@ complete as a surface.
 | allowed | notes |
 |---|---|
 | `use` / `pub` | visibility exactly as in a module; non-exported decls are known inside the file, nameable nowhere else |
-| `let` | with load-time constant initializers |
+| `const` | the surface `pub const`, with load-time constant initializers |
 | `enum` | the member list is the whole definition |
 | `interface` | member signatures are the whole definition — signatures-only fits the surface model |
 | `struct` | fields only, with load-time initializers |

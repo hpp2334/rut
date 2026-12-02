@@ -40,7 +40,7 @@ use crate::world::File;
 
 /// the type an expression suggests, as display text. `home` is the
 /// document whose bindings resolve the walk's names (the doc the expr
-/// lives in); `idxs` the file window the member/module-let lanes read.
+/// lives in); `idxs` the file window the member/module-const lanes read.
 /// one qualified-lane hit — the module-namespace lane's answer keyed
 /// by ladder: a VALUE ladder query answers the callee fn view (`m::mk`
 /// prices the call through its written ret); a TYPE ladder query
@@ -324,7 +324,7 @@ fn path_ty<'a>(
     }
     let own = rut_ast::resolve_binding(home.doc.bindings(), pos, head)
         .and_then(|b| binding_ty(home, idxs, b, qual));
-    own.or_else(|| module_let_ty(idxs.iter().copied(), text).map(|t| t.headed()))
+    own.or_else(|| module_const_ty(idxs.iter().copied(), text).map(|t| t.headed()))
 }
 
 /// `f(..)` — a free fn's declared ret: a bare callee resolves through
@@ -746,18 +746,18 @@ fn field_ty(idxs: &[&File], ty_name: &str, field: &str) -> Option<Ty> {
     })
 }
 
-/// a module let's type — the decl layer's contribution to receiver
+/// a module const's type — the decl layer's contribution to receiver
 /// inference (`let TOTAL = ..;` at module scope, read below). The FULL
 /// declared-or-inferred type; the lanes that key a receiver head it
 /// with [`Ty::headed`] (today's head-only answer)
-pub(crate) fn module_let_ty<'a, I>(idxs: I, name: &str) -> Option<Ty>
+pub(crate) fn module_const_ty<'a, I>(idxs: I, name: &str) -> Option<Ty>
 where
     I: IntoIterator<Item = &'a File>,
 {
     let hits: Vec<Option<Ty>> = idxs
         .into_iter()
         .flat_map(|f| {
-            f.lets()
+            f.consts()
                 .into_iter()
                 .filter(|l| l.name() == name)
                 .map(|l| match l.annotated() {

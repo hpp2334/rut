@@ -15,4 +15,4 @@ pub(crate) mod lookup;
 mod render;
 
 pub use lookup::hover;
-pub(crate) use render::{binding_markdown, render_let};
+pub(crate) use render::{binding_markdown, render_const};

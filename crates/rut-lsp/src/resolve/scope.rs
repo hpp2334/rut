@@ -16,7 +16,7 @@ use rut_ast::Vis;
 
 use crate::doc::Mode;
 use crate::world::ty::Ty;
-use crate::world::views::{FnView, LetView, ModView, TyView, UseView};
+use crate::world::views::{ConstView, FnView, ModView, TyView, UseView};
 use crate::world::{File, FileId, World};
 /// one file-scope resolve — the layers' views in the walk order the
 /// queries spell ([`file_scope`]). Every layer is exact inside:
@@ -26,8 +26,8 @@ use crate::world::{File, FileId, World};
 pub(crate) struct FileScope<'a> {
     /// the type decls the scope binds, walk order
     pub types: Vec<TyView<'a>>,
-    /// the module lets, walk order
-    pub lets: Vec<LetView<'a>>,
+    /// the module consts, walk order
+    pub consts: Vec<ConstView<'a>>,
     /// the fns — free fns and impl methods alike, walk order
     pub fns: Vec<FnView<'a>>,
 }
@@ -36,12 +36,12 @@ impl<'a> FileScope<'a> {
     /// the next layer's rows join the walk order
     fn extend(&mut self, more: FileScope<'a>) {
         self.types.extend(more.types);
-        self.lets.extend(more.lets);
+        self.consts.extend(more.consts);
         self.fns.extend(more.fns);
     }
 
     fn is_empty(&self) -> bool {
-        self.types.is_empty() && self.lets.is_empty() && self.fns.is_empty()
+        self.types.is_empty() && self.consts.is_empty() && self.fns.is_empty()
     }
 }
 
@@ -95,13 +95,13 @@ pub(crate) fn functions<'a>(w: &'a World, file: FileId, name: &str) -> Vec<FnVie
     file_scope(w, file, name).fns
 }
 
-/// a module let's type — the WRITTEN annotation when the decl carries
+/// a module const's type — the WRITTEN annotation when the decl carries
 /// one, else the initializer-derived type (the same display-side
 /// heuristic the binding pass uses, priced against THIS file's own
 /// decls). The resolver's door: the view stays world-side
-/// ([`LetView::annotated`]) and names no layer above it — the split
+/// ([`ConstView::annotated`]) and names no layer above it — the split
 /// that keeps the layering downward-only without changing an answer.
-pub(crate) fn module_let_ty(w: &World, file: FileId, l: &LetView<'_>) -> Option<Ty> {
+pub(crate) fn module_const_ty(w: &World, file: FileId, l: &ConstView<'_>) -> Option<Ty> {
     match l.annotated() {
         Some(t) => Some(t),
         None => {
@@ -131,8 +131,8 @@ pub(crate) fn ambiguous_scope<'a>(
     for t in &bindings.own.types {
         out.push(Candidate::own(CandRow::Ty(*t)));
     }
-    for l in &bindings.own.lets {
-        out.push(Candidate::own(CandRow::Let(*l)));
+    for l in &bindings.own.consts {
+        out.push(Candidate::own(CandRow::Const(*l)));
     }
     for f in &bindings.own.fns {
         out.push(Candidate::own(CandRow::Fn(*f)));
@@ -326,7 +326,7 @@ pub(crate) fn reexport_target_files(
         let f = w.file(file);
         // the row's target is a declaration here — the walk's end
         if f.ty(name).is_some()
-            || f.lets().into_iter().any(|l| l.name() == name)
+            || f.consts().into_iter().any(|l| l.name() == name)
             || f.fns()
                 .into_iter()
                 .any(|fv| fv.name() == name && fv.owner().is_none())
@@ -385,7 +385,7 @@ fn declaring_file(w: &World, pkg: Option<&str>, prefer: FileId, cur: FileId, nam
 /// from the importing file ([`rut_lir::check::vis_crosses`] —
 /// `import is no visibility bypass`; the compiler's own-use binding
 /// reads the same walk and then the TARGET module's decl tables:
-/// `fn_in`/`let_in`/`resolve_qualified_leaf_ty`). A module name is no
+/// `fn_in`/`const_in`/`resolve_qualified_leaf_ty`). A module name is no
 /// import (no module rows here). A foreign head rides the
 /// cross-package lane.
 fn leaf_scope<'a>(
@@ -467,10 +467,10 @@ fn use_bound<'a>(
             .collect(),
     };
     let mut tys: Vec<(&File, TyView<'a>)> = Vec::new();
-    let mut lets: Vec<(&File, LetView<'a>)> = Vec::new();
+    let mut consts: Vec<(&File, ConstView<'a>)> = Vec::new();
     let mut fns: Vec<(&File, FnView<'a>)> = Vec::new();
-    // a module let crosses NO package surface — the compiler's own law
-    // (`program.rs`: "a module let does not cross package surfaces; it
+    // a module const crosses NO package surface — the compiler's own law
+    // (`program.rs`: "a module const does not cross package surfaces; it
     // binds only inside its own package"), and the editor never answers
     // what the compiler refuses. The let sweep rides
     // [`crate::resolve::pkg::same_pkg`] — the gate's ONE home (the
@@ -487,9 +487,9 @@ fn use_bound<'a>(
         if let Some(t) = f.ty(name).filter(|t| t.vis() == Vis::Pub) {
             tys.push((f, t));
         }
-        for l in f.lets() {
+        for l in f.consts() {
             if l.name() == name && l.vis() == Vis::Pub && crate::resolve::pkg::same_pkg(asking, f) {
-                lets.push((f, l));
+                consts.push((f, l));
             }
         }
         // the use leaves bind free fns — methods are reached
@@ -503,8 +503,8 @@ fn use_bound<'a>(
     // no declaration in scope: the name may be a `pub use` re-export row
     // of the dep — the surface edge the compiler binds, its target
     // resolved through the world (law 3). Only the kinds the surface
-    // carries: a module `let` is not a surface const, so it stays silent.
-    if tys.is_empty() && lets.is_empty() && fns.is_empty() {
+    // carries: a module `const` is not a surface const, so it stays silent.
+    if tys.is_empty() && consts.is_empty() && fns.is_empty() {
         for t in reexport_target_files(w, file, name, &in_scope) {
             let f = w.file(t);
             if let Some(ty) = f.ty(name).filter(|t| t.vis() == Vis::Pub) {
@@ -519,8 +519,8 @@ fn use_bound<'a>(
     }
     out.types
         .extend(prefer_bodies(&tys).into_iter().map(|(_, t)| t));
-    out.lets
-        .extend(prefer_bodies(&lets).into_iter().map(|(_, l)| l));
+    out.consts
+        .extend(prefer_bodies(&consts).into_iter().map(|(_, l)| l));
     out.fns
         .extend(prefer_bodies(&fns).into_iter().map(|(_, f)| f));
 }
@@ -737,14 +737,14 @@ pub(crate) fn qualified_scope<'a>(
     };
     scope.types.retain(|t| gate(t.vis(), t.ambient()));
     scope.fns.retain(|f| gate(f.vis(), f.ambient()));
-    // module lets cross NO package boundary through a qualified
+    // module consts cross NO package boundary through a qualified
     // path (the compiler refuses `mathkit::advanced::SCALE` and
     // the use-bound `advanced::SCALE` in every lane probed) —
     // intra-package heads only
     if cross {
-        scope.lets.clear();
+        scope.consts.clear();
     } else {
-        scope.lets.retain(|l| gate(l.vis(), false));
+        scope.consts.retain(|l| gate(l.vis(), false));
     }
     Some(scope)
 }
@@ -922,7 +922,7 @@ pub(crate) fn bound_has(bound: &FileScope<'_>, f: &File, name: &str) -> bool {
             .iter()
             .any(|fv| std::ptr::eq(fv.file, f) && fv.name() == name)
         || bound
-            .lets
+            .consts
             .iter()
             .any(|l| std::ptr::eq(l.file, f) && l.name() == name)
 }
@@ -938,21 +938,25 @@ pub(crate) fn own_scope_of<'a>(f: &'a File, name: &str) -> FileScope<'a> {
     if let Some(t) = f.ty(name) {
         out.types.push(t);
     }
-    out.lets
-        .extend(f.lets().into_iter().filter(|l| l.name() == name));
+    out.consts
+        .extend(f.consts().into_iter().filter(|l| l.name() == name));
     out.fns
         .extend(f.fns().into_iter().filter(|fv| fv.name() == name));
     out
 }
 
 /// one file's OWN module-scope binders of `name` — every one, the
-/// one-name registry's kinds: each type decl, each module let, each
+/// one-name registry's kinds: each type decl, each module const, each
 /// FREE fn (impl methods are type-scoped and never meet the law), each
 /// `mod` edge
 fn own_binders<'a>(f: &'a File, name: &str) -> OwnBinders<'a> {
     OwnBinders {
         types: f.types().into_iter().filter(|t| t.name() == name).collect(),
-        lets: f.lets().into_iter().filter(|l| l.name() == name).collect(),
+        consts: f
+            .consts()
+            .into_iter()
+            .filter(|l| l.name() == name)
+            .collect(),
         fns: f
             .fns()
             .into_iter()
@@ -962,18 +966,18 @@ fn own_binders<'a>(f: &'a File, name: &str) -> OwnBinders<'a> {
     }
 }
 
-/// one file's DECLARATION rows of `name` — its own type / module let
+/// one file's DECLARATION rows of `name` — its own type / module const
 /// / FREE fn (impl methods are type-scoped, never module rows), each
 /// passing `gate`: the leaf shape the compiler's use binding and its
-/// qualified leaf both read (`fn_in`/`let_in`/the data tables of the
+/// qualified leaf both read (`fn_in`/`const_in`/the data tables of the
 /// TARGET module)
 fn decl_rows_visible<'a>(f: &'a File, name: &str, gate: impl Fn(Vis) -> bool) -> FileScope<'a> {
     let mut out = FileScope::default();
     if let Some(t) = f.ty(name).filter(|t| gate(t.vis())) {
         out.types.push(t);
     }
-    out.lets.extend(
-        f.lets()
+    out.consts.extend(
+        f.consts()
             .into_iter()
             .filter(|l| l.name() == name && gate(l.vis())),
     );
@@ -991,7 +995,7 @@ fn decl_rows_visible<'a>(f: &'a File, name: &str, gate: impl Fn(Vis) -> bool) ->
 /// [`use_bound_scope`]).
 struct NameBindings<'a> {
     /// the doc's own module-scope decls of the name — the one-name
-    /// registry's kinds (a type, a module let, a free fn, a `mod`
+    /// registry's kinds (a type, a module const, a free fn, a `mod`
     /// edge; impl methods are type-scoped and never meet the law)
     own: OwnBinders<'a>,
     /// the explicit use leaves naming it, source order
@@ -1027,7 +1031,7 @@ impl<'a> NameBindings<'a> {
 /// registry's kinds
 struct OwnBinders<'a> {
     types: Vec<TyView<'a>>,
-    lets: Vec<LetView<'a>>,
+    consts: Vec<ConstView<'a>>,
     fns: Vec<FnView<'a>>,
     mods: Vec<ModView<'a>>,
 }
@@ -1038,7 +1042,7 @@ impl OwnBinders<'_> {
     }
 
     fn len(&self) -> usize {
-        self.types.len() + self.lets.len() + self.fns.len() + self.mods.len()
+        self.types.len() + self.consts.len() + self.fns.len() + self.mods.len()
     }
 }
 
@@ -1060,11 +1064,11 @@ impl<'a> Candidate<'a> {
     }
 }
 
-/// a candidate's decl row — a type, a module let, a fn, a `mod` edge,
+/// a candidate's decl row — a type, a module const, a fn, a `mod` edge,
 /// or a use leaf that binds nothing of its own
 pub(crate) enum CandRow<'a> {
     Ty(TyView<'a>),
-    Let(LetView<'a>),
+    Const(ConstView<'a>),
     Fn(FnView<'a>),
     Mod(ModView<'a>),
     Leaf(UseView<'a>),
@@ -1081,9 +1085,9 @@ impl<'a> FileScope<'a> {
                 via: Some(u),
             });
         }
-        for l in self.lets {
+        for l in self.consts {
             out.push(Candidate {
-                row: CandRow::Let(l),
+                row: CandRow::Const(l),
                 via: Some(u),
             });
         }

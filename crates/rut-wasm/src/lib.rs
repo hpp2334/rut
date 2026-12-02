@@ -641,7 +641,7 @@ fn compile_playground(
     // filesystem, so the files ride `include_str!`; the core prelude
     // auto-offers in `.compile()`). The PI family folds into the
     // host body's const rows INSIDE the lowering — the surface's own
-    // `pub let NAME: f64 = <literal>;` rows (the manifest's `consts`
+    // `pub const NAME: f64 = <literal>;` rows (the manifest's `consts`
     // table is retired; `inf`/`-inf` spell the non-finite pair). The
     // whole parsed manifest rides the pkg like every other offer's
     // does. `calc` (the generic lib beside it, its `math` module

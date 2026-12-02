@@ -1,6 +1,6 @@
 //! The monomorphization driver: the instantiation queue,
 //! vtable construction (trait members never devirtualize),
-//! exports, and module-let emission.
+//! exports, and module-const emission.
 
 use super::*;
 use crate::lir::FnCompiler;
@@ -304,7 +304,7 @@ impl<'a> Ctx<'a> {
         Ok(vt)
     }
 
-    // ---- module lets (load-time expressions only) ----
+    // ---- module consts (load-time expressions only) ----
 
     /// The per-type disposal rows (the cell-death dispatch): entry per
     /// (dense) type — `Some(dispose func id)` when the type carries a
@@ -358,8 +358,8 @@ impl<'a> Ctx<'a> {
         set
     }
 
-    pub fn compile_module_lets(&mut self) {
-        let entries: Vec<LetRow> = self.lets.clone();
+    pub fn compile_module_consts(&mut self) {
+        let entries: Vec<ModuleConstRow> = self.module_consts.clone();
         for (_, ty, init, _) in entries {
             let sp = init.span(self.ast);
             let lit_is_load_time = match init {
@@ -372,7 +372,7 @@ impl<'a> Ctx<'a> {
             if !lit_is_load_time {
                 self.err(
                     sp,
-                    "module `let` initializers must be load-time expressions — literals only in this build",
+                    "module `const` initializers must be load-time expressions — literals only in this build",
                 );
             }
             let _ = ty;

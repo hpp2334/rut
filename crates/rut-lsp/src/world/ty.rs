@@ -87,7 +87,7 @@ impl Ty {
 
     /// the WRITTEN annotation — the verbatim span join beside the
     /// shape read off the tree (the node under the span's first byte;
-    /// a damaged slot is `Opaque`). The bindings' and module lets'
+    /// a damaged slot is `Opaque`). The bindings' and module consts'
     /// declared rows — the verbatim law.
     pub(crate) fn of_annotation(file: &File, sp: rut_lexer::span::Span) -> Ty {
         let ast = file.doc.ast();
@@ -145,7 +145,7 @@ impl Ty {
 
     /// the head as its own value — the lookup key carried as a `Ty`
     /// (single segment, so the qualified lane cannot fire on it): the
-    /// module-let and inferred-expr receiver lanes key the HEAD only,
+    /// module-const and inferred-expr receiver lanes key the HEAD only,
     /// never the qualified walk.
     pub(crate) fn headed(&self) -> Ty {
         Ty::named(&self.head())

@@ -9,14 +9,14 @@ and [dependency kinds](../reference/dependency-kinds.md).
 
 ## What lives at module scope
 
-Module scope contains **declarations only**: `use`, `let`, `fn`,
+Module scope contains **declarations only**: `use`, `const`, `fn`,
 `struct`, `class`, `enum`, `interface`, `impl`. Every statement lives
 inside a function — and **loading a module executes nothing**. There is
 no load-time side-effect ordering to reason about; the host loads your
 module and calls one of its `entry fn`s (`entry fn main` for a plain
 program).
 
-Module-level `let` initializers must be load-time literals — `42`,
+Module-level `const` initializers must be load-time literals — `42`,
 `"app"`, `true`. Arithmetic, record literals, and calls to user
 functions are not accepted in this build (there is no mutable module
 state; programs build their state in `main`).
@@ -27,8 +27,8 @@ use ink::{ Logger };
 
 struct Point { x: f32; y: f32 }
 
-let version = 1;                       // fine: a literal
-let app_name = "app";                  // any literal works
+const version = 1;                       // fine: a literal
+const app_name = "app";                  // any literal works
 
 fn main_body() { /* statements live here */ }
 
@@ -56,7 +56,7 @@ Every declaration has a visibility, and unannotated means
 | `pub(super) fn ..` | visible to the parent module only |
 | `fn ..` | module-private — the default |
 
-The same forms apply to types, module `let`s, and class members.
+The same forms apply to types, module `const`s, and class members.
 Structs are the exception: a struct is an open record — all members
 public, always, and its impl methods take no visibility annotation
 (they are as public as the type).

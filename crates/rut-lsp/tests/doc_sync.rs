@@ -50,19 +50,19 @@ fn the_queries_answer_over_the_synced_text() {
     // definition target carries the edited literal
     let mut s = S::boot();
     let uri = "file:///t/join.rut";
-    let v1 = "let a = 1;\nlet b = 2;\n";
-    let v2 = "let a = 1;\nlet b = 22;\n";
+    let v1 = "const a = 1;\nconst b = 2;\n";
+    let v2 = "const a = 1;\nconst b = 22;\n";
     s.analyze(uri, v1);
     // the hover after the sync lands on the NEW `b` row
-    let h = s.hover_in(uri, v2, "let b = 22", 1, 4);
+    let h = s.hover_in(uri, v2, "const b = 22", 1, 6);
     let md = markdown(h);
     assert!(
-        md.contains("let b = 22"),
+        md.contains("const b = 22"),
         "the span join answers the new text: {md}"
     );
     // the range is the ident's span over the NEW coordinates
-    let h = s.hover_in(uri, v2, "let b = 22", 1, 4);
-    let want = byte_of(v2, "let b = 22", 1) + 4;
+    let h = s.hover_in(uri, v2, "const b = 22", 1, 6);
+    let want = byte_of(v2, "const b = 22", 1) + 6;
     assert_eq!(
         span_of(v2, &h),
         (want as usize, want as usize + 1),

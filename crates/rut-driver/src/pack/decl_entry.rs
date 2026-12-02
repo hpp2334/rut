@@ -155,7 +155,7 @@ pub(crate) fn render_program_entry(prog: &Program) -> String {
         out.push('\n');
     }
     // ---- the consts, as comments (the compiled binary is their
-    // truth; the source tree's `pub let` rows are the surface
+    // truth; the source tree's `pub const` rows are the surface
     // spelling, and the generated entry does not re-derive their
     // literal values here — the entry documents the name)
     let mut consts: Vec<String> = s
@@ -530,7 +530,7 @@ fn facts_of_items(ast: &Ast, items: &[ItemRef], facts: &mut std::collections::BT
                 };
                 facts.insert(fact);
             }
-            ItemRef::ModuleLet(h) => {
+            ItemRef::ModuleConst(h) => {
                 facts.insert(format!("const {}", ast.name(h.get(ast).name.ident)));
             }
             _ => {}

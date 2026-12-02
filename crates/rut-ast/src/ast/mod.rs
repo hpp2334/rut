@@ -61,7 +61,7 @@ pub(crate) use store::remove_any;
 pub use item::{
     item_ambient, item_is_async, item_linkage, item_vis, AliasNode, ClassNode, EnumMemberNode,
     EnumNode, FieldDeclNode, FieldRef, FnNode, ImplNode, InterfaceNode, ItemRef, Linkage,
-    MemberRef, MethodDeclNode, MethodRef, ModDeclNode, ModKind, ModifierNode, ModuleLetNode,
+    MemberRef, MethodDeclNode, MethodRef, ModDeclNode, ModKind, ModifierNode, ModuleConstNode,
     ModuleNode, ParamNode, ParamRef, PrimitiveNode, SelfParamNode, StructNode, UseNode, Vis,
 };
 // statements

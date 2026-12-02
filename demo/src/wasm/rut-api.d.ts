@@ -41,7 +41,7 @@ export interface AstModule extends Base { kind: "Module"; items: AstNode[] }
 export interface AstModDecl extends Base { kind: "ModDecl"; vis: VisTag; name: string }
 export interface AstUse extends Base { kind: "Use"; vis: VisTag; path: string[]; names: string[] }
 export interface AstAlias extends Base { kind: "Alias"; vis: VisTag; name: string; target: AstNode }
-export interface AstModuleLet extends Base { kind: "ModuleLet"; vis: VisTag; name: string; ty?: AstNode; init: AstNode }
+export interface AstModuleConst extends Base { kind: "ModuleConst"; vis: VisTag; name: string; ty?: AstNode; init: AstNode }
 export interface AstEnum extends Base { kind: "Enum"; vis: VisTag; name: string; members: AstMember[] }
 export interface AstStructDecl extends Base { kind: "Struct"; vis: VisTag; name: string; generics?: string[]; fields: AstNode[]; methods: AstNode[] }
 export interface AstClass extends Base { kind: "Class"; vis: VisTag; name: string; generics?: string[]; fields: AstNode[]; methods: AstNode[]; newtype?: true; bounds?: AstBound[] }
@@ -110,7 +110,7 @@ export interface AstIs extends Base { kind: "Is"; expr: AstNode; ty: AstNode }
 export interface AstCast extends Base { kind: "Cast"; expr: AstNode; ty: AstNode }
 
 export type AstNode =
-  | AstModule | AstModDecl | AstUse | AstAlias | AstModuleLet | AstEnum
+  | AstModule | AstModDecl | AstUse | AstAlias | AstModuleConst | AstEnum
   | AstStructDecl | AstClass | AstInterface | AstImpl | AstFn | AstSurfaceFn
   | AstSurfaceStruct | AstBuiltinTy | AstBuiltinPrimitive | AstBuiltinImpl
   | AstError

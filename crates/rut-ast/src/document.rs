@@ -584,17 +584,17 @@ fn main() -> nil {
 
     #[test]
     fn name_at_is_the_fence_residue() {
-        let d = doc("let ok = 1;\noops here\n");
+        let d = doc("const ok = 1;\noops here\n");
         // the fence swallows `oops here` — the residue is the word under it
-        let bad = Span::new(12, 21);
+        let bad = Span::new(14, 23);
         assert_eq!(d.text(bad), "oops here");
-        let (span, name) = d.name_at(13).expect("the fence residue");
+        let (span, name) = d.name_at(15).expect("the fence residue");
         assert_eq!(name, "oops");
-        assert_eq!(span, Span::new(12, 16));
+        assert_eq!(span, Span::new(14, 18));
         // a real node at the cursor: the tree owns the answer (None here)
-        assert_eq!(d.name_at(4), None, "the `a` ident sits in a ModuleLet");
+        assert_eq!(d.name_at(6), None, "the `ok` ident sits in a ModuleConst");
         // dead space (whitespace) is no fence either
-        assert_eq!(d.name_at(11), None);
+        assert_eq!(d.name_at(13), None);
     }
 
     #[test]
@@ -694,10 +694,14 @@ fn main() -> nil {
     #[test]
     fn broken_regions_repair_and_refence_like_cold() {
         // a fence between two good items; the edit REPLACES the garbage
-        let mut d = doc("let ok = 1;\noops here\nlet tail = 3;\n");
+        let mut d = doc("const ok = 1;\noops here\nconst tail = 3;\n");
         assert!(!d.ast().is_clean());
         let old = d.text(d.span()).to_string();
-        assert_edit_cold(&mut d, &old, "let ok = 1;\nlet fine = 2;\nlet tail = 3;\n");
+        assert_edit_cold(
+            &mut d,
+            &old,
+            "const ok = 1;\nconst fine = 2;\nconst tail = 3;\n",
+        );
         assert!(
             d.ast().is_clean(),
             "the fence is gone, the repair parsed clean"
@@ -707,7 +711,7 @@ fn main() -> nil {
         assert_edit_cold(
             &mut d,
             &old,
-            "let ok = 1;\n%%% garbage %%%\nlet tail = 3;\n",
+            "const ok = 1;\n%%% garbage %%%\nconst tail = 3;\n",
         );
         assert!(!d.ast().is_clean());
     }
@@ -724,14 +728,18 @@ fn main() -> nil {
             }
             inner
         };
-        let src0 = format!("let deep = {};\nlet later = 1;\n", deep("1"));
+        let src0 = format!("const deep = {};\nconst later = 1;\n", deep("1"));
         let mut d = doc(&src0);
         assert!(
             d.ast().errors().iter().any(|e| e.msg == DEEP_MSG),
             "the first parse trips the budget once"
         );
         let old = d.text(d.span()).to_string();
-        let new = format!("let deep = {};\nlet later = {};\n", deep("1"), deep("2"));
+        let new = format!(
+            "const deep = {};\nconst later = {};\n",
+            deep("1"),
+            deep("2")
+        );
         assert_edit_cold(&mut d, &old, &new);
         assert_eq!(
             d.ast()
@@ -746,15 +754,15 @@ fn main() -> nil {
 
     #[test]
     fn stale_handles_die_loudly_not_lie() {
-        let mut d = doc("let a = 1;\nlet b = 2;\n");
+        let mut d = doc("const a = 1;\nconst b = 2;\n");
         let ast = d.ast();
         let items = ast.root().items(ast);
-        let crate::ItemRef::ModuleLet(h) = items[1] else {
+        let crate::ItemRef::ModuleConst(h) = items[1] else {
             panic!()
         };
         // the edit deletes item b — its slot becomes a hole
         let old = d.text(d.span()).to_string();
-        d.edit(Edit::between(&old, "let a = 1;\n"));
+        d.edit(Edit::between(&old, "const a = 1;\n"));
         let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.get(d.ast())));
         assert!(
             err.is_err(),

@@ -228,7 +228,7 @@ nothing grandfathered. The wire pair above is legal-optional
 EVERYWHERE: the packer stamps it, the reader gates on it, and a
 directory manifest carrying it is legal. The retired keys — `consts`,
 `entry.lib`/`entry.libs`, `sha256`, `peer-deps`, `inline`, … — refuse
-loudly on every lane, each error naming the fix; the surface `pub let`
+loudly on every lane, each error naming the fix; the surface `pub const`
 is the one constants spelling.
 
 The rest of the manifest grammar — the dep tables, `dev-deps`,

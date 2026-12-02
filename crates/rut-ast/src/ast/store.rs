@@ -244,7 +244,7 @@ arenas! {
         |n: &Self| !n.closed || (n.names.is_empty() && n.group.is_none())
     ),
     aliases: crate::ast::item::AliasNode => Alias, "Alias",
-    module_lets: crate::ast::item::ModuleLetNode => ModuleLet, "ModuleLet",
+    module_consts: crate::ast::item::ModuleConstNode => ModuleConst, "ModuleConst",
     enums: crate::ast::item::EnumNode => Enum, "Enum" (|n: &Self| !n.closed),
     structs: crate::ast::item::StructNode => Struct, "Struct" (|n: &Self| !n.closed),
     classes: crate::ast::item::ClassNode => Class, "Class" (|n: &Self| !n.closed),

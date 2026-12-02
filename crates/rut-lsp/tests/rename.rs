@@ -189,15 +189,15 @@ fn a_fn_bound_rename_edits_the_requires_spelling() {
 }
 
 #[test]
-fn a_module_let_rename_edits_decl_and_reads() {
+fn a_module_const_rename_edits_decl_and_reads() {
     let mut s = S::boot();
-    let src = "let TOTAL = 41;\nfn bump() -> i32 {\n    return TOTAL + 1;\n}\nfn shadow() -> i32 {\n    let TOTAL = 5;\n    return TOTAL;\n}\n";
+    let src = "const TOTAL = 41;\nfn bump() -> i32 {\n    return TOTAL + 1;\n}\nfn shadow() -> i32 {\n    let TOTAL = 5;\n    return TOTAL;\n}\n";
     let uri = "file:///t/main.rut";
-    let hits = edits(&s.rename_in(uri, src, "let TOTAL = 41;", 1, 4, "SUM"));
+    let hits = edits(&s.rename_in(uri, src, "const TOTAL = 41;", 1, 6, "SUM"));
     assert_eq!(
         edit_offsets(src, uri, &hits),
         vec![
-            byte_of(src, "let TOTAL = 41;", 1) + 4,
+            byte_of(src, "const TOTAL = 41;", 1) + 6,
             byte_of(src, "return TOTAL + 1;", 1) + 7,
         ],
         "the local shadow stays out: {hits:?}"

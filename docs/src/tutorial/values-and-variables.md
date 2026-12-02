@@ -52,6 +52,12 @@ reassignment (`b = 20`), while writes through the value (`p.x = 3` on
 a `const p`) stay legal. Sharing is not gated at all — two bindings
 can name the same value, and either may write.
 
+The same `const` keyword also declares a **module constant** at module
+scope — `const NAME: T = value;`, with a load-time literal initializer
+(see [Modules and visibility](../reference/modules-and-visibility.md#module-level-const)).
+`let` is a function-local binding; a module-scope `let` is a diagnostic
+naming the `const` fix.
+
 Every type has a zero value: `0` for numbers, `false` for `bool`, the
 empty string, `nil` for nullables. But nothing fills a struct literal's
 fields for you: a literal must cover every field — spelled in the

@@ -221,7 +221,8 @@ context; after that, use the zh-CN rendering alone.
 | value block | 值块 | 产生值的块；value-producing arm → 产生值的分支；arm → 分支（`when`/`if` 的分支，`->` 之后的部分） |
 | face / shell | 面 / 外壳 | the stdio face → stdio 面；the wasm face → wasm 面；the two shells that serve the core → 服务核心的两个外壳；the core owns no transport → 核心不承担传输 |
 | const binding | 常量绑定 | the `const` statement head（`const` stays code）——mutability 的唯一 opt-out（退出选择）：浅层（shallow → 浅层），只拒绝绑定自身的重新赋值（reassign → 重新赋值），透过值的写入（write-through → 穿透写入）照旧；`const`-binding law → 常量绑定法则 |
-| surface const | 表面常量 | 依赖的 `.d.rut` 接口（或宿主包）导出的加载期常量，经一条 `use` 裸名绑定——接口里拼作 `let`，从不是 `const`；与常量绑定（`const` 语句头）严格区分，两个 "const" 勿混译 |
+| module const | 模块常量 | 模块作用域的 `const NAME: T = value;` 声明：加载期字面量（load-time literal）初始化、不可重新赋值、无可变模块状态；`pub const` 是表面拼写；模块作用域的 `let` 是一条诊断（`let` is a function-local binding），从不静默改写 |
+| surface const | 表面常量 | 依赖的 `.d.rut` 接口（或宿主包）导出的加载期常量，经一条 `use` 裸名绑定——接口里拼作 `pub const`，是唯一的表面拼写；与函数体里的常量绑定（const binding）共用同一个 `const` 关键词，但角色不同：语句头是浅层 opt-out，模块/接口头声明加载期常量 |
 | glob (RETIRED) | glob | the `*` use leaf is gone from the grammar — a historical mention only, in the retirement notice on modules-and-visibility; 保留不译 |
 | backpressure | 背压 | the stream lane is bounded → 流链路是有界的；the producer parks → 生产者停放；the budget gate → 预算门（`HttpBodyWriter::DEFAULT_STREAM_BUDGET_BYTES` stays code）；stands the gate down → 让门收班 |
 | flow control | 流量控制 | TCP flow control end to end → 端到端的 TCP 流量控制；the socket fills → 套接字填满 |

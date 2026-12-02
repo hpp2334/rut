@@ -39,7 +39,7 @@ pub(crate) enum DeclKind {
     Class,
     Interface,
     Alias,
-    ModuleLet,
+    ModuleConst,
     /// a `mod NAME;` declaration (the mounted child's edge)
     Mod,
     /// a `pub use` re-export edge — the imported name joins the
@@ -153,7 +153,7 @@ pub(crate) fn collect_module_set(spec: &str, pkg: &Mounted) -> (ModuleSet, Vec<S
                             decls.push(DeclRow {
                                 name: name.clone(),
                                 vis: Vis::Pub,
-                                kind: DeclKind::ModuleLet,
+                                kind: DeclKind::ModuleConst,
                                 is_async: false,
                                 path: None,
                             });
@@ -327,9 +327,9 @@ pub(crate) fn decl_rows(ast: &Ast) -> Vec<DeclRow> {
                 let d = h.get(ast);
                 (d.name.ident, d.vis(), DeclKind::Alias, false)
             }
-            ItemRef::ModuleLet(h) => {
+            ItemRef::ModuleConst(h) => {
                 let d = h.get(ast);
-                (d.name.ident, d.vis(), DeclKind::ModuleLet, false)
+                (d.name.ident, d.vis(), DeclKind::ModuleConst, false)
             }
             ItemRef::Enum(h) => {
                 let d = h.get(ast);

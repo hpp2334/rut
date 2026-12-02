@@ -1,6 +1,6 @@
 //! Expression compilation: the value-in-last_reg convention, literals with
 //! bidirectional inference, path/field-chain reads,
-//! enum members, and module-let loads.
+//! enum members, and module-const loads.
 
 use super::*;
 use crate::check::{float_suffix_ty, int_suffix_ty, numeric_prim, TcResult};
@@ -842,7 +842,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         expected: Option<TypeId>,
         sp: rut_lexer::span::Span,
     ) -> TcResult<TypeId> {
-        // single name: local / module let / enum member of... / builtin value
+        // single name: local / module const / enum member of... / builtin value
         if segs.len() == 1 && segs[0].generics.is_empty() {
             let name = segs[0].name.ident;
             if let Some(l) = self.lookup(name).cloned() {
@@ -874,10 +874,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             // an own-package use binding: the TARGET module's let — the
             // crossing predicate gates, the load-time lane loads (this
-            // rung rides ABOVE the module-let arm: `find_let` reads the
+            // rung rides ABOVE the module-const arm: `find_module_const` reads the
             // whole unit and would refuse with the qualify error first)
             if let Some(target) = self.ctx.own_use_target(name) {
-                if let Some((_, ty_node, init, lvis)) = self.ctx.let_in(&target, name) {
+                if let Some((_, ty_node, init, lvis)) = self.ctx.const_in(&target, name) {
                     let from = self.ctx.cur_mod.clone();
                     if !self.ctx.vis_crosses(&from, &target, lvis) {
                         self.ctx.err(
@@ -892,13 +892,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         return Err(());
                     }
                     let ty = ty_node.map(|t| self.resolve_type_now(t)).unwrap_or(TY_I32);
-                    let _reg = self.load_const_let(init, ty, expected, sp)?;
+                    let _reg = self.load_module_const(init, ty, expected, sp)?;
                     return Ok(ty);
                 }
             }
-            // module let (load-time, M1: literals only)
-            if let Some((_, ty_node, init, lvis)) = self.ctx.find_let(name).cloned() {
-                // a module let of ANOTHER module is not in scope bare
+            // module const (load-time, M1: literals only)
+            if let Some((_, ty_node, init, lvis)) = self.ctx.find_module_const(name).cloned() {
+                // a module const of ANOTHER module is not in scope bare
                 // (single names resolve in the current module only) —
                 // the use fix first (the law's spelling for a legal
                 // sibling name), the qualified spelling second
@@ -918,7 +918,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 let _ = lvis;
                 let ty = ty_node.map(|t| self.resolve_type_now(t)).unwrap_or(TY_I32);
-                let _reg = self.load_const_let(init, ty, expected, sp)?;
+                let _reg = self.load_module_const(init, ty, expected, sp)?;
                 return Ok(ty);
             }
             // used constant (native modules: `calc::PI`)
@@ -1169,7 +1169,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// ancestor; further segments walk child mods until one names an
     /// ENUM of the walked module (the trailing `Enum.Member` pair), or
     /// the leaf resolves among that module's decls (a fn value, a
-    /// module let, a type — which is no value). Gated by the crossing
+    /// module const, a type — which is no value). Gated by the crossing
     /// predicate. `None` = the head is not a module — the caller's
     /// ladder carries on (the dep-module consts, plain unknown-name).
     pub(crate) fn compile_qualified_value(
@@ -1274,7 +1274,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
                 return Some(Err(()));
             }
-            // the leaf: a fn value, a module let, or a type (not a value)
+            // the leaf: a fn value, a module const, or a type (not a value)
             let name = seg.name.ident;
             if !seg.generics.is_empty() {
                 self.ctx
@@ -1296,7 +1296,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 return Some(self.fn_value_of_node(name, fnode, sp));
             }
-            if let Some((_, ty_node, init, lvis)) = self.ctx.let_in(&m, name) {
+            if let Some((_, ty_node, init, lvis)) = self.ctx.const_in(&m, name) {
                 if !self.ctx.vis_crosses(&from, &m, lvis) {
                     self.ctx.err(
                         sp,
@@ -1309,7 +1309,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     return Some(Err(()));
                 }
                 let ty = ty_node.map(|t| self.resolve_type_now(t)).unwrap_or(TY_I32);
-                match self.load_const_let(init, ty, expected, sp) {
+                match self.load_module_const(init, ty, expected, sp) {
                     Ok(_) => return Some(Ok(ty)),
                     Err(()) => return Some(Err(())),
                 }
@@ -1969,14 +1969,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Err(())
     }
 
-    pub(crate) fn load_const_let(
+    pub(crate) fn load_module_const(
         &mut self,
         init: ExprRef,
         ty: TypeId,
         _expected: Option<TypeId>,
         sp: rut_lexer::span::Span,
     ) -> TcResult<u16> {
-        // the shape gate is the CHECK layer's (`check::inst::compile_module_lets`,
+        // the shape gate is the CHECK layer's (`check::inst::compile_module_consts`,
         // the message the book quotes) — this arm never fires on a program
         // that reached codegen
         let lit = match init {

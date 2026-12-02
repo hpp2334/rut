@@ -800,8 +800,8 @@ fn use_path_completion_lists_the_modules_exports() {
 
 both_uri_shapes! {
 #[test]
-fn use_path_completion_lists_the_dep_lets_and_mods() {
-    // a dep index (the calc_host shape: surface `pub let` rows) + a
+fn use_path_completion_lists_the_dep_consts_and_mods() {
+    // a dep index (the calc_host shape: surface `pub const` rows) + a
     // mod-carrying dep (the calc shape): the names tier offers the
     // lets and the dep's `pub mod` children
     let mut s = S::boot();
@@ -809,7 +809,7 @@ fn use_path_completion_lists_the_dep_lets_and_mods() {
         "file:///deps/calc_host.d.rut",
         "calc_host",
         "",
-        "pub host fn sqrt(x: f64) -> f64;\npub let PI: f64 = 3.141592653589793;\n",
+        "pub host fn sqrt(x: f64) -> f64;\npub const PI: f64 = 3.141592653589793;\n",
     );
     s.index_mod_at("file:///deps/calc/mod.rut", "calc", "", "pub mod math;\n");
     s.index_mod_at(
@@ -822,7 +822,7 @@ fn use_path_completion_lists_the_dep_lets_and_mods() {
     let items = s.complete_pos(uri, "use calc_host::", 0, 15);
     let ls = labels(&items);
     assert!(ls.contains(&"sqrt"), "the module's fns complete: {ls:?}");
-    assert!(ls.contains(&"PI"), "the surface lets complete: {ls:?}");
+    assert!(ls.contains(&"PI"), "the surface consts complete: {ls:?}");
     let pi = item(&items, "PI");
     assert_eq!(pi["kind"], k::CONSTANT, "{}", pi);
     // the dep's mod tree walks: `use calc::` offers the `pub mod` child
@@ -2078,9 +2078,9 @@ fn the_typed_prefix_rides_the_cursor_s_own_name_span() {
 
 both_uri_shapes! {
 #[test]
-fn a_deps_module_let_is_no_bound_name_of_the_bare_tier() {
+fn a_deps_module_const_is_no_bound_name_of_the_bare_tier() {
     // law 6 / F40's completion face: the file scope's cross-package
-    // sweep keeps only the asking file's own package's module lets
+    // sweep keeps only the asking file's own package's module consts
     // (the compiler refuses the import), so the imported name is no
     // row the bare tier could enumerate — and the auto-import tier
     // never re-offers a name the document already imports
@@ -2090,7 +2090,7 @@ fn a_deps_module_let_is_no_bound_name_of_the_bare_tier() {
     let items = s.complete_at(&uri, src, "return CP", 1);
     assert!(
         !offers(&items, "CPI"),
-        "a dep's module let is no bound name: {:?}",
+        "a dep's module const is no bound name: {:?}",
         labels(&items)
     );
     // the control: the same module's pub fn IS the bound name
@@ -2144,17 +2144,17 @@ fn a_computed_head_with_two_same_named_mounted_types_answers_nothing() {
 }
 }
 
-// ---- the let-offer gate (F81 + F82): the compiler's own crossing law ----
+// ---- the const-offer gate (F81 + F82): the compiler's own crossing law ----
 
 both_uri_shapes! {
 #[test]
-fn an_auto_import_tier_offers_no_foreign_module_let() {
+fn an_auto_import_tier_offers_no_foreign_module_const() {
     // law 6 / F81: the auto-import tier proposed `use calc::{CPI}` —
-    // the import the compiler refuses (`program.rs`: "a module let
+    // the import the compiler refuses (`program.rs`: "a module const
     // does not cross package surfaces; it binds only inside its own
     // package" — probed live: the run errors naming exactly that). The
     // tier's lets loop rides `pkg::same_pkg`: only the asking file's
-    // own package answers a let (a HOST surface's folded consts stay —
+    // own package answers a const (a HOST surface's folded consts stay —
     // `use calc_host::{ PI }` compiles, the book's documented
     // spelling). The types and fns loops are untouched: pub types and
     // fns DO cross packages (the control).
@@ -2164,7 +2164,7 @@ fn an_auto_import_tier_offers_no_foreign_module_let() {
     let items = s.complete_at(&uri, src, "return CP", 1);
     assert!(
         import_offer(&items, "CPI").is_none(),
-        "a foreign module let is no import offer: {:?}",
+        "a foreign module const is no import offer: {:?}",
         labels(&items)
     );
     // the control: the same dep's pub fn still rides the tier
@@ -2180,10 +2180,10 @@ fn an_auto_import_tier_offers_no_foreign_module_let() {
 
 both_uri_shapes! {
 #[test]
-fn a_qualified_use_tier_answers_no_foreign_module_let() {
+fn a_qualified_use_tier_answers_no_foreign_module_const() {
     // law 6 / F82: `use calc::math::{CP⏐` — the walked surface's Let
     // rows rode the enumeration, answering `CPI` — the leaf import the
-    // compiler refuses (the same crossing law as F81). The Let push
+    // compiler refuses (the same crossing law as F81). The Const push
     // rides `pkg::same_pkg` (a host surface's folded consts stay);
     // the walked pub fn still answers (the control).
     let (mut s, _io) = rut_new::boot();
@@ -2191,13 +2191,13 @@ fn a_qualified_use_tier_answers_no_foreign_module_let() {
     let items = s.complete_pos(&uri, "use calc::math::{CP", 0, 19);
     assert!(
         !offers(&items, "CPI"),
-        "a foreign module let is no use-tier row: {:?}",
+        "a foreign module const is no use-tier row: {:?}",
         labels(&items)
     );
     // the control: the walked module's pub fn still answers
     let items = s.complete_pos(&uri, "use calc::math::{c", 0, 18);
     let ls = labels(&items);
     assert!(ls.contains(&"cmk"), "the walked pub fn answers: {ls:?}");
-    assert!(!ls.contains(&"CPI"), "no foreign let beside it: {ls:?}");
+    assert!(!ls.contains(&"CPI"), "no foreign const beside it: {ls:?}");
 }
 }

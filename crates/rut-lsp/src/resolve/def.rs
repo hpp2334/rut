@@ -8,11 +8,11 @@ use ls_types::{Position, Range};
 
 use rut_ast::{
     AliasNode, AnyHandle, Ast, ClassNode, EnumMemberNode, EnumNode, FieldDeclNode, FnNode, IdentId,
-    InterfaceNode, MethodDeclNode, ModDeclNode, ModuleLetNode, PrimitiveNode, StructNode,
+    InterfaceNode, MethodDeclNode, ModDeclNode, ModuleConstNode, PrimitiveNode, StructNode,
 };
 
 use crate::doc::Span;
-use crate::world::views::{FnView, LetView, MemberView, ModView, TyView};
+use crate::world::views::{ConstView, FnView, MemberView, ModView, TyView};
 use crate::world::{File, FileId, World};
 
 /// one resolved jump target — the uri is the doc itself, a workspace
@@ -31,7 +31,7 @@ pub struct DefLocation {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Def {
     /// a declaration node: type, alias, fn, method, field, enum member,
-    /// module let, `mod` edge
+    /// module const, `mod` edge
     Node { file: FileId, node: AnyHandle },
     /// a fn-local binding: param, `let`, loop variable — a row of
     /// `doc.bindings()`
@@ -44,7 +44,7 @@ pub(crate) enum Def {
 pub(crate) enum View<'a> {
     Ty(TyView<'a>),
     Fn(FnView<'a>),
-    Let(LetView<'a>),
+    Const(ConstView<'a>),
     Member(MemberView<'a>),
     Mod(ModView<'a>),
 }
@@ -70,7 +70,7 @@ pub(crate) fn decl_ident(ast: &Ast, h: AnyHandle) -> Option<(IdentId, Span)> {
     d!(MethodDeclNode);
     d!(FieldDeclNode);
     d!(EnumMemberNode);
-    d!(ModuleLetNode);
+    d!(ModuleConstNode);
     d!(ModDeclNode);
     None
 }
@@ -215,8 +215,8 @@ impl Def {
         if node.is::<FieldDeclNode>() || node.is::<EnumMemberNode>() {
             return member();
         }
-        if node.is::<ModuleLetNode>() {
-            return Some(View::Let(LetView { file: f, h: *node }));
+        if node.is::<ModuleConstNode>() {
+            return Some(View::Const(ConstView { file: f, h: *node }));
         }
         if node.is::<ModDeclNode>() {
             return Some(View::Mod(ModView { file: f, h: *node }));

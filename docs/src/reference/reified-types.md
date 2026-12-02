@@ -38,8 +38,8 @@ entry fn main() {
   `Vec<f32>` ≠ `Vec<f64>`; `Point` = `Point` wherever declared.
 - It is a **compile-time constant** — folded from the type table at
   compile time, never executed — but it is **not accepted in a
-  module-level `let`**: those initializers are literals only, so
-  `let TID: u32 = type_id<Point>();` refuses like any other non-literal
+  module-level `const`**: those initializers are literals only, so
+  `const TID: u32 = type_id<Point>();` refuses like any other non-literal
   (see [Modules and visibility](modules-and-visibility.md)).
 - Value size and alignment are implementation details, not a language
   surface.

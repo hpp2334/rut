@@ -71,7 +71,7 @@ pair into the packed manifest at the pack door, the bundle reader
 gates on it, and a directory manifest carrying it is unusual but
 harmless and legal. Two keys are **retired** and refuse loudly —
 everywhere, nothing grandfathered — each error naming the fix:
-`consts` (declare `pub let NAME: f64 = <literal>;` in
+`consts` (declare `pub const NAME: f64 = <literal>;` in
 the surface instead — see [Host fns and declaration
 files](host-fns.md)), and `namespace` (module paths and `pub use`
 re-exports are the spellings).

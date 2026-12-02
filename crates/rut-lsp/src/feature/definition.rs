@@ -97,7 +97,7 @@ pub(crate) fn definition_silent(w: &World, file: FileId, pos: u32, c: &Cursor) -
 
 /// `textDocument/typeDefinition` — the survey prices this cheap and it
 /// is: resolve the expression's type head (the receiver rules — member
-/// declared types, binding types, module lets), then jump to that
+/// declared types, binding types, module consts), then jump to that
 /// type's declaration. The same classification, one step further: a
 /// member position resolves the member's declared type; every other
 /// position keys the name lanes on the cursor's own recorded name and
@@ -172,7 +172,7 @@ pub fn get_type_definition(w: &World, file: FileId, pos: u32) -> Vec<DefLocation
             return Vec::new();
         }
     }
-    // locals / module lets — their type head's declaration
+    // locals / module consts — their type head's declaration
     if let Some(b) = rut_ast::resolve_binding(doc.doc.bindings(), pos, name_id) {
         let files: Vec<&File> = w.chain(file).map(|id| w.file(id)).collect();
         let qual = |segs: &[String], is_ty: bool| -> Option<QualHit> {
@@ -192,7 +192,7 @@ pub fn get_type_definition(w: &World, file: FileId, pos: u32) -> Vec<DefLocation
     locate_ty_head(
         w,
         file,
-        crate::resolve::ty_infer::module_let_ty(files_of(w, file), &name).map(|t| t.head()),
+        crate::resolve::ty_infer::module_const_ty(files_of(w, file), &name).map(|t| t.head()),
     )
 }
 
