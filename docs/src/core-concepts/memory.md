@@ -69,18 +69,14 @@ class Connection {
     url: str;
     log: Logger;
 
-
     fn open(url: str, log: Logger) -> Connection {
         return Connection { url: url, log: log };
     }
-
 
     [disposal] fn close(self, cx: DisposalContext) {
         self.log.info(f"closed {self.url}");
     }
 }
-
-
 
 entry fn main() {
     let log = Logger("rc");

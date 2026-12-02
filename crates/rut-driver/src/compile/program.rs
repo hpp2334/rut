@@ -2139,7 +2139,7 @@ fn compile_program_inner(
         });
     }
     // the dead-code-checking roots: every PRIVATE non-generic
-    // free fn and every private concrete-class/enum method compiles too
+    // free fn and every private concrete class/struct method compiles too
     // — the fused typecheck+codegen walk must see real source whether or
     // not anything calls it (a bogus body in dead code is a real
     // diagnostic, and rut-lsp rides this lane). They run HERE, after the

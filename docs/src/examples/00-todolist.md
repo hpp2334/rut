@@ -59,7 +59,6 @@ pub class TodoList {
     items: Vec<Todo>;         // unannotated members = module-private
     next_id: i32;
 
-
     pub fn new() -> Self {
         return Self { items: Vec::new(), next_id: 1 };
     }
@@ -90,7 +89,6 @@ pub class TodoList {
         return removed;
     }
 }
-
 
 entry fn main() {
     let log = Logger("todos");

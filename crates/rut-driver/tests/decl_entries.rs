@@ -28,7 +28,7 @@ fn write(dir: &Path, rel: &str, text: &str) {
 
 /// A compiled lib pkg: class + methods + free fns + a generic fn —
 /// every shape the entry renders. (Impl-mode source: methods live in
-/// `impl` blocks.)
+/// the type body.)
 const LIB_SRC: &str = "\
 pub interface Shape { fn area(self) -> i32; }
 

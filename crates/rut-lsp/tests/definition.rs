@@ -997,7 +997,7 @@ fn qualified_annotation_receiver_resolves_members() {
 fn assert_jump(hits: &[Value], uri: &str, target: &str, needle: &str, occ: usize, what: &str) {
     assert_eq!(hits.len(), 1, "{what}: one target, exactly: {hits:?}");
     assert_eq!(hits[0]["uri"], uri, "{what}: {}", hits[0]["uri"]);
-    const KW: [&str; 8] = ["pub", "fn", "let", "struct", "mod", "class", "impl", "pkg"];
+    const KW: [&str; 7] = ["pub", "fn", "let", "struct", "mod", "class", "pkg"];
     let (off, len) = needle
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
         .filter(|w| !w.is_empty())

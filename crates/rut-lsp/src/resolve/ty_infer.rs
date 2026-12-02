@@ -514,9 +514,9 @@ fn written_arg_ty(home: &File, ast: &Ast, name: &str, args: &[TyRef]) -> Ty {
 /// declared in the type's own body answers with its DECLARED
 /// signature (the ret from the owning view — `-> Self` already
 /// resolved — and the substitution machinery over the `FnView` wrap),
-/// an impl fn by [`call_ret`] (the substitution, then the async
-/// wrap). The door's answer is FINAL over the impl sweep — never a
-/// same-named impl fn from another file leaks through.
+/// an owner-matched method by [`call_ret`] (the substitution, then
+/// the async wrap). The door's answer is FINAL over the member sweep —
+/// never a same-named method from another file leaks through.
 #[allow(clippy::too_many_arguments)] // the arity IS the resolver's shape — plumbing, not an API to nest
 fn member_ret<'a>(
     home: &File,
@@ -613,11 +613,11 @@ fn head_is_generic(idxs: &[&File], ty_name: &str) -> bool {
 /// the written ret, `nil` unwritten (the engine's sugar law); a plain
 /// callee answers `R` (unwritten = a miss, nothing derives)
 ///
-/// The ret is HANDED IN: an impl fn hands its written ret, a member
+/// The ret is HANDED IN: a method hands its written ret, a member
 /// declared in the type's own body the OWNING VIEW's answer
 /// ([`MemberView::ty`](crate::world::views::MemberView::ty) — `-> Self`
 /// already resolved to the declaring type, where the `FnView` wrap
-/// alone would read a parent impl that is not there).
+/// alone would read a parent type body that is not there).
 #[allow(clippy::too_many_arguments)] // the arity IS the resolver's shape — plumbing, not an API to nest
 fn call_ret<'a>(
     home: &File,

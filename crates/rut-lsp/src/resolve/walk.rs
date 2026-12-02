@@ -380,7 +380,7 @@ pub(crate) fn name_lane(w: &World, file: FileId, id: IdentId, at: u32) -> Vec<De
             .map(|l| node_def(w, l.file, l.h))
             .collect();
     }
-    // 7. fn names — the file scope's fns (free fns and impl methods),
+    // 7. fn names — the file scope's fns (free fns and body methods),
     // every hit
     scope.fns.iter().map(|f| node_def(w, f.file, f.h)).collect()
 }

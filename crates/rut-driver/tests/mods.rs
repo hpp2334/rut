@@ -2864,7 +2864,7 @@ fn cross_package_arity_typo_on_a_used_generic_method_diagnoses_at_the_call() {
     // `pick<T>` takes (self, x: T, y: i32) — the call spells 3 args for
     // 2 params. At the pre-fix tree this panicked (`ptys0[2]` out of
     // bounds, exit 101) instead of diagnosing at the call. The used
-    // class is a `pub struct` with an impl-block method — the same
+    // class is a `pub struct` with a body method — the same
     // surface shape the F19 receiver pins ride (a class refuses
     // instance literals, so the consumer's `B { n: 0 }` would never
     // reach the extern lane).
@@ -2878,4 +2878,27 @@ fn cross_package_arity_typo_on_a_used_generic_method_diagnoses_at_the_call() {
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert_eq!(diags[0].msg, "call arity: 3 args for 2 params", "{diags:?}");
     assert_diag_at(app, &diags[0], "b.pick(1, 2, 3)");
+}
+
+#[test]
+fn marked_members_resolve_in_their_own_module() {
+    // a marked member's signature types resolve in ITS module, not the
+    // module the last pass-1b item happened to visit: the marked
+    // struct/class lives in `a`, and a later `b` data decl must not
+    // steal the resolution context
+    let root = "mod a;\nmod b;\nentry fn main() -> i32 { return 0; }\n";
+    let a = "use core::{ DisposalContext };\n\
+             pub struct Row { n: i32; }\n\
+             pub struct A { n: i32; [disposal] pub fn close(self, cx: DisposalContext) { } }\n\
+             pub class Rows { [iterable] pub fn iterate(self, emit: fn(Row) -> bool) { emit(Row { n: 1 }); } }\n";
+    let b = "pub struct B { n: i32; }\n";
+    let ds = compile_with_diags(
+        &[modpkg(
+            "app",
+            root,
+            vec![("a", Vis::Pub, a), ("b", Vis::Pub, b)],
+        )],
+        "app",
+    );
+    assert!(ds.is_empty(), "{ds:?}");
 }

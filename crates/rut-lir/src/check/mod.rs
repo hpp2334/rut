@@ -1592,9 +1592,9 @@ impl<'a> Ctx<'a> {
     /// module see `owner`'s member, whose declaration stands at
     /// `decl_node` with `mvis` (`None` = the module-private default)?
     /// `None` = visible; `Some` spells the crossing fix — the
-    /// free-fn wording family, the owner prefixed. Struct decls are
-    /// exempt by law (their fields are always public): the helper is
-    /// simply not called for them.
+    /// free-fn wording family, the owner prefixed. Struct FIELDS are
+    /// exempt by law (always public); struct body METHODS take the
+    /// dial, so the helper is called for method nodes.
     pub(crate) fn member_vis_err(
         &self,
         owner: IdentId,

@@ -191,8 +191,8 @@ form `Name(value)`:
 class JsonI64(i64) {
     pub fn encode(self, w: JsonWriter) -> nil { w.number(f"{self.inner}"); }
 }
-class JsonI32(i32);              // the wrapper family — one per wrapped
-class JsonF64(f64);              // type, each with its own body
+class JsonI32(i32);              // the bare wrappers keep the positional
+class JsonF64(f64);              // spelling — one per wrapped type
 
 dump(JsonI64(64));               // manufacture at the boundary
 ```

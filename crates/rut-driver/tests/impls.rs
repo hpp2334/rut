@@ -425,8 +425,8 @@ fn wrapper_slots_survive_calls_and_vtable_dispatch() {
     assert_eq!(run_main(src), 5);
 }
 
-// ---- impl-method visibility (the pub law) ---------------------------
-// `pub fn` on a struct's inherent impl exports cross-module; plain
+// ---- body-method visibility (the pub law) ---------------------------
+// `pub fn` in a struct's body exports cross-module; plain
 // `fn` is module-private (the class rule). Struct FIELDS keep the
 // all-pub law — this is about methods only.
 

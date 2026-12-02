@@ -295,7 +295,7 @@ fn the_return_must_be_self_shaped() {
 // ---- the target gates ---------------------------------------------------
 
 #[test]
-fn a_struct_impl_marker_is_refused() {
+fn a_struct_marker_is_refused() {
     // structs construct by literal
     let ds = diags_of(
         "struct P { x: i32; \n             [constructor] pub fn new(x: i32) -> Self { return Self { x: x }; }         }                  entry fn main() { }\n",

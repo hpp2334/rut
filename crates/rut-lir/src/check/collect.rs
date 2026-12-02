@@ -172,8 +172,11 @@ impl<'a> Ctx<'a> {
                 self.resolve_iface_sigs(*it, name, &methods)
             }
         }
-        // pass 2: data-body members, fns, consts
+        // pass 2: data-body members, fns, consts — each decl's
+        // member signatures resolve in ITS module (same as the
+        // pre-member-home per-item impl walk)
         for (name, d) in self.datas.clone() {
+            self.cur_mod = self.mod_of(d.node.span(self.ast)).to_string();
             self.validate_data_members(name, &d);
         }
         for it in &items {
