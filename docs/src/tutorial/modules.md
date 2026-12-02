@@ -10,7 +10,7 @@ and [dependency kinds](../reference/dependency-kinds.md).
 ## What lives at module scope
 
 Module scope contains **declarations only**: `use`, `const`, `fn`,
-`struct`, `class`, `enum`, `interface`, `impl`. Every statement lives
+`struct`, `class`, `enum`, `interface`. Every statement lives
 inside a function — and **loading a module executes nothing**. There is
 no load-time side-effect ordering to reason about; the host loads your
 module and calls one of its `entry fn`s (`entry fn main` for a plain
@@ -57,9 +57,9 @@ Every declaration has a visibility, and unannotated means
 | `fn ..` | module-private — the default |
 
 The same forms apply to types, module `const`s, and class members.
-Structs are the exception: a struct is an open record — all members
-public, always, and its impl methods take no visibility annotation
-(they are as public as the type).
+Struct fields are the exception: a struct is an open record, so its
+fields are public always. Its body methods take the ordinary `pub`
+dial — `pub fn` exports, plain `fn` stays module-private.
 
 ## `use` — naming other modules
 

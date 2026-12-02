@@ -312,7 +312,7 @@ contain those names.
 
 | API | Meaning |
 |---|---|
-| `Disk` (`impl rut_driver::Fs`) | the real filesystem — the walk's read/list/write half over std, STRING keys (`/`-joined), the UNFOLLOWED entry type on `list` (a symlink to a dir is not a dir — the walk never descends links) |
+| `Disk` (implements `rut_driver::Fs`) | the real filesystem — the walk's read/list/write half over std, STRING keys (`/`-joined), the UNFOLLOWED entry type on `list` (a symlink to a dir is not a dir — the walk never descends links) |
 | `MemDepot` | the closed-world depot — a primed `BTreeMap` keyed `(name, sha, url)`; data only, no law inside (the closed-world flavor of install's validate-before-publish and the embedder tests) |
 | `HttpRemote` | the wire: `get_bytes` (install's fetcher — a miss GETs under hard timeouts and caches nothing; the store's publish is install's verify-then-rename) and `online()`. The conventional embedder depot is `FileDepot::at(&mut fs, &rut_home())` — the home explicit, the wire invisible to the driver |
 | `dir_pkgs(dir)` | one package directory — and, recursively, its `[deps]` — as the program value (`rut_driver::Bundle`): the Source-mode pack stages the closure without compiling, `Bundle::parse_srczip` answers it. Url rows resolve through the handed-in depot — a miss is the loud install-first refusal |

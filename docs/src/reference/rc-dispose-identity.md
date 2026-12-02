@@ -31,8 +31,8 @@ walk sees every handle field via the compile-time field table (see
 ## Disposal — the cell-death contract (the `[disposal]` marker)
 
 Destructors are implemented, not attached. A type opts in with one
-`[disposal]`-marked member on its inherent impl (the name is free —
-the bracket designates):
+`[disposal]`-marked member in its body (the name is free — the bracket
+designates):
 
 ```rut
 use core::{ DisposalContext };
@@ -84,7 +84,7 @@ closed tcp://edge
 
 Because every shared value now has a single knowable death — its
 refcount reaching zero — a struct can carry its own destructor: no
-wrapper class and no mint-site bookkeeping, just the impl.
+wrapper class and no mint-site bookkeeping, just the body member.
 
 ## Weak references
 

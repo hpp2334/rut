@@ -65,7 +65,7 @@ The rules:
 - **Every producer has one type.** An async fn call, an async block,
   `sleep`, the race/completer mints — all `Future<..>`, so `await`
   never asks "which kind". The walls hold by nominal closure: no
-  constructor, no impl lane — a user type cannot BE a future (which is
+  constructor, no user-writable members — a user type cannot BE a future (which is
   how the standard `sleep` itself is minted: engine-side, sealed under
   the class spelling).
 

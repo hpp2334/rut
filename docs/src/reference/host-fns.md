@@ -105,7 +105,7 @@ Rules:
 - **`builtin` is the engine's reservation** — spelled only in the
   toolchain's own decl files (`core`, `calc_host`). A `builtin` in an embedder
   decl is a compile error. The engine's contracts are spellings on
-  types: the bracket markers on inherent impl members and the
+  types: the bracket markers on body methods and the
   closed `builtin class` pair; library polymorphism stays plain
   `interface` ([interfaces](interfaces.md)).
 - **`builtin` is a contextual keyword**: `.d.rut`-only; elsewhere it is a
@@ -215,7 +215,7 @@ hosts.register::<_, (&str,), OpaqueRef, _>(
 ```
 
 - The signature is a fixed array of type ids derived from the closure's
-  parameter and return types; a param type with no crossing impl is a
+  parameter and return types; a param type with no crossing implementation is a
   **compile error at the register site**.
 - Both body shapes fit: `-> R` (infallible) and `-> Result<R, Trap>`
   (fallible). Errors travel an explicit trap channel — a trapped body
@@ -358,7 +358,7 @@ A published package ships:
 | `mod.d.rut` | the surface text — hand-written, editable, publishable (humans, LSP); documentation only, never the loader's source of truth |
 
 - The surface rides the binary: a consumer binds `p`'s exports from
-  `mod.rutc` alone. Nothing is rebuilt from `.d.rut` text — impl-to-fn
+  `mod.rutc` alone. Nothing is rebuilt from `.d.rut` text — member-to-fn
   ids, interface-table indices, and host rows are not derivable
   from text without guesswork.
 - Link compares the consumer's bound surface against the binary's

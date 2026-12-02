@@ -13,8 +13,7 @@ Allowed at module scope:
 | import | `use pkg::{ A, B };` / `use pkg::A;` / `use pkg::a::b::{ C };` — `pub`-prefixed to re-export (see below) |
 | child module | `mod name;` / `pub mod name;` — declares a **file module** |
 | binding | `const name: T = expr;` (also under `pub`) |
-| enum / struct / class / interface | `enum E { .. }`, `struct S { .. }`, `class C { .. }`, `interface I { .. }` |
-| impl block | `impl T { .. }` — inherent, the type's module only |
+| enum / struct / class / interface | `enum E { .. }`, `struct S { .. }`, `class C { .. }`, `interface I { .. }` — a struct/class body declares its own fields and methods |
 | function | `fn f(..) { .. }`, `async fn f(..) { .. }` |
 | entry point | `entry fn f(..) { .. }` |
 | alias | `type X = A;` (see [Type aliases and union bounds](type-aliases.md)) |
@@ -215,8 +214,8 @@ file. The miss hints point at the `use` fix:
 ```
 
 **Not in the law.** Everything with its own narrower scope keeps its
-own checks, unchanged: enum members, fields, methods, impl-block
-methods (type-scoped), and params/locals (fn-scoped).
+own checks, unchanged: enum variants, fields, body methods
+(type-scoped), and params/locals (fn-scoped).
 
 **Two same-kind refusals across modules.** A package's fn table and
 its type table are each keyed by name, so two sibling modules cannot
@@ -449,7 +448,7 @@ and every class member — carries a visibility:
 - The paren forms `pub(mod)` / `pub(self)` are gone — a paren scope
   other than `super`/`pkg` is the ordinary `pub(..)` error.
 - Applies uniformly: `const`, `enum`, `struct`, `class`, `interface`,
-  `impl` (an impl exports with its target type), `fn`, `type` aliases,
+  `fn`, `type` aliases,
   the `mod` edge itself (`pub mod` opens the child's `pub` members
   to other packages; a plain `mod` keeps the child package-internal),
   and the `use` edge (`pub use` re-exports its imported names — see
@@ -459,10 +458,12 @@ and every class member — carries a visibility:
   is module-private; `pub` (optionally scoped) exposes it. See
   [Classes and constructors](classes.md).
 - **Struct fields are always public** — the field law has no dial
-  (see [Structs](structs.md)). **Impl-block methods take the `pub`
-  dial** — `pub fn` exports cross-module, plain `fn` is
-  module-private — the same law a class's methods follow, enums
-  included (see [Structs](structs.md) and [Enums](enums.md)).
+  (see [Structs](structs.md)). **Body methods take the `pub` dial** —
+  `pub fn` exports cross-module, plain `fn` is module-private — the
+  same law in a struct's or class's body. A newtype body's methods
+  follow it too; an enum has no methods at all (see
+  [Structs](structs.md), [Classes and constructors](classes.md), and
+  [Enums](enums.md)).
   Interface members take no `pub` at all — they are as visible as
   their interface; satisfaction reads a type's **public** inherent
   members (see [Interfaces and dispatch](interfaces.md)).

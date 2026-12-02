@@ -55,7 +55,7 @@ header + (vtable, when the type has impls) + the payload.
   declaration order**. Primitive fields are widened into their slot
   (sign/zero-extended; a float is stored at the canonical 64-bit
   width); composite fields are cell-handle slots.
-- Visibility, generic parameters, and impl blocks add **nothing** — the
+- Visibility, generic parameters, and body methods add **nothing** — the
   payload depends only on the field list. Field access is by index;
   heap accounting charges `fields × 8` bytes.
 - Buffers of primitive elements (`Vec<f32>`, `[i32]`) stay **flat**,

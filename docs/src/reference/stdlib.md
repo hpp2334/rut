@@ -99,10 +99,10 @@ interface machinery behind them:
 
 | contract | spelling | notes |
 |---|---|---|
-| `[iterable]` | `fn <free>(self, emit: fn(E) -> bool)` on an inherent impl | `for (x of it)` calls that ONE designated member; `emit` returning `false` stops; the element type falls out of the marked member's signature. No import — the marker IS the designation; the builtin sequences' fused loops never mark one |
-| `[disposal]` | `fn <free>(self, cx: DisposalContext)` on an inherent impl | the cell-death contract: the engine calls it at refcount zero ([the Rc heap](rc-heap.md)); `DisposalContext` is **import-gated** — `use core::{ DisposalContext }` |
-| `[constructor]` | `fn <free>(..) -> Self` (or `?Self`) on a class's inherent impl | the construction surface: the call form `Type(..)` binds to the ONE designated member — user-invoked, the lowering byte-identical to `Type.<name>(..)`; one per class, no receiver; newtypes are refused — their positional mint already IS `Name(v)` ([classes](classes.md)) |
-| `Future<T>` | `pub builtin class` — closed | every async producer's answer ([async and await](async.md)); **import-gated** — `use core::{ Future }` (a launcher's `f: Future<T>`, `downcast<Future<..>>`). No constructor, no impl lane — engine-minted only |
+| `[iterable]` | `fn <free>(self, emit: fn(E) -> bool)` in the type's body | `for (x of it)` calls that ONE designated member; `emit` returning `false` stops; the element type falls out of the marked member's signature. No import — the marker IS the designation; the builtin sequences' fused loops never mark one |
+| `[disposal]` | `fn <free>(self, cx: DisposalContext)` in the type's body | the cell-death contract: the engine calls it at refcount zero ([the Rc heap](rc-heap.md)); `DisposalContext` is **import-gated** — `use core::{ DisposalContext }` |
+| `[constructor]` | `fn <free>(..) -> Self` (or `?Self`) in a class's body | the construction surface: the call form `Type(..)` binds to the ONE designated member — user-invoked, the lowering byte-identical to `Type.<name>(..)`; one per class, no receiver; newtypes are refused — their positional mint already IS `Name(v)` ([classes](classes.md)) |
+| `Future<T>` | `pub builtin class` — closed | every async producer's answer ([async and await](async.md)); **import-gated** — `use core::{ Future }` (a launcher's `f: Future<T>`, `downcast<Future<..>>`). No constructor, no user-writable members — engine-minted only |
 | `RunContext` | `pub builtin class` — closed; `checkpoint() -> u32`, `cancelled() -> bool` | the cx the weave INJECTS into every async body; **import-gated** — `use core::{ RunContext }` (a `cx` probe's type). No constructor — engine-minted per async call |
 
 The ENGINE weaves without any of them — async frames, the minted cx,
@@ -252,8 +252,8 @@ Flow, IntoFlow, FromFlow }` — the use-both law names each one.
 
 **Deferred, documented**: `IntoFlow` for the mapset — nmapset HAS the
 walk (its `[iterable] iterate` on both classes), but no `into_flow`
-member; the wrapper law puts that member on the type's own inherent
-impl, and growing it nmapset-side would point nmapset back at flow
+member; the wrapper law puts that member in the type's own body, and
+growing it nmapset-side would point nmapset back at flow
 (inverting the flow → nmapset dependency direction). Until that call is
 made, a set is materialized from a pipeline only through the sink
 (`SetFlow<T>::from_flow`). A map sink is also absent (nmapset's
@@ -351,16 +351,15 @@ member/element after the first requires one.
 
 - **The pair law**: `(?T, ?E)` with exactly one nil — success = `(value,
   nil)`, failure = `(nil, err)`. Encode reports through the sink:
-  `fn encode(self, w: JsonWriter) -> nil`, and an impl that must fail
+  `fn encode(self, w: JsonWriter) -> nil`, and a member that must fail
   calls `w.fail(kind)`; the entry's `finish()` owns the terminal pair.
 - **Direct decode**: no intermediate document; a type's `decode` reads its
   expectations straight off the cursor. A `Vec<Row>` decode mints exactly
   the program's values, once.
 - **Satisfaction is structural**: your type satisfies
-  `JsonSerialize`/`JsonDeserialize` by spelling the members on its own
-  inherent impl — `impl Row { pub fn encode(self, w: JsonWriter)
-  -> nil { .. } }`. json owns the interfaces; user types satisfy them
-  without asking.
+  `JsonSerialize`/`JsonDeserialize` by spelling the members in its own
+  body — `pub fn encode(self, w: JsonWriter) -> nil { .. }` on `Row`.
+  json owns the interfaces; user types satisfy them without asking.
 - **The wrapper law**: primitives and bare containers never satisfy —
   no inherent members to have. The wrapper families are the spelled,
   per-call manufacture: `encode_json(JsonI64(64))`, never

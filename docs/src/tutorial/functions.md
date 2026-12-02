@@ -211,9 +211,9 @@ This is exactly how typed JSON entry points are spelled —
 
 ## Free functions are the default idiom
 
-rut's records carry no methods (bodies are fields only; methods live in
-`impl` blocks — see [structs, enums, and classes](types.md)), so the
-everyday shape is small data plus free functions over it:
+rut's records can carry methods in their own bodies (see
+[structs, enums, and classes](types.md)), but the everyday shape is
+still small data plus free functions over it:
 
 ```rut
 use ink::{ Logger };

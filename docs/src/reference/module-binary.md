@@ -122,7 +122,7 @@ offset  field
   it declares; a consumer links them into one merged table), the
   inherent method surfaces (the linkable-classes phase's one row per
   class with methods), and the native rows with their ambient bits.
-  There are no impl-registration rows on the wire — satisfaction is
+  There are no interface-registration rows on the wire — satisfaction is
   structural, so nothing registers. Names are ids into the name table
   above; decode rejects any id its tables cannot resolve.
 - **Versioning policy**: the version `u32` must equal the toolchain's

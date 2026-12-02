@@ -4,15 +4,15 @@ An interface in rut is an **observed capability**: a list of method
 signatures that a type satisfies by *having the members*. Satisfaction
 is structural — checked once, at the boundary where a concrete value
 is used as the interface. There is no admission step: no registration,
-no impl block for an interface, nothing a type can join by saying so.
+no interface body, nothing a type can join by saying so.
 
 ## The philosophy
 
 Every polymorphism mechanism in rut answers to one table of equations;
 they are worth internalizing before any syntax:
 
-- **inherent = contract** — a type's inherent impl is its contract:
-  the members it actually has, visible to whoever can name the type.
+- **inherent = contract** — a type's own body is its contract: the
+  members it actually declares, visible to whoever can name the type.
 - **interface = observed capability** — an interface never changes a
   type; it is a member set some code observes the type through.
 - **newtype = manufacture** — a wrapper class manufactures a member
@@ -78,12 +78,13 @@ area = 3
   interface its own member set.
 - **No `pub` on members, no `requires` on the interface, no
   embedding.** A flat member set; compose by declaring the members.
-- **One impl form.** `impl T { .. }` defines the type's inherent
-  members and may live only in the module that declares `T`.
-  `impl I for T` does not parse — there is no second form.
+- **One member home.** A `struct` or `class` declares its members in
+  its own body — fields first, then methods. There is no `impl` form;
+  `impl` is an ordinary identifier, not a grammar word.
 
-Type bodies are **fields only** — a `fn` inside a `struct` or `class`
-body is a parse error. Every method a type has lives in an impl block.
+An enum is variants only; its helpers are free functions. A newtype
+class's optional body declares methods only (the wrapped position is
+its sole field).
 
 ## Interface-typed values
 
@@ -206,7 +207,7 @@ meaning).
 
 ## The iteration protocol
 
-A type is iterable when an inherent impl marks a member `[iterable]`
+A type is iterable when its body marks a member `[iterable]`
 (the bracket marker — the contract's shape is `fn <free>(self,
 emit: fn(E) -> bool)`, the element falling out of the marked member's
 own signature):
@@ -254,7 +255,7 @@ per-element call.
 
 The engine's own contracts stand alone — no polymorphism machinery,
 no member-set checks: the bracket markers `[disposal]`, `[iterable]`,
-and `[constructor]` designate inherent impl members (one per contract
+and `[constructor]` designate body methods (one per contract
 per class, the signature checked against the contract — `[disposal]`
 and `[iterable]` dispatched through a designated slot, never an
 itable lookup; `[constructor]` bound at the call form `Type(..)`,
@@ -279,7 +280,7 @@ rules. See [everything is a value](everything-is-a-value.md).
 
 - **Structural satisfaction keeps the surface small**: one mechanism
   (the member set), one checking moment (the boundary), no registry to
-  reason about — a type's capability is readable off its own impl.
+  reason about — a type's capability is readable off its own body.
 - **The two-rule law** makes dispatch predictable: you can tell, per
   call site, whether you are paying a hop.
 - **The boundary check** keeps costs local: satisfaction is proved

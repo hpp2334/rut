@@ -136,8 +136,9 @@ p=(1, 2)
   `Point` as a bare (non-call) expression stays an error: the
   construction surface is the call form `Type(..)`, never the bare
   name.
-- **One designated constructor per class, on the inherent impl only.**
-  Class bodies stay fields-only; a second `[constructor]` member is
+- **One designated constructor per class, in the class body.**
+  A class body declares fields first, then methods; a second
+  `[constructor]` member is
   refused — "`Point` already carries a `[constructor]` member —
   `origin` and `from_xy` both designate the construction surface; at
   most one per class (`Point(..)` must lower to one member)". The
@@ -185,7 +186,9 @@ p=(1, 2)
 `class Name(Wrapped);` — the positional one-field decl. It IS an
 ordinary class: exactly one field, `inner`, of the wrapped type. The
 positional spelling additionally provides the constructor — the call
-form `Name(value)`:
+form `Name(value)`. An optional body follows the head and declares
+**methods only** — the wrapped position is the sole field, so a field
+in that body is a compile error:
 
 ```rut
 class JsonI64(i64) {
@@ -200,15 +203,16 @@ dump(JsonI64(64));               // manufacture at the boundary
 - **The wrapped type is unrestricted** — primitives, composites,
   tuples, fn types, another module's class: `class Opt(?i64);`,
   `class Pair((i32, str));`, `class Cb(fn(i32) -> str);` are all legal.
-  The wrapped position is a FIELD type, never an impl target — that is
-  the point. A wrapper is how a primitive or a third-party type gains a
-  capability satisfaction can't reach: declare the wrapper, implement
-  on it, hand the wrapper across the boundary.
+  The wrapped position is the **sole field**, never a second member
+  home — that is the point. A wrapper is how a primitive or a
+  third-party type gains a capability satisfaction can't reach: declare
+  the wrapper, spell the methods in its optional body, hand the wrapper
+  across the boundary.
 - **No auto-insertion, ever.** `dump(64)` is an error forever; the
   capability exists exactly where the constructor is spelled. And no
   implicit forwarding: the wrapper exposes exactly its own members —
-  `inner` (the ordinary field, ordinary visibility) and its `impl`
-  methods.
+  `inner` (the ordinary field, ordinary visibility) and the methods its
+  body declares.
 - **The naming law**: wrappers are named for what they wrap (`JsonI64`,
   never `JsonExt`). Per-type wrappers with type-specific bodies when
   the bodies differ; a generic wrapper covers the uniform cases:

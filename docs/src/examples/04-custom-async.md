@@ -116,7 +116,8 @@ launched frame from there.
 Two boundaries to keep straight when you read this file:
 
 - **Futures are engine-minted only.** `Future<T>` is a CLOSED builtin
-  class: no constructor, no impl lane. The walls are the point —
+  class: no constructor, no user-writable members. The walls are the
+  point —
   structural satisfaction cannot see engine identity, so nominal
   closure is the only spelling of "engine-minted only".
 - **The file is parse-only** — nothing launches or drives it here.

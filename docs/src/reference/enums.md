@@ -31,8 +31,8 @@ Blue Right
 - An enum is a distinct named type; its members are its values —
   plain symbols, nothing more. There is no integer under a member to
   read, set, or spell.
-- No data payloads and no computed members — ever. Methods are an
-  `impl` block away (see [Impl blocks](#impl-blocks)).
+- No data payloads and no computed members — ever. An enum declares
+  **variants only**; a helper is a free function.
 
 ## Using members
 
@@ -87,12 +87,11 @@ entry fn main() {
 brake
 ```
 
-## Impl blocks
+## Helpers are free functions
 
-Enums take `impl` blocks — the same two forms a struct or class
-takes: non-self methods (called on the enum's name) and `self` methods
-(called on a value). A marked `[iterable]` member makes the enum a
-`for..of` target.
+An enum has no method home: its body is its variant list, full stop. A
+helper that would be a method elsewhere is an ordinary free function
+over the enum — `dial_default()` here, `dial_flipped(d)` there.
 
 ```rut
 use ink::{ Logger };
@@ -122,19 +121,19 @@ entry fn main() {
 high
 ```
 
-- A non-self method is a namespaced function: `Dial::default()`.
-  `Self` spells the enum, so `-> Self` is the return type and
-  `Dial::Low` mints the member.
-- A `self` method dispatches on the value: `d.flipped()` — the
-  receiver crosses as the singleton cell it already is.
-- Method visibility is real: `pub fn` exports cross-module, plain
-  `fn` is module-private (see
+- A helper is a plain function: `dial_default()`, `dial_flipped(d)`.
+  `Self` names the enum only where an enum declares a member — which
+  it never does — so the type is spelled `Dial` in helper signatures.
+- Visibility is the function's own: `pub fn` exports cross-module,
+  plain `fn` is module-private (see
   [Modules and visibility](modules-and-visibility.md)).
-- A member is also a value at `Type::member`; see
+- A variant is also a value at `Type::member`; see
   [Functions, closures, and generics](functions-closures-generics.md#member-values).
 
-A marked member makes enum values iterable — `for (let v of c)` rides
-the same desugar as a class's (see
+A `for..of` target is a class or struct whose body marks an `[iterable]`
+member; the enum itself never carries one. The marker lives on the
+wrapper and emits enum values — `for (let v of c)` rides the same
+desugar as any class's (see
 [The iteration protocol](interfaces.md)):
 
 ```rut

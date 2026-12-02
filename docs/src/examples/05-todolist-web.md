@@ -124,7 +124,7 @@ rows, unchanged.
 logic of their own beyond routing through their store. The machinery
 interfaces are **module-private** — the domain package cannot name
 them even to import them — and satisfaction is structural: each
-handle carries the members on its own inherent impl, and the
+handle carries the members in its own body, and the
 member-set match at the store's boundary is the whole admission
 ([Interfaces and dispatch](../core-concepts/interfaces-and-dispatch.md)):
 

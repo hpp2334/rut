@@ -20,8 +20,8 @@ exactly one), one pender (`sleep`; an embedder may mount its own).
 Every async producer answers the **same** type: an `async fn` call, an
 `async { }` block, `sleep`, `select2`, `completer` — all `Future<..>`,
 so `await`/`select2`/`launch_future` never ask "which kind".
-`Future<T>` is a **closed** `builtin class`: no constructor, no impl
-lane, no user-callable members — a user type cannot BE a future
+`Future<T>` is a **closed** `builtin class`: no constructor, no
+user-writable members, nothing callable — a user type cannot BE a future
 (structural satisfaction cannot see engine identity, so nominal
 closure is the only spelling of "engine-minted only"). The hidden
 frame is representation; the handle is the surface.

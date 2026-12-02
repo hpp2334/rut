@@ -385,14 +385,13 @@ A bare `[i64]` never satisfies anything — the wrapper is the
 manufacture, spelled at the call (`JsonArr([JsonI64(1), ..])`), and
 the decode direction names the wrapper as the type argument
 (`decode_json<JsonArr<JsonI64>>(doc)` then `.to_arr()`); a user type
-skips all of it by spelling `encode`/`decode` on its own inherent
-impl.
+skips all of it by spelling `encode`/`decode` in its own body.
 
 Decode is direct and schema-driven: your type's `decode` member reads
 exactly the fields it expects, no intermediate tree. Your types opt in
 with two small members (satisfaction is structural — nothing to
-declare): `pub fn encode(self, w: JsonWriter) -> nil` (an impl that must
-fail calls `w.fail(kind)`) and `pub fn decode(r: JsonReader) ->
+declare): `pub fn encode(self, w: JsonWriter) -> nil` (a member that
+must fail calls `w.fail(kind)`) and `pub fn decode(r: JsonReader) ->
 (?Self, ?DecodeJsonError)`. The cursor speaks JSON grammar — `key`,
 `string`, `int`/`float`, `boolean`, `null`, `begin_*`/`end_*`, `skip`,
 and the terminal `finish()` — while width lives in the wrapper schema

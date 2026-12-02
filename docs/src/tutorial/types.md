@@ -8,9 +8,9 @@ rut has three user-defined type forms, each with one job:
 - **`class`** — a sealed record: private fields, construction through
   class methods only.
 
-In all three, **the type body is fields only** — every method lives in
-an `impl` block. A `fn` written inside a type body is a parse error.
-The reference pages are
+A `struct` or `class` declares its fields **and** its methods in one
+body — fields first, then methods. An enum declares variants only;
+its helpers are free functions. The reference pages are
 [structs](../reference/structs.md),
 [enums](../reference/enums.md), and
 [classes and constructors](../reference/classes.md).
@@ -44,10 +44,9 @@ under it to read or spell.
 
 `when` over an enum must be exhaustive — every member, or an `else`
 arm (see [control flow and when](control-flow.md)). Enums render as
-their member name in format strings. Enums take `impl` blocks —
-non-self methods on the name, `self` methods on a value (a marked
-`[iterable] fn` makes `for (let v of l)` walk) —
-see [enums](../reference/enums.md).
+their member name in format strings. An enum is variants only — a
+helper such as `default_color()` is an ordinary free function, not a
+member (see [enums](../reference/enums.md)).
 
 ## Structs — open records
 
@@ -91,11 +90,10 @@ covered by the field's declared initializer. Omitting a field with no
 initializer is a compile error, and so is spelling a field twice (see
 [structs](../reference/structs.md) for the exact diagnostics).
 
-All fields are public, always — member visibility in a struct is a
-compile error. Privacy is what classes are for. Methods live in
-`impl` blocks with real visibility — `pub fn` exports cross-module,
-plain `fn` stays module-private (see
-[structs](../reference/structs.md)).
+All fields are public, always — field visibility in a struct is a
+compile error. Privacy is what classes are for. Body methods take real
+visibility — `pub fn` exports cross-module, plain `fn` stays
+module-private (see [structs](../reference/structs.md)).
 
 **Structs share.** A struct value is a handle to a heap cell:
 assignment, arguments, and returns all pass the handle, and a write
@@ -210,7 +208,7 @@ The pieces:
   `Version::parse(s)`, `Rect::from_square(s)` — any no-`self` method
   returning `Self` is a constructor. `new` is a convention, not syntax.
 - **The `Self { .. }` literal is class-private** — legal anywhere in
-  the class's own impl block, never outside. This is the seal.
+  the class's own body, never outside. This is the seal.
 - **Instance methods spell `self` explicitly** as the first parameter;
   every method may write (mutability is the default). A computed
   property is a method (`c.count()`).
@@ -342,4 +340,4 @@ entry fn main() {
 count=2 area=12 square=4
 ```
 
-Next: [interfaces and impl blocks](interfaces.md).
+Next: [interfaces and dispatch](interfaces.md).

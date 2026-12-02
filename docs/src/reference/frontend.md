@@ -133,7 +133,7 @@ stage — no lookahead).
 
 | decision | mechanism |
 |---|---|
-| item dispatch | peek 1 (`use` `const` `enum` `struct` `class` `interface` `impl` `fn`) |
+| item dispatch | peek 1 (`use` `const` `enum` `struct` `class` `interface` `fn`) |
 | statement vs expression-statement | peek 1 (leading keyword) |
 | `for`-of vs C-style `for` | peek 4: `for ( let Ident <of or =>` |
 | instance vs class method | peek 4: `fn Ident ( <self? …>` |
@@ -174,9 +174,9 @@ The mode is chosen by file extension: `Mode::Impl` for `.rut`,
 the surface declarations — `host fn`, `host struct`, and the builtin
 rows (`prelude builtin` / `pub builtin`, see
 [Host fns and declaration files](host-fns.md)) — and **forbids
-bodies**: any block,
-impl blocks included, is rejected with *implementation in a declaration
-file*. Implementation mode rejects `host`/`builtin` with the mirror
+bodies**: any method body, block included, is rejected with
+*implementation in a declaration file*. Implementation mode rejects
+`host`/`builtin` with the mirror
 message. The full surface and how bodies bind at load time live in
 [Host fns and declaration files](host-fns.md).
 
@@ -205,12 +205,11 @@ enum NodeKind {
     Use { pkg: IdentId, names: Vec<IdentId> },
     Let { vis, name: IdentId, ty: Option<NodeId>, init: NodeId },
     Enum { vis, name, members: Vec<IdentId> },
-    Struct { vis, name, generics, fields: Vec<NodeId> },  // fields only
-    Class  { vis, name, generics, fields: Vec<NodeId> },  // fields only —
-                                                           // methods live in impls
+    Struct { vis, name, generics, requires, fields, methods },
+    Class  { vis, name, generics, requires, fields, methods },
+              // fields first, then methods — a newtype keeps one
+              // synthesized `inner` field plus its body methods
     Interface { vis, name, generics, methods },           // signatures only
-    Impl      { generics, bounds, target: NodeId },       // inherent only —
-              // no trait_ref: `impl I for T` does not parse
     Fn     { vis, name, generics, params, ret, body },
     SurfaceFn / SurfaceStruct,                            // .d.rut only
     // statements

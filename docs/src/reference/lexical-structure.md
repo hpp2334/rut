@@ -42,10 +42,9 @@ The keyword set is exactly:
 |---|---|---|---|---|
 | `fn` | `let` | `const` | `if` | `else` |
 | `while` | `for` | `of` | `return` | `when` |
-| `enum` | `struct` | `class` | `interface` | `impl` |
-| `requires` | `use` | `pub` | `static` | `async` |
-| `await` | `is` | `host` | | |
-| `true` | `false` | `nil` | | |
+| `enum` | `struct` | `class` | `interface` | `requires` |
+| `use` | `pub` | `static` | `async` | `await` |
+| `is` | `host` | `true` | `false` | `nil` |
 
 `const` is the binding head in both scopes: inside a body it is the
 shallow reassignment opt-out, and at module scope it declares the
@@ -72,7 +71,7 @@ Contextual words — ordinary identifiers elsewhere:
 | `builtin` | declaration modes of the engine's own surface — spelled `prelude builtin` (ambient) or `pub builtin` (import-gated); see [Host fns and declaration files](host-fns.md) |
 | `prelude` | only directly before `builtin` — the AMBIENT engine surface head (`prelude builtin`, [host fns](host-fns.md)) |
 | `primitive` | only directly after `builtin` — the engine's primitive decl (`builtin primitive <name> { .. }`) |
-| `disposal` / `iterable` / `constructor` | the bracket markers — `[disposal] fn` / `[iterable] fn` / `[constructor] fn` designate an inherent impl member as a designated surface (before visibility: `[disposal] pub fn ..`); the set is closed and engine-owned ([interfaces](interfaces.md)) |
+| `disposal` / `iterable` / `constructor` | the bracket markers — `[disposal] fn` / `[iterable] fn` / `[constructor] fn` designate a body method as a designated surface (before visibility: `[disposal] pub fn ..`); the set is closed and engine-owned ([interfaces](interfaces.md)) |
 
 `panic(msg)` is an import-gated core fn — `use core::{ panic };`
 resolves it — not a keyword.
@@ -81,10 +80,11 @@ There is NO reserved-word hard-ban left: every word the lexer scans is
 an identifier token, and the parser's own keyword table decides what a
 word means. Words that are keywords in JavaScript or Rust — `switch`,
 `match`, `null`, `var`, `delete`, `new`, `void`, `in`,
-`private`, `extern`, `where`, … — are ordinary identifiers here:
-`let null = 5;` and `fn match()` are legal rut — and so is `trait`:
-an ordinary identifier (name your pet snake `trait` if you like; it
-carries no meaning). The parser-table words above (`const` included —
+`private`, `extern`, `where`, `impl`, … — are ordinary identifiers
+here: `let null = 5;`, `fn match()`, and `fn impl()` are legal rut —
+methods live in their type's body, so `impl` carries no syntax. `trait`
+is an ordinary identifier too (name your pet snake `trait` if you
+like). The parser-table words above (`const` included —
 it heads a binding) keep their meaning only in the positions that
 expect one; `const` in expression position degrades to an
 unresolved-name error at resolution, not a parse diag.
@@ -101,7 +101,7 @@ Two separators, one law:
 A path never spells `.`; a value access never spells `::`. Qualified
 positions resolve names inside one package, `use` paths cross packages
 (see [Modules and visibility](modules-and-visibility.md)); `Self`
-spells the enclosing type inside an impl body (its class-private
+spells the enclosing type inside its own body (its class-private
 literal, its members through the ordinary value-access postfix).
 
 A member name rides its `.`'s own line: the name after a dot — a

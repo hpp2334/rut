@@ -34,10 +34,10 @@ fuel used: 978 of Some(1000000)
 
 ## Code tour
 
-### The data: a class with a fields-only body
+### The data: a class with fields and methods in one body
 
-`examples/00-todolist/src/mod.rut` — the type body is fields only;
-methods live in an inherent `impl` block
+`examples/00-todolist/src/mod.rut` — the type body declares fields
+first, then its methods
 ([Structs](../reference/structs.md),
 [Classes and constructors](../reference/classes.md)). Unannotated
 members are module-private. The block below is the class verbatim —

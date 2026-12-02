@@ -137,7 +137,7 @@ An op exists for exactly one of three reasons:
    and no `arrlen` op.
 2. **Nothing polymorphic, nothing named.** An interface-typed receiver gets
    exactly one op (`CallI`) through its itable. Slice-view indexing and
-   `len` are ordinary calls through the view's builtin impl. The
+   `len` are ordinary calls through the view's builtin implementation. The
    erasure primitive's names lower to primitives — the type-call
    `opaque(v)` to the
    `Box` op, `opaque::downcast<T>(o)` to prelude code (below) — and both
