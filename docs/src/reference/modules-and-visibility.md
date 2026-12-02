@@ -346,7 +346,7 @@ then the module's ancestors up to the package root; positions never
 take a *dep* package head — `use` statements are the only cross-package
 door. `use` is also the intra-package import — a use head may be this
 package's own name, or one of its `mod` edges (see
-[Uses](#uses)) — so a cross-file name binds bare once imported;
+[Uses](modules-and-visibility.md)) — so a cross-file name binds bare once imported;
 positions stay spelling-free: `imp::grid::Cell` never needed an
 import, and still spells. `::` is THE path separator — every
 name-resolution path (use paths, qualified positions, enum members,
@@ -452,7 +452,7 @@ and every class member — carries a visibility:
   the `mod` edge itself (`pub mod` opens the child's `pub` members
   to other packages; a plain `mod` keeps the child package-internal),
   and the `use` edge (`pub use` re-exports its imported names — see
-  [Uses](#uses)).
+  [Uses](modules-and-visibility.md)).
   On a `class` declaration it means the *type name* is visible.
 - **Class members take the same forms**: an unannotated field or method
   is module-private; `pub` (optionally scoped) exposes it. See

@@ -176,7 +176,6 @@ use ink::{ Logger };
 class Counter {
     n: i32 = 0;             // module-private — the class's business
 
-
     pub fn new() -> Self {                 // the construction surface
         return Self { };                   // the class-private literal
     }
@@ -187,7 +186,6 @@ class Counter {
 
     pub fn count(self) -> i32 { return self.n; }
 }
-
 
 entry fn main() {
     let log = Logger("counter");

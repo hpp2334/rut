@@ -138,8 +138,8 @@ p=(1, 2)
   name.
 - **One designated constructor per class, in the class body.**
   A class body declares fields first, then methods; a second
-  `[constructor]` member is
-  refused — "`Point` already carries a `[constructor]` member —
+  `[constructor]` member is refused — "`Point` already carries a
+  `[constructor]` member —
   `origin` and `from_xy` both designate the construction surface; at
   most one per class (`Point(..)` must lower to one member)". The
   member takes no receiver — "a `[constructor]` member takes no
@@ -260,7 +260,7 @@ like every class.
 - **Static fields** are declared `static name: T = init;` in the class
   body, with the same visibility forms as fields.
 - A member is also a value at `Type::member`; see
-  [Functions, closures, and generics](functions-closures-generics.md#member-values).
+  [Functions, closures, and generics](functions-closures-generics.md).
 
 ## Member visibility
 

@@ -119,7 +119,6 @@ class Point {
     x: i32;
     y: i32;
 
-
     pub fn encode(self, w: JsonWriter) -> nil {
         w.key("x"); w.number(f"{self.x}");
         w.key("y"); w.number(f"{self.y}");
@@ -154,11 +153,8 @@ pub interface Encodable {
 }
 
 class JsonI64(i64) {
-
     pub fn encode(self) -> str { return str(self.inner); }
-
 }
-
 
 fn dump(x: Encodable) -> str { return x.encode(); }
 

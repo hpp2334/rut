@@ -174,7 +174,7 @@ The mode is chosen by file extension: `Mode::Impl` for `.rut`,
 the surface declarations — `host fn`, `host struct`, and the builtin
 rows (`prelude builtin` / `pub builtin`, see
 [Host fns and declaration files](host-fns.md)) — and **forbids
-bodies**: any method body is rejected with
+bodies**: any braced fn body is rejected with
 *implementation in a declaration file*. Implementation mode rejects
 `host`/`builtin` with the mirror
 message. The full surface and how bodies bind at load time live in

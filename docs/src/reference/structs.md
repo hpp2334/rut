@@ -148,7 +148,7 @@ entry fn main() {
 
 ## All fields public, always
 
-A struct is an open data record: member visibility in a struct body is
+A struct is an open data record: field visibility in a struct body is
 a compile error (privacy needs construction control, which is the
 class's job — see [Classes and constructors](classes.md)). Structs
 also have no `static` members.
@@ -211,7 +211,7 @@ Limits, exhaustively:
   (open literal vs class-method-gated *is* the struct/class
   distinction).
 - A member is also a value at `Type::member`; see
-  [Functions, closures, and generics](functions-closures-generics.md#member-values).
+  [Functions, closures, and generics](functions-closures-generics.md).
 
 Everything else class-shaped is allowed — `Self`, body methods, and
 `[disposal]`. And the old "no destructor" limit is gone: a shared value

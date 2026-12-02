@@ -63,7 +63,7 @@ msgstr "结构体、枚举与类"
 #: src/tutorial/interfaces.md:1 src/core-concepts/interfaces-and-dispatch.md:1
 #: src/reference/interfaces.md:1
 msgid "Interfaces and dispatch"
-msgstr "接口与分派"
+msgstr "接口与派发"
 
 
 #: src/SUMMARY.md:20 src/tutorial/errors.md:1
@@ -1880,7 +1880,7 @@ msgstr "这个二元组也是 rut 标准的错误通道——接下来的章节�
 
 
 #: src/tutorial/values-and-variables.md:318 src/tutorial/control-flow.md:400
-#: src/tutorial/functions.md:242 src/tutorial/types.md:286
+#: src/tutorial/functions.md:242 src/tutorial/types.md:284
 #: src/tutorial/interfaces.md:402 src/tutorial/errors.md:243
 #: src/tutorial/modules.md:304 src/tutorial/async.md:206
 #: src/tutorial/stdlib.md:437
@@ -3062,7 +3062,6 @@ msgid ""
 "class Counter {\n"
 "    n: i32 = 0;             // module-private — the class's business\n"
 "\n"
-"\n"
 "    pub fn new() -> Self {                 // the construction surface\n"
 "        return Self { };                   // the class-private literal\n"
 "    }\n"
@@ -3073,7 +3072,6 @@ msgid ""
 "\n"
 "    pub fn count(self) -> i32 { return self.n; }\n"
 "}\n"
-"\n"
 "\n"
 "entry fn main() {\n"
 "    let log = Logger(\"counter\");\n"
@@ -3090,7 +3088,6 @@ msgstr ""
 "class Counter {\n"
 "    n: i32 = 0;             // module-private — the class's business\n"
 "\n"
-"\n"
 "    pub fn new() -> Self {                 // the construction surface\n"
 "        return Self { };                   // the class-private literal\n"
 "    }\n"
@@ -3102,7 +3099,6 @@ msgstr ""
 "    pub fn count(self) -> i32 { return self.n; }\n"
 "}\n"
 "\n"
-"\n"
 "entry fn main() {\n"
 "    let log = Logger(\"counter\");\n"
 "    let c = Counter::new();\n"
@@ -3113,38 +3109,38 @@ msgstr ""
 "```"
 
 
-#: src/tutorial/types.md:205
+#: src/tutorial/types.md:203
 msgid "The pieces:"
 msgstr "组成部分如下："
 
 
-#: src/tutorial/types.md:207
+#: src/tutorial/types.md:205
 msgid ""
 "**A class method is just a function without `self`.** `Rect::new(w, h)`, `Version::parse(s)`, `Rect::from_square(s)` — any no-`self` method returning `Self` is a constructor. `new` is a convention, not syntax."
 msgstr ""
 "**类方法就是不带 `self` 的函数。**`Rect::new(w, h)`、`Version::parse(s)`、`Rect::from_square(s)`——任何不带 `self` 且返回 `Self` 的方法都是构造器。`new` 是约定，不是语法。"
 
 
-#: src/tutorial/types.md:210
+#: src/tutorial/types.md:208
 msgid ""
 "**The `Self { .. }` literal is class-private** — legal anywhere in the "
 "class's own body, never outside. This is the seal."
 msgstr "**`Self { .. }` 字面量是类私有的**——在类自己的主体内任何位置都合法，外部绝不合法。这就是封印。"
 
 
-#: src/tutorial/types.md:212
+#: src/tutorial/types.md:210
 msgid ""
 "**Instance methods spell `self` explicitly** as the first parameter; every method may write (mutability is the default). A computed property is a method (`c.count()`)."
 msgstr "**实例方法把 `self` 显式写成第一个参数**；每个方法都可以写（可变是默认）。计算属性就是一个方法（`c.count()`）。"
 
 
-#: src/tutorial/types.md:215
+#: src/tutorial/types.md:213
 msgid ""
 "**Construction is validation.** A constructor is an ordinary function — it can check arguments and refuse:"
 msgstr "**构造即验证。**构造器是一个普通函数——它可以检查实参并拒绝："
 
 
-#: src/tutorial/types.md:218
+#: src/tutorial/types.md:216
 msgid ""
 "```rut\n"
 "use core::{ panic };\n"
@@ -3211,13 +3207,13 @@ msgstr ""
 "```"
 
 
-#: src/tutorial/types.md:254
+#: src/tutorial/types.md:252
 msgid ""
 "A _try_\\-constructor answers the nullable — `nil` is a failed validation, not a crash:"
 msgstr "_try_ 构造器以可空作答——`nil` 是一次验证失败，不是崩溃："
 
 
-#: src/tutorial/types.md:257
+#: src/tutorial/types.md:255
 msgid ""
 "```rut\n"
 "class Version {\n"
@@ -3238,48 +3234,48 @@ msgstr ""
 "```"
 
 
-#: src/tutorial/types.md:266
+#: src/tutorial/types.md:264
 msgid ""
 "**No inheritance.** There is no `extends`, no `super`, no overriding. Code sharing is composition (hold a helper in a field) or free functions; polymorphism is structural interfaces — the next chapter."
 msgstr ""
 
 
-#: src/tutorial/types.md:270
+#: src/tutorial/types.md:268
 msgid "Visibility recap"
 msgstr "可见性小结"
 
 
-#: src/tutorial/types.md:272
+#: src/tutorial/types.md:270
 msgid "Struct members: public, always."
 msgstr "结构体成员：永远公开。"
 
 
-#: src/tutorial/types.md:273
+#: src/tutorial/types.md:271
 msgid ""
 "Class members: unannotated is module-private; `pub` exposes to importers (also `pub(super)`, `pub(pkg)`)."
 msgstr "类成员：不标注即模块私有；`pub` 对导入方可见（另有 `pub(super)`、`pub(pkg)`）。"
 
 
-#: src/tutorial/types.md:275
+#: src/tutorial/types.md:273
 msgid ""
 "The types themselves follow the same rule: `pub class Vec<T>` is importable, a bare `class Helper` stays in its module. See [modules and packages](modules.md)."
 msgstr ""
 "类型本身遵循同一条规则：`pub class Vec<T>` 可被导入，裸的 `class Helper` 则留在其模块内。参见[模块与包](modules.md)。"
 
 
-#: src/tutorial/types.md:279
+#: src/tutorial/types.md:277
 msgid "Struct or class?"
 msgstr "结构体还是类？"
 
 
-#: src/tutorial/types.md:281
+#: src/tutorial/types.md:279
 msgid ""
 "Default to a struct: data in, data out, shared like every other value. Reach for a class when the type has rules that construction must enforce, holds private state that outsiders must not read, or owns a resource that needs explicit cleanup."
 msgstr ""
 "默认选结构体：数据进、数据出，像其他一切值一样共享。当类型带有构造时必须强制执行的规则、持有外人不得读取的私有状态、或拥有需要显式清理的资源时，才选类。"
 
 
-#: src/tutorial/types.md:288
+#: src/tutorial/types.md:286
 msgid ""
 "```rut\n"
 "use core::{ panic };\n"
@@ -3384,7 +3380,7 @@ msgstr ""
 "```"
 
 
-#: src/tutorial/types.md:343
+#: src/tutorial/types.md:341
 msgid "Next: [interfaces and dispatch](interfaces.md)."
 msgstr "下一章：[接口与分派](interfaces.md)。"
 
@@ -6997,7 +6993,7 @@ msgstr "单态化的泛型内部。"
 
 
 #: src/core-concepts/interfaces-and-dispatch.md:161
-#: src/reference/interfaces.md:248
+#: src/reference/interfaces.md:244
 msgid ""
 "**Itable** — the receiver is interface-typed with multiple possible concrete origins; the call consults the value's itable — the per-(concrete type × interface) method table:"
 msgstr ""
@@ -12167,9 +12163,21 @@ msgstr "限定位置"
 
 #: src/reference/modules-and-visibility.md:341
 msgid ""
-"Inside one package, a declaration of another module is nameable where a path is legal — a type annotation, a call, a field read — by **qualified position**: `layout::Column`, `store::Source<str>`, `widget::mk(3)`. The head resolves against the current module's scope, then the module's ancestors up to the package root; positions never take a _dep_ package head — `use` statements are the only cross-package door. `use` is also the intra-package import — a use head may be this package's own name, or one of its `mod` edges (see [Uses](#uses)) — so a cross-file name binds bare once imported; positions stay spelling-free: `imp::grid::Cell` never needed an import, and still spells. `::` is THE path separator — every name-resolution path (use paths, qualified positions, enum members, statics/associated fns, dep module paths) spells its segments with it; `.` is value access only (fields, instance methods, tuple indices — see [Lexical structure](lexical-structure.md)). One separator, two doors:"
-msgstr ""
-"同一个包内，另一个模块的声明在任何路径合法处都可直接指名——类型标注、调用、字段读取——即**限定位置**：`layout::Column`、`store::Source<str>`、`widget::mk(3)`。头在当前模块的作用域中解析，然后沿模块的祖先上溯到包根；位置永远不接受_依赖_包的头——`use` 语句是跨包的唯一大门。`use` 也是包内导入——use 的头可以是本包自己的名字，或它的某条 `mod` 边（见 [use](#uses)）——所以跨文件的名称一经导入即可裸用；位置则无需任何拼写：`imp::grid::Cell` 从不需要导入，照写不误。`::` 是唯一的路径分隔符——每条名称解析路径（use 路径、限定位置、枚举成员、静态项/关联函数、依赖模块路径）都用它分隔段；`.` 只做值访问（字段、实例方法、元组下标——见 [词法结构](lexical-structure.md)）。一个分隔符，两扇门："
+"Inside one package, a declaration of another module is nameable where a path "
+"is legal — a type annotation, a call, a field read — by **qualified "
+"position**: `layout::Column`, `store::Source<str>`, `widget::mk(3)`. The "
+"head resolves against the current module's scope, then the module's "
+"ancestors up to the package root; positions never take a _dep_ package head "
+"— `use` statements are the only cross-package door. `use` is also the "
+"intra-package import — a use head may be this package's own name, or one of "
+"its `mod` edges (see [Uses](modules-and-visibility.md)) — so a cross-file "
+"name binds bare once imported; positions stay spelling-free: "
+"`imp::grid::Cell` never needed an import, and still spells. `::` is THE path "
+"separator — every name-resolution path (use paths, qualified positions, enum "
+"members, statics/associated fns, dep module paths) spells its segments with "
+"it; `.` is value access only (fields, instance methods, tuple indices — see "
+"[Lexical structure](lexical-structure.md)). One separator, two doors:"
+msgstr "在一个包内，另一个模块的声明在路径合法的位置可命名——类型标注、调用、字段读取——通过**限定位置**：`layout::Column`、`store::Source<str>`、`widget::mk(3)`。头在当前模块的作用域中解析，然后是该模块的祖先直到包根；位置从不接受 *dep* 包头——`use` 语句是唯一的跨包门。`use` 也是包内导入——use 头可以是本包自己的名字，或它的某个 `mod` 边（参见 [Uses](modules-and-visibility.md)）——因此跨文件名称一旦导入就裸名绑定；位置保持无拼写：`imp::grid::Cell` 从不需要导入，仍然可拼。`::` 是路径分隔符——每条名称解析路径（use 路径、限定位置、枚举成员、静态/关联函数、dep 模块路径）都用它拼写各段；`.` 只是值访问（字段、实例方法、元组索引——参见[词法结构](lexical-structure.md)）。一个分隔符，两扇门："
 
 
 #: src/reference/modules-and-visibility.md:358
@@ -12361,8 +12369,9 @@ msgid ""
 "`type` aliases, the `mod` edge itself (`pub mod` opens the child's `pub` "
 "members to other packages; a plain `mod` keeps the child package-internal), "
 "and the `use` edge (`pub use` re-exports its imported names — see "
-"[Uses](#uses)). On a `class` declaration it means the _type name_ is visible."
-msgstr "统一适用：`const`、`enum`、`struct`、`class`、`interface`、`fn`、`type` 别名、`mod` 边本身（`pub mod` 把子模块的 `pub` 成员开放给其他包；普通 `mod` 让子模块保持包内），以及 `use` 边（`pub use` 再导出其导入的名字——参见[Uses](#uses)）。在 `class` 声明上，它意味着*类型名*可见。"
+"[Uses](modules-and-visibility.md)). On a `class` declaration it means the "
+"_type name_ is visible."
+msgstr "统一适用：`const`、`enum`、`struct`、`class`、`interface`、`fn`、`type` 别名、`mod` 边本身（`pub mod` 把子模块的 `pub` 成员开放给其他包；普通 `mod` 让子模块保持包内），以及 `use` 边（`pub use` 再导出其导入的名字——参见 [Uses](modules-and-visibility.md)）。在 `class` 声明上，它意味着*类型名*可见。"
 
 
 #: src/reference/modules-and-visibility.md:457
@@ -13356,8 +13365,8 @@ msgstr "可见性是函数自己的：`pub fn` 跨模块导出，普通 `fn` 是
 #: src/reference/enums.md:130
 msgid ""
 "A variant is also a value at `Type::member`; see [Functions, closures, and "
-"generics](functions-closures-generics.md#member-values)."
-msgstr "变体也是 `Type::member` 处的值；参见[函数、闭包与泛型](functions-closures-generics.md#member-values)。"
+"generics](functions-closures-generics.md)."
+msgstr "变体也是 `Type::member` 处的值；参见[函数、闭包与泛型](functions-closures-generics.md)。"
 
 
 #: src/reference/enums.md:133
@@ -14430,9 +14439,11 @@ msgstr "所有字段公开，始终如此"
 
 #: src/reference/structs.md:151
 msgid ""
-"A struct is an open data record: member visibility in a struct body is a compile error (privacy needs construction control, which is the class's job — see [Classes and constructors](classes.md)). Structs also have no `static` members."
-msgstr ""
-"结构体是开放的数据记录：结构体体内出现成员可见性标注是编译错误（隐私需要控制构造，那是类的职责 —— 参见[类与构造器](classes.md)）。结构体也没有 `static` 成员。"
+"A struct is an open data record: field visibility in a struct body is a "
+"compile error (privacy needs construction control, which is the class's job "
+"— see [Classes and constructors](classes.md)). Structs also have no `static` "
+"members."
+msgstr "结构体是开放数据记录：结构体主体中的字段可见性是编译错误（隐私需要构造控制，那是类的职责——参见[类与构造器](classes.md)）。结构体也没有 `static` 成员。"
 
 
 #: src/reference/structs.md:156
@@ -14548,9 +14559,9 @@ msgstr "**构造就是字面量**——`Point { x: 1, y: 2 }` 到处可用（开
 
 #: src/reference/structs.md:213 src/reference/classes.md:262
 msgid ""
-"A member is also a value at `Type::member`; see [Functions, closures, and generics](functions-closures-generics.md#member-values)."
-msgstr ""
-"成员也是 `Type::member` 处的值；参见[函数、闭包与泛型](functions-closures-generics.md#member-values)。"
+"A member is also a value at `Type::member`; see [Functions, closures, and "
+"generics](functions-closures-generics.md)."
+msgstr "成员也是 `Type::member` 处的值；参见[函数、闭包与泛型](functions-closures-generics.md)。"
 
 
 #: src/reference/structs.md:216
@@ -15685,7 +15696,6 @@ msgid ""
 "    x: i32;\n"
 "    y: i32;\n"
 "\n"
-"\n"
 "    pub fn encode(self, w: JsonWriter) -> nil {\n"
 "        w.key(\"x\"); w.number(f\"{self.x}\");\n"
 "        w.key(\"y\"); w.number(f\"{self.y}\");\n"
@@ -15703,7 +15713,6 @@ msgstr ""
 "    x: i32;\n"
 "    y: i32;\n"
 "\n"
-"\n"
 "    pub fn encode(self, w: JsonWriter) -> nil {\n"
 "        w.key(\"x\"); w.number(f\"{self.x}\");\n"
 "        w.key(\"y\"); w.number(f\"{self.y}\");\n"
@@ -15713,7 +15722,7 @@ msgstr ""
 "```"
 
 
-#: src/reference/interfaces.md:131
+#: src/reference/interfaces.md:130
 msgid ""
 "The old orphan rule and per-pair link law are **gone** — there is nothing to "
 "register, so there is nothing to duplicate and no placement rule beyond the "
@@ -15721,7 +15730,7 @@ msgid ""
 msgstr "旧的孤儿规则和成对链接法则**已经消失**——没有东西可注册，因此没有东西可重复，也没有超出类型自己主体之外的放置规则。"
 
 
-#: src/reference/interfaces.md:134
+#: src/reference/interfaces.md:133
 msgid ""
 "**Generic binders ride the type head** — `class Vec<T> { .. }`; the body's "
 "methods see the head's binders, and `requires` bounds sit there too (`struct "
@@ -15730,26 +15739,26 @@ msgid ""
 msgstr "**泛型绑定符搭在类型头上**——`class Vec<T> { .. }`；主体方法看见头上的绑定符，`requires` 约束也放在那里（`struct Box<K requires Hash> { .. }`）。主体中的裸参数名是一次使用，必须相对头解析。"
 
 
-#: src/reference/interfaces.md:138
+#: src/reference/interfaces.md:137
 msgid ""
 "**`Self` in a body method** names the type in its own substitution: `-> "
 "Self` returns, `Self { .. }` constructs."
 msgstr "**主体方法中的 `Self`** 在其自身替换下命名该类型：`-> Self` 返回，`Self { .. }` 构造。"
 
 
-#: src/reference/interfaces.md:140
+#: src/reference/interfaces.md:139
 msgid ""
 "A type body may not carry an interface's name anywhere — there is no `for` "
 "clause to spell."
 msgstr "类型主体不能在任何地方携带接口名——没有 `for` 子句可拼。"
 
 
-#: src/reference/interfaces.md:143
+#: src/reference/interfaces.md:142
 msgid "The wrapper route — manufacturing a member set"
 msgstr ""
 
 
-#: src/reference/interfaces.md:145
+#: src/reference/interfaces.md:144
 msgid ""
 "Primitives and composites can never satisfy (no inherent members, no way to "
 "add one — a primitive has no body to declare them in). The route in is a "
@@ -15758,7 +15767,7 @@ msgid ""
 msgstr "原生类型和复合类型永远无法满足（没有固有成员，也没有添加入口——原生类型没有主体可在其中声明它们）。进入的途径是**新类型类**：一个单字段包装器，其可选主体声明成员，在**每个调用点显式**制造："
 
 
-#: src/reference/interfaces.md:151
+#: src/reference/interfaces.md:150
 msgid ""
 "```rut\n"
 "pub interface Encodable {\n"
@@ -15766,11 +15775,8 @@ msgid ""
 "}\n"
 "\n"
 "class JsonI64(i64) {\n"
-"\n"
 "    pub fn encode(self) -> str { return str(self.inner); }\n"
-"\n"
 "}\n"
-"\n"
 "\n"
 "fn dump(x: Encodable) -> str { return x.encode(); }\n"
 "\n"
@@ -15785,11 +15791,8 @@ msgstr ""
 "}\n"
 "\n"
 "class JsonI64(i64) {\n"
-"\n"
 "    pub fn encode(self) -> str { return str(self.inner); }\n"
-"\n"
 "}\n"
-"\n"
 "\n"
 "fn dump(x: Encodable) -> str { return x.encode(); }\n"
 "\n"
@@ -15799,36 +15802,36 @@ msgstr ""
 "```"
 
 
-#: src/reference/interfaces.md:170
+#: src/reference/interfaces.md:166
 msgid ""
 "`dump(JsonI64(64))` — ✓ spelled, sound, per-call. The standard library's json package spells exactly this shape for real (`encodeJson(JsonI64(64))` — see [core and the swappable packages](stdlib.md))."
 msgstr ""
 
 
-#: src/reference/interfaces.md:174
+#: src/reference/interfaces.md:170
 msgid ""
 "`dump(64)` — ✗ **forever**. No auto-insertion exists at any layer: the constructor call IS the manufacture, and its spelling is the audit trail."
 msgstr ""
 
 
-#: src/reference/interfaces.md:177
+#: src/reference/interfaces.md:173
 msgid ""
 "Wrappers compose: a generic wrapper's bound checks at instantiation — `class SWrap<T requires Encodable> { v: Vec<T>; }` admits only instantiations whose argument satisfies, and the wrapper's own members let `SWrap` satisfy in turn (recursive wrappers are legal)."
 msgstr ""
 
 
-#: src/reference/interfaces.md:181
+#: src/reference/interfaces.md:177
 msgid ""
 "The standard library's wrapper families (`JsonI64`/`JsonF64`/…, `ArrFlow`/`VecFlow`/…) are exactly this shape — see [core and the swappable packages](stdlib.md)."
 msgstr ""
 
 
-#: src/reference/interfaces.md:185
+#: src/reference/interfaces.md:181
 msgid "Using an interface — the four forms"
 msgstr ""
 
 
-#: src/reference/interfaces.md:187
+#: src/reference/interfaces.md:183
 msgid ""
 "```rut\n"
 "use pouch::{ Vec };\n"
@@ -15896,132 +15899,132 @@ msgstr ""
 "```"
 
 
-#: src/reference/interfaces.md:223
+#: src/reference/interfaces.md:219
 msgid ""
 "An interface-typed value is a reference to a real cell that still carries its exact class. Passing a concrete value at an interface-typed position is implicit and allocates nothing; the compiler checks the member set at that boundary and moves on — there is no widening relation to maintain and no registry row to consult. An interface-typed value **cannot be downcast**: use it through the interface, or erase explicitly through `opaque`."
 msgstr ""
 
 
-#: src/reference/interfaces.md:231
+#: src/reference/interfaces.md:227
 msgid "Dispatch — the two-rule law"
 msgstr "分派 —— 双规则法则"
 
 
-#: src/reference/interfaces.md:233
+#: src/reference/interfaces.md:229
 msgid ""
 "Every method call compiles under exactly one of two rules; the rule is a property of the call site, fixed at compile time."
 msgstr "每个方法调用恰好在这两条规则之一之下编译；该规则是调用点的属性，在编译期固定。"
 
 
-#: src/reference/interfaces.md:236
+#: src/reference/interfaces.md:232
 msgid ""
 "**Static** — the call site names exactly one concrete type; the call binds directly to the member, no table hop:"
 msgstr ""
 
 
-#: src/reference/interfaces.md:238
+#: src/reference/interfaces.md:234
 msgid "a concrete receiver — `c.area()` on `c: Circle`;"
 msgstr "具体接收者 —— `c: Circle` 上的 `c.area()`；"
 
 
-#: src/reference/interfaces.md:239
+#: src/reference/interfaces.md:235
 msgid ""
 "an interface-typed local of **single concrete origin** — `let s: Shape = Point { .. }; s.area()` binds straight to `Point`'s member;"
 msgstr ""
 
 
-#: src/reference/interfaces.md:242
+#: src/reference/interfaces.md:238
 msgid ""
 "an interface-typed **parameter** — the callee specializes per concrete argument type (one clone per argument type — finite, terminating), so an interface parameter _is_ an implicit generic bound;"
 msgstr ""
 
 
-#: src/reference/interfaces.md:246
+#: src/reference/interfaces.md:242
 msgid ""
 "a monomorphized generic — inside `fn first<T>(..)`, `T`'s members are static per instantiation."
 msgstr "单态化的泛型 —— 在 `fn first<T>(..)` 内部，`T` 的成员按实例化静态确定。"
 
 
-#: src/reference/interfaces.md:251
+#: src/reference/interfaces.md:247
 msgid "heterogeneous container elements — `for (s of shapes)` over a `Vec<Shape>`;"
 msgstr "异构容器元素 —— 对 `Vec<Shape>` 的 `for (s of shapes)`；"
 
 
-#: src/reference/interfaces.md:253
+#: src/reference/interfaces.md:249
 msgid "interface-typed field/element loads;"
 msgstr ""
 
 
-#: src/reference/interfaces.md:254
+#: src/reference/interfaces.md:250
 msgid ""
 "branch-merged origins — `let s = if (c) { a } else { b };` where the arms carry different concretes into one interface-typed binding."
 msgstr ""
 
 
-#: src/reference/interfaces.md:258
+#: src/reference/interfaces.md:254
 msgid ""
 "The itable rows are synthesized **at the boxing sites where satisfaction was proved** — the same boundary check that admitted the value fills the row. Origin counting is conservative: any merge, indirection load, or cross-function flow counts as multiple. Mis-analysis cannot produce wrong code — an uncertain origin costs an itable hop, never a wrong static bind."
 msgstr ""
 
 
-#: src/reference/interfaces.md:265
+#: src/reference/interfaces.md:261
 msgid ""
 "**The use-both gate**: `x.iface_member()` requires **both** names at the call site's module — the type (by declaration or `use`) _and_ the interface (`use`). A call through an interface no `use` names is an error — \"use `I` to call its methods on `T`\" — so a foreign interface can never silently change what a call site means."
 msgstr ""
 
 
-#: src/reference/interfaces.md:271
+#: src/reference/interfaces.md:267
 msgid "Type tests — `is`"
 msgstr "类型测试 —— `is`"
 
 
-#: src/reference/interfaces.md:273
+#: src/reference/interfaces.md:269
 msgid ""
 "`expr is Type` → `bool`, at relational precedence, non-associative. The right-hand side is a naming position: a concrete type or a bare interface name/instantiation."
 msgstr ""
 
 
-#: src/reference/interfaces.md:277
+#: src/reference/interfaces.md:273
 msgid ""
 "**Concrete RHS — exact-type test**: true when the value's exact class or struct _is_ `T`. With no inheritance this is a single descriptor lookup."
 msgstr "**具体 RHS —— 精确类型测试**：当值的精确类或结构体 _就是_ `T` 时为真。没有继承，这只是一次描述符查找。"
 
 
-#: src/reference/interfaces.md:280
+#: src/reference/interfaces.md:276
 msgid ""
 "**Interface RHS — capability probe**: true when the value's concrete type has itable fills for that interface — which is exactly when the value was satisfaction-boxed somewhere (`k is Serializable`)."
 msgstr ""
 
 
-#: src/reference/interfaces.md:283
+#: src/reference/interfaces.md:279
 msgid ""
 "**No flow sensitivity**: `if (x is Shape) { .. }` grants nothing — no narrowing, no widening. The keyword answers; it does not admit."
 msgstr ""
 
 
-#: src/reference/interfaces.md:285
+#: src/reference/interfaces.md:281
 msgid ""
 "**Static folds**: when the receiver's static type already answers, the result is a compile-time constant, with an always-true/false lint. On an exact receiver the member set decides at compile time."
 msgstr ""
 
 
-#: src/reference/interfaces.md:288
+#: src/reference/interfaces.md:284
 msgid ""
 "`is` is total: never traps, yields only `bool`. The same descriptor that answers the itable answers the probe — one runtime truth per value."
 msgstr ""
 
 
-#: src/reference/interfaces.md:292
+#: src/reference/interfaces.md:288
 msgid "The iteration protocol — the `[iterable]` marker"
 msgstr "迭代协议——`[iterable]` 标记"
 
 
-#: src/reference/interfaces.md:294
+#: src/reference/interfaces.md:290
 msgid "A type is iterable when its body marks a member `[iterable]`:"
 msgstr "当类型主体标记一个成员 `[iterable]` 时，该类型可迭代："
 
 
-#: src/reference/interfaces.md:296
+#: src/reference/interfaces.md:292
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -16074,7 +16077,7 @@ msgstr ""
 "```"
 
 
-#: src/reference/interfaces.md:327
+#: src/reference/interfaces.md:323
 msgid ""
 "The contract's shape: `fn <free>(self, emit: fn(E) -> bool)` — the member's "
 "NAME IS FREE (the bracket designates, never the spelling), and the element "
@@ -16093,18 +16096,18 @@ msgid ""
 msgstr "契约的形状：`fn <free>(self, emit: fn(E) -> bool)`——成员的名字自由（由方括号指定，绝不靠拼写），元素类型 `E` 从被标记成员自己的 emit 参数落出。`for (v of it) { body }` 调用那一个指定成员——`it.<member>(emit)`——带一个合成闭包：循环体运行，然后 `emit` 返回 `true`；`break` 返回 `false`（停止迭代）；`continue` 立即返回 `true`；循环体中的 `return` 停止迭代（而非外围函数）。循环变量是闭包的参数——每次迭代一个全新绑定；被捕获的外围局部变量在脱糖时按值复制，因此请通过共享单元或方法来累积。内建序列（`[T]`、`Vec<T>`、`str`、`bytes`）保留融合索引循环，绝不触及标记。枚举本身从不携带它；类或结构体主体中被标记的成员让 `for (let v of c)` 遍历它发出的东西，枚举也包括在内（参见[枚举](enums.md)）。"
 
 
-#: src/reference/interfaces.md:343
+#: src/reference/interfaces.md:339
 msgid "Engine contracts — markers and closed classes"
 msgstr "引擎契约——标记与封闭类"
 
 
-#: src/reference/interfaces.md:345
+#: src/reference/interfaces.md:341
 msgid ""
 "The engine's own contracts stand alone — they are neither interfaces nor user-visible polymorphism, and they share no machinery with the member-set law. Two mechanisms, one job each:"
 msgstr ""
 
 
-#: src/reference/interfaces.md:349
+#: src/reference/interfaces.md:345
 msgid ""
 "**The bracket markers** — `[disposal]`, `[iterable]`, and `[constructor]` "
 "designate a body method. The parser accepts any contextual word in the "
@@ -16117,7 +16120,7 @@ msgid ""
 msgstr "**方括号标记**——`[disposal]`、`[iterable]` 和 `[constructor]` 指定主体方法。解析器接受方括号中的任何上下文词；检查器验证引擎的封闭集合、每个类每个契约至多一个成员、仅限固有成员，以及每个契约的签名。描述符 ABI 是每个类一个指定槽位——引擎的释放路径和 for-of 编织直接读取它们的槽位，绝不查 itable；`[constructor]` 的槽位绑定在调用点——调用形式 `Type(..)` 解析到指定成员："
 
 
-#: src/reference/interfaces.md:359
+#: src/reference/interfaces.md:355
 msgid ""
 "```rut\n"
 "class Db {\n"
@@ -16158,7 +16161,7 @@ msgstr ""
 "```"
 
 
-#: src/reference/interfaces.md:375
+#: src/reference/interfaces.md:371
 msgid ""
 "`[disposal]`'s contract: `fn <free>(self, cx: DisposalContext)` — the engine "
 "calls it when a value of the type reaches refcount zero ([the Rc "
@@ -16172,7 +16175,7 @@ msgid ""
 msgstr "`[disposal]` 的契约：`fn <free>(self, cx: DisposalContext)`——当该类型的值引用计数归零时引擎调用它（[Rc 堆](rc-heap.md)）；目标必须是**具体**结构体或类（该行以单元的类型 id 为键）。`[iterable]` 的契约是上面的迭代协议。`[constructor]` 的契约：类主体上的 `fn <free>(..) -> Self`（或 `?Self`）——唯一由用户调用的表面：`Type(..)` 逐字节降低为指定成员调用，封印搭乘方法的 `pub`，新类型被拒绝（它们的位置铸造已经是 `Name(v)`）——参见[类与构造器](classes.md)。"
 
 
-#: src/reference/interfaces.md:386
+#: src/reference/interfaces.md:382
 msgid ""
 "**The closed builtin classes** — `Future<T>` and `RunContext` carry the "
 "async protocol. Both are `pub builtin` (the import-gated spelling) and "
@@ -16189,40 +16192,40 @@ msgid ""
 msgstr "**封闭的 builtin 类**——`Future<T>` 和 `RunContext` 携带 async 协议。两者都是 `pub builtin`（导入门控的拼写）并且**封闭**：没有构造器，没有用户可写的成员，除 `RunContext` 的两次读取外没有可调用物——用户类型不能成为 future 或 cx。墙靠名义封闭保持：成员集法则看不见引擎身份，因此封闭是“只由引擎铸造”的唯一拼法。引擎在没有它们的情况下编织——async 帧、铸造的 cx 和融合的 `for..of` 循环从不查询用户作用域；拼写名字的源码只通过 `use core::{ .. }` 解析它（启动器的 `f: Future<T>`、`downcast<Future<..>>`、async 体中的 `cx` 探针——参见[异步与 await](async.md)、[宿主函数与声明文件](host-fns.md)和 [Rc 堆](rc-heap.md)）。"
 
 
-#: src/reference/interfaces.md:400
+#: src/reference/interfaces.md:396
 msgid "Accepted debts"
 msgstr ""
 
 
-#: src/reference/interfaces.md:402
+#: src/reference/interfaces.md:398
 msgid "The model trades two guarantees for its one mechanism, on purpose:"
 msgstr ""
 
 
-#: src/reference/interfaces.md:404
+#: src/reference/interfaces.md:400
 msgid ""
 "**Shape-equal satisfaction.** Two types with public members of the same shapes both satisfy an interface, whether or not either author intended it. There is no opt-in to fence this — the mitigation is convention (distinct member shapes, spelled receivers), documented here as accepted debt."
 msgstr ""
 
 
-#: src/reference/interfaces.md:409
+#: src/reference/interfaces.md:405
 msgid ""
 "**Wrappers at every primitive boundary.** Because primitives never satisfy, every polymorphic hand-off of a primitive spells a wrapper construction — `dump(JsonI64(64))`, per call site. The spelling is the price of having no auto-insertion; the payback is that a wrapper's presence is greppable and its cost is visible."
 msgstr ""
 
 
-#: src/reference/interfaces.md:414
+#: src/reference/interfaces.md:410
 msgid ""
 "**Bare containers never derive.** A `[T]`, a tuple, or a `?T` will never grow members; container polymorphism always goes through an explicit wrapper family (`JsonArr<T>`, `ArrFlow<T>`, …), never a compiler-derived instance."
 msgstr ""
 
 
-#: src/reference/interfaces.md:419
+#: src/reference/interfaces.md:415
 msgid "Equality"
 msgstr "相等"
 
 
-#: src/reference/interfaces.md:421
+#: src/reference/interfaces.md:417
 msgid ""
 "`==` is a builtin operator with no dynamic dispatch: primitives by value, `str`/`bytes` by content, everything else by cell identity — see [Rc, dispose, and identity](rc-dispose-identity.md). Field-wise comparison is an interface-shaped contract implemented per type; it is not connected to `==`."
 msgstr ""
@@ -16884,8 +16887,8 @@ msgstr "值表示 —— 槽数组"
 #: src/reference/reified-types.md:51
 msgid ""
 "Every struct and class value lives in a heap **cell**: header + (vtable, "
-"when the type has methods) + the payload."
-msgstr "每个结构体和类值都住在一个堆**单元**中：头 +（vtable，当类型有方法时）+ 载荷。"
+"when the type fills interface slots) + the payload."
+msgstr "每个结构体和类值都住在一个堆**单元**中：头 +（vtable，当类型填充接口槽位时）+ 载荷。"
 
 
 #: src/reference/reified-types.md:54
@@ -25738,11 +25741,11 @@ msgid ""
 "for `.d.rut`. Both share one grammar; declaration mode adds the surface "
 "declarations — `host fn`, `host struct`, and the builtin rows (`prelude "
 "builtin` / `pub builtin`, see [Host fns and declaration files](host-fns.md)) "
-"— and **forbids bodies**: any method body is rejected with _implementation "
-"in a declaration file_. Implementation mode rejects `host`/`builtin` with "
-"the mirror message. The full surface and how bodies bind at load time live "
-"in [Host fns and declaration files](host-fns.md)."
-msgstr "模式由文件扩展名选择：`.rut` 用 `Mode::Impl`，`.d.rut` 用 `Mode::Decl`。两者共享一套语法；声明模式增加表面声明——`host fn`、`host struct`，以及 builtin 行（`prelude builtin` / `pub builtin`，参见[宿主函数与声明文件](host-fns.md)）——并**禁止主体**：任何方法体都会被拒绝，报 *implementation in a declaration file*。实现模式以镜像消息拒绝 `host`/`builtin`。完整表面以及主体在加载时如何绑定见[宿主函数与声明文件](host-fns.md)。"
+"— and **forbids bodies**: any braced fn body is rejected with "
+"_implementation in a declaration file_. Implementation mode rejects "
+"`host`/`builtin` with the mirror message. The full surface and how bodies "
+"bind at load time live in [Host fns and declaration files](host-fns.md)."
+msgstr "模式由文件扩展名选择：`.rut` 用 `Mode::Impl`，`.d.rut` 用 `Mode::Decl`。两者共享一套语法；声明模式增加表面声明——`host fn`、`host struct`，以及 builtin 行（`prelude builtin` / `pub builtin`，参见[宿主函数与声明文件](host-fns.md)）——并**禁止主体**：任何带花括号的 fn 体都会被拒绝，报 *implementation in a declaration file*。实现模式以镜像消息拒绝 `host`/`builtin`。完整表面以及主体在加载时如何绑定见[宿主函数与声明文件](host-fns.md)。"
 
 
 #: src/reference/frontend.md:183
@@ -30209,9 +30212,21 @@ msgstr ""
 
 #: src/reference/dependency-kinds.md:264
 msgid ""
-"Heads are one axis of nameability; the **file** is the other. A head must be declared by the package's manifest, and a leaf must be bound by the _file_ that spells it: a `use` binds its own file — every file of a multi-file package writes its own imports, and no ambient tier backfills a leaf a file never spelled (the engine's ambient names are the only ambient set). Validation is total and lands at the use line: a leaf that binds nothing there is a hard error — a private row of the target says `` `helper` is not exported by `pkga` — mark it `pub` there ``, a surface a compiled bundle never carried states the bare law — and a leaf name spelled twice in one file errors at the second spelling (the name is the rule, never the package). `pub async fn` crosses like any `pub fn` — the consumer's call answers the closed `Future<answer>` — except the generic shape, which refuses at the use line. The full leaf law, with every diagnostic, is [Uses](modules-and-visibility.md#uses)."
-msgstr ""
-"头是可命名性的一根轴，**文件**是另一根。头必须由包的清单声明，叶子则必须由拼写它的_文件_绑定：一条 `use` 只绑定它自己的文件——多文件包的每个文件都写自己的导入，任何环境层都不会回填某个文件从未拼写过的叶子（引擎的环境性名字是唯一的环境性集合）。校验是全面的，且落在 use 行上：在那里什么也绑定不到的叶子是硬错误——目标的私有行会说 `` `helper` is not exported by `pkga` — mark it `pub` there ``，编译捆绑包从未携带过的表面则陈述裸法则——而同一个文件里拼写两次的叶子名会在第二次拼写处报错（法则看的是名字，从来不是包）。`pub async fn` 与任何 `pub fn` 一样跨越——消费方的调用应答封闭的 `Future<answer>`——唯有泛型形态例外，它在 use 行被拒绝。完整的叶子法则与全部诊断见 [use 的用法](modules-and-visibility.md#uses)。"
+"Heads are one axis of nameability; the **file** is the other. A head must be "
+"declared by the package's manifest, and a leaf must be bound by the _file_ "
+"that spells it: a `use` binds its own file — every file of a multi-file "
+"package writes its own imports, and no ambient tier backfills a leaf a file "
+"never spelled (the engine's ambient names are the only ambient set). "
+"Validation is total and lands at the use line: a leaf that binds nothing "
+"there is a hard error — a private row of the target says `` `helper` is not "
+"exported by `pkga` — mark it `pub` there ``, a surface a compiled bundle "
+"never carried states the bare law — and a leaf name spelled twice in one "
+"file errors at the second spelling (the name is the rule, never the "
+"package). `pub async fn` crosses like any `pub fn` — the consumer's call "
+"answers the closed `Future<answer>` — except the generic shape, which "
+"refuses at the use line. The full leaf law, with every diagnostic, is "
+"[Uses](modules-and-visibility.md)."
+msgstr "头是可命名性的一个轴；**文件**是另一个。头必须由包的清单声明，而叶子必须由拼写它的*文件*绑定：`use` 绑定自己的文件——多文件包的每个文件都写自己的导入，没有环境层为文件从未拼写的叶子回填（引擎的环境性名字是唯一的环境集合）。校验是完整的，并且落在 use 行：在那里不绑定任何东西的叶子是硬错误——目标的私有行会说 `` `helper` is not exported by `pkga` — mark it `pub` there ``，编译捆绑包从未携带的表面陈述裸法则——而同一个文件里拼写两次的叶子在第二处报错（法则是名字，绝不是包）。`pub async fn` 像任何 `pub fn` 一样跨越——消费者的调用回答封闭的 `Future<answer>`——泛型形状除外，它在 use 行拒绝。完整的叶子法则及每条诊断见 [Uses](modules-and-visibility.md)。"
 
 
 #: src/reference/dependency-kinds.md:280
