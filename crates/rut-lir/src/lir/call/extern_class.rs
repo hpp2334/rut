@@ -817,7 +817,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 },
                 sp.lo,
             );
-            if dname == Some(sym::WEAK)
+            // Only CORE's `Weak::new` consumes its argument: a package
+            // may export its own class named `Weak`, and its `new` is an
+            // ordinary call (nulling a primitive argument's register
+            // would abort the VM). The declaring package is the identity,
+            // never the interned name text.
+            let core_weak = dname == Some(sym::WEAK)
+                && self
+                    .ctx
+                    .extern_origins
+                    .get(&sym::WEAK)
+                    .is_some_and(|owner| owner == "core");
+            if core_weak
                 && self.ctx.extern_inherents[ih].methods[midx].name == sym::NEW
                 && aregs.len() == 1
             {

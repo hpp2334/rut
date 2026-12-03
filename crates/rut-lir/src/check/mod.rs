@@ -2370,10 +2370,37 @@ impl<'a> Ctx<'a> {
         if a == b {
             return true;
         }
+        // the ledger row is the identity: compare the canonical
+        // `(owner, decl, args)` key, and compare the ARGS STRUCTURALLY —
+        // a name-text key collapses `?T` into `T` (a boot optional's row
+        // is named after its element), which would make
+        // `Future<(u32, ?str)>` and `Future<(u32, str)>` one row.
+        let row_of = |ty: TypeId| self.ledger_types.iter().find(|r| r.ty == ty);
+        let name_only =
+            |t: TypeId| matches!(self.types.kind(t), TyKind::Data { fields } if fields.is_empty());
+        let arg_eq = |x: TypeId, y: TypeId| {
+            x == y
+                || self.spells_same(x, y)
+                // a carried row may be NAME-ONLY (its field list did not
+                // cross) — the structural spelling is all there is
+                || (self.type_name(x) == self.type_name(y)
+                    && (name_only(x) || name_only(y)))
+        };
+        if let (Some(ra), Some(rb)) = (row_of(a), row_of(b)) {
+            return self.name(ra.owner) == self.name(rb.owner)
+                && self.name(ra.decl) == self.name(rb.decl)
+                && ra.args.len() == rb.args.len()
+                && ra
+                    .args
+                    .iter()
+                    .zip(rb.args.iter())
+                    .all(|(x, y)| arg_eq(*x, *y));
+        }
+        // a row this unit only REGISTERED (a linked dep's returned
+        // instantiation) carries no ledger row — its display name is its
+        // identity here, the same spelling the ledger's rows were built
+        // with.
         let key_of = |ty: TypeId| -> Option<String> {
-            if self.ledger_types.iter().any(|r| r.ty == ty) {
-                return Some(self.type_name(ty).to_string());
-            }
             let name = self.type_name(ty).to_string();
             name.contains('<').then_some(name)
         };

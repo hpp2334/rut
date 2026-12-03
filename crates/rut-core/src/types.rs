@@ -416,9 +416,9 @@ impl TypeTable {
         // `Option<T>` SIG shares them, so the boot join verifies the
         // pair by identity. The row names are the elem's own symbol; a
         // diagnostic that needs the `?` shape names it from the CONST.
-        push(sym::STR, TyKind::Opt { elem: TY_STR });
-        push(sym::BYTES, TyKind::Opt { elem: TY_BYTES });
-        push(sym::OPAQUE, TyKind::Opt { elem: TY_OPAQUE });
+        push(sym::OPT_STR, TyKind::Opt { elem: TY_STR });
+        push(sym::OPT_BYTES, TyKind::Opt { elem: TY_BYTES });
+        push(sym::OPT_OPAQUE, TyKind::Opt { elem: TY_OPAQUE });
         // the poison type (the tykind-err lane): APPENDED LAST — dense
         // ids are positional, every earlier id must stay where it is
         push(sym::ERR, TyKind::Err);

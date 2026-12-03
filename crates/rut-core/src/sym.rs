@@ -242,6 +242,10 @@ pub const WELL_KNOWN: &[&str] = &[
     "encode_utf8",       // ENCODE_UTF8
     "decode_utf8",       // DECODE_UTF8
     "decode_utf8_lossy", // DECODE_UTF8_LOSSY
+    // the boot optionals' row names (the `?` is the spelling)
+    "?str",    // OPT_STR
+    "?bytes",  // OPT_BYTES
+    "?opaque", // OPT_OPAQUE
 ];
 
 /// The well-known symbols — ids into [`WELL_KNOWN`], meaningful in every
@@ -376,6 +380,12 @@ pub const CONCAT: IdentId = IdentId(85);
 pub const ENCODE_UTF8: IdentId = IdentId(86);
 pub const DECODE_UTF8: IdentId = IdentId(87);
 pub const DECODE_UTF8_LOSSY: IdentId = IdentId(88);
+// The boot optionals' own row names — the `?` is part of the spelling
+// (`?T` is a distinct type spelling, and the engine's string lookups
+// derive frame/class names from `type_name`, so the row must carry it).
+pub const OPT_STR: IdentId = IdentId(89);
+pub const OPT_BYTES: IdentId = IdentId(90);
+pub const OPT_OPAQUE: IdentId = IdentId(91);
 
 /// The text of a well-known id, if it is one — the bridge back to text at
 /// host-facing boundaries (e.g. mounting `core` into a `Session`).
@@ -538,6 +548,9 @@ mod tests {
             ("encode_utf8", ENCODE_UTF8),
             ("decode_utf8", DECODE_UTF8),
             ("decode_utf8_lossy", DECODE_UTF8_LOSSY),
+            ("?str", OPT_STR),
+            ("?bytes", OPT_BYTES),
+            ("?opaque", OPT_OPAQUE),
         ];
         for (text, id) in cases {
             assert_eq!(WELL_KNOWN.get(id.0 as usize), Some(text), "id {id:?}");

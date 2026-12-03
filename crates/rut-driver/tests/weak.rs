@@ -850,3 +850,55 @@ entry fn main() -> i32 {{
     let err = vm.call::<_, i32>("main", ()).expect_err("budget trip");
     assert_eq!(err.name(), "OutOfMemory", "{err:?}");
 }
+
+/// Only CORE's `Weak::new` is the consuming mint. A package may export
+/// its own class named `Weak`; its `new` is an ordinary call and its
+/// primitive argument must not be nulled by the consumer (the old
+/// name-symbol gate wrote a `MovRef null` into an `i32` register and the
+/// VM aborted on a misaligned pointer).
+#[test]
+fn user_class_named_weak_is_an_ordinary_call() {
+    let wk = rut_driver::Pkg::builder(
+        "wk",
+        "pub class Weak { n: i32; }\n\
+         impl Weak {\n\
+             pub fn new(v: i32) -> Weak { return Weak { n: v }; }\n\
+             pub fn get(self) -> i32 { return self.n; }\n\
+         }\n",
+        Mode::Impl,
+    )
+    .build();
+    let app = rut_driver::Pkg::builder(
+        "app_main",
+        "use wk::{ Weak };\n\
+         entry fn main() -> i32 {\n\
+             let w = Weak::new(3);\n\
+             return w.get();\n\
+         }\n",
+        Mode::Impl,
+    )
+    .manifest(rut_driver::Manifest::lib("app_main", &["wk"]))
+    .build();
+    let program = rut_driver::Bundle::builder().pkg(wk).pkg(app).build();
+    let c = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app_main")
+        .build()
+        .compile()
+        .expect("compiles");
+    assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
+    let flat = rut_core::link::flatten(c.graph.program.expect("linked"));
+    rut_vm::verify::verify(&flat).expect("verify");
+    let limits = rut_vm::interp::Limits {
+        fuel: Some(1_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+        interrupt_every: 1024,
+    };
+    let mut vm = rut_vm::interp::Vm::builder()
+        .program(std::rc::Rc::new(flat))
+        .limits(limits)
+        .hosts(rut_vm::interp::HostRegistry::new())
+        .build()
+        .expect("vm");
+    assert_eq!(vm.call::<_, i32>("main", ()).expect("run"), 3);
+}

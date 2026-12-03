@@ -1278,11 +1278,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // in order — is the identity, exactly as the link's layout law
         // speaks it.
         if self.ctx.type_name(from).starts_with('(') {
-            let a = self.ctx.type_name(from).to_string();
-            let b = self.ctx.type_name(to).to_string();
-            if a == b || self.ctx.spells_same(from, to) {
-                return true;
+            let ok = self.tuple_widenable(from, to);
+            if !ok {
+                eprintln!(
+                    "TW-MISS from={from} to={to} name={} kindA={:?} kindB={:?}",
+                    self.ctx.type_name(from),
+                    self.ctx.types.kind(from),
+                    self.ctx.types.kind(to)
+                );
             }
+        }
+        if self.ctx.type_name(from).starts_with('(') && self.tuple_widenable(from, to) {
+            return true;
         }
         if let TyKind::IfaceObj { iface_id } = self.ctx.types.kind(to).clone() {
             match self.ctx.check_satisfies(from, iface_id) {
@@ -1306,6 +1313,38 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         }
         false
+    }
+
+    /// A tuple widens to a tuple when each field widens: equality (by
+    /// structure — a carried row may be NAME-ONLY), the implicit
+    /// non-optional → optional step (`T` into `?T`), and nested tuples
+    /// recurse. The REVERSE (`?T` into `T`) is the explicit-assert law's
+    /// (`!`), never a widening — a nullable answer must not silently
+    /// flow into a non-nullable slot.
+    fn tuple_widenable(&self, from: TypeId, to: TypeId) -> bool {
+        if from == to || self.ctx.spells_same(from, to) {
+            return true;
+        }
+        let name_only = |t: TypeId| matches!(self.ctx.types.kind(t), TyKind::Data { fields } if fields.is_empty());
+        if self.ctx.type_name(from) == self.ctx.type_name(to) && (name_only(from) || name_only(to))
+        {
+            return true;
+        }
+        match (
+            self.ctx.types.kind(from).clone(),
+            self.ctx.types.kind(to).clone(),
+        ) {
+            (TyKind::Opt { elem: a }, TyKind::Opt { elem: b }) => self.tuple_widenable(a, b),
+            (_, TyKind::Opt { elem }) => self.tuple_widenable(from, elem),
+            (TyKind::Data { fields: a }, TyKind::Data { fields: b })
+                if self.ctx.type_name(from).starts_with('(') && a.len() == b.len() =>
+            {
+                a.iter()
+                    .zip(b.iter())
+                    .all(|(x, y)| self.tuple_widenable(x.ty, y.ty))
+            }
+            _ => false,
+        }
     }
 
     /// The value-position widening: [`Self::widens`] plus the
