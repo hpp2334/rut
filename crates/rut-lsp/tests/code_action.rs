@@ -120,8 +120,8 @@ fn a_bound_name_answers_no_action() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "use json::{ decodeJson };\nentry fn main() -> nil {\n    decodeJson(\"x\");\n}\n";
-    let actions = s.actions_at(uri, src, "decodeJson", 2);
+    let src = "use json::{ decode_json };\nentry fn main() -> nil {\n    decode_json(\"x\");\n}\n";
+    let actions = s.actions_at(uri, src, "decode_json", 2);
     assert!(
         actions.is_empty(),
         "a bound name has nothing to fix: {actions:?}"
@@ -135,11 +135,11 @@ fn a_value_position_offers_the_fn_and_ctor_imports() {
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
     // the fn row: an unbound call
-    let call = "entry fn main() -> nil {\n    decodeJson(\"x\");\n}\n";
-    let actions = s.actions_at(uri, call, "decodeJson", 1);
+    let call = "entry fn main() -> nil {\n    decode_json(\"x\");\n}\n";
+    let actions = s.actions_at(uri, call, "decode_json", 1);
     assert_eq!(actions.len(), 1, "the fn row's action: {actions:?}");
     assert_eq!(
-        actions[0]["title"], "use json::decodeJson;",
+        actions[0]["title"], "use json::decode_json;",
         "{}",
         actions[0]
     );
@@ -157,8 +157,8 @@ fn a_type_position_never_offers_a_value() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "entry fn main() -> nil {\n    let e: decodeJson\n}\n";
-    let actions = s.actions_at(uri, src, "decodeJson", 1);
+    let src = "entry fn main() -> nil {\n    let e: decode_json\n}\n";
+    let actions = s.actions_at(uri, src, "decode_json", 1);
     assert!(
         actions.is_empty(),
         "a value never rides a type position: {actions:?}"
@@ -318,8 +318,8 @@ fn a_fn_head_never_offers_a_value() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "fn f() -> nil {\n    encodeJson::of(\"x\");\n}\n";
-    let actions = s.actions_at(uri, src, "encodeJson", 1);
+    let src = "fn f() -> nil {\n    encode_json::of(\"x\");\n}\n";
+    let actions = s.actions_at(uri, src, "encode_json", 1);
     assert!(
         actions.is_empty(),
         "a Value slot here would offer the fn row that fixes nothing: {actions:?}"

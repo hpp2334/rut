@@ -6,7 +6,7 @@ use rut_vm::OpaqueRef;
 use std::path::Path;
 
 /// dist/std plays the depot: the PINNED artifacts (the published
-/// std-v24 bytes the manifest rows name) prime a closed-world
+/// std-v25 bytes the manifest rows name) prime a closed-world
 /// [`rut_native::MemDepot`] (the dep is data — the artifact bytes and
 /// their extracted tree; the sha derives at the put), so this gate
 /// cannot network by construction — no env, no set_var races.
@@ -77,7 +77,7 @@ fn vm() -> (rut_vm::interp::Vm, OpaqueRef) {
         .limits(limits)
         .build()
         .unwrap();
-    let c: OpaqueRef = vm.call("createContainer", ()).unwrap();
+    let c: OpaqueRef = vm.call("create_container", ()).unwrap();
     (vm, c)
 }
 

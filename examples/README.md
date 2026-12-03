@@ -165,9 +165,9 @@ fns, the [stdlib rules](../docs/src/reference/stdlib.md) are its law.
 Three entries and two interfaces:
 
 ```rut
-fn encodeJson<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError);
-fn decodeJson<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError);
-fn decodeJsonBytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonError);
+fn encode_json<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError);
+fn decode_json<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError);
+fn decode_json_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonError);
 
 interface JsonSerialize   { fn encode(self, w: JsonWriter) -> nil; }
 interface JsonDeserialize { fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError); }
@@ -193,13 +193,13 @@ The locked rulings, user-visible as spells:
   halves filled. Encode reports through the sink (`fn encode(self,
   w: JsonWriter) -> nil`; an impl that must fail calls `w.fail(kind)`),
   and the entry's `finish()` owns the terminal pair: `let (s, e) =
-  encodeJson(v);` then check `e == nil`.
+  encode_json(v);` then check `e == nil`.
 - **`Self`, not a `<T>` param, on `JsonDeserialize`** — you cannot
   decode an A-reader into B; the decode member's `Self` IS the type.
 - **The streams are never nilable** (`w: JsonWriter`, `r: JsonReader`): [by-reference](../docs/src/reference/by-reference-and-nullable.md)
   sharing is the default; `?` only where
   absence is a legitimate state.
-- **`decodeJsonBytes` is strict UTF-8** — `bytes::decode()` is lossy,
+- **`decode_json_bytes` is strict UTF-8** — `bytes::decode()` is lossy,
   so the bytes entry validates first (invalid octets → `InvalidUtf8`,
   never a silent U+FFFD). That is why there are two decode entries:
   [type aliases](../docs/src/reference/type-aliases.md) keep `str | bytes`
@@ -214,7 +214,7 @@ The locked rulings, user-visible as spells:
   key.
 
 The fusion interplay: the happy path mints `(str, nil)` shaped
-pairs — and in `return encodeJson(v);` the pair never exists: the
+pairs — and in `return encode_json(v);` the pair never exists: the
 return-position destructure (02ced3e) dissolves the mint. Every
 consumer of this pkg rides that lowering, which makes json the
 fusion's real-world proof (the bench row's fuel is the witness).

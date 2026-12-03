@@ -6,7 +6,7 @@
   // door.
   //
   // THE CDN ROW: `pouch` ships as a COMMITTED source zip
-  // (dist/std-v24/pouch.zip, jsDelivr-served at the tag, pinned in
+  // (dist/std-v25/pouch.zip, jsDelivr-served at the tag, pinned in
   // rut.lock — the pin is law at the mount door on every load). pouch is a
   // GENERIC owner — this app's consumer-spelled `Vec<i32>` compiles
   // from the source at the link. The embedder names its load half
@@ -18,6 +18,6 @@
   // the wire), so the gates never touch the network.
   "name": "sort",
     "deps": {
-    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v24/dist/std/pouch.zip" }
+    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/pouch.zip" }
   }
 }

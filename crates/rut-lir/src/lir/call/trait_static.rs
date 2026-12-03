@@ -7,7 +7,7 @@ use crate::lir::*;
 
 impl<'a, 'b> FnCompiler<'a, 'b> {
     /// A STATIC member call on a bound type parameter's concrete type —
-    /// `T.decode(r)` inside a monomorphized body (`decodeJson<T>`'s
+    /// `T.decode(r)` inside a monomorphized body (`decode_json<T>`'s
     /// wrapper story): the body compiles per instantiation, so the
     /// parameter names its substituted concrete type here, and the
     /// member is the type's OWN inherent surface (no-self only — a

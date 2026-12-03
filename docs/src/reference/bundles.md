@@ -520,7 +520,7 @@ pins). The laws:
   bundles), **concrete-class libs** (`http`, `ink`, `strbuild` —
   methods cross on the surface's inherent rows), **and the generic
   owners** (`pouch`, `flow`, `nmapset`, `json`, `futures` —
-  `Vec<Todo>`, `Flow<i32>`, `decodeJson<T>` compile at the link from
+  `Vec<Todo>`, `Flow<i32>`, `decode_json<T>` compile at the link from
   the templates). Instantiation is owner-anchored: a compiled owner
   carries the generic instantiations its own pack closure spelled in
   its ledger — and its generic BODIES as templates inside the binary

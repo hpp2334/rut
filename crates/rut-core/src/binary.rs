@@ -261,7 +261,7 @@ pub enum NativeTy {
     RunContext,
 }
 
-/// One exported GENERIC function (`pub fn decodeJson<T>(..)`): the
+/// One exported GENERIC function (`pub fn decode_json<T>(..)`): the
 /// usable name, its generic parameters in order, and the
 /// placeholder-spelled signature (params/ret carry the `#<param>`
 /// rows). A generic fn's body exists per argument list only — the
@@ -284,7 +284,7 @@ pub struct SurfaceGenericFn {
 
 /// One exported GENERIC body's template row (v22): the placeholder
 /// compilation a generic-owning package ships INSIDE its binary, so a
-/// consumer-spelled shape (`decodeJson<Todo>` — a request the pack-time
+/// consumer-spelled shape (`decode_json<Todo>` — a request the pack-time
 /// closure never saw) monomorphizes at link by id substitution. The row
 /// is the INDEX — the body itself is an ordinary `FuncCode` appended
 /// after the module's functions (`fid`), compiled once at pack against
@@ -744,7 +744,7 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// table v16 reserved (the reservation paid off — that half of the
 /// linkable-classes phase rode without a bump).
 /// v18: the linkable-classes phase, declared-surface half — the
-/// surface gains its exported GENERIC fns (`decodeJson<T>` and
+/// surface gains its exported GENERIC fns (`decode_json<T>` and
 /// friends: name + parameter names + the `#<param>`-spelled
 /// signature). A generic fn's body exists per argument list, so the
 /// consumer mints the mirror instantiation and requests the body from

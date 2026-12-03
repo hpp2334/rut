@@ -154,7 +154,7 @@ async fn do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i32 {
         eprint(f"rgh: CDN {resp!.status()}");
         return 1;
     }
-    let (tree, e) = decodeJsonBytes<Root>(await resp!.body());
+    let (tree, e) = decode_json_bytes<Root>(await resp!.body());
     if (e != nil) {
         let why: DecodeJsonError = e!;
         eprint(f"rgh: bad tree JSON at {why.at}");

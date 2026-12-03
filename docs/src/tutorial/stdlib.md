@@ -364,13 +364,13 @@ is *not* here — those are core's, always available.
 ## `json` — encode and decode
 
 ```rut
-use json::{ decodeJson, encodeJson, JsonArr, JsonI64 };
+use json::{ decode_json, encode_json, JsonArr, JsonI64 };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger("json");
-    let (n, e) = decodeJson<JsonI64>("42");           // (?JsonI64, ?E) — see errors
-    let (s, ee) = encodeJson(JsonArr([JsonI64(1), JsonI64(2), JsonI64(3)]));
+    let (n, e) = decode_json<JsonI64>("42");           // (?JsonI64, ?E) — see errors
+    let (s, ee) = encode_json(JsonArr([JsonI64(1), JsonI64(2), JsonI64(3)]));
     if (e == nil && ee == nil) {
         log.info(f"n={n!.get()} s={s!}");
     }
@@ -384,7 +384,7 @@ n=42 s=[1,2,3]
 A bare `[i64]` never satisfies anything — the wrapper is the
 manufacture, spelled at the call (`JsonArr([JsonI64(1), ..])`), and
 the decode direction names the wrapper as the type argument
-(`decodeJson<JsonArr<JsonI64>>(doc)` then `.to_arr()`); a user type
+(`decode_json<JsonArr<JsonI64>>(doc)` then `.to_arr()`); a user type
 skips all of it by spelling `encode`/`decode` on its own inherent
 impl.
 

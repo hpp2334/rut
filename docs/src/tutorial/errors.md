@@ -107,19 +107,19 @@ library's own shape, `(?T, ?E)`:
 
 ```rut
 // json's entry points
-fn decodeJson<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError);
-fn encodeJson<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError);
+fn decode_json<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError);
+fn encode_json<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError);
 ```
 
 The caller destructures and checks the err half first:
 
 ```rut
-use json::{ decodeJson, JsonI64 };
+use json::{ decode_json, JsonI64 };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger("json");
-    let (n, e) = decodeJson<JsonI64>("42");
+    let (n, e) = decode_json<JsonI64>("42");
     if (e == nil) {
         log.info(f"n={n!.get()}");
     } else {
@@ -158,12 +158,12 @@ pub struct DecodeJsonError {
 The caller picks: branch on `kind`, or just render the fields:
 
 ```rut
-use json::{ decodeJson, JsonI64 };
+use json::{ decode_json, JsonI64 };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger("json");
-    let (bad, be) = decodeJson<JsonI64>("[1,2,3]");
+    let (bad, be) = decode_json<JsonI64>("[1,2,3]");
     if (be != nil) {
         let why = be;
         // rejected at 0: got '[', wanted an i64
@@ -243,14 +243,14 @@ point 1 2
 ## Put it together
 
 ```rut
-use json::{ decodeJson, encodeJson, JsonArr, JsonI64 };
+use json::{ decode_json, encode_json, JsonArr, JsonI64 };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger("json");
 
     // a successful decode: (value, nil)
-    let (n, e) = decodeJson<JsonI64>("42");
+    let (n, e) = decode_json<JsonI64>("42");
     if (e == nil) {
         log.info(f"n={n!.get()}");
     } else {
@@ -260,7 +260,7 @@ entry fn main() {
 
     // encode answers the same shape: (?str, ?EncodeJsonError) —
     // through the spelled wrapper: a bare [i64] never satisfies
-    let (s, ee) = encodeJson(JsonArr([JsonI64(1), JsonI64(2), JsonI64(3)]));
+    let (s, ee) = encode_json(JsonArr([JsonI64(1), JsonI64(2), JsonI64(3)]));
     if (ee == nil) {
         let text = s!;
         log.info(f"s={text}");
@@ -269,7 +269,7 @@ entry fn main() {
     }
 
     // a bad decode: the (nil, err) half answers the failure
-    let (bad, be) = decodeJson<JsonI64>("[1,2,3]");
+    let (bad, be) = decode_json<JsonI64>("[1,2,3]");
     if (be == nil) {
         log.info("unexpected success");
     } else {

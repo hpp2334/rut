@@ -1,8 +1,8 @@
 // json — the 9th std pkg: DIRECT schema-driven JSON for rut.
 //
-//   pub fn encodeJson<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError);
-//   pub fn decodeJson<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError);
-//   pub fn decodeJsonBytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonError);
+//   pub fn encode_json<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError);
+//   pub fn decode_json<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError);
+//   pub fn decode_json_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonError);
 //   pub interface JsonSerialize   { fn encode(self, w: JsonWriter) -> nil; }
 //   pub interface JsonDeserialize { fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError); }
 //
@@ -53,7 +53,7 @@
 // anything — they have no members to have. The wrapper families
 // (`JsonI64`, `JsonF64`, `SOpt`, `JsonArr`, and the foot-of-file
 // `JsonVec`/`JMap*`/`JSet`) are the spelled, per-call manufacture:
-// `encodeJson(JsonI64(64))`, never `encodeJson(64)` — nothing is
+// `encode_json(JsonI64(64))`, never `encode_json(64)` — nothing is
 // auto-inserted, forever.
 //
 // DECODE MODEL: DIRECT — every type's `decode(r)` reads its own
@@ -1311,7 +1311,7 @@ pub interface JsonDeserialize {
 // ---- the wrapper families (the scalar rows) --------------------------
 // One newtype class per scalar shape, both members, one spelled
 // accessor. A primitive crosses ONLY inside its wrapper:
-// `encodeJson(JsonI64(64))` — the wrapper is the manufacture, the
+// `encode_json(JsonI64(64))` — the wrapper is the manufacture, the
 // call site spells it.
 
 pub class JsonI64(i64);
@@ -1525,8 +1525,8 @@ impl<T> JsonArr<T> {
 // ---- the entries (the pair is minted ONLY here) ----
 
 // The exactly-one-nil invariant: success (doc, nil), failure (nil, err).
-// `let (s, e) = encodeJson(v);` destructures in return position.
-pub fn encodeJson<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError) {
+// `let (s, e) = encode_json(v);` destructures in return position.
+pub fn encode_json<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError) {
     let w = JsonWriter::new();
     v.encode(w);
     return w.finish();
@@ -1543,7 +1543,7 @@ fn decode_text<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError) {
     return (v, nil);
 }
 
-pub fn decodeJson<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError) {
+pub fn decode_json<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError) {
     return decode_text<T>(s);
 }
 
@@ -1551,7 +1551,7 @@ pub fn decodeJson<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError) 
 // `bytes::decode()` is lossy and is never trusted on unvalidated input;
 // an invalid octet answers InvalidUtf8 naming the offset and the hex
 // byte, never a silent U+FFFD. Valid bytes re-enter the SAME str cursor.
-pub fn decodeJsonBytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonError) {
+pub fn decode_json_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonError) {
     let n = b.len();
     let i: i32 = 0;
     while (i < n) {
@@ -1640,8 +1640,8 @@ fn utf8_err(byte: u32, at: i32) -> ?DecodeJsonError {
 // class, and satisfaction is having the members on the type's own
 // inherent impl — json cannot grow members on another module's class,
 // and a bare container never derives. The wrapper is the spelled
-// manufacture: `encodeJson(JsonVec(rows))` at the entry,
-// `decodeJson<JsonVec<DocRow>>(doc)` at the sink, `to_vec()` unwraps.
+// manufacture: `encode_json(JsonVec(rows))` at the entry,
+// `decode_json<JsonVec<DocRow>>(doc)` at the sink, `to_vec()` unwraps.
 
 use pouch::{ Vec };
 

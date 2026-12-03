@@ -4,7 +4,7 @@
   // module the loader mounts.
   //
   // THE STD SET: all ten swappable std libs, each a COMMITTED
-  // source zip (dist/std, jsDelivr-served at the std-v24 tag) —
+  // source zip (dist/std, jsDelivr-served at the std-v25 tag) —
   // source compiles with YOUR toolchain, so a zip never goes stale
   // the way compiled IR does.
   // The pins live in `rut.lock` beside this file (machine-generated:
@@ -15,15 +15,15 @@
   // hello (ink only) runs clean with the full set declared.
   "name": "__NAME__",
   "deps": {
-    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v24/dist/std/ink.zip" },
-    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v24/dist/std/pouch.zip" },
-    "flow": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v24/dist/std/flow.zip" },
-    "nmapset": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v24/dist/std/nmapset.zip" },
-    "json": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v24/dist/std/json.zip" },
-    "strbuild": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v24/dist/std/strbuild.zip" },
-    "calc": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v24/dist/std/calc.zip" },
-    "futures": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v24/dist/std/futures.zip" },
-    "http": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v24/dist/std/http.zip" },
-    "sse": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v24/dist/std/sse.zip" }
+    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/ink.zip" },
+    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/pouch.zip" },
+    "flow": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/flow.zip" },
+    "nmapset": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/nmapset.zip" },
+    "json": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/json.zip" },
+    "strbuild": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/strbuild.zip" },
+    "calc": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/calc.zip" },
+    "futures": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/futures.zip" },
+    "http": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/http.zip" },
+    "sse": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/sse.zip" }
   }
 }

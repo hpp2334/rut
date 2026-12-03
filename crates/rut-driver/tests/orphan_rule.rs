@@ -316,7 +316,7 @@ entry fn main() -> i32 {{ return 0; }}
 fn consumer_proves_jsonserialize_on_its_own_type() {
     // the survey probe B's modern replacement: json's interface, the
     // consumer's own type, the members on the consumer's inherent impl
-    // — the boundary check at the encodeJson entry admits it and the
+    // — the boundary check at the encode_json entry admits it and the
     // document comes back
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut program = rut_driver::Bundle::builder();
@@ -334,7 +334,7 @@ fn consumer_proves_jsonserialize_on_its_own_type() {
             rut_driver::Pkg::builder(
                 "main",
                 "\
-use json::{ encodeJson, JsonSerialize, JsonWriter };
+use json::{ encode_json, JsonSerialize, JsonWriter };
 
 class Todo { name: str; n: i64; }
 
@@ -350,7 +350,7 @@ impl Todo {
 }
 
 entry fn main() -> ?str {
-    let (doc, e) = encodeJson(Todo { name: \"a\", n: 1 });
+    let (doc, e) = encode_json(Todo { name: \"a\", n: 1 });
     if (e != nil) { return nil; }
     return doc;
 }

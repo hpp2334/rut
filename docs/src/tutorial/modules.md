@@ -68,7 +68,7 @@ public, always, and its impl methods take no visibility annotation
 ```rut
 use ink::{ Logger };
 use pouch::{ Vec };
-use json::{ decodeJsonBytes, JsonDeserialize };
+use json::{ decode_json_bytes, JsonDeserialize };
 ```
 
 Builtin names — the primitives and their members (the
@@ -114,7 +114,7 @@ greet/
   "deps": {
     // the toolchain's pouch package, from jsDelivr — the pin lives in
     // the app's rut.lock (one lock per walk root)
-    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v24/dist/std/pouch.zip" }
+    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/pouch.zip" }
   }
 }
 ```
@@ -170,7 +170,7 @@ to *your* `rut.jsonc` `deps`):
     "greet": { "path": "../pkg" },
     // the toolchain's ink package, from jsDelivr — the pin lives in
     // this app's rut.lock
-    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v24/dist/std/ink.zip" }
+    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/ink.zip" }
   }
 }
 ```

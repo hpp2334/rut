@@ -38,7 +38,7 @@ fuel used: 978 of Some(1000000)
 
 **The host owns the run; rut owns the data.**
 
-1. `createContainer()` → `opaque` — rut boxes a fresh container and the
+1. `create_container()` → `opaque` — rut boxes a fresh container and the
    host holds the handle (`Value::Opaque`, the Rust-side handle —
    internal names keep theirs). `opaque` is the one cell an
    embedder may keep ([opaque](../../docs/src/reference/opaque.md)).

@@ -128,7 +128,7 @@ project's `rut.lock`** from this CDN — that is the recommended import
 for everything the toolchain ships. A `path` row is for **your own
 local packages**: a sibling directory in the same project (the modules
 tutorial's `greet` app mounting `../pkg` is the shape). The tag
-advances with format changes (`std-v24` today) and is never
+advances with format changes (`std-v25` today) and is never
 re-pointed
 — a lock pin names the current cut's envelope, and an old tag's bytes
 are refused by this toolchain (re-pack, never load back).
@@ -169,7 +169,7 @@ and — by instantiation independence — its exported generic decls ride
   rows with its whole closure riding inside;
 - **generic owners deliver too** — `pouch`, `flow`, `nmapset`, `json`,
   `futures` carry their generic bodies as templates in the binaries,
-  so a consumer's `Vec<Todo>` or `decodeJson<Vec<Todo>>` compiles **at
+  so a consumer's `Vec<Todo>` or `decode_json<Vec<Todo>>` compiles **at
   the consumer's link**: a shape the ledger lacks monomorphizes from
   the template, the body registers under the declaring pkg's spec (one
   row program-wide, identity by owner), and nothing persists (`.rutc`
@@ -341,7 +341,7 @@ through the bundle's scope ledger ([Module bundles](bundles.md)).
 // an app that wants json's whole surface
 {
   "deps": {
-    "json": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v24/dist/std/json.zip" }
+    "json": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/json.zip" }
   }
 }
 ```

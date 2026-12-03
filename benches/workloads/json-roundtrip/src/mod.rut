@@ -2,7 +2,7 @@ use core::{ panic, string_join };
 use ink::{ Logger };
 use pouch::{ Vec };
 use json::{
-    decodeJson, encodeJson, DecodeErrorKind, DecodeJsonError, EncodeJsonError, JsonVec,
+    decode_json, encode_json, DecodeErrorKind, DecodeJsonError, EncodeJsonError, JsonVec,
     JsonDeserialize, JsonReader, JsonSerialize, JsonWriter,
 };
 
@@ -18,8 +18,8 @@ fn assert(c: bool, m: str) { if (!c) { panic(m); } }
 // identical data is what makes cross-row comparisons meaningful).
 // Scale identical: 1200 rows x 6 vals x 3 reps, doc ~204 KB.
 //
-// Per rep: `decodeJson<Vec<DocRow>>(&doc)` DIRECT into typed rows (the
-// schema decides the grammar; no DOM), then `encodeJson(rows)` through
+// Per rep: `decode_json<Vec<DocRow>>(&doc)` DIRECT into typed rows (the
+// schema decides the grammar; no DOM), then `encode_json(rows)` through
 // the same encode path, then the fold. This row is the first that
 // exercises std json end to end (the manifest declares
 // `[deps] json` + `[deps] pouch` — plain path deps; json owns the
@@ -380,12 +380,12 @@ entry fn main() -> nil {
     let first: i64 = 0;
     let first_len: i32 = 0;
     for (let r = 0; r < reps; r += 1) {
-        let d = decodeJson<JsonVec<DocRow>>(doc);
+        let d = decode_json<JsonVec<DocRow>>(doc);
         if (d.1 != nil) {
             panic("json-roundtrip: decode failed");
         }
         let decoded: Vec<DocRow> = d.0!.to_vec();
-        let et = encodeJson(JsonVec(decoded));
+        let et = encode_json(JsonVec(decoded));
         if (et.1 != nil) {
             panic("json-roundtrip: encode failed");
         }

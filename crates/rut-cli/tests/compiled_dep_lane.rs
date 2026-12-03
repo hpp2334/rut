@@ -361,7 +361,7 @@ fn a_ink_consumer_runs_through_the_dependency_lane() {
 
 // ---------------------------------------------------------------------
 // json — the serde package (`docs/src/reference/stdlib.md`, the json
-// page): the generic entries `encodeJson` / `decodeJson` at two
+// page): the generic entries `encode_json` / `decode_json` at two
 // DISTINCT type arguments each (the `JsonI64` and `JsonStr` wrappers —
 // the wrapper law: the spelled, per-call manufacture), plus the pair
 // law's failure arms on a broken lexeme and an out-of-range integer.
@@ -382,36 +382,36 @@ fn a_ink_consumer_runs_through_the_dependency_lane() {
 // ---------------------------------------------------------------------
 
 const JSON_CONSUMER: &str = r#"
-use json::{ JsonI64, JsonStr, encodeJson, decodeJson };
+use json::{ JsonI64, JsonStr, encode_json, decode_json };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger("t");
-    let (num, en) = decodeJson<JsonI64>("64");
+    let (num, en) = decode_json<JsonI64>("64");
     if (en == nil) {
         let iv: JsonI64 = num!;
         log.info(f"i={iv.get()}");
     }
-    let (word, es) = decodeJson<JsonStr>("\"hi\"");
+    let (word, es) = decode_json<JsonStr>("\"hi\"");
     if (es == nil) {
         let sv: JsonStr = word!;
         log.info(f"s={sv.get()}");
     }
-    let (j, ej) = encodeJson(JsonI64(7));
+    let (j, ej) = encode_json(JsonI64(7));
     if (ej == nil) {
         let t: str = j!;
         log.info(f"enc={t}");
     }
-    let (j2, ej2) = encodeJson(JsonStr("out"));
+    let (j2, ej2) = encode_json(JsonStr("out"));
     if (ej2 == nil) {
         let t2: str = j2!;
         log.info(f"enc2={t2}");
     }
-    let (bad, eb) = decodeJson<JsonI64>("{oops");
+    let (bad, eb) = decode_json<JsonI64>("{oops");
     if (eb != nil) {
         log.info("bad rejected");
     }
-    let (over, eo) = decodeJson<JsonI64>("99999999999999999999");
+    let (over, eo) = decode_json<JsonI64>("99999999999999999999");
     if (eo != nil) {
         log.info("overflow rejected");
     }

@@ -140,7 +140,7 @@ declaration surface whose bodies the embedder binds.
 | `pouch` | rut pkg | the growable sequence `Vec<T>` |
 | `flow` | rut pkg (`pouch` + `nmapset` as deps) | the push pipeline (`Flow<E>`, the wrappers) |
 | `nmap_host` / `nmapset` | host pkg + rut pkg | the native key table; `HashMap`/`HashSet` |
-| `json` | rut pkg (`strbuild` + `pouch` + `nmapset` as deps) | `encodeJson` / `decodeJson` / `decodeJsonBytes` + the serde interfaces and the wrapper families |
+| `json` | rut pkg (`strbuild` + `pouch` + `nmapset` as deps) | `encode_json` / `decode_json` / `decode_json_bytes` + the serde interfaces and the wrapper families |
 | `strbuild_host` / `strbuild` | host pkg + rut pkg | the builder rows; the `StringBuilder` class |
 | `calc` | rut pkg (over `calc_host`) | the generic float surface — the `math` module (`sqrt<T requires f32 \| f64>`, the width falls out of the argument) |
 | `calc_host` | host pkg | the math rows + the `PI` constants (bound bare at its root, re-exported through `calc`'s `math`) |
@@ -334,9 +334,9 @@ container wrapper families are json's OWN source, and `strbuild`,
 ([dependency kinds](dependency-kinds.md)).
 
 ```rut
-fn encodeJson<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError);
-fn decodeJson<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError);
-fn decodeJsonBytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonError);
+fn encode_json<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError);
+fn decode_json<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError);
+fn decode_json_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonError);
 
 pub interface JsonSerialize   { fn encode(self, w: JsonWriter) -> nil; }
 pub interface JsonDeserialize { fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError); }
@@ -363,8 +363,8 @@ member/element after the first requires one.
   without asking.
 - **The wrapper law**: primitives and bare containers never satisfy —
   no inherent members to have. The wrapper families are the spelled,
-  per-call manufacture: `encodeJson(JsonI64(64))`, never
-  `encodeJson(64)` — nothing is auto-inserted, forever.
+  per-call manufacture: `encode_json(JsonI64(64))`, never
+  `encode_json(64)` — nothing is auto-inserted, forever.
 
   | wrapper | wraps | members |
   |---|---|---|
@@ -389,7 +389,7 @@ member/element after the first requires one.
   encode details carry `at` and the lazily built `$.rows[3].name` path.
   `Misuse` is data, not a clamp: an unbalanced stack, a close of the
   wrong kind, a key outside an object, or a dangling key.
-- `decodeJsonBytes` is strict UTF-8 (`InvalidUtf8`), never lossy.
+- `decode_json_bytes` is strict UTF-8 (`InvalidUtf8`), never lossy.
 - **Ownership**: json owns everything — the interfaces AND the
   container wrapper families (json's own source); `pouch` and
   `nmapset` are plain `deps`, so the wrappers' `use` heads resolve in

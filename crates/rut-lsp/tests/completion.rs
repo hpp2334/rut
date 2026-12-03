@@ -1486,7 +1486,7 @@ fn a_type_slot_offers_the_auto_import() {
 
 #[test]
 fn a_type_slot_offers_no_value_import() {
-    // the slot is the compiler's cut: json's pub fn `decodeJson`
+    // the slot is the compiler's cut: json's pub fn `decode_json`
     // never rides a type slot — the Type ask filters the tier to
     // types, and the answered labels stay types
     let (io, root) = std_io_world();
@@ -1496,7 +1496,7 @@ fn a_type_slot_offers_no_value_import() {
     let src = "entry fn main() -> nil {\n    let e: decodeJso\n}\n";
     let items = s.complete_at(uri, src, ": decodeJso", 1);
     assert!(
-        import_offer(&items, "decodeJson").is_none(),
+        import_offer(&items, "decode_json").is_none(),
         "a fn never rides a type slot: {:?}",
         labels(&items)
     );

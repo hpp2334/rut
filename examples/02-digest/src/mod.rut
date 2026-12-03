@@ -1423,11 +1423,11 @@ fn json_parse(s: str) -> (opaque, str) {
 entry fn json_enc(o: opaque) -> str {
     let j = opaque::downcast<Json>(o);
     // the member+writer route, spelled directly (the CDN-bundle law:
-    // json's generic-fn bodies are owner-anchored — `encodeJson<Json>`
+    // json's generic-fn bodies are owner-anchored — `encode_json<Json>`
     // can never ride json's binary, because THIS pkg's Json did not
     // exist at json's pack time; the member dispatch here is local —
     // `j.encode(w)` binds Json's own inherent member). Same semantics
-    // as the `encodeJson` wrapper it replaces.
+    // as the `encode_json` wrapper it replaces.
     let w = JsonWriter::new();
     j!.encode(w);
     let (out, e) = w.finish();
@@ -1448,7 +1448,7 @@ entry fn json_roundtrip(s: str) -> (str, str) {
     }
     let vv = opaque::downcast<Json>(v.0);
     // the member+writer route — see json_enc's note (the CDN-bundle
-    // law); same semantics as the `encodeJson` wrapper it replaces
+    // law); same semantics as the `encode_json` wrapper it replaces
     let w = JsonWriter::new();
     vv!.encode(w);
     let (text, e) = w.finish();

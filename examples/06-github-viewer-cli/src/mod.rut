@@ -137,7 +137,7 @@ struct Entry {
 // and a container carries none — so the array shape rides this LOCAL
 // generic fn: at T = Entry it monomorphizes in THIS unit, and
 // `T::decode(r)` dispatches Entry's own `decode` member recursively.
-// (The wrapper route exists — `decodeJson<JsonVec<Entry>>` over
+// (The wrapper route exists — `decode_json<JsonVec<Entry>>` over
 // json's pouch group, `.to_vec()` unwraps — but the direct reader
 // loop keeps the recursive shape in one spelled place.)
 fn decode_entry_files<T requires JsonDeserialize>(r: JsonReader) -> (?Vec<T>, ?DecodeJsonError) {
@@ -243,10 +243,10 @@ struct Root {
     files: ?Vec<Entry>;
 }
 
-// the root decode, shimmed locally. The entry `decodeJsonBytes<Root>`
+// the root decode, shimmed locally. The entry `decode_json_bytes<Root>`
 // itself stays out of reach for the old CDN-bundle reason: json's
 // generic-fn bodies are owner-anchored — only what json's own pack
-// closure spells rides its compiled binary, and `decodeJsonBytes<Root>`
+// closure spells rides its compiled binary, and `decode_json_bytes<Root>`
 // could never be seeded there (this pkg's Root did not exist at json's
 // pack time). This shim is the wrapper's reader-route tail as a LOCAL
 // generic fn: it monomorphizes in THIS unit, `T::decode(r)` dispatches

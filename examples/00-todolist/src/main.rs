@@ -69,7 +69,7 @@ fn main() {
         .unwrap();
 
     // the session: container in, handles out, values back — typed
-    let c: rut_vm::OpaqueRef = vm.call("createContainer", ()).unwrap();
+    let c: rut_vm::OpaqueRef = vm.call("create_container", ()).unwrap();
     let list: u32 = vm.call("create", (c.clone(),)).unwrap();
 
     let mut add =

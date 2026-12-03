@@ -301,7 +301,7 @@ concrete-class libs, **and** — by instantiation independence — the
 generic owners: a request the pack-time ledger lacks monomorphizes from the
 template the binary carries and compiles the body under the declaring
 pkg's spec, at the link, nothing persisted (`Vec<MyTodo>`,
-`decodeJson<T>` — [module bundles](bundles.md) — the std-CDN section).
+`decode_json<T>` — [module bundles](bundles.md) — the std-CDN section).
 A bundle that owns an open generic surface but whose binary carries no
 template bodies refuses at the mount (corrupt or doctored — re-pack
 the directory), and a bundle-mounted json names its

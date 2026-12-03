@@ -5,7 +5,7 @@
   //
   // Publishes COMPILED (the linkable-classes phase): the entries are
   // GENERIC FUNCTIONS, and instantiation is owner-anchored — a consumer
-  // requests `decodeJson<i64>` from this pkg, whose unit compiles the
+  // requests `decode_json<i64>` from this pkg, whose unit compiles the
   // monomorphized body (the surface exports names + signatures; the
   // ledger carries the instantiations), so the container rows travel
   // inside json's binary.

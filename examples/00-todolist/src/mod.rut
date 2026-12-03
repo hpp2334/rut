@@ -2,7 +2,7 @@ use pouch::{ Vec };
 // todolist.rut — a todo-list library in rut, called from Rust.
 //
 // The shape: the HOST owns the session. It asks for an opaque container
-// (`createContainer`), gets back a handle it can hold and pass around
+// (`create_container`), gets back a handle it can hold and pass around
 // (an `opaque` box — the one cell an embedder may keep), and
 // drives CRUD through the `entry fn` surface below. All data — the
 // container, the lists, every row — lives in rut; only primitives,
@@ -105,7 +105,7 @@ impl TodoList {
 }
 
 /// The host-held container: one opaque box around all live lists.
-/// `createContainer` boxes it; every entry takes it back as its first
+/// `create_container` boxes it; every entry takes it back as its first
 /// argument and recovers it with `opaque::downcast<T>` (a wrong box is `nil`).
 struct Lists {
     lists: Vec<TodoList>;    // handle = index; handles stay stable while held
@@ -120,7 +120,7 @@ fn at(c: opaque, h: u32) -> TodoList {
 
 // ---- the host surface (entry = callable by the embedder) ----
 
-entry fn createContainer() -> opaque {
+entry fn create_container() -> opaque {
     let ls: ?Lists = Lists { lists: Vec::new() };
     return opaque(ls);
 }

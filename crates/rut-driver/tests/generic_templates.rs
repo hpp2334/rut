@@ -404,18 +404,18 @@ fn strip_with_a_generic_surface_is_legal_and_still_serves_shapes() {
 #[test]
 fn json_bundle_served_non_boot_arg_shapes() {
     let app = r#"
-use json::{ JsonArr, JsonI64, SOpt, decodeJson };
+use json::{ JsonArr, JsonI64, SOpt, decode_json };
 
 entry fn main() -> str {
-    let (v, e) = decodeJson<JsonArr<JsonI64>>("[7,8,9]");
+    let (v, e) = decode_json<JsonArr<JsonI64>>("[7,8,9]");
     if (e != nil) { return "err-arr"; }
     let a: [JsonI64] = v!.to_arr();
-    let (o, e2) = decodeJson<SOpt<JsonI64>>("null");
+    let (o, e2) = decode_json<SOpt<JsonI64>>("null");
     if (e2 != nil) { return "err-opt"; }
     if (o == nil) { return "opt-gone"; }
     let inner: ?JsonI64 = o!.get();
     if (inner != nil) { return "bad-null"; }
-    let (p, e3) = decodeJson<SOpt<JsonI64>>("5");
+    let (p, e3) = decode_json<SOpt<JsonI64>>("5");
     if (e3 != nil) { return "err-five"; }
     let five = if (p != nil && p!.get() != nil) { 1 } else { 0 };
     return f"n={a.len()}:{five}";

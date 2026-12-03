@@ -160,7 +160,7 @@ impl Json {
 }
 ```
 
-The entry surface then hands the tree to `encodeJson` and flattens
+The entry surface then hands the tree to `encode_json` and flattens
 the `(str, err)` pair it answers. The decode half stays a private
 cursor parser (strings iterate as codepoints, so the source is split
 once into single-char strings and walked by index) — and every decode

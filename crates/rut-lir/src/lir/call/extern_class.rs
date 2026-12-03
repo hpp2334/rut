@@ -278,7 +278,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(ret_ty)
     }
 
-    /// A used GENERIC fn (`decodeJson<i64>(s)`): the type arguments
+    /// A used GENERIC fn (`decode_json<i64>(s)`): the type arguments
     /// resolve from the site's explicit list, else unify structurally
     /// against the placeholder signature (`#T` leaves bind; wrappers
     /// recurse); the mirror instantiation's ledger row names the owner,

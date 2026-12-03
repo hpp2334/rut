@@ -474,7 +474,7 @@ fn reader_surface() {
     }
 }
 
-// ---- decodeJsonBytes: STRICT UTF-8, never the lossy shortcut ----
+// ---- decode_json_bytes: STRICT UTF-8, never the lossy shortcut ----
 
 #[test]
 fn bytes_entry() {

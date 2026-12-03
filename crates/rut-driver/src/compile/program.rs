@@ -2446,7 +2446,7 @@ fn compile_program_inner(
     // Every exported generic decl compiles ONCE here, against its
     // `#<param>` placeholder rows, and the body appends after the
     // module's functions. A consumer-spelled shape the pack-time closure
-    // never saw (`decodeJson<Todo>`) monomorphizes at LINK from these
+    // never saw (`decode_json<Todo>`) monomorphizes at LINK from these
     // rows — the delivery law: a generic surface serves requests from
     // the pack-time ledger OR its templates, never from source. Nested
     // generic calls inside a template cascade to the callee's own

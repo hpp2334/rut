@@ -135,7 +135,7 @@ fn at(c: opaque, h: u32) -> TodoList {
     return lists!!.lists[h as i32]!;
 }
 
-entry fn createContainer() -> opaque {
+entry fn create_container() -> opaque {
     let ls: ?Lists = Lists { lists: Vec::new() };
     return opaque(ls);
 }
@@ -163,7 +163,7 @@ package (for `Vec`), compiles in one call, verifies the binary, and
 then talks to the module through typed closures:
 
 ```rust
-let c: rut_vm::OpaqueRef = vm.call("createContainer", ()).unwrap();
+let c: rut_vm::OpaqueRef = vm.call("create_container", ()).unwrap();
 let list: u32 = vm.call("create", (c.clone(),)).unwrap();
 
 let mut add = |title: &str| -> i32 {

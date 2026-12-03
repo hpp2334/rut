@@ -166,7 +166,7 @@ entry fn main() {
 
 - `dump(JsonI64(64))` — ✓ spelled, sound, per-call. The standard
   library's json package spells exactly this shape for real
-  (`encodeJson(JsonI64(64))` — see
+  (`encode_json(JsonI64(64))` — see
   [core and the swappable packages](stdlib.md)).
 - `dump(64)` — ✗ **forever**. No auto-insertion exists at any layer:
   the constructor call IS the manufacture, and its spelling is the
