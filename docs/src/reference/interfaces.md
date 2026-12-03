@@ -183,7 +183,6 @@ entry fn main() {
 ## Using an interface — the four forms
 
 ```rut
-use pouch::{ Vec };
 use ink::{ Logger };
 
 pub interface Shape { fn area(self) -> f64; }
@@ -205,11 +204,11 @@ entry fn main() {
 
     let s: Shape = Square { side: 2.0 };   // 3. satisfaction assertion
 
-    let shapes: Vec<Shape> = Vec::new();  // 4. heterogeneous: itable boxes
+    let shapes: [Shape] = [];  // 4. heterogeneous: itable boxes
     shapes.push(Circle { r: 1.0 });
     shapes.push(Square { side: 3.0 });
     let total: f64 = 0.0;
-    for (let sh of shapes) { total += sh!.area(); }
+    for (let sh of shapes) { total += sh.area(); }
     log.info(f"total={total}");
 }
 ```

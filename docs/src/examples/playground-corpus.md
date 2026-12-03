@@ -76,23 +76,22 @@ action (the sort writes through the caller's vec). Verbatim, so what
 runs here is exactly what the playground edits:
 
 ```rut
-use pouch::{ Vec };
-// Quicksort — in-place Vec<i32> mutation (vecs are handles: the
+// Quicksort — in-place [i32] mutation (arrays are handles: the
 // mutation is shared with the caller), recursion, explicit conversions.
 
 use ink::{ Logger };
 
-fn swap(xs: Vec<i32>, a: i32, b: i32) {
+fn swap(xs: [i32], a: i32, b: i32) {
     let t = xs[a];
     xs[a] = xs[b];
     xs[b] = t;
 }
 
-fn partition(xs: Vec<i32>, lo: i32, hi: i32) -> i32 {
-    let pivot = xs[hi]!;
+fn partition(xs: [i32], lo: i32, hi: i32) -> i32 {
+    let pivot = xs[hi];
     let i = lo - 1;
     for (let j = lo; j < hi; j += 1) {
-        if (xs[j]! <= pivot) {
+        if (xs[j] <= pivot) {
             i += 1;
             swap(xs, i, j);
         }
@@ -101,7 +100,7 @@ fn partition(xs: Vec<i32>, lo: i32, hi: i32) -> i32 {
     return i + 1;
 }
 
-fn quicksort(xs: Vec<i32>, lo: i32, hi: i32) {
+fn quicksort(xs: [i32], lo: i32, hi: i32) {
     if (lo >= hi) { return; }
     let p = partition(xs, lo, hi);
     quicksort(xs, lo, p - 1);
@@ -110,12 +109,12 @@ fn quicksort(xs: Vec<i32>, lo: i32, hi: i32) {
 
 entry fn main() {
     let log = Logger("sort");
-    let xs = Vec<i32>::from([5, 2, 9, 1, 7, 3, 8, 2]);   // fixed -> growable
+    let xs = [5, 2, 9, 1, 7, 3, 8, 2];   // the array literal — growable
     quicksort(xs, 0, xs.len() - 1);
 
     let out = "";
     for (let i = 0; i < xs.len(); i += 1) {
-        out = f"{out}{xs[i]!} ";      // rebinding `out`; the f-string form builds in place
+        out = f"{out}{xs[i]} ";      // rebinding `out`; the f-string form builds in place
     }
     log.info(f"sorted: {out}");
 }

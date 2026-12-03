@@ -217,7 +217,6 @@ iterating a collection of `Shape` consults each value's itable — the
 compiler picks, and mis-guessing costs one hop, never wrong behavior:
 
 ```rut
-use pouch::{ Vec };
 use ink::{ Logger };
 
 pub interface Shape {
@@ -237,12 +236,12 @@ class Square { side: f64;
 
 entry fn main() {
     let log = Logger("interfaces");
-    let shapes: Vec<Shape> = Vec::new();   // each push checks
+    let shapes: [Shape] = [];   // each push checks
     shapes.push(Circle { r: 1.0 });
     shapes.push(Square { side: 3.0 });
     let total: f64 = 0.0;
     for (let s of shapes) {
-        total += s!.area();       // dispatches per element
+        total += s.area();       // dispatches per element
     }
     log.info(f"total={total} n={shapes.len()}");
 }
@@ -303,7 +302,6 @@ built exactly this way (see
   fills exist for `Shape`).
 
 ```rut
-use pouch::{ Vec };
 use ink::{ Logger };
 
 pub interface Shape {
@@ -323,7 +321,7 @@ class Square { side: f64;
 
 entry fn main() {
     let log = Logger("interfaces");
-    let shapes: Vec<Shape> = Vec::new();
+    let shapes: [Shape] = [];
     shapes.push(Circle { r: 1.0 });
     shapes.push(Square { side: 2.0 });
     let sq = Square { side: 2.0 };
@@ -359,7 +357,6 @@ No import is needed — the marker word IS the designation; the builtin
 sequences never mark one:
 
 ```rut
-use pouch::{ Vec };
 use ink::{ Logger };
 
 class CountUp { n: i32; 
@@ -375,11 +372,11 @@ class CountUp { n: i32;
 entry fn main() {
     let log = Logger("iter");
     let ups = CountUp { n: 4 };
-    let got: Vec<i32> = Vec::new();   // shared: survives the loop's captures
+    let got: [i32] = [];   // shared: survives the loop's captures
     for (let v of ups) {
         got.push(v);
     }
-    log.info(f"n={got.len()} first={got[0]!} last={got[got.len()-1]!}");
+    log.info(f"n={got.len()} first={got[0]} last={got[got.len()-1]}");
 }
 ```
 
@@ -402,7 +399,6 @@ without the marker — their loops are fused, never a per-element call.
 ## Put it together
 
 ```rut
-use pouch::{ Vec };
 use ink::{ Logger };
 
 pub interface Shape {
@@ -436,12 +432,12 @@ entry fn main() {
     let sq = Square { side: 2.0 };
     log.info(f"is shape: {sq is Shape}");
 
-    let shapes: Vec<Shape> = Vec::new();   // heterogeneous storage
+    let shapes: [Shape] = [];   // heterogeneous storage
     shapes.push(Circle { r: 1.0 });
     shapes.push(Square { side: 3.0 });
     let total: f64 = 0.0;
     for (let s of shapes) {
-        total += s!.area();                    // itable per element
+        total += s.area();                     // itable per element
     }
     log.info(f"total={total} n={shapes.len()}");
 }

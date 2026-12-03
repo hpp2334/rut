@@ -339,7 +339,6 @@ Save the program as `literals/src/mod.rut`, then `rut install literals`
 `rut run literals`:
 
 ```rut
-use pouch::{ Vec };
 use ink::{ Logger };
 
 struct Point { x: f32; y: f32 }
@@ -358,15 +357,15 @@ fn literals(name: str) {
     let raw = r"C:\temp\log.txt";    // raw literal: NO escape processing
     let t = f"hi {name}!";           // format literal
     let ch = "h";                    // a 1-codepoint str
-    let arr = [1, 2, 3];         // [i32] — fixed array
-    let zero: Vec<f32> = Vec<f32>::filled(0.0, 1024);  // growable, flat
-    let grow = Vec<i32>::from([1, 2, 3]);  // array -> growable
+    let arr = [1, 2, 3];         // [i32] — array literal
+    let zero: [f32] = [0.0; 1024];     // repeat literal — growable, flat
+    let grow = [1, 2, 3];              // array literal
     arr[0] = 7;                      // a write through the binding
     zero[0] = 9.0f32;
     let bin = bytes(64);             // 64 zeroed octets
     let p = Point { x: 1, y: 2 };    // struct literal: no `new`
 
-    log.info(f"a={a} e={e} d64={d64} ch={ch} p.x={p.x} zero[0]={zero[0]!} len={grow.len()} bin={bin.len()}");
+    log.info(f"a={a} e={e} d64={d64} ch={ch} p.x={p.x} zero[0]={zero[0]} len={grow.len()} bin={bin.len()}");
 }
 
 entry fn main() {

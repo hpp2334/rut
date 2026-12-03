@@ -43,22 +43,22 @@
 // on ITSELF through the pkg test suite; the engine never does.
 //
 // THE DEPENDENCY DIRECTION (the serde model): json owns the interfaces;
-// ALL container wrappers live in json (the wrapper families at the
-// foot of this file, over the pouch/nmapset deps); user types satisfy
-// the interfaces STRUCTURALLY — by spelling the members in their own
+// ALL container wrappers live in json (the wrapper family at the foot
+// of this file, over the nmapset dep); user types satisfy the
+// interfaces STRUCTURALLY — by spelling the members in their own
 // bodies. No runtime reflection, no registration, no
 // containers -> json.
 //
 // THE WRAPPER LAW: primitives and bare containers never satisfy
 // anything — they have no members to have. The wrapper families
 // (`JsonI64`, `JsonF64`, `SOpt`, `JsonArr`, and the foot-of-file
-// `JsonVec`/`JMap*`/`JSet`) are the spelled, per-call manufacture:
+// `JMap*`/`JSet`) are the spelled, per-call manufacture:
 // `encode_json(JsonI64(64))`, never `encode_json(64)` — nothing is
 // auto-inserted, forever.
 //
 // DECODE MODEL: DIRECT — every type's `decode(r)` reads its own
-// expectations straight off the cursor; there is NO DOM. A `Vec<Row>`
-// decode mints exactly the program's own values, once.
+// expectations straight off the cursor; there is NO DOM. A
+// `JsonArr<Row>` decode mints exactly the program's own values, once.
 //
 // THE NUMBER POLICY: the EXPECTED type decides the grammar. i64 takes
 // integer lexemes only (a `.`/exponent lexeme or an overflow is
@@ -97,11 +97,12 @@
 // READER closes the loop: a `\uD800` escape with no valid pair is
 // `Unexpected`, never a silent replacement char.
 //
-// THIS BASE IS POUCH-FREE BY LAW: no `Vec` anywhere — the
+// THIS BASE IS POUCH-FREE: no `Vec` anywhere — the
 // reader/writer grow over fixed `[?T]`/`[T]` columns sized by their own
-// limits. The container impl rows (`Vec` via pouch; the `HashMap`/
-// `HashSet` family via nmapset) ride the wrapper families below —
-// json's own source, the peers plain `deps` (no presence gating).
+// limits. The container wrapper rows (`JsonArr` over `[T]`; the
+// `HashMap`/`HashSet` family via nmapset) ride the wrapper families
+// below — json's own source, the peers plain `deps` (no presence
+// gating).
 
 use core::{ decode_utf8 };
 use strbuild::{ StringBuilder };
@@ -1438,8 +1439,8 @@ pub class JsonReader {
         return true;
     }
 
-    // skip one value grammatically — unknown keys and the [T] two-pass
-    // count ride this; container recursion re-enters the depth law
+    // skip one value grammatically — unknown keys ride this; container
+    // recursion re-enters the depth law
     pub fn skip(self) {
         if (self.err != nil) {
             return;
@@ -1859,10 +1860,8 @@ pub class SOpt<T requires JsonSerialize | JsonDeserialize>(?T) {
 }
 
 // JsonArr<T> — the structural array row. Encode walks forward; decode
-// counts grammatically (skip), rewinds, and decodes into an
-// exactly-sized column — the base is pouch-free by law, so the count
-// comes from the doc, not a growable. (The growable shape is the
-// foot-of-file `JsonVec`.)
+// grows the builtin `[T]` in one pass with `push` — no count, no
+// rewind, no seed.
 pub class JsonArr<T requires JsonSerialize | JsonDeserialize>([T]) {
     pub fn encode(self, w: JsonWriter) -> nil {
         w.begin_array();
@@ -1872,56 +1871,18 @@ pub class JsonArr<T requires JsonSerialize | JsonDeserialize>([T]) {
         w.end_array();
     }
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        let mark = r.offset() as i32;
-        // pass 1: the element count, grammatically
+        let a: [T] = [];
         r.begin_array();
-        let count: i32 = 0;
-        while (r.more()) {
-            r.skip();
-            if (r.error() != nil) {
-                return (nil, r.error());
-            }
-            count += 1;
-        }
-        r.end_array();
-        if (r.error() != nil) {
-            return (nil, r.error());
-        }
-        // rewind (same-module field access — the reader is json's own)
-        r.pos = mark;
-        // pass 2: the elements
-        r.begin_array();
-        let buf: [?T] = [nil; count];
-        let first: ?T = nil;
-        let i: i32 = 0;
         while (r.more()) {
             let (x, e) = T::decode(r);
             if (e != nil) {
                 return (nil, e);
             }
-            buf[i] = x;
-            if (i == 0) {
-                first = x;
-            }
-            i += 1;
+            a.push(x!);
         }
         r.end_array();
         if (r.error() != nil) {
             return (nil, r.error());
-        }
-        if (count == 0) {
-            let empty: [T] = [];
-            let none: ?Self = JsonArr(empty);
-            return (none, nil);
-        }
-        // materialize the fixed array — the first element seeds it
-        // (pouch's `as_array` construction law, generic T has no zero)
-        let seed: T = first!;
-        let a: [T] = [seed; count];
-        let j: i32 = 0;
-        while (j < count) {
-            a[j] = buf[j]!;
-            j += 1;
         }
         let ok: ?Self = JsonArr(a);
         return (ok, nil);
@@ -2086,63 +2047,20 @@ fn utf8_err(byte: u32, at: i32) -> ?DecodeJsonError {
         };
 }
 
-// ---- the container wrapper families (json's own source) ------------
+// ---- the container wrapper family (json's own source) --------------
 //
 // The old `[peer-deps]` group files (group-pouch.rut / group-nmapset.rut)
 // folded here when the peer key retired: the wrappers are plain
-// root-module source, and `pouch` / `nmapset` are plain deps (the
-// manifest's rows), so every consumer gets the whole surface and the
-// packed bundle carries the deps closed (the v12 `deps/` wire).
+// root-module source, and `nmapset` is a plain dep (the manifest's
+// row), so every consumer gets the whole surface and the packed bundle
+// carries the deps closed (the v12 `deps/` wire).
 //
-// THE WRAPPER LAW (the structural-interfaces fork): `Vec` is pouch's
-// class, and satisfaction is having the members on the type's own
-// body — json cannot grow members on another module's class,
+// THE WRAPPER LAW (the structural-interfaces fork): a builtin sequence
+// carries no members, and satisfaction is having the members on the
+// type's own body — json cannot grow members on another module's class,
 // and a bare container never derives. The wrapper is the spelled
-// manufacture: `encode_json(JsonVec(rows))` at the entry,
-// `decode_json<JsonVec<DocRow>>(doc)` at the sink, `to_vec()` unwraps.
-
-use pouch::{ Vec };
-
-// The survey §2.6 matrix rows, wrapped: `Vec<T>` encodes an array,
-// decodes an array — elements through T's own members, per
-// instantiation (the template law: this body monomorphizes per
-// `JsonVec<..>` shape, so `x.encode(w)` / `T::decode(r)` bind the
-// concrete members — nested `JsonVec<JsonVec<i64>>` closes
-// recursively). The bound is the ENCODE direction; the decode member
-// delegates to `T::decode` per instantiation (a decode-only T spells
-// its array shape through `JsonArr`, the base's pouch-free row).
-pub class JsonVec<T requires JsonSerialize | JsonDeserialize>(Vec<T>) {
-    pub fn encode(self, w: JsonWriter) -> nil {
-        w.begin_array();
-        for (let x of self.inner) {
-            x!.encode(w);
-        }
-        w.end_array();
-    }
-
-    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        let v = Vec<T>::new();
-        r.begin_array();
-        while (r.more()) {
-            let (x, e) = T::decode(r);
-            if (e != nil) {
-                return (nil, e);
-            }
-            v.push(x!);
-        }
-        r.end_array();
-        if (r.error() != nil) {
-            return (nil, r.error());
-        }
-        let ok: ?Self = JsonVec(v);
-        return (ok, nil);
-    }
-
-    // the unwrap: the materialized Vec
-    pub fn to_vec(self) -> Vec<T> {
-        return self.inner;
-    }
-}
+// manufacture: `encode_json(JsonArr(rows))` at the entry,
+// `decode_json<JsonArr<DocRow>>(doc)` at the sink, `to_arr()` unwraps.
 
 // ---- the map/set wrapper family (over the nmapset dep) -------------
 //

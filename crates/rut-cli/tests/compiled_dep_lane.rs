@@ -126,43 +126,42 @@ fn a_calc_consumer_runs_through_the_dependency_lane() {
 // flow — the push pipeline (`docs/src/reference/stdlib.md`, the flow
 // page): the spelled adapters at every entry, `map` at two DISTINCT
 // type arguments (R = i32 and R = str), `fold` likewise, the
-// `VecFlow::from_flow` + `collected()` and `SetFlow::from_flow` +
+// `ArrFlow::from_flow` + `collected()` and `SetFlow::from_flow` +
 // `items()` sinks, a chain feeding `for..of`, and stop through `take`.
 // ---------------------------------------------------------------------
 
 const FLOW_CONSUMER: &str = r#"
-use pouch::{ Vec };
-use flow::{ Flow, IntoFlow, FromFlow, VecFlow, SetFlow, ArrFlow, StrFlow };
+use flow::{ Flow, IntoFlow, FromFlow, SetFlow, ArrFlow, StrFlow };
 use nmapset::{ HashSet };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger("flow");
-    let nums: Vec<i32> = Vec::new();
+    let nums: [i32] = [];
     nums.push(1);
     nums.push(2);
     nums.push(3);
     nums.push(4);
-    let src: VecFlow<i32> = VecFlow(nums);
+    let src: ArrFlow<i32> = ArrFlow(nums);
     let picked: Flow<i32> = src.into_flow()
         .map(fn(x: i32) -> i32 { return x * 10; })
         .filter(fn(x: i32) -> bool { return x > 15; });
     log.info(f"picked={picked.count()}");
-    let words: Vec<str> = Vec::from(["ab", "cde"]);
-    let lens: Flow<i32> = VecFlow(words).into_flow()
+    let words: [str] = ["ab", "cde"];
+    let lens: Flow<i32> = ArrFlow(words).into_flow()
         .map(fn(s: str) -> i32 { return s.len(); });
     let total = lens.fold(0, fn(acc: i32, n: i32) -> i32 { return acc + n; });
     log.info(f"total={total}");
-    let out = VecFlow<i32>::from_flow(
+    let out = ArrFlow<i32>::from_flow(
         ArrFlow([5, 6, 7]).into_flow()
             .map(fn(x: i32) -> i32 { return x + 1; })
             .take(2),
     );
-    let got: Vec<i32> = out.collected();
-    log.info(f"got={got[0]!} {got[1]!} {got.len()}");
+    let got: [i32] = out.collected();
+    log.info(f"got={got[0]} {got[1]} {got.len()}");
     let joined = StrFlow("hey").into_flow().fold("", fn(acc: str, c: str) -> str { return f"{acc}{c}"; });
     log.info(f"joined={joined}");
-    let names: Flow<str> = VecFlow(words).into_flow().map(fn(s: str) -> str { return f"<{s}>"; });
+    let names: Flow<str> = ArrFlow(words).into_flow().map(fn(s: str) -> str { return f"<{s}>"; });
     for (let w of names) {
         log.info(f"w={w}");
     }
@@ -176,7 +175,7 @@ entry fn main() {
 fn a_flow_consumer_runs_through_the_dependency_lane() {
     expect_lines(
         "flow",
-        &["flow", "pouch", "nmapset", "ink"],
+        &["flow", "nmapset", "ink"],
         FLOW_CONSUMER,
         &[
             "picked=3",

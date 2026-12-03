@@ -1,16 +1,15 @@
 {
   // flow — the push-pipeline package: `Flow<E>` chains, the
   // `IntoFlow`/`FromFlow` entry/sink interfaces. The base owns the
-  // class, the interfaces, and the builtin structural adapters; the
-  // Vec/set wrapper families (`VecFlow`, `SetFlow` — the old
-  // `[peer-deps]` group files) folded into `mod.rut` as flow's own
-  // source, and `pouch` / `nmapset` are plain deps. The base's own
-  // code stays pouch-free by law (the builtin adapters ride `[T]` /
-  // `str` / `bytes`); only the wrapper families below reach into the
-  // deps. No presence gating, no light mount: every consumer gets the
-  // whole surface, and the packed bundle is CLOSED — its `deps/`
-  // carries the pouch + nmapset groups under identity dirs, so the
-  // wrappers' `use` heads resolve wherever flow travels.
+  // class, the interfaces, and the builtin structural adapters; the set
+  // wrapper family (`SetFlow` — the old `[peer-deps]` group file) folded
+  // into `mod.rut` as flow's own source, and `nmapset` is a plain dep.
+  // The base's own code is pouch-free: the builtin adapters ride `[T]` /
+  // `str` / `bytes`, and `ArrFlow` is both the array entry and the
+  // array sink. No presence gating, no light mount: every consumer gets
+  // the whole surface, and the packed bundle is CLOSED — its `deps/`
+  // carries the nmapset groups under identity dirs, so the wrappers'
+  // `use` heads resolve wherever flow travels.
   //
   // Publishes COMPILED (the linkable-classes phase), mirroring json's
   // manifest shape; the binary carries the generic bodies as templates
@@ -18,9 +17,6 @@
   // at the consumer's link.
   "name": "flow",
   "deps": {
-    "pouch": {
-      "path": "../pouch"
-    },
     "nmapset": {
       "path": "../nmapset"
     }

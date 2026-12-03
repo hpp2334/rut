@@ -235,15 +235,14 @@ member `fn from_flow(it: Flow<E>) -> Self` — carried by the wrappers
 wrapper, every time.
 
 ```rut
-use pouch::{ Vec };
-use flow::{ Flow, IntoFlow, FromFlow, VecFlow };
+use flow::{ Flow, IntoFlow, FromFlow, ArrFlow };
 use ink::{ Logger };
 
 entry fn main() -> nil {
     let log = Logger("flow");
-    let nums: Vec<i32> = Vec::new();
+    let nums: [i32] = [];
     nums.push(1); nums.push(2); nums.push(3); nums.push(4);
-    let src: VecFlow<i32> = VecFlow(nums);       // the spelled manufacture
+    let src: ArrFlow<i32> = ArrFlow(nums);       // the spelled manufacture
     // entry → adapters → consumers: one drive, stage by stage
     let picked: Flow<i32> = src.into_flow()
         .map(fn(x: i32) -> i32 { return x * 10; })

@@ -70,12 +70,11 @@ the rows, never in the grammar ([Module bundles](bundles.md)).
 ### Uses
 
 ```rut
-use pouch::{ Vec };
 use ink::Logger;
 
 entry fn main() {
     let log = Logger("uses");
-    let v = Vec<i32>::new();
+    let v: [i32] = [];
     log.info(f"{v.len()}");
 }
 ```

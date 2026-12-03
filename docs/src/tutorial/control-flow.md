@@ -164,10 +164,9 @@ and no `do..while`.
 arrow is omitted and `return;` (or simply falling off the end) returns:
 
 ```rut
-use pouch::{ Vec };
 use ink::{ Logger };
 
-fn swap(xs: Vec<i32>, a: i32, b: i32) {
+fn swap(xs: [i32], a: i32, b: i32) {
     let t = xs[a];
     xs[a] = xs[b];
     xs[b] = t;
@@ -176,9 +175,9 @@ fn swap(xs: Vec<i32>, a: i32, b: i32) {
 
 entry fn main() {
     let log = Logger("swap");
-    let xs = Vec<i32>::from([1, 2, 3]);
+    let xs = [1, 2, 3];
     swap(xs, 0, 2);
-    log.info(f"first={xs[0]!} last={xs[2]!}");
+    log.info(f"first={xs[0]} last={xs[2]}");
 }
 ```
 

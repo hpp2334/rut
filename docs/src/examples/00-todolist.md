@@ -47,7 +47,6 @@ drives through its `entry fn` surface:
 
 ```rut
 use ink::{ Logger };
-use pouch::{ Vec };
 
 struct Todo {
     id: i32;
@@ -56,11 +55,11 @@ struct Todo {
 }
 
 pub class TodoList {
-    items: Vec<Todo>;         // unannotated members = module-private
+    items: [Todo];            // unannotated members = module-private
     next_id: i32;
 
     pub fn new() -> Self {
-        return Self { items: Vec::new(), next_id: 1 };
+        return Self { items: [], next_id: 1 };
     }
 
     // ---- CREATE ----
@@ -75,12 +74,12 @@ pub class TodoList {
     // ---- DELETE ----
 
     pub fn remove(self, id: i32) -> bool {
-        let kept: Vec<Todo> = Vec::new();
+        let kept: [Todo] = [];
         let removed = false;
         for (let t of self.items) {
-            when (t!.id == id) {
+            when (t.id == id) {
                 true -> { removed = true; },   // drop the row
-                else -> { kept.push(t!); },    // keep everything else
+                else -> { kept.push(t); },     // keep everything else
             }
         }
         if (removed) {
@@ -125,16 +124,16 @@ library boxes its whole container once and the host holds the handle:
 
 ```rut
 struct Lists {
-    lists: Vec<TodoList>;    // handle = index; handles stay stable while held
+    lists: [TodoList];       // handle = index; handles stay stable while held
 }
 
 fn at(c: opaque, h: u32) -> TodoList {
     let lists = opaque::downcast<?Lists>(c);
-    return lists!!.lists[h as i32]!;
+    return lists!!.lists[h as i32];
 }
 
 entry fn create_container() -> opaque {
-    let ls: ?Lists = Lists { lists: Vec::new() };
+    let ls: ?Lists = Lists { lists: [] };
     return opaque(ls);
 }
 

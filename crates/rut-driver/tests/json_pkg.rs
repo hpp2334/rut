@@ -389,7 +389,7 @@ fn opt_mapping() {
 fn depth_decode() {
     // the reader's own container ops enforce the cap directly: 200 open
     // brackets answer Depth at the 129th (a DIRECT schema like
-    // `Vec<i64>` answers WrongType at the first type mismatch long
+    // `JsonArr<i64>` answers WrongType at the first type mismatch long
     // before doc nesting accrues — the type, not the doc, is the law)
     let mut vm = vm_at(PKG);
     let out: String = vm.call("reader_depth", ()).unwrap();

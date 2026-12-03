@@ -139,14 +139,13 @@ returns, parameters.
 
 ```rut
 use ink::{ Logger };
-use pouch::{ Vec };
 
 struct Point { x: i32; y: i32; }
 
 entry fn main() {
     let log = Logger("t");
     let boxes: [opaque] = [opaque(Point { x: 3, y: 4 }), opaque("two")];
-    let vec: Vec<opaque> = Vec::from([opaque(5)]);
+    let vec: [opaque] = [opaque(5)];
     log.info(f"{boxes.len()} {vec.len()}");
 }
 ```

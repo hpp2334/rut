@@ -22,7 +22,6 @@ functions are not accepted in this build (there is no mutable module
 state; programs build their state in `main`).
 
 ```rut
-use pouch::{ Vec };
 use ink::{ Logger };
 
 struct Point { x: f32; y: f32 }
@@ -67,7 +66,6 @@ dial — `pub fn` exports, plain `fn` stays module-private.
 
 ```rut
 use ink::{ Logger };
-use pouch::{ Vec };
 use json::{ decode_json_bytes, JsonDeserialize };
 ```
 
@@ -121,15 +119,14 @@ greet/
 
 ```rut
 // greet/pkg/src/mod.rut
-use pouch::{ Vec };
 
 pub struct Greeting {
     to: str;
-    lines: Vec<str>;
+    lines: [str];
 
 
     pub fn new(to: str) -> Self {
-        return Self { to: to, lines: Vec::new() };
+        return Self { to: to, lines: [] };
     }
 
     pub fn add(self, line: str) {

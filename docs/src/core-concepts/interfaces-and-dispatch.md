@@ -95,7 +95,6 @@ object-type keyword:
 
 ```rut
 use ink::{ Logger };
-use pouch::{ Vec };
 
 pub interface Area {
     fn area(self) -> f64;
@@ -124,10 +123,10 @@ fn blit(g: Canvas, s: Area) { g.render(s.area()); }   // a parameter over any Ar
 entry fn main() {
     let log = Logger("shapes");
     let g = Canvas { log: log };
-    let mixed: Vec<Area> = Vec::new();   // heterogeneous storage
+    let mixed: [Area] = [];   // heterogeneous storage
     mixed.push(Circle { r: 1.0 });
     mixed.push(UnitSquare { side: 2.0 });
-    for (let s of mixed) { blit(g, s!); }
+    for (let s of mixed) { blit(g, s); }
 }
 ```
 
