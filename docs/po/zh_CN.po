@@ -34008,7 +34008,7 @@ msgid ""
 "`rut.lock` — the set's pins, rendered through the lock grammar ([`install`]"
 "(#install) is its re-writer); `src/mod.rut` — the ink hello"
 msgstr ""
-"`rut.jsonc`——派生包名加整个可换 std 集合（九个包），作为 `@std-v26` 标签下未"
+"`rut.jsonc`——派生包名加整个可换 std 集合（十个包），作为 `@std-v26` 标签下未"
 "固定的 url 依赖（源码压缩包）；`rut.lock`——集合的固定值，经锁语法渲染"
 "（[`install`](#install) 是它的改写者）；`src/mod.rut`——ink hello"
 
