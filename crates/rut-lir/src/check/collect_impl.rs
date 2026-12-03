@@ -6,7 +6,7 @@ use super::*;
 impl<'a> Ctx<'a> {
     /// Pass 2 — an `impl` block: `impl T { .. }` attaches
     /// inherent methods to the target (the type's module only — a local
-    /// struct/class, or a `builtin class` this module owns through its
+    /// struct/class, or a source class this module owns through its
     /// surface); `impl I for T { .. }` registers a trait impl (any
     /// module) after coverage checks, and its methods enter the
     /// monomorphization queue eagerly so vtables carry real ids.

@@ -219,7 +219,7 @@ entry fn main() -> i32 { let a = A { n: 9 }; return 0; }
     assert!(flat.disposal_impls.iter().filter(|f| f.is_some()).count() >= 1);
 }
 
-/// Import gating (the `pub builtin` spelling): `DisposalContext`
+/// Import gating (core's `pub` surface): `DisposalContext`
 /// resolves ONLY through `use core::{ .. }` — the bare source fails
 /// compilation naming the fix exactly, and the imported source compiles
 /// and runs. (`Disposal` itself is GONE — the `[disposal]` marker needs

@@ -15,11 +15,11 @@
   // Callers bind the module and qualify: `use calc::{ math }` then
   // `math::sqrt(x)` / `math::PI` — or the fully-qualified
   // `calc::math::sqrt(x)` with no use. The CONSTANTS are calc_host's
-  // SURFACE LETS (`pub let PI: f64 = ..;` in its calc.d.rut — the
+  // surface consts (`pub const PI: f64 = ..;` in its calc.d.rut — the
   // manifest's `consts` key is retired), re-exported through math's
   // `pub use calc_host::{ PI, .. }` — callers never touch the host
   // pkg. The INTEGER numeric methods (`wrapping_*`, `saturating_*`,
-  // `checked_*`) are core's `builtin impl` methods; `NAN` is core's
+  // `checked_*`) are core's integer primitive methods; `NAN` is core's
   // too (`use core::{ NAN }`).
   "name": "calc",
   "deps": {

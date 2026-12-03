@@ -363,11 +363,11 @@ fn reassignment_invalidates_a_stale_origin() {
 }
 
 #[test]
-fn builtin_composites_take_no_impl_blocks() {
-    // the closed-contract law: a builtin class's members are the
-    // engine's closed surface — the fork withdrew the `[T]`/`opaque`
-    // impl-block escape entirely (the old `LaunchedTask<T>` pattern
-    // dies with it; capability on a composite is a wrapper's job)
+fn primitive_composites_take_no_impl_blocks() {
+    // the closed-contract law: a primitive's members are the engine's
+    // closed surface — the fork withdrew the `[T]`/`opaque` impl-block
+    // escape entirely (the old `LaunchedTask<T>` pattern dies with it;
+    // capability on a composite is a wrapper's job)
     let ds = diags_of(
         "impl<T> [T] {\n\
              fn first(self) -> i32 { return 7; }\n\
@@ -377,9 +377,9 @@ fn builtin_composites_take_no_impl_blocks() {
     assert!(
         ds.iter()
             .any(|d| d.contains("impl target must be a struct, class, or enum")),
-        "a builtin composite takes no impl block: {ds:?}"
+        "a primitive composite takes no impl block: {ds:?}"
     );
-    // and the concrete builtin class
+    // and the concrete primitive
     let ds = diags_of(
         "impl opaque {\n\
              fn peek(self) -> i32 { return 1; }\n\

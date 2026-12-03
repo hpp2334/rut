@@ -621,11 +621,12 @@ impl<'a> GraphCompiler<'a> {
             self.ensure_use(spec, &dep)?;
             uses.push(dep);
         }
-        // the mounted prelude rides every compilation unit: its AMBIENT
-        // names need no `use` (a `use core::{ .. }` statement stays
-        // legal but redundant for them), while the `pub builtin`
-        // spellings bind only when the module's use named them — the
-        // binding loops read each row's ambient bit.
+        // the mounted core tree rides every compilation unit: the name
+        // prelude is exactly the primitive items, so primitive names
+        // need no `use` (a `use core::{ .. }` statement stays legal but
+        // redundant for them), while core's `pub` names bind only when
+        // the module's use named them — the binding loops read each
+        // row's ambient bit.
         if spec != "core"
             && self.session.resolve("core").is_ok()
             && !uses.iter().any(|u| u == "core")

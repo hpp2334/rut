@@ -244,7 +244,7 @@ fn prefix_question_binds_the_following_type_term() {
 
 #[test]
 fn impl_over_the_array_type_is_withdrawn() {
-    // `impl<T> [T] { .. }` — the fork withdrew the builtin-composite
+    // `impl<T> [T] { .. }` — the fork withdrew the primitive-composite
     // impl block (the engine's member surface is closed; capability on
     // a composite is a wrapper's job)
     let ds: Vec<String> = compile(
@@ -263,6 +263,6 @@ fn impl_over_the_array_type_is_withdrawn() {
     assert!(
         ds.iter()
             .any(|d| d.contains("impl target must be a struct, class, or enum")),
-        "a builtin composite takes no impl block: {ds:?}"
+        "a primitive composite takes no impl block: {ds:?}"
     );
 }

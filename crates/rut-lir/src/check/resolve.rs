@@ -263,9 +263,9 @@ impl<'a> Ctx<'a> {
     }
 
     /// The impl-head / naming-position diagnostic for a spelled engine
-    /// contract: the `builtin trait` row kind is gone, and each of the
-    /// two gated names has exactly one replacement. `Future` and
-    /// `RunContext` are closed builtin CLASSES, not gated traits — an
+    /// contract: the old trait row kind is gone, and each of the two
+    /// gated names has exactly one replacement. `Future` and
+    /// `RunContext` are ordinary `core` source classes, not traits — an
     /// unbound spelling of either falls to the ordinary use-gate.
     pub fn engine_contract_head_error(&self, name: IdentId) -> Option<String> {
         if name == sym::ITERABLE {
@@ -283,7 +283,7 @@ impl<'a> Ctx<'a> {
 
     /// The engine-minted `RunContext` cx record: one field —
     /// the frame edge — laid out per `rut_core::async_frame`. The NAME
-    /// is the surface spelling (v20: the closed `builtin class` row),
+    /// is core's source-class spelling (`rut/core/src/run_context.rut`),
     /// so the weave's injected `cx` binding and the class's members all
     /// land on this one type; its members
     /// inline as field ops in the weave and in user bodies alike.
@@ -390,21 +390,17 @@ impl<'a> Ctx<'a> {
                     }
                     return p;
                 }
-                // `Weak<T>` resolves like every builtin now —
+                // `Weak<T>` resolves like every core class now —
                 // the pre-weak M5 stub ("not supported in this build") that
-                // pre-reserved the name is gone; the gated native types
-                // (`Weak`, `DisposalContext`) reach the `core_ty` match
-                // below the same way every row here does: only once the
-                // unit's `use` bound the name (the ambient rows —
-                // `Opaque`, `StackTrace` — bind in every unit without it).
-                // a used core builtin container: the
-                // prelude is used, never ambient — `Opaque`
-                // resolves only when the name was bound from the core
-                // surface (`[T]` never reaches here — it is `TyArray`).
-                // The import-GATED rows (`pub builtin` — `Weak`,
-                // `DisposalContext`, …) bind in the module whose file
-                // used them (the per-file binding law); the ambient
-                // prelude rows bind everywhere.
+                // pre-reserved the name is gone; the gated core classes
+                // (`Weak`, `StackTrace`, `DisposalContext`, …) bind under
+                // the ordinary used-surface path: only once the unit's
+                // `use` bound the name (the primitives — `opaque`, `[T]`'s
+                // `TyArray` — bind in every unit without it).
+                // A used core class is action, never ambient: it binds in
+                // the module whose file used it (the per-file binding law),
+                // while the name prelude (the primitive items) binds
+                // everywhere.
                 // `opaque` is the erasure primitive — ambient by kind,
                 // a boot row (a declared/used type of the same name
                 // shadows it, RFC 0005)
@@ -418,9 +414,9 @@ impl<'a> Ctx<'a> {
                     }
                     return TY_OPAQUE;
                 }
-                // `Future<T>` is core's surface name for the engine's
-                // async handle: bound through `use core::{ Future }`,
-                // the resolver mints the internal frame-handle row (the
+                // `Future<T>` is core's source class for the engine's
+                // async handle: bound through `use core::{ Future }`, the
+                // resolver instantiates the class at the element (the
                 // weave's ABI). Exactly one parameter.
                 if name == sym::FUTURE
                     && (self.extern_type(name).is_some()

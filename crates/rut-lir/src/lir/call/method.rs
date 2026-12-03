@@ -87,7 +87,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // receiver silence (the quiet-audit law): a method call on the
         // poison row resolves NOTHING and diagnoses NOTHING — the
         // failure that minted the row already diagnosed, so every
-        // downstream lane here (union capability, builtin impls, the
+        // downstream lane here (union capability, primitive impls, the
         // prim contracts, the no-method residue) must never speak
         if self.ctx.ty_is_err(rt) {
             return Err(());
@@ -137,7 +137,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // member contracts: the `str`/`bytes` conversions are the
         // GATED free fns (`encode_utf8`/`decode_utf8`/
         // `decode_utf8_lossy` — the ambient-vocabulary law), the
-        // numeric widths' methods ride the `builtin impl` table above.
+        // numeric widths' methods ride the primitive-impl table above.
         match self.ctx.types.kind(rt) {
             TyKind::Str => {
                 if name == sym::SLICE && args.len() == 2 {

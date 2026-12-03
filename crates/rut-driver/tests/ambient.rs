@@ -96,7 +96,7 @@ fn the_ambient_prelude_binds_the_vocabulary_beyond_the_gated_names() {
     assert_eq!(v, 6);
 }
 
-/// The import-gated core names (the `pub builtin` spellings):
+/// The import-gated core names (core's `pub` surface):
 /// EVERY fn and every opt-in class resolves ONLY through
 /// `use core::{ .. }` — the bare spelling names the fix exactly —
 /// while the engine's weave never consults user scope: the fused
@@ -133,7 +133,7 @@ fn the_gated_names_require_the_import() {
             assert!(out.program.is_none(), "the bare spelling must not compile");
         } else {
             // the gated name resolves through the use: the closed
-            // builtin class sits in type position fine
+            // a gated class sits in type position fine
             assert!(
                 out.diags.is_empty(),
                 "the imported Future type-checks: {:?}",

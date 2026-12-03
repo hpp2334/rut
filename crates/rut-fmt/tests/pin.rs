@@ -572,7 +572,7 @@ fn short_stays_flat() {
 #[test]
 fn impl_mode_round_trips_a_primitive_int() {
     // a boot primitive is a TOP-LEVEL item now — ambient by kind, no
-    // `prelude builtin` prefix; the print re-derives nothing
+    // visibility or modifier prefix; the print re-derives nothing
     let src = "primitive i32 {\n\
                fn wrapping_add(self, y: i32) -> i32;\n\
                fn checked_add(self, y: i32) -> (i32, bool);\n\

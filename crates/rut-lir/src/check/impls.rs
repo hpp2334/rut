@@ -621,7 +621,7 @@ impl<'a> Ctx<'a> {
 
     /// The capability probe behind union bounds (native-fastpath
     /// phase 1): does `ty` provide `name` as a method?
-    /// Surfaces scanned: the str/bytes members, prim `builtin impl`s,
+    /// Surfaces scanned: the str/bytes members, primitive impls,
     /// the declaring decls' inherent methods, and used classes' carried
     /// rows. Arity/signature stay the
     /// call's business: this answers "a member can be called this way".

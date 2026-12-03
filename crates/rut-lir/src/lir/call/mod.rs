@@ -1304,12 +1304,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         false
     }
 
-    /// A tuple widens to a tuple when each field has the SAME spelling:
-    /// equality by structure (a carried row may be NAME-ONLY) and nested
-    /// tuples recurse. There is NO implicit `T -> ?T` step — tuple
-    /// fields are stored raw, and the slot-coercion lane emits no
-    /// element-wise `MakeOpt`; `?T -> T` is the explicit-assert law's
-    /// (`!`) in any case.
+    /// A tuple (or an optional-wrapped tuple) widens when each field has
+    /// the SAME spelling: equality by structure (a carried row may be
+    /// NAME-ONLY) and nested / `?`-wrapped tuples recurse. There is NO
+    /// implicit `T -> ?T` step INSIDE a tuple's fields — tuple fields are
+    /// stored raw, and the slot-coercion lane emits no element-wise
+    /// `MakeOpt`; `?T -> T` is the explicit-assert law's (`!`) in any
+    /// case. The `Opt`-to-`Opt` arm recurses only because both sides
+    /// already carry the optionality.
     fn tuple_widenable(&self, from: TypeId, to: TypeId) -> bool {
         if from == to || self.ctx.spells_same(from, to) {
             return true;

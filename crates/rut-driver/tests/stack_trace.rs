@@ -1,6 +1,6 @@
-//! `capture_stacktrace()` + the `StackTrace` builtin class (
-//! err-channel phase 2). The surface is the `builtin class` row —
-//! a pure signature contract; the engine implements it. The pins here:
+//! `capture_stacktrace()` + the `StackTrace` class (err-channel phase 2;
+//! now ordinary `core` source in `rut/core/src/stacktrace.rut`). The
+//! class wraps the engine's opaque trace handle. The pins here:
 //!
 //! - the frame walk: RAW frames, innermost first, `[c, b, a]` order at
 //!   known nesting (names exact);

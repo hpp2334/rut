@@ -52,9 +52,9 @@ pub type SigKey = (
 
 // ---- the per-file binding law ----
 
-/// The ambient site key: the wildcard "file" the core prelude's
-/// AMBIENT rows (`prelude builtin` — the documented prelude law) bind
-/// under. Every module resolves through it — the accessors fall back
+/// The ambient site key: the wildcard "file" the name prelude's
+/// ambient rows bind under (the prelude is exactly the primitive
+/// items by kind). Every module resolves through it — the accessors fall back
 /// to it after the per-file key misses — while a use binding never
 /// collides with it (a real mod path is never this text). Public
 /// because the driver's binding passes spell it at the ambient
@@ -700,10 +700,9 @@ pub struct Ctx<'a> {
     /// `(binding file mod path, name)` -> signature + the exporter's
     /// scope-qualified function id. Per-file (the per-file binding
     /// law): a `use` binds ITS OWN file — file A's `use pkga::{dup}`
-    /// and file B's `use pkgb::{dup}` are two live bindings. The
-    /// ambient prelude rows (the `prelude builtin` spellings) bind
-    /// under [`AMBIENT_SITE`], the wildcard site every module resolves
-    /// through.
+    /// and file B's `use pkgb::{dup}` are two live bindings. Ambient
+    /// primitive rows bind under [`AMBIENT_SITE`], the wildcard site
+    /// every module resolves through; core's `pub` fns are use-gated.
     pub extern_fns: std::collections::HashMap<(String, IdentId), ExternFn>,
     /// The host future lane's minted machinery, one per async host fn
     /// this unit calls (phase 4): `(binding file, extern fn name)` ->
@@ -711,7 +710,7 @@ pub struct Ctx<'a> {
     /// the Future inst). Idempotent per (file, fn) — the mint runs at
     /// the first call site of that file's binding.
     pub host_async: std::collections::HashMap<(String, IdentId), HostAsyncLayout>,
-    /// core's `builtin impl` numeric methods: method
+    /// core's primitive numeric methods: method
     /// name → `(receiver prim, lowering id)` — ambient on primitives
     pub builtin_impls: std::collections::HashMap<IdentId, Vec<(TypeId, rut_core::ops::Intrinsic)>>,
     /// used constants (native modules: `calc::PI`):
@@ -1205,8 +1204,8 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// The `core` not-in-scope diagnostic: an import-gated core name
-    /// (the `pub builtin` spellings) names the fix exactly —
+    /// The `core` not-in-scope diagnostic: an import-gated core `pub`
+    /// name names the fix exactly —
     /// `` `Disposal` is not in scope — `use core::{ Disposal }` ``.
     /// `None` when `n` is not one — the caller keeps its ordinary
     /// message (retired names are ordinary identifiers: they fall to

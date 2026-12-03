@@ -472,7 +472,7 @@ fn scaffolded_project_runs_against_a_local_server() {
 
     // the reviewer's probe, STANDING: a consumer that USES calc over
     // the frozen pins. The v17 envelope's calc_host carries its
-    // constants as SURFACE LETS (the one spelling), so `math.rut`'s
+    // constants as surface consts (the one spelling), so `math.rut`'s
     // `pub use calc_host::{ PI, .. }` re-export resolves and the probe
     // prints PI and sqrt through the ordinary module path
     let probe = "use calc::{ math };\nuse ink::{ Logger };\n\nentry fn main() {\n    let log = \

@@ -9,7 +9,7 @@
 //!
 //! The interner pre-interns a fixed **well-known table**, so
 //! ids `0..WELL_KNOWN.len()` mean the same name in every interner instance.
-//! Special names (`self`, `Self`, `nil`, the builtin members, the
+//! Special names (`self`, `Self`, `nil`, the primitive members, the
 //! primitives) compare as `IdentId` equality — never by text:
 //!
 //! ```
@@ -293,7 +293,7 @@ pub const FROM: IdentId = IdentId(32);
 pub const ZEROED: IdentId = IdentId(33);
 pub const FROM_CODE: IdentId = IdentId(34);
 pub const BUF: IdentId = IdentId(35);
-// core's numeric-method names (the integer prims' `builtin primitive` bodies) + `NAN`, core's first const — well-known so every interner
+// core's numeric-method names (the integer prims' `primitive` bodies) + `NAN`, core's first const — well-known so every interner
 // agrees on the method-table keys
 pub const WRAPPING_ADD: IdentId = IdentId(36);
 pub const WRAPPING_SUB: IdentId = IdentId(37);
@@ -310,7 +310,7 @@ pub const NAN: IdentId = IdentId(46);
 // other; every other binding shares its cell)
 pub const CLONE: IdentId = IdentId(47);
 // the StackTrace surface: the opt-in
-// capture fn, the builtin class name, and its member contract —
+// capture fn, the class name, and its member contract —
 // well-known so every interner agrees on the surface names
 pub const CAPTURE_STACKTRACE: IdentId = IdentId(48);
 pub const STACK_TRACE: IdentId = IdentId(49);
@@ -334,7 +334,7 @@ pub const PUSH: IdentId = IdentId(58);
 pub const PUSH_CODE: IdentId = IdentId(59);
 pub const FINISH: IdentId = IdentId(60);
 
-// the weak-reference surface: the `Weak<T>` builtin class
+// the weak-reference surface: the `Weak<T>` class
 // and its one member `upgrade()` (`docs/src/reference/weak-refs.md`)
 pub const WEAK: IdentId = IdentId(61);
 pub const UPGRADE: IdentId = IdentId(62);

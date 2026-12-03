@@ -741,9 +741,8 @@ fn compile_program_inner(
                 }
             }
         }
-        // the prelude's const stays USE-GATED: the builtin
-        // names ride ambient (builtin-surface phase 2 — `core` is bound
-        // into every unit), its const does not — `NAN` is
+        // core's const stays USE-GATED: the primitive names ride the
+        // name prelude ambient by kind, its const does not — `NAN` is
         // `use core::{NAN}` explicit. Other pkgs' consts bind where
         // their use was written (bare at the pkg's root). A `pub use`
         // const binding is a RE-EXPORT EDGE: the row also rides this

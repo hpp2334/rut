@@ -1932,9 +1932,9 @@ fn unsuffixed_int_literals_must_fit_i32() {
 }
 
 #[test]
-fn builtin_impl_numeric_methods_run() {
-    // core's `builtin impl <int>` methods (ambient on the primitives,
-    // compiler-lowered) + `calc`'s generic float surface: the width
+fn primitive_numeric_methods_run() {
+    // core's integer primitive methods (ambient by kind on the
+    // primitives, compiler-lowered) + `calc`'s generic float surface: the width
     // falls out of the argument (`math::sqrt(2.0f64)` is the f64
     // row), and the constants are calc_host's manifest consts,
     // re-exported through calc's math module (`math::PI`). The

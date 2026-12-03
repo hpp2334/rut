@@ -9,7 +9,7 @@
   // install (`.host_pkg(rut_std::math::pkg())`) — the declaration
   // mounts, the embedding Rust binds.
   //
-  // The CONSTANTS are the SURFACE LETS (calc.d.rut's `pub let PI:
+  // The CONSTANTS are the surface consts (calc.d.rut's `pub const PI:
   // f64 = ..;` rows — the manifest's `consts` key is retired) and
   // bind BARE at this pkg's root (`use calc_host::{ PI }`); `calc`'s
   // math module re-exports the family (`pub use calc_host::{ PI, .. }`),
@@ -18,8 +18,8 @@
   //   PI TAU E SQRT_2 LN_2 LN_10 LOG2_E LOG10_E INFINITY
   //   NEG_INFINITY EPSILON MAX MIN MIN_POSITIVE.
   //
-  // Contract (std/core.d.rut): the surface is kept TRUE to the
-  // implementation — signatures match the mount tables, never
+  // Contract (the declaration surface): the surface is kept TRUE to
+  // the implementation — signatures match the mount tables, never
   // aspirational.
   "name": "calc_host",
   "type": "host",

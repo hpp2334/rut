@@ -45,11 +45,11 @@ use rut_core::async_frame as af;
 const FUTURE_NIL_OBJ: &str = "Future<nil>";
 
 /// The element spelling inside a `Future<T>` class name — the compiler's
-/// `Ctx::elem_spelling` mirror. Boot optionals' rows ride the shell
-/// convention (the `?str`/`?bytes`/`?opaque` rows are named `str`/…),
-/// and the class name is the only carrier of the element across the
-/// binding, so an optional element MUST spell its `?` or the mint's
-/// `Future<T>` lookup loses the optionality.
+/// `Ctx::elem_spelling` mirror. The class name is the only carrier of
+/// the element across the binding, so an optional element MUST spell its
+/// `?` or the mint's `Future<T>` lookup loses the optionality. (The boot
+/// optional rows are themselves named `?str`/`?bytes`/`?opaque` —
+/// `sym.rs`'s `WELL_KNOWN` table.)
 fn answer_spelling(vm: &Vm, ty: u32) -> String {
     let n = vm.prog.type_name(ty).to_string();
     if matches!(vm.prog.types.kind(ty), rut_core::types::TyKind::Opt { .. }) && !n.starts_with('?')

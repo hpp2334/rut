@@ -1,5 +1,5 @@
 //! Compiler-lowered numeric methods: the operations
-//! the integer primitives' own `builtin primitive` bodies declare and the frontend expands
+//! the integer primitives' own `primitive` bodies declare and the frontend expands
 //! inline at the METHOD call — `x.wrapping_add(y)` — instead of calling:
 //! `wrapping_*`, `saturating_*`, `checked_*` integer arithmetic. Each
 //! lowering is a fixed sequence of typed ops (`WAddI`/`WSubI`/`WMulI`/

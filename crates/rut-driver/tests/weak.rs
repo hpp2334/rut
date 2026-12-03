@@ -1,7 +1,7 @@
 //! `Weak<T>` — the weak reference. The
-//! surface is the `builtin class` row beside `StackTrace`,
-//! constructed by the class method `Weak::new(v)` with one
-//! member `upgrade() -> ?T`. The pins here:
+//! surface is an ordinary `core` source class (`rut/core/src/weak.rut`)
+//! beside `StackTrace`, constructed by the class method `Weak::new(v)`
+//! with one member `upgrade() -> ?T`. The pins here:
 //!
 //! - alive round trip: `upgrade` retains the live referent (field reads
 //!   through the answer);
@@ -19,10 +19,11 @@
 //!   concrete `T`;
 //! - box identity: two `Weak::new(v)` of one `v` are distinct boxes (`==` is
 //!   the cell-identity law); aliasing one box is equality;
-//! - admission + diagnostics: `Weak::new(prim)` and `Weak::new(fn)` diagnose
-//!   ("weak needs a reference type"), `weak on nil` traps, arity and
-//!   member errors name the one-member contract, `impl Weak` refuses;
-//! - import gating: `Weak` is `pub builtin` — every snippet spells
+//! - admission + diagnostics: `Weak::new(prim)` and `Weak::new(fn)` COMPILE
+//!   and trap at the instantiation ("weak needs a reference type"), `weak
+//!   on nil` traps, arity and member errors name the one-member contract,
+//!   `impl Weak` refuses;
+//! - import gating: `Weak` is core's `pub` surface — every snippet spells
 //!   `use core::{ Weak };`, and a bare spelling (value or type
 //!   position) diagnoses naming the fix exactly;
 //! - the retired type-call spelling: a bare call of the type name does
@@ -735,7 +736,7 @@ entry fn main() -> i32 {{
 
 // ---- import gating ------------------------------------------------------------
 
-/// Import gating (the `pub builtin` flip): `Weak` resolves ONLY
+/// Import gating (core's `pub` surface): `Weak` resolves ONLY
 /// through `use core::{ Weak }` — a bare spelling, in value position
 /// (`Weak::new(t)`) or type position (`Weak<Tile>`), fails compilation
 /// naming the fix exactly; with the use line the same shapes compile

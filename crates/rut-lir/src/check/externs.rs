@@ -1,4 +1,4 @@
-//! The used-module/extern registry: `use`d fns, consts, types, ifaces, impls and namespaces, plus the `builtin impl` table — the surface bindings the use-both gate speaks through.
+//! The used-module/extern registry: `use`d fns, consts, types, ifaces, impls and namespaces, plus the primitive-impl table — the surface bindings the use-both gate speaks through.
 
 use super::*;
 
@@ -35,7 +35,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// Bind a numeric method of a primitive (core only): the methods
-    /// the primitive's own `builtin primitive` body declares —
+    /// the primitive's own `primitive` body declares —
     /// `(method name → receiver prim, lowering id)`.
     /// AMBIENT — primitive receivers resolve their methods without a
     /// `use`; rut-lir expands the call inline.
@@ -63,9 +63,10 @@ impl<'a> Ctx<'a> {
     }
 
     /// The used fn bound in the CURRENT file (the per-file binding
-    /// law), with the ambient prelude rows as the fallback: a
-    /// `prelude builtin` spelling resolves in every file, a
-    /// use-bound row only where its `use` was written.
+    /// law), with the AMBIENT_SITE rows as the fallback: an ambient row
+    /// resolves in every file, a use-bound row only where its `use` was
+    /// written. Core's fns are all use-gated, so a fn miss falls through
+    /// to the ordinary unknown-name diagnostic.
     pub fn extern_fn(&self, name: IdentId) -> Option<&ExternFn> {
         self.extern_fns
             .get(&(self.cur_mod.clone(), name))
