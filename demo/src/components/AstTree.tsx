@@ -227,6 +227,7 @@ function rowsOf(n: AstNode, src: string): Row[] {
       return [
         ...(n.const ? [{ label: "const", text: "true" }] : []),
         { label: "var", text: n.var },
+        ...(n.destructure ? [{ label: "destructure", text: n.destructure }] : []),
         { label: "iter", node: n.iter },
         { label: "body", node: n.body },
       ];

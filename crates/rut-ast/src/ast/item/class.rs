@@ -354,6 +354,9 @@ pub struct PrimitiveNode {
     /// edit lane's survivor rule asks exactly this)
     pub closed: bool,
     pub name: Name,
+    /// the primitive's type parameters (`primitive map<K, V>`) — bounds
+    /// are rejected at parse, exactly the interface lane
+    pub generics: Vec<IdentId>,
     pub members: Vec<MethodRef>,
     pub doc: DocData,
 }

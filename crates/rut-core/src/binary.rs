@@ -740,14 +740,19 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// law, so they refuse at this byte. Every compiled artifact re-packs
 /// ("stale bytes re-pack, they never load back"); std zips are source,
 /// they just re-compile.
-/// v29: the one-sequence law — `[T]` grows in place. Two new natives,
-/// `Nat::ArrPush` (tag 17) and `Nat::ArrPop` (tag 18), appended after
-/// `DecodeUtf8Lossy` (nat tags are positional, the v19 shift law). A
-/// v28 artifact carries no push/pop call and remains behavior-identical
-/// for its own op stream, but the engine's sequence law changed (a `[T]`
-/// is growable, `push`/`pop` are its members) and the byte is what says
-/// which law an artifact's bytes belong to; every compiled artifact
-/// re-packs at its source.
+/// v29 carries TWO laws at once. (1) the one-sequence law — `[T]` grows
+/// in place. Two new natives, `Nat::ArrPush` (tag 17) and `Nat::ArrPop`
+/// (tag 18), appended after `DecodeUtf8Lossy` (nat tags are positional,
+/// the v19 shift law). A v28 artifact carries no push/pop call and
+/// remains behavior-identical for its own op stream, but the engine's
+/// sequence law changed (a `[T]` is growable, `push`/`pop` are its
+/// members) and the byte is what says which law an artifact's bytes
+/// belong to; every compiled artifact re-packs at its source. (2) the
+/// map kind — `TyKind` gains `Map { key, val }` at kind tag 20 (the
+/// keyed table `map<K, V>`). No old artifact decodes: VERSION is the
+/// only gate, and the new tag is unreachable in a v28 stream (the old
+/// codec answered "bad type kind tag 20"). There is no `Set` kind — a
+/// set is `map<K, nil>`.
 pub const VERSION: u32 = 29;
 
 pub fn encode(prog: &Program) -> Vec<u8> {
@@ -1158,6 +1163,11 @@ fn encode_kind(e: &mut Enc, k: &TyKind) {
         TyKind::Array { elem } => {
             e.u8(4);
             e.u32(*elem);
+        }
+        TyKind::Map { key, val } => {
+            e.u8(20);
+            e.u32(*key);
+            e.u32(*val);
         }
         TyKind::Enum { members } => {
             e.u8(5);
@@ -1894,6 +1904,10 @@ fn decode_kind(d: &mut Dec) -> Result<TyKind, String> {
         2 => TyKind::Str,
         12 => TyKind::Bytes,
         4 => TyKind::Array { elem: d.u32()? },
+        20 => TyKind::Map {
+            key: d.u32()?,
+            val: d.u32()?,
+        },
         5 => {
             let n = d.u32()? as usize;
             let mut members = Vec::with_capacity(n);
@@ -3182,6 +3196,31 @@ mod tests {
         let a = encode(&sample());
         let b = encode(&sample());
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn map_kind_round_trips_key_and_val() {
+        // the map kind (tag 20) carries both leaves through the wire
+        let mut p = sample();
+        let name = p.interner.intern("map<str, i32>");
+        let row = p.types.types.len() as u32;
+        p.types.types.push(RutType {
+            name,
+            kind: TyKind::Map {
+                key: TY_STR,
+                val: TY_I32,
+            },
+        });
+        let q = decode(&encode(&p)).expect("decode");
+        let dense = q.types.dense(row) as usize;
+        assert_eq!(
+            q.types.types[dense].kind,
+            TyKind::Map {
+                key: TY_STR,
+                val: TY_I32,
+            }
+        );
+        assert_eq!(q.type_name(row), "map<str, i32>");
     }
 
     #[test]

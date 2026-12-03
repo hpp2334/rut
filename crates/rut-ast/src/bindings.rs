@@ -248,16 +248,22 @@ impl Cx<'_> {
             StmtRef::ForOf(h) => {
                 let d = h.get(ast);
                 let body_span = self.scope_of(d.body.span(ast));
-                self.push(
-                    d.var.ident,
-                    d.var.span,
-                    Span::new(d.var.span.lo, body_span.hi),
-                    BindKind::IterVar,
-                    d.is_const,
-                    None,
-                    Some(d.iter),
-                    None,
-                );
+                let names: &[crate::Name] = match &d.destructure {
+                    Some(ns) => ns,
+                    None => std::slice::from_ref(&d.var),
+                };
+                for (i, decl) in names.iter().enumerate() {
+                    self.push(
+                        decl.ident,
+                        decl.span,
+                        Span::new(decl.span.lo, body_span.hi),
+                        BindKind::IterVar,
+                        d.is_const,
+                        None,
+                        Some(d.iter),
+                        d.destructure.as_ref().map(|_| i),
+                    );
+                }
                 self.walk_expr(d.iter);
                 self.walk_block(d.body);
             }
@@ -406,6 +412,9 @@ pub fn expr_children(ast: &crate::Ast, e: ExprRef) -> Vec<ExprRef> {
         ExprRef::Struct(h) => {
             let d = h.get(ast);
             for fi in &d.fields {
+                if fi.field.is_none() {
+                    out.push(fi.key);
+                }
                 out.push(fi.value);
             }
         }

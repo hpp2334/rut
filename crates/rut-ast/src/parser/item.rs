@@ -2100,6 +2100,9 @@ impl SurfaceFrame {
 pub(crate) struct PrimitiveFrame {
     lo: u32,
     name: Name,
+    /// `primitive map<K, V>` — the type parameters (bounds rejected,
+    /// exactly the interface lane)
+    generics: Vec<IdentId>,
     members: Vec<MethodRef>,
     /// the brace body's left boundary — the `{` (hi recorded at the
     /// pop); the node's `body_span`
@@ -2114,6 +2117,7 @@ impl PrimitiveFrame {
                 id: IdentId(0),
                 span: Span::new(0, 0),
             },
+            generics: Vec::new(),
             members: Vec::new(),
             body_lo: 0,
         }
@@ -2126,10 +2130,8 @@ impl PrimitiveFrame {
         };
         self.name = name;
         if matches!(p.tok(), Tok::Lt) {
-            p.err(p.span(), "a primitive takes no type arguments");
-            while !matches!(p.tok(), Tok::LBrace | Tok::Semi | Tok::Eof) {
-                p.bump();
-            }
+            let (generics, _pending) = generic_params(p, false, "primitive");
+            self.generics = generics;
         }
         self.body_lo = p.expect(Tok::LBrace).map_or(p.prev_end, |s| s.lo);
         self.members_top(p)
@@ -2149,6 +2151,7 @@ impl PrimitiveFrame {
                             ident: self.name.id,
                             span: self.name.span,
                         },
+                        generics: std::mem::take(&mut self.generics),
                         members: std::mem::take(&mut self.members),
                         doc: DocData::default(),
                     }

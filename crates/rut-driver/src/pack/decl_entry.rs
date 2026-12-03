@@ -302,6 +302,9 @@ pub(crate) fn ty_text(prog: &Program, t: TypeId) -> String {
         TyKind::Str => "str".to_string(),
         TyKind::Bytes => "bytes".to_string(),
         TyKind::Array { elem } => format!("[{}]", ty_text(prog, *elem)),
+        TyKind::Map { key, val } => {
+            format!("map<{}, {}>", ty_text(prog, *key), ty_text(prog, *val))
+        }
         TyKind::Enum { .. } | TyKind::Data { .. } | TyKind::IfaceObj { .. } => name(t),
         // the poison row (unreachable in clean runs — nothing mints
         // `Err` yet): the honest degrade is the row's own label —

@@ -638,6 +638,9 @@ impl Heap {
             // `Err` yet, no value of it can exist): no cell semantics to
             // clone, the bare slot passes through
             TyKind::Err => Ok(s),
+            // the keyed table's clone semantics arrive with the table
+            // engine; no map value can exist before it
+            TyKind::Map { .. } => Ok(s),
             TyKind::Str => {
                 let cell = cell_of(s);
                 self.alloc_str_bytes(cell.as_bytes().to_vec())

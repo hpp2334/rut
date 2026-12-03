@@ -209,15 +209,24 @@ pub struct TupleNode {
     pub elems: Vec<ExprRef>,
 }
 
-/// one `name: value` field of a struct literal — the name carries its
-/// own token span (a shorthand's value path spells exactly it)
+/// one entry of the ONE record literal — the written key expression,
+/// the optional bare-name field (a data field label), whether a `:`
+/// was spelled, and the value. A map entry and a data field are the
+/// same entry here; the head type decides the meaning downstream.
 #[derive(Clone, Debug)]
 pub struct FieldInit {
-    pub name: crate::Name,
+    /// the written key expression — a data field's label or a map key
+    pub key: ExprRef,
+    /// `Some` when the key is a bare single-segment name (a data field
+    /// name; also a map key variable the type lane may keep as a use)
+    pub field: Option<crate::Name>,
+    /// the entry spelled `key: value` (false = the data shorthand `x`)
+    pub colon: bool,
     pub value: ExprRef,
 }
 
-/// struct / `Self { .. }` literal — classes have no instance literal
+/// struct / `Self { .. }` / map literal — the ONE record literal
+/// (classes have no instance literal)
 #[derive(Clone, Debug)]
 pub struct StructLitNode {
     pub span: Span,

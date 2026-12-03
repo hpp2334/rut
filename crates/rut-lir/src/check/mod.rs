@@ -2072,6 +2072,9 @@ impl<'a> Ctx<'a> {
             ),
             TyKind::Opt { elem } => format!("?{}", self.kind_spell(*elem)),
             TyKind::Array { elem } => format!("[]{}", self.kind_spell(*elem)),
+            TyKind::Map { key, val } => {
+                format!("map<{},{}>", self.kind_spell(*key), self.kind_spell(*val))
+            }
             TyKind::Fn { params, ret } => format!(
                 "fn({}) -> {}",
                 params
@@ -2629,6 +2632,19 @@ impl<'a> Ctx<'a> {
             kind: TyKind::Array { elem },
         })
     }
+    /// `map<K, V>` — the keyed table. The map type lane owns key
+    /// admission; this is the plain row mint.
+    pub fn mk_map(&mut self, key: TypeId, val: TypeId) -> TypeId {
+        let name = self.intern(&format!(
+            "map<{}, {}>",
+            self.type_name(key),
+            self.type_name(val)
+        ));
+        self.types.intern(RutType {
+            name,
+            kind: TyKind::Map { key, val },
+        })
+    }
     /// A trait-typed value (`i: I`) — the trait object type: a cell handle whose cell's own
     /// type reaches the vtable
     pub fn mk_iface_obj(&mut self, iface_id: u32) -> TypeId {
@@ -2745,5 +2761,55 @@ pub fn float_suffix_ty(s: FloatSuffix) -> TypeId {
     match s {
         FloatSuffix::F32 => TY_F32,
         FloatSuffix::F64 => TY_F64,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rut_core::types::{RutType, TY_I32, TY_I64};
+
+    /// Two map rows spelling the same `map<K, V>` are one type; a
+    /// different value leaf is not.
+    #[test]
+    fn spells_same_compares_map_key_and_val() {
+        let doc = rut_ast::parser::parse_with_recover(String::new(), rut_ast::parser::Mode::Impl);
+        let mut ctx = Ctx::new(doc.ast());
+        ctx.types.packed = false;
+        let name = ctx.interner.intern("map<i32, i32>");
+        let a = ctx.types.types.len() as u32;
+        ctx.types.types.push(RutType {
+            name,
+            kind: TyKind::Map {
+                key: TY_I32,
+                val: TY_I32,
+            },
+        });
+        let b = ctx.types.types.len() as u32;
+        ctx.types.types.push(RutType {
+            name,
+            kind: TyKind::Map {
+                key: TY_I32,
+                val: TY_I32,
+            },
+        });
+        let other = ctx.interner.intern("map<i32, i64>");
+        let c = ctx.types.types.len() as u32;
+        ctx.types.types.push(RutType {
+            name: other,
+            kind: TyKind::Map {
+                key: TY_I32,
+                val: TY_I64,
+            },
+        });
+        assert_ne!(a, b, "the rows are distinct ids");
+        assert!(
+            ctx.spells_same(a, b),
+            "the same key/val spelling is one type"
+        );
+        assert!(
+            !ctx.spells_same(a, c),
+            "a different value leaf is not the same type"
+        );
     }
 }

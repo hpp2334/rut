@@ -912,7 +912,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let mut val_regs: Vec<Option<u16>> = vec![None; field_list.len()];
         let mut set: Vec<bool> = vec![false; field_list.len()];
         for fi in &fields {
-            let (fname, v) = (&fi.name.ident, &fi.value);
+            let Some(field) = fi.field else {
+                self.ctx.err(
+                    fi.key.span(self.ctx.ast),
+                    "a struct literal's field name must be an identifier",
+                );
+                return Err(());
+            };
+            let (fname, v) = (&field.ident, &fi.value);
             let Some(fidx) = field_list.iter().position(|(n, _, _)| n == fname) else {
                 self.ctx.err(
                     v.span(self.ctx.ast),
@@ -1070,7 +1077,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let n = desc.len();
         let mut val_regs: Vec<Option<u16>> = vec![None; n];
         for fi in &fields {
-            let (fname, v) = (&fi.name.ident, &fi.value);
+            let Some(field) = fi.field else {
+                self.ctx.err(
+                    fi.key.span(self.ctx.ast),
+                    "a struct literal's field name must be an identifier",
+                );
+                return Err(());
+            };
+            let (fname, v) = (&field.ident, &fi.value);
             let Some(fidx) = desc.iter().position(|f| f.name == *fname) else {
                 self.ctx.err(
                     v.span(self.ctx.ast),
@@ -1547,6 +1561,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprRef::Struct(h) => {
                 for fi in h.get(self.ctx.ast).fields.clone() {
+                    if fi.field.is_none() {
+                        self.scan_names_expr(fi.key, out);
+                    }
                     self.scan_names_expr(fi.value, out);
                 }
             }
@@ -1806,6 +1823,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             ExprRef::Struct(h) => {
                 for fi in h.get(self.ctx.ast).fields.clone() {
+                    if fi.field.is_none() {
+                        self.walk_capture_law_expr(fi.key, inside, assigned, captured);
+                    }
                     self.walk_capture_law_expr(fi.value, inside, assigned, captured);
                 }
             }

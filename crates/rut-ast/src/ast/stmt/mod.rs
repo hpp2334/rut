@@ -135,6 +135,10 @@ pub struct WhileNode {
 pub struct ForOfNode {
     pub span: Span,
     pub var: Name,
+    /// `for (const (a, b) of ..)` — tuple destructuring: the full name
+    /// list (the first name included, which is also `var`), the
+    /// `LetStmtNode` shape
+    pub destructure: Option<Vec<Name>>,
     /// the header spelled `const` — a fresh per-iteration binding that
     /// the body may not reassign
     pub is_const: bool,

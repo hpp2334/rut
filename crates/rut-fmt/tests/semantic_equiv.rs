@@ -229,11 +229,10 @@ entry fn main() {
 
 #[test]
 fn struct_field_init_shorthand_survives_formatting() {
-    // `Task { id, .. }` — the field-init shorthand. The parser desugars
-    // it to `id: id` (a single-segment path over the name token), so
-    // fmt reprints it EXPANDED (a reprint normalization — literals are
-    // span-verbatim now, but the desugar is a tree shape the AST no
-    // longer records): round-trip, idempotence, and identical VM output.
+    // `Task { id, .. }` — the field-init shorthand. The record entry
+    // records its `colon` flag (`false` for the shorthand), so fmt keeps
+    // the written shorthand: round-trip, idempotence, and identical VM
+    // output.
     let src = r#"
 use ink::{ Logger };
 class Task {
@@ -253,8 +252,8 @@ entry fn main() {
     let fmted = rut_fmt::format(src, rut_ast::parser::Mode::Impl, &rut_fmt::Style::default())
         .unwrap_or_else(|ds| panic!("shorthand: fmt refused: {}", ds[0].msg));
     assert!(
-        fmted.contains("id: id"),
-        "shorthand must reprint expanded to `id: id`: {fmted}"
+        fmted.contains("Task { id, title:"),
+        "the shorthand stays a shorthand: {fmted}"
     );
     let got = run(&fmted).unwrap_or_else(|e| panic!("shorthand: FORMATTED text does not run: {e}"));
     assert_eq!(

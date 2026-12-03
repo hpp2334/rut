@@ -274,6 +274,11 @@ pub enum TyKind {
     Array {
         elem: TypeId,
     },
+    /// keyed table `map<K, V>` — a reference cell like `Array`
+    Map {
+        key: TypeId,
+        val: TypeId,
+    },
     /// named-int set; members are immortal singleton cells
     Enum {
         members: Vec<(IdentId, i64)>,

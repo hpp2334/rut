@@ -418,8 +418,14 @@ pub(crate) struct AtomFrame {
     lo: Span,
     mode: AtomMode,
     stage: AtomStage,
-    /// the struct-literal field under construction (name + span)
-    cur_field: Option<Name>,
+    /// the record-literal entry's key expression, held while its value
+    /// is being parsed (`None` = the next completed expression is the
+    /// key)
+    cur_key: Option<ExprRef>,
+    /// the record entry's start + diag watermark — the error entry's
+    /// fence extent
+    field_before: usize,
+    field_mark: usize,
 }
 
 enum AtomStage {
@@ -490,7 +496,9 @@ impl AtomFrame {
             lo,
             mode,
             stage: AtomStage::Primary,
-            cur_field: None,
+            cur_key: None,
+            field_before: 0,
+            field_mark: 0,
         }
     }
 
@@ -934,49 +942,81 @@ impl AtomFrame {
         self.struct_top(p)
     }
 
+    /// the record-literal entry: parse the KEY expression first — a
+    /// data field label and a map key are the same grammar (the head
+    /// type decides which meaning the entry has)
     fn struct_top(&mut self, p: &mut Parser) -> Step {
         if p.eat_punct(Tok::RBrace) {
             return self.struct_pop(p);
         }
-        // the field-name token's span — a field-init shorthand's value
-        // span (the desugared path must spell exactly the name token)
-        let id_sp = p.span();
-        let Some(f) = p.expect_ident("a field name") else {
-            p.sync_stmt();
+        // the literal closed at EOF: the frame still pops a real node
+        // (the recovery loop must make progress — an entry cannot start
+        // past the last token)
+        if p.at_eof() {
+            p.expect(Tok::RBrace);
             return self.struct_pop(p);
-        };
-        // `Name { x, .. }` — the field-init shorthand
-        if matches!(p.tok(), Tok::Comma | Tok::RBrace) {
-            let e = PathNode {
-                span: id_sp,
-                segs: vec![PathSeg {
-                    name: crate::Name {
-                        ident: f.id,
-                        span: f.span,
-                    },
-                    generics: Vec::new(),
-                }],
-            }
-            .allocate(&mut p.ast);
-            return self.struct_field_done(p, f, e);
         }
-        p.expect(Tok::Colon);
-        self.cur_field = Some(f);
+        self.field_before = p.pos;
+        self.field_mark = p.mark();
         Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)))
     }
 
-    fn struct_field_done(&mut self, p: &mut Parser, f: Name, e: ExprRef) -> Step {
+    /// the key (or the shorthand's own value) completed
+    fn struct_key_done(&mut self, p: &mut Parser, key: ExprRef) -> Step {
+        if p.eat_punct(Tok::Colon) {
+            self.cur_key = Some(key);
+            return Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)));
+        }
+        // `Head { x }` — the data shorthand: the value IS the key path
+        // (a map entry always spells `key: value`)
+        self.struct_field_done(p, key, false, key)
+    }
+
+    fn struct_field_done(
+        &mut self,
+        p: &mut Parser,
+        key: ExprRef,
+        colon: bool,
+        value: ExprRef,
+    ) -> Step {
+        let field = field_of_key(&p.ast, key);
         match &mut self.stage {
             AtomStage::Struct { fields, .. } => fields.push(FieldInit {
-                name: crate::Name {
-                    ident: f.id,
-                    span: f.span,
-                },
-                value: e,
+                key,
+                field,
+                colon,
+                value,
             }),
             _ => unreachable!("struct field at the wrong stage"),
         }
         if p.eat_punct(Tok::Comma) {
+            self.struct_top(p)
+        } else {
+            p.expect(Tok::RBrace);
+            self.struct_pop(p)
+        }
+    }
+
+    /// a failed entry: fence its region as one Error slot and keep the
+    /// literal a real node (the struct frame's recovery law)
+    fn struct_failed(&mut self, p: &mut Parser) -> Step {
+        p.sync_stmt();
+        let hole = ExprRef::Error(p.fence(self.field_before, self.field_mark));
+        let (key, colon) = match self.cur_key.take() {
+            Some(key) => (key, true),
+            None => (hole, false),
+        };
+        let field = field_of_key(&p.ast, key);
+        match &mut self.stage {
+            AtomStage::Struct { fields, .. } => fields.push(FieldInit {
+                key,
+                field,
+                colon,
+                value: hole,
+            }),
+            _ => unreachable!("struct field at the wrong stage"),
+        }
+        if p.eat_punct(Tok::Comma) || !matches!(p.tok(), Tok::RBrace) {
             self.struct_top(p)
         } else {
             p.expect(Tok::RBrace);
@@ -1323,10 +1363,10 @@ impl AtomFrame {
                     .allocate(&mut p.ast);
                     Step::Pop(Done::Expr(node))
                 }
-                AtomStage::Struct { .. } => {
-                    let f = self.cur_field.take().expect("struct field without a name");
-                    self.struct_field_done(p, f, e)
-                }
+                AtomStage::Struct { .. } => match self.cur_key.take() {
+                    Some(key) => self.struct_field_done(p, key, true, e),
+                    None => self.struct_key_done(p, e),
+                },
                 AtomStage::PostCall { args, .. } | AtomStage::PostDotCall { args, .. } => {
                     args.push(e);
                     self.call_after_arg(p)
@@ -1414,10 +1454,26 @@ impl AtomFrame {
                 AtomStage::PostDotCall { .. } | AtomStage::PostDotGen { .. } => {
                     self.dotcall_failed_partial(p)
                 }
+                AtomStage::Struct { .. } => self.struct_failed(p),
                 _ => Step::Pop(Done::Failed),
             },
             _ => unreachable!("atom frame receives expressions, types, or when/if parts"),
         }
+    }
+}
+
+/// A record entry's key as a data field name: a bare single-segment
+/// path with no generic arguments. Every other key expression (a map
+/// alias head, a literal, a call, …) is not a field label.
+fn field_of_key(ast: &crate::Ast, key: ExprRef) -> Option<crate::Name> {
+    let ExprRef::Path(h) = key else {
+        return None;
+    };
+    let segs = &h.get(ast).segs;
+    if segs.len() == 1 && segs[0].generics.is_empty() {
+        Some(segs[0].name)
+    } else {
+        None
     }
 }
 

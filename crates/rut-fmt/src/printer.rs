@@ -1326,7 +1326,19 @@ impl<'a> P<'a> {
                 } else {
                     self.text("for (let ");
                 }
-                self.text(self.a.name(d.var.ident));
+                match &d.destructure {
+                    Some(names) => {
+                        self.text("(");
+                        for (i, n) in names.iter().enumerate() {
+                            if i > 0 {
+                                self.text(", ");
+                            }
+                            self.text(self.a.name(n.ident));
+                        }
+                        self.text(")");
+                    }
+                    None => self.text(self.a.name(d.var.ident)),
+                }
                 self.text(" of ");
                 self.expr(d.iter);
                 self.text(")");
@@ -1604,6 +1616,18 @@ impl<'a> P<'a> {
         self.begin_el(h.span(self.a), Begin::Expr);
         self.expr_tokens(h);
         self.passed = self.passed.max(self.content_end(h.span(self.a)));
+    }
+
+    /// one record-literal entry: `key: value`, or the data shorthand
+    /// `x` when the entry spells no colon and the key is a bare name
+    fn record_entry(&mut self, fi: &FieldInit) {
+        if !fi.colon && fi.field.is_some() {
+            self.expr(fi.key);
+            return;
+        }
+        self.expr(fi.key);
+        self.text(": ");
+        self.expr(fi.value);
     }
 
     /// the child-paren law: a paren is kept IFF the child's bare
@@ -2114,18 +2138,14 @@ impl<'a> P<'a> {
                     if i > 0 {
                         self.text(", ");
                     }
-                    self.text(self.a.name(fi.name.ident));
-                    self.text(": ");
-                    self.expr(fi.value);
+                    self.record_entry(fi);
                 }
                 self.in_flat -= 1;
                 if self.over_on_flat(m) {
                     self.rollback(m);
                     self.nl_band();
                     for fi in d.fields.iter() {
-                        self.text(self.a.name(fi.name.ident));
-                        self.text(": ");
-                        self.expr(fi.value);
+                        self.record_entry(fi);
                         self.text(",");
                         self.nl();
                     }

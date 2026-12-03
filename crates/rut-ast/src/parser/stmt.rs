@@ -33,6 +33,32 @@ fn binding_name(p: &mut Parser) -> Option<Name> {
     p.expect_ident("a binding name")
 }
 
+/// The optional `(a, b, ..)` destructuring list shared by `let` and
+/// `for` headers. `Some(None)` = a plain single binding; `None` = the
+/// list itself failed to parse.
+fn destructure_list(p: &mut Parser) -> Option<Option<Vec<crate::Name>>> {
+    if !matches!(p.tok(), Tok::LParen) {
+        return Some(None);
+    }
+    p.bump();
+    let mut names: Vec<crate::Name> = Vec::new();
+    loop {
+        let n = binding_name(p)?;
+        names.push(crate::Name {
+            ident: n.id,
+            span: n.span,
+        });
+        if !p.eat_punct(Tok::Comma) {
+            break;
+        }
+        if matches!(p.tok(), Tok::RParen) {
+            break; // trailing comma
+        }
+    }
+    p.expect(Tok::RParen);
+    Some(Some(names))
+}
+
 // ---- blocks ----
 
 pub(crate) struct BlockFrame {
@@ -184,6 +210,7 @@ enum StmtStage {
     WhileBody,
     ForIter {
         var: Name,
+        destructure: Option<Vec<crate::Name>>,
         is_const: bool,
     },
     ForInit {
@@ -200,6 +227,7 @@ enum StmtStage {
     },
     ForBodyOf {
         var: Name,
+        destructure: Option<Vec<crate::Name>>,
         is_const: bool,
         iter: ExprRef,
     },
@@ -240,35 +268,14 @@ impl StmtFrame {
                     // `let (a, b) = ..` / `const (a, b) = ..` — tuple
                     // destructuring; the row's binding name is the FIRST
                     // list member (no extra token is consumed — v1's shape)
-                    let mut destructure_first: Option<Name> = None;
-                    let destructure = if matches!(p.tok(), Tok::LParen) {
-                        p.bump();
-                        let mut names: Vec<crate::Name> = Vec::new();
-                        loop {
-                            let Some(n) = binding_name(p) else {
-                                return Step::Pop(Done::Failed);
-                            };
-                            if destructure_first.is_none() {
-                                destructure_first = Some(n);
-                            }
-                            names.push(crate::Name {
-                                ident: n.id,
-                                span: n.span,
-                            });
-                            if !p.eat_punct(Tok::Comma) {
-                                break;
-                            }
-                            if matches!(p.tok(), Tok::RParen) {
-                                break; // trailing comma
-                            }
-                        }
-                        p.expect(Tok::RParen);
-                        Some(names)
-                    } else {
-                        None
+                    let Some(destructure) = destructure_list(p) else {
+                        return Step::Pop(Done::Failed);
                     };
-                    let name = match destructure_first {
-                        Some(n) => n,
+                    let name = match destructure.as_ref().and_then(|ns| ns.first().copied()) {
+                        Some(n) => Name {
+                            id: n.ident,
+                            span: n.span,
+                        },
                         None => {
                             let Some(name) = binding_name(p) else {
                                 return Step::Pop(Done::Failed);
@@ -421,19 +428,38 @@ impl StmtFrame {
             p.bump();
             false
         };
-        let Some(var) = binding_name(p) else {
+        let Some(destructure) = destructure_list(p) else {
             return Step::Pop(Done::Failed);
+        };
+        let var = match destructure.as_ref().and_then(|ns| ns.first().copied()) {
+            Some(n) => Name {
+                id: n.ident,
+                span: n.span,
+            },
+            None => {
+                let Some(var) = binding_name(p) else {
+                    return Step::Pop(Done::Failed);
+                };
+                var
+            }
         };
         // for-of vs for-c: peek `of` vs `=`
         if p.at_kw("of") {
             p.bump();
-            self.stage = StmtStage::ForIter { var, is_const };
+            self.stage = StmtStage::ForIter {
+                var,
+                destructure,
+                is_const,
+            };
             return Step::Push(Frame::Expr(ExprFrame::new(p, ExprMode::Full)));
         }
         // the induction variable is genuinely reassigned by the loop —
         // `const` is refused here (the one dedicated diag)
         if is_const {
             p.err_here("a `const` induction variable is reassigned by the loop — spell `let`");
+        }
+        if destructure.is_some() {
+            p.err_here("a for-c induction variable takes no destructuring pattern");
         }
         p.expect(Tok::Eq);
         self.stage = StmtStage::ForInit { var };
@@ -497,10 +523,18 @@ impl StmtFrame {
                     .allocate(&mut p.ast),
                 ))
             }
-            (StmtStage::ForIter { var, is_const }, Done::Expr(iter)) => {
+            (
+                StmtStage::ForIter {
+                    var,
+                    destructure,
+                    is_const,
+                },
+                Done::Expr(iter),
+            ) => {
                 p.expect(Tok::RParen);
                 self.stage = StmtStage::ForBodyOf {
                     var,
+                    destructure,
                     is_const,
                     iter,
                 };
@@ -529,6 +563,7 @@ impl StmtFrame {
             (
                 StmtStage::ForBodyOf {
                     var,
+                    destructure,
                     is_const,
                     iter,
                 },
@@ -540,6 +575,7 @@ impl StmtFrame {
                         ident: var.id,
                         span: var.span,
                     },
+                    destructure,
                     is_const,
                     iter,
                     body,

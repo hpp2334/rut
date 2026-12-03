@@ -1,0 +1,207 @@
+//! The ONE record literal — data and map entries share one grammar.
+//! The parser records the written key expression, the optional bare-name
+//! field, the `:` flag, and the value; the AST printer exposes all four.
+
+mod common;
+
+use common::{last_fn_body, let_init, parse};
+use rut_ast::parser::Mode;
+use rut_ast::{Ast, AstPrinter, Doc, ExprRef, ItemRef, StmtRef, TyRef};
+
+fn init(src: &str) -> (Doc, ExprRef) {
+    let (doc, diags) = parse(src, Mode::Impl);
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
+    let e = let_init(ast, last_fn_body(ast));
+    (doc, e)
+}
+
+fn struct_fields(ast: &Ast, e: ExprRef) -> &[rut_ast::FieldInit] {
+    let ExprRef::Struct(h) = e else {
+        panic!("expected a record literal, found {e:?}");
+    };
+    &h.get(ast).fields
+}
+
+fn head_generics(ast: &Ast, e: ExprRef) -> Vec<String> {
+    let ExprRef::Struct(h) = e else {
+        panic!("expected a record literal, found {e:?}");
+    };
+    let TyRef::Path(t) = h.get(ast).ty else {
+        panic!("expected a path head");
+    };
+    t.get(ast).segs[0]
+        .generics
+        .iter()
+        .map(|&g| {
+            let TyRef::Path(p) = g else {
+                panic!("expected a path type argument");
+            };
+            ast.name(p.get(ast).segs[0].name.ident).to_string()
+        })
+        .collect()
+}
+
+#[test]
+fn empty_map_literal_parses_as_the_record_literal() {
+    let (doc, e) = init("fn f() { let t = map<K, V>{}; }");
+    let ast = doc.ast();
+    assert_eq!(head_generics(ast, e), ["K", "V"]);
+    assert!(struct_fields(ast, e).is_empty());
+}
+
+#[test]
+fn map_entries_carry_expression_keys_and_colons() {
+    let (doc, e) = init(r#"fn f() { let t = map<str, i32>{ "a": 1, "b": 2, }; }"#);
+    let ast = doc.ast();
+    let fs = struct_fields(ast, e);
+    assert_eq!(fs.len(), 2, "the trailing comma adds no entry");
+    for (fi, key) in fs.iter().zip(["a", "b"]) {
+        assert!(fi.colon, "a map entry spells `key: value`");
+        assert!(fi.field.is_none(), "a string key is no field name");
+        let ExprRef::Lit(lh) = fi.key else {
+            panic!("expected a string key, found {:?}", fi.key);
+        };
+        let rut_ast::Lit::Str(s) = &lh.get(ast).lit else {
+            panic!("expected a string key");
+        };
+        assert_eq!(s, key);
+        assert!(matches!(fi.value, ExprRef::Lit(_)));
+    }
+}
+
+#[test]
+fn alias_head_enters_the_same_literal() {
+    let (doc, e) = init(r#"fn f() { let t = Ages{ "a": 1 }; }"#);
+    let ast = doc.ast();
+    let ExprRef::Struct(h) = e else {
+        panic!("expected a record literal");
+    };
+    let TyRef::Path(t) = h.get(ast).ty else {
+        panic!("expected a path head");
+    };
+    assert_eq!(ast.name(t.get(ast).segs[0].name.ident), "Ages");
+    assert_eq!(struct_fields(ast, e).len(), 1);
+}
+
+#[test]
+fn nested_literal_is_a_record_value() {
+    let (doc, e) = init(r#"fn f() { let t = Outer{ "a": Inner{ "b": 1 } }; }"#);
+    let ast = doc.ast();
+    let fs = struct_fields(ast, e);
+    assert!(matches!(fs[0].value, ExprRef::Struct(_)));
+}
+
+#[test]
+fn data_shorthand_spells_no_colon_and_keeps_the_field() {
+    let (doc, e) = init(
+        "struct P { x: i32; }\n\
+         fn f(x: i32) -> P { let p = P { x }; p }",
+    );
+    let ast = doc.ast();
+    let fs = struct_fields(ast, e);
+    assert_eq!(fs.len(), 1);
+    assert!(!fs[0].colon, "the shorthand spells no colon");
+    assert_eq!(ast.name(fs[0].field.expect("a bare field name").ident), "x");
+    assert!(matches!(fs[0].key, ExprRef::Path(_)));
+    assert!(matches!(fs[0].value, ExprRef::Path(_)));
+}
+
+#[test]
+fn printer_exposes_key_field_colon_and_value() {
+    let (doc, _) = init(
+        "struct P { x: i32; }\n\
+         fn f(x: i32) -> P { let p = P { x, y: 1 }; p }",
+    );
+    let ast = doc.ast();
+    let json = AstPrinter::json_of(ast);
+    assert!(json.contains("\"kind\":\"Struct\""), "{json}");
+    assert!(json.contains("\"field\":\"x\""), "{json}");
+    assert!(json.contains("\"colon\":false"), "{json}");
+    assert!(json.contains("\"colon\":true"), "{json}");
+    assert!(json.contains("\"key\":"), "{json}");
+    let text = AstPrinter::text_of(ast, doc.text(doc.ast().root().span(ast)));
+    assert!(text.contains("- x:"), "{text}");
+}
+
+#[test]
+fn for_of_destructures_like_a_let() {
+    let (doc, diags) = parse(
+        "fn f(m: i32) { for (const (k, v) of m) { let _x = k; } }",
+        Mode::Impl,
+    );
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let body = last_fn_body(ast);
+    let StmtRef::ForOf(h) = body.get(ast).stmts[0] else {
+        panic!("expected a for-of, got {:?}", body.get(ast).stmts[0]);
+    };
+    let d = h.get(ast);
+    assert_eq!(ast.name(d.var.ident), "k", "the first name is `var`");
+    let names: Vec<&str> = d
+        .destructure
+        .as_ref()
+        .expect("the pattern is recorded")
+        .iter()
+        .map(|n| ast.name(n.ident))
+        .collect();
+    assert_eq!(names, ["k", "v"], "the full list, first name included");
+    assert!(d.is_const);
+}
+
+#[test]
+fn plain_for_of_keeps_an_absent_pattern() {
+    let (doc, diags) = parse(
+        "fn f(m: i32) { for (const p of m) { let _x = p; } }",
+        Mode::Impl,
+    );
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let body = last_fn_body(ast);
+    let StmtRef::ForOf(h) = body.get(ast).stmts[0] else {
+        panic!("expected a for-of");
+    };
+    let d = h.get(ast);
+    assert_eq!(ast.name(d.var.ident), "p");
+    assert!(d.destructure.is_none());
+}
+
+#[test]
+fn binding_pass_registers_every_destructured_loop_name() {
+    let (doc, diags) = parse(
+        "fn f(m: i32) { for (const (k, v) of m) { let _x = k; } }",
+        Mode::Impl,
+    );
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let names: Vec<&str> = doc
+        .bindings()
+        .iter()
+        .filter(|b| matches!(b.kind, rut_ast::BindKind::IterVar))
+        .map(|b| doc.ast().name(b.name))
+        .collect();
+    assert_eq!(names, ["k", "v"], "both destructured names are bound");
+}
+
+#[test]
+fn an_unterminated_record_literal_still_returns() {
+    // the recovery loop must make progress at EOF: an f-string hole
+    // whose expression opens a record literal and never closes used to
+    // spin the struct frame forever
+    let (doc, diags) = parse("fn f() { let x = f\"CHECKSUM {sint {\n", Mode::Impl);
+    assert!(!diags.is_empty(), "the incomplete text reports its gap");
+    assert!(!doc.is_empty());
+    let (doc2, diags2) = parse("fn f() { let x = Point {\n", Mode::Impl);
+    assert!(!diags2.is_empty(), "the open literal reports its brace");
+    assert!(!doc2.is_empty());
+}
+
+#[test]
+fn primitive_map_declaration_is_an_item() {
+    let (doc, diags) = parse("primitive map<K, V> { fn len(self) -> i32; }", Mode::Impl);
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
+    let ItemRef::Primitive(h) = ast.root().items(ast)[0] else {
+        panic!("expected a primitive item");
+    };
+    assert_eq!(h.get(ast).generics.len(), 2);
+}

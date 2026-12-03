@@ -1,0 +1,66 @@
+//! The ONE record literal's reprint: `key: value` for every entry, the
+//! data shorthand `x` only when no colon was spelled, and the for-of
+//! destructuring pattern.
+
+#![allow(dead_code)]
+
+mod common;
+
+use rut_ast::parser::Mode;
+use rut_fmt::{format, Style};
+
+fn fmt(src: &str) -> String {
+    format(src, Mode::Impl, &Style::default()).unwrap_or_else(|ds| panic!("refused: {}", ds[0].msg))
+}
+
+#[test]
+fn empty_map_literal_keeps_its_head() {
+    assert_eq!(
+        fmt("fn f() { let t = map<K,V>{}; }"),
+        "fn f() {\n    let t = map<K, V> { };\n}\n"
+    );
+}
+
+#[test]
+fn map_entries_print_key_colon_value() {
+    assert_eq!(
+        fmt(r#"fn f() { let t = map<str,i32>{ "a": 1, "b": 2, }; }"#),
+        "fn f() {\n    let t = map<str, i32> { \"a\": 1, \"b\": 2 };\n}\n"
+    );
+}
+
+#[test]
+fn alias_head_prints_as_written() {
+    assert_eq!(
+        fmt(r#"fn f() { let t = Ages{ "a": 1 }; }"#),
+        "fn f() {\n    let t = Ages { \"a\": 1 };\n}\n"
+    );
+}
+
+#[test]
+fn nested_literal_round_trips() {
+    assert_eq!(
+        fmt(r#"fn f() { let t = Outer{ "a": Inner{ "b": 1 } }; }"#),
+        "fn f() {\n    let t = Outer { \"a\": Inner { \"b\": 1 } };\n}\n"
+    );
+}
+
+#[test]
+fn data_shorthand_stays_a_shorthand() {
+    assert_eq!(
+        fmt("struct P { x: i32; }\nfn f(x: i32) -> P { let p = P{x}; p }"),
+        "struct P {\n    x: i32;\n}\nfn f(x: i32) -> P {\n    let p = P { x };\n    p\n}\n"
+    );
+}
+
+#[test]
+fn for_of_patterns_reprint() {
+    assert_eq!(
+        fmt("fn f(m: i32) { for (const (k,v) of m) { let x = k; } }"),
+        "fn f(m: i32) {\n    for (const (k, v) of m) {\n        let x = k;\n    }\n}\n"
+    );
+    assert_eq!(
+        fmt("fn f(m: i32) { for (const p of m) { let x = p; } }"),
+        "fn f(m: i32) {\n    for (const p of m) {\n        let x = p;\n    }\n}\n"
+    );
+}
