@@ -2,7 +2,7 @@
  * The playground's std pin table — the SAME pins `rut new` scaffolds
  * (`crates/rut-cli/template/rut.lock`), baked here because the browser
  * never reads the repo: the shas are the committed `dist/std/*.zip` bytes
- * the lock vouches, and the urls pin the PUBLISHED `std-v25` tag on
+ * the lock vouches, and the urls pin the PUBLISHED `std-v26` tag on
  * jsDelivr's gh lane (publishing ADVANCES, never rewrites — an existing
  * tag is refused — so the tag names committed bytes immutably; the sha
  * values still verify every fetch, so a drifted CDN answers refuses the
@@ -13,7 +13,7 @@
  */
 
 /** the published std tag whose source zips the fetches pin */
-export const PIN_TAG = "std-v25";
+export const PIN_TAG = "std-v26";
 
 /** the jsDelivr gh-lane url one std zip serves at (the published tag) */
 export function stdZipUrl(name: string): string {
@@ -30,12 +30,12 @@ export interface StdPin {
 /** the nine std source pkgs, in lock order (sorted by url) */
 export const STD_PINS: StdPin[] = [
   { name: "calc", url: stdZipUrl("calc"), sha256: "4eb5956847f0938dca82e7c0cf6ea0148b5f7c4246b834111bdeb6c6088870f4" },
-  { name: "flow", url: stdZipUrl("flow"), sha256: "4c7e99f5fbec0f787049fb0067e1252ac98a1ae426a7d741ec16adf0ec68f8e7" },
-  { name: "futures", url: stdZipUrl("futures"), sha256: "5f74efeac2d81a08e434a580d79e71e468d519b783c3b06c5c722f9e2fd73bc4" },
-  { name: "http", url: stdZipUrl("http"), sha256: "c86593a6e69b0dc6cd900f75cd1056b2f7a0c2bb4a82d08643a9b41905a875ea" },
-  { name: "ink", url: stdZipUrl("ink"), sha256: "359a93a2e32f2ef09ae710b81b57ba0a691b588971dcf7110301b39a9ffba11e" },
-  { name: "json", url: stdZipUrl("json"), sha256: "6862ec53a44ba90a7a769c3e86b173ba8ea081caee59bfcd6d56ee65fe61aed1" },
-  { name: "nmapset", url: stdZipUrl("nmapset"), sha256: "b9c7b81e520e7d2f39e60dfd64fe303669ddc870e18dae55609aa635cf373472" },
-  { name: "pouch", url: stdZipUrl("pouch"), sha256: "bd823a4903c93f72ac48723f5249fd5592590ffffdd15faf9da6de4821bd510a" },
-  { name: "strbuild", url: stdZipUrl("strbuild"), sha256: "b1000f1752fd24970c9bb0e519a45fbf7184d98a54318c0a19edccae4a4c273c" },
+  { name: "flow", url: stdZipUrl("flow"), sha256: "57b748d5fae8baac21722aeb1559d9dcb7e595ee913c533f83e9519e3834bf2d" },
+  { name: "futures", url: stdZipUrl("futures"), sha256: "cff03c1b0de1f07be2a0cbc9ff7de2231befac9819b2aa719207e1a95a866d12" },
+  { name: "http", url: stdZipUrl("http"), sha256: "9ee4405ad6feef5dee143577fe0e585922532fd1de1b063e7dc05e6dc7b19209" },
+  { name: "ink", url: stdZipUrl("ink"), sha256: "d7e53aec5e2f855a4ef213cca1c2583086a1e457884a0b0900beeabd59db800b" },
+  { name: "json", url: stdZipUrl("json"), sha256: "873cb3f59e9f8ad0d7308476e57ca7228cbb64f29e5cbf438a929a6b21bec51f" },
+  { name: "nmapset", url: stdZipUrl("nmapset"), sha256: "0195fde4a991c339ae0e10ca45fb9829abd6dedea5e1a695f32e0e87b3820725" },
+  { name: "pouch", url: stdZipUrl("pouch"), sha256: "2c305ef7377b2270c42602fdc55352de7c9e2214c459c70e61a52d2defb8bffb" },
+  { name: "strbuild", url: stdZipUrl("strbuild"), sha256: "11eddd8dffe25092fef98a0ade6ec1efd76c9c0f88274dc64c440ea4221a7add" },
 ];

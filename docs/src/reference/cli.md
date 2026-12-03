@@ -115,7 +115,7 @@ Behavior:
 | package name | derived from the target's basename — bare `[a-zA-Z0-9_]+`, non-empty (the manifest's law). An illegal name is refused, never sanitized (exit 2) |
 | clobber refusal | a target already holding a `rut.jsonc`, a `src/mod.rut`, or a `rut.lock` is refused (exit 2, naming the file) — other pre-existing files are fine |
 | parents | created as needed — `rut new a/b/hello` works |
-| files written | `rut.jsonc` — the derived name plus the whole swappable std set (ten packages) as unpinned url deps at the `@std-v25` tag (source zips); `rut.lock` — the set's pins, rendered through the lock grammar ([`install`](#install) is its re-writer); `src/mod.rut` — the ink hello |
+| files written | `rut.jsonc` — the derived name plus the whole swappable std set (ten packages) as unpinned url deps at the `@std-v26` tag (source zips); `rut.lock` — the set's pins, rendered through the lock grammar ([`install`](#install) is its re-writer); `src/mod.rut` — the ink hello |
 | first run | **refuses**: `rut run`/`rut pack` never download — `rut install <dir>` fetches the std set (10 source zips) into the global dep store (with progress; `--locked` re-warms the same set without writing the lock); then every run reads the store only |
 
 The three created files, for `rut new hello` — all verbatim:
@@ -127,7 +127,7 @@ The three created files, for `rut new hello` — all verbatim:
   // module the loader mounts.
   //
   // THE STD SET: all ten swappable std libs, each a COMMITTED
-  // source zip (dist/std, jsDelivr-served at the std-v25 tag) —
+  // source zip (dist/std, jsDelivr-served at the std-v26 tag) —
   // source compiles with YOUR toolchain, so a zip never goes stale
   // the way compiled IR does.
   // The pins live in `rut.lock` beside this file (machine-generated:
@@ -138,16 +138,16 @@ The three created files, for `rut new hello` — all verbatim:
   // hello (ink only) runs clean with the full set declared.
   "name": "hello",
   "deps": {
-    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/ink.zip" },
-    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/pouch.zip" },
-    "flow": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/flow.zip" },
-    "nmapset": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/nmapset.zip" },
-    "json": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/json.zip" },
-    "strbuild": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/strbuild.zip" },
-    "calc": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/calc.zip" },
-    "futures": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/futures.zip" },
-    "http": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/http.zip" },
-    "sse": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/sse.zip" }
+    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" },
+    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/pouch.zip" },
+    "flow": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip" },
+    "nmapset": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/nmapset.zip" },
+    "json": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip" },
+    "strbuild": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/strbuild.zip" },
+    "calc": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/calc.zip" },
+    "futures": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/futures.zip" },
+    "http": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip" },
+    "sse": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/sse.zip" }
   }
 }
 
@@ -158,16 +158,16 @@ The three created files, for `rut new hello` — all verbatim:
   "format": "rutlock",
   "format_version": 1,
   "deps": [
-    { "pkg": "calc",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/calc.zip",     "sha256": "4eb5956847f0938dca82e7c0cf6ea0148b5f7c4246b834111bdeb6c6088870f4" },
-    { "pkg": "flow",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/flow.zip",     "sha256": "57b748d5fae8baac21722aeb1559d9dcb7e595ee913c533f83e9519e3834bf2d" },
-    { "pkg": "futures",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/futures.zip",  "sha256": "cff03c1b0de1f07be2a0cbc9ff7de2231befac9819b2aa719207e1a95a866d12" },
-    { "pkg": "http",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/http.zip",     "sha256": "9ee4405ad6feef5dee143577fe0e585922532fd1de1b063e7dc05e6dc7b19209" },
-    { "pkg": "ink",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/ink.zip",      "sha256": "d7e53aec5e2f855a4ef213cca1c2583086a1e457884a0b0900beeabd59db800b" },
-    { "pkg": "json",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/json.zip",     "sha256": "b315fb2a2f713d19615df298c42782a72120bdb7c800c1908911d487eed79453" },
-    { "pkg": "nmapset",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/nmapset.zip",  "sha256": "0195fde4a991c339ae0e10ca45fb9829abd6dedea5e1a695f32e0e87b3820725" },
-    { "pkg": "pouch",    "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/pouch.zip",    "sha256": "2c305ef7377b2270c42602fdc55352de7c9e2214c459c70e61a52d2defb8bffb" },
-    { "pkg": "sse",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/sse.zip",      "sha256": "42ae4d13a573345868e8adfa69f79b8faeccc6beabdd811ff00b348f3eb7420d" },
-    { "pkg": "strbuild", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/strbuild.zip", "sha256": "11eddd8dffe25092fef98a0ade6ec1efd76c9c0f88274dc64c440ea4221a7add" }
+    { "pkg": "calc",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/calc.zip",     "sha256": "4eb5956847f0938dca82e7c0cf6ea0148b5f7c4246b834111bdeb6c6088870f4" },
+    { "pkg": "flow",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip",     "sha256": "57b748d5fae8baac21722aeb1559d9dcb7e595ee913c533f83e9519e3834bf2d" },
+    { "pkg": "futures",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/futures.zip",  "sha256": "cff03c1b0de1f07be2a0cbc9ff7de2231befac9819b2aa719207e1a95a866d12" },
+    { "pkg": "http",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip",     "sha256": "9ee4405ad6feef5dee143577fe0e585922532fd1de1b063e7dc05e6dc7b19209" },
+    { "pkg": "ink",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip",      "sha256": "d7e53aec5e2f855a4ef213cca1c2583086a1e457884a0b0900beeabd59db800b" },
+    { "pkg": "json",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip",     "sha256": "873cb3f59e9f8ad0d7308476e57ca7228cbb64f29e5cbf438a929a6b21bec51f" },
+    { "pkg": "nmapset",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/nmapset.zip",  "sha256": "0195fde4a991c339ae0e10ca45fb9829abd6dedea5e1a695f32e0e87b3820725" },
+    { "pkg": "pouch",    "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/pouch.zip",    "sha256": "2c305ef7377b2270c42602fdc55352de7c9e2214c459c70e61a52d2defb8bffb" },
+    { "pkg": "sse",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/sse.zip",      "sha256": "42ae4d13a573345868e8adfa69f79b8faeccc6beabdd811ff00b348f3eb7420d" },
+    { "pkg": "strbuild", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/strbuild.zip", "sha256": "11eddd8dffe25092fef98a0ade6ec1efd76c9c0f88274dc64c440ea4221a7add" }
   ]
 }
 
@@ -220,7 +220,7 @@ one) until the next install heals it.
 The streams: progress on **stderr**, summaries on **stdout** —
 
 ```text
-install: ink — downloading https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/ink.zip
+install: ink — downloading https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip
 install: ink — downloaded (2931 bytes)
 install: 1 url deps resolved — 1 downloaded, 0 cache hits (2931 bytes total)
 rut.lock written: 1 rows (1 added, 0 changed, 0 dropped)

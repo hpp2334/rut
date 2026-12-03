@@ -421,11 +421,11 @@ async function tier2() {
   let sid = null;
   try {
     let ready = false;
-    for (let i = 0; i < 50 && !ready; i += 1) {
+    for (let i = 0; i < 300 && !ready; i += 1) {
       try { await req("GET", "/status"); ready = true; } catch { await sleep(100); }
     }
     if (!ready) {
-      throw new Error(`geckodriver did not become ready at ${base} within 5s`);
+      throw new Error(`geckodriver did not become ready at ${base} within 30s`);
     }
     const caps = {
       capabilities: {

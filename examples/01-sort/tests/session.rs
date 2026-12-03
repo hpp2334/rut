@@ -6,7 +6,7 @@ use rut_vm::OpaqueRef;
 use std::path::Path;
 
 /// dist/std plays the depot: the PINNED artifacts (the published
-/// std-v25 bytes the manifest rows name) prime a closed-world
+/// std-v26 bytes the manifest rows name) prime a closed-world
 /// [`rut_native::MemDepot`], so this gate cannot network by
 /// construction — no env, no set_var races. The walk over the primed
 /// depot is the same embedder shape src/main.rs spells, with the
