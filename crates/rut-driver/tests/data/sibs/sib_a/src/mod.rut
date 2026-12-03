@@ -1,15 +1,15 @@
 // sib_a — T10's first sibling: shares the
-// transitive `pouch` dep (a generic export), imported separately
+// transitive `gen` dep (a generic export), imported separately
 // by the consumer beside its sibling. Plain path deps, no flags —
 // the pkg graph's dedup-by-origin is what makes the pair
-// compile (the pre-dedup graph defined Vec twice here).
-use pouch::{ Vec };
+// compile (the pre-dedup graph defined Box twice here).
+use gen::{ Box };
 
 pub class Slot {
-    v: Vec<i64>;
+    v: Box<i64>;
 
     pub fn make(v: i64) -> Self {
-        let items = Vec<i64>::filled(v, 2);
+        let items = Box<i64>::filled(v, 2);
         return Self { v: items };
     }
 

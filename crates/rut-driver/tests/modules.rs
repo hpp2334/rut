@@ -302,28 +302,31 @@ fn graph_threads_a_type_through_a_chain() {
 }
 
 #[test]
-fn pouch_module_source_compiles() {
-    // rut/pouch/src/mod.rut — one file, one module unit
-    let pouch =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/pouch/src/mod.rut");
-    let merged = std::fs::read_to_string(&pouch).expect("read");
-    assert!(merged.contains("class Vec<T>"), "Vec is here");
+fn gen_module_source_compiles() {
+    // the hermetic gen fixture — one file, one module unit
+    let gen =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/sibs/gen/src/mod.rut");
+    let base =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/sibs/base/src/mod.rut");
+    let merged = std::fs::read_to_string(&gen).expect("read");
+    assert!(merged.contains("class Box<T>"), "Box is here");
+    let base_src = std::fs::read_to_string(&base).expect("read base");
     let src = format!(
         "{merged}\nentry fn main() -> i32 {{\n\
-             let v: Vec<i32> = Vec::new();\n\
+             let v: Box<i32> = Box::new();\n\
              v.push(1);\n\
              v.push(2);\n\
              return v.len();\n\
          }}\n"
     );
-    let out = compiled("pouch", &src);
+    let out = world("gen", &src, &[("base", &base_src)]);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let p = out.program.expect("program");
     assert_eq!(
         p.types
             .types
             .iter()
-            .filter(|t| p.name_of(t.name) == "Vec<i32>")
+            .filter(|t| p.name_of(t.name) == "Box<i32>")
             .count(),
         1
     );
@@ -385,26 +388,34 @@ fn loads_a_directory_graph() {
 }
 
 #[test]
-fn consumer_uses_pouch_vec() {
-    // pouch LINKS (the linkable-classes phase): the consumer's
-    // `Vec<i32>` instantiates as a mirror row and requests the bodies
-    // from pouch's unit (owner-anchored generics); the methods bind
+fn consumer_uses_gen_box() {
+    // gen LINKS (the linkable-classes phase): the consumer's
+    // `Box<i32>` instantiates as a mirror row and requests the bodies
+    // from gen's unit (owner-anchored generics); the methods bind
     // through the surface's inherent rows
-    let pouch =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/pouch/src/mod.rut");
-    let coll_src = std::fs::read_to_string(&pouch).expect("read");
+    let gen =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/sibs/gen/src/mod.rut");
+    let base =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/sibs/base/src/mod.rut");
+    let coll_src = std::fs::read_to_string(&gen).expect("read");
+    let base_src = std::fs::read_to_string(&base).expect("read base");
     let out = graph_of(
         rut_driver::Session::builder()
             .bundle(
                 rut_driver::Bundle::builder()
-                    // core first: the pouch source uses its prelude names
-                    .pkg(rut_driver::Pkg::builder("pouch", coll_src.as_str(), Mode::Impl).build())
+                    // base first: the gen source uses its base import
+                    .pkg(rut_driver::Pkg::builder("base", base_src.as_str(), Mode::Impl).build())
+                    .pkg(
+                        rut_driver::Pkg::builder("gen", coll_src.as_str(), Mode::Impl)
+                            .manifest(rut_driver::Manifest::lib("gen", &["base"]))
+                            .build(),
+                    )
                     .pkg(
                         rut_driver::Pkg::builder(
                             "app_main",
-                            "use pouch::{ Vec };\n\
+                            "use gen::{ Box };\n\
                              entry fn main() -> i32 {\n\
-                                 let v: Vec<i32> = Vec::new();\n\
+                                 let v: Box<i32> = Box::new();\n\
                                  v.push(1);\n\
                                  v.push(2);\n\
                                  return v.len();\n\
@@ -413,7 +424,7 @@ fn consumer_uses_pouch_vec() {
                         )
                         // the consumer declares the head it names (the
                         // nameability law — mounted-but-undeclared is D5)
-                        .manifest(rut_driver::Manifest::lib("app_main", &["pouch"]))
+                        .manifest(rut_driver::Manifest::lib("app_main", &["gen"]))
                         .build(),
                     )
                     .build(),
@@ -431,22 +442,22 @@ fn consumer_uses_pouch_vec() {
             .count(),
         1
     );
-    // the consumer's `Vec<i32>` and pouch's own row unify through the
+    // the consumer's `Box<i32>` and gen's own row unify through the
     // ledger: ONE program-wide instantiation (dead mirrors may sit in
     // the merged table, but every ledger row maps to one id)
     let mut tys: Vec<u32> = p
         .inst_types
         .iter()
         .filter(|r| {
-            p.interner.name(r.owner) == "pouch"
-                && p.interner.name(r.decl) == "Vec"
+            p.interner.name(r.owner) == "gen"
+                && p.interner.name(r.decl) == "Box"
                 && r.args.iter().all(|&a| p.type_name(a) == "i32")
         })
         .map(|r| r.ty)
         .collect();
     tys.sort();
     tys.dedup();
-    assert_eq!(tys.len(), 1, "one program-wide Vec<i32> row: {tys:?}");
+    assert_eq!(tys.len(), 1, "one program-wide Box<i32> row: {tys:?}");
 }
 
 #[test]

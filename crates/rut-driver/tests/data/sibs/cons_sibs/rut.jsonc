@@ -1,6 +1,6 @@
 {
   // cons_sibs — the consumer: imports BOTH siblings that share the
-  // transitive `pouch` dep, separately — the exact collision shape
+  // transitive `gen` dep, separately — the exact collision shape
   // (two consumers splicing one shared transitive dep, imported
   // separately). Dedup-by-origin makes the double splice structurally
   // impossible; the `appkit` workaround retires as a NECESSITY (it

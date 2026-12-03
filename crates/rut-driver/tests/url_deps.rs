@@ -878,14 +878,14 @@ fn a_whole_deep_store_tree_mounts_from_the_store() {
 fn codec_world(tag: &str) -> (rut_testkit::Scratch, Vec<u8>, String) {
     let root = scratch(tag);
     write(
-        &root.join("pouch"),
+        &root.join("gen"),
         "rut.jsonc",
-        &manifest("pouch", "mod.rut", ""),
+        &manifest("gen", "mod.rut", ""),
     );
     write(
-        &root.join("pouch"),
+        &root.join("gen"),
         "src/mod.rut",
-        "pub class Vec<T> {\n    items: [T];\n\n    pub fn filled(v: T, n: i32) -> Self {\n        let items: [T] = [v; n];\n        return Self { items: items };\n    }\n\n    pub fn first(self) -> T {\n        return self.items[0];\n    }\n}\n",
+        "pub class Box<T> {\n    items: [T];\n\n    pub fn filled(v: T, n: i32) -> Self {\n        let items: [T] = [v; n];\n        return Self { items: items };\n    }\n\n    pub fn first(self) -> T {\n        return self.items[0];\n    }\n}\n",
     );
     // codec — the json shape: the interface and public names in the
     // base, dev-deps for its own build
@@ -895,7 +895,7 @@ fn codec_world(tag: &str) -> (rut_testkit::Scratch, Vec<u8>, String) {
         &manifest(
             "codec",
             "mod.rut",
-            r#", "dev-deps": {"pouch": {"path": "../pouch"}}"#,
+            r#", "dev-deps": {"gen": {"path": "../gen"}}"#,
         ),
     );
     write(
@@ -1221,9 +1221,7 @@ fn pack_refuses_archive_source_group_with_dev_deps() {
         &manifest(
             "app",
             "mod.rut",
-            &format!(
-                r#", "deps": {{"pouch": {{"path": "../pouch"}}, "zeta": {{"url": "{url}"}}}}"#
-            ),
+            &format!(r#", "deps": {{"gen": {{"path": "../gen"}}, "zeta": {{"url": "{url}"}}}}"#),
         ),
     );
     write(

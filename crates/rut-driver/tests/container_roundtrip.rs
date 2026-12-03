@@ -27,9 +27,9 @@ fn round_trip_keeps_order_names_and_payloads() {
     assert_eq!(parsed[1].1, entries[1].1);
     // unknown names ride through untouched (forward compat is the
     // layer's default, the policy refines it)
-    let odd = vec![("pouch/pouch.rut".to_string(), b"src".to_vec())];
+    let odd = vec![("gen/gen.rut".to_string(), b"src".to_vec())];
     let parsed = parse_bundle(&write_bundle(&odd).unwrap()).unwrap();
-    assert_eq!(parsed[0].0, "pouch/pouch.rut");
+    assert_eq!(parsed[0].0, "gen/gen.rut");
     assert_eq!(parsed[0].1, b"src");
 }
 

@@ -16,8 +16,8 @@ use rut_driver::Mode;
 use rut_driver::Pkg;
 
 /// The case world: the toolchain lib these cases use (`ink`'s Logger)
-/// walked from the tree as a real package. `pouch` stays out: these
-/// cases need no Vec (plain arrays carry the element views).
+/// walked from the tree as a real package. The generic fixture stays
+/// out: these cases need only plain arrays.
 fn world() -> Vec<Pkg> {
     let mut world: Vec<Pkg> = Vec::new();
     {

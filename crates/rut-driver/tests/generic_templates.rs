@@ -21,36 +21,47 @@
 use std::path::PathBuf;
 
 mod common;
-use common::{empty, pack_bin, pack_opts};
+use common::{empty, pack_bin, pack_opts, pack_zip};
 
 use rut_driver::Mode;
 use rut_driver::Pkg;
 
 // ---- the parity law -------------------------------------------------
 
-/// A boot-arg consumer-spelled shape (`Vec<i64>`): the IR lane's
+/// A boot-arg consumer-spelled shape (`Box<i32>`): the IR lane's
 /// bread-and-butter — the bundle's templates serve it, the directory
 /// lane recompiles from source.
-const VEC_APP: &str = r#"
-use pouch::{ Vec };
+const GEN_APP: &str = r#"
+use gen::{ Box };
 
 entry fn main() -> i32 {
-    let items: Vec<i32> = Vec<i32>::new();
+    let items: Box<i32> = Box<i32>::new();
     items.push(7);
     items.push(8);
     items.push(9);
     let n = items.len();
-    let first = items[0]!;
-    return n * 100 + first + items[1]! + items[2]!;
+    let first = items.at(0);
+    return n * 100 + first + items.at(1) + items.at(2);
 }
 "#;
+
+/// The hermetic generic fixture: `gen/Box<T>` over `[T]` (and its own
+/// `base` dep) — the consumer-spelled generic class the two lanes serve.
+fn gen_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/sibs/gen")
+}
 
 fn pkg_world_from_dirs(names: &[&str]) -> Vec<Pkg> {
     let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut world: Vec<Pkg> = Vec::new();
     for d in names {
+        let dir = if *d == "gen" {
+            gen_dir()
+        } else {
+            base.join(format!("rut/{d}"))
+        };
         world.extend(
-            rut_native::dir_pkgs(&base.join(format!("rut/{d}")))
+            rut_native::dir_pkgs(&dir)
                 .expect("mount the dir pkg")
                 .pkgs()
                 .to_vec(),
@@ -69,8 +80,12 @@ fn pkg_world_from_bundles(names: &[&str]) -> Vec<Pkg> {
     let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut world: Vec<Pkg> = Vec::new();
     for b in names {
-        let bytes = std::fs::read(base.join(format!("dist/std/{b}.zip")))
-            .unwrap_or_else(|e| panic!("dist/std/{b}.zip: {e}"));
+        let bytes = if *b == "gen" {
+            pack_zip(&gen_dir(), &empty()).unwrap_or_else(|e| panic!("pack gen fixture: {e}"))
+        } else {
+            std::fs::read(base.join(format!("dist/std/{b}.zip")))
+                .unwrap_or_else(|e| panic!("dist/std/{b}.zip: {e}"))
+        };
         let entries =
             rut_driver::bundle::read_srczip(&bytes).unwrap_or_else(|e| panic!("read {b}.zip: {e}"));
         let dir = rut_testkit::Scratch::new(&format!("generic-templates-{b}"));
@@ -161,8 +176,8 @@ fn inventory(prog: &rut_core::binary::Program) -> Vec<String> {
 
 #[test]
 fn bundle_served_bodies_match_the_directory_lane() {
-    let dir = compile_app(pkg_world_from_dirs(&["pouch"]), &["pouch"], VEC_APP);
-    let bundle = compile_app(pkg_world_from_bundles(&["pouch"]), &["pouch"], VEC_APP);
+    let dir = compile_app(pkg_world_from_dirs(&["gen"]), &["gen"], GEN_APP);
+    let bundle = compile_app(pkg_world_from_bundles(&["gen"]), &["gen"], GEN_APP);
     let dprog = dir.program.clone().expect("dir program");
     let bprog = bundle.program.clone().expect("bundle program");
     // both lanes verify clean
@@ -189,10 +204,10 @@ fn template_served_shapes_run_the_same_answer() {
     // the same consumer, both lanes, one answer — the IR lane's
     // runtime equivalence fence
     for world in [
-        pkg_world_from_dirs(&["pouch"]),
-        pkg_world_from_bundles(&["pouch"]),
+        pkg_world_from_dirs(&["gen"]),
+        pkg_world_from_bundles(&["gen"]),
     ] {
-        let graph = compile_app(world, &["pouch"], VEC_APP);
+        let graph = compile_app(world, &["gen"], GEN_APP);
         let prog = graph.program.expect("linked");
         let flat = rut_core::link::flatten(prog);
         rut_vm::verify::verify(&flat).expect("verify");
@@ -314,7 +329,7 @@ fn packed_std_bundles_carry_template_rows_in_surface_order() {
     // parses back (the behavioral half of the row law — the
     // parity/serve tests below fence the same surfaces at runtime)
     let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for name in ["json", "flow", "pouch", "nmapset"] {
+    for name in ["json", "flow", "nmapset"] {
         let bytes = pack_bin(&base.join("rut").join(name), &empty())
             .unwrap_or_else(|e| panic!("pack rut/{name}: {e}"));
         let program =
@@ -344,10 +359,8 @@ fn v21_binaries_refuse_with_the_standard_version_error() {
 
 #[test]
 fn strip_with_a_generic_surface_is_legal_and_still_serves_shapes() {
-    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let pouch_dir = base.join("rut/pouch");
-    let (bytes, _sidecar) = pack_opts(&pouch_dir, &empty(), true)
-        .expect("the stripped pouch pack succeeds — the templates cover by construction");
+    let (bytes, _sidecar) = pack_opts(&gen_dir(), &empty(), true)
+        .expect("the stripped gen pack succeeds — the templates cover by construction");
     // the stripped bundle carries NO source entries (a host group's
     // `.d.rut` declaration surface is the host envelope, not source)
     let parsed = rut_driver::bundle::parse_bundle(&bytes).expect("parse");
@@ -360,14 +373,14 @@ fn strip_with_a_generic_surface_is_legal_and_still_serves_shapes() {
     );
     // and it still serves a consumer-spelled shape
     let program = rut_driver::Bundle::parse(&bytes)
-        .expect("mount the stripped pouch")
+        .expect("mount the stripped gen")
         .pkgs()
         .iter()
         .cloned()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
         .pkg(
-            rut_driver::Pkg::builder("app", VEC_APP, Mode::Impl)
-                .manifest(rut_driver::Manifest::lib("app", &["pouch"]))
+            rut_driver::Pkg::builder("app", GEN_APP, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("app", &["gen"]))
                 .build(),
         )
         .build();

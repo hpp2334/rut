@@ -1,0 +1,39 @@
+// gen — the hermetic stand-in: a generic class
+// with a few methods over the builtin `[T]`. In the source walk its text
+// splices into consumers as a dep unit — the world a std generic package
+// lives in.
+use base::{ base_tag };
+
+pub class Box<T> {
+    items: [T];
+
+    pub fn new() -> Self {
+        let items: [T] = [];
+        return Self { items: items };
+    }
+
+    pub fn filled(v: T, n: i32) -> Self {
+        let items: [T] = [v; n];
+        return Self { items: items };
+    }
+
+    pub fn push(self, v: T) -> nil {
+        self.items.push(v);
+    }
+
+    pub fn first(self) -> T {
+        return self.items[0];
+    }
+
+    pub fn at(self, i: i32) -> T {
+        return self.items[i];
+    }
+
+    pub fn len(self) -> i32 {
+        return self.items.len();
+    }
+
+    pub fn gen_tag() -> str {
+        return base_tag();
+    }
+}

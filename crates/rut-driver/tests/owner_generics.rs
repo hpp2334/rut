@@ -1,7 +1,7 @@
 //! Owner-anchored generics: instantiation is owned by the declaring
-//! package and consumers request. `Vec<i64>` is ONE row program-wide —
-//! a linked library's `make() -> Vec<i64>` and the consumer's own
-//! `Vec<i64>` unify at link (assignment and `is` both hold), the
+//! package and consumers request. `Cell<i64>` is ONE row program-wide —
+//! a linked library's `make() -> Cell<i64>` and the consumer's own
+//! `Cell<i64>` unify at link (assignment and `is` both hold), the
 //! duplicated instantiation bodies collapse to one compiled copy, and
 //! a packaged generic's binary carries the ledger its consumers'
 //! requests resolve against.

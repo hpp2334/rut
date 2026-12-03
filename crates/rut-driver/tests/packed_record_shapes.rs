@@ -2,9 +2,9 @@
 //! the source program runs):
 //!
 //! The parity pins in `generic_templates.rs` fence boot-prim shapes
-//! (`Vec<i32>`) and pkg-row shapes (`HashSet<str>`) — the shapes whose
+//! (`Box<i32>`) and pkg-row shapes (`HashSet<str>`) — the shapes whose
 //! argument rows are boot-scoped or owner-visible. The shape the
-//! todolist app spells is a CONSUMER-LOCAL record: `Vec<Todo>` where
+//! todolist app spells is a CONSUMER-LOCAL record: `[Todo]` where
 //! `Todo` is the app's own struct — the element row is requester-scoped,
 //! staged into the owner by the seed law, and the template materializer
 //! bakes the array op's repr from the staged rows. This gate pins that
@@ -13,33 +13,30 @@
 //! app's own generic instantiations riding its group binary's ledger),
 //! compile clean, verify clean, and run to the same answer.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 mod common;
-use common::{pack_bin_primed, write_lock};
+use common::{empty, pack_bin};
 
 use rut_driver::Mode;
 
-/// The consumer-local record shape: `Todo` is the app's own struct, the
-/// element of a pouch `Vec` — the `with_capacity` instantiation's array
-/// is an array of `?Todo`, a requester-scoped opt row. The `Vec` rides a
-/// FIELD of the app's own class, and `Vec::new()` is called from inside
-/// a METHOD — the instantiation requested mid-class-compile.
+/// The consumer-local record shape: `Todo` is the app's own struct and
+/// the element of the builtin `[T]` — the array rides a FIELD of the
+/// app's own class, and `[]` + `push` is called from inside a METHOD —
+/// the instantiation requested mid-class-compile.
 const TODO_APP: &str = r#"
-use pouch::{ Vec };
-
 class Todo {
     title: str;
     done: bool;
 }
 
 class TodoList {
-    items: Vec<Todo>;
+    items: [Todo];
     next_id: i32;
 
     fn new() -> Self {
-        return Self { items: Vec::new(), next_id: 1 };
+        let items: [Todo] = [];
+        return Self { items: items, next_id: 1 };
     }
 
     fn add(self, title: str) -> i32 {
@@ -56,59 +53,37 @@ entry fn main() -> i32 {
 }
 "#;
 
-const POUCH_URL: &str = "https://fixtures.test/pouch.zip";
-
-fn repo() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
 fn write(dir: &Path, name: &str, text: &str) {
     let p = dir.join(name);
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
     std::fs::write(p, text).unwrap();
 }
 
-/// The app as a project dir: manifest naming pouch (url row) + source.
+/// The app as a project dir (no deps: `[T]` is builtin).
 fn app_dir(tag: &str) -> rut_testkit::Scratch {
     let dir = rut_testkit::Scratch::new(&format!("packed-record-{tag}"));
-    write(
-        &dir,
-        "rut.jsonc",
-        &format!(r#"{{ "name": "app", "deps": {{ "pouch": {{ "url": "{POUCH_URL}" }} }} }}"#),
-    );
+    write(&dir, "rut.jsonc", r#"{"name": "app"}"#);
     write(&dir, "src/mod.rut", TODO_APP);
     dir
 }
 
-/// The dir lane: pouch mounts as source, the app compiles beside it.
+/// The dir lane: the app compiles as source.
 fn dir_lane() -> rut_driver::GraphOutput {
-    let pouch = rut_native::dir_pkgs(&repo().join("rut/pouch"))
-        .expect("mount the dir pkg")
-        .pkgs()
-        .to_vec();
-    let program = pouch
-        .into_iter()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+    let program = rut_driver::Bundle::builder()
         .pkg(
             rut_driver::Pkg::builder("app", TODO_APP, Mode::Impl)
-                .manifest(rut_driver::Manifest::lib("app", &["pouch"]))
+                .manifest(rut_driver::Manifest::lib("app", &[]))
                 .build(),
         )
         .build();
     compile(program)
 }
 
-/// The packed lane: the whole closure (app + pouch) compiled at pack
-/// time (pouch rides as the source zip the std cut serves), parsed
+/// The packed lane: the whole closure compiled at pack time, parsed
 /// back, compiled, run.
 fn packed_lane(tag: &str) -> rut_driver::GraphOutput {
-    let pouch_bytes =
-        std::fs::read(repo().join("dist/std/pouch.zip")).expect("read dist/std/pouch.zip");
-    let mut map = BTreeMap::new();
-    map.insert(POUCH_URL.to_string(), pouch_bytes);
     let app = app_dir(tag);
-    write_lock(&app, &map);
-    let bytes = pack_bin_primed(&app, &map).expect("pack the app closure");
+    let bytes = pack_bin(&app, &empty()).expect("pack the app closure");
     let program = rut_driver::Bundle::parse(&bytes).expect("parse the packed closure");
     compile(program)
 }
