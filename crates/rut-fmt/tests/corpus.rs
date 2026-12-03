@@ -244,6 +244,21 @@ fn newtype_body_trailing_comment_stays_on_the_decl() {
     );
 }
 
+#[test]
+fn fields_only_body_trailing_comment_stays_on_the_decl() {
+    let src = "struct A { x: i32; } // trailing note\nfn g() { }\n";
+    let out = rut_fmt::format(src, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
+    assert!(out.contains("} // trailing note"), "{out}");
+    assert!(
+        !out.contains("x: i32; // trailing note"),
+        "the comment belongs to the decl, not the last field: {out}"
+    );
+    assert!(
+        out.contains("// trailing note\nfn g()"),
+        "the next item keeps its line: {out}"
+    );
+}
+
 /// The leaf law — a `*` on a use line is refused (the parser's
 /// `STAR_MSG`); the ordinary leaves keep their spellings, and a clean
 /// leaf-less group round-trips to a tree that is still leaf-less.

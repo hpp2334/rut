@@ -10442,7 +10442,7 @@ msgstr ""
 msgid "`enum`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:45 src/reference/host-fns.md:168
+#: src/reference/lexical-structure.md:45
 msgid "`struct`"
 msgstr ""
 
@@ -12419,7 +12419,7 @@ msgstr ""
 #: src/reference/enums.md:130
 msgid ""
 "A variant is also a value at `Type::member`; see [Functions, closures, and "
-"generics](functions-closures-generics.md)."
+"generics](functions-closures-generics.md#member-values)."
 msgstr ""
 
 #: src/reference/enums.md:133
@@ -13525,7 +13525,7 @@ msgstr ""
 #: src/reference/structs.md:213 src/reference/classes.md:262
 msgid ""
 "A member is also a value at `Type::member`; see [Functions, closures, and "
-"generics](functions-closures-generics.md)."
+"generics](functions-closures-generics.md#member-values)."
 msgstr ""
 
 #: src/reference/structs.md:216
@@ -14521,7 +14521,7 @@ msgid "Lives in"
 msgstr ""
 
 #: src/reference/interfaces.md:105
-msgid "`.rut`"
+msgid "`.rut` bodies; a `.d.rut` body carries signatures only"
 msgstr ""
 
 #: src/reference/interfaces.md:106
@@ -20978,7 +20978,13 @@ msgid ""
 msgstr ""
 
 #: src/reference/host-fns.md:168
-msgid "fields only, with load-time initializers"
+msgid "`struct` / `class`"
+msgstr ""
+
+#: src/reference/host-fns.md:168
+msgid ""
+"fields (no field initializers — a declaration file computes nothing), then "
+"bodiless `fn ..;` signatures"
 msgstr ""
 
 #: src/reference/host-fns.md:169
@@ -20992,7 +20998,7 @@ msgstr ""
 #: src/reference/host-fns.md:172
 msgid ""
 "Forbidden — the parser errors _\"implementation in a declaration file\"_: "
-"any fn/class body, statements. Symmetrically, a `.rut` file that spells "
+"any braced fn body, statements. Symmetrically, a `.rut` file that spells "
 "`host` errors _\"belongs in a `.d.rut`\"_."
 msgstr ""
 
@@ -25304,7 +25310,9 @@ msgid "// per type: slot -> func id\n"
 msgstr ""
 
 #: src/reference/module-binary.md:25
-msgid "// per type: dispose fn id\n"
+msgid ""
+"// per type: dispose fn id (historical field name; the marker is "
+"[disposal])\n"
 msgstr ""
 
 #: src/reference/module-binary.md:26

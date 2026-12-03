@@ -211,7 +211,7 @@ Limits, exhaustively:
   (open literal vs class-method-gated *is* the struct/class
   distinction).
 - A member is also a value at `Type::member`; see
-  [Functions, closures, and generics](functions-closures-generics.md).
+  [Functions, closures, and generics](functions-closures-generics.md#member-values).
 
 Everything else class-shaped is allowed — `Self`, body methods, and
 `[disposal]`. And the old "no destructor" limit is gone: a shared value

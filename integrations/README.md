@@ -40,7 +40,7 @@ What the editor face provides (the LSP slice landed early; the
   sites, mapped per file through the graph's stamps (parse-only for
   stray files: never worse)
 - **document symbols** — the outline: fns, enums, structs, classes,
-  interfaces, impl blocks
+  interfaces, and their body methods
 - **hover** — types on identifiers (written annotation or inferred),
   fields, methods, enum members, and primitives, at decl and use sites
 - **completions** — tiered by context, each honest about what the

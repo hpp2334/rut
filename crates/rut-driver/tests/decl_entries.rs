@@ -52,6 +52,15 @@ pub class Meter(i64) {
     }
 }
 
+pub struct Pair {
+    a: i32;
+    b: i32;
+
+    pub fn sum(self) -> i32 {
+        return self.a + self.b;
+    }
+}
+
 pub fn freeze(n: i64) -> i64 {
     return when (n) {
         0 -> 0,
@@ -106,6 +115,12 @@ fn a_compiled_group_carries_one_generated_entry() {
         entry.contains("pub class Meter {\n    inner: i64;"),
         "the newtype desugared: {entry}"
     );
+    assert!(
+        entry.contains(
+            "pub struct Pair {\n    a: i32;\n    b: i32;\n\n    pub fn sum(self) -> i32;"
+        ),
+        "a struct declaration and its body methods ride the entry: {entry}"
+    );
     assert!(entry.contains("pub fn freeze(_0: i64) -> i64;"), "{entry}");
     assert!(
         entry.contains("pub fn decode_json<T>(_0: str) -> ?T;"),
@@ -125,6 +140,32 @@ fn a_compiled_group_carries_one_generated_entry() {
         pack_bin(&app, &empty()).unwrap(),
         "deterministic incl. the entry text"
     );
+}
+
+#[test]
+fn a_boot_scoped_alias_export_packs_and_loads() {
+    // `pub type Meters = i64;` exports a transparent boot-id row; the
+    // decoder validates it through the packed-id door, not against the
+    // carried type block (the `rut run` alias repair).
+    let root = scratch("boot-alias");
+    let app = root.join("app");
+    write(&app, "rut.jsonc", r#"{"name": "app"}"#);
+    write(
+        &app,
+        "src/mod.rut",
+        "pub type Meters = i64;\n\
+         pub type Km = Meters;\n\
+         entry fn main() -> i64 { return 1; }\n",
+    );
+    let bytes = pack_bin(&app, &empty()).expect("a boot-scoped alias export packs");
+    let loaded = rut_driver::Bundle::parse(&bytes).expect("the alias bundle loads");
+    let g = rut_driver::Session::builder()
+        .bundle(loaded)
+        .entrypoint("app")
+        .build()
+        .compile()
+        .expect("the alias app compiles");
+    assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
 }
 
 #[test]

@@ -102,7 +102,7 @@ identifier, not a grammar word. The body's shape:
 
 | | a struct / class body |
 |---|---|
-| Lives in | `.rut` |
+| Lives in | `.rut` bodies; a `.d.rut` body carries signatures only |
 | Declares | fields first, then methods — a field after a method diagnoses |
 | Newtype body | methods only (the wrapped position is the sole field); a bare `class X(T);` stays legal |
 | Methods' `pub(..)` | the ordinary visibility dial; struct fields stay all-public |

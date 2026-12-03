@@ -260,7 +260,7 @@ like every class.
 - **Static fields** are declared `static name: T = init;` in the class
   body, with the same visibility forms as fields.
 - A member is also a value at `Type::member`; see
-  [Functions, closures, and generics](functions-closures-generics.md).
+  [Functions, closures, and generics](functions-closures-generics.md#member-values).
 
 ## Member visibility
 

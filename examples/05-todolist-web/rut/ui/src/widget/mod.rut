@@ -204,7 +204,7 @@ pub(pkg) fn of_check(on: bool) -> Widget {
     return Widget { kind: WKind::Checkbox, on: on };
 }
 
-// ---- the fluent builders (impl Widget, `self -> Self`) ----------
+// ---- the fluent builders (the Widget body, `self -> Self`) ------
 // The constructors live in the component section (§5).
 
 // ---- the predicates (read by the lowering and the diff) -------------

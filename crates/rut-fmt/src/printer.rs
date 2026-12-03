@@ -230,6 +230,10 @@ pub(super) struct P<'a> {
     /// the source byte the last consumed content ended at — the
     /// comment/blank arithmetic's cursor
     passed: u32,
+    /// trailing-drain ceiling for the current body: a comment run
+    /// at/after this byte belongs to the enclosing element, not the
+    /// last member (the one-line `struct A { x: i32; } // note` case)
+    drain_hi: u32,
     out: String,
     /// current indent level (times `indent_width` spaces on fresh lines)
     level: usize,
@@ -265,6 +269,7 @@ impl<'a> P<'a> {
             runs,
             ri: 0,
             passed: 0,
+            drain_hi: u32::MAX,
             out: String::new(),
             level: 0,
             pending: Some(0),
@@ -498,7 +503,7 @@ impl<'a> P<'a> {
         let end_line = self.line_of(content_hi);
         let mut consumed = false;
         while let Some(r) = self.runs.get(self.ri).cloned() {
-            if !r.trailing || self.line_of(r.lo) != end_line {
+            if r.lo >= self.drain_hi || !r.trailing || self.line_of(r.lo) != end_line {
                 break;
             }
             self.sp();
@@ -914,6 +919,12 @@ impl<'a> P<'a> {
         if let Some(e) = enclosing {
             self.passed = self.passed.max(e.lo);
         }
+        let saved_drain = self.drain_hi;
+        if let Some(e) = enclosing {
+            // a trailing comment after the body's `}` belongs to the
+            // enclosing item, not to the last field/method
+            self.drain_hi = e.hi;
+        }
         self.level += 1;
         self.nl();
         for f in fields {
@@ -925,6 +936,7 @@ impl<'a> P<'a> {
         if let Some(e) = enclosing {
             self.drain_close(self.content_end(e));
         }
+        self.drain_hi = saved_drain;
         self.level -= 1;
         self.nl();
         self.text("}");
@@ -934,12 +946,15 @@ impl<'a> P<'a> {
         self.sp();
         self.text("{");
         self.passed = self.passed.max(enclosing.lo);
+        let saved_drain = self.drain_hi;
+        self.drain_hi = enclosing.hi;
         self.level += 1;
         self.nl();
         for m in methods {
             self.member_method(*m);
         }
         self.drain_close(self.content_end(enclosing));
+        self.drain_hi = saved_drain;
         self.level -= 1;
         self.nl();
         self.text("}");
@@ -949,12 +964,15 @@ impl<'a> P<'a> {
         self.sp();
         self.text("{");
         self.passed = self.passed.max(enclosing.lo);
+        let saved_drain = self.drain_hi;
+        self.drain_hi = enclosing.hi;
         self.level += 1;
         self.nl();
         for m in methods {
             self.member_method(*m);
         }
         self.drain_close(self.content_end(enclosing));
+        self.drain_hi = saved_drain;
         self.level -= 1;
         self.nl();
         self.text("}");

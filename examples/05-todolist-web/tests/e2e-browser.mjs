@@ -420,8 +420,12 @@ async function tier2() {
   };
   let sid = null;
   try {
-    for (let i = 0; i < 50; i += 1) {
-      try { await req("GET", "/status"); break; } catch { await sleep(100); }
+    let ready = false;
+    for (let i = 0; i < 50 && !ready; i += 1) {
+      try { await req("GET", "/status"); ready = true; } catch { await sleep(100); }
+    }
+    if (!ready) {
+      throw new Error(`geckodriver did not become ready at ${base} within 5s`);
     }
     const caps = {
       capabilities: {

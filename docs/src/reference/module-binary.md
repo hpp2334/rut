@@ -22,7 +22,7 @@ pub struct Program {
     pub ifaces: Vec<IfaceDesc>,     // interface tables
     pub iface_slots: Vec<(u32, u32)>,   // global interface-member slots
     pub vtables: Vec<Vec<Option<u32>>>, // per type: slot -> func id
-    pub disposal_impls: Vec<Option<u32>>, // per type: dispose fn id
+    pub disposal_impls: Vec<Option<u32>>, // per type: dispose fn id (historical field name; the marker is [disposal])
     pub consts: Vec<ConstVal>,      // the constant pool
     pub funcs: Vec<FuncCode>,       // the code ([Typed bytecode](typed-bytecode.md))
     pub exports: Vec<(IdentId, u32)>,   // host-callable names

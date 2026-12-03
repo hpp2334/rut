@@ -128,7 +128,7 @@ high
   plain `fn` is module-private (see
   [Modules and visibility](modules-and-visibility.md)).
 - A variant is also a value at `Type::member`; see
-  [Functions, closures, and generics](functions-closures-generics.md).
+  [Functions, closures, and generics](functions-closures-generics.md#member-values).
 
 A `for..of` target is a class or struct whose body marks an `[iterable]`
 member; the enum itself never carries one. The marker lives on the

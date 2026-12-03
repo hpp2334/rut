@@ -291,7 +291,7 @@ entry fn enc_q_val(v: i64) -> str {
     return doc;
 }
 
-// ---- user types satisfy STRUCTURALLY: the row's own inherent impl
+// ---- user types satisfy STRUCTURALLY: the row's own body
 // spells the two members — `pub fn encode(self, w: JsonWriter)` /
 // `pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError)` — and the
 // boundary check at the entries admits it. The encode half drives the
@@ -412,7 +412,7 @@ entry fn enc_deep(levels: i32) -> str {
     return "NOERR";
 }
 
-// ---- the writer's public surface (the serde model: user impls drive it) ----
+// ---- the writer's public surface (the serde model: user bodies drive it) ----
 
 entry fn writer_demo() -> str {
     let w = JsonWriter::new();

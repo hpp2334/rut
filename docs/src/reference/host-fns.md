@@ -165,12 +165,12 @@ complete as a surface.
 | `const` | the surface `pub const`, with load-time constant initializers |
 | `enum` | the member list is the whole definition |
 | `interface` | member signatures are the whole definition — signatures-only fits the surface model |
-| `struct` | fields only, with load-time initializers |
+| `struct` / `class` | fields (no field initializers — a declaration file computes nothing), then bodiless `fn ..;` signatures |
 | `host fn` / `host struct` | signatures only, concrete over the crossing set |
 | `prelude builtin` / `pub builtin` rows | toolchain decl files only — the two spellings above |
 
 Forbidden — the parser errors *"implementation in a declaration file"*:
-any fn/class body, statements. Symmetrically, a `.rut` file that spells
+any braced fn body, statements. Symmetrically, a `.rut` file that spells
 `host` errors *"belongs in a `.d.rut`"*.
 
 ## Signatures are derived, not hand-written

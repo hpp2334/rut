@@ -58,7 +58,7 @@ fn aliases() {
 
     // name(r) and name(t) are two admitted instantiations of one generic
     log.info(f"trip={trip} plain={plain} {name(r)}/{name(t)} kind={kind(t)}");
-    // let n: i32 = name(t);        // ERROR: i32 has no impl Labeled —
+    // let n: i32 = name(t);        // ERROR: i32 has no Labeled member —
     //                              // the bound names itself at the call
     // let u: Ridge = Ridge { h: 1 };
     // let bad: Meters = u;         // ERROR: a struct is not i64

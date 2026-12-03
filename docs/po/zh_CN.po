@@ -13356,7 +13356,7 @@ msgstr "可见性是函数自己的：`pub fn` 跨模块导出，普通 `fn` 是
 #: src/reference/enums.md:130
 msgid ""
 "A variant is also a value at `Type::member`; see [Functions, closures, and "
-"generics](functions-closures-generics.md)."
+"generics](functions-closures-generics.md#member-values)."
 msgstr "变体也是 `Type::member` 处的值；参见[函数、闭包与泛型](functions-closures-generics.md)。"
 
 
@@ -14557,7 +14557,7 @@ msgstr "**构造就是字面量**——`Point { x: 1, y: 2 }` 到处可用（开
 #: src/reference/structs.md:213 src/reference/classes.md:262
 msgid ""
 "A member is also a value at `Type::member`; see [Functions, closures, and "
-"generics](functions-closures-generics.md)."
+"generics](functions-closures-generics.md#member-values)."
 msgstr "成员也是 `Type::member` 处的值；参见[函数、闭包与泛型](functions-closures-generics.md)。"
 
 
@@ -15621,8 +15621,8 @@ msgstr "位于"
 
 
 #: src/reference/interfaces.md:105
-msgid "`.rut`"
-msgstr "`.rut`"
+msgid "`.rut` bodies; a `.d.rut` body carries signatures only"
+msgstr "`.rut` 体；`.d.rut` 体只携带签名"
 
 
 #: src/reference/interfaces.md:106
@@ -22596,8 +22596,14 @@ msgstr ""
 
 
 #: src/reference/host-fns.md:168
-msgid "fields only, with load-time initializers"
-msgstr "只有字段，带加载期初始化器"
+msgid "`struct` / `class`"
+msgstr "`struct` / `class`"
+
+#: src/reference/host-fns.md:168
+msgid ""
+"fields (no field initializers — a declaration file computes nothing), then "
+"bodiless `fn ..;` signatures"
+msgstr "只有字段（没有字段初始化器——声明文件不计算任何东西），然后是只有签名的 `fn ..;`"
 
 
 #: src/reference/host-fns.md:169
@@ -22612,9 +22618,13 @@ msgstr "仅限工具链的声明文件——上面的两种拼写"
 
 #: src/reference/host-fns.md:172
 msgid ""
-"Forbidden — the parser errors _\"implementation in a declaration file\"_: any fn/class body, statements. Symmetrically, a `.rut` file that spells `host` errors _\"belongs in a `.d.rut`\"_."
+"Forbidden — the parser errors _\"implementation in a declaration file\"_: "
+"any braced fn body, statements. Symmetrically, a `.rut` file that spells "
+"`host` errors _\"belongs in a `.d.rut`\"_."
 msgstr ""
-"禁止——解析器报错 _\"implementation in a declaration file\"_：任何 fn/类函数体、语句都是。对称地，写出 `host` 的 `.rut` 文件会报错 _\"belongs in a `.d.rut`\"_。"
+"禁止——解析器报错 _\"implementation in a declaration file\"_："
+"任何带花括号的 fn 体、语句都是。对称地，写出 `host` 的 `.rut` 文件会报错 "
+"_\"belongs in a `.d.rut`\"_。"
 
 
 #: src/reference/host-fns.md:176
@@ -27221,9 +27231,11 @@ msgstr ""
 
 #: src/reference/module-binary.md:25
 msgid ""
-"// per type: dispose fn id\n"
+"// per type: dispose fn id (historical field name; the marker is "
+"[disposal])\n"
 msgstr ""
-"// per type: dispose fn id\n"
+"// per type: dispose fn id (historical field name; the marker is "
+"[disposal])\n"
 
 
 #: src/reference/module-binary.md:26
