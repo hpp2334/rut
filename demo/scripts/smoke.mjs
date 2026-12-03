@@ -449,12 +449,12 @@ if (!existsSync(LSP_ARTIFACT)) {
     ['hello-format', /return when \(f\) \{/, 'when', 'keyword'],
     ['values-and-pointers', /^struct Point \{/, 'struct', 'keyword'],
     ['values-and-pointers', /const p = Point \{/, 'const', 'keyword'],
-    ['sieve', /^use pouch::\{Vec\};/, 'use', 'keyword'],
+    ['sieve', /^use ink::\{ Logger \};/, 'use', 'keyword'],
     ['sieve', /^entry fn main\(\) \{/, 'entry', 'keyword'],
     // the rest of the use line: the path segment classifies namespace
     // (lowercase), the imported name type (capitalized)
-    ['sieve', /^use pouch::\{Vec\};/, 'pouch', 'namespace'],
-    ['sieve', /^use pouch::\{Vec\};/, 'Vec', 'type'],
+    ['sieve', /^use ink::\{ Logger \};/, 'ink', 'namespace'],
+    ['sieve', /^use ink::\{ Logger \};/, 'Logger', 'type'],
     ['fuel-demo', /while \(true\) \{/, 'while', 'keyword'],
     ['fuel-demo', /while \(true\) \{/, 'true', 'keyword'],
     ['ex-type-aliases', /^interface Labeled \{/, 'interface', 'keyword'],
@@ -463,20 +463,20 @@ if (!existsSync(LSP_ARTIFACT)) {
     // primitives (contextual type names — the `type` class in type position)
     ['hello-format', /^fn describe\(/, 'str', 'type'],
     ['values-and-pointers', /^struct Point \{/, 'f32', 'type'],
-    ['sieve', /^fn sieve\(limit: i32\) -> Vec<i32> \{/, 'i32', 'type'],
+    ['sieve', /^fn sieve\(limit: i32\) -> \[i32\] \{/, 'i32', 'type'],
     ['tuple-errors', /^fn parse_u8\(s: str\) -> \(i32, str\) \{/, 'str', 'type'],
     ['ex-type-aliases', /^type Meters = i64;/, 'i64', 'type'],
     // types
     ['opaque', /opaque::downcast<Point>\(box1\);/, 'Point', 'type'],
-    ['sieve', /^fn sieve\(limit: i32\) -> Vec<i32> \{/, 'Vec', 'type'],
+    ['sieve', /^fn sieve\(limit: i32\) -> \[i32\] \{/, 'i32', 'type'],
     ['ex-type-aliases', /^type Meters = i64;/, 'Meters', 'type'],
-    ['ex-closures-generics', /fn sum\(xs: Vec<i32>\) -> i32 \{/, 'Vec', 'type'],
+    ['ex-closures-generics', /fn sum\(xs: \[i32\]\) -> i32 \{/, 'i32', 'type'],
     // fn names
     ['hello-format', /^fn describe\(/, 'describe', 'function'],
-    ['sieve', /^fn sieve\(limit: i32\) -> Vec<i32> \{/, 'sieve', 'function'],
+    ['sieve', /^fn sieve\(limit: i32\) -> \[i32\] \{/, 'sieve', 'function'],
     ['tuple-errors', /^fn parse_u8\(s: str\) -> \(i32, str\) \{/, 'parse_u8', 'function'],
-    ['closures-generics', /^fn map<T, U>\(v: Vec<T>, f: fn\(T\) -> U\) -> Vec<U> \{/, 'map', 'function'],
-    ['ex-closures-generics', /fn sum\(xs: Vec<i32>\) -> i32 \{/, 'sum', 'function'],
+    ['closures-generics', /^fn map<T, U>\(v: \[T\], f: fn\(T\) -> U\) -> \[U\] \{/, 'map', 'function'],
+    ['ex-closures-generics', /fn sum\(xs: \[i32\]\) -> i32 \{/, 'sum', 'function'],
     // lowercase use imports classify function (imports by case); the
     // calc restructure (the namespace death) made the import the
     // MODULE `math` — still a lowercase leaf, so the import-by-case
@@ -687,7 +687,7 @@ console.log('\n[7] the dep lane: CDN-shaped boot over the primed store (offline 
   const readZip = (n) => exactAB(readFileSync(join(REPO, 'dist', 'std', `${n}.zip`)));
 
   // the browser boot, offline: the lsp boots FIRST (the prime door is
-  // an ABI call), then pouch (a std row) + myhost (a custom-dep shape
+  // an ABI call), then nmapset (a std row) + myhost (a custom-dep shape
   // — a committed zip OUTSIDE the pin table) resolve through it
   const env = new api.MemoryEnv();
   const notes = [];
@@ -695,7 +695,7 @@ console.log('\n[7] the dep lane: CDN-shaped boot over the primed store (offline 
   const manifestRows = [];
   const lockRows = [];
   const dep = await api.RutLsp.boot(async () => exactAB(readFileSync(LSP_ARTIFACT)), env);
-  for (const pin of api.STD_PINS.filter((p) => p.name === 'pouch')) {
+  for (const pin of api.STD_PINS.filter((p) => p.name === 'nmapset')) {
     const bytes = readZip(pin.name);
     check(
       (await api.sha256Hex(bytes)) === pin.sha256,
@@ -751,11 +751,11 @@ console.log('\n[7] the dep lane: CDN-shaped boot over the primed store (offline 
 
   // the mounted world answers through the project doc — the uri spelled
   // the walk's origin way, so the doc rides its (pkg, mod-path) stamp
-  const brace = 'use pouch::{\nentry fn main() {\n}\n';
-  const items = await dep.complete(api.PLAYGROUND_DOC, 0, 'use pouch::{'.length, brace);
+  const brace = 'use nmapset::{\nentry fn main() {\n}\n';
+  const items = await dep.complete(api.PLAYGROUND_DOC, 0, 'use nmapset::{'.length, brace);
   check(
-    items.some((i) => i.label === 'Vec'),
-    "the mounted pouch answers `use pouch::{ ⏐` with Vec",
+    items.some((i) => i.label === 'HashMap'),
+    "the mounted nmapset answers `use nmapset::{ ⏐` with HashMap",
     JSON.stringify(items.map((i) => i.label)),
   );
   const hostItems = await dep.complete(
@@ -789,7 +789,7 @@ console.log('\n[7] the dep lane: CDN-shaped boot over the primed store (offline 
 
   // the check lane lights for the project doc: a type error squiggles
   // (parse-only would stay silent — the walk's stamp is the difference)
-  const bad = 'use pouch::{ Vec };\nentry fn main() {\n    let x = 1 + "nope";\n}\n';
+  const bad = 'use nmapset::{ HashMap };\nentry fn main() {\n    let x = 1 + "nope";\n}\n';
   const a = await dep.analyze(api.PLAYGROUND_DOC, bad);
   check(
     a.diags.some((d) => d.message.includes('operands must have equal width')),
@@ -799,7 +799,7 @@ console.log('\n[7] the dep lane: CDN-shaped boot over the primed store (offline 
   // and the happy path: the same doc over a clean use carries NO check diag
   const clean = await dep.analyze(
     api.PLAYGROUND_DOC,
-    'use pouch::{ Vec };\nentry fn main() {\n    let v: Vec<i32> = Vec::new();\n    v.push(1);\n}\n',
+    'use nmapset::{ HashMap };\nentry fn main() {\n    let m: HashMap<str, i32> = HashMap();\n    m.put("a", 1);\n}\n',
   );
   check(
     clean.diags.length === 0,

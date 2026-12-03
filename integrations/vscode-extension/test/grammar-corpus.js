@@ -351,8 +351,8 @@ const SNIPPETS = [
     },
     {
         name: 'use imported type',
-        src: 'use pouch::{ Vec };',
-        text: 'Vec',
+        src: 'use nmapset::{ HashMap };',
+        text: 'HashMap',
         scope: 'entity.name.type.rut',
     },
     {

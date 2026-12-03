@@ -1,7 +1,7 @@
 /**
  * Prepared cases. Each is self-contained — the host
- * provides the bundled packages (`ink`, `calc`, `pouch`, plus the
- * `nmapset` map lane — the rest of the slice (`flow`, `futures`,
+ * provides the bundled packages (`ink`, `calc`, plus the `nmapset`
+ * map lane — the rest of the slice (`flow`, `futures`,
  * `async_host`, `strbuild`, `json`) mounts too, and the core prelude
  * rides free of rows), whose `info` lines stream back as
  * output.
@@ -99,16 +99,15 @@ export const CASES: RutCase[] = [
   {
     id: "sieve",
     name: "sieve",
-    blurb: "flat Vec<u8>/Vec<i32> primitive buffers, for loops",
+    blurb: "flat [u8]/[i32] primitive buffers, for loops",
     source: [
-      "use pouch::{Vec};",
       "use ink::{Logger};",
       "",
-      "fn sieve(limit: i32) -> Vec<i32> {",
-      "    let marks = Vec<u8>::filled(0, limit + 1);   // 0 = candidate, 1 = crossed",
-      "    let primes: Vec<i32> = Vec::new();",
+      "fn sieve(limit: i32) -> [i32] {",
+      "    let marks: [u8] = [0u8; limit + 1];   // 0 = candidate, 1 = crossed",
+      "    let primes: [i32] = [];",
       "    for (let i = 2; i <= limit; i += 1) {",
-      "        if (marks[i]! == 0) {",
+      "        if (marks[i] == 0) {",
       "            primes.push(i);",
       "            let m = i * i;",
       "            while (m <= limit) {",
@@ -123,7 +122,7 @@ export const CASES: RutCase[] = [
       "entry fn main() {",
       "    let log = Logger(\"case\");",
       "    let primes = sieve(100);",
-      "    log.info(f\"{primes.len()} primes up to 100, last={primes[primes.len() - 1]!}\");",
+      "    log.info(f\"{primes.len()} primes up to 100, last={primes[primes.len() - 1]}\");",
       "}",
     ].join("\n"),
   },
@@ -208,21 +207,20 @@ export const CASES: RutCase[] = [
     name: "closures & generics",
     blurb: "monomorphized generics, anonymous fns, capture",
     source: [
-      "use pouch::{Vec};",
       "use ink::{Logger};",
       "",
-      "fn map<T, U>(v: Vec<T>, f: fn(T) -> U) -> Vec<U> {",
-      "    let out: Vec<U> = Vec::new();",
-      "    for (let x of v) { out.push(f(x!)); }   // the loop answers ?T (the nullable-backed store)",
+      "fn map<T, U>(v: [T], f: fn(T) -> U) -> [U] {",
+      "    let out: [U] = [];",
+      "    for (let x of v) { out.push(f(x)); }   // the loop answers T (the flat store)",
       "    return out;",
       "}",
       "",
       "entry fn main() {",
       "    let log = Logger(\"case\");",
-      "    let xs = Vec<i32>::from([1, 2, 3, 4]);",
+      "    let xs = [1, 2, 3, 4];",
       "    let k = 10;",
       "    let ys = map<i32, i32>(xs, fn (x: i32) -> i32 { return x * k; });  // captures k",
-      "    log.info(f\"{ys[0]!} {ys[1]!} {ys[2]!} {ys[3]!}\");",
+      "    log.info(f\"{ys[0]} {ys[1]} {ys[2]} {ys[3]}\");",
       "}",
     ].join("\n"),
   },
@@ -439,7 +437,7 @@ export const CASES: RutCase[] = [
       "            \"https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip\"));",
       "    launch_future(",
       "        walk(log,",
-      "            \"https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/pouch.zip\"));",
+      "            \"https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/nmapset.zip\"));",
       "}",
     ].join("\n"),
   },

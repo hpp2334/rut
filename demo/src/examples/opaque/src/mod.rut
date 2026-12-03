@@ -1,4 +1,3 @@
-use pouch::{ Vec };
 // opaque: explicit type erasure with checked recovery.
 // opaque(v) forgets the static type, keeps the runtime type FOR
 // downcast; `is` names the BOX, never the payload. Recovery is
@@ -10,7 +9,7 @@ use pouch::{ Vec };
 // `.0`/`.1` spelling is gone: refval-round2). The
 // handoff allocates nothing — no per-call record mint.
 // `opaque` is the erased-storage CONCRETE type — it composes like any
-// class (`Vec<opaque>`, fixed `[opaque]`, fields, returns). Under the
+// class (`[opaque]`, fields, returns). Under the
 // all-cells regime boxing is ZERO-COPY: the box stores
 // the cell handle, so the box shares identity with the original. The
 // only any-shaped value in rut — and it can do nothing until recovered.
@@ -90,15 +89,15 @@ fn prim_value() {
 
 fn nested() {
     let log = Logger("opaque");
-    // heterogeneous FIXED array — pure data, one shared cell per slot
+    // heterogeneous array — pure data, one shared cell per slot
     //
     let boxes: [opaque] =
         [opaque(Point { x: 3, y: 4 }), opaque("two"), opaque(Point { x: 5, y: 6 })];
     log.info(
         f"{boxes.len()} boxes; first is Point: {boxes[0] is Point}", // `is` needs a cell/interface RHS and names the BOX — the payload misses; recover via `opaque::downcast<T>`
     );
-    let vec: Vec<opaque> = Vec::from([opaque(5)]);
-    log.info(f"vec {vec.len()}");
+    let arr: [opaque] = [opaque(5)];
+    log.info(f"arr {arr.len()}");
 }
 
 entry fn main() {

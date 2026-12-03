@@ -3,7 +3,6 @@
 // the cache does, and a lookup that finds nothing answers `nil` — the
 // nullable's absence — never a trap.
 
-use pouch::{ Vec };
 use ink::{ Logger };
 
 class Tile {
@@ -20,10 +19,10 @@ class Tile {
 
 // the cache's whole job today: hold entries, evict on demand.
 // The hit returns the STORED cell — it shares the cache's element.
-fn evict(cache: ?Vec<?Tile>, id: i32) -> ?Tile {
-    for (let i = 0; i < cache!.len(); i += 1) {
-        if (cache![i]!!.id() == id) {
-            return cache![i]!;
+fn evict(cache: [Tile], id: i32) -> ?Tile {
+    for (let i = 0; i < cache.len(); i += 1) {
+        if (cache[i].id() == id) {
+            return cache[i];
         }
     }
     return nil;
@@ -31,7 +30,7 @@ fn evict(cache: ?Vec<?Tile>, id: i32) -> ?Tile {
 
 entry fn main() {
     let log = Logger("weak");
-    let cache: Vec<?Tile> = Vec::new();
+    let cache: [Tile] = [];
 
     let alive = Tile::new(1);
     cache.push(
