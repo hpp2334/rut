@@ -37,7 +37,7 @@ fn classics_run_clean() {
         let name = pkg.file_name().unwrap().to_string_lossy().into_owned();
         let src = std::fs::read_to_string(path).unwrap();
 
-        // the classics use the toolchain libs (`ink`+`ink_host`, `pouch`) —
+        // the classics use the toolchain libs (`ink`+`ink_host`) —
         // third-party pkgs mounted from the tree (the driver doesn't
         // know them); `nmapset` is the map lane — it pulls `nmap_host`
         // through its own `[deps]` row, so that pkg mounts with it
@@ -57,7 +57,7 @@ fn classics_run_clean() {
                 .manifest(manifest)
                 .build(),
         );
-        for d in ["rut/ink", "rut/pouch", "rut/nmapset", "rut/calc"] {
+        for d in ["rut/ink", "rut/nmapset", "rut/calc"] {
             let pkgs =
                 rut_native::dir_pkgs(&tree.join(d)).unwrap_or_else(|e| panic!("mount {d}: {e}"));
             for p in pkgs.pkgs() {
@@ -104,7 +104,7 @@ fn classics_run_clean() {
         // bytes.
         // the installs against the offered world's rows snapshot
         let mut program = rut_driver::Bundle::builder();
-        for d in ["rut/ink", "rut/pouch", "rut/nmapset"] {
+        for d in ["rut/ink", "rut/nmapset"] {
             let walked =
                 rut_native::dir_pkgs(&tree.join(d)).unwrap_or_else(|e| panic!("mount {d}: {e}"));
             for p in walked.pkgs() {

@@ -14,8 +14,8 @@ use rut_lsp::Lsp;
 
 /// the CDN url's own cache filename (the URL STRING is hashed, never
 /// the bytes) — the row the BOOT-EMPTY ledger leaves unpinned
-const POUCH_CACHE: &str =
-    ".rut/cache/265a1f74f5df20d3a058aaec3eff7a7f220c0d4a0d0b447bd4dcae8cdf7f5969.zip";
+const NMAPSET_CACHE: &str =
+    ".rut/cache/dac25401d8bb8c9aad55a09e8d17d6fc31319574ec90ef4ec849e802fc8ca762.zip";
 
 /// parse an export's JSON answer
 fn take(json: String) -> serde_json::Value {
@@ -30,7 +30,7 @@ const PLUGIN_SHAPE: &str = r#"{
   "name": "plugin",
   "deps": {
     "server": { "path": "../server" },
-    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/pouch.zip" }
+    "nmapset": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/nmapset.zip" }
   }
 }"#;
 
@@ -58,13 +58,13 @@ fn manifest_envelope_spells_the_dep_table() {
         server.get("optional").is_none(),
         "the retired `optional` key never rides the row: {server}"
     );
-    let pouch = rows.iter().find(|r| r["name"] == "pouch").unwrap();
-    assert_eq!(pouch["source"]["kind"], "url");
-    assert_eq!(pouch["source"]["cache_path"], POUCH_CACHE);
+    let nmapset = rows.iter().find(|r| r["name"] == "nmapset").unwrap();
+    assert_eq!(nmapset["source"]["kind"], "url");
+    assert_eq!(nmapset["source"]["cache_path"], NMAPSET_CACHE);
     assert!(
-        pouch["source"]["sha256"].is_null(),
+        nmapset["source"]["sha256"].is_null(),
         "no lock row ⇒ unpinned: {}",
-        pouch["source"]
+        nmapset["source"]
     );
 }
 
@@ -188,17 +188,21 @@ fn complete_answers_the_type_tier_at_an_annotation() {
 #[test]
 fn code_actions_answers_the_quickfix_envelope() {
     // the lightbulb's envelope through the bindgen face: the dep world
-    // mounts through the walk (pouch a DIRECT dep — the gate the tier
-    // lives by), and the doc's unresolvable `Vec` offers its one quick
-    // fix. The crate owns this envelope — the exact key set is the law.
+    // mounts through the walk (the widget lib a DIRECT dep — the gate the
+    // tier lives by), and the doc's unresolvable `Widget` offers its one
+    // quick fix. The crate owns this envelope — the exact key set is the
+    // law.
     let mut io = MemIo::default();
     io.put(
         "/ws/proj/rut.jsonc",
-        "{\n  \"name\": \"proj\",\n  \"deps\": {\"pouch\": {\"path\": \"/ws/pouch\"}}\n}\n",
+        "{\n  \"name\": \"proj\",\n  \"deps\": {\"widgets\": {\"path\": \"/ws/widgets\"}}\n}\n",
     );
     io.put("/ws/proj/src/mod.rut", "fn main() -> nil {\n}\n");
-    io.put("/ws/pouch/rut.jsonc", "{\n  \"name\": \"pouch\"\n}\n");
-    io.put("/ws/pouch/src/mod.rut", "pub class Vec {\n    n: i32;\n}\n");
+    io.put("/ws/widgets/rut.jsonc", "{\n  \"name\": \"widgets\"\n}\n");
+    io.put(
+        "/ws/widgets/src/mod.rut",
+        "pub class Widget {\n    n: i32;\n}\n",
+    );
     let (lsp, mut pool) = Lsp::spawn_native();
     pool.run_until(lsp.set_env_io(std::rc::Rc::new(io)));
     let walk = take(pool.run_until(lsp.resolve_deps("[\"/ws/proj\"]".to_string())));
@@ -207,7 +211,7 @@ fn code_actions_answers_the_quickfix_envelope() {
         "the world mounts clean: {walk}"
     );
     let uri = "file:///ws/proj/src/mod.rut";
-    let doc = "fn f(r: Vec) -> nil {\n}\n";
+    let doc = "fn f(r: Widget) -> nil {\n}\n";
     pool.run_until(lsp.analyze(uri.to_string(), doc.to_string()));
     let out = take(pool.run_until(lsp.code_actions(uri.to_string(), 0, 11)));
     let actions = out.as_array().expect("the codeActions answer is an array");
@@ -221,7 +225,7 @@ fn code_actions_answers_the_quickfix_envelope() {
         .collect();
     keys.sort_unstable();
     assert_eq!(keys, ["edit", "kind", "title"], "the exact key set: {a}");
-    assert_eq!(a["title"], "use pouch::Vec;", "{}", a);
+    assert_eq!(a["title"], "use widgets::Widget;", "{}", a);
     assert_eq!(a["kind"], "quickfix", "{}", a);
     let changes = a["edit"]["changes"]
         .as_object()
@@ -234,7 +238,7 @@ fn code_actions_answers_the_quickfix_envelope() {
     assert_eq!(edits.len(), 1, "one text edit: {a}");
     assert_eq!(edits[0]["range"]["start"]["line"], 0, "{}", a);
     assert_eq!(edits[0]["range"]["start"]["character"], 0, "{}", a);
-    assert_eq!(edits[0]["newText"], "use pouch::Vec;\n", "{}", a);
+    assert_eq!(edits[0]["newText"], "use widgets::Widget;\n", "{}", a);
 }
 
 #[test]

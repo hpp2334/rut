@@ -7,18 +7,18 @@ use std::rc::Rc;
 
 use rut_core::ops::{Nat, Op};
 
-/// The toolchain libs a single-file case declares by use (`ink`,
-/// `pouch`) — mounted from the tree as real packages (the driver does
-/// not know their names): mounting `ink` pulls its `ink_host` dep along.
+/// The toolchain libs a single-file case declares by use (`ink`) —
+/// mounted from the tree as real packages (the driver does not know
+/// their names): mounting `ink` pulls its `ink_host` dep along.
 /// The mount snapshot for a case session (core+calc+libs) — what the
 /// installs answer to (`install_host_pkg`'s declared-side check) and
 /// what `verify_against` re-checks at boot.
 /// The case world: the toolchain libs a case declares by use (`ink`
-/// with `ink_host`, `pouch`) — walked from the tree as real packages —
-/// plus calc.
+/// with `ink_host`) — walked from the tree as real packages — plus
+/// calc.
 fn case_world() -> Vec<rut_driver::Pkg> {
     let mut world = Vec::new();
-    for d in ["rut/ink", "rut/pouch", "rut/calc"] {
+    for d in ["rut/ink", "rut/calc"] {
         let walked = rut_native::dir_pkgs(
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../..")
@@ -32,7 +32,7 @@ fn case_world() -> Vec<rut_driver::Pkg> {
 
 fn case_ctx() -> rut_vm::interp::HostPkgContext {
     let mut world = Vec::new();
-    for d in ["rut/ink", "rut/pouch", "rut/calc"] {
+    for d in ["rut/ink", "rut/calc"] {
         let walked = rut_native::dir_pkgs(
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../..")
@@ -155,19 +155,19 @@ fn compile_out(src: &str, module: &str) -> rut_driver::CompileOutput {
 
 /// Compile a snippet with the logger use appended (the original spans of
 /// `src` are preserved). The root DECLARES its uses structurally: the
-/// case world's heads (`ink`, `pouch`, `calc` — the libs the world
-/// mounts, `Logger`'s use appended above included).
+/// case world's heads (`ink`, `calc` — the libs the world mounts,
+/// `Logger`'s use appended above included).
 fn compile(src: &str, module: &str) -> rut_driver::Compiled {
     let combined = with_logger_use(src);
     let mut program = rut_driver::Bundle::builder().pkg(
         rut_driver::Pkg::builder(module, &combined, rut_driver::Mode::Impl)
             .manifest(rut_driver::Manifest::lib(
                 module,
-                &["calc", "calc_host", "ink", "pouch"],
+                &["calc", "calc_host", "ink"],
             ))
             .build(),
     );
-    for d in ["rut/ink", "rut/pouch", "rut/calc"] {
+    for d in ["rut/ink", "rut/calc"] {
         let pkgs = rut_native::dir_pkgs(
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../..")
@@ -367,12 +367,11 @@ entry fn main() -> i32 {
 #[test]
 fn case4_sieve() {
     let src = r#"
-use pouch::{ Vec };
-fn sieve(limit: i32) -> Vec<i32> {
-    let marks = Vec<u8>::filled(0, limit + 1);
-    let primes: Vec<i32> = Vec::new();
+fn sieve(limit: i32) -> [i32] {
+    let marks: [u8] = [0; limit + 1];
+    let primes: [i32] = [];
     for (let i = 2; i <= limit; i += 1) {
-        if (marks[i]! == 0u8) {
+        if (marks[i] == 0u8) {
             primes.push(i);
             let m = i * i;
             while (m <= limit) {
@@ -385,7 +384,7 @@ fn sieve(limit: i32) -> Vec<i32> {
 }
 entry fn main() -> nil {
     let primes = sieve(100);
-    Logger::new("app").info(f"{primes.len()} primes up to 100, last={primes[primes.len() - 1]!}");
+    Logger::new("app").info(f"{primes.len()} primes up to 100, last={primes[primes.len() - 1]}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 10_000_000);
@@ -444,14 +443,13 @@ entry fn main() -> nil {
 #[test]
 fn case6_interface_dispatch() {
     let src = r#"
-use pouch::{ Vec };
 interface Shape {
     fn area(self) -> f32;
     fn name(self) -> str;
 }
 // structural satisfaction: a Circle IS a Shape because its inherent
 // impl HAS the members (pub) — not because anything was registered.
-// The `Vec<Shape>` element use is where each value satisfaction-boxes.
+// The `[Shape]` element use is where each value satisfaction-boxes.
 struct Circle {
     r: f32;
 
@@ -467,12 +465,12 @@ struct Square {
     pub fn name(self) -> str { return "square"; }
 }
 entry fn main() -> nil {
-    let shapes: Vec<Shape> = Vec::from([
+    let shapes: [Shape] = [
         Circle { r: 1 },
         Square { s: 2 },
-    ]);
+    ];
     for (let s of shapes) {
-        Logger::new("app").info(f"{s!.name()} area={s!.area()}");
+        Logger::new("app").info(f"{s.name()} area={s.area()}");
     }
     let c = Circle { r: 1 };
     Logger::new("app").info(f"c is Shape: {c is Shape}");
@@ -489,17 +487,16 @@ entry fn main() -> nil {
 #[test]
 fn case7_closures_generics() {
     let src = r#"
-use pouch::{ Vec };
-fn map<T, U>(v: Vec<T>, f: fn(T) -> U) -> Vec<U> {
-    let out: Vec<U> = Vec<U>::new();
-    for (let x of v) { out.push(f(x!)); }
+fn map<T, U>(v: [T], f: fn(T) -> U) -> [U] {
+    let out: [U] = [];
+    for (let x of v) { out.push(f(x)); }
     return out;
 }
 entry fn main() -> nil {
-    let xs = Vec<i32>::from([1, 2, 3, 4]);
+    let xs = [1, 2, 3, 4];
     let k = 10;
     let ys = map<i32, i32>(xs, (x) => x * k);
-    Logger::new("app").info(f"{ys[0]!} {ys[1]!} {ys[2]!} {ys[3]!}");
+    Logger::new("app").info(f"{ys[0]} {ys[1]} {ys[2]} {ys[3]}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -596,13 +593,12 @@ fn ne_on_primitives_is_not_eq() {
     // opposite comparison. It flowed everywhere: `while (len % 64 != 56)`
     // never entered its body.
     let src = r#"
-use pouch::{ Vec };
 entry fn main() -> nil {
     Logger::new("app").info(f"a={1 != 56}");
     Logger::new("app").info(f"b={1 == 56}");
     Logger::new("app").info(f"c={2 != 2}");
     if (3 != 4) { Logger::new("app").info("differs"); } else { Logger::new("app").info("equal"); }
-    let m: Vec<u8> = Vec::new();
+    let m: [u8] = [];
     m.push(0x80);
     while (m.len() % 64 != 56) { m.push(0); }
     Logger::new("app").info(f"padded={m.len()}");
@@ -617,26 +613,24 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn bare_vec_filled_with_a_value_reads_back() {
-    // `Vec<T>::filled(v, n)` — n slots of the repeat value
-    // `[v; n]`. (The old `zeroed(n)` has no generic shape: the repeat
-    // construction needs a VALUE, and a generic `T` has none. The form
-    // used to emit ArrNew with a hardcoded ZERO length — the argument
-    // was silently dropped, and the first index-assign on it trapped
-    // out of bounds.)
+fn bare_array_repeat_fill_with_a_value_reads_back() {
+    // `[v; n]` — n slots of the repeat value. (The old `zeroed(n)` has no
+    // generic shape: the repeat construction needs a VALUE, and a generic
+    // `T` has none. The form used to emit ArrNew with a hardcoded ZERO
+    // length — the argument was silently dropped, and the first
+    // index-assign on it trapped out of bounds.)
     let src = r#"
-use pouch::{ Vec };
 entry fn main() -> nil {
-    let k: Vec<u32> = Vec::filled(0, 4);
-    Logger::new("app").info(f"a len={k.len()} k3={k[3]!}");
+    let k: [u32] = [0; 4];
+    Logger::new("app").info(f"a len={k.len()} k3={k[3]}");
     k[0] = 7;
     k[3] = 9;
-    Logger::new("app").info(f"b k0={k[0]!} k3={k[3]!} len={k.len()}");
-    let j: Vec<u8> = Vec::filled(0, 3);
+    Logger::new("app").info(f"b k0={k[0]} k3={k[3]} len={k.len()}");
+    let j: [u8] = [0; 3];
     j.push(1);
-    Logger::new("app").info(f"c len={j.len()} j0={j[0]!} j3={j[3]!}");
-    let e: Vec<u32> = Vec::filled(0, 0);
-    let b: Vec<u32> = Vec::new();
+    Logger::new("app").info(f"c len={j.len()} j0={j[0]} j3={j[3]}");
+    let e: [u32] = [0; 0];
+    let b: [u32] = [];
     Logger::new("app").info(f"d {e.len()} {b.len()}");
 }
 "#;
@@ -655,19 +649,25 @@ entry fn main() -> nil {
 
 #[test]
 fn generic_static_receiver_resolves() {
-    // `Vec<u32>::from(..)` parses as a Method over Path[Vec<u32>] — the
+    // `Bag<u32>::from(..)` parses as a Method over Path[Bag<u32>] — the
     // static-receiver route used to demand an EMPTY generics list, so the
     // callee fell through to expression-compile and died as `unknown name
-    // Vec — module paths`, order-dependently. The explicit type argument
+    // Bag — module paths`, order-dependently. The explicit type argument
     // now reaches the static: it plays the annotation's role.
     let src = r#"
-use pouch::{ Vec };
+class Bag<T> {
+    items: [T];
+
+    fn from(items: [T]) -> Self { return Self { items: items }; }
+    fn at(self, i: i32) -> T { return self.items[i]; }
+    fn len(self) -> i32 { return self.items.len(); }
+}
 entry fn main() -> nil {
-    let a: Vec<u32> = Vec<u32>::from([1, 2, 3]);
-    let b = Vec<u32>::from([4, 5]);
-    let c = Vec<u8>::from([250, 251]);
-    let d: Vec<u32> = Vec::from([6, 7]);   // bare form, annotation-driven
-    Logger::new("app").info(f"a={a[0]! + a[1]! + a[2]!} b={b[0]!} c={c[1]!} d={d[1]!} n={d.len()}");
+    let a: Bag<u32> = Bag<u32>::from([1, 2, 3]);
+    let b = Bag<u32>::from([4, 5]);
+    let c = Bag<u8>::from([250, 251]);
+    let d: Bag<u32> = Bag::from([6, 7]);   // bare form, annotation-driven
+    Logger::new("app").info(f"a={a.at(0) + a.at(1) + a.at(2)} b={b.at(0)} c={c.at(1)} d={d.at(1)} n={d.len()}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -697,12 +697,11 @@ entry fn main() -> nil {
 #[test]
 fn heap_budget_traps_before_the_write() {
     // OutOfMemory leaves the heap byte-identical — a tiny
-    // budget fails the Vec allocation cleanly. `Vec<u8>` packs one byte
+    // budget fails the array allocation cleanly. `[u8]` packs one byte
     // per element, so it takes 5M elements to exceed the 4 MB budget.
     let src = r#"
-use pouch::{ Vec };
 entry fn main() -> nil {
-    let v = Vec<u8>::filled(0, 5000000);
+    let v: [u8] = [0; 5000000];
     Logger::new("app").info("allocated");
 }
 "#;
@@ -996,11 +995,10 @@ fn entry_fns_compile_without_main_and_cross_values() {
     // the host drives it: opaque container in/out, primitives, bytes,
     // and tuples (the v1.1 error/presence convention) crossing back
     let src = r#"
-use pouch::{ Vec };
 struct Row { id: i32; }
-struct Box { rows: Vec<Row>; }
+struct Box { rows: [Row]; }
 
-entry fn make() -> opaque { let b: ?Box = Box { rows: Vec::new() }; return opaque(b); }
+entry fn make() -> opaque { let b: ?Box = Box { rows: [] }; return opaque(b); }
 entry fn put(c: opaque) -> u32 {
     let b = opaque::downcast<?Box>(c);
     b!!.rows.push(Row { id: 1 });
@@ -1050,18 +1048,17 @@ fn entry_crossing_rule_is_compile_time() {
     // over those, anonymous tuples of crossable types, and `opaque`
     // cross. A named record never does — not even one whose every field
     // would cross (the row is named; the rule never recurses into it).
-    // `Vec<T>` of non-crossing types never did.
+    // `[T]` of non-crossing types never did.
     let src = r#"
-use pouch::{ Vec };
 struct Row { id: i32; }
-entry fn bad_ret() -> Vec<Row> { return Vec::new(); }
+entry fn bad_ret() -> [Row] { return []; }
 "#;
     let out = compile(src, "m");
     assert!(
         out.graph
             .diags
             .iter()
-            .any(|d| d.msg.contains("returns `Vec<Row>`")),
+            .any(|d| d.msg.contains("returns `Array<Row>`")),
         "{:?}",
         out.graph.diags
     );
@@ -1123,18 +1120,17 @@ entry fn pair() -> (Row, i32) { return (Row { id: 1 }, 2); }
         out.graph.diags
     );
 
-    // `Vec<u8>` is a mutable builder, not the binary type: it no longer
-    // crosses — `bytes` is what does
+    // `[u8]` is a mutable sequence, not the binary type: it does not
+    // cross — `bytes` is what does
     let src = r#"
-use pouch::{ Vec };
-entry fn old_buffer(v: Vec<u8>) -> Vec<u8> { return v; }
+entry fn old_buffer(v: [u8]) -> [u8] { return v; }
 "#;
     let out = compile(src, "m");
     assert!(
         out.graph
             .diags
             .iter()
-            .any(|d| d.msg.contains("parameter `v` is `Vec<u8>`")),
+            .any(|d| d.msg.contains("parameter `v` is `Array<u8>`")),
         "{:?}",
         out.graph.diags
     );
@@ -1182,21 +1178,20 @@ fn anonymous_tuples_still_cross_the_digest_shape() {
 #[test]
 fn bytes_are_an_immutable_primitive() {
     // bytes is the immutable binary primitive. Construction via
-    // bytes(n)/bytes::from(..), a Vec<u8> builder freezes into one, and ==
-    // compares content. `Vec<u8>` is a mutable builder, not the binary type.
+    // bytes(n)/bytes::from(..), a `[u8]` builder freezes into one, and ==
+    // compares content. `[u8]` is a mutable sequence, not the binary type.
     let src = r#"
 use core::{ decode_utf8, encode_utf8 };
-use pouch::{ Vec, freeze_bytes };
 entry fn main() -> nil {
     let z = bytes(3);
     Logger::new("app").info(f"z={z.len()}");
     let a = bytes::from([1, 2, 3]);
     let b = bytes::from([1, 2, 3]);
     Logger::new("app").info(f"a={a.len()} eq={a == b} ne={a != z}");
-    let buf: Vec<u8> = Vec::new();
+    let buf: [u8] = [];
     buf.push(9);
     buf.push(8);
-    let f = freeze_bytes(buf);
+    let f = bytes::from(buf);
     Logger::new("app").info(f"f={f.len()} f0={f[0]} f1={f[1]}");
     let enc = encode_utf8("rut");
     let (dec, derr) = decode_utf8(enc);
@@ -1272,13 +1267,12 @@ fn plain_pub_stays_unrestricted() {
     // `pub` is use-visibility for rut modules, NOT
     // the host surface: a Stack crosses fine between rut fns
     let src = r#"
-use pouch::{ Vec };
 struct Row { id: i32; }
 pub class Stack {
-    items: Vec<Row>;                // unannotated member = module-private
+    items: [Row];                // unannotated member = module-private
 
 
-    fn new() -> Self { return Self { items: Vec::new() }; }
+    fn new() -> Self { return Self { items: [] }; }
     fn push(self, id: i32) -> nil { self.items.push(Row { id: id }); }
     pub fn len(self) -> i32 { return self.items.len(); }
 }
@@ -1422,50 +1416,30 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn generic_vec_over_pointer_array_runs() {
-    // pouch's Vec<T> shape: a generic class over the non-growable heap
-    // array `[T]`, monomorphized for i32. The
-    // backing is a POINTER array — `[nil; cap]` is the only generic
-    // zero — so the fused `v[i]`/`pop` loads deref the stored `&v`.
+fn generic_box_over_array_runs() {
+    // a generic class over the growable heap array `[T]`, monomorphized
+    // for i32: the box owns its `[T]`, pushes grow in place, and the
+    // fused `v[i]` load yields `T` (no pointer-array backing, no `!`).
     let src = r#"
-class Vec<T> {
-    buf: [?T];
-    len: i32;
+class Box2<T> {
+    items: [T];
 
 
-    fn new() -> Self { return Vec::with_capacity(0); }
-    fn with_capacity(cap: i32) -> Self { return Self { buf: [nil; cap], len: 0 }; }
-    fn len(self) -> i32 { return self.len; }
-    fn push(self, v: T) -> nil {
-        if (self.len == self.buf.len()) {
-            let cap = self.buf.len() * 2;
-            if (cap == 0) {
-                cap = 4;
-            }
-            let next: [?T] = [nil; cap];
-            for (let i = 0; i < self.len; i += 1) {
-                next[i] = self.buf[i];
-            }
-            self.buf = next;
-        }
-        self.buf[self.len] = v;
-        self.len += 1;
-    }
-    fn get(self, i: i32) -> T { return self.buf[i]!; }
+    fn new() -> Self { return Self { items: [] }; }
+    fn len(self) -> i32 { return self.items.len(); }
+    fn add(self, v: T) -> nil { self.items.push(v); }
+    fn get(self, i: i32) -> T { return self.items[i]; }
     // v1.1: pop returns the value; an empty pop is the caller's contract
     // breach (guard with `len()`), not an error value
-    fn pop(self) -> T {
-        self.len -= 1;
-        return self.buf[self.len]!;
-    }
+    fn pop(self) -> T { return self.items.pop(); }
 }
 entry fn main() -> nil {
-    let v: Vec<i32> = Vec::new();
-    v.push(10);
-    v.push(20);
-    v.push(30);
-    v.push(40);
-    v.push(50);
+    let v: Box2<i32> = Box2::new();
+    v.add(10);
+    v.add(20);
+    v.add(30);
+    v.add(40);
+    v.add(50);
     Logger::new("app").info(f"{v.len()} {v.get(0)} {v.get(4)} {v.get(2)}");
     let p = v.pop();
     Logger::new("app").info(f"{v.len()} {p}");
@@ -1477,20 +1451,19 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn vec_class_slice_syntax_runs() {
-    // `Vec` is rut std-lib code; `v[i]`, `v[i] = x`, and `for (x of v)`
-    // lower through its `impl Slice<T> for Vec<T>`
+fn array_slice_syntax_runs() {
+    // `[T]` is the one sequence; `v[i]`, `v[i] = x`, and `for (x of v)`
+    // all lower onto the builtin array cell
     let src = r#"
-use pouch::{ Vec };
 entry fn main() -> nil {
-    let v: Vec<i32> = Vec::new();
+    let v: [i32] = [];
     v.push(1); v.push(2); v.push(3);
     v[0] = 10;
     let sum = 0;
-    for (let x of v) { sum += x!; }
-    let w: Vec<i32> = Vec::from([7, 8]);
-    let z: Vec<u8> = Vec::filled(0, 3);
-    Logger::new("app").info(f"{v[0]!} {v.len()} {sum} {w[1]!} {z.len()}");
+    for (let x of v) { sum += x; }
+    let w: [i32] = [7, 8];
+    let z: [u8] = [0; 3];
+    Logger::new("app").info(f"{v[0]} {v.len()} {sum} {w[1]} {z.len()}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -1499,25 +1472,23 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn pouch_vec_via_module_loader_runs() {
-    // the real rut/pouch source, mounted as a package (manifest + deps)
-    // and used by a consumer; generic Vec is inlined and monomorphized,
-    // then linked and executed — ink rides the same mount (with its ink_host).
+fn array_grow_via_module_loader_runs() {
+    // a consumer over the mounted world grows a builtin `[T]` in place
+    // (push/pop) and runs — ink rides the same mount (with its ink_host).
     // the full std shape (not just core): the run installs calc's
     // bodies too, and the load-time contract requires mount ↔ bindings
     // to agree
     let mut program = rut_driver::Bundle::builder();
     for p in case_world() {
-        program = program.pkg(p); // ink (+ink_host), pouch, calc — from the tree
+        program = program.pkg(p); // ink (+ink_host), calc — from the tree
     }
     program = program.pkg(
         rut_driver::Pkg::builder(
             "app_main",
             r#"
-use pouch::{ Vec };
 use ink::{ Logger };
 entry fn main() -> nil {
-    let v: Vec<i32> = Vec::new();
+    let v: [i32] = [];
     v.push(10);
     v.push(20);
     v.push(30);
@@ -1531,7 +1502,7 @@ entry fn main() -> nil {
         // mounted-but-undeclared is D5)
         .manifest(rut_driver::Manifest::lib(
             "app_main",
-            &["pouch", "ink", "ink_host", "calc"],
+            &["ink", "ink_host", "calc"],
         ))
         .build(),
     );
@@ -1578,25 +1549,24 @@ entry fn main() -> nil {
 
 #[test]
 fn std_collection_via_module_loader_runs() {
-    // the real rut/pouch source, mounted and used by a
-    // consumer: `Vec<T>` is rut source over the engine's `[T]` cell,
-    // so this exercises the rut-source module loader end to end
+    // a consumer over the mounted world uses the builtin `[str]` sequence
+    // (`str::join` reads it directly), so this exercises the rut-source
+    // module loader end to end
     let mut program = rut_driver::Bundle::builder();
     for p in case_world() {
-        program = program.pkg(p); // pouch + ink (+ink_host), calc — from the tree
+        program = program.pkg(p); // ink (+ink_host), calc — from the tree
     }
     program = program.pkg(
         rut_driver::Pkg::builder(
             "app_main",
             r#"
-use pouch::{ Vec };
 use ink::{ Logger };
 entry fn main() -> nil {
-    let v: Vec<str> = Vec::new();
+    let v: [str] = [];
     v.push("hello");
     v.push(" ");
     v.push("world");
-    let s = str::join(v.as_array());
+    let s = str::join(v);
     Logger::new("app").info(f"{s.len()} {s}");
 }
 "#,
@@ -1606,7 +1576,7 @@ entry fn main() -> nil {
         // mounted-but-undeclared is D5; core rides free)
         .manifest(rut_driver::Manifest::lib(
             "app_main",
-            &["pouch", "ink", "ink_host", "calc"],
+            &["ink", "ink_host", "calc"],
         ))
         .build(),
     );
@@ -1822,15 +1792,14 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn str_join_and_vec_as_array_run() {
-    // the `str::join([str])` type-method and the `Vec<T>::as_array()` bridge
+fn str_join_and_array_run() {
+    // the `str::join([str])` type-method reads a builtin `[str]` directly
     let src = r#"
-use pouch::{ Vec };
 entry fn main() -> nil {
-    let v: Vec<str> = Vec::new();
+    let v: [str] = [];
     v.push("x"); v.push("y"); v.push("z");
-    let e: Vec<str> = Vec::new();
-    Logger::new("app").info(f"{str::join(v.as_array())} {str::join(e.as_array()).len()}");
+    let e: [str] = [];
+    Logger::new("app").info(f"{str::join(v)} {str::join(e).len()}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -2175,33 +2144,31 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn for_of_vec_yields_element_references() {
-    // Vec/`[T]` fused loops yield the shared `?T` element.
-    // Ref-typed elements alias the stored slot — writes
-    // through the loop var (`row.push`, `r.v = ..`) hit the sequence;
-    // scalar/str uses deref automatically at value positions; `str`
-    // itself keeps value yields.
+fn for_of_array_yields_element_references() {
+    // `[T]` fused loops yield the element. Ref-typed elements alias the
+    // stored slot — writes through the loop var (`row.push`, `r.v = ..`)
+    // hit the sequence; scalar/str uses deref automatically at value
+    // positions; `str` itself keeps value yields.
     let src = r#"
-use pouch::{ Vec };
 use ink::{ Logger };
 struct Row { v: i32 }
 entry fn main() -> nil {
     let log = Logger::new("ref");
-    let xs: Vec<i32> = Vec::new();
+    let xs: [i32] = [];
     xs.push(1); xs.push(2); xs.push(3);
     let sum = 0;
-    for (let v of xs) { sum += v!; }
+    for (let v of xs) { sum += v; }
     log.info(f"sum={sum}");
-    let m: Vec<Vec<i32>> = Vec::new();
-    let r0: Vec<i32> = Vec::new(); r0.push(10); m.push(r0);
-    for (let row of m) { row!.push(20); }
-    log.info(f"rowlen={m[0]!.len()}");
-    let rs: Vec<Row> = Vec::new();
+    let m: [[i32]] = [];
+    let r0: [i32] = []; r0.push(10); m.push(r0);
+    for (let row of m) { row.push(20); }
+    log.info(f"rowlen={m[0].len()}");
+    let rs: [Row] = [];
     rs.push(Row { v: 5 });
-    for (let r of rs) { r!.v = 7; }
-    log.info(f"v={rs[0]!.v}");
+    for (let r of rs) { r.v = 7; }
+    log.info(f"v={rs[0].v}");
     let hits = 0;
-    for (let v of xs) { if (v! == 2) { hits += 1; } }
+    for (let v of xs) { if (v == 2) { hits += 1; } }
     log.info(f"hits={hits}");
 }
 "#;
@@ -2233,10 +2200,9 @@ fn float_literal_default_does_not_implicitly_widen() {
     // the default is f32, and there are no implicit numeric conversions:
     // feeding it to `f64` is a width error
     let src = r#"
-use pouch::{ Vec };
 entry fn main() -> nil {
     let a = 0.1;                 // f32 by default
-    let v: Vec<f64> = Vec::new();
+    let v: [f64] = [];
     v.push(a);                   // must not widen to f64
 }
 "#;
@@ -2280,7 +2246,6 @@ fn a9_repeat_fill_and_addr_of_roundtrip() {
     // refs share the cell); `&x`/`*p` round-trip; `[*T]` slots read nil
     // before a store
     let src = r#"
-use pouch::{ Vec };
 struct P { x: i32 = 0 }
 entry fn main() -> nil {
     let a: [i32] = [0; 8];
@@ -2290,8 +2255,8 @@ entry fn main() -> nil {
     let p0 = P { x: 4 };
     ps[0] = p0;
     Logger::new("t").info(f"p0={ps[0]!.x} p1nil={ps[1] == nil}");
-    let all: Vec<i32> = Vec::filled(9, 3);
-    Logger::new("t").info(f"all={all[0]!} {all[1]!} {all[2]!}");
+    let all: [i32] = [9; 3];
+    Logger::new("t").info(f"all={all[0]} {all[1]} {all[2]}");
     let shared = P { x: 5 };
     let both: [?P] = [shared; 2];
     both[1]!.x = 6;
@@ -2665,7 +2630,7 @@ fn dbg_digest() {
     let mut program = rut_driver::Bundle::builder();
     // json mounted light (the base only — the encode half's traits and
     // writer)
-    for d in ["rut/pouch", "rut/json"] {
+    for d in ["rut/json"] {
         let walked = rut_native::dir_pkgs(
             &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../..")
@@ -2682,10 +2647,7 @@ fn dbg_digest() {
     // mounted-but-undeclared is D5)
     program = program.pkg(
         rut_driver::Pkg::builder("digests", &src, rut_driver::Mode::Impl)
-            .manifest(rut_driver::Manifest::lib(
-                "digests",
-                &["pouch", "json", "calc"],
-            ))
+            .manifest(rut_driver::Manifest::lib("digests", &["json", "calc"]))
             .build(),
     );
     let out = rut_driver::Session::builder()
@@ -2709,10 +2671,9 @@ fn dbg_digest() {
 #[test]
 fn dbg_digest_md5() {
     let src = r#"
-use pouch::{ Vec };
 struct Row { id: i32; }
-struct Box { rows: Vec<Row>; }
-entry fn make() -> opaque { let b: ?Box = Box { rows: Vec::new() }; return opaque(b); }
+struct Box { rows: [Row]; }
+entry fn make() -> opaque { let b: ?Box = Box { rows: [] }; return opaque(b); }
 entry fn put(c: opaque) -> u32 {
     let b = opaque::downcast<?Box>(c);
     b!!.rows.push(Row { id: 1 });
@@ -2753,18 +2714,17 @@ entry fn put(c: opaque) -> u32 {
 }
 
 #[test]
-fn dbg_vec_build() {
+fn dbg_array_build() {
     let src = r#"
-use pouch::{ Vec };
-fn table() -> Vec<str> {
-    let t: Vec<str> = Vec::new();
+fn table() -> [str] {
+    let t: [str] = [];
     t.push("a");
     t.push("b");
     return t;
 }
 entry fn main() -> nil {
     let t = table();
-    Logger::new("t").info(f"len={t.len()} first={t[0]!}");
+    Logger::new("t").info(f"len={t.len()} first={t[0]}");
 }
 "#;
     let out = compile(src, "main");
@@ -2778,18 +2738,17 @@ fn a2_sharing_semantics() {
     // the by-reference law: `let snap = o` shares o's cell —
     // mutations through either binding are visible through both
     let src = r#"
-use pouch::{ Vec };
 struct Inner { v: i32 = 0; }
-struct Outer { inner: Inner; nums: Vec<i32>; tag: str; }
+struct Outer { inner: Inner; nums: [i32]; tag: str; }
 entry fn main() -> nil {
-    let o = Outer { inner: Inner { v: 1 }, nums: Vec::new(), tag: "x" };
+    let o = Outer { inner: Inner { v: 1 }, nums: [], tag: "x" };
     o.nums.push(7);
     let snap = o;
     o.inner.v = 99;
     o.nums.push(8);
     o.tag = "y";
     Logger::new("t").info(f"snap inner={snap.inner.v} tag=[{snap.tag}]");
-    Logger::new("t").info(f"o inner={o.inner.v} tag=[{o.tag}] n0={o.nums[0]!} n1={o.nums[1]!}");
+    Logger::new("t").info(f"o inner={o.inner.v} tag=[{o.tag}] n0={o.nums[0]} n1={o.nums[1]}");
     Logger::new("t").info(f"snap n={snap.nums.len()}");
 }
 "#;
@@ -2809,12 +2768,11 @@ entry fn main() -> nil {
 fn a2_mutating_method_hits_the_original() {
     // receiver aliasing: push on the binding mutates the binding's cell
     let src = r#"
-use pouch::{ Vec };
 entry fn main() -> nil {
-    let t: Vec<str> = Vec::new();
+    let t: [str] = [];
     t.push("a");
     t.push("b");
-    Logger::new("t").info(f"len={t.len()} first={t[0]!}");
+    Logger::new("t").info(f"len={t.len()} first={t[0]}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 100_000);
@@ -2825,11 +2783,10 @@ entry fn main() -> nil {
 #[test]
 fn dbg_freeze() {
     let src = r#"
-use pouch::{ Vec };
 entry fn f(s: str) -> (bytes, str) {
-    let out: Vec<u8> = Vec::new();
+    let out: [u8] = [];
     out.push(7);
-    return (freeze_bytes(out), s);
+    return (bytes::from(out), s);
 }
 "#;
     let out = compile(src, "m");
@@ -2878,11 +2835,10 @@ fn str_slice_views_read_through_and_flatten() {
     // `s.slice(from, to)` is an O(1) view: codepoint bounds,
     // byte offsets inside; reads go through (len, ==, f-string holes,
     // for-of); view-of-view flattens onto the root; a view stored in a
-    // Vec keeps its window alive; appending to a view's string copies
+    // `[str]` keeps its window alive; appending to a view's string copies
     // out instead of writing through (value semantics win at the
     // assignment).
     let src = r#"
-use pouch::{ Vec };
 use ink::{ Logger };
 entry fn main() -> nil {
     let log = Logger::new("view");
@@ -2894,13 +2850,13 @@ entry fn main() -> nil {
     if (w == "world") { log.info("eq"); }
     let u = "héllo wörld";
     log.info(f"[{u.slice(1, 5)}]");
-    let parts: Vec<str> = Vec::new();
+    let parts: [str] = [];
     parts.push(s.slice(0, 5));
     parts.push(u.slice(6, 11));
-    log.info(f"[{parts[0]!}][{parts[1]!}]");
-    let joined = parts[0]!;
+    log.info(f"[{parts[0]}][{parts[1]}]");
+    let joined = parts[0];
     joined = f"{joined}!";
-    log.info(f"[{joined}] base=[{parts[0]!}]");
+    log.info(f"[{joined}] base=[{parts[0]}]");
     let n = 0;
     for (let c of w) { n += 1; }
     log.info(f"n={n}");
@@ -2939,29 +2895,29 @@ entry fn main() -> nil {
 
 #[test]
 fn array_views_are_write_through_pointers() {
-    // `v.slice(from, to)` is `*Vec<T>`: an O(1) window
-    // whose writes hit the parent (the `*T` aliasing law). Fixed-length:
-    // parent growth detaches the window's backing (the window pins its
-    // own array via retain); reslicing flattens; for-of walks the window.
+    // `v.slice(from, to)` on `[T]` is `?[T]`: an O(1) window
+    // whose writes hit the parent (the aliasing law). The window's own
+    // length stays fixed while the parent grows (growth keeps the window
+    // attached to the same cell); reslicing flattens; for-of walks the
+    // window.
     let src = r#"
-use pouch::{ Vec };
 use ink::{ Logger };
 entry fn main() -> nil {
     let log = Logger::new("win");
-    let v: Vec<i32> = Vec::new();
+    let v: [i32] = [];
     v.push(1); v.push(2); v.push(3); v.push(4);
     let w = v.slice(1, 3);
-    log.info(f"[{w![0]!} {w![1]!}] len={w!.len()}");
+    log.info(f"[{w![0]} {w![1]}] len={w!.len()}");
     w![0] = 20;
-    log.info(f"v1={v[1]!} w0={w![0]!}");
+    log.info(f"v1={v[1]} w0={w![0]}");
     let w2 = w!.slice(0, 1);
     w2![0] = 99;
-    log.info(f"v1={v[1]!}");
+    log.info(f"v1={v[1]}");
     let s = 0;
-    for (let x of w!) { s += x!; }
+    for (let x of w!) { s += x; }
     log.info(f"s={s}");
     v.push(5);
-    log.info(f"wlen={w!.len()} vlen={v.len()} v1={v[1]!}");
+    log.info(f"wlen={w!.len()} vlen={v.len()} v1={v[1]}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -2980,13 +2936,12 @@ entry fn main() -> nil {
 
 #[test]
 fn array_views_are_fixed_length_and_bounds_checked() {
-    // push/pop/re-backing through a view traps; window
+    // push/pop through a view traps; window
     // bounds are the window's, not the parent's.
     let src = r#"
-use pouch::{ Vec };
 use ink::{ Logger };
 entry fn main() -> nil {
-    let v: Vec<i32> = Vec::new();
+    let v: [i32] = [];
     v.push(1); v.push(2);
     let w = v.slice(0, 2);
     w!.push(3);
@@ -2997,13 +2952,12 @@ entry fn main() -> nil {
     assert_eq!(trap.as_deref(), Some("Invalid"));
 
     let src = r#"
-use pouch::{ Vec };
 use ink::{ Logger };
 entry fn main() -> nil {
-    let v: Vec<i32> = Vec::new();
+    let v: [i32] = [];
     v.push(1); v.push(2);
     let w = v.slice(0, 2);
-    let x = w![5]!;
+    let x = w![5];
     Logger::new("win").info(f"{x}");
 }
 "#;
@@ -3088,14 +3042,13 @@ fn capture_rebind_after_lambda_creation_is_seen() {
     // case 2 — a lambda that captured a ref-headed binding sees a LATER
     // reassignment of it (the binding shares its slot with the closure)
     let src = r#"
-use pouch::{ Vec };
 use ink::{ Logger };
 entry fn main() -> nil {
     let log = Logger::new("cap");
-    let xs: Vec<i32> = Vec::new();
+    let xs: [i32] = [];
     xs.push(1);
     let get = fn() -> i32 { return xs.len(); };
-    let ys: Vec<i32> = Vec::new();
+    let ys: [i32] = [];
     ys.push(9); ys.push(9);
     xs = ys;
     log.info(f"see={get()}");
@@ -3111,15 +3064,14 @@ fn capture_rebind_inside_lambda_propagates_out() {
     // case 3 — a reassignment INSIDE a lambda is visible to the
     // enclosing frame after the call
     let src = r#"
-use pouch::{ Vec };
 use ink::{ Logger };
 entry fn main() -> nil {
     let log = Logger::new("cap");
-    let zs: Vec<i32> = Vec::new();
+    let zs: [i32] = [];
     zs.push(5);
-    let set = fn() -> bool { zs = Vec::new(); zs.push(7); return true; };
+    let set = fn() -> bool { let fresh: [i32] = []; zs = fresh; zs.push(7); return true; };
     set();
-    log.info(f"len={zs.len()} first={zs[0]!}");
+    log.info(f"len={zs.len()} first={zs[0]}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -3153,14 +3105,13 @@ fn read_only_ref_capture_and_push_through_capture_unchanged() {
     // case 5 — the working cases stay working: a read-only capture and
     // a method mutation through a capture (the handle shares the cell)
     let src = r#"
-use pouch::{ Vec };
 use ink::{ Logger };
 entry fn main() -> nil {
     let log = Logger::new("cap");
-    let ws: Vec<i32> = Vec::new();
+    let ws: [i32] = [];
     let add = fn(v: i32) -> bool { ws.push(v); return true; };
     add(1); add(2);
-    log.info(f"len={ws.len()} first={ws[0]!}");
+    log.info(f"len={ws.len()} first={ws[0]}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -3174,7 +3125,6 @@ fn nested_desugared_for_of_shares_slots() {
     // one in the outer body, read by the inner) propagates through the
     // two closure frames to the outermost binding
     let src = r#"
-use pouch::{ Vec };
 use ink::{ Logger };
 
 struct Box2 { v: i32 }
@@ -3202,15 +3152,16 @@ entry fn main() -> nil {
         }
     }
     log.info(f"picked={picked.v}");
-    let shared: Vec<i32> = Vec::new();
+    let shared: [i32] = [];
     shared.push(0);
     for (let a of Gen::new(2)) {
-        shared = Vec::new();
+        let fresh: [i32] = [];
+        shared = fresh;
         for (let b of Gen::new(2)) {
             shared.push(a * 10 + b);
         }
     }
-    log.info(f"len={shared.len()} last={shared[shared.len()-1]!}");
+    log.info(f"len={shared.len()} last={shared[shared.len()-1]}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 2_000_000);
@@ -3403,7 +3354,6 @@ entry fn main() -> nil {
 #[test]
 fn loop_todo_toggle_and_format_list_end_to_end() {
     let src = r#"
-use pouch::{ Vec };
 use ink::{ Logger };
 
 class Task {
@@ -3412,19 +3362,19 @@ class Task {
 }
 
 class TodoList {
-    tasks: Vec<Task>;
+    tasks: [Task];
 
 
-    fn new() -> Self { return Self { tasks: Vec::new() }; }
+    fn new() -> Self { return Self { tasks: [] }; }
     fn add(self, title: str) -> nil { self.tasks.push(Task { title: title, completed: false }); }
     fn toggle_task(self) -> nil {
-        for (let task of self.tasks) { task!.completed = !task!.completed; }
+        for (let task of self.tasks) { task.completed = !task.completed; }
     }
     fn format_list(self) -> str {
         let out = "";
         for (let task of self.tasks) {
-            let mark = if (task!.completed) { "[x] " } else { "[ ] " };
-            out = f"{out}{mark}{task!.title}";
+            let mark = if (task.completed) { "[x] " } else { "[ ] " };
+            out = f"{out}{mark}{task.title}";
         }
         return out;
     }

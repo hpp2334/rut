@@ -631,12 +631,12 @@ fn an_own_mod_edge_use_head_resolves_through_the_ancestor_walk() {
 both_uri_shapes! {
 #[test]
 fn the_explicit_module_name_beats_the_path_derivation() {
-    // a dep index named `pouch` whose paths spell something else: the
+    // a dep index named `matched` whose paths spell something else: the
     // explicit module is the WHOLE match — the path stem must NOT
     // match once the module is named
     let mut s = S::boot();
-    s.index_mod_at("file:///ws/gadgets/lib.rut", "pouch", "", WIDGET_SRC);
-    let src = "use pouch::{ Widget };\nfn main() -> nil {\n    let w = Widget::new();\n}\n";
+    s.index_mod_at("file:///ws/gadgets/lib.rut", "matched", "", WIDGET_SRC);
+    let src = "use matched::{ Widget };\nfn main() -> nil {\n    let w = Widget::new();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "= Widget::new();", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///ws/gadgets/lib.rut");
@@ -651,17 +651,17 @@ fn the_explicit_module_name_beats_the_path_derivation() {
 fn the_unnamed_fallback_stays_the_path_derivation() {
     // an unnamed workspace index: the path segment (stem stripped)
     // resolves — `…/gadgets/lib.rut` speaks for `gadgets`,
-    // `…/pouch.rut` for `pouch`
+    // `…/bag.rut` for `bag`
     let mut s = S::boot();
     s.index_file(WIDGET_URI, WIDGET_SRC);
-    s.index_file("file:///ws/pouch.rut", "pub class Bag {\n    n: i32;\n}\n");
+    s.index_file("file:///ws/bag.rut", "pub class Bag {\n    n: i32;\n}\n");
     let src = "use gadgets::{ Widget };\nfn main() -> nil {\n    let w = Widget::new();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "= Widget::new();", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    let src = "use pouch::{ Bag };\nfn main() -> nil {\n    let b = Bag::new();\n}\n";
+    let src = "use bag::{ Bag };\nfn main() -> nil {\n    let b = Bag::new();\n}\n";
     let hits = s.def_in("file:///t/main2.rut", src, "= Bag::new();", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "file:///ws/pouch.rut");
+    assert_eq!(hits[0]["uri"], "file:///ws/bag.rut");
 }
 
 // ---- the stdlib dep lane ----
@@ -669,36 +669,36 @@ fn the_unnamed_fallback_stays_the_path_derivation() {
 both_uri_shapes! {
 #[test]
 fn std_use_jumps_to_the_true_source_path() {
-    // pouch rides the dep lane: the repo's own source mounted as a
+    // nmapset rides the dep lane: the repo's own source mounted as a
     // fixture through the scan lane, and F12 lands on the origin the
     // fixture serves — the TRUE rut/... path, not a label
-    const POUCH: &str = include_str!("../../../rut/pouch/src/mod.rut");
+    const NMAPSET: &str = include_str!("../../../rut/nmapset/src/mod.rut");
     let mut s = S::boot();
-    s.index_mod_at("rut/pouch/src/mod.rut", "pouch", "", POUCH);
-    let src = "use pouch::{ Vec };\nfn main() -> nil {\n    let v = Vec::new();\n}\n";
-    let hits = s.def_in("file:///t/main.rut", src, "= Vec::new();", 1, 2);
+    s.index_mod_at("rut/nmapset/src/mod.rut", "nmapset", "", NMAPSET);
+    let src = "use nmapset::{ HashMap };\nfn main() -> nil {\n    let m: HashMap<str, i32> = HashMap::new();\n}\n";
+    let hits = s.def_in("file:///t/main.rut", src, "= HashMap::new();", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "rut/pouch/src/mod.rut");
-    // the reported range is the declaring `Vec` ident in the REAL
+    assert_eq!(hits[0]["uri"], "rut/nmapset/src/mod.rut");
+    // the reported range is the declaring `HashMap` ident in the REAL
     // source file (normalized like the server normalizes)
-    let real = POUCH.replace("\r\n", "\n");
+    let real = NMAPSET.replace("\r\n", "\n");
     {
-        let want = byte_of(&real, "class Vec", 1) + 6;
+        let want = byte_of(&real, "class HashMap", 1) + 6;
         assert_eq!(
             span_of(&real, &hits[0]),
-            (want as usize, want as usize + 3),
+            (want as usize, want as usize + 7),
             "the real source's ident"
         );
     }
     // the use-statement name resolves to the same target
-    let hits = s.def_in("file:///t/main.rut", src, "{ Vec }", 1, 2);
+    let hits = s.def_in("file:///t/main.rut", src, "{ HashMap }", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "rut/pouch/src/mod.rut");
+    assert_eq!(hits[0]["uri"], "rut/nmapset/src/mod.rut");
     {
-        let want = byte_of(&real, "class Vec", 1) + 6;
+        let want = byte_of(&real, "class HashMap", 1) + 6;
         assert_eq!(
             span_of(&real, &hits[0]),
-            (want as usize, want as usize + 3),
+            (want as usize, want as usize + 7),
             "the real source's ident"
         );
     }

@@ -1,6 +1,6 @@
 //! The compiled-dependency lane at std scale: every package of the
 //! template lock (`crates/rut-cli/template/rut.lock`) — `calc flow
-//! futures http ink json nmapset pouch strbuild` — is a compiled path
+//! futures http ink json nmapset strbuild` — is a compiled path
 //! dependency of a consumer that exercises it the way a user does, and
 //! the loaded result runs. The lane: `rut install` compiles the dep
 //! tree into a scratch store, `rut run --no-cache` mounts the deps'
@@ -494,56 +494,6 @@ fn a_nmapset_consumer_runs_through_the_dependency_lane() {
             "setlen=2 s1=true s2=false has=true",
             "2=two milen=2",
         ],
-    );
-}
-
-// ---------------------------------------------------------------------
-// pouch — the growable sequence (`docs/src/reference/stdlib.md`, the
-// pouch page): the generic class at four distinct instantiations
-// (`Vec<i32>`, `Vec<str>`, `Vec<u8>`, `Vec<i64>`), push/pop/index/
-// from/filled/with_capacity/as_array, the fused `for..of`, and the
-// module-level `freeze_bytes` bridge.
-// ---------------------------------------------------------------------
-
-const POUCH_CONSUMER: &str = r#"
-use core::{ decode_utf8_lossy };
-use pouch::{ Vec, freeze_bytes };
-use ink::{ Logger };
-
-entry fn main() {
-    let log = Logger("t");
-    let v: Vec<i32> = Vec::new();
-    v.push(1);
-    v.push(2);
-    v.push(3);
-    let w: Vec<str> = Vec::from(["a", "b"]);
-    w.push("c");
-    let last = v.pop();
-    log.info(f"{v.len()} {last} {v[1]!} {w[2]!}");
-    let total: i32 = 0;
-    for (let x of v) {
-        total += x!;
-    }
-    log.info(f"sum={total}");
-    let bs: Vec<u8> = Vec::filled(65u8, 3);
-    bs.push(66u8);
-    let b = freeze_bytes(bs);
-    log.info(f"{b.len()} {decode_utf8_lossy(b)}");
-    let fixed = v.as_array();
-    log.info(f"arr={fixed.len()}");
-    let big: Vec<i64> = Vec::with_capacity(8);
-    big.push(9000000000i64);
-    log.info(f"big={big[0]!}");
-}
-"#;
-
-#[test]
-fn a_pouch_consumer_runs_through_the_dependency_lane() {
-    expect_lines(
-        "pouch",
-        &["pouch", "ink"],
-        POUCH_CONSUMER,
-        &["2 3 2 c", "sum=3", "4 AAAB", "arr=2", "big=9000000000"],
     );
 }
 

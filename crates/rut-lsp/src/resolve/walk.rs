@@ -581,8 +581,8 @@ pub(crate) fn pkg_root_index(w: &World, file: FileId, pkg: &str) -> Option<FileI
 }
 
 /// where an imported name declares — strictly inside the named pkg's
-/// files AND inside the walked mod path (`use pouch::a::b::{ C }`
-/// resolves C only in pouch's module `a/b`; a walk the world cannot
+/// files AND inside the walked mod path (`use gadgets::a::b::{ C }`
+/// resolves C only in gadgets' module `a/b`; a walk the world cannot
 /// satisfy falls back to the flat pkg — better a broad answer than
 /// none, the `chain_for` law). Only `pub` rows bind a cross-package
 /// leaf (the compiler's leaf gate — a private or `pub(pkg)` row the

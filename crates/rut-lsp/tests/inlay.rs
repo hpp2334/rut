@@ -212,14 +212,14 @@ fn generic_constructor_hints_the_full_type() {
 
 #[test]
 fn nested_generic_args_render_verbatim() {
-    // `Pair<Vec<str>, i32>()` — the arg's span covers the whole
-    // `Vec<str>` slice, so nesting renders by construction (no
+    // `Pair<[str], i32>()` — the arg's span covers the whole
+    // `[str]` slice, so nesting renders by construction (no
     // normalization, no stringifier)
     let mut s = S::boot();
-    let src = "class Pair<A, B> {\n    head: A;\n}\nfn go() -> i32 {\n    let p = Pair<Vec<str>, i32>();\n    return 1;\n}\n";
+    let src = "class Pair<A, B> {\n    head: A;\n}\nfn go() -> i32 {\n    let p = Pair<[str], i32>();\n    return 1;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
-    assert_eq!(labels(&hs), [": Pair<Vec<str>, i32>"], "{hs:?}");
+    assert_eq!(labels(&hs), [": Pair<[str], i32>"], "{hs:?}");
 }
 
 #[test]
@@ -273,13 +273,13 @@ fn await_unwraps_a_future_method_ret() {
 
 #[test]
 fn nested_future_generics_unwrap_to_the_inner_text() {
-    // `Future<Vec<str>>` → `Vec<str>` — the depth-aware first-argument
+    // `Future<[str]>` → `[str]` — the depth-aware first-argument
     // cut keeps nesting whole
     let mut s = S::boot();
-    let src = "class Buf {\nn: i32;\n\npub fn lines(self) -> Future<Vec<str>> { return nil; }\n}\n\
+    let src = "class Buf {\nn: i32;\n\npub fn lines(self) -> Future<[str]> { return nil; }\n}\n\
                fn go(b: Buf) -> nil {\n    const ls = await b.lines();\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
-    assert_eq!(labels(&hs), [": Vec<str>"], "{hs:?}");
+    assert_eq!(labels(&hs), [": [str]"], "{hs:?}");
 }
 
 #[test]

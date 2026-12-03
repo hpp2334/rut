@@ -1297,15 +1297,15 @@ fn a_path_dep_feeds_the_use_path_tier() {
 }
 
 /// the real std transport through the store (the old `add_bundle`
-/// pouch test): a `.zip` dep whose `unpack/` is exactly what
+/// std test): a `.zip` dep whose `unpack/` is exactly what
 /// install's read_srczip lane lays — the surface type-checks and F12
 /// lands in the REAL tree, never a `bundle:` origin
-const POUCH_ZIP: &[u8] = include_bytes!("../../../dist/std/pouch.zip");
-const POUCH_URL: &str = "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/pouch.zip";
+const NMAPSET_ZIP: &[u8] = include_bytes!("../../../dist/std/nmapset.zip");
+const NMAPSET_URL: &str = "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/nmapset.zip";
 /// self-consistent only — readers never re-hash (meta vouches the pin)
-const POUCH_PIN: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+const NMAPSET_PIN: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
 
-/// THE FULL STD WORLD (the playground's own shape): all nine source
+/// THE FULL STD WORLD (the playground's own shape): all eight source
 /// zips — the committed current-cut envelope — declared + pinned +
 /// store-mounted at once. The pinning law this gate owns: the check
 /// lane must keep answering through a world that carries `calc` over
@@ -1314,7 +1314,7 @@ const POUCH_PIN: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5
 /// `deps` rows only), so `math.rut`'s `pub use calc_host::{ PI, .. }`
 /// resolves exactly as it does on a current tree's surface consts. One
 /// grammar, store mounts included.
-const NINE_STD: &[(&str, &[u8])] = &[
+const EIGHT_STD: &[(&str, &[u8])] = &[
     ("calc", include_bytes!("../../../dist/std/calc.zip")),
     ("flow", include_bytes!("../../../dist/std/flow.zip")),
     ("futures", include_bytes!("../../../dist/std/futures.zip")),
@@ -1322,12 +1322,11 @@ const NINE_STD: &[(&str, &[u8])] = &[
     ("ink", include_bytes!("../../../dist/std/ink.zip")),
     ("json", include_bytes!("../../../dist/std/json.zip")),
     ("nmapset", include_bytes!("../../../dist/std/nmapset.zip")),
-    ("pouch", include_bytes!("../../../dist/std/pouch.zip")),
     ("strbuild", include_bytes!("../../../dist/std/strbuild.zip")),
 ];
-/// one made-up pin the nine ride (distinct per name — the address is
+/// one made-up pin the eight ride (distinct per name — the address is
 /// `<name>@<pin16>`; readers never re-hash, meta vouches)
-fn nine_pin(name: &str) -> String {
+fn eight_pin(name: &str) -> String {
     let salt = name.len();
     (0..64)
         .map(|i| char::from_digit(((i * 7 + salt * 13) % 16) as u32, 16).expect("hex digit"))
@@ -1336,24 +1335,24 @@ fn nine_pin(name: &str) -> String {
 
 #[test]
 fn the_full_std_world_keeps_the_check_lane_alive() {
-    let ws = scratch("nine");
+    let ws = scratch("eight");
     let home = ws.join("store");
     let proj = ws.join("proj");
     let url = |n: &str| format!("https://cdn.example/rut/dist/std/{n}.zip");
     let lock = rut_driver::render_lock(&rut_driver::LockFile::from_rows(
-        NINE_STD
+        EIGHT_STD
             .iter()
             .map(|(n, _)| rut_driver::LockRow {
                 pkg: (*n).to_string(),
                 url: url(n),
-                sha256: nine_pin(n),
+                sha256: eight_pin(n),
             })
             .collect(),
     ))
     .to_string();
     let deps = format!(
         "{{{}}}",
-        NINE_STD
+        EIGHT_STD
             .iter()
             .map(|(n, _)| format!("\"{n}\": {{\"url\": \"{}\"}}", url(n)))
             .collect::<Vec<_>>()
@@ -1366,8 +1365,8 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
         &deps,
         "entry fn main() {\n}\n",
     );
-    for (n, zip) in NINE_STD {
-        let dir = store_dep(&home, n, &nine_pin(n), &url(n));
+    for (n, zip) in EIGHT_STD {
+        let dir = store_dep(&home, n, &eight_pin(n), &url(n));
         for (rel, bytes) in rut_driver::bundle::read_srczip(zip).expect("the std zip unpacks") {
             let p = dir.join(UNPACK_DIR).join(&rel);
             std::fs::create_dir_all(p.parent().expect("a parent")).expect("the parent creates");
@@ -1397,7 +1396,7 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
     // (b) the std caller forms check clean: the use-bound module path
     // (`math::sqrt` / `math::PI` through the pub-use re-export) and a
     // plain std use, over the SAME store-mounted world
-    let used = "use calc::{ math };\nuse ink::{ Logger };\nuse pouch::{ Vec };\nentry fn main() {\n    let log = Logger(\"w\");\n    log.info(f\"{math::sqrt(4.0)} {math::PI}\");\n    let v: Vec<i32> = Vec::new();\n    v.push(1);\n}\n";
+    let used = "use calc::{ math };\nuse ink::{ Logger };\nentry fn main() {\n    let log = Logger(\"w\");\n    log.info(f\"{math::sqrt(4.0)} {math::PI}\");\n}\n";
     let a = take(pool.run_until(lsp.analyze(uri, used.to_string())));
     assert_eq!(
         a["diags"].as_array().unwrap().len(),
@@ -1407,19 +1406,21 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
 }
 
 #[test]
-fn a_std_zip_store_dep_mounts_the_pouch_surface() {
-    let ws = scratch("pouch");
+fn a_std_zip_store_dep_mounts_the_nmapset_surface() {
+    let ws = scratch("nmapset");
     let home = ws.join("store");
     let proj = ws.join("proj");
     project(
         &proj,
         "walkapp",
-        Some(&lock_text(vec![("pouch", POUCH_URL, POUCH_PIN)])),
-        &format!("{{\"pouch\": {{\"url\": \"{POUCH_URL}\"}}}}"),
+        Some(&lock_text(vec![("nmapset", NMAPSET_URL, NMAPSET_PIN)])),
+        &format!("{{\"nmapset\": {{\"url\": \"{NMAPSET_URL}\"}}}}"),
         "fn main() -> nil {\n}\n",
     );
-    let dir = store_dep(&home, "pouch", POUCH_PIN, POUCH_URL);
-    for (rel, bytes) in rut_driver::bundle::read_srczip(POUCH_ZIP).expect("the pouch zip unpacks") {
+    let dir = store_dep(&home, "nmapset", NMAPSET_PIN, NMAPSET_URL);
+    for (rel, bytes) in
+        rut_driver::bundle::read_srczip(NMAPSET_ZIP).expect("the nmapset zip unpacks")
+    {
         let p = dir.join(UNPACK_DIR).join(&rel);
         std::fs::create_dir_all(p.parent().expect("a parent")).expect("the parent creates");
         std::fs::write(p, bytes).expect("the file writes");
@@ -1431,8 +1432,8 @@ fn a_std_zip_store_dep_mounts_the_pouch_surface() {
     assert_eq!(io.notes.borrow().len(), 0, "{:?}", io.notes.borrow());
 
     // the surface resolves and type-checks through the store mount
-    let uri = "file:///ws/uses-pouch.rut".to_string();
-    let doc = "use pouch::{ Vec };\nfn main() -> nil {\n    let v: Vec<i32> = Vec::new();\n    v.push(1);\n}\n";
+    let uri = "file:///ws/uses-nmapset.rut".to_string();
+    let doc = "use nmapset::{ HashMap };\nfn main() -> nil {\n    let m: HashMap<str, i32> = HashMap::new();\n}\n";
     let a = take(pool.run_until(lsp.analyze(uri, doc.to_string())));
     assert_eq!(
         a["diags"].as_array().unwrap().len(),
@@ -1440,9 +1441,13 @@ fn a_std_zip_store_dep_mounts_the_pouch_surface() {
         "the store surface type-checks: {a}"
     );
     // F12 lands in the REAL unpack tree
-    let targets = def_uris(&lsp, &mut pool, doc, "Vec");
-    assert!(!targets.is_empty(), "Vec resolves");
-    let prefix = format!(".rut/deps/{}/{}", store_dir("pouch", POUCH_PIN), UNPACK_DIR);
+    let targets = def_uris(&lsp, &mut pool, doc, "HashMap");
+    assert!(!targets.is_empty(), "HashMap resolves");
+    let prefix = format!(
+        ".rut/deps/{}/{}",
+        store_dir("nmapset", NMAPSET_PIN),
+        UNPACK_DIR
+    );
     assert!(
         targets.iter().all(|u| u.starts_with(&prefix)),
         "definitions land under the store's unpack tree: {targets:?}"

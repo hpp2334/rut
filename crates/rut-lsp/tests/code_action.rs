@@ -17,15 +17,15 @@ use std::rc::Rc;
 
 /// the std chain AS the io world: the repo's real sources laid under
 /// `/ws/<name>/` with name-only manifests, the root declaring all
-/// five — the walk mounts each named AND seeds the direct-dep set in
+/// four — the walk mounts each named AND seeds the direct-dep set in
 /// one move. `completion.rs`'s world, copied: the quick fix rides the
 /// same rows the bare tier does.
 fn std_io_world() -> (Rc<MemIo>, String) {
     let mut io = MemIo::default();
-    let five = ["pouch", "nmapset", "calc", "json", "ink"];
+    let four = ["nmapset", "calc", "json", "ink"];
     let deps = format!(
         "{{{}}}",
-        five.iter()
+        four.iter()
             .map(|n| format!("\"{n}\": {{\"path\": \"/ws/{n}\"}}"))
             .collect::<Vec<_>>()
             .join(",")
@@ -36,7 +36,6 @@ fn std_io_world() -> (Rc<MemIo>, String) {
     );
     io.put("/ws/proj/src/mod.rut", "fn main() -> nil {\n}\n");
     let srcs: &[(&str, &str)] = &[
-        ("pouch", include_str!("../../../rut/pouch/src/mod.rut")),
         ("nmapset", include_str!("../../../rut/nmapset/src/mod.rut")),
         ("calc", include_str!("../../../rut/calc/src/mod.rut")),
         ("json", include_str!("../../../rut/json/src/mod.rut")),
@@ -145,10 +144,14 @@ fn a_value_position_offers_the_fn_and_ctor_imports() {
     );
     assert_eq!(actions[0]["kind"], "quickfix", "{}", actions[0]);
     // the class row: an unbound ctor call
-    let ctor = "entry fn main() -> nil {\n    Vec();\n}\n";
-    let actions = s.actions_at(uri, ctor, "Vec", 1);
+    let ctor = "entry fn main() -> nil {\n    HashMap();\n}\n";
+    let actions = s.actions_at(uri, ctor, "HashMap", 1);
     assert_eq!(actions.len(), 1, "the class row's action: {actions:?}");
-    assert_eq!(actions[0]["title"], "use pouch::Vec;", "{}", actions[0]);
+    assert_eq!(
+        actions[0]["title"], "use nmapset::HashMap;",
+        "{}",
+        actions[0]
+    );
 }
 
 #[test]

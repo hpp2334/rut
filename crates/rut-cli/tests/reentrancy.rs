@@ -13,7 +13,6 @@ use rut_vm::interp::Vm;
 use rut_vm::{Opaque, OpaqueRef, Trap, TrapKind};
 
 const SRC: &str = r#"
-use pouch::{ Vec };
 use re::{ boost, borrow_conflict, borrow_read, borrow_try, count_spin, grind, host_boom, widget_new };
 
 // plain rut math the host calls back into
@@ -44,8 +43,8 @@ entry fn new_widget() -> opaque {
 }
 
 entry fn boom(i: i64) -> i64 {
-    let xs = Vec<i32>::filled(0, 0);
-    return xs[i as i32]! as i64;
+    let xs: [i32] = [];
+    return xs[i as i32] as i64;
 }
 
 entry fn trigger_boom(i: i64) -> i64 {
@@ -75,14 +74,6 @@ struct Widget {
 
 fn session(fuel: Option<u64>, invocations: &Rc<Cell<u32>>) -> rut_vm::interp::Vm {
     let mut program = rut_driver::Bundle::builder();
-    // the source uses `pouch` — a third-party pkg, walked from the tree
-    let pouch = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/pouch"),
-    )
-    .expect("mount pouch");
-    for p in pouch.pkgs() {
-        program = program.pkg(p.clone());
-    }
     // `re` — this test's own host pkg, declared in tests/data/re
     let re = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/re"),
@@ -93,7 +84,7 @@ fn session(fuel: Option<u64>, invocations: &Rc<Cell<u32>>) -> rut_vm::interp::Vm
     }
     program = program.pkg(
         rut_driver::Pkg::builder("app_re", SRC, rut_driver::Mode::Impl)
-            .manifest(rut_driver::Manifest::lib("app_re", &["pouch", "re"]))
+            .manifest(rut_driver::Manifest::lib("app_re", &["re"]))
             .build(),
     );
     let program = program.build();
