@@ -1304,12 +1304,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         false
     }
 
-    /// A tuple widens to a tuple when each field widens: equality (by
-    /// structure — a carried row may be NAME-ONLY), the implicit
-    /// non-optional → optional step (`T` into `?T`), and nested tuples
-    /// recurse. The REVERSE (`?T` into `T`) is the explicit-assert law's
-    /// (`!`), never a widening — a nullable answer must not silently
-    /// flow into a non-nullable slot.
+    /// A tuple widens to a tuple when each field has the SAME spelling:
+    /// equality by structure (a carried row may be NAME-ONLY) and nested
+    /// tuples recurse. There is NO implicit `T -> ?T` step — tuple
+    /// fields are stored raw, and the slot-coercion lane emits no
+    /// element-wise `MakeOpt`; `?T -> T` is the explicit-assert law's
+    /// (`!`) in any case.
     fn tuple_widenable(&self, from: TypeId, to: TypeId) -> bool {
         if from == to || self.ctx.spells_same(from, to) {
             return true;
@@ -1324,7 +1324,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.ctx.types.kind(to).clone(),
         ) {
             (TyKind::Opt { elem: a }, TyKind::Opt { elem: b }) => self.tuple_widenable(a, b),
-            (_, TyKind::Opt { elem }) => self.tuple_widenable(from, elem),
+            // NO per-element (or outer) implicit `T -> ?T` step for
+            // tuples: the slot-coercion lane has no element-wise
+            // `MakeOpt` codegen, so accepting it would hand the VM a
+            // plain cell where an optional box is expected. The tuple
+            // widens only with identical element spellings (equal-shape
+            // unification and the name-only carry still apply).
             (TyKind::Data { fields: a }, TyKind::Data { fields: b })
                 if self.ctx.type_name(from).starts_with('(')
                     && self.ctx.type_name(to).starts_with('(')

@@ -464,3 +464,47 @@ fn the_widening_lane_carries_no_debug_probe() {
         "the widening lane must not print a debug probe"
     );
 }
+
+/// Tuple widening has no implicit optional step: tuple fields are raw
+/// cells and the slot-coercion lane emits no element-wise `MakeOpt`, so
+/// a non-optional tuple must not flow into an optional-element tuple (or
+/// an outer optional tuple). Equal-shape tuple widening still works.
+#[test]
+fn tuple_widening_does_not_add_optionals() {
+    let src = "entry fn main() -> i32 {\n\
+               let t: (u32, str) = (1u32, \"a\");\n\
+               let x: (u32, ?str) = t;\n\
+               return 0;\n\
+               }\n";
+    let ds = diags_of(src);
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("let `x` is `(u32, ?str)`") && d.contains("initializer")),
+        "a non-optional tuple element must not widen to optional: {ds:?}"
+    );
+
+    let src = "entry fn main() -> i32 {\n\
+               let t: (u32, str) = (1u32, \"a\");\n\
+               let a: ?(u32, ?str) = t;\n\
+               return 0;\n\
+               }\n";
+    let ds = diags_of(src);
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("let `a` is `?(u32, ?str)`") && d.contains("initializer")),
+        "a tuple must not implicitly become an outer optional: {ds:?}"
+    );
+
+    // the identical spelling still widens (the equal-shape lane)
+    let ds = diags_of(
+        "entry fn main() -> i32 {\n\
+         let t: (u32, str) = (1u32, \"a\");\n\
+         let x: (u32, str) = t;\n\
+         return 0;\n\
+         }\n",
+    );
+    assert!(
+        ds.is_empty(),
+        "equal-shape tuple widening stays legal: {ds:?}"
+    );
+}
