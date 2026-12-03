@@ -1,14 +1,14 @@
-//! The compiled-dependency lane at std scale: every package of the
-//! template lock (`crates/rut-cli/template/rut.lock`) — `calc flow
-//! futures http ink json nmapset strbuild` — is a compiled path
-//! dependency of a consumer that exercises it the way a user does, and
-//! the loaded result runs. The lane: `rut install` compiles the dep
-//! tree into a scratch store, `rut run --no-cache` mounts the deps'
-//! compiled binaries inside the closure archive and drives them — the
-//! toolchain reads what it writes, for the whole swappable set. The
-//! futures row is this file's phase-1 pin (the book's
-//! `launch_future(async { .. })` shape), grown to the package's full
-//! launcher surface.
+//! The compiled-dependency lane at std scale: the std packages this
+//! lane covers (`calc flow futures http ink json nmapset strbuild`) are
+//! compiled path dependencies of a consumer that exercises each the way
+//! a user does, and the loaded result runs. The builtin `[T]` sequence
+//! surface gets its own consumer over the compiled `ink` dep. The lane:
+//! `rut install` compiles the dep tree into a scratch store, `rut run
+//! --no-cache` mounts the deps' compiled binaries inside the closure
+//! archive and drives them — the toolchain reads what it writes, for
+//! the whole swappable set. The futures row is this file's phase-1 pin
+//! (the book's `launch_future(async { .. })` shape), grown to the
+//! package's full launcher surface.
 
 use std::path::Path;
 use std::process::Command;
@@ -494,6 +494,56 @@ fn a_nmapset_consumer_runs_through_the_dependency_lane() {
             "setlen=2 s1=true s2=false has=true",
             "2=two milen=2",
         ],
+    );
+}
+
+// ---------------------------------------------------------------------
+// sequence — the builtin `[T]` surface through the lane (`docs/src/
+// reference/builtin-generic-types.md`): push/pop/index/for-of on
+// `[i32]`, repeat + for-of on `[str]`, and `bytes::from([u8])`. The
+// consumer rides the compiled `ink` dep; the sequence itself is the
+// engine's, so this pin proves the CLI store/run lane keeps the builtin
+// surface working beside the compiled packages.
+// ---------------------------------------------------------------------
+
+const SEQUENCE_CONSUMER: &str = r#"
+use core::{ decode_utf8_lossy };
+use ink::{ Logger };
+
+entry fn main() {
+    let log = Logger("t");
+    let v: [i32] = [];
+    v.push(1);
+    v.push(2);
+    v.push(3);
+    let last = v.pop();
+    log.info(f"{v.len()} {last} {v[1]}");
+    let total: i32 = 0;
+    for (let x of v) {
+        total += x;
+    }
+    log.info(f"sum={total}");
+    let names: [str] = ["a"; 3];
+    names.push("c");
+    let joined = "";
+    for (let n of names) {
+        joined = f"{joined}{n}";
+    }
+    log.info(f"{joined} {names.len()}");
+    let bs: [u8] = [65u8; 3];
+    bs.push(66u8);
+    let b = bytes::from(bs);
+    log.info(f"{b.len()} {decode_utf8_lossy(b)}");
+}
+"#;
+
+#[test]
+fn a_sequence_consumer_runs_through_the_dependency_lane() {
+    expect_lines(
+        "sequence",
+        &["ink"],
+        SEQUENCE_CONSUMER,
+        &["2 3 2", "sum=3", "aaac 4", "4 AAAB"],
     );
 }
 
