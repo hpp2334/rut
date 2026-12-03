@@ -183,7 +183,7 @@ use ink::{ Logger };
 struct Counter {
     n: i32;
 
-    pub fn new() -> Self { return Counter { n: 0 }; }
+    pub fn new() -> Self { return Self { n: 0 }; }
     fn bump(self) -> Self { self.n += 1; return self; }
     fn value(self) -> i32 { return self.n; }
 }

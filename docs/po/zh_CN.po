@@ -3246,8 +3246,8 @@ msgstr "可见性小结"
 
 
 #: src/tutorial/types.md:270
-msgid "Struct members: public, always."
-msgstr "结构体成员：永远公开。"
+msgid "Struct fields: public, always."
+msgstr "结构体字段：永远公开。"
 
 
 #: src/tutorial/types.md:271
@@ -11493,8 +11493,9 @@ msgstr "`Self`"
 
 #: src/reference/lexical-structure.md:66
 msgid ""
-"names the enclosing class inside its body; the class-private literal `Self { .. }`"
-msgstr "在类体内指代外围类；类私有的字面量 `Self { .. }`"
+"names the enclosing type inside its body; the literal `Self { .. }` "
+"constructs it"
+msgstr "在其主体内命名外围类型；`Self { .. }` 字面量构造它"
 
 
 #: src/reference/lexical-structure.md:67 src/reference/cli.md:97
@@ -12163,21 +12164,9 @@ msgstr "限定位置"
 
 #: src/reference/modules-and-visibility.md:341
 msgid ""
-"Inside one package, a declaration of another module is nameable where a path "
-"is legal — a type annotation, a call, a field read — by **qualified "
-"position**: `layout::Column`, `store::Source<str>`, `widget::mk(3)`. The "
-"head resolves against the current module's scope, then the module's "
-"ancestors up to the package root; positions never take a _dep_ package head "
-"— `use` statements are the only cross-package door. `use` is also the "
-"intra-package import — a use head may be this package's own name, or one of "
-"its `mod` edges (see [Uses](modules-and-visibility.md)) — so a cross-file "
-"name binds bare once imported; positions stay spelling-free: "
-"`imp::grid::Cell` never needed an import, and still spells. `::` is THE path "
-"separator — every name-resolution path (use paths, qualified positions, enum "
-"members, statics/associated fns, dep module paths) spells its segments with "
-"it; `.` is value access only (fields, instance methods, tuple indices — see "
-"[Lexical structure](lexical-structure.md)). One separator, two doors:"
-msgstr "在一个包内，另一个模块的声明在路径合法的位置可命名——类型标注、调用、字段读取——通过**限定位置**：`layout::Column`、`store::Source<str>`、`widget::mk(3)`。头在当前模块的作用域中解析，然后是该模块的祖先直到包根；位置从不接受 *dep* 包头——`use` 语句是唯一的跨包门。`use` 也是包内导入——use 头可以是本包自己的名字，或它的某个 `mod` 边（参见 [Uses](modules-and-visibility.md)）——因此跨文件名称一旦导入就裸名绑定；位置保持无拼写：`imp::grid::Cell` 从不需要导入，仍然可拼。`::` 是路径分隔符——每条名称解析路径（use 路径、限定位置、枚举成员、静态/关联函数、dep 模块路径）都用它拼写各段；`.` 只是值访问（字段、实例方法、元组索引——参见[词法结构](lexical-structure.md)）。一个分隔符，两扇门："
+"Inside one package, a declaration of another module is nameable where a path is legal — a type annotation, a call, a field read — by **qualified position**: `layout::Column`, `store::Source<str>`, `widget::mk(3)`. The head resolves against the current module's scope, then the module's ancestors up to the package root; positions never take a _dep_ package head — `use` statements are the only cross-package door. `use` is also the intra-package import — a use head may be this package's own name, or one of its `mod` edges (see [Uses](#uses)) — so a cross-file name binds bare once imported; positions stay spelling-free: `imp::grid::Cell` never needed an import, and still spells. `::` is THE path separator — every name-resolution path (use paths, qualified positions, enum members, statics/associated fns, dep module paths) spells its segments with it; `.` is value access only (fields, instance methods, tuple indices — see [Lexical structure](lexical-structure.md)). One separator, two doors:"
+msgstr ""
+"同一个包内，另一个模块的声明在任何路径合法处都可直接指名——类型标注、调用、字段读取——即**限定位置**：`layout::Column`、`store::Source<str>`、`widget::mk(3)`。头在当前模块的作用域中解析，然后沿模块的祖先上溯到包根；位置永远不接受_依赖_包的头——`use` 语句是跨包的唯一大门。`use` 也是包内导入——use 的头可以是本包自己的名字，或它的某条 `mod` 边（见 [use](#uses)）——所以跨文件的名称一经导入即可裸用；位置则无需任何拼写：`imp::grid::Cell` 从不需要导入，照写不误。`::` 是唯一的路径分隔符——每条名称解析路径（use 路径、限定位置、枚举成员、静态项/关联函数、依赖模块路径）都用它分隔段；`.` 只做值访问（字段、实例方法、元组下标——见 [词法结构](lexical-structure.md)）。一个分隔符，两扇门："
 
 
 #: src/reference/modules-and-visibility.md:358
@@ -12369,9 +12358,8 @@ msgid ""
 "`type` aliases, the `mod` edge itself (`pub mod` opens the child's `pub` "
 "members to other packages; a plain `mod` keeps the child package-internal), "
 "and the `use` edge (`pub use` re-exports its imported names — see "
-"[Uses](modules-and-visibility.md)). On a `class` declaration it means the "
-"_type name_ is visible."
-msgstr "统一适用：`const`、`enum`、`struct`、`class`、`interface`、`fn`、`type` 别名、`mod` 边本身（`pub mod` 把子模块的 `pub` 成员开放给其他包；普通 `mod` 让子模块保持包内），以及 `use` 边（`pub use` 再导出其导入的名字——参见 [Uses](modules-and-visibility.md)）。在 `class` 声明上，它意味着*类型名*可见。"
+"[Uses](#uses)). On a `class` declaration it means the _type name_ is visible."
+msgstr "统一适用：`const`、`enum`、`struct`、`class`、`interface`、`fn`、`type` 别名、`mod` 边本身（`pub mod` 把子模块的 `pub` 成员开放给其他包；普通 `mod` 让子模块保持包内），以及 `use` 边（`pub use` 再导出其导入的名字——参见 [Uses](#uses)）。在 `class` 声明上，它意味着*类型名*可见。"
 
 
 #: src/reference/modules-and-visibility.md:457
@@ -13349,10 +13337,10 @@ msgstr ""
 
 #: src/reference/enums.md:124
 msgid ""
-"A helper is a plain function: `dial_default()`, `dial_flipped(d)`. `Self` "
-"names the enum only where an enum declares a member — which it never does — "
-"so the type is spelled `Dial` in helper signatures."
-msgstr "辅助函数是普通函数：`dial_default()`、`dial_flipped(d)`。`Self` 只在枚举声明成员的地方命名枚举——而枚举从不声明成员——因此辅助函数签名中类型拼作 `Dial`。"
+"A helper is a plain function: `dial_default()`, `dial_flipped(d)`. A free "
+"function cannot spell `Self`, so the type is spelled `Dial` in helper "
+"signatures."
+msgstr "辅助函数是普通函数：`dial_default()`、`dial_flipped(d)`。自由函数不能拼写 `Self`，因此辅助函数签名中类型拼作 `Dial`。"
 
 
 #: src/reference/enums.md:127
@@ -14502,7 +14490,7 @@ msgid ""
 "struct Counter {\n"
 "    n: i32;\n"
 "\n"
-"    pub fn new() -> Self { return Counter { n: 0 }; }\n"
+"    pub fn new() -> Self { return Self { n: 0 }; }\n"
 "    fn bump(self) -> Self { self.n += 1; return self; }\n"
 "    fn value(self) -> i32 { return self.n; }\n"
 "}\n"
@@ -14520,7 +14508,7 @@ msgstr ""
 "struct Counter {\n"
 "    n: i32;\n"
 "\n"
-"    pub fn new() -> Self { return Counter { n: 0 }; }\n"
+"    pub fn new() -> Self { return Self { n: 0 }; }\n"
 "    fn bump(self) -> Self { self.n += 1; return self; }\n"
 "    fn value(self) -> i32 { return self.n; }\n"
 "}\n"

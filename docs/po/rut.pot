@@ -2967,7 +2967,7 @@ msgid "Visibility recap"
 msgstr ""
 
 #: src/tutorial/types.md:270
-msgid "Struct members: public, always."
+msgid "Struct fields: public, always."
 msgstr ""
 
 #: src/tutorial/types.md:271
@@ -10563,8 +10563,8 @@ msgstr ""
 
 #: src/reference/lexical-structure.md:66
 msgid ""
-"names the enclosing class inside its body; the class-private literal `Self { "
-".. }`"
+"names the enclosing type inside its body; the literal `Self { .. }` "
+"constructs it"
 msgstr ""
 
 #: src/reference/lexical-structure.md:67 src/reference/cli.md:97
@@ -11295,13 +11295,13 @@ msgid ""
 "ancestors up to the package root; positions never take a _dep_ package head "
 "— `use` statements are the only cross-package door. `use` is also the "
 "intra-package import — a use head may be this package's own name, or one of "
-"its `mod` edges (see [Uses](modules-and-visibility.md)) — so a cross-file "
-"name binds bare once imported; positions stay spelling-free: "
-"`imp::grid::Cell` never needed an import, and still spells. `::` is THE path "
-"separator — every name-resolution path (use paths, qualified positions, enum "
-"members, statics/associated fns, dep module paths) spells its segments with "
-"it; `.` is value access only (fields, instance methods, tuple indices — see "
-"[Lexical structure](lexical-structure.md)). One separator, two doors:"
+"its `mod` edges (see [Uses](#uses)) — so a cross-file name binds bare once "
+"imported; positions stay spelling-free: `imp::grid::Cell` never needed an "
+"import, and still spells. `::` is THE path separator — every name-resolution "
+"path (use paths, qualified positions, enum members, statics/associated fns, "
+"dep module paths) spells its segments with it; `.` is value access only "
+"(fields, instance methods, tuple indices — see [Lexical "
+"structure](lexical-structure.md)). One separator, two doors:"
 msgstr ""
 
 #: src/reference/modules-and-visibility.md:358
@@ -11490,8 +11490,7 @@ msgid ""
 "`type` aliases, the `mod` edge itself (`pub mod` opens the child's `pub` "
 "members to other packages; a plain `mod` keeps the child package-internal), "
 "and the `use` edge (`pub use` re-exports its imported names — see "
-"[Uses](modules-and-visibility.md)). On a `class` declaration it means the "
-"_type name_ is visible."
+"[Uses](#uses)). On a `class` declaration it means the _type name_ is visible."
 msgstr ""
 
 #: src/reference/modules-and-visibility.md:457
@@ -12406,9 +12405,9 @@ msgstr ""
 
 #: src/reference/enums.md:124
 msgid ""
-"A helper is a plain function: `dial_default()`, `dial_flipped(d)`. `Self` "
-"names the enum only where an enum declares a member — which it never does — "
-"so the type is spelled `Dial` in helper signatures."
+"A helper is a plain function: `dial_default()`, `dial_flipped(d)`. A free "
+"function cannot spell `Self`, so the type is spelled `Dial` in helper "
+"signatures."
 msgstr ""
 
 #: src/reference/enums.md:127
@@ -13488,7 +13487,7 @@ msgid ""
 "struct Counter {\n"
 "    n: i32;\n"
 "\n"
-"    pub fn new() -> Self { return Counter { n: 0 }; }\n"
+"    pub fn new() -> Self { return Self { n: 0 }; }\n"
 "    fn bump(self) -> Self { self.n += 1; return self; }\n"
 "    fn value(self) -> i32 { return self.n; }\n"
 "}\n"

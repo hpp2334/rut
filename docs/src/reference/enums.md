@@ -122,8 +122,8 @@ high
 ```
 
 - A helper is a plain function: `dial_default()`, `dial_flipped(d)`.
-  `Self` names the enum only where an enum declares a member — which
-  it never does — so the type is spelled `Dial` in helper signatures.
+  A free function cannot spell `Self`, so the type is spelled `Dial`
+  in helper signatures.
 - Visibility is the function's own: `pub fn` exports cross-module,
   plain `fn` is module-private (see
   [Modules and visibility](modules-and-visibility.md)).

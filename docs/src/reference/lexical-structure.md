@@ -63,7 +63,7 @@ Contextual words — ordinary identifiers elsewhere:
 | `mod` | the module introducer (`mod state;` — a `.rut` sibling in the package, see [Modules and visibility](modules-and-visibility.md)) |
 | `entry` | `entry fn` at module scope publishes the function to the embedder |
 | `self` | the explicit receiver, first parameter of an instance method |
-| `Self` | names the enclosing class inside its body; the class-private literal `Self { .. }` |
+| `Self` | names the enclosing type inside its body; the literal `Self { .. }` constructs it |
 | `new` | not special — the conventional construction-method name (`Rect::new(..)`) |
 | `as` | the numeric cast (`x as u32`) |
 | `super` | only inside `pub(super)` |
