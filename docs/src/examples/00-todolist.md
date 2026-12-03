@@ -34,11 +34,10 @@ fuel used: 978 of Some(1000000)
 
 ## Code tour
 
-### The data: a class with an `impl`-block surface
+### The data: a class with fields and methods in one body
 
-`examples/00-todolist/src/mod.rut` — the class body is fields, and its
-methods live in an inherent `impl` block (a class may also spell its
-methods inline; this example uses the impl form)
+`examples/00-todolist/src/mod.rut` — the type body declares fields
+first, then its methods
 ([Structs](../reference/structs.md),
 [Classes and constructors](../reference/classes.md)). Unannotated
 members are module-private. The block below is the class verbatim —
@@ -59,9 +58,7 @@ struct Todo {
 pub class TodoList {
     items: Vec<Todo>;         // unannotated members = module-private
     next_id: i32;
-}
 
-impl TodoList {
     pub fn new() -> Self {
         return Self { items: Vec::new(), next_id: 1 };
     }

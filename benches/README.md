@@ -201,8 +201,8 @@ Disclosed on the landing:
   names parse + fold only; a roundtrip row's same-job twin stringifies,
   kept live by a rep-stable length assert on both sides);
 - `examples/02-digest`'s encode half migrated onto the lib in the same
-  phase (survey §2.10): `impl JsonSerialize for Json` replaces the
-  private `jencode`/`jquote`; the example's own golden tests (serde_json
+  phase (survey §2.10): the `Json` body method replaces the private
+  `jencode`/`jquote`; the example's own golden tests (serde_json
   cross-checks, canonical shape, idempotence, the `sample_doc` byte
   pin) prove the output byte-identical. Two disclosed deltas there:
   raw C0 controls now re-encode as `\u00xx` (stricter than the old

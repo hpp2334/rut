@@ -48,7 +48,7 @@ Name resolution walks the AST and binds every path to a symbol:
   single-step: a use path resolves only if a pkg with that name was
   offered. Missing pkgs diagnose against the consumer manifest (see
   [Loading](loading.md) and [Dependency kinds](dependency-kinds.md)).
-- `Self` binds inside impls; `pub` visibility is checked per
+- `Self` binds inside a type's body; `pub` visibility is checked per
   [Modules and visibility](modules-and-visibility.md).
 - Struct-vs-class is decided here: literals are legal only for structs;
   classes construct through their class methods.

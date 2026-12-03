@@ -27,7 +27,6 @@ use crate::world::{FileId, World};
 pub(crate) enum MemberRow<'a> {
     Field(MemberView<'a>),
     Method(MemberView<'a>),
-    ImplFn(FnView<'a>),
 }
 
 /// one use-tier export row — `Mod` carries the child's mod path (the
@@ -65,7 +64,7 @@ pub(crate) struct Bare<'a> {
 /// `::` path's tail), the receiver resolves inside (the resolver
 /// family — the bindings read internally, never a caller-run pass),
 /// and the gates live here (the interface lane with the use-both rule;
-/// the enum-member lane; the inherent impl fns by owner; the
+/// the enum-member lane; the owner-matched methods by owner; the
 /// member-vis dial against the queried file — the site context).
 /// `None` = not a member position; an unresolved receiver is an EMPTY
 /// tier, never a wrong one. The typing edge's absent member (`recv.`
@@ -121,13 +120,15 @@ pub(crate) fn members_for<'a>(
     // the file binds — the file scope answers first, the doc's
     // import pkgs the fallback ([`type_via_imports`])
     let ty = type_decl(w, file, &ty_name).or_else(|| type_via_imports(w, file, &ty_name))?;
-    // the member-vis gate (the compiler's law mirrored): CLASS
-    // fields + methods declared in the type's own body gate, impl
-    // fns by owner gate; struct + host-struct fields carry no dial,
-    // enum variants are the enum lane's rows, and the primitive
+    // the member-vis gate (the compiler's law mirrored): a CLASS's
+    // fields + methods declared in the type's own body gate, a
+    // STRUCT's body methods gate (its fields stay public by law, and
+    // a method node is the tell), methods by owner gate; enum
+    // variants are the enum lane's rows, and the builtin/primitive
     // surfaces are compiler-lowered (core's plain-`fn` rows keep
     // completing)
     let class = ty.form() == TyForm::Class;
+    let struct_methods = ty.form() == TyForm::Struct;
     let mut rows: Vec<MemberRow<'a>> = Vec::new();
     for m in ty.fields() {
         if class && !super::member_dial_allows(w, file, m.file, m.vis()) {
@@ -141,31 +142,10 @@ pub(crate) fn members_for<'a>(
             // tier, never a receiver
             continue;
         }
-        if class && !super::member_dial_allows(w, file, m.file, m.vis()) {
+        if (class || struct_methods) && !super::member_dial_allows(w, file, m.file, m.vis()) {
             continue;
         }
         rows.push(MemberRow::Method(m));
-    }
-    // inherent impl-block methods — where methods live since type
-    // bodies went fields-only; the owner string IS the target
-    // type's name, and the sweep stays inside the resolved type's
-    // own package (a same-named type elsewhere owns its own).
-    // Gated rows (the compiler dials them like a class's own
-    // members)
-    let ty_pkg = ty.file.stamp.module.as_deref();
-    for id in w.chain(file) {
-        let i = w.file(id);
-        if i.stamp.module.as_deref() != ty_pkg {
-            continue;
-        }
-        for f in i.fns() {
-            if f.owner().as_deref() != Some(ty_name.as_str())
-                || !super::member_dial_allows(w, file, f.file, f.vis())
-            {
-                continue;
-            }
-            rows.push(MemberRow::ImplFn(f));
-        }
     }
     Some(rows)
 }

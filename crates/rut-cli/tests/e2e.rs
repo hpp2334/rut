@@ -263,8 +263,8 @@ fn case3_opaque() {
     // at all.)
     let src = r#"
 interface Hashable { fn hash(self) -> i32; }
-struct Point { x: f32; y: f32 }
-impl Point {
+struct Point { x: f32; y: f32 ;
+
     pub fn hash(self) -> i32 { return 0; }
 }
 type BoxTy = opaque;
@@ -425,10 +425,10 @@ fn reassigned_interface_binding_dispatches_as_the_new_type() {
     // would mean A's statically-bound callee ran on a B
     let src = r#"
 interface Get { fn get(self) -> i32; }
-struct A { v: i32 }
-struct B { v: i32 }
-impl A { pub fn get(self) -> i32 { return 10; } }
-impl B { pub fn get(self) -> i32 { return 20; } }
+struct A { v: i32 ;
+ pub fn get(self) -> i32 { return 10; } }
+struct B { v: i32 ;
+ pub fn get(self) -> i32 { return 20; } }
 entry fn main() -> nil {
     let w: Get = A { v: 1 };
     Logger::new("app").info(f"first={w.get()}");
@@ -454,15 +454,15 @@ interface Shape {
 // The `Vec<Shape>` element use is where each value satisfaction-boxes.
 struct Circle {
     r: f32;
-}
-impl Circle {
+
+
     pub fn area(self) -> f32 { return 3.14159265f32 * self.r * self.r; }
     pub fn name(self) -> str { return "circle"; }
 }
 struct Square {
     s: f32;
-}
-impl Square {
+
+
     pub fn area(self) -> f32 { return self.s * self.s; }
     pub fn name(self) -> str { return "square"; }
 }
@@ -870,16 +870,14 @@ fn zero_param_class_constructor_and_self_ty() {
     let src = r#"
 class Counter {
     n: i32;
-}
-impl Counter {
+
     fn new() -> Self { return Self { n: 0 }; }
     fn bump(self) -> nil { self.n += 1; }
     fn count(self) -> i32 { return self.n; }
 }
 class Wrapped {
     inner: Counter;
-}
-impl Wrapped {
+
     fn new() -> Self { return Self { inner: Counter::new() }; }
     fn bump(self) -> nil { self.inner.bump(); }
     fn count(self) -> i32 { return self.inner.count(); }
@@ -1278,8 +1276,8 @@ use pouch::{ Vec };
 struct Row { id: i32; }
 pub class Stack {
     items: Vec<Row>;                // unannotated member = module-private
-}
-impl Stack {
+
+
     fn new() -> Self { return Self { items: Vec::new() }; }
     fn push(self, id: i32) -> nil { self.items.push(Row { id: id }); }
     pub fn len(self) -> i32 { return self.items.len(); }
@@ -1304,8 +1302,8 @@ fn member_pub_scopes_compile_and_run() {
 pub class Gauge {
     n: i32;                        // unannotated = module-private
     pub w: i32;                    // pub field
-}
-impl Gauge {
+
+
     pub fn new() -> Self { return Self { n: 0, w: 3 }; }
     pub(super) fn bump(self) -> nil { self.n += self.w; }
     fn raw(self) -> i32 { return self.n; }
@@ -1408,8 +1406,8 @@ fn recursive_class_field_resolves_and_runs() {
 class Node {
     v: i32 = 0;
     next: ?Node = nil;
-}
-impl Node {
+
+
     fn new() -> Self { return Self {}; }
     fn val(self) -> i32 { return self.v; }
 }
@@ -1433,8 +1431,8 @@ fn generic_vec_over_pointer_array_runs() {
 class Vec<T> {
     buf: [?T];
     len: i32;
-}
-impl<T> Vec<T> {
+
+
     fn new() -> Self { return Vec::with_capacity(0); }
     fn with_capacity(cap: i32) -> Self { return Self { buf: [nil; cap], len: 0 }; }
     fn len(self) -> i32 { return self.len; }
@@ -2110,8 +2108,8 @@ interface Wrap<T> {
 }
 class B {
     v: i32;
-}
-impl B {
+
+
     pub fn new(v: i32) -> Self { return Self { v: v }; }
     pub fn get(self) -> i32 { return self.v; }
 }
@@ -2143,8 +2141,8 @@ struct Acc { total: i32 = 0; }
 
 class CountUp {
     n: i32;
-}
-impl CountUp {
+
+
     fn new(n: i32) -> Self { return Self { n: n }; }
     [iterable] fn iterate(self, emit: fn(i32) -> bool) {
         for (let i = 1; i <= self.n; i += 1) {
@@ -2374,8 +2372,8 @@ entry fn main() -> nil {
 fn disposal_runs_at_refcount_zero() {
     let src = r#"
 use core::{ DisposalContext };
-struct P { x: i32 = 0; }
-impl P { [disposal] fn dispose(self, cx: DisposalContext) { Logger::new("t").info(f"dropped {self.x}"); } }
+struct P { x: i32 = 0; 
+ [disposal] fn dispose(self, cx: DisposalContext) { Logger::new("t").info(f"dropped {self.x}"); } }
 entry fn main() -> nil { let p = P { x: 9 }; Logger::new("t").info("body done"); }
 "#;
     let (lines, trap, _) = run_case(src, 100_000);
@@ -2390,10 +2388,10 @@ fn disposal_fires_in_reverse_binding_order_at_frame_end() {
     // later local's dispose runs first
     let src = r#"
 use core::{ DisposalContext };
-struct A { }
-impl A { [disposal] fn dispose_a(self, cx: DisposalContext) { Logger::new("t").info("dispose:a"); } }
-struct B { }
-impl B { [disposal] fn dispose_b(self, cx: DisposalContext) { Logger::new("t").info("dispose:b"); } }
+struct A { 
+ [disposal] fn dispose_a(self, cx: DisposalContext) { Logger::new("t").info("dispose:a"); } }
+struct B { 
+ [disposal] fn dispose_b(self, cx: DisposalContext) { Logger::new("t").info("dispose:b"); } }
 entry fn main() -> nil {
     let a = A { };
     let b = B { };
@@ -2411,8 +2409,8 @@ fn dispose_runs_when_a_binding_is_rebound_mid_frame() {
     // frame; the drain at the root call's end runs its dispose
     let src = r#"
 use core::{ DisposalContext };
-struct A { n: i32 = 0; }
-impl A { [disposal] fn release(self, cx: DisposalContext) { Logger::new("t").info(f"gone {self.n}"); } }
+struct A { n: i32 = 0; 
+ [disposal] fn release(self, cx: DisposalContext) { Logger::new("t").info(f"gone {self.n}"); } }
 entry fn main() -> nil {
     let a = A { n: 1 };
     a = A { n: 2 };
@@ -2432,8 +2430,8 @@ fn dispose_cascades_through_a_record_field() {
     // its dispose queues mid-run and drains at the root call's end
     let src = r#"
 use core::{ DisposalContext };
-struct Kid { }
-impl Kid { [disposal] fn release_kid(self, cx: DisposalContext) { Logger::new("t").info("kid gone"); } }
+struct Kid { 
+ [disposal] fn release_kid(self, cx: DisposalContext) { Logger::new("t").info("kid gone"); } }
 struct Parent { kid: ?Kid = nil; }
 entry fn main() -> nil {
     let p = Parent { kid: Kid { } };
@@ -2449,8 +2447,8 @@ entry fn main() -> nil {
 fn a_trap_in_dispose_propagates() {
     let src = r#"
 use core::{ DisposalContext, panic };
-struct A { }
-impl A { [disposal] fn boom(self, cx: DisposalContext) { panic("boom in dispose"); } }
+struct A { 
+ [disposal] fn boom(self, cx: DisposalContext) { panic("boom in dispose"); } }
 entry fn main() -> nil {
     let a = A { };
     Logger::new("t").info("body done");
@@ -2467,8 +2465,8 @@ fn the_vm_survives_a_trapping_dispose_for_the_next_call() {
     // the next call on the same interpreter runs to completion
     let src = r#"
 use core::{ DisposalContext, panic };
-struct A { }
-impl A { [disposal] fn boom(self, cx: DisposalContext) { panic("boom in dispose"); } }
+struct A { 
+ [disposal] fn boom(self, cx: DisposalContext) { panic("boom in dispose"); } }
 entry fn main() -> nil {
     let a = A { };
     Logger::new("t").info("body done");
@@ -2497,8 +2495,8 @@ fn disposal_takes_self_first() {
     // receiver itself is a plain `self` — the `mut self` form is gone.
     let src = r#"
 use core::{ DisposalContext };
-struct P { x: i32 = 0; }
-impl P { [disposal] fn dispose(cx: DisposalContext) { } }
+struct P { x: i32 = 0; 
+ [disposal] fn dispose(cx: DisposalContext) { } }
 entry fn main() -> nil { }
 "#;
     let out = compile(&with_logger_use(src), "main");
@@ -2516,15 +2514,15 @@ entry fn main() -> nil { }
 fn disposal_refuses_a_generic_target() {
     let src = r#"
 use core::{ DisposalContext };
-class Box2<T> { v: T; }
-impl<T> Box2<T> { [disposal] fn dispose(self, cx: DisposalContext) { } }
+class Box2<T> { v: T; 
+ [disposal] fn dispose(self, cx: DisposalContext) { } }
 entry fn main() -> nil { }
 "#;
     let out = compile(&with_logger_use(src), "main");
     assert!(
         out.graph.diags.iter().any(|d| d
             .msg
-            .contains("cannot carry `[disposal]` through a generic target")),
+            .contains("a generic type has no single concrete cell type")),
         "{:?}",
         out.graph.diags
     );
@@ -2607,8 +2605,8 @@ fn a1_fn_value_stored_and_called_later() {
     // field call through `self`, as the drive field spells it)
     let src = r#"
 fn square(x: i32) -> i32 { return x * x; }
-class Runner { op: fn(i32) -> i32; }
-impl Runner {
+class Runner { op: fn(i32) -> i32; 
+
     fn run(self, v: i32) -> i32 { return (self.op)(v); }
 }
 entry fn main() -> nil {
@@ -3059,8 +3057,8 @@ struct Box2 { v: i32 }
 
 class Gen {
     n: i32;
-}
-impl Gen {
+
+
     fn new(n: i32) -> Self { return Self { n: n }; }
     [iterable] fn iterate(self, emit: fn(i32) -> bool) {
         let i = 0;
@@ -3183,8 +3181,8 @@ struct Box2 { v: i32 }
 
 class Gen {
     n: i32;
-}
-impl Gen {
+
+
     fn new(n: i32) -> Self { return Self { n: n }; }
     [iterable] fn iterate(self, emit: fn(i32) -> bool) {
         let i = 0;
@@ -3231,8 +3229,8 @@ fn sugar_law_fused_and_desugared_loop_var_agree() {
 use ink::{ Logger };
 
 class Count3 {
-}
-impl Count3 {
+
+
     fn new() -> Self { return Self { }; }
     [iterable] fn iterate(self, emit: fn(i32) -> bool) {
         emit(7); emit(8); emit(9);
@@ -3415,8 +3413,8 @@ class Task {
 
 class TodoList {
     tasks: Vec<Task>;
-}
-impl TodoList {
+
+
     fn new() -> Self { return Self { tasks: Vec::new() }; }
     fn add(self, title: str) -> nil { self.tasks.push(Task { title: title, completed: false }); }
     fn toggle_task(self) -> nil {

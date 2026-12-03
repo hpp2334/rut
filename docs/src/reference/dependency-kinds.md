@@ -275,7 +275,7 @@ spelling (the name is the rule, never the package). `pub async fn`
 crosses like any `pub fn` — the consumer's call answers the closed
 `Future<answer>` — except the generic shape, which refuses at the use
 line. The full leaf law, with every diagnostic, is
-[Uses](modules-and-visibility.md#uses).
+[Uses](modules-and-visibility.md).
 
 **This is a breaking law change.** Mounting was always transitive, and
 nameability used to ride along with it: a program could `use` any head

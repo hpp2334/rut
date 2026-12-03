@@ -19,9 +19,9 @@ use rut_lexer::token::Tok;
 
 use crate::parser::expr::{AtomFrame, ExprFrame, ExprMode, FStrFrame, LambdaFrame};
 use crate::parser::item::{
-    classify_item, classify_pub, EnumFrame, FnFrame, ImplFrame, InterfaceFrame, MethodFrame,
-    ModDeclFrame, ModuleConstFrame, ParamsFrame, PrimitiveFrame, SurfaceFrame, TyDeclFrame,
-    TypeAliasFrame, TypeBodyFrame, UseFrame,
+    classify_item, classify_pub, EnumFrame, FnFrame, InterfaceFrame, MethodFrame, ModDeclFrame,
+    ModuleConstFrame, ParamsFrame, PrimitiveFrame, SurfaceFrame, TyDeclFrame, TypeAliasFrame,
+    TypeBodyFrame, UseFrame,
 };
 use crate::parser::stmt::{BlockFrame, IfFrame, PatternFrame, StmtFrame, WhenFrame};
 use crate::parser::ty::TypeFrame;
@@ -45,7 +45,7 @@ pub(crate) enum Done {
     Pat(PatRef),
     Members(Vec<ParamRef>),
     Method(crate::MethodRef),
-    /// a struct/class/interface/impl/host-struct body: (fields,
+    /// a struct/class/interface/host-struct body: (fields,
     /// methods, the brace pair's span — braces included; the decl
     /// node's `body_span`, the LSP head slice's right cut — and
     /// whether the body's own `}` landed; EOF did not close it, and
@@ -74,7 +74,6 @@ pub(crate) enum Frame {
     Struct(TyDeclFrame),
     Class(TyDeclFrame),
     Interface(InterfaceFrame),
-    Impl(ImplFrame),
     Fn(FnFrame),
     Method(MethodFrame),
     Surface(SurfaceFrame),
@@ -107,7 +106,6 @@ impl Frame {
                 Frame::Struct(f) => f.step(p),
                 Frame::Class(f) => f.step(p),
                 Frame::Interface(f) => f.step(p),
-                Frame::Impl(f) => f.step(p),
                 Frame::Fn(f) => f.step(p),
                 Frame::Method(f) => f.step(p),
                 Frame::Surface(f) => f.step(p),
@@ -136,7 +134,6 @@ impl Frame {
                 Frame::Struct(f) => f.absorb(p, d),
                 Frame::Class(f) => f.absorb(p, d),
                 Frame::Interface(f) => f.absorb(p, d),
-                Frame::Impl(f) => f.absorb(p, d),
                 Frame::Fn(f) => f.absorb(p, d),
                 Frame::Method(f) => f.absorb(p, d),
                 Frame::Surface(f) => f.absorb(p, d),

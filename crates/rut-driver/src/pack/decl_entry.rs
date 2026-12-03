@@ -44,8 +44,8 @@ pub const ENTRY_HEADER: &str = "\
 /// surface. Flat by construction (the binary's surface rows carry no
 /// mod paths — a compiled group's mod tree is the rows envelope's
 /// truth); sections in fixed order, names sorted within each:
-/// classes (fields in declaration order — layout is positional —
-/// methods after), then free + generic fns, then the interfaces as
+/// record types — classes and structs (fields in declaration order —
+/// layout is positional — methods after), then free + generic fns, then the interfaces as
 /// comment lines (the surface carries an interface's generic COUNT,
 /// not parameter names, so a faithful re-spelling is impossible — the
 /// names still document the surface), and the consts the same way
@@ -60,29 +60,29 @@ pub(crate) fn render_program_entry(prog: &Program) -> String {
     let own = rut_core::link::own_scope(prog);
 
     let mut out = String::from(ENTRY_HEADER);
-    // ---- the classes, sorted by name
-    let mut classes: Vec<&rut_core::binary::SurfaceType> =
-        s.type_exports.iter().filter(|t| t.is_class).collect();
-    classes.sort_by_key(|t| name(t.name));
-    for t in classes {
-        let gens = generics_spelled(&t.params.iter().map(|&p| name(p)).collect::<Vec<_>>());
-        let row_id = match t.scope {
-            Some(sc) => rut_core::id::pack(sc, t.local),
-            None => match own {
-                Some(sc) => rut_core::id::pack(sc, t.local),
-                None => continue,
-            },
+    // ---- the record types (classes and structs), sorted by name
+    let mut records: Vec<&rut_core::binary::SurfaceType> = s
+        .type_exports
+        .iter()
+        .filter(|t| is_entry_record(prog, t, own))
+        .collect();
+    records.sort_by_key(|t| name(t.name));
+    for t in records {
+        let Some(row_id) = entry_row_id(t, own) else {
+            continue;
         };
+        let gens = generics_spelled(&t.params.iter().map(|&p| name(p)).collect::<Vec<_>>());
         let fields: Vec<(String, String)> = match prog.types.kind(row_id) {
             TyKind::Data { fields } => fields.iter().map(|f| (name(f.name), ty(f.ty))).collect(),
             _ => Vec::new(),
         };
         // a newtype renders DESUGARED — the wire's own shape (the one
         // `inner` field); the positional spelling stays the source
-        // grammar's. Methods (an impl block's interface) spell beside
-        // the field, and a comment carries the construction fact the
-        // flag arms.
-        out.push_str(&format!("\npub class {}{gens} {{\n", name(t.name)));
+        // grammar's. Methods (the body's members) spell beside the
+        // field, and a comment carries the construction fact the flag
+        // arms.
+        let kw = if t.is_class { "class" } else { "struct" };
+        out.push_str(&format!("\npub {kw} {}{gens} {{\n", name(t.name)));
         for (fname, fty) in &fields {
             out.push_str(&format!("    {fname}: {fty};\n"));
         }
@@ -175,6 +175,41 @@ pub(crate) fn render_program_entry(prog: &Program) -> String {
         out.push('\n');
     }
     out
+}
+
+/// The row a rendered record type lives at: a scoped row names its
+/// packed id (a boot-scoped alias or a re-export), an own row the
+/// program's own scope. `None` when the program has no own scope.
+fn entry_row_id(
+    t: &rut_core::binary::SurfaceType,
+    own: Option<rut_core::ScopeId>,
+) -> Option<TypeId> {
+    match t.scope {
+        Some(sc) => Some(rut_core::id::pack(sc, t.local)),
+        None => own.map(|sc| rut_core::id::pack(sc, t.local)),
+    }
+}
+
+/// Render a type export as a record body: every class, plus every
+/// STRUCT declaration. Enums and aliases stay out (an alias row points
+/// at its target's name, not its own; a re-exported struct is the
+/// target's row, not a new declaration).
+fn is_entry_record(
+    prog: &Program,
+    t: &rut_core::binary::SurfaceType,
+    own: Option<rut_core::ScopeId>,
+) -> bool {
+    if t.is_class {
+        return true;
+    }
+    let Some(id) = entry_row_id(t, own) else {
+        return false;
+    };
+    let dense = prog.types.dense(id) as usize;
+    prog.types
+        .types
+        .get(dense)
+        .is_some_and(|r| r.name == t.name && matches!(r.kind, TyKind::Data { .. }))
 }
 
 /// `<a, b>` (empty when none)
@@ -313,15 +348,11 @@ fn facts_of_program(prog: &Program) -> std::collections::BTreeSet<String> {
     };
     let mut facts = std::collections::BTreeSet::new();
     for t in &s.type_exports {
-        if !t.is_class {
+        if !is_entry_record(prog, t, own) {
             continue;
         }
-        let row_id = match t.scope {
-            Some(sc) => rut_core::id::pack(sc, t.local),
-            None => match own {
-                Some(sc) => rut_core::id::pack(sc, t.local),
-                None => continue,
-            },
+        let Some(row_id) = entry_row_id(t, own) else {
+            continue;
         };
         let gens: Vec<String> = t.params.iter().map(|&p| name(p)).collect();
         let fields: Vec<(String, String)> = match prog.types.kind(row_id) {
@@ -331,7 +362,8 @@ fn facts_of_program(prog: &Program) -> std::collections::BTreeSet<String> {
                 .collect(),
             _ => Vec::new(),
         };
-        let head = format!("class {}<{}>", name(t.name), gens.join(","));
+        let kind = if t.is_class { "class" } else { "struct" };
+        let head = format!("{kind} {}<{}>", name(t.name), gens.join(","));
         // a newtype states its DESUGARED shape — the wire's own
         // one-field descriptor (`inner`), exactly what the rendered
         // braced form parses back to; the flag itself stays the
@@ -470,9 +502,9 @@ fn facts_of_items(ast: &Ast, items: &[ItemRef], facts: &mut std::collections::BT
                 let c = h.get(ast);
                 class_facts(
                     ast,
+                    "class",
                     c.name.ident,
                     &c.generics,
-                    c.newtype,
                     &c.fields,
                     &c.methods,
                     facts,
@@ -482,9 +514,9 @@ fn facts_of_items(ast: &Ast, items: &[ItemRef], facts: &mut std::collections::BT
                 let c = h.get(ast);
                 class_facts(
                     ast,
+                    "struct",
                     c.name.ident,
                     &c.generics,
-                    false,
                     &c.fields,
                     &c.methods,
                     facts,
@@ -547,15 +579,15 @@ fn facts_of_items(ast: &Ast, items: &[ItemRef], facts: &mut std::collections::BT
 /// order), then one method line per member.
 fn class_facts(
     ast: &Ast,
+    kind: &str,
     name: rut_core::IdentId,
     generics: &[rut_core::IdentId],
-    _newtype: bool,
     fields: &[FieldRef],
     methods: &[MethodRef],
     facts: &mut std::collections::BTreeSet<String>,
 ) {
     let gens: Vec<String> = generics.iter().map(|&g| ast.name(g).to_string()).collect();
-    let head = format!("class {}<{}>", ast.name(name), gens.join(","));
+    let head = format!("{kind} {}<{}>", ast.name(name), gens.join(","));
     // a positional newtype states its desugared one-field shape — the
     // same canonical form the program side states (the flag is the
     // binary's crossing paper, not the entry's)

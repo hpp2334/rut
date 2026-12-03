@@ -27,9 +27,6 @@ pub(super) fn member_tier_out(
             crate::resolve::MemberRow::Field(m) | crate::resolve::MemberRow::Method(m) => {
                 push_item(&mut out, CompletionOut::of(&Row::Member(m)));
             }
-            crate::resolve::MemberRow::ImplFn(f) => {
-                push_item(&mut out, CompletionOut::of(&Row::Fn(f)));
-            }
         }
     }
     filtered(out, prefix)

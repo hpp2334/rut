@@ -22,7 +22,7 @@ fn let_init_of(src: &str) -> (rut_ast::Doc, ExprRef) {
     (doc, init)
 }
 
-/// the first `let` initializer, free fn or impl method
+/// the first `let` initializer, free fn or body method
 fn first_let_init(ast: &rut_ast::Ast) -> ExprRef {
     for i in ast.root().items(ast) {
         match *i {
@@ -34,17 +34,14 @@ fn first_let_init(ast: &rut_ast::Ast) -> ExprRef {
                     }
                 }
             }
-            ItemRef::Impl(h) => {
-                for m in &h.get(ast).methods {
-                    let rut_ast::MethodRef::Method(mh) = m else {
-                        continue;
-                    };
-                    let Some(b) = mh.get(ast).body else { continue };
-                    for s in &b.get(ast).stmts {
-                        if let StmtRef::Let(l) = s {
-                            return l.get(ast).init;
-                        }
-                    }
+            ItemRef::Class(h) => {
+                if let Some(e) = first_method_let(ast, &h.get(ast).methods) {
+                    return e;
+                }
+            }
+            ItemRef::Struct(h) => {
+                if let Some(e) = first_method_let(ast, &h.get(ast).methods) {
+                    return e;
                 }
             }
             _ => {}
@@ -53,13 +50,27 @@ fn first_let_init(ast: &rut_ast::Ast) -> ExprRef {
     panic!("no fn/let in the module")
 }
 
+fn first_method_let(ast: &rut_ast::Ast, methods: &[rut_ast::MethodRef]) -> Option<ExprRef> {
+    for m in methods {
+        let rut_ast::MethodRef::Method(mh) = m else {
+            continue;
+        };
+        let b = mh.get(ast).body?;
+        for s in &b.get(ast).stmts {
+            if let StmtRef::Let(l) = s {
+                return Some(l.get(ast).init);
+            }
+        }
+    }
+    None
+}
+
 // ---- the self / Self node kinds ----
 
 #[test]
 fn self_is_its_own_expr_kind_not_a_path() {
-    let (doc, init) = let_init_of(
-        "class C { r: i32; }\nimpl C { fn m(self) -> i32 { let x = self.r; return x; } }\n",
-    );
+    let (doc, init) =
+        let_init_of("class C { r: i32; fn m(self) -> i32 { let x = self.r; return x; } }\n");
     let ast = doc.ast();
     let ExprRef::Field(f) = init else {
         panic!("field access expected")
@@ -76,12 +87,11 @@ fn self_is_its_own_expr_kind_not_a_path() {
 
 #[test]
 fn self_ty_is_its_own_type_kind() {
-    let (doc, _) = let_init_of(
-        "class C { r: i32; }\nimpl C { fn m(self) -> Self { let x = self.r; return x; } }\n",
-    );
+    let (doc, _) =
+        let_init_of("class C { r: i32; fn m(self) -> Self { let x = self.r; return x; } }\n");
     let ast = doc.ast();
     for i in ast.root().items(ast) {
-        if let ItemRef::Impl(h) = *i {
+        if let ItemRef::Class(h) = *i {
             for m in &h.get(ast).methods {
                 let rut_ast::MethodRef::Method(mh) = m else {
                     continue;
@@ -96,13 +106,13 @@ fn self_ty_is_its_own_type_kind() {
             }
         }
     }
-    panic!("no impl in the module");
+    panic!("no class in the module");
 }
 
 #[test]
 fn self_literal_head_is_the_self_ty_kind() {
     let (doc, init) = let_init_of(
-        "class C { r: i32; }\nimpl C { fn m(self) -> Self { let x = Self { r: 1 }; return x.r; } }\n",
+        "class C { r: i32; fn m(self) -> Self { let x = Self { r: 1 }; return x.r; } }\n",
     );
     let ast = doc.ast();
     let ExprRef::Struct(s) = init else {

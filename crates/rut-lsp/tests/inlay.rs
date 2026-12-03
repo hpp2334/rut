@@ -254,9 +254,7 @@ fn await_unwraps_a_future_method_ret() {
     // answers `Future<bytes>`, the await unwraps to `bytes` (one
     // source: the hint's label is the hover's binding line)
     let mut s = S::boot();
-    let src = "class Client {\nn: i32;\n}\nimpl Client {\npub fn send(self) -> Future<Response> { return nil; }\n}\n\
-               class Response {\nn: i32;\n}\nimpl Response {\npub fn body(self) -> Future<bytes> { return nil; }\n}\n\
-               async fn work(r: Client) -> bytes {\n    const resp: Response = await r.send();\n    const b = await resp.body();\n    return b;\n}\n";
+    let src = "class Client {\nn: i32;\n\npub fn send(self) -> Future<Response> { return nil; }\n}\n               class Response {\nn: i32;\n\npub fn body(self) -> Future<bytes> { return nil; }\n}\n               async fn work(r: Client) -> bytes {\n    const resp: Response = await r.send();\n    const b = await resp.body();\n    return b;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert_eq!(labels(&hs), [": bytes"], "{hs:?}");
@@ -278,7 +276,7 @@ fn nested_future_generics_unwrap_to_the_inner_text() {
     // `Future<Vec<str>>` → `Vec<str>` — the depth-aware first-argument
     // cut keeps nesting whole
     let mut s = S::boot();
-    let src = "class Buf {\nn: i32;\n}\nimpl Buf {\npub fn lines(self) -> Future<Vec<str>> { return nil; }\n}\n\
+    let src = "class Buf {\nn: i32;\n\npub fn lines(self) -> Future<Vec<str>> { return nil; }\n}\n\
                fn go(b: Buf) -> nil {\n    const ls = await b.lines();\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": Vec<str>"], "{hs:?}");
@@ -358,7 +356,7 @@ fn a_tail_only_async_block_answers_future_nil() {
 #[test]
 fn await_through_a_local_unwraps() {
     let mut s = S::boot();
-    let src = "class Response {\nn: i32;\n}\nimpl Response {\npub fn body(self) -> Future<bytes> { return nil; }\n}\n\
+    let src = "class Response {\nn: i32;\n\npub fn body(self) -> Future<bytes> { return nil; }\n}\n\
                fn go(r: Response) -> nil {\n    const fut = r.body();\n    const b = await fut;\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": Future<bytes>", ": bytes"], "{hs:?}");
@@ -444,7 +442,7 @@ fn pos_json(src: &str, needle: &str, occ: usize) -> Value {
 #[test]
 fn param_hints_at_a_method_call_skip_self() {
     let mut s = S::boot();
-    let src = "class Circle {\n    r: f64;\n}\nimpl Circle {\n    fn grown(self, k: f64) -> Circle { return self; }\n}\nfn go() -> Circle {\n    let c = Circle::new(1.0);\n    return c.grown(2.0);\n}\n";
+    let src = "class Circle {\n    r: f64;\n\n    fn grown(self, k: f64) -> Circle { return self; }\n}\nfn go() -> Circle {\n    let c = Circle::new(1.0);\n    return c.grown(2.0);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     // the let's TYPE hint + the call's PARAMETER hint (`self` never
     // surfaces — `new` has no recorded impl fn here, `grown` does)
@@ -457,19 +455,19 @@ fn a_member_value_call_labels_the_params_after_the_receiver() {
     // `Bar::g(recv, args…)` — the receiver slot takes no hint; the
     // declared names label the rest positionally
     let mut s = S::boot();
-    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> i32 {\n    return Bar::g(b, \"ab\");\n}\n";
+    let src = "class Bar {\n    n: i32;\n\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> i32 {\n    return Bar::g(b, \"ab\");\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), ["x:"], "{hs:?}");
     assert_eq!(pos(&hs[0]), pos_json(src, "\"ab\"", 1), "{}", hs[0]);
     // a class method's value has no receiver slot: its first param
     // labels the first argument
-    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub fn mk(n: i32) -> Self { return Self { n: n }; }\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go() -> nil {\n    let b = Bar::mk(1);\n}\n";
+    let src = "class Bar {\n    n: i32;\n\n    pub fn mk(n: i32) -> Self { return Self { n: n }; }\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go() -> nil {\n    let b = Bar::mk(1);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), [": Bar", "n:"], "{hs:?}");
     assert_eq!(pos(&hs[1]), pos_json(src, "1);", 1), "{}", hs[1]);
     // a partial call is short one arg for the receiver-inclusive
     // arity: no labels, never wrong ones
-    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> nil {\n    Bar::g(b);\n}\n";
+    let src = "class Bar {\n    n: i32;\n\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> nil {\n    Bar::g(b);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert!(hs.is_empty(), "{:?}", labels(&hs));
 }
@@ -479,7 +477,7 @@ fn a_member_values_self_params_type_as_the_owner() {
     // the compiler resolves `Self` in an impl member's params to the
     // owner — the hint carries the owner, never the residual word
     let mut s = S::boot();
-    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub fn add(self, o: Self) -> i32 { return self.n + o.n; }\n    pub fn maybe(self, o: ?Self) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> nil {\n    let f = Bar::add;\n    let g = Bar::maybe;\n}\n";
+    let src = "class Bar {\n    n: i32;\n\n    pub fn add(self, o: Self) -> i32 { return self.n + o.n; }\n    pub fn maybe(self, o: ?Self) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> nil {\n    let f = Bar::add;\n    let g = Bar::maybe;\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(
         labels(&hs),
@@ -497,7 +495,7 @@ fn async_and_generic_owner_members_stay_silent() {
     // the compiler refuses an async member's value and an unbound call
     // on an unresolved class binder — both are misses here
     let mut s = S::boot();
-    let src = "class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub async fn h(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> nil {\n    let f = Bar::h;\n    let g = Bar::h(b, \"x\");\n    let k = b.h(\"x\");\n}\n";
+    let src = "class Bar {\n    n: i32;\n\n    pub async fn h(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> nil {\n    let f = Bar::h;\n    let g = Bar::h(b, \"x\");\n    let k = b.h(\"x\");\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     let type_hints: Vec<&str> = hs.iter().filter(|h| h["kind"] == 1).map(label).collect();
     assert_eq!(
@@ -505,7 +503,7 @@ fn async_and_generic_owner_members_stay_silent() {
         [": Future<i32>"],
         "only the receiver call types"
     );
-    let src = "class Box<T> {\n    v: T;\n}\nimpl<T> Box<T> {\n    pub fn get(self) -> T { return self.v; }\n    pub fn put(self, v: T) -> Box<T> { return self; }\n}\nfn go(b: Box<i32>) -> nil {\n    let c = Box<i32>::get(b);\n    let e = Box<i32>::put(b, 2);\n}\n";
+    let src = "class Box<T> {\n    v: T;\n\n    pub fn get(self) -> T { return self.v; }\n    pub fn put(self, v: T) -> Box<T> { return self; }\n}\nfn go(b: Box<i32>) -> nil {\n    let c = Box<i32>::get(b);\n    let e = Box<i32>::put(b, 2);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     let type_hints: Vec<&str> = hs.iter().filter(|h| h["kind"] == 1).map(label).collect();
     assert!(type_hints.is_empty(), "{:?}", labels(&hs));
@@ -554,13 +552,13 @@ fn the_doc_own_callee_wins_over_a_same_named_foreign_fn() {
 }
 
 #[test]
-fn own_surface_method_beats_a_same_named_impl_fn() {
+fn own_surface_method_beats_a_same_named_body_method() {
     // a member declared in the type's own body (the interface's
-    // declared signature) prices the call — FINAL over the impl
+    // declared signature) prices the call — FINAL over the member
     // sweep: the interface's own param name answers (`k:`), never
-    // the same-named impl fn's (`q:`)
+    // the same-named body method's (`q:`)
     let mut s = S::boot();
-    let src = "struct P {\n    x: i32;\n}\ninterface Draw {\n    fn m(self, k: i32) -> i32;\n}\nimpl P {\n    pub fn m(self, q: i32) -> i32 { return q; }\n}\nfn go(d: Draw) -> i32 {\n    return d.m(1);\n}\n";
+    let src = "struct P {\n    x: i32;\n\n    pub fn m(self, q: i32) -> i32 { return q; }\n}\ninterface Draw {\n    fn m(self, k: i32) -> i32;\n}\nfn go(d: Draw) -> i32 {\n    return d.m(1);\n}\n";
     let hs = s.inlay_all("file:///t/main.rut", src);
     assert_eq!(labels(&hs), ["k:"], "{hs:?}");
 }

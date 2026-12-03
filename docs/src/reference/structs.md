@@ -148,24 +148,25 @@ entry fn main() {
 
 ## All fields public, always
 
-A struct is an open data record: member visibility in a struct body is
+A struct is an open data record: field visibility in a struct body is
 a compile error (privacy needs construction control, which is the
 class's job — see [Classes and constructors](classes.md)). Structs
 also have no `static` members.
 
-## Methods live in impl blocks
+## Methods live in the type body
 
-A struct body is **fields only** — a `fn` member in the body is a hard
-parse error. Methods live in the inherent `impl S { .. }`, in the type's
-module only — the one impl form (see
-[Interfaces and dispatch](interfaces.md)):
+A struct body declares its **fields first, then its methods**; a field
+after a method diagnoses. A method is an ordinary body member —
+`[marker]? [pub]? [async]? fn ..` — and the body is its one home. There
+is no `impl` block: `impl` is an ordinary identifier, not a grammar
+word (see [Interfaces and dispatch](interfaces.md)):
 
 ```rut
-impl Point {
-    fn dist(self, other: Point) -> f32 { .. }   // inherent — the type's module
-}
+struct Point {
+    x: f32;
+    y: f32;
 
-impl Point {
+    fn dist(self, other: Point) -> f32 { .. }   // a body method
     fn hash(self) -> u64 { .. }                 // a member set, if you want one:
     fn eq(self, other: Point) -> bool { .. }    // satisfaction reads these
 }
@@ -179,10 +180,10 @@ alike:
 ```rut
 use ink::{ Logger };
 
-struct Counter { n: i32 }
+struct Counter {
+    n: i32;
 
-impl Counter {
-    pub fn new() -> Self { return Counter { n: 0 }; }
+    pub fn new() -> Self { return Self { n: 0 }; }
     fn bump(self) -> Self { self.n += 1; return self; }
     fn value(self) -> i32 { return self.n; }
 }
@@ -198,8 +199,8 @@ entry fn main() {
 2
 ```
 
-Free functions over data remain the default idiom; methods are for
-tight helpers, impl blocks for the members other code observes.
+Free functions over data remain the default idiom; body methods are for
+tight helpers and for the members other code observes.
 
 Limits, exhaustively:
 
@@ -212,11 +213,11 @@ Limits, exhaustively:
 - A member is also a value at `Type::member`; see
   [Functions, closures, and generics](functions-closures-generics.md#member-values).
 
-Everything else class-shaped is allowed — `impl` blocks, `Self`,
+Everything else class-shaped is allowed — `Self`, body methods, and
 `[disposal]`. And the old "no destructor" limit is gone: a shared value
 dies exactly when its cell's refcount reaches zero, so cleanup is one
-`impl` away — mark a `[disposal]` member on the type and the engine calls
-`dispose` at that moment (see
+body member away — mark a `[disposal]` member on the type and the
+engine calls `dispose` at that moment (see
 [Rc, dispose, and identity](rc-dispose-identity.md)).
 
 ## Interfaces and representation

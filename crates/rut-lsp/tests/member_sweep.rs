@@ -16,24 +16,27 @@ use common::*;
 /// member on the same owner
 const ROOT: &str = "mod m;\nmod n;\n\nstruct Counter {\n    n: i32;\n}\n\nfn use_it(c: Counter) -> i32 {\n    return c.bump();\n}\n";
 
-/// the one impl carrier — `m`'s spelling of the member
-const M_IMPL: &str = "impl Counter {\n    pub fn bump(self) -> i32 { return self.n + 1; }\n}\n";
+/// the one carrier — `m`'s spelling of the member (a full type decl:
+/// the body IS the member home)
+const M_BODY: &str =
+    "struct Counter {\n    n: i32;\n\n    pub fn bump(self) -> i32 { return self.n + 1; }\n}\n";
 
-/// the second impl carrier — `n`'s spelling of the same member
-const N_IMPL: &str = "impl Counter {\n    pub fn bump(self) -> i32 { return self.n + 2; }\n}\n";
+/// the second carrier — `n`'s spelling of the same member
+const N_BODY: &str =
+    "struct Counter {\n    n: i32;\n\n    pub fn bump(self) -> i32 { return self.n + 2; }\n}\n";
 
-/// two mounted impl fns of the owner name, one package: the sweep
+/// two mounted body methods of the owner name, one package: the sweep
 /// stages both (both are mounts, neither is the embedded prelude) and
 /// a distinct candidate is silence, never the old first-take
 #[test]
-fn two_mounted_impl_fns_of_the_owner_name_answer_nothing() {
+fn two_mounted_body_methods_of_the_owner_name_answer_nothing() {
     let mut s = S::boot();
-    s.index_mod_at("file:///ws/pkg/src/m/mod.rut", "pkg", "m", M_IMPL);
-    s.index_mod_at("file:///ws/pkg/src/n/mod.rut", "pkg", "n", N_IMPL);
+    s.index_mod_at("file:///ws/pkg/src/m/mod.rut", "pkg", "m", M_BODY);
+    s.index_mod_at("file:///ws/pkg/src/n/mod.rut", "pkg", "n", N_BODY);
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", ROOT);
     let h = s.hover_in(uri, ROOT, "c.bump();", 1, 2);
-    assert!(no_hover(&h), "two distinct impl fns are silence: {h}");
+    assert!(no_hover(&h), "two distinct body methods are silence: {h}");
     let hits = s.def_in(uri, ROOT, "c.bump();", 1, 2);
     assert!(hits.is_empty(), "no jump to either candidate: {hits:?}");
 }
@@ -41,9 +44,9 @@ fn two_mounted_impl_fns_of_the_owner_name_answer_nothing() {
 /// the green guard — the same world with ONE carrier still answers
 /// (the same-node law refuses distinct candidates, never a lone one)
 #[test]
-fn one_mounted_impl_fn_of_the_owner_name_still_answers() {
+fn one_mounted_body_method_of_the_owner_name_still_answers() {
     let mut s = S::boot();
-    s.index_mod_at("file:///ws/pkg/src/m/mod.rut", "pkg", "m", M_IMPL);
+    s.index_mod_at("file:///ws/pkg/src/m/mod.rut", "pkg", "m", M_BODY);
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", ROOT);
     let md = markdown(s.hover_in(uri, ROOT, "c.bump();", 1, 2));

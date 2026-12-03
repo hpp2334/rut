@@ -345,7 +345,7 @@ impl<'a> Ctx<'a> {
         self.type_from_text(&inner)
     }
 
-    /// Re-spell a foreign impl method's signature type for THIS call's
+    /// Re-spell a foreign body method's signature type for THIS call's
     /// concrete target: a `Self`-spelled trait object (the descriptor's
     /// `?Self`, at any structural depth) becomes the concrete type. A
     /// row that mentions no `Self` passes through unchanged.

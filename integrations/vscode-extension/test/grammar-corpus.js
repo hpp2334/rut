@@ -94,9 +94,13 @@ const isCode = (tok) => !inComment(tok) && !inString(tok);
 // Each check walks tokens and pushes human-readable violations.
 
 function checkDeadWords(tok, bad) {
-    // M1/M2: `dataclass` (an ordinary identifier — never a keyword) and `where`
-    // (removed, RFC 0043) must NEVER carry a keyword scope.
-    if ((tok.text === 'dataclass' || tok.text === 'where') && hasScope(tok, 'keyword')) {
+    // M1/M2: `dataclass` (an ordinary identifier — never a keyword), `where`
+    // (removed, RFC 0043), and `impl` (removed by the member-home law) must
+    // NEVER carry a keyword scope.
+    if (
+        (tok.text === 'dataclass' || tok.text === 'where' || tok.text === 'impl') &&
+        hasScope(tok, 'keyword')
+    ) {
         bad.push(
             `${tok.file}:${tok.line} dead word '${tok.text}' is keyword-scoped (scopes: ${tok.scopes.join(' ')})`,
         );
@@ -136,6 +140,13 @@ const SNIPPETS = [
     },
     // M2: `where` left RESERVED_KW (RFC 0043) — now a legal identifier.
     { name: 'M2 where not keyword', src: 'let where = 1;', text: 'where', notScope: 'keyword' },
+    // The member-home law removed `impl`; it is now an ordinary identifier.
+    {
+        name: 'M1 impl not keyword',
+        src: 'let impl = 1;',
+        text: 'impl',
+        notScope: 'keyword',
+    },
     // M1: struct decls color.
     {
         name: 'M1 struct keyword',

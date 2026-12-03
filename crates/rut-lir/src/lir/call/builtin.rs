@@ -744,32 +744,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         .err(sp, "enum to_int/from_int are not supported in this build");
                     return Err(());
                 }
-                // enum statics: `Color.default()` — the decl's own methods,
-                // the struct/class arm's shape with no generics and no
-                // instantiation mint
-                if let Some((_, mnode)) = e.methods.iter().find(|(m, _)| *m == member).cloned() {
-                    // the member-visibility law: enum members take the
-                    // `pub` dial like a class's
-                    let mvis = mnode.get(self.ctx.ast).vis();
-                    if let Some(msg) =
-                        self.ctx
-                            .member_vis_err(base, mnode.span(self.ctx.ast), member, mvis)
-                    {
-                        self.ctx.err(sp, msg);
-                        return Err(());
-                    }
-                    return self.compile_direct_method(
-                        base,
-                        vec![],
-                        e.ty,
-                        mnode,
-                        &member_generics,
-                        args,
-                        sp,
-                    );
-                }
                 // the arm's miss: the kind the decl holds, at the member
-                // segment
+                // segment — an enum is variants only, never a member home
                 self.ctx.err(
                     member_span,
                     format!(

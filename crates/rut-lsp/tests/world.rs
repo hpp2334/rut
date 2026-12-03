@@ -367,7 +367,7 @@ both_uri_shapes! {
 #[test]
 fn self_hovers_the_enclosing_type_and_defines_nothing() {
     let uri = "file:///t/self.rut";
-    let doc = "class P {\n    n: i32,\n}\nimpl P {\n    fn mk() -> Self {\n        return Self { n: 1 };\n    }\n}\n";
+    let doc = "class P {\n    n: i32,\n\n    fn mk() -> Self {\n        return Self { n: 1 };\n    }\n}\n";
     let mut s = S::boot();
     let md = markdown(s.hover_in(uri, doc, "-> Self", 1, 3));
     assert!(md.contains("class P {") && md.contains("self.rut:1"), "{md}");
@@ -385,7 +385,7 @@ fn a_used_types_member_value_types_over_the_world_window() {
         "file:///ws/lib/mod.rut",
         "lib",
         "",
-        "pub class Bar {\n    n: i32;\n}\nimpl Bar {\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\n",
+        "pub class Bar {\n    n: i32;\n\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\n",
     );
     let src = "use lib::{ Bar };\nfn go(b: Bar) -> nil {\n    let y = Bar::g;\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "let y", 1, 4));

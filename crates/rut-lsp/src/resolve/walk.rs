@@ -380,7 +380,7 @@ pub(crate) fn name_lane(w: &World, file: FileId, id: IdentId, at: u32) -> Vec<De
             .map(|l| node_def(w, l.file, l.h))
             .collect();
     }
-    // 7. fn names — the file scope's fns (free fns and impl methods),
+    // 7. fn names — the file scope's fns (free fns and body methods),
     // every hit
     scope.fns.iter().map(|f| node_def(w, f.file, f.h)).collect()
 }
@@ -426,7 +426,7 @@ fn target_defs(w: &World, target: &MemberTarget) -> Vec<Def> {
         | MemberTarget::PrimitiveMember(m)
         | MemberTarget::EnumMember(m)
         | MemberTarget::IfaceMember(m) => node_def(w, m.file, m.h),
-        MemberTarget::ImplFn(f) => node_def(w, f.file, f.h),
+        MemberTarget::Method(f) => node_def(w, f.file, f.h),
     };
     vec![def]
 }

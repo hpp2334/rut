@@ -3,9 +3,10 @@
 An `interface` is a member set: signatures only, no bodies. A type
 satisfies an interface by **having the members** — satisfaction is
 **structural**, checked once at the positions that need it. There is
-nothing to register, nothing to declare, and no `impl` lane for an
-interface: `impl I for T` does not parse. Dispatch follows two positive
-rules, fixed at compile time per call site.
+nothing to register, nothing to declare, and no second member home: a
+type declares its member set in its own body, and `impl` is an ordinary
+identifier, not a grammar word. Dispatch follows two positive rules,
+fixed at compile time per call site.
 
 ## Interfaces
 
@@ -53,10 +54,9 @@ pub interface Decoder<E> {
 
 Satisfaction is **structural**: a type satisfies `I` exactly when its
 **public inherent members** cover `I`'s member set. Any `pub` form
-counts — a class method, a struct's method on its inherent impl, a
-newtype wrapper's member. Checking, never searching: there is no
-registry, no registration, no impl block for an interface anywhere in
-the language.
+counts — a class method, a struct's body method, a newtype wrapper's
+member. Checking, never searching: there is no registry, no
+registration, and no interface-side body to write on the type.
 
 - **The check runs at the boundary** — exactly the positions where a
   value of some type `T` is used *as* the interface:
@@ -70,8 +70,8 @@ the language.
     box is built.
   Everywhere else the compiler never asks the question.
 - **Members must be the type's own.** The member set is the public
-  *inherent* surface — the type's module's impl block. A third
-  party's inherent block is refused; a used type's members live where
+  *inherent* surface — the members the type declares in its own body.
+  A third party cannot add a member; a used type's members live where
   the type was declared.
 - **Signatures must match**: receiver presence (`self` vs none),
   parameter types, return type, and `async` spelling — exactly,
@@ -96,20 +96,21 @@ the language.
   spelled receivers), not machinery. No registration exists that
   could gate it.
 
-## `impl T { .. }` — the one impl form
+## The type body — the one member home
 
-A struct body is fields only; a class body may declare fields plus its
-methods inline — the inline form is the same inherent member surface an
-`impl` block declares. `impl T { .. }` is the only impl form:
+A `struct` or `class` declares its members in its own body: fields
+first, then methods. There is no `impl` form — the word is an ordinary
+identifier, not a grammar word. The body's shape:
 
-| | `impl T { .. }` (inherent) |
+| | a struct / class body |
 |---|---|
-| Lives in | `.rut`, **T's module only** |
-| Valid targets | local `struct`/`class` — the type's own module only (core's classes obey the same rule) |
-| `pub(..)` | classes only (structs are all-public) |
-| `async` | legal |
-| no-`self` methods | legal (constructors) |
-| fields / empty body | never / legal |
+| Lives in | `.rut`; a `.d.rut` struct body carries signatures only (classes are source) |
+| Declares | fields first, then methods — a field after a method diagnoses |
+| Newtype body | methods only (the wrapped position is the sole field); a bare `class X(T);` stays legal |
+| Methods' `pub(..)` | the ordinary visibility dial; struct fields stay all-public |
+| `async` methods | legal |
+| no-`self` methods | legal (class methods) |
+| empty body | legal |
 
 ```rut
 pub interface Serializable {
@@ -119,44 +120,41 @@ pub interface Serializable {
 class Point {
     x: i32;
     y: i32;
-}
 
-impl Point {
     pub fn encode(self, w: JsonWriter) -> nil {
         w.key("x"); w.number(f"{self.x}");
         w.key("y"); w.number(f"{self.y}");
     }
 }
+
 ```
 
-- The orphan rule and the one-impl-per-pair link law are **gone** —
+- The old orphan rule and per-pair link law are **gone** —
   there is nothing to register, so there is nothing to duplicate and
-  no placement rule beyond the inherent one (the type's own module).
-- **Generic binders are declared after `impl`** — `impl<T> Vec<T> {
-  .. }`, not `impl Vec<T> { .. }`. The declared list is the definition
-  site: a bare parameter name in the head is a use that must resolve
-  against it ("undeclared type parameter `T` — declare it:
-  `impl<T> ..`").
-- **`Self` in impl signatures** names the impl's target under the
-  impl's substitution: `-> Self` returns, `Self { .. }` constructs.
-- An inherent impl may not carry an interface's name anywhere — there
-  is no `for` clause to spell.
+  no placement rule beyond the type's own body.
+- **Generic binders ride the type head** — `class Vec<T> { .. }`;
+  the body's methods see the head's binders, and `requires` bounds sit
+  there too (`struct Box<K requires Hash> { .. }`). A bare parameter
+  name in the body is a use that must resolve against the head.
+- **`Self` in a body method** names the type in its own substitution:
+  `-> Self` returns, `Self { .. }` constructs.
+- A type body may not carry an interface's name anywhere — there is no
+  `for` clause to spell.
 
 ## The wrapper route — manufacturing a member set
 
 Primitives and composites can never satisfy (no inherent members, no
-way to add one — `impl i32 { .. }` diagnoses). The route in is a
-**newtype class**: a one-field wrapper whose inherent impl carries the
-members, manufactured **explicitly at every call site**:
+way to add one — a primitive has no body to declare them in). The
+route in is a **newtype class**: a one-field wrapper whose optional
+body declares the members, manufactured **explicitly at every call
+site**:
 
 ```rut
 pub interface Encodable {
     fn encode(self) -> str;
 }
 
-class JsonI64(i64);
-
-impl JsonI64 {
+class JsonI64(i64) {
     pub fn encode(self) -> str { return str(self.inner); }
 }
 
@@ -190,11 +188,11 @@ use ink::{ Logger };
 
 pub interface Shape { fn area(self) -> f64; }
 
-class Circle { r: f64; }
-class Square { side: f64; }
+class Circle { r: f64; 
+ pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; } }
+class Square { side: f64; 
+ pub fn area(self) -> f64 { return self.side * self.side; } }
 
-impl Circle { pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; } }
-impl Square { pub fn area(self) -> f64 { return self.side * self.side; } }
 
 fn dump(x: Shape) -> f64 {            // 1. interface-typed parameter
     return x.area();
@@ -291,16 +289,15 @@ interface name/instantiation.
 
 ## The iteration protocol — the `[iterable]` marker
 
-A type is iterable when an inherent impl marks a member `[iterable]`:
+A type is iterable when its body marks a member `[iterable]`:
 
 ```rut
 use ink::{ Logger };
 
 class CountUp {
     n: i32;
-}
 
-impl CountUp {
+
     pub fn new(n: i32) -> Self { return Self { n: n }; }
 
     [iterable] pub fn iterate(self, emit: fn(i32) -> bool) {
@@ -309,6 +306,7 @@ impl CountUp {
         }
     }
 }
+
 
 entry fn main() {
     let log = Logger("t");
@@ -336,9 +334,9 @@ variable is the closure's parameter — a fresh binding per iteration;
 captured enclosing locals are copied by value at the desugar, so
 accumulate through a shared cell or a method. The built-in sequences
 (`[T]`, `Vec<T>`, `str`, `bytes`) keep their fused index loops and
-never reach the marker. An enum value iterates the same way — a
-marked member on the enum's impl makes `for (let v of c)` walk
-whatever it emits (see [Enums](enums.md)).
+never reach the marker. An enum itself never carries one; a class or
+struct body's marked member makes `for (let v of c)` walk whatever it
+emits, enums included (see [Enums](enums.md)).
 
 ## Engine contracts — markers and closed classes
 
@@ -347,7 +345,7 @@ nor user-visible polymorphism, and they share no machinery with the
 member-set law. Two mechanisms, one job each:
 
 **The bracket markers** — `[disposal]`, `[iterable]`, and
-`[constructor]` designate an inherent impl member. The parser accepts
+`[constructor]` designate a body method. The parser accepts
 any contextual word in the brackets; the checker validates the
 engine's CLOSED set, at most one member per contract per class,
 inherent-members-only, and each contract's signature. The descriptor
@@ -357,17 +355,17 @@ the for-of weave read their slot directly, never an itable lookup;
 `Type(..)` resolves to the designated member:
 
 ```rut
-impl Db {
+class Db {
     [disposal] fn dispose_db(self, cx: DisposalContext) {  // name FREE —
         self.file.close();                                      // the bracket
     }                                                           // designates
 }
 
-impl Rows {
+class Rows {
     [iterable] fn iterate(self, emit: fn(Row) -> bool) { .. }   // for-of reads
 }                                                               // this slot
 
-impl Point {
+class Point {
     [constructor] fn from_xy(x: f32, y: f32) -> Self { .. }     // Point(..)
 }                                                               // binds this slot
 ```
@@ -377,7 +375,7 @@ the engine calls it when a value of the type reaches refcount zero
 ([the Rc heap](rc-heap.md)); the target must be a CONCRETE struct or
 class (the row keys the cell's type id). `[iterable]`'s contract is
 the iteration protocol above. `[constructor]`'s contract:
-`fn <free>(..) -> Self` (or `?Self`) on a class's inherent impl — the
+`fn <free>(..) -> Self` (or `?Self`) on a class's body — the
 one user-invoked surface: `Type(..)` lowers byte-identically to the
 designated member call, the seal rides the method's `pub`, and
 newtypes are refused (their positional mint already IS `Name(v)`) —

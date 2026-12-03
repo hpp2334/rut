@@ -10,21 +10,25 @@
 
 use ink::{ Logger };
 
-class Node {                              // initializer covers `next`
-    next: ?Node = nil;                    // a nullable slot — recursive types
-                                          // are legal (one word, nullable)
-}
+class Node {
+    next: ?Node =
+    // initializer covers `next`
+    nil; // a nullable slot — recursive types
+    // are legal (one word, nullable)
 
-impl Node {
-    fn new() -> Self { return Self {}; }  // explicit construction — no
-                                          // implicit default
+    fn new() -> Self {
+        return Self { }; // explicit construction — no
+    }
+    // implicit default
     fn link(self, other: ?Node) {
         self.next = other;
     }
 }
 
-fn make_cycle() -> ?Node {                  // a -> b -> a : strong cycle
-    let a: ?Node = Node::new();
+fn make_cycle() -> ?Node {
+    let a: ?Node =
+        // a -> b -> a : strong cycle
+        Node::new();
     let b: ?Node = Node::new();
     a!.link(b);
     b!.link(a);

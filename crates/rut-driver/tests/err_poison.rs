@@ -250,13 +250,7 @@ fn real_entry_signature_still_refuses_the_crossing() {
 /// quiet audit never over-silences. No `<err>` text anywhere.
 #[test]
 fn real_type_field_and_method_misses_still_fire() {
-    let src = "class Wob { n: i32 }\n\
-               impl Wob { pub fn get(self) -> i32 { return self.n; } }\n\
-               entry fn main() {\n\
-               \x20   let w = Wob { n: 1 };\n\
-               \x20   let a = w.nope;\n\
-               \x20   let b = w.miss();\n\
-               }\n";
+    let src = "class Wob { n: i32; \n pub fn get(self) -> i32 { return self.n; } }\n               entry fn main() {\n               \x20   let w = Wob { n: 1 };\n               \x20   let a = w.nope;\n               \x20   let b = w.miss();\n               }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert!(
@@ -349,13 +343,7 @@ fn poisoned_destructuring_takes_the_initializer_shape() {
 /// honest, the argument's poison widens quietly (no false mismatch).
 #[test]
 fn real_method_with_poison_arg_stays_honest() {
-    let src = "class Wob { n: i32 }\n\
-               impl Wob { pub fn get(self, k: i32) -> i32 { return self.n + k; } }\n\
-               entry fn main() {\n\
-               \x20   let x: Bogus = 5;\n\
-               \x20   let w = Wob { n: 1 };\n\
-               \x20   let a = w.get(x);\n\
-               }\n";
+    let src = "class Wob { n: i32; \n pub fn get(self, k: i32) -> i32 { return self.n + k; } }\n               entry fn main() {\n               \x20   let x: Bogus = 5;\n               \x20   let w = Wob { n: 1 };\n               \x20   let a = w.get(x);\n               }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "the arg widens quietly: {ms:?}");
@@ -421,14 +409,7 @@ fn connector_composite_stays_quiet() {
 /// "`<err>` does not satisfy".
 #[test]
 fn bounded_binder_defers_admission_on_a_poison_arg() {
-    let src = "interface Hash { fn hash(self) -> u64; }\n\
-               struct Token { v: i32 }\n\
-               impl Token { pub fn hash(self) -> u64 { return 9; } }\n\
-               fn p<T requires Hash>(x: T) -> u64 { return x.hash(); }\n\
-               entry fn main() {\n\
-               \x20   let x: Bogus = 5;\n\
-               \x20   let q = p(x);\n\
-               }\n";
+    let src = "interface Hash { fn hash(self) -> u64; }\n               struct Token { v: i32; \n pub fn hash(self) -> u64 { return 9; } }\n               fn p<T requires Hash>(x: T) -> u64 { return x.hash(); }\n               entry fn main() {\n               \x20   let x: Bogus = 5;\n               \x20   let q = p(x);\n               }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "admission defers on `<err>`: {ms:?}");
@@ -439,13 +420,7 @@ fn bounded_binder_defers_admission_on_a_poison_arg() {
 /// deferral never over-silences.
 #[test]
 fn bounded_binder_still_rejects_a_real_non_satisfier() {
-    let src = "interface Hash { fn hash(self) -> u64; }\n\
-               struct Token { v: i32 }\n\
-               impl Token { pub fn hash(self) -> u64 { return 9; } }\n\
-               fn p<T requires Hash>(x: T) -> u64 { return x.hash(); }\n\
-               entry fn main() {\n\
-               \x20   let q = p(\"s\");\n\
-               }\n";
+    let src = "interface Hash { fn hash(self) -> u64; }\n               struct Token { v: i32; \n pub fn hash(self) -> u64 { return 9; } }\n               fn p<T requires Hash>(x: T) -> u64 { return x.hash(); }\n               entry fn main() {\n               \x20   let q = p(\"s\");\n               }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert!(

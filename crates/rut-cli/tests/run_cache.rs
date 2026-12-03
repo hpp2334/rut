@@ -338,9 +338,8 @@ fn generic_dep_world(tag: &str, gen_manifest: &str) -> (PathBuf, rut_testkit::Sc
         "src/mod.rut",
         r#"pub class Box<T> {
     v: T,
-}
 
-impl<T> Box<T> {
+
     [constructor] pub fn new(v: T) -> Self {
         return Self { v };
     }
@@ -349,6 +348,7 @@ impl<T> Box<T> {
         return self.v;
     }
 }
+
 "#,
     );
     let app = root.join("app");

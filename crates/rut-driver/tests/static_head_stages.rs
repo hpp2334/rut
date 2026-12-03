@@ -51,9 +51,6 @@ fn an_unbound_head_names_the_type_at_the_head_segment() {
 #[test]
 fn an_enum_heads_member_miss_names_the_enum_at_the_member_segment() {
     let src = "enum Dial { Low, High }\n\
-               impl Dial {\n\
-               \x20   pub fn flip() -> Dial { return Dial::Low; }\n\
-               }\n\
                entry fn main() {\n\
                \x20   let x = Dial::hidden();\n\
                }\n";
@@ -73,13 +70,7 @@ fn an_enum_heads_member_miss_names_the_enum_at_the_member_segment() {
 /// the kind, at the member segment.
 #[test]
 fn a_struct_heads_member_miss_names_the_struct_at_the_member_segment() {
-    let src = "struct S { x: i32 }\n\
-               impl S {\n\
-               \x20   pub fn present() -> i32 { return 1; }\n\
-               }\n\
-               entry fn main() {\n\
-               \x20   let v = S::missing();\n\
-               }\n";
+    let src = "struct S { x: i32 ;\n\n               \x20   pub fn present() -> i32 { return 1; }\n               }\n                              entry fn main() {\n               \x20   let v = S::missing();\n               }\n";
     let ds = compile(src).graph.diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one member miss, and nothing else: {ms:?}");
@@ -96,13 +87,7 @@ fn a_struct_heads_member_miss_names_the_struct_at_the_member_segment() {
 /// the kind, at the member segment.
 #[test]
 fn a_class_heads_member_miss_names_the_class_at_the_member_segment() {
-    let src = "class C { x: i32 }\n\
-               impl C {\n\
-               \x20   pub fn present() -> i32 { return 1; }\n\
-               }\n\
-               entry fn main() {\n\
-               \x20   let v = C::missing();\n\
-               }\n";
+    let src = "class C { x: i32 ;\n\n               \x20   pub fn present() -> i32 { return 1; }\n               }\n                              entry fn main() {\n               \x20   let v = C::missing();\n               }\n";
     let ds = compile(src).graph.diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one member miss, and nothing else: {ms:?}");

@@ -39,7 +39,7 @@ entry fn main() {
   `while (true)` with no `break` bound to it (the scan-loop shape);
   dead statements after a `return` are still just dead code. The same
   law covers the closure block form.
-- Methods are functions in impl blocks: the first parameter spelled
+- Methods are functions in a type's body: the first parameter spelled
   `self` makes it an instance method; absence of `self` makes it a
   class method (see [Classes and constructors](classes.md)).
 - `entry fn` publishes a function to the embedder (see
@@ -60,12 +60,12 @@ through a materialized value.
 ```rut
 use ink::{ Logger };
 
-class Tally { n: i32; }
+class Tally { n: i32; 
 
-impl Tally {
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn plus(self, k: i32) -> i32 { return self.n + k; }
 }
+
 
 fn apply(f: fn(Tally, i32) -> i32, t: Tally, k: i32) -> i32 { return f(t, k); }
 
@@ -183,7 +183,7 @@ parameters reject `requires`):
 
 - The bound gates which instantiations compile: enforcement is at every
   substitution-completing site (free-fn calls, method instantiation,
-  impl-method enqueue). A failing instantiation diagnoses with the
+  method enqueue). A failing instantiation diagnoses with the
   bound spelled out — "`bool` does not satisfy `T` requires `i32 |
   str`".
 - Members may be concrete type names (satisfied by exact type

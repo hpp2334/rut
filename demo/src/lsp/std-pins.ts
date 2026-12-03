@@ -30,12 +30,12 @@ export interface StdPin {
 /** the nine std source pkgs, in lock order (sorted by url) */
 export const STD_PINS: StdPin[] = [
   { name: "calc", url: stdZipUrl("calc"), sha256: "917c135aec8a1defa4a0b2b15627f519fcfd36e732ad30a90a4b47c5c67aeb89" },
-  { name: "flow", url: stdZipUrl("flow"), sha256: "0a7cbe13bae83c9b8b32f8d2c6760bd4f552bdef728efae6bc92115a3abf1f97" },
-  { name: "futures", url: stdZipUrl("futures"), sha256: "5f74efeac2d81a08e434a580d79e71e468d519b783c3b06c5c722f9e2fd73bc4" },
-  { name: "http", url: stdZipUrl("http"), sha256: "c86593a6e69b0dc6cd900f75cd1056b2f7a0c2bb4a82d08643a9b41905a875ea" },
-  { name: "ink", url: stdZipUrl("ink"), sha256: "359a93a2e32f2ef09ae710b81b57ba0a691b588971dcf7110301b39a9ffba11e" },
-  { name: "json", url: stdZipUrl("json"), sha256: "b5d1450531826e098597efe80e408e3b45963b440faccfa06c5fec8b3524fb83" },
-  { name: "nmapset", url: stdZipUrl("nmapset"), sha256: "b9c7b81e520e7d2f39e60dfd64fe303669ddc870e18dae55609aa635cf373472" },
-  { name: "pouch", url: stdZipUrl("pouch"), sha256: "90eb366507e4a7eeca2d644a89977c8007c121d7700b64cfeb18a09833c9835c" },
-  { name: "strbuild", url: stdZipUrl("strbuild"), sha256: "b1000f1752fd24970c9bb0e519a45fbf7184d98a54318c0a19edccae4a4c273c" },
+  { name: "flow", url: stdZipUrl("flow"), sha256: "29883d23ef71d902eacf778270e83d1be37e5c8c6a4b3976eab041009dd0eabe" },
+  { name: "futures", url: stdZipUrl("futures"), sha256: "cff03c1b0de1f07be2a0cbc9ff7de2231befac9819b2aa719207e1a95a866d12" },
+  { name: "http", url: stdZipUrl("http"), sha256: "9ee4405ad6feef5dee143577fe0e585922532fd1de1b063e7dc05e6dc7b19209" },
+  { name: "ink", url: stdZipUrl("ink"), sha256: "d7e53aec5e2f855a4ef213cca1c2583086a1e457884a0b0900beeabd59db800b" },
+  { name: "json", url: stdZipUrl("json"), sha256: "2ed0cf5a65a3eeb9d8892d7415243e5fef175d0a3ca12d8e78093167e4eb2f54" },
+  { name: "nmapset", url: stdZipUrl("nmapset"), sha256: "0195fde4a991c339ae0e10ca45fb9829abd6dedea5e1a695f32e0e87b3820725" },
+  { name: "pouch", url: stdZipUrl("pouch"), sha256: "b21da8ee006af970c5deadea02518a48d8c5453a5bad24e610480b2fa1fc5009" },
+  { name: "strbuild", url: stdZipUrl("strbuild"), sha256: "11eddd8dffe25092fef98a0ade6ec1efd76c9c0f88274dc64c440ea4221a7add" },
 ];

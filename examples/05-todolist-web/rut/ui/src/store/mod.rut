@@ -17,7 +17,7 @@ use core::{ panic };
 
 // ---- the store's eyes: the handles' CAPABILITY INTERFACES + the
 // shared members they observe. Satisfaction is STRUCTURAL — the
-// handles carry the members on their own inherent impls (pub: the
+// handles carry the members in their own bodies (pub: the
 // ctx bodies are owner-anchored mirrors over the consumer's shapes,
 // and they bind `atom_id`/`materialize` through the bound's
 // descriptor). A verb admits a handle because the handle HAS the
@@ -26,7 +26,10 @@ use core::{ panic };
 
 pub interface Readable {
     fn atom_id(self) -> u32;
-    fn materialize(self, st: Store) -> nil; // first touch: the seed lands
+    fn materialize(
+        self, // first touch: the seed lands
+        st: Store,
+    ) -> nil;
 }
 
 pub interface Writable {
@@ -53,26 +56,7 @@ pub class Source<T> {
     seed: opaque;
     str_lane: bool = false;
     st: Store;
-}
 
-/// The derived cell: its id and its store. Its program (an erased
-/// fn(DeriveCtx) -> T) lives in the store's table; the handle is a
-/// READ key, and it carries no write verb — a derived is not
-/// writable at the type level (the handle has no `set`; the store's
-/// write lane refuses it again, loud).
-pub class Derived<T> {
-    id: u32 = 0;
-    st: Store;
-}
-
-/// The write program: fn (MutCtx, A) -> R, plus the store that minted
-/// it. `run` invokes it through the ONE write lane.
-pub class Mutation<A, R> {
-    id: u32 = 0;
-    st: Store;
-}
-
-impl<T> Source<T> {
     // ---- the handles' shared members. PUB BY THE CROSSING LAW: the
     // ctx verbs are generic over the handle shape, and their bodies
     // (owner-anchored mirrors over the consumer's shapes) bind
@@ -89,14 +73,24 @@ impl<T> Source<T> {
     pub fn set(self, v: T) -> nil {
         self.st.set<T, T>(self, v);
     }
-    pub(pkg) fn atom_id(self) -> u32 { return self.id; }
+    pub(pkg) fn atom_id(self) -> u32 {
+        return self.id;
+    }
     /// first touch: the seed lands
     pub(pkg) fn materialize(self, st: Store) -> nil {
         st.kv.put(self.id, self.seed);
     }
 }
 
-impl<T> Derived<T> {
+/// The derived cell: its id and its store. Its program (an erased
+/// fn(DeriveCtx) -> T) lives in the store's table; the handle is a
+/// READ key, and it carries no write verb — a derived is not
+/// writable at the type level (the handle has no `set`; the store's
+/// write lane refuses it again, loud).
+pub class Derived<T> {
+    id: u32 = 0;
+    st: Store;
+
     /// THE READ, handle-side. No set exists here — a derived is not
     /// writable (the type says so; the store says so again, loud).
     pub fn get(self) -> T {
@@ -105,18 +99,28 @@ impl<T> Derived<T> {
     // the shared read members. atom_id is the key the store reads
     // uniformly over sources and deriveds; materialize is a no-op — a
     // derived's value only ever lands through its own recompute.
-    pub(pkg) fn atom_id(self) -> u32 { return self.id; }
-    pub(pkg) fn materialize(self, st: Store) -> nil {}
+    pub(pkg) fn atom_id(self) -> u32 {
+        return self.id;
+    }
+    pub(pkg) fn materialize(self, st: Store) -> nil {
+    }
 }
 
-impl<A, R> Mutation<A, R> {
+/// The write program: fn (MutCtx, A) -> R, plus the store that minted
+/// it. `run` invokes it through the ONE write lane.
+pub class Mutation<A, R> {
+    id: u32 = 0;
+    st: Store;
+
     /// THE INVOCATION, handle-side: the program runs through the ONE
     /// write lane (the cycle guard, the in-flight set, all of it).
     pub fn run(self, arg: A) -> R {
         return self.st.set<A, R>(self, arg);
     }
     // the shared write member.
-    pub(pkg) fn atom_id(self) -> u32 { return self.id; }
+    pub(pkg) fn atom_id(self) -> u32 {
+        return self.id;
+    }
 }
 
 // ---- the ctx types: the whole world a program fn sees ---------------
@@ -128,9 +132,7 @@ impl<A, R> Mutation<A, R> {
 pub class DeriveCtx {
     store: Store;
     reader: u32 = 0;
-}
 
-impl DeriveCtx {
     /// THE tracking read: records the edge, then pulls the dep fresh.
     /// The value type is the call site's (`ctx.get<T>(a)`) — the
     /// handle's own shape rides the union bound.
@@ -145,9 +147,7 @@ impl DeriveCtx {
 /// every write in the app lands in exactly one place.
 pub class MutCtx {
     store: Store;
-}
 
-impl MutCtx {
     pub fn get<T, A requires Readable>(self, a: A) -> T {
         return self.store.get<T>(a);
     }
@@ -181,22 +181,21 @@ pub class Store {
     in_flight: Vec<u32>; // the cycle guard (tur's, returned: discovered
     // edges admit cycles — a re-entrant read is a loud trap)
     n_recomputes: i32 = 0; // the twins' oracle
-}
 
-impl Store {
     pub fn new() -> Self {
-        return Self {
-            ids: 0,
-            gens: HashMap(),
-            kv: HashMap(),
-            kinds: HashMap(),
-            lanes: HashMap(),
-            programs: HashMap(),
-            edges: HashMap(),
-            seen: HashMap(),
-            in_flight: Vec::new(),
-            n_recomputes: 0,
-        };
+        return
+            Self {
+                ids: 0,
+                gens: HashMap(),
+                kv: HashMap(),
+                kinds: HashMap(),
+                lanes: HashMap(),
+                programs: HashMap(),
+                edges: HashMap(),
+                seen: HashMap(),
+                in_flight: Vec::new(),
+                n_recomputes: 0,
+            };
     }
 
     // ---- minting: the four constructors ----
@@ -254,7 +253,9 @@ impl Store {
         let k = self.kind_of(id);
         if (k == 0) {
             if (self.kv.get(id) == nil) {
-                a.materialize(self); // first touch: the seed lands
+                a.materialize(
+                    self, // first touch: the seed lands
+                );
             }
         } else {
             self.ensure_fresh<T>(id);
@@ -327,12 +328,17 @@ impl Store {
             return;
         }
         self.in_flight.push(id);
-        self.edges.put(id, Vec::new()); // re-bind: this compute re-records
+        self.edges.put(
+            id, // re-bind: this compute re-records
+            Vec::new(),
+        );
         let p = self.programs.get(id)!;
         let f = opaque::downcast<fn(DeriveCtx) -> T>(p)!;
         let v = f(DeriveCtx { store: self, reader: id });
         self.kv.put(id, opaque(v));
-        self.bump(id); // the VALUE moved — downstream keys on this gen
+        self.bump(
+            id, // the VALUE moved — downstream keys on this gen
+        );
         self.note_seen(id);
         self.in_flight.pop();
         self.n_recomputes += 1;
@@ -435,4 +441,3 @@ impl Store {
         return out;
     }
 }
-

@@ -130,13 +130,11 @@ fn run_returns(src: &str) -> Result<i64, String> {
 
 const WRAPPER: &str = "\
 interface Serializable { fn encode(self) -> str; }
-class JsonI64(i64);
-class JsonF64(f64);
-impl JsonI64 {
+class JsonI64(i64) {
     pub fn get(self) -> i64 { return self.inner; }
     pub fn encode(self) -> str { return f\"{self.inner}\"; }
 }
-impl JsonF64 {
+class JsonF64(f64) {
     pub fn encode(self) -> str { return f\"{self.inner}\"; }
 }
 fn dump(x: Serializable) -> str { return x.encode(); }
@@ -336,16 +334,13 @@ fn wrapper_family_with_per_type_bodies() {
 // ---- the third-party adapter: the orphan case, dissolved ------------
 
 const THEIRS: &str = "\
-pub class TheirVal { n: i32 = 0; }
-impl TheirVal {
+pub class TheirVal { n: i32 = 0; 
     pub fn new(n: i32) -> Self { return Self { n: n }; }
 }
-pub class TheirJson(TheirVal);
-impl TheirJson {
+pub class TheirJson(TheirVal) {
     pub fn n(self) -> i32 { return self.inner.n; }
 }
-pub class Wrap<T>(T);
-impl<T> Wrap<T> {
+pub class Wrap<T>(T) {
     pub fn peek(self) -> ?T { return self.inner; }
 }
 pub class Blanket<T>(str);

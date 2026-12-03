@@ -284,7 +284,10 @@ if (!doBuild) {
         "building the run-button artifact — wasm-pack build crates/rut-wasm --target no-modules --out-dir pkg-book --release"
       )
     );
-    if (!dryRun) {
+    // ALWAYS built — --dry-run only skips the upload. The sanity gate
+    // below requires the run-button pair, so a dry-run that skipped the
+    // build would only pass against a stale staged artifact.
+    {
       const built = spawnSync(
         "wasm-pack",
         [

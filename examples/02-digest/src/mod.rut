@@ -439,7 +439,8 @@ fn md5_impl(msg: bytes) -> bytes {
         for (let j = 0; j < 16; j += 1) {
             let o = blk * 64 + j * 4;
             x.push(
-                m[o]! as u32 | m[o + 1]! as u32 << 8 | m[o + 2]! as u32 << 16 | m[o + 3]! as u32 << 24,
+                m[o]! as u32 | m[o + 1]! as u32 << 8 | m[o + 2]! as u32 << 16 |
+                    m[o + 3]! as u32 << 24,
             );
         }
         let a = a0;
@@ -526,7 +527,8 @@ fn sha1_impl(msg: bytes) -> bytes {
         for (let j = 0; j < 16; j += 1) {
             let o = blk * 64 + j * 4;
             w.push(
-                m[o]! as u32 << 24 | m[o + 1]! as u32 << 16 | m[o + 2]! as u32 << 8 | m[o + 3]! as u32,
+                m[o]! as u32 << 24 | m[o + 1]! as u32 << 16 | m[o + 2]! as u32 << 8 |
+                    m[o + 3]! as u32,
             );
         }
         for (let i = 16; i < 80; i += 1) {
@@ -671,7 +673,8 @@ fn sha256_impl(msg: bytes) -> bytes {
         for (let j = 0; j < 16; j += 1) {
             let o = blk * 64 + j * 4;
             w.push(
-                m[o]! as u32 << 24 | m[o + 1]! as u32 << 16 | m[o + 2]! as u32 << 8 | m[o + 3]! as u32,
+                m[o]! as u32 << 24 | m[o + 1]! as u32 << 16 | m[o + 2]! as u32 << 8 |
+                    m[o + 3]! as u32,
             );
         }
         for (let i = 16; i < 64; i += 1) {
@@ -933,9 +936,9 @@ entry fn digest(algo: str, data: bytes) -> (bytes, str) {
 // `Json`.
 //
 // Since the rut-json batch's phase 2, the ENCODE half rides the std
-// json pkg (`impl Json { pub fn encode(..) }` below — this example now
-// teaches the lib: `Json` satisfies json's `JsonSerialize` interface
-// STRUCTURALLY, by spelling the member on its own inherent impl);
+// json pkg (`Json`'s own body carries `pub fn encode(..)` below — this
+// example now teaches the lib: `Json` satisfies json's `JsonSerialize`
+// interface STRUCTURALLY, by spelling the member in its own body);
 // the DECODE half stays the private cursor parser
 // until json's schema-less `JsonValue` lands (survey §2.10 keeps it as
 // the err-channel batch's historical proof).
@@ -949,6 +952,37 @@ struct Json {
     arr: Vec<opaque>;
     keys: Vec<str>;
     vals: Vec<opaque>;
+
+    pub fn encode(self, w: JsonWriter) -> nil {
+        when (self.tag) {
+            JTag::Null -> { w.null(); },
+            JTag::False -> { w.boolean(false); },
+            JTag::True -> { w.boolean(true); },
+            JTag::Num -> { w.number(self.num); },
+            JTag::Str -> { w.string(self.str); },
+            JTag::Arr -> {
+                w.begin_array();
+                for (let i = 0; i < self.arr.len(); i += 1) {
+                    // downcast binds ?Json; the match law makes the
+                    // coerced binding the box's inner cell (a method
+                    // call ON the ?Json form is "CallM to a non-method"
+                    // in the verifier — coerce first, then dispatch)
+                    let ae: Json = opaque::downcast<Json>(self.arr[i]!)!;
+                    ae.encode(w);
+                }
+                w.end_array();
+            },
+            JTag::Obj -> {
+                w.begin_object();
+                for (let i = 0; i < self.keys.len(); i += 1) {
+                    w.key(self.keys[i]!);
+                    let ve: Json = opaque::downcast<Json>(self.vals[i]!)!;
+                    ve.encode(w);
+                }
+                w.end_object();
+            },
+        }
+    }
 }
 
 fn noopaque() -> opaque {
@@ -1348,7 +1382,7 @@ fn unwrap_box(r: (opaque, str)) -> opaque {
 /// and this member drives `JsonWriter` exactly as a user type would —
 /// the structural-satisfaction direction: json owns the
 /// `JsonSerialize` interface, `Json` is this file's, and `Json`
-/// qualifies by HAVING the member on its own inherent impl (no
+/// qualifies by HAVING the member in its own body (no
 /// registration exists anymore). Byte-identical to the old encoder on
 /// every input the golden tests pin: same member order, same verbatim
 /// number lexemes, same minimal escapes. Two disclosed deltas: (1) the
@@ -1358,38 +1392,6 @@ fn unwrap_box(r: (opaque, str)) -> opaque {
 /// encoder recursed unboundedly — a deeper-than-128 tree now answers
 /// the writer's recoverable `Depth` err instead of exhausting the call
 /// stack.
-impl Json {
-    pub fn encode(self, w: JsonWriter) -> nil {
-        when (self.tag) {
-            JTag::Null -> { w.null(); },
-            JTag::False -> { w.boolean(false); },
-            JTag::True -> { w.boolean(true); },
-            JTag::Num -> { w.number(self.num); },
-            JTag::Str -> { w.string(self.str); },
-            JTag::Arr -> {
-                w.begin_array();
-                for (let i = 0; i < self.arr.len(); i += 1) {
-                    // downcast binds ?Json; the match law makes the
-                    // coerced binding the box's inner cell (a method
-                    // call ON the ?Json form is "CallM to a non-method"
-                    // in the verifier — coerce first, then dispatch)
-                    let ae: Json = opaque::downcast<Json>(self.arr[i]!)!;
-                    ae.encode(w);
-                }
-                w.end_array();
-            },
-            JTag::Obj -> {
-                w.begin_object();
-                for (let i = 0; i < self.keys.len(); i += 1) {
-                    w.key(self.keys[i]!);
-                    let ve: Json = opaque::downcast<Json>(self.vals[i]!)!;
-                    ve.encode(w);
-                }
-                w.end_object();
-            },
-        }
-    }
-}
 
 /// The crossing shape (err-channel phase 3): the value component is
 /// NULLABLE — a parse failure returns `(nil, why)` instead of a

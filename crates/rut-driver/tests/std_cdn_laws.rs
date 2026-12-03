@@ -183,7 +183,7 @@ fn the_six_pin_set_loads_and_duplicates_first_mount_wins() {
         // json's compiled rows: the Writer class binds from the binary;
         // the interface crosses on the surface; the satisfaction is THIS
         // app's own members (structural, local dispatch)
-        "use json::{ JsonWriter };\n\nclass Item { name: str; n: i64; }\n\nimpl Item {\n    pub fn encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.end_object();\n    }\n}\n\nentry fn main() -> str {\n    let w = JsonWriter::new();\n    let it = Item { name: \"a\", n: 1 };\n    it.encode(w);\n    let (s, e) = w.finish();\n    if (e != nil) { return \"err\"; }\n    return s!;\n}\n",
+        "use json::{ JsonWriter };\n\nclass Item { name: str; n: i64; \n    pub fn encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.end_object();\n    }\n}\n\nentry fn main() -> str {\n    let w = JsonWriter::new();\n    let it = Item { name: \"a\", n: 1 };\n    it.encode(w);\n    let (s, e) = w.finish();\n    if (e != nil) { return \"err\"; }\n    return s!;\n}\n",
     )
     .expect("the six-pin world loads");
     assert!(diags.is_empty(), "{}", diags.join("; "));

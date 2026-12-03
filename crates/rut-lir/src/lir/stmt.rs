@@ -1402,9 +1402,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if let Some((n, d)) = self.ctx.datas.iter().find(|(n, _)| *n == dname) {
             locals.push((*n, d.methods.clone(), d.generics.clone()));
         }
-        if let Some((n, e)) = self.ctx.enums.iter().find(|(n, _)| *n == dname) {
-            locals.push((*n, e.methods.clone(), Vec::new()));
-        }
         for (n, methods, generics) in locals {
             for (mname, mnode) in &methods {
                 let md = mnode.get(self.ctx.ast);

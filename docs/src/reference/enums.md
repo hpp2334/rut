@@ -31,8 +31,8 @@ Blue Right
 - An enum is a distinct named type; its members are its values —
   plain symbols, nothing more. There is no integer under a member to
   read, set, or spell.
-- No data payloads and no computed members — ever. Methods are an
-  `impl` block away (see [Impl blocks](#impl-blocks)).
+- No data payloads and no computed members — ever. An enum declares
+  **variants only**; a helper is a free function.
 
 ## Using members
 
@@ -87,31 +87,29 @@ entry fn main() {
 brake
 ```
 
-## Impl blocks
+## Helpers are free functions
 
-Enums take `impl` blocks — the same two forms a struct or class
-takes: non-self methods (called on the enum's name) and `self` methods
-(called on a value). A marked `[iterable]` member makes the enum a
-`for..of` target.
+An enum has no method home: its body is its variant list, full stop. A
+helper that would be a method elsewhere is an ordinary free function
+over the enum — `dial_default()` here, `dial_flipped(d)` there.
 
 ```rut
 use ink::{ Logger };
 
 enum Dial { Low, High }
 
-impl Dial {
-    fn default() -> Self { return Dial::Low; }
-    fn flipped(self) -> Dial {
-        return when (self) {
-            Dial::Low  -> Dial::High,
-            Dial::High -> Dial::Low,
-        };
-    }
+fn dial_default() -> Dial { return Dial::Low; }
+
+fn dial_flipped(d: Dial) -> Dial {
+    return when (d) {
+        Dial::Low  -> Dial::High,
+        Dial::High -> Dial::Low,
+    };
 }
 
 entry fn main() {
     let log = Logger("t");
-    let d = Dial::default().flipped();
+    let d = dial_flipped(dial_default());
     log.info(when (d) {
         Dial::Low  -> "low",
         Dial::High -> "high",
@@ -123,19 +121,19 @@ entry fn main() {
 high
 ```
 
-- A non-self method is a namespaced function: `Dial::default()`.
-  `Self` spells the enum, so `-> Self` is the return type and
-  `Dial::Low` mints the member.
-- A `self` method dispatches on the value: `d.flipped()` — the
-  receiver crosses as the singleton cell it already is.
-- Method visibility is real: `pub fn` exports cross-module, plain
-  `fn` is module-private (see
+- A helper is a plain function: `dial_default()`, `dial_flipped(d)`.
+  A free function cannot spell `Self`, so the type is spelled `Dial`
+  in helper signatures.
+- Visibility is the function's own: `pub fn` exports cross-module,
+  plain `fn` is module-private (see
   [Modules and visibility](modules-and-visibility.md)).
-- A member is also a value at `Type::member`; see
+- A variant is also a value at `Type::member`; see
   [Functions, closures, and generics](functions-closures-generics.md#member-values).
 
-A marked member makes enum values iterable — `for (let v of c)` rides
-the same desugar as a class's (see
+A `for..of` target is a class or struct whose body marks an `[iterable]`
+member; the enum itself never carries one. The marker lives on the
+wrapper and emits enum values — `for (let v of c)` rides the same
+desugar as any class's (see
 [The iteration protocol](interfaces.md)):
 
 ```rut
@@ -143,9 +141,11 @@ use ink::{ Logger };
 
 enum Light { Green, Yellow, Red }
 
-impl Light {
+class LightCycle {
+    cur: Light;
+
     [iterable] fn iterate(self, emit: fn(Light) -> bool) {
-        let cur = self;
+        let cur = self.cur;
         for (let i = 0; i < 3; i += 1) {
             if (!emit(cur)) { return; }
             cur = when (cur) {
@@ -159,7 +159,7 @@ impl Light {
 
 entry fn main() {
     let log = Logger("t");
-    for (let l of Light::Red) {
+    for (let l of LightCycle { cur: Light::Red }) {
         log.info(f"{l}");
     }
 }

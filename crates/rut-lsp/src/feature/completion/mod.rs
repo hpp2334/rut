@@ -5,7 +5,7 @@
 //! type's associated fns), and the auto-import tier, over the
 //! same definition index hover uses. One rule for
 //! the member list (mirrors the compiler's): **members of `T` = T's own
-//! surface ∪ inherent `impl T { .. }` methods; on an interface `I` they
+//! surface ∪ the body methods; on an interface `I` they
 //! are exactly `I`'s declared signatures, use-gated when `I` is
 //! foreign**. Heuristic, like hover: a
 //! miss is an empty list, never wrong text.

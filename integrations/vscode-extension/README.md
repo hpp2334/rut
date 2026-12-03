@@ -166,7 +166,7 @@ F2 runs the walk's own edit set: the same reference scan that answers
 Find All References, with the declaration included. A target renames
 iff every spelling the language gives it is a site the walk answers —
 locals, params, free fns, type declarations, module lets, fields, enum
-members, and impl methods no interface contract names. `mod` edges,
+members, and body methods no interface contract names. `mod` edges,
 interface signatures, contract-named methods, and anything declared in
 the prelude or a dependency are refused with a one-line reason in the
 rename box. `prepareRename` answers the caret's own ident, so a use

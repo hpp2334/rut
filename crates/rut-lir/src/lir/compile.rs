@@ -29,7 +29,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             FnKey::Method { data, .. } => {
-                // methods live in the type's file (the placement law),
+                // methods live in the type's file (the member-home law),
                 // so the type decl's module is the body's
                 let dn = ctx
                     .datas
@@ -108,15 +108,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         };
                         (m, Some(self_ty), true, Some(*data))
                     })
-                } else if let Some((_, e)) = ctx.enums.iter().find(|(n, _)| n == data) {
-                    // an enum's inherent method: concrete, no generics —
-                    // `Self` is the enum's own type, no class context
-                    // (only generic-class bounds care)
-                    let e = e.clone();
-                    e.methods
-                        .iter()
-                        .find(|(n, _)| n == name)
-                        .map(|(_, m)| (*m, Some(e.ty), true, None))
                 } else {
                     None
                 };

@@ -1,11 +1,10 @@
-//! Inherent impl blocks and structural interface satisfaction: the
-//! impl forms (struct/class/enum targets, coverage/placement checks),
-//! the boundary satisfaction check (missing member, signature
-//! differs), and the two dispatch rules — static bind when the
-//! call site names exactly one concrete origin, vtable when origins
-//! merge. Primitives carry no members: capability on a value type is
-//! manufactured by a spelled wrapper (a newtype class) whose inherent
-//! impl carries the members.
+//! Body members and structural interface satisfaction: the member-home
+//! grammar (fields first, then methods), the boundary satisfaction
+//! check (missing member, signature differs), and the two dispatch
+//! rules — static bind when the call site names exactly one concrete
+//! origin, vtable when origins merge. Primitives carry no members:
+//! capability on a value type is manufactured by a spelled wrapper (a
+//! newtype class) whose own body carries the members.
 
 use rut_ast::parser::Mode;
 
@@ -98,19 +97,15 @@ fn diags_of(src: &str) -> Vec<String> {
 // nearest surviving laws live at the BOUNDARY (the member-set match:
 // `satisfaction_fails_names_the_missing_member` /
 // `signature_differs_at_the_boundary` below and in
-// cross_traits.rs) and in the duplicate-inherent-member check
-// (`duplicate_inherent_member_diagnoses`).
+// cross_traits.rs) and in the duplicate body-member check
+// (`duplicate_body_member_diagnoses`).
 
 #[test]
-fn duplicate_inherent_member_diagnoses() {
-    // two inherent blocks spelling the same member: the second is a
-    // duplicate-method error (the registry's old duplicate-pair law,
-    // restated for the members that replaced it)
+fn duplicate_body_member_diagnoses() {
+    // two members spelling the same name in one body: the second is a
+    // duplicate-method error (the one-body duplicate check)
     let ds = diags_of(
-        "struct S { x: i32 }\n\
-         impl S { pub fn m(self) -> i32 { return 1; } }\n\
-         impl S { pub fn m(self) -> i32 { return 2; } }\n\
-         entry fn main() -> i32 { return 0; }\n",
+        "struct S { x: i32 ;\n pub fn m(self) -> i32 { return 1; } \n pub fn m(self) -> i32 { return 2; } }\n                           entry fn main() -> i32 { return 0; }\n",
     );
     assert!(
         ds.iter().any(|d| d.contains("duplicate method `m` on `S`")),
@@ -124,25 +119,11 @@ fn satisfaction_is_structural() {
     // boundary (the fork's inversion of the old nominal law): the
     // widening compiles, dispatches, and the probe folds true
     let out = compile(
-        "interface I { fn m(self) -> i32; }\n\
-         struct S { x: i32 }\n\
-         impl S { pub fn m(self) -> i32 { return self.x; } }\n\
-         entry fn main() -> i32 {\n\
-             let s = S { x: 1 };\n\
-             let i: I = s;\n\
-             return i.m();\n\
-         }\n",
+        "interface I { fn m(self) -> i32; }\n         struct S { x: i32 ;\n pub fn m(self) -> i32 { return self.x; } }\n                  entry fn main() -> i32 {\n             let s = S { x: 1 };\n             let i: I = s;\n             return i.m();\n         }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let out = compile(
-        "interface I { fn m(self) -> i32; }\n\
-         struct S { x: i32 }\n\
-         impl S { pub fn m(self) -> i32 { return self.x; } }\n\
-         entry fn main() -> i32 {\n\
-             let s = S { x: 1 };\n\
-             if (s is I) { return 1; }\n\
-             return 0;\n\
-         }\n",
+        "interface I { fn m(self) -> i32; }\n         struct S { x: i32 ;\n pub fn m(self) -> i32 { return self.x; } }\n                  entry fn main() -> i32 {\n             let s = S { x: 1 };\n             if (s is I) { return 1; }\n             return 0;\n         }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
 }
@@ -174,14 +155,7 @@ fn signature_differs_at_the_boundary() {
     // forms died with `mut`: a receiver is a receiver; only shape and
     // asyncness still distinguish members.)
     let ds = diags_of(
-        "interface I { fn m(self) -> nil; }\n\
-         struct S { x: i32 }\n\
-         impl S { pub fn m(self, v: i32) -> nil { } }\n\
-         entry fn main() -> i32 {\n\
-             let s = S { x: 1 };\n\
-             let i: I = s;\n\
-             return 0;\n\
-         }\n",
+        "interface I { fn m(self) -> nil; }\n         struct S { x: i32 ;\n pub fn m(self, v: i32) -> nil { } }\n                  entry fn main() -> i32 {\n             let s = S { x: 1 };\n             let i: I = s;\n             return 0;\n         }\n",
     );
     assert!(
         ds.iter()
@@ -211,17 +185,7 @@ fn static_dispatch_when_the_origin_is_single() {
     // `w` is interface-typed with ONE concrete origin — the call binds
     // statically to the member (no vtable hop)
     let out = compiled_module(
-        "interface Get { fn get(self) -> i32; }\n\
-         struct B { v: i32 }\n\
-         impl B {\n\
-             pub fn new(v: i32) -> Self { return Self { v: v }; }\n\
-             pub fn get(self) -> i32 { return self.v; }\n\
-         }\n\
-         entry fn main() -> i32 {\n\
-             let b = B::new(7);\n\
-             let w: Get = b;\n\
-             return w.get();\n\
-         }\n",
+        "interface Get { fn get(self) -> i32; }\n         struct B { v: i32 ;\n\n             pub fn new(v: i32) -> Self { return Self { v: v }; }\n             pub fn get(self) -> i32 { return self.v; }\n         }\n                  entry fn main() -> i32 {\n             let b = B::new(7);\n             let w: Get = b;\n             return w.get();\n         }\n",
     );
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     let ir = out.ir_dump();
@@ -236,19 +200,7 @@ fn vtable_dispatch_when_origins_merge() {
     // branch-merged origins: the compiler cannot name one concrete
     // receiver, so the call consults the descriptor (CallI)
     let out = compiled_module(
-        "interface Get { fn get(self) -> i32; }\n\
-         struct A { v: i32 }\n\
-         struct B { v: i32 }\n\
-         impl A { pub fn get(self) -> i32 { return self.v; } }\n\
-         impl B { pub fn get(self) -> i32 { return self.v; } }\n\
-         fn pick(k: bool) -> Get {\n\
-             if (k) { return A { v: 1 }; }\n\
-             return B { v: 2 };\n\
-         }\n\
-         entry fn main() -> i32 {\n\
-             let g: Get = pick(true);\n\
-             return g.get();\n\
-         }\n",
+        "interface Get { fn get(self) -> i32; }\n         struct A { v: i32 ;\n pub fn get(self) -> i32 { return self.v; } }\n         struct B { v: i32 ;\n pub fn get(self) -> i32 { return self.v; } }\n                           fn pick(k: bool) -> Get {\n             if (k) { return A { v: 1 }; }\n             return B { v: 2 };\n         }\n         entry fn main() -> i32 {\n             let g: Get = pick(true);\n             return g.get();\n         }\n",
     );
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     let ir = out.ir_dump();
@@ -259,15 +211,9 @@ fn vtable_dispatch_when_origins_merge() {
 }
 
 #[test]
-fn for_of_without_an_impl_names_the_missing_contract() {
+fn for_of_without_a_member_names_the_missing_contract() {
     let ds = diags_of(
-        "class Count { n: i32 }\n\
-         impl Count { fn new() -> Self { return Self { n: 0 }; } }\n\
-         entry fn main() -> i32 {\n\
-             let c = Count::new();\n\
-             for (let v of c) { }\n\
-             return 0;\n\
-         }\n",
+        "class Count { n: i32 ;\n fn new() -> Self { return Self { n: 0 }; } }\n                  entry fn main() -> i32 {\n             let c = Count::new();\n             for (let v of c) { }\n             return 0;\n         }\n",
     );
     assert!(
         ds.iter()
@@ -279,53 +225,10 @@ fn for_of_without_an_impl_names_the_missing_contract() {
 }
 
 #[test]
-fn impl_target_must_be_a_local_type() {
-    // an unknown name keeps the target diagnosis...
-    let ds = diags_of(
-        "impl Missing { fn m(self) -> i32 { return 1; } }\n\
-         entry fn main() -> i32 { return 0; }\n",
-    );
-    assert!(
-        ds.iter()
-            .any(|d| d.contains("impl target must be a struct, class, or enum of this module")),
-        "foreign target must diagnose: {ds:?}"
-    );
-    // ...and a USED class refuses the block outright: its members live
-    // where the type was declared (the structural fork's placement law)
-    let dep = compiled("dep", "pub struct Used { v: i32 }\n");
-    assert!(dep.diags.is_empty(), "{:?}", dep.diags);
-    let ds: Vec<String> = world(
-        "app",
-        "use dep::{Used};\n\
-         impl Used { pub fn probe(self) -> i32 { return 7; } }\n\
-         entry fn main() -> i32 { return 0; }\n",
-        &[("dep", "pub struct Used { v: i32 }\n")],
-    )
-    .diags
-    .iter()
-    .map(|d| d.msg.clone())
-    .collect();
-    assert!(
-        ds.iter()
-            .any(|d| d.contains("inherent impls live in the type's module")),
-        "a used type takes no consumer impl blocks: {ds:?}"
-    );
-}
-
-#[test]
-fn self_spells_the_impl_target() {
+fn self_spells_the_declaring_type() {
     // `-> Self` inside an impl block resolves to the target type
     let out = compile(
-        "struct P { x: i32 }\n\
-         impl P {\n\
-             fn new(x: i32) -> Self { return Self { x: x }; }\n\
-             fn bump(self) -> Self { return P { x: self.x + 1 }; }\n\
-         }\n\
-         entry fn main() -> i32 {\n\
-             let p = P::new(1);\n\
-             let q = p.bump();\n\
-             return q.x;\n\
-         }\n",
+        "struct P { x: i32 ;\n\n             fn new(x: i32) -> Self { return Self { x: x }; }\n             fn bump(self) -> Self { return P { x: self.x + 1 }; }\n         }\n                  entry fn main() -> i32 {\n             let p = P::new(1);\n             let q = p.bump();\n             return q.x;\n         }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
 }
@@ -340,16 +243,7 @@ fn reassignment_invalidates_a_stale_origin() {
     // to produce a wrong call). Runtime-checked in rut-cli's e2e
     // (`reassigned_trait_binding_dispatches_as_the_new_type`).
     let out = compiled_module(
-        "interface Get { fn get(self) -> i32; }\n\
-         struct A { v: i32 }\n\
-         struct B { v: i32 }\n\
-         impl A { pub fn get(self) -> i32 { return 10; } }\n\
-         impl B { pub fn get(self) -> i32 { return 20; } }\n\
-         entry fn main() -> i32 {\n\
-             let w: Get = A { v: 1 };\n\
-             w = B { v: 2 };\n\
-             return w.get();\n\
-         }\n",
+        "interface Get { fn get(self) -> i32; }\n         struct A { v: i32 ;\n pub fn get(self) -> i32 { return 10; } }\n         struct B { v: i32 ;\n pub fn get(self) -> i32 { return 20; } }\n                           entry fn main() -> i32 {\n             let w: Get = A { v: 1 };\n             w = B { v: 2 };\n             return w.get();\n         }\n",
     );
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     // whatever call form the origin analysis chose, A's member body must
@@ -359,37 +253,6 @@ fn reassignment_invalidates_a_stale_origin() {
     assert!(
         !ir.contains("callm f0"),
         "A's member must not be the static callee after reassignment:\n{ir}"
-    );
-}
-
-#[test]
-fn primitive_composites_take_no_impl_blocks() {
-    // the closed-contract law: a primitive's members are the engine's
-    // closed surface — the fork withdrew the `[T]`/`opaque` impl-block
-    // escape entirely (the old `LaunchedTask<T>` pattern dies with it;
-    // capability on a composite is a wrapper's job)
-    let ds = diags_of(
-        "impl<T> [T] {\n\
-             fn first(self) -> i32 { return 7; }\n\
-         }\n\
-         entry fn main() -> i32 { return 0; }\n",
-    );
-    assert!(
-        ds.iter()
-            .any(|d| d.contains("impl target must be a struct, class, or enum")),
-        "a primitive composite takes no impl block: {ds:?}"
-    );
-    // and the concrete primitive
-    let ds = diags_of(
-        "impl opaque {\n\
-             fn peek(self) -> i32 { return 1; }\n\
-         }\n\
-         entry fn main() -> i32 { return 0; }\n",
-    );
-    assert!(
-        ds.iter()
-            .any(|d| d.contains("impl target must be a struct, class, or enum")),
-        "the erasure primitive takes no impl block: {ds:?}"
     );
 }
 
@@ -419,9 +282,7 @@ fn run_main(src: &str) -> i32 {
     vm.call::<_, i32>("main", ()).expect("run")
 }
 
-const WI: &str = "interface Num { fn m(self) -> i32; }\n\
-                  class WI(i32);\n\
-                  impl WI { pub fn m(self) -> i32 { return self.inner + 100; } }\n";
+const WI: &str = "interface Num { fn m(self) -> i32; }\n                  class WI(i32) { pub fn m(self) -> i32 { return self.inner + 100; } }\n";
 
 #[test]
 fn prim_capability_rides_a_wrapper_and_dispatches_statically() {
@@ -445,37 +306,11 @@ fn prim_capability_rides_a_wrapper_and_dispatches_statically() {
 }
 
 #[test]
-fn primitive_takes_no_impl_blocks() {
-    // the wrapper law's gate: `impl i32 { .. }` diagnoses, naming the
-    // wrapper manufacture
-    let ds = diags_of(
-        "impl i32 { fn f(self) -> i32 { return self; } }\n\
-         entry fn main() -> i32 { return 0; }\n",
-    );
-    assert!(
-        ds.iter()
-            .any(|d| d.contains("a primitive takes no impl blocks") && d.contains("wrapper")),
-        "inherent impl on a prim must diagnose: {ds:?}"
-    );
-}
-
-#[test]
 fn probe_answers_the_boxed_satisfaction() {
     // `is` folds at the exact receiver: true where the type's itable
     // carries a fill for the interface (it was satisfaction-boxed
     // somewhere in the program), false where it did not
-    let src = "interface T { fn m(self) -> i32; }\n\
-               class WI(i32);\n\
-               impl WI { pub fn m(self) -> i32 { return 1; } }\n\
-               class Plain(i32);\n\
-               entry fn main() -> i32 {\n\
-                   let acc = 0;\n\
-                   let w: T = WI(5);\n\
-                   if (w is T) { acc = acc + 1; }\n\
-                   let p = Plain(7);\n\
-                   if (p is T) { acc = acc + 10; }\n\
-                   return acc;\n\
-               }\n";
+    let src = "interface T { fn m(self) -> i32; }\n               class WI(i32) { pub fn m(self) -> i32 { return 1; } }\n               class Plain(i32);\n               entry fn main() -> i32 {\n                   let acc = 0;\n                   let w: T = WI(5);\n                   if (w is T) { acc = acc + 1; }\n                   let p = Plain(7);\n                   if (p is T) { acc = acc + 10; }\n                   return acc;\n               }\n";
     assert_eq!(run_main(src), 1);
 }
 
@@ -485,20 +320,7 @@ fn merged_origins_wrapper_and_struct_emit_calli() {
     // call consults the vtable (IR-level — the wrapper fills the same
     // slot as the record)
     let out = compiled_module(
-        "interface Num { fn m(self) -> i32; }\n\
-         class WI(i32);\n\
-         impl WI { pub fn m(self) -> i32 { return self.inner + 1; } }\n\
-         struct S { v: i32 }\n\
-         impl S { pub fn m(self) -> i32 { return self.v; } }\n\
-         fn pick(k: bool) -> Num {\n\
-             if (k) { return WI(5); }\n\
-             return S { v: 1 };\n\
-         }\n\
-         entry fn main() -> i32 {\n\
-             let w: Num = pick(true);\n\
-             let v = w.m();\n\
-             return 0;\n\
-         }\n",
+        "interface Num { fn m(self) -> i32; }\n         class WI(i32) { pub fn m(self) -> i32 { return self.inner + 1; } }\n         struct S { v: i32 ;\n pub fn m(self) -> i32 { return self.v; } }\n                  fn pick(k: bool) -> Num {\n             if (k) { return WI(5); }\n             return S { v: 1 };\n         }\n         entry fn main() -> i32 {\n             let w: Num = pick(true);\n             let v = w.m();\n             return 0;\n         }\n",
     );
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     let ir = out.ir_dump();
@@ -516,10 +338,7 @@ fn dep_manufactures_capability_via_a_wrapper() {
     // members, and the consumer wraps at the spelled constructor
     let dep = compiled(
         "dep",
-        "pub class Tag(str);\n\
-         impl Tag {\n\
-             pub fn m(self) -> i32 { return 7; }\n\
-         }\n",
+        "pub class Tag(str) {\n             pub fn m(self) -> i32 { return 7; }\n         }\n",
     );
     assert!(dep.diags.is_empty(), "{:?}", dep.diags);
 
@@ -529,10 +348,7 @@ fn dep_manufactures_capability_via_a_wrapper() {
          entry fn main() -> i32 { return Tag(\"s\").m(); }\n",
         &[(
             "dep",
-            "pub class Tag(str);\n\
-             impl Tag {\n\
-                 pub fn m(self) -> i32 { return 7; }\n\
-             }\n",
+            "pub class Tag(str) {\n                 pub fn m(self) -> i32 { return 7; }\n             }\n",
         )],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -545,10 +361,7 @@ fn class_vtable_fill_survives_the_link() {
     // when the module merges — pre-fix, rows below the boot prefix hit
     // `continue` and the fill was silently lost. The cross-module call
     // then runs end-to-end.
-    let dep_src = "interface Num { fn m(self) -> i32; }\n\
-                   class WI(i32);\n\
-                   impl WI { pub fn m(self) -> i32 { return self.inner + 100; } }\n\
-                   pub fn boxed() -> Num { return WI(5); }\n";
+    let dep_src = "interface Num { fn m(self) -> i32; }\n                   class WI(i32) { pub fn m(self) -> i32 { return self.inner + 100; } }\n                   pub fn boxed() -> Num { return WI(5); }\n";
     let dep = compiled("dep", dep_src);
     assert!(dep.diags.is_empty(), "{:?}", dep.diags);
 
@@ -608,50 +421,16 @@ fn wrapper_slots_survive_calls_and_vtable_dispatch() {
     // dispatches on the carried type. (The prim-slot shapes this test
     // once pinned died with prim satisfaction — wrappers are the
     // surviving manufacture.)
-    let src = "interface K { fn key(self) -> u64; fn same(self, other: Self) -> bool; }\n\
-               class KI(i32);\n\
-               impl KI {\n\
-               \x20   pub fn key(self) -> u64 { return (self.inner as u64).wrapping_mul(7); }\n\
-               \x20   pub fn same(self, other: KI) -> bool { return self.inner == other.inner; }\n\
-               }\n\
-               class KU(u8);\n\
-               impl KU {\n\
-               \x20   pub fn key(self) -> u64 { return self.inner as u64; }\n\
-               \x20   pub fn same(self, other: KU) -> bool { return self.inner == other.inner; }\n\
-               }\n\
-               fn probe(k: K, h: u64) -> bool {\n\
-               \x20   return k.key() == h && k.same(k);\n\
-               }\n\
-               fn pick(k: bool) -> K {\n\
-               \x20   if (k) { return KI(5); }\n\
-               \x20   return KU(9u8);\n\
-               }\n\
-               entry fn main() -> i32 {\n\
-               \x20   let w: K = KI(5);\n\
-               \x20   if (!probe(w, 35)) { return -1; }\n\
-               \x20   let v: K = pick(true);\n\
-               \x20   if (!v.same(v)) { return -2; }\n\
-               \x20   if (v.key() != 35) { return -3; }\n\
-               \x20   return 5;\n\
-               }\n";
+    let src = "interface K { fn key(self) -> u64; fn same(self, other: Self) -> bool; }\n               class KI(i32) {\n               \x20   pub fn key(self) -> u64 { return (self.inner as u64).wrapping_mul(7); }\n               \x20   pub fn same(self, other: KI) -> bool { return self.inner == other.inner; }\n               }\n               class KU(u8) {\n               \x20   pub fn key(self) -> u64 { return self.inner as u64; }\n               \x20   pub fn same(self, other: KU) -> bool { return self.inner == other.inner; }\n               }\n               fn probe(k: K, h: u64) -> bool {\n               \x20   return k.key() == h && k.same(k);\n               }\n               fn pick(k: bool) -> K {\n               \x20   if (k) { return KI(5); }\n               \x20   return KU(9u8);\n               }\n               entry fn main() -> i32 {\n               \x20   let w: K = KI(5);\n               \x20   if (!probe(w, 35)) { return -1; }\n               \x20   let v: K = pick(true);\n               \x20   if (!v.same(v)) { return -2; }\n               \x20   if (v.key() != 35) { return -3; }\n               \x20   return 5;\n               }\n";
     assert_eq!(run_main(src), 5);
 }
 
-// ---- impl-method visibility (the pub law) ---------------------------
-// `pub fn` on a struct's inherent impl exports cross-module; plain
+// ---- body-method visibility (the pub law) ---------------------------
+// `pub fn` in a struct's body exports cross-module; plain
 // `fn` is module-private (the class rule). Struct FIELDS keep the
 // all-pub law — this is about methods only.
 
-const VIS_DEP: &str = "\
-pub struct Counter { n: i32 }\n\
-impl Counter {\n\
-\x20   pub fn new() -> Self { return Counter { n: 0 }; }\n\
-\x20   pub fn bump(self) -> Self { self.n += 1; return self; }\n\
-\x20   fn secret(self) -> i32 { return self.n; }\n\
-}\n\
-// same-module: the plain fn is right there — the ordinary law\n\
-pub fn peek(c: Counter) -> i32 { return c.secret(); }\n\
-pub fn fresh() -> Counter { return Counter::new(); }\n";
+const VIS_DEP: &str = "pub struct Counter { n: i32 ;\n\n\x20   pub fn new() -> Self { return Counter { n: 0 }; }\n\x20   pub fn bump(self) -> Self { self.n += 1; return self; }\n\x20   fn secret(self) -> i32 { return self.n; }\n}\n// same-module: the plain fn is right there — the ordinary law\npub fn peek(c: Counter) -> i32 { return c.secret(); }\npub fn fresh() -> Counter { return Counter::new(); }\n";
 
 #[test]
 fn pub_struct_methods_cross_private_ones_stay_home() {
@@ -711,177 +490,90 @@ fn run_main_src(p: rut_core::binary::Program) -> i32 {
     vm.call::<_, i32>("main", ()).expect("run")
 }
 
-// ---- enums as impl targets ------------------------------------------
-// `impl Color { .. }` attaches to the enum's decl slot: non-self
-// statics (`Color::default()`), self methods (`c.label()`), and the
-// `[iterable]` member (`for (let v of c)` rides the same desugar as a
-// class's).
+// ---- the member-home law's driver pins ------------------------------
 
 #[test]
-fn enum_inherent_statics_and_self_calls_compile() {
-    let src = "enum Color { Red, Green, Blue }\n\
-               impl Color {\n\
-               \x20   fn default() -> Self { return Color::Green; }\n\
-               \x20   fn label(self) -> str {\n\
-               \x20       return when (self) {\n\
-               \x20           Color::Red -> \"red\",\n\
-               \x20           Color::Green -> \"green\",\n\
-               \x20           Color::Blue -> \"blue\",\n\
-               \x20       };\n\
-               \x20   }\n\
-               }\n\
-               entry fn main() -> i32 {\n\
-               \x20   let d: Color = Color::default();\n\
-               \x20   if (d.label() != \"green\") { return -1; }\n\
-               \x20   if (Color::Red.label() != \"red\") { return -2; }\n\
-               \x20   return 7;\n\
-               }\n";
-    assert_eq!(run_main(src), 7);
-}
-
-#[test]
-fn iterable_member_drives_for_break_continue() {
-    // the for-of desugar is the marked member: `for (let v of c)` calls
-    // the impl's `[iterable] fn iterate` with a synthetic emit closure —
-    // `break` returns false, `continue` returns true. (The marker lives
-    // on struct and class impls — an enum's members are immortal
-    // singletons and carry no engine contract, pinned beside the
-    // disposal twin below.)
-    let src = "enum Light { Green, Yellow, Red }\n\
-               class Lights { }\n\
-               struct Acc { hits: i32 = 0; }\n\
-               impl Lights {\n\
-               \x20   fn new() -> Self { return Self { }; }\n\
-               \x20   [iterable] fn iterate(self, emit: fn(Light) -> bool) {\n\
-               \x20       if (!emit(Light::Green)) { return; }\n\
-               \x20       if (!emit(Light::Yellow)) { return; }\n\
-               \x20       emit(Light::Red);\n\
-               \x20   }\n\
-               }\n\
-               entry fn main() -> i32 {\n\
-               \x20   // the capture law: scalars copy into the emit closure,\n\
-               \x20   // so the accumulator is a shared cell\n\
-               \x20   let acc: ?Acc = Acc { };\n\
-               \x20   for (let v of Lights::new()) {\n\
-               \x20       acc!.hits += 1;\n\
-               \x20       if (acc!.hits == 2) { break; }\n\
-               \x20   }\n\
-               \x20   if (acc!.hits != 2) { return -1; }\n\
-               \x20   let all: ?Acc = Acc { };\n\
-               \x20   for (let v of Lights::new()) {\n\
-               \x20       all!.hits += 1;\n\
-               \x20       continue;\n\
-               \x20   }\n\
-               \x20   if (all!.hits != 3) { return -2; }\n\
-               \x20   return 9;\n\
-               }\n";
-    assert_eq!(run_main(src), 9);
-}
-
-#[test]
-fn enum_target_rejects_generic_arguments_and_foreign_names() {
-    // enums are concrete: `Light<E>` is a spelled-arity error, and a
-    // foreign name keeps the fallthrough diagnosis (now naming enums)
-    let ds = diags_of(
-        "enum Light { Green, Red }\n\
-         impl Light<i32> { [iterable] fn iterate(self, emit: fn(i32) -> bool) { } }\n\
-         entry fn main() -> i32 { return 0; }\n",
-    );
+fn engine_contract_hints_spell_the_body_form() {
+    let ds =
+        diags_of("fn f(x: Iterable) -> i32 { return 0; }\nentry fn main() -> i32 { return 0; }\n");
     assert!(
         ds.iter()
-            .any(|d| d.contains("`Light` takes no type arguments")),
-        "an enum target is concrete: {ds:?}"
+            .any(|d| d.contains("[iterable]") && d.contains("class T") && !d.contains("impl T")),
+        "the Iterable hint names the body form: {ds:?}"
+    );
+    let ds =
+        diags_of("fn f(x: Disposal) -> i32 { return 0; }\nentry fn main() -> i32 { return 0; }\n");
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("[disposal]") && d.contains("class T") && !d.contains("impl T")),
+        "the Disposal hint names the body form: {ds:?}"
     );
 }
 
 #[test]
-fn disposal_stays_data_only_for_enums() {
-    // `[disposal]` refuses an enum target: the engine disposes record
-    // cells only, and an enum's members are immortal singletons.
-    // `[iterable]` is LEGAL on an enum (a value iterates like a
-    // class's — the docs pin it), so the second half drives one.
-    let ds = diags_of(
-        "use core::{ DisposalContext };\n\
-         enum Light { Green, Red }\n\
-         impl Light { [disposal] fn dispose_light(self, cx: DisposalContext) { } }\n\
-         entry fn main() -> i32 { return 0; }\n",
-    );
-    assert!(
-        ds.iter()
-            .any(|d| d.contains("cannot carry `[disposal]`") && d.contains("immortal singletons")),
-        "the engine disposes record cells only: {ds:?}"
-    );
-    // the capture law: the emit closure copies scalars, so the loop
-    // accumulates through a ref-headed cell (the docs' own law)
-    let v = run_main(
-        "class Acc { n: i32 = 0; }\n\
-         enum Light { Green, Red }\n\
-         impl Light {\n\
-             [iterable] fn iterate(self, emit: fn(Light) -> bool) { emit(Light::Green); emit(Light::Red); }\n\
+fn newtype_body_method_runs() {
+    let out = compile(
+        "class Meters(f64) {\n\
+         \x20   fn doubled(self) -> Meters { return Meters(self.inner * 2.0); }\n\
+         \x20   fn get(self) -> f64 { return self.inner; }\n\
          }\n\
          entry fn main() -> i32 {\n\
-             let acc: ?Acc = Acc { };\n\
-             for (let l of Light::Red) {\n\
-                 let x = when (l) { Light::Green -> 1, Light::Red -> 2 };\n\
-                 acc!.n = acc!.n + x;\n\
-             }\n\
-             return acc!.n;\n\
+         \x20   let m = Meters(2.0).doubled();\n\
+         \x20   if (m.get() == 4.0) { return 1; }\n\
+         \x20   return 0;\n\
          }\n",
     );
-    assert_eq!(v, 3, "the enum's marked member drives the for-of");
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
 }
 
 #[test]
-fn enum_pub_methods_cross_private_ones_stay_home() {
-    // the surface lane is kind-blind now: an enum's pub inherent
-    // methods cross exactly like a class's, via the inherent rows
-    const DIAL: &str = "\
-pub enum Dial { Low, High }\n\
-impl Dial {\n\
-\x20   pub fn default() -> Self { return Dial::Low; }\n\
-\x20   pub fn flipped(self) -> Self {\n\
-\x20       return when (self) { Dial::Low -> Dial::High, Dial::High -> Dial::Low };\n\
-\x20   }\n\
-\x20   fn hidden(self) -> i32 { return 5; }\n\
-}\n";
-    let dep = compiled("dial", DIAL);
-    assert!(dep.diags.is_empty(), "{:?}", dep.diags);
+fn struct_bounds_admit_at_instantiation() {
+    let shape = "\
+interface Hash { fn hash(self) -> u64; }
+struct Token { v: i32; pub fn hash(self) -> u64 { return 9; } }
+struct Box<K requires Hash> {
+    k: K;
+    pub fn new(k: K) -> Self { return Self { k: k }; }
+    pub fn slot(self) -> Hash { let h: Hash = self.k; return h; }
+}
+";
+    let ok = compile(&format!(
+        "{shape}entry fn main() -> i32 {{\n\
+         \x20   let b: Box<Token> = Box::new(Token {{ v: 1 }});\n\
+         \x20   return b.slot().hash() as i32;\n\
+         }}\n"
+    ));
+    assert!(ok.diags.is_empty(), "{:?}", ok.diags);
 
-    let pub_only = world(
-        "app",
-        "use dial::{Dial};\n\
-         entry fn main() -> i32 {\n\
-         \x20   let d = Dial::default().flipped();\n\
-         \x20   return when (d) { Dial::Low -> 1, Dial::High -> 2 };\n\
-         }\n",
-        &[("dial", DIAL)],
+    let bad = diags_of(&format!(
+        "{shape}entry fn main() -> i32 {{\n\
+         \x20   let b: Box<str> = Box::new(\"k\");\n\
+         \x20   return 0;\n\
+         }}\n"
+    ));
+    assert!(
+        bad.iter()
+            .any(|d| d.contains("`str` does not satisfy `Hash`")),
+        "{bad:?}"
+    );
+}
+
+#[test]
+fn an_enum_has_no_methods() {
+    let ds = diags_of(
+        "enum E { A, B }\n\
+         fn pick() -> E { return E::A; }\n\
+         entry fn main() -> i32 { return E::default(); }\n",
     );
     assert!(
-        pub_only.diags.is_empty(),
-        "pub enum methods cross: {:?}",
-        pub_only.diags
+        ds.iter()
+            .any(|d| d.contains("no member `default` on enum `E`")),
+        "{ds:?}"
     );
-    let out = pub_only.program.expect("linked");
-    assert_eq!(
-        run_main_src(out),
-        2,
-        "the static chains through the flipped self method"
-    );
+}
 
-    let private = world(
-        "app",
-        "use dial::{Dial};\n\
-         entry fn main() -> i32 {\n\
-         \x20   return Dial::High.hidden();\n\
-         }\n",
-        &[("dial", DIAL)],
-    );
-    let ds: Vec<String> = private.diags.iter().map(|d| d.msg.clone()).collect();
-    // the miss is the receiver-dispatch lane's own answer (the static
-    // lane never sees a variant value's method call): the instance
-    // residue names the receiver and the member
-    assert!(
-        ds.iter().any(|d| d.contains("no method `hidden`")),
-        "a private enum method is invisible at the consumer: {ds:?}"
-    );
+#[test]
+fn a_field_after_a_method_diagnoses() {
+    let ds = diags_of("class C { fn m(self) { } n: i32; }");
+    assert!(ds.iter().any(|d| d.contains("fields come first")), "{ds:?}");
 }

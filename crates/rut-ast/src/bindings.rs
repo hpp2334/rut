@@ -113,7 +113,6 @@ pub(crate) fn compute(doc: &crate::Doc) -> Vec<Binding> {
             ItemRef::Class(h) => cx.walk_methods(&h.get(ast).methods),
             ItemRef::Struct(h) => cx.walk_methods(&h.get(ast).methods),
             ItemRef::Interface(h) => cx.walk_methods(&h.get(ast).methods),
-            ItemRef::Impl(h) => cx.walk_methods(&h.get(ast).methods),
             _ => {}
         }
     }

@@ -201,9 +201,9 @@ fn transitive_world() -> (Rc<MemIo>, String) {
 }
 
 #[test]
-fn member_completion_lists_impl_methods_and_fields() {
+fn member_completion_lists_body_methods_and_fields() {
     let mut s = S::boot();
-    let src = "struct Counter {\nn: i32;\n}\nimpl Counter {\nfn bump(self) -> i32 { return self.n; }\nfn reset(self) -> nil { }\n}\nfn use_it(c: Counter) -> i32 {\nreturn c.\n}\n";
+    let src = "struct Counter {\nn: i32;\n\nfn bump(self) -> i32 { return self.n; }\nfn reset(self) -> nil { }\n}\nfn use_it(c: Counter) -> i32 {\nreturn c.\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "c.", 1);
     assert!(offers(&items, "bump"), "{:?}", labels(&items));
     assert!(offers(&items, "reset"));
@@ -254,8 +254,8 @@ fn member_completion_gates_a_foreign_class_privates() {
         "file:///deps/http/mod.rut",
         "http",
         "",
-        "pub class RequestBuilder {\nc: opaque;\nm: str;\nurl: str;\nheaders: str;\nbody: bytes;\n}\n\
-         impl RequestBuilder {\npub fn method(self, m: str) -> Self { return self; }\n\
+        "pub class RequestBuilder {\nc: opaque;\nm: str;\nurl: str;\nheaders: str;\nbody: bytes;\n\n\
+         pub fn method(self, m: str) -> Self { return self; }\n\
          pub fn header(self, n: str) -> Self { return self; }\n\
          pub fn build(self) -> i32 { return 0; }\n}\n\
          pub fn builder() -> RequestBuilder { return nil; }\n",
@@ -297,13 +297,34 @@ fn member_completion_keeps_a_foreign_struct_fields() {
 }
 }
 
+both_uri_shapes! {
+#[test]
+fn member_completion_gates_a_foreign_struct_private_methods() {
+    // a STRUCT's body methods take the visibility dial exactly like a
+    // class's (its fields stay public by law) — the compiler refuses
+    // the private one cross-module, so completion never offers it
+    let mut s = S::boot();
+    s.index_mod_at(
+        "file:///deps/boxes/mod.rut",
+        "boxes",
+        "",
+        "pub struct Counter {\n    n: i32;\n\n    pub fn bump(self) -> i32 { return self.n + 1; }\n    fn secret(self) -> i32 { return self.n; }\n}\npub fn mk() -> Counter { return Counter { n: 1 }; }\n",
+    );
+    let src = "use boxes::{ mk };\nfn go() -> nil {\n    let c = mk();\n    c.\n}\n";
+    let items = s.complete_at("file:///t/main.rut", src, "c.", 1);
+    let ls = labels(&items);
+    assert!(ls.contains(&"bump"), "the pub method stays: {ls:?}");
+    assert!(!ls.contains(&"secret"), "the private method hides: {ls:?}");
+    assert!(ls.contains(&"n"), "the struct field stays public: {ls:?}");
+}
+}
+
 #[test]
 fn member_completion_keeps_the_doc_own_class_privates() {
     // the doc's own class: module-private members stay offered — the
     // declaring file IS the site, so the dial passes
     let mut s = S::boot();
-    let src =
-        "class C {\nhidden: i32;\n}\nimpl C {\nfn tap(self) -> i32 { return self.hidden; }\n}\n\
+    let src = "class C {\nhidden: i32;\n\nfn tap(self) -> i32 { return self.hidden; }\n}\n\
                fn mk() -> C { return nil; }\nfn go() -> nil {\n    let c = mk();\n    c.\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "c.", 1);
     let ls = labels(&items);
@@ -340,9 +361,9 @@ fn member_completion_gates_by_the_same_package_dial() {
         "file:///ws/proj/imp/deep/mod.rut",
         "proj",
         "imp/deep",
-        "pub mod leaf;\npub class Token {\nsecret: i32;\npub pkg_wide: i32;\npub(super) tree: i32;\npub open: i32;\n}\n\
-         pub fn mk() -> Token { return nil; }\n\
-         impl Token {\npub fn tap(self) -> i32 { return 0; }\nfn quiet(self) -> i32 { return 1; }\n}\n",
+        "pub mod leaf;\npub class Token {\nsecret: i32;\npub pkg_wide: i32;\npub(super) tree: i32;\npub open: i32;\n\n\
+         pub fn tap(self) -> i32 { return 0; }\nfn quiet(self) -> i32 { return 1; }\n}\n\
+         pub fn mk() -> Token { return nil; }\n",
     );
     let leaf = "entry fn main() -> nil {\n}\n";
 
@@ -407,8 +428,8 @@ fn type_head_completion_gates_foreign_statics_and_assoc_fns() {
         "file:///deps/reg/mod.rut",
         "reg",
         "",
-        "pub class Registry {\npub static count: i32;\nstatic secret: i32;\n}\n\
-         impl Registry {\npub fn make() -> Registry { return nil; }\nstatic fn buried() -> Registry { return nil; }\n}\n",
+        "pub class Registry {\npub static count: i32;\nstatic secret: i32;\n\n\
+         pub fn make() -> Registry { return nil; }\nstatic fn buried() -> Registry { return nil; }\n}\n",
     );
     let src = "use reg::{ Registry };\nfn go() -> nil {\n    let r = Registry::\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "Registry::", 1);
@@ -463,9 +484,15 @@ fn bare_completion_has_the_keyword_table_and_decls() {
     let items = s.complete_at("file:///t/main.rut", src, "entry fn main() -> nil { }", 1);
     let ls = labels(&items);
     // the final keyword table — the current spellings, no retired ones
-    for kw in ["interface", "async", "use", "impl", "let", "fn"] {
+    for kw in ["interface", "async", "use", "let", "fn"] {
         assert!(ls.contains(&kw), "keyword `{kw}` completes: {ls:?}");
     }
+    // `impl` retired from the keyword table — the word is an ordinary
+    // identifier now
+    assert!(
+        !ls.contains(&"impl"),
+        "the retired spelling must not complete: {ls:?}"
+    );
     // `trait` retired to an ordinary identifier — the keyword table
     // must not offer it
     assert!(
@@ -1175,7 +1202,7 @@ fn colon2_completion_lists_the_type_head_associated_fns() {
     // (the owner string IS the type's name); instance fields stay
     // OFF — they ride a receiver dot, never `::`
     let mut s = S::boot();
-    let src = "class Counter {\nn: i32;\npub static COUNT: i32;\n}\nimpl Counter {\nfn bump(self) -> i32 { return self.n; }\nfn mk() -> Counter { return Counter { n: 0 }; }\n}\nentry fn main() -> nil {\n    let c = Counter::\n}\n";
+    let src = "class Counter {\nn: i32;\npub static COUNT: i32;\n\nfn bump(self) -> i32 { return self.n; }\nfn mk() -> Counter { return Counter { n: 0 }; }\n}\nentry fn main() -> nil {\n    let c = Counter::\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "Counter::", 1);
     let ls = labels(&items);
     assert!(ls.contains(&"bump"), "{ls:?}");
@@ -1703,8 +1730,7 @@ fn locals_skip_their_own_declaration_ident() {
 const EOF_LIST_HEAD: &str = "\
 class List {
     items: i32;
-}
-impl List {
+
     fn count(self) -> i32 { return 0; }
 }
 ";
@@ -1808,8 +1834,7 @@ fn the_end_of_buffer_extension_never_leaks_a_closed_block() {
 const RESP_HEAD: &str = "\
 class Response {
     n: i32;
-}
-impl Response {
+
     pub fn status(self) -> i32 { return 200; }
     pub fn ok(self) -> bool { return true; }
 }
@@ -1944,7 +1969,7 @@ fn member_completion_steps_through_self_ret_chains() {
         "file:///deps/things/mod.rut",
         "things",
         "",
-        "pub class Thing {\nc: i32;\n}\nimpl Thing {\npub fn m(self) -> Self { return self; }\npub fn done(self) -> i32 { return 1; }\n}\n",
+        "pub class Thing {\nc: i32;\n\npub fn m(self) -> Self { return self; }\npub fn done(self) -> i32 { return 1; }\n}\n",
     );
     let uri = "file:///t/main.rut";
     let src = "use things::{ Thing };\nentry fn main() -> nil {\n    Thing().m().\n}\n";
@@ -2117,13 +2142,13 @@ fn a_computed_head_with_two_same_named_mounted_types_answers_nothing() {
         "file:///deps/aa/mod.rut",
         "aa",
         "",
-        "pub class Widget {\n    n: i32,\n}\nimpl Widget {\n    pub fn aaa(self) -> i32 { return self.n + 1; }\n}\n",
+        "pub class Widget {\n    n: i32,\n\n    pub fn aaa(self) -> i32 { return self.n + 1; }\n}\n",
     );
     s.index_mod_at(
         "file:///deps/bb/mod.rut",
         "bb",
         "",
-        "pub class Widget {\n    n: i32,\n}\nimpl Widget {\n    pub fn bbb(self) -> i32 { return self.n + 2; }\n}\n",
+        "pub class Widget {\n    n: i32,\n\n    pub fn bbb(self) -> i32 { return self.n + 2; }\n}\n",
     );
     let uri = "file:///ws/app/src/mod.rut";
     let src = "entry fn main() -> nil {\n    let w = Widget(1);\n    w.\n}\n";
@@ -2140,7 +2165,7 @@ fn a_computed_head_with_two_same_named_mounted_types_answers_nothing() {
         "file:///deps/aa/mod.rut",
         "aa",
         "",
-        "pub class Widget {\n    n: i32,\n}\nimpl Widget {\n    pub fn aaa(self) -> i32 { return self.n + 1; }\n}\n",
+        "pub class Widget {\n    n: i32,\n\n    pub fn aaa(self) -> i32 { return self.n + 1; }\n}\n",
     );
     let items = s.complete_at(uri, src, "w.", 1);
     assert!(offers(&items, "aaa"), "one candidate answers: {items:?}");

@@ -270,12 +270,12 @@ impl<'a> Ctx<'a> {
     pub fn engine_contract_head_error(&self, name: IdentId) -> Option<String> {
         if name == sym::ITERABLE {
             return Some(
-                "`Iterable` is gone — mark the member: `impl T { [iterable] fn iterate(self, emit: fn(E) -> bool) { .. } }` (the element type falls out of the marked member's signature)".to_string(),
+                "`Iterable` is gone — mark the member: `class T { [iterable] fn iterate(self, emit: fn(E) -> bool) { .. } }` (the element type falls out of the marked member's signature)".to_string(),
             );
         }
         if name == sym::DISPOSAL {
             return Some(
-                "`Disposal` is gone — mark the member: `impl T { [disposal] fn dispose_db(self, cx: DisposalContext) { .. } }` (the engine calls it at refcount zero; the name is free, the bracket designates)".to_string(),
+                "`Disposal` is gone — mark the member: `class T { [disposal] fn dispose_db(self, cx: DisposalContext) { .. } }` (the engine calls it at refcount zero; the name is free, the bracket designates)".to_string(),
             );
         }
         None

@@ -13,10 +13,10 @@ use rut_lexer::span::Span;
 use rut_lexer::token::{FloatSuffix, IntSuffix};
 
 pub(crate) mod collect;
-mod collect_impl;
 mod externs;
 mod impls;
 mod inst;
+mod members;
 mod resolve;
 
 pub(crate) use impls::MemberSrc;
@@ -33,8 +33,6 @@ pub type LambdaSig = (Vec<TypeId>, TypeId, Vec<(IdentId, TypeId)>);
 pub type ExternEnumRow = (TypeId, Vec<(IdentId, i64)>);
 /// A seed impl row: `(trait text, target ty, method names, assoc-fn names)`.
 pub type SeedImplRow = (String, TypeId, Vec<(String, u32)>, Vec<(String, u32)>);
-/// An alias-expanded impl target: `(target ty, alias spelling, owner ident)`.
-pub type AliasTargetRow = (TypeId, Option<(IdentId, Vec<IdentId>)>, IdentId);
 /// An inherent-method lookup hit: `(fn row, param list offset, params)`.
 pub type InherentRow = (usize, usize, Vec<(IdentId, TypeId)>);
 /// A signature-resolution memo key: the annotation node, its
@@ -68,9 +66,6 @@ pub struct EnumDecl {
     pub ty: TypeId,
     /// member name → index
     pub members: Vec<IdentId>,
-    /// inherent methods (`impl Color { .. }`): statics and self
-    /// methods alike, exactly the struct decl's slot
-    pub methods: Vec<(IdentId, Handle<MethodDeclNode>)>,
     /// the `enum` item's slot — the declaration's module is read off
     /// its span (file modules, phase 3)
     pub node: ItemRef,
@@ -93,13 +88,13 @@ pub struct DataDecl {
     /// (name, ty, initializer, member vis — None = the module-private
     /// default; checked when modules load, M2) in decl order
     pub fields: Vec<FieldRow>,
-    /// inherent methods (name → MethodDecl node)
+    /// body methods (name → MethodDecl node)
     pub methods: Vec<(IdentId, Handle<MethodDeclNode>)>,
     pub generics: Vec<IdentId>,
-    /// The class's admission bounds
-    /// (`class HashMap<K requires i8 | … | bytes, V>`, the nmapset key
-    /// union); checked at every
-    /// `mk_data_inst`. Empty for structs and for classes without bounds.
+    /// The type head's admission bounds
+    /// (`class HashMap<K requires i8 | … | bytes, V>` /
+    /// `struct Box<K requires Hash>`, the nmapset key union); checked
+    /// at every `mk_data_inst`. Empty without bounds.
     pub requires: Vec<(IdentId, TyRef)>,
     /// the positional one-field decl (`class JsonI64(i64);`): the flag
     /// that arms the call construction `JsonI64(64)` — the spelled
@@ -190,12 +185,6 @@ pub struct InstRequest {
     /// fn, not a type, and `args` are the fn's type arguments — the
     /// owner queues the fn's monomorphized body
     pub is_fn: bool,
-    /// a GENERIC-TARGET IMPL METHOD seed: `decl` names the trait,
-    /// `args[0]` is the concrete target row (in the consumer's space,
-    /// registered verbatim in the owner's seed block), and `methods[0]`
-    /// the method whose body the owner mints + compiles
-    pub is_impl: bool,
-    pub impl_target: TypeId,
 }
 
 /// One capture of a lambda or a desugared `for..of` emit closure:
@@ -1604,15 +1593,15 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// The member-visibility law (class members and impl methods take
+    /// The member-visibility law (class members and body methods take
     /// the `pub` dial — `pub fn` exports cross-module, a plain
     /// `fn`/unannotated member is module-private): may the CURRENT
     /// module see `owner`'s member, whose declaration stands at
     /// `decl_node` with `mvis` (`None` = the module-private default)?
     /// `None` = visible; `Some` spells the crossing fix — the
-    /// free-fn wording family, the owner prefixed. Struct decls are
-    /// exempt by law (their fields are always public): the helper is
-    /// simply not called for them.
+    /// free-fn wording family, the owner prefixed. Struct FIELDS are
+    /// exempt by law (always public); struct body METHODS take the
+    /// dial, so the helper is called for method nodes.
     pub(crate) fn member_vis_err(
         &self,
         owner: IdentId,
@@ -2296,8 +2285,6 @@ impl<'a> Ctx<'a> {
                 args,
                 methods: vec![],
                 is_fn: false,
-                is_impl: false,
-                impl_target: 0,
             });
         }
     }
@@ -2327,8 +2314,6 @@ impl<'a> Ctx<'a> {
                 args,
                 methods: vec![method],
                 is_fn: false,
-                is_impl: false,
-                impl_target: 0,
             });
         }
     }
@@ -2351,8 +2336,6 @@ impl<'a> Ctx<'a> {
                 args,
                 methods: vec![],
                 is_fn: true,
-                is_impl: false,
-                impl_target: 0,
             });
         }
     }
@@ -2491,8 +2474,8 @@ impl<'a> Ctx<'a> {
         &self.ifaces[id as usize]
     }
     /// Resolve a signature type under `env`, with `self_ty` spelling the
-    /// method's `Self` (the impl target inside an impl block). Bare
-    /// `Self` outside an impl is the caller's diagnostic. The driver's
+    /// method's `Self` (the declaring type inside a type body). Bare
+    /// `Self` outside a type body is the caller's diagnostic. The driver's
     /// surface build resolves exported methods' template signatures
     /// through this (the `#<param>` placeholder env).
     ///

@@ -18,16 +18,14 @@
 // backing fields directly — never a per-element method call.
 // The builtin `Vec` natives are gone; this class is the sequence type.
 
-// The type body is FIELDS ONLY — every method lives in the
-// inherent `impl Vec<T>` block below, the type's module only.
+// The type body declares its fields first, then its methods — this
+// class's body below is the one member home.
 pub class Vec<T> {
-    buf: [?T];          // capacity == buf.len() == cap; nil = the slot's zero
-    len: i32;           // live length
-    cap: i32;           // capacity mirrored, so `push`'s hot path never
-                        // re-reads the `buf` handle (its GetF is an RC op)
-}
+    buf: [?T]; // capacity == buf.len() == cap; nil = the slot's zero
+    len: i32; // live length
+    cap: i32; // capacity mirrored, so `push`'s hot path never
+    // re-reads the `buf` handle (its GetF is an RC op)
 
-impl<T> Vec<T> {
     pub fn new() -> Self {
         return Vec::with_capacity(0);
     }

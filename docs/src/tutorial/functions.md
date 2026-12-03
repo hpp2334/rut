@@ -174,11 +174,11 @@ interface Labeled {
     fn label(self) -> str;
 }
 
-struct Tag { id: i32 }
+struct Tag { id: i32;
 
-impl Tag {
     fn label(self) -> str { return f"tag-{self.id}"; }
 }
+
 
 fn name<T requires Labeled>(x: T) -> str {
     let w: Labeled = x;     // the bound proves this widening
@@ -211,10 +211,9 @@ This is exactly how typed JSON entry points are spelled —
 
 ## Free functions are the default idiom
 
-rut's records are plain data — a struct body is fields only, and a
-class body's methods (inline or in `impl` blocks) are ordinary functions
-with explicit receivers (see [structs, enums, and classes](types.md)) —
-so the everyday shape is small data plus free functions over it:
+rut's structs and classes can carry methods in their own bodies (see
+[structs, enums, and classes](types.md)), but the everyday shape is
+still small data plus free functions over it:
 
 ```rut
 use ink::{ Logger };

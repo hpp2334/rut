@@ -114,7 +114,7 @@ class Canvas {
 ```
 
 Every method is exactly one host call — the same crossing a magic host
-class would have paid — but the wrapper can also carry impl blocks,
+class would have paid — but the wrapper can also carry body methods,
 validation, and convenience the native side never needed to know about.
 The payoff for keeping the boundary this small: host resources die
 deterministically. When the wrapper's last reference goes, the handle's

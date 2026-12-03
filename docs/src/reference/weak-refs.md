@@ -42,11 +42,11 @@ use ink::{ Logger };
 class Node {
     value: u32;
     next: ?Node;          // strong — keeps the tail alive
-}
 
-impl Node {
+
     pub fn new(value: u32) -> Self { return Self { value: value, next: nil }; }
 }
+
 
 fn use_node(n: Node) {
     let log = Logger("t");
@@ -126,16 +126,16 @@ dispose body that calls `upgrade()` sees `nil`, with no window:
 use core::{ DisposalContext, Weak };
 
 class Node  { child: ?Node; }
-class Child { back: ?Weak<Node>; }   // the observer's weak back-pointer
+class Child { back: ?Weak<Node>; 
 
-impl Child {
     [disposal] fn release(self, cx: DisposalContext) {
         // the parent's death released self through the field walk,
         // and the parent's weak list was nulled before any of that
         // user code ran — the back-pointer reads nil from in here:
         if (self.back.upgrade() == nil) { /* always taken here */ }
     }
-}
+}   // the observer's weak back-pointer
+
 ```
 
 Weak references are **not** destructors — they observe; they never run

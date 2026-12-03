@@ -24,8 +24,7 @@ use boxes::{ store_new, store_set, store_get, store_size };
 // one host fn call per method — the Rust payload never leaks into rut
 class Store {
     h: opaque;
-}
-impl Store {
+
     fn adopt(h: opaque) -> Self { return Self { h: h }; }
     fn set(self, k: str, v: i64) -> nil { store_set(self.h, k, v); }
     fn get(self, k: str) -> i64 { return store_get(self.h, k); }
@@ -281,8 +280,7 @@ class Node {
     name: str;
     tag: opaque;
     tags: Vec<str>;
-}
-impl Node {
+
     fn new(name: str) -> Self { return Self { name: name, tag: opaque(0), tags: Vec::new() }; }
 }
 

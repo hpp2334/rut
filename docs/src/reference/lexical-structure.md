@@ -42,10 +42,9 @@ The keyword set is exactly:
 |---|---|---|---|---|
 | `fn` | `let` | `const` | `if` | `else` |
 | `while` | `for` | `of` | `return` | `when` |
-| `enum` | `struct` | `class` | `interface` | `impl` |
-| `requires` | `use` | `pub` | `static` | `async` |
-| `await` | `is` | `host` | | |
-| `true` | `false` | `nil` | | |
+| `enum` | `struct` | `class` | `interface` | `requires` |
+| `use` | `pub` | `static` | `async` | `await` |
+| `is` | `host` | `true` | `false` | `nil` |
 
 `const` is the binding head in both scopes: inside a body it is the
 shallow reassignment opt-out, and at module scope it declares the
@@ -64,14 +63,14 @@ Contextual words — ordinary identifiers elsewhere:
 | `mod` | the module introducer (`mod state;` — a `.rut` sibling in the package, see [Modules and visibility](modules-and-visibility.md)) |
 | `entry` | `entry fn` at module scope publishes the function to the embedder |
 | `self` | the explicit receiver, first parameter of an instance method |
-| `Self` | names the enclosing class inside its body; the class-private literal `Self { .. }` |
+| `Self` | names the enclosing type inside its body; the literal `Self { .. }` constructs it |
 | `new` | not special — the conventional construction-method name (`Rect::new(..)`) |
 | `as` | the numeric cast (`x as u32`) |
 | `super` | only inside `pub(super)` |
 | `break` / `continue` | loop control — exit the loop / next iteration (see [Control flow and when](control-flow.md)) |
 | `host` | a host pkg's row — `host fn` / `host struct`, declaration files only (see [Host fns and declaration files](host-fns.md)) |
 | `primitive` | core's ambient boot vocabulary — `primitive <boot> { .. }`, a top-level item legal only in `core` ([host fns](host-fns.md)) |
-| `disposal` / `iterable` / `constructor` | the bracket markers — `[disposal] fn` / `[iterable] fn` / `[constructor] fn` designate an inherent impl member as a designated surface (before visibility: `[disposal] pub fn ..`); the set is closed and engine-owned ([interfaces](interfaces.md)) |
+| `disposal` / `iterable` / `constructor` | the bracket markers — `[disposal] fn` / `[iterable] fn` / `[constructor] fn` designate a body method as a designated surface (before visibility: `[disposal] pub fn ..`); the set is closed and engine-owned ([interfaces](interfaces.md)) |
 
 `panic(msg)` is an import-gated core fn — `use core::{ panic };`
 resolves it — not a keyword.
@@ -80,10 +79,11 @@ There is NO reserved-word hard-ban left: every word the lexer scans is
 an identifier token, and the parser's own keyword table decides what a
 word means. Words that are keywords in JavaScript or Rust — `switch`,
 `match`, `null`, `var`, `delete`, `new`, `void`, `in`,
-`private`, `extern`, `where`, … — are ordinary identifiers here:
-`let null = 5;` and `fn match()` are legal rut — and so is `trait`:
-an ordinary identifier (name your pet snake `trait` if you like; it
-carries no meaning). The parser-table words above (`const` included —
+`private`, `extern`, `where`, `impl`, … — are ordinary identifiers
+here: `let null = 5;`, `fn match()`, and `fn impl()` are legal rut —
+methods live in their type's body, so `impl` carries no syntax. `trait`
+is an ordinary identifier too (name your pet snake `trait` if you
+like). The parser-table words above (`const` included —
 it heads a binding) keep their meaning only in the positions that
 expect one; `const` in expression position degrades to an
 unresolved-name error at resolution, not a parse diag.
@@ -100,8 +100,8 @@ Two separators, one law:
 A path never spells `.`; a value access never spells `::`. Qualified
 positions resolve names inside one package, `use` paths cross packages
 (see [Modules and visibility](modules-and-visibility.md)); `Self`
-spells the enclosing type inside an impl body (its class-private
-literal, its members through the ordinary value-access postfix).
+spells the enclosing type inside its own body (the literal, its
+members through the ordinary value-access postfix).
 
 A member name rides its `.`'s own line: the name after a dot — a
 tuple index (`t.0`) included — must be a non-reserved identifier on

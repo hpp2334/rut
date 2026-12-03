@@ -116,7 +116,7 @@ reader through this file's LOCAL shim `decode_root_bytes` — json's
 generic-fn bodies are owner-anchored, so the canonical entries could
 never be seeded for this pkg's types (the example's README discloses
 the gap and the shims) — with `decode` spelled on `Entry`'s own
-inherent impl in this
+body in this
 file. The shim's tail is the cursor's terminal door: `let f =
 r.finish();` answers the sticky failure or the trailing-input check,
 so the inlined trailing block is gone. The send answers the **answer
@@ -175,7 +175,7 @@ packages](../reference/stdlib.md)); the transport failure never gets
 here — `send()` answers it on the channel before a response exists:
 
 ```rut
-impl Response {
+class Response {
     /// the HTTP status word — always a real status here: the channel's
     /// resp side never carries a failed mint (0 stays the host
     /// protocol's internal reservation, documented on the host side)

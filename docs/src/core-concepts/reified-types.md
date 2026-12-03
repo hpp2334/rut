@@ -20,7 +20,7 @@ type in a variable or write a function over types. What you get is the
 language-facing *surfaces* of reification:
 
 - **`is` type tests** — `x is Circle` (exact) and `x is Drawable`
-  (capability: does this value's type have a registered impl?).
+  (capability: does this value's type have itable fills registered?).
 - **Checked erasure** — `opaque::downcast<T>(o)` reads the box's runtime
   type and recovers the payload, or `nil` on a mismatch.
 - **Host-boundary checks** — native functions declare parameter types
@@ -77,7 +77,7 @@ declaration order**.
 
 - Primitive fields are widened into their slot; composite fields are
   cell handles.
-- Visibility, generic parameters, and impl blocks elsewhere add
+- Visibility, generic parameters, and body methods elsewhere add
   *nothing* — the payload depends only on the field list.
 - Field access is by index; there are no hidden members and no
   inheritance, so there is no base-class prefix and nothing to walk.
@@ -127,7 +127,7 @@ Every type test is a small, pure read:
   compare. When the receiver's static type already answers, the compiler
   folds it to a constant.
 - **Interface probe** (`x is Drawable`): load the type id, scan the
-  descriptor's registered impl list. Pure in its inputs, so repeated
+  descriptor's registered itable-fill list. Pure in its inputs, so repeated
   probes deduplicate and invariant ones hoist.
 - **Downcast** (`opaque::downcast<T>(o)`): the same type-id compare,
   followed by the guarded payload extract.

@@ -23,20 +23,17 @@
 
 // ---------------------------------------------------------------- audit --
 
-// The module-owned record every stat lands in. FIELDS ONLY —
-// the counters live in the inherent impl block below. The launcher takes
-// `?AuditLog`, so the embedder holds one cell and reads the whole run's
-// story out of it afterwards.
+// The module-owned record every stat lands in. The counters live in
+// its own body below. The launcher takes `?AuditLog`, so the embedder
+// holds one cell and reads the whole run's story out of it afterwards.
 
 struct AuditLog {
-    launches: u32;      // futures this log saw started
-    yields: u32;        // resumptions driven — one per checkpoint
-    cancels: u32;       // cancellation probes that answered true
-    checkpoints: u32;   // high-water mark of the context ledger
-    finished: u32;      // runs that walked every step they booked
-}
+    launches: u32; // futures this log saw started
+    yields: u32; // resumptions driven — one per checkpoint
+    cancels: u32; // cancellation probes that answered true
+    checkpoints: u32; // high-water mark of the context ledger
+    finished: u32; // runs that walked every step they booked
 
-impl AuditLog {
     fn new() -> Self {
         return Self { launches: 0, yields: 0, cancels: 0, checkpoints: 0, finished: 0 };
     }
@@ -49,7 +46,7 @@ impl AuditLog {
     fn note_yield(self, at: u32) {
         self.yields += 1;
         if (at > self.checkpoints) {
-            self.checkpoints = at;      // the ledger's high-water mark
+            self.checkpoints = at; // the ledger's high-water mark
         }
     }
 
@@ -90,38 +87,40 @@ use futures::{ sleep };
 /// parking one tick, the audit counting every resumption off the
 /// frame's own ledger (`cx.checkpoint()`).
 fn staged(steps: u32, log: ?AuditLog) -> Future<nil> {
-    return async {
-        let i = 0;
-        while (i < steps) {
-            await sleep(10);
-            i += 1;
-            // the ledger view: this frame's resume state, read as data
-            let at = cx.checkpoint();
-            if (log != nil) {
-                log!.note_yield(at);
+    return
+        async {
+            let i = 0;
+            while (i < steps) {
+                await sleep(10);
+                i += 1;
+                // the ledger view: this frame's resume state, read as data
+                let at = cx.checkpoint();
+                if (log != nil) {
+                    log!.note_yield(at);
+                }
             }
-        }
-        if (log != nil) {
-            log!.note_finish();
-        }
-    };
+            if (log != nil) {
+                log!.note_finish();
+            }
+        };
 }
 
 /// A cancellable producer: the cancellation probe is the frame's OWN
 /// checkpoint read — a cancelled frame stops advancing and runs its
 /// drop path (the audit sees "died here, did not advance").
 fn cancellable(log: ?AuditLog) -> Future<nil> {
-    return async {
-        while (true) {
-            if (cx.cancelled()) {
-                if (log != nil) {
-                    log.note_cancel();
+    return
+        async {
+            while (true) {
+                if (cx.cancelled()) {
+                    if (log != nil) {
+                        log.note_cancel();
+                    }
+                    return;
                 }
-                return;
+                await sleep(20);
             }
-            await sleep(20);
-        }
-    };
+        };
 }
 
 // ---------------------------------------------------------------- launch --
@@ -135,12 +134,10 @@ fn cancellable(log: ?AuditLog) -> Future<nil> {
 use async_host::{ __abort, __launch };
 
 struct CustomLaunched {
-    task: ?Future<nil>;  // the cell reference — the driven frame
-    log: ?AuditLog;      // shared with the embedder — the stats survive
-    alive: bool;         // false once the audit saw the run end
-}
+    task: ?Future<nil>; // the cell reference — the driven frame
+    log: ?AuditLog; // shared with the embedder — the stats survive
+    alive: bool; // false once the audit saw the run end
 
-impl CustomLaunched {
     fn new(t: ?Future<nil>, log: ?AuditLog) -> Self {
         return Self { task: t, log: log, alive: true };
     }

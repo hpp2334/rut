@@ -92,7 +92,7 @@ overflow the host stack.
 One loop over the token slice drives two mechanisms:
 
 - A **frame stack** handles structure — one frame kind per grammar rule
-  (`Module`, `Block`, `Pattern`, `When`, `Impl`, `Lambda`, …).
+  (`Module`, `Block`, `Pattern`, `When`, `Lambda`, …).
   A rule that needs a child pushes a frame; a completed frame pops and hands
   its `NodeId` to the parent.
 - An embedded **Pratt engine** handles expressions — an operator stack plus
@@ -133,7 +133,7 @@ stage — no lookahead).
 
 | decision | mechanism |
 |---|---|
-| item dispatch | peek 1 (`use` `const` `enum` `struct` `class` `interface` `impl` `fn`) |
+| item dispatch | peek 1 (`use` `const` `enum` `struct` `class` `interface` `fn`) |
 | statement vs expression-statement | peek 1 (leading keyword) |
 | `for`-of vs C-style `for` | peek 4: `for ( let Ident <of or =>` |
 | instance vs class method | peek 4: `fn Ident ( <self? …>` |
@@ -172,11 +172,11 @@ Resync only ever skips forward.
 The mode is chosen by file extension: `Mode::Impl` for `.rut`,
 `Mode::Decl` for `.d.rut`. Both share one grammar; declaration mode adds
 the surface declarations — `host fn`, `host struct`, and the surface
-`pub const` — and **forbids
-bodies**: any block,
-impl blocks included, is rejected with *implementation in a declaration
-file*. A `class` in a declaration file is an error: classes are source.
-Implementation mode rejects `host` with the mirror
+`pub const` — and **forbids bodies**: any braced fn body is rejected with
+*implementation in a declaration file*. A `class` in a declaration file
+is an error: classes are source. A struct body carries bodiless method
+signatures (`fn m(self);`); `primitive` rows are core's own boot
+vocabulary. Implementation mode rejects `host` with the mirror
 message. The full surface and how bodies bind at load time live in
 [Host fns and declaration files](host-fns.md).
 
@@ -203,15 +203,15 @@ struct Node { span: Span, kind: NodeKind }
 enum NodeKind {
     // items
     Use { pkg: IdentId, names: Vec<IdentId> },
-    Let { vis, name: IdentId, ty: Option<NodeId>, init: NodeId },
-    Enum { vis, name, members: Vec<IdentId> },
-    Struct { vis, name, generics, fields: Vec<NodeId> },  // fields only
-    Class  { vis, name, generics, fields, methods },      // methods may be
-                                                           // inline; impls too
-    Interface { vis, name, generics, methods },           // signatures only
-    Impl      { generics, bounds, target: NodeId },       // inherent only —
-              // no trait_ref: `impl I for T` does not parse
-    Fn     { vis, name, generics, params, ret, body },
+    Let { modifiers, name: IdentId, ty: Option<NodeId>, init: NodeId },
+    Enum { modifiers, name, members: Vec<IdentId> },
+    Struct { modifiers, name, generics, requires, fields, methods },
+    Class  { modifiers, name, generics, requires, fields, methods },
+              // fields first, then methods — a newtype keeps one
+              // synthesized `inner` field plus its body methods
+    Interface { modifiers, name, generics, methods },           // signatures only
+    Primitive { modifiers, name, members },                      // core's boot vocabulary
+    Fn     { modifiers, name, generics, params, ret, body },
     SurfaceFn / SurfaceStruct,                            // .d.rut only
     // statements
     LetStmt, If, While, ForOf, ForC, Return, When, ExprStmt,

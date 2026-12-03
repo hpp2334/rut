@@ -457,7 +457,7 @@ fn render_decl(w: &World, file: FileId, d: &Def) -> Option<String> {
             mounted.map(|c| w.file(c).mods().len()),
         ));
     }
-    // every other decl's own name — a fn, an impl method, a type —
+    // every other decl's own name — a fn, a body method, a type —
     // IS the declaration (the decl-site law the walk rides: exact,
     // the doc's own row, never the file scope's layers — a file the
     // one-name law refuses still hovers the decl under the cursor)
@@ -616,7 +616,7 @@ fn render_path(w: &World, file: FileId, pos: u32, c: &Cursor, defs: &[Def]) -> O
     }
     match defs {
         [] => None,
-        // a member target — the field, the enum member, the impl fn —
+        // a member target — the field, the enum member, the method —
         // renders as its declaration
         [d] => render_def(w, d),
         _ => {
@@ -644,7 +644,7 @@ fn render_path(w: &World, file: FileId, pos: u32, c: &Cursor, defs: &[Def]) -> O
 
 /// the member lane's rendering — a resolved member target renders as
 /// its declaration (the interface's declared member through the
-/// interface — the receiver's static type IS it; the inherent impl fn
+/// interface — the receiver's static type IS it; the body method
 /// as its signature — both are `MethodDeclNode`s, the owning type
 /// decides); the unknown-receiver fall-through's rows render like the
 /// name lanes (the more informative answer)
@@ -666,9 +666,9 @@ fn render_member_or_name(
         if node.is::<rut_ast::MethodDeclNode>() {
             // the member law's body-member shapes — the method's
             // parent TYPE BODY renders it (`in \`Circle\`` /
-            // `declared in \`Greeter\``); an inherent impl fn renders
+            // `declared in \`Greeter\``); a body method renders
             // its signature. The parent kind is the discriminator:
-            // the type-decl family vs the impl block.
+            // the type-decl family (class/struct) vs the interface.
             let in_type_body = ast.parent(*node).is_some_and(|p| {
                 p.is::<rut_ast::ClassNode>()
                     || p.is::<rut_ast::StructNode>()

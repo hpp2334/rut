@@ -108,20 +108,7 @@ fn diags_of(src: &str) -> Vec<String> {
 #[test]
 fn trait_parameter_in_the_impl_methods_signature_resolves() {
     let mut vm = boot(
-        "interface Calc { fn calc(self, v: i32) -> i32; }\n\
-         class Adder { n: i32 }\n\
-         impl Adder { pub fn calc(self, v: i32) -> i32 { return self.n + v; } }\n\
-         class Multer { n: i32 }\n\
-         impl Multer { pub fn calc(self, v: i32) -> i32 { return self.n * v; } }\n\
-         fn use_it<C requires Calc>(c: C) -> i32 {\n\
-             let w: Calc = c;\n\
-             return w.calc(3);\n\
-         }\n\
-         entry fn main() -> i32 {\n\
-             let a = Adder { n: 4 };\n\
-             let m = Multer { n: 5 };\n\
-             return use_it(a) * 100 + use_it(m);\n\
-         }\n",
+        "interface Calc { fn calc(self, v: i32) -> i32; }\n         class Adder { n: i32; \n pub fn calc(self, v: i32) -> i32 { return self.n + v; } }\n                  class Multer { n: i32; \n pub fn calc(self, v: i32) -> i32 { return self.n * v; } }\n                  fn use_it<C requires Calc>(c: C) -> i32 {\n             let w: Calc = c;\n             return w.calc(3);\n         }\n         entry fn main() -> i32 {\n             let a = Adder { n: 4 };\n             let m = Multer { n: 5 };\n             return use_it(a) * 100 + use_it(m);\n         }\n",
     )
     .expect("compiles");
     let r: i32 = vm.call("main", ()).expect("runs");
@@ -137,19 +124,7 @@ fn trait_parameter_in_the_impl_methods_signature_resolves() {
 #[test]
 fn widening_dispatches_to_the_instantiated_template() {
     let mut vm = boot(
-        "interface Src<T> { fn get(self) -> T; }\n\
-         class JsonW<T>(T);\n\
-         impl<T> JsonW<T> {\n\
-             pub fn get(self) -> T { return self.inner; }\n\
-         }\n\
-         fn grab_i(w: Src<i64>) -> i64 { return w.get(); }\n\
-         fn grab_s(w: Src<str>) -> i64 { return w.get().len() as i64; }\n\
-         entry fn main() -> i64 {\n\
-             let t = 41 as i64;\n\
-             let w = JsonW(t);\n\
-             let s = JsonW(\"hi\");\n\
-             return grab_i(w) + grab_s(s);\n\
-         }\n",
+        "interface Src<T> { fn get(self) -> T; }\n         class JsonW<T>(T) {\n\n             pub fn get(self) -> T { return self.inner; }\n         \n}\n                  fn grab_i(w: Src<i64>) -> i64 { return w.get(); }\n         fn grab_s(w: Src<str>) -> i64 { return w.get().len() as i64; }\n         entry fn main() -> i64 {\n             let t = 41 as i64;\n             let w = JsonW(t);\n             let s = JsonW(\"hi\");\n             return grab_i(w) + grab_s(s);\n         }\n",
     )
     .expect("compiles");
     let r: i64 = vm.call("main", ()).expect("runs");
@@ -165,20 +140,7 @@ fn widening_dispatches_to_the_instantiated_template() {
 #[test]
 fn generic_fn_body_dispatches_per_monomorphization() {
     let mut vm = boot(
-        "interface Read { fn read_id(self) -> u32; }\n\
-         class SA { id: u32 }\n\
-         impl SA { pub fn read_id(self) -> u32 { return self.id; } }\n\
-         class SB { id: u32 }\n\
-         impl SB { pub fn read_id(self) -> u32 { return self.id + 1; } }\n\
-         fn read_of<R requires Read>(a: R) -> u32 {\n\
-             let w: Read = a;\n\
-             return w.read_id();\n\
-         }\n\
-         entry fn main() -> u32 {\n\
-             let s = SA { id: 7 };\n\
-             let d = SB { id: 9 };\n\
-             return read_of(s) * 100 + read_of(d);\n\
-         }\n",
+        "interface Read { fn read_id(self) -> u32; }\n         class SA { id: u32; \n pub fn read_id(self) -> u32 { return self.id; } }\n                  class SB { id: u32; \n pub fn read_id(self) -> u32 { return self.id + 1; } }\n                  fn read_of<R requires Read>(a: R) -> u32 {\n             let w: Read = a;\n             return w.read_id();\n         }\n         entry fn main() -> u32 {\n             let s = SA { id: 7 };\n             let d = SB { id: 9 };\n             return read_of(s) * 100 + read_of(d);\n         }\n",
     )
     .expect("compiles");
     let r: u32 = vm.call("main", ()).expect("runs");
@@ -194,22 +156,7 @@ fn generic_fn_body_dispatches_per_monomorphization() {
 #[test]
 fn vtable_row_is_filled_for_the_instantiation() {
     let mut vm = boot(
-        "interface Src<T> { fn get(self) -> T; }\n\
-         class IntW(i64);\n\
-         impl IntW { pub fn get(self) -> i64 { return self.inner; } }\n\
-         class AltW(i64);\n\
-         impl AltW { pub fn get(self) -> i64 { return self.inner + 100; } }\n\
-         entry fn main() -> i64 {\n\
-             let a: Src<i64> = IntW(5);\n\
-             let b: Src<i64> = AltW(6);\n\
-             let pick: Src<i64> = a;\n\
-             let pick2: Src<i64> = b;\n\
-             let use_b = 6 == 6;\n\
-             if (use_b) {\n\
-                 pick2 = AltW(7);\n\
-             }\n\
-             return pick.get() + pick2.get();\n\
-         }\n",
+        "interface Src<T> { fn get(self) -> T; }\n         class IntW(i64) {\n pub fn get(self) -> i64 { return self.inner; } \n}\n                  class AltW(i64) {\n pub fn get(self) -> i64 { return self.inner + 100; } \n}\n                  entry fn main() -> i64 {\n             let a: Src<i64> = IntW(5);\n             let b: Src<i64> = AltW(6);\n             let pick: Src<i64> = a;\n             let pick2: Src<i64> = b;\n             let use_b = 6 == 6;\n             if (use_b) {\n                 pick2 = AltW(7);\n             }\n             return pick.get() + pick2.get();\n         }\n",
     )
     .expect("compiles");
     let r: i64 = vm.call("main", ()).expect("runs");
@@ -230,37 +177,7 @@ fn vtable_row_is_filled_for_the_instantiation() {
 #[test]
 fn generic_instance_method_frames_compute_like_free_fns() {
     let mut vm = boot(
-        "interface Read<T> { fn peek(self) -> u32; }\n\
-         class Src2<T> { id: u32 }\n\
-         impl<T> Src2<T> {\n\
-             pub fn peek(self) -> u32 { return self.id; }\n\
-         }\n\
-         class Ctx2 { x: i32 }\n\
-         class Store { cell: opaque; }\n\
-         impl Store {\n\
-             pub fn get<T>(self, a: Read<T>) -> T {\n\
-                 let _ = a.peek();\n\
-                 return opaque::downcast<T>(self.cell)!;\n\
-             }\n\
-             pub fn lift<T>(self, f: fn(Ctx2) -> T) -> T {\n\
-                 return f(Ctx2 { x: 6 });\n\
-             }\n\
-         }\n\
-         pub fn get_free<T>(st: Store, a: Read<T>) -> T {\n\
-             let _ = a.peek();\n\
-             return opaque::downcast<T>(st.cell)!;\n\
-         }\n\
-         entry fn main() -> i64 {\n\
-             let s = Store { cell: opaque(41 as i64) };\n\
-             let src = Src2<i64> { id: 3 };\n\
-             let boxed: Read<i64> = src;\n\
-             let m_i = s.get<i64>(src);\n\
-             let m_infer = s.get(boxed);\n\
-             let f_i = get_free<i64>(s, src);\n\
-             let f_infer = get_free(s, boxed);\n\
-             let lifted = s.lift(fn (c) -> i64 { return c.x as i64; });\n\
-             return m_i + m_infer + f_i + f_infer + lifted;\n\
-         }\n",
+        "interface Read<T> { fn peek(self) -> u32; }\n         class Src2<T> { id: u32; \n\n             pub fn peek(self) -> u32 { return self.id; }\n         }\n                  class Ctx2 { x: i32 }\n         class Store { cell: opaque; \n\n             pub fn get<T>(self, a: Read<T>) -> T {\n                 let _ = a.peek();\n                 return opaque::downcast<T>(self.cell)!;\n             }\n             pub fn lift<T>(self, f: fn(Ctx2) -> T) -> T {\n                 return f(Ctx2 { x: 6 });\n             }\n         }\n                  pub fn get_free<T>(st: Store, a: Read<T>) -> T {\n             let _ = a.peek();\n             return opaque::downcast<T>(st.cell)!;\n         }\n         entry fn main() -> i64 {\n             let s = Store { cell: opaque(41 as i64) };\n             let src = Src2<i64> { id: 3 };\n             let boxed: Read<i64> = src;\n             let m_i = s.get<i64>(src);\n             let m_infer = s.get(boxed);\n             let f_i = get_free<i64>(s, src);\n             let f_infer = get_free(s, boxed);\n             let lifted = s.lift(fn (c) -> i64 { return c.x as i64; });\n             return m_i + m_infer + f_i + f_infer + lifted;\n         }\n",
     )
     .expect("compiles");
     let r: i64 = vm.call("main", ()).expect("runs");
@@ -275,14 +192,7 @@ fn generic_instance_method_frames_compute_like_free_fns() {
 #[test]
 fn method_generic_arity_mismatch_is_one_clean_diagnostic() {
     let ds = diags_of(
-        "class Store { n: u32 = 0; }\n\
-         impl Store {\n\
-             pub fn get<T>(self, k: u32) -> u32 { return self.n; }\n\
-         }\n\
-         entry fn main() -> u32 {\n\
-             let s = Store { n: 1 };\n\
-             return s.get<i64, str>(1);\n\
-         }\n",
+        "class Store { n: u32 = 0; \n\n             pub fn get<T>(self, k: u32) -> u32 { return self.n; }\n         }\n                  entry fn main() -> u32 {\n             let s = Store { n: 1 };\n             return s.get<i64, str>(1);\n         }\n",
     );
     assert_eq!(ds.len(), 1, "one diagnostic, not a cascade: {ds:?}");
     assert!(
@@ -309,33 +219,7 @@ fn double_compile_of_one_source_emits_identical_bytes() {
     // `inst_data` shape that makes the (pre-fix) HashMap walk order
     // observable in the emitted interface ids, function ids, and itable
     // rows
-    let src = "interface Read<T> { fn peek(self) -> u32; }\n\
-               class Src2<T> { id: u32 }\n\
-               impl<T> Src2<T> {\n\
-                   pub fn peek(self) -> u32 { return self.id; }\n\
-               }\n\
-               pub fn read_id<T>(a: Read<T>) -> u32 {\n\
-                   return a.peek();\n\
-               }\n\
-               class W {\n\
-                   a$: Src2<i64>;\n\
-                   b$: Src2<str>;\n\
-                   c$: Src2<f64>;\n\
-                   d$: Src2<bool>;\n\
-               }\n\
-               entry fn main() -> u32 {\n\
-                   let w = W { a$: Src2 { id: 1 }, b$: Src2 { id: 2 }, c$: Src2 { id: 3 }, d$: Src2 { id: 4 } };\n\
-                   let a: Read<i64> = w.a$;\n\
-                   let b: Read<str> = w.b$;\n\
-                   let c: Read<f64> = w.c$;\n\
-                   let d: Read<bool> = w.d$;\n\
-                   let total: u32 = 0;\n\
-                   total = total + read_id(a);\n\
-                   total = total + read_id(b);\n\
-                   total = total + read_id(c);\n\
-                   total = total + read_id(d);\n\
-                   return total;\n\
-               }\n";
+    let src = "interface Read<T> { fn peek(self) -> u32; }\n               class Src2<T> { id: u32; \n\n                   pub fn peek(self) -> u32 { return self.id; }\n               }\n                              pub fn read_id<T>(a: Read<T>) -> u32 {\n                   return a.peek();\n               }\n               class W {\n                   a$: Src2<i64>;\n                   b$: Src2<str>;\n                   c$: Src2<f64>;\n                   d$: Src2<bool>;\n               }\n               entry fn main() -> u32 {\n                   let w = W { a$: Src2 { id: 1 }, b$: Src2 { id: 2 }, c$: Src2 { id: 3 }, d$: Src2 { id: 4 } };\n                   let a: Read<i64> = w.a$;\n                   let b: Read<str> = w.b$;\n                   let c: Read<f64> = w.c$;\n                   let d: Read<bool> = w.d$;\n                   let total: u32 = 0;\n                   total = total + read_id(a);\n                   total = total + read_id(b);\n                   total = total + read_id(c);\n                   total = total + read_id(d);\n                   return total;\n               }\n";
     let first = compile(src);
     assert!(first.diags.is_empty(), "{:?}", first.diags);
     let bin1 = rut_core::binary::encode(&first.program.expect("first program"));

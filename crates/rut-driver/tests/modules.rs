@@ -171,10 +171,7 @@ fn binary_round_trips_the_whole_surface() {
          entry fn main() -> i32 { let p: Point = origin(); return p.x; }\n",
         &[(
             "geo",
-            "pub struct Point { x: i32; y: i32; }\n\
-             impl Point { pub fn area(self) -> i32 { return self.x * self.y; } }\n\
-             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n\
-             entry fn main() -> i32 { return 0; }\n",
+            "pub struct Point { x: i32; y: i32; \n pub fn area(self) -> i32 { return self.x * self.y; } }\n             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n             entry fn main() -> i32 { return 0; }\n",
         )],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -484,8 +481,11 @@ fn a_tuple_does_not_forge_a_dependency_record() {
          }\n",
         &[(
             "lib",
-            "pub class Secret { tag: str; n: i32; }\n\
-             impl Secret { pub fn show(self) -> i32 { return self.n; } }\n",
+            "pub class Secret {\n\
+             \x20   tag: str;\n\
+             \x20   n: i32;\n\
+             \x20   pub fn show(self) -> i32 { return self.n; }\n\
+             }\n",
         )],
     );
     assert!(

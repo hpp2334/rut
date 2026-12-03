@@ -230,6 +230,10 @@ pub(super) struct P<'a> {
     /// the source byte the last consumed content ended at — the
     /// comment/blank arithmetic's cursor
     passed: u32,
+    /// trailing-drain ceiling for the current body: a comment run
+    /// at/after this byte belongs to the enclosing element, not the
+    /// last member (the one-line `struct A { x: i32; } // note` case)
+    drain_hi: u32,
     out: String,
     /// current indent level (times `indent_width` spaces on fresh lines)
     level: usize,
@@ -265,6 +269,7 @@ impl<'a> P<'a> {
             runs,
             ri: 0,
             passed: 0,
+            drain_hi: u32::MAX,
             out: String::new(),
             level: 0,
             pending: Some(0),
@@ -498,7 +503,7 @@ impl<'a> P<'a> {
         let end_line = self.line_of(content_hi);
         let mut consumed = false;
         while let Some(r) = self.runs.get(self.ri).cloned() {
-            if !r.trailing || self.line_of(r.lo) != end_line {
+            if r.lo >= self.drain_hi || !r.trailing || self.line_of(r.lo) != end_line {
                 break;
             }
             self.sp();
@@ -783,7 +788,7 @@ impl<'a> P<'a> {
                     self.text("host ");
                 }
                 self.text("struct ");
-                self.ty_decl(d.name.ident, &d.generics, &[]);
+                self.ty_decl(d.name.ident, &d.generics, &d.requires);
                 self.body_of_fields_methods(&d.fields, &d.methods, Some(span));
             }
             ItemRef::Class(h) => {
@@ -795,17 +800,27 @@ impl<'a> P<'a> {
                 self.text("class ");
                 self.ty_decl(d.name.ident, &d.generics, &d.requires);
                 // the positional one-field decl prints back in its
-                // spelling — never as the desugared braced body
+                // spelling — never as the desugared braced body; a
+                // method-only body follows the wrapped type when the
+                // class declares methods
+                let mut printed = false;
                 if d.newtype {
                     if let Some(f) = d.fields.first().and_then(|f| f.as_field()) {
                         let fd = f.get(self.a);
                         self.text("(");
                         self.ty(fd.ty);
-                        self.text(");");
-                        return;
+                        self.text(")");
+                        if d.methods.is_empty() {
+                            self.text(";");
+                        } else {
+                            self.methods_body(&d.methods, span);
+                        }
+                        printed = true;
                     }
                 }
-                self.body_of_fields_methods(&d.fields, &d.methods, Some(span));
+                if !printed {
+                    self.body_of_fields_methods(&d.fields, &d.methods, Some(span));
+                }
             }
             ItemRef::Interface(h) => {
                 let d = h.get(self.a);
@@ -827,18 +842,6 @@ impl<'a> P<'a> {
                     self.text(">");
                 }
                 self.iface_body(&d.methods, span);
-            }
-            ItemRef::Impl(h) => {
-                let d = h.get(self.a);
-                self.text("impl");
-                if !d.generics.is_empty() {
-                    self.gen_only(&d.generics);
-                    self.sp();
-                } else {
-                    self.sp();
-                }
-                self.ty(d.target);
-                self.methods_body(&d.methods, span);
             }
             ItemRef::Fn(h) => {
                 let f = h.get(self.a);
@@ -887,20 +890,6 @@ impl<'a> P<'a> {
         self.text(">");
     }
 
-    fn gen_only(&mut self, gens: &[IdentId]) {
-        if gens.is_empty() {
-            return;
-        }
-        self.text("<");
-        let gs = gens
-            .iter()
-            .map(|&g| self.a.name(g).to_string())
-            .collect::<Vec<_>>()
-            .join(", ");
-        self.text(&gs);
-        self.text(">");
-    }
-
     fn body_of_fields_methods(
         &mut self,
         fields: &[FieldRef],
@@ -911,6 +900,12 @@ impl<'a> P<'a> {
         self.text("{");
         if let Some(e) = enclosing {
             self.passed = self.passed.max(e.lo);
+        }
+        let saved_drain = self.drain_hi;
+        if let Some(e) = enclosing {
+            // a trailing comment after the body's `}` belongs to the
+            // enclosing item, not to the last field/method
+            self.drain_hi = e.hi;
         }
         self.level += 1;
         self.nl();
@@ -923,6 +918,7 @@ impl<'a> P<'a> {
         if let Some(e) = enclosing {
             self.drain_close(self.content_end(e));
         }
+        self.drain_hi = saved_drain;
         self.level -= 1;
         self.nl();
         self.text("}");
@@ -932,12 +928,15 @@ impl<'a> P<'a> {
         self.sp();
         self.text("{");
         self.passed = self.passed.max(enclosing.lo);
+        let saved_drain = self.drain_hi;
+        self.drain_hi = enclosing.hi;
         self.level += 1;
         self.nl();
         for m in methods {
             self.member_method(*m);
         }
         self.drain_close(self.content_end(enclosing));
+        self.drain_hi = saved_drain;
         self.level -= 1;
         self.nl();
         self.text("}");
@@ -947,12 +946,15 @@ impl<'a> P<'a> {
         self.sp();
         self.text("{");
         self.passed = self.passed.max(enclosing.lo);
+        let saved_drain = self.drain_hi;
+        self.drain_hi = enclosing.hi;
         self.level += 1;
         self.nl();
         for m in methods {
             self.member_method(*m);
         }
         self.drain_close(self.content_end(enclosing));
+        self.drain_hi = saved_drain;
         self.level -= 1;
         self.nl();
         self.text("}");

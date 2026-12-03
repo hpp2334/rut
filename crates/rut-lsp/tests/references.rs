@@ -159,9 +159,9 @@ fn fn_refs_cover_calls_and_the_decl_toggle() {
 #[test]
 fn type_refs_cover_type_positions_and_ctor_paths() {
     let mut s = S::boot();
-    let src = "class Circle {\n    r: f64;\n}\nimpl Circle {\n    fn area(self) -> f64 { return 3.14; }\n}\nfn go(c: Circle) -> f64 {\n    let w = Circle::new(1.0);\n    return c.area() + w.r;\n}\n";
-    // the decl of `Circle` → the param annotation, the impl head, the
-    // ctor path (NOT the field read `w.r` / members)
+    let src = "class Circle {\n    r: f64;\n\n    fn area(self) -> f64 { return 3.14; }\n}\nfn go(c: Circle) -> f64 {\n    let w = Circle::new(1.0);\n    return c.area() + w.r;\n}\n";
+    // the decl of `Circle` → the param annotation and the ctor path
+    // (NOT the field read `w.r` / members)
     assert_refs(
         &mut s,
         "file:///t/main.rut",
@@ -171,7 +171,6 @@ fn type_refs_cover_type_positions_and_ctor_paths() {
         6,
         &[
             byte_of(src, "c: Circle", 1) + 3,
-            byte_of(src, "impl Circle", 1) + 5,
             byte_of(src, "= Circle::new", 1) + 2,
         ],
     );
@@ -180,7 +179,7 @@ fn type_refs_cover_type_positions_and_ctor_paths() {
 #[test]
 fn method_refs_need_the_receiver_type() {
     let mut s = S::boot();
-    let src = "class Circle {\n    r: f64;\n}\nstruct Box2 {\n    s: f64;\n}\nimpl Circle {\n    fn area(self) -> f64 { return 3.14; }\n}\nimpl Box2 {\n    fn area(self) -> f64 { return 1.0; }\n}\nfn go(c: Circle, b: Box2) -> f64 {\n    let a = c.area();\n    let z = b.area();\n    return a + z;\n}\n";
+    let src = "class Circle {\n    r: f64;\n\n    fn area(self) -> f64 { return 3.14; }\n}\nstruct Box2 {\n    s: f64;\n\n    fn area(self) -> f64 { return 1.0; }\n}\nfn go(c: Circle, b: Box2) -> f64 {\n    let a = c.area();\n    let z = b.area();\n    return a + z;\n}\n";
     let uri = "file:///t/main.rut";
     // references on Circle's `area` decl: the `c.area()` call, whose
     // receiver types to Circle — but NOT `b.area()`
@@ -621,7 +620,7 @@ both_uri_shapes! {
         assert_eq!(hits.len(), 3, "{hits:?}");
         assert!(hits.iter().any(|l| l["uri"] == rut_new::at("src/m/mod.rut")), "{hits:?}");
         // a same-file method
-        let src = "struct R1 { n: i32 }\nimpl R1 {\n    fn go(self) -> i32 { return self.n; }\n}\nfn k() -> i32 { let r = R1 { n: 1 }; return r.go(); }\n";
+        let src = "struct R1 { n: i32; \n    fn go(self) -> i32 { return self.n; }\n}\nfn k() -> i32 { let r = R1 { n: 1 }; return r.go(); }\n";
         assert_refs(&mut s, &uri, src, "r.go()", 1, 2, &[byte_of(src, "r.go()", 1) + 2]);
     }
 }

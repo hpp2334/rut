@@ -1846,12 +1846,21 @@ fn validate_surface(
     // tag, so a per-block bound would need one (the funcs lane's
     // re-export caveat).
     for t in &s.type_exports {
-        if t.local as usize >= types_len {
-            let tname = s.names.name(t.name);
-            return Err(format!(
-                "bad surface type export `{tname}` (local {} outside the carried types)",
-                t.local
-            ));
+        match t.scope {
+            // a scoped row names a packed id (the boot-table alias rows
+            // spell `Some(BOOT_SCOPE)`, a `pub use` row its declaring unit):
+            // validate through the same packed-id door as every other type
+            // reference, not against this program's carried block.
+            Some(scope) => ty(crate::id::pack(scope, t.local))?,
+            None => {
+                if t.local as usize >= types_len {
+                    let tname = s.names.name(t.name);
+                    return Err(format!(
+                        "bad surface type export `{tname}` (local {} outside the carried types)",
+                        t.local
+                    ));
+                }
+            }
         }
     }
     Ok(())
@@ -3308,6 +3317,29 @@ mod tests {
         // the guard: the same row at a lawful local decodes unchanged
         p.surface.type_exports[0].local = 0;
         let q = decode(&encode(&p)).expect("a well-formed surface decodes");
+        assert_eq!(q.surface, p.surface);
+    }
+
+    #[test]
+    fn decode_accepts_a_boot_scoped_alias_export() {
+        // `pub type Meters = i64;` exports a transparent alias whose
+        // `local` is the shared boot id (8), not a row in the carried
+        // block. The scoped row validates through the packed-id door.
+        let mut p = sample();
+        let meters = p.interner.intern("Meters");
+        p.surface.types = p.types.types[boot_len() as usize..].to_vec();
+        p.surface.type_exports.push(SurfaceType {
+            name: meters,
+            local: crate::types::TY_I64,
+            is_class: false,
+            is_generic: false,
+            newtype: false,
+            params: Vec::new(),
+            scope: Some(crate::id::BOOT_SCOPE),
+            owner: None,
+        });
+        p.surface.names = p.interner.clone();
+        let q = decode(&encode(&p)).expect("a boot-scoped alias is a lawful type export");
         assert_eq!(q.surface, p.surface);
     }
 

@@ -1,10 +1,10 @@
-# Interfaces and impl blocks
+# Interfaces and dispatch
 
 An interface declares a set of method signatures; a type satisfies it
 by **having the members**. Satisfaction is **structural** — there is
-no admission step, no registration, no `impl Interface for Type`
-anywhere in the language: `impl T { .. }` (the type's own inherent
-impl) is the only impl form, and the boundary check is the whole law.
+no admission step, no registration, and no second member home: a
+`struct` or `class` declares its members in its own body, and the
+boundary check is the whole law.
 The one-mechanism-per-job philosophy behind this is in
 [interfaces and dispatch](../core-concepts/interfaces-and-dispatch.md);
 the full story is in
@@ -32,8 +32,8 @@ nothing: a flat member set, compose by declaring the members.
 ## Satisfying an interface
 
 Satisfaction is membership. Give the type a `pub` member for every
-interface member, on the type's own inherent impl, and it satisfies —
-nothing else to write:
+interface member, in the type's own body, and it satisfies — nothing
+else to write:
 
 ```rut
 use ink::{ Logger };
@@ -43,12 +43,12 @@ pub interface Shape {
     fn name(self) -> str;
 }
 
-class Circle { r: f64; }
+class Circle { r: f64; 
 
-impl Circle {
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
     pub fn name(self) -> str { return "circle"; }
 }
+
 
 entry fn main() {
     let log = Logger("interfaces");
@@ -67,10 +67,10 @@ Rules worth knowing:
   parameter types, return type, and `async` spelling, exactly.
   A member that is almost right is not right: the diagnostic names the
   first mismatching member.
-- **Members live on the type's own inherent impl**, in the type's
-  module. `impl Circle { pub fn area(self) -> f64 { .. } }` is where
-  the member set comes from; there is no second impl form to reach
-  for.
+- **Members live in the type's own body**, where the type is declared.
+  `pub fn area(self) -> f64 { .. }` inside `class Circle { .. }` is
+  where the member set comes from; there is no second member home to
+  reach for.
 - **Only the type's own public members count.** A used package's type
   satisfies through the members its own module spells; you cannot add
   members to a foreign type, and nothing you write can register a
@@ -84,25 +84,26 @@ Rules worth knowing:
   empty member set is vacuously true. There is no marker idiom: if a
   declaration needs to mean something, it spells a member.
 
-## Inherent impls
+## The body is the member home
 
-`impl Type { .. }` is where a type's own methods live: class methods
-like `new`, instance methods, helpers. It compiles only in the module
-that declares the type. A generic type's inherent impl declares its
-binders up front: `impl<T> Vec<T> { .. }`.
+A type's own methods — class methods like `new`, instance methods,
+helpers — live in the type's body: after the fields of a braced type,
+or in the optional body after the wrapped position of a newtype. A
+generic type's binders sit on the type head, so `class Vec<T> { .. }`
+gives every body method its `T`; `requires` bounds ride the head too.
 
 ```rut
 use ink::{ Logger };
 
 class Circle {
     r: f64;
-}
 
-impl Circle {
+
     pub fn new(r: f64) -> Self {
         return Self { r: r };
     }
 }
+
 
 entry fn main() {
     let log = Logger("interfaces");
@@ -115,8 +116,8 @@ entry fn main() {
 r=1
 ```
 
-Every member the satisfaction law reads comes from here — public
-members of the type's inherent impl, and nothing else.
+Every member the satisfaction law reads comes from here — the public
+members of the type's body, and nothing else.
 
 ## Using interface values
 
@@ -134,18 +135,18 @@ pub interface Shape {
     fn name(self) -> str;
 }
 
-class Circle { r: f64; }
-class Square { side: f64; }
+class Circle { r: f64; 
 
-impl Circle {
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
     pub fn name(self) -> str { return "circle"; }
 }
+class Square { side: f64; 
 
-impl Square {
     pub fn area(self) -> f64 { return self.side * self.side; }
     pub fn name(self) -> str { return "square"; }
 }
+
+
 
 fn describe(s: Shape) -> str {
     return f"{s.name()}={s.area()}";
@@ -193,11 +194,11 @@ pub interface Shape {
     fn area(self) -> f64;
 }
 
-class Square { side: f64; }
+class Square { side: f64; 
 
-impl Square {
     pub fn area(self) -> f64 { return self.side * self.side; }
 }
+
 
 entry fn main() {
     let log = Logger("interfaces");
@@ -223,16 +224,16 @@ pub interface Shape {
     fn area(self) -> f64;
 }
 
-class Circle { r: f64; }
-class Square { side: f64; }
+class Circle { r: f64; 
 
-impl Circle {
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
 }
+class Square { side: f64; 
 
-impl Square {
     pub fn area(self) -> f64 { return self.side * self.side; }
 }
+
+
 
 entry fn main() {
     let log = Logger("interfaces");
@@ -255,8 +256,8 @@ total=12.14159 n=2
 
 Primitives, arrays, tuples, and `?T` have no inherent members, so they
 can never satisfy — and no layer will invent a satisfaction for you.
-The route in is a **newtype class**: a one-field wrapper whose
-inherent impl carries the members, spelled at every call site:
+The route in is a **newtype class**: a one-field wrapper whose optional
+body declares the members, spelled at every call site:
 
 ```rut
 use ink::{ Logger };
@@ -265,11 +266,12 @@ pub interface Show {
     fn show(self) -> str;
 }
 
-class NumI64(i64);
+class NumI64(i64) {
 
-impl NumI64 {
     pub fn show(self) -> str { return str(self.inner); }
+
 }
+
 
 fn print_it(x: Show) -> str { return x.show(); }
 
@@ -308,16 +310,16 @@ pub interface Shape {
     fn area(self) -> f64;
 }
 
-class Circle { r: f64; }
-class Square { side: f64; }
+class Circle { r: f64; 
 
-impl Circle {
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
 }
+class Square { side: f64; 
 
-impl Square {
     pub fn area(self) -> f64 { return self.side * self.side; }
 }
+
+
 
 entry fn main() {
     let log = Logger("interfaces");
@@ -350,25 +352,25 @@ makes interface use legal inside the body: `let w: Labeled = x;`.
 
 ## Making your type iterable
 
-A type becomes a `for..of` target by marking an inherent member
-`[iterable]` — the bracket marker designates the member (the NAME is
-free; the element type falls out of the member's own emit parameter).
-No import is needed — the marker word IS the designation; the built-in
+A type becomes a `for..of` target by marking a body method
+`[iterable]` — the bracket marker designates the method (the NAME is
+free; the element type falls out of the method's own emit parameter).
+No import is needed — the marker word IS the designation; the builtin
 sequences never mark one:
 
 ```rut
 use pouch::{ Vec };
 use ink::{ Logger };
 
-class CountUp { n: i32; }
+class CountUp { n: i32; 
 
-impl CountUp {
     [iterable] pub fn iterate(self, emit: fn(i32) -> bool) {
         for (let i = 1; i <= self.n; i += 1) {
             if (!emit(i)) { return; }   // false = stop
         }
     }
 }
+
 
 entry fn main() {
     let log = Logger("iter");
@@ -408,18 +410,18 @@ pub interface Shape {
     fn name(self) -> str;
 }
 
-class Circle { r: f64; }
-class Square { side: f64; }
+class Circle { r: f64; 
 
-impl Circle {
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
     pub fn name(self) -> str { return "circle"; }
 }
+class Square { side: f64; 
 
-impl Square {
     pub fn area(self) -> f64 { return self.side * self.side; }
     pub fn name(self) -> str { return "square"; }
 }
+
+
 
 fn describe(s: Shape) -> str {
     return f"{s.name()}={s.area()}";

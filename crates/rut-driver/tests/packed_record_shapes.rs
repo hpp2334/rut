@@ -37,9 +37,7 @@ class Todo {
 class TodoList {
     items: Vec<Todo>;
     next_id: i32;
-}
 
-impl TodoList {
     fn new() -> Self {
         return Self { items: Vec::new(), next_id: 1 };
     }

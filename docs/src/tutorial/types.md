@@ -8,10 +8,9 @@ rut has three user-defined type forms, each with one job:
 - **`class`** — a sealed record: private fields, construction through
   class methods only.
 
-A `struct` body is fields only — a `fn` inside it is a parse error. A
-**class** body may also declare its methods inline: the same inherent
-member surface an `impl` block declares (and `impl T { .. }`, in T's own
-module, stays the other spelling). The reference pages are
+A `struct` or `class` declares its fields **and** its methods in one
+body — fields first, then methods. An enum declares variants only;
+its helpers are free functions. The reference pages are
 [structs](../reference/structs.md),
 [enums](../reference/enums.md), and
 [classes and constructors](../reference/classes.md).
@@ -45,10 +44,9 @@ under it to read or spell.
 
 `when` over an enum must be exhaustive — every member, or an `else`
 arm (see [control flow and when](control-flow.md)). Enums render as
-their member name in format strings. Enums take `impl` blocks —
-non-self methods on the name, `self` methods on a value (a marked
-`[iterable] fn` makes `for (let v of l)` walk) —
-see [enums](../reference/enums.md).
+their member name in format strings. An enum is variants only — a
+helper such as `default_color()` is an ordinary free function, not a
+member (see [enums](../reference/enums.md)).
 
 ## Structs — open records
 
@@ -92,11 +90,10 @@ covered by the field's declared initializer. Omitting a field with no
 initializer is a compile error, and so is spelling a field twice (see
 [structs](../reference/structs.md) for the exact diagnostics).
 
-All fields are public, always — member visibility in a struct is a
-compile error. Privacy is what classes are for. Methods live in
-`impl` blocks with real visibility — `pub fn` exports cross-module,
-plain `fn` stays module-private (see
-[structs](../reference/structs.md)).
+All fields are public, always — field visibility in a struct is a
+compile error. Privacy is what classes are for. Body methods take real
+visibility — `pub fn` exports cross-module, plain `fn` stays
+module-private (see [structs](../reference/structs.md)).
 
 **Structs share.** A struct value is a handle to a heap cell:
 assignment, arguments, and returns all pass the handle, and a write
@@ -178,9 +175,7 @@ use ink::{ Logger };
 
 class Counter {
     n: i32 = 0;             // module-private — the class's business
-}
 
-impl Counter {
     pub fn new() -> Self {                 // the construction surface
         return Self { };                   // the class-private literal
     }
@@ -211,7 +206,7 @@ The pieces:
   `Version::parse(s)`, `Rect::from_square(s)` — any no-`self` method
   returning `Self` is a constructor. `new` is a convention, not syntax.
 - **The `Self { .. }` literal is class-private** — legal anywhere in
-  the class's own impl block, never outside. This is the seal.
+  the class's own body, never outside. This is the seal.
 - **Instance methods spell `self` explicitly** as the first parameter;
   every method may write (mutability is the default). A computed
   property is a method (`c.count()`).
@@ -225,9 +220,8 @@ use ink::{ Logger };
 class Rect {
     w: f32;
     h: f32;
-}
 
-impl Rect {
+
     pub fn new(w: f32, h: f32) -> Self {
         if (w <= 0 || h <= 0) {
             panic("Rect: negative extents");
@@ -241,6 +235,7 @@ impl Rect {
 
     pub fn area(self) -> f32 { return self.w * self.h; }
 }
+
 
 entry fn main() {
     let log = Logger("rect");
@@ -287,7 +282,7 @@ A *try*-constructor answers the nullable — `nil` is a failed
 validation, not a crash:
 
 ```rut
-impl Version {
+class Version {
     pub fn parse(s: str) -> ?Version {
         // ... split "1.2" — on failure:
         return nil;
@@ -301,7 +296,7 @@ functions; polymorphism is structural interfaces — the next chapter.
 
 ## Visibility recap
 
-- Struct members: public, always.
+- Struct fields: public, always.
 - Class members: unannotated is module-private; `pub` exposes to
   importers (also `pub(super)`, `pub(pkg)`).
 - The types themselves follow the same rule: `pub class Vec<T>` is
@@ -323,9 +318,8 @@ use ink::{ Logger };
 
 class Counter {
     n: i32 = 0;
-}
 
-impl Counter {
+
     pub fn new() -> Self {
         return Self { };
     }
@@ -337,12 +331,12 @@ impl Counter {
     pub fn count(self) -> i32 { return self.n; }
 }
 
+
 class Rect {
     w: f32;
     h: f32;
-}
 
-impl Rect {
+
     pub fn new(w: f32, h: f32) -> Self {
         if (w <= 0 || h <= 0) {
             panic("Rect: negative extents");
@@ -356,6 +350,7 @@ impl Rect {
 
     pub fn area(self) -> f32 { return self.w * self.h; }
 }
+
 
 entry fn main() {
     let log = Logger("classes");
@@ -372,4 +367,4 @@ entry fn main() {
 count=2 area=12 square=4
 ```
 
-Next: [interfaces and impl blocks](interfaces.md).
+Next: [interfaces and dispatch](interfaces.md).

@@ -157,12 +157,12 @@ fn corpus_dump_trees_match_through_format() {
     );
 }
 
-/// the structural-interfaces fork: an `interface` and its satisfying
-/// inherent `impl` round-trip — the printed source reparses clean and
+/// the structural-interfaces fork: an `interface` and the satisfying
+/// type body round-trip — the printed source reparses clean and
 /// formatting is idempotent, and the printer spells the new forms
-/// (`interface Name { .. }`, `impl T { .. }` — no `for` clause).
+/// (`interface Name { .. }`, a type's methods in its own body).
 #[test]
-fn interface_and_inherent_impl_round_trip() {
+fn interface_and_body_methods_round_trip() {
     let src = "\
 pub interface Shape {
     fn area(self) -> f64;
@@ -174,9 +174,7 @@ interface Wrap<T> {
 
 class Circle {
     r: f64;
-}
 
-impl Circle {
     pub fn area(self) -> f64 { return self.r * 3.0; }
 }
 ";
@@ -193,13 +191,10 @@ impl Circle {
     );
     assert!(out.contains("interface Wrap<T> {"), "generics print: {out}");
     assert!(
-        out.contains("impl Circle {"),
-        "inherent impl prints without a for-clause: {out}"
+        out.contains("class Circle {") && out.contains("pub fn area(self) -> f64"),
+        "the body method prints in the type body: {out}"
     );
-    assert!(
-        !out.contains(" for "),
-        "no impl-for spelling anywhere: {out}"
-    );
+    assert!(!out.contains("impl "), "no impl spelling anywhere: {out}");
     let q = parse_with_recover(out.clone(), Mode::Impl);
     assert!(
         q.ast().is_clean(),
@@ -209,6 +204,59 @@ impl Circle {
     let out2 =
         rut_fmt::format(&out, Mode::Impl, &rut_fmt::Style::default()).expect("fmt(fmt) accepts it");
     assert_eq!(out2, out, "formatting must be idempotent");
+}
+
+/// a newtype body prints after the wrapped type (methods only), and a
+/// bare newtype keeps its `;`.
+#[test]
+fn newtype_body_and_bare_newtype_print_their_spellings() {
+    let with_body = "class Meters(f64) {\n    pub fn get(self) -> f64 { return self.inner; }\n}\n";
+    let out =
+        rut_fmt::format(with_body, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
+    assert!(out.contains("class Meters(f64) {"), "{out}");
+    assert!(out.contains("pub fn get(self) -> f64"), "{out}");
+    assert!(!out.contains(");"), "a body newtype takes no `;`: {out}");
+    let bare = "class JsonI64(i64);\n";
+    let out =
+        rut_fmt::format(bare, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
+    assert!(out.contains("class JsonI64(i64);"), "{out}");
+}
+
+/// a struct head prints its `requires` bounds.
+#[test]
+fn struct_requires_prints() {
+    let src = "struct Box<K requires Hash> {\n    k: K;\n}\n";
+    let out = rut_fmt::format(src, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
+    assert!(out.contains("struct Box<K requires Hash> {"), "{out}");
+}
+
+/// a newtype body's trailing comment stays on the declaration and the
+/// next item keeps its own line (the `end_el` pass must not be skipped).
+#[test]
+fn newtype_body_trailing_comment_stays_on_the_decl() {
+    let src = "class M(i64) {\n    fn f(self) -> i64 { return self.inner; }\n} // trailing note\nfn g() { }\n";
+    let out = rut_fmt::format(src, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
+    assert!(out.contains("} // trailing note"), "{out}");
+    assert!(!out.contains("// trailing note\n)"), "{out}");
+    assert!(
+        out.contains("// trailing note\nfn g()"),
+        "the next item keeps its line: {out}"
+    );
+}
+
+#[test]
+fn fields_only_body_trailing_comment_stays_on_the_decl() {
+    let src = "struct A { x: i32; } // trailing note\nfn g() { }\n";
+    let out = rut_fmt::format(src, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
+    assert!(out.contains("} // trailing note"), "{out}");
+    assert!(
+        !out.contains("x: i32; // trailing note"),
+        "the comment belongs to the decl, not the last field: {out}"
+    );
+    assert!(
+        out.contains("// trailing note\nfn g()"),
+        "the next item keeps its line: {out}"
+    );
 }
 
 /// The leaf law — a `*` on a use line is refused (the parser's

@@ -1,6 +1,6 @@
 // flow/src/mod.rut — the push pipeline: `Flow<E>` is a chainable wrapper
 // over THE push contract. Rut's iteration is push-style, one schema: a
-// type is iterable when an inherent impl marks a member `[iterable]`
+// type is iterable when its own body marks a member `[iterable]`
 // and a `for..of` calls that ONE designated member (`emit` answering
 // `false` stops); a Flow is the same drive
 // wrapped in adapters — every stage wraps `drive` in one new closure
@@ -18,7 +18,7 @@
 // groups under identity dirs).
 
 // The entry interface: a source becomes a pipeline. A type satisfies
-// it STRUCTURALLY — by having `into_flow` on its own inherent impl —
+// it STRUCTURALLY — by having `into_flow` in its own body —
 // so `Flow` itself carries the identity member, and the builtin
 // structural targets (which can carry no members) enter through the
 // spelled adapters (`ArrFlow(xs).into_flow()`). Generic
@@ -43,9 +43,7 @@ pub interface FromFlow<E> {
 // stays drained (one drive per chain end).
 pub class Flow<E> {
     drive: fn(fn(E) -> bool) -> nil;
-}
 
-impl<E> Flow<E> {
     // Wrap a raw push fn: the escape hatch for hand-written sources.
     pub fn new(d: fn(fn(E) -> bool) -> nil) -> Self {
         return Flow { drive: d };
@@ -156,6 +154,14 @@ impl<E> Flow<E> {
                 },
             );
     }
+
+    [iterable] pub fn iterate(self, emit: fn(E) -> bool) {
+        (self.drive)(emit);
+    }
+
+    pub fn into_flow(self) -> Flow<E> {
+        return self;
+    }
 }
 
 // take/skip's one-field counters — records, so the drive closure's
@@ -172,37 +178,25 @@ struct FoldState<A> {
 }
 
 // A Flow IS an iterable — the for..of weave reads the designated
-// member. The marked member on the class's own inherent impl: the
+// member. The marked member on the class's own body: the
 // exact shape the for-of dispatch keys, `pub` so every consumer's
 // loops (and the flow sinks) drive it. The element type E falls out
 // of the marked member's own emit parameter.
-impl<E> Flow<E> {
-    [iterable] pub fn iterate(self, emit: fn(E) -> bool) {
-        (self.drive)(emit);
-    }
-}
 
 // ---- the satisfaction rows ----
 
 // The identity member: a chain re-enters as a source, so generic
 // `X requires IntoFlow<E>` code accepts pipelines unchanged. `Flow`'s
-// own inherent impl carries it — the one registration-free row.
-impl<E> Flow<E> {
-    pub fn into_flow(self) -> Flow<E> {
-        return self;
-    }
-}
+// own body carries it — the one registration-free row.
 
 // The builtin structural targets carry no members (primitives and
 // composites never satisfy anything), so they enter through the
-// spelled adapters — newtype classes whose inherent impls carry
+// spelled adapters — newtype classes whose bodies carry
 // `into_flow`.
 
 // The fixed array: a fused loop over the shared handle, the emit's
 // `false` stopping the walk.
-pub class ArrFlow<T>([T]);
-
-impl<T> ArrFlow<T> {
+pub class ArrFlow<T>([T]) {
     pub fn into_flow(self) -> Flow<T> {
         return
             Flow::new(
@@ -217,9 +211,7 @@ impl<T> ArrFlow<T> {
     }
 }
 
-pub class StrFlow(str);
-
-impl StrFlow {
+pub class StrFlow(str) {
     pub fn into_flow(self) -> Flow<str> {
         return
             Flow::new(
@@ -234,9 +226,7 @@ impl StrFlow {
     }
 }
 
-pub class BytesFlow(bytes);
-
-impl BytesFlow {
+pub class BytesFlow(bytes) {
     pub fn into_flow(self) -> Flow<u8> {
         return
             Flow::new(
@@ -262,7 +252,7 @@ impl BytesFlow {
 //
 // THE WRAPPER LAW (the structural-interfaces fork): `Vec` is pouch's
 // class, and satisfaction is having the members on the type's own
-// inherent impl — flow cannot grow members on another module's class.
+// body — flow cannot grow members on another module's class.
 // The adapters are the spelled manufacture: `VecFlow(xs).into_flow()`
 // at the entry, `VecFlow<T>::from_flow(pipe)` at the sink (the call
 // site spells it; nothing is auto-inserted).
@@ -273,9 +263,7 @@ use pouch::{ Vec };
 // fused loop (the same walk `for..of` fuses), the emit's `false`
 // stopping it; `from_flow` materializes the pipeline into a fresh Vec
 // and wraps it, `collected` unwraps.
-pub class VecFlow<T>(Vec<T>);
-
-impl<T> VecFlow<T> {
+pub class VecFlow<T>(Vec<T>) {
     pub fn into_flow(self) -> Flow<T> {
         return
             Flow::new(
@@ -300,7 +288,9 @@ impl<T> VecFlow<T> {
     }
 
     // the wrapper's unwrap: the materialized Vec
-    pub fn collected(self) -> Vec<T> { return self.inner; }
+    pub fn collected(self) -> Vec<T> {
+        return self.inner;
+    }
 }
 
 // ---- the mapset sink (over the nmapset dep) ------------------------
@@ -312,7 +302,7 @@ impl<T> VecFlow<T> {
 // IntoFlow for mapset is DEFERRED, not skipped silently: nmapset HAS
 // the walk (its `[iterable] iterate` on both classes), but no
 // `into_flow` member — and the wrapper law puts the member on the
-// type's own inherent impl, so flow cannot grow it on another
+// type's own body, so flow cannot grow it on another
 // module's class. Growing it nmapset-side would point nmapset at flow
 // (the `Flow` constructor lives one dep edge up), inverting the
 // direction that today runs flow -> nmapset; until that
@@ -323,14 +313,14 @@ use nmapset::{ HashSet };
 
 // The sink wrapper (the FromFlow member): the call site spells
 // `SetFlow<T>::from_flow(it)`, `items()` unwraps.
-pub class SetFlow<T>(HashSet<T>);
-
-impl<T> SetFlow<T> {
+pub class SetFlow<T>(HashSet<T>) {
     pub fn from_flow(it: Flow<T>) -> Self {
         let out: HashSet<T> = HashSet();
         it.iterate(fn (x: T) -> bool { out.put(x); return true; });
         return SetFlow(out);
     }
 
-    pub fn items(self) -> HashSet<T> { return self.inner; }
+    pub fn items(self) -> HashSet<T> {
+        return self.inner;
+    }
 }

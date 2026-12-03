@@ -18,9 +18,9 @@ pub(crate) struct DeclMap {
     /// type decls — class/struct/interface/enum/primitive/alias, in
     /// source order
     types: Vec<AnyHandle>,
-    /// fns — free fns (the crossing `host fn` rows included) and
-    /// impl-block methods (an impl method's owner derives from its
-    /// parent impl's target), in source order
+    /// fns — free fns (the crossing `host fn` rows included) and body
+    /// methods (a method's owner derives from its parent type decl),
+    /// in source order
     fns: Vec<AnyHandle>,
     /// module-scope consts
     consts: Vec<AnyHandle>,
@@ -38,16 +38,8 @@ pub(crate) fn decls_of(doc: &Document) -> DeclMap {
     let mut m = DeclMap::default();
     for item in ast.root().items(ast) {
         match item {
-            ItemRef::Class(h) => m.types.push(h.any()),
-            ItemRef::Struct(h) => m.types.push(h.any()),
-            ItemRef::Interface(h) => m.types.push(h.any()),
-            ItemRef::Enum(h) => m.types.push(h.any()),
-            ItemRef::Primitive(h) => m.types.push(h.any()),
-            ItemRef::Alias(h) => m.types.push(h.any()),
-            ItemRef::Fn(h) => m.fns.push(h.any()),
-            // the inherent impl owns its methods — they ride the fns
-            // list at the impl's own position
-            ItemRef::Impl(h) => {
+            ItemRef::Class(h) => {
+                m.types.push(h.any());
                 for meth in &h.get(ast).methods {
                     let MethodRef::Method(mh) = meth else {
                         continue; // the recovery slot renders no row
@@ -55,6 +47,20 @@ pub(crate) fn decls_of(doc: &Document) -> DeclMap {
                     m.fns.push(mh.any());
                 }
             }
+            ItemRef::Struct(h) => {
+                m.types.push(h.any());
+                for meth in &h.get(ast).methods {
+                    let MethodRef::Method(mh) = meth else {
+                        continue; // the recovery slot renders no row
+                    };
+                    m.fns.push(mh.any());
+                }
+            }
+            ItemRef::Interface(h) => m.types.push(h.any()),
+            ItemRef::Enum(h) => m.types.push(h.any()),
+            ItemRef::Primitive(h) => m.types.push(h.any()),
+            ItemRef::Alias(h) => m.types.push(h.any()),
+            ItemRef::Fn(h) => m.fns.push(h.any()),
             ItemRef::ModuleConst(h) => m.consts.push(h.any()),
             ItemRef::Use(h) => m.uses.push(h.any()),
             ItemRef::ModDecl(h) => m.mods.push(h.any()),

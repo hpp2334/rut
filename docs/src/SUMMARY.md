@@ -16,7 +16,7 @@
 - [Control flow and when](tutorial/control-flow.md)
 - [Functions, closures, and generics](tutorial/functions.md)
 - [Structs, enums, and classes](tutorial/types.md)
-- [Interfaces and impl blocks](tutorial/interfaces.md)
+- [Interfaces and dispatch](tutorial/interfaces.md)
 - [Errors and optionality](tutorial/errors.md)
 - [Modules and packages](tutorial/modules.md)
 - [Async: futures and await](tutorial/async.md)

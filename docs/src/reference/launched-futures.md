@@ -65,11 +65,11 @@ use core::{ DisposalContext };
 
 class Drops {
     n: u32;
-}
 
-impl Drops {
+
     [disposal] fn release(self, cx: DisposalContext) { self.n += 1; }
 }
+
 
 async fn job() -> nil {
     let buf = Drops { n: 0 };

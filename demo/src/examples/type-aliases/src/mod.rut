@@ -14,20 +14,24 @@ type Meters = i64;
 type Km = Meters;
 
 // the bound the generic fns name — an interface: a type satisfies it
-// by HAVING the member on its own inherent impl
+// by HAVING the member in its own body
 interface Labeled {
     fn label(self) -> str;
 }
 
-struct Ridge { h: i32 }
-struct Trench { d: i32 }
+struct Ridge {
+    h: i32;
 
-impl Ridge {
-    pub fn label(self) -> str { return "ridge"; }
+    pub fn label(self) -> str {
+        return "ridge";
+    }
 }
+struct Trench {
+    d: i32;
 
-impl Trench {
-    pub fn label(self) -> str { return "trench"; }
+    pub fn label(self) -> str {
+        return "trench";
+    }
 }
 
 // an interface bound: the concrete type must SATISFY the member set —
@@ -46,16 +50,15 @@ fn kind<T requires Ridge | Trench>(x: T) -> str {
 fn aliases() {
     let log = Logger("aliases");
 
-    let trip: Km = 1500;          // Km is Meters is i64 — all one type
-    let plain: Meters = trip;     // no conversion: the alias IS the target
+    let trip: Km = 1500; // Km is Meters is i64 — all one type
+    let plain: Meters = trip; // no conversion: the alias IS the target
 
     let r: Ridge = Ridge { h: 900 };
     let t: Trench = Trench { d: 400 };
 
     // name(r) and name(t) are two admitted instantiations of one generic
     log.info(f"trip={trip} plain={plain} {name(r)}/{name(t)} kind={kind(t)}");
-
-    // let n: i32 = name(t);        // ERROR: i32 has no impl Labeled —
+    // let n: i32 = name(t);        // ERROR: i32 has no Labeled member —
     //                              // the bound names itself at the call
     // let u: Ridge = Ridge { h: 1 };
     // let bad: Meters = u;         // ERROR: a struct is not i64

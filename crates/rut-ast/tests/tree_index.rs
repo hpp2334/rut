@@ -10,8 +10,8 @@ mod common;
 use common::parse;
 use rut_ast::parser::Mode;
 use rut_ast::{
-    AnyHandle, AstPrinter, BinaryNode, BlockNode, ErrorNode, ImplNode, LetStmtNode, MethodDeclNode,
-    ModuleNode, NodeKind, TyPathNode, WhenArmNode, WhenStmtNode,
+    AnyHandle, AstPrinter, BinaryNode, BlockNode, ClassNode, ErrorNode, LetStmtNode,
+    MethodDeclNode, ModuleNode, NodeKind, TyPathNode, WhenArmNode, WhenStmtNode,
 };
 
 const SRC: &str = "\
@@ -31,9 +31,7 @@ fn main() {
 
 class Boxed {
     v: i32;
-}
 
-impl Boxed {
     fn hit(self, v: i32) -> i32 {
         v + 1
     }
@@ -130,8 +128,8 @@ fn ancestors_walk_the_closed_positions() {
 fn parent_rows_answer_the_owners() {
     let (doc, _) = parse(SRC, Mode::Impl);
     let ast = doc.ast();
-    // the method's parent is its impl; the method body block's parent
-    // is the method; the root has no parent
+    // the method's parent is its type decl; the method body block's
+    // parent is the method; the root has no parent
     let plus = SRC.find("v + 1").unwrap() as u32 + 2;
     let bin = ast.node_at(plus).unwrap();
     let method = ast
@@ -140,8 +138,8 @@ fn parent_rows_answer_the_owners() {
         .expect("the binary sits inside hit()");
     let owner = ast.parent(method).expect("the method has an owner");
     assert!(
-        owner.is::<ImplNode>(),
-        "hit()'s owner is the impl, got {}",
+        owner.is::<ClassNode>(),
+        "hit()'s owner is the class, got {}",
         owner.kind_name()
     );
     let body = method
@@ -153,9 +151,9 @@ fn parent_rows_answer_the_owners() {
         .any();
     let body_owner = ast.parent(body).expect("the block has an owner");
     assert_eq!(body_owner, method, "the closed position names the method");
-    // and the impl's parent is the module
-    let module = ast.parent(owner).expect("the impl has an owner");
-    assert!(module.is::<ModuleNode>(), "the impl hangs off the module");
+    // and the class's parent is the module
+    let module = ast.parent(owner).expect("the class has an owner");
+    assert!(module.is::<ModuleNode>(), "the class hangs off the module");
     let root = ast.root().any();
     assert_eq!(ast.parent(root), None, "the root has no parent");
 }

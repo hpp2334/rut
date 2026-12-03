@@ -137,16 +137,7 @@ fn an_interface_type_argument_is_a_compile_error() {
     // knowable at compile time: interface objects are never boxed (the
     // seal law refuses them), so the recovery can never match — the
     // ONE sealed Future<T> exception rides the async lane
-    let src = "\
-interface Shape { fn area(self) -> f64; }
-struct Sq { s: f64 }
-impl Sq { pub fn area(self) -> f64 { return self.s * self.s; } }
-entry fn main() -> i32 {
-    let b = opaque(5);
-    let s: Shape = unopaque<Shape>(b);
-    return 0;
-}
-";
+    let src = "interface Shape { fn area(self) -> f64; }\nstruct Sq { s: f64 ;\n pub fn area(self) -> f64 { return self.s * self.s; } }\nentry fn main() -> i32 {\n    let b = opaque(5);\n    let s: Shape = unopaque<Shape>(b);\n    return 0;\n}\n";
     let ds = diags_of(src);
     assert!(
         ds.iter()

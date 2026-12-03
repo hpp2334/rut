@@ -322,21 +322,6 @@ impl<'a> Ctx<'a> {
             }
             return None;
         }
-        if let Some((ename, e)) = self
-            .enums
-            .iter()
-            .find(|(_, e)| self.types.dense(e.ty) == self.types.dense(concrete))
-            .cloned()
-        {
-            if let Some((_, node)) = e.methods.iter().find(|(n, _)| *n == name) {
-                return Some(MemberSrc::Local {
-                    node: *node,
-                    env: vec![],
-                    data: ename,
-                });
-            }
-            return None;
-        }
         // a used plain class: its carried rows are the surface. The
         // mirror's ledger key spells the TYPE's name (the owner's own
         // row claims under it) — never a placeholder
@@ -653,16 +638,7 @@ impl<'a> Ctx<'a> {
                 };
                 inherent || self.has_extern_method(ty, name)
             }
-            TyKind::Enum { .. } => {
-                // inherent: the enum's `impl` block — or a used enum's
-                // surface rows (the row target is the enum's type id)
-                let inherent = self
-                    .enums
-                    .iter()
-                    .find(|(_, e)| self.types.dense(e.ty) == self.types.dense(ty))
-                    .is_some_and(|(_, e)| e.methods.iter().any(|(n, _)| *n == name));
-                inherent || self.has_extern_method(ty, name)
-            }
+            TyKind::Enum { .. } => false,
             _ => false,
         }
     }

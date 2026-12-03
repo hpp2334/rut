@@ -72,7 +72,11 @@ fn item_names(ast: &crate::Ast, item: ItemRef, out: &mut Vec<(Span, IdentId)>) {
         }
         ItemRef::Struct(h) => {
             decl!(crate::StructNode, h);
-            member_names(ast, &h.get(ast).fields, &h.get(ast).methods, out);
+            let d = h.get(ast);
+            for (_, b) in &d.requires {
+                ty_names(ast, *b, out);
+            }
+            member_names(ast, &d.fields, &d.methods, out);
         }
         ItemRef::Class(h) => {
             decl!(crate::ClassNode, h);
@@ -85,14 +89,6 @@ fn item_names(ast: &crate::Ast, item: ItemRef, out: &mut Vec<(Span, IdentId)>) {
         ItemRef::Interface(h) => {
             decl!(crate::InterfaceNode, h);
             method_names(ast, &h.get(ast).methods, out);
-        }
-        ItemRef::Impl(h) => {
-            let d = h.get(ast);
-            ty_names(ast, d.target, out);
-            for (_, b) in &d.bounds {
-                ty_names(ast, *b, out);
-            }
-            method_names(ast, &d.methods, out);
         }
         ItemRef::Primitive(h) => {
             decl!(crate::PrimitiveNode, h);

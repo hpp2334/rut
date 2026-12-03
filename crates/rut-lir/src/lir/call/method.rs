@@ -658,44 +658,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.no_method_error(rt, name, sp);
             return Err(());
         }
-        // enums: inherent methods answer on the decl (same module) —
-        // self methods dispatch like a record's, `Self` binds the
-        // enum's own type; a used enum rides the exporter's surface
-        // rows.
-        if let TyKind::Enum { .. } = self.ctx.types.kind(rt).clone() {
-            if let Some((ename, e)) = self.ctx.enums.iter().find(|(_, e)| e.ty == rt).cloned() {
-                if let Some((_, mnode)) = e.methods.iter().find(|(mn, _)| *mn == name).cloned() {
-                    // the member-visibility law: enum members take the
-                    // `pub` dial like a class's
-                    let mvis = mnode.get(self.ctx.ast).vis();
-                    if let Some(msg) =
-                        self.ctx
-                            .member_vis_err(ename, mnode.span(self.ctx.ast), name, mvis)
-                    {
-                        self.ctx.err(sp, msg);
-                        return Err(());
-                    }
-                    return self.compile_inherent_call(
-                        ename,
-                        vec![],
-                        rt,
-                        mnode,
-                        rreg,
-                        generics,
-                        args,
-                        expected,
-                        sp,
-                    );
-                }
-            }
-            if let Some((ih, midx, subst, dname)) = self.find_extern_inherent(rt, name) {
-                return self.compile_extern_method_call(
-                    ih, midx, &subst, dname, rt, rreg, generics, args, expected, sp,
-                );
-            }
-            self.no_method_error(rt, name, sp);
-            return Err(());
-        }
         // primitives take no member surface beyond core's `builtin
         // impl` (checked above): capability on a primitive is
         // manufactured by spelling a wrapper class

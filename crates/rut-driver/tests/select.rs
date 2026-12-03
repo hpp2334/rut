@@ -197,8 +197,7 @@ use futures::{ launch_future, sleep, select2, Either2 };
 
 class Tracked {
     n: i32 = 0;
-}
-impl Tracked {
+
     [disposal] fn dispose_tracked(self, cx: DisposalContext) {
         Logger::new("t").info(f"gone {self.n}");
     }
@@ -257,8 +256,7 @@ use futures::{ launch_future, sleep, select_all };
 
 class Tracked {
     tag: str;
-}
-impl Tracked {
+
     [disposal] fn dispose_tracked(self, cx: DisposalContext) {
         Logger::new("t").info(f"cancelled {self.tag}");
     }

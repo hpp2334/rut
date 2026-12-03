@@ -1,6 +1,6 @@
 //! Collection: pass 1 declares types (enums, structs,
-//! classes, ifaces), pass 2 impls/fns/consts. Record payloads are slot arrays
-//!; impl methods enter the instantiation queue eagerly.
+//! classes, ifaces), pass 2 members/fns/consts. Record payloads are slot
+//! arrays; body methods enter the instantiation queue eagerly.
 
 use super::*;
 use rut_core::binary::IfaceDesc;
@@ -100,7 +100,7 @@ impl<'a> Ctx<'a> {
                         d.vis(),
                         d.name.ident,
                         &d.generics,
-                        &[],
+                        &d.requires,
                         &d.methods,
                     );
                 }
@@ -210,18 +210,16 @@ impl<'a> Ctx<'a> {
                 self.resolve_iface_sigs(*it, name, &methods)
             }
         }
-        // pass 2: impls, fns, consts
+        // pass 2: data-body members, fns, consts — each decl's
+        // member signatures resolve in ITS module (same as the
+        // pre-member-home per-item impl walk)
+        for (name, d) in self.datas.clone() {
+            self.cur_mod = self.mod_of(d.node.span(self.ast)).to_string();
+            self.validate_data_members(name, &d);
+        }
         for it in &items {
             self.cur_mod = self.mod_of(it.span(self.ast)).to_string();
             match *it {
-                // the one impl form: inherent
-                ItemRef::Impl(h) => {
-                    let (generics, target, methods) = {
-                        let d = h.get(self.ast);
-                        (d.generics.clone(), d.target, d.methods.clone())
-                    };
-                    self.collect_impl(it.span(self.ast), &generics, target, &methods)
-                }
                 ItemRef::Fn(fh) => {
                     let f = fh.get(self.ast).clone();
                     let is_pub = f.vis() == Vis::Pub;
@@ -432,7 +430,6 @@ impl<'a> Ctx<'a> {
             EnumDecl {
                 ty,
                 members: member_ids,
-                methods: Vec::new(),
                 node,
                 vis: _vis,
             },
@@ -684,7 +681,7 @@ impl<'a> Ctx<'a> {
             let mut ptys = Vec::new();
             for (i, p) in md.params.iter().enumerate() {
                 match *p {
-                    ParamRef::SelfParam(_) if i == 0 => {} // receiver — resolved at the impl
+                    ParamRef::SelfParam(_) if i == 0 => {} // receiver — resolved at the member
                     ParamRef::SelfParam(_) => {
                         self.err(p.span(self.ast), "`self` must be the first parameter");
                     }

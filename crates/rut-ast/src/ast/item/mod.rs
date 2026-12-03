@@ -6,7 +6,6 @@ mod class;
 mod const_decl;
 mod enum_decl;
 mod func;
-mod impl_block;
 mod import;
 mod module_decl;
 mod type_alias;
@@ -18,7 +17,6 @@ pub use class::{
 pub use const_decl::ModuleConstNode;
 pub use enum_decl::{EnumMemberNode, EnumNode, MemberRef};
 pub use func::{FnNode, ParamNode, ParamRef, SelfParamNode};
-pub use impl_block::ImplNode;
 pub use import::UseNode;
 pub use module_decl::{ModDeclNode, ModuleNode};
 pub use type_alias::AliasNode;
@@ -40,7 +38,6 @@ pub enum ItemRef {
     Struct(Handle<StructNode>),
     Class(Handle<ClassNode>),
     Interface(Handle<InterfaceNode>),
-    Impl(Handle<ImplNode>),
     Fn(Handle<FnNode>),
     Primitive(Handle<PrimitiveNode>),
     Error(Handle<ErrorNode>),
@@ -60,7 +57,6 @@ impl ItemRef {
             ItemRef::Struct,
             ItemRef::Class,
             ItemRef::Interface,
-            ItemRef::Impl,
             ItemRef::Fn,
             ItemRef::Primitive,
             ItemRef::Error,
@@ -124,12 +120,6 @@ impl ItemRef {
             _ => None,
         }
     }
-    pub fn as_impl(self) -> Option<Handle<ImplNode>> {
-        match self {
-            ItemRef::Impl(h) => Some(h),
-            _ => None,
-        }
-    }
     pub fn as_fn(self) -> Option<Handle<FnNode>> {
         match self {
             ItemRef::Fn(h) => Some(h),
@@ -155,7 +145,6 @@ impl ItemRef {
             ItemRef::Struct,
             ItemRef::Class,
             ItemRef::Interface,
-            ItemRef::Impl,
             ItemRef::Fn,
             ItemRef::Primitive,
             ItemRef::Error,

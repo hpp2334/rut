@@ -10,7 +10,7 @@ and [dependency kinds](../reference/dependency-kinds.md).
 ## What lives at module scope
 
 Module scope contains **declarations only**: `use`, `const`, `fn`,
-`struct`, `class`, `enum`, `interface`, `impl`. Every statement lives
+`struct`, `class`, `enum`, `interface`. Every statement lives
 inside a function — and **loading a module executes nothing**. There is
 no load-time side-effect ordering to reason about; the host loads your
 module and calls one of its `entry fn`s (`entry fn main` for a plain
@@ -57,9 +57,9 @@ Every declaration has a visibility, and unannotated means
 | `fn ..` | module-private — the default |
 
 The same forms apply to types, module `const`s, and class members.
-Structs are the exception: a struct is an open record — all members
-public, always, and its impl methods take no visibility annotation
-(they are as public as the type).
+Struct fields are the exception: a struct is an open record, so its
+fields are public always. Its body methods take the ordinary `pub`
+dial — `pub fn` exports, plain `fn` stays module-private.
 
 ## `use` — naming other modules
 
@@ -126,9 +126,8 @@ use pouch::{ Vec };
 pub struct Greeting {
     to: str;
     lines: Vec<str>;
-}
 
-impl Greeting {
+
     pub fn new(to: str) -> Self {
         return Self { to: to, lines: Vec::new() };
     }
@@ -145,6 +144,7 @@ impl Greeting {
         return out;
     }
 }
+
 
 fn shout(msg: str) -> str {   // module-private: no `pub`, never importable
     return f"{msg}!";
@@ -200,7 +200,7 @@ rut run .
 ```
 
 ```text
-install: 2 url deps resolved — 2 downloaded, 0 cache hits (10594 bytes total)
+install: 2 url deps resolved — 2 downloaded, 0 cache hits (8476 bytes total)
 rut.lock written: 2 rows (2 added, 0 changed, 0 dropped)
 dear rut, hello from a package
 ```

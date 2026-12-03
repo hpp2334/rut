@@ -12,27 +12,33 @@
 use server::{ subscribe, emit };
 use pouch::{ Vec };
 
-// The type body is FIELDS ONLY — methods live in the inherent
-// `impl Moderator` block below. The muted list is a `Vec<str>` — the
+// The type body declares its fields, then its methods below. The
+// muted list is a `Vec<str>` — the
 // growable sequence, served by the pouch bundle this manifest pins
 // (the CDN row): the consumer-spelled `Vec<str>` compiles from the
 // bundle's ridden source at the link, and the pack's rode-along law
 // carries the pouch group (with the spelled instantiation) inside this
 // plugin's own published bundle.
 class Moderator {
-    bus: opaque;          // the host's server — held, never inspected
-    muted: Vec<str>;      // flood-control offenders
-    online: i32;          // live count
+    bus: opaque; // the host's server — held, never inspected
+    muted: Vec<str>; // flood-control offenders
+    online: i32; // live count
     msgs: i64;
     mutes: i64;
     last_sender: str;
     streak: i32;
-}
 
-impl Moderator {
     pub fn new(bus: opaque) -> Self {
-        return Self { bus: bus, muted: Vec<str>::new(), online: 0,
-                      msgs: 0, mutes: 0, last_sender: "", streak: 0 };
+        return
+            Self {
+                bus: bus,
+                muted: Vec<str>::new(),
+                online: 0,
+                msgs: 0,
+                mutes: 0,
+                last_sender: "",
+                streak: 0,
+            };
     }
 
     // the one bus primitive the business logic ever needs

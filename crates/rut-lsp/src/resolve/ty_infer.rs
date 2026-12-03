@@ -514,9 +514,9 @@ fn written_arg_ty(home: &File, ast: &Ast, name: &str, args: &[TyRef]) -> Ty {
 /// declared in the type's own body answers with its DECLARED
 /// signature (the ret from the owning view — `-> Self` already
 /// resolved — and the substitution machinery over the `FnView` wrap),
-/// an impl fn by [`call_ret`] (the substitution, then the async
-/// wrap). The door's answer is FINAL over the impl sweep — never a
-/// same-named impl fn from another file leaks through.
+/// an owner-matched method by [`call_ret`] (the substitution, then
+/// the async wrap). The door's answer is FINAL over the member sweep —
+/// never a same-named method from another file leaks through.
 #[allow(clippy::too_many_arguments)] // the arity IS the resolver's shape — plumbing, not an API to nest
 fn member_ret<'a>(
     home: &File,
@@ -539,7 +539,7 @@ fn member_ret<'a>(
             };
             call_ret(home, idxs, ast, &f, m.ty(), written, args, qual)
         }
-        MemberTarget::ImplFn(f) => call_ret(home, idxs, ast, &f, f.ret(), written, args, qual),
+        MemberTarget::Method(f) => call_ret(home, idxs, ast, &f, f.ret(), written, args, qual),
         // an enum variant is no callee — nothing to price
         MemberTarget::EnumMember(_) => None,
     }
@@ -550,9 +550,14 @@ fn member_ret<'a>(
 /// wrong text); a `self` slot types as the head's own name. A generic
 /// member (or a generic owner) is no monomorphic value — a miss too.
 fn member_value_ty(idxs: &[&File], ty_head: &str, member: &str) -> Option<Ty> {
-    let MemberTarget::ImplFn(fv) = super::member_callee_in(idxs.iter().copied(), ty_head, member)?
-    else {
-        return None; // a field / enum variant is not a value
+    let fv = match super::member_callee_in(idxs.iter().copied(), ty_head, member)? {
+        // a body method (the member home) rides its own node
+        MemberTarget::ClassMember(m) | MemberTarget::StructMember(m) => FnView {
+            file: m.file,
+            h: m.h,
+        },
+        MemberTarget::Method(f) => f,
+        _ => return None, // a field / interface signature / enum variant is not a value
     };
     // an async member has no value (the free-fn rule)
     if fv.is_async() || !fv.generics().is_empty() || head_is_generic(idxs, ty_head) {
@@ -608,11 +613,11 @@ fn head_is_generic(idxs: &[&File], ty_name: &str) -> bool {
 /// the written ret, `nil` unwritten (the engine's sugar law); a plain
 /// callee answers `R` (unwritten = a miss, nothing derives)
 ///
-/// The ret is HANDED IN: an impl fn hands its written ret, a member
+/// The ret is HANDED IN: a method hands its written ret, a member
 /// declared in the type's own body the OWNING VIEW's answer
 /// ([`MemberView::ty`](crate::world::views::MemberView::ty) — `-> Self`
 /// already resolved to the declaring type, where the `FnView` wrap
-/// alone would read a parent impl that is not there).
+/// alone would read a parent type body that is not there).
 #[allow(clippy::too_many_arguments)] // the arity IS the resolver's shape — plumbing, not an API to nest
 fn call_ret<'a>(
     home: &File,

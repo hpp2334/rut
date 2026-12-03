@@ -26,7 +26,7 @@
 
 use std::collections::HashSet;
 
-use rut_ast::{ImplNode, MethodDeclNode, ModDeclNode};
+use rut_ast::{ClassNode, MethodDeclNode, ModDeclNode, StructNode};
 
 use crate::doc::Span;
 use crate::feature::definition::definition_silent;
@@ -158,8 +158,10 @@ fn legal_target(w: &World, query: FileId, target: Def, name: &str) -> Result<(),
     }
     if node.is::<MethodDeclNode>() {
         let ast = w.file(decl_file).doc.ast();
-        let in_impl = ast.parent(node).is_some_and(|p| p.is::<ImplNode>());
-        if !in_impl {
+        let in_type_body = ast
+            .parent(node)
+            .is_some_and(|p| p.is::<ClassNode>() || p.is::<StructNode>());
+        if !in_type_body {
             return Err(format!("rut: '{name}' is an interface signature"));
         }
         if contract_named(w, query, name) {

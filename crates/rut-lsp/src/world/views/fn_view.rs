@@ -1,15 +1,15 @@
 //! [`FnView`] — a fn view: a free fn (a crossing `host fn` row
 /// included — one node per kind, the linkage rides the modifier
-/// chain), or an impl-block method (the owner derives from the parent
-/// impl's target).
-use rut_ast::{AnyHandle, Ast, FnNode, ImplNode, MethodDeclNode, ParamRef, Vis};
+/// chain), or a type-body method (the owner derives from the parent
+/// class/struct decl).
+use rut_ast::{AnyHandle, Ast, ClassNode, FnNode, MethodDeclNode, ParamRef, StructNode, Vis};
 
 use super::{doc_lines, param_names, sig_src};
-use crate::world::ty::{Shape, Ty};
+use crate::world::ty::Ty;
 use crate::world::File;
 
-/// a fn view — a free fn (a crossing `host fn` row included) or an
-/// impl-block method (the owner derives from the parent impl's target)
+/// a fn view — a free fn (a crossing `host fn` row included) or a
+/// body method (the owner derives from the parent type decl)
 #[derive(Clone, Copy)]
 pub(crate) struct FnView<'a> {
     pub(crate) file: &'a File,
@@ -56,7 +56,7 @@ impl<'a> FnView<'a> {
 
     /// the declared return as written, `Self` resolved to the owning
     /// impl's target (`None` = unwritten); inferred-type hovers read
-    /// it for call initializers. An impl method's `-> Self` answers
+    /// it for call initializers. A body method's `-> Self` answers
     /// `owner()` — the receiver's own type, the builder-chain law
     /// (every std builder rung is `-> Self` style); a free fn's `Self`
     /// names nothing (owner is `None`) and renders the written word.
@@ -235,17 +235,20 @@ impl<'a> FnView<'a> {
         unreachable!("a fn view addresses a fn node")
     }
 
-    /// the owning inherent impl's target type (`Circle` — inherent
-    /// impls own their methods, so an impl method renders like the
-    /// type's own surface), `None` for a free fn. DERIVED from the
-    /// tree: the parent of an impl method IS its impl block.
+    /// the owning type decl's name (`Circle` — a body method renders
+    /// like the type's own surface), `None` for a free fn. DERIVED
+    /// from the tree: the parent of a body method IS its type decl.
     pub(crate) fn owner(&self) -> Option<String> {
         let ast = self.ast();
         self.h.downcast::<MethodDeclNode>()?;
         let parent = ast.parent(self.h)?;
-        let imp = parent.downcast::<ImplNode>()?;
-        let t = Ty::of(ast, imp.get(ast).target);
-        Some(target_name(&t))
+        if let Some(d) = parent.downcast::<ClassNode>() {
+            return Some(ast.name(d.get(ast).name.ident).to_string());
+        }
+        if let Some(d) = parent.downcast::<StructNode>() {
+            return Some(ast.name(d.get(ast).name.ident).to_string());
+        }
+        None
     }
 
     pub(crate) fn span(&self) -> rut_lexer::span::Span {
@@ -254,17 +257,5 @@ impl<'a> FnView<'a> {
 
     pub(crate) fn line(&self) -> u32 {
         1 + self.file.doc.line_of(self.span().lo)
-    }
-}
-
-/// the impl target's NAME — the first path segment, the `?` peel
-/// (today's `ty_head` rule): a lookup key the owner comparisons ride,
-/// not a display type. `Self` targets name nothing (the empty key,
-/// as before)
-fn target_name(t: &Ty) -> String {
-    match &t.shape {
-        Shape::Named { segs, .. } => segs.first().cloned().unwrap_or_default(),
-        Shape::Opt(inner) => target_name(inner),
-        _ => String::new(),
     }
 }

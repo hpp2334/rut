@@ -87,11 +87,11 @@ gparam := Ident ('requires' bound)?
 use ink::{ Logger };
 
 interface Labeled { fn label(self) -> str; }
-struct Ridge { depth: i32; }
-struct Trench { depth: i32; }
+struct Ridge { depth: i32; 
+ fn label(self) -> str { return "ridge"; } }
+struct Trench { depth: i32; 
+ fn label(self) -> str { return "trench"; } }
 
-impl Ridge { fn label(self) -> str { return "ridge"; } }
-impl Trench { fn label(self) -> str { return "trench"; } }
 
 fn name<T requires Labeled>(x: T) -> str {
     let w: Labeled = x;      // the widening compiles BECAUSE the bound holds
@@ -116,7 +116,7 @@ ridge geo
   inside a union spelling parses but diagnoses at admission — an
   interface bound must stand alone.
 - **Enforcement at every substitution-completing site**: free-fn calls,
-  direct and instance method instantiation, and impl-method enqueue. A
+  direct and instance method instantiation, and method enqueue. A
   failing instantiation diagnoses with the bound spelled out:
   "`bool` does not satisfy `T` requires `i32 | str` — no matching type
   in the bound". An interface bound fails with the member set:
@@ -132,9 +132,9 @@ ridge geo
   the widening into a bound-member-typed slot. A **union bound**
   carries the whole-bound method contract: a method call on a
   union-bounded value is checked against the WHOLE bound — every member
-  must provide the method through its own impls — even when the
+  must provide the method through its own body — even when the
   offending member is never instantiated. Dispatch is untouched: each
-  instantiation still binds the concrete member's own impl.
+  instantiation still binds the concrete member's own body.
 - **Provenance** — a value is known to carry a union-bounded type when
   it is: a generic parameter, a `let` whose annotation spells the
   generic, a copy of either, or a direct `self.f` field whose declared

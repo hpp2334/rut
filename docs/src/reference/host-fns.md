@@ -152,13 +152,14 @@ complete as a surface.
 | `const` | the surface `pub const`, with load-time constant initializers |
 | `enum` | the member list is the whole definition |
 | `interface` | member signatures are the whole definition — signatures-only fits the surface model |
-| `struct` | fields only, with load-time initializers |
+| `struct` | fields (no field initializers — a declaration file computes nothing), then bodiless `fn ..;` signatures |
 | `host fn` / `host struct` | signatures only, concrete over the crossing set |
 
 A declaration file declares host fns, host structs, and consts; **classes
 are source** — a `class` in a `.d.rut` is an error. Forbidden — the
-parser errors *"implementation in a declaration file"*: any fn/class
-body, statements. Symmetrically, a `.rut` file that spells `host` errors
+parser errors *"implementation in a declaration file"*: any braced fn
+body, statements. A struct body carries bodiless method signatures.
+Symmetrically, a `.rut` file that spells `host` errors
 *"belongs in a `.d.rut`"*.
 
 ## Signatures are derived, not hand-written
@@ -203,7 +204,7 @@ hosts.register::<_, (&str,), OpaqueRef, _>(
 ```
 
 - The signature is a fixed array of type ids derived from the closure's
-  parameter and return types; a param type with no crossing impl is a
+  parameter and return types; a param type with no crossing implementation is a
   **compile error at the register site**.
 - Both body shapes fit: `-> R` (infallible) and `-> Result<R, Trap>`
   (fallible). Errors travel an explicit trap channel — a trapped body
@@ -346,7 +347,7 @@ A published package ships:
 | `mod.d.rut` | the surface text — hand-written, editable, publishable (humans, LSP); documentation only, never the loader's source of truth |
 
 - The surface rides the binary: a consumer binds `p`'s exports from
-  `mod.rutc` alone. Nothing is rebuilt from `.d.rut` text — impl-to-fn
+  `mod.rutc` alone. Nothing is rebuilt from `.d.rut` text — member-to-fn
   ids, interface-table indices, and host rows are not derivable
   from text without guesswork.
 - Link compares the consumer's bound surface against the binary's

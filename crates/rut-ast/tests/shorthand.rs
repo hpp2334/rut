@@ -78,16 +78,16 @@ fn shorthand_desugars_to_a_single_seg_path() {
 
 #[test]
 fn self_literal_takes_shorthand() {
-    let src = "struct P { x: i32; y: i32 }\n\
-               impl P { fn with(x: i32) -> P { let p = Self { x, y: 0 }; p } }";
+    let src = "struct P { x: i32; y: i32;\n\
+               fn with(x: i32) -> P { let p = Self { x, y: 0 }; p } }";
     let (doc, diags) = parse(src, Mode::Impl);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
-    let ItemRef::Impl(ih) = items[1] else {
-        panic!("expected an impl block, got {:?}", items[1]);
+    let ItemRef::Struct(sh) = items[0] else {
+        panic!("expected a struct, got {:?}", items[0]);
     };
-    let MethodRef::Method(mh) = ih.get(ast).methods[0] else {
+    let MethodRef::Method(mh) = sh.get(ast).methods[0] else {
         panic!("expected a method");
     };
     let body = mh.get(ast).body.expect("a body");

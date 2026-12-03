@@ -21,9 +21,7 @@
 use crate::ast::error::ErrorNode;
 use crate::ast::expr::ExprRef;
 use crate::ast::handle::{AnyHandle, Handle, NodeKind};
-use crate::ast::item::{
-    AliasNode, EnumMemberNode, ImplNode, Linkage, ModDeclNode, PrimitiveNode, UseNode,
-};
+use crate::ast::item::{AliasNode, EnumMemberNode, Linkage, ModDeclNode, PrimitiveNode, UseNode};
 use crate::ast::item::{
     ClassNode, EnumNode, FieldDeclNode, FieldRef, FnNode, InterfaceNode, ItemRef, MemberRef,
     MethodDeclNode, MethodRef, ModuleConstNode, ModuleNode, ParamNode, ParamRef, SelfParamNode,
@@ -278,6 +276,9 @@ fn item_dump(a: &Ast, r: ItemRef, next: &mut u32) -> PrintNode {
                     PrintVal::Str(linkage_text(d.linkage()).to_string()),
                 ));
             }
+            if !d.requires.is_empty() {
+                fields.push(field("bounds", bounds_dump(a, &d.requires, next)));
+            }
             <StructNode as NodeKind>::NAME
         }
         ItemRef::Class(h) => {
@@ -329,24 +330,6 @@ fn item_dump(a: &Ast, r: ItemRef, next: &mut u32) -> PrintNode {
                 PrintVal::Nodes(d.methods.iter().map(|m| method_dump(a, *m, next)).collect()),
             ));
             <InterfaceNode as NodeKind>::NAME
-        }
-        ItemRef::Impl(h) => {
-            let d: &ImplNode = h.get(a);
-            if !d.generics.is_empty() {
-                fields.push(field(
-                    "generics",
-                    PrintVal::Idents(d.generics.iter().map(|&g| a.name(g).to_string()).collect()),
-                ));
-            }
-            fields.push(field(
-                "target",
-                PrintVal::Node(Box::new(ty_dump(a, d.target, next))),
-            ));
-            fields.push(field(
-                "methods",
-                PrintVal::Nodes(d.methods.iter().map(|m| method_dump(a, *m, next)).collect()),
-            ));
-            <ImplNode as NodeKind>::NAME
         }
         ItemRef::Fn(h) => {
             let f: &FnNode = h.get(a);
@@ -1598,9 +1581,6 @@ fn print_node_of(a: &Ast, h: AnyHandle, next: &mut u32) -> PrintNode {
     }
     if let Some(x) = h.downcast::<InterfaceNode>() {
         return item_dump(a, ItemRef::Interface(x), next);
-    }
-    if let Some(x) = h.downcast::<ImplNode>() {
-        return item_dump(a, ItemRef::Impl(x), next);
     }
     if let Some(x) = h.downcast::<FnNode>() {
         return item_dump(a, ItemRef::Fn(x), next);

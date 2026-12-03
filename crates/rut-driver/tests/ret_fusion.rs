@@ -374,8 +374,8 @@ fn boxed_opt_mint_unchanged() {
 fn disposal_record_keeps_its_mint_plain_class_still_elides() {
     let disposal_src = r#"
         use core::{ DisposalContext };
-        class A { pub n: i32 = 0; }
-        impl A { [disposal] fn dispose_a(self, cx: DisposalContext) { } }
+        class A { pub n: i32 = 0; 
+ [disposal] fn dispose_a(self, cx: DisposalContext) { } }
         entry fn main() -> i32 {
             let a = A { n: 1 };
             let x = a.n;

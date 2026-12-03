@@ -1268,7 +1268,7 @@ fn a_path_dep_feeds_the_use_path_tier() {
 
     // `use toolkit::⏐` — the dep's public names
     let uri = "file:///ws/main.rut".to_string();
-    let doc = "use toolkit::\nfn main() -> nil {\n}\n";
+    let doc = "use toolkit::;\nfn main() -> nil {\n}\n";
     take(pool.run_until(lsp.analyze(uri.clone(), doc.to_string())));
     let items = take(pool.run_until(lsp.complete(uri.clone(), doc.to_string(), 0, 13)));
     let labels: Vec<&str> = items
@@ -1491,7 +1491,7 @@ fn a_std_zip_store_dep_mounts_the_host_mod_tree() {
     // the rows complete through the mounted tree — the flat row and
     // the module child
     let uri = "file:///ws/uses-myhost.rut".to_string();
-    let doc = "use myhost::\nfn main() -> nil {\n}\n";
+    let doc = "use myhost::;\nfn main() -> nil {\n}\n";
     take(pool.run_until(lsp.analyze(uri.clone(), doc.to_string())));
     let items = take(pool.run_until(lsp.complete(uri, doc.to_string(), 0, 12)));
     let labels: Vec<&str> = items
@@ -1559,7 +1559,7 @@ fn a_store_mounted_mod_tree_feeds_completion_and_hover() {
 
     // `use kit::extra::⏐` — the mounted child's exports
     let uri = "file:///ws/uses-kit.rut".to_string();
-    let doc = "use kit::extra::\nfn main() -> nil {\n}\n";
+    let doc = "use kit::extra::;\nfn main() -> nil {\n}\n";
     take(pool.run_until(lsp.analyze(uri.clone(), doc.to_string())));
     let items = take(pool.run_until(lsp.complete(uri.clone(), doc.to_string(), 0, 16)));
     let labels: Vec<&str> = items

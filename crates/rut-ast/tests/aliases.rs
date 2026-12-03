@@ -118,7 +118,7 @@ fn inline_union_bound_and_multiple_params_parse() {
 fn inline_requires_on_method_parses() {
     let src = "\
 interface Enc { fn enc(self) -> bytes; }
-impl Widget {
+class Widget {
     fn wrap<T requires Enc>(self, x: T) -> bytes { return x.enc(); }
 }
 ";
@@ -126,10 +126,10 @@ impl Widget {
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
-    let ItemRef::Impl(ih) = items[1] else {
-        panic!("expected an impl block");
+    let ItemRef::Class(ch) = items[1] else {
+        panic!("expected a class");
     };
-    let MethodRef::Method(mh) = ih.get(ast).methods[0] else {
+    let MethodRef::Method(mh) = ch.get(ast).methods[0] else {
         panic!("expected a method");
     };
     let md = mh.get(ast);
@@ -159,16 +159,9 @@ fn stray_where_is_the_ordinary_error_ladder() {
 
 #[test]
 fn misplaced_bounds_are_rejected() {
-    // struct / interface generics reject `requires` — class generics
-    // TAKE them (the admission bounds). A class in a declaration file
-    // is not a surface (classes are source), so the old builtin-class
-    // pin re-spells on the classes-are-source error.
+    // class AND struct generics take `requires` (the admission
+    // bounds); interface / builtin-class generics reject them
     let cases = [
-        (
-            "struct S<T requires D> { v: T }",
-            "`struct` generic parameters take no `requires` bounds",
-            Mode::Impl,
-        ),
         (
             "interface Tr<T requires D> { }",
             "`interface` generic parameters take no `requires` bounds",

@@ -541,7 +541,7 @@ async function nestedChecks(log) {
     );
     log(`nested: connector y-squiggle (line ${yA.line}), sibling y-squiggle (line ${yB.line})`);
 
-    // (b) hover resolves the ink dep's impl fn in EACH project (the
+    // (b) hover resolves the ink dep's body method in EACH project (the
     // nested root mounted its path dep like any root does)
     const hoverInfo = async (uri, text) => {
         const at = posOf(text, 'log.info', 4); // the `info` member
@@ -556,7 +556,7 @@ async function nestedChecks(log) {
         const value = h.contents.map((c) => c.value).join('\n');
         assert.ok(
             value.includes('fn info'),
-            `${name}'s log.info hover is not ink's impl fn: ${value.slice(0, 80)}`,
+            `${name}'s log.info hover is not ink's body method: ${value.slice(0, 80)}`,
         );
     }
     log('nested: log.info hovers resolve into the ink dep from both projects');

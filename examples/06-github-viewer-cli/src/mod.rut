@@ -28,11 +28,8 @@
 
 use core::{ decode_utf8, encode_utf8, panic };
 use pouch::{ Vec };
-use json::{
-    DecodeErrorKind, DecodeJsonError, JsonDeserialize,
-    JsonReader, JsonSerialize, JsonWriter,
-};
-use futures::launch_future;
+use json::{ DecodeErrorKind, DecodeJsonError, JsonDeserialize, JsonReader, JsonSerialize, JsonWriter };
+use futures::{ launch_future };
 use http::{ HttpClient, Response };
 use rgh_host::{ out, eprint, write_file, append_file, exit };
 
@@ -52,7 +49,7 @@ fn ws_table() -> [u8] {
     // with a zero slot: size 34 seats space (32) exactly and leaves
     // index 33 — every codepoint above it — matching as token text.
     let t: [u8] = [0; 34];
-    t[9] = 1;  // tab
+    t[9] = 1; // tab
     t[10] = 1; // newline
     t[32] = 1; // space
     return t;
@@ -63,7 +60,9 @@ fn ws_table() -> [u8] {
 fn sep_at(args: str, ws: [u8], i: i32) -> bool {
     let cp = args.code_at(i) as i32;
     let slot: i32 = ws.len() - 1;
-    if (cp < slot) { slot = cp; }
+    if (cp < slot) {
+        slot = cp;
+    }
     return ws[slot] != 0;
 }
 
@@ -76,15 +75,23 @@ fn split_argv(args: str) -> Vec<str> {
     let in_tok = false;
     while (i < n) {
         if (sep_at(args, ws, i)) {
-            if (in_tok) { out.push(args.slice(tok_start, i)); in_tok = false; }
+            if (in_tok) {
+                out.push(args.slice(tok_start, i));
+                in_tok = false;
+            }
         } else {
-            if (!in_tok) { tok_start = i; in_tok = true; }
+            if (!in_tok) {
+                tok_start = i;
+                in_tok = true;
+            }
         }
         i += 1;
     }
     // the tail before the end is still a token (the join's last
     // argument carries no separator after it)
-    if (in_tok) { out.push(args.slice(tok_start, n)); }
+    if (in_tok) {
+        out.push(args.slice(tok_start, n));
+    }
     return out;
 }
 
@@ -96,10 +103,15 @@ fn carve_repo(v: str) -> (bool, str, str) {
     let at: i32 = -1;
     let j: i32 = 0;
     while (j < n) {
-        if (v.code_at(j) == 47) { slashes += 1; at = j; } // '/' = 47
+        if (v.code_at(j) == 47) {
+            slashes += 1; // '/' = 47
+            at = j;
+        }
         j += 1;
     }
-    if (slashes != 1 || at <= 0 || at >= n - 1) { return (false, "", ""); }
+    if (slashes != 1 || at <= 0 || at >= n - 1) {
+        return (false, "", "");
+    }
     return (true, v.slice(0, at), v.slice(at + 1, n));
 }
 
@@ -108,7 +120,9 @@ fn basename(p: str) -> str {
     let n = p.len();
     let i = n - 1;
     while (i >= 0) {
-        if (p.code_at(i) == 47) { return p.slice(i + 1, n); }
+        if (p.code_at(i) == 47) {
+            return p.slice(i + 1, n);
+        }
         i -= 1;
     }
     return p;
@@ -127,37 +141,10 @@ fn usage(why: str) -> i32 {
 
 struct Entry {
     name: str;
-    size: i64;      // absent (jsDelivr's directories) lands as 0
-    hash: ?str;     // the entry's integrity hash, verbatim from the CDN
-    files: ?Vec<Entry>;  // present = a directory (walked, never printed)
-}
+    size: i64; // absent (jsDelivr's directories) lands as 0
+    hash: ?str; // the entry's integrity hash, verbatim from the CDN
+    files: ?Vec<Entry>; // present = a directory (walked, never printed)
 
-// The files array. A bare `Vec<Entry>` never satisfies anything —
-// satisfaction is having the members on the type's OWN inherent impl,
-// and a container carries none — so the array shape rides this LOCAL
-// generic fn: at T = Entry it monomorphizes in THIS unit, and
-// `T::decode(r)` dispatches Entry's own `decode` member recursively.
-// (The wrapper route exists — `decode_json<JsonVec<Entry>>` over
-// json's pouch group, `.to_vec()` unwraps — but the direct reader
-// loop keeps the recursive shape in one spelled place.)
-fn decode_entry_files<T requires JsonDeserialize>(r: JsonReader) -> (?Vec<T>, ?DecodeJsonError) {
-    let v = Vec<T>::new();
-    r.begin_array();
-    while (r.more()) {
-        let (x, e) = T::decode(r);
-        if (e != nil) { return (nil, e); }
-        v.push(x!);
-    }
-    r.end_array();
-    if (r.error() != nil) { return (nil, r.error()); }
-    return (v, nil);
-}
-
-// the entry's decode member — spelled on Entry's OWN inherent impl,
-// which is the whole admission: json's `JsonDeserialize` interface is
-// satisfied STRUCTURALLY, by having the member (its `requires` bounds
-// check the member set at instantiation).
-impl Entry {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         r.begin_object();
         let name: ?str = nil;
@@ -166,20 +153,18 @@ impl Entry {
         let files: ?Vec<Entry> = nil;
         while (true) {
             let k = r.key();
-            if (k == nil) { break; }
+            if (k == nil) {
+                break;
+            }
             when (k!) {
-                "name" -> {
-                    name = r.string();
-                },
-                "size" -> {
-                    size = r.int();
-                },
-                "hash" -> {
-                    hash = r.string();
-                },
+                "name" -> { name = r.string(); },
+                "size" -> { size = r.int(); },
+                "hash" -> { hash = r.string(); },
                 "files" -> {
                     let (v, e) = decode_entry_files<Entry>(r);
-                    if (e != nil) { return (nil, e); }
+                    if (e != nil) {
+                        return (nil, e);
+                    }
                     files = v;
                 },
                 // "type", "time", and anything jsDelivr adds later: skipped
@@ -187,9 +172,20 @@ impl Entry {
             }
         }
         r.end_object();
-        if (r.error() != nil) { return (nil, r.error()); }
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
         if (name == nil) {
-            return (nil, DecodeJsonError { kind: DecodeErrorKind::WrongType, at: r.offset(), got: "", expected: "name" });
+            return
+                (
+                    nil,
+                    DecodeJsonError {
+                        kind: DecodeErrorKind::WrongType,
+                        at: r.offset(),
+                        got: "",
+                        expected: "name",
+                    }
+                );
         }
         let nm: str = name!;
         let sz: i64 = 0;
@@ -199,25 +195,7 @@ impl Entry {
         }
         return (Entry { name: nm, size: sz, hash: hash, files: files }, nil);
     }
-}
 
-// the serialize twin — load-bearing, not decoration. `Vec<T>` has no
-// encode members of its own (a bare container never satisfies — the
-// wrapper route is `JsonVec(kids).encode(w)` over json's pouch group),
-// so the array row rides a LOCAL generic shim, the `decode_entry_files`
-// twin: at T = Entry it monomorphizes in THIS unit, and `x.encode(w)`
-// dispatches Entry's own `encode` member recursively.
-fn encode_entry_array<T requires JsonSerialize>(kids: Vec<T>, w: JsonWriter) -> nil {
-    w.begin_array();
-    for (let x of kids) {
-        x!.encode(w);
-    }
-    w.end_array();
-}
-
-// the entry's encode member — Entry's own inherent impl again (the
-// structural twin of `decode` above).
-impl Entry {
     pub fn encode(self, w: JsonWriter) -> nil {
         w.begin_object();
         w.key("name");
@@ -238,9 +216,82 @@ impl Entry {
     }
 }
 
+// The files array. A bare `Vec<Entry>` never satisfies anything —
+// satisfaction is having the members on the type's OWN body,
+// and a container carries none — so the array shape rides this LOCAL
+// generic fn: at T = Entry it monomorphizes in THIS unit, and
+// `T::decode(r)` dispatches Entry's own `decode` member recursively.
+// (The wrapper route exists — `decode_json<JsonVec<Entry>>` over
+// json's pouch group, `.to_vec()` unwraps — but the direct reader
+// loop keeps the recursive shape in one spelled place.)
+fn decode_entry_files<T requires JsonDeserialize>(r: JsonReader) -> (?Vec<T>, ?DecodeJsonError) {
+    let v = Vec<T>::new();
+    r.begin_array();
+    while (r.more()) {
+        let (x, e) = T::decode(r);
+        if (e != nil) {
+            return (nil, e);
+        }
+        v.push(x!);
+    }
+    r.end_array();
+    if (r.error() != nil) {
+        return (nil, r.error());
+    }
+    return (v, nil);
+}
+
+// the entry's decode member — spelled on Entry's OWN body,
+// which is the whole admission: json's `JsonDeserialize` interface is
+// satisfied STRUCTURALLY, by having the member (its `requires` bounds
+// check the member set at instantiation).
+
+// the serialize twin — load-bearing, not decoration. `Vec<T>` has no
+// encode members of its own (a bare container never satisfies — the
+// wrapper route is `JsonVec(kids).encode(w)` over json's pouch group),
+// so the array row rides a LOCAL generic shim, the `decode_entry_files`
+// twin: at T = Entry it monomorphizes in THIS unit, and `x.encode(w)`
+// dispatches Entry's own `encode` member recursively.
+fn encode_entry_array<T requires JsonSerialize>(kids: Vec<T>, w: JsonWriter) -> nil {
+    w.begin_array();
+    for (let x of kids) {
+        x!.encode(w);
+    }
+    w.end_array();
+}
+
+// the entry's encode member — Entry's own body again (the
+// structural twin of `decode` above).
+
 // the document root — only its `files` array matters here
 struct Root {
     files: ?Vec<Entry>;
+
+    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
+        r.begin_object();
+        let files: ?Vec<Entry> = nil;
+        while (true) {
+            let k = r.key();
+            if (k == nil) {
+                break;
+            }
+            when (k!) {
+                "files" -> {
+                    let (v, e) = decode_entry_files<Entry>(r);
+                    if (e != nil) {
+                        return (nil, e);
+                    }
+                    files = v;
+                },
+                else -> { r.skip(); },
+            }
+        }
+        r.end_object();
+        if (r.error() != nil) {
+            return (nil, r.error());
+        }
+        return (Root { files: files }, nil);
+    }
 }
 
 // the root decode, shimmed locally. The entry `decode_json_bytes<Root>`
@@ -258,38 +309,23 @@ struct Root {
 // engine/grammar drift, not data — never a silent lossy substitution).
 fn decode_root_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonError) {
     let (text, derr) = decode_utf8(b);
-    if (derr != nil) { panic(derr!); }
+    if (derr != nil) {
+        panic(derr!);
+    }
     let r = JsonReader::new(text!);
     let (v, e) = T::decode(r);
-    if (e != nil) { return (nil, e); }
+    if (e != nil) {
+        return (nil, e);
+    }
     let f = r.finish();
-    if (f != nil) { return (nil, f); }
+    if (f != nil) {
+        return (nil, f);
+    }
     return (v, nil);
 }
 
-// the root's decode member — Root's own inherent impl (the structural
+// the root's decode member — Root's own body (the structural
 // admission again: having the member is the interface).
-impl Root {
-    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        r.begin_object();
-        let files: ?Vec<Entry> = nil;
-        while (true) {
-            let k = r.key();
-            if (k == nil) { break; }
-            when (k!) {
-                "files" -> {
-                    let (v, e) = decode_entry_files<Entry>(r);
-                    if (e != nil) { return (nil, e); }
-                    files = v;
-                },
-                else -> { r.skip(); },
-            }
-        }
-        r.end_object();
-        if (r.error() != nil) { return (nil, r.error()); }
-        return (Root { files: files }, nil);
-    }
-}
 
 // ------------------------------------------------------- formatting ---
 
@@ -299,15 +335,23 @@ impl Root {
 // is integer math: `rem * 10 / unit`, floor — `1536` -> `1.5 KiB`,
 // `1024` -> `1 KiB`, `1048576` -> `1 MiB`.
 fn with_tenths(whole: i64, rem: i64, unit: i64, name: str) -> str {
-    if (rem == 0) { return f"{whole} {name}"; }
-    let tenths = (rem * 10) / unit;
+    if (rem == 0) {
+        return f"{whole} {name}";
+    }
+    let tenths = rem * 10 / unit;
     return f"{whole}.{tenths} {name}";
 }
 
 fn human_size(b: i64) -> str {
-    if (b < 1024) { return f"{b} B"; }
-    if (b < 1048576) { return with_tenths(b / 1024, b % 1024, 1024, "KiB"); }
-    if (b < 1073741824) { return with_tenths(b / 1048576, b % 1048576, 1048576, "MiB"); }
+    if (b < 1024) {
+        return f"{b} B";
+    }
+    if (b < 1048576) {
+        return with_tenths(b / 1024, b % 1024, 1024, "KiB");
+    }
+    if (b < 1073741824) {
+        return with_tenths(b / 1048576, b % 1048576, 1048576, "MiB");
+    }
     return with_tenths(b / 1073741824, b % 1073741824, 1073741824, "GiB");
 }
 
@@ -315,7 +359,9 @@ fn human_size(b: i64) -> str {
 // serves base64 text (44 chars, SRI-style), not hex — the first 8 chars
 // are the stable prefix; a missing hash prints as "-".
 fn hash8(h: ?str) -> str {
-    if (h == nil) { return "-"; }
+    if (h == nil) {
+        return "-";
+    }
     let s: str = h!;
     return s.slice(0, 8);
 }
@@ -348,9 +394,15 @@ fn emit_dir(prefix: str, fs: Vec<Entry>) {
 // CDN's rate-limit shape; any other non-2xx is the bare status.
 fn map_response(resp: Response, notfound: str, host: str) -> ?str {
     let s = resp.status();
-    if (s == 404) { return f"rgh: {notfound} (checked the CDN: {host})"; }
-    if (s == 403) { return "rgh: rate limited by the CDN (HTTP 403) — wait and retry"; }
-    if (!resp.ok()) { return f"rgh: CDN {s}"; }
+    if (s == 404) {
+        return f"rgh: {notfound} (checked the CDN: {host})";
+    }
+    if (s == 403) {
+        return "rgh: rate limited by the CDN (HTTP 403) — wait and retry";
+    }
+    if (!resp.ok()) {
+        return f"rgh: CDN {s}";
+    }
     return nil;
 }
 
@@ -461,20 +513,30 @@ async fn rgh_run(args: str) -> i32 {
     let i: i32 = 0;
     while (i < argc) {
         let a = argv[i]!;
-        if (!a.starts_with("--")) { break; }
+        if (!a.starts_with("--")) {
+            break;
+        }
         if (a.starts_with("--repo=")) {
-            if (have_repo) { return usage("--repo given twice"); }
+            if (have_repo) {
+                return usage("--repo given twice");
+            }
             let v = a.slice(7, a.len());
             let (ok, o, r) = carve_repo(v);
-            if (!ok) { return usage(f"--repo={v} is not owner/name (exactly one '/', both sides nonempty)"); }
+            if (!ok) {
+                return usage(f"--repo={v} is not owner/name (exactly one '/', both sides nonempty)");
+            }
             owner = o;
             repo = r;
             have_repo = true;
         } else {
             if (a.starts_with("--ref=")) {
-                if (have_ref) { return usage("--ref given twice"); }
+                if (have_ref) {
+                    return usage("--ref given twice");
+                }
                 let v = a.slice(6, a.len());
-                if (v.len() == 0) { return usage("--ref wants a nonempty value"); }
+                if (v.len() == 0) {
+                    return usage("--ref wants a nonempty value");
+                }
                 rf = v;
                 have_ref = true;
             } else {
@@ -483,20 +545,32 @@ async fn rgh_run(args: str) -> i32 {
         }
         i += 1;
     }
-    if (!have_repo) { return usage("missing --repo=owner/name"); }
-    if (!have_ref) { return usage("missing --ref=<tag|branch|sha>"); }
-    if (i >= argc) { return usage("missing a subcommand (list | download)"); }
+    if (!have_repo) {
+        return usage("missing --repo=owner/name");
+    }
+    if (!have_ref) {
+        return usage("missing --ref=<tag|branch|sha>");
+    }
+    if (i >= argc) {
+        return usage("missing a subcommand (list | download)");
+    }
 
     let client = HttpClient();
     let sub = argv[i]!;
     if (sub == "list") {
-        if (i + 1 < argc) { return usage(f"list takes no arguments (got {argv[i + 1]!})"); }
+        if (i + 1 < argc) {
+            return usage(f"list takes no arguments (got {argv[i + 1]!})");
+        }
         return await do_list(client, owner, repo, rf);
     }
     if (sub == "download") {
-        if (i + 1 >= argc) { return usage("download needs a repo path"); }
+        if (i + 1 >= argc) {
+            return usage("download needs a repo path");
+        }
         let path = argv[i + 1]!;
-        if (path.len() == 0) { return usage("download needs a repo path"); }
+        if (path.len() == 0) {
+            return usage("download needs a repo path");
+        }
         if (path.code_at(path.len() - 1) == 47) {
             return usage(f"download: {path} is a directory target — rgh downloads one file");
         }
@@ -504,7 +578,9 @@ async fn rgh_run(args: str) -> i32 {
         if (i + 2 < argc) {
             dest = argv[i + 2]!;
         }
-        if (i + 3 < argc) { return usage("download takes a repo path and at most one dest"); }
+        if (i + 3 < argc) {
+            return usage("download takes a repo path and at most one dest");
+        }
         return await do_download(client, owner, repo, rf, path, dest);
     }
     return usage(f"unknown subcommand: {sub} (want list | download)");

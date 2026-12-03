@@ -163,14 +163,14 @@ fn bare_calls_color_their_callee_as_function() {
 #[test]
 fn symbols_outline() {
     let mut s = S::boot();
-    let src = "interface Drawable { fn draw(self, g: Canvas) -> nil; }\nimpl Circle { fn draw(self, g: Canvas) -> nil {} }\nenum Color { Red }\nentry fn main() -> nil {}\n";
+    let src = "interface Drawable { fn draw(self, g: Canvas) -> nil; }\nclass Circle { fn draw(self, g: Canvas) -> nil {} }\nenum Color { Red }\nentry fn main() -> nil {}\n";
     let a = s.analyze("file:///t/outline.rut", src);
     let syms = a["symbols"].as_array().unwrap();
     let names: Vec<&str> = syms.iter().map(|x| x["name"].as_str().unwrap()).collect();
-    assert_eq!(names, vec!["Drawable", "impl Circle", "Color", "main"]);
+    assert_eq!(names, vec!["Drawable", "Circle", "Color", "main"]);
     assert_eq!(syms[0]["kind"], sk::INTERFACE, "{}", syms[0]);
     assert_eq!(syms[0]["children"].as_array().map(Vec::len), Some(1));
-    assert_eq!(syms[1]["kind"], sk::MODULE, "{}", syms[1]);
+    assert_eq!(syms[1]["kind"], sk::CLASS, "{}", syms[1]);
     assert_eq!(syms[1]["children"].as_array().map(Vec::len), Some(1));
     assert_eq!(syms[2]["children"].as_array().map(Vec::len), Some(1));
     assert_eq!(syms[3]["kind"], sk::FUNCTION, "{}", syms[3]);
@@ -198,7 +198,7 @@ fn symbols_selection_stays_inside_range_on_damaged_sources() {
         "fn () -> nil {}\nentry fn main() -> nil {}\n",
         "class C { pub : i32, }\nentry fn main() -> nil {}\n",
         "use pkg::{,,};\nentry fn main() -> nil {}\n",
-        "impl { fn m(self) -> nil {} }\nentry fn main() -> nil {}\n",
+        "class { fn m(self) -> nil {} }\nentry fn main() -> nil {}\n",
     ];
     let mut walked = 0usize;
     for (i, src) in damaged.iter().enumerate() {

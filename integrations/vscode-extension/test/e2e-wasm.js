@@ -282,14 +282,12 @@ async function main() {
     // ---- member hover/completion through a `?Circle` let-binding ----
     // (M4's ty_head arm — mirrors crates/rut-lsp/tests/hover.rs's
     // nullable_let_binding_resolves_members through the shipped wasm;
-    // methods live in impl blocks — RFC 0012 — so the doc analyzes clean)
+    // the method lives in the type's own body — so the doc analyzes clean)
     {
         const uri = 'file:///ws/e2e-nullable.rut';
         const src = [
             'class Circle {',
             '    r: f64;',
-            '}',
-            'impl Circle {',
             '    fn area(self) -> f64 { return 3.14; }',
             '}',
             'fn go() -> f64 {',
@@ -627,7 +625,7 @@ async function main() {
     // completion lane's doc sync + dot guard (the completion-correctness
     // phase): `let log = Logger("h")` types the binding from the
     // MOUNTED ink dep's class (the store world — std rides the dep
-    // lane; the ctor-call inference), `log.` offers the impl methods —
+    // lane; the ctor-call inference), `log.` offers the body methods —
     // and NEVER the bare tier's keyword/free-fn dump. The CURRENT text
     // rides the request (rut.complete's src argument → the doc-sync
     // complete), so the dot is fresh without the debounce. ----
@@ -687,8 +685,6 @@ async function main() {
         const src = [
             'class List {',
             '    items: i32;',
-            '}',
-            'impl List {',
             '    fn count(self) -> i32 { return 0; }',
             '}',
             'fn go() -> nil {',
@@ -793,12 +789,10 @@ async function main() {
         const src = [
             'class Circle {',
             '    r: f64;',
+            '    fn grown(self, k: f64) -> Circle { return self; }',
             '}',
             'struct Wrap {',
             '    c: Circle;',
-            '}',
-            'impl Circle {',
-            '    fn grown(self, k: f64) -> Circle { return self; }',
             '}',
             'fn area(wrap: Wrap) -> f64 {',
             '    let inner = wrap.c;',
@@ -953,19 +947,17 @@ async function main() {
     };
 
     // WITHIN-FILE: the binding pass (local ident → its declaring let),
-    // the decl layer (field read → the field's decl ident), and an impl
-    // method call → the impl fn's name ident
+    // the decl layer (field read → the field's decl ident), and a body
+    // method call → the method's name ident
     {
         const uri = 'file:///ws/e2e-def-within.rut';
         const src = [
             'class Circle {',
             '    r: f64;',
+            '    fn area(self) -> f64 { return 3.14; }',
             '}',
             'struct Wrap {',
             '    c: Circle;',
-            '}',
-            'impl Circle {',
-            '    fn area(self) -> f64 { return 3.14; }',
             '}',
             'fn go(wrap: Wrap) -> f64 {',
             '    let inner = wrap.c;',
@@ -989,11 +981,11 @@ async function main() {
         [dl, dc] = identAt(src, /let inner = wrap\.c;/, 'c');
         locs = await rut.definition(uri, dl, dc);
         eqRange(locs, want, 'within-file field read');
-        // method call `inner.area()` → the impl fn's name ident
+        // method call `inner.area()` → the body method's name ident
         want = { uri, range: identAt(src, /fn area\(self\)/, 'area'), len: 4 };
         [dl, dc] = identAt(src, /return inner\.area\(\)/, 'area');
         locs = await rut.definition(uri, dl, dc);
-        eqRange(locs, want, 'within-file impl method');
+        eqRange(locs, want, 'within-file body method');
         smokes++;
     }
 
@@ -1357,8 +1349,6 @@ async function main() {
         const src = [
             'class Circle {',
             '    r: f64;',
-            '}',
-            'impl Circle {',
             '    fn grown(self, k: f64) -> Circle { return self; }',
             '}',
             'fn go() -> Circle {',
@@ -1378,18 +1368,18 @@ async function main() {
         const labels = all.map((h) => `${h.position.line}:${h.label}(k${h.kind})`);
         // exactly two: the unannotated `c` and the exact-arity grown arg —
         // the ANNOTATED `d` is restated by nothing
-        if (labels.join(', ') !== '7:: Circle(k1), 9:k:(k2)') {
+        if (labels.join(', ') !== '5:: Circle(k1), 7:k:(k2)') {
             bad.push(`inlay synthetic hints drifted: [${labels.join(', ')}]`);
         }
         const tip = all[0]?.tooltip?.value;
         if (!tip?.includes('let c: Circle') || !tip.includes('type inferred')) {
             bad.push(`inlay tooltip is not the hover markdown: ${JSON.stringify(tip)}`);
         }
-        // the range filter: only line 7's hint stays inside [7, 8)
+        // the range filter: only line 5's hint stays inside [5, 6)
         const narrow = await rut.inlayHint(
             uri,
-            { line: 7, character: 0 },
-            { line: 8, character: 0 },
+            { line: 5, character: 0 },
+            { line: 6, character: 0 },
         );
         if (!(narrow.length === 1 && narrow[0].label === ': Circle')) {
             bad.push(`inlay range filter leaked: ${JSON.stringify(narrow.map((h) => h.label))}`);
@@ -1526,8 +1516,6 @@ async function main() {
             '}',
             'class Circle {',
             '    r: f64;',
-            '}',
-            'impl Circle {',
             '    fn grown(self, k: f64) -> Circle { return self; }',
             '}',
             'fn arity(a: i32, b: i32) -> i32 {',
@@ -1640,8 +1628,6 @@ async function main() {
         const mSrc = [
             'pub struct Box2<T> {',
             '    v: T,',
-            '}',
-            'impl<T> Box2<T> {',
             '    pub fn get(self) -> T { return self.v; }',
             '}',
             'pub fn mk_box<T>(v: T) -> Box2<T> { return Box2 { v: v }; }',
@@ -1679,7 +1665,7 @@ async function main() {
         assert.strictEqual(ans.old_name, 'Box2', JSON.stringify(ans));
         assert.strictEqual(
             ans.edits.length,
-            6,
+            5,
             `exactly the two files' rows: ${JSON.stringify(ans)}`,
         );
         const got = (uri) =>
@@ -1701,7 +1687,6 @@ async function main() {
             got(mUri),
             [
                 at(identAt(mSrc, /^pub struct Box2/, 'Box2')),
-                at(identAt(mSrc, /^impl<T> Box2/, 'Box2')),
                 at(identAt(mSrc, /^pub fn mk_box/, 'Box2')),
                 `${ctorLine}:${ctorCh + 7}`,
             ].sort(),
@@ -2040,7 +2025,7 @@ async function main() {
                 );
             }
 
-            // (b) the dep-member probes: hover names ink's impl fn, the
+            // (b) the dep-member probes: hover names ink's body method, the
             // definition lands in the walked dep's file at the declaring
             // ident — through the ctor-typed `log` local
             const [hl, hc] = posOnLine(docSrc, /log\.info\("hi"\);/, 'info');

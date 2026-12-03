@@ -58,26 +58,22 @@ fn bundle_dep(app_src: &str) -> rut_driver::Bundle {
     program = program.pkg(
         rut_driver::Pkg::builder(
             "libx",
-            "pub class Bar { n: i32; }\n\
-             impl Bar {\n\
+            "pub class Bar { n: i32;\n\
              \x20   pub fn of(n: i32) -> Self { return Self { n: n }; }\n\
              \x20   pub fn g(self, x: i32) -> i32 { return self.n + x; }\n\
              }\n\
              pub enum E { A, B }\n\
-             pub class Cell<T> { v: T; }\n\
-             impl<T> Cell<T> {\n\
+             pub class Cell<T> { v: T;\n\
              \x20   pub fn of(v: T) -> Self { return Self { v: v }; }\n\
              \x20   pub fn get(self) -> T { return self.v; }\n\
              \x20   pub fn put(self, x: T) -> T { self.v = x; return self.v; }\n\
              }\n\
              pub interface Shape { fn area(self) -> i32; }\n\
-             pub class Circle { r: i32; }\n\
-             impl Circle {\n\
+             pub class Circle { r: i32;\n\
              \x20   pub fn of(r: i32) -> Self { return Self { r: r }; }\n\
              \x20   pub fn area(self) -> i32 { return self.r * self.r; }\n\
              }\n\
-             pub class Holder<T> { v: T; }\n\
-             impl<T> Holder<T> {\n\
+             pub class Holder<T> { v: T;\n\
              \x20   pub fn of(v: T) -> Self { return Self { v: v }; }\n\
              \x20   pub fn show(self, s: Shape) -> i32 { return s.area(); }\n\
              }\n",
@@ -212,9 +208,7 @@ fn a_member_value_is_the_unbound_member() {
     let lines = run(r#"
 use ink::{ Logger };
 
-class Tally { n: i32; }
-
-impl Tally {
+class Tally { n: i32; 
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn plus(self, k: i32) -> i32 { return self.n + k; }
 }
@@ -236,9 +230,7 @@ fn a_member_value_takes_the_receiver_as_its_first_parameter() {
     let lines = run(r#"
 use ink::{ Logger };
 
-class Bar { n: i32; }
-
-impl Bar {
+class Bar { n: i32; 
     pub fn mk(n: i32) -> Self { return Self { n: n }; }
     pub fn g(self, x: str) -> i32 { return self.n + x.len(); }
 }
@@ -260,9 +252,7 @@ fn a_class_method_value_has_no_receiver_slot() {
     let lines = run(r#"
 use ink::{ Logger };
 
-class Tally { n: i32; }
-
-impl Tally {
+class Tally { n: i32; 
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn plus(self, k: i32) -> i32 { return self.n + k; }
 }
@@ -283,9 +273,7 @@ fn the_three_spellings_are_one_application() {
     let lines = run(r#"
 use ink::{ Logger };
 
-class Tally { n: i32; }
-
-impl Tally {
+class Tally { n: i32; 
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn bump(self) -> i32 { self.n = self.n + 1; return self.n; }
 }
@@ -315,9 +303,7 @@ fn a_struct_member_is_a_value_too() {
     let lines = run(r#"
 use ink::{ Logger };
 
-struct Pair { a: i32; b: i32 }
-
-impl Pair {
+struct Pair { a: i32; b: i32; 
     pub fn sum(self) -> i32 { return self.a + self.b; }
     pub fn zero() -> i32 { return 0; }
 }
@@ -333,32 +319,6 @@ entry fn main() {
     assert_eq!(lines, vec!["5 0"], "{lines:?}");
 }
 
-/// An enum's inherent member is a value; the variant namespace keeps
-/// precedence (`Color::Red` is the variant).
-#[test]
-fn an_enum_member_is_a_value_and_variants_still_win() {
-    let lines = run(r#"
-use ink::{ Logger };
-
-enum Color { Red, Blue }
-
-impl Color {
-    pub fn score(self) -> i32 {
-        if (self == Color::Red) { return 10; }
-        return 20;
-    }
-}
-
-entry fn main() {
-    let log = Logger("t");
-    let red = Color::Red;
-    let f = Color::score;
-    log.info(f"{f(red)} {f(Color::Blue)}");
-}
-"#);
-    assert_eq!(lines, vec!["10 20"], "{lines:?}");
-}
-
 /// Cell values share: the value form moves the caller's object exactly
 /// like `b.bump()` would — nothing copies.
 #[test]
@@ -366,9 +326,7 @@ fn the_value_form_shares_the_receiver_cell() {
     let lines = run(r#"
 use ink::{ Logger };
 
-class Counter { n: i32; }
-
-impl Counter {
+class Counter { n: i32; 
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn bump(self) -> i32 { self.n += 1; return self.n; }
 }
@@ -391,9 +349,7 @@ fn the_expected_fn_type_names_the_class_arguments() {
     let lines = run(r#"
 use ink::{ Logger };
 
-class Box<T> { v: T; }
-
-impl<T> Box<T> {
+class Box<T> { v: T; 
     pub fn make(v: T) -> Self { return Self { v: v }; }
     pub fn get(self) -> T { return self.v; }
 }
@@ -414,9 +370,7 @@ fn a_generic_member_value_names_the_call_form() {
     // call spelling — the one that parses
     let ds = diags(
         r#"
-class Bar { n: i32; }
-
-impl Bar {
+class Bar { n: i32; 
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn put<T>(self, v: T) -> i32 { return 1; }
 }
@@ -438,9 +392,7 @@ entry fn main() {
 fn a_bare_generic_class_diagnoses_with_the_spelling() {
     let ds = diags(
         r#"
-class Box<T> { v: T; }
-
-impl<T> Box<T> {
+class Box<T> { v: T; 
     pub fn make(v: T) -> Self { return Self { v: v }; }
 }
 
@@ -461,9 +413,7 @@ entry fn main() {
 fn an_async_member_has_no_value() {
     let ds = diags(
         r#"
-class A { n: i32; }
-
-impl A {
+class A { n: i32; 
     pub fn of() -> Self { return Self { n: 1 }; }
     pub async fn go(self) -> i32 { return self.n; }
 }
@@ -494,9 +444,7 @@ entry fn main() {
 }
 "#;
     let child = r#"
-class C { n: i32; }
-
-impl C {
+class C { n: i32; 
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn g(self) -> i32 { return self.n; }
 }
@@ -517,9 +465,7 @@ fn a_same_module_private_member_is_a_value() {
     let lines = run(r#"
 use ink::{ Logger };
 
-class C { n: i32; }
-
-impl C {
+class C { n: i32; 
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     fn secret(self) -> i32 { return self.n; }
 }
@@ -540,15 +486,11 @@ entry fn main() {
 fn a_head_with_too_many_class_args_is_refused() {
     let ds = diags(
         r#"
-class Box<T> { v: T; }
-
-impl<T> Box<T> {
+class Box<T> { v: T; 
     pub fn make(v: T) -> Self { return Self { v: v }; }
 }
 
-class Pair { a: i32; }
-
-impl Pair {
+class Pair { a: i32; 
     pub fn make() -> Self { return Self { a: 0 }; }
 }
 
@@ -579,10 +521,6 @@ fn an_enum_head_with_generics_is_refused() {
     let ds = diags(
         r#"
 enum Color { Red, Blue }
-
-impl Color {
-    pub fn red(self) -> bool { return self == Color::Red; }
-}
 
 entry fn main() {
     let f = Color<i32>::red;
@@ -738,9 +676,7 @@ entry fn main() {
 }
 "#;
     let child = r#"
-pub class Bar { n: i32; }
-
-impl Bar {
+pub class Bar { n: i32; 
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn g(self, x: i32) -> i32 { return self.n + x; }
 }
@@ -755,9 +691,7 @@ impl Bar {
 fn a_direct_call_checks_arity_and_argument_types() {
     let ds = diags(
         r#"
-class Bar { n: i32; }
-
-impl Bar {
+class Bar { n: i32; 
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn g(self, x: i32) -> i32 { return self.n + x; }
 }
@@ -788,9 +722,7 @@ entry fn main() {
 fn a_generic_member_call_names_the_spelling() {
     let ds = diags(
         r#"
-class Bar { n: i32; }
-
-impl Bar {
+class Bar { n: i32; 
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn put<T>(self, v: T) -> i32 { self.n = self.n + 1; return self.n; }
 }
@@ -811,9 +743,7 @@ entry fn main() {
     let lines = run(r#"
 use ink::{ Logger };
 
-class Bar { n: i32; }
-
-impl Bar {
+class Bar { n: i32; 
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn put<T>(self, v: T) -> i32 { self.n = self.n + 1; return self.n; }
 }
@@ -834,9 +764,7 @@ entry fn main() {
 fn a_self_less_member_through_a_receiver_still_refuses() {
     let ds = diags(
         r#"
-class Bar { n: i32; }
-
-impl Bar {
+class Bar { n: i32; 
     pub fn mk(n: i32) -> Self { return Self { n: n }; }
 }
 
@@ -861,9 +789,7 @@ entry fn main() {
 fn a_method_read_names_the_value_spelling() {
     let ds = diags(
         r#"
-class Bar { n: i32; }
-
-impl Bar {
+class Bar { n: i32; 
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn g(self, x: i32) -> i32 { return self.n + x; }
 }
@@ -941,9 +867,7 @@ fn the_outer_grouping_parens_and_elided_params_bind() {
     let lines = run(r#"
 use ink::{ Logger };
 
-class Tally { n: i32; }
-
-impl Tally {
+class Tally { n: i32; 
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn plus(self, k: i32) -> i32 { return self.n + k; }
 }

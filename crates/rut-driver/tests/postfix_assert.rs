@@ -44,9 +44,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
 }
 
 const HEAD: &str = "\
-class Foo {}
-
-impl Foo {
+class Foo {
     fn mk() -> Foo { return Foo {}; }
     fn x(self) -> i32 { return 42; }
 }

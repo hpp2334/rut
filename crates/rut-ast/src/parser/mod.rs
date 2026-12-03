@@ -634,7 +634,6 @@ pub const RESERVED_KW: &[&str] = &[
     "class",
     "struct",
     "interface",
-    "impl",
     "requires",
     "use",
     "pub",

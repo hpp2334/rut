@@ -16,9 +16,7 @@ class Circle {
     center: Point;
     radius: i32;
     color: Color;
-}
 
-impl Circle {
     fn area(self) -> f64 {
         return 3.14;
     }

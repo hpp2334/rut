@@ -394,8 +394,7 @@ fn user_iterable_for_of_const_reassign_is_refused() {
     // reassignment the same way the fused form does
     let diags = diags_of(
         r#"
-class Bag { }
-impl Bag {
+class Bag { 
     [iterable] fn iterate(self, emit: fn(i32) -> bool) {
         emit(1);
     }
@@ -419,8 +418,7 @@ entry fn main() -> nil {
 fn user_iterable_for_of_const_write_through_runs() {
     let lines = run_lines(
         r#"
-class Bag { }
-impl Bag {
+class Bag { 
     [iterable] fn iterate(self, emit: fn(i32) -> bool) {
         emit(1);
         emit(2);

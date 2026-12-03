@@ -133,12 +133,30 @@ fn empty_parens_diagnose() {
 }
 
 #[test]
-fn body_after_positional_form_diagnoses() {
-    // the positional decl has no body — methods live in impl blocks
-    let (_, diags) = parse("class Foo(i32) { }\n", Mode::Impl);
+fn body_after_positional_form_parses_as_methods() {
+    // the wrapped type keeps the position; an optional body declares
+    // methods only
+    let (doc, diags) = parse(
+        "class Foo(i32) { fn get(self) -> i32 { return self.inner; } }\n",
+        Mode::Impl,
+    );
+    assert!(diags.is_empty(), "a method-only body is legal: {diags:?}");
+    let ast = doc.ast();
+    let ItemRef::Class(ch) = ast.root().items(ast)[0] else {
+        panic!("expected a class");
+    };
+    let c = ch.get(ast);
+    assert!(c.newtype && c.fields.len() == 1 && c.methods.len() == 1);
+}
+
+#[test]
+fn field_in_newtype_body_diagnoses() {
+    let (_, diags) = parse("class Foo(i32) { n: i32; }\n", Mode::Impl);
     assert!(
-        diags.iter().any(|d| d.msg.contains("no body")),
-        "a body after the wrapped type names the fix: {diags:?}"
+        diags
+            .iter()
+            .any(|d| d.msg.contains("wrapped type is its only field")),
+        "a newtype body declares methods only: {diags:?}"
     );
 }
 

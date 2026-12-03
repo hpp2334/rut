@@ -22,7 +22,7 @@ pub struct Program {
     pub ifaces: Vec<IfaceDesc>,     // interface tables
     pub iface_slots: Vec<(u32, u32)>,   // global interface-member slots
     pub vtables: Vec<Vec<Option<u32>>>, // per type: slot -> func id
-    pub disposal_impls: Vec<Option<u32>>, // per type: dispose fn id
+    pub disposal_impls: Vec<Option<u32>>, // per type: dispose fn id (historical field name; the marker is [disposal])
     pub consts: Vec<ConstVal>,      // the constant pool
     pub funcs: Vec<FuncCode>,       // the code ([Typed bytecode](typed-bytecode.md))
     pub exports: Vec<(IdentId, u32)>,   // host-callable names
@@ -122,7 +122,7 @@ offset  field
   it declares; a consumer links them into one merged table), the
   inherent method surfaces (the linkable-classes phase's one row per
   class with methods), and the native rows with their ambient bits.
-  There are no impl-registration rows on the wire — satisfaction is
+  There are no interface-registration rows on the wire — satisfaction is
   structural, so nothing registers. Names are ids into the name table
   above; decode rejects any id its tables cannot resolve.
 - **Versioning policy**: the version `u32` must equal the toolchain's
