@@ -164,6 +164,27 @@ fn a_broken_impl_target_keeps_the_body() {
         "the parsed list survives"
     );
     assert_eq!(c.fields.len(), 1, "the body survives");
+
+    // a non-empty garbage target is dropped up to the terminator: the
+    // body and the following item both survive
+    let (doc, diags) = parse(
+        "class C impl A, 1 { x: i32; }\nclass D { y: i32; }\n",
+        Mode::Impl,
+    );
+    assert!(!diags.is_empty(), "the garbage target diagnoses: {diags:?}");
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    assert_eq!(items.len(), 2, "the following item survives: {diags:?}");
+    let ItemRef::Class(ch) = items[0] else {
+        panic!("expected class C");
+    };
+    let c = ch.get(ast);
+    assert_eq!(c.impls.len(), 1, "the parsed target is kept");
+    assert_eq!(c.fields.len(), 1, "C's body survives");
+    let ItemRef::Class(ch) = items[1] else {
+        panic!("expected class D");
+    };
+    assert_eq!(ch.get(ast).fields.len(), 1, "D survives");
 }
 
 #[test]

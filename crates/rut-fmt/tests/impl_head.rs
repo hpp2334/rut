@@ -20,9 +20,13 @@ fn class_struct_impl_list_round_trips() {
             "struct S impl Marker {\n    x: i32;\n}\n",
             "struct S impl Marker {",
         ),
+        (
+            "class VeryLongClassNameForBreakTesting impl ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {\n    x: i32;\n}\n",
+            "class VeryLongClassNameForBreakTesting impl ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {",
+        ),
     ] {
         let out = fmt(src);
-        assert!(out.contains(head), "{src}: the head survives: {out:?}");
+        assert!(out.contains(head), "{src}: the head survives flat: {out:?}");
         let again = fmt(&out);
         assert_eq!(out, again, "{src}: idempotent");
     }
@@ -58,10 +62,13 @@ fn impl_list_comments_survive() {
         "between-types comment lost: {out:?}"
     );
     assert!(out.contains("Shape") && out.contains("Enc"), "{out:?}");
-    // a second pass never drops them either (layout may settle)
+    assert!(
+        !out.contains("impl\n\n"),
+        "no blank line between `impl` and its first comment: {out:?}"
+    );
+    // the second pass is a no-op — comments never settle into new layout
     let again = fmt(&out);
-    assert!(again.contains("the contract") && again.contains("marker"));
-    assert!(again.contains("Shape") && again.contains("Enc"));
+    assert_eq!(out, again, "comment layout is stable: {out:?} / {again:?}");
 }
 
 #[test]
@@ -69,9 +76,18 @@ fn impl_list_is_idempotent() {
     for src in [
         "class A impl X, Y, Z { }\nstruct B impl Q { n: i32; }\n",
         "class C impl pulse::Flow<E> { e: E; }\n",
+        "class VeryLongClassNameForBreakTesting impl ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {\n    x: i32;\n}\n",
+        "class P impl // the contract\n    Shape /* marker */, Enc {\n    x: i32;\n}\n",
+        "class J(i64) impl ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree;\n",
     ] {
         let once = fmt(src);
         let twice = fmt(&once);
-        assert_eq!(once, twice, "{src}: idempotent");
+        assert_eq!(once, twice, "{src}: idempotent\nfirst:\n{once}\nsecond:\n{twice}");
+        if src.contains("VeryLongClassNameForBreakTesting") || src.contains("class J") {
+            assert!(
+                once.lines().next().unwrap_or("").contains("impl ReallyLongInterfaceNameOne"),
+                "a long clause stays flat: {once:?}"
+            );
+        }
     }
 }

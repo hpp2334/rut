@@ -912,8 +912,14 @@ impl TyDeclFrame {
                 self.push_body(p)
             }
             // the target is a parse error the child already diagnosed —
-            // the parsed list and the body survive
-            (TdStage::ImplTy, Done::Failed) => self.push_body(p),
+            // drop the offending run up to the clause's terminator so the
+            // parsed list, the body, and the following items survive
+            (TdStage::ImplTy, Done::Failed) => {
+                while !matches!(p.tok(), Tok::LBrace | Tok::Semi | Tok::Eof | Tok::RBrace) {
+                    p.bump();
+                }
+                self.push_body(p)
+            }
             (TdStage::NewtypeBody, Done::Body(_, methods, body_span, closed)) => {
                 let t = self
                     .wrapped

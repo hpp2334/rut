@@ -790,7 +790,7 @@ impl<'a> P<'a> {
                 self.text("struct ");
                 self.ty_decl(d.name.ident, &d.generics, &d.requires);
                 self.impl_clause(&d.impls);
-                self.body_of_fields_methods(&d.fields, &d.methods, Some(span));
+                self.body_of_fields_methods(&d.fields, &d.methods, Some(span), d.body_span.lo);
             }
             ItemRef::Class(h) => {
                 let d = h.get(self.a);
@@ -815,14 +815,14 @@ impl<'a> P<'a> {
                         if d.methods.is_empty() {
                             self.text(";");
                         } else {
-                            self.methods_body(&d.methods, span);
+                            self.methods_body(&d.methods, span, d.body_span.lo);
                         }
                         printed = true;
                     }
                 }
                 if !printed {
                     self.impl_clause(&d.impls);
-                    self.body_of_fields_methods(&d.fields, &d.methods, Some(span));
+                    self.body_of_fields_methods(&d.fields, &d.methods, Some(span), d.body_span.lo);
                 }
             }
             ItemRef::Interface(h) => {
@@ -883,15 +883,24 @@ impl<'a> P<'a> {
     }
 
     /// the head's `impl` clause: ` impl A, B` — between the generic
-    /// head (or the newtype `(T)`) and the body/terminator
+    /// head (or the newtype `(T)`) and the body/terminator. A clause is a
+    /// naming position: its types never wrap, so the list is joined flat
+    /// and only comments can put it on more than one line.
     fn impl_clause(&mut self, impls: &[TyRef]) {
         if impls.is_empty() {
             return;
         }
         self.sp();
         self.text("impl ");
-        let spans: Vec<Span> = impls.iter().map(|t| t.span(self.a)).collect();
-        self.break_list(impls, &spans, false, |s, t| s.ty(*t));
+        for (i, &t) in impls.iter().enumerate() {
+            if i > 0 {
+                self.text(", ");
+            }
+            let span = t.span(self.a);
+            self.begin_el(span, Begin::List);
+            self.ty(t);
+            self.drain_trailing_bare(self.content_end(span));
+        }
     }
 
     fn ty_decl(&mut self, name: IdentId, gens: &[IdentId], requires: &[(IdentId, TyRef)]) {
@@ -920,12 +929,14 @@ impl<'a> P<'a> {
         fields: &[FieldRef],
         methods: &[MethodRef],
         enclosing: Option<Span>,
+        body_lo: u32,
     ) {
         self.sp();
         self.text("{");
-        if let Some(e) = enclosing {
-            self.passed = self.passed.max(e.lo);
-        }
+        // the first member's blank rule measures from the body's own `{`,
+        // never the item start — a multi-line head (a comment in the impl
+        // clause) must not inject a blank after the brace on the second pass
+        self.passed = self.passed.max(body_lo);
         let saved_drain = self.drain_hi;
         if let Some(e) = enclosing {
             // a trailing comment after the body's `}` belongs to the
@@ -967,10 +978,10 @@ impl<'a> P<'a> {
         self.text("}");
     }
 
-    fn methods_body(&mut self, methods: &[MethodRef], enclosing: Span) {
+    fn methods_body(&mut self, methods: &[MethodRef], enclosing: Span, body_lo: u32) {
         self.sp();
         self.text("{");
-        self.passed = self.passed.max(enclosing.lo);
+        self.passed = self.passed.max(body_lo);
         let saved_drain = self.drain_hi;
         self.drain_hi = enclosing.hi;
         self.level += 1;
