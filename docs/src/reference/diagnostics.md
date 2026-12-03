@@ -111,8 +111,8 @@ Members symbolicate **on access**, against the loaded program:
 - `render()` — the only whole-trace pass, innermost first:
 
 ```text
-at c_big (core:27:13)          # names + positions available
-at c_big (core #3 @ pc 25)     # stripped: pc-only degradation
+at c_big (app:27:13)          # names + positions available
+at c_big (app #3 @ pc 25)     # stripped: pc-only degradation
 ```
 
 There is no eager symbolication and no frames array — a frame array would

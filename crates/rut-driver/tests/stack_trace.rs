@@ -205,15 +205,15 @@ fn call_site_lines_and_cols_are_exact() {
     let r: String = vm.call::<_, String>("main", ()).expect("run");
     let lines: Vec<&str> = r.lines().collect();
     assert_eq!(
-        lines[0], "at c_big (core_host:28:13)",
+        lines[0], "at c_big (app_main:28:13)",
         "capture site: the call op's own position"
     );
     assert_eq!(
-        lines[1], "at b_big (core_host:57:12)",
+        lines[1], "at b_big (app_main:57:12)",
         "the call that pushed the c_big frame"
     );
-    assert_eq!(lines[2], "at a_big (core_host:85:12)");
-    assert_eq!(lines[3], "at main (core_host:88:12)");
+    assert_eq!(lines[2], "at a_big (app_main:85:12)");
+    assert_eq!(lines[3], "at main (app_main:88:12)");
     assert_eq!(lines.len(), 4, "innermost first, one line per frame: {r}");
 }
 
@@ -391,19 +391,19 @@ fn render_degrades_when_stripped() {
     // is op 0. The func indices are link order.
     assert_eq!(lines.len(), 4);
     assert!(
-        lines[0].starts_with("at c_big (core_host #") && lines[0].ends_with("@ pc 25)"),
+        lines[0].starts_with("at c_big (app_main #") && lines[0].ends_with("@ pc 25)"),
         "{r}"
     );
     assert!(
-        lines[1].starts_with("at b_big (core_host #") && lines[1].ends_with("@ pc 25)"),
+        lines[1].starts_with("at b_big (app_main #") && lines[1].ends_with("@ pc 25)"),
         "{r}"
     );
     assert!(
-        lines[2].starts_with("at a_big (core_host #") && lines[2].ends_with("@ pc 25)"),
+        lines[2].starts_with("at a_big (app_main #") && lines[2].ends_with("@ pc 25)"),
         "{r}"
     );
     assert!(
-        lines[3].starts_with("at main (core_host #") && lines[3].ends_with("@ pc 0)"),
+        lines[3].starts_with("at main (app_main #") && lines[3].ends_with("@ pc 0)"),
         "{r}"
     );
 }

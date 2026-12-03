@@ -57,10 +57,16 @@ pub(crate) fn compile_graph(session: &Session, root_spec: &str) -> GraphOutput {
         };
     }
     match rut_core::link::link(units.programs) {
-        Ok(p) => GraphOutput {
-            diags: units.diags,
-            program: Some(p),
-        },
+        Ok(mut p) => {
+            // the rendered trace label is the USER's program (the entry
+            // package), never the first post-order dependency (which is
+            // the engine's `core_host` host pkg in every world)
+            p.name = root_spec.to_string();
+            GraphOutput {
+                diags: units.diags,
+                program: Some(p),
+            }
+        }
         Err(e) => {
             let mut diags = units.diags;
             diags.push(Diag::new(Span::new(0, 0), format!("link: {e}")));

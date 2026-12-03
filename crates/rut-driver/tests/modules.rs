@@ -468,3 +468,31 @@ fn graph_reports_a_missing_dependency() {
         out.diags
     );
 }
+
+/// A tuple cannot forge a DEPENDENCY's record either: the same
+/// tuple-widening gate runs across the bound surface, so the forged
+/// initializer diagnoses instead of compiling and running.
+#[test]
+fn a_tuple_does_not_forge_a_dependency_record() {
+    let out = world(
+        "app",
+        "use lib::{ Secret };\n\
+         entry fn main() -> i32 {\n\
+             let s: Secret = (\"forged\", 9);\n\
+             s.show();\n\
+             return 0;\n\
+         }\n",
+        &[(
+            "lib",
+            "pub class Secret { tag: str; n: i32; }\n\
+             impl Secret { pub fn show(self) -> i32 { return self.n; } }\n",
+        )],
+    );
+    assert!(
+        out.diags
+            .iter()
+            .any(|d| d.msg.contains("Secret") && d.msg.contains("initializer")),
+        "a tuple must not initialize a used record: {:?}",
+        out.diags
+    );
+}

@@ -429,3 +429,38 @@ fn undetermined_binder_at_a_distance_names_the_spelling() {
         out.diags
     );
 }
+
+/// A tuple is not a record: the tuple-widening arm must require BOTH
+/// sides to be tuple-named. The round-3 guard checked only the value's
+/// name, so `(1u32, "x")` forged any record with the same field order.
+#[test]
+fn a_tuple_does_not_forge_a_record() {
+    let ds = diags_of(
+        "class P { a: u32; s: str; }\n\
+         entry fn main() -> i32 {\n\
+             let p: P = (1u32, \"x\");\n\
+             return 0;\n\
+         }\n",
+    );
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("let `p` is `P`") && d.contains("initializer")),
+        "a tuple must not initialize a record: {ds:?}"
+    );
+}
+
+/// The widening lane carries no committed debug probe: a non-widening
+/// tuple assignment prints the real diagnostic only (the round-3 probe
+/// dumped raw type ids to user stderr).
+#[test]
+fn the_widening_lane_carries_no_debug_probe() {
+    let src = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../rut-lir/src/lir/call/mod.rs"
+    ))
+    .expect("the lir widening source is readable");
+    assert!(
+        !src.contains("TW-MISS"),
+        "the widening lane must not print a debug probe"
+    );
+}

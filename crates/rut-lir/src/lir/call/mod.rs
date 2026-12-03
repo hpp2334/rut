@@ -1277,17 +1277,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // list did not cross). The tuple's spelling — its element types
         // in order — is the identity, exactly as the link's layout law
         // speaks it.
-        if self.ctx.type_name(from).starts_with('(') {
-            let ok = self.tuple_widenable(from, to);
-            if !ok {
-                eprintln!(
-                    "TW-MISS from={from} to={to} name={} kindA={:?} kindB={:?}",
-                    self.ctx.type_name(from),
-                    self.ctx.types.kind(from),
-                    self.ctx.types.kind(to)
-                );
-            }
-        }
         if self.ctx.type_name(from).starts_with('(') && self.tuple_widenable(from, to) {
             return true;
         }
@@ -1337,7 +1326,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             (TyKind::Opt { elem: a }, TyKind::Opt { elem: b }) => self.tuple_widenable(a, b),
             (_, TyKind::Opt { elem }) => self.tuple_widenable(from, elem),
             (TyKind::Data { fields: a }, TyKind::Data { fields: b })
-                if self.ctx.type_name(from).starts_with('(') && a.len() == b.len() =>
+                if self.ctx.type_name(from).starts_with('(')
+                    && self.ctx.type_name(to).starts_with('(')
+                    && a.len() == b.len() =>
             {
                 a.iter()
                     .zip(b.iter())
