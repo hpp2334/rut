@@ -427,3 +427,29 @@ entry fn main() {
 "#,
     );
 }
+
+#[test]
+fn impl_head_survives_formatting() {
+    // the declared-conformance head clause is a naming position: the
+    // formatter reprints it between the head and the body, and the
+    // formatted text still compiles and runs to the same observable.
+    probe(
+        "impl-head",
+        r#"
+use ink::{ Logger };
+interface Shape {
+    fn area(self) -> f64;
+}
+class Point impl Shape {
+    x: f64;
+    y: f64;
+    pub fn area(self) -> f64 { return self.x * self.y; }
+}
+entry fn main() {
+    let log = Logger::new("ih");
+    let p = Point { x: 2.0, y: 3.0 };
+    log.info(f"{p.area()}");
+}
+"#,
+    );
+}

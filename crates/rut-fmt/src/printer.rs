@@ -789,6 +789,7 @@ impl<'a> P<'a> {
                 }
                 self.text("struct ");
                 self.ty_decl(d.name.ident, &d.generics, &d.requires);
+                self.impl_clause(&d.impls);
                 self.body_of_fields_methods(&d.fields, &d.methods, Some(span));
             }
             ItemRef::Class(h) => {
@@ -810,6 +811,7 @@ impl<'a> P<'a> {
                         self.text("(");
                         self.ty(fd.ty);
                         self.text(")");
+                        self.impl_clause(&d.impls);
                         if d.methods.is_empty() {
                             self.text(";");
                         } else {
@@ -819,6 +821,7 @@ impl<'a> P<'a> {
                     }
                 }
                 if !printed {
+                    self.impl_clause(&d.impls);
                     self.body_of_fields_methods(&d.fields, &d.methods, Some(span));
                 }
             }
@@ -877,6 +880,18 @@ impl<'a> P<'a> {
             ItemRef::Error(_) => {}
         }
         self.end_el(span);
+    }
+
+    /// the head's `impl` clause: ` impl A, B` — between the generic
+    /// head (or the newtype `(T)`) and the body/terminator
+    fn impl_clause(&mut self, impls: &[TyRef]) {
+        if impls.is_empty() {
+            return;
+        }
+        self.sp();
+        self.text("impl ");
+        let spans: Vec<Span> = impls.iter().map(|t| t.span(self.a)).collect();
+        self.break_list(impls, &spans, false, |s, t| s.ty(*t));
     }
 
     fn ty_decl(&mut self, name: IdentId, gens: &[IdentId], requires: &[(IdentId, TyRef)]) {

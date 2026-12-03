@@ -431,3 +431,26 @@ fn doc_chains_graft_onto_decl_nodes() {
     assert!(md.contains("the total"), "{md}");
     assert!(md.contains("in two lines"), "{md}");
 }
+
+#[test]
+fn impl_head_types_classify_as_type() {
+    // the head clause names interfaces in type position — the AST walk
+    // covers both class and struct heads
+    let mut s = S::boot();
+    let src = "\
+interface Shape {
+    fn area(self) -> f64;
+}
+class P impl Shape {
+    x: f64;
+    pub fn area(self) -> f64 { return self.x; }
+}
+struct S impl Marker {
+    n: i32;
+}
+";
+    let toks = toks_of(&mut s, "file:///t/impl-head.rut", src);
+    // the declaration colors as the interface; the clause as a type
+    assert_eq!(types_of(&toks, "Shape"), vec![t::INTERFACE, t::TYPE]);
+    assert_eq!(types_of(&toks, "Marker"), vec![t::TYPE]);
+}

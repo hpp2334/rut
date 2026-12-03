@@ -2677,3 +2677,29 @@ fn a_deps_module_const_crosses_no_surface_in_hover() {
     assert!(md.contains("pub fn cmk(d: i32) -> Calc"), "{md}");
 }
 }
+
+#[test]
+fn hover_on_an_impl_clause_interface_resolves() {
+    // the clause is a naming position: hover on its interface finds the
+    // interface declaration, and the head's verbatim slice carries the
+    // clause (the span law's `body_span` cut still starts at `{`)
+    let mut s = S::boot();
+    let src = "\
+// a drawable contract
+interface Shape {
+    fn area(self) -> f64;
+}
+class P impl Shape {
+    x: f64;
+    pub fn area(self) -> f64 { return self.x; }
+}
+entry fn main() -> nil { let p: P = nil; }
+";
+    // the second `Shape` occurrence is the clause use
+    let md = markdown(s.hover_at("file:///t/impl-hov.rut", src, "Shape", 2));
+    assert!(md.contains("interface Shape {"), "{md}");
+    assert!(md.contains("a drawable contract"), "{md}");
+    // the class head renders the clause verbatim
+    let md = markdown(s.hover_at("file:///t/impl-hov.rut", src, "P", 1));
+    assert!(md.contains("class P impl Shape {"), "{md}");
+}

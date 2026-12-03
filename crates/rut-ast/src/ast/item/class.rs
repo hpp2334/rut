@@ -67,6 +67,9 @@ pub struct StructNode {
     /// admission-only bounds on the struct's own generics
     /// (`struct Box<K requires Hash>`)
     pub requires: Vec<(IdentId, TyRef)>,
+    /// the head's declared interfaces, in source order — signatures
+    /// only, the members stay in the body
+    pub impls: Vec<TyRef>,
     pub fields: Vec<FieldRef>,
     pub methods: Vec<MethodRef>,
     pub doc: DocData,
@@ -99,6 +102,9 @@ pub struct ClassNode {
     /// admission-only bounds on the class's own generics
     /// (`class Pair<K requires Hashable, V>`)
     pub requires: Vec<(IdentId, TyRef)>,
+    /// the head's declared interfaces, in source order — signatures
+    /// only, the members stay in the body
+    pub impls: Vec<TyRef>,
     /// the positional one-field decl (`class JsonI64(i64);`) — arms the
     /// call construction at the checker
     pub newtype: bool,
