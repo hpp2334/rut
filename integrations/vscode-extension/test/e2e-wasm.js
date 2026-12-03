@@ -431,7 +431,31 @@ async function main() {
                 `${dir}/meta.json`,
                 JSON.stringify({ name, url, sha256, format: 'zip', format_version: 1 }),
             );
-            if (name === 'ink') {
+            if (name === 'nmapset') {
+                // the unpack law: nmapset's zip carries its host dep as an
+                // embedded group under the extracted tree, and its own
+                // manifest points its path row into it — without the host
+                // rows the mounted classes analyze against a missing
+                // surface (and the check lane reports unknown types)
+                files.set(
+                    `${dir}/unpack/rut.jsonc`,
+                    JSON.stringify({
+                        name: 'nmapset',
+                        deps: { nmap_host: { path: 'deps/nmap_host' } },
+                    }),
+                );
+                files.set(
+                    `${dir}/unpack/deps/nmap_host/rut.jsonc`,
+                    fs.readFileSync(path.join(REPO, 'rut', 'nmap_host', 'rut.jsonc'), 'utf8'),
+                );
+                files.set(
+                    `${dir}/unpack/deps/nmap_host/src/nmap.d.rut`,
+                    fs.readFileSync(
+                        path.join(REPO, 'rut', 'nmap_host', 'src', 'nmap.d.rut'),
+                        'utf8',
+                    ),
+                );
+            } else if (name === 'ink') {
                 // the unpack law: ink's zip carries its host dep as an
                 // embedded group under the extracted tree, and ink's own
                 // manifest points its path row into it — the fixture
@@ -1828,33 +1852,35 @@ async function main() {
             },
             `path row: ${JSON.stringify(row('server'))}`,
         );
-        const urlRow = table.deps.find((r) => r.source.kind === 'url');
-        assert.ok(urlRow, 'the fixture manifest carries a url dep');
+        // the URL pin law is probed through the stdproj fixture the walked
+        // world carries (03-plugin's url rows are phase-4-owned): parse
+        // the fixture's manifest and lock, then assert the parsed row
+        // answers the lock-sourced pin
+        const stdprojManifest = stdStoreFiles.get('/ws/stdproj/rut.jsonc');
+        const pinTable = await dep.parseManifest(stdprojManifest);
+        const urlRow = pinTable.deps.find((r) => r.source.kind === 'url');
+        assert.ok(urlRow, 'the stdproj fixture carries a url dep');
         // the expected URL comes from the FIXTURE's own bytes, never a
-        // hardcoded tag here — a std-tag sweep edits rut.jsonc and this
+        // hardcoded tag here — a std-tag sweep edits the fixture and this
         // gate follows it, so the two can never drift again (a pinned
         // std-v8 URL once failed this lane BEFORE the corpus lock ran and
         // masked the alignment verdict entirely)
-        const url = manifest.match(
-            new RegExp(`"${urlRow.name}"\\s*:\\s*\\{\\s*"url"\\s*:\\s*"([^"]+)"`),
-        )[1];
-        assert.ok(url, `the fixture manifest carries a ${urlRow.name} url dep`);
+        const url = JSON.parse(stdprojManifest).deps[urlRow.name].url;
+        assert.ok(url, `the stdproj fixture carries a ${urlRow.name} url dep`);
         assert.strictEqual(urlRow.source.url, url);
         // the manifest grammar retires `sha256` ({ "url": ... } only) —
         // the parsed row's pin is LOCK-SOURCED (the pin is law at the
         // mount door): the walk remembered the pins, and every url row
         // they cover answers the pin
-        const lock = fs.readFileSync(path.join(path.dirname(manifestPath), 'rut.lock'), 'utf8');
-        const lockRow = lock.match(
-            new RegExp(`\\{[^{}]*"pkg"\\s*:\\s*"${urlRow.name}"[^{}]*\\}`),
-        )[0];
-        assert.strictEqual(
-            lockRow.match(/"url"\s*:\s*"([^"]+)"/)[1],
-            url,
-            'the lock row rides the manifest url',
+        const lockRow = JSON.parse(stdStoreFiles.get('/ws/stdproj/rut.lock')).deps.find(
+            (d) => d.pkg === urlRow.name,
         );
-        const pin = lockRow.match(/"sha256"\s*:\s*"([0-9a-f]{64})"/)[1];
-        assert.ok(pin, `the lock pins the ${urlRow.name} source zip (hex64)`);
+        assert.strictEqual(lockRow.url, url, 'the lock row rides the manifest url');
+        const pin = lockRow.sha256;
+        assert.ok(
+            /^[0-9a-f]{64}$/.test(pin),
+            `the lock pins the ${urlRow.name} source zip (hex64)`,
+        );
         assert.strictEqual(
             urlRow.source.sha256,
             pin,
