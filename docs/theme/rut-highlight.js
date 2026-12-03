@@ -16,14 +16,13 @@
  * Derived from the compiler's own tables (the code is the truth):
  *   - keywords:  `crates/rut-ast/src/parser/mod.rs` `RESERVED_KW`, plus the
  *     contextual words the parser matches by interner text: `entry`,
- *     `host`-lane siblings `builtin`/`primitive` (item.rs), `prelude`
- *     (the ambient builtin head), `mod` (the module introducer,
- *     item.rs — symmetric with `type`), `break`/`continue` (stmt.rs),
- *     `self`/`Self` (expr.rs, item.rs), `super` (frame.rs), `as`
- *     (casts), `type` (the alias introducer).
+ *     `host` (a host-package row), `primitive` (core's boot item),
+ *     `mod` (the module introducer, item.rs — symmetric with `type`),
+ *     `break`/`continue` (stmt.rs), `self`/`Self` (expr.rs, item.rs),
+ *     `super` (frame.rs), `as` (casts), `type` (the alias introducer).
  *   - primitive types: `is_primitive_ty` in the same file; `opaque` is
- *     added on top — a real contextual builtin type (the erasure box,
- *     declared `builtin primitive opaque`) that the table doesn't list.
+ *     added on top — a real contextual primitive type (the erasure box,
+ *     declared `primitive opaque`) that the table doesn't list.
  *   - literals: `crates/rut-lexer/src/lexer.rs` — `"…"` with `\t \n \r
  *     \b \f \\ \" \' \0 \u{…}` escapes, `r"…"` raw (no escapes; the
  *     `r#"…"#` hash levels are multi-line), `f"…"` format strings with
@@ -57,7 +56,7 @@ const KEYWORDS = {
     'static async await is host ' +
     // contextual words — ordinary identifiers elsewhere, keywords in
     // their slots
-    'entry builtin primitive prelude mod break continue self Self super as type',
+    'entry primitive mod break continue self Self super as type',
 
   literal: 'true false nil',
 

@@ -79,15 +79,15 @@ prose and code disagree the code wins:
 
 - **keywords** — `RESERVED_KW` in `crates/rut-ast/src/parser/mod.rs` (26
   words) plus the contextual words the parser matches by interner text
-  (`entry`, `builtin`, `primitive`, `prelude`, `mod`, `break`,
-  `continue`, `self`, `Self`, `super`, `as`, `type`). The keyword table
+  (`entry`, `host`, `primitive`, `mod`, `break`, `continue`, `self`,
+  `Self`, `super`, `as`, `type`). The keyword table
   in `docs/src/reference/lexical-structure.md` matches `RESERVED_KW`
   exactly — no conflict there.
 - **primitive types** — `is_primitive_ty` in the same file (`bool`,
   `str`, `bytes`, `f32`, `f64`, `i8`–`i64`, `u8`–`u64`; `nil` colors as
-  a literal). `opaque` is added on top: a real contextual builtin type
-  (the erasure box, declared `builtin primitive opaque`) even though
-  the table doesn't list it.
+  a literal). `opaque` is added on top: a real contextual primitive type
+  (the erasure box, declared `primitive opaque`) even though the table
+  doesn't list it.
 - **literal syntax** — `crates/rut-lexer/src/lexer.rs`: `r"…"`, `f"…"`
   (`{{`/`}}` escapes; string literals inside a hole are a lex error,
   so holes highlight expressions only), escapes `\t \n \r \b \f \\ \"
