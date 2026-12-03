@@ -449,12 +449,12 @@ if (!existsSync(LSP_ARTIFACT)) {
     ['hello-format', /return when \(f\) \{/, 'when', 'keyword'],
     ['values-and-pointers', /^struct Point \{/, 'struct', 'keyword'],
     ['values-and-pointers', /const p = Point \{/, 'const', 'keyword'],
-    ['sieve', /^use ink::\{ Logger \};/, 'use', 'keyword'],
+    ['sieve', /^use ink::\{Logger\};/, 'use', 'keyword'],
     ['sieve', /^entry fn main\(\) \{/, 'entry', 'keyword'],
     // the rest of the use line: the path segment classifies namespace
     // (lowercase), the imported name type (capitalized)
-    ['sieve', /^use ink::\{ Logger \};/, 'ink', 'namespace'],
-    ['sieve', /^use ink::\{ Logger \};/, 'Logger', 'type'],
+    ['sieve', /^use ink::\{Logger\};/, 'ink', 'namespace'],
+    ['sieve', /^use ink::\{Logger\};/, 'Logger', 'type'],
     ['fuel-demo', /while \(true\) \{/, 'while', 'keyword'],
     ['fuel-demo', /while \(true\) \{/, 'true', 'keyword'],
     ['ex-type-aliases', /^interface Labeled \{/, 'interface', 'keyword'],
