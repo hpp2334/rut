@@ -694,11 +694,9 @@ fn version_gate_rejects_stale_artifacts() {
     // `Nat::BytesClone`/`Nat::StrScan` leave the enum mid-run (every
     // later nat tag shifts down, the v19 shift law), `StrStartsWith`
     // re-args 2→1, and the `Op::DecodeUtf8` + `DecodeUtf8Lossy` codec
-    // vocabulary crosses
-    assert_eq!(
-        VERSION, 28,
-        "the ambient-vocabulary flip owns this VERSION bump"
-    );
+    // vocabulary crosses; v29 is the one-sequence bump — `[T]` grows in
+    // place: `Nat::ArrPush`/`Nat::ArrPop` append after `DecodeUtf8Lossy`
+    assert_eq!(VERSION, 29, "the one-sequence bump owns this VERSION bump");
     let out = compiled(
         "gate",
         "entry fn main() -> i64 { let a: [?i64] = [nil; 2]; a[0] = 1; let x = a[0]!; return x; }",

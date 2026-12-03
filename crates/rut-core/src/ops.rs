@@ -165,6 +165,19 @@ pub enum Nat {
     /// (The strict decode rides `Op::DecodeUtf8` — it needs the error
     /// channel, and an op carries its type.)
     DecodeUtf8Lossy,
+    /// `a.push(v)` on a growable `[T]` — append + grow: the receiver is
+    /// the array cell, args = [the element], dst = a dead nil temp. A
+    /// ref element is retained by the native; growth is charged against
+    /// the heap budget and keeps `CellVal::bytes` in sync. Appended LAST
+    /// — nat tags are positional (`as u8` is the wire encoding; v19's
+    /// shift law).
+    ArrPush,
+    /// `a.pop()` on a growable `[T]` — remove last; empty traps. recv =
+    /// the array cell, no args, dst = the removed element (a ref is
+    /// transferred to the caller; the primitive-optional store mints a
+    /// proper `?prim`). Appended LAST — nat tags are positional (`as u8`
+    /// is the wire encoding; v19's shift law).
+    ArrPop,
 }
 
 #[derive(Clone, Debug, PartialEq)]

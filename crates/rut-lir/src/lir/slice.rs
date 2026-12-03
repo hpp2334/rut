@@ -41,10 +41,12 @@ pub(crate) struct SliceInfo {
 }
 
 impl SliceInfo {
-    /// The length is loop-invariant: `str`/`bytes` are immutable and
-    /// `Array` is fixed-size, so a `for..of` need only read it once. A
-    /// `Vec`'s live length changes with `push`, so it stays live.
-    pub(crate) fn fixed_len(&self) -> bool {
+    /// The loop reads the length ONCE at entry (the snapshot-iteration
+    /// law): `str`/`bytes` are immutable, and a growable `[T]`'s body
+    /// pushes do not extend the walk. A `Vec`-shape record's live length
+    /// changes with `push`, so it stays live (the DataBuf arm is retired
+    /// by the one-sequence law in a later phase).
+    pub(crate) fn snapshot_len(&self) -> bool {
         !matches!(self.source, SliceSource::DataBuf { .. })
     }
 

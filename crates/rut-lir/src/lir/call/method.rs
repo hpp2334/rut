@@ -462,6 +462,79 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
         }
+        // `a.push(v)` / `a.pop()` — the growable `[T]` surface (the
+        // one-sequence law). Only the builtin array arm: `str`/`bytes`
+        // never grow (their own arms above diagnose the member miss),
+        // and a `Vec`-shape record (`DataBuf`) falls through to its own
+        // `push`/`pop` members.
+        if let Some(info) = self.slice_info(rt) {
+            if matches!(info.source, SliceSource::Array) {
+                if name == sym::PUSH {
+                    if args.len() != 1 {
+                        self.ctx.err(
+                            sp,
+                            format!(
+                                "`push` takes one argument — `a.push(v)` (got {})",
+                                args.len()
+                            ),
+                        );
+                        return Err(());
+                    }
+                    self.check_method_generics(name, 0, &generics)?;
+                    let at = self.compile_expr(args[0], Some(info.elem))?;
+                    let arg = self.last_reg;
+                    if !self.widens_val(args[0], at, info.elem) {
+                        self.ctx.err(
+                            args[0].span(self.ctx.ast),
+                            format!(
+                                "argument 1 is `{}`, `{}` expected",
+                                self.ctx.type_name(at),
+                                self.ctx.type_name(info.elem)
+                            ),
+                        );
+                    }
+                    let dst = self.new_reg(TY_NIL);
+                    {
+                        let (argv_off, argc) = self.pool_args(&[arg]);
+                        self.emit(
+                            Op::CallNat {
+                                nat: Nat::ArrPush,
+                                recv: rreg,
+                                argv_off,
+                                argc,
+                                dst,
+                            },
+                            sp.lo,
+                        );
+                    }
+                    return Ok(TY_NIL);
+                }
+                if name == sym::POP {
+                    if !args.is_empty() {
+                        self.ctx
+                            .err(sp, format!("`pop` takes no arguments (got {})", args.len()));
+                        return Err(());
+                    }
+                    self.check_method_generics(name, 0, &generics)?;
+                    let dst = self.new_reg(info.elem);
+                    {
+                        let (argv_off, argc) = self.pool_args(&[]);
+                        self.emit(
+                            Op::CallNat {
+                                nat: Nat::ArrPop,
+                                recv: rreg,
+                                argv_off,
+                                argc,
+                                dst,
+                            },
+                            sp.lo,
+                        );
+                    }
+                    self.last_reg = dst;
+                    return Ok(info.elem);
+                }
+            }
+        }
         // builtin members: `opaque` rejects methods — its one member is
         // the engine's downcast static
         if self.ctx.types.kind(rt).clone() == TyKind::Opaque {

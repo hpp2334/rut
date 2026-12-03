@@ -1282,10 +1282,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             var_cell = Some(cty);
             cell_reg = crec;
         }
-        // read a fixed source's length once, before the back-edge (`str`/
-        // `bytes` are immutable, `Array` is fixed-size); an `impl Iter`
+        // read a source's length once, before the back-edge — the
+        // snapshot-iteration law: a growable `[T]`'s body pushes do not
+        // extend the walk (`str`/`bytes` are immutable). An `impl Iter`
         // accessor stays inside the loop
-        let hoisted_len = if info.fixed_len() {
+        let hoisted_len = if info.snapshot_len() {
             Some(self.emit_slice_len(iter_reg, &info, sp.lo)?)
         } else {
             None

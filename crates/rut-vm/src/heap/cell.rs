@@ -436,10 +436,10 @@ impl ArrData {
         }
     }
 
-    /// Append during construction. Growth needs the block store, which
-    /// construction paths reach through the `Heap`; element capacity is
-    /// exact after `ArrData::new`, so this only fires if callers push
-    /// past their own declared capacity.
+    /// Append one element. Growth needs the block store; the runtime
+    /// `push` native reserves first (`Heap::array_reserve`), so this
+    /// grows only on construction paths that push past their own
+    /// declared capacity.
     pub(crate) fn push(&mut self, s: Slot, blocks: &Blocks) {
         if self.len == self.cap {
             let old_len = self.len as usize;

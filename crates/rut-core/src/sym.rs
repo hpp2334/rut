@@ -246,6 +246,10 @@ pub const WELL_KNOWN: &[&str] = &[
     "?str",    // OPT_STR
     "?bytes",  // OPT_BYTES
     "?opaque", // OPT_OPAQUE
+    // the one-sequence law's removal member: `a.pop()` on the growable
+    // `[T]`. Appended at the END (interner ids are wire vocabulary —
+    // append-only, never renumbered).
+    "pop", // POP
 ];
 
 /// The well-known symbols — ids into [`WELL_KNOWN`], meaningful in every
@@ -386,6 +390,9 @@ pub const DECODE_UTF8_LOSSY: IdentId = IdentId(88);
 pub const OPT_STR: IdentId = IdentId(89);
 pub const OPT_BYTES: IdentId = IdentId(90);
 pub const OPT_OPAQUE: IdentId = IdentId(91);
+// the one-sequence law's removal member (`a.pop()`); appended: ids are
+// wire vocabulary
+pub const POP: IdentId = IdentId(92);
 
 /// The text of a well-known id, if it is one — the bridge back to text at
 /// host-facing boundaries (e.g. mounting `core` into a `Session`).
@@ -551,6 +558,7 @@ mod tests {
             ("?str", OPT_STR),
             ("?bytes", OPT_BYTES),
             ("?opaque", OPT_OPAQUE),
+            ("pop", POP),
         ];
         for (text, id) in cases {
             assert_eq!(WELL_KNOWN.get(id.0 as usize), Some(text), "id {id:?}");
