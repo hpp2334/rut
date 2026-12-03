@@ -1,11 +1,13 @@
 //! `CallNat` natives, split by domain: `str.rs` holds
 //! the string/formatting natives, `array.rs` the sequence length/window,
-//! `bytes.rs` the buffer copy + join, `trace.rs` the StackTrace snapshot
-//!.
+//! `bytes.rs` the buffer copy + join, and `core_host.rs` the engine's
+//! built-in host package (`core`'s stateful surface: the trace snapshot,
+//! the weak side cell, the cx token, the disposal token).
 use super::*;
 
 mod array;
 mod bytes;
+pub(super) mod core_host;
 mod str;
 mod trace;
 
@@ -35,12 +37,19 @@ impl Vm {
             Nat::ArrSlice => self.nat_arr_slice(recv, args, dst),
             Nat::BytesConcat => self.nat_bytes_concat(recv, args, dst),
             Nat::DecodeUtf8Lossy => self.nat_decode_utf8_lossy(recv, dst),
-            Nat::CaptureTrace => self.nat_capture_trace(dst),
-            Nat::TraceLen => self.nat_trace_len(recv, dst),
-            Nat::TraceName => self.nat_trace_name(recv, args, dst),
-            Nat::TraceLine => self.nat_trace_line(recv, args, dst),
-            Nat::TraceCol => self.nat_trace_col(recv, args, dst),
-            Nat::TraceRender => self.nat_trace_render(recv, dst),
+            // The trace family moved behind the `core_host` rows (the
+            // engine is a host pkg): the compiler emits the host call,
+            // never a native. These arms are unreachable vocabulary
+            // retained only until the op table drops them.
+            Nat::CaptureTrace
+            | Nat::TraceLen
+            | Nat::TraceName
+            | Nat::TraceLine
+            | Nat::TraceCol
+            | Nat::TraceRender => Err(Trap::new(
+                TrapKind::Invalid,
+                "the trace natives are `core_host` rows now — the compiler emits the host call",
+            )),
         }
     }
 

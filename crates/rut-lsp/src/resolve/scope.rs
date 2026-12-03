@@ -49,8 +49,8 @@ impl<'a> FileScope<'a> {
 
 /// THE file-scope resolver — what the QUERIED file binds by `name`,
 /// walked in the compiler's layer order: the file's own decls, then
-/// the name its use edges bind, then the ambient prelude rows
-/// (`prelude builtin` — the checker's wildcard-site split). A name
+/// the name its use edges bind, then the ambient primitive rows (the
+/// checker's wildcard-site split). A name
 /// the file never binds answers an EMPTY scope — never a foreign
 /// decl: sibling modules may share a name legally (the one-name
 /// law's Act 1), and the old flat sweep answered for all of them.
@@ -502,13 +502,23 @@ fn use_bound<'a>(
     }
     // no declaration in scope: the name may be a `pub use` re-export row
     // of the dep — the surface edge the compiler binds, its target
-    // resolved through the world (law 3). Only the kinds the surface
-    // carries: a module `const` is not a surface const, so it stays silent.
+    // resolved through the world (law 3). The core package's declared
+    // `pub const` re-exports ride the same gate as its types and fns
+    // (`use core::{ NAN }` — law 3/9); an ordinary package's module
+    // const still stays silent (the module-const law).
     if tys.is_empty() && consts.is_empty() && fns.is_empty() {
         for t in reexport_target_files(w, file, name, &in_scope) {
             let f = w.file(t);
             if let Some(ty) = f.ty(name).filter(|t| t.vis() == Vis::Pub) {
                 tys.push((f, ty));
+            }
+            for l in f.consts() {
+                if l.name() == name
+                    && l.vis() == Vis::Pub
+                    && crate::resolve::pkg::same_pkg(asking, f)
+                {
+                    consts.push((f, l));
+                }
             }
             for fv in f.fns() {
                 if fv.name() == name && fv.owner().is_none() && fv.vis() == Vis::Pub {
@@ -525,17 +535,15 @@ fn use_bound<'a>(
         .extend(prefer_bodies(&fns).into_iter().map(|(_, f)| f));
 }
 
-/// layer 3 — the world's AMBIENT rows (`prelude builtin`: the
-/// names the checker binds under its wildcard site, in every
-/// file, no `use` needed). The queried file is excluded (its own
-/// decls spoke at layer 1 — by identity); the
-/// mounted carrier wins over the embedded prelude — the
+/// layer 3 — the world's AMBIENT rows (the primitive items: the names
+/// the checker binds in every file, no `use` needed). Ambient is
+/// `ItemRef::Primitive` by kind — there are no ambient fns or classes.
+/// The queried file is excluded (its own decls spoke at layer 1 — by
+/// identity); the mounted carrier wins over the embedded tree — the
 /// mounted-over-embed preference, the fallback shape the old flat
-/// `type_decl` carried. Module lets have no ambient linkage — no
-/// lane.
+/// `type_decl` carried.
 fn ambient_layers<'a>(w: &'a World, file: FileId, name: &str, out: &mut FileScope<'a>) {
     let mut tys: Vec<(&File, TyView<'a>)> = Vec::new();
-    let mut fns: Vec<(&File, FnView<'a>)> = Vec::new();
     for id in w.chain(file) {
         if id == file {
             continue;
@@ -546,18 +554,9 @@ fn ambient_layers<'a>(w: &'a World, file: FileId, name: &str, out: &mut FileScop
                 tys.push((f, t));
             }
         }
-        for fv in f.fns() {
-            // impl methods are type-scoped, never file scope (the
-            // one-name law) — the ambient fn lane answers free fns
-            if fv.name() == name && fv.owner().is_none() && fv.ambient() {
-                fns.push((f, fv));
-            }
-        }
     }
     out.types
         .extend(super::prefer_mounted(&tys).into_iter().map(|(_, t)| t));
-    out.fns
-        .extend(super::prefer_mounted(&fns).into_iter().map(|(_, f)| f));
 }
 
 /// the computed-head lane — a type name REACHED THROUGH A VALUE
@@ -736,7 +735,8 @@ pub(crate) fn qualified_scope<'a>(
             }
     };
     scope.types.retain(|t| gate(t.vis(), t.ambient()));
-    scope.fns.retain(|f| gate(f.vis(), f.ambient()));
+    // no ambient fn exists: a fn leaf gates by its own visibility
+    scope.fns.retain(|f| gate(f.vis(), false));
     // module consts cross NO package boundary through a qualified
     // path (the compiler refuses `mathkit::advanced::SCALE` and
     // the use-bound `advanced::SCALE` in every lane probed) —

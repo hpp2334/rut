@@ -4,7 +4,7 @@ rut's concurrency is **pull-based**. An `async fn` compiles into the
 driven half of a hidden frame type — a **cold future** that only
 progresses when driven. There are no promises, no microtask queue, and
 no implicit scheduling: **the host owns time**. One noun (`Future<T>`,
-a closed builtin class), one consume law (`await` **or** launch —
+a core source class), one consume law (`await` **or** launch —
 exactly one), one pender (`sleep`; an embedder may mount its own).
 
 | | Push (promises) | rut (poll) |
@@ -20,10 +20,11 @@ exactly one), one pender (`sleep`; an embedder may mount its own).
 Every async producer answers the **same** type: an `async fn` call, an
 `async { }` block, `sleep`, `select2`, `completer` — all `Future<..>`,
 so `await`/`select2`/`launch_future` never ask "which kind".
-`Future<T>` is a **closed** `builtin class`: no constructor, no impl
-lane, no user-callable members — a user type cannot BE a future
-(structural satisfaction cannot see engine identity, so nominal
-closure is the only spelling of "engine-minted only"). The hidden
+`Future<T>` is a **closed** core source class: its one field (`h`, the
+engine's `opaque` frame) is core-private, its mint constructor
+`fn from_frame(h: opaque)` is not `pub`, and it carries no public
+members — a user type cannot BE a future (the class does not satisfy
+structurally, and its only construction is the compiler's). The hidden
 frame is representation; the handle is the surface.
 
 ## `async fn`, `async { }`, and `await`
@@ -102,8 +103,10 @@ Rules:
 
 ## The cx protocol
 
-`RunContext` — a closed `builtin class`, injected by the weave —
-carries two reads, usable as plain data inside any async body:
+`RunContext` — a core source class, injected by the weave, its private
+field holding the frame token — carries two reads, usable as plain data
+inside any async body. Both are host calls (`core_host`'s
+`run_checkpoint`/`run_cancelled`), so a checkpoint costs one native call:
 
 | Read | Answers |
 |---|---|
@@ -112,7 +115,7 @@ carries two reads, usable as plain data inside any async body:
 
 Cancellation is data the frame reads — never an exception it catches.
 (The weave's own `next_checkpoint` edge is unspelled: the weave
-records each await's resume state.)
+records each await's resume state, and it never goes through the class.)
 
 ## The standard launcher set
 
@@ -159,8 +162,8 @@ only — no new vocabulary:
 - a per-producer **checkpoint enum** whose member index *is* the resume
   state, dispatched with a branch table — **the state field is the pc**;
 - each await site: read the callee's state; not done → drive one step
-  (a call through the `Future<T>` class's designated yield slot — the
-  engine ABI, unspelled); still pending → store the
+  (through the frame sealed in the class's `opaque` field — the engine
+  ABI, unspelled); still pending → store the
   awaiter/pending edges, set the state, and `ret` — suspension is a
   plain return whose caller reads the state field for the answer
   (`Done | Parked`);

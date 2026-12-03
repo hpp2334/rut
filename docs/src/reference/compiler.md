@@ -187,8 +187,8 @@ against the example programs and the benchmark corpus.
 `async fn` compiles to a state machine: each `await` is a checkpoint
 state in the hidden frame, resume dispatch is the existing jump-table op,
 locals become frame fields, and suspension is a plain return. The op set
-grows zero rows for this — the driven half is an ordinary itable call
-through the future's designated yield slot (the closed `Future` class's
+grows zero rows for this — the driven half is an ordinary call through
+the frame sealed in the closed `Future` class's `opaque` field (the
 engine ABI). The full protocol lives in
 [Async and await](async.md) and [launched futures](launched-futures.md).
 

@@ -291,7 +291,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // core prelude functions: compiler-lowered, visible
         // only when the name was used from the core surface — the
         // prelude is used, never ambient.
-        let core_fn = self.ctx.is_extern_native_fn(name);
+        let core_fn = self.ctx.is_core_intrinsic(name);
         match name {
             sym::OPAQUE => {
                 // `opaque(v)`: the erasure box. The payload IS `v` —
@@ -415,71 +415,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 self.emit(Op::Panic { msg: self.last_reg }, sp.lo);
                 return Ok(TY_NIL);
-            }
-            sym::CAPTURE_STACKTRACE if core_fn => {
-                // capture_stacktrace() -> StackTrace (err-channel
-                // phase 2): the frame walk is the VM's, at
-                // run time — the native mints the trace cell. Opt-in at
-                // the raise site: nothing here touches the hot path.
-                if !args.is_empty() {
-                    self.ctx.err(sp, "capture_stacktrace() takes no arguments");
-                    return Err(());
-                }
-                let dst = self.new_reg(TY_STACK_TRACE);
-                {
-                    let (argv_off, argc) = self.pool_args(&[]);
-                    self.emit(
-                        Op::CallNat {
-                            nat: Nat::CaptureTrace,
-                            recv: NOREG,
-                            argv_off,
-                            argc,
-                            dst,
-                        },
-                        sp.lo,
-                    );
-                }
-                return Ok(TY_STACK_TRACE);
-            }
-            sym::STRING_JOIN if core_fn => {
-                // join every element of an `Array<str>` in one pass: the
-                // native sizes once and allocates once.
-                if args.len() != 1 {
-                    self.ctx
-                        .err(sp, "string_join(parts) takes one `Array<str>`");
-                    return Err(());
-                }
-                let hint = Some(self.ctx.mk_array(TY_STR));
-                let at = self.compile_expr(args[0], hint)?;
-                match self.ctx.types.kind(at) {
-                    TyKind::Array { elem } if *elem == TY_STR => {}
-                    _ => {
-                        self.ctx.err(
-                            sp,
-                            format!(
-                                "string_join expects `Array<str>` — found `{}`",
-                                self.ctx.type_name(at)
-                            ),
-                        );
-                        return Err(());
-                    }
-                }
-                let src = self.last_reg;
-                let dst = self.new_reg(TY_STR);
-                {
-                    let (argv_off, argc) = self.pool_args(&[src]);
-                    self.emit(
-                        Op::CallNat {
-                            nat: Nat::StrJoin,
-                            recv: NOREG,
-                            argv_off,
-                            argc,
-                            dst,
-                        },
-                        sp.lo,
-                    );
-                }
-                return Ok(TY_STR);
             }
             sym::ENCODE_UTF8 if core_fn => {
                 // `encode_utf8(s) -> bytes`: the UTF-8 octets. The
@@ -1336,6 +1271,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if self.ctx.same_instantiation(from, to) {
             return true;
         }
+        // equal TUPLE shapes are one shape: a dep surface's ret row and
+        // the consumer's own annotation may be minted in different scope
+        // blocks (and a carried surface row may be NAME-ONLY — its field
+        // list did not cross). The tuple's spelling — its element types
+        // in order — is the identity, exactly as the link's layout law
+        // speaks it.
+        if self.ctx.type_name(from).starts_with('(') && self.tuple_widenable(from, to) {
+            return true;
+        }
         if let TyKind::IfaceObj { iface_id } = self.ctx.types.kind(to).clone() {
             match self.ctx.check_satisfies(from, iface_id) {
                 Ok(()) => {
@@ -1358,6 +1302,47 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         }
         false
+    }
+
+    /// A tuple (or an optional-wrapped tuple) widens when each field has
+    /// the SAME spelling: equality by structure (a carried row may be
+    /// NAME-ONLY) and nested / `?`-wrapped tuples recurse. There is NO
+    /// implicit `T -> ?T` step INSIDE a tuple's fields — tuple fields are
+    /// stored raw, and the slot-coercion lane emits no element-wise
+    /// `MakeOpt`; `?T -> T` is the explicit-assert law's (`!`) in any
+    /// case. The `Opt`-to-`Opt` arm recurses only because both sides
+    /// already carry the optionality.
+    fn tuple_widenable(&self, from: TypeId, to: TypeId) -> bool {
+        if from == to || self.ctx.spells_same(from, to) {
+            return true;
+        }
+        let name_only = |t: TypeId| matches!(self.ctx.types.kind(t), TyKind::Data { fields } if fields.is_empty());
+        if self.ctx.type_name(from) == self.ctx.type_name(to) && (name_only(from) || name_only(to))
+        {
+            return true;
+        }
+        match (
+            self.ctx.types.kind(from).clone(),
+            self.ctx.types.kind(to).clone(),
+        ) {
+            (TyKind::Opt { elem: a }, TyKind::Opt { elem: b }) => self.tuple_widenable(a, b),
+            // NO per-element (or outer) implicit `T -> ?T` step for
+            // tuples: the slot-coercion lane has no element-wise
+            // `MakeOpt` codegen, so accepting it would hand the VM a
+            // plain cell where an optional box is expected. The tuple
+            // widens only with identical element spellings (equal-shape
+            // unification and the name-only carry still apply).
+            (TyKind::Data { fields: a }, TyKind::Data { fields: b })
+                if self.ctx.type_name(from).starts_with('(')
+                    && self.ctx.type_name(to).starts_with('(')
+                    && a.len() == b.len() =>
+            {
+                a.iter()
+                    .zip(b.iter())
+                    .all(|(x, y)| self.tuple_widenable(x.ty, y.ty))
+            }
+            _ => false,
+        }
     }
 
     /// The value-position widening: [`Self::widens`] plus the

@@ -31,6 +31,10 @@ pub const AWAITER_FIELD: u32 = 2;
 /// probe may fall straight through on an already-done future), so the
 /// resume arm can always recover the edge — and read the answer below.
 pub const PENDING_FIELD: u32 = 3;
+/// The core `Future<T>` class's private field index: `h`, the erasure
+/// box over the engine frame. The compiler mints the class and reads
+/// this field in `await`; users cannot.
+pub const FUTURE_H_FIELD: u32 = 0;
 /// Field 4 — the ANSWER lane: a completing frame stores its value here
 /// BEFORE retiring the state field (the awaiting frame's resume arm
 /// reads it after the completion wake). A cancelled/dropped frame

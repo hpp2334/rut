@@ -451,20 +451,20 @@ fn packs_the_dep_graph_and_loads_it_by_name() {
     let bytes = pack_bin(&main, &empty()).unwrap();
     let entries = rut_driver::bundle::parse_bundle(&bytes).unwrap();
     // v12: the root's own files at the archive root (canonical names —
-    // the GENERATED declaration entry beside the binary), each dep
-    // group under its content identity (a compiled group rides its own
-    // generated entry; the host group its consolidated one)
+    // the GENERATED source entry beside the binary), each dep group
+    // under its content identity (a compiled group rides its own
+    // generated source entry; the host group its declared surface)
     let names: Vec<String> = entries.iter().map(|(n, _)| n.clone()).collect();
     let m_dir = dep_dir(&names, "m");
     let s_dir = dep_dir(&names, "s");
     let mut sorted = names.clone();
     sorted.sort();
     let mut want = vec![
-        "mod.d.rut".to_string(),
+        "mod.entry.rut".to_string(),
         "mod.rutc".to_string(),
         "rut.jsonc".to_string(),
         "rut.scopes".to_string(),
-        format!("{m_dir}/mod.d.rut"),
+        format!("{m_dir}/mod.entry.rut"),
         format!("{m_dir}/mod.rutc"),
         format!("{m_dir}/rut.jsonc"),
         format!("{s_dir}/mod.d.rut"),

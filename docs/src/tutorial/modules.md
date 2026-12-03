@@ -71,14 +71,14 @@ use pouch::{ Vec };
 use json::{ decode_json_bytes, JsonDeserialize };
 ```
 
-Builtin names — the primitives and their members (the
+The name prelude — the primitives and their members (the
 `str`/`bytes` member contracts), `Vec`-free array grammar, `opaque` —
-are **ambient**: no `use` needed. Everything a program *calls* —
-`panic`, `string_join`, the codec fns
+is **ambient**: no `use` needed. Everything a program *calls* —
+`panic`, the codec fns
 (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
-`capture_stacktrace` with its `StackTrace` class, the surface const
+`capture_stacktrace` with its `StackTrace` class, the constant
 `NAN` — plus every opt-in class (the disposal context
-`DisposalContext`, the closed async pair, the weak reference `Weak`) —
+`DisposalContext`, the async pair, the weak reference `Weak`) —
 resolves only through `use core::{ .. }`, like any package name.
 Package names from your manifest are imported the same way; an unused
 name in a `use` is a lint, not an error, while a name the target
@@ -114,7 +114,7 @@ greet/
   "deps": {
     // the toolchain's pouch package, from jsDelivr — the pin lives in
     // the app's rut.lock (one lock per walk root)
-    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/pouch.zip" }
+    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/pouch.zip" }
   }
 }
 ```
@@ -170,7 +170,7 @@ to *your* `rut.jsonc` `deps`):
     "greet": { "path": "../pkg" },
     // the toolchain's ink package, from jsDelivr — the pin lives in
     // this app's rut.lock
-    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/ink.zip" }
+    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" }
   }
 }
 ```

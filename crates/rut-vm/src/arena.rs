@@ -10,7 +10,7 @@
 //! reference and holds the shared arena, so it can outlive the `Vm`.
 
 use crate::heap::store::{self, OpaqueEntry, Store};
-use crate::heap::{blocks::Blocks, CellData, CellVal, Heap, HeapAcct, Slot};
+use crate::heap::{blocks::Blocks, CellData, CellVal, Heap, HeapAcct, Slot, WeakBox};
 use rut_core::binary::FuncCode;
 use rut_core::types::{TyKind, TypeId, TypeTable};
 use std::cell::{Cell, RefCell};
@@ -174,15 +174,24 @@ impl Arena {
             .push(box_cell);
     }
 
-    /// Referent death: null every WeakBox in the referent's
+    /// Referent death: null every `WeakBox` in the referent's
     /// list and drop the entry. Runs BEFORE any payload teardown and
     /// everything that runs user code — a `dispose` body that calls
     /// `upgrade()` sees `nil`, deterministically, no window.
     pub(crate) fn weak_null_list(&self, word: usize) {
         if let Some(boxes) = self.weak_lists.borrow_mut().remove(&word) {
             for b in boxes {
-                if let CellData::WeakBox { referent } = unsafe { &(*b).data } {
-                    referent.set(Slot::null());
+                // a weak side cell is an Opaque store entry (the
+                // `core_host::weak_new` payload); its referent is the
+                // interior-mutable word the upgrade reads
+                let Some(entry) = store::store_entry(Slot { r: b }) else {
+                    continue;
+                };
+                let store::OpaqueEntry::Host(h) = &entry.e else {
+                    continue;
+                };
+                if let Some(w) = h.payload.downcast_ref::<WeakBox>() {
+                    w.referent.set(Slot::null());
                 }
             }
         }
@@ -362,9 +371,6 @@ unsafe fn collect_ref_children(c: &CellVal, plan: &ReleasePlan) -> Vec<Slot> {
         // routes through `release_ref_slot`'s entry path by its tag.
         // a str view retains the window's parent
         CellData::StrView { parent, .. } => out.push(*parent),
-        // a weak box holds an UNRETAINED referent word — never
-        // a child; its unregister runs in `release_cell` before this walk
-        CellData::WeakBox { .. } => {}
         // an array window retains its backing array
         CellData::ArrView { parent, .. } => out.push(*parent),
         CellData::Closure { func, captures } => {
@@ -377,7 +383,7 @@ unsafe fn collect_ref_children(c: &CellVal, plan: &ReleasePlan) -> Vec<Slot> {
             }
         }
         // a trace cell's frames are plain (func, pc) words, never handles
-        CellData::Enum { .. } | CellData::Str(_) | CellData::Trace { .. } => {}
+        CellData::Enum { .. } | CellData::Str(_) => {}
     }
     out
 }
@@ -391,22 +397,12 @@ pub(crate) fn release_cell(arena: &Rc<Arena>, acct: &Rc<HeapAcct>, p: *mut CellV
     // freed, so a release cascade can never observe the dying cell.
     // Childless kinds (the churn case: strs, singletons) never build
     // the child vec at all.
-    // box death: a dying WeakBox removes itself from its
-    // referent's list before its slot is recycled — the later nulling
-    // walk must never touch freed cells. (No block to free, no children:
-    // the referent word is deliberately not a Slot child.)
-    if let CellData::WeakBox { referent } = unsafe { &(*p).data } {
-        let word = referent.get();
-        if unsafe { !word.r.is_null() } {
-            arena.weak_unregister(unsafe { word.r } as usize, p);
-        }
-    }
+    // box death: a WeakBox is an Opaque store entry now, so its
+    // unregister rides `release_entry` (the tagged word's walk) — a cell
+    // never carries weak state.
     let children = unsafe {
         match (*p).data {
-            CellData::Str(_)
-            | CellData::Enum { .. }
-            | CellData::Trace { .. }
-            | CellData::WeakBox { .. } => None,
+            CellData::Str(_) | CellData::Enum { .. } => None,
             _ => Some(collect_ref_children(&*p, &arena.plan)),
         }
     };
@@ -460,6 +456,15 @@ pub(crate) fn release_entry(arena: &Rc<Arena>, acct: &Rc<HeapAcct>, p: *mut stor
     acct.used.set(acct.used.get().saturating_sub(bytes));
     match taken {
         OpaqueEntry::Host(h) => {
+            // a dying weak side cell removes itself from its referent's
+            // list first — the later nulling walk must never touch a
+            // freed entry
+            if let Some(w) = h.payload.downcast_ref::<WeakBox>() {
+                let word = w.referent.get();
+                if unsafe { !word.r.is_null() } {
+                    arena.weak_unregister(unsafe { word.r } as usize, store::tag_entry(p));
+                }
+            }
             // the finalize hook first (§0.8 i), the Box's own Drop second;
             // the hook allocates/releases through a two-Rc `Heap` view —
             // the same arena and budget, never a second machine

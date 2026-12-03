@@ -448,7 +448,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// gate (see the call site): a param type that still carries an
     /// unbound placeholder anywhere must not reach the argument's
     /// compile as a hint.
-    fn mentions_template_row(&mut self, t: TypeId, params: &[IdentId]) -> bool {
+    pub(crate) fn mentions_template_row(&mut self, t: TypeId, params: &[IdentId]) -> bool {
         let ptext = self.ctx.types.type_at(t).name;
         let ptext = self.ctx.interner.name(ptext).to_string();
         if params
@@ -457,11 +457,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         {
             return true;
         }
+        // a wrapped placeholder (`Future<#T>` — the erased element has
+        // no field to walk) mentions the parameter in its name text
+        if params
+            .iter()
+            .any(|g| ptext.contains(&format!("#{}", self.ctx.name(*g))))
+        {
+            return true;
+        }
+        // the async handle: its element rides the closed-vocabulary map
+        if let Some(elem) = self.ctx.future_elem(t) {
+            return self.mentions_template_row(elem, params);
+        }
         match self.ctx.types.kind(t).clone() {
-            TyKind::Array { elem }
-            | TyKind::Opt { elem }
-            | TyKind::Weak { elem }
-            | TyKind::Future { elem } => self.mentions_template_row(elem, params),
+            TyKind::Array { elem } | TyKind::Opt { elem } => {
+                self.mentions_template_row(elem, params)
+            }
             TyKind::Fn {
                 params: pp,
                 ret: pr,
@@ -483,7 +494,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// equality (checked at the widening above). An explicit binding
     /// already in `env` wins: inference only fills what the site left
     /// open.
-    fn infer_named_placeholders(
+    pub(crate) fn infer_named_placeholders(
         &mut self,
         param: TypeId,
         arg: TypeId,
@@ -500,6 +511,27 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             env.entry(ptext).or_insert(arg);
             return Ok(());
         }
+        // the async handle: its element is erased from the class row's
+        // fields, so a placeholder-spelled parameter (`Future<#T>`)
+        // binds from the name text against the argument's element
+        if let Some(ae) = self.ctx.future_elem(arg) {
+            let pname = self.ctx.type_name(param).to_string();
+            if let Some(inner) = pname
+                .strip_prefix("Future<")
+                .and_then(|s| s.strip_suffix('>'))
+            {
+                if names
+                    .iter()
+                    .any(|g| format!("#{}", self.ctx.name(*g)) == inner)
+                {
+                    env.entry(inner.to_string()).or_insert(ae);
+                    return Ok(());
+                }
+            }
+        }
+        if let (Some(pe), Some(ae)) = (self.ctx.future_elem(param), self.ctx.future_elem(arg)) {
+            return self.infer_named_placeholders(pe, ae, names, env, _sp);
+        }
         match (
             self.ctx.types.kind(param).clone(),
             self.ctx.types.kind(arg).clone(),
@@ -510,15 +542,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             (TyKind::Array { elem: pe }, TyKind::Array { elem: ae }) => {
                 self.infer_named_placeholders(pe, ae, names, env, _sp)
             }
-            (TyKind::Weak { elem: pe }, TyKind::Weak { elem: ae }) => {
-                self.infer_named_placeholders(pe, ae, names, env, _sp)
-            }
-            // the closed `Future<T>` handle (v20): the element binds
-            // element-wise — `launch_future<T>(f: Future<T>)` over a
-            // `Future<nil>` argument binds `T := nil`
-            (TyKind::Future { elem: pe }, TyKind::Future { elem: ae }) => {
-                self.infer_named_placeholders(pe, ae, names, env, _sp)
-            }
+
             (
                 TyKind::Fn {
                     params: pp,
@@ -667,7 +691,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         args: Vec<ExprRef>,
         sp: rut_lexer::span::Span,
     ) -> TcResult<TypeId> {
-        let has_self = self.ctx.extern_inherents[ih].methods[midx].has_self;
         let proj = self.project_extern_member(
             ih,
             midx,
@@ -690,20 +713,77 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         let mut aregs = Vec::new();
+        let mut arg_tys = Vec::new();
         for (i, a) in args.iter().enumerate() {
             let t = self.compile_expr(*a, Some(proj.ptys[i]))?;
-            if !self.widens_val(*a, t, proj.ptys[i]) {
+            arg_tys.push(t);
+            aregs.push(self.last_reg);
+        }
+        self.finish_extern_class_method_call(
+            ih,
+            midx,
+            dname,
+            class_args,
+            self_ty,
+            member_generics,
+            aregs,
+            arg_tys,
+            sp,
+        )
+    }
+
+    /// The call's tail over ALREADY-compiled arguments: the projection,
+    /// the widening checks, and the emission. The static generic-class
+    /// arm compiles arguments once — it must infer the class's type
+    /// arguments from them (`Weak::new(5)` binds `T := i32`) before the
+    /// projection can name the instantiation.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn finish_extern_class_method_call(
+        &mut self,
+        ih: usize,
+        midx: usize,
+        dname: Option<IdentId>,
+        class_args: Vec<TypeId>,
+        self_ty: Option<TypeId>,
+        member_generics: &[TyRef],
+        aregs: Vec<u16>,
+        arg_tys: Vec<TypeId>,
+        sp: rut_lexer::span::Span,
+    ) -> TcResult<TypeId> {
+        let has_self = self.ctx.extern_inherents[ih].methods[midx].has_self;
+        let proj = self.project_extern_member(
+            ih,
+            midx,
+            dname,
+            &class_args,
+            self_ty.unwrap_or(TY_NIL),
+            member_generics,
+            sp,
+            false,
+        )?;
+        if aregs.len() != proj.ptys.len() {
+            self.ctx.err(
+                sp,
+                format!(
+                    "call arity: {} args for {} params",
+                    aregs.len(),
+                    proj.ptys.len()
+                ),
+            );
+            return Err(());
+        }
+        for (i, t) in arg_tys.iter().enumerate() {
+            if !self.widens(*t, proj.ptys[i]) {
                 self.ctx.err(
-                    a.span(self.ctx.ast),
+                    sp,
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
-                        self.ctx.type_name(t),
+                        self.ctx.type_name(*t),
                         self.ctx.type_name(proj.ptys[i])
                     ),
                 );
             }
-            aregs.push(self.last_reg);
         }
         // the mirror request carries no interface origins: the owner-side
         // body request never does (`compile_extern_method_call`'s rule),
@@ -737,6 +817,35 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 },
                 sp.lo,
             );
+            // Only CORE's `Weak::new` consumes its argument: a package
+            // may export its own class named `Weak`, and its `new` is an
+            // ordinary call (nulling a primitive argument's register
+            // would abort the VM). The declaring package is the identity,
+            // never the interned name text.
+            let core_weak = dname == Some(sym::WEAK)
+                && self
+                    .ctx
+                    .extern_origins
+                    .get(&sym::WEAK)
+                    .is_some_and(|owner| owner == "core");
+            if core_weak
+                && self.ctx.extern_inherents[ih].methods[midx].name == sym::NEW
+                && aregs.len() == 1
+            {
+                let null = self.emit_null(sp.lo);
+                self.emit(
+                    Op::MovRef {
+                        dst: aregs[0],
+                        src: null,
+                    },
+                    sp.lo,
+                );
+                // the release's null register must not become the
+                // expression's value: restore the call's dst
+                if let Some(d) = dst {
+                    self.last_reg = d;
+                }
+            }
         }
         Ok(proj.ret)
     }

@@ -1591,7 +1591,6 @@ fn std_collection_via_module_loader_runs() {
         rut_driver::Pkg::builder(
             "app_main",
             r#"
-use core::{ string_join };
 use pouch::{ Vec };
 use ink::{ Logger };
 entry fn main() -> nil {
@@ -1599,7 +1598,7 @@ entry fn main() -> nil {
     v.push("hello");
     v.push(" ");
     v.push("world");
-    let s = string_join(v.as_array());
+    let s = str::join(v.as_array());
     Logger::new("app").info(f"{s.len()} {s}");
 }
 "#,
@@ -1825,16 +1824,15 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn string_join_and_vec_as_array_run() {
-    // the builtin `string_join([str])` and the `Vec<T>::as_array()` bridge
+fn str_join_and_vec_as_array_run() {
+    // the `str::join([str])` type-method and the `Vec<T>::as_array()` bridge
     let src = r#"
-use core::{ string_join };
 use pouch::{ Vec };
 entry fn main() -> nil {
     let v: Vec<str> = Vec::new();
     v.push("x"); v.push("y"); v.push("z");
     let e: Vec<str> = Vec::new();
-    Logger::new("app").info(f"{string_join(v.as_array())} {string_join(e.as_array()).len()}");
+    Logger::new("app").info(f"{str::join(v.as_array())} {str::join(e.as_array()).len()}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -1934,9 +1932,9 @@ fn unsuffixed_int_literals_must_fit_i32() {
 }
 
 #[test]
-fn builtin_impl_numeric_methods_run() {
-    // core's `builtin impl <int>` methods (ambient on the primitives,
-    // compiler-lowered) + `calc`'s generic float surface: the width
+fn primitive_numeric_methods_run() {
+    // core's integer primitive methods (ambient by kind on the
+    // primitives, compiler-lowered) + `calc`'s generic float surface: the width
     // falls out of the argument (`math::sqrt(2.0f64)` is the f64
     // row), and the constants are calc_host's manifest consts,
     // re-exported through calc's math module (`math::PI`). The

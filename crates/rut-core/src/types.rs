@@ -290,41 +290,10 @@ pub enum TyKind {
     },
     /// erasure box
     Opaque,
-    /// engine stack-trace snapshot — the
-    /// `StackTrace` builtin class's runtime type: a stateful engine
-    /// snapshot with methods, never a value spelling (that is why this is
-    /// a `builtin class` and not a `builtin primitive`). The cell carries
-    /// the RAW captured frames; symbolication is lazy, per member access.
-    Trace,
-    /// the disposal drain's minted context cell — the `DisposalContext`
-    /// builtin class's runtime type. The engine mints one per `dispose`
-    /// call; a stateless engine cell today (empty surface), shaped to
-    /// grow without touching the trait's signature. A ref-repr cell like
-    /// `Trace`: assignment shares it.
-    DisposalContext,
     /// `?T` — a nil-able cell; `nil` is the null slot.
     /// Same one-slot box the old `*T` pointer was: `T → ?T` boxes, `?T → T`
     /// reads field 0 (nil check on use)
     Opt {
-        elem: TypeId,
-    },
-    /// weak reference — the `Weak<T>` builtin class's
-    /// runtime type: a WeakBox side cell holding an UNRETAINED slot word
-    /// to the referent, nulled when the referent dies. Generic like
-    /// `Array { elem }`: interned per instantiation (`mk_weak`), no boot
-    /// row. A ref type by the `is_ref` law (the box is a cell — the
-    /// referent it holds is not).
-    Weak {
-        elem: TypeId,
-    },
-    /// `Future<T>` — the async handle, the `Weak<T>` shape:
-    /// the CLOSED builtin class's runtime spelling, interned per
-    /// instantiation (`mk_future`), no boot row. A HANDLE type, never a
-    /// value's own cell: a slot of this type holds an engine-minted
-    /// frame record (`#frame@..`), the way a trait-object slot held one —
-    /// the hidden frame is representation, `Future<T>` is the one
-    /// surface spelling. A ref type (the frame cell it names).
-    Future {
         elem: TypeId,
     },
     /// fn(P..) -> R — a closure value { func, captures } in one slot
@@ -386,21 +355,17 @@ pub const TY_STR: TypeId = 12;
 pub const TY_OPAQUE: TypeId = 13;
 /// immutable binary buffer
 pub const TY_BYTES: TypeId = 14;
-/// the `StackTrace` snapshot
-pub const TY_STACK_TRACE: TypeId = 15;
 /// the `?str` answer lane (the legal-host-returns phase): the boot row
 /// `Opt { elem: TY_STR }` a `.d.rut` `-> ?str` return maps to — the id
 /// the registry's `Option<String>` binding verifies against.
-pub const TY_OPT_STR: TypeId = 16;
+pub const TY_OPT_STR: TypeId = 15;
 /// the `?bytes` answer lane (the legal-host-returns phase): `Opt { elem: TY_BYTES }`.
-pub const TY_OPT_BYTES: TypeId = 17;
+pub const TY_OPT_BYTES: TypeId = 16;
 /// the `?opaque` answer lane (the legal-host-returns phase): `Opt { elem: TY_OPAQUE }`.
-pub const TY_OPT_OPAQUE: TypeId = 18;
-/// the `DisposalContext` builtin class (the disposal surface)
-pub const TY_DISPOSAL_CONTEXT: TypeId = 19;
+pub const TY_OPT_OPAQUE: TypeId = 17;
 /// the poison type — the row an unresolvable type annotation mints
-/// (the tykind-err lane). Next free boot id, after `TY_DISPOSAL_CONTEXT`.
-pub const TY_ERR: TypeId = 20;
+/// (the tykind-err lane). Next free boot id, after the answer rows.
+pub const TY_ERR: TypeId = 18;
 /// A host payload box's runtime type as `TidOf` reports it:
 /// the payload is Rust, so no rut type describes it. Type ids are type-table
 /// indices, which can never reach this value — `downcast<T>` therefore
@@ -443,7 +408,6 @@ impl TypeTable {
         push(sym::STR, TyKind::Str);
         push(sym::OPAQUE, TyKind::Opaque);
         push(sym::BYTES, TyKind::Bytes);
-        push(sym::STACK_TRACE, TyKind::Trace);
         // the host-answer optionals (the legal-host-returns phase): REAL
         // crossing rows — `?str`/`?bytes`/`?opaque` cross back
         // nil-flattened (the optionals law, the read direction
@@ -452,12 +416,9 @@ impl TypeTable {
         // `Option<T>` SIG shares them, so the boot join verifies the
         // pair by identity. The row names are the elem's own symbol; a
         // diagnostic that needs the `?` shape names it from the CONST.
-        push(sym::STR, TyKind::Opt { elem: TY_STR });
-        push(sym::BYTES, TyKind::Opt { elem: TY_BYTES });
-        push(sym::OPAQUE, TyKind::Opt { elem: TY_OPAQUE });
-        // the disposal drain's context cell (the disposal surface): the
-        // engine mints one per `dispose` call; nothing constructs it
-        push(sym::DISPOSAL_CONTEXT, TyKind::DisposalContext);
+        push(sym::OPT_STR, TyKind::Opt { elem: TY_STR });
+        push(sym::OPT_BYTES, TyKind::Opt { elem: TY_BYTES });
+        push(sym::OPT_OPAQUE, TyKind::Opt { elem: TY_OPAQUE });
         // the poison type (the tykind-err lane): APPENDED LAST — dense
         // ids are positional, every earlier id must stay where it is
         push(sym::ERR, TyKind::Err);
@@ -828,9 +789,7 @@ impl TypeTable {
         let elem = |x: &TypeId, y: &TypeId| self.ids_resolved_eq(*x, *y, depth + 1);
         match (ka, kb) {
             (TyKind::Opt { elem: x }, TyKind::Opt { elem: y })
-            | (TyKind::Array { elem: x }, TyKind::Array { elem: y })
-            | (TyKind::Weak { elem: x }, TyKind::Weak { elem: y })
-            | (TyKind::Future { elem: x }, TyKind::Future { elem: y }) => elem(x, y),
+            | (TyKind::Array { elem: x }, TyKind::Array { elem: y }) => elem(x, y),
             (TyKind::Data { fields: x }, TyKind::Data { fields: y }) => {
                 x.len() == y.len()
                     && x.iter().zip(y.iter()).all(|(fx, fy)| {
@@ -940,7 +899,7 @@ mod tests {
     #[test]
     fn boot_table_carries_the_err_row_last() {
         let t = TypeTable::boot();
-        assert_eq!(TY_ERR, 20, "next free id, after TY_DISPOSAL_CONTEXT");
+        assert_eq!(TY_ERR, 18, "next free id, after the answer rows");
         assert_eq!(
             t.boot_len,
             TY_ERR + 1,
@@ -949,8 +908,8 @@ mod tests {
         assert_eq!(t.kind(TY_ERR), &TyKind::Err);
         assert_eq!(t.type_at(TY_ERR).name, sym::ERR);
         assert_eq!(sym::text(sym::ERR), Some("<err>"));
-        // the row appended last: the id right below is the disposal context
-        assert_eq!(t.kind(TY_DISPOSAL_CONTEXT), &TyKind::DisposalContext);
+        // the row appended last: the id right below is `?opaque`
+        assert_eq!(t.kind(TY_OPT_OPAQUE), &TyKind::Opt { elem: TY_OPAQUE });
     }
 
     /// The poison name renders through the program's own tables — the

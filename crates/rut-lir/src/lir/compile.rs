@@ -157,7 +157,25 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             FoundDecl::Fn(fh) => {
                 let f = fh.get(ctx.ast);
                 let Some(b) = f.body else {
-                    return Ok(()); // bodiless shouldn't be queued
+                    // a bodyless `pub fn` in core is the intrinsic
+                    // surface: keep the declared signature on the
+                    // reserved FuncCode (the surface row reads it); the
+                    // lowering arms intercept every call by origin+name
+                    let param_nodes: Vec<_> =
+                        f.params.iter().filter_map(|p| ctx.param_ty(*p)).collect();
+                    let params: Vec<TypeId> = param_nodes
+                        .into_iter()
+                        .map(|t| ctx.resolve_type(t, &[]))
+                        .collect();
+                    let ret = f.ret.map(|r| ctx.resolve_type(r, &[])).unwrap_or(TY_NIL);
+                    let fc = &mut ctx.funcs[fid as usize];
+                    fc.params = params;
+                    fc.ret = ret;
+                    // the verifier's well-formedness law wants a
+                    // terminator; every call is lowered before it can
+                    // reach this stub
+                    fc.code = vec![Op::Ret { val: None }];
+                    return Ok(());
                 };
                 (f.params.clone(), f.ret, f.generics.clone(), b, f.name.ident)
             }
@@ -407,7 +425,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         c.emit(Op::Ret { val: None }, 0);
         c.resolve_labels();
         let (code, spans) = sroa::run(c.code, c.spans, &mut c.pools, &c.ctx.disposal_dense_set());
-        let (code, spans, pools) = peephole::run(code, spans, c.pools);
+        let (code, spans, pools) = peephole::run(code, spans, c.pools, &c.ctx.types, &c.regs);
         let Pools { argv, labels, .. } = pools;
         let regs = c.regs;
         let fc = rut_core::binary::FuncCode {
@@ -608,7 +626,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         c.resolve_labels();
         let (code, spans) = sroa::run(c.code, c.spans, &mut c.pools, &c.ctx.disposal_dense_set());
-        let (code, spans, pools) = peephole::run(code, spans, c.pools);
+        let (code, spans, pools) = peephole::run(code, spans, c.pools, &c.ctx.types, &c.regs);
         let Pools { argv, labels, .. } = pools;
         let regs = c.regs;
         let fc = rut_core::binary::FuncCode {
@@ -757,7 +775,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         c.emit(Op::Ret { val: Some(t) }, 0);
         c.resolve_labels();
         let (code, spans) = sroa::run(c.code, c.spans, &mut c.pools, &c.ctx.disposal_dense_set());
-        let (code, spans, pools) = peephole::run(code, spans, c.pools);
+        let (code, spans, pools) = peephole::run(code, spans, c.pools, &c.ctx.types, &c.regs);
         let Pools { argv, labels, .. } = pools;
         let mut param_tys = vec![elem_ty];
         if let Some(cty) = var_cell {

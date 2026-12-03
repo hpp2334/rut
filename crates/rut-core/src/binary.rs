@@ -211,56 +211,6 @@ pub const MARKER_DISPOSAL: u8 = 1;
 pub const MARKER_ITERABLE: u8 = 2;
 pub const MARKER_CONSTRUCTOR: u8 = 3;
 
-/// A builtin container published by `core`'s native surface:
-/// the type constructor is the compiler's own. Each row carries its
-/// own ambient bit: `true` binds in every unit (no `use` needed),
-/// `false` is the import-gated spelling — resolved only through
-/// `use core::{ .. }`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NativeTy {
-    /// `Opaque` — the erasure box; a boot-table type whose
-    /// name is ambient like the other builtins
-    Opaque,
-    /// `StackTrace` — the engine snapshot (err-channel phase
-    /// 2): a boot-table type whose members are the engine-builtins
-    /// (`len`/`name`/`line`/`col`/`render`); the decl is a pure
-    /// signature contract (the `builtin class` row). Import-gated
-    /// (ambient=false, the `pub builtin` spelling) WITH
-    /// `capture_stacktrace` — the snapshot family is opt-in end to
-    /// end.
-    StackTrace,
-    /// `Weak<T>` — the weak reference: a GENERIC builtin
-    /// class (instantiated `Weak<T>` at use, the `Array { elem }` shape);
-    /// its one member `upgrade()` is an engine builtin. Constructed by
-    /// the class method `Weak.new(v)`. Import-gated (ambient=false,
-    /// the `pub builtin` spelling): the name resolves only through
-    /// `use core::{ Weak }`.
-    Weak,
-    /// `DisposalContext` — the disposal drain's minted context cell
-    /// (the disposal surface): engine-implemented, one per `dispose`
-    /// call. Empty member surface for now — the type exists so the
-    /// `[disposal]` contract's `cx` parameter resolves and the context
-    /// can grow without touching the marker's signature. Never
-    /// constructed by user code.
-    DisposalContext,
-    /// `Future<T>` — the async handle, a CLOSED builtin class
-    /// (v20, the trait's successor): engine-minted only — an `async fn`
-    /// call, an `async { }` block, `sleep`, the select/completer mints.
-    /// No constructor, no impls, no user-callable members; the walls
-    /// hold by nominal closure (a zero-member interface would be
-    /// satisfied by everything; engine identity is not a member).
-    /// Generic like `Weak<T>`: interned per instantiation at use.
-    /// Import-gated (the `pub builtin` spelling).
-    Future,
-    /// `RunContext` — the cx protocol, a CLOSED builtin class
-    /// (v20): the weave injects one per async call (`cx`); its members
-    /// `checkpoint()`/`cancelled()` lower as inline field ops on the
-    /// engine-minted record. The record itself is engine-minted — one
-    /// frame-edge field, never constructed by user code.
-    /// Import-gated (the `pub builtin` spelling).
-    RunContext,
-}
-
 /// One exported GENERIC function (`pub fn decode_json<T>(..)`): the
 /// usable name, its generic parameters in order, and the
 /// placeholder-spelled signature (params/ret carry the `#<param>`
@@ -356,130 +306,83 @@ pub struct Surface {
     /// per class with methods — populated since the phase that retired
     /// source-inlining
     pub inherents: Vec<SurfaceInherent>,
-    /// builtin container names (`core` only): name -> constructor, plus
-    /// the name's ambient bit (`true` binds in every unit with no `use`;
-    /// `false` is the import-gated spelling, resolved through `use`)
-    pub native_types: Vec<(IdentId, NativeTy, bool)>,
-    /// compiler-lowered builtin function names (`core` only) — no
-    /// `FuncCode`; the bodies are rut-lir lowering. Each row carries its
-    /// ambient bit (same law as [`Surface::native_types`])
-    pub native_fns: Vec<(IdentId, bool)>,
-    /// builtin-impl methods (`core` only): the integer
-    /// primitives' numeric methods, declared on their own
-    /// `builtin primitive` bodies in `core.d.rut` — `(receiver prim,
-    /// method name, lowering id)`. No `FuncCode`; rut-lir expands the
-    /// method call inline. AMBIENT like the primitives themselves: a
-    /// method call `x.wrapping_add(y)` needs no `use`.
-    pub native_impls: Vec<(crate::types::TypeId, IdentId, crate::ops::Intrinsic)>,
 }
 
-/// The core prelude function rows, in surface order — well-known
-/// symbols, so the ids are meaningful in every interner. Each row
-/// carries its ambient bit: `true` — `prelude builtin` (binds in every
-/// unit, no `use`); `false` — `pub builtin` (the import-gated
-/// spelling, resolved through `use core::{ .. }`; the name's miss is
-/// `pub_core_map`'s use-hint). The ambient-vocabulary law: ambient is
-/// VOCABULARY, gated `pub` is action — and every fn here is action, so
-/// every row is gated (the codec family, `panic`, `string_join`,
-/// `capture_stacktrace`; `downcast` rides the `opaque` primitive's
-/// `downcast<T>` member and the `opaque::downcast<T>` static, and
-/// `assert` is plain rut code over `panic` — a bare `assert` spelling
-/// is an ordinary unknown name).
-pub const CORE_FNS: &[(IdentId, bool)] = &[
-    (sym::PANIC, false),
-    (sym::STRING_JOIN, false),
-    (sym::CAPTURE_STACKTRACE, false),
-    (sym::ENCODE_UTF8, false),
-    (sym::DECODE_UTF8, false),
-    (sym::DECODE_UTF8_LOSSY, false),
-];
-
-impl Surface {
-    /// The core prelude surface: the builtin containers,
-    /// the builtin ifaces, the compiler-lowered functions, the integer
-    /// primitives' numeric methods (declared on their own
-    /// `builtin primitive` bodies in the mirrored decl), and `NAN`. One
-    /// source of truth — the driver mounts it, the compiler hints from
-    /// it, and `rut/core/core.d.rut` mirrors it
-    /// for the LSP (kept true to the implementation by test). Every name
-    /// is a well-known symbol — the surface's interner is the table.
-    pub fn core() -> Surface {
-        // the integer primitives' numeric-method table
-        // one row per (prim × op); the method is ambient on the
-        // primitive and lowers inline off the receiver's width
-        use crate::ops::Intrinsic::*;
-        use crate::types::{TY_I16, TY_I32, TY_I64, TY_I8, TY_U16, TY_U32, TY_U64, TY_U8};
-        const OPS: &[(IdentId, Intrinsic)] = &[
-            (sym::WRAPPING_ADD, WrappingAdd),
-            (sym::WRAPPING_SUB, WrappingSub),
-            (sym::WRAPPING_MUL, WrappingMul),
-            (sym::WRAPPING_SHL, WrappingShl),
-            (sym::SATURATING_ADD, SaturatingAdd),
-            (sym::SATURATING_SUB, SaturatingSub),
-            (sym::SATURATING_MUL, SaturatingMul),
-            (sym::CHECKED_ADD, CheckedAdd),
-            (sym::CHECKED_SUB, CheckedSub),
-            (sym::CHECKED_MUL, CheckedMul),
-        ];
-        let native_impls = [TY_I8, TY_I16, TY_I32, TY_I64, TY_U8, TY_U16, TY_U32, TY_U64]
-            .iter()
-            .flat_map(|&prim| OPS.iter().map(move |&(name, i)| (prim, name, i)))
-            .collect();
-        Surface {
-            names: Interner::new(),
-            native_types: vec![
-                (sym::OPAQUE, NativeTy::Opaque, true),
-                // StackTrace gates WITH its fn (the ambient-vocabulary
-                // law: the opt-in snapshot family is action end to end)
-                (sym::STACK_TRACE, NativeTy::StackTrace, false),
-                // the gated native types: `pub builtin` — the import-gated
-                // spellings (the binding loops gate on this bit: the
-                // name resolves only through `use core::{ .. }`)
-                (sym::WEAK, NativeTy::Weak, false),
-                (sym::DISPOSAL_CONTEXT, NativeTy::DisposalContext, false),
-                // the async pair, v20: CLOSED builtin classes now — the
-                // `builtin trait` rows are gone. The weave never consults
-                // these bits (frames, cx minting and the future slots key
-                // on the engine symbols); only source that SPELLS a name
-                // resolves it through `use core::{ .. }`.
-                (sym::FUTURE, NativeTy::Future, false),
-                (sym::RUN_CONTEXT, NativeTy::RunContext, false),
-            ],
-            native_fns: CORE_FNS.to_vec(),
-            // core's one const: `use core::{NAN}` — the unwritable float
-            // (f64 bits materialized with `ConstRaw`)
-            consts: vec![SurfaceConst {
-                name: sym::NAN,
-                ty: crate::types::TY_F64,
-                bits: f64::NAN.to_bits(),
-            }],
-            native_impls,
-            ..Default::default()
-        }
-    }
-}
-
-/// The import-gated core names — `Surface::core`'s NON-ambient rows
-/// (the `pub builtin` spellings), keyed by [`IdentId`]. A resolution
-/// miss that hits this table names
-/// the fix: `` `Disposal` is not in scope — `use core::{ Disposal }` ``.
-/// The ambient rows never land here — they bind in every unit, so they
-/// cannot produce the miss the table answers.
-pub fn pub_core_map(interner: &mut Interner) -> std::collections::HashMap<IdentId, &'static str> {
-    let core = Surface::core();
-    let rows = core
-        .native_types
+/// The integer primitives' numeric-method lowering table: `(receiver
+/// prim, method name, intrinsic)` — one row per (prim × op). The
+/// members are declared on the integer `primitive` bodies in
+/// `rut/core/src/primitives.rut`; the checker validates the source
+/// member set against this table and rut-lir expands the call inline
+/// off the receiver's width. AMBIENT like the primitives themselves.
+pub fn prim_methods() -> Vec<(crate::types::TypeId, IdentId, crate::ops::Intrinsic)> {
+    use crate::ops::Intrinsic::*;
+    use crate::types::{TY_I16, TY_I32, TY_I64, TY_I8, TY_U16, TY_U32, TY_U64, TY_U8};
+    const OPS: &[(IdentId, Intrinsic)] = &[
+        (sym::WRAPPING_ADD, WrappingAdd),
+        (sym::WRAPPING_SUB, WrappingSub),
+        (sym::WRAPPING_MUL, WrappingMul),
+        (sym::WRAPPING_SHL, WrappingShl),
+        (sym::SATURATING_ADD, SaturatingAdd),
+        (sym::SATURATING_SUB, SaturatingSub),
+        (sym::SATURATING_MUL, SaturatingMul),
+        (sym::CHECKED_ADD, CheckedAdd),
+        (sym::CHECKED_SUB, CheckedSub),
+        (sym::CHECKED_MUL, CheckedMul),
+    ];
+    [TY_I8, TY_I16, TY_I32, TY_I64, TY_U8, TY_U16, TY_U32, TY_U64]
         .iter()
-        .map(|(n, _, a)| (*n, *a))
-        .chain(core.native_fns.iter().map(|(n, a)| (*n, *a)));
-    rows.filter(|(_, ambient)| !ambient)
-        .map(|(n, _)| {
-            (
-                interner.intern(core.names.name(n)),
-                sym::text(n).unwrap_or(""),
-            )
-        })
+        .flat_map(|&prim| OPS.iter().map(move |&(name, i)| (prim, name, i)))
         .collect()
+}
+
+/// The boot primitive names a `primitive <name> { .. }` item may
+/// declare (the plan's prelude is exactly this set). `str`, `bytes`,
+/// and `opaque` declare members; `f32`/`f64`/`bool`/`nil` declare
+/// none.
+pub fn is_boot_primitive(name: IdentId) -> bool {
+    use crate::types::{
+        TY_BOOL, TY_BYTES, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_NIL, TY_OPAQUE,
+        TY_STR, TY_U16, TY_U32, TY_U64, TY_U8,
+    };
+    [
+        TY_NIL, TY_BOOL, TY_STR, TY_BYTES, TY_F32, TY_F64, TY_I8, TY_I16, TY_I32, TY_I64, TY_U8,
+        TY_U16, TY_U32, TY_U64, TY_OPAQUE,
+    ]
+    .iter()
+    .any(|&t| sym::primitive_name(t) == Some(name))
+}
+
+/// Is `(prim, member)` a lowered primitive member? The source
+/// `primitive` bodies may declare only these; anything else is a
+/// compile error (the lowering table is the law).
+pub fn is_lowered_prim_member(prim: IdentId, member: IdentId) -> bool {
+    if prim == sym::STR {
+        return matches!(
+            member,
+            m if m == sym::LEN
+                || m == sym::CODE_AT
+                || m == sym::SLICE
+                || m == sym::STARTS_WITH
+                || m == sym::FROM_CODE
+                || m == sym::JOIN
+        );
+    }
+    if prim == sym::BYTES {
+        return matches!(
+            member,
+            m if m == sym::LEN
+                || m == sym::SLICE
+                || m == sym::ZEROED
+                || m == sym::FROM
+                || m == sym::CONCAT
+        );
+    }
+    if prim == sym::OPAQUE {
+        return member == sym::DOWNCAST;
+    }
+    prim_methods()
+        .iter()
+        .any(|(recv, n, _)| sym::primitive_name(*recv) == Some(prim) && *n == member)
 }
 
 // ---- the owner-anchored instantiation ledger ----
@@ -1221,43 +1124,6 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
             }
         }
     }
-    // native rows (core's builtin surface), ambient bits included
-    e.u32(s.native_types.len() as u32);
-    for (n, k, ambient) in &s.native_types {
-        e.u32(n.0);
-        e.u8(match k {
-            NativeTy::Opaque => 0,
-            NativeTy::StackTrace => 1,
-            NativeTy::Weak => 3,
-            NativeTy::DisposalContext => 4,
-            // v20: the async pair became CLOSED builtin classes
-            NativeTy::Future => 5,
-            NativeTy::RunContext => 6,
-        });
-        e.u8(*ambient as u8);
-    }
-    e.u32(s.native_fns.len() as u32);
-    for (n, ambient) in &s.native_fns {
-        e.u32(n.0);
-        e.u8(*ambient as u8);
-    }
-    e.u32(s.native_impls.len() as u32);
-    for (t, n, i) in &s.native_impls {
-        e.u32(*t);
-        e.u32(n.0);
-        e.u8(match i {
-            Intrinsic::WrappingAdd => 0,
-            Intrinsic::WrappingSub => 1,
-            Intrinsic::WrappingMul => 2,
-            Intrinsic::WrappingShl => 3,
-            Intrinsic::SaturatingAdd => 4,
-            Intrinsic::SaturatingSub => 5,
-            Intrinsic::SaturatingMul => 6,
-            Intrinsic::CheckedAdd => 7,
-            Intrinsic::CheckedSub => 8,
-            Intrinsic::CheckedMul => 9,
-        });
-    }
 }
 
 fn encode_kind(e: &mut Enc, k: &TyKind) {
@@ -1314,17 +1180,6 @@ fn encode_kind(e: &mut Enc, k: &TyKind) {
         }
         TyKind::Opt { elem } => {
             e.u8(13);
-            e.u32(*elem);
-        }
-        TyKind::Trace => e.u8(14),
-        TyKind::Weak { elem } => {
-            e.u8(16);
-            e.u32(*elem);
-        }
-        TyKind::DisposalContext => e.u8(17),
-        // v20: the `Future<T>` closed builtin class (the async handle)
-        TyKind::Future { elem } => {
-            e.u8(18);
             e.u32(*elem);
         }
         // the poison type (the tykind-err lane): a CLEAN compile never
@@ -1892,53 +1747,6 @@ fn decode_surface(
         }
         s.inherents.push(SurfaceInherent { target, methods });
     }
-    // native rows, ambient bits included
-    let n = d.u32()? as usize;
-    s.native_types = Vec::with_capacity(n);
-    for _ in 0..n {
-        let nname = name(d)?;
-        let kind = match d.u8()? {
-            0 => NativeTy::Opaque,
-            1 => NativeTy::StackTrace,
-            3 => NativeTy::Weak,
-            4 => NativeTy::DisposalContext,
-            // v20: the async pair became CLOSED builtin classes
-            // (`Future<T>` — the one generic besides `Weak<T>` — and the
-            // cx record `RunContext`)
-            5 => NativeTy::Future,
-            6 => NativeTy::RunContext,
-            t => return Err(format!("bad native type tag {t}")),
-        };
-        let ambient = d.u8()? != 0;
-        s.native_types.push((nname, kind, ambient));
-    }
-    let n = d.u32()? as usize;
-    s.native_fns = Vec::with_capacity(n);
-    for _ in 0..n {
-        let nname = name(d)?;
-        let ambient = d.u8()? != 0;
-        s.native_fns.push((nname, ambient));
-    }
-    let n = d.u32()? as usize;
-    s.native_impls = Vec::with_capacity(n);
-    for _ in 0..n {
-        let ty = d.u32()?;
-        let nname = name(d)?;
-        let intrinsic = match d.u8()? {
-            0 => Intrinsic::WrappingAdd,
-            1 => Intrinsic::WrappingSub,
-            2 => Intrinsic::WrappingMul,
-            3 => Intrinsic::WrappingShl,
-            4 => Intrinsic::SaturatingAdd,
-            5 => Intrinsic::SaturatingSub,
-            6 => Intrinsic::SaturatingMul,
-            7 => Intrinsic::CheckedAdd,
-            8 => Intrinsic::CheckedSub,
-            9 => Intrinsic::CheckedMul,
-            t => return Err(format!("bad intrinsic tag {t}")),
-        };
-        s.native_impls.push((ty, nname, intrinsic));
-    }
     validate_surface(&s, TypeTable::boot().types.len(), funcs_len, traits_len)?;
     Ok(s)
 }
@@ -2046,9 +1854,6 @@ fn validate_surface(
             ));
         }
     }
-    for (t, _, _) in &s.native_impls {
-        ty(*t)?;
-    }
     Ok(())
 }
 
@@ -2102,11 +1907,6 @@ fn decode_kind(d: &mut Dec) -> Result<TyKind, String> {
             TyKind::Fn { params, ret }
         }
         13 => TyKind::Opt { elem: d.u32()? },
-        14 => TyKind::Trace,
-        16 => TyKind::Weak { elem: d.u32()? },
-        17 => TyKind::DisposalContext,
-        // v20: the `Future<T>` closed builtin class (the async handle)
-        18 => TyKind::Future { elem: d.u32()? },
         // the poison type (the tykind-err lane) — see `encode_kind`'s arm
         19 => TyKind::Err,
         t => return Err(format!("bad type kind tag {t}")),
@@ -3436,13 +3236,6 @@ mod tests {
                 ret: TY_NIL,
             }],
         });
-        // native rows (core's builtin surface), ambient bits both ways
-        p.surface.native_types = vec![
-            (sym::OPAQUE, NativeTy::Opaque, true),
-            (sym::DISPOSAL_CONTEXT, NativeTy::DisposalContext, false),
-        ];
-        p.surface.native_fns = vec![(sym::STRING_JOIN, true)];
-        p.surface.native_impls = vec![(TY_I32, sym::WRAPPING_ADD, Intrinsic::WrappingAdd)];
         // the producer's law (the compiler mounts a clone of the
         // program interner — `Surface::names`): the surface's names ARE
         // the program's

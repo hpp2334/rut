@@ -197,7 +197,7 @@ entry fn main() -> nil {
 "#,
     );
     assert!(
-        msg.contains("`RunContext` has no member `bogus`"),
+        msg.contains("`RunContext` has no method `bogus`"),
         "got: {msg}"
     );
 }
@@ -374,4 +374,64 @@ entry fn main() -> nil {
         "diags: {:?}",
         compiled.graph.diags
     );
+}
+
+/// The element-erased `Future<T>` class row must keep its element's
+/// optionality: `Future<(u32, ?str)>` is NOT `Future<(u32, str)>`.
+/// Name text collapses a boot optional into its element, so the
+/// instantiation identity is the ledger `(owner, decl, args)` — compared
+/// structurally. The nullable answer must not compile into the
+/// non-nullable parameter (the collapsed form used to compile and then
+/// abort at runtime on `nil.len()`).
+#[test]
+fn nullable_future_answer_does_not_widen_to_non_nullable() {
+    let ds = diags_of(
+        r#"
+use core::{ Future };
+use futures::{ select_all, completer, Completer, launch_future };
+
+async fn drive_plain(f: Future<(u32, str)>) -> i32 {
+    let v = await f;
+    return v.1.len();
+}
+
+entry fn main() -> nil {
+    let (fa, da) = completer<?str>();
+    let s = select_all([fa]);
+    launch_future(drive_plain(s));
+    let ok = da.resolve(nil);
+}
+"#,
+    );
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("`Future<(u32, ?str)>`")
+                && d.contains("`Future<(u32, str)>` expected")),
+        "the nullable element is distinct from the non-nullable one: {ds:?}"
+    );
+}
+
+/// The positive control: the matching nullable parameter compiles.
+#[test]
+fn nullable_future_answer_matches_its_own_element() {
+    let ds = diags_of(
+        r#"
+use core::{ Future };
+use futures::{ select_all, completer, Completer, launch_future };
+
+async fn drive_nullable(f: Future<(u32, ?str)>) -> i32 {
+    let v = await f;
+    if (v.1 == nil) { return 0; }
+    return 1;
+}
+
+entry fn main() -> nil {
+    let (fa, da) = completer<?str>();
+    let s = select_all([fa]);
+    launch_future(drive_nullable(s));
+    let ok = da.resolve(nil);
+}
+"#,
+    );
+    assert!(ds.is_empty(), "matching nullability compiles: {ds:?}");
 }

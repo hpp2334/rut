@@ -236,12 +236,7 @@ impl<'a> GraphCompiler<'a> {
     fn ensure_host(&mut self, spec: &str) -> Option<Unit> {
         let module = self.session.resolve(spec).ok()?;
         let MountedBody::Host {
-            host_funcs,
-            consts,
-            native_types,
-            native_fns,
-            native_impls,
-            ..
+            host_funcs, consts, ..
         } = &module.body
         else {
             return None;
@@ -344,24 +339,6 @@ impl<'a> GraphCompiler<'a> {
                     bits: *bits,
                 });
             }
-            // each row keeps the ambient bit it was mounted with —
-            // host rows default `true`, and core's mount copies the
-            // decl spellings verbatim (the `pub builtin` disposal pair
-            // stays import-gated through registration)
-            surface.native_types = native_types
-                .iter()
-                .map(|(n, k, a)| (surface.names.intern(n), *k, *a))
-                .collect();
-            surface.native_fns = native_fns
-                .iter()
-                .map(|(n, a)| (surface.names.intern(n), *a))
-                .collect();
-            // the integer prims' numeric methods —
-            // bound ambient on the receiver primitive, no use gate
-            surface.native_impls = native_impls
-                .iter()
-                .map(|(t, n, i)| (*t, surface.names.intern(n), *i))
-                .collect();
             let interner = surface.names.clone();
             let program = Program {
                 name: spec.to_string(),
@@ -644,11 +621,12 @@ impl<'a> GraphCompiler<'a> {
             self.ensure_use(spec, &dep)?;
             uses.push(dep);
         }
-        // the mounted prelude rides every compilation unit: its AMBIENT
-        // names need no `use` (a `use core::{ .. }` statement stays
-        // legal but redundant for them), while the `pub builtin`
-        // spellings bind only when the module's use named them — the
-        // binding loops read each row's ambient bit.
+        // the mounted core tree rides every compilation unit: the name
+        // prelude is exactly the primitive items, so primitive names
+        // need no `use` (a `use core::{ .. }` statement stays legal but
+        // redundant for them), while core's `pub` names bind only when
+        // the module's use named them — the binding loops read each
+        // row's ambient bit.
         if spec != "core"
             && self.session.resolve("core").is_ok()
             && !uses.iter().any(|u| u == "core")
@@ -792,9 +770,9 @@ impl<'a> GraphCompiler<'a> {
 
             out.insert((s, l), row.clone());
             match &row.kind {
-                rut_core::types::TyKind::Array { elem }
-                | rut_core::types::TyKind::Opt { elem }
-                | rut_core::types::TyKind::Weak { elem } => stack.push(*elem),
+                rut_core::types::TyKind::Array { elem } | rut_core::types::TyKind::Opt { elem } => {
+                    stack.push(*elem)
+                }
                 rut_core::types::TyKind::Data { fields } => {
                     for f in fields {
                         stack.push(f.ty);
@@ -1261,6 +1239,10 @@ impl GraphCompiler<'_> {
                         .filter_map(|n| {
                             let text = ast.name(n.ident);
                             match rows.iter().find(|d| d.name == text) {
+                                None if dep_name == crate::core::CORE_PKG => Some(Diag::new(
+                                    span,
+                                    format!("`{text}` is not part of `core`'s exported surface"),
+                                )),
                                 None => Some(Diag::new(
                                     span,
                                     format!("`{dep_name}` has no `{text}` — unknown import"),

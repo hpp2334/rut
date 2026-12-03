@@ -16,7 +16,7 @@
 //! at `use mod::<cursor>` that module's exported public names. The
 //! bare position rides the compiler's bare-name law: the
 //! fn-local bindings ahead of the keyword table, then the document's
-//! own decls + the world's ambient builtin rows + the names the
+//! own decls + the world's ambient primitive rows + the names the
 //! document already `use`s — every other foreign name rides only the
 //! auto-import tier (with the `use mod::Name;` insert, sorted after
 //! the local items). Annotation boundaries (`let x: ⏐`, `-> T⏐`) get

@@ -83,7 +83,7 @@ use rut_vm::interp::{HostRegistry, Limits, Vm};
 const SRC: &str = "entry fn answer() -> i32 { return 6 * 7; }";
 
 fn main() -> Result<(), String> {
-    // 1. compile the module — the core prelude auto-rides
+    // 1. compile the module — core's compiled surface is offered
     let compiled = Session::builder()
         .bundle(BundleBuilder::module("app", SRC, rut_ast::parser::Mode::Impl).build())
         .build()
@@ -205,8 +205,8 @@ cat > hello/rut.jsonc <<'EOF'
   "name": "hello",
   "deps": {
     // ink — the toolchain's logger package, served by jsDelivr at the
-    // std-v25 tag; the pin lives in rut.lock, one install below
-    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/ink.zip" }
+    // std-v26 tag; the pin lives in rut.lock, one install below
+    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" }
   }
 }
 EOF
@@ -223,7 +223,7 @@ rut run hello
 ```
 
 ```text
-install: ink — downloading https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/ink.zip
+install: ink — downloading https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip
 install: ink — downloaded (2883 bytes)
 install: 1 url deps resolved — 1 downloaded, 0 cache hits (2883 bytes total)
 rut.lock written: 1 rows (1 added, 0 changed, 0 dropped)

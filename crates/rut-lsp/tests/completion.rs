@@ -1,6 +1,6 @@
 //! Completion's gate — every tier through the `complete` envelope:
 //! the member tier (impl methods + fields, the foreign-interface and
-//! `pub builtin` gates), the bare tier (keyword table, honest foreign
+//! core `pub` gates), the bare tier (keyword table, honest foreign
 //! scope, the auto-import offers with their insert edits), the
 //! use-path tiers (module names, exports, re-exports, the mod-tree
 //! walk, the own-package head), the `::` tiers (enum members, dep
@@ -485,39 +485,31 @@ fn bare_completion_has_the_keyword_table_and_decls() {
 
 both_uri_shapes! {
 #[test]
-fn bare_completion_gates_pub_builtin_core_names() {
-    // the `pub builtin` rows (the disposal pair and the weak
-    // reference) complete only when the doc's `use` names them —
-    // the compiler's ambient split, mirrored so a completion never
-    // offers a name the compile rejects. Ambient core rows
-    // (`prelude builtin`) stay ungated.
+fn bare_completion_gates_core_pub_names() {
+    // core's `pub` surface (classes and fns) completes only when the
+    // doc's `use` names it — the compiler's ambient split, mirrored so
+    // a completion never offers a name the compile rejects. The
+    // primitive items are ambient by kind and stay ungated.
     let mut s = S::boot();
-    let core_src = "pub builtin class Iterable<E> {\nfn next(self) -> ?E;\n}\n\
-                    pub builtin class Disposal {\nfn dispose(self, cx: DisposalContext);\n}\n\
-                    pub builtin class DisposalContext { }\n\
-                    pub builtin class Weak { }\n\
-                    prelude builtin class StackTrace { }\n";
-    s.index_mod_at("file:///t/core/lib.rut", "core", "", core_src);
 
     let bare = "entry fn main() -> nil { }\n";
     let items = s.complete_at("file:///t/main.rut", bare, "entry fn main() -> nil { }", 1);
     let ls = labels(&items);
-    for absent in ["Disposal", "DisposalContext", "Iterable", "Weak"] {
+    for absent in ["StackTrace", "DisposalContext", "Weak", "RunContext", "panic"] {
         assert!(
             !ls.contains(&absent),
-            "the gated builtin name `{absent}` must not complete: {ls:?}"
+            "the gated core name `{absent}` must not complete: {ls:?}"
         );
     }
     assert!(
-        ls.contains(&"StackTrace"),
-        "the ambient row still completes: {ls:?}"
+        ls.contains(&"str"),
+        "the ambient primitive still completes: {ls:?}"
     );
 
-    let imported =
-        "use core::{ Disposal, DisposalContext, Iterable, Weak };\nfn main() -> nil { }\n";
+    let imported = "use core::{ StackTrace, DisposalContext, Weak, RunContext, panic };\nfn main() -> nil { }\n";
     let items = s.complete_at("file:///t/main.rut", imported, "fn main() -> nil { }", 1);
     let ls = labels(&items);
-    for want in ["Disposal", "DisposalContext", "Iterable", "Weak"] {
+    for want in ["StackTrace", "DisposalContext", "Weak", "RunContext", "panic"] {
         assert!(
             ls.contains(&want),
             "the imported `{want}` completes: {ls:?}"
@@ -741,16 +733,33 @@ fn the_brace_form_rides_the_names_tier() {
 
 #[test]
 fn string_receiver_completes_str_surface() {
-    // std index ahead of the doc: `str`'s builtin contract supplies
-    // the member list
+    // the embedded core's `primitive str` contract supplies the member
+    // list
     let mut s = S::boot();
-    s.index_file(
-        "file:///t/core.d.rut",
-        "prelude builtin primitive str {\nfn len(self) -> i32;\n}\n",
-    );
     let src = "fn f(s: str) -> i32 { return s. }\n";
     let items = s.complete_at("file:///t/main.rut", src, "s.", 1);
     assert!(offers(&items, "len"), "{:?}", labels(&items));
+}
+
+#[test]
+fn str_type_methods_complete_after_colon_colon_only() {
+    // `str::` offers the primitive's type-methods (no `self`); the
+    // receiver `s.` does NOT — a type-method is not a member call
+    let mut s = S::boot();
+    let uri = "file:///t/main.rut";
+    let src = "fn f(s: str) -> nil {\n    let a = str::jo;\n    let b = s.le;\n}\n";
+    let items = s.complete_at(uri, src, "str::", 1);
+    let ls = labels(&items);
+    assert!(ls.contains(&"join"), "str:: offers join: {ls:?}");
+    assert!(ls.contains(&"from_code"), "str:: offers from_code: {ls:?}");
+    let items = s.complete_at(uri, src, "s.", 1);
+    let ls = labels(&items);
+    assert!(ls.contains(&"len"), "the receiver still completes: {ls:?}");
+    assert!(!ls.contains(&"join"), "s. never offers join: {ls:?}");
+    assert!(
+        !ls.contains(&"from_code"),
+        "s. never offers from_code: {ls:?}"
+    );
 }
 
 // ---- the use-path tiers ----
@@ -1339,33 +1348,27 @@ fn the_type_tier_enumerates_exactly_the_primitive_table() {
 both_uri_shapes! {
 #[test]
 fn the_type_tier_offers_the_ambient_and_imported_foreign_types() {
-    // a foreign doc: its own types plus the ambient builtin row
-    // complete; the `pub builtin` gated row completes only once the
-    // document's `use` names it
+    // the type tier always carries the primitive table (ambient by
+    // kind); core's `pub` class completes only once the document's
+    // `use` names it
     let mut s = S::boot();
-    s.index_mod_at(
-        "file:///t/core/lib.rut",
-        "core",
-        "",
-        "pub builtin class Weak { }\nprelude builtin class StackTrace { }\n",
-    );
     let uri = "file:///t/main.rut";
     let bare = "entry fn main() -> nil {\n    let e: \n}\n";
     let items = s.complete_at(uri, bare, "let e:", 1);
     let ls = labels(&items);
     assert!(
-        ls.contains(&"StackTrace"),
-        "the ambient builtin type completes: {ls:?}"
+        ls.contains(&"str"),
+        "the ambient primitive type completes: {ls:?}"
     );
     assert!(
         !ls.contains(&"Weak"),
-        "the gated builtin type stays off: {ls:?}"
+        "the gated core type stays off: {ls:?}"
     );
     let used = "use core::{ Weak };\nentry fn main() -> nil {\n    let e: \n}\n";
     let items = s.complete_at(uri, used, "let e:", 1);
     assert!(
         offers(&items, "Weak"),
-        "the imported builtin type completes: {:?}",
+        "the imported core type completes: {:?}",
         labels(&items)
     );
 }

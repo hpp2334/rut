@@ -130,8 +130,6 @@ fn linkage_text(l: Linkage) -> &'static str {
     match l {
         Linkage::Plain => "plain",
         Linkage::Host => "host",
-        Linkage::Builtin { ambient: true } => "prelude builtin",
-        Linkage::Builtin { ambient: false } => "pub builtin",
     }
 }
 
@@ -392,10 +390,6 @@ fn item_dump(a: &Ast, r: ItemRef, next: &mut u32) -> PrintNode {
         }
         ItemRef::Primitive(h) => {
             let d: &PrimitiveNode = h.get(a);
-            fields.push(field(
-                "linkage",
-                PrintVal::Str(linkage_text(d.linkage()).to_string()),
-            ));
             fields.push(field(
                 "name",
                 PrintVal::Str(a.name(d.name.ident).to_string()),

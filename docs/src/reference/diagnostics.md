@@ -56,8 +56,8 @@ naming the mount edge and the fix
 
 ### Capture — raw pcs, nothing else
 
-`capture_stacktrace() -> StackTrace` (a builtin: the engine itself
-implements it, compiler-lowered — import-gated like every core fn:
+`capture_stacktrace() -> StackTrace` (core source over the `core_host`
+host row — import-gated like every core fn:
 `use core::{ capture_stacktrace, StackTrace }`) walks the frame stack
 and stores raw frames:
 
@@ -69,18 +69,21 @@ and stores raw frames:
   call site;
 - target-independent by construction — the same walk runs on wasm.
 
-The result lives in a dedicated immutable trace cell: a snapshot, shared
-by handle, safe to store in error tuples. It takes no user impls and
-**never crosses the host boundary** — a trace is a rut-side diagnostic
-object ([The host boundary](../core-concepts/host-boundary.md)).
+The result lives behind a core-private `opaque` field holding a
+dedicated immutable trace box: a snapshot, shared
+by handle, safe to store in error tuples. It takes no user impls, and a
+`StackTrace` is not a crossing type — **user code never passes one over
+the host boundary** ([The host boundary](../core-concepts/host-boundary.md)).
 
 ```rut
-pub builtin class StackTrace {
-    fn len(self) -> i32;          // frame count (innermost first)
-    fn name(self, i: i32) -> str; // frame i's function name
-    fn line(self, i: i32) -> i32; // call-site line (0 when stripped)
-    fn col(self, i: i32) -> i32;  // call-site column (0 when stripped)
-    fn render(self) -> str;       // the symbolication string
+// core/src/stacktrace.rut — the surface (bodies elided)
+pub class StackTrace {
+    h: opaque;                        // core-private: the raw-frame box
+    pub fn len(self) -> i32;          // frame count (innermost first)
+    pub fn name(self, i: i32) -> str; // frame i's function name
+    pub fn line(self, i: i32) -> i32; // call-site line (0 when stripped)
+    pub fn col(self, i: i32) -> i32;  // call-site column (0 when stripped)
+    pub fn render(self) -> str;       // the symbolication string
 }
 ```
 
@@ -108,8 +111,8 @@ Members symbolicate **on access**, against the loaded program:
 - `render()` — the only whole-trace pass, innermost first:
 
 ```text
-at c_big (core:27:13)          # names + positions available
-at c_big (core #3 @ pc 25)     # stripped: pc-only degradation
+at c_big (app_main:28:13)          # names + positions available
+at c_big (app_main #3 @ pc 25)      # stripped: pc-only degradation
 ```
 
 There is no eager symbolication and no frames array — a frame array would
@@ -148,12 +151,12 @@ the message, and (via `vm.fuel_used`, `heap_usage()`) the budget context
 
 ## Where the surfaces live
 
-- `panic(msg)` — the core builtin that raises (import-gated:
+- `panic(msg)` — the core intrinsic that raises (import-gated:
   `use core::{ panic }`);
   the `[disposal]` marker is the cleanup surface
   ([The Rc heap and destructors](rc-heap.md)).
 - `capture_stacktrace()` and the `StackTrace` class — import-gated
-  builtin names: `use core::{ capture_stacktrace, StackTrace }`
+  core names: `use core::{ capture_stacktrace, StackTrace }`
   ([core and the swappable
   packages](stdlib.md)).
 - The web runner surfaces the same data in its envelope: `"trap"` beside

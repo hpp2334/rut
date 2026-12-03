@@ -1,161 +1,148 @@
-//! The StackTrace natives: capture is a
-//! RAW frame walk (§2 — no names, no source, no symbolication); the
-//! members symbolicate LAZILY, per index, against the loaded program
-//! (§3's in-VM path — the interner for names, the position table for
-//! line/col), degrading to `0`/pc-only text when stripped.
+//! The stack snapshot's engine half — the bodies behind the `core_host`
+//! trace rows (`capture_stacktrace`, `trace_len`, `trace_name`,
+//! `trace_line`, `trace_col`, `trace_render`).
+//!
+//! Capture is a RAW frame walk (no names, no source, no symbolication);
+//! the readers symbolicate LAZILY, per index, against the loaded program
+//! (the interner for names, the position table for line/col), degrading
+//! to `0`/pc-only text when stripped. The payload is a [`TraceBox`] — a
+//! host box behind core's `StackTrace.h` opaque field; the engine's
+//! `core_host` bindings are its only readers.
 use super::*;
 use crate::heap::TraceFrame;
 
-impl Vm {
-    /// `capture_stacktrace()` — the frame walk. The ACTIVE frame is
-    /// innermost; each saved frame follows outward. O(depth) pushes,
-    /// one heap cell: pay-per-capture, opt-in at the raise site.
-    pub(super) fn nat_capture_trace(&mut self, dst: Option<Reg>) -> Result<(), Trap> {
-        let mut frames = Vec::with_capacity(self.frames.len() + 1);
-        // frame 0: the function executing the capture — its call site is
-        // this very CallNat op (both engines keep cur_pc pinned to it)
+/// The `TraceBox` payload: the captured frames, innermost first, and
+/// nothing else (symbolication is per-read against the loaded program).
+pub(crate) struct TraceBox {
+    pub(crate) frames: Vec<TraceFrame>,
+}
+
+/// `capture_stacktrace()` — the frame walk. The ACTIVE frame is
+/// innermost; each saved frame follows outward. O(depth) pushes, one
+/// payload allocation: pay-per-capture, opt-in at the raise site.
+///
+/// The snapshot is the USER's call chain: capture is reached only
+/// through core's `capture_stacktrace` source wrapper, so the active
+/// frame (the function that called the `core_host` row) is always
+/// engine plumbing — dropped before snapshotting, along with any
+/// further core wrapper frames (`capture_raw`, when the inliner keeps
+/// it). Indices and depth therefore keep the pre-package shape.
+pub(crate) fn capture(vm: &Vm) -> Vec<TraceFrame> {
+    let mut frames = Vec::with_capacity(vm.frames.len() + 1);
+    // frame 0: the function executing the capture — its call site is
+    // this very crossing (both engines keep cur_pc pinned to it). It is
+    // the engine's capture entry, never user code.
+    frames.push(TraceFrame {
+        func: vm.cur_func,
+        pc: vm.cur_pc,
+    });
+    // every saved frame's pc is the RESUME point (call op + 1), so the
+    // call site is one before it
+    for f in vm.frames.iter().rev() {
         frames.push(TraceFrame {
-            func: self.cur_func,
-            pc: self.cur_pc,
+            func: f.func,
+            pc: f.pc.saturating_sub(1),
         });
-        // every saved frame's pc is the RESUME point (call op + 1), so the
-        // call site is one before it
-        for f in self.frames.iter().rev() {
-            frames.push(TraceFrame {
-                func: f.func,
-                pc: f.pc.saturating_sub(1),
-            });
-        }
-        let s = self.heap.alloc_trace(frames)?;
-        self.store_result(dst, s)?;
-        Ok(())
     }
+    // the active frame is the engine's capture entry (unconditionally:
+    // core's wrapper is the only caller of the row, and a stripped
+    // program has no names to check)
+    frames.remove(0);
+    // a non-inlined core wrapper pair (`capture_stacktrace` ->
+    // `capture_raw`) is still plumbing: drop the leading engine frames
+    // by their surface spelling
+    let plumbing = frames
+        .iter()
+        .take_while(|f| {
+            let id = vm.prog.funcs[f.func as usize].name;
+            is_capture_frame(vm.prog.interner.name(id))
+        })
+        .count();
+    frames.drain(..plumbing);
+    frames
+}
 
-    /// The trace cell behind a member's receiver — every member checks
-    /// loud: a non-trace receiver is wiring drift, not data.
-    fn trace_cell(&self, recv: Option<Reg>) -> Result<&Vec<TraceFrame>, Trap> {
-        let cell = cell_of(self.reg(recv.unwrap()));
-        match &cell.data {
-            CellData::Trace { frames } => Ok(frames),
-            _ => Err(Trap::new(
-                TrapKind::Invalid,
-                "StackTrace member on a non-trace value",
-            )),
-        }
+/// The engine's capture entry frames, by their surface spelling (the
+/// linked program keeps the bare names; a qualified spelling is
+/// tolerated for a separately-compiled core).
+fn is_capture_frame(name: &str) -> bool {
+    matches!(
+        name,
+        "capture_stacktrace" | "capture_raw" | "core::capture_stacktrace" | "core::capture_raw"
+    )
+}
+
+/// The frame count (innermost first).
+pub(crate) fn len(t: &TraceBox) -> i32 {
+    t.frames.len() as i32
+}
+
+/// Bounds-checked frame access — the index is a bug, not data: the
+/// loud-boundary convention (out-of-range traps, never nil).
+pub(crate) fn frame(t: &TraceBox, i: i32) -> Result<TraceFrame, Trap> {
+    if i < 0 || i as usize >= t.frames.len() {
+        return Err(Trap::new(
+            TrapKind::IndexOutOfBounds,
+            format!(
+                "StackTrace index {i} out of range — len is {}",
+                t.frames.len()
+            ),
+        ));
     }
+    Ok(t.frames[i as usize])
+}
 
-    /// Bounds-checked frame access — the index is a bug, not data: the
-    /// loud-boundary convention (out-of-range traps, never nil).
-    fn trace_frame(&self, recv: Option<Reg>, args: &[Reg]) -> Result<TraceFrame, Trap> {
-        let frames = self.trace_cell(recv)?;
-        let i = unsafe { self.reg(args[0]).i };
-        if i < 0 || i as usize >= frames.len() {
-            return Err(Trap::new(
-                TrapKind::IndexOutOfBounds,
-                format!(
-                    "StackTrace index {i} out of range — len is {}",
-                    frames.len()
-                ),
+/// The frame's function name.
+pub(crate) fn name(vm: &Vm, t: &TraceBox, i: i32) -> Result<String, Trap> {
+    let f = frame(t, i)?;
+    let id = vm.prog.funcs[f.func as usize].name;
+    Ok(vm.prog.interner.name(id).to_string())
+}
+
+/// The frame's call-site position: the position table is parallel to the
+/// span table (pc == entry index), so this is one direct read. `(0, 0)`
+/// when stripped (the driver never filled it).
+fn frame_pos(vm: &Vm, f: TraceFrame) -> (u32, u32) {
+    let fc = &vm.prog.funcs[f.func as usize];
+    match fc.pos.get(f.pc as usize) {
+        Some(&(line, col)) => (line, col),
+        None => (0, 0),
+    }
+}
+
+/// The frame's call-site line (`0` when stripped).
+pub(crate) fn line(vm: &Vm, t: &TraceBox, i: i32) -> Result<i32, Trap> {
+    let f = frame(t, i)?;
+    Ok(frame_pos(vm, f).0 as i32)
+}
+
+/// The frame's call-site column (`0` when stripped).
+pub(crate) fn col(vm: &Vm, t: &TraceBox, i: i32) -> Result<i32, Trap> {
+    let f = frame(t, i)?;
+    Ok(frame_pos(vm, f).1 as i32)
+}
+
+/// `render()` — the symbolication string, one whole-trace pass,
+/// innermost first:
+///   `at c (app_main:12:9)`          — names + positions restored
+///   `at c (app_main #2 @ pc 41)`    — stripped: pc-only degradation
+pub(crate) fn render(vm: &Vm, t: &TraceBox) -> String {
+    let prog_name = &vm.prog.name;
+    let mut out = String::new();
+    for (i, f) in t.frames.iter().enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        let name = vm.prog.interner.name(vm.prog.funcs[f.func as usize].name);
+        let (line, col) = frame_pos(vm, *f);
+        if line == 0 && col == 0 {
+            out.push_str(&format!(
+                "at {name} ({prog_name} #{} @ pc {})",
+                f.func, f.pc
             ));
-        }
-        Ok(frames[i as usize])
-    }
-
-    pub(super) fn nat_trace_len(
-        &mut self,
-        recv: Option<Reg>,
-        dst: Option<Reg>,
-    ) -> Result<(), Trap> {
-        let n = self.trace_cell(recv)?.len() as i64;
-        if let Some(d) = dst {
-            self.cur_regs[d as usize] = Slot::int(n);
-        }
-        Ok(())
-    }
-
-    pub(super) fn nat_trace_name(
-        &mut self,
-        recv: Option<Reg>,
-        args: &[Reg],
-        dst: Option<Reg>,
-    ) -> Result<(), Trap> {
-        let f = self.trace_frame(recv, args)?;
-        let name = self.prog.funcs[f.func as usize].name;
-        let s = self.prog.interner.name(name).to_string();
-        let cell = self.heap.alloc_str(s)?;
-        self.store_result(dst, cell)?;
-        Ok(())
-    }
-
-    /// The frame's call-site position: the position table
-    /// is parallel to the span table (pc == entry index), so this is one
-    /// direct read. `(0, 0)` when stripped (the driver never filled it).
-    fn trace_frame_pos(&self, f: TraceFrame) -> (u32, u32) {
-        let fc = &self.prog.funcs[f.func as usize];
-        match fc.pos.get(f.pc as usize) {
-            Some(&(line, col)) => (line, col),
-            None => (0, 0),
+        } else {
+            out.push_str(&format!("at {name} ({prog_name}:{line}:{col})"));
         }
     }
-
-    pub(super) fn nat_trace_line(
-        &mut self,
-        recv: Option<Reg>,
-        args: &[Reg],
-        dst: Option<Reg>,
-    ) -> Result<(), Trap> {
-        let f = self.trace_frame(recv, args)?;
-        if let Some(d) = dst {
-            self.cur_regs[d as usize] = Slot::int(self.trace_frame_pos(f).0 as i64);
-        }
-        Ok(())
-    }
-
-    pub(super) fn nat_trace_col(
-        &mut self,
-        recv: Option<Reg>,
-        args: &[Reg],
-        dst: Option<Reg>,
-    ) -> Result<(), Trap> {
-        let f = self.trace_frame(recv, args)?;
-        if let Some(d) = dst {
-            self.cur_regs[d as usize] = Slot::int(self.trace_frame_pos(f).1 as i64);
-        }
-        Ok(())
-    }
-
-    /// `render()` — the symbolication string, one whole-trace
-    /// pass, innermost first:
-    ///   `at c (app_main:12:9)`          — names + positions restored
-    ///   `at c (app_main #2 @ pc 41)`    — stripped: pc-only degradation
-    pub(super) fn nat_trace_render(
-        &mut self,
-        recv: Option<Reg>,
-        dst: Option<Reg>,
-    ) -> Result<(), Trap> {
-        let frames: Vec<TraceFrame> = self.trace_cell(recv)?.to_vec();
-        let prog_name = self.prog.name.clone();
-        let mut out = String::new();
-        for (i, f) in frames.iter().enumerate() {
-            if i > 0 {
-                out.push('\n');
-            }
-            let name = self
-                .prog
-                .interner
-                .name(self.prog.funcs[f.func as usize].name);
-            let (line, col) = self.trace_frame_pos(*f);
-            if line == 0 && col == 0 {
-                out.push_str(&format!(
-                    "at {name} ({prog_name} #{} @ pc {})",
-                    f.func, f.pc
-                ));
-            } else {
-                out.push_str(&format!("at {name} ({prog_name}:{line}:{col})"));
-            }
-        }
-        let cell = self.heap.alloc_str(out)?;
-        self.store_result(dst, cell)?;
-        Ok(())
-    }
+    out
 }

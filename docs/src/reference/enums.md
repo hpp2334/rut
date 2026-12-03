@@ -3,7 +3,7 @@
 `enum` — simple named symbol sets. This is the entire feature: rut has
 **no data-carrying enums**. Heterogeneous data goes through interfaces
 (see [Interfaces and dispatch](interfaces.md)); absence goes through
-`?T` (see [Builtin generic types](builtin-generic-types.md)).
+`?T` (see [Built-in generic types](builtin-generic-types.md)).
 
 ## Syntax
 

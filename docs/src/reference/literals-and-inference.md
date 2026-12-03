@@ -35,9 +35,11 @@ magnitude is the trigger, precision is not — `0.1` is fine anywhere;
 
 Numeric literals: decimal and `0x` / `0b` / `0o`, `_` separators,
 suffixes `u8..u64 i8..i64 f32 f64` (`3.14159f32`, `0xFF_u32`). The
-non-finite pair spells `inf` / `-inf` — the identifier folds to the
-infinity float literal in expression position (f64 always; a *type*
-context may still narrow its use), and `-inf` is its negation:
+non-finite spellings are `inf` / `-inf` / `nan` / `-nan` — the
+identifier folds to the float literal in expression position (f64
+always; a *type* context may still narrow its use), `-inf`/`-nan` are
+ordinary unary negation, and a word in name position stays an ordinary
+identifier:
 
 ```rut
 use ink::{ Logger };
@@ -46,12 +48,13 @@ entry fn main() {
     let log = Logger("t");
     let big = inf;
     let small = -inf;
-    log.info(f"{big > 1.0e308f64} {small < -1.0e308f64}");
+    let missing = nan;
+    log.info(f"{big > 1.0e308f64} {small < -1.0e308f64} {missing != missing}");
 }
 ```
 
 ```text
-true true
+true true true
 ```
 
 ## The cast — `expr as T`
@@ -92,7 +95,7 @@ numeric primitives. There are no implicit numeric conversions at all.
   expression when every element is (see
   [Modules and visibility](modules-and-visibility.md)).
 - `[v; n]` is the repeat: `n` slots of the **value** `v` — see
-  [Builtin generic types](builtin-generic-types.md).
+  [Built-in generic types](builtin-generic-types.md).
 
 ## Tuples
 
@@ -193,7 +196,7 @@ query:
 - `{{` and `}}` are literal braces. Escapes work exactly like plain
   strings.
 - The literal desugars at compile time to a concatenation of the literal
-  chunks and one `str(x)` conversion per placeholder — a builtin
+  chunks and one `str(x)` conversion per placeholder — an engine
   per-type formatting call, no runtime parsing:
 
 ```text

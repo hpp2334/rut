@@ -774,8 +774,7 @@ impl<'a> P<'a> {
             ItemRef::Struct(h) => {
                 let d = h.get(self.a);
                 // `host struct` reprints its linkage word; the spelled
-                // `pub` rides ahead of it (a builtin struct is no
-                // spelling — the grammar refuses it)
+                // `pub` rides ahead of it
                 if let Some(v) = vis_opt(d.vis()) {
                     self.text(v);
                     self.sp();
@@ -789,24 +788,11 @@ impl<'a> P<'a> {
             }
             ItemRef::Class(h) => {
                 let d = h.get(self.a);
-                match d.linkage() {
-                    // the type-shaped builtin items carry the strict
-                    // spelling they were declared with (`prelude
-                    // builtin` ambient / `pub builtin` import-gated) —
-                    // it carries its own `pub`, never doubled
-                    Linkage::Builtin { ambient } => self.text(if ambient {
-                        "prelude builtin class "
-                    } else {
-                        "pub builtin class "
-                    }),
-                    _ => {
-                        if let Some(v) = vis_opt(d.vis()) {
-                            self.text(v);
-                            self.sp();
-                        }
-                        self.text("class ");
-                    }
+                if let Some(v) = vis_opt(d.vis()) {
+                    self.text(v);
+                    self.sp();
                 }
+                self.text("class ");
                 self.ty_decl(d.name.ident, &d.generics, &d.requires);
                 // the positional one-field decl prints back in its
                 // spelling — never as the desugared braced body
@@ -869,11 +855,7 @@ impl<'a> P<'a> {
             }
             ItemRef::Primitive(h) => {
                 let d = h.get(self.a);
-                self.text(if d.ambient() {
-                    "prelude builtin primitive "
-                } else {
-                    "pub builtin primitive "
-                });
+                self.text("primitive ");
                 self.text(self.a.name(d.name.ident));
                 self.iface_body(&d.members, span);
             }
@@ -1014,9 +996,6 @@ fn linkage_str(l: Linkage) -> Option<&'static str> {
     match l {
         Linkage::Plain => None,
         Linkage::Host => Some("host"),
-        // the two strict spellings: ambient and import-gated
-        Linkage::Builtin { ambient: true } => Some("prelude builtin"),
-        Linkage::Builtin { ambient: false } => Some("pub builtin"),
     }
 }
 
@@ -1138,12 +1117,8 @@ impl<'a> P<'a> {
 
     fn fn_header(&mut self, f: &FnNode, with_vis: bool) {
         // the spelled head, in source order: `pub host async fn` /
-        // `prelude builtin fn` / `pub builtin fn` / `entry fn`. The
-        // builtin family's strict spelling carries its own `pub` — the
-        // vis modifier never doubles it (fmt reprints what is written,
-        // and the spelling IS the writing)
-        let builtin = matches!(f.linkage(), Linkage::Builtin { .. });
-        if with_vis && !builtin {
+        // `entry fn`.
+        if with_vis {
             if let Some(v) = vis_opt(f.vis()) {
                 self.text(v);
                 self.sp();

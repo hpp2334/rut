@@ -48,8 +48,8 @@ the resolution laws, and where everything lives in the toolchain tree.
 
   "deps": {
     "greet": { "path": "../greet" },
-    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/pouch.zip" },
-    "ink":   { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v25/dist/std/ink.zip" }
+    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/pouch.zip" },
+    "ink":   { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" }
   }
 }
 ```
@@ -118,9 +118,11 @@ the fix — comments are the prose now.
 - **The cross-table law.** A name in `deps` beside `dev-deps` is an
   error naming both rows — a package is either pulled transitively or
   held for development, never both.
-- **`core` needs no `deps`** — `.compile()` auto-offers it
-  unconditionally ([core and the swappable packages](stdlib.md));
-  every name still requires `use core::{ .. };` per
+- **`core` needs no `deps` row** — every compilation unit is offered
+  core's compiled surface unconditionally
+  ([core and the swappable packages](stdlib.md)); core's own manifest
+  declares its `core_host` dep. Every name still requires
+  `use core::{ .. };` per
   [core and the swappable packages](stdlib.md).
 
 ## Module trees
@@ -276,7 +278,8 @@ demand:
 
 | package | shape |
 |---|---|
-| `core` | the only standard package — the builtin surface, auto-offered by every run's `.compile()` |
+| `core` | the only standard lib — the primitive set, the five classes, and the intrinsic fns, written in rut over `core_host`; auto-offered to every compilation unit |
+| `core_host` | host pkg: the engine's stateful rows (stack capture, weak cells, the run-context probes, the disposal token) — the VM binds it as a built-in; an embedder never registers it |
 | `calc` | the math surface as a normal lib (its `math` module) — generic fns over `calc_host`; a `deps`-carrying dir mounts through `dir_pkgs`, never `tree_pkg` ([stdlib](stdlib.md)) |
 | `calc_host` | host pkg: the math rows + the `PI` constants (bare at its root) — offer `rut_native::tree_pkg("calc_host")`, bind `rut_std::math::pkg()` ([stdlib](stdlib.md)) |
 | `ink_host`, `nmap_host`, `async_host`, `bench_cross` | host pkgs — flat `.d.rut` surfaces; bodies live in `rut-std` |

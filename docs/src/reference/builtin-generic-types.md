@@ -1,4 +1,4 @@
-# Builtin generic types
+# Built-in generic types
 
 The built-in sequence and wrapper surfaces: the heap array `[T]`, the
 nullable `?T`, the growable `Vec<T>`, `Weak<T>`, and the keyed
@@ -114,7 +114,8 @@ that crosses the host boundary (see
 
 ## `Weak<T>` — the weak reference
 
-`Weak<T>` is a builtin class whose box holds an *unretained* word to a
+`Weak<T>` is a core source class whose private `opaque` field holds an
+*unretained* word to a
 referent — a weak never keeps anything alive. The name is
 **import-gated**: spell `use core::{ Weak };` or the bare `Weak`
 diagnoses `` `Weak` is not in scope — `use core::{ Weak }` ``.
@@ -138,8 +139,9 @@ entry fn main() {
 7
 ```
 
-- `Weak::new(v)` traps on a `nil` `v`; `T` must be a reference type
-  (`Weak<i32>` diagnoses — primitives move by value). `Weak<?U>` is
+- `Weak::new(v)` traps on a `nil` `v`. There is no type bound: `T` may
+  be any type, so `Weak<i32>` compiles and `Weak::new(3)` traps at
+  runtime (*"weak needs a reference type"*). `Weak<?U>` is
   legal and `upgrade()` answers `??U`.
 - The referent's death nulls every weak box before any user code runs;
   `upgrade()` answers `nil` deterministically from then on.

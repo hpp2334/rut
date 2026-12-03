@@ -11,7 +11,7 @@
 //! - **capability resolution through the union** — a method call on a
 //!   union-bounded `K` (param, annotated let, a copy, or `self.f`) is
 //!   written against the WHOLE bound: every member must provide the
-//!   method (its own member surface — the prims' engine `builtin impl`s
+//!   method (its own member surface — the prims' engine primitive impls
 //!   included), so the generic body typechecks the same way
 //!   for every instantiation; each instantiation still runs the
 //!   concrete member's own member (different members → different
@@ -251,11 +251,11 @@ fn single_iface_bound_stays_legal() {
 
 // The prim-impl fixtures died with the registry (a primitive carries no
 // user members). The capability law rides the prims' own engine surface:
-// `wrapping_mul` is a `builtin impl` member on the integer prims, so an
+// `wrapping_mul` is a primitive impl member on the integer prims, so an
 // i32|i64 bound provides it and a bool member does not.
 #[test]
 fn method_call_resolves_when_every_member_has_the_method() {
-    // every member provides `wrapping_mul` (its engine `builtin impl`),
+    // every member provides `wrapping_mul` (its engine primitive impl),
     // so the body against `K` typechecks and each instantiation runs its
     // own member
     let out = run_entry(

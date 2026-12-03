@@ -4,7 +4,8 @@
 //! draw the ordinary pub error (``expected `super` or `pkg` in
 //! pub(..)``), structs reject the dial, and the dropped `private`
 //! keyword is an ordinary identifier — it names bindings and fns
-//! clean. Type bodies are FIELDS ONLY — methods live in `impl` blocks.
+//! clean. Struct bodies are FIELDS ONLY — their methods live in `impl`
+//! blocks; a class body may declare its fields and methods inline.
 
 mod common;
 
@@ -231,15 +232,47 @@ fn pub_scope_rejects_unknown_scope() {
 }
 
 #[test]
-fn body_methods_are_a_hard_error() {
-    // type bodies are fields-only — a `fn` member diagnoses
-    let (_, diags) = parse("class C { fn m(self) -> nil { } }", Mode::Impl);
+fn struct_body_methods_are_a_hard_error() {
+    // struct bodies are fields-only — a `fn` member diagnoses
+    let (_, diags) = parse("struct C { fn m(self) -> nil { } }", Mode::Impl);
     assert!(
         diags
             .iter()
             .any(|d| d.msg.contains("methods live in `impl` blocks")),
-        "body methods must diagnose: {diags:?}"
+        "struct body methods must diagnose: {diags:?}"
     );
+}
+
+#[test]
+fn class_body_methods_parse_inline() {
+    // a class is ordinary source: its members may live in the body
+    // (`core`'s source classes do) — fields and methods alike
+    let src = "\
+class Gauge {
+    n: i32;
+    fn from(n: i32) -> Gauge { return Gauge { n: n }; }
+    pub fn len(self) -> i32 { return self.n; }
+}
+";
+    let (doc, diags) = parse(src, Mode::Impl);
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let items = ast.root().items(ast);
+    let ItemRef::Class(h) = items[0] else {
+        panic!("expected a class, got {:?}", items[0]);
+    };
+    let d = h.get(ast);
+    assert_eq!(d.fields.len(), 1);
+    assert_eq!(d.methods.len(), 2, "both methods ride the class");
+    for m in &d.methods {
+        let MethodRef::Method(mh) = m else {
+            panic!("expected a method, got {m:?}");
+        };
+        assert!(
+            mh.get(ast).body.is_some(),
+            "an inline class method keeps its body"
+        );
+    }
 }
 
 #[test]

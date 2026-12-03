@@ -1,7 +1,7 @@
 //! `Weak<T>` — the weak reference. The
-//! surface is the `builtin class` row beside `StackTrace`,
-//! constructed by the class method `Weak::new(v)` with one
-//! member `upgrade() -> ?T`. The pins here:
+//! surface is an ordinary `core` source class (`rut/core/src/weak.rut`)
+//! beside `StackTrace`, constructed by the class method `Weak::new(v)`
+//! with one member `upgrade() -> ?T`. The pins here:
 //!
 //! - alive round trip: `upgrade` retains the live referent (field reads
 //!   through the answer);
@@ -19,10 +19,11 @@
 //!   concrete `T`;
 //! - box identity: two `Weak::new(v)` of one `v` are distinct boxes (`==` is
 //!   the cell-identity law); aliasing one box is equality;
-//! - admission + diagnostics: `Weak::new(prim)` and `Weak::new(fn)` diagnose
-//!   ("weak needs a reference type"), `weak on nil` traps, arity and
-//!   member errors name the one-member contract, `impl Weak` refuses;
-//! - import gating: `Weak` is `pub builtin` — every snippet spells
+//! - admission + diagnostics: `Weak::new(prim)` and `Weak::new(fn)` COMPILE
+//!   and trap at the instantiation ("weak needs a reference type"), `weak
+//!   on nil` traps, arity and member errors name the one-member contract,
+//!   `impl Weak` refuses;
+//! - import gating: `Weak` is core's `pub` surface — every snippet spells
 //!   `use core::{ Weak };`, and a bare spelling (value or type
 //!   position) diagnoses naming the fix exactly;
 //! - the retired type-call spelling: a bare call of the type name does
@@ -542,43 +543,30 @@ entry fn main() -> i32 {{
 // ---- admission + runtime diagnostics --------------------------------------------
 
 #[test]
-fn weak_of_a_primitive_diagnoses_at_the_instantiation() {
-    let diags = compile_diags(
-        r#"use core::{ Weak };
+fn weak_of_a_primitive_compiles_and_traps_at_the_instantiation() {
+    // the no-bound law: `Weak<i32>` type-checks; the engine's
+    // `core_host::weak_new` traps on a non-reference referent
+    let src = r#"use core::{ Weak };
 entry fn main() -> i32 {
     let w = Weak::new(5);
     return 0;
 }
-"#,
-    );
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.contains("weak needs a reference type")),
-        "{diags:?}"
-    );
+"#;
+    assert_eq!(run_trap(src), Some("Invalid".into()));
 }
 
 #[test]
-fn weak_of_a_fn_value_diagnoses() {
-    // "everything except primitives and fn values is a heap
-    // cell" — fn values are the one non-prim non-cell, so the admission
-    // refuses them with the same law.
-    let diags = compile_diags(
-        r#"use core::{ Weak };
+fn weak_of_a_fn_value_compiles_and_traps() {
+    // fn values are the one non-prim non-cell; the runtime row refuses
+    // them with the same law
+    let src = r#"use core::{ Weak };
 entry fn main() -> i32 {
     let f: fn(i32) -> i32 = fn (x: i32) -> i32 { return x + 1; };
     let w = Weak::new(f);
     return 0;
 }
-"#,
-    );
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.contains("weak needs a reference type")),
-        "{diags:?}"
-    );
+"#;
+    assert_eq!(run_trap(src), Some("Invalid".into()));
 }
 
 #[test]
@@ -617,7 +605,10 @@ entry fn main() -> i32 {
 "#,
     );
     assert!(
-        diags.iter().any(|d| d.contains("exactly one argument")),
+        diags
+            .iter()
+            .any(|d| d.contains("call arity: 2 args for 1 params")
+                || d.contains("call arity: 0 args for 1 params")),
         "{diags:?}"
     );
     let diags = compile_diags(
@@ -629,7 +620,10 @@ entry fn main() -> i32 {
 "#,
     );
     assert!(
-        diags.iter().any(|d| d.contains("exactly one argument")),
+        diags
+            .iter()
+            .any(|d| d.contains("call arity: 2 args for 1 params")
+                || d.contains("call arity: 0 args for 1 params")),
         "{diags:?}"
     );
     let diags = compile_diags(
@@ -641,9 +635,7 @@ entry fn main() -> i32 {
 "#,
     );
     assert!(
-        diags
-            .iter()
-            .any(|d| d.contains("exactly one type parameter")),
+        diags.iter().any(|d| d.contains("takes 1 type argument")),
         "{diags:?}"
     );
 }
@@ -714,7 +706,9 @@ entry fn main() -> i32 {
 "#,
     );
     assert!(
-        diags.iter().any(|d| d.contains("takes no impl blocks")),
+        diags
+            .iter()
+            .any(|d| d.contains("inherent impls live in the type's module")),
         "{diags:?}"
     );
 }
@@ -735,16 +729,14 @@ entry fn main() -> i32 {{
     );
     let diags = compile_diags(&src);
     assert!(
-        diags
-            .iter()
-            .any(|d| d.contains("its member is `upgrade()`")),
+        diags.iter().any(|d| d.contains("has no method `sniff`")),
         "{diags:?}"
     );
 }
 
 // ---- import gating ------------------------------------------------------------
 
-/// Import gating (the `pub builtin` flip): `Weak` resolves ONLY
+/// Import gating (core's `pub` surface): `Weak` resolves ONLY
 /// through `use core::{ Weak }` — a bare spelling, in value position
 /// (`Weak::new(t)`) or type position (`Weak<Tile>`), fails compilation
 /// naming the fix exactly; with the use line the same shapes compile
@@ -858,4 +850,56 @@ entry fn main() -> i32 {{
         .expect("vm");
     let err = vm.call::<_, i32>("main", ()).expect_err("budget trip");
     assert_eq!(err.name(), "OutOfMemory", "{err:?}");
+}
+
+/// Only CORE's `Weak::new` is the consuming mint. A package may export
+/// its own class named `Weak`; its `new` is an ordinary call and its
+/// primitive argument must not be nulled by the consumer (the old
+/// name-symbol gate wrote a `MovRef null` into an `i32` register and the
+/// VM aborted on a misaligned pointer).
+#[test]
+fn user_class_named_weak_is_an_ordinary_call() {
+    let wk = rut_driver::Pkg::builder(
+        "wk",
+        "pub class Weak { n: i32; }\n\
+         impl Weak {\n\
+             pub fn new(v: i32) -> Weak { return Weak { n: v }; }\n\
+             pub fn get(self) -> i32 { return self.n; }\n\
+         }\n",
+        Mode::Impl,
+    )
+    .build();
+    let app = rut_driver::Pkg::builder(
+        "app_main",
+        "use wk::{ Weak };\n\
+         entry fn main() -> i32 {\n\
+             let w = Weak::new(3);\n\
+             return w.get();\n\
+         }\n",
+        Mode::Impl,
+    )
+    .manifest(rut_driver::Manifest::lib("app_main", &["wk"]))
+    .build();
+    let program = rut_driver::Bundle::builder().pkg(wk).pkg(app).build();
+    let c = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("app_main")
+        .build()
+        .compile()
+        .expect("compiles");
+    assert!(c.graph.diags.is_empty(), "{:?}", c.graph.diags);
+    let flat = rut_core::link::flatten(c.graph.program.expect("linked"));
+    rut_vm::verify::verify(&flat).expect("verify");
+    let limits = rut_vm::interp::Limits {
+        fuel: Some(1_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+        interrupt_every: 1024,
+    };
+    let mut vm = rut_vm::interp::Vm::builder()
+        .program(std::rc::Rc::new(flat))
+        .limits(limits)
+        .hosts(rut_vm::interp::HostRegistry::new())
+        .build()
+        .expect("vm");
+    assert_eq!(vm.call::<_, i32>("main", ()).expect("run"), 3);
 }

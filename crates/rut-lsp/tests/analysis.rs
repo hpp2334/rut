@@ -88,34 +88,33 @@ fn pub_on_a_use_classifies_as_the_keyword() {
 #[test]
 fn decl_mode_for_dot_d_rut() {
     // the filename convention, THE authority: a `.d.rut` uri parses in
-    // declaration mode (method bodies forbidden — the surface's own
-    // grammar), every other uri full Impl. The envelope only sees the
-    // uri: the SAME bodiless-method class is clean at `.d.rut` and
-    // refused at `.rut`, and the SAME body form is refused at `.d.rut`.
+    // declaration mode (`host fn` rows live there), every other uri full
+    // Impl. A class is SOURCE — clean at an Impl uri and refused at a
+    // declaration uri (a declaration file declares host fns, host
+    // structs, and consts).
     let mut s = S::boot();
-    let bodiless = "class Box {\n    fn make();\n}\n";
-    let a = s.analyze("file:///t/plugin.d.rut", bodiless);
+    let surface = "pub host fn ping() -> nil;\n";
+    let a = s.analyze("file:///t/plugin.d.rut", surface);
     assert!(
         a["diags"].as_array().unwrap().is_empty(),
         "the surface form parses clean in Decl mode: {a}"
     );
-    let b = s.analyze("file:///t/plugin.rut", bodiless);
+    let b = s.analyze("file:///t/plugin.rut", surface);
     assert!(
         !b["diags"].as_array().unwrap().is_empty(),
         "the same surface form is refused in Impl mode: {b}"
     );
-    // the body form refuses in Decl mode (the body brace is a parse
-    // error there), and the same body parses clean at an Impl uri
-    let body = "class Box {\n    fn make() -> i32 { return 0; }\n}\n";
-    let a = s.analyze("file:///t/mod.d.rut", body);
+    // a class is ordinary source: refused in Decl mode, clean in Impl
+    let class = "class Box {\n    fn make() -> i32 { return 0; }\n}\n";
+    let a = s.analyze("file:///t/mod.d.rut", class);
     assert!(
         !a["diags"].as_array().unwrap().is_empty(),
-        "Decl mode forbids bodies: {a}"
+        "a declaration file declares no classes: {a}"
     );
-    let b = s.analyze("file:///t/net/mod.d.rut", body);
+    let b = s.analyze("file:///t/net/mod.rut", class);
     assert!(
-        !b["diags"].as_array().unwrap().is_empty(),
-        "the host default root routes Decl too: {b}"
+        b["diags"].as_array().unwrap().is_empty(),
+        "the class is ordinary source: {b}"
     );
 }
 

@@ -1,9 +1,9 @@
 //! Structs, classes, interfaces, primitives — and their member
 //! satellites: field and method declarations. Field/method lists are
 //! SLOTS: a broken member region is an `ErrorNode` beside the
-//! survivors. The linkage vocabulary (the `host`/`builtin` modifier
-//! rows' derived view) lives here too — one node per kind, linkage
-//! rides the modifier chain.
+//! survivors. The linkage vocabulary (the `host` modifier row's
+//! derived view) lives here too — one node per kind, linkage rides the
+//! modifier chain.
 
 use crate::ast::doc::DocData;
 use crate::ast::error::ErrorNode;
@@ -22,23 +22,19 @@ use rut_lexer::span::Span;
 pub enum Linkage {
     /// no linkage modifier spelled — the ordinary form
     Plain,
-    /// `host` — the embedding Rust (a registered `NativeModule`)
+    /// `host` — the embedding host package's row
     Host,
-    /// `builtin` — the engine itself, compiler-lowered (core only).
-    /// `ambient: true` is `prelude builtin` (binds without `use`);
-    /// `false` is `pub builtin` (import-gated).
-    Builtin { ambient: bool },
 }
 
 impl Linkage {
-    /// THE VIS LAW — one accessor branch: a crossing decl
-    /// (`Builtin`/`Host` linkage) is the engine's/embedder's own
-    /// contract, public by construction — `Vis::Pub` unless it spelled
-    /// a narrower scope of its own. The type views and the member
-    /// views derive through this one statement; a `Plain` decl keeps
-    /// its spelled (or module-private default) vis.
+    /// THE VIS LAW — one accessor branch: a crossing decl (`Host`
+    /// linkage) is the embedder's own contract, public by construction
+    /// — `Vis::Pub` unless it spelled a narrower scope of its own. The
+    /// type views and the member views derive through this one
+    /// statement; a `Plain` decl keeps its spelled (or module-private
+    /// default) vis.
     pub fn forces_pub(self) -> bool {
-        !matches!(self, Linkage::Plain)
+        matches!(self, Linkage::Host)
     }
 }
 
@@ -46,21 +42,11 @@ impl Linkage {
 /// (`Linkage::Plain` when no linkage modifier rides the chain)
 pub fn item_linkage(modifiers: &[ModifierNode]) -> Linkage {
     for m in modifiers {
-        match m.kind {
-            ModKind::Host => return Linkage::Host,
-            ModKind::Builtin { ambient } => return Linkage::Builtin { ambient },
-            _ => {}
+        if matches!(m.kind, ModKind::Host) {
+            return Linkage::Host;
         }
     }
     Linkage::Plain
-}
-
-/// the spelled ambient gate — `prelude builtin` (ambient); the item
-/// accessors' shared derivation (`false` = a plain or import-gated decl)
-pub fn item_ambient(modifiers: &[ModifierNode]) -> bool {
-    modifiers
-        .iter()
-        .any(|m| matches!(m.kind, ModKind::Builtin { ambient: true }))
 }
 
 /// `struct Name<..> { fields }` — fields only; methods live in `impl`.
@@ -91,12 +77,6 @@ impl StructNode {
     /// the spelled linkage — `Plain` / `Host` (a `host struct`)
     pub fn linkage(&self) -> Linkage {
         item_linkage(&self.modifiers)
-    }
-    /// spelled `prelude builtin`? (no grammar spells it on a struct
-    /// today — the accessor derives, so a future spelling needs no
-    /// second read lane)
-    pub fn ambient(&self) -> bool {
-        item_ambient(&self.modifiers)
     }
 }
 
@@ -134,14 +114,10 @@ impl ClassNode {
     pub fn vis(&self) -> Vis {
         item_vis(&self.modifiers)
     }
-    /// the spelled linkage — `Plain` / `Builtin { ambient }` (a
-    /// `builtin class`)
+    /// the spelled linkage — `Plain` / `Host` (a `host class` is no
+    /// grammar)
     pub fn linkage(&self) -> Linkage {
         item_linkage(&self.modifiers)
-    }
-    /// `prelude builtin` (ambient) — binds without `use`
-    pub fn ambient(&self) -> bool {
-        item_ambient(&self.modifiers)
     }
 }
 
@@ -205,8 +181,8 @@ pub fn item_is_async(modifiers: &[ModifierNode]) -> bool {
 }
 
 /// the item modifier set. Member kinds (`static`/`marker`) land on the
-/// decls inside type bodies; the item kinds (`entry`/`host`/`builtin`)
-/// belong to the module-level item decls and land with them.
+/// decls inside type bodies; the item kinds (`entry`/`host`) belong to
+/// the module-level item decls and land with them.
 #[derive(Clone, Debug)]
 pub enum ModKind {
     /// `pub`, `pub(super)`, `pub(pkg)` — the span covers the parens
@@ -219,11 +195,8 @@ pub enum ModKind {
     Marker(IdentId),
     /// `entry fn` — the host-callable declaration surface
     Entry,
-    /// `host` — the native linkage (the embedding Rust)
+    /// `host` — the native linkage (the embedding host package)
     Host,
-    /// `builtin` with its ambient gate — the span covers the whole
-    /// spelling (`prelude builtin` ambient / `pub builtin` import-gated)
-    Builtin { ambient: bool },
 }
 
 /// struct/class field: `pub(..)`? `static`? name: ty (= init)?
@@ -364,12 +337,12 @@ slot_alloc!(ClassNode, ItemRef::Class);
 slot_alloc!(InterfaceNode, ItemRef::Interface);
 slot_alloc!(PrimitiveNode, ItemRef::Primitive);
 
-/// `builtin primitive <name> { .. }` — a boot primitive's surface
-/// statement (`str`/`bytes`/`opaque`): NOT a class.
+/// `primitive <boot> { .. }` — a boot primitive's surface statement
+/// (`str`/`bytes`/`opaque`): NOT a class. Ambient by kind: the grammar
+/// takes no visibility and no modifiers.
 #[derive(Clone, Debug)]
 pub struct PrimitiveNode {
-    /// starts at the item's FIRST token — the leading modifier when
-    /// one is spelled, the linkage keyword otherwise
+    /// starts at the item's FIRST token — the `primitive` keyword
     pub span: Span,
     /// the `{..}` region, braces included — the head slice's right cut
     pub body_span: Span,
@@ -377,26 +350,7 @@ pub struct PrimitiveNode {
     /// parse closed the list at EOF — the item is still open (the
     /// edit lane's survivor rule asks exactly this)
     pub closed: bool,
-    /// the modifier chain in source order — `vis()`/`ambient()` derive
-    /// from it
-    pub modifiers: Vec<ModifierNode>,
     pub name: Name,
     pub members: Vec<MethodRef>,
     pub doc: DocData,
-}
-
-impl PrimitiveNode {
-    /// the spelled item visibility — `Vis::Self_` when unannotated
-    pub fn vis(&self) -> Vis {
-        item_vis(&self.modifiers)
-    }
-    /// the spelled linkage — always `Builtin { ambient }` (the
-    /// grammar spells `primitive` only behind `builtin`)
-    pub fn linkage(&self) -> Linkage {
-        item_linkage(&self.modifiers)
-    }
-    /// `prelude builtin` (ambient) — binds without `use`
-    pub fn ambient(&self) -> bool {
-        item_ambient(&self.modifiers)
-    }
 }

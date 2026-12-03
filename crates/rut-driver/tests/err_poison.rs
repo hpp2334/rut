@@ -126,7 +126,7 @@ fn poisoned_binding_field_read_is_silent() {
 }
 
 /// A member CALL on the poison binding: the same receiver silence —
-/// the dispatch lanes (union capability, builtin impls, the prim
+/// the dispatch lanes (union capability, primitive impls, the prim
 /// contracts, the no-method residue) never speak on `<err>`.
 #[test]
 fn poisoned_binding_method_call_is_silent() {

@@ -176,7 +176,7 @@ true true
 - `Vec<T>` backs on `buf: [?T]` — `[nil; cap]` is the generic zero
   (`nil` is the slot's zero); `push` takes the `T → ?T`-boxed handle;
   loads yield the `?T` — uses demand the assert (`v![0]`). See
-  [Builtin generic types](builtin-generic-types.md).
+  [Built-in generic types](builtin-generic-types.md).
 - Keyed collections: `get(k) -> ?V` — `nil` = absent, a hit answers the
   **stored cell** (the aliasing law: two gets of one key name one cell
   until a replace re-stores).

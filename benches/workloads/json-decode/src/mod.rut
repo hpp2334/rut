@@ -1,5 +1,5 @@
 use pouch::{ Vec };
-use core::{ panic, string_join };
+use core::{ panic };
 use ink::{ Logger };
 
 // the assert builtin is gone — the workload keeps its sanity checks
@@ -103,7 +103,7 @@ fn gen_doc(rows: i32, vals_n: i32, alpha: Vec<str>) -> str {
         let row = f"{{\"id\":{id},\"name\":\"mm-{alpha[na]!}{alpha[nb]!}\",\"active\":{b2s(ok)},\"score\":{si}.{sf},\"vals\":[{v0},{v1},{v2},{v3},{v4},{v5}],\"tags\":[\"{alpha[ta1]!}{alpha[tb1]!}\",\"{alpha[ta2]!}{alpha[tb2]!}\",\"{alpha[ta3]!}{alpha[tb3]!}\"],\"note\":null,\"meta\":{{\"rev\":{rev},\"kind\":\"{alpha[ka]!}{alpha[kb]!}\"}}}}";
         parts.push(row);
     }
-    return f"[{string_join(parts.as_array())}]";
+    return f"[{str::join(parts.as_array())}]";
 }
 
 // ------------------------------------------------------------------ JSON ---

@@ -135,12 +135,20 @@ host fn name(params) -> T;        // concrete signature; no generics —
 host struct Name { fields };      // flat record of crossing fields
 ```
 
-`builtin` declarations (the engine's own fns and classes —
-`str` methods, `Weak`, `Future`) are engine surface: the embedder
-cannot spell them, and the engine's contracts are the bracket markers
-and the closed classes — no interface machinery behind them. Async rows (`pub host async fn`) are declared like any row and
-expand into a small row family the driving loop uses — the embedder
-binds them with one closure per future; see
+The engine obeys the same law instead of sitting outside it: it is a
+**host pkg** — `core_host`, the stateful rows (stack capture, weak
+cells, the run-context probes, the disposal token) — plus an ordinary
+**lib** written in rut over it (`core`). Every `core_host` row crosses
+exactly the set above: primitives, `str`, `bytes`, `opaque`, and `?T`
+over those — no tuples, no classes. `core`'s classes (`StackTrace`,
+`Weak<T>`, `Future<T>`, `RunContext`, `DisposalContext`) are therefore
+plain source classes whose private fields hold an `opaque` payload the
+engine mints; the crossing set is the host pkg's law, and a class
+never crosses. Core's contracts are spellings on those source types —
+the bracket markers and the private constructors — with no interface
+machinery behind them. Async rows (`pub host async fn`) are declared
+like any row and expand into a small row family the driving loop uses —
+the embedder binds them with one closure per future; see
 [the async model](async-model.md).
 
 ## Re-entrancy, traps, budgets

@@ -34,10 +34,10 @@ pub(crate) enum ImportSlot {
 /// enumeration that answers both askings — the completion offer and
 /// the quick-fix lane (which calls with the FULL name as the prefix
 /// and keeps only exact-label rows). Names the document
-/// already imports are NOT re-offered and the `pub builtin`
-/// gate keeps holding (an import offer for a gated name would complete
-/// a name the compile still rejects until the use lands — the gate is
-/// the compiler's ambient split, mirrored).
+/// already imports are NOT re-offered and core's `pub` gate keeps
+/// holding (an import offer for a gated name would complete a name the
+/// compile still rejects until the use lands — the gate is the
+/// compiler's ambient split, mirrored).
 ///
 /// `direct_deps` is the open document's own dep set — its manifest's
 /// `deps`/`dev-deps` rows, a state-derived FACT threaded beside the
@@ -58,11 +58,11 @@ pub(crate) fn auto_import_completions(
     direct_deps: &HashSet<String>,
     slot: ImportSlot,
 ) -> Vec<CompletionOut> {
-    // the gate itself: the ambient prelude (origin `core` — a walked
-    // dep's origin is always a uri, never the bare label, so no
-    // collision) or a module the document's own manifest names
+    // the gate itself: the core package (its files' `module` stamp is
+    // the bare pkg name, never the per-file store origin) or a module
+    // the document's own manifest names
     let direct = |f: &File| {
-        f.stamp.origin == "core"
+        f.stamp.module.as_deref() == Some(rut_driver::CORE_PKG)
             || f.stamp
                 .module
                 .as_deref()

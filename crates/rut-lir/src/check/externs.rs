@@ -1,4 +1,4 @@
-//! The used-module/extern registry: `use`d fns, consts, types, ifaces, impls and namespaces, plus the `builtin impl` table — the surface bindings the use-both gate speaks through.
+//! The used-module/extern registry: `use`d fns, consts, types, ifaces, impls and namespaces, plus the primitive-impl table — the surface bindings the use-both gate speaks through.
 
 use super::*;
 
@@ -22,19 +22,6 @@ impl<'a> Ctx<'a> {
         is_async: bool,
         host: Option<String>,
     ) {
-        // the engine-minted cx singleton (the async frame's RunContext)
-        // is per-unit minted; a foreign surface's cx param re-spells to
-        // THIS unit's row, so the crossing check sees one type
-        let cx_ty = self.run_context_ty();
-        let cx_ty_name = self.types.type_at(cx_ty).name;
-        let remap = |t: TypeId| -> TypeId {
-            if self.types.type_at(t).name == cx_ty_name {
-                cx_ty
-            } else {
-                t
-            }
-        };
-        let params = params.iter().map(|t| remap(*t)).collect();
         self.extern_fns.insert(
             (site.to_string(), name),
             ExternFn {
@@ -48,7 +35,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// Bind a numeric method of a primitive (core only): the methods
-    /// the primitive's own `builtin primitive` body declares —
+    /// the primitive's own `primitive` body declares —
     /// `(method name → receiver prim, lowering id)`.
     /// AMBIENT — primitive receivers resolve their methods without a
     /// `use`; rut-lir expands the call inline.
@@ -76,9 +63,10 @@ impl<'a> Ctx<'a> {
     }
 
     /// The used fn bound in the CURRENT file (the per-file binding
-    /// law), with the ambient prelude rows as the fallback: a
-    /// `prelude builtin` spelling resolves in every file, a
-    /// use-bound row only where its `use` was written.
+    /// law), with the AMBIENT_SITE rows as the fallback: an ambient row
+    /// resolves in every file, a use-bound row only where its `use` was
+    /// written. Core's fns are all use-gated, so a fn miss falls through
+    /// to the ordinary unknown-name diagnostic.
     pub fn extern_fn(&self, name: IdentId) -> Option<&ExternFn> {
         self.extern_fns
             .get(&(self.cur_mod.clone(), name))
@@ -170,29 +158,6 @@ impl<'a> Ctx<'a> {
     /// compiler's own; the binding gates the NAME. `site` is the
     /// importing file — or [`AMBIENT_SITE`] for the prelude's ambient
     /// rows (they bind in every unit).
-    pub fn add_extern_native_type(
-        &mut self,
-        site: &str,
-        name: IdentId,
-        kind: rut_core::binary::NativeTy,
-    ) {
-        self.extern_native_types
-            .insert((site.to_string(), name), kind);
-    }
-
-    /// The core builtin container bound in the CURRENT file — the
-    /// ambient prelude rows answer everywhere, the `pub builtin`
-    /// spellings only where the `use` was written.
-    pub fn extern_native_type(&self, name: IdentId) -> Option<rut_core::binary::NativeTy> {
-        self.extern_native_types
-            .get(&(self.cur_mod.clone(), name))
-            .or_else(|| {
-                self.extern_native_types
-                    .get(&(AMBIENT_SITE.to_string(), name))
-            })
-            .copied()
-    }
-
     /// Bind a trait from a used module's surface: the
     /// descriptor joins THIS module's trait table (so slot numbering,
     /// widening and vtables treat it like a declared trait). The name
@@ -360,13 +325,24 @@ impl<'a> Ctx<'a> {
         params.iter().any(|p| format!("#{}", self.name(*p)) == text)
     }
 
-    /// The element of a `Future<E>` handle: the kind carries it
-    /// structurally (v20's closed class).
+    /// The element of a `Future<E>` handle: the core class
+    /// instantiation's closed-vocabulary map, with the generic
+    /// instantiation ledger as the structural fallback (a foreign row).
     pub fn future_elem(&mut self, ty: TypeId) -> Option<TypeId> {
-        match self.types.kind(ty) {
-            TyKind::Future { elem } => Some(*elem),
-            _ => None,
+        if let Some(e) = self.future_elems.get(&ty) {
+            return Some(*e);
         }
+        if let Some((decl, args)) = self.inst_data.get(&ty) {
+            if *decl == sym::FUTURE && args.len() == 1 {
+                return Some(args[0]);
+            }
+        }
+        // a linked surface's `Future<E>` row (the class row's name is
+        // the only carrier across a scope block): decode the element
+        // text through the same spellings the optional family uses
+        let name = self.type_name(ty).to_string();
+        let inner = name.strip_prefix("Future<")?.strip_suffix('>')?.to_string();
+        self.type_from_text(&inner)
     }
 
     /// Re-spell a foreign impl method's signature type for THIS call's
@@ -389,10 +365,6 @@ impl<'a> Ctx<'a> {
             TyKind::Array { elem } => {
                 let e = self.respell_trait_self_deep(elem, iface_id, concrete);
                 (e != elem).then(|| self.mk_array(e))
-            }
-            TyKind::Weak { elem } => {
-                let e = self.respell_trait_self_deep(elem, iface_id, concrete);
-                (e != elem).then(|| self.mk_weak(e))
             }
             TyKind::Fn { params, ret } => {
                 let ps: Vec<TypeId> = params
@@ -457,16 +429,18 @@ impl<'a> Ctx<'a> {
         ret: TypeId,
         surface_exports: &[(IdentId, TypeId)],
     ) -> TypeId {
-        let TyKind::Future { elem } = self.types.kind(ret) else {
+        let Some(elem) = self.future_elem(ret) else {
             return ret;
         };
-        let text = self.type_name(*elem).to_string();
+        // the element spelling must keep the `?` (the boot Opt rows are
+        // named after their element, so `type_name` alone loses it)
+        let text = self.elem_spelling(elem);
         let inner_id = self.intern(&text);
         let elem2 = surface_exports
             .iter()
             .find(|(n, _)| *n == inner_id)
             .map(|(_, ty)| *ty)
-            .or_else(|| self.resolve_elem_text(&text));
+            .or_else(|| self.type_from_text(&text));
         match elem2 {
             Some(e) => self.mk_future(e),
             None => ret,
@@ -607,22 +581,17 @@ impl<'a> Ctx<'a> {
         leaves
     }
 
-    /// Bind a used core compiler-lowered fn (`own`, `downcast`,
-    /// `assert`/`panic`, the `str`/`bytes` natives) — `site` is the
-    /// importing file, or [`AMBIENT_SITE`] for the prelude's ambient rows.
-    pub fn add_extern_native_fn(&mut self, site: &str, name: IdentId) {
-        self.extern_native_fns.insert((site.to_string(), name));
+    /// Mark a used core fn as a compiler-lowered intrinsic (the
+    /// bodyless `pub fn` rows of `rut/core/src/codec.rut`) — matched by
+    /// core origin + name. `site` is the importing file.
+    pub fn add_core_intrinsic(&mut self, site: &str, name: IdentId) {
+        self.core_intrinsics.insert((site.to_string(), name));
     }
 
-    /// Is the core compiler-lowered fn callable in the CURRENT file?
-    /// The ambient prelude rows answer everywhere; the `pub builtin`
-    /// spellings only where the `use` was written.
-    pub fn is_extern_native_fn(&self, name: IdentId) -> bool {
-        self.extern_native_fns
-            .contains(&(self.cur_mod.clone(), name))
-            || self
-                .extern_native_fns
-                .contains(&(AMBIENT_SITE.to_string(), name))
+    /// Is the core intrinsic callable in the CURRENT file? A bodyless
+    /// `pub fn` is import-gated, so the per-file binding is the law.
+    pub fn is_core_intrinsic(&self, name: IdentId) -> bool {
+        self.core_intrinsics.contains(&(self.cur_mod.clone(), name))
     }
 
     /// Bind a dep module (`use calc::{ math }`) in `site`: the

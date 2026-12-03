@@ -1,9 +1,9 @@
 //! The dump lane through the binary: `rut dump` reads one file and
 //! prints its AST + IR. A `.d.rut` surface dumps as the declaration
-//! unit it is (the graph mounts Decl, so `builtin`/`host` rows are not
-//! refused as impl-file keywords), an impl `.rut` still dumps, and a
-//! compile diag lands on its line/column — not the bare `--> main`
-//! label the renderer emitted when the text was keyed under `""`.
+//! unit it is (the graph mounts Decl, so `host` rows are not refused
+//! as impl-file keywords), an impl `.rut` still dumps, and a compile
+//! diag lands on its line/column — not the bare `--> main` label the
+//! renderer emitted when the text was keyed under `""`.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -36,9 +36,9 @@ fn text(out: &Output) -> String {
 
 #[test]
 fn a_decl_surface_dumps_its_ast_and_ir() {
-    // the shipped core surface: 19 `builtin`/`host` rows that impl-mode
-    // mounting used to refuse outright
-    let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/core/src/core.d.rut");
+    // the shipped core_host surface: the host rows that impl-mode
+    // mounting refuses outright
+    let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/core_host/src/core.d.rut");
     let out = dump(&core);
     let rendered = text(&out);
     assert!(
@@ -46,7 +46,7 @@ fn a_decl_surface_dumps_its_ast_and_ir() {
         "decl surface dump must succeed: {rendered}"
     );
     assert!(rendered.contains("== AST =="), "{rendered}");
-    assert!(rendered.contains("Fn panic"), "{rendered}");
+    assert!(rendered.contains("Fn capture_stacktrace"), "{rendered}");
     assert!(rendered.contains("== IR =="), "{rendered}");
     assert!(
         !rendered.contains("declaration keyword in an implementation file"),
@@ -68,7 +68,14 @@ fn an_impl_module_still_dumps_ast_and_ir() {
     assert!(rendered.contains("== AST =="), "{rendered}");
     assert!(rendered.contains("Fn main"), "{rendered}");
     assert!(rendered.contains("== IR =="), "{rendered}");
-    assert!(rendered.contains("fn #0 main"), "{rendered}");
+    // the engine's core tree compiles first, so the unit's own ids are
+    // not pinned by number — the IR row itself is the shape
+    assert!(
+        rendered
+            .lines()
+            .any(|l| l.starts_with("fn #") && l.contains(" main() -> 7")),
+        "{rendered}"
+    );
 }
 
 #[test]

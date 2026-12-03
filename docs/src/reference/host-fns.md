@@ -1,11 +1,13 @@
 # Host fns and declaration files
 
-One linkage keyword, one implementer:
+Each surface declaration has one implementer:
 
 | keyword | implementation lives in | bound at link against |
 |---|---|---|
 | `host fn` / `host struct` | the **embedding Rust** — a typed registration | the load-time contract (below) |
-| `prelude builtin` / `pub builtin` rows | **the engine itself** — compiler-lowered | nothing; the decl is a pure signature contract |
+| `entry fn` | a **lib's own rut source** — a body | nothing; the embedder looks the name up |
+| `primitive <boot> { .. }` | **core** — the ambient boot vocabulary, compiler-lowered | nothing; the decl is core's member contract |
+| a bodyless `pub fn` in `core` | **core's compiler lane** — a lowered intrinsic | nothing; the gate is the `use` line |
 
 rut→rut names resolve through use paths
 ([modules and visibility](modules-and-visibility.md)); host→rut entry
@@ -52,6 +54,11 @@ The loader lowers the declared signatures into the mounted surface at load
 time; the compiler type-checks calls against them. A host pkg packs into a
 `.rutbundle` like any dep ([module bundles](bundles.md)).
 
+The engine itself is a host pkg: `core_host` carries the stateful rows
+(stack capture, weak cells, the run-context probes, the disposal token),
+and `core` beside it is an ordinary lib written over those rows
+([core and the swappable packages](stdlib.md)).
+
 ## The surface grammar
 
 ```rut
@@ -64,17 +71,15 @@ host struct Name { fields }           // flat record; every field a crossing
                                       // whole surface
 pub const NAME: f64 = <float literal>;  // a SURFACE CONST — f64 end-to-end, a
                                       // float literal (or its negation) only,
-                                      // `inf`/`-inf` included; the surface
+                                      // `inf`/`-inf`/`nan` included; the surface
                                       // computes nothing. Binds bare at the
                                       // pkg's root (`use calc_host::{ PI }`)
-prelude builtin fn name<T>(params) -> T;   // engine fn, compiler-lowered
-prelude builtin primitive name { .. }      // engine members on a primitive
-                                           // (their own body — `str`/`bytes`,
-                                           // the integer widths)
-prelude builtin class Name<T> { .. }       // engine type member contract
-                                           // (the closed async pair among
-                                           // them — `Future<T>`, `RunContext`)
-pub builtin class Name<T> { .. }           // the import-gated twin (below)
+
+// core's source only — the ambient boot vocabulary
+primitive str {                       // a top-level item; no visibility, and
+    fn len(self) -> i32;              // the name binds in every unit
+    fn join(parts: [str]) -> str;     // a type-method (no `self`)
+}
 ```
 
 Rules:
@@ -102,51 +107,33 @@ Rules:
   resolution as an unknown type — there is no `any` type to write.
   Seal polymorphic values with `opaque(v)` / `opaque::downcast<T>(v)`
   ([opaque](opaque.md)).
-- **`builtin` is the engine's reservation** — spelled only in the
-  toolchain's own decl files (`core`, `calc_host`). A `builtin` in an embedder
-  decl is a compile error. The engine's contracts are spellings on
-  types: the bracket markers on inherent impl members and the
-  closed `builtin class` pair; library polymorphism stays plain
-  `interface` ([interfaces](interfaces.md)).
-- **`builtin` is a contextual keyword**: `.d.rut`-only; elsewhere it is a
-  legal identifier.
+- **`primitive` is core's boot vocabulary** — the one item only `core`
+  spells: `primitive str { .. }`, `primitive i32 { .. }`. It is a
+  top-level item, takes no visibility and no modifier, and its names
+  are ambient by kind. A `primitive` outside `core` is a compile error.
+- **A bodyless `pub fn` in core is a compiler-lowered intrinsic** —
+  `panic` and the codec family (`encode_utf8`, `decode_utf8`,
+  `decode_utf8_lossy`) are core source with no body; the compiler
+  lowers them and the gate is the `use` line. Outside `core` a
+  bodyless fn is a compile error: *a bodyless fn is core's intrinsic
+  surface — spell a body or declare a `host fn`*. Stateful engine
+  objects are the other lane: `core_host`'s `host fn` rows.
 
-### The two builtin spellings
-
-A `builtin` decl spells one of two strict forms — a bare `builtin`
-diagnoses *"`builtin` must be spelled `prelude builtin` (ambient) or
-`pub builtin` (import-gated)"*:
-
-- **`prelude builtin`** — the **ambient** engine surface: the name
-  binds in every compilation unit, no `use` needed. The primitives —
-  their numeric members (`wrapping_*`/`saturating_*`/`checked_*`,
-  declared on the integer widths' own bodies) included — and the
-  erasure box `opaque` are the ambient set: ambient is VOCABULARY,
-  the names the language's own grammar needs to mean something.
-- **`pub builtin`** — the **import-gated** engine surface: the name
-  resolves only through `use core::{ .. }`, the way a package's names
-  do. Every FN is ACTION and gated: `panic`, `string_join`, the
-  codec family (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
-  `capture_stacktrace` with its `StackTrace` class, and the surface
-  const `NAN` — plus every opt-in class: the closed async pair
-  `Future<T>`/`RunContext`, the disposal context `DisposalContext`,
-  and the weak reference `Weak<T>`
-  ([interfaces](interfaces.md), [async and await](async.md), [the Rc
-  heap](rc-heap.md), [weak references](weak-refs.md)). The engine's
-  weave never consults the gate — it keys on the engine symbols —
-  so a module with no imports still iterates, awaits, and launches;
-  only spelling a name in source gates.
-
-Using a `pub builtin` name without the use line is a resolution miss
-that names the fix, never a bare "unknown name":
+Core's `pub` names — the intrinsics and the classes — are **import-gated**:
+they resolve only through `use core::{ .. }`, the way a package's names
+do. Using one without the use line is a resolution miss that names the
+fix, never a bare "unknown name":
 
 ```text
 `Future` is not in scope — `use core::{ Future }`
 ```
 
-The split is per name: a unit that imports one gated name still sees
-every ambient name for free, and an unused name in a `use core` line
-stays a lint, not an error.
+The engine's weave never consults the gate — it keys on core's
+well-known symbols — so a module with no imports still iterates,
+awaits, and launches; only spelling a name in source gates. The
+ambient names (the primitive items) are the other set: vocabulary by
+kind, no `use` ever, and an unused name in a `use core` line stays a
+lint, not an error ([core and the swappable packages](stdlib.md)).
 
 - **`opaque` wraps native state; there is no host class.** rut wraps the
   handle in a class of its own — the wrapper-class pattern
@@ -167,11 +154,12 @@ complete as a surface.
 | `interface` | member signatures are the whole definition — signatures-only fits the surface model |
 | `struct` | fields only, with load-time initializers |
 | `host fn` / `host struct` | signatures only, concrete over the crossing set |
-| `prelude builtin` / `pub builtin` rows | toolchain decl files only — the two spellings above |
 
-Forbidden — the parser errors *"implementation in a declaration file"*:
-any fn/class body, statements. Symmetrically, a `.rut` file that spells
-`host` errors *"belongs in a `.d.rut`"*.
+A declaration file declares host fns, host structs, and consts; **classes
+are source** — a `class` in a `.d.rut` is an error. Forbidden — the
+parser errors *"implementation in a declaration file"*: any fn/class
+body, statements. Symmetrically, a `.rut` file that spells `host` errors
+*"belongs in a `.d.rut`"*.
 
 ## Signatures are derived, not hand-written
 

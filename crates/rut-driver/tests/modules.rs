@@ -65,22 +65,24 @@ fn uses_and_links_a_function() {
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let linked = out.program.expect("linked program");
-    // math: main(0), add(1); app: main(2)
-    assert_eq!(linked.funcs.len(), 3);
-    let call = linked.funcs[2]
-        .code
+    // core is a real source package now (its functions ride the link),
+    // so find the units by name rather than by index
+    let add = linked
+        .funcs
         .iter()
-        .find_map(|op| match op {
-            rut_core::ops::Op::Call { func, .. } => Some(*func),
-            _ => None,
-        })
-        .expect("app calls add");
-    assert_eq!(call, 1, "Call should target math::add");
+        .position(|f| linked.interner.name(f.name) == "add")
+        .expect("math::add");
+    let calls_add = linked.funcs.iter().any(|f| {
+        f.code
+            .iter()
+            .any(|op| matches!(op, rut_core::ops::Op::Call { func, .. } if *func as usize == add))
+    });
+    assert!(calls_add, "app calls math::add");
 
     // binary round-trips
     let bytes = rut_core::binary::encode(&linked);
     let back = rut_core::binary::decode(&bytes).expect("decode");
-    assert_eq!(back.funcs.len(), 3);
+    assert_eq!(back.funcs.len(), linked.funcs.len());
 }
 
 #[test]
@@ -226,17 +228,18 @@ fn graph_compiles_and_links_uses_in_order() {
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let p = out.program.expect("linked program");
-    // math: main(0), seven(1); app_main: main(2)
-    assert_eq!(p.funcs.len(), 3);
-    let call = p.funcs[2]
-        .code
+    // core is a source package now; find the units by name
+    let seven = p
+        .funcs
         .iter()
-        .find_map(|op| match op {
-            rut_core::ops::Op::Call { func, .. } => Some(*func),
-            _ => None,
-        })
-        .expect("app calls seven");
-    assert_eq!(call, 1);
+        .position(|f| p.interner.name(f.name) == "seven")
+        .expect("math::seven");
+    let calls_seven = p.funcs.iter().any(|f| {
+        f.code
+            .iter()
+            .any(|op| matches!(op, rut_core::ops::Op::Call { func, .. } if *func as usize == seven))
+    });
+    assert!(calls_seven);
     let bytes = rut_core::binary::encode(&p);
     assert!(rut_core::binary::decode(&bytes).is_ok());
 }
@@ -462,6 +465,34 @@ fn graph_reports_a_missing_dependency() {
             .iter()
             .any(|d| d.msg.contains("`rut.jsonc` `deps`")),
         "{:?}",
+        out.diags
+    );
+}
+
+/// A tuple cannot forge a DEPENDENCY's record either: the same
+/// tuple-widening gate runs across the bound surface, so the forged
+/// initializer diagnoses instead of compiling and running.
+#[test]
+fn a_tuple_does_not_forge_a_dependency_record() {
+    let out = world(
+        "app",
+        "use lib::{ Secret };\n\
+         entry fn main() -> i32 {\n\
+             let s: Secret = (\"forged\", 9);\n\
+             s.show();\n\
+             return 0;\n\
+         }\n",
+        &[(
+            "lib",
+            "pub class Secret { tag: str; n: i32; }\n\
+             impl Secret { pub fn show(self) -> i32 { return self.n; } }\n",
+        )],
+    );
+    assert!(
+        out.diags
+            .iter()
+            .any(|d| d.msg.contains("Secret") && d.msg.contains("initializer")),
+        "a tuple must not initialize a used record: {:?}",
         out.diags
     );
 }

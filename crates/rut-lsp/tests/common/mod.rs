@@ -959,6 +959,24 @@ pub mod rut_new {
 
 // ---- the in-memory host env ----
 
+/// lay the toolchain's embedded core tree into the in-memory store
+/// exactly as `rut install` writes it — `$RUT_HOME/core/` and
+/// `$RUT_HOME/core_host/`, spelled `.rut/…` (the host-relative shape
+/// the locate doors vouch)
+pub fn put_core_tree(io: &mut MemIo) {
+    let put = |io: &mut MemIo, mirror: &str, files: &[(&str, &str)]| {
+        for (rel, src) in files {
+            io.put(&format!(".rut/{mirror}/{rel}"), src);
+        }
+    };
+    put(io, rut_driver::CORE_MIRROR, rut_driver::CORE_FILES);
+    put(
+        io,
+        rut_driver::CORE_HOST_MIRROR,
+        rut_driver::CORE_HOST_FILES,
+    );
+}
+
 /// the walk's whole world as a file map + dir set: a root is its
 /// `rut.jsonc` + sources, so which manifest got read names which walk
 /// ran — and the mod-name slot's disk probe lists through the same

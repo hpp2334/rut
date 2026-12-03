@@ -45,6 +45,17 @@ pub struct Heap {
 
 const CELL_OVERHEAD: u64 = 24; // header + Rc box approximation
 
+/// The weak side cell's opaque payload (the `core_host::weak_new`
+/// rows' box): the referent's raw slot word, UNRETAINED, plus the
+/// referent's own runtime type so `weak_upgrade` seals the recovery box
+/// under it. Referent death nulls `referent` through the arena's weak
+/// list (shared `&` access) — `Cell` is the interior mutability that
+/// makes the deterministic death observable.
+pub struct WeakBox {
+    pub(crate) referent: Cell<Slot>,
+    pub(crate) val_ty: TypeId,
+}
+
 impl Heap {
     pub(crate) fn new(
         limit: Option<u64>,
@@ -466,55 +477,35 @@ impl Heap {
         self.mint(0, CellData::Closure { func, captures }, n * 8)
     }
 
-    /// A `StackTrace` cell: the raw
-    /// frames move in — capture's whole cost is this Vec plus the cell
-    /// header, depth-proportional, paid once per capture.
-    pub fn alloc_trace(&self, frames: Vec<TraceFrame>) -> Result<Slot, Trap> {
-        let n = frames.len() as u64;
-        self.mint(
-            rut_core::types::TY_STACK_TRACE,
-            CellData::Trace { frames },
-            n * 8,
-        )
-    }
-
-    /// A fresh `DisposalContext` cell — the engine mints one per
-    /// `dispose` call. Empty surface for now (the parameter exists so
-    /// the context can grow without touching the trait signature); the
-    /// cell is a zero-field record-shaped shell over the boot type.
-    pub fn alloc_disposal_context(&self) -> Result<Slot, Trap> {
-        self.mint(
-            rut_core::types::TY_DISPOSAL_CONTEXT,
-            CellData::Record {
-                fields: RefCell::new(Slots::zeroed(0)),
-            },
-            0,
-        )
-    }
-
-    /// A `Weak<T>` box: a WeakBox side cell holding the
-    /// referent's raw slot word — UNRETAINED (a weak never keeps its
-    /// referent alive) — registered into the referent's weak list so
-    /// referent death nulls it. `ty` is the instantiated `Weak<elem>`
-    /// id. Traps on a nil referent ("weak on nil").
-    /// Store-entry referents (opaque boxes, tagged words) register by
-    /// the same word the weak list keys (D1).
-    pub fn alloc_weak(&self, referent: Slot, ty: TypeId) -> Result<Slot, Trap> {
+    /// A `Weak<T>` side cell — the `core_host::weak_new` payload: the
+    /// referent's raw slot word (tagged for store entries), UNRETAINED
+    /// (a weak never keeps its referent alive), plus the referent's
+    /// runtime type (what `weak_upgrade` seals the recovery box under).
+    /// `Cell` for interior mutability: referent death nulls every box in
+    /// its weak list through shared `&` handles; null = dead.
+    pub fn alloc_weak_box(&self, referent: Slot, val_ty: TypeId) -> Result<Slot, Trap> {
         let word = unsafe { referent.r };
         if word.is_null() {
             return Err(Trap::new(TrapKind::NilDeref, "weak on nil"));
         }
-        let r = self.mint(
-            ty,
-            CellData::WeakBox {
+        let boxed = self.alloc_host_box(
+            WeakBox {
                 referent: Cell::new(referent),
+                val_ty,
             },
-            8,
-        );
-        if let Ok(s) = &r {
-            self.arena.weak_register(word as usize, unsafe { s.r });
-        }
-        r
+            None,
+        )?;
+        self.arena.weak_register(word as usize, unsafe { boxed.r });
+        Ok(boxed)
+    }
+
+    /// A `Weak` side cell's payload — `None` when the box is not one.
+    pub fn weak_payload(&self, boxed: Slot) -> Option<&WeakBox> {
+        let e = store::store_entry(boxed)?;
+        let store::OpaqueEntry::Host(h) = &e.e else {
+            return None;
+        };
+        h.payload.downcast_ref::<WeakBox>()
     }
 
     /// Enum member — the immortal singleton cell: the one
@@ -601,11 +592,7 @@ impl Heap {
         match table.kind(ty).clone() {
             // handles: the slot IS the value (the async future's frame
             // record is shared, never copied — one future, one state)
-            TyKind::Prim(_)
-            | TyKind::Nil
-            | TyKind::Fn { .. }
-            | TyKind::Opt { .. }
-            | TyKind::Future { .. } => Ok(s),
+            TyKind::Prim(_) | TyKind::Nil | TyKind::Fn { .. } | TyKind::Opt { .. } => Ok(s),
             // the poison type (unreachable at runtime — nothing mints
             // `Err` yet, no value of it can exist): no cell semantics to
             // clone, the bare slot passes through
@@ -691,22 +678,11 @@ impl Heap {
                     }
                 }
             }
-            TyKind::Enum { .. }
-            | TyKind::IfaceObj { .. }
-            | TyKind::Trace
-            | TyKind::Weak { .. }
-            | TyKind::DisposalContext => {
+            TyKind::Enum { .. } | TyKind::IfaceObj { .. } => {
                 // singletons & trait refs alias one cell — own() must mint a
                 // new identity; for enums that would break singleton `==`,
                 // so enums share (values); trait objects have no
                 // standalone own semantics in v1 beyond the cell handle.
-                // A trace is an immutable engine snapshot: the handle share
-                // IS the own — every holder sees the same captured frames.
-                // A weak box is identity state over an unretained referent:
-                // the share IS the own (two boxes of one referent stay
-                // distinct cells).
-                // A disposal context is engine-minted per dispose call:
-                // the handle share IS the own (nothing else holds state).
                 Ok(s)
             }
         }

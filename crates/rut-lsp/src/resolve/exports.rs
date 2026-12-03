@@ -124,9 +124,9 @@ pub(crate) fn members_for<'a>(
     // the member-vis gate (the compiler's law mirrored): CLASS
     // fields + methods declared in the type's own body gate, impl
     // fns by owner gate; struct + host-struct fields carry no dial,
-    // enum variants are the enum lane's rows, and the
-    // builtin/primitive surfaces are compiler-lowered (core's
-    // plain-`fn` rows keep completing)
+    // enum variants are the enum lane's rows, and the primitive
+    // surfaces are compiler-lowered (core's plain-`fn` rows keep
+    // completing)
     let class = ty.form() == TyForm::Class;
     let mut rows: Vec<MemberRow<'a>> = Vec::new();
     for m in ty.fields() {
@@ -136,6 +136,11 @@ pub(crate) fn members_for<'a>(
         rows.push(MemberRow::Field(m));
     }
     for m in ty.methods() {
+        if ty.form() == TyForm::Primitive && !m.takes_self() {
+            // a primitive's type-method (`str::join`) rides the `T::`
+            // tier, never a receiver
+            continue;
+        }
         if class && !super::member_dial_allows(w, file, m.file, m.vis()) {
             continue;
         }
@@ -217,26 +222,30 @@ pub(crate) fn use_exports<'a>(
     };
     let Some(pkg) = before.first() else {
         // `use <cursor>`: the world's module names — every NAMED
-        // file the document may NAME (the auto-import tier's
-        // `direct` gate, mirrored byte-for-byte in spirit: origin
-        // `core` passes, every other name must be a row of the
-        // document's own manifest; the unnamed/stem-derived
-        // workspace files stay out by the filter_map below, as
-        // before)
-        return Some(UseExports::Modules(
-            w.chain(file)
-                .filter_map(|id| {
-                    let f = w.file(id);
-                    (f.stamp.origin == "core"
-                        || f.stamp
-                            .module
-                            .as_deref()
-                            .is_some_and(|m| direct_deps.contains(m)))
-                    .then(|| f.stamp.module.clone().map(|m| (m, f.stamp.origin.clone())))
-                })
-                .flatten()
-                .collect(),
-        ));
+        // package the document may NAME (the auto-import tier's
+        // `direct` gate, mirrored byte-for-byte in spirit: the core
+        // package passes, every other name must be a row of the
+        // document's own manifest; the unnamed/stem-derived workspace
+        // files stay out). A tree package speaks once, at its root.
+        let mut seen: Vec<&str> = Vec::new();
+        let mut rows: Vec<(String, String)> = Vec::new();
+        for id in w.chain(file) {
+            let f = w.file(id);
+            let Some(module) = f.stamp.module.as_deref() else {
+                continue;
+            };
+            let direct = module == rut_driver::CORE_PKG || direct_deps.contains(module);
+            if !direct || seen.contains(&module) {
+                continue;
+            }
+            seen.push(module);
+            let origin = w
+                .pkg_root(module)
+                .map(|root| w.file(root).stamp.origin.clone())
+                .unwrap_or_else(|| f.stamp.origin.clone());
+            rows.push((module.to_string(), origin));
+        }
+        return Some(UseExports::Modules(rows));
     };
     // the walk's refusal decides: a head naming the asking file's
     // own package in a flat package is refused by the compiler, so
@@ -267,8 +276,8 @@ pub(crate) fn walked_surface<'a>(
     pkg: &str,
     interior: &[String],
 ) -> (String, Vec<ExportRow<'a>>) {
-    // the import is the gate-opener, so the `pub builtin` gate
-    // does not bind here (this IS the use that names them)
+    // the import is the gate-opener, so the core `pub` gate does not
+    // bind here (this IS the use that names them)
     let scoped: Vec<FileId> = w
         .chain(file)
         .filter(|id| crate::resolve::pkg::matches_pkg(w.file(*id), pkg))
@@ -365,8 +374,8 @@ pub(crate) fn walked_surface<'a>(
 
 /// completion's BARE tier — the visible decls under the compiler's
 /// own bare-name law: the queried file's decls, the world's AMBIENT
-/// builtin rows (`prelude builtin` — bound in
-/// every unit, no `use` needed), and the rows the document's use
+/// primitive rows (bound in every unit, no `use` needed), and the
+/// rows the document's use
 /// edges BIND (the file scope's own resolve, [`use_bound_scope`]
 /// — an own-package edge and a dep's leaf answer the same
 /// way hover does; never a package-name match). Every other
@@ -394,7 +403,8 @@ pub(crate) fn bare<'a>(w: &'a World, file: FileId) -> Bare<'a> {
             }
         }
         for f in i.fns() {
-            if f.owner().is_none() && offered(f.name(), f.ambient()) {
+            // no ambient fn exists: a foreign fn rides only its use edge
+            if f.owner().is_none() && offered(f.name(), false) {
                 out.fns.push(f);
             }
         }

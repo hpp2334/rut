@@ -1,7 +1,10 @@
 {
+  // core/ — the language's own package. `core` is ordinary rut source
+  // over the engine's stateful boundary (`core_host`): the primitive
+  // set is ambient by kind, and every other name is core's `pub`
+  // surface, resolved through `use core::{ .. }`.
   "name": "core",
-  "type": "host",
-  "entry": {
-    "type": "./core.d.rut"
+  "deps": {
+    "core_host": { "path": "../core_host" }
   }
 }

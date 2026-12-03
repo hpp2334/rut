@@ -278,8 +278,8 @@ delete, and no fetch on it, by construction.
   so completing one would write a D5 error. The core prelude rides
   every chain as the ambient dep lane (std's other pkgs mount as
   ordinary manifest deps). The bare list itself stays
-  honest: the document's own decls, the ambient `prelude builtin`
-  rows, and the names the document already `use`s — everything else
+  honest: the document's own decls, the ambient primitive rows, and
+  the names the document already `use`s — everything else
   lives on this tier only. Annotation positions (`let x: ⏐`,
   `id: u⏐`, `-> T⏐`) get the type tier — primitives +
   document/imported types + the auto-import tier's TYPE rows (a
@@ -316,10 +316,10 @@ before packing.
 
 ## How highlighting splits
 
-| Layer           | What                                                                                                                                                                                                                                                                                                                   | Where                          |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| TextMate        | comments, strings (incl. `r"…"`, `f"…"`, and the hash-leveled multi-line forms `r#"…"#` / `f#"…"#` — the `#` run sets the level via a begin/end backreference), numbers + suffixes, keywords (incl. contextual `type`/`builtin`), primitives (`str`/`bytes`), `opaque`, nullable `?`, operators — instant, no analysis | `syntaxes/rut.tmLanguage.json` |
-| Semantic tokens | identifier classes: functions, methods, types, primitives, params, fields, enum members — exact, incl. f-string holes                                                                                                                                                                                                  | `crates/rut-lsp` (`doc/`)      |
+| Layer           | What                                                                                                                                                                                                                                                                                                                             | Where                          |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| TextMate        | comments, strings (incl. `r"…"`, `f"…"`, and the hash-leveled multi-line forms `r#"…"#` / `f#"…"#` — the `#` run sets the level via a begin/end backreference), numbers + suffixes, keywords (incl. contextual `type`/`entry`/`primitive`), primitives (`str`/`bytes`), `opaque`, nullable `?`, operators — instant, no analysis | `syntaxes/rut.tmLanguage.json` |
+| Semantic tokens | identifier classes: functions, methods, types, primitives, params, fields, enum members — exact, incl. f-string holes                                                                                                                                                                                                            | `crates/rut-lsp` (`doc/`)      |
 
 VS Code merges both: semantic tokens override the grammar inside their
 ranges. The `semanticTokenScopes` contribution maps the legend onto theme

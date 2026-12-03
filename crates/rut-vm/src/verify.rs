@@ -184,7 +184,7 @@ pub fn verify(prog: &Program) -> Result<(), String> {
                         // representation); the repr law below is what
                         // protects RC, and the field index is checked at
                         // runtime against the concrete record
-                        TyKind::IfaceObj { .. } | TyKind::Future { .. } => None,
+                        TyKind::IfaceObj { .. } => None,
                         _ => None,
                     };
                     match fields {
@@ -211,7 +211,7 @@ pub fn verify(prog: &Program) -> Result<(), String> {
                                 // on a future-spelled register: the frame
                                 // record is the representation, the index
                                 // is checked at runtime against it
-                                TyKind::IfaceObj { .. } | TyKind::Future { .. } => {
+                                TyKind::IfaceObj { .. } => {
                                     if *repr != Repr::Ref {
                                         return Err(bad(
                                             "field access on a future must be a ref slot".into(),
@@ -521,14 +521,11 @@ fn kind_same(
     }
 }
 
-/// The one-element type carriers (`Array`/`Opt`/`Weak`/`Future`) — the
-/// kinds whose whole shape is one nested row.
+/// The one-element type carriers (`Array`/`Opt`) — the kinds whose whole
+/// shape is one nested row.
 fn elem_ty(k: &TyKind) -> Option<u32> {
     match k {
-        TyKind::Array { elem }
-        | TyKind::Opt { elem }
-        | TyKind::Weak { elem }
-        | TyKind::Future { elem } => Some(*elem),
+        TyKind::Array { elem } | TyKind::Opt { elem } => Some(*elem),
         _ => None,
     }
 }
@@ -816,33 +813,37 @@ mod tests {
 
     #[test]
     fn a_signature_type_id_outside_the_table_refuses() {
-        let n = rut_core::types::TypeTable::boot().types.len() as u32;
+        let rows = rut_core::types::TypeTable::boot().types.len();
+        let n = rows as u32;
         let mut prog = prog_with_call("map_new", Some("map_new"));
         prog.funcs[0].regs = vec![n];
         let err = verify(&prog).expect_err("a register naming a row outside the table must refuse");
         assert!(
-            err.contains("register r0 type id 21 out of range (21 rows)"),
+            err.contains(&format!(
+                "register r0 type id {n} out of range ({rows} rows)"
+            )),
             "{err}"
         );
         let mut prog = prog_with_call("map_new", Some("map_new"));
         prog.funcs[0].params = vec![n];
         let err = verify(&prog).expect_err("a param naming a row outside the table must refuse");
         assert!(
-            err.contains("param #0 type id 21 out of range (21 rows)"),
+            err.contains(&format!("param #0 type id {n} out of range ({rows} rows)")),
             "{err}"
         );
         let mut prog = prog_with_call("map_new", Some("map_new"));
         prog.funcs[0].ret = n;
         let err = verify(&prog).expect_err("a return naming a row outside the table must refuse");
         assert!(
-            err.contains("return type id 21 out of range (21 rows)"),
+            err.contains(&format!("return type id {n} out of range ({rows} rows)")),
             "{err}"
         );
     }
 
     #[test]
     fn a_host_thunk_signature_type_id_outside_the_table_refuses() {
-        let n = rut_core::types::TypeTable::boot().types.len() as u32;
+        let rows = rut_core::types::TypeTable::boot().types.len();
+        let n = rows as u32;
         let mut prog = prog_with_call("map_new", Some("map_new"));
         // the caller's arity matches, so the ONLY thing this pin exercises
         // is the thunk's own signature — an id outside the table
@@ -856,14 +857,14 @@ mod tests {
         };
         let err = verify(&prog).expect_err("a host thunk's param outside the table must refuse");
         assert!(
-            err.contains("param #0 type id 21 out of range (21 rows)"),
+            err.contains(&format!("param #0 type id {n} out of range ({rows} rows)")),
             "{err}"
         );
         let mut prog = prog_with_call("map_new", Some("map_new"));
         prog.funcs[1].ret = n;
         let err = verify(&prog).expect_err("a host thunk's return outside the table must refuse");
         assert!(
-            err.contains("return type id 21 out of range (21 rows)"),
+            err.contains(&format!("return type id {n} out of range ({rows} rows)")),
             "{err}"
         );
     }

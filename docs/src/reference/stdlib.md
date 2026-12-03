@@ -2,9 +2,9 @@
 
 The standard library splits in two:
 
-- **`core`** — the only standard. The prelude surface, uniformly
-  engine-implemented: it registers **no** host bodies and needs no
-  offer — every run's `.compile()` auto-rides it.
+- **`core`** — the only standard. Ordinary rut source (a lib) over the
+  engine's `core_host` host pkg: auto-offered to every compilation unit,
+  so no manifest declares it and no run offers it.
 - **the swappable packages** — in-tree rut/host packages that a module
   declares in its manifest `deps`
   ([project structure](project-structure.md)). The community may replace
@@ -14,25 +14,36 @@ Anything else — `gfx`, `imaging`, your own `my_map` — is an **embedder
 package**: a declaration file plus Rust bodies registered the same way
 ([embedding and native modules](embedding.md)).
 
-## core — the prelude surface
+## core — the primitive set and its source
 
-The builtin primitives — their member contracts included — and the
-erasure box are **ambient**: in scope in every compilation unit, no
-`use` needed. Every FN is ACTION and resolves only through
-`use core::{ .. }` — the import-gated spellings: `panic`,
-`string_join`, the codec family
+`core` is two packages, embedded in the toolchain and mirrored to the
+store (`$RUT_HOME/core/` and `$RUT_HOME/core_host/`):
+
+| package | kind | carries |
+|---|---|---|
+| `core_host` | host pkg | the engine's stateful rows: `capture_stacktrace` + the `trace_*` reads, `weak_new`/`weak_upgrade`, `run_checkpoint`/`run_cancelled`, `disposal_context` — crossing primitives/`str`/`bytes`/`opaque`/`?T` only |
+| `core` | lib (rut source) | the primitives, the five classes, the intrinsic fns, and `NAN` — over `core_host` |
+
+The **name prelude is exactly the primitive items**: `primitive str`,
+`primitive bytes`, `primitive opaque`, and the integer widths' bodies
+are a top-level item in core's source, ambient by kind, in scope in
+every compilation unit with no `use` needed — their member contracts
+included. (`type_id<T>()` and `str(x)` are compiler syntax folded before
+name resolution — not prelude names.) Everything a program *calls* is
+core's `pub` surface and resolves only through `use core::{ .. }` — the
+import-gated spellings: `panic`, the codec family
 (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
-`capture_stacktrace`, and the surface const `NAN`, plus every opt-in
+`capture_stacktrace`, and the constant `NAN`, plus every opt-in
 class — the stack snapshot `StackTrace`, the disposal context
-`DisposalContext`, the weak reference `Weak<T>`, and the closed async
+`DisposalContext`, the weak reference `Weak<T>`, and the async
 pair (`Future<T>`, `RunContext`). The engine's weave itself never
 needs the import, only source that spells the names (a `cx: T`
 parameter, a launcher's `f: Future<T>`, a `downcast<Future<..>>`).
 The bracket markers (`[disposal]`/`[iterable]`/`[constructor]`) need
-NO import — the
-marker word is the designation, not a name. The two builtin spellings
-(ambient vs import-gated) are documented in
-[Host fns and declaration files](host-fns.md).
+NO import — the marker word is the designation, not a name. The
+ambient/gated split is documented in
+[Host fns and declaration files](host-fns.md) and
+[Modules and visibility](modules-and-visibility.md).
 
 ### Functions
 
@@ -41,17 +52,19 @@ All import-gated — `use core::{ .. }` names them:
 | signature | meaning |
 |---|---|
 | `panic(msg: str) -> nil` | abort with the message |
-| `string_join(parts: [str]) -> str` | join in one pass |
 | `encode_utf8(s: str) -> bytes` | the UTF-8 octets of `s` |
 | `decode_utf8(b: bytes) -> (?str, ?str)` | STRICT decode: success `(str, nil)`, failure `(nil, "invalid UTF-8 at octet {i}")` — exactly one leg non-nil |
 | `decode_utf8_lossy(b: bytes) -> str` | the lossy decode — invalid bytes yield U+FFFD |
 | `capture_stacktrace() -> StackTrace` | opt-in stack snapshot: raw frames only, symbols resolved lazily per access |
 | `str::from_code(n: u32) -> str` | the 1-codepoint string |
 
+`str::join(parts: [str]) -> str` is a `str` **type-method** — ambient
+with the primitive, no `use` needed — joining the elements in one pass.
+
 ### Primitives and their members
 
 ```rut
-builtin primitive str {
+primitive str {
     fn len(self) -> i32;                     // codepoints
     fn code_at(self, i: i32) -> u32;         // the codepoint at index i
                                              // (traps out of bounds)
@@ -61,7 +74,7 @@ builtin primitive str {
                                              // test the window
 }
 
-builtin primitive bytes {
+primitive bytes {
     fn len(self) -> i32;                     // octets
     fn slice(self, from: i32, to: i32) -> bytes; // O(1) view [from, to),
                                              // OCTET bounds — the result is
@@ -74,40 +87,46 @@ builtin primitive bytes {
 // encode_utf8(s) -> bytes, decode_utf8(b) -> (?str, ?str) (strict),
 // decode_utf8_lossy(b) -> str — `use core::{ .. }` resolves them.
 
-builtin primitive opaque {
+primitive opaque {
     fn downcast<T>(o: Self) -> ?T;           // nil on mismatch; `x is T` probes
 }
 ```
 
-Construction keeps its builtin forms: `opaque(v)` seals, `Weak::new(v)`
+Construction keeps its forms: `opaque(v)` seals, `Weak::new(v)`
 wraps (the class-method construction; the `Weak` name itself is
 import-gated — `use core::{ Weak }`) ([opaque](opaque.md),
 [weak references](weak-refs.md)).
 
-### Builtin classes
+### Classes
+
+The five are plain source classes in `core`: a private field holds an
+`opaque` payload the engine mints, so user code cannot construct one.
+The engine (generated code included) is core's implementer and reaches
+the private constructors; `capture_stacktrace` is core source over the
+`core_host` row.
 
 | class | members |
 |---|---|
 | `StackTrace` | `len() -> i32`, `name(i) -> str`, `line(i) -> i32`, `col(i) -> i32`, `render() -> str` — **import-gated** with `capture_stacktrace`: `use core::{ capture_stacktrace, StackTrace }` |
-| `Weak<T>` | `Weak::new(v)` (traps on nil; reference types only), `upgrade() -> ?T` — `nil` once the referent died. **import-gated** — `use core::{ Weak }` |
-| `DisposalContext` | no members — the engine-minted parameter of a `[disposal]` member; it exists so the context can grow without touching the marker's signature |
+| `Weak<T>` | `Weak::new(v)` (traps at runtime on nil and on a non-reference `T`), `upgrade() -> ?T` — `nil` once the referent died. **import-gated** — `use core::{ Weak }` |
+| `DisposalContext` | no public members — the engine-minted parameter of a `[disposal]` member; it exists so the context can grow without touching the marker's signature |
 
-### Engine contracts — markers and the closed async pair
+### Engine contracts — markers and the async pair
 
 The engine's contracts are spellings on types, standing alone — no
 interface machinery behind them:
 
 | contract | spelling | notes |
 |---|---|---|
-| `[iterable]` | `fn <free>(self, emit: fn(E) -> bool)` on an inherent impl | `for (x of it)` calls that ONE designated member; `emit` returning `false` stops; the element type falls out of the marked member's signature. No import — the marker IS the designation; the builtin sequences' fused loops never mark one |
+| `[iterable]` | `fn <free>(self, emit: fn(E) -> bool)` on an inherent impl | `for (x of it)` calls that ONE designated member; `emit` returning `false` stops; the element type falls out of the marked member's signature. No import — the marker IS the designation; the built-in sequences' fused loops never mark one |
 | `[disposal]` | `fn <free>(self, cx: DisposalContext)` on an inherent impl | the cell-death contract: the engine calls it at refcount zero ([the Rc heap](rc-heap.md)); `DisposalContext` is **import-gated** — `use core::{ DisposalContext }` |
 | `[constructor]` | `fn <free>(..) -> Self` (or `?Self`) on a class's inherent impl | the construction surface: the call form `Type(..)` binds to the ONE designated member — user-invoked, the lowering byte-identical to `Type.<name>(..)`; one per class, no receiver; newtypes are refused — their positional mint already IS `Name(v)` ([classes](classes.md)) |
-| `Future<T>` | `pub builtin class` — closed | every async producer's answer ([async and await](async.md)); **import-gated** — `use core::{ Future }` (a launcher's `f: Future<T>`, `downcast<Future<..>>`). No constructor, no impl lane — engine-minted only |
-| `RunContext` | `pub builtin class` — closed; `checkpoint() -> u32`, `cancelled() -> bool` | the cx the weave INJECTS into every async body; **import-gated** — `use core::{ RunContext }` (a `cx` probe's type). No constructor — engine-minted per async call |
+| `Future<T>` | a source class — `core`'s private field holds the frame | every async producer's answer ([async and await](async.md)); **import-gated** — `use core::{ Future }` (a launcher's `f: Future<T>`, `downcast<Future<..>>`). No public constructor or impl lane — the compiler mints it through core's private `from_frame` |
+| `RunContext` | a source class — `checkpoint() -> u32`, `cancelled() -> bool`, host calls over the frame token | the cx the weave INJECTS into every async body; **import-gated** — `use core::{ RunContext }` (a `cx` probe's type). No public constructor — the compiler mints it per async call |
 
 The ENGINE weaves without any of them — async frames, the minted cx,
 and the fused `for..of` loops never consult user scope: a module that
-imports nothing still iterates builtins, awaits, and launches.
+imports nothing still iterates the built-in sequences, awaits, and launches.
 
 ### Numeric methods (per integer width `i8`–`u64`)
 
@@ -123,7 +142,8 @@ Ambient like the primitives themselves: `x.wrapping_add(y)` needs no
 
 ### Constants
 
-`NAN` (f64) — core's one surface const, behind `use core::{NAN}`. All other float
+`NAN` (f64) — core's one constant, a declared `pub const NAN: f64 = nan;`,
+behind `use core::{NAN}`. All other float
 constants are `calc_host`'s.
 
 ## The swappable set
@@ -150,7 +170,7 @@ declaration surface whose bodies the embedder binds.
 
 ### `ink_host` and `ink` — logging
 
-There is no global output builtin. All logging goes through a
+There is no global output built-in. All logging goes through a
 used logger; the host owns the sink, and an uninstalled sink is a silent
 no-op — a script cannot accidentally spam an embedded host's stdout.
 
@@ -201,12 +221,12 @@ copies exactly the live octets into the immutable `bytes`.
 `Flow<E>` chains the push contract: a type is iterable when it marks
 an `[iterable]` member, and a Flow wraps one drive in
 adapter stages — a closure per STAGE, never per element. Pipelines are
-the clarity tier; the fused builtin loops stay the perf tier.
+the clarity tier; the fused built-in loops stay the perf tier.
 
 Entry and sink are **interfaces, satisfied structurally**:
 `IntoFlow<E>` is `fn into_flow(self) -> Flow<E>` — `Flow` itself
 carries the identity member (a chain re-enters as a source), and the
-builtin structural targets (which can never carry members) enter
+built-in structural targets (which can never carry members) enter
 through the spelled adapter wrappers `ArrFlow<T>`, `StrFlow`,
 `BytesFlow`, and `VecFlow<T>`. `FromFlow<E>` is the no-self sink
 member `fn from_flow(it: Flow<E>) -> Self` — carried by the wrappers
@@ -578,8 +598,9 @@ For the common accumulator shape no builder is needed at all:
 
 ## Offering
 
-- `core` auto-rides — every run's `.compile()` offers the core prelude
-  unless a pkg named `core` was offered. `calc` and the async pair are
+- `core` is auto-offered — every compilation unit is offered core's compiled
+  surface, and `core`'s own manifest declares its `core_host` dep. `calc`
+  and the async pair are
   ordinary tree packages: the host offers them
   (`rut_native::tree_pkg(..)`) when the program's surface names them,
   and binds the bodies (`rut_std::math::pkg()`,

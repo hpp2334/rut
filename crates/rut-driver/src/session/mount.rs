@@ -34,8 +34,8 @@ pub enum MountedBody {
     Compiled(rut_core::binary::Program),
     /// a native/host module: no rut body — bodyless
     /// functions the embedder binds at run time, exported constants,
-    /// and the builtin rows (`core`'s prelude). The graph synthesizes
-    /// a placeholder program from these rows.
+    /// and the host rows a built-in host package binds (`core_host`).
+    /// The graph synthesizes a placeholder program from these rows.
     Host {
         /// the declared rows — [`HostRow`] carries the mod path each
         /// row lives under (`""` = the pkg root's own surface),
@@ -45,22 +45,6 @@ pub enum MountedBody {
         /// exported constants: `(name, type, raw bits)` — the surface
         /// `pub const` rows folded in (`calc_host::PI`)
         consts: Vec<(String, rut_core::types::TypeId, u64)>,
-        /// Builtin containers published by name (`core` only), each
-        /// with its ambient bit — `true` (`prelude builtin`) binds in
-        /// every unit with no `use`, `false` (`pub builtin`) resolves
-        /// only through `use`
-        native_types: Vec<(String, rut_core::binary::NativeTy, bool)>,
-        /// Builtin traits published by name (`core` only), same
-        /// ambient-bit law as [`MountedBody::Host`]'s `native_types`
-        /// Compiler-lowered builtin function names (`core` only) — no
-        /// bodies; rut-lir lowers them. Each row carries its ambient
-        /// bit (same law)
-        native_fns: Vec<(String, bool)>,
-        /// Builtin-impl methods (`core` only): the
-        /// integer primitives' numeric methods — `(receiver prim, name,
-        /// lowering id)`. Bodyless and hostless — rut-lir expands the
-        /// method call inline, ambient on the primitive.
-        native_impls: Vec<(rut_core::types::TypeId, String, rut_core::ops::Intrinsic)>,
         /// the `.d.rut` root surface the rows lowered from — `Some`
         /// for a loaded `type = "host"` pkg (the rows' only carrier;
         /// the dep-side decl tables of phase 2 read the tree off it),

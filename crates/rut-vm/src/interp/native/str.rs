@@ -213,7 +213,7 @@ impl Vm {
                         }
                         n
                     }
-                    _ => return Err(Trap::new(TrapKind::Invalid, "string_join on non-array")),
+                    _ => return Err(Trap::new(TrapKind::Invalid, "str::join on non-array")),
                 };
                 let mut out = Vec::with_capacity(total);
                 if let crate::heap::CellData::Array { items, .. } = &cell_of(arr).data {

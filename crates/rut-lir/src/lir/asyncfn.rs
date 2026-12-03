@@ -422,7 +422,7 @@ fn weave_async_body_infer(
         c.ctx.async_block_founds.insert(fid, founds);
     }
     let (code, spans) = sroa::run(c.code, c.spans, &mut c.pools, &c.ctx.disposal_dense_set());
-    let (code, spans, pools) = peephole::run(code, spans, c.pools);
+    let (code, spans, pools) = peephole::run(code, spans, c.pools, &c.ctx.types, &c.regs);
     let Pools { argv, labels, .. } = pools;
     let regs = c.regs;
     let cx_ty = c.ctx.run_context_ty();
@@ -627,99 +627,6 @@ fn emit_drop_path(c: &mut FnCompiler, sp_lo: u32) {
     c.emit(Op::Ret { val: None }, sp_lo);
 }
 
-impl<'a, 'b> FnCompiler<'a, 'b> {
-    /// The cx protocol members, inlined as field ops: the cx
-    /// record's one field is the frame edge; `checkpoint` reads the frame's
-    /// state, `cancelled` reads its flag. `next_checkpoint` stays
-    /// weave-only in v1 — a checkpoint value is the checkpoint ENUM's
-    /// member singleton, and a runtime u32 cannot name one without new
-    /// vocabulary; the weave writes the states it owns.
-    pub(crate) fn compile_cx_member(
-        &mut self,
-        name: IdentId,
-        cx_reg: u16,
-        generics: &[TyRef],
-        args: &[ExprRef],
-        sp: rut_lexer::span::Span,
-    ) -> TcResult<TypeId> {
-        let sp_lo = sp.lo;
-        if name == sym::CHECKPOINT && args.is_empty() {
-            // the protocol member declares no binders — the gate
-            self.check_method_generics(name, 0, generics)?;
-            let frame_ty = self
-                .async_frame
-                .as_ref()
-                .map(|f| f.frame_ty)
-                .unwrap_or(TY_OPAQUE);
-            let frame = self.new_reg(frame_ty);
-            self.emit(
-                Op::GetF {
-                    dst: frame,
-                    obj: cx_reg,
-                    field: 0,
-                    repr: Repr::Ref,
-                },
-                sp_lo,
-            );
-            let state = self.new_reg(TY_U32);
-            self.emit(
-                Op::GetF {
-                    dst: state,
-                    obj: frame,
-                    field: rut_core::async_frame::STATE_FIELD,
-                    repr: Repr::Ref,
-                },
-                sp_lo,
-            );
-            return Ok(TY_U32);
-        }
-        if name == sym::CANCELLED && args.is_empty() {
-            // the protocol member declares no binders — the gate
-            self.check_method_generics(name, 0, generics)?;
-            // the frame edge: inside an async body the cx's frame IS
-            // this fn's frame — the staging register takes its type so
-            // the field read verifies against the record layout
-            let frame_ty = self
-                .async_frame
-                .as_ref()
-                .map(|f| f.frame_ty)
-                .unwrap_or(TY_OPAQUE);
-            let frame = self.new_reg(frame_ty);
-            self.emit(
-                Op::GetF {
-                    dst: frame,
-                    obj: cx_reg,
-                    field: 0,
-                    repr: Repr::Ref,
-                },
-                sp_lo,
-            );
-            let flag = self.new_reg(TY_BOOL);
-            let repr = self.ctx.types.repr_of(TY_BOOL);
-            self.emit(
-                Op::GetF {
-                    dst: flag,
-                    obj: frame,
-                    field: rut_core::async_frame::CANCELLED_FIELD,
-                    repr,
-                },
-                sp_lo,
-            );
-            return Ok(TY_BOOL);
-        }
-        if name == sym::NEXT_CHECKPOINT {
-            self.ctx.err(sp, "`cx.next_checkpoint(v)` is the weave's own edge in this build — the weave records each await's resume state");
-            return Err(());
-        }
-        self.ctx.err(sp, format!(
-            "`RunContext` has no member `{}` with {} argument(s) — its members are `checkpoint`/`next_checkpoint`/`cancelled`",
-            self.ctx.name(name),
-            args.len()
-        ));
-        Err(())
-    }
-}
-
 /// The await expansion (`ExprKind::Await` inside an async body). The
 /// operand must be an ENGINE-WOVEN future — the probe reads the
 /// engine-reserved state field, so a user impl has nothing to read.
@@ -742,17 +649,17 @@ pub(crate) fn compile_await(
     // mints the closed class, so `await` never asks "which kind" — and
     // nothing else is awaitable (the walls: a user type cannot BE a
     // Future).
-    let elem = match c.ctx.types.kind(t) {
-        TyKind::Future { elem } => *elem,
+    let elem = match c.ctx.future_elem(t) {
+        Some(elem) => elem,
         // the quiet-audit law: a poison operand already diagnosed at
         // its own failure — the awaitable verdict on `<err>` stays
         // silent
-        TyKind::Err => return Err(()),
-        other => {
+        None if c.ctx.ty_is_err(t) => return Err(()),
+        None => {
             let tn = c.ctx.type_name(t).to_string();
             if tn.starts_with("LaunchedFutureHandle") {
                 c.ctx.err(sp, "cannot `await` a LaunchedFutureHandle — the receipt is not a Future and cannot be re-launched");
-            } else if matches!(other, TyKind::Data { .. }) {
+            } else if matches!(c.ctx.types.kind(t), TyKind::Data { .. }) {
                 c.ctx.err(sp, format!(
                     "`await` needs a `Future<..>` — `{tn}` is a raw frame type and cannot surface anymore; the call's `Future<T>` is the awaitable"
                 ));
@@ -769,6 +676,32 @@ pub(crate) fn compile_await(
         }
     };
     let fut = c.last_reg;
+    // the core `Future<T>` class is a Data cell; its private field `h`
+    // is the erasure box over the engine frame. Generated code is core's
+    // implementer: unwrap `h` (field 0 is the box's payload slot) and
+    // type the result with the canonical frame view the await's field
+    // ops and the yield dispatch read.
+    let shell_ty = c.ctx.mk_future_frame(elem);
+    let hbox = c.new_reg(TY_OPT_OPAQUE);
+    c.emit(
+        Op::GetF {
+            dst: hbox,
+            obj: fut,
+            field: af::FUTURE_H_FIELD,
+            repr: Repr::Ref,
+        },
+        sp.lo,
+    );
+    let fr = c.new_reg(shell_ty);
+    c.emit(
+        Op::GetF {
+            dst: fr,
+            obj: hbox,
+            field: 0,
+            repr: Repr::Ref,
+        },
+        sp.lo,
+    );
     // the CallI aims at the `Future<elem>` class's designated yield slot
     // (the class layout binding — every engine frame over this elem
     // fills it; the vtable dispatches by the cell's own frame type)
@@ -799,7 +732,7 @@ pub(crate) fn compile_await(
         Op::SetF {
             obj: frame.frame_reg,
             field: af::PENDING_FIELD,
-            val: fut,
+            val: fr,
             repr: Repr::Ref,
         },
         sp_lo,
@@ -810,7 +743,7 @@ pub(crate) fn compile_await(
     c.emit(
         Op::GetF {
             dst: st,
-            obj: fut,
+            obj: fr,
             field: af::STATE_FIELD,
             repr: Repr::Ref,
         },
@@ -820,7 +753,7 @@ pub(crate) fn compile_await(
     c.br(st, l_drive, l_sresume);
     c.bind(l_drive);
     {
-        let (argv_off, argc) = c.pool_recv_args(fut, &[frame.cx_reg]);
+        let (argv_off, argc) = c.pool_recv_args(fr, &[frame.cx_reg]);
         c.emit(
             Op::CallI {
                 slot: yield_slot,
@@ -835,7 +768,7 @@ pub(crate) fn compile_await(
     c.emit(
         Op::GetF {
             dst: st2,
-            obj: fut,
+            obj: fr,
             field: af::STATE_FIELD,
             repr: Repr::Ref,
         },
@@ -852,7 +785,7 @@ pub(crate) fn compile_await(
         let frame_reg = frame.frame_reg;
         c.emit(
             Op::SetF {
-                obj: fut,
+                obj: fr,
                 field: af::AWAITER_FIELD,
                 val: frame_reg,
                 repr: Repr::Ref,
@@ -892,7 +825,7 @@ pub(crate) fn compile_await(
     // the spilled edge IS the awaited future (set before the probe);
     // clear both halves of the pair through it, and keep the register —
     // the answer read below goes through the same edge
-    let fut2 = c.new_reg(t);
+    let fut2 = c.new_reg(shell_ty);
     c.emit(
         Op::GetF {
             dst: fut2,
@@ -1068,10 +1001,7 @@ pub(crate) fn compile_async_block(
 ) -> TcResult<TypeId> {
     let body = node.get(c.ctx.ast).body;
     // expected flow-in: a `Future<elem>` context names the answer
-    let expected_elem = match expected.map(|e| c.ctx.types.kind(e).clone()) {
-        Some(TyKind::Future { elem }) => Some(elem),
-        _ => None,
-    };
+    let expected_elem = expected.and_then(|e| c.ctx.future_elem(e));
     // capture analysis: names in the block that resolve to ENCLOSING
     // locals (the block's own bindings never reach this table) — the
     // for-of emit closure's law. Cell-backed captures pool the SHARED
@@ -1241,8 +1171,10 @@ fn mint_frame(c: &mut FnCompiler, layout: Layout, vals: &[u16], tys: &[TypeId], 
         },
         sp_lo,
     );
-    // the call's value IS the frame cell (last_reg is the convention)
-    c.last_reg = frame;
+    // the call's value is core's `Future<T>` class over the frame (the
+    // engine's representation behind the surface spelling)
+    let elem = answer_ty_of_layout(c.ctx, &layout);
+    wrap_frame(c, frame, layout.frame_ty, elem, sp_lo);
     c.ctx.engine_frames.insert(layout.frame_ty);
 }
 
@@ -2090,12 +2022,53 @@ pub(crate) fn compile_host_async_call(
         },
         sp_lo,
     );
-    // the consume's spelling: the call's type IS the closed
-    // `Future<ret>` class — generic inference unifies through the
-    // element, structurally
-    c.last_reg = frame;
+    // the call's value is core's `Future<ret>` class over the frame
+    let future_ty = wrap_frame(c, frame, layout.frame_ty, ef.ret, sp_lo);
     c.ctx.engine_frames.insert(layout.frame_ty);
-    Ok(c.ctx.mk_future(ef.ret))
+    Ok(future_ty)
+}
+
+/// Wrap a freshly minted frame in core's `Future<T>` class cell: the
+/// private `h` field takes the erasure box over the frame, and the class
+/// cell is the expression's value. `frame` is the register holding the
+/// frame's mint reference; the box consumes it (`Box` onto itself), so
+/// the register ends up holding the box (released with the frame's
+/// ref-register teardown).
+fn wrap_frame(
+    c: &mut FnCompiler,
+    frame: u16,
+    frame_ty: TypeId,
+    elem: TypeId,
+    sp_lo: u32,
+) -> TypeId {
+    let future_ty = c.ctx.mk_future(elem);
+    c.emit(
+        Op::Box {
+            dst: frame,
+            val: frame,
+            ty: frame_ty,
+        },
+        sp_lo,
+    );
+    let fut = c.new_reg(future_ty);
+    c.emit(
+        Op::NewCell {
+            dst: fut,
+            ty: future_ty,
+        },
+        sp_lo,
+    );
+    c.emit(
+        Op::SetF {
+            obj: fut,
+            field: af::FUTURE_H_FIELD,
+            val: frame,
+            repr: Repr::Ref,
+        },
+        sp_lo,
+    );
+    c.last_reg = fut;
+    future_ty
 }
 
 // ---- the crossed-export lane (plan10 phase 3): `pub async fn` ----
@@ -2144,9 +2117,11 @@ impl<'a> Ctx<'a> {
         let mut regs = params.clone();
         regs.push(layout.frame_ty);
         regs.push(layout.ckpt_ty);
+        regs.push(fut_ty);
         let frame = n as u16;
         let ckpt = (n + 1) as u16;
-        let mut code = Vec::with_capacity(2 * n + 3);
+        let fut = (n + 2) as u16;
+        let mut code = Vec::with_capacity(2 * n + 5);
         code.push(Op::NewCell {
             dst: frame,
             ty: layout.frame_ty,
@@ -2170,7 +2145,24 @@ impl<'a> Ctx<'a> {
             val: ckpt,
             repr: self.types.repr_of(layout.ckpt_ty),
         });
-        code.push(Op::Ret { val: Some(frame) });
+        // the crossing's value is the core `Future<T>` class over the
+        // armed frame — the private `h` box is the engine's handle
+        code.push(Op::Box {
+            dst: frame,
+            val: frame,
+            ty: layout.frame_ty,
+        });
+        code.push(Op::NewCell {
+            dst: fut,
+            ty: fut_ty,
+        });
+        code.push(Op::SetF {
+            obj: fut,
+            field: af::FUTURE_H_FIELD,
+            val: frame,
+            repr: Repr::Ref,
+        });
+        code.push(Op::Ret { val: Some(fut) });
         let sname = self.intern(&format!("{}{}", af::START_PREFIX, self.name(name)));
         let sfid = self.funcs.len() as u32;
         self.funcs.push(rut_core::binary::FuncCode {
@@ -2313,10 +2305,13 @@ pub(crate) fn compile_crossed_async_call(
         c.widen_to_slot(t, ef.params[i], sp_lo);
         aregs.push(c.last_reg);
     }
-    let layout = ensure_crossed_async(c.ctx, name, ef);
+    // the annotation layout keeps the frame/ckpt rows in the unit (the
+    // await unwraps the class's `h` box; the rows are unused here)
+    let _layout = ensure_crossed_async(c.ctx, name, ef);
     // the crossing: the exporter's start wrapper answers the armed
-    // frame cell — the call's value IS the frame
-    let frame = c.new_reg(layout.frame_ty);
+    // core `Future<ret>` class cell
+    let future_ty = c.ctx.mk_future(ef.ret);
+    let frame = c.new_reg(future_ty);
     {
         let (argv_off, argc) = c.pool_args(&aregs);
         c.emit(
@@ -2329,9 +2324,6 @@ pub(crate) fn compile_crossed_async_call(
             sp_lo,
         );
     }
-    // the consume's spelling: the call's type IS the closed
-    // `Future<ret>` class — generic inference unifies through the
-    // element, structurally
     c.last_reg = frame;
-    Ok(c.ctx.mk_future(ef.ret))
+    Ok(future_ty)
 }

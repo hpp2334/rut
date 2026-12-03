@@ -262,6 +262,43 @@ fn inf_literals_in_impl_code_compile_and_run() {
 }
 
 #[test]
+fn nan_literal_compiles_and_runs() {
+    // `nan` is the f64 NaN literal in expression position: `x != x`
+    // is the IEEE NaN identity, and `-nan` is ordinary negation
+    let src = concat!(
+        "entry fn main() -> i64 {\n",
+        "    let x = nan;\n",
+        "    let y = -nan;\n",
+        "    if (x != x && y != y) {\n",
+        "        return 7;\n",
+        "    }\n",
+        "    return 0;\n",
+        "}\n",
+    );
+    let out = compiled("main", src);
+    assert!(
+        out.diags.is_empty(),
+        "{:?}",
+        out.diags.iter().map(|d| d.msg.clone()).collect::<Vec<_>>()
+    );
+    let flat = rut_core::link::flatten(
+        rut_core::binary::decode(&rut_core::binary::encode(
+            out.program.as_ref().expect("linked"),
+        ))
+        .expect("decode"),
+    );
+    rut_vm::verify::verify(&flat).expect("verify");
+    let mut vm = rut_vm::interp::Vm::builder()
+        .program(std::rc::Rc::new(flat))
+        .limits(rut_vm::interp::Limits::default())
+        .hosts(rut_vm::interp::HostRegistry::new())
+        .build()
+        .expect("boot");
+    let got: i64 = vm.call("main", ()).expect("run");
+    assert_eq!(got, 7, "NaN is not equal to itself at runtime");
+}
+
+#[test]
 fn one_const_one_name_across_the_whole_pkg() {
     // the rows bind BARE at the pkg's root, so a name folds ONCE: a
     // second `let` of an already-folded name — in the same module or

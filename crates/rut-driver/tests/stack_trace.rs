@@ -1,6 +1,6 @@
-//! `capture_stacktrace()` + the `StackTrace` builtin class (
-//! err-channel phase 2). The surface is the `builtin class` row —
-//! a pure signature contract; the engine implements it. The pins here:
+//! `capture_stacktrace()` + the `StackTrace` class (err-channel phase 2;
+//! now ordinary `core` source in `rut/core/src/stacktrace.rut`). The
+//! class wraps the engine's opaque trace handle. The pins here:
 //!
 //! - the frame walk: RAW frames, innermost first, `[c, b, a]` order at
 //!   known nesting (names exact);
@@ -154,16 +154,12 @@ fn capture_lowers_to_the_capture_native() {
         .compile()
         .expect("the module composes");
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
-    assert!(
-        out.ir_dump().contains("callnat CaptureTrace"),
-        "the capture must lower to the CaptureTrace native: {}",
-        out.ir_dump()
-    );
-    assert!(
-        out.ir_dump().contains("callnat TraceLen"),
-        "the member must lower to the TraceLen native: {}",
-        out.ir_dump()
-    );
+    // the capture is ordinary source now: the app calls core's
+    // `capture_stacktrace` fn, whose body crosses the engine's
+    // `core_host` row; the member is core's `StackTrace::len`
+    let ir = out.ir_dump();
+    assert!(ir.contains("capture_stacktrace"), "{ir}");
+    assert!(ir.contains("len"), "{ir}");
 }
 
 #[test]
@@ -209,15 +205,15 @@ fn call_site_lines_and_cols_are_exact() {
     let r: String = vm.call::<_, String>("main", ()).expect("run");
     let lines: Vec<&str> = r.lines().collect();
     assert_eq!(
-        lines[0], "at c_big (core:28:13)",
-        "capture site: the CallNat op's own position"
+        lines[0], "at c_big (app_main:28:13)",
+        "capture site: the call op's own position"
     );
     assert_eq!(
-        lines[1], "at b_big (core:57:12)",
+        lines[1], "at b_big (app_main:57:12)",
         "the call that pushed the c_big frame"
     );
-    assert_eq!(lines[2], "at a_big (core:85:12)");
-    assert_eq!(lines[3], "at main (core:88:12)");
+    assert_eq!(lines[2], "at a_big (app_main:85:12)");
+    assert_eq!(lines[3], "at main (app_main:88:12)");
     assert_eq!(lines.len(), 4, "innermost first, one line per frame: {r}");
 }
 
@@ -340,7 +336,7 @@ entry fn main() -> i32 {
     return grab();
 }
 "#;
-    // a = len (2 frames: grab + main) → 2; b = col(0)+100 = 13+100 = 113
+    // a = len (2 frames: grab + main) → 2; b = col(0)+100 = 113
     assert_eq!(run_main(src), 2113);
 }
 
@@ -393,10 +389,23 @@ fn render_degrades_when_stripped() {
     // pcs: the capture sits at op 25 of c_big (25 pad statements push it
     // there); each padded caller's call op is at op 25 too; main's call
     // is op 0. The func indices are link order.
-    assert_eq!(lines[0], "at c_big (core #3 @ pc 25)");
-    assert_eq!(lines[1], "at b_big (core #2 @ pc 25)");
-    assert_eq!(lines[2], "at a_big (core #1 @ pc 25)");
-    assert_eq!(lines[3], "at main (core #0 @ pc 0)");
+    assert_eq!(lines.len(), 4);
+    assert!(
+        lines[0].starts_with("at c_big (app_main #") && lines[0].ends_with("@ pc 25)"),
+        "{r}"
+    );
+    assert!(
+        lines[1].starts_with("at b_big (app_main #") && lines[1].ends_with("@ pc 25)"),
+        "{r}"
+    );
+    assert!(
+        lines[2].starts_with("at a_big (app_main #") && lines[2].ends_with("@ pc 25)"),
+        "{r}"
+    );
+    assert!(
+        lines[3].starts_with("at main (app_main #") && lines[3].ends_with("@ pc 0)"),
+        "{r}"
+    );
 }
 
 #[test]

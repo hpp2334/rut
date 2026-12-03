@@ -128,6 +128,15 @@ fn inf_reprints_bare_with_no_suffix() {
 }
 
 #[test]
+fn nan_reprints_bare_with_no_suffix() {
+    // `nan` is the `inf` twin — the word's span reprints verbatim
+    assert_eq!(
+        fmt("fn f() {\n    let a = nan;\n    let b = -nan;\n}"),
+        "fn f() {\n    let a = nan;\n    let b = -nan;\n}\n"
+    );
+}
+
+#[test]
 fn ints_keep_their_radix_and_underscores() {
     assert_eq!(
         fmt("fn f() {\n    let a = 0xff;\n}"),
@@ -558,33 +567,42 @@ fn short_stays_flat() {
     );
 }
 
-// ---- decl mode ----
+// ---- decl mode / the primitive item ----
 
 #[test]
-fn decl_mode_formats_bodiless_methods() {
-    let src = "prelude builtin class Gauge {\nfn tick(self, n: i32);\nfn len(self) -> i32;\n}\n";
+fn impl_mode_round_trips_a_primitive_int() {
+    // a boot primitive is a TOP-LEVEL item now — ambient by kind, no
+    // visibility or modifier prefix; the print re-derives nothing
+    let src = "primitive i32 {\n\
+               fn wrapping_add(self, y: i32) -> i32;\n\
+               fn checked_add(self, y: i32) -> (i32, bool);\n\
+               fn from_code(n: u32) -> str;\n\
+               }\n";
+    let out = format(src, Mode::Impl, &Style::default()).unwrap();
     assert_eq!(
-        format(src, Mode::Decl, &Style::default()).unwrap(),
-        "prelude builtin class Gauge {\n    fn tick(self, n: i32);\n    fn len(self) -> i32;\n}\n"
+        out,
+        "primitive i32 {\n    fn wrapping_add(self, y: i32) -> i32;\n    fn checked_add(self, y: i32) -> (i32, bool);\n    fn from_code(n: u32) -> str;\n}\n"
     );
+    // the round trip is exact
+    assert_eq!(format(&out, Mode::Impl, &Style::default()).unwrap(), out);
 }
 
 #[test]
-fn decl_mode_round_trips_a_builtin_primitive_int() {
-    // the numerics re-spell: the integer widths declare on their own
-    // primitive bodies — the print re-derives nothing, the ambient
-    // spelling rides the modifier chain
-    let src = "prelude builtin primitive i32 {\n\
-               fn wrapping_add(self, y: i32) -> i32;\n\
-               fn checked_add(self, y: i32) -> (i32, bool);\n\
-               }\n";
+fn decl_mode_round_trips_a_host_fn() {
+    let src = "pub host fn string_len(s: str) -> i32;\n";
     let out = format(src, Mode::Decl, &Style::default()).unwrap();
-    assert_eq!(
-        out,
-        "prelude builtin primitive i32 {\n    fn wrapping_add(self, y: i32) -> i32;\n    fn checked_add(self, y: i32) -> (i32, bool);\n}\n"
-    );
-    // the round trip is exact
+    assert_eq!(out, src);
     assert_eq!(format(&out, Mode::Decl, &Style::default()).unwrap(), out);
+}
+
+#[test]
+fn impl_mode_round_trips_a_bodiless_intrinsic() {
+    // a bodiless `pub fn` is core's intrinsic surface — the Impl lane
+    // prints the signature with its `;`, never a body
+    let src = "pub fn panic(msg: str) -> nil;\n";
+    let out = format(src, Mode::Impl, &Style::default()).unwrap();
+    assert_eq!(out, src);
+    assert_eq!(format(&out, Mode::Impl, &Style::default()).unwrap(), out);
 }
 
 // ---- block tails (the `}`-closed last statement: no `;`) ----

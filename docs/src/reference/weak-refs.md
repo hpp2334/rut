@@ -23,12 +23,13 @@ back-pointers) as well as through collections.
 
 ## `Weak<T>`
 
-`Weak` is a builtin generic class with one member. A weak box is a side
-cell holding the referent's slot word, **unretained** — a weak never
+`Weak<T>` is a source class in `core` over `core_host`'s weak rows. A
+private `opaque` field holds the weak side cell — the referent's slot
+word, **unretained**: a weak never
 keeps anything alive, and a path through a `Weak` does not close a
 strong cycle.
 
-`Weak` is one of core's **import-gated** builtin names: spell
+`Weak` is core's `pub` surface: spell
 `use core::{ Weak };` to bring the class in
 ([core and the swappable packages](stdlib.md)). A bare `Weak` does not
 compile — the diagnostic is
@@ -68,9 +69,10 @@ node 1
 
 ### Construction — `Weak::new(v)`
 
-- Construction is a **class method** with admission at the
-  instantiation: `T` must be a **reference type**. `Weak<i32>` and
-  `Weak::new(some_fn)` diagnose; primitives and `fn` values refuse.
+- Construction is a **class method**; there is no type bound. `T` may
+  be any type — `Weak<i32>` compiles, and `Weak::new(3)` traps at
+  runtime: *"weak needs a reference type"*. A `fn` value and a
+  non-reference cell are the same runtime trap.
 - Works over **any cell**: a class, struct, `Vec`, `[T]`, enum, `str`,
   `bytes`, a user `opaque` box, or a host box.
 - `Weak::new(nil)` traps ("weak on nil").

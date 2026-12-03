@@ -4,14 +4,14 @@
 // callers reach the math through `calc`'s math module
 // (`use calc::{ math }` — `math::sqrt<T requires f32 | f64>` routes
 // per member), never through this pkg. The constants below are this
-// pkg's SURFACE LETS, bound BARE at its root and re-exported through
+// pkg's surface consts, bound BARE at its root and re-exported through
 // calc's math module (`math::PI`).
 //
 // The INTEGER numeric methods (`wrapping_*`, `saturating_*`,
 // `checked_*`) are core's, declared on the primitives' own bodies;
 // `NAN` is core's too (`use core::{NAN}`).
 //
-// Contract (std/core.d.rut): the surface is kept TRUE to the
+// Contract (the declaration surface): the surface is kept TRUE to the
 // implementation — signatures match the mount tables, never
 // aspirational.
 

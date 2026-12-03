@@ -159,8 +159,10 @@ fn stray_where_is_the_ordinary_error_ladder() {
 
 #[test]
 fn misplaced_bounds_are_rejected() {
-    // struct / interface / builtin generics reject `requires` — class
-    // generics TAKE them (the admission bounds)
+    // struct / interface generics reject `requires` — class generics
+    // TAKE them (the admission bounds). A class in a declaration file
+    // is not a surface (classes are source), so the old builtin-class
+    // pin re-spells on the classes-are-source error.
     let cases = [
         (
             "struct S<T requires D> { v: T }",
@@ -172,11 +174,9 @@ fn misplaced_bounds_are_rejected() {
             "`interface` generic parameters take no `requires` bounds",
             Mode::Impl,
         ),
-        // the engine surface's own gate (v20: the `builtin trait` row
-        // kind is gone — the builtin CLASS carries the check)
         (
-            "interface D { fn d(self) -> u64; }\nprelude builtin class Bt<T requires D> { }",
-            "`builtin class` generic parameters take no `requires` bounds",
+            "class Bt<T requires D> { }",
+            "classes are source",
             Mode::Decl,
         ),
     ];
@@ -188,6 +188,16 @@ fn misplaced_bounds_are_rejected() {
             "expected `{want}` for `{src}`: {diags:?}"
         );
     }
+
+    // the old `prelude builtin class` spelling is now the ordinary
+    // unknown-declaration error
+    let (_, diags) = parse("prelude builtin class Bt<T requires D> { }", Mode::Decl);
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.msg.contains("expected a declaration, found `prelude`")),
+        "the prelude spelling draws the ordinary error: {diags:?}"
+    );
 }
 
 #[test]

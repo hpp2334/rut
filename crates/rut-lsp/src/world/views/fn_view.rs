@@ -235,19 +235,6 @@ impl<'a> FnView<'a> {
         unreachable!("a fn view addresses a fn node")
     }
 
-    /// the ambient builtin linkage (`prelude builtin fn`) — DERIVED
-    /// from the modifier chain at read
-    pub(crate) fn ambient(&self) -> bool {
-        let ast = self.ast();
-        if let Some(d) = self.h.downcast::<FnNode>() {
-            return matches!(
-                d.get(ast).linkage(),
-                rut_ast::Linkage::Builtin { ambient: true }
-            );
-        }
-        false
-    }
-
     /// the owning inherent impl's target type (`Circle` — inherent
     /// impls own their methods, so an impl method renders like the
     /// type's own surface), `None` for a free fn. DERIVED from the

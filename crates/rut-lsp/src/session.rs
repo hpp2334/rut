@@ -67,12 +67,13 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    /// the session as it boots — the engine prelude pre-mounted
-    /// (`core` alone, the ONE ambient entry; every other std pkg rides
-    /// the dep lane like any third-party lib), no session facts yet. The loop
-    /// task owns this value exclusively; both constructors (`new` the
-    /// wasm face, `spawn_native` the native harness) hand a fresh one
-    /// to [`event_loop::run`].
+    /// the session as it boots — the engine's embedded tree pre-mounted
+    /// (`core`'s source files, root first, plus `core_host`'s host
+    /// surface; every other std pkg rides the dep lane like any
+    /// third-party lib), no session facts yet. The loop task owns this
+    /// value exclusively; both constructors (`new` the wasm face,
+    /// `spawn_native` the native harness) hand a fresh one to
+    /// [`event_loop::run`].
     pub(crate) fn boot() -> Session {
         Session {
             world: World::new(crate::load::prelude::index()),
@@ -505,28 +506,33 @@ impl Session {
     }
 
     /// the prelude mirror's vouch over a locate answer (definition /
-    /// typeDefinition / references): a row that targets the store
-    /// mirror ([`crate::load::prelude::CORE_PATH`]) survives only when
-    /// the store copy byte-equals the embedded prelude
-    /// ([`crate::load::prelude::mirror_ok`]) — a missing or drifted
-    /// copy drops the row, never a wrong jump, and the drop rides the
-    /// host's `def-dropped` hint lane (once per document, naming `rut
-    /// install`). The vouch runs ONLY when such a row exists — an
-    /// answer that never names the prelude reads nothing.
+    /// typeDefinition / references): a row that targets any embedded
+    /// tree's store copy ([`crate::load::prelude::is_mirror_path`])
+    /// survives only when every store copy byte-equals the embedded tree
+    /// ([`crate::load::prelude::mirror_ok`]) — a missing or drifted copy
+    /// drops the row, never a wrong jump, and the drop rides the host's
+    /// `def-dropped` hint lane (once per document, naming `rut install`).
+    /// The vouch runs ONLY when such a row exists — an answer that never
+    /// names the prelude reads nothing.
     fn vouch_prelude(
         &mut self,
         uri: &str,
         rows: Vec<crate::resolve::DefLocation>,
     ) -> Vec<crate::resolve::DefLocation> {
-        let mirror = crate::load::prelude::CORE_PATH;
-        if !rows.iter().any(|l| l.uri == mirror) {
+        if !rows
+            .iter()
+            .any(|l| crate::load::prelude::is_mirror_path(&l.uri))
+        {
             return rows;
         }
         if crate::load::prelude::mirror_ok(self.env.as_deref()) {
             return rows;
         }
         let before = rows.len();
-        let rows: Vec<_> = rows.into_iter().filter(|l| l.uri != mirror).collect();
+        let rows: Vec<_> = rows
+            .into_iter()
+            .filter(|l| !crate::load::prelude::is_mirror_path(&l.uri))
+            .collect();
         if rows.len() != before {
             if let Some(io) = self.env.clone() {
                 self.hint_once(

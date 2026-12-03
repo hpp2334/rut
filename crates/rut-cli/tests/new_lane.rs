@@ -205,10 +205,11 @@ fn template_is_fmt_clean() {
 
 #[test]
 fn install_writes_the_core_mirror() {
-    // the ONE store write every install performs: the prelude mirror
-    // `$RUT_HOME/core/core.d.rut`, byte-equal to the embedded prelude —
-    // the copy the editor's jumps resolve against. A no-deps project
-    // proves it rides EVERY install (offline, no closure to resolve).
+    // the store writes every install performs: the two embedded trees
+    // `$RUT_HOME/core/` and `$RUT_HOME/core_host/`, byte-equal to the
+    // tree files — the copies the editor's jumps resolve against. A
+    // no-deps project proves they ride EVERY install (offline, no
+    // closure to resolve).
     let root = scratch("core-mirror");
     let home = root.join("home");
     let dir = root.join("hello");
@@ -216,8 +217,12 @@ fn install_writes_the_core_mirror() {
     std::fs::write(dir.join("rut.jsonc"), r#"{"name": "hello", "deps": {}}"#).unwrap();
     std::fs::write(dir.join("src/mod.rut"), "entry fn main() {\n}\n").unwrap();
 
-    let mirror = home.join(rut_driver::CORE_MIRROR);
-    assert!(!mirror.exists(), "nothing writes the mirror before install");
+    let core = home.join(rut_driver::CORE_MIRROR);
+    let host = home.join(rut_driver::CORE_HOST_MIRROR);
+    assert!(
+        !core.exists() && !host.exists(),
+        "nothing writes the mirrors before install"
+    );
 
     let out = rut_cmd(&home, &["install", dir.to_str().unwrap()]);
     assert!(
@@ -225,26 +230,35 @@ fn install_writes_the_core_mirror() {
         "install must succeed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let bytes = std::fs::read(&mirror).unwrap_or_else(|e| panic!("the core mirror: {e}"));
-    assert_eq!(
-        bytes,
-        rut_driver::CORE_DECL.as_bytes(),
-        "the mirror byte-equals the embedded prelude (the repo bytes)"
-    );
+    let assert_tree = |mirror: &str, files: &[(&str, &str)]| {
+        for (rel, src) in files {
+            let path = home.join(mirror).join(rel);
+            let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+            assert_eq!(
+                bytes,
+                src.as_bytes(),
+                "{path:?} byte-equals the embedded tree file"
+            );
+        }
+    };
+    assert_tree(rut_driver::CORE_MIRROR, rut_driver::CORE_FILES);
+    assert_tree(rut_driver::CORE_HOST_MIRROR, rut_driver::CORE_HOST_FILES);
 
     // idempotent: every install REWRITES — a version-skewed copy heals
     // on the next install
-    std::fs::write(&mirror, "// drifted by an older toolchain\n").unwrap();
+    let (rel, src) = rut_driver::CORE_FILES[0];
+    let skewed = home.join(rut_driver::CORE_MIRROR).join(rel);
+    std::fs::write(&skewed, "// drifted by an older toolchain\n").unwrap();
     let out = rut_cmd(&home, &["install", dir.to_str().unwrap()]);
     assert!(
         out.status.success(),
         "the second install must succeed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let bytes = std::fs::read(&mirror).unwrap();
+    let bytes = std::fs::read(&skewed).unwrap();
     assert_eq!(
         bytes,
-        rut_driver::CORE_DECL.as_bytes(),
+        src.as_bytes(),
         "the skewed copy heals on the next install"
     );
 }
@@ -458,7 +472,7 @@ fn scaffolded_project_runs_against_a_local_server() {
 
     // the reviewer's probe, STANDING: a consumer that USES calc over
     // the frozen pins. The v17 envelope's calc_host carries its
-    // constants as SURFACE LETS (the one spelling), so `math.rut`'s
+    // constants as surface consts (the one spelling), so `math.rut`'s
     // `pub use calc_host::{ PI, .. }` re-export resolves and the probe
     // prints PI and sqrt through the ordinary module path
     let probe = "use calc::{ math };\nuse ink::{ Logger };\n\nentry fn main() {\n    let log = \

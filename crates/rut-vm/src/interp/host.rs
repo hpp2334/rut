@@ -183,11 +183,20 @@ impl HostPkg {
 
 impl HostRegistry {
     pub fn new() -> HostRegistry {
-        HostRegistry {
+        let mut hosts = HostRegistry {
             fns: HashMap::new(),
             installed_scopes: std::collections::HashSet::new(),
             wakes: HostWakes::shared(),
+        };
+        // THE ENGINE IS A HOST: the VM seeds its own `core_host` package
+        // (the `core` package's stateful surface). An embedder never
+        // registers it; `verify_against` treats the scope as pre-bound.
+        let HostPkg { scope, rows } = super::native::core_host::pkg();
+        for (name, b) in rows {
+            hosts.fns.insert(format!("{scope}::{name}"), b);
         }
+        hosts.installed_scopes.insert(scope);
+        hosts
     }
 
     /// The machine's ONE wake cell (a clone of the ONE Arc — identity
@@ -263,6 +272,12 @@ impl HostRegistry {
             }
         }
         for name in self.fns.keys() {
+            // the engine's own host package is PRE-BOUND — an embedder
+            // never registers it, so an undeclared core_host row is not
+            // the embedder's surface lie
+            if name.split("::").next() == Some(super::native::core_host::SCOPE) {
+                continue;
+            }
             if !expected.contains_key(name) {
                 panic!(
                     "host fn `{name}` is bound but declared by no mounted package — the surface is missing"

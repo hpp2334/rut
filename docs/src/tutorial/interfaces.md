@@ -353,7 +353,7 @@ makes interface use legal inside the body: `let w: Labeled = x;`.
 A type becomes a `for..of` target by marking an inherent member
 `[iterable]` — the bracket marker designates the member (the NAME is
 free; the element type falls out of the member's own emit parameter).
-No import is needed — the marker word IS the designation; the builtin
+No import is needed — the marker word IS the designation; the built-in
 sequences never mark one:
 
 ```rut
@@ -394,7 +394,7 @@ like a handwritten `while` (see
 [functions, closures, and generics](functions.md)). Accumulating
 through a shared `vec.push(v)` works, and so does plain reassignment.
 
-The builtin sequences (`[T]`, `Vec<T>`, `str`, `bytes`) iterate
+The built-in sequences (`[T]`, `Vec<T>`, `str`, `bytes`) iterate
 without the marker — their loops are fused, never a per-element call.
 
 ## Put it together

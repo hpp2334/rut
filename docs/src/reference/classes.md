@@ -141,7 +141,8 @@ p=(1, 2)
   construction surface is the call form `Type(..)`, never the bare
   name.
 - **One designated constructor per class, on the inherent impl only.**
-  Class bodies stay fields-only; a second `[constructor]` member is
+  A class body carries fields and may spell methods inline, but a
+  marker rides an `impl` member only; a second `[constructor]` member is
   refused — "`Point` already carries a `[constructor]` member —
   `origin` and `from_xy` both designate the construction surface; at
   most one per class (`Point(..)` must lower to one member)". The
@@ -170,7 +171,7 @@ p=(1, 2)
   call's — the refusal names the member (`Point::from_xy`).
 - **Resolution order for `Name(args)`** is the layer model derived:
   the local layer answers first (a fn body's own fns), then the file
-  scope, then the ambient prelude. A class's call form sits in the
+  scope, then the ambient primitive names. A class's call form sits in the
   file scope too — so a free fn named `Point` and a class `Point`
   can no longer both spell: the one-name law refuses the second
   spelling (``duplicate name `Point` — the class already declares it

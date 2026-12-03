@@ -115,10 +115,10 @@ launched frame from there.
 
 Two boundaries to keep straight when you read this file:
 
-- **Futures are engine-minted only.** `Future<T>` is a CLOSED builtin
-  class: no constructor, no impl lane. The walls are the point —
-  structural satisfaction cannot see engine identity, so nominal
-  closure is the only spelling of "engine-minted only".
+- **Futures are engine-minted only.** `Future<T>` is a closed source
+  class in `core`: no public constructor, no public impl lane. Its
+  private field holds the engine's frame; the compiler is the class's
+  one implementer, so a user type cannot BE a future.
 - **The file is parse-only** — nothing launches or drives it here.
   The runnable version of the same story is
   [06 — GitHub viewer CLI](06-github-viewer-cli.md), and the model

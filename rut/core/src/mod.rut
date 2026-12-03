@@ -1,0 +1,18 @@
+// core/mod.rut — the prelude package's module tree and root
+// re-exports. The primitives are the ambient vocabulary (declared in
+// `primitives`); every other name crosses through `use core::{ .. }`.
+
+pub mod primitives;
+pub mod stacktrace;
+pub mod weak;
+pub mod future;
+pub mod run_context;
+pub mod disposal;
+pub mod codec;
+
+pub use stacktrace::{ StackTrace, capture_stacktrace };
+pub use weak::Weak;
+pub use future::Future;
+pub use run_context::RunContext;
+pub use disposal::DisposalContext;
+pub use codec::{ panic, encode_utf8, decode_utf8, decode_utf8_lossy, NAN };

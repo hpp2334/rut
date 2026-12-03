@@ -36,9 +36,9 @@ use frame::{Done, Frame, Step};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// `.rut` — full grammar, no `host`/`builtin`
+    /// `.rut` — full grammar, no `host`
     Impl,
-    /// `.d.rut` — same grammar + surface declarations, bodies forbidden
+    /// `.d.rut` — same grammar + host surface declarations, bodies forbidden
     Decl,
 }
 

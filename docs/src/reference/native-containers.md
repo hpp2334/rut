@@ -114,7 +114,7 @@ Guards live on the store entry and clear on return; to keep data, copy
 
 ## Notes
 
-- **Hashing**: `str` keys hash by content — a registered builtin impl.
+- **Hashing**: `str` keys hash by content — a registered engine impl.
   Structured keys are the rut wrapper's business (stringify, or a wrapper
   defined strategy); no user hashing contract crosses.
 - **Containers do not cross**: `Vec`/`[T]` stay inside the VM. Iterate via

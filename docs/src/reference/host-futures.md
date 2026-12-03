@@ -20,8 +20,9 @@ Rules:
   parameter and answer types come from the crossing set
   ([the host boundary](../core-concepts/host-boundary.md)).
 - Arity 0–8.
-- Calling one **runs nothing**: the call site mints a cold engine-woven
-  `Future<T>` frame whose state field holds the host cell. The body is
+- Calling one **runs nothing**: the call site mints a cold
+  `core::Future<T>` whose private `opaque` field holds the woven frame,
+  whose state field in turn holds the host cell. The body is
   driven by `await` or `launch_future` exactly like any other future.
 - The declared name itself is **never dispatched** — calling through it
   traps with a teaching message ("the weave mints the future at the
@@ -42,7 +43,9 @@ The completion cell — the one helper a host async fn's body needs:
 
 `T` must be a crossing type (`Ret`). The completer itself crosses boxed
 under `opaque` — it is what the woven frame holds in its state field
-([opaque — erasure and downcast](opaque.md)).
+([opaque — erasure and downcast](opaque.md)). The handle the caller
+sees is core's source class `Future<T>`; the frame it seals is engine
+representation.
 
 **Thread law**: the VM stays single-threaded. Worker threads touch only
 the completer's atomics + mutex; every rut cell is minted on the VM

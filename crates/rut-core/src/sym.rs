@@ -9,7 +9,7 @@
 //!
 //! The interner pre-interns a fixed **well-known table**, so
 //! ids `0..WELL_KNOWN.len()` mean the same name in every interner instance.
-//! Special names (`self`, `Self`, `nil`, the builtin members, the
+//! Special names (`self`, `Self`, `nil`, the primitive members, the
 //! primitives) compare as `IdentId` equality — never by text:
 //!
 //! ```
@@ -150,7 +150,7 @@ pub const WELL_KNOWN: &[&str] = &[
     "downcast",           // DOWNCAST
     "panic",              // PANIC
     "make_ptr",           // MAKE_PTR
-    "string_join",        // STRING_JOIN
+    "join",               // JOIN
     "type_id",            // TYPE_ID
     "from",               // FROM
     "zeroed",             // ZEROED
@@ -242,6 +242,10 @@ pub const WELL_KNOWN: &[&str] = &[
     "encode_utf8",       // ENCODE_UTF8
     "decode_utf8",       // DECODE_UTF8
     "decode_utf8_lossy", // DECODE_UTF8_LOSSY
+    // the boot optionals' row names (the `?` is the spelling)
+    "?str",    // OPT_STR
+    "?bytes",  // OPT_BYTES
+    "?opaque", // OPT_OPAQUE
 ];
 
 /// The well-known symbols — ids into [`WELL_KNOWN`], meaningful in every
@@ -283,13 +287,13 @@ pub const ITERABLE: IdentId = IdentId(26);
 pub const DOWNCAST: IdentId = IdentId(27);
 pub const PANIC: IdentId = IdentId(28);
 pub const MAKE_PTR: IdentId = IdentId(29);
-pub const STRING_JOIN: IdentId = IdentId(30);
+pub const JOIN: IdentId = IdentId(30);
 pub const TYPE_ID: IdentId = IdentId(31);
 pub const FROM: IdentId = IdentId(32);
 pub const ZEROED: IdentId = IdentId(33);
 pub const FROM_CODE: IdentId = IdentId(34);
 pub const BUF: IdentId = IdentId(35);
-// core's numeric-method names (the integer prims' `builtin primitive` bodies) + `NAN`, core's first const — well-known so every interner
+// core's numeric-method names (the integer prims' `primitive` bodies) + `NAN`, core's first const — well-known so every interner
 // agrees on the method-table keys
 pub const WRAPPING_ADD: IdentId = IdentId(36);
 pub const WRAPPING_SUB: IdentId = IdentId(37);
@@ -306,7 +310,7 @@ pub const NAN: IdentId = IdentId(46);
 // other; every other binding shares its cell)
 pub const CLONE: IdentId = IdentId(47);
 // the StackTrace surface: the opt-in
-// capture fn, the builtin class name, and its member contract —
+// capture fn, the class name, and its member contract —
 // well-known so every interner agrees on the surface names
 pub const CAPTURE_STACKTRACE: IdentId = IdentId(48);
 pub const STACK_TRACE: IdentId = IdentId(49);
@@ -330,7 +334,7 @@ pub const PUSH: IdentId = IdentId(58);
 pub const PUSH_CODE: IdentId = IdentId(59);
 pub const FINISH: IdentId = IdentId(60);
 
-// the weak-reference surface: the `Weak<T>` builtin class
+// the weak-reference surface: the `Weak<T>` class
 // and its one member `upgrade()` (`docs/src/reference/weak-refs.md`)
 pub const WEAK: IdentId = IdentId(61);
 pub const UPGRADE: IdentId = IdentId(62);
@@ -376,6 +380,12 @@ pub const CONCAT: IdentId = IdentId(85);
 pub const ENCODE_UTF8: IdentId = IdentId(86);
 pub const DECODE_UTF8: IdentId = IdentId(87);
 pub const DECODE_UTF8_LOSSY: IdentId = IdentId(88);
+// The boot optionals' own row names — the `?` is part of the spelling
+// (`?T` is a distinct type spelling, and the engine's string lookups
+// derive frame/class names from `type_name`, so the row must carry it).
+pub const OPT_STR: IdentId = IdentId(89);
+pub const OPT_BYTES: IdentId = IdentId(90);
+pub const OPT_OPAQUE: IdentId = IdentId(91);
 
 /// The text of a well-known id, if it is one — the bridge back to text at
 /// host-facing boundaries (e.g. mounting `core` into a `Session`).
@@ -402,6 +412,32 @@ pub fn primitive_ty(id: IdentId) -> Option<crate::types::TypeId> {
         U16 => TY_U16,
         U32 => TY_U32,
         U64 => TY_U64,
+        _ => return None,
+    })
+}
+
+/// The primitive name a boot type id denotes (`TY_I32` -> `sym::I32`),
+/// or `None` for a non-primitive row. The inverse of [`primitive_ty`],
+/// plus `opaque` (the erasure box is a boot primitive with one member
+/// but no `primitive_ty` row).
+pub fn primitive_name(id: crate::types::TypeId) -> Option<IdentId> {
+    use crate::types::*;
+    Some(match id {
+        TY_NIL => NIL,
+        TY_BOOL => BOOL,
+        TY_STR => STR,
+        TY_BYTES => BYTES,
+        TY_F32 => F32,
+        TY_F64 => F64,
+        TY_I8 => I8,
+        TY_I16 => I16,
+        TY_I32 => I32,
+        TY_I64 => I64,
+        TY_U8 => U8,
+        TY_U16 => U16,
+        TY_U32 => U32,
+        TY_U64 => U64,
+        TY_OPAQUE => OPAQUE,
         _ => return None,
     })
 }
@@ -445,7 +481,7 @@ mod tests {
             ("downcast", DOWNCAST),
             ("panic", PANIC),
             ("make_ptr", MAKE_PTR),
-            ("string_join", STRING_JOIN),
+            ("join", JOIN),
             ("type_id", TYPE_ID),
             ("from", FROM),
             ("zeroed", ZEROED),
@@ -512,6 +548,9 @@ mod tests {
             ("encode_utf8", ENCODE_UTF8),
             ("decode_utf8", DECODE_UTF8),
             ("decode_utf8_lossy", DECODE_UTF8_LOSSY),
+            ("?str", OPT_STR),
+            ("?bytes", OPT_BYTES),
+            ("?opaque", OPT_OPAQUE),
         ];
         for (text, id) in cases {
             assert_eq!(WELL_KNOWN.get(id.0 as usize), Some(text), "id {id:?}");

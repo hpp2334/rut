@@ -9,7 +9,7 @@ desugars to a string concatenation, and the structure of the interpolated
 values is gone. Hosts that need the **structure** — localization,
 structured logging, analytics — must not re-parse strings.
 
-`Template` is the answer: a builtin value type built **only** by format
+`Template` is the answer: an engine value type built **only** by format
 literals, chosen by expected type.
 
 ## One literal, two behaviors
@@ -97,6 +97,6 @@ rut_vm::register!(hosts, "app::label", (rut_vm::Template,) -> (),
   construction.
 - Arguments are retained by the template's boxes; a template keeps its
   args alive as any cell does ([the Rc heap](rc-heap.md)).
-- A `Template` crosses the host boundary like any builtin — a host fn
+- A `Template` is an engine value like any other — a host fn
   may return one where the VM expects `Template`.
 

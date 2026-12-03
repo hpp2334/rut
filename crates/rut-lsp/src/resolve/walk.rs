@@ -661,8 +661,11 @@ fn use_graph_defs(
     }
     // no declaration in scope: a `pub use` re-export row of the dep is
     // the surface edge the compiler binds — its target is the answer.
-    // Only the kinds the surface carries: a module `const` has no row.
+    // The core package's declared `pub const` re-exports ride too
+    // (`use core::{ NAN }` — law 3/9); an ordinary package's module
+    // const still carries no crossing row.
     if out.is_empty() {
+        let asking = w.file(file).stamp.module.as_deref();
         for t in super::scope::reexport_target_files(w, file, name, &in_scope) {
             let f = w.file(t);
             if let Some(ty) = f.ty(name).filter(|t| t.vis() == Vis::Pub) {
@@ -673,6 +676,11 @@ fn use_graph_defs(
                         node: ty.h,
                     },
                 ));
+            }
+            if let Some(l) = f.consts().into_iter().find(|l| {
+                l.name() == name && l.vis() == Vis::Pub && super::pkg::same_pkg(asking, f)
+            }) {
+                out.push((f, Def::Node { file: t, node: l.h }));
             }
             for fv in f
                 .fns()

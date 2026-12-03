@@ -6,7 +6,7 @@
 //! snapshot and the seed attach.
 use rut_core::binary::Program;
 use rut_core::ops::Op;
-use rut_core::types::{TyKind, TypeId, TY_I32, TY_NIL};
+use rut_core::types::{TyKind, TypeId, TY_F64, TY_I32, TY_NIL};
 use rut_core::{sym, IdentId};
 use rut_lexer::diag::Diag;
 
@@ -84,28 +84,12 @@ fn unbound_use_msg(
 }
 
 fn respell_surface_ty(
-    types: &rut_core::types::TypeTable,
     t: TypeId,
     own_scope: rut_core::ScopeId,
     dep_scope: rut_core::ScopeId,
-    cx_name: rut_core::IdentId,
-    cx_ty: TypeId,
 ) -> TypeId {
-    let s = rut_core::id::scope_of(t);
-    if s == own_scope {
-        let dense =
-            types.scope_base.get(s as usize).copied().unwrap_or(0) + rut_core::id::local_of(t);
-        if let Some(row) = types.types.get(dense as usize) {
-            // the engine-minted cx record is THIS unit's row: a carried
-            // surface's RunContext re-spells to it by name, so the
-            // crossing check sees one type
-            if row.name == cx_name {
-                return cx_ty;
-            }
-        }
-        if own_scope != dep_scope {
-            return rut_core::pack(dep_scope, rut_core::id::local_of(t));
-        }
+    if rut_core::id::scope_of(t) == own_scope && own_scope != dep_scope {
+        return rut_core::pack(dep_scope, rut_core::id::local_of(t));
     }
     t
 }
@@ -240,11 +224,10 @@ fn compile_program_inner(
     // terminal-miss hint's "a use statement could name it" table).
     // v1 interned these into the AST's own interner before the Ctx
     // cloned it; v2's store is frozen post-parse, so they intern into
-    // the CLONE the ctx already holds — `pub_core_map` interns only
-    // well-known ids (its names all sit below `well_known_len`), so
-    // the clone's tail order — parse names, dep names, then the ctx's
-    // mints — is byte-identical to v1's, and every later lookup rides
-    // `ctx.interner` (the same table v1's `ast.interner` reads served).
+    // the CLONE the ctx already holds — the clone's tail order (parse
+    // names, dep names, then the ctx's mints) is byte-identical to
+    // v1's, and every later lookup rides `ctx.interner` (the same table
+    // v1's `ast.interner` reads served).
     let mut ctx = Ctx::new_scoped(ast, scope);
     let mut dep_export_leaf_texts: Vec<String> = Vec::new();
     for (_, surface, ..) in uses {
@@ -443,17 +426,6 @@ fn compile_program_inner(
                 .collect()
         }
     };
-    // the bare-row lane keyed by a KNOWN id (the natives' names: the
-    // `ambient` bit rules ambient vs per-file, the leaf id is at hand)
-    let bare_sites = |head: &str, id: rut_core::IdentId| -> Vec<(String, rut_core::IdentId)> {
-        use_bindings
-            .iter()
-            .filter(|b| {
-                b.head == head && b.leaf == id && !own_claims.contains(&(b.file.clone(), id))
-            })
-            .map(|b| (b.file.clone(), b.leaf))
-            .collect()
-    };
     // the value-lane names the mounted dep surfaces export — the
     // terminal-miss hint's table: a miss on one of these names the
     // exact fix ("no `use` statement names it") instead of a plain
@@ -618,8 +590,42 @@ fn compile_program_inner(
             .find(|b| b.head == head && b.leaf == id && b.pub_use)
             .map(|b| b.file.clone())
     };
+    // the integer primitives' numeric methods: the lowering table is
+    // compiler-owned (`rut_core::binary::prim_methods`), ambient on the
+    // primitive — `x.wrapping_add(y)` needs no `use`. The core source's
+    // `primitive` bodies declare the same member set; the checker
+    // validates the two against each other.
+    for (prim, n, i) in rut_core::binary::prim_methods() {
+        let name = ctx.intern(rut_core::sym::text(n).unwrap_or_default());
+        ambient_names.insert(name);
+        ctx.add_builtin_impl(name, prim, i);
+    }
     for (dep_scope, surface, _tmap, origin, head) in trait_maps.iter() {
         let dep_scope = *dep_scope;
+        // the `use core::{ X }` miss hint derives from the compiled core
+        // surface's gated `pub` names
+        if *head == crate::core::CORE_PKG {
+            for f in &surface.funcs {
+                let id = ctx.intern(surface.names.name(f.name));
+                ctx.pub_core.insert(id);
+            }
+            for g in &surface.fn_generics {
+                let id = ctx.intern(surface.names.name(g.name));
+                ctx.pub_core.insert(id);
+            }
+            for c in &surface.consts {
+                let id = ctx.intern(surface.names.name(c.name));
+                ctx.pub_core.insert(id);
+            }
+            for t in &surface.type_exports {
+                let id = ctx.intern(surface.names.name(t.name));
+                ctx.pub_core.insert(id);
+            }
+            for t in &surface.ifaces {
+                let id = ctx.intern(surface.names.name(t.name));
+                ctx.pub_core.insert(id);
+            }
+        }
         for f in &surface.funcs {
             let text = surface.names.name(f.name);
             let sites = binding_sites(head, text);
@@ -652,6 +658,19 @@ fn compile_program_inner(
                     f.is_async,
                     f.host.map(|h| surface.names.name(h).to_string()),
                 );
+                // core's bodyless `pub fn` rows are compiler-lowered
+                // intrinsics, matched by the core origin + name
+                if *head == crate::core::CORE_PKG
+                    && matches!(
+                        id,
+                        i if i == rut_core::sym::PANIC
+                            || i == rut_core::sym::ENCODE_UTF8
+                            || i == rut_core::sym::DECODE_UTF8
+                            || i == rut_core::sym::DECODE_UTF8_LOSSY
+                    )
+                {
+                    ctx.add_core_intrinsic(&site, id);
+                }
                 if let Some(file) = reexport_site(head, id) {
                     reexport_fns.push((
                         file,
@@ -722,18 +741,8 @@ fn compile_program_inner(
                 }
             }
         }
-        // the integer prims' numeric methods (declared on their own
-        // `builtin primitive` bodies in core.d.rut): bound AMBIENT — the method call
-        // `x.wrapping_add(y)` needs no `use`, the primitives themselves
-        // have none
-        for (prim, n, i) in &surface.native_impls {
-            let name = ctx.intern(surface.names.name(*n));
-            ambient_names.insert(name);
-            ctx.add_builtin_impl(name, *prim, *i);
-        }
-        // the prelude's const stays USE-GATED: the builtin
-        // names ride ambient (builtin-surface phase 2 — `core` is bound
-        // into every unit), its const does not — `NAN` is
+        // core's const stays USE-GATED: the primitive names ride the
+        // name prelude ambient by kind, its const does not — `NAN` is
         // `use core::{NAN}` explicit. Other pkgs' consts bind where
         // their use was written (bare at the pkg's root). A `pub use`
         // const binding is a RE-EXPORT EDGE: the row also rides this
@@ -759,13 +768,42 @@ fn compile_program_inner(
         }
         for t in &surface.type_exports {
             let text = surface.names.name(t.name);
+            let scope = t.scope.unwrap_or(dep_scope);
+            let ty_id = rut_core::pack(scope, t.local);
+            // the weave's well-known core class: the cx injection reads
+            // the compiled core surface (no engine-minted special row),
+            // whether or not this file spelled the name
+            if *head == crate::core::CORE_PKG
+                && text == rut_core::sym::text(rut_core::sym::RUN_CONTEXT).unwrap_or_default()
+            {
+                ctx.run_context_ty = Some(ty_id);
+            }
+            // core's `Future<T>` template: the weave mints class
+            // instances without a source `use`, so the template is
+            // recorded whether or not this file spelled the name
+            if *head == crate::core::CORE_PKG
+                && text == rut_core::sym::text(rut_core::sym::FUTURE).unwrap_or_default()
+                && t.is_generic
+            {
+                let params: Vec<rut_core::IdentId> = t
+                    .params
+                    .iter()
+                    .map(|&p| ctx.intern(surface.names.name(p)))
+                    .collect();
+                let owner = t
+                    .owner
+                    .map(|o| surface.names.name(o).to_string())
+                    .unwrap_or_else(|| origin.clone());
+                ctx.future_generic = Some(rut_lir::check::ExternGeneric {
+                    owner,
+                    params,
+                    template: ty_id,
+                    is_class: t.is_class,
+                    newtype: t.newtype,
+                });
+            }
             for (site, id) in binding_sites(head, text) {
                 bound_sites.insert((site.clone(), id));
-                // `scope: None` — the exporter's own scope (ordinary rows);
-                // `Some(s)` — an explicit one (a boot-targeted alias;
-                // the shared boot table needs no rebase)
-                let scope = t.scope.unwrap_or(dep_scope);
-                let ty_id = rut_core::pack(scope, t.local);
                 // the DECLARING package (a re-export row's owner anchor
                 // wins; an ordinary row is this exporter's)
                 let owner = t
@@ -872,25 +910,20 @@ fn compile_program_inner(
         // same law the type exports speak, or two linked pkgs (each
         // compiling as its own scope 1) collide on their ids.
         //
-        // Gated on the surface actually carrying rows: the cx re-spell
-        // mints this unit's RunContext row (interning its field name),
-        // and a unit that binds no class surface must compile to the
-        // same bytes whether or not the prelude is mounted.
+        // A unit that binds no class surface compiles to the same bytes
+        // whether or not the prelude is mounted.
         if !surface.inherents.is_empty() {
             let own_scope = surface
                 .scope_blocks
                 .last()
                 .map(|(s, _)| *s)
                 .unwrap_or(dep_scope);
-            let cx_name = ctx.intern(rut_core::async_frame::RUN_CONTEXT_TYPE);
-            let cx_ty = ctx.run_context_ty();
             for ih in &surface.inherents {
                 // the class's declaring unit: an ordinary row is the
                 // exporter's own packed scope; a re-exported class's row
                 // spells its declaring unit (and the method locals belong
                 // to THAT unit's fn table)
-                let target2 =
-                    respell_surface_ty(&ctx.types, ih.target, own_scope, dep_scope, cx_name, cx_ty);
+                let target2 = respell_surface_ty(ih.target, own_scope, dep_scope);
                 let row_scope = rut_core::scope_of(target2);
                 let methods: Vec<rut_core::binary::SurfaceMethod> = ih
                     .methods
@@ -900,15 +933,9 @@ fn compile_program_inner(
                         params: m
                             .params
                             .iter()
-                            .map(|p| {
-                                respell_surface_ty(
-                                    &ctx.types, *p, own_scope, dep_scope, cx_name, cx_ty,
-                                )
-                            })
+                            .map(|p| respell_surface_ty(*p, own_scope, dep_scope))
                             .collect(),
-                        ret: respell_surface_ty(
-                            &ctx.types, m.ret, own_scope, dep_scope, cx_name, cx_ty,
-                        ),
+                        ret: respell_surface_ty(m.ret, own_scope, dep_scope),
                         local: rut_core::pack(row_scope, m.local),
                         has_self: m.has_self,
                         marker: m.marker,
@@ -934,41 +961,6 @@ fn compile_program_inner(
                     .unwrap_or_else(|| origin.clone());
                 ctx.decl_owner
                     .insert(ctx.types.type_at(target2).name, owner);
-            }
-        }
-        // core's native surface: builtin containers, ifaces, and
-        // compiler-lowered fns. Each row's ambient bit rules the
-        // binding — an AMBIENT row (the `prelude builtin` spellings)
-        // binds under the AMBIENT site, in every unit, no `use`
-        // needed and the use statement itself stays redundant-but-
-        // legal; a non-ambient row (the `pub builtin` spellings)
-        // binds per file — only in the files whose `use` spelled it
-        // (the per-file law). Mounted mounting (ink/pouch/calc fns,
-        // consts) stays use-gated.
-        for (n, kind, ambient) in &surface.native_types {
-            if let Some(id) = frozen.lookup(surface.names.name(*n)) {
-                if *ambient {
-                    ambient_names.insert(id);
-                    ctx.add_extern_native_type(AMBIENT_SITE, id, *kind);
-                } else {
-                    for (site, leaf) in bare_sites(head, id) {
-                        bound_sites.insert((site.clone(), leaf));
-                        ctx.add_extern_native_type(&site, leaf, *kind);
-                    }
-                }
-            }
-        }
-        for (n, ambient) in &surface.native_fns {
-            if let Some(id) = frozen.lookup(surface.names.name(*n)) {
-                if *ambient {
-                    ambient_names.insert(id);
-                    ctx.add_extern_native_fn(AMBIENT_SITE, id);
-                } else {
-                    for (site, leaf) in bare_sites(head, id) {
-                        bound_sites.insert((site.clone(), leaf));
-                        ctx.add_extern_native_fn(&site, leaf);
-                    }
-                }
             }
         }
     }
@@ -2706,6 +2698,132 @@ fn compile_program_inner(
     for f in funcs.iter_mut() {
         f.pos = f.spans.iter().map(|(_, lo)| line_col(*lo)).collect();
     }
+    // ---- the package's own `pub use` re-exports ----------------------
+    // A module's `pub` decl crosses the surface MOD-QUALIFIED
+    // (`codec::panic`, `stacktrace::StackTrace`). A root `pub use
+    // stacktrace::{ StackTrace }` lays the ROOT spelling on the same
+    // surface — the name a consumer's `use core::{ StackTrace }`
+    // binds. The rows are clones of the declaring module's rows, never
+    // re-compiled.
+    //
+    // First, a `pub const` whose initializer folds to an f64 literal
+    // is a surface const (the surface-const law: literals only).
+    for (name, ty, init, vis) in ctx.module_consts.clone() {
+        if vis != rut_ast::Vis::Pub {
+            continue;
+        }
+        let mod_path = ctx.mod_of(init.span(ctx.ast)).to_string();
+        let saved = std::mem::replace(&mut ctx.cur_mod, mod_path.clone());
+        let ty_id = ty
+            .map(|t| ctx.resolve_sig_ty(t, &[], None))
+            .unwrap_or(TY_F64);
+        ctx.cur_mod = saved;
+        if ty_id != TY_F64 {
+            continue;
+        }
+        let Some(bits) = crate::decl::const_lit_bits(ctx.ast, init) else {
+            continue;
+        };
+        let row_name = row_name_of(&mut ctx, &mod_path, name);
+        if surface.consts.iter().any(|c| c.name == row_name) {
+            continue;
+        }
+        surface.consts.push(rut_core::binary::SurfaceConst {
+            name: row_name,
+            ty: TY_F64,
+            bits,
+        });
+    }
+    // the own-use re-export rows: one per (importing file, leaf) a
+    // `pub use` wrote, keyed by the own-use ledger the graph validated
+    let own_reexports: Vec<(String, rut_core::IdentId, String)> = ctx
+        .ast
+        .root()
+        .items(ctx.ast)
+        .iter()
+        .filter_map(|it| {
+            let rut_ast::ItemRef::Use(uh) = *it else {
+                return None;
+            };
+            let u = uh.get(ctx.ast);
+            if u.vis() != rut_ast::Vis::Pub {
+                return None;
+            }
+            let file = ctx.mods.file_of(it.span(ctx.ast).lo).to_string();
+            Some(
+                u.names
+                    .iter()
+                    .filter_map(|n| {
+                        ctx.own_uses
+                            .get(&(file.clone(), n.ident))
+                            .map(|target| (file.clone(), n.ident, target.clone()))
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .flatten()
+        .collect();
+    for (file, leaf, target) in own_reexports {
+        let leaf_text = ctx.name(leaf).to_string();
+        let want = if target.is_empty() {
+            leaf_text.clone()
+        } else {
+            format!("{}::{leaf_text}", target.replace('/', "::"))
+        };
+        let new_name = row_name_of(&mut ctx, &file, leaf);
+        // fns
+        if let Some(row) = surface.funcs.iter().find(|f| ctx.name(f.name) == want) {
+            if !surface.funcs.iter().any(|f| f.name == new_name) {
+                let mut row = row.clone();
+                row.name = new_name;
+                surface.funcs.push(row);
+            }
+        }
+        // generic fns
+        if let Some(row) = surface
+            .fn_generics
+            .iter()
+            .find(|f| ctx.name(f.name) == want)
+        {
+            if !surface.fn_generics.iter().any(|f| f.name == new_name) {
+                let mut row = row.clone();
+                row.name = new_name;
+                surface.fn_generics.push(row);
+            }
+        }
+        // consts
+        if let Some(row) = surface.consts.iter().find(|c| ctx.name(c.name) == want) {
+            if !surface.consts.iter().any(|c| c.name == new_name) {
+                let mut row = row.clone();
+                row.name = new_name;
+                surface.consts.push(row);
+            }
+        }
+        // types (+ their inherent rows)
+        if let Some(row) = surface
+            .type_exports
+            .iter()
+            .find(|t| ctx.name(t.name) == want)
+            .cloned()
+        {
+            if !surface.type_exports.iter().any(|t| t.name == new_name) {
+                let ty_id = rut_core::pack(row.scope.unwrap_or(scope), row.local);
+                let mut row = row;
+                row.name = new_name;
+                surface.type_exports.push(row);
+                for ih in surface
+                    .inherents
+                    .iter()
+                    .filter(|ih| ih.target == ty_id)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                {
+                    surface.inherents.push(ih);
+                }
+            }
+        }
+    }
+
     // the program's interner moves out of the Ctx; the surface carries a
     // clone so it stays self-contained when it crosses to a using module
     // (the ids it carries stay valid: interning is append-only, so the
