@@ -10,7 +10,6 @@
 use ui::store::{Store, Source, Derived, Mutation, Readable, Writable};
 use app::world::{World, world_boot};
 use app::domain::{ Todo };
-use pouch::{ Vec };
 use core::{ panic };
 
 entry fn store_new() -> opaque {
@@ -68,13 +67,13 @@ entry fn store_board(c: opaque) -> str {
     let out = "";
     for (let t of items) {
         let mark = "[ ]";
-        if (t!.done) {
+        if (t.done) {
             mark = "[x]";
         }
         if (out != "") {
-            out = f"{out}|#{t!.id} {mark} {t!.title}";
+            out = f"{out}|#{t.id} {mark} {t.title}";
         } else {
-            out = f"#{t!.id} {mark} {t!.title}";
+            out = f"#{t.id} {mark} {t.title}";
         }
     }
     return out;
@@ -87,7 +86,7 @@ entry fn store_fly(c: opaque) -> str {
     let rs = w!.reqs$.get();
     let out = "";
     for (let r of rs) {
-        let row_s = f"{r!.tag}@{r!.latency}";
+        let row_s = f"{r.tag}@{r.latency}";
         if (out != "") {
             out = f"{out}|{row_s}";
         } else {
@@ -105,7 +104,7 @@ entry fn store_counts(c: opaque) -> str {
     let rs = w!.reqs$.get();
     let open = 0;
     for (let t of items) {
-        if (t!.done == false) {
+        if (t.done == false) {
             open += 1;
         }
     }
@@ -175,12 +174,12 @@ entry fn atom_str_get(c: opaque, name: str) -> str {
     panic(f"probe: no str atom '{name}' — the str lane is draft/note/last");
 }
 
-/// Write the Vec<Todo> atom: items$ := the one-todo list (a FRESH cell
-/// every call — the Vec lane never equality-skips; two calls with the
+/// Write the [Todo] atom: items$ := the one-todo list (a FRESH cell
+/// every call — the array lane never equality-skips; two calls with the
 /// same title mark twice).
 entry fn atom_items_set(c: opaque, title: str) -> nil {
     let w = wt(c);
-    let fresh: Vec<Todo> = Vec::new();
+    let fresh: [Todo] = [];
     fresh.push(Todo { id: 1, title: title, done: false });
     w!.items$.set(fresh);
 }
@@ -195,13 +194,13 @@ pub class Probe {
     items$: Source<i64>;
     up$: Derived<i64>;
     down$: Derived<i64>;
-    log: Vec<str>; // the closures' recompute log, drained by probe_pull
+    log: [str]; // the closures' recompute log, drained by probe_pull
 }
 
 entry fn probes_new() -> opaque {
     let store = Store::new();
     let items$ = store.source<i64>(0);
-    let log: Vec<str> = Vec::new();
+    let log: [str] = [];
     let up$ = store.derive(fn (ctx) -> i64 {
         let v = ctx.get<i64, Source<i64>>(items$);
         log.push("up");
@@ -244,9 +243,9 @@ entry fn probe_pull(c: opaque) -> str {
     let out = "";
     for (let d of p!.log) {
         if (out != "") {
-            out = f"{out}|{d!}";
+            out = f"{out}|{d}";
         } else {
-            out = d!;
+            out = d;
         }
     }
     while (p!.log.len() > 0) {

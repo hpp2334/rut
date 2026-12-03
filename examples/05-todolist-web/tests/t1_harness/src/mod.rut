@@ -18,7 +18,6 @@ use ui::components::{
     text, done, title, pending, muted, btn, quiet,
 };
 use nmapset::{ HashMap };
-use pouch::{ Vec };
 use core::{ panic };
 //
 // The "biz" half of this harness is tur's law: every listening widget
@@ -30,7 +29,7 @@ use core::{ panic };
 struct Harness {
     root: T1Root;
     store: Store; // the label mutations' mint + write lane
-    log$: Source<Vec<str>>; // the delivered labels, in order
+    log$: Source<[str]>; // the delivered labels, in order
     num$: Source<i64>; // the reactive-props scenario's cell
     num_view$: Derived<str>; // ... its derived view
     each_view$: Derived<Widget>; // ... its derived SUBTREE (live)
@@ -43,9 +42,9 @@ fn log_m(h: ?Harness, label: str) -> Mutation<str, opaque> {
     let lg = h!.log$;
     let lab = label;
     return h!.store.mutation(fn (ctx, ev: str) -> opaque {
-        let l = ctx.get<Vec<str>, Source<Vec<str>>>(lg);
+        let l = ctx.get<[str], Source<[str]>>(lg);
         l.push(lab);
-        ctx.set<Vec<str>, Vec<str>, Source<Vec<str>>>(lg, l);
+        ctx.set<[str], [str], Source<[str]>>(lg, l);
         return opaque(nil);
     });
 }
@@ -55,7 +54,7 @@ fn log_m(h: ?Harness, label: str) -> Mutation<str, opaque> {
 // probe's job (t1_render's create path).
 entry fn main() -> opaque {
     let store = Store::new();
-    let log$ = store.source<Vec<str>>(Vec::new());
+    let log$ = store.source<[str]>([]);
     let num$ = store.source<i64>(7);
     let num_view$ = store.derive(fn (ctx) -> str {
         return f"n={ctx.get<i64, Source<i64>>(num$)}";
@@ -314,7 +313,7 @@ entry fn t1p_trap_text_no_variant(c: opaque) {
         gap: 0,
         pad: 0,
         size: 0,
-        children: Vec::new(),
+        children: [],
     });
 }
 
@@ -400,14 +399,14 @@ entry fn t1p_els_handle(c: opaque, path: str) -> opaque {
 /// mutations' own writes, read through the handle (pull-on-read).
 entry fn t1p_log(c: opaque) -> str {
     let h = opaque::downcast<?Harness>(c);
-    let lg: Vec<str> = h!!.log$.get();
+    let lg: [str] = h!!.log$.get();
     let out = "";
     let first = true;
     for (let s of lg) {
         if (first == false) {
             out = f"{out}|";
         }
-        out = f"{out}{s!}";
+        out = f"{out}{s}";
         first = false;
     }
     return out;

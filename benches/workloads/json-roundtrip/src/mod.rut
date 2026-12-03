@@ -1,13 +1,12 @@
 use core::{ panic };
 use ink::{ Logger };
-use pouch::{ Vec };
 use json::{
     decode_json,
     encode_json,
     DecodeErrorKind,
     DecodeJsonError,
     EncodeJsonError,
-    JsonVec,
+    JsonArr,
     JsonDeserialize,
     JsonReader,
     JsonSerialize,
@@ -30,12 +29,12 @@ fn assert(c: bool, m: str) {
 // identical data is what makes cross-row comparisons meaningful).
 // Scale identical: 1200 rows x 6 vals x 3 reps, doc ~204 KB.
 //
-// Per rep: `decode_json<Vec<DocRow>>(&doc)` DIRECT into typed rows (the
+// Per rep: `decode_json<JsonArr<DocRow>>(&doc)` DIRECT into typed rows (the
 // schema decides the grammar; no DOM), then `encode_json(rows)` through
 // the same encode path, then the fold. This row is the first that
 // exercises std json end to end (the manifest declares
-// `[deps] json` + `[deps] pouch` — plain path deps; json owns the
-// `JsonVec` wrapper in its own source, and the `Vec<i64>`/`Vec<str>`
+// `[deps] json` — a plain path dep; json owns the
+// `JsonArr` wrapper in its own source, and the `[i64]`/`[str]`
 // field encodes below dispatch through it).
 //
 // THE CHECKSUM (pre-registered): defined over the ROUND-TRIPPED
@@ -60,8 +59,8 @@ fn lcg(x: u32) -> u32 {
     return x.wrapping_mul(1103515245).wrapping_add(12345);
 }
 
-fn alpha_vec() -> Vec<str> {
-    let a: Vec<str> = Vec::new();
+fn alpha_chars() -> [str] {
+    let a: [str] = [];
     for (let c of "abcdefghijklmnopqrstuvwx") {
         a.push(f"{c}");
     }
@@ -88,8 +87,8 @@ fn val_text(sign: u32, mag: u32) -> str {
 // (verbatim from json-decode/src/mod.rut — every record draws in the fixed
 // order: id, name, active, score, six vals, tags, meta (rev + kind))
 
-fn gen_doc(rows: i32, vals_n: i32, alpha: Vec<str>) -> str {
-    let parts: Vec<str> = Vec::new();
+fn gen_doc(rows: i32, vals_n: i32, alpha: [str]) -> str {
+    let parts: [str] = [];
     let x: u32 = 42;
     for (let i = 0; i < rows; i += 1) {
         if (i > 0) {
@@ -129,10 +128,10 @@ fn gen_doc(rows: i32, vals_n: i32, alpha: Vec<str>) -> str {
         let ka = ((x >> 3) % 24) as i32;
         let kb = ((x >> 9) % 24) as i32;
         let row =
-            f"{{\"id\":{id},\"name\":\"mm-{alpha[na]!}{alpha[nb]!}\",\"active\":{b2s(ok)},\"score\":{si}.{sf},\"vals\":[{v0},{v1},{v2},{v3},{v4},{v5}],\"tags\":[\"{alpha[ta1]!}{alpha[tb1]!}\",\"{alpha[ta2]!}{alpha[tb2]!}\",\"{alpha[ta3]!}{alpha[tb3]!}\"],\"note\":null,\"meta\":{{\"rev\":{rev},\"kind\":\"{alpha[ka]!}{alpha[kb]!}\"}}}}";
+            f"{{\"id\":{id},\"name\":\"mm-{alpha[na]}{alpha[nb]}\",\"active\":{b2s(ok)},\"score\":{si}.{sf},\"vals\":[{v0},{v1},{v2},{v3},{v4},{v5}],\"tags\":[\"{alpha[ta1]}{alpha[tb1]}\",\"{alpha[ta2]}{alpha[tb2]}\",\"{alpha[ta3]}{alpha[tb3]}\"],\"note\":null,\"meta\":{{\"rev\":{rev},\"kind\":\"{alpha[ka]}{alpha[kb]}\"}}}}";
         parts.push(row);
     }
-    return f"[{str::join(parts.as_array())}]";
+    return f"[{str::join(parts)}]";
 }
 
 // -------------------------------------------------------- the row type ---
@@ -163,8 +162,8 @@ struct DocRow {
     name: str;
     active: bool;
     score: f64;
-    vals: Vec<i64>;
-    tags: Vec<str>;
+    vals: [i64];
+    tags: [str];
     note: ?i64;
     meta: DocMeta;
 
@@ -181,13 +180,13 @@ struct DocRow {
         w.key("vals");
         w.begin_array();
         for (let v of self.vals) {
-            w.number(f"{v!}");
+            w.number(f"{v}");
         }
         w.end_array();
         w.key("tags");
         w.begin_array();
         for (let tag of self.tags) {
-            w.string(tag!);
+            w.string(tag);
         }
         w.end_array();
         w.key("note");
@@ -216,8 +215,8 @@ struct DocRow {
         // flag instead
         let have_active = false;
         let score: ?f64 = nil;
-        let vals: ?Vec<i64> = nil;
-        let tags: ?Vec<str> = nil;
+        let vals: ?[i64] = nil;
+        let tags: ?[str] = nil;
         let note: ?i64 = nil;
         let meta: ?DocMeta = nil;
         while (true) {
@@ -231,7 +230,7 @@ struct DocRow {
                 "active" -> { active = r.boolean(); have_active = true; },
                 "score" -> { score = r.float(); },
                 "vals" -> {
-                    let v = Vec<i64>::new();
+                    let v: [i64] = [];
                     r.begin_array();
                     while (r.more()) {
                         v.push(r.int());
@@ -240,7 +239,7 @@ struct DocRow {
                     vals = v;
                 },
                 "tags" -> {
-                    let v = Vec<str>::new();
+                    let v: [str] = [];
                     r.begin_array();
                     while (r.more()) {
                         v.push(r.string());
@@ -325,8 +324,8 @@ struct DocRow {
         let ni: str = name!;
         let ai: bool = active!;
         let si: f64 = score!;
-        let vi: Vec<i64> = vals!;
-        let ti: Vec<str> = tags!;
+        let vi: [i64] = vals!;
+        let ti: [str] = tags!;
         let mi: DocMeta = meta!;
         return
             (
@@ -378,11 +377,11 @@ fn row_sum(h: i64, r: DocRow) -> i64 {
     h = fold_f64(h, r.score);
     h = h.wrapping_mul(31 as i64).wrapping_add(r.vals.len() as i64);
     for (let i = 0; i < r.vals.len(); i += 1) {
-        h = h.wrapping_mul(31 as i64).wrapping_add(r.vals[i]!);
+        h = h.wrapping_mul(31 as i64).wrapping_add(r.vals[i]);
     }
     h = h.wrapping_mul(31 as i64).wrapping_add(r.tags.len() as i64);
     for (let i = 0; i < r.tags.len(); i += 1) {
-        h = fold_str(h, r.tags[i]!);
+        h = fold_str(h, r.tags[i]);
     }
     if (r.note == nil) {
         h = h.wrapping_mul(31 as i64);
@@ -395,10 +394,10 @@ fn row_sum(h: i64, r: DocRow) -> i64 {
     return h;
 }
 
-fn rows_sum(rows: Vec<DocRow>) -> i64 {
+fn rows_sum(rows: [DocRow]) -> i64 {
     let t: i64 = rows.len() as i64;
     for (let i = 0; i < rows.len(); i += 1) {
-        t = row_sum(t, rows[i]!);
+        t = row_sum(t, rows[i]);
     }
     return t;
 }
@@ -422,18 +421,18 @@ entry fn main() -> nil {
     let rows = rows_n();
     let vals = vals_n();
     let reps = reps_n();
-    let alpha = alpha_vec();
+    let alpha = alpha_chars();
     let doc = gen_doc(rows, vals, alpha);
     let total: i64 = 0;
     let first: i64 = 0;
     let first_len: i32 = 0;
     for (let r = 0; r < reps; r += 1) {
-        let d = decode_json<JsonVec<DocRow>>(doc);
+        let d = decode_json<JsonArr<DocRow>>(doc);
         if (d.1 != nil) {
             panic("json-roundtrip: decode failed");
         }
-        let decoded: Vec<DocRow> = d.0!.to_vec();
-        let et = encode_json(JsonVec(decoded));
+        let decoded: [DocRow] = d.0!.to_arr();
+        let et = encode_json(JsonArr(decoded));
         if (et.1 != nil) {
             panic("json-roundtrip: encode failed");
         }

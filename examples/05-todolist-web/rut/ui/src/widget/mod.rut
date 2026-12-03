@@ -8,7 +8,6 @@
 // package), and the handle types in the reactive-prop fields are the
 // store module's — spelled through the `store.` qualified positions.
 
-use pouch::{ Vec };
 
 // The Widget TYPE's section: the fat `Json`-shape struct, the
 // payloadless kind/variant enums, the fluent builders, and
@@ -71,7 +70,7 @@ pub struct Widget {
     pad: i32 = 0;
     size: i32 = 0;
     // -- layout
-    children: Vec<Widget> = Vec::new();
+    children: [Widget] = [];
 
     /// Append a child (no variadics — one at a time, per §2.4).
     pub fn w(self, child: Widget) -> Self {

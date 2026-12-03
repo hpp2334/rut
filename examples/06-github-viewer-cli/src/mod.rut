@@ -27,7 +27,6 @@
 // bodies) crosses the std `rut/http` lane.
 
 use core::{ decode_utf8, encode_utf8, panic };
-use pouch::{ Vec };
 use json::{ DecodeErrorKind, DecodeJsonError, JsonDeserialize, JsonReader, JsonSerialize, JsonWriter };
 use futures::{ launch_future };
 use http::{ HttpClient, Response };
@@ -66,9 +65,9 @@ fn sep_at(args: str, ws: [u8], i: i32) -> bool {
     return ws[slot] != 0;
 }
 
-fn split_argv(args: str) -> Vec<str> {
+fn split_argv(args: str) -> [str] {
     let ws = ws_table();
-    let out: Vec<str> = Vec::new();
+    let out: [str] = [];
     let n = args.len();
     let i: i32 = 0;
     let tok_start: i32 = 0;
@@ -143,14 +142,14 @@ struct Entry {
     name: str;
     size: i64; // absent (jsDelivr's directories) lands as 0
     hash: ?str; // the entry's integrity hash, verbatim from the CDN
-    files: ?Vec<Entry>; // present = a directory (walked, never printed)
+    files: ?[Entry]; // present = a directory (walked, never printed)
 
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         r.begin_object();
         let name: ?str = nil;
         let size: ?i64 = nil;
         let hash: ?str = nil;
-        let files: ?Vec<Entry> = nil;
+        let files: ?[Entry] = nil;
         while (true) {
             let k = r.key();
             if (k == nil) {
@@ -208,7 +207,7 @@ struct Entry {
             w.string(h);
         }
         if (self.files != nil) {
-            let kids: Vec<Entry> = self.files!;
+            let kids: [Entry] = self.files!;
             w.key("files");
             encode_entry_array<Entry>(kids, w);
         }
@@ -216,16 +215,16 @@ struct Entry {
     }
 }
 
-// The files array. A bare `Vec<Entry>` never satisfies anything —
+// The files array. A bare `[Entry]` never satisfies anything —
 // satisfaction is having the members on the type's OWN body,
-// and a container carries none — so the array shape rides this LOCAL
+// and a builtin sequence carries none — so the array shape rides this LOCAL
 // generic fn: at T = Entry it monomorphizes in THIS unit, and
 // `T::decode(r)` dispatches Entry's own `decode` member recursively.
-// (The wrapper route exists — `decode_json<JsonVec<Entry>>` over
-// json's pouch group, `.to_vec()` unwraps — but the direct reader
+// (The wrapper route exists — `decode_json<JsonArr<Entry>>` over
+// json's `JsonArr`, `.to_arr()` unwraps — but the direct reader
 // loop keeps the recursive shape in one spelled place.)
-fn decode_entry_files<T requires JsonDeserialize>(r: JsonReader) -> (?Vec<T>, ?DecodeJsonError) {
-    let v = Vec<T>::new();
+fn decode_entry_files<T requires JsonDeserialize>(r: JsonReader) -> (?[T], ?DecodeJsonError) {
+    let v: [T] = [];
     r.begin_array();
     while (r.more()) {
         let (x, e) = T::decode(r);
@@ -246,16 +245,16 @@ fn decode_entry_files<T requires JsonDeserialize>(r: JsonReader) -> (?Vec<T>, ?D
 // satisfied STRUCTURALLY, by having the member (its `requires` bounds
 // check the member set at instantiation).
 
-// the serialize twin — load-bearing, not decoration. `Vec<T>` has no
-// encode members of its own (a bare container never satisfies — the
-// wrapper route is `JsonVec(kids).encode(w)` over json's pouch group),
+// the serialize twin — load-bearing, not decoration. `[T]` has no
+// encode members of its own (a builtin sequence never satisfies — the
+// wrapper route is `JsonArr(kids).encode(w)` over json's `JsonArr`),
 // so the array row rides a LOCAL generic shim, the `decode_entry_files`
 // twin: at T = Entry it monomorphizes in THIS unit, and `x.encode(w)`
 // dispatches Entry's own `encode` member recursively.
-fn encode_entry_array<T requires JsonSerialize>(kids: Vec<T>, w: JsonWriter) -> nil {
+fn encode_entry_array<T requires JsonSerialize>(kids: [T], w: JsonWriter) -> nil {
     w.begin_array();
     for (let x of kids) {
-        x!.encode(w);
+        x.encode(w);
     }
     w.end_array();
 }
@@ -265,11 +264,11 @@ fn encode_entry_array<T requires JsonSerialize>(kids: Vec<T>, w: JsonWriter) -> 
 
 // the document root — only its `files` array matters here
 struct Root {
-    files: ?Vec<Entry>;
+    files: ?[Entry];
 
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         r.begin_object();
-        let files: ?Vec<Entry> = nil;
+        let files: ?[Entry] = nil;
         while (true) {
             let k = r.key();
             if (k == nil) {
@@ -368,19 +367,19 @@ fn hash8(h: ?str) -> str {
 
 // depth-first in API order: directories are walked (never printed), a
 // file prints one tab-separated line
-fn emit_dir(prefix: str, fs: Vec<Entry>) {
+fn emit_dir(prefix: str, fs: [Entry]) {
     for (let e of fs) {
         let pfx = prefix;
         if (pfx.len() > 0) {
-            pfx = f"{pfx}/{e!.name}";
+            pfx = f"{pfx}/{e.name}";
         } else {
-            pfx = e!.name;
+            pfx = e.name;
         }
-        if (e!.files != nil) {
-            let kids: Vec<Entry> = e!.files!;
+        if (e.files != nil) {
+            let kids: [Entry] = e.files!;
             emit_dir(pfx, kids);
         } else {
-            out(f"{pfx}\t{human_size(e!.size)}\t{hash8(e!.hash)}");
+            out(f"{pfx}\t{human_size(e.size)}\t{hash8(e.hash)}");
         }
     }
 }
@@ -433,7 +432,7 @@ async fn do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i32 {
     if (tree != nil) {
         let doc: Root = tree!;
         if (doc.files != nil) {
-            let fs: Vec<Entry> = doc.files!;
+            let fs: [Entry] = doc.files!;
             emit_dir("", fs);
         }
     }
@@ -512,7 +511,7 @@ async fn rgh_run(args: str) -> i32 {
     let have_ref = false;
     let i: i32 = 0;
     while (i < argc) {
-        let a = argv[i]!;
+        let a = argv[i];
         if (!a.starts_with("--")) {
             break;
         }
@@ -556,10 +555,10 @@ async fn rgh_run(args: str) -> i32 {
     }
 
     let client = HttpClient();
-    let sub = argv[i]!;
+    let sub = argv[i];
     if (sub == "list") {
         if (i + 1 < argc) {
-            return usage(f"list takes no arguments (got {argv[i + 1]!})");
+            return usage(f"list takes no arguments (got {argv[i + 1]})");
         }
         return await do_list(client, owner, repo, rf);
     }
@@ -567,7 +566,7 @@ async fn rgh_run(args: str) -> i32 {
         if (i + 1 >= argc) {
             return usage("download needs a repo path");
         }
-        let path = argv[i + 1]!;
+        let path = argv[i + 1];
         if (path.len() == 0) {
             return usage("download needs a repo path");
         }
@@ -576,7 +575,7 @@ async fn rgh_run(args: str) -> i32 {
         }
         let dest = basename(path);
         if (i + 2 < argc) {
-            dest = argv[i + 2]!;
+            dest = argv[i + 2];
         }
         if (i + 3 < argc) {
             return usage("download takes a repo path and at most one dest");

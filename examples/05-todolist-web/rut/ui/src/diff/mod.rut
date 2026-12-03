@@ -8,7 +8,6 @@
 // widget and the store through the `widget.`/`store.` qualified
 // positions and lowers through `lowering::lower`.
 
-use pouch::{ Vec };
 use nmapset::{ HashMap };
 use web::{ ui_get, ui_create, ui_set_text, ui_attr, ui_append, ui_remove, ui_set_input_value, ui_listen };
 use core::{ panic };
@@ -128,10 +127,10 @@ fn resolve_tree(w: widget::Widget) -> widget::Widget {
         let d: store::Derived<str> = out.value$!;
         out.value = d.get();
     }
-    let kids: Vec<widget::Widget> = out.children;
-    let resolved: Vec<widget::Widget> = Vec::new();
+    let kids: [widget::Widget] = out.children;
+    let resolved: [widget::Widget] = [];
     for (let k of kids) {
-        resolved.push(resolve_tree(k!));
+        resolved.push(resolve_tree(k));
     }
     out.children = resolved;
     return out;
@@ -233,9 +232,9 @@ fn create_subtree(r: T1Root, w: widget::Widget, path: str, parent: opaque) -> ni
         }
     }
 
-    let kids: Vec<widget::Widget> = w.children;
+    let kids: [widget::Widget] = w.children;
     for (let j = 0; j < kids.len(); j += 1) {
-        create_subtree(r, kids[j]!, f"{path}/{widget::key_of(kids[j]!, j)}", el);
+        create_subtree(r, kids[j], f"{path}/{widget::key_of(kids[j], j)}", el);
     }
 }
 
@@ -270,18 +269,18 @@ fn patch_tree(r: T1Root, old: widget::Widget, new: widget::Widget, path: str) ->
     patch_children(r, old, new, path, el);
 }
 
-fn key_index_of(v: Vec<str>, k: str) -> i32 {
+fn key_index_of(v: [str], k: str) -> i32 {
     for (let i = 0; i < v.len(); i += 1) {
-        if (v[i]! == k) {
+        if (v[i] == k) {
             return i;
         }
     }
     return -1;
 }
 
-fn old_index_of(olds: Vec<widget::Widget>, k: str) -> i32 {
+fn old_index_of(olds: [widget::Widget], k: str) -> i32 {
     for (let j = 0; j < olds.len(); j += 1) {
-        if (widget::key_of(olds[j]!, j) == k) {
+        if (widget::key_of(olds[j], j) == k) {
             return j;
         }
     }
@@ -290,12 +289,12 @@ fn old_index_of(olds: Vec<widget::Widget>, k: str) -> i32 {
 
 /// `cur` with the entry at `p` moved to the back — the model of what
 /// ui_append does to a surviving child (appendChild MOVES).
-fn key_moved_to_back(v: Vec<str>, p: i32) -> Vec<str> {
-    let out: Vec<str> = Vec::new();
-    let moved = v[p]!;
+fn key_moved_to_back(v: [str], p: i32) -> [str] {
+    let out: [str] = [];
+    let moved = v[p];
     for (let i = 0; i < v.len(); i += 1) {
         if (i != p) {
-            out.push(v[i]!);
+            out.push(v[i]);
         }
     }
     out.push(moved);
@@ -306,29 +305,29 @@ fn key_moved_to_back(v: Vec<str>, p: i32) -> Vec<str> {
 /// create the new, remove the gone, and re-append survivors whose
 /// position broke (reorder = appends, zero creates, zero re-listens).
 fn patch_children(r: T1Root, old: widget::Widget, new: widget::Widget, path: str, parent: opaque) -> nil {
-    let olds: Vec<widget::Widget> = old.children;
-    let news: Vec<widget::Widget> = new.children;
+    let olds: [widget::Widget] = old.children;
+    let news: [widget::Widget] = new.children;
 
-    let new_keys: Vec<str> = Vec::new();
+    let new_keys: [str] = [];
     for (let i = 0; i < news.len(); i += 1) {
-        new_keys.push(widget::key_of(news[i]!, i));
+        new_keys.push(widget::key_of(news[i], i));
     }
 
-    let cur: Vec<str> = Vec::new();
+    let cur: [str] = [];
     for (let j = 0; j < olds.len(); j += 1) {
-        cur.push(widget::key_of(olds[j]!, j));
+        cur.push(widget::key_of(olds[j], j));
     }
 
     for (let i = 0; i < news.len(); i += 1) {
-        let k = new_keys[i]!;
+        let k = new_keys[i];
         let cpath = f"{path}/{k}";
         let at = old_index_of(olds, k);
         if (at >= 0) {
-            patch_tree(r, olds[at]!, news[i]!, cpath);
+            patch_tree(r, olds[at], news[i], cpath);
             // in place iff the live predecessor is the previous new key
             let pred = "";
             if (i > 0) {
-                pred = new_keys[i - 1]!;
+                pred = new_keys[i - 1];
             }
             let live_at = key_index_of(cur, k);
             let in_place = false;
@@ -338,7 +337,7 @@ fn patch_children(r: T1Root, old: widget::Widget, new: widget::Widget, path: str
                 }
             } else {
                 if (live_at > 0) {
-                    if (cur[live_at - 1]! == pred) {
+                    if (cur[live_at - 1] == pred) {
                         in_place = true;
                     }
                 }
@@ -348,7 +347,7 @@ fn patch_children(r: T1Root, old: widget::Widget, new: widget::Widget, path: str
                 cur = key_moved_to_back(cur, live_at);
             }
         } else {
-            create_subtree(r, news[i]!, cpath, parent);
+            create_subtree(r, news[i], cpath, parent);
             cur.push(k);
         }
     }
@@ -356,11 +355,11 @@ fn patch_children(r: T1Root, old: widget::Widget, new: widget::Widget, path: str
     // gone keys: fetch the live handle, retire the subtree's table
     // rows, then detach — the registry tracks live ids only
     for (let j = 0; j < olds.len(); j += 1) {
-        let ok = widget::key_of(olds[j]!, j);
+        let ok = widget::key_of(olds[j], j);
         if (key_index_of(new_keys, ok) < 0) {
             let cpath = f"{path}/{ok}";
             let child = els_handle(r, cpath);
-            retire_subtree(r, olds[j]!, cpath);
+            retire_subtree(r, olds[j], cpath);
             ui_remove(parent, child);
         }
     }
@@ -381,9 +380,9 @@ fn retire_subtree(r: T1Root, w: widget::Widget, path: str) -> nil {
             lids.remove(path);
         }
     }
-    let kids: Vec<widget::Widget> = w.children;
+    let kids: [widget::Widget] = w.children;
     for (let j = 0; j < kids.len(); j += 1) {
-        retire_subtree(r, kids[j]!, f"{path}/{widget::key_of(kids[j]!, j)}");
+        retire_subtree(r, kids[j], f"{path}/{widget::key_of(kids[j], j)}");
     }
 }
 

@@ -11,7 +11,6 @@
 // stays private to this file — `pub(pkg)` would be too generous, and
 // nothing in ui outside this module reads it.
 
-use pouch::{ Vec };
 use nmapset::{ HashMap };
 use core::{ panic };
 
@@ -176,9 +175,9 @@ pub class Store {
     kinds: HashMap<u32, u32>; // 0 source | 1 derived | 2 mutation
     lanes: HashMap<u32, bool>; // the str content-skip lane
     programs: HashMap<u32, opaque>; // derived/mutation erased fns
-    edges: HashMap<u32, Vec<u32>>; // DISCOVERED deps: reader -> dep ids
+    edges: HashMap<u32, [u32]>; // DISCOVERED deps: reader -> dep ids
     seen: HashMap<u32, HashMap<u32, i64>>; // reader -> dep -> gen at last compute
-    in_flight: Vec<u32>; // the cycle guard (tur's, returned: discovered
+    in_flight: [u32]; // the cycle guard (tur's, returned: discovered
     // edges admit cycles — a re-entrant read is a loud trap)
     n_recomputes: i32 = 0; // the twins' oracle
 
@@ -193,7 +192,7 @@ pub class Store {
                 programs: HashMap(),
                 edges: HashMap(),
                 seen: HashMap(),
-                in_flight: Vec::new(),
+                in_flight: [],
                 n_recomputes: 0,
             };
     }
@@ -320,7 +319,7 @@ pub class Store {
     /// — a declaration bug in a closure, named loud, drift-style.
     fn ensure_fresh<T>(self, id: u32) -> nil {
         for (let f of self.in_flight) {
-            if (f! == id) {
+            if (f == id) {
                 panic(f"store: derived #{id} reads itself — a discovered cycle");
             }
         }
@@ -330,7 +329,7 @@ pub class Store {
         self.in_flight.push(id);
         self.edges.put(
             id, // re-bind: this compute re-records
-            Vec::new(),
+            [],
         );
         let p = self.programs.get(id)!;
         let f = opaque::downcast<fn(DeriveCtx) -> T>(p)!;
@@ -363,14 +362,14 @@ pub class Store {
             return true;
         }
         for (let d of deps!) {
-            let g = s!.get(d!);
+            let g = s!.get(d);
             if (g == nil) {
                 return true;
             }
-            if (g! != self.gen_of(d!)) {
+            if (g! != self.gen_of(d)) {
                 return true;
             }
-            if (self.kind_of(d!) == 1 && self.stale(d!)) {
+            if (self.kind_of(d) == 1 && self.stale(d)) {
                 return true; // the upstream moved through its own deps
             }
         }
@@ -381,7 +380,7 @@ pub class Store {
         let deps = self.edges.get(id)!;
         let s: HashMap<u32, i64> = HashMap();
         for (let d of deps) {
-            s.put(d!, self.gen_of(d!));
+            s.put(d, self.gen_of(d));
         }
         self.seen.put(id, s);
     }
@@ -433,9 +432,9 @@ pub class Store {
         let out = "";
         for (let d of deps) {
             if (out != "") {
-                out = f"{out}|{d!}";
+                out = f"{out}|{d}";
             } else {
-                out = f"{d!}";
+                out = f"{d}";
             }
         }
         return out;

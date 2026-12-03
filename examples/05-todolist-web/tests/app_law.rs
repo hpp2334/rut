@@ -12,8 +12,8 @@
 //!   1. the app's import set is EXACTLY the two-package vocabulary —
 //!      `ui` (the store + the handle types + the event binding + the
 //!      widget type + the framework's four names + the component
-//!      constructors), `pouch` (Vec), and `web` contributing ONLY
-//!      `tim_after`. The store's machinery (the shared plumbing
+//!      constructors) and `web` contributing ONLY `tim_after`. The
+//!      store's machinery (the shared plumbing
 //!      members) is ui-PRIVATE — it cannot be imported even by name;
 //!      the set equality is the second half of that law.
 //!   2. the biz file contains NO `Node`, no `ui_` (the crossing
@@ -103,7 +103,6 @@ const APP_IMPORTS: &[(&str, &[&str])] = &[
         ],
     ),
     ("core", &["panic"]), // the gated core fn — the drift aborts (the ambient-vocabulary law)
-    ("pouch", &["Vec"]),
     ("web", &["tim_after"]),
 ];
 
