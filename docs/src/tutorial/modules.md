@@ -200,7 +200,7 @@ rut run .
 ```
 
 ```text
-install: 2 url deps resolved — 2 downloaded, 0 cache hits (10594 bytes total)
+install: 2 url deps resolved — 2 downloaded, 0 cache hits (8476 bytes total)
 rut.lock written: 2 rows (2 added, 0 changed, 0 dropped)
 dear rut, hello from a package
 ```

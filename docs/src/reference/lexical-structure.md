@@ -101,8 +101,8 @@ Two separators, one law:
 A path never spells `.`; a value access never spells `::`. Qualified
 positions resolve names inside one package, `use` paths cross packages
 (see [Modules and visibility](modules-and-visibility.md)); `Self`
-spells the enclosing type inside its own body (its class-private
-literal, its members through the ordinary value-access postfix).
+spells the enclosing type inside its own body (the literal, its
+members through the ordinary value-access postfix).
 
 A member name rides its `.`'s own line: the name after a dot — a
 tuple index (`t.0`) included — must be a non-reserved identifier on

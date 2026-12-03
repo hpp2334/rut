@@ -203,14 +203,14 @@ struct Node { span: Span, kind: NodeKind }
 enum NodeKind {
     // items
     Use { pkg: IdentId, names: Vec<IdentId> },
-    Let { vis, name: IdentId, ty: Option<NodeId>, init: NodeId },
-    Enum { vis, name, members: Vec<IdentId> },
-    Struct { vis, name, generics, requires, fields, methods },
-    Class  { vis, name, generics, requires, fields, methods },
+    Let { modifiers, name: IdentId, ty: Option<NodeId>, init: NodeId },
+    Enum { modifiers, name, members: Vec<IdentId> },
+    Struct { modifiers, name, generics, requires, fields, methods },
+    Class  { modifiers, name, generics, requires, fields, methods },
               // fields first, then methods — a newtype keeps one
               // synthesized `inner` field plus its body methods
-    Interface { vis, name, generics, methods },           // signatures only
-    Fn     { vis, name, generics, params, ret, body },
+    Interface { modifiers, name, generics, methods },           // signatures only
+    Fn     { modifiers, name, generics, params, ret, body },
     SurfaceFn / SurfaceStruct,                            // .d.rut only
     // statements
     LetStmt, If, While, ForOf, ForC, Return, When, ExprStmt,
