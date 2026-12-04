@@ -1160,6 +1160,7 @@ dependencies = [
  "once_cell",
  "rut-core",
  "rut-lexer",
+ "serde_json",
 ]
 
 [[package]]

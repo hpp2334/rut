@@ -1618,16 +1618,16 @@ impl<'a> P<'a> {
         self.passed = self.passed.max(self.content_end(h.span(self.a)));
     }
 
-    /// one record-literal entry: `key: value`, or the data shorthand
-    /// `x` when the entry spells no colon and the key is a bare name
+    /// one record-literal entry: `key: value`, or the written key alone
+    /// when the entry spells no colon (the data shorthand `x`, and any
+    /// other colon-less key — the parser records `value = key` there, so
+    /// printing a `:` would invent an entry)
     fn record_entry(&mut self, fi: &FieldInit) {
-        if !fi.colon && fi.field.is_some() {
-            self.expr(fi.key);
-            return;
-        }
         self.expr(fi.key);
-        self.text(": ");
-        self.expr(fi.value);
+        if fi.colon {
+            self.text(": ");
+            self.expr(fi.value);
+        }
     }
 
     /// the child-paren law: a paren is kept IFF the child's bare

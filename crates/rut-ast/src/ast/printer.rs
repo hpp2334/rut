@@ -1251,7 +1251,7 @@ fn val_json(v: &PrintVal, out: &mut String) {
                 json_escape("ident", out);
                 out.push(':');
                 json_escape(&f.ident, out);
-                out.push_str(&format!(",\"span\":[{},{}]", f.span.0, f.span.1));
+                out.push_str(&format!(",\"span\":[{},{}],", f.span.0, f.span.1));
                 if let Some(field) = &f.field {
                     json_escape("field", out);
                     out.push(':');

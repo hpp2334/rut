@@ -115,6 +115,8 @@ fn printer_exposes_key_field_colon_and_value() {
     );
     let ast = doc.ast();
     let json = AstPrinter::json_of(ast);
+    let _: serde_json::Value =
+        serde_json::from_str(&json).expect("the printed AST is a JSON document");
     assert!(json.contains("\"kind\":\"Struct\""), "{json}");
     assert!(json.contains("\"field\":\"x\""), "{json}");
     assert!(json.contains("\"colon\":false"), "{json}");

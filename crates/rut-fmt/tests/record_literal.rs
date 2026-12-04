@@ -54,6 +54,21 @@ fn data_shorthand_stays_a_shorthand() {
 }
 
 #[test]
+fn a_colonless_expression_key_is_not_turned_into_an_entry() {
+    // `Task { id.x }` records `colon = false, value = key` — fmt must
+    // print the written key alone, never invent `:` and duplicate it
+    assert_eq!(
+        fmt("struct Task { id: i32 }\nfn f(id: i32) -> Task { let t = Task { id.x }; t }"),
+        "struct Task {\n    id: i32;\n}\nfn f(id: i32) -> Task {\n    let t = Task { id.x };\n    t\n}\n"
+    );
+    // a map literal's colon-less entry is the same grammar
+    assert_eq!(
+        fmt("fn f() { let t = map<i32,i32> { 1 }; }"),
+        "fn f() {\n    let t = map<i32, i32> { 1 };\n}\n"
+    );
+}
+
+#[test]
 fn for_of_patterns_reprint() {
     assert_eq!(
         fmt("fn f(m: i32) { for (const (k,v) of m) { let x = k; } }"),

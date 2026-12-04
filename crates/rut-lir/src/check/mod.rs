@@ -2802,6 +2802,16 @@ mod tests {
                 val: TY_I64,
             },
         });
+        // the SAME interned name with a different leaf: `type_name`
+        // cannot tell these apart, so only the Map `kind_spell` arm can
+        let d = ctx.types.types.len() as u32;
+        ctx.types.types.push(RutType {
+            name,
+            kind: TyKind::Map {
+                key: TY_I32,
+                val: TY_I64,
+            },
+        });
         assert_ne!(a, b, "the rows are distinct ids");
         assert!(
             ctx.spells_same(a, b),
@@ -2810,6 +2820,10 @@ mod tests {
         assert!(
             !ctx.spells_same(a, c),
             "a different value leaf is not the same type"
+        );
+        assert!(
+            !ctx.spells_same(a, d),
+            "a same-named row with a different value leaf is not the same type"
         );
     }
 }
