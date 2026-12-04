@@ -105,7 +105,7 @@ pub(crate) fn expr_ty<'a>(
                 home,
                 idxs,
                 ast,
-                &ty.head(),
+                &ty,
                 ast.name(name),
                 &d.generics,
                 &d.args,
@@ -130,7 +130,18 @@ pub(crate) fn expr_ty<'a>(
         }
         ExprRef::Index(h) => {
             let d = h.get(ast);
-            expr_ty(home, idxs, d.recv, qual).and_then(|t| t.first_arg().cloned())
+            let recv = expr_ty(home, idxs, d.recv, qual)?;
+            let recv = canonical_in(idxs, recv);
+            // the builtin table's read is `?V` — NOT the sequence
+            // element rule (`map<K, V>`'s first argument is the KEY,
+            // never the read's answer)
+            if let Some((_, v)) = recv.map_pair() {
+                return Some(Ty {
+                    text: format!("?{}", v.text),
+                    shape: Shape::Opt(Box::new(v.clone())),
+                });
+            }
+            recv.first_arg().cloned()
         }
         ExprRef::Struct(h) => Some(Ty::of(ast, h.get(ast).ty)),
         ExprRef::Tuple(h) => {
@@ -262,7 +273,18 @@ pub(crate) fn binding_ty<'a>(
         // sub-lane 2 — any OTHER init answers through its inferred
         // tuple TYPE: the call's written ret, the awaited future's
         // payload, a cast, a field read — whatever prices the init
-        let ty = expr_ty(home, idxs, init, qual)?;
+        let ty = canonical_in(idxs, expr_ty(home, idxs, init, qual)?);
+        // a for-of over the builtin table destructures the entry pair
+        // (`for (const (k, v) of t)`), never a tuple the table spells
+        if matches!(b.kind, BindKind::IterVar) {
+            if let Some((k, v)) = ty.map_pair() {
+                return match i {
+                    0 => Some(k.clone()),
+                    1 => Some(v.clone()),
+                    _ => None,
+                };
+            }
+        }
         if let Shape::Tuple(elems) = ty.shape {
             return elems.into_iter().nth(i);
         }
@@ -270,8 +292,16 @@ pub(crate) fn binding_ty<'a>(
         // the whole tuple (arity overflow, non-tuple init)
         return None;
     }
-    let ty = expr_ty(home, idxs, init, qual)?;
+    let ty = canonical_in(idxs, expr_ty(home, idxs, init, qual)?);
     if matches!(b.kind, BindKind::IterVar) {
+        // a for-of over the builtin table binds the entry PAIR
+        // (`for (const p of t)` → `(K, V)`), a sequence its element
+        if let Some((k, v)) = ty.map_pair() {
+            return Some(Ty {
+                text: format!("({}, {})", k.text, v.text),
+                shape: Shape::Tuple(vec![k.clone(), v.clone()]),
+            });
+        }
         if let Some(elem) = ty.first_arg() {
             return Some(elem.clone());
         }
@@ -367,6 +397,7 @@ fn call_ty<'a>(
                     ast,
                     &fv,
                     fv.ret(),
+                    &[],
                     &segs[0].generics,
                     args,
                     qual,
@@ -382,6 +413,7 @@ fn call_ty<'a>(
                     ast,
                     &fv,
                     fv.ret(),
+                    &[],
                     &segs[0].generics,
                     args,
                     qual,
@@ -452,7 +484,7 @@ fn call_ty<'a>(
                     home,
                     idxs,
                     ast,
-                    ty_head,
+                    &Ty::named(ty_head),
                     member,
                     &segs[1].generics,
                     call_args,
@@ -478,6 +510,7 @@ fn call_ty<'a>(
                 ast,
                 &fv,
                 fv.ret(),
+                &[],
                 &segs.last().expect("path has segments").generics,
                 args,
                 qual,
@@ -509,26 +542,33 @@ fn written_arg_ty(home: &File, ast: &Ast, name: &str, args: &[TyRef]) -> Ty {
     }
 }
 
-/// a member call's ret on `ty_name` — the callee door's window-shaped
-/// adapter ([`super::member_callee_in`]) priced per arm: a member
-/// declared in the type's own body answers with its DECLARED
+/// a member call's ret on a receiver type — the callee door's
+/// window-shaped adapter ([`super::member_callee_in`]) priced per arm:
+/// a member declared in the type's own body answers with its DECLARED
 /// signature (the ret from the owning view — `-> Self` already
 /// resolved — and the substitution machinery over the `FnView` wrap),
 /// an owner-matched method by [`call_ret`] (the substitution, then
-/// the async wrap). The door's answer is FINAL over the member sweep —
-/// never a same-named method from another file leaks through.
+/// the async wrap). The receiver canonicalizes aliases first (a
+/// `type Ages = map<str, i32>` receiver is the table), and its
+/// generic arguments feed the signature env (`map<str, i32>::put`
+/// binds the primitive's `K`/`V`). The door's answer is FINAL over the
+/// member sweep — never a same-named method from another file leaks
+/// through.
 #[allow(clippy::too_many_arguments)] // the arity IS the resolver's shape — plumbing, not an API to nest
 fn member_ret<'a>(
     home: &File,
     idxs: &[&'a File],
     ast: &Ast,
-    ty_name: &str,
+    recv: &Ty,
     member: &str,
     written: &[TyRef],
     args: &[ExprRef],
     qual: &impl Fn(&[String], bool) -> Option<QualHit<'a>>,
 ) -> Option<Ty> {
-    match super::member_callee_in(idxs.iter().copied(), ty_name, member)? {
+    let recv = canonical_in(idxs, recv.clone());
+    let ty_name = recv.head();
+    let env = receiver_env(idxs, &recv, &ty_name);
+    match super::member_callee_in(idxs.iter().copied(), &ty_name, member)? {
         MemberTarget::ClassMember(m)
         | MemberTarget::StructMember(m)
         | MemberTarget::PrimitiveMember(m)
@@ -537,12 +577,33 @@ fn member_ret<'a>(
                 file: m.file,
                 h: m.h,
             };
-            call_ret(home, idxs, ast, &f, m.ty(), written, args, qual)
+            call_ret(home, idxs, ast, &f, m.ty(), &env, written, args, qual)
         }
-        MemberTarget::Method(f) => call_ret(home, idxs, ast, &f, f.ret(), written, args, qual),
+        MemberTarget::Method(f) => {
+            call_ret(home, idxs, ast, &f, f.ret(), &env, written, args, qual)
+        }
         // an enum variant is no callee — nothing to price
         MemberTarget::EnumMember(_) => None,
     }
+}
+
+/// the receiver's generic binding — the declaring type's declared
+/// parameters zipped with the receiver's spelled arguments
+/// (`map<str, i32>` + `K, V` → `K := str`, `V := i32`). A receiver
+/// with no arguments or a kind declaring no parameters binds nothing.
+fn receiver_env(idxs: &[&File], recv: &Ty, ty_name: &str) -> Vec<(String, Ty)> {
+    let args = recv.args();
+    if args.is_empty() {
+        return Vec::new();
+    }
+    let bare = ty_name.rsplit("::").next().unwrap_or(ty_name);
+    let Some(view) = idxs.iter().copied().find_map(|f| f.ty(bare)) else {
+        return Vec::new();
+    };
+    view.generics()
+        .into_iter()
+        .zip(args.iter().cloned())
+        .collect()
 }
 
 /// `T::m` — the member's unbound value: the receiver first, then the
@@ -581,19 +642,13 @@ fn member_value_ty(idxs: &[&File], ty_head: &str, member: &str) -> Option<Ty> {
 
 /// does the head type spell generic parameters? Its concrete arguments
 /// would be the head's (`Box<i32>::get`); without a substitution here
-/// the unresolved binder would be wrong text
+/// the unresolved binder would be wrong text. The generic `map`
+/// primitive counts too.
 fn head_is_generic(idxs: &[&File], ty_name: &str) -> bool {
-    let Some(ty) = idxs.iter().copied().find_map(|i| i.ty(ty_name)) else {
-        return false;
-    };
-    let ast = ty.file.doc.ast();
-    if let Some(d) = ty.h.downcast::<rut_ast::ClassNode>() {
-        return !d.get(ast).generics.is_empty();
-    }
-    if let Some(d) = ty.h.downcast::<rut_ast::StructNode>() {
-        return !d.get(ast).generics.is_empty();
-    }
-    false
+    idxs.iter()
+        .copied()
+        .find_map(|i| i.ty(ty_name))
+        .is_some_and(|ty| !ty.generics().is_empty())
 }
 
 /// a callee fn view's ret at a call site — the written ret priced for
@@ -625,12 +680,13 @@ fn call_ret<'a>(
     ast: &Ast,
     f: &FnView,
     ret: Option<Ty>,
+    env: &[(String, Ty)],
     written: &[TyRef],
     args: &[ExprRef],
     qual: &impl Fn(&[String], bool) -> Option<QualHit<'a>>,
 ) -> Option<Ty> {
     let vars = f.generics();
-    let mut map: Vec<(String, Ty)> = Vec::new();
+    let mut map: Vec<(String, Ty)> = env.to_vec();
     for (v, w) in vars.iter().zip(written.iter()) {
         // the call site's own spelling — the HOME doc's verbatim slice
         let text = home.doc.text(w.span(ast)).trim().to_string();
@@ -776,6 +832,34 @@ where
         [one] => one.clone(),
         _ => None,
     }
+}
+
+/// expand a transparent alias within the inference window — the
+/// display-side twin of the member lanes' scope canonicalization. Only
+/// a table target is substituted: a map alias prices as its table
+/// (`let t = Ages{..}` infers the map), every other alias keeps its
+/// spelled name.
+fn canonical_in(idxs: &[&File], ty: Ty) -> Ty {
+    let out = ty.canonical(|name| alias_target_in(idxs, name));
+    if out.map_pair().is_some() {
+        out
+    } else {
+        ty
+    }
+}
+
+/// a bare name's alias target in the window (the first declaring
+/// view; a non-alias head answers `None`, so canonicalization stops)
+fn alias_target_in(idxs: &[&File], name: &str) -> Option<Ty> {
+    idxs.iter().copied().find_map(|f| {
+        let t = f.ty(name)?;
+        if t.form() != TyForm::Alias {
+            return None;
+        }
+        let ast = t.file.doc.ast();
+        let d = t.h.downcast::<rut_ast::AliasNode>()?;
+        Some(Ty::of(ast, d.get(ast).target))
+    })
 }
 
 fn int_suffix(sfx: IntSuffix) -> &'static str {

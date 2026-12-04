@@ -68,10 +68,11 @@ fn mount_mid_dep(s: &mut S) {
 /// declares ride the WALK's seeded set (`declare_direct`).
 fn mount_std(s: &mut S) {
     s.index_mod_at(
-        "rut/nmapset/src/mod.rut",
-        "nmapset",
+    s.index_mod_at(
+        "rut/flow/src/mod.rut",
+        "flow",
         "",
-        include_str!("../../../rut/nmapset/src/mod.rut"),
+        include_str!("../../../rut/flow/src/mod.rut"),
     );
     s.index_mod_at(
         "rut/calc/src/mod.rut",
@@ -99,7 +100,7 @@ fn mount_std(s: &mut S) {
 /// one move (the auto-import tier's live gate beside its offers)
 fn std_io_world() -> (Rc<MemIo>, String) {
     let mut io = MemIo::default();
-    let four = ["nmapset", "calc", "json", "ink"];
+    let four = ["flow", "calc", "json", "ink"];
     let deps = format!(
         "{{{}}}",
         four.iter()
@@ -113,7 +114,7 @@ fn std_io_world() -> (Rc<MemIo>, String) {
     );
     io.put("/ws/proj/src/mod.rut", "fn main() -> nil {\n}\n");
     let srcs: &[(&str, &str)] = &[
-        ("nmapset", include_str!("../../../rut/nmapset/src/mod.rut")),
+        ("flow", include_str!("../../../rut/flow/src/mod.rut")),
         ("calc", include_str!("../../../rut/calc/src/mod.rut")),
         ("json", include_str!("../../../rut/json/src/mod.rut")),
         ("ink", include_str!("../../../rut/ink/src/mod.rut")),
@@ -795,15 +796,15 @@ fn use_path_completion_lists_the_chain_module_names() {
     let uri = "file:///t/main.rut";
     let items = s.complete_pos(uri, "use ", 0, 4);
     let ls = labels(&items);
-    for want in ["nmapset", "core", "calc", "json"] {
+    for want in ["flow", "core", "calc", "json"] {
         assert!(ls.contains(&want), "module `{want}` completes: {ls:?}");
     }
-    let nmapset = item(&items, "nmapset");
-    assert_eq!(nmapset["kind"], k::MODULE, "{}", nmapset);
+    let flow = item(&items, "flow");
+    assert_eq!(flow["kind"], k::MODULE, "{}", flow);
     // the partial prefix filters
-    let items = s.complete_pos(uri, "use nm", 0, 6);
+    let items = s.complete_pos(uri, "use fl", 0, 6);
     let ls = labels(&items);
-    assert!(ls.contains(&"nmapset"), "{ls:?}");
+    assert!(ls.contains(&"flow"), "{ls:?}");
     assert!(!ls.contains(&"core"), "{ls:?}");
     // and the keyword tier stays OUT of the use path
     assert!(!ls.contains(&"fn"), "{ls:?}");
@@ -811,16 +812,20 @@ fn use_path_completion_lists_the_chain_module_names() {
 
 #[test]
 fn use_path_completion_lists_the_modules_exports() {
-    // `use nmapset::H⏐` — the module's public names; the brace form
+    // `use flow::F⏐` — the module's public names; the brace form
     // rides the same tier; the pub-less internals never offer
     let mut s = S::boot();
     mount_std(&mut s);
     let uri = "file:///t/main.rut";
-    let items = s.complete_pos(uri, "use nmapset::H", 0, 14);
-    assert!(offers(&items, "HashMap"), "{:?}", labels(&items));
-    let items = s.complete_pos(uri, "use nmapset::{H", 0, 15);
-    assert!(offers(&items, "HashMap"), "{:?}", labels(&items));
-    assert!(offers(&items, "HashSet"), "{:?}", labels(&items));
+    let items = s.complete_pos(uri, "use flow::F", 0, 11);
+    assert!(offers(&items, "Flow"), "{:?}", labels(&items));
+    let items = s.complete_pos(uri, "use flow::{F", 0, 12);
+    assert!(offers(&items, "Flow"), "{:?}", labels(&items));
+    // json's pub names
+    let items = s.complete_pos(uri, "use json::Json", 0, 14);
+    let ls = labels(&items);
+    assert!(ls.contains(&"JsonWriter"), "{ls:?}");
+    assert!(ls.contains(&"JsonReader"), "{ls:?}");
 }
 
 both_uri_shapes! {
@@ -1398,12 +1403,12 @@ fn auto_import_offers_foreign_names_with_the_insert_edit() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "entry fn main() -> nil {\n    let v = HashM\n}\n";
-    let items = s.complete_at(uri, src, "HashM", 1);
-    let imp = import_offer(&items, "HashMap").expect("HashMap auto-imports from nmapset");
-    assert_eq!(imp["detail"], "nmapset::HashMap — import", "{}", imp);
+    let src = "entry fn main() -> nil {\n    let v = Fl\n}\n";
+    let items = s.complete_at(uri, src, "Fl", 1);
+    let imp = import_offer(&items, "Flow").expect("Flow auto-imports from flow");
+    assert_eq!(imp["detail"], "flow::Flow — import", "{}", imp);
     assert_eq!(
-        imp["sortText"], "~HashMap",
+        imp["sortText"], "~Flow",
         "the tier sorts after the locals: {}",
         imp
     );
@@ -1414,7 +1419,7 @@ fn auto_import_offers_foreign_names_with_the_insert_edit() {
     let range = &edits[0]["range"];
     assert_eq!(pos_pair(&range["start"]), (0, 0));
     assert_eq!(range["start"], range["end"], "an insertion");
-    assert_eq!(edits[0]["newText"], "use nmapset::HashMap;\n");
+    assert_eq!(edits[0]["newText"], "use flow::Flow;\n");
 }
 
 #[test]
@@ -1423,14 +1428,14 @@ fn auto_import_lands_after_the_last_leading_use() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "use core::{ NAN };\n\nentry fn main() -> nil {\n    let v = HashM\n}\n";
-    let items = s.complete_at(uri, src, "HashM", 1);
-    let imp = import_offer(&items, "HashMap").expect("HashMap auto-imports");
+    let src = "use core::{ NAN };\n\nentry fn main() -> nil {\n    let v = Fl\n}\n";
+    let items = s.complete_at(uri, src, "Fl", 1);
+    let imp = import_offer(&items, "Flow").expect("Flow auto-imports");
     let edits = imp["additionalTextEdits"].as_array().unwrap();
     // right after the leading use's `;` — column 18 of line 0 — with
     // the fresh use on the next line
     assert_eq!(pos_pair(&edits[0]["range"]["start"]), (0, 18));
-    assert_eq!(edits[0]["newText"], "\nuse nmapset::HashMap;");
+    assert_eq!(edits[0]["newText"], "\nuse flow::Flow;");
 }
 
 #[test]
@@ -1439,13 +1444,13 @@ fn auto_import_skips_leading_comments() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "// the header prose\n\nentry fn main() -> nil {\n    let v = HashM\n}\n";
-    let items = s.complete_at(uri, src, "HashM", 1);
-    let imp = import_offer(&items, "HashMap").expect("HashMap auto-imports");
+    let src = "// the header prose\n\nentry fn main() -> nil {\n    let v = Fl\n}\n";
+    let items = s.complete_at(uri, src, "Fl", 1);
+    let imp = import_offer(&items, "Flow").expect("Flow auto-imports");
     let edits = imp["additionalTextEdits"].as_array().unwrap();
     // top of the file BODY — after the comment block and the blank
     assert_eq!(pos_pair(&edits[0]["range"]["start"]), (2, 0));
-    assert_eq!(edits[0]["newText"], "use nmapset::HashMap;\n");
+    assert_eq!(edits[0]["newText"], "use flow::Flow;\n");
 }
 
 #[test]
@@ -1454,12 +1459,12 @@ fn already_imported_names_are_not_re_offered() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "use nmapset::{ HashMap };\nentry fn main() -> nil {\n    let v = HashM\n}\n";
-    let items = s.complete_at(uri, src, "HashM", 1);
+    let src = "use flow::{ Flow };\nentry fn main() -> nil {\n    let v = Fl\n}\n";
+    let items = s.complete_at(uri, src, "Fl", 1);
     // the name still completes (the bare tier), but NO import edit
     // rides it — the document already imports it
     assert!(
-        import_offer(&items, "HashMap").is_none(),
+        import_offer(&items, "Flow").is_none(),
         "the already-imported name must not re-offer: {:?}",
         labels(&items)
     );
@@ -1480,24 +1485,24 @@ fn a_type_slot_offers_the_auto_import() {
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
     for (src, needle) in [
-        ("fn f(x: HashM) -> nil {\n}\n", "x: HashM"),
-        ("fn f() -> HashM {\n    return nil;\n}\n", "-> HashM"),
-        ("entry fn main() -> nil {\n    let c: HashM\n}\n", ": HashM"),
-        ("struct S {\n    inner: HashM\n}\n", ": HashM"),
+        ("fn f(x: Fl) -> nil {\n}\n", "x: Fl"),
+        ("fn f() -> Fl {\n    return nil;\n}\n", "-> Fl"),
+        ("entry fn main() -> nil {\n    let c: Fl\n}\n", ": Fl"),
+        ("struct S {\n    inner: Fl\n}\n", ": Fl"),
     ] {
         let items = s.complete_at(uri, src, needle, 1);
-        let imp = import_offer(&items, "HashMap").unwrap_or_else(|| {
+        let imp = import_offer(&items, "Flow").unwrap_or_else(|| {
             panic!(
-                "no `HashMap` import offer at `{needle}`: {:?}",
+                "no `Flow` import offer at `{needle}`: {:?}",
                 labels(&items)
             )
         });
         assert_eq!(
-            imp["detail"], "nmapset::HashMap — import",
+            imp["detail"], "flow::Flow — import",
             "at `{needle}`"
         );
         assert_eq!(
-            imp["sortText"], "~HashMap",
+            imp["sortText"], "~Flow",
             "the tier sorts after the locals at `{needle}`",
         );
         let edits = imp["additionalTextEdits"].as_array().unwrap();
@@ -1505,7 +1510,7 @@ fn a_type_slot_offers_the_auto_import() {
         // no leading uses, no leading comments → top of the body
         assert_eq!(pos_pair(&edits[0]["range"]["start"]), (0, 0), "at `{needle}`");
         assert_eq!(
-            edits[0]["newText"], "use nmapset::HashMap;\n",
+            edits[0]["newText"], "use flow::Flow;\n",
             "at `{needle}`"
         );
     }
@@ -1553,8 +1558,8 @@ fn the_empty_type_slot_offers_the_import() {
         "the primitives stay: {:?}",
         labels(&items)
     );
-    let imp = import_offer(&items, "HashMap").expect("the empty slot offers the import");
-    assert_eq!(imp["detail"], "nmapset::HashMap — import", "{}", imp);
+    let imp = import_offer(&items, "Flow").expect("the empty slot offers the import");
+    assert_eq!(imp["detail"], "flow::Flow — import", "{}", imp);
 }
 
 // ---- constructor-call inference + the dot guard ----
@@ -2078,7 +2083,7 @@ fn the_typed_prefix_rides_the_cursor_s_own_name_span() {
     // DELTA (Act 4 — the prefix is the ONE classification's name span):
     // the base tree's prefix walk only knew paths/lets/params, so at a
     // `for` variable's own name the typed prefix rode empty and the
-    // auto-import tier offered every foreign name (RED there: `HashMap`).
+    // auto-import tier offered every foreign name (RED there: `Flow`).
     // The cursor's Decl span carries the prefix now.
     let (io, root) = std_io_world();
     let mut s = S::with_io(&io);
@@ -2089,7 +2094,7 @@ fn the_typed_prefix_rides_the_cursor_s_own_name_span() {
     let (pl, pc) = S::pos_at_byte(src, byte_of(src, "let n", 1) + 5);
     let items = s.complete_pos(uri, src, pl, pc);
     assert!(
-        import_offer(&items, "HashMap").is_none(),
+        import_offer(&items, "Flow").is_none(),
         "the prefix filters the foreign tier: {:?}",
         labels(&items)
     );

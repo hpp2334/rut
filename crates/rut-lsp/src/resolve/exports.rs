@@ -98,6 +98,7 @@ pub(crate) fn members_for<'a>(
     let Some(ty) = ty else {
         return Some(Vec::new());
     };
+    let ty = super::member::canonical_ty(w, file, &ty);
     let ty_name = super::qualified_ty_name(w, file, &ty).unwrap_or_else(|| ty.head());
     // an interface receiver: the declared signatures are the whole
     // member list — satisfaction is structural, so no impl lookup
@@ -137,9 +138,12 @@ pub(crate) fn members_for<'a>(
         rows.push(MemberRow::Field(m));
     }
     for m in ty.methods() {
-        if ty.form() == TyForm::Primitive && !m.takes_self() {
-            // a primitive's type-method (`str::join`) rides the `T::`
-            // tier, never a receiver
+        if ty.form() == TyForm::Primitive && !m.takes_self() && ty.generics().is_empty() {
+            // a MONOMORPHIC primitive's type-method (`str::join`) rides
+            // the `T::` tier, never a receiver. The generic table's
+            // surface IS its whole seven-member contract (`map.new` /
+            // `with_capacity` construct the same receiver), so it rides
+            // both tiers.
             continue;
         }
         if (class || struct_methods) && !super::member_dial_allows(w, file, m.file, m.vis()) {

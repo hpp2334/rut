@@ -221,17 +221,14 @@ fn dev_descriptor_rows_ride() {
     let t = s.parse_manifest(
         r#"{
   "name": "json",
-  "dev-deps": { "nmapset": { "path": "../nmapset" } }
+  "dev-deps": { "flow": { "path": "../flow" } }
 }"#,
     );
     let rows = t["dev_deps"].as_array().unwrap();
-    let nmapset = rows
-        .iter()
-        .find(|r| r["name"] == "nmapset")
-        .expect("dev row");
+    let flow = rows.iter().find(|r| r["name"] == "flow").expect("dev row");
     assert_eq!(
-        nmapset["source"],
-        serde_json::json!({ "kind": "path", "dir": "../nmapset" })
+        flow["source"],
+        serde_json::json!({ "kind": "path", "dir": "../flow" })
     );
 }
 
