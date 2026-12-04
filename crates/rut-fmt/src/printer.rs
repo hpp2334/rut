@@ -892,15 +892,43 @@ impl<'a> P<'a> {
         }
         self.sp();
         self.text("impl ");
+        let mut line_commented = false;
         for (i, &t) in impls.iter().enumerate() {
             if i > 0 {
-                self.text(", ");
+                if line_commented {
+                    self.nl();
+                } else {
+                    self.text(" ");
+                }
             }
             let span = t.span(self.a);
             self.begin_el(span, Begin::List);
             self.ty(t);
-            self.drain_trailing_bare(self.content_end(span));
+            // the separator prints BEFORE this entry's trailing comment:
+            // a `//` run owns the rest of its line, so a comma emitted
+            // afterwards would be commented out
+            if i + 1 < impls.len() {
+                self.text(",");
+            }
+            line_commented = self.drain_trailing_line(self.content_end(span));
         }
+        // a line comment on the last entry closes the head — the body's
+        // `{` or the newtype's `;` must start on the fresh line
+        if line_commented {
+            self.nl();
+        }
+    }
+
+    /// Drain the trailing runs after `content_hi`; true when a `//` run
+    /// closed the line (the next token must start on a fresh line).
+    fn drain_trailing_line(&mut self, content_hi: u32) -> bool {
+        let before = self.ri;
+        if !self.drain_trailing_bare(content_hi) {
+            return false;
+        }
+        self.runs[before..self.ri]
+            .iter()
+            .any(|r| self.src[r.lo as usize..r.hi as usize].starts_with("//"))
     }
 
     fn ty_decl(&mut self, name: IdentId, gens: &[IdentId], requires: &[(IdentId, TyRef)]) {

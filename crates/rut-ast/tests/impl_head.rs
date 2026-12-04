@@ -185,6 +185,29 @@ fn a_broken_impl_target_keeps_the_body() {
         panic!("expected class D");
     };
     assert_eq!(ch.get(ast).fields.len(), 1, "D survives");
+
+    // an immediate non-identifier target is dropped up to the body, so
+    // the head still takes its body and the following item survives
+    let (doc, diags) = parse(
+        "class C impl 1 { x: i32; }\nclass D { y: i32; }\n",
+        Mode::Impl,
+    );
+    assert!(!diags.is_empty(), "the garbage target diagnoses: {diags:?}");
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    assert_eq!(items.len(), 2, "the following item survives: {diags:?}");
+    let ItemRef::Class(ch) = items[0] else {
+        panic!("expected class C");
+    };
+    let c = ch.get(ast);
+    assert!(c.impls.is_empty(), "the garbage target is dropped");
+    assert_eq!(c.fields.len(), 1, "C's body survives");
+    let ItemRef::Class(ch) = items[1] else {
+        panic!("expected class D");
+    };
+    let d = ch.get(ast);
+    assert_eq!(ast.name(d.name.ident), "D");
+    assert_eq!(d.fields.len(), 1, "D's body survives");
 }
 
 #[test]

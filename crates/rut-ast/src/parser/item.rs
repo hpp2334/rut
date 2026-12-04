@@ -850,6 +850,15 @@ impl TyDeclFrame {
             p.bump(); // impl
             if !matches!(p.tok(), Tok::Ident(_)) {
                 p.err_here("expected an interface name after `impl`");
+                // drop the offending non-name run without crossing a
+                // following item's start, so a bodiless head leaves the
+                // next item to the top-level frame
+                while !matches!(
+                    p.tok(),
+                    Tok::Ident(_) | Tok::LBrace | Tok::Semi | Tok::Eof | Tok::RBrace
+                ) {
+                    p.bump();
+                }
                 return self.push_body(p);
             }
             self.stage = TdStage::ImplTy;

@@ -72,6 +72,30 @@ fn impl_list_comments_survive() {
 }
 
 #[test]
+fn impl_clause_trailing_line_comments_reparse() {
+    // every trailing `//` shape — after a comma, before a comma, before
+    // the body, before a newtype `;` — must print text that parses clean
+    // and is a fixed point
+    for src in [
+        "class P impl A, // c\n    B { x: i32; }\n",
+        "class P impl A // c\n    , B { x: i32; }\n",
+        "class P impl X // c\n{ x: i32; }\n",
+        "class J(i64) impl X // c\n;\n",
+    ] {
+        let out = fmt(src);
+        rut_ast::parser::parse(out.clone(), Mode::Impl).unwrap_or_else(|d| {
+            panic!("{src}: the formatted text does not parse clean: {d:?}\n{out}")
+        });
+        assert!(out.contains("// c"), "{src}: comment survives: {out:?}");
+        let again = fmt(&out);
+        assert_eq!(
+            out, again,
+            "{src}: trailing-comment layout is stable\nfirst:\n{out}\nsecond:\n{again}"
+        );
+    }
+}
+
+#[test]
 fn impl_list_is_idempotent() {
     for src in [
         "class A impl X, Y, Z { }\nstruct B impl Q { n: i32; }\n",
