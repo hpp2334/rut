@@ -139,6 +139,180 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // `decode_utf8_lossy` — the ambient-vocabulary law), the
         // numeric widths' methods ride the primitive-impl table above.
         match self.ctx.types.kind(rt) {
+            TyKind::Map { key, val } => {
+                // the keyed table's seven members lower to the one
+                // `Table*` family: `put` boxes `V → ?V` (a unit map
+                // stores the key alone), `get` answers the stored box,
+                // and `has`/`remove`/`len` are raw answers.
+                let (key, val) = (*key, *val);
+                let compile_key = |this: &mut Self, a: ExprRef| -> TcResult<u16> {
+                    let t = this.compile_expr(a, Some(key))?;
+                    if !this.ctx.spells_same(t, key)
+                        && !this.ctx.ty_is_err(t)
+                        && !this.ctx.ty_is_err(key)
+                    {
+                        this.ctx.err(
+                            a.span(this.ctx.ast),
+                            format!(
+                                "map key is `{}`, found `{}`",
+                                this.ctx.type_name(key),
+                                this.ctx.type_name(t)
+                            ),
+                        );
+                    }
+                    Ok(this.last_reg)
+                };
+                match name {
+                    sym::PUT => {
+                        if args.len() != 2 {
+                            self.ctx.err(sp, "map.put(k, v) takes two arguments");
+                            return Err(());
+                        }
+                        let kreg = compile_key(self, args[0])?;
+                        let mut argv = vec![kreg];
+                        if val == TY_NIL {
+                            // the unit map: the value is still checked
+                            // as `nil`, but the table stores no column
+                            let vt = self.compile_expr(args[1], Some(TY_NIL))?;
+                            if vt != TY_NIL && !self.ctx.ty_is_err(vt) {
+                                self.ctx.err(
+                                    args[1].span(self.ctx.ast),
+                                    format!(
+                                        "map value is `nil`, found `{}`",
+                                        self.ctx.type_name(vt)
+                                    ),
+                                );
+                            }
+                        } else {
+                            let vt = self.compile_expr(args[1], Some(val))?;
+                            if !self.ctx.spells_same(vt, val)
+                                && !self.ctx.ty_is_err(vt)
+                                && !self.ctx.ty_is_err(val)
+                            {
+                                self.ctx.err(
+                                    args[1].span(self.ctx.ast),
+                                    format!(
+                                        "map value is `{}`, found `{}`",
+                                        self.ctx.type_name(val),
+                                        self.ctx.type_name(vt)
+                                    ),
+                                );
+                            }
+                            let vreg = self.last_reg;
+                            let opt = self.ctx.mk_opt(val);
+                            let box_reg = self.new_reg(opt);
+                            self.emit(
+                                Op::MakeOpt {
+                                    dst: box_reg,
+                                    src: vreg,
+                                    ty: opt,
+                                },
+                                sp.lo,
+                            );
+                            argv.push(box_reg);
+                        }
+                        let dst = self.new_reg(TY_BOOL);
+                        {
+                            let (argv_off, argc) = self.pool_args(&argv);
+                            self.emit(
+                                Op::CallNat {
+                                    nat: Nat::TablePut,
+                                    recv: rreg,
+                                    argv_off,
+                                    argc,
+                                    dst,
+                                },
+                                sp.lo,
+                            );
+                        }
+                        return Ok(TY_BOOL);
+                    }
+                    sym::GET => {
+                        if args.len() != 1 {
+                            self.ctx.err(sp, "map.get(k) takes one argument");
+                            return Err(());
+                        }
+                        let kreg = compile_key(self, args[0])?;
+                        let answer = self.ctx.mk_opt(val);
+                        let dst = self.new_reg(answer);
+                        {
+                            let (argv_off, argc) = self.pool_args(&[kreg]);
+                            self.emit(
+                                Op::CallNat {
+                                    nat: Nat::TableGet,
+                                    recv: rreg,
+                                    argv_off,
+                                    argc,
+                                    dst,
+                                },
+                                sp.lo,
+                            );
+                        }
+                        return Ok(answer);
+                    }
+                    sym::HAS | sym::REMOVE => {
+                        if args.len() != 1 {
+                            self.ctx.err(
+                                sp,
+                                format!("map.{} takes one argument", self.ctx.name(name)),
+                            );
+                            return Err(());
+                        }
+                        let kreg = compile_key(self, args[0])?;
+                        let nat = if name == sym::HAS {
+                            Nat::TableHas
+                        } else {
+                            Nat::TableRemove
+                        };
+                        let dst = self.new_reg(TY_BOOL);
+                        {
+                            let (argv_off, argc) = self.pool_args(&[kreg]);
+                            self.emit(
+                                Op::CallNat {
+                                    nat,
+                                    recv: rreg,
+                                    argv_off,
+                                    argc,
+                                    dst,
+                                },
+                                sp.lo,
+                            );
+                        }
+                        return Ok(TY_BOOL);
+                    }
+                    sym::LEN => {
+                        if !args.is_empty() {
+                            self.ctx.err(sp, "map.len() takes no arguments");
+                            return Err(());
+                        }
+                        let dst = self.new_reg(TY_I32);
+                        {
+                            let (argv_off, argc) = self.pool_args(&[]);
+                            self.emit(
+                                Op::CallNat {
+                                    nat: Nat::TableLen,
+                                    recv: rreg,
+                                    argv_off,
+                                    argc,
+                                    dst,
+                                },
+                                sp.lo,
+                            );
+                        }
+                        return Ok(TY_I32);
+                    }
+                    _ => {
+                        self.ctx.err(
+                            sp,
+                            format!(
+                                "`map<K, V>` has no method `{}` — its members are `put`/`get`/`has`/`remove`/`len` (and the `map<K, V>::new`/`with_capacity` statics)",
+                                self.ctx.name(name)
+                            ),
+                        );
+                        return Err(());
+                    }
+                }
+            }
             TyKind::Str => {
                 if name == sym::SLICE && args.len() == 2 {
                     // s.slice(from, to) — an O(1) view

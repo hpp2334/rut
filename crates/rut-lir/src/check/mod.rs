@@ -208,6 +208,18 @@ pub struct Capture {
     pub origins: Vec<TypeId>,
 }
 
+/// One `[iterable]` for-of emit closure's signature: the element type,
+/// its captures, the loop var's shared cell (when captured), the
+/// header's `const` flag, and the destructure pattern (the full name
+/// list, first name included).
+pub type ForOfSig = (
+    TypeId,
+    Vec<Capture>,
+    Option<TypeId>,
+    bool,
+    Option<Vec<rut_ast::Name>>,
+);
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum FnKey {
     Free(IdentId),
@@ -756,7 +768,7 @@ pub struct Ctx<'a> {
     /// and the header's `mut` flag, the loop var's write law in the
     /// body). Fid-keyed: one loop body may compile under several
     /// enclosing generic substitutions, each with its own element typing.
-    pub for_of_sigs: std::collections::HashMap<u32, (TypeId, Vec<Capture>, Option<TypeId>, bool)>,
+    pub for_of_sigs: std::collections::HashMap<u32, ForOfSig>,
     /// core's compiler-lowered intrinsics bound in a file (the
     /// bodyless `pub fn` rows): `(binding file, name)` — the name is
     /// callable only where its `use` was written.

@@ -148,7 +148,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let is_data = self.ctx.find_data(base).is_some()
             || self.ctx.extern_type(base).is_some()
             || self.ctx.extern_generics.contains_key(&base);
-        if !base_generics.is_empty() && !is_data {
+        // the boot map head takes its two type arguments (`map<K, V>::new`),
+        // exactly like a generic class takes the class's.
+        let is_map = base == sym::MAP;
+        if !base_generics.is_empty() && !is_data && !is_map {
             self.ctx.err(
                 sp,
                 format!(
@@ -169,6 +172,88 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the kind the arm holds, at the member segment.
         match head {
             ResolvedHead::Native => {
+                // the boot keyed table's statics: `map<K, V>::new()` and
+                // `map<K, V>::with_capacity(n)` — both lower to the one
+                // `TableNew` crossing (argv `[cap, TypeId(map_ty)]`), the
+                // VM reading `K`/`V` off the map's own row.
+                if base == sym::MAP {
+                    if base_generics.len() != 2 {
+                        self.ctx
+                            .err(head_span, "`map` takes two type arguments (`map<K, V>`)");
+                        return Err(());
+                    }
+                    let key = self.resolve_type_now(base_generics[0]);
+                    let val = self.resolve_type_now(base_generics[1]);
+                    if !self.ctx.map_key_ok(key) {
+                        let msg = self.ctx.map_key_err(key);
+                        self.ctx.err(sp, msg);
+                        return Err(());
+                    }
+                    let map_ty = self.ctx.mk_map(key, val);
+                    let cap = match member {
+                        sym::NEW => {
+                            if !args.is_empty() {
+                                self.ctx.err(sp, "`map<K, V>::new()` takes no arguments");
+                                return Err(());
+                            }
+                            let dst = self.new_reg(TY_I32);
+                            self.emit(Op::ConstRaw { dst, bits: 0 }, sp.lo);
+                            dst
+                        }
+                        sym::WITH_CAPACITY => {
+                            if args.len() != 1 {
+                                self.ctx
+                                    .err(sp, "`map<K, V>::with_capacity(n)` takes one `i32`");
+                                return Err(());
+                            }
+                            let t = self.compile_expr(args[0], Some(TY_I32))?;
+                            if t != TY_I32 && !self.ctx.ty_is_err(t) {
+                                self.ctx.err(
+                                    args[0].span(self.ctx.ast),
+                                    format!(
+                                        "`with_capacity(n)` takes an `i32`, found `{}`",
+                                        self.ctx.type_name(t)
+                                    ),
+                                );
+                            }
+                            self.last_reg
+                        }
+                        _ => {
+                            self.ctx.err(
+                                member_span,
+                                format!(
+                                    "`map` has no member `{}` — its members are `new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`",
+                                    self.ctx.name(member)
+                                ),
+                            );
+                            return Err(());
+                        }
+                    };
+                    let map_k = self.konst(ConstVal::TypeId(map_ty));
+                    let ty_reg = self.new_reg(TY_U32);
+                    self.emit(
+                        Op::Const {
+                            dst: ty_reg,
+                            k: map_k as u32,
+                        },
+                        sp.lo,
+                    );
+                    let dst = self.new_reg(map_ty);
+                    {
+                        let (argv_off, argc) = self.pool_args(&[cap, ty_reg]);
+                        self.emit(
+                            Op::CallNat {
+                                nat: Nat::TableNew,
+                                recv: NOREG,
+                                argv_off,
+                                argc,
+                                dst,
+                            },
+                            sp.lo,
+                        );
+                    }
+                    return Ok(map_ty);
+                }
                 // boot primitive statics: the erasure primitive's
                 // `downcast` static and the `bytes`/`str` constructors —
                 // AMBIENT by kind, no `use` required
@@ -783,6 +868,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// extern types, enums — first hit wins; order preservation is
     /// behavior preservation.
     pub(crate) fn resolve_static_head(&self, base: IdentId) -> ResolvedHead {
+        // the boot keyed-table head — the language's vocabulary, like
+        // `str`/`bytes` (never shadowable).
+        if base == sym::MAP {
+            return ResolvedHead::Native;
+        }
         // the boot primitives' heads: the ambient constructor and
         // member spellings (`bytes`/`str`/`opaque`). A used class that
         // shadows the name resolves through the extern lanes below.

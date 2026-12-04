@@ -1037,12 +1037,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(sty)
     }
 
-    /// The map literal's Phase 2 half: every entry must spell
-    /// `key: value` (no shorthand), and the key/value expressions type
-    /// as `K`/`V` (a unit map's value must be `nil`). The table
-    /// construction itself (TableNew/TablePut) is Phase 4 — the literal
-    /// is then REFUSED with a staged diagnostic naming its computed
-    /// type, so no map value can reach codegen unwritten.
+    /// The map literal: every entry must spell `key: value` (no
+    /// shorthand), the key/value expressions type as `K`/`V` (a unit
+    /// map's value must be `nil`), and the construction is the ONE
+    /// `TableNew` + one `TablePut` per entry in source order. Duplicate
+    /// keys behave as successive puts; a trap mid-literal leaves the
+    /// partially built map in the owning register and the ordinary
+    /// scope release reclaims it.
     fn compile_map_lit(
         &mut self,
         sty: TypeId,
@@ -1051,6 +1052,43 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         fields: Vec<FieldInit>,
         sp: rut_lexer::span::Span,
     ) -> TcResult<TypeId> {
+        // a poison key/value already diagnosed at its own spelling —
+        // quiet audit: no construction row is minted over `<err>`
+        if self.ctx.ty_is_err(sty) || self.ctx.ty_is_err(key) || self.ctx.ty_is_err(val) {
+            return Err(());
+        }
+        // the empty/spelled literal's capacity is its entry count
+        let cap = self.new_reg(TY_I32);
+        self.emit(
+            Op::ConstRaw {
+                dst: cap,
+                bits: fields.len() as u64,
+            },
+            sp.lo,
+        );
+        let map_k = self.konst(ConstVal::TypeId(sty));
+        let ty_reg = self.new_reg(TY_U32);
+        self.emit(
+            Op::Const {
+                dst: ty_reg,
+                k: map_k as u32,
+            },
+            sp.lo,
+        );
+        let map_reg = self.new_reg(sty);
+        {
+            let (argv_off, argc) = self.pool_args(&[cap, ty_reg]);
+            self.emit(
+                Op::CallNat {
+                    nat: Nat::TableNew,
+                    recv: NOREG,
+                    argv_off,
+                    argc,
+                    dst: map_reg,
+                },
+                sp.lo,
+            );
+        }
         for fi in &fields {
             if !fi.colon {
                 self.ctx
@@ -1058,7 +1096,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Err(());
             }
             let kt = self.compile_expr(fi.key, Some(key))?;
-            if !self.same_ty(kt, key) && !self.ctx.ty_is_err(kt) && !self.ctx.ty_is_err(key) {
+            if !self.ctx.spells_same(kt, key) && !self.ctx.ty_is_err(kt) && !self.ctx.ty_is_err(key)
+            {
                 self.ctx.err(
                     fi.key.span(self.ctx.ast),
                     format!(
@@ -1068,8 +1107,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     ),
                 );
             }
+            let kreg = self.last_reg;
             let vt = self.compile_expr(fi.value, Some(val))?;
-            if !self.same_ty(vt, val) && !self.ctx.ty_is_err(vt) && !self.ctx.ty_is_err(val) {
+            if !self.ctx.spells_same(vt, val) && !self.ctx.ty_is_err(vt) && !self.ctx.ty_is_err(val)
+            {
                 self.ctx.err(
                     fi.value.span(self.ctx.ast),
                     format!(
@@ -1079,21 +1120,38 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     ),
                 );
             }
-        }
-        // the construction is Phase 4's: refuse rather than hand out an
-        // unwritten register (an unconstructed map would alias null and
-        // make distinct literals compare equal). A poison key/value
-        // already diagnosed at its own spelling — quiet audit.
-        if !self.ctx.ty_is_err(key) && !self.ctx.ty_is_err(val) {
-            self.ctx.err(
-                sp,
-                format!(
-                    "map literal construction is not lowered until Phase 4 (would be `{}`)",
-                    self.ctx.type_name(sty)
-                ),
+            let mut argv = vec![kreg];
+            if val != TY_NIL {
+                let vreg = self.last_reg;
+                let opt = self.ctx.mk_opt(val);
+                let box_reg = self.new_reg(opt);
+                self.emit(
+                    Op::MakeOpt {
+                        dst: box_reg,
+                        src: vreg,
+                        ty: opt,
+                    },
+                    sp.lo,
+                );
+                argv.push(box_reg);
+            }
+            // the discarded `newly` answer: the literal's register is
+            // the map, never the put's bool
+            let (argv_off, argc) = self.pool_args(&argv);
+            self.emit(
+                Op::CallNat {
+                    nat: Nat::TablePut,
+                    recv: map_reg,
+                    argv_off,
+                    argc,
+                    dst: NOREG,
+                },
+                sp.lo,
             );
         }
-        Err(())
+        // the literal's value is the map register itself
+        self.last_reg = map_reg;
+        Ok(sty)
     }
 
     /// Record literal for a USED struct: the layout is
@@ -1496,6 +1554,38 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// Split walks over the slot enums (v2) — they cross statement and
     /// expression categories freely through the block/else-if edges;
     /// type subtrees carry no value names and never enter.
+    /// The one record literal's head decides whether an entry's key is
+    /// a value use: a map head's key is an ordinary expression (the
+    /// bare-name spelling `m{ k: 1 }` uses `k`), while a data head's
+    /// key is a field label. Aliases resolve first, so `Ages{ .. }`
+    /// answers a map. A poison head stays a label (quiet audit: the
+    /// resolution already diagnosed).
+    fn record_lit_key_is_value(&mut self, ty: TyRef) -> bool {
+        let TyRef::Path(h) = ty else {
+            return false;
+        };
+        let segs = h.get(self.ctx.ast).segs.clone();
+        if segs.len() != 1 {
+            return false;
+        }
+        let name = segs[0].name.ident;
+        if name == sym::MAP {
+            return true;
+        }
+        // an alias head resolves through the alias table, never through
+        // the ordinary type lane: a bare generic `Weak { .. }` head is a
+        // DATA literal whose arguments come from the expected type — the
+        // prepass must not resolve (and diagnose) it here.
+        let Some(alias) = self.ctx.alias_here(name) else {
+            return false;
+        };
+        matches!(
+            alias.resolved,
+            Some(crate::check::AliasTarget::Ty(t))
+                if matches!(self.ctx.types.kind(t), TyKind::Map { .. })
+        )
+    }
+
     pub(crate) fn scan_names_stmt(&mut self, s: StmtRef, out: &mut Vec<IdentId>) {
         if out.len() > 4096 {
             return;
@@ -1623,8 +1713,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             ExprRef::Struct(h) => {
-                for fi in h.get(self.ctx.ast).fields.clone() {
-                    if fi.field.is_none() {
+                let (ty, fields) = {
+                    let n = h.get(self.ctx.ast);
+                    (n.ty, n.fields.clone())
+                };
+                let key_is_value = self.record_lit_key_is_value(ty);
+                for fi in fields {
+                    if key_is_value || fi.field.is_none() {
                         self.scan_names_expr(fi.key, out);
                     }
                     self.scan_names_expr(fi.value, out);
@@ -1885,8 +1980,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             ExprRef::Struct(h) => {
-                for fi in h.get(self.ctx.ast).fields.clone() {
-                    if fi.field.is_none() {
+                let (ty, fields) = {
+                    let n = h.get(self.ctx.ast);
+                    (n.ty, n.fields.clone())
+                };
+                let key_is_value = self.record_lit_key_is_value(ty);
+                for fi in fields {
+                    if key_is_value || fi.field.is_none() {
                         self.walk_capture_law_expr(fi.key, inside, assigned, captured);
                     }
                     self.walk_capture_law_expr(fi.value, inside, assigned, captured);

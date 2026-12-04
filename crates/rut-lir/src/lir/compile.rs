@@ -658,7 +658,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         body: Handle<BlockNode>,
         var: IdentId,
     ) -> TcResult<()> {
-        let Some((elem_ty, caps, var_cell, is_const)) = ctx.for_of_sigs.get(&fid).cloned() else {
+        let Some((elem_ty, caps, var_cell, is_const, destructure)) =
+            ctx.for_of_sigs.get(&fid).cloned()
+        else {
             return Ok(()); // creation site already diagnosed
         };
         let mut c = FnCompiler {
@@ -699,7 +701,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         c.capture_pre_pass(ExprRef::Block(body));
         // the incoming element: the desugar's per-iteration store source
         let preg = c.new_reg(elem_ty);
-        if let Some(cty) = var_cell {
+        if let Some(names) = destructure.as_deref() {
+            // the header's tuple pattern binds the element's fields (the
+            // same `let` destructuring shape) — fresh names per frame
+            let TyKind::Data { fields } = c.ctx.types.kind(elem_ty).clone() else {
+                return Err(());
+            };
+            c.bind_tuple_fields(preg, &fields, names, is_const, 0);
+        } else if let Some(cty) = var_cell {
             // the loop var, cell-backed on the SHARED cell (argv[1]);
             // frame entry stores the element into it. The header's
             // `const` rides the sig: the body's reassignments obey the

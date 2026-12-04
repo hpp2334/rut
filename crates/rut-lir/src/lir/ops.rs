@@ -708,12 +708,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Err(());
             }
             // a map target is the keyed table: the index is `K`, the
-            // written value is `V`, and a compound needs a value column.
-            // The table op is Phase 4, so the computed type is refused
-            // here — the sequence/i32 lanes never answer for a map.
+            // written value is `V`. The write is exactly `put` (the
+            // unit map takes the key alone); a compound is exactly
+            // `t[k] = t[k]! op v` — the ordinary `?V` assert, the
+            // operator on `V`, the `MakeOpt` box, the `TablePut`.
             if let TyKind::Map { key, val } = *self.ctx.types.kind(rt) {
                 let it = self.compile_expr(idx, Some(key))?;
-                if !self.same_ty(it, key) && !self.ctx.ty_is_err(it) && !self.ctx.ty_is_err(key) {
+                if !self.ctx.spells_same(it, key)
+                    && !self.ctx.ty_is_err(it)
+                    && !self.ctx.ty_is_err(key)
+                {
                     self.ctx.err(
                         sp,
                         format!(
@@ -723,10 +727,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         ),
                     );
                 }
+                let kreg = self.last_reg;
                 match op {
                     None => {
                         let t = self.compile_expr(value, Some(val))?;
-                        if !self.same_ty(t, val)
+                        if !self.ctx.spells_same(t, val)
                             && !self.ctx.ty_is_err(t)
                             && !self.ctx.ty_is_err(val)
                         {
@@ -739,27 +744,59 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 ),
                             );
                         }
-                        if !self.ctx.ty_is_err(val) {
-                            self.ctx.err(
-                                sp,
-                                format!(
-                                    "map index assignment is not lowered until Phase 4 (value `{}`)",
-                                    self.ctx.type_name(val)
-                                ),
+                        let mut argv = vec![kreg];
+                        if val != TY_NIL {
+                            let vreg = self.last_reg;
+                            let opt = self.ctx.mk_opt(val);
+                            let box_reg = self.new_reg(opt);
+                            self.emit(
+                                Op::MakeOpt {
+                                    dst: box_reg,
+                                    src: vreg,
+                                    ty: opt,
+                                },
+                                sp.lo,
                             );
+                            argv.push(box_reg);
                         }
+                        let (argv_off, argc) = self.pool_args(&argv);
+                        self.emit(
+                            Op::CallNat {
+                                nat: Nat::TablePut,
+                                recv: rreg,
+                                argv_off,
+                                argc,
+                                dst: NOREG,
+                            },
+                            sp.lo,
+                        );
                     }
                     Some(bin) => {
                         if val == TY_NIL {
                             self.ctx.err(sp, "a unit map has no value to compound");
                             return Err(());
                         }
-                        // the plan's "checks the operator on V": the
-                        // same admissibility `emit_compound` enforces,
-                        // without emitting the op
-                        self.compound_prim(bin, val, sp)?;
+                        // the read half: `TableGet` answers the stored
+                        // `?V`; the ordinary assert peels it (a missing
+                        // key traps `NilDeref` at the map index)
+                        let opt = self.ctx.mk_opt(val);
+                        let box_reg = self.new_reg(opt);
+                        {
+                            let (argv_off, argc) = self.pool_args(&[kreg]);
+                            self.emit(
+                                Op::CallNat {
+                                    nat: Nat::TableGet,
+                                    recv: rreg,
+                                    argv_off,
+                                    argc,
+                                    dst: box_reg,
+                                },
+                                sp.lo,
+                            );
+                        }
+                        let (payload_ty, payload) = self.deref_one(opt, box_reg, sp)?;
                         let t = self.compile_expr(value, Some(val))?;
-                        if !self.same_ty(t, val)
+                        if !self.ctx.spells_same(t, val)
                             && !self.ctx.ty_is_err(t)
                             && !self.ctx.ty_is_err(val)
                         {
@@ -772,18 +809,32 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 ),
                             );
                         }
-                        if !self.ctx.ty_is_err(val) {
-                            self.ctx.err(
-                                sp,
-                                format!(
-                                    "map compound assignment is not lowered until Phase 4 (value `{}`)",
-                                    self.ctx.type_name(val)
-                                ),
-                            );
-                        }
+                        let val_reg = self.last_reg;
+                        let res = self.new_reg(payload_ty);
+                        self.emit_compound(bin, payload_ty, payload, val_reg, res, sp)?;
+                        let boxed = self.new_reg(opt);
+                        self.emit(
+                            Op::MakeOpt {
+                                dst: boxed,
+                                src: res,
+                                ty: opt,
+                            },
+                            sp.lo,
+                        );
+                        let (argv_off, argc) = self.pool_args(&[kreg, boxed]);
+                        self.emit(
+                            Op::CallNat {
+                                nat: Nat::TablePut,
+                                recv: rreg,
+                                argv_off,
+                                argc,
+                                dst: NOREG,
+                            },
+                            sp.lo,
+                        );
                     }
                 }
-                return Err(());
+                return Ok(());
             }
             let Some(info) = self.slice_info(rt) else {
                 self.ctx.err(

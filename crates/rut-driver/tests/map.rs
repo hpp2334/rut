@@ -1,10 +1,10 @@
-//! `map<K, V>` — the type-level half (Phase 2): the primitive surface,
-//! key admission, carried spellings, and the generic template lane.
+//! `map<K, V>` — the primitive surface end to end: the key admission
+//! law, the one record literal's map head (primitive and alias), the
+//! seven table members, indexing, compound assignment, and the pair
+//! iteration, all compiled, verified, and run.
 //!
-//! The literal/index/for-of lowerings land in Phase 4, so this suite
-//! speaks only through declarations and signatures: no test here builds
-//! or runs a map value. A literal head resolves through
-//! [`rut_lir::check`]'s `type_from_text` unit test instead.
+//! The type-only half (signatures, aliases, carried spellings, generic
+//! templates) rides the same harness — a clean compile with no VM run.
 
 use rut_ast::parser::Mode;
 
@@ -25,6 +25,14 @@ fn compile(src: &str) -> rut_driver::GraphOutput {
     }
 }
 
+fn compile_program(src: &str) -> rut_driver::Compiled {
+    rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+        .expect("the module composes")
+}
+
 fn diags_of(src: &str) -> Vec<String> {
     compile(src).diags.iter().map(|d| d.msg.clone()).collect()
 }
@@ -32,6 +40,34 @@ fn diags_of(src: &str) -> Vec<String> {
 fn assert_clean(src: &str) {
     let ds = diags_of(src);
     assert!(ds.is_empty(), "expected a clean compile, got: {ds:?}");
+}
+
+fn make_vm(src: &str) -> rut_vm::interp::Vm {
+    let out = compile(src);
+    assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
+    let prog = out.program.expect("linked program");
+    let flat = rut_core::link::flatten(prog);
+    rut_vm::verify::verify(&flat).expect("verify");
+    rut_vm::interp::Vm::builder()
+        .program(std::rc::Rc::new(flat))
+        .limits(rut_vm::interp::Limits {
+            fuel: Some(50_000_000),
+            heap_limit_bytes: Some(64 * 1024 * 1024),
+            interrupt_every: 1024,
+        })
+        .build()
+        .expect("vm")
+}
+
+fn run_i32(src: &str) -> i32 {
+    make_vm(src).call::<_, i32>("main", ()).expect("run")
+}
+
+fn run_trap(src: &str) -> rut_vm::Trap {
+    match make_vm(src).call::<_, i32>("main", ()) {
+        Ok(_) => panic!("expected a trap:\n{src}"),
+        Err(t) => t,
+    }
 }
 
 #[test]
@@ -170,20 +206,6 @@ fn a_generic_template_admits_its_key_at_the_instantiation() {
 }
 
 #[test]
-fn a_map_literal_rejects_the_shorthand_entry() {
-    let ds = diags_of(
-        "fn f(k: str) {\n\
-         \x20   let m = map<str, i32>{ k };\n\
-         }\n",
-    );
-    assert!(
-        ds.iter()
-            .any(|d| d.contains("map entries spell `key: value`")),
-        "a shorthand map entry is refused in Phase 2: {ds:?}"
-    );
-}
-
-#[test]
 fn a_record_literal_head_must_be_a_record_or_map() {
     let ds = diags_of("fn f() {\n    let x = i32{ 1: 2 };\n}\n");
     assert!(
@@ -194,119 +216,235 @@ fn a_record_literal_head_must_be_a_record_or_map() {
 }
 
 #[test]
-fn a_map_literal_is_type_checked_then_refused_until_phase_4() {
-    for lit in ["map<str, i32>{}", "map<str, i32>{ \"a\": 1 }"] {
-        let src = format!("fn f() -> map<str, i32> {{\n    return {lit};\n}}\n");
-        let ds = diags_of(&src);
-        assert!(
-            ds.iter().any(
-                |d| d.contains("map literal construction is not lowered until Phase 4")
-                    && d.contains("`map<str, i32>`")
-            ),
-            "a well-shaped literal is refused with its computed type: {ds:?}"
-        );
-        assert!(
-            !ds.iter().any(|d| d.contains("not a struct/class")),
-            "the old head verdict never fires: {ds:?}"
-        );
-    }
+fn a_map_literal_rejects_the_shorthand_entry() {
+    let ds = diags_of(
+        "fn f(k: str) {\n\
+         \x20   let m = map<str, i32>{ k };\n\
+         }\n",
+    );
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("map entries spell `key: value`")),
+        "a shorthand map entry is refused: {ds:?}"
+    );
+}
+
+// ---- construction ----
+
+#[test]
+fn the_literal_lowers_to_one_table_new_and_one_put_per_entry() {
+    let out = compile_program(
+        "entry fn main() -> i32 {\n\
+         \x20   let m = map<str, i32>{ \"a\": 1, \"b\": 2 };\n\
+         \x20   return m[\"a\"]!;\n\
+         }\n",
+    );
+    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
+    let dump = out.ir_dump();
+    assert_eq!(
+        dump.matches("callnat TableNew").count(),
+        1,
+        "one TableNew: {dump}"
+    );
+    assert_eq!(
+        dump.matches("callnat TablePut").count(),
+        2,
+        "one TablePut per entry: {dump}"
+    );
+    assert!(
+        dump.contains("callnat TableGet"),
+        "the read is TableGet: {dump}"
+    );
+    assert!(
+        dump.contains("makeopt"),
+        "the value is boxed to `?V`: {dump}"
+    );
 }
 
 #[test]
-fn an_alias_head_literal_reaches_the_same_refusal() {
-    let ds = diags_of(
+fn empty_multi_entry_and_duplicate_literals() {
+    let n = run_i32(
+        "entry fn main() -> i32 {\n\
+         \x20   let e = map<str, i32>{};\n\
+         \x20   let m = map<str, i32>{ \"a\": 1, \"b\": 2, \"a\": 3 };\n\
+         \x20   if (e.len() != 0) { return -1; }\n\
+         \x20   if (m.len() != 2) { return -2; }\n\
+         \x20   return m[\"a\"]! + m[\"b\"]!;\n\
+         }\n",
+    );
+    assert_eq!(n, 5, "duplicate keys are successive puts (last wins)");
+}
+
+#[test]
+fn a_nested_literal_and_a_literal_in_every_position() {
+    let n = run_i32(
+        "struct Holder { m: map<str, i32>; }\n\
+         fn take(m: map<str, i32>) -> i32 { return m[\"a\"]!; }\n\
+         fn give() -> map<str, i32> { return map<str, i32>{ \"a\": 9 }; }\n\
+         entry fn main() -> i32 {\n\
+         \x20   let nested = map<str, map<str, i32>>{ \"x\": map<str, i32>{ \"y\": 3 } };\n\
+         \x20   let h = Holder { m: map<str, i32>{ \"a\": 4 } };\n\
+         \x20   return nested[\"x\"]![\"y\"]! + h.m[\"a\"]! + take(map<str, i32>{ \"a\": 5 }) + give()[\"a\"]!;\n\
+         }\n",
+    );
+    assert_eq!(n, 3 + 4 + 5 + 9);
+}
+
+#[test]
+fn an_alias_head_literal_and_an_alias_data_literal() {
+    let n = run_i32(
         "type Ages = map<str, i32>;\n\
-         fn f() -> Ages { return Ages{ \"a\": 1 }; }\n",
+         struct Point { x: i32; }\n\
+         type Pt = Point;\n\
+         entry fn main() -> i32 {\n\
+         \x20   const ages: Ages = Ages{ \"a\": 4 };\n\
+         \x20   let p = Pt{ x: 6 };\n\
+         \x20   return ages[\"a\"]! + p.x;\n\
+         }\n",
     );
-    assert!(
-        ds.iter().any(
-            |d| d.contains("map literal construction is not lowered until Phase 4")
-                && d.contains("`map<str, i32>`")
-        ),
-        "the alias head resolves to the map and is refused the same way: {ds:?}"
+    assert_eq!(n, 10);
+}
+
+#[test]
+fn an_alias_key_is_a_value_use_inside_a_closure() {
+    let n = run_i32(
+        "type Ages = map<str, i32>;\n\
+         entry fn main() -> i32 {\n\
+         \x20   let k = \"a\";\n\
+         \x20   let mk = fn () -> Ages { return Ages{ k: 1 }; };\n\
+         \x20   return mk()[k]!;\n\
+         }\n",
     );
+    assert_eq!(n, 1);
 }
 
 #[test]
 fn a_bare_name_map_key_is_a_value_use() {
-    let ds = diags_of(
-        "fn f(k: str) -> map<str, i32> {\n\
-         \x20   return map<str, i32>{ k: 1 };\n\
+    let n = run_i32(
+        "entry fn main() -> i32 {\n\
+         \x20   let k = \"a\";\n\
+         \x20   let m = map<str, i32>{ k: 1 };\n\
+         \x20   return m[k]!;\n\
          }\n",
     );
+    assert_eq!(n, 1);
+}
+
+// ---- the members and indexing ----
+
+#[test]
+fn put_get_has_remove_len_replace_and_miss() {
+    let n = run_i32(
+        "entry fn main() -> i32 {\n\
+         \x20   let m = map<str, i32>::with_capacity(4);\n\
+         \x20   if (!m.put(\"a\", 1)) { return -1; }\n\
+         \x20   if (m.put(\"a\", 2)) { return -2; }\n\
+         \x20   if (m.get(\"a\")! != 2) { return -3; }\n\
+         \x20   if (!m.has(\"a\")) { return -4; }\n\
+         \x20   if (m.len() != 1) { return -5; }\n\
+         \x20   if (!m.remove(\"a\")) { return -6; }\n\
+         \x20   if (m.has(\"a\")) { return -7; }\n\
+         \x20   if (m.remove(\"a\")) { return -8; }\n\
+         \x20   if (m.get(\"a\") != nil) { return -9; }\n\
+         \x20   if (m.len() != 0) { return -10; }\n\
+         \x20   return 2;\n\
+         }\n",
+    );
+    assert_eq!(n, 2);
+}
+
+#[test]
+fn map_new_is_the_empty_table() {
+    let n = run_i32(
+        "entry fn main() -> i32 {\n\
+         \x20   let m: map<i32, i32> = map<i32, i32>::new();\n\
+         \x20   return m.len();\n\
+         }\n",
+    );
+    assert_eq!(n, 0);
+}
+
+#[test]
+fn the_static_head_names_the_seven_members_on_a_miss() {
+    let ds = diags_of("fn f() { let m = map::new(); }\n");
     assert!(
         ds.iter()
-            .any(|d| d.contains("map literal construction is not lowered until Phase 4")),
-        "the bare-name key type-checks, then the construction is refused: {ds:?}"
+            .any(|d| d.contains("`map` takes two type arguments")),
+        "a type-less map head names the shape: {ds:?}"
     );
+
+    let ds = diags_of("fn f() { let m = map<str, i32>::nope(); }\n");
     assert!(
-        !ds.iter().any(|d| d.contains("unknown name `k`")),
-        "the key expression is a value use: {ds:?}"
+        ds.iter().any(|d| d.contains("`map` has no member `nope`")
+            && d.contains("`new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`")),
+        "a map static miss names the seven members: {ds:?}"
     );
+
+    let ds = diags_of("fn f() { let m = map<str, i32>::new(1); }\n");
     assert!(
-        !ds.iter().any(|d| d.contains("map key is")),
-        "the bare name is a `str` key, not a mismatch: {ds:?}"
+        ds.iter()
+            .any(|d| d.contains("`map<K, V>::new()` takes no arguments")),
+        "new takes no arguments: {ds:?}"
+    );
+
+    let ds = diags_of("fn f() { let m = map<str, i32>::with_capacity(true); }\n");
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("`with_capacity(n)` takes an `i32`")),
+        "with_capacity takes an i32: {ds:?}"
     );
 }
 
 #[test]
-fn two_distinct_map_literals_cannot_compile() {
-    let ds = diags_of(
-        "fn f() -> i32 {\n\
-         \x20   let a = map<str, i32>{ \"a\": 1 };\n\
-         \x20   let b = map<str, i32>{ \"b\": 2 };\n\
-         \x20   if (a == b) { return 1; }\n\
+fn index_insert_replace_and_read() {
+    let n = run_i32(
+        "entry fn main() -> i32 {\n\
+         \x20   let m = map<str, i32>{};\n\
+         \x20   m[\"a\"] = 1;\n\
+         \x20   m[\"a\"] = 7;\n\
+         \x20   m[\"b\"] = 2;\n\
+         \x20   return m[\"a\"]! + m[\"b\"]! + m.len();\n\
+         }\n",
+    );
+    assert_eq!(n, 7 + 2 + 2);
+}
+
+#[test]
+fn a_missing_index_read_is_nil() {
+    let n = run_i32(
+        "entry fn main() -> i32 {\n\
+         \x20   let m = map<str, i32>{};\n\
+         \x20   let x: ?i32 = m[\"a\"];\n\
+         \x20   if (x == nil) { return 1; }\n\
          \x20   return 0;\n\
          }\n",
     );
-    assert!(
-        ds.iter()
-            .any(|d| d.contains("map literal construction is not lowered until Phase 4")),
-        "no map literal reaches codegen (the null-equality trap is impossible): {ds:?}"
-    );
+    assert_eq!(n, 1);
 }
 
 #[test]
-fn map_index_read_computes_optional_value_then_refuses() {
-    let ds = diags_of("fn f(m: map<str, i32>) -> ?i32 { return m[\"a\"]; }\n");
-    assert!(
-        ds.iter().any(
-            |d| d.contains("map indexing is not lowered until Phase 4") && d.contains("`?i32`")
-        ),
-        "the read's computed type is `?i32`: {ds:?}"
+fn compound_assignment_reads_asserts_and_restores_the_box() {
+    let n = run_i32(
+        "entry fn main() -> i32 {\n\
+         \x20   let m = map<str, i32>{ \"a\": 4 };\n\
+         \x20   m[\"a\"] += 3;\n\
+         \x20   m[\"a\"] *= 2;\n\
+         \x20   return m[\"a\"]!;\n\
+         }\n",
     );
-    assert!(
-        !ds.iter().any(|d| d.contains("index must be `i32`")),
-        "the i32 index lane never answers for a map: {ds:?}"
-    );
-    assert!(
-        !ds.iter().any(|d| d.contains("indexing needs a sequence")),
-        "the sequence lane never answers for a map: {ds:?}"
-    );
+    assert_eq!(n, 14);
 }
 
 #[test]
-fn map_index_write_checks_the_value_then_refuses() {
-    let ds = diags_of("fn f(m: map<str, i32>) { m[\"a\"] = 1; }\n");
-    assert!(
-        ds.iter().any(
-            |d| d.contains("map index assignment is not lowered until Phase 4")
-                && d.contains("value `i32`")
-        ),
-        "the write names its value type: {ds:?}"
+fn compound_on_a_missing_key_traps_nil_deref() {
+    let t = run_trap(
+        "entry fn main() -> i32 {\n\
+         \x20   let m = map<str, i32>{};\n\
+         \x20   m[\"a\"] += 1;\n\
+         \x20   return 0;\n\
+         }\n",
     );
-    assert!(
-        !ds.iter()
-            .any(|d| d.contains("index assignment needs a sequence")),
-        "the sequence lane never answers for a map: {ds:?}"
-    );
-
-    let ds = diags_of("fn f(m: map<str, i32>) { m[\"a\"] = true; }\n");
-    assert!(
-        ds.iter()
-            .any(|d| d.contains("map value is `i32`, found `bool`")),
-        "the written value is checked as V: {ds:?}"
-    );
+    assert_eq!(t.kind, rut_vm::TrapKind::NilDeref, "{}", t.msg);
 }
 
 #[test]
@@ -316,15 +454,6 @@ fn a_unit_map_has_no_value_to_compound() {
         ds.iter()
             .any(|d| d.contains("a unit map has no value to compound")),
         "a unit map cannot compound: {ds:?}"
-    );
-
-    let ds = diags_of("fn f(m: map<str, i32>) { m[\"a\"] += 1; }\n");
-    assert!(
-        ds.iter().any(
-            |d| d.contains("map compound assignment is not lowered until Phase 4")
-                && d.contains("value `i32`")
-        ),
-        "a valued map compounds on V, then refuses the lowering: {ds:?}"
     );
 }
 
@@ -336,11 +465,6 @@ fn a_map_compound_checks_the_operator_on_the_value() {
             .any(|d| d.contains("arithmetic needs numbers — found `bool`")),
         "the operator is admitted on V, not just on a map: {ds:?}"
     );
-    assert!(
-        !ds.iter()
-            .any(|d| d.contains("map compound assignment is not lowered")),
-        "an inadmissible operator diagnoses before the staged refusal: {ds:?}"
-    );
 }
 
 #[test]
@@ -348,35 +472,137 @@ fn a_poison_map_leaf_is_quiet() {
     let ds = diags_of("fn f(m: map<str, Bogus>) { m[\"a\"] += 1; }\n");
     assert!(
         !ds.iter().any(|d| d.contains("<err>")),
-        "a poison key/value never leaks into a staged message: {ds:?}"
+        "a poison key/value never leaks into a verdict: {ds:?}"
     );
 }
 
 #[test]
-fn map_iteration_yields_the_pair_then_refuses() {
-    let ds = diags_of(
-        "fn f(m: map<str, i32>) {\n\
-         \x20   for (const (k, v) of m) { }\n\
+fn the_unit_map_stores_keys_only() {
+    let n = run_i32(
+        "entry fn main() -> i32 {\n\
+         \x20   let seen = map<str, nil>{ \"a\": nil, \"b\": nil };\n\
+         \x20   seen[\"c\"] = nil;\n\
+         \x20   if (!seen.has(\"a\")) { return -1; }\n\
+         \x20   if (!seen.has(\"c\")) { return -2; }\n\
+         \x20   if (seen.has(\"z\")) { return -3; }\n\
+         \x20   if (!seen.put(\"d\", nil)) { return -4; }\n\
+         \x20   return seen.len();\n\
          }\n",
     );
-    assert!(
-        ds.iter()
-            .any(|d| d.contains("map iteration is not lowered until Phase 4")
-                && d.contains("`(str, i32)`")),
-        "the element is the pair `(K, V)`: {ds:?}"
-    );
-    assert!(
-        !ds.iter().any(|d| d.contains("needs a sequence")),
-        "the sequence lane never answers for a map: {ds:?}"
-    );
+    assert_eq!(n, 4);
+}
 
-    let ds = diags_of("fn f(m: map<str, i32>) { for (const p of m) { } }\n");
-    assert!(
-        ds.iter()
-            .any(|d| d.contains("map iteration is not lowered until Phase 4")
-                && d.contains("`(str, i32)`")),
-        "the plain binder also yields the pair: {ds:?}"
+// ---- keys and values ----
+
+#[test]
+fn every_admitted_key_lane_round_trips() {
+    let n = run_i32(
+        "entry fn main() -> i32 {\n\
+         \x20   let i = map<i64, i32>{ 7: 3 };\n\
+         \x20   let u = map<u64, i32>{ 7: 4 };\n\
+         \x20   let b = map<bool, i32>{ true: 5 };\n\
+         \x20   let s = map<str, i32>{ \"k\": 6 };\n\
+         \x20   return i[7]! + u[7]! + b[true]! + s[\"k\"]!;\n\
+         }\n",
     );
+    assert_eq!(n, 3 + 4 + 5 + 6);
+}
+
+#[test]
+fn a_bytes_key_matches_a_view_key_by_content() {
+    let n = run_i32(
+        "use core::{ encode_utf8 };\n\
+         entry fn main() -> i32 {\n\
+         \x20   let b = encode_utf8(\"alpha\");\n\
+         \x20   let m = map<bytes, i32>{ b: 7 };\n\
+         \x20   let w = b.slice(0, 5);\n\
+         \x20   return m[w]!;\n\
+         }\n",
+    );
+    assert_eq!(n, 7);
+}
+
+#[test]
+fn a_str_key_matches_a_view_key_by_content() {
+    let n = run_i32(
+        "entry fn main() -> i32 {\n\
+         \x20   let m = map<str, i32>{ \"lph\": 8 };\n\
+         \x20   let w = \"alpha\".slice(1, 4);\n\
+         \x20   return m[w]!;\n\
+         }\n",
+    );
+    assert_eq!(n, 8);
+}
+
+#[test]
+fn prim_and_ref_values_alias_by_the_optional_box() {
+    let n = run_i32(
+        "struct Box { n: i32; }\n\
+         entry fn main() -> i32 {\n\
+         \x20   let m = map<str, Box>{};\n\
+         \x20   m[\"a\"] = Box { n: 1 };\n\
+         \x20   let first = m[\"a\"]!;\n\
+         \x20   let second = m[\"a\"]!;\n\
+         \x20   if (first != second) { return -1; }\n\
+         \x20   m[\"a\"] = Box { n: 2 };\n\
+         \x20   let third = m[\"a\"]!;\n\
+         \x20   if (first == third) { return -2; }\n\
+         \x20   if (!m.remove(\"a\")) { return -3; }\n\
+         \x20   return second.n;\n\
+         }\n",
+    );
+    assert_eq!(n, 1, "a held alias survives replace and remove");
+}
+
+// ---- iteration ----
+
+#[test]
+fn iteration_yields_the_pair_in_birth_order() {
+    let n = run_i32(
+        "entry fn main() -> i32 {\n\
+         \x20   let m = map<str, i32>{ \"b\": 1, \"a\": 2, \"c\": 3 };\n\
+         \x20   let order = \"\";\n\
+         \x20   let total = 0;\n\
+         \x20   for (const (k, v) of m) {\n\
+         \x20       order = f\"{order}{k}\";\n\
+         \x20       total += v;\n\
+         \x20   }\n\
+         \x20   if (order != \"bac\") { return -1; }\n\
+         \x20   return total;\n\
+         }\n",
+    );
+    assert_eq!(n, 6);
+}
+
+#[test]
+fn a_plain_binder_binds_the_tuple() {
+    let n = run_i32(
+        "entry fn main() -> i32 {\n\
+         \x20   let m = map<str, i32>{ \"a\": 4, \"bb\": 5 };\n\
+         \x20   let t = 0;\n\
+         \x20   for (const p of m) { t += p.0.len() + p.1; }\n\
+         \x20   return t;\n\
+         }\n",
+    );
+    assert_eq!(n, 1 + 4 + 2 + 5);
+}
+
+#[test]
+fn the_loop_snapshot_ignores_body_mutation() {
+    let n = run_i32(
+        "entry fn main() -> i32 {\n\
+         \x20   let m = map<str, i32>{ \"a\": 1, \"b\": 2 };\n\
+         \x20   let total = 0;\n\
+         \x20   for (const (k, v) of m) {\n\
+         \x20       total += v;\n\
+         \x20       m.put(\"c\", 10);\n\
+         \x20       m.remove(k);\n\
+         \x20   }\n\
+         \x20   if (m.len() != 1) { return -1; }\n\
+         \x20   return total;\n\
+         }\n",
+    );
+    assert_eq!(n, 3, "the walk is the start-of-loop snapshot");
 }
 
 #[test]
@@ -391,12 +617,72 @@ fn a_for_of_destructure_checks_arity() {
             .any(|d| d.contains("the pattern binds 3 names but the element tuple has 2 fields")),
         "a map pair binds exactly two names: {ds:?}"
     );
+}
 
-    // a NON-map destructured loop keeps the pre-phase behaviour (the
-    // header binds its first name; no new refusal)
-    assert_clean(
-        "fn f(xs: [i32]) {\n\
-         \x20   for (const (a, b) of xs) { let x = a; }\n\
+#[test]
+fn a_non_map_destructured_loop_binds_every_name() {
+    let n = run_i32(
+        "entry fn main() -> i32 {\n\
+         \x20   let xs: [(i32, i32)] = [(1, 2), (3, 4)];\n\
+         \x20   let t = 0;\n\
+         \x20   for (const (a, b) of xs) { t += a * 10 + b; }\n\
+         \x20   return t;\n\
          }\n",
     );
+    assert_eq!(n, 12 + 34);
+}
+
+// ---- generic / type / erasure lanes ----
+
+#[test]
+fn map_in_a_generic_fn_class_and_alias() {
+    let n = run_i32(
+        "type Ages = map<str, i32>;\n\
+         class Bag<T> { m: map<T, i32>; }\n\
+         fn one<T>(k: T) -> map<T, i32> {\n\
+         \x20   let m: map<T, i32> = map<T, i32>{};\n\
+         \x20   m[k] = 1;\n\
+         \x20   return m;\n\
+         }\n\
+         entry fn main() -> i32 {\n\
+         \x20   let b = Bag<i32> { m: map<i32, i32>{ 4: 2 } };\n\
+         \x20   let g = one<i32>(7);\n\
+         \x20   let a: Ages = Ages{ \"x\": 3 };\n\
+         \x20   return b.m[4]! + g[7]! + a[\"x\"]!;\n\
+         }\n",
+    );
+    assert_eq!(n, 6);
+}
+
+#[test]
+fn is_and_the_erasure_lanes_see_the_map() {
+    let n = run_i32(
+        "entry fn main() -> i32 {\n\
+         \x20   let m = map<str, i32>{ \"a\": 7 };\n\
+         \x20   if (!(m is map<str, i32>)) { return -1; }\n\
+         \x20   if (m is map<i32, i32>) { return -2; }\n\
+         \x20   let o = opaque(m);\n\
+         \x20   let d = opaque::downcast<map<str, i32>>(o)!;\n\
+         \x20   return d[\"a\"]!;\n\
+         }\n",
+    );
+    assert_eq!(n, 7);
+}
+
+#[test]
+fn maps_release_every_cell() {
+    let src = "entry fn main() -> i32 {\n\
+               \x20   let m = map<str, str>{ \"a\": \"one\", \"b\": \"two\" };\n\
+               \x20   m[\"a\"] = \"three\";\n\
+               \x20   let held = m[\"a\"]!;\n\
+               \x20   let t = 0;\n\
+               \x20   for (const (k, v) of m) { t += k.len() + v.len(); }\n\
+               \x20   m.remove(\"b\");\n\
+               \x20   return t + held.len();\n\
+               }\n";
+    let mut vm = make_vm(src);
+    let base = vm.heap_usage();
+    let n: i32 = vm.call("main", ()).expect("run");
+    assert_eq!(n, 1 + 5 + 1 + 3 + 5);
+    assert_eq!(vm.heap_usage(), base, "the frame's maps and keys release");
 }

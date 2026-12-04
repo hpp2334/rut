@@ -230,12 +230,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     return Err(());
                 }
                 // a map receiver is the keyed table: the index is `K`
-                // and the read answers `?V`. The table op is Phase 4, so
-                // the computed type is refused here — the sequence/i32
-                // lanes never answer for a map.
+                // and the read answers the stored `?V` box (nil =
+                // absent). The sequence/i32 lanes never answer for a map.
                 if let TyKind::Map { key, val } = *self.ctx.types.kind(rt) {
                     let it = self.compile_expr(idx, Some(key))?;
-                    if !self.same_ty(it, key) && !self.ctx.ty_is_err(it) && !self.ctx.ty_is_err(key)
+                    if !self.ctx.spells_same(it, key)
+                        && !self.ctx.ty_is_err(it)
+                        && !self.ctx.ty_is_err(key)
                     {
                         self.ctx.err(
                             sp,
@@ -246,17 +247,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             ),
                         );
                     }
+                    let kreg = self.last_reg;
                     let answer = self.ctx.mk_opt(val);
-                    if !self.ctx.ty_is_err(key) && !self.ctx.ty_is_err(val) {
-                        self.ctx.err(
-                            sp,
-                            format!(
-                                "map indexing is not lowered until Phase 4 (would be `{}`)",
-                                self.ctx.type_name(answer)
-                            ),
+                    let dst = self.new_reg(answer);
+                    {
+                        let (argv_off, argc) = self.pool_args(&[kreg]);
+                        self.emit(
+                            Op::CallNat {
+                                nat: Nat::TableGet,
+                                recv: rreg,
+                                argv_off,
+                                argc,
+                                dst,
+                            },
+                            sp.lo,
                         );
                     }
-                    return Err(());
+                    return Ok(answer);
                 }
                 let it = self.compile_expr(idx, Some(TY_I32))?;
                 if it != TY_I32 && !self.ctx.ty_is_err(it) {
