@@ -822,9 +822,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             _ => self.resolve_type_now(ty),
         };
         // the one record literal's head decides: a map head is the keyed
-        // table's literal. The entry shape and key/value typing are
-        // Phase 2; the table construction (TableNew/TablePut) lands in
-        // Phase 4.
+        // table's literal (TableNew + one TablePut per entry).
         if let TyKind::Map { key, val } = *self.ctx.types.kind(sty) {
             return self.compile_map_lit(sty, key, val, fields, sp);
         }
@@ -1557,33 +1555,52 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The one record literal's head decides whether an entry's key is
     /// a value use: a map head's key is an ordinary expression (the
     /// bare-name spelling `m{ k: 1 }` uses `k`), while a data head's
-    /// key is a field label. Aliases resolve first, so `Ages{ .. }`
-    /// answers a map. A poison head stays a label (quiet audit: the
-    /// resolution already diagnosed).
+    /// key is a field label. The head resolves through the ordinary
+    /// type lane — local and imported aliases and multi-segment paths
+    /// included.
+    ///
+    /// Two quiet-audit rules keep the prepass silent: a bare generic
+    /// DATA head (`Weak { .. }`) takes its arguments from the expected
+    /// type at the literal, so it is answered without resolution; and
+    /// any other head's probe rolls its diagnostics back — the real
+    /// compile is the one that speaks.
     fn record_lit_key_is_value(&mut self, ty: TyRef) -> bool {
         let TyRef::Path(h) = ty else {
             return false;
         };
         let segs = h.get(self.ctx.ast).segs.clone();
-        if segs.len() != 1 {
+        let Some(head) = segs.first() else {
             return false;
-        }
-        let name = segs[0].name.ident;
+        };
+        let name = head.name.ident;
         if name == sym::MAP {
             return true;
         }
-        // an alias head resolves through the alias table, never through
-        // the ordinary type lane: a bare generic `Weak { .. }` head is a
-        // DATA literal whose arguments come from the expected type — the
-        // prepass must not resolve (and diagnose) it here.
-        let Some(alias) = self.ctx.alias_here(name) else {
+        if name == sym::SELF_TY {
             return false;
-        };
-        matches!(
-            alias.resolved,
-            Some(crate::check::AliasTarget::Ty(t))
-                if matches!(self.ctx.types.kind(t), TyKind::Map { .. })
-        )
+        }
+        // a local data/enum/interface head is never a map — and a bare
+        // generic one takes its arguments from the literal's expected
+        // type, so the ordinary lane would diagnose its missing
+        // arguments here
+        let own_use_data = self.ctx.own_use_target(name).is_some_and(|m| {
+            self.ctx.data_in(&m, name).is_some()
+                || self.ctx.enum_in(&m, name).is_some()
+                || self.ctx.iface_in(&m, name).is_some()
+        });
+        if segs.len() == 1
+            && (self.ctx.data_here(name).is_some()
+                || self.ctx.enum_here(name).is_some()
+                || self.ctx.iface_here(name).is_some()
+                || self.ctx.extern_generics.contains_key(&name)
+                || own_use_data)
+        {
+            return false;
+        }
+        let mark = self.ctx.diags.len();
+        let t = self.ctx.resolve_type(ty, &self.subst);
+        self.ctx.diags.truncate(mark);
+        matches!(self.ctx.types.kind(t), TyKind::Map { .. })
     }
 
     pub(crate) fn scan_names_stmt(&mut self, s: StmtRef, out: &mut Vec<IdentId>) {

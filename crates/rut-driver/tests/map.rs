@@ -6,7 +6,11 @@
 //! The type-only half (signatures, aliases, carried spellings, generic
 //! templates) rides the same harness — a clean compile with no VM run.
 
+use std::collections::BTreeMap;
+
 use rut_ast::parser::Mode;
+use rut_ast::Vis;
+use rut_driver::{ModSource, Pkg};
 
 fn compile(src: &str) -> rut_driver::GraphOutput {
     match rut_driver::Session::builder()
@@ -42,8 +46,37 @@ fn assert_clean(src: &str) {
     assert!(ds.is_empty(), "expected a clean compile, got: {ds:?}");
 }
 
-fn make_vm(src: &str) -> rut_vm::interp::Vm {
-    let out = compile(src);
+/// A root source plus one child `kinds` module — the imported-alias
+/// fixture (`use kinds::{ Ages }`).
+fn compile_child(src: &str, kinds: &str) -> rut_driver::GraphOutput {
+    let child = ModSource {
+        path: "kinds".to_string(),
+        vis: Vis::Pub,
+        text: kinds.to_string(),
+        file: "kinds/mod.rut".to_string(),
+    };
+    let pkg = Pkg::builder("test", src, Mode::Impl)
+        .children(BTreeMap::from([("kinds".to_string(), child)]))
+        .build();
+    let program = rut_driver::Bundle::builder().pkg(pkg).build();
+    match rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("test")
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
+}
+
+fn vm_of(out: rut_driver::GraphOutput) -> rut_vm::interp::Vm {
     assert!(out.diags.is_empty(), "diags: {:?}", out.diags);
     let prog = out.program.expect("linked program");
     let flat = rut_core::link::flatten(prog);
@@ -59,8 +92,16 @@ fn make_vm(src: &str) -> rut_vm::interp::Vm {
         .expect("vm")
 }
 
+fn make_vm(src: &str) -> rut_vm::interp::Vm {
+    vm_of(compile(src))
+}
+
 fn run_i32(src: &str) -> i32 {
     make_vm(src).call::<_, i32>("main", ()).expect("run")
+}
+
+fn run_i32_of(out: rut_driver::GraphOutput) -> i32 {
+    vm_of(out).call::<_, i32>("main", ()).expect("run")
 }
 
 fn run_trap(src: &str) -> rut_vm::Trap {
@@ -262,6 +303,25 @@ fn the_literal_lowers_to_one_table_new_and_one_put_per_entry() {
 }
 
 #[test]
+fn a_duplicate_key_keeps_its_first_birth_position() {
+    let n = run_i32(
+        "entry fn main() -> i32 {\n\
+         \x20   let m = map<str, i32>{ \"a\": 1, \"b\": 2, \"a\": 3 };\n\
+         \x20   let order = \"\";\n\
+         \x20   let av = 0;\n\
+         \x20   for (const (k, v) of m) {\n\
+         \x20       order = f\"{order}{k}\";\n\
+         \x20       if (k == \"a\") { av = v; }\n\
+         \x20   }\n\
+         \x20   if (av != 3) { return -1; }\n\
+         \x20   if (order != \"ab\") { return -2; }\n\
+         \x20   return m.len();\n\
+         }\n",
+    );
+    assert_eq!(n, 2);
+}
+
+#[test]
 fn empty_multi_entry_and_duplicate_literals() {
     let n = run_i32(
         "entry fn main() -> i32 {\n\
@@ -303,6 +363,24 @@ fn an_alias_head_literal_and_an_alias_data_literal() {
          }\n",
     );
     assert_eq!(n, 10);
+}
+
+#[test]
+fn an_imported_alias_key_is_a_value_use_inside_a_closure() {
+    let out = compile_child(
+        "mod kinds;\n\
+         use kinds::{ Ages };\n\
+         type Local = map<str, i32>;\n\
+         entry fn main() -> i32 {\n\
+         \x20   let k = \"a\";\n\
+         \x20   let imported = fn () -> Ages { return Ages{ k: 1 }; };\n\
+         \x20   let local = fn () -> Local { return Local{ k: 2 }; };\n\
+         \x20   let prim = fn () -> map<str, i32> { return map<str, i32>{ k: 3 }; };\n\
+         \x20   return imported()[k]! + local()[k]! + prim()[k]!;\n\
+         }\n",
+        "pub type Ages = map<str, i32>;\n",
+    );
+    assert_eq!(run_i32_of(out), 6);
 }
 
 #[test]
@@ -407,6 +485,23 @@ fn index_insert_replace_and_read() {
          }\n",
     );
     assert_eq!(n, 7 + 2 + 2);
+}
+
+#[test]
+fn an_index_write_checks_the_key_and_the_value() {
+    let ds = diags_of("fn f(m: map<str, i32>) { m[1] = 2; }\n");
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("map key is `str`, found `i32`")),
+        "the write's key is checked as K: {ds:?}"
+    );
+
+    let ds = diags_of("fn f(m: map<str, i32>) { m[\"a\"] = true; }\n");
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("map value is `i32`, found `bool`")),
+        "the write's value is checked as V: {ds:?}"
+    );
 }
 
 #[test]
@@ -603,6 +698,33 @@ fn the_loop_snapshot_ignores_body_mutation() {
          }\n",
     );
     assert_eq!(n, 3, "the walk is the start-of-loop snapshot");
+}
+
+#[test]
+fn a_destructured_user_iterable_keeps_the_capture_abi() {
+    // the emit closure's parameters are `[elem] + caps`: a destructured
+    // header's field reads must not consume the capture registers, and
+    // a same-named enclosing local must not shadow a destructured name.
+    let n = run_i32(
+        "class Pairs {\n\
+         \x20   fn new() -> Self { return Self { }; }\n\
+         \x20   [iterable] fn iterate(self, emit: fn((i32, i32)) -> bool) {\n\
+         \x20       if (!emit((1, 2))) { return; }\n\
+         \x20       emit((3, 4));\n\
+         \x20   }\n\
+         }\n\
+         class Acc { total: i32 = 0; }\n\
+         entry fn main() -> i32 {\n\
+         \x20   let acc: ?Acc = Acc { };\n\
+         \x20   let a = 99;\n\
+         \x20   let ps = Pairs::new();\n\
+         \x20   for (const (a, b) of ps) { acc!.total += a * 10 + b; }\n\
+         \x20   let plain: ?Acc = Acc { };\n\
+         \x20   for (const p of ps) { plain!.total += p.0 * 10 + p.1; }\n\
+         \x20   return acc!.total + plain!.total + a;\n\
+         }\n",
+    );
+    assert_eq!(n, 12 + 34 + 12 + 34 + 99);
 }
 
 #[test]

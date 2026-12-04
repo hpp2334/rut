@@ -193,7 +193,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let cap = match member {
                         sym::NEW => {
                             if !args.is_empty() {
-                                self.ctx.err(sp, "`map<K, V>::new()` takes no arguments");
+                                self.ctx.err(
+                                    sp,
+                                    "`map<K, V>::new()` takes no arguments — its members are `new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`",
+                                );
                                 return Err(());
                             }
                             let dst = self.new_reg(TY_I32);
@@ -202,8 +205,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         }
                         sym::WITH_CAPACITY => {
                             if args.len() != 1 {
-                                self.ctx
-                                    .err(sp, "`map<K, V>::with_capacity(n)` takes one `i32`");
+                                self.ctx.err(
+                                    sp,
+                                    "`map<K, V>::with_capacity(n)` takes one `i32` — its members are `new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`",
+                                );
                                 return Err(());
                             }
                             let t = self.compile_expr(args[0], Some(TY_I32))?;

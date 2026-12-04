@@ -1199,7 +1199,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     /// The for-of header's destructure pattern: the element must be a
     /// record (tuple) and the name count must match its fields. The
-    /// binder itself is Phase 4's; this is the type-level admission.
+    /// binding itself is [`FnCompiler::bind_tuple_fields`], shared with
+    /// the `let` destructure lane.
     fn check_for_of_destructure(
         &mut self,
         destructure: Option<&[rut_ast::Name]>,
@@ -1675,7 +1676,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// is ONE variable reassigned per iteration (the sugar law): the
     /// outer frame mints its shared cell, the emit closure binds it
     /// cell-backed and stores the incoming element at frame entry.
-    #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     #[allow(clippy::too_many_arguments)] // the header's shape — binder, source, element, const
     fn compile_for_of_iterate(
         &mut self,
@@ -1692,10 +1692,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the binding's const flag (the capture law's bookkeeping)
         let mut referenced = Vec::new();
         self.scan_names_expr(ExprRef::Block(body), &mut referenced);
+        // every destructured name is a pattern binding, never a capture:
+        // a same-named enclosing local must not shadow the field (the
+        // header's first name is also `var`)
+        let destructured: Vec<IdentId> = destructure
+            .iter()
+            .flatten()
+            .map(|name| name.ident)
+            .collect();
         let mut caps: Vec<Capture> = Vec::new();
         let mut cap_regs: Vec<u16> = Vec::new();
         for n in referenced {
-            if n == var {
+            if n == var || destructured.contains(&n) {
                 continue;
             }
             if let Some(l) = self.lookup(n).cloned() {
