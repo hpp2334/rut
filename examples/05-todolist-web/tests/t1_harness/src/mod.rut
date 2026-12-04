@@ -41,9 +41,9 @@ fn log_m(h: ?Harness, label: str) -> Mutation<str, opaque> {
     let lg = h!.log$;
     let lab = label;
     return h!.store.mutation(fn (ctx, ev: str) -> opaque {
-        let l = ctx.get<[str], Source<[str]>>(lg);
+        let l = ctx.get<[str]>(lg.as_readable());
         l.push(lab);
-        ctx.set<[str], [str], Source<[str]>>(lg, l);
+        ctx.set<[str], [str]>(lg.as_writable(), l);
         return opaque(nil);
     });
 }
@@ -56,10 +56,10 @@ entry fn main() -> opaque {
     let log$ = store.source<[str]>([]);
     let num$ = store.source<i64>(7);
     let num_view$ = store.derive(fn (ctx) -> str {
-        return f"n={ctx.get<i64, Source<i64>>(num$)}";
+        return f"n={ctx.get<i64>(num$.as_readable())}";
     });
     let each_view$ = store.derive(fn (ctx) -> Widget {
-        return col().hook("lvc").w(text(f"v={ctx.get<i64, Source<i64>>(num$)}").hook("lvt"));
+        return col().hook("lvc").w(text(f"v={ctx.get<i64>(num$.as_readable())}").hook("lvt"));
     });
     let h: ?Harness = Harness {
         root: t1_mount("app"),

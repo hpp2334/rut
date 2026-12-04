@@ -53,7 +53,7 @@ pub interface Area {
     fn area(self) -> f64;
 }
 
-class Point {
+class Point impl Area {
     x: f64;
     y: f64;
 

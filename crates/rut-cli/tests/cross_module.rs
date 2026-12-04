@@ -1,11 +1,9 @@
 //! Cross-module interfaces, executed: an interface declared in one
-//! module, types in other modules satisfying it STRUCTURALLY — by
-//! having the members on their own PUB inherent impls (placement is
-//! irrelevant; there is no registration to place). Linked into one
-//! program and run: concrete member calls, producer-side boxing (an
-//! interface-typed return in the members' own module), interface-param
-//! boundaries carrying an existing box across modules, consumer-side
-//! satisfaction of a foreign interface (the consumer's own type), and
+//! module, types in other modules implementing it by naming it on their
+//! own heads. Linked into one program and run: concrete member calls,
+//! producer-side boxing (an interface-typed return in the members' own
+//! module), interface-param boundaries carrying an existing box across
+//! modules, consumer-side declared conformance on its own type, and
 //! foreign generic interfaces in type position.
 
 use std::rc::Rc;
@@ -553,7 +551,6 @@ entry fn main() -> i32 {
 }
 
 // the orphan-placement law is DEAD: `impl I for T` was the only thing
-// placement could gate, and structural satisfaction has no registration
-// — a foreign interface + a type qualifies wherever the members are
-// (consumer_side_satisfaction_of_a_foreign_interface pins the
-// once-orphan shape running).
+// placement could gate; the head clause lives on the type's own head
+// (consumer_side_satisfaction_of_a_foreign_interface pins the once-orphan
+// shape running).

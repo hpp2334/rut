@@ -66,8 +66,8 @@ pub fn world_boot(boot_line: str) -> World {
     // never declared. The SAME formula the status line has always
     // shown; the first get computes it.
     let counts$ = store.derive(fn (ctx) -> str {
-        let items = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
-        let reqs = ctx.get<[domain::Req], Source<[domain::Req]>>(reqs$);
+        let items = ctx.get<[domain::Todo]>(items$.as_readable());
+        let reqs = ctx.get<[domain::Req]>(reqs$.as_readable());
         let open = 0;
         for (let t of items) {
             if (t.done == false) {
@@ -83,43 +83,63 @@ pub fn world_boot(boot_line: str) -> World {
     /// Book an add: the request table grows, the list does not — the
     /// list changes when the timer's answer lands, as its own turn.
     let add_m = store.mutation(fn (ctx, title: str) -> domain::Req {
-        let id = ctx.get<i64, Source<i64>>(next_req$);
-        ctx.set<i64, i64, Source<i64>>(next_req$, id + 1);
+        let id = ctx.get<i64>(next_req$.as_readable());
+        ctx.set<i64, i64>(next_req$.as_writable(), id + 1);
         let req = domain::mk_req(id, f"req:{id}", domain::KIND_ADD, 0, title, domain::LATENCY_ADD);
-        let rs = ctx.get<[domain::Req], Source<[domain::Req]>>(reqs$);
+        let rs = ctx.get<[domain::Req]>(reqs$.as_readable());
         rs.push(req);
-        ctx.set<[domain::Req], [domain::Req], Source<[domain::Req]>>(reqs$, rs); // the write point: store + mark
+        ctx.set<[domain::Req], [domain::Req]>(reqs$.as_writable(), rs); // the write point: store + mark
         return req;
     });
 
     /// Book a toggle; nil when the todo id is unknown — the caller
     /// (the UI) turns that into its loud listener-drift trap.
     let toggle_m = store.mutation(fn (ctx, todo: i64) -> ?domain::Req {
+<<<<<<< HEAD
         let items = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
+=======
+        let items = ctx.get<Vec<domain::Todo>>(items$.as_readable());
+>>>>>>> 300e39f9 (phase(2): review fixes (round 1))
         if (domain::find_todo(items, todo) < 0) {
             return nil;
         }
-        let id = ctx.get<i64, Source<i64>>(next_req$);
-        ctx.set<i64, i64, Source<i64>>(next_req$, id + 1);
+        let id = ctx.get<i64>(next_req$.as_readable());
+        ctx.set<i64, i64>(next_req$.as_writable(), id + 1);
         let req = domain::mk_req(id, f"req:{id}", domain::KIND_TOGGLE, todo, "", domain::LATENCY_TOGGLE);
+<<<<<<< HEAD
         let rs = ctx.get<[domain::Req], Source<[domain::Req]>>(reqs$);
         rs.push(req);
         ctx.set<[domain::Req], [domain::Req], Source<[domain::Req]>>(reqs$, rs);
+=======
+        let rs = ctx.get<Vec<domain::Req>>(reqs$.as_readable());
+        rs.push(req);
+        ctx.set<Vec<domain::Req>, Vec<domain::Req>>(reqs$.as_writable(), rs);
+>>>>>>> 300e39f9 (phase(2): review fixes (round 1))
         return req;
     });
 
     /// Book a remove; nil when the todo id is unknown.
     let remove_m = store.mutation(fn (ctx, todo: i64) -> ?domain::Req {
+<<<<<<< HEAD
         let items = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
+=======
+        let items = ctx.get<Vec<domain::Todo>>(items$.as_readable());
+>>>>>>> 300e39f9 (phase(2): review fixes (round 1))
         if (domain::find_todo(items, todo) < 0) {
             return nil;
         }
-        let id = ctx.get<i64, Source<i64>>(next_req$);
-        ctx.set<i64, i64, Source<i64>>(next_req$, id + 1);
+        let id = ctx.get<i64>(next_req$.as_readable());
+        ctx.set<i64, i64>(next_req$.as_writable(), id + 1);
         let req = domain::mk_req(id, f"req:{id}", domain::KIND_REMOVE, todo, "", domain::LATENCY_REMOVE);
+<<<<<<< HEAD
         let rs = ctx.get<[domain::Req], Source<[domain::Req]>>(reqs$);
         rs.push(req);
         ctx.set<[domain::Req], [domain::Req], Source<[domain::Req]>>(reqs$, rs);
+=======
+        let rs = ctx.get<Vec<domain::Req>>(reqs$.as_readable());
+        rs.push(req);
+        ctx.set<Vec<domain::Req>, Vec<domain::Req>>(reqs$.as_writable(), rs);
+>>>>>>> 300e39f9 (phase(2): review fixes (round 1))
         return req;
     });
 
@@ -128,7 +148,11 @@ pub fn world_boot(boot_line: str) -> World {
     /// the turn reads (the ("", why) leg). Consumes the answered row,
     /// then commits per kind, writing items$/last$ through the ctx.
     let answer_m = store.mutation(fn (ctx, tag: str) -> (str, str) {
+<<<<<<< HEAD
         let rs = ctx.get<[domain::Req], Source<[domain::Req]>>(reqs$);
+=======
+        let rs = ctx.get<Vec<domain::Req>>(reqs$.as_readable());
+>>>>>>> 300e39f9 (phase(2): review fixes (round 1))
         let at = domain::find_req(rs, tag);
         if (at < 0) {
             panic(f"server: no request '{tag}' — the answer names no booked row");
@@ -140,72 +164,112 @@ pub fn world_boot(boot_line: str) -> World {
                 kept.push(r);
             }
         }
+<<<<<<< HEAD
         ctx.set<[domain::Req], [domain::Req], Source<[domain::Req]>>(reqs$, kept); // consume the answered row
+=======
+        ctx.set<Vec<domain::Req>, Vec<domain::Req>>(reqs$.as_writable(), kept); // consume the answered row
+>>>>>>> 300e39f9 (phase(2): review fixes (round 1))
 
         if (req.kind == domain::KIND_ADD) {
             // commit_add
             let title = req.title;
             if (title == "") {
                 let line = "rejected '' — the title is empty";
-                ctx.set<str, str, Source<str>>(last$, line);
+                ctx.set<str, str>(last$.as_writable(), line);
                 return ("", line);
             }
+<<<<<<< HEAD
             let items = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
+=======
+            let items = ctx.get<Vec<domain::Todo>>(items$.as_readable());
+>>>>>>> 300e39f9 (phase(2): review fixes (round 1))
             if (domain::find_by_title(items, title) >= 0) {
                 let line = f"rejected '{title}' — already on the list";
-                ctx.set<str, str, Source<str>>(last$, line);
+                ctx.set<str, str>(last$.as_writable(), line);
                 return ("", line);
             }
+<<<<<<< HEAD
             let id = ctx.get<i64, Source<i64>>(next_todo$);
             ctx.set<i64, i64, Source<i64>>(next_todo$, id + 1);
             let its = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
             its.push(domain::mk_todo(id, title));
             ctx.set<[domain::Todo], [domain::Todo], Source<[domain::Todo]>>(items$, its); // the write point: store + mark
+=======
+            let id = ctx.get<i64>(next_todo$.as_readable());
+            ctx.set<i64, i64>(next_todo$.as_writable(), id + 1);
+            let its = ctx.get<Vec<domain::Todo>>(items$.as_readable());
+            its.push(domain::mk_todo(id, title));
+            ctx.set<Vec<domain::Todo>, Vec<domain::Todo>>(items$.as_writable(), its); // the write point: store + mark
+>>>>>>> 300e39f9 (phase(2): review fixes (round 1))
             let line = f"added '{title}' as #{id}";
-            ctx.set<str, str, Source<str>>(last$, line);
+            ctx.set<str, str>(last$.as_writable(), line);
             return (line, "");
         }
         if (req.kind == domain::KIND_TOGGLE) {
             // commit_toggle
+<<<<<<< HEAD
             let items = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
+=======
+            let items = ctx.get<Vec<domain::Todo>>(items$.as_readable());
+>>>>>>> 300e39f9 (phase(2): review fixes (round 1))
             let at2 = domain::find_todo(items, req.todo);
             if (at2 < 0) {
                 // the lost-id shape: a remove landed first — the answer
                 // says so, the turn moves on
                 let line = f"skipped toggle #{req.todo} — the row is gone";
-                ctx.set<str, str, Source<str>>(last$, line);
+                ctx.set<str, str>(last$.as_writable(), line);
                 return ("", line);
             }
+<<<<<<< HEAD
             let its = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
             its[at2].done = its[at2].done == false;
             ctx.set<[domain::Todo], [domain::Todo], Source<[domain::Todo]>>(items$, its); // the write point: store + mark
+=======
+            let its = ctx.get<Vec<domain::Todo>>(items$.as_readable());
+            its[at2]!.done = its[at2]!.done == false;
+            ctx.set<Vec<domain::Todo>, Vec<domain::Todo>>(items$.as_writable(), its); // the write point: store + mark
+>>>>>>> 300e39f9 (phase(2): review fixes (round 1))
             let to = "open";
             if (its[at2].done) {
                 to = "done";
             }
             let line = f"toggled #{req.todo} to {to}";
-            ctx.set<str, str, Source<str>>(last$, line);
+            ctx.set<str, str>(last$.as_writable(), line);
             return (line, "");
         }
         // commit_remove
+<<<<<<< HEAD
         let items = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
+=======
+        let items = ctx.get<Vec<domain::Todo>>(items$.as_readable());
+>>>>>>> 300e39f9 (phase(2): review fixes (round 1))
         let at3 = domain::find_todo(items, req.todo);
         if (at3 < 0) {
             let line = f"skipped remove #{req.todo} — the row is gone";
-            ctx.set<str, str, Source<str>>(last$, line);
+            ctx.set<str, str>(last$.as_writable(), line);
             return ("", line);
         }
+<<<<<<< HEAD
         let its = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
         let gone = its[at3].title;
         let kept2: [domain::Todo] = [];
+=======
+        let its = ctx.get<Vec<domain::Todo>>(items$.as_readable());
+        let gone = its[at3]!.title;
+        let kept2: Vec<domain::Todo> = Vec::new();
+>>>>>>> 300e39f9 (phase(2): review fixes (round 1))
         for (let t of its) {
             if (t.id != req.todo) {
                 kept2.push(t);
             }
         }
+<<<<<<< HEAD
         ctx.set<[domain::Todo], [domain::Todo], Source<[domain::Todo]>>(items$, kept2); // the write point: store + mark
+=======
+        ctx.set<Vec<domain::Todo>, Vec<domain::Todo>>(items$.as_writable(), kept2); // the write point: store + mark
+>>>>>>> 300e39f9 (phase(2): review fixes (round 1))
         let line = f"removed '{gone}' (#{req.todo})";
-        ctx.set<str, str, Source<str>>(last$, line);
+        ctx.set<str, str>(last$.as_writable(), line);
         return (line, "");
     });
 
@@ -219,21 +283,21 @@ pub fn world_boot(boot_line: str) -> World {
 
     /// typing: mirror the carried value into the draft, note the line.
     let draft_ev = store.mutation(fn (ctx, text: str) -> opaque {
-        ctx.set<str, str, Source<str>>(draft$, text);
-        ctx.set<str, str, Source<str>>(note$, f"typing '{text}'");
+        ctx.set<str, str>(draft$.as_writable(), text);
+        ctx.set<str, str>(note$.as_writable(), f"typing '{text}'");
         return opaque(nil);
     });
 
     /// the Add click: read the draft, gate, book, clear, note.
     let add_ev = store.mutation(fn (ctx, ev: str) -> opaque {
-        let title = ctx.get<str, Source<str>>(draft$);
+        let title = ctx.get<str>(draft$.as_readable());
         if (title == "") {
-            ctx.set<str, str, Source<str>>(note$, "type a title first");
+            ctx.set<str, str>(note$.as_writable(), "type a title first");
             return opaque(nil);
         }
-        let req = ctx.set<str, domain::Req, Mutation<str, domain::Req>>(add_m, title);
-        ctx.set<str, str, Source<str>>(draft$, ""); // the draft moved into the request
-        ctx.set<str, str, Source<str>>(note$, f"requested add '{title}'");
+        let req = ctx.set<str, domain::Req>(add_m.as_writable(), title);
+        ctx.set<str, str>(draft$.as_writable(), ""); // the draft moved into the request
+        ctx.set<str, str>(note$.as_writable(), f"requested add '{title}'");
         return opaque(req);
     });
 
@@ -241,22 +305,22 @@ pub fn world_boot(boot_line: str) -> World {
     /// unknown todo) is DATA — nothing to book, no trap (the twins
     /// pin the empty-tag answer; the lost-id shape is the answer's).
     let toggle_row = store.mutation(fn (ctx, todo: i64) -> opaque {
-        let req = ctx.set<i64, ?domain::Req, Mutation<i64, ?domain::Req>>(toggle_m, todo);
+        let req = ctx.set<i64, ?domain::Req>(toggle_m.as_writable(), todo);
         if (req == nil) {
             return opaque(nil);
         }
-        ctx.set<str, str, Source<str>>(note$, f"requested toggle #{todo}");
+        ctx.set<str, str>(note$.as_writable(), f"requested toggle #{todo}");
         let r: domain::Req = req!;
         return opaque(r);
     });
 
     /// a row's del: book the remove, note it. Same nil law.
     let remove_row = store.mutation(fn (ctx, todo: i64) -> opaque {
-        let req = ctx.set<i64, ?domain::Req, Mutation<i64, ?domain::Req>>(remove_m, todo);
+        let req = ctx.set<i64, ?domain::Req>(remove_m.as_writable(), todo);
         if (req == nil) {
             return opaque(nil);
         }
-        ctx.set<str, str, Source<str>>(note$, f"requested remove #{todo}");
+        ctx.set<str, str>(note$.as_writable(), f"requested remove #{todo}");
         let r: domain::Req = req!;
         return opaque(r);
     });
@@ -265,11 +329,11 @@ pub fn world_boot(boot_line: str) -> World {
     /// status line's tail (the why on an err leg, the line on an ok
     /// leg) — the app's timer door no longer writes anything itself.
     let answer_ev = store.mutation(fn (ctx, tag: str) -> (str, str) {
-        let ans = ctx.set<str, (str, str), Mutation<str, (str, str)>>(answer_m, tag);
+        let ans = ctx.set<str, (str, str)>(answer_m.as_writable(), tag);
         if (ans.1 != "") {
-            ctx.set<str, str, Source<str>>(note$, ans.1);
+            ctx.set<str, str>(note$.as_writable(), ans.1);
         } else {
-            ctx.set<str, str, Source<str>>(note$, ans.0);
+            ctx.set<str, str>(note$.as_writable(), ans.0);
         }
         return ans;
     });
@@ -284,13 +348,13 @@ pub fn world_boot(boot_line: str) -> World {
 
     /// the draft mirror: the field's value, reactive.
     let draft_view$ = store.derive(fn (ctx) -> str {
-        return ctx.get<str, Source<str>>(draft$);
+        return ctx.get<str>(draft$.as_readable());
     });
 
     /// the status line: counts$ + note$ composed — "N open | M done |
     /// K in flight — <note>", byte-identical to every phase before.
     let status_line$ = store.derive(fn (ctx) -> str {
-        return f"{ctx.get<str, Derived<str>>(counts$)} — {ctx.get<str, Source<str>>(note$)}";
+        return f"{ctx.get<str>(counts$.as_readable())} — {ctx.get<str>(note$.as_readable())}";
     });
 
     /// THE LIST, reactive (tur's Each): the whole card is a derived —
@@ -300,8 +364,13 @@ pub fn world_boot(boot_line: str) -> World {
     /// from its CREATE; a row's id is stable for its lifetime, so the
     /// captured args are equivalent).
     let list_tree$ = store.derive(fn (ctx) -> Widget {
+<<<<<<< HEAD
         let items = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
         let rs = ctx.get<[domain::Req], Source<[domain::Req]>>(reqs$);
+=======
+        let items = ctx.get<Vec<domain::Todo>>(items$.as_readable());
+        let rs = ctx.get<Vec<domain::Req>>(reqs$.as_readable());
+>>>>>>> 300e39f9 (phase(2): review fixes (round 1))
         let list = card().pad(12).gap(8).hook("list");
         for (let t of items) {
             list.w(app::todo_row(t, domain::has_pending_for(rs, t.id), toggle_row, remove_row));

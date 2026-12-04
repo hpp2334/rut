@@ -1231,10 +1231,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// Implicit widening — exact > interface-typed when the concrete
-    /// type's DECLARATION names the interface (the head clause)
-    /// at the boundary: every member present, signature compatible).
-    /// Checking, never search; the proven pair records the itable fill
-    /// demand. Same-type always widens.
+    /// type's DECLARATION names the interface (the head clause). The
+    /// boundary reads the declaration, never re-searches the member set;
+    /// the admitted pair records the itable fill demand. Same-type
+    /// always widens.
     /// Are `a` and `b` both `#<param>` placeholder rows of the same
     /// spelling? (The template law's identity — see `widens`.)
     pub(crate) fn same_template_row(&self, a: TypeId, b: TypeId) -> bool {
@@ -1342,7 +1342,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// anonymous: origin counting pinned its concrete origin at the
     /// boxing site. The pass re-binds through that origin: conformance
     /// re-checks there (the write-side law answers with a span — an
-    /// origin whose member set lacks the target's members refuses), and
+    /// origin whose declaration does not name the target refuses), and
     /// the itable fill demands at the ORIGIN's row — the row the
     /// payload cell carries at runtime, exactly what the callee's
     /// dynamic dispatch reads. This is the fill/dispatch identity law:

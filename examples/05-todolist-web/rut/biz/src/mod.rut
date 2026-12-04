@@ -23,7 +23,7 @@
 //            mutation; the framework runs it on the firing event)
 //
 // The ctx forms are the only read/write spellings in app code:
-// `ctx.get<V, K>(a)` inside a derive, `ctx.set<R, A, K>(a, v)` inside
+// `ctx.get<V>(a)` inside a derive, `ctx.set<R, A>(w, v)` inside
 // a mutation (the shape annotation is the fork's call-site law) —
 // deps DISCOVERED through the ctx, never declared. The store's own
 // verbs are ui-MODULE-PRIVATE and the handles' verbs belong to the

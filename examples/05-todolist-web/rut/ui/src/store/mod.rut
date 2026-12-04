@@ -8,19 +8,19 @@
 // VOCABULARY crosses to biz (`pub` — the classes, the capability
 // interfaces, the handle verbs, the ctx forms); the PLUMBING (the
 // shared members the interfaces observe, the write lane's internals)
-// stays private to this file — `pub(pkg)` would be too generous, and
-// nothing in ui outside this module reads it.
+// is `pub(pkg)`: visible to the rest of ui so this module's own
+// conversions can box the handles, but not across the package surface
+// (a package-local conformance does not cross).
 
 use core::{ panic };
 
 // ---- the store's eyes: the handles' CAPABILITY INTERFACES + the
-// shared members they observe. Satisfaction is STRUCTURAL — the
-// handles carry the members in their own bodies (pub: the
-// ctx bodies are owner-anchored mirrors over the consumer's shapes,
-// and they bind `atom_id`/`materialize` through the bound's
-// descriptor). A verb admits a handle because the handle HAS the
-// member set; a shape without them fails its own instantiation,
-// loud. ----------
+// shared members they observe. Conformance is DECLARED on each
+// handle's head (`impl Readable` / `impl Writable`); the shared members
+// are `pub(pkg)`, so the conformance is package-local. ui boxes a
+// handle at its public `as_readable`/`as_writable` conversion and hands
+// the interface object to biz — the consumer never runs a bound over a
+// handle type. ----------
 
 pub interface Readable {
     fn atom_id(self) -> u32;
@@ -55,28 +55,37 @@ pub class Source<T> impl Readable, Writable {
     str_lane: bool = false;
     st: Store;
 
-    // ---- the handles' shared members. PUB BY THE CROSSING LAW: the
-    // ctx verbs are generic over the handle shape, and their bodies
-    // (owner-anchored mirrors over the consumer's shapes) bind
-    // `atom_id`/`materialize` through the exported surface rows — a
-    // module-private member could not be seen there. They are key
-    // plumbing, not verbs: the app_law gate greps them out of biz's
-    // vocabulary. ----------
+    // ---- the handles' shared members. `pub(pkg)`: the interfaces
+    // observe them inside this package, and the public `as_readable`/
+    // `as_writable` conversions box the handle HERE (where the declared
+    // conformance is visible). They are key plumbing, not verbs: the
+    // app_law gate greps them out of biz's vocabulary. ----------
 
     /// THE READ, handle-side: pull-on-read freshness through the store.
     pub fn get(self) -> T {
-        return self.st.get<T>(self);
+        return self.st.get<T>(self.as_readable());
     }
     /// THE PLAIN WRITE, handle-side: one lane, str content-skip, bump.
     pub fn set(self, v: T) -> nil {
-        self.st.set<T, T>(self, v);
+        self.st.set<T, T>(self.as_writable(), v);
     }
-    pub fn atom_id(self) -> u32 {
+    pub(pkg) fn atom_id(self) -> u32 {
         return self.id;
     }
     /// first touch: the seed lands
     pub(pkg) fn materialize(self, st: Store) -> nil {
+    pub(pkg) fn materialize(self, st: Store) -> nil {
         st.kv[self.id] = self.seed;
+    }
+    /// the public interface-typed route: the box is minted inside ui,
+    /// where the package-local conformance is visible
+    pub fn as_readable(self) -> Readable {
+        let r: Readable = self;
+        return r;
+    }
+    pub fn as_writable(self) -> Writable {
+        let w: Writable = self;
+        return w;
     }
 }
 
@@ -92,15 +101,19 @@ pub class Derived<T> impl Readable {
     /// THE READ, handle-side. No set exists here — a derived is not
     /// writable (the type says so; the store says so again, loud).
     pub fn get(self) -> T {
-        return self.st.get<T>(self);
+        return self.st.get<T>(self.as_readable());
+    }
+    pub fn as_readable(self) -> Readable {
+        let r: Readable = self;
+        return r;
     }
     // the shared read members. atom_id is the key the store reads
     // uniformly over sources and deriveds; materialize is a no-op — a
     // derived's value only ever lands through its own recompute.
-    pub fn atom_id(self) -> u32 {
+    pub(pkg) fn atom_id(self) -> u32 {
         return self.id;
     }
-    pub fn materialize(self, st: Store) -> nil {
+    pub(pkg) fn materialize(self, st: Store) -> nil {
     }
 }
 
@@ -113,10 +126,14 @@ pub class Mutation<A, R> impl Writable {
     /// THE INVOCATION, handle-side: the program runs through the ONE
     /// write lane (the cycle guard, the in-flight set, all of it).
     pub fn run(self, arg: A) -> R {
-        return self.st.set<A, R>(self, arg);
+        return self.st.set<A, R>(self.as_writable(), arg);
+    }
+    pub fn as_writable(self) -> Writable {
+        let w: Writable = self;
+        return w;
     }
     // the shared write member.
-    pub fn atom_id(self) -> u32 {
+    pub(pkg) fn atom_id(self) -> u32 {
         return self.id;
     }
 }
@@ -134,7 +151,7 @@ pub class DeriveCtx {
     /// THE tracking read: records the edge, then pulls the dep fresh.
     /// The value type is the call site's (`ctx.get<T>(a)`) — the
     /// handle's own shape rides the union bound.
-    pub fn get<T, A requires Readable>(self, a: A) -> T {
+    pub fn get<T>(self, a: Readable) -> T {
         self.store.record_edge(self.reader, a.atom_id());
         return self.store.get<T>(a);
     }
@@ -146,12 +163,12 @@ pub class DeriveCtx {
 pub class MutCtx {
     store: Store;
 
-    pub fn get<T, A requires Readable>(self, a: A) -> T {
+    pub fn get<T>(self, a: Readable) -> T {
         return self.store.get<T>(a);
     }
-    /// The argument type spells first (`ctx.set<A, R, W>(..)`); the
+    /// The argument type spells first (`ctx.set<A, R>(..)`); the
     /// answer type rides second.
-    pub fn set<A, R, W requires Writable>(self, w: W, arg: A) -> R {
+    pub fn set<A, R>(self, w: Writable, arg: A) -> R {
         return self.store.set<A, R>(w, arg);
     }
 }
@@ -246,7 +263,7 @@ pub class Store {
     /// flush — the survey §4.3 turn-boundary refresh is retired).
     /// MODULE-PRIVATE: biz reads through the handles' `get` — the
     /// store itself is mint-and-observe surface only.
-    fn get<T, A requires Readable>(self, a: A) -> T {
+    fn get<T>(self, a: Readable) -> T {
         let id = a.atom_id();
         let k = self.kind_of(id);
         if (k == 0) {
@@ -271,7 +288,7 @@ pub class Store {
     /// lands here anyway.
     /// MODULE-PRIVATE: biz writes through the handles (`set`, `run`)
     /// — the compiler enforces what the grep gate pins.
-    fn set<A, R, W requires Writable>(self, w: W, arg: A) -> R {
+    fn set<A, R>(self, w: Writable, arg: A) -> R {
         let id = w.atom_id();
         let k = self.kind_of(id);
         if (k == 2) {

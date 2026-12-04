@@ -107,7 +107,7 @@ in `opaque` to break the recursion
 ```rut
 enum JTag { Null, False, True, Num, Str, Arr, Obj }
 
-struct Json {
+struct Json impl JsonSerialize {
     tag:  JTag;
     num: str;          // verbatim lexeme — exact round-trips, no
     str: str;          // float formatting anywhere in this file
@@ -130,7 +130,7 @@ whole admission; the package's writer does the byte work
 ([Interfaces and dispatch](../core-concepts/interfaces-and-dispatch.md)):
 
 ```rut
-struct Json {
+struct Json impl JsonSerialize {
     // fields …
     pub fn encode(self, w: JsonWriter) -> nil {
         when (self.tag) {

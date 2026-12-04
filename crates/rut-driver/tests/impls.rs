@@ -91,14 +91,13 @@ fn diags_of(src: &str) -> Vec<String> {
     compile(src).diags.iter().map(|d| d.msg.clone()).collect()
 }
 
-// The old nominal laws — `impl I for T` coverage/extra-member checks,
-// the duplicate (trait, type) pair error, and the nominal (not
-// structural) satisfaction — died with the trait registry. Their
-// nearest surviving laws live at the BOUNDARY (the member-set match:
-// `satisfaction_fails_names_the_missing_member` /
-// `signature_differs_at_the_boundary` below and in
-// cross_traits.rs) and in the duplicate body-member check
-// (`duplicate_body_member_diagnoses`).
+// The old nominal laws — `impl I for T` coverage/extra-member checks
+// and the duplicate (trait, type) pair error — died with the trait
+// registry. Conformance is now the head's declared `impl` list, proved
+// once at the type (`conformance_is_declared`,
+// `declaration_names_the_missing_member`, `signature_differs_at_the_declaration`
+// below and in cross_traits.rs), and the duplicate body-member check
+// (`duplicate_body_member_diagnoses`) stays.
 
 #[test]
 fn duplicate_body_member_diagnoses() {

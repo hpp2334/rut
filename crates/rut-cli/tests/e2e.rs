@@ -447,8 +447,6 @@ interface Shape {
     fn area(self) -> f32;
     fn name(self) -> str;
 }
-// structural satisfaction: a Circle IS a Shape because its inherent
-// impl HAS the members (pub) — not because anything was registered.
 // declared satisfaction: a Circle IS a Shape because its head NAMES
 // the interface — the members live in its own body.
 // The `[Shape]` element use is where each value satisfaction-boxes.

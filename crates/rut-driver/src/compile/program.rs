@@ -575,7 +575,7 @@ fn compile_program_inner(
         Vec::new();
     // a re-exported class carries its DECLARING unit's inherent rows too
     // — the methods are part of the type's usable surface (a consumer's
-    // interface satisfaction and method calls read them), and their
+    // declared conformance and method calls read them), and their
     // `local`s name the declaring unit's fns exactly like the type row
     let mut reexport_inherents: Vec<(
         String,

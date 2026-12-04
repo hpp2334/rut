@@ -1408,6 +1408,11 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         const_off += nconsts;
     }
 
+    // the declared-conformance pairs are sorted and deduped in the
+    // merged program (the doc's invariant, deterministic across link
+    // order)
+    out.type_impls.sort_unstable();
+    out.type_impls.dedup();
     // the merged surface's name context: the producer law (the
     // compiler mounts a clone of the program interner; decode rebuilds
     // the same) — every surface id is an id into the one table
