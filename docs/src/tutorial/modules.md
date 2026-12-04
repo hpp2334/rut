@@ -267,8 +267,7 @@ along transitively:
 ```jsonc
 {
   "deps": {
-    "strbuild": { "path": "../strbuild" },
-    "nmapset":  { "path": "../nmapset" }
+    "strbuild": { "path": "../strbuild" }
   }
 }
 ```

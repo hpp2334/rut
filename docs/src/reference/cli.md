@@ -76,7 +76,6 @@ Bodies bound by `run` (each rides the chain as a `.host(..)` binding):
 |---|---|
 | `math::pkg()` | `calc`'s float fns |
 | `logger::pkg` (sink: stdout) | the logger; silent no-op unless the program uses `ink` |
-| `nmap::pkg()` | the native key table behind `nmapset` |
 | `bench_cross::pkg()` | the crossing-benchmark rows |
 | `async_host::pkg()` | the async launchers |
 | `http::pkg()` | the std HTTP lanes |

@@ -118,7 +118,7 @@ links**. A class's methods cross on the surface's inherent rows (the
 ordinary call boundary — the `ink`-pattern packages over host rows
 compile like any other), and a generic export links owner-anchored,
 the way the section above describes. The swappable std packages
-(`ink`, `flow`, `nmapset`, `json`, `strbuild`, `futures`, `http`,
+(`ink`, `flow`, `json`, `strbuild`, `futures`, `http`,
 `calc`, `sse`) are ordinary linked packages. See
 [Project structure and rut.jsonc](project-structure.md).
 

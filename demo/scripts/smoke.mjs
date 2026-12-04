@@ -329,8 +329,8 @@ console.log('\n[5] the grep gate: no dead-surface shapes anywhere under demo/src
   // the audit's removals, as exact shapes. The scan covers EVERY file
   // under demo/src — comments included, whitelist nothing: a comment
   // that teaches a dead spelling is the same dishonesty as code that
-  // uses it. `mapset` is word-bounded so the mounted `nmapset` lane
-  // (its replacement) passes; the postfix-`?` shape matches only
+  // uses it. `mapset` is word-bounded so unrelated identifiers do not
+  // trip it; the postfix-`?` shape matches only
   // type position (`i32?`, `Node?)` — word char/`]`, then `?`, then a
   // type follower — so prefix `?T`, optional chaining, and ternaries
   // never trip it. A row may carry a third element — a rel-path filter —
@@ -341,7 +341,7 @@ console.log('\n[5] the grep gate: no dead-surface shapes anywhere under demo/src
     ['`where` clause (removed — inline `requires`)', /\bwhere\b/],
     ['`Ptr<` (the removed pointer type — the shape is the nullable `?T`)', /Ptr</],
     ['`Hashable` (the removed key contract — keys are admitted by the union bound)', /\bHashable\b/],
-    ['`mapset` (the removed pkg — the lane is the mounted nmapset)', /\bmapset\b/],
+    ['`mapset` (the removed pkg — the lane is the primitive map)', /\bmapset\b/],
     ['postfix `?T` (the nullable is prefix-only)', /[A-Za-z0-9_\]]\?(?=[;,=>)]|\s*$)/],
     ['`pub(mod ..)` (the grammar refuses — pub(..) spells `super` or `pkg`)', /\bpub\(mod\b/],
     ['`pub(self ..)` (the grammar refuses — the unannotated default is private)', /\bpub\(self\b/],

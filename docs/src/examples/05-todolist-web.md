@@ -182,17 +182,17 @@ resolved at the render door). `t1_render` diffs the new tree against
 the previous one held in `T1Root` and fires only deltas: match
 children by key, patch in place, re-append on reorder, retire gone
 keys' listeners. Nothing changed = nothing fires
-([HashMaps and sets](../reference/builtin-generic-types.md) carry the
-path-keyed tables):
+([the primitive map](../reference/primitive-types.md#keyed-tables--mapk-v)
+carries the path-keyed tables):
 
 ```rut
 pub struct T1Root {
     parent: opaque; // the mounted root element
     prev: ?Widget = nil; // the previous tree — the diff's left side
-    els: HashMap<str, opaque>; // path -> live handle (ops application)
-    regs: HashMap<str, Ev>; // listener id (as crossed) -> the
+    els: map<str, opaque>; // path -> live handle (ops application)
+    regs: map<str, Ev>; // listener id (as crossed) -> the
     // widget's event wiring (a data-shaped binding)
-    lids: HashMap<str, i64>; // path -> listener id (retirement)
+    lids: map<str, i64>; // path -> listener id (retirement)
 }
 ```
 
@@ -215,10 +215,9 @@ privacy boundary, which is why there are exactly two
 
   "deps": {
     // the sibling package — the consumer's own local package
-    "ui":      { "path": "../ui" },
-    // the toolchain's package, from jsDelivr at the std-v26 tag —
-    // the pins live in this walk root's rut.lock
-    "nmapset": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/nmapset.zip" }
+    // (the keyed table is the ambient `map<K, V>` primitive, and
+    // `[T]` is the sequence primitive, so no std row is needed)
+    "ui":      { "path": "../ui" }
   }
 }
 ```

@@ -35,23 +35,6 @@ const SKIP: &[(&str, u32, &str)] = &[
         1,
         "the code-tour excerpt of `app.rut` — `World`/`world_boot`/`AppRoot` live in the package's other modules",
     ),
-    // the stdlib rewrite is Phase 7: these blocks still spell the
-    // deleted `nmapset` package (a set is `map<K, nil>` now)
-    (
-        "docs/src/reference/builtin-generic-types.md",
-        3,
-        "still spells the deleted `nmapset` package; the stdlib rewrite (phase 7) clears this",
-    ),
-    (
-        "docs/src/tutorial/stdlib.md",
-        7,
-        "still spells the deleted `nmapset` package; the stdlib rewrite (phase 7) clears this",
-    ),
-    (
-        "docs/src/tutorial/errors.md",
-        2,
-        "still spells the deleted `nmapset` package; the stdlib rewrite (phase 7) clears this",
-    ),
 ];
 
 fn docs_src() -> std::path::PathBuf {

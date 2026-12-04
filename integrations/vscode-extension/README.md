@@ -349,7 +349,7 @@ npm run test:e2e       # through-wasm e2e gate: the SHIPPED bin/rut-lsp.wasm
                        # corpus — zero false diagnostics — plus per-feature
                        # smokes through the artifact: hover/completion
                        # (?T alias, ?Circle member resolution, bare
-                       # nmapset/nmap_host completion, the
+                       # ambient-vocabulary completion, the
                        # by-reference-and-nullable diagnostic),
                        # definition + typeDefinition
                        # (within-file / cross-file / stdlib), inlay type +

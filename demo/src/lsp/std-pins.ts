@@ -6,13 +6,13 @@
  * PUBLISHED `std-v26` tag on jsDelivr's gh lane (publishing ADVANCES,
  * never rewrites — an existing tag is refused — so the tag names
  * committed bytes immutably; the sha values still verify every fetch,
- * so a drifted CDN answers refuses the dep, never mounts quiet bytes).
+ * so a drifted CDN answer refuses the dep, never mounts quiet bytes).
  *
  * A std re-cut (`pack-std` → review → `publish-std`) moves this table
  * with it: `PIN_TAG` and the shas here must stay the lock's.
  */
 
-/** the published std tag whose source zips the fetches pin */
+/** the std cut whose source zips the fetches pin (published by the human act) */
 export const PIN_TAG = "std-v26";
 
 /** the jsDelivr gh-lane url one std zip serves at (the published tag) */

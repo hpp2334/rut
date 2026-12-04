@@ -13,6 +13,7 @@ The primitive types, the one sharing regime, and integer semantics.
 | text | `str` | immutable UTF-8, length-prefixed; compared by content; `s.slice(a, b)` is an O(1) view (see [String slicing and views](string-views.md)) |
 | binary | `bytes` | immutable, content-compared octet buffer; the engine-level `u8` array |
 | seq | `[T]` | mutable, growable heap array — shared; runtime length, `push`/`pop` (see [Built-in generic types](builtin-generic-types.md)) |
+| keyed | `map<K, V>` | the one keyed table — keys admitted by a closed set; a set is `map<K, nil>` (see [below](#keyed-tables--mapk-v)) |
 | nullable | `?T` | nil-able cell; `nil` is the null (see [By-reference and nullable](by-reference-and-nullable.md)) |
 | erasure | `opaque` | the erasure box (see [opaque — erasure and downcast](opaque.md)) |
 | user | `struct` / `class` records | shared cell handles (see [Structs](structs.md), [Classes and constructors](classes.md)) |
@@ -60,6 +61,58 @@ exactly as the `str` view does — see
 [String views](string-views.md). `bytes::concat(a, b)` is the fresh
 owned join: concatenation materializes, both operands' window bytes
 copy out.
+
+## Keyed tables — `map<K, V>`
+
+`map<K, V>` is the one keyed collection: a core boot primitive, ambient
+by kind like `str`/`bytes` (no `use`, no host package, no embedder row).
+The key set is closed — `i8` `i16` `i32` `i64` `u8` `u16` `u32` `u64`
+`bool` `str` `bytes` — and checked at every concrete `map<K, V>`
+formation. Floats are absent (no stable equality contract) and a record
+key is refused: encode a custom key canonically to `bytes`. `V` is any
+type.
+
+Construction is the record literal with a map head — `map<K, V>{ .. }`,
+or the empty `map<K, V>{}`. The head may also be a **type alias** whose
+target is a map: `type Ages = map<str, i32>;` then `Ages{ "a": 1 }`.
+A literal without type arguments (`map{ .. }`) is refused (the map takes
+two type arguments). The static forms `map<K, V>::new()` and
+`map<K, V>::with_capacity(n)` exist for explicit capacity/generic code.
+Every entry spells `key: value`; the members are
+`new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`, where `put`
+answers whether the key was newly added.
+
+```rut
+type Ages = map<str, i32>;
+let ages: Ages = Ages{ "apple": 1, "pear": 2 };
+
+let x = ages["apple"];        // ?i32 — nil means absent
+ages["apple"] = 3;            // index write: insert or replace (a statement)
+ages["apple"] += 4;           // ages["apple"] = ages["apple"]! + 4
+for (const (k, v) of ages) {  // the element is the pair (K, V)
+    // k: str, v: i32
+}
+```
+
+- **Indexing**: `t[k]` answers `?V`; `t[k] = v` is the `put(k, v)`
+  operation as a statement. A compound `t[k] op= v` is exactly
+  `t[k] = t[k]! op v` — a missing key traps `NilDeref` at the map index,
+  the ordinary `?V` assert.
+- **The `?V` aliasing law**: the table stores the answer box. A hit
+  answers the **stored cell**, not a copy; two reads of one key name one
+  box until a replace re-stores, and a held alias keeps the old box (and
+  its payload) alive after replace/remove.
+- **Iteration** yields `(K, V)` in **birth order** — insertion order of
+  live entries; a remove-then-reinsert moves the entry to the end. The
+  walk is the snapshot taken when the loop starts. `for (const p of m)`
+  binds `p: (K, V)`; `for (const (k, v) of m)` destructures the same
+  element in the header. There is no key-only loop for maps.
+- **The unit map — a set.** `map<K, nil>` stores keys only:
+  `put(k, nil)`/`t[k] = nil` store the key with no value column,
+  `get`/`t[k]` answer `nil` (present vs absent is `has`), and iteration
+  yields `(k, nil)`. This IS rut's set — there is
+  no `set` type and no set-literal shorthand; a set literal spells the
+  nil value, `map<str, nil>{ "a": nil }`.
 
 ## One regime: primitives by value, everything else shared
 

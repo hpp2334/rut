@@ -158,7 +158,7 @@ function discoverWorkloads() {
     if (existsSync(join(WORKLOADS_DIR, f, "rut.jsonc"))) {
       // dir-shaped workload: one module dir (rut.jsonc + src/mod.rut) per
       // name — the rut side runs as `rut run <dir>` (the deps graph
-      // resolves its packages, e.g. `nmapset` pulling `nmap`)
+      // resolves its packages, e.g. `json` pulling `pouch`)
       names.push(f);
     }
   }

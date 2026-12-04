@@ -106,9 +106,9 @@ benchmarks-game definitions); `binary-trees` and `fasta` are
 **adaptations**. `json-decode` is too — see below. The four map
 workloads (`nmapset-int`, `nmapset-str`, `nmap-hashset`,
 `nmap-knucleotide`) stress the keyed collections — once over the removed
-pure-rut `mapset` pkg (see the removal note below), then over
-`rut/nmapset`, and since the Dec 2026 consumer pass over the ambient
-**primitive** `map<K, V>`. The rut sides still ship as module dirs
+pure-rut `mapset` pkg (see the removal note below), then over the
+now-removed `rut/nmapset`, and since the Dec 2026 consumer pass over the
+ambient **primitive** `map<K, V>`. The rut sides still ship as module dirs
 (`NAME/{rut.jsonc, src/mod.rut}`) and run as `rut run <dir>`; the only
 mounted package now is `ink` (the logger). Honest framing: V8's
 `Map`/`Set` are inline-cache-optimized and QuickJS has its own fast

@@ -11,7 +11,7 @@ example:
 | [`02-digest/`](02-digest/) | `cargo run -p digests` | byte-level codecs and hashes (MD5/SHA/base64/CRC/FNV), the host as test oracle |
 | [`03-plugin/`](03-plugin/) | `cargo run -p plugin` | a module directory + [`.rutbundle`](../docs/src/reference/bundles.md) chat-moderator plugin; re-entrant `vm.call`, both `opaque` directions; the moderator's muted list is a builtin `[str]`, and the pack carries its own closure inside the published bundle |
 | [`04-custom-async/`](04-custom-async/) | parse-only — no runnable harness yet (the disclosed follow-up); the dir carries its `rut.jsonc` for the shape law | a user-written launcher (`launch_custom`) over the CLOSED builtin `Future` class — per-checkpoint stats, cancellation probes read as data inside the async body (`cx.cancelled()`), resume state at each checkpoint (`cx.checkpoint()`). The engine mints every future (`async fn`/`async {}`/`sleep`); a user type cannot BE a future. `await` targets engine-woven futures — `select2`/`select_all` are the competition surface (`join` on a launched receipt is compile-gated in this build) |
-| [`05-todolist-web/`](05-todolist-web/) | `cargo test -p todolist-web` + `node tests/e2e-browser.mjs` | the full page app: a todolist with a simulated server (request table + per-kind `tim_after` latency) whose brain is pure rut — ten DOM/timer crossings over web_sys on wasm32, the fake-DOM twin as the cargo gate, a through-the-artifact e2e in node and Firefox headless; the wasm mirror takes the `nmap_host` surface from the committed source zips (`mount_bundle_bytes` over `include_bytes!` — it rides inside `nmapset.zip` as the embedded group) |
+| [`05-todolist-web/`](05-todolist-web/) | `cargo test -p todolist-web` + `node tests/e2e-browser.mjs` | the full page app: a todolist with a simulated server (request table + per-kind `tim_after` latency) whose brain is pure rut — ten DOM/timer crossings over web_sys on wasm32, the fake-DOM twin as the cargo gate, a through-the-artifact e2e in node and Firefox headless; the wasm mirror takes the std source zips (`mount_bundle_bytes` over `include_bytes!` — the keyed table is the VM's primitive `map`, so no host group rides) |
 | [`06-github-viewer-cli/`](06-github-viewer-cli/) | `cargo run -p rgh -- --repo=… --ref=… list` | `rgh` — a GitHub viewer over the jsDelivr CDN whose brain is rut (`mod.rut`, an ASYNC free fn over the redesigned std `rut/http` lane): argv carving, the tree JSON decode, and the human-size formatter run in the VM; `send` resolves at headers, the list drains in one body await, the download walks the byte stream chunk by chunk through the sync `append_file` row; the embedder launches the brain (`boot` + `launch_future`), rides the engine's driving loop to idle, exits with the brain's i32; the offline suite rides the fixture lane keyed on method+URL with virtual-clock chunk arrival; the std closure mounts through the project manifest (`rut.jsonc` — the url carrier), with `http` riding the committed source zip (sha256-pinned) and the generic owners on path rows (the tree checkout is this example's hermetic test input; their zips would serve the shapes the same way — the source carries the template bodies) |
 
 Every rut program here is a module dir with a `rut.jsonc` — the
@@ -20,10 +20,10 @@ declaration table too: a pkg may `use` exactly the heads its own
 manifest names (mounting stays transitive, but a head riding someone
 else's `deps` is mounted-not-nameable — the D5 diagnostic names the
 mount edge and the row to add; the old ambient tier is gone).
-`02` declares its third-party pkgs as URL rows pinned to the
-committed artifacts (`json` + `nmapset` — the generic owners, served
-from the committed source zips and monomorphizing at the link);
-`00` and `01` declare no deps. Their embedders (`src/main.rs`,
+`02` declares its third-party pkg as a URL row pinned to the
+committed artifact (`json` — a generic owner, served from the committed
+source zip and monomorphizing at the link); `00` and `01` declare no
+deps. Their embedders (`src/main.rs`,
 `tests/session.rs`) mount through the manifest lane
 (the packer over the primed depot — the committed artifacts ARE the
 depot, the gates never touch the network) instead of in-code
@@ -57,10 +57,10 @@ carries its pack closure's instantiations in its ledger and its
 generic bodies as templates inside the binaries — so the
 CDN delivers **host surfaces**, **concrete-class
 libs** (`http` — 06 rides it), **and the generic owners** (`flow`,
-`nmapset`, `json`, `futures` — the examples' `JsonArr<Todo>` and map
+`json`, `futures` — the examples' `JsonArr<Todo>` and map
 shapes monomorphize from the templates at the link). And every
-bundle is CLOSED: a bundle-mounted json carries its `strbuild` +
-`nmapset` groups inside, so its wrappers resolve wherever it
+bundle is CLOSED: a bundle-mounted json carries its `strbuild`
+group inside, so its wrappers resolve wherever it
 travels ([dependency kinds](../docs/src/reference/dependency-kinds.md),
 [module bundles](../docs/src/reference/bundles.md)).
 
@@ -76,12 +76,12 @@ while building the pkg itself, never in a consumer's world, `path`
 rows only. Any other top-level key refuses naming the key — a retired
 table (`peer-deps`) or flag (`inline`) is an unknown key now.
 
-The motivating case is still json's wrapper families over builtin and
-foreign-named containers: json cannot grow members on `[T]` (a bare
-array has no inherent members to extend) or on nmapset's classes, so
-the array/map/set shapes ride the WRAPPER families in json's own source
-(`JsonArr<T>`, `JMapStr<V>`, …), and `nmapset` is a plain dep riding
-along transitively — the pinned grammar:
+The motivating case is still json's wrapper families over other
+builtin containers: json cannot grow members on `[T]` (a bare array has
+no inherent members to extend), so the array shapes ride the WRAPPER
+family in json's own source (`JsonArr<T>`), and the map shapes ride the
+ambient `map<K, V>` primitive (`JMapStr<V>`, …); `strbuild` is the one
+plain dep riding along transitively — the pinned grammar:
 
 ```jsonc
 // rut/json/rut.jsonc
@@ -89,14 +89,13 @@ along transitively — the pinned grammar:
   "name": "json",
 
   "deps": {
-    "strbuild": { "path": "../strbuild" },
-    "nmapset":  { "path": "../nmapset" }
+    "strbuild": { "path": "../strbuild" }
   }
 }
 ```
 
 (every json consumer gets the whole surface; a packed json bundle is
-CLOSED — its `deps/` carries the strbuild + nmapset groups, so
+CLOSED — its `deps/` carries the strbuild group, so
 the wrappers' `use` heads resolve wherever json travels.)
 
 Decisions this batch landed, visible in the examples:
@@ -226,9 +225,9 @@ full entry).
 The run recipe:
 
 - **A module dir** (the full world): `[deps]` json by path — json's
-  own `deps` pull `strbuild` and `nmapset` along, so the
-  `JsonArr<T>` / map-set wrapper families are always in the closure.
-  `rut run <dir>` runs it.
+  own `deps` pull `strbuild` along, and the map wrapper
+  families ride the ambient `map<K, V>` primitive, so the whole serde
+  surface is always in the closure. `rut run <dir>` runs it.
 - **The worked example**: `cargo run -p digests`
   ([`02-digest/`](02-digest/)) — its encode half is `Json` satisfying
   json's `JsonSerialize` interface structurally (the member on the
@@ -306,89 +305,37 @@ The run recipe:
   `let b = StringBuilder::with_cap(1024); b.append(f"..."); ...; let s = b.build();`
 - **The bench row**: `node benches/run.mjs --workload strbuild`.
 
-## The keyed collections — one family, the values in the entries
+## The keyed collections — one primitive table
 
-The std `nmapset` package (no deps of its own) is rut's keyed-collection
-surface, and it spells ONE way: `HashMap<K, V>` and `HashSet<T>` — one
-class per name (one name = one type). The key type parameter admits
-the closed set (`i8 | … | bytes`, compile-time at every
-instantiation), and every val lives IN the host table's entries:
+`map<K, V>` is the language's one keyed collection — a core boot
+primitive, not a package: no host package, no crossing, no `opaque`
+key/value box, and no embedder row. The key set is closed
+(`i8 | … | bytes`, checked at every concrete formation); a read answers
+`?V`, a hit returns the stored cell (two reads of one key name one cell
+until a replace, and a held alias keeps the old cell alive), and
+iteration yields the entry pair `(K, V)` in birth order. A set is the
+unit map `map<K, nil>` — keys only. The literal/index/compound/pair
+forms live on
+[Primitive types](../docs/src/reference/primitive-types.md#keyed-tables--mapk-v).
 
-- **One crossing carries key AND value.** Since the nmap-hostvals
-  value migration the wrapper is pure delegation (`HashMap { t:
-  opaque }`) — put/get/has/remove/len are each ONE host crossing: a
-  prim `V` crosses as the 8 slot bytes (zero cells, zero copy), a
-  reference `V` shares its OWN cell into the entry — aliasing IS the
-  cell (two gets of one key name ONE cell, writes through a recovered
-  value land in the map, values release in-crossing on replace/remove
-  and at the map's death). `HashMap<K, i64>`, `<K, u64>`, `<K, f64>`,
-  an `i32` val, a record `Pt` val, a bare `V` in a generic body — the
-  same machinery at different `V`. The old rut-side `[?V]` sidecar is
-  HISTORY: handle-indexed and append-only after the nmapset-hostops
-  takeover (whose headline was killing the grow drain — `refvals`
-  exec −32%), deleted outright by the value migration — the migration
-  is also when nmapset-hostops phase 2's "zero loops" claim first
-  became TRUE of the file (the
-  measured record: fuel −30…−41%, prim-row VM heap to HUNDREDS of
-  bytes, in `benches/README.md`'s nmap-hostvals section). (An
-  alias-row form that routed the 64-bit vals to native-val-column
-  classes was repealed the day it landed — one name = one type — and
-  the column classes themselves were REMOVED with the takeover,
-  unreached by any public spelling since the repeal; the columns'
-  host crossings remain as legacy escape hatches.)
-- **The map is an `opaque`, and `opaque` has two kinds.** The `t`
-  field addresses a store entry of the Host kind — a HostOpaque (the
-  map's own host payload, one per map, borrow-checked by Rust's TypeId
-  on every crossing); the other kind, RutOpaque, is a rut value held
-  host-side. Two kinds, two identity worlds — TypeId exists only on
-  the Host path; rut-side `downcast` and `is` never consult it
-  ([opaque](../docs/src/reference/opaque.md) and
-  [value boundary](../docs/src/reference/value-boundary.md) law).
-- **`HashSet<T>`** is the host table alone, no machinery about vals.
-- **May spell differently than you expect**: no float KEYS (the
-  equality contract), no narrow-val columns, no bool val column (the
-  `?bool` nil-law gap), and no iteration surface yet (json's map
-  ENCODE waits on it).
+The JSON wrapper family rides the same table: `JMapStr<V>` /
+`JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>` are
+decode-only wrappers over `map<K, V>`. A `bytes`-keyed map still answers
+the bytes-keys disclosure ("this key type has no JSON spelling") through
+`JMapBytes::decode` — the wrapper exists so the law is testable (the
+`dec_hm_bytes_key` pin holds verbatim).
 
-The internal column classes (`Prim`-prefixed, one per val kind) were
-REMOVED in the nmapset-hostops batch — they had been nmapset-private
-implementation names, spelled nowhere in a public surface (grep-pinned,
-LSP completing only the family), and went UNREACHED the day the alias
-rows were repealed: every spelling resolved to the family class and its
-sidecar, so the classes carried dead weight. Their native val columns
-were real and priced (fuel +15-18 %, 324 B vs MiB); the columns' host
-CROSSINGS stay
-bound as legacy escape hatches, and a differently-named public column
-class remains the recorded future shape. The set never had a prim-named
-twin; `HashSet` has always been the one spelling.
-
-
-One unchanged corner: json's decode-side diagnostics did NOT move — a map
-keyed by `bytes` diagnoses exactly as before ("this key type has no
-JSON spelling"), because the decode wrapper family carries the law:
-`JMapBytes::decode` always answers the bytes-keys disclosure error (the
-wrapper exists so the law is testable; the `dec_hm_bytes_key` pin
-holds verbatim).
-
-Consumer-visible behavior of a put/get/has is the exact class the
-spelling names — `HashMap<i32, i64>` IS the generic class, one
-crossing per op, values in the entries. The repeal's movers, on
-record: checksums IMMOVABLE (the op
-stream does not move — `nmap-primmap`'s pin stayed `734932704`),
-fuel/heap re-seated to the sidecar's measured cost (17,950,301 →
-20,903,285 fuel; 324 B → 3,539,324 B heap —
-`benches/README.md`'s
-type-name-law section; the sidecar's story ends with the nmap-hostvals
-migration).
 Run recipe:
 
-- **A module dir**: `[deps]` nmapset by path — `rut run <dir>`.
+- **A module dir**: no keyed-collection dep — `map<K, V>` is ambient.
+  `rut run <dir>`.
 - **A taste in ten lines**:
-  `let m = HashMap<str, i64>::new(); m.put(k, v); let v = m.get(k);`
+  `let m = map<str, i64>{ "a": 1 }; m["b"] = 2; let v = m["a"];`
 - **The bench rows**: `node benches/run.mjs --workload
   nmapset-int`, `--workload nmap-hashset`, `--workload
-  nmap-knucleotide` (the `nmap-primmap` twin was RETIRED with the
-  nmapset-hostops takeover — see `benches/README.md`'s section).
+  nmap-knucleotide` (the workload NAMES are historical; the rows run the
+  primitive table — the `nmap-primmap` twin was retired with the
+  nmapset-hostops takeover, see `benches/README.md`'s section).
 
 ## The std `http` lane — two pkgs, one feature, an async-only face
 

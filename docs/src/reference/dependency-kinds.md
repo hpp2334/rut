@@ -25,8 +25,7 @@ unknown key it now is — `manifest: unknown key 'peer-deps'`.
   "name": "json",
 
   "deps": {
-    "strbuild": { "path": "../strbuild" },
-    "nmapset":  { "path": "../nmapset" }
+    "strbuild": { "path": "../strbuild" }
   }
 }
 ```
@@ -166,7 +165,7 @@ and — by instantiation independence — its exported generic decls ride
   bundle is a declaration surface (no generics), and a lib of concrete
   classes (`http`, `ink`, `strbuild`) crosses on its surface's inherent
   rows with its whole closure riding inside;
-- **generic owners deliver too** — `flow`, `nmapset`, `json`,
+- **generic owners deliver too** — `flow`, `json`,
   `futures` carry their generic bodies as templates in the binaries,
   so a consumer's `JsonArr<Todo>` or `decode_json<JsonArr<Todo>>`
   compiles **at the consumer's link**: a shape the ledger lacks
@@ -178,8 +177,8 @@ and — by instantiation independence — its exported generic decls ride
   refuses at the mount (corrupt or doctored — re-pack the directory).
   And a bundle is **closed**: every dep its manifest
   declares rides as an in-archive group, so a bundle-mounted json
-  carries `strbuild` and `nmapset` inside — the ordinary
-  closure law, nothing to supply at the consumer's side.
+  carries `strbuild` inside — the ordinary closure law,
+  nothing to supply at the consumer's side.
 
 ## Semantics
 
@@ -347,7 +346,7 @@ through the bundle's scope ledger ([Module bundles](bundles.md)).
 ```
 
 One row is the whole story: the zip is closed, and json's own
-`deps` — `strbuild` and `nmapset` — ride inside it as embedded
+`deps` — `strbuild` — ride inside it as embedded
 trees, so every wrapper family resolves wherever json travels. The
 same shape works with `path` rows into your own tree, and with a
 `.rutbundle` url when the compiled wire is what you want; the walk

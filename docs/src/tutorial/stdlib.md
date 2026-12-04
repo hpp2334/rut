@@ -198,43 +198,44 @@ O(1) `?[T]` view that writes through to the parent, stays attached when
 the parent grows, and traps on `push`/`pop` (copy the elements out to
 grow or shrink).
 
-## `nmapset` — keyed collections
+## Keyed collections — `map<K, V>`
 
 ```rut
-use nmapset::{ HashMap, HashSet };
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("nmapset");
-    let counts: HashMap<str, i32> = HashMap();
+    let log = Logger("map");
+    let counts: map<str, i32> = map<str, i32>{};
     let fresh = counts.put("rut", 1);          // answers true when the key was NEWLY added
-    let n = 0;
-    let hit = counts.get("rut");   // ?i32 — nil means absent
+    let n = 1;
+    let hit = counts["rut"];       // ?i32 — nil means absent
     if (hit != nil) { n = hit! + 1; }   // the guard; inside it the assert cannot trap
     let there = counts.has("rut");             // membership
     let gone = counts.remove("runs");         // answers whether it was there
     let size = counts.len();
+    counts["runs"] = 2;                       // index write: insert or replace
 
-    let seen: HashSet<str> = HashSet();
-    let first = seen.put("x");     // true — newly added
-    let again = seen.put("x");     // false
+    let seen: map<str, nil> = map<str, nil>{ "x": nil };  // a set is the unit map
+    let first = seen.put("y", nil);            // true — newly added
+    let again = seen.put("x", nil);            // false — already there
     log.info(f"fresh={fresh} n={n} has={there} removed={gone} len={size}");
-    log.info(f"first={first} again={again}");
+    log.info(f"first={first} again={again} setlen={seen.len()}");
 }
 ```
 
 ```text
 fresh=true n=2 has=true removed=false len=1
-first=true again=false
+first=true again=false setlen=2
 ```
 
 Keys come from a fixed set — integers, `bool`, `str`, `bytes` (no
-floats: they have no stable equality contract) — hashed by the host; a
-user-defined key escapes by encoding canonically to `bytes`. A hit
-returns the stored cell, not a copy. There is no iteration surface:
-maps and sets answer questions, they don't walk. Construction spells
-the call form — `HashMap()` / `HashSet()` are the designated `new`;
-`with_capacity(n)` stays named.
+floats: they have no stable equality contract); a user-defined key
+escapes by encoding canonically to `bytes`. A read answers `?V` and a
+hit returns the stored cell, not a copy. Iteration yields the entry
+pair in birth order: `for (const (k, v) of counts)`. A set is the unit
+map `map<K, nil>` — keys only, membership via `has`/index writes; there
+is no set type and no set-literal shorthand. Construction spells
+`map<K, V>{}` or `map<K, V>::new()`; `with_capacity(n)` stays named.
 
 ## `flow` — the push pipeline
 
@@ -283,11 +284,11 @@ Three laws to know:
   carries the identity member (a chain re-enters as a source), and the
   built-in sequences — which can never carry members — enter through
   the spelled wrappers (`ArrFlow<T>`, `StrFlow`, `BytesFlow`). The
-  sinks (`FromFlow<E>`, the no-self member
-  `fn from_flow(it: Flow<E>) -> Self`) are carried by `ArrFlow<T>`
-  (`collected()` unwraps the `[T]`) and `SetFlow<T>` (`items()`).
-  Wrappers are explicit manufacture at the call site, never
-  auto-inserted.
+  sink (`FromFlow<E>`, the no-self member
+  `fn from_flow(it: Flow<E>) -> Self`) is carried by `ArrFlow<T>`
+  (`collected()` unwraps the `[T]`; a set is `map<T, nil>`, so there
+  is no set wrapper). Wrappers are explicit manufacture at the call
+  site, never auto-inserted.
 - **`map` introduces a new type variable.** Annotate the lambda, spell
   the type argument (`.map<i32>(..)`), or pass a fn path — a lambda
   that spells nothing diagnoses with the fix.
@@ -400,8 +401,9 @@ must fail calls `w.fail(kind)`) and `pub fn decode(r: JsonReader) ->
 (?Self, ?DecodeJsonError)`. The cursor speaks JSON grammar — `key`,
 `string`, `int`/`float`, `boolean`, `null`, `begin_*`/`end_*`, `skip`,
 and the terminal `finish()` — while width lives in the wrapper schema
-(`JsonArr<T>` for `[T]`, the map/set family); those wrappers mount
-automatically when their packages are in your program. Error values are
+(`JsonArr<T>` for `[T]`, the `JMap*` family for the ambient
+`map<K, V>` primitive); those wrappers mount
+automatically when json is in your program. Error values are
 a kind enum plus a struct with `.at`/`.got`/`.expected` (decode) or
 `.at`/`.path` (encode) — see [errors and optionality](errors.md).
 

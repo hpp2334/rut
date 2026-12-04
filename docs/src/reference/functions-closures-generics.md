@@ -208,5 +208,5 @@ parameters reject `requires`):
   `fn hold<T, U requires [T]>(x: U)`.
 - Generic **classes** take bounds on their parameters — the bound
   records on the class descriptor and admits every instantiation:
-  `pub class HashMap<K requires i8 | .. | bytes, V>` (see
-  [Built-in generic types](builtin-generic-types.md)).
+  `pub class Slot<T requires i32 | i64> { .. }` — the same admission
+  law as a fn's `requires`.

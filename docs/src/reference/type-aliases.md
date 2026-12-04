@@ -145,15 +145,13 @@ ridge geo
 - **Class generics take bounds; struct/interface/surface generics do not**:
 
   ```rut
-  pub class HashMap<K requires i8 | .. | str | bytes, V> { .. }
+  pub class Slot<K requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64> { .. }
   ```
 
   The bound records on the class descriptor and admits every
-  instantiation: a key type outside the set fails **at the
-  instantiation site** (see
-  [Built-in generic types](builtin-generic-types.md)). Inside the
-  class's method bodies the union contract applies through the class's
-  own `requires`.
+  instantiation: a type outside the set fails **at the instantiation
+  site**. Inside the class's method bodies the union contract applies
+  through the class's own `requires`.
 
 See also [Functions, closures, and generics](functions-closures-generics.md)
 for the bound grammar in context.

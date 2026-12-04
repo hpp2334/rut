@@ -157,9 +157,8 @@ declaration surface whose bodies the embedder binds.
 |---|---|---|
 | `ink_host` | host pkg | `create_logger(name: str) -> opaque`, `logger_log(log: opaque, level: i32, msg: str)` |
 | `ink` | rut pkg (over `ink_host`) | the `Logger` class |
-| `flow` | rut pkg (`nmapset` as a dep) | the push pipeline (`Flow<E>`, the wrappers) |
-| `nmap_host` / `nmapset` | host pkg + rut pkg | the native key table; `HashMap`/`HashSet` |
-| `json` | rut pkg (`strbuild` + `nmapset` as deps) | `encode_json` / `decode_json` / `decode_json_bytes` + the serde interfaces and the wrapper families |
+| `flow` | rut pkg | the push pipeline (`Flow<E>`, the wrappers — no container dep) |
+| `json` | rut pkg (`strbuild` as a dep) | `encode_json` / `decode_json` / `decode_json_bytes` + the serde interfaces and the wrapper families (the keyed table is the `map` primitive) |
 | `strbuild_host` / `strbuild` | host pkg + rut pkg | the builder rows; the `StringBuilder` class |
 | `calc` | rut pkg (over `calc_host`) | the generic float surface — the `math` module (`sqrt<T requires f32 \| f64>`, the width falls out of the argument) |
 | `calc_host` | host pkg | the math rows + the `PI` constants (bound bare at its root, re-exported through `calc`'s `math`) |
@@ -167,6 +166,11 @@ declaration surface whose bodies the embedder binds.
 | `http_host` / `http` | host pkg (a mod-tree surface: `net/` + `stream/`) + rut pkg | the std HTTP lanes |
 | `sse` | rut pkg (over `http` + `futures`) | the WHATWG `text/event-stream` surface — `EventSource` reconnects + `SseParser` |
 | `bench-cross` | host pkg | the crossing-tax benchmark rows |
+
+Keyed collections are **not** a package: `map<K, V>` is a core boot
+primitive — the literal/index/compound/pair forms, the closed key set,
+and the "a set is `map<K, nil>`" rule live on
+[Primitive types](primitive-types.md#keyed-tables--mapk-v).
 
 ### `ink_host` and `ink` — logging
 
@@ -233,10 +237,10 @@ carries the identity member (a chain re-enters as a source), and the
 built-in structural targets (which can never carry members) enter
 through the spelled adapter wrappers `ArrFlow<T>`, `StrFlow`, and
 `BytesFlow`. `FromFlow<E>` is the no-self sink member
-`fn from_flow(it: Flow<E>) -> Self` — carried by the wrappers
-`ArrFlow<T>` (with `collected()` unwrapping the `[T]`) and `SetFlow<T>`
-(with `items()`). Nothing is auto-inserted: the call site spells the
-wrapper, every time.
+`fn from_flow(it: Flow<E>) -> Self` — carried by the wrapper
+`ArrFlow<T>` (with `collected()` unwrapping the `[T]`). A set is
+`map<T, nil>` — there is no set wrapper. Nothing is auto-inserted: the
+call site spells the wrapper, every time.
 
 ```rut
 use flow::{ Flow, IntoFlow, FromFlow, ArrFlow };
@@ -267,50 +271,17 @@ picked=3
 | `filter(p: fn(E) -> bool) -> Self` | keep the elements the predicate admits |
 | `take(n)` / `skip(n)` | the first `n` / everything after the first `n` — the counter is a record the drive mutates, so a drained stage stays drained |
 | `count() -> i32` / `for_each(f)` / `fold<R>(init, f) -> R` / `enumerate() -> Flow<(i32, E)>` | the one-drive consumers |
-| `W<T>::from_flow(it: Flow<E>) -> W<T>` | the sink — `FromFlow<E>`'s no-self member, carried by `ArrFlow<T>` and `SetFlow<T>`; `collected()` / `items()` unwrap the materialized container |
+| `W<T>::from_flow(it: Flow<E>) -> W<T>` | the sink — `FromFlow<E>`'s no-self member, carried by `ArrFlow<T>`; `collected()` unwraps the materialized container |
 | `for (x of chain)` | chains are iterable — the `[iterable]` member on `Flow<E>` feeds the ordinary desugar |
 
 **Import the interfaces you spell and the pipeline type**: `use flow::{
 Flow, IntoFlow, FromFlow }` — the use-both law names each one.
 
-**Deferred, documented**: `IntoFlow` for the mapset — nmapset HAS the
-walk (its `[iterable] iterate` on both classes), but no `into_flow`
-member; the wrapper law puts that member in the type's own body, and
-growing it nmapset-side would point nmapset back at flow
-(inverting the flow → nmapset dependency direction). Until that call is
-made, a set is materialized from a pipeline only through the sink
-(`SetFlow<T>::from_flow`). A map sink is also absent (nmapset's
-`HashMap` has no wrapper family in flow yet — json's decode-only
-`JMap*` wrappers are the precedent such a family would follow).
-
-### `nmapset` — `HashMap`/`HashSet`
-
-Thin wrappers over the native key table (`nmap_host` rows): the whole
-state is one `opaque` handle, every method one host call.
-
-```rut
-pub class HashMap<K requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | bool | str | bytes, V> {
-    [constructor] pub fn new() -> Self;
-    pub fn with_capacity(n: i32) -> Self;
-    pub fn put(self, k: K, v: V) -> bool;      // true = newly inserted
-    pub fn get(self, k: K) -> ?V;                  // the STORED cell, not a copy
-    pub fn has(self, k: K) -> bool;
-    pub fn remove(self, k: K) -> bool;
-    pub fn len(self) -> i32;
-}
-pub class HashSet<T requires ..same key set..> { new, with_capacity, put, has, remove, len }
-```
-
-Both classes designate `new` — `HashMap()` / `HashSet()` spell the
-construction; `with_capacity` stays a named constructor.
-
-Laws: the key set is closed (no floats — no stable equality; encode a
-custom key canonically to `bytes`); `get` answers the stored cell, so two
-gets of one key name one value until a replace; values release host-side.
-`str` keys hash by content; `str` keys also carry `*_range(parent, off,
-len)` members keyed by a byte range of the parent string — a range key is
-the same key as its content, with no key cell minted on a probe
-([string views](string-views.md)).
+**Deferred, documented**: a map sink is absent — a map is a primitive
+with no flow wrapper family (json's decode-only `JMap*` wrappers are the
+precedent such a family would follow), and the primitive's own pair
+iteration (`for (const (k, v) of m)`) is the walk. Pipelines carry
+sequences; keyed tables are not drained through them.
 
 ### `calc` — the generic float surface
 
@@ -352,8 +323,8 @@ methods are core's, not `calc`'s.
 ### `json` — the serde package
 
 Pure rut, zero host fns — offering json adds no host bindings. Its
-container wrapper families are json's OWN source, and `strbuild` and
-`nmapset` are plain `deps` that ride along transitively
+container wrapper families are json's OWN source, and `strbuild` is the
+plain `dep` that rides along transitively
 ([dependency kinds](dependency-kinds.md)).
 
 ```rut
@@ -394,8 +365,7 @@ member/element after the first requires one.
   | `JsonU64` | `u64` | decode-only — satisfaction is per-interface, so it satisfies `JsonDeserialize` alone (an out-of-`i64`-range producer has no encode row); `get()` unwraps |
   | `SOpt<T requires JsonSerialize \| JsonDeserialize>` | `?T` | both; `nil` → `null`, `null` → `nil`; `get()` unwraps (admission needs ANY union member — `SOpt<JsonU64>` admits through `JsonDeserialize` — while the `encode` member is the one a decode-only `T` cannot satisfy: `` `JsonU64` has no method `encode` ``) |
   | `JsonArr<T requires JsonSerialize \| JsonDeserialize>` | `[T]` | both; `to_arr()` unwraps |
-  | `JMapStr<V>` / `JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>` | `HashMap<K, V>` per key shape | decode-only (over nmapset's `HashMap`); `to_map()` unwraps — `JMapBytes` answers the bytes-keys disclosure, and `{}` is a legal empty map |
-  | `JSet<T requires JsonDeserialize>` | `HashSet<T>` | decode-only (over nmapset's `HashSet`); `to_set()` unwraps — **uninstantiable as declared**: nmapset's `HashSet<T>` requires a primitive key type, while this row requires `JsonDeserialize`, and no type satisfies both |
+  | `JMapStr<V>` / `JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>` | the primitive `map<K, V>` per key shape | decode-only; `to_map()` unwraps — `JMapBytes` answers the bytes-keys disclosure, and `{}` is a legal empty map |
 
 - **Numbers**: `i64` accepts integer lexemes only (overflow/decimal
   lexeme = `WrongType`, never a silent wrap); `f64` parses IEEE-exact in
@@ -412,8 +382,9 @@ member/element after the first requires one.
   wrong kind, a key outside an object, or a dangling key.
 - `decode_json_bytes` is strict UTF-8 (`InvalidUtf8`), never lossy.
 - **Ownership**: json owns everything — the interfaces AND the
-  container wrapper families (json's own source); `nmapset` is a plain
-  `dep`, so the wrappers' `use` heads resolve in every consumer's
+  container wrapper families (json's own source); `strbuild` is the
+  plain `dep`, and the keyed wrappers ride the ambient `map<K, V>`
+  primitive, so the wrappers' `use` heads resolve in every consumer's
   closure ([dependency kinds](dependency-kinds.md)).
 - The writer accumulates through `strbuild`'s `StringBuilder`; the reader
   rides the core `code_at`/`starts_with` primitives and O(1) string
@@ -607,7 +578,7 @@ For the common accumulator shape no builder is needed at all:
   `rut_std::async_host::pkg()`) on the chain ([embedding](embedding.md)).
   The `rut` CLI offers the tree packages a loose file names by `use`
   ([the rut CLI](cli.md)).
-- The rut packages over host rows (`ink`, `strbuild`, `nmapset`,
+- The rut packages over host rows (`ink`, `strbuild`,
   `futures`, `http`) pull their decl pkg along (`deps`) — the embedder
   pairs the mount with the bodies (`rut_std::logger::pkg()` et al),
   exactly ink + `logger::pkg`. `json`, `flow`, and `sse` pull their

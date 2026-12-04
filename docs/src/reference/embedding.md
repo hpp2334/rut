@@ -224,7 +224,7 @@ page's compile lane accepts an optional consumer manifest (jsonc)
 beside the source — `compile_manifest` on the wasm engine (a manifest
 that does not parse returns as a span-0 diagnostic) — while plain
 `compile` defaults the program's declaration to the offered lib
-names (`ink_host`, `nmap_host`, `ink`, `nmapset`, `flow`,
+names (`ink_host`, `ink`, `flow`,
 `async_host`, `futures`, `strbuild_host`, `strbuild`, `json`, `calc` —
 `core` is auto-offered, its `core_host` rows engine-bound, so offering
 it is free by law), computed from the
@@ -462,7 +462,6 @@ blanket-install their subset):
 |---|---|
 | `math::pkg()` | `calc`'s float functions, both widths |
 | `logger::pkg(sink)` | `ink_host`'s two rows, routed to a `FnMut(&str)` sink |
-| `nmap::pkg()` | the native key table behind `nmapset` ([stdlib](stdlib.md)) |
 | `strbuild::pkg()` | the string builder's rows behind `strbuild` ([stdlib](stdlib.md)) — growth is charged against the embedder's heap budget |
 | `async_host::pkg()` | the launcher rows (`__launch`/`__abort`/`__sleep`/`__sleep_yield`) |
 | `http::pkg()` | the std HTTP lanes over reqwest (native builds; the `http` cargo feature, default-off); `http::pkg_with(f)` is the fixture twin, returning `(HostPkg, HttpFixture)`; `http::pkg_over(Arc<dyn HttpBackend>)` binds the same seven rows over YOUR transport, and on wasm32 `http_wasm::pkg_fetch()` binds them over the browser's `fetch` ([below](#the-std-http-lane--your-own-transport-pkg_over)). The `http_host` surface is a mod tree — the rows register scope-relatively (`net::http_send` + the readbacks, `stream::http_body`/`http_stream_next`) |
