@@ -59,7 +59,7 @@ fn load() -> rut_driver::Bundle {
 }
 
 fn session(fuel: u64, heap: u64) -> rut_vm::interp::Vm {
-    // the manifest lane: `rut.jsonc` carries json + nmapset (CDN bundles
+    // the manifest lane: `rut.jsonc` carries json (a CDN bundle
     // — the LIGHT consumer world — the manifest header owns that
     // story), the packer mounts exactly the declared closure — then the
     // run chain (the core prelude auto-rides; the host bodies ride the binding
@@ -70,9 +70,6 @@ fn session(fuel: u64, heap: u64) -> rut_vm::interp::Vm {
         // json's writer rides the strbuild pkg — its `strbuild_host` rows
         // are in this closure's declared set, so the bodies install here
         .host(rut_std::strbuild::pkg())
-        // nmapset's bundle carries `nmap_host` — its bodies bind beside
-        // the writer's (the ledger law brought the group in)
-        .host(rut_std::nmap::pkg())
         .host(rut_std::math::pkg()) // calc: .d.rut ↔ bodies, checked at compile
         .build()
         .compile()

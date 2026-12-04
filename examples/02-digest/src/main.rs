@@ -114,7 +114,7 @@ fn load(base: &std::path::Path) -> Result<rut_driver::Bundle, rut_driver::RunErr
 
 fn main() {
     // the manifest lane: this dir's `rut.jsonc` carries the deps
-    // (`json` + `nmapset` as CDN bundles — the LIGHT consumer world; the
+    // (`json` as a CDN bundle — the LIGHT consumer world; the
     // manifest header owns that story), the packer mounts exactly the
     // declared closure — then the run chain (the core prelude auto-rides;
     // the host bodies ride the binding lane), verify, drive
@@ -125,9 +125,6 @@ fn main() {
         // json's writer rides the strbuild pkg — its `strbuild_host` rows
         // are in this closure's declared set, so the bodies install here
         .host(rut_std::strbuild::pkg())
-        // nmapset's bundle carries `nmap_host` — its bodies bind beside
-        // the writer's (the ledger law brought the group in)
-        .host(rut_std::nmap::pkg())
         .host(rut_std::math::pkg()) // calc: .d.rut ↔ bodies, checked at compile
         .build()
         .compile()

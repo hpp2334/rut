@@ -491,7 +491,7 @@ const JSON: &str = r#"
 
   "dev-deps": {
 "gen":   { "path": "../gen" },
-"nmapset": { "path": "../nmapset" }
+"flow":  { "path": "../flow" }
   }
 }
 "#;

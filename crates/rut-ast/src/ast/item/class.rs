@@ -97,7 +97,7 @@ pub struct ClassNode {
     pub name: Name,
     pub generics: Vec<IdentId>,
     /// admission-only bounds on the class's own generics
-    /// (`class HashMap<K requires Hashable, V>`)
+    /// (`class Pair<K requires Hashable, V>`)
     pub requires: Vec<(IdentId, TyRef)>,
     /// the positional one-field decl (`class JsonI64(i64);`) — arms the
     /// call construction at the checker

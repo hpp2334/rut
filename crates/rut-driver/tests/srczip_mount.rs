@@ -17,29 +17,33 @@ fn entries_of(list: &[(&str, &str)]) -> Vec<(String, Vec<u8>)> {
 }
 
 #[test]
-fn parse_srczip_mounts_the_real_std_nmapset() {
+fn parse_srczip_mounts_the_real_std_json() {
     // the current std envelope — committed, immutable, the exact
     // bytes a primed cache serves for the pinned url (the dist/std
     // mirror of the std-vNN cut)
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../dist/std/nmapset.zip");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../dist/std/json.zip");
     let bytes = std::fs::read(path).expect("the committed std envelope");
     let program = rut_driver::Bundle::parse_srczip(&bytes).expect("the real zip mounts");
-    assert_eq!(program.root(), "nmapset");
-    let specs: Vec<&str> = program.pkgs().iter().map(|p| p.name()).collect();
+    assert_eq!(program.root(), "json");
+    let mut specs: Vec<&str> = program.pkgs().iter().map(|p| p.name()).collect();
+    specs.sort_unstable();
     assert_eq!(
         specs,
-        vec!["nmapset", "nmap_host"],
-        "the embedded group mounts under its ROW's key — the per-row          binding law (the identity stays in the directory layout, the          fp verification keeps the anti-tamper law)"
+        vec!["json", "pouch", "strbuild", "strbuild_host"],
+        "the embedded groups mount under their ROW keys — the per-row          binding law (the identity stays in the directory layout, the          fp verification keeps the anti-tamper law)"
     );
     let root = &program.pkgs()[0];
-    assert_eq!(root.manifest().name.as_deref(), Some("nmapset"));
+    assert_eq!(root.manifest().name.as_deref(), Some("json"));
     assert_eq!(
         root.mode(),
         Mode::Impl,
         "the lib root stages as a source body"
     );
-    let host = &program.pkgs()[1];
-    assert_eq!(host.manifest().name.as_deref(), Some("nmap_host"));
+    let host = program
+        .pkgs()
+        .iter()
+        .find(|p| p.name() == "strbuild_host")
+        .expect("strbuild's host group rides json's closure");
     // the host pkg's `.d.rut` surface lowers to host rows — the
     // demand-side read answers them
     let rows = rut_driver::Bundle::builder()

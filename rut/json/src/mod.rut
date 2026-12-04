@@ -44,15 +44,15 @@
 //
 // THE DEPENDENCY DIRECTION (the serde model): json owns the interfaces;
 // ALL container wrappers live in json (the wrapper family at the foot
-// of this file, over the nmapset dep); user types satisfy the
-// interfaces STRUCTURALLY — by spelling the members in their own
-// bodies. No runtime reflection, no registration, no
-// containers -> json.
+// of this file — the keyed table is the ambient `map<K, V>` primitive);
+// user types satisfy the interfaces STRUCTURALLY — by spelling the
+// members in their own bodies. No runtime reflection, no registration,
+// no containers -> json.
 //
 // THE WRAPPER LAW: primitives and bare containers never satisfy
 // anything — they have no members to have. The wrapper families
 // (`JsonI64`, `JsonF64`, `SOpt`, `JsonArr`, and the foot-of-file
-// `JMap*`/`JSet`) are the spelled, per-call manufacture:
+// `JMap*`) are the spelled, per-call manufacture:
 // `encode_json(JsonI64(64))`, never `encode_json(64)` — nothing is
 // auto-inserted, forever.
 //
@@ -97,12 +97,12 @@
 // READER closes the loop: a `\uD800` escape with no valid pair is
 // `Unexpected`, never a silent replacement char.
 //
-// THIS BASE FOLLOWS THE ONE-SEQUENCE LAW: `[T]` is the only sequence.
-// The reader/writer grow over fixed `[?T]`/`[T]` columns sized by their
-// own limits. The container wrapper rows (`JsonArr` over `[T]`; the
-// `HashMap`/`HashSet` family via nmapset) ride the wrapper families
-// below — json's own source, the peers plain `deps` (no presence
-// gating).
+// BOTH LAWS HOLD HERE: the one-sequence law makes `[T]` the only
+// sequence (the reader/writer grow over fixed `[?T]`/`[T]` columns
+// sized by their own limits, and `JsonArr` wraps `[T]` directly); the
+// map law makes the keyed table the ambient `map<K, V>` primitive (the
+// `JMap*` family below). No container dependency: no pouch, no
+// nmapset.
 
 use core::{ decode_utf8 };
 use strbuild::{ StringBuilder };
@@ -2049,32 +2049,32 @@ fn utf8_err(byte: u32, at: i32) -> ?DecodeJsonError {
 
 // ---- the container wrapper family (json's own source) --------------
 //
-// The old `[peer-deps]` group files (group-nmapset.rut) folded here when
-// the peer key retired: the wrappers are plain root-module source, and
-// `nmapset` is a plain dep (the manifest's row), so every consumer gets
-// the whole surface and the packed bundle carries the deps closed (the
-// v12 `deps/` wire). `[T]` is the only sequence (the one-sequence law):
-// `JsonArr` wraps it directly; there is no second array wrapper.
+// The old `[peer-deps]` group files folded here when the peer key
+// retired: the wrappers are plain root-module source with NO container
+// dependency. Under the one-sequence law `[T]` is the only sequence,
+// so `JsonArr` (above) wraps it directly — there is no second array
+// wrapper; under the map law the keyed table is the ambient
+// `map<K, V>` primitive, so the `JMap*` family below needs no package.
 //
-// THE WRAPPER LAW (the structural-interfaces fork): a builtin sequence
+// THE WRAPPER LAW (the structural-interfaces fork): a bare container
 // carries no members, and satisfaction is having the members on the
-// type's own body — json cannot grow members on another module's class,
-// and a bare container never derives. The wrapper is the spelled
-// manufacture: `encode_json(JsonArr(rows))` at the entry,
+// type's own body — json cannot grow members on another module's
+// class, and a bare container never derives. The wrapper is the
+// spelled manufacture: `encode_json(JsonArr(rows))` at the entry,
 // `decode_json<JsonArr<DocRow>>(doc)` at the sink, `to_arr()` unwraps.
 
-// ---- the map/set wrapper family (over the nmapset dep) -------------
+// ---- the map wrapper family (over the ambient map primitive) -------
 //
 // One wrapper per KEY SHAPE (`JMapStr`, `JMapI64`, `JMapBool`,
-// `JMapU64`, `JMapBytes`) plus `JSet<T>`: the KEY is a primitive, and
-// primitives carry no members, so the key-text parse cannot dispatch
-// through the type — it is baked into the wrapper. The key law (the
-// survey §2.6's prim-key policy): `str` verbatim, integers decimal,
-// `bool` true/false; an unparsable key text is WrongType naming the
-// text; duplicates that normalize together ("01" and "1") are LAST
-// WINS — nmapset's `put` semantics. (`f64` keys have no row: the union
-// bound never admitted them — floats have no stable equality contract
-// — so there was never a shape to wrap.) `bytes` keys have no JSON
+// `JMapU64`, `JMapBytes`): the KEY is a primitive, and primitives
+// carry no members, so the key-text parse cannot dispatch through the
+// type — it is baked into the wrapper. The key law (the survey §2.6's
+// prim-key policy): `str` verbatim, integers decimal, `bool`
+// true/false; an unparsable key text is WrongType naming the text;
+// duplicates that normalize together ("01" and "1") are LAST WINS —
+// the table's `put` semantics. (`f64` keys have no row: the key union
+// never admits them — floats have no stable equality contract — so
+// there was never a shape to wrap.) `bytes` keys have no JSON
 // spelling: the wrapper exists so the LAW is testable — an empty
 // object `{}` is a legal empty map, and any member answers WrongType
 // with the disclosure in `expected`.
@@ -2083,16 +2083,11 @@ fn utf8_err(byte: u32, at: i32) -> ?DecodeJsonError {
 // scalar values ride json's wrapper shapes (`JsonI64`, `JsonU64`, …)
 // — a bare primitive value cannot satisfy the bound, so
 // `JMapStr<JsonU64>` is the u64-valued spelling, `to_map()` answers
-// `HashMap<str, JsonU64>`, and each entry reads through its own
-// `get()`.
+// `map<str, JsonU64>`, and each entry reads through its own `get()`.
 //
-// THE ENCODE HALF IS NOT LANDED — disclosed, not dropped silently:
-// json can encode a map only by WALKING it, and nmapset ships no
-// iteration surface (`keys`/`values`/`iter`). An nmapset iteration
-// surface is the recorded menu item, and the encode wrappers land
-// with it. The decode half is functional.
-
-use nmapset::{ HashMap, HashSet };
+// THE ENCODE HALF IS NOT LANDED — the map is iterable (pairs), so the
+// walking encode wrappers are a follow-up; the decode half is
+// functional.
 
 // ---- the key-text folds (§2.6), one private fn per key shape ------
 
@@ -2163,9 +2158,9 @@ fn map_err(at: i64, kt: str, want: str) -> DecodeJsonError {
 
 // ---- the family ----------------------------------------------------
 
-pub class JMapStr<V requires JsonDeserialize>(HashMap<str, V>) {
+pub class JMapStr<V requires JsonDeserialize>(map<str, V>) {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        let m = HashMap<str, V>::new();
+        let m = map<str, V>::new();
         r.begin_object();
         while (true) {
             let kt = r.key();
@@ -2189,14 +2184,14 @@ pub class JMapStr<V requires JsonDeserialize>(HashMap<str, V>) {
         }
         return (JMapStr(m), nil);
     }
-    pub fn to_map(self) -> HashMap<str, V> {
+    pub fn to_map(self) -> map<str, V> {
         return self.inner;
     }
 }
 
-pub class JMapI64<V requires JsonDeserialize>(HashMap<i64, V>) {
+pub class JMapI64<V requires JsonDeserialize>(map<i64, V>) {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        let m = HashMap<i64, V>::new();
+        let m = map<i64, V>::new();
         r.begin_object();
         while (true) {
             let kt = r.key();
@@ -2223,14 +2218,14 @@ pub class JMapI64<V requires JsonDeserialize>(HashMap<i64, V>) {
         }
         return (JMapI64(m), nil);
     }
-    pub fn to_map(self) -> HashMap<i64, V> {
+    pub fn to_map(self) -> map<i64, V> {
         return self.inner;
     }
 }
 
-pub class JMapBool<V requires JsonDeserialize>(HashMap<bool, V>) {
+pub class JMapBool<V requires JsonDeserialize>(map<bool, V>) {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        let m = HashMap<bool, V>::new();
+        let m = map<bool, V>::new();
         r.begin_object();
         while (true) {
             let kt = r.key();
@@ -2257,14 +2252,14 @@ pub class JMapBool<V requires JsonDeserialize>(HashMap<bool, V>) {
         }
         return (JMapBool(m), nil);
     }
-    pub fn to_map(self) -> HashMap<bool, V> {
+    pub fn to_map(self) -> map<bool, V> {
         return self.inner;
     }
 }
 
-pub class JMapU64<V requires JsonDeserialize>(HashMap<u64, V>) {
+pub class JMapU64<V requires JsonDeserialize>(map<u64, V>) {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        let m = HashMap<u64, V>::new();
+        let m = map<u64, V>::new();
         r.begin_object();
         while (true) {
             let kt = r.key();
@@ -2291,14 +2286,14 @@ pub class JMapU64<V requires JsonDeserialize>(HashMap<u64, V>) {
         }
         return (JMapU64(m), nil);
     }
-    pub fn to_map(self) -> HashMap<u64, V> {
+    pub fn to_map(self) -> map<u64, V> {
         return self.inner;
     }
 }
 
-pub class JMapBytes<V requires JsonDeserialize>(HashMap<bytes, V>) {
+pub class JMapBytes<V requires JsonDeserialize>(map<bytes, V>) {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        let m = HashMap<bytes, V>::new();
+        let m = map<bytes, V>::new();
         r.begin_object();
         let kt = r.key();
         if (r.error() != nil) {
@@ -2322,34 +2317,7 @@ pub class JMapBytes<V requires JsonDeserialize>(HashMap<bytes, V>) {
                 )
             );
     }
-    pub fn to_map(self) -> HashMap<bytes, V> {
-        return self.inner;
-    }
-}
-
-// UNINSTANTIABLE AS DECLARED — nmapset's `HashSet<T>` requires its
-// element type in the primitive key union, while this row requires
-// `JsonDeserialize`; no type satisfies both. Kept as the plan's
-// declared row; the decode body stays unexercised until one bound moves.
-pub class JSet<T requires JsonDeserialize>(HashSet<T>) {
-    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        let s = HashSet<T>::new();
-        r.begin_array();
-        while (r.more()) {
-            let (x, e) = T::decode(r);
-            if (e != nil) {
-                return (nil, e);
-            }
-            let _ = s.put(x!);
-        }
-        r.end_array();
-        if (r.error() != nil) {
-            return (nil, r.error());
-        }
-        let ok: ?Self = JSet(s);
-        return (ok, nil);
-    }
-    pub fn to_set(self) -> HashSet<T> {
+    pub fn to_map(self) -> map<bytes, V> {
         return self.inner;
     }
 }

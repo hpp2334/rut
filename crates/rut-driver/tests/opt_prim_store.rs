@@ -7,9 +7,7 @@
 //! walk contributes no children for the raw store, and the module binary
 //! VERSION bumps to 6 to reject stale artifacts.
 //!
-//! Reference payloads (`?str`, `?record`) keep the cell backing — the
-//! nmapset `get`-staleness parity test in `nmapset.rs` pins that side
-//! unchanged.
+//! Reference payloads (`?str`, `?record`) keep the cell backing.
 
 use std::rc::Rc;
 
@@ -431,109 +429,7 @@ fn reads_are_values_not_handles() {
     );
 }
 
-// ---- the raw sidecar under nmapset + the heap-accounting law ----------
-
-const NMAPSET_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/nmapset");
-
-/// `HashMap<i32, i64>` — a PRIMITIVE value V: the `[?V]` sidecar rides the
-/// raw store, so the wrapper's surface law is unchanged (put/get/has/
-/// remove over 1000 keys, several grows, replaces, removes) while the
-/// stored elements are raw payloads. The checksum derives from the values,
-/// so a wrong tag or payload width cannot pass.
-#[test]
-fn nmapset_primitive_values_round_trip_through_the_raw_sidecar() {
-    let src = r#"
-        use nmapset::{ HashMap };
-        entry fn main() -> i64 {
-            let m: HashMap<i32, i64> = HashMap::new();
-            for (let i = 0; i < 1000; i += 1) {
-                if (m.put(i, (i as i64).wrapping_mul(1000003i64))) {
-                    let _ = 0;
-                }
-            }
-            for (let i = 0; i < 1000; i += 2) {
-                let _ = m.put(i, -1);
-            }
-            for (let i = 0; i < 1000; i += 4) {
-                let _ = m.remove(i);
-            }
-            let s: i64 = 0;
-            let live = 0;
-            for (let i = 0; i < 1000; i += 1) {
-                let p = m.get(i);
-                if (p != nil) {
-                    live = live + 1;
-                    s = s.wrapping_add(p!);
-                }
-            }
-            // reference fold: odd i -> i*1000003; i ≡ 2 mod 4 -> -1;
-            // i ≡ 0 mod 4 removed.
-            let want: i64 = 0;
-            let wantlive = 0;
-            for (let i = 0; i < 1000; i += 1) {
-                if (i % 4 == 2) {
-                    want = want.wrapping_add(-1);
-                    wantlive = wantlive + 1;
-                } else if (i % 2 == 1) {
-                    want = want.wrapping_add((i as i64).wrapping_mul(1000003i64));
-                    wantlive = wantlive + 1;
-                }
-            }
-            if (s == want && live == wantlive && m.len() == 750) {
-                return 555;
-            }
-            return -555;
-        }
-    "#;
-    // nmapset pulls the `nmap_host` host pkg through its own [deps]
-    let world = rut_native::dir_pkgs(std::path::Path::new(NMAPSET_DIR))
-        .expect("mount nmapset")
-        .pkgs()
-        .iter()
-        .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
-        .pkg(
-            rut_driver::Pkg::builder("app_main", src, Mode::Impl)
-                .manifest(rut_driver::Manifest::lib("app_main", &["nmapset"]))
-                .build(),
-        )
-        .build();
-    let ctx = world.host_pkg_ctx();
-    for f in ["map_new", "map_len", "map_hput", "map_hfind", "map_hremove"] {
-        assert!(
-            ctx.rows_of("nmap_host").is_some_and(|r| r.contains_key(f)),
-            "the nmap_host surface must cross through the [deps] mount: {ctx:?}"
-        );
-    }
-    let out = compile_world(world);
-    assert!(
-        out.diags.is_empty(),
-        "{}",
-        out.diags
-            .iter()
-            .map(|d| d.msg.clone())
-            .collect::<Vec<_>>()
-            .join("\n")
-    );
-    let prog = out.program.expect("linked program");
-    rut_vm::verify::verify(&prog).expect("verify");
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(50_000_000),
-        heap_limit_bytes: Some(64 * 1024 * 1024),
-        interrupt_every: 1024,
-    };
-    let mut hosts = rut_vm::interp::HostRegistry::new();
-    hosts.install_host_pkg(&ctx, rut_std::nmap::pkg());
-    hosts.verify_against(&ctx.flatten());
-    let mut vm = rut_vm::interp::Vm::builder()
-        .program(Rc::new(prog))
-        .limits(limits)
-        .hosts(hosts)
-        .build()
-        .expect("vm");
-    let v: i64 = vm.call("main", ()).expect("run");
-    assert_eq!(v, 555, "primitive V round-trips through the raw sidecar");
-}
+// ---- the heap-accounting law ----------------------------------------
 
 /// The release walk contributes NO children for a raw-store array (the
 /// plan's "drop/release skips slot release"): a long `[?i64]` run's VM

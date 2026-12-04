@@ -1283,7 +1283,6 @@ dependencies = [
 name = "rut-std"
 version = "0.2.0"
 dependencies = [
- "hashbrown 0.14.5",
  "js-sys",
  "reqwest",
  "rut-ast",

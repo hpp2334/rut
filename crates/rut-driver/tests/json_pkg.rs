@@ -39,7 +39,6 @@ fn vm_at(dir: &str) -> Vm {
         .bundle(program)
         // the host BODY bindings are not program data — they ride the
         // one non-bundle door
-        .host(rut_std::nmap::pkg())
         .host(rut_std::strbuild::pkg())
         .entrypoint(loaded.root())
         .build()
@@ -759,9 +758,6 @@ fn writer_misuse_is_data() {
 
 #[test]
 fn map_families_decode() {
-    // JSet has no fixture: nmapset's HashSet<T> primitive key bound and
-    // JSet's JsonDeserialize bound are mutually unsatisfiable (the
-    // wrapper is disclosed as uninstantiable in json's source).
     for (entry, doc) in [
         ("dec_map_str", "{}"),
         ("dec_map_str", r#"{"k":1}"#),

@@ -24,7 +24,7 @@ pub(crate) use blocks::Blocks;
 
 pub use cell::{cell, cell_of, ArrData, ArrKind, CellData, CellVal, Slots, StrVal, TraceFrame};
 pub(crate) use map::{KeyKind, KeyRef, KeyVal, MapTable};
-pub use store::{HostPayload, Opaque, ValSlot};
+pub use store::{HostPayload, Opaque};
 pub use trap::{Trap, TrapKind};
 pub use value::{Slot, Value};
 

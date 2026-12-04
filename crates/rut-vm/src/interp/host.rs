@@ -457,7 +457,7 @@ fn host_sig_str(params: &[TypeId], ret: TypeId) -> String {
 /// semantics: built once per boot lane; rebuild if mounts change after.
 #[derive(Clone, Debug, Default)]
 pub struct HostPkgContext {
-    /// scope ("ink_host", "nmap_host", "calc") → row name → sig;
+    /// scope ("ink_host", "demo_host", "calc") → row name → sig;
     /// async rows pre-expanded into their family
     scopes: BTreeMap<String, BTreeMap<String, (Vec<TypeId>, TypeId)>>,
 }
@@ -610,18 +610,18 @@ mod host_pkg_tests {
         use crate::Completer;
         use rut_core::types::{TY_I32, TY_I64, TY_NIL, TY_OPAQUE};
         let mut ctx = HostPkgContext::default();
-        ctx.declare("nmap_host", "probe", vec![TY_I64], TY_I64);
-        ctx.declare("nmap_host", "probe__start", vec![TY_I64], TY_OPAQUE);
+        ctx.declare("demo_host", "probe", vec![TY_I64], TY_I64);
+        ctx.declare("demo_host", "probe__start", vec![TY_I64], TY_OPAQUE);
         ctx.declare(
-            "nmap_host",
+            "demo_host",
             "probe__yield",
             vec![TY_OPAQUE, TY_OPAQUE],
             TY_I32,
         );
-        ctx.declare("nmap_host", "probe__take", vec![TY_OPAQUE], TY_I64);
-        ctx.declare("nmap_host", "probe__cancel", vec![TY_OPAQUE], TY_NIL);
+        ctx.declare("demo_host", "probe__take", vec![TY_OPAQUE], TY_I64);
+        ctx.declare("demo_host", "probe__cancel", vec![TY_OPAQUE], TY_NIL);
 
-        let mut pkg = HostPkg::new("nmap_host");
+        let mut pkg = HostPkg::new("demo_host");
         crate::pkg_async_fn!(pkg, "probe", (i64,) -> i64, move |c: Completer<i64>, x: i64| {
             c.complete(x);
         });
@@ -632,7 +632,7 @@ mod host_pkg_tests {
         // the installed names are exactly the family, scoped
         let flat = ctx.flatten();
         for suffix in ["", "__start", "__yield", "__take", "__cancel"] {
-            assert!(flat.contains_key(&format!("nmap_host::probe{suffix}")));
+            assert!(flat.contains_key(&format!("demo_host::probe{suffix}")));
         }
     }
 
@@ -654,18 +654,18 @@ mod host_pkg_tests {
         use crate::Completer;
         use rut_core::types::{TY_I32, TY_I64, TY_NIL, TY_OPAQUE};
         let mut ctx = HostPkgContext::default();
-        ctx.declare("nmap_host", "probe", vec![TY_I64], TY_I64);
-        ctx.declare("nmap_host", "probe__start", vec![TY_I64], TY_OPAQUE);
+        ctx.declare("demo_host", "probe", vec![TY_I64], TY_I64);
+        ctx.declare("demo_host", "probe__start", vec![TY_I64], TY_OPAQUE);
         ctx.declare(
-            "nmap_host",
+            "demo_host",
             "probe__yield",
             vec![TY_OPAQUE, TY_OPAQUE],
             TY_I32,
         );
-        ctx.declare("nmap_host", "probe__take", vec![TY_OPAQUE], TY_I64);
-        ctx.declare("nmap_host", "probe__cancel", vec![TY_OPAQUE], TY_NIL);
+        ctx.declare("demo_host", "probe__take", vec![TY_OPAQUE], TY_I64);
+        ctx.declare("demo_host", "probe__cancel", vec![TY_OPAQUE], TY_NIL);
 
-        let mut pkg = HostPkg::new("nmap_host");
+        let mut pkg = HostPkg::new("demo_host");
         crate::pkg_async_fn!(pkg, "probe", (i64,) -> i64,
             move |c: Completer<i64>, x: i64| {
                 c.complete(x);

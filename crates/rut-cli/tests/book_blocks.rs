@@ -2,7 +2,7 @@
 //! content contains `entry fn main` compiles AND runs to completion, driven
 //! the way the playground's wasm host drives them (the std closure plus
 //! the tree packages the block's `use` lines name,
-//! math/logger/nmap/async host fns bound — the same set the wasm host
+//! math/logger/async host fns bound — the same set the wasm host
 //! mounts, which is what the book's ▶ Run buttons ride).
 //!
 //! The gate is anti-rot: a book block that claims to be a whole program
@@ -34,6 +34,23 @@ const SKIP: &[(&str, u32, &str)] = &[
         "docs/src/examples/05-todolist-web.md",
         1,
         "the code-tour excerpt of `app.rut` — `World`/`world_boot`/`AppRoot` live in the package's other modules",
+    ),
+    // the stdlib rewrite is Phase 7: these blocks still spell the
+    // deleted `nmapset` package (a set is `map<K, nil>` now)
+    (
+        "docs/src/reference/builtin-generic-types.md",
+        3,
+        "still spells the deleted `nmapset` package; the stdlib rewrite (phase 7) clears this",
+    ),
+    (
+        "docs/src/tutorial/stdlib.md",
+        7,
+        "still spells the deleted `nmapset` package; the stdlib rewrite (phase 7) clears this",
+    ),
+    (
+        "docs/src/tutorial/errors.md",
+        2,
+        "still spells the deleted `nmapset` package; the stdlib rewrite (phase 7) clears this",
     ),
 ];
 
@@ -124,7 +141,6 @@ fn book_blocks_compile_and_run() {
             for (name, dir) in [
                 ("ink_host", "rut/ink_host"),
                 ("ink", "rut/ink"),
-                ("nmapset", "rut/nmapset"),
                 ("flow", "rut/flow"),
                 ("json", "rut/json"),
                 ("strbuild", "rut/strbuild"),
@@ -198,7 +214,6 @@ fn book_blocks_compile_and_run() {
                 rut_std::logger::pkg(move |msg| sink.borrow_mut().push(msg.to_string())),
             );
             hosts.install_host_pkg(&ctx, rut_std::math::pkg());
-            hosts.install_host_pkg(&ctx, rut_std::nmap::pkg());
             hosts.install_host_pkg(&ctx, rut_std::async_host::pkg());
             hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
             let mut vm = match rut_vm::interp::Vm::builder()

@@ -24,23 +24,22 @@
 use rut_driver::Depot;
 use rut_vm::HostPkg;
 
-/// The host-body installs: the calc Math surface, the nmap table,
-/// strbuild (json's writer rides it — the `strbuild_host` rows are in
-/// every consumer's declared set, so the bodies install beside it),
-/// the async engine's launcher set, and the http lane the CALLER
-/// names (the suite's fixture `pkg_with`, the binary's real `pkg()`).
+/// The host-body installs: the calc Math surface, strbuild (json's
+/// writer rides it — the `strbuild_host` rows are in every consumer's
+/// declared set, so the bodies install beside it), the async engine's
+/// launcher set, and the http lane the CALLER names (the suite's
+/// fixture `pkg_with`, the binary's real `pkg()`).
 pub fn host_pkgs(http: HostPkg) -> Vec<HostPkg> {
     vec![
         rut_std::math::pkg(),
-        rut_std::nmap::pkg(),
         rut_std::strbuild::pkg(),
         rut_std::async_host::pkg(),
         http,
     ]
 }
 
-/// The declared world, as tree mounts: the std closure (nmapset,
-/// json, the http pair) + rgh_host + the async pair + calc
+/// The declared world, as tree mounts: the std closure (json, the http
+/// pair) + rgh_host + the async pair + calc
 /// (the Math bodies' decl surface) — every one a walked pkg riding
 /// its real rut.jsonc manifest, so the declared closure covers the
 /// deps' own host rows (json's strbuild pair included). The binary's
@@ -51,7 +50,7 @@ pub fn host_pkgs(http: HostPkg) -> Vec<HostPkg> {
 pub fn decl_world() -> rut_driver::Bundle {
     let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut");
     let mut program = rut_driver::Bundle::builder();
-    for d in ["nmapset", "json", "http_host", "http"] {
+    for d in ["json", "http_host", "http"] {
         for p in walk_pkgs(&tree.join(d)).expect("mount tree pkg").pkgs() {
             program = program.pkg(p.clone());
         }

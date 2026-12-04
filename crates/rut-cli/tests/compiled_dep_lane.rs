@@ -1,5 +1,5 @@
 //! The compiled-dependency lane at std scale: the std packages this
-//! lane covers (`calc flow futures http ink json nmapset strbuild`) are
+//! lane covers (`calc flow futures http ink json strbuild`) are
 //! compiled path dependencies of a consumer that exercises each the way
 //! a user does, and the loaded result runs. The builtin `[T]` sequence
 //! surface gets its own consumer over the compiled `ink` dep. The lane:
@@ -126,13 +126,12 @@ fn a_calc_consumer_runs_through_the_dependency_lane() {
 // flow — the push pipeline (`docs/src/reference/stdlib.md`, the flow
 // page): the spelled adapters at every entry, `map` at two DISTINCT
 // type arguments (R = i32 and R = str), `fold` likewise, the
-// `ArrFlow::from_flow` + `collected()` and `SetFlow::from_flow` +
-// `items()` sinks, a chain feeding `for..of`, and stop through `take`.
+// `ArrFlow::from_flow` + `collected()` sink, a chain feeding `for..of`,
+// and stop through `take`.
 // ---------------------------------------------------------------------
 
 const FLOW_CONSUMER: &str = r#"
-use flow::{ Flow, IntoFlow, FromFlow, SetFlow, ArrFlow, StrFlow };
-use nmapset::{ HashSet };
+use flow::{ Flow, IntoFlow, FromFlow, ArrFlow, StrFlow };
 use ink::{ Logger };
 
 entry fn main() {
@@ -165,9 +164,9 @@ entry fn main() {
     for (let w of names) {
         log.info(f"w={w}");
     }
-    let set: SetFlow<i32> = SetFlow<i32>::from_flow(picked);
-    let items: HashSet<i32> = set.items();
-    log.info(f"setlen={items.len()}");
+    let bag = ArrFlow<i32>::from_flow(picked);
+    let items: [i32] = bag.collected();
+    log.info(f"sinklen={items.len()}");
 }
 "#;
 
@@ -175,7 +174,7 @@ entry fn main() {
 fn a_flow_consumer_runs_through_the_dependency_lane() {
     expect_lines(
         "flow",
-        &["flow", "nmapset", "ink"],
+        &["flow", "ink"],
         FLOW_CONSUMER,
         &[
             "picked=3",
@@ -184,7 +183,7 @@ fn a_flow_consumer_runs_through_the_dependency_lane() {
             "joined=hey",
             "w=<ab>",
             "w=<cde>",
-            "setlen=3",
+            "sinklen=3",
         ],
     );
 }
@@ -430,69 +429,6 @@ fn a_json_consumer_runs_through_the_dependency_lane() {
             "enc2=\"out\"",
             "bad rejected",
             "overflow rejected",
-        ],
-    );
-}
-
-// ---------------------------------------------------------------------
-// nmapset — the native-key map/set (`docs/src/reference/stdlib.md`,
-// the nmapset page): the generic classes at three distinct
-// instantiations (`HashMap<str, i32>`, `HashMap<i32, str>`,
-// `HashSet<i64>`), put's insert-or-replace answer, the `get -> ?V`
-// nil-check law, has/remove/len, and `for..of` walking the keys in
-// birth order.
-// ---------------------------------------------------------------------
-
-const NMAPSET_CONSUMER: &str = r#"
-use nmapset::{ HashMap, HashSet };
-use ink::{ Logger };
-
-entry fn main() {
-    let log = Logger("t");
-    let m: HashMap<str, i32> = HashMap();
-    let first = m.put("a", 1);
-    m.put("b", 2);
-    let second = m.put("a", 3);
-    let g = m.get("a");
-    if (g != nil) {
-        let n: i32 = g!;
-        log.info(f"a={n} new1={first} new2={second}");
-    }
-    log.info(f"hasc={m.has("c")} len={m.len()}");
-    let gone = m.remove("b");
-    log.info(f"gone={gone} len={m.len()}");
-    for (let k of m) {
-        log.info(f"key={k}");
-    }
-    let s: HashSet<i64> = HashSet();
-    let s1 = s.put(7);
-    s.put(8);
-    let s2 = s.put(7);
-    log.info(f"setlen={s.len()} s1={s1} s2={s2} has={s.has(8)}");
-    let mi: HashMap<i32, str> = HashMap();
-    mi.put(1, "one");
-    mi.put(2, "two");
-    let gv = mi.get(2);
-    if (gv != nil) {
-        let t: str = gv!;
-        log.info(f"2={t} milen={mi.len()}");
-    }
-}
-"#;
-
-#[test]
-fn a_nmapset_consumer_runs_through_the_dependency_lane() {
-    expect_lines(
-        "nmapset",
-        &["nmapset", "ink"],
-        NMAPSET_CONSUMER,
-        &[
-            "a=3 new1=true new2=false",
-            "hasc=false len=2",
-            "gone=true len=1",
-            "key=a",
-            "setlen=2 s1=true s2=false has=true",
-            "2=two milen=2",
         ],
     );
 }

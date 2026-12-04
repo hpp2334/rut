@@ -176,10 +176,6 @@ impl RutEngine {
             }),
         );
         hosts.install_host_pkg(&ctx, rut_std::math::pkg());
-        // the nmap experiment's native key table (survey D6) — a program
-        // only reaches it when it declares `use nmap_host::{...}` or a pkg
-        // that does (`nmapset`); the CLI mounts it the same way
-        hosts.install_host_pkg(&ctx, rut_std::nmap::pkg());
         // the async host set: launch/abort/sleep bodies for the
         // `async_host` rows the playground offers in `compile_playground`
         hosts.install_host_pkg(&ctx, rut_std::async_host::pkg());
@@ -526,13 +522,10 @@ macro_rules! std_pkg {
 
 /// The playground's library offers (§0.9 of the host-pkgs plan): wasm
 /// has no filesystem, so the toolchain libs this host ships are
-/// EMBEDDED — `ink_host`'s and `nmap_host`'s host surfaces lowered from
-/// their `.d.rut`s, the source pkgs through the [`std_pkg!`] macro
-/// (source + manifest, both `include_str!`d from the tree). This
-/// host's choice, not the engine's: the driver knows none of these
-/// names. (`nmap_host` + `nmapset` are the survey D6 amendment — the
-/// demo's map lane; `rut_std::nmap::pkg()` binds the crossings in
-/// `RutEngine::run`.)
+/// EMBEDDED — `ink_host`'s host surface lowered from its `.d.rut`, the
+/// source pkgs through the [`std_pkg!`] macro (source + manifest, both
+/// `include_str!`d from the tree). This host's choice, not the
+/// engine's: the driver knows none of these names.
 ///
 /// `manifest_text` is the `main` lane's optional consumer manifest —
 /// jsonc, parsed at this door into the structural form. `None` (the
@@ -572,16 +565,6 @@ fn compile_playground(
         "ink_host",
         include_str!("../../../rut/ink_host/src/ink_host.d.rut"),
         "ink_host.d.rut",
-        &[],
-    )
-    .build();
-    // the nmap lane (survey D6): the host surface lowers exactly like
-    // `ink_host` — its registration scope is the default (the pkg
-    // spec `nmap_host`), the scope `rut_std::nmap::pkg()` installs under
-    let nmap_host = host_surface(
-        "nmap_host",
-        include_str!("../../../rut/nmap_host/src/nmap.d.rut"),
-        "nmap.d.rut",
         &[],
     )
     .build();
@@ -664,13 +647,9 @@ fn compile_playground(
     // dep law.
     let lib_pkgs = vec![
         ink_host,
-        nmap_host,
         // `ink`'s `use ink_host::` resolves against the offered surface
-        // above; `nmapset` links like `ink` (its generic classes'
-        // methods cross on the surface's inherent rows; a consumer
-        // requests the instantiations)
+        // above
         std_pkg!("ink"),
-        std_pkg!("nmapset"),
         std_pkg!("flow"),
         async_host,
         std_pkg!("futures"),

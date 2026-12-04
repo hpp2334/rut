@@ -250,7 +250,9 @@ mod tests {
     use crate::heap::map::{hash_bytes, hash_payload};
     use crate::heap::{cell_of, CellData};
     use rut_core::binary::{FuncCode, Program};
-    use rut_core::types::{FieldInfo, FieldVis, RutType, TypeTable, TY_I32, TY_NIL, TY_STR};
+    use rut_core::types::{
+        FieldInfo, FieldVis, RutType, TypeTable, TY_BOOL, TY_I32, TY_NIL, TY_STR,
+    };
     use rut_core::{sym, IdentId};
     use std::rc::Rc;
 

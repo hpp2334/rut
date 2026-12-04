@@ -92,9 +92,9 @@ pub struct DataDecl {
     pub methods: Vec<(IdentId, Handle<MethodDeclNode>)>,
     pub generics: Vec<IdentId>,
     /// The type head's admission bounds
-    /// (`class HashMap<K requires i8 | … | bytes, V>` /
-    /// `struct Box<K requires Hash>`, the nmapset key union); checked
-    /// at every `mk_data_inst`. Empty without bounds.
+    /// (`class Pair<K requires i8 | … | bytes, V>` /
+    /// `struct Box<K requires Hash>`); checked at every `mk_data_inst`.
+    /// Empty without bounds.
     pub requires: Vec<(IdentId, TyRef)>,
     /// the positional one-field decl (`class JsonI64(i64);`): the flag
     /// that arms the call construction `JsonI64(64)` — the spelled

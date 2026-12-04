@@ -22,10 +22,10 @@ const MOD_RUT: &str = include_str!("../template/src/mod.rut");
 const MANIFEST_TEMPLATE: &str = include_str!("../template/rut.jsonc");
 const LOCK_TEMPLATE: &str = include_str!("../template/rut.lock");
 
-/// The nine dep keys the template declares — the swappable std set
+/// The eight dep keys the template declares — the swappable std set
 /// (no `core`, no `*_host`, no `bench_cross`).
-const STD_PKGS: [&str; 9] = [
-    "ink", "flow", "nmapset", "json", "strbuild", "calc", "futures", "http", "sse",
+const STD_PKGS: [&str; 8] = [
+    "ink", "flow", "json", "strbuild", "calc", "futures", "http", "sse",
 ];
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
