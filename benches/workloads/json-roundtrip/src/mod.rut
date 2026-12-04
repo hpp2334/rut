@@ -210,9 +210,8 @@ struct DocRow {
         let id: ?i64 = nil;
         let name: ?str = nil;
         let active: ?bool = nil;
-        // `?bool == nil` is the nmapset-disclosed checker limit (the
-        // bool lane, rut/nmapset/nmapset.rut:373) — presence rides a
-        // flag instead
+        // `?bool == nil` is a checker limit — presence rides a flag
+        // instead
         let have_active = false;
         let score: ?f64 = nil;
         let vals: ?[i64] = nil;

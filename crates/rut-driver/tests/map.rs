@@ -649,6 +649,54 @@ fn prim_and_ref_values_alias_by_the_optional_box() {
     assert_eq!(n, 1, "a held alias survives replace and remove");
 }
 
+#[test]
+fn primitive_values_round_trip_through_the_raw_store() {
+    // a PRIMITIVE value V: the `[?V]` sidecar rides the raw store, so
+    // the wrapper's surface law is unchanged (put/get/has/remove over
+    // 1000 keys, several grows, replaces, removes) while the stored
+    // elements are raw payloads. The checksum derives from the values,
+    // so a wrong tag or payload width cannot pass.
+    let n = run_i32(
+        "entry fn main() -> i32 {\n\
+         \x20   let m: map<i32, i64> = map<i32, i64>::new();\n\
+         \x20   for (let i = 0; i < 1000; i += 1) {\n\
+         \x20       let _ = m.put(i, (i as i64).wrapping_mul(1000003i64));\n\
+         \x20   }\n\
+         \x20   for (let i = 0; i < 1000; i += 2) {\n\
+         \x20       let _ = m.put(i, -1);\n\
+         \x20   }\n\
+         \x20   for (let i = 0; i < 1000; i += 4) {\n\
+         \x20       let _ = m.remove(i);\n\
+         \x20   }\n\
+         \x20   let s: i64 = 0;\n\
+         \x20   let live = 0;\n\
+         \x20   for (let i = 0; i < 1000; i += 1) {\n\
+         \x20       let p = m.get(i);\n\
+         \x20       if (p != nil) {\n\
+         \x20           live = live + 1;\n\
+         \x20           s = s.wrapping_add(p!);\n\
+         \x20       }\n\
+         \x20   }\n\
+         \x20   let want: i64 = 0;\n\
+         \x20   let wantlive = 0;\n\
+         \x20   for (let i = 0; i < 1000; i += 1) {\n\
+         \x20       if (i % 4 == 2) {\n\
+         \x20           want = want.wrapping_add(-1);\n\
+         \x20           wantlive = wantlive + 1;\n\
+         \x20       } else if (i % 2 == 1) {\n\
+         \x20           want = want.wrapping_add((i as i64).wrapping_mul(1000003i64));\n\
+         \x20           wantlive = wantlive + 1;\n\
+         \x20       }\n\
+         \x20   }\n\
+         \x20   if (s == want && live == wantlive && m.len() == 750) {\n\
+         \x20       return 555;\n\
+         \x20   }\n\
+         \x20   return -555;\n\
+         }\n",
+    );
+    assert_eq!(n, 555, "primitive V round-trips through the raw store");
+}
+
 // ---- iteration ----
 
 #[test]
