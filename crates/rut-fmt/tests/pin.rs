@@ -588,6 +588,21 @@ fn impl_mode_round_trips_a_primitive_int() {
 }
 
 #[test]
+fn impl_mode_round_trips_a_generic_primitive() {
+    // the keyed primitive's head carries its two type parameters
+    let src = "primitive map<K, V> {\n\
+               fn put(self, k: K, v: V) -> bool;\n\
+               fn get(self, k: K) -> ?V;\n\
+               }\n";
+    let out = format(src, Mode::Impl, &Style::default()).unwrap();
+    assert_eq!(
+        out,
+        "primitive map<K, V> {\n    fn put(self, k: K, v: V) -> bool;\n    fn get(self, k: K) -> ?V;\n}\n"
+    );
+    assert_eq!(format(&out, Mode::Impl, &Style::default()).unwrap(), out);
+}
+
+#[test]
 fn decl_mode_round_trips_a_host_fn() {
     let src = "pub host fn string_len(s: str) -> i32;\n";
     let out = format(src, Mode::Decl, &Style::default()).unwrap();

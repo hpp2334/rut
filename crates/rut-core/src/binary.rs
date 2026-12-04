@@ -337,13 +337,17 @@ pub fn prim_methods() -> Vec<(crate::types::TypeId, IdentId, crate::ops::Intrins
 
 /// The boot primitive names a `primitive <name> { .. }` item may
 /// declare (the plan's prelude is exactly this set). `str`, `bytes`,
-/// and `opaque` declare members; `f32`/`f64`/`bool`/`nil` declare
-/// none.
+/// `opaque`, and `map` declare members; `f32`/`f64`/`bool`/`nil`
+/// declare none. `map` is the one generic boot primitive (two type
+/// parameters); a set is not a primitive.
 pub fn is_boot_primitive(name: IdentId) -> bool {
     use crate::types::{
         TY_BOOL, TY_BYTES, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_NIL, TY_OPAQUE,
         TY_STR, TY_U16, TY_U32, TY_U64, TY_U8,
     };
+    if name == sym::MAP {
+        return true;
+    }
     [
         TY_NIL, TY_BOOL, TY_STR, TY_BYTES, TY_F32, TY_F64, TY_I8, TY_I16, TY_I32, TY_I64, TY_U8,
         TY_U16, TY_U32, TY_U64, TY_OPAQUE,
@@ -356,6 +360,18 @@ pub fn is_boot_primitive(name: IdentId) -> bool {
 /// `primitive` bodies may declare only these; anything else is a
 /// compile error (the lowering table is the law).
 pub fn is_lowered_prim_member(prim: IdentId, member: IdentId) -> bool {
+    if prim == sym::MAP {
+        return matches!(
+            member,
+            m if m == sym::NEW
+                || m == sym::WITH_CAPACITY
+                || m == sym::PUT
+                || m == sym::GET
+                || m == sym::HAS
+                || m == sym::REMOVE
+                || m == sym::LEN
+        );
+    }
     if prim == sym::STR {
         return matches!(
             member,

@@ -136,11 +136,28 @@ impl<'a> Ctx<'a> {
                         self.err(
                             d.name.span,
                             format!(
-                                "`{}` is not a boot primitive — the primitive set is `str`/`bytes`/`opaque` and the numeric widths",
+                                "`{}` is not a boot primitive — the primitive set is `str`/`bytes`/`opaque`/`map` and the numeric widths",
                                 self.name(pname)
                             ),
                         );
                     } else {
+                        // arity law: `map` takes exactly two type
+                        // parameters; every other boot primitive takes
+                        // none (a primitive's generics are language
+                        // vocabulary, never a user knob)
+                        if pname == sym::MAP {
+                            if d.generics.len() != 2 {
+                                self.err(
+                                    it.span(self.ast),
+                                    "`map` takes exactly two type parameters (`map<K, V>`)",
+                                );
+                            }
+                        } else if !d.generics.is_empty() {
+                            self.err(
+                                it.span(self.ast),
+                                format!("`{}` takes no type parameters", self.name(pname)),
+                            );
+                        }
                         for m in &d.members {
                             let MethodRef::Method(mh) = *m else {
                                 continue;
@@ -886,6 +903,14 @@ impl<'a> Ctx<'a> {
             for p in &parts {
                 args.push(self.type_from_text(p)?);
             }
+            // the keyed primitive's carried spelling: re-mint through the
+            // one constructor (the map row is structural, no decl)
+            if base_id == sym::MAP {
+                return match args.as_slice() {
+                    [key, val] => Some(self.mk_map(*key, *val)),
+                    _ => None,
+                };
+            }
             if let Some(g) = self.extern_generics.get(&base_id).cloned() {
                 if g.params.len() == args.len() {
                     return Some(self.mk_extern_data_inst(base_id, &g, args));
@@ -914,7 +939,15 @@ impl<'a> Ctx<'a> {
         // bodies request to the owner — it never compiles them itself.
         if self.find_data(data).is_none() {
             if let Some(g) = self.extern_generics.get(&data).cloned() {
-                return self.mk_extern_data_inst(data, &g, args);
+                let t = self.mk_extern_data_inst(data, &g, args);
+                // key admission rides the instantiation: a template
+                // field substituted to `map<f64, ..>` diagnoses here
+                let fields = match self.types.kind(t) {
+                    TyKind::Data { fields } => fields.clone(),
+                    _ => Vec::new(),
+                };
+                self.check_map_field_keys(&fields, sp);
+                return t;
             }
             return TY_ERR;
         }
@@ -983,6 +1016,13 @@ impl<'a> Ctx<'a> {
         self.cur_mod = saved_mod;
         let pi = self.types.dense(ty) as usize;
         self.types.types[pi].kind = TyKind::Data { fields: resolved };
+        // key admission at the instantiation (the template laid the
+        // placeholder rows; a concrete `Bag<f64>` names the site here)
+        let resolved_fields = match &self.types.types[pi].kind {
+            TyKind::Data { fields } => fields.clone(),
+            _ => Vec::new(),
+        };
+        self.check_map_field_keys(&resolved_fields, sp);
         // the owner-anchored ledger row: wherever this unit's copy of the
         // instantiation travels, the key says whose it is — link unifies
         // rows sharing it into ONE program-wide instantiation
@@ -1064,6 +1104,24 @@ impl<'a> Ctx<'a> {
         });
         self.request_inst(g.owner.clone(), data, args);
         ty
+    }
+
+    /// Run the key-admission predicate over a laid-out record's map
+    /// fields at the instantiation's span. The template-substitution
+    /// lane has no per-field span, so a concrete `Bag<f64>` reports at
+    /// the spelling that created it. A placeholder key passes
+    /// [`Ctx::map_key_ok`] silently.
+    fn check_map_field_keys(&mut self, fields: &[FieldInfo], sp: Span) {
+        for f in fields {
+            let key = match *self.types.kind(f.ty) {
+                TyKind::Map { key, .. } => key,
+                _ => continue,
+            };
+            if !self.map_key_ok(key) {
+                let msg = self.map_key_err(key);
+                self.err(sp, msg);
+            }
+        }
     }
 
     /// Substitute one template type: a placeholder leaf (`#<param>`,
@@ -1268,6 +1326,11 @@ impl<'a> Ctx<'a> {
             TyKind::Opt { elem } => {
                 let e = self.subst_template_ty(elem, env);
                 Some(self.mk_opt(e))
+            }
+            TyKind::Map { key, val } => {
+                let k = self.subst_template_ty(key, env);
+                let v = self.subst_template_ty(val, env);
+                Some(self.mk_map(k, v))
             }
             TyKind::Fn { params, ret } => {
                 let r = self.subst_template_ty(ret, env);

@@ -1,0 +1,154 @@
+//! `map<K, V>` — the type-level half (Phase 2): the primitive surface,
+//! key admission, carried spellings, and the generic template lane.
+//!
+//! The literal/index/for-of lowerings land in Phase 4, so this suite
+//! speaks only through declarations and signatures: no test here builds
+//! or runs a map value. A literal head resolves through
+//! [`rut_lir::check`]'s `type_from_text` unit test instead.
+
+use rut_ast::parser::Mode;
+
+fn compile(src: &str) -> rut_driver::GraphOutput {
+    match rut_driver::Session::builder()
+        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
+}
+
+fn diags_of(src: &str) -> Vec<String> {
+    compile(src).diags.iter().map(|d| d.msg.clone()).collect()
+}
+
+fn assert_clean(src: &str) {
+    let ds = diags_of(src);
+    assert!(ds.is_empty(), "expected a clean compile, got: {ds:?}");
+}
+
+#[test]
+fn fields_signatures_and_aliases_spell_map() {
+    assert_clean(
+        "struct Holder {\n\
+         \x20   ages: map<str, i32>;\n\
+         \x20   seen: map<bool, nil>;\n\
+         }\n\
+         type Ages = map<str, i32>;\n\
+         fn keep(a: Ages, b: map<i64, bytes>, c: map<u32, ?str>) {}\n\
+         fn give(a: Ages) -> map<str, i32> {\n\
+         \x20   return a;\n\
+         }\n",
+    );
+}
+
+#[test]
+fn every_admitted_key_kind_compiles() {
+    // the key set is the integer primitives, bool, str, and bytes
+    assert_clean(
+        "fn keys(\n\
+         \x20   a: map<i8, i32>, b: map<i16, i32>, c: map<i32, i32>, d: map<i64, i32>,\n\
+         \x20   e: map<u8, i32>, f: map<u16, i32>, g: map<u32, i32>, h: map<u64, i32>,\n\
+         \x20   i: map<bool, i32>, j: map<str, i32>, k: map<bytes, i32>,\n\
+         ) {}\n",
+    );
+}
+
+#[test]
+fn key_admission_refuses_floats_and_records() {
+    let ds = diags_of("fn keep(m: map<f64, i32>) {}");
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("map keys are the integer primitives")
+                && d.contains("`f64`")
+                && d.contains("canonically to `bytes`")),
+        "a float key names the admission law: {ds:?}"
+    );
+
+    let ds = diags_of(
+        "struct Rec { x: i32; }\n\
+         fn keep(m: map<Rec, i32>) {}",
+    );
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("map keys are the integer primitives") && d.contains("`Rec`")),
+        "a record key names the admission law: {ds:?}"
+    );
+
+    // the same predicate gates an alias target
+    let ds = diags_of("type Bad = map<f64, i32>;");
+    assert!(
+        ds.iter().any(|d| d.contains("map keys are")),
+        "an alias target is admitted once, at the map formation: {ds:?}"
+    );
+}
+
+#[test]
+fn map_arity_is_two_type_arguments() {
+    let ds = diags_of("fn keep(m: map<str>) {}");
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("`map` takes two type arguments") && d.contains("map<K, V>")),
+        "wrong type arity names the shape: {ds:?}"
+    );
+
+    let ds = diags_of("fn keep(m: map<str, i32, bool>) {}");
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("`map` takes two type arguments")),
+        "a third argument is refused: {ds:?}"
+    );
+}
+
+#[test]
+fn a_data_literal_still_takes_field_names() {
+    // the one record literal: a data head keeps field-name keys
+    assert_clean(
+        "struct Point { x: i32; }\n\
+         fn f() -> i32 {\n\
+         \x20   let p = Point { x: 1 };\n\
+         \x20   return p.x;\n\
+         }\n",
+    );
+
+    let ds = diags_of(
+        "struct Point { x: i32; }\n\
+         fn f() -> i32 {\n\
+         \x20   let p = Point { \"x\": 1 };\n\
+         \x20   return p.x;\n\
+         }\n",
+    );
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("a struct literal's field name must be an identifier")),
+        "a string key never reaches a data lowering: {ds:?}"
+    );
+}
+
+#[test]
+fn a_generic_template_admits_its_key_at_the_instantiation() {
+    // the template lays out `map<#T, i32>` — the placeholder key is
+    // legal while the template is being laid out
+    let shape = "class Bag<T> {\n\
+                 \x20   m: map<T, i32>;\n\
+                 }\n";
+    assert_clean(shape);
+
+    // a concrete integer key instantiates
+    assert_clean(&format!("{shape}\nfn use(b: Bag<i32>) {{}}"));
+
+    // a concrete float key is refused when the instantiation is spelled
+    let ds = diags_of(&format!("{shape}\nfn use(b: Bag<f64>) {{}}"));
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("map keys are the integer primitives") && d.contains("`f64`")),
+        "Bag<f64> is refused by the key predicate: {ds:?}"
+    );
+}

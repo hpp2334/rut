@@ -182,6 +182,7 @@ impl<'a> Ctx<'a> {
             if self.find_data(hid).is_some()
                 || self.find_enum(hid).is_some()
                 || sym::primitive_ty(hid).is_some()
+                || hid == sym::MAP
             {
                 return SurfaceKind::Own;
             }
@@ -448,6 +449,9 @@ impl<'a> Ctx<'a> {
             }
             (TyKind::Array { elem: ae }, TyKind::Array { elem: be }) => {
                 self.sig_leaf_matches(ae, be, iface_id)
+            }
+            (TyKind::Map { key: ak, val: av }, TyKind::Map { key: bk, val: bv }) => {
+                self.sig_leaf_matches(ak, bk, iface_id) && self.sig_leaf_matches(av, bv, iface_id)
             }
             (TyKind::Data { fields: fa }, TyKind::Data { fields: fb }) => {
                 fa.len() == fb.len()

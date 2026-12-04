@@ -771,6 +771,10 @@ impl<'a> GraphCompiler<'a> {
                 rut_core::types::TyKind::Array { elem } | rut_core::types::TyKind::Opt { elem } => {
                     stack.push(*elem)
                 }
+                rut_core::types::TyKind::Map { key, val } => {
+                    stack.push(*key);
+                    stack.push(*val);
+                }
                 rut_core::types::TyKind::Data { fields } => {
                     for f in fields {
                         stack.push(f.ty);

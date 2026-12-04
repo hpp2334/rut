@@ -390,6 +390,11 @@ impl<'a> Ctx<'a> {
                         [k, v] => {
                             let key = self.resolve_type(*k, env);
                             let val = self.resolve_type(*v, env);
+                            if !self.map_key_ok(key) {
+                                let msg = self.map_key_err(key);
+                                self.err(sp, msg);
+                                return TY_ERR;
+                            }
                             self.mk_map(key, val)
                         }
                         _ => {

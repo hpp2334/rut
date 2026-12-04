@@ -860,6 +860,16 @@ impl<'a> P<'a> {
                 let d = h.get(self.a);
                 self.text("primitive ");
                 self.text(self.a.name(d.name.ident));
+                if !d.generics.is_empty() {
+                    self.text("<");
+                    for (i, g) in d.generics.iter().enumerate() {
+                        if i > 0 {
+                            self.text(", ");
+                        }
+                        self.text(self.a.name(*g));
+                    }
+                    self.text(">");
+                }
                 self.iface_body(&d.members, span);
             }
             // the refusal gate (`is_clean`) means no Error slot can

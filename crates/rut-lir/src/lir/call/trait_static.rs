@@ -316,6 +316,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.ctx.mk_array(e)
                 }
             }
+            TyKind::Map { key, val } => {
+                let k = self.respell_self(key, iface_id, concrete);
+                let v = self.respell_self(val, iface_id, concrete);
+                if k == key && v == val {
+                    t
+                } else {
+                    self.ctx.mk_map(k, v)
+                }
+            }
             TyKind::Data { fields } => {
                 let out: Vec<Option<TypeId>> = fields
                     .iter()
