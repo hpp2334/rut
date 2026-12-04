@@ -2974,6 +2974,13 @@ fn nat(b: u8) -> Result<Nat, String> {
         16 => Nat::DecodeUtf8Lossy,
         17 => Nat::ArrPush,
         18 => Nat::ArrPop,
+        19 => Nat::TableNew,
+        20 => Nat::TablePut,
+        21 => Nat::TableGet,
+        22 => Nat::TableHas,
+        23 => Nat::TableRemove,
+        24 => Nat::TableLen,
+        25 => Nat::TableEntries,
         _ => return Err("bad nat tag".into()),
     })
 }

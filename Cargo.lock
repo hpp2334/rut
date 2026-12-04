@@ -1304,6 +1304,7 @@ version = "0.2.0"
 name = "rut-vm"
 version = "0.2.0"
 dependencies = [
+ "hashbrown 0.14.5",
  "rut-core",
  "rut-vm-threaded",
 ]

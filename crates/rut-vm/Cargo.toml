@@ -12,6 +12,12 @@ path = "src/lib.rs"
 [dependencies]
 rut-core = { path = "../rut-core" }
 rut-vm-threaded = { path = "../rut-vm-threaded" }
+# the keyed table's SwissTable core (`map<K, V>`): the heap's `MapTable`
+# is a `hashbrown::HashTable` probed with a hand-computed hash, no hasher
+# trait. Same row as `rut-std` (which keeps its copy until the retired
+# nmap module dies): NO default features (ahash is for the default hasher
+# this table never uses), inline-more is the pure inlining hint.
+hashbrown = { version = "0.14.5", default-features = false, features = ["inline-more"] }
 
 # opt into the workspace lint gate (warnings = deny)
 [lints]

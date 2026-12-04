@@ -9,6 +9,7 @@ use super::*;
 mod array;
 mod bytes;
 pub(super) mod core_host;
+mod map;
 mod str;
 mod trace;
 
@@ -40,6 +41,13 @@ impl Vm {
             Nat::ArrSlice => self.nat_arr_slice(recv, args, dst),
             Nat::BytesConcat => self.nat_bytes_concat(recv, args, dst),
             Nat::DecodeUtf8Lossy => self.nat_decode_utf8_lossy(recv, dst),
+            Nat::TableNew
+            | Nat::TablePut
+            | Nat::TableGet
+            | Nat::TableHas
+            | Nat::TableRemove
+            | Nat::TableLen
+            | Nat::TableEntries => self.call_map_nat(nat, recv, args, dst),
             // The trace family moved behind the `core_host` rows (the
             // engine is a host pkg): the compiler emits the host call,
             // never a native. These arms are unreachable vocabulary
