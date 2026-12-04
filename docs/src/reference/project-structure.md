@@ -48,7 +48,7 @@ the resolution laws, and where everything lives in the toolchain tree.
 
   "deps": {
     "greet": { "path": "../greet" },
-    "nmapset": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/nmapset.zip" },
+    "flow": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip" },
     "ink":     { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" }
   }
 }
@@ -95,7 +95,7 @@ behind a syntax-stripping front stage: the comment and comma bytes
 become spaces before the parser sees them, so a syntax error keeps the
 parser's own wording under a `line N:` prefix that names the ORIGINAL
 file's line. The value laws are unchanged. Value errors are
-path-targeted (`deps::nmapset: unknown key 'feats'`). Descriptors are
+path-targeted (`deps::flow: unknown key 'feats'`). Descriptors are
 key/value objects; unknown descriptor keys are path-targeted manifest
 errors. Duplicate keys are last-wins. An `_`-key refuses loudly naming
 the fix — comments are the prose now.

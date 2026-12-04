@@ -1418,9 +1418,7 @@ fn a_std_zip_store_dep_mounts_the_flow_surface() {
         "fn main() -> nil {\n}\n",
     );
     let dir = store_dep(&home, "flow", FLOW_PIN, FLOW_URL);
-    for (rel, bytes) in
-        rut_driver::bundle::read_srczip(FLOW_ZIP).expect("the flow zip unpacks")
-    {
+    for (rel, bytes) in rut_driver::bundle::read_srczip(FLOW_ZIP).expect("the flow zip unpacks") {
         let p = dir.join(UNPACK_DIR).join(&rel);
         std::fs::create_dir_all(p.parent().expect("a parent")).expect("the parent creates");
         std::fs::write(p, bytes).expect("the file writes");

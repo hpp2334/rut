@@ -107,13 +107,8 @@ greet/
 ```jsonc
 // greet/pkg/rut.jsonc
 {
-  "name": "greet",
-
-  "deps": {
-    // the toolchain's nmapset package, from jsDelivr — the pin lives in
-    // the app's rut.lock (one lock per walk root)
-    "nmapset": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/nmapset.zip" }
-  }
+  "name": "greet"
+  // no third-party deps: `[T]` and `map<K, V>` are boot primitives
 }
 ```
 

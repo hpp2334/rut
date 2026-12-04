@@ -94,7 +94,7 @@ export function registerCompletion(rut: RutLsp): vscode.Disposable {
         ':', // trigger: the `::` tiers (module members, enum members,
         // namespace statics, associated fns) and the type tier at an
         // annotation boundary (`let x: ⏐`), both on the colon key
-        '{', // trigger: the brace form of a use (`use nmapset::{ ⏐`)
+        '{', // trigger: the brace form of a use (`use flow::{ ⏐`)
     );
 }
 

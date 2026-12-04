@@ -358,7 +358,7 @@ pub class Store {
             return true;
         }
         for (let d of deps!) {
-            let g = s![d!];
+            let g = s![d];
             if (g == nil) {
                 return true;
             }
@@ -376,7 +376,7 @@ pub class Store {
         let deps = self.edges[id]!;
         let s: map<u32, i64> = map<u32, i64>::new();
         for (let d of deps) {
-            s[d!] = self.gen_of(d!);
+            s[d] = self.gen_of(d);
         }
         self.seen[id] = s;
     }

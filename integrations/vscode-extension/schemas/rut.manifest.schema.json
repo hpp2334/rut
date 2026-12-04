@@ -8,7 +8,7 @@
     "name": {
       "type": "string",
       "pattern": "^[a-zA-Z0-9_]+$",
-      "description": "The package name — what a `use` path spells (`use nmapset::{ HashMap }`). A bare package name: [a-zA-Z0-9_]+."
+      "description": "The package name — what a `use` path spells (`use flow::{ Flow }`). A bare package name: [a-zA-Z0-9_]+."
     },
     "type": {
       "enum": [

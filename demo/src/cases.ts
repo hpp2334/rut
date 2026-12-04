@@ -436,7 +436,7 @@ export const CASES: RutCase[] = [
       "            \"https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip\"));",
       "    launch_future(",
       "        walk(log,",
-      "            \"https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/nmapset.zip\"));",
+      "            \"https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip\"));",
       "}",
     ].join("\n"),
   },

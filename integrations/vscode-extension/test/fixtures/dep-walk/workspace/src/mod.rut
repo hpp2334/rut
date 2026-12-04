@@ -2,7 +2,7 @@
 // (the manifest's default entry `src/mod.rut`; the entry key is
 // repealed). The host test renders rut.jsonc + rut.lock beside the
 // `src/` shell: gadgets points OUTSIDE the workspace folder (the
-// walk's whole point), nmapset is a url dep the rut.lock pins and the
+// walk's whole point), flow is a url dep the rut.lock pins and the
 // GLOBAL dep store serves (the editor never fetches — a cold store is
 // one `rut install` hint). The bare `Wi` below is the auto-import
 // probe: completing it must offer Widget with the `use

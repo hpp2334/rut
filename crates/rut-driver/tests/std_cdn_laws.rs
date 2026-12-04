@@ -386,7 +386,8 @@ fn mixed_dir_and_archive_of_one_pkg_bind_per_row() {
     // never per name.
     let mut table = BTreeMap::new();
     let mut rows = String::new();
-    for key in ["json"] {
+    {
+        let key = "json";
         let (url, bytes) = artifact(key);
         rows.push_str(&format!("\"{key}\": {{\"url\": \"{url}\"}},\n"));
         table.insert(url, bytes);

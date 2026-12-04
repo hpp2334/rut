@@ -20,7 +20,7 @@ node tests/e2e-browser.mjs       # the through-the-artifact gate (node tier + br
 ```
 
 `cargo test` runs the whole story on the **fake-DOM twin** — a
-HashMap element tree with real DOM semantics and a virtual timer
+keyed-table (`map`) element tree with real DOM semantics and a virtual timer
 clock — over the same rut sources the browser runs. The e2e script
 builds nothing silently and skips nothing silently: tier 1 (plain
 node) drives the real wasm artifact through the loader's own ABI on a

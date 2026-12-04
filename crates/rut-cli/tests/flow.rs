@@ -68,10 +68,7 @@ fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
     // committed manifests)
     program = program.pkg(
         rut_driver::Pkg::builder("app", src, rut_driver::Mode::Impl)
-            .manifest(rut_driver::Manifest::lib(
-                "app",
-                &["calc", "flow", "ink"],
-            ))
+            .manifest(rut_driver::Manifest::lib("app", &["calc", "flow", "ink"]))
             .build(),
     );
     let program = program.build();

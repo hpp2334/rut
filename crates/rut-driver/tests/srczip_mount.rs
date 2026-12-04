@@ -29,7 +29,7 @@ fn parse_srczip_mounts_the_real_std_json() {
     specs.sort_unstable();
     assert_eq!(
         specs,
-        vec!["json", "pouch", "strbuild", "strbuild_host"],
+        vec!["json", "strbuild", "strbuild_host"],
         "the embedded groups mount under their ROW keys — the per-row          binding law (the identity stays in the directory layout, the          fp verification keeps the anti-tamper law)"
     );
     let root = &program.pkgs()[0];

@@ -104,7 +104,7 @@ manifest with the full swappable std set as **unpinned** url deps, the
 matching `rut.lock` (the std set's pins), and the root module
 `src/mod.rut` — the same bytes as
 [your first rut program](../quick-start/first-program.md).
-`rut install hello` fills the global dep store once (nine source zips),
+`rut install hello` fills the global dep store once (eight source zips),
 then `rut run hello` prints `hello, rut!`.
 
 Behavior:
@@ -114,8 +114,8 @@ Behavior:
 | package name | derived from the target's basename — bare `[a-zA-Z0-9_]+`, non-empty (the manifest's law). An illegal name is refused, never sanitized (exit 2) |
 | clobber refusal | a target already holding a `rut.jsonc`, a `src/mod.rut`, or a `rut.lock` is refused (exit 2, naming the file) — other pre-existing files are fine |
 | parents | created as needed — `rut new a/b/hello` works |
-| files written | `rut.jsonc` — the derived name plus the whole swappable std set (nine packages) as unpinned url deps at the `@std-v26` tag (source zips); `rut.lock` — the set's pins, rendered through the lock grammar ([`install`](#install) is its re-writer); `src/mod.rut` — the ink hello |
-| first run | **refuses**: `rut run`/`rut pack` never download — `rut install <dir>` fetches the std set (9 source zips) into the global dep store (with progress; `--locked` re-warms the same set without writing the lock); then every run reads the store only |
+| files written | `rut.jsonc` — the derived name plus the whole swappable std set (eight packages) as unpinned url deps at the `@std-v26` tag (source zips); `rut.lock` — the set's pins, rendered through the lock grammar ([`install`](#install) is its re-writer); `src/mod.rut` — the ink hello |
+| first run | **refuses**: `rut run`/`rut pack` never download — `rut install <dir>` fetches the std set (8 source zips) into the global dep store (with progress; `--locked` re-warms the same set without writing the lock); then every run reads the store only |
 
 The three created files, for `rut new hello` — all verbatim:
 
@@ -125,7 +125,7 @@ The three created files, for `rut new hello` — all verbatim:
   // dir — the manifest carries the deps, and `src/mod.rut` is the root
   // module the loader mounts.
   //
-  // THE STD SET: all nine swappable std libs, each a COMMITTED
+  // THE STD SET: all eight swappable std libs, each a COMMITTED
   // source zip (dist/std, jsDelivr-served at the std-v26 tag) —
   // source compiles with YOUR toolchain, so a zip never goes stale
   // the way compiled IR does.
@@ -156,11 +156,11 @@ The three created files, for `rut new hello` — all verbatim:
   "format_version": 1,
   "deps": [
     { "pkg": "calc",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/calc.zip",     "sha256": "917c135aec8a1defa4a0b2b15627f519fcfd36e732ad30a90a4b47c5c67aeb89" },
-    { "pkg": "flow",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip",     "sha256": "0294186a80f214c740407926b6467b91f3b0cba5f25c5bd147b3af2ab6fa60e3" },
+    { "pkg": "flow",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip",     "sha256": "12a73954a717b9316c8e3ff56e2e2da67f7eec27aa4b2603498f3c422b6678cd" },
     { "pkg": "futures",  "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/futures.zip",  "sha256": "cff03c1b0de1f07be2a0cbc9ff7de2231befac9819b2aa719207e1a95a866d12" },
     { "pkg": "http",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip",     "sha256": "9ee4405ad6feef5dee143577fe0e585922532fd1de1b063e7dc05e6dc7b19209" },
     { "pkg": "ink",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip",      "sha256": "d7e53aec5e2f855a4ef213cca1c2583086a1e457884a0b0900beeabd59db800b" },
-    { "pkg": "json",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip",     "sha256": "0a70b86b1c598b509ad1788c606568eab59e6e96325fef03d48620a494f5c1b8" },
+    { "pkg": "json",     "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip",     "sha256": "0da3fc1cf9984ce7c5ce8477538e79402c9b0a520172b7b52f0c2d874d861d64" },
     { "pkg": "sse",      "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/sse.zip",      "sha256": "42ae4d13a573345868e8adfa69f79b8faeccc6beabdd811ff00b348f3eb7420d" },
     { "pkg": "strbuild", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/strbuild.zip", "sha256": "11eddd8dffe25092fef98a0ade6ec1efd76c9c0f88274dc64c440ea4221a7add" }
   ]

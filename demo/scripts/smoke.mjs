@@ -687,7 +687,7 @@ console.log('\n[7] the dep lane: CDN-shaped boot over the primed store (offline 
   const readZip = (n) => exactAB(readFileSync(join(REPO, 'dist', 'std', `${n}.zip`)));
 
   // the browser boot, offline: the lsp boots FIRST (the prime door is
-  // an ABI call), then nmapset (a std row) + myhost (a custom-dep shape
+  // an ABI call), then flow (a std row) + myhost (a custom-dep shape
   // — a committed zip OUTSIDE the pin table) resolve through it
   const env = new api.MemoryEnv();
   const notes = [];
@@ -695,7 +695,7 @@ console.log('\n[7] the dep lane: CDN-shaped boot over the primed store (offline 
   const manifestRows = [];
   const lockRows = [];
   const dep = await api.RutLsp.boot(async () => exactAB(readFileSync(LSP_ARTIFACT)), env);
-  for (const pin of api.STD_PINS.filter((p) => p.name === 'nmapset')) {
+  for (const pin of api.STD_PINS.filter((p) => p.name === 'flow')) {
     const bytes = readZip(pin.name);
     check(
       (await api.sha256Hex(bytes)) === pin.sha256,
@@ -751,11 +751,11 @@ console.log('\n[7] the dep lane: CDN-shaped boot over the primed store (offline 
 
   // the mounted world answers through the project doc — the uri spelled
   // the walk's origin way, so the doc rides its (pkg, mod-path) stamp
-  const brace = 'use nmapset::{\nentry fn main() {\n}\n';
-  const items = await dep.complete(api.PLAYGROUND_DOC, 0, 'use nmapset::{'.length, brace);
+  const brace = 'use flow::{\nentry fn main() {\n}\n';
+  const items = await dep.complete(api.PLAYGROUND_DOC, 0, 'use flow::{'.length, brace);
   check(
-    items.some((i) => i.label === 'HashMap'),
-    "the mounted nmapset answers `use nmapset::{ ⏐` with HashMap",
+    items.some((i) => i.label === 'Flow'),
+    "the mounted flow answers `use flow::{ ⏐` with Flow",
     JSON.stringify(items.map((i) => i.label)),
   );
   const hostItems = await dep.complete(
@@ -789,7 +789,7 @@ console.log('\n[7] the dep lane: CDN-shaped boot over the primed store (offline 
 
   // the check lane lights for the project doc: a type error squiggles
   // (parse-only would stay silent — the walk's stamp is the difference)
-  const bad = 'use nmapset::{ HashMap };\nentry fn main() {\n    let x = 1 + "nope";\n}\n';
+  const bad = 'use flow::{ Flow };\nentry fn main() {\n    let x = 1 + "nope";\n}\n';
   const a = await dep.analyze(api.PLAYGROUND_DOC, bad);
   check(
     a.diags.some((d) => d.message.includes('operands must have equal width')),
@@ -799,7 +799,7 @@ console.log('\n[7] the dep lane: CDN-shaped boot over the primed store (offline 
   // and the happy path: the same doc over a clean use carries NO check diag
   const clean = await dep.analyze(
     api.PLAYGROUND_DOC,
-    'use nmapset::{ HashMap };\nentry fn main() {\n    let m: HashMap<str, i32> = HashMap();\n    m.put("a", 1);\n}\n',
+    'use flow::{ Flow };\nentry fn main() {\n    let f: Flow<i32> = Flow::new(fn (emit: fn(i32) -> bool) -> nil { });\n}\n',
   );
   check(
     clean.diags.length === 0,

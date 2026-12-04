@@ -68,7 +68,6 @@ fn mount_mid_dep(s: &mut S) {
 /// declares ride the WALK's seeded set (`declare_direct`).
 fn mount_std(s: &mut S) {
     s.index_mod_at(
-    s.index_mod_at(
         "rut/flow/src/mod.rut",
         "flow",
         "",
