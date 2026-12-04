@@ -1082,14 +1082,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // the construction is Phase 4's: refuse rather than hand out an
         // unwritten register (an unconstructed map would alias null and
-        // make distinct literals compare equal)
-        self.ctx.err(
-            sp,
-            format!(
-                "map literal construction is not lowered until Phase 4 (would be `{}`)",
-                self.ctx.type_name(sty)
-            ),
-        );
+        // make distinct literals compare equal). A poison key/value
+        // already diagnosed at its own spelling — quiet audit.
+        if !self.ctx.ty_is_err(key) && !self.ctx.ty_is_err(val) {
+            self.ctx.err(
+                sp,
+                format!(
+                    "map literal construction is not lowered until Phase 4 (would be `{}`)",
+                    self.ctx.type_name(sty)
+                ),
+            );
+        }
         Err(())
     }
 

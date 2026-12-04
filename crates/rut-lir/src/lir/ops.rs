@@ -739,19 +739,25 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 ),
                             );
                         }
-                        self.ctx.err(
-                            sp,
-                            format!(
-                                "map index assignment is not lowered until Phase 4 (value `{}`)",
-                                self.ctx.type_name(val)
-                            ),
-                        );
+                        if !self.ctx.ty_is_err(val) {
+                            self.ctx.err(
+                                sp,
+                                format!(
+                                    "map index assignment is not lowered until Phase 4 (value `{}`)",
+                                    self.ctx.type_name(val)
+                                ),
+                            );
+                        }
                     }
-                    Some(_) => {
+                    Some(bin) => {
                         if val == TY_NIL {
                             self.ctx.err(sp, "a unit map has no value to compound");
                             return Err(());
                         }
+                        // the plan's "checks the operator on V": the
+                        // same admissibility `emit_compound` enforces,
+                        // without emitting the op
+                        self.compound_prim(bin, val, sp)?;
                         let t = self.compile_expr(value, Some(val))?;
                         if !self.same_ty(t, val)
                             && !self.ctx.ty_is_err(t)
@@ -766,13 +772,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 ),
                             );
                         }
-                        self.ctx.err(
-                            sp,
-                            format!(
-                                "map compound assignment is not lowered until Phase 4 (value `{}`)",
-                                self.ctx.type_name(val)
-                            ),
-                        );
+                        if !self.ctx.ty_is_err(val) {
+                            self.ctx.err(
+                                sp,
+                                format!(
+                                    "map compound assignment is not lowered until Phase 4 (value `{}`)",
+                                    self.ctx.type_name(val)
+                                ),
+                            );
+                        }
                     }
                 }
                 return Err(());
@@ -830,15 +838,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
     }
 
-    pub(crate) fn emit_compound(
+    /// Validate a compound-assignment operator against `ty`, answering
+    /// the primitive it computes on. The quiet-audit law: the poison
+    /// row is silent. Shared by the lowering emitter and the Phase 2
+    /// map type check (which must not emit the op).
+    fn compound_prim(
         &mut self,
         bin: rut_ast::BinOp,
         ty: TypeId,
-        a: u16,
-        b: u16,
-        dst: u16,
         sp: rut_lexer::span::Span,
-    ) -> TcResult<()> {
+    ) -> TcResult<PrimTy> {
         use rut_ast::BinOp::*;
         let prim = if let TyKind::Prim(p) = self.ctx.types.kind(ty) {
             Some(*p)
@@ -860,14 +869,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                     return Err(());
                 };
-                let aop = match bin {
-                    Add => ArithOp::Add,
-                    Sub => ArithOp::Sub,
-                    Mul => ArithOp::Mul,
-                    Div => ArithOp::Div,
-                    _ => ArithOp::Mod,
-                };
-                self.emit(arith(aop, prim, dst, a, b), sp.lo);
+                Ok(prim)
             }
             BitAnd | BitOr | BitXor | Shl | Shr => {
                 let Some(prim) = prim.filter(|p| p.is_int()) else {
@@ -883,6 +885,39 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                     return Err(());
                 };
+                Ok(prim)
+            }
+            And | Or | Eq | Ne | Lt | Gt | Le | Ge => {
+                self.ctx
+                    .err(sp, "this operator has no compound-assignment form");
+                Err(())
+            }
+        }
+    }
+
+    pub(crate) fn emit_compound(
+        &mut self,
+        bin: rut_ast::BinOp,
+        ty: TypeId,
+        a: u16,
+        b: u16,
+        dst: u16,
+        sp: rut_lexer::span::Span,
+    ) -> TcResult<()> {
+        use rut_ast::BinOp::*;
+        let prim = self.compound_prim(bin, ty, sp)?;
+        match bin {
+            Add | Sub | Mul | Div | Mod => {
+                let aop = match bin {
+                    Add => ArithOp::Add,
+                    Sub => ArithOp::Sub,
+                    Mul => ArithOp::Mul,
+                    Div => ArithOp::Div,
+                    _ => ArithOp::Mod,
+                };
+                self.emit(arith(aop, prim, dst, a, b), sp.lo);
+            }
+            BitAnd | BitOr | BitXor | Shl | Shr => {
                 let bop = match bin {
                     BitAnd => BitOp::And,
                     BitOr => BitOp::Or,
@@ -892,11 +927,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 };
                 self.emit(bitop(bop, prim, dst, a, b), sp.lo);
             }
-            And | Or | Eq | Ne | Lt | Gt | Le | Ge => {
-                self.ctx
-                    .err(sp, "this operator has no compound-assignment form");
-                return Err(());
-            }
+            // `compound_prim` already refused this family
+            And | Or | Eq | Ne | Lt | Gt | Le | Ge => unreachable!(),
         }
         Ok(())
     }

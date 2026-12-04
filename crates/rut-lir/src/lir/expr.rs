@@ -247,13 +247,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         );
                     }
                     let answer = self.ctx.mk_opt(val);
-                    self.ctx.err(
-                        sp,
-                        format!(
-                            "map indexing is not lowered until Phase 4 (would be `{}`)",
-                            self.ctx.type_name(answer)
-                        ),
-                    );
+                    if !self.ctx.ty_is_err(key) && !self.ctx.ty_is_err(val) {
+                        self.ctx.err(
+                            sp,
+                            format!(
+                                "map indexing is not lowered until Phase 4 (would be `{}`)",
+                                self.ctx.type_name(answer)
+                            ),
+                        );
+                    }
                     return Err(());
                 }
                 let it = self.compile_expr(idx, Some(TY_I32))?;

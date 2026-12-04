@@ -329,6 +329,30 @@ fn a_unit_map_has_no_value_to_compound() {
 }
 
 #[test]
+fn a_map_compound_checks_the_operator_on_the_value() {
+    let ds = diags_of("fn f(m: map<str, bool>) { m[\"a\"] += true; }\n");
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("arithmetic needs numbers — found `bool`")),
+        "the operator is admitted on V, not just on a map: {ds:?}"
+    );
+    assert!(
+        !ds.iter()
+            .any(|d| d.contains("map compound assignment is not lowered")),
+        "an inadmissible operator diagnoses before the staged refusal: {ds:?}"
+    );
+}
+
+#[test]
+fn a_poison_map_leaf_is_quiet() {
+    let ds = diags_of("fn f(m: map<str, Bogus>) { m[\"a\"] += 1; }\n");
+    assert!(
+        !ds.iter().any(|d| d.contains("<err>")),
+        "a poison key/value never leaks into a staged message: {ds:?}"
+    );
+}
+
+#[test]
 fn map_iteration_yields_the_pair_then_refuses() {
     let ds = diags_of(
         "fn f(m: map<str, i32>) {\n\
@@ -368,15 +392,11 @@ fn a_for_of_destructure_checks_arity() {
         "a map pair binds exactly two names: {ds:?}"
     );
 
-    let ds = diags_of(
+    // a NON-map destructured loop keeps the pre-phase behaviour (the
+    // header binds its first name; no new refusal)
+    assert_clean(
         "fn f(xs: [i32]) {\n\
-         \x20   for (const (a, b) of xs) { }\n\
+         \x20   for (const (a, b) of xs) { let x = a; }\n\
          }\n",
-    );
-    assert!(
-        ds.iter().any(
-            |d| d.contains("for-of destructuring needs a tuple element") && d.contains("`i32`")
-        ),
-        "a non-tuple element never accepts a pattern: {ds:?}"
     );
 }

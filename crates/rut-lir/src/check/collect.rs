@@ -907,7 +907,7 @@ impl<'a> Ctx<'a> {
             // one constructor (the map row is structural, no decl)
             if base_id == sym::MAP {
                 return match args.as_slice() {
-                    [key, val] => Some(self.mk_map(*key, *val)),
+                    [key, val] if self.map_key_ok(*key) => Some(self.mk_map(*key, *val)),
                     _ => None,
                 };
             }
