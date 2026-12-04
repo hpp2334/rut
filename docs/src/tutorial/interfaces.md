@@ -73,9 +73,9 @@ Rules worth knowing:
   parameter types, return type, and `async` spelling, exactly.
   A member that is almost right is not right: the diagnostic names the
   first mismatching member.
-- **Members must be public.** Any `pub(..)` form counts, but the
-  member is present to the interface, so a private member fails the
-  proof. A package-local (`pub(pkg)`) member set backs a conformance
+- **Members must be public.** Any `pub(..)` form counts, but the proof
+  requires the member to be public; a private member fails it. A
+  package-local (`pub(pkg)`) member set backs a conformance
   that lives inside its own package.
 - **Members live in the type's own body**, where the type is declared.
   `pub fn area(self) -> f64 { .. }` inside `class Circle { .. }` is

@@ -234,9 +234,11 @@ dump(JsonI64(64), JsonWriter::new());   // manufacture at the boundary
   `class Pair<A, B>(i32);` accepts `Pair<i32, str>(7)`, never
   `Pair<i32>(7)`.
 - **The third-party adapter** (the orphan case, dissolved):
-  `class TheirJson(TheirType);` plus a body `encode` hands THEIR
-  type the capability — consumers manufacture `TheirJson(x)` from their
-  own modules; the newtype flag rides the class's surface row like the
+  `class TheirJson(TheirType) impl JsonSerialize { pub fn encode(self,
+  w: JsonWriter) -> nil { .. } }` — the wrapper's head names the
+  contract and its body spells the member; the wrapped type gains
+  nothing. Consumers manufacture `TheirJson(x)` from their own
+  modules; the newtype flag rides the class's surface row like the
   class itself does.
 - A braced class — even one with a single `inner` field — has no call
   construction of its own: the positional spelling is what provides

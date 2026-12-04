@@ -192,10 +192,10 @@ probes, one keyword:
   declared-capability probe, usable on any value (`k is Encodable`).
 
 `is` has no flow-sensitive effects: a true probe does not narrow `x`.
-When the static type already answers — on an exact receiver whose
-declaration this unit can see, the declared pair decides at compile
-time; a used type's row defers to the linked runtime table — the probe
-folds to a constant.
+On an exact receiver whose declaration this unit can see, the declared
+pair answers at compile time and the probe folds to a constant. A used
+type's declaration is not visible here, so its row defers to the linked
+runtime table instead of folding.
 Interface-typed values cannot be downcast to a concrete type at all —
 if you need `Circle`-specific behavior behind an `Area`, put that
 member on the interface. The one recovery path for erased values is

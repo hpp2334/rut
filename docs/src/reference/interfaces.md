@@ -105,10 +105,12 @@ it sees the declaration:
   with `Self` standing for the implementing type. A near miss diagnoses
   `` `Point` implements `Shape` but member `area`'s signature differs
   from the interface's ``.
-- **A failed target is dropped.** A clause entry that is not an
-  interface, a duplicate, or a broken member proof never becomes a
-  declaration row; the bodies still compile and the diagnostics point
-  at the clause.
+- **A failed target is dropped; a failed member proof is recorded.** A
+  clause entry that is not an interface, or a duplicate entry, never
+  becomes a declaration row. A member-proof failure still records the
+  pair — deliberately — so the head diagnostic is the only failure and
+  use sites do not cascade; the bodies still compile and every
+  diagnostic points at the clause.
 - **Extra body members are legal.** The body is the type's own; the
   clause names contracts, and a type may carry more than the contract
   requires.
@@ -400,7 +402,7 @@ class Rows {
     [iterable] fn iterate(self, emit: fn(Row) -> bool) { .. }   // for-of reads
 }                                                               // this slot
 
-class Point impl Serializable {
+class Point {
     [constructor] fn from_xy(x: f32, y: f32) -> Self { .. }     // Point(..)
 }                                                               // binds this slot
 ```
