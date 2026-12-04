@@ -477,17 +477,29 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                     }
                                     exact => {
                                         let _ = exact;
-                                        // exact receiver: fold — the type
-                                        // satisfies the member set or it does
-                                        // not (structural, compile-time)
-                                        let has = self.ctx.check_satisfies(rt, tid).is_ok();
-                                        self.emit(
-                                            Op::ConstRaw {
-                                                dst,
-                                                bits: has as u64,
-                                            },
-                                            sp.lo,
-                                        );
+                                        // exact receiver: fold only when the
+                                        // type's whole declaration is visible
+                                        // here; a used type's row defers to
+                                        // the linked runtime table
+                                        if self.ctx.impls_complete(rt) {
+                                            let has = self.ctx.declares_impl(rt, tid);
+                                            self.emit(
+                                                Op::ConstRaw {
+                                                    dst,
+                                                    bits: has as u64,
+                                                },
+                                                sp.lo,
+                                            );
+                                        } else {
+                                            self.emit(
+                                                Op::IsIface {
+                                                    dst,
+                                                    obj: recv,
+                                                    want: tid,
+                                                },
+                                                sp.lo,
+                                            );
+                                        }
                                     }
                                 }
                                 return Ok(TY_BOOL);

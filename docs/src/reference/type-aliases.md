@@ -87,10 +87,10 @@ gparam := Ident ('requires' bound)?
 use ink::{ Logger };
 
 interface Labeled { fn label(self) -> str; }
-struct Ridge { depth: i32; 
- fn label(self) -> str { return "ridge"; } }
+struct Ridge impl Labeled { depth: i32; 
+ pub fn label(self) -> str { return "ridge"; } }
 struct Trench { depth: i32; 
- fn label(self) -> str { return "trench"; } }
+ pub fn label(self) -> str { return "trench"; } }
 
 
 fn name<T requires Labeled>(x: T) -> str {

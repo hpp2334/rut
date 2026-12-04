@@ -36,7 +36,7 @@ fn diags_of(src: &str) -> Vec<String> {
 
 #[test]
 fn bound_admits_and_rejects_at_the_class_instantiation() {
-    let shape = "interface Hash { fn hash(self) -> u64; }\nstruct Token { v: i32 ;\n pub fn hash(self) -> u64 { return 9; } }\nclass Box<K requires Hash, V> {\n    k: K;\n    v: V;\n\n    pub fn new(k: K, v: V) -> Self {\n        return Self { k: k, v: v };\n    }\n    pub fn key(self) -> K { return self.k; }\n    pub fn val(self) -> V { return self.v; }\n}\n";
+    let shape = "interface Hash { fn hash(self) -> u64; }\nstruct Token impl Hash { v: i32 ;\n pub fn hash(self) -> u64 { return 9; } }\nclass Box<K requires Hash, V> {\n    k: K;\n    v: V;\n\n    pub fn new(k: K, v: V) -> Self {\n        return Self { k: k, v: v };\n    }\n    pub fn key(self) -> K { return self.k; }\n    pub fn val(self) -> V { return self.v; }\n}\n";
     // Token has the member — the instantiation compiles end to end
     let out = compile(&format!(
         "{shape}\
@@ -61,8 +61,8 @@ fn bound_admits_and_rejects_at_the_class_instantiation() {
     ));
     assert!(
         ds.iter()
-            .any(|d| d.contains("`str` does not satisfy `Hash`") && d.contains("no member `hash`")),
-        "admission names the missing member: {ds:?}"
+            .any(|d| d.contains("`str` does not implement `Hash`")),
+        "admission names the missing declaration: {ds:?}"
     );
 }
 
@@ -72,7 +72,7 @@ fn bound_proves_the_widening_inside_the_class_body() {
     // interface-slot widening (Token is a ref-repr class, the only shape
     // that boxes); the call then dispatches through the slot
     let out = compile(
-        "interface Hash { fn hash(self) -> u64; }\n         class Token { v: i32 ;\n\n         \x20   pub fn new() -> Self { return Self { v: 1 }; }\n         \x20   pub fn hash(self) -> u64 { return 9; }\n         }\n                  class Box<K requires Hash, V> {\n         \x20   k: K;\n         \x20   v: V;\n         \n\n         \x20   pub fn new(k: K, v: V) -> Self {\n         \x20       return Self { k: k, v: v };\n         \x20   }\n         \x20   pub fn key_slot(self) -> Hash {\n         \x20       let hk: Hash = self.k;\n         \x20       return hk;\n         \x20   }\n         }\n                  entry fn main() -> i32 {\n         \x20   let b: Box<Token, i32> = Box::new(Token::new(), 2);\n         \x20   return b.key_slot().hash() as i32;\n         }\n",
+        "interface Hash { fn hash(self) -> u64; }\n         class Token impl Hash { v: i32 ;\n\n         \x20   pub fn new() -> Self { return Self { v: 1 }; }\n         \x20   pub fn hash(self) -> u64 { return 9; }\n         }\n                  class Box<K requires Hash, V> {\n         \x20   k: K;\n         \x20   v: V;\n         \n\n         \x20   pub fn new(k: K, v: V) -> Self {\n         \x20       return Self { k: k, v: v };\n         \x20   }\n         \x20   pub fn key_slot(self) -> Hash {\n         \x20       let hk: Hash = self.k;\n         \x20       return hk;\n         \x20   }\n         }\n                  entry fn main() -> i32 {\n         \x20   let b: Box<Token, i32> = Box::new(Token::new(), 2);\n         \x20   return b.key_slot().hash() as i32;\n         }\n",
     );
     assert!(
         out.diags.is_empty(),
@@ -86,7 +86,7 @@ fn class_bound_expands_through_an_alias() {
     // `type Key = Hash;` — the bound member expands before interface-vs-
     // concrete detection, so the alias-spelled bound
     // admits the member-carrying key and rejects the rest
-    let shape = "interface Hash { fn hash(self) -> u64; }\ntype Key = Hash;\nstruct Token { v: i32 ;\n pub fn hash(self) -> u64 { return 9; } }\nclass Box<K requires Key, V> {\n    k: K;\n    v: V;\n\n    pub fn new(k: K, v: V) -> Self {\n        return Self { k: k, v: v };\n    }\n}\n";
+    let shape = "interface Hash { fn hash(self) -> u64; }\ntype Key = Hash;\nstruct Token impl Hash { v: i32 ;\n pub fn hash(self) -> u64 { return 9; } }\nclass Box<K requires Key, V> {\n    k: K;\n    v: V;\n\n    pub fn new(k: K, v: V) -> Self {\n        return Self { k: k, v: v };\n    }\n}\n";
     let out = compile(&format!(
         "{shape}\
          entry fn main() -> i32 {{\n\
@@ -108,7 +108,7 @@ fn class_bound_expands_through_an_alias() {
          }}\n"
     ));
     assert!(
-        ds.iter().any(|d| d.contains("`bool` does not satisfy")),
+        ds.iter().any(|d| d.contains("`bool` does not implement")),
         "the alias-expanded bound still gates: {ds:?}"
     );
 }
@@ -116,7 +116,7 @@ fn class_bound_expands_through_an_alias() {
 #[test]
 fn class_union_bound_admits_each_member() {
     // a union bound spans members — either instantiates, the rest don't
-    let shape = "interface Hash { fn hash(self) -> u64; }\nstruct Token { v: i32 ;\n pub fn hash(self) -> u64 { return 9; } }\nclass Box<K requires i32 | Token, V> {\n    k: K;\n    v: V;\n\n    pub fn new(k: K, v: V) -> Self {\n        return Self { k: k, v: v };\n    }\n}\n";
+    let shape = "interface Hash { fn hash(self) -> u64; }\nstruct Token impl Hash { v: i32 ;\n pub fn hash(self) -> u64 { return 9; } }\nclass Box<K requires i32 | Token, V> {\n    k: K;\n    v: V;\n\n    pub fn new(k: K, v: V) -> Self {\n        return Self { k: k, v: v };\n    }\n}\n";
     let out = compile(&format!(
         "{shape}\
          entry fn main() -> i32 {{\n\

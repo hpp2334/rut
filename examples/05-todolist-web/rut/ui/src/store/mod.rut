@@ -49,7 +49,7 @@ pub interface Writable {
 /// and the store that minted it. The general lane never equality-skips
 /// (a generic == is cell identity — a same-cell re-set would
 /// strand the deriveds; the recorded asymmetry).
-pub class Source<T> {
+pub class Source<T> impl Readable, Writable {
     id: u32 = 0;
     seed: opaque;
     str_lane: bool = false;
@@ -71,7 +71,7 @@ pub class Source<T> {
     pub fn set(self, v: T) -> nil {
         self.st.set<T, T>(self, v);
     }
-    pub(pkg) fn atom_id(self) -> u32 {
+    pub fn atom_id(self) -> u32 {
         return self.id;
     }
     /// first touch: the seed lands
@@ -85,7 +85,7 @@ pub class Source<T> {
 /// READ key, and it carries no write verb — a derived is not
 /// writable at the type level (the handle has no `set`; the store's
 /// write lane refuses it again, loud).
-pub class Derived<T> {
+pub class Derived<T> impl Readable {
     id: u32 = 0;
     st: Store;
 
@@ -97,16 +97,16 @@ pub class Derived<T> {
     // the shared read members. atom_id is the key the store reads
     // uniformly over sources and deriveds; materialize is a no-op — a
     // derived's value only ever lands through its own recompute.
-    pub(pkg) fn atom_id(self) -> u32 {
+    pub fn atom_id(self) -> u32 {
         return self.id;
     }
-    pub(pkg) fn materialize(self, st: Store) -> nil {
+    pub fn materialize(self, st: Store) -> nil {
     }
 }
 
 /// The write program: fn (MutCtx, A) -> R, plus the store that minted
 /// it. `run` invokes it through the ONE write lane.
-pub class Mutation<A, R> {
+pub class Mutation<A, R> impl Writable {
     id: u32 = 0;
     st: Store;
 
@@ -116,7 +116,7 @@ pub class Mutation<A, R> {
         return self.st.set<A, R>(self, arg);
     }
     // the shared write member.
-    pub(pkg) fn atom_id(self) -> u32 {
+    pub fn atom_id(self) -> u32 {
         return self.id;
     }
 }

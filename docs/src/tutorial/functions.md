@@ -173,9 +173,9 @@ interface Labeled {
     fn label(self) -> str;
 }
 
-struct Tag { id: i32;
+struct Tag impl Labeled { id: i32;
 
-    fn label(self) -> str { return f"tag-{self.id}"; }
+    pub fn label(self) -> str { return f"tag-{self.id}"; }
 }
 
 

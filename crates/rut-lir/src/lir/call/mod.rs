@@ -1231,7 +1231,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// Implicit widening — exact > interface-typed when the concrete
-    /// type SATISFIES the interface structurally (the member-set check
+    /// type's DECLARATION names the interface (the head clause)
     /// at the boundary: every member present, signature compatible).
     /// Checking, never search; the proven pair records the itable fill
     /// demand. Same-type always widens.
@@ -1281,25 +1281,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return true;
         }
         if let TyKind::IfaceObj { iface_id } = self.ctx.types.kind(to).clone() {
-            match self.ctx.check_satisfies(from, iface_id) {
-                Ok(()) => {
-                    self.ctx.demand_iface_fill(from, iface_id);
-                    return true;
-                }
-                Err(detail) => {
-                    let tname = self.ctx.iface_base_name(iface_id);
-                    self.ctx.err(
-                        rut_lexer::span::Span::new(self.span, self.span),
-                        format!(
-                            "`{}` does not satisfy `{}`: {}",
-                            self.ctx.type_name(from),
-                            tname,
-                            detail
-                        ),
-                    );
-                    return false;
-                }
+            if self.ctx.declares_impl(from, iface_id) {
+                self.ctx.demand_iface_fill(from, iface_id);
+                return true;
             }
+            let msg = self.ctx.impl_refusal(from, iface_id);
+            self.ctx
+                .err(rut_lexer::span::Span::new(self.span, self.span), msg);
+            return false;
         }
         false
     }
@@ -1351,7 +1340,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// slot (`set<T>(s: Writable<T>, ..)`) finds no inherent members on
     /// the box — the plain check refuses — but the value is not
     /// anonymous: origin counting pinned its concrete origin at the
-    /// boxing site. The pass re-binds through that origin: satisfaction
+    /// boxing site. The pass re-binds through that origin: conformance
     /// re-checks there (the write-side law answers with a span — an
     /// origin whose member set lacks the target's members refuses), and
     /// the itable fill demands at the ORIGIN's row — the row the
@@ -1414,7 +1403,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let sp = rut_lexer::span::Span::new(self.span, self.span);
         if origins.is_empty() {
             self.ctx.err(sp, format!(
-                "`{}` does not satisfy `{}`: no member set is visible through the box — the value's concrete origin is untracked (the origin law)",
+                "`{}` does not implement `{}` — the value's concrete origin is untracked (the origin law)",
                 self.ctx.type_name(from),
                 self.ctx.iface_base_name(to_if),
             ));
@@ -1422,15 +1411,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         let mut first_err: Option<String> = None;
         for &origin in &origins {
-            if let Err(detail) = self.ctx.check_satisfies(origin, to_if) {
-                if first_err.is_none() {
-                    first_err = Some(format!(
-                        "`{}` does not satisfy `{}`: {}",
-                        self.ctx.type_name(origin),
-                        self.ctx.iface_base_name(to_if),
-                        detail,
-                    ));
-                }
+            if !self.ctx.declares_impl(origin, to_if) && first_err.is_none() {
+                first_err = Some(self.ctx.impl_refusal(origin, to_if));
             }
         }
         if let Some(msg) = first_err {

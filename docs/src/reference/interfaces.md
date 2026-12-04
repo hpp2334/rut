@@ -117,7 +117,7 @@ pub interface Serializable {
     fn encode(self, w: JsonWriter) -> nil;
 }
 
-class Point {
+class Point impl Serializable {
     x: i32;
     y: i32;
 
@@ -154,7 +154,7 @@ pub interface Encodable {
     fn encode(self) -> str;
 }
 
-class JsonI64(i64) {
+class JsonI64(i64) impl Encodable {
     pub fn encode(self) -> str { return str(self.inner); }
 }
 
@@ -187,9 +187,9 @@ use ink::{ Logger };
 
 pub interface Shape { fn area(self) -> f64; }
 
-class Circle { r: f64; 
+class Circle impl Shape { r: f64; 
  pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; } }
-class Square { side: f64; 
+class Square impl Shape { side: f64; 
  pub fn area(self) -> f64 { return self.side * self.side; } }
 
 
@@ -364,7 +364,7 @@ class Rows {
     [iterable] fn iterate(self, emit: fn(Row) -> bool) { .. }   // for-of reads
 }                                                               // this slot
 
-class Point {
+class Point impl Serializable {
     [constructor] fn from_xy(x: f32, y: f32) -> Self { .. }     // Point(..)
 }                                                               // binds this slot
 ```

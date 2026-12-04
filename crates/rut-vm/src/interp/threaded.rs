@@ -958,20 +958,13 @@ impl Machine for Vm {
             // rows (see the step.rs IsType body)
             None => self.is_ty(unsafe { *regs.add(*obj as usize) }),
         };
+        // the declared-conformance truth: membership in the linked
+        // `type_impls` table, never which vtable slots happened to fill
         let has = self
             .prog
-            .iface_slots
+            .type_impls
             .iter()
-            .enumerate()
-            .any(|(slot, &(t, _))| {
-                t == *want
-                    && self
-                        .prog
-                        .vtables
-                        .get(ty as usize)
-                        .and_then(|v| v.get(slot))
-                        .is_some_and(|f| f.is_some())
-            });
+            .any(|&(t, i)| t == ty && i == *want);
         unsafe { *regs.add(*dst as usize) = Slot::bool(has) };
         Ok(Flow::Next(pc + 1))
     }

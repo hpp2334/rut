@@ -770,6 +770,13 @@ fn compile_program_inner(
             let text = surface.names.name(t.name);
             let scope = t.scope.unwrap_or(dep_scope);
             let ty_id = rut_core::pack(scope, t.local);
+            // the head's declared conformance crosses by TYPE ROW, not
+            // only by a used NAME: a concrete returned by a used fn is
+            // bound to the interface at the consumer's boundary even
+            // when the consumer never wrote the type's name
+            if !t.is_generic {
+                ctx.add_extern_impls(ty_id, &t.impls);
+            }
             // the weave's well-known core class: the cx injection reads
             // the compiled core surface (no engine-minted special row),
             // whether or not this file spelled the name
@@ -818,6 +825,12 @@ fn compile_program_inner(
                 ctx.add_extern_type(&site, id, ty_id, t.is_class, t.newtype);
                 // the type's origin pkg rides the binding
                 ctx.extern_origins.insert(id, owner.clone());
+                // the head's declared conformance: a plain type binds its
+                // crossable rows; a generic template binds the rows per
+                // instantiation (the consumer substitutes its arguments)
+                if t.is_generic {
+                    ctx.add_extern_generic_impls(id, &t.impls);
+                }
                 // a linked generic: the template row (its placeholder
                 // fields came across in the carried block), the parameter
                 // names in order, and the declaring pkg — the owner every
@@ -864,6 +877,7 @@ fn compile_program_inner(
                                 .owner
                                 .map(|o| ctx.intern(surface.names.name(o)))
                                 .or_else(|| Some(ctx.intern(origin))),
+                            impls: t.impls.clone(),
                         },
                     ));
                     // the declaring unit's inherent rows for this class
@@ -1717,6 +1731,7 @@ fn compile_program_inner(
                 },
                 scope: None,
                 owner: None,
+                impls: d.impls_cross.clone(),
             });
         }
         for (name, e) in &ctx.enums {
@@ -1729,6 +1744,7 @@ fn compile_program_inner(
                 params: Vec::new(),
                 scope: None,
                 owner: None,
+                impls: Vec::new(),
             });
         }
         // type aliases: a single-target alias adds a row keyed
@@ -1748,6 +1764,7 @@ fn compile_program_inner(
                 params: Vec::new(),
                 scope: (scope == rut_core::BOOT_SCOPE).then_some(scope),
                 owner: None,
+                impls: Vec::new(),
             });
         }
         // trait surface: declared ifaces with their
@@ -2753,6 +2770,9 @@ fn compile_program_inner(
     };
     ledger_fns.sort_by_cached_key(|a| (name_of(a.owner), kind_key(a), a.fid));
     let requests = std::mem::take(&mut ctx.inst_requests);
+    let mut type_impls = std::mem::take(&mut ctx.type_impls);
+    type_impls.sort_unstable_by_key(|&(t, i)| (t, i));
+    type_impls.dedup();
     let program = Program {
         name: module_name.to_string(),
         scope,
@@ -2761,6 +2781,7 @@ fn compile_program_inner(
         types: ctx.types,
         ifaces: ctx.ifaces,
         iface_slots,
+        type_impls,
         vtables,
         disposal_impls,
         consts: ctx.consts,

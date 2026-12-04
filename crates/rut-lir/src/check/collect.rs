@@ -101,6 +101,7 @@ impl<'a> Ctx<'a> {
                         d.name.ident,
                         &d.generics,
                         &d.requires,
+                        &d.impls,
                         &d.methods,
                     );
                 }
@@ -113,6 +114,7 @@ impl<'a> Ctx<'a> {
                         d.name.ident,
                         &d.generics,
                         &d.requires,
+                        &d.impls,
                         &d.methods,
                     );
                 }
@@ -465,6 +467,7 @@ impl<'a> Ctx<'a> {
         name: IdentId,
         generics: &[IdentId],
         requires: &[(IdentId, TyRef)],
+        impls: &[TyRef],
         methods: &[MethodRef],
     ) {
         let sp = node.span(self.ast);
@@ -508,6 +511,9 @@ impl<'a> Ctx<'a> {
                 methods: mths,
                 generics: generics.to_vec(),
                 requires: requires.to_vec(),
+                impls: Vec::new(),
+                impls_cross: Vec::new(),
+                impl_nodes: impls.to_vec(),
                 newtype,
                 vis: _vis,
             },
@@ -695,6 +701,7 @@ impl<'a> Ctx<'a> {
                 continue;
             };
             let md = mh.get(self.ast);
+            let has_self = matches!(md.params.first(), Some(ParamRef::SelfParam(_)));
             let mut ptys = Vec::new();
             for (i, p) in md.params.iter().enumerate() {
                 match *p {
@@ -717,7 +724,7 @@ impl<'a> Ctx<'a> {
                 }
             }
             let rty = md.ret.map(|r| self.resolve_iface_sig_ty(r, id, &[]));
-            tms.push((md.name.ident, ptys, rty));
+            tms.push((md.name.ident, ptys, rty, has_self, md.is_async()));
         }
         // trait methods take `self` — except engine-contract
         // members, which may spell plain parameters only (`fn yield(cx: ..)`).
@@ -727,11 +734,13 @@ impl<'a> Ctx<'a> {
             name,
             methods: vec![],
         };
-        for (mname, ptys, rty) in tms {
+        for (mname, ptys, rty, has_self, is_async) in tms {
             desc.methods.push(rut_core::binary::IfaceMethod {
                 name: mname,
                 params: ptys,
                 ret: rty.unwrap_or(TY_NIL),
+                has_self,
+                is_async,
             });
         }
         self.ifaces[id as usize] = desc;
@@ -816,6 +825,7 @@ impl<'a> Ctx<'a> {
                 continue;
             };
             let md = mh.get(self.ast);
+            let has_self = matches!(md.params.first(), Some(ParamRef::SelfParam(_)));
             let mut ptys = Vec::new();
             for p in md.params.iter() {
                 if let ParamRef::Param(ph) = *p {
@@ -829,6 +839,8 @@ impl<'a> Ctx<'a> {
                 name: md.name.ident,
                 params: ptys,
                 ret: rty.unwrap_or(TY_NIL),
+                has_self,
+                is_async: md.is_async(),
             });
         }
         self.ifaces[id as usize] = desc;
@@ -1096,6 +1108,21 @@ impl<'a> Ctx<'a> {
         });
         self.type_inst.insert((data, args.clone()), ty);
         self.inst_data.insert(ty, (data, args.clone()));
+        // the template's declared impls substitute per instantiation —
+        // the mirror row records the concrete ids and the emitted pairs
+        if let Some(rows) = self.extern_generic_impls.get(&data).cloned() {
+            let ids = self.subst_impl_rows(&rows, &env);
+            for &id in &ids {
+                if !self
+                    .type_impls
+                    .iter()
+                    .any(|&(t, pair)| t == ty && pair == id)
+                {
+                    self.type_impls.push((ty, id));
+                }
+            }
+            self.extern_type_impls.insert(ty, ids);
+        }
         // a `class` has no outside literal — the gate names the mirror row
         if g.is_class {
             self.extern_classes.insert(ty);

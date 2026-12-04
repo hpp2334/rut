@@ -184,6 +184,8 @@ impl<'a> Ctx<'a> {
                 name: self.intern(surface_names.name(m.name)),
                 params: m.params.clone(),
                 ret: m.ret,
+                has_self: m.has_self,
+                is_async: m.is_async,
             });
         }
         let id = self.ifaces.len() as u32;

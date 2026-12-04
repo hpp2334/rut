@@ -673,6 +673,8 @@ fn resolve_iface_row(
             name: m.name,
             params: m.params.iter().map(|&p| sub.run(p)).collect(),
             ret: sub.run(m.ret),
+            has_self: m.has_self,
+            is_async: m.is_async,
         })
         .collect();
     let new_row = ifaces.len() as u32;

@@ -409,7 +409,7 @@ fn connector_composite_stays_quiet() {
 /// "`<err>` does not satisfy".
 #[test]
 fn bounded_binder_defers_admission_on_a_poison_arg() {
-    let src = "interface Hash { fn hash(self) -> u64; }\n               struct Token { v: i32; \n pub fn hash(self) -> u64 { return 9; } }\n               fn p<T requires Hash>(x: T) -> u64 { return x.hash(); }\n               entry fn main() {\n               \x20   let x: Bogus = 5;\n               \x20   let q = p(x);\n               }\n";
+    let src = "interface Hash { fn hash(self) -> u64; }\n               struct Token impl Hash { v: i32; \n pub fn hash(self) -> u64 { return 9; } }\n               fn p<T requires Hash>(x: T) -> u64 { return x.hash(); }\n               entry fn main() {\n               \x20   let x: Bogus = 5;\n               \x20   let q = p(x);\n               }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "admission defers on `<err>`: {ms:?}");
@@ -420,12 +420,12 @@ fn bounded_binder_defers_admission_on_a_poison_arg() {
 /// deferral never over-silences.
 #[test]
 fn bounded_binder_still_rejects_a_real_non_satisfier() {
-    let src = "interface Hash { fn hash(self) -> u64; }\n               struct Token { v: i32; \n pub fn hash(self) -> u64 { return 9; } }\n               fn p<T requires Hash>(x: T) -> u64 { return x.hash(); }\n               entry fn main() {\n               \x20   let q = p(\"s\");\n               }\n";
+    let src = "interface Hash { fn hash(self) -> u64; }\n               struct Token impl Hash { v: i32; \n pub fn hash(self) -> u64 { return 9; } }\n               fn p<T requires Hash>(x: T) -> u64 { return x.hash(); }\n               entry fn main() {\n               \x20   let q = p(\"s\");\n               }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert!(
         ms.iter()
-            .any(|m| m.contains("`str` does not satisfy `Hash`")),
+            .any(|m| m.contains("`str` does not implement `Hash`")),
         "the honest bound rejection fires: {ms:?}"
     );
 }

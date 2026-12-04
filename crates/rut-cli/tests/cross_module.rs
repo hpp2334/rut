@@ -81,7 +81,7 @@ fn compile_expect_err(modules: &[(&str, &str)]) -> Vec<String> {
     g.graph.diags.iter().map(|d| d.msg.clone()).collect()
 }
 
-const SHAPES: &str = "pub interface Shape { fn area(self) -> f64; }\npub fn describe(s: Shape) -> f64 { return s.area(); }\npub fn pick(k: bool) -> Shape {\n    if (k) { return Point { x: 1.0 }; }\n    return Circle { r: 2.0 };\n}\npub struct Point { x: f64;\n    pub fn area(self) -> f64 { return self.x; }\n}\npub struct Circle { r: f64;\n    pub fn area(self) -> f64 { return self.r; }\n}\n";
+const SHAPES: &str = "pub interface Shape { fn area(self) -> f64; }\npub fn describe(s: Shape) -> f64 { return s.area(); }\npub fn pick(k: bool) -> Shape {\n    if (k) { return Point { x: 1.0 }; }\n    return Circle { r: 2.0 };\n}\npub struct Point impl Shape { x: f64;\n    pub fn area(self) -> f64 { return self.x; }\n}\npub struct Circle impl Shape { r: f64;\n    pub fn area(self) -> f64 { return self.r; }\n}\n";
 
 #[test]
 fn cross_module_member_call_runs_the_foreign_members() {
@@ -200,11 +200,11 @@ fn consumer_side_satisfaction_of_a_foreign_interface() {
     // there is no placement to refuse, the member-set match is all
     // there is. The box crosses into the interface's home module as a
     // plain interface value.
-    let extras = "use shapes::Shape;\npub struct Wrap2 { x: f64; \n    pub fn area(self) -> f64 { return 7.0; }\n}\npub fn log_area(w: Wrap2) -> f64 {\n    let s: Shape = w;\n    return s.area();\n}\n";
+    let extras = "use shapes::Shape;\npub struct Wrap2 impl Shape { x: f64; \n    pub fn area(self) -> f64 { return 7.0; }\n}\npub fn log_area(w: Wrap2) -> f64 {\n    let s: Shape = w;\n    return s.area();\n}\n";
     let out = run_graph(&[
         ("shapes", "pub interface Shape { fn area(self) -> f64; }\npub fn describe(s: Shape) -> f64 { return s.area(); }\n"),
         ("extras", extras),
-        ("app", "use shapes::{Shape, describe};\nuse extras::{Wrap2, log_area};\nstruct Point { x: f64; \n    pub fn area(self) -> f64 { return 42.0; }\n}\nentry fn main() -> i32 {\n    let p = Point { x: 5.0 };\n    let a = p.area();            // the concrete member, statically\n    let s: Shape = p;            // consumer-side satisfaction, boxed here\n    let b = s.area();            // ...dispatches through the itable\n    let c = describe(s);         // the box crosses the foreign boundary\n    let d = log_area(Wrap2 { x: 1.0 });  // extras proves its own pair\n    return (a + b + c + d) as i32;\n}\n"),
+        ("app", "use shapes::{Shape, describe};\nuse extras::{Wrap2, log_area};\nstruct Point impl Shape { x: f64; \n    pub fn area(self) -> f64 { return 42.0; }\n}\nentry fn main() -> i32 {\n    let p = Point { x: 5.0 };\n    let a = p.area();            // the concrete member, statically\n    let s: Shape = p;            // consumer-side satisfaction, boxed here\n    let b = s.area();            // ...dispatches through the itable\n    let c = describe(s);         // the box crosses the foreign boundary\n    let d = log_area(Wrap2 { x: 1.0 });  // extras proves its own pair\n    return (a + b + c + d) as i32;\n}\n"),
     ]);
     assert_eq!(
         out, 133,
@@ -223,7 +223,7 @@ fn generic_foreign_interface_satisfied_by_local_type_static_dispatch() {
     // dispatches statically through the monomorphized member, and the
     // foreign generic interface spells in TYPE POSITION (`Wrap<i32>`)
     // exactly like a local one.
-    let extras = "use traits::Wrap;\nstruct Box2<T> { v: T; \n    pub fn unwrap_or(self, d: T) -> T { return self.v; }\n}\npub fn make() -> Box2<i32> { return Box2 { v: 7 }; }\npub fn try_get(b: Box2<i32>) -> i32 { return b.unwrap_or(-1); }\n";
+    let extras = "use traits::Wrap;\nstruct Box2<T> impl Wrap<T> { v: T; \n    pub fn unwrap_or(self, d: T) -> T { return self.v; }\n}\npub fn make() -> Box2<i32> { return Box2 { v: 7 }; }\npub fn try_get(b: Box2<i32>) -> i32 { return b.unwrap_or(-1); }\n";
     let out = run_graph(&[
         ("traits", WRAP),
         ("extras", extras),
@@ -254,7 +254,7 @@ fn foreign_generic_interface_param_boundary_carries_the_box() {
     // in param-type position (`fn describe(w: Wrap<i32>)`), the value
     // boxed in the members' unit (its own `Wrap<i32>`-typed local), the
     // box crossing and dispatching in the callee
-    let extras = "use traits::Wrap;\npub struct Box2<T> { v: T; \n    pub fn unwrap_or(self, d: T) -> T { return self.v; }\n}\npub fn make() -> Box2<i32> { return Box2 { v: 9 }; }\npub fn boxed() -> Wrap<i32> { let w: Wrap<i32> = make(); return w; }\n";
+    let extras = "use traits::Wrap;\npub struct Box2<T> impl Wrap<T> { v: T; \n    pub fn unwrap_or(self, d: T) -> T { return self.v; }\n}\npub fn make() -> Box2<i32> { return Box2 { v: 9 }; }\npub fn boxed() -> Wrap<i32> { let w: Wrap<i32> = make(); return w; }\n";
     let out = run_graph(&[
         ("traits", WRAP),
         ("extras", extras),
@@ -282,7 +282,7 @@ fn two_instantiations_of_one_foreign_generic_interface() {
     // off one carried decl — each dispatches to its own instantiation,
     // and a widened local of either dispatches statically (the
     // single-origin mint the registry produced)
-    let extras = "use traits::Wrap;\npub struct Box2<T> { v: T; \n    pub fn unwrap_or(self, d: T) -> T { return self.v; }\n}\npub fn make_i() -> Box2<i32> { return Box2 { v: 7 }; }\npub fn make_s() -> Box2<str> { return Box2 { v: \"hi\" }; }\n";
+    let extras = "use traits::Wrap;\npub struct Box2<T> impl Wrap<T> { v: T; \n    pub fn unwrap_or(self, d: T) -> T { return self.v; }\n}\npub fn make_i() -> Box2<i32> { return Box2 { v: 7 }; }\npub fn make_s() -> Box2<str> { return Box2 { v: \"hi\" }; }\n";
     let out = run_graph(&[
         ("traits", WRAP),
         ("extras", extras),
@@ -318,7 +318,7 @@ fn foreign_owned_concrete_type_boxes_in_the_consumer() {
             "shapes",
             "\
 pub interface Shape { fn area(self) -> f64; }
-pub class Point { x: f64; 
+pub class Point impl Shape { x: f64; 
   [constructor] pub fn of(x: f64) -> Self { return Self { x: x }; }
   pub fn area(self) -> f64 { return self.x; }
 }
@@ -355,7 +355,7 @@ entry fn main() -> i32 {
 const REACTOR_KIT: &str = "\
 pub interface Readable<T> { fn get(self) -> T; fn atom_id(self) -> u64; }
 pub interface Writable<T> { fn put(self, v: T) -> nil; }
-pub class SourceF64 {
+pub class SourceF64 impl Readable<f64>, Writable<f64> {
   v: f64;
   atom: u64;
 
@@ -364,7 +364,7 @@ pub class SourceF64 {
   pub fn put(self, v: f64) -> nil { self.v = v; }
   pub fn atom_id(self) -> u64 { return self.atom; }
 }
-pub class SourceStr {
+pub class SourceStr impl Readable<str>, Writable<str> {
   v: str;
   atom: u64;
 
@@ -373,7 +373,7 @@ pub class SourceStr {
   pub fn put(self, v: str) -> nil { self.v = v; }
   pub fn atom_id(self) -> u64 { return self.atom; }
 }
-pub class SourceBool {
+pub class SourceBool impl Readable<bool>, Writable<bool> {
   v: bool;
   atom: u64;
 
@@ -383,11 +383,12 @@ pub class SourceBool {
   pub fn atom_id(self) -> u64 { return self.atom; }
 }
 // the read-only lane: satisfies Readable only — the write face refuses it
-pub class StaticValue {
+pub class StaticValue impl Readable<f64> {
   v: f64;
 
   [constructor] pub fn of(v: f64) -> Self { return Self { v: v }; }
   pub fn get(self) -> f64 { return self.v; }
+  pub fn atom_id(self) -> u64 { return 0; }
 }
 pub class MutationCtx {
   n: i32;
@@ -519,7 +520,7 @@ entry fn main() -> i32 {
     ]);
     assert!(
         out.iter()
-            .any(|d| d.contains("does not satisfy") && d.contains("no member set is visible")),
+            .any(|d| d.contains("does not implement") && d.contains("origin is untracked")),
         "the untracked pass diagnoses: {out:?}"
     );
 }
@@ -546,7 +547,7 @@ entry fn main() -> i32 {
     ]);
     assert!(
         out.iter()
-            .any(|d| d.contains("does not satisfy") && d.contains("no member `put`")),
+            .any(|d| d.contains("does not implement `Writable")),
         "the read-only source refuses the write slot: {out:?}"
     );
 }

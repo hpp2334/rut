@@ -69,7 +69,7 @@ fn bundle_dep(app_src: &str) -> rut_driver::Bundle {
              \x20   pub fn put(self, x: T) -> T { self.v = x; return self.v; }\n\
              }\n\
              pub interface Shape { fn area(self) -> i32; }\n\
-             pub class Circle { r: i32;\n\
+             pub class Circle impl Shape { r: i32;\n\
              \x20   pub fn of(r: i32) -> Self { return Self { r: r }; }\n\
              \x20   pub fn area(self) -> i32 { return self.r * self.r; }\n\
              }\n\

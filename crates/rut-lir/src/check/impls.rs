@@ -1,9 +1,7 @@
-//! Structural satisfaction and bounds: the member-set checker that
-//! replaced the (trait, target) registry, the inline-bound admission,
-//! and the union-bound capability probe. Nothing registers —
-//! satisfaction is boundary CHECKING (member-set match), never a
-//! resolution search (one job per mechanism: the interface quadrant
-//! observes, the inherent quadrant provides).
+//! Declared conformance and bounds: a type implements an interface only
+//! by naming it on its own head. This module reads that declaration
+//! (local `DataDecl.impls`, used types' mirrored rows), the inline-bound
+//! admission, and the union-bound capability probe.
 
 use super::*;
 
@@ -11,27 +9,14 @@ use super::*;
 /// member-visibility law's three answers).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SurfaceKind {
-    /// the declaring decl or a used class's carried rows — the
-    /// member-set check answers here
+    /// the declaring decl or a used class's carried rows
     Visible,
     /// a bare carried row (a requester's seed-block type in an
     /// owner-anchored mirror body) — no surface; the requester's own
-    /// boundary proved satisfaction
+    /// boundary proved conformance
     Carried,
     /// this unit's own (or a boot) type with no surface — a real miss
     Own,
-}
-
-/// One interface member's requirement, as the satisfaction checker
-/// reads it: the descriptor's shape (receiver excluded), plus — when
-/// the interface's AST is local — the asyncness the member must
-/// match. (Receiver mutability forms died with `mut` — a receiver is
-/// a receiver.)
-pub(crate) struct MemberReq {
-    pub name: IdentId,
-    pub is_async: Option<bool>,
-    pub ptys: Vec<TypeId>,
-    pub ret: TypeId,
 }
 
 /// Where a concrete type's inherent member was found: a local decl
@@ -47,53 +32,340 @@ pub(crate) enum MemberSrc {
         data: IdentId,
     },
     Extern {
-        row: rut_core::binary::SurfaceMethod,
         subst: Vec<(IdentId, TypeId)>,
         data: IdentId,
     },
 }
 
 impl<'a> Ctx<'a> {
-    // ---- the satisfaction checker ----
+    // ---- the declared-conformance reader ----
 
-    /// Does `concrete` satisfy interface `iface_id` — every member
-    /// present on the type's own inherent surface with a compatible
-    /// signature? Checking only: whether the site also demands the
-    /// itable fill (a boxing site does; an admission check does not)
-    /// is the caller's business. `Err` names the first missing or
-    /// mismatched member (the Go-shape diagnostic).
-    pub(crate) fn check_satisfies(
-        &mut self,
-        concrete: TypeId,
-        iface_id: u32,
-    ) -> Result<(), String> {
-        let _tname = self.iface_base_name(iface_id);
-        // the member-visibility law: satisfaction is checked where the
-        // members are VISIBLE. A requester-carried type row (an
-        // owner-anchored mirror body sees the consumer's seed block —
-        // its type rows, never its impls) was PROVED at the
-        // requester's own boxing site; the owner's re-admission defers
-        // to that proof. A type with a visible surface (local decl,
-        // used class, used generic) answers for real.
-        self.ensure_local_inst_row(concrete);
-        // the member-visibility law (the early-out): a Carried concrete
-        // defers to the requester's own boundary proof
-        if self.member_surface(concrete) == SurfaceKind::Carried {
-            return Ok(());
+    /// The declared interface ids a concrete type carries, in declaration
+    /// order. `None` = no declaration is visible here (a requester-carried
+    /// mirror row: the requester's own boundary proved it); `Some([])` =
+    /// visible declaration with no impls; `Some(ids)` = declared interface
+    /// ids.
+    pub(crate) fn declared_impls(&mut self, concrete: TypeId) -> Option<Vec<u32>> {
+        if let Some(v) = self.decl_impls_cache.get(&concrete) {
+            return v.clone();
         }
-        let reqs = self.iface_member_reqs(iface_id);
-        for req in &reqs {
-            let Some(got) = self.find_inherent_member(concrete, req.name) else {
-                return Err(format!("no member `{}`", self.name(req.name)));
-            };
-            if !self.member_sig_matches(concrete, &got, req, iface_id) {
-                return Err(format!(
-                    "member `{}`'s signature differs from the interface's",
-                    self.name(req.name)
-                ));
+        let ans = self.compute_declared_impls(concrete);
+        if let Some(ids) = &ans {
+            for &id in ids {
+                if !self
+                    .type_impls
+                    .iter()
+                    .any(|&(ty, pair)| ty == concrete && pair == id)
+                {
+                    self.type_impls.push((concrete, id));
+                }
             }
         }
-        Ok(())
+        self.decl_impls_cache.insert(concrete, ans.clone());
+        ans
+    }
+
+    /// Does `concrete`'s declaration name `iface_id`? A requester-carried
+    /// row answers `true`: its own boundary already proved the pair.
+    pub(crate) fn declares_impl(&mut self, concrete: TypeId, iface_id: u32) -> bool {
+        let ans = self.declared_impls(concrete);
+        match ans {
+            None => true,
+            Some(ids) => ids.contains(&iface_id),
+        }
+    }
+
+    /// True when the type's whole declaration is visible in this unit (the
+    /// `is` exact-fold gate); used types and Carried rows defer to runtime.
+    pub(crate) fn impls_complete(&self, concrete: TypeId) -> bool {
+        match self.types.kind(concrete) {
+            TyKind::Data { .. } => {}
+            TyKind::Nil
+            | TyKind::Prim(_)
+            | TyKind::Str
+            | TyKind::Bytes
+            | TyKind::Opaque
+            | TyKind::Enum { .. }
+            | TyKind::Array { .. }
+            | TyKind::Opt { .. }
+            | TyKind::Fn { .. }
+            | TyKind::IfaceObj { .. }
+            | TyKind::Err => return true,
+        }
+        // a local instantiation / local decl answers here
+        if let Some((dname, _)) = self.inst_data.get(&concrete) {
+            return self.find_data(*dname).is_some();
+        }
+        if self
+            .datas
+            .iter()
+            .any(|(_, d)| self.types.dense(d.ty) == self.types.dense(concrete))
+        {
+            return true;
+        }
+        // a used type's declaration is not visible in this unit
+        false
+    }
+
+    /// The one declaration reader behind [`Ctx::declared_impls`].
+    fn compute_declared_impls(&mut self, concrete: TypeId) -> Option<Vec<u32>> {
+        match self.types.kind(concrete).clone() {
+            TyKind::IfaceObj { .. } => return Some(Vec::new()),
+            TyKind::Data { .. } => {}
+            TyKind::Nil
+            | TyKind::Prim(_)
+            | TyKind::Str
+            | TyKind::Bytes
+            | TyKind::Opaque
+            | TyKind::Enum { .. }
+            | TyKind::Array { .. }
+            | TyKind::Opt { .. }
+            | TyKind::Fn { .. }
+            | TyKind::Err => return Some(Vec::new()),
+        }
+        // a requester-carried seed row has no declaration here — the
+        // requester's own boundary proved the pair
+        let dense = self.types.dense(concrete);
+        if self
+            .carried_dense
+            .iter()
+            .any(|(start, len)| dense >= *start && dense < start + len)
+        {
+            return None;
+        }
+        // a local decl's instantiation (generic rows substitute per args)
+        if let Some((dname, args)) = self.inst_data.get(&concrete).cloned() {
+            if let Some(d) = self.find_data(dname).cloned() {
+                let env = self.impl_env(&d.generics, &args);
+                let out = self.subst_impl_rows(&d.impls, &env);
+                return Some(out);
+            }
+            if let Some(g) = self.extern_generics.get(&dname).cloned() {
+                let rows = self
+                    .extern_generic_impls
+                    .get(&dname)
+                    .cloned()
+                    .unwrap_or_default();
+                let env: std::collections::HashMap<String, TypeId> = g
+                    .params
+                    .iter()
+                    .zip(args.iter())
+                    .map(|(p, a)| (format!("#{}", self.name(*p)), *a))
+                    .collect();
+                return Some(self.subst_impl_rows(&rows, &env));
+            }
+            // a mirrored instantiation row may name the declaration by a
+            // DIFFERENT interner id (a seed/request row): match by text
+            let dtext = self.name(dname).to_string();
+            if let Some(d) = self
+                .datas
+                .iter()
+                .find(|(n, _)| self.name(*n) == dtext)
+                .map(|(_, d)| d.clone())
+            {
+                let env = self.impl_env(&d.generics, &args);
+                return Some(self.subst_impl_rows(&d.impls, &env));
+            }
+            let ext = self
+                .extern_generics
+                .iter()
+                .find(|(n, _)| self.name(**n) == dtext)
+                .map(|(n, g)| {
+                    (
+                        g.clone(),
+                        self.extern_generic_impls
+                            .get(n)
+                            .cloned()
+                            .unwrap_or_default(),
+                    )
+                });
+            if let Some((g, rows)) = ext {
+                let env: std::collections::HashMap<String, TypeId> = g
+                    .params
+                    .iter()
+                    .zip(args.iter())
+                    .map(|(p, a)| (format!("#{}", self.name(*p)), *a))
+                    .collect();
+                return Some(self.subst_impl_rows(&rows, &env));
+            }
+        }
+        // a local decl's own row (non-generic)
+        if let Some((_, d)) = self
+            .datas
+            .iter()
+            .find(|(_, d)| self.types.dense(d.ty) == self.types.dense(concrete))
+            .cloned()
+        {
+            return Some(self.iface_ids_of(&d.impls));
+        }
+        // a used type: its declaration crossed the surface even when it
+        // has no inherent members (a methodless class with `impl Mark`)
+        if self
+            .extern_types
+            .values()
+            .any(|&t| self.types.dense(t) == self.types.dense(concrete))
+            || self
+                .extern_inherents
+                .iter()
+                .any(|ih| self.types.dense(ih.target) == self.types.dense(concrete))
+            || self
+                .extern_generics
+                .values()
+                .any(|g| self.types.dense(g.template) == self.types.dense(concrete))
+        {
+            return Some(
+                self.extern_type_impls
+                    .get(&concrete)
+                    .cloned()
+                    .unwrap_or_default(),
+            );
+        }
+        // a requester-carried row has no declaration here
+        if self.member_surface(concrete) == SurfaceKind::Carried {
+            return None;
+        }
+        Some(Vec::new())
+    }
+
+    fn impl_env(
+        &self,
+        generics: &[IdentId],
+        args: &[TypeId],
+    ) -> std::collections::HashMap<String, TypeId> {
+        generics
+            .iter()
+            .zip(args.iter())
+            .map(|(p, a)| (format!("#{}", self.name(*p)), *a))
+            .collect()
+    }
+
+    fn iface_ids_of(&self, rows: &[TypeId]) -> Vec<u32> {
+        let mut out = Vec::new();
+        for &r in rows {
+            if let TyKind::IfaceObj { iface_id } = *self.types.kind(r) {
+                if !out.contains(&iface_id) {
+                    out.push(iface_id);
+                }
+            }
+        }
+        out
+    }
+
+    pub(crate) fn subst_impl_rows(
+        &mut self,
+        rows: &[TypeId],
+        env: &std::collections::HashMap<String, TypeId>,
+    ) -> Vec<u32> {
+        let mut out = Vec::new();
+        for &r in rows {
+            let TyKind::IfaceObj { iface_id } = *self.types.kind(r) else {
+                continue;
+            };
+            let text = self
+                .interner
+                .name(self.ifaces[iface_id as usize].name)
+                .to_string();
+            let id = match self.subst_iface_obj_row(iface_id, &text, env) {
+                Some(t) => match *self.types.kind(t) {
+                    TyKind::IfaceObj { iface_id } => iface_id,
+                    _ => iface_id,
+                },
+                None => iface_id,
+            };
+            if !out.contains(&id) {
+                out.push(id);
+            }
+        }
+        out
+    }
+
+    /// Record a used type's crossable declared impls (the surface binder's
+    /// one door) and emit the eager pairs.
+    pub fn add_extern_impls(&mut self, ty: TypeId, rows: &[TypeId]) {
+        let ids = self.iface_ids_of(rows);
+        for &id in &ids {
+            if !self
+                .type_impls
+                .iter()
+                .any(|&(t, pair)| t == ty && pair == id)
+            {
+                self.type_impls.push((ty, id));
+            }
+        }
+        self.extern_type_impls.insert(ty, ids.clone());
+        self.decl_impls_cache.insert(ty, Some(ids));
+    }
+
+    /// Record a used generic template's declared impl rows (resolved per
+    /// instantiation later).
+    pub fn add_extern_generic_impls(&mut self, name: IdentId, rows: &[TypeId]) {
+        self.extern_generic_impls.insert(name, rows.to_vec());
+    }
+
+    /// The refusal text a boundary/`is` site emits when a type's
+    /// declaration does not name the interface.
+    pub(crate) fn impl_refusal(&self, concrete: TypeId, iface_id: u32) -> String {
+        let tname = self.type_name(concrete).to_string();
+        let iname = self.iface_base_name(iface_id);
+        if matches!(self.types.kind(concrete), TyKind::IfaceObj { .. }) {
+            return format!(
+                "an interface-typed value does not implement `{iname}` — pass a concrete value"
+            );
+        }
+        let name = self.types.type_at(concrete).name;
+        let text = self.interner.name(name).to_string();
+        let head = text.split('<').next().unwrap_or(&text);
+        if let Some(hid) = self.interner.lookup(head) {
+            if self.find_data(hid).is_some() {
+                return format!(
+                    "`{tname}` does not implement `{iname}` — add `impl {iname}` to `{tname}`'s head"
+                );
+            }
+            if self.extern_generics.contains_key(&hid) || self.extern_origins.contains_key(&hid) {
+                let owner = self
+                    .decl_owner
+                    .get(&hid)
+                    .cloned()
+                    .or_else(|| self.extern_origins.get(&hid).cloned())
+                    .unwrap_or_else(|| "unknown".to_string());
+                return format!(
+                    "`{tname}` does not implement `{iname}` — its declaring package (`{owner}`) does not name `{iname}` on the type's head"
+                );
+            }
+        }
+        if let Some((dname, _)) = self.inst_data.get(&concrete).cloned() {
+            if self.find_data(dname).is_none() {
+                let owner = self
+                    .decl_owner
+                    .get(&dname)
+                    .cloned()
+                    .unwrap_or_else(|| "unknown".to_string());
+                return format!(
+                    "`{tname}` does not implement `{iname}` — its declaring package (`{owner}`) does not name `{iname}` on the type's head"
+                );
+            }
+        }
+        if self.extern_type_impls.contains_key(&concrete)
+            || self
+                .extern_types
+                .values()
+                .any(|&t| self.types.dense(t) == self.types.dense(concrete))
+        {
+            let name = self.types.type_at(concrete).name;
+            let text = self.interner.name(name).to_string();
+            let head = text.split('<').next().unwrap_or(&text);
+            let owner = self
+                .interner
+                .lookup(head)
+                .and_then(|hid| self.extern_origins.get(&hid).cloned())
+                .unwrap_or_else(|| "unknown".to_string());
+            return format!(
+                "`{tname}` does not implement `{iname}` — its declaring package (`{owner}`) does not name `{iname}` on the type's head"
+            );
+        }
+        format!(
+            "`{tname}` cannot carry an `impl` list — implement `{iname}` on a wrapper class (the spelled newtype route)"
+        )
     }
 
     /// Record the itable fill for a proven (concrete × interface) pair —
@@ -132,6 +404,16 @@ impl<'a> Ctx<'a> {
             .extern_generics
             .iter()
             .any(|(_, g)| g.template == concrete)
+        {
+            return SurfaceKind::Visible;
+        }
+        // a used type is a visible declaration even when its inherent
+        // surface is empty (a methodless class with `impl Mark` must not
+        // read as a requester-carried row)
+        if self
+            .extern_types
+            .values()
+            .any(|&t| self.types.dense(t) == self.types.dense(concrete))
         {
             return SurfaceKind::Visible;
         }
@@ -190,71 +472,6 @@ impl<'a> Ctx<'a> {
         SurfaceKind::Carried
     }
 
-    /// The interface's member requirements: the AST's signatures when
-    /// the declaration is local (receiver form + asyncness included),
-    /// the instantiated descriptor's otherwise (a used interface or a
-    /// generic interface's per-argument-list row).
-    fn iface_member_reqs(&mut self, iface_id: u32) -> Vec<MemberReq> {
-        // the DECL row (non-generic local interface): the AST is here
-        if let Some((_, info)) = self
-            .iface_decls
-            .iter()
-            .find(|(_, i)| i.id == iface_id)
-            .cloned()
-        {
-            let obj = self.mk_iface_obj(iface_id);
-            let methods: Vec<MethodRef> = match info.node {
-                ItemRef::Interface(h) => h.get(self.ast).methods.clone(),
-                _ => Vec::new(),
-            };
-            let mut out = Vec::new();
-            for m in &methods {
-                let MethodRef::Method(mh) = *m else {
-                    continue;
-                };
-                let md = mh.get(self.ast);
-                let mut ptys = Vec::new();
-                for (i, p) in md.params.iter().enumerate() {
-                    match *p {
-                        ParamRef::SelfParam(_) if i == 0 => {}
-                        ParamRef::SelfParam(_) => {}
-                        ParamRef::Param(ph) if ph.get(self.ast).ty.is_some() => {
-                            ptys.push(self.resolve_sig_ty(
-                                ph.get(self.ast).ty.expect("checked"),
-                                &[],
-                                Some(obj),
-                            ));
-                        }
-                        _ => ptys.push(TY_I32),
-                    }
-                }
-                let ret = md
-                    .ret
-                    .map(|r| self.resolve_sig_ty(r, &[], Some(obj)))
-                    .unwrap_or(TY_NIL);
-                out.push(MemberReq {
-                    name: md.name.ident,
-                    is_async: Some(md.is_async()),
-                    ptys,
-                    ret,
-                });
-            }
-            return out;
-        }
-        // the descriptor row (extern, or a generic interface's minted
-        // instantiation — its signatures are already substituted)
-        let desc = self.iface_by_id(iface_id).clone();
-        desc.methods
-            .iter()
-            .map(|m| MemberReq {
-                name: m.name,
-                is_async: None,
-                ptys: m.params.clone(),
-                ret: m.ret,
-            })
-            .collect()
-    }
-
     /// The concrete type's own inherent member named `name` — the
     /// declaring decl's methods (a generic instantiation reads its
     /// class's decl under the instantiation substitution) or a used
@@ -291,7 +508,7 @@ impl<'a> Ctx<'a> {
                     .iter()
                     .find(|ih| ih.target == g.template)
                 {
-                    if let Some(row) = ih.methods.iter().find(|m| m.name == name) {
+                    if ih.methods.iter().any(|m| m.name == name) {
                         let subst = g
                             .params
                             .iter()
@@ -299,7 +516,6 @@ impl<'a> Ctx<'a> {
                             .zip(cargs.iter().cloned())
                             .collect();
                         return Some(MemberSrc::Extern {
-                            row: row.clone(),
                             subst,
                             data: *dname,
                         });
@@ -331,10 +547,9 @@ impl<'a> Ctx<'a> {
             .iter()
             .find(|ih| ih.target == concrete)
         {
-            if let Some(row) = ih.methods.iter().find(|m| m.name == name) {
+            if ih.methods.iter().any(|m| m.name == name) {
                 let data = self.types.type_at(ih.target).name;
                 return Some(MemberSrc::Extern {
-                    row: row.clone(),
                     subst: vec![],
                     data,
                 });
@@ -343,97 +558,19 @@ impl<'a> Ctx<'a> {
         None
     }
 
-    /// Does the found member's signature ACCEPT the requirement's —
+    /// The descriptor-derived sig type vs the member's concrete sig type:
     /// the interface's declared `Self` (this interface's object type,
-    /// at any structural depth) accepts the concrete spelling at the
-    /// leaf; everything else matches structurally. Asyncness compares
-    /// only when both sides spell it (local AST).
-    fn member_sig_matches(
-        &mut self,
-        concrete: TypeId,
-        got: &MemberSrc,
-        req: &MemberReq,
+    /// nested in the shape — `(?Self, ?E)`) accepts the APPLIED head
+    /// (`self_ty`) or the same interface object at the leaf; everything
+    /// else matches structurally (same kind, same members), recursing
+    /// through `?`, arrays, records, and fn types.
+    pub(crate) fn sig_leaf_matches(
+        &self,
+        a: TypeId,
+        b: TypeId,
         iface_id: u32,
+        self_ty: TypeId,
     ) -> bool {
-        let (is_async, got_ptys, got_ret) = match got {
-            MemberSrc::Local { node, env, .. } => {
-                let md = node.get(self.ast);
-                let mut ptys = Vec::new();
-                for (i, p) in md.params.iter().enumerate() {
-                    match *p {
-                        ParamRef::SelfParam(_) if i == 0 => {}
-                        ParamRef::SelfParam(_) => {}
-                        ParamRef::Param(ph) if ph.get(self.ast).ty.is_some() => {
-                            ptys.push(self.resolve_sig_ty(
-                                ph.get(self.ast).ty.expect("checked"),
-                                env,
-                                Some(concrete),
-                            ));
-                        }
-                        _ => ptys.push(TY_I32),
-                    }
-                }
-                let ret = md
-                    .ret
-                    .map(|r| self.resolve_sig_ty(r, env, Some(concrete)))
-                    .unwrap_or(TY_NIL);
-                (Some(md.is_async()), ptys, ret)
-            }
-            MemberSrc::Extern { row, subst, .. } => {
-                // placeholder-spelled rows substitute per instantiation;
-                // a plain class's rows are concrete
-                let ptys: Vec<TypeId> = row
-                    .params
-                    .iter()
-                    .map(|&t| self.subst_placeholder(t, subst))
-                    .collect();
-                (None, ptys, self.subst_placeholder(row.ret, subst))
-            }
-        };
-        if let (Some(want), Some(got)) = (req.is_async, is_async) {
-            if want != got {
-                return false;
-            }
-        }
-        if got_ptys.len() != req.ptys.len() {
-            return false;
-        }
-        for (a, b) in req.ptys.iter().zip(got_ptys.iter()) {
-            if !self.sig_leaf_matches(*a, *b, iface_id) {
-                return false;
-            }
-        }
-        self.sig_leaf_matches(req.ret, got_ret, iface_id)
-    }
-
-    /// Substitute an extern row's `#<param>` placeholder rows under the
-    /// class instantiation's substitution (a plain class's rows pass
-    /// through — placeholders never occur).
-    fn subst_placeholder(&mut self, t: TypeId, subst: &[(IdentId, TypeId)]) -> TypeId {
-        let name = self
-            .types
-            .types
-            .get(self.types.dense(t) as usize)
-            .map(|d| d.name);
-        let Some(name) = name else { return t };
-        let text = self.interner.name(name).to_string();
-        let Some(param) = text.strip_prefix('#').map(|p| p.to_string()) else {
-            return t;
-        };
-        let pid = self.intern(&param);
-        subst
-            .iter()
-            .find(|(n, _)| *n == pid)
-            .map(|(_, ty)| *ty)
-            .unwrap_or(t)
-    }
-
-    /// The descriptor-derived sig type vs the member's concrete sig
-    /// type: the interface's declared `Self` (this interface's object
-    /// type, nested in the shape — `(?Self, ?E)`) accepts the
-    /// concrete spelling at the leaf; everything else matches
-    /// structurally (same kind, same members).
-    fn sig_leaf_matches(&self, a: TypeId, b: TypeId, iface_id: u32) -> bool {
         if a == b {
             return true;
         }
@@ -441,24 +578,40 @@ impl<'a> Ctx<'a> {
             matches!(self.types.kind(t), TyKind::IfaceObj { iface_id: tid } if *tid == iface_id)
         };
         if self_obj(a) {
-            return true;
+            return b == self_ty || self_obj(b);
         }
         match (self.types.kind(a).clone(), self.types.kind(b).clone()) {
             (TyKind::Opt { elem: ae }, TyKind::Opt { elem: be }) => {
-                self.sig_leaf_matches(ae, be, iface_id)
+                self.sig_leaf_matches(ae, be, iface_id, self_ty)
             }
             (TyKind::Array { elem: ae }, TyKind::Array { elem: be }) => {
-                self.sig_leaf_matches(ae, be, iface_id)
+                self.sig_leaf_matches(ae, be, iface_id, self_ty)
             }
             (TyKind::Map { key: ak, val: av }, TyKind::Map { key: bk, val: bv }) => {
                 self.sig_leaf_matches(ak, bk, iface_id) && self.sig_leaf_matches(av, bv, iface_id)
             }
             (TyKind::Data { fields: fa }, TyKind::Data { fields: fb }) => {
                 fa.len() == fb.len()
-                    && fa
+                    && fa.iter().zip(fb.iter()).all(|(x, y)| {
+                        x.ty == y.ty || self.sig_leaf_matches(x.ty, y.ty, iface_id, self_ty)
+                    })
+            }
+            (
+                TyKind::Fn {
+                    params: pa,
+                    ret: ra,
+                },
+                TyKind::Fn {
+                    params: pb,
+                    ret: rb,
+                },
+            ) => {
+                pa.len() == pb.len()
+                    && pa
                         .iter()
-                        .zip(fb.iter())
-                        .all(|(x, y)| x.ty == y.ty || self.sig_leaf_matches(x.ty, y.ty, iface_id))
+                        .zip(pb.iter())
+                        .all(|(x, y)| self.sig_leaf_matches(*x, *y, iface_id, self_ty))
+                    && self.sig_leaf_matches(ra, rb, iface_id, self_ty)
             }
             _ => false,
         }
@@ -522,8 +675,8 @@ impl<'a> Ctx<'a> {
     /// position. Type-union bounds:
     /// a union bound takes type NAMES only — an interface member
     /// diagnoses and drops out. An interface bound must stand alone
-    /// (`K requires Enc`), where satisfaction is the structural
-    /// member-set fact; inside a union it would quietly turn capability
+    /// (`K requires Enc`), where conformance is the declared fact;
+    /// inside a union it would quietly turn capability
     /// resolution ("every named member has the method") into an
     /// any-member-suffices fact.
     fn resolve_bound_members_in(
@@ -647,11 +800,11 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// Gate a completed substitution against the item's inline bounds
-    ///: the concrete type must satisfy ANY union member —
-    /// a concrete member by `TypeId` equality, an interface member by
-    /// the structural member-set check. Interface-typed instantiations
-    /// satisfy nothing. Admission-only: no IR, no dispatch change.
+    /// Gate a completed substitution against the item's inline bounds:
+    /// the concrete type must match ANY union member — a concrete member
+    /// by `TypeId` equality, an interface member by its DECLARED
+    /// conformance. Interface-typed instantiations match nothing.
+    /// Admission-only: no IR, no dispatch change.
     pub(crate) fn admit_bounds(
         &mut self,
         bounds: &[(IdentId, TyRef)],
@@ -679,7 +832,7 @@ impl<'a> Ctx<'a> {
             // Carried and the check early-outs; this guard makes the
             // quietness the LAW, not an emergent surface shape — a
             // `member_surface` change must never resurrect a false
-            // "`<err>` does not satisfy".
+            // "`<err>` does not satisfy the bound".
             if self.ty_is_err(concrete) {
                 continue;
             }
@@ -688,27 +841,19 @@ impl<'a> Ctx<'a> {
                 continue; // unresolvable bound — already diagnosed
             }
             let satisfiable = !matches!(self.types.kind(concrete), TyKind::IfaceObj { .. });
-            let mut why: Option<String> = None;
             let ok = satisfiable
                 && members.iter().any(|m| match *m {
-                    BoundMember::Trait(tid) => match self.check_satisfies(concrete, tid) {
-                        Ok(()) => true,
-                        Err(detail) => {
-                            why = Some(detail);
-                            false
-                        }
-                    },
+                    BoundMember::Trait(tid) => self.declares_impl(concrete, tid),
                     BoundMember::Concrete(t) => t == concrete,
                 });
             if !ok {
-                // the single-interface bound names the missing member —
-                // the Go-shape diagnostic; unions keep the generic wording
+                // the single-interface bound names the declaration fix;
+                // unions keep the bound-matching wording
                 let msg = match members.as_slice() {
                     [BoundMember::Trait(tid)] => {
                         let tname = self.iface_base_name(*tid);
                         let ty = self.type_name(concrete).to_string();
-                        let detail = why.unwrap_or_else(|| "no satisfying member set".to_string());
-                        format!("`{ty}` does not satisfy `{iface}`: {detail}", iface = tname,)
+                        format!("`{ty}` does not implement `{tname}`")
                     }
                     _ => format!(
                         "`{}` does not satisfy `{}` requires `{}` — no matching type in the bound",

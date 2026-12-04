@@ -100,13 +100,13 @@ pub interface Area {
     fn area(self) -> f64;
 }
 
-class Circle {
+class Circle impl Area {
     r: f64;
 
     pub fn area(self) -> f64 { return 3.14159265358979 * self.r * self.r; }
 }
 
-class UnitSquare {
+class UnitSquare impl Area {
     side: f64;
 
     pub fn area(self) -> f64 { return self.side * self.side; }

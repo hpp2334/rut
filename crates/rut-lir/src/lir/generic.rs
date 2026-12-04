@@ -304,12 +304,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         }
                     }
                     _ => {
-                        // no parameterized impl infers the interface's
-                        // arguments from a CONCRETE argument — the
-                        // concrete type does not spell the interface
-                        // (satisfaction is member-set checking, not a
-                        // registration that carries args). The call must
-                        // pass an interface-typed value or annotate.
+                        // the declaration now carries the args, but this
+                        // cut's inference lane is not wired to them: the
+                        // call must pass an interface-typed value or
+                        // annotate (a later inference lane reads the
+                        // declaration's applied rows).
                         self.ctx.err(sp, format!(
                             "cannot infer `{}`'s type arguments from `{}` — annotate the binding or pass an interface-typed value",
                             self.ctx.name(tname),

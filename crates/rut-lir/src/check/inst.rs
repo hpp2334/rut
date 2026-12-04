@@ -216,7 +216,7 @@ impl<'a> Ctx<'a> {
 
     /// after all instantiations: materialize the demanded itables.
     /// Each fill is a (concrete type × interface) pair a boxing site
-    /// PROVED (structural satisfaction at a widen); the pair's row
+    /// PROVED (declared conformance at a widen); the pair's row
     /// binds every interface member slot to the concrete type's own
     /// inherent member — the member compiles here (with its transitive
     /// calls) so every reachable slot carries a real function id. A
@@ -239,7 +239,7 @@ impl<'a> Ctx<'a> {
                     continue;
                 };
                 let Some(member) = self.find_inherent_member(concrete, tm.name) else {
-                    continue; // the site's satisfaction check already spoke
+                    continue; // the site's declaration check already spoke
                 };
                 let inst = match member {
                     crate::check::impls::MemberSrc::Local { env, data, .. } => Inst {

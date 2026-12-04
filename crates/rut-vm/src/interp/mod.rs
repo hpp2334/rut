@@ -1724,6 +1724,7 @@ mod tests {
             types: TypeTable::boot(),
             ifaces: Vec::new(),
             iface_slots: Vec::new(),
+            type_impls: Vec::new(),
             vtables: Vec::new(),
             disposal_impls: Vec::new(),
             consts: Vec::new(),
@@ -2091,9 +2092,12 @@ mod tests {
                             name: s_yield,
                             params: vec![frame_ty, cx_ty],
                             ret: TY_NIL,
+                            has_self: false,
+                            is_async: false,
                         }],
                     }],
                     iface_slots: vec![(0, 0)],
+                    type_impls: Vec::new(),
                     vtables: {
                         let mut v: Vec<Vec<Option<u32>>> = vec![Vec::new(); n_types];
                         v[frame_ty as usize] = vec![Some(WRAP_FID)];

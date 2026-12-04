@@ -88,6 +88,7 @@ fn unit(
         params: Vec::new(),
         scope: None,
         owner: None,
+        impls: Vec::new(),
     });
     p
 }
@@ -197,4 +198,51 @@ fn one_unit_links_to_its_own_rebased_surface() {
     assert_eq!(out.surface.scope_blocks, vec![(4, 0)]);
     let back = decode(&encode(&out)).expect("decode");
     assert_eq!(back.surface, out.surface);
+}
+
+#[test]
+fn declared_conformance_pairs_merge_and_relay_through_the_global_iface() {
+    use rut_core::binary::{IfaceDesc, IfaceMethod};
+    use rut_core::types::TY_NIL;
+
+    fn with_impl(mut p: Program, scope: u16) -> Program {
+        let shape = p.interner.intern("Shape");
+        let obj = p.interner.intern("[interface] Shape");
+        p.types.types.push(RutType {
+            name: obj,
+            kind: TyKind::IfaceObj { iface_id: 0 },
+        });
+        p.ifaces.push(IfaceDesc {
+            name: shape,
+            methods: vec![IfaceMethod {
+                name: p.interner.intern("area"),
+                params: vec![],
+                ret: TY_NIL,
+                has_self: true,
+                is_async: false,
+            }],
+        });
+        p.surface.types = p.types.types[TypeTable::boot().types.len()..].to_vec();
+        p.surface.type_exports[0].impls.push(pack(scope, 1));
+        p.type_impls.push((TypeTable::boot().types.len() as u32, 0));
+        p
+    }
+
+    let a = with_impl(unit("a", 7, "Point", "origin", "PI", 1), 7);
+    let b = with_impl(unit("b", 9, "Todo", "mk", "E", 2), 9);
+    let out = link(vec![a, b]).expect("link");
+    assert_eq!(out.ifaces.len(), 1, "one global Shape");
+    assert_eq!(out.type_impls.len(), 2, "both declarations ride");
+    assert!(out.type_impls.iter().all(|&(_, i)| i == 0));
+    let types: Vec<u32> = out.type_impls.iter().map(|&(t, _)| t).collect();
+    let boot = TypeTable::boot().types.len() as u32;
+    // each unit carries two rows (the data row + its [interface] row),
+    // so the second data row lands two positions after the first
+    assert!(types.contains(&boot));
+    assert!(types.contains(&(boot + 2)));
+    // the surface rows keep the packed impl ids, now resolvable through
+    // the shifted merged blocks
+    for t in &out.surface.type_exports {
+        assert_eq!(t.impls.len(), 1);
+    }
 }

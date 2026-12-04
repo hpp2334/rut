@@ -19,14 +19,14 @@ interface Labeled {
     fn label(self) -> str;
 }
 
-struct Ridge {
+struct Ridge impl Labeled {
     h: i32;
 
     pub fn label(self) -> str {
         return "ridge";
     }
 }
-struct Trench {
+struct Trench impl Labeled {
     d: i32;
 
     pub fn label(self) -> str {

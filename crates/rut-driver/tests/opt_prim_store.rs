@@ -574,8 +574,9 @@ fn version_gate_rejects_stale_artifacts() {
     // re-args 2→1, and the `Op::DecodeUtf8` + `DecodeUtf8Lossy` codec
     // vocabulary crosses; v29 carries the one-sequence bump (`[T]` grows
     // in place: `Nat::ArrPush`/`Nat::ArrPop` append after
-    // `DecodeUtf8Lossy`) and the map kind (`TyKind::Map { key, val }` at
-    // kind tag 20)
+    // `DecodeUtf8Lossy`), the map kind (`TyKind::Map { key, val }` at
+    // kind tag 20), AND the declared-conformance law — surface impl
+    // rows, iface receiver/async flags, the `type_impls` pair table
     assert_eq!(VERSION, 29, "the v29 laws own this VERSION bump");
     let out = compiled(
         "gate",

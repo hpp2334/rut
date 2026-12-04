@@ -108,6 +108,8 @@ impl<'a> Ctx<'a> {
                 name: tm.name,
                 params,
                 ret,
+                has_self: tm.has_self,
+                is_async: tm.is_async,
             });
         }
         self.ifaces[id as usize].methods = methods;
@@ -174,6 +176,8 @@ impl<'a> Ctx<'a> {
                 name: sym::YIELD,
                 params: vec![cx],
                 ret: TY_NIL,
+                has_self: false,
+                is_async: false,
             }],
         });
         self.iface_inst.insert((name, vec![arg]), id);

@@ -138,7 +138,7 @@ fn usage(why: str) -> i32 {
 
 // ---------------------------------------------------------- parse -----
 
-struct Entry {
+struct Entry impl JsonDeserialize, JsonSerialize {
     name: str;
     size: i64; // absent (jsDelivr's directories) lands as 0
     hash: ?str; // the entry's integrity hash, verbatim from the CDN
@@ -263,7 +263,7 @@ fn encode_entry_array<T requires JsonSerialize>(kids: [T], w: JsonWriter) -> nil
 // structural twin of `decode` above).
 
 // the document root — only its `files` array matters here
-struct Root {
+struct Root impl JsonDeserialize {
     files: ?[Entry];
 
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {

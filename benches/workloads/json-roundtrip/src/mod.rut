@@ -144,7 +144,7 @@ fn gen_doc(rows: i32, vals_n: i32, alpha: [str]) -> str {
 //    "vals":[v0..v5],"tags":["ab","cd","ef"],"note":null,
 //    "meta":{"rev":R,"kind":"kl"}}
 
-struct DocMeta {
+struct DocMeta impl JsonSerialize {
     rev: i64;
     kind: str;
 
@@ -157,7 +157,7 @@ struct DocMeta {
         w.end_object();
     }
 }
-struct DocRow {
+struct DocRow impl JsonSerialize, JsonDeserialize {
     id: i64;
     name: str;
     active: bool;

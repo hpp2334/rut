@@ -43,7 +43,7 @@ pub interface Shape {
     fn name(self) -> str;
 }
 
-class Circle { r: f64; 
+class Circle impl Shape { r: f64; 
 
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
     pub fn name(self) -> str { return "circle"; }
@@ -135,12 +135,12 @@ pub interface Shape {
     fn name(self) -> str;
 }
 
-class Circle { r: f64; 
+class Circle impl Shape { r: f64; 
 
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
     pub fn name(self) -> str { return "circle"; }
 }
-class Square { side: f64; 
+class Square impl Shape { side: f64; 
 
     pub fn area(self) -> f64 { return self.side * self.side; }
     pub fn name(self) -> str { return "square"; }
@@ -174,7 +174,7 @@ pub interface Shape {
     fn area(self) -> f64;
 }
 
-class Point { x: i32; y: i32; }
+class Point impl Shape { x: i32; y: i32; }
 
 fn admit(p: Shape) -> nil { }
 fn call_it() { admit(Point { x: 1, y: 2 }); }
@@ -194,7 +194,7 @@ pub interface Shape {
     fn area(self) -> f64;
 }
 
-class Square { side: f64; 
+class Square impl Shape { side: f64; 
 
     pub fn area(self) -> f64 { return self.side * self.side; }
 }
@@ -223,11 +223,11 @@ pub interface Shape {
     fn area(self) -> f64;
 }
 
-class Circle { r: f64; 
+class Circle impl Shape { r: f64; 
 
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
 }
-class Square { side: f64; 
+class Square impl Shape { side: f64; 
 
     pub fn area(self) -> f64 { return self.side * self.side; }
 }
@@ -265,7 +265,7 @@ pub interface Show {
     fn show(self) -> str;
 }
 
-class NumI64(i64) {
+class NumI64(i64) impl Show {
 
     pub fn show(self) -> str { return str(self.inner); }
 
@@ -308,11 +308,11 @@ pub interface Shape {
     fn area(self) -> f64;
 }
 
-class Circle { r: f64; 
+class Circle impl Shape { r: f64; 
 
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
 }
-class Square { side: f64; 
+class Square impl Shape { side: f64; 
 
     pub fn area(self) -> f64 { return self.side * self.side; }
 }
@@ -406,12 +406,12 @@ pub interface Shape {
     fn name(self) -> str;
 }
 
-class Circle { r: f64; 
+class Circle impl Shape { r: f64; 
 
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
     pub fn name(self) -> str { return "circle"; }
 }
-class Square { side: f64; 
+class Square impl Shape { side: f64; 
 
     pub fn area(self) -> f64 { return self.side * self.side; }
     pub fn name(self) -> str { return "square"; }

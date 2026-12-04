@@ -12,7 +12,7 @@
 use json::{ encode_json, decode_json, decode_json_bytes };
 use json::{ DecodeErrorKind, DecodeJsonError };
 use json::{ EncodeErrorKind, EncodeJsonError };
-use json::{ JsonReader, JsonWriter };
+use json::{ JsonReader, JsonWriter, JsonSerialize, JsonDeserialize };
 use json::{ JsonI64, JsonF64, JsonBool, JsonStr, JsonU64, JsonArr, SOpt };
 use json::{ JMapStr, JMapI64, JMapBool, JMapU64, JMapBytes };
 
@@ -299,7 +299,7 @@ entry fn enc_q_val(v: i64) -> str {
 // the values that need a manufacture), the decode half reads the
 // cursor per the struct-decode convention.
 
-struct DocRow {
+struct DocRow impl JsonSerialize, JsonDeserialize {
     id: i64;
     name: str;
 
