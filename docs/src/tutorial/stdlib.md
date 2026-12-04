@@ -279,16 +279,16 @@ total=24 n=4 first=2 last=5
 
 Three laws to know:
 
-- **The entries and sinks are interfaces, satisfied structurally** —
+- **The entries and sinks are interfaces, implemented by declaration** —
   `IntoFlow<E>` is `fn into_flow(self) -> Flow<E>`: `Flow` itself
   carries the identity member (a chain re-enters as a source), and the
-  built-in sequences — which can never carry members — enter through
-  the spelled wrappers (`ArrFlow<T>`, `StrFlow`, `BytesFlow`). The
-  sink (`FromFlow<E>`, the no-self member
-  `fn from_flow(it: Flow<E>) -> Self`) is carried by `ArrFlow<T>`
-  (`collected()` unwraps the `[T]`; a set is `map<T, nil>`, so there
-  is no set wrapper). Wrappers are explicit manufacture at the call
-  site, never auto-inserted.
+  built-in sequences — which can never carry an `impl` clause — enter
+  through the spelled wrappers (`ArrFlow<T>`, `StrFlow`, `BytesFlow`),
+  each naming `IntoFlow` on its head. The sink (`FromFlow<E>`, the
+  no-self member `fn from_flow(it: Flow<E>) -> Self`) is carried by
+  `ArrFlow<T>` (`collected()` unwraps the `[T]`; a set is
+  `map<T, nil>`, so there is no set wrapper). Wrappers are explicit
+  manufacture at the call site, never auto-inserted.
 - **`map` introduces a new type variable.** Annotate the lambda, spell
   the type argument (`.map<i32>(..)`), or pass a fn path — a lambda
   that spells nothing diagnoses with the fix.
@@ -387,16 +387,20 @@ entry fn main() {
 n=42 s=[1,2,3]
 ```
 
-A bare `[i64]` never satisfies anything — the wrapper is the
+A bare `[i64]` never implements anything — it has no member home to
+carry an `impl` clause. The wrapper is the
 manufacture, spelled at the call (`JsonArr([JsonI64(1), ..])`), and
 the decode direction names the wrapper as the type argument
 (`decode_json<JsonArr<JsonI64>>(doc)` then `.to_arr()`); a user type
-skips all of it by spelling `encode`/`decode` in its own body.
+skips all of it by naming the interfaces on its head and spelling
+`encode`/`decode` in its own body.
 
 Decode is direct and schema-driven: your type's `decode` member reads
 exactly the fields it expects, no intermediate tree. Your types opt in
-with two small members (satisfaction is structural — nothing to
-declare): `pub fn encode(self, w: JsonWriter) -> nil` (a member that
+by naming the interfaces on their heads (conformance is declared, not
+inferred): `struct Row impl JsonSerialize, JsonDeserialize { .. }`
+with two small public members —
+`pub fn encode(self, w: JsonWriter) -> nil` (a member that
 must fail calls `w.fail(kind)`) and `pub fn decode(r: JsonReader) ->
 (?Self, ?DecodeJsonError)`. The cursor speaks JSON grammar — `key`,
 `string`, `int`/`float`, `boolean`, `null`, `begin_*`/`end_*`, `skip`,

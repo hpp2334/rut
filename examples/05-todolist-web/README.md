@@ -368,11 +368,12 @@ the mount and the patch, and biz itself spells exactly ONE crossing
 name, `tim_after`). The host never grew an `ui_create_todo` or an
 `ui_unlisten`.
 
-**6. Idiomatic current rut.** Generic verbs over structural members
-(`Source<T>` carries `atom_id`/`materialize` privately;
-`fn get<T, A>(a: A)` binds the handle shape per instantiation — the
-store's whole trick), shape-annotated call sites
-(`ctx.get<[Todo], Source<[Todo]>>(items$)` — the fork's
+**6. Idiomatic current rut.** Generic verbs over declared interfaces
+(`Source<T>`'s head names `impl Readable, Writable` and
+`Derived<T>`'s names `impl Readable`; `fn get<T>(a: Readable) -> T`
+dispatches through the interface — the store's whole trick),
+shape-annotated call sites
+(`ctx.get<[domain::Todo]>(items$.as_readable())` — the fork's
 annotation law,
 [functions, closures, generics](../../docs/src/reference/functions-closures-generics.md)),
 first-class fns as values

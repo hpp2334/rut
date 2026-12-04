@@ -69,6 +69,7 @@ Contextual words — ordinary identifiers elsewhere:
 | `super` | only inside `pub(super)` |
 | `break` / `continue` | loop control — exit the loop / next iteration (see [Control flow and when](control-flow.md)) |
 | `host` | a host pkg's row — `host fn` / `host struct`, declaration files only (see [Host fns and declaration files](host-fns.md)) |
+| `impl` | the head's interface clause — `class C impl I, J { .. }` / `struct S impl I { .. }`, after the generics/`requires` (and a newtype's `(T)`); outside a type head the word is unclaimed (see [Interfaces and dispatch](interfaces.md)) |
 | `primitive` | core's ambient boot vocabulary — `primitive <boot> { .. }`, a top-level item legal only in `core` ([host fns](host-fns.md)) |
 | `disposal` / `iterable` / `constructor` | the bracket markers — `[disposal] fn` / `[iterable] fn` / `[constructor] fn` designate a body method as a designated surface (before visibility: `[disposal] pub fn ..`); the set is closed and engine-owned ([interfaces](interfaces.md)) |
 
@@ -79,11 +80,14 @@ There is NO reserved-word hard-ban left: every word the lexer scans is
 an identifier token, and the parser's own keyword table decides what a
 word means. Words that are keywords in JavaScript or Rust — `switch`,
 `match`, `null`, `var`, `delete`, `new`, `void`, `in`,
-`private`, `extern`, `where`, `impl`, … — are ordinary identifiers
-here: `let null = 5;`, `fn match()`, and `fn impl()` are legal rut —
-methods live in their type's body, so `impl` carries no syntax. `trait`
-is an ordinary identifier too (name your pet snake `trait` if you
-like). The parser-table words above (`const` included —
+`private`, `extern`, `where`, … — are ordinary identifiers here:
+`let null = 5;`, `fn match()` are legal rut. `impl` is
+head-contextual: the parser claims it only in a struct/class head's
+clause position (`class C impl I`); off the head it stays an ordinary
+identifier — `let impl = 1;`, `fn impl()`, `impl: i32` are all legal,
+and a module-scope `impl` is not an item. `trait` is an ordinary
+identifier too (name your pet snake `trait` if you like). The
+parser-table words above (`const` included —
 it heads a binding) keep their meaning only in the positions that
 expect one; `const` in expression position degrades to an
 unresolved-name error at resolution, not a parse diag.

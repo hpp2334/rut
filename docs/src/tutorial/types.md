@@ -292,7 +292,8 @@ class Version {
 
 **No inheritance.** There is no `extends`, no `super`, no overriding.
 Code sharing is composition (hold a helper in a field) or free
-functions; polymorphism is structural interfaces — the next chapter.
+functions; polymorphism is declared interfaces — a type names the
+interface on its head, the next chapter.
 
 ## Visibility recap
 

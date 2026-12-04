@@ -212,9 +212,10 @@ dump(JsonI64(64), JsonWriter::new());   // manufacture at the boundary
   `class Pair((i32, str));`, `class Cb(fn(i32) -> str);` are all legal.
   The wrapped position is the **sole field**, never a second member
   home — that is the point. A wrapper is how a primitive or a
-  third-party type gains a capability satisfaction can't reach: declare
-  the wrapper, spell the methods in its optional body, hand the wrapper
-  across the boundary.
+  third-party type gains a capability the type itself cannot carry:
+  declare the wrapper, name the interface on the wrapper's head, spell
+  the methods in its optional body, hand the wrapper across the
+  boundary.
 - **No auto-insertion, ever.** `dump(64)` is an error forever; the
   capability exists exactly where the constructor is spelled. And no
   implicit forwarding: the wrapper exposes exactly its own members —
@@ -290,8 +291,8 @@ identity; field-wise comparison is an interface you write for it.
 - **No `extends` for classes** — no base-class constructors
   (`super(..)`), no method overriding, no `super.m()`, no `protected`.
 - Code sharing is composition (hold a helper object or struct in a
-  field) or free functions; polymorphism is only the structural kind —
-  a type used through an interface whose members it has (see
+  field) or free functions; polymorphism is only the declared kind —
+  a type used through an interface its head names (see
   [Interfaces and dispatch](interfaces.md)).
 - Layout stays trivial: fields at fixed offsets — identical inside every
   cell payload (see [Reified types and layout](reified-types.md)) — no

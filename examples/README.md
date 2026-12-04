@@ -122,33 +122,36 @@ Decisions this batch landed, visible in the examples:
 Not here, on purpose: registry/index deps and version-range selection
 — `[deps]` resolves by exact name, not a package manager.
 
-## Capability is structural — the interface law
+## Capability is declared — the interface law
 
-Capability is declared as an `interface` and observed, never
-registered: a type satisfies an interface by **having its members on
-its own inherent impl** — there is no `impl Trait for Type` anymore,
-no pair placement rule, no orphan rule (the
+Capability is declared as an `interface` and adopted by naming it on a
+type's head: a type implements an interface by spelling **`impl I` on
+its own head** and keeping the required members in its own body — there
+is no `impl Trait for Type` block, no pair placement rule, no orphan
+rule (the
 [interfaces reference](../docs/src/reference/interfaces.md), the
 compiler's law). 02-digest's `Json` is the cross-pkg case: json owns
-the `JsonSerialize` interface, `Json` is that file's, and `Json`
-qualifies by spelling `pub fn encode(self, w: JsonWriter) -> nil`
-on its own inherent impl.
+the `JsonSerialize` interface, `Json` is that file's, and `Json`'s head
+names `impl JsonSerialize` while its body spells
+`pub fn encode(self, w: JsonWriter) -> nil`.
 
-- **Primitives and bare containers never satisfy** — the primitives,
-  `[T]`, `?T`, `opaque`, and another pkg's container class carry no
-  members, so a capability on them is reached through a WRAPPER: a
-  newtype class whose inherent impl carries the members (`json`'s
-  `JsonI64`/`JsonArr`/`SOpt` families; `class JsonI64(i64);` is the
-  whole manufacture — the wrapper IS the capability).
+The motivating case is still json's wrapper families over other
+builtin containers: json cannot grow members on `[T]` (a bare array has
+no inherent members to extend), so the array shapes ride the WRAPPER
+family in json's own source (`JsonArr<T>`), and the map shapes ride the
+ambient `map<K, V>` primitive (`JMapStr<V>`, …); `strbuild` is the one
+plain dep riding along transitively — the pinned grammar:
 - **The bounds are load-bearing** — `fn f<T requires Shape>` /
-  `class W<T requires Shape>` check the member set at every
+  `class W<T requires Shape>` admit only declared conformers at every
   instantiation, and an interface-typed value (`a: Shape`) boxes
-  through a per-type itable the compiler fills from the same check.
-- **The member set is auditable by grep** — "who satisfies
-  `JsonSerialize`" is "who spells `encode` on an inherent impl", one
-  answer in the type's own module. Satisfaction attaches where the
-  type lives: a third-party inherent block over a used type is refused
-  (the type's members live where the type was declared).
+  through a per-type itable the compiler fills at the boundary the
+  declaration admitted.
+- **The declaration is auditable by grep** — "who implements
+  `JsonSerialize`" is "whose head names `JsonSerialize`", one
+  answer in the type's own module. Conformance attaches where the
+  type lives: a third-party implementation over a used type does not
+  exist (the type's members and its clause live where the type was
+  declared).
 
 The full law: [interfaces and
 dispatch](../docs/src/reference/interfaces.md).
@@ -168,10 +171,12 @@ interface JsonSerialize   { fn encode(self, w: JsonWriter) -> nil; }
 interface JsonDeserialize { fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError); }
 ```
 
-A type satisfies them STRUCTURALLY — `pub fn encode` / `pub fn decode`
-on the type's own inherent impl; the scalar shapes ride the wrapper
-families (`JsonI64(i64)` with encode + decode + `get()`, decode-only
-`JsonU64`, optional `SOpt<T>`, and array `JsonArr<T>` with `to_arr()`).
+The motivating case is still json's wrapper families over other
+builtin containers: json cannot grow members on `[T]` (a bare array has
+no inherent members to extend), so the array shapes ride the WRAPPER
+family in json's own source (`JsonArr<T>`), and the map shapes ride the
+ambient `map<K, V>` primitive (`JMapStr<V>`, …); `strbuild` is the one
+plain dep riding along transitively — the pinned grammar:
 
 The cursor law: a cursor speaks JSON grammar, width lives in the schema
 (the wrappers), and the entry owns the one terminal door. Both sides
@@ -229,10 +234,9 @@ The run recipe:
   families ride the ambient `map<K, V>` primitive, so the whole serde
   surface is always in the closure. `rut run <dir>` runs it.
 - **The worked example**: `cargo run -p digests`
-  ([`02-digest/`](02-digest/)) — its encode half is `Json` satisfying
-  json's `JsonSerialize` interface structurally (the member on the
-  type's own inherent impl), golden-tested against serde_json
-  (9/9).
+  ([`02-digest/`](02-digest/)) — its encode half is `Json`, whose head
+  names json's `JsonSerialize` interface (the members are in its own
+  body), golden-tested against serde_json (9/9).
 - **The bench row**: `node benches/run.mjs --workload json-roundtrip`.
 
 ## The std `strbuild` package — the class contract, the mut law, the row

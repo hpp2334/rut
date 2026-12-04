@@ -116,7 +116,8 @@ launched frame from there.
 Two boundaries to keep straight when you read this file:
 
 - **Futures are engine-minted only.** `Future<T>` is a closed source
-  class in `core`: no public constructor, no public impl lane. Its
+  class in `core`: no public constructor, no contract a user type can
+  name on its head. Its
   private field holds the engine's frame; the compiler is the class's
   one implementer, so a user type cannot BE a future.
 - **The file is parse-only** — nothing launches or drives it here.

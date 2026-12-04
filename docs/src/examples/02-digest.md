@@ -124,9 +124,9 @@ float formatting anywhere in the file.
 ### The encode half rides the std `json` package
 
 The encode side is not private code: it is a member in `Json`'s own
-body matching the std `json` package's serialization
-interface — satisfaction is structural, so spelling the member is the
-whole admission; the package's writer does the byte work
+body, and `Json`'s head names the std `json` package's serialization
+interface — declared conformance is the whole admission; the package's
+writer does the byte work
 ([Interfaces and dispatch](../core-concepts/interfaces-and-dispatch.md)):
 
 ```rut

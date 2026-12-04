@@ -162,7 +162,8 @@ entry fn main() {
   arguments may be spelled at call sites, including method calls:
   `self.st.get<T>(self)`.
 - Interface-typed arguments are ordinary arguments: a `T` instantiated at an
-  interface type becomes a handle slot, satisfying no bound.
+  interface type becomes a handle slot, implementing no interface and
+  satisfying no bound.
 - **Generic parameters are unconstrained by default** — you cannot call
   methods on a bare `T`. Pass values in, take an `I`-typed parameter,
   or spell the bound (`T requires I`).
@@ -189,13 +190,13 @@ parameters reject `requires`):
 - Members may be concrete type names (satisfied by exact type
   identity), aliases (expanded first — see
   [Type aliases and union bounds](type-aliases.md)), a single interface
-  (satisfied structurally — the member set checks where `T` is
-  chosen), or a **type union** of concrete
+  (admitted only when the type's head names it — the declaration is
+  read where `T` is chosen), or a **type union** of concrete
   names/aliases. An interface member inside a union spelling is invalid —
   an interface bound stands alone.
 - **Interface-typed values satisfy nothing**: a `T` instantiated at an
-  interface type fails any bound — only a concrete type with the
-  members admits.
+  interface type fails any bound — only a concrete type whose head
+  names the interface admits.
 - A non-union bound **proves the widening**: the body may widen a
   `T`-typed value into a bound-interface-typed slot
   (`let w: Labeled = x;`), but gains no method calls on bare `T`.

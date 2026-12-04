@@ -23,8 +23,9 @@ so `await`/`select2`/`launch_future` never ask "which kind".
 `Future<T>` is a **closed** core source class: its one field (`h`, the
 engine's `opaque` frame) is core-private, its mint constructor
 `fn from_frame(h: opaque)` is not `pub`, and it carries no public
-members — a user type cannot BE a future (the class does not satisfy
-structurally, and its only construction is the compiler's). The hidden
+members — a user type cannot BE a future (the class carries no
+user-visible contract to implement, and its only construction is the
+compiler's). The hidden
 frame is representation; the handle is the surface.
 
 ## `async fn`, `async { }`, and `await`

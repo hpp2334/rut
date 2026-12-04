@@ -1,12 +1,13 @@
 # Interfaces and dispatch
 
 An `interface` is a member set: signatures only, no bodies. A type
-satisfies an interface by **having the members** — satisfaction is
-**structural**, checked once at the positions that need it. There is
-nothing to register, nothing to declare, and no second member home: a
-type declares its member set in its own body, and `impl` is an ordinary
-identifier, not a grammar word. Dispatch follows two positive rules,
-fixed at compile time per call site.
+**implements** an interface by naming it on its own head —
+`class Point impl Shape { .. }` — and the compiler proves the whole
+contract once, at the declaration. Every use site reads that
+declaration; no boundary re-discovers a member set. Members live in
+the type's body (fields first, then methods), and the `impl` clause is
+a declaration of contract, never a second member home. Dispatch
+follows two positive rules, fixed at compile time per call site.
 
 ## Interfaces
 
@@ -24,11 +25,11 @@ pub interface Decoder<E> {
   default implementations, ever** — one member kind, one dispatch
   candidate per call. Anything that reads like a property is a method.
 - **`Self` and generics are legal.** `Self` in a member's signatures
-  accepts the satisfying concrete type (`-> Self` returns,
-  `(?Self, ?E)` decodes into it); a generic interface gives each
-  type-argument list its own member set (`Decoder<E>` ≠
-  `Decoder<F>`). Interface generic parameters take **no bounds** — an
-  interface is a flat requirement, not a constraint stack.
+  is the implementing type (`-> Self` returns, `(?Self, ?E)` decodes
+  into it); a generic interface gives each type-argument list its own
+  member set (`Decoder<E>` ≠ `Decoder<F>`). Interface generic
+  parameters take **no bounds** — an interface is a flat requirement,
+  not a constraint stack.
 - Members carry **no `pub`** — they are as visible as the interface.
 - **No `requires` list on the interface.** Bound-taking code spells
   `T requires Shape` at the use site; the interface itself stays a
@@ -47,107 +48,181 @@ pub interface Decoder<E> {
   sets.
 - Interfaces may be declared in `.d.rut` declaration files —
   signatures-only fits the declaration surface; core carries none
-  (the engine's contracts are the bracket
-  markers and the classes below).
+  (the engine's contracts are the bracket markers and the classes
+  below).
 
-## Satisfaction — the member-set law
+## The `impl` clause — the declaration
 
-Satisfaction is **structural**: a type satisfies `I` exactly when its
-**public inherent members** cover `I`'s member set. Any `pub` form
-counts — a class method, a struct's body method, a newtype wrapper's
-member. Checking, never searching: there is no registry, no
-registration, and no interface-side body to write on the type.
-
-- **The check runs at the boundary** — exactly the positions where a
-  value of some type `T` is used *as* the interface:
-  - **interface-typed parameters** — `dump(p)` against
-    `fn dump(x: Serializable)` checks `Point`'s member set once;
-  - **typed lets and assignments** — `let s: Shape = Point { .. };`
-    is a satisfaction assertion;
-  - **returns** — a function whose return type is the interface
-    checks each returned concrete;
-  - **boxing sites** — pushing into a `[Shape]` checks before the
-    box is built.
-  Everywhere else the compiler never asks the question.
-- **Members must be the type's own.** The member set is the public
-  *inherent* surface — the members the type declares in its own body.
-  A third party cannot add a member; a used type's members live where
-  the type was declared.
-- **Signatures must match**: receiver presence (`self` vs none),
-  parameter types, return type, and `async` spelling — exactly,
-  wherever both sides are locally visible. `Self` in the interface's
-  signatures accepts the satisfying concrete type.
-- **Failure names all three**: passing a `Point` without `area` to a
-  `Shape` parameter diagnoses
-  "`Point` does not satisfy `Shape`: no member `area`".
-- **Who can never satisfy**: primitives, the composites (`[T]`,
-  tuples), and `?T` have no inherent members,
-  so no member set — they satisfy nothing. Core's classes are ordinary
-  classes: their public members count like any type's (their private
-  fields and constructors only keep outsiders from minting one). The
-  route in for the rest is the **wrapper** (below).
-- **The empty member set is vacuously true**: an interface with no
-  members is satisfied by every type — there is no marker idiom. If a
-  declaration needs to mean something, it spells a member.
-- **Shape-equal is satisfied.** Two types whose public members have
-  the same shapes both satisfy — including types whose author never
-  thought of the interface. Accidental satisfaction is real and
-  accepted: the mitigation is convention (distinct member shapes,
-  spelled receivers), not machinery. No registration exists that
-  could gate it.
-
-## The type body — the one member home
-
-A `struct` or `class` declares its members in its own body: fields
-first, then methods. There is no `impl` form — the word is an ordinary
-identifier, not a grammar word. The body's shape:
-
-| | a struct / class body |
-|---|---|
-| Lives in | `.rut`; a `.d.rut` struct body carries signatures only (classes are source) |
-| Declares | fields first, then methods — a field after a method diagnoses |
-| Newtype body | methods only (the wrapped position is the sole field); a bare `class X(T);` stays legal |
-| Methods' `pub(..)` | the ordinary visibility dial; struct fields stay all-public |
-| `async` methods | legal |
-| no-`self` methods | legal (class methods) |
-| empty body | legal |
+A `struct` or `class` head names the interfaces it implements, in one
+comma-separated clause after the generic/`requires` head:
 
 ```rut
-pub interface Serializable {
-    fn encode(self, w: JsonWriter) -> nil;
+class Point impl Shape, Serializable {
+    x: f64;
+    y: f64;
+
+    pub fn area(self) -> f64 { return self.x * self.y; }
+    pub fn encode(self, w: JsonWriter) -> nil { .. }
 }
-
-class Point impl Serializable {
-    x: i32;
-    y: i32;
-
-    pub fn encode(self, w: JsonWriter) -> nil {
-        w.key("x"); w.number(f"{self.x}");
-        w.key("y"); w.number(f"{self.y}");
-    }
-}
-
 ```
 
-- The old orphan rule and per-pair link law are **gone** —
-  there is nothing to register, so there is nothing to duplicate and
-  no placement rule beyond the type's own body.
-- **Generic binders ride the type head** — `class Box<T> { .. }`;
-  the body's methods see the head's binders, and `requires` bounds sit
-  there too (`struct Box<K requires Hash> { .. }`). A bare parameter
-  name in the body is a use that must resolve against the head.
-- **`Self` in a body method** names the type in its own substitution:
-  `-> Self` returns, `Self { .. }` constructs.
-- A type body may not carry an interface's name anywhere — there is no
-  `for` clause to spell.
+The clause is a naming position, nothing more:
 
-## The wrapper route — manufacturing a member set
+- **Placement.** After the head's generics and every `requires` bound;
+  a newtype spells it after the wrapped `(T)`: `class JsonI64(i64) impl
+  JsonSerialize { .. }`.
+- **Each entry is a type path** — module-qualified and generic
+  instantiations are legal (`impl flow::IntoFlow<E>`).
+- **It resolves in the type's own module** under the ordinary
+  use/visibility gate. A foreign interface must be `use`d there.
+- **Interfaces only.** A listed name that is not an interface
+  diagnoses — `Shape` is a contract, `Point` is not.
+- **No duplicates.** Naming the same interface instantiation twice is
+  an error.
+- **The list is non-empty**, entries are comma-separated, and there is
+  no trailing body, no `for`, and no per-interface block. There is no
+  `impl I for T` form, no third-party implementation, no conditional
+  or blanket impls.
+- **An empty interface is a marker.** A type opts in with `impl Mark`;
+  the empty member set is not vacuously true.
 
-Primitives and composites can never satisfy (no inherent members, no
-way to add one — a primitive has no body to declare them in). The
-route in is a **newtype class**: a one-field wrapper whose optional
-body declares the members, manufactured **explicitly at every call
-site**:
+## Proof once, at the head
+
+The checker proves the whole contract against the type's own body when
+it sees the declaration:
+
+- **Every member is present.** A missing member diagnoses at the
+  clause: `` `Point` implements `Shape` but has no member `area` ``.
+- **Every member is public.** Any `pub(..)` form counts. A private
+  member diagnoses: `` `Point` implements `Shape` but member `area` is
+  not public ``.
+- **The receiver matches.** `self` presence must match the interface's
+  signature — no receiver where the interface spells one (or the
+  reverse) diagnoses.
+- **`async` matches.** A sync member cannot back an async signature,
+  or vice versa.
+- **The signature matches.** Parameter and return types match exactly,
+  with `Self` standing for the implementing type. A near miss diagnoses
+  `` `Point` implements `Shape` but member `area`'s signature differs
+  from the interface's ``.
+- **A failed target is dropped.** A clause entry that is not an
+  interface, a duplicate, or a broken member proof never becomes a
+  declaration row; the bodies still compile and the diagnostics point
+  at the clause.
+- **Extra body members are legal.** The body is the type's own; the
+  clause names contracts, and a type may carry more than the contract
+  requires.
+
+## Generic types
+
+The clause resolves with the head's generic parameters in scope and is
+fixed for every instantiation. Each instantiation substitutes the
+interface arguments:
+
+```rut
+pub class Flow<E> impl IntoFlow<E> {
+    .. // the declaration names IntoFlow<E> once; Flow<i32> implements
+       // IntoFlow<i32>, Flow<str> implements IntoFlow<str>
+}
+```
+
+`Self` in the body is the **applied** head (`Flow<E>`, not the bare
+template row). The clause itself spells the type's name; `Self` is not
+an interface.
+
+## Visibility — what crosses
+
+Visibility is the member's:
+
+- A `pub(..)` member set backs a **package-local** conformance. The
+  owner's own program admits it, but another package cannot see the
+  members' signatures, so the conformance does not cross the package
+  surface.
+- A fully `pub` interface with fully `pub` members crosses the package
+  surface. A consumer sees a used type's declared conformance only
+  where the exporter could export its members.
+
+This is the visibility law, not a bug: a package-local conformance is
+not observable at a cross-package boundary, even though the owner's
+own program admits it.
+
+## Using an interface — the four forms
+
+```rut
+use ink::{ Logger };
+
+pub interface Shape { fn area(self) -> f64; }
+
+class Circle impl Shape { r: f64; 
+ pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; } }
+class Square impl Shape { side: f64; 
+ pub fn area(self) -> f64 { return self.side * self.side; } }
+
+
+fn dump(x: Shape) -> f64 {            // 1. interface-typed parameter
+    return x.area();
+}
+
+entry fn main() {
+    let log = Logger("shapes");
+
+    dump(Circle { r: 1.0 });          // 2. the boundary reads the declaration
+
+    let s: Shape = Square { side: 2.0 };   // 3. declared conformance
+
+    let shapes: [Shape] = [];  // 4. heterogeneous: itable boxes
+    shapes.push(Circle { r: 1.0 });
+    shapes.push(Square { side: 3.0 });
+    let total: f64 = 0.0;
+    for (let sh of shapes) { total += sh!.area(); }
+    log.info(f"total={total}");
+}
+```
+
+```text
+total=12.14159
+```
+
+An interface-typed value is a reference to a real cell that still
+carries its exact class. Passing a concrete value at an
+interface-typed position is implicit and allocates nothing; the
+compiler reads the type's declaration, admits the value only when the
+declaration names that exact interface instantiation, and moves on.
+
+A missing declaration is the diagnostic — never a missing-member search
+at the use site:
+
+```rut
+pub interface Shape {
+    fn area(self) -> f64;
+}
+
+class Point { x: i32; y: i32; }
+
+fn admit(p: Shape) -> nil { }
+fn call_it() { admit(Point { x: 1, y: 2 }); }
+```
+
+```text
+`Point` does not implement `Shape` — add `impl Shape` to `Point`'s head
+```
+
+- **Interface-typed parameters** admit only declared conformers.
+- **`T requires I`** admits only declared conformers.
+- **Typed lets and assignments** assert the declaration names the
+  interface.
+- **Returns and boxing sites** read the same declaration before the
+  box is built.
+
+An interface-typed value **cannot be downcast**: use it through the
+interface, or erase explicitly through `opaque`.
+
+## The wrapper route — manufacturing a conformance
+
+Primitives and composites cannot carry members, so they cannot carry an
+`impl` clause. A **newtype class** carries the members, names the
+interface on its own head, and is manufactured **explicitly at every
+call site**:
 
 ```rut
 pub interface Encodable {
@@ -174,56 +249,12 @@ entry fn main() {
   audit trail.
 - Wrappers compose: a generic wrapper's bound checks at instantiation —
   `class SWrap<T requires Encodable> { v: T; }` admits only
-  instantiations whose argument satisfies, and the wrapper's own
-  members let `SWrap` satisfy in turn (recursive wrappers are legal).
+  instantiations whose argument implements the bound, and the
+  wrapper's own clause lets `SWrap` implement in turn (recursive
+  wrappers are legal).
 - The standard library's wrapper families (`JsonI64`/`JsonF64`/…,
   `ArrFlow`/`JsonArr`/…) are exactly this shape — see
   [core and the swappable packages](stdlib.md).
-
-## Using an interface — the four forms
-
-```rut
-use ink::{ Logger };
-
-pub interface Shape { fn area(self) -> f64; }
-
-class Circle impl Shape { r: f64; 
- pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; } }
-class Square impl Shape { side: f64; 
- pub fn area(self) -> f64 { return self.side * self.side; } }
-
-
-fn dump(x: Shape) -> f64 {            // 1. interface-typed parameter
-    return x.area();
-}
-
-entry fn main() {
-    let log = Logger("shapes");
-
-    dump(Circle { r: 1.0 });          // 2. the boundary checks the member set
-
-    let s: Shape = Square { side: 2.0 };   // 3. satisfaction assertion
-
-    let shapes: [Shape] = [];  // 4. heterogeneous: itable boxes
-    shapes.push(Circle { r: 1.0 });
-    shapes.push(Square { side: 3.0 });
-    let total: f64 = 0.0;
-    for (let sh of shapes) { total += sh.area(); }
-    log.info(f"total={total}");
-}
-```
-
-```text
-total=12.14159
-```
-
-An interface-typed value is a reference to a real cell that still
-carries its exact class. Passing a concrete value at an
-interface-typed position is implicit and allocates nothing; the
-compiler checks the member set at that boundary and moves on — there
-is no widening relation to maintain and no registry row to consult.
-An interface-typed value **cannot be downcast**: use it through the
-interface, or erase explicitly through `opaque`.
 
 ## Dispatch — the two-rule law
 
@@ -252,18 +283,20 @@ a property of the call site, fixed at compile time.
     the arms carry different concretes into one interface-typed
     binding.
 
-The itable rows are synthesized **at the boxing sites where
-satisfaction was proved** — the same boundary check that admitted the
-value fills the row. Origin counting is conservative: any merge,
-indirection load, or cross-function flow counts as multiple.
-Mis-analysis cannot produce wrong code — an uncertain origin costs an
-itable hop, never a wrong static bind.
+The itable rows are synthesized **at the boxing sites the declaration
+admitted** — the boundary that read the pair fills the row. The fill
+is not the truth of conformance; the declaration is. Origin counting
+is conservative: any merge, indirection load, or cross-function flow
+counts as multiple. Mis-analysis cannot produce wrong code — an
+uncertain origin costs an itable hop, never a wrong static bind.
 
 **The use-both gate**: `x.iface_member()` requires **both** names at
 the call site's module — the type (by declaration or `use`) *and* the
 interface (`use`). A call through an interface no `use` names is an
 error — "use `I` to call its methods on `T`" — so a foreign interface
-can never silently change what a call site means.
+can never silently change what a call site means. The clause is also a
+naming position: a type may only name interfaces its own module can
+resolve.
 
 ## Type tests — `is`
 
@@ -274,17 +307,20 @@ interface name/instantiation.
 - **Concrete RHS — exact-type test**: true when the value's exact
   class or struct *is* `T`. With no inheritance this is a single
   descriptor lookup.
-- **Interface RHS — capability probe**: true when the value's
-  concrete type has itable fills for that interface — which is exactly
-  when the value was satisfaction-boxed somewhere (`k is Serializable`).
+- **Interface RHS — declared-capability probe**: true when the value's
+  concrete type's declaration names that interface instantiation. The
+  linked program carries a `type_impls` table — the declared
+  (type, interface) pairs — and the probe reads it. A type that
+  implements `I` answers `is I` whether or not a value of it was ever
+  boxed as `I`.
 - **No flow sensitivity**: `if (x is Shape) { .. }` grants nothing —
   no narrowing, no widening. The keyword answers; it does not admit.
 - **Static folds**: when the receiver's static type already answers,
   the result is a compile-time constant, with an always-true/false
-  lint. On an exact receiver the member set decides at compile time.
-- `is` is total: never traps, yields only `bool`. The same descriptor
-  that answers the itable answers the probe — one runtime truth per
-  value.
+  lint. On an exact receiver whose declaration this unit can see, the
+  declared pair decides at compile time; a used type's row defers to
+  the linked runtime table.
+- `is` is total: never traps, yields only `bool`.
 
 ## The iteration protocol — the `[iterable]` marker
 
@@ -341,7 +377,7 @@ emits, enums included (see [Enums](enums.md)).
 
 The engine's own contracts stand alone — they are neither interfaces
 nor user-visible polymorphism, and they share no machinery with the
-member-set law. Two mechanisms, one job each:
+declared-conformance law. Two mechanisms, one job each:
 
 **The bracket markers** — `[disposal]`, `[iterable]`, and
 `[constructor]` designate a body method. The parser accepts
@@ -384,9 +420,9 @@ see [Classes and constructors](classes.md).
 source classes in `core` that carry
 the async protocol. Both are **closed to users**: their private fields
 (the engine's `opaque` frame/token) and private constructors live in
-`core`, whose module locality makes the inherent-impl law do the wall —
-a user type cannot BE a
-future or a cx. The compiler is core's implementer: the weave mints the
+`core`, whose module locality makes the inherent-member law do the wall —
+a user type cannot BE a future or a cx. The compiler is core's
+implementer: the weave mints the
 frame-bearing `Future<T>` and the cx per async call. The ENGINE weaves
 without them — async frames,
 the minted cx, and the fused `for..of` loops never consult user
@@ -398,18 +434,18 @@ files](host-fns.md), and [the Rc heap](rc-heap.md)).
 
 ## Accepted debts
 
-The model trades two guarantees for its one mechanism, on purpose:
+The model trades three guarantees for its one mechanism, on purpose:
 
-- **Shape-equal satisfaction.** Two types with public members of the
-  same shapes both satisfy an interface, whether or not either author
-  intended it. There is no opt-in to fence this — the mitigation is
-  convention (distinct member shapes, spelled receivers), documented
-  here as accepted debt.
-- **Wrappers at every primitive boundary.** Because primitives never
-  satisfy, every polymorphic hand-off of a primitive spells a wrapper
-  construction — `dump(JsonI64(64))`, per call site. The spelling is
-  the price of having no auto-insertion; the payback is that a
-  wrapper's presence is greppable and its cost is visible.
+- **Package-local conformances do not cross.** A type whose required
+  members are `pub(pkg)` is admitted inside its own package, but a
+  consumer's boundary refuses it — the consumer cannot see the member
+  signatures. The linked runtime `is` probe still answers from the
+  owner's declaration row (a probe is not an admission).
+- **Wrappers at every primitive boundary.** Because primitives cannot
+  carry an `impl` clause, every polymorphic hand-off of a primitive
+  spells a wrapper construction — `dump(JsonI64(64))`, per call site.
+  The spelling is the price of having no auto-insertion; the payback
+  is that a wrapper's presence is greppable and its cost is visible.
 - **Bare containers never derive.** A `[T]`, a tuple, or a `?T` will
   never grow members; container polymorphism always goes through an
   explicit wrapper family (`JsonArr<T>`, `ArrFlow<T>`, …), never a

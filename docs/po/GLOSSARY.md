@@ -28,9 +28,10 @@ source text by design; a partially translated book is a valid book.
 | embedder | 嵌入方 | embedding → 嵌入 |
 | boundary | 边界 | host boundary → 宿主边界；value boundary → 值边界 |
 | trait | trait | 保留不译（Rust 中文社区惯例；勿译作"特征/特质"） |
-| impl block (RETIRED) | impl 块（已废止） | `impl` is no longer a keyword or a grammar word; methods live in the type body, and `impl` is an ordinary identifier — historical mentions only |
+| impl block (RETIRED) | impl 块（已废止） | the old `impl I for T` block is retired — historical mentions only; the live form is the head's impl clause (下一行) |
+| impl clause | impl 子句 | the head's `impl I1, I2` list (`class C impl I`) — the declaration of conformance; members stay in the type body，子句只命名契约 |
 | type body | 类型主体 | a `struct`/`class` body: fields first, then methods; a newtype's optional body is methods-only（`class X(T);` 仍是另一种合法拼法） |
-| body method | 主体方法 | a method declared in its type's body — the one member home；markers and `pub` ride it there |
+| body method | 主体方法 | a method declared in its type's body — the one member home；markers and `pub` ride it there, and the head's impl clause names the contracts it proves |
 | member home | 成员之家 | the type body is a type's one member home → 类型主体是类型唯一的成员之家；no second member home → 没有第二个成员之家 |
 | dispatch | 分派 | dynamic dispatch → 动态分派；method dispatch → 方法分派 |
 | launched future | 已启动的 future | launch → 启动（launch_future stays code） |
@@ -61,7 +62,7 @@ source text by design; a partially translated book is a valid book.
 | class | 类 | `class` keyword in code stays |
 | newtype | 新类型 | the positional one-field wrapper decl（`class Name(Wrapped);` stays code）；首次出现标注英文 newtype |
 | wrapper | 包装器 | the wrapper family → 包装器家族；wrapped type → 被包装的类型 |
-| satisfaction | 满足 | structural satisfaction → 结构化满足（interfaces 语境；能力"够得着/够不着"以满足为准） |
+| satisfaction | 满足 | bound matching only（`T requires i32 | str` 语境）；interface conformance 一律译作 implements/implemented → 实现（勿用满足） |
 | interface-typed | 接口类型 | interface-typed value → 接口类型的值；interface-typed parameter → 接口类型参数（`x: Shape` 这样的参数位置） |
 | destructor | 析构器 | drop → 保留 drop（drop path → drop 路径） |
 | weak reference | 弱引用 | |
