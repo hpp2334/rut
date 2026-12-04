@@ -191,13 +191,20 @@ form `Name(value)`. An optional body follows the head and declares
 in that body diagnoses:
 
 ```rut
-class JsonI64(i64) {
+pub interface JsonSerialize {
+    fn encode(self, w: JsonWriter) -> nil;
+}
+
+class JsonI64(i64) impl JsonSerialize {
     pub fn encode(self, w: JsonWriter) -> nil { w.number(f"{self.inner}"); }
 }
 class JsonI32(i32);              // the bare wrappers keep the positional
 class JsonF64(f64);              // spelling — one per wrapped type
 
-dump(JsonI64(64));               // manufacture at the boundary
+fn dump(x: JsonSerialize, w: JsonWriter) -> nil {
+    x.encode(w);                 // the interface-typed boundary
+}
+dump(JsonI64(64), JsonWriter::new());   // manufacture at the boundary
 ```
 
 - **The wrapped type is unrestricted** — primitives, composites,

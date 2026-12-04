@@ -240,10 +240,8 @@ fn decode_entry_files<T requires JsonDeserialize>(r: JsonReader) -> (?[T], ?Deco
     return (v, nil);
 }
 
-// the entry's decode member — spelled on Entry's OWN body,
-// which is the whole admission: json's `JsonDeserialize` interface is
-// satisfied STRUCTURALLY, by having the member (its `requires` bounds
-// check the member set at instantiation).
+// the entry's decode member — spelled on Entry's OWN body, and the
+// head names json's `JsonDeserialize`: the declaration is the admission.
 
 // the serialize twin — load-bearing, not decoration. `[T]` has no
 // encode members of its own (a builtin sequence never satisfies — the

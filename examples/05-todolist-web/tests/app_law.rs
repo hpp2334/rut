@@ -74,9 +74,9 @@ const APP_IMPORTS: &[(&str, &[&str])] = &[
         "ui",
         &[
             // the store's public vocabulary — the store itself (boot's
-            // mint) and the handle types (the capability interfaces
-            // stay ui-internal: satisfaction is structural, and the
-            // bounds resolve without the names crossing)
+            // mint) and the handle types. The capability interfaces are
+            // public names, but the ctx takes their interface objects:
+            // ui mints the boxes, so no bound crosses this package.
             "Store",
             "Source",
             "Derived",

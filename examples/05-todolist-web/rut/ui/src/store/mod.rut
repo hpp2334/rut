@@ -149,8 +149,8 @@ pub class DeriveCtx {
     reader: u32 = 0;
 
     /// THE tracking read: records the edge, then pulls the dep fresh.
-    /// The value type is the call site's (`ctx.get<T>(a)`) — the
-    /// handle's own shape rides the union bound.
+    /// The value type is the call site's (`ctx.get<T>(a)`); `a` is the
+    /// public `Readable` interface object the handle's conversion minted.
     pub fn get<T>(self, a: Readable) -> T {
         self.store.record_edge(self.reader, a.atom_id());
         return self.store.get<T>(a);

@@ -158,8 +158,8 @@ also have no `static` members.
 A struct body declares its **fields first, then its methods**; a field
 after a method diagnoses. A method is an ordinary body member —
 `[marker]? [pub]? [async]? fn ..` — and the body is its one home. There
-is no `impl` block: `impl` is an ordinary identifier, not a grammar
-word (see [Interfaces and dispatch](interfaces.md)):
+is no `impl I for T` block; a type names its contracts on its own head
+(`class C impl I`) (see [Interfaces and dispatch](interfaces.md)):
 
 ```rut
 struct Point {
@@ -168,7 +168,7 @@ struct Point {
 
     fn dist(self, other: Point) -> f32 { .. }   // a body method
     fn hash(self) -> u64 { .. }                 // a member set, if you want one:
-    fn eq(self, other: Point) -> bool { .. }    // satisfaction reads these
+    fn eq(self, other: Point) -> bool { .. }    // the head's `impl` names it
 }
 ```
 

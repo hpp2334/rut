@@ -24,7 +24,8 @@
 //
 // The ctx forms are the only read/write spellings in app code:
 // `ctx.get<V>(a)` inside a derive, `ctx.set<R, A>(w, v)` inside
-// a mutation (the shape annotation is the fork's call-site law) —
+// a mutation (the argument is the interface object the handle's
+// `as_readable`/`as_writable` conversion minted in ui) —
 // deps DISCOVERED through the ctx, never declared. The store's own
 // verbs are ui-MODULE-PRIVATE and the handles' verbs belong to the
 // frozen test surface (`tests/store_probe`, driven by `tests/store.rs`)
