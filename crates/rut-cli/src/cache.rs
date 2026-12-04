@@ -1020,8 +1020,8 @@ mod tests {
             ),
             ("src/mod.rut".to_string(), b"pub fn dot()\n".to_vec()),
             (
-                "deps/pouch@2f6e6a20c3d4e5f6/rut.jsonc".to_string(),
-                br#"{"name": "pouch"}"#.to_vec(),
+                "deps/gen@2f6e6a20c3d4e5f6/rut.jsonc".to_string(),
+                br#"{"name": "gen"}"#.to_vec(),
             ),
         ];
         let zip = rut_driver::bundle::write_srczip(&entries).expect("pack the zip");
@@ -1053,9 +1053,7 @@ mod tests {
             "pub fn dot()\n"
         );
         assert!(
-            unpack
-                .join("deps/pouch@2f6e6a20c3d4e5f6/rut.jsonc")
-                .is_file(),
+            unpack.join("deps/gen@2f6e6a20c3d4e5f6/rut.jsonc").is_file(),
             "the embedded dep group rides"
         );
         // and the depot answers the entry — the SOURCE body (the
@@ -1073,7 +1071,7 @@ mod tests {
     fn eviction_removes_only_the_poisoned_url() {
         let _home = Home::new("evict");
         let url = "https://x/util.rutbundle";
-        let other_url = "https://x/pouch.rutbundle";
+        let other_url = "https://x/gen.rutbundle";
         let bundle = |b: &[u8]| {
             rut_driver::bundle::write_bundle(&[("mod.rutc".to_string(), b.to_vec())]).unwrap()
         };
@@ -1082,19 +1080,19 @@ mod tests {
         let pin = EntryMeta::of("util", url, &bundle(b"u"))
             .sha256()
             .to_string();
-        let other = EntryMeta::of("pouch", other_url, &bundle(b"p"))
+        let other = EntryMeta::of("gen", other_url, &bundle(b"p"))
             .sha256()
             .to_string();
         {
             let mut fs = rut_native::Disk::new();
             let mut depot = FileDepot::at(&mut fs, &rut_native::rut_home());
             publish(&mut depot, "util", url, &bundle(b"u")).unwrap();
-            publish(&mut depot, "pouch", other_url, &bundle(b"p")).unwrap();
+            publish(&mut depot, "gen", other_url, &bundle(b"p")).unwrap();
         }
         // the lock references both — eviction rides the lock row
         let project = locked_project(
             "evict-lock",
-            &[("util", url, &pin), ("pouch", other_url, &other)],
+            &[("util", url, &pin), ("gen", other_url, &other)],
         );
 
         // a non-pin error evicts nothing
@@ -1114,7 +1112,7 @@ mod tests {
             "the poisoned dir is gone"
         );
         assert!(
-            store_dep_dir("pouch", other_url, &other).is_dir(),
+            store_dep_dir("gen", other_url, &other).is_dir(),
             "the neighbor stays"
         );
     }

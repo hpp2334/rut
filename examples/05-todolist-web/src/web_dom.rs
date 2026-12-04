@@ -222,7 +222,7 @@ fn page_state() -> Result<StateRc, String> {
     Ok(state)
 }
 
-/// Offer (the mirror: pouch inline + the `web` surface + the core
+/// Offer (the mirror: nmapset inline + the `web` surface + the core
 /// prelude riding auto), compile, bind the raw `web` rows, boot
 /// `Vm::builder` + the `main` turn. After this the
 /// page is purely event-driven — the host owns the loop.

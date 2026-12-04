@@ -403,19 +403,19 @@ fn stale_and_corrupt_group_binaries_are_refused() {
     assert!(err.contains("ledger") || err.contains("scope"), "{err}");
 }
 
-/// The one-closure fixture for the lane-equivalence golden: the std
-/// `pouch` package (self-contained — no deps) plus a consumer whose
-/// shape (`Vec<i32>`) exists only because the consumer spells it.
-/// The consumer compiles identically in both lanes.
-const POUCH_APP: &str = r#"
-use pouch::{ Vec };
+/// The one-closure fixture for the lane-equivalence golden: the hermetic
+/// generic fixture (`tests/data/sibs/gen`, a `Box<T>` class over `[T]`)
+/// plus a consumer whose shape (`Box<i32>`) exists only because the
+/// consumer spells it. The consumer compiles identically in both lanes.
+const BOX_APP: &str = r#"
+use gen::{ Box };
 
 entry fn go() -> i32 {
-    let items: Vec<i32> = Vec<i32>::new();
+    let items: Box<i32> = Box<i32>::new();
     items.push(20);
-    items.push(items[0]! * 2);
+    items.push(items.at(0) * 2);
     let n = items.len();
-    return n * 100 + items[0]! + items[1]!;
+    return n * 100 + items.at(0) + items.at(1);
 }
 "#;
 
@@ -438,12 +438,13 @@ fn run_compiled<R: rut_vm::interp::Ret>(g: rut_driver::Compiled, entry: &str) ->
 }
 
 /// The lane-equivalence golden (staged == reference, L-eq): ONE
-/// closure — the std `pouch` package plus a consumer spelling a shape
-/// pouch's own closure never spells — compiled through BOTH lanes.
+/// closure — the hermetic generic fixture (`gen`) plus a consumer
+/// spelling a shape gen's own closure never spells — compiled through
+/// BOTH lanes.
 /// (a) The REFERENCE lane: the whole-program compile over the closure
-/// as sources, one graph. (b) The STAGED lane: pouch packed to an
+/// as sources, one graph. (b) The STAGED lane: gen packed to an
 /// archive, the archive walked + mounted into a fresh run, the consumer
-/// compiled against its surface (instantiating `Vec<i32>` from the
+/// compiled against its surface (instantiating `Box<i32>` from the
 /// templates), linked. The lanes must agree on the run result — a
 /// staged build is correct exactly when it equals the reference build.
 /// Linked BYTES are pinned per lane (each lane is deterministic against
@@ -455,17 +456,20 @@ fn run_compiled<R: rut_vm::interp::Ret>(g: rut_driver::Compiled, entry: &str) ->
 #[test]
 fn staged_lane_produces_what_the_reference_lane_would() {
     let tree = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let pouch = tree.join("rut/pouch");
+    let gen_dir = tree.join("crates/rut-driver/tests/data/sibs/gen");
 
     // (a) the reference lane: the whole closure as sources, one graph
-    let dir_pkg = rut_native::tree_pkg("pouch").expect("walk rut/pouch");
     let reference = rut_driver::Session::builder()
         .bundle(
-            rut_driver::Bundle::builder()
-                .pkg(dir_pkg)
+            rut_native::dir_pkgs(&gen_dir)
+                .expect("walk gen")
+                .pkgs()
+                .iter()
+                .cloned()
+                .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
                 .pkg(
-                    rut_driver::Pkg::builder("app", POUCH_APP, Mode::Impl)
-                        .manifest(rut_driver::Manifest::lib("app", &["pouch"]))
+                    rut_driver::Pkg::builder("app", BOX_APP, Mode::Impl)
+                        .manifest(rut_driver::Manifest::lib("app", &["gen"]))
                         .build(),
                 )
                 .build(),
@@ -482,11 +486,15 @@ fn staged_lane_produces_what_the_reference_lane_would() {
     // L-ref sanity: the reference lane recompiles to identical bytes
     let recompiled = rut_driver::Session::builder()
         .bundle(
-            rut_driver::Bundle::builder()
-                .pkg(rut_native::tree_pkg("pouch").expect("walk rut/pouch"))
+            rut_native::dir_pkgs(&gen_dir)
+                .expect("walk gen")
+                .pkgs()
+                .iter()
+                .cloned()
+                .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
                 .pkg(
-                    rut_driver::Pkg::builder("app", POUCH_APP, Mode::Impl)
-                        .manifest(rut_driver::Manifest::lib("app", &["pouch"]))
+                    rut_driver::Pkg::builder("app", BOX_APP, Mode::Impl)
+                        .manifest(rut_driver::Manifest::lib("app", &["gen"]))
                         .build(),
                 )
                 .build(),
@@ -504,11 +512,11 @@ fn staged_lane_produces_what_the_reference_lane_would() {
 
     // (b) the staged lane: pack the closure to an archive, walk +
     // mount it, compile the consumer against its surface
-    let bytes = pack_bin(&pouch, &empty()).expect("pack the closure");
+    let bytes = pack_bin(&gen_dir, &empty()).expect("pack the closure");
     let archive = rut_driver::Bundle::parse(&bytes).expect("decode the archive");
-    assert_eq!(archive.root(), "pouch");
+    assert_eq!(archive.root(), "gen");
     assert!(
-        pkg_named(&archive, "pouch").src().is_empty(),
+        pkg_named(&archive, "gen").src().is_empty(),
         "the archive root rode compiled"
     );
     let staged = rut_driver::Session::builder()
@@ -519,8 +527,8 @@ fn staged_lane_produces_what_the_reference_lane_would() {
                 .cloned()
                 .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
                 .pkg(
-                    rut_driver::Pkg::builder("app", POUCH_APP, Mode::Impl)
-                        .manifest(rut_driver::Manifest::lib("app", &["pouch"]))
+                    rut_driver::Pkg::builder("app", BOX_APP, Mode::Impl)
+                        .manifest(rut_driver::Manifest::lib("app", &["gen"]))
                         .build(),
                 )
                 .build(),

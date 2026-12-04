@@ -53,11 +53,9 @@ fn load() -> rut_driver::Bundle {
 }
 
 fn vm() -> (rut_vm::interp::Vm, OpaqueRef) {
-    // the manifest lane: `rut.jsonc` carries the deps (pouch rides its
-    // CDN bundle, pinned; calc is a declared path row into the
-    // toolchain tree), the packer mounts exactly the declared closure —
-    // then the run chain (the core prelude auto-rides; the host bodies
-    // ride the binding lane)
+    // the manifest lane: `rut.jsonc` carries the deps (none today — the
+    // builtin `[T]` is the whole surface), the packer mounts exactly the
+    // declared closure — then the run chain (the core prelude auto-rides)
     let program = load();
     let compiled = rut_driver::Session::builder()
         .bundle(program)

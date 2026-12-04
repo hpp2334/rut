@@ -16,7 +16,6 @@
   "name": "__NAME__",
   "deps": {
     "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" },
-    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/pouch.zip" },
     "flow": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip" },
     "nmapset": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/nmapset.zip" },
     "json": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip" },

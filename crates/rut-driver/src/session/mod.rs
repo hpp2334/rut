@@ -11,7 +11,7 @@
 //!
 //! ```toml
 //! [deps]
-//! "pouch" = { path = "rut/pouch" }
+//! "gen" = { path = "dep/gen" }
 //! ```
 //!
 //! Resolution is exact and single-step: a use path resolves only if a

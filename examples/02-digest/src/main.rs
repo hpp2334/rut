@@ -114,11 +114,10 @@ fn load(base: &std::path::Path) -> Result<rut_driver::Bundle, rut_driver::RunErr
 
 fn main() {
     // the manifest lane: this dir's `rut.jsonc` carries the deps
-    // (`pouch` + `json` as CDN bundles — the LIGHT consumer world; the
-    // manifest header owns that story; calc is a declared path row
-    // into the toolchain tree), the packer mounts exactly the declared
-    // closure — then the run chain (the core prelude auto-rides; the
-    // host bodies ride the binding lane), verify, drive
+    // (`json` + `nmapset` as CDN bundles — the LIGHT consumer world; the
+    // manifest header owns that story), the packer mounts exactly the
+    // declared closure — then the run chain (the core prelude auto-rides;
+    // the host bodies ride the binding lane), verify, drive
     let program =
         load(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))).expect("load the module dir");
     let compiled = rut_driver::Session::builder()

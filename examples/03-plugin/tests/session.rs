@@ -9,11 +9,10 @@ use std::path::Path;
 use plugin::Plugin;
 use rut_driver::{Depot as _, FileDepot};
 
-/// The pack lane with the url dep's bytes primed from the committed
-/// artifacts — dist/std plays the depot: a scratch `FileDepot` is
-/// primed (the stand-in for the GET), so the gate cannot network by
-/// construction. The rode-along law carries the pouch group inside
-/// the output.
+/// The pack lane with the path dep's bytes walked from the tree — the
+/// scratch `FileDepot` is primed from the checkout, so the gate cannot
+/// network by construction. The rode-along law carries the server group
+/// inside the output.
 fn pack_seeded() -> Result<Vec<u8>, String> {
     let d = dir();
     // the depot root is a `Scratch`: each call gets its own directory

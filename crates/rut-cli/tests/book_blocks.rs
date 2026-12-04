@@ -124,7 +124,6 @@ fn book_blocks_compile_and_run() {
             for (name, dir) in [
                 ("ink_host", "rut/ink_host"),
                 ("ink", "rut/ink"),
-                ("pouch", "rut/pouch"),
                 ("nmapset", "rut/nmapset"),
                 ("flow", "rut/flow"),
                 ("json", "rut/json"),

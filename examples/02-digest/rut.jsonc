@@ -5,16 +5,13 @@
   // two seams (`Packer::builder(&fs, &depot)`) — the directory's one
   // door.
   //
-  // THE CDN ROWS: pouch, json and nmapset ship as COMMITTED source
-  // zips (dist/std/<pkg>.zip, jsDelivr-served at the landed cut
-  // commit's sha ref, pinned in rut.lock — the pin is law at the
-  // mount door on every load).
-  // All three are GENERIC owners: this consumer spells `Vec<opaque>`
-  // and drives json's writer directly through its
-  // own `encode` member (json's interface observes it structurally),
-  // and
-  // the shapes monomorphize from the bundles at the link. The embedder names
-  // its load half (the depot seam:
+  // THE CDN ROWS: json and nmapset ship as COMMITTED source zips
+  // (dist/std/<pkg>.zip, jsDelivr-served at the tag, pinned in
+  // rut.lock — the pin is law at the mount door on every load).
+  // Both are GENERIC owners: this consumer drives json's writer
+  // directly through its own `encode` member (json's interface observes
+  // it structurally), and the shapes monomorphize from the bundles at
+  // the link. The embedder names its load half (the depot seam:
   // `FileDepot::at(&mut fs, &rut_home())` — the global dep store;
   // `rut install` fills it, every run reads it cache-only)
   // — a cold start misses loud, a warm store mounts its
@@ -22,7 +19,7 @@
   // an offline `MemDepot` from the committed artifacts (dist/std plays
   // the wire), so the gates never touch the network. json's container
   // wrappers are json's OWN source, and its `[deps]` pull
-  // strbuild/pouch/nmapset along (the bundle is closed), so the `nmapset`
+  // strbuild/nmapset along (the bundle is closed), so the `nmapset`
   // row here is redundant-but-legal — an unused declared row is inert,
   // and the app spells no `use nmapset::` head.
   // json's own `[deps]` pulls strbuild (the writer's accumulator), so the
@@ -31,7 +28,6 @@
   // exactly ink + `logger::pkg`).
   "name": "digests",
     "deps": {
-    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/pouch.zip" },
     "json": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip" },
     "nmapset": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/nmapset.zip" }
   }

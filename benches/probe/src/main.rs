@@ -124,8 +124,8 @@ fn main() {
     let path = std::path::Path::new(&args.workload);
 
     // ---- compile (frontend + LIR + binary emit) ----
-    // A loose `.rut` workload uses the toolchain libs (`ink`+`ink_host`,
-    // `pouch`) — third-party pkgs walked from the tree, plus the
+    // A loose `.rut` workload uses the toolchain libs (`ink`+`ink_host`)
+    // — third-party pkgs walked from the tree, plus the
     // embedder's calc offer (the Math bodies' decl base — a workload
     // that `use calc::` declares it in its own rut.jsonc; the loose
     // lane's bench root declares the whole offer, see below). A
@@ -179,12 +179,11 @@ fn main() {
         let src = std::fs::read_to_string(path)
             .unwrap_or_else(|e| fail(format!("cannot read {}: {e}", path.display())));
         let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        // the offer order (the rut-json survey §1.2's ruling): json
-        // slots after pouch and nmapset; strbuild is 10th, after json
-        // (though json's `[deps]` pulls it regardless, so the offer
+        // the offer order: nmapset slots before json; strbuild follows
+        // json (though json's `[deps]` pulls it regardless, so the offer
         // here is idempotent by first-wins)
         let mut program = rut_driver::Bundle::builder();
-        for d in ["ink", "pouch", "nmapset", "json", "strbuild"] {
+        for d in ["ink", "nmapset", "json", "strbuild"] {
             let loaded = rut_native::dir_pkgs(&tree.join("rut").join(d))
                 .unwrap_or_else(|e| fail(format!("mount {d}: {e}")));
             for p in loaded.pkgs() {
@@ -203,7 +202,7 @@ fn main() {
                 rut_driver::Pkg::builder("bench", &src, rut_driver::Mode::Impl)
                     .manifest(rut_driver::Manifest::lib(
                         "bench",
-                        &["calc", "ink", "pouch", "nmapset", "json", "strbuild"],
+                        &["calc", "ink", "nmapset", "json", "strbuild"],
                     ))
                     .build(),
             )

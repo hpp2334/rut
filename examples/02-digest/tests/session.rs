@@ -59,11 +59,10 @@ fn load() -> rut_driver::Bundle {
 }
 
 fn session(fuel: u64, heap: u64) -> rut_vm::interp::Vm {
-    // the manifest lane: `rut.jsonc` carries pouch + json (CDN bundles
+    // the manifest lane: `rut.jsonc` carries json + nmapset (CDN bundles
     // — the LIGHT consumer world — the manifest header owns that
-    // story; calc is a declared path row into the toolchain tree), the
-    // packer mounts exactly the declared closure — then the run chain
-    // (the core prelude auto-rides; the host bodies ride the binding
+    // story), the packer mounts exactly the declared closure — then the
+    // run chain (the core prelude auto-rides; the host bodies ride the binding
     // lane)
     let program = load();
     let compiled = rut_driver::Session::builder()

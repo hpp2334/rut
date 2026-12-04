@@ -104,12 +104,13 @@ fn explicit_generic_static_path() {
 }
 
 #[test]
-fn vec_over_pointer_array_compiles() {
-    // the Vec shape over the nullable-array backing:
+fn generic_box_over_pointer_array_compiles() {
+    // generic-class coverage: a `Box<T>` over a nullable-array backing —
     // `[nil; cap]` is the only generic zero; stores share `v`, and the
-    // fused loads deref
+    // fused array-field loads deref. This is a class, not a sequence:
+    // the class itself is never indexed.
     let out = compile(
-        "class Vec<T> {\n             buf: [?T];\n             len: i32;\n         \n\n             fn new() -> Self { return Vec::with_capacity(0); }\n             fn with_capacity(cap: i32) -> Self { return Self { buf: [nil; cap], len: 0 }; }\n             fn len(self) -> i32 { return self.len; }\n             fn push(self, v: T) -> nil {\n                 if (self.len == self.buf.len()) {\n                     let cap = self.buf.len() * 2;\n                     if (cap == 0) { cap = 4; }\n                     let next: [?T] = [nil; cap];\n                     for (let i = 0; i < self.len; i += 1) { next[i] = self.buf[i]; }\n                     self.buf = next;\n                 }\n                 self.buf[self.len] = v;\n                 self.len += 1;\n             }\n             fn pop(self) -> T {\n                 self.len -= 1;\n                 return self.buf[self.len];\n             }\n         }\n         entry fn main() -> i32 {\n             let v: Vec<i32> = Vec::new();\n             v.push(1);\n             v.push(2);\n             return v.len();\n         }\n",
+        "class Box<T> {\n             buf: [?T];\n             len: i32;\n         \n\n             fn new() -> Self { return Box::with_capacity(0); }\n             fn with_capacity(cap: i32) -> Self { return Self { buf: [nil; cap], len: 0 }; }\n             fn len(self) -> i32 { return self.len; }\n             fn push(self, v: T) -> nil {\n                 if (self.len == self.buf.len()) {\n                     let cap = self.buf.len() * 2;\n                     if (cap == 0) { cap = 4; }\n                     let next: [?T] = [nil; cap];\n                     for (let i = 0; i < self.len; i += 1) { next[i] = self.buf[i]; }\n                     self.buf = next;\n                 }\n                 self.buf[self.len] = v;\n                 self.len += 1;\n             }\n             fn pop(self) -> T {\n                 self.len -= 1;\n                 return self.buf[self.len];\n             }\n         }\n         entry fn main() -> i32 {\n             let v: Box<i32> = Box::new();\n             v.push(1);\n             v.push(2);\n             return v.len();\n         }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     let p = out.program.expect("program");
@@ -117,7 +118,7 @@ fn vec_over_pointer_array_compiles() {
         p.types
             .types
             .iter()
-            .filter(|t| p.name_of(t.name) == "Vec<i32>")
+            .filter(|t| p.name_of(t.name) == "Box<i32>")
             .count(),
         1
     );

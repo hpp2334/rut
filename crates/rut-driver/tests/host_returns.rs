@@ -83,14 +83,14 @@ fn nesting_beyond_the_answer_optionals_still_refuses() {
         "a generic optional refuses",
         rut_driver::Pkg::host_surface(
             "rets",
-            "pub host fn f() -> ?Vec<?str>;",
+            "pub host fn f() -> ?Box<?str>;",
             "rets.d.rut",
             BTreeMap::new(),
         ),
     );
     // ty_text never renders generic args (the pre-existing house shape) —
     // the refusal names the `?` head it saw
-    assert!(err.contains("?Vec"), "{err}");
+    assert!(err.contains("?Box"), "{err}");
     let err = surface_refusal(
         "?i32 has no answer lane",
         rut_driver::Pkg::host_surface(

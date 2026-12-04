@@ -588,10 +588,10 @@ pub enum Op {
         repr: Repr,
     },
     /// fused `obj.field[idx]` / `obj.field[idx] = val` — `field` is a known
-    /// `Array<T>` handle, read as a *borrow* (no retire/release): the owner
+    /// `Array<T>` handle, read as a *borrow* (no retain/release): the owner
     /// record keeps it alive for the duration of the access. This is the
-    /// `Vec<T>` class's element path (`impl Slice<T>`), so indexing a
-    /// pouch sequence costs one op, not a field read per element.
+    /// `record.field[i]` element path, so indexing a field-array costs one
+    /// op, not a field read per element.
     ArrGetF {
         dst: Reg,
         obj: Reg,

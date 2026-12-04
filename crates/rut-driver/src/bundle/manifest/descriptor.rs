@@ -1,6 +1,6 @@
 //! The dep tables' descriptor grammars: `deps` (one source — `path` or
 //! `url`) and `dev-deps` (`path` only). All diagnostics are
-//! PATH-TARGETED: the descriptor's path (`deps.pouch`) prefixes every
+//! PATH-TARGETED: the descriptor's path (`deps.gen`) prefixes every
 //! refusal.
 
 use std::collections::BTreeMap;

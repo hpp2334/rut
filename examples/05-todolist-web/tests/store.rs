@@ -36,7 +36,7 @@
 //!
 //! The mount is the MANIFEST route: the probe spec is its own module
 //! dir (`tests/store_probe/`, the root spec `store_probe`); its
-//! closure is ui + the app pkg (biz) + pouch, nmapset + nmap_host
+//! closure is ui + the app pkg (biz), nmapset + nmap_host
 //! through ui's. The session DECLARES the web crossings (the embedder
 //! half registers the surface), and the contract is all-or-nothing —
 //! so the fake-DOM bodies bind below, and NO test fires one: the store
@@ -53,7 +53,7 @@ use todolist_web::{hosts, mount, state, WebState};
 
 /// The store-probe spec (`tests/store_probe/` — its own module dir,
 /// the manifest lane's root): the DOM-free surface as its own program.
-/// ui + app (the biz pkg) + pouch ride the manifest's path rows,
+/// ui + app (the biz pkg) ride the manifest's path rows,
 /// nmapset/nmap_host come through ui's closure — plus the web DECL the
 /// embedder half registers — bodies bound below, never fired.
 fn vm() -> (Vm, OpaqueRef) {

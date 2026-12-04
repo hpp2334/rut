@@ -3,7 +3,7 @@
 //!
 //! THE MANIFEST (the native lane's truth): `rut/biz/` is the project
 //! root — the TWO-PACKAGE law's biz side — and every package it names
-//! (ui, and through ui pouch/nmapset/nmap_host) is walked by
+//! (ui, and through ui nmapset/nmap_host) is walked by
 //! [`walk_dir`] over the primed closed world (`std_depot`;
 //! dist/std plays the depot — the PINNED artifacts, so no gate
 //! networks). The four passes run FOR
@@ -53,7 +53,7 @@ use std::collections::BTreeMap;
 // ---- the packages, embedded verbatim --------------------------------
 // The mirror reads the SAME files the manifest names. wasm32 has no
 // filesystem, so everything rides `include_str!` — one code path for
-// both lanes, the ink/pouch precedent.
+// both lanes, the ink/ink_host precedent.
 
 /// The `web` pkg's surface, verbatim — the contract the bodies bind.
 pub const WEB_D_RUT: &str = include_str!("../web/src/web.d.rut");
@@ -76,7 +76,6 @@ pub const WEB_D_RUT: &str = include_str!("../web/src/web.d.rut");
 // cache primes below, so the mirror's offers and the manifest lane's
 // walk ride ONE wire; the committed pins name the std-v26 bytes
 // (pack-std --check's mirror == envelope is the byte law).
-const POUCH_ZIP: &[u8] = include_bytes!("../../../dist/std/pouch.zip");
 const NMAPSET_ZIP: &[u8] = include_bytes!("../../../dist/std/nmapset.zip");
 
 // the module trees, verbatim: root + every mounted child — the
@@ -228,8 +227,8 @@ pub fn web_pkg() -> Result<Pkg, String> {
 
 /// THE MIRROR — every package `rut/biz/rut.jsonc` names, offered by
 /// hand (the wasm lane; also mount_lane's comparison world): `web`
-/// (the crossing surface) + `pouch` + `nmapset` (the committed CDN
-/// source zips — the url-dep mounts' in-memory twin) + the embedded
+/// (the crossing surface) + `nmapset` (the committed CDN
+/// source zip — the url-dep mounts' in-memory twin) + the embedded
 /// `nmap_host` group + `ui`. Every offer rides its real manifest —
 /// the same rut.jsonc text the zip carries. The ROOT is deliberately
 /// absent: the app's SOURCE crosses the ABI ([`compile_app`] offers
@@ -245,10 +244,8 @@ pub fn mirror_pkgs() -> Result<Vec<Pkg>, String> {
     // bytes at the mount — and the host registration still spells the
     // bare name half (`identity::mount_name`).
     let mut pkgs = vec![web_pkg()?];
-    for zip in [POUCH_ZIP, NMAPSET_ZIP] {
-        let program = rut_driver::Bundle::parse_srczip(zip).map_err(|e| e.to_string())?;
-        pkgs.extend(program.pkgs().iter().cloned());
-    }
+    let program = rut_driver::Bundle::parse_srczip(NMAPSET_ZIP).map_err(|e| e.to_string())?;
+    pkgs.extend(program.pkgs().iter().cloned());
     pkgs.push(ui_pkg());
     Ok(pkgs)
 }

@@ -378,7 +378,7 @@ fn classify_expr(ast: &Ast, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
             };
             out.push((d.span, ty));
         }
-        // `d.draw(g)`, `Vec.from(..)` — the name trails its receiver
+        // `d.draw(g)`, `Box.from(..)` — the name trails its receiver
         ExprRef::Method(h) => {
             let d = h.get(ast);
             if let Some(n) = d.member {

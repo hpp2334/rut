@@ -491,8 +491,7 @@ fn forward_once(
 /// Field-array fusion: `getf f, obj, k; arrget d, f, i` (or `arrset`), where
 /// `f` is a fresh temp read exactly once by that consumer, becomes
 /// `arrgetf d, obj, k, i` / `arrsetf obj, k, i, …`. The field handle is then
-/// borrowed, not retained/released per element — this is the `Vec<T>` class's
-/// index path (`Slice<T>`), so a pouch sequence costs one
+/// borrowed, not retained/released per element — `record.field[i]` costs one
 /// op per element, not a field read plus an RC pair.
 fn fuse_once(
     code: Vec<Op>,
@@ -564,16 +563,18 @@ fn fuse_once(
         if reads.get(&f).is_none_or(|r| r.len() != 1 || r[0] != pc + 1) {
             continue;
         }
-        // the fused field-array op's verifier shape is the ARRAY record
-        // field; a `bytes` field indexes through the generic `ArrGet`
-        // (bytes is a sequence but not an `Array` row)
-        let field_is_bytes = match regs.get(obj as usize).map(|&t| types.kind(t)) {
+        // the fused field-array op's verifier shape is a positive
+        // `TyKind::Array` field on a `TyKind::Data` object. An optional
+        // unwrap (`?[T]`'s `GetF` on the opt box) is NOT a record field —
+        // fusing it would emit a field-array op over a non-record
+        // register, which the verifier rejects.
+        let field_is_array = match regs.get(obj as usize).map(|&t| types.kind(t)) {
             Some(rut_core::types::TyKind::Data { fields }) => fields
                 .get(field as usize)
-                .is_some_and(|f| matches!(types.kind(f.ty), rut_core::types::TyKind::Bytes)),
+                .is_some_and(|f| matches!(types.kind(f.ty), rut_core::types::TyKind::Array { .. })),
             _ => false,
         };
-        if field_is_bytes {
+        if !field_is_array {
             continue;
         }
         let fused = match &code[pc + 1] {

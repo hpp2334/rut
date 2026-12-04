@@ -7,14 +7,15 @@
 // (a closure per STAGE, never per element). Pipelines are the clarity
 // tier: the fused builtin loops stay the perf tier.
 //
-// The base is pouch-free: the entry adapters for the builtin
-// structural targets (`[T]`, `str`, `bytes`) compile here over nothing
-// but the push contract. The set wrapper family (`SetFlow` — the old
-// `[peer-deps]` group file) folded into this file's foot as flow's OWN
-// source, with `nmapset` as a plain dep (the manifest's row): no
-// presence gating, every consumer gets the whole surface, and the
-// packed bundle carries the deps closed (its `deps/` holds each dep's
-// groups under identity dirs).
+// The base follows the one-sequence law: the entry adapters for the
+// builtin structural targets (`[T]`, `str`, `bytes`) compile here over
+// nothing but the push contract. `[T]` is the only sequence — `ArrFlow`
+// is both the array entry and the array sink. The set wrapper family
+// (`SetFlow` — the old `[peer-deps]` group file) folded into this
+// file's foot as flow's OWN source, with `nmapset` as a plain dep (the
+// manifest's row): no presence gating, every consumer gets the whole
+// surface, and the packed bundle carries the deps closed (its `deps/`
+// holds each dep's groups under identity dirs).
 
 // The entry interface: a source becomes a pipeline. A type satisfies
 // it STRUCTURALLY — by having `into_flow` in its own body —

@@ -4,12 +4,12 @@
   // class, the interfaces, and the builtin structural adapters; the set
   // wrapper family (`SetFlow` — the old `[peer-deps]` group file) folded
   // into `mod.rut` as flow's own source, and `nmapset` is a plain dep.
-  // The base's own code is pouch-free: the builtin adapters ride `[T]` /
-  // `str` / `bytes`, and `ArrFlow` is both the array entry and the
-  // array sink. No presence gating, no light mount: every consumer gets
-  // the whole surface, and the packed bundle is CLOSED — its `deps/`
-  // carries the nmapset groups under identity dirs, so the wrappers'
-  // `use` heads resolve wherever flow travels.
+  // The base follows the one-sequence law: the builtin adapters ride
+  // `[T]` / `str` / `bytes`, and `ArrFlow` is both the array entry and
+  // the array sink. No presence gating, no light mount: every consumer
+  // gets the whole surface, and the packed bundle is CLOSED — its
+  // `deps/` carries the nmapset groups under identity dirs, so the
+  // wrappers' `use` heads resolve wherever flow travels.
   //
   // Publishes COMPILED (the linkable-classes phase), mirroring json's
   // manifest shape; the binary carries the generic bodies as templates

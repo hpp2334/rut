@@ -16,7 +16,7 @@ fn run(src: &str) -> Result<Vec<String>, String> {
 
     let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut program = rut_driver::Bundle::builder();
-    for d in ["rut/ink", "rut/pouch", "rut/futures"] {
+    for d in ["rut/ink", "rut/futures"] {
         let bundle = rut_native::dir_pkgs(&tree.join(d)).map_err(|e| e.to_string())?;
         for p in bundle.pkgs() {
             program = program.pkg(p.clone());
@@ -31,7 +31,7 @@ fn run(src: &str) -> Result<Vec<String>, String> {
         rut_driver::Pkg::builder("probe", src, rut_ast::parser::Mode::Impl)
             .manifest(rut_driver::Manifest::lib(
                 "probe",
-                &["calc_host", "ink", "pouch", "futures"],
+                &["calc_host", "ink", "futures"],
             ))
             .build(),
     );
@@ -211,14 +211,13 @@ fn empty_containers_and_struct_literals_survive_formatting() {
         "containers",
         r#"
 use ink::{ Logger };
-use pouch::{ Vec };
 class P {
     x: i32;
     y: i32;
 }
 entry fn main() {
     let log = Logger::new("c");
-    let empty: Vec<i32> = Vec::new();
+    let empty: [i32] = [];
     let xs = [1, 2, 3];
     let rep = [0; 3];
     let p = P { x: 1, y: 2 };
@@ -301,17 +300,16 @@ fn index_field_calls_survive_formatting() {
         "postfix",
         r#"
 use ink::{ Logger };
-use pouch::{ Vec };
-pub fn pick(xs: Vec<i32>, i: i32) -> (i32, bool) {
+pub fn pick(xs: [i32], i: i32) -> (i32, bool) {
     if (i >= 0 && i < xs.len()) {
-        return (xs[i]!, true);
+        return (xs[i], true);
     }
     return (0, false);
 }
 entry fn main() {
     let log = Logger::new("px");
-    let xs = Vec<i32>::from([10, 20, 30]);
-    let a = xs[1]! + xs.len();           // index + method
+    let xs: [i32] = [10, 20, 30];
+    let a = xs[1] + xs.len();            // index + method
     let pair = pick(xs, 2);              // the (T, ok) record
     if (pair.1) {
         log.info(f"{a} {pair.0}");

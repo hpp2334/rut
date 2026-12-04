@@ -150,41 +150,9 @@ pub(super) fn seq_set(cell: &crate::heap::CellVal, i: i64, v: Slot) -> Result<Sl
     }
 }
 
-/// The window intercept for `GetF`/`ArrGetF`: a scalar
-/// field reads the window's own length; a ref field (the `buf` read)
-/// hands out THE WINDOW itself (retained), so the element ops through
-/// it stay window-relative and bounds-checked. `None` = not a window —
-/// the caller proceeds with the record path.
-pub(super) fn window_getf(
-    heap: &Heap,
-    cell: &crate::heap::CellVal,
-    obj: Slot,
-    field_repr: Repr,
-) -> Option<Slot> {
-    if let CellData::ArrView { len, .. } = &cell.data {
-        if field_repr.is_ref() {
-            heap.retain(obj);
-            return Some(obj);
-        }
-        return Some(Slot::int(*len as i64));
-    }
-    None
-}
-
-/// The window intercept for `SetF`: a window is a fixed-length view —
-/// no field of it can be written (`push`/`pop`/re-backing trap here).
-pub(super) fn window_setf_trap(cell: &crate::heap::CellVal) -> Option<Trap> {
-    if matches!(cell.data, CellData::ArrView { .. }) {
-        return Some(Trap::new(
-            TrapKind::Invalid,
-            "an array view is fixed-length — copy the elements out to grow or shrink",
-        ));
-    }
-    None
-}
-
-/// The window intercept for `ArrSetF`: writes go through —
-/// element `i` of the window is `parent[off + i]`. `None` = not a window.
+/// The window intercept for `ArrGetF`/`ArrSetF` element access: writes go
+/// through — element `i` of the window is `parent[off + i]`. `None` = not
+/// a window.
 pub(super) fn window_sets(
     cell: &crate::heap::CellVal,
     i: i64,

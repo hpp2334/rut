@@ -526,7 +526,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     );
                 }
                 // no inherent member: a trait impl's NO-SELF static —
-                // `Vec.from_flow(it)` (the FromFlow surface). The class
+                // `ArrFlow::from_flow(it)` (the FromFlow surface). The class
                 // instantiation rides the same explicit-or-expected mint.
                 if !d.methods.iter().any(|(m, _)| *m == member) {
                     let _concrete = if !d.generics.is_empty() {

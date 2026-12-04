@@ -97,9 +97,9 @@
 // READER closes the loop: a `\uD800` escape with no valid pair is
 // `Unexpected`, never a silent replacement char.
 //
-// THIS BASE IS POUCH-FREE: no `Vec` anywhere — the
-// reader/writer grow over fixed `[?T]`/`[T]` columns sized by their own
-// limits. The container wrapper rows (`JsonArr` over `[T]`; the
+// THIS BASE FOLLOWS THE ONE-SEQUENCE LAW: `[T]` is the only sequence.
+// The reader/writer grow over fixed `[?T]`/`[T]` columns sized by their
+// own limits. The container wrapper rows (`JsonArr` over `[T]`; the
 // `HashMap`/`HashSet` family via nmapset) ride the wrapper families
 // below — json's own source, the peers plain `deps` (no presence
 // gating).
@@ -2049,11 +2049,12 @@ fn utf8_err(byte: u32, at: i32) -> ?DecodeJsonError {
 
 // ---- the container wrapper family (json's own source) --------------
 //
-// The old `[peer-deps]` group files (group-pouch.rut / group-nmapset.rut)
-// folded here when the peer key retired: the wrappers are plain
-// root-module source, and `nmapset` is a plain dep (the manifest's
-// row), so every consumer gets the whole surface and the packed bundle
-// carries the deps closed (the v12 `deps/` wire).
+// The old `[peer-deps]` group files (group-nmapset.rut) folded here when
+// the peer key retired: the wrappers are plain root-module source, and
+// `nmapset` is a plain dep (the manifest's row), so every consumer gets
+// the whole surface and the packed bundle carries the deps closed (the
+// v12 `deps/` wire). `[T]` is the only sequence (the one-sequence law):
+// `JsonArr` wraps it directly; there is no second array wrapper.
 //
 // THE WRAPPER LAW (the structural-interfaces fork): a builtin sequence
 // carries no members, and satisfaction is having the members on the

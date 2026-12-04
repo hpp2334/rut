@@ -27,7 +27,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // receiver here is always a value expression: a local (`p.m(..)`),
         // a field chain, a `::`-path VALUE (`Dial::Low.flipped()` — the
         // enum-member value dispatches its own method). The old
-        // static-receiver spellings (`Vec.from(..)`) stop resolving: the
+        // static-receiver spellings (`Box.from(..)`) stop resolving: the
         // bare type name is not a value, and the miss diagnoses below.
         // receiver bypass: a mutating method operates
         // on the ORIGINAL binding — a single-name receiver uses its register
@@ -319,7 +319,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return Err(());
         }
         // `s.len()` — the Slice surface member shared by every sequence;
-        // lowered fused, including the `Vec<T>` class
+        // lowered fused (`[T]`, `str`, `bytes`)
         if name == sym::LEN && args.is_empty() {
             if let Some(info) = self.slice_info(rt) {
                 // the fused member declares no binders — the arity gate
@@ -328,9 +328,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Ok(TY_I32);
             }
         }
-        // `v.slice(from, to)` — an O(1) array window: mints
+        // `a.slice(from, to)` — an O(1) array window: mints
         // an `ArrView` cell over the backing array and boxes it as
-        // `*Vec<T>`/`*Array<T>`. Reads AND writes through the pointer go
+        // `?[T]`. Reads AND writes through the pointer go
         // to the parent (the `*T` aliasing law); the window is
         // fixed-length. str has its own slice (handled above).
         if name == sym::SLICE && args.len() == 2 {
@@ -338,69 +338,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // the fused member declares no binders — the arity gate
                 self.check_method_generics(name, 0, &generics)?;
                 match &info.source {
-                    SliceSource::DataBuf {
-                        buf_field,
-                        len_field,
-                    } => {
-                        let arr_ty = info.array_ty(self.ctx);
-                        let arr = self.new_reg(arr_ty);
-                        self.emit(
-                            Op::GetF {
-                                dst: arr,
-                                obj: rreg,
-                                field: *buf_field,
-                                repr: Repr::Ref,
-                            },
-                            sp.lo,
-                        );
-                        let live = self.new_reg(TY_I32);
-                        self.emit(
-                            Op::GetF {
-                                dst: live,
-                                obj: rreg,
-                                field: *len_field,
-                                repr: Repr::Prim(PrimTy::I32),
-                            },
-                            sp.lo,
-                        );
-                        let ft = self.compile_expr(args[0], Some(TY_I32))?;
-                        if ft != TY_I32 {
-                            self.ctx.err(sp, "slice(from, to) takes `i32` bounds");
-                            return Err(());
-                        }
-                        let fr = self.last_reg;
-                        let tt = self.compile_expr(args[1], Some(TY_I32))?;
-                        if tt != TY_I32 {
-                            self.ctx.err(sp, "slice(from, to) takes `i32` bounds");
-                            return Err(());
-                        }
-                        let tr = self.last_reg;
-                        let view = self.new_reg(arr_ty);
-                        {
-                            let (argv_off, argc) = self.pool_args(&[fr, tr, live]);
-                            self.emit(
-                                Op::CallNat {
-                                    nat: Nat::ArrSlice,
-                                    recv: arr,
-                                    argv_off,
-                                    argc,
-                                    dst: view,
-                                },
-                                sp.lo,
-                            );
-                        }
-                        let ptr_ty = self.ctx.mk_opt(rt);
-                        let dst = self.new_reg(ptr_ty);
-                        self.emit(
-                            Op::MakeOpt {
-                                dst,
-                                src: view,
-                                ty: ptr_ty,
-                            },
-                            sp.lo,
-                        );
-                        return Ok(ptr_ty);
-                    }
                     SliceSource::Array => {
                         let ft = self.compile_expr(args[0], Some(TY_I32))?;
                         if ft != TY_I32 {
@@ -464,9 +401,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // `a.push(v)` / `a.pop()` — the growable `[T]` surface (the
         // one-sequence law). Only the builtin array arm: `str`/`bytes`
-        // never grow (their own arms above diagnose the member miss),
-        // and a `Vec`-shape record (`DataBuf`) falls through to its own
-        // `push`/`pop` members.
+        // never grow (their own arms above diagnose the member miss).
         if let Some(info) = self.slice_info(rt) {
             if matches!(info.source, SliceSource::Array) {
                 if name == sym::PUSH {

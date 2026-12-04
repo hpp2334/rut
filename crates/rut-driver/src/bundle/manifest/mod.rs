@@ -29,7 +29,7 @@
 //! A consumer mounts modules by exact name → directory:
 //!
 //! ```json
-//! { "deps": { "pouch": { "path": "rut/pouch" } } }
+//! { "deps": { "gen": { "path": "dep/gen" } } }
 //! ```
 //!
 //! or by url — a remote artifact fetched over http(s), routed by the
@@ -38,7 +38,7 @@
 //! `.rutbundle`):
 //!
 //! ```json
-//! { "deps": { "pouch": { "url": "https://example.com/pouch.zip" } } }
+//! { "deps": { "gen": { "url": "https://example.com/gen.zip" } } }
 //! ```
 //!
 //! The url row carries NO pin: the old `sha256` key is RETIRED — pins
@@ -76,7 +76,7 @@
 //! malformed file's error keeps the parser's own wording under a
 //! `line N:` prefix that names the ORIGINAL file's line. Everything
 //! above the syntax is PATH-TARGETED — a value-law error names the
-//! key's path (`deps.pouch: unknown key 'feats'`, `entry: expected a
+//! key's path (`deps.gen: unknown key 'feats'`, `entry: expected a
 //! string for 'lib'`), never a line. The old `_`-prefixed prose lane
 //! (`"_comment"`) RETIRED with the JSONC cutover — an `_`-key refuses
 //! loudly naming the fix; and duplicate keys are last-wins (standard

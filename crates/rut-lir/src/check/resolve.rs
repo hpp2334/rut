@@ -1,5 +1,5 @@
 //! Type resolution: primitives, builtins (Array/Option/Result), user types
-//! (including `pouch`'s `Vec` class), interface objects, fn types;
+//! (including generic classes), interface objects, fn types;
 //! naming-position resolution.
 
 use super::*;

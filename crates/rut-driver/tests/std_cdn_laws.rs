@@ -170,7 +170,7 @@ fn retired_manifest_keys_refuse_at_the_parse() {
 }
 
 #[test]
-fn the_six_pin_set_loads_and_duplicates_first_mount_wins() {
+fn the_four_pin_set_loads_and_duplicates_first_mount_wins() {
     // 06-github-viewer-cli's pin set, loaded over the fresh-packed
     // artifacts: two archives (json's and http's) carry the SAME
     // strbuild (+ strbuild_host) groups — first-mount-wins mounts one
@@ -185,7 +185,7 @@ fn the_six_pin_set_loads_and_duplicates_first_mount_wins() {
         rows.push_str(&format!("\"{key}\": {{\"url\": \"{url}\"}},\n"));
         table.insert(url, bytes);
     }
-    let base = rut_testkit::Scratch::new("std-cdn-six");
+    let base = rut_testkit::Scratch::new("std-cdn-four");
     let diags = load_and_compile(
         &base,
         &rows,
@@ -195,7 +195,7 @@ fn the_six_pin_set_loads_and_duplicates_first_mount_wins() {
         // app's own members (structural, local dispatch)
         "use json::{ JsonWriter };\n\nclass Item { name: str; n: i64; \n    pub fn encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.end_object();\n    }\n}\n\nentry fn main() -> str {\n    let w = JsonWriter::new();\n    let it = Item { name: \"a\", n: 1 };\n    it.encode(w);\n    let (s, e) = w.finish();\n    if (e != nil) { return \"err\"; }\n    return s!;\n}\n",
     )
-    .expect("the six-pin world loads");
+    .expect("the four-pin world loads");
     assert!(diags.is_empty(), "{}", diags.join("; "));
 }
 

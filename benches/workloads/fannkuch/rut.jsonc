@@ -1,13 +1,10 @@
 {
   // fannkuch/ — fannkuch-redux: pancake flips over all n! permutations
-  // (n = 7), checksum folded with max-flips. A module dir because it
-  // mounts `pouch`; `ink` is declared for the logger. The JS twin is
+  // (n = 7), checksum folded with max-flips. A module dir like the rest of the
+  // workloads; `ink` is declared for the logger. The JS twin is
   // ../fannkuch.js.
   "name": "fannkuch",
     "deps": {
-    "pouch": {
-      "path": "../../../rut/pouch"
-    },
     "ink": {
       "path": "../../../rut/ink"
     }

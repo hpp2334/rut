@@ -10,8 +10,9 @@
   // ledger carries the instantiations), so the container rows travel
   // inside json's binary.
   //
-  // The base is POUCH-FREE: the array wrapper is `JsonArr` over the
-  // builtin `[T]`. The map/set wrapper family (`JMap*`, `JSet` — the
+  // The base follows the one-sequence law: the array wrapper is
+  // `JsonArr` over the builtin `[T]`. The map/set wrapper family
+  // (`JMap*`, `JSet` — the
   // old `[peer-deps]` group files) is json's OWN source now: it folded
   // into `mod.rut`, and `nmapset` is a plain dep. No presence gating, no
   // light mount: every consumer gets the whole surface, and the packed

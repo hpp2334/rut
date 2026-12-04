@@ -269,8 +269,8 @@ pub enum TyKind {
     /// immutable raw byte buffer cell (the language's binary
     /// data type); contiguous, content-compared, COW-shared like `Str`
     Bytes,
-    /// heap array cell — runtime length, non-growable. The
-    /// growable `Vec<T>` is a rut class over it (`pouch`).
+    /// heap array cell — runtime length, growable in place (the
+    /// one-sequence law: `[T]` is the only sequence).
     Array {
         elem: TypeId,
     },

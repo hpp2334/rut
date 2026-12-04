@@ -28,13 +28,12 @@
     "ui": {
       "path": "../ui"
     },
-    // THE STD CLOSURE, from the CDN: pouch and nmapset ship as committed
-    // source zips on jsDelivr at the std-v26 tag, pinned in rut.lock
-    // (the pin is law at the mount door on every load). Both are GENERIC
-    // owners — the consumer's own shapes compile from the source at the
+    // THE STD CLOSURE, from the CDN: nmapset ships as a committed
+    // source zip on jsDelivr at the std-v26 tag, pinned in rut.lock
+    // (the pin is law at the mount door on every load). It is a GENERIC
+    // owner — the consumer's own shapes compile from the source at the
     // link. The tests prime an offline remote from the committed
     // artifacts (dist/std plays the wire), so the gates never network.
-    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/pouch.zip" },
     "nmapset": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/nmapset.zip" }
   }
 }

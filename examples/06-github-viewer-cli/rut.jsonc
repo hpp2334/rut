@@ -10,7 +10,7 @@
   // are CONCRETE, and its whole closure (http_host, strbuild,
   // strbuild_host) rides inside as embedded source groups.
   //
-  // THE PATH ROWS: pouch, nmapset, json and futures are GENERIC
+  // THE PATH ROWS: nmapset, json and futures are GENERIC
   // owners, and std ships every pkg as a source zip — their source
   // would serve this app's consumer-spelled shapes at the link from a
   // url row too — so the path rows
@@ -29,9 +29,6 @@
     "deps": {
     "rgh_host": {
       "path": "./rgh_host"
-    },
-    "pouch": {
-      "path": "../../rut/pouch"
     },
     "nmapset": {
       "path": "../../rut/nmapset"

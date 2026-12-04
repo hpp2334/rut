@@ -7,7 +7,7 @@
 use rut_driver::{parse_lock, render_lock, LockFile, LockRow};
 
 const INK_SHA: &str = "4197b14904bd9a5d8b0995d86b7d1b1e50d80e9cb1a1c1e6e2a5e8e9c0d1b2a3";
-const POUCH_SHA: &str = "2f6e6a20c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e";
+const GEN_SHA: &str = "2f6e6a20c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e";
 
 fn ink_row() -> LockRow {
     LockRow {
@@ -17,11 +17,11 @@ fn ink_row() -> LockRow {
     }
 }
 
-fn pouch_row() -> LockRow {
+fn gen_row() -> LockRow {
     LockRow {
-        pkg: "pouch".into(),
-        url: "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/pouch.zip".into(),
-        sha256: POUCH_SHA.into(),
+        pkg: "gen".into(),
+        url: "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/gen.zip".into(),
+        sha256: GEN_SHA.into(),
     }
 }
 
@@ -34,8 +34,8 @@ const RENDERED: &str = "\
   \"format\": \"rutlock\",
   \"format_version\": 1,
   \"deps\": [
-    { \"pkg\": \"ink\",   \"url\": \"https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/ink.zip\",   \"sha256\": \"4197b14904bd9a5d8b0995d86b7d1b1e50d80e9cb1a1c1e6e2a5e8e9c0d1b2a3\" },
-    { \"pkg\": \"pouch\", \"url\": \"https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/pouch.zip\", \"sha256\": \"2f6e6a20c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e\" }
+    { \"pkg\": \"gen\", \"url\": \"https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/gen.zip\", \"sha256\": \"2f6e6a20c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e\" },
+    { \"pkg\": \"ink\", \"url\": \"https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/ink.zip\", \"sha256\": \"4197b14904bd9a5d8b0995d86b7d1b1e50d80e9cb1a1c1e6e2a5e8e9c0d1b2a3\" }
   ]
 }
 ";
@@ -46,14 +46,14 @@ const RENDERED: &str = "\
 fn the_plain_lock_parses() {
     let lock = parse_lock(RENDERED).expect("the plan's shape parses");
     assert_eq!(lock.deps().len(), 2);
-    assert_eq!(lock.deps()[0].pkg, "ink");
-    assert_eq!(lock.deps()[0].sha256, INK_SHA);
-    assert_eq!(lock.deps()[1].pkg, "pouch");
+    assert_eq!(lock.deps()[0].pkg, "gen");
+    assert_eq!(lock.deps()[0].sha256, GEN_SHA);
+    assert_eq!(lock.deps()[1].pkg, "ink");
 }
 
 #[test]
 fn hex_must_be_64_digits_and_the_error_is_path_targeted() {
-    let text = r#"{"format": "rutlock", "format_version": 1, "deps": [{ "pkg": "pouch", "url": "https://x/p.rutbundle", "sha256": "nothex" }]}"#.to_string();
+    let text = r#"{"format": "rutlock", "format_version": 1, "deps": [{ "pkg": "gen", "url": "https://x/p.rutbundle", "sha256": "nothex" }]}"#.to_string();
     let err = parse_lock(&text).unwrap_err();
     assert_eq!(
         err.to_string(),
@@ -61,7 +61,7 @@ fn hex_must_be_64_digits_and_the_error_is_path_targeted() {
     );
     // 63 digits is not 64
     let text = format!(
-        r#"{{"format": "rutlock", "format_version": 1, "deps": [{{ "pkg": "pouch", "url": "https://x/p.rutbundle", "sha256": "{}" }}]}}"#,
+        r#"{{"format": "rutlock", "format_version": 1, "deps": [{{ "pkg": "gen", "url": "https://x/p.rutbundle", "sha256": "{}" }}]}}"#,
         &INK_SHA[1..]
     );
     let err = parse_lock(&text).unwrap_err();
@@ -88,7 +88,7 @@ fn hex_must_be_64_digits_and_the_error_is_path_targeted() {
 fn uppercase_hex_normalizes_to_lowercase() {
     // the pin law compares byte-exactly — the parse normalizes first
     let text = format!(
-        r#"{{"format": "rutlock", "format_version": 1, "deps": [{{ "pkg": "pouch", "url": "https://x/p.rutbundle", "sha256": "{}" }}]}}"#,
+        r#"{{"format": "rutlock", "format_version": 1, "deps": [{{ "pkg": "gen", "url": "https://x/p.rutbundle", "sha256": "{}" }}]}}"#,
         INK_SHA.to_ascii_uppercase()
     );
     let lock = parse_lock(&text).unwrap();
@@ -103,7 +103,7 @@ fn a_duplicate_url_refuses() {
     let text = format!(
         r#"{{"format": "rutlock", "format_version": 1, "deps": [
               {{ "pkg": "ink", "url": "https://x/p.rutbundle", "sha256": "{INK_SHA}" }},
-              {{ "pkg": "pigment", "url": "https://x/p.rutbundle", "sha256": "{POUCH_SHA}" }}
+              {{ "pkg": "pigment", "url": "https://x/p.rutbundle", "sha256": "{GEN_SHA}" }}
             ]}}"#
     );
     let err = parse_lock(&text).unwrap_err();
@@ -167,10 +167,10 @@ fn the_known_shapes_are_typed() {
     let err = parse_lock(r#"{"format": "rutlock", "format_version": 1, "deps": {}}"#).unwrap_err();
     assert_eq!(err.to_string(), "deps: expected an array, found {}");
     let err =
-        parse_lock(r#"{"format": "rutlock", "format_version": 1, "deps": ["pouch"]}"#).unwrap_err();
+        parse_lock(r#"{"format": "rutlock", "format_version": 1, "deps": ["gen"]}"#).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "deps[0]: expected an object, found \"pouch\""
+        "deps[0]: expected an object, found \"gen\""
     );
     let err = parse_lock(
         r#"{"format": "rutlock", "format_version": 1, "deps": [{"url": "https://x/p", "sha256": "abcdefgh"}]}"#,
@@ -215,7 +215,7 @@ fn syntax_errors_name_the_original_line() {
 
 #[test]
 fn render_matches_the_plans_shape_byte_for_byte() {
-    let lock = LockFile::from_rows(vec![pouch_row(), ink_row()]);
+    let lock = LockFile::from_rows(vec![gen_row(), ink_row()]);
     assert_eq!(render_lock(&lock), RENDERED);
 }
 
@@ -223,8 +223,8 @@ fn render_matches_the_plans_shape_byte_for_byte() {
 fn render_is_deterministic() {
     // rows sorted by url — insertion order is not load-bearing;
     // rendering twice is byte-identical
-    let a = LockFile::from_rows(vec![pouch_row(), ink_row()]);
-    let b = LockFile::from_rows(vec![ink_row(), pouch_row()]);
+    let a = LockFile::from_rows(vec![gen_row(), ink_row()]);
+    let b = LockFile::from_rows(vec![ink_row(), gen_row()]);
     assert_eq!(render_lock(&a), render_lock(&b));
     assert_eq!(render_lock(&a), render_lock(&a));
 }
@@ -243,14 +243,14 @@ fn parse_render_round_trip() {
     // a canonical lock is a fixed point of its own grammar:
     // parse(render(f)) == f, and the round trip re-renders to the
     // same bytes
-    let lock = LockFile::from_rows(vec![ink_row(), pouch_row()]);
+    let lock = LockFile::from_rows(vec![gen_row(), ink_row()]);
     let text = render_lock(&lock);
     let reparsed = parse_lock(&text).expect("the render parses");
     assert_eq!(reparsed, lock);
     assert_eq!(render_lock(&reparsed), text);
     // a NON-canonical lock parses to its file order; rendering is
     // what sorts, so the pair parse∘render normalizes it
-    let shuffled = LockFile::from_rows(vec![pouch_row(), ink_row()]);
+    let shuffled = LockFile::from_rows(vec![ink_row(), gen_row()]);
     assert_eq!(
         render_lock(&parse_lock(&render_lock(&shuffled)).unwrap()),
         render_lock(&lock)
@@ -262,14 +262,14 @@ fn parse_accepts_hand_edits_and_renders_the_canonical_shape() {
     // a hand-edited lock (different order, unaligned, commented)
     // parses, and re-rendering snaps it to the canonical bytes
     let hand = format!(
-        "// my edits\n{{\"deps\": [{{ \"url\": \"https://x/p.rutbundle\", \"pkg\": \"pouch\", \"sha256\": \"{POUCH_SHA}\" }}, {{ \"pkg\": \"ink\", \"url\": \"https://x/i.rutbundle\", \"sha256\": \"{INK_SHA}\" }}], \"format\": \"rutlock\", \"format_version\": 1}}"
+        "// my edits\n{{\"deps\": [{{ \"url\": \"https://x/p.rutbundle\", \"pkg\": \"gen\", \"sha256\": \"{GEN_SHA}\" }}, {{ \"pkg\": \"ink\", \"url\": \"https://x/i.rutbundle\", \"sha256\": \"{INK_SHA}\" }}], \"format\": \"rutlock\", \"format_version\": 1}}"
     );
     let lock = parse_lock(&hand).unwrap();
     let out = render_lock(&lock);
     // rows sorted by url: https://x/i… sorts before https://x/p…
     let sorted = parse_lock(&out).expect("the render parses");
     assert_eq!(sorted.deps()[0].pkg, "ink");
-    assert_eq!(sorted.deps()[1].pkg, "pouch");
+    assert_eq!(sorted.deps()[1].pkg, "gen");
     // and the canonical bytes are a fixed point
     assert_eq!(render_lock(&sorted), out);
 }

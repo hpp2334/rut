@@ -423,7 +423,7 @@ impl Machine for Vm {
             return Ok(Flow::Next(pc + 1));
         }
         let v = match &obj_cell.data {
-            // the common case: a Vec record — read its backing array
+            // the common case: a record field — read its array
             CellData::Record { fields } => {
                 let arr = fields
                     .borrow()
@@ -479,7 +479,7 @@ impl Machine for Vm {
             return opt_elem_set_raw(arr_cell, i, v).map(|_| Flow::Next(pc + 1));
         }
         let old = match &obj_cell.data {
-            // the common case: a Vec record — write its backing array
+            // the common case: a record field — write its array
             CellData::Record { fields } => {
                 let arr = fields
                     .borrow()
@@ -537,14 +537,6 @@ impl Machine for Vm {
             return Ok(Flow::Next(pc + 1));
         }
         let cell = cell_of(s);
-        if let Some(v) = window_getf(&self.heap, cell, s, *repr) {
-            let old = unsafe { *regs.add(*dst as usize) };
-            unsafe { *regs.add(*dst as usize) = v };
-            if repr.is_ref() {
-                self.heap.release(old);
-            }
-            return Ok(Flow::Next(pc + 1));
-        }
         let v = match &cell.data {
             CellData::Record { fields } => fields
                 .borrow()
@@ -578,9 +570,6 @@ impl Machine for Vm {
             return Err(Trap::new(TrapKind::Invalid, "setf on non-record"));
         }
         let cell = cell_of(raw);
-        if let Some(t) = window_setf_trap(cell) {
-            return Err(t);
-        }
         let v = unsafe { *regs.add(*val as usize) };
         let old = match &cell.data {
             CellData::Record { fields } => fields

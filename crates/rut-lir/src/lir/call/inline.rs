@@ -152,7 +152,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.ctx.cur_mod = saved_hint_mod;
         // the arguments compile under the CALLER's substitution — a
         // lambda argument may spell the CALLER's generics
-        // (`Vec.from_flow`'s `fn (x: T) ..` inside the sink's own
+        // (`ArrFlow::from_flow`'s `fn (x: T) ..` inside the sink's own
         // generic `T`), and the swap above must not leak into their
         // annotation resolution. The hints are type ids (callee-space);
         // no env rides them.

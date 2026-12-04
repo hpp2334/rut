@@ -491,7 +491,7 @@ fn call_ty<'a>(
 /// the constructor-call type for `name<args>` — the head name beside
 /// each argument as the OWNING doc's verbatim slice (`Doc::text` over
 /// the arg's span, trimmed) joined `, `; the shape is the tree's, so
-/// the substitution can still see through it. Nested args (`Vec<str>`)
+/// the substitution can still see through it. Nested args (`Box<str>`)
 /// ride their own spans by construction
 fn written_arg_ty(home: &File, ast: &Ast, name: &str, args: &[TyRef]) -> Ty {
     let rendered: Vec<String> = args
