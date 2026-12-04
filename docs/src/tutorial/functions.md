@@ -101,7 +101,7 @@ have returned, because captured cells stay alive as long as the
 closure does. The capture law has two halves: primitives (and `nil`
 and `fn` values) copy — the closure gets its own slot, and a reassign
 inside the closure never moves the original — while everything
-ref-headed (a `Vec`, a struct, `str`, `?T`, …) crosses as a handle to
+ref-headed (an array, a struct, `str`, `?T`, …) crosses as a handle to
 the same cell. That second half includes whole-value reassignment: a
 captured binding that is reassigned — either frame — shares its slot
 with the closure, so both sides always see the current value:
@@ -156,10 +156,11 @@ explicitly. Two rules to know:
   whose type is just `T`. Pass concrete values in, spell an interface
   bound (`T requires Labeled`), or take an interface-typed parameter
   (next chapter).
-- A *generic class* in a parameter position does not unify —
-  `fn sum(xs: Vec<i32>)` is fine, but a function generic over `T`
-  taking `Vec<T>` is not yet the shape to reach for. Concrete
-  instantiations cover most code.
+- A *user generic class* is an ordinary type in parameter position:
+  `class Box<T> { v: T; }` instantiates as `Box<i32>`, and a function
+  may take `Box<i32>` concretely or `Box<T>` under its own generic
+  binder. The sequence itself needs no class — use `[T]` directly, as
+  `sum(xs: [i32])` does below.
 
 ### `requires` bounds
 

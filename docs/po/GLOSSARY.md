@@ -151,7 +151,7 @@ context; after that, use the zh-CN rendering alone.
    `opaque::downcast<T>`, `entry fn main`, `rut.jsonc`, `.d.rut`,
    `mod.rutbundle`, `rc`, `spawn`, CLI verbs (`rut run`, `rut build`,
    `rut check`, `rut fmt`, `rut doc`, …), package names (`core`,
-   `ink`, `pouch`, …).
+   `ink`, `nmapset`, …).
 2. **Product and tool names stay unchanged**: mdbook, mdbook-i18n-helpers,
    Cloudflare Pages, Cloudflare Workers, highlight.js, GitHub, Rust,
    Cargo, wasm/WebAssembly.

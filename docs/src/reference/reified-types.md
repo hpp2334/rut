@@ -35,7 +35,7 @@ entry fn main() {
 
 - `type_id<T>() -> u32` — the identity of the **instantiated** type:
   unique per VM run, stable across modules, comparable only.
-  `Vec<f32>` ≠ `Vec<f64>`; `Point` = `Point` wherever declared.
+  `[f32]` ≠ `[f64]`; `Point` = `Point` wherever declared.
 - It is a **compile-time constant** — folded from the type table at
   compile time, never executed — but it is **not accepted in a
   module-level `const`**: those initializers are literals only, so
@@ -58,9 +58,9 @@ header + (vtable, when the type fills interface slots) + the payload.
 - Visibility, generic parameters, and body methods add **nothing** — the
   payload depends only on the field list. Field access is by index;
   heap accounting charges `fields × 8` bytes.
-- Buffers of primitive elements (`Vec<f32>`, `[i32]`) stay **flat**,
+- Buffers of primitive elements (`[f32]`, `[i32]`) stay **flat**,
   packed to the element's machine width; composite elements are one
-  handle slot each — `Vec<Point>` stores one handle per element.
+  handle slot each — `[Point]` stores one handle per element.
 - Enums are tagged cells (a tag slot plus a payload slot); dataless
   enum variants are immortal singleton cells.
 - Nullable `?prim` element storage inside sequence backings is the raw
@@ -80,7 +80,7 @@ VTable := { exact type id, dispose trampoline, interface member slots }
   present, the header otherwise). Every cell is minted at construction
   with its vtable already attached.
 - Interface member ids are assigned **globally per interface
-  instantiation** at compile time (`Slice<Point>` ≠ `Slice<str>`); a
+  instantiation** at compile time (`Box<Point>` ≠ `Box<str>`); a
   type's vtable fills every slot of every interface instantiation it
   was satisfaction-boxed at — the fill is synthesized by the boxing
   site's boundary check, and a type that never crosses an

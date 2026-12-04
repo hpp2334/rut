@@ -6,10 +6,10 @@ example:
 
 | Project | Run | Demonstrates |
 |---|---|---|
-| [`00-todolist/`](00-todolist/) | `cargo run -p todolist` | an `entry fn` surface over a rut `class` — the host drives CRUD through `opaque` handles; the pouch dep rides its committed source zip (pinned), the consumer-spelled shapes compiling from the ridden source at the link |
+| [`00-todolist/`](00-todolist/) | `cargo run -p todolist` | an `entry fn` surface over a rut `class` — the host drives CRUD through `opaque` handles, and the list is a builtin `[Todo]` |
 | [`01-sort/`](01-sort/) | `cargo run -p sort` | a sorting library behind one dispatcher entry; `Result` at the boundary, known-input gates |
 | [`02-digest/`](02-digest/) | `cargo run -p digests` | byte-level codecs and hashes (MD5/SHA/base64/CRC/FNV), the host as test oracle |
-| [`03-plugin/`](03-plugin/) | `cargo run -p plugin` | a module directory + [`.rutbundle`](../docs/src/reference/bundles.md) chat-moderator plugin; re-entrant `vm.call`, both `opaque` directions; the pouch dep rides its committed source zip (pinned) and the moderator's muted list is a consumer-spelled `Vec<str>` — the pack carries the pouch group inside the published bundle |
+| [`03-plugin/`](03-plugin/) | `cargo run -p plugin` | a module directory + [`.rutbundle`](../docs/src/reference/bundles.md) chat-moderator plugin; re-entrant `vm.call`, both `opaque` directions; the moderator's muted list is a builtin `[str]`, and the pack carries its own closure inside the published bundle |
 | [`04-custom-async/`](04-custom-async/) | parse-only — no runnable harness yet (the disclosed follow-up); the dir carries its `rut.jsonc` for the shape law | a user-written launcher (`launch_custom`) over the CLOSED builtin `Future` class — per-checkpoint stats, cancellation probes read as data inside the async body (`cx.cancelled()`), resume state at each checkpoint (`cx.checkpoint()`). The engine mints every future (`async fn`/`async {}`/`sleep`); a user type cannot BE a future. `await` targets engine-woven futures — `select2`/`select_all` are the competition surface (`join` on a launched receipt is compile-gated in this build) |
 | [`05-todolist-web/`](05-todolist-web/) | `cargo test -p todolist-web` + `node tests/e2e-browser.mjs` | the full page app: a todolist with a simulated server (request table + per-kind `tim_after` latency) whose brain is pure rut — ten DOM/timer crossings over web_sys on wasm32, the fake-DOM twin as the cargo gate, a through-the-artifact e2e in node and Firefox headless; the wasm mirror takes the `nmap_host` surface from the committed source zips (`mount_bundle_bytes` over `include_bytes!` — it rides inside `nmapset.zip` as the embedded group) |
 | [`06-github-viewer-cli/`](06-github-viewer-cli/) | `cargo run -p rgh -- --repo=… --ref=… list` | `rgh` — a GitHub viewer over the jsDelivr CDN whose brain is rut (`mod.rut`, an ASYNC free fn over the redesigned std `rut/http` lane): argv carving, the tree JSON decode, and the human-size formatter run in the VM; `send` resolves at headers, the list drains in one body await, the download walks the byte stream chunk by chunk through the sync `append_file` row; the embedder launches the brain (`boot` + `launch_future`), rides the engine's driving loop to idle, exits with the brain's i32; the offline suite rides the fixture lane keyed on method+URL with virtual-clock chunk arrival; the std closure mounts through the project manifest (`rut.jsonc` — the url carrier), with `http` riding the committed source zip (sha256-pinned) and the generic owners on path rows (the tree checkout is this example's hermetic test input; their zips would serve the shapes the same way — the source carries the template bodies) |
@@ -21,18 +21,18 @@ manifest names (mounting stays transitive, but a head riding someone
 else's `deps` is mounted-not-nameable — the D5 diagnostic names the
 mount edge and the row to add; the old ambient tier is gone).
 `00`/`01`/`02` declare their third-party pkgs as URL rows pinned to
-the committed artifacts (`pouch`, plus `json` + `nmapset` for `02` —
-the generic owners, served from the committed bundles' templates);
-`calc` is a declared path row into the toolchain tree wherever a
-program names it (`01`/`02` spell the row; `00` never uses `calc` and
-declares nothing for it), and their embedders
+the committed artifacts (`json` + `nmapset` for `02` — the generic
+owners, served from the committed source zips and monomorphizing at
+the link); `calc` is a declared path row into the toolchain tree
+wherever a program names it (`01`/`02` spell the row; `00` never uses
+`calc` and declares nothing for it), and their embedders
 (`src/main.rs`, `tests/session.rs`) mount through the manifest lane
 (the packer over the primed depot — the committed artifacts ARE the
 depot, the gates never touch the network) instead of in-code
-`mount_dir` calls — same host half, new mount lane. `03`'s plugin pins
-`pouch` the same way, and its pack lane reads the same primed depot —
-the pack carries the pouch group inside the plugin's own published
-bundle. `04`'s manifest is the
+`mount_dir` calls — same host half, new mount lane. `03`'s plugin
+rides no third-party row: its `[str]` and pack closure are its own,
+and its pack lane reads the same primed depot, carrying that closure
+inside the plugin's own published bundle. `04`'s manifest is the
 shape law alone: parse-only, nothing loads that dir yet.
 
 Short, self-contained programs — the classics — live in
@@ -58,11 +58,11 @@ The delivery is the engine's instantiation law: a compiled bundle
 carries its pack closure's instantiations in its ledger and its
 generic bodies as templates inside the binaries — so the
 CDN delivers **host surfaces**, **concrete-class
-libs** (`http` — 06 rides it), **and the generic owners** (`pouch`,
-`nmapset`, `json`, `futures` — the examples' `Vec<Todo>` and
-`Vec<str>` shapes monomorphize from the templates at the link). And every
+libs** (`http` — 06 rides it), **and the generic owners** (`flow`,
+`nmapset`, `json`, `futures` — the examples' `JsonArr<Todo>` and map
+shapes monomorphize from the templates at the link). And every
 bundle is CLOSED: a bundle-mounted json carries its `strbuild` +
-`pouch` + `nmapset` groups inside, so its wrappers resolve wherever it
+`nmapset` groups inside, so its wrappers resolve wherever it
 travels ([dependency kinds](../docs/src/reference/dependency-kinds.md),
 [module bundles](../docs/src/reference/bundles.md)).
 
@@ -78,13 +78,12 @@ while building the pkg itself, never in a consumer's world, `path`
 rows only. Any other top-level key refuses naming the key — a retired
 table (`peer-deps`) or flag (`inline`) is an unknown key now.
 
-The motivating case is still json's wrapper families over another
-pkg's containers: json cannot grow members on pouch's `Vec`
-(satisfaction is having the members on the type's OWN inherent impl —
-a container class is not json's to extend), so the `Vec<T>`/map/set
-shapes ride the WRAPPER families in json's own source (`JsonVec<T>`,
-`JMapStr<V>`, …), and `pouch`/`nmapset` are plain deps riding along
-transitively — the pinned grammar:
+The motivating case is still json's wrapper families over builtin and
+foreign-named containers: json cannot grow members on `[T]` (a bare
+array has no inherent members to extend) or on nmapset's classes, so
+the array/map/set shapes ride the WRAPPER families in json's own source
+(`JsonArr<T>`, `JMapStr<V>`, …), and `nmapset` is a plain dep riding
+along transitively — the pinned grammar:
 
 ```jsonc
 // rut/json/rut.jsonc
@@ -93,14 +92,13 @@ transitively — the pinned grammar:
 
   "deps": {
     "strbuild": { "path": "../strbuild" },
-    "pouch":    { "path": "../pouch" },
     "nmapset":  { "path": "../nmapset" }
   }
 }
 ```
 
 (every json consumer gets the whole surface; a packed json bundle is
-CLOSED — its `deps/` carries the strbuild + pouch + nmapset groups, so
+CLOSED — its `deps/` carries the strbuild + nmapset groups, so
 the wrappers' `use` heads resolve wherever json travels.)
 
 Decisions this batch landed, visible in the examples:
@@ -143,7 +141,7 @@ on its own inherent impl.
   `[T]`, `?T`, `opaque`, and another pkg's container class carry no
   members, so a capability on them is reached through a WRAPPER: a
   newtype class whose inherent impl carries the members (`json`'s
-  `JsonI64`/`JsonVec`/`SOpt` families; `class JsonI64(i64);` is the
+  `JsonI64`/`JsonArr`/`SOpt` families; `class JsonI64(i64);` is the
   whole manufacture — the wrapper IS the capability).
 - **The bounds are load-bearing** — `fn f<T requires Shape>` /
   `class W<T requires Shape>` check the member set at every
@@ -176,8 +174,7 @@ interface JsonDeserialize { fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError
 A type satisfies them STRUCTURALLY — `pub fn encode` / `pub fn decode`
 on the type's own inherent impl; the scalar shapes ride the wrapper
 families (`JsonI64(i64)` with encode + decode + `get()`, decode-only
-`JsonU64`, optional `SOpt<T>`, array `JsonArr<T>`, and json's own
-`JsonVec<T>` with `to_vec()`).
+`JsonU64`, optional `SOpt<T>`, and array `JsonArr<T>` with `to_arr()`).
 
 The cursor law: a cursor speaks JSON grammar, width lives in the schema
 (the wrappers), and the entry owns the one terminal door. Both sides
@@ -231,8 +228,8 @@ full entry).
 The run recipe:
 
 - **A module dir** (the full world): `[deps]` json by path — json's
-  own `deps` pull `strbuild`, `pouch` and `nmapset` along, so the
-  `Vec<T>` / map-set wrapper families are always in the closure.
+  own `deps` pull `strbuild` and `nmapset` along, so the
+  `JsonArr<T>` / map-set wrapper families are always in the closure.
   `rut run <dir>` runs it.
 - **The worked example**: `cargo run -p digests`
   ([`02-digest/`](02-digest/)) — its encode half is `Json` satisfying

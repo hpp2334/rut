@@ -162,7 +162,7 @@ the total output.
 `NAN` is core's single constant, deliberately name-explicit:
 `use core::{ NAN };`. The float constants live in `calc`.
 
-## `pouch` — the growable sequence
+## `[T]` — the builtin sequence
 
 ```rut
 use ink::{ Logger };
@@ -172,7 +172,7 @@ entry fn main() {
     let xs: [i32] = [];                       // the empty literal
     xs.push(10);                              // amortized O(1)
     let v: [f32] = [0.0; 1024];                // n slots of one value
-    let w = [1, 2, 3];                         // a fixed array literal (copies)
+    let w = [1, 2, 3];                         // an array literal (copies)
     let x = xs[0];                            // indexing yields i32
     xs[0] = 42;                               // a write through the binding
     let last = xs.pop();                      // removes + returns; traps if empty
@@ -189,11 +189,14 @@ entry fn main() {
 x=10 last=42 len-after-pop=0 filled=1024 total=6
 ```
 
-`Vec<u8>` is the mutable byte builder: `push` bytes, then call the
-module-level `freeze_bytes(v)` for the immutable `bytes`.
-`xs.as_array()` copies the live elements into a fixed `[T]`. A
-`slice(from, to)` window is compiler-lowered —
-an O(1) view that writes through to the parent vector.
+`[T]` is the one sequence: `push` appends, `pop` removes and returns the
+last element (trapping on empty), `len()` is the live count, and a
+`for..of` loop snapshots the length at entry. A `[u8]` is the mutable
+byte builder; `bytes::from(a)` freezes its live octets into the
+immutable `bytes`. A `slice(from, to)` window is compiler-lowered — an
+O(1) `?[T]` view that writes through to the parent, stays attached when
+the parent grows, and traps on `push`/`pop` (copy the elements out to
+grow or shrink).
 
 ## `nmapset` — keyed collections
 
@@ -240,7 +243,7 @@ an `[iterable]` member — `for (x of it)` calls that ONE designated
 member — and a Flow wraps one drive in adapter stages: a
 closure per stage, never per element. Entry is `into_flow()` — a
 member your value carries directly (`Flow` itself) or gets through a
-spelled adapter wrapper (`VecFlow(nums)`, `ArrFlow(xs)`, `StrFlow(s)`)
+spelled adapter wrapper (`ArrFlow(xs)`, `StrFlow(s)`, `BytesFlow(b)`)
 — and everything after is chaining:
 
 ```rut
@@ -279,11 +282,12 @@ Three laws to know:
   `IntoFlow<E>` is `fn into_flow(self) -> Flow<E>`: `Flow` itself
   carries the identity member (a chain re-enters as a source), and the
   built-in sequences — which can never carry members — enter through
-  the spelled wrappers (`ArrFlow<T>`, `StrFlow`, `BytesFlow`,
-  `VecFlow<T>`). The sinks (`FromFlow<E>`, the no-self member
-  `fn from_flow(it: Flow<E>) -> Self`) are carried by `VecFlow<T>`
-  (`collected()` unwraps) and `SetFlow<T>` (`items()`). Wrappers are
-  explicit manufacture at the call site, never auto-inserted.
+  the spelled wrappers (`ArrFlow<T>`, `StrFlow`, `BytesFlow`). The
+  sinks (`FromFlow<E>`, the no-self member
+  `fn from_flow(it: Flow<E>) -> Self`) are carried by `ArrFlow<T>`
+  (`collected()` unwraps the `[T]`) and `SetFlow<T>` (`items()`).
+  Wrappers are explicit manufacture at the call site, never
+  auto-inserted.
 - **`map` introduces a new type variable.** Annotate the lambda, spell
   the type argument (`.map<i32>(..)`), or pass a fn path — a lambda
   that spells nothing diagnoses with the fix.
@@ -396,7 +400,7 @@ must fail calls `w.fail(kind)`) and `pub fn decode(r: JsonReader) ->
 (?Self, ?DecodeJsonError)`. The cursor speaks JSON grammar — `key`,
 `string`, `int`/`float`, `boolean`, `null`, `begin_*`/`end_*`, `skip`,
 and the terminal `finish()` — while width lives in the wrapper schema
-(`JsonVec<T>` for `Vec<T>`, the map/set family); those wrappers mount
+(`JsonArr<T>` for `[T]`, the map/set family); those wrappers mount
 automatically when their packages are in your program. Error values are
 a kind enum plus a struct with `.at`/`.got`/`.expected` (decode) or
 `.at`/`.path` (encode) — see [errors and optionality](errors.md).
@@ -457,7 +461,7 @@ entry fn main() {
     let last = v.pop();
     log.info(f"len={v.len()} last={last} first={v[0]}");
 
-    // fixed arrays + str::join from core
+    // arrays + str::join from core
     let parts: [str] = ["rut", "runs"];
     log.info(f"joined={str::join(parts)}");
 

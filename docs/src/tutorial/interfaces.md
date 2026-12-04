@@ -89,7 +89,7 @@ Rules worth knowing:
 A type's own methods — class methods like `new`, instance methods,
 helpers — live in the type's body: after the fields of a braced type,
 or in the optional body after the wrapped position of a newtype. A
-generic type's binders sit on the type head, so `class Vec<T> { .. }`
+generic type's binders sit on the type head, so `class Box<T> { .. }`
 gives every body method its `T`; `requires` bounds ride the head too.
 
 ```rut
@@ -393,7 +393,7 @@ like a handwritten `while` (see
 [functions, closures, and generics](functions.md)). Accumulating
 through a shared `vec.push(v)` works, and so does plain reassignment.
 
-The built-in sequences (`[T]`, `Vec<T>`, `str`, `bytes`) iterate
+The built-in sequences (`[T]`, `str`, `bytes`) iterate
 without the marker — their loops are fused, never a per-element call.
 
 ## Put it together

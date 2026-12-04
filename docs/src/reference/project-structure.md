@@ -19,9 +19,9 @@ the resolution laws, and where everything lives in the toolchain tree.
 ## The manifest
 
 ```jsonc
-// rut/pouch/rut.jsonc — a body package (the body is src/mod.rut)
+// rut/greet/rut.jsonc — a body package (the body is src/mod.rut)
 {
-  "name": "pouch"
+  "name": "greet"
 }
 
 // rut/calc_host/rut.jsonc — a pure declaration surface (a host pkg);
@@ -48,8 +48,8 @@ the resolution laws, and where everything lives in the toolchain tree.
 
   "deps": {
     "greet": { "path": "../greet" },
-    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/pouch.zip" },
-    "ink":   { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" }
+    "nmapset": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/nmapset.zip" },
+    "ink":     { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" }
   }
 }
 ```
@@ -95,7 +95,7 @@ behind a syntax-stripping front stage: the comment and comma bytes
 become spaces before the parser sees them, so a syntax error keeps the
 parser's own wording under a `line N:` prefix that names the ORIGINAL
 file's line. The value laws are unchanged. Value errors are
-path-targeted (`deps::pouch: unknown key 'feats'`). Descriptors are
+path-targeted (`deps::nmapset: unknown key 'feats'`). Descriptors are
 key/value objects; unknown descriptor keys are path-targeted manifest
 errors. Duplicate keys are last-wins. An `_`-key refuses loudly naming
 the fix — comments are the prose now.
@@ -285,9 +285,8 @@ demand:
 | `ink_host`, `nmap_host`, `async_host`, `bench_cross` | host pkgs — flat `.d.rut` surfaces; bodies live in `rut-std` |
 | `http_host` | host pkg, the surface-tree pilot — the default `src/mod.d.rut` root over the std HTTP rows, `net/` + `stream/` mods ([project structure](#host-surface-trees)); bodies in `rut-std` |
 | `ink`, `http`, `strbuild`, `futures` | rut classes over host rows (published compiled — methods cross on the surface's inherent rows) |
-| `pouch` | the growable sequence `Vec<T>` (plain linked package) |
-| `flow` | the push pipeline (`Flow<E>`; its `VecFlow`/`SetFlow` wrappers over `pouch`/`nmapset`) |
-| `json` | the serde pkg — owns the wrapper families over `pouch`/`nmapset`, plain `deps` ([Dependency kinds](dependency-kinds.md)) |
+| `flow` | the push pipeline (`Flow<E>`; its `ArrFlow`/`SetFlow` wrappers over the builtin `[T]`/`nmapset`) |
+| `json` | the serde pkg — owns the wrapper families over `[T]`/`nmapset`, plain `deps` ([Dependency kinds](dependency-kinds.md)) |
 | `nmapset` | native-key maps/sets over `nmap_host` |
 
 Nothing in the engine knows the swappable packages' names — deps are

@@ -33,19 +33,19 @@ export const EXAMPLES: RutCase[] = [
   {
     id: "ex-sieve",
     name: "sieve",
-    blurb: "Sieve of Eratosthenes — flat Vec<u8>/Vec<i32> primitive buffers",
+    blurb: "Sieve of Eratosthenes — flat [u8]/[i32] primitive buffers",
     source: sieveSrc,
   },
   {
     id: "ex-quicksort",
     name: "quicksort",
-    blurb: "in-place Vec<i32> mutation (handles, shared with the caller), recursion",
+    blurb: "in-place [i32] mutation (handles, shared with the caller), recursion",
     source: quicksortSrc,
   },
   {
     id: "ex-matrix-mul",
     name: "matrix multiply",
-    blurb: "flat Vec<f32> hot loops — unboxed buffers, no per-element refcounts",
+    blurb: "flat [f32] hot loops — unboxed buffers, no per-element refcounts",
     source: matrixMulSrc,
   },
   {

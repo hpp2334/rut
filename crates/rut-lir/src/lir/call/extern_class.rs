@@ -674,7 +674,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// Class-method call through a used class's name
-    /// (`Logger.new(..)`, `Vec<T>.new()`): project the member once, then
+    /// (`Logger.new(..)`, `Box<T>.new()`): project the member once, then
     /// emit the direct call — `CallM` when the member bears `self`
     /// (argument 1 is the receiver), `Call` when it does not.
     /// `class_args` carries the generic class's resolved arguments

@@ -134,7 +134,7 @@ wrong == nil: true
 ## Composition and costs
 
 `opaque` is a concrete primitive, not a lattice node: it composes in
-every type position trivially — `Vec<opaque>`, `[opaque]`, fields,
+every type position trivially — `[opaque]`, fields,
 returns, parameters.
 
 ```rut

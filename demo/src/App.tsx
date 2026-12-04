@@ -88,7 +88,7 @@ function LspError(props: { detail: string }): JSX.Element {
   );
 }
 
-/** the virtual world's initial declaration: the nine std zips as url
+/** the virtual world's initial declaration: the eight std zips as url
  * rows (the `rut new` scaffold shape — std rides the dep lane, nothing
  * ambient beyond `core`), pinned by the lock the walk reads */
 function initialDepRows(): Array<{ name: string; url: string }> {
@@ -163,7 +163,7 @@ export function App(): JSX.Element {
   const lockRowsRef = useRef(initialLockRows());
   /** the walk may only run once the std boot settles — a premature
    * walk would refuse every row (the store is still empty) and the
-   * panel would blink nine honest-looking lies */
+   * panel would blink eight honest-looking lies */
   const walkReady = useRef(false);
   const [depRows, setDepRows] = useState<DepRowView[]>(() =>
     STD_PINS.map((p) => ({ name: p.name, url: p.url, sha256: p.sha256, status: "fetching", std: true })),
@@ -251,7 +251,7 @@ export function App(): JSX.Element {
     setWorldTick((t) => t + 1);
   }, [lsp]);
 
-  // ---- the std boot: fetch the nine zips from the CDN in parallel,
+  // ---- the std boot: fetch the eight zips from the CDN in parallel,
   // verify each against the pin table, resolve into the wasm face's
   // store through the ONE prime door — then (and only then) the first
   // walk runs ----

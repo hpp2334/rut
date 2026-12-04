@@ -101,7 +101,7 @@ pub enum Intrinsic {
 }
 
 /// Internal natives reached via `CallNat` — things rut
-/// spells with a name are natives, never ops (str/concat, Vec's named API,
+/// spells with a name are natives, never ops (str/concat, `[T]`'s named API,
 /// the host print sink).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Nat {
@@ -118,7 +118,7 @@ pub enum Nat {
     StrSlice,
     /// `v.slice(from, to)` — an O(1) array window:
     /// recv = the backing array, args = [from, to, live_len]; the result
-    /// is an `ArrView` cell the caller boxes as the `?Vec<T>`
+    /// is an `ArrView` cell the caller boxes as the `?[T]`
     ArrSlice,
     /// `capture_stacktrace()`: the
     /// frame walk — RAW frames into a fresh `StackTrace` cell at dst,
@@ -574,7 +574,7 @@ pub enum Op {
         ty: TypeId,
         argv_off: u32,
         argc: u16,
-    }, // fixed Array<T, N>
+    }, // array literal
     ArrGet {
         dst: Reg,
         arr: Reg,
@@ -689,7 +689,7 @@ pub enum Op {
     /// loads alias against the register-file stores when the op stride is
     /// a small power of two (measured on this µarch: 16/32-byte ops cost
     /// intloop +13%; 24/40/64 are clean). 24 keeps the pooled form 40%
-    /// narrower than the Vec-carrying layout it replaces while staying
+    /// narrower than the array-carrying layout it replaces while staying
     /// off the collision stride. The size assert below pins it.
     #[allow(dead_code)]
     Pad {

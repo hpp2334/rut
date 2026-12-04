@@ -469,7 +469,7 @@ impl<'a> Ctx<'a> {
         // source crosses a boundary)
         self.decl_owner.insert(name, self.own_spec.clone());
         // generic records stay a template (empty fields) until instantiated;
-        // `Vec<T>` and monomorphization enter at `mk_data_inst`
+        // `Box<T>` and monomorphization enter at `mk_data_inst`
         let placeholder = self.types.intern(RutType {
             name,
             kind: TyKind::Data { fields: vec![] },

@@ -119,8 +119,8 @@ json's pack time. `mod.rut` answers with LOCAL generic shims whose
 `T requires JsonSerialize/JsonDeserialize` bounds check the member set
 at instantiation — Entry and Root carry those members on their own
 inherent impls, so the shims monomorphize in THIS unit and dispatch
-the members recursively. (The wrapper route over json's pouch group —
-`decode_json<JsonVec<Entry>>`, `JsonVec(kids).encode(w)` — exists for
+the members recursively. (The wrapper route over json's array wrapper
+— `decode_json<JsonArr<Entry>>`, `JsonArr(kids).encode(w)` — exists for
 the bare-container shapes; the direct loops keep the recursion in one
 spelled place.) 02-digest hits the same wall at `T = opaque`, where
 no member set can ever satisfy the bound and the direct writer route

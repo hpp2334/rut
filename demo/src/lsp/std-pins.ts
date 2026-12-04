@@ -1,12 +1,12 @@
 /**
- * The playground's std pin table — the SAME pins `rut new` scaffolds
- * (`crates/rut-cli/template/rut.lock`), baked here because the browser
- * never reads the repo: the shas are the committed `dist/std/*.zip` bytes
- * the lock vouches, and the urls pin the PUBLISHED `std-v26` tag on
- * jsDelivr's gh lane (publishing ADVANCES, never rewrites — an existing
- * tag is refused — so the tag names committed bytes immutably; the sha
- * values still verify every fetch, so a drifted CDN answers refuses the
- * dep, never mounts quiet bytes).
+ * The playground's std pin table — the same pins `rut new` scaffolds
+ * (`crates/rut-cli/template/rut.lock`) MINUS `sse`, baked here because
+ * the browser never reads the repo: the shas are the committed
+ * `dist/std/*.zip` bytes the lock vouches, and the urls pin the
+ * PUBLISHED `std-v26` tag on jsDelivr's gh lane (publishing ADVANCES,
+ * never rewrites — an existing tag is refused — so the tag names
+ * committed bytes immutably; the sha values still verify every fetch,
+ * so a drifted CDN answers refuses the dep, never mounts quiet bytes).
  *
  * A std re-cut (`pack-std` → review → `publish-std`) moves this table
  * with it: `PIN_TAG` and the shas here must stay the lock's.
@@ -27,7 +27,7 @@ export interface StdPin {
   sha256: string;
 }
 
-/** the nine std source pkgs, in lock order (sorted by url) */
+/** the eight std source pkgs, in lock order (sorted by url; the demo omits `sse`) */
 export const STD_PINS: StdPin[] = [
   { name: "calc", url: stdZipUrl("calc"), sha256: "917c135aec8a1defa4a0b2b15627f519fcfd36e732ad30a90a4b47c5c67aeb89" },
   { name: "flow", url: stdZipUrl("flow"), sha256: "0294186a80f214c740407926b6467b91f3b0cba5f25c5bd147b3af2ab6fa60e3" },

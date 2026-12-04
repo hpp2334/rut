@@ -169,8 +169,8 @@ function signature, or op operand is remapped at link, and
 `type_id<T>()` constants rebase with everything else.
 
 `type_id<T>()` values are `u32`, comparable, and unique per *instantiated*
-type within a VM run: `Vec<f32>` ≠ `Vec<f64>`, `[i32; 3]` ≠ `[i32; 4]`
-(the constant length is part of the identity), and `Point` = `Point`
+type within a VM run: `[f32]` ≠ `[f64]`, `[?i32]` ≠ `[i32]` (the
+element type is part of the identity), and `Point` = `Point`
 across modules — identity is assigned at link
 ([Reified types and layout](reified-types.md)).
 
@@ -218,8 +218,8 @@ checker accepts an `Int`, `Float`, `Str`, or `Bool` literal only:
 error: module `const` initializers must be load-time expressions — literals only in this build
 ```
 
-An operator, an enum member, a record literal, a fixed-array literal,
-`type_id<T>()`, `[nil; n]`, or `Vec<T>(n)` is refused there; a call to a
+An operator, an enum member, a record literal, an array literal,
+`type_id<T>()`, or `[v; n]` is refused there; a call to a
 user function is the same compile error — there is no deferred
 evaluation. The literal that survives becomes a constant-pool entry at
 emit.

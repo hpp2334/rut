@@ -106,7 +106,7 @@ remove(#1) = true, again = false, left: 1
 
 Note `self`: writing through a class handle needs no header spelling —
 mutation is the default, the same law [01 — Sort](01-sort.md)
-exercises on plain vecs — `add` and `remove` both write through it.
+exercises on plain arrays — `add` and `remove` both write through it.
 `remove` filters through a
 `when`: the matching row is dropped, everything else is kept, and the
 list is rewritten only if something was actually removed. The read
@@ -155,8 +155,8 @@ internal helper `at` is an ordinary `fn` and may speak in full types.
 
 ### The embedder: typed calls, budgets, and honest errors
 
-`examples/00-todolist/src/main.rs` mounts core and the `pouch`
-package (for `Vec`), compiles in one call, verifies the binary, and
+`examples/00-todolist/src/main.rs` mounts core, compiles in one call,
+verifies the binary, and
 then talks to the module through typed closures:
 
 ```rust

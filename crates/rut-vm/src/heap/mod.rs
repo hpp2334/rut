@@ -98,9 +98,9 @@ impl Heap {
         self.acct.peak.get()
     }
 
-    /// Public growth accounting — array/Vec growth charges the
-    /// budget before the write; never refunded on shrink (v1 overcounts
-    /// rather than undercounts).
+    /// Public growth accounting — array growth charges the budget
+    /// before the write; never refunded on shrink (v1 overcounts rather
+    /// than undercounts).
     pub fn charge_public(&self, bytes: u64) -> Result<(), Trap> {
         self.charge(bytes)
     }

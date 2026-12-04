@@ -21,7 +21,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: rut_lexer::span::Span,
     ) -> TcResult<TypeId> {
         // `Method` is VALUE access now: `::` builds name-resolution paths
-        // (`Vec::from(..)`, `Color::to_int(c)`, `Circle::new(..)`, namespace
+        // (`bytes::from(..)`, `Color::to_int(c)`, `Circle::new(..)`, namespace
         // heads), and those arrive as `Call { callee: Path[..] }` — the
         // callee-path lane routes them (compile_path_call). A postfix `.`'
         // receiver here is always a value expression: a local (`p.m(..)`),

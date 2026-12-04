@@ -90,7 +90,7 @@ Rules:
   cross — a `host struct` decl is surface, not a signature type — and the
   anonymous-tuple lane belongs to the `entry fn` surface
   ([value boundary](value-boundary.md)). Everything else (user classes,
-  `Vec<T>`, `[T]`, interface-typed values, closures) is a compile error on the
+  `[T]`, interface-typed values, closures) is a compile error on the
   declaration.
 - **A surface const is a float literal** — the type must be `f64`
   (spelled or inferred off the literal), the initializer a float

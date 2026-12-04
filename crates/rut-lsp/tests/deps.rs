@@ -538,7 +538,7 @@ fn dep_body_methods_ride_the_dep_index() {
 // ---- the check lane's degraded retry (the folder-only e2e pin's
 // native twin): a doc whose dep closure is unresolved used to silence
 // the WHOLE semantic set — the run's closure refusal carries no spans,
-// and `Err` meant `Vec::new()`. Silence is the bug: the doc's own name
+// and `Err` meant an empty collection. Silence is the bug: the doc's own name
 // errors must survive. ----
 
 /// the self-contained ink surface (the nested e2e fixture's shape — no

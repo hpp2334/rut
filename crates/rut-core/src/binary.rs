@@ -112,7 +112,7 @@ pub struct SurfaceType {
     pub local: u32,
     /// records: a `class` (no outside literal) vs a `struct`
     pub is_class: bool,
-    /// a generic template (`Vec<T>`): the consumer does not monomorphize
+    /// a generic template (`Box<T>`): the consumer does not monomorphize
     /// it locally — it binds the template, instantiates a mirror row, and
     /// REQUESTS the instantiation from the declaring package (whose unit
     /// compiles the bodies). The template's field descriptors ride the

@@ -73,7 +73,7 @@ node 1
   be any type — `Weak<i32>` compiles, and `Weak::new(3)` traps at
   runtime: *"weak needs a reference type"*. A `fn` value and a
   non-reference cell are the same runtime trap.
-- Works over **any cell**: a class, struct, `Vec`, `[T]`, enum, `str`,
+- Works over **any cell**: a class, struct, `[T]`, enum, `str`,
   `bytes`, a user `opaque` box, or a host box.
 - `Weak::new(nil)` traps ("weak on nil").
 - **`Weak::new(v)` consumes the argument's temporary** and nulls its

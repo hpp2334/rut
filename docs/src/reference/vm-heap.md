@@ -22,7 +22,7 @@ land. The point of the discipline:
 | Managed by the VM heap | The host's business |
 |---|---|
 | every cell — structs, classes, enums, `opaque` boxes, weak boxes ([the Rc heap](rc-heap.md)) | module binaries and maps (read zero-copy, never copied into the heap) |
-| variable-size payload blocks — `Vec`/`[T]` data, string buffers | the shared type table |
+| variable-size payload blocks — `[T]` data, string buffers | the shared type table |
 | coroutine frames and register blocks ([async and await](async.md)) | native-module state |
 | the ready ring, the frame pool, the timer wheel | host-side handles, caches, futures, channel buffers at the boundary |
 
@@ -40,7 +40,7 @@ impl Heap {
 
     fn used_bytes(&self) -> u64;      // feeds vm.heap_usage()
     fn peak_bytes(&self) -> u64;      // high-water mark: vm.heap_peak()
-    fn charge_public(&self, bytes: u64) -> Result<(), Trap>;  // `Vec` growth
+    fn charge_public(&self, bytes: u64) -> Result<(), Trap>;  // array growth
 }
 ```
 
@@ -51,7 +51,7 @@ means dropping references so the retry fits, or rebuilding the VM with a
 larger budget ([resource limits](resource-limits.md)).
 
 Every route that materializes a rut value charges before the write:
-cell mint, `Vec` growth, string concatenation, frame-pool growth,
+cell mint, array growth, string concatenation, frame-pool growth,
 `opaque` store inserts. **The contributor rule**: an allocation path
 that materializes a rut value and does not charge first is a bug — the
 budget would not bind, `heap_usage` would lie, and the leak report would

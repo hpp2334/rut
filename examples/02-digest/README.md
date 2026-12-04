@@ -92,7 +92,7 @@ fuel used: 1014105 of Some(50000000)
   boxing the recursive JSON tree
 - **payloadless enums + structs build a tagged union**
   ([enums](../../docs/src/reference/enums.md)):
-  `JTag` + `Json` with children as `Vec<opaque>` — recursion through
+  `JTag` + `Json` with children as `[opaque]` — recursion through
   the [opaque](../../docs/src/reference/opaque.md) escape hatch
 - **errors are values** — malformed hex/base64/JSON and unknown
   algorithm names come back as `Result.err` strings, not traps

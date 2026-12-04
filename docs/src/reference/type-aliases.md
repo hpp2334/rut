@@ -39,7 +39,7 @@ entry fn main() {
   "recursive type alias" error. Forward references are legal.
 - The alias **target validates at declaration**: `type Foo = NotAType;`
   is an error whether or not `Foo` is used.
-- **Non-generic**: the head admits no members. `type Vec2<T> = Vec<T>;`
+- **Non-generic**: the head admits no members. `type Box2<T> = Box<T>;`
   is not expressible — a generic alias would be a type constructor, not
   a transparent name.
 - **One name = one type**: an alias may not share its name with any

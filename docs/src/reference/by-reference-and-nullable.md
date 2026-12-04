@@ -173,15 +173,17 @@ true true
 
 ## Containers under sharing
 
-- `Vec<T>` backs on `buf: [?T]` — `[nil; cap]` is the generic zero
-  (`nil` is the slot's zero); `push` takes the `T → ?T`-boxed handle;
-  loads yield the `?T` — uses demand the assert (`v![0]`). See
+- `[T]` stores `T` slots — never a nullable backing. `push` grows the
+  array in place, `pop` removes and returns the last element, and `a[i]`
+  yields a plain `T` (no assert). `[?T]` is the nullable-element array,
+  not a sequence backing. See
   [Built-in generic types](builtin-generic-types.md).
 - Keyed collections: `get(k) -> ?V` — `nil` = absent, a hit answers the
   **stored cell** (the aliasing law: two gets of one key name one cell
   until a replace re-stores).
-- Array windows (`v.slice(a, b) -> ?Vec<T>`) are the shared cell: writes
-  through the window hit the parent (see
+- Array windows (`v.slice(a, b) -> ?[T]`) are the shared cell: writes
+  through the window hit the parent, parent growth keeps the window
+  attached, and `push`/`pop` through it trap (see
   [String slicing and views](string-views.md)).
 - Erasure rides the same laws: `opaque(v)` aliases the payload's cell,
   and `opaque::downcast<T>(o)`'s match is the box's own inner cell (see

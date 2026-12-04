@@ -93,21 +93,21 @@ entirely; peak heap reports the buffer once instead of per-piece.
 
 ## `[T]` windows
 
-`v.slice(from, to)` on a `Vec<T>` (and on `[T]`) mints a fixed-length
-window over the backing array, boxed as **`?Vec<T>`** (the `T → ?T`
-coercion — see [Built-in generic types](builtin-generic-types.md)). The
-window **is** the shared cell:
+`v.slice(from, to)` on `[T]` mints a fixed-length window over the
+backing array, boxed as **`?[T]`** (the `T → ?T` coercion — see
+[Built-in generic types](builtin-generic-types.md)). The window **is**
+the shared cell:
 
 - reads: `w![i]`, `w!.len()`, `for (x of w!)` — the assert peels the
   nullable, then the window's law applies (element `i` is
   `parent[off + i]`, bounds are the window's);
-- writes: `w[i] = x` (and compound assignment) **hit the parent**;
+- writes: `w![i] = x` (and compound assignment) **hit the parent**;
 - **fixed-length**: `push`/`pop` through a view trap — copy the
   elements out to grow (a `for`-push loop does it);
-- reslicing flattens onto the root backing (`w.slice(a, b)`);
-- parent growth **detaches**: `push` re-backs the `Vec` with a fresh
-  array; the window keeps pinning the old backing — the same aliasing
-  rule Go slices have;
+- reslicing flattens onto the root backing (`w!.slice(a, b)`);
+- parent growth **keeps the window attached**: `push` grows the same
+  array cell in place, so the window still reads and writes the live
+  parent; its own length stays fixed;
 - iteration yields the stored elements as-is under the sharing law: a
   cell element shares its cell, so a write through the loop variable
   hits the parent; primitive elements copy out as slots always do.
@@ -117,5 +117,5 @@ views carry no mutability law — purely an optimization plus a nicer
 parsing surface (`b.slice(from, to)` is the bytes window beside the
 `str` view: O(1), octet bounds, reads through, an ordinary `bytes`
 cell). Array windows change what writes mean, which is why
-they surface as an explicit `?Vec<T>` value while the string view is
+they surface as an explicit `?[T]` value while the string view is
 invisible.

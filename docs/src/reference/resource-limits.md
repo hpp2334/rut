@@ -19,12 +19,12 @@ pub struct Limits {
 |---|---|
 | **What counts** | everything the VM heap tracks: cell headers + payloads, buffer blocks, string blocks, frames and register blocks, `opaque` store entries |
 | **What does not** | module binaries, the shared type table, host-side Rust state |
-| **Check points** | every heap allocation route: cell mint, `Vec` growth (`push` reallocation), string concat, frame-pool growth, host crossing mints |
+| **Check points** | every heap allocation route: cell mint, array growth (`push` reallocation), string concat, frame-pool growth, host crossing mints |
 | **On failure** | `Trap::OutOfMemory` — the check runs **before any write**, so the heap is byte-identical to its pre-op state; nothing is half-initialized |
 | **Resumption** | the frame is parked: a heap trap is cleared by dropping references so the retry fits, or by rebuilding the VM with a larger budget — the limit is construct-time, the runtime budget is read-only |
 | **Observability** | `vm.heap_usage()` (live), `vm.heap_peak()` (high-water) |
 
-`Vec` growth charges the budget before the write; shrinking is never
+Array growth charges the budget before the write; shrinking is never
 refunded (the accounting overcounts rather than undercounts).
 
 ## Fuel

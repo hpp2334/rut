@@ -40,7 +40,7 @@ counts it for you.
 
 ### One opaque bank; the data never leaves rut
 
-`Vec<i32>` cannot cross the host boundary, so `create()` boxes a
+`[i32]` cannot cross the host boundary, so `create()` boxes a
 `Bank` in an `opaque` and the host holds the handle — the
 [00 — Todolist](00-todolist.md) pattern again. Results come back
 three ways, all crossing-shaped. `serialize` below is verbatim, plus
@@ -178,7 +178,7 @@ fn quicksort(xs: ?[i32], lo: i32, hi: i32) {
 }
 ```
 
-Note the plain parameter heads: vecs are handles, so an in-place
+Note the plain parameter heads: arrays are handles, so an in-place
 swap inside a call is shared with the bank — and **writing** through
 the handle is the default, no header spelling required. Parameters are
 mutable like any `let` binding; `const` is the only opt-out, and it
@@ -208,7 +208,7 @@ for algo in ["insertion", "bubble", "selection", "quick", "merge"] {
 - Same host pattern as [00 — Todolist](00-todolist.md), one entry
   richer: a single string-keyed dispatcher keeps the `entry fn`
   surface small.
-- `Vec<T>` never crosses; a serialized JSON array makes a whole
+- `[T]` never crosses; a serialized JSON array makes a whole
   result one host-side compare.
 - Errors are values: an unknown algorithm comes back as a string, not
   a trap.

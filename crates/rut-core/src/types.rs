@@ -641,7 +641,7 @@ impl TypeTable {
     }
 
     pub fn intern(&mut self, ty: RutType) -> TypeId {
-        // structural interning for anonymous instantiations (Vec<T>, fn(..)...)
+        // structural interning for anonymous instantiations (Box<T>, fn(..)...)
         // — names are IdentIds, so the dedup key compare is an integer compare
         let own_base = self
             .scope_base

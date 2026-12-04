@@ -150,9 +150,9 @@ commit-once, never a guess:
   lambda iff `=>` follows the matching `)` (an optional `-> Type` may sit
   between). Otherwise the parens group — `(a)` — or a comma makes the
   expression a tuple — `(a, b)`.
-- **Generic call vs `<` comparison** (`Vec<f32>(n)` vs `a < b > (c)`). Scan
+- **Generic call vs `<` comparison** (`Box<i32>(n)` vs `a < b > (c)`). Scan
   from the `<` tracking angle depth; a `>>`/`<<` consumed where a
-  closer/opener is expected counts as two, so `Vec<Vec<i32>>` needs no
+  closer/opener is expected counts as two, so `Box<Box<i32>>` needs no
   re-lexing. Generic arguments commit iff depth returns to 0 on a `>` and
   the very next token is `(`. `a < b > (c)` is not expressible
   unparenthesized — write `(a < b) > (c)`.

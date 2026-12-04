@@ -93,7 +93,7 @@ makes a UI a VALUE:
 * **widgets are plain rut data** — one fat `Widget` struct with
   payloadless kind/variant enums (the json ruling's shape,
   [enums](../../docs/src/reference/enums.md))
-  and recursive `Vec<Widget>` children. `view(r)` is a PURE function
+  and recursive `[Widget]` children. `view(r)` is a PURE function
   from app state to a `Widget` tree; it runs no crossing and writes no
   cell.
 * **the lowering is framework-private and total.** `view` returns go
@@ -285,7 +285,7 @@ examples/05-todolist-web/
 │   │                               ABI stays main + the doors)
 └── rut/                            TWO packages, TWO manifests
     ├── ui/                         THE FRAMEWORK package
-    │   ├── rut.jsonc               name = "ui"; `deps` pouch +
+    │   ├── rut.jsonc               name = "ui"; `deps`
     │   │                           nmapset; no entry keys — mod.rut IS
     │   │                           the lib
     │   ├── mod.rut                 the root module: the law header +
@@ -299,7 +299,7 @@ examples/05-todolist-web/
     │   └── components/mod.rut      §5 the component vocabulary
     └── biz/                        THE DOMAIN package AND the project
         │                           root (the ABI spec stays `app`)
-        ├── rut.jsonc               name = "app"; `deps` ui + pouch +
+        ├── rut.jsonc               name = "app"; `deps` ui +
         │                           nmapset; no entry keys
         ├── mod.rut                 the root module: the law header +
         │                           the three `mod` declarations
@@ -328,7 +328,7 @@ examples/05-todolist-web/
   the Loader over `rut/biz` reads `rut/biz/rut.jsonc` and runs the
   [dependency-kinds](../../docs/src/reference/dependency-kinds.md) three
   passes (the deps walk — `ui` by its local path row, and through it
-  pouch/nmapset/nmap_host from the pinned jsDelivr source zips — then
+  nmapset/nmap_host from the pinned jsDelivr source zips — then
   compile) FOR REAL — the manifest, not a Rust fn, is the module list.
   The tests prime an offline remote from the committed dist/std
   artifacts (dist/std plays the wire), so the gates never network.
@@ -377,7 +377,7 @@ name, `tim_after`). The host never grew an `ui_create_todo` or an
 (`Source<T>` carries `atom_id`/`materialize` privately;
 `fn get<T, A>(a: A)` binds the handle shape per instantiation — the
 store's whole trick), shape-annotated call sites
-(`ctx.get<Vec<Todo>, Source<Vec<Todo>>>(items$)` — the fork's
+(`ctx.get<[Todo], Source<[Todo]>>(items$)` — the fork's
 annotation law,
 [functions, closures, generics](../../docs/src/reference/functions-closures-generics.md)),
 first-class fns as values
@@ -432,8 +432,8 @@ retired; freshness is the read's job now.
 
 | path | what |
 |---|---|
-| `rut/biz/rut.jsonc` | the root manifest — name `app`, deps `ui`/pouch/nmapset; the module tree the native lane walks (no entry keys — `mod.rut` is the lib) |
-| `rut/ui/rut.jsonc` | the framework manifest — name `ui`, deps pouch/nmapset |
+| `rut/biz/rut.jsonc` | the root manifest — name `app`, deps `ui`/nmapset; the module tree the native lane walks (no entry keys — `mod.rut` is the lib) |
+| `rut/ui/rut.jsonc` | the framework manifest — name `ui`, deps nmapset |
 | `web.d.rut` | the `web` crossing's DECL surface ([host fns](../../docs/src/reference/host-fns.md), scope = the pkg name) — flat at the example root, registered by hand in both lanes, verified both ways at boot |
 | `rut/ui/mod.rut` + `ui/*/mod.rut` | the framework, one module TREE ([project structure](../../docs/src/reference/project-structure.md)): the root (law header + the five `mod` decls); `store/` §1 the store kernel (the `Readable`/`Writable` interfaces, the handles, `Store` — the plumbing private to the file); `widget/` §2 the `Widget` type + fluent builders + the raw constructors; `lowering/` §3 the lowering table; `diff/` §4 `T1Root` + the keyed diff; `components/` §5 the component vocabulary |
 | `rut/biz/mod.rut` + `biz/*/mod.rut` | the domain + app, one module TREE: the root (law header + the three `mod` decls); `domain/` `Todo`/`Req` + the pure scans; `world/` `World` + boot; `app/` `AppRoot`/`main`/the event doors (`on_click`/`on_input`/`on_timer`)/`paint`/`view`, the list + row builders |

@@ -43,9 +43,9 @@ in front of a reader.
 
 | Case | Demonstrates | First line it prints |
 |---|---|---|
-| `sieve` | Sieve of Eratosthenes — flat `Vec<u8>`/`Vec<i32>` primitive buffers | `25 primes up to 100, last=97` |
-| `quicksort` | in-place `Vec<i32>` mutation (handles, shared with the caller), recursion | `sorted: 1 2 2 3 5 7 8 9` |
-| `matrix-mul` | flat `Vec<f32>` hot loops — unboxed buffers, no per-element refcounts | `out[0]=21 out[last]=107` |
+| `sieve` | Sieve of Eratosthenes — flat `[u8]`/`[i32]` primitive buffers | `25 primes up to 100, last=97` |
+| `quicksort` | in-place `[i32]` mutation (handles, shared with the caller), recursion | `sorted: 1 2 2 3 5 7 8 9` |
+| `matrix-mul` | flat `[f32]` hot loops — unboxed buffers, no per-element refcounts | `out[0]=21 out[last]=107` |
 | `classes` | class-method construction (`new`/`from`), `Self {}`, member `pub` + sealing | `count=2 area=12` |
 | `closures-generics` | anonymous fns (block bodies), monomorphized generics, fn types, capture | `add=3 area=3.1415927 sum=6` |
 | `structs` | reference semantics (sharing by default), identity `==` | `len=6.324555320336759 color=16711935 area=6` |

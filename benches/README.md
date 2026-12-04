@@ -73,9 +73,9 @@ against the reference in `workloads/expected.json`.
 | Workload | Stresses | Scale | Canonical reference |
 |---|---|---|---|
 | `empty` | process/compile startup floor | — | none |
-| `sieve` | `Vec<i32>` + tight integer loops | limit 500 000 | π(500000) = `41538` |
-| `quicksort` | recursion, in-place vec mutation | n = 10 000 | sorted-array hash `653905516` |
-| `matrix-mul` | flat `Vec<f64>` multiply-add | n = 64 | `1609836480` |
+| `sieve` | `[i32]` + tight integer loops | limit 500 000 | π(500000) = `41538` |
+| `quicksort` | recursion, in-place array mutation | n = 10 000 | sorted-array hash `653905516` |
+| `matrix-mul` | flat `[f64]` multiply-add | n = 64 | `1609836480` |
 | `mandelbrot` | `f64` control flow | 100 × 75, 200 iters | escape-count `376659` |
 | `fannkuch` | permutations, array churn | n = 7 | checksum 228, max-flips 16 → `228016` |
 | `nbody` | `f64` integration + `sqrt` | 1000 steps | energy `-0.16908760523460628` |
@@ -86,13 +86,13 @@ against the reference in `workloads/expected.json`.
 | `floatloop` | f64 mul/add + loop dispatch | 2M iters | `1107013.7297975053` |
 | `call` | call/return/frame overhead | fib(28) | `317811` |
 | `alloc` | record allocation/RC churn | 2M records | `1385447424` |
-| `array` | growable-sequence churn (`Vec<i32>` vs a plain JS `Array`): push through the grow path, indexed read+write, full iteration | n = 1 000 000 | checksum `1000000000000` |
+| `array` | growable-sequence churn (`[i32]` against a plain JS `Array`): push through the grow path, indexed read+write, full iteration | n = 1 000 000 | checksum `1000000000000` |
 | `nmapset-int` | `HashMap<i32, i32>` churn (**nmapset**, the host-implemented map experiment): put/replace/hit-and-miss get/remove/re-scan — the op stream of the removed `hashmap-int` mapset row | n = 100 000 | checksum `734932704` |
 | `nmapset-str` | str-keyed `HashMap<str, i32>` (**nmapset**): generated keys, removals, re-adds — the op stream of the removed `hashmap-str` mapset row | n = 50 000 | checksum `1264308351` |
 | `nmap-hashset` | `HashSet<i32>` (**nmapset**): adds, dup adds, probes, removals, intersection count — the op stream of the removed `hashset` mapset row | n = 100 000 | checksum `21500055` |
 | `nmap-knucleotide` | k-mer counting over `HashMap<str, i32>` (**nmapset**): 12-mer fill + fragment probes — the op stream of the removed `knucleotide` mapset row | seq = 200 000 | checksum `2198604` |
 | `json-decode` | the digest JSON decode: char-split + parser minting one `opaque` box per JSON value (and per object key), plus a downcast fold over the tree — REPS reps of a large generated document (1 200 rows; ~34k boxes minted per rep, ~100k total) | doc ~204 KB, reps 3 | checksum `4502015958359127277` |
-| `json-roundtrip` | the **std json pkg's** row (rut-json batch): the SAME generated document as `json-decode` (the LCG generator ported verbatim), decoded DIRECT into typed rows (`decode_json<JsonVec<DocRow>>` — user types satisfying json's interfaces structurally, the members on their own inherent impls) and re-encoded (`encode_json(JsonVec(..))`), then a value fold; the rut side is a module dir (`[deps] json + pouch + ink` — plain path deps; json's `JsonVec` wrapper is json's own source now, no group assembly). The checksum is defined over the ROUND-TRIPPED VALUES, not lexemes — string codepoints, i64 values, bool 0/1, f64 via its shortest-round-trip decimal (rut has no f64↔u64 bitcast — the nmap precedent — so the bit-pattern fold in the survey's register is normalized to the injective decimal fold, mirrored exactly by the JS twin's `String(v)`); the encode output rides a rep-stable length assert, not the pin | doc ~204 KB, reps 3 | checksum `1960875332163557684` |
+| `json-roundtrip` | the **std json pkg's** row (rut-json batch): the SAME generated document as `json-decode` (the LCG generator ported verbatim), decoded DIRECT into typed rows (`decode_json<JsonArr<DocRow>>` — user types satisfying json's interfaces structurally, the members on their own inherent impls) and re-encoded (`encode_json(JsonArr(..))`), then a value fold; the rut side is a module dir (`[deps] json + ink` — plain path deps; json's `JsonArr` wrapper is json's own source now, no group assembly). The checksum is defined over the ROUND-TRIPPED VALUES, not lexemes — string codepoints, i64 values, bool 0/1, f64 via its shortest-round-trip decimal (rut has no f64↔u64 bitcast — the nmap precedent — so the bit-pattern fold in the survey's register is normalized to the injective decimal fold, mirrored exactly by the JS twin's `String(v)`); the encode output rides a rep-stable length assert, not the pin | doc ~204 KB, reps 3 | checksum `1960875332163557684` |
 | `crossing-nop` | the rut→host **crossing tax**, isolated: loop A calls the host `nop` (identity), loop B an inline rut fn with the same body; the `4` pair repeats both over a 4-arg sum — every body is deliberately empty, so (A−B) is the crossing and (nop4−nop) the per-param slope | 2M iterations × 4 loops | checksum `20000014000000` |
 | `kmer-view` | the `nmap-knucleotide` k-mer counting keyed through `nmapset::HashMap`'s **range methods** (strings-round1 phase 2 — the sv lanes: keys cross as borrowed byte windows of the sequence, no key cell minted; see the performance log) | seq = 200 000 | checksum `2198604` — the `nmap-knucleotide` pin; parity is the gate, no separate line |
 | `strview` | the `nmapset-str` six-phase churn with keys carved as fixed-width windows of ONE generated parent string (strings-round1 phase 2 — range methods, the shape where the view lever applies; see the performance log) | n = 50 000, parent = 600 000 chars | checksum `1264308351` — disclosed: the SAME value as the `nmapset-str` pin, because the formula reads counters + the value sum only (key content is invisible to it) |
@@ -165,7 +165,7 @@ New row for the rut-json batch's phase 2 (the pkg landed in phase 1;
 the survey's §2.11 is the pre-registered method). `json-roundtrip`
 ports `json-decode`'s generator VERBATIM (same LCG, seed 42, same
 draws — identical data) and drives the same document through the std
-pkg: `decode_json<Vec<DocRow>>` DIRECT into typed rows, then
+pkg: `decode_json<JsonArr<DocRow>>` DIRECT into typed rows, then
 `encode_json`, then the value fold. The JS twin does the same job with
 the engine's own `JSON.parse` + `JSON.stringify` and folds the same
 values (BigInt.asIntN discipline). All three runtimes agree on the
@@ -748,11 +748,12 @@ the machinery changes little — the fuel column is byte-identical on
 every map row. nmapset-int's −12% is the wrapper profiting from `?V`
 being the absence type (`get` returns the stored cell directly).
 
-Where the cost showed up — honest regressions: a growable `Vec<T>`'s
-backing is `buf: [?T]` under the sharing law (`docs/src/reference/by-reference-and-nullable.md`), so every
-PRIMITIVE element store boxes into a one-slot cell (`MakeOpt` +
-retain) and every load derefs. The `array` workload (1M-element
-`Vec<i32>` push/index/iterate churn) pays **+21% exec on +5% fuel** —
+Where the cost showed up — honest regressions: the old growable
+wrapper's backing was a nullable array under the sharing law
+(`docs/src/reference/by-reference-and-nullable.md`), so every
+PRIMITIVE element store boxed into a one-slot cell (`MakeOpt` +
+retain) and every load dereferenced. The `array` workload (1M-element
+i32 push/index/iterate churn) paid **+21% exec on +5% fuel** —
 the new ops cost more per op than the raw slot moves they replaced —
 and `sieve` +7% exec despite −5% fuel (its marks stores elide a copy,
 its primes pushes box). `alloc` +5%: allocation churn pays
@@ -873,7 +874,7 @@ pins it): `4502015958359127277`. Full row (net medians, same-day run,
 
 Placement: rut is ~10.8x qjs net and ~27.8x node net on the identical
 document — the row measures the interpreter's box churn (the per-value
-`opaque` mint + the churning `Json` records and `Vec` pushes), not the
+`opaque` mint + the churning `Json` records and array pushes), not the
 string handling alone. Honest notes on what this row is NOT: the
 document is sized so the rut CLI's 64 MiB VM-heap budget holds the
 split char array plus one live tree (32.78 MB peak); a larger document
@@ -1691,8 +1692,8 @@ Honest neutrals and the stop-point sweep:
 - Every row whose fuel/heap MOVED moved in the direction the change
   predicts (raw stores delete `makeopt`s and cell traffic exactly where
   `[?prim]` backings exist — including the pure-rut `mapset` twins,
-  which inherit the store for free through `pouch`/`mapset`'s own
-  `vals: [?V]` / `Vec<T>::buf`). `hashmap-str`'s −0.5% time with a −2 MB
+  which inherit the store for free through the old growable wrappers'
+  `vals: [?V]` / nullable backing). `hashmap-str`'s −0.5% time with a −2 MB
   heap reads honestly as: the row is str-key dominated, the sidecar win
   is real but small.
 
@@ -1707,7 +1708,7 @@ rationale above, and the shape change is recorded in the commit body
 per the batch rules; (2) `[T]` non-optional primitives did NOT ride the
 new store — their existing packed kinds already store raw payloads with
 no nil tag to represent, and nothing fell out naturally; (3) the
-get-into-set copy fold (relocation drains, `Vec` grow loops) was NOT
+get-into-set copy fold (relocation drains, array grow loops) was NOT
 attempted — it needs a composite element-copy op; recorded as the
 surviving follow-up alongside the native val column. `expected.json`
 untouched; workspace green (74 committed suites + the new 11-test
@@ -1841,7 +1842,7 @@ number a future batch starts from):
   its fuel never moved all batch — the row is box churn, and its boxes
   are cells by design).
 - **(c) get-into-set copy fold** (the phase-2 deferral) — a composite
-  element-copy op for the relocation drains and `Vec` grow loops: term
+  element-copy op for the relocation drains and array grow loops: term
   (2) of the ceiling residual above.
 - **(d) dead KeyLane impl bodies cleanup** (phase-0 artifact, cosmetic)
   — the 33 compiled `nentry`/`nfind`/`nremove` bodies (11 key types ×
@@ -2006,11 +2007,11 @@ sidecar)? Searched the RFCs and the compiler honestly:
   same ops, and the raw-repr element ops are not surface-reachable.
 - **Templates** (`docs/src/reference/templates.md`) are `f"..."` carriers, not type-level
   computation. **No layout introspection exists at all** — no
-  `size_of<T>()` / `align_of<T>()` exists to call. **Const generics** exist only
-  on builtin `Array<T, N>` and N is a value, not a type property
-  (`docs/src/reference/builtin-generic-types.md`). Generic-target impls (`impl I for Vec<T>`) monomorphize,
-  but impl selection has no conditional-by-bound or specialization-order
-  form (`docs/src/reference/interfaces.md`).
+  `size_of<T>()` / `align_of<T>()` exists to call. **Const generics** do
+  not exist: an array's length is runtime state, not a type property
+  (`docs/src/reference/builtin-generic-types.md`). Generic-target
+  members monomorphize, but member selection has no conditional-by-bound
+  or specialization-order form (`docs/src/reference/interfaces.md`).
 - What DOES exist is per-instantiation repr keying **inside the engine**:
   `Repr::OptPrim / OptPrimRaw / OptPrimLoad(PrimTy)` are chosen from the
   resolved element type at op-lowering (`rut-core/src/types.rs`), and
@@ -2436,9 +2437,9 @@ bump + one parent retain) — no copy. Sizing, two independent ways:
 - **Stub bounds (both spellings SLOWER — the mint is cheaper than any
   surface alternative).** Pre-materializing every k-mer ONCE (checksum
   unchanged, `2198604`) and replacing the per-iter slice with an index
-  read made the row dramatically worse: `Vec<str>` spelling
-  **+96.2 ms** (+22.5M fuel, +55%); fixed `[?str]` array spelling
-  **+65.2 ms** (+11.6M fuel, +32%). Reconciliation: a `callnat
+  read made the row dramatically worse: the old growable-wrapper
+  spelling **+96.2 ms** (+22.5M fuel, +55%); the nullable-array
+  spelling **+65.2 ms** (+11.6M fuel, +32%). Reconciliation: a `callnat
   StrSlice` is ~4–5 VM ops; an index read of a str collection plus its
   nil-narrowing is ~10–37 ops. **Deleting the slice in favor of
   anything the surface can spell today is a pessimization.** The whole
@@ -2472,7 +2473,8 @@ bump + one parent retain) — no copy. Sizing, two independent ways:
 **nmapset-str has no slices at all** — its keys are BUILT per op
 (`f"k{i}"`: render + 2-part concat + fresh cell). The same two stub
 spellings (pre-built keys, checksum unchanged `1264308351`) came out
-SLOWER by 9.6 ms (`Vec<str>`) and 6.8 ms (fixed `[?str]`), so the
+SLOWER by 9.6 ms (the old growable wrapper) and 6.8 ms (nullable
+`[?str]`), so the
 per-op build is also CHEAPER than the cheapest indexing alternative —
 roughly ~10% of the row, and **not deletable by views on this row's
 op stream** (the keys are minted, not carved from a parent). A str
@@ -2481,7 +2483,7 @@ the view lever applies (0e).
 
 ### Finding 0b — the json census: dispatch-bound; views alone buy ~12%
 
-The decoder walks the doc char-by-char over a shared `Vec<str>` of
+The decoder walks the doc char-by-char over a shared `[str]` of
 1-char cells (split once in setup), dispatches with str `==` chains
 (`is_digit` alone is up to 10 one-char compares per digit), and builds
 every token by the per-char accumulator (`out = f"{out}{cs[i]}"` — the
@@ -2507,11 +2509,11 @@ knowing on its own. The **per-char str dispatch is ~189 ms ≈ 24%** —
 twice the build term and invisible to views (it is str-cell compares,
 not token construction; the int-code variant turns `is_digit` into two
 int compares and the char cells into `u32` slots). The remaining ~64%
-is the mint machinery (Json records, 3 empty `Vec`s + an opaque box
+is the mint machinery (Json records, 3 empty arrays + an opaque box
 per value node) and the fold. **Verdict for phase 2: honest NO to
 token-slicing-only** — it pays ~12% while the term views cannot touch
 is 2× bigger. The measured -36% belongs to the **int-codes cursor**
-(a parser rewrite — cursor over `Vec<u32>` codepoints, `slice` per
+(a parser rewrite — cursor over `[u32]` codepoints, `slice` per
 token), which is a different, non-additive lever; recorded for the
 menu.
 
@@ -2519,7 +2521,7 @@ menu.
 
 `bytes` carries exactly four members (`len`, `decode`, `clone` — the
 one copy escape of the sharing law — and the `zeroed(n)`/`from([u8])`
-type-methods; `Vec<u8>::freeze()` mints). Element assignment is a
+type-methods; `bytes::from([u8])` mints). Element assignment is a
 **compile-time diagnostic** ("`str`/`bytes` are immutable — element
 assignment is not allowed", `rut-lir/src/lir/slice.rs`), not a trap;
 there is no push/set/truncate/resize anywhere on the type. **§0.3's
@@ -2895,7 +2897,7 @@ number.
   bytes-keyed consumer row before it earns the surface.
 - **(b) json int-codes cursor** — the measured −36.0 % workload-level
   lever (phase 0b), the honest path at json-decode's 12× gap. A
-  different decoder shape (Vec<u32> codepoints, int compares,
+  different decoder shape (`[u32]` codepoints, int compares,
   slice tokens), i.e. next batch's row, not a view claim.
 - **(c) PrimMapBool's `?bool` checker fix** — value reads unbox, so
   `p == nil` diagnoses a width mismatch (the equal-width diagnostic); the fix gates
@@ -3400,7 +3402,7 @@ fresh VMs):
 Read it in three steps:
 
 1. **The noise floor is measured, not assumed.** json-decode contains
-   NO nmap table at all (its object keys live in `Vec<str>`, the fold
+   NO nmap table at all (its object keys live in `[str]`, the fold
    is hand-written), and refvals/nmapset-int/nmap-primmap/nmap-hashset
    ride the `Bits` arm of `hash_payload` (mix64) — v1/v2 never execute
    `hash_bytes` on those rows, BY CONSTRUCTION. Their deltas: −8.1 to
@@ -3572,8 +3574,7 @@ this section is the only committed artifact.
   pkg's own `[deps]`; also the dir twins `kmer-view`, `strview`, and
   the record-valued `refvals` row, the same way — the experimental
   `refcolumn` twin was reverted with its batch's verdict),
-  `json-decode` (it mounts `pouch` for the
-  row chunks the document generator joins), and `crossing-nop` (it
+  `json-decode` (it mounts `ink` for the logger), and `crossing-nop` (it
   mounts `bench-cross`, the phase-0 crossing-tax pkg). The bench
   runtimes install the host halves (math + the logger) as usual;
   `rut-bench-probe` additionally binds the nmap and bench-cross hosts
@@ -3617,7 +3618,7 @@ this section is the only committed artifact.
    order. The runner discovers dir workloads only (`NAME/rut.jsonc` is
    the marker — a loose `NAME.rut` file is not discovered; that
    loose-file lane exists only in the probe binary). A tree package
-   beyond the CLI's single-file auto-mount (`ink`, `pouch`) — e.g.
+   beyond the CLI's single-file auto-mount (`ink`) — e.g.
    `nmapset` — is a `[deps]` row in the dir's `rut.jsonc`; the runner
    then spawns `rut run <dir>`.
 2. Keep the scale as a named constant in both files.

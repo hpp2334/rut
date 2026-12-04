@@ -70,7 +70,7 @@ runtime negotiation:
   on; a *panic* is drift and arrives on the trap channel, never filling
   an err field.
 
-Everything else — user structs and classes, `Vec`s, interface-typed values,
+Everything else — user structs and classes, arrays, interface-typed values,
 closures — stays inside the VM. A declaration that violates the set is
 a compile error at the declaration, not a failed call at 2 a.m. A
 polymorphic crossing seals its value in an erasure box

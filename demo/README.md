@@ -50,7 +50,7 @@ command); `build:wasm` copies them with the same curated loud-fail.
 ## Deps (the playground is a real dep consumer)
 
 Std rides the DEP lane here, nothing ambient beyond `core`: the page
-boots std-less, then fetches the nine std source zips from jsDelivr's
+boots std-less, then fetches the eight std source zips from jsDelivr's
 gh lane at a **pinned commit sha** (the urls + sha256 pins baked in
 `src/lsp/std-pins.ts`, mirroring `crates/rut-cli/template/rut.lock` —
 the sha ref serves before the tag exists and is stricter after),
@@ -169,7 +169,7 @@ src/
                          the wasm-bindgen RutLsp class, ONE analyze call per change
     store-env.ts         the virtual $RUT_HOME + workspace (MemoryEnv), the zip
                          install lane (meta.json + unpack/ — rut install's shape)
-    std-pins.ts          the nine std rows: sha-pinned CDN urls + the lock's sha256s
+    std-pins.ts          the eight std rows: sha-pinned CDN urls + the lock's sha256s
     overlay.ts           tokens+diags -> overlay spans (pure, smoke-driven)
   wasm/rut-api.d.ts      the compile/run/resume contract
   smoke/smoke-entry.ts   the smoke bundle's exports (the app's own surface)
@@ -208,7 +208,7 @@ zoom regardless; Android forgoes it (honest trade, not a silent one).
 - **No expected-output machinery.** Every run — a prepared case or a
   free-form edit — executes for real, and the Output pane shows exactly
   what it produced; there is nothing to match against.
-- **The wasm host mounts a slice, not the whole std**: ink, pouch,
+- **The wasm host mounts a slice, not the whole std**: ink,
   nmapset (+ the `nmap_host` bindings), flow, futures, async_host,
   strbuild, json, calc (+math), and the `ink_host`/`strbuild_host`/
   `calc_host` surfaces — the core prelude rides free of rows. `await`

@@ -101,7 +101,7 @@ entry fn main() {
 marks[4]=1 marks[5]=0 stopped at m=14
 ```
 
-**`for..of`** iterates anything with elements: fixed arrays, `Vec`s,
+**`for..of`** iterates anything with elements: arrays,
 `str` (yielding one-codepoint `str`s), `bytes` (yielding `u8`s), and
 any type that marks an `[iterable]` member (a class or struct —
 the loop calls that ONE designated member; see

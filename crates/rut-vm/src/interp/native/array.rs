@@ -10,7 +10,7 @@ impl Vm {
             crate::heap::CellData::Array { items, .. } => items.borrow().len() as i64,
             // a window answers its own length (the view read-through:
             // `w.len()` is the window's, not the parent's — the same
-            // law the scalar-field intercept serves Vec windows)
+            // law the scalar-field intercept serves array windows)
             crate::heap::CellData::ArrView { len, .. } => *len as i64,
             _ => return Err(Trap::new(TrapKind::Invalid, "len on non-sequence")),
         };
@@ -24,7 +24,7 @@ impl Vm {
     ///. recv = the backing array cell (or a box/window to
     /// flatten); args = [from, to, live_len]. Bounds are the caller's
     /// LIVE length, not the capacity. The result is an `ArrView` cell —
-    /// the caller boxes it as `*Vec<T>`.
+    /// the caller boxes it as `?[T]`.
     pub(super) fn nat_arr_slice(
         &mut self,
         recv: Option<Reg>,

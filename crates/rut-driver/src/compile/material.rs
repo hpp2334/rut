@@ -324,8 +324,9 @@ impl<'a> Substitution<'a> {
                 // the owner-anchored identity row: link unifies every
                 // mirror of this instantiation onto ONE program-wide row.
                 // The anchor is the DECL's home pkg — a foreign base
-                // (`Vec` inside a flow template) claims under ITS pkg's
-                // namespaced spec, the exact key a fresh compile claims.
+                // (`ArrFlow` inside a flow template) claims under ITS
+                // pkg's namespaced spec, the exact key a fresh compile
+                // claims.
                 if let Some((base, _)) = Self::split_args(&new_text) {
                     if let Some(base_id) = self.interner.lookup(&base) {
                         // re-derive the concrete args from the new name

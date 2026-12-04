@@ -35,7 +35,7 @@ fuel used: 21367 of Some(5000000)
 
 ## The design
 
-**One opaque bank; the data never leaves rut.** `Vec<i32>` cannot cross
+**One opaque bank; the data never leaves rut.** `[i32]` cannot cross
 the host boundary (the [value boundary](../../docs/src/reference/value-boundary.md) —
 enforced on `entry fn` signatures at
 compile time), so `create()` boxes a `Bank` in an
@@ -58,7 +58,7 @@ and the host holds the handle. Results come back three ways:
   ordinary `str` answer (the `"unknown algorithm: …"` message), not a trap
 - **mutable by default; `const` is the opt-out** ([modules and visibility](../../docs/src/reference/modules-and-visibility.md)) —
   every algorithm takes
-  `xs: ?Vec<i32>` and writes through the shared handle: there is no
+  `xs: ?[i32]` and writes through the shared handle: there is no
   `mut` head to earn, a binding is reassignable and writable-through
   unless spelled `const` (and that opt-out is shallow — reassignment
   only, writes through the binding stay legal)

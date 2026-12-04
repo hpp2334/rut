@@ -161,7 +161,7 @@ compile time as a property of the *call site*:
 2. **Itable** — the receiver is interface-typed with multiple possible
    concrete origins; the call consults the value's itable — the
    per-(concrete type × interface) method table:
-   - elements of a heterogeneous container (`Vec<Area>`);
+   - elements of a heterogeneous container (`[Area]`);
    - interface-typed field and element loads (the cell may hold any
      satisfier);
    - branch-merged bindings (`if` arms carrying different concretes
@@ -249,7 +249,7 @@ iteration — the same law the fused index loops follow (the capture
 law treats the two forms identically; see
 [functions, closures, and generics](../reference/functions-closures-generics.md)).
 The built-in sequences (`[T]`, `str`, `bytes`, and the standard
-growable `Vec`) keep fused index loops instead; they never pay a
+growable `[T]`) keep fused index loops instead; they never pay a
 per-element call.
 
 ## Engine contracts are not interfaces
