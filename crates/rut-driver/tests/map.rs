@@ -192,3 +192,191 @@ fn a_record_literal_head_must_be_a_record_or_map() {
         "an i32 head names the legal heads: {ds:?}"
     );
 }
+
+#[test]
+fn a_map_literal_is_type_checked_then_refused_until_phase_4() {
+    for lit in ["map<str, i32>{}", "map<str, i32>{ \"a\": 1 }"] {
+        let src = format!("fn f() -> map<str, i32> {{\n    return {lit};\n}}\n");
+        let ds = diags_of(&src);
+        assert!(
+            ds.iter().any(
+                |d| d.contains("map literal construction is not lowered until Phase 4")
+                    && d.contains("`map<str, i32>`")
+            ),
+            "a well-shaped literal is refused with its computed type: {ds:?}"
+        );
+        assert!(
+            !ds.iter().any(|d| d.contains("not a struct/class")),
+            "the old head verdict never fires: {ds:?}"
+        );
+    }
+}
+
+#[test]
+fn an_alias_head_literal_reaches_the_same_refusal() {
+    let ds = diags_of(
+        "type Ages = map<str, i32>;\n\
+         fn f() -> Ages { return Ages{ \"a\": 1 }; }\n",
+    );
+    assert!(
+        ds.iter().any(
+            |d| d.contains("map literal construction is not lowered until Phase 4")
+                && d.contains("`map<str, i32>`")
+        ),
+        "the alias head resolves to the map and is refused the same way: {ds:?}"
+    );
+}
+
+#[test]
+fn a_bare_name_map_key_is_a_value_use() {
+    let ds = diags_of(
+        "fn f(k: str) -> map<str, i32> {\n\
+         \x20   return map<str, i32>{ k: 1 };\n\
+         }\n",
+    );
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("map literal construction is not lowered until Phase 4")),
+        "the bare-name key type-checks, then the construction is refused: {ds:?}"
+    );
+    assert!(
+        !ds.iter().any(|d| d.contains("unknown name `k`")),
+        "the key expression is a value use: {ds:?}"
+    );
+    assert!(
+        !ds.iter().any(|d| d.contains("map key is")),
+        "the bare name is a `str` key, not a mismatch: {ds:?}"
+    );
+}
+
+#[test]
+fn two_distinct_map_literals_cannot_compile() {
+    let ds = diags_of(
+        "fn f() -> i32 {\n\
+         \x20   let a = map<str, i32>{ \"a\": 1 };\n\
+         \x20   let b = map<str, i32>{ \"b\": 2 };\n\
+         \x20   if (a == b) { return 1; }\n\
+         \x20   return 0;\n\
+         }\n",
+    );
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("map literal construction is not lowered until Phase 4")),
+        "no map literal reaches codegen (the null-equality trap is impossible): {ds:?}"
+    );
+}
+
+#[test]
+fn map_index_read_computes_optional_value_then_refuses() {
+    let ds = diags_of("fn f(m: map<str, i32>) -> ?i32 { return m[\"a\"]; }\n");
+    assert!(
+        ds.iter().any(
+            |d| d.contains("map indexing is not lowered until Phase 4") && d.contains("`?i32`")
+        ),
+        "the read's computed type is `?i32`: {ds:?}"
+    );
+    assert!(
+        !ds.iter().any(|d| d.contains("index must be `i32`")),
+        "the i32 index lane never answers for a map: {ds:?}"
+    );
+    assert!(
+        !ds.iter().any(|d| d.contains("indexing needs a sequence")),
+        "the sequence lane never answers for a map: {ds:?}"
+    );
+}
+
+#[test]
+fn map_index_write_checks_the_value_then_refuses() {
+    let ds = diags_of("fn f(m: map<str, i32>) { m[\"a\"] = 1; }\n");
+    assert!(
+        ds.iter().any(
+            |d| d.contains("map index assignment is not lowered until Phase 4")
+                && d.contains("value `i32`")
+        ),
+        "the write names its value type: {ds:?}"
+    );
+    assert!(
+        !ds.iter()
+            .any(|d| d.contains("index assignment needs a sequence")),
+        "the sequence lane never answers for a map: {ds:?}"
+    );
+
+    let ds = diags_of("fn f(m: map<str, i32>) { m[\"a\"] = true; }\n");
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("map value is `i32`, found `bool`")),
+        "the written value is checked as V: {ds:?}"
+    );
+}
+
+#[test]
+fn a_unit_map_has_no_value_to_compound() {
+    let ds = diags_of("fn f(m: map<str, nil>) { m[\"a\"] += nil; }\n");
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("a unit map has no value to compound")),
+        "a unit map cannot compound: {ds:?}"
+    );
+
+    let ds = diags_of("fn f(m: map<str, i32>) { m[\"a\"] += 1; }\n");
+    assert!(
+        ds.iter().any(
+            |d| d.contains("map compound assignment is not lowered until Phase 4")
+                && d.contains("value `i32`")
+        ),
+        "a valued map compounds on V, then refuses the lowering: {ds:?}"
+    );
+}
+
+#[test]
+fn map_iteration_yields_the_pair_then_refuses() {
+    let ds = diags_of(
+        "fn f(m: map<str, i32>) {\n\
+         \x20   for (const (k, v) of m) { }\n\
+         }\n",
+    );
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("map iteration is not lowered until Phase 4")
+                && d.contains("`(str, i32)`")),
+        "the element is the pair `(K, V)`: {ds:?}"
+    );
+    assert!(
+        !ds.iter().any(|d| d.contains("needs a sequence")),
+        "the sequence lane never answers for a map: {ds:?}"
+    );
+
+    let ds = diags_of("fn f(m: map<str, i32>) { for (const p of m) { } }\n");
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("map iteration is not lowered until Phase 4")
+                && d.contains("`(str, i32)`")),
+        "the plain binder also yields the pair: {ds:?}"
+    );
+}
+
+#[test]
+fn a_for_of_destructure_checks_arity() {
+    let ds = diags_of(
+        "fn f(m: map<str, i32>) {\n\
+         \x20   for (const (a, b, c) of m) { }\n\
+         }\n",
+    );
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("the pattern binds 3 names but the element tuple has 2 fields")),
+        "a map pair binds exactly two names: {ds:?}"
+    );
+
+    let ds = diags_of(
+        "fn f(xs: [i32]) {\n\
+         \x20   for (const (a, b) of xs) { }\n\
+         }\n",
+    );
+    assert!(
+        ds.iter().any(
+            |d| d.contains("for-of destructuring needs a tuple element") && d.contains("`i32`")
+        ),
+        "a non-tuple element never accepts a pattern: {ds:?}"
+    );
+}

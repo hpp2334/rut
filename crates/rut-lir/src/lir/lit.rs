@@ -1040,16 +1040,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The map literal's Phase 2 half: every entry must spell
     /// `key: value` (no shorthand), and the key/value expressions type
     /// as `K`/`V` (a unit map's value must be `nil`). The table
-    /// construction itself (TableNew/TablePut) is Phase 4 — this path
-    /// emits no table op, so a well-formed literal currently answers
-    /// only its type.
+    /// construction itself (TableNew/TablePut) is Phase 4 — the literal
+    /// is then REFUSED with a staged diagnostic naming its computed
+    /// type, so no map value can reach codegen unwritten.
     fn compile_map_lit(
         &mut self,
         sty: TypeId,
         key: TypeId,
         val: TypeId,
         fields: Vec<FieldInit>,
-        _sp: rut_lexer::span::Span,
+        sp: rut_lexer::span::Span,
     ) -> TcResult<TypeId> {
         for fi in &fields {
             if !fi.colon {
@@ -1080,11 +1080,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
             }
         }
-        // the construction's register is Phase 4's; the type-only path
-        // still answers the literal's type so the enclosing expression
-        // classifies as a map
-        self.last_reg = self.new_reg(sty);
-        Ok(sty)
+        // the construction is Phase 4's: refuse rather than hand out an
+        // unwritten register (an unconstructed map would alias null and
+        // make distinct literals compare equal)
+        self.ctx.err(
+            sp,
+            format!(
+                "map literal construction is not lowered until Phase 4 (would be `{}`)",
+                self.ctx.type_name(sty)
+            ),
+        );
+        Err(())
     }
 
     /// Record literal for a USED struct: the layout is

@@ -707,6 +707,76 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if self.ctx.ty_is_err(rt) {
                 return Err(());
             }
+            // a map target is the keyed table: the index is `K`, the
+            // written value is `V`, and a compound needs a value column.
+            // The table op is Phase 4, so the computed type is refused
+            // here — the sequence/i32 lanes never answer for a map.
+            if let TyKind::Map { key, val } = *self.ctx.types.kind(rt) {
+                let it = self.compile_expr(idx, Some(key))?;
+                if !self.same_ty(it, key) && !self.ctx.ty_is_err(it) && !self.ctx.ty_is_err(key) {
+                    self.ctx.err(
+                        sp,
+                        format!(
+                            "map key is `{}`, found `{}`",
+                            self.ctx.type_name(key),
+                            self.ctx.type_name(it)
+                        ),
+                    );
+                }
+                match op {
+                    None => {
+                        let t = self.compile_expr(value, Some(val))?;
+                        if !self.same_ty(t, val)
+                            && !self.ctx.ty_is_err(t)
+                            && !self.ctx.ty_is_err(val)
+                        {
+                            self.ctx.err(
+                                sp,
+                                format!(
+                                    "map value is `{}`, found `{}`",
+                                    self.ctx.type_name(val),
+                                    self.ctx.type_name(t)
+                                ),
+                            );
+                        }
+                        self.ctx.err(
+                            sp,
+                            format!(
+                                "map index assignment is not lowered until Phase 4 (value `{}`)",
+                                self.ctx.type_name(val)
+                            ),
+                        );
+                    }
+                    Some(_) => {
+                        if val == TY_NIL {
+                            self.ctx.err(sp, "a unit map has no value to compound");
+                            return Err(());
+                        }
+                        let t = self.compile_expr(value, Some(val))?;
+                        if !self.same_ty(t, val)
+                            && !self.ctx.ty_is_err(t)
+                            && !self.ctx.ty_is_err(val)
+                        {
+                            self.ctx.err(
+                                sp,
+                                format!(
+                                    "map value is `{}`, found `{}`",
+                                    self.ctx.type_name(val),
+                                    self.ctx.type_name(t)
+                                ),
+                            );
+                        }
+                        self.ctx.err(
+                            sp,
+                            format!(
+                                "map compound assignment is not lowered until Phase 4 (value `{}`)",
+                                self.ctx.type_name(val)
+                            ),
+                        );
+                    }
+                }
+                return Err(());
+            }
             let Some(info) = self.slice_info(rt) else {
                 self.ctx.err(
                     sp,

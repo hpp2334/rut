@@ -229,6 +229,33 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if self.ctx.ty_is_err(rt) {
                     return Err(());
                 }
+                // a map receiver is the keyed table: the index is `K`
+                // and the read answers `?V`. The table op is Phase 4, so
+                // the computed type is refused here — the sequence/i32
+                // lanes never answer for a map.
+                if let TyKind::Map { key, val } = *self.ctx.types.kind(rt) {
+                    let it = self.compile_expr(idx, Some(key))?;
+                    if !self.same_ty(it, key) && !self.ctx.ty_is_err(it) && !self.ctx.ty_is_err(key)
+                    {
+                        self.ctx.err(
+                            sp,
+                            format!(
+                                "map key is `{}`, found `{}`",
+                                self.ctx.type_name(key),
+                                self.ctx.type_name(it)
+                            ),
+                        );
+                    }
+                    let answer = self.ctx.mk_opt(val);
+                    self.ctx.err(
+                        sp,
+                        format!(
+                            "map indexing is not lowered until Phase 4 (would be `{}`)",
+                            self.ctx.type_name(answer)
+                        ),
+                    );
+                    return Err(());
+                }
                 let it = self.compile_expr(idx, Some(TY_I32))?;
                 if it != TY_I32 && !self.ctx.ty_is_err(it) {
                     self.ctx.err(

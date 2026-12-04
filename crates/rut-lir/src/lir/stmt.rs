@@ -824,6 +824,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let ForOfNode {
                     var,
                     is_const,
+                    destructure,
                     iter,
                     body,
                     ..
@@ -832,7 +833,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // loops never terminate (see `While`)
                 let saved = self.terminated;
                 self.terminated = false;
-                let r = self.compile_for_of(var, is_const, iter, body, sp);
+                let r = self.compile_for_of(var, is_const, destructure, iter, body, sp);
                 self.terminated = saved;
                 r
             }
@@ -1181,10 +1182,47 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.binds_break_in_expr(arm.get(self.ctx.ast).body, depth)
     }
 
+    /// The for-of header's destructure pattern: the element must be a
+    /// record (tuple) and the name count must match its fields. The
+    /// binder itself is Phase 4's; this is the type-level admission.
+    fn check_for_of_destructure(
+        &mut self,
+        destructure: Option<&[rut_ast::Name]>,
+        elem: TypeId,
+        sp: rut_lexer::span::Span,
+    ) -> TcResult<()> {
+        let Some(names) = destructure else {
+            return Ok(());
+        };
+        let TyKind::Data { fields } = self.ctx.types.kind(elem).clone() else {
+            self.ctx.err(
+                sp,
+                format!(
+                    "for-of destructuring needs a tuple element — got `{}`",
+                    self.ctx.type_name(elem)
+                ),
+            );
+            return Err(());
+        };
+        if fields.len() != names.len() {
+            self.ctx.err(
+                sp,
+                format!(
+                    "the pattern binds {} names but the element tuple has {} fields",
+                    names.len(),
+                    fields.len()
+                ),
+            );
+            return Err(());
+        }
+        Ok(())
+    }
+
     pub(crate) fn compile_for_of(
         &mut self,
         var: IdentId,
         is_const: bool,
+        destructure: Option<Vec<rut_ast::Name>>,
         iter: ExprRef,
         body: Handle<BlockNode>,
         sp: rut_lexer::span::Span,
@@ -1201,6 +1239,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if self.ctx.ty_is_err(it) {
             return Err(());
         }
+        // a map iterable yields the entry pair `(K, V)`. The table walk
+        // is Phase 4, so the computed element is refused here — a map is
+        // never answered by the sequence lane.
+        if let TyKind::Map { key, val } = *self.ctx.types.kind(it) {
+            let elem = self.ctx.mk_tuple(vec![key, val]);
+            self.check_for_of_destructure(destructure.as_deref(), elem, sp)?;
+            self.ctx.err(
+                sp,
+                format!(
+                    "map iteration is not lowered until Phase 4 (would yield `{}`)",
+                    self.ctx.type_name(elem)
+                ),
+            );
+            return Err(());
+        }
         // the builtin sequences (`[T]`, str, bytes) keep their fused
         // loops; a user type iterates through its registered
         // a `[iterable]`-marked member (the designated slot)
@@ -1213,6 +1266,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             "PROBE for-of marked member found, elem={}",
                             self.ctx.type_name(elem_ty)
                         );
+                    }
+                    // the destructured binder is Phase 4's: the pattern
+                    // is arity-checked now, then the not-lowered form is
+                    // refused rather than binding only its first name
+                    if destructure.is_some() {
+                        self.check_for_of_destructure(destructure.as_deref(), elem_ty, sp)?;
+                        self.ctx.err(
+                            sp,
+                            format!(
+                                "for-of destructuring is not lowered until Phase 4 (element `{}`)",
+                                self.ctx.type_name(elem_ty)
+                            ),
+                        );
+                        return Err(());
                     }
                     return self
                         .compile_for_of_iterate(var, iter_reg, src, elem_ty, is_const, body, sp);
@@ -1236,6 +1303,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             },
         };
         let elem_ty = info.elem;
+        // the destructured binder is Phase 4's: check the pattern against
+        // the element tuple, then refuse the not-lowered form
+        if destructure.is_some() {
+            self.check_for_of_destructure(destructure.as_deref(), elem_ty, sp)?;
+            self.ctx.err(
+                sp,
+                format!(
+                    "for-of destructuring is not lowered until Phase 4 (element `{}`)",
+                    self.ctx.type_name(elem_ty)
+                ),
+            );
+            return Err(());
+        }
         let idx = self.new_reg(TY_I32);
         self.emit(Op::ConstRaw { dst: idx, bits: 0 }, sp.lo);
         // the sugar law: the loop var is ONE variable reassigned per
