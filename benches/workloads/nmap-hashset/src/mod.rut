@@ -1,30 +1,28 @@
 use ink::{ Logger };
 
-use nmapset::{ HashSet };
-
-// nmap-hashset — the HOST-backed twin of the removed `hashset` mapset
-// row: the identical
-// HashSet<i32> churn over `nmapset::HashSet` (the native-key
-// experiment pkg — keys live in Rust, no value machinery at all)
-// instead of the removed pure-rut `mapset`. The JS twin
-// (../nmap-hashset.js) runs
-// the identical algorithm on `new Set()`; the checksum must equal the
-// pinned 21500055 (same mix64 hash values, same phase counts).
+// nmap-hashset — the unit-map set: `map<i32, nil>` stores keys only.
+// The primitive map's nil-valued form IS the set (there is no set
+// type); `put(k, nil)` answers whether the key was newly added and
+// `has`/`remove`/`len` are the membership lane. Descends from the
+// removed `hashset` mapset row, whose op stream and checksum are
+// unchanged. The JS twin (../nmap-hashset.js) runs the identical
+// algorithm on `new Set()`; the checksum must equal the pinned 21500055
+// (same mix64 hash values, same phase counts).
 // Scale: n = 100000 keys.
 
 fn churn(n: i32) -> i32 {
-    let s: HashSet<i32> = HashSet();
+    let s: map<i32, nil> = map<i32, nil>::new();
     // add — every key is new
     let added = 0;
     for (let i = 0; i < n; i += 1) {
-        if (s.put(i.wrapping_mul(-1640531535))) {
+        if (s.put(i.wrapping_mul(-1640531535), nil)) {
             added += 1;
         }
     }
     // duplicate adds — the lower half again
     let dups = 0;
     for (let i = 0; i < n / 2; i += 1) {
-        if (s.put(i.wrapping_mul(-1640531535)) == false) {
+        if (s.put(i.wrapping_mul(-1640531535), nil) == false) {
             dups += 1;
         }
     }
@@ -51,16 +49,17 @@ fn churn(n: i32) -> i32 {
     }
     // a second set over the multiples of three, counted against the
     // survivors (the odd keys) of the first — intersection-style
-    let s2: HashSet<i32> = HashSet();
+    let s2: map<i32, nil> = map<i32, nil>::new();
     let s2added = 0;
     for (let i = 0; i < n; i += 3) {
-        if (s2.put(i.wrapping_mul(-1640531535))) {
+        if (s2.put(i.wrapping_mul(-1640531535), nil)) {
             s2added += 1;
         }
     }
     let inter = 0;
     for (let i = 0; i < n; i += 1) {
-        if (s.has(i.wrapping_mul(-1640531535)) && s2.has(i.wrapping_mul(-1640531535))) {
+        let k = i.wrapping_mul(-1640531535);
+        if (s.has(k) && s2.has(k)) {
             inter += 1;
         }
     }

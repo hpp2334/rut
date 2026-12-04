@@ -118,6 +118,17 @@ fn offer_pkgs(dir: &std::path::Path) -> Result<rut_driver::Bundle, rut_driver::R
     rut_native::dir_pkgs(dir)
 }
 
+/// The toolchain tree's `calc` closure (calc + `calc_host`), folded by
+/// callers — `tree_pkg` refuses a multi-pkg yield, and the offer is the
+/// whole yield (`dir_pkgs`).
+fn calc_pkgs() -> Vec<rut_driver::Pkg> {
+    let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    rut_native::dir_pkgs(&tree.join("rut/calc"))
+        .expect("the toolchain tree's rut/calc")
+        .pkgs()
+        .to_vec()
+}
+
 fn main() {
     let args = parse_args();
 
@@ -147,7 +158,9 @@ fn main() {
         for p in loaded.pkgs() {
             program = program.pkg(p.clone());
         }
-        program = program.pkg(rut_native::tree_pkg("calc").expect("the toolchain tree's rut/calc"));
+        for p in calc_pkgs() {
+            program = program.pkg(p);
+        }
         let compiled = rut_driver::Session::builder()
             .bundle(program.build())
             .entrypoint(&root)
@@ -166,31 +179,34 @@ fn main() {
             .unwrap_or_else(|| fail("no program emitted"));
         // the rows snapshot replaces the walk — the installs answer to
         // the ctx, owned
-        let mut program = loaded;
-        program = program
+        let mut b = loaded
             .pkgs()
             .iter()
             .cloned()
-            .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
-            .pkg(rut_native::tree_pkg("calc").expect("the toolchain tree's rut/calc"))
-            .build();
+            .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
+        for p in calc_pkgs() {
+            b = b.pkg(p);
+        }
+        let program = b.build();
         (program.host_pkg_ctx(), prog)
     } else {
         let src = std::fs::read_to_string(path)
             .unwrap_or_else(|e| fail(format!("cannot read {}: {e}", path.display())));
         let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        // the offer order: nmapset slots before json; strbuild follows
+        // the offer order: the workloads' std needs; strbuild follows
         // json (though json's `[deps]` pulls it regardless, so the offer
         // here is idempotent by first-wins)
         let mut program = rut_driver::Bundle::builder();
-        for d in ["ink", "nmapset", "json", "strbuild"] {
+        for d in ["ink", "json", "strbuild"] {
             let loaded = rut_native::dir_pkgs(&tree.join("rut").join(d))
                 .unwrap_or_else(|e| fail(format!("mount {d}: {e}")));
             for p in loaded.pkgs() {
                 program = program.pkg(p.clone());
             }
         }
-        program = program.pkg(rut_native::tree_pkg("calc").expect("the toolchain tree's rut/calc"));
+        for p in calc_pkgs() {
+            program = program.pkg(p);
+        }
         // the bench root rides a STRUCTURAL manifest: a loose file has
         // no rut.jsonc of its own, so `Manifest::lib` declares exactly
         // the heads this embedder's fixed offer carries — the workload
@@ -202,7 +218,7 @@ fn main() {
                 rut_driver::Pkg::builder("bench", &src, rut_driver::Mode::Impl)
                     .manifest(rut_driver::Manifest::lib(
                         "bench",
-                        &["calc", "ink", "nmapset", "json", "strbuild"],
+                        &["calc", "ink", "json", "strbuild"],
                     ))
                     .build(),
             )
@@ -257,17 +273,6 @@ fn main() {
             hosts.install_host_pkg(&ctx, rut_std::logger::pkg(|_msg| {}));
         }
         hosts.install_host_pkg(&ctx, rut_std::math::pkg());
-        // the nmap experiment's native key table (the mapset-host plan) —
-        // installed only when the program's dep graph declares `nmap_host::`
-        // (calc rides in every world this probe builds — declared by the
-        // workloads that `use` it, the embedder's offer otherwise;
-        // `nmap_host` is a tree pkg like any other). The gate here is
-        // purely to minimize per-iteration work — the asymmetric contract
-        // makes a blanket install legal either way (unmounted scopes
-        // merge inert)
-        if ctx.is_mounted("nmap_host") {
-            hosts.install_host_pkg(&ctx, rut_std::nmap::pkg());
-        }
         // the crossing-tax benchmark's nops (the crossing-fastpath plan,
         // phase 0) — same work-avoidance gate
         if ctx.is_mounted("bench_cross") {

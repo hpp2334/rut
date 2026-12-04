@@ -1563,7 +1563,6 @@ dependencies = [
  "rut-core",
  "rut-driver",
  "rut-native",
- "rut-std",
  "rut-testkit",
  "rut-vm",
  "wasm-bindgen",

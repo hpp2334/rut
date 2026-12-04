@@ -1,18 +1,15 @@
 use ink::{ Logger };
 
-use nmapset::{ HashMap };
-
-// kmer-view — the strings-round1 phase-2 row: the identical k-mer
-// counting as nmap-knucleotide (same LCG sequence, same 12-mer fill +
-// fragment probes + 1-/2-mer maps, same checksum formula), keyed
-// through the RANGE methods instead of slice-then-put: every k-mer
-// crosses as the borrowed `(seq, i, k)` byte window over the parent
-// (the sv lanes) and no key cell is ever minted — the twin's ~600k
-// slice views are gone, each hot op is one direct crossing. Same keys
-// (FNV-1a over the same octets), same values, same formula, so the
-// checksum MUST equal the pinned 2198604. The .js twin
-// (../kmer-view.js) is nmap-knucleotide.js's materialized computation
-// UNCHANGED — the parity IS the gate. Scale: seq = 200000 letters.
+// kmer-view — the k-mer counting of nmap-knucleotide over the primitive
+// `map<str, i32>`, read through `get`/`put` (the method spellings) rather
+// than indexing. The nmapset pkg's `put_range`/`get_range` sv lanes
+// retired with the consumer phase: keys now cross as ordinary string
+// slices over the parent sequence, and content equality is the map's own
+// key law. The op sequence, keys, values, and checksum formula are
+// nmap-knucleotide's EXACTLY, so the checksum must EQUAL the pinned
+// 2198604 — the disclosed gate is parity, and no new expected.json line
+// is added (the .js twin is the twin's materialized computation).
+// Scale: seq = 200000 letters.
 
 fn lcg_seq(n: i32) -> str {
     let letters = "ACGT";
@@ -26,24 +23,23 @@ fn lcg_seq(n: i32) -> str {
     return seq;
 }
 
-// get-or-insert one k-mer count — the twin's op stream with the slice
-// deleted: the key is the (seq, i, 12) window itself, so a miss hashes
-// the range twice (get + put), a hit three times (put re-probes), and
-// neither ever mints a key cell.
-fn count12(m: HashMap<str, i32>, seq: str, n: i32) -> i32 {
+// get-or-insert one k-mer count — a miss hashes the key twice (get +
+// put), a hit once for the read plus the put's re-probe.
+fn count12(m: map<str, i32>, seq: str, n: i32) -> i32 {
     for (let i = 0; i < n - 11; i += 1) {
-        let p = m.get_range(seq, i, 12);
+        let kmer = seq.slice(i, i + 12);
+        let p = m.get(kmer);
         if (p != nil) {
-            m.put_range(seq, i, 12, p! + 1);
+            m.put(kmer, p! + 1);
         } else {
-            m.put_range(seq, i, 12, 1);
+            m.put(kmer, 1);
         }
     }
     // 100 generated fragment probes — positions stride the sequence
     let frag_sum = 0;
     for (let j = 0; j < 100; j += 1) {
         let pos = (j * 2497) % (n - 12);
-        let p = m.get_range(seq, pos, 12);
+        let p = m.get(seq.slice(pos, pos + 12));
         if (p != nil) {
             frag_sum = frag_sum.wrapping_add(p!);
         }
@@ -53,26 +49,28 @@ fn count12(m: HashMap<str, i32>, seq: str, n: i32) -> i32 {
 
 fn main_checksum(n: i32) -> i32 {
     let seq = lcg_seq(n);
-    let m: HashMap<str, i32> = HashMap();
+    let m: map<str, i32> = map<str, i32>::new();
     let frag_sum = count12(m, seq, n);
     // 1-mers: four keys, total n
-    let m1: HashMap<str, i32> = HashMap();
+    let m1: map<str, i32> = map<str, i32>::new();
     for (let i = 0; i < n; i += 1) {
-        let p = m1.get_range(seq, i, 1);
+        let kmer = seq.slice(i, i + 1);
+        let p = m1.get(kmer);
         if (p != nil) {
-            m1.put_range(seq, i, 1, p! + 1);
+            m1.put(kmer, p! + 1);
         } else {
-            m1.put_range(seq, i, 1, 1);
+            m1.put(kmer, 1);
         }
     }
     // 2-mers: sixteen keys, total n - 1
-    let m2: HashMap<str, i32> = HashMap();
+    let m2: map<str, i32> = map<str, i32>::new();
     for (let i = 0; i < n - 1; i += 1) {
-        let p = m2.get_range(seq, i, 2);
+        let kmer = seq.slice(i, i + 2);
+        let p = m2.get(kmer);
         if (p != nil) {
-            m2.put_range(seq, i, 2, p! + 1);
+            m2.put(kmer, p! + 1);
         } else {
-            m2.put_range(seq, i, 2, 1);
+            m2.put(kmer, 1);
         }
     }
     // the readout — the twin's exact tail: four 1-mer and sixteen

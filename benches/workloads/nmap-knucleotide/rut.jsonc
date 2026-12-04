@@ -1,18 +1,11 @@
 {
-  // nmap-knucleotide/ — the HOST-backed twin of the removed `knucleotide`
-  // mapset row: the
-  // identical k-mer counting over `nmapset::HashMap<str, i32>` (the
-  // native-key experiment pkg) instead of the removed pure-rut `mapset`.
-  // Module dir
-  // because it mounts `nmapset` (which pulls the `nmap_host` host pkg); see
-  // nmapset-int/rut.jsonc. The checksum must equal the pinned 2198604
-  // (same FNV-1a values — the nmapset pkg ships the mapset-exact
-  // constants).
+  // nmap-knucleotide/ — the `map<K, V>` primitive's k-mer counting row
+  // (formerly the HOST-backed twin of the removed `knucleotide` mapset
+  // row). A module dir like every workload; the only dep is the logger.
+  // The checksum must equal the pinned 2198604 (same FNV-1a values; the
+  // table is the VM's own primitive map now).
   "name": "nmap_knucleotide",
     "deps": {
-    "nmapset": {
-      "path": "../../../rut/nmapset"
-    },
     "ink": {
       "path": "../../../rut/ink"
     }

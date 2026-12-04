@@ -14,11 +14,5 @@
   // presence-only `web` row onto the parsed manifest
   // (src/mount.rs `declare_web`) — a rut.jsonc text cannot spell it
   // while the pathless-descriptor grammar stays deferred.
-  "name": "ui",
-  "deps": {
-    // THE STD CLOSURE, from the CDN — the same rut.lock-pinned jsDelivr
-    // row biz spells (first-mount-wins: whichever package mounts first
-    // serves both, one archive per name)
-    "nmapset": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/nmapset.zip" }
-  }
+  "name": "ui"
 }

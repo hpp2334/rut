@@ -11,7 +11,6 @@
 // stays private to this file — `pub(pkg)` would be too generous, and
 // nothing in ui outside this module reads it.
 
-use nmapset::{ HashMap };
 use core::{ panic };
 
 // ---- the store's eyes: the handles' CAPABILITY INTERFACES + the
@@ -77,7 +76,7 @@ pub class Source<T> {
     }
     /// first touch: the seed lands
     pub(pkg) fn materialize(self, st: Store) -> nil {
-        st.kv.put(self.id, self.seed);
+        st.kv[self.id] = self.seed;
     }
 }
 
@@ -167,16 +166,16 @@ pub class MutCtx {
 /// this class all along; their handles are biz data now).
 pub class Store {
     ids: u32 = 0; // the fresh-id counter
-    gens: HashMap<u32, i64>; // THE RAIL: writes bump the written atom,
+    gens: map<u32, i64>; // THE RAIL: writes bump the written atom,
     // a derived RECOMPUTE bumps the derived's own gen — that bump is
     // what downstream staleness keys on (an upstream-only move must
     // refresh downstream on its next get)
-    kv: HashMap<u32, opaque>; // values + derived caches (opaque boxes)
-    kinds: HashMap<u32, u32>; // 0 source | 1 derived | 2 mutation
-    lanes: HashMap<u32, bool>; // the str content-skip lane
-    programs: HashMap<u32, opaque>; // derived/mutation erased fns
-    edges: HashMap<u32, [u32]>; // DISCOVERED deps: reader -> dep ids
-    seen: HashMap<u32, HashMap<u32, i64>>; // reader -> dep -> gen at last compute
+    kv: map<u32, opaque>; // values + derived caches (opaque boxes)
+    kinds: map<u32, u32>; // 0 source | 1 derived | 2 mutation
+    lanes: map<u32, bool>; // the str content-skip lane
+    programs: map<u32, opaque>; // derived/mutation erased fns
+    edges: map<u32, [u32]>; // DISCOVERED deps: reader -> dep ids
+    seen: map<u32, map<u32, i64>>; // reader -> dep -> gen at last compute
     in_flight: [u32]; // the cycle guard (tur's, returned: discovered
     // edges admit cycles — a re-entrant read is a loud trap)
     n_recomputes: i32 = 0; // the twins' oracle
@@ -185,13 +184,13 @@ pub class Store {
         return
             Self {
                 ids: 0,
-                gens: HashMap(),
-                kv: HashMap(),
-                kinds: HashMap(),
-                lanes: HashMap(),
-                programs: HashMap(),
-                edges: HashMap(),
-                seen: HashMap(),
+                gens: map<u32, i64>::new(),
+                kv: map<u32, opaque>::new(),
+                kinds: map<u32, u32>::new(),
+                lanes: map<u32, bool>::new(),
+                programs: map<u32, opaque>::new(),
+                edges: map<u32, [u32]>::new(),
+                seen: map<u32, map<u32, i64>>::new(),
                 in_flight: [],
                 n_recomputes: 0,
             };
@@ -203,7 +202,7 @@ pub class Store {
     pub fn source<T>(self, v: T) -> Source<T> {
         let id = self.ids;
         self.ids += 1;
-        self.kinds.put(id, 0);
+        self.kinds[id] = 0;
         return Source<T> { id: id, seed: opaque(v), str_lane: false, st: self };
     }
 
@@ -212,8 +211,8 @@ pub class Store {
     pub fn source_str(self, v: str) -> Source<str> {
         let id = self.ids;
         self.ids += 1;
-        self.kinds.put(id, 0);
-        self.lanes.put(id, true);
+        self.kinds[id] = 0;
+        self.lanes[id] = true;
         return Source<str> { id: id, seed: opaque(v), str_lane: true, st: self };
     }
 
@@ -224,8 +223,8 @@ pub class Store {
     pub fn derive<T>(self, f: fn(DeriveCtx) -> T) -> Derived<T> {
         let id = self.ids;
         self.ids += 1;
-        self.kinds.put(id, 1);
-        self.programs.put(id, opaque(f));
+        self.kinds[id] = 1;
+        self.programs[id] = opaque(f);
         return Derived<T> { id: id, st: self };
     }
 
@@ -234,8 +233,8 @@ pub class Store {
     pub fn mutation<A, R>(self, f: fn(MutCtx, A) -> R) -> Mutation<A, R> {
         let id = self.ids;
         self.ids += 1;
-        self.kinds.put(id, 2);
-        self.programs.put(id, opaque(f));
+        self.kinds[id] = 2;
+        self.programs[id] = opaque(f);
         return Mutation<A, R> { id: id, st: self };
     }
 
@@ -251,7 +250,7 @@ pub class Store {
         let id = a.atom_id();
         let k = self.kind_of(id);
         if (k == 0) {
-            if (self.kv.get(id) == nil) {
+            if (self.kv[id] == nil) {
                 a.materialize(
                     self, // first touch: the seed lands
                 );
@@ -259,7 +258,7 @@ pub class Store {
         } else {
             self.ensure_fresh<T>(id);
         }
-        let raw = opaque::downcast<T>(self.kv.get(id)!);
+        let raw = opaque::downcast<T>(self.kv[id]!);
         return raw!;
     }
 
@@ -276,13 +275,13 @@ pub class Store {
         let id = w.atom_id();
         let k = self.kind_of(id);
         if (k == 2) {
-            let p = self.programs.get(id)!;
+            let p = self.programs[id]!;
             let f = opaque::downcast<fn(MutCtx, A) -> R>(p)!;
             return f(MutCtx { store: self }, arg);
         }
         if (k == 0) {
             if (self.lane_of(id)) {
-                let p = self.kv.get(id);
+                let p = self.kv[id];
                 if (p != nil) {
                     // never-written has no content to skip: any first
                     // write is a change
@@ -304,7 +303,7 @@ pub class Store {
                     }
                 }
             }
-            self.kv.put(id, opaque(arg));
+            self.kv[id] = opaque(arg);
             self.bump(id);
             return opaque::downcast<R>(opaque(arg))!;
         }
@@ -327,14 +326,11 @@ pub class Store {
             return;
         }
         self.in_flight.push(id);
-        self.edges.put(
-            id, // re-bind: this compute re-records
-            [],
-        );
-        let p = self.programs.get(id)!;
+        self.edges[id] = [];
+        let p = self.programs[id]!;
         let f = opaque::downcast<fn(DeriveCtx) -> T>(p)!;
         let v = f(DeriveCtx { store: self, reader: id });
-        self.kv.put(id, opaque(v));
+        self.kv[id] = opaque(v);
         self.bump(
             id, // the VALUE moved — downstream keys on this gen
         );
@@ -353,16 +349,16 @@ pub class Store {
     /// per-declared-dep twin's law, kept, with the declaration made
     /// impossible to stale).
     fn stale(self, id: u32) -> bool {
-        let deps = self.edges.get(id);
+        let deps = self.edges[id];
         if (deps == nil) {
             return true; // never computed
         }
-        let s = self.seen.get(id);
+        let s = self.seen[id];
         if (s == nil) {
             return true;
         }
         for (let d of deps!) {
-            let g = s!.get(d);
+            let g = s![d!];
             if (g == nil) {
                 return true;
             }
@@ -377,21 +373,21 @@ pub class Store {
     }
 
     fn note_seen(self, id: u32) -> nil {
-        let deps = self.edges.get(id)!;
-        let s: HashMap<u32, i64> = HashMap();
+        let deps = self.edges[id]!;
+        let s: map<u32, i64> = map<u32, i64>::new();
         for (let d of deps) {
-            s.put(d, self.gen_of(d));
+            s[d!] = self.gen_of(d!);
         }
-        self.seen.put(id, s);
+        self.seen[id] = s;
     }
 
     fn record_edge(self, reader: u32, dep: u32) -> nil {
-        let es = self.edges.get(reader)!;
+        let es = self.edges[reader]!;
         es.push(dep);
     }
 
     fn gen_of(self, id: u32) -> i64 {
-        let g = self.gens.get(id);
+        let g = self.gens[id];
         if (g == nil) {
             return 0;
         }
@@ -399,11 +395,11 @@ pub class Store {
     }
 
     fn bump(self, id: u32) -> nil {
-        self.gens.put(id, self.gen_of(id) + 1);
+        self.gens[id] = self.gen_of(id) + 1;
     }
 
     fn kind_of(self, id: u32) -> u32 {
-        let k = self.kinds.get(id);
+        let k = self.kinds[id];
         if (k == nil) {
             panic(f"store: atom #{id} is unknown");
         }
@@ -411,7 +407,7 @@ pub class Store {
     }
 
     fn lane_of(self, id: u32) -> bool {
-        let b = self.lanes.get(id);
+        let b = self.lanes[id];
         if (b == nil) {
             return false;
         }
@@ -428,7 +424,7 @@ pub class Store {
     /// The discovered edges, joined by id ("0|1") — the declared-DAG
     /// twin's successor: the DAG is now WHAT THE PROGRAM READS.
     pub fn deps_of<T, A requires Readable>(self, a: A) -> str {
-        let deps = self.edges.get(a.atom_id())!;
+        let deps = self.edges[a.atom_id()]!;
         let out = "";
         for (let d of deps) {
             if (out != "") {

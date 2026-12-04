@@ -36,8 +36,8 @@
 //!
 //! The mount is the MANIFEST route: the probe spec is its own module
 //! dir (`tests/store_probe/`, the root spec `store_probe`); its
-//! closure is ui + the app pkg (biz), nmapset + nmap_host
-//! through ui's. The session DECLARES the web crossings (the embedder
+//! closure is ui + the app pkg (biz). The session DECLARES the web
+//! crossings (the embedder
 //! half registers the surface), and the contract is all-or-nothing —
 //! so the fake-DOM bodies bind below, and NO test fires one: the store
 //! world is bare (no t1_mount), every entry is a plain rut call.
@@ -53,9 +53,8 @@ use todolist_web::{hosts, mount, state, WebState};
 
 /// The store-probe spec (`tests/store_probe/` — its own module dir,
 /// the manifest lane's root): the DOM-free surface as its own program.
-/// ui + app (the biz pkg) ride the manifest's path rows,
-/// nmapset/nmap_host come through ui's closure — plus the web DECL the
-/// embedder half registers — bodies bound below, never fired.
+/// ui + app (the biz pkg) ride the manifest's path rows — plus the web
+/// DECL the embedder half registers — bodies bound below, never fired.
 fn vm() -> (Vm, OpaqueRef) {
     let loaded = mount::probe("store_probe").expect("the store-probe mounts");
     let expected = mount::expected_host_fns(&loaded);
@@ -66,8 +65,7 @@ fn vm() -> (Vm, OpaqueRef) {
     state::bind_weak_sink(&slot, &shared);
     shared.borrow_mut().dom.seed_page("div", "app");
 
-    // the raw `web` rows join the compiled registry (the nmap bodies
-    // rode the chain)
+    // the raw `web` rows join the compiled registry
     hosts::install_web_hosts(&mut compiled.hosts, &shared);
     compiled.hosts.verify_against(&expected);
 

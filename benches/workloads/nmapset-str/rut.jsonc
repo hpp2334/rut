@@ -1,18 +1,11 @@
 {
-  // nmapset-str/ — the HOST-backed twin of the removed `hashmap-str`
-  // mapset row: the identical
-  // str-keyed churn over `nmapset::HashMap` (the native-key experiment
-  // pkg) instead of the removed pure-rut `mapset`. Module dir because it
-  // mounts
-  // `nmapset` (which pulls the `nmap_host` host pkg); see
-  // nmapset-int/rut.jsonc. The checksum must equal the pinned 1264308351
-  // (same FNV-1a values — the nmapset pkg ships the mapset-exact
-  // constants).
+  // nmapset-str/ — the `map<K, V>` primitive's str-keyed churn row
+  // (formerly the HOST-backed twin of the removed `hashmap-str` mapset
+  // row). A module dir like every workload; the only dep is the logger.
+  // The checksum must equal the pinned 1264308351 (same FNV-1a values;
+  // the table is the VM's own primitive map now).
   "name": "nmapset_str",
     "deps": {
-    "nmapset": {
-      "path": "../../../rut/nmapset"
-    },
     "ink": {
       "path": "../../../rut/ink"
     }

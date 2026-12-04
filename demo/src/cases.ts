@@ -1,10 +1,9 @@
 /**
  * Prepared cases. Each is self-contained — the host
- * provides the bundled packages (`ink`, `calc`, plus the `nmapset`
- * map lane — the rest of the slice (`flow`, `futures`,
- * `async_host`, `strbuild`, `json`) mounts too, and the core prelude
- * rides free of rows), whose `info` lines stream back as
- * output.
+ * provides the bundled packages (`ink`, `calc` — the rest of the
+ * slice (`flow`, `futures`, `async_host`, `strbuild`, `json`) mounts
+ * too — the primitive `map` rides the core prelude, which is free of
+ * rows), whose `info` lines stream back as output.
  *
  * Sources reflect TODAY's
  * surface — bindings share by reference (copy-by-value and

@@ -1,18 +1,15 @@
 use ink::{ Logger };
 
-use nmapset::{ HashMap };
-
-// nmapset-str — the HOST-backed twin of the removed `hashmap-str`
-// mapset row: the identical
-// str-keyed HashMap<str, i32> churn over `nmapset::HashMap` (the
-// native-key experiment pkg) instead of the removed pure-rut `mapset`.
-// The JS twin
-// (../nmapset-str.js) runs the identical algorithm on `new Map()` with
-// string keys; the checksum must equal the pinned 1264308351 (same
-// FNV-1a hash values, same value-derived sum). Scale: n = 50000 entries.
+// nmapset-str — the `map<K, V>` primitive's str-keyed churn row
+// (formerly the HOST-backed twin of the removed `hashmap-str` mapset
+// row). The identical str churn over the VM's ambient `map<str, i32>`.
+// The JS twin (../nmapset-str.js) runs the identical algorithm on
+// `new Map()` with string keys; the checksum must equal the pinned
+// 1264308351 (same FNV-1a hash values, same value-derived sum).
+// Scale: n = 50000 entries.
 
 fn churn(n: i32) -> i32 {
-    let m: HashMap<str, i32> = HashMap();
+    let m: map<str, i32> = map<str, i32>::new();
     // build — every key is new
     let added = 0;
     for (let i = 0; i < n; i += 1) {
@@ -27,11 +24,11 @@ fn churn(n: i32) -> i32 {
             replaced += 1;
         }
     }
-    // hit lookups — sum the stored values
+    // hit lookups — sum the stored values (indexing answers `?V`)
     let sum = 0;
     let hits = 0;
     for (let i = 0; i < n; i += 1) {
-        let p = m.get(f"k{i}");
+        let p = m[f"k{i}"];
         if (p != nil) {
             hits += 1;
             sum = sum.wrapping_add(p!);
@@ -40,7 +37,7 @@ fn churn(n: i32) -> i32 {
     // miss lookups — the "m" prefix is never inserted
     let misses = 0;
     for (let i = 0; i < n; i += 1) {
-        if (m.get(f"m{i}") == nil) {
+        if (m[f"m{i}"] == nil) {
             misses += 1;
         }
     }

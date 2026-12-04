@@ -8,7 +8,6 @@
 // widget and the store through the `widget.`/`store.` qualified
 // positions and lowers through `lowering::lower`.
 
-use nmapset::{ HashMap };
 use web::{ ui_get, ui_create, ui_set_text, ui_attr, ui_append, ui_remove, ui_set_input_value, ui_listen };
 use core::{ panic };
 
@@ -65,19 +64,19 @@ pub(pkg) fn ev_run(e: Ev, detail: str) -> opaque {
 pub struct T1Root {
     parent: opaque; // the mounted root element
     prev: ?widget::Widget = nil; // the previous tree — the diff's left side
-    els: HashMap<str, opaque>; // path -> live handle (ops application)
-    regs: HashMap<str, Ev>; // listener id (as crossed) -> the
+    els: map<str, opaque>; // path -> live handle (ops application)
+    regs: map<str, Ev>; // listener id (as crossed) -> the
     // widget's event wiring (a data-shaped binding)
-    lids: HashMap<str, i64>; // path -> listener id (retirement)
+    lids: map<str, i64>; // path -> listener id (retirement)
 }
 
 /// Mount the framework on the element `root_id` (index.html's seeded
 /// `#app`). Unknown ids trap loud at the crossing.
 pub fn t1_mount(root_id: str) -> T1Root {
     let parent = ui_get(root_id);
-    let els: HashMap<str, opaque> = HashMap();
-    let regs: HashMap<str, Ev> = HashMap();
-    let lids: HashMap<str, i64> = HashMap();
+    let els: map<str, opaque> = map<str, opaque>::new();
+    let regs: map<str, Ev> = map<str, Ev>::new();
+    let lids: map<str, i64> = map<str, i64>::new();
     return T1Root {
         parent: parent,
         els: els,
@@ -95,8 +94,8 @@ pub fn t1_mount(root_id: str) -> T1Root {
 /// answer passes through: the app's event wrappers return the BOOKING
 /// (an `opaque(Req)`) or `opaque(nil)` when there is nothing to book.
 pub fn t1_event(r: T1Root, id: str, detail: str) -> opaque {
-    let regs: HashMap<str, Ev> = r.regs;
-    let hit = regs.get(id);
+    let regs: map<str, Ev> = r.regs;
+    let hit = regs[id];
     if (hit == nil) {
         panic(f"t1: listener '{id}' answers no mutation — stale or unknown");
     }
@@ -159,8 +158,8 @@ pub fn t1_render(r: T1Root, next: widget::Widget) -> nil {
 /// The live handle for a path — LOUD when the framework's own table
 /// has drifted.
 fn els_handle(r: T1Root, path: str) -> opaque {
-    let els: HashMap<str, opaque> = r.els;
-    let hit = els.get(path);
+    let els: map<str, opaque> = r.els;
+    let hit = els[path];
     if (hit == nil) {
         panic(f"t1: no live handle for '{path}' — the patch named an element that never appeared");
     }
@@ -169,7 +168,7 @@ fn els_handle(r: T1Root, path: str) -> opaque {
 }
 
 fn els_drop(r: T1Root, path: str) -> nil {
-    let els: HashMap<str, opaque> = r.els;
+    let els: map<str, opaque> = r.els;
     els.remove(path);
 }
 
@@ -179,8 +178,8 @@ fn create_subtree(r: T1Root, w: widget::Widget, path: str, parent: opaque) -> ni
     let low = lowering::lower(w);
     let el: opaque = ui_create(low.tag);
 
-    let els: HashMap<str, opaque> = r.els;
-    els.put(path, el);
+    let els: map<str, opaque> = r.els;
+    els[path] = el;
 
     if (w.hook != "") {
         ui_attr(el, "id", w.hook);
@@ -213,10 +212,10 @@ fn create_subtree(r: T1Root, w: widget::Widget, path: str, parent: opaque) -> ni
             }
         }
         let id: i64 = ui_listen(el, low.listens);
-        let regs: HashMap<str, Ev> = r.regs;
-        regs.put(f"{id}", e);
-        let lids: HashMap<str, i64> = r.lids;
-        lids.put(path, id);
+        let regs: map<str, Ev> = r.regs;
+        regs[f"{id}"] = e;
+        let lids: map<str, i64> = r.lids;
+        lids[path] = id;
     }
 
     ui_append(parent, el);
@@ -371,11 +370,11 @@ fn retire_subtree(r: T1Root, w: widget::Widget, path: str) -> nil {
     els_drop(r, path);
     let low = lowering::lower(w);
     if (low.listens != "") {
-        let lids: HashMap<str, i64> = r.lids;
-        let hit = lids.get(path);
+        let lids: map<str, i64> = r.lids;
+        let hit = lids[path];
         if (hit != nil) {
             let id: i64 = hit!;
-            let regs: HashMap<str, Ev> = r.regs;
+            let regs: map<str, Ev> = r.regs;
             regs.remove(f"{id}");
             lids.remove(path);
         }

@@ -17,7 +17,6 @@ use ui::components::{
     live, col, row, card, spacer, field, check,
     text, done, title, pending, muted, btn, quiet,
 };
-use nmapset::{ HashMap };
 use core::{ panic };
 //
 // The "biz" half of this harness is tur's law: every listening widget
@@ -342,7 +341,7 @@ entry fn t1p_trap_kind_change(c: opaque) {
 entry fn t1p_els_steal(c: opaque, path: str) {
     let h = opaque::downcast<?Harness>(c);
     let root: T1Root = h!!.root;
-    let els: HashMap<str, opaque> = root.els;
+    let els: map<str, opaque> = root.els;
     els.remove(path);
 }
 
@@ -370,14 +369,14 @@ entry fn t1p_regs_has(c: opaque, id: str) -> bool {
 entry fn t1p_els_len(c: opaque) -> i32 {
     let h = opaque::downcast<?Harness>(c);
     let root: T1Root = h!!.root;
-    let els: HashMap<str, opaque> = root.els;
+    let els: map<str, opaque> = root.els;
     return els.len();
 }
 
 entry fn t1p_els_has(c: opaque, path: str) -> bool {
     let h = opaque::downcast<?Harness>(c);
     let root: T1Root = h!!.root;
-    let els: HashMap<str, opaque> = root.els;
+    let els: map<str, opaque> = root.els;
     return els.has(path);
 }
 
@@ -386,8 +385,8 @@ entry fn t1p_els_has(c: opaque, path: str) -> bool {
 entry fn t1p_els_handle(c: opaque, path: str) -> opaque {
     let h = opaque::downcast<?Harness>(c);
     let root: T1Root = h!!.root;
-    let els: HashMap<str, opaque> = root.els;
-    let hit = els.get(path);
+    let els: map<str, opaque> = root.els;
+    let hit = els[path];
     if (hit == nil) {
         panic(f"t1p: no live handle for '{path}'");
     }
