@@ -96,6 +96,49 @@ fn impl_clause_trailing_line_comments_reparse() {
 }
 
 #[test]
+fn impl_clause_comments_keep_their_source_position() {
+    // the clause drain is bounded by the next entry and the head end: a
+    // trailing comment after the last entry, the body, or the `;` stays
+    // where it was written instead of jumping before an earlier token
+    for (src, after, before) in [
+        (
+            "class P impl X, Y { x: i32; } // after\n",
+            "} // after",
+            "X, // after",
+        ),
+        ("class P impl X, Y // c\n{ x: i32; }\n", "Y // c", "X, // c"),
+        (
+            "class P impl X { x: i32; } /* after */\n",
+            "} /* after */",
+            "{ /* after */",
+        ),
+        (
+            "class J(i64) impl X; // after\n",
+            "; // after",
+            "X // after",
+        ),
+    ] {
+        let out = fmt(src);
+        rut_ast::parser::parse(out.clone(), Mode::Impl).unwrap_or_else(|d| {
+            panic!("{src}: the formatted text does not parse clean: {d:?}\n{out}")
+        });
+        assert!(
+            out.contains(after),
+            "{src}: comment stays after `{after}`: {out:?}"
+        );
+        assert!(
+            !out.contains(before),
+            "{src}: comment must not jump before `{before}`: {out:?}"
+        );
+        let again = fmt(&out);
+        assert_eq!(
+            out, again,
+            "{src}: positional comment layout is stable\nfirst:\n{out}\nsecond:\n{again}"
+        );
+    }
+}
+
+#[test]
 fn impl_list_is_idempotent() {
     for src in [
         "class A impl X, Y, Z { }\nstruct B impl Q { n: i32; }\n",

@@ -789,7 +789,7 @@ impl<'a> P<'a> {
                 }
                 self.text("struct ");
                 self.ty_decl(d.name.ident, &d.generics, &d.requires);
-                self.impl_clause(&d.impls);
+                self.impl_clause(&d.impls, d.body_span.lo);
                 self.body_of_fields_methods(&d.fields, &d.methods, Some(span), d.body_span.lo);
             }
             ItemRef::Class(h) => {
@@ -811,7 +811,14 @@ impl<'a> P<'a> {
                         self.text("(");
                         self.ty(fd.ty);
                         self.text(")");
-                        self.impl_clause(&d.impls);
+                        // the head ends at `{` when a body follows, or at
+                        // the `;` for the bodiless spelling
+                        let head_end = if d.methods.is_empty() {
+                            span.hi
+                        } else {
+                            d.body_span.lo
+                        };
+                        self.impl_clause(&d.impls, head_end);
                         if d.methods.is_empty() {
                             self.text(";");
                         } else {
@@ -821,7 +828,7 @@ impl<'a> P<'a> {
                     }
                 }
                 if !printed {
-                    self.impl_clause(&d.impls);
+                    self.impl_clause(&d.impls, d.body_span.lo);
                     self.body_of_fields_methods(&d.fields, &d.methods, Some(span), d.body_span.lo);
                 }
             }
@@ -886,12 +893,13 @@ impl<'a> P<'a> {
     /// head (or the newtype `(T)`) and the body/terminator. A clause is a
     /// naming position: its types never wrap, so the list is joined flat
     /// and only comments can put it on more than one line.
-    fn impl_clause(&mut self, impls: &[TyRef]) {
+    fn impl_clause(&mut self, impls: &[TyRef], head_end: u32) {
         if impls.is_empty() {
             return;
         }
         self.sp();
         self.text("impl ");
+        let saved_drain = self.drain_hi;
         let mut line_commented = false;
         for (i, &t) in impls.iter().enumerate() {
             if i > 0 {
@@ -910,8 +918,16 @@ impl<'a> P<'a> {
             if i + 1 < impls.len() {
                 self.text(",");
             }
+            // a trailing run belongs to this entry only until the next
+            // entry (or the head's end) — never steal a comment that
+            // sits after a later token
+            let bound = impls
+                .get(i + 1)
+                .map_or(head_end, |&next| next.span(self.a).lo);
+            self.drain_hi = bound.min(head_end);
             line_commented = self.drain_trailing_line(self.content_end(span));
         }
+        self.drain_hi = saved_drain;
         // a line comment on the last entry closes the head — the body's
         // `{` or the newtype's `;` must start on the fresh line
         if line_commented {
