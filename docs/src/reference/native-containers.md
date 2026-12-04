@@ -94,8 +94,8 @@ guard). Drift between the halves never reaches a rut runtime.
 
 The crossing rule is the whole story ([value boundary](value-boundary.md)):
 primitives, `str` (hashed host-side by **content**), `bytes`, tuples and
-`?T` over those, and `opaque`. Map **values** cross as `opaque` — `set`
-stores the box unopened, `get` hands it back. Nothing native re-enters the
+`?T` over those, and `opaque`. A host map's **values** cross as
+`opaque` — `set` stores the box unopened, `get` hands it back. Nothing native re-enters the
 VM through a vtable, and no native signature has a type parameter.
 
 ## The typed box view
