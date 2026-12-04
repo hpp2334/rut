@@ -23,14 +23,8 @@ fn round_trip_and_determinism() {
         ("rut.jsonc", "{\"name\": \"app\"}"),
         ("src/mod.rut", "entry fn main() {}\n"),
         ("src/util/mod.rut", "pub fn one() -> i64 { return 1; }\n"),
-        (
-            "deps/pouch@e3b0c44298fc1c14/rut.jsonc",
-            "{\"name\": \"pouch\"}",
-        ),
-        (
-            "deps/pouch@e3b0c44298fc1c14/src/mod.rut",
-            "pub fn bag() {}\n",
-        ),
+        ("deps/gen@e3b0c44298fc1c14/rut.jsonc", "{\"name\": \"gen\"}"),
+        ("deps/gen@e3b0c44298fc1c14/src/mod.rut", "pub fn bag() {}\n"),
         ("README.md", "hello\n"),
     ]);
     let a = write_srczip(&entries).unwrap();
@@ -87,7 +81,7 @@ fn grammar_refusals() {
     ]);
     assert!(validate_grammar(&two).is_ok());
     // a dep dir that is not an identity
-    let bare = stage(&[("rut.jsonc", "{}"), ("deps/pouch/rut.jsonc", "{}")]);
+    let bare = stage(&[("rut.jsonc", "{}"), ("deps/gen/rut.jsonc", "{}")]);
     assert!(validate_grammar(&bare).is_err());
     // slip shapes
     let slip = stage(&[("rut.jsonc", "{}"), ("../evil.rut", "x")]);

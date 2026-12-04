@@ -357,7 +357,7 @@ async function main() {
         }
         // std is NOT ambient: none of its names complete for a doc that
         // declares no deps
-        for (const absent of ['Vec', 'HashMap', 'Logger', 'map_hput']) {
+        for (const absent of ['HashMap', 'Logger', 'map_hput']) {
             if (labels.includes(absent))
                 bad.push(`bare completion offers std's '${absent}' — std is not ambient`);
         }
@@ -387,7 +387,7 @@ async function main() {
             'utf8',
         );
         const pins = {};
-        for (const name of ['pouch', 'ink']) {
+        for (const name of ['nmapset', 'ink']) {
             const url = manifestText.match(
                 new RegExp(`"${name}"\\s*:\\s*\\{\\s*"url"\\s*:\\s*"([^"]+)"`),
             )[1];
@@ -396,7 +396,7 @@ async function main() {
         }
         return pins;
     })();
-    const POUCH_STORE_DIR = `.rut/deps/pouch@${stdPins.pouch.sha256.slice(0, 16)}`;
+    const NMAPSET_STORE_DIR = `.rut/deps/nmapset@${stdPins.nmapset.sha256.slice(0, 16)}`;
     const stdStoreFiles = (() => {
         const files = new Map();
         files.set(
@@ -431,7 +431,31 @@ async function main() {
                 `${dir}/meta.json`,
                 JSON.stringify({ name, url, sha256, format: 'zip', format_version: 1 }),
             );
-            if (name === 'ink') {
+            if (name === 'nmapset') {
+                // the unpack law: nmapset's zip carries its host dep as an
+                // embedded group under the extracted tree, and its own
+                // manifest points its path row into it — without the host
+                // rows the mounted classes analyze against a missing
+                // surface (and the check lane reports unknown types)
+                files.set(
+                    `${dir}/unpack/rut.jsonc`,
+                    JSON.stringify({
+                        name: 'nmapset',
+                        deps: { nmap_host: { path: 'deps/nmap_host' } },
+                    }),
+                );
+                files.set(
+                    `${dir}/unpack/deps/nmap_host/rut.jsonc`,
+                    fs.readFileSync(path.join(REPO, 'rut', 'nmap_host', 'rut.jsonc'), 'utf8'),
+                );
+                files.set(
+                    `${dir}/unpack/deps/nmap_host/src/nmap.d.rut`,
+                    fs.readFileSync(
+                        path.join(REPO, 'rut', 'nmap_host', 'src', 'nmap.d.rut'),
+                        'utf8',
+                    ),
+                );
+            } else if (name === 'ink') {
                 // the unpack law: ink's zip carries its host dep as an
                 // embedded group under the extracted tree, and ink's own
                 // manifest points its path row into it — the fixture
@@ -539,30 +563,30 @@ async function main() {
             `the std store mounts clean: ${JSON.stringify(wout)}`,
         );
         // std answers through the mounted world: the module tier lists
-        // the deps, the auto-import tier offers Vec (pouch is a DIRECT
+        // the deps, the auto-import tier offers HashMap (nmapset is a DIRECT
         // dep of the project, so the use insert rides the item)
         const projUri = 'file:///ws/stdproj/src/mod.rut';
         const projSrc = stdStoreFiles.get('/ws/stdproj/src/mod.rut');
         await std.analyze(projUri, projSrc);
         const bare = await std.complete(projUri, 0, 0, projSrc);
         const bareLabels = bare.map((i) => i.label);
-        if (!bareLabels.includes('Vec'))
+        if (!bareLabels.includes('HashMap'))
             bad.push(
-                `mounted-world bare completion lacks pouch's 'Vec' (${bareLabels.length} items)`,
+                `mounted-world bare completion lacks nmapset's 'HashMap' (${bareLabels.length} items)`,
             );
-        const vec = bare.find((i) => i.label === 'Vec');
-        if (vec && !/^pouch::Vec — import$/.test(vec.detail || '')) {
-            bad.push(`mounted 'Vec' is not the import offer: '${vec.detail}'`);
+        const hm = bare.find((i) => i.label === 'HashMap');
+        if (hm && !/^nmapset::HashMap — import$/.test(hm.detail || '')) {
+            bad.push(`mounted 'HashMap' is not the import offer: '${hm.detail}'`);
         }
         // the quick fix is the caret's offer: the same auto-import tier
         // answers a `quickfix` code action on the unresolved name (the
         // title IS the use line; the edit keys at the asking uri — the
         // crate's own envelope, so the exact key set is the law here too)
         const fixUri = 'file:///ws/stdproj/fix.rut';
-        const fixSrc = 'fn f(r: Vec) -> nil {\n}\n';
+        const fixSrc = 'fn f(r: HashMap) -> nil {\n}\n';
         await std.analyze(fixUri, fixSrc);
-        const [fixLine, fixCh] = posOf(fixSrc, 'Vec');
-        const actions = await std.codeActions(fixUri, fixLine, fixCh + 'Vec'.length);
+        const [fixLine, fixCh] = posOf(fixSrc, 'HashMap');
+        const actions = await std.codeActions(fixUri, fixLine, fixCh + 'HashMap'.length);
         if (actions.length !== 1) {
             bad.push(`codeActions answers exactly one row: ${JSON.stringify(actions)}`);
         }
@@ -570,7 +594,7 @@ async function main() {
         if (row) {
             eqKeys(row, ['title', 'kind', 'edit'], 'codeAction');
             eqKeys(row.edit, ['changes'], 'codeAction.edit');
-            if (row.title !== 'use pouch::Vec;')
+            if (row.title !== 'use nmapset::HashMap;')
                 bad.push(`the quick fix's title is the use line: '${row.title}'`);
             if (row.kind !== 'quickfix') bad.push(`the quick fix's kind: '${row.kind}'`);
             const keyed = row.edit.changes[fixUri];
@@ -582,7 +606,7 @@ async function main() {
                 const { range, newText } = keyed[0];
                 if (range.start.line !== 0 || range.start.character !== 0)
                     bad.push(`the quick fix lands at the body top: ${JSON.stringify(range)}`);
-                if (newText !== 'use pouch::Vec;\n')
+                if (newText !== 'use nmapset::HashMap;\n')
                     bad.push(`the quick fix's edit text: '${newText}'`);
             }
         }
@@ -592,7 +616,7 @@ async function main() {
     // ---- plan3 phase 2 (A3): the TYPE TIER at an annotation boundary —
     // `let v: u⏐` offers the primitive table (u8..u64), never the
     // keyword table, fns, or locals; and (A6 pin) the brace form of a
-    // use — `use pouch::{ ⏐` — offers the module's exports. ----
+    // use — `use nmapset::{ ⏐` — offers the module's exports. ----
     {
         const uri = 'file:///ws/e2e-type-tier.rut';
         const src = 'fn go() -> nil {\n    let v: u\n}\n';
@@ -609,15 +633,15 @@ async function main() {
 
         // A6 pin: the brace form rides the names tier (`{` is a trigger
         // char — the extension fires the request on the keystroke)
-        // through the MOUNTED pouch (the store world above — std rides
+        // through the MOUNTED nmapset (the store world above — std rides
         // the dep lane, never the ambient wasm)
-        const bsrc = 'use pouch::{\nfn main() -> nil {\n}\n';
+        const bsrc = 'use nmapset::{\nfn main() -> nil {\n}\n';
         const buri = 'file:///ws/e2e-use-brace.rut';
         await std.analyze(buri, bsrc);
-        const bitems = await std.complete(buri, 0, 'use pouch::{'.length, bsrc);
+        const bitems = await std.complete(buri, 0, 'use nmapset::{'.length, bsrc);
         const blabels = bitems.map((i) => i.label);
-        if (!blabels.includes('Vec'))
-            bad.push(`use brace form lacks pouch's 'Vec' (got ${blabels.join(', ')})`);
+        if (!blabels.includes('HashMap'))
+            bad.push(`use brace form lacks nmapset's 'HashMap' (got ${blabels.join(', ')})`);
         smokes++;
     }
 
@@ -1029,17 +1053,17 @@ async function main() {
         smokes++;
     }
 
-    // STDLIB through the DEP LANE: `use pouch::{ Vec }` jumps into the
+    // STDLIB through the DEP LANE: `use nmapset::{ HashMap }` jumps into the
     // STORE-MOUNTED source — the response carries the walk's own file
     // spelling (the store's unpack tree, derived from the lock pin) and
-    // the span of the declaring ident in the REAL pouch source the
+    // the span of the declaring ident in the REAL nmapset source the
     // fixture serves
     {
         const uri = 'file:///ws/e2e-def-std.rut';
         const src = [
-            'use pouch::{ Vec };',
+            'use nmapset::{ HashMap };',
             'fn main() -> nil {',
-            '    let v = Vec.new();',
+            '    let m: HashMap<str, i32> = HashMap();',
             '}',
             '',
         ].join('\n');
@@ -1049,10 +1073,17 @@ async function main() {
                 `def-std probe doc has ${a.diags.length} diagnostic(s): ${JSON.stringify(a.diags[0])}`,
             );
         }
-        const real = fs.readFileSync(path.join(REPO, 'rut', 'pouch', 'src', 'mod.rut'), 'utf8');
-        const wantUri = `${POUCH_STORE_DIR}/unpack/src/mod.rut`;
-        const want = { uri: wantUri, range: identAt(real, /^pub class Vec/, 'Vec'), len: 3 };
-        let locs = await std.definition(uri, ...identAt(src, /^use pouch::\{ Vec \};/, 'Vec'));
+        const real = fs.readFileSync(path.join(REPO, 'rut', 'nmapset', 'src', 'mod.rut'), 'utf8');
+        const wantUri = `${NMAPSET_STORE_DIR}/unpack/src/mod.rut`;
+        const want = {
+            uri: wantUri,
+            range: identAt(real, /^pub class HashMap/, 'HashMap'),
+            len: 7,
+        };
+        let locs = await std.definition(
+            uri,
+            ...identAt(src, /^use nmapset::\{ HashMap \};/, 'HashMap'),
+        );
         if (!locs.length || locs[0].uri !== wantUri) {
             bad.push(
                 `std jump lost the store-mounted source path (got ${JSON.stringify(locs.map((l) => l.uri))})`,
@@ -1060,7 +1091,7 @@ async function main() {
         } else {
             eqRange(locs, want, 'std use name');
         }
-        locs = await std.definition(uri, ...identAt(src, /let v = Vec\.new\(\);/, 'Vec'));
+        locs = await std.definition(uri, ...identAt(src, /let m: HashMap<str, i32>/, 'HashMap'));
         if (!locs.length || locs[0].uri !== wantUri) {
             bad.push(
                 `std usage jump lost the store-mounted source path (got ${JSON.stringify(locs.map((l) => l.uri))})`,
@@ -1162,8 +1193,8 @@ async function main() {
     // ---- phase 3 (lsp-features): INLAY hints through the SHIPPED
     // artifact. CORPUS ground truth: every hint's label is checked
     // against the source's own decl lines (an annotation elsewhere in the
-    // file, the callee's ret, or the stdlib's true pouch decl — the
-    // MOUNTED pouch, std being a dep like any other now). ----
+    // file, the callee's ret, or the stdlib's true nmapset decl — the
+    // MOUNTED nmapset, std being a dep like any other now). ----
     {
         const digestPath = path.join(REPO, 'examples', '02-digest', 'src', 'mod.rut');
         const digestSrc = fs.readFileSync(digestPath, 'utf8');
@@ -1219,17 +1250,17 @@ async function main() {
             /^fn hex_val\(c: str\) -> i32 \{/m,
             'digest str let',
         );
-        // `let d = hex_digits();` → Vec<str> — GT: the file's ANNOTATED
-        // `let d: Vec<str> = Vec::new();` three lines up (the corpus spells
-        // the paths grammar's `::` since fe7b5f94)
+        // `let d = hex_digits();` → [str] — GT: the file's ANNOTATED
+        // `let d: [str] = [];` three lines up (the corpus spells the
+        // array shape)
         hintAt(
             digestSrc,
             /let d = hex_digits\(\);/,
             'd',
-            ': Vec<str>',
+            ': [str]',
             1,
-            /^ {4}let d: Vec<str> = Vec::new\(\);/m,
-            'digest vec let',
+            /^ {4}let d: \[str\] = \[\];/m,
+            'digest array let',
         );
         // `let v = hex_val(f"{c}");` → i32 — GT: the callee's `-> i32` ret
         hintAt(
@@ -1264,12 +1295,46 @@ async function main() {
             /^fn hex_val\(c: str\) -> i32 \{/m,
             'digest free-call param',
         );
-        // PARAMETER hint through the CROSS-FILE method: `d.push(f"{c}")` →
-        // `v:` — GT: the TRUE stdlib decl `pub fn push(self, v: T)`
-        const pouchSrc = fs.readFileSync(path.join(REPO, 'rut', 'pouch', 'src', 'mod.rut'), 'utf8');
-        hintAt(digestSrc, /d\.push\(f"\{c\}"\);/, 'f', 'v:', 2, null, 'digest push param');
-        if (!/pub fn push\(self, v: T\) -> nil/.test(pouchSrc)) {
-            bad.push('digest push param: ground-truth push decl missing from pouch src/mod.rut');
+        // PARAMETER hints through a CROSS-FILE method: `m.put("a", 1)` →
+        // `k:` / `v:` — GT: the TRUE stdlib decl
+        // `pub fn put(self, k: K, v: V)` in the mounted nmapset
+        const mapUri = 'file:///ws/e2e-inlay-map.rut';
+        const mapSrc = [
+            'use nmapset::{ HashMap };',
+            'fn go() -> nil {',
+            '    let m: HashMap<str, i32> = HashMap();',
+            '    m.put("a", 1);',
+            '}',
+            '',
+        ].join('\n');
+        const ma = await std.analyze(mapUri, mapSrc);
+        if (ma.diags.length !== 0) {
+            bad.push(
+                `map inlay probe has ${ma.diags.length} diagnostic(s): ${JSON.stringify(ma.diags[0])}`,
+            );
+        }
+        const mapHints = await std.inlayHint(
+            mapUri,
+            { line: 0, character: 0 },
+            { line: 9999, character: 0 },
+        );
+        const mapHintAt = (needle, wantLabel, what) => {
+            const [line, ch] = posOnLine(mapSrc, /m\.put\(/, needle);
+            const h = mapHints.find((x) => x.position.line === line && x.position.character === ch);
+            if (!h || h.label !== wantLabel || h.kind !== 2) {
+                bad.push(
+                    `${what}: got ${JSON.stringify(h?.label)} kind ${h?.kind}, wanted ${JSON.stringify(wantLabel)} kind 2`,
+                );
+            }
+        };
+        mapHintAt('"a"', 'k:', 'map put key param');
+        mapHintAt('1', 'v:', 'map put value param');
+        const nmapsetSrc = fs.readFileSync(
+            path.join(REPO, 'rut', 'nmapset', 'src', 'mod.rut'),
+            'utf8',
+        );
+        if (!/pub fn put\(self, k: K, v: V\) -> bool/.test(nmapsetSrc)) {
+            bad.push('map put param: ground-truth put decl missing from nmapset src/mod.rut');
         }
         // the hover-consistency law, gated through the artifact: the
         // hint's type text IS what hover shows for the same binding
@@ -1289,7 +1354,7 @@ async function main() {
     }
 
     // ---- phase 3: for-of corpus ground truth — the element of an
-    // ANNOTATED Vec<i32> types the loop variable, in a second corpus
+    // ANNOTATED [i32] types the loop variable, in a second corpus
     // file (demo/src/examples/closures-generics/src/mod.rut) ----
     {
         const cgPath = path.join(
@@ -1330,13 +1395,13 @@ async function main() {
             }
         };
         // `for (let x of xs)` → i32 — GT: the iterable's own annotation
-        // `fn sum(xs: Vec<i32>)`: the element of Vec<i32> IS i32
+        // `fn sum(xs: [i32])`: the element of [i32] IS i32
         hintAt(/for \(let x of xs\) \{/, 'x', ': i32', 'for-of elem');
         // `let total = 0;` → i32 — the RFC 0007 literal default, GT:
         // the file's annotated `a: i32` closure params
         hintAt(/let total = 0;/, 'total', ': i32', 'literal default');
-        if (!/fn sum\(xs: Vec<i32>\) -> i32 \{/.test(cgSrc)) {
-            bad.push('for-of elem: ground-truth Vec<i32> annotation missing');
+        if (!/fn sum\(xs: \[i32\]\) -> i32 \{/.test(cgSrc)) {
+            bad.push('for-of elem: ground-truth [i32] annotation missing');
         }
         smokes++;
     }
@@ -1787,31 +1852,37 @@ async function main() {
             },
             `path row: ${JSON.stringify(row('server'))}`,
         );
-        const pouchRow = row('pouch');
-        assert.strictEqual(pouchRow.source.kind, 'url');
+        // the URL pin law is probed through the stdproj fixture the walked
+        // world carries (03-plugin's url rows are phase-4-owned): parse
+        // the fixture's manifest and lock, then assert the parsed row
+        // answers the lock-sourced pin
+        const stdprojManifest = stdStoreFiles.get('/ws/stdproj/rut.jsonc');
+        const pinTable = await dep.parseManifest(stdprojManifest);
+        const urlRow = pinTable.deps.find((r) => r.source.kind === 'url');
+        assert.ok(urlRow, 'the stdproj fixture carries a url dep');
         // the expected URL comes from the FIXTURE's own bytes, never a
-        // hardcoded tag here — a std-tag sweep edits rut.jsonc and this
+        // hardcoded tag here — a std-tag sweep edits the fixture and this
         // gate follows it, so the two can never drift again (a pinned
         // std-v8 URL once failed this lane BEFORE the corpus lock ran and
         // masked the alignment verdict entirely)
-        const pouchUrl = manifest.match(/"pouch"\s*:\s*\{\s*"url"\s*:\s*"([^"]+)"/)[1];
-        assert.ok(pouchUrl, 'the fixture manifest carries a pouch url dep');
-        assert.strictEqual(pouchRow.source.url, pouchUrl);
+        const url = JSON.parse(stdprojManifest).deps[urlRow.name].url;
+        assert.ok(url, `the stdproj fixture carries a ${urlRow.name} url dep`);
+        assert.strictEqual(urlRow.source.url, url);
         // the manifest grammar retires `sha256` ({ "url": ... } only) —
         // the parsed row's pin is LOCK-SOURCED (the pin is law at the
         // mount door): the walk remembered the pins, and every url row
         // they cover answers the pin
-        const lock = fs.readFileSync(path.join(path.dirname(manifestPath), 'rut.lock'), 'utf8');
-        const lockPouch = lock.match(/\{[^{}]*"pkg"\s*:\s*"pouch"[^{}]*\}/)[0];
-        assert.strictEqual(
-            lockPouch.match(/"url"\s*:\s*"([^"]+)"/)[1],
-            pouchUrl,
-            'the lock row rides the manifest url',
+        const lockRow = JSON.parse(stdStoreFiles.get('/ws/stdproj/rut.lock')).deps.find(
+            (d) => d.pkg === urlRow.name,
         );
-        const pin = lockPouch.match(/"sha256"\s*:\s*"([0-9a-f]{64})"/)[1];
-        assert.ok(pin, 'the lock pins the pouch source zip (hex64)');
+        assert.strictEqual(lockRow.url, url, 'the lock row rides the manifest url');
+        const pin = lockRow.sha256;
+        assert.ok(
+            /^[0-9a-f]{64}$/.test(pin),
+            `the lock pins the ${urlRow.name} source zip (hex64)`,
+        );
         assert.strictEqual(
-            pouchRow.source.sha256,
+            urlRow.source.sha256,
             pin,
             'the parsed row answers the lock-sourced pin',
         );
@@ -1820,9 +1891,9 @@ async function main() {
         // source zips at immutable std-vNN tags) — all derived from
         // fixture bytes, so a std-tag sweep edits the fixtures and this
         // gate follows; no constant here can drift
-        const pouchZip = fs.readFileSync(path.join(REPO, pouchUrl.match(/rut@[^/]+\/(.+)$/)[1]));
+        const zip = fs.readFileSync(path.join(REPO, url.match(/rut@[^/]+\/(.+)$/)[1]));
         assert.strictEqual(
-            crypto.createHash('sha256').update(pouchZip).digest('hex'),
+            crypto.createHash('sha256').update(zip).digest('hex'),
             pin,
             'the lock pin matches the committed zip bytes',
         );
@@ -1831,10 +1902,10 @@ async function main() {
         // cache_path); the binding never hashes, so the gate recomputes
         // the SAME digest over the fixture URL and the row must equal it
         // — derived, never a pinned constant
-        const pouchExt = path.posix.extname(pouchUrl);
+        const ext = path.posix.extname(url);
         assert.strictEqual(
-            pouchRow.source.cache_path,
-            `.rut/cache/${crypto.createHash('sha256').update(pouchUrl).digest('hex')}${pouchExt}`,
+            urlRow.source.cache_path,
+            `.rut/cache/${crypto.createHash('sha256').update(url).digest('hex')}${ext}`,
         );
         assert.deepStrictEqual(table.dev_deps, []);
         // the peer row set is gone from the wire (the retired `[peer-deps]`

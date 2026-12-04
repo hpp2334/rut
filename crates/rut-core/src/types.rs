@@ -269,8 +269,8 @@ pub enum TyKind {
     /// immutable raw byte buffer cell (the language's binary
     /// data type); contiguous, content-compared, COW-shared like `Str`
     Bytes,
-    /// heap array cell — runtime length, non-growable. The
-    /// growable `Vec<T>` is a rut class over it (`pouch`).
+    /// heap array cell — runtime length, growable in place (the
+    /// one-sequence law: `[T]` is the only sequence).
     Array {
         elem: TypeId,
     },
@@ -641,7 +641,7 @@ impl TypeTable {
     }
 
     pub fn intern(&mut self, ty: RutType) -> TypeId {
-        // structural interning for anonymous instantiations (Vec<T>, fn(..)...)
+        // structural interning for anonymous instantiations (Box<T>, fn(..)...)
         // — names are IdentIds, so the dedup key compare is an integer compare
         let own_base = self
             .scope_base

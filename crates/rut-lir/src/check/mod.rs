@@ -2132,7 +2132,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// Register `concrete` in `inst_data` when it spells a LOCAL
-    /// generic class's instantiation (`JsonVec<Row>`) whose row arrived
+    /// generic class's instantiation (`JsonArr<Row>`) whose row arrived
     /// carried (the seed block's dedup) and no value use has minted the
     /// inst row yet. A no-op for every other shape.
     pub fn ensure_local_inst_row(&mut self, concrete: TypeId) {

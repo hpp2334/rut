@@ -18,10 +18,10 @@
 //!    first-mount-wins, and the scope ledgers namespace per archive
 //!    (independently packed bundles never argue about a number).
 //! 4. **The generic law, flipped** — the engine's owner-anchored
-//!    instantiation law over the CDN: a compiled std bundle carries its
-//!    generic BODIES as templates (v22), so it serves consumer-spelled
-//!    shapes at the consumer's link (`Vec<i64>` from a bundle-mounted
-//!    pouch compiles and runs). A bundle whose binary carries no
+//!    instantiation law over the CDN: a compiled generic bundle carries
+//!    its generic BODIES as templates (v22), so it serves consumer-spelled
+//!    shapes at the consumer's link (`Box<i64>` from a bundle-mounted
+//!    `gen` compiles and runs). A bundle whose binary carries no
 //!    template bodies — torn or doctored — refuses loudly at mount.
 //!    Determinism: same bundle + same consumer ⇒ byte-identical output.
 //! 5. **The concrete-lib law** — a compiled concrete-class lib (the
@@ -42,7 +42,6 @@ use common::{empty, load, pack_bin, write_lock, Table};
 /// packs. The live zip rows are the lock's: crates/rut-cli/template/
 /// rut.lock (the lock is the carrier).
 const PKGS: &[(&str, &str)] = &[
-    ("pouch", "pouch"),
     ("flow", "flow"),
     ("nmapset", "nmapset"),
     ("strbuild", "strbuild"),
@@ -73,6 +72,14 @@ fn artifact(key: &str) -> (String, Vec<u8>) {
     let bytes = pack_bin(&tree, &empty()).unwrap_or_else(|e| panic!("pack rut/{key}: {e}"));
     let url = format!("https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/{key}.rutbundle");
     (url, bytes)
+}
+
+/// The hermetic generic fixture packed as the same kind of archive: a
+/// compiled `gen/Box<T>` bundle (its `base` path dep rides its closure).
+fn gen_artifact() -> (String, Vec<u8>) {
+    let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/sibs/gen"));
+    let bytes = pack_bin(&tree, &empty()).unwrap_or_else(|e| panic!("pack gen fixture: {e}"));
+    ("https://fixtures.test/gen.rutbundle".to_string(), bytes)
 }
 
 /// Write a consumer app over the given dep rows + source, load it
@@ -115,6 +122,9 @@ fn load_and_compile(
         .map_err(|e| e.to_string())?;
     Ok(g.graph.diags.iter().map(|d| d.msg.clone()).collect())
 }
+
+/// The consumer-spelled shape served by the hermetic generic fixture.
+const BOX_APP: &str = "use gen::{ Box };\n\nentry fn main() -> i32 {\n    let items: Box<i64> = Box::new();\n    items.push(7);\n    return items.len() as i32;\n}\n";
 
 #[test]
 fn every_toolchain_tree_packs_clean() {
@@ -160,7 +170,7 @@ fn retired_manifest_keys_refuse_at_the_parse() {
 }
 
 #[test]
-fn the_six_pin_set_loads_and_duplicates_first_mount_wins() {
+fn the_four_pin_set_loads_and_duplicates_first_mount_wins() {
     // 06-github-viewer-cli's pin set, loaded over the fresh-packed
     // artifacts: two archives (json's and http's) carry the SAME
     // strbuild (+ strbuild_host) groups — first-mount-wins mounts one
@@ -170,12 +180,12 @@ fn the_six_pin_set_loads_and_duplicates_first_mount_wins() {
     // (the concrete surface law — no owner-anchored instantiation).
     let mut table = BTreeMap::new();
     let mut rows = String::new();
-    for key in ["futures", "http", "json", "nmapset", "pouch"] {
+    for key in ["futures", "http", "json", "nmapset"] {
         let (url, bytes) = artifact(key);
         rows.push_str(&format!("\"{key}\": {{\"url\": \"{url}\"}},\n"));
         table.insert(url, bytes);
     }
-    let base = rut_testkit::Scratch::new("std-cdn-six");
+    let base = rut_testkit::Scratch::new("std-cdn-four");
     let diags = load_and_compile(
         &base,
         &rows,
@@ -185,7 +195,7 @@ fn the_six_pin_set_loads_and_duplicates_first_mount_wins() {
         // app's own members (structural, local dispatch)
         "use json::{ JsonWriter };\n\nclass Item { name: str; n: i64; \n    pub fn encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.end_object();\n    }\n}\n\nentry fn main() -> str {\n    let w = JsonWriter::new();\n    let it = Item { name: \"a\", n: 1 };\n    it.encode(w);\n    let (s, e) = w.finish();\n    if (e != nil) { return \"err\"; }\n    return s!;\n}\n",
     )
-    .expect("the six-pin world loads");
+    .expect("the four-pin world loads");
     assert!(diags.is_empty(), "{}", diags.join("; "));
 }
 
@@ -198,8 +208,8 @@ fn a_generic_owning_bundle_without_template_bodies_refuses_at_mount() {
     // rides), its templates section emptied, re-written into an
     // archive. The mount refuses LOUDLY (the earliest point the decoded
     // program is in hand), naming the fix.
-    let (url, bytes) = artifact("pouch");
-    let parsed = rut_driver::bundle::parse_bundle(&bytes).expect("parse the pouch pack");
+    let (url, bytes) = gen_artifact();
+    let parsed = rut_driver::bundle::parse_bundle(&bytes).expect("parse the gen pack");
     assert!(
         !parsed.iter().any(|(n, _)| n == "mod.rut"),
         "the fresh pack carries no source (the delivery law: ledger | templates)"
@@ -208,8 +218,7 @@ fn a_generic_owning_bundle_without_template_bodies_refuses_at_mount() {
         .into_iter()
         .map(|(n, b)| {
             if n == "mod.rutc" {
-                let mut prog =
-                    rut_core::binary::decode(&b).expect("decode the pouch module binary");
+                let mut prog = rut_core::binary::decode(&b).expect("decode the gen module binary");
                 prog.templates.clear();
                 prog.template_stubs.clear();
                 (n, rut_core::binary::encode(&prog))
@@ -224,15 +233,12 @@ fn a_generic_owning_bundle_without_template_bodies_refuses_at_mount() {
     table.insert(url.clone(), torn_bytes.clone());
     let err = load_and_compile(
         &base,
-        &format!("\"pouch\": {{\"url\": \"{url}\"}}"),
+        &format!("\"gen\": {{\"url\": \"{url}\"}}"),
         table,
-        "use pouch::{ Vec };\n\nentry fn main() -> i32 {\n    let items: Vec<i64> = Vec<i64>::new();\n    items.push(7);\n    return items.len() as i32;\n}\n",
+        BOX_APP,
     )
     .expect_err("the torn bundle refuses at mount");
-    assert!(
-        err.contains("`pouch` owns an open generic surface"),
-        "{err}"
-    );
+    assert!(err.contains("`gen` owns an open generic surface"), "{err}");
     assert!(err.contains("no template bodies"), "{err}");
     assert!(err.contains("re-pack the directory"), "{err}");
 }
@@ -240,26 +246,25 @@ fn a_generic_owning_bundle_without_template_bodies_refuses_at_mount() {
 #[test]
 fn a_doctored_bundle_missing_one_template_row_refuses_loudly() {
     // the anti-doctoring seam's FINE form: a bundle whose templates
-    // section merely LOSES one row (a doctored `Vec::push`) decodes and
+    // section merely LOSES one row (a doctored `Box::push`) decodes and
     // mounts — the binary looks whole — but the consumer-spelled shape
     // the removed row served is answered by neither the pack-time
     // ledger nor the remaining templates, and the link refuses loudly
     // instead of fabricating a bodyless method row (the v22 delivery
     // law: ledger | templates | refusal — never a fabricated `Method
     // { fid: 0 }`)
-    let (url, bytes) = artifact("pouch");
-    let parsed = rut_driver::bundle::parse_bundle(&bytes).expect("parse the pouch pack");
+    let (url, bytes) = gen_artifact();
+    let parsed = rut_driver::bundle::parse_bundle(&bytes).expect("parse the gen pack");
     let torn: Vec<(String, Vec<u8>)> = parsed
         .into_iter()
         .map(|(n, b)| {
             if n == "mod.rutc" {
-                let mut prog =
-                    rut_core::binary::decode(&b).expect("decode the pouch module binary");
-                // drop exactly one method-body template row: Vec::push
+                let mut prog = rut_core::binary::decode(&b).expect("decode the gen module binary");
+                // drop exactly one method-body template row: Box::push
                 let before = prog.templates.len();
                 prog.templates.retain(|t| match &t.kind {
                     rut_core::binary::TemplateKind::Method { data, name } => {
-                        !(prog.interner.name(*data) == "Vec" && prog.interner.name(*name) == "push")
+                        !(prog.interner.name(*data) == "Box" && prog.interner.name(*name) == "push")
                     }
                     _ => true,
                 });
@@ -277,9 +282,9 @@ fn a_doctored_bundle_missing_one_template_row_refuses_loudly() {
     table.insert(url.clone(), torn_bytes.clone());
     let diags = load_and_compile(
         &base,
-        &format!("\"pouch\": {{\"url\": \"{url}\"}}"),
+        &format!("\"gen\": {{\"url\": \"{url}\"}}"),
         table,
-        "use pouch::{ Vec };\n\nentry fn main() -> i32 {\n    let items: Vec<i64> = Vec<i64>::new();\n    items.push(7);\n    return items.len() as i32;\n}\n",
+        BOX_APP,
     )
     .expect("the world loads — the refusal is the compile's diag");
     let err = diags.join("; ");
@@ -337,23 +342,23 @@ fn load_compile_run(
 }
 
 #[test]
-fn a_consumer_spelled_shape_compiles_from_a_bundle_mounted_pouch() {
-    // THE FLIPPED LAW: a compiled pouch whose binary carries the
+fn a_consumer_spelled_shape_compiles_from_a_bundle_mounted_gen() {
+    // THE FLIPPED LAW: a compiled gen whose binary carries the
     // generic bodies as templates (v22) serves consumer-spelled shapes
     // at the consumer's LINK — a shape the ledger lacks monomorphizes
     // from the template with owner = the pkg's spec, and the linked
     // program runs. Nothing persists: the `.rutc` bytes stay pack-time.
-    let (url, bytes) = artifact("pouch");
-    let base = rut_testkit::Scratch::new("std-cdn-vec");
+    let (url, bytes) = gen_artifact();
+    let base = rut_testkit::Scratch::new("std-cdn-gen");
     let mut table = BTreeMap::new();
     table.insert(url.clone(), bytes.clone());
     let (diags, program, _session) = load_compile_run(
         &base,
-        &format!("\"pouch\": {{\"url\": \"{url}\"}}"),
+        &format!("\"gen\": {{\"url\": \"{url}\"}}"),
         table,
-        "use pouch::{ Vec };\n\nentry fn main() -> i32 {\n    let items: Vec<i64> = Vec<i64>::new();\n    items.push(7);\n    items.push(9);\n    return items.len() as i32;\n}\n",
+        "use gen::{ Box };\n\nentry fn main() -> i32 {\n    let items: Box<i64> = Box::new();\n    items.push(7);\n    items.push(9);\n    return items.len() as i32;\n}\n",
     )
-    .expect("the CDN-pouch world loads");
+    .expect("the CDN-gen world loads");
     assert!(diags.is_empty(), "{}", diags.join("; "));
     let prog = rut_core::link::flatten(program.expect("linked"));
     rut_vm::verify::verify(&prog).expect("verify");
@@ -383,7 +388,7 @@ fn mixed_dir_and_archive_of_one_pkg_bind_per_row() {
     // never per name.
     let mut table = BTreeMap::new();
     let mut rows = String::new();
-    for key in ["json", "pouch", "nmapset"] {
+    for key in ["json", "nmapset"] {
         let (url, bytes) = artifact(key);
         rows.push_str(&format!("\"{key}\": {{\"url\": \"{url}\"}},\n"));
         table.insert(url, bytes);
@@ -433,8 +438,8 @@ fn the_load_time_compile_is_deterministic() {
     // same bundle + same consumer ⇒ byte-identical output: the
     // on-demand compilation is the deterministic compiler over the same
     // inputs — no clocks, no iteration-order hazards
-    let (url, bytes) = artifact("pouch");
-    let src = "use pouch::{ Vec };\n\nentry fn main() -> i32 {\n    let items: Vec<i64> = Vec<i64>::new();\n    items.push(7);\n    return items.len() as i32;\n}\n";
+    let (url, bytes) = gen_artifact();
+    let src = BOX_APP;
     let mut outs: Vec<Vec<u8>> = Vec::new();
     for run in 0..2 {
         let base = rut_testkit::Scratch::new(&format!("std-cdn-det-{run}"));
@@ -442,7 +447,7 @@ fn the_load_time_compile_is_deterministic() {
         table.insert(url.clone(), bytes.clone());
         let (diags, program, _session) = load_compile_run(
             &base,
-            &format!("\"pouch\": {{\"url\": \"{url}\"}}"),
+            &format!("\"gen\": {{\"url\": \"{url}\"}}"),
             table,
             src,
         )

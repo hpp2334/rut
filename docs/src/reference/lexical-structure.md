@@ -123,7 +123,7 @@ sugar over it.
 ## Naming conventions (enforced)
 
 - **Types are PascalCase** — user types and parameterized types:
-  `Vec<T>`, `[T]`, `Weak<T>`, `opaque`, `LaunchedFutureHandle<T>`,
+  `JsonArr<T>`, `[T]`, `Weak<T>`, `opaque`, `LaunchedFutureHandle<T>`,
   `Point`, `Drawable`.
   Scalars and simple buffers stay lowercase: `i32`, `u8`, `f32`, `bool`,
   `str`, `bytes`.
@@ -140,8 +140,8 @@ sugar over it.
   `JsonI64(64)` — the compiler-provided positional mint (see
   [Newtypes](classes.md#newtypes-the-one-field-wrapper)). Only the
   primitives' own type-method surfaces keep the other call forms:
-  `bytes::zeroed(n)`, `opaque(v)`, the repeat `[v; n]`, and
-  `Vec<T>::from(..)` (see
+  `bytes::zeroed(n)`, `bytes::from(a)`, `opaque(v)`, and the repeat
+  `[v; n]` (see
   [Built-in generic types](builtin-generic-types.md)).
 - The trailing-`$` marker is kept meaningful by this style rule alone;
   the compiler attaches no semantics to it.

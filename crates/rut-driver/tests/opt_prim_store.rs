@@ -1,11 +1,11 @@
 //! The primitive-optional element store (the nmapset-round2
-//! phase-2 repr): a `[?prim]` backing — `pouch`'s `Vec<T>::buf` included —
-//! holds each element as a raw payload plus a one-byte nil tag instead of a
-//! boxed one-slot cell. The element ops lower to the `OptPrim` repr family
-//! (the store elision removes the per-store `makeopt`; the deref fold
-//! removes the per-read mint), reads answer value semantics (a fresh opt
-//! value), the release walk contributes no children for the raw store, and
-//! the module binary VERSION bumps to 6 to reject stale artifacts.
+//! phase-2 repr): a `[?prim]` array backing holds each element as a raw
+//! payload plus a one-byte nil tag instead of a boxed one-slot cell. The
+//! element ops lower to the `OptPrim` repr family (the store elision
+//! removes the per-store `makeopt`; the deref fold removes the per-read
+//! mint), reads answer value semantics (a fresh opt value), the release
+//! walk contributes no children for the raw store, and the module binary
+//! VERSION bumps to 6 to reject stale artifacts.
 //!
 //! Reference payloads (`?str`, `?record`) keep the cell backing — the
 //! nmapset `get`-staleness parity test in `nmapset.rs` pins that side
@@ -14,8 +14,6 @@
 use std::rc::Rc;
 
 use rut_driver::Mode;
-
-const POUCH_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/pouch");
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -42,20 +40,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
 }
 
 fn world_with(app_src: &str) -> rut_driver::Bundle {
-    // the root DECLARES its pouch use (the nmapset worlds extend the
-    // world and the declaration beside it)
-    rut_native::dir_pkgs(std::path::Path::new(POUCH_DIR))
-        .expect("mount pouch")
-        .pkgs()
-        .iter()
-        .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
-        .pkg(
-            rut_driver::Pkg::builder("app_main", app_src, Mode::Impl)
-                .manifest(rut_driver::Manifest::lib("app_main", &["nmapset", "pouch"]))
-                .build(),
-        )
-        .build()
+    rut_driver::BundleBuilder::module("app_main", app_src, Mode::Impl).build()
 }
 
 /// The chain's graph over a composed world — the entrypoint is
@@ -363,15 +348,14 @@ fn iteration_order_unchanged() {
     );
 }
 
-/// The growable path: `Vec<i64>`'s `buf: [?i64]` rides the same raw store —
-/// push through several grows, replace, and read back.
+/// The growable path: a `[?i64]` array rides the same raw store — push
+/// through several grows, replace, iterate, and pop the tail back.
 #[test]
-fn vec_backing_rides_the_prim_store() {
+fn opt_array_rides_the_prim_store() {
     let checksum = run_main(
         r#"
-        use pouch::{ Vec };
         entry fn main() -> i64 {
-            let v: Vec<i64> = Vec::new();
+            let v: [?i64] = [];
             for (let i = 0; i < 5000; i += 1) {
                 v.push((i as i64).wrapping_mul(3));
             }
@@ -390,7 +374,11 @@ fn vec_backing_rides_the_prim_store() {
                     want = want.wrapping_add((i as i64).wrapping_mul(3));
                 }
             }
-            if (s == want && v.len() == 5000) {
+            let p1 = v.pop();
+            let p2 = v.pop();
+            let p3 = v.pop();
+            let popped = p1! == 14997 && p2! == 14994 && p3! == 14991;
+            if (s == want && v.len() == 4997 && popped) {
                 return 333;
             }
             return -333;
@@ -399,7 +387,7 @@ fn vec_backing_rides_the_prim_store() {
     );
     assert_eq!(
         checksum, 333,
-        "Vec<i64> over the raw backing must push/grow/replace/iterate exactly"
+        "a [?i64] array over the raw backing must push/grow/replace/iterate/pop exactly"
     );
 }
 
@@ -498,20 +486,15 @@ fn nmapset_primitive_values_round_trip_through_the_raw_sidecar() {
         }
     "#;
     // nmapset pulls the `nmap_host` host pkg through its own [deps]
-    let world = rut_native::dir_pkgs(std::path::Path::new(POUCH_DIR))
-        .expect("mount pouch")
+    let world = rut_native::dir_pkgs(std::path::Path::new(NMAPSET_DIR))
+        .expect("mount nmapset")
         .pkgs()
         .iter()
-        .chain(
-            rut_native::dir_pkgs(std::path::Path::new(NMAPSET_DIR))
-                .expect("mount nmapset")
-                .pkgs(),
-        )
         .cloned()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
         .pkg(
             rut_driver::Pkg::builder("app_main", src, Mode::Impl)
-                .manifest(rut_driver::Manifest::lib("app_main", &["nmapset", "pouch"]))
+                .manifest(rut_driver::Manifest::lib("app_main", &["nmapset"]))
                 .build(),
         )
         .build();
@@ -553,16 +536,15 @@ fn nmapset_primitive_values_round_trip_through_the_raw_sidecar() {
 }
 
 /// The release walk contributes NO children for a raw-store array (the
-/// plan's "drop/release skips slot release"): a long `Vec<i64>` run's VM
+/// plan's "drop/release skips slot release"): a long `[?i64]` run's VM
 /// heap peak stays at the block + transient level — the boxed era's
 /// per-element cells (32-40 B each, plus the release-walk collect) would
 /// blow far past this bound.
 #[test]
 fn prim_store_release_walk_skips_element_slots() {
     let src = r#"
-        use pouch::{ Vec };
         entry fn main() -> i64 {
-            let v: Vec<i64> = Vec::new();
+            let v: [?i64] = [];
             for (let i = 0; i < 100000; i += 1) {
                 v.push(i as i64);
             }
@@ -694,11 +676,9 @@ fn version_gate_rejects_stale_artifacts() {
     // `Nat::BytesClone`/`Nat::StrScan` leave the enum mid-run (every
     // later nat tag shifts down, the v19 shift law), `StrStartsWith`
     // re-args 2→1, and the `Op::DecodeUtf8` + `DecodeUtf8Lossy` codec
-    // vocabulary crosses
-    assert_eq!(
-        VERSION, 28,
-        "the ambient-vocabulary flip owns this VERSION bump"
-    );
+    // vocabulary crosses; v29 is the one-sequence bump — `[T]` grows in
+    // place: `Nat::ArrPush`/`Nat::ArrPop` append after `DecodeUtf8Lossy`
+    assert_eq!(VERSION, 29, "the one-sequence bump owns this VERSION bump");
     let out = compiled(
         "gate",
         "entry fn main() -> i64 { let a: [?i64] = [nil; 2]; a[0] = 1; let x = a[0]!; return x; }",

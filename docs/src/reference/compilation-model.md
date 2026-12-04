@@ -82,7 +82,7 @@ At the consumer's instantiate stage, a request the ledger satisfies is
 a lookup; a shape the ledger misses monomorphizes from the template —
 one row program-wide, owner-anchored, indistinguishable from a
 pack-time one, nothing persisted. A shape nobody spells compiles
-nowhere: that laziness is what keeps a consumer's one-off `Vec<Todo>`
+nowhere: that laziness is what keeps a consumer's one-off `JsonArr<Todo>`
 out of every other consumer's program.
 
 ## Two truths: linking and editing

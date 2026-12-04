@@ -117,7 +117,7 @@ Guards live on the store entry and clear on return; to keep data, copy
 - **Hashing**: `str` keys hash by content — a registered engine impl.
   Structured keys are the rut wrapper's business (stringify, or a wrapper
   defined strategy); no user hashing contract crosses.
-- **Containers do not cross**: `Vec`/`[T]` stay inside the VM. Iterate via
+- **Containers do not cross**: `[T]` stays inside the VM. Iterate via
   per-element fns, keep the index rut-side, or pack into `bytes`.
 - **Builtin answers flow back natively**: a fn may return an optional
   built host-side (`?str`/`?bytes`/`?opaque` answer lanes); rut cannot

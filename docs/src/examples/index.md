@@ -40,9 +40,9 @@ tables**, all visible in the examples:
   declares `server = { path = "../server" }`, and
   [05 — Todolist web](05-todolist-web.md)'s `biz` package declares
   `ui` (which itself pulls the collection packages). The std `json`
-  package shows the wrapper shape — its `Vec`/map serialization
-  wrappers are json's OWN source, and the container packages are
-  plain `deps` riding along transitively.
+  package shows the wrapper shape — its array/map serialization
+  wrappers are json's OWN source, and the container package is a plain
+  `dep` riding along transitively.
 - **`dev-deps`** — mounted only while building the package itself,
   never in a consumer's world; the rows are `path`-only.
 

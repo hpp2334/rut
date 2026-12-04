@@ -1,4 +1,3 @@
-use pouch::{ Vec };
 // todolist.rut — a todo-list library in rut, called from Rust.
 //
 // The shape: the HOST owns the session. It asks for an opaque container
@@ -21,11 +20,11 @@ struct Todo {
 
 // The type body declares fields first, then methods.
 pub class TodoList {
-    items: Vec<Todo>; // unannotated members = module-private
+    items: [Todo]; // unannotated members = module-private
     next_id: i32; // (the class's own business)
 
     pub fn new() -> Self {
-        return Self { items: Vec::new(), next_id: 1 };
+        return Self { items: [], next_id: 1 };
     }
 
     // ---- CREATE ----
@@ -47,8 +46,8 @@ pub class TodoList {
     /// first when absence matters (no `?.` sugar).
     pub fn title_of(self, id: i32) -> str {
         for (let t of self.items) {
-            if (t!.id == id) {
-                return t!.title;
+            if (t.id == id) {
+                return t.title;
             }
         }
         return "";
@@ -56,7 +55,7 @@ pub class TodoList {
 
     pub fn has_title(self, id: i32) -> bool {
         for (let t of self.items) {
-            if (t!.id == id) {
+            if (t.id == id) {
                 return true;
             }
         }
@@ -68,11 +67,11 @@ pub class TodoList {
         let out = f"TodoList[{self.len()}]";
         for (let t of self.items) {
             let mark =
-                when (t!.done) {
+                when (t.done) {
                     true -> "x",
                     else -> " ",
                 };
-            out = f"{out}\n  #{t!.id} [{mark}] {t!.title}";
+            out = f"{out}\n  #{t.id} [{mark}] {t.title}";
         }
         return out;
     }
@@ -81,8 +80,8 @@ pub class TodoList {
 
     pub fn set_done(self, id: i32, done: bool) -> bool {
         for (let i = 0; i < self.items.len(); i += 1) {
-            if (self.items[i]!.id == id) {
-                self.items[i]!.done = done;
+            if (self.items[i].id == id) {
+                self.items[i].done = done;
                 return true;
             }
         }
@@ -92,12 +91,12 @@ pub class TodoList {
     // ---- DELETE ----
 
     pub fn remove(self, id: i32) -> bool {
-        let kept: Vec<Todo> = Vec::new();
+        let kept: [Todo] = [];
         let removed = false;
         for (let t of self.items) {
-            when (t!.id == id) {
+            when (t.id == id) {
                 true -> { removed = true; }, // drop the row
-                else -> { kept.push(t!); }, // keep everything else
+                else -> { kept.push(t); }, // keep everything else
             }
         }
         if (removed) {
@@ -111,20 +110,20 @@ pub class TodoList {
 /// `create_container` boxes it; every entry takes it back as its first
 /// argument and recovers it with `opaque::downcast<T>` (a wrong box is `nil`).
 struct Lists {
-    lists: Vec<TodoList>; // handle = index; handles stay stable while held
+    lists: [TodoList]; // handle = index; handles stay stable while held
 }
 
 /// Recover list `h` out of the container. Internal — an ordinary fn,
 /// unrestricted types.
 fn at(c: opaque, h: u32) -> TodoList {
     let lists = opaque::downcast<?Lists>(c);
-    return lists!!.lists[h as i32]!;
+    return lists!!.lists[h as i32];
 }
 
 // ---- the host surface (entry = callable by the embedder) ----
 
 entry fn create_container() -> opaque {
-    let ls: ?Lists = Lists { lists: Vec::new() };
+    let ls: ?Lists = Lists { lists: [] };
     return opaque(ls);
 }
 

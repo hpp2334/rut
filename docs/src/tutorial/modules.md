@@ -22,7 +22,6 @@ functions are not accepted in this build (there is no mutable module
 state; programs build their state in `main`).
 
 ```rut
-use pouch::{ Vec };
 use ink::{ Logger };
 
 struct Point { x: f32; y: f32 }
@@ -67,12 +66,11 @@ dial — `pub fn` exports, plain `fn` stays module-private.
 
 ```rut
 use ink::{ Logger };
-use pouch::{ Vec };
 use json::{ decode_json_bytes, JsonDeserialize };
 ```
 
 The name prelude — the primitives and their members (the
-`str`/`bytes` member contracts), `Vec`-free array grammar, `opaque` —
+`str`/`bytes` member contracts), the array grammar `[T]`, `opaque` —
 is **ambient**: no `use` needed. Everything a program *calls* —
 `panic`, the codec fns
 (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
@@ -112,24 +110,23 @@ greet/
   "name": "greet",
 
   "deps": {
-    // the toolchain's pouch package, from jsDelivr — the pin lives in
+    // the toolchain's nmapset package, from jsDelivr — the pin lives in
     // the app's rut.lock (one lock per walk root)
-    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/pouch.zip" }
+    "nmapset": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/nmapset.zip" }
   }
 }
 ```
 
 ```rut
 // greet/pkg/src/mod.rut
-use pouch::{ Vec };
 
 pub struct Greeting {
     to: str;
-    lines: Vec<str>;
+    lines: [str];
 
 
     pub fn new(to: str) -> Self {
-        return Self { to: to, lines: Vec::new() };
+        return Self { to: to, lines: [] };
     }
 
     pub fn add(self, line: str) {
@@ -263,15 +260,14 @@ Cross-package references still go through `use` paths
 There is no third table: the grammar is strict at the top level, so a
 retired key (`peer-deps`) or flag (`inline`) refuses as the unknown
 key it now is, naming the key. The standard library's `json` package
-shows the modern shape — its `Vec`/map serialization wrappers are
-json's OWN source, and the container packages are plain `deps` riding
+shows the modern shape — its array/map serialization wrappers are
+json's OWN source, and the container package is a plain `dep` riding
 along transitively:
 
 ```jsonc
 {
   "deps": {
     "strbuild": { "path": "../strbuild" },
-    "pouch":    { "path": "../pouch" },
     "nmapset":  { "path": "../nmapset" }
   }
 }

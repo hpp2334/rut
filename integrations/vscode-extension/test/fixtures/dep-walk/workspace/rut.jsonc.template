@@ -10,6 +10,6 @@
   "name": "app",
   "deps": {
     "gadgets": { "path": "../outside/gadgets" },
-__POUCH_ROW__
+__URL_ROW__
   }
 }

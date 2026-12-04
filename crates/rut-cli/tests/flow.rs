@@ -4,14 +4,14 @@
 //! closure rides inside), and every case runs the full pipeline:
 //! compile → decode → verify → interpret. The surface: the spelled
 //! adapters at every entry
-//! (`VecFlow<i32>(nums).into_flow()` / `ArrFlow<i32>(a).into_flow()` /
-//! `StrFlow(s).into_flow()` / `BytesFlow(b).into_flow()` — primitives
-//! and bare containers carry no members, the wrappers ARE the
-//! manufacture), the adapters (`map`/`filter`/`take`/`skip`/`count`/
-//! `fold`/`enumerate`/`for_each`), the `VecFlow::from_flow` +
-//! `collected()` sink, the `SetFlow::from_flow` + `items()` sink, chains
-//! feeding `for..of` (the `[iterable]` marker path), the identity row,
-//! and stop-propagation through `take`.
+//! (`ArrFlow<i32>(a).into_flow()` / `StrFlow(s).into_flow()` /
+//! `BytesFlow(b).into_flow()` — primitives and bare containers carry no
+//! members, the wrappers ARE the manufacture), the adapters
+//! (`map`/`filter`/`take`/`skip`/`count`/`fold`/`enumerate`/`for_each`),
+//! the `ArrFlow::from_flow` + `collected()` sink, the
+//! `SetFlow::from_flow` + `items()` sink, chains feeding `for..of` (the
+//! `[iterable]` marker path), the identity row, and stop-propagation
+//! through `take`.
 //!
 //! The spellings below are the surface under test.
 
@@ -25,7 +25,7 @@ fn root() -> PathBuf {
 /// The flow closure's unpacked zip — the exact bytes jsDelivr serves
 /// at the pinned tag: the zip carries its closure closed (the
 /// rewritten rows resolve inside), so ONE unpack mounts the whole
-/// graph — pouch + nmapset + nmap_host ride inside it. This is the
+/// graph — nmapset + nmap_host ride inside it. This is the
 /// source transport's own lane (`rut install` unpacks the same bytes
 /// into `deps/<name>@<fp16>/` and mounts the directory package it
 /// carries).
@@ -63,13 +63,13 @@ fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
     program =
         program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
     // the root DECLARES its uses structurally — exactly the heads this
-    // world mounts (calc, ink, pouch, nmapset, flow; the bundles ride
-    // their own committed manifests)
+    // world mounts (calc, ink, nmapset, flow; the bundles ride their own
+    // committed manifests)
     program = program.pkg(
         rut_driver::Pkg::builder("app", src, rut_driver::Mode::Impl)
             .manifest(rut_driver::Manifest::lib(
                 "app",
-                &["calc", "flow", "ink", "nmapset", "pouch"],
+                &["calc", "flow", "ink", "nmapset"],
             ))
             .build(),
     );
@@ -127,24 +127,23 @@ fn run(src: &str) -> Vec<String> {
 }
 
 #[test]
-fn vec_pipeline_map_filter_take_into_vec_sink() {
-    // the README surface: spelled entry, adapters, the Vec sink
+fn array_pipeline_map_filter_take_into_array_sink() {
+    // the README surface: spelled entry, adapters, the array sink
     // (adapted at landing: `count`/`for_each` are Flow's one-drive
-    // consumers, not Vec's — the drain reads the sink's fields)
+    // consumers, not the array's — the drain reads the wrapper's field)
     let lines = run(r#"
-use pouch::{ Vec };
-use flow::{ VecFlow, Flow, IntoFlow, FromFlow };
+use flow::{ ArrFlow, Flow, IntoFlow, FromFlow };
 use ink::{ Logger };
 
 entry fn main() -> nil {
     let log = Logger::new("flow");
-    let nums: Vec<i32> = Vec::new();
+    let nums: [i32] = [];
     nums.push(1); nums.push(2); nums.push(3); nums.push(4); nums.push(5); nums.push(6);
-    let picked: Vec<i32> = VecFlow<i32>::from_flow(VecFlow<i32>(nums).into_flow()
+    let picked: [i32] = ArrFlow<i32>::from_flow(ArrFlow<i32>(nums).into_flow()
         .map(fn(x: i32) -> i32 { return x * 2; })
         .filter(fn(x: i32) -> bool { return x > 3; })
         .take(4)).collected();
-    log.info(f"picked={picked.as_array().len()} first={picked[0]!} last={picked[picked.as_array().len()-1]!}");
+    log.info(f"picked={picked.len()} first={picked[0]} last={picked[picked.len()-1]}");
 }
 "#);
     assert_eq!(lines.len(), 1, "{lines:?}");
@@ -155,27 +154,26 @@ entry fn main() -> nil {
 
 #[test]
 fn adapters_take_skip_count_and_chain_for_of() {
-    // take/skip/count over a Vec source; a chain feeding plain for..of
+    // take/skip/count over an array source; a chain feeding plain for..of
     // (the `[iterable]` marker desugar)
     let lines = run(r#"
-use pouch::{ Vec };
-use flow::{ VecFlow, Flow, IntoFlow, FromFlow };
+use flow::{ ArrFlow, Flow, IntoFlow, FromFlow };
 use ink::{ Logger };
 
 entry fn main() -> nil {
     let log = Logger::new("flow");
-    let nums: Vec<i32> = Vec::new();
+    let nums: [i32] = [];
     let i = 0;
     while (i < 10) { nums.push(i); i += 1; }
-    let page: Vec<i32> = VecFlow<i32>::from_flow(VecFlow<i32>(nums).into_flow().skip(2).take(3)).collected();
-    log.info(f"page n={page.as_array().len()} first={page[0]!} last={page[page.as_array().len()-1]!}");
-    let total: i32 = VecFlow<i32>(nums).into_flow().filter(fn(x: i32) -> bool { return x % 2 == 0; }).count();
+    let page: [i32] = ArrFlow<i32>::from_flow(ArrFlow<i32>(nums).into_flow().skip(2).take(3)).collected();
+    log.info(f"page n={page.len()} first={page[0]} last={page[page.len()-1]}");
+    let total: i32 = ArrFlow<i32>(nums).into_flow().filter(fn(x: i32) -> bool { return x % 2 == 0; }).count();
     log.info(f"evens={total}");
-    let grabbed: Vec<i32> = Vec::new();
-    for (let x of VecFlow<i32>(nums).into_flow().take(4)) {
+    let grabbed: [i32] = [];
+    for (let x of ArrFlow<i32>(nums).into_flow().take(4)) {
         grabbed.push(x);
     }
-    log.info(f"for_of n={grabbed.as_array().len()} first={grabbed[0]!} last={grabbed[grabbed.as_array().len()-1]!}");
+    log.info(f"for_of n={grabbed.len()} first={grabbed[0]} last={grabbed[grabbed.len()-1]}");
 }
 "#);
     assert_eq!(lines.len(), 3, "{lines:?}");
@@ -214,20 +212,19 @@ entry fn main() -> nil {
 fn fold_and_enumerate() {
     // fold seeds the accumulator; enumerate pairs the index
     let lines = run(r#"
-use pouch::{ Vec };
-use flow::{ VecFlow, Flow, IntoFlow };
+use flow::{ ArrFlow, Flow, IntoFlow };
 use ink::{ Logger };
 
 entry fn main() -> nil {
     let log = Logger::new("flow");
-    let nums: Vec<i32> = Vec::new();
+    let nums: [i32] = [];
     nums.push(10); nums.push(20); nums.push(30);
-    let total: i32 = VecFlow<i32>(nums).into_flow().fold(0, fn(acc: i32, x: i32) -> i32 { return acc + x; });
-    let idx: Vec<str> = Vec::new();
-    VecFlow<i32>(nums).into_flow().enumerate().for_each(fn(p: (i32, i32)) -> nil {
+    let total: i32 = ArrFlow<i32>(nums).into_flow().fold(0, fn(acc: i32, x: i32) -> i32 { return acc + x; });
+    let idx: [str] = [];
+    ArrFlow<i32>(nums).into_flow().enumerate().for_each(fn(p: (i32, i32)) -> nil {
         idx.push(f"{p.0}:{p.1}");
     });
-    log.info(f"total={total} idx0={idx[0]!} idx2={idx[2]!}");
+    log.info(f"total={total} idx0={idx[0]} idx2={idx[2]}");
 }
 "#);
     assert_eq!(lines, vec!["total=60 idx0=0:10 idx2=2:30"], "{lines:?}");
@@ -236,13 +233,12 @@ entry fn main() -> nil {
 #[test]
 fn identity_row_and_user_iterable_sink() {
     // the identity row: a chain re-enters as a source; a user iterable
-    // feeds the Vec sink through its own `into_flow` member —
+    // feeds the array sink through its own `into_flow` member —
     // satisfaction is STRUCTURAL now: the member rides the type's
     // inherent impl (pub), the sink parameter takes the EXPLICIT
     // wrapper, and the widening is spelled at the call site
     let lines = run(r#"
-use pouch::{ Vec };
-use flow::{ VecFlow, Flow, IntoFlow, FromFlow };
+use flow::{ ArrFlow, Flow, IntoFlow, FromFlow };
 use ink::{ Logger };
 
 class CountUp {
@@ -273,14 +269,14 @@ class CountUp {
 
 entry fn main() -> nil {
     let log = Logger::new("flow");
-    let nums: Vec<i32> = Vec::new();
+    let nums: [i32] = [];
     nums.push(1); nums.push(2);
     // identity: the chain re-enters as a source
-    let reentered: Vec<i32> = VecFlow<i32>::from_flow(CountUp::new(4).into_flow().map(fn(x: i32) -> i32 { return x + 1; }).into_flow()).collected();
-    log.info(f"reentered n={reentered.as_array().len()} last={reentered[reentered.as_array().len()-1]!}");
+    let reentered: [i32] = ArrFlow<i32>::from_flow(CountUp::new(4).into_flow().map(fn(x: i32) -> i32 { return x + 1; }).into_flow()).collected();
+    log.info(f"reentered n={reentered.len()} last={reentered[reentered.len()-1]}");
     // the user iterable widens through its member, spelled at the sink
-    let out: Vec<i32> = VecFlow<i32>::from_flow(CountUp::new(4).into_flow()).collected();
-    log.info(f"countup n={out.as_array().len()} last={out[out.as_array().len()-1]!}");
+    let out: [i32] = ArrFlow<i32>::from_flow(CountUp::new(4).into_flow()).collected();
+    log.info(f"countup n={out.len()} last={out[out.len()-1]}");
 }
 "#);
     assert_eq!(lines.len(), 2, "{lines:?}");
@@ -298,19 +294,18 @@ fn consumer_satisfies_flow_generic_interface_for_local_type() {
     // drives through it — `map`/`count` run on the returned chain
     // (flow's own rows answer downstream).
     let lines = run(r#"
-use pouch::{ Vec };
-use flow::{ VecFlow, Flow, IntoFlow };
+use flow::{ ArrFlow, Flow, IntoFlow };
 use ink::{ Logger };
 
 class Tube<T> {
-    items: Vec<T>;
+    items: [T];
 
-    fn of(items: Vec<T>) -> Self { return Tube { items: items }; }
+    fn of(items: [T]) -> Self { return Tube { items: items }; }
     pub fn into_flow(self) -> Flow<T> {
-        let src: Vec<T> = self.items;
+        let src: [T] = self.items;
         return Flow::new(fn (emit: fn(T) -> bool) -> nil {
             for (let x of src) {
-                if (!emit(x!)) { return; }
+                if (!emit(x)) { return; }
             }
         });
     }
@@ -318,7 +313,7 @@ class Tube<T> {
 
 entry fn main() -> nil {
     let log = Logger::new("foreign");
-    let nums: Vec<i32> = Vec::new();
+    let nums: [i32] = [];
     nums.push(5); nums.push(6); nums.push(7);
     let n: i32 = Tube<i32>::of(nums).into_flow().map(fn(x: i32) -> i32 { return x * 10; }).count();
     log.info(f"tube n={n}");
@@ -337,16 +332,13 @@ fn array_entry_empty_and_nonempty() {
     // the `[T]` ENTRY through its spelled adapter: a drained empty
     // array and a full one, one drive each.
     let lines = run(r#"
-use pouch::{ Vec };
-use flow::{ ArrFlow, VecFlow, Flow, IntoFlow };
+use flow::{ ArrFlow, Flow, IntoFlow };
 use ink::{ Logger };
 
 entry fn main() -> nil {
     let log = Logger::new("flow");
     let empty: [i32] = [];
     log.info(f"empty n={empty.len()} walked={ArrFlow<i32>(empty).into_flow().count()}");
-    let nums: Vec<i32> = Vec::new();
-    nums.push(5); nums.push(6); nums.push(7);
     let arr: [i32] = [5, 6, 7];
     let folded: i32 = ArrFlow<i32>(arr).into_flow().fold(0, fn(a: i32, x: i32) -> i32 { return a * 10 + x; });
     log.info(f"arr n={arr.len()} mid={arr[1]} folded={folded}");
@@ -393,8 +385,7 @@ fn take_stops_the_source() {
     // answers `false` at the emit exactly like the take stage, and the
     // counting source stops at the third drive.
     let lines = run(r#"
-use pouch::{ Vec };
-use flow::{ VecFlow, Flow, IntoFlow, FromFlow };
+use flow::{ ArrFlow, Flow, IntoFlow, FromFlow };
 use ink::{ Logger };
 
 class Counting {
@@ -414,17 +405,17 @@ class Counting {
 entry fn main() -> nil {
     let log = Logger::new("flow");
     let c: Counting = Counting::new();
-    let stopped: Vec<i32> = Vec::new();
+    let stopped: [i32] = [];
     for (let x of c) {
-        if (stopped.as_array().len() == 2) { break; }
+        if (stopped.len() == 2) { break; }
         stopped.push(x);
     }
-    log.info(f"stopped n={stopped.as_array().len()} last={stopped[1]!} driven={c.n}");
-    let nums: Vec<i32> = Vec::new();
+    log.info(f"stopped n={stopped.len()} last={stopped[1]} driven={c.n}");
+    let nums: [i32] = [];
     let i = 0;
     while (i < 100) { nums.push(i + 1); i += 1; }
-    let out: Vec<i32> = VecFlow<i32>::from_flow(VecFlow<i32>(nums).into_flow().take(2)).collected();
-    log.info(f"out n={out.as_array().len()} first={out[0]!} last={out[1]!}");
+    let out: [i32] = ArrFlow<i32>::from_flow(ArrFlow<i32>(nums).into_flow().take(2)).collected();
+    log.info(f"out n={out.len()} first={out[0]} last={out[1]}");
 }
 "#);
     assert_eq!(lines.len(), 2, "{lines:?}");
@@ -443,21 +434,20 @@ fn map_inference_fn_path_and_explicit_type_arg() {
     // from the helper's return); the explicit `<i32>` spelling is the
     // checked half
     let lines = run(r#"
-use pouch::{ Vec };
-use flow::{ VecFlow, Flow, IntoFlow, FromFlow };
+use flow::{ ArrFlow, Flow, IntoFlow, FromFlow };
 use ink::{ Logger };
 
 fn double(x: i32) -> i32 { return x * 2; }
 
 entry fn main() -> nil {
     let log = Logger::new("flow");
-    let nums: Vec<i32> = Vec::new();
+    let nums: [i32] = [];
     nums.push(1); nums.push(2);
     // the bare fn path: `map(double)` infers R from double's return
-    let a: Vec<i32> = VecFlow<i32>::from_flow(VecFlow<i32>(nums).into_flow().map(double)).collected();
+    let a: [i32] = ArrFlow<i32>::from_flow(ArrFlow<i32>(nums).into_flow().map(double)).collected();
     // the explicit spelling
-    let b: Vec<i32> = VecFlow<i32>::from_flow(VecFlow<i32>(nums).into_flow().map<i32>(fn(x: i32) -> i32 { return x * 2; })).collected();
-    log.info(f"a={a.as_array().len()} b={b.as_array().len()}");
+    let b: [i32] = ArrFlow<i32>::from_flow(ArrFlow<i32>(nums).into_flow().map<i32>(fn(x: i32) -> i32 { return x * 2; })).collected();
+    log.info(f"a={a.len()} b={b.len()}");
 }
 "#);
     assert_eq!(lines, vec!["a=2 b=2"], "{lines:?}");
@@ -481,12 +471,11 @@ fn unannotated_lambda_diagnoses_with_the_fix() {
         rut_driver::Pkg::builder(
             "app",
             r#"
-use pouch::{ Vec };
-use flow::{ VecFlow, Flow, FromFlow, IntoFlow };
+use flow::{ ArrFlow, Flow, FromFlow, IntoFlow };
 
 entry fn main() -> nil {
-    let nums: Vec<i32> = Vec::new();
-    let out: Vec<i32> = VecFlow<i32>::from_flow(VecFlow<i32>(nums).into_flow().map(fn(x) { return x * 2; })).collected();
+    let nums: [i32] = [];
+    let out: [i32] = ArrFlow<i32>::from_flow(ArrFlow<i32>(nums).into_flow().map(fn(x) { return x * 2; })).collected();
 }
 "#,
             rut_driver::Mode::Impl,
@@ -495,7 +484,7 @@ entry fn main() -> nil {
         // mounted-but-undeclared is D5)
         .manifest(rut_driver::Manifest::lib(
             "app",
-            &["pouch", "nmapset", "flow", "ink", "ink_host", "calc"],
+            &["nmapset", "flow", "ink", "ink_host", "calc"],
         ))
         .build(),
     );

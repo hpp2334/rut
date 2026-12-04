@@ -15,7 +15,7 @@ use crate::world::File;
 /// does this file speak for `pkg`? — the explicit manifest module
 /// name FIRST (`Stamp::module`, the dep/prelude file's `Some`); on
 /// `None` the old derivation verbatim: exact origin, a path segment
-/// named `pkg` (…/pouch/pouch.rut), or the file stem
+/// named `pkg` (…/gadgets/gadgets.rut), or the file stem
 /// (…/gadgets/lib.rut for pkg `gadgets`). This is the FLAT sweeps'
 /// question ("which unnamed files answer for this package name") —
 /// never a mod-tree lookup's: a package-scoped module lookup keys on

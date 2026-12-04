@@ -1,10 +1,7 @@
 {
-  // literals/ — numeric suffixes, plain/raw/format strings, fixed [T], bytes buffers.
+  // literals/ — numeric suffixes, plain/raw/format strings, growable [T], bytes buffers.
   "name": "literals",
     "deps": {
-    "pouch": {
-      "path": "../../../../rut/pouch"
-    },
     "ink": {
       "path": "../../../../rut/ink"
     }

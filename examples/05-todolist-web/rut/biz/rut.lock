@@ -4,7 +4,6 @@
   "format": "rutlock",
   "format_version": 1,
   "deps": [
-    { "pkg": "nmapset", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/nmapset.zip", "sha256": "0195fde4a991c339ae0e10ca45fb9829abd6dedea5e1a695f32e0e87b3820725" },
-    { "pkg": "pouch",   "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/pouch.zip",   "sha256": "b21da8ee006af970c5deadea02518a48d8c5453a5bad24e610480b2fa1fc5009" }
+    { "pkg": "nmapset", "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/nmapset.zip", "sha256": "0195fde4a991c339ae0e10ca45fb9829abd6dedea5e1a695f32e0e87b3820725" }
   ]
 }

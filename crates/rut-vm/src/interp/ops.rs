@@ -169,7 +169,7 @@ impl Vm {
             return Ok(());
         }
         let v = match &obj_cell.data {
-            // the common case: a Vec record — read its backing array
+            // the common case: a record field — read its array
             CellData::Record { fields } => {
                 let arr = fields
                     .borrow()
@@ -219,7 +219,7 @@ impl Vm {
             return opt_elem_set_raw(arr_cell, i, v);
         }
         let old = match &obj_cell.data {
-            // the common case: a Vec record — write its backing array
+            // the common case: a record field — write its array
             CellData::Record { fields } => {
                 let arr = fields
                     .borrow()
@@ -273,14 +273,6 @@ impl Vm {
             return Ok(());
         }
         let cell = cell_of(raw);
-        if let Some(v) = window_getf(&self.heap, cell, raw, repr) {
-            let old = self.cur_regs[dst as usize];
-            self.cur_regs[dst as usize] = v;
-            if repr.is_ref() {
-                self.heap.release(old);
-            }
-            return Ok(());
-        }
         let v = match &cell.data {
             CellData::Record { fields } => fields
                 .borrow()
@@ -313,9 +305,6 @@ impl Vm {
             return Err(Trap::new(TrapKind::Invalid, "field-set on non-record"));
         }
         let cell = cell_of(raw);
-        if let Some(t) = window_setf_trap(cell) {
-            return Err(t);
-        }
         let v = self.cur_regs[val as usize];
         let old = if let CellData::Record { fields } = &cell.data {
             fields

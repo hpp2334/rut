@@ -4,10 +4,10 @@
 
 use rut_driver::bundle::{parse_manifest, Manifest, PkgType};
 
-const POUCH: &str = r#"
-// pouch — the growable sequence package: Vec<T> in rut
+const GEN: &str = r#"
+// gen — a hermetic fixture package (parser laws only)
 {
-  "name": "pouch"
+  "name": "gen"
 }
 "#;
 
@@ -15,10 +15,10 @@ const POUCH: &str = r#"
 fn parses_name_and_entry() {
     // the post-repeal shape: the body is `mod.rut` beside the
     // manifest — the manifest names the pkg, spells its kind and
-    // (for a host pkg) its surface. A lib pkg like pouch carries no
+    // (for a host pkg) its surface. A lib pkg like gen carries no
     // entry keys at all.
-    let m = parse_manifest(POUCH).unwrap();
-    assert_eq!(m.name.as_deref(), Some("pouch"));
+    let m = parse_manifest(GEN).unwrap();
+    assert_eq!(m.name.as_deref(), Some("gen"));
     assert_eq!(m.entry.type_path, None);
     assert_eq!(m.pkg_type, PkgType::Lib);
     assert!(!m.type_declared);
@@ -81,9 +81,9 @@ fn deps_parse() {
 #[test]
 fn pkg_type_defaults_to_lib_and_both_spellings_parse() {
     // absent `type` ⇒ lib — the ordinary source package
-    let m = parse_manifest(r#"{"name": "pouch"}"#).unwrap();
+    let m = parse_manifest(r#"{"name": "gen"}"#).unwrap();
     assert_eq!(m.pkg_type, PkgType::Lib);
-    let m = parse_manifest(r#"{"name": "pouch", "type": "lib"}"#).unwrap();
+    let m = parse_manifest(r#"{"name": "gen", "type": "lib"}"#).unwrap();
     assert_eq!(m.pkg_type, PkgType::Lib);
     assert!(m.type_declared);
     // a host pkg SPELLS itself
@@ -225,13 +225,13 @@ fn jsonc_comments_and_trailing_commas_parse() {
     // at every table, the same value laws underneath
     let m = parse_manifest(
         r#"
-// pouch — the growable sequence package
+// gen — a hermetic fixture package
 {
   // the header prose
-  "name": "pouch", /* beside the value */
+  "name": "gen", /* beside the value */
   "entry": {
 // the surface
-"type": "./pouch.d.rut", // trailing prose
+"type": "./gen.d.rut", // trailing prose
   },
   "deps": {
 "core": { "path": "rut/core", }, // the descriptor's tail
@@ -240,8 +240,8 @@ fn jsonc_comments_and_trailing_commas_parse() {
 }"#,
     )
     .unwrap();
-    assert_eq!(m.name.as_deref(), Some("pouch"));
-    assert_eq!(m.entry.type_path.as_deref(), Some("./pouch.d.rut"));
+    assert_eq!(m.name.as_deref(), Some("gen"));
+    assert_eq!(m.entry.type_path.as_deref(), Some("./gen.d.rut"));
     assert_eq!(m.deps.get("core").unwrap().get("path").unwrap(), "rut/core");
     assert_eq!(m.style.get("indent").map(String::as_str), Some("2"));
 }
@@ -271,8 +271,8 @@ fn full_json_spellings_parse() {
     // standard JSON: \uXXXX escapes process to their characters,
     // integers ride u64 — the parser processes the spellings, the
     // value laws are unchanged
-    let m = parse_manifest(r#"{"name": "p\u006Fuch"}"#).unwrap();
-    assert_eq!(m.name.as_deref(), Some("pouch"));
+    let m = parse_manifest(r#"{"name": "g\u0065n"}"#).unwrap();
+    assert_eq!(m.name.as_deref(), Some("gen"));
     let m = parse_manifest(
         r#"{"name": "x", "format": "rutbundle", "format_version": 18446744073709551615}"#,
     )
@@ -315,8 +315,8 @@ fn unknown_top_level_keys_refuse_loudly_naming_the_key() {
     assert_eq!(err.to_string(), "manifest: unknown key 'whatever'");
     // the retired `peer-deps` table refuses the same way — no
     // retired-key lane, the grammar simply no longer knows it
-    let err = parse_manifest(r#"{"name": "x", "peer-deps": {"pouch": {"path": "../pouch"}}}"#)
-        .unwrap_err();
+    let err =
+        parse_manifest(r#"{"name": "x", "peer-deps": {"gen": {"path": "../gen"}}}"#).unwrap_err();
     assert_eq!(err.to_string(), "manifest: unknown key 'peer-deps'");
     // and the retired `inline` flag too
     let err = parse_manifest(r#"{"name": "ink", "inline": true}"#).unwrap_err();
@@ -490,7 +490,7 @@ const JSON: &str = r#"
   "name": "json",
 
   "dev-deps": {
-"pouch":   { "path": "../pouch" },
+"gen":   { "path": "../gen" },
 "nmapset": { "path": "../nmapset" }
   }
 }
@@ -499,14 +499,14 @@ const JSON: &str = r#"
 #[test]
 fn dev_tables_parse() {
     let m = parse_manifest(JSON).unwrap();
-    assert!(m.dev_deps.contains_key("pouch"));
+    assert!(m.dev_deps.contains_key("gen"));
     assert_eq!(
-        m.dev_deps.get("pouch").unwrap().get("path").unwrap(),
-        "../pouch"
+        m.dev_deps.get("gen").unwrap().get("path").unwrap(),
+        "../gen"
     );
     // the dev descriptor is `path`-only: no `optional` bool, no
     // `lib` group key — dev presence is name-based at the root
-    assert_eq!(m.dev_deps.get("pouch").unwrap().len(), 1);
+    assert_eq!(m.dev_deps.get("gen").unwrap().len(), 1);
 }
 
 #[test]
@@ -514,11 +514,11 @@ fn manifest_lib_builds_presence_only_rows_the_grammar_rejects() {
     // the structural constructor: a lib manifest whose deps rows
     // are presence-only (empty descriptor maps) — legal HERE only,
     // the same shape as text refuses
-    let m = Manifest::lib("app", &["ink", "pouch"]);
+    let m = Manifest::lib("app", &["ink", "gen"]);
     assert_eq!(m.name.as_deref(), Some("app"));
     assert_eq!(m.pkg_type, PkgType::Lib);
     assert!(!m.type_declared);
-    assert!(m.deps.contains_key("ink") && m.deps.contains_key("pouch"));
+    assert!(m.deps.contains_key("ink") && m.deps.contains_key("gen"));
     assert!(m.deps.get("ink").unwrap().is_empty(), "presence-only");
     // the json grammar keeps its law: a pathless descriptor in TEXT
     // refuses loudly
@@ -531,49 +531,48 @@ fn manifest_lib_builds_presence_only_rows_the_grammar_rejects() {
 
 #[test]
 fn t11_optional_rejected_inside_deps() {
-    let err = parse_manifest(r#"{"deps": {"pouch": {"path": "../pouch", "optional": true}}}"#)
-        .unwrap_err();
+    let err =
+        parse_manifest(r#"{"deps": {"gen": {"path": "../gen", "optional": true}}}"#).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "deps.pouch: 'optional' is not a deps-descriptor key"
+        "deps.gen: 'optional' is not a deps-descriptor key"
     );
 }
 
 #[test]
 fn t11_unknown_descriptor_key_is_path_targeted() {
-    let err = parse_manifest(r#"{"deps": {"pouch": {"path": "..", "feats": "x"}}}"#).unwrap_err();
-    assert_eq!(err.to_string(), "deps.pouch: unknown key 'feats'");
-    let err = parse_manifest(r#"{"dev-deps": {"pouch": {"path": "..", "git": "x"}}}"#).unwrap_err();
-    assert_eq!(err.to_string(), "dev-deps.pouch: unknown key 'git'");
+    let err = parse_manifest(r#"{"deps": {"gen": {"path": "..", "feats": "x"}}}"#).unwrap_err();
+    assert_eq!(err.to_string(), "deps.gen: unknown key 'feats'");
+    let err = parse_manifest(r#"{"dev-deps": {"gen": {"path": "..", "git": "x"}}}"#).unwrap_err();
+    assert_eq!(err.to_string(), "dev-deps.gen: unknown key 'git'");
     // the dev descriptor keeps NO flags: the peer machinery's
     // `optional`/`lib` bits refuse as the unknown keys they now are
     let err =
-        parse_manifest(r#"{"dev-deps": {"pouch": {"path": "..", "optional": true}}}"#).unwrap_err();
-    assert_eq!(err.to_string(), "dev-deps.pouch: unknown key 'optional'");
-    let err =
-        parse_manifest(r#"{"dev-deps": {"pouch": {"path": "..", "lib": "./serde_pouch.rut"}}}"#)
-            .unwrap_err();
-    assert_eq!(err.to_string(), "dev-deps.pouch: unknown key 'lib'");
+        parse_manifest(r#"{"dev-deps": {"gen": {"path": "..", "optional": true}}}"#).unwrap_err();
+    assert_eq!(err.to_string(), "dev-deps.gen: unknown key 'optional'");
+    let err = parse_manifest(r#"{"dev-deps": {"gen": {"path": "..", "lib": "./serde_gen.rut"}}}"#)
+        .unwrap_err();
+    assert_eq!(err.to_string(), "dev-deps.gen: unknown key 'lib'");
 }
 
 #[test]
 fn t11_descriptor_must_be_an_object() {
-    let err = parse_manifest(r#"{"deps": {"pouch": "../pouch"}}"#).unwrap_err();
+    let err = parse_manifest(r#"{"deps": {"gen": "../gen"}}"#).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "deps.pouch: expected an object, found \"../pouch\""
+        "deps.gen: expected an object, found \"../gen\""
     );
 }
 
 #[test]
 fn t11_d4_deps_beside_dev_is_the_collision() {
     let err = parse_manifest(
-        r#"{"name": "j", "deps": {"pouch": {"path": "../pouch"}}, "dev-deps": {"pouch": {"path": "../pouch"}}}"#,
+        r#"{"name": "j", "deps": {"gen": {"path": "../gen"}}, "dev-deps": {"gen": {"path": "../gen"}}}"#,
     )
     .unwrap_err();
     assert_eq!(
         err.to_string(),
-        "`pouch` appears in both `[deps]` and `[dev-deps]` — a package is either pulled transitively or held for development, never both"
+        "`gen` appears in both `[deps]` and `[dev-deps]` — a package is either pulled transitively or held for development, never both"
     );
     // the fixture's dev-only pairing parses
     assert!(parse_manifest(JSON).is_ok());
@@ -586,11 +585,11 @@ fn t11_d4_deps_beside_dev_is_the_collision() {
 fn url_dep_parses_and_the_pin_is_retired_in_directories() {
     // the url row's new shape: no pin — pins live in rut.lock
     let m = parse_manifest(
-        r#"{"name": "app", "deps": {"pouch": {"url": "https://example.com/pouch.rutbundle"}}}"#,
+        r#"{"name": "app", "deps": {"gen": {"url": "https://example.com/gen.rutbundle"}}}"#,
     )
     .unwrap();
-    let d = m.deps.get("pouch").unwrap();
-    assert_eq!(d.get("url").unwrap(), "https://example.com/pouch.rutbundle");
+    let d = m.deps.get("gen").unwrap();
+    assert_eq!(d.get("url").unwrap(), "https://example.com/gen.rutbundle");
     assert!(
         d.get("sha256").is_none(),
         "the pin is retired from the grammar"
@@ -598,27 +597,27 @@ fn url_dep_parses_and_the_pin_is_retired_in_directories() {
     // the retirement is LOUD (the host_scope treatment): the key's
     // existence is the crime, never a silent ignore
     let err = parse_manifest(
-        r#"{"name": "app", "deps": {"pouch": {"url": "https://example.com/pouch.rutbundle", "sha256": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"}}}"#,
+        r#"{"name": "app", "deps": {"gen": {"url": "https://example.com/gen.rutbundle", "sha256": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"}}}"#,
     )
     .unwrap_err();
     assert_eq!(
         err.to_string(),
-        "deps.pouch: 'sha256' retired — pins live in rut.lock (run `rut install`)"
+        "deps.gen: 'sha256' retired — pins live in rut.lock (run `rut install`)"
     );
     // the refusal fires even value-shaped wrong (bad hex, beside
     // path — the key is retired, not its value)
     let err = parse_manifest(
-        r#"{"deps": {"pouch": {"url": "https://x/p.rutbundle", "sha256": "nothex"}}}"#,
+        r#"{"deps": {"gen": {"url": "https://x/p.rutbundle", "sha256": "nothex"}}}"#,
     )
     .unwrap_err();
     assert!(
-        err.to_string().starts_with("deps.pouch: 'sha256' retired"),
+        err.to_string().starts_with("deps.gen: 'sha256' retired"),
         "{err}"
     );
-    let err = parse_manifest(r#"{"deps": {"pouch": {"path": "../pouch", "sha256": "nothex"}}}"#)
-        .unwrap_err();
+    let err =
+        parse_manifest(r#"{"deps": {"gen": {"path": "../gen", "sha256": "nothex"}}}"#).unwrap_err();
     assert!(
-        err.to_string().starts_with("deps.pouch: 'sha256' retired"),
+        err.to_string().starts_with("deps.gen: 'sha256' retired"),
         "{err}"
     );
 }
@@ -626,30 +625,29 @@ fn url_dep_parses_and_the_pin_is_retired_in_directories() {
 #[test]
 fn url_descriptor_refusal_matrix() {
     // url + path: one descriptor, one source
-    let err = parse_manifest(
-        r#"{"deps": {"pouch": {"url": "https://x/p.rutbundle", "path": "../pouch"}}}"#,
-    )
-    .unwrap_err();
+    let err =
+        parse_manifest(r#"{"deps": {"gen": {"url": "https://x/p.rutbundle", "path": "../gen"}}}"#)
+            .unwrap_err();
     assert_eq!(
         err.to_string(),
-        "deps.pouch: 'path' and 'url' are both set — one descriptor, one source: a directory or a remote url, never both"
+        "deps.gen: 'path' and 'url' are both set — one descriptor, one source: a directory or a remote url, never both"
     );
     // neither
-    let err = parse_manifest(r#"{"deps": {"pouch": {}}}"#).unwrap_err();
+    let err = parse_manifest(r#"{"deps": {"gen": {}}}"#).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "deps.pouch: the descriptor has no source — 'path' for a directory, or 'url' for a remote artifact"
+        "deps.gen: the descriptor has no source — 'path' for a directory, or 'url' for a remote artifact"
     );
     // non-http(s)
-    let err = parse_manifest(r#"{"deps": {"pouch": {"url": "ftp://x/p.rutbundle"}}}"#).unwrap_err();
+    let err = parse_manifest(r#"{"deps": {"gen": {"url": "ftp://x/p.rutbundle"}}}"#).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "deps.pouch: 'url' must be an http(s) url, found 'ftp://x/p.rutbundle'"
+        "deps.gen: 'url' must be an http(s) url, found 'ftp://x/p.rutbundle'"
     );
     // unknown keys keep the entry strictness
     let err =
-        parse_manifest(r#"{"deps": {"pouch": {"url": "https://x/p", "feats": "x"}}}"#).unwrap_err();
-    assert_eq!(err.to_string(), "deps.pouch: unknown key 'feats'");
+        parse_manifest(r#"{"deps": {"gen": {"url": "https://x/p", "feats": "x"}}}"#).unwrap_err();
+    assert_eq!(err.to_string(), "deps.gen: unknown key 'feats'");
 }
 
 #[test]
@@ -657,6 +655,6 @@ fn dev_tables_refuse_the_url_kind() {
     // `dev-deps` stays path-only — its rows mount only for the
     // pkg's own self-build walk (directories, never fetches)
     let err =
-        parse_manifest(r#"{"dev-deps": {"pouch": {"url": "https://x/p.rutbundle"}}}"#).unwrap_err();
-    assert_eq!(err.to_string(), "dev-deps.pouch: unknown key 'url'");
+        parse_manifest(r#"{"dev-deps": {"gen": {"url": "https://x/p.rutbundle"}}}"#).unwrap_err();
+    assert_eq!(err.to_string(), "dev-deps.gen: unknown key 'url'");
 }

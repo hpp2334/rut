@@ -459,19 +459,19 @@ fn url_host_bundle_is_a_leaf_no_fetch_walk() {
         &app,
         "rut.jsonc",
         &format!(
-            r#"{{"name": "app", "deps": {{"pouch": {{"path": "../pouch"}}, "logger_host": {{"url": "{url}"}}}}}}"#
+            r#"{{"name": "app", "deps": {{"gen": {{"path": "../gen"}}, "logger_host": {{"url": "{url}"}}}}}}"#
         ),
     );
     write(&app, "src/mod.rut", "entry fn main() -> nil {}\n");
     // the path dep needs its dir to exist (never fetched — only the
     // url row goes through the fetcher)
-    let pouch = root_dir.join("pouch");
-    std::fs::create_dir_all(&pouch).unwrap();
-    write(&pouch, "rut.jsonc", r#"{"name": "pouch"}"#);
+    let gen = root_dir.join("gen");
+    std::fs::create_dir_all(&gen).unwrap();
+    write(&gen, "rut.jsonc", r#"{"name": "gen"}"#);
     write(
-        &pouch,
+        &gen,
         "src/mod.rut",
-        "pub class Vec<T> {\n    items: [T];\n}\n",
+        "pub class Box<T> {\n    items: [T];\n}\n",
     );
 
     let mut table = BTreeMap::new();
@@ -489,7 +489,7 @@ fn url_host_bundle_is_a_leaf_no_fetch_walk() {
         session
             .pkgs()
             .iter()
-            .any(|p| rut_driver::bundle::identity::mount_name(p.name()) == "pouch"),
+            .any(|p| rut_driver::bundle::identity::mount_name(p.name()) == "gen"),
         "the dir dep mounted beside the leaf"
     );
 }

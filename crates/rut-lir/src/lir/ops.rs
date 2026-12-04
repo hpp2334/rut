@@ -708,8 +708,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Err(());
             }
             let Some(info) = self.slice_info(rt) else {
-                self.ctx
-                    .err(sp, "index assignment needs a sequence (Vec or Array)");
+                self.ctx.err(
+                    sp,
+                    format!(
+                        "index assignment needs a sequence ([T]) — found `{}`",
+                        self.ctx.type_name(rt)
+                    ),
+                );
                 return Err(());
             };
             let elem = info.elem;

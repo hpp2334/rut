@@ -16,7 +16,7 @@ use crate::mem_depot::MemDepot;
 use crate::source::Disk;
 
 /// The toolchain tree's `rut/` directory — the standard packages' home
-/// (`calc`, `futures`, `pouch`, …), found relative to this crate (the
+/// (`calc`, `futures`, …), found relative to this crate (the
 /// same math the old driver-side constructors used).
 pub fn tree_dir() -> PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

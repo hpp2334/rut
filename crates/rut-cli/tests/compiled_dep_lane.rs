@@ -1,14 +1,14 @@
-//! The compiled-dependency lane at std scale: every package of the
-//! template lock (`crates/rut-cli/template/rut.lock`) — `calc flow
-//! futures http ink json nmapset pouch strbuild` — is a compiled path
-//! dependency of a consumer that exercises it the way a user does, and
-//! the loaded result runs. The lane: `rut install` compiles the dep
-//! tree into a scratch store, `rut run --no-cache` mounts the deps'
-//! compiled binaries inside the closure archive and drives them — the
-//! toolchain reads what it writes, for the whole swappable set. The
-//! futures row is this file's phase-1 pin (the book's
-//! `launch_future(async { .. })` shape), grown to the package's full
-//! launcher surface.
+//! The compiled-dependency lane at std scale: the std packages this
+//! lane covers (`calc flow futures http ink json nmapset strbuild`) are
+//! compiled path dependencies of a consumer that exercises each the way
+//! a user does, and the loaded result runs. The builtin `[T]` sequence
+//! surface gets its own consumer over the compiled `ink` dep. The lane:
+//! `rut install` compiles the dep tree into a scratch store, `rut run
+//! --no-cache` mounts the deps' compiled binaries inside the closure
+//! archive and drives them — the toolchain reads what it writes, for
+//! the whole swappable set. The futures row is this file's phase-1 pin
+//! (the book's `launch_future(async { .. })` shape), grown to the
+//! package's full launcher surface.
 
 use std::path::Path;
 use std::process::Command;
@@ -126,43 +126,42 @@ fn a_calc_consumer_runs_through_the_dependency_lane() {
 // flow — the push pipeline (`docs/src/reference/stdlib.md`, the flow
 // page): the spelled adapters at every entry, `map` at two DISTINCT
 // type arguments (R = i32 and R = str), `fold` likewise, the
-// `VecFlow::from_flow` + `collected()` and `SetFlow::from_flow` +
+// `ArrFlow::from_flow` + `collected()` and `SetFlow::from_flow` +
 // `items()` sinks, a chain feeding `for..of`, and stop through `take`.
 // ---------------------------------------------------------------------
 
 const FLOW_CONSUMER: &str = r#"
-use pouch::{ Vec };
-use flow::{ Flow, IntoFlow, FromFlow, VecFlow, SetFlow, ArrFlow, StrFlow };
+use flow::{ Flow, IntoFlow, FromFlow, SetFlow, ArrFlow, StrFlow };
 use nmapset::{ HashSet };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger("flow");
-    let nums: Vec<i32> = Vec::new();
+    let nums: [i32] = [];
     nums.push(1);
     nums.push(2);
     nums.push(3);
     nums.push(4);
-    let src: VecFlow<i32> = VecFlow(nums);
+    let src: ArrFlow<i32> = ArrFlow(nums);
     let picked: Flow<i32> = src.into_flow()
         .map(fn(x: i32) -> i32 { return x * 10; })
         .filter(fn(x: i32) -> bool { return x > 15; });
     log.info(f"picked={picked.count()}");
-    let words: Vec<str> = Vec::from(["ab", "cde"]);
-    let lens: Flow<i32> = VecFlow(words).into_flow()
+    let words: [str] = ["ab", "cde"];
+    let lens: Flow<i32> = ArrFlow(words).into_flow()
         .map(fn(s: str) -> i32 { return s.len(); });
     let total = lens.fold(0, fn(acc: i32, n: i32) -> i32 { return acc + n; });
     log.info(f"total={total}");
-    let out = VecFlow<i32>::from_flow(
+    let out = ArrFlow<i32>::from_flow(
         ArrFlow([5, 6, 7]).into_flow()
             .map(fn(x: i32) -> i32 { return x + 1; })
             .take(2),
     );
-    let got: Vec<i32> = out.collected();
-    log.info(f"got={got[0]!} {got[1]!} {got.len()}");
+    let got: [i32] = out.collected();
+    log.info(f"got={got[0]} {got[1]} {got.len()}");
     let joined = StrFlow("hey").into_flow().fold("", fn(acc: str, c: str) -> str { return f"{acc}{c}"; });
     log.info(f"joined={joined}");
-    let names: Flow<str> = VecFlow(words).into_flow().map(fn(s: str) -> str { return f"<{s}>"; });
+    let names: Flow<str> = ArrFlow(words).into_flow().map(fn(s: str) -> str { return f"<{s}>"; });
     for (let w of names) {
         log.info(f"w={w}");
     }
@@ -176,7 +175,7 @@ entry fn main() {
 fn a_flow_consumer_runs_through_the_dependency_lane() {
     expect_lines(
         "flow",
-        &["flow", "pouch", "nmapset", "ink"],
+        &["flow", "nmapset", "ink"],
         FLOW_CONSUMER,
         &[
             "picked=3",
@@ -499,52 +498,52 @@ fn a_nmapset_consumer_runs_through_the_dependency_lane() {
 }
 
 // ---------------------------------------------------------------------
-// pouch — the growable sequence (`docs/src/reference/stdlib.md`, the
-// pouch page): the generic class at four distinct instantiations
-// (`Vec<i32>`, `Vec<str>`, `Vec<u8>`, `Vec<i64>`), push/pop/index/
-// from/filled/with_capacity/as_array, the fused `for..of`, and the
-// module-level `freeze_bytes` bridge.
+// sequence — the builtin `[T]` surface through the lane (`docs/src/
+// reference/builtin-generic-types.md`): push/pop/index/for-of on
+// `[i32]`, repeat + for-of on `[str]`, and `bytes::from([u8])`. The
+// consumer rides the compiled `ink` dep; the sequence itself is the
+// engine's, so this pin proves the CLI store/run lane keeps the builtin
+// surface working beside the compiled packages.
 // ---------------------------------------------------------------------
 
-const POUCH_CONSUMER: &str = r#"
+const SEQUENCE_CONSUMER: &str = r#"
 use core::{ decode_utf8_lossy };
-use pouch::{ Vec, freeze_bytes };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger("t");
-    let v: Vec<i32> = Vec::new();
+    let v: [i32] = [];
     v.push(1);
     v.push(2);
     v.push(3);
-    let w: Vec<str> = Vec::from(["a", "b"]);
-    w.push("c");
     let last = v.pop();
-    log.info(f"{v.len()} {last} {v[1]!} {w[2]!}");
+    log.info(f"{v.len()} {last} {v[1]}");
     let total: i32 = 0;
     for (let x of v) {
-        total += x!;
+        total += x;
     }
     log.info(f"sum={total}");
-    let bs: Vec<u8> = Vec::filled(65u8, 3);
+    let names: [str] = ["a"; 3];
+    names.push("c");
+    let joined = "";
+    for (let n of names) {
+        joined = f"{joined}{n}";
+    }
+    log.info(f"{joined} {names.len()}");
+    let bs: [u8] = [65u8; 3];
     bs.push(66u8);
-    let b = freeze_bytes(bs);
+    let b = bytes::from(bs);
     log.info(f"{b.len()} {decode_utf8_lossy(b)}");
-    let fixed = v.as_array();
-    log.info(f"arr={fixed.len()}");
-    let big: Vec<i64> = Vec::with_capacity(8);
-    big.push(9000000000i64);
-    log.info(f"big={big[0]!}");
 }
 "#;
 
 #[test]
-fn a_pouch_consumer_runs_through_the_dependency_lane() {
+fn a_sequence_consumer_runs_through_the_dependency_lane() {
     expect_lines(
-        "pouch",
-        &["pouch", "ink"],
-        POUCH_CONSUMER,
-        &["2 3 2 c", "sum=3", "4 AAAB", "arr=2", "big=9000000000"],
+        "sequence",
+        &["ink"],
+        SEQUENCE_CONSUMER,
+        &["2 3 2", "sum=3", "aaac 4", "4 AAAB"],
     );
 }
 

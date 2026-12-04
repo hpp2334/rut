@@ -179,7 +179,7 @@ fn a_wrong_sha_misses() {
     );
     assert!(depot.entry("ink", "", ZIP_URL).is_none(), "no pin");
     assert!(
-        depot.entry("pouch", meta.sha256(), ZIP_URL).is_none(),
+        depot.entry("gen", meta.sha256(), ZIP_URL).is_none(),
         "a foreign name is a different address"
     );
 }
@@ -199,9 +199,9 @@ fn remove_evicts_exactly_one_entry() {
             .expect("put");
         let second = depot
             .put(
-                "pouch",
+                "gen",
                 ZIP_URL,
-                b"pouch-bytes",
+                b"gen-bytes",
                 &tree(&[("src/mod.rut", b"pub fn dot()\n")]),
             )
             .expect("put");
@@ -216,11 +216,11 @@ fn remove_evicts_exactly_one_entry() {
             "the evicted entry misses"
         );
         // the neighbor is untouched
-        assert!(depot.entry("pouch", &second_sha, ZIP_URL).is_some());
+        assert!(depot.entry("gen", &second_sha, ZIP_URL).is_some());
         // evicting again answers false — the entry is simply not held
         assert!(!depot.remove("ink", &first_sha, ZIP_URL).expect("remove"));
         // a dir whose meta does not vouch is not an entry either
-        assert!(!depot.remove("pouch", OTHER_PIN, ZIP_URL).expect("remove"));
+        assert!(!depot.remove("gen", OTHER_PIN, ZIP_URL).expect("remove"));
         (first_sha, second_sha)
     };
     assert!(
@@ -235,7 +235,7 @@ fn remove_evicts_exactly_one_entry() {
     assert_eq!(
         fs.file(&format!(
             "/store-home/deps/{}/unpack/src/mod.rut",
-            store_dir("pouch", &second_sha)
+            store_dir("gen", &second_sha)
         )),
         Some(b"pub fn dot()\n".as_slice()),
         "the neighbor's tree rides"
@@ -248,7 +248,7 @@ fn the_layout_lands_where_the_law_spells() {
     let home = "/store-home";
     let ink_dir;
     let bundle_addr;
-    let pouch_addr;
+    let gen_addr;
     {
         let mut depot = FileDepot::at(&mut fs, home);
         let meta = depot
@@ -276,13 +276,13 @@ fn the_layout_lands_where_the_law_spells() {
         // derivation refuses to depend on caller discipline)
         let upper = depot
             .put(
-                "pouch",
+                "gen",
                 ZIP_URL,
                 b"p",
                 &tree(&[("src/mod.rut", b"pub fn dot()\n")]),
             )
             .expect("put");
-        pouch_addr = format!("{home}/deps/{}@{}", "pouch", &upper.sha256()[..16]);
+        gen_addr = format!("{home}/deps/{}@{}", "gen", &upper.sha256()[..16]);
     }
     // back on the fake (the depot's borrow ended): the layout the API
     // exposes NONE of — the fs sees keys, the trait face stays CRUD
@@ -294,9 +294,9 @@ fn the_layout_lands_where_the_law_spells() {
         format!("{ink_dir}/unpack/src/mod.rut"),
         format!("{bundle_addr}/artifact.rutbundle"),
         format!("{bundle_addr}/meta.json"),
-        format!("{pouch_addr}/artifact.zip"),
-        format!("{pouch_addr}/meta.json"),
-        format!("{pouch_addr}/unpack/src/mod.rut"),
+        format!("{gen_addr}/artifact.zip"),
+        format!("{gen_addr}/meta.json"),
+        format!("{gen_addr}/unpack/src/mod.rut"),
     ];
     want.sort();
     assert_eq!(laid, want, "the layout");

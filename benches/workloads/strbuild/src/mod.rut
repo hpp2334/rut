@@ -1,6 +1,5 @@
 use core::{ panic };
 use ink::{ Logger };
-use pouch::{ Vec };
 use strbuild::{ StringBuilder };
 
 // the assert builtin is gone — the workload keeps its sanity checks
@@ -51,8 +50,8 @@ fn samples_n() -> i32 { return 32; }
 // The fragment table: a repeated letter per length class — class k
 // answers letter k of "abcde" repeated 2k+1 times ("a", "bbb",
 // "ccccc", "ddddddd", "eeeeeeeee"), built through the pkg itself.
-fn frags() -> Vec<str> {
-    let a: Vec<str> = Vec::new();
+fn frags() -> [str] {
+    let a: [str] = [];
     let letters = "abcde";
     let k: i32 = 0;
     for (let c of letters) {
@@ -70,7 +69,7 @@ fn frags() -> Vec<str> {
 
 // One round: phase A churn + build, phase B per-fragment mint/build.
 // Returns the round's fold value over counts + sampled content.
-fn round(fr: Vec<str>) -> i64 {
+fn round(fr: [str]) -> i64 {
     let x: u32 = 42;   // the LCG chain replays per round (the rep assert is real)
     let n = n_appends();
     let m = m_builds();
@@ -85,7 +84,7 @@ fn round(fr: Vec<str>) -> i64 {
     for (let i = 0; i < n; i += 1) {
         x = lcg(x);
         let cls = ((x >> 16) % 5) as i32;
-        let frag = fr[cls]!;
+        let frag = fr[cls];
         b.append(frag);
         cps += 2 * cls + 1;
         // the sample grid: 32 fragments evenly across the churn — the
@@ -105,7 +104,7 @@ fn round(fr: Vec<str>) -> i64 {
     for (let s = 0; s < ns; s += 1) {
         let len = 2 * scls[s] + 1;
         let piece = doc.slice(poss[s], poss[s] + len);
-        if (piece != fr[scls[s]]!) {
+        if (piece != fr[scls[s]]) {
             panic("strbuild: sample content diverged");
         }
         for (let c of piece) {
@@ -123,9 +122,9 @@ fn round(fr: Vec<str>) -> i64 {
         x = lcg(x);
         let cls = ((x >> 16) % 5) as i32;
         let sb = StringBuilder::with_cap(hint);
-        sb.append(fr[cls]!);
+        sb.append(fr[cls]);
         let built = sb.build();
-        if (built != fr[cls]!) {
+        if (built != fr[cls]) {
             panic("strbuild: built content diverged");
         }
         hb = hb.wrapping_mul(31 as i64).wrapping_add(cls as i64);

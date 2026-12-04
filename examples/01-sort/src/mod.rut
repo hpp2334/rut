@@ -1,15 +1,14 @@
-use pouch::{ Vec };
 // sort.rut — a sorting library in rut, called from Rust.
 //
 // The shape: the HOST owns the session. It asks for a bank (`create`),
 // gets back a handle it can hold and pass around (an `opaque` box —
 // the one cell an embedder may keep), and drives FIVE
 // sorting algorithms through one `entry fn` dispatcher. The data never
-// leaves rut: `Vec<i32>` cannot cross the host boundary,
+// leaves rut: `[i32]` cannot cross the host boundary,
 // so the host reads results back as a JSON array (`serialize`), one
 // element at a time (`get`), or as a verdict (`is_sorted`).
 //
-// The algorithms are free fns over `Vec<i32>` — vecs are handles,
+// The algorithms are free fns over `[i32]` — arrays are handles,
 // so in-place mutation inside a call is shared with the
 // bank. Three are loop-shaped (insertion / bubble / selection);
 // quicksort and merge sort add RECURSION — in-place partitioning vs.
@@ -17,15 +16,15 @@ use pouch::{ Vec };
 
 // ---- shared helpers ----
 
-fn swap(xs: ?Vec<i32>, a: i32, b: i32) {
-    let t = xs![a]!;
-    xs![a] = xs![b]!;
-    xs![b] = t;
+fn swap(xs: [i32], a: i32, b: i32) {
+    let t = xs[a];
+    xs[a] = xs[b];
+    xs[b] = t;
 }
 
-fn sorted_up(xs: ?Vec<i32>) -> bool {
-    for (let i = 1; i < xs!.len(); i += 1) {
-        if (xs![i - 1]! > xs![i]!) {
+fn sorted_up(xs: [i32]) -> bool {
+    for (let i = 1; i < xs.len(); i += 1) {
+        if (xs[i - 1] > xs[i]) {
             return false;
         }
     }
@@ -35,26 +34,26 @@ fn sorted_up(xs: ?Vec<i32>) -> bool {
 // ---- the algorithms ----
 
 /// Classic shifting loop: grow a sorted prefix one element at a time.
-fn insertion_sort(xs: ?Vec<i32>) {
-    for (let i = 1; i < xs!.len(); i += 1) {
-        let key = xs![i]!;
+fn insertion_sort(xs: [i32]) {
+    for (let i = 1; i < xs.len(); i += 1) {
+        let key = xs[i];
         let j = i - 1;
-        while (j >= 0 && xs![j]! > key) {
-            xs![j + 1] = xs![j]!;
+        while (j >= 0 && xs[j] > key) {
+            xs[j + 1] = xs[j];
             j -= 1;
         }
-        xs![j + 1] = key;
+        xs[j + 1] = key;
     }
 }
 
 /// Adjacent swaps, bailing out as soon as a pass swaps nothing.
-fn bubble_sort(xs: ?Vec<i32>) {
-    let n = xs!.len();
+fn bubble_sort(xs: [i32]) {
+    let n = xs.len();
     let swapped = true;
     while (swapped) {
         swapped = false;
         for (let i = 1; i < n; i += 1) {
-            if (xs![i - 1]! > xs![i]!) {
+            if (xs[i - 1] > xs[i]) {
                 swap(xs, i - 1, i);
                 swapped = true;
             }
@@ -64,11 +63,11 @@ fn bubble_sort(xs: ?Vec<i32>) {
 }
 
 /// Select the minimum of the suffix, swap it into place.
-fn selection_sort(xs: ?Vec<i32>) {
-    for (let i = 0; i < xs!.len(); i += 1) {
+fn selection_sort(xs: [i32]) {
+    for (let i = 0; i < xs.len(); i += 1) {
         let m = i;
-        for (let j = i + 1; j < xs!.len(); j += 1) {
-            if (xs![j]! < xs![m]!) {
+        for (let j = i + 1; j < xs.len(); j += 1) {
+            if (xs[j] < xs[m]) {
                 m = j;
             }
         }
@@ -77,11 +76,11 @@ fn selection_sort(xs: ?Vec<i32>) {
 }
 
 /// Lomuto partition around the last element.
-fn partition(xs: ?Vec<i32>, lo: i32, hi: i32) -> i32 {
-    let pivot = xs![hi]!;
+fn partition(xs: [i32], lo: i32, hi: i32) -> i32 {
+    let pivot = xs[hi];
     let i = lo - 1;
     for (let j = lo; j < hi; j += 1) {
-        if (xs![j]! <= pivot) {
+        if (xs[j] <= pivot) {
             i += 1;
             swap(xs, i, j);
         }
@@ -91,7 +90,7 @@ fn partition(xs: ?Vec<i32>, lo: i32, hi: i32) -> i32 {
 }
 
 /// In-place recursion: partition, then sort each side.
-fn quicksort(xs: ?Vec<i32>, lo: i32, hi: i32) {
+fn quicksort(xs: [i32], lo: i32, hi: i32) {
     if (lo >= hi) {
         return;
     }
@@ -100,45 +99,45 @@ fn quicksort(xs: ?Vec<i32>, lo: i32, hi: i32) {
     quicksort(xs, p + 1, hi);
 }
 
-/// Out-of-place recursion: sort both halves into fresh vecs, merge
+/// Out-of-place recursion: sort both halves into fresh arrays, merge
 /// back into the original — `push` builds the halves, indexing writes
 /// the result through the shared handle.
-fn merge_sort(xs: ?Vec<i32>) {
-    let n = xs!.len();
+fn merge_sort(xs: [i32]) {
+    let n = xs.len();
     if (n <= 1) {
         return;
     }
     let mid = n / 2;
-    let left: ?Vec<i32> = Vec<i32>::new();
-    let right: ?Vec<i32> = Vec<i32>::new();
+    let left: [i32] = [];
+    let right: [i32] = [];
     for (let i = 0; i < mid; i += 1) {
-        left!.push(xs![i]!);
+        left.push(xs[i]);
     }
     for (let i = mid; i < n; i += 1) {
-        right!.push(xs![i]!);
+        right.push(xs[i]);
     }
     merge_sort(left);
     merge_sort(right);
     let i = 0;
     let j = 0;
     let k = 0;
-    while (i < left!.len() && j < right!.len()) {
-        if (left![i]! <= right![j]!) {
-            xs![k] = left![i]!;
+    while (i < left.len() && j < right.len()) {
+        if (left[i] <= right[j]) {
+            xs[k] = left[i];
             i += 1;
         } else {
-            xs![k] = right![j]!;
+            xs[k] = right[j];
             j += 1;
         }
         k += 1;
     }
-    while (i < left!.len()) {
-        xs![k] = left![i]!;
+    while (i < left.len()) {
+        xs[k] = left[i];
         i += 1;
         k += 1;
     }
-    while (j < right!.len()) {
-        xs![k] = right![j]!;
+    while (j < right.len()) {
+        xs[k] = right[j];
         j += 1;
         k += 1;
     }
@@ -150,20 +149,21 @@ fn merge_sort(xs: ?Vec<i32>) {
 /// `create` boxes it; every entry takes it back as its first argument
 /// and recovers it with `opaque::downcast<T>` (a wrong box is `nil`).
 struct Bank {
-    data: ?Vec<i32>;
+    data: [i32];
 }
 
 // ---- the host surface (entry = callable by the embedder) ----
 
 entry fn create() -> opaque {
-    let b: ?Bank = Bank { data: Vec<i32>::new() };
+    let b: ?Bank = Bank { data: [] };
     return opaque(b);
 }
 
 /// Host-supplied data, one element per call — exact inputs.
 entry fn push(c: opaque, x: i32) {
     let b = opaque::downcast<?Bank>(c);
-    b!!.data!.push(x);
+    let xs: [i32] = b!!.data;
+    xs.push(x);
 }
 
 /// Replace the bank with `n` deterministic pseudo-random values — a
@@ -174,7 +174,7 @@ entry fn push(c: opaque, x: i32) {
 /// traps; plain `<<` would too — xorshift is out).
 entry fn fill(c: opaque, n: u32, seed: u32) {
     let b = opaque::downcast<?Bank>(c);
-    let fresh: Vec<i32> = Vec::new();
+    let fresh: [i32] = [];
     let x = seed | 1;         // the LCG needs an odd state
     for (let i = 0; i < n as i32; i += 1) {
         x = (x.wrapping_mul(1664525)).wrapping_add(1013904223);
@@ -188,13 +188,14 @@ entry fn fill(c: opaque, n: u32, seed: u32) {
 /// an ordinary value, not a trap.
 entry fn sort(c: opaque, algo: str) -> str {
     let b = opaque::downcast<?Bank>(c);
+    let xs: [i32] = b!!.data;
     let unknown = false;
     when (algo) {
-        "insertion" -> { insertion_sort(b!!.data); },
-        "bubble"    -> { bubble_sort(b!!.data); },
-        "selection" -> { selection_sort(b!!.data); },
-        "quick"     -> { quicksort(b!!.data, 0, b!!.data!.len() - 1); },
-        "merge"     -> { merge_sort(b!!.data); },
+        "insertion" -> { insertion_sort(xs); },
+        "bubble"    -> { bubble_sort(xs); },
+        "selection" -> { selection_sort(xs); },
+        "quick"     -> { quicksort(xs, 0, xs.len() - 1); },
+        "merge"     -> { merge_sort(xs); },
         else        -> { unknown = true; },
     }
     if (unknown) {
@@ -205,34 +206,37 @@ entry fn sort(c: opaque, algo: str) -> str {
 
 entry fn len(c: opaque) -> i32 {
     let b = opaque::downcast<?Bank>(c);
-    return b!!.data!.len();
+    let xs: [i32] = b!!.data;
+    return xs.len();
 }
 
 /// Element `i`, or `0` past the end — pair with `has`.
 entry fn get(c: opaque, i: i32) -> i32 {
     let b = opaque::downcast<?Bank>(c);
-    if (i < 0 || i >= b!!.data!.len()) {
+    let xs: [i32] = b!!.data;
+    if (i < 0 || i >= xs.len()) {
         return 0;
     }
-    return b!!.data![i]!;
+    return xs[i];
 }
 
 entry fn has(c: opaque, i: i32) -> bool {
     let b = opaque::downcast<?Bank>(c);
-    return i >= 0 && i < b!!.data!.len();
+    let xs: [i32] = b!!.data;
+    return i >= 0 && i < xs.len();
 }
 
 /// The machine-checkable form: a JSON array — `[1, 2, 3]`. One string
 /// crosses, so the host can assert a whole result in one compare.
 entry fn serialize(c: opaque) -> str {
     let b = opaque::downcast<?Bank>(c);
-    let xs = b!!.data;
+    let xs: [i32] = b!!.data;
     let out = "[";
-    for (let i = 0; i < xs!.len(); i += 1) {
+    for (let i = 0; i < xs.len(); i += 1) {
         if (i > 0) {
             out = f"{out}, ";
         }
-        out = f"{out}{xs![i]!}";
+        out = f"{out}{xs[i]}";
     }
     return f"{out}]";
 }
@@ -240,15 +244,16 @@ entry fn serialize(c: opaque) -> str {
 /// The human listing the embedder prints.
 entry fn render(c: opaque) -> str {
     let b = opaque::downcast<?Bank>(c);
-    let xs = b!!.data;
-    let out = f"Bank[{xs!.len()}]";
-    for (let v of xs!) {
-        out = f"{out} {v!}";
+    let xs: [i32] = b!!.data;
+    let out = f"Bank[{xs.len()}]";
+    for (let v of xs) {
+        out = f"{out} {v}";
     }
     return out;
 }
 
 entry fn is_sorted(c: opaque) -> bool {
     let b = opaque::downcast<?Bank>(c);
-    return sorted_up(b!!.data);
+    let xs: [i32] = b!!.data;
+    return sorted_up(xs);
 }

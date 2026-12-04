@@ -164,7 +164,7 @@ fn pub_type_prefixes_render_verbatim() {
     let mut s = S::boot();
     let src = "\
 pub class Stack<T> {
-items: Vec<T>;
+items: [T];
 }
 entry fn main() -> nil { let s: Stack<i32> = nil; }
 ";
@@ -179,7 +179,7 @@ fn generic_heads_render_verbatim_including_bounds() {
     let mut s = S::boot();
     let src = "\
 pub class Map<K requires Hashable, V> {
-items: Vec<(K, V)>;
+items: [(K, V)];
 }
 entry fn main() -> nil { let m: Map<i32, i32> = nil; }
 ";

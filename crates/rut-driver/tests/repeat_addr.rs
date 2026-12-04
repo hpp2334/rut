@@ -121,14 +121,26 @@ fn bracket_types_need_no_use_statement() {
 }
 
 #[test]
-fn nullable_backed_vec_shape_is_an_ordinary_ref_elem_array() {
-    // the DataBuf shape over `[?T]`: the fused index read/write treat the
-    // nullable handles as ordinary slots — loads yield the
-    // `?T` (uses auto-deref), stores take the coerced box
-    let out = compile(
-        "class Box2<T> {\n             buf: [?T];\n             len: i32;\n         \n\n             fn new() -> Self { return Self { buf: [nil; 4], len: 0 }; }\n             fn push(self, v: T) -> nil { self.buf[self.len] = v; self.len += 1; }\n             fn get(self, i: i32) -> T { return self.buf[i]!; }\n         }\n         entry fn main() -> i32 {\n             let b: Box2<i32> = Box2::new();\n             b.push(5);\n             b.push(7);\n             b[0] = 6;\n             return b[0]! + b[1]!;\n         }\n",
+fn record_shape_is_not_a_sequence() {
+    // the one-sequence law: a record does NOT become indexable by having
+    // `buf` + `len`. The old DataBuf shape is gone — indexing a class is
+    // the new index diagnostic, and no `b[0]` lowering happens.
+    let body = "class Box2<T> {\n             buf: [?T];\n             len: i32;\n         \n\n             fn new() -> Self { return Self { buf: [nil; 4], len: 0 }; }\n             fn push(self, v: T) -> nil { self.buf[self.len] = v; self.len += 1; }\n             fn get(self, i: i32) -> T { return self.buf[i]!; }\n         }\n         entry fn main() -> i32 {\n             let b: Box2<i32> = Box2::new();\n             b.push(5);\n             b.push(7);\n             ";
+    let set = diags_of(&format!(
+        "{body}b[0] = 6;\n             return 0;\n         }}\n"
+    ));
+    assert!(
+        set.iter()
+            .any(|d| d.contains("index assignment needs a sequence ([T]) — found `Box2<i32>`")),
+        "the shape no longer lowers an index assignment: {set:?}"
     );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let get = diags_of(&format!("{body}return b[0]! + b[1]!;\n         }}\n"));
+    assert!(
+        get.iter()
+            .any(|d| d
+                .contains("indexing needs a sequence ([T], str, or bytes) — found `Box2<i32>`")),
+        "the shape no longer lowers an index read: {get:?}"
+    );
 }
 
 #[test]

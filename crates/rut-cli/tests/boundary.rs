@@ -2,16 +2,14 @@
 //! types — `Value`/`Slot` never leave the crate. Mirrors e2e's
 //! entry-driven shape but through the typed API.
 
-/// The toolchain libs a single-file case declares by use (`ink`,
-/// `pouch`) — walked from the tree as real packages.
+/// The toolchain libs a single-file case declares by use (`ink`) —
+/// walked from the tree as real packages.
 fn case_world() -> Vec<rut_driver::Pkg> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."); // repo root
     let mut world = Vec::new();
-    for d in ["rut/ink", "rut/pouch"] {
-        let walked =
-            rut_native::dir_pkgs(&root.join(d)).unwrap_or_else(|e| panic!("mount {d}: {e}"));
-        world.extend(walked.pkgs().iter().cloned());
-    }
+    let walked =
+        rut_native::dir_pkgs(&root.join("rut/ink")).unwrap_or_else(|e| panic!("mount ink: {e}"));
+    world.extend(walked.pkgs().iter().cloned());
     world.push(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
     world
 }
@@ -36,7 +34,7 @@ fn compile(src: &str, module: &str) -> rut_driver::Compiled {
     }
     program = program.pkg(
         rut_driver::Pkg::builder(module, &combined, rut_driver::Mode::Impl)
-            .manifest(rut_driver::Manifest::lib(module, &["calc", "ink", "pouch"]))
+            .manifest(rut_driver::Manifest::lib(module, &["calc", "ink"]))
             .build(),
     );
     match rut_driver::Session::builder()
@@ -85,9 +83,8 @@ fn entry_vm(src: &str) -> rut_vm::interp::Vm {
 }
 
 const SRC: &str = r#"
-use pouch::{ Vec };
 struct Row { id: i32; }
-struct Box { rows: Vec<Row>; }
+struct Box { rows: [Row]; }
 
 entry fn num() -> i64 { return 42; }
 entry fn half() -> f64 { return 1.5; }
@@ -99,7 +96,7 @@ entry fn pair(v: i32) -> (i32, bool) {
 }
 entry fn triple() -> (i64, f64, str) { let a: i64 = 1; let b: f64 = 2.5; return (a, b, "three"); }
 entry fn nothing() -> nil { return; }
-entry fn make() -> opaque { let b: ?Box = Box { rows: Vec::new() }; return opaque(b); }
+entry fn make() -> opaque { let b: ?Box = Box { rows: [] }; return opaque(b); }
 entry fn put(c: opaque) -> u32 {
     let b = opaque::downcast<?Box>(c);
     b!!.rows.push(Row { id: 1 });

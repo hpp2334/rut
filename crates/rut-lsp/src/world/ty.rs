@@ -53,7 +53,7 @@ pub(crate) struct Ty {
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Shape {
-    /// `i32`, `str`, `pouch::Vec`, `Vec<T>` — the segments and the last segment's arguments
+    /// `i32`, `str`, `m::Bag<T>` — the segments and the last segment's arguments
     Named {
         segs: Vec<String>,
         args: Vec<Ty>,
@@ -126,8 +126,8 @@ impl Ty {
         }
     }
 
-    /// the lookup head — what member lookup keys on: `?Vec<i32>` →
-    /// `Vec`, `m::Counter` → `m::Counter` (today's `head_of_ty`: the
+    /// the lookup head — what member lookup keys on: `?Bag<i32>` →
+    /// `Bag`, `m::Counter` → `m::Counter` (today's `head_of_ty`: the
     /// `?` peeled, the path joined, the generic arguments cut).
     /// Display keeps the full text; only lookups cut it down. A
     /// `String`, not a `&str`: the multi-segment join has no borrowed

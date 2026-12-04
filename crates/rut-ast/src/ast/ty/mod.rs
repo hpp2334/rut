@@ -95,7 +95,7 @@ pub struct TyOptNode {
     pub inner: TyRef,
 }
 
-/// `[T]` — the fixed-length heap array
+/// `[T]` — the growable heap array
 #[derive(Clone, Debug)]
 pub struct TyArrayNode {
     pub span: Span,

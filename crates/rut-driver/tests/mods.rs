@@ -661,7 +661,7 @@ fn an_unknown_dep_table_refuses_at_the_manifest_door() {
     // the unknown key it is, exactly like any key the grammar never
     // spelled. Old artifacts riding the keys must be re-packed.
     let err = rut_driver::bundle::parse_manifest(
-        r#"{"name": "j", "peer-deps": {"pouch": {"path": "../pouch"}}}"#,
+        r#"{"name": "j", "peer-deps": {"gen": {"path": "../gen"}}}"#,
     )
     .unwrap_err();
     assert_eq!(err.to_string(), "manifest: unknown key 'peer-deps'");
@@ -710,16 +710,16 @@ fn an_old_envelopes_legacy_splice_refuses() {
     // THE REPEAL, wire flavor: an OLD-envelope manifest (the repealed
     // keys, the source at the legacy names) refuses at parse — no
     // lane splices the old shape back, whatever wire number it
-    // stamps. Forged honestly: a real pack of the toolchain's pouch,
+    // stamps. Forged honestly: a real pack of the hermetic base fixture,
     // re-spelled into the flat envelope (the manifest swaps to the
     // legacy keys, the root source takes the legacy name, the rows
     // section is dropped).
     let bytes = pack_bin(
-        &PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/pouch")),
+        &PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/sibs/base")),
         &empty(),
     )
-    .expect("pack the tree pouch");
-    let legacy = r#"{"format": "rutbundle", "format_version": 13, "name": "pouch", "entry": {"lib": "./pouch.rut", "libs": ["./extra.rut"]}}"#;
+    .expect("pack the base fixture");
+    let legacy = r#"{"format": "rutbundle", "format_version": 13, "name": "base", "entry": {"lib": "./base.rut", "libs": ["./extra.rut"]}}"#;
     let entries: Vec<(String, Vec<u8>)> = rut_driver::bundle::parse_bundle(&bytes)
         .unwrap()
         .into_iter()

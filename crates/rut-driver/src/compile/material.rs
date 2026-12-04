@@ -41,9 +41,9 @@ pub struct Substitution<'a> {
     /// the owner pkg spec the minted rows anchor to
     owner: String,
     /// base decl name text → the pkg that owns it, spelled the way the
-    /// program's own ledger rows spell it (`pouch@<hash>`) — read off the
-    /// window's stub/cascade rows. A minted `Vec<i32>` row must claim
-    /// `pouch@…#Vec<…>` — the key a fresh compile claims — or link sees
+    /// program's own ledger rows spell it (`gen@<hash>`) — read off the
+    /// window's stub/cascade rows. A minted `Box<i32>` row must claim
+    /// `gen@…#Box<…>` — the key a fresh compile claims — or link sees
     /// two ununified mirrors of one instantiation.
     foreign_owners: HashMap<String, String>,
 }
@@ -324,8 +324,9 @@ impl<'a> Substitution<'a> {
                 // the owner-anchored identity row: link unifies every
                 // mirror of this instantiation onto ONE program-wide row.
                 // The anchor is the DECL's home pkg — a foreign base
-                // (`Vec` inside a flow template) claims under ITS pkg's
-                // namespaced spec, the exact key a fresh compile claims.
+                // (`ArrFlow` inside a flow template) claims under ITS
+                // pkg's namespaced spec, the exact key a fresh compile
+                // claims.
                 if let Some((base, _)) = Self::split_args(&new_text) {
                     if let Some(base_id) = self.interner.lookup(&base) {
                         // re-derive the concrete args from the new name

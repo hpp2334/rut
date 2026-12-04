@@ -70,12 +70,11 @@ the rows, never in the grammar ([Module bundles](bundles.md)).
 ### Uses
 
 ```rut
-use pouch::{ Vec };
 use ink::Logger;
 
 entry fn main() {
     let log = Logger("uses");
-    let v = Vec<i32>::new();
+    let v: [i32] = [];
     log.info(f"{v.len()}");
 }
 ```
@@ -341,7 +340,7 @@ markers (`[disposal]`/`[iterable]`/`[constructor]`) need no import —
 the marker word
 is the designation, not a name
 ([Host fns and declaration files](host-fns.md)).
-Package code (`pouch`, `ink`, `nmapset`, ...) mounts only through
+Package code (`flow`, `ink`, `nmapset`, ...) mounts only through
 `use`.
 
 ### Qualified positions

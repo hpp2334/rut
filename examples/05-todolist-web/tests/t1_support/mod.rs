@@ -23,7 +23,7 @@ use todolist_web::{hosts, mount, state, WebState};
 pub type Host = WebHost<FakeDom>;
 
 /// Boot the harness on the twin: mount the probe's own MANIFEST
-/// (`tests/t1_harness/` — the ui/nmapset/pouch path rows are the
+/// (`tests/t1_harness/` — the ui/nmapset path rows are the
 /// imports, mounted exactly the shape the probes need), compile the
 /// mounted root — the framework LINKS, its surface binds into the
 /// harness unit, so the t1p_ probes read `root.els/regs/prev` —

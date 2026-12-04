@@ -227,8 +227,8 @@ for hp in world::host_pkgs(rut_std::http::pkg()) {
 let compiled = chain.entrypoint(&root).build().compile()?;
 ```
 
-The walk pulls json's own `deps` along — `strbuild`, `pouch`,
-`nmapset` — so the whole serde surface, wrapper families included, is
+The walk pulls json's own `deps` along — `strbuild`, `nmapset` — so
+the whole serde surface, wrapper families included, is
 in the closure ([Dependency
 kinds](../reference/dependency-kinds.md)); the `strbuild_host` rows
 the writer declares are bound in the same home (`strbuild::pkg()`).
@@ -256,9 +256,9 @@ presence.
 - **The fixture lane is the test gate**: recorded replies keyed on
   method + URL, deterministic chunks on a virtual clock, zero
   network.
-- The closure is load-bearing here: json's `Vec<T>` serde wrappers are
-  json's own source, compiled where json compiles — the container
-  packages ride along as json's plain deps.
+- The closure is load-bearing here: json's `JsonArr<T>` serde wrapper
+  is json's own source, compiled where json compiles — the container
+  package rides along as json's plain dep.
 
 The lane's declarations live in the std tree; for the runner behind
 `rut run`, see [the rut CLI](../reference/cli.md).

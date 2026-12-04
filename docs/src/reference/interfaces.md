@@ -37,7 +37,7 @@ pub interface Decoder<E> {
   cannot embed another. Compose by declaring the members: an interface
   that needs two capabilities spells both member sets.
 - **No object-type keyword anywhere**: an interface name in *type
-  position* is the bare name — `s: Shape`, `Vec<Shape>`, generic
+  position* is the bare name — `s: Shape`, `[Shape]`, generic
   arguments included.
 - **No top interface.** The erased-storage type is the concrete
   primitive `opaque` (see [opaque — erasure and downcast](opaque.md)),
@@ -66,7 +66,7 @@ registration, and no interface-side body to write on the type.
     is a satisfaction assertion;
   - **returns** — a function whose return type is the interface
     checks each returned concrete;
-  - **boxing sites** — pushing into a `Vec<Shape>` checks before the
+  - **boxing sites** — pushing into a `[Shape]` checks before the
     box is built.
   Everywhere else the compiler never asks the question.
 - **Members must be the type's own.** The member set is the public
@@ -132,7 +132,7 @@ class Point {
 - The old orphan rule and per-pair link law are **gone** —
   there is nothing to register, so there is nothing to duplicate and
   no placement rule beyond the type's own body.
-- **Generic binders ride the type head** — `class Vec<T> { .. }`;
+- **Generic binders ride the type head** — `class Box<T> { .. }`;
   the body's methods see the head's binders, and `requires` bounds sit
   there too (`struct Box<K requires Hash> { .. }`). A bare parameter
   name in the body is a use that must resolve against the head.
@@ -173,17 +173,16 @@ entry fn main() {
   the constructor call IS the manufacture, and its spelling is the
   audit trail.
 - Wrappers compose: a generic wrapper's bound checks at instantiation —
-  `class SWrap<T requires Encodable> { v: Vec<T>; }` admits only
+  `class SWrap<T requires Encodable> { v: T; }` admits only
   instantiations whose argument satisfies, and the wrapper's own
   members let `SWrap` satisfy in turn (recursive wrappers are legal).
 - The standard library's wrapper families (`JsonI64`/`JsonF64`/…,
-  `ArrFlow`/`VecFlow`/…) are exactly this shape — see
+  `ArrFlow`/`JsonArr`/…) are exactly this shape — see
   [core and the swappable packages](stdlib.md).
 
 ## Using an interface — the four forms
 
 ```rut
-use pouch::{ Vec };
 use ink::{ Logger };
 
 pub interface Shape { fn area(self) -> f64; }
@@ -205,11 +204,11 @@ entry fn main() {
 
     let s: Shape = Square { side: 2.0 };   // 3. satisfaction assertion
 
-    let shapes: Vec<Shape> = Vec::new();  // 4. heterogeneous: itable boxes
+    let shapes: [Shape] = [];  // 4. heterogeneous: itable boxes
     shapes.push(Circle { r: 1.0 });
     shapes.push(Square { side: 3.0 });
     let total: f64 = 0.0;
-    for (let sh of shapes) { total += sh!.area(); }
+    for (let sh of shapes) { total += sh.area(); }
     log.info(f"total={total}");
 }
 ```
@@ -247,7 +246,7 @@ a property of the call site, fixed at compile time.
   concrete origins; the call consults the value's itable — the
   per-(concrete type × interface) method table:
   - heterogeneous container elements — `for (s of shapes)` over a
-    `Vec<Shape>`;
+    `[Shape]`;
   - interface-typed field/element loads;
   - branch-merged origins — `let s = if (c) { a } else { b };` where
     the arms carry different concretes into one interface-typed
@@ -333,7 +332,7 @@ the body stops the iteration (not the enclosing function). The loop
 variable is the closure's parameter — a fresh binding per iteration;
 captured enclosing locals are copied by value at the desugar, so
 accumulate through a shared cell or a method. The built-in sequences
-(`[T]`, `Vec<T>`, `str`, `bytes`) keep their fused index loops and
+(`[T]`, `str`, `bytes`) keep their fused index loops and
 never reach the marker. An enum itself never carries one; a class or
 struct body's marked member makes `for (let v of c)` walk whatever it
 emits, enums included (see [Enums](enums.md)).

@@ -299,7 +299,7 @@ functions; polymorphism is structural interfaces — the next chapter.
 - Struct fields: public, always.
 - Class members: unannotated is module-private; `pub` exposes to
   importers (also `pub(super)`, `pub(pkg)`).
-- The types themselves follow the same rule: `pub class Vec<T>` is
+- The types themselves follow the same rule: `pub class Box<T>` is
   importable, a bare `class Helper` stays in its module. See
   [modules and packages](modules.md).
 

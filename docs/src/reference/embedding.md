@@ -224,7 +224,7 @@ page's compile lane accepts an optional consumer manifest (jsonc)
 beside the source — `compile_manifest` on the wasm engine (a manifest
 that does not parse returns as a span-0 diagnostic) — while plain
 `compile` defaults the program's declaration to the offered lib
-names (`ink_host`, `nmap_host`, `ink`, `pouch`, `nmapset`, `flow`,
+names (`ink_host`, `nmap_host`, `ink`, `nmapset`, `flow`,
 `async_host`, `futures`, `strbuild_host`, `strbuild`, `json`, `calc` —
 `core` is auto-offered, its `core_host` rows engine-bound, so offering
 it is free by law), computed from the
@@ -302,7 +302,7 @@ from the embedding side: a compiled bundle serves host surfaces,
 concrete-class libs, **and** — by instantiation independence — the
 generic owners: a request the pack-time ledger lacks monomorphizes from the
 template the binary carries and compiles the body under the declaring
-pkg's spec, at the link, nothing persisted (`Vec<MyTodo>`,
+pkg's spec, at the link, nothing persisted (`JsonArr<MyTodo>`,
 `decode_json<T>` — [module bundles](bundles.md) — the std-CDN section).
 A bundle that owns an open generic surface but whose binary carries no
 template bodies refuses at the mount (corrupt or doctored — re-pack

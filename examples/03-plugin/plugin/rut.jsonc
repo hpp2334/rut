@@ -9,25 +9,16 @@
   // `.rutc` groups and splice-needed deps (server's host surface) as
   // source groups.
   //
-  // THE CDN ROW: `pouch` ships as a COMMITTED source zip
-  // (dist/std-v26/pouch.zip, jsDelivr-served at the tag, pinned in
-  // rut.lock — the pin is law at the mount door on every load). pouch is a
-  // GENERIC owner, and the source zip IS the delivery — the plugin's
-  // consumer-spelled `Vec<..>` shapes compile from the zip's ridden
-  // source at the link. Every lane here rides the driver's packer
-  // over the two seams: the url rows are served by this demo's OWN
-  // hermetic scratch depot — a `FileDepot` under <tmp>, primed from
-  // the committed artifacts (src/lib.rs mounts it, src/main.rs packs
-  // over the same depot). The priming is `put` — the stand-in for the
-  // GET — so the
-  // gates never touch the network — and the pack's
-  // rode-along law carries the pouch group inside the plugin's own
+  // THE PATH ROW: `server` is the sibling module this plugin's surface
+  // rides. Every lane here rides the driver's packer over the two
+  // seams: the path rows are walked from this checkout — the plugin's
+  // own source compiles from the tree at the link. The pack's
+  // rode-along law carries the server group inside the plugin's own
   // bundle, so the packed form stays closed.
   "name": "plugin",
     "deps": {
     "server": {
       "path": "../server"
-    },
-    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/pouch.zip" }
+    }
   }
 }

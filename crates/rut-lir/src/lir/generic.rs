@@ -1,6 +1,6 @@
 //! Generic instantiation by structural unification:
 //! explicit call-site arguments first, then inference from argument
-//! types through builtin containers (Vec/Array/Option/Result) and fn
+//! types through builtin containers ([T]/Option/Result) and fn
 //! types. The completed substitution keys the Inst in the
 //! monomorphization queue.
 

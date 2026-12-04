@@ -670,7 +670,6 @@ fn compile_playground(
         // methods cross on the surface's inherent rows; a consumer
         // requests the instantiations)
         std_pkg!("ink"),
-        std_pkg!("pouch"),
         std_pkg!("nmapset"),
         std_pkg!("flow"),
         async_host,

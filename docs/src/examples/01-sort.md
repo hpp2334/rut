@@ -40,7 +40,7 @@ counts it for you.
 
 ### One opaque bank; the data never leaves rut
 
-`Vec<i32>` cannot cross the host boundary, so `create()` boxes a
+`[i32]` cannot cross the host boundary, so `create()` boxes a
 `Bank` in an `opaque` and the host holds the handle — the
 [00 — Todolist](00-todolist.md) pattern again. Results come back
 three ways, all crossing-shaped. `serialize` below is verbatim, plus
@@ -49,28 +49,27 @@ block runs on its own:
 
 ```rut
 use ink::{ Logger };
-use pouch::{ Vec };
 
 struct Bank {
-    data: ?Vec<i32>;
+    data: ?[i32];
 }
 
 entry fn serialize(c: opaque) -> str {
     let b = opaque::downcast<?Bank>(c);
-    let xs = b!!.data;
+    let xs: [i32] = b!!.data!;
     let out = "[";
-    for (let i = 0; i < xs!.len(); i += 1) {
+    for (let i = 0; i < xs.len(); i += 1) {
         if (i > 0) {
             out = f"{out}, ";
         }
-        out = f"{out}{xs![i]!}";
+        out = f"{out}{xs[i]}";
     }
     return f"{out}]";
 }
 
 entry fn main() {
     let log = Logger("sort");
-    let bank: ?Bank = Bank { data: Vec<i32>::from([5, 2, 9, 2]) };
+    let bank: ?Bank = Bank { data: [5, 2, 9, 2] };
     let c = opaque(bank);
     log.info(f"serialized: {serialize(c)}");
 }
@@ -123,13 +122,12 @@ verbatim (the `Bank` inlined so the block compiles alone), with a
 
 ```rut
 use ink::{ Logger };
-use pouch::{ Vec };
 
-struct Bank { data: ?Vec<i32>; }   // inlined from above — the block runs alone
+struct Bank { data: ?[i32]; }   // inlined from above — the block runs alone
 
 entry fn fill(c: opaque, n: u32, seed: u32) {
     let b = opaque::downcast<?Bank>(c);
-    let fresh: Vec<i32> = Vec::new();
+    let fresh: [i32] = [];
     let x = seed | 1;         // the LCG needs an odd state
     for (let i = 0; i < n as i32; i += 1) {
         x = (x.wrapping_mul(1664525)).wrapping_add(1013904223);
@@ -147,7 +145,7 @@ entry fn main() {
     let xs = b!!.data;
     let out = "";
     for (let x of xs!) {
-        out = f"{out} {x!}";
+        out = f"{out} {x}";
     }
     log.info(f"fill(8, seed=42):{out}");
 }
@@ -170,7 +168,7 @@ fns — the call-frame stack is the VM's, counted by the same fuel
 budget ([the bytecode VM](../core-concepts/the-vm.md)):
 
 ```rut
-fn quicksort(xs: ?Vec<i32>, lo: i32, hi: i32) {
+fn quicksort(xs: ?[i32], lo: i32, hi: i32) {
     if (lo >= hi) {
         return;
     }
@@ -180,7 +178,7 @@ fn quicksort(xs: ?Vec<i32>, lo: i32, hi: i32) {
 }
 ```
 
-Note the plain parameter heads: vecs are handles, so an in-place
+Note the plain parameter heads: arrays are handles, so an in-place
 swap inside a call is shared with the bank — and **writing** through
 the handle is the default, no header spelling required. Parameters are
 mutable like any `let` binding; `const` is the only opt-out, and it
@@ -210,7 +208,7 @@ for algo in ["insertion", "bubble", "selection", "quick", "merge"] {
 - Same host pattern as [00 — Todolist](00-todolist.md), one entry
   richer: a single string-keyed dispatcher keeps the `entry fn`
   surface small.
-- `Vec<T>` never crosses; a serialized JSON array makes a whole
+- `[T]` never crosses; a serialized JSON array makes a whole
   result one host-side compare.
 - Errors are values: an unknown algorithm comes back as a string, not
   a trap.

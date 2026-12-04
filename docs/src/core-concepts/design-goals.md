@@ -24,7 +24,7 @@ checks all read the same runtime truth. See [reified types and
 layouts](reified-types.md).
 
 **Types make code faster.** The bytecode is typed, generics
-monomorphize, and primitive buffers stay flat: a fixed array of `f32` is
+monomorphize, and primitive buffers stay flat: an array of `f32` is
 a packed `f32` buffer, not an array of boxed numbers. There is no JIT
 and none is needed — the code shape a JS JIT exists to speculate on
 (polymorphic property loads) does not exist in rut.

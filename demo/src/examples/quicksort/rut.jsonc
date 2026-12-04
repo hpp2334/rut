@@ -1,10 +1,7 @@
 {
-  // quicksort/ — in-place Vec<i32> mutation (handles, shared with the caller), recursion.
+  // quicksort/ — in-place [i32] mutation (handles, shared with the caller), recursion.
   "name": "quicksort",
     "deps": {
-    "pouch": {
-      "path": "../../../../rut/pouch"
-    },
     "ink": {
       "path": "../../../../rut/ink"
     }

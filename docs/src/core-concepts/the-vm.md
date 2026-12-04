@@ -69,8 +69,8 @@ brtable        rIdx, arms    ; enum matching, resume dispatch
 The type system also decides what is *not* an op:
 
 - **Nothing static.** What the type table can answer at compile time
-  becomes a constant — no "get type id" instruction, no length load for
-  a fixed-size array.
+  becomes a constant — no "get type id" instruction. An array's length
+  is runtime state, so `.len()` is a fused native, not an op.
 - **Nothing polymorphic and nothing named.** An interface-typed receiver has
   exactly one op (the itable call); string concatenation is a native
   call, not an opcode.

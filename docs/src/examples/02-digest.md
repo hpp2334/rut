@@ -111,9 +111,9 @@ struct Json {
     tag:  JTag;
     num: str;          // verbatim lexeme — exact round-trips, no
     str: str;          // float formatting anywhere in this file
-    arr:  Vec<opaque>;
-    keys: Vec<str>;
-    vals: Vec<opaque>;
+    arr:  [opaque];
+    keys: [str];
+    vals: [opaque];
 }
 ```
 

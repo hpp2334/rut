@@ -1,6 +1,6 @@
 //! The typed-value laws: what a key's value must BE. Type mismatches
 //! are PATH-TARGETED — the diagnostic names the key's path (`name`,
-//! `entry` + the key, `deps.pouch`) instead of a line; only the JSON
+//! `entry` + the key, `deps.gen`) instead of a line; only the JSON
 //! syntax layer keeps a `line N:` prefix.
 
 use serde_json::Value;

@@ -1,5 +1,5 @@
-// T10's consumer: two sibling uses, both splices containing pouch.
-// Pre-dedup this unit defined Vec twice — a compile error; with
+// T10's consumer: two sibling uses, both splices containing gen.
+// Pre-dedup this unit defined Box twice — a compile error; with
 // dedup-by-origin it compiles green and both siblings' methods run.
 use sib_a::{Slot};
 use sib_b::{Crate};

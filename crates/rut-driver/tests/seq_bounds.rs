@@ -82,76 +82,7 @@ fn run_main_trap(src: &str) -> rut_vm::Trap {
     }
 }
 
-// ---- the std-enabled path (Vec windows live in pouch) ----
-
-fn compile_std(src: &str) -> rut_core::binary::Program {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let program = rut_native::dir_pkgs(&root.join("rut/pouch"))
-        .expect("mount pouch")
-        .pkgs()
-        .iter()
-        .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
-        // the root declares the tree pkg it names (the nameability law
-        // — mounted-but-undeclared is D5)
-        .pkg(
-            rut_driver::Pkg::builder("test", src, Mode::Impl)
-                .manifest(rut_driver::Manifest::lib("test", &["pouch"]))
-                .build(),
-        )
-        .build();
-    let compiled = rut_driver::Session::builder()
-        .bundle(program)
-        .entrypoint("test")
-        .build()
-        .compile()
-        .unwrap();
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "{:?}",
-        compiled.graph.diags
-    );
-    let prog = compiled.graph.program.expect("binary");
-    let bytes = rut_core::binary::encode(&prog);
-    rut_core::binary::decode(&bytes).expect("decode")
-}
-
-fn run_std(src: &str) -> i32 {
-    let prog = compile_std(src);
-    rut_vm::verify::verify(&prog).expect("verify");
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(50_000_000),
-        heap_limit_bytes: Some(64 * 1024 * 1024),
-        interrupt_every: 1024,
-    };
-    let mut vm = rut_vm::interp::Vm::builder()
-        .program(std::rc::Rc::new(prog))
-        .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
-        .build()
-        .expect("vm");
-    vm.call::<_, i32>("main", ()).expect("run")
-}
-
-fn run_std_trap(src: &str) -> rut_vm::Trap {
-    let prog = compile_std(src);
-    rut_vm::verify::verify(&prog).expect("verify");
-    let limits = rut_vm::interp::Limits {
-        fuel: Some(50_000_000),
-        heap_limit_bytes: Some(64 * 1024 * 1024),
-        interrupt_every: 1024,
-    };
-    let mut vm = rut_vm::interp::Vm::builder()
-        .program(std::rc::Rc::new(prog))
-        .limits(limits)
-        .hosts(rut_vm::interp::HostRegistry::new())
-        .build()
-        .expect("vm");
-    match vm.call::<_, i32>("main", ()) {
-        Ok(_) => panic!("expected a trap:\n{src}"),
-        Err(t) => t,
-    }
-}
+// ---- windows over the builtin array (the one-sequence law) ----
 
 // ---- the fast path reads and writes every element kind identically ----
 
@@ -309,61 +240,60 @@ entry fn main() -> i32 {
 #[test]
 fn window_get_set_write_through_unchanged() {
     let src = "\
-use pouch::{ Vec };
 entry fn main() -> i32 {
-    let v: Vec<i32> = Vec::new();
+    let v: [i32] = [];
     v.push(1); v.push(2); v.push(3);
     let w = v.slice(1, 3);
-    let x = w![0]! + w![1]!;
+    let x = w![0] + w![1];
     w![0] = 40;
-    return x * 1000 + v[1]! * 10 + w![1]!;
+    return x * 1000 + v[1] * 10 + w![1];
 }
 ";
     // x = 5, write-through makes v[1] = 40, w[1] = 3 → 5000 + 400 + 3
-    assert_eq!(run_std(src), 5403);
+    assert_eq!(run_main(src), 5403);
 }
 
 #[test]
 fn window_bounds_traps_unchanged() {
     let src = "\
-use pouch::{ Vec };
 entry fn main() -> i32 {
-    let v: Vec<i32> = Vec::new();
+    let v: [i32] = [];
     v.push(1); v.push(2);
     let w = v.slice(0, 2);
-    return w![5]!;
+    return w![5];
 }
 ";
-    let t = run_std_trap(src);
+    let t = run_main_trap(src);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
     assert_eq!(t.msg, "view index 5 out of bounds (len 2)", "{}", t.msg);
 
     let neg = src.replace("w![5]", "w![0 - 1]");
-    let t = run_std_trap(&neg);
+    let t = run_main_trap(&neg);
     assert_eq!(t.kind, rut_vm::TrapKind::IndexOutOfBounds);
     assert_eq!(t.msg, "view index -1 out of bounds (len 2)", "{}", t.msg);
 }
 
 // ---- the fused field paths and parity ----
 
-/// `Vec`-shaped hot loops go through the fused `ArrGetF`/`ArrSetF`
-/// (field-array) path, which funnels into the same fast `seq_get`/
-/// `seq_set` — a sieve checksums identically to the reference count.
+/// A record's array field (`record.field[i]`) goes through the fused
+/// `ArrGetF`/`ArrSetF` path, which funnels into the same fast
+/// `seq_get`/`seq_set` — a sieve checksums identically to the reference
+/// count.
 #[test]
 fn sieve_shape_over_field_arrays_checksums() {
     let src = "\
-use pouch::{ Vec };
+struct Marks { m: [u8]; }
 entry fn main() -> i32 {
     let limit: i32 = 10_000;
-    let marks = Vec<u8>::filled(0, limit + 1);
+    let marks = Marks { m: [0u8; limit + 1] };
     let count = 0;
     for (let i = 2; i <= limit; i += 1) {
-        if (marks[i]! == 0u8) {
+        if (marks.m[i] == 0u8) {
             count += 1;
             if (i <= limit / i) {
                 let m = i * i;
                 while (m <= limit) {
-                    marks[m] = 1;
+                    marks.m[m] = 1;
                     m += i;
                 }
             }
@@ -373,7 +303,50 @@ entry fn main() -> i32 {
 }
 ";
     // π(10000) = 1229
-    assert_eq!(run_std(src), 1229);
+    assert_eq!(run_main(src), 1229);
+}
+
+// ---- nullable arrays: the optional unwrap is not a record field ----
+
+/// `?[T]` indexing works: the `!` unwrap is a `GetF` on the option box,
+/// NOT a record field — the field-array peephole must skip it (the
+/// verifier rejects a field-array op over a non-record register).
+#[test]
+fn nullable_array_index_read_write_and_for() {
+    let src = "\
+entry fn main() -> i32 {
+    let xs: ?[i32] = [1, 2, 3];
+    let first = xs![0];
+    xs![1] = 20;
+    let sum = 0;
+    for (let x of xs!) { sum += x; }
+    return first * 1000 + xs![1] * 10 + sum;
+}
+";
+    // first = 1; xs![1] = 20; sum = 1+20+3 = 24 → 1000 + 200 + 24
+    assert_eq!(run_main(src), 1224);
+}
+
+/// `?[?T]`: the nullable element survives the unwrap/index/loop — the
+/// inner `!` is the element's own assertion, never fused away.
+#[test]
+fn nullable_element_nullable_array_index() {
+    let src = "\
+entry fn main() -> i32 {
+    let inner: [?i32] = [nil; 3];
+    let xs: ?[?i32] = inner;
+    xs![1] = 7;
+    let a = xs![1];
+    let count = 0;
+    let sum = 0;
+    for (let x of xs!) {
+        if (x != nil) { count += 1; sum += x!; }
+    }
+    return a! * 100 + count * 10 + sum;
+}
+";
+    // a = 7; count = 1; sum = 7 → 700 + 10 + 7
+    assert_eq!(run_main(src), 717);
 }
 
 /// A hot index loop run through the threaded engine matches the parked

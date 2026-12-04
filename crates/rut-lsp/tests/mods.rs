@@ -102,7 +102,7 @@ fn the_cross_package_walk_gates_pub_edges() {
         "an unknown segment is a miss: {:?}",
         labels(&items)
     );
-    let items = s.complete_pos(uri, "use pouch::", 0, 11);
+    let items = s.complete_pos(uri, "use alien::", 0, 11);
     assert!(
         items.is_empty(),
         "an unknown package is a miss: {:?}",
@@ -143,9 +143,9 @@ fn the_position_head_walks_ancestors_and_the_pkg_name() {
     assert!(ls.contains(&"layout"), "{ls:?}");
 
     // an unknown pkg name: a miss (no mod tier answers)
-    let doc = "pub struct Cell {\n    x: i32;\n}\nentry fn main() -> nil {\n    let u: pouch.\n}\n";
+    let doc = "pub struct Cell {\n    x: i32;\n}\nentry fn main() -> nil {\n    let u: alien.\n}\n";
     s.index_mod_at(grid_uri, "app", "layout/grid", doc);
-    let items = s.complete_at(grid_uri, doc, "let u: pouch.", 1);
+    let items = s.complete_at(grid_uri, doc, "let u: alien.", 1);
     assert!(
         !offers(&items, "Cell"),
         "an unknown pkg resolves nothing: {:?}",

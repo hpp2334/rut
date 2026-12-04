@@ -1,10 +1,7 @@
 {
-  // matrix-mul/ — flat Vec<f32> hot loops: unboxed buffers, no per-element refcounts.
+  // matrix-mul/ — flat [f32] hot loops: unboxed buffers, no per-element refcounts.
   "name": "matrix_mul",
     "deps": {
-    "pouch": {
-      "path": "../../../../rut/pouch"
-    },
     "ink": {
       "path": "../../../../rut/ink"
     }

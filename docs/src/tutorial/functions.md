@@ -11,13 +11,12 @@ Parameter and return types are always written. A function whose return
 type is omitted returns nothing:
 
 ```rut
-use pouch::{ Vec };
 use calc::{ math };
 use ink::{ Logger };
 
 struct Point { x: f32; y: f32 }
 
-fn swap(xs: Vec<i32>, a: i32, b: i32) {
+fn swap(xs: [i32], a: i32, b: i32) {
     let t = xs[a];
     xs[a] = xs[b];
     xs[b] = t;
@@ -29,9 +28,9 @@ fn length(pt: Point) -> f64 {
 
 entry fn main() {
     let log = Logger("fns");
-    let xs = Vec<i32>::from([1, 2, 3]);
+    let xs = [1, 2, 3];
     swap(xs, 0, 2);
-    log.info(f"first={xs[0]!} length={length(Point { x: 3, y: 4 })}");
+    log.info(f"first={xs[0]} length={length(Point { x: 3, y: 4 })}");
 }
 ```
 
@@ -102,21 +101,20 @@ have returned, because captured cells stay alive as long as the
 closure does. The capture law has two halves: primitives (and `nil`
 and `fn` values) copy — the closure gets its own slot, and a reassign
 inside the closure never moves the original — while everything
-ref-headed (a `Vec`, a struct, `str`, `?T`, …) crosses as a handle to
+ref-headed (an array, a struct, `str`, `?T`, …) crosses as a handle to
 the same cell. That second half includes whole-value reassignment: a
 captured binding that is reassigned — either frame — shares its slot
 with the closure, so both sides always see the current value:
 
 ```rut
-use pouch::{ Vec };
 use ink::{ Logger };
 
 entry fn main() -> nil {
     let log = Logger("cap");
-    let xs: Vec<i32> = Vec::new();
+    let xs: [i32] = [];
     xs.push(1);
     let len = fn() -> i32 { return xs.len(); };
-    let ys: Vec<i32> = Vec::new();
+    let ys: [i32] = [];
     ys.push(9); ys.push(9);
     xs = ys;                       // a rebind the closure sees
     log.info(f"len={len()}");      // 2 — the closure shares the slot
@@ -158,10 +156,11 @@ explicitly. Two rules to know:
   whose type is just `T`. Pass concrete values in, spell an interface
   bound (`T requires Labeled`), or take an interface-typed parameter
   (next chapter).
-- A *generic class* in a parameter position does not unify —
-  `fn sum(xs: Vec<i32>)` is fine, but a function generic over `T`
-  taking `Vec<T>` is not yet the shape to reach for. Concrete
-  instantiations cover most code.
+- A *user generic class* is an ordinary type in parameter position:
+  `class Box<T> { v: T; }` instantiates as `Box<i32>`, and a function
+  may take `Box<i32>` concretely or `Box<T>` under its own generic
+  binder. The sequence itself needs no class — use `[T]` directly, as
+  `sum(xs: [i32])` does below.
 
 ### `requires` bounds
 
@@ -242,7 +241,6 @@ everything else is a plain function.
 ## Put it together
 
 ```rut
-use pouch::{ Vec };
 use ink::{ Logger };
 
 fn first<T>(xs: [T], fallback: T) -> T {
@@ -252,10 +250,10 @@ fn first<T>(xs: [T], fallback: T) -> T {
     return xs[0];
 }
 
-fn sum(xs: Vec<i32>) -> i32 {
+fn sum(xs: [i32]) -> i32 {
     let total = 0;
     for (let x of xs) {
-        total += x!;        // a Vec load yields ?i32 — the assert peels
+        total += x;         // the loop binds i32 — no assert
     }
     return total;
 }
@@ -267,7 +265,7 @@ entry fn main() {
         let sq = r * r;
         return sq * 3.14159265f32;
     };
-    log.info(f"add={add(1, 2)} area={area_of(1)} sum={sum(Vec<i32>::from([1, 2, 3]))}");
+    log.info(f"add={add(1, 2)} area={area_of(1)} sum={sum([1, 2, 3])}");
 
     let head = first([10, 20], -1);       // first<i32> — monomorphized
     let name = first(["a", "b"], "?");    // first<str> — separate instance

@@ -152,7 +152,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.ctx.cur_mod = saved_hint_mod;
         // the arguments compile under the CALLER's substitution — a
         // lambda argument may spell the CALLER's generics
-        // (`Vec.from_flow`'s `fn (x: T) ..` inside the sink's own
+        // (`ArrFlow::from_flow`'s `fn (x: T) ..` inside the sink's own
         // generic `T`), and the swap above must not leak into their
         // annotation resolution. The hints are type ids (callee-space);
         // no env rides them.
@@ -251,9 +251,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 iface_origins.push(arg_tys[i]);
             }
         }
-        // small instance methods inline at the call site: the class's
-        // `push`/`pop`/`freeze` are rut code, so an interpreted
-        // frame per call is the cost of the design; inlining removes it
+        // small instance methods inline at the call site: a class's
+        // `push`/`pop` are rut code, so an interpreted frame per call
+        // is the cost of the design; inlining removes it
         // (generic methods never inline — the generic-method gate inside)
         if self.try_inline_method(
             dname, &subst, self_ty, mnode, mname, rreg, &aregs, &ptys, ret_ty, sp,

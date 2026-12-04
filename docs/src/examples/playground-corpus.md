@@ -43,13 +43,13 @@ in front of a reader.
 
 | Case | Demonstrates | First line it prints |
 |---|---|---|
-| `sieve` | Sieve of Eratosthenes — flat `Vec<u8>`/`Vec<i32>` primitive buffers | `25 primes up to 100, last=97` |
-| `quicksort` | in-place `Vec<i32>` mutation (handles, shared with the caller), recursion | `sorted: 1 2 2 3 5 7 8 9` |
-| `matrix-mul` | flat `Vec<f32>` hot loops — unboxed buffers, no per-element refcounts | `out[0]=21 out[last]=107` |
+| `sieve` | Sieve of Eratosthenes — flat `[u8]`/`[i32]` primitive buffers | `25 primes up to 100, last=97` |
+| `quicksort` | in-place `[i32]` mutation (handles, shared with the caller), recursion | `sorted: 1 2 2 3 5 7 8 9` |
+| `matrix-mul` | flat `[f32]` hot loops — unboxed buffers, no per-element refcounts | `out[0]=21 out[last]=107` |
 | `classes` | class-method construction (`new`/`from`), `Self {}`, member `pub` + sealing | `count=2 area=12` |
 | `closures-generics` | anonymous fns (block bodies), monomorphized generics, fn types, capture | `add=3 area=3.1415927 sum=6` |
 | `structs` | reference semantics (sharing by default), identity `==` | `len=6.324555320336759 color=16711935 area=6` |
-| `literals` | numeric suffixes, plain/raw/format strings, fixed `[T]`, bytes buffers | `a=10 e=1.5 d64=1.5 ch=h p.x=1 zero[0]=9 len=3 bin=64` |
+| `literals` | numeric suffixes, plain/raw/format strings, growable `[T]`, bytes buffers | `a=10 e=1.5 d64=1.5 ch=h p.x=1 zero[0]=9 len=3 bin=64` |
 | `checked-arith` | `wrapping_*` wraps two's-complement, `checked_*` answers the `(T, bool)` tuple | `wrap=4 under=255` |
 | `str-views` | O(1) slice views (a slice IS a str), codepoints — `s.code_at` / `str::from_code` | `word=world len=5 eq=true` |
 | `bytes` | the binary primitive — the gated codec fns (`encode_utf8`/`decode_utf8`), no copy member | `round=true octets=8 chars=8` |
@@ -76,23 +76,22 @@ action (the sort writes through the caller's vec). Verbatim, so what
 runs here is exactly what the playground edits:
 
 ```rut
-use pouch::{ Vec };
-// Quicksort — in-place Vec<i32> mutation (vecs are handles: the
+// Quicksort — in-place [i32] mutation (arrays are handles: the
 // mutation is shared with the caller), recursion, explicit conversions.
 
 use ink::{ Logger };
 
-fn swap(xs: Vec<i32>, a: i32, b: i32) {
+fn swap(xs: [i32], a: i32, b: i32) {
     let t = xs[a];
     xs[a] = xs[b];
     xs[b] = t;
 }
 
-fn partition(xs: Vec<i32>, lo: i32, hi: i32) -> i32 {
-    let pivot = xs[hi]!;
+fn partition(xs: [i32], lo: i32, hi: i32) -> i32 {
+    let pivot = xs[hi];
     let i = lo - 1;
     for (let j = lo; j < hi; j += 1) {
-        if (xs[j]! <= pivot) {
+        if (xs[j] <= pivot) {
             i += 1;
             swap(xs, i, j);
         }
@@ -101,7 +100,7 @@ fn partition(xs: Vec<i32>, lo: i32, hi: i32) -> i32 {
     return i + 1;
 }
 
-fn quicksort(xs: Vec<i32>, lo: i32, hi: i32) {
+fn quicksort(xs: [i32], lo: i32, hi: i32) {
     if (lo >= hi) { return; }
     let p = partition(xs, lo, hi);
     quicksort(xs, lo, p - 1);
@@ -110,12 +109,12 @@ fn quicksort(xs: Vec<i32>, lo: i32, hi: i32) {
 
 entry fn main() {
     let log = Logger("sort");
-    let xs = Vec<i32>::from([5, 2, 9, 1, 7, 3, 8, 2]);   // fixed -> growable
+    let xs = [5, 2, 9, 1, 7, 3, 8, 2];   // the array literal — growable
     quicksort(xs, 0, xs.len() - 1);
 
     let out = "";
     for (let i = 0; i < xs.len(); i += 1) {
-        out = f"{out}{xs[i]!} ";      // rebinding `out`; the f-string form builds in place
+        out = f"{out}{xs[i]} ";      // rebinding `out`; the f-string form builds in place
     }
     log.info(f"sorted: {out}");
 }

@@ -160,7 +160,7 @@ open{close} braces
 What an f-string can render: integers (decimal), floats (shortest
 round-trip decimal: `3.5`, `0.1`), `bool` (`true`/`false`), `str`
 (contents), and enum members (their name: `Color::Green` renders
-`Green`). Composite values — structs, classes, arrays, vecs — are a
+`Green`). Composite values — structs, classes, arrays — are a
 compile error inside an f-string; write a `to_string()`-style method
 and call it, or use a debug dump for development.
 
@@ -202,14 +202,15 @@ parse). The level rules live in
 
 ## Sequences and buffers
 
-The fixed array `[T]` is built from a literal or a repeat:
+The sequence is the heap array `[T]` — growable in place. Build it from
+a literal, a repeat, or the empty literal plus `push`:
 
 ```rut
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger("arrays");
-    let arr = [1, 2, 3];         // [i32] — fixed length
+    let arr = [1, 2, 3];         // [i32] — the literal allocates the cell
     let zero: [u8] = [0u8; 34];  // 34 slots of 0
     log.info(f"len={arr.len()} first={arr[0]} zero.len={zero.len()}");
 }
@@ -219,11 +220,15 @@ entry fn main() {
 len=3 first=1 zero.len=34
 ```
 
-The growable sequence is `Vec<T>` (from the `pouch` package —
-`use pouch::{ Vec };`): `Vec::new()`, `Vec::from([..])`,
-`Vec<i32>::filled(0, 1024)`, `push`, `pop`, `len`. Indexing and
-`for..of` work the same on both. See [the standard library](stdlib.md)
-for the full surface.
+`[T]` is the one sequence type: `let xs: [i32] = []; xs.push(10);`
+appends, `pop()` removes and returns the last element (trapping on
+empty), and `len()` is the live count. Indexing and `for..of` use the
+same fused lowering; a `for` loop snapshots the length at entry, so
+pushes in the body do not extend the walk. `slice(from, to)` mints a
+`?[T]` window that stays attached to the parent as it grows, and
+`push`/`pop` through a window trap. There is no `use` to name `[T]` —
+it is grammar. See [the standard library](stdlib.md) for the full
+surface.
 
 `bytes` is the binary primitive. `encode_utf8(s)` turns text into
 octets, `decode_utf8_lossy(b)` reads it back (invalid bytes yield
@@ -318,7 +323,7 @@ it constantly.
 ## Put it together
 
 Put this in a module directory and run it: `literals/rut.jsonc` names
-the two packages the program uses, and the program is
+the package the program uses, and the program is
 `literals/src/mod.rut`:
 
 ```jsonc
@@ -328,18 +333,16 @@ the two packages the program uses, and the program is
 
   "deps": {
     // the pins live in literals/rut.lock — `rut install` writes it
-    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/pouch.zip" },
-    "ink":   { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" }
+    "ink": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/ink.zip" }
   }
 }
 ```
 
 Save the program as `literals/src/mod.rut`, then `rut install literals`
-(fetches the two url deps and writes `rut.lock`) and
+(fetches the url dep and writes `rut.lock`) and
 `rut run literals`:
 
 ```rut
-use pouch::{ Vec };
 use ink::{ Logger };
 
 struct Point { x: f32; y: f32 }
@@ -358,15 +361,15 @@ fn literals(name: str) {
     let raw = r"C:\temp\log.txt";    // raw literal: NO escape processing
     let t = f"hi {name}!";           // format literal
     let ch = "h";                    // a 1-codepoint str
-    let arr = [1, 2, 3];         // [i32] — fixed array
-    let zero: Vec<f32> = Vec<f32>::filled(0.0, 1024);  // growable, flat
-    let grow = Vec<i32>::from([1, 2, 3]);  // array -> growable
+    let arr = [1, 2, 3];         // [i32] — array literal
+    let zero: [f32] = [0.0; 1024];     // repeat literal — growable, flat
+    let grow = [1, 2, 3];              // array literal
     arr[0] = 7;                      // a write through the binding
     zero[0] = 9.0f32;
     let bin = bytes(64);             // 64 zeroed octets
     let p = Point { x: 1, y: 2 };    // struct literal: no `new`
 
-    log.info(f"a={a} e={e} d64={d64} ch={ch} p.x={p.x} zero[0]={zero[0]!} len={grow.len()} bin={bin.len()}");
+    log.info(f"a={a} e={e} d64={d64} ch={ch} p.x={p.x} zero[0]={zero[0]} len={grow.len()} bin={bin.len()}");
 }
 
 entry fn main() {

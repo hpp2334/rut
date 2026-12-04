@@ -98,9 +98,9 @@ impl Heap {
         self.acct.peak.get()
     }
 
-    /// Public growth accounting — Vec growth charges the
-    /// budget before the write; never refunded on shrink (v1 overcounts
-    /// rather than undercounts).
+    /// Public growth accounting — array growth charges the budget
+    /// before the write; never refunded on shrink (v1 overcounts rather
+    /// than undercounts).
     pub fn charge_public(&self, bytes: u64) -> Result<(), Trap> {
         self.charge(bytes)
     }
@@ -280,6 +280,47 @@ impl Heap {
             }
         }
         Ok(())
+    }
+
+    /// Reserve room for `need` elements in an array cell. A growable
+    /// `[T]`'s push calls this BEFORE the element store: the block grows
+    /// once, the capacity and the cell's accounted bytes update, and the
+    /// charge is the delta over the old accounting. Never grows a view
+    /// (the caller traps those before reaching here).
+    #[inline]
+    pub fn array_reserve(&self, s: Slot, need: usize) -> Result<(), Trap> {
+        let p = unsafe { s.r } as *mut CellVal;
+        if !matches!(unsafe { &(*p).data }, CellData::Array { .. }) {
+            return Err(Trap::new(TrapKind::Invalid, "reserve on non-array"));
+        }
+        unsafe {
+            let cell = &mut *p;
+            let old_bytes = cell.bytes;
+            let CellData::Array { items, .. } = &mut cell.data else {
+                unreachable!()
+            };
+            let d = items.get_mut();
+            if need <= d.cap as usize {
+                return Ok(());
+            }
+            let w = d.kind.width();
+            d.block = self
+                .arena
+                .blocks
+                .grow(d.block, d.len as usize * w, need * w);
+            d.cap = (self.arena.blocks.cap_of(d.block) / w) as u32;
+            let new_bytes = (CELL_OVERHEAD + d.cap as u64 * w as u64).min(u32::MAX as u64) as u32;
+            self.charge((new_bytes as u64).saturating_sub(old_bytes as u64))?;
+            cell.bytes = new_bytes;
+        }
+        Ok(())
+    }
+
+    /// The block store an array push hands to `ArrData::push` after
+    /// [`Heap::array_reserve`] has guaranteed room.
+    #[inline]
+    pub(crate) fn blocks(&self) -> &Blocks {
+        &self.arena.blocks
     }
 
     #[inline]

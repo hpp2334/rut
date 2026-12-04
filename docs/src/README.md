@@ -16,13 +16,12 @@ enough to embed everywhere a wasm binary fits.
 
 ```rut
 use ink::{ Logger };
-use pouch::{ Vec };
 
-fn sieve(limit: i32) -> Vec<i32> {
-    let marks = Vec<u8>::filled(0, limit + 1);
-    let primes: Vec<i32> = Vec::new();
+fn sieve(limit: i32) -> [i32] {
+    let marks: [u8] = [0; limit + 1];
+    let primes: [i32] = [];
     for (let i = 2; i <= limit; i += 1) {
-        if (marks[i]! == 0) {
+        if (marks[i] == 0) {
             primes.push(i);
             let m = i * i;
             while (m <= limit) {
@@ -37,7 +36,7 @@ fn sieve(limit: i32) -> Vec<i32> {
 entry fn main() {
     let log = Logger("sieve");
     let primes = sieve(100);
-    log.info(f"{primes.len()} primes up to 100, last={primes[primes.len() - 1]!}");
+    log.info(f"{primes.len()} primes up to 100, last={primes[primes.len() - 1]}");
 }
 ```
 
@@ -59,7 +58,7 @@ lives at **<https://playground.rut.hpp2334.com>**.
 
 ```
 crates/     the implementation: lexer, parser, compiler, VM, std, CLI, wasm
-rut/        the in-tree rut packages (core, pouch, ink, json, http, …)
+rut/        the in-tree rut packages (core, flow, ink, json, http, …)
 examples/   six runnable end-to-end projects (04 is parse-only)
 demo/       the wasm playground
 docs/       this book (built with mdbook)

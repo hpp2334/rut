@@ -18,7 +18,7 @@ export interface Highlight {
 /**
  * the completion source — the editor popup's one query, answered by
  * the binding's `complete` (the deps-panel world included: std mounts
- * through the dep walk, so `use pouch::{ ⏐` offers `Vec` once the
+ * through the dep walk, so `use nmapset::{ ⏐` offers `HashMap` once the
  * CDN-fetched zips land in the virtual store)
  */
 export type CompletionSource = (

@@ -357,7 +357,7 @@ entry fn dec_row(s: str) -> str {
 // ---- the depth limit, both directions ----
 
 // the decode-side depth law, on the reader's own container ops: a
-// DIRECT schema (Vec<i64>) answers WrongType at the first type
+// DIRECT schema ([i64]) answers WrongType at the first type
 // mismatch long before 128 levels of doc nesting accrue, so the cap is
 // probed on the reader directly
 entry fn reader_depth_ok() -> str {

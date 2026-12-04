@@ -7,7 +7,6 @@
 use ui::store::{ Store, Source, Derived, Mutation };
 use ui::widget::{ Widget };
 use ui::components::{ card, pending };
-use pouch::{ Vec };
 use core::{ panic };
 
 /// The state record: the store, the atoms, the derived, the machine's
@@ -19,8 +18,8 @@ pub class World {
     // store-probe spec (tests/store_probe/) reads the same handles
     // the app does — one surface, no probe-only shape.
     pub store: Store;
-    pub items$: Source<Vec<domain::Todo>>; // the committed list — "the board"
-    pub reqs$: Source<Vec<domain::Req>>; // the booked requests
+    pub items$: Source<[domain::Todo]>; // the committed list — "the board"
+    pub reqs$: Source<[domain::Req]>; // the booked requests
     pub draft$: Source<str>; // the field's event-carried value (str lane)
     pub note$: Source<str>; // the status line's tail (str lane)
     pub last$: Source<str>; // the answer channel's own log (str lane)
@@ -52,8 +51,8 @@ pub class World {
 /// app's boot turn; the DOM-free suite passes "").
 pub fn world_boot(boot_line: str) -> World {
     let store = Store::new();
-    let items$ = store.source<Vec<domain::Todo>>(Vec::new());
-    let reqs$ = store.source<Vec<domain::Req>>(Vec::new());
+    let items$ = store.source<[domain::Todo]>([]);
+    let reqs$ = store.source<[domain::Req]>([]);
     let draft$ = store.source_str("");
     // the boot line is the note's SEED (never a write): the app boots
     // "booted — ..." and the status line is pixel-identical from turn
@@ -67,11 +66,11 @@ pub fn world_boot(boot_line: str) -> World {
     // never declared. The SAME formula the status line has always
     // shown; the first get computes it.
     let counts$ = store.derive(fn (ctx) -> str {
-        let items = ctx.get<Vec<domain::Todo>, Source<Vec<domain::Todo>>>(items$);
-        let reqs = ctx.get<Vec<domain::Req>, Source<Vec<domain::Req>>>(reqs$);
+        let items = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
+        let reqs = ctx.get<[domain::Req], Source<[domain::Req]>>(reqs$);
         let open = 0;
         for (let t of items) {
-            if (t!.done == false) {
+            if (t.done == false) {
                 open += 1;
             }
         }
@@ -87,40 +86,40 @@ pub fn world_boot(boot_line: str) -> World {
         let id = ctx.get<i64, Source<i64>>(next_req$);
         ctx.set<i64, i64, Source<i64>>(next_req$, id + 1);
         let req = domain::mk_req(id, f"req:{id}", domain::KIND_ADD, 0, title, domain::LATENCY_ADD);
-        let rs = ctx.get<Vec<domain::Req>, Source<Vec<domain::Req>>>(reqs$);
+        let rs = ctx.get<[domain::Req], Source<[domain::Req]>>(reqs$);
         rs.push(req);
-        ctx.set<Vec<domain::Req>, Vec<domain::Req>, Source<Vec<domain::Req>>>(reqs$, rs); // the write point: store + mark
+        ctx.set<[domain::Req], [domain::Req], Source<[domain::Req]>>(reqs$, rs); // the write point: store + mark
         return req;
     });
 
     /// Book a toggle; nil when the todo id is unknown — the caller
     /// (the UI) turns that into its loud listener-drift trap.
     let toggle_m = store.mutation(fn (ctx, todo: i64) -> ?domain::Req {
-        let items = ctx.get<Vec<domain::Todo>, Source<Vec<domain::Todo>>>(items$);
+        let items = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
         if (domain::find_todo(items, todo) < 0) {
             return nil;
         }
         let id = ctx.get<i64, Source<i64>>(next_req$);
         ctx.set<i64, i64, Source<i64>>(next_req$, id + 1);
         let req = domain::mk_req(id, f"req:{id}", domain::KIND_TOGGLE, todo, "", domain::LATENCY_TOGGLE);
-        let rs = ctx.get<Vec<domain::Req>, Source<Vec<domain::Req>>>(reqs$);
+        let rs = ctx.get<[domain::Req], Source<[domain::Req]>>(reqs$);
         rs.push(req);
-        ctx.set<Vec<domain::Req>, Vec<domain::Req>, Source<Vec<domain::Req>>>(reqs$, rs);
+        ctx.set<[domain::Req], [domain::Req], Source<[domain::Req]>>(reqs$, rs);
         return req;
     });
 
     /// Book a remove; nil when the todo id is unknown.
     let remove_m = store.mutation(fn (ctx, todo: i64) -> ?domain::Req {
-        let items = ctx.get<Vec<domain::Todo>, Source<Vec<domain::Todo>>>(items$);
+        let items = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
         if (domain::find_todo(items, todo) < 0) {
             return nil;
         }
         let id = ctx.get<i64, Source<i64>>(next_req$);
         ctx.set<i64, i64, Source<i64>>(next_req$, id + 1);
         let req = domain::mk_req(id, f"req:{id}", domain::KIND_REMOVE, todo, "", domain::LATENCY_REMOVE);
-        let rs = ctx.get<Vec<domain::Req>, Source<Vec<domain::Req>>>(reqs$);
+        let rs = ctx.get<[domain::Req], Source<[domain::Req]>>(reqs$);
         rs.push(req);
-        ctx.set<Vec<domain::Req>, Vec<domain::Req>, Source<Vec<domain::Req>>>(reqs$, rs);
+        ctx.set<[domain::Req], [domain::Req], Source<[domain::Req]>>(reqs$, rs);
         return req;
     });
 
@@ -129,19 +128,19 @@ pub fn world_boot(boot_line: str) -> World {
     /// the turn reads (the ("", why) leg). Consumes the answered row,
     /// then commits per kind, writing items$/last$ through the ctx.
     let answer_m = store.mutation(fn (ctx, tag: str) -> (str, str) {
-        let rs = ctx.get<Vec<domain::Req>, Source<Vec<domain::Req>>>(reqs$);
+        let rs = ctx.get<[domain::Req], Source<[domain::Req]>>(reqs$);
         let at = domain::find_req(rs, tag);
         if (at < 0) {
             panic(f"server: no request '{tag}' — the answer names no booked row");
         }
-        let req = rs[at]!;
-        let kept: Vec<domain::Req> = Vec::new();
+        let req = rs[at];
+        let kept: [domain::Req] = [];
         for (let r of rs) {
-            if (r!.tag != tag) {
-                kept.push(r!);
+            if (r.tag != tag) {
+                kept.push(r);
             }
         }
-        ctx.set<Vec<domain::Req>, Vec<domain::Req>, Source<Vec<domain::Req>>>(reqs$, kept); // consume the answered row
+        ctx.set<[domain::Req], [domain::Req], Source<[domain::Req]>>(reqs$, kept); // consume the answered row
 
         if (req.kind == domain::KIND_ADD) {
             // commit_add
@@ -151,7 +150,7 @@ pub fn world_boot(boot_line: str) -> World {
                 ctx.set<str, str, Source<str>>(last$, line);
                 return ("", line);
             }
-            let items = ctx.get<Vec<domain::Todo>, Source<Vec<domain::Todo>>>(items$);
+            let items = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
             if (domain::find_by_title(items, title) >= 0) {
                 let line = f"rejected '{title}' — already on the list";
                 ctx.set<str, str, Source<str>>(last$, line);
@@ -159,16 +158,16 @@ pub fn world_boot(boot_line: str) -> World {
             }
             let id = ctx.get<i64, Source<i64>>(next_todo$);
             ctx.set<i64, i64, Source<i64>>(next_todo$, id + 1);
-            let its = ctx.get<Vec<domain::Todo>, Source<Vec<domain::Todo>>>(items$);
+            let its = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
             its.push(domain::mk_todo(id, title));
-            ctx.set<Vec<domain::Todo>, Vec<domain::Todo>, Source<Vec<domain::Todo>>>(items$, its); // the write point: store + mark
+            ctx.set<[domain::Todo], [domain::Todo], Source<[domain::Todo]>>(items$, its); // the write point: store + mark
             let line = f"added '{title}' as #{id}";
             ctx.set<str, str, Source<str>>(last$, line);
             return (line, "");
         }
         if (req.kind == domain::KIND_TOGGLE) {
             // commit_toggle
-            let items = ctx.get<Vec<domain::Todo>, Source<Vec<domain::Todo>>>(items$);
+            let items = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
             let at2 = domain::find_todo(items, req.todo);
             if (at2 < 0) {
                 // the lost-id shape: a remove landed first — the answer
@@ -177,11 +176,11 @@ pub fn world_boot(boot_line: str) -> World {
                 ctx.set<str, str, Source<str>>(last$, line);
                 return ("", line);
             }
-            let its = ctx.get<Vec<domain::Todo>, Source<Vec<domain::Todo>>>(items$);
-            its[at2]!.done = its[at2]!.done == false;
-            ctx.set<Vec<domain::Todo>, Vec<domain::Todo>, Source<Vec<domain::Todo>>>(items$, its); // the write point: store + mark
+            let its = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
+            its[at2].done = its[at2].done == false;
+            ctx.set<[domain::Todo], [domain::Todo], Source<[domain::Todo]>>(items$, its); // the write point: store + mark
             let to = "open";
-            if (its[at2]!.done) {
+            if (its[at2].done) {
                 to = "done";
             }
             let line = f"toggled #{req.todo} to {to}";
@@ -189,22 +188,22 @@ pub fn world_boot(boot_line: str) -> World {
             return (line, "");
         }
         // commit_remove
-        let items = ctx.get<Vec<domain::Todo>, Source<Vec<domain::Todo>>>(items$);
+        let items = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
         let at3 = domain::find_todo(items, req.todo);
         if (at3 < 0) {
             let line = f"skipped remove #{req.todo} — the row is gone";
             ctx.set<str, str, Source<str>>(last$, line);
             return ("", line);
         }
-        let its = ctx.get<Vec<domain::Todo>, Source<Vec<domain::Todo>>>(items$);
-        let gone = its[at3]!.title;
-        let kept2: Vec<domain::Todo> = Vec::new();
+        let its = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
+        let gone = its[at3].title;
+        let kept2: [domain::Todo] = [];
         for (let t of its) {
-            if (t!.id != req.todo) {
-                kept2.push(t!);
+            if (t.id != req.todo) {
+                kept2.push(t);
             }
         }
-        ctx.set<Vec<domain::Todo>, Vec<domain::Todo>, Source<Vec<domain::Todo>>>(items$, kept2); // the write point: store + mark
+        ctx.set<[domain::Todo], [domain::Todo], Source<[domain::Todo]>>(items$, kept2); // the write point: store + mark
         let line = f"removed '{gone}' (#{req.todo})";
         ctx.set<str, str, Source<str>>(last$, line);
         return (line, "");
@@ -301,15 +300,15 @@ pub fn world_boot(boot_line: str) -> World {
     /// from its CREATE; a row's id is stable for its lifetime, so the
     /// captured args are equivalent).
     let list_tree$ = store.derive(fn (ctx) -> Widget {
-        let items = ctx.get<Vec<domain::Todo>, Source<Vec<domain::Todo>>>(items$);
-        let rs = ctx.get<Vec<domain::Req>, Source<Vec<domain::Req>>>(reqs$);
+        let items = ctx.get<[domain::Todo], Source<[domain::Todo]>>(items$);
+        let rs = ctx.get<[domain::Req], Source<[domain::Req]>>(reqs$);
         let list = card().pad(12).gap(8).hook("list");
         for (let t of items) {
-            list.w(app::todo_row(t!, domain::has_pending_for(rs, t!.id), toggle_row, remove_row));
+            list.w(app::todo_row(t, domain::has_pending_for(rs, t.id), toggle_row, remove_row));
         }
         for (let rq of rs) {
-            if (rq!.kind == domain::KIND_ADD) {
-                list.w(pending(f"... {rq!.title}"));
+            if (rq.kind == domain::KIND_ADD) {
+                list.w(pending(f"... {rq.title}"));
             }
         }
         return list;

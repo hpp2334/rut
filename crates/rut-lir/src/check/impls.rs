@@ -42,8 +42,8 @@ pub(crate) enum MemberSrc {
     Local {
         node: Handle<MethodDeclNode>,
         env: Vec<(IdentId, TypeId)>,
-        /// the decl name the member's Inst keys under (`Vec` for a
-        /// `Vec<i64>` member)
+        /// the decl name the member's Inst keys under (`Box` for a
+        /// `Box<i64>` member)
         data: IdentId,
     },
     Extern {

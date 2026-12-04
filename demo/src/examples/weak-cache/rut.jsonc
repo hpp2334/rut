@@ -2,9 +2,6 @@
   // weak-cache/ — the cache/observer shape, shown with strong refs (`Weak<T>` is the weak edge).
   "name": "weak_cache",
     "deps": {
-    "pouch": {
-      "path": "../../../../rut/pouch"
-    },
     "ink": {
       "path": "../../../../rut/ink"
     }

@@ -93,7 +93,7 @@ impl Plugin {
             ));
         };
         // the embedder offers what the plugin uses: the walk's closure —
-        // `server` and `pouch` resolved from the plugin manifest's
+        // `server` resolved from the plugin manifest's
         // `[deps]` (the server surface is server/server.d.rut, no
         // hand-written Rust surface). The core prelude auto-rides.
         // Offering `calc` would DECLARE its host fns, and the

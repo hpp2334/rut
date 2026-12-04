@@ -157,15 +157,15 @@ declaration surface whose bodies the embedder binds.
 |---|---|---|
 | `ink_host` | host pkg | `create_logger(name: str) -> opaque`, `logger_log(log: opaque, level: i32, msg: str)` |
 | `ink` | rut pkg (over `ink_host`) | the `Logger` class |
-| `pouch` | rut pkg | the growable sequence `Vec<T>` |
-| `flow` | rut pkg (`pouch` + `nmapset` as deps) | the push pipeline (`Flow<E>`, the wrappers) |
+| `flow` | rut pkg (`nmapset` as a dep) | the push pipeline (`Flow<E>`, the wrappers) |
 | `nmap_host` / `nmapset` | host pkg + rut pkg | the native key table; `HashMap`/`HashSet` |
-| `json` | rut pkg (`strbuild` + `pouch` + `nmapset` as deps) | `encode_json` / `decode_json` / `decode_json_bytes` + the serde interfaces and the wrapper families |
+| `json` | rut pkg (`strbuild` + `nmapset` as deps) | `encode_json` / `decode_json` / `decode_json_bytes` + the serde interfaces and the wrapper families |
 | `strbuild_host` / `strbuild` | host pkg + rut pkg | the builder rows; the `StringBuilder` class |
 | `calc` | rut pkg (over `calc_host`) | the generic float surface — the `math` module (`sqrt<T requires f32 \| f64>`, the width falls out of the argument) |
 | `calc_host` | host pkg | the math rows + the `PI` constants (bound bare at its root, re-exported through `calc`'s `math`) |
 | `async_host` / `futures` | host pkg + rut pkg | the launcher rows; `launch_future` / `sleep` |
 | `http_host` / `http` | host pkg (a mod-tree surface: `net/` + `stream/`) + rut pkg | the std HTTP lanes |
+| `sse` | rut pkg (over `http` + `futures`) | the WHATWG `text/event-stream` surface — `EventSource` reconnects + `SseParser` |
 | `bench-cross` | host pkg | the crossing-tax benchmark rows |
 
 ### `ink_host` and `ink` — logging
@@ -201,20 +201,24 @@ Embedder side: `.pkg(rut_std::logger::pkg(|s| println!("{s}")))`
 on the run chain ([embedding](embedding.md)). Offering `ink` pulls
 `ink_host` along (`deps`).
 
-### `pouch` — `Vec<T>`
+### `[T]` — the builtin sequence
 
-The growable sequence, written in rut over the fixed `[T]` array:
+`[T]` is not a package: it is the one builtin sequence, growable in
+place ([Built-in generic types](builtin-generic-types.md)).
 
 | member | meaning |
 |---|---|
-| `new()` / `with_capacity(cap)` / `filled(v, n)` | construction (`[v; n]` under the hood) |
-| `push(v)` / `pop() -> T` | `pop` returns the removed element; **traps on empty** — guard with `len() > 0` |
-| `get`/`set` via `v[i]`, `for (x of v)` | compiler-lowered; element access aliases the stored cell |
-| `from([T])` / `as_array() -> [T]` | bridges to the fixed array |
-| `slice(from, to) -> ?Vec<T>` | compiler-lowered O(1) fixed-length window; detaches on grow |
+| literal `[a, b, c]`, repeat `[v; n]`, empty `let xs: [T] = [];` + `push` | construction |
+| `push(v) -> nil` / `pop() -> T` | append; `pop` returns the removed element and **traps on empty** |
+| `get`/`set` via `v[i]`, `for (x of v)` | compiler-lowered; element reads/writes are plain `T`, and `for` snapshots the length at entry |
+| `len() -> i32` | the live element count |
+| `slice(from, to) -> ?[T]` | compiler-lowered O(1) fixed-length window; stays attached on parent growth, and `push`/`pop` through it trap |
 
-`Vec<u8>` has no `freeze` member: the module-level `freeze_bytes(v)`
-copies exactly the live octets into the immutable `bytes`.
+`[u8]` is the mutable byte builder: `bytes::from(a)` copies exactly the
+live octets into the immutable `bytes`; `bytes::zeroed(n)` allocates a
+zeroed buffer. `[T]` has no declared members, so it never satisfies an
+interface — `ArrFlow<T>` and `JsonArr<T>` are its member-bearing
+wrappers.
 
 ### `flow` — the push pipeline
 
@@ -227,23 +231,22 @@ Entry and sink are **interfaces, satisfied structurally**:
 `IntoFlow<E>` is `fn into_flow(self) -> Flow<E>` — `Flow` itself
 carries the identity member (a chain re-enters as a source), and the
 built-in structural targets (which can never carry members) enter
-through the spelled adapter wrappers `ArrFlow<T>`, `StrFlow`,
-`BytesFlow`, and `VecFlow<T>`. `FromFlow<E>` is the no-self sink
-member `fn from_flow(it: Flow<E>) -> Self` — carried by the wrappers
-`VecFlow<T>` (with `collected()` unwrapping) and `SetFlow<T>` (with
-`items()`). Nothing is auto-inserted: the call site spells the
+through the spelled adapter wrappers `ArrFlow<T>`, `StrFlow`, and
+`BytesFlow`. `FromFlow<E>` is the no-self sink member
+`fn from_flow(it: Flow<E>) -> Self` — carried by the wrappers
+`ArrFlow<T>` (with `collected()` unwrapping the `[T]`) and `SetFlow<T>`
+(with `items()`). Nothing is auto-inserted: the call site spells the
 wrapper, every time.
 
 ```rut
-use pouch::{ Vec };
-use flow::{ Flow, IntoFlow, FromFlow, VecFlow };
+use flow::{ Flow, IntoFlow, FromFlow, ArrFlow };
 use ink::{ Logger };
 
 entry fn main() -> nil {
     let log = Logger("flow");
-    let nums: Vec<i32> = Vec::new();
+    let nums: [i32] = [];
     nums.push(1); nums.push(2); nums.push(3); nums.push(4);
-    let src: VecFlow<i32> = VecFlow(nums);       // the spelled manufacture
+    let src: ArrFlow<i32> = ArrFlow(nums);       // the spelled manufacture
     // entry → adapters → consumers: one drive, stage by stage
     let picked: Flow<i32> = src.into_flow()
         .map(fn(x: i32) -> i32 { return x * 10; })
@@ -258,13 +261,13 @@ picked=3
 
 | surface | meaning |
 |---|---|
-| `x.into_flow() -> Flow<E>` | the entry — `IntoFlow<E>`'s member; `Flow` carries the identity row, the wrappers `ArrFlow<T>` / `StrFlow` / `BytesFlow` / `VecFlow<T>` carry the rest |
-| `VecFlow<T>(vec)` / `ArrFlow<T>(arr)` / `StrFlow(s)` / `BytesFlow(b)` | the adapters — newtype wrappers manufactured at the call site; a primitive or bare container cannot carry members, the wrapper does |
+| `x.into_flow() -> Flow<E>` | the entry — `IntoFlow<E>`'s member; `Flow` carries the identity row, the wrappers `ArrFlow<T>` / `StrFlow` / `BytesFlow` carry the rest |
+| `ArrFlow<T>(arr)` / `StrFlow(s)` / `BytesFlow(b)` | the adapters — newtype wrappers manufactured at the call site; a primitive or bare container cannot carry members, the wrapper does |
 | `map<R>(f: fn(E) -> R) -> Flow<R>` | transform — introduces a new type variable, so annotate the lambda or spell the type argument; a fn path infers |
 | `filter(p: fn(E) -> bool) -> Self` | keep the elements the predicate admits |
 | `take(n)` / `skip(n)` | the first `n` / everything after the first `n` — the counter is a record the drive mutates, so a drained stage stays drained |
 | `count() -> i32` / `for_each(f)` / `fold<R>(init, f) -> R` / `enumerate() -> Flow<(i32, E)>` | the one-drive consumers |
-| `W<T>::from_flow(it: Flow<E>) -> W<T>` | the sink — `FromFlow<E>`'s no-self member, carried by `VecFlow<T>` and `SetFlow<T>`; `collected()` / `items()` unwrap the materialized container |
+| `W<T>::from_flow(it: Flow<E>) -> W<T>` | the sink — `FromFlow<E>`'s no-self member, carried by `ArrFlow<T>` and `SetFlow<T>`; `collected()` / `items()` unwrap the materialized container |
 | `for (x of chain)` | chains are iterable — the `[iterable]` member on `Flow<E>` feeds the ordinary desugar |
 
 **Import the interfaces you spell and the pipeline type**: `use flow::{
@@ -349,8 +352,8 @@ methods are core's, not `calc`'s.
 ### `json` — the serde package
 
 Pure rut, zero host fns — offering json adds no host bindings. Its
-container wrapper families are json's OWN source, and `strbuild`,
-`pouch`, and `nmapset` are plain `deps` that ride along transitively
+container wrapper families are json's OWN source, and `strbuild` and
+`nmapset` are plain `deps` that ride along transitively
 ([dependency kinds](dependency-kinds.md)).
 
 ```rut
@@ -374,8 +377,8 @@ member/element after the first requires one.
   `fn encode(self, w: JsonWriter) -> nil`, and a member that must fail
   calls `w.fail(kind)`; the entry's `finish()` owns the terminal pair.
 - **Direct decode**: no intermediate document; a type's `decode` reads its
-  expectations straight off the cursor. A `Vec<Row>` decode mints exactly
-  the program's values, once.
+  expectations straight off the cursor. A `JsonArr<Row>` decode grows one
+  `[Row]` with `push` and mints exactly the program's values, once.
 - **Satisfaction is structural**: your type satisfies
   `JsonSerialize`/`JsonDeserialize` by spelling the members in its own
   body — `pub fn encode(self, w: JsonWriter) -> nil { .. }` on `Row`.
@@ -391,7 +394,6 @@ member/element after the first requires one.
   | `JsonU64` | `u64` | decode-only — satisfaction is per-interface, so it satisfies `JsonDeserialize` alone (an out-of-`i64`-range producer has no encode row); `get()` unwraps |
   | `SOpt<T requires JsonSerialize \| JsonDeserialize>` | `?T` | both; `nil` → `null`, `null` → `nil`; `get()` unwraps (admission needs ANY union member — `SOpt<JsonU64>` admits through `JsonDeserialize` — while the `encode` member is the one a decode-only `T` cannot satisfy: `` `JsonU64` has no method `encode` ``) |
   | `JsonArr<T requires JsonSerialize \| JsonDeserialize>` | `[T]` | both; `to_arr()` unwraps |
-  | `JsonVec<T requires JsonSerialize \| JsonDeserialize>` | `Vec<T>` | both (over pouch's `Vec<T>`); `to_vec()` unwraps |
   | `JMapStr<V>` / `JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>` | `HashMap<K, V>` per key shape | decode-only (over nmapset's `HashMap`); `to_map()` unwraps — `JMapBytes` answers the bytes-keys disclosure, and `{}` is a legal empty map |
   | `JSet<T requires JsonDeserialize>` | `HashSet<T>` | decode-only (over nmapset's `HashSet`); `to_set()` unwraps — **uninstantiable as declared**: nmapset's `HashSet<T>` requires a primitive key type, while this row requires `JsonDeserialize`, and no type satisfies both |
 
@@ -410,10 +412,9 @@ member/element after the first requires one.
   wrong kind, a key outside an object, or a dangling key.
 - `decode_json_bytes` is strict UTF-8 (`InvalidUtf8`), never lossy.
 - **Ownership**: json owns everything — the interfaces AND the
-  container wrapper families (json's own source); `pouch` and
-  `nmapset` are plain `deps`, so the wrappers' `use` heads resolve in
-  every consumer's closure ([dependency
-  kinds](dependency-kinds.md)).
+  container wrapper families (json's own source); `nmapset` is a plain
+  `dep`, so the wrappers' `use` heads resolve in every consumer's
+  closure ([dependency kinds](dependency-kinds.md)).
 - The writer accumulates through `strbuild`'s `StringBuilder`; the reader
   rides the core `code_at`/`starts_with` primitives and O(1) string
   views.
@@ -614,5 +615,5 @@ For the common accumulator shape no builder is needed at all:
   `futures` are its deps); there is no special compilation lane —
   every module links ([the compiler pipeline](compiler.md)).
 - Generic exports link on their own: instantiation happens where the
-  body lives, consumers request it, and `Vec<i64>` is one type
+  body lives, consumers request it, and `[i64]` is one type
   program-wide ([the compiler pipeline](compiler.md)).

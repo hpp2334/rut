@@ -12,8 +12,7 @@ The primitive types, the one sharing regime, and integer semantics.
 | misc | `bool` | |
 | text | `str` | immutable UTF-8, length-prefixed; compared by content; `s.slice(a, b)` is an O(1) view (see [String slicing and views](string-views.md)) |
 | binary | `bytes` | immutable, content-compared octet buffer; the engine-level `u8` array |
-| seq | `Vec<T>` | mutable, growable buffer — shared; a library class over `[T]` (see [Built-in generic types](builtin-generic-types.md)) |
-| seq | `[T]` | fixed array — shared; runtime length, non-growable |
+| seq | `[T]` | mutable, growable heap array — shared; runtime length, `push`/`pop` (see [Built-in generic types](builtin-generic-types.md)) |
 | nullable | `?T` | nil-able cell; `nil` is the null (see [By-reference and nullable](by-reference-and-nullable.md)) |
 | erasure | `opaque` | the erasure box (see [opaque — erasure and downcast](opaque.md)) |
 | user | `struct` / `class` records | shared cell handles (see [Structs](structs.md), [Classes and constructors](classes.md)) |
@@ -34,7 +33,8 @@ Absence is `nil` on a nullable
 ## Size and members
 
 `.len()` is the sequence member shared by every sequence: `[T]`,
-`Vec<T>`, `str` (codepoints), `bytes` (octets).
+`str` (codepoints), `bytes` (octets). `[T]` also carries `push`, `pop`,
+and the `?[T]` `slice` window.
 
 `str` members: `len()`, `code_at(i)`, `slice(from, to) -> str`,
 `starts_with(head) -> bool`; type-methods `str::from_code(n) -> str`
@@ -67,7 +67,7 @@ Primitives (`u8..u64`, `i8..i64`, `f32`/`f64`, `bool`) and `fn` values
 copy on assignment, passing, and return — plain slot moves. **Every
 other type is a refcounted heap cell handle**: assignment shares, and
 mutation through any alias is visible through all of them — struct and
-class instances, `str`, `bytes`, `Vec`, `[T]`, enums, `opaque` boxes,
+class instances, `str`, `bytes`, `[T]`, enums, `opaque` boxes,
 interface-typed values, `?T` boxes alike. Writing is gated by the
 const-binding law (see [Modules and visibility](modules-and-visibility.md)),
 never by the sharing.

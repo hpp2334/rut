@@ -123,18 +123,18 @@ compiled-in table:
 | `StrStartsWith` | the prefix test at the string's start, compared host-side; offset cases spell `slice(pos, len)` and test the window |
 | `StrFromCode` | `str::from_code(n)` — one codepoint to `str` |
 
-Everything else rut spells with a name is ordinary rut code (`Vec`'s
-methods) or a bodyless host function. There is no `strcat` op and no
-template op.
+Everything else rut spells with a name is a fused array native,
+ordinary rut code (a class's methods), or a bodyless host function.
+There is no `strcat` op and no template op.
 
 ## What is not an op
 
 An op exists for exactly one of three reasons:
 
 1. **Nothing static.** What the type table answers is a constant, never an
-   op: `type_id<T>()` folds at compile time; `Array<T, N>.len()` *is* the
-   constant `N` (`N` is part of the type's identity). Hence no `typeid`
-   and no `arrlen` op.
+   op: `type_id<T>()` folds at compile time. An array's length is runtime
+   state, so `.len()` is a fused native, not a constant. Hence no
+   `typeid` op.
 2. **Nothing polymorphic, nothing named.** An interface-typed receiver gets
    exactly one op (`CallI`) through its itable. Slice-view indexing and
    `len` are ordinary calls through the view's engine impl. The

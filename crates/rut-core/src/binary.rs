@@ -112,7 +112,7 @@ pub struct SurfaceType {
     pub local: u32,
     /// records: a `class` (no outside literal) vs a `struct`
     pub is_class: bool,
-    /// a generic template (`Vec<T>`): the consumer does not monomorphize
+    /// a generic template (`Box<T>`): the consumer does not monomorphize
     /// it locally — it binds the template, instantiates a mirror row, and
     /// REQUESTS the instantiation from the declaring package (whose unit
     /// compiles the bodies). The template's field descriptors ride the
@@ -740,7 +740,15 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// law, so they refuse at this byte. Every compiled artifact re-packs
 /// ("stale bytes re-pack, they never load back"); std zips are source,
 /// they just re-compile.
-pub const VERSION: u32 = 28;
+/// v29: the one-sequence law — `[T]` grows in place. Two new natives,
+/// `Nat::ArrPush` (tag 17) and `Nat::ArrPop` (tag 18), appended after
+/// `DecodeUtf8Lossy` (nat tags are positional, the v19 shift law). A
+/// v28 artifact carries no push/pop call and remains behavior-identical
+/// for its own op stream, but the engine's sequence law changed (a `[T]`
+/// is growable, `push`/`pop` are its members) and the byte is what says
+/// which law an artifact's bytes belong to; every compiled artifact
+/// re-packs at its source.
+pub const VERSION: u32 = 29;
 
 pub fn encode(prog: &Program) -> Vec<u8> {
     let mut e = Enc::default();
@@ -2934,6 +2942,8 @@ fn nat(b: u8) -> Result<Nat, String> {
         14 => Nat::StrFromCode,
         15 => Nat::BytesConcat,
         16 => Nat::DecodeUtf8Lossy,
+        17 => Nat::ArrPush,
+        18 => Nat::ArrPop,
         _ => return Err("bad nat tag".into()),
     })
 }

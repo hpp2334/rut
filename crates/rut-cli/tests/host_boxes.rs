@@ -72,14 +72,6 @@ struct Widget {
 
 fn session(dropped: &Rc<Cell<bool>>) -> rut_vm::interp::Vm {
     let mut program = rut_driver::Bundle::builder();
-    // the sources use `pouch` — a third-party pkg, walked from the tree
-    let pouch = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/pouch"),
-    )
-    .expect("mount pouch");
-    for p in pouch.pkgs() {
-        program = program.pkg(p.clone());
-    }
     // `boxes` — this test's own host pkg, declared in tests/data/boxes
     let boxes = rut_native::dir_pkgs(
         &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/boxes"),
@@ -90,7 +82,7 @@ fn session(dropped: &Rc<Cell<bool>>) -> rut_vm::interp::Vm {
     }
     program = program.pkg(
         rut_driver::Pkg::builder("app_boxes", SRC, rut_driver::Mode::Impl)
-            .manifest(rut_driver::Manifest::lib("app_boxes", &["boxes", "pouch"]))
+            .manifest(rut_driver::Manifest::lib("app_boxes", &["boxes"]))
             .build(),
     );
     let program = program.build();
@@ -269,19 +261,17 @@ fn host_boxes_hold_any_rust_type() {
 #[test]
 fn record_fields_release_at_rc0() {
     // the direct proof of the recursive field release: pure rut, class
-    // instances with `str` / `opaque` / `Vec<str>` fields created and
+    // instances with `str` / `opaque` / `[str]` fields created and
     // dropped in a loop — before the fix every record leaked its fields'
     // references and the heap climbed by ~n cells; now it returns to
     // baseline (plus the run's immortal singletons).
     let src = r#"
-use pouch::{ Vec };
-
 class Node {
     name: str;
     tag: opaque;
-    tags: Vec<str>;
+    tags: [str];
 
-    fn new(name: str) -> Self { return Self { name: name, tag: opaque(0), tags: Vec::new() }; }
+    fn new(name: str) -> Self { return Self { name: name, tag: opaque(0), tags: [] }; }
 }
 
 entry fn churn(n: i64) -> nil {
@@ -292,18 +282,11 @@ entry fn churn(n: i64) -> nil {
 }
 "#;
     let mut program = rut_driver::Bundle::builder();
-    let pouch = rut_native::dir_pkgs(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut/pouch"),
-    )
-    .expect("mount pouch");
-    for p in pouch.pkgs() {
-        program = program.pkg(p.clone());
-    }
     program =
         program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
     program = program.pkg(
         rut_driver::Pkg::builder("churn", src, rut_driver::Mode::Impl)
-            .manifest(rut_driver::Manifest::lib("churn", &["calc", "pouch"]))
+            .manifest(rut_driver::Manifest::lib("churn", &["calc"]))
             .build(),
     );
     let program = program.build();

@@ -39,8 +39,8 @@ pub fn host_pkgs(http: HostPkg) -> Vec<HostPkg> {
     ]
 }
 
-/// The declared world, as tree mounts: the std closure (pouch,
-/// nmapset, json, the http pair) + rgh_host + the async pair + calc
+/// The declared world, as tree mounts: the std closure (nmapset,
+/// json, the http pair) + rgh_host + the async pair + calc
 /// (the Math bodies' decl surface) — every one a walked pkg riding
 /// its real rut.jsonc manifest, so the declared closure covers the
 /// deps' own host rows (json's strbuild pair included). The binary's
@@ -51,7 +51,7 @@ pub fn host_pkgs(http: HostPkg) -> Vec<HostPkg> {
 pub fn decl_world() -> rut_driver::Bundle {
     let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../rut");
     let mut program = rut_driver::Bundle::builder();
-    for d in ["pouch", "nmapset", "json", "http_host", "http"] {
+    for d in ["nmapset", "json", "http_host", "http"] {
         for p in walk_pkgs(&tree.join(d)).expect("mount tree pkg").pkgs() {
             program = program.pkg(p.clone());
         }

@@ -68,12 +68,6 @@ fn mount_mid_dep(s: &mut S) {
 /// declares ride the WALK's seeded set (`declare_direct`).
 fn mount_std(s: &mut S) {
     s.index_mod_at(
-        "rut/pouch/src/mod.rut",
-        "pouch",
-        "",
-        include_str!("../../../rut/pouch/src/mod.rut"),
-    );
-    s.index_mod_at(
         "rut/nmapset/src/mod.rut",
         "nmapset",
         "",
@@ -101,14 +95,14 @@ fn mount_std(s: &mut S) {
 
 /// the std chain AS the io world: the repo's real sources laid under
 /// `/ws/<name>/` with name-only manifests, the root declaring all
-/// five — the walk mounts each named AND seeds the direct-dep set in
+/// four — the walk mounts each named AND seeds the direct-dep set in
 /// one move (the auto-import tier's live gate beside its offers)
 fn std_io_world() -> (Rc<MemIo>, String) {
     let mut io = MemIo::default();
-    let five = ["pouch", "nmapset", "calc", "json", "ink"];
+    let four = ["nmapset", "calc", "json", "ink"];
     let deps = format!(
         "{{{}}}",
-        five.iter()
+        four.iter()
             .map(|n| format!("\"{n}\": {{\"path\": \"/ws/{n}\"}}"))
             .collect::<Vec<_>>()
             .join(",")
@@ -119,7 +113,6 @@ fn std_io_world() -> (Rc<MemIo>, String) {
     );
     io.put("/ws/proj/src/mod.rut", "fn main() -> nil {\n}\n");
     let srcs: &[(&str, &str)] = &[
-        ("pouch", include_str!("../../../rut/pouch/src/mod.rut")),
         ("nmapset", include_str!("../../../rut/nmapset/src/mod.rut")),
         ("calc", include_str!("../../../rut/calc/src/mod.rut")),
         ("json", include_str!("../../../rut/json/src/mod.rut")),
@@ -802,15 +795,15 @@ fn use_path_completion_lists_the_chain_module_names() {
     let uri = "file:///t/main.rut";
     let items = s.complete_pos(uri, "use ", 0, 4);
     let ls = labels(&items);
-    for want in ["pouch", "core", "nmapset", "calc", "json"] {
+    for want in ["nmapset", "core", "calc", "json"] {
         assert!(ls.contains(&want), "module `{want}` completes: {ls:?}");
     }
-    let pouch = item(&items, "pouch");
-    assert_eq!(pouch["kind"], k::MODULE, "{}", pouch);
+    let nmapset = item(&items, "nmapset");
+    assert_eq!(nmapset["kind"], k::MODULE, "{}", nmapset);
     // the partial prefix filters
-    let items = s.complete_pos(uri, "use po", 0, 6);
+    let items = s.complete_pos(uri, "use nm", 0, 6);
     let ls = labels(&items);
-    assert!(ls.contains(&"pouch"), "{ls:?}");
+    assert!(ls.contains(&"nmapset"), "{ls:?}");
     assert!(!ls.contains(&"core"), "{ls:?}");
     // and the keyword tier stays OUT of the use path
     assert!(!ls.contains(&"fn"), "{ls:?}");
@@ -818,20 +811,16 @@ fn use_path_completion_lists_the_chain_module_names() {
 
 #[test]
 fn use_path_completion_lists_the_modules_exports() {
-    // `use pouch::V⏐` — the module's public names; the brace form
+    // `use nmapset::H⏐` — the module's public names; the brace form
     // rides the same tier; the pub-less internals never offer
     let mut s = S::boot();
     mount_std(&mut s);
     let uri = "file:///t/main.rut";
-    let items = s.complete_pos(uri, "use pouch::V", 0, 12);
-    assert!(offers(&items, "Vec"), "{:?}", labels(&items));
-    let items = s.complete_pos(uri, "use pouch::{V", 0, 13);
-    assert!(offers(&items, "Vec"), "{:?}", labels(&items));
-    // nmapset's pub names
     let items = s.complete_pos(uri, "use nmapset::H", 0, 14);
-    let ls = labels(&items);
-    assert!(ls.contains(&"HashMap"), "{ls:?}");
-    assert!(ls.contains(&"HashSet"), "{ls:?}");
+    assert!(offers(&items, "HashMap"), "{:?}", labels(&items));
+    let items = s.complete_pos(uri, "use nmapset::{H", 0, 15);
+    assert!(offers(&items, "HashMap"), "{:?}", labels(&items));
+    assert!(offers(&items, "HashSet"), "{:?}", labels(&items));
 }
 
 both_uri_shapes! {
@@ -1312,7 +1301,7 @@ fn type_completion_details_are_the_verbatim_heads() {
     // the detail label rides the row's verbatim `head` — the keyword,
     // the spelled modifiers and the generics exactly as written
     let mut s = S::boot();
-    let src = "pub class Stack<T> {\nitems: Vec<T>;\n}\nenum Color { Red, Green }\nentry fn main() -> nil { let s: \n}\n";
+    let src = "pub class Stack<T> {\nitems: [T];\n}\nenum Color { Red, Green }\nentry fn main() -> nil { let s: \n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "let s:", 1);
     let stack = item(&items, "Stack");
     assert_eq!(stack["detail"], "pub class Stack<T>", "{}", stack);
@@ -1409,12 +1398,12 @@ fn auto_import_offers_foreign_names_with_the_insert_edit() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "entry fn main() -> nil {\n    let v = Ve\n}\n";
-    let items = s.complete_at(uri, src, "Ve", 1);
-    let imp = import_offer(&items, "Vec").expect("Vec auto-imports from pouch");
-    assert_eq!(imp["detail"], "pouch::Vec — import", "{}", imp);
+    let src = "entry fn main() -> nil {\n    let v = HashM\n}\n";
+    let items = s.complete_at(uri, src, "HashM", 1);
+    let imp = import_offer(&items, "HashMap").expect("HashMap auto-imports from nmapset");
+    assert_eq!(imp["detail"], "nmapset::HashMap — import", "{}", imp);
     assert_eq!(
-        imp["sortText"], "~Vec",
+        imp["sortText"], "~HashMap",
         "the tier sorts after the locals: {}",
         imp
     );
@@ -1425,7 +1414,7 @@ fn auto_import_offers_foreign_names_with_the_insert_edit() {
     let range = &edits[0]["range"];
     assert_eq!(pos_pair(&range["start"]), (0, 0));
     assert_eq!(range["start"], range["end"], "an insertion");
-    assert_eq!(edits[0]["newText"], "use pouch::Vec;\n");
+    assert_eq!(edits[0]["newText"], "use nmapset::HashMap;\n");
 }
 
 #[test]
@@ -1434,14 +1423,14 @@ fn auto_import_lands_after_the_last_leading_use() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "use core::{ NAN };\n\nentry fn main() -> nil {\n    let v = Ve\n}\n";
-    let items = s.complete_at(uri, src, "Ve", 1);
-    let imp = import_offer(&items, "Vec").expect("Vec auto-imports");
+    let src = "use core::{ NAN };\n\nentry fn main() -> nil {\n    let v = HashM\n}\n";
+    let items = s.complete_at(uri, src, "HashM", 1);
+    let imp = import_offer(&items, "HashMap").expect("HashMap auto-imports");
     let edits = imp["additionalTextEdits"].as_array().unwrap();
     // right after the leading use's `;` — column 18 of line 0 — with
     // the fresh use on the next line
     assert_eq!(pos_pair(&edits[0]["range"]["start"]), (0, 18));
-    assert_eq!(edits[0]["newText"], "\nuse pouch::Vec;");
+    assert_eq!(edits[0]["newText"], "\nuse nmapset::HashMap;");
 }
 
 #[test]
@@ -1450,13 +1439,13 @@ fn auto_import_skips_leading_comments() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "// the header prose\n\nentry fn main() -> nil {\n    let v = Ve\n}\n";
-    let items = s.complete_at(uri, src, "Ve", 1);
-    let imp = import_offer(&items, "Vec").expect("Vec auto-imports");
+    let src = "// the header prose\n\nentry fn main() -> nil {\n    let v = HashM\n}\n";
+    let items = s.complete_at(uri, src, "HashM", 1);
+    let imp = import_offer(&items, "HashMap").expect("HashMap auto-imports");
     let edits = imp["additionalTextEdits"].as_array().unwrap();
     // top of the file BODY — after the comment block and the blank
     assert_eq!(pos_pair(&edits[0]["range"]["start"]), (2, 0));
-    assert_eq!(edits[0]["newText"], "use pouch::Vec;\n");
+    assert_eq!(edits[0]["newText"], "use nmapset::HashMap;\n");
 }
 
 #[test]
@@ -1465,12 +1454,12 @@ fn already_imported_names_are_not_re_offered() {
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
-    let src = "use pouch::{ Vec };\nentry fn main() -> nil {\n    let v = Ve\n}\n";
-    let items = s.complete_at(uri, src, "Ve", 1);
+    let src = "use nmapset::{ HashMap };\nentry fn main() -> nil {\n    let v = HashM\n}\n";
+    let items = s.complete_at(uri, src, "HashM", 1);
     // the name still completes (the bare tier), but NO import edit
     // rides it — the document already imports it
     assert!(
-        import_offer(&items, "Vec").is_none(),
+        import_offer(&items, "HashMap").is_none(),
         "the already-imported name must not re-offer: {:?}",
         labels(&items)
     );
@@ -1491,25 +1480,34 @@ fn a_type_slot_offers_the_auto_import() {
     s.resolve(&[&root]);
     let uri = "file:///t/main.rut";
     for (src, needle) in [
-        ("fn f(x: Ve) -> nil {\n}\n", "x: Ve"),
-        ("fn f() -> Ve {\n    return nil;\n}\n", "-> Ve"),
-        ("entry fn main() -> nil {\n    let c: Ve\n}\n", ": Ve"),
-        ("struct S {\n    inner: Ve\n}\n", ": Ve"),
+        ("fn f(x: HashM) -> nil {\n}\n", "x: HashM"),
+        ("fn f() -> HashM {\n    return nil;\n}\n", "-> HashM"),
+        ("entry fn main() -> nil {\n    let c: HashM\n}\n", ": HashM"),
+        ("struct S {\n    inner: HashM\n}\n", ": HashM"),
     ] {
         let items = s.complete_at(uri, src, needle, 1);
-        let imp = import_offer(&items, "Vec").unwrap_or_else(|| {
-            panic!("no `Vec` import offer at `{needle}`: {:?}", labels(&items))
+        let imp = import_offer(&items, "HashMap").unwrap_or_else(|| {
+            panic!(
+                "no `HashMap` import offer at `{needle}`: {:?}",
+                labels(&items)
+            )
         });
-        assert_eq!(imp["detail"], "pouch::Vec — import", "at `{needle}`");
         assert_eq!(
-            imp["sortText"], "~Vec",
+            imp["detail"], "nmapset::HashMap — import",
+            "at `{needle}`"
+        );
+        assert_eq!(
+            imp["sortText"], "~HashMap",
             "the tier sorts after the locals at `{needle}`",
         );
         let edits = imp["additionalTextEdits"].as_array().unwrap();
         assert_eq!(edits.len(), 1, "exactly one edit at `{needle}`");
         // no leading uses, no leading comments → top of the body
         assert_eq!(pos_pair(&edits[0]["range"]["start"]), (0, 0), "at `{needle}`");
-        assert_eq!(edits[0]["newText"], "use pouch::Vec;\n", "at `{needle}`");
+        assert_eq!(
+            edits[0]["newText"], "use nmapset::HashMap;\n",
+            "at `{needle}`"
+        );
     }
 }
 }
@@ -1555,8 +1553,8 @@ fn the_empty_type_slot_offers_the_import() {
         "the primitives stay: {:?}",
         labels(&items)
     );
-    let imp = import_offer(&items, "Vec").expect("the empty slot offers the import");
-    assert_eq!(imp["detail"], "pouch::Vec — import", "{}", imp);
+    let imp = import_offer(&items, "HashMap").expect("the empty slot offers the import");
+    assert_eq!(imp["detail"], "nmapset::HashMap — import", "{}", imp);
 }
 
 // ---- constructor-call inference + the dot guard ----
@@ -2080,7 +2078,7 @@ fn the_typed_prefix_rides_the_cursor_s_own_name_span() {
     // DELTA (Act 4 — the prefix is the ONE classification's name span):
     // the base tree's prefix walk only knew paths/lets/params, so at a
     // `for` variable's own name the typed prefix rode empty and the
-    // auto-import tier offered every foreign name (RED there: `Vec`).
+    // auto-import tier offered every foreign name (RED there: `HashMap`).
     // The cursor's Decl span carries the prefix now.
     let (io, root) = std_io_world();
     let mut s = S::with_io(&io);
@@ -2091,7 +2089,7 @@ fn the_typed_prefix_rides_the_cursor_s_own_name_span() {
     let (pl, pc) = S::pos_at_byte(src, byte_of(src, "let n", 1) + 5);
     let items = s.complete_pos(uri, src, pl, pc);
     assert!(
-        import_offer(&items, "Vec").is_none(),
+        import_offer(&items, "HashMap").is_none(),
         "the prefix filters the foreign tier: {:?}",
         labels(&items)
     );

@@ -69,5 +69,5 @@ fuel used: 978 of Some(1000000)
   silent zeros
 - the executable surface — classes (`Self {}` construction,
   zero-param `new`, `-> Self`), structs with field initializers,
-  `Vec<T>`/`?T` optionals, `if/else`, `&&`/`||`, `when` with
+  `[T]`/`?T` optionals, `if/else`, `&&`/`||`, `when` with
   block arms, f-strings, `opaque(v)`/`opaque::downcast<T>`

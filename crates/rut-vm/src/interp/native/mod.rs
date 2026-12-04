@@ -1,8 +1,9 @@
 //! `CallNat` natives, split by domain: `str.rs` holds
-//! the string/formatting natives, `array.rs` the sequence length/window,
-//! `bytes.rs` the buffer copy + join, and `core_host.rs` the engine's
-//! built-in host package (`core`'s stateful surface: the trace snapshot,
-//! the weak side cell, the cx token, the disposal token).
+//! the string/formatting natives, `array.rs` the sequence
+//! length/window/push/pop, `bytes.rs` the buffer copy + join, and
+//! `core_host.rs` the engine's built-in host package (`core`'s stateful
+//! surface: the trace snapshot, the weak side cell, the cx token, the
+//! disposal token).
 use super::*;
 
 mod array;
@@ -27,6 +28,8 @@ impl Vm {
         let (recv, dst) = (reg_opt(recv), reg_opt(dst));
         match nat {
             Nat::ArrLen => self.nat_arr_len(recv, dst),
+            Nat::ArrPush => self.nat_arr_push(recv, args, dst),
+            Nat::ArrPop => self.nat_arr_pop(recv, dst),
             Nat::Str
             | Nat::StrFromCode
             | Nat::Concat

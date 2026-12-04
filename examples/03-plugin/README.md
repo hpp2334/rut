@@ -41,9 +41,8 @@ one `fire`. The plugin publishes compiled: the manifest is the plain
 directory grammar and the same directory packs unchanged — the pack
 door stamps `format_version` 13 into the packed manifest; linkable
 pkgs ride `.rutc`, host pkgs ride source. And it is NOT generic-free:
-the manifest pins `pouch` (the CDN source-zip row) and the muted list
-is a consumer-spelled `Vec<str>`, compiled from the zip's ridden
-source at the link.
+the muted list is a consumer-spelled builtin `[str]`, so the plugin's
+own closure rides inside the published bundle.
 
 ## The round trip
 

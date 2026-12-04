@@ -226,14 +226,14 @@ async function depWalkChecks(log) {
     const REPO = join(__dirname, '..', '..', '..');
     const FIXTURES = join(__dirname, 'fixtures', 'dep-walk');
 
-    // the url identity + its pin: the committed pouch zip's bytes
+    // the url identity + its pin: the committed nmapset zip's bytes
     // hash (the std-v26 lane; nothing reads the artifact here — the
     // store's meta vouches the pin; install-time verification is the
-    // only hash pass). The probe name `VecPouch` exists ONLY in the
+    // only hash pass). The probe name `Box` exists ONLY in the
     // fixture store tree, so no std-twin can answer for it.
-    const bundleBytes = fs.readFileSync(join(REPO, 'dist', 'std', 'pouch.zip'));
+    const bundleBytes = fs.readFileSync(join(REPO, 'dist', 'std', 'nmapset.zip'));
     const pin = crypto.createHash('sha256').update(bundleBytes).digest('hex');
-    const url = 'https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/pouch.zip';
+    const url = 'https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/nmapset.zip';
 
     // the scratch world: ws/ becomes a workspace folder; outside/ sits
     // beside it — outside the folder boundary by construction; home/
@@ -254,7 +254,7 @@ async function depWalkChecks(log) {
         const template = fs.readFileSync(join(FIXTURES, 'workspace', 'rut.jsonc.template'), 'utf8');
         fs.writeFileSync(
             join(ws, 'rut.jsonc'),
-            `// ${salt}\n${template.replaceAll('__POUCH_ROW__', `    "pouch": { "url": "${url}" }`)}`,
+            `// ${salt}\n${template.replaceAll('__URL_ROW__', `    "nmapset": { "url": "${url}" }`)}`,
         );
         fs.writeFileSync(
             join(ws, 'rut.lock'),
@@ -262,7 +262,7 @@ async function depWalkChecks(log) {
                 {
                     format: 'rutlock',
                     format_version: 1,
-                    deps: [{ pkg: 'pouch', url, sha256: pin }],
+                    deps: [{ pkg: 'nmapset', url, sha256: pin }],
                 },
                 null,
                 2,
@@ -314,19 +314,19 @@ async function depWalkChecks(log) {
         // (b) the cold store: the walk refused the url row — ONE error
         // hint naming `rut install` — and no store-path target exists
         // (the probe name only the fixture store could answer)
-        const pouchLine = 'use pouch::{ VecPouch };';
-        const pouchProbe = await vscode.workspace.openTextDocument({
+        const depLine = 'use nmapset::{ Box };';
+        const depProbe = await vscode.workspace.openTextDocument({
             language: 'rut',
-            content: `${pouchLine}\nfn main() -> nil {\n}\n`,
+            content: `${depLine}\nfn main() -> nil {\n}\n`,
         });
-        const at = pouchLine.indexOf('VecPouch');
+        const at = depLine.indexOf('Box');
         const storeTargets = async () => {
             const locs = await vscode.commands.executeCommand(
                 'vscode.executeDefinitionProvider',
-                pouchProbe.uri,
+                depProbe.uri,
                 new vscode.Position(0, at),
             );
-            return locs.filter((l) => l.uri.fsPath.includes(join('deps', 'pouch@')));
+            return locs.filter((l) => l.uri.fsPath.includes(join('deps', 'nmapset@')));
         };
         const refusal = await poll(
             'cold-store hint',
@@ -350,22 +350,22 @@ async function depWalkChecks(log) {
         // vouching the lock pin, then reload the deps through the
         // palette command — the dep mounts, go-to-definition lands in
         // the store's real `unpack/` file
-        const depDir = join(process.env.RUT_HOME, 'deps', `pouch@${pin.slice(0, 16)}`);
+        const depDir = join(process.env.RUT_HOME, 'deps', `nmapset@${pin.slice(0, 16)}`);
         fs.mkdirSync(join(depDir, 'unpack', 'src'), { recursive: true });
         fs.writeFileSync(
             join(depDir, 'meta.json'),
             JSON.stringify({
-                name: 'pouch',
+                name: 'nmapset',
                 url,
                 sha256: pin,
                 format: 'zip',
                 format_version: 1,
             }),
         );
-        fs.writeFileSync(join(depDir, 'unpack', 'rut.jsonc'), JSON.stringify({ name: 'pouch' }));
+        fs.writeFileSync(join(depDir, 'unpack', 'rut.jsonc'), JSON.stringify({ name: 'nmapset' }));
         fs.writeFileSync(
             join(depDir, 'unpack', 'src', 'mod.rut'),
-            'pub class VecPouch {\n    n: i32;\n}\n',
+            'pub class Box<T> {\n    n: T;\n}\n',
         );
         await vscode.commands.executeCommand('rut.reindexDeps');
         const mounted = await poll('store dep mounted (store go-to-def)', async () => {

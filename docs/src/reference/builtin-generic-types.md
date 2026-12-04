@@ -1,14 +1,13 @@
 # Built-in generic types
 
 The built-in sequence and wrapper surfaces: the heap array `[T]`, the
-nullable `?T`, the growable `Vec<T>`, `Weak<T>`, and the keyed
-collections.
+nullable `?T`, `Weak<T>`, and the keyed collections.
 
 ## `[T]` — the heap array
 
-`[T]` is the spelling of the fixed array: **runtime length,
-non-growable**. The type is grammar, resolved directly — no `use` names
-it.
+`[T]` is the spelling of the heap array: **runtime length, growable in
+place**. It is the one sequence type. The type is grammar, resolved
+directly — no `use` names it.
 
 ```rut
 use ink::{ Logger };
@@ -27,18 +26,43 @@ entry fn main() {
 3 4
 ```
 
-- Construction is the **repeat expression** `[v; n]` — a value and a
-  count. A scalar/`nil` fill is
-  the memset-class op; a ref fill retains the cell handle `n` times —
-  every slot aliases the one cell (the sharing law: the repeat never
-  copies).
+- Construction has three forms: the **literal** `[a, b, c]`, the
+  **repeat** `[v; n]` (a value and a count), and the **empty literal**
+  `let xs: [T] = [];` followed by `push`. A scalar/`nil` fill is the
+  memset-class op; a ref fill retains the cell handle `n` times — every
+  slot aliases the one cell (the sharing law: the repeat never copies).
 - `[T]` is a cell handle — shared like every non-primitive: assignment
-  aliases, mutation is visible through every handle.
+  aliases, mutation is visible through every handle, and growth keeps
+  those aliases valid.
 - `a[i]`, `a[i] = x`, `.len()`, and `for (x of a)` are
   compiler-lowered to the fused array ops — never a per-element call.
-  Out-of-bounds traps.
-- Fixed-length windows: `v.slice(from, to)` — see
+  Out-of-bounds traps. Element reads and writes are plain `T`: there is
+  no nullable backing, so no `!` is needed (`[?T]` remains the
+  nullable-element array).
+- `for (x of a)` reads the length **once at loop entry** (the snapshot
+  law). Pushes in the body do not extend the walk; shrinking below the
+  walk traps on the out-of-bounds read. The same loop law governs `str`
+  and `bytes`.
+
+| Member | Meaning |
+|---|---|
+| `push(v: T) -> nil` | append; amortized O(1) growth in place |
+| `pop() -> T` | remove and return the last element; **traps on empty** |
+| `a[i]`, `a[i] = x` | element access; out-of-bounds traps |
+| `len() -> i32` | the live element count |
+| `for (x of a)` | snapshot iteration; `x` is the shared element |
+| `slice(from, to) -> ?[T]` | a fixed-length window; see [String slicing and views](string-views.md) |
+
+- A window is a shared cell: reads and writes go through to the parent,
+  parent growth keeps the window attached to the same cell, and the
+  window's own length stays fixed. `push`/`pop` through a window trap —
+  copy the elements out to grow or shrink. See
   [String slicing and views](string-views.md).
+- `[T]` has **no declared members**, so it can never satisfy an
+  interface. Membership is the wrapper's job: `ArrFlow<T>` and
+  `JsonArr<T>` wrap `[T]` directly and carry the flow/json members (see
+  [the standard library](stdlib.md)). `bytes::from(a: [u8])` is the
+  binary freeze.
 
 ## `?T` — the nullable
 
@@ -75,42 +99,6 @@ type term that follows:
   per-value attach ([the Rc heap](rc-heap.md)).
 - Across the host boundary `?T` crosses nil-flattened when its element
   crosses.
-
-## `Vec<T>` — the growable sequence
-
-`Vec<T>` is a library class (package `pouch`) over the non-growable
-`[T]`: a `buf: [?T]` backing plus a live `len`. Loads yield the `?T`
-— uses demand the assert (`v[i]!`) — stores take the coerced handle:
-reads and writes alias the stored cells, and binding an element copies
-nothing.
-
-| Construction | Meaning |
-|---|---|
-| `Vec::new()` | empty |
-| `Vec::with_capacity(n)` | reserve `n` slots |
-| `Vec::filled(v, n)` | `n` slots of `v` |
-| `Vec::from(arr)` | copy a `[T]` |
-
-Explicit type arguments may be spelled at the call:
-`Vec<i32>::from([1, 2, 3])`. Construction is always a method call (see
-[Classes and constructors](classes.md)).
-
-| Member | Meaning |
-|---|---|
-| `push(v)` | append; amortized O(1) growth |
-| `pop() -> T` | remove and return the last element; traps on empty — guard with `len() > 0` |
-| `v[i]`, `v[i] = x` | element access; out-of-bounds traps |
-| `len() -> i32` | live length |
-| `for (x of v)` | iteration; `x` is the shared element |
-| `slice(from, to) -> ?Vec<T>` | fixed-length window (compiler-lowered) — writes through it hit the parent |
-| `as_array() -> [T]` | copy the live elements into a fresh, exactly-sized array |
-
-`Vec<u8>` has no `freeze` member: the module-level `freeze_bytes(v)`
-copies the live octets into the immutable `bytes`.
-
-`Vec<u8>` is the mutable binary builder; `bytes` is the binary type
-that crosses the host boundary (see
-[Primitive types](primitive-types.md)).
 
 ## `Weak<T>` — the weak reference
 

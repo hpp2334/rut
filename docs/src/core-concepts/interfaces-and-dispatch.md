@@ -95,7 +95,6 @@ object-type keyword:
 
 ```rut
 use ink::{ Logger };
-use pouch::{ Vec };
 
 pub interface Area {
     fn area(self) -> f64;
@@ -124,10 +123,10 @@ fn blit(g: Canvas, s: Area) { g.render(s.area()); }   // a parameter over any Ar
 entry fn main() {
     let log = Logger("shapes");
     let g = Canvas { log: log };
-    let mixed: Vec<Area> = Vec::new();   // heterogeneous storage
+    let mixed: [Area] = [];   // heterogeneous storage
     mixed.push(Circle { r: 1.0 });
     mixed.push(UnitSquare { side: 2.0 });
-    for (let s of mixed) { blit(g, s!); }
+    for (let s of mixed) { blit(g, s); }
 }
 ```
 
@@ -162,7 +161,7 @@ compile time as a property of the *call site*:
 2. **Itable** — the receiver is interface-typed with multiple possible
    concrete origins; the call consults the value's itable — the
    per-(concrete type × interface) method table:
-   - elements of a heterogeneous container (`Vec<Area>`);
+   - elements of a heterogeneous container (`[Area]`);
    - interface-typed field and element loads (the cell may hold any
      satisfier);
    - branch-merged bindings (`if` arms carrying different concretes
@@ -249,9 +248,8 @@ returns `false`. The loop variable is ONE variable reassigned per
 iteration — the same law the fused index loops follow (the capture
 law treats the two forms identically; see
 [functions, closures, and generics](../reference/functions-closures-generics.md)).
-The built-in sequences (`[T]`, `str`, `bytes`, and the standard
-growable `Vec`) keep fused index loops instead; they never pay a
-per-element call.
+The built-in sequences (`[T]`, `str`, `bytes`) keep fused index loops
+instead; they never pay a per-element call.
 
 ## Engine contracts are not interfaces
 

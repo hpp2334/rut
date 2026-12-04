@@ -104,7 +104,7 @@ are value blocks too (see [the laws](#the-laws)).
 
 ### `for` — two forms
 
-Iterating form — vecs, fixed arrays, slices, strings (one-codepoint
+Iterating form — arrays, windows, strings (one-codepoint
 `str`s per step), `bytes` (`u8` per step), and any class or struct
 carrying an `[iterable]`-marked member (see
 [Interfaces and dispatch](interfaces.md)). Both spellings

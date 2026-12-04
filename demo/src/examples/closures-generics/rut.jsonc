@@ -2,9 +2,6 @@
   // closures-generics/ — anonymous fns (block bodies), monomorphized generics, fn types, capture.
   "name": "closures_generics",
     "deps": {
-    "pouch": {
-      "path": "../../../../rut/pouch"
-    },
     "ink": {
       "path": "../../../../rut/ink"
     }

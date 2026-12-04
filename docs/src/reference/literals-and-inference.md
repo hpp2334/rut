@@ -87,7 +87,7 @@ entry fn main() {
 chains), and its right-hand side is a naming position restricted to the
 numeric primitives. There are no implicit numeric conversions at all.
 
-## Fixed arrays and repeats
+## Arrays and repeats
 
 - `[e1, .., en]` has type `[T]` — pure data whose literal allocates the
   array cell; binding the value shares the cell. It infers `T`
@@ -213,7 +213,7 @@ Formattable types and their rendering:
 | `str` | contents, verbatim |
 | enum | member name (`Color::Red` → `"Red"`) |
 
-Everything else — struct/class values, vecs and fixed arrays, `?T`
+Everything else — struct/class values, arrays, `?T`
 boxes, `opaque`, tuples — is a **compile error** inside `f"..."`
 (preventing accidental implementation-detail printing). Write a
 `to_string() -> str` method on your type and call it explicitly, and

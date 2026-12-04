@@ -195,7 +195,7 @@ fn consumer_proves_jsonserialize_on_its_own_type() {
     // document comes back
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut program = rut_driver::Bundle::builder();
-    for dir in ["rut/pouch", "rut/nmapset", "rut/json"] {
+    for dir in ["rut/nmapset", "rut/json"] {
         for p in rut_native::dir_pkgs(&root.join(dir))
             .expect("mount tree pkg")
             .pkgs()

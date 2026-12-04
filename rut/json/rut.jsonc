@@ -10,21 +10,19 @@
   // ledger carries the instantiations), so the container rows travel
   // inside json's binary.
   //
-  // The wrapper families over the containers (`JsonVec`, `JMap*`,
-  // `JSet` — the old `[peer-deps]` group files) are json's OWN source
-  // now: they folded into `mod.rut`, and `pouch` / `nmapset` are plain
-  // deps. No presence gating, no light mount: every consumer gets the
-  // whole surface, and the packed bundle is CLOSED — its `deps/`
-  // carries the strbuild + pouch + nmapset groups under identity dirs
-  // (the v12 wire), so the wrappers' `use` heads resolve wherever json
-  // travels.
+  // The base follows the one-sequence law: the array wrapper is
+  // `JsonArr` over the builtin `[T]`. The map/set wrapper family
+  // (`JMap*`, `JSet` — the
+  // old `[peer-deps]` group files) is json's OWN source now: it folded
+  // into `mod.rut`, and `nmapset` is a plain dep. No presence gating, no
+  // light mount: every consumer gets the whole surface, and the packed
+  // bundle is CLOSED — its `deps/` carries the strbuild + nmapset groups
+  // under identity dirs (the v12 wire), so the wrappers' `use` heads
+  // resolve wherever json travels.
   "name": "json",
   "deps": {
     "strbuild": {
       "path": "../strbuild"
-    },
-    "pouch": {
-      "path": "../pouch"
     },
     "nmapset": {
       "path": "../nmapset"

@@ -11,7 +11,7 @@
 //! BIT-IDENTICAL).
 //!
 //! Fixtures: the hermetic sibling world under `tests/data/sibs/`
-//! (`sib_a`/`sib_b` share the transitive `pouch` dep; `cons_sibs`
+//! (`sib_a`/`sib_b` share the transitive `gen` dep; `cons_sibs`
 //! imports both).
 
 use std::collections::{BTreeMap, HashSet};
@@ -383,7 +383,7 @@ fn run_main(loaded: rut_driver::Bundle) -> i64 {
 fn t10_sibling_imports_of_a_shared_inline_pkg_compile() {
     // the t1 collision shape: cons_sibs imports sib_a AND sib_b; both
     // are inline units whose leaves carry the shared transitive dep
-    // (pouch). Under dedup-by-origin pouch splices once, `Vec` is
+    // (gen). Under dedup-by-origin gen splices once, `Box` is
     // defined once, and the consumer compiles green and runs — the
     // `appkit` workaround retires as a NECESSITY (it stays legal; the
     // example is another lane's property and is not touched).
@@ -403,7 +403,7 @@ fn walked_pkgs_carry_their_manifest_and_first_mount_edge() {
     // the parent whose dep row pulled a pkg wins — reads through the
     // parents' manifest rows (the edge record itself is the walk's
     // internal bookkeeping): sib_a walks before sib_b, so the shared
-    // `pouch` mounts ONCE under sib_a's pull even though sib_b
+    // `gen` mounts ONCE under sib_a's pull even though sib_b
     // declares it too.
     let loaded = load("cons_sibs").expect("mount");
     let by_spec: BTreeMap<_, _> = loaded
@@ -419,32 +419,32 @@ fn walked_pkgs_carry_their_manifest_and_first_mount_edge() {
     );
     let sib_a = by_spec["sib_a"];
     assert_eq!(sib_a.manifest().name.as_deref(), Some("sib_a"));
-    assert!(sib_a.manifest().deps.contains_key("pouch"));
+    assert!(sib_a.manifest().deps.contains_key("gen"));
     // the sibling declaring the same dep rides its own row too — and
-    // the first mount wins: exactly ONE pouch pkg mounts
+    // the first mount wins: exactly ONE gen pkg mounts
     let sib_b = by_spec["sib_b"];
-    assert!(sib_b.manifest().deps.contains_key("pouch"));
-    let pouch = by_spec["pouch"];
+    assert!(sib_b.manifest().deps.contains_key("gen"));
+    let gen = by_spec["gen"];
     assert_eq!(
         loaded
             .pkgs()
             .iter()
             .map(|p| rut_driver::bundle::mount_name(p.name()))
-            .filter(|n| *n == "pouch")
+            .filter(|n| *n == "gen")
             .collect::<std::collections::BTreeSet<_>>()
             .len(),
         1,
         "first mount wins — the shared dep mounts under ONE identity"
     );
     assert!(
-        pouch.manifest().deps.contains_key("base"),
-        "pouch's own dep rows ride"
+        gen.manifest().deps.contains_key("base"),
+        "gen's own dep rows ride"
     );
 }
 
 #[test]
 fn t10_the_collision_was_real() {
-    // the control: WITHOUT dedup this exact shape spliced pouch's text
+    // the control: WITHOUT dedup this exact shape spliced gen's text
     // twice into one unit — and a doubly-spliced text does not compile
     // (duplicate type definitions). The fixture only goes green because
     // the dedup removed the second splice. Through the door the doubled
@@ -452,18 +452,18 @@ fn t10_the_collision_was_real() {
     // declared dep: the doubled `use base::{base_tag}` heads resolve,
     // so the closure check passes and the duplicate error surfaces in
     // the graph's diags.
-    let pouch_src = std::fs::read_to_string(Path::new(&format!("{SIBS}/pouch/src/mod.rut")))
-        .expect("pouch fixture source");
+    let gen_src = std::fs::read_to_string(Path::new(&format!("{SIBS}/gen/src/mod.rut")))
+        .expect("gen fixture source");
     let base_src = std::fs::read_to_string(Path::new(&format!("{SIBS}/base/src/mod.rut")))
         .expect("base fixture source");
-    let twice = format!("{pouch_src}\n\n{pouch_src}");
+    let twice = format!("{gen_src}\n\n{gen_src}");
     let out = world("twice", &twice, &[("base", &base_src)]);
     assert!(
         out.program.is_none()
             && out
                 .diags
                 .iter()
-                .any(|d| d.msg.contains("duplicate name `Vec`")),
+                .any(|d| d.msg.contains("duplicate name `Box`")),
         "the same inline text spliced twice must be a compile error: {:?}",
         out.diags
     );

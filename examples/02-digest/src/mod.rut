@@ -1,4 +1,3 @@
-use pouch::{ Vec, freeze_bytes };
 use json::{ EncodeJsonError, JsonWriter };
 // digest.rut — 02-digest: byte-level encodings, hashes, and JSON in rut.
 //
@@ -25,8 +24,8 @@ use json::{ EncodeJsonError, JsonWriter };
 
 // ---------------------------------------------------------------- hex ---
 
-fn hex_digits() -> Vec<str> {
-    let d: Vec<str> = Vec::new();
+fn hex_digits() -> [str] {
+    let d: [str] = [];
     let src = "0123456789abcdef";
     for (let c of src) {
         d.push(f"{c}");
@@ -41,7 +40,7 @@ entry fn hex_enc(data: bytes) -> str {
     for (let b of data) {
         let hi = (b as u32 >> 4) as i32;
         let lo = (b as u32 & 15) as i32;
-        out = f"{out}{d[hi]!}{d[lo]!}";
+        out = f"{out}{d[hi]}{d[lo]}";
     }
     return out;
 }
@@ -71,7 +70,7 @@ entry fn hex_dec(s: str) -> (bytes, str) {
     if (s.len() % 2 != 0) {
         return (bytes::zeroed(0), "hex: odd-length input");
     }
-    let out: Vec<u8> = Vec::new();
+    let out: [u8] = [];
     let cur: u32 = 0;
     let i = 0;
     for (let c of s) {
@@ -86,13 +85,13 @@ entry fn hex_dec(s: str) -> (bytes, str) {
         }
         i = i + 1;
     }
-    return (freeze_bytes(out), "");
+    return (bytes::from(out), "");
 }
 
 // ------------------------------------------------------------ base64 ---
 
-fn b64_table(url: bool) -> Vec<str> {
-    let t: Vec<str> = Vec::new();
+fn b64_table(url: bool) -> [str] {
+    let t: [str] = [];
     let alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     for (let c of alpha) {
         t.push(f"{c}");
@@ -123,11 +122,11 @@ entry fn b64_enc(data: bytes, url: bool) -> str {
             have2 = true;
         }
         let w: u32 = b0 << 16 | b1 << 8 | b2;
-        out = f"{out}{t[(w >> 18 & 63) as i32]!}{t[(w >> 12 & 63) as i32]!}";
+        out = f"{out}{t[(w >> 18 & 63) as i32]}{t[(w >> 12 & 63) as i32]}";
         if (have2) {
-            out = f"{out}{t[(w >> 6 & 63) as i32]!}{t[(w & 63) as i32]!}";
+            out = f"{out}{t[(w >> 6 & 63) as i32]}{t[(w & 63) as i32]}";
         } else if (have1) {
-            out = f"{out}{t[(w >> 6 & 63) as i32]!}=";
+            out = f"{out}{t[(w >> 6 & 63) as i32]}=";
         } else {
             out = f"{out}==";
         }
@@ -137,7 +136,7 @@ entry fn b64_enc(data: bytes, url: bool) -> str {
 
 entry fn b64_dec(s: str, url: bool) -> (bytes, str) {
     let t = b64_table(url);
-    let vals: Vec<u32> = Vec::new();
+    let vals: [u32] = [];
     let pad = 0;
     for (let c of s) {
         let cs = f"{c}";
@@ -149,7 +148,7 @@ entry fn b64_dec(s: str, url: bool) -> (bytes, str) {
             }
             let v: u32 = 256;
             for (let i = 0; i < t.len(); i += 1) {
-                if (t[i]! == cs) {
+                if (t[i] == cs) {
                     v = i as u32;
                 }
             }
@@ -162,19 +161,19 @@ entry fn b64_dec(s: str, url: bool) -> (bytes, str) {
     if (vals.len() % 4 == 1) {
         return (bytes::zeroed(0), "base64: impossible length");
     }
-    let out: Vec<u8> = Vec::new();
+    let out: [u8] = [];
     let n = vals.len();
     for (let i = 0; i < n; i += 4) {
         let rem = n - i;
         if (rem > 4) {
             rem = 4;
         }
-        let w = vals[i]! << 18 | vals[i + 1]! << 12;
+        let w = vals[i] << 18 | vals[i + 1] << 12;
         if (rem >= 3) {
-            w = w | vals[i + 2]! << 6;
+            w = w | vals[i + 2] << 6;
         }
         if (rem == 4) {
-            w = w | vals[i + 3]!;
+            w = w | vals[i + 3];
         }
         out.push((w >> 16) as u8);
         if (rem >= 3) {
@@ -184,7 +183,7 @@ entry fn b64_dec(s: str, url: bool) -> (bytes, str) {
             out.push((w & 255) as u8);
         }
     }
-    return (freeze_bytes(out), "");
+    return (bytes::from(out), "");
 }
 
 // ------------------------------------------------- hashmap hash keys ---
@@ -261,18 +260,16 @@ fn rotr64(x: u64, n: u64) -> u64 {
     return x >> n | x.wrapping_shl(bits - n);
 }
 
-fn copy_bytes(msg: bytes) -> Vec<u8> {
-    let m: Vec<u8> = Vec::new();
+fn copy_bytes(msg: bytes) -> [u8] {
+    let m: [u8] = [];
     for (let b of msg) {
         m.push(b);
     }
     return m;
 }
 
-fn md5_k() -> Vec<u32> {
-    let k: Vec<u32> =
-        Vec<u32>::from(
-            [
+fn md5_k() -> [u32] {
+    let k: [u32] = [
                 3614090360u32,
                 3905402710u32,
                 606105819,
@@ -337,15 +334,12 @@ fn md5_k() -> Vec<u32> {
                 3174756917u32,
                 718787259,
                 3951481745u32,
-            ],
-        );
+        ];
     return k;
 }
 
-fn md5_s() -> Vec<u32> {
-    let s: Vec<u32> =
-        Vec<u32>::from(
-            [
+fn md5_s() -> [u32] {
+    let s: [u32] = [
                 7,
                 12,
                 17,
@@ -410,8 +404,7 @@ fn md5_s() -> Vec<u32> {
                 10,
                 15,
                 21,
-            ],
-        );
+        ];
     return s;
 }
 
@@ -435,12 +428,12 @@ fn md5_impl(msg: bytes) -> bytes {
     let s = md5_s();
     let blocks = m.len() / 64;
     for (let blk = 0; blk < blocks; blk += 1) {
-        let x: Vec<u32> = Vec::new();
+        let x: [u32] = [];
         for (let j = 0; j < 16; j += 1) {
             let o = blk * 64 + j * 4;
             x.push(
-                m[o]! as u32 | m[o + 1]! as u32 << 8 | m[o + 2]! as u32 << 16 |
-                    m[o + 3]! as u32 << 24,
+                m[o] as u32 | m[o + 1] as u32 << 8 | m[o + 2] as u32 << 16 |
+                    m[o + 3] as u32 << 24,
             );
         }
         let a = a0;
@@ -466,8 +459,8 @@ fn md5_impl(msg: bytes) -> bytes {
             let tmp = d;
             d = c;
             c = b;
-            let sum = a.wrapping_add(f).wrapping_add(k[i]!.wrapping_add(x[g]!));
-            b = b.wrapping_add(rotl32(sum, s[i]!));
+            let sum = a.wrapping_add(f).wrapping_add(k[i].wrapping_add(x[g]));
+            b = b.wrapping_add(rotl32(sum, s[i]));
             a = tmp;
         }
         a0 = a0.wrapping_add(a);
@@ -475,7 +468,7 @@ fn md5_impl(msg: bytes) -> bytes {
         c0 = c0.wrapping_add(c);
         d0 = d0.wrapping_add(d);
     }
-    let out: Vec<u8> = Vec::new();
+    let out: [u8] = [];
     let w = a0;
     for (let i = 0; i < 4; i += 1) {
         out.push((w >> i as u32 * 8 & 0xFF) as u8);
@@ -492,25 +485,25 @@ fn md5_impl(msg: bytes) -> bytes {
     for (let i = 0; i < 4; i += 1) {
         out.push((w >> i as u32 * 8 & 0xFF) as u8);
     }
-    return freeze_bytes(out);
+    return bytes::from(out);
 }
 
 /// SHA-1/SHA-2 padding: 0x80, zeros to n%{mod}=={res}, then the message
 /// length in bits as a big-endian 64-bit word.
-fn sha_tail(m: ?Vec<u8>, msg_len: i32) {
-    m!.push(0x80);
-    while (m!.len() % 64 != 56) {
-        m!.push(0);
+fn sha_tail(m: [u8], msg_len: i32) {
+    m.push(0x80);
+    while (m.len() % 64 != 56) {
+        m.push(0);
     }
     let bits = msg_len as u64 * 8;
-    m!.push((bits >> 56 & 0xFF) as u8);
-    m!.push((bits >> 48 & 0xFF) as u8);
-    m!.push((bits >> 40 & 0xFF) as u8);
-    m!.push((bits >> 32 & 0xFF) as u8);
-    m!.push((bits >> 24 & 0xFF) as u8);
-    m!.push((bits >> 16 & 0xFF) as u8);
-    m!.push((bits >> 8 & 0xFF) as u8);
-    m!.push((bits & 0xFF) as u8);
+    m.push((bits >> 56 & 0xFF) as u8);
+    m.push((bits >> 48 & 0xFF) as u8);
+    m.push((bits >> 40 & 0xFF) as u8);
+    m.push((bits >> 32 & 0xFF) as u8);
+    m.push((bits >> 24 & 0xFF) as u8);
+    m.push((bits >> 16 & 0xFF) as u8);
+    m.push((bits >> 8 & 0xFF) as u8);
+    m.push((bits & 0xFF) as u8);
 }
 
 fn sha1_impl(msg: bytes) -> bytes {
@@ -523,16 +516,16 @@ fn sha1_impl(msg: bytes) -> bytes {
     let h4: u32 = 0xC3D2E1F0u32;
     let blocks = m.len() / 64;
     for (let blk = 0; blk < blocks; blk += 1) {
-        let w: Vec<u32> = Vec::new();
+        let w: [u32] = [];
         for (let j = 0; j < 16; j += 1) {
             let o = blk * 64 + j * 4;
             w.push(
-                m[o]! as u32 << 24 | m[o + 1]! as u32 << 16 | m[o + 2]! as u32 << 8 |
-                    m[o + 3]! as u32,
+                m[o] as u32 << 24 | m[o + 1] as u32 << 16 | m[o + 2] as u32 << 8 |
+                    m[o + 3] as u32,
             );
         }
         for (let i = 16; i < 80; i += 1) {
-            w.push(rotl32(w[i - 3]! ^ w[i - 8]! ^ w[i - 14]! ^ w[i - 16]!, 1));
+            w.push(rotl32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1));
         }
         let a = h0;
         let b = h1;
@@ -556,7 +549,7 @@ fn sha1_impl(msg: bytes) -> bytes {
                 kk = 0xCA62C1D6u32;
             }
             let tmp =
-                rotl32(a, 5).wrapping_add(f.wrapping_add(e)).wrapping_add(kk.wrapping_add(w[i]!));
+                rotl32(a, 5).wrapping_add(f.wrapping_add(e)).wrapping_add(kk.wrapping_add(w[i]));
             e = d;
             d = c;
             c = rotl32(b, 30);
@@ -569,26 +562,24 @@ fn sha1_impl(msg: bytes) -> bytes {
         h3 = h3.wrapping_add(d);
         h4 = h4.wrapping_add(e);
     }
-    let out: Vec<u8> = Vec::new();
-    let ws: Vec<u32> = Vec::new();
+    let out: [u8] = [];
+    let ws: [u32] = [];
     ws.push(h0);
     ws.push(h1);
     ws.push(h2);
     ws.push(h3);
     ws.push(h4);
     for (let j = 0; j < 5; j += 1) {
-        out.push((ws[j]! >> 24 & 0xFF) as u8);
-        out.push((ws[j]! >> 16 & 0xFF) as u8);
-        out.push((ws[j]! >> 8 & 0xFF) as u8);
-        out.push((ws[j]! & 0xFF) as u8);
+        out.push((ws[j] >> 24 & 0xFF) as u8);
+        out.push((ws[j] >> 16 & 0xFF) as u8);
+        out.push((ws[j] >> 8 & 0xFF) as u8);
+        out.push((ws[j] & 0xFF) as u8);
     }
-    return freeze_bytes(out);
+    return bytes::from(out);
 }
 
-fn sha256_k() -> Vec<u32> {
-    let k: Vec<u32> =
-        Vec<u32>::from(
-            [
+fn sha256_k() -> [u32] {
+    let k: [u32] = [
                 1116352408,
                 1899447441,
                 3049323471u32,
@@ -653,8 +644,7 @@ fn sha256_k() -> Vec<u32> {
                 2756734187u32,
                 3204031479u32,
                 3329325298u32,
-            ],
-        );
+        ];
     return k;
 }
 
@@ -663,37 +653,37 @@ fn sha256_impl(msg: bytes) -> bytes {
     sha_tail(m, msg.len());
     let h = sha256_h();
     let k = sha256_k();
-    let st: Vec<u32> = Vec::new();
+    let st: [u32] = [];
     for (let i = 0; i < 8; i += 1) {
-        st.push(h[i]!);
+        st.push(h[i]);
     }
     let blocks = m.len() / 64;
     for (let blk = 0; blk < blocks; blk += 1) {
-        let w: Vec<u32> = Vec::new();
+        let w: [u32] = [];
         for (let j = 0; j < 16; j += 1) {
             let o = blk * 64 + j * 4;
             w.push(
-                m[o]! as u32 << 24 | m[o + 1]! as u32 << 16 | m[o + 2]! as u32 << 8 |
-                    m[o + 3]! as u32,
+                m[o] as u32 << 24 | m[o + 1] as u32 << 16 | m[o + 2] as u32 << 8 |
+                    m[o + 3] as u32,
             );
         }
         for (let i = 16; i < 64; i += 1) {
-            let s0 = rotr32(w[i - 15]!, 7) ^ rotr32(w[i - 15]!, 18) ^ w[i - 15]! >> 3;
-            let s1 = rotr32(w[i - 2]!, 17) ^ rotr32(w[i - 2]!, 19) ^ w[i - 2]! >> 10;
-            w.push(w[i - 16]!.wrapping_add(s0).wrapping_add(w[i - 7]!).wrapping_add(s1));
+            let s0 = rotr32(w[i - 15], 7) ^ rotr32(w[i - 15], 18) ^ w[i - 15] >> 3;
+            let s1 = rotr32(w[i - 2], 17) ^ rotr32(w[i - 2], 19) ^ w[i - 2] >> 10;
+            w.push(w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1));
         }
-        let a = st[0]!;
-        let b = st[1]!;
-        let c = st[2]!;
-        let d = st[3]!;
-        let e = st[4]!;
-        let f = st[5]!;
-        let g = st[6]!;
-        let hh = st[7]!;
+        let a = st[0];
+        let b = st[1];
+        let c = st[2];
+        let d = st[3];
+        let e = st[4];
+        let f = st[5];
+        let g = st[6];
+        let hh = st[7];
         for (let i = 0; i < 64; i += 1) {
             let big1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25);
             let ch = e & f ^ (e ^ 4294967295u32) & g;
-            let t1 = hh.wrapping_add(big1).wrapping_add(ch.wrapping_add(k[i]!.wrapping_add(w[i]!)));
+            let t1 = hh.wrapping_add(big1).wrapping_add(ch.wrapping_add(k[i].wrapping_add(w[i])));
             let big0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22);
             let maj = a & b ^ a & c ^ b & c;
             let t2 = big0.wrapping_add(maj);
@@ -706,29 +696,27 @@ fn sha256_impl(msg: bytes) -> bytes {
             b = a;
             a = t1.wrapping_add(t2);
         }
-        st[0] = st[0]!.wrapping_add(a);
-        st[1] = st[1]!.wrapping_add(b);
-        st[2] = st[2]!.wrapping_add(c);
-        st[3] = st[3]!.wrapping_add(d);
-        st[4] = st[4]!.wrapping_add(e);
-        st[5] = st[5]!.wrapping_add(f);
-        st[6] = st[6]!.wrapping_add(g);
-        st[7] = st[7]!.wrapping_add(hh);
+        st[0] = st[0].wrapping_add(a);
+        st[1] = st[1].wrapping_add(b);
+        st[2] = st[2].wrapping_add(c);
+        st[3] = st[3].wrapping_add(d);
+        st[4] = st[4].wrapping_add(e);
+        st[5] = st[5].wrapping_add(f);
+        st[6] = st[6].wrapping_add(g);
+        st[7] = st[7].wrapping_add(hh);
     }
-    let out: Vec<u8> = Vec::new();
+    let out: [u8] = [];
     for (let j = 0; j < 8; j += 1) {
-        out.push((st[j]! >> 24 & 0xFF) as u8);
-        out.push((st[j]! >> 16 & 0xFF) as u8);
-        out.push((st[j]! >> 8 & 0xFF) as u8);
-        out.push((st[j]! & 0xFF) as u8);
+        out.push((st[j] >> 24 & 0xFF) as u8);
+        out.push((st[j] >> 16 & 0xFF) as u8);
+        out.push((st[j] >> 8 & 0xFF) as u8);
+        out.push((st[j] & 0xFF) as u8);
     }
-    return freeze_bytes(out);
+    return bytes::from(out);
 }
 
-fn sha512_k() -> Vec<u64> {
-    let k: Vec<u64> =
-        Vec<u64>::from(
-            [
+fn sha512_k() -> [u64] {
+    let k: [u64] = [
                 4794697086780616226u64,
                 8158064640168781261u64,
                 13096744586834688815u64,
@@ -809,8 +797,7 @@ fn sha512_k() -> Vec<u64> {
                 6448918945643986474u64,
                 6902733635092675308u64,
                 7801388544844847127u64,
-            ],
-        );
+        ];
     return k;
 }
 
@@ -836,38 +823,38 @@ fn sha512_impl(msg: bytes) -> bytes {
     m.push((bits & 0xFF) as u8);
     let h = sha512_h();
     let k = sha512_k();
-    let st: Vec<u64> = Vec::new();
+    let st: [u64] = [];
     for (let i = 0; i < 8; i += 1) {
-        st.push(h[i]!);
+        st.push(h[i]);
     }
     let blocks = m.len() / 128;
     for (let blk = 0; blk < blocks; blk += 1) {
-        let w: Vec<u64> = Vec::new();
+        let w: [u64] = [];
         for (let j = 0; j < 16; j += 1) {
             let o = blk * 128 + j * 8;
             let word: u64 = 0;
             for (let t = 0; t < 8; t += 1) {
-                word = word << 8 | m[o + t]! as u64;
+                word = word << 8 | m[o + t] as u64;
             }
             w.push(word);
         }
         for (let i = 16; i < 80; i += 1) {
-            let s0 = rotr64(w[i - 15]!, 1) ^ rotr64(w[i - 15]!, 8) ^ w[i - 15]! >> 7;
-            let s1 = rotr64(w[i - 2]!, 19) ^ rotr64(w[i - 2]!, 61) ^ w[i - 2]! >> 6;
-            w.push(w[i - 16]!.wrapping_add(s0).wrapping_add(w[i - 7]!).wrapping_add(s1));
+            let s0 = rotr64(w[i - 15], 1) ^ rotr64(w[i - 15], 8) ^ w[i - 15] >> 7;
+            let s1 = rotr64(w[i - 2], 19) ^ rotr64(w[i - 2], 61) ^ w[i - 2] >> 6;
+            w.push(w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1));
         }
-        let a = st[0]!;
-        let b = st[1]!;
-        let c = st[2]!;
-        let d = st[3]!;
-        let e = st[4]!;
-        let f = st[5]!;
-        let g = st[6]!;
-        let hh = st[7]!;
+        let a = st[0];
+        let b = st[1];
+        let c = st[2];
+        let d = st[3];
+        let e = st[4];
+        let f = st[5];
+        let g = st[6];
+        let hh = st[7];
         for (let i = 0; i < 80; i += 1) {
             let big1 = rotr64(e, 14) ^ rotr64(e, 18) ^ rotr64(e, 41);
             let ch = e & f ^ (e ^ 18446744073709551615u64) & g;
-            let t1 = hh.wrapping_add(big1).wrapping_add(ch.wrapping_add(k[i]!.wrapping_add(w[i]!)));
+            let t1 = hh.wrapping_add(big1).wrapping_add(ch.wrapping_add(k[i].wrapping_add(w[i])));
             let big0 = rotr64(a, 28) ^ rotr64(a, 34) ^ rotr64(a, 39);
             let maj = a & b ^ a & c ^ b & c;
             let t2 = big0.wrapping_add(maj);
@@ -880,27 +867,27 @@ fn sha512_impl(msg: bytes) -> bytes {
             b = a;
             a = t1.wrapping_add(t2);
         }
-        st[0] = st[0]!.wrapping_add(a);
-        st[1] = st[1]!.wrapping_add(b);
-        st[2] = st[2]!.wrapping_add(c);
-        st[3] = st[3]!.wrapping_add(d);
-        st[4] = st[4]!.wrapping_add(e);
-        st[5] = st[5]!.wrapping_add(f);
-        st[6] = st[6]!.wrapping_add(g);
-        st[7] = st[7]!.wrapping_add(hh);
+        st[0] = st[0].wrapping_add(a);
+        st[1] = st[1].wrapping_add(b);
+        st[2] = st[2].wrapping_add(c);
+        st[3] = st[3].wrapping_add(d);
+        st[4] = st[4].wrapping_add(e);
+        st[5] = st[5].wrapping_add(f);
+        st[6] = st[6].wrapping_add(g);
+        st[7] = st[7].wrapping_add(hh);
     }
-    let out: Vec<u8> = Vec::new();
+    let out: [u8] = [];
     for (let j = 0; j < 8; j += 1) {
-        out.push((st[j]! >> 56 & 0xFF) as u8);
-        out.push((st[j]! >> 48 & 0xFF) as u8);
-        out.push((st[j]! >> 40 & 0xFF) as u8);
-        out.push((st[j]! >> 32 & 0xFF) as u8);
-        out.push((st[j]! >> 24 & 0xFF) as u8);
-        out.push((st[j]! >> 16 & 0xFF) as u8);
-        out.push((st[j]! >> 8 & 0xFF) as u8);
-        out.push((st[j]! & 0xFF) as u8);
+        out.push((st[j] >> 56 & 0xFF) as u8);
+        out.push((st[j] >> 48 & 0xFF) as u8);
+        out.push((st[j] >> 40 & 0xFF) as u8);
+        out.push((st[j] >> 32 & 0xFF) as u8);
+        out.push((st[j] >> 24 & 0xFF) as u8);
+        out.push((st[j] >> 16 & 0xFF) as u8);
+        out.push((st[j] >> 8 & 0xFF) as u8);
+        out.push((st[j] & 0xFF) as u8);
     }
-    return freeze_bytes(out);
+    return bytes::from(out);
 }
 
 entry fn md5(data: bytes) -> bytes {
@@ -932,7 +919,7 @@ entry fn digest(algo: str, data: bytes) -> (bytes, str) {
 //
 // enums carry no data, so the tree is a tagged union by hand
 // (JTag + Json), with the children boxed in `opaque` to break the
-// recursion: `Json` holds `Vec<opaque>`, each opaque boxes another
+// recursion: `Json` holds `[opaque]`, each opaque boxes another
 // `Json`.
 //
 // Since the rut-json batch's phase 2, the ENCODE half rides the std
@@ -949,9 +936,9 @@ struct Json {
     tag: JTag;
     num: str; // verbatim lexeme — exact round-trips, no
     str: str; // float formatting anywhere in this file
-    arr: Vec<opaque>;
-    keys: Vec<str>;
-    vals: Vec<opaque>;
+    arr: [opaque];
+    keys: [str];
+    vals: [opaque];
 
     pub fn encode(self, w: JsonWriter) -> nil {
         when (self.tag) {
@@ -967,7 +954,7 @@ struct Json {
                     // coerced binding the box's inner cell (a method
                     // call ON the ?Json form is "CallM to a non-method"
                     // in the verifier — coerce first, then dispatch)
-                    let ae: Json = opaque::downcast<Json>(self.arr[i]!)!;
+                    let ae: Json = opaque::downcast<Json>(self.arr[i])!;
                     ae.encode(w);
                 }
                 w.end_array();
@@ -975,8 +962,8 @@ struct Json {
             JTag::Obj -> {
                 w.begin_object();
                 for (let i = 0; i < self.keys.len(); i += 1) {
-                    w.key(self.keys[i]!);
-                    let ve: Json = opaque::downcast<Json>(self.vals[i]!)!;
+                    w.key(self.keys[i]);
+                    let ve: Json = opaque::downcast<Json>(self.vals[i])!;
                     ve.encode(w);
                 }
                 w.end_object();
@@ -989,12 +976,12 @@ fn noopaque() -> opaque {
     return opaque(0);
 }
 
-fn noopaques() -> Vec<opaque> {
-    let v: Vec<opaque> = Vec::new();
+fn noopaques() -> [opaque] {
+    let v: [opaque] = [];
     return v;
 }
-fn nostrings() -> Vec<str> {
-    let v: Vec<str> = Vec::new();
+fn nostrings() -> [str] {
+    let v: [str] = [];
     return v;
 }
 
@@ -1079,13 +1066,13 @@ fn jobj() -> Json {
 /// The parser cursor. A `str` is a sequence of codepoints, so the
 /// source is split once into single-char strings and walked by index.
 struct Cur {
-    cs: Vec<str>;
+    cs: [str];
     pos: i32;
     depth: i32;
 }
 
-fn split_chars(s: str) -> Vec<str> {
-    let cs: Vec<str> = Vec::new();
+fn split_chars(s: str) -> [str] {
+    let cs: [str] = [];
     for (let c of s) {
         cs.push(f"{c}");
     }
@@ -1094,7 +1081,7 @@ fn split_chars(s: str) -> Vec<str> {
 
 fn jpeek(cur: ?Cur) -> str {
     if (cur!.pos < cur!.cs.len()) {
-        return cur!.cs[cur!.pos]!;
+        return cur!.cs[cur!.pos];
     }
     return "";
 }
@@ -1117,37 +1104,37 @@ fn is_digit(c: str) -> bool {
             c == "9";
 }
 
-fn join_chars(cs: Vec<str>) -> str {
+fn join_chars(cs: [str]) -> str {
     let out = "";
     for (let i = 0; i < cs.len(); i += 1) {
-        out = f"{out}{cs[i]!}";
+        out = f"{out}{cs[i]}";
     }
     return out;
 }
 
 /// JSON number grammar: -?int (.int)? ([eE][+-]?int)? — validated as a
 /// lexeme, stored verbatim.
-fn valid_number(cs: Vec<str>) -> bool {
+fn valid_number(cs: [str]) -> bool {
     let n = cs.len();
     if (n == 0) {
         return false;
     }
     let i = 0;
-    if (cs[0]! == "-") {
+    if (cs[0] == "-") {
         i = 1;
     }
     let intd = 0;
-    while (i < n && is_digit(cs[i]!)) {
+    while (i < n && is_digit(cs[i])) {
         i = i + 1;
         intd = intd + 1;
     }
     if (intd == 0) {
         return false;
     }
-    if (i < n && cs[i]! == ".") {
+    if (i < n && cs[i] == ".") {
         i = i + 1;
         let fracd = 0;
-        while (i < n && is_digit(cs[i]!)) {
+        while (i < n && is_digit(cs[i])) {
             i = i + 1;
             fracd = fracd + 1;
         }
@@ -1155,13 +1142,13 @@ fn valid_number(cs: Vec<str>) -> bool {
             return false;
         }
     }
-    if (i < n && (cs[i]! == "e" || cs[i]! == "E")) {
+    if (i < n && (cs[i] == "e" || cs[i] == "E")) {
         i = i + 1;
-        if (i < n && (cs[i]! == "+" || cs[i]! == "-")) {
+        if (i < n && (cs[i] == "+" || cs[i] == "-")) {
             i = i + 1;
         }
         let exd = 0;
-        while (i < n && is_digit(cs[i]!)) {
+        while (i < n && is_digit(cs[i])) {
             i = i + 1;
             exd = exd + 1;
         }
@@ -1220,11 +1207,11 @@ fn jparse_lit(cur: ?Cur, word: str, v: Json) -> (opaque, str) {
 fn jparse_string(cur: ?Cur) -> (opaque, str) {
     let start = cur!.pos;
     cur!.pos = cur!.pos + 1; // opening quote
-    let out: Vec<str> = Vec::new();
+    let out: [str] = [];
     let closed = false;
     let open = true;
     while (open && cur!.pos < cur!.cs.len()) {
-        let c = cur!.cs[cur!.pos]!;
+        let c = cur!.cs[cur!.pos];
         cur!.pos = cur!.pos + 1;
         if (c == "\"") {
             closed = true;
@@ -1233,7 +1220,7 @@ fn jparse_string(cur: ?Cur) -> (opaque, str) {
             if (cur!.pos >= cur!.cs.len()) {
                 return (noopaque(), f"json: unterminated escape at index {cur!.pos}");
             }
-            let e = cur!.cs[cur!.pos]!;
+            let e = cur!.cs[cur!.pos];
             cur!.pos = cur!.pos + 1;
             if (e == "n") {
                 out.push("\n");
@@ -1268,7 +1255,7 @@ fn jparse_string(cur: ?Cur) -> (opaque, str) {
 
 fn jparse_number(cur: ?Cur) -> (opaque, str) {
     let start = cur!.pos;
-    let chars: Vec<str> = Vec::new();
+    let chars: [str] = [];
     let again = true;
     while (again) {
         let c = jpeek(cur);
@@ -1386,7 +1373,7 @@ fn unwrap_box(r: (opaque, str)) -> opaque {
 /// registration exists anymore). Byte-identical to the old encoder on
 /// every input the golden tests pin: same member order, same verbatim
 /// number lexemes, same minimal escapes. Two disclosed deltas: (1) the
-/// old per-char `jquote` vec is the writer's RFC 8259 escape policy
+/// old per-char `jquote` table is the writer's RFC 8259 escape policy
 /// now — a raw C0 control (which the old encoder passed through
 /// unescaped) renders `\u00xx` (stricter, never corrupt); (2) the old
 /// encoder recursed unboundedly — a deeper-than-128 tree now answers
@@ -1484,10 +1471,8 @@ entry fn sample_doc() -> opaque {
     return opaque(root);
 }
 
-fn sha256_h() -> Vec<u32> {
-    let h: Vec<u32> =
-        Vec<u32>::from(
-            [
+fn sha256_h() -> [u32] {
+    let h: [u32] = [
                 1779033703,
                 3144134277u32,
                 1013904242,
@@ -1496,15 +1481,12 @@ fn sha256_h() -> Vec<u32> {
                 2600822924u32,
                 528734635,
                 1541459225,
-            ],
-        );
+        ];
     return h;
 }
 
-fn sha512_h() -> Vec<u64> {
-    let h: Vec<u64> =
-        Vec<u64>::from(
-            [
+fn sha512_h() -> [u64] {
+    let h: [u64] = [
                 7640891576956012808u64,
                 13503953896175478587u64,
                 4354685564936845355u64,
@@ -1513,7 +1495,6 @@ fn sha512_h() -> Vec<u64> {
                 11170449401992604703u64,
                 2270897969802886507u64,
                 6620516959819538809u64,
-            ],
-        );
+        ];
     return h;
 }

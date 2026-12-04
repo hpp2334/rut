@@ -43,7 +43,7 @@ always reachable:
    the box* — `o is T` misses for every payload type — so the only way
    back to the payload is the checked recovery. Erasure without
    reification would be `any`; with reification it is a sealed box.
-3. **Distinct instantiations.** `Vec<f32>` and `Vec<f64>` are different
+3. **Distinct instantiations.** `[f32]` and `[f64]` are different
    types everywhere — in the type table, in method resolution, at the
    host boundary. Nothing about a generic's type argument is erased.
 
@@ -81,9 +81,9 @@ declaration order**.
   *nothing* — the payload depends only on the field list.
 - Field access is by index; there are no hidden members and no
   inheritance, so there is no base-class prefix and nothing to walk.
-- Fixed arrays of primitives (`[f32]`) keep their elements **flat and
-  packed** at machine width — the one place values live inline. Growable
-  sequences are rut-library classes over such arrays.
+- Arrays of primitives (`[f32]`) keep their elements **flat and
+  packed** at machine width — the one place values live inline. The
+  array grows in place; its length is runtime state.
 
 Consequences:
 
@@ -102,7 +102,7 @@ A cell's vtable is filled when the value is constructed and never
 changes. It names the exact type and holds one entry per interface member
 the type was satisfaction-boxed at, keyed by a global (interface
 instantiation, member) id
-— `Slice<Point>` and `Slice<str>` have separate slot sets, because they
+— `Box<Point>` and `Box<str>` have separate slot sets, because they
 are separate interface instantiations.
 
 A call through an interface object is two loads and an indirect jump:

@@ -60,7 +60,7 @@ pub(super) fn expect_object<'a>(
 /// (`"_comment"`, any `_`-prefixed name) refuses loudly naming the fix
 /// — an old manifest keeps failing LOUDLY instead of silently
 /// dropping its prose. `path` is the key's walk path (`entry`,
-/// `deps.pouch`, …) — the value laws' targeting.
+/// `deps.gen`, …) — the value laws' targeting.
 pub(crate) fn underscore_refused(path: &str, key: &str) -> ManifestError {
     ManifestError(format!(
         "{path}: `{key}` — the `_`-prefixed prose lane retired; JSONC comments are the prose now (write a `//` comment above the key)"

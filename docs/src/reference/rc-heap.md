@@ -13,7 +13,7 @@ Everything except primitives and `fn` values is a heap cell:
 
 | Inline (moved by plain copy) | Heap cells (refcounted handles) |
 |---|---|
-| `u8..u64`, `i8..i64`, `u`/`isize`, `f32`, `f64`, `bool`, `nil` | `str`, `bytes`, `Vec<T>`, `[T]`, enums, structs, classes, interface objects, `opaque` boxes, host boxes, `?T` boxes, coroutine frames |
+| `u8..u64`, `i8..i64`, `u`/`isize`, `f32`, `f64`, `bool`, `nil` | `str`, `bytes`, `[T]`, enums, structs, classes, interface objects, `opaque` boxes, host boxes, `?T` boxes, coroutine frames |
 
 Assignment, argument passing, and returning copy the **handle** (retain),
 never the bytes. Mutation through one alias is visible through every
@@ -33,7 +33,7 @@ are emitted only where a reference can flow:
 - References move with a ref move — retain the new, release the old;
   both steps are exact.
 - Function boundaries pass references in registers; call/return
-  sequences emit the paired inc/dec. A loop over a `Vec<f64>` does no
+  sequences emit the paired inc/dec. A loop over a `[f64]` does no
   per-element counting.
 - **Overflow**: an increment past `u32::MAX` *immortalizes* the object —
   the count is pinned to the `0` sentinel (the same value interned
@@ -123,21 +123,22 @@ When a cell's strong count reaches zero:
   `bool` element types stores raw values inline behind the header.
   Element copies in and out are plain moves — no counting. This is the
   one place the everything-is-a-cell law does not reach.
-- **`Vec<T>` is not flat**: its backing is `buf: [?T]`, so element
-  traffic crosses nullable handles. `push`/`pop`/`set` emit the paired
-  retain/release.
-- **Composite-element buffers store handles**: `[Point]` and `Vec<Point>`
-  hold one cell pointer per element; the buffer itself is the counted
-  unit.
-- `[T]` is a fixed-length cell; `N` is a compile-time constant and part
-  of the type's identity. A fixed-array literal allocates a fresh cell
-  where it is written; nothing folds it into the constant pool.
-- **`Slice<T>` view cells** hold a handle to their owner plus `off`/`len`
+- **`[T]` grows in place**: the array cell carries a runtime length and
+  a hidden capacity; `push` doubles the block when needed, so aliases
+  and windows follow the same cell. Growth is charged against the heap
+  budget and keeps the cell's accounted bytes in sync.
+- **Composite-element buffers store handles**: `[Point]` holds one cell
+  pointer per element; the buffer itself is the counted unit. A
+  `[?prim]` array stores the raw payload plus a one-byte nil tag, never a
+  per-element cell; `pop`/index mint a proper optional.
+- A literal or repeat allocates a fresh cell where it is written;
+  nothing folds it into the constant pool.
+- **Array window cells** hold a handle to their parent plus `off`/`len`
   — never a pointer into the data block. Views dispatch through the
-  owner, so growth keeps existing views valid; indexing bounds-checks
-  against `len ∩ owner len` and **traps** out of range instead of reading
-  garbage. Slices are born only from implicit widening at an argument
-  site; they are not nameable or constructible in script.
+  owner, so parent growth keeps the window attached to the same cell;
+  the window's own length stays fixed. `push`/`pop` through a view trap,
+  and indexing bounds-checks against `len ∩ owner len` and **traps** out
+  of range instead of reading garbage.
 - **`str` is immutable**: interned literals live in the module's constant
   pool (immortal); runtime-built strings are ordinary cells whose
   buffers are internally copy-on-write — an implementation detail no
@@ -157,7 +158,7 @@ The weak lists (referent slot word → its `WeakBox` cells) and the
 disposal-armed markers (cells whose `dispose` is queued or has run)
 are arena side tables, not header words.
 
-Cell kinds: string, vec (growable), array (fixed), slice view, record
+Cell kinds: string, array (growable), array window, record
 (every user struct/class — vtable + payload slots), enum (tag + payload
 slots; dataless variants are immortal singletons), opaque box, weak box,
 and the coroutine frames the async weave mints. Reified layouts are

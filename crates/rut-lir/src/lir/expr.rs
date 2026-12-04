@@ -244,7 +244,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.ctx.err(
                     sp,
                     format!(
-                        "indexing needs a sequence (Vec, Array, or bytes) — found `{}`",
+                        "indexing needs a sequence ([T], str, or bytes) — found `{}`",
                         self.ctx.type_name(rt)
                     ),
                 );

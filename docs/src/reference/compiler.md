@@ -101,16 +101,16 @@ per-call-site member-set match, never a program-wide search.
 Generic functions never reach a binary. The checker's instantiation queue
 compiles one concrete copy per substitution; the queue closes because
 instantiating a body can enqueue more. Instantiation names (`[i32]`,
-`Vec<f32>`) are synthesized into the shared interner, and `type_id<T>()`
-folds to a constant from the type table at this point — it never executes
-at runtime.
+`JsonArr<f32>`) are synthesized into the shared interner, and
+`type_id<T>()` folds to a constant from the type table at this point —
+it never executes at runtime.
 
 The same law fixes WHERE an instantiation compiles: where the body
-lives. `Vec<i64>` is one type program-wide — the declaring package owns
-every instantiation of its generics, and consumers request them: a
+lives. `[i64]` is one type program-wide, and a generic declaration's
+owner is its home package — consumers request instantiations: a
 consumer's spelling lays out the concrete shape and routes the bodies to
 the declaring package's compile, so a linked library's
-`make() -> Vec<i64>` and the consumer's own `Vec<i64>` are one row, and
+`make() -> [i64]` and the consumer's own `[i64]` are one row, and
 the binary ships one copy of each instantiation's code.
 
 There is no splice lane and no `inline` flag left: **every module
@@ -118,8 +118,8 @@ links**. A class's methods cross on the surface's inherent rows (the
 ordinary call boundary — the `ink`-pattern packages over host rows
 compile like any other), and a generic export links owner-anchored,
 the way the section above describes. The swappable std packages
-(`ink`, `pouch`, `flow`, `nmapset`, `json`, `strbuild`, `futures`,
-`http`) are ordinary linked packages. See
+(`ink`, `flow`, `nmapset`, `json`, `strbuild`, `futures`, `http`,
+`calc`, `sse`) are ordinary linked packages. See
 [Project structure and rut.jsonc](project-structure.md).
 
 ## The type lattice
@@ -149,9 +149,10 @@ exact concrete  >  I (interface-typed, satisfies I)
   over one cell folds to a type-id switch. What the compiler must **not**
   assume is the type inside a box at a given program point; speculative
   devirtualization through `opaque` is JIT behavior and does not exist.
-- **The slice tier** parallels interface widening:
-  `Array<T, N> | Vec<T> (concrete)  >  Slice<T> view (unsized)`.
-  `N` is part of the type's identity; slices are never boxed or erased.
+- **The window tier** parallels interface widening:
+  a concrete `[T]` has the fixed-length `?[T]` window tier above it.
+  The element type is part of the type's identity; a window is never
+  boxed or erased beyond its `?` box.
 
 The intended program shape: exact types on the hot path, interface-typed
 values where polymorphism is real, `opaque` only inside heterogeneous
@@ -162,8 +163,7 @@ non-storage function boundaries.
 
 A fixed pipeline with no flags:
 
-1. **Folding** — constant arithmetic, `type_id<T>()`, `Array<T, N>.len()`
-   → the constant `N` (with const-index bounds checks folded against it),
+1. **Folding** — constant arithmetic, `type_id<T>()`,
    statically-decided `is` probes, dead branches.
 2. **Inlining** — single-callee calls and small bodies (a callee op-count
    budget). Cross-module inlining after linking is future work; binaries

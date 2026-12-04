@@ -125,7 +125,7 @@ add=3 area=3.1415927 inc=2
 - **The capture law**: primitives, `nil`, and `fn` values copy — a
   captured scalar is the closure's own slot, and reassigning it inside
   the closure never moves the original. Ref-headed values (records,
-  `Vec`, arrays, `str`/`bytes`, `?T`, enums) cross as handles: writes
+  arrays, `str`/`bytes`, `?T`, enums) cross as handles: writes
   through the captured handle reach the shared cell, and so does a
   whole-value REASSIGNMENT — a captured-and-reassigned binding is
   promoted to a hidden shared-slot cell, so both frames stay linked

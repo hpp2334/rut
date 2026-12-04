@@ -33,9 +33,7 @@ fn load(base: &Path) -> Result<rut_driver::Bundle, rut_driver::RunError> {
 fn main() {
     // the manifest lane: this dir's `rut.jsonc` carries the deps, the
     // walk runs its passes and yields the pkgs — then the chain (the
-    // core prelude auto-offers at `.compile()`; `pouch` rode the
-    // manifest — a third-party pkg the app declares, which the driver
-    // does not know by name), verify, drive
+    // core prelude auto-offers at `.compile()`), verify, drive
     let program =
         load(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))).expect("load the module dir");
     let root = program.root().to_string();

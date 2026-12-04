@@ -101,7 +101,7 @@ pub enum Intrinsic {
 }
 
 /// Internal natives reached via `CallNat` — things rut
-/// spells with a name are natives, never ops (str/concat, Vec's named API,
+/// spells with a name are natives, never ops (str/concat, `[T]`'s named API,
 /// the host print sink).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Nat {
@@ -118,7 +118,7 @@ pub enum Nat {
     StrSlice,
     /// `v.slice(from, to)` — an O(1) array window:
     /// recv = the backing array, args = [from, to, live_len]; the result
-    /// is an `ArrView` cell the caller boxes as the `?Vec<T>`
+    /// is an `ArrView` cell the caller boxes as the `?[T]`
     ArrSlice,
     /// `capture_stacktrace()`: the
     /// frame walk — RAW frames into a fresh `StackTrace` cell at dst,
@@ -165,6 +165,19 @@ pub enum Nat {
     /// (The strict decode rides `Op::DecodeUtf8` — it needs the error
     /// channel, and an op carries its type.)
     DecodeUtf8Lossy,
+    /// `a.push(v)` on a growable `[T]` — append + grow: the receiver is
+    /// the array cell, args = [the element], dst = a dead nil temp. A
+    /// ref element is retained by the native; growth is charged against
+    /// the heap budget and keeps `CellVal::bytes` in sync. Appended LAST
+    /// — nat tags are positional (`as u8` is the wire encoding; v19's
+    /// shift law).
+    ArrPush,
+    /// `a.pop()` on a growable `[T]` — remove last; empty traps. recv =
+    /// the array cell, no args, dst = the removed element (a ref is
+    /// transferred to the caller; the primitive-optional store mints a
+    /// proper `?prim`). Appended LAST — nat tags are positional (`as u8`
+    /// is the wire encoding; v19's shift law).
+    ArrPop,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -561,7 +574,7 @@ pub enum Op {
         ty: TypeId,
         argv_off: u32,
         argc: u16,
-    }, // fixed Array<T, N>
+    }, // array literal
     ArrGet {
         dst: Reg,
         arr: Reg,
@@ -575,10 +588,10 @@ pub enum Op {
         repr: Repr,
     },
     /// fused `obj.field[idx]` / `obj.field[idx] = val` — `field` is a known
-    /// `Array<T>` handle, read as a *borrow* (no retire/release): the owner
+    /// `Array<T>` handle, read as a *borrow* (no retain/release): the owner
     /// record keeps it alive for the duration of the access. This is the
-    /// `Vec<T>` class's element path (`impl Slice<T>`), so indexing a
-    /// pouch sequence costs one op, not a field read per element.
+    /// `record.field[i]` element path, so indexing a field-array costs one
+    /// op, not a field read per element.
     ArrGetF {
         dst: Reg,
         obj: Reg,
@@ -676,7 +689,7 @@ pub enum Op {
     /// loads alias against the register-file stores when the op stride is
     /// a small power of two (measured on this µarch: 16/32-byte ops cost
     /// intloop +13%; 24/40/64 are clean). 24 keeps the pooled form 40%
-    /// narrower than the Vec-carrying layout it replaces while staying
+    /// narrower than the array-carrying layout it replaces while staying
     /// off the collision stride. The size assert below pins it.
     #[allow(dead_code)]
     Pad {

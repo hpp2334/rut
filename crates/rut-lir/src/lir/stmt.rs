@@ -1201,7 +1201,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if self.ctx.ty_is_err(it) {
             return Err(());
         }
-        // the builtin sequences (Vec, Array, str, bytes) keep their fused
+        // the builtin sequences (`[T]`, str, bytes) keep their fused
         // loops; a user type iterates through its registered
         // a `[iterable]`-marked member (the designated slot)
         let info = match self.slice_info(it) {
@@ -1282,10 +1282,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             var_cell = Some(cty);
             cell_reg = crec;
         }
-        // read a fixed source's length once, before the back-edge (`str`/
-        // `bytes` are immutable, `Array` is fixed-size); an `impl Iter`
+        // read a source's length once, before the back-edge — the
+        // snapshot-iteration law: a growable `[T]`'s body pushes do not
+        // extend the walk (`str`/`bytes` are immutable). An `impl Iter`
         // accessor stays inside the loop
-        let hoisted_len = if info.fixed_len() {
+        let hoisted_len = if info.snapshot_len() {
             Some(self.emit_slice_len(iter_reg, &info, sp.lo)?)
         } else {
             None
@@ -1307,7 +1308,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // var = iter[idx]; the dst register is the loop variable (one reg
         // reused every iteration, overwritten/released by the element op).
         // The shared element yields as-is: a `?T` element
-        // (`Vec<T>`'s `[?T]` backing, `[?T]` arrays) binds its handle and
+        // (`[?T]` arrays) binds its handle and
         // every use auto-derefs; scalars copy their slot.
         let var_reg = self.emit_slice_get(iter_reg, idx, &info, sp.lo)?;
         match var_cell {

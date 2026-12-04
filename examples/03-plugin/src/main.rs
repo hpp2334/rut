@@ -89,10 +89,9 @@ fn main() {
     };
 
     // form 2: the same directory, packed — deterministically. The
-    // packer takes the SAME depot the load lane does (the url dep's
-    // bytes come from the hermetic scratch depot, primed above from
-    // the committed artifacts), and the rode-along law carries the
-    // pouch group inside the output, so the packed form stays closed
+    // packer takes the SAME depot the load lane does (the path dep's
+    // bytes ride the tree), and the rode-along law carries the
+    // server group inside the output, so the packed form stays closed
     // (loading it never fetches).
     let bytes = {
         let fs = rut_native::Disk::new();

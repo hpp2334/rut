@@ -267,10 +267,10 @@ acceptance):
   instantiates. Over a tunnel that is a few seconds — poll/snapshot
   again instead of declaring the page broken on the first empty tree.
   The playground's STD is async too: the page renders std-less first,
-  then fetches the nine std zips from jsDelivr at a pinned commit sha
+  then fetches the eight std zips from jsDelivr at a pinned commit sha
   into an in-memory store (`demo/src/lsp/std-pins.ts` names the pins)
   — completion/check light up when the deps panel says `mounted`, so
-  wait for that row before judging a `use pouch::{` probe.
+  wait for that row before judging a `use nmapset::{` probe.
 - Live demo lanes (rf. the READMEs): `demo/scripts/dev-channel.mjs`
   and `examples/05-todolist-web/scripts/dev-channel.mjs` serve the page
   on localhost and print a throwaway
@@ -295,7 +295,7 @@ exactly how the retired bin lane rotted), and `cargo nextest run -p rut-cli
 Delivery is THREE ACTS with one boundary — no script ever types `git commit`:
 
 1. **Cut**: `node scripts/pack-std.cjs` — derives the next tag (`git tag
-   -l "std-v*"` max + 1), packs the 10 source zips into `dist/std-vNN/`
+   -l "std-v*"` max + 1), packs the 9 source zips into `dist/std-vNN/`
    AND the same bytes into the `dist/std/` working mirror (the path the
    lock urls serve), and re-pins `crates/rut-cli/template/rut.jsonc`
    (url token swap) + `template/rut.lock` (regenerated). It prints a
@@ -304,7 +304,7 @@ Delivery is THREE ACTS with one boundary — no script ever types `git commit`:
    (the `dist/std-vNN/` envelope + the `dist/std/` mirror) + 2 text
    files — and commit. This is the review point.
 3. **Publish**: `node scripts/publish-std.cjs` — the gates, then
-   `git tag -a <tag>` + push, then a jsDelivr sha-verify of all 10 urls,
+   `git tag -a <tag>` + push, then a jsDelivr sha-verify of all 9 urls,
    then the e2e: `rut new → install → run` against a scratch `RUT_HOME`
    (the proof never touches a real store — install fills
    `$RUT_HOME/deps`, run/pack read it cache-only) must print

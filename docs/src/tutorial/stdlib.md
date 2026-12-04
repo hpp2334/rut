@@ -162,25 +162,24 @@ the total output.
 `NAN` is core's single constant, deliberately name-explicit:
 `use core::{ NAN };`. The float constants live in `calc`.
 
-## `pouch` — the growable sequence
+## `[T]` — the builtin sequence
 
 ```rut
-use pouch::{ Vec };
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("pouch");
-    let xs: Vec<i32> = Vec::new();         // or Vec::with_capacity(64)
+    let log = Logger("array");
+    let xs: [i32] = [];                       // the empty literal
     xs.push(10);                              // amortized O(1)
-    let v = Vec<f32>::filled(0.0, 1024);       // n slots of one value
-    let w = Vec<i32>::from([1, 2, 3]);         // from a fixed array (copies)
-    let x = xs[0]!;                           // indexing — the load is ?i32, the assert peels
+    let v: [f32] = [0.0; 1024];                // n slots of one value
+    let w = [1, 2, 3];                         // an array literal (copies)
+    let x = xs[0];                            // indexing yields i32
     xs[0] = 42;                               // a write through the binding
     let last = xs.pop();                      // removes + returns; traps if empty
     let n = xs.len();
     let total = 0;
-    for (let e of w) {                        // iteration — e binds ?i32
-        total += e!;
+    for (let e of w) {                        // iteration — e binds i32
+        total += e;
     }
     log.info(f"x={x} last={last} len-after-pop={n} filled={v.len()} total={total}");
 }
@@ -190,11 +189,14 @@ entry fn main() {
 x=10 last=42 len-after-pop=0 filled=1024 total=6
 ```
 
-`Vec<u8>` is the mutable byte builder: `push` bytes, then call the
-module-level `freeze_bytes(v)` for the immutable `bytes`.
-`xs.as_array()` copies the live elements into a fixed `[T]`. A
-`slice(from, to)` window is compiler-lowered —
-an O(1) view that writes through to the parent vector.
+`[T]` is the one sequence: `push` appends, `pop` removes and returns the
+last element (trapping on empty), `len()` is the live count, and a
+`for..of` loop snapshots the length at entry. A `[u8]` is the mutable
+byte builder; `bytes::from(a)` freezes its live octets into the
+immutable `bytes`. A `slice(from, to)` window is compiler-lowered — an
+O(1) `?[T]` view that writes through to the parent, stays attached when
+the parent grows, and traps on `push`/`pop` (copy the elements out to
+grow or shrink).
 
 ## `nmapset` — keyed collections
 
@@ -241,21 +243,20 @@ an `[iterable]` member — `for (x of it)` calls that ONE designated
 member — and a Flow wraps one drive in adapter stages: a
 closure per stage, never per element. Entry is `into_flow()` — a
 member your value carries directly (`Flow` itself) or gets through a
-spelled adapter wrapper (`VecFlow(nums)`, `ArrFlow(xs)`, `StrFlow(s)`)
+spelled adapter wrapper (`ArrFlow(xs)`, `StrFlow(s)`, `BytesFlow(b)`)
 — and everything after is chaining:
 
 ```rut
-use pouch::{ Vec };
-use flow::{ Flow, IntoFlow, FromFlow, VecFlow };
+use flow::{ Flow, IntoFlow, FromFlow, ArrFlow };
 use ink::{ Logger };
 
 entry fn main() -> nil {
     let log = Logger("flow");
-    let nums: Vec<i32> = Vec::new();
+    let nums: [i32] = [];
     nums.push(1); nums.push(2); nums.push(3); nums.push(4); nums.push(5);
 
     // entry through the spelled adapter → adapters → consumer
-    let src: VecFlow<i32> = VecFlow(nums);      // the manufacture, spelled
+    let src: ArrFlow<i32> = ArrFlow(nums);      // the manufacture, spelled
     let picked: Flow<i32> = src.into_flow()
         .map(fn(x: i32) -> i32 { return x * 2; })
         .filter(fn(x: i32) -> bool { return x > 4; })
@@ -263,11 +264,11 @@ entry fn main() -> nil {
     let total: i32 = picked.fold(0, fn(acc: i32, x: i32) -> i32 { return acc + x; });
 
     // a fresh chain re-drives the same source
-    let joined: Vec<str> = Vec::new();
+    let joined: [str] = [];
     src.into_flow().skip(1).for_each(fn(x: i32) -> nil {
         joined.push(f"{x}");                    // a shared cell survives the closure
     });
-    log.info(f"total={total} n={joined.len()} first={joined[0]!} last={joined[joined.as_array().len()-1]!}");
+    log.info(f"total={total} n={joined.len()} first={joined[0]} last={joined[joined.len()-1]}");
 }
 ```
 
@@ -281,11 +282,12 @@ Three laws to know:
   `IntoFlow<E>` is `fn into_flow(self) -> Flow<E>`: `Flow` itself
   carries the identity member (a chain re-enters as a source), and the
   built-in sequences — which can never carry members — enter through
-  the spelled wrappers (`ArrFlow<T>`, `StrFlow`, `BytesFlow`,
-  `VecFlow<T>`). The sinks (`FromFlow<E>`, the no-self member
-  `fn from_flow(it: Flow<E>) -> Self`) are carried by `VecFlow<T>`
-  (`collected()` unwraps) and `SetFlow<T>` (`items()`). Wrappers are
-  explicit manufacture at the call site, never auto-inserted.
+  the spelled wrappers (`ArrFlow<T>`, `StrFlow`, `BytesFlow`). The
+  sinks (`FromFlow<E>`, the no-self member
+  `fn from_flow(it: Flow<E>) -> Self`) are carried by `ArrFlow<T>`
+  (`collected()` unwraps the `[T]`) and `SetFlow<T>` (`items()`).
+  Wrappers are explicit manufacture at the call site, never
+  auto-inserted.
 - **`map` introduces a new type variable.** Annotate the lambda, spell
   the type argument (`.map<i32>(..)`), or pass a fn path — a lambda
   that spells nothing diagnoses with the fix.
@@ -398,7 +400,7 @@ must fail calls `w.fail(kind)`) and `pub fn decode(r: JsonReader) ->
 (?Self, ?DecodeJsonError)`. The cursor speaks JSON grammar — `key`,
 `string`, `int`/`float`, `boolean`, `null`, `begin_*`/`end_*`, `skip`,
 and the terminal `finish()` — while width lives in the wrapper schema
-(`JsonVec<T>` for `Vec<T>`, the map/set family); those wrappers mount
+(`JsonArr<T>` for `[T]`, the map/set family); those wrappers mount
 automatically when their packages are in your program. Error values are
 a kind enum plus a struct with `.at`/`.got`/`.expected` (decode) or
 `.at`/`.path` (encode) — see [errors and optionality](errors.md).
@@ -441,7 +443,6 @@ byte streams — in [async: futures and await](async.md).
 
 ```rut
 use core::{ panic };
-use pouch::{ Vec };
 use strbuild::{ StringBuilder };
 use calc::{ math };
 use ink::{ Logger };
@@ -452,17 +453,17 @@ fn assert(c: bool, m: str) { if (!c) { panic(m); } }
 entry fn main() {
     let log = Logger("std");
 
-    // Vec: build, pop, read
-    let v: Vec<i32> = Vec::new();
+    // [T]: build, pop, read
+    let v: [i32] = [];
     v.push(10);
     v.push(20);
     v.push(30);
     let last = v.pop();
-    log.info(f"len={v.len()} last={last} first={v[0]!}");
+    log.info(f"len={v.len()} last={last} first={v[0]}");
 
-    // fixed arrays + str::join from core
-    let parts: Vec<str> = Vec::from(["rut", "runs"]);
-    log.info(f"joined={str::join(parts.as_array())}");
+    // arrays + str::join from core
+    let parts: [str] = ["rut", "runs"];
+    log.info(f"joined={str::join(parts)}");
 
     // StringBuilder: amortized appends, one materialization
     let b = StringBuilder();
@@ -480,7 +481,7 @@ entry fn main() {
     log.info(f"sqrt2 f64~{d} f32~{f} pi={math::PI}");
 
     // assert: the bug-catcher this file wrote itself
-    assert(v.len() == 2, "vec should hold two");
+    assert(v.len() == 2, "the array should hold two");
     log.info("asserted");
 }
 ```

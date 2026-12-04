@@ -12,20 +12,20 @@ use common::*;
 use serde_json::Value;
 use std::rc::Rc;
 
-/// The plugin manifest's dep shape, INLINE and unpinned: the real
+/// the plugin manifest's dep shape, INLINE and unpinned: the real
 /// `examples/03-plugin/plugin/rut.jsonc` — the directory grammar's
 /// spelling (the pin lives in rut.lock, never the manifest).
 const PLUGIN_SHAPE: &str = r#"{
   "name": "plugin",
   "deps": {
     "server": { "path": "../server" },
-    "pouch": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/pouch.zip" }
+    "mylib": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/mylib.zip" }
   }
 }"#;
 
-const POUCH_URL: &str = "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/pouch.zip";
-/// the real std-v19 pin — rut.lock's row for POUCH_URL
-const POUCH_PIN: &str = "ce5f554cdf6f6dbfe758281e598e18b46158db7be26277b662c9ed3c1a5c71a7";
+const MYLIB_URL: &str = "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/mylib.zip";
+/// a self-consistent pin row — the ledger's stamping, never a fetched value
+const MYLIB_PIN: &str = "ce5f554cdf6f6dbfe758281e598e18b46158db7be26277b662c9ed3c1a5c71a7";
 
 /// the URL string's own sha256 (the cache filename's law — the test
 /// computes the expected name independently)
@@ -59,19 +59,19 @@ fn manifest_rows_path_and_url() {
     );
     // … and the url row: UNPINNED at parse (the pin is the lock's row),
     // the cache path computed here from the URL STRING
-    let pouch = rows.iter().find(|r| r["name"] == "pouch").unwrap();
-    assert_eq!(pouch["source"]["kind"], "url");
-    assert_eq!(pouch["source"]["url"], POUCH_URL);
+    let mylib = rows.iter().find(|r| r["name"] == "mylib").unwrap();
+    assert_eq!(mylib["source"]["kind"], "url");
+    assert_eq!(mylib["source"]["url"], MYLIB_URL);
     assert!(
-        pouch["source"]["sha256"].is_null(),
+        mylib["source"]["sha256"].is_null(),
         "no lock row ⇒ unpinned: {}",
-        pouch["source"]
+        mylib["source"]
     );
     assert_eq!(
-        pouch["source"]["cache_path"],
-        format!(".rut/cache/{}.zip", sha256_hex(POUCH_URL)),
+        mylib["source"]["cache_path"],
+        format!(".rut/cache/{}.zip", sha256_hex(MYLIB_URL)),
         "{}",
-        pouch["source"]
+        mylib["source"]
     );
     assert!(t["dev_deps"].as_array().unwrap().is_empty());
 }
@@ -88,9 +88,9 @@ fn the_lock_pins_the_url_rows_and_a_missing_row_stays_none() {
         "/ws/proj/rut.lock",
         &rut_driver::render_lock(&rut_driver::LockFile::from_rows(vec![
             rut_driver::LockRow {
-                pkg: "pouch".into(),
-                url: POUCH_URL.into(),
-                sha256: POUCH_PIN.into(),
+                pkg: "mylib".into(),
+                url: MYLIB_URL.into(),
+                sha256: MYLIB_PIN.into(),
             },
         ])),
     );
@@ -104,34 +104,34 @@ fn the_lock_pins_the_url_rows_and_a_missing_row_stays_none() {
     );
     // the ledger stands: parse_manifest now stamps the pinned row
     let t = s.parse_manifest(PLUGIN_SHAPE);
-    let pouch = t["deps"]
+    let mylib = t["deps"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|r| r["name"] == "pouch")
+        .find(|r| r["name"] == "mylib")
         .unwrap();
     assert_eq!(
-        pouch["source"]["sha256"], POUCH_PIN,
+        mylib["source"]["sha256"], MYLIB_PIN,
         "the pin is lock-sourced: {}",
-        pouch
+        mylib
     );
     assert_eq!(
-        pouch["source"]["cache_path"],
-        format!(".rut/cache/{}.zip", sha256_hex(POUCH_URL))
+        mylib["source"]["cache_path"],
+        format!(".rut/cache/{}.zip", sha256_hex(MYLIB_URL))
     );
     // a session that never walked: the same manifest answers unpinned
     let mut s = S::boot();
     let t = s.parse_manifest(PLUGIN_SHAPE);
-    let pouch = t["deps"]
+    let mylib = t["deps"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|r| r["name"] == "pouch")
+        .find(|r| r["name"] == "mylib")
         .unwrap();
     assert!(
-        pouch["source"]["sha256"].is_null(),
+        mylib["source"]["sha256"].is_null(),
         "no lock row ⇒ unpinned: {}",
-        pouch
+        mylib
     );
 }
 
@@ -139,7 +139,7 @@ fn the_lock_pins_the_url_rows_and_a_missing_row_stays_none() {
 fn a_malformed_lock_hints_the_error_not_silent_pins() {
     // the walk surfaces the lock's parse error as the hint — the
     // ledger CLEARS (the honest unpinned refusal, never half-parsed)
-    let url_manifest = r#"{"name": "p", "deps": {"pouch": {"url": "https://x/p.zip"}}}"#;
+    let url_manifest = r#"{"name": "p", "deps": {"mylib": {"url": "https://x/p.zip"}}}"#;
     let mut io = MemIo::default();
     io.put("/ws/proj/src/mod.rut", "fn main() -> nil {\n}\n");
     io.put("/ws/proj/rut.jsonc", url_manifest);
@@ -163,13 +163,13 @@ fn a_malformed_lock_hints_the_error_not_silent_pins() {
     // the cleared ledger stands: the url row answers unpinned
     let mut s = S::with_io(&io);
     let t = s.parse_manifest(url_manifest);
-    let pouch = t["deps"]
+    let mylib = t["deps"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|r| r["name"] == "pouch")
+        .find(|r| r["name"] == "mylib")
         .unwrap();
-    assert!(pouch["source"]["sha256"].is_null(), "{}", pouch);
+    assert!(mylib["source"]["sha256"].is_null(), "{}", mylib);
 }
 
 #[test]
@@ -250,22 +250,22 @@ fn cache_path_hashes_the_url_not_the_bytes() {
     // extension)
     let mut s = S::boot();
     let t = s.parse_manifest(
-        r#"{"name": "p", "deps": {"pouch": {"url": "https://example.com/pouch.rutbundle"}}}"#,
+        r#"{"name": "p", "deps": {"mylib": {"url": "https://example.com/mylib.rutbundle"}}}"#,
     );
-    let pouch = t["deps"]
+    let mylib = t["deps"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|r| r["name"] == "pouch")
+        .find(|r| r["name"] == "mylib")
         .unwrap();
     assert_eq!(
-        pouch["source"]["cache_path"],
+        mylib["source"]["cache_path"],
         format!(
             ".rut/cache/{}.rutbundle",
-            sha256_hex("https://example.com/pouch.rutbundle")
+            sha256_hex("https://example.com/mylib.rutbundle")
         ),
         "{}",
-        pouch
+        mylib
     );
 }
 
@@ -538,7 +538,7 @@ fn dep_body_methods_ride_the_dep_index() {
 // ---- the check lane's degraded retry (the folder-only e2e pin's
 // native twin): a doc whose dep closure is unresolved used to silence
 // the WHOLE semantic set — the run's closure refusal carries no spans,
-// and `Err` meant `Vec::new()`. Silence is the bug: the doc's own name
+// and `Err` meant an empty collection. Silence is the bug: the doc's own name
 // errors must survive. ----
 
 /// the self-contained ink surface (the nested e2e fixture's shape — no
@@ -716,14 +716,14 @@ fn a_dep_without_consts_indexes_none() {
     // classes and fns, never invented const rows
     let mut s = S::boot();
     s.index_mod_at(
-        "file:///deps/pouch.rut",
-        "pouch",
+        "file:///deps/mylib.rut",
+        "mylib",
         "",
-        "pub class Vec<T> {\n}\n",
+        "pub class Widget {\n}\n",
     );
-    let items = s.complete_pos("file:///t/main.rut", "use pouch::{", 0, 13);
+    let items = s.complete_pos("file:///t/main.rut", "use mylib::{", 0, 13);
     let ls = labels(&items);
-    assert!(ls.contains(&"Vec"), "{ls:?}");
+    assert!(ls.contains(&"Widget"), "{ls:?}");
     assert!(!ls.contains(&"PI"), "no invented consts: {ls:?}");
 }
 
