@@ -49,7 +49,7 @@ in front of a reader.
 | `classes` | class-method construction (`new`/`from`), `Self {}`, member `pub` + sealing | `count=2 area=12` |
 | `closures-generics` | anonymous fns (block bodies), monomorphized generics, fn types, capture | `add=3 area=3.1415927 sum=6` |
 | `structs` | reference semantics (sharing by default), identity `==` | `len=6.324555320336759 color=16711935 area=6` |
-| `literals` | numeric suffixes, plain/raw/format strings, fixed `[T]`, bytes buffers | `a=10 e=1.5 d64=1.5 ch=h p.x=1 zero[0]=9 len=3 bin=64` |
+| `literals` | numeric suffixes, plain/raw/format strings, growable `[T]`, bytes buffers | `a=10 e=1.5 d64=1.5 ch=h p.x=1 zero[0]=9 len=3 bin=64` |
 | `checked-arith` | `wrapping_*` wraps two's-complement, `checked_*` answers the `(T, bool)` tuple | `wrap=4 under=255` |
 | `str-views` | O(1) slice views (a slice IS a str), codepoints — `s.code_at` / `str::from_code` | `word=world len=5 eq=true` |
 | `bytes` | the binary primitive — the gated codec fns (`encode_utf8`/`decode_utf8`), no copy member | `round=true octets=8 chars=8` |

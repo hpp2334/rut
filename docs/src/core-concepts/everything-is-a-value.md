@@ -195,9 +195,9 @@ boundary the same pair crosses field by field, which makes
   variable is ONE binding reassigned per
   iteration — `for..of` is sugar for a `while`-shaped loop, and the
   capture law treats it like any other ref-headed binding.
-- **Containers of primitives stay flat.** A fixed `[i32]` is a packed
-  `i32` buffer; growable sequences of primitives store raw payloads with
-  a one-byte nil tag — no per-element heap box.
+- **Containers of primitives stay flat.** A growable `[i32]` is a packed
+  `i32` buffer; the nullable-element array `[?i32]` stores raw payloads
+  with a one-byte nil tag — no per-element heap box.
 - **Erasure is a box.** `opaque(v)` mints an erasure box; recovery is
   `opaque::downcast<T>(o)`, checked against the runtime type. See
   [reified types](reified-types.md) and the reference on

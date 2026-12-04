@@ -32,7 +32,7 @@ msgid "Your first rut program"
 msgstr "你的第一个 rut 程序"
 
 #: src/SUMMARY.md:11 src/quick-start/playground.md:1
-#: src/reference/project-structure.md:296
+#: src/reference/project-structure.md:297
 msgid "The playground"
 msgstr "Playground"
 
@@ -1149,12 +1149,13 @@ msgstr ""
 #: src/quick-start/first-program.md:138
 msgid ""
 "Two of those lines pin the binding law: `const flags` opts out — the name "
-"`flags` itself never rebinds (writes through the vec still work; `const` is "
-"shallow) — while `let sum` is mutable by default and the loop body reassigns "
-"it freely (see [values and variables](../tutorial/values-and-variables.md))."
+"`flags` itself never rebinds (writes through the array still work; `const` "
+"is shallow) — while `let sum` is mutable by default and the loop body "
+"reassigns it freely (see [values and variables](../tutorial/values-and-"
+"variables.md))."
 msgstr ""
 "其中两行钉住了绑定法则：`const flags` 是退出选择——名字 `flags` 本身绝不重新绑"
-"定（透过 vec 的写入仍然合法；`const` 是浅层的）——而 `let sum` 默认可变，循环"
+"定（透过数组的写入仍然合法；`const` 是浅层的）——而 `let sum` 默认可变，循环"
 "体可以随意给它重新赋值（参见[值与变量](../tutorial/values-and-"
 "variables.md)）。"
 
@@ -6151,7 +6152,7 @@ msgstr ""
 "`NAN` 是 core 唯一的常量，刻意要求显式点名：`use core::{ NAN };`。浮点常量住"
 "在 `calc` 里。"
 
-#: src/tutorial/stdlib.md:165 src/reference/stdlib.md:203
+#: src/tutorial/stdlib.md:165 src/reference/stdlib.md:204
 msgid "`[T]` — the builtin sequence"
 msgstr "`[T]` —— 内置序列"
 
@@ -6271,7 +6272,7 @@ msgstr ""
 "造以调用形式拼写——`HashMap()` / `HashSet()` 是被指定的 `new`；"
 "`with_capacity(n)` 仍是命名构造器。"
 
-#: src/tutorial/stdlib.md:239 src/reference/stdlib.md:222
+#: src/tutorial/stdlib.md:239 src/reference/stdlib.md:223
 msgid "`flow` — the push pipeline"
 msgstr "`flow` —— 推送管线"
 
@@ -6951,7 +6952,7 @@ msgstr ""
 "误，而不是被破坏的状态。"
 
 #: src/core-concepts/design-goals.md:132 src/core-concepts/reified-types.md:139
-#: src/core-concepts/interfaces-and-dispatch.md:280
+#: src/core-concepts/interfaces-and-dispatch.md:279
 #: src/core-concepts/memory.md:206
 msgid "What this buys you"
 msgstr "这给你带来什么"
@@ -7335,12 +7336,12 @@ msgstr ""
 
 #: src/core-concepts/everything-is-a-value.md:198
 msgid ""
-"**Containers of primitives stay flat.** A fixed `[i32]` is a packed `i32` "
-"buffer; growable sequences of primitives store raw payloads with a one-byte "
-"nil tag — no per-element heap box."
+"**Containers of primitives stay flat.** A growable `[i32]` is a packed `i32` "
+"buffer; the nullable-element array `[?i32]` stores raw payloads with a one-"
+"byte nil tag — no per-element heap box."
 msgstr ""
-"**原始类型容器保持扁平。**定长 `[i32]` 就是一块打包的 `i32` 缓冲区；可增长的"
-"原始类型序列直接存储裸载荷，外加一个字节的 nil 标签——没有逐元素的堆盒。"
+"**原始类型容器保持扁平。**可增长的 `[i32]` 就是一块打包的 `i32` 缓冲区；可空"
+"元素数组 `[?i32]` 直接存储裸载荷，外加一个字节的 nil 标签——没有逐元素的堆盒。"
 
 #: src/core-concepts/everything-is-a-value.md:201
 msgid ""
@@ -8148,8 +8149,7 @@ msgid ""
 "— the same law the fused index loops follow (the capture law treats the two "
 "forms identically; see [functions, closures, and generics](../reference/"
 "functions-closures-generics.md)). The built-in sequences (`[T]`, `str`, "
-"`bytes`, and the standard growable `[T]`) keep fused index loops instead; "
-"they never pay a per-element call."
+"`bytes`) keep fused index loops instead; they never pay a per-element call."
 msgstr ""
 "`for (let v of it) { body }` 脱糖为 `it.<member>(emit)`，带一个合成闭包：体先"
 "运行，然后 `emit` 返回 `true`；`break` 返回 `false`。循环变量是每次迭代重新赋"
@@ -8157,11 +8157,11 @@ msgstr ""
 "数、闭包与泛型](../reference/functions-closures-generics.md)）。内建序列"
 "（`[T]`、`str`、`bytes`）反而保留融合索引循环；它们绝不付出逐元素调用。"
 
-#: src/core-concepts/interfaces-and-dispatch.md:255
+#: src/core-concepts/interfaces-and-dispatch.md:254
 msgid "Engine contracts are not interfaces"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:257
+#: src/core-concepts/interfaces-and-dispatch.md:256
 msgid ""
 "The engine's own contracts stand alone — no polymorphism machinery, no "
 "member-set checks: the bracket markers `[disposal]`, `[iterable]`, and "
@@ -8177,11 +8177,11 @@ msgid ""
 "reference/interfaces.md), and [the Rc heap](../reference/rc-heap.md)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:273
+#: src/core-concepts/interfaces-and-dispatch.md:272
 msgid "Equality is not an interface"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:275
+#: src/core-concepts/interfaces-and-dispatch.md:274
 msgid ""
 "`==` is built-in and cannot be opted into or out of: primitives compare by "
 "value, `str`/`bytes` by content, everything else by cell identity. Field-"
@@ -8192,7 +8192,7 @@ msgstr ""
 "余一切按单元身份。逐字段比较是你自己写的循环，或者 map 包自带的键规则。参见"
 "[一切皆值](everything-is-a-value.md)。"
 
-#: src/core-concepts/interfaces-and-dispatch.md:282
+#: src/core-concepts/interfaces-and-dispatch.md:281
 msgid ""
 "**Structural satisfaction keeps the surface small**: one mechanism (the "
 "member set), one checking moment (the boundary), no registry to reason about "
@@ -8201,7 +8201,7 @@ msgstr ""
 "**结构化满足让表面保持小**：一个机制（成员集），一个检查时刻（边界），没有需"
 "要推理的注册表——类型的能力可从它自己的主体读出。"
 
-#: src/core-concepts/interfaces-and-dispatch.md:285
+#: src/core-concepts/interfaces-and-dispatch.md:284
 msgid ""
 "**The two-rule law** makes dispatch predictable: you can tell, per call "
 "site, whether you are paying a hop."
@@ -8209,7 +8209,7 @@ msgstr ""
 "**两条规则的法则**让分派可预测：对每个调用点，你都能说出自己是否在付一次跳转"
 "的钱。"
 
-#: src/core-concepts/interfaces-and-dispatch.md:287
+#: src/core-concepts/interfaces-and-dispatch.md:286
 msgid ""
 "**The boundary check** keeps costs local: satisfaction is proved where the "
 "value crosses, the itable row is filled right there, and nothing anywhere "
@@ -12589,8 +12589,9 @@ msgid "`literals`"
 msgstr "`literals`"
 
 #: src/examples/playground-corpus.md:52
-msgid "numeric suffixes, plain/raw/format strings, fixed `[T]`, bytes buffers"
-msgstr "数字后缀、普通/原始/格式化字符串、定长 `[T]`、bytes 缓冲区"
+msgid ""
+"numeric suffixes, plain/raw/format strings, growable `[T]`, bytes buffers"
+msgstr "数字后缀、普通/原始/格式化字符串、可增长 `[T]`、bytes 缓冲区"
 
 #: src/examples/playground-corpus.md:52
 msgid "`a=10 e=1.5 d64=1.5 ch=h p.x=1 zero[0]=9 len=3 bin=64`"
@@ -14528,7 +14529,7 @@ msgstr "不可变、按内容比较的字节缓冲；引擎层面的 `u8` 数组
 msgid "seq"
 msgstr "序列"
 
-#: src/reference/primitive-types.md:15 src/reference/stdlib.md:395
+#: src/reference/primitive-types.md:15 src/reference/stdlib.md:396
 msgid "`[T]`"
 msgstr "`[T]`"
 
@@ -14546,7 +14547,7 @@ msgstr "可空"
 
 #: src/reference/primitive-types.md:16
 #: src/reference/builtin-generic-types.md:80
-#: src/reference/by-reference-and-nullable.md:66 src/reference/stdlib.md:394
+#: src/reference/by-reference-and-nullable.md:66 src/reference/stdlib.md:395
 msgid "`?T`"
 msgstr "`?T`"
 
@@ -14935,12 +14936,12 @@ msgstr "`a[i]`, `a[i] = x`"
 msgid "element access; out-of-bounds traps"
 msgstr "元素访问；越界陷阱"
 
-#: src/reference/builtin-generic-types.md:52 src/reference/stdlib.md:213
-#: src/reference/stdlib.md:455
+#: src/reference/builtin-generic-types.md:52 src/reference/stdlib.md:214
+#: src/reference/stdlib.md:456
 msgid "`len() -> i32`"
 msgstr "`len() -> i32`"
 
-#: src/reference/builtin-generic-types.md:52 src/reference/stdlib.md:213
+#: src/reference/builtin-generic-types.md:52 src/reference/stdlib.md:214
 msgid "the live element count"
 msgstr "实时元素计数"
 
@@ -14952,7 +14953,7 @@ msgstr "`for (x of a)`"
 msgid "snapshot iteration; `x` is the shared element"
 msgstr "快照迭代；`x` 是共享元素"
 
-#: src/reference/builtin-generic-types.md:54 src/reference/stdlib.md:214
+#: src/reference/builtin-generic-types.md:54 src/reference/stdlib.md:215
 msgid "`slice(from, to) -> ?[T]`"
 msgstr "`slice(from, to) -> ?[T]`"
 
@@ -17049,7 +17050,7 @@ msgid "marker"
 msgstr "标记"
 
 #: src/reference/classes.md:101 src/reference/stdlib.md:156
-#: src/reference/stdlib.md:261
+#: src/reference/stdlib.md:262
 msgid "surface"
 msgstr "表面"
 
@@ -21506,7 +21507,7 @@ msgstr "// high-water mark: vm.heap_peak()\n"
 
 #: src/reference/vm-heap.md:43
 msgid "// array growth\n"
-msgstr "// 数组增长"
+msgstr "// 数组增长\n"
 
 #: src/reference/vm-heap.md:47
 msgid ""
@@ -24627,7 +24628,7 @@ msgstr ""
 msgid "`bench_cross::pkg()`"
 msgstr "`bench_cross::pkg()`"
 
-#: src/reference/embedding.md:469 src/reference/stdlib.md:168
+#: src/reference/embedding.md:469 src/reference/stdlib.md:169
 msgid "the crossing-tax benchmark rows"
 msgstr "跨越税基准测试行"
 
@@ -26090,8 +26091,8 @@ msgid "emitted row"
 msgstr "生成行"
 
 #: src/reference/host-fns.md:306 src/reference/stdlib.md:52
-#: src/reference/stdlib.md:208 src/reference/stdlib.md:261
-#: src/reference/stdlib.md:449 src/reference/typed-bytecode.md:101
+#: src/reference/stdlib.md:209 src/reference/stdlib.md:262
+#: src/reference/stdlib.md:450 src/reference/typed-bytecode.md:101
 #: src/reference/project-structure.md:59 src/reference/cli.md:401
 #: src/reference/glossary.md:9
 msgid "meaning"
@@ -26914,7 +26915,7 @@ msgid "`core_host`"
 msgstr "`core_host`"
 
 #: src/reference/stdlib.md:24 src/reference/stdlib.md:158
-#: src/reference/stdlib.md:165 src/reference/stdlib.md:168
+#: src/reference/stdlib.md:165 src/reference/stdlib.md:169
 msgid "host pkg"
 msgstr "宿主包"
 
@@ -27133,7 +27134,7 @@ msgstr ""
 msgid "class"
 msgstr "类"
 
-#: src/reference/stdlib.md:108 src/reference/stdlib.md:390
+#: src/reference/stdlib.md:108 src/reference/stdlib.md:391
 msgid "members"
 msgstr "成员"
 
@@ -27430,15 +27431,29 @@ msgstr "宿主包（一棵模块树表面：`net/` + `stream/`）+ rut 包"
 msgid "the std HTTP lanes"
 msgstr "标准 HTTP 链路"
 
+#: src/reference/stdlib.md:168 src/reference/project-structure.md:291
+msgid "`sse`"
+msgstr "`sse`"
+
 #: src/reference/stdlib.md:168
+msgid "rut pkg (over `http` + `futures`)"
+msgstr "rut 包（基于 `http` + `futures`）"
+
+#: src/reference/stdlib.md:168
+msgid ""
+"the WHATWG `text/event-stream` surface — `EventSource` reconnects + "
+"`SseParser`"
+msgstr "WHATWG `text/event-stream` 表面——`EventSource` 重连 + `SseParser`"
+
+#: src/reference/stdlib.md:169
 msgid "`bench-cross`"
 msgstr "`bench-cross`"
 
-#: src/reference/stdlib.md:170
+#: src/reference/stdlib.md:171
 msgid "`ink_host` and `ink` — logging"
 msgstr "`ink_host` 与 `ink`——日志"
 
-#: src/reference/stdlib.md:172
+#: src/reference/stdlib.md:173
 msgid ""
 "There is no global output built-in. All logging goes through a used logger; "
 "the host owns the sink, and an uninstalled sink is a silent no-op — a script "
@@ -27447,7 +27462,7 @@ msgstr ""
 "没有全局输出内建。所有日志都经过一个被使用的 logger；汇点由宿主拥有，未安装的"
 "汇点是无声的空操作——脚本不可能意外刷屏嵌入式宿主的 stdout。"
 
-#: src/reference/stdlib.md:176
+#: src/reference/stdlib.md:177
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -27459,54 +27474,54 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:189
+#: src/reference/stdlib.md:190
 msgid ""
 "`Logger(\"app\")` constructs through the class's `[constructor]` member — "
 "the call form spells the construction."
 msgstr ""
 "`Logger(\"app\")` 经由类的 `[constructor]` 成员构造——调用形式拼写的就是构造。"
 
-#: src/reference/stdlib.md:192
+#: src/reference/stdlib.md:193
 msgid "method"
 msgstr "方法"
 
-#: src/reference/stdlib.md:192
+#: src/reference/stdlib.md:193
 msgid "level passed to `ink_host`"
 msgstr "传给 `ink_host` 的级别"
 
-#: src/reference/stdlib.md:194
+#: src/reference/stdlib.md:195
 msgid "`debug(msg)`"
 msgstr "`debug(msg)`"
 
-#: src/reference/stdlib.md:194
+#: src/reference/stdlib.md:195
 msgid "0"
 msgstr "0"
 
-#: src/reference/stdlib.md:195
+#: src/reference/stdlib.md:196
 msgid "`info(msg)` / `log(msg)`"
 msgstr "`info(msg)` / `log(msg)`"
 
-#: src/reference/stdlib.md:195 src/reference/frontend.md:107
+#: src/reference/stdlib.md:196 src/reference/frontend.md:107
 msgid "1"
 msgstr "1"
 
-#: src/reference/stdlib.md:196
+#: src/reference/stdlib.md:197
 msgid "`warn(msg)`"
 msgstr "`warn(msg)`"
 
-#: src/reference/stdlib.md:196 src/reference/frontend.md:108
+#: src/reference/stdlib.md:197 src/reference/frontend.md:108
 msgid "2"
 msgstr "2"
 
-#: src/reference/stdlib.md:197
+#: src/reference/stdlib.md:198
 msgid "`error(msg)`"
 msgstr "`error(msg)`"
 
-#: src/reference/stdlib.md:197 src/reference/frontend.md:109
+#: src/reference/stdlib.md:198 src/reference/frontend.md:109
 msgid "3"
 msgstr "3"
 
-#: src/reference/stdlib.md:199
+#: src/reference/stdlib.md:200
 msgid ""
 "Embedder side: `.pkg(rut_std::logger::pkg(|s| println!(\"{s}\")))` on the "
 "run chain ([embedding](embedding.md)). Offering `ink` pulls `ink_host` along "
@@ -27515,7 +27530,7 @@ msgstr ""
 "嵌入方一侧：在运行链上 `.pkg(rut_std::logger::pkg(|s| println!(\"{s}\")))`"
 "（[嵌入](embedding.md)）。offer `ink` 会经 `deps` 拉上 `ink_host`。"
 
-#: src/reference/stdlib.md:205
+#: src/reference/stdlib.md:206
 msgid ""
 "`[T]` is not a package: it is the one builtin sequence, growable in place "
 "([Built-in generic types](builtin-generic-types.md))."
@@ -27523,45 +27538,45 @@ msgstr ""
 "`[T]` 不是一个包：它是唯一的内置序列，就地增长（[内置泛型类型](builtin-"
 "generic-types.md)）。"
 
-#: src/reference/stdlib.md:208 src/reference/stdlib.md:449
+#: src/reference/stdlib.md:209 src/reference/stdlib.md:450
 msgid "member"
 msgstr "成员"
 
-#: src/reference/stdlib.md:210
+#: src/reference/stdlib.md:211
 msgid ""
 "literal `[a, b, c]`, repeat `[v; n]`, empty `let xs: [T] = [];` + `push`"
 msgstr "字面量 `[a, b, c]`、重复 `[v; n]`、空 `let xs: [T] = [];` + `push`"
 
-#: src/reference/stdlib.md:210
+#: src/reference/stdlib.md:211
 msgid "construction"
 msgstr "构造"
 
-#: src/reference/stdlib.md:211
+#: src/reference/stdlib.md:212
 msgid "`push(v) -> nil` / `pop() -> T`"
 msgstr "`push(v) -> nil` / `pop() -> T`"
 
-#: src/reference/stdlib.md:211
+#: src/reference/stdlib.md:212
 msgid "append; `pop` returns the removed element and **traps on empty**"
 msgstr "追加；`pop` 返回被移除的元素，且**对空触发陷阱**"
 
-#: src/reference/stdlib.md:212
+#: src/reference/stdlib.md:213
 msgid "`get`/`set` via `v[i]`, `for (x of v)`"
 msgstr "`get`/`set` via `v[i]`, `for (x of v)`"
 
-#: src/reference/stdlib.md:212
+#: src/reference/stdlib.md:213
 msgid ""
 "compiler-lowered; element reads/writes are plain `T`, and `for` snapshots "
 "the length at entry"
 msgstr "编译器降格；元素读写是普通 `T`，`for` 在进入时快照长度"
 
-#: src/reference/stdlib.md:214
+#: src/reference/stdlib.md:215
 msgid ""
 "compiler-lowered O(1) fixed-length window; stays attached on parent growth, "
 "and `push`/`pop` through it trap"
 msgstr ""
 "编译器下降的 O(1) 定长窗口；父数组增长时仍附着，透过它 `push`/`pop` 会陷阱"
 
-#: src/reference/stdlib.md:216
+#: src/reference/stdlib.md:217
 msgid ""
 "`[u8]` is the mutable byte builder: `bytes::from(a)` copies exactly the live "
 "octets into the immutable `bytes`; `bytes::zeroed(n)` allocates a zeroed "
@@ -27572,7 +27587,7 @@ msgstr ""
 "`bytes`；`bytes::zeroed(n)` 分配一个清零缓冲。`[T]` 没有声明成员，因此永远不"
 "能满足接口——`ArrFlow<T>` 与 `JsonArr<T>` 是它的带成员包装器。"
 
-#: src/reference/stdlib.md:224
+#: src/reference/stdlib.md:225
 msgid ""
 "`Flow<E>` chains the push contract: a type is iterable when it marks an "
 "`[iterable]` member, and a Flow wraps one drive in adapter stages — a "
@@ -27583,7 +27598,7 @@ msgstr ""
 "Flow 把一次驱动包进适配阶段——每个**阶段**一个闭包，绝不是每个元素。管线是清晰"
 "度档位；融合的内建循环仍是性能档位。"
 
-#: src/reference/stdlib.md:229
+#: src/reference/stdlib.md:230
 msgid ""
 "Entry and sink are **interfaces, satisfied structurally**: `IntoFlow<E>` is "
 "`fn into_flow(self) -> Flow<E>` — `Flow` itself carries the identity member "
@@ -27603,7 +27618,7 @@ msgstr ""
 "`SetFlow<T>`（用 `items()`）携带。没有任何东西被自动插入：调用点每次都拼写包"
 "装器。"
 
-#: src/reference/stdlib.md:240
+#: src/reference/stdlib.md:241
 msgid ""
 "```rut\n"
 "use flow::{ Flow, IntoFlow, FromFlow, ArrFlow };\n"
@@ -27639,50 +27654,50 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/stdlib.md:263
+#: src/reference/stdlib.md:264
 msgid "`x.into_flow() -> Flow<E>`"
 msgstr "`x.into_flow() -> Flow<E>`"
 
-#: src/reference/stdlib.md:263
+#: src/reference/stdlib.md:264
 msgid ""
 "the entry — `IntoFlow<E>`'s member; `Flow` carries the identity row, the "
 "wrappers `ArrFlow<T>` / `StrFlow` / `BytesFlow` carry the rest"
 msgstr "`ArrFlow<T>(arr)` / `StrFlow(s)` / `BytesFlow(b)`"
 
-#: src/reference/stdlib.md:264
+#: src/reference/stdlib.md:265
 msgid "`ArrFlow<T>(arr)` / `StrFlow(s)` / `BytesFlow(b)`"
 msgstr "`ArrFlow<T>(arr)` / `StrFlow(s)` / `BytesFlow(b)`"
 
-#: src/reference/stdlib.md:264
+#: src/reference/stdlib.md:265
 msgid ""
 "the adapters — newtype wrappers manufactured at the call site; a primitive "
 "or bare container cannot carry members, the wrapper does"
 msgstr ""
 
-#: src/reference/stdlib.md:265
+#: src/reference/stdlib.md:266
 msgid "`map<R>(f: fn(E) -> R) -> Flow<R>`"
 msgstr "`map<R>(f: fn(E) -> R) -> Flow<R>`"
 
-#: src/reference/stdlib.md:265
+#: src/reference/stdlib.md:266
 msgid ""
 "transform — introduces a new type variable, so annotate the lambda or spell "
 "the type argument; a fn path infers"
 msgstr ""
 "变换——引入新的类型变量，因此请标注 lambda 或写明类型实参；具名 fn 可自动推断"
 
-#: src/reference/stdlib.md:266
+#: src/reference/stdlib.md:267
 msgid "`filter(p: fn(E) -> bool) -> Self`"
 msgstr "`filter(p: fn(E) -> bool) -> Self`"
 
-#: src/reference/stdlib.md:266
+#: src/reference/stdlib.md:267
 msgid "keep the elements the predicate admits"
 msgstr "保留谓词放行的元素"
 
-#: src/reference/stdlib.md:267
+#: src/reference/stdlib.md:268
 msgid "`take(n)` / `skip(n)`"
 msgstr "`take(n)` / `skip(n)`"
 
-#: src/reference/stdlib.md:267
+#: src/reference/stdlib.md:268
 msgid ""
 "the first `n` / everything after the first `n` — the counter is a record the "
 "drive mutates, so a drained stage stays drained"
@@ -27690,7 +27705,7 @@ msgstr ""
 "前 `n` 个 / 跳过前 `n` 个之后的全部——计数器是一个由 drive 改动的记录，耗尽的"
 "阶段保持耗尽"
 
-#: src/reference/stdlib.md:268
+#: src/reference/stdlib.md:269
 msgid ""
 "`count() -> i32` / `for_each(f)` / `fold<R>(init, f) -> R` / `enumerate() -> "
 "Flow<(i32, E)>`"
@@ -27698,15 +27713,15 @@ msgstr ""
 "`count() -> i32` / `for_each(f)` / `fold<R>(init, f) -> R` / `enumerate() -> "
 "Flow<(i32, E)>`"
 
-#: src/reference/stdlib.md:268
+#: src/reference/stdlib.md:269
 msgid "the one-drive consumers"
 msgstr "单次 drive 的消费者"
 
-#: src/reference/stdlib.md:269
+#: src/reference/stdlib.md:270
 msgid "`W<T>::from_flow(it: Flow<E>) -> W<T>`"
 msgstr ""
 
-#: src/reference/stdlib.md:269
+#: src/reference/stdlib.md:270
 msgid ""
 "the sink — `FromFlow<E>`'s no-self member, carried by `ArrFlow<T>` and "
 "`SetFlow<T>`; `collected()` / `items()` unwrap the materialized container"
@@ -27714,23 +27729,23 @@ msgstr ""
 "汇点——`FromFlow<E>` 的无 self 成员，由 `ArrFlow<T>` 与 `SetFlow<T>` 携带；"
 "`collected()` / `items()` 解包实体化容器"
 
-#: src/reference/stdlib.md:270
+#: src/reference/stdlib.md:271
 msgid "`for (x of chain)`"
 msgstr "`for (x of chain)`"
 
-#: src/reference/stdlib.md:270
+#: src/reference/stdlib.md:271
 msgid ""
 "chains are iterable — the `[iterable]` member on `Flow<E>` feeds the "
 "ordinary desugar"
 msgstr ""
 
-#: src/reference/stdlib.md:272
+#: src/reference/stdlib.md:273
 msgid ""
 "**Import the interfaces you spell and the pipeline type**: `use flow::"
 "{ Flow, IntoFlow, FromFlow }` — the use-both law names each one."
 msgstr ""
 
-#: src/reference/stdlib.md:275
+#: src/reference/stdlib.md:276
 msgid ""
 "**Deferred, documented**: `IntoFlow` for the mapset — nmapset HAS the walk "
 "(its `[iterable] iterate` on both classes), but no `into_flow` member; the "
@@ -27749,11 +27764,11 @@ msgstr ""
 "`HashMap` 在 flow 中还没有包装器家族——json 的仅解码 `JMap*` 包装器是这样一个"
 "家族将遵循的先例）。"
 
-#: src/reference/stdlib.md:285
+#: src/reference/stdlib.md:286
 msgid "`nmapset` — `HashMap`/`HashSet`"
 msgstr "`nmapset`——`HashMap`/`HashSet`"
 
-#: src/reference/stdlib.md:287
+#: src/reference/stdlib.md:288
 msgid ""
 "Thin wrappers over the native key table (`nmap_host` rows): the whole state "
 "is one `opaque` handle, every method one host call."
@@ -27761,7 +27776,7 @@ msgstr ""
 "架在原生键表（`nmap_host` 行）之上的薄包装：全部状态就是一个 `opaque` 句柄，"
 "每个方法一次宿主调用。"
 
-#: src/reference/stdlib.md:290
+#: src/reference/stdlib.md:291
 msgid ""
 "```rut\n"
 "pub class HashMap<K requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | "
@@ -27780,7 +27795,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:303
+#: src/reference/stdlib.md:304
 msgid ""
 "Both classes designate `new` — `HashMap()` / `HashSet()` spell the "
 "construction; `with_capacity` stays a named constructor."
@@ -27788,7 +27803,7 @@ msgstr ""
 "两个类都指定 `new`——`HashMap()` / `HashSet()` 拼写构造；`with_capacity` 仍是"
 "命名构造器。"
 
-#: src/reference/stdlib.md:306
+#: src/reference/stdlib.md:307
 msgid ""
 "Laws: the key set is closed (no floats — no stable equality; encode a custom "
 "key canonically to `bytes`); `get` answers the stored cell, so two gets of "
@@ -27804,11 +27819,11 @@ msgstr ""
 "字节范围为键的 `*_range(parent, off, len)` 成员——范围键与其内容是同一个键，探"
 "查时不铸造任何键单元（[字符串视图](string-views.md)）。"
 
-#: src/reference/stdlib.md:314
+#: src/reference/stdlib.md:315
 msgid "`calc` — the generic float surface"
 msgstr "`calc`——泛型浮点表面"
 
-#: src/reference/stdlib.md:316
+#: src/reference/stdlib.md:317
 msgid ""
 "```rut\n"
 "use calc::{ math };\n"
@@ -27827,7 +27842,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:335
+#: src/reference/stdlib.md:336
 msgid ""
 "The surface is `calc`'s `math` module — bind it (`use calc::{ math }`) and "
 "reach the members qualified (`math::sqrt(x)`), or spell the path fully "
@@ -27857,11 +27872,11 @@ msgstr ""
 "的 `pub use` 再导出（调用方从不触碰宿主包）。整数数值方法是 core 的，不是 "
 "`calc` 的。"
 
-#: src/reference/stdlib.md:351
+#: src/reference/stdlib.md:352
 msgid "`json` — the serde package"
 msgstr "`json`——serde 包"
 
-#: src/reference/stdlib.md:353
+#: src/reference/stdlib.md:354
 msgid ""
 "Pure rut, zero host fns — offering json adds no host bindings. Its container "
 "wrapper families are json's OWN source, and `strbuild` and `nmapset` are "
@@ -27872,7 +27887,7 @@ msgstr ""
 "自己的源码，`strbuild` 与 `nmapset` 则是随行传递的普通 `deps`（[dependency "
 "kinds](dependency-kinds.md)）。"
 
-#: src/reference/stdlib.md:367
+#: src/reference/stdlib.md:368
 msgid ""
 "The cursor law: a cursor speaks JSON grammar, width lives in the schema (the "
 "wrappers), and the entry owns the one terminal door. The reader and writer "
@@ -27887,7 +27902,7 @@ msgstr ""
 "`end_array`、`finish`、`error`）；前进拥有逗号，第一个之后的成员/元素必须有一"
 "个。"
 
-#: src/reference/stdlib.md:374
+#: src/reference/stdlib.md:375
 msgid ""
 "**The pair law**: `(?T, ?E)` with exactly one nil — success = `(value, "
 "nil)`, failure = `(nil, err)`. Encode reports through the sink: `fn "
@@ -27898,7 +27913,7 @@ msgstr ""
 "`(nil, err)`。编码通过 sink 报告：`fn encode(self, w: JsonWriter) -> nil`，必"
 "须失败的成员调用 `w.fail(kind)`；入口的 `finish()` 拥有终端配对。"
 
-#: src/reference/stdlib.md:378
+#: src/reference/stdlib.md:379
 msgid ""
 "**Direct decode**: no intermediate document; a type's `decode` reads its "
 "expectations straight off the cursor. A `JsonArr<Row>` decode grows one "
@@ -27908,7 +27923,7 @@ msgstr ""
 "次 `JsonArr<Row>` 解码用 `push` 长出一个 `[Row]`，恰好铸造程序需要的值，且只"
 "铸一次。"
 
-#: src/reference/stdlib.md:381
+#: src/reference/stdlib.md:382
 msgid ""
 "**Satisfaction is structural**: your type satisfies `JsonSerialize`/"
 "`JsonDeserialize` by spelling the members in its own body — `pub fn "
@@ -27919,7 +27934,7 @@ msgstr ""
 "`JsonDeserialize`——`Row` 上的 `pub fn encode(self, w: JsonWriter) -> nil "
 "{ .. }`。json 拥有接口；用户类型无需请求即可满足。"
 
-#: src/reference/stdlib.md:385
+#: src/reference/stdlib.md:386
 msgid ""
 "**The wrapper law**: primitives and bare containers never satisfy — no "
 "inherent members to have. The wrapper families are the spelled, per-call "
@@ -27927,46 +27942,46 @@ msgid ""
 "is auto-inserted, forever."
 msgstr ""
 
-#: src/reference/stdlib.md:390
+#: src/reference/stdlib.md:391
 msgid "wrapper"
 msgstr ""
 
-#: src/reference/stdlib.md:390
+#: src/reference/stdlib.md:391
 msgid "wraps"
 msgstr ""
 
-#: src/reference/stdlib.md:392
+#: src/reference/stdlib.md:393
 msgid "`JsonI64` / `JsonF64` / `JsonBool` / `JsonStr`"
 msgstr ""
 
-#: src/reference/stdlib.md:392
+#: src/reference/stdlib.md:393
 msgid "`i64` / `f64` / `bool` / `str`"
 msgstr ""
 
-#: src/reference/stdlib.md:392
+#: src/reference/stdlib.md:393
 msgid "both directions; `get()` unwraps"
 msgstr ""
 
-#: src/reference/stdlib.md:393
+#: src/reference/stdlib.md:394
 msgid "`JsonU64`"
 msgstr ""
 
-#: src/reference/stdlib.md:393
+#: src/reference/stdlib.md:394
 msgid "`u64`"
 msgstr ""
 
-#: src/reference/stdlib.md:393
+#: src/reference/stdlib.md:394
 msgid ""
 "decode-only — satisfaction is per-interface, so it satisfies "
 "`JsonDeserialize` alone (an out-of-`i64`\\-range producer has no encode "
 "row); `get()` unwraps"
 msgstr ""
 
-#: src/reference/stdlib.md:394
+#: src/reference/stdlib.md:395
 msgid "`SOpt<T requires JsonSerialize \\| JsonDeserialize>`"
 msgstr "`SOpt<T requires JsonSerialize \\| JsonDeserialize>`"
 
-#: src/reference/stdlib.md:394
+#: src/reference/stdlib.md:395
 msgid ""
 "both; `nil` → `null`, `null` → `nil`; `get()` unwraps (admission needs ANY "
 "union member — `SOpt<JsonU64>` admits through `JsonDeserialize` — while the "
@@ -27977,24 +27992,24 @@ msgstr ""
 "——`SOpt<JsonU64>` 经 `JsonDeserialize` 获准——而 `encode` 成员才是只解码的 "
 "`T` 无法满足的那一个：`` `JsonU64` has no method `encode` ``）"
 
-#: src/reference/stdlib.md:395
+#: src/reference/stdlib.md:396
 msgid "`JsonArr<T requires JsonSerialize \\| JsonDeserialize>`"
 msgstr "`JsonArr<T requires JsonSerialize \\| JsonDeserialize>`"
 
-#: src/reference/stdlib.md:395
+#: src/reference/stdlib.md:396
 msgid "both; `to_arr()` unwraps"
 msgstr ""
 
-#: src/reference/stdlib.md:396
+#: src/reference/stdlib.md:397
 msgid ""
 "`JMapStr<V>` / `JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>`"
 msgstr ""
 
-#: src/reference/stdlib.md:396
+#: src/reference/stdlib.md:397
 msgid "`HashMap<K, V>` per key shape"
 msgstr ""
 
-#: src/reference/stdlib.md:396
+#: src/reference/stdlib.md:397
 msgid ""
 "decode-only (over nmapset's `HashMap`); `to_map()` unwraps — `JMapBytes` "
 "answers the bytes-keys disclosure, and `{}` is a legal empty map"
@@ -28002,15 +28017,15 @@ msgstr ""
 "仅解码（包装 nmapset 的 `HashMap`）；`to_map()` 解包——`JMapBytes` 应答 bytes "
 "键的披露，`{}` 是合法的空 map"
 
-#: src/reference/stdlib.md:397
+#: src/reference/stdlib.md:398
 msgid "`JSet<T requires JsonDeserialize>`"
 msgstr ""
 
-#: src/reference/stdlib.md:397
+#: src/reference/stdlib.md:398
 msgid "`HashSet<T>`"
 msgstr ""
 
-#: src/reference/stdlib.md:397
+#: src/reference/stdlib.md:398
 msgid ""
 "decode-only (over nmapset's `HashSet`); `to_set()` unwraps — "
 "**uninstantiable as declared**: nmapset's `HashSet<T>` requires a primitive "
@@ -28021,7 +28036,7 @@ msgstr ""
 "nmapset 的 `HashSet<T>` 要求原始键类型，而本行要求 `JsonDeserialize`，没有类"
 "型能同时满足两者"
 
-#: src/reference/stdlib.md:399
+#: src/reference/stdlib.md:400
 msgid ""
 "**Numbers**: `i64` accepts integer lexemes only (overflow/decimal lexeme = "
 "`WrongType`, never a silent wrap); `f64` parses IEEE-exact in the common "
@@ -28032,7 +28047,7 @@ msgstr ""
 "绕）；`f64` 在常见范围内按 IEEE 精确解析，范围之外误差 ±1 ulp（明示）；"
 "encode 通过 `w.number(f\"{v}\")` 渲染最短往返十进制。"
 
-#: src/reference/stdlib.md:403
+#: src/reference/stdlib.md:404
 msgid ""
 "**Depth**: capped at 128 both directions, recoverable "
 "(`DecodeErrorKind::Depth` / `EncodeErrorKind::Depth`)."
@@ -28040,7 +28055,7 @@ msgstr ""
 "**深度**：两个方向都以 128 封顶，可恢复（`DecodeErrorKind::Depth` / "
 "`EncodeErrorKind::Depth`）。"
 
-#: src/reference/stdlib.md:405
+#: src/reference/stdlib.md:406
 msgid ""
 "**Errors**: payloadless kind enums + fixed-field structs — `DecodeErrorKind "
 "{ Unexpected, Truncated, InvalidUtf8, WrongType, Depth, Trailing }`, "
@@ -28056,11 +28071,11 @@ msgstr ""
 "`expected`，encode 细节携带 `at` 和惰性构建的 `$.rows[3].name` 路径。"
 "`Misuse` 是数据，不是钳制：不平衡的栈、关闭错误种类、对象外的键，或悬空的键。"
 
-#: src/reference/stdlib.md:412
+#: src/reference/stdlib.md:413
 msgid "`decode_json_bytes` is strict UTF-8 (`InvalidUtf8`), never lossy."
 msgstr "`decode_json_bytes` 是严格 UTF-8（`InvalidUtf8`），绝不有损。"
 
-#: src/reference/stdlib.md:413
+#: src/reference/stdlib.md:414
 msgid ""
 "**Ownership**: json owns everything — the interfaces AND the container "
 "wrapper families (json's own source); `nmapset` is a plain `dep`, so the "
@@ -28071,7 +28086,7 @@ msgstr ""
 "`nmapset` 是普通 `dep`，因此包装器的 `use` 头在每个消费者的闭包里都可解析"
 "（[dependency kinds](dependency-kinds.md)）。"
 
-#: src/reference/stdlib.md:417
+#: src/reference/stdlib.md:418
 msgid ""
 "The writer accumulates through `strbuild`'s `StringBuilder`; the reader "
 "rides the core `code_at`/`starts_with` primitives and O(1) string views."
@@ -28079,11 +28094,11 @@ msgstr ""
 "写入器经由 `strbuild` 的 `StringBuilder` 累积；读取器借助 core 的 `code_at`/"
 "`starts_with` 原语和 O(1) 字符串视图。"
 
-#: src/reference/stdlib.md:421
+#: src/reference/stdlib.md:422
 msgid "`strbuild` — the builder"
 msgstr "`strbuild`——构建器"
 
-#: src/reference/stdlib.md:423
+#: src/reference/stdlib.md:424
 msgid ""
 "The builder is a host package now (the `ink`/`Logger` pattern): the "
 "`strbuild_host` decl pkg declares the five rows (`sb_new` / `sb_push` / "
@@ -28097,7 +28112,7 @@ msgstr ""
 "用域注册），`strbuild` 包把它们包成 `StringBuilder` 类。核心不自带字符串构建"
 "机构；offer strbuild 与安装函数体配套："
 
-#: src/reference/stdlib.md:430
+#: src/reference/stdlib.md:431
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -28115,21 +28130,21 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:451
+#: src/reference/stdlib.md:452
 msgid "`new()`"
 msgstr "`new()`"
 
-#: src/reference/stdlib.md:451
+#: src/reference/stdlib.md:452
 msgid ""
 "grow from small — the designated `[constructor]`: `StringBuilder()` spells it"
 msgstr ""
 "从小处开始增长——被指定的 `[constructor]`：`StringBuilder()` 拼写的就是它"
 
-#: src/reference/stdlib.md:452
+#: src/reference/stdlib.md:453
 msgid "`with_cap(cap: i32)`"
 msgstr "`with_cap(cap: i32)`"
 
-#: src/reference/stdlib.md:452
+#: src/reference/stdlib.md:453
 msgid ""
 "pre-size to an octet hint (negative traps; the hint is advisory — identical "
 "behavior for every cap)"
@@ -28137,35 +28152,35 @@ msgstr ""
 "按八位组提示预定尺寸（负数触发陷阱；提示仅供参考 —— 每个容量值的行为完全相"
 "同）"
 
-#: src/reference/stdlib.md:453
+#: src/reference/stdlib.md:454
 msgid "`append(self, value: str)`"
 msgstr "`append(self, value: str)`"
 
-#: src/reference/stdlib.md:453
+#: src/reference/stdlib.md:454
 msgid "amortized O(\\|s\\|), in place"
 msgstr "均摊 O(\\|s\\|)，就地追加"
 
-#: src/reference/stdlib.md:454
+#: src/reference/stdlib.md:455
 msgid "`append_code(self, cp: u32)`"
 msgstr "`append_code(self, cp: u32)`"
 
-#: src/reference/stdlib.md:454
+#: src/reference/stdlib.md:455
 msgid "one codepoint; invalid scalars mint U+FFFD"
 msgstr "一个码点；无效标量铸造 U+FFFD"
 
-#: src/reference/stdlib.md:455
+#: src/reference/stdlib.md:456
 msgid "codepoints so far, O(1)"
 msgstr "迄今为止的码点数，O(1)"
 
-#: src/reference/stdlib.md:456
+#: src/reference/stdlib.md:457
 msgid "`build() -> str`"
 msgstr "`build() -> str`"
 
-#: src/reference/stdlib.md:456
+#: src/reference/stdlib.md:457
 msgid "fresh immutable str; the builder keeps its buffer"
 msgstr "全新的不可变 str；构建器保留自己的缓冲区"
 
-#: src/reference/stdlib.md:458
+#: src/reference/stdlib.md:459
 msgid ""
 "Sharing is the default: appends through an alias (or a parameter) land in "
 "the caller's document; copies happen at exactly two engineered points — "
@@ -28179,7 +28194,7 @@ msgstr ""
 "方的堆预算（几何下一容量按记账收取），因此 wasm 的 4 MiB 上限对构建器增长的约"
 "束与对引擎分配完全一致。"
 
-#: src/reference/stdlib.md:465
+#: src/reference/stdlib.md:466
 msgid ""
 "Embedder side: `.pkg(rut_std::strbuild::pkg())` on the run chain. Offering "
 "`strbuild` pulls `strbuild_host` along (`deps`); offering `json` pulls both "
@@ -28189,7 +28204,7 @@ msgstr ""
 "经 `deps` 拉上 `strbuild_host`；offer `json` 两者都拉（它的写入器搭载在构建器"
 "上）。"
 
-#: src/reference/stdlib.md:469
+#: src/reference/stdlib.md:470
 msgid ""
 "For the common accumulator shape no builder is needed at all: `out = f\"{out}"
 "{t}\"` appends in place, linear in the total output ([f-strings](literals-"
@@ -28198,11 +28213,11 @@ msgstr ""
 "对常见的累加器形状，完全不需要构建器：`out = f\"{out}{t}\"` 就地追加，总输出"
 "量级为线性（[f 字符串](literals-and-inference.md)）。"
 
-#: src/reference/stdlib.md:473
+#: src/reference/stdlib.md:474
 msgid "`calc`'s company: `async`, `http`, and `sse`"
 msgstr "`calc` 的同伴：`async`、`http` 与 `sse`"
 
-#: src/reference/stdlib.md:475
+#: src/reference/stdlib.md:476
 msgid ""
 "`async_host` declares the engine rows (`__launch`, `__abort`, `__sleep`, "
 "`__sleep_yield`); `futures` restores the typed surface: `launch_future(f: "
@@ -28220,7 +28235,7 @@ msgstr ""
 "皆不 offer 的世界没有启动器（[已启动的 future](launched-futures.md)、[宿主 "
 "future](host-futures.md)）。"
 
-#: src/reference/stdlib.md:483
+#: src/reference/stdlib.md:484
 msgid ""
 "`http_host` declares the transport rows (three async, five sync readbacks) "
 "as a surface tree — `net/` carries the send + the response readbacks, "
@@ -28236,7 +28251,7 @@ msgstr ""
 "`Request` / `Response` / `ByteStream`（响应类旁边还有 `SendError` 详情结构"
 "体）——只在真正等待的点是异步的，而 `HttpClient()` 经由被指定的 `new` 构造："
 
-#: src/reference/stdlib.md:492
+#: src/reference/stdlib.md:493
 msgid ""
 "```rut\n"
 "use http::{ HttpClient, ClientQueryMethod };\n"
@@ -28255,7 +28270,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:508
+#: src/reference/stdlib.md:509
 msgid ""
 "`send` answers the **answer channel** — `(resp, err)`, exactly one side nil, "
 "always (json's law): success `(Response, nil)` — every status a program "
@@ -28277,7 +28292,7 @@ msgstr ""
 "`error()` 变为非 nil 并保持。reqwest 链路仅限原生构建；浏览器骑 `fetch`，任何"
 "嵌入方都能绑定自己的传输（[嵌入](embedding.md)）。"
 
-#: src/reference/stdlib.md:521
+#: src/reference/stdlib.md:522
 msgid ""
 "**Body xor stream — the one-shot law.** Each response's body is taken by "
 "exactly one lane: `await resp.body()` (the drain) or `resp.byte_stream()` "
@@ -28290,7 +28305,7 @@ msgstr ""
 "名的取用者退化：排干应答为空，第二次铸造应答一个死 reader，其 `next()` 是立即"
 "的 EOF——绝不是陷阱。"
 
-#: src/reference/stdlib.md:527
+#: src/reference/stdlib.md:528
 msgid ""
 "**Backpressure is real.** The stream lane is bounded: once ~1 MiB (64 × 16 "
 "KiB pump chunks) sits queued and unread, the producer parks — one chunk may "
@@ -28305,7 +28320,7 @@ msgstr ""
 "律；没有任何东西提前读取。排干依法豁免——它的答案就是整个响应体，门控在那里一"
 "无所获。"
 
-#: src/reference/stdlib.md:535
+#: src/reference/stdlib.md:536
 msgid ""
 "**Cancel is the wire-abort.** Cancelling the frame parked on a row future — "
 "a `select2`/`select_all` loser, or `LaunchedFutureHandle::abort()` "
@@ -28320,14 +28335,14 @@ msgstr ""
 "下，连接关闭，其余读取者退化为 `nil` 且 `read_error() == \"cancelled\"`——绝不"
 "是陷阱。已明示的边缘："
 
-#: src/reference/stdlib.md:544
+#: src/reference/stdlib.md:545
 msgid ""
 "cancel lands BETWEEN chunks — a blocking read already in flight still "
 "completes, and its bytes arrive as data;"
 msgstr ""
 "取消落在数据块之间——已在飞行中的阻塞式读取仍会完成，其字节作为数据到达；"
 
-#: src/reference/stdlib.md:546
+#: src/reference/stdlib.md:547
 msgid ""
 "a cancel before the headers (`send` still waiting) is best-effort: the "
 "worker runs to its blocking completion and the late response is simply never "
@@ -28336,7 +28351,7 @@ msgstr ""
 "响应头之前的取消（`send` 仍在等待）是尽力而为：worker 跑完它的阻塞式完成，迟"
 "到的响应只是永不入账；"
 
-#: src/reference/stdlib.md:549
+#: src/reference/stdlib.md:550
 msgid ""
 "only the frame parked directly on the row future carries the abort — a user "
 "wrapper cancelled above its `await` clears only its own pending edge; the "
@@ -28346,7 +28361,7 @@ msgstr ""
 "掉自己的 pending 边；行帧（这条线）继续运行（[宿主 future 桥](host-"
 "futures.md)）；"
 
-#: src/reference/stdlib.md:553
+#: src/reference/stdlib.md:554
 msgid ""
 "an abandoned stream — minted, never drained, never cancelled — parks its "
 "pump at the budget plateau: the connection and the ~1 MiB queue stay until "
@@ -28357,7 +28372,7 @@ msgstr ""
 "1 MiB 的队列会一直留到读取帧被取消或会话结束。有界，但不是免费的：不读的东西"
 "就取消它。"
 
-#: src/reference/stdlib.md:558
+#: src/reference/stdlib.md:559
 msgid ""
 "`sse` is pure rut over the bytes pair — no host rows of its own — with two "
 "deps: `http` (the client, for `EventSource`'s reconnects) and `futures` "
@@ -28387,7 +28402,7 @@ msgstr ""
 "`close()` 是你唯一的旋钮。**`EventSource::follow(client, url)` + "
 "`.header(name, value)` 链式拼写，`await src.next()` 应答 `?SseEvent`："
 
-#: src/reference/stdlib.md:576
+#: src/reference/stdlib.md:577
 msgid ""
 "```rut\n"
 "let src = EventSource::follow(client, url)\n"
@@ -28401,7 +28416,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:587
+#: src/reference/stdlib.md:588
 msgid ""
 "The door laws: the reconnect delay is the last `retry:` seen, else the 3000 "
 "ms default; a reconnect that answers a status other than 200 ENDS the source "
@@ -28420,11 +28435,11 @@ msgstr ""
 "`retry_hint()` 是规范的缓冲与重连时间的可观测回读。对非 http 的字节源，"
 "`SseParser` 是同步引擎——`feed(chunk)` / `next()`——同一文法，没有连接。"
 
-#: src/reference/stdlib.md:598
+#: src/reference/stdlib.md:599
 msgid "Offering"
 msgstr ""
 
-#: src/reference/stdlib.md:600
+#: src/reference/stdlib.md:601
 msgid ""
 "`core` is auto-offered — every compilation unit is offered core's compiled "
 "surface, and `core`'s own manifest declares its `core_host` dep. `calc` and "
@@ -28441,7 +28456,7 @@ msgstr ""
 "(embedding.md)）。`rut` CLI 会 offer 松散文件 `use` 点名的树包（[rut CLI]"
 "(cli.md)）。"
 
-#: src/reference/stdlib.md:609
+#: src/reference/stdlib.md:610
 msgid ""
 "The rut packages over host rows (`ink`, `strbuild`, `nmapset`, `futures`, "
 "`http`) pull their decl pkg along (`deps`) — the embedder pairs the mount "
@@ -28458,7 +28473,7 @@ msgstr ""
 "`futures` 是它的deps）；没有特殊编译车道——每个模块都链接（[the compiler "
 "pipeline](compiler.md)）。"
 
-#: src/reference/stdlib.md:616
+#: src/reference/stdlib.md:617
 msgid ""
 "Generic exports link on their own: instantiation happens where the body "
 "lives, consumers request it, and `[i64]` is one type program-wide ([the "
@@ -30707,12 +30722,12 @@ msgstr "`str::from_code(n)`——一个码点到 `str`"
 
 #: src/reference/typed-bytecode.md:126
 msgid ""
-"Everything else rut spells with a name is ordinary rut code (`[T]`'s "
-"methods) or a bodyless host function. There is no `strcat` op and no "
-"template op."
+"Everything else rut spells with a name is a fused array native, ordinary rut "
+"code (a class's methods), or a bodyless host function. There is no `strcat` "
+"op and no template op."
 msgstr ""
-"其余 rut 用名字拼出的东西都是普通 rut 代码（`[T]` 的方法）或无函数体的宿主函"
-"数。没有 `strcat` 操作，也没有模板操作。"
+"其余 rut 用名字拼出的东西都是融合数组 native、普通 rut 代码（类的方法）或无函"
+"数体的宿主函数。没有 `strcat` 操作，也没有模板操作。"
 
 #: src/reference/typed-bytecode.md:130
 msgid "What is not an op"
@@ -34472,7 +34487,13 @@ msgstr "`nmapset`"
 msgid "native-key maps/sets over `nmap_host`"
 msgstr "架在 `nmap_host` 之上的原生键 map/set"
 
-#: src/reference/project-structure.md:292
+#: src/reference/project-structure.md:291
+msgid ""
+"the pure-rut event-stream pkg (over `http` + `futures`) — `EventSource` "
+"reconnects + `SseParser`"
+msgstr "基于 `http` + `futures` 的纯 rut 事件流包——`EventSource` 重连 + `SseParser`"
+
+#: src/reference/project-structure.md:293
 msgid ""
 "Nothing in the engine knows the swappable packages' names — deps are "
 "resolved by name from manifests; a host may replace the non-`core` set "
@@ -34481,7 +34502,7 @@ msgstr ""
 "引擎不知道任何可替换包的名字——deps 按名字从清单解析；宿主可以把非 `core` 集合"
 "整体换掉（[Embedding and nativemodules](embedding.md)）。"
 
-#: src/reference/project-structure.md:298
+#: src/reference/project-structure.md:299
 msgid ""
 "`demo/` is a React + rspack + TypeScript page over the wasm build. The wasm "
 "ABI is two calls — `compile(src)` returning diagnostics, an AST dump, an IR "

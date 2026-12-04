@@ -210,8 +210,9 @@ zoom regardless; Android forgoes it (honest trade, not a silent one).
   what it produced; there is nothing to match against.
 - **The wasm host mounts a slice, not the whole std**: ink,
   nmapset (+ the `nmap_host` bindings), flow, futures, async_host,
-  strbuild, json, calc (+math), and the `ink_host`/`strbuild_host`/
-  `calc_host` surfaces — the core prelude rides free of rows. `await`
+  strbuild, json, http, calc (+math), and the `ink_host`/
+  `strbuild_host`/`calc_host` surfaces — the core prelude rides free
+  of rows. `await`
   runs against the mounted async host (`async_host` + the `futures`
   package); bare `select` is an ordinary identifier — the racers are
   `futures`' `select2`/`select_all`.

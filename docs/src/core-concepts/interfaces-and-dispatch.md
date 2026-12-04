@@ -248,9 +248,8 @@ returns `false`. The loop variable is ONE variable reassigned per
 iteration — the same law the fused index loops follow (the capture
 law treats the two forms identically; see
 [functions, closures, and generics](../reference/functions-closures-generics.md)).
-The built-in sequences (`[T]`, `str`, `bytes`, and the standard
-growable `[T]`) keep fused index loops instead; they never pay a
-per-element call.
+The built-in sequences (`[T]`, `str`, `bytes`) keep fused index loops
+instead; they never pay a per-element call.
 
 ## Engine contracts are not interfaces
 

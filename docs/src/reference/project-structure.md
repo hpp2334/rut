@@ -288,6 +288,7 @@ demand:
 | `flow` | the push pipeline (`Flow<E>`; its `ArrFlow`/`SetFlow` wrappers over the builtin `[T]`/`nmapset`) |
 | `json` | the serde pkg — owns the wrapper families over `[T]`/`nmapset`, plain `deps` ([Dependency kinds](dependency-kinds.md)) |
 | `nmapset` | native-key maps/sets over `nmap_host` |
+| `sse` | the pure-rut event-stream pkg (over `http` + `futures`) — `EventSource` reconnects + `SseParser` |
 
 Nothing in the engine knows the swappable packages' names — deps are
 resolved by name from manifests; a host may replace the non-`core`

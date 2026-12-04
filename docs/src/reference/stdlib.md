@@ -165,6 +165,7 @@ declaration surface whose bodies the embedder binds.
 | `calc_host` | host pkg | the math rows + the `PI` constants (bound bare at its root, re-exported through `calc`'s `math`) |
 | `async_host` / `futures` | host pkg + rut pkg | the launcher rows; `launch_future` / `sleep` |
 | `http_host` / `http` | host pkg (a mod-tree surface: `net/` + `stream/`) + rut pkg | the std HTTP lanes |
+| `sse` | rut pkg (over `http` + `futures`) | the WHATWG `text/event-stream` surface — `EventSource` reconnects + `SseParser` |
 | `bench-cross` | host pkg | the crossing-tax benchmark rows |
 
 ### `ink_host` and `ink` — logging

@@ -20,13 +20,11 @@ declaration table too: a pkg may `use` exactly the heads its own
 manifest names (mounting stays transitive, but a head riding someone
 else's `deps` is mounted-not-nameable — the D5 diagnostic names the
 mount edge and the row to add; the old ambient tier is gone).
-`00`/`01`/`02` declare their third-party pkgs as URL rows pinned to
-the committed artifacts (`json` + `nmapset` for `02` — the generic
-owners, served from the committed source zips and monomorphizing at
-the link); `calc` is a declared path row into the toolchain tree
-wherever a program names it (`01`/`02` spell the row; `00` never uses
-`calc` and declares nothing for it), and their embedders
-(`src/main.rs`, `tests/session.rs`) mount through the manifest lane
+`02` declares its third-party pkgs as URL rows pinned to the
+committed artifacts (`json` + `nmapset` — the generic owners, served
+from the committed source zips and monomorphizing at the link);
+`00` and `01` declare no deps. Their embedders (`src/main.rs`,
+`tests/session.rs`) mount through the manifest lane
 (the packer over the primed depot — the committed artifacts ARE the
 depot, the gates never touch the network) instead of in-code
 `mount_dir` calls — same host half, new mount lane. `03`'s plugin

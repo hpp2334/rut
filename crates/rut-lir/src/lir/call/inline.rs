@@ -251,9 +251,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 iface_origins.push(arg_tys[i]);
             }
         }
-        // small instance methods inline at the call site: the class's
-        // `push`/`pop`/`freeze` are rut code, so an interpreted
-        // frame per call is the cost of the design; inlining removes it
+        // small instance methods inline at the call site: a class's
+        // `push`/`pop` are rut code, so an interpreted frame per call
+        // is the cost of the design; inlining removes it
         // (generic methods never inline — the generic-method gate inside)
         if self.try_inline_method(
             dname, &subst, self_ty, mnode, mname, rreg, &aregs, &ptys, ret_ty, sp,

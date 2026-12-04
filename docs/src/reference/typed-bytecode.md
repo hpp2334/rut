@@ -123,9 +123,9 @@ compiled-in table:
 | `StrStartsWith` | the prefix test at the string's start, compared host-side; offset cases spell `slice(pos, len)` and test the window |
 | `StrFromCode` | `str::from_code(n)` — one codepoint to `str` |
 
-Everything else rut spells with a name is ordinary rut code (`[T]`'s
-methods) or a bodyless host function. There is no `strcat` op and no
-template op.
+Everything else rut spells with a name is a fused array native,
+ordinary rut code (a class's methods), or a bodyless host function.
+There is no `strcat` op and no template op.
 
 ## What is not an op
 

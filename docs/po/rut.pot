@@ -33,7 +33,7 @@ msgid "Your first rut program"
 msgstr ""
 
 #: src/SUMMARY.md:11 src/quick-start/playground.md:1
-#: src/reference/project-structure.md:296
+#: src/reference/project-structure.md:297
 msgid "The playground"
 msgstr ""
 
@@ -995,9 +995,10 @@ msgstr ""
 #: src/quick-start/first-program.md:138
 msgid ""
 "Two of those lines pin the binding law: `const flags` opts out — the name "
-"`flags` itself never rebinds (writes through the vec still work; `const` is "
-"shallow) — while `let sum` is mutable by default and the loop body reassigns "
-"it freely (see [values and variables](../tutorial/values-and-variables.md))."
+"`flags` itself never rebinds (writes through the array still work; `const` "
+"is shallow) — while `let sum` is mutable by default and the loop body "
+"reassigns it freely (see [values and "
+"variables](../tutorial/values-and-variables.md))."
 msgstr ""
 
 #: src/quick-start/first-program.md:144
@@ -4905,7 +4906,7 @@ msgid ""
 "NAN };`. The float constants live in `calc`."
 msgstr ""
 
-#: src/tutorial/stdlib.md:165 src/reference/stdlib.md:203
+#: src/tutorial/stdlib.md:165 src/reference/stdlib.md:204
 msgid "`[T]` — the builtin sequence"
 msgstr ""
 
@@ -4991,7 +4992,7 @@ msgid ""
 "/ `HashSet()` are the designated `new`; `with_capacity(n)` stays named."
 msgstr ""
 
-#: src/tutorial/stdlib.md:239 src/reference/stdlib.md:222
+#: src/tutorial/stdlib.md:239 src/reference/stdlib.md:223
 msgid "`flow` — the push pipeline"
 msgstr ""
 
@@ -5490,7 +5491,7 @@ msgid ""
 msgstr ""
 
 #: src/core-concepts/design-goals.md:132 src/core-concepts/reified-types.md:139
-#: src/core-concepts/interfaces-and-dispatch.md:280
+#: src/core-concepts/interfaces-and-dispatch.md:279
 #: src/core-concepts/memory.md:206
 msgid "What this buys you"
 msgstr ""
@@ -5820,9 +5821,9 @@ msgstr ""
 
 #: src/core-concepts/everything-is-a-value.md:198
 msgid ""
-"**Containers of primitives stay flat.** A fixed `[i32]` is a packed `i32` "
-"buffer; growable sequences of primitives store raw payloads with a one-byte "
-"nil tag — no per-element heap box."
+"**Containers of primitives stay flat.** A growable `[i32]` is a packed `i32` "
+"buffer; the nullable-element array `[?i32]` stores raw payloads with a "
+"one-byte nil tag — no per-element heap box."
 msgstr ""
 
 #: src/core-concepts/everything-is-a-value.md:201
@@ -6479,15 +6480,15 @@ msgid ""
 "— the same law the fused index loops follow (the capture law treats the two "
 "forms identically; see [functions, closures, and "
 "generics](../reference/functions-closures-generics.md)). The built-in "
-"sequences (`[T]`, `str`, `bytes`, and the standard growable `[T]`) keep "
-"fused index loops instead; they never pay a per-element call."
+"sequences (`[T]`, `str`, `bytes`) keep fused index loops instead; they never "
+"pay a per-element call."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:255
+#: src/core-concepts/interfaces-and-dispatch.md:254
 msgid "Engine contracts are not interfaces"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:257
+#: src/core-concepts/interfaces-and-dispatch.md:256
 msgid ""
 "The engine's own contracts stand alone — no polymorphism machinery, no "
 "member-set checks: the bracket markers `[disposal]`, `[iterable]`, and "
@@ -6504,11 +6505,11 @@ msgid ""
 "heap](../reference/rc-heap.md)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:273
+#: src/core-concepts/interfaces-and-dispatch.md:272
 msgid "Equality is not an interface"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:275
+#: src/core-concepts/interfaces-and-dispatch.md:274
 msgid ""
 "`==` is built-in and cannot be opted into or out of: primitives compare by "
 "value, `str`/`bytes` by content, everything else by cell identity. "
@@ -6516,20 +6517,20 @@ msgid ""
 "rules. See [everything is a value](everything-is-a-value.md)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:282
+#: src/core-concepts/interfaces-and-dispatch.md:281
 msgid ""
 "**Structural satisfaction keeps the surface small**: one mechanism (the "
 "member set), one checking moment (the boundary), no registry to reason about "
 "— a type's capability is readable off its own body."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:285
+#: src/core-concepts/interfaces-and-dispatch.md:284
 msgid ""
 "**The two-rule law** makes dispatch predictable: you can tell, per call "
 "site, whether you are paying a hop."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:287
+#: src/core-concepts/interfaces-and-dispatch.md:286
 msgid ""
 "**The boundary check** keeps costs local: satisfaction is proved where the "
 "value crosses, the itable row is filled right there, and nothing anywhere "
@@ -10026,7 +10027,7 @@ msgid "`literals`"
 msgstr ""
 
 #: src/examples/playground-corpus.md:52
-msgid "numeric suffixes, plain/raw/format strings, fixed `[T]`, bytes buffers"
+msgid "numeric suffixes, plain/raw/format strings, growable `[T]`, bytes buffers"
 msgstr ""
 
 #: src/examples/playground-corpus.md:52
@@ -11582,7 +11583,7 @@ msgstr ""
 msgid "seq"
 msgstr ""
 
-#: src/reference/primitive-types.md:15 src/reference/stdlib.md:395
+#: src/reference/primitive-types.md:15 src/reference/stdlib.md:396
 msgid "`[T]`"
 msgstr ""
 
@@ -11598,7 +11599,7 @@ msgstr ""
 
 #: src/reference/primitive-types.md:16
 #: src/reference/builtin-generic-types.md:80
-#: src/reference/by-reference-and-nullable.md:66 src/reference/stdlib.md:394
+#: src/reference/by-reference-and-nullable.md:66 src/reference/stdlib.md:395
 msgid "`?T`"
 msgstr ""
 
@@ -11924,12 +11925,12 @@ msgstr ""
 msgid "element access; out-of-bounds traps"
 msgstr ""
 
-#: src/reference/builtin-generic-types.md:52 src/reference/stdlib.md:213
-#: src/reference/stdlib.md:455
+#: src/reference/builtin-generic-types.md:52 src/reference/stdlib.md:214
+#: src/reference/stdlib.md:456
 msgid "`len() -> i32`"
 msgstr ""
 
-#: src/reference/builtin-generic-types.md:52 src/reference/stdlib.md:213
+#: src/reference/builtin-generic-types.md:52 src/reference/stdlib.md:214
 msgid "the live element count"
 msgstr ""
 
@@ -11941,7 +11942,7 @@ msgstr ""
 msgid "snapshot iteration; `x` is the shared element"
 msgstr ""
 
-#: src/reference/builtin-generic-types.md:54 src/reference/stdlib.md:214
+#: src/reference/builtin-generic-types.md:54 src/reference/stdlib.md:215
 msgid "`slice(from, to) -> ?[T]`"
 msgstr ""
 
@@ -13658,7 +13659,7 @@ msgid "marker"
 msgstr ""
 
 #: src/reference/classes.md:101 src/reference/stdlib.md:156
-#: src/reference/stdlib.md:261
+#: src/reference/stdlib.md:262
 msgid "surface"
 msgstr ""
 
@@ -19929,7 +19930,7 @@ msgstr ""
 msgid "`bench_cross::pkg()`"
 msgstr ""
 
-#: src/reference/embedding.md:469 src/reference/stdlib.md:168
+#: src/reference/embedding.md:469 src/reference/stdlib.md:169
 msgid "the crossing-tax benchmark rows"
 msgstr ""
 
@@ -21173,8 +21174,8 @@ msgid "emitted row"
 msgstr ""
 
 #: src/reference/host-fns.md:306 src/reference/stdlib.md:52
-#: src/reference/stdlib.md:208 src/reference/stdlib.md:261
-#: src/reference/stdlib.md:449 src/reference/typed-bytecode.md:101
+#: src/reference/stdlib.md:209 src/reference/stdlib.md:262
+#: src/reference/stdlib.md:450 src/reference/typed-bytecode.md:101
 #: src/reference/project-structure.md:59 src/reference/cli.md:401
 #: src/reference/glossary.md:9
 msgid "meaning"
@@ -21866,7 +21867,7 @@ msgid "`core_host`"
 msgstr ""
 
 #: src/reference/stdlib.md:24 src/reference/stdlib.md:158
-#: src/reference/stdlib.md:165 src/reference/stdlib.md:168
+#: src/reference/stdlib.md:165 src/reference/stdlib.md:169
 msgid "host pkg"
 msgstr ""
 
@@ -22038,7 +22039,7 @@ msgstr ""
 msgid "class"
 msgstr ""
 
-#: src/reference/stdlib.md:108 src/reference/stdlib.md:390
+#: src/reference/stdlib.md:108 src/reference/stdlib.md:391
 msgid "members"
 msgstr ""
 
@@ -22304,22 +22305,36 @@ msgstr ""
 msgid "the std HTTP lanes"
 msgstr ""
 
+#: src/reference/stdlib.md:168 src/reference/project-structure.md:291
+msgid "`sse`"
+msgstr ""
+
 #: src/reference/stdlib.md:168
+msgid "rut pkg (over `http` + `futures`)"
+msgstr ""
+
+#: src/reference/stdlib.md:168
+msgid ""
+"the WHATWG `text/event-stream` surface — `EventSource` reconnects + "
+"`SseParser`"
+msgstr ""
+
+#: src/reference/stdlib.md:169
 msgid "`bench-cross`"
 msgstr ""
 
-#: src/reference/stdlib.md:170
+#: src/reference/stdlib.md:171
 msgid "`ink_host` and `ink` — logging"
 msgstr ""
 
-#: src/reference/stdlib.md:172
+#: src/reference/stdlib.md:173
 msgid ""
 "There is no global output built-in. All logging goes through a used logger; "
 "the host owns the sink, and an uninstalled sink is a silent no-op — a script "
 "cannot accidentally spam an embedded host's stdout."
 msgstr ""
 
-#: src/reference/stdlib.md:176
+#: src/reference/stdlib.md:177
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -22331,102 +22346,102 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:189
+#: src/reference/stdlib.md:190
 msgid ""
 "`Logger(\"app\")` constructs through the class's `[constructor]` member — "
 "the call form spells the construction."
 msgstr ""
 
-#: src/reference/stdlib.md:192
+#: src/reference/stdlib.md:193
 msgid "method"
 msgstr ""
 
-#: src/reference/stdlib.md:192
+#: src/reference/stdlib.md:193
 msgid "level passed to `ink_host`"
 msgstr ""
 
-#: src/reference/stdlib.md:194
+#: src/reference/stdlib.md:195
 msgid "`debug(msg)`"
 msgstr ""
 
-#: src/reference/stdlib.md:194
+#: src/reference/stdlib.md:195
 msgid "0"
 msgstr ""
 
-#: src/reference/stdlib.md:195
+#: src/reference/stdlib.md:196
 msgid "`info(msg)` / `log(msg)`"
 msgstr ""
 
-#: src/reference/stdlib.md:195 src/reference/frontend.md:107
+#: src/reference/stdlib.md:196 src/reference/frontend.md:107
 msgid "1"
 msgstr ""
 
-#: src/reference/stdlib.md:196
+#: src/reference/stdlib.md:197
 msgid "`warn(msg)`"
 msgstr ""
 
-#: src/reference/stdlib.md:196 src/reference/frontend.md:108
+#: src/reference/stdlib.md:197 src/reference/frontend.md:108
 msgid "2"
 msgstr ""
 
-#: src/reference/stdlib.md:197
+#: src/reference/stdlib.md:198
 msgid "`error(msg)`"
 msgstr ""
 
-#: src/reference/stdlib.md:197 src/reference/frontend.md:109
+#: src/reference/stdlib.md:198 src/reference/frontend.md:109
 msgid "3"
 msgstr ""
 
-#: src/reference/stdlib.md:199
+#: src/reference/stdlib.md:200
 msgid ""
 "Embedder side: `.pkg(rut_std::logger::pkg(|s| println!(\"{s}\")))` on the "
 "run chain ([embedding](embedding.md)). Offering `ink` pulls `ink_host` along "
 "(`deps`)."
 msgstr ""
 
-#: src/reference/stdlib.md:205
+#: src/reference/stdlib.md:206
 msgid ""
 "`[T]` is not a package: it is the one builtin sequence, growable in place "
 "([Built-in generic types](builtin-generic-types.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:208 src/reference/stdlib.md:449
+#: src/reference/stdlib.md:209 src/reference/stdlib.md:450
 msgid "member"
 msgstr ""
 
-#: src/reference/stdlib.md:210
+#: src/reference/stdlib.md:211
 msgid "literal `[a, b, c]`, repeat `[v; n]`, empty `let xs: [T] = [];` + `push`"
 msgstr ""
 
-#: src/reference/stdlib.md:210
+#: src/reference/stdlib.md:211
 msgid "construction"
 msgstr ""
 
-#: src/reference/stdlib.md:211
+#: src/reference/stdlib.md:212
 msgid "`push(v) -> nil` / `pop() -> T`"
 msgstr ""
 
-#: src/reference/stdlib.md:211
+#: src/reference/stdlib.md:212
 msgid "append; `pop` returns the removed element and **traps on empty**"
 msgstr ""
 
-#: src/reference/stdlib.md:212
+#: src/reference/stdlib.md:213
 msgid "`get`/`set` via `v[i]`, `for (x of v)`"
 msgstr ""
 
-#: src/reference/stdlib.md:212
+#: src/reference/stdlib.md:213
 msgid ""
 "compiler-lowered; element reads/writes are plain `T`, and `for` snapshots "
 "the length at entry"
 msgstr ""
 
-#: src/reference/stdlib.md:214
+#: src/reference/stdlib.md:215
 msgid ""
 "compiler-lowered O(1) fixed-length window; stays attached on parent growth, "
 "and `push`/`pop` through it trap"
 msgstr ""
 
-#: src/reference/stdlib.md:216
+#: src/reference/stdlib.md:217
 msgid ""
 "`[u8]` is the mutable byte builder: `bytes::from(a)` copies exactly the live "
 "octets into the immutable `bytes`; `bytes::zeroed(n)` allocates a zeroed "
@@ -22434,7 +22449,7 @@ msgid ""
 "`ArrFlow<T>` and `JsonArr<T>` are its member-bearing wrappers."
 msgstr ""
 
-#: src/reference/stdlib.md:224
+#: src/reference/stdlib.md:225
 msgid ""
 "`Flow<E>` chains the push contract: a type is iterable when it marks an "
 "`[iterable]` member, and a Flow wraps one drive in adapter stages — a "
@@ -22442,7 +22457,7 @@ msgid ""
 "fused built-in loops stay the perf tier."
 msgstr ""
 
-#: src/reference/stdlib.md:229
+#: src/reference/stdlib.md:230
 msgid ""
 "Entry and sink are **interfaces, satisfied structurally**: `IntoFlow<E>` is "
 "`fn into_flow(self) -> Flow<E>` — `Flow` itself carries the identity member "
@@ -22455,7 +22470,7 @@ msgid ""
 "wrapper, every time."
 msgstr ""
 
-#: src/reference/stdlib.md:240
+#: src/reference/stdlib.md:241
 msgid ""
 "```rut\n"
 "use flow::{ Flow, IntoFlow, FromFlow, ArrFlow };\n"
@@ -22475,91 +22490,91 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:263
+#: src/reference/stdlib.md:264
 msgid "`x.into_flow() -> Flow<E>`"
 msgstr ""
 
-#: src/reference/stdlib.md:263
+#: src/reference/stdlib.md:264
 msgid ""
 "the entry — `IntoFlow<E>`'s member; `Flow` carries the identity row, the "
 "wrappers `ArrFlow<T>` / `StrFlow` / `BytesFlow` carry the rest"
 msgstr ""
 
-#: src/reference/stdlib.md:264
+#: src/reference/stdlib.md:265
 msgid "`ArrFlow<T>(arr)` / `StrFlow(s)` / `BytesFlow(b)`"
 msgstr ""
 
-#: src/reference/stdlib.md:264
+#: src/reference/stdlib.md:265
 msgid ""
 "the adapters — newtype wrappers manufactured at the call site; a primitive "
 "or bare container cannot carry members, the wrapper does"
 msgstr ""
 
-#: src/reference/stdlib.md:265
+#: src/reference/stdlib.md:266
 msgid "`map<R>(f: fn(E) -> R) -> Flow<R>`"
 msgstr ""
 
-#: src/reference/stdlib.md:265
+#: src/reference/stdlib.md:266
 msgid ""
 "transform — introduces a new type variable, so annotate the lambda or spell "
 "the type argument; a fn path infers"
 msgstr ""
 
-#: src/reference/stdlib.md:266
+#: src/reference/stdlib.md:267
 msgid "`filter(p: fn(E) -> bool) -> Self`"
 msgstr ""
 
-#: src/reference/stdlib.md:266
+#: src/reference/stdlib.md:267
 msgid "keep the elements the predicate admits"
 msgstr ""
 
-#: src/reference/stdlib.md:267
+#: src/reference/stdlib.md:268
 msgid "`take(n)` / `skip(n)`"
 msgstr ""
 
-#: src/reference/stdlib.md:267
+#: src/reference/stdlib.md:268
 msgid ""
 "the first `n` / everything after the first `n` — the counter is a record the "
 "drive mutates, so a drained stage stays drained"
 msgstr ""
 
-#: src/reference/stdlib.md:268
+#: src/reference/stdlib.md:269
 msgid ""
 "`count() -> i32` / `for_each(f)` / `fold<R>(init, f) -> R` / `enumerate() -> "
 "Flow<(i32, E)>`"
 msgstr ""
 
-#: src/reference/stdlib.md:268
+#: src/reference/stdlib.md:269
 msgid "the one-drive consumers"
 msgstr ""
 
-#: src/reference/stdlib.md:269
+#: src/reference/stdlib.md:270
 msgid "`W<T>::from_flow(it: Flow<E>) -> W<T>`"
 msgstr ""
 
-#: src/reference/stdlib.md:269
+#: src/reference/stdlib.md:270
 msgid ""
 "the sink — `FromFlow<E>`'s no-self member, carried by `ArrFlow<T>` and "
 "`SetFlow<T>`; `collected()` / `items()` unwrap the materialized container"
 msgstr ""
 
-#: src/reference/stdlib.md:270
+#: src/reference/stdlib.md:271
 msgid "`for (x of chain)`"
 msgstr ""
 
-#: src/reference/stdlib.md:270
+#: src/reference/stdlib.md:271
 msgid ""
 "chains are iterable — the `[iterable]` member on `Flow<E>` feeds the "
 "ordinary desugar"
 msgstr ""
 
-#: src/reference/stdlib.md:272
+#: src/reference/stdlib.md:273
 msgid ""
 "**Import the interfaces you spell and the pipeline type**: `use flow::{ "
 "Flow, IntoFlow, FromFlow }` — the use-both law names each one."
 msgstr ""
 
-#: src/reference/stdlib.md:275
+#: src/reference/stdlib.md:276
 msgid ""
 "**Deferred, documented**: `IntoFlow` for the mapset — nmapset HAS the walk "
 "(its `[iterable] iterate` on both classes), but no `into_flow` member; the "
@@ -22571,17 +22586,17 @@ msgid ""
 "decode-only `JMap*` wrappers are the precedent such a family would follow)."
 msgstr ""
 
-#: src/reference/stdlib.md:285
+#: src/reference/stdlib.md:286
 msgid "`nmapset` — `HashMap`/`HashSet`"
 msgstr ""
 
-#: src/reference/stdlib.md:287
+#: src/reference/stdlib.md:288
 msgid ""
 "Thin wrappers over the native key table (`nmap_host` rows): the whole state "
 "is one `opaque` handle, every method one host call."
 msgstr ""
 
-#: src/reference/stdlib.md:290
+#: src/reference/stdlib.md:291
 msgid ""
 "```rut\n"
 "pub class HashMap<K requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | "
@@ -22600,13 +22615,13 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:303
+#: src/reference/stdlib.md:304
 msgid ""
 "Both classes designate `new` — `HashMap()` / `HashSet()` spell the "
 "construction; `with_capacity` stays a named constructor."
 msgstr ""
 
-#: src/reference/stdlib.md:306
+#: src/reference/stdlib.md:307
 msgid ""
 "Laws: the key set is closed (no floats — no stable equality; encode a custom "
 "key canonically to `bytes`); `get` answers the stored cell, so two gets of "
@@ -22617,11 +22632,11 @@ msgid ""
 "views](string-views.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:314
+#: src/reference/stdlib.md:315
 msgid "`calc` — the generic float surface"
 msgstr ""
 
-#: src/reference/stdlib.md:316
+#: src/reference/stdlib.md:317
 msgid ""
 "```rut\n"
 "use calc::{ math };\n"
@@ -22640,7 +22655,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:335
+#: src/reference/stdlib.md:336
 msgid ""
 "The surface is `calc`'s `math` module — bind it (`use calc::{ math }`) and "
 "reach the members qualified (`math::sqrt(x)`), or spell the path fully "
@@ -22658,11 +22673,11 @@ msgid ""
 "Integer numeric methods are core's, not `calc`'s."
 msgstr ""
 
-#: src/reference/stdlib.md:351
+#: src/reference/stdlib.md:352
 msgid "`json` — the serde package"
 msgstr ""
 
-#: src/reference/stdlib.md:353
+#: src/reference/stdlib.md:354
 msgid ""
 "Pure rut, zero host fns — offering json adds no host bindings. Its container "
 "wrapper families are json's OWN source, and `strbuild` and `nmapset` are "
@@ -22670,7 +22685,7 @@ msgid ""
 "kinds](dependency-kinds.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:367
+#: src/reference/stdlib.md:368
 msgid ""
 "The cursor law: a cursor speaks JSON grammar, width lives in the schema (the "
 "wrappers), and the entry owns the one terminal door. The reader and writer "
@@ -22680,7 +22695,7 @@ msgid ""
 "member/element after the first requires one."
 msgstr ""
 
-#: src/reference/stdlib.md:374
+#: src/reference/stdlib.md:375
 msgid ""
 "**The pair law**: `(?T, ?E)` with exactly one nil — success = `(value, "
 "nil)`, failure = `(nil, err)`. Encode reports through the sink: `fn "
@@ -22688,14 +22703,14 @@ msgid ""
 "`w.fail(kind)`; the entry's `finish()` owns the terminal pair."
 msgstr ""
 
-#: src/reference/stdlib.md:378
+#: src/reference/stdlib.md:379
 msgid ""
 "**Direct decode**: no intermediate document; a type's `decode` reads its "
 "expectations straight off the cursor. A `JsonArr<Row>` decode grows one "
 "`[Row]` with `push` and mints exactly the program's values, once."
 msgstr ""
 
-#: src/reference/stdlib.md:381
+#: src/reference/stdlib.md:382
 msgid ""
 "**Satisfaction is structural**: your type satisfies "
 "`JsonSerialize`/`JsonDeserialize` by spelling the members in its own body — "
@@ -22703,7 +22718,7 @@ msgid ""
 "interfaces; user types satisfy them without asking."
 msgstr ""
 
-#: src/reference/stdlib.md:385
+#: src/reference/stdlib.md:386
 msgid ""
 "**The wrapper law**: primitives and bare containers never satisfy — no "
 "inherent members to have. The wrapper families are the spelled, per-call "
@@ -22711,46 +22726,46 @@ msgid ""
 "is auto-inserted, forever."
 msgstr ""
 
-#: src/reference/stdlib.md:390
+#: src/reference/stdlib.md:391
 msgid "wrapper"
 msgstr ""
 
-#: src/reference/stdlib.md:390
+#: src/reference/stdlib.md:391
 msgid "wraps"
 msgstr ""
 
-#: src/reference/stdlib.md:392
+#: src/reference/stdlib.md:393
 msgid "`JsonI64` / `JsonF64` / `JsonBool` / `JsonStr`"
 msgstr ""
 
-#: src/reference/stdlib.md:392
+#: src/reference/stdlib.md:393
 msgid "`i64` / `f64` / `bool` / `str`"
 msgstr ""
 
-#: src/reference/stdlib.md:392
+#: src/reference/stdlib.md:393
 msgid "both directions; `get()` unwraps"
 msgstr ""
 
-#: src/reference/stdlib.md:393
+#: src/reference/stdlib.md:394
 msgid "`JsonU64`"
 msgstr ""
 
-#: src/reference/stdlib.md:393
+#: src/reference/stdlib.md:394
 msgid "`u64`"
 msgstr ""
 
-#: src/reference/stdlib.md:393
+#: src/reference/stdlib.md:394
 msgid ""
 "decode-only — satisfaction is per-interface, so it satisfies "
 "`JsonDeserialize` alone (an out-of-`i64`\\-range producer has no encode "
 "row); `get()` unwraps"
 msgstr ""
 
-#: src/reference/stdlib.md:394
+#: src/reference/stdlib.md:395
 msgid "`SOpt<T requires JsonSerialize \\| JsonDeserialize>`"
 msgstr ""
 
-#: src/reference/stdlib.md:394
+#: src/reference/stdlib.md:395
 msgid ""
 "both; `nil` → `null`, `null` → `nil`; `get()` unwraps (admission needs ANY "
 "union member — `SOpt<JsonU64>` admits through `JsonDeserialize` — while the "
@@ -22758,38 +22773,38 @@ msgid ""
 "has no method `encode` ``)"
 msgstr ""
 
-#: src/reference/stdlib.md:395
+#: src/reference/stdlib.md:396
 msgid "`JsonArr<T requires JsonSerialize \\| JsonDeserialize>`"
 msgstr ""
 
-#: src/reference/stdlib.md:395
+#: src/reference/stdlib.md:396
 msgid "both; `to_arr()` unwraps"
 msgstr ""
 
-#: src/reference/stdlib.md:396
+#: src/reference/stdlib.md:397
 msgid ""
 "`JMapStr<V>` / `JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>`"
 msgstr ""
 
-#: src/reference/stdlib.md:396
+#: src/reference/stdlib.md:397
 msgid "`HashMap<K, V>` per key shape"
 msgstr ""
 
-#: src/reference/stdlib.md:396
+#: src/reference/stdlib.md:397
 msgid ""
 "decode-only (over nmapset's `HashMap`); `to_map()` unwraps — `JMapBytes` "
 "answers the bytes-keys disclosure, and `{}` is a legal empty map"
 msgstr ""
 
-#: src/reference/stdlib.md:397
+#: src/reference/stdlib.md:398
 msgid "`JSet<T requires JsonDeserialize>`"
 msgstr ""
 
-#: src/reference/stdlib.md:397
+#: src/reference/stdlib.md:398
 msgid "`HashSet<T>`"
 msgstr ""
 
-#: src/reference/stdlib.md:397
+#: src/reference/stdlib.md:398
 msgid ""
 "decode-only (over nmapset's `HashSet`); `to_set()` unwraps — "
 "**uninstantiable as declared**: nmapset's `HashSet<T>` requires a primitive "
@@ -22797,7 +22812,7 @@ msgid ""
 "both"
 msgstr ""
 
-#: src/reference/stdlib.md:399
+#: src/reference/stdlib.md:400
 msgid ""
 "**Numbers**: `i64` accepts integer lexemes only (overflow/decimal lexeme = "
 "`WrongType`, never a silent wrap); `f64` parses IEEE-exact in the common "
@@ -22805,13 +22820,13 @@ msgid ""
 "decimal through `w.number(f\"{v}\")`."
 msgstr ""
 
-#: src/reference/stdlib.md:403
+#: src/reference/stdlib.md:404
 msgid ""
 "**Depth**: capped at 128 both directions, recoverable "
 "(`DecodeErrorKind::Depth` / `EncodeErrorKind::Depth`)."
 msgstr ""
 
-#: src/reference/stdlib.md:405
+#: src/reference/stdlib.md:406
 msgid ""
 "**Errors**: payloadless kind enums + fixed-field structs — `DecodeErrorKind "
 "{ Unexpected, Truncated, InvalidUtf8, WrongType, Depth, Trailing }`, "
@@ -22822,11 +22837,11 @@ msgid ""
 "dangling key."
 msgstr ""
 
-#: src/reference/stdlib.md:412
+#: src/reference/stdlib.md:413
 msgid "`decode_json_bytes` is strict UTF-8 (`InvalidUtf8`), never lossy."
 msgstr ""
 
-#: src/reference/stdlib.md:413
+#: src/reference/stdlib.md:414
 msgid ""
 "**Ownership**: json owns everything — the interfaces AND the container "
 "wrapper families (json's own source); `nmapset` is a plain `dep`, so the "
@@ -22834,17 +22849,17 @@ msgid ""
 "kinds](dependency-kinds.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:417
+#: src/reference/stdlib.md:418
 msgid ""
 "The writer accumulates through `strbuild`'s `StringBuilder`; the reader "
 "rides the core `code_at`/`starts_with` primitives and O(1) string views."
 msgstr ""
 
-#: src/reference/stdlib.md:421
+#: src/reference/stdlib.md:422
 msgid "`strbuild` — the builder"
 msgstr ""
 
-#: src/reference/stdlib.md:423
+#: src/reference/stdlib.md:424
 msgid ""
 "The builder is a host package now (the `ink`/`Logger` pattern): the "
 "`strbuild_host` decl pkg declares the five rows (`sb_new` / `sb_push` / "
@@ -22854,7 +22869,7 @@ msgid ""
 "bodies:"
 msgstr ""
 
-#: src/reference/stdlib.md:430
+#: src/reference/stdlib.md:431
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -22872,54 +22887,54 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:451
+#: src/reference/stdlib.md:452
 msgid "`new()`"
 msgstr ""
 
-#: src/reference/stdlib.md:451
+#: src/reference/stdlib.md:452
 msgid ""
 "grow from small — the designated `[constructor]`: `StringBuilder()` spells it"
 msgstr ""
 
-#: src/reference/stdlib.md:452
+#: src/reference/stdlib.md:453
 msgid "`with_cap(cap: i32)`"
 msgstr ""
 
-#: src/reference/stdlib.md:452
+#: src/reference/stdlib.md:453
 msgid ""
 "pre-size to an octet hint (negative traps; the hint is advisory — identical "
 "behavior for every cap)"
 msgstr ""
 
-#: src/reference/stdlib.md:453
+#: src/reference/stdlib.md:454
 msgid "`append(self, value: str)`"
 msgstr ""
 
-#: src/reference/stdlib.md:453
+#: src/reference/stdlib.md:454
 msgid "amortized O(\\|s\\|), in place"
 msgstr ""
 
-#: src/reference/stdlib.md:454
+#: src/reference/stdlib.md:455
 msgid "`append_code(self, cp: u32)`"
 msgstr ""
 
-#: src/reference/stdlib.md:454
+#: src/reference/stdlib.md:455
 msgid "one codepoint; invalid scalars mint U+FFFD"
 msgstr ""
 
-#: src/reference/stdlib.md:455
+#: src/reference/stdlib.md:456
 msgid "codepoints so far, O(1)"
 msgstr ""
 
-#: src/reference/stdlib.md:456
+#: src/reference/stdlib.md:457
 msgid "`build() -> str`"
 msgstr ""
 
-#: src/reference/stdlib.md:456
+#: src/reference/stdlib.md:457
 msgid "fresh immutable str; the builder keeps its buffer"
 msgstr ""
 
-#: src/reference/stdlib.md:458
+#: src/reference/stdlib.md:459
 msgid ""
 "Sharing is the default: appends through an alias (or a parameter) land in "
 "the caller's document; copies happen at exactly two engineered points — "
@@ -22929,25 +22944,25 @@ msgid ""
 "engine allocations."
 msgstr ""
 
-#: src/reference/stdlib.md:465
+#: src/reference/stdlib.md:466
 msgid ""
 "Embedder side: `.pkg(rut_std::strbuild::pkg())` on the run chain. Offering "
 "`strbuild` pulls `strbuild_host` along (`deps`); offering `json` pulls both "
 "(its writer rides the builder)."
 msgstr ""
 
-#: src/reference/stdlib.md:469
+#: src/reference/stdlib.md:470
 msgid ""
 "For the common accumulator shape no builder is needed at all: `out = "
 "f\"{out}{t}\"` appends in place, linear in the total output "
 "([f-strings](literals-and-inference.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:473
+#: src/reference/stdlib.md:474
 msgid "`calc`'s company: `async`, `http`, and `sse`"
 msgstr ""
 
-#: src/reference/stdlib.md:475
+#: src/reference/stdlib.md:476
 msgid ""
 "`async_host` declares the engine rows (`__launch`, `__abort`, `__sleep`, "
 "`__sleep_yield`); `futures` restores the typed surface: `launch_future(f: "
@@ -22958,7 +22973,7 @@ msgid ""
 "futures](launched-futures.md), [host futures](host-futures.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:483
+#: src/reference/stdlib.md:484
 msgid ""
 "`http_host` declares the transport rows (three async, five sync readbacks) "
 "as a surface tree — `net/` carries the send + the response readbacks, "
@@ -22969,7 +22984,7 @@ msgid ""
 "through the designated `new`:"
 msgstr ""
 
-#: src/reference/stdlib.md:492
+#: src/reference/stdlib.md:493
 msgid ""
 "```rut\n"
 "use http::{ HttpClient, ClientQueryMethod };\n"
@@ -22988,7 +23003,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:508
+#: src/reference/stdlib.md:509
 msgid ""
 "`send` answers the **answer channel** — `(resp, err)`, exactly one side nil, "
 "always (json's law): success `(Response, nil)` — every status a program "
@@ -23002,7 +23017,7 @@ msgid ""
 "can bind its own transport ([embedding](embedding.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:521
+#: src/reference/stdlib.md:522
 msgid ""
 "**Body xor stream — the one-shot law.** Each response's body is taken by "
 "exactly one lane: `await resp.body()` (the drain) or `resp.byte_stream()` "
@@ -23011,7 +23026,7 @@ msgid ""
 "immediate EOF — never a trap."
 msgstr ""
 
-#: src/reference/stdlib.md:527
+#: src/reference/stdlib.md:528
 msgid ""
 "**Backpressure is real.** The stream lane is bounded: once ~1 MiB (64 × 16 "
 "KiB pump chunks) sits queued and unread, the producer parks — one chunk may "
@@ -23021,7 +23036,7 @@ msgid ""
 "answer IS the whole body, gating buys nothing."
 msgstr ""
 
-#: src/reference/stdlib.md:535
+#: src/reference/stdlib.md:536
 msgid ""
 "**Cancel is the wire-abort.** Cancelling the frame parked on a row future — "
 "a `select2`/`select_all` loser, or `LaunchedFutureHandle::abort()` "
@@ -23031,27 +23046,27 @@ msgid ""
 "== \"cancelled\"` — never a trap. Disclosed edges:"
 msgstr ""
 
-#: src/reference/stdlib.md:544
+#: src/reference/stdlib.md:545
 msgid ""
 "cancel lands BETWEEN chunks — a blocking read already in flight still "
 "completes, and its bytes arrive as data;"
 msgstr ""
 
-#: src/reference/stdlib.md:546
+#: src/reference/stdlib.md:547
 msgid ""
 "a cancel before the headers (`send` still waiting) is best-effort: the "
 "worker runs to its blocking completion and the late response is simply never "
 "taken;"
 msgstr ""
 
-#: src/reference/stdlib.md:549
+#: src/reference/stdlib.md:550
 msgid ""
 "only the frame parked directly on the row future carries the abort — a user "
 "wrapper cancelled above its `await` clears only its own pending edge; the "
 "row frame (the wire) runs on ([the host futures bridge](host-futures.md));"
 msgstr ""
 
-#: src/reference/stdlib.md:553
+#: src/reference/stdlib.md:554
 msgid ""
 "an abandoned stream — minted, never drained, never cancelled — parks its "
 "pump at the budget plateau: the connection and the ~1 MiB queue stay until "
@@ -23059,7 +23074,7 @@ msgid ""
 "cancel what you stop reading."
 msgstr ""
 
-#: src/reference/stdlib.md:558
+#: src/reference/stdlib.md:559
 msgid ""
 "`sse` is pure rut over the bytes pair — no host rows of its own — with two "
 "deps: `http` (the client, for `EventSource`'s reconnects) and `futures` "
@@ -23079,7 +23094,7 @@ msgid ""
 "`.header(name, value)` chains, `await src.next()` answers `?SseEvent`:"
 msgstr ""
 
-#: src/reference/stdlib.md:576
+#: src/reference/stdlib.md:577
 msgid ""
 "```rut\n"
 "let src = EventSource::follow(client, url)\n"
@@ -23093,7 +23108,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:587
+#: src/reference/stdlib.md:588
 msgid ""
 "The door laws: the reconnect delay is the last `retry:` seen, else the 3000 "
 "ms default; a reconnect that answers a status other than 200 ENDS the source "
@@ -23106,11 +23121,11 @@ msgid ""
 "grammar, no connection."
 msgstr ""
 
-#: src/reference/stdlib.md:598
+#: src/reference/stdlib.md:599
 msgid "Offering"
 msgstr ""
 
-#: src/reference/stdlib.md:600
+#: src/reference/stdlib.md:601
 msgid ""
 "`core` is auto-offered — every compilation unit is offered core's compiled "
 "surface, and `core`'s own manifest declares its `core_host` dep. `calc` and "
@@ -23121,7 +23136,7 @@ msgid ""
 "packages a loose file names by `use` ([the rut CLI](cli.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:609
+#: src/reference/stdlib.md:610
 msgid ""
 "The rut packages over host rows (`ink`, `strbuild`, `nmapset`, `futures`, "
 "`http`) pull their decl pkg along (`deps`) — the embedder pairs the mount "
@@ -23132,7 +23147,7 @@ msgid ""
 "pipeline](compiler.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:616
+#: src/reference/stdlib.md:617
 msgid ""
 "Generic exports link on their own: instantiation happens where the body "
 "lives, consumers request it, and `[i64]` is one type program-wide ([the "
@@ -25117,9 +25132,9 @@ msgstr ""
 
 #: src/reference/typed-bytecode.md:126
 msgid ""
-"Everything else rut spells with a name is ordinary rut code (`[T]`'s "
-"methods) or a bodyless host function. There is no `strcat` op and no "
-"template op."
+"Everything else rut spells with a name is a fused array native, ordinary rut "
+"code (a class's methods), or a bodyless host function. There is no `strcat` "
+"op and no template op."
 msgstr ""
 
 #: src/reference/typed-bytecode.md:130
@@ -28180,14 +28195,20 @@ msgstr ""
 msgid "native-key maps/sets over `nmap_host`"
 msgstr ""
 
-#: src/reference/project-structure.md:292
+#: src/reference/project-structure.md:291
+msgid ""
+"the pure-rut event-stream pkg (over `http` + `futures`) — `EventSource` "
+"reconnects + `SseParser`"
+msgstr ""
+
+#: src/reference/project-structure.md:293
 msgid ""
 "Nothing in the engine knows the swappable packages' names — deps are "
 "resolved by name from manifests; a host may replace the non-`core` set "
 "wholesale ([Embedding and native modules](embedding.md))."
 msgstr ""
 
-#: src/reference/project-structure.md:298
+#: src/reference/project-structure.md:299
 msgid ""
 "`demo/` is a React + rspack + TypeScript page over the wasm build. The wasm "
 "ABI is two calls — `compile(src)` returning diagnostics, an AST dump, an IR "
