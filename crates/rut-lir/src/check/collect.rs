@@ -995,6 +995,10 @@ impl<'a> Ctx<'a> {
         };
 
         let mut resolved: Vec<FieldInfo> = Vec::new();
+        // the key-admission deferral: a concrete `map<bad-key, V>` field
+        // resolves now without diagnosing; the one report is at `sp`
+        // (this instantiation), never at the field declaration
+        let saved_map_key = self.map_key_instantiation.replace(sp);
         for f in &field_nodes {
             let FieldRef::Field(fh) = *f else {
                 continue;
@@ -1013,6 +1017,7 @@ impl<'a> Ctx<'a> {
                 vis: Self::field_vis_of(decl.kind, fd.vis()),
             });
         }
+        self.map_key_instantiation = saved_map_key;
         self.cur_mod = saved_mod;
         let pi = self.types.dense(ty) as usize;
         self.types.types[pi].kind = TyKind::Data { fields: resolved };
@@ -1107,20 +1112,62 @@ impl<'a> Ctx<'a> {
     }
 
     /// Run the key-admission predicate over a laid-out record's map
-    /// fields at the instantiation's span. The template-substitution
-    /// lane has no per-field span, so a concrete `Bag<f64>` reports at
-    /// the spelling that created it. A placeholder key passes
-    /// [`Ctx::map_key_ok`] silently.
+    /// fields (at any structural depth) at the instantiation's span.
+    /// The template-substitution lane has no per-field span, so a
+    /// concrete `Bag<f64>` reports at the spelling that created it. A
+    /// placeholder key passes [`Ctx::map_key_ok`] silently.
     fn check_map_field_keys(&mut self, fields: &[FieldInfo], sp: Span) {
+        let mut seen = std::collections::HashSet::new();
         for f in fields {
-            let key = match *self.types.kind(f.ty) {
-                TyKind::Map { key, .. } => key,
-                _ => continue,
-            };
-            if !self.map_key_ok(key) {
-                let msg = self.map_key_err(key);
-                self.err(sp, msg);
+            self.check_map_key_in(f.ty, sp, 0, &mut seen);
+        }
+    }
+
+    /// The recursive half: walk `Opt`/`Array`/`Map`/`Fn`/`Data` looking
+    /// for a concrete `map` row whose key the admission law refuses.
+    /// `seen` keeps one report per row and bounds a cyclic record.
+    fn check_map_key_in(
+        &mut self,
+        t: TypeId,
+        sp: Span,
+        depth: u32,
+        seen: &mut std::collections::HashSet<TypeId>,
+    ) {
+        if depth > 32 || !seen.insert(t) {
+            return;
+        }
+        let Some(kind) = self
+            .types
+            .types
+            .get(self.types.dense(t) as usize)
+            .map(|r| r.kind.clone())
+        else {
+            return;
+        };
+        match kind {
+            TyKind::Map { key, val } => {
+                if !self.map_key_ok(key) {
+                    let msg = self.map_key_err(key);
+                    self.err(sp, msg);
+                }
+                self.check_map_key_in(key, sp, depth + 1, seen);
+                self.check_map_key_in(val, sp, depth + 1, seen);
             }
+            TyKind::Opt { elem } | TyKind::Array { elem } => {
+                self.check_map_key_in(elem, sp, depth + 1, seen)
+            }
+            TyKind::Fn { params, ret } => {
+                for p in params {
+                    self.check_map_key_in(p, sp, depth + 1, seen);
+                }
+                self.check_map_key_in(ret, sp, depth + 1, seen);
+            }
+            TyKind::Data { fields } => {
+                for f in fields {
+                    self.check_map_key_in(f.ty, sp, depth + 1, seen);
+                }
+            }
+            _ => {}
         }
     }
 

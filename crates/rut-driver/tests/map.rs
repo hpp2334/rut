@@ -144,11 +144,51 @@ fn a_generic_template_admits_its_key_at_the_instantiation() {
     // a concrete integer key instantiates
     assert_clean(&format!("{shape}\nfn use(b: Bag<i32>) {{}}"));
 
-    // a concrete float key is refused when the instantiation is spelled
-    let ds = diags_of(&format!("{shape}\nfn use(b: Bag<f64>) {{}}"));
+    // a concrete float key is refused when the instantiation is spelled —
+    // the report lands on `Bag<f64>`, never on the field declaration
+    let src = format!("{shape}\nfn use(b: Bag<f64>) {{}}");
+    let at = src.find("Bag<f64>").expect("the instantiation spelling") as u32;
+    let out = compile(&src);
+    let d = out
+        .diags
+        .iter()
+        .find(|d| d.msg.contains("map keys are the integer primitives"))
+        .unwrap_or_else(|| {
+            let all: Vec<&str> = out.diags.iter().map(|d| d.msg.as_str()).collect();
+            panic!("Bag<f64> is refused by the key predicate: {all:?}")
+        });
+    assert!(
+        d.msg.contains("`f64`"),
+        "the refusal names the offending key: {}",
+        d.msg
+    );
+    assert!(
+        d.span.lo >= at && d.span.hi <= at + "Bag<f64>".len() as u32,
+        "the report points at the instantiation, not the field decl (span {:?}, Bag<f64> at {at})",
+        d.span
+    );
+}
+
+#[test]
+fn a_map_literal_rejects_the_shorthand_entry() {
+    let ds = diags_of(
+        "fn f(k: str) {\n\
+         \x20   let m = map<str, i32>{ k };\n\
+         }\n",
+    );
     assert!(
         ds.iter()
-            .any(|d| d.contains("map keys are the integer primitives") && d.contains("`f64`")),
-        "Bag<f64> is refused by the key predicate: {ds:?}"
+            .any(|d| d.contains("map entries spell `key: value`")),
+        "a shorthand map entry is refused in Phase 2: {ds:?}"
+    );
+}
+
+#[test]
+fn a_record_literal_head_must_be_a_record_or_map() {
+    let ds = diags_of("fn f() {\n    let x = i32{ 1: 2 };\n}\n");
+    assert!(
+        ds.iter()
+            .any(|d| d.contains("a record literal's head must be a struct, class, or map")),
+        "an i32 head names the legal heads: {ds:?}"
     );
 }

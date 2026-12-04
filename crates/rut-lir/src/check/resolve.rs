@@ -391,6 +391,14 @@ impl<'a> Ctx<'a> {
                             let key = self.resolve_type(*k, env);
                             let val = self.resolve_type(*v, env);
                             if !self.map_key_ok(key) {
+                                if self.map_key_instantiation.is_some() {
+                                    // a template field resolving under
+                                    // the instantiation's concrete args:
+                                    // mint the row and let
+                                    // `check_map_field_keys` report at
+                                    // the instantiation's own span
+                                    return self.mk_map(key, val);
+                                }
                                 let msg = self.map_key_err(key);
                                 self.err(sp, msg);
                                 return TY_ERR;

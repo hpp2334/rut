@@ -821,6 +821,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             _ => self.resolve_type_now(ty),
         };
+        // the one record literal's head decides: a map head is the keyed
+        // table's literal. The entry shape and key/value typing are
+        // Phase 2; the table construction (TableNew/TablePut) lands in
+        // Phase 4.
+        if let TyKind::Map { key, val } = *self.ctx.types.kind(sty) {
+            return self.compile_map_lit(sty, key, val, fields, sp);
+        }
         // resolve the record: a local generic instantiation, a local record,
         // or a used one
         let inst = self.ctx.inst_data.get(&sty).cloned();
@@ -1030,6 +1037,56 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(sty)
     }
 
+    /// The map literal's Phase 2 half: every entry must spell
+    /// `key: value` (no shorthand), and the key/value expressions type
+    /// as `K`/`V` (a unit map's value must be `nil`). The table
+    /// construction itself (TableNew/TablePut) is Phase 4 — this path
+    /// emits no table op, so a well-formed literal currently answers
+    /// only its type.
+    fn compile_map_lit(
+        &mut self,
+        sty: TypeId,
+        key: TypeId,
+        val: TypeId,
+        fields: Vec<FieldInit>,
+        _sp: rut_lexer::span::Span,
+    ) -> TcResult<TypeId> {
+        for fi in &fields {
+            if !fi.colon {
+                self.ctx
+                    .err(fi.key.span(self.ctx.ast), "map entries spell `key: value`");
+                return Err(());
+            }
+            let kt = self.compile_expr(fi.key, Some(key))?;
+            if !self.same_ty(kt, key) && !self.ctx.ty_is_err(kt) && !self.ctx.ty_is_err(key) {
+                self.ctx.err(
+                    fi.key.span(self.ctx.ast),
+                    format!(
+                        "map key is `{}`, found `{}`",
+                        self.ctx.type_name(key),
+                        self.ctx.type_name(kt)
+                    ),
+                );
+            }
+            let vt = self.compile_expr(fi.value, Some(val))?;
+            if !self.same_ty(vt, val) && !self.ctx.ty_is_err(vt) && !self.ctx.ty_is_err(val) {
+                self.ctx.err(
+                    fi.value.span(self.ctx.ast),
+                    format!(
+                        "map value is `{}`, found `{}`",
+                        self.ctx.type_name(val),
+                        self.ctx.type_name(vt)
+                    ),
+                );
+            }
+        }
+        // the construction's register is Phase 4's; the type-only path
+        // still answers the literal's type so the enclosing expression
+        // classifies as a map
+        self.last_reg = self.new_reg(sty);
+        Ok(sty)
+    }
+
     /// Record literal for a USED struct: the layout is
     /// the copied type descriptor; field names compare by string (separate
     /// ASTs intern separately), and field defaults from other modules are not carried.
@@ -1060,10 +1117,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let TyKind::Data { fields: desc } = self.ctx.types.kind(sty).clone() else {
             self.ctx.err(
                 sp,
-                format!(
-                    "`{}` is not a struct/class of this module",
-                    self.ctx.type_name(sty)
-                ),
+                "a record literal's head must be a struct, class, or map",
             );
             return Err(());
         };

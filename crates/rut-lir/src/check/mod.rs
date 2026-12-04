@@ -952,6 +952,12 @@ pub struct Ctx<'a> {
     /// compiles as a TEMPLATE (its substitution is the placeholder
     /// rows). `u32::MAX` outside the pass — no body is a template.
     pub template_first_fid: u32,
+    /// The instantiation span currently resolving a generic record's
+    /// template fields (the map key-admission deferral): while set, a
+    /// concrete `map<bad-key, V>` is MINTED without diagnosing so
+    /// `check_map_field_keys` reports once at the instantiation that
+    /// created it, never at the field's declaration spelling.
+    pub map_key_instantiation: Option<Span>,
 }
 
 /// A used function: the exporter's scope-qualified id and signature.
@@ -1190,6 +1196,7 @@ impl<'a> Ctx<'a> {
             template_params: Vec::new(),
             member_stubs: Vec::new(),
             template_first_fid: u32::MAX,
+            map_key_instantiation: None,
         }
     }
 
@@ -2654,9 +2661,14 @@ impl<'a> Ctx<'a> {
         if self.ty_is_err(key) || self.is_template_param(key) {
             return true;
         }
-        // a `#<param>` placeholder row (the template window's leaf)
+        // a `#<param>` placeholder row (the template window's leaf): an
+        // EMPTY record row whose name carries the non-identifier `#`.
+        // A synthesized internal row with a generic body
+        // (`#future_frame<..>`) carries fields, so it never passes here.
         if let Some(row) = self.types.types.get(self.types.dense(key) as usize) {
-            if self.interner.name(row.name).starts_with('#') {
+            if matches!(&row.kind, TyKind::Data { fields } if fields.is_empty())
+                && self.interner.name(row.name).starts_with('#')
+            {
                 return true;
             }
         }
