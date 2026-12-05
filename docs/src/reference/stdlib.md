@@ -275,7 +275,7 @@ picked=3
 | surface | meaning |
 |---|---|
 | `x.into_flow() -> Flow<E>` | the entry — `IntoFlow<E>`'s member; `Flow` carries the identity row, the wrappers `ArrFlow<T>` / `StrFlow` / `BytesFlow` carry the rest |
-| `ArrFlow { arr }` / `StrFlow { s }` / `BytesFlow { b }` | the adapters — one-field wrappers constructed at the call site; a primitive or bare container cannot carry members, the wrapper does |
+| `ArrFlow<T>` / `StrFlow` / `BytesFlow` | the adapters — one-field wrappers over the container, the field module-private and minted inside `flow` (`from_flow` materializes the array one at the sink); a primitive or bare container cannot carry members, the wrapper does — external code enters through `into_flow()` / `FromFlow`, never by constructing a wrapper |
 | `map<R>(f: fn(E) -> R) -> Flow<R>` | transform — introduces a new type variable, so annotate the lambda or spell the type argument; a fn path infers |
 | `filter(p: fn(E) -> bool) -> Self` | keep the elements the predicate admits |
 | `take(n)` / `skip(n)` | the first `n` / everything after the first `n` — the counter is a record the drive mutates, so a drained stage stays drained |

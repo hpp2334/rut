@@ -245,7 +245,8 @@ fn decode_entry_files<T requires JsonDeserialize>(r: JsonReader) -> (?[T], ?Deco
 
 // the serialize twin — load-bearing, not decoration. `[T]` has no
 // encode members of its own (a builtin sequence never satisfies — the
-// wrapper route is `JsonArr(kids).encode(w)` over json's `JsonArr`),
+// wrapper route is `JsonArr<Entry>(kids).encode(w)` over json's
+// `JsonArr`),
 // so the array row rides a LOCAL generic shim, the `decode_entry_files`
 // twin: at T = Entry it monomorphizes in THIS unit, and `x.encode(w)`
 // dispatches Entry's own `encode` member recursively.

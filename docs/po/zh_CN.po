@@ -30184,15 +30184,20 @@ msgid ""
 msgstr "`ArrFlow<T>(arr)` / `StrFlow(s)` / `BytesFlow(b)`"
 
 #: src/reference/stdlib.md:278
-#, fuzzy
-msgid "`ArrFlow { arr }` / `StrFlow { s }` / `BytesFlow { b }`"
-msgstr "`ArrFlow<T>(arr)` / `StrFlow(s)` / `BytesFlow(b)`"
+msgid "`ArrFlow<T>` / `StrFlow` / `BytesFlow`"
+msgstr "`ArrFlow<T>` / `StrFlow` / `BytesFlow`"
 
 #: src/reference/stdlib.md:278
 msgid ""
-"the adapters — one-field wrappers constructed at the call site; a primitive "
-"or bare container cannot carry members, the wrapper does"
+"the adapters — one-field wrappers over the container, the field "
+"module-private and minted inside `flow` (`from_flow` materializes the array "
+"one at the sink); a primitive or bare container cannot carry members, the "
+"wrapper does — external code enters through `into_flow()` / `FromFlow`, "
+"never by constructing a wrapper"
 msgstr ""
+"适配器——容器上的一字段包装器，字段模块私有，在 `flow` 内部构造（`from_flow` "
+"在汇点处物化数组那一个）；原始类型或裸容器不能携带成员，包装器才行——外部代码"
+"经 `into_flow()` / `FromFlow` 进入，绝不自行构造包装器"
 
 #: src/reference/stdlib.md:279
 msgid "`map<R>(f: fn(E) -> R) -> Flow<R>`"

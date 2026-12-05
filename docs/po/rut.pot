@@ -22770,13 +22770,16 @@ msgid ""
 msgstr ""
 
 #: src/reference/stdlib.md:278
-msgid "`ArrFlow { arr }` / `StrFlow { s }` / `BytesFlow { b }`"
+msgid "`ArrFlow<T>` / `StrFlow` / `BytesFlow`"
 msgstr ""
 
 #: src/reference/stdlib.md:278
 msgid ""
-"the adapters — one-field wrappers constructed at the call site; a primitive "
-"or bare container cannot carry members, the wrapper does"
+"the adapters — one-field wrappers over the container, the field "
+"module-private and minted inside `flow` (`from_flow` materializes the array "
+"one at the sink); a primitive or bare container cannot carry members, the "
+"wrapper does — external code enters through `into_flow()` / `FromFlow`, "
+"never by constructing a wrapper"
 msgstr ""
 
 #: src/reference/stdlib.md:279
