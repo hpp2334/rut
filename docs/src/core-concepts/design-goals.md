@@ -75,8 +75,8 @@ implementation — is fourfold, and each item has a structural answer:
 2. **Conformance means implementing the world.** A compliant engine
    needs `BigInt`, `Intl`, `Date`'s quirks, microtask ordering —
    thousands of person-hours before user code runs. rut's built-in
-   contract is deliberately tiny: primitives, sequences, channels,
-   string building. Everything else is library — maps and sets, JSON,
+   contract is deliberately tiny: primitives, sequences, the keyed
+   table, channels, string building. Everything else is library — JSON,
    logging, and the host's own domain are ordinary packages, several of
    them written *in rut* and swappable.
 

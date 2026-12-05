@@ -225,90 +225,6 @@ fn template_served_shapes_run_the_same_answer() {
     }
 }
 
-/// A nmapset consumer-spelled shape (`HashSet<str>`, `HashMap<i64, str>`):
-/// the named acceptance pkg, both lanes, same closures + the same
-/// runtime answer. Two laws make the template-served lane honest here:
-/// (a) the template body's RECEIVER spells the class's own bare row
-/// (`HashMap` — the record shape), whose tie to the type parameters
-/// rides the template row (`data` + `param_rows`), not an argument
-/// spell of its own — the owner pins it to the instantiation row
-/// (`HashMap<i64, str>`, the exact text a fresh compile mints); and
-/// (b) the owner's minted identity rows claim under the SUBSTITUTED
-/// args — a mint claiming under the placeholder spellings (`#K, #V`)
-/// would fold onto the template-era ledger row at link and the served
-/// bodies would speak the placeholder shape. The runtime fence covers
-/// the value-typed native dispatch: `HashMap<i64, str>::get` must pick
-/// the str-value variant through the template-served body (the answer
-/// 3*10 + 2 + 1 = 33 — a wrong variant returns nil and the checksum
-/// drops to 32).
-const NMAP_APP: &str = r#"
-use nmapset::{ HashSet, HashMap };
-
-entry fn main() -> i32 {
-    let words: [str] = ["a", "b", "a", "c"];
-    let set: HashSet<str> = HashSet<str>::new();
-    for (let w of words) {
-        let added = set.put(w);
-        if (added) { set.put(w); }
-    }
-    let map: HashMap<i64, str> = HashMap<i64, str>::new();
-    map.put(1, "one");
-    map.put(2, "two");
-    let two: ?str = map.get(2);
-    let extra = if (two != nil) { 1 } else { 0 };
-    return set.len() * 10 + map.len() + extra;
-}
-"#;
-
-#[test]
-fn nmapset_bundle_served_shapes_match_the_directory_lane() {
-    let dir_world = pkg_world_from_dirs(&["nmapset"]);
-    let dir_ctx = program_of(&dir_world).host_pkg_ctx();
-    let bundle_world = pkg_world_from_bundles(&["nmapset"]);
-    let bundle_ctx = program_of(&bundle_world).host_pkg_ctx();
-    let dir = compile_app(dir_world, &["nmapset"], NMAP_APP);
-    let bundle = compile_app(bundle_world, &["nmapset"], NMAP_APP);
-    let dprog = dir.program.clone().expect("dir program");
-    let bprog = bundle.program.clone().expect("bundle program");
-    let dflat = rut_core::link::flatten(dprog.clone());
-    let bflat = rut_core::link::flatten(bprog.clone());
-    rut_vm::verify::verify(&dflat).expect("the directory lane verifies");
-    rut_vm::verify::verify(&bflat).expect("the bundle (template-served) lane verifies");
-    let dinv = inventory(&dprog);
-    let binv = inventory(&bprog);
-    let dset: std::collections::BTreeSet<&String> = dinv.iter().collect();
-    let bset: std::collections::BTreeSet<&String> = binv.iter().collect();
-    let only_dir: Vec<&&String> = dset.difference(&bset).collect();
-    let only_bundle: Vec<&&String> = bset.difference(&dset).collect();
-    assert!(
-        only_dir.is_empty() && only_bundle.is_empty(),
-        "the two lanes' closures disagree:\n  dir-only: {only_dir:?}\n  bundle-only: {only_bundle:?}"
-    );
-    // the runtime fence: the same answer through the template-served
-    // bodies, host-bound (the nmap_host fns serve the map/set natives)
-    for (flat, tag, ctx) in [(&dflat, "dir", &dir_ctx), (&bflat, "bundle", &bundle_ctx)] {
-        let mut hosts = rut_vm::interp::HostRegistry::new();
-        hosts.install_host_pkg(ctx, rut_std::nmap::pkg());
-        let mut vm = rut_vm::interp::Vm::builder()
-            .program(std::rc::Rc::new(flat.clone()))
-            .limits(rut_vm::interp::Limits {
-                fuel: Some(50_000_000),
-                heap_limit_bytes: Some(64 * 1024 * 1024),
-                interrupt_every: 1024,
-            })
-            .hosts(hosts)
-            .build()
-            .unwrap_or_else(|e| panic!("{tag}: vm: {e:?}"));
-        let out: i32 = vm
-            .call("main", ())
-            .unwrap_or_else(|e| panic!("{tag}: {e:?}"));
-        assert_eq!(
-            out, 33,
-            "{tag}: the value-typed native dispatch through the served bodies"
-        );
-    }
-}
-
 // ---- the templates section ------------------------------------------
 
 #[test]
@@ -329,7 +245,7 @@ fn packed_std_bundles_carry_template_rows_in_surface_order() {
     // parses back (the behavioral half of the row law — the
     // parity/serve tests below fence the same surfaces at runtime)
     let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    for name in ["json", "flow", "nmapset"] {
+    for name in ["json", "flow"] {
         let bytes = pack_bin(&base.join("rut").join(name), &empty())
             .unwrap_or_else(|e| panic!("pack rut/{name}: {e}"));
         let program =
@@ -440,7 +356,6 @@ entry fn main() -> str {
     let flat = rut_core::link::flatten(graph.program.expect("linked"));
     rut_vm::verify::verify(&flat).expect("verify");
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    hosts.install_host_pkg(&ctx, rut_std::nmap::pkg());
     hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(flat))

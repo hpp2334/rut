@@ -130,3 +130,17 @@ primitive u64 {
     fn checked_sub(self, y: u64) -> (u64, bool);
     fn checked_mul(self, y: u64) -> (u64, bool);
 }
+
+// The keyed table: the language's one ambient map. A set is the unit map
+// `map<K, nil>`; there is no set type. The compiler's lowering table
+// (`rut_core::binary::is_lowered_prim_member`) admits exactly these
+// members.
+primitive map<K, V> {
+    fn new() -> Self;
+    fn with_capacity(n: i32) -> Self;
+    fn put(self, k: K, v: V) -> bool;
+    fn get(self, k: K) -> ?V;
+    fn has(self, k: K) -> bool;
+    fn remove(self, k: K) -> bool;
+    fn len(self) -> i32;
+}

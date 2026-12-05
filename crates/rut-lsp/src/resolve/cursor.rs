@@ -227,17 +227,23 @@ fn classify(w: &World, file: FileId, ast: &rut_ast::Ast, h: Option<AnyHandle>, p
             field_of: None,
         };
     }
-    // 7. a struct-literal field label — the FieldInit rides the
-    //    literal as data (no node of its own)
+    // 7. a record-literal field label — a bare key's `field` rides
+    //    the literal as data (no node of its own). The head type
+    //    decides the key's meaning: a DATA literal's key is a field
+    //    label (the member lane), a MAP literal's key is a value use
+    //    (the name lanes), aliases included.
     if let Some(sl) = h.downcast::<StructLitNode>() {
+        let is_map = crate::resolve::member::record_lit_is_map(w, file, sl.any());
         for fi in &sl.get(ast).fields {
-            if on_name(fi.name.span, pos) {
-                return Cursor::Name {
-                    id: fi.name.ident,
-                    span: fi.name.span,
-                    is_ty: false,
-                    field_of: Some(sl.any()),
-                };
+            if let Some(f) = fi.field {
+                if on_name(f.span, pos) {
+                    return Cursor::Name {
+                        id: f.ident,
+                        span: f.span,
+                        is_ty: false,
+                        field_of: (!is_map).then(|| sl.any()),
+                    };
+                }
             }
         }
         return Cursor::Nothing;

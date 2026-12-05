@@ -521,6 +521,37 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
     }
 
+    /// The tuple-destructure binder shared by `let (a, b) = ..` and the
+    /// for-of header's `for (const (a, b) of ..)`: each name takes the
+    /// matching tuple field through one `GetF`, then binds under the
+    /// header's `is_const`. The caller owns the shape/arity diagnosis.
+    pub(crate) fn bind_tuple_fields(
+        &mut self,
+        tuple_reg: u16,
+        fields: &[FieldInfo],
+        names: &[rut_ast::Name],
+        is_const: bool,
+        sp_lo: u32,
+    ) {
+        for (i, n) in names.iter().enumerate() {
+            let fty = fields[i].ty;
+            let reg = self.new_reg(fty);
+            self.emit(
+                Op::GetF {
+                    dst: reg,
+                    obj: tuple_reg,
+                    field: i as u32,
+                    repr: self.ctx.types.repr_of(fty),
+                },
+                sp_lo,
+            );
+            self.bind_local(n.ident, reg, fty, is_const, Vec::new(), sp_lo);
+            // a fresh binding from a tuple field carries no union
+            // provenance
+            self.union_syms.remove(&n.ident);
+        }
+    }
+
     /// The fn-body (or lambda-body) tail as the IMPLICIT RETURN: the
     /// body's tail value (`compile_block_value`'s `Some(t)`, sitting in
     /// `last_reg`) is checked against the frame's return type with the
@@ -709,23 +740,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             return Err(());
                         }
                         let tuple_reg = self.last_reg;
-                        for (i, n) in names.iter().enumerate() {
-                            let fty = fields[i].ty;
-                            let reg = self.new_reg(fty);
-                            self.emit(
-                                Op::GetF {
-                                    dst: reg,
-                                    obj: tuple_reg,
-                                    field: i as u32,
-                                    repr: self.ctx.types.repr_of(fty),
-                                },
-                                sp.lo,
-                            );
-                            self.bind_local(n.ident, reg, fty, is_const, Vec::new(), sp.lo);
-                            // a fresh binding from a tuple field carries no
-                            // union provenance
-                            self.union_syms.remove(&n.ident);
-                        }
+                        self.bind_tuple_fields(tuple_reg, &fields, &names, is_const, sp.lo);
                     }
                 }
                 Ok(())
@@ -824,6 +839,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let ForOfNode {
                     var,
                     is_const,
+                    destructure,
                     iter,
                     body,
                     ..
@@ -832,7 +848,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // loops never terminate (see `While`)
                 let saved = self.terminated;
                 self.terminated = false;
-                let r = self.compile_for_of(var, is_const, iter, body, sp);
+                let r = self.compile_for_of(var, is_const, destructure, iter, body, sp);
                 self.terminated = saved;
                 r
             }
@@ -1181,16 +1197,54 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.binds_break_in_expr(arm.get(self.ctx.ast).body, depth)
     }
 
+    /// The for-of header's destructure pattern: the element must be a
+    /// record (tuple) and the name count must match its fields. The
+    /// binding itself is [`FnCompiler::bind_tuple_fields`], shared with
+    /// the `let` destructure lane.
+    fn check_for_of_destructure(
+        &mut self,
+        destructure: Option<&[rut_ast::Name]>,
+        elem: TypeId,
+        sp: rut_lexer::span::Span,
+    ) -> TcResult<()> {
+        let Some(names) = destructure else {
+            return Ok(());
+        };
+        let TyKind::Data { fields } = self.ctx.types.kind(elem).clone() else {
+            self.ctx.err(
+                sp,
+                format!(
+                    "for-of destructuring needs a tuple element — got `{}`",
+                    self.ctx.type_name(elem)
+                ),
+            );
+            return Err(());
+        };
+        if fields.len() != names.len() {
+            self.ctx.err(
+                sp,
+                format!(
+                    "the pattern binds {} names but the element tuple has {} fields",
+                    names.len(),
+                    fields.len()
+                ),
+            );
+            return Err(());
+        }
+        Ok(())
+    }
+
     pub(crate) fn compile_for_of(
         &mut self,
         var: IdentId,
         is_const: bool,
+        destructure: Option<Vec<rut_ast::Name>>,
         iter: ExprRef,
         body: Handle<BlockNode>,
         sp: rut_lexer::span::Span,
     ) -> TcResult<()> {
-        let it = self.compile_expr(iter, None)?;
-        let iter_reg = self.last_reg;
+        let mut it = self.compile_expr(iter, None)?;
+        let mut iter_reg = self.last_reg;
         // the law: the iterable never peels — `for (x of opt)` on a
         // `?[T]` demands the assert (`for (x of opt!)`)
         self.demand_assert(it, sp)?;
@@ -1200,6 +1254,40 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // body, its uses read the failed-let silence)
         if self.ctx.ty_is_err(it) {
             return Err(());
+        }
+        // a map iterable yields the entry pair `(K, V)`: ONE
+        // `TableEntries` snapshot into a fresh `[(K, V)]` register, then
+        // the ordinary array loop below (puts/removes in the body never
+        // touch the snapshot; birth order is the table's).
+        if let TyKind::Map { key, val } = *self.ctx.types.kind(it) {
+            let elem = self.ctx.mk_tuple(vec![key, val]);
+            self.check_for_of_destructure(destructure.as_deref(), elem, sp)?;
+            let entries_ty = self.ctx.mk_array(elem);
+            let tuple_k = self.konst(ConstVal::TypeId(elem));
+            let ty_reg = self.new_reg(TY_U32);
+            self.emit(
+                Op::Const {
+                    dst: ty_reg,
+                    k: tuple_k as u32,
+                },
+                sp.lo,
+            );
+            let entries = self.new_reg(entries_ty);
+            {
+                let (argv_off, argc) = self.pool_args(&[ty_reg]);
+                self.emit(
+                    Op::CallNat {
+                        nat: Nat::TableEntries,
+                        recv: iter_reg,
+                        argv_off,
+                        argc,
+                        dst: entries,
+                    },
+                    sp.lo,
+                );
+            }
+            it = entries_ty;
+            iter_reg = entries;
         }
         // the builtin sequences (`[T]`, str, bytes) keep their fused
         // loops; a user type iterates through its registered
@@ -1214,8 +1302,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             self.ctx.type_name(elem_ty)
                         );
                     }
-                    return self
-                        .compile_for_of_iterate(var, iter_reg, src, elem_ty, is_const, body, sp);
+                    self.check_for_of_destructure(destructure.as_deref(), elem_ty, sp)?;
+                    return self.compile_for_of_iterate(
+                        var,
+                        iter_reg,
+                        src,
+                        elem_ty,
+                        is_const,
+                        destructure,
+                        body,
+                        sp,
+                    );
                 }
                 // the marked member exists but refused the crossing —
                 // already diagnosed, no "needs a sequence" tail
@@ -1236,6 +1333,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             },
         };
         let elem_ty = info.elem;
+        // the header's tuple pattern binds the element's fields (the
+        // same `let` destructuring shape); a plain binder takes the
+        // element itself (for a map, the `(K, V)` pair)
+        self.check_for_of_destructure(destructure.as_deref(), elem_ty, sp)?;
         let idx = self.new_reg(TY_I32);
         self.emit(Op::ConstRaw { dst: idx, bits: 0 }, sp.lo);
         // the sugar law: the loop var is ONE variable reassigned per
@@ -1244,10 +1345,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the per-iteration store precedes any read), every iteration
         // stores into it, reads go through the accessor, and captures
         // pool the cell — the fused form behaves exactly like the
-        // desugared one.
+        // desugared one. A DESTRUCTURED header binds fresh names per
+        // iteration (the `let` shape), so no shared cell applies.
         let mut var_cell: Option<TypeId> = None;
         let mut cell_reg = NOREG;
-        if self.captured.contains(&var) {
+        if destructure.is_none() && self.captured.contains(&var) {
             let cname = self.ctx.intern(&format!(
                 "#cell@{}@{}",
                 self.ctx.name(var),
@@ -1311,49 +1413,62 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // (`[?T]` arrays) binds its handle and
         // every use auto-derefs; scalars copy their slot.
         let var_reg = self.emit_slice_get(iter_reg, idx, &info, sp.lo)?;
-        match var_cell {
-            Some(cty) => {
-                // the element store: into the shared cell (the binding's
-                // register holds the cell, stable across iterations).
-                // The header's `mut` is the write law for the body's
-                // stores through the binding (the per-iteration element
-                // store is machinery, never gated)
-                let repr = self.ctx.types.repr_of(elem_ty);
-                self.emit(
-                    Op::SetF {
-                        obj: cell_reg,
-                        field: 0,
-                        val: var_reg,
-                        repr,
-                    },
-                    sp.lo,
-                );
-                self.locals.push(Local {
-                    name: var,
-                    reg: cell_reg,
-                    ty: elem_ty,
-                    is_const,
-                    origins: Vec::new(),
-                    field: NO_FIELD,
-                    cell: Some(cty),
-                });
+        let bound = match destructure.as_deref() {
+            Some(names) => {
+                let TyKind::Data { fields } = self.ctx.types.kind(elem_ty).clone() else {
+                    unreachable!("check_for_of_destructure admitted the tuple")
+                };
+                self.bind_tuple_fields(var_reg, &fields, names, is_const, sp.lo);
+                names.len()
             }
             None => {
-                self.locals.push(Local {
-                    name: var,
-                    reg: var_reg,
-                    ty: elem_ty,
-                    is_const,
-                    origins: Vec::new(),
-                    field: NO_FIELD,
-                    cell: None,
-                });
+                match var_cell {
+                    Some(cty) => {
+                        // the element store: into the shared cell (the
+                        // binding's register holds the cell, stable across
+                        // iterations). The per-iteration element store is
+                        // machinery, never gated by `const`.
+                        let repr = self.ctx.types.repr_of(elem_ty);
+                        self.emit(
+                            Op::SetF {
+                                obj: cell_reg,
+                                field: 0,
+                                val: var_reg,
+                                repr,
+                            },
+                            sp.lo,
+                        );
+                        self.locals.push(Local {
+                            name: var,
+                            reg: cell_reg,
+                            ty: elem_ty,
+                            is_const,
+                            origins: Vec::new(),
+                            field: NO_FIELD,
+                            cell: Some(cty),
+                        });
+                    }
+                    None => {
+                        self.locals.push(Local {
+                            name: var,
+                            reg: var_reg,
+                            ty: elem_ty,
+                            is_const,
+                            origins: Vec::new(),
+                            field: NO_FIELD,
+                            cell: None,
+                        });
+                    }
+                }
+                1
             }
-        }
+        };
         self.loops.push((l_cont, l_end));
         self.compile_block(body)?;
         self.loops.pop();
-        self.locals.pop();
+        for _ in 0..bound {
+            self.locals.pop();
+        }
         self.bind(l_cont);
         let one = self.new_reg(TY_I32);
         self.emit(Op::ConstRaw { dst: one, bits: 1 }, sp.lo);
@@ -1561,7 +1676,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// is ONE variable reassigned per iteration (the sugar law): the
     /// outer frame mints its shared cell, the emit closure binds it
     /// cell-backed and stores the incoming element at frame entry.
-    #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
+    #[allow(clippy::too_many_arguments)] // the header's shape — binder, source, element, const
     fn compile_for_of_iterate(
         &mut self,
         var: IdentId,
@@ -1569,6 +1684,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         src: IterSource,
         elem_ty: TypeId,
         is_const: bool,
+        destructure: Option<Vec<rut_ast::Name>>,
         body: Handle<BlockNode>,
         sp: rut_lexer::span::Span,
     ) -> TcResult<()> {
@@ -1576,10 +1692,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the binding's const flag (the capture law's bookkeeping)
         let mut referenced = Vec::new();
         self.scan_names_expr(ExprRef::Block(body), &mut referenced);
+        // every destructured name is a pattern binding, never a capture:
+        // a same-named enclosing local must not shadow the field (the
+        // header's first name is also `var`)
+        let destructured: Vec<IdentId> = destructure
+            .iter()
+            .flatten()
+            .map(|name| name.ident)
+            .collect();
         let mut caps: Vec<Capture> = Vec::new();
         let mut cap_regs: Vec<u16> = Vec::new();
         for n in referenced {
-            if n == var {
+            if n == var || destructured.contains(&n) {
                 continue;
             }
             if let Some(l) = self.lookup(n).cloned() {
@@ -1616,7 +1740,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // first capture
         let mut var_cell: Option<TypeId> = None;
         let mut var_cell_reg: Option<u16> = None;
-        if self.captured.contains(&var) {
+        if destructure.is_none() && self.captured.contains(&var) {
             let cname = self.ctx.intern(&format!(
                 "#cell@{}@{}",
                 self.ctx.name(var),
@@ -1660,9 +1784,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the sig keys by the instantiation's fid: one loop body may
         // compile under several enclosing generic substitutions (the
         // reseeded multi-seed shape), each with its own element typing
-        self.ctx
-            .for_of_sigs
-            .insert(fid, (elem_ty, caps.clone(), var_cell, is_const));
+        self.ctx.for_of_sigs.insert(
+            fid,
+            (elem_ty, caps.clone(), var_cell, is_const, destructure),
+        );
         // the surface fn type spells the element parameter only — the
         // capture tail (and a promoted loop var's cell) is ABI
         let fty = self.ctx.mk_fn_ty(vec![elem_ty], TY_BOOL);

@@ -85,6 +85,10 @@ fn walk_type_ids(prog: &Program, f: &mut impl FnMut(TypeId)) {
             // `Err` yet): carries no ids, nothing to walk
             TyKind::Err => {}
             TyKind::Array { elem } | TyKind::Opt { elem } => f(*elem),
+            TyKind::Map { key, val } => {
+                f(*key);
+                f(*val);
+            }
             TyKind::Data { fields } => {
                 for fl in fields {
                     f(fl.ty);
@@ -1387,6 +1391,10 @@ fn remap_kind(
             kind.clone()
         }
         TyKind::Array { elem } => TyKind::Array { elem: map(*elem) },
+        TyKind::Map { key, val } => TyKind::Map {
+            key: map(*key),
+            val: map(*val),
+        },
         TyKind::Enum { members } => TyKind::Enum {
             members: members.iter().map(|(n, v)| (nm(*n), *v)).collect(),
         },

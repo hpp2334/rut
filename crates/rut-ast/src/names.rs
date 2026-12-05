@@ -318,11 +318,14 @@ fn expr_names(ast: &crate::Ast, e: ExprRef, out: &mut Vec<(Span, IdentId)>) {
             put(d.name.span, d.name.ident, out);
             expr_names(ast, d.recv, out);
         }
-        // struct literal labels lead their values
+        // record entries: a data field label, or the key expression
         ExprRef::Struct(h) => {
             let d = h.get(ast);
             for fi in &d.fields {
-                put(fi.name.span, fi.name.ident, out);
+                match &fi.field {
+                    Some(f) => put(f.span, f.ident, out),
+                    None => expr_names(ast, fi.key, out),
+                }
                 expr_names(ast, fi.value, out);
             }
             ty_names(ast, d.ty, out);

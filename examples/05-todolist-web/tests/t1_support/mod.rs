@@ -23,7 +23,7 @@ use todolist_web::{hosts, mount, state, WebState};
 pub type Host = WebHost<FakeDom>;
 
 /// Boot the harness on the twin: mount the probe's own MANIFEST
-/// (`tests/t1_harness/` — the ui/nmapset path rows are the
+/// (`tests/t1_harness/` — the ui path rows are the
 /// imports, mounted exactly the shape the probes need), compile the
 /// mounted root — the framework LINKS, its surface binds into the
 /// harness unit, so the t1p_ probes read `root.els/regs/prev` —
@@ -40,8 +40,7 @@ pub fn make_host() -> (WebHost<FakeDom>, OpaqueRef) {
     state::bind_weak_sink(&slot, &shared);
     shared.borrow_mut().dom.seed_page("div", "app"); // the twin's index.html
 
-    // the raw `web` rows join the compiled registry (the nmap bodies
-    // rode the chain)
+    // the raw `web` rows join the compiled registry
     hosts::install_web_hosts(&mut compiled.hosts, &shared);
     compiled.hosts.verify_against(&expected);
 

@@ -45,15 +45,13 @@ Reads through a nullable spell it: `p!.x`, `p![i]`, `p!.m()`; guard
 first where absence is expected:
 
 ```rut
-use nmapset::{ HashMap };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger("optional");
-    let scores: HashMap<str, i32> = HashMap();
-    scores.put("rut", 41);
+    let scores: map<str, i32> = map<str, i32>{ "rut": 41 };
     let n = 0;
-    let hit = scores.get("rut");      // ?i32
+    let hit = scores["rut"];          // ?i32
     if (hit != nil) {
         n = hit! + 1;                 // inside the guard the assert cannot trap
     }

@@ -473,6 +473,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             TyKind::Array { elem } | TyKind::Opt { elem } => {
                 self.mentions_template_row(elem, params)
             }
+            TyKind::Map { key, val } => {
+                self.mentions_template_row(key, params) || self.mentions_template_row(val, params)
+            }
             TyKind::Fn {
                 params: pp,
                 ret: pr,

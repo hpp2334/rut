@@ -351,8 +351,8 @@ const SNIPPETS = [
     },
     {
         name: 'use imported type',
-        src: 'use nmapset::{ HashMap };',
-        text: 'HashMap',
+        src: 'use flow::{ Flow };',
+        text: 'Flow',
         scope: 'entity.name.type.rut',
     },
     {

@@ -14,8 +14,8 @@ use rut_lsp::Lsp;
 
 /// the CDN url's own cache filename (the URL STRING is hashed, never
 /// the bytes) — the row the BOOT-EMPTY ledger leaves unpinned
-const NMAPSET_CACHE: &str =
-    ".rut/cache/dac25401d8bb8c9aad55a09e8d17d6fc31319574ec90ef4ec849e802fc8ca762.zip";
+const FLOW_CACHE: &str =
+    ".rut/cache/d02dfb4744a3165e8139e5fd68dab1655882b3fe31f64a935884b68d8a7ed562.zip";
 
 /// parse an export's JSON answer
 fn take(json: String) -> serde_json::Value {
@@ -30,7 +30,7 @@ const PLUGIN_SHAPE: &str = r#"{
   "name": "plugin",
   "deps": {
     "server": { "path": "../server" },
-    "nmapset": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/nmapset.zip" }
+    "flow": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/flow.zip" }
   }
 }"#;
 
@@ -58,13 +58,13 @@ fn manifest_envelope_spells_the_dep_table() {
         server.get("optional").is_none(),
         "the retired `optional` key never rides the row: {server}"
     );
-    let nmapset = rows.iter().find(|r| r["name"] == "nmapset").unwrap();
-    assert_eq!(nmapset["source"]["kind"], "url");
-    assert_eq!(nmapset["source"]["cache_path"], NMAPSET_CACHE);
+    let flow = rows.iter().find(|r| r["name"] == "flow").unwrap();
+    assert_eq!(flow["source"]["kind"], "url");
+    assert_eq!(flow["source"]["cache_path"], FLOW_CACHE);
     assert!(
-        nmapset["source"]["sha256"].is_null(),
+        flow["source"]["sha256"].is_null(),
         "no lock row ⇒ unpinned: {}",
-        nmapset["source"]
+        flow["source"]
     );
 }
 

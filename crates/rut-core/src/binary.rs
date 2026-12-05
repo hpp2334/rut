@@ -337,13 +337,17 @@ pub fn prim_methods() -> Vec<(crate::types::TypeId, IdentId, crate::ops::Intrins
 
 /// The boot primitive names a `primitive <name> { .. }` item may
 /// declare (the plan's prelude is exactly this set). `str`, `bytes`,
-/// and `opaque` declare members; `f32`/`f64`/`bool`/`nil` declare
-/// none.
+/// `opaque`, and `map` declare members; `f32`/`f64`/`bool`/`nil`
+/// declare none. `map` is the one generic boot primitive (two type
+/// parameters); a set is not a primitive.
 pub fn is_boot_primitive(name: IdentId) -> bool {
     use crate::types::{
         TY_BOOL, TY_BYTES, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_NIL, TY_OPAQUE,
         TY_STR, TY_U16, TY_U32, TY_U64, TY_U8,
     };
+    if name == sym::MAP {
+        return true;
+    }
     [
         TY_NIL, TY_BOOL, TY_STR, TY_BYTES, TY_F32, TY_F64, TY_I8, TY_I16, TY_I32, TY_I64, TY_U8,
         TY_U16, TY_U32, TY_U64, TY_OPAQUE,
@@ -356,6 +360,18 @@ pub fn is_boot_primitive(name: IdentId) -> bool {
 /// `primitive` bodies may declare only these; anything else is a
 /// compile error (the lowering table is the law).
 pub fn is_lowered_prim_member(prim: IdentId, member: IdentId) -> bool {
+    if prim == sym::MAP {
+        return matches!(
+            member,
+            m if m == sym::NEW
+                || m == sym::WITH_CAPACITY
+                || m == sym::PUT
+                || m == sym::GET
+                || m == sym::HAS
+                || m == sym::REMOVE
+                || m == sym::LEN
+        );
+    }
     if prim == sym::STR {
         return matches!(
             member,
@@ -740,14 +756,19 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// law, so they refuse at this byte. Every compiled artifact re-packs
 /// ("stale bytes re-pack, they never load back"); std zips are source,
 /// they just re-compile.
-/// v29: the one-sequence law — `[T]` grows in place. Two new natives,
-/// `Nat::ArrPush` (tag 17) and `Nat::ArrPop` (tag 18), appended after
-/// `DecodeUtf8Lossy` (nat tags are positional, the v19 shift law). A
-/// v28 artifact carries no push/pop call and remains behavior-identical
-/// for its own op stream, but the engine's sequence law changed (a `[T]`
-/// is growable, `push`/`pop` are its members) and the byte is what says
-/// which law an artifact's bytes belong to; every compiled artifact
-/// re-packs at its source.
+/// v29 carries TWO laws at once. (1) the one-sequence law — `[T]` grows
+/// in place. Two new natives, `Nat::ArrPush` (tag 17) and `Nat::ArrPop`
+/// (tag 18), appended after `DecodeUtf8Lossy` (nat tags are positional,
+/// the v19 shift law). A v28 artifact carries no push/pop call and
+/// remains behavior-identical for its own op stream, but the engine's
+/// sequence law changed (a `[T]` is growable, `push`/`pop` are its
+/// members) and the byte is what says which law an artifact's bytes
+/// belong to; every compiled artifact re-packs at its source. (2) the
+/// map kind — `TyKind` gains `Map { key, val }` at kind tag 20 (the
+/// keyed table `map<K, V>`). No old artifact decodes: VERSION is the
+/// only gate, and the new tag is unreachable in a v28 stream (the old
+/// codec answered "bad type kind tag 20"). There is no `Set` kind — a
+/// set is `map<K, nil>`.
 pub const VERSION: u32 = 29;
 
 pub fn encode(prog: &Program) -> Vec<u8> {
@@ -1158,6 +1179,11 @@ fn encode_kind(e: &mut Enc, k: &TyKind) {
         TyKind::Array { elem } => {
             e.u8(4);
             e.u32(*elem);
+        }
+        TyKind::Map { key, val } => {
+            e.u8(20);
+            e.u32(*key);
+            e.u32(*val);
         }
         TyKind::Enum { members } => {
             e.u8(5);
@@ -1894,6 +1920,10 @@ fn decode_kind(d: &mut Dec) -> Result<TyKind, String> {
         2 => TyKind::Str,
         12 => TyKind::Bytes,
         4 => TyKind::Array { elem: d.u32()? },
+        20 => TyKind::Map {
+            key: d.u32()?,
+            val: d.u32()?,
+        },
         5 => {
             let n = d.u32()? as usize;
             let mut members = Vec::with_capacity(n);
@@ -2944,6 +2974,13 @@ fn nat(b: u8) -> Result<Nat, String> {
         16 => Nat::DecodeUtf8Lossy,
         17 => Nat::ArrPush,
         18 => Nat::ArrPop,
+        19 => Nat::TableNew,
+        20 => Nat::TablePut,
+        21 => Nat::TableGet,
+        22 => Nat::TableHas,
+        23 => Nat::TableRemove,
+        24 => Nat::TableLen,
+        25 => Nat::TableEntries,
         _ => return Err("bad nat tag".into()),
     })
 }
@@ -3182,6 +3219,31 @@ mod tests {
         let a = encode(&sample());
         let b = encode(&sample());
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn map_kind_round_trips_key_and_val() {
+        // the map kind (tag 20) carries both leaves through the wire
+        let mut p = sample();
+        let name = p.interner.intern("map<str, i32>");
+        let row = p.types.types.len() as u32;
+        p.types.types.push(RutType {
+            name,
+            kind: TyKind::Map {
+                key: TY_STR,
+                val: TY_I32,
+            },
+        });
+        let q = decode(&encode(&p)).expect("decode");
+        let dense = q.types.dense(row) as usize;
+        assert_eq!(
+            q.types.types[dense].kind,
+            TyKind::Map {
+                key: TY_STR,
+                val: TY_I32,
+            }
+        );
+        assert_eq!(q.type_name(row), "map<str, i32>");
     }
 
     #[test]

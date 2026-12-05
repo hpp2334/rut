@@ -218,7 +218,7 @@ program = program.pkg(rut_native::tree_pkg("calc_host")?);  // the host-install 
 let program = program.build();
 
 let mut chain = rut_driver::Session::builder().bundle(program);
-// the ONE world's body installs (src/world.rs): math, nmap, strbuild
+// the ONE world's body installs (src/world.rs): math, strbuild
 // (json's writer rides it), async_host — and the http lane the binary
 // names itself (the real reqwest side)
 for hp in world::host_pkgs(rut_std::http::pkg()) {
@@ -227,7 +227,7 @@ for hp in world::host_pkgs(rut_std::http::pkg()) {
 let compiled = chain.entrypoint(&root).build().compile()?;
 ```
 
-The walk pulls json's own `deps` along — `strbuild`, `nmapset` — so
+The walk pulls json's own `deps` along — `strbuild` — so
 the whole serde surface, wrapper families included, is
 in the closure ([Dependency
 kinds](../reference/dependency-kinds.md)); the `strbuild_host` rows

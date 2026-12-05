@@ -168,6 +168,18 @@ impl<'a> Substitution<'a> {
         })
     }
 
+    fn mk_map(&mut self, key: TypeId, val: TypeId) -> TypeId {
+        let name = self.interner.intern(&format!(
+            "map<{}, {}>",
+            self.name_of(key),
+            self.name_of(val)
+        ));
+        self.intern_structural(RutType {
+            name,
+            kind: TyKind::Map { key, val },
+        })
+    }
+
     fn mk_fn_ty(&mut self, params: Vec<TypeId>, ret: TypeId) -> TypeId {
         let ps: Vec<String> = params
             .iter()
@@ -206,6 +218,11 @@ impl<'a> Substitution<'a> {
             TyKind::Array { elem } => {
                 let ne = self.run(elem);
                 (ne != elem).then(|| self.mk_array(ne))
+            }
+            TyKind::Map { key, val } => {
+                let nk = self.run(key);
+                let nv = self.run(val);
+                (nk != key || nv != val).then(|| self.mk_map(nk, nv))
             }
             TyKind::Fn { params, ret } => {
                 let np: Vec<TypeId> = params.iter().map(|&p| self.run(p)).collect();

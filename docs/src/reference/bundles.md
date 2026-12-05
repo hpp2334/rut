@@ -510,7 +510,7 @@ pins). The laws:
   zips as the primary lane: a pinned zip never goes stale the way
   compiled IR does, generics monomorphize at the consumer's link from
   the source itself (no templates needed), and every dep rides
-  embedded — `json`'s zip carries its `strbuild` + `nmapset`
+  embedded — `json`'s zip carries its `strbuild`
   trees inside, so its wrappers' `use` heads resolve wherever it
   travels (the ordinary closure law; zips are closed —
   [`install`](cli.md) never walks into one, the lock keeps direct rows
@@ -519,7 +519,7 @@ pins). The laws:
   for consumers of the compiled wire: **host surfaces** (decl
   bundles), **concrete-class libs** (`http`, `ink`, `strbuild` —
   methods cross on the surface's inherent rows), **and the generic
-  owners** (`flow`, `nmapset`, `json`, `futures` —
+  owners** (`flow`, `json`, `futures` —
   `JsonArr<Todo>`, `Flow<i32>`, `decode_json<T>` compile at the link from
   the templates). Instantiation is owner-anchored: a compiled owner
   carries the generic instantiations its own pack closure spelled in
@@ -528,7 +528,7 @@ pins). The laws:
   that owns an open generic surface but whose binary carries no
   template bodies refuses at the mount (corrupt or doctored — re-pack
   the directory). And every bundle is **closed** —
-  a bundle-mounted json carries its `strbuild` + `nmapset`
+  a bundle-mounted json carries its `strbuild`
   groups inside, so its wrappers' `use` heads resolve wherever it
   travels (the ordinary closure law).
 - **Duplicate mounts are safe.** Two archives may carry the same group

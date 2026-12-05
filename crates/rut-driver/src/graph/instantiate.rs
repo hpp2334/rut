@@ -1380,6 +1380,10 @@ fn remap_kind_scope(
         // `Err` yet): carries no ids, nothing to rebase
         rut_core::types::TyKind::Err => {}
         rut_core::types::TyKind::Array { elem } | rut_core::types::TyKind::Opt { elem } => rb(elem),
+        rut_core::types::TyKind::Map { key, val } => {
+            rb(key);
+            rb(val);
+        }
         rut_core::types::TyKind::Data { fields } => {
             for f in fields.iter_mut() {
                 rb(&mut f.ty);

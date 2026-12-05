@@ -68,9 +68,17 @@ struct PrintMember {
     pub ident: String,
 }
 struct PrintStructField {
+    /// the data field name when the key is a bare single-segment path;
+    /// empty for a map/expression key
     pub ident: String,
-    /// the field name's recorded span
+    /// the key expression's recorded span
     pub span: (u32, u32),
+    /// the written key expression
+    pub key: PrintNode,
+    /// `Some` = a bare single-segment key (a data field name)
+    pub field: Option<String>,
+    /// the entry spelled `key: value`
+    pub colon: bool,
     pub node: PrintNode,
 }
 struct PrintBound {
@@ -377,6 +385,12 @@ fn item_dump(a: &Ast, r: ItemRef, next: &mut u32) -> PrintNode {
                 "name",
                 PrintVal::Str(a.name(d.name.ident).to_string()),
             ));
+            if !d.generics.is_empty() {
+                fields.push(field(
+                    "generics",
+                    PrintVal::Idents(d.generics.iter().map(|&g| a.name(g).to_string()).collect()),
+                ));
+            }
             fields.push(field(
                 "body",
                 PrintVal::Span(d.body_span.lo, d.body_span.hi),
@@ -651,6 +665,18 @@ fn stmt_dump(a: &Ast, r: StmtRef, next: &mut u32) -> PrintNode {
                 fields.push(field("const", PrintVal::Flag(true)));
             }
             fields.push(field("var", PrintVal::Str(a.name(d.var.ident).to_string())));
+            if let Some(names) = &d.destructure {
+                fields.push(field(
+                    "destructure",
+                    PrintVal::Str(
+                        names
+                            .iter()
+                            .map(|n| a.name(n.ident).to_string())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    ),
+                ));
+            }
             fields.push(field(
                 "iter",
                 PrintVal::Node(Box::new(expr_dump(a, d.iter, next))),
@@ -1009,8 +1035,14 @@ fn expr_dump(a: &Ast, r: ExprRef, next: &mut u32) -> PrintNode {
                     d.fields
                         .iter()
                         .map(|fi| PrintStructField {
-                            ident: a.name(fi.name.ident).to_string(),
-                            span: (fi.name.span.lo, fi.name.span.hi),
+                            ident: fi
+                                .field
+                                .map(|f| a.name(f.ident).to_string())
+                                .unwrap_or_default(),
+                            span: (fi.key.span(a).lo, fi.key.span(a).hi),
+                            key: expr_dump(a, fi.key, next),
+                            field: fi.field.map(|f| a.name(f.ident).to_string()),
+                            colon: fi.colon,
                             node: expr_dump(a, fi.value, next),
                         })
                         .collect(),
@@ -1219,7 +1251,17 @@ fn val_json(v: &PrintVal, out: &mut String) {
                 json_escape("ident", out);
                 out.push(':');
                 json_escape(&f.ident, out);
-                out.push_str(&format!(",\"span\":[{},{}]", f.span.0, f.span.1));
+                out.push_str(&format!(",\"span\":[{},{}],", f.span.0, f.span.1));
+                if let Some(field) = &f.field {
+                    json_escape("field", out);
+                    out.push(':');
+                    json_escape(field, out);
+                    out.push(',');
+                }
+                out.push_str(&format!("\"colon\":{},", f.colon));
+                json_escape("key", out);
+                out.push(':');
+                node_json(&f.key, out);
                 out.push_str(",\"node\":");
                 node_json(&f.node, out);
                 out.push('}');
@@ -1411,7 +1453,12 @@ fn val_text(label: &str, v: &PrintVal, d: usize, src: &str, out: &mut String) {
         PrintVal::StructFields(fs) => {
             out.push_str(&format!("{i}{label}:\n"));
             for f in fs {
-                out.push_str(&format!("{}- {}:\n", ind(d + 1), f.ident));
+                if let Some(field) = &f.field {
+                    out.push_str(&format!("{}- {field}:\n", ind(d + 1)));
+                } else {
+                    out.push_str(&format!("{}- key:\n", ind(d + 1)));
+                    node_text(&f.key, d + 2, src, out);
+                }
                 node_text(&f.node, d + 2, src, out);
             }
         }

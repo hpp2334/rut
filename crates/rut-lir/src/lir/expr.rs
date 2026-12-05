@@ -229,6 +229,42 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 if self.ctx.ty_is_err(rt) {
                     return Err(());
                 }
+                // a map receiver is the keyed table: the index is `K`
+                // and the read answers the stored `?V` box (nil =
+                // absent). The sequence/i32 lanes never answer for a map.
+                if let TyKind::Map { key, val } = *self.ctx.types.kind(rt) {
+                    let it = self.compile_expr(idx, Some(key))?;
+                    if !self.ctx.spells_same(it, key)
+                        && !self.ctx.ty_is_err(it)
+                        && !self.ctx.ty_is_err(key)
+                    {
+                        self.ctx.err(
+                            sp,
+                            format!(
+                                "map key is `{}`, found `{}`",
+                                self.ctx.type_name(key),
+                                self.ctx.type_name(it)
+                            ),
+                        );
+                    }
+                    let kreg = self.last_reg;
+                    let answer = self.ctx.mk_opt(val);
+                    let dst = self.new_reg(answer);
+                    {
+                        let (argv_off, argc) = self.pool_args(&[kreg]);
+                        self.emit(
+                            Op::CallNat {
+                                nat: Nat::TableGet,
+                                recv: rreg,
+                                argv_off,
+                                argc,
+                                dst,
+                            },
+                            sp.lo,
+                        );
+                    }
+                    return Ok(answer);
+                }
                 let it = self.compile_expr(idx, Some(TY_I32))?;
                 if it != TY_I32 && !self.ctx.ty_is_err(it) {
                     self.ctx.err(

@@ -304,11 +304,29 @@ fn a_zero_member_primitive_parses() {
 }
 
 #[test]
-fn primitive_takes_no_generics() {
-    let (_, diags) = parse("primitive str<T> { fn len(self) -> i32; }", Mode::Impl);
+fn primitive_records_its_generics() {
+    let (doc, diags) = parse("primitive map<K, V> { fn len(self) -> i32; }", Mode::Impl);
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let ItemRef::Primitive(h) = items[0] else {
+        panic!("expected a Primitive item, got {:?}", items[0]);
+    };
+    let generics: Vec<&str> = h.get(ast).generics.iter().map(|&g| ast.name(g)).collect();
+    assert_eq!(generics, ["K", "V"], "the parameter list is recorded");
+}
+
+#[test]
+fn primitive_generics_take_no_bounds() {
+    let (_, diags) = parse(
+        "primitive map<K requires i32, V> { fn len(self) -> i32; }",
+        Mode::Impl,
+    );
     assert!(
-        diags.iter().any(|d| d.msg.contains("no type arguments")),
-        "a primitive takes no type arguments: {diags:?}"
+        diags
+            .iter()
+            .any(|d| d.msg.contains("take no `requires` bounds")),
+        "a primitive generic takes no bounds (the interface lane): {diags:?}"
     );
 }
 

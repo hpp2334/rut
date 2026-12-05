@@ -3,7 +3,7 @@
 //!
 //! THE MANIFEST (the native lane's truth): `rut/biz/` is the project
 //! root — the TWO-PACKAGE law's biz side — and every package it names
-//! (ui, and through ui nmapset/nmap_host) is walked by
+//! (ui) is walked by
 //! [`walk_dir`] over the primed closed world (`std_depot`;
 //! dist/std plays the depot — the PINNED artifacts, so no gate
 //! networks). The four passes run FOR
@@ -65,18 +65,12 @@ pub const WEB_D_RUT: &str = include_str!("../web/src/web.d.rut");
 // SAME bytes, so both lanes compile the same mounted programs
 // (mount_lane's byte pin; the old bundle twin's pack-closure
 // subtleties are gone — source in, source compiled, both sides).
-// nmap_host rides INSIDE nmapset.zip as the embedded
-// `deps/nmap_host@<fp16>/` group — the std lane's own host-pkg
-// treatment (the calc_host precedent: a host surface ships in its
-// consumer's zip, no standalone artifact) — its identity verified
-// against the group's bytes at the mount; its BODIES still cross as
-// the embedder's registration (`rut_std::nmap::pkg()`, the offer
-// lane's install below).
 // the PINNED envelope (`dist/std`) — the same bytes the offline
 // cache primes below, so the mirror's offers and the manifest lane's
 // walk ride ONE wire; the committed pins name the std-v26 bytes
 // (pack-std --check's mirror == envelope is the byte law).
-const NMAPSET_ZIP: &[u8] = include_bytes!("../../../dist/std/nmapset.zip");
+// (The ui package owns no std dependency: `map` and `[T]` are
+// primitives, so no CDN zip rides the mirror.)
 
 // the module trees, verbatim: root + every mounted child — the
 // mirror's whole job is an independent embedder spelling what the
@@ -227,40 +221,23 @@ pub fn web_pkg() -> Result<Pkg, String> {
 
 /// THE MIRROR — every package `rut/biz/rut.jsonc` names, offered by
 /// hand (the wasm lane; also mount_lane's comparison world): `web`
-/// (the crossing surface) + `nmapset` (the committed CDN
-/// source zip — the url-dep mounts' in-memory twin) + the embedded
-/// `nmap_host` group + `ui`. Every offer rides its real manifest —
-/// the same rut.jsonc text the zip carries. The ROOT is deliberately
+/// (the crossing surface) + `ui`. Every offer rides its real manifest
+/// — the same rut.jsonc text the zip carries. The ROOT is deliberately
 /// absent: the app's SOURCE crosses the ABI ([`compile_app`] offers
 /// and compiles it).
 pub fn mirror_pkgs() -> Result<Vec<Pkg>, String> {
-    // every CDN row the manifest spells, mounted from the committed
-    // source zip — `Bundle::parse_srczip` over the SAME bytes the
-    // walk's cache
-    // lane serves, so the two offered closures are the same programs
-    // (mount_lane's byte pin). The embedded nmap_host group rides
-    // with its identity spec — the archive's own
-    // `deps/nmap_host@<fp16>/` spelling, verified against the group's
-    // bytes at the mount — and the host registration still spells the
-    // bare name half (`identity::mount_name`).
     let mut pkgs = vec![web_pkg()?];
-    let program = rut_driver::Bundle::parse_srczip(NMAPSET_ZIP).map_err(|e| e.to_string())?;
-    pkgs.extend(program.pkgs().iter().cloned());
     pkgs.push(ui_pkg());
     Ok(pkgs)
 }
 
-/// The mirror as a run: the mirror pkgs + nmap's bodies (the listener
-/// table rides the val-column row `HashMap<str, i64>` — a mounted decl
-/// pkg's rows demand bodies).
+/// The mirror as a run: the mirror pkgs installed as the program.
 pub fn mirror_run() -> Result<SessionBuilder, String> {
     let mut program = rut_driver::Bundle::builder();
     for p in mirror_pkgs()? {
         program = program.pkg(p);
     }
-    Ok(rut_driver::Session::builder()
-        .bundle(program.build())
-        .host(rut_std::nmap::pkg()))
+    Ok(rut_driver::Session::builder().bundle(program.build()))
 }
 
 /// dist/std plays the depot: the pinned artifacts prime a
@@ -388,11 +365,8 @@ pub fn probe(probe: &str) -> Result<rut_driver::Bundle, String> {
 }
 
 /// The embedder half every lane owns, as chain steps: the walked
-/// program and the `web` surface and nmap's bodies WHEN the closure
-/// declares the `nmap_host` scope (the listener table rides the
-/// val-column row `HashMap<str, i64>` — a mounted decl pkg's rows
-/// demand bodies; probes without the scope skip the install, the
-/// blanket law's gate). The core prelude auto-offers at `.compile()`.
+/// program and the `web` surface, then the compile. The core prelude
+/// auto-offers at `.compile()`.
 /// DEGRADE, never a panic: the `web` surface's lowering refusal is the
 /// Err — the refusal TEXT rides the boot path's error channel (the
 /// twin's harness asserts on the compile Err; the wasm boot threads it
@@ -405,13 +379,6 @@ pub fn offer(
     let web_extra = rut_driver::Bundle::builder().pkg(web_pkg()?).build();
     run = run.bundle(clone_pkgs(&web_extra));
     run = run.bundle(clone_pkgs(program));
-    if program
-        .pkgs()
-        .iter()
-        .any(|p| rut_driver::bundle::identity::mount_name(p.name()) == "nmap_host")
-    {
-        run = run.host(rut_std::nmap::pkg());
-    }
     Ok(run)
 }
 

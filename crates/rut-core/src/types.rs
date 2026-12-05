@@ -274,6 +274,11 @@ pub enum TyKind {
     Array {
         elem: TypeId,
     },
+    /// keyed table `map<K, V>` — a reference cell like `Array`
+    Map {
+        key: TypeId,
+        val: TypeId,
+    },
     /// named-int set; members are immortal singleton cells
     Enum {
         members: Vec<(IdentId, i64)>,
@@ -790,6 +795,9 @@ impl TypeTable {
         match (ka, kb) {
             (TyKind::Opt { elem: x }, TyKind::Opt { elem: y })
             | (TyKind::Array { elem: x }, TyKind::Array { elem: y }) => elem(x, y),
+            (TyKind::Map { key: kx, val: vx }, TyKind::Map { key: ky, val: vy }) => {
+                elem(kx, ky) && elem(vx, vy)
+            }
             (TyKind::Data { fields: x }, TyKind::Data { fields: y }) => {
                 x.len() == y.len()
                     && x.iter().zip(y.iter()).all(|(fx, fy)| {

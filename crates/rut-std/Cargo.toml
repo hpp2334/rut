@@ -12,14 +12,6 @@ path = "src/lib.rs"
 [dependencies]
 rut-core = { path = "../rut-core" }
 rut-vm = { path = "../rut-vm" }
-# the borrowed-probe table (nmapset-borrow-probe, docs survey §3): the
-# runtime's first external dep — already in the workspace lock (the LSP
-# chain), wasm-clean; provides `HashTable::{find, entry, find_entry}`
-# over a hand-rolled hash so probes never materialize a key. NO default
-# features: ahash/allocator-api2 are for the default hasher, which this
-# table never uses (the lane hands the hash word in); inline-more is
-# the pure inlining hint.
-hashbrown = { version = "0.14.5", default-features = false, features = ["inline-more"] }
 # the reqwest transport of the std HTTP lane's reqwest DOOR (`pkg`):
 # DEFAULT-OFF is load-bearing — reqwest-blocking does not build on
 # wasm32-unknown-unknown, so rut-driver and rut-wasm dep this crate

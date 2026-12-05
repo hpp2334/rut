@@ -106,6 +106,7 @@ fn resolve_on_ty<'a>(
     ty: Ty,
     member_text: &str,
 ) -> MemberHit<'a> {
+    let ty = canonical_ty(w, file, &ty);
     let ty_name = qualified_ty_name(w, file, &ty).unwrap_or_else(|| ty.head());
     // an interface receiver: the declared signatures ARE the members —
     // satisfaction is structural (a type qualifies by having the
@@ -341,7 +342,10 @@ pub(crate) fn named_recv(w: &World, file: FileId, pos: u32, id: IdentId) -> Opti
     }
     let b = rut_ast::resolve_binding(doc.doc.bindings(), pos, id)?;
     binding_ty(w, file, b)
-        .map(|t| qualified_ty_name(w, file, &t).unwrap_or_else(|| t.head()))
+        .map(|t| {
+            let t = canonical_ty(w, file, &t);
+            qualified_ty_name(w, file, &t).unwrap_or_else(|| t.head())
+        })
         .or_else(|| {
             let files: Vec<&File> = w.chain(file).map(|id| w.file(id)).collect();
             crate::resolve::ty_infer::module_const_ty(files, text).map(|t| t.head())
@@ -376,6 +380,39 @@ pub(crate) fn qualified_ty_name(w: &World, file: FileId, t: &Ty) -> Option<Strin
 pub(crate) fn binding_ty(w: &World, file: FileId, b: &Binding) -> Option<Ty> {
     let (files, qual) = window(w, file);
     crate::resolve::ty_infer::binding_ty(w.file(file), &files, b, &qual)
+}
+
+/// expand a transparent alias through the queried file's scope — the
+/// member lanes' canonical form (`type Ages = map<str, i32>` resolves
+/// members/index reads/loops as the table). Only a table target is
+/// substituted; a non-map alias keeps its spelled name.
+pub(crate) fn canonical_ty(w: &World, file: FileId, t: &Ty) -> Ty {
+    let out = t.canonical(|name| {
+        let view =
+            super::type_decl(w, file, name).or_else(|| super::type_via_imports(w, file, name))?;
+        if view.form() != TyForm::Alias {
+            return None;
+        }
+        let ast = view.file.doc.ast();
+        let d = view.h.downcast::<rut_ast::AliasNode>()?;
+        Some(Ty::of(ast, d.get(ast).target))
+    });
+    if out.map_pair().is_some() {
+        out
+    } else {
+        t.clone()
+    }
+}
+
+/// is a record literal's head the builtin table (the alias included)?
+/// The literal's head type decides map vs data: a map's entry key is a
+/// value use, a data literal's key is a field label.
+pub(crate) fn record_lit_is_map(w: &World, file: FileId, lit: AnyHandle) -> bool {
+    let Some(h) = lit.downcast::<StructLitNode>() else {
+        return false;
+    };
+    let ty = Ty::of(w.file(file).doc.ast(), h.get(w.file(file).doc.ast()).ty);
+    canonical_ty(w, file, &ty).map_pair().is_some()
 }
 
 /// the resolver family's expression door — the display-side type

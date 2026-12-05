@@ -87,51 +87,47 @@ against the reference in `workloads/expected.json`.
 | `call` | call/return/frame overhead | fib(28) | `317811` |
 | `alloc` | record allocation/RC churn | 2M records | `1385447424` |
 | `array` | growable-sequence churn (`[i32]` against a plain JS `Array`): push through the grow path, indexed read+write, full iteration | n = 1 000 000 | checksum `1000000000000` |
-| `nmapset-int` | `HashMap<i32, i32>` churn (**nmapset**, the host-implemented map experiment): put/replace/hit-and-miss get/remove/re-scan — the op stream of the removed `hashmap-int` mapset row | n = 100 000 | checksum `734932704` |
-| `nmapset-str` | str-keyed `HashMap<str, i32>` (**nmapset**): generated keys, removals, re-adds — the op stream of the removed `hashmap-str` mapset row | n = 50 000 | checksum `1264308351` |
-| `nmap-hashset` | `HashSet<i32>` (**nmapset**): adds, dup adds, probes, removals, intersection count — the op stream of the removed `hashset` mapset row | n = 100 000 | checksum `21500055` |
-| `nmap-knucleotide` | k-mer counting over `HashMap<str, i32>` (**nmapset**): 12-mer fill + fragment probes — the op stream of the removed `knucleotide` mapset row | seq = 200 000 | checksum `2198604` |
+| `nmapset-int` | `map<i32, i32>` churn (**the primitive map**): put/replace/hit-and-miss get/remove/re-scan — the op stream of the removed `hashmap-int` mapset row | n = 100 000 | checksum `734932704` |
+| `nmapset-str` | str-keyed `map<str, i32>` (**the primitive map**): generated keys, removals, re-adds — the op stream of the removed `hashmap-str` mapset row | n = 50 000 | checksum `1264308351` |
+| `nmap-hashset` | the unit-map set `map<i32, nil>` (**the primitive map**): adds, dup adds, probes, removals, intersection count — the op stream of the removed `hashset` mapset row | n = 100 000 | checksum `21500055` |
+| `nmap-knucleotide` | k-mer counting over `map<str, i32>` (**the primitive map**): 12-mer fill + fragment probes — the op stream of the removed `knucleotide` mapset row | seq = 200 000 | checksum `2198604` |
 | `json-decode` | the digest JSON decode: char-split + parser minting one `opaque` box per JSON value (and per object key), plus a downcast fold over the tree — REPS reps of a large generated document (1 200 rows; ~34k boxes minted per rep, ~100k total) | doc ~204 KB, reps 3 | checksum `4502015958359127277` |
 | `json-roundtrip` | the **std json pkg's** row (rut-json batch): the SAME generated document as `json-decode` (the LCG generator ported verbatim), decoded DIRECT into typed rows (`decode_json<JsonArr<DocRow>>` — user types satisfying json's interfaces structurally, the members on their own inherent impls) and re-encoded (`encode_json(JsonArr(..))`), then a value fold; the rut side is a module dir (`[deps] json + ink` — plain path deps; json's `JsonArr` wrapper is json's own source now, no group assembly). The checksum is defined over the ROUND-TRIPPED VALUES, not lexemes — string codepoints, i64 values, bool 0/1, f64 via its shortest-round-trip decimal (rut has no f64↔u64 bitcast — the nmap precedent — so the bit-pattern fold in the survey's register is normalized to the injective decimal fold, mirrored exactly by the JS twin's `String(v)`); the encode output rides a rep-stable length assert, not the pin | doc ~204 KB, reps 3 | checksum `1960875332163557684` |
 | `crossing-nop` | the rut→host **crossing tax**, isolated: loop A calls the host `nop` (identity), loop B an inline rut fn with the same body; the `4` pair repeats both over a 4-arg sum — every body is deliberately empty, so (A−B) is the crossing and (nop4−nop) the per-param slope | 2M iterations × 4 loops | checksum `20000014000000` |
-| `kmer-view` | the `nmap-knucleotide` k-mer counting keyed through `nmapset::HashMap`'s **range methods** (strings-round1 phase 2 — the sv lanes: keys cross as borrowed byte windows of the sequence, no key cell minted; see the performance log) | seq = 200 000 | checksum `2198604` — the `nmap-knucleotide` pin; parity is the gate, no separate line |
-| `strview` | the `nmapset-str` six-phase churn with keys carved as fixed-width windows of ONE generated parent string (strings-round1 phase 2 — range methods, the shape where the view lever applies; see the performance log) | n = 50 000, parent = 600 000 chars | checksum `1264308351` — disclosed: the SAME value as the `nmapset-str` pin, because the formula reads counters + the value sum only (key content is invisible to it) |
-| `refvals` | a **record-valued** map `HashMap<i64, Pt>` — the suite's only ref-V row (rut records are shared cells — the sharing regime, `docs/src/reference/by-reference-and-nullable.md`): insert/overwrite churn with a fresh `Pt` per put, hit-heavy gets (5:1), **read-modify-write through the alias** (a field write through the get-returned reference; the checksum depends on the write-through), and a grow-heavy sweep through every load-factor boundary (the growth is host-internal since the nmapset-hostops takeover — the wrapper-side `[?V]` relocation drain this row was built to stress died there; the sweep still crosses every boundary). K = i64 holds the hash term constant so the row isolates VALUE-side costs. (The refval-exp batch's phase-1 `refcolumn` twin re-spelled this exact op stream over the experimental host val column; phase 2 measured it SLOWER and the experiment was REVERTED — see the verdict log. The `refvals` row and its analysis are permanent.) | n = 100 000, grow sweep 200 000 (~1.32 M map ops, ~650 k record mints) | checksum `140052990000` |
+| `kmer-view` | the `nmap-knucleotide` k-mer counting over the **primitive** `map<str, i32>` through the `get`/`put` spellings (the nmapset pkg's range lanes retired in the Dec 2026 consumer pass; keys are ordinary string slices now; see the performance log) | seq = 200 000 | checksum `2198604` — the `nmap-knucleotide` pin; parity is the gate, no separate line |
+| `strview` | the `nmapset-str` six-phase churn with keys carved as fixed-width windows of ONE generated parent string, over the **primitive** `map<str, i32>` (the range lanes retired; see the performance log) | n = 50 000, parent = 600 000 chars | checksum `1264308351` — disclosed: the SAME value as the `nmapset-str` pin, because the formula reads counters + the value sum only (key content is invisible to it) |
+| `refvals` | a **record-valued** map `map<i64, Pt>` — the suite's only ref-V row (rut records are shared cells — the sharing regime, `docs/src/reference/by-reference-and-nullable.md`): insert/overwrite churn with a fresh `Pt` per put, hit-heavy gets (5:1), **read-modify-write through the alias** (a field write through the get-returned reference; the checksum depends on the write-through), and a grow-heavy sweep through every load-factor boundary (the growth is the primitive table's own; the sweep still crosses every boundary). K = i64 holds the hash term constant so the row isolates VALUE-side costs. (The refval-exp batch's phase-1 `refcolumn` twin re-spelled this exact op stream over an experimental host val column; phase 2 measured it SLOWER and the experiment was REVERTED — see the verdict log. The `refvals` row and its analysis are permanent.) | n = 100 000, grow sweep 200 000 (~1.32 M map ops, ~650 k record mints) | checksum `140052990000` |
 | `checkedadd` | the **`(T, ok)` pair economy**, isolated (err-channel phase 1): a hot loop of `a.checked_add(b)` calls through a helper fn (the callee/caller shape every `(T, err)` return rides — one `makerecord` mint per call), destructured `let (v, ok) = …`; `v` accumulates into an i64 wrapping checksum and the `ok == false` arm is counted separately and folded into the SAME checksum — both lanes are load-bearing, so a lowering that silently drops either moves the pin. Inputs make the overflow arm deterministic and rare-but-nonzero (b = i64::MAX − 1000, a sweeps [−1024, 1023] → 23 of 2048 calls overflow). The value lane is ±2⁶³-scale, so the .js twin accumulates in BigInt (exact i64 wrapping; a double cannot represent one term) | 10M checked ops | checksum `-10015207202` |
 | `strbuild` | the **std strbuild pkg's** row (the strbuild batch, survey §5 pre-registered): the two-phase builder workload — phase A churns ONE builder pre-sized to a 64-byte hint with n = 2²⁰ LCG-drawn fragments (the knucleotide constants, seed 42) of lengths {1,3,5,7,9} — odd sizes straddle the 8-byte class rounding, and the documented geometric grows ride INSIDE the measurement; phase B takes ONE `build()` on the ~5 MB doc (the amortized pattern, json's writer shape) plus m = 2¹⁶ per-fragment `with_cap(hint)` → append → `build()` mints (the `quote_slow` shape, so the materialization cost is visible per call). The checksum folds round-tripped COUNTS + 32 grid-sampled content-exact fragments re-sliced from the BUILT doc + per-build content equality (values-not-lexemes, the json-roundtrip precedent); the .js twin rides `Array#join` (the idiom choice disclosed on the twin's header; a single-piece build answers the piece itself) | 4 rounds × (2²⁰ + 2¹⁶) | checksum `-1259380140398818172` |
 
 `sieve`, `quicksort`, `matrix-mul`, `mandelbrot`, `fannkuch`, `nbody` and
 `spectral-norm` follow the standard algorithms (fannkuch and nbody to the
 benchmarks-game definitions); `binary-trees` and `fasta` are
-**adaptations**. `json-decode` is too — see below. The four `nmapset`
+**adaptations**. `json-decode` is too — see below. The four map
 workloads (`nmapset-int`, `nmapset-str`, `nmap-hashset`,
 `nmap-knucleotide`) stress the keyed collections — once over the removed
-pure-rut `mapset` pkg (see the removal note below), now over
-`rut/nmapset` alone: the rut sides ship as module dirs
-(`NAME/{rut.jsonc, src/mod.rut}` with `[deps] nmapset = …`) and run as
-`rut run <dir>` — the CLI's single-file auto-mount list stays untouched.
-Honest framing: V8's `Map`/`Set` are inline-cache-optimized and QuickJS
-has its own fast paths — these rows are not expected to be a win. The
-point is rut's number for the RC-heap slots its keyed collections pay.
-The four `nmapset` workloads are line-for-line ports of the removed
-`mapset` workloads over `rut/nmapset` — the **host-implemented** key
-table (the "C builtin" architecture qjs itself uses): the wrapper is
-pure delegation over one `opaque` handle, keys and values live IN the
-host table's entries, and every map op crosses the host boundary ONCE
-through the fused lanes (`map_hvput`/`map_hvget`/`map_hvremove`; the
-sets ride the key-only `map_h*` trio) — the key seals as its own
-`opaque` box and is hashed host-side by `hash_payload`, which ports
-the same mix64/FNV-1a constants; a prim `V` crosses as the 8 slot
-bytes, a record `V` shares its own cell into the entry, and growth is
-host-internal (no rut-side sidecar, no relocation drain). The nmapset pkg
-ships the mapset-exact mix64/FNV-1a constants, so every key hashes to the
-same bits the original mapset rows produced — the pins in `expected.json`
-(`734932704` / `1264308351` / `21500055` / `2198604`) ARE those values,
-and a mismatch is a bug. See the performance log below. Two strings-round1
-rows (`kmer-view`, `strview`) run the knuc/str op streams through the pkg's
-RANGE-keyed methods (`put_range`/`get_range`/`has_range`/`remove_range` —
-the sv lanes, keys crossing as borrowed byte windows of a parent) instead
-of slice-then-put; their provenance is disclosed in the performance log.
+pure-rut `mapset` pkg (see the removal note below), then over the
+now-removed `rut/nmapset`, and since the Dec 2026 consumer pass over the
+ambient **primitive** `map<K, V>`. The rut sides still ship as module dirs
+(`NAME/{rut.jsonc, src/mod.rut}`) and run as `rut run <dir>`; the only
+mounted package now is `ink` (the logger). Honest framing: V8's
+`Map`/`Set` are inline-cache-optimized and QuickJS has its own fast
+paths — these rows are not expected to be a win. The point is rut's
+number for its own table's boxes.
+The four map workloads are line-for-line ports of the removed `mapset`
+workloads' op streams over the primitive table: the seven members
+(`new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`) plus index
+read/write and compound assignment are the VM's own primitive surface;
+the key is admitted by the compile-time set (`i8 | i16 | i32 | i64 |
+u8 | u16 | u32 | u64 | bool | str | bytes`), `get`/`m[k]` answers the
+`?V` box, and a set is `map<K, nil>`. The pins in `expected.json`
+(`734932704` / `1264308351` / `21500055` / `2198604`) are the old
+mapset values and DID NOT MOVE — the checksum folds the op stream, not
+the storage. The Dec 2026 ledger below re-pins fuel/heap and states
+the movers plainly. Two strings-round1 rows (`kmer-view`, `strview`)
+run the knuc/str op streams with keys cut as string slices of a parent
+and indexed by content; their provenance is disclosed in the
+performance log.
 
 ## Removed — the four `mapset` workloads (Sep 2026)
 
@@ -146,18 +142,19 @@ touch to any surviving row.
 - The history stays in the performance log below: the mapset-vs-nmapset
   comparisons, the phase tables, and round2's `hashmap-int` −21.7%
   evidence all live on in the log (the engine wins they measured were
-  rut-side and are re-measured by the surviving `nmapset` twins, whose
-  op streams are identical).
+  rut-side and are re-measured by the surviving map rows, now over the
+  primitive `map`, whose op streams are identical).
 - Migration for user-defined-key maps (the one thing only `mapset`
-  admitted): encode the key canonically to `bytes` and key the
-  union-bounded `nmapset` classes (`HashMap`/`HashSet` — the
-  val-column rows ride the family spelling), or vendor the old
-  `mapset` source from git history. The nmap
-  runtime trap and the union-bound diagnostic now say the same.
-- The `nmapset` rows keep the deleted twins' exact checksums
+  admitted): use the primitive `map<K, V>` (a set is `map<K, nil>`);
+  a key outside the admitted set encodes canonically to `bytes`, or
+  vendors the old `mapset` source from git history. The `nmapset`
+  classes still exist until the std cut but consumers no longer need
+  them.
+- The four map rows keep the deleted twins' exact checksums
   (`734932704` / `1264308351` / `21500055` / `2198604`) — they were
   pinned equal row-for-row while both pkg existed, so the pins did not
-  move.
+  move when the storage moved from `mapset` to `nmapset` to the
+  primitive `map`.
 
 ## Performance log — json-roundtrip: the std json pkg's landing (Sep 2026)
 
@@ -4435,3 +4432,50 @@ n = 50 000 and is only interesting for maps an order of magnitude
 larger; the kind-split enum core (survey option B) does not beat it
 on str rows either. The qjs scoreboard is unchanged: rut ahead on 4 of
 6 rows, ~tie on knucleotide, behind only on plain `nmapset-str`.
+
+## Performance log — map<K,V>: the primitive rows' landing (Dec 2026)
+
+Phase 5's consumer pass moved the bench map rows off the `nmapset`
+package's host table onto the ambient primitive `map<K, V>`. The op
+streams are the removed mapset rows' unchanged (same keys, values,
+phases, prime weights), so every checksum is IMMOVABLE and still equals
+`expected.json`; only the fuel/heap carriage moved, because the table
+is now the VM's own (no wrapper crossing, no host-side key box per op).
+The two view rows (`kmer-view`, `strview`) could not keep the nmapset
+range lanes — the primitive map's key is a value — so they cut the same
+windows with `slice` and index by content; their op streams and pins are
+unchanged.
+
+Measured on this tree through `rut-bench-probe` (5 fresh-VM iterations
+per row; fuel and heap bit-identical in all 5; the cross-runtime
+checksum gate was green on rut/node/qjs for every row):
+
+| workload | checksum | fuel | VM heap peak | old fuel (nmapset) | old heap |
+|---|---|---|---|---|---|
+| `nmapset-int` | 734932704 | 10,050,086 | 3,200,247 B | 12,600,090 | 311 B |
+| `nmapset-str` | 1264308351 | 4,750,095 | 1,600,710 B | 6,133,436 | 772 B |
+| `nmap-hashset` | 21500055 | 8,250,101 | 279 B | 12,716,782 | 343 B |
+| `nmap-knucleotide` | 2198604 | 18,808,426 | 6,617,894 B | 23,608,704 | 263,526 B |
+| `kmer-view` | 2198604 | 17,608,330 | 6,617,894 B | 23,008,616 | 263,134 B |
+| `strview` | 1264308351 | 7,183,442 | 2,649,325 B | 7,616,781 | 1,048,973 B |
+| `refvals` | 140052990000 | 30,330,146 | 21,600,332 B | 35,470,157 | 12,000,492 B |
+
+The fuel direction is the primitive table's own win on every row:
+−20% (`nmapset-int`), −23% (`nmapset-str`), −35% (`nmap-hashset`),
+−20% (`nmap-knucleotide`), −23% (`kmer-view`), −6% (`strview`),
+−14% (`refvals`) — the removed per-op host crossing and key boxing.
+The heap movers are the `?V` boxed-value table: the old host table
+stored an 8-byte prim slot beside the key (311 B / 343 B / 772 B on the
+flat rows), while the primitive table's value boxes are real cells
+(3.2 MB on `nmapset-int`, 1.6 MB on `nmapset-str`); the record-valued
+`refvals` row moves the other way (12.0 → 21.6 MB) because each `Pt`
+put now mints the `?V` box the old entry kept as one retained box.
+These are re-pins, not regressions: the checksum gate is the law, and
+the box is the primitive map's documented `?V` representation.
+
+`json-roundtrip` is the ONE row that cannot run on this tree — it fails
+at base `ce15abf` with the same compile error (`json@…`'s template
+calls `DocRow.decode`, but the type's own surface does not carry that
+member), so it is a pre-existing consumer break outside this pass,
+recorded rather than fixed here. Every other row × {rut, node, qjs} was
+green against `expected.json`.

@@ -2,7 +2,7 @@
 //! content contains `entry fn main` compiles AND runs to completion, driven
 //! the way the playground's wasm host drives them (the std closure plus
 //! the tree packages the block's `use` lines name,
-//! math/logger/nmap/async host fns bound — the same set the wasm host
+//! math/logger/async host fns bound — the same set the wasm host
 //! mounts, which is what the book's ▶ Run buttons ride).
 //!
 //! The gate is anti-rot: a book block that claims to be a whole program
@@ -124,7 +124,6 @@ fn book_blocks_compile_and_run() {
             for (name, dir) in [
                 ("ink_host", "rut/ink_host"),
                 ("ink", "rut/ink"),
-                ("nmapset", "rut/nmapset"),
                 ("flow", "rut/flow"),
                 ("json", "rut/json"),
                 ("strbuild", "rut/strbuild"),
@@ -198,7 +197,6 @@ fn book_blocks_compile_and_run() {
                 rut_std::logger::pkg(move |msg| sink.borrow_mut().push(msg.to_string())),
             );
             hosts.install_host_pkg(&ctx, rut_std::math::pkg());
-            hosts.install_host_pkg(&ctx, rut_std::nmap::pkg());
             hosts.install_host_pkg(&ctx, rut_std::async_host::pkg());
             hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
             let mut vm = match rut_vm::interp::Vm::builder()

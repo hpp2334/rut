@@ -8,10 +8,10 @@
 //! `BytesFlow(b).into_flow()` — primitives and bare containers carry no
 //! members, the wrappers ARE the manufacture), the adapters
 //! (`map`/`filter`/`take`/`skip`/`count`/`fold`/`enumerate`/`for_each`),
-//! the `ArrFlow::from_flow` + `collected()` sink, the
-//! `SetFlow::from_flow` + `items()` sink, chains feeding `for..of` (the
-//! `[iterable]` marker path), the identity row, and stop-propagation
-//! through `take`.
+//! the `ArrFlow::from_flow` + `collected()` sink, chains feeding
+//! `for..of` (the `[iterable]` marker path), the identity row, and
+//! stop-propagation through `take`. A set is `map<T, nil>` — there is
+//! no set wrapper.
 //!
 //! The spellings below are the surface under test.
 
@@ -25,7 +25,8 @@ fn root() -> PathBuf {
 /// The flow closure's unpacked zip — the exact bytes jsDelivr serves
 /// at the pinned tag: the zip carries its closure closed (the
 /// rewritten rows resolve inside), so ONE unpack mounts the whole
-/// graph — nmapset + nmap_host ride inside it. This is the
+/// graph — no container dep rides inside it (`map` and `[T]` are
+/// primitives). This is the
 /// source transport's own lane (`rut install` unpacks the same bytes
 /// into `deps/<name>@<fp16>/` and mounts the directory package it
 /// carries).
@@ -63,14 +64,11 @@ fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
     program =
         program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
     // the root DECLARES its uses structurally — exactly the heads this
-    // world mounts (calc, ink, nmapset, flow; the bundles ride their own
+    // world mounts (calc, ink, flow; the bundles ride their own
     // committed manifests)
     program = program.pkg(
         rut_driver::Pkg::builder("app", src, rut_driver::Mode::Impl)
-            .manifest(rut_driver::Manifest::lib(
-                "app",
-                &["calc", "flow", "ink", "nmapset"],
-            ))
+            .manifest(rut_driver::Manifest::lib("app", &["calc", "flow", "ink"]))
             .build(),
     );
     let program = program.build();
@@ -103,7 +101,6 @@ fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
         rut_std::logger::pkg(move |m| sink.borrow_mut().push(m.to_string())),
     );
     hosts.install_host_pkg(&ctx, rut_std::math::pkg());
-    hosts.install_host_pkg(&ctx, rut_std::nmap::pkg());
     hosts.verify_against(&ctx.flatten());
     let limits = Limits {
         fuel: Some(8_000_000),
@@ -352,32 +349,6 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn hashset_sink() {
-    // the mapset sink: the spelled `SetFlow` wrapper materializes the
-    // flow (the key union bound admits the legal keys), `items()`
-    // unwraps
-    let lines = run(r#"
-use flow::{ ArrFlow, SetFlow, Flow, FromFlow, IntoFlow };
-use nmapset::{ HashSet };
-use ink::{ Logger };
-
-entry fn main() -> nil {
-    let log = Logger::new("flow");
-    let words: [str] = ["a", "b", "a", "c"];
-    let set: HashSet<str> = SetFlow<str>::from_flow(ArrFlow<str>(words).into_flow()).items();
-    let has_a: bool = set.has("a");
-    let has_c: bool = set.has("c");
-    let has_z: bool = set.has("z");
-    log.info(f"set n={set.len()} has_a={has_a} has_c={has_c} has_z={has_z}");
-}
-"#);
-    assert_eq!(lines.len(), 1, "{lines:?}");
-    assert!(lines[0].contains("set n=3"), "{lines:?}");
-    assert!(lines[0].contains("has_a=true"), "{lines:?}");
-    assert!(lines[0].contains("has_z=false"), "{lines:?}");
-}
-
-#[test]
 fn take_stops_the_source() {
     // stop-propagation: flow's own `take(2)` feeds the sink exactly two
     // elements — the emit's `false` stops the source mid-drive. The
@@ -484,7 +455,7 @@ entry fn main() -> nil {
         // mounted-but-undeclared is D5)
         .manifest(rut_driver::Manifest::lib(
             "app",
-            &["nmapset", "flow", "ink", "ink_host", "calc"],
+            &["flow", "ink", "ink_host", "calc"],
         ))
         .build(),
     );

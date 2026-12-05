@@ -25,8 +25,7 @@ unknown key it now is — `manifest: unknown key 'peer-deps'`.
   "name": "json",
 
   "deps": {
-    "strbuild": { "path": "../strbuild" },
-    "nmapset":  { "path": "../nmapset" }
+    "strbuild": { "path": "../strbuild" }
   }
 }
 ```
@@ -38,13 +37,13 @@ unknown key it now is — `manifest: unknown key 'peer-deps'`.
   source archive or a `.rutbundle` compiled bundle, http(s)) — both
   set, or neither, is the one-descriptor-one-source
   manifest error. Any other key is the strict-manifest error naming
-  the path (`deps.nmapset: unknown key 'feats'`).
+  the path (`deps.flow: unknown key 'feats'`).
 - A `dev-deps` descriptor is **`path`-only** — dev rows mount only for
   the declarer's own build walk (directories, never fetches); `url`,
   `optional`, and `lib` refuse as the unknown keys they are.
 - The zero-dep spelling `{ path = ".." }` is valid in both tables.
 - **The cross-table law**: a name riding `deps` beside `dev-deps` is
-  a manifest error naming both rows — *`nmapset` appears in both `deps`
+  a manifest error naming both rows — *`flow` appears in both `deps`
   and `dev-deps` — a package is either pulled transitively or held
   for development, never both*.
 
@@ -58,7 +57,7 @@ bundle (the compiled wire):
 ```jsonc
 {
   "deps": {
-    "nmapset": { "url": "https://example.com/nmapset.zip" }
+    "flow": { "url": "https://example.com/flow.zip" }
   }
 }
 ```
@@ -71,7 +70,7 @@ bundle (the compiled wire):
 - **The manifest row carries no pin.** The old optional `sha256` key
   is **retired** from the descriptor grammar — the ONE grammar refuses
   it on every lane (a packed manifest included), naming the fix:
-  `deps.nmapset: 'sha256' retired — pins live in rut.lock (run `rut
+  `deps.flow: 'sha256' retired — pins live in rut.lock (run `rut
   install`)`. Pins live in the walk root's **`rut.lock`**
   ([`rut install`](cli.md) writes it), read fresh on every load.
 - **The layer split.** The *call site* owns HOW bytes arrive — through
@@ -100,9 +99,9 @@ bundle (the compiled wire):
   rows only. A url row inside an already-packed artifact is inert
   metadata; loading it never fetches.
 - **The lock is the pin lane.** A url the lock has no row for refuses
-  at the mount door, naming the fix: ``dep `nmapset` (https://…) is not
+  at the mount door, naming the fix: ``dep `flow` (https://…) is not
   pinned — rut.lock has no row for it: run `rut install` ``; fetched
-  bytes that break the lock's pin refuse too — ``dep `nmapset` — sha256
+  bytes that break the lock's pin refuse too — ``dep `flow` — sha256
   pin mismatch for <url>: rut.lock pins <sha>, the fetched bytes hash
   to <sha>``. Reproducibility is the pair's law: **same manifest +
   same `rut.lock` ⇒ identical resolved world** — the lock pins are
@@ -122,7 +121,7 @@ bundle (the compiled wire):
 ### The std tree on jsDelivr
 
 **Which kind, when.** The toolchain's standard packages (`core`,
-`ink`, `nmapset`, `json`, …) are consumed as **url rows pinned by the
+`ink`, `flow`, `json`, …) are consumed as **url rows pinned by the
 project's `rut.lock`** from this CDN — that is the recommended import
 for everything the toolchain ships. A `path` row is for **your own
 local packages**: a sibling directory in the same project (the modules
@@ -166,7 +165,7 @@ and — by instantiation independence — its exported generic decls ride
   bundle is a declaration surface (no generics), and a lib of concrete
   classes (`http`, `ink`, `strbuild`) crosses on its surface's inherent
   rows with its whole closure riding inside;
-- **generic owners deliver too** — `flow`, `nmapset`, `json`,
+- **generic owners deliver too** — `flow`, `json`,
   `futures` carry their generic bodies as templates in the binaries,
   so a consumer's `JsonArr<Todo>` or `decode_json<JsonArr<Todo>>`
   compiles **at the consumer's link**: a shape the ledger lacks
@@ -178,8 +177,8 @@ and — by instantiation independence — its exported generic decls ride
   refuses at the mount (corrupt or doctored — re-pack the directory).
   And a bundle is **closed**: every dep its manifest
   declares rides as an in-archive group, so a bundle-mounted json
-  carries `strbuild` and `nmapset` inside — the ordinary
-  closure law, nothing to supply at the consumer's side.
+  carries `strbuild` inside — the ordinary closure law,
+  nothing to supply at the consumer's side.
 
 ## Semantics
 
@@ -347,7 +346,7 @@ through the bundle's scope ledger ([Module bundles](bundles.md)).
 ```
 
 One row is the whole story: the zip is closed, and json's own
-`deps` — `strbuild` and `nmapset` — ride inside it as embedded
+`deps` — `strbuild` — ride inside it as embedded
 trees, so every wrapper family resolves wherever json travels. The
 same shape works with `path` rows into your own tree, and with a
 `.rutbundle` url when the compiled wire is what you want; the walk

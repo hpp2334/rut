@@ -200,7 +200,7 @@ delete, and no fetch on it, by construction.
   can never close). The walk recurses transitively, cycle-safe, under
   the crate's depth/file budgets; every indexed source keeps its real
   on-disk path, so F12 jumps land in the dep's file.
-- **Url deps** (`"nmapset": { "url": "…" }`) mount from the **global
+- **Url deps** (`"flow": { "url": "…" }`) mount from the **global
   dep store** — `$RUT_HOME/deps/<name>@<sha256[:16]>/`, the same
   address `rut install` publishes to (the wasm sandbox cannot read
   env vars, so its store spelling arrives relative and the env adapter
@@ -238,8 +238,8 @@ delete, and no fetch on it, by construction.
   `mod.rut`, or the `.d.rut` surface when that is all there is), a
   middle segment lands on its `pub mod` edge, the leaf on its
   declaration (the body file, when a package ships both a `.d.rut`
-  surface and a `mod.rut` body) — `nmapset` → the unpacked root,
-  `HashMap` → the `pub class HashMap` line; `layout` → `pub mod layout;`,
+  surface and a `mod.rut` body) — `flow` → the unpacked root,
+  `Flow` → the `pub class Flow` line; `layout` → `pub mod layout;`,
   `Column` → the child file's struct.
   Own-package paths ride the same lanes keyed on the doc's place in
   its package: `use app::…` (the package's own name) opens the root
@@ -289,7 +289,7 @@ delete, and no fetch on it, by construction.
   offers the use line that binds it as a `quickfix` code action
   (`codeActions`) — one action per exact-label row, the edit keyed at
   the asking document, the same direct-dep gate the completions ride.
-  `{` is a trigger key for the brace form of a use (`use nmapset::{ ⏐`).
+  `{` is a trigger key for the brace form of a use (`use flow::{ ⏐`).
 - `rut.jsonc` is schema-validated (`schemas/rut.manifest.schema.json`,
   contributed via `jsonValidation`): every field's `description` is the
   hover in the jsonc editor.
@@ -349,7 +349,7 @@ npm run test:e2e       # through-wasm e2e gate: the SHIPPED bin/rut-lsp.wasm
                        # corpus — zero false diagnostics — plus per-feature
                        # smokes through the artifact: hover/completion
                        # (?T alias, ?Circle member resolution, bare
-                       # nmapset/nmap_host completion, the
+                       # ambient-vocabulary completion, the
                        # by-reference-and-nullable diagnostic),
                        # definition + typeDefinition
                        # (within-file / cross-file / stdlib), inlay type +

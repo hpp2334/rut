@@ -39,8 +39,7 @@ fn classics_run_clean() {
 
         // the classics use the toolchain libs (`ink`+`ink_host`) —
         // third-party pkgs mounted from the tree (the driver doesn't
-        // know them); `nmapset` is the map lane — it pulls `nmap_host`
-        // through its own `[deps]` row, so that pkg mounts with it
+        // know them)
         let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         // the classics use the toolchain libs offered from the tree;
         // calc rides beside; the core prelude auto-offers. The root
@@ -57,7 +56,7 @@ fn classics_run_clean() {
                 .manifest(manifest)
                 .build(),
         );
-        for d in ["rut/ink", "rut/nmapset", "rut/calc"] {
+        for d in ["rut/ink", "rut/calc"] {
             let pkgs =
                 rut_native::dir_pkgs(&tree.join(d)).unwrap_or_else(|e| panic!("mount {d}: {e}"));
             for p in pkgs.pkgs() {
@@ -98,13 +97,11 @@ fn classics_run_clean() {
         };
         // the bindings BEFORE the Vm: the compiled program
         // carries calc's and ink_host's thunks (mount = declare =
-        // install); the nmap pkg rides like the CLI's — reached only
-        // by a program that declares the nmap lane. The log sink
-        // discards: the run's truth here is the trap channel, not the
-        // bytes.
+        // install). The log sink discards: the run's truth here is the
+        // trap channel, not the bytes.
         // the installs against the offered world's rows snapshot
         let mut program = rut_driver::Bundle::builder();
-        for d in ["rut/ink", "rut/nmapset"] {
+        for d in ["rut/ink"] {
             let walked =
                 rut_native::dir_pkgs(&tree.join(d)).unwrap_or_else(|e| panic!("mount {d}: {e}"));
             for p in walked.pkgs() {
@@ -120,7 +117,6 @@ fn classics_run_clean() {
         let mut hosts = rut_vm::interp::HostRegistry::new();
         hosts.install_host_pkg(&ctx, rut_std::logger::pkg(|_| {}));
         hosts.install_host_pkg(&ctx, rut_std::math::pkg());
-        hosts.install_host_pkg(&ctx, rut_std::nmap::pkg());
         let mut vm = match rut_vm::interp::Vm::builder()
             .program(Rc::new(prog))
             .limits(limits)

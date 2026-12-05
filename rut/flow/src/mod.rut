@@ -7,15 +7,13 @@
 // (a closure per STAGE, never per element). Pipelines are the clarity
 // tier: the fused builtin loops stay the perf tier.
 //
-// The base follows the one-sequence law: the entry adapters for the
-// builtin structural targets (`[T]`, `str`, `bytes`) compile here over
-// nothing but the push contract. `[T]` is the only sequence — `ArrFlow`
-// is both the array entry and the array sink. The set wrapper family
-// (`SetFlow` — the old `[peer-deps]` group file) folded into this
-// file's foot as flow's OWN source, with `nmapset` as a plain dep (the
-// manifest's row): no presence gating, every consumer gets the whole
-// surface, and the packed bundle carries the deps closed (its `deps/`
-// holds each dep's groups under identity dirs).
+// The base follows BOTH laws: the one-sequence law makes `[T]` the only
+// sequence (`ArrFlow` is both the array entry and the array sink), and
+// the map law makes the keyed table the `map<K, V>` primitive — a set
+// is `map<T, nil>`, so there is NO set wrapper (`SetFlow` retired with
+// the nmapset experiment) and no container dependency: the entry
+// adapters for `[T]`, `str`, `bytes` compile over nothing but the push
+// contract.
 
 // The entry interface: a source becomes a pipeline. A type satisfies
 // it STRUCTURALLY — by having `into_flow` in its own body —
@@ -252,49 +250,5 @@ pub class BytesFlow(bytes) {
                     }
                 },
             );
-    }
-}
-
-// ---- the mapset wrapper family (flow's own source) -----------------
-//
-// The old `[peer-deps]` group file (group-nmapset.rut) folded here when
-// the peer key retired: the wrapper is plain root-module source, and
-// `nmapset` is a plain dep (the manifest's row), so every consumer gets
-// the whole surface and the packed bundle carries the deps closed (its
-// `deps/` holds each dep's groups under identity dirs).
-//
-// THE WRAPPER LAW (the structural-interfaces fork): a builtin
-// collection carries no members, and satisfaction is having the
-// members on the type's own body — flow cannot grow members on another
-// module's class. The adapters are the spelled manufacture; nothing is
-// auto-inserted.
-//
-// HashSet materializes from any pipeline through the spelled wrapper.
-// The KEY union bound (`K requires i8 | … | bytes`) already admits
-// exactly the legal keys, so the put loop needs no extra admission.
-//
-// IntoFlow for mapset is DEFERRED, not skipped silently: nmapset HAS
-// the walk (its `[iterable] iterate` on both classes), but no
-// `into_flow` member — and the wrapper law puts the member on the
-// type's own body, so flow cannot grow it on another
-// module's class. Growing it nmapset-side would point nmapset at flow
-// (the `Flow` constructor lives one dep edge up), inverting the
-// direction that today runs flow -> nmapset; until that
-// dependency-direction call is made, a set enters a pipeline only as
-// the SINK below (`SetFlow<T>::from_flow`).
-
-use nmapset::{ HashSet };
-
-// The sink wrapper (the FromFlow member): the call site spells
-// `SetFlow<T>::from_flow(it)`, `items()` unwraps.
-pub class SetFlow<T>(HashSet<T>) {
-    pub fn from_flow(it: Flow<T>) -> Self {
-        let out: HashSet<T> = HashSet();
-        it.iterate(fn (x: T) -> bool { out.put(x); return true; });
-        return SetFlow(out);
-    }
-
-    pub fn items(self) -> HashSet<T> {
-        return self.inner;
     }
 }

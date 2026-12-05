@@ -138,6 +138,9 @@ source text by design; a partially translated book is a valid book.
 | cursor | 游标 | the JSON cursor → JSON 游标；a cursor speaks JSON grammar → 游标说 JSON 语法 |
 | terminal door | 终端门 | the entry owns the one terminal door → 入口拥有唯一的终端门 |
 | misuse | 误用 | `Misuse`（kind 名）stays code；prose → 误用 |
+| map | `map` | the primitive keyed table stays code（类型名不译）；map literal → `map` 字面量（`map<K, V>{ .. }`）；keyed collection → 键控集合；keyed table → 键控表；index read → 索引读取；compound assignment → 复合赋值；pair iteration → 成对迭代；the key set → 键集合 |
+| unit map | 单元映射 | `map<K, nil>` — a set is the unit map → 集合即单元映射（`map<K, nil>`）；keys only, no value column → 只有键，没有值列 |
+| a set is `map<K, nil>` | 集合即 `map<K, nil>` | the user-facing set rule —— 没有 `set` 类型、没有集合字面量简写；set literal → 集合字面量 |
 
 First mention of a glossary term in a chapter may carry the English in
 parentheses — 中文（English） — when the mapping is not obvious from

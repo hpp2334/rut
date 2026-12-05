@@ -111,7 +111,7 @@ export const EXAMPLES: RutCase[] = [
   {
     id: "ex-maps",
     name: "maps & sets",
-    blurb: "the keyed-collection lane — HashMap/HashSet, keys admitted by the compile-time union bound",
+    blurb: "the primitive map<K, V> lane — literals, indexing, compound assignment, pair iteration; a set is map<K, nil>",
     source: mapsSrc,
   },
   {

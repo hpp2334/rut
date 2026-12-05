@@ -29,7 +29,14 @@ export type UnOpTag = "Neg" | "Not";
 // concrete companions (mirrors of the dump.rs companion types)
 export interface AstSeg { name: string; span: Span2; generics?: AstNode[] }
 export interface AstMember { ident: string }
-export interface AstStructField { ident: string; span: Span2; node: AstNode }
+export interface AstStructField {
+  ident: string;
+  span: Span2;
+  key: AstNode;
+  field?: string;
+  colon: boolean;
+  node: AstNode;
+}
 export interface AstBound { ident: string; ty: AstNode }
 /** f-string part: a hole expression node, or a literal chunk */
 export type AstFPart = AstNode | { kind: "FStrLit"; str: string };
@@ -51,7 +58,7 @@ export interface AstFn extends Base { kind: "Fn"; vis: VisTag; async?: true; nam
 export interface AstSurfaceFn extends Base { kind: "SurfaceFn"; vis: VisTag; linkage: LinkageTag; is_async?: true; name: string; generics?: string[]; params: AstNode[]; ret?: AstNode }
 export interface AstSurfaceStruct extends Base { kind: "SurfaceStruct"; vis: VisTag; name: string; fields: AstNode[] }
 export interface AstBuiltinTy extends Base { kind: "BuiltinTy"; vis: VisTag; linkage: string; name: string; generics?: string[]; members: AstNode[] }
-export interface AstBuiltinPrimitive extends Base { kind: "BuiltinPrimitive"; linkage: string; name: string; members: AstNode[] }
+export interface AstBuiltinPrimitive extends Base { kind: "BuiltinPrimitive"; linkage: string; name: string; generics?: string[]; members: AstNode[] }
 export interface AstBuiltinImpl extends Base { kind: "BuiltinImpl"; prim: string; methods: AstNode[] }
 export interface AstError extends Base { kind: "Error"; diag?: string } // one diag per message; JSON.parse keeps the last
 
@@ -64,7 +71,7 @@ export interface AstBlock extends Base { kind: "Block"; stmts: AstNode[]; tail?:
 export interface AstLetStmt extends Base { kind: "LetStmt"; const?: true; name: string; destructure?: string; ty?: AstNode; init: AstNode }
 export interface AstIf extends Base { kind: "If"; cond: AstNode; then: AstNode; els?: AstNode }
 export interface AstWhile extends Base { kind: "While"; cond: AstNode; body: AstNode }
-export interface AstForOf extends Base { kind: "ForOf"; const?: true; var: string; iter: AstNode; body: AstNode }
+export interface AstForOf extends Base { kind: "ForOf"; const?: true; var: string; destructure?: string; iter: AstNode; body: AstNode }
 export interface AstForC extends Base { kind: "ForC"; var: string; init: AstNode; cond: AstNode; update: AstNode; body: AstNode }
 export interface AstReturn extends Base { kind: "Return"; value?: AstNode }
 export interface AstBreak extends Base { kind: "Break" }

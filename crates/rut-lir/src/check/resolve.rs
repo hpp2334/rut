@@ -382,6 +382,35 @@ impl<'a> Ctx<'a> {
                         return *t;
                     }
                 }
+                // the keyed primitive head — boot vocabulary, never a
+                // user type (the key-admission law lands with the map
+                // type lane)
+                if name == sym::MAP {
+                    return match seg.generics.as_slice() {
+                        [k, v] => {
+                            let key = self.resolve_type(*k, env);
+                            let val = self.resolve_type(*v, env);
+                            if !self.map_key_ok(key) {
+                                if self.map_key_instantiation.is_some() {
+                                    // a template field resolving under
+                                    // the instantiation's concrete args:
+                                    // mint the row and let
+                                    // `check_map_field_keys` report at
+                                    // the instantiation's own span
+                                    return self.mk_map(key, val);
+                                }
+                                let msg = self.map_key_err(key);
+                                self.err(sp, msg);
+                                return TY_ERR;
+                            }
+                            self.mk_map(key, val)
+                        }
+                        _ => {
+                            self.err(sp, "`map` takes two type arguments (`map<K, V>`)");
+                            TY_ERR
+                        }
+                    };
+                }
                 // primitives & builtins — names compare as symbols
                 let prim = sym::primitive_ty(name);
                 if let Some(p) = prim {

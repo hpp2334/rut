@@ -514,6 +514,10 @@ fn kind_same(
                             && kind_same(types, interner, x.ty, y.ty, depth - 1))
                 })
         }
+        (TyKind::Map { key: kx, val: vx }, TyKind::Map { key: ky, val: vy }) => {
+            kind_same(types, interner, *kx, *ky, depth - 1)
+                && kind_same(types, interner, *vx, *vy, depth - 1)
+        }
         (TyKind::Prim(x), TyKind::Prim(y)) => x == y,
         (TyKind::Enum { members: mx }, TyKind::Enum { members: my }) => mx == my,
         (TyKind::IfaceObj { iface_id: x }, TyKind::IfaceObj { iface_id: y }) => x == y,

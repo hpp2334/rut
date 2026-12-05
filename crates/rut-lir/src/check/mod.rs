@@ -92,9 +92,9 @@ pub struct DataDecl {
     pub methods: Vec<(IdentId, Handle<MethodDeclNode>)>,
     pub generics: Vec<IdentId>,
     /// The type head's admission bounds
-    /// (`class HashMap<K requires i8 | … | bytes, V>` /
-    /// `struct Box<K requires Hash>`, the nmapset key union); checked
-    /// at every `mk_data_inst`. Empty without bounds.
+    /// (`class Pair<K requires i8 | … | bytes, V>` /
+    /// `struct Box<K requires Hash>`); checked at every `mk_data_inst`.
+    /// Empty without bounds.
     pub requires: Vec<(IdentId, TyRef)>,
     /// the positional one-field decl (`class JsonI64(i64);`): the flag
     /// that arms the call construction `JsonI64(64)` — the spelled
@@ -207,6 +207,18 @@ pub struct Capture {
     pub cell: Option<TypeId>,
     pub origins: Vec<TypeId>,
 }
+
+/// One `[iterable]` for-of emit closure's signature: the element type,
+/// its captures, the loop var's shared cell (when captured), the
+/// header's `const` flag, and the destructure pattern (the full name
+/// list, first name included).
+pub type ForOfSig = (
+    TypeId,
+    Vec<Capture>,
+    Option<TypeId>,
+    bool,
+    Option<Vec<rut_ast::Name>>,
+);
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum FnKey {
@@ -756,7 +768,7 @@ pub struct Ctx<'a> {
     /// and the header's `mut` flag, the loop var's write law in the
     /// body). Fid-keyed: one loop body may compile under several
     /// enclosing generic substitutions, each with its own element typing.
-    pub for_of_sigs: std::collections::HashMap<u32, (TypeId, Vec<Capture>, Option<TypeId>, bool)>,
+    pub for_of_sigs: std::collections::HashMap<u32, ForOfSig>,
     /// core's compiler-lowered intrinsics bound in a file (the
     /// bodyless `pub fn` rows): `(binding file, name)` — the name is
     /// callable only where its `use` was written.
@@ -952,6 +964,12 @@ pub struct Ctx<'a> {
     /// compiles as a TEMPLATE (its substitution is the placeholder
     /// rows). `u32::MAX` outside the pass — no body is a template.
     pub template_first_fid: u32,
+    /// The instantiation span currently resolving a generic record's
+    /// template fields (the map key-admission deferral): while set, a
+    /// concrete `map<bad-key, V>` is MINTED without diagnosing so
+    /// `check_map_field_keys` reports once at the instantiation that
+    /// created it, never at the field's declaration spelling.
+    pub map_key_instantiation: Option<Span>,
 }
 
 /// A used function: the exporter's scope-qualified id and signature.
@@ -1190,6 +1208,7 @@ impl<'a> Ctx<'a> {
             template_params: Vec::new(),
             member_stubs: Vec::new(),
             template_first_fid: u32::MAX,
+            map_key_instantiation: None,
         }
     }
 
@@ -2072,6 +2091,9 @@ impl<'a> Ctx<'a> {
             ),
             TyKind::Opt { elem } => format!("?{}", self.kind_spell(*elem)),
             TyKind::Array { elem } => format!("[]{}", self.kind_spell(*elem)),
+            TyKind::Map { key, val } => {
+                format!("map<{},{}>", self.kind_spell(*key), self.kind_spell(*val))
+            }
             TyKind::Fn { params, ret } => format!(
                 "fn({}) -> {}",
                 params
@@ -2629,6 +2651,61 @@ impl<'a> Ctx<'a> {
             kind: TyKind::Array { elem },
         })
     }
+    /// `map<K, V>` — the keyed table. The map type lane owns key
+    /// admission; this is the plain row mint.
+    pub fn mk_map(&mut self, key: TypeId, val: TypeId) -> TypeId {
+        let name = self.intern(&format!(
+            "map<{}, {}>",
+            self.type_name(key),
+            self.type_name(val)
+        ));
+        self.types.intern(RutType {
+            name,
+            kind: TyKind::Map { key, val },
+        })
+    }
+    /// The map's one key-admission predicate: the integer primitives,
+    /// `bool`, `str`, and `bytes` have a stable equality contract; a
+    /// float, record, or any other kind does not. The poison type and a
+    /// template placeholder pass silently (their own lane already
+    /// diagnosed / has not yet substituted).
+    pub fn map_key_ok(&self, key: TypeId) -> bool {
+        if self.ty_is_err(key) || self.is_template_param(key) {
+            return true;
+        }
+        // a `#<param>` placeholder row (the template window's leaf): an
+        // EMPTY record row whose name carries the non-identifier `#`.
+        // A synthesized internal row with a generic body
+        // (`#future_frame<..>`) carries fields, so it never passes here.
+        if let Some(row) = self.types.types.get(self.types.dense(key) as usize) {
+            if matches!(&row.kind, TyKind::Data { fields } if fields.is_empty())
+                && self.interner.name(row.name).starts_with('#')
+            {
+                return true;
+            }
+        }
+        matches!(
+            key,
+            TY_I8
+                | TY_I16
+                | TY_I32
+                | TY_I64
+                | TY_U8
+                | TY_U16
+                | TY_U32
+                | TY_U64
+                | TY_BOOL
+                | TY_STR
+                | TY_BYTES
+        )
+    }
+    /// The key-admission diagnostic's one spelling.
+    pub fn map_key_err(&self, key: TypeId) -> String {
+        format!(
+            "map keys are the integer primitives, `bool`, `str`, and `bytes` — `{}` has no stable equality contract; encode a custom key canonically to `bytes`.",
+            self.type_name(key)
+        )
+    }
     /// A trait-typed value (`i: I`) — the trait object type: a cell handle whose cell's own
     /// type reaches the vtable
     pub fn mk_iface_obj(&mut self, iface_id: u32) -> TypeId {
@@ -2745,5 +2822,111 @@ pub fn float_suffix_ty(s: FloatSuffix) -> TypeId {
     match s {
         FloatSuffix::F32 => TY_F32,
         FloatSuffix::F64 => TY_F64,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rut_core::types::{RutType, TY_I32, TY_I64};
+
+    /// Two map rows spelling the same `map<K, V>` are one type; a
+    /// different value leaf is not.
+    #[test]
+    fn spells_same_compares_map_key_and_val() {
+        let doc = rut_ast::parser::parse_with_recover(String::new(), rut_ast::parser::Mode::Impl);
+        let mut ctx = Ctx::new(doc.ast());
+        ctx.types.packed = false;
+        let name = ctx.interner.intern("map<i32, i32>");
+        let a = ctx.types.types.len() as u32;
+        ctx.types.types.push(RutType {
+            name,
+            kind: TyKind::Map {
+                key: TY_I32,
+                val: TY_I32,
+            },
+        });
+        let b = ctx.types.types.len() as u32;
+        ctx.types.types.push(RutType {
+            name,
+            kind: TyKind::Map {
+                key: TY_I32,
+                val: TY_I32,
+            },
+        });
+        let other = ctx.interner.intern("map<i32, i64>");
+        let c = ctx.types.types.len() as u32;
+        ctx.types.types.push(RutType {
+            name: other,
+            kind: TyKind::Map {
+                key: TY_I32,
+                val: TY_I64,
+            },
+        });
+        // the SAME interned name with a different leaf: `type_name`
+        // cannot tell these apart, so only the Map `kind_spell` arm can
+        let d = ctx.types.types.len() as u32;
+        ctx.types.types.push(RutType {
+            name,
+            kind: TyKind::Map {
+                key: TY_I32,
+                val: TY_I64,
+            },
+        });
+        assert_ne!(a, b, "the rows are distinct ids");
+        assert!(
+            ctx.spells_same(a, b),
+            "the same key/val spelling is one type"
+        );
+        assert!(
+            !ctx.spells_same(a, c),
+            "a different value leaf is not the same type"
+        );
+        assert!(
+            !ctx.spells_same(a, d),
+            "a same-named row with a different value leaf is not the same type"
+        );
+    }
+
+    /// The carried spelling lane re-mints a map through the one
+    /// constructor: `type_from_text("map<str, i32>")` is the same row a
+    /// source annotation would mint, and `map_key_ok` names the admitted
+    /// key set.
+    #[test]
+    fn type_from_text_round_trips_a_map() {
+        let doc = rut_ast::parser::parse_with_recover(String::new(), rut_ast::parser::Mode::Impl);
+        let mut ctx = Ctx::new(doc.ast());
+        ctx.types.packed = false;
+        let spelled = ctx
+            .type_from_text("map<str, i32>")
+            .expect("the carried spelling re-mints");
+        match ctx.types.kind(spelled) {
+            TyKind::Map { key, val } => {
+                assert_eq!(*key, TY_STR);
+                assert_eq!(*val, TY_I32);
+            }
+            other => panic!("expected a map row, got {other:?}"),
+        }
+        let annotated = ctx.mk_map(TY_STR, TY_I32);
+        assert_eq!(spelled, annotated, "one spelling, one structural row");
+
+        // a nested optional value round-trips too
+        let nested = ctx
+            .type_from_text("map<bytes, ?i32>")
+            .expect("nested value spelling resolves");
+        match ctx.types.kind(nested) {
+            TyKind::Map { key, val } => {
+                assert_eq!(*key, TY_BYTES);
+                assert!(matches!(ctx.types.kind(*val), TyKind::Opt { .. }));
+            }
+            other => panic!("expected a map row, got {other:?}"),
+        }
+
+        assert!(ctx.map_key_ok(TY_STR));
+        assert!(ctx.map_key_ok(TY_BOOL));
+        assert!(ctx.map_key_ok(TY_U64));
+        assert!(!ctx.map_key_ok(TY_F64));
+        assert!(!ctx.map_key_ok(TY_NIL));
+        assert!(ctx.map_key_ok(TY_ERR), "the poison passes silently");
     }
 }

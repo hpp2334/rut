@@ -1,68 +1,83 @@
-// nmapset — the keyed-collection lane. `HashMap<K, V>` and `HashSet<T>`
-// wrap the native key table (the `nmap_host` crossings): the key crosses
-// DIRECTLY on a typed lane and the host hashes it (FNV-1a for `str` /
-// `bytes`, mix64 for the integers) — there is no hasher to implement.
-// Admission is the compile-time union bound:
-// `K requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | bool | str |
-// bytes` — a key type outside the set fails AT the instantiation (the
-// escape hatch: encode it canonically to `bytes`). `get` answers `?V` —
-// `nil` is absent, so a miss is COMPARED, never rendered:
-// `m.get(k) == nil`. A hit returns the STORED cell, not a copy (the
-// aliasing law). Every map rides the `[?V]` sidecar (the
-// type-name-law batch: the val-column alias rows are repealed — one
-// name, one decl). Float keys are absent by design: floats have no
-// stable equality contract.
+// map<K, V> — the primitive keyed collection. `map` is an ambient
+// builtin generic (no package, no host crossing): its keys are admitted
+// by the compile-time set `i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 |
+// bool | str | bytes` (an unsupported key type fails AT the type), and
+// the literal spells `key: value` entries:
+//
+//     let counts = map<str, i32>{ "rut": 1, "runs": 2 };
+//
+// A read is `m[k]` and answers `?V` — `nil` is absent, so a miss is
+// COMPARED, never rendered: `m[k] == nil`. A write is `m[k] = v`
+// (insert or replace); `m[k] += v` compounds through the same box. The
+// members are `put`/`get`/`has`/`remove`/`len` plus the static
+// `new`/`with_capacity`; `put` answers whether the key was NEWLY added.
+// Iteration yields the entry tuple in birth order — `for (const (k, v)
+// of m)` destructures it, `for (const p of m)` binds `(K, V)`.
+//
+// A SET is a nil-valued map — `map<K, nil>` stores keys only:
+// `seen["a"] = nil`, `seen.put("a", nil)`, and `has`/`remove`/`len`
+// are the membership lane. There is no set type. Float keys are absent
+// by design: floats have no stable equality contract.
 
-use nmapset::{ HashMap, HashSet };
 use ink::{ Logger };
 
 fn word_counts(log: Logger) {
-    // the str-key lane: put/get/has/remove/len over content-equal keys
-    let counts: HashMap<str, i32> = HashMap();
+    // the literal — entries are `key: value`, duplicate keys last-wins
+    let counts = map<str, i32>{ "rut": 0, "runs": 0, "real": 0 };
     for (let w of ["rut", "runs", "rut", "real", "rut"]) {
-        let hit = counts.get(w);            // ?i32 — nil = first sight
+        let hit = counts[w];                // ?i32 — nil = first sight
         let n = 1;
-        if (hit != nil) { n = hit! + 1; }  // the hit asserts — the guard made it safe
-        counts.put(w, n);
+        if (hit != nil) { n = hit! + 1; }   // the hit asserts — the guard made it safe
+        counts[w] = n;                      // index write: insert or replace
     }
     let rut = "rut";
     let runs = "runs";
-    log.info(f"rut={counts.get(rut)!} runs={counts.get(runs)!}");
+    log.info(f"rut={counts[rut]!} runs={counts[runs]!}");
 
-    // `put` answers whether the key was NEWLY added (a replace is false)
-    let replaced = counts.put(rut, 9);
-    log.info(f"replace={replaced} rut={counts.get(rut)!}");
+    // compound assignment reads, asserts, and restores the box
+    counts[rut] += 1;
+    log.info(f"rut={counts[rut]!}");
 
+    // `remove` answers whether the key was there
     let gone = counts.remove(runs);
     log.info(f"removed={gone} len={counts.len()} has={counts.has(runs)}");
-    log.info(f"miss is nil: {counts.get(runs) == nil}");
+    log.info(f"miss is nil: {counts[runs] == nil}");
+
+    // pair iteration — birth order, K and V destructured
+    let order = "";
+    let total = 0;
+    for (const (k, v) of counts) {
+        if (order != "") {
+            order = f"{order} ";
+        }
+        order = f"{order}{k}";
+        total += v;
+    }
+    log.info(f"order={order} total={total}");
 }
 
 fn id_lane(log: Logger) {
-    // the id lane: `HashMap<str, i64>` — id -> payload over the
-    // keyed-collection family (one name, one decl)
-    let scores: HashMap<str, i64> = HashMap();
-    scores.put("a", 10i64);
-    scores.put("b", 20i64);
+    // the i64 value lane — same literal/index/read shapes
+    let scores = map<str, i64>{ "a": 10i64, "b": 20i64 };
     let a = "a";
     let b = "b";
     let c = "c";
-    log.info(f"a={scores.get(a)!} b={scores.get(b)!}");
-    log.info(f"miss is nil: {scores.get(c) == nil}");
-    scores.put("a", 11i64);                  // replace stores over the slot
-    log.info(f"a={scores.get(a)!} len={scores.len()}");
+    log.info(f"a={scores[a]!} b={scores[b]!}");
+    log.info(f"miss is nil: {scores[c] == nil}");
+    scores[a] = 11i64;                       // replace stores over the box
+    log.info(f"a={scores[a]!} len={scores.len()}");
 }
 
 fn badges(log: Logger) {
-    // HashSet<T> — membership only, no value machinery
-    let seen: HashSet<str> = HashSet();
+    // a set is a nil-valued map — membership only, no value machinery
+    let seen: map<str, nil> = map<str, nil>{};
     let x = "x";
     let y = "y";
     let z = "z";
-    let first = seen.put(x);
-    let again = seen.put(x);
+    let first = seen.put(x, nil);
+    let again = seen.put(x, nil);
     log.info(f"first={first} again={again} len={seen.len()}");
-    seen.put(y);
+    seen[y] = nil;
     log.info(f"has x={seen.has(x)} has z={seen.has(z)}");
 }
 

@@ -526,6 +526,17 @@ pub enum CellData {
         elem: TypeId,
         items: RefCell<ArrData>,
     },
+    /// the keyed table `map<K, V>` — a reference cell like `Array`.
+    /// `key_ty`/`val_ty` are the static halves the natives read back
+    /// (`val_ty = None` is the unit map, `map<K, nil>`); the table
+    /// itself holds the Rust-side keys and the stored `?V` boxes. The
+    /// table is boxed so the cell stays one fixed-size record (the
+    /// `CellVal` size guard).
+    Map {
+        key_ty: TypeId,
+        val_ty: Option<TypeId>,
+        table: RefCell<Box<MapTable>>,
+    },
     /// str slice view: a window into an OWNED str cell,
     /// retained by `parent`. `off`/`len` are byte offsets into the
     /// parent's block; codepoint bounds were resolved to bytes at
@@ -609,6 +620,38 @@ impl CellVal {
                 &p[*off as usize..*off as usize + *len as usize]
             }
             _ => &[],
+        }
+    }
+    /// The octets of a `bytes` cell as a BORROWED window — the key probe
+    /// path (no per-crossing copy; `bytes` is immutable in the language,
+    /// so the block cannot move under the borrow). A window reads through
+    /// to its backing array. `None` for any other shape.
+    pub fn bytes_ref(&self) -> Option<&[u8]> {
+        use crate::heap::ArrKind;
+        match &self.data {
+            CellData::Array { items, .. } => {
+                let b = items.borrow();
+                match b.kind {
+                    ArrKind::U8 => {
+                        Some(unsafe { std::slice::from_raw_parts(b.block, b.len as usize) })
+                    }
+                    _ => None,
+                }
+            }
+            CellData::ArrView { parent, off, len } => {
+                let p = cell_of(*parent);
+                let CellData::Array { items, .. } = &p.data else {
+                    return None;
+                };
+                let b = items.borrow();
+                match b.kind {
+                    ArrKind::U8 => Some(unsafe {
+                        std::slice::from_raw_parts(b.block.add(*off as usize), *len as usize)
+                    }),
+                    _ => None,
+                }
+            }
+            _ => None,
         }
     }
     /// The number of `char`s: the byte length when all-ASCII (the flag is

@@ -193,7 +193,6 @@ fn run_archive_bytes(archive: rut_driver::Bundle, entry: Option<String>, fuel: O
     let mut chain = rut_driver::Session::builder().bundle(archive);
     for pkg in [
         rut_std::math::pkg(),
-        rut_std::nmap::pkg(),
         rut_std::bench_cross::pkg(),
         rut_std::async_host::pkg(),
         rut_std::strbuild::pkg(),

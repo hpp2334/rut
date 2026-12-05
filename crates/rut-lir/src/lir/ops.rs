@@ -707,6 +707,135 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if self.ctx.ty_is_err(rt) {
                 return Err(());
             }
+            // a map target is the keyed table: the index is `K`, the
+            // written value is `V`. The write is exactly `put` (the
+            // unit map takes the key alone); a compound is exactly
+            // `t[k] = t[k]! op v` — the ordinary `?V` assert, the
+            // operator on `V`, the `MakeOpt` box, the `TablePut`.
+            if let TyKind::Map { key, val } = *self.ctx.types.kind(rt) {
+                let it = self.compile_expr(idx, Some(key))?;
+                if !self.ctx.spells_same(it, key)
+                    && !self.ctx.ty_is_err(it)
+                    && !self.ctx.ty_is_err(key)
+                {
+                    self.ctx.err(
+                        sp,
+                        format!(
+                            "map key is `{}`, found `{}`",
+                            self.ctx.type_name(key),
+                            self.ctx.type_name(it)
+                        ),
+                    );
+                }
+                let kreg = self.last_reg;
+                match op {
+                    None => {
+                        let t = self.compile_expr(value, Some(val))?;
+                        if !self.ctx.spells_same(t, val)
+                            && !self.ctx.ty_is_err(t)
+                            && !self.ctx.ty_is_err(val)
+                        {
+                            self.ctx.err(
+                                sp,
+                                format!(
+                                    "map value is `{}`, found `{}`",
+                                    self.ctx.type_name(val),
+                                    self.ctx.type_name(t)
+                                ),
+                            );
+                        }
+                        let mut argv = vec![kreg];
+                        if val != TY_NIL {
+                            let vreg = self.last_reg;
+                            let opt = self.ctx.mk_opt(val);
+                            let box_reg = self.new_reg(opt);
+                            self.emit(
+                                Op::MakeOpt {
+                                    dst: box_reg,
+                                    src: vreg,
+                                    ty: opt,
+                                },
+                                sp.lo,
+                            );
+                            argv.push(box_reg);
+                        }
+                        let (argv_off, argc) = self.pool_args(&argv);
+                        self.emit(
+                            Op::CallNat {
+                                nat: Nat::TablePut,
+                                recv: rreg,
+                                argv_off,
+                                argc,
+                                dst: NOREG,
+                            },
+                            sp.lo,
+                        );
+                    }
+                    Some(bin) => {
+                        if val == TY_NIL {
+                            self.ctx.err(sp, "a unit map has no value to compound");
+                            return Err(());
+                        }
+                        // the read half: `TableGet` answers the stored
+                        // `?V`; the ordinary assert peels it (a missing
+                        // key traps `NilDeref` at the map index)
+                        let opt = self.ctx.mk_opt(val);
+                        let box_reg = self.new_reg(opt);
+                        {
+                            let (argv_off, argc) = self.pool_args(&[kreg]);
+                            self.emit(
+                                Op::CallNat {
+                                    nat: Nat::TableGet,
+                                    recv: rreg,
+                                    argv_off,
+                                    argc,
+                                    dst: box_reg,
+                                },
+                                sp.lo,
+                            );
+                        }
+                        let (payload_ty, payload) = self.deref_one(opt, box_reg, sp)?;
+                        let t = self.compile_expr(value, Some(val))?;
+                        if !self.ctx.spells_same(t, val)
+                            && !self.ctx.ty_is_err(t)
+                            && !self.ctx.ty_is_err(val)
+                        {
+                            self.ctx.err(
+                                sp,
+                                format!(
+                                    "map value is `{}`, found `{}`",
+                                    self.ctx.type_name(val),
+                                    self.ctx.type_name(t)
+                                ),
+                            );
+                        }
+                        let val_reg = self.last_reg;
+                        let res = self.new_reg(payload_ty);
+                        self.emit_compound(bin, payload_ty, payload, val_reg, res, sp)?;
+                        let boxed = self.new_reg(opt);
+                        self.emit(
+                            Op::MakeOpt {
+                                dst: boxed,
+                                src: res,
+                                ty: opt,
+                            },
+                            sp.lo,
+                        );
+                        let (argv_off, argc) = self.pool_args(&[kreg, boxed]);
+                        self.emit(
+                            Op::CallNat {
+                                nat: Nat::TablePut,
+                                recv: rreg,
+                                argv_off,
+                                argc,
+                                dst: NOREG,
+                            },
+                            sp.lo,
+                        );
+                    }
+                }
+                return Ok(());
+            }
             let Some(info) = self.slice_info(rt) else {
                 self.ctx.err(
                     sp,
@@ -760,15 +889,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
     }
 
-    pub(crate) fn emit_compound(
+    /// Validate a compound-assignment operator against `ty`, answering
+    /// the primitive it computes on. The quiet-audit law: the poison
+    /// row is silent. Shared by the lowering emitter and the Phase 2
+    /// map type check (which must not emit the op).
+    fn compound_prim(
         &mut self,
         bin: rut_ast::BinOp,
         ty: TypeId,
-        a: u16,
-        b: u16,
-        dst: u16,
         sp: rut_lexer::span::Span,
-    ) -> TcResult<()> {
+    ) -> TcResult<PrimTy> {
         use rut_ast::BinOp::*;
         let prim = if let TyKind::Prim(p) = self.ctx.types.kind(ty) {
             Some(*p)
@@ -790,14 +920,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                     return Err(());
                 };
-                let aop = match bin {
-                    Add => ArithOp::Add,
-                    Sub => ArithOp::Sub,
-                    Mul => ArithOp::Mul,
-                    Div => ArithOp::Div,
-                    _ => ArithOp::Mod,
-                };
-                self.emit(arith(aop, prim, dst, a, b), sp.lo);
+                Ok(prim)
             }
             BitAnd | BitOr | BitXor | Shl | Shr => {
                 let Some(prim) = prim.filter(|p| p.is_int()) else {
@@ -813,6 +936,39 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                     return Err(());
                 };
+                Ok(prim)
+            }
+            And | Or | Eq | Ne | Lt | Gt | Le | Ge => {
+                self.ctx
+                    .err(sp, "this operator has no compound-assignment form");
+                Err(())
+            }
+        }
+    }
+
+    pub(crate) fn emit_compound(
+        &mut self,
+        bin: rut_ast::BinOp,
+        ty: TypeId,
+        a: u16,
+        b: u16,
+        dst: u16,
+        sp: rut_lexer::span::Span,
+    ) -> TcResult<()> {
+        use rut_ast::BinOp::*;
+        let prim = self.compound_prim(bin, ty, sp)?;
+        match bin {
+            Add | Sub | Mul | Div | Mod => {
+                let aop = match bin {
+                    Add => ArithOp::Add,
+                    Sub => ArithOp::Sub,
+                    Mul => ArithOp::Mul,
+                    Div => ArithOp::Div,
+                    _ => ArithOp::Mod,
+                };
+                self.emit(arith(aop, prim, dst, a, b), sp.lo);
+            }
+            BitAnd | BitOr | BitXor | Shl | Shr => {
                 let bop = match bin {
                     BitAnd => BitOp::And,
                     BitOr => BitOp::Or,
@@ -822,11 +978,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 };
                 self.emit(bitop(bop, prim, dst, a, b), sp.lo);
             }
-            And | Or | Eq | Ne | Lt | Gt | Le | Ge => {
-                self.ctx
-                    .err(sp, "this operator has no compound-assignment form");
-                return Err(());
-            }
+            // `compound_prim` already refused this family
+            And | Or | Eq | Ne | Lt | Gt | Le | Ge => unreachable!(),
         }
         Ok(())
     }

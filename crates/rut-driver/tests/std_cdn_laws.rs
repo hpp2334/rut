@@ -43,7 +43,6 @@ use common::{empty, load, pack_bin, write_lock, Table};
 /// rut.lock (the lock is the carrier).
 const PKGS: &[(&str, &str)] = &[
     ("flow", "flow"),
-    ("nmapset", "nmapset"),
     ("strbuild", "strbuild"),
     ("json", "json"),
     ("ink", "ink"),
@@ -52,7 +51,6 @@ const PKGS: &[(&str, &str)] = &[
     ("calc", "calc"),
     ("ink_host", "ink_host"),
     ("http_host", "http_host"),
-    ("nmap_host", "nmap_host"),
     ("strbuild_host", "strbuild_host"),
     ("async_host", "async_host"),
     ("core", "core"),
@@ -170,7 +168,7 @@ fn retired_manifest_keys_refuse_at_the_parse() {
 }
 
 #[test]
-fn the_four_pin_set_loads_and_duplicates_first_mount_wins() {
+fn the_pin_set_loads_and_duplicates_first_mount_wins() {
     // 06-github-viewer-cli's pin set, loaded over the fresh-packed
     // artifacts: two archives (json's and http's) carry the SAME
     // strbuild (+ strbuild_host) groups — first-mount-wins mounts one
@@ -180,7 +178,7 @@ fn the_four_pin_set_loads_and_duplicates_first_mount_wins() {
     // (the concrete surface law — no owner-anchored instantiation).
     let mut table = BTreeMap::new();
     let mut rows = String::new();
-    for key in ["futures", "http", "json", "nmapset"] {
+    for key in ["futures", "http", "json"] {
         let (url, bytes) = artifact(key);
         rows.push_str(&format!("\"{key}\": {{\"url\": \"{url}\"}},\n"));
         table.insert(url, bytes);
@@ -388,7 +386,8 @@ fn mixed_dir_and_archive_of_one_pkg_bind_per_row() {
     // never per name.
     let mut table = BTreeMap::new();
     let mut rows = String::new();
-    for key in ["json", "nmapset"] {
+    {
+        let key = "json";
         let (url, bytes) = artifact(key);
         rows.push_str(&format!("\"{key}\": {{\"url\": \"{url}\"}},\n"));
         table.insert(url, bytes);

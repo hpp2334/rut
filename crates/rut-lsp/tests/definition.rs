@@ -669,36 +669,36 @@ fn the_unnamed_fallback_stays_the_path_derivation() {
 both_uri_shapes! {
 #[test]
 fn std_use_jumps_to_the_true_source_path() {
-    // nmapset rides the dep lane: the repo's own source mounted as a
+    // flow rides the dep lane: the repo's own source mounted as a
     // fixture through the scan lane, and F12 lands on the origin the
     // fixture serves — the TRUE rut/... path, not a label
-    const NMAPSET: &str = include_str!("../../../rut/nmapset/src/mod.rut");
+    const FLOW: &str = include_str!("../../../rut/flow/src/mod.rut");
     let mut s = S::boot();
-    s.index_mod_at("rut/nmapset/src/mod.rut", "nmapset", "", NMAPSET);
-    let src = "use nmapset::{ HashMap };\nfn main() -> nil {\n    let m: HashMap<str, i32> = HashMap::new();\n}\n";
-    let hits = s.def_in("file:///t/main.rut", src, "= HashMap::new();", 1, 2);
+    s.index_mod_at("rut/flow/src/mod.rut", "flow", "", FLOW);
+    let src = "use flow::{ Flow };\nfn main() -> nil {\n    let f: Flow<i32> = Flow::new();\n}\n";
+    let hits = s.def_in("file:///t/main.rut", src, "= Flow::new();", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "rut/nmapset/src/mod.rut");
-    // the reported range is the declaring `HashMap` ident in the REAL
+    assert_eq!(hits[0]["uri"], "rut/flow/src/mod.rut");
+    // the reported range is the declaring `Flow` ident in the REAL
     // source file (normalized like the server normalizes)
-    let real = NMAPSET.replace("\r\n", "\n");
+    let real = FLOW.replace("\r\n", "\n");
     {
-        let want = byte_of(&real, "class HashMap", 1) + 6;
+        let want = byte_of(&real, "class Flow", 1) + 6;
         assert_eq!(
             span_of(&real, &hits[0]),
-            (want as usize, want as usize + 7),
+            (want as usize, want as usize + 4),
             "the real source's ident"
         );
     }
     // the use-statement name resolves to the same target
-    let hits = s.def_in("file:///t/main.rut", src, "{ HashMap }", 1, 2);
+    let hits = s.def_in("file:///t/main.rut", src, "{ Flow }", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "rut/nmapset/src/mod.rut");
+    assert_eq!(hits[0]["uri"], "rut/flow/src/mod.rut");
     {
-        let want = byte_of(&real, "class HashMap", 1) + 6;
+        let want = byte_of(&real, "class Flow", 1) + 6;
         assert_eq!(
             span_of(&real, &hits[0]),
-            (want as usize, want as usize + 7),
+            (want as usize, want as usize + 4),
             "the real source's ident"
         );
     }

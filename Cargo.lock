@@ -1160,6 +1160,7 @@ dependencies = [
  "once_cell",
  "rut-core",
  "rut-lexer",
+ "serde_json",
 ]
 
 [[package]]
@@ -1282,7 +1283,6 @@ dependencies = [
 name = "rut-std"
 version = "0.2.0"
 dependencies = [
- "hashbrown 0.14.5",
  "js-sys",
  "reqwest",
  "rut-ast",
@@ -1303,6 +1303,7 @@ version = "0.2.0"
 name = "rut-vm"
 version = "0.2.0"
 dependencies = [
+ "hashbrown 0.14.5",
  "rut-core",
  "rut-vm-threaded",
 ]
@@ -1561,7 +1562,6 @@ dependencies = [
  "rut-core",
  "rut-driver",
  "rut-native",
- "rut-std",
  "rut-testkit",
  "rut-vm",
  "wasm-bindgen",

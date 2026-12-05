@@ -42,7 +42,7 @@ fn shorthand_desugars_to_a_single_seg_path() {
     assert_eq!(fs.len(), 3);
     // the shorthand: `id` carries a single-segment path value whose
     // span is exactly the field-name token
-    assert_eq!(ast.name(fs[0].name.ident), "id");
+    assert_eq!(ast.name(fs[0].field.unwrap().ident), "id");
     let ExprRef::Path(ph) = fs[0].value else {
         panic!(
             "the shorthand must desugar to a path, got {:?}",
@@ -64,12 +64,12 @@ fn shorthand_desugars_to_a_single_seg_path() {
         "the recorded seg span is the name token"
     );
     // the spelled fields are untouched
-    assert_eq!(ast.name(fs[1].name.ident), "title");
+    assert_eq!(ast.name(fs[1].field.unwrap().ident), "title");
     let ExprRef::Lit(lh) = fs[1].value else {
         panic!("a str lit, got {:?}", fs[1].value);
     };
     assert!(matches!(lh.get(ast).lit, Lit::Str(_)));
-    assert_eq!(ast.name(fs[2].name.ident), "completed");
+    assert_eq!(ast.name(fs[2].field.unwrap().ident), "completed");
     let ExprRef::Lit(bh) = fs[2].value else {
         panic!("a bool lit, got {:?}", fs[2].value);
     };
@@ -95,7 +95,7 @@ fn self_literal_takes_shorthand() {
         panic!("expected a let, got {:?}", body.get(ast).stmts[0]);
     };
     let fs = fields(ast, lh.get(ast).init);
-    assert_eq!(ast.name(fs[0].name.ident), "x");
+    assert_eq!(ast.name(fs[0].field.unwrap().ident), "x");
     let ExprRef::Path(ph) = fs[0].value else {
         panic!(
             "the shorthand must desugar to a path, got {:?}",
@@ -114,7 +114,7 @@ fn generic_literal_takes_shorthand() {
     let (doc, init) = let_init(src);
     let ast = doc.ast();
     let fs = fields(ast, init);
-    assert_eq!(ast.name(fs[0].name.ident), "v");
+    assert_eq!(ast.name(fs[0].field.unwrap().ident), "v");
     let ExprRef::Path(ph) = fs[0].value else {
         panic!(
             "the shorthand must desugar to a path, got {:?}",
@@ -147,24 +147,26 @@ fn trailing_comma_after_shorthand() {
 }
 
 #[test]
-fn dotted_field_name_stays_on_the_colon_error() {
-    // `Task { id.x }` is not a shorthand — the `field: expr` grammar
-    // keeps diagnosing with the clear "expected :"
+fn a_dotted_key_is_not_a_shorthand_field() {
+    // `Task { id.x }` parses as the written key expression with no
+    // colon; the shortcut is only a BARE name (the data lane names the
+    // field, the map lane keeps the expression)
     let src = "struct Task { id: i32 }\n\
                fn f(id: i32) -> Task { let t = Task { id.x }; t }";
-    let (_, diags) = parse(src, Mode::Impl);
-    assert!(
-        diags.iter().any(|d| d.msg.contains("expected `:`")),
-        "`Task {{ id.x }}` must stay on the expected-`:` error: {diags:?}"
-    );
+    let (doc, e) = let_init(src);
+    let ast = doc.ast();
+    let fs = fields(ast, e);
+    assert!(!fs[0].colon);
+    assert!(fs[0].field.is_none());
+    assert!(matches!(fs[0].key, ExprRef::Field(_)));
 }
 
 #[test]
-fn bare_name_at_eof_stays_on_the_colon_error() {
+fn bare_name_at_eof_asks_for_the_closing_brace() {
     let src = "struct Task { id: i32 }\nfn f() -> Task { let t = Task { id";
     let (_, diags) = parse(src, Mode::Impl);
     assert!(
-        diags.iter().any(|d| d.msg.contains("expected `:`")),
-        "`Task {{ id` at EOF must stay on the expected-`:` error: {diags:?}"
+        diags.iter().any(|d| d.msg.contains("expected `}`")),
+        "`Task {{ id` at EOF asks for the closing brace: {diags:?}"
     );
 }

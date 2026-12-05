@@ -642,6 +642,33 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(())
     }
 
+    /// Bind an emit closure's capture locals onto their parameter
+    /// registers. The caller's parameter order is `[elem] + (cell) +
+    /// caps`, so the captures must be pushed in exactly that order —
+    /// after the element (and after a plain binder's shared cell), and
+    /// BEFORE a destructured header's `GetF` temporaries.
+    fn bind_emit_captures(&mut self, caps: &[Capture]) {
+        for cap in caps {
+            let Capture {
+                name,
+                ty,
+                is_const,
+                cell,
+                origins,
+            } = cap;
+            let reg = self.new_reg(cell.unwrap_or(*ty));
+            self.locals.push(Local {
+                name: *name,
+                reg,
+                ty: *ty,
+                is_const: *is_const,
+                origins: origins.clone(),
+                field: NO_FIELD,
+                cell: *cell,
+            });
+        }
+    }
+
     /// Compile a desugared `for..of` emit closure: one
     /// parameter `v: E`, return `bool` — the body runs, then `true`;
     /// `break`/`continue` were translated to returns at their sites.
@@ -658,7 +685,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         body: Handle<BlockNode>,
         var: IdentId,
     ) -> TcResult<()> {
-        let Some((elem_ty, caps, var_cell, is_const)) = ctx.for_of_sigs.get(&fid).cloned() else {
+        let Some((elem_ty, caps, var_cell, is_const, destructure)) =
+            ctx.for_of_sigs.get(&fid).cloned()
+        else {
             return Ok(()); // creation site already diagnosed
         };
         let mut c = FnCompiler {
@@ -699,7 +728,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         c.capture_pre_pass(ExprRef::Block(body));
         // the incoming element: the desugar's per-iteration store source
         let preg = c.new_reg(elem_ty);
-        if let Some(cty) = var_cell {
+        // the capture ABI: the element is param 0, the captures are the
+        // tail. A destructured header's field reads are body temporaries,
+        // so they must land AFTER the capture locals; the plain binder
+        // keeps its cell-first order.
+        if destructure.is_some() {
+            c.bind_emit_captures(&caps);
+        }
+        if let Some(names) = destructure.as_deref() {
+            // the header's tuple pattern binds the element's fields (the
+            // same `let` destructuring shape) — fresh names per frame
+            let TyKind::Data { fields } = c.ctx.types.kind(elem_ty).clone() else {
+                return Err(());
+            };
+            c.bind_tuple_fields(preg, &fields, names, is_const, 0);
+        } else if let Some(cty) = var_cell {
             // the loop var, cell-backed on the SHARED cell (argv[1]);
             // frame entry stores the element into it. The header's
             // `const` rides the sig: the body's reassignments obey the
@@ -739,24 +782,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 cell: None,
             });
         }
-        for cap in &caps {
-            let Capture {
-                name: n,
-                ty: t,
-                is_const: m,
-                cell: by_cell,
-                origins: cap_origins,
-            } = cap;
-            let reg = c.new_reg(by_cell.unwrap_or(*t));
-            c.locals.push(Local {
-                name: *n,
-                reg,
-                ty: *t,
-                is_const: *m,
-                origins: cap_origins.clone(),
-                field: NO_FIELD,
-                cell: *by_cell,
-            });
+        if destructure.is_none() {
+            c.bind_emit_captures(&caps);
         }
         if c.compile_block(body).is_err() {
             return Err(());

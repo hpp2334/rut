@@ -109,7 +109,7 @@ impl Sinks {
 /// packer over the depot) reads. The hand lane never re-resolves the
 /// rows (the url row rides
 /// as data), but the declaration law's subject is complete: the
-/// brain's `use` heads — nmapset, json, futures, http, rgh_host — are
+/// brain's `use` heads — json, futures, http, rgh_host — are
 /// exactly the manifest's declared rows, so the same text declares for
 /// both mounts. The one head no row can name is absent here by
 /// construction: the brain uses no embedder-registered surface.

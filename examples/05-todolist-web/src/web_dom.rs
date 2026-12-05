@@ -222,7 +222,7 @@ fn page_state() -> Result<StateRc, String> {
     Ok(state)
 }
 
-/// Offer (the mirror: nmapset inline + the `web` surface + the core
+/// Offer (the mirror: flow inline + the `web` surface + the core
 /// prelude riding auto), compile, bind the raw `web` rows, boot
 /// `Vm::builder` + the `main` turn. After this the
 /// page is purely event-driven — the host owns the loop.
@@ -251,7 +251,7 @@ fn boot_page(rows: &str) -> Result<(), String> {
 
     let state = page_state()?;
     // the raw `web` rows join the compiled registry (the crossing is
-    // the mirror's own offer; the nmap bodies rode the chain)
+    // the mirror's own offer)
     crate::hosts::install_web_hosts(&mut compiled.hosts, &state);
 
     let mut vm = rut_vm::interp::Vm::builder()

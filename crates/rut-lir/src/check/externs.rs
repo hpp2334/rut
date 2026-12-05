@@ -366,6 +366,11 @@ impl<'a> Ctx<'a> {
                 let e = self.respell_trait_self_deep(elem, iface_id, concrete);
                 (e != elem).then(|| self.mk_array(e))
             }
+            TyKind::Map { key, val } => {
+                let k = self.respell_trait_self_deep(key, iface_id, concrete);
+                let v = self.respell_trait_self_deep(val, iface_id, concrete);
+                (k != key || v != val).then(|| self.mk_map(k, v))
+            }
             TyKind::Fn { params, ret } => {
                 let ps: Vec<TypeId> = params
                     .iter()

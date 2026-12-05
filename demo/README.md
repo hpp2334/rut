@@ -123,8 +123,8 @@ What was verified, state by state:
    (the verdict belongs to the last run — the journey batch's auto-run
    then re-verdicts it once typing settles);
 4. **maps-case** — the gap-filler `maps & sets`: a real run through
-   the nmap lane (the HashMap/HashSet family), verified green, fuel
-   638 / heap 545 B.
+   the primitive `map<K, V>` lane (a set is `map<K, nil>`), verified
+   green.
 
 The demo-journey batch later re-drove this whole journey end-to-end
 (before/after pairs for every fix).
@@ -208,11 +208,11 @@ zoom regardless; Android forgoes it (honest trade, not a silent one).
 - **No expected-output machinery.** Every run — a prepared case or a
   free-form edit — executes for real, and the Output pane shows exactly
   what it produced; there is nothing to match against.
-- **The wasm host mounts a slice, not the whole std**: ink,
-  nmapset (+ the `nmap_host` bindings), flow, futures, async_host,
-  strbuild, json, http, calc (+math), and the `ink_host`/
-  `strbuild_host`/`calc_host` surfaces — the core prelude rides free
-  of rows. `await`
+- **The wasm host mounts a slice, not the whole std**: ink, flow,
+  futures, async_host, strbuild, json, http, calc (+math), and the
+  `ink_host`/`strbuild_host`/`calc_host` surfaces — the core prelude
+  rides free of rows, and keyed collections are the VM's primitive
+  `map<K, V>` (no package). `await`
   runs against the mounted async host (`async_host` + the `futures`
   package); bare `select` is an ordinary identifier — the racers are
   `futures`' `select2`/`select_all`.

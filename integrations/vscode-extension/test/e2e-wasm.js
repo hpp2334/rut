@@ -328,7 +328,7 @@ async function main() {
     // `opaque` completes PLAIN (no import edit rides the item) — while
     // every FN and the opt-in classes (panic, StackTrace, Weak) are
     // GATED: no bare offer, the row rides only once the doc's `use`
-    // names it. And NOTHING else from std: no Vec, no HashMap, no
+    // names it. And NOTHING else from std: no Vec, no Flow, no
     // Logger. The honest none is the point (a lone file declares no
     // deps, exactly like any third-party lib); the mounted world below
     // lights std up. ----
@@ -357,7 +357,7 @@ async function main() {
         }
         // std is NOT ambient: none of its names complete for a doc that
         // declares no deps
-        for (const absent of ['HashMap', 'Logger', 'map_hput']) {
+        for (const absent of ['Flow', 'Logger', 'map_hput']) {
             if (labels.includes(absent))
                 bad.push(`bare completion offers std's '${absent}' — std is not ambient`);
         }
@@ -387,7 +387,7 @@ async function main() {
             'utf8',
         );
         const pins = {};
-        for (const name of ['nmapset', 'ink']) {
+        for (const name of ['flow', 'ink']) {
             const url = manifestText.match(
                 new RegExp(`"${name}"\\s*:\\s*\\{\\s*"url"\\s*:\\s*"([^"]+)"`),
             )[1];
@@ -396,7 +396,7 @@ async function main() {
         }
         return pins;
     })();
-    const NMAPSET_STORE_DIR = `.rut/deps/nmapset@${stdPins.nmapset.sha256.slice(0, 16)}`;
+    const FLOW_STORE_DIR = `.rut/deps/flow@${stdPins.flow.sha256.slice(0, 16)}`;
     const stdStoreFiles = (() => {
         const files = new Map();
         files.set(
@@ -431,31 +431,7 @@ async function main() {
                 `${dir}/meta.json`,
                 JSON.stringify({ name, url, sha256, format: 'zip', format_version: 1 }),
             );
-            if (name === 'nmapset') {
-                // the unpack law: nmapset's zip carries its host dep as an
-                // embedded group under the extracted tree, and its own
-                // manifest points its path row into it — without the host
-                // rows the mounted classes analyze against a missing
-                // surface (and the check lane reports unknown types)
-                files.set(
-                    `${dir}/unpack/rut.jsonc`,
-                    JSON.stringify({
-                        name: 'nmapset',
-                        deps: { nmap_host: { path: 'deps/nmap_host' } },
-                    }),
-                );
-                files.set(
-                    `${dir}/unpack/deps/nmap_host/rut.jsonc`,
-                    fs.readFileSync(path.join(REPO, 'rut', 'nmap_host', 'rut.jsonc'), 'utf8'),
-                );
-                files.set(
-                    `${dir}/unpack/deps/nmap_host/src/nmap.d.rut`,
-                    fs.readFileSync(
-                        path.join(REPO, 'rut', 'nmap_host', 'src', 'nmap.d.rut'),
-                        'utf8',
-                    ),
-                );
-            } else if (name === 'ink') {
+            if (name === 'ink') {
                 // the unpack law: ink's zip carries its host dep as an
                 // embedded group under the extracted tree, and ink's own
                 // manifest points its path row into it — the fixture
@@ -563,30 +539,30 @@ async function main() {
             `the std store mounts clean: ${JSON.stringify(wout)}`,
         );
         // std answers through the mounted world: the module tier lists
-        // the deps, the auto-import tier offers HashMap (nmapset is a DIRECT
+        // the deps, the auto-import tier offers Flow (flow is a DIRECT
         // dep of the project, so the use insert rides the item)
         const projUri = 'file:///ws/stdproj/src/mod.rut';
         const projSrc = stdStoreFiles.get('/ws/stdproj/src/mod.rut');
         await std.analyze(projUri, projSrc);
         const bare = await std.complete(projUri, 0, 0, projSrc);
         const bareLabels = bare.map((i) => i.label);
-        if (!bareLabels.includes('HashMap'))
+        if (!bareLabels.includes('Flow'))
             bad.push(
-                `mounted-world bare completion lacks nmapset's 'HashMap' (${bareLabels.length} items)`,
+                `mounted-world bare completion lacks flow's 'Flow' (${bareLabels.length} items)`,
             );
-        const hm = bare.find((i) => i.label === 'HashMap');
-        if (hm && !/^nmapset::HashMap — import$/.test(hm.detail || '')) {
-            bad.push(`mounted 'HashMap' is not the import offer: '${hm.detail}'`);
+        const hm = bare.find((i) => i.label === 'Flow');
+        if (hm && !/^flow::Flow — import$/.test(hm.detail || '')) {
+            bad.push(`mounted 'Flow' is not the import offer: '${hm.detail}'`);
         }
         // the quick fix is the caret's offer: the same auto-import tier
         // answers a `quickfix` code action on the unresolved name (the
         // title IS the use line; the edit keys at the asking uri — the
         // crate's own envelope, so the exact key set is the law here too)
         const fixUri = 'file:///ws/stdproj/fix.rut';
-        const fixSrc = 'fn f(r: HashMap) -> nil {\n}\n';
+        const fixSrc = 'fn f(r: Flow) -> nil {\n}\n';
         await std.analyze(fixUri, fixSrc);
-        const [fixLine, fixCh] = posOf(fixSrc, 'HashMap');
-        const actions = await std.codeActions(fixUri, fixLine, fixCh + 'HashMap'.length);
+        const [fixLine, fixCh] = posOf(fixSrc, 'Flow');
+        const actions = await std.codeActions(fixUri, fixLine, fixCh + 'Flow'.length);
         if (actions.length !== 1) {
             bad.push(`codeActions answers exactly one row: ${JSON.stringify(actions)}`);
         }
@@ -594,7 +570,7 @@ async function main() {
         if (row) {
             eqKeys(row, ['title', 'kind', 'edit'], 'codeAction');
             eqKeys(row.edit, ['changes'], 'codeAction.edit');
-            if (row.title !== 'use nmapset::HashMap;')
+            if (row.title !== 'use flow::Flow;')
                 bad.push(`the quick fix's title is the use line: '${row.title}'`);
             if (row.kind !== 'quickfix') bad.push(`the quick fix's kind: '${row.kind}'`);
             const keyed = row.edit.changes[fixUri];
@@ -606,7 +582,7 @@ async function main() {
                 const { range, newText } = keyed[0];
                 if (range.start.line !== 0 || range.start.character !== 0)
                     bad.push(`the quick fix lands at the body top: ${JSON.stringify(range)}`);
-                if (newText !== 'use nmapset::HashMap;\n')
+                if (newText !== 'use flow::Flow;\n')
                     bad.push(`the quick fix's edit text: '${newText}'`);
             }
         }
@@ -616,7 +592,7 @@ async function main() {
     // ---- plan3 phase 2 (A3): the TYPE TIER at an annotation boundary —
     // `let v: u⏐` offers the primitive table (u8..u64), never the
     // keyword table, fns, or locals; and (A6 pin) the brace form of a
-    // use — `use nmapset::{ ⏐` — offers the module's exports. ----
+    // use — `use flow::{ ⏐` — offers the module's exports. ----
     {
         const uri = 'file:///ws/e2e-type-tier.rut';
         const src = 'fn go() -> nil {\n    let v: u\n}\n';
@@ -633,15 +609,15 @@ async function main() {
 
         // A6 pin: the brace form rides the names tier (`{` is a trigger
         // char — the extension fires the request on the keystroke)
-        // through the MOUNTED nmapset (the store world above — std rides
+        // through the MOUNTED flow (the store world above — std rides
         // the dep lane, never the ambient wasm)
-        const bsrc = 'use nmapset::{\nfn main() -> nil {\n}\n';
+        const bsrc = 'use flow::{\nfn main() -> nil {\n}\n';
         const buri = 'file:///ws/e2e-use-brace.rut';
         await std.analyze(buri, bsrc);
-        const bitems = await std.complete(buri, 0, 'use nmapset::{'.length, bsrc);
+        const bitems = await std.complete(buri, 0, 'use flow::{'.length, bsrc);
         const blabels = bitems.map((i) => i.label);
-        if (!blabels.includes('HashMap'))
-            bad.push(`use brace form lacks nmapset's 'HashMap' (got ${blabels.join(', ')})`);
+        if (!blabels.includes('Flow'))
+            bad.push(`use brace form lacks flow's 'Flow' (got ${blabels.join(', ')})`);
         smokes++;
     }
 
@@ -1053,17 +1029,17 @@ async function main() {
         smokes++;
     }
 
-    // STDLIB through the DEP LANE: `use nmapset::{ HashMap }` jumps into the
+    // STDLIB through the DEP LANE: `use flow::{ Flow }` jumps into the
     // STORE-MOUNTED source — the response carries the walk's own file
     // spelling (the store's unpack tree, derived from the lock pin) and
-    // the span of the declaring ident in the REAL nmapset source the
+    // the span of the declaring ident in the REAL flow source the
     // fixture serves
     {
         const uri = 'file:///ws/e2e-def-std.rut';
         const src = [
-            'use nmapset::{ HashMap };',
+            'use flow::{ Flow };',
             'fn main() -> nil {',
-            '    let m: HashMap<str, i32> = HashMap();',
+            '    let f: Flow<i32> = Flow::new(fn (emit: fn(i32) -> bool) -> nil { });',
             '}',
             '',
         ].join('\n');
@@ -1073,17 +1049,14 @@ async function main() {
                 `def-std probe doc has ${a.diags.length} diagnostic(s): ${JSON.stringify(a.diags[0])}`,
             );
         }
-        const real = fs.readFileSync(path.join(REPO, 'rut', 'nmapset', 'src', 'mod.rut'), 'utf8');
-        const wantUri = `${NMAPSET_STORE_DIR}/unpack/src/mod.rut`;
+        const real = fs.readFileSync(path.join(REPO, 'rut', 'flow', 'src', 'mod.rut'), 'utf8');
+        const wantUri = `${FLOW_STORE_DIR}/unpack/src/mod.rut`;
         const want = {
             uri: wantUri,
-            range: identAt(real, /^pub class HashMap/, 'HashMap'),
-            len: 7,
+            range: identAt(real, /^pub class Flow/, 'Flow'),
+            len: 4,
         };
-        let locs = await std.definition(
-            uri,
-            ...identAt(src, /^use nmapset::\{ HashMap \};/, 'HashMap'),
-        );
+        let locs = await std.definition(uri, ...identAt(src, /^use flow::\{ Flow \};/, 'Flow'));
         if (!locs.length || locs[0].uri !== wantUri) {
             bad.push(
                 `std jump lost the store-mounted source path (got ${JSON.stringify(locs.map((l) => l.uri))})`,
@@ -1091,7 +1064,7 @@ async function main() {
         } else {
             eqRange(locs, want, 'std use name');
         }
-        locs = await std.definition(uri, ...identAt(src, /let m: HashMap<str, i32>/, 'HashMap'));
+        locs = await std.definition(uri, ...identAt(src, /let f: Flow<i32>/, 'Flow'));
         if (!locs.length || locs[0].uri !== wantUri) {
             bad.push(
                 `std usage jump lost the store-mounted source path (got ${JSON.stringify(locs.map((l) => l.uri))})`,
@@ -1193,8 +1166,8 @@ async function main() {
     // ---- phase 3 (lsp-features): INLAY hints through the SHIPPED
     // artifact. CORPUS ground truth: every hint's label is checked
     // against the source's own decl lines (an annotation elsewhere in the
-    // file, the callee's ret, or the stdlib's true nmapset decl — the
-    // MOUNTED nmapset, std being a dep like any other now). ----
+    // file, the callee's ret, or the stdlib's true flow decl — the
+    // MOUNTED flow, std being a dep like any other now). ----
     {
         const digestPath = path.join(REPO, 'examples', '02-digest', 'src', 'mod.rut');
         const digestSrc = fs.readFileSync(digestPath, 'utf8');
@@ -1295,14 +1268,13 @@ async function main() {
             /^fn hex_val\(c: str\) -> i32 \{/m,
             'digest free-call param',
         );
-        // PARAMETER hints through a CROSS-FILE method: `m.put("a", 1)` →
-        // `k:` / `v:` — GT: the TRUE stdlib decl
-        // `pub fn put(self, k: K, v: V)` in the mounted nmapset
+        // PARAMETER hints through the primitive map's method: `m.put("a", 1)`
+        // → `k:` / `v:` — GT: the map's own seven-member contract
+        // `fn put(self, k: K, v: V) -> bool`
         const mapUri = 'file:///ws/e2e-inlay-map.rut';
         const mapSrc = [
-            'use nmapset::{ HashMap };',
             'fn go() -> nil {',
-            '    let m: HashMap<str, i32> = HashMap();',
+            '    let m: map<str, i32> = map<str, i32>::new();',
             '    m.put("a", 1);',
             '}',
             '',
@@ -1329,13 +1301,6 @@ async function main() {
         };
         mapHintAt('"a"', 'k:', 'map put key param');
         mapHintAt('1', 'v:', 'map put value param');
-        const nmapsetSrc = fs.readFileSync(
-            path.join(REPO, 'rut', 'nmapset', 'src', 'mod.rut'),
-            'utf8',
-        );
-        if (!/pub fn put\(self, k: K, v: V\) -> bool/.test(nmapsetSrc)) {
-            bad.push('map put param: ground-truth put decl missing from nmapset src/mod.rut');
-        }
         // the hover-consistency law, gated through the artifact: the
         // hint's type text IS what hover shows for the same binding
         {

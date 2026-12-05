@@ -1300,10 +1300,10 @@ fn a_path_dep_feeds_the_use_path_tier() {
 /// std test): a `.zip` dep whose `unpack/` is exactly what
 /// install's read_srczip lane lays — the surface type-checks and F12
 /// lands in the REAL tree, never a `bundle:` origin
-const NMAPSET_ZIP: &[u8] = include_bytes!("../../../dist/std/nmapset.zip");
-const NMAPSET_URL: &str = "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/nmapset.zip";
+const FLOW_ZIP: &[u8] = include_bytes!("../../../dist/std/flow.zip");
+const FLOW_URL: &str = "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/flow.zip";
 /// self-consistent only — readers never re-hash (meta vouches the pin)
-const NMAPSET_PIN: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+const FLOW_PIN: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
 
 /// THE FULL STD WORLD (the playground's own shape): all eight source
 /// zips — the committed current-cut envelope — declared + pinned +
@@ -1321,7 +1321,7 @@ const EIGHT_STD: &[(&str, &[u8])] = &[
     ("http", include_bytes!("../../../dist/std/http.zip")),
     ("ink", include_bytes!("../../../dist/std/ink.zip")),
     ("json", include_bytes!("../../../dist/std/json.zip")),
-    ("nmapset", include_bytes!("../../../dist/std/nmapset.zip")),
+    ("sse", include_bytes!("../../../dist/std/sse.zip")),
     ("strbuild", include_bytes!("../../../dist/std/strbuild.zip")),
 ];
 /// one made-up pin the eight ride (distinct per name — the address is
@@ -1406,21 +1406,19 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
 }
 
 #[test]
-fn a_std_zip_store_dep_mounts_the_nmapset_surface() {
-    let ws = scratch("nmapset");
+fn a_std_zip_store_dep_mounts_the_flow_surface() {
+    let ws = scratch("flow");
     let home = ws.join("store");
     let proj = ws.join("proj");
     project(
         &proj,
         "walkapp",
-        Some(&lock_text(vec![("nmapset", NMAPSET_URL, NMAPSET_PIN)])),
-        &format!("{{\"nmapset\": {{\"url\": \"{NMAPSET_URL}\"}}}}"),
+        Some(&lock_text(vec![("flow", FLOW_URL, FLOW_PIN)])),
+        &format!("{{\"flow\": {{\"url\": \"{FLOW_URL}\"}}}}"),
         "fn main() -> nil {\n}\n",
     );
-    let dir = store_dep(&home, "nmapset", NMAPSET_PIN, NMAPSET_URL);
-    for (rel, bytes) in
-        rut_driver::bundle::read_srczip(NMAPSET_ZIP).expect("the nmapset zip unpacks")
-    {
+    let dir = store_dep(&home, "flow", FLOW_PIN, FLOW_URL);
+    for (rel, bytes) in rut_driver::bundle::read_srczip(FLOW_ZIP).expect("the flow zip unpacks") {
         let p = dir.join(UNPACK_DIR).join(&rel);
         std::fs::create_dir_all(p.parent().expect("a parent")).expect("the parent creates");
         std::fs::write(p, bytes).expect("the file writes");
@@ -1432,8 +1430,8 @@ fn a_std_zip_store_dep_mounts_the_nmapset_surface() {
     assert_eq!(io.notes.borrow().len(), 0, "{:?}", io.notes.borrow());
 
     // the surface resolves and type-checks through the store mount
-    let uri = "file:///ws/uses-nmapset.rut".to_string();
-    let doc = "use nmapset::{ HashMap };\nfn main() -> nil {\n    let m: HashMap<str, i32> = HashMap::new();\n}\n";
+    let uri = "file:///ws/uses-flow.rut".to_string();
+    let doc = "use flow::{ Flow };\nfn take(f: Flow<i32>) -> nil {\n}\n";
     let a = take(pool.run_until(lsp.analyze(uri, doc.to_string())));
     assert_eq!(
         a["diags"].as_array().unwrap().len(),
@@ -1441,13 +1439,9 @@ fn a_std_zip_store_dep_mounts_the_nmapset_surface() {
         "the store surface type-checks: {a}"
     );
     // F12 lands in the REAL unpack tree
-    let targets = def_uris(&lsp, &mut pool, doc, "HashMap");
-    assert!(!targets.is_empty(), "HashMap resolves");
-    let prefix = format!(
-        ".rut/deps/{}/{}",
-        store_dir("nmapset", NMAPSET_PIN),
-        UNPACK_DIR
-    );
+    let targets = def_uris(&lsp, &mut pool, doc, "Flow");
+    assert!(!targets.is_empty(), "Flow resolves");
+    let prefix = format!(".rut/deps/{}/{}", store_dir("flow", FLOW_PIN), UNPACK_DIR);
     assert!(
         targets.iter().all(|u| u.starts_with(&prefix)),
         "definitions land under the store's unpack tree: {targets:?}"

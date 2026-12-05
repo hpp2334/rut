@@ -402,16 +402,15 @@ fn classify_expr(ast: &Ast, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
             );
             classify_expr(ast, d.recv, out);
         }
-        // struct literal labels (`Point { x: 1 }`) lead their values
+        // record entries: a data field label (`Point { x: 1 }`), or the
+        // written key expression when the key is not a bare name
         ExprRef::Struct(h) => {
             let d = h.get(ast);
             for fi in &d.fields {
-                emit(
-                    ast.name(fi.name.ident),
-                    fi.name.span,
-                    TokenType::Property,
-                    out,
-                );
+                match fi.field {
+                    Some(f) => emit(ast.name(f.ident), f.span, TokenType::Property, out),
+                    None => classify_expr(ast, fi.key, out),
+                }
                 classify_expr(ast, fi.value, out);
             }
             classify_ty(ast, d.ty, out);

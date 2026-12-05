@@ -56,7 +56,7 @@ in front of a reader.
 | `opaque` | `opaque` / `opaque::downcast<T> -> ?T` / `is` — erasure and checked recovery | `point 1 2` |
 | `when` | `when` pattern expressions over enums, exhaustiveness | `small` |
 | `if-expr` | the if ATOM — `if (cond) { x } else { y }` as an expression — and block tails (implicit return) | `95: hi grade=20` |
-| `maps` | the keyed-collection lane — `HashMap`/`HashSet`, keys admitted by the compile-time union bound | `rut=3 runs=1` |
+| `maps` | the keyed-collection lane — the primitive `map<K, V>` (a set is `map<K, nil>`), keys admitted by the compile-time key set | `rut=3 runs=1` |
 | `node-cycle` | strong cycles keep cells alive — the program's responsibility | `head.next alive: true` |
 | `tree` | recursive structs (`?Node` nullable fields), composite fields as handle slots | `nodes=15` |
 | `weak-cache` | the cache/observer shape over strong refs — the cache retains every entry, so a hit lives as long as the cache (`Weak<T>` is the landed tool for dropping that retain) | `held: true id=1` |

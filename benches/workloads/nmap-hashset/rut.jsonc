@@ -1,18 +1,11 @@
 {
-  // nmap-hashset/ — the HOST-backed twin of the removed `hashset` mapset
-  // row: the identical
-  // HashSet<i32> churn over `nmapset::HashSet` (the native-key experiment
-  // pkg) instead of the removed pure-rut `mapset`. Module dir because it
-  // mounts
-  // `nmapset` (which pulls the `nmap_host` host pkg); see
-  // nmapset-int/rut.jsonc. The checksum must equal the pinned 21500055
-  // (same hash values — the nmapset pkg ships the mapset-exact mix64
-  // constants).
+  // nmap-hashset/ — the unit-map set: `map<i32, nil>` churn (a set is a
+  // nil-valued map; there is no set type). Descends from the removed
+  // `hashset` mapset row through the native-key twins; the op stream and
+  // checksum are unchanged. A module dir like every workload; the only
+  // dep is the logger. The checksum must equal the pinned 21500055.
   "name": "nmap_hashset",
     "deps": {
-    "nmapset": {
-      "path": "../../../rut/nmapset"
-    },
     "ink": {
       "path": "../../../rut/ink"
     }

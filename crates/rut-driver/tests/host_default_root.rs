@@ -114,7 +114,7 @@ fn the_default_root_is_discovered_without_an_entry_type() {
 fn a_spelled_entry_type_wins_over_the_default_root() {
     // both doors present: the spelled `entry.type` is the root — the
     // precedence law keeps every existing flat pkg (calc, engine,
-    // nmap, …) loading byte-identically
+    // …) loading byte-identically
     let precedence_base = scratch("precedence");
     let dir = make_pkg(
         &precedence_base,

@@ -14,6 +14,7 @@ use std::rc::Rc;
 
 pub(crate) mod blocks;
 mod cell;
+pub mod map;
 pub(crate) mod store;
 mod trap;
 mod value;
@@ -22,7 +23,8 @@ pub use crate::arena::OpaqueRef;
 pub(crate) use blocks::Blocks;
 
 pub use cell::{cell, cell_of, ArrData, ArrKind, CellData, CellVal, Slots, StrVal, TraceFrame};
-pub use store::{HostPayload, Opaque, ValSlot};
+pub(crate) use map::{KeyKind, KeyRef, KeyVal, MapTable};
+pub use store::{HostPayload, Opaque};
 pub use trap::{Trap, TrapKind};
 pub use value::{Slot, Value};
 
@@ -444,6 +446,40 @@ impl Heap {
         )
     }
 
+    /// The `map<K, V>` cell — the table's ONE heap home. `cap` is the
+    /// table's reserve (`map::new`'s capacity hint); `val_ty = None` is
+    /// the unit map. The charge is the shallow table (keys and entries
+    /// are Rust-side data; the table's own growth is its business, the
+    /// same shallow accounting a host payload box takes).
+    pub fn alloc_map(
+        &self,
+        ty: TypeId,
+        key_ty: TypeId,
+        val_ty: Option<TypeId>,
+        cap: i32,
+    ) -> Result<Slot, Trap> {
+        let kind = KeyKind::of_ty(key_ty)?;
+        self.mint_map(ty, key_ty, val_ty, MapTable::new(kind, cap))
+    }
+
+    fn mint_map(
+        &self,
+        ty: TypeId,
+        key_ty: TypeId,
+        val_ty: Option<TypeId>,
+        table: MapTable,
+    ) -> Result<Slot, Trap> {
+        self.mint(
+            ty,
+            CellData::Map {
+                key_ty,
+                val_ty,
+                table: RefCell::new(Box::new(table)),
+            },
+            std::mem::size_of::<MapTable>() as u64,
+        )
+    }
+
     pub fn alloc_opt_value(&self, opt_ty: TypeId, raw: Slot) -> Result<Slot, Trap> {
         let c = self.alloc_record_zeroed(opt_ty, 1)?;
         if let CellData::Record { fields } = &cell_of(c).data {
@@ -638,6 +674,25 @@ impl Heap {
             // `Err` yet, no value of it can exist): no cell semantics to
             // clone, the bare slot passes through
             TyKind::Err => Ok(s),
+            // the keyed table copies value-semantically: the same keys
+            // and births in a fresh cell, every stored `?V` box retained
+            // (the Array law's depth — ref elements shared, the cell
+            // fresh). A `replace` swaps a box rather than mutating it, so
+            // sharing boxes is safe.
+            TyKind::Map { .. } => {
+                let cell = cell_of(s);
+                if let CellData::Map {
+                    key_ty,
+                    val_ty,
+                    table,
+                } = &cell.data
+                {
+                    let table = table.borrow().clone_retaining(self);
+                    self.mint_map(ty, *key_ty, *val_ty, table)
+                } else {
+                    Err(Trap::new(TrapKind::Invalid, "own: not a map"))
+                }
+            }
             TyKind::Str => {
                 let cell = cell_of(s);
                 self.alloc_str_bytes(cell.as_bytes().to_vec())

@@ -373,6 +373,9 @@ unsafe fn collect_ref_children(c: &CellVal, plan: &ReleasePlan) -> Vec<Slot> {
         CellData::StrView { parent, .. } => out.push(*parent),
         // an array window retains its backing array
         CellData::ArrView { parent, .. } => out.push(*parent),
+        // every stored `?V` box is a rut cell the map retains; keys are
+        // pure Rust data and drop with the table itself
+        CellData::Map { table, .. } => out.extend(table.borrow().values()),
         CellData::Closure { func, captures } => {
             if let Some(flags) = plan.closure_capture_ref.get(*func as usize) {
                 for (&cap, &is_ref) in captures.iter().zip(flags.iter()) {

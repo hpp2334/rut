@@ -203,9 +203,8 @@ fn consumer_compiles_against_a_decl_bundle_url_dep() {
 /// The real tree host pkgs, shim-packed: the std manifests already
 /// carry their format keys (the std-cdn phase added them), so the
 /// tree's `rut.jsonc` rides byte-for-byte — the point is REAL surfaces
-/// (including `nmap_host`, whose surface is named `nmap.d.rut` — NOT
-/// `<name>.d.rut` — and `async_host`, `engine.d.rut`: the entry's
-/// own rel path keys the archive). `core_host` is the engine's host
+/// (including `async_host`'s `engine.d.rut` — NOT `<name>.d.rut` — the
+/// entry's own rel path keys the archive). `core_host` is the engine's host
 /// pkg; `core` is an ordinary lib now (compiled and auto-offered, never
 /// packed as a host decl root).
 fn shim_tree_host(tag: &str, name: &str, surface: &str) -> (rut_testkit::Scratch, PathBuf) {
@@ -226,7 +225,6 @@ fn shim_tree_host(tag: &str, name: &str, surface: &str) -> (rut_testkit::Scratch
 fn the_real_tree_host_pkgs_pack_and_load() {
     for (name, surface) in [
         ("ink_host", "ink_host.d.rut"),
-        ("nmap_host", "nmap.d.rut"),
         ("async_host", "engine.d.rut"),
         ("core_host", "core.d.rut"),
     ] {

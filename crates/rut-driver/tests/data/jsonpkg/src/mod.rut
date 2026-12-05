@@ -844,9 +844,6 @@ entry fn writer_misuse_end() -> str {
 }
 
 // ---- the map family (decode-only) -----------------------------------
-// No JSet fixture: nmapset's `HashSet<T>` primitive key bound and
-// `JSet<T>`'s `JsonDeserialize` bound are mutually unsatisfiable (see
-// json's JSet disclosure).
 
 entry fn dec_map_str(s: str) -> str {
     let (v, e) = decode_json<JMapStr<JsonI64>>(s);

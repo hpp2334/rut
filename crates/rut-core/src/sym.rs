@@ -249,6 +249,16 @@ pub const WELL_KNOWN: &[&str] = &[
     // `[T]`. Appended at the END (interner ids are wire vocabulary —
     // append-only, never renumbered).
     "pop", // POP
+    // the keyed primitive's head — `map<K, V>` is the language's boot
+    // vocabulary, never a package name
+    "map", // MAP
+    // the keyed primitive's member surface — appended at the END
+    // (interner ids are wire vocabulary — append-only, never renumbered)
+    "put",           // PUT
+    "get",           // GET
+    "has",           // HAS
+    "remove",        // REMOVE
+    "with_capacity", // WITH_CAPACITY
 ];
 
 /// The well-known symbols — ids into [`WELL_KNOWN`], meaningful in every
@@ -391,6 +401,16 @@ pub const OPT_OPAQUE: IdentId = IdentId(90);
 // the one-sequence law's removal member (`a.pop()`); appended: ids are
 // wire vocabulary
 pub const POP: IdentId = IdentId(91);
+// the keyed primitive's head — appended at the END (interner ids are
+// wire vocabulary)
+pub const MAP: IdentId = IdentId(92);
+// the keyed primitive's member surface (appended: ids are wire
+// vocabulary)
+pub const PUT: IdentId = IdentId(93);
+pub const GET: IdentId = IdentId(94);
+pub const HAS: IdentId = IdentId(95);
+pub const REMOVE: IdentId = IdentId(96);
+pub const WITH_CAPACITY: IdentId = IdentId(97);
 
 /// The text of a well-known id, if it is one — the bridge back to text at
 /// host-facing boundaries (e.g. mounting `core` into a `Session`).
@@ -556,6 +576,12 @@ mod tests {
             ("?bytes", OPT_BYTES),
             ("?opaque", OPT_OPAQUE),
             ("pop", POP),
+            ("map", MAP),
+            ("put", PUT),
+            ("get", GET),
+            ("has", HAS),
+            ("remove", REMOVE),
+            ("with_capacity", WITH_CAPACITY),
         ];
         for (text, id) in cases {
             assert_eq!(WELL_KNOWN.get(id.0 as usize), Some(text), "id {id:?}");

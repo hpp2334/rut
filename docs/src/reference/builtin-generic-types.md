@@ -138,51 +138,33 @@ entry fn main() {
 
 ## Keyed collections
 
-`HashMap<K, V>` and `HashSet<T>` (package `nmapset`) wrap a native key
-table. Admission is the compile-time **union bound**
-`K requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64 | bool | str | bytes`
-— a key type outside the set fails at the instantiation (escape hatch:
-encode it canonically to `bytes`). Float keys are absent by design:
-floats have no stable equality contract. The API is
-`new`/`with_capacity`/`put`/`get`/`has`/`remove`/`len`; `get` answers
-`?V` — `nil` is absent, and a hit returns the **stored cell**, not a
-copy (the aliasing law).
-
-**Iteration.** Both classes mark the engine's `[iterable]` contract:
-`for (let k of m)` walks a map's **keys** and `for (let x of s)` a
-set's **elements** — the value rides the law it always has,
-`m.get(k)` answers the stored cell. The walk is the **snapshot** taken
-when the loop starts (puts/removes inside the body never touch it), in
-**birth order** — insertion order of live entries; a
-remove-then-reinsert moves the key to the end. A yielded key is a
-**fresh cell** of equal content, never the map's own (there is no
-stored key cell to hand out) — `get` stays the way to a stored cell.
-The loop body is the emit closure: scalars copy in, so accumulators are
-shared record cells (see [Control flow](control-flow.md)).
+`map<K, V>` is the one keyed collection, and it is a **core primitive**,
+not a package class — its literal/index/compound/pair forms, the closed
+key set, the `?V` aliasing law, and the unit map ("a set is
+`map<K, nil>`") live on
+[Primitive types](primitive-types.md#keyed-tables--mapk-v).
 
 ```rut
-use nmapset::{ HashMap };
 use ink::{ Logger };
 
 struct Sum { total: i32 = 0; }
 
 entry fn main() {
     let log = Logger("ages");
-    let ages = HashMap<str, i32>::new();
-    ages.put("ada", 36);
-    ages.put("grace", 45);
-    // the loop body IS the emit closure — scalars copy in, so the
-    // accumulator is a shared record cell
+    let ages = map<str, i32>{ "ada": 36, "grace": 45 };
+    let ada = "ada";
+    ages[ada] += 1;                        // compound: read, assert, store
+    // scalars copy in, so the accumulator is a shared record cell
     let acc: ?Sum = Sum { };
-    for (let name of ages) {
-        acc!.total += ages.get(name)!;   // the assert peels each nullable use
+    for (const (name, age) of ages) {      // destructured pair: name, age
+        acc!.total += age;
     }
-    log.info(f"total={acc!.total} count={ages.len()}");
+    log.info(f"ada={ages[ada]!} total={acc!.total} count={ages.len()}");
 }
 ```
 
 ```text
-total=81 count=2
+ada=37 total=82 count=2
 ```
 
 ## Absence and errors

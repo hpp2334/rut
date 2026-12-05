@@ -279,6 +279,31 @@ impl<'a> TyView<'a> {
         unreachable!("a type view addresses a type decl node")
     }
 
+    /// the declared generic parameters in order (`K`, `V` for the
+    /// `map` primitive, `T` for a generic class) — the receiver-side
+    /// substitution env's variable list. A kind that declares none
+    /// answers empty.
+    pub(crate) fn generics(&self) -> Vec<String> {
+        let ast = self.ast();
+        macro_rules! gs {
+            ($t:ty) => {
+                if let Some(d) = self.h.downcast::<$t>() {
+                    return d
+                        .get(ast)
+                        .generics
+                        .iter()
+                        .map(|&g| ast.name(g).to_string())
+                        .collect();
+                }
+            };
+        }
+        gs!(ClassNode);
+        gs!(StructNode);
+        gs!(InterfaceNode);
+        gs!(PrimitiveNode);
+        Vec::new()
+    }
+
     pub(crate) fn span(&self) -> rut_lexer::span::Span {
         self.ast().span_of(self.h)
     }

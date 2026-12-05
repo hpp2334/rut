@@ -55,8 +55,7 @@ fn make_host() -> (WebHost<FakeDom>, OpaqueRef) {
     state::bind_weak_sink(&slot, &shared);
     shared.borrow_mut().dom.seed_page("div", "app"); // the twin's index.html
 
-    // the raw `web` rows join the compiled registry (the nmap bodies
-    // rode the chain)
+    // the raw `web` rows join the compiled registry
     hosts::install_web_hosts(&mut compiled.hosts, &shared);
     compiled.hosts.verify_against(&expected);
 
@@ -471,14 +470,13 @@ fn an_event_without_a_door_traps_loud() {
 // page.
 
 /// The fixture host: `tests/softfail/` on the plain session — its own
-/// module dir, `core` the only mount: no web surface, no nmap, no
-/// widgets (no crossings declared or used is the fixture's point).
+/// module dir, `core` the only mount: no web surface, no widgets (no crossings declared or used is the fixture's point).
 fn make_fixture() -> WebHost<FakeDom> {
     // the closed-world tree lane over the probe's own manifest dir
     // (dep-free fixture — the empty depot answers any url row loudly)
     let dir = mount::probe_dir("softfail");
     let loaded = rut_native::dir_pkgs(&dir).expect("the fixture mounts");
-    // no web surface, no nmap, no widgets (no crossings declared or
+    // no web surface, no widgets (no crossings declared or
     // used is the fixture's point) — the bare walk, core riding auto
     let program = loaded
         .pkgs()

@@ -1,19 +1,11 @@
 {
-  // nmapset-int/ — the HOST-backed twin of the removed `hashmap-int`
-  // mapset row: the identical
-  // i32 churn over `nmapset::HashMap` (the native-key experiment pkg, the
-  // mapset-host plan) instead of the removed pure-rut `mapset`. A module
-  // dir (not a
-  // loose file) because it mounts `nmapset`, which pulls the `nmap_host` host
-  // pkg through its own `[deps]`; the CLI installs `nmap::pkg()`
-  // alongside math/logger. `ink` is declared for the logger. The
-  // checksum must equal the pinned 734932704 (same hash values — the
-  // nmapset pkg ships the mapset-exact mix64 constants).
+  // nmapset-int/ — the `map<K, V>` primitive's i32 churn row (formerly
+  // the HOST-backed twin of the removed `hashmap-int` mapset row). A
+  // module dir like every workload; the only dep is the logger. The
+  // checksum must equal the pinned 734932704 (the op stream is the old
+  // row's; the table is the VM's own primitive map now).
   "name": "nmapset_int",
     "deps": {
-    "nmapset": {
-      "path": "../../../rut/nmapset"
-    },
     "ink": {
       "path": "../../../rut/ink"
     }

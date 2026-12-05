@@ -227,6 +227,7 @@ function rowsOf(n: AstNode, src: string): Row[] {
       return [
         ...(n.const ? [{ label: "const", text: "true" }] : []),
         { label: "var", text: n.var },
+        ...(n.destructure ? [{ label: "destructure", text: n.destructure }] : []),
         { label: "iter", node: n.iter },
         { label: "body", node: n.body },
       ];
@@ -472,8 +473,23 @@ const NodeRow = memo(function NodeRow(props: {
                   <div className="ast-list">
                     {r.fields.map((f, j) => (
                       <div className="ast-item" key={j}>
-                        - {f.ident}:
-                        <NodeRow node={f.node} src={src} depth={depth + 1} expandSignal={expandSignal} collapseSignal={collapseSignal} />
+                        {f.field !== undefined ? (
+                          <>
+                            - {f.field}:
+                            <NodeRow node={f.node} src={src} depth={depth + 1} expandSignal={expandSignal} collapseSignal={collapseSignal} />
+                          </>
+                        ) : (
+                          <>
+                            - key:
+                            <NodeRow node={f.key} src={src} depth={depth + 1} expandSignal={expandSignal} collapseSignal={collapseSignal} />
+                            {f.colon && (
+                              <>
+                                - value:
+                                <NodeRow node={f.node} src={src} depth={depth + 1} expandSignal={expandSignal} collapseSignal={collapseSignal} />
+                              </>
+                            )}
+                          </>
+                        )}
                       </div>
                     ))}
                   </div>

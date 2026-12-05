@@ -118,9 +118,11 @@ for (let x of expr) { .. }         // mutable: the body may assign x
 for (const x of expr) { .. }       // `const`: reassigning x is refused
 ```
 
-The keyed collections mark it too: `for (let k of m)` walks a
-`HashMap`'s keys, `for (let x of s)` a `HashSet`'s elements (see
-[Keyed collections](builtin-generic-types.md#keyed-collections)).
+The primitive `map<K, V>` marks it too: the element is the entry pair,
+so `for (let p of m)` binds `p: (K, V)` and `for (const (k, v) of m)`
+destructures the same pair in the header — birth order, a snapshot at
+loop start (see
+[Keyed tables](primitive-types.md#keyed-tables--mapk-v)).
 
 Indexed form — the C shape:
 

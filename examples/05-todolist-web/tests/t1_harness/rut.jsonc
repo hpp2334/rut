@@ -6,11 +6,6 @@
     "deps": {
     "ui": {
       "path": "../../rut/ui"
-    },
-    // the toolchain's std closure, from the CDN — the same rut.lock-
-    // pinned jsDelivr row the app's own manifests spell (the tests prime
-    // an offline remote from the committed dist/std artifacts, so the
-    // gate never networks)
-    "nmapset": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/nmapset.zip" }
+    }
   }
 }

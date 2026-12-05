@@ -160,6 +160,48 @@ impl Ty {
         }
     }
 
+    /// the map spelling's key/value (`map<K, V>` → `(K, V)`) — the
+    /// builtin generic head's decomposition. Callers canonicalize
+    /// aliases first (`type Ages = map<str, i32>` is a map too).
+    pub(crate) fn map_pair(&self) -> Option<(&Ty, &Ty)> {
+        let Shape::Named { segs, args } = &self.shape else {
+            return None;
+        };
+        (segs.len() == 1 && segs[0] == "map" && args.len() == 2).then(|| (&args[0], &args[1]))
+    }
+
+    /// the head's generic arguments — the receiver-side substitution
+    /// env (`map<str, i32>::put` binds the primitive's `K`/`V`)
+    pub(crate) fn args(&self) -> &[Ty] {
+        match &self.shape {
+            Shape::Named { args, .. } => args,
+            _ => &[],
+        }
+    }
+
+    /// expand transparent aliases: `type Ages = map<str, i32>;` reads
+    /// as its target. `lookup` answers a bare name's alias target in
+    /// the caller's scope (the world's `file_scope` for the member
+    /// lanes, the inference window for display pricing) — `None` for
+    /// anything that is no alias. Chains are followed, bounded so a
+    /// self-referential alias stays the name it spells.
+    pub(crate) fn canonical(&self, lookup: impl Fn(&str) -> Option<Ty>) -> Ty {
+        let mut cur = self.clone();
+        for _ in 0..16 {
+            let Shape::Named { segs, args } = &cur.shape else {
+                return cur;
+            };
+            if segs.len() != 1 || !args.is_empty() {
+                return cur;
+            }
+            let Some(next) = lookup(&segs[0]) else {
+                return cur;
+            };
+            cur = next;
+        }
+        cur
+    }
+
     /// `Future<X>` → `X`, `[X]` → `X` — the element type of a sequence
     /// (the survey's for-of rule) and the await unwrap's first
     /// argument. The `?` peel rides along; `None` when the shape

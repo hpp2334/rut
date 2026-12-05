@@ -6,13 +6,13 @@
  * PUBLISHED `std-v26` tag on jsDelivr's gh lane (publishing ADVANCES,
  * never rewrites — an existing tag is refused — so the tag names
  * committed bytes immutably; the sha values still verify every fetch,
- * so a drifted CDN answers refuses the dep, never mounts quiet bytes).
+ * so a drifted CDN answer refuses the dep, never mounts quiet bytes).
  *
  * A std re-cut (`pack-std` → review → `publish-std`) moves this table
  * with it: `PIN_TAG` and the shas here must stay the lock's.
  */
 
-/** the published std tag whose source zips the fetches pin */
+/** the std cut whose source zips the fetches pin (published by the human act) */
 export const PIN_TAG = "std-v26";
 
 /** the jsDelivr gh-lane url one std zip serves at (the published tag) */
@@ -27,14 +27,13 @@ export interface StdPin {
   sha256: string;
 }
 
-/** the eight std source pkgs, in lock order (sorted by url; the demo omits `sse`) */
+/** the seven std source pkgs, in lock order (sorted by url; the demo omits `sse`) */
 export const STD_PINS: StdPin[] = [
   { name: "calc", url: stdZipUrl("calc"), sha256: "917c135aec8a1defa4a0b2b15627f519fcfd36e732ad30a90a4b47c5c67aeb89" },
-  { name: "flow", url: stdZipUrl("flow"), sha256: "0294186a80f214c740407926b6467b91f3b0cba5f25c5bd147b3af2ab6fa60e3" },
+  { name: "flow", url: stdZipUrl("flow"), sha256: "12a73954a717b9316c8e3ff56e2e2da67f7eec27aa4b2603498f3c422b6678cd" },
   { name: "futures", url: stdZipUrl("futures"), sha256: "cff03c1b0de1f07be2a0cbc9ff7de2231befac9819b2aa719207e1a95a866d12" },
   { name: "http", url: stdZipUrl("http"), sha256: "9ee4405ad6feef5dee143577fe0e585922532fd1de1b063e7dc05e6dc7b19209" },
   { name: "ink", url: stdZipUrl("ink"), sha256: "d7e53aec5e2f855a4ef213cca1c2583086a1e457884a0b0900beeabd59db800b" },
-  { name: "json", url: stdZipUrl("json"), sha256: "0a70b86b1c598b509ad1788c606568eab59e6e96325fef03d48620a494f5c1b8" },
-  { name: "nmapset", url: stdZipUrl("nmapset"), sha256: "0195fde4a991c339ae0e10ca45fb9829abd6dedea5e1a695f32e0e87b3820725" },
+  { name: "json", url: stdZipUrl("json"), sha256: "0da3fc1cf9984ce7c5ce8477538e79402c9b0a520172b7b52f0c2d874d861d64" },
   { name: "strbuild", url: stdZipUrl("strbuild"), sha256: "11eddd8dffe25092fef98a0ade6ec1efd76c9c0f88274dc64c440ea4221a7add" },
 ];

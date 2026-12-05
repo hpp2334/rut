@@ -97,7 +97,7 @@ pub struct ClassNode {
     pub name: Name,
     pub generics: Vec<IdentId>,
     /// admission-only bounds on the class's own generics
-    /// (`class HashMap<K requires Hashable, V>`)
+    /// (`class Pair<K requires Hashable, V>`)
     pub requires: Vec<(IdentId, TyRef)>,
     /// the positional one-field decl (`class JsonI64(i64);`) — arms the
     /// call construction at the checker
@@ -354,6 +354,9 @@ pub struct PrimitiveNode {
     /// edit lane's survivor rule asks exactly this)
     pub closed: bool,
     pub name: Name,
+    /// the primitive's type parameters (`primitive map<K, V>`) — bounds
+    /// are rejected at parse, exactly the interface lane
+    pub generics: Vec<IdentId>,
     pub members: Vec<MethodRef>,
     pub doc: DocData,
 }
