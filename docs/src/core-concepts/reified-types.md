@@ -19,9 +19,9 @@ Types themselves are not first-struct script values — you cannot put a
 type in a variable or write a function over types. What you get is the
 language-facing *surfaces* of reification:
 
-- **`is` type tests** — `x is Circle` (exact) and `x is Drawable`
-  (declared capability: does the value's type name the interface in the
-  linked declaration table?).
+- **`typeid T == typeid U`** — the static type question, folded at
+  compile time (the identity of the instantiated type; every
+  instantiation is its own).
 - **Checked erasure** — `opaque::downcast<T>(o)` reads the box's runtime
   type and recovers the payload, or `nil` on a mismatch.
 - **Host-boundary checks** — native functions declare parameter types
@@ -40,10 +40,10 @@ always reachable:
    "re-parse-and-pray" layer, because a wrong-shaped call fails loudly
    at the boundary.
 2. **Erasure is checked, not blind.** `opaque(v)` stamps the box;
-   `opaque::downcast<T>` consults the stamp. A box answers type tests *by
-   the box* — `o is T` misses for every payload type — so the only way
-   back to the payload is the checked recovery. Erasure without
-   reification would be `any`; with reification it is a sealed box.
+   `opaque::downcast<T>` consults the stamp. A box is an `opaque`,
+   always — the only way back to the payload is the checked recovery.
+   Erasure without reification would be `any`; with reification it is a
+   sealed box.
 3. **Distinct instantiations.** `[f32]` and `[f64]` are different
    types everywhere — in the type table, in method resolution, at the
    host boundary. Nothing about a generic's type argument is erased.
@@ -121,19 +121,16 @@ direct call with no table involved. The dispatch rules that choose
 between the two are the subject of the next chapter,
 [interfaces and dispatch](interfaces-and-dispatch.md).
 
-## Type tests, lowered
+## Type questions, lowered
 
-Every type test is a small, pure read:
+Every type question is a small, pure read, and each has its one home:
 
-- **Concrete test** (`d is Circle`): load the value's runtime type id,
-  compare. When the receiver's static type already answers, the compiler
-  folds it to a constant.
-- **Interface probe** (`x is Drawable`): load the type id, look up the
-  declared (type, interface) pair in the program's `type_impls` table.
-  Pure in its inputs, so repeated
-  probes deduplicate and invariant ones hoist.
-- **Downcast** (`opaque::downcast<T>(o)`): the same type-id compare,
-  followed by the guarded payload extract.
+- **Static** (`typeid T == typeid U`): both sides fold to constants —
+  the compare is compile-time, and an if's dead arm prunes.
+- **Erased** (`opaque::downcast<T>(o)`): the type-id compare, followed
+  by the guarded payload extract.
+- **Downcast's check** is the same type-id compare the static question
+  folds.
 
 There is no runtime
 layout introspection — the descriptors serve the VM, the checks, and
@@ -142,10 +139,10 @@ tooling, not userland metaprogramming.
 ## What this buys you
 
 - Type errors are **runtime facts, not conventions**: a host call, a
-  downcast, or an interface probe is checked against the same table the VM
+  downcast, or an erased recovery is checked against the same table the VM
   dispatches through.
 - **One runtime truth per value** — the vtable that answers dispatch is
-  the same one that answers `is`.
+  the same table the recovery reads.
 - The tag-free hot path keeps the interpreter's arithmetic and field
   traffic at raw slot speed while reification costs only what the
   program's dynamic features actually use.

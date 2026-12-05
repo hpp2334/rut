@@ -9,7 +9,7 @@
 
 use crate::ast::expr::{
     ArrayLitNode, ArrayRepeatNode, AssertNode, AssignNode, AsyncBlockNode, AwaitNode, BinaryNode,
-    BlockNode, CallNode, CastNode, FPartAst, FStrNode, FieldNode, IfExprNode, IndexNode, IsNode,
+    BlockNode, CallNode, CastNode, FPartAst, FStrNode, FieldNode, IfExprNode, IndexNode,
     LambdaNode, MethodNode, PathNode, RecordLitNode, TupleNode, TypeidNode, UnaryNode, WhenArmNode,
     WhenExprNode,
 };
@@ -279,10 +279,6 @@ pub(crate) fn children_of(ast: &Ast, h: AnyHandle) -> Vec<AnyHandle> {
         out.push(n.get(ast).expr.any());
     } else if let Some(n) = h.downcast::<AsyncBlockNode>() {
         out.push(n.get(ast).body.any());
-    } else if let Some(n) = h.downcast::<IsNode>() {
-        let d = n.get(ast);
-        out.push(d.expr.any());
-        out.push(d.ty.any());
     } else if let Some(n) = h.downcast::<TypeidNode>() {
         out.push(n.get(ast).ty.any());
     } else if let Some(n) = h.downcast::<CastNode>() {

@@ -638,18 +638,6 @@ pub enum Op {
         dst: Reg,
         obj: Reg,
     },
-    /// `x is T` — exact test; sees through Opaque boxes
-    IsType {
-        dst: Reg,
-        obj: Reg,
-        want: TypeId,
-    },
-    /// `x is I` — capability probe: descriptor impls scan
-    IsIface {
-        dst: Reg,
-        obj: Reg,
-        want: u32,
-    },
     /// extract an Opaque box's payload as the statically known T — traps
     /// on TypeId mismatch; the compiler guards
     Unbox {

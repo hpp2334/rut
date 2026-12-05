@@ -466,10 +466,12 @@ fn stale_versions_reject_stale_artifacts() {
     // declared-conformance law — surface impl rows, iface flags,
     // `type_impls`, v30 the one-record law (the surface type row drops
     // its `is_class` byte), v31 the type vocabulary — the
-    // `type_id<T>()` call dies, its well-known row leaves the table
+    // `type_id<T>()` call dies, its well-known row leaves the table,
+    // v32 the death of `is` — the probe opcodes (39/40) leave the
+    // stream (withdrawn tags, the v12 precedent)
     let out = compiled("app_main", "entry fn main() -> i32 { return 4; }");
     let prog = out.program.expect("program");
     let bytes = rut_core::binary::encode(&prog);
-    assert_eq!(&bytes[4..8], &31u32.to_le_bytes(), "the header carries v31");
+    assert_eq!(&bytes[4..8], &32u32.to_le_bytes(), "the header carries v32");
     assert!(rut_core::binary::decode(&bytes).is_ok());
 }

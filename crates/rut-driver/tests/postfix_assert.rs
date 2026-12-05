@@ -6,11 +6,9 @@
 //! - the DEMAND half: each killed site errors with the family message
 //!   `` `?Foo` derefs only through `!` — spell the assert (`v!`) `` —
 //!   the receiver (`f.x()`, `f.x = 4`), the field read, the f-string
-//!   hole, the mixed `==`, `is` on an Opt, the value funnel
+//!   hole, the mixed `==`, the value funnel
 //!   (`let a: Foo = f`), arithmetic, the `as` cast, the for-of
 //!   iterable, the index read;
-//! - the FOOTGUN fix: `f! is Foo` probes the payload and answers TRUE
-//!   on a real `Foo`; the un-asserted `f is Foo` is the demand error;
 //! - the KEEP half (the not-peels, must not regress): the `!= nil`
 //!   guard idiom, the `?T == ?T` shared-cell compare, the implicit
 //!   box (`T → ?T` cannot fail), `[?T]` element stores, `for x of
@@ -306,39 +304,6 @@ fn the_fstring_hole_demands_the_assert() {
         diags
             .iter()
             .any(|d| d.contains("`?i32` derefs only through `!`")),
-        "{diags:?}"
-    );
-}
-
-/// THE `is` FOOTGUN PIN: `f! is Foo` probes the payload cell and
-/// answers TRUE on a real `Foo` (the compile-time exact fold — the
-/// static type of `f!` IS `Foo`); the un-asserted `f is Foo` is the
-/// demand error (it used to answer silently FALSE even on non-nil).
-#[test]
-fn the_asserted_is_answers_true_and_the_bare_is_demands() {
-    let src = format!(
-        "{HEAD}\n\
-entry fn main() -> i32 {{\n\
-    let f: ?Foo = Foo::mk();\n\
-    if (f! is Foo) {{ return 1; }}\n\
-    return 0;\n\
-}}\n"
-    );
-    assert_eq!(run_main(&src), 1);
-
-    let bare = format!(
-        "{HEAD}\n\
-entry fn main() -> i32 {{\n\
-    let f: ?Foo = Foo::mk();\n\
-    if (f is Foo) {{ return 1; }}\n\
-    return 0;\n\
-}}\n"
-    );
-    let diags = compile_diags(&bare);
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.contains("`?Foo` derefs only through `!`")),
         "{diags:?}"
     );
 }

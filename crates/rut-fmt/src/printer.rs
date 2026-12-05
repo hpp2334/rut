@@ -68,7 +68,7 @@ use crate::style::Style;
 const L_OR: u8 = 3;
 const L_AND: u8 = 4;
 const L_EQ: u8 = 5;
-const L_CMP: u8 = 6; // comparisons + `is` (non-associative)
+const L_CMP: u8 = 6; // the relational comparisons (non-associative)
 const L_BOR: u8 = 7;
 const L_BAND: u8 = 8;
 const L_SHIFT: u8 = 9;
@@ -103,8 +103,6 @@ enum Role {
     Unary,
     /// the operand of `as`
     CastOperand,
-    /// the operand of `is`
-    IsOperand,
     /// the operand of `await`
     AwaitOperand,
     /// the operand of the postfix assert `e!`
@@ -1751,7 +1749,6 @@ impl<'a> P<'a> {
                 | ExprRef::Unary(_)
                 | ExprRef::Await(_)
                 | ExprRef::Binary(_)
-                | ExprRef::Is(_)
                 | ExprRef::Cast(_) => true,
                 // a call or method chain, an assert (the postfix
                 // family), a literal, a path, `self`, an f-string, a
@@ -1788,7 +1785,6 @@ impl<'a> P<'a> {
                 | ExprRef::Unary(_)
                 | ExprRef::Await(_)
                 | ExprRef::Binary(_)
-                | ExprRef::Is(_)
                 | ExprRef::Cast(_) => true,
                 // a chain re-associates left: `q.b.c` and `(q.b).c` are
                 // the same tree, and so are `k[i].m()` and
@@ -1820,8 +1816,7 @@ impl<'a> P<'a> {
                 child < parent
                     || (child == parent && side == Side::Rhs)
                     // level 6 is not associative: a level-6 left operand
-                    // keeps its group (`(a < b) < c`, `(a is i32) < b`,
-                    // `(a < b) is i32`)
+                    // keeps its group (`(a < b) < c`)
                     || (child == L_CMP && parent == L_CMP)
                     // in type position `<` opens generic arguments, so a
                     // cast's bare spelling on the left of `<` feeds the
@@ -1853,7 +1848,6 @@ impl<'a> P<'a> {
                 | ExprRef::FStr(_) => false,
                 ExprRef::Unary(_)
                 | ExprRef::Binary(_)
-                | ExprRef::Is(_)
                 | ExprRef::Cast(_)
                 | ExprRef::Await(_)
                 | ExprRef::Record(_)
@@ -1873,11 +1867,6 @@ impl<'a> P<'a> {
                 ExprRef::Block(_) | ExprRef::Error(_) => false,
             },
             Role::CastOperand => self.reduce_level(h) < L_CAST,
-            Role::IsOperand => {
-                // level 6 is not associative: a level-6 operand keeps
-                // its group (`(a < b) is i32`, `(a is i32) is i32`)
-                self.reduce_level(h) <= L_CMP
-            }
             // the value side takes the whole expression: no reduce
             // level anchors through it, so the bare spelling re-parses
             // whole — the statement's value position prints a lambda or
@@ -1892,7 +1881,6 @@ impl<'a> P<'a> {
     fn reduce_level(&self, h: ExprRef) -> u8 {
         match h {
             ExprRef::Binary(bh) => binop_level(bh.get(self.a).op),
-            ExprRef::Is(_) => L_CMP,
             ExprRef::Cast(_) => L_CAST,
             ExprRef::Typeid(_) => L_POSTFIX,
             ExprRef::Block(_)
@@ -2306,14 +2294,6 @@ impl<'a> P<'a> {
                 let d = h.get(self.a);
                 self.operand(d.expr, Role::AssertOperand);
                 self.text("!");
-            }
-            ExprRef::Is(h) => {
-                let d = h.get(self.a);
-                self.operand(d.expr, Role::IsOperand);
-                self.sp();
-                self.text("is");
-                self.sp();
-                self.ty(d.ty);
             }
             ExprRef::Typeid(h) => {
                 let d = h.get(self.a);

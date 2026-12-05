@@ -109,7 +109,7 @@ powers, loosest to tightest:
 | 3 | left | `\|\|` |
 | 4 | left | `&&` |
 | 5 | left | `==` `!=` |
-| 6 | left; `is` non-assoc | `<` `>` `<=` `>=` `is` |
+| 6 | left | `<` `>` `<=` `>=` |
 | 7 | left | `\|` `^` |
 | 8 | left | `&` |
 | 9 | left | `<<` `>>` |
@@ -121,8 +121,9 @@ powers, loosest to tightest:
 
 Postfixes chain in one loop, so `p.value.x` and `arr[i].push(x)` compose
 without special cases. The assert `!` rides the same loop — `f!.x()`,
-`f![i] = v`, `f"{f!}"`; one `!` peels one `?` layer. `is` (type test)
-is a keyword; `as` is the only cast.
+`f![i] = v`, `f"{f!}"`; one `!` peels one `?` layer. `as` is the only
+cast; `typeid`/`typeof` are the type vocabulary's spellings (see
+[Reified types and layout](reified-types.md)).
 
 ### Lookahead
 

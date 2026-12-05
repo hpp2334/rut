@@ -170,7 +170,7 @@
     },
     "keyword": {
       "name": "keyword.other.rut",
-      "match": "\\b(let|const|enum|struct|interface|requires|use|pub|static|is|typeid|typeof|host|fn|as|super|self|entry)\\b"
+      "match": "\\b(let|const|enum|struct|interface|requires|use|pub|static|typeid|typeof|host|fn|as|super|self|entry)\\b"
     },
     "primitive-keyword": {
       "name": "keyword.other.rut",

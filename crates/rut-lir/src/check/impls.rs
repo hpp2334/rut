@@ -79,39 +79,6 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// True when the type's whole declaration is visible in this unit (the
-    /// `is` exact-fold gate); used types and Carried rows defer to runtime.
-    pub(crate) fn impls_complete(&self, concrete: TypeId) -> bool {
-        match self.types.kind(concrete) {
-            TyKind::Data { .. } => {}
-            TyKind::Nil
-            | TyKind::Prim(_)
-            | TyKind::Str
-            | TyKind::Bytes
-            | TyKind::Opaque
-            | TyKind::Enum { .. }
-            | TyKind::Array { .. }
-            | TyKind::Map { .. }
-            | TyKind::Opt { .. }
-            | TyKind::Fn { .. }
-            | TyKind::IfaceObj { .. }
-            | TyKind::Err => return true,
-        }
-        // a local instantiation / local decl answers here
-        if let Some((dname, _)) = self.inst_data.get(&concrete) {
-            return self.find_data(*dname).is_some();
-        }
-        if self
-            .datas
-            .iter()
-            .any(|(_, d)| self.types.dense(d.ty) == self.types.dense(concrete))
-        {
-            return true;
-        }
-        // a used type's declaration is not visible in this unit
-        false
-    }
-
     /// The requester-carried rows' proof, keyed by the type's name text
     /// (the seed block crosses names, not local ids). `None` = the
     /// requester declared nothing for this carried row.
@@ -359,7 +326,7 @@ impl<'a> Ctx<'a> {
             .insert(name, params.to_vec());
     }
 
-    /// The refusal text a boundary/`is` site emits when a type's
+    /// The refusal text a boundary site emits when a type's
     /// declaration does not name the interface.
     pub(crate) fn impl_refusal(&self, concrete: TypeId, iface_id: u32) -> String {
         let tname = self.type_name(concrete).to_string();

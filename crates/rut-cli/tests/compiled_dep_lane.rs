@@ -200,7 +200,7 @@ fn a_flow_consumer_runs_through_the_dependency_lane() {
 // Recorded beside this row (probed before the row was written): BINDING
 // the race's answer is the shape the engine cannot serve yet —
 //
-//   trap: Invalid — no impl for interface slot 3 on #frame@select2<Either2<nil, str>> — `is` would have said false
+//   trap: Invalid — no impl for interface slot 3 on #frame@select2<Either2<nil, str>> — the declared-conformance probe would have said false
 //
 // (exit 1; T = U = nil traps identically, `Either2<nil, nil>` — the
 // phase-1 review's finding, both revisions). The row exercises the

@@ -36,7 +36,7 @@ use crate::ast::ty::TyRef;
 use crate::{
     ArrayLitNode, ArrayRepeatNode, AssertNode, AssignNode, Ast, AsyncBlockNode, AwaitNode, BinOp,
     BinaryNode, BlockNode, CallNode, CastNode, FPartAst, FStrNode, FieldNode, IfExprNode,
-    IndexNode, IsNode, LambdaNode, LitNode, MethodNode, PatLitNode, PatPathNode, PathNode, PathSeg,
+    IndexNode, LambdaNode, LitNode, MethodNode, PatLitNode, PatPathNode, PathNode, PathSeg,
     RecordLitNode, TupleNode, TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyTupleNode,
     TyTypeofNode, TyUnionNode, TypeidNode, UnOp, UnaryNode, WhenArmNode, WhenExprNode,
 };
@@ -1113,18 +1113,6 @@ fn expr_dump(a: &Ast, r: ExprRef, next: &mut u32) -> PrintNode {
             ));
             <AssertNode as NodeKind>::NAME
         }
-        ExprRef::Is(h) => {
-            let d: &IsNode = h.get(a);
-            fields.push(field(
-                "expr",
-                PrintVal::Node(Box::new(expr_dump(a, d.expr, next))),
-            ));
-            fields.push(field(
-                "ty",
-                PrintVal::Node(Box::new(ty_dump(a, d.ty, next))),
-            ));
-            <IsNode as NodeKind>::NAME
-        }
         ExprRef::Typeid(h) => {
             let d: &TypeidNode = h.get(a);
             fields.push(field(
@@ -1739,9 +1727,6 @@ fn print_node_of(a: &Ast, h: AnyHandle, next: &mut u32) -> PrintNode {
     }
     if let Some(x) = h.downcast::<AsyncBlockNode>() {
         return expr_dump(a, ExprRef::AsyncBlock(x), next);
-    }
-    if let Some(x) = h.downcast::<IsNode>() {
-        return expr_dump(a, ExprRef::Is(x), next);
     }
     if let Some(x) = h.downcast::<TypeidNode>() {
         return expr_dump(a, ExprRef::Typeid(x), next);

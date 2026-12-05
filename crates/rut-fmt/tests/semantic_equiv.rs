@@ -146,9 +146,9 @@ entry fn main() {
 }
 
 #[test]
-fn bool_ladder_and_is_survive_formatting() {
+fn bool_ladder_and_typeid_survive_formatting() {
     probe(
-        "bool-is",
+        "bool-typeid",
         r#"
 use ink::{ Logger };
 struct Box {
@@ -157,7 +157,7 @@ struct Box {
 entry fn main() {
     let log = Logger::new("b");
     let bx = Box { v: 9 };
-    let t = bx is Box;                   // the struct check
+    let t = typeid Box == typeid Box;    // the identity compare
     let y = true && false || true;       // && over ||
     let z = 1 == 2 || 3 >= 3 && 4 > 3;   // mixed ladder
     log.info(f"{t} {y} {z}");

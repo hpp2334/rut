@@ -1016,7 +1016,7 @@ fn materialize_body(
         // cell's own type), so the pairing's only witnesses are the
         // types themselves. Every concrete struct/enum row the body
         // builds or carries × every iface row it names (regs, params,
-        // ret, CallI/IsIface operands): a satisfiable pair is exactly
+        // ret, CallI slots): a satisfiable pair is exactly
         // the fill a fresh compile's check phase demands at its widen;
         // an unsatisfiable co-mention is skipped at the lay step below
         let mut payloads: Vec<rut_core::types::TypeId> = body
@@ -1049,14 +1049,10 @@ fn materialize_body(
             .map(|r| iface_remaps.rows.get(&r).copied().unwrap_or(r))
             .collect();
         for op in body.code.iter() {
-            match op {
-                Op::CallI { slot, .. } => {
-                    if let Some(&(row, _)) = own.iface_slots.get(*slot as usize) {
-                        spoken_rows.push(row);
-                    }
+            if let Op::CallI { slot, .. } = op {
+                if let Some(&(row, _)) = own.iface_slots.get(*slot as usize) {
+                    spoken_rows.push(row);
                 }
-                Op::IsIface { want, .. } => spoken_rows.push(*want),
-                _ => {}
             }
         }
         spoken_rows.sort_unstable();

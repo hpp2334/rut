@@ -98,8 +98,6 @@ pub fn run<M: Machine>(
             T_ARRLIT => unsafe { m.op_arrlit(op, regs, pc)? },
             T_ENUMNEW => unsafe { m.op_enumnew(op, regs, pc)? },
             T_TIDOF => unsafe { m.op_tidof(op, regs, pc)? },
-            T_ISTYPE => unsafe { m.op_istype(op, regs, pc)? },
-            T_ISIFACE => unsafe { m.op_istrait(op, regs, pc)? },
             T_UNBOX => unsafe { m.op_unbox(op, regs, pc)? },
             T_BOX => unsafe { m.op_box(op, regs, pc)? },
             T_MAKECLOSURE => unsafe { m.op_makeclosure(op, regs, pc)? },

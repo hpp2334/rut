@@ -9,9 +9,8 @@ is VM data, not a script value.
 
 | Surface | Mechanism |
 |---|---|
-| `is` type tests — concrete and interface RHS | the value cell's descriptor (see [Interfaces and dispatch](interfaces.md)) |
+| `typeid T == typeid U` — the static type question | the compile-time type-identity constant |
 | `opaque::downcast<T>` recovery | the box's recorded runtime type (see [opaque — erasure and downcast](opaque.md)) |
-| `typeid T` | the compile-time type-identity constant |
 | host boundary checks | every crossing is checked against the declared parameter type |
 | diagnostics | stack traces and host tooling read the same descriptors |
 
@@ -111,19 +110,29 @@ Op::CallI { recv, slot: 3, args }   // s.area() — itable slot 3
 Op::Call     { func: "Circle$area", recv, args }   // c.area() — inherent
 ```
 
-## The type test
+## The type question's three homes
 
-`is` with a concrete right-hand side lowers to: load the object's
-exact type id, compare — a compile-time constant comparison when the
-static type already answers. The interface-RHS capability probe reads
-the linked `type_impls` table — the declared (type, interface) pairs —
-rather than the value's filled itable slots; a declared conformance
-answers even when the value was never boxed as that interface (see
-[Interfaces and dispatch](interfaces.md)).
+rut answers "what is this value's type?" in exactly three places, each
+with one spelling:
 
-`opaque` interacts with exactly one of these reads: `is` reads the
-**box's** own type, so every payload probe misses; only
-`opaque::downcast<T>`'s match test keeps reading the payload — the one
+- **Static** — `typeid T == typeid U`: the comparison folds to a
+  constant per instantiation, and the if's dead-arm pruning takes over
+  dispatch (a closed-union generic's per-member body is the shape —
+  see the `typeid T` section above).
+- **Erased** — `opaque::downcast<T>(o) != nil`: the box's runtime type
+  is checked, and the match hands the payload back (see
+  [opaque — erasure and downcast](opaque.md)).
+- **Reflective** — the dynamic probe on an interface-sealed value
+  (does the sealed value's concrete type declare this interface?) is
+  the reflection plan's `get_implements<T>` door, not a language
+  keyword; this page cites it rather than spelling it.
+
+There is no fourth spelling: the old `is` type test is gone —
+`is` was an ordinary identifier from its removal on.
+
+`opaque` interacts with exactly one of these reads: `downcast` reads
+the **box's** recorded runtime type — the payload's, on a rut box — so
+the recovered `?T` is the typed view of what was erased; the one
 legitimate see-through.
 
 ## Boxing

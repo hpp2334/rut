@@ -330,11 +330,6 @@ pub fn verify(prog: &Program) -> Result<(), String> {
                         _ => return Err(bad("MakeRecord over a non-record type".into())),
                     }
                 }
-                Op::IsIface { want, .. } => {
-                    if *want as usize >= prog.ifaces.len() {
-                        return Err(bad("IsIface want not in the interface table".into()));
-                    }
-                }
                 Op::AddF { prim, a, b, .. }
                 | Op::SubF { prim, a, b, .. }
                 | Op::MulF { prim, a, b, .. }
@@ -690,7 +685,7 @@ fn regs_of(op: &Op, f: &FuncCode) -> Vec<u16> {
             push(*dst);
             push(*val);
         }
-        Op::TidOf { dst, obj } | Op::IsType { dst, obj, .. } | Op::IsIface { dst, obj, .. } => {
+        Op::TidOf { dst, obj } => {
             push(*dst);
             push(*obj);
         }
@@ -741,7 +736,6 @@ fn tys_of(op: &Op) -> Vec<u32> {
         | Op::ArrNew { ty, .. }
         | Op::ArrLit { ty, .. }
         | Op::EnumNew { ty, .. }
-        | Op::IsType { want: ty, .. }
         | Op::Unbox { ty, .. }
         | Op::Box { ty, .. }
         | Op::MakeRecord { ty, .. }

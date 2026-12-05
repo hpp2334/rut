@@ -11,8 +11,8 @@
 use crate::{
     ArrayLitNode, ArrayRepeatNode, AssertNode, AssignNode, AsyncBlockNode, AwaitNode, BinOp,
     BinaryNode, CallNode, CastNode, ExprRef, FPartAst, FStrNode, FieldInit, FieldNode, IfExprNode,
-    IndexNode, IsNode, LambdaNode, Lit, LitNode, MethodNode, ParamNode, ParamRef, PathNode,
-    PathSeg, RecordLitNode, SelfNode, TupleNode, TypeidNode, UnOp, UnaryNode, WhenExprNode,
+    IndexNode, LambdaNode, Lit, LitNode, MethodNode, ParamNode, ParamRef, PathNode, PathSeg,
+    RecordLitNode, SelfNode, TupleNode, TypeidNode, UnOp, UnaryNode, WhenExprNode,
 };
 use rut_lexer::span::Span;
 use rut_lexer::token::{FPart, FStrTok, FloatSuffix, Tok, Token};
@@ -95,7 +95,7 @@ pub(crate) struct ExprFrame {
     /// prefix operators swept for the operand being fetched
     prefixes: Vec<(Pfx, Span)>,
     /// the binding level of the last <=6-level operator shifted — the
-    /// non-associativity scope for relational/`is`
+    /// non-associativity scope for the relational operators
     last_level: u8,
     pending_assign: Option<BinOp>,
     /// the operand fetch's start + diag watermark (the Error slot's
@@ -109,8 +109,6 @@ enum ExprStage {
     Start,
     /// waiting for an atom — the operand
     Operand,
-    /// waiting for the `is` right-hand type
-    IsTy,
     /// waiting for the `as` right-hand type (the numeric cast)
     AsTy,
     /// waiting for the right-hand side of an assignment
@@ -261,34 +259,18 @@ impl ExprFrame {
                 _ => unreachable!("expr frame received an operand at the wrong stage"),
             },
             Done::Ty(t) => {
-                let cast = matches!(self.stage, ExprStage::AsTy);
-                debug_assert!(matches!(self.stage, ExprStage::IsTy | ExprStage::AsTy));
-                let lhs = self
-                    .operands
-                    .pop()
-                    .expect("`is`/`as` without a left-hand side");
+                // the only type the expr frame ever asks for is the
+                // `as` cast's right-hand side
+                debug_assert!(matches!(self.stage, ExprStage::AsTy));
+                let lhs = self.operands.pop().expect("`as` without a left-hand side");
                 let sp = lhs.span(&p.ast);
-                let node = if cast {
-                    CastNode {
-                        span: Span::new(sp.lo, p.prev_end.max(sp.lo)),
-                        expr: lhs,
-                        ty: t,
-                    }
-                    .allocate(&mut p.ast)
-                } else {
-                    IsNode {
-                        span: Span::new(sp.lo, p.prev_end.max(sp.lo)),
-                        expr: lhs,
-                        ty: t,
-                    }
-                    .allocate(&mut p.ast)
-                };
-                self.operands.push(node);
-                if !cast {
-                    // the cast sits above the relational non-associativity
-                    // scope (level 12), so only `is` marks it
-                    self.last_level = 6;
+                let node = CastNode {
+                    span: Span::new(sp.lo, p.prev_end.max(sp.lo)),
+                    expr: lhs,
+                    ty: t,
                 }
+                .allocate(&mut p.ast);
+                self.operands.push(node);
                 self.oploop(p)
             }
             Done::Failed => {
@@ -318,7 +300,7 @@ impl ExprFrame {
         }
     }
 
-    /// the operator step: shift one binary/assign/`is` operator with
+    /// the operator step: shift one binary/assign operator with
     /// precedence-driven reduction, or finish by reducing everything
     fn oploop(&mut self, p: &mut Parser) -> Step {
         let (op, bp, level) = match p.tok() {
@@ -351,18 +333,6 @@ impl ExprFrame {
             Tok::CaretEq => return self.shift_assign(p, Some(BinOp::BitXor)),
             Tok::ShlEq => return self.shift_assign(p, Some(BinOp::Shl)),
             Tok::ShrEq => return self.shift_assign(p, Some(BinOp::Shr)),
-            _ if p.at_kw("is") => {
-                // `is` takes a TYPE as its right-hand side —
-                // non-associative at level 6
-                if self.last_level == 6 {
-                    return self.finish_op(p);
-                }
-                p.bump(); // the `is` keyword
-                self.reduce_while(p, 6);
-                self.last_level = 6;
-                self.stage = ExprStage::IsTy;
-                return Step::Push(Frame::Type(TypeFrame::new(p)));
-            }
             _ if p.at_kw("as") && peek_is_numeric_prim(p) => {
                 // `expr as T` — the numeric cast
                 p.bump(); // the `as` keyword

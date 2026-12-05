@@ -290,7 +290,6 @@ arenas! {
     if_exprs: crate::ast::expr::IfExprNode => IfExpr, "If",
     awaits: crate::ast::expr::AwaitNode => Await, "Await",
     async_blocks: crate::ast::expr::AsyncBlockNode => AsyncBlock, "AsyncBlock",
-    is_exprs: crate::ast::expr::IsNode => Is, "Is",
     typeid_exprs: crate::ast::expr::TypeidNode => Typeid, "Typeid",
     casts: crate::ast::expr::CastNode => Cast, "Cast",
     // types

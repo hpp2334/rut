@@ -709,7 +709,6 @@ pub const RESERVED_KW: &[&str] = &[
     "static",
     "async",
     "await",
-    "is",
     "typeid",
     "typeof",
     "host",

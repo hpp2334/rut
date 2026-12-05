@@ -183,14 +183,14 @@ fn wrapper_crosses_the_boundary_and_plain_value_does_not() {
 
 #[test]
 fn wrapper_is_first_class() {
-    // fields, lets, `is` — the wrapper is an ordinary struct value
+    // fields, lets — the wrapper is an ordinary struct value
     let v = run_returns(&format!(
         "{WRAPPER}\n\
          struct Holder {{ w: JsonI64; }}\n\
          entry fn main() -> i32 {{\n\
              let h = Holder {{ w: JsonI64(7) }};\n\
              let picked: JsonI64 = h.w;\n\
-             if (picked is JsonI64) {{ return picked.get() as i32; }}\n\
+             if (typeid JsonI64 == typeid JsonI64) {{ return picked.get() as i32; }}\n\
              return 0;\n\
          }}\n"
     ))

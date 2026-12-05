@@ -246,60 +246,6 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn case3_opaque() {
-    // the opaque-is law: an opaque answers `is X`
-    // FALSE for every payload type X — it is JUST OPAQUE; `is` never
-    // sees through the box; `downcast<T>() -> ?T` is the ONLY recovery
-    // (its own TidOf keeps reading the payload). `is opaque` — and its
-    // alias spelling — is the one check that names what it
-    // is: TRUE. Every cell of the law table pinned below; the case
-    // fails if ANY of them regresses. (The pre-law rows said
-    // `box1 is Point: true` / `box1 is Hashable: true` — the see-through
-    // this law retires. The Hashable row stays FALSE under the
-    // structural-interfaces fork for its own reason too: an interface
-    // `is` probe answers true iff the payload type was
-    // satisfaction-boxed somewhere, and this program never boxes
-    // Point as a Hashable — the opaque box was never satisfaction-boxed
-    // at all.)
-    let src = r#"
-interface Hashable { fn hash(self) -> i32; }
-struct Point impl Hashable { x: f32; y: f32 ;
-
-    pub fn hash(self) -> i32 { return 0; }
-}
-type BoxTy = opaque;
-entry fn main() -> nil {
-    let box1 = opaque(Point { x: 1, y: 2 });
-    let box2 = opaque("hello");
-    Logger::new("app").info(f"box1 is Point: {box1 is Point}");
-    Logger::new("app").info(f"box2 is Point: {box2 is Point}");
-    Logger::new("app").info(f"box1 is opaque: {box1 is opaque}");
-    Logger::new("app").info(f"box1 is BoxTy: {box1 is BoxTy}");
-    Logger::new("app").info(f"box1 is Hashable: {box1 is Hashable}");
-    let p = opaque::downcast<Point>(box1);
-    if (p != nil) {
-        Logger::new("app").info(f"recovered {p!.x} {p!.y}");
-    }
-    Logger::new("app").info(f"miss is nil: {opaque::downcast<Point>(box2) == nil}");
-}
-"#;
-    let (lines, trap, _) = run_case(src, 1_000_000);
-    assert_eq!(trap, None);
-    assert_eq!(
-        lines,
-        vec![
-            "box1 is Point: false",
-            "box2 is Point: false",
-            "box1 is opaque: true",
-            "box1 is BoxTy: true",
-            "box1 is Hashable: false",
-            "recovered 1 2",
-            "miss is nil: true",
-        ]
-    );
-}
-
-#[test]
 fn case3b_opaque_downcast_nullable_laws() {
     // refval-round2: `opaque::downcast<T>(o) -> ?T` — the ALIAS handoff.
     // A match hands the box itself back (no tuple mint, no allocation):
@@ -473,14 +419,14 @@ entry fn main() -> nil {
         Logger::new("app").info(f"{s.name()} area={s.area()}");
     }
     let c = Circle { r: 1 };
-    Logger::new("app").info(f"c is Shape: {c is Shape}");
+    Logger::new("app").info(f"c shape? {typeid Circle == typeid Shape}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
     assert_eq!(trap, None);
     assert_eq!(
         lines,
-        vec!["circle area=3.1415927", "square area=4", "c is Shape: true"]
+        vec!["circle area=3.1415927", "square area=4", "c shape? false"]
     );
 }
 

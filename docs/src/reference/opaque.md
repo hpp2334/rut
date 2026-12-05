@@ -16,7 +16,6 @@ it. Its entire API:
 | `opaque(v)` | erasure: box any value; answers the `opaque` box |
 | `opaque::downcast<T>(o) -> ?T` | checked recovery: the box's inner cell on a match, `nil` on a mismatch |
 | `unopaque<T>(o) -> T` | the erasure inverse: the typed value on a match, the bad-cast trap on a mismatch |
-| `x is opaque` | the ordinary concrete test for the box type itself |
 
 ```rut
 use ink::{ Logger };
@@ -105,12 +104,12 @@ wrong == nil: true
 - **The type argument must be concrete.** An interface-typed type argument
   (`opaque::downcast<Drawable>`) is a compile error — interface-typed values
   have no recovery path by design.
-- **The opaque-is law: `is` names the box, never the payload.**
-  `o is T` and `o is I` answer **by the box** — false for every payload
-  type, concrete and interface alike. The one check that names what it is —
-  `o is opaque` — is `true`. Recovery is `downcast<T>` only. On a
-  non-box receiver, `x is opaque` is the ordinary concrete test for the
-  box type.
+- **A box's type question is the recovery**: a statically-`opaque`
+  value is an `opaque`, always — asking what the box "really is" is
+  the recovery's job. `opaque::downcast<T>(o) != nil` is the check and
+  the recovery in one spelling (the miss is the null; see the laws
+  above); the static identity question is `typeid`'s, spelled on
+  types, never on boxes.
 
   ```rut
   use ink::{ Logger };
@@ -118,12 +117,12 @@ wrong == nil: true
   entry fn main() {
       let log = Logger("t");
       let b = opaque("hello");
-      log.info(f"{b is str} {opaque::downcast<str>(b) != nil}");
+      log.info(f"{opaque::downcast<str>(b) != nil} {opaque::downcast<i64>(b) == nil}");
   }
   ```
 
   ```text
-  false true
+  true true
   ```
 
 - **Boxes are never equal unless identical**: `opaque(v) == opaque(v)`
@@ -160,7 +159,6 @@ entry fn main() {
   [Reified types and layout](reified-types.md)).
 - The host side of the same surface: an embedder can mint the box over
   host data with no static rut shape. rut sees only the box —
-  `o is opaque` is `true`, `o is T` misses for every rut `T`, and
   `opaque::downcast<T>` answers `nil` for every `T` (the miss is checked,
   never a trap). The host borrows the payload back typed, call-scoped
   and borrow-guarded.

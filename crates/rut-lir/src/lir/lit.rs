@@ -1699,7 +1699,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 }
             }
-            ExprRef::Is(h) => self.scan_names_expr(h.get(self.ctx.ast).expr, out),
             ExprRef::Cast(h) => self.scan_names_expr(h.get(self.ctx.ast).expr, out),
             // the type operand names no value
             ExprRef::Typeid(_) => {}
@@ -1905,9 +1904,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.walk_capture_law_expr(h.get(self.ctx.ast).expr, inside, assigned, captured)
             }
             ExprRef::Assert(h) => {
-                self.walk_capture_law_expr(h.get(self.ctx.ast).expr, inside, assigned, captured)
-            }
-            ExprRef::Is(h) => {
                 self.walk_capture_law_expr(h.get(self.ctx.ast).expr, inside, assigned, captured)
             }
             ExprRef::Cast(h) => {

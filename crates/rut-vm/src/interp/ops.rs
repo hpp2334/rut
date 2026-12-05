@@ -14,7 +14,7 @@ impl Vm {
 
     /// The rut-visible type of a value slot: a rut-value
     /// box answers its payload's runtime type, a host payload box the box
-    /// itself (TY_OPAQUE — `o is opaque` true, `o is T` misses for every
+    /// itself (TY_OPAQUE — `opaque::downcast<T>` answers `nil` for every
     /// rut T), anything else its cell's own type. Store entries (the P2
     /// repr) read through the tag; cells fall through.
     pub(super) fn effective_ty(&self, s: Slot) -> TypeId {
@@ -23,18 +23,6 @@ impl Vm {
                 crate::heap::store::OpaqueEntry::Host(_) => rut_core::types::TY_OPAQUE,
                 crate::heap::store::OpaqueEntry::Rut(r) => r.val_ty,
             };
-        }
-        cell_of(s).ty
-    }
-
-    /// The `is` law's type: `is` names the BOX, never
-    /// the payload — any opaque (host or rut) answers TY_OPAQUE, so
-    /// `o is opaque` (or an alias) hits and `o is T` misses for every
-    /// payload T; recovery is `downcast<T>` only (its own TidOf keeps
-    /// reading the payload). IsIface probes the same type.
-    pub(crate) fn is_ty(&self, s: Slot) -> TypeId {
-        if crate::heap::store::is_entry(s) {
-            return rut_core::types::TY_OPAQUE;
         }
         cell_of(s).ty
     }
@@ -551,7 +539,7 @@ impl Vm {
                 Trap::new(
                     TrapKind::Invalid,
                     format!(
-                        "no impl for interface slot {slot} on {} — `is` would have said false",
+                        "no impl for interface slot {slot} on {} — the declared-conformance probe would have said false",
                         self.prog.type_name(ty)
                     ),
                 )

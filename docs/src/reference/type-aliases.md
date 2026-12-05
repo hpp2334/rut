@@ -65,12 +65,12 @@ type Num = i32 | str;    // legal — here and in requires bounds ONLY
 
 - The union exists only in the type **grammar**; the compiler never
   interns a union runtime kind. There is no runtime union value, no
-  subtyping, and no `is`/`when` support over unions (heterogeneous data
-  goes through interfaces — see
+  subtyping, and no `typeid`/`when` support over unions (heterogeneous
+  data goes through interfaces — see
   [Interfaces and dispatch](interfaces.md) — or
   enums, see [Enums](enums.md)).
 - **Value positions reject unions**: a union (or a union-alias name) in
-  a param/field/return/let/`is` position is diagnosed as *bound-only*.
+  a param/field/return/let position is diagnosed as *bound-only*.
 - `|` continues a completed type as a union only where unions are legal
   — the alias target and `requires` bounds — so `x as u32 | y` keeps
   spelling the binary operator.

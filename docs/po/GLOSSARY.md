@@ -267,3 +267,5 @@ context; after that, use the zh-CN rendering alone.
 | function value | 函数值 | a 0-capture code pointer → 零捕获的代码指针；copyable → 可复制；对照 closure → 闭包 |
 | typeid | `typeid` | stays code；`typeid T` stays code（类型同一性值：the compile-time type-identity constant → 编译期类型同一性常量；folds per instantiation → 按实例化折叠） |
 | typeof | `typeof` | stays code；`typeof e` stays code（类型位置操作符：type-checked but never evaluated → 被检查但从不求值；与 JS 的取值 `typeof` 无关） |
+| dead-arm pruning | 死分支剪除 | the if lowerings drop the folded condition's dead arm（arm → 分支）；the dead arm neither compiles nor typechecks → 死分支既不编译也不类型检查；live arm → 活分支 |
+| the static type question | 静态类型问题 | `typeid T == typeid U` 是它的唯一拼法；the erased question → 擦除后的问题（`opaque::downcast<T>`）；erasure box → 擦除盒 |

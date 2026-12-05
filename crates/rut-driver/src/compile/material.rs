@@ -557,7 +557,7 @@ pub(crate) fn split_top_commas(s: &str) -> Vec<String> {
 }
 
 /// The interface-world half of a materialization (T2): a template body
-/// bakes `CallI` slots and `IsIface` row ids against the PACK's iface
+/// bakes `CallI` slots and names interface rows against the PACK's iface
 /// rows — and rut mints one row per exact type-argument tuple
 /// (`mk_iface_inst`), so a generic interface param compiles against the
 /// PLACEHOLDER row (`Readable<#T>`) while the consumer's fills and
@@ -574,7 +574,8 @@ pub(crate) fn split_top_commas(s: &str) -> Vec<String> {
 pub(crate) struct IfaceRemaps {
     /// pack-local `CallI` slot → owner-local slot
     pub slots: HashMap<u32, u32>,
-    /// pack-local `IsIface` row id → owner-local row id
+    /// pack-local iface row id (a signature/reg row the body SPEAKS) →
+    /// owner-local row id
     pub rows: HashMap<u32, u32>,
 }
 
@@ -591,10 +592,8 @@ pub(crate) fn build_iface_remaps(
     let mut wanted_slots: Vec<u32> = Vec::new();
     let mut wanted_rows: Vec<u32> = Vec::new();
     for op in &fc.code {
-        match op {
-            Op::CallI { slot, .. } => wanted_slots.push(*slot),
-            Op::IsIface { want, .. } => wanted_rows.push(*want),
-            _ => {}
+        if let Op::CallI { slot, .. } = op {
+            wanted_slots.push(*slot);
         }
     }
     // the SIGNATURE's interface rows ride the demand law too: a ret
@@ -1159,19 +1158,6 @@ fn remap_op(
         Op::TidOf { dst, obj } => Op::TidOf {
             dst: *dst,
             obj: *obj,
-        },
-        Op::IsType { dst, obj, want } => Op::IsType {
-            dst: *dst,
-            obj: *obj,
-            want: sub.run(*want),
-        },
-        // the same re-target for the interface TEST (`is` matches the
-        // row id, not a slot — a stale row id answers false for a type
-        // that satisfies the substituted row)
-        Op::IsIface { dst, obj, want } => Op::IsIface {
-            dst: *dst,
-            obj: *obj,
-            want: ifc.rows.get(want).copied().unwrap_or(*want),
         },
         Op::Unbox { dst, box_, ty } => Op::Unbox {
             dst: *dst,

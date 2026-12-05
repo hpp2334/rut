@@ -313,15 +313,6 @@ fn prim_capability_rides_a_wrapper_and_dispatches_statically() {
 }
 
 #[test]
-fn probe_answers_the_declared_conformance() {
-    // `is` folds at the exact receiver: true where the type's itable
-    // carries a fill for the interface (it was satisfaction-boxed
-    // somewhere in the program), false where it did not
-    let src = "interface T { fn m(self) -> i32; }\n               struct WI(i32) impl T { pub fn m(self) -> i32 { return 1; } }\n               struct Plain(i32);\n               entry fn main() -> i32 {\n                   let acc = 0;\n                   let w: T = WI(5);\n                   if (w is T) { acc = acc + 1; }\n                   let p = Plain(7);\n                   if (p is T) { acc = acc + 10; }\n                   return acc;\n               }\n";
-    assert_eq!(run_main(src), 1);
-}
-
-#[test]
 fn merged_origins_wrapper_and_struct_emit_calli() {
     // a wrapper struct and a record struct both satisfy Num: the merged-origin
     // call consults the vtable (IR-level — the wrapper fills the same

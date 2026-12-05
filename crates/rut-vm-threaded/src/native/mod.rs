@@ -132,8 +132,6 @@ op_handler!(h_arrnew, op_arrnew);
 op_handler!(h_arrlit, op_arrlit);
 op_handler!(h_enumnew, op_enumnew);
 op_handler!(h_tidof, op_tidof);
-op_handler!(h_istype, op_istype);
-op_handler!(h_istrait, op_istrait);
 op_handler!(h_unbox, op_unbox);
 op_handler!(h_box, op_box);
 op_handler!(h_makeclosure, op_makeclosure);
@@ -207,8 +205,6 @@ fn table<M: Machine>() -> Table<M> {
     t[T_ARRLIT as usize] = h_arrlit::<M>;
     t[T_ENUMNEW as usize] = h_enumnew::<M>;
     t[T_TIDOF as usize] = h_tidof::<M>;
-    t[T_ISTYPE as usize] = h_istype::<M>;
-    t[T_ISIFACE as usize] = h_istrait::<M>;
     t[T_UNBOX as usize] = h_unbox::<M>;
     t[T_BOX as usize] = h_box::<M>;
     t[T_MAKECLOSURE as usize] = h_makeclosure::<M>;

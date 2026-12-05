@@ -192,7 +192,8 @@ across modules — identity is assigned at link
   boundaries where the declaration admitted the value — and reach every
   call site from there. A type that never crosses an interface-typed
   boundary fills nothing; the declared `type_impls` pairs remain the
-  conformance truth for `is`.
+  conformance truth (the reflection door reads them; see
+  [Reified types and layout](reified-types.md)).
 
 ## Verification (load time)
 

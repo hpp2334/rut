@@ -41,6 +41,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         let lt = self.compile_expr(lhs, seed)?;
         let lhs_reg = self.last_reg;
+        // the typeid-const mark: the lhs compile ended on a `typeid T`
+        // Const producing exactly this register?
+        let lhs_tid = self.typeid_tail;
         // arithmetic/ordinal: a nullable lhs demands the assert —
         // the law, one site (`m + 1` on `m: ?i32` spells `m! + 1`).
         // The rhs demands through the funnel's own arm. `==`/`!=`
@@ -68,6 +71,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         let rt_ = self.compile_expr(rhs, rhs_hint)?;
         let rhs_reg = self.last_reg;
+        // snapshot the typeid-const marks BEFORE anything else can
+        // emit: lhs's mark survived only if the rhs compile left the
+        // lhs register's Const as the defining op of the whole lhs side
+        // (any op after it cleared the tail — conservative)
+        let lhs_mark = lhs_tid.filter(|(r, _)| *r == lhs_reg);
+        let rhs_mark = self.typeid_tail.filter(|(r, _)| *r == rhs_reg);
         // `==`/`!=`: a paylee rhs against a nullable lhs is the MIXED
         // compare — the law: the lhs never peels, the assert is the
         // author's to spell (`f! == t`). A nullable rhs (the shared-cell
@@ -104,6 +113,34 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // equality unobservable); Option/Result is a compile error
                 let eq = op == Eq;
                 let dst = self.new_reg(TY_BOOL);
+                // the typeid-comparison fold: BOTH operands are
+                // `typeid` constants — the static type question answers
+                // at compile time (`typeid T == typeid U`). The fold
+                // re-marks the pruning tail (mark_cond_fold), so the if
+                // lowerings drop the dead arm per instantiation —
+                // `calc::sqrt<T>`'s dispatch. Mirror rows of one
+                // instantiation (distinct ids pre-link, one row at
+                // link) fold through same_ty — the same answer the
+                // linked runtime compare would give. A template
+                // placeholder side keeps the runtime compare: the
+                // template body compiles ONCE for every T, and the
+                // materialization remaps both const rows through the
+                // substitution — a baked fold there would prune the arm
+                // that another instantiation needs.
+                if let (Some((_, a)), Some((_, b))) = (lhs_mark, rhs_mark) {
+                    if !self.ctx.is_template_param(a) && !self.ctx.is_template_param(b) {
+                        let bits = self.same_ty(a, b) == eq;
+                        self.emit(
+                            Op::ConstRaw {
+                                dst,
+                                bits: bits as u64,
+                            },
+                            sp.lo,
+                        );
+                        self.mark_cond_fold(dst, bits);
+                        return Ok(TY_BOOL);
+                    }
+                }
                 match self.ctx.types.kind(ty).clone() {
                     TyKind::Prim(p) => {
                         let cop = if eq { CmpOp::Eq } else { CmpOp::Ne };

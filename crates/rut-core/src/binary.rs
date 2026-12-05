@@ -801,7 +801,16 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// end), so every instance-local name id in a v30 artifact would decode
 /// one row early. No old artifact decodes: stale bytes re-pack; std
 /// zips are source, they just re-compile.
-pub const VERSION: u32 = 31;
+/// v32: the `is` keyword died — the type question's three homes are
+/// `typeid T == typeid U` (static), `opaque::downcast<T>` (erased), and
+/// the reflection door (the core-reflect plan's). The two probe opcodes
+/// are WITHDRAWN (the old 39 `IsType` / 40 `IsIface` tags answer
+/// `bad opcode` now, never re-meaninged — the v12 precedent), so a v31
+/// artifact's probe ops refuse at decode instead of answering by a law
+/// their producer never wrote. Refused with the standard version error
+/// at the gate anyway; the recipe is re-pack + re-tag + `rut install`
+/// re-pin.
+pub const VERSION: u32 = 32;
 
 pub fn encode(prog: &Program) -> Vec<u8> {
     let mut e = Enc::default();
@@ -2511,18 +2520,6 @@ fn encode_op(e: &mut Enc, op: &Op) {
             e.u16(*dst);
             e.u16(*obj);
         }
-        Op::IsType { dst, obj, want } => {
-            e.u8(39);
-            e.u16(*dst);
-            e.u16(*obj);
-            e.u32(*want);
-        }
-        Op::IsIface { dst, obj, want } => {
-            e.u8(40);
-            e.u16(*dst);
-            e.u16(*obj);
-            e.u32(*want);
-        }
         Op::Unbox { dst, box_, ty } => {
             e.u8(41);
             e.u16(*dst);
@@ -2740,16 +2737,6 @@ fn decode_op(d: &mut Dec) -> Result<Op, String> {
         38 => Op::TidOf {
             dst: d.u16()?,
             obj: d.u16()?,
-        },
-        39 => Op::IsType {
-            dst: d.u16()?,
-            obj: d.u16()?,
-            want: d.u32()?,
-        },
-        40 => Op::IsIface {
-            dst: d.u16()?,
-            obj: d.u16()?,
-            want: d.u32()?,
         },
         41 => Op::Unbox {
             dst: d.u16()?,

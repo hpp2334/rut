@@ -455,22 +455,14 @@ fn paren_group_on_unary_and_await_survives() {
 fn level_six_operator_keeps_its_left_group() {
     // level 6 is not associative: the bare spelling either re-nests or
     // is rejected (`a < b < c`), so a level-6 left operand under a
-    // level-6 operator keeps its group — the four pairs
+    // level-6 operator keeps its group — the two pairs
     assert_eq!(
         fmt("fn f() -> bool { let x = (a < b) < c; x }"),
         "fn f() -> bool {\n    let x = (a < b) < c;\n    x\n}\n"
     );
     assert_eq!(
-        fmt("fn f() -> bool { let x = (a is i32) < c; x }"),
-        "fn f() -> bool {\n    let x = (a is i32) < c;\n    x\n}\n"
-    );
-    assert_eq!(
-        fmt("fn f() -> bool { let x = (a < b) is i32; x }"),
-        "fn f() -> bool {\n    let x = (a < b) is i32;\n    x\n}\n"
-    );
-    assert_eq!(
-        fmt("fn f() -> bool { let x = (a is i32) is i32; x }"),
-        "fn f() -> bool {\n    let x = (a is i32) is i32;\n    x\n}\n"
+        fmt("fn f() -> bool { let x = (a < b) >= c; x }"),
+        "fn f() -> bool {\n    let x = (a < b) >= c;\n    x\n}\n"
     );
 }
 

@@ -1,6 +1,6 @@
 //! The declared-conformance surface lane: a used type's crossable
-//! declared impls ride the surface, a package-local conformance does not
-//! cross, and the linked `type_impls` table is the runtime `is` truth.
+//! declared impls ride the surface, and a package-local conformance
+//! does not cross.
 
 use rut_ast::parser::Mode;
 
@@ -77,36 +77,6 @@ fn package_local_impl_does_not_cross() {
         "{:?}",
         out.diags
     );
-}
-
-#[test]
-fn runtime_is_reads_the_declaration_not_the_fill() {
-    // C names I and J; the boxing site fills J only. `is I` answers from
-    // the linked declaration table, not from a missing I fill.
-    let dep = format!(
-        "{I}pub interface J {{ fn j(self) -> i32; }}\npub struct C impl I, J {{\n  pub fn new() -> Self {{ return Self {{}}; }}\n  pub fn m(self) -> i32 {{ return 1; }}\n  pub fn j(self) -> i32 {{ return 2; }}\n}}\n"
-    );
-    let out = world(
-        "app",
-        "use dep::{I, J, C};\nentry fn main() -> i32 { let c: J = C::new(); return if (c is I) { 1 } else { 0 }; }\n",
-        &[("dep", &dep)],
-    );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    assert_eq!(run(out.program.expect("program"), "main"), 1);
-}
-
-#[test]
-fn is_on_a_used_type_defers_to_the_runtime_table() {
-    let dep = format!(
-        "{I}pub struct C impl I {{\n  pub fn new() -> Self {{ return Self {{}}; }}\n  pub fn m(self) -> i32 {{ return 7; }}\n}}\npub fn make() -> C {{ return C::new(); }}\n"
-    );
-    let out = world(
-        "app",
-        "use dep::{I, C, make};\nentry fn main() -> i32 { let c: C = make(); return if (c is I) { 1 } else { 0 }; }\n",
-        &[("dep", &dep)],
-    );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
-    assert_eq!(run(out.program.expect("program"), "main"), 1);
 }
 
 #[test]

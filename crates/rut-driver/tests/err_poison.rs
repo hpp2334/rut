@@ -14,7 +14,7 @@
 //! — a second diagnostic touching an Err would read as a false error
 //! (the poisoned-names law mirrored for types). Uses of a poison
 //! binding (member calls, field reads), poison annotations in closure
-//! params / cast wants / `is` tests / entry signatures — each is
+//! params / cast wants / entry signatures — each is
 //! quiet beyond the one unknown-type diag.
 //!
 //! The Step-4 closer completes the plan's family list: the unknown fn
@@ -168,7 +168,7 @@ fn poisoned_closure_param_is_quiet() {
 /// fire. (The `as` grammar accepts only the ten numeric primitive
 /// names as its want — `crates/rut-ast/src/parser/expr.rs`'s
 /// `is_numeric_prim` — so a cast WANT can never itself be an unknown
-/// spelling; the unknown-want quietness is the `is`-test's pin below.)
+/// spelling; the unknown-want quietness is the `typeid` pin below.)
 #[test]
 fn poisoned_cast_is_quiet() {
     let src = "entry fn main() {\n\
@@ -181,30 +181,15 @@ fn poisoned_cast_is_quiet() {
     assert_eq!(ms[0], "unknown type `Bogus`", "{ms:?}");
 }
 
-/// A poison `is`-test, both sides of the family: a poison receiver
-/// rides the runtime identity test (quiet); an unknown WANT spelling
-/// on a real receiver folds to the quiet miss. Neither the by-value
-/// verdict nor the per-member dispatch verdict fires — the want's own
-/// resolution failure is the one diag.
+/// A poison `typeid` comparison: an unknown type spelling on a side
+/// folds to the quiet miss — neither the equal-width verdict nor the
+/// fold verdict fires, the want's own resolution failure is the one
+/// diag.
 #[test]
-fn poisoned_is_test_is_quiet() {
+fn poisoned_typeid_test_is_quiet() {
     let src = "entry fn main() {\n\
-               \x20   let x: Bogus = 5;\n\
-               \x20   if (x is i32) {\n\
+               \x20   if (typeid Bogus == typeid i32) {\n\
                \x20       let y = 1;\n\
-               \x20   }\n\
-               }\n";
-    let ds = compile(src).diags;
-    let ms = msgs(&ds);
-    assert_eq!(ds.len(), 1, "the `is` on `<err>` is silent: {ms:?}");
-    assert_eq!(ms[0], "unknown type `Bogus`", "{ms:?}");
-    // the unknown WANT: the receiver is real, the spelling fails —
-    // the test folds to the quiet miss, the failure itself is the one
-    // diag
-    let src = "entry fn main() {\n\
-               \x20   let y = 5;\n\
-               \x20   if (y is Bogus) {\n\
-               \x20       let z = 1;\n\
                \x20   }\n\
                }\n";
     let ds = compile(src).diags;
@@ -212,7 +197,7 @@ fn poisoned_is_test_is_quiet() {
     assert_eq!(
         ds.len(),
         1,
-        "the unknown want folds to the quiet miss: {ms:?}"
+        "the unknown spelling folds to the quiet miss: {ms:?}"
     );
     assert_eq!(ms[0], "unknown type `Bogus`", "{ms:?}");
 }

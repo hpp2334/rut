@@ -455,7 +455,6 @@ pub fn expr_children(ast: &crate::Ast, e: ExprRef) -> Vec<ExprRef> {
                 }
             }
         }
-        ExprRef::Is(h) => out.push(h.get(ast).expr),
         ExprRef::Cast(h) => out.push(h.get(ast).expr),
         // `Block`/`Lambda` never reach here (the walker handles them);
         // literals and paths have no children. FStr holes are raw token

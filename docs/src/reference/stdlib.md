@@ -88,7 +88,7 @@ primitive bytes {
 // decode_utf8_lossy(b) -> str — `use core::{ .. }` resolves them.
 
 primitive opaque {
-    fn downcast<T>(o: Self) -> ?T;           // nil on mismatch; `x is T` probes
+    fn downcast<T>(o: Self) -> ?T;           // nil on mismatch; the checked recovery
 }
 ```
 

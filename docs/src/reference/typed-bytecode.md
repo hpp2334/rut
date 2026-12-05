@@ -89,7 +89,7 @@ machine):
 | weak refs | `WeakNew`, `WeakUpgrade` | [Weak references](weak-refs.md) |
 | arrays | `ArrNew` (zeroed), `ArrLit` (fixed), `ArrGet`/`ArrSet`, `ArrGetF`/`ArrSetF` (fused field+index) | bounds trap; element repr baked in |
 | enums | `EnumNew` | immortal singleton cell per member |
-| type machine | `TidOf`, `IsType`, `IsIface`, `Unbox`, `Box` | the two readbacks + their guards |
+| type machine | `TidOf`, `Unbox`, `Box` | the two readbacks + their guards |
 | closures | `MakeClosure` | `{ func, captures }`, captures in the pool |
 | panics | `Panic`, `Assert` | |
 | conversion | `Conv` | `i32(x)` etc.; narrowing traps when the value does not fit |
@@ -150,15 +150,14 @@ An op exists for exactly one of three reasons:
    readbacks reification needs: `TidOf` (what is it?) and `Unbox` (the
    payload, guarded).
 
-### `is` and `downcast` lowering
+### The type question's lowering
 
-- `x is T` with concrete `T`: one `TidOf` + an integer compare. On an
-  erasure box, `is` answers **by the box** — it misses for every payload
-  type; `downcast` is the only see-through.
-- `x is I` with interface `I`: one `IsIface` over the program's
-  `type_impls` pairs (the declared-conformance table — a type implements
-  `I` only where its head names it), pure in `(recv, want)`, so repeated
-  probes CSE and invariant ones hoist.
+- `typeid T == typeid U` with both sides static spellings: a constant
+  — the checker folded it, no op runs. Inside a template-placeholder
+  body the comparison stays a runtime compare (two `Const` rows the
+  materialization remaps per substitution); a closed-union generic is
+  enumerated per member at pack time, where the fold is honest per
+  member — `calc::sqrt<T>`'s dispatch.
 - `opaque::downcast<T>(o)` (yielding `?T`): `TidOf`; branch on the
   compare against `T`'s id; `Unbox` on the hit arm, a nil box on the
   miss. The check is visible dataflow — the compiler CSEs repeated checks,
@@ -167,7 +166,7 @@ An op exists for exactly one of three reasons:
   branch; an unguarded one still verifies but traps on mismatch — the
   safety net, like a bounds check.
 
-Statically-answered `is` expressions never emit an op — the checker folded
+Statically-answered type questions never emit an op — the checker folded
 them ([The compiler pipeline](compiler.md)).
 
 ## Async lowering
