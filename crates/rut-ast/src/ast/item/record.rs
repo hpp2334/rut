@@ -49,14 +49,11 @@ pub fn item_linkage(modifiers: &[ModifierNode]) -> Linkage {
     Linkage::Plain
 }
 
-/// `struct Name<..> { fields; methods }` — or the positional newtype
-/// `struct Name(Wrapped);` (the desugared one-`inner`-field shape).
+/// `struct Name<..> { fields; methods }`
 #[derive(Clone, Debug)]
 pub struct StructNode {
     pub span: Span,
-    /// the `{..}` region, braces included — the head slice's right cut.
-    /// The newtype spelling (`struct Name(Wrapped);`) has no braces: the
-    /// span degenerates to the decl's own terminator cut
+    /// the `{..}` region, braces included — the head slice's right cut
     pub body_span: Span,
     /// the modifier chain in source order — `vis()` derives from it
     pub modifiers: Vec<ModifierNode>,
@@ -68,13 +65,9 @@ pub struct StructNode {
     /// the head's declared interfaces, in source order — signatures
     /// only, the members stay in the body
     pub impls: Vec<TyRef>,
-    /// the positional one-field decl (`struct JsonI64(i64);`) — arms the
-    /// call construction at the checker
-    pub newtype: bool,
     /// did the body frame eat the decl's own `}`? `false` when the
     /// parse closed the body at EOF — the decl is still open (the
-    /// edit lane's survivor rule asks exactly this); `true` for the
-    /// newtype spelling, whose terminator is the `;`
+    /// edit lane's survivor rule asks exactly this)
     pub closed: bool,
     pub fields: Vec<FieldRef>,
     pub methods: Vec<MethodRef>,

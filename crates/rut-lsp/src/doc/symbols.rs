@@ -220,20 +220,11 @@ fn field_symbols(ast: &Ast, fields: &[FieldRef]) -> Vec<Symbol> {
             continue; // the recovery slot renders no entry
         };
         let d: &FieldDeclNode = h.get(ast);
-        // the field's span covers its modifiers (`pub static ..`);
-        // the recorded name ident is the honest selection — the
-        // synthesized newtype's `inner` has no token (its recorded
-        // span degenerates empty), the field's own extent stands in
-        let selection = if d.name.span.hi > d.name.span.lo {
-            d.name.span
-        } else {
-            d.span
-        };
         out.push(Symbol::new(
             ast.name(d.name.ident).to_string(),
             SymKind::Field,
             d.span,
-            selection,
+            d.name.span,
             vec![],
         ));
     }

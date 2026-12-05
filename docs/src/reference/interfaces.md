@@ -68,8 +68,8 @@ struct Point impl Shape, Serializable {
 
 The clause is a naming position, nothing more:
 
-- **Placement.** After the head's generics and every `requires` bound;
-  a newtype spells it after the wrapped `(T)`: `struct JsonI64(i64) impl
+- **Placement.** After the head's generics and every `requires` bound:
+  `struct JsonI64 impl
   JsonSerialize { .. }`.
 - **Each entry is a type path** — module-qualified and generic
   instantiations are legal (`impl flow::IntoFlow<E>`).
@@ -222,16 +222,19 @@ interface, or erase explicitly through `opaque`.
 ## The wrapper route — manufacturing a conformance
 
 Primitives and composites cannot carry members, so they cannot carry an
-`impl` clause. A **newtype struct** carries the members, names the
-interface on its own head, and is manufactured **explicitly at every
-call site**:
+`impl` clause. A **one-field wrapper struct** carries the members,
+names the interface on its own head, and is manufactured **explicitly
+at every call site**:
 
 ```rut
 pub interface Encodable {
     fn encode(self) -> str;
 }
 
-struct JsonI64(i64) impl Encodable {
+struct JsonI64 impl Encodable {
+    inner: i64;
+
+    [constructor] pub fn wrap(v: i64) -> Self { return Self { inner: v }; }
     pub fn encode(self) -> str { return str(self.inner); }
 }
 
@@ -414,10 +417,9 @@ the engine calls it when a value of the type reaches refcount zero
 ([the Rc heap](rc-heap.md)); the target must be a CONCRETE struct (the row keys the cell's type id). `[iterable]`'s contract is
 the iteration protocol above. `[constructor]`'s contract:
 `fn <free>(..) -> Self` (or `?Self`) on a struct's body — the
-one user-invoked surface: `Type(..)` lowers byte-identically to the
-designated member call, the seal rides the method's `pub`, and
-newtypes are refused (their positional mint already IS `Name(v)`) —
-see [Structs and records](structs.md).
+one user-invoked construction surface: `Type(..)` lowers
+byte-identically to the designated member call and the seal rides the
+method's `pub` — see [Structs and records](structs.md).
 
 **The closed async structs** — `Future<T>` and `RunContext` are ordinary
 source structs in `core` that carry

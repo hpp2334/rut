@@ -455,12 +455,6 @@ impl<'a> Ctx<'a> {
         if !self.claim_type_name(name, NameKind::Struct, sp) {
             return;
         }
-        // the positional spelling rides the decl — the call
-        // construction's arming flag (braced structs: false)
-        let newtype = match node {
-            ItemRef::Struct(h) => h.get(self.ast).newtype,
-            _ => false,
-        };
         // the instantiation ledger's owner anchor: this decl's bodies
         // live in this unit — every decl's origin IS its module (no
         // source crosses a boundary)
@@ -490,7 +484,6 @@ impl<'a> Ctx<'a> {
                 impls: Vec::new(),
                 impls_cross: Vec::new(),
                 impl_nodes: impls.to_vec(),
-                newtype,
                 vis: _vis,
             },
         ));

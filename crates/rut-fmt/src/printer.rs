@@ -802,37 +802,8 @@ impl<'a> P<'a> {
                 }
                 self.text("struct ");
                 self.ty_decl(d.name.ident, &d.generics, &d.requires);
-                // the positional one-field decl prints back in its
-                // spelling — never as the desugared braced body; a
-                // method-only body follows the wrapped type when the
-                // struct declares methods
-                let mut printed = false;
-                if d.newtype {
-                    if let Some(f) = d.fields.first().and_then(|f| f.as_field()) {
-                        let fd = f.get(self.a);
-                        self.text("(");
-                        self.ty(fd.ty);
-                        self.text(")");
-                        // the head ends at `{` when a body follows, or at
-                        // the `;` for the bodiless spelling
-                        let head_end = if d.methods.is_empty() {
-                            span.hi
-                        } else {
-                            d.body_span.lo
-                        };
-                        self.impl_clause(&d.impls, head_end);
-                        if d.methods.is_empty() {
-                            self.text(";");
-                        } else {
-                            self.methods_body(&d.methods, span, d.body_span.lo);
-                        }
-                        printed = true;
-                    }
-                }
-                if !printed {
-                    self.impl_clause(&d.impls, d.body_span.lo);
-                    self.body_of_fields_methods(&d.fields, &d.methods, Some(span), d.body_span.lo);
-                }
+                self.impl_clause(&d.impls, d.body_span.lo);
+                self.body_of_fields_methods(&d.fields, &d.methods, Some(span), d.body_span.lo);
             }
             ItemRef::Interface(h) => {
                 let d = h.get(self.a);
@@ -892,7 +863,7 @@ impl<'a> P<'a> {
     }
 
     /// the head's `impl` clause: ` impl A, B` — between the generic
-    /// head (or the newtype `(T)`) and the body/terminator. A clause is a
+    /// head and the body/terminator. A clause is a
     /// naming position: its types never wrap, so the list is joined flat
     /// and only comments can put it on more than one line.
     fn impl_clause(&mut self, impls: &[TyRef], head_end: u32) {
@@ -931,7 +902,7 @@ impl<'a> P<'a> {
         }
         self.drain_hi = saved_drain;
         // a line comment on the last entry closes the head — the body's
-        // `{` or the newtype's `;` must start on the fresh line
+        // `{` must start on the fresh line
         if line_commented {
             self.nl();
         }
@@ -1010,24 +981,6 @@ impl<'a> P<'a> {
         self.sp();
         self.text("{");
         self.passed = self.passed.max(enclosing.lo);
-        let saved_drain = self.drain_hi;
-        self.drain_hi = enclosing.hi;
-        self.level += 1;
-        self.nl();
-        for m in methods {
-            self.member_method(*m);
-        }
-        self.drain_close(self.content_end(enclosing));
-        self.drain_hi = saved_drain;
-        self.level -= 1;
-        self.nl();
-        self.text("}");
-    }
-
-    fn methods_body(&mut self, methods: &[MethodRef], enclosing: Span, body_lo: u32) {
-        self.sp();
-        self.text("{");
-        self.passed = self.passed.max(body_lo);
         let saved_drain = self.drain_hi;
         self.drain_hi = enclosing.hi;
         self.level += 1;

@@ -10,7 +10,7 @@
 //! - a used type takes no consumer impl blocks — its members live where
 //!   the type was declared (the inherent-placement law);
 //! - a primitive takes no impl blocks — capability on a value type is
-//!   manufactured by a wrapper (a newtype struct) whose inherent impl
+//!   manufactured by a wrapper (a one-field struct) whose inherent impl
 //!   carries the members;
 //! - `?T`/`[T]` heads are exactly the same law — composites never carry
 //!   members, and the wrapper manufacture is the only door;
@@ -28,10 +28,10 @@ const IFACE: &str = "pub interface Mark { fn mark(self) -> i32; }\n";
 
 /// A generic-exporting pkg — SPLICED into its users: its text becomes
 /// leaves of the consumer's unit. The concrete box exports the wrapped
-/// manufacture (a newtype over the generic, minted where the generic is
-/// local — a consumer wrapping a USED generic instantiation is the one
-/// shape the fork does not spell).
-const BOX: &str = "pub struct Box<T> {\n    v: T;\n\n    pub fn new(v: T) -> Self {\n        return Self { v: v };\n    }\n    pub fn get(self) -> T { return self.v; }\n}\npub struct IntBox(Box<i32>) {\n    pub fn new(v: i32) -> Self { return IntBox(Box<i32>::new(v)); }\n    pub fn get(self) -> i32 { return self.inner.get(); }\n}\n";
+/// manufacture (a one-field wrapper over the generic, minted where the
+/// generic is local — a consumer wrapping a USED generic instantiation
+/// is the one shape the fork does not spell).
+const BOX: &str = "pub struct Box<T> {\n    v: T;\n\n    pub fn new(v: T) -> Self {\n        return Self { v: v };\n    }\n    pub fn get(self) -> T { return self.v; }\n}\npub struct IntBox {\n    inner: Box<i32>;\n\n    [constructor] pub fn new(v: i32) -> Self { return IntBox { inner: Box<i32>::new(v) }; }\n    pub fn get(self) -> i32 { return self.inner.get(); }\n}\n";
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -148,7 +148,7 @@ fn the_owning_pkg_proves_its_interface_on_its_own_type() {
 #[test]
 fn a_consumer_wraps_a_foreign_type_to_prove_the_interface() {
     // the structural fork's third-party shape: the consumer cannot grow
-    // members on a used type, so it spells a WRAPPER (a newtype struct)
+    // members on a used type, so it spells a WRAPPER (a one-field struct)
     // over the foreign value and carries the members there — the
     // boundary check admits the wrapper, never the bare type
     let g = graph(&[
@@ -156,7 +156,7 @@ fn a_consumer_wraps_a_foreign_type_to_prove_the_interface() {
         ("box", BOX),
         (
             "app",
-            "use mark::{Mark};\nuse box::{IntBox};\nstruct MarkedBox(IntBox) impl Mark {\n    pub fn mark(self) -> i32 { return self.inner.get(); }\n}\nentry fn main() -> i32 {\n    let m: MarkedBox = MarkedBox(IntBox::new(7));\n    return m.mark();\n}\n",
+            "use mark::{Mark};\nuse box::{IntBox};\nstruct MarkedBox impl Mark {\n    inner: IntBox;\n\n    [constructor] pub fn wrap(v: IntBox) -> Self { return Self { inner: v }; }\n    pub fn mark(self) -> i32 { return self.inner.get(); }\n}\nentry fn main() -> i32 {\n    let m: MarkedBox = MarkedBox(IntBox::new(7));\n    return m.mark();\n}\n",
         ),
     ]);
     assert!(g.diags.is_empty(), "{}", diags_of(&g));

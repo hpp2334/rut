@@ -848,8 +848,8 @@ entry fn main() -> i64 {
             "`m::secret` — `secret` is private to module `m` — visible only inside it and its \
              submodules; declare it `pub` (or `pub(pkg)`) to widen"
                 .to_string(),
-            "`Color` is a type — construct it (a literal, a struct method, a newtype call), \
-             never name it bare"
+            "`Color` is a type — construct it (a literal, a struct method, a designated \
+             `[constructor]` call), never name it bare"
                 .to_string(),
             "`m::hidden` — `hidden` is private to module `m` — visible only inside it and its \
              submodules; declare it `pub` (or `pub(pkg)`) to widen"

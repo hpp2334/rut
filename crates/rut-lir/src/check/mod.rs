@@ -97,10 +97,6 @@ pub struct DataDecl {
     /// the head's impl list as written — resolved in pass 2, when every
     /// interface name and signature is in scope
     pub(crate) impl_nodes: Vec<TyRef>,
-    /// the positional one-field decl (`struct JsonI64(i64);`): the flag
-    /// that arms the call construction `JsonI64(64)` — the spelled
-    /// constructor. A braced struct never gets one (the seal holds).
-    pub newtype: bool,
     /// the declared visibility — the crossing predicate's input
     pub vis: Vis,
 }
@@ -156,9 +152,6 @@ pub struct ExternGeneric {
     /// exporter's surface block; its field descriptors carry the
     /// `#<param>` placeholder leaves)
     pub template: TypeId,
-    /// the positional one-field decl — the call construction's flag,
-    /// crossed on the surface row (a fact about the nominal struct)
-    pub newtype: bool,
 }
 
 /// One consumer request routed to a declaring package's compile: an
@@ -739,11 +732,6 @@ pub struct Ctx<'a> {
     /// used types: `(binding file, name)` -> the exporter's
     /// scope-qualified type id — per-file (the binding law)
     pub extern_types: std::collections::HashMap<(String, IdentId), TypeId>,
-    /// used types spelled `struct Name(Wrapped);` — the call
-    /// construction's arming set, keyed by `(binding file, the bound
-    /// NAME)` (the construction site has the name, and the flag is the
-    /// nominal struct's, not the row's) — per-file
-    pub extern_newtypes: std::collections::HashSet<(String, IdentId)>,
     /// used core builtin ifaces: name -> contract
     /// (`Disposal`/`Index`/`Iterable`)
     /// ifaces exported by used modules' surfaces:
@@ -765,9 +753,7 @@ pub struct Ctx<'a> {
     /// surface): struct name → the member the call form `Name(..)`
     /// lowers to. Filled at collect for this module's own structs and
     /// at surface binding for used/linked ones (the marker byte crosses
-    /// the surface row); the 1-seg call's fallback reads it. A newtype
-    /// never registers — its `Name(v)` surface already IS the
-    /// construction, the marker diagnoses there.
+    /// the surface row); the 1-seg call's fallback reads it.
     pub struct_ctors: std::collections::HashMap<IdentId, IdentId>,
     /// generic fns bound from used modules' surfaces:
     /// `(binding file, name)` → the placeholder signature + parameter
@@ -1161,7 +1147,6 @@ impl<'a> Ctx<'a> {
             builtin_impls: std::collections::HashMap::new(),
             extern_consts: std::collections::HashMap::new(),
             extern_types: std::collections::HashMap::new(),
-            extern_newtypes: std::collections::HashSet::new(),
             extern_iface_decls: std::collections::HashMap::new(),
             iface_fills: Vec::new(),
             iface_fill_set: std::collections::HashSet::new(),

@@ -731,17 +731,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // the local type-call (`JsonI64(64)`, the designated `Point(..)`)
         // resolves in the CURRENT module (phase 3)
-        if let Some(d) = self.ctx.data_here(name) {
-            // the newtype decl's call construction — `JsonI64(64)`: the
-            // spelled constructor, the manufacture mechanism. The arm
-            // stays FIRST (Law: the newtype's call surface already IS
-            // the construction — the marker can never compete with it,
-            // the checker rejects that pairing outright). An
-            // ordinary (braced) struct falls through to its designated
-            // constructor, the seal holds.
-            if d.newtype {
-                return self.compile_newtype_ctor(name, &d, generics, args, expected, sp);
-            }
+        if self.ctx.data_here(name).is_some() {
             // the `[constructor]` designation — `Point(..)` lowers
             // exactly like `Point.from_xy(..)` (byte-identical: the
             // struct-method call is the construction, the bracket only
@@ -767,13 +757,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.ctx.name(name)
             ));
             return Err(());
-        }
-        // a USED newtype struct — the surface row's flag arms the same
-        // construction at a distance (the third-party adapter: the
-        // consumer manufactures the wrapper over the foreign value).
-        // Per-file: the file whose `use` bound the name.
-        if self.ctx.is_extern_newtype(name) {
-            return self.compile_extern_newtype_ctor(name, generics, args, expected, sp);
         }
         // a used/linked struct's designated constructor — the marker
         // byte crossed the surface row, the registry names the member:
@@ -818,7 +801,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The qualified CALL (`layout::column(..)`, two segments): the
     /// head names a child `mod` of the current module or of an
     /// ancestor; the leaf is that module's fn (the ordinary free-fn
-    /// call) or its type-call (newtype / designated constructor),
+    /// call) or its type-call (the designated constructor),
     /// gated by the crossing predicate. `None` = the head is not a
     /// module — the caller's static-call form carries on.
     /// The cross-package head's refusal (positions, phase 3): a used
@@ -992,11 +975,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.ctx.err(sp, msg);
                 return Some(Err(()));
             }
-            // the type-call arms, exactly like the bare spelling
-            if d.newtype {
-                let g = generics.to_vec();
-                return Some(self.compile_newtype_ctor(name, &d, g, args.to_vec(), expected, sp));
-            }
+            // the type-call arm, exactly like the bare spelling
             if let Some(&ctor) = self.ctx.struct_ctors.get(&name) {
                 // the ctor spelling has no member segment — the
                 // type-call IS the member spelling (and the ctor names a

@@ -324,9 +324,7 @@ impl<'a> Ctx<'a> {
     ///   only, no receiver: the call form `Type(..)` lowers exactly
     ///   like `Type.<member>(..)` (a call-site consumer, not an engine
     ///   row), so the visibility seal rides the member's `pub` and a
-    ///   `?Self` return makes the call a try-construction. A newtype
-    ///   never carries it — the newtype's `Name(v)` surface already IS
-    ///   the construction.
+    ///   `?Self` return makes the call a try-construction.
     fn validate_markers(
         &mut self,
         tname: IdentId,
@@ -517,20 +515,6 @@ impl<'a> Ctx<'a> {
                     }
                 }
                 w if w == constructor => {
-                    // NEWTYPES NEVER CARRY THE MARKER (Law 2a): the
-                    // newtype's call surface (`Name(v)`) already IS the
-                    // construction — the compile_newtype_ctor mint — and
-                    // nothing designates it.
-                    if d.newtype {
-                        self.err(
-                            sp,
-                            format!(
-                                "`{}` cannot carry `[constructor]` — the newtype's call surface (`{0}(v)`) already IS the construction; there is nothing to designate",
-                                self.name(tname)
-                            ),
-                        );
-                        continue;
-                    }
                     // signature: NO receiver (the struct itself is the
                     // call's subject) and the return is `Self` or `?Self`
                     if md.params.first().is_some_and(|p| self.is_self_param(*p)) {

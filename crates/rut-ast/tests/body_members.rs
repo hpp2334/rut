@@ -1,6 +1,6 @@
 //! The member-home law in the grammar: a type declares its members in
-//! its own body. Fields come first, then methods; a newtype body is
-//! method-only; `impl` is not an item; an enum is variants only.
+//! its own body. Fields come first, then methods; `impl` is not an
+//! item; an enum is variants only.
 
 mod common;
 
@@ -61,9 +61,11 @@ fn marker_before_visibility_is_the_law() {
 }
 
 #[test]
-fn newtype_body_parses_and_impl_does_not() {
+fn one_field_body_takes_fields_then_methods_and_impl_does_not() {
+    // a one-field braced body is an ordinary struct body: fields
+    // first, then methods (the "methods only" mode is gone)
     let (doc, diags) = parse(
-        "struct M(i64) { fn get(self) -> i64 { return self.inner; } }",
+        "struct M { inner: i64; fn get(self) -> i64 { return self.inner; } }",
         Mode::Impl,
     );
     assert!(diags.is_empty(), "{diags:?}");
@@ -71,19 +73,20 @@ fn newtype_body_parses_and_impl_does_not() {
     let ItemRef::Struct(h) = ast.root().items(ast)[0] else {
         panic!("expected a struct")
     };
-    assert!(h.get(ast).newtype && h.get(ast).methods.len() == 1);
+    assert_eq!(h.get(ast).fields.len(), 1);
+    assert_eq!(h.get(ast).methods.len(), 1);
 
     let (_, diags) = parse("impl M { fn get(self) -> i64 { return 0; } }", Mode::Impl);
     assert!(!diags.is_empty(), "`impl` is not an item any more");
 }
 
 #[test]
-fn a_field_in_a_newtype_body_diagnoses() {
+fn the_positional_spelling_refuses() {
     let (_, diags) = parse("struct M(i64) { n: i32; }", Mode::Impl);
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("wrapped type is its only field")),
+            .any(|d| d.msg.contains("declares its fields in a braced body")),
         "{diags:?}"
     );
 }

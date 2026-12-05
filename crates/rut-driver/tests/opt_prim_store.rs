@@ -576,8 +576,14 @@ fn version_gate_rejects_stale_artifacts() {
     // in place: `Nat::ArrPush`/`Nat::ArrPop` append after
     // `DecodeUtf8Lossy`), the map kind (`TyKind::Map { key, val }` at
     // kind tag 20), AND the declared-conformance law — surface impl
-    // rows, iface receiver/async flags, the `type_impls` pair table
-    assert_eq!(VERSION, 30, "the one-record bump owns this VERSION bump");
+    // rows, iface receiver/async flags, the `type_impls` pair table;
+    // v31 the one-construction bump — the surface type row drops its
+    // `newtype` byte (one construction surface: the `[constructor]`
+    // marker on the method row)
+    assert_eq!(
+        VERSION, 31,
+        "the one-construction bump owns this VERSION bump"
+    );
     let out = compiled(
         "gate",
         "entry fn main() -> i64 { let a: [?i64] = [nil; 2]; a[0] = 1; let x = a[0]!; return x; }",

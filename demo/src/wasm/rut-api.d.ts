@@ -51,7 +51,7 @@ export interface AstAlias extends Base { kind: "Alias"; vis: VisTag; name: strin
 export interface AstModuleConst extends Base { kind: "ModuleConst"; vis: VisTag; name: string; ty?: AstNode; init: AstNode }
 export interface AstEnum extends Base { kind: "Enum"; vis: VisTag; name: string; members: AstMember[] }
 export interface AstStructDecl extends Base { kind: "Struct"; vis: VisTag; name: string; generics?: string[]; fields: AstNode[]; methods: AstNode[] }
-export interface AstClass extends Base { kind: "Struct"; vis: VisTag; name: string; generics?: string[]; fields: AstNode[]; methods: AstNode[]; newtype?: true; bounds?: AstBound[] }
+export interface AstClass extends Base { kind: "Struct"; vis: VisTag; name: string; generics?: string[]; fields: AstNode[]; methods: AstNode[]; bounds?: AstBound[] }
 export interface AstInterface extends Base { kind: "Interface"; vis: VisTag; name: string; generics?: string[]; methods: AstNode[] }
 export interface AstImpl extends Base { kind: "Impl"; generics?: string[]; target: AstNode; methods: AstNode[] }
 export interface AstFn extends Base { kind: "Fn"; vis: VisTag; async?: true; name: string; generics?: string[]; params: AstNode[]; ret?: AstNode; bounds?: AstBound[]; body: AstNode }

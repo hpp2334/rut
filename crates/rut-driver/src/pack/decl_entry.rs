@@ -79,11 +79,6 @@ pub(crate) fn render_program_entry(prog: &Program) -> String {
                 .collect(),
             _ => Vec::new(),
         };
-        // a newtype renders DESUGARED — the wire's own shape (the one
-        // `inner` field); the positional spelling stays the source
-        // grammar's. Methods (the body's members) spell beside the
-        // field, and a comment carries the construction fact the flag
-        // arms.
         let kw = "struct";
         out.push_str(&format!("\npub {kw} {}{gens} {{\n", name(t.name)));
         for (fname, fty, is_pub) in &fields {
@@ -99,11 +94,6 @@ pub(crate) fn render_program_entry(prog: &Program) -> String {
             }
         }
         out.push_str("}\n");
-        if t.newtype {
-            out.push_str(
-                "// constructed positional: this struct is a newtype — `Name(x)` mints the inner\n",
-            );
-        }
     }
     // ---- the free fns (ordinary + generic), one sorted section. Host
     // rows are decl/native surface, never a compiled lib's face. A
@@ -368,10 +358,6 @@ fn facts_of_program(prog: &Program) -> std::collections::BTreeSet<String> {
         };
         let kind = "struct";
         let head = format!("{kind} {}<{}>", name(t.name), gens.join(","));
-        // a newtype states its DESUGARED shape — the wire's own
-        // one-field descriptor (`inner`), exactly what the rendered
-        // braced form parses back to; the flag itself stays the
-        // binary's crossing paper
         let fs: Vec<String> = fields.iter().map(|(n, ty)| format!("{n}:{ty}")).collect();
         facts.insert(format!("{head}{{{}}}", fs.join(",")));
         if let Some(ih) = s.inherents.iter().find(|ih| ih.target == row_id) {
@@ -580,9 +566,6 @@ fn struct_facts(
 ) {
     let gens: Vec<String> = generics.iter().map(|&g| ast.name(g).to_string()).collect();
     let head = format!("{kind} {}<{}>", ast.name(name), gens.join(","));
-    // a positional newtype states its desugared one-field shape — the
-    // same canonical form the program side states (the flag is the
-    // binary's crossing paper, not the entry's)
     let fs: Vec<String> = fields
         .iter()
         .filter_map(|&f| match f {

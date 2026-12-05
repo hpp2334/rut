@@ -828,7 +828,6 @@ fn compile_program_inner(
                     owner,
                     params,
                     template: ty_id,
-                    newtype: t.newtype,
                 });
             }
             for (site, id) in binding_sites(head, text) {
@@ -844,7 +843,7 @@ fn compile_program_inner(
                 if let TyKind::Enum { members } = ctx.types.kind(ty_id).clone() {
                     ctx.add_extern_enum(&site, id, ty_id, members);
                 }
-                ctx.add_extern_type(&site, id, ty_id, t.newtype);
+                ctx.add_extern_type(&site, id, ty_id);
                 // the type's origin pkg rides the binding
                 ctx.extern_origins.insert(id, owner.clone());
                 // the head's declared conformance: a plain type binds its
@@ -864,14 +863,7 @@ fn compile_program_inner(
                         .map(|&p| ctx.intern(surface.names.name(p)))
                         .collect();
                     let template_row = rut_core::pack(scope, t.local);
-                    ctx.add_extern_generic(
-                        &site,
-                        id,
-                        owner.clone(),
-                        params,
-                        template_row,
-                        t.newtype,
-                    );
+                    ctx.add_extern_generic(id, owner.clone(), params, template_row);
                 }
                 if let Some(file) = reexport_site(head, id) {
                     let params: Vec<rut_core::IdentId> = t
@@ -886,7 +878,6 @@ fn compile_program_inner(
                             name: id,
                             local: t.local,
                             is_generic: t.is_generic,
-                            newtype: t.newtype,
                             params,
                             scope: Some(scope),
                             // the DECLARING package: the owner anchor a
@@ -1742,7 +1733,6 @@ fn compile_program_inner(
                 name: *name,
                 local: rut_core::local_of(d.ty),
                 is_generic: !d.generics.is_empty(),
-                newtype: d.newtype,
                 params: if d.generics.is_empty() {
                     Vec::new()
                 } else {
@@ -1758,7 +1748,6 @@ fn compile_program_inner(
                 name: *name,
                 local: rut_core::local_of(e.ty),
                 is_generic: false,
-                newtype: false,
                 params: Vec::new(),
                 scope: None,
                 owner: None,
@@ -1777,7 +1766,6 @@ fn compile_program_inner(
                 name,
                 local: rut_core::local_of(ty),
                 is_generic: false,
-                newtype: false,
                 params: Vec::new(),
                 scope: (scope == rut_core::BOOT_SCOPE).then_some(scope),
                 owner: None,

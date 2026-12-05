@@ -467,8 +467,7 @@ and every struct member — carries a visibility:
   legal only where every field is visible (see
   [Structs and records](structs.md)). **Body methods take the `pub`
   dial** — `pub fn` exports cross-module, plain `fn` is module-private —
-  the same law inside a struct body. A newtype body's methods
-  follow it too; an enum has no methods at all (see
+  the same law inside a struct body. An enum has no methods at all (see
   [Structs and records](structs.md) and [Enums](enums.md)).
   Interface members take no `pub` at all — they are as visible as
   their interface; a type implements an interface by naming it on the

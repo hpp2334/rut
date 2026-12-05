@@ -18,9 +18,9 @@ they are worth internalizing before any syntax:
 - **interface = declared capability** — a type opts in by naming the
   interface on its head; the clause is a declaration, not a second
   member home.
-- **newtype = manufacture** — a wrapper struct manufactures a member
-  home for a type that cannot carry one (a primitive, a composite);
-  the call site spells the manufacture, every time.
+- **wrapper = manufacture** — a one-field wrapper struct manufactures
+  a member home for a type that cannot carry one (a primitive, a
+  composite); the call site spells the manufacture, every time.
 - **marker = designation** — the bracket markers (`[disposal]`,
   `[iterable]`, `[constructor]`) are designated surfaces, not
   polymorphism (`[disposal]` and `[iterable]` are engine hooks;
@@ -89,9 +89,7 @@ area = 12
   it implements on its head (`struct Point impl Area { .. }`). The
   clause declares conformance; the body supplies the members.
 
-An enum is variants only; its helpers are free functions. A newtype
-struct's optional body declares methods only (the wrapped position is
-its sole field).
+An enum is variants only; its helpers are free functions.
 
 ## Interface-typed values
 

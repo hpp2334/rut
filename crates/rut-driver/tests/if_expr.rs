@@ -269,7 +269,7 @@ fn captured_and_reassigned_binding_promotes_through_an_arm() {
     // the NEW value
     let v = run_main(
         r#"
-struct Box2(i32) { pub fn get(self) -> i32 { return self.inner; } }
+struct Box2 { inner: i32; [constructor] pub fn wrap(v: i32) -> Self { return Self { inner: v }; } pub fn get(self) -> i32 { return self.inner; } }
 
 entry fn main() -> i32 {
     let b = Box2(1);
@@ -288,7 +288,7 @@ fn ref_typed_arms_merge_through_the_shared_slot() {
     // out-register with the ref repr (MovRef)
     let v = run_main(
         r#"
-struct Box2(i32) { pub fn get(self) -> i32 { return self.inner; } }
+struct Box2 { inner: i32; [constructor] pub fn wrap(v: i32) -> Self { return Self { inner: v }; } pub fn get(self) -> i32 { return self.inner; } }
 
 entry fn main() -> i32 {
     let a = Box2(30);

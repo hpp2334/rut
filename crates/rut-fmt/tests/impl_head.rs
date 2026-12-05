@@ -1,6 +1,6 @@
 //! The `impl` head clause's formatter round trip: `struct Name ..
-//! impl A, B` prints between the head (or the newtype `(T)`) and the
-//! body/terminator, comments survive, and re-formatting is idempotent.
+//! impl A, B` prints between the head and the body/terminator,
+//! comments survive, and re-formatting is idempotent.
 
 use rut_ast::parser::Mode;
 use rut_fmt::format;
@@ -33,17 +33,17 @@ fn class_struct_impl_list_round_trips() {
 }
 
 #[test]
-fn newtype_impl_list_round_trips() {
-    let out = fmt("struct J(i64) impl Encode, Decode;\n");
+fn one_field_impl_list_round_trips() {
+    let out = fmt("struct J impl Encode, Decode { inner: i64; }\n");
     assert!(
-        out.contains("struct J(i64) impl Encode, Decode;"),
-        "the clause follows the wrapped type: {out:?}"
+        out.contains("struct J impl Encode, Decode {"),
+        "the clause follows the head: {out:?}"
     );
 
-    let out = fmt("struct W(str) impl Enc { pub fn e(self) -> nil { } }\n");
+    let out = fmt("struct W impl Enc { inner: str; pub fn e(self) -> nil { } }\n");
     assert!(
-        out.contains("struct W(str) impl Enc {"),
-        "the method-only body follows the clause: {out:?}"
+        out.contains("struct W impl Enc {"),
+        "the body follows the clause: {out:?}"
     );
     let again = fmt(&out);
     assert_eq!(out, again, "idempotent");
@@ -74,13 +74,12 @@ fn impl_list_comments_survive() {
 #[test]
 fn impl_clause_trailing_line_comments_reparse() {
     // every trailing `//` shape — after a comma, before a comma, before
-    // the body, before a newtype `;` — must print text that parses clean
+    // the body — must print text that parses clean
     // and is a fixed point
     for src in [
         "struct P impl A, // c\n    B { x: i32; }\n",
         "struct P impl A // c\n    , B { x: i32; }\n",
         "struct P impl X // c\n{ x: i32; }\n",
-        "struct J(i64) impl X // c\n;\n",
     ] {
         let out = fmt(src);
         rut_ast::parser::parse(out.clone(), Mode::Impl).unwrap_or_else(|d| {
@@ -116,11 +115,6 @@ fn impl_clause_comments_keep_their_source_position() {
             "} /* after */",
             "{ /* after */",
         ),
-        (
-            "struct J(i64) impl X; // after\n",
-            "; // after",
-            "X // after",
-        ),
     ] {
         let out = fmt(src);
         rut_ast::parser::parse(out.clone(), Mode::Impl).unwrap_or_else(|d| {
@@ -149,7 +143,7 @@ fn impl_list_is_idempotent() {
         "struct C impl pulse::Flow<E> { e: E; }\n",
         "struct VeryLongClassNameForBreakTesting impl ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {\n    x: i32;\n}\n",
         "struct P impl // the contract\n    Shape /* marker */, Enc {\n    x: i32;\n}\n",
-        "struct J(i64) impl ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree;\n",
+        "struct J impl ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree { inner: i64; }\n",
     ] {
         let once = fmt(src);
         let twice = fmt(&once);

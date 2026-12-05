@@ -27,8 +27,7 @@
 //!   constructor answers with its verbatim impl signature from the
 //!   struct's OWN file (`is_method = false` — a ctor takes no receiver,
 //!   its params ARE the call's args; the compiler's inherent-impl
-//!   rule), a positional newtype with its synthesized mint label
-//!   (`TyView::mint_sig`, the hover's mint line's spelling). Anything
+//!   rule). Anything
 //!   else stays a miss — no help, never wrong help.
 //!
 //! The signature renders verbatim (the fn view's own slice — the fn
@@ -179,16 +178,12 @@ pub fn signature_help(w: &World, file: FileId, pos: u32) -> Option<SignatureHelp
         // (`type_decl`) — an unbound or ambiguous name answers
         // nothing (the compiler refuses both; hover's candidates
         // lane answers the ambiguity), never wrong help from a
-        // foreign same-named struct. The newtype answers through
-        // the mint arm (never the marker sweep — the engine's
-        // `Ctx::struct_ctors` law: a newtype never registers; the
-        // synthesized label mentions the param name so the
-        // alignment check holds); the designated ctor answers with
-        // its verbatim impl signature from the struct's OWN file
-        // (the compiler's inherent-impl rule), `is_method = false`
-        // (a ctor takes no receiver — its params ARE the call's
-        // args). Anything else stays a miss — no help, never wrong
-        // help.
+        // foreign same-named struct. The designated ctor answers
+        // with its verbatim impl signature from the struct's OWN
+        // file (the compiler's inherent-impl rule), `is_method =
+        // false` (a ctor takes no receiver — its params ARE the
+        // call's args). Anything else stays a miss — no help, never
+        // wrong help.
         if let Some(one) = crate::resolve::unique_free_fn(w, file, name).and_then(|d| fn_view(w, d))
         {
             (
@@ -203,13 +198,8 @@ pub fn signature_help(w: &World, file: FileId, pos: u32) -> Option<SignatureHelp
                 return None;
             }
             let t = crate::resolve::type_decl(w, file, name)?;
-            if t.is_newtype() {
-                let label = t.mint_sig()?;
-                (label, t.mint_params(), Vec::new(), cd.args.clone(), false)
-            } else {
-                let f = crate::resolve::constructor_of(t)?;
-                (f.src(), f.params(), f.doc_lines(), cd.args.clone(), false)
-            }
+            let f = crate::resolve::constructor_of(t)?;
+            (f.src(), f.params(), f.doc_lines(), cd.args.clone(), false)
         }
     };
 

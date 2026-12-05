@@ -124,11 +124,6 @@ pub struct SurfaceType {
     /// the generic parameters in declaration order — the positional key
     /// a consumer's `Vec<i64>` spells its arguments against
     pub params: Vec<IdentId>,
-    /// the positional one-field decl (`struct Name(Wrapped);`): the
-    /// newtype spelling. The flag IS the constructor's crossing paper —
-    /// a consumer's `Name(x)` call construction checks it (a fact about
-    /// the nominal struct, never a field-count guess).
-    pub newtype: bool,
     /// the id's scope: `None` — the exporter's own scope (ordinary rows);
     /// `Some(s)` — an explicit one. A transparent alias to a BOOT type
     /// (`pub type Meters = i64;`) points at the shared boot
@@ -796,7 +791,12 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// literal gate now), so a v29 surface row would shift every following
 /// byte by one. Stale bytes re-pack ("stale bytes re-pack, they never
 /// load back"); std zips are source, they just re-compile.
-pub const VERSION: u32 = 30;
+/// v31: the one-construction law — the surface type row drops its
+/// `newtype` byte (one construction surface: the `[constructor]` marker
+/// on the method row), so a v30 surface row would shift every following
+/// byte by one. Stale bytes re-pack; std zips are source, they just
+/// re-compile.
+pub const VERSION: u32 = 31;
 
 pub fn encode(prog: &Program) -> Vec<u8> {
     let mut e = Enc::default();
@@ -1112,7 +1112,6 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
         e.u32(t.name.0);
         e.u32(t.local);
         e.u8(t.is_generic as u8);
-        e.u8(t.newtype as u8);
         e.u32(t.params.len() as u32);
         for p in &t.params {
             e.u32(p.0);
@@ -1729,7 +1728,6 @@ fn decode_surface(
         let tname = name(d)?;
         let local = d.u32()?;
         let is_generic = d.u8()? != 0;
-        let newtype = d.u8()? != 0;
         let nparams = d.u32()? as usize;
         let mut params = Vec::with_capacity(nparams);
         for _ in 0..nparams {
@@ -1746,7 +1744,6 @@ fn decode_surface(
             name: tname,
             local,
             is_generic,
-            newtype,
             params,
             scope,
             owner,
@@ -3368,7 +3365,6 @@ mod tests {
             name: point,
             local: 0,
             is_generic: false,
-            newtype: false,
             params: Vec::new(),
             scope: None,
             owner: None,
@@ -3422,7 +3418,6 @@ mod tests {
             name: point,
             local: 0,
             is_generic: false,
-            newtype: false,
             params: Vec::new(),
             scope: None,
             owner: None,
@@ -3491,7 +3486,6 @@ mod tests {
             name: point,
             local: 3, // the carried block holds exactly one row
             is_generic: false,
-            newtype: false,
             params: Vec::new(),
             scope: None,
             owner: None,
@@ -3523,7 +3517,6 @@ mod tests {
             name: meters,
             local: crate::types::TY_I64,
             is_generic: false,
-            newtype: false,
             params: Vec::new(),
             scope: Some(crate::id::BOOT_SCOPE),
             owner: None,

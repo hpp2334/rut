@@ -206,20 +206,23 @@ struct Circle {
     assert_eq!(out2, out, "formatting must be idempotent");
 }
 
-/// a newtype body prints after the wrapped type (methods only), and a
-/// bare newtype keeps its `;`.
+/// a braced one-field struct prints its fields and methods like any
+/// struct body — the round-trip scenarios of the retired positional
+/// spelling, folded into the ordinary corpus.
 #[test]
-fn newtype_body_and_bare_newtype_print_their_spellings() {
-    let with_body = "struct Meters(f64) {\n    pub fn get(self) -> f64 { return self.inner; }\n}\n";
+fn one_field_body_prints_fields_then_methods() {
+    let with_body =
+        "struct Meters {\n    inner: f64;\n    pub fn get(self) -> f64 { return self.inner; }\n}\n";
     let out =
         rut_fmt::format(with_body, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
-    assert!(out.contains("struct Meters(f64) {"), "{out}");
+    assert!(out.contains("struct Meters {"), "{out}");
+    assert!(out.contains("inner: f64;"), "{out}");
     assert!(out.contains("pub fn get(self) -> f64"), "{out}");
-    assert!(!out.contains(");"), "a body newtype takes no `;`: {out}");
-    let bare = "struct JsonI64(i64);\n";
+    let bare = "struct JsonI64 { inner: i64; }\n";
     let out =
         rut_fmt::format(bare, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
-    assert!(out.contains("struct JsonI64(i64);"), "{out}");
+    assert!(out.contains("struct JsonI64 {"), "{out}");
+    assert!(out.contains("inner: i64;"), "{out}");
 }
 
 /// a struct head prints its `requires` bounds.
@@ -230,14 +233,14 @@ fn struct_requires_prints() {
     assert!(out.contains("struct Box<K requires Hash> {"), "{out}");
 }
 
-/// a newtype body's trailing comment stays on the declaration and the
-/// next item keeps its own line (the `end_el` pass must not be skipped).
+/// a one-field struct body's trailing comment stays on the declaration
+/// and the next item keeps its own line (the `end_el` pass must not be
+/// skipped).
 #[test]
-fn newtype_body_trailing_comment_stays_on_the_decl() {
-    let src = "struct M(i64) {\n    fn f(self) -> i64 { return self.inner; }\n} // trailing note\nfn g() { }\n";
+fn one_field_body_trailing_comment_stays_on_the_decl() {
+    let src = "struct M { inner: i64; fn f(self) -> i64 { return self.inner; }\n} // trailing note\nfn g() { }\n";
     let out = rut_fmt::format(src, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(out.contains("} // trailing note"), "{out}");
-    assert!(!out.contains("// trailing note\n)"), "{out}");
     assert!(
         out.contains("// trailing note\nfn g()"),
         "the next item keeps its line: {out}"

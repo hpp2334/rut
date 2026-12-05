@@ -289,9 +289,6 @@ fn item_dump(a: &Ast, r: ItemRef, next: &mut u32) -> PrintNode {
             if !d.requires.is_empty() {
                 fields.push(field("bounds", bounds_dump(a, &d.requires, next)));
             }
-            if d.newtype {
-                fields.push(field("newtype", PrintVal::Flag(true)));
-            }
             if !d.impls.is_empty() {
                 fields.push(field("impls", impls_dump(a, &d.impls, next)));
             }

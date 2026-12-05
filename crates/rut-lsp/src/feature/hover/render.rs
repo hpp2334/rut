@@ -137,16 +137,6 @@ pub(crate) fn render_ctor_section(ctor: &FnView) -> String {
     out
 }
 
-/// the newtype's synthesized mint line — a positional newtype's only
-/// constructor is the compiler-provided mint, source-less BY DESIGN
-/// (no ctor decl exists to slice; the LSP verbatim law renders
-/// inferred/semantic facts). `None` when the decl carries no field —
-/// a damaged shape renders no mint, never a wrong one.
-pub(crate) fn render_newtype_mint(t: &TyView) -> Option<String> {
-    t.mint_sig()
-        .map(|sig| format!("constructor — the newtype mint: {sig}"))
-}
-
 /// the candidate list — one bullet per binding: the verbatim decl
 /// (source-less only for a leaf that binds nothing), its kind, the
 /// use edge it rode when one bound it, and the owning file's
@@ -828,9 +818,7 @@ fn ctor_callee_position(ast: &rut_ast::Ast, h: AnyHandle) -> bool {
 /// the struct callee's constructor section — the append's ONE home
 /// (the struct block stays primary; the section rides after
 /// `render_ty`'s output). A struct callee answers with the designated
-/// ctor's verbatim impl slice; a NEWTYPE answers through the mint arm
-/// — never through the marker sweep (the engine's `Ctx::struct_ctors`
-/// law: a newtype never registers). Every other shape — a non-struct,
+/// ctor's verbatim impl slice. Every other shape — a non-struct,
 /// a no-ctor struct, a cursor that is not a callee (type position,
 /// decl site, argument path, `Logger::new` tail) — appends nothing.
 /// The discriminator asks the caret's node — the same probe the
@@ -842,13 +830,6 @@ fn append_ctor_section(w: &World, file: FileId, pos: u32, ty: &TyView, out: &mut
         return;
     };
     if !ctor_callee_position(ast, h) || ty.form() != TyForm::Struct {
-        return;
-    }
-    if ty.is_newtype() {
-        if let Some(mint) = render_newtype_mint(ty) {
-            out.push_str("\n\n");
-            out.push_str(&mint);
-        }
         return;
     }
     if let Some(ctor) = crate::resolve::constructor_of(*ty) {

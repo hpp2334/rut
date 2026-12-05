@@ -356,22 +356,6 @@ fn a_ctor_call_shows_the_ctor_signature_and_the_active_param() {
 
 both_uri_shapes! {
 #[test]
-fn a_newtype_call_shows_the_synthesized_mint() {
-    // the mint's label is the hover's mint-line spelling (one truth,
-    // `TyView::mint_sig`) and mentions the param name — the alignment
-    // check holds on the synthesized shape
-    let mut s = S::boot();
-    let src = "struct Meters(f64);\nentry fn main() -> nil {\n    let m = Meters(1.0);\n}\n";
-    let uri = "file:///t/main.rut";
-    let (lbl, slot, pieces) = slot_of(&s.sig_at(uri, src, "1.0", 1));
-    assert_eq!(lbl, "Meters(inner: f64) -> Meters");
-    assert_eq!(slot, Some(0));
-    assert_eq!(pieces, ["inner: f64"]);
-}
-}
-
-both_uri_shapes! {
-#[test]
 fn a_ctor_call_with_more_args_than_params_stays_silent() {
     // the never-wrong guard holds on the ctor lane too
     let mut s = S::boot();
@@ -391,8 +375,8 @@ fn a_ctor_call_with_more_args_than_params_stays_silent() {
 both_uri_shapes! {
 #[test]
 fn a_no_ctor_struct_callee_stays_silent() {
-    // a capitalized callee naming a struct with neither a designated
-    // ctor nor a mint — no help, never wrong help
+    // a capitalized callee naming a struct with no designated
+    // ctor — no help, never wrong help
     let mut s = S::boot();
     let src = "struct Plain {\n    n: i32;\n}\nentry fn main() -> nil {\n    let _p = Plain();\n}\n";
     let h = s.sig_in("file:///t/main.rut", src, "Plain(", 1, 5);
@@ -513,18 +497,4 @@ fn a_struct_method_value_call_counts_only_its_params() {
     let src = "struct Bar {\n    n: i32;\n\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> i32 {\n    return Bar::g(b, \"ab\", 3);\n}\n";
     let h = s.sig_at("file:///t/main.rut", src, "3);", 1);
     assert!(h.is_null(), "{h}");
-}
-
-both_uri_shapes! {
-#[test]
-fn a_generic_newtype_call_mints_with_its_binder() {
-    // the mint label carries the generics on both sides, consistent
-    // with the hover's mint line
-    let mut s = S::boot();
-    let src = "struct Box<T>(T);\nentry fn main() -> nil {\n    let b = Box(1);\n}\n";
-    let (lbl, slot, pieces) = slot_of(&s.sig_at("file:///t/main.rut", src, "1);", 1));
-    assert_eq!(lbl, "Box<T>(inner: T) -> Box<T>");
-    assert_eq!(slot, Some(0));
-    assert_eq!(pieces, ["inner: T"]);
-}
 }

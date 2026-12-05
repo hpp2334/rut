@@ -120,7 +120,7 @@ interface machinery behind them:
 |---|---|---|
 | `[iterable]` | `fn <free>(self, emit: fn(E) -> bool)` in the type's body | `for (x of it)` calls that ONE designated member; `emit` returning `false` stops; the element type falls out of the marked member's signature. No import — the marker IS the designation; the built-in sequences' fused loops never mark one |
 | `[disposal]` | `fn <free>(self, cx: DisposalContext)` in the type's body | the cell-death contract: the engine calls it at refcount zero ([the Rc heap](rc-heap.md)); `DisposalContext` is **import-gated** — `use core::{ DisposalContext }` |
-| `[constructor]` | `fn <free>(..) -> Self` (or `?Self`) in a struct's body | the construction surface: the call form `Type(..)` binds to the ONE designated member — user-invoked, the lowering byte-identical to `Type.<name>(..)`; one per struct, no receiver; newtypes are refused — their positional mint already IS `Name(v)` ([structs](structs.md)) |
+| `[constructor]` | `fn <free>(..) -> Self` (or `?Self`) in a struct's body | the construction surface: the call form `Type(..)` binds to the ONE designated member — user-invoked, the lowering byte-identical to `Type.<name>(..)`; one per struct, no receiver ([structs](structs.md)) |
 | `Future<T>` | a source struct — `core`'s private field holds the frame | every async producer's answer ([async and await](async.md)); **import-gated** — `use core::{ Future }` (a launcher's `f: Future<T>`, `downcast<Future<..>>`). No public constructor or user-writable members — the compiler mints it through core's private `from_frame` |
 | `RunContext` | a source struct — `checkpoint() -> u32`, `cancelled() -> bool`, host calls over the frame token | the cx the weave INJECTS into every async body; **import-gated** — `use core::{ RunContext }` (a `cx` probe's type). No public constructor — the compiler mints it per async call |
 
@@ -232,7 +232,7 @@ adapter stages — a closure per STAGE, never per element. Pipelines are
 the clarity tier; the fused built-in loops stay the perf tier.
 
 Entry and sink are **interfaces, adopted by naming them in the
-wrapping type's head `impl` list** (`struct VecFlow<T>(Vec<T>) impl
+wrapping type's head `impl` list** (`struct VecFlow<T> impl
 IntoFlow<T>, FromFlow<T>` — conformance is declared, never inferred):
 `IntoFlow<E>` is `fn into_flow(self) -> Flow<E>`
 — `Flow` itself carries the identity member (a chain re-enters as a
@@ -275,7 +275,7 @@ picked=3
 | surface | meaning |
 |---|---|
 | `x.into_flow() -> Flow<E>` | the entry — `IntoFlow<E>`'s member; `Flow` carries the identity row, the wrappers `ArrFlow<T>` / `StrFlow` / `BytesFlow` carry the rest |
-| `ArrFlow<T>(arr)` / `StrFlow(s)` / `BytesFlow(b)` | the adapters — newtype wrappers manufactured at the call site; a primitive or bare container cannot carry members, the wrapper does |
+| `ArrFlow { arr }` / `StrFlow { s }` / `BytesFlow { b }` | the adapters — one-field wrappers constructed at the call site; a primitive or bare container cannot carry members, the wrapper does |
 | `map<R>(f: fn(E) -> R) -> Flow<R>` | transform — introduces a new type variable, so annotate the lambda or spell the type argument; a fn path infers |
 | `filter(p: fn(E) -> bool) -> Self` | keep the elements the predicate admits |
 | `take(n)` / `skip(n)` | the first `n` / everything after the first `n` — the counter is a record the drive mutates, so a drained stage stays drained |

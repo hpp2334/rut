@@ -64,11 +64,10 @@ circle=3.14159
 Rules worth knowing:
 
 - **The clause is the declaration** — after the head's generics and
-  `requires` bounds (and after the wrapped `(T)` of a newtype):
-  `struct Circle impl Shape`, `struct Row impl JsonSerialize`,
-  `struct JsonI64(i64) impl JsonSerialize`, `struct Flow<E> impl
-  IntoFlow<E>`. Each entry is a type path; a foreign interface must be
-  `use`d in the type's own module.
+  `requires` bounds: `struct Circle impl Shape`, `struct Row impl
+  JsonSerialize`, `struct JsonI64 impl JsonSerialize`, `struct Flow<E>
+  impl IntoFlow<E>`. Each entry is a type path; a foreign interface
+  must be `use`d in the type's own module.
 - **Signatures must match** — receiver presence (spelled or not),
   parameter types, return type, and `async` spelling, exactly.
   A member that is almost right is not right: the diagnostic names the
@@ -92,10 +91,9 @@ Rules worth knowing:
 ## The body is the member home
 
 A type's own methods — struct methods like `new`, instance methods,
-helpers — live in the type's body: after the fields of a braced type,
-or in the optional body after the wrapped position of a newtype. A
-generic type's binders sit on the type head, so `struct Box<T> { .. }`
-gives every body method its `T`; `requires` bounds ride the head too.
+helpers — live in the type's body, after its fields. A generic type's
+binders sit on the type head, so `struct Box<T> { .. }` gives every
+body method its `T`; `requires` bounds ride the head too.
 
 ```rut
 use ink::{ Logger };
@@ -259,9 +257,10 @@ total=12.14159 n=2
 ## Primitives ride in wrappers
 
 Primitives, arrays, tuples, and `?T` have no inherent members — and no
-way to carry an `impl` clause. The route in is a **newtype struct**: a
-one-field wrapper whose optional body declares the members and whose
-head names the interface, spelled at every call site:
+way to carry an `impl` clause. The route in is a **one-field wrapper
+struct**: field `inner`, a body declaring the members, and a head that
+names the interface — constructed at every call site through its
+designated constructor:
 
 ```rut
 use ink::{ Logger };
@@ -270,10 +269,11 @@ pub interface Show {
     fn show(self) -> str;
 }
 
-struct NumI64(i64) impl Show {
+struct NumI64 impl Show {
+    inner: i64;
 
+    [constructor] pub fn wrap(v: i64) -> Self { return Self { inner: v }; }
     pub fn show(self) -> str { return str(self.inner); }
-
 }
 
 

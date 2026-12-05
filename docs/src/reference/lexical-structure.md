@@ -70,7 +70,7 @@ Contextual words — ordinary identifiers elsewhere:
 | `super` | only inside `pub(super)` |
 | `break` / `continue` | loop control — exit the loop / next iteration (see [Control flow and when](control-flow.md)) |
 | `host` | a host pkg's row — `host fn` / `host struct`, declaration files only (see [Host fns and declaration files](host-fns.md)) |
-| `impl` | the head's interface clause — `struct C impl I, J { .. }` / `struct S impl I { .. }`, after the generics/`requires` (and a newtype's `(T)`); outside a type head the word is unclaimed (see [Interfaces and dispatch](interfaces.md)) |
+| `impl` | the head's interface clause — `struct C impl I, J { .. }` / `struct S impl I { .. }`, after the generics/`requires`; outside a type head the word is unclaimed (see [Interfaces and dispatch](interfaces.md)) |
 | `primitive` | core's ambient boot vocabulary — `primitive <boot> { .. }`, a top-level item legal only in `core` ([host fns](host-fns.md)) |
 | `disposal` / `iterable` / `constructor` | the bracket markers — `[disposal] fn` / `[iterable] fn` / `[constructor] fn` designate a body method as a designated surface (before visibility: `[disposal] pub fn ..`); the set is closed and engine-owned ([interfaces](interfaces.md)) |
 
@@ -142,10 +142,7 @@ sugar over it.
   [Structs and records](structs.md). A struct that designates
   a `[constructor]` member additionally takes the call form:
   `Point(1.0, 2.0)` is sugar for the designated member call,
-  byte-identical lowering. The newtype decl's own constructor needs
-  no marker: `struct JsonI64(i64);` constructs as the call
-  `JsonI64(64)` — the compiler-provided positional mint (see
-  [Newtypes](structs.md#newtypes-the-one-field-wrapper)). Only the
+  byte-identical lowering. Only the
   primitives' own type-method surfaces keep the other call forms:
   `bytes::zeroed(n)`, `bytes::from(a)`, `opaque(v)`, and the repeat
   `[v; n]` (see

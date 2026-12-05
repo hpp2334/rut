@@ -109,7 +109,6 @@ function rowsOf(n: AstNode, src: string): Row[] {
         ...(n.generics ? [{ label: "generics", items: n.generics }] : []),
         { label: "fields", list: n.fields },
         { label: "methods", list: n.methods },
-        ...(n.newtype ? [{ label: "newtype", text: "true" }] : []),
         ...(n.bounds ? [{ label: "bounds", items: n.bounds.map(textOfBound) }] : []),
       ];
     case "Interface":

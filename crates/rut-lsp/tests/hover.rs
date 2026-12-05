@@ -231,15 +231,14 @@ return fetch(\"u\");
 }
 
 #[test]
-fn the_newtype_head_renders_without_the_terminator() {
-    // the brace-less newtype struct spelling has no `{` to cut the head
-    // at — the head slice trims the trailing `;`: the render is
-    // `struct Foo(Bar) {`, never `struct Foo(Bar); {` nor a headless ` {`
+fn the_refused_head_answers_no_hover() {
+    // the brace-less positional spelling is refused now — the name sits
+    // in an ErrorNode fence, so the hover answers null (never a struct
+    // block for a decl that does not exist)
     let mut s = S::boot();
     let src = "struct Foo(Bar);\n";
-    let md = markdown(s.hover_at("file:///t/newty.d.rut", src, "Foo", 1));
-    assert!(md.contains("struct Foo(Bar) {"), "{md}");
-    assert!(!md.contains(";"), "no terminator artifact: {md}");
+    let h = s.hover_at("file:///t/newty.d.rut", src, "Foo", 1);
+    assert!(no_hover(&h), "the refused decl renders no hover: {h}");
 }
 
 #[test]
@@ -2297,40 +2296,13 @@ fn a_struct_callee_hover_shows_the_struct_block_and_the_constructor_section() {
 both_uri_shapes! {
 #[test]
 fn a_no_ctor_struct_callee_hover_appends_nothing() {
-    // a struct with no designated ctor and no mint: the callee hover
+    // a struct with no designated ctor: the callee hover
     // is the struct block alone, exactly as before this phase
     let mut s = S::boot();
     let src = "struct Plain {\n    n: i32;\n}\nentry fn main() -> nil {\n    let _p = Plain();\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "= Plain(", 1, 2));
     assert!(md.contains("struct Plain {"), "{md}");
     assert!(!md.contains("constructor:"), "no ctor, no section: {md}");
-    assert!(!md.contains("newtype mint"), "{md}");
-}
-}
-
-both_uri_shapes! {
-#[test]
-fn a_newtype_callee_hover_shows_the_mint_line() {
-    // a positional newtype's only constructor is the compiler-provided
-    // mint (`compile_newtype_ctor`: exactly one wrapped value, the
-    // wrapper back; the desugar names the field `inner`) — the
-    // synthesized line is source-less BY DESIGN (the LSP verbatim law
-    // renders inferred/semantic facts)
-    let mut s = S::boot();
-    let src = "// meters\nstruct Meters(f64);\nentry fn main() -> nil {\n    let m = Meters(1.0);\n}\n";
-    let md = markdown(s.hover_in("file:///t/main.rut", src, "= Meters(", 1, 2));
-    assert!(
-        md.contains("struct Meters(f64) {"),
-        "the struct block stays primary: {md}"
-    );
-    assert!(
-        md.contains("constructor — the newtype mint: Meters(inner: f64) -> Meters"),
-        "{md}"
-    );
-    assert!(
-        !md.contains("constructor:"),
-        "the mint is no designated ctor section: {md}"
-    );
 }
 }
 
@@ -2525,23 +2497,6 @@ fn an_ambiguous_own_struct_lists_candidates_with_no_ctor_section() {
     let md = markdown(s.hover_in("file:///t/main.rut", src, "= Logger(", 1, 2));
     assert!(md.contains("multiple definitions"), "{md}");
     assert!(!md.contains("constructor:"), "{md}");
-}
-}
-
-both_uri_shapes! {
-#[test]
-fn a_generic_newtype_callee_mints_with_its_binder() {
-    // `struct Box<T>(T);` — the mint carries the struct's generics on
-    // BOTH sides: Box<T>(inner: T) -> Box<T> (the wrapped type is the
-    // desugared field's type text — the binder as written)
-    let mut s = S::boot();
-    let src = "struct Box<T>(T);\nentry fn main() -> nil {\n    let b = Box(1);\n}\n";
-    let md = markdown(s.hover_in("file:///t/main.rut", src, "= Box(", 1, 2));
-    assert!(md.contains("struct Box<T>(T) {"), "{md}");
-    assert!(
-        md.contains("constructor — the newtype mint: Box<T>(inner: T) -> Box<T>"),
-        "{md}"
-    );
 }
 }
 

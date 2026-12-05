@@ -337,10 +337,8 @@ p=(1, 2)
   `fn parse(s: str) -> ?Self` makes `Type(..)` answer `?Type` — the
   call yields the nullable, `nil` on a refused construction, exactly
   like the method call it is.
-- **Only structs carry it.** Newtypes never do — `JsonI64(64)` is
-  already the newtype's construction surface, the compiler-provided
-  positional mint; there is nothing for the marker to designate. Enums
-  are refused too — an enum's members are its own immortal singletons.
+- **Only structs carry it.** Enums are refused — an enum's members are
+  its own immortal singletons.
 - **The seal holds.** Visibility rides the method's `pub` — an
   unannotated (module-private) constructor answers `Type(..)` only
   inside its own module. Outside, a struct with no designated call form
@@ -355,42 +353,44 @@ p=(1, 2)
   can no longer both spell: the one-name law refuses the second
   spelling (``duplicate name `Point` — the struct already declares it
   in this file``). What remains is the ladder within one name: the
-  newtype mint first, then the designated constructor, then the
-  error.
+  designated constructor, then the error.
 - **Generics ride the method-call path.** `Box(3)` infers exactly
-  like `Box::of(3)` — the sugar IS the member call after resolution.
+  like `Box::of(3)` — the sugar IS the member call after resolution;
+  the binders come from the expected type (or explicit type arguments),
+  never from the argument's own shape.
 - **Named constructors stay live.** `new`, `from_square`, `parse`,
   `open`, `default` — every existing struct method keeps its place;
   the marker designates one of them as the call form's target, it
   does not remove the siblings.
 
-## Newtypes: the one-field wrapper
+## The one-field wrapper
 
-`struct Name(Wrapped);` — the positional one-field decl. It IS an
-ordinary struct: exactly one field, `inner`, of the wrapped type. The
-positional spelling additionally provides the constructor — the call
-form `Name(value)`. An optional body follows the head and declares
-**methods only** — the wrapped position is the sole field, so a field
-in that body diagnoses:
+A wrapper is an ordinary one-field struct: field `inner`, of the
+wrapped type, plus a designated `[constructor]` member when the call
+form is the published API. The construction is the record literal or
+the call form `Name(value)` through the designated member — one shape
+grammar, one constructor:
 
 ```rut
-struct JsonI64(i64) {
+struct JsonI64 {
+    inner: i64;
+
+    [constructor] pub fn wrap(v: i64) -> Self { return Self { inner: v }; }
     pub fn encode(self, w: JsonWriter) -> nil { w.number(f"{self.inner}"); }
 }
-struct JsonI32(i32);              // the bare wrappers keep the positional
-struct JsonF64(f64);              // spelling — one per wrapped type
+struct JsonI32 { inner: i32; }    // where the literal is the API, no
+struct JsonF64 { inner: f64; }    // designation is needed
 
-dump(JsonI64(64));               // manufacture at the boundary
+dump(JsonI64(64));               // construct at the boundary
 ```
 
 - **The wrapped type is unrestricted** — primitives, composites,
-  tuples, fn types, another module's struct: `struct Opt(?i64);`,
-  `struct Pair((i32, str));`, `struct Cb(fn(i32) -> str);` are all legal.
-  The wrapped position is the **sole field**, never a second member
-  home — that is the point. A wrapper is how a primitive or a
-  third-party type gains a capability satisfaction can't reach: declare
-  the wrapper, spell the methods in its optional body, hand the wrapper
-  across the boundary.
+  tuples, fn types, another module's struct: `?i64`, `(i32, str)`,
+  `fn(i32) -> str` are all legal field types. The field is the **sole
+  member home** for the wrapped value — that is the point. A wrapper is
+  how a primitive or a third-party type gains a capability satisfaction
+  can't reach: declare the wrapper, spell the methods in its body,
+  hand the wrapper across the boundary.
 - **No auto-insertion, ever.** `dump(64)` is an error forever; the
   capability exists exactly where the constructor is spelled. And no
   implicit forwarding: the wrapper exposes exactly its own members —
@@ -399,26 +399,21 @@ dump(JsonI64(64));               // manufacture at the boundary
 - **The naming law**: wrappers are named for what they wrap (`JsonI64`,
   never `JsonExt`). Per-type wrappers with type-specific bodies when
   the bodies differ; a generic wrapper covers the uniform cases:
-  `struct DebugWrap<T>(T);`.
-- **The generic instantiation law**: a binder is determined by the
-  wrapped argument when it appears there (`struct Tail<T>([T]);` →
-  `Tail([1, 2])` is a `Tail<i32>`), or by explicit type arguments at
-  the constructor (`Converter<i32>("64")` — `struct Converter<T>(str);`
-  cannot infer, the binder is not in `str`). If any binder is
-  undetermined, the call spells ALL binders — all-or-nothing:
-  `struct Pair<A, B>(i32);` accepts `Pair<i32, str>(7)`, never
-  `Pair<i32>(7)`.
+  `struct DebugWrap<T> { inner: T; }`.
+- **The generic instantiation law**: a constructor's binders come from
+  explicit type arguments or the expected type — never from the
+  argument's shape (`JsonArr<JsonI64>(a)` — spell ALL binders or none;
+  `let w: DebugWrap<i32> = DebugWrap(9)` takes them from the
+  annotation). An undetermined binder refuses with the annotate-the-
+  binding diagnostic, exactly like a generic fn call.
 - **The third-party adapter** (the orphan case, dissolved):
-  `struct TheirJson(TheirType);` plus a body `encode` hands THEIR
-  type the capability — consumers manufacture `TheirJson(x)` from their
-  own modules; the newtype flag rides the struct's surface row like the
-  struct itself does.
-- A braced struct — even one with a single `inner` field — has no call
-  construction of its own: the positional spelling is what provides
-  the newtype's constructor, and a braced struct gains the call form
-  only by designating a `[constructor]` member (above). A newtype
-  itself never carries the marker — its mint already IS `Name(v)` —
-  and no struct gains a call form without the marker.
+  `struct TheirJson { inner: TheirType; .. }` plus a body `encode`
+  hands THEIR type the capability — consumers manufacture
+  `TheirJson(x)` from their own modules; the `[constructor]` marker
+  rides the struct's surface method row like the struct itself does.
+- A struct gains the call form only by designating a `[constructor]`
+  member — one per struct, the marker byte the surface row carries. A
+  one-field struct carries it like any struct.
 
 At runtime the construction mints a real cell: the wrapper is a value
 like every struct.

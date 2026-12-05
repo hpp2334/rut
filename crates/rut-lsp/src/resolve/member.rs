@@ -567,11 +567,7 @@ pub(crate) fn unique_free_fn(w: &World, file: FileId, name: &str) -> Option<Def>
 /// same-named struct in another package can never donate a ctor,
 /// and a cross-module `[constructor]` impl is NOT a ctor of that
 /// struct). First hit in the file's own source order (the checker
-/// enforces one `[constructor]` per struct). A newtype never
-/// answers here — the checker refuses the marker on a newtype
-/// (the engine's `Ctx::struct_ctors` law: a newtype never
-/// registers; its call surface already IS the mint), so the
-/// newtype arm never rides this sweep.
+/// enforces one `[constructor]` per struct).
 pub(crate) fn constructor_of(ty: TyView<'_>) -> Option<FnView<'_>> {
     let ty_name = ty.name();
     let ast = ty.file.doc.ast();

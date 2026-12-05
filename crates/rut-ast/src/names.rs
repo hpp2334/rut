@@ -21,11 +21,7 @@ pub fn name_positions(ast: &crate::Ast) -> Vec<(Span, IdentId)> {
 }
 
 fn put(span: Span, id: IdentId, out: &mut Vec<(Span, IdentId)>) {
-    // the synthesized forms carry a degenerate extent (the newtype's
-    // `inner` — no token exists); an empty span is not a position
-    if span.hi > span.lo {
-        out.push((span, id));
-    }
+    out.push((span, id));
 }
 
 fn item_names(ast: &crate::Ast, item: ItemRef, out: &mut Vec<(Span, IdentId)>) {

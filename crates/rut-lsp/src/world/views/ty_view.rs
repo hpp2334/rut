@@ -78,61 +78,6 @@ impl<'a> TyView<'a> {
         Linkage::Plain
     }
 
-    /// the positional newtype spelling (`struct Meters(f64);`) — the
-    /// mint-line arm's gate: a newtype's only constructor is the
-    /// compiler-provided mint, never a designated `[constructor]`
-    /// member (the checker refuses one — its call surface already IS
-    /// the construction)
-    pub(crate) fn is_newtype(&self) -> bool {
-        self.h
-            .downcast::<StructNode>()
-            .is_some_and(|c| c.get(self.ast()).newtype)
-    }
-
-    /// the synthesized mint signature — `Meters(inner: f64) ->
-    /// Meters`, `Box<T>(inner: T) -> Box<T>`: the positional newtype's
-    /// compiler-provided constructor (`compile_newtype_ctor`: exactly
-    /// one wrapped value, the wrapper back). The desugar names the
-    /// field `inner` (the parser's synthesized shape — no source token
-    /// spells it), the wrapped type joins over the OWNING document as
-    /// written (a generic wrapper's binder spells the field `T`), and
-    /// the struct's own generics ride both sides. Source-less BY
-    /// DESIGN: no ctor decl exists to slice (the LSP verbatim law
-    /// renders inferred/semantic facts). `None` when the decl carries
-    /// no field — a damaged shape mints no line, never a wrong one.
-    pub(crate) fn mint_sig(&self) -> Option<String> {
-        let f = self.fields().into_iter().next()?;
-        let ast = self.ast();
-        let generics: Vec<String> = self
-            .h
-            .downcast::<StructNode>()
-            .map(|c| {
-                c.get(ast)
-                    .generics
-                    .iter()
-                    .map(|&g| ast.name(g).to_string())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let head = if generics.is_empty() {
-            self.name().to_string()
-        } else {
-            format!("{}<{}>", self.name(), generics.join(", "))
-        };
-        Some(format!("{}({}: {}) -> {}", head, f.name(), f.ty()?, head))
-    }
-
-    /// the mint's parameter names — the desugared `inner` field (the
-    /// sig-help pieces' alignment check rides it, one truth with
-    /// [`TyView::mint_sig`])
-    pub(crate) fn mint_params(&self) -> Vec<String> {
-        self.fields()
-            .into_iter()
-            .next()
-            .map(|f| vec![f.name().to_string()])
-            .unwrap_or_default()
-    }
-
     /// the decl head as WRITTEN — the verbatim `span × src` slice from
     /// the item's first token cut at the body's `{`; an alias slices
     /// through its own terminator

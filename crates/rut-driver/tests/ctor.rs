@@ -11,10 +11,9 @@
 //! - `?Self`: the marked member's try-construction makes `Type(..)`
 //!   yield `?Type`;
 //! - the gates: one per struct (the duplicate names both members), no
-//!   receiver, `Self`/`?Self` return, struct targets only, newtypes
-//!   never carry it (`Name(v)` already IS the construction — the
-//!   newtype mint keeps precedence), generics ride the ordinary
-//!   unification path;
+//!   receiver, `Self`/`?Self` return, struct targets only, generics
+//!   ride the ordinary unification path (explicit args or the expected
+//!   type — never the argument's shape);
 //! - resolution: a free fn named like the struct is a duplicate-name
 //!   refusal (the one-name law, per file); the no-ctor miss
 //!   names the fix;
@@ -311,24 +310,23 @@ fn constructor_marker_is_legal_on_any_class() {
 }
 
 #[test]
-fn marker_on_a_newtype_is_refused() {
-    // the newtype's `Name(v)` surface already IS the construction —
-    // nothing to designate
-    let ds = diags_of(
-        "struct JsonI64(i64) {             [constructor] pub fn make(v: i64) -> Self { return JsonI64(v); }         }         entry fn main() { }\n",
-    );
-    assert!(
-        ds.iter().any(|d| d == "`JsonI64` cannot carry `[constructor]` — the newtype's call surface (`JsonI64(v)`) already IS the construction; there is nothing to designate"),
-        "the newtype refusal: {ds:?}"
-    );
+fn marker_on_a_one_field_struct_compiles_and_calls() {
+    // the RELAXATION (the one-construction law): a one-field braced
+    // struct carries `[constructor]` like any struct — the pairing
+    // compiles, and the call form constructs through it
+    let v = run_returns(
+        "struct JsonI64 {             inner: i64;             [constructor] pub fn make(v: i64) -> Self { return Self { inner: v }; }         }         entry fn main() -> i32 {             let j = JsonI64(64);             if (j.inner != 64) { return 1; }             return 0;         }\n",
+    )
+    .expect("runs");
+    assert_eq!(v, 0, "the designated call constructs the one-field struct");
 }
 
 #[test]
-fn the_newtype_mint_keeps_precedence_beside_a_ctor() {
-    // `JsonI64(64)` still mints while an unrelated struct carries a
-    // constructor — the two call surfaces never collide
+fn a_one_field_ctor_sits_beside_another_structs_ctor() {
+    // both structs' designated call forms answer — the one
+    // construction surface never collides with itself
     let v = run_returns(
-        "use core::{ panic };         struct Point { x: i32; y: i32; \n             [constructor] pub fn from_xy(x: i32, y: i32) -> Self { return Self { x: x, y: y }; }         }                  struct JsonI64(i64);         entry fn main() -> i32 {             let p = Point(1, 2);             if (p.x != 1) { return 1; }             let j = JsonI64(64);             if (j.inner != 64) { return 2; }             return 0;         }\n",
+        "use core::{ panic };         struct Point { x: i32; y: i32; \n             [constructor] pub fn from_xy(x: i32, y: i32) -> Self { return Self { x: x, y: y }; }         }                  struct JsonI64 {             inner: i64;             [constructor] pub fn make(v: i64) -> Self { return Self { inner: v }; }         }         entry fn main() -> i32 {             let p = Point(1, 2);             if (p.x != 1) { return 1; }             let j = JsonI64(64);             if (j.inner != 64) { return 2; }             return 0;         }\n",
     )
     .expect("runs");
     assert_eq!(v, 0);
@@ -511,4 +509,54 @@ fn a_private_ctor_does_not_cross() {
         "the private ctor never crosses: {ds:?}"
     );
     assert!(g.program.is_none(), "the consumer must refuse");
+}
+
+// ---- the ctor argument's own check --------------------------------------
+
+#[test]
+fn a_ctor_arg_widens_into_the_param_type() {
+    // the wrapped-value widening pin (from the retired newtype suite):
+    // the call argument widens into the parameter's type — the
+    // unsuffixed integer literal rides the ctor parameter's hint (the
+    // bidirectional literal law), so the `i64` field is built from the
+    // untyped `7`
+    let v = run_returns(
+        "struct JsonI64 {             inner: i64;             [constructor] pub fn make(v: i64) -> Self { return Self { inner: v }; }         }         entry fn main() -> i32 {             let j = JsonI64(7);             if (j.inner != 7) { return 1; }             return 0;         }\n",
+    )
+    .expect("runs");
+    assert_eq!(v, 0);
+}
+
+// ---- the cross-module wrapper (with impls) -------------------------------
+
+#[test]
+fn a_used_wrapper_with_impls_constructs_and_dispatches() {
+    // the adapter shape: the dep declares a one-field wrapper with an
+    // interface on its head; the consumer constructs it through the
+    // marker byte crossed on the surface row and dispatches through the
+    // declared interface — construction and capability at a distance
+    let v = run_graph(&graph(&[
+        (
+            "theirjson",
+            "pub interface Serializable { fn encode(self) -> str; }\n\
+             pub struct JsonI64 impl Serializable {\n\
+                 inner: i64;\n\
+             \n\
+                 [constructor] pub fn make(v: i64) -> Self { return Self { inner: v }; }\n\
+                 pub fn get(self) -> i64 { return self.inner; }\n\
+                 pub fn encode(self) -> str { return f\"{self.inner}\"; }\n\
+             }\n",
+        ),
+        (
+            "app",
+            "use theirjson::{ JsonI64, Serializable };\
+          fn dump(x: Serializable) -> str { return x.encode(); }\
+          entry fn main() -> i32 {\
+              let n = dump(JsonI64(-5)).len();\
+              return n as i32;\
+          }\n",
+        ),
+    ]))
+    .expect("runs");
+    assert_eq!(v, 2, "`-5` encodes to two chars through the wrapper");
 }

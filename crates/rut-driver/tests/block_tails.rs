@@ -127,7 +127,7 @@ fn ref_typed_tail_moves_out_of_scope() {
     // 4 — a ref-repr tail binds out of the dying scope (MovRef repr)
     run_main(
         r#"
-struct Box2(i32) { pub fn get(self) -> i32 { return self.inner; } }
+struct Box2 { inner: i32; [constructor] pub fn wrap(v: i32) -> Self { return Self { inner: v }; } pub fn get(self) -> i32 { return self.inner; } }
 
 fn make() -> Box2 {
     let b = Box2(40);
@@ -268,7 +268,7 @@ fn capture_inside_tail_stays_linked() {
     // capture scan that stopped at the last `;`)
     let v = run_main(
         r#"
-struct Box2(i32) { pub fn get(self) -> i32 { return self.inner; } }
+struct Box2 { inner: i32; [constructor] pub fn wrap(v: i32) -> Self { return Self { inner: v }; } pub fn get(self) -> i32 { return self.inner; } }
 
 entry fn main() -> i32 {
     let b = Box2(40);
@@ -287,7 +287,7 @@ fn captured_and_reassigned_binding_promotes_through_tail() {
     // frames share one cell — the closure reads the NEW value
     let v = run_main(
         r#"
-struct Box2(i32) { pub fn get(self) -> i32 { return self.inner; } }
+struct Box2 { inner: i32; [constructor] pub fn wrap(v: i32) -> Self { return Self { inner: v }; } pub fn get(self) -> i32 { return self.inner; } }
 
 entry fn main() -> i32 {
     let b = Box2(1);
