@@ -464,10 +464,12 @@ fn stale_versions_reject_stale_artifacts() {
     // bump (`[T]` grows in place), the map kind
     // (`TyKind::Map { key, val }` at kind tag 20), AND the
     // declared-conformance law — surface impl rows, iface flags,
-    // `type_impls`)
+    // `type_impls`, v30 the one-record law (the surface type row drops
+    // its `is_class` byte), v31 the type vocabulary — the
+    // `type_id<T>()` call dies, its well-known row leaves the table
     let out = compiled("app_main", "entry fn main() -> i32 { return 4; }");
     let prog = out.program.expect("program");
     let bytes = rut_core::binary::encode(&prog);
-    assert_eq!(&bytes[4..8], &30u32.to_le_bytes(), "the header carries v30");
+    assert_eq!(&bytes[4..8], &31u32.to_le_bytes(), "the header carries v31");
     assert!(rut_core::binary::decode(&bytes).is_ok());
 }

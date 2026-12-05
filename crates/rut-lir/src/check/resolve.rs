@@ -360,6 +360,15 @@ impl<'a> Ctx<'a> {
                 // TcResult law's in-table half)
                 TY_ERR
             }
+            TyRef::Typeof(h) => {
+                // the direct resolver's door (the sig funnel answers
+                // first): the same one answer, the operand named
+                let (e, esp) = {
+                    let n = h.get(self.ast);
+                    (n.expr, n.span)
+                };
+                self.typeof_operand_ty(e, env, esp)
+            }
             TyRef::Self_(_) => {
                 // the sig lane binds `Self` (resolve_sig_ty_deep); reaching
                 // the ordinary resolver means no enclosing type — the

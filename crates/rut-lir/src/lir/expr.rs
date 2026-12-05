@@ -620,6 +620,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .err(sp, "the `is` right-hand side must be a type name");
                 Err(())
             }
+            ExprRef::Typeid(th) => {
+                // the vocabulary law: `typeid T` is the type-identity
+                // VALUE — one type operand, folded at compile time into
+                // one rebasable const-pool entry (link maps the
+                // module-local TypeId into the global table). The old
+                // `type_id<T>()` call lane's mechanics behind the honest
+                // spelling; inside a generic body the fold is
+                // per-instantiation (the body compiles per member).
+                let t = self.resolve_type_now(th.get(self.ctx.ast).ty);
+                let dst = self.new_reg(TY_U32);
+                let k = self.konst(ConstVal::TypeId(t));
+                self.emit(Op::Const { dst, k: k as u32 }, sp.lo);
+                Ok(TY_U32)
+            }
             ExprRef::Cast(ch) => {
                 let (expr, ty) = {
                     let n = ch.get(self.ctx.ast);
@@ -906,7 +920,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Ok(l.ty);
             }
             // a builtin fn name in value position — point at the call form
-            if (self.ctx.is_core_intrinsic(name) && name == sym::PANIC) || name == sym::TYPE_ID {
+            if self.ctx.is_core_intrinsic(name) && name == sym::PANIC {
                 self.ctx.err(
                     sp,
                     format!(

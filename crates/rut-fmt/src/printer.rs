@@ -1155,6 +1155,12 @@ impl<'a> P<'a> {
                     self.ty(*e);
                 }
             }
+            TyRef::Typeof(h) => {
+                let d = h.get(self.a);
+                self.text("typeof");
+                self.sp();
+                self.expr(d.expr);
+            }
             TyRef::Error(_) => {}
         }
     }
@@ -1761,6 +1767,9 @@ impl<'a> P<'a> {
                 | ExprRef::WhenExpr(_)
                 | ExprRef::If(_)
                 | ExprRef::AsyncBlock(_) => false,
+                // `typeid T` rides its atom's postfix loop like the
+                // family above (`(typeid T)(x)` prints bare)
+                ExprRef::Typeid(_) => false,
                 // unreachable (the early return above), spelled so the
                 // match stays exhaustive with no wildcard arm
                 ExprRef::Lambda(_) | ExprRef::Assign(_) => true,
@@ -1798,6 +1807,8 @@ impl<'a> P<'a> {
                 | ExprRef::WhenExpr(_)
                 | ExprRef::If(_)
                 | ExprRef::AsyncBlock(_) => false,
+                // `typeid T` rides its atom's postfix loop
+                ExprRef::Typeid(_) => false,
                 // unreachable (the early return above), spelled so the
                 // match stays exhaustive with no wildcard arm
                 ExprRef::Lambda(_) | ExprRef::Assign(_) => true,
@@ -1816,6 +1827,12 @@ impl<'a> P<'a> {
                     // cast's bare spelling on the left of `<` feeds the
                     // type parse (`(a as i64) < b`)
                     || (child == L_CAST && side == Side::Lhs && op == BinOp::Lt)
+                    // the same type-grammar rule for `typeid`: its TYPE
+                    // operand would eat `< 1` as generic arguments
+                    // (`(typeid i64) < b`)
+                    || (side == Side::Lhs
+                        && op == BinOp::Lt
+                        && matches!(h, ExprRef::Typeid(_)))
             }
             Role::Unary | Role::AwaitOperand => self.reduce_level(h) < L_UNARY,
             // the assert's operand: an operator child re-nests the `!`
@@ -1850,6 +1867,9 @@ impl<'a> P<'a> {
                 // match stays exhaustive with no wildcard arm
                 | ExprRef::Lambda(_)
                 | ExprRef::Assign(_) => true,
+                // `typeid T!` — the assert rides the typeid's own
+                // postfix loop, the bare spelling re-parses
+                ExprRef::Typeid(_) => false,
                 ExprRef::Block(_) | ExprRef::Error(_) => false,
             },
             Role::CastOperand => self.reduce_level(h) < L_CAST,
@@ -1874,6 +1894,7 @@ impl<'a> P<'a> {
             ExprRef::Binary(bh) => binop_level(bh.get(self.a).op),
             ExprRef::Is(_) => L_CMP,
             ExprRef::Cast(_) => L_CAST,
+            ExprRef::Typeid(_) => L_POSTFIX,
             ExprRef::Block(_)
             | ExprRef::Lit(_)
             | ExprRef::Path(_)
@@ -2291,6 +2312,12 @@ impl<'a> P<'a> {
                 self.operand(d.expr, Role::IsOperand);
                 self.sp();
                 self.text("is");
+                self.sp();
+                self.ty(d.ty);
+            }
+            ExprRef::Typeid(h) => {
+                let d = h.get(self.a);
+                self.text("typeid");
                 self.sp();
                 self.ty(d.ty);
             }

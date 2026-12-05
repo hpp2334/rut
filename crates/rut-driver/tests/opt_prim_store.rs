@@ -576,8 +576,16 @@ fn version_gate_rejects_stale_artifacts() {
     // in place: `Nat::ArrPush`/`Nat::ArrPop` append after
     // `DecodeUtf8Lossy`), the map kind (`TyKind::Map { key, val }` at
     // kind tag 20), AND the declared-conformance law — surface impl
-    // rows, iface receiver/async flags, the `type_impls` pair table
-    assert_eq!(VERSION, 30, "the one-record bump owns this VERSION bump");
+    // rows, iface receiver/async flags, the `type_impls` pair table;
+    // v30 is the one-record law (the surface type row drops its
+    // `is_class` byte); v31 is the type vocabulary — the
+    // `type_id<T>()` call dies, its well-known row leaves the table
+    // (`typeid`/`typeof` append), so a v30 artifact's instance-local
+    // name ids would decode one row early
+    assert_eq!(
+        VERSION, 31,
+        "the type-vocabulary bump owns this VERSION bump"
+    );
     let out = compiled(
         "gate",
         "entry fn main() -> i64 { let a: [?i64] = [nil; 2]; a[0] = 1; let x = a[0]!; return x; }",

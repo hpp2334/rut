@@ -57,6 +57,15 @@ pub struct IsNode {
     pub ty: TyRef,
 }
 
+/// `typeid T` — the type-identity VALUE (a `u32`, folded at compile
+/// time): one type operand in expression position, no parenthesized
+/// call form. Aliases expand first at lowering.
+#[derive(Clone, Debug)]
+pub struct TypeidNode {
+    pub span: Span,
+    pub ty: TyRef,
+}
+
 /// `expr as T` — the numeric cast
 #[derive(Clone, Debug)]
 pub struct CastNode {
@@ -72,4 +81,5 @@ slot_alloc!(IfExprNode, ExprRef::If);
 slot_alloc!(AwaitNode, ExprRef::Await);
 slot_alloc!(AsyncBlockNode, ExprRef::AsyncBlock);
 slot_alloc!(IsNode, ExprRef::Is);
+slot_alloc!(TypeidNode, ExprRef::Typeid);
 slot_alloc!(CastNode, ExprRef::Cast);

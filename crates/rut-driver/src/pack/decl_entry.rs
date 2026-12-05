@@ -24,7 +24,7 @@
 //! doctored entry.
 
 use rut_ast::parser::{parse_with_recover, Mode};
-use rut_ast::{Ast, FieldRef, ItemRef, MethodRef, ParamRef, TyRef};
+use rut_ast::{Ast, ExprRef, FieldRef, ItemRef, MethodRef, ParamRef, TyRef};
 use rut_core::binary::Program;
 use rut_core::types::{FieldVis, TyKind, TypeId};
 
@@ -475,7 +475,26 @@ fn ty_ast_text(ast: &Ast, t: TyRef) -> String {
             .map(|&e| ty_ast_text(ast, e))
             .collect::<Vec<_>>()
             .join(" | "),
+        TyRef::Typeof(h) => {
+            let d = h.get(ast);
+            format!("typeof {}", ty_ast_text_expr(ast, d.expr))
+        }
         TyRef::Error(_) => String::new(),
+    }
+}
+
+/// one expression node as declaration text — the `typeof` operand's
+/// spelling (a path is the whole grammar a clean decl entry can carry)
+fn ty_ast_text_expr(ast: &Ast, e: ExprRef) -> String {
+    match e {
+        ExprRef::Path(h) => h
+            .get(ast)
+            .segs
+            .iter()
+            .map(|sg| ast.name(sg.name.ident).to_string())
+            .collect::<Vec<_>>()
+            .join("::"),
+        _ => String::new(),
     }
 }
 

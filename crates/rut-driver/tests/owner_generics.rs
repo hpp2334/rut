@@ -169,6 +169,73 @@ fn cross_module_type_identity_is_one_row() {
     );
 }
 
+/// The type vocabulary's identity pin: `typeid` answers the SAME row
+/// a value crossing proves (`typeid Cell<i64>` folds true across the
+/// link — the used type's instantiated row), per-instantiation inside
+/// a generic body, and `typeof` spells a fn value's own signature
+/// type.
+const TYPEID_APP_SRC: &str = "\
+use cells::{Cell};
+
+entry fn go() -> u32 {
+    let mine: Cell<i64> = Cell { v: 1 };
+    // the identity law through the vocabulary: the used type's
+    // instantiation and the consumer's spelling ARE one type, so the
+    // comparison folds true
+    if (typeid Cell<i64> == typeid Cell<i64>) {
+        return 1;
+    }
+    return 0;
+}
+
+// every instantiation is its own identity: map<K,V> spellings differ
+entry fn shapes() -> u32 {
+    if (typeid map<str, i32> == typeid map<str, bool>) {
+        return 0;
+    }
+    return 1;
+}
+
+// the fold substitutes per instantiation inside a generic body
+pub fn which<T>() -> u32 {
+    if (typeid T == typeid i32) {
+        return 32;
+    }
+    if (typeid T == typeid i64) {
+        return 64;
+    }
+    return 0;
+}
+
+entry fn generic() -> u32 {
+    return which<i32>() + which<i64>();
+}
+
+// `typeof` reads a fn value's own signature — the annotation and the
+// value are one type
+fn probe(x: i64) -> i64 {
+    return x;
+}
+
+entry fn typeof_is_the_fns_type() -> i64 {
+    let f: typeof probe = probe;
+    return f(7);
+}
+";
+
+#[test]
+fn the_type_vocabulary_answers_the_identity_law() {
+    let s = session_of(&[("cells", CELLS_SRC, false), ("app", TYPEID_APP_SRC, false)]);
+    let cross: u32 = run_entry(&s, "app", "go");
+    assert_eq!(cross, 1, "typeid unifies across the link");
+    let shapes: u32 = run_entry(&s, "app", "shapes");
+    assert_eq!(shapes, 1, "every instantiation is its own typeid");
+    let generic: u32 = run_entry(&s, "app", "generic");
+    assert_eq!(generic, 96, "the typeid fold substitutes per member");
+    let f: i64 = run_entry(&s, "app", "typeof_is_the_fns_type");
+    assert_eq!(f, 7, "typeof names the fn value's own type");
+}
+
 #[test]
 fn one_instantiation_row_and_one_body_set_program_wide() {
     // two consumers of the same foreign generic, each spelling the same

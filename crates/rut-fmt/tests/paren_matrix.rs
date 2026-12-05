@@ -39,6 +39,7 @@ fn kind_of(h: ExprRef) -> &'static str {
         ExprRef::Assert(_) => "assert",
         ExprRef::AsyncBlock(_) => "async",
         ExprRef::Is(_) => "is",
+        ExprRef::Typeid(_) => "typeid",
         ExprRef::Cast(_) => "cast",
         ExprRef::Error(_) => "error",
     }
@@ -46,7 +47,7 @@ fn kind_of(h: ExprRef) -> &'static str {
 
 /// the number of `ExprRef` variants `kind_of` spells — the table below
 /// plus the unspellable kinds must add up to it
-const KIND_COUNT: usize = 25;
+const KIND_COUNT: usize = 26;
 
 /// one representative child source per spellable variant; the honesty
 /// pass proves each one parses to its claimed kind
@@ -74,6 +75,7 @@ const KINDS: &[(&str, &str)] = &[
     ("async", "async { 1 }"),
     ("is", "a is i64"),
     ("cast", "a as i64"),
+    ("typeid", "typeid i64"),
 ];
 
 /// kinds that cannot stand as a `let`-value child at all, so no cell
@@ -89,7 +91,7 @@ const UNSPELLABLE: &[&str] = &["block", "error"];
 /// kind — exempt, and the exemption is asserted exact below
 const NON_TARGETS: &[&str] = &[
     "lit", "self", "call", "method", "unary", "binary", "assign", "lambda", "fstr", "record",
-    "tuple", "array", "repeat", "when", "if", "await", "assert", "async", "is", "cast",
+    "tuple", "array", "repeat", "when", "if", "await", "assert", "async", "is", "typeid", "cast",
 ];
 
 /// the side of a binary operator a child sits on

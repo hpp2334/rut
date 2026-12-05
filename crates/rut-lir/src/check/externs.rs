@@ -111,7 +111,7 @@ impl<'a> Ctx<'a> {
     /// exporter's carried block), its parameter names in order, and the
     /// declaring pkg — the owner every instantiation of it is requested
     /// from. The name still rides `extern_generics` (the bare template
-    /// spells the owner's own row, e.g. in a `type_id<T>()` probe);
+    /// spells the owner's own row, e.g. in a `typeid T` probe);
     /// the template-table itself is unit-global by law (an impl may
     /// live in a different module than its type), while the NEWTYPE
     /// arming row — the call-construction flag, keyed by the site's

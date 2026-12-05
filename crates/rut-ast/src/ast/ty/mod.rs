@@ -2,7 +2,7 @@
 //! (rut-core's type-table kind owns `TyKind`).
 
 use crate::ast::error::ErrorNode;
-use crate::ast::expr::PathSeg;
+use crate::ast::expr::{ExprRef, PathSeg};
 use crate::ast::handle::{AnyHandle, Handle};
 use crate::slot_alloc;
 use rut_lexer::span::Span;
@@ -16,6 +16,7 @@ pub enum TyRef {
     Array(Handle<TyArrayNode>),
     Tuple(Handle<TyTupleNode>),
     Union(Handle<TyUnionNode>),
+    Typeof(Handle<TyTypeofNode>),
     Error(Handle<ErrorNode>),
 }
 
@@ -31,6 +32,7 @@ impl TyRef {
             TyRef::Array,
             TyRef::Tuple,
             TyRef::Union,
+            TyRef::Typeof,
             TyRef::Error,
         )
     }
@@ -45,6 +47,7 @@ impl TyRef {
             TyRef::Array,
             TyRef::Tuple,
             TyRef::Union,
+            TyRef::Typeof,
             TyRef::Error,
         )
     }
@@ -116,6 +119,14 @@ pub struct TyUnionNode {
     pub elems: Vec<TyRef>,
 }
 
+/// `typeof e` — the type-of operator in TYPE position: one expression
+/// operand, type-checked but never evaluated (no code runs for it).
+#[derive(Clone, Debug)]
+pub struct TyTypeofNode {
+    pub span: Span,
+    pub expr: ExprRef,
+}
+
 slot_alloc!(TyPathNode, TyRef::Path);
 slot_alloc!(SelfTyNode, TyRef::Self_);
 slot_alloc!(TyFnNode, TyRef::Fn);
@@ -123,3 +134,4 @@ slot_alloc!(TyOptNode, TyRef::Opt);
 slot_alloc!(TyArrayNode, TyRef::Array);
 slot_alloc!(TyTupleNode, TyRef::Tuple);
 slot_alloc!(TyUnionNode, TyRef::Union);
+slot_alloc!(TyTypeofNode, TyRef::Typeof);

@@ -509,26 +509,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 return Ok(TY_STR);
             }
-            sym::TYPE_ID => {
-                // compile-time constant —never executed
-                if generics.len() != 1 || !args.is_empty() {
-                    self.ctx.err(
-                        sp,
-                        format!(
-                            "{}<T>() takes one explicit type argument",
-                            self.ctx.name(name)
-                        ),
-                    );
-                    return Err(());
-                }
-                let t = self.resolve_type_now(generics[0]);
-                let dst = self.new_reg(TY_U32);
-                // a rebasable const-pool entry: link maps the module-local
-                // TypeId into the global table
-                let k = self.konst(ConstVal::TypeId(t));
-                self.emit(Op::Const { dst, k: k as u32 }, sp.lo);
-                return Ok(TY_U32);
-            }
             sym::STR => {
                 if args.len() != 1 {
                     self.ctx.err(sp, "str(x) takes one argument");

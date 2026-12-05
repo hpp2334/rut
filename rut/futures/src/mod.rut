@@ -167,9 +167,9 @@ pub struct Completer<T> {
 }
 
 // The mint: a cold `Future<T>` plus the right that settles it. The
-// `type_id<T>()` constant is the linked answer id the engine's frame
+// `typeid T` constant is the linked answer id the engine's frame
 // and seal names derive from.
 pub fn completer<T>() -> (Future<T>, Completer<T>) {
-    let f = opaque::downcast<Future<T>>(__completer<T>(type_id<T>()))!;
+    let f = opaque::downcast<Future<T>>(__completer<T>(typeid T))!;
     return (f, Completer { f: f });
 }

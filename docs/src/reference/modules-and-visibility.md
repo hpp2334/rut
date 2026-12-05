@@ -323,7 +323,7 @@ The engine's own names split by the ambient-vocabulary law. The
 `primitive str`/`bytes`/`opaque` and the integer widths, with their
 member sets (`str::join`/`str::from_code`, the numeric
 `wrapping_*`/`saturating_*`/`checked_*` rows included): no `use` is
-needed for them. `type_id<T>()` and `str(x)` are compiler syntax folded
+needed for them. `typeid T` and `str(x)` are compiler syntax folded
 before name resolution — not prelude names. Everything a program
 *calls* is `core`'s `pub` surface and resolves only through
 `use core::{ .. }`: the gated names — `panic`,
@@ -373,7 +373,7 @@ A module constant is declared with `const`; `let` is a function-local
 binding, so a module-scope `let` is a diagnostic naming the `const`
 fix. Initializers must be **load-time literals** — this build accepts an
 `Int`, `Float`, `Str`, or `Bool` literal and nothing else. An operator,
-an enum member, a record literal, `[nil; n]`, `type_id<T>()`, or any
+an enum member, a record literal, `[nil; n]`, `typeid T`, or any
 call is refused:
 
 ```text

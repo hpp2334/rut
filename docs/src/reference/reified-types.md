@@ -11,11 +11,11 @@ is VM data, not a script value.
 |---|---|
 | `is` type tests — concrete and interface RHS | the value cell's descriptor (see [Interfaces and dispatch](interfaces.md)) |
 | `opaque::downcast<T>` recovery | the box's recorded runtime type (see [opaque — erasure and downcast](opaque.md)) |
-| `type_id<T>()` | the compile-time type-identity constant |
+| `typeid T` | the compile-time type-identity constant |
 | host boundary checks | every crossing is checked against the declared parameter type |
 | diagnostics | stack traces and host tooling read the same descriptors |
 
-## `type_id<T>()`
+## `typeid T`
 
 ```rut
 use ink::{ Logger };
@@ -24,23 +24,35 @@ struct Point { pub x: i32; pub y: i32; }
 
 entry fn main() {
     let log = Logger("t");
-    let TID_POINT: u32 = type_id<Point>();
-    log.info(f"{TID_POINT} eq={type_id<Point>() == TID_POINT}");
+    let TID_POINT: u32 = typeid Point;
+    log.info(f"{TID_POINT} eq={typeid Point == TID_POINT}");
 }
 ```
 
 ```text
-23 eq=true
+30 eq=true
 ```
 
-- `type_id<T>() -> u32` — the identity of the **instantiated** type:
+- `typeid T -> u32` — the identity of the **instantiated** type:
   unique per VM run, stable across modules, comparable only.
   `[f32]` ≠ `[f64]`; `Point` = `Point` wherever declared.
+- `T` is a type operand — a concrete type, a generic parameter, an
+  interface instantiation, a shape (`map<str, i32>`, `[T]`), or an
+  alias (expanded first). There is no parenthesized call form: the
+  operand is the type grammar itself. Every instantiation is its own
+  identity: `typeid map<str, i32>` ≠ `typeid map<str, bool>`.
 - It is a **compile-time constant** — folded from the type table at
-  compile time, never executed — but it is **not accepted in a
-  module-level `const`**: those initializers are literals only, so
-  `const TID: u32 = type_id<Point>();` refuses like any other non-literal
-  (see [Modules and visibility](modules-and-visibility.md)).
+  compile time, never executed; inside a generic body it folds at each
+  instantiation (`T = i32` folds to i32's id) — but it is **not
+  accepted in a module-level `const`**: those initializers are literals
+  only, so `const TID: u32 = typeid Point;` refuses like any other
+  non-literal (see [Modules and visibility](modules-and-visibility.md)).
+- The static type question is a `typeid` comparison: `typeid T ==
+  typeid U` folds to a constant per instantiation, and the if's
+  dead-arm pruning takes over dispatch.
+- `typeof e` is the type-position twin: spelled where a type is
+  written, it names the operand expression's own type — checked, but
+  never run.
 - Value size and alignment are implementation details, not a language
   surface.
 - Constructing a value *from* raw bytes is deliberately not provided:

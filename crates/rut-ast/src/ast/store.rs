@@ -291,6 +291,7 @@ arenas! {
     awaits: crate::ast::expr::AwaitNode => Await, "Await",
     async_blocks: crate::ast::expr::AsyncBlockNode => AsyncBlock, "AsyncBlock",
     is_exprs: crate::ast::expr::IsNode => Is, "Is",
+    typeid_exprs: crate::ast::expr::TypeidNode => Typeid, "Typeid",
     casts: crate::ast::expr::CastNode => Cast, "Cast",
     // types
     ty_paths: crate::ast::ty::TyPathNode => TyPath, "TyPath",
@@ -300,6 +301,7 @@ arenas! {
     ty_arrays: crate::ast::ty::TyArrayNode => TyArray, "TyArray",
     ty_tuples: crate::ast::ty::TyTupleNode => TyTuple, "TyTuple",
     ty_unions: crate::ast::ty::TyUnionNode => TyUnion, "TyUnion",
+    ty_typeofs: crate::ast::ty::TyTypeofNode => TyTypeof, "TyTypeof",
     // patterns
     pat_lits: crate::ast::pat::PatLitNode => PatLit, "PatLit",
     pat_paths: crate::ast::pat::PatPathNode => PatPath, "PatPath",

@@ -22,7 +22,7 @@ impl Vm {
             }
             Op::Const { dst, k } => {
                 let s = self.const_slots[k as usize];
-                // only string consts are heap cells; `type_id`/scalar consts
+                // only string consts are heap cells; `typeid`/scalar consts
                 // are plain words
                 let is_ref = matches!(self.prog.consts[k as usize], ConstVal::Str(_));
                 if is_ref {

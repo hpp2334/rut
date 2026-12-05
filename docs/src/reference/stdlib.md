@@ -28,7 +28,7 @@ The **name prelude is exactly the primitive items**: `primitive str`,
 `primitive bytes`, `primitive opaque`, and the integer widths' bodies
 are a top-level item in core's source, ambient by kind, in scope in
 every compilation unit with no `use` needed — their member contracts
-included. (`type_id<T>()` and `str(x)` are compiler syntax folded before
+included. (`typeid T` and `str(x)` are compiler syntax folded before
 name resolution — not prelude names.) Everything a program *calls* is
 core's `pub` surface and resolves only through `use core::{ .. }` — the
 import-gated spellings: `panic`, the codec family

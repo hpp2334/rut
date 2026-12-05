@@ -63,7 +63,7 @@ pub enum ConstVal {
     F64(f64),
     Bool(bool),
     Str(String),
-    /// a `type_id<T>()` constant — a module-local `TypeId` at rest, rebased
+    /// a `typeid T` constant — a module-local `TypeId` at rest, rebased
     /// to the global type table at link
     TypeId(TypeId),
 }
@@ -796,7 +796,12 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// literal gate now), so a v29 surface row would shift every following
 /// byte by one. Stale bytes re-pack ("stale bytes re-pack, they never
 /// load back"); std zips are source, they just re-compile.
-pub const VERSION: u32 = 30;
+/// v31: the type vocabulary — the `type_id<T>()` pseudo-call died and
+/// its well-known row left the table (`typeid`/`typeof` appended at the
+/// end), so every instance-local name id in a v30 artifact would decode
+/// one row early. No old artifact decodes: stale bytes re-pack; std
+/// zips are source, they just re-compile.
+pub const VERSION: u32 = 31;
 
 pub fn encode(prog: &Program) -> Vec<u8> {
     let mut e = Enc::default();

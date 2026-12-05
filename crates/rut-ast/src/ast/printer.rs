@@ -38,7 +38,7 @@ use crate::{
     BinaryNode, BlockNode, CallNode, CastNode, FPartAst, FStrNode, FieldNode, IfExprNode,
     IndexNode, IsNode, LambdaNode, LitNode, MethodNode, PatLitNode, PatPathNode, PathNode, PathSeg,
     RecordLitNode, TupleNode, TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyTupleNode,
-    TyUnionNode, UnOp, UnaryNode, WhenArmNode, WhenExprNode,
+    TyTypeofNode, TyUnionNode, TypeidNode, UnOp, UnaryNode, WhenArmNode, WhenExprNode,
 };
 use rut_core::IdentId;
 
@@ -842,6 +842,14 @@ fn ty_dump(a: &Ast, r: TyRef, next: &mut u32) -> PrintNode {
             ));
             <TyUnionNode as NodeKind>::NAME
         }
+        TyRef::Typeof(h) => {
+            let d: &TyTypeofNode = h.get(a);
+            fields.push(field(
+                "expr",
+                PrintVal::Node(Box::new(expr_dump(a, d.expr, next))),
+            ));
+            <TyTypeofNode as NodeKind>::NAME
+        }
         TyRef::Error(h) => return error_dump(a, h, next),
     };
     PrintNode {
@@ -1116,6 +1124,14 @@ fn expr_dump(a: &Ast, r: ExprRef, next: &mut u32) -> PrintNode {
                 PrintVal::Node(Box::new(ty_dump(a, d.ty, next))),
             ));
             <IsNode as NodeKind>::NAME
+        }
+        ExprRef::Typeid(h) => {
+            let d: &TypeidNode = h.get(a);
+            fields.push(field(
+                "ty",
+                PrintVal::Node(Box::new(ty_dump(a, d.ty, next))),
+            ));
+            <TypeidNode as NodeKind>::NAME
         }
         ExprRef::Cast(h) => {
             let d: &CastNode = h.get(a);
@@ -1727,6 +1743,9 @@ fn print_node_of(a: &Ast, h: AnyHandle, next: &mut u32) -> PrintNode {
     if let Some(x) = h.downcast::<IsNode>() {
         return expr_dump(a, ExprRef::Is(x), next);
     }
+    if let Some(x) = h.downcast::<TypeidNode>() {
+        return expr_dump(a, ExprRef::Typeid(x), next);
+    }
     if let Some(x) = h.downcast::<CastNode>() {
         return expr_dump(a, ExprRef::Cast(x), next);
     }
@@ -1748,6 +1767,9 @@ fn print_node_of(a: &Ast, h: AnyHandle, next: &mut u32) -> PrintNode {
     }
     if let Some(x) = h.downcast::<TyUnionNode>() {
         return ty_dump(a, TyRef::Union(x), next);
+    }
+    if let Some(x) = h.downcast::<TyTypeofNode>() {
+        return ty_dump(a, TyRef::Typeof(x), next);
     }
     // patterns
     if let Some(x) = h.downcast::<PatLitNode>() {

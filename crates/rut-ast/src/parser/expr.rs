@@ -12,7 +12,7 @@ use crate::{
     ArrayLitNode, ArrayRepeatNode, AssertNode, AssignNode, AsyncBlockNode, AwaitNode, BinOp,
     BinaryNode, CallNode, CastNode, ExprRef, FPartAst, FStrNode, FieldInit, FieldNode, IfExprNode,
     IndexNode, IsNode, LambdaNode, Lit, LitNode, MethodNode, ParamNode, ParamRef, PathNode,
-    PathSeg, RecordLitNode, SelfNode, TupleNode, UnOp, UnaryNode, WhenExprNode,
+    PathSeg, RecordLitNode, SelfNode, TupleNode, TypeidNode, UnOp, UnaryNode, WhenExprNode,
 };
 use rut_lexer::span::Span;
 use rut_lexer::token::{FPart, FStrTok, FloatSuffix, Tok, Token};
@@ -29,6 +29,36 @@ fn is_numeric_prim(s: &str) -> bool {
     matches!(
         s,
         "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64" | "f32" | "f64"
+    )
+}
+
+/// Can this token begin a type? The `typeid` operand's gate — the
+/// anchored malformed-operand error fires when it cannot.
+fn tok_starts_type(t: &Tok) -> bool {
+    matches!(
+        t,
+        Tok::Ident(_) | Tok::Question | Tok::LBracket | Tok::LParen
+    )
+}
+
+/// Can this token begin an expression? The `typeof` operand's gate —
+/// the allowlist mirrors the atom frame's primaries (ident heads cover
+/// the keyword-driven atoms: `when (`, `if (`, `fn (`, `self`, `Self`,
+/// `nil`, `await`, `async {`).
+pub(crate) fn tok_starts_expr(t: &Tok) -> bool {
+    matches!(
+        t,
+        Tok::Ident(_)
+            | Tok::Int(..)
+            | Tok::Float(..)
+            | Tok::Str(_)
+            | Tok::RawStr(_)
+            | Tok::Bool(_)
+            | Tok::FStr(_)
+            | Tok::LParen
+            | Tok::LBracket
+            | Tok::Minus
+            | Tok::Bang
     )
 }
 
@@ -450,6 +480,11 @@ enum AtomStage {
     PathColons {
         segs: Vec<PathSeg>,
     },
+    /// `typeid` — waiting for its one TYPE operand
+    TypeidTy {
+        /// the keyword's own span — the anchored parse error's extent
+        lo: Span,
+    },
     /// generic args on the HEAD segment (`Vec<u32>::from(..)`)
     PathGen {
         segs: Vec<PathSeg>,
@@ -660,6 +695,25 @@ impl AtomFrame {
                     p.bump();
                     self.stage = AtomStage::AsyncBody { lo };
                     return Step::Push(Frame::Block(BlockFrame::strict(p)));
+                }
+                // `typeid T` — the type-identity value: one TYPE operand
+                // (no call form; the operand is the type grammar itself)
+                if name == "typeid" {
+                    p.bump();
+                    if !tok_starts_type(p.tok()) {
+                        let found = p.peek(0).describe();
+                        p.err(sp, format!("`typeid` needs a type operand — found {found}"));
+                        return Step::Pop(Done::Failed);
+                    }
+                    self.stage = AtomStage::TypeidTy { lo: sp };
+                    return Step::Push(Frame::Type(TypeFrame::new(p)));
+                }
+                // `typeof` is a type-position operator — value position
+                // is the misplacement the vocabulary law diagnoses
+                if name == "typeof" {
+                    p.err(sp, "`typeof` is a type, not a value — use `typeid`");
+                    p.bump();
+                    return Step::Pop(Done::Failed);
                 }
                 p.bump();
                 let first = PathSeg {
@@ -1318,6 +1372,9 @@ impl AtomFrame {
                 AtomStage::AsyncBody { .. } => {
                     unreachable!("atom frame received an expr inside the async body")
                 }
+                AtomStage::TypeidTy { .. } => {
+                    unreachable!("atom frame received an expr inside the typeid operand")
+                }
                 AtomStage::Paren {
                     first,
                     e: slot,
@@ -1393,6 +1450,15 @@ impl AtomFrame {
             },
             Done::Ty(t) => {
                 match &mut self.stage {
+                    AtomStage::TypeidTy { lo } => {
+                        let lo = *lo;
+                        let node = TypeidNode {
+                            span: Span::new(lo.lo, p.prev_end.max(lo.lo)),
+                            ty: t,
+                        }
+                        .allocate(&mut p.ast);
+                        return self.finish(p, node);
+                    }
                     AtomStage::PathGen { args, .. }
                     | AtomStage::PathSegGen { args, .. }
                     | AtomStage::PostDotGen { args, .. } => args.push(t),
@@ -1455,6 +1521,9 @@ impl AtomFrame {
                     self.dotcall_failed_partial(p)
                 }
                 AtomStage::Record { .. } => self.struct_failed(p),
+                // a `typeid` whose type operand failed mid-parse: the
+                // child frame already diagnosed — the failure propagates
+                AtomStage::TypeidTy { .. } => Step::Pop(Done::Failed),
                 _ => Step::Pop(Done::Failed),
             },
             _ => unreachable!("atom frame receives expressions, types, or when/if parts"),

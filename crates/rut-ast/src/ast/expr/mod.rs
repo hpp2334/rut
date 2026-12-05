@@ -10,7 +10,7 @@ mod ops;
 
 pub use access::{AssertNode, CallNode, FieldNode, IndexNode, MethodNode};
 pub use control::{
-    AsyncBlockNode, AwaitNode, CastNode, IfExprNode, IsNode, WhenArmNode, WhenExprNode,
+    AsyncBlockNode, AwaitNode, CastNode, IfExprNode, IsNode, TypeidNode, WhenArmNode, WhenExprNode,
 };
 pub use fstring::{FPartAst, FStrNode};
 pub use lit::{Lit, LitNode};
@@ -59,6 +59,7 @@ pub enum ExprRef {
     Await(Handle<AwaitNode>),
     AsyncBlock(Handle<AsyncBlockNode>),
     Is(Handle<IsNode>),
+    Typeid(Handle<TypeidNode>),
     Cast(Handle<CastNode>),
     Error(Handle<ErrorNode>),
 }
@@ -91,6 +92,7 @@ impl ExprRef {
             ExprRef::Await,
             ExprRef::AsyncBlock,
             ExprRef::Is,
+            ExprRef::Typeid,
             ExprRef::Cast,
             ExprRef::Error,
         )
@@ -122,6 +124,7 @@ impl ExprRef {
             ExprRef::Await,
             ExprRef::AsyncBlock,
             ExprRef::Is,
+            ExprRef::Typeid,
             ExprRef::Cast,
             ExprRef::Error,
         )

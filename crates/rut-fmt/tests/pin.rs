@@ -486,6 +486,22 @@ fn cast_keeps_its_group_before_a_less_than() {
 }
 
 #[test]
+fn the_type_vocabulary_prints_its_two_spellings() {
+    // `typeid T` — the folded identity value; `typeof e` — the
+    // type-position operator. Both spell back exactly as written (the
+    // `typeof` operand rode a UnaryOnly parse, so a plain chain
+    // re-parses whole).
+    assert_eq!(
+        fmt("fn f() -> u32 { let x = typeid map<str, f64>; x }"),
+        "fn f() -> u32 {\n    let x = typeid map<str, f64>;\n    x\n}\n"
+    );
+    assert_eq!(
+        fmt("fn f() { let g: typeof P::mk = nil; }"),
+        "fn f() {\n    let g: typeof P::mk = nil;\n}\n"
+    );
+}
+
+#[test]
 fn a_receiver_paren_is_kept_only_when_it_carries_meaning() {
     // a receiver chain re-associates left: `(q.b).c` and `q.b.c` are
     // the same tree, and so are `(k[i]).m()` and `k[i].m()` — those

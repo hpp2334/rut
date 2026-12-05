@@ -105,7 +105,7 @@ Generic functions never reach a binary. The checker's instantiation queue
 compiles one concrete copy per substitution; the queue closes because
 instantiating a body can enqueue more. Instantiation names (`[i32]`,
 `JsonArr<f32>`) are synthesized into the shared interner, and
-`type_id<T>()` folds to a constant from the type table at this point —
+`typeid T` folds to a constant from the type table at this point —
 it never executes at runtime.
 
 The same law fixes WHERE an instantiation compiles: where the body
@@ -166,7 +166,7 @@ non-storage function boundaries.
 
 A fixed pipeline with no flags:
 
-1. **Folding** — constant arithmetic, `type_id<T>()`,
+1. **Folding** — constant arithmetic, `typeid T`,
    statically-decided `is` probes, dead branches.
 2. **Inlining** — single-callee calls and small bodies (a callee op-count
    budget). Cross-module inlining after linking is future work; binaries

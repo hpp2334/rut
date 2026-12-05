@@ -132,7 +132,7 @@ There is no `strcat` op and no template op.
 An op exists for exactly one of three reasons:
 
 1. **Nothing static.** What the type table answers is a constant, never an
-   op: `type_id<T>()` folds at compile time. An array's length is runtime
+   op: `typeid T` folds at compile time. An array's length is runtime
    state, so `.len()` is a fused native, not a constant. Hence no
    `typeid` op.
 2. **Nothing polymorphic, nothing named.** An interface-typed receiver gets
