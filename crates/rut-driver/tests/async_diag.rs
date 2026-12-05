@@ -236,7 +236,7 @@ fn a_spelled_cx_parameter_refuses_at_its_declaration() {
     // the spelled-`cx` law needs no call site: the fn below is
     // call-site-shaped (a trait-object parameter — no root reaches it
     // uncalled) and refused all the same, at registration
-    let src = "interface Num { fn m(self) -> i32; }\n               struct WI(i32) { pub fn m(self) -> i32 { return self.inner; } }\n               async fn work(cx: Num) -> nil { }\n               entry fn main() { }\n";
+    let src = "interface Num { fn m(self) -> i32; }\n               struct WI { inner: i32; pub fn m(self) -> i32 { return self.inner; } }\n               async fn work(cx: Num) -> nil { }\n               entry fn main() { }\n";
     let ds = graph_diags(src);
     assert_eq!(ds.len(), 1, "expected exactly one diagnostic, got {ds:?}");
     assert!(

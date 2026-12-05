@@ -81,7 +81,7 @@ entry fn pair_dec_i64(s: str) -> str {
 }
 
 entry fn pair_enc_i64(v: i64) -> str {
-    let (s, e) = encode_json(JsonI64(v));
+    let (s, e) = encode_json(JsonI64::new(v));
     if (e != nil && s != nil) {
         return "BOTH";
     }
@@ -110,7 +110,7 @@ entry fn pair_enc_cycle() -> str {
 // ---- i64 ----
 
 entry fn enc_i64(v: i64) -> str {
-    let (s, e) = encode_json(JsonI64(v));
+    let (s, e) = encode_json(JsonI64::new(v));
     if (e != nil) {
         return enc_err(e);
     }
@@ -130,7 +130,7 @@ entry fn dec_i64(s: str) -> str {
 // ---- f64 ----
 
 entry fn enc_f64(v: f64) -> str {
-    let (s, e) = encode_json(JsonF64(v));
+    let (s, e) = encode_json(JsonF64::new(v));
     if (e != nil) {
         return enc_err(e);
     }
@@ -155,7 +155,7 @@ entry fn f64_rt(c: str) -> str {
     }
     let w: JsonF64 = v!;
     let x: f64 = w.get();
-    let (s, ee) = encode_json(JsonF64(x));
+    let (s, ee) = encode_json(JsonF64::new(x));
     if (ee != nil) {
         return enc_err(ee);
     }
@@ -174,7 +174,7 @@ entry fn f64_rt(c: str) -> str {
 // ---- bool ----
 
 entry fn enc_bool(b: bool) -> str {
-    let (s, e) = encode_json(JsonBool(b));
+    let (s, e) = encode_json(JsonBool::new(b));
     if (e != nil) {
         return enc_err(e);
     }
@@ -197,7 +197,7 @@ entry fn dec_bool(s: str) -> str {
 // ---- str ----
 
 entry fn enc_str(s: str) -> str {
-    let (doc, e) = encode_json(JsonStr(s));
+    let (doc, e) = encode_json(JsonStr::new(s));
     if (e != nil) {
         return enc_err(e);
     }
@@ -219,7 +219,7 @@ entry fn dec_str(s: str) -> str {
 // the escaper rewrites — quote, backslash, the C0 shorthands, the
 // \u00xx controls — and everything it passes through verbatim
 entry fn str_rt(s: str) -> str {
-    let (d, e) = encode_json(JsonStr(s));
+    let (d, e) = encode_json(JsonStr::new(s));
     if (e != nil) {
         return enc_err(e);
     }
@@ -273,7 +273,7 @@ entry fn dec_q_i64(s: str) -> str {
 
 entry fn enc_q_nil() -> str {
     let q: ?JsonI64 = nil;
-    let (s, e) = encode_json(SOpt(q));
+    let (s, e) = encode_json(SOpt<JsonI64>::new(q));
     if (e != nil) {
         return enc_err(e);
     }
@@ -282,8 +282,8 @@ entry fn enc_q_nil() -> str {
 }
 
 entry fn enc_q_val(v: i64) -> str {
-    let q: ?JsonI64 = JsonI64(v);
-    let (s, e) = encode_json(SOpt(q));
+    let q: ?JsonI64 = JsonI64::new(v);
+    let (s, e) = encode_json(SOpt<JsonI64>::new(q));
     if (e != nil) {
         return enc_err(e);
     }
@@ -446,7 +446,7 @@ entry fn writer_not_finite(v: f64) -> str {
     let w = JsonWriter::new();
     w.begin_object();
     w.key("bad");
-    let j = JsonF64(v);
+    let j = JsonF64::new(v);
     j.encode(w);
     let e = w.error();
     if (e != nil) {
@@ -513,7 +513,7 @@ entry fn dec_bytes_str(b: bytes) -> str {
 
 entry fn enc_arr_empty() -> str {
     let a: [JsonI64] = [];
-    let (s, e) = encode_json(JsonArr(a));
+    let (s, e) = encode_json(JsonArr<JsonI64>::new(a));
     if (e != nil) {
         return enc_err(e);
     }
@@ -522,10 +522,10 @@ entry fn enc_arr_empty() -> str {
 }
 
 entry fn enc_arr_three() -> str {
-    let a: [JsonI64] = [JsonI64(7); 3];
-    a[1] = JsonI64(8);
-    a[2] = JsonI64(9);
-    let (s, e) = encode_json(JsonArr(a));
+    let a: [JsonI64] = [JsonI64::new(7); 3];
+    a[1] = JsonI64::new(8);
+    a[2] = JsonI64::new(9);
+    let (s, e) = encode_json(JsonArr<JsonI64>::new(a));
     if (e != nil) {
         return enc_err(e);
     }
@@ -719,7 +719,7 @@ entry fn writer_not_finite_after_run(v: f64) -> str {
     w.key("a");
     w.number(f"{1}");
     w.key("bad");
-    let j = JsonF64(v);
+    let j = JsonF64::new(v);
     j.encode(w);
     let e = w.error();
     if (e != nil) {

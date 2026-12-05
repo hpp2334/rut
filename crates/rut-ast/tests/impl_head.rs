@@ -1,7 +1,7 @@
 //! The declared-conformance head clause: `class/struct Name .. impl I1, I2`
 //! parses as a signature-only list on the head (the members stay in the
-//! body), the newtype spelling places it after the wrapped `(T)`, and the
-//! word `impl` stays a plain identifier everywhere off the head.
+//! body), and the word `impl` stays a plain identifier everywhere off the
+//! head.
 
 mod common;
 
@@ -69,10 +69,10 @@ struct Flow<E> impl IntoFlow<E> { e: E; }
 }
 
 #[test]
-fn newtype_impl_clause_follows_the_wrapped_type() {
+fn impl_clause_follows_the_head() {
     let src = "\
-struct JsonI64(i64) impl JsonI64Encode, JsonDecode;
-struct Wrapped(str) impl Enc { pub fn encode(self) -> nil { } }
+struct JsonI64 impl JsonI64Encode, JsonDecode { inner: i64; }
+struct Wrapped impl Enc { inner: str; pub fn encode(self) -> nil { } }
 ";
     let (doc, diags) = parse(src, Mode::Impl);
     let ast = doc.ast();
@@ -80,20 +80,19 @@ struct Wrapped(str) impl Enc { pub fn encode(self) -> nil { } }
     let items = ast.root().items(ast);
 
     let ItemRef::Struct(ch) = items[0] else {
-        panic!("expected a class, got {:?}", items[0]);
+        panic!("expected a struct, got {:?}", items[0]);
     };
     let c = ch.get(ast);
-    assert!(c.newtype, "the positional spelling stays a newtype");
-    assert_eq!(c.impls.len(), 2, "the clause follows the `(T)`");
+    assert_eq!(c.impls.len(), 2, "the clause follows the head");
     let names: Vec<String> = c.impls.iter().map(|&t| ty_name(ast, t)).collect();
     assert_eq!(names, ["JsonI64Encode", "JsonDecode"]);
-    assert_eq!(c.fields.len(), 1, "the synthesized inner field only");
+    assert_eq!(c.fields.len(), 1, "the one field only");
 
     let ItemRef::Struct(ch) = items[1] else {
-        panic!("expected a class, got {:?}", items[1]);
+        panic!("expected a struct, got {:?}", items[1]);
     };
     let c = ch.get(ast);
-    assert!(c.newtype && c.impls.len() == 1 && c.methods.len() == 1);
+    assert!(c.impls.len() == 1 && c.fields.len() == 1 && c.methods.len() == 1);
 }
 
 #[test]

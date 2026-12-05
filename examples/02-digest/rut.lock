@@ -4,6 +4,6 @@
   "format": "rutlock",
   "format_version": 1,
   "deps": [
-    { "pkg": "json",    "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip",    "sha256": "6acad2e6988144c26031253f8a1e43e655ab6e45212d2cdf670390713ffe849c" }
+    { "pkg": "json",    "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip",    "sha256": "6c75337597e677953929476a9689cc20057b507aa3d29022457db0342120a22f" }
   ]
 }

@@ -209,9 +209,8 @@ enum NodeKind {
     Let { modifiers, name: IdentId, ty: Option<NodeId>, init: NodeId },
     Enum { modifiers, name, members: Vec<IdentId> },
     Struct { modifiers, name, generics, requires, fields, methods },
-              // fields first, then methods — a newtype keeps one
-              // synthesized `inner` field plus its body methods; a host
-              // struct is the same node with a host linkage (fields only)
+              // fields first, then methods; a host struct is the same
+              // node with a host linkage (fields only)
     Interface { modifiers, name, generics, methods },           // signatures only
     Primitive { modifiers, name, members },                      // core's boot vocabulary
     Fn     { modifiers, name, generics, params, ret, body },

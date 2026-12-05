@@ -124,16 +124,23 @@ fn a_calc_consumer_runs_through_the_dependency_lane() {
 
 // ---------------------------------------------------------------------
 // flow — the push pipeline (`docs/src/reference/stdlib.md`, the flow
-// page): the spelled adapters at every entry, `map` at two DISTINCT
-// type arguments (R = i32 and R = str), `fold` likewise, the
+// page): the `Flow::new` entries (the wrappers stay the declared
+// IntoFlow rows; their construction is flow's own), `map` at two
+// DISTINCT type arguments (R = i32 and R = str), `fold` likewise, the
 // `ArrFlow::from_flow` + `collected()` sink, a chain feeding the
 // `for_each` member drive (v31: for-of takes a sequence only), and
 // stop through `take`.
 // ---------------------------------------------------------------------
 
 const FLOW_CONSUMER: &str = r#"
-use flow::{ Flow, IntoFlow, FromFlow, ArrFlow, StrFlow };
+use flow::{ Flow, FromFlow, ArrFlow };
 use ink::{ Logger };
+
+fn src<T>(xs: [T]) -> Flow<T> {
+    return Flow::new(fn (emit: fn(T) -> bool) -> nil {
+        for (let x of xs) { if (!emit(x)) { return; } }
+    });
+}
 
 entry fn main() {
     let log = Logger::new("flow");
@@ -142,26 +149,25 @@ entry fn main() {
     nums.push(2);
     nums.push(3);
     nums.push(4);
-    let src: ArrFlow<i32> = ArrFlow(nums);
-    let picked: Flow<i32> = src.into_flow()
+    let picked: Flow<i32> = src(nums)
         .map(fn(x: i32) -> i32 { return x * 10; })
         .filter(fn(x: i32) -> bool { return x > 15; });
     log.info(f"picked={picked.count()}");
     let words: [str] = ["ab", "cde"];
-    let lens: Flow<i32> = ArrFlow(words).into_flow()
+    let lens: Flow<i32> = src(words)
         .map(fn(s: str) -> i32 { return s.len(); });
     let total = lens.fold(0, fn(acc: i32, n: i32) -> i32 { return acc + n; });
     log.info(f"total={total}");
     let out = ArrFlow<i32>::from_flow(
-        ArrFlow([5, 6, 7]).into_flow()
+        src<i32>([5, 6, 7])
             .map(fn(x: i32) -> i32 { return x + 1; })
             .take(2),
     );
     let got: [i32] = out.collected();
     log.info(f"got={got[0]} {got[1]} {got.len()}");
-    let joined = StrFlow("hey").into_flow().fold("", fn(acc: str, c: str) -> str { return f"{acc}{c}"; });
+    let joined = Flow::new(fn (emit: fn(str) -> bool) -> nil { for (let c of "hey") { if (!emit(c)) { return; } } }).fold("", fn(acc: str, c: str) -> str { return f"{acc}{c}"; });
     log.info(f"joined={joined}");
-    let names: Flow<str> = ArrFlow(words).into_flow().map(fn(s: str) -> str { return f"<{s}>"; });
+    let names: Flow<str> = src(words).map(fn(s: str) -> str { return f"<{s}>"; });
     names.for_each(fn (w: str) -> nil {
         log.info(f"w={w}");
     });
@@ -396,12 +402,12 @@ entry fn main() {
         let sv: JsonStr = word!;
         log.info(f"s={sv.get()}");
     }
-    let (j, ej) = encode_json(JsonI64(7));
+    let (j, ej) = encode_json(JsonI64::new(7));
     if (ej == nil) {
         let t: str = j!;
         log.info(f"enc={t}");
     }
-    let (j2, ej2) = encode_json(JsonStr("out"));
+    let (j2, ej2) = encode_json(JsonStr::new("out"));
     if (ej2 == nil) {
         let t2: str = j2!;
         log.info(f"enc2={t2}");

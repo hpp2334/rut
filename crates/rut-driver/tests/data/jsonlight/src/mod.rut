@@ -9,7 +9,7 @@ use json::{JsonI64, JsonStr, JsonBool, JsonF64, JsonArr, SOpt};
 // manufacture, at the call site, forever.
 
 entry fn enc_i(v: i64) -> str {
-    let (s, e) = encode_json(JsonI64(v));
+    let (s, e) = encode_json(JsonI64::new(v));
     if (e != nil) { return "ERR"; }
     let doc: str = s!;
     return doc;
@@ -47,9 +47,9 @@ entry fn dec_f(s: str) -> str {
 // [T] rides the BASE (no peers needed) — through JsonArr, the base's
 // structural-array wrapper
 entry fn enc_a() -> ?str {
-    let a: [JsonI64] = [JsonI64(1); 2];
-    a[1] = JsonI64(2);
-    let (s, e) = encode_json(JsonArr(a));
+    let a: [JsonI64] = [JsonI64::new(1); 2];
+    a[1] = JsonI64::new(2);
+    let (s, e) = encode_json(JsonArr<JsonI64>::new(a));
     if (e != nil) { return nil; }
     return s;
 }

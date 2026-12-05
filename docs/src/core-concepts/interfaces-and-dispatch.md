@@ -18,12 +18,13 @@ they are worth internalizing before any syntax:
 - **interface = declared capability** — a type opts in by naming the
   interface on its head; the clause is a declaration, not a second
   member home.
-- **newtype = manufacture** — a wrapper struct manufactures a member
-  home for a type that cannot carry one (a primitive, a composite);
-  the call site spells the manufacture, every time.
+- **wrapper = manufacture** — a one-field wrapper struct manufactures
+  a member home for a type that cannot carry one (a primitive, a
+  composite); the call site spells the manufacture through the
+  wrapper's own constructor method (`JsonI64::new(..)`), every time.
 - **marker = designation** — the one bracket marker, `[disposal]`, is
-  an engine hook (the cell-death call), not polymorphism; the call form
-  `Type(..)` is the newtype mint, not a designated member. An empty
+  an engine hook (the cell-death call), not polymorphism; no marker
+  arms a call form (v31 retired `[constructor]`/`[iterable]`). An empty
   interface is the other kind of marker: a type designates itself by
   naming it.
 - **closed struct = engine value** — `Future<T>` and `RunContext` are
@@ -88,9 +89,7 @@ area = 12
   it implements on its head (`struct Point impl Area { .. }`). The
   clause declares conformance; the body supplies the members.
 
-An enum is variants only; its helpers are free functions. A newtype
-struct's optional body declares methods only (the wrapped position is
-its sole field).
+An enum is variants only; its helpers are free functions.
 
 ## Interface-typed values
 

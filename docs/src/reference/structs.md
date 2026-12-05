@@ -273,104 +273,86 @@ area=9
   concrete origin is known (a non-generic async method itself is
   always reached: the never-reached cases above are the only ones).
 
-## The call form — the newtype mint
+## The call form — none
 
-`Type(..)` is the newtype mint ONLY. A positional decl
-`struct Meters(f64);` constructs through the call; a braced struct
-(fields in `{ }`) has NO call form:
-
-```rut
-use ink::{ Logger };
-
-struct Meters(f64);
-
-entry fn main() {
-    let log = Logger::new("t");
-    let d = Meters(2.0);              // the newtype mint
-    log.info(f"{d.inner}");
-}
-```
-
-```text
-2
-```
-
-A braced struct constructs through its struct methods
-(`Point::new(..)`, `Rect::from_square(..)`, `Version::parse(..)`) or a
-record literal (`Point { .. }`) where every field is visible. The call
-form on one refuses:
+A struct has NO call form. `Type(..)` refuses — locally, through a
+module path, and across a used surface — because both spellings that
+ever armed it are gone: v31 retires the `[constructor]` designation,
+and the one-construction law retires the newtype's positional mint.
+The refusal names the two surviving construction surfaces:
 
 ```text
 `Point` is not callable — construct through a struct method (`Point::new(..)`) or a record literal (`Point { .. }`) where every field is visible
 ```
 
-- **Mint, not a mechanism.** `Meters(2.0)` is the newtype's own
-  positional construction — the call wraps the sole field, nothing
-  more. `Meters` as a bare (non-call) expression stays an error: the
-  construction surface is the call form `Type(..)`, never the bare
-  name.
-- **Only the positional decl takes it.** A braced struct — even one
-  with a single `inner` field — has no call construction of its own,
-  and no member or spelling adds one.
-- **The mint is ungated.** `JsonI64(64)` works wherever the newtype's
-  name is visible — the wrapper route ([interfaces](interfaces.md))
-  relies on exactly this spelled, per-call manufacture; validation
-  belongs on the methods the body declares.
+A struct constructs through its struct methods (`Point::new(..)`,
+`Rect::from_square(..)`, `Version::parse(..)`) or a record literal
+(`Point { .. }`) where every field is visible. A bare (non-call) type
+name stays an error too: the construction surface is the method, never
+the name.
 
-## Newtypes: the one-field wrapper
+- **The one-name law.** A free fn named `Point` and a struct `Point`
+  cannot both spell in one file: the one-name law refuses the second
+  (`duplicate name ` + "`Point`" + ` — the struct already declares it in this file`).
+  No call form competes with a fn because there is no call form.
+- **Named constructors are the surface.** `new`, `from_square`, `parse`,
+  `open`, `default` — every struct method keeps its place; the member
+  call IS the construction (`Point::new(..)`), and its arity/visibility
+  laws are the ordinary member call's.
+- **Try-construction returns the nullable**: a struct method
+  `fn parse(s: str) -> ?Version` answers `nil` on failure.
+- **No parameter properties**: parameters are parameters — the
+  `Self { field: name }` literal makes the param→field mapping explicit.
 
-`struct Name(Wrapped);` — the positional one-field decl. It IS an
-ordinary struct: exactly one field, `inner`, of the wrapped type. The
-positional spelling is the one decl that takes the call form —
-`Name(value)` mints it (the call form law above). An optional body
-follows the head and declares **methods only** — the wrapped position
-is the sole field, so a field in that body diagnoses:
+## The one-field wrapper
+
+A wrapper is an ordinary one-field struct: field `inner`, of the
+wrapped type, plus a struct-method constructor (`pub fn new(v: T) ->
+Self`) when construction is the published API — one shape grammar, one
+construction path:
 
 ```rut
-struct JsonI64(i64) {
+struct JsonI64 {
+    inner: i64;
+
+    pub fn new(v: i64) -> Self { return Self { inner: v }; }
     pub fn encode(self, w: JsonWriter) -> nil { w.number(f"{self.inner}"); }
 }
-struct JsonI32(i32);              // the bare wrappers keep the positional
-struct JsonF64(f64);              // spelling — one per wrapped type
+struct JsonI32 { inner: i32; }    // where only the module builds it,
+                                  // no constructor method is needed
 
-dump(JsonI64(64));               // manufacture at the boundary
+dump(JsonI64::new(64));           // construct at the boundary
 ```
 
 - **The wrapped type is unrestricted** — primitives, composites,
-  tuples, fn types, another module's struct: `struct Opt(?i64);`,
-  `struct Pair((i32, str));`, `struct Cb(fn(i32) -> str);` are all legal.
-  The wrapped position is the **sole field**, never a second member
-  home — that is the point. A wrapper is how a primitive or a
-  third-party type gains a capability satisfaction can't reach: declare
-  the wrapper, spell the methods in its optional body, hand the wrapper
-  across the boundary.
+  tuples, fn types, another module's struct: `?i64`, `(i32, str)`,
+  `fn(i32) -> str` are all legal field types. The field is the **sole
+  member home** for the wrapped value — that is the point. A wrapper is
+  how a primitive or a third-party type gains a capability satisfaction
+  can't reach: declare the wrapper, spell the methods in its body,
+  hand the wrapper across the boundary.
 - **No auto-insertion, ever.** `dump(64)` is an error forever; the
-  capability exists exactly where the mint is spelled. And no
-  implicit forwarding: the wrapper exposes exactly its own members —
-  `inner` (the ordinary field, ordinary visibility) and the methods its
-  body declares.
+  capability exists exactly where the constructor method is spelled.
+  And no implicit forwarding: the wrapper exposes exactly its own
+  members — `inner` (the ordinary field, ordinary visibility) and the
+  methods its body declares.
 - **The naming law**: wrappers are named for what they wrap (`JsonI64`,
   never `JsonExt`). Per-type wrappers with type-specific bodies when
   the bodies differ; a generic wrapper covers the uniform cases:
-  `struct DebugWrap<T>(T);`.
-- **The generic instantiation law**: a binder is determined by the
-  wrapped argument when it appears there (`struct Tail<T>([T]);` →
-  `Tail([1, 2])` is a `Tail<i32>`), or by explicit type arguments at
-  the call (`Converter<i32>("64")` — `struct Converter<T>(str);`
-  cannot infer, the binder is not in `str`). If any binder is
-  undetermined, the call spells ALL binders — all-or-nothing:
-  `struct Pair<A, B>(i32);` accepts `Pair<i32, str>(7)`, never
-  `Pair<i32>(7)`.
+  `struct DebugWrap<T> { inner: T; }`.
+- **The generic instantiation law**: a constructor method's binders
+  come from explicit type arguments or the expected type — never from
+  the argument's shape (`JsonArr<JsonI64>::new(a)` — spell ALL binders
+  or none; `let w: DebugWrap<i32> = DebugWrap::new(9)` takes them from
+  the annotation). An undetermined binder refuses with the
+  annotate-the-binding diagnostic, exactly like a generic fn call.
 - **The third-party adapter** (the orphan case, dissolved):
-  `struct TheirJson(TheirType);` plus a body `encode` hands THEIR
-  type the capability — consumers manufacture `TheirJson(x)` from their
-  own modules; the newtype flag rides the struct's surface row like the
-  struct itself does.
-- A braced struct — even one with a single `inner` field — has no call
-  construction of its own: the call form is the newtype mint, and the
-  positional spelling is the one that provides it.
+  `struct TheirJson { inner: TheirType; }` plus a body `encode` hands
+  THEIR type the capability — consumers manufacture `TheirJson::new(x)`
+  from their own modules; the `pub` method crosses on the struct's
+  surface row like the struct itself does.
 
-At runtime the construction mints a real cell: the wrapper is a value
+At runtime the construction builds a real cell: the wrapper is a value
 like every struct.
 
 ## Reference semantics and equality

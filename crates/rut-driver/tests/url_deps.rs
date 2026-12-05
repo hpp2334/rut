@@ -901,7 +901,7 @@ fn codec_world(tag: &str) -> (rut_testkit::Scratch, Vec<u8>, String) {
     write(
         &root.join("codec"),
         "src/mod.rut",
-        "pub interface Coded {\n    fn coded(self) -> str;\n}\n\npub struct CodedStr(str) {\n    pub fn coded(self) -> str {\n        return self.inner;\n    }\n}\n\npub fn encode(s: str) -> str {\n    return CodedStr(s).coded();\n}\n",
+        "pub interface Coded {\n    fn coded(self) -> str;\n}\n\npub struct CodedStr {\n    inner: str;\n\n    pub fn new(v: str) -> Self {\n        return Self { inner: v };\n    }\n\n    pub fn coded(self) -> str {\n        return self.inner;\n    }\n}\n\npub fn encode(s: str) -> str {\n    return CodedStr::new(s).coded();\n}\n",
     );
     // zeta — packs codec as a declared-but-unused (source) group
     write(

@@ -71,7 +71,7 @@ Contextual words — ordinary identifiers elsewhere:
 | `super` | only inside `pub(super)` |
 | `break` / `continue` | loop control — exit the loop / next iteration (see [Control flow and when](control-flow.md)) |
 | `host` | a host pkg's row — `host fn` / `host struct`, declaration files only (see [Host fns and declaration files](host-fns.md)) |
-| `impl` | the head's interface clause — `struct C impl I, J { .. }` / `struct S impl I { .. }`, after the generics/`requires` (and a newtype's `(T)`); outside a type head the word is unclaimed (see [Interfaces and dispatch](interfaces.md)) |
+| `impl` | the head's interface clause — `struct C impl I, J { .. }` / `struct S impl I { .. }`, after the generics/`requires`; outside a type head the word is unclaimed (see [Interfaces and dispatch](interfaces.md)) |
 | `primitive` | core's ambient boot vocabulary — `primitive <boot> { .. }`, a top-level item legal only in `core` ([host fns](host-fns.md)) |
 | `disposal` | the one bracket marker — `[disposal] fn` designates a body method as the cell-death hook (before visibility: `[disposal] pub fn ..`); the set is closed and engine-owned, every other bracket word refused ([interfaces](interfaces.md)) |
 
@@ -135,16 +135,16 @@ sugar over it.
   `str`, `bytes`.
 - **Functions and methods are lower_snake_case** — `unwrap_or(d)`,
   `push(v)`, `checked_add(y)`, `string_len(s)`.
-- **Construction is the record literal or a method call; the call form
-  is the newtype mint.** A struct whose fields are all visible at the
+- **Construction is the record literal or a struct-method call; no
+  call form exists.** A struct whose fields are all visible at the
   site is open — `Point { x: 1, y: 2 }` builds it directly. Sealed
   structs construct through their own struct methods: `Rect::new(3, 4)`,
   `Rect::from(other)`, `Version::parse(s)` — see
-  [Structs and records](structs.md). The call form `Name(value)`
-  belongs to the newtype decl alone: `struct JsonI64(i64);` constructs
-  as the call `JsonI64(64)` — the compiler-provided positional mint
-  (see [Newtypes](structs.md#newtypes-the-one-field-wrapper)); a braced
-  struct has no call form. Only the
+  [Structs and records](structs.md). A struct has NO call form:
+  construction is a struct method (`Point::new(..)`) or a record
+  literal (`Point { .. }`) where every field is visible; `Type(..)`
+  refuses (v31 retired the `[constructor]` designation, and the
+  newtype mint died with its positional grammar). Only the
   primitives' own type-method surfaces keep the other call forms:
   `bytes::zeroed(n)`, `bytes::from(a)`, `opaque(v)`, and the repeat
   `[v; n]` (see

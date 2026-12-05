@@ -470,10 +470,12 @@ fn stale_versions_reject_stale_artifacts() {
     // is {0, 1}) and the retired marker words leaving `WELL_KNOWN`;
     // v32 the type question's one spelling — the `type_id<T>()` call
     // and the `is` keyword die (their well-known rows leave the table,
-    // and the probe opcodes 39/40 are withdrawn — the v12 precedent)
+    // and the probe opcodes 39/40 are withdrawn — the v12 precedent);
+    // v33 the one-construction law — the surface type row drops its
+    // `newtype` byte (no call form survives)
     let out = compiled("app_main", "entry fn main() -> i32 { return 4; }");
     let prog = out.program.expect("program");
     let bytes = rut_core::binary::encode(&prog);
-    assert_eq!(&bytes[4..8], &32u32.to_le_bytes(), "the header carries v32");
+    assert_eq!(&bytes[4..8], &33u32.to_le_bytes(), "the header carries v33");
     assert!(rut_core::binary::decode(&bytes).is_ok());
 }

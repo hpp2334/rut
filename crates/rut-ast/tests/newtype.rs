@@ -1,163 +1,141 @@
-//! The positional one-field struct decl — `struct Name(Wrapped);`: the
-//! newtype spelling. The decl DESUGARS at the parse to the ordinary
-//! one-field struct (`inner` field, `newtype: true`), so every
-//! downstream machine sees a struct; the tests pin the desugared shape,
-//! the generic and bounded heads, the printed-back spelling, and the
-//! malformed forms.
+//! The positional one-field struct spelling is REFUSED — the
+//! one-construction law: a struct has one shape grammar (the braced
+//! field list) and one call-form constructor (the designated
+//! — there is no call form at all). Every scenario pins the one hard
+//! diagnostic and the fence: the following item survives.
 
 mod common;
 
 use common::parse;
 use rut_ast::parser::Mode;
-use rut_ast::{FieldRef, ItemRef, TyRef, Vis};
+use rut_ast::ItemRef;
+
+const REFUSAL: &str = "declares its fields in a braced body";
 
 #[test]
-fn positional_decl_desugars_to_one_inner_field() {
-    let src = "struct JsonI64(i64);\n";
-    let (doc, diags) = parse(src, Mode::Impl);
-    let ast = doc.ast();
-    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
-    let items = ast.root().items(ast);
-    let ItemRef::Struct(ch) = items[0] else {
-        panic!("expected a struct, got {:?}", items[0]);
-    };
-    let c = ch.get(ast);
-    assert_eq!(ast.name(c.name.ident), "JsonI64");
-    assert!(c.newtype, "the positional spelling arms the flag");
-    assert!(c.generics.is_empty() && c.requires.is_empty() && c.methods.is_empty());
-    assert_eq!(c.fields.len(), 1, "exactly the wrapped field");
-    let FieldRef::Field(fh) = c.fields[0] else {
-        panic!("the inner field, got {:?}", c.fields[0]);
-    };
-    let fd = fh.get(ast);
-    assert_eq!(ast.name(fd.name.ident), "inner");
-    assert_eq!(fd.vis(), None, "the field rides the module-private default");
-    assert!(!fd.is_static() && fd.init.is_none());
-    // the wrapped type is the field's type node — the same span as the
-    // spelled `(i64)` parens' interior
-    let TyRef::Path(t) = fd.ty else {
-        panic!("expected a path type, got {:?}", fd.ty);
-    };
-    let segs = &t.get(ast).segs;
-    assert_eq!(segs.len(), 1);
-    assert_eq!(ast.name(segs[0].name.ident), "i64");
+fn positional_decl_refused() {
+    let src = "struct W(i64);\n";
+    let (_, diags) = parse(src, Mode::Impl);
+    assert!(
+        diags.iter().any(|d| d.msg.contains(REFUSAL)),
+        "{src}: the positional spelling is refused: {diags:?}"
+    );
 }
 
 #[test]
-fn generic_newtype_head_parses() {
+fn generic_positional_head_refused() {
     // the binder IN the wrapped arg (`Tail<T>([T])`) and the blanket
-    // wrapper (`DebugWrap<T>(T)`) — both ordinary generic heads
-    for (src, wrapped) in [
-        ("struct Tail<T>([T]);\n", "[T]"),
-        ("struct DebugWrap<T>(T);\n", "T"),
-        ("struct M<T>(Vec<Future<T>>);\n", "composite"),
-    ] {
-        let (doc, diags) = parse(src, Mode::Impl);
-        let ast = doc.ast();
-        assert!(diags.is_empty(), "{src}: expected a clean parse: {diags:?}");
-        let items = ast.root().items(ast);
-        let ItemRef::Struct(ch) = items[0] else {
-            panic!("{src}: expected a struct, got {:?}", items[0]);
-        };
-        let c = ch.get(ast);
-        assert!(c.newtype, "{src}");
-        assert_eq!(c.generics.len(), 1, "{src}");
-        assert_eq!(c.fields.len(), 1, "{src}");
-        let _ = wrapped;
+    // wrapper (`DebugWrap<T>(T)`) — every head shape refuses alike
+    for src in ["struct Tail<T>([T]);\n", "struct DebugWrap<T>(T);\n"] {
+        let (_, diags) = parse(src, Mode::Impl);
+        assert!(
+            diags.iter().any(|d| d.msg.contains(REFUSAL)),
+            "{src}: the positional spelling is refused: {diags:?}"
+        );
     }
 }
 
 #[test]
-fn bounded_generic_newtype_head_parses() {
-    // the struct `requires` grammar composes with the positional form
+fn bounded_generic_positional_head_refused() {
+    // the struct `requires` grammar composes with the head — the `(`
+    // after it is still the refusal
     let src = "struct HashWrap<K requires Hashable>(K);\n";
-    let (doc, diags) = parse(src, Mode::Impl);
-    let ast = doc.ast();
-    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
-    let items = ast.root().items(ast);
-    let ItemRef::Struct(ch) = items[0] else {
-        panic!("expected a struct, got {:?}", items[0]);
-    };
-    let c = ch.get(ast);
-    assert!(c.newtype);
-    assert_eq!(c.generics.len(), 1);
-    assert_eq!(c.requires.len(), 1, "the bound rides the head");
+    let (_, diags) = parse(src, Mode::Impl);
+    assert!(
+        diags.iter().any(|d| d.msg.contains(REFUSAL)),
+        "{src}: the positional spelling is refused: {diags:?}"
+    );
 }
 
 #[test]
-fn pub_newtype_decl_parses() {
+fn pub_positional_decl_refused() {
     let src = "pub struct TheirJson(TheirType);\n";
-    let (doc, diags) = parse(src, Mode::Impl);
-    let ast = doc.ast();
-    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
-    let items = ast.root().items(ast);
-    let ItemRef::Struct(ch) = items[0] else {
-        panic!("expected a struct, got {:?}", items[0]);
-    };
-    let c = ch.get(ast);
-    assert_eq!(c.vis(), Vis::Pub);
-    assert!(c.newtype);
+    let (_, diags) = parse(src, Mode::Impl);
+    assert!(
+        diags.iter().any(|d| d.msg.contains(REFUSAL)),
+        "{src}: the positional spelling is refused: {diags:?}"
+    );
 }
 
 #[test]
-fn wrapped_type_may_be_any_type_term() {
-    // composites, tuples, fn types, nullables — the wrapped position is
-    // a FIELD type, not an impl target
+fn wrapped_type_form_does_not_matter() {
+    // composites, tuples, fn types, nullables — the refusal is the
+    // GRAMMAR's, not the wrapped term's
     for src in [
         "struct Pair((i32, str));\n",
         "struct Cb(fn(i32) -> str);\n",
         "struct Opt(?i64);\n",
         "struct Arr([[i32]]);\n",
     ] {
-        let (doc, diags) = parse(src, Mode::Impl);
-        let ast = doc.ast();
-        assert!(diags.is_empty(), "{src}: {diags:?}");
-        let items = ast.root().items(ast);
-        let ItemRef::Struct(ch) = items[0] else {
-            panic!("{src}: expected a struct, got {:?}", items[0]);
-        };
-        let c = ch.get(ast);
-        assert!(c.newtype && c.fields.len() == 1, "{src}");
+        let (_, diags) = parse(src, Mode::Impl);
+        assert!(
+            diags.iter().any(|d| d.msg.contains(REFUSAL)),
+            "{src}: the positional spelling is refused: {diags:?}"
+        );
     }
 }
 
 #[test]
-fn empty_parens_diagnose() {
+fn empty_parens_refused() {
     let (_, diags) = parse("struct Foo();\n", Mode::Impl);
     assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("wraps exactly one type")),
-        "the empty positional form names the fix: {diags:?}"
+        diags.iter().any(|d| d.msg.contains(REFUSAL)),
+        "the empty positional form refuses under the one diag: {diags:?}"
     );
 }
 
 #[test]
-fn body_after_positional_form_parses_as_methods() {
-    // the wrapped type keeps the position; an optional body declares
-    // methods only
-    let (doc, diags) = parse(
-        "struct Foo(i32) { fn get(self) -> i32 { return self.inner; } }\n",
+fn body_after_positional_form_refused() {
+    // the method-only body spelling dies with the mode — the `(` is
+    // the refusal either way
+    let (_, diags) = parse(
+        "struct Foo(i32) { fn get(self) -> i32 { return 0; } }\n",
         Mode::Impl,
     );
-    assert!(diags.is_empty(), "a method-only body is legal: {diags:?}");
+    assert!(
+        diags.iter().any(|d| d.msg.contains(REFUSAL)),
+        "the positional spelling is refused: {diags:?}"
+    );
+}
+
+#[test]
+fn next_item_survives_the_fence() {
+    // identity damage → an ErrorNode in the item list; the next
+    // item's own parse is untouched
+    let src = "struct W(i64);\nfn after() -> i32 { return 7; }\n";
+    let (doc, diags) = parse(src, Mode::Impl);
+    assert!(
+        diags.iter().any(|d| d.msg.contains(REFUSAL)),
+        "{src}: the refusal names the braced fix: {diags:?}"
+    );
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    assert!(items.len() == 2, "both items land: {:?}", items.len());
+    assert!(
+        matches!(items[0], ItemRef::Error(_)),
+        "the refused decl fences as an ErrorNode"
+    );
+    let ItemRef::Fn(fh) = items[1] else {
+        panic!("the following fn survives, got {:?}", items[1]);
+    };
+    let f = fh.get(ast);
+    assert_eq!(ast.name(f.name.ident), "after");
+    assert!(f.body.is_some(), "the survivor keeps its body");
+}
+
+#[test]
+fn braced_one_field_equivalent_parses_clean() {
+    // the law's replacement spelling: the one-field braced body
+    let src = "struct W { inner: i64; }\n";
+    let (doc, diags) = parse(src, Mode::Impl);
+    assert!(diags.is_empty(), "{src}: clean: {diags:?}");
     let ast = doc.ast();
     let ItemRef::Struct(ch) = ast.root().items(ast)[0] else {
         panic!("expected a struct");
     };
     let c = ch.get(ast);
-    assert!(c.newtype && c.fields.len() == 1 && c.methods.len() == 1);
-}
-
-#[test]
-fn field_in_newtype_body_diagnoses() {
-    let (_, diags) = parse("struct Foo(i32) { n: i32; }\n", Mode::Impl);
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("wrapped type is its only field")),
-        "a newtype body declares methods only: {diags:?}"
-    );
+    assert_eq!(c.fields.len(), 1);
+    assert!(c.methods.is_empty());
 }
 
 #[test]

@@ -2,15 +2,16 @@
 //! trait/impl fork, spelled in the new surface. An `interface Name<..>`
 //! is an observed capability, satisfied STRUCTURALLY by pub inherent
 //! members; `requires` bounds gate generic instantiations and prove the
-//! widening; wrapper newtype structs (`struct W<T>(inner);`) manufacture
+//! widening; wrapper structs (`struct W<T> { inner: T; .. }`) manufacture
 //! capability. The tests here execute: a bound-spelled generic fn whose
 //! bound-parameter signature resolves over two satisfying structs, the
-//! wrapper-construction inference (`let w = JsonW(t);` binds T from the
-//! wrapped arg) dispatching per instantiation, per-monomorphization
-//! dispatch inside generic fn bodies, the itable fill for a
-//! generic-interface instantiation (branch-merged origins), generic
-//! INSTANCE-method frames computing like free fns, and deterministic
-//! generic-instance emission (two compiles, byte-identical binaries).
+//! designated-construction call (`JsonW<i64>::new(t)` — explicit binders, the
+//! ordinary method-call law) dispatching per instantiation,
+//! per-monomorphization dispatch inside generic fn bodies, the itable
+//! fill for a generic-interface instantiation (branch-merged origins),
+//! generic INSTANCE-method frames computing like free fns, and
+//! deterministic generic-instance emission (two compiles, byte-identical
+//! binaries).
 
 use rut_ast::parser::Mode;
 
@@ -118,19 +119,20 @@ fn trait_parameter_in_the_impl_methods_signature_resolves() {
     );
 }
 
-/// the wrapper-construction inference: `let w = JsonW(t);` binds the
-/// wrapper's T from the wrapped arg (the unified-wrapper law), and each
-/// instantiation widens to its own `Src<T>` slot and dispatches there
+/// the wrapper's construction: `JsonW<i64>::new(t)` spells its binders
+/// explicitly (the constructor method's own law — no inference from the
+/// argument), and each instantiation widens to its own `Src<T>` slot
+/// and dispatches there
 #[test]
 fn widening_dispatches_to_the_instantiated_template() {
     let mut vm = boot(
-        "interface Src<T> { fn get(self) -> T; }\n         struct JsonW<T>(T) impl Src<T> {\n\n             pub fn get(self) -> T { return self.inner; }\n         \n}\n                  fn grab_i(w: Src<i64>) -> i64 { return w.get(); }\n         fn grab_s(w: Src<str>) -> i64 { return w.get().len() as i64; }\n         entry fn main() -> i64 {\n             let t = 41 as i64;\n             let w = JsonW(t);\n             let s = JsonW(\"hi\");\n             return grab_i(w) + grab_s(s);\n         }\n",
+        "interface Src<T> { fn get(self) -> T; }\n         struct JsonW<T> impl Src<T> {\n             inner: T;\n\n             pub fn new(v: T) -> Self { return Self { inner: v }; }\n             pub fn get(self) -> T { return self.inner; }\n         \n}\n                  fn grab_i(w: Src<i64>) -> i64 { return w.get(); }\n         fn grab_s(w: Src<str>) -> i64 { return w.get().len() as i64; }\n         entry fn main() -> i64 {\n             let t = 41 as i64;\n             let w = JsonW<i64>::new(t);\n             let s = JsonW<str>::new(\"hi\");\n             return grab_i(w) + grab_s(s);\n         }\n",
     )
     .expect("compiles");
     let r: i64 = vm.call("main", ()).expect("runs");
     assert_eq!(
         r, 43,
-        "JsonW(t) is JsonW<i64> (41); JsonW(\"hi\") is JsonW<str> (len 2)"
+        "JsonW<i64>::new(t) is the 41 wrapper; JsonW<str>::new(\"hi\") is the len-2 wrapper"
     );
 }
 
@@ -156,7 +158,7 @@ fn generic_fn_body_dispatches_per_monomorphization() {
 #[test]
 fn vtable_row_is_filled_for_the_instantiation() {
     let mut vm = boot(
-        "interface Src<T> { fn get(self) -> T; }\n         struct IntW(i64) impl Src<i64> {\n pub fn get(self) -> i64 { return self.inner; } \n}\n                  struct AltW(i64) impl Src<i64> {\n pub fn get(self) -> i64 { return self.inner + 100; } \n}\n                  entry fn main() -> i64 {\n             let a: Src<i64> = IntW(5);\n             let b: Src<i64> = AltW(6);\n             let pick: Src<i64> = a;\n             let pick2: Src<i64> = b;\n             let use_b = 6 == 6;\n             if (use_b) {\n                 pick2 = AltW(7);\n             }\n             return pick.get() + pick2.get();\n         }\n",
+        "interface Src<T> { fn get(self) -> T; }\n         struct IntW impl Src<i64> {\n             inner: i64;\n\n             pub fn new(v: i64) -> Self { return Self { inner: v }; }\n             pub fn get(self) -> i64 { return self.inner; } \n}\n                  struct AltW impl Src<i64> {\n             inner: i64;\n\n             pub fn new(v: i64) -> Self { return Self { inner: v }; }\n             pub fn get(self) -> i64 { return self.inner + 100; } \n}\n                  entry fn main() -> i64 {\n             let a: Src<i64> = IntW::new(5);\n             let b: Src<i64> = AltW::new(6);\n             let pick: Src<i64> = a;\n             let pick2: Src<i64> = b;\n             let use_b = 6 == 6;\n             if (use_b) {\n                 pick2 = AltW::new(7);\n             }\n             return pick.get() + pick2.get();\n         }\n",
     )
     .expect("compiles");
     let r: i64 = vm.call("main", ()).expect("runs");
@@ -343,7 +345,7 @@ fn empty_interface_is_a_marker() {
 #[test]
 fn generic_impl_substitutes_per_instantiation() {
     let out = compile(
-        "interface IntoFlow<E> { fn into(self) -> E; }\nstruct W<T>(T) impl IntoFlow<T> { pub fn into(self) -> T { return self.inner; } }\nfn take(w: IntoFlow<i64>) -> i64 { return w.into(); }\nentry fn main() -> i32 { let w: IntoFlow<i64> = W(5 as i64); return take(w) as i32; }\n",
+        "interface IntoFlow<E> { fn into(self) -> E; }\nstruct W<T> impl IntoFlow<T> { inner: T; \n pub fn new(v: T) -> Self { return Self { inner: v }; } \n pub fn into(self) -> T { return self.inner; } }\nfn take(w: IntoFlow<i64>) -> i64 { return w.into(); }\nentry fn main() -> i32 { let w: IntoFlow<i64> = W<i64>::new(5 as i64); return take(w) as i32; }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
 }

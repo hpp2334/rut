@@ -1718,7 +1718,7 @@ msgstr ""
 #: src/tutorial/functions.md:242 src/tutorial/types.md:314
 #: src/tutorial/interfaces.md:379 src/tutorial/errors.md:241
 #: src/tutorial/modules.md:296 src/tutorial/async.md:206
-#: src/tutorial/stdlib.md:449
+#: src/tutorial/stdlib.md:456
 msgid "Put it together"
 msgstr ""
 
@@ -3159,20 +3159,19 @@ msgstr ""
 #: src/tutorial/interfaces.md:66
 msgid ""
 "**The clause is the declaration** — after the head's generics and `requires` "
-"bounds (and after the wrapped `(T)` of a newtype): `struct Circle impl "
-"Shape`, `struct Row impl JsonSerialize`, `struct JsonI64(i64) impl "
-"JsonSerialize`, `struct Flow<E> impl IntoFlow<E>`. Each entry is a type "
-"path; a foreign interface must be `use`d in the type's own module."
+"bounds: `struct Circle impl Shape`, `struct Row impl JsonSerialize`, `struct "
+"JsonI64 impl JsonSerialize`, `struct Flow<E> impl IntoFlow<E>`. Each entry "
+"is a type path; a foreign interface must be `use`d in the type's own module."
 msgstr ""
 
-#: src/tutorial/interfaces.md:72
+#: src/tutorial/interfaces.md:71
 msgid ""
 "**Signatures must match** — receiver presence (spelled or not), parameter "
 "types, return type, and `async` spelling, exactly. A member that is almost "
 "right is not right: the diagnostic names the first mismatching member."
 msgstr ""
 
-#: src/tutorial/interfaces.md:76
+#: src/tutorial/interfaces.md:75
 msgid ""
 "**Members must be public.** Any `pub(..)` form counts, but the proof "
 "requires the member to be public; a private member fails it. A package-local "
@@ -3180,14 +3179,14 @@ msgid ""
 "package."
 msgstr ""
 
-#: src/tutorial/interfaces.md:80
+#: src/tutorial/interfaces.md:79
 msgid ""
 "**Members live in the type's own body**, where the type is declared. `pub fn "
 "area(self) -> f64 { .. }` inside `struct Circle { .. }` is where the members "
 "come from; the clause is not a second member home."
 msgstr ""
 
-#: src/tutorial/interfaces.md:83
+#: src/tutorial/interfaces.md:82
 msgid ""
 "**Only the type's own members count.** A used package's type implements "
 "through the members its own module spells; you cannot add members to a "
@@ -3195,32 +3194,31 @@ msgid ""
 "that lacks them or that omits the clause."
 msgstr ""
 
-#: src/tutorial/interfaces.md:87
+#: src/tutorial/interfaces.md:86
 msgid ""
 "**The empty interface is a marker** — a type opts in by naming it (`struct "
 "Token impl Mark { .. }`). It is never vacuous truth."
 msgstr ""
 
-#: src/tutorial/interfaces.md:89
+#: src/tutorial/interfaces.md:88
 msgid ""
 "**Extra members are legal** — the body may carry more than the interface "
 "requires."
 msgstr ""
 
-#: src/tutorial/interfaces.md:92
+#: src/tutorial/interfaces.md:91
 msgid "The body is the member home"
 msgstr ""
 
-#: src/tutorial/interfaces.md:94
+#: src/tutorial/interfaces.md:93
 msgid ""
 "A type's own methods — struct methods like `new`, instance methods, helpers "
-"— live in the type's body: after the fields of a braced type, or in the "
-"optional body after the wrapped position of a newtype. A generic type's "
-"binders sit on the type head, so `struct Box<T> { .. }` gives every body "
-"method its `T`; `requires` bounds ride the head too."
+"— live in the type's body, after its fields. A generic type's binders sit on "
+"the type head, so `struct Box<T> { .. }` gives every body method its `T`; "
+"`requires` bounds ride the head too."
 msgstr ""
 
-#: src/tutorial/interfaces.md:100
+#: src/tutorial/interfaces.md:98
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -3243,29 +3241,29 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/interfaces.md:124
+#: src/tutorial/interfaces.md:122
 msgid ""
 "Every member the declaration proof reads comes from here — the public "
 "members of the type's body, and nothing else."
 msgstr ""
 
-#: src/tutorial/interfaces.md:127
+#: src/tutorial/interfaces.md:125
 msgid "Using interface values"
 msgstr ""
 
-#: src/tutorial/interfaces.md:129
+#: src/tutorial/interfaces.md:127
 msgid ""
 "An interface name in type position is the bare name. Four forms, one law "
 "each — reading the declaration at the boundary, never a search:"
 msgstr ""
 
-#: src/tutorial/interfaces.md:132
+#: src/tutorial/interfaces.md:130
 msgid ""
 "**Interface-typed parameters accept any declared implementer** — write the "
 "function once, call it with each concrete type:"
 msgstr ""
 
-#: src/tutorial/interfaces.md:135
+#: src/tutorial/interfaces.md:133
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -3300,7 +3298,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/interfaces.md:172
+#: src/tutorial/interfaces.md:170
 msgid ""
 "The boundary reads the value's declaration — each call above admits the "
 "argument because its type's head names `Shape`. A type whose head does not "
@@ -3308,13 +3306,13 @@ msgid ""
 "declaration:"
 msgstr ""
 
-#: src/tutorial/interfaces.md:192
+#: src/tutorial/interfaces.md:190
 msgid ""
 "**Typed lets are declared-conformance assertions** — the annotation asks "
 "whether the declaration names the interface:"
 msgstr ""
 
-#: src/tutorial/interfaces.md:195
+#: src/tutorial/interfaces.md:193
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -3337,7 +3335,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/interfaces.md:219
+#: src/tutorial/interfaces.md:217
 msgid ""
 "**Heterogeneous containers** hold mixed implementers behind the interface "
 "name. Inside a single-typed context calls bind directly; iterating a "
@@ -3345,7 +3343,7 @@ msgid ""
 "mis-guessing costs one hop, never wrong behavior:"
 msgstr ""
 
-#: src/tutorial/interfaces.md:224
+#: src/tutorial/interfaces.md:222
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -3379,19 +3377,19 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/interfaces.md:259
+#: src/tutorial/interfaces.md:257
 msgid "Primitives ride in wrappers"
 msgstr ""
 
-#: src/tutorial/interfaces.md:261
+#: src/tutorial/interfaces.md:259
 msgid ""
 "Primitives, arrays, tuples, and `?T` have no inherent members — and no way "
-"to carry an `impl` clause. The route in is a **newtype struct**: a one-field "
-"wrapper whose optional body declares the members and whose head names the "
-"interface, spelled at every call site:"
+"to carry an `impl` clause. The route in is a **one-field wrapper struct**: "
+"field `inner`, a body declaring the members, and a head that names the "
+"interface — constructed at every call site through its constructor method:"
 msgstr ""
 
-#: src/tutorial/interfaces.md:266
+#: src/tutorial/interfaces.md:265
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -3400,10 +3398,11 @@ msgid ""
 "    fn show(self) -> str;\n"
 "}\n"
 "\n"
-"struct NumI64(i64) impl Show {\n"
+"struct NumI64 impl Show {\n"
+"    inner: i64;\n"
 "\n"
+"    pub fn new(v: i64) -> Self { return Self { inner: v }; }\n"
 "    pub fn show(self) -> str { return str(self.inner); }\n"
-"\n"
 "}\n"
 "\n"
 "\n"
@@ -3411,14 +3410,14 @@ msgid ""
 "\n"
 "entry fn main() {\n"
 "    let log = Logger::new(\"interfaces\");\n"
-"    log.info(print_it(NumI64(64)));    // spelled manufacture\n"
+"    log.info(print_it(NumI64::new(64)));    // spelled manufacture\n"
 "}\n"
 "```"
 msgstr ""
 
 #: src/tutorial/interfaces.md:292
 msgid ""
-"`print_it(NumI64(64))` — ✓ spelled, sound, per-call. `print_it(64)` — ✗ "
+"`print_it(NumI64::new(64))` — ✓ spelled, sound, per-call. `print_it(64)` — ✗ "
 "forever: no auto-insertion exists. Wrappers compose — a generic wrapper "
 "`struct Box<T requires Show> { v: T; }` checks its bound at instantiation, "
 "and its own clause lets `Box` implement in turn. The standard library's json "
@@ -3936,8 +3935,8 @@ msgid ""
 "\n"
 "    // encode answers the same shape: (?str, ?EncodeJsonError) —\n"
 "    // through the spelled wrapper: a bare [i64] cannot implement it\n"
-"    let (s, ee) = encode_json(JsonArr([JsonI64(1), JsonI64(2), "
-"JsonI64(3)]));\n"
+"    let (s, ee) = encode_json(JsonArr<JsonI64>::new([JsonI64::new(1), "
+"JsonI64::new(2), JsonI64::new(3)]));\n"
 "    if (ee == nil) {\n"
 "        let text = s!;\n"
 "        log.info(f\"s={text}\");\n"
@@ -4988,25 +4987,31 @@ msgid ""
 "(`pub fn iterate(self, emit: fn(E) -> bool)` — `emit` returning `false` "
 "stops), and a Flow wraps one drive in adapter stages: a closure per stage, "
 "never per element. Entry is `into_flow()` — a member your value carries "
-"directly (`Flow` itself) or gets through a spelled adapter wrapper "
-"(`ArrFlow(xs)`, `StrFlow(s)`, `BytesFlow(b)`) — and everything after is "
-"chaining:"
+"directly (`Flow` itself) or gets through a declared adapter row "
+"(`ArrFlow`/`StrFlow`/`BytesFlow` — flow mints them itself; external code "
+"enters through `into_flow()` or the `Flow::new` push fn) — and everything "
+"after is chaining:"
 msgstr ""
 
-#: src/tutorial/stdlib.md:251
+#: src/tutorial/stdlib.md:253
 msgid ""
 "```rut\n"
 "use flow::{ Flow, IntoFlow, FromFlow, ArrFlow };\n"
 "use ink::{ Logger };\n"
+"\n"
+"fn src<T>(xs: [T]) -> Flow<T> {\n"
+"    return Flow::new(fn (emit: fn(T) -> bool) -> nil {\n"
+"        for (let x of xs) { if (!emit(x)) { return; } }\n"
+"    });\n"
+"}\n"
 "\n"
 "entry fn main() -> nil {\n"
 "    let log = Logger::new(\"flow\");\n"
 "    let nums: [i32] = [];\n"
 "    nums.push(1); nums.push(2); nums.push(3); nums.push(4); nums.push(5);\n"
 "\n"
-"    // entry through the spelled adapter → adapters → consumer\n"
-"    let src: ArrFlow<i32> = ArrFlow(nums);      // the manufacture, spelled\n"
-"    let picked: Flow<i32> = src.into_flow()\n"
+"    // entry → adapters → consumer\n"
+"    let picked: Flow<i32> = src(nums)\n"
 "        .map(fn(x: i32) -> i32 { return x * 2; })\n"
 "        .filter(fn(x: i32) -> bool { return x > 4; })\n"
 "        .take(3);\n"
@@ -5015,7 +5020,7 @@ msgid ""
 "\n"
 "    // a fresh chain re-drives the same source\n"
 "    let joined: [str] = [];\n"
-"    src.into_flow().skip(1).for_each(fn(x: i32) -> nil {\n"
+"    src(nums).skip(1).for_each(fn(x: i32) -> nil {\n"
 "        joined.push(f\"{x}\");                    // a shared cell survives "
 "the closure\n"
 "    });\n"
@@ -5025,11 +5030,11 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/stdlib.md:281
+#: src/tutorial/stdlib.md:288
 msgid "Three laws to know:"
 msgstr ""
 
-#: src/tutorial/stdlib.md:283
+#: src/tutorial/stdlib.md:290
 msgid ""
 "**The entries and sinks are interfaces, implemented by declaration** — "
 "`IntoFlow<E>` is `fn into_flow(self) -> Flow<E>`: `Flow` itself carries the "
@@ -5042,14 +5047,14 @@ msgid ""
 "explicit manufacture at the call site, never auto-inserted."
 msgstr ""
 
-#: src/tutorial/stdlib.md:293
+#: src/tutorial/stdlib.md:300
 msgid ""
 "**`map` introduces a new type variable.** Annotate the lambda, spell the "
 "type argument (`.map<i32>(..)`), or pass a fn path — a lambda that spells "
 "nothing diagnoses with the fix."
 msgstr ""
 
-#: src/tutorial/stdlib.md:296
+#: src/tutorial/stdlib.md:303
 msgid ""
 "**Stateful stages are single-shot.** `take`/`skip` hold their counter in a "
 "record the drive mutates; a drained stage stays drained. `take` answers "
@@ -5058,7 +5063,7 @@ msgid ""
 "start."
 msgstr ""
 
-#: src/tutorial/stdlib.md:302
+#: src/tutorial/stdlib.md:309
 msgid ""
 "Pipelines are the clarity tier: each stage costs one indirect call per "
 "element, and the fused built-in loops stay the perf tier. The full member "
@@ -5066,11 +5071,11 @@ msgid ""
 "reference](../reference/stdlib.md#flow-the-push-pipeline)."
 msgstr ""
 
-#: src/tutorial/stdlib.md:307
+#: src/tutorial/stdlib.md:314
 msgid "`strbuild` — the string builder"
 msgstr ""
 
-#: src/tutorial/stdlib.md:309
+#: src/tutorial/stdlib.md:316
 msgid ""
 "```rut\n"
 "use strbuild::{ StringBuilder };\n"
@@ -5090,23 +5095,23 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/stdlib.md:329
+#: src/tutorial/stdlib.md:336
 msgid ""
 "`StringBuilder::new()` grows from small; `with_cap(n)` pre-sizes and stays "
 "named."
 msgstr ""
 
-#: src/tutorial/stdlib.md:332
+#: src/tutorial/stdlib.md:339
 msgid ""
 "Every `out = f\"{out}{chunk}\"` loop copies the whole prefix each time; the "
 "builder appends into one growable cell and copies once, at `build()`."
 msgstr ""
 
-#: src/tutorial/stdlib.md:336
+#: src/tutorial/stdlib.md:343
 msgid "`calc` — float math"
 msgstr ""
 
-#: src/tutorial/stdlib.md:338
+#: src/tutorial/stdlib.md:345
 msgid ""
 "```rut\n"
 "use calc::{ math };\n"
@@ -5130,7 +5135,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/stdlib.md:361
+#: src/tutorial/stdlib.md:368
 msgid ""
 "The surface is `calc`'s `math` module: bind it and reach the members "
 "qualified (`math::sqrt(x)`), or spell the path fully qualified "
@@ -5143,11 +5148,11 @@ msgid ""
 "available."
 msgstr ""
 
-#: src/tutorial/stdlib.md:371
+#: src/tutorial/stdlib.md:378
 msgid "`json` — encode and decode"
 msgstr ""
 
-#: src/tutorial/stdlib.md:373
+#: src/tutorial/stdlib.md:380
 msgid ""
 "```rut\n"
 "use json::{ decode_json, encode_json, JsonArr, JsonI64 };\n"
@@ -5157,8 +5162,8 @@ msgid ""
 "    let log = Logger::new(\"json\");\n"
 "    let (n, e) = decode_json<JsonI64>(\"42\");           // (?JsonI64, ?E) — "
 "see errors\n"
-"    let (s, ee) = encode_json(JsonArr([JsonI64(1), JsonI64(2), "
-"JsonI64(3)]));\n"
+"    let (s, ee) = encode_json(JsonArr<JsonI64>::new([JsonI64::new(1), "
+"JsonI64::new(2), JsonI64::new(3)]));\n"
 "    if (e == nil && ee == nil) {\n"
 "        log.info(f\"n={n!.get()} s={s!}\");\n"
 "    }\n"
@@ -5166,17 +5171,17 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/stdlib.md:391
+#: src/tutorial/stdlib.md:398
 msgid ""
 "A bare `[i64]` never implements anything — it has no member home to carry an "
 "`impl` clause. The wrapper is the manufacture, spelled at the call "
-"(`JsonArr([JsonI64(1), ..])`), and the decode direction names the wrapper as "
-"the type argument (`decode_json<JsonArr<JsonI64>>(doc)` then `.to_arr()`); a "
-"user type skips all of it by naming the interfaces on its head and spelling "
-"`encode`/`decode` in its own body."
+"(`JsonArr<JsonI64>::new([JsonI64::new(1), ..])`), and the decode direction "
+"names the wrapper as the type argument (`decode_json<JsonArr<JsonI64>>(doc)` "
+"then `.to_arr()`); a user type skips all of it by naming the interfaces on "
+"its head and spelling `encode`/`decode` in its own body."
 msgstr ""
 
-#: src/tutorial/stdlib.md:399
+#: src/tutorial/stdlib.md:406
 msgid ""
 "Decode is direct and schema-driven: your type's `decode` member reads "
 "exactly the fields it expects, no intermediate tree. Your types opt in by "
@@ -5193,15 +5198,15 @@ msgid ""
 "(decode) or `.at`/`.path` (encode) — see [errors and optionality](errors.md)."
 msgstr ""
 
-#: src/tutorial/stdlib.md:415
+#: src/tutorial/stdlib.md:422
 msgid "`ink` — logging"
 msgstr ""
 
-#: src/tutorial/stdlib.md:417
+#: src/tutorial/stdlib.md:424
 msgid "All output goes through a logger:"
 msgstr ""
 
-#: src/tutorial/stdlib.md:419
+#: src/tutorial/stdlib.md:426
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -5215,7 +5220,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/stdlib.md:437
+#: src/tutorial/stdlib.md:444
 msgid ""
 "`Logger` is a plain rut struct over a host-provided handle; the embedder "
 "chooses the sink (the `rut` CLI prints to stdout). The same pattern — "
@@ -5224,18 +5229,18 @@ msgid ""
 "modules](../reference/embedding.md)."
 msgstr ""
 
-#: src/tutorial/stdlib.md:443
+#: src/tutorial/stdlib.md:450
 msgid "`http`"
 msgstr ""
 
-#: src/tutorial/stdlib.md:445
+#: src/tutorial/stdlib.md:452
 msgid ""
 "The async HTTP client lives with the concurrency chapter — builder "
 "construction, `send()` resolving at headers, body drains and byte streams — "
 "in [async: futures and await](async.md)."
 msgstr ""
 
-#: src/tutorial/stdlib.md:451
+#: src/tutorial/stdlib.md:458
 msgid ""
 "```rut\n"
 "use core::{ panic };\n"
@@ -5283,7 +5288,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/stdlib.md:504
+#: src/tutorial/stdlib.md:511
 msgid ""
 "That completes the tutorial. From here, the [core "
 "concepts](../core-concepts/design-goals.md) explain _why_ the language is "
@@ -5483,7 +5488,7 @@ msgid ""
 msgstr ""
 
 #: src/core-concepts/design-goals.md:134 src/core-concepts/reified-types.md:139
-#: src/core-concepts/interfaces-and-dispatch.md:275
+#: src/core-concepts/interfaces-and-dispatch.md:274
 #: src/core-concepts/memory.md:206
 msgid "What this buys you"
 msgstr ""
@@ -6123,68 +6128,69 @@ msgstr ""
 
 #: src/core-concepts/interfaces-and-dispatch.md:21
 msgid ""
-"**newtype = manufacture** — a wrapper struct manufactures a member home for "
-"a type that cannot carry one (a primitive, a composite); the call site "
-"spells the manufacture, every time."
+"**wrapper = manufacture** — a one-field wrapper struct manufactures a member "
+"home for a type that cannot carry one (a primitive, a composite); the call "
+"site spells the manufacture through the wrapper's own constructor method "
+"(`JsonI64::new(..)`), every time."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:24
+#: src/core-concepts/interfaces-and-dispatch.md:25
 msgid ""
 "**marker = designation** — the one bracket marker, `[disposal]`, is an "
-"engine hook (the cell-death call), not polymorphism; the call form "
-"`Type(..)` is the newtype mint, not a designated member. An empty interface "
-"is the other kind of marker: a type designates itself by naming it."
+"engine hook (the cell-death call), not polymorphism; no marker arms a call "
+"form (v31 retired `[constructor]`/`[iterable]`). An empty interface is the "
+"other kind of marker: a type designates itself by naming it."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:29
+#: src/core-concepts/interfaces-and-dispatch.md:30
 msgid ""
 "**closed struct = engine value** — `Future<T>` and `RunContext` are closed "
 "source structs in `core`: engine-minted, with private fields and "
 "constructors, so no user spelling can become one."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:33
+#: src/core-concepts/interfaces-and-dispatch.md:34
 msgid "And the corollaries that keep the model honest:"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:35
+#: src/core-concepts/interfaces-and-dispatch.md:36
 msgid ""
 "**Scope changes spelling, never meaning.** What a module imports changes "
 "which names resolve, never what a type implements."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:37
+#: src/core-concepts/interfaces-and-dispatch.md:38
 msgid ""
 "**One job per mechanism.** The declared pair admits; the itable dispatches; "
 "the marker designates. No mechanism does two jobs."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:39
+#: src/core-concepts/interfaces-and-dispatch.md:40
 msgid ""
 "**No mechanism may make a type's capability depend on imports.** A type's "
 "members and its `impl` list are where the type is declared; no `use` "
 "anywhere can add or remove them."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:42
+#: src/core-concepts/interfaces-and-dispatch.md:43
 msgid ""
 "**Wrappers are explicit manufacture at the call site.** A primitive crosses "
 "into polymorphism inside a spelled wrapper construction — never "
 "auto-inserted."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:45
+#: src/core-concepts/interfaces-and-dispatch.md:46
 msgid ""
 "**Conformance is declaration reading, never resolution search.** The "
 "compiler proves the head's clause once; boundaries and generic bounds read "
 "the declaration. It never scans the program for \"who might implement this\"."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:50
+#: src/core-concepts/interfaces-and-dispatch.md:51
 msgid "The shape of an interface"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:52
+#: src/core-concepts/interfaces-and-dispatch.md:53
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -6208,7 +6214,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:77
+#: src/core-concepts/interfaces-and-dispatch.md:78
 msgid ""
 "**Signatures only, no bodies.** An interface declares members — no fields, "
 "no properties, and no default implementations, ever. One member kind means "
@@ -6216,20 +6222,20 @@ msgid ""
 "with a resolution law of its own."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:81
+#: src/core-concepts/interfaces-and-dispatch.md:82
 msgid ""
 "**`Self` and generics are legal** in signatures; interface generic "
 "parameters take no bounds. Each type-argument list gives the interface its "
 "own member set."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:84
+#: src/core-concepts/interfaces-and-dispatch.md:85
 msgid ""
 "**No `pub` on members, no `requires` on the interface, no embedding.** A "
 "flat member set; compose by declaring the members."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:86
+#: src/core-concepts/interfaces-and-dispatch.md:87
 msgid ""
 "**One member home.** A `struct` or `struct` declares its members in its own "
 "body — fields first, then methods — and names the contracts it implements on "
@@ -6237,23 +6243,21 @@ msgid ""
 "the body supplies the members."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:91
-msgid ""
-"An enum is variants only; its helpers are free functions. A newtype struct's "
-"optional body declares methods only (the wrapped position is its sole field)."
+#: src/core-concepts/interfaces-and-dispatch.md:92
+msgid "An enum is variants only; its helpers are free functions."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:95
+#: src/core-concepts/interfaces-and-dispatch.md:94
 msgid "Interface-typed values"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:97
+#: src/core-concepts/interfaces-and-dispatch.md:96
 msgid ""
 "An interface name in type position is the bare name — there is no "
 "object-type keyword:"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:100
+#: src/core-concepts/interfaces-and-dispatch.md:99
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -6295,7 +6299,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:142
+#: src/core-concepts/interfaces-and-dispatch.md:141
 msgid ""
 "An interface-typed value is a reference to a real cell that still carries "
 "its exact struct. Passing a concrete value at an interface-typed position is "
@@ -6306,67 +6310,67 @@ msgid ""
 "capabilities, declare an interface that spells both member sets."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:151
+#: src/core-concepts/interfaces-and-dispatch.md:150
 msgid "Dispatch: the two-rule law"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:153
+#: src/core-concepts/interfaces-and-dispatch.md:152
 msgid ""
 "Every method call compiles under one of exactly two rules, fixed at compile "
 "time as a property of the _call site_:"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:156
+#: src/core-concepts/interfaces-and-dispatch.md:155
 msgid ""
 "**Static** — the call site names exactly one concrete type. The call binds "
 "directly to that type's member, no table involved:"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:158
+#: src/core-concepts/interfaces-and-dispatch.md:157
 msgid "a concrete receiver (`c.area()` on `c: Circle`);"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:159
+#: src/core-concepts/interfaces-and-dispatch.md:158
 msgid ""
 "an interface-typed local whose single concrete origin the compiler tracked "
 "(`let s: Area = Point { .. }; s.area()`);"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:161
+#: src/core-concepts/interfaces-and-dispatch.md:160
 msgid ""
 "an interface-typed _parameter_ — the function specializes per concrete "
 "argument at monomorphization, so an interface parameter is effectively an "
 "implicit generic bound;"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:164
+#: src/core-concepts/interfaces-and-dispatch.md:163
 msgid "inside monomorphized generics."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:165
-#: src/reference/interfaces.md:278
+#: src/core-concepts/interfaces-and-dispatch.md:164
+#: src/reference/interfaces.md:281
 msgid ""
 "**Itable** — the receiver is interface-typed with multiple possible concrete "
 "origins; the call consults the value's itable — the per-(concrete type × "
 "interface) method table:"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:168
+#: src/core-concepts/interfaces-and-dispatch.md:167
 msgid "elements of a heterogeneous container (`[Area]`);"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:169
+#: src/core-concepts/interfaces-and-dispatch.md:168
 msgid ""
 "interface-typed field and element loads (the cell may hold any implementer);"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:171
+#: src/core-concepts/interfaces-and-dispatch.md:170
 msgid ""
 "branch-merged bindings (`if` arms carrying different concretes into one "
 "interface-typed variable)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:174
+#: src/core-concepts/interfaces-and-dispatch.md:173
 msgid ""
 "The itable rows are synthesized at the boxing sites — the boundaries where "
 "the declaration admitted the value. The origin analysis is conservative: any "
@@ -6375,12 +6379,12 @@ msgid ""
 "a wrong static bind."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:180
-#: src/reference/interfaces.md:305
+#: src/core-concepts/interfaces-and-dispatch.md:179
+#: src/reference/interfaces.md:308
 msgid "Type questions"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:182
+#: src/core-concepts/interfaces-and-dispatch.md:181
 msgid ""
 "The static identity question is `typeid`'s — `typeid Circle == typeid "
 "Square` folds to a constant, spelled on types. What interfaces add is the "
@@ -6389,7 +6393,7 @@ msgid ""
 "recovery that reads it."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:188
+#: src/core-concepts/interfaces-and-dispatch.md:187
 msgid ""
 "Interface-typed values cannot be downcast to a concrete type at all — if you "
 "need `Circle`\\-specific behavior behind an `Area`, put that member on the "
@@ -6397,11 +6401,11 @@ msgid ""
 "box (see the reference on [`opaque`](../reference/opaque.md))."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:194
+#: src/core-concepts/interfaces-and-dispatch.md:193
 msgid "Visibility: the use-both gate"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:196
+#: src/core-concepts/interfaces-and-dispatch.md:195
 msgid ""
 "Spelling an interface's name requires the `use`: a type annotation, a "
 "generic bound — every naming position resolves only what the module imported "
@@ -6413,18 +6417,18 @@ msgid ""
 "may spell, never what a type can do (scope changes spelling, never meaning)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:207
+#: src/core-concepts/interfaces-and-dispatch.md:206
 msgid "Iteration: sequences, then members"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:209
+#: src/core-concepts/interfaces-and-dispatch.md:208
 msgid ""
 "`for..of` takes a **sequence** only — `[T]`, `map<K, V>` (the entry pair), "
 "`str`, `bytes` — and those four loops are fused. Anything else refuses; a "
 "user type drives its own walk through a member it exposes:"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:213
+#: src/core-concepts/interfaces-and-dispatch.md:212
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -6451,7 +6455,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:244
+#: src/core-concepts/interfaces-and-dispatch.md:243
 msgid ""
 "The closure is an ordinary closure — the capture law covers it like every "
 "other: scalars copy, ref-headed bindings share their slot (see [functions, "
@@ -6461,11 +6465,11 @@ msgid ""
 "[core and the swappable packages](../reference/stdlib.md)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:252
+#: src/core-concepts/interfaces-and-dispatch.md:251
 msgid "Engine contracts are not interfaces"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:254
+#: src/core-concepts/interfaces-and-dispatch.md:253
 msgid ""
 "The engine's own contracts stand alone — no polymorphism machinery, no "
 "member-set checks: the one bracket marker `[disposal]` designates a body "
@@ -6480,11 +6484,11 @@ msgid ""
 "heap](../reference/rc-heap.md)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:268
+#: src/core-concepts/interfaces-and-dispatch.md:267
 msgid "Equality is not an interface"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:270
+#: src/core-concepts/interfaces-and-dispatch.md:269
 msgid ""
 "`==` is built-in and cannot be opted into or out of: primitives compare by "
 "value, `str`/`bytes` by content, everything else by cell identity. "
@@ -6492,20 +6496,20 @@ msgid ""
 "rules. See [everything is a value](everything-is-a-value.md)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:277
+#: src/core-concepts/interfaces-and-dispatch.md:276
 msgid ""
 "**Declared conformance keeps the surface small**: one mechanism (the head's "
 "`impl` list), one proving moment (the declaration), no registry to reason "
 "about — a type's capability is readable off its own head."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:280
+#: src/core-concepts/interfaces-and-dispatch.md:279
 msgid ""
 "**The two-rule law** makes dispatch predictable: you can tell, per call "
 "site, whether you are paying a hop."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:282
+#: src/core-concepts/interfaces-and-dispatch.md:281
 msgid ""
 "**Declaration reading** keeps costs local: the contract is proved once at "
 "the type, the itable row is filled at the boundary, and nothing anywhere "
@@ -10612,9 +10616,8 @@ msgstr ""
 #: src/reference/lexical-structure.md:74
 msgid ""
 "the head's interface clause — `struct C impl I, J { .. }` / `struct S impl I "
-"{ .. }`, after the generics/`requires` (and a newtype's `(T)`); outside a "
-"type head the word is unclaimed (see [Interfaces and "
-"dispatch](interfaces.md))"
+"{ .. }`, after the generics/`requires`; outside a type head the word is "
+"unclaimed (see [Interfaces and dispatch](interfaces.md))"
 msgstr ""
 
 #: src/reference/lexical-structure.md:75
@@ -10762,17 +10765,17 @@ msgstr ""
 
 #: src/reference/lexical-structure.md:138
 msgid ""
-"**Construction is the record literal or a method call; the call form is the "
-"newtype mint.** A struct whose fields are all visible at the site is open — "
-"`Point { x: 1, y: 2 }` builds it directly. Sealed structs construct through "
-"their own struct methods: `Rect::new(3, 4)`, `Rect::from(other)`, "
-"`Version::parse(s)` — see [Structs and records](structs.md). The call form "
-"`Name(value)` belongs to the newtype decl alone: `struct JsonI64(i64);` "
-"constructs as the call `JsonI64(64)` — the compiler-provided positional mint "
-"(see [Newtypes](structs.md#newtypes-the-one-field-wrapper)); a braced struct "
-"has no call form. Only the primitives' own type-method surfaces keep the "
-"other call forms: `bytes::zeroed(n)`, `bytes::from(a)`, `opaque(v)`, and the "
-"repeat `[v; n]` (see [Built-in generic types](builtin-generic-types.md))."
+"**Construction is the record literal or a struct-method call; no call form "
+"exists.** A struct whose fields are all visible at the site is open — `Point "
+"{ x: 1, y: 2 }` builds it directly. Sealed structs construct through their "
+"own struct methods: `Rect::new(3, 4)`, `Rect::from(other)`, "
+"`Version::parse(s)` — see [Structs and records](structs.md). A struct has NO "
+"call form: construction is a struct method (`Point::new(..)`) or a record "
+"literal (`Point { .. }`) where every field is visible; `Type(..)` refuses "
+"(v31 retired the `[constructor]` designation, and the newtype mint died with "
+"its positional grammar). Only the primitives' own type-method surfaces keep "
+"the other call forms: `bytes::zeroed(n)`, `bytes::from(a)`, `opaque(v)`, and "
+"the repeat `[v; n]` (see [Built-in generic types](builtin-generic-types.md))."
 msgstr ""
 
 #: src/reference/lexical-structure.md:152
@@ -11500,16 +11503,15 @@ msgid ""
 "visibility is the seal on the record literal — a literal is legal only where "
 "every field is visible (see [Structs and records](structs.md)). **Body "
 "methods take the `pub` dial** — `pub fn` exports cross-module, plain `fn` is "
-"module-private — the same law inside a struct body. A newtype body's methods "
-"follow it too; an enum has no methods at all (see [Structs and "
-"records](structs.md) and [Enums](enums.md)). Interface members take no `pub` "
-"at all — they are as visible as their interface; a type implements an "
-"interface by naming it on the type head, and the conformance proof requires "
-"each interface member's body method to be public (any `pub(..)` form; see "
-"[Interfaces and dispatch](interfaces.md))."
+"module-private — the same law inside a struct body. An enum has no methods "
+"at all (see [Structs and records](structs.md) and [Enums](enums.md)). "
+"Interface members take no `pub` at all — they are as visible as their "
+"interface; a type implements an interface by naming it on the type head, and "
+"the conformance proof requires each interface member's body method to be "
+"public (any `pub(..)` form; see [Interfaces and dispatch](interfaces.md))."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:477
+#: src/reference/modules-and-visibility.md:476
 msgid ""
 "Visibility is checked at compile time; it has no runtime representation. "
 "Only `pub` names enter a module's export table; a non-exported declaration "
@@ -11567,7 +11569,7 @@ msgstr ""
 msgid "seq"
 msgstr ""
 
-#: src/reference/primitive-types.md:15 src/reference/stdlib.md:373
+#: src/reference/primitive-types.md:15 src/reference/stdlib.md:379
 msgid "`[T]`"
 msgstr ""
 
@@ -11597,7 +11599,7 @@ msgstr ""
 
 #: src/reference/primitive-types.md:17
 #: src/reference/builtin-generic-types.md:80
-#: src/reference/by-reference-and-nullable.md:66 src/reference/stdlib.md:372
+#: src/reference/by-reference-and-nullable.md:66 src/reference/stdlib.md:378
 msgid "`?T`"
 msgstr ""
 
@@ -11998,7 +12000,7 @@ msgid "element access; out-of-bounds traps"
 msgstr ""
 
 #: src/reference/builtin-generic-types.md:52 src/reference/stdlib.md:216
-#: src/reference/stdlib.md:433
+#: src/reference/stdlib.md:439
 msgid "`len() -> i32`"
 msgstr ""
 
@@ -13380,7 +13382,7 @@ msgstr ""
 msgid "`Name { field: expr, .. }` builds a record:"
 msgstr ""
 
-#: src/reference/structs.md:67 src/reference/structs.md:420
+#: src/reference/structs.md:67 src/reference/structs.md:402
 msgid "Fields may be given in any order, by name."
 msgstr ""
 
@@ -13393,19 +13395,19 @@ msgid ""
 "every-field-covered law)``. There is no silent zero-fill."
 msgstr ""
 
-#: src/reference/structs.md:73 src/reference/structs.md:427
+#: src/reference/structs.md:73 src/reference/structs.md:409
 msgid ""
 "A field spelled twice is a compile error — ``duplicate field `a` in the `P` "
 "literal`` — there is no last-wins."
 msgstr ""
 
-#: src/reference/structs.md:75 src/reference/structs.md:429
+#: src/reference/structs.md:75 src/reference/structs.md:411
 msgid ""
 "An omitted field with an initializer takes it; `{}` with all-initialized "
 "fields is legal."
 msgstr ""
 
-#: src/reference/structs.md:77 src/reference/structs.md:431
+#: src/reference/structs.md:77 src/reference/structs.md:413
 msgid ""
 "**Field-init shorthand**: a bare field name takes its value from the "
 "like-named binding in scope — `Name { x, y }` is exactly `Name { x: x, y: y "
@@ -13533,7 +13535,7 @@ msgid ""
 "an argument (`c.set_count(n)`). One member kind, one call convention."
 msgstr ""
 
-#: src/reference/structs.md:171 src/reference/structs.md:541
+#: src/reference/structs.md:171 src/reference/structs.md:523
 msgid ""
 "A member is also a value at `Type::member`; see [Functions, closures, and "
 "generics](functions-closures-generics.md#member-values)."
@@ -13637,13 +13639,13 @@ msgid ""
 "literal is the construction surface, so `Style {}` already builds it."
 msgstr ""
 
-#: src/reference/structs.md:256
+#: src/reference/structs.md:256 src/reference/structs.md:302
 msgid ""
 "**Try-construction returns the nullable**: a struct method `fn parse(s: str) "
 "-> ?Version` answers `nil` on failure."
 msgstr ""
 
-#: src/reference/structs.md:258
+#: src/reference/structs.md:258 src/reference/structs.md:304
 msgid ""
 "**No parameter properties**: parameters are parameters — the `Self { field: "
 "name }` literal makes the param→field mapping explicit."
@@ -13667,153 +13669,125 @@ msgid ""
 msgstr ""
 
 #: src/reference/structs.md:276
-msgid "The call form — the newtype mint"
+msgid "The call form — none"
 msgstr ""
 
 #: src/reference/structs.md:278
 msgid ""
-"`Type(..)` is the newtype mint ONLY. A positional decl `struct Meters(f64);` "
-"constructs through the call; a braced struct (fields in `{ }`) has NO call "
-"form:"
+"A struct has NO call form. `Type(..)` refuses — locally, through a module "
+"path, and across a used surface — because both spellings that ever armed it "
+"are gone: v31 retires the `[constructor]` designation, and the "
+"one-construction law retires the newtype's positional mint. The refusal "
+"names the two surviving construction surfaces:"
 msgstr ""
 
-#: src/reference/structs.md:282
+#: src/reference/structs.md:288
 msgid ""
-"```rut\n"
-"use ink::{ Logger };\n"
-"\n"
-"struct Meters(f64);\n"
-"\n"
-"entry fn main() {\n"
-"    let log = Logger::new(\"t\");\n"
-"    let d = Meters(2.0);              // the newtype mint\n"
-"    log.info(f\"{d.inner}\");\n"
-"}\n"
-"```"
+"A struct constructs through its struct methods (`Point::new(..)`, "
+"`Rect::from_square(..)`, `Version::parse(..)`) or a record literal (`Point { "
+".. }`) where every field is visible. A bare (non-call) type name stays an "
+"error too: the construction surface is the method, never the name."
+msgstr ""
+
+#: src/reference/structs.md:294
+msgid ""
+"**The one-name law.** A free fn named `Point` and a struct `Point` cannot "
+"both spell in one file: the one-name law refuses the second (`duplicate name "
+"` + \"`Point`\" + ` — the struct already declares it in this file`). No call "
+"form competes with a fn because there is no call form."
 msgstr ""
 
 #: src/reference/structs.md:298
 msgid ""
-"A braced struct constructs through its struct methods (`Point::new(..)`, "
-"`Rect::from_square(..)`, `Version::parse(..)`) or a record literal (`Point { "
-".. }`) where every field is visible. The call form on one refuses:"
+"**Named constructors are the surface.** `new`, `from_square`, `parse`, "
+"`open`, `default` — every struct method keeps its place; the member call IS "
+"the construction (`Point::new(..)`), and its arity/visibility laws are the "
+"ordinary member call's."
 msgstr ""
 
 #: src/reference/structs.md:307
+msgid "The one-field wrapper"
+msgstr ""
+
+#: src/reference/structs.md:309
 msgid ""
-"**Mint, not a mechanism.** `Meters(2.0)` is the newtype's own positional "
-"construction — the call wraps the sole field, nothing more. `Meters` as a "
-"bare (non-call) expression stays an error: the construction surface is the "
-"call form `Type(..)`, never the bare name."
+"A wrapper is an ordinary one-field struct: field `inner`, of the wrapped "
+"type, plus a struct-method constructor (`pub fn new(v: T) -> Self`) when "
+"construction is the published API — one shape grammar, one construction path:"
 msgstr ""
 
-#: src/reference/structs.md:312
-msgid ""
-"**Only the positional decl takes it.** A braced struct — even one with a "
-"single `inner` field — has no call construction of its own, and no member or "
-"spelling adds one."
-msgstr ""
-
-#: src/reference/structs.md:315
-msgid ""
-"**The mint is ungated.** `JsonI64(64)` works wherever the newtype's name is "
-"visible — the wrapper route ([interfaces](interfaces.md)) relies on exactly "
-"this spelled, per-call manufacture; validation belongs on the methods the "
-"body declares."
-msgstr ""
-
-#: src/reference/structs.md:320
-msgid "Newtypes: the one-field wrapper"
-msgstr ""
-
-#: src/reference/structs.md:322
-msgid ""
-"`struct Name(Wrapped);` — the positional one-field decl. It IS an ordinary "
-"struct: exactly one field, `inner`, of the wrapped type. The positional "
-"spelling is the one decl that takes the call form — `Name(value)` mints it "
-"(the call form law above). An optional body follows the head and declares "
-"**methods only** — the wrapped position is the sole field, so a field in "
-"that body diagnoses:"
-msgstr ""
-
-#: src/reference/structs.md:329
+#: src/reference/structs.md:314
 msgid ""
 "```rut\n"
-"struct JsonI64(i64) {\n"
+"struct JsonI64 {\n"
+"    inner: i64;\n"
+"\n"
+"    pub fn new(v: i64) -> Self { return Self { inner: v }; }\n"
 "    pub fn encode(self, w: JsonWriter) -> nil { w.number(f\"{self.inner}\"); "
 "}\n"
 "}\n"
-"struct JsonI32(i32);              // the bare wrappers keep the positional\n"
-"struct JsonF64(f64);              // spelling — one per wrapped type\n"
+"struct JsonI32 { inner: i32; }    // where only the module builds it,\n"
+"                                  // no constructor method is needed\n"
 "\n"
-"dump(JsonI64(64));               // manufacture at the boundary\n"
+"dump(JsonI64::new(64));           // construct at the boundary\n"
 "```"
+msgstr ""
+
+#: src/reference/structs.md:327
+msgid ""
+"**The wrapped type is unrestricted** — primitives, composites, tuples, fn "
+"types, another module's struct: `?i64`, `(i32, str)`, `fn(i32) -> str` are "
+"all legal field types. The field is the **sole member home** for the wrapped "
+"value — that is the point. A wrapper is how a primitive or a third-party "
+"type gains a capability satisfaction can't reach: declare the wrapper, spell "
+"the methods in its body, hand the wrapper across the boundary."
+msgstr ""
+
+#: src/reference/structs.md:334
+msgid ""
+"**No auto-insertion, ever.** `dump(64)` is an error forever; the capability "
+"exists exactly where the constructor method is spelled. And no implicit "
+"forwarding: the wrapper exposes exactly its own members — `inner` (the "
+"ordinary field, ordinary visibility) and the methods its body declares."
 msgstr ""
 
 #: src/reference/structs.md:339
 msgid ""
-"**The wrapped type is unrestricted** — primitives, composites, tuples, fn "
-"types, another module's struct: `struct Opt(?i64);`, `struct Pair((i32, "
-"str));`, `struct Cb(fn(i32) -> str);` are all legal. The wrapped position is "
-"the **sole field**, never a second member home — that is the point. A "
-"wrapper is how a primitive or a third-party type gains a capability "
-"satisfaction can't reach: declare the wrapper, spell the methods in its "
-"optional body, hand the wrapper across the boundary."
-msgstr ""
-
-#: src/reference/structs.md:347
-msgid ""
-"**No auto-insertion, ever.** `dump(64)` is an error forever; the capability "
-"exists exactly where the mint is spelled. And no implicit forwarding: the "
-"wrapper exposes exactly its own members — `inner` (the ordinary field, "
-"ordinary visibility) and the methods its body declares."
-msgstr ""
-
-#: src/reference/structs.md:352
-msgid ""
 "**The naming law**: wrappers are named for what they wrap (`JsonI64`, never "
 "`JsonExt`). Per-type wrappers with type-specific bodies when the bodies "
-"differ; a generic wrapper covers the uniform cases: `struct "
-"DebugWrap<T>(T);`."
+"differ; a generic wrapper covers the uniform cases: `struct DebugWrap<T> { "
+"inner: T; }`."
 msgstr ""
 
-#: src/reference/structs.md:356
+#: src/reference/structs.md:343
 msgid ""
-"**The generic instantiation law**: a binder is determined by the wrapped "
-"argument when it appears there (`struct Tail<T>([T]);` → `Tail([1, 2])` is a "
-"`Tail<i32>`), or by explicit type arguments at the call "
-"(`Converter<i32>(\"64\")` — `struct Converter<T>(str);` cannot infer, the "
-"binder is not in `str`). If any binder is undetermined, the call spells ALL "
-"binders — all-or-nothing: `struct Pair<A, B>(i32);` accepts `Pair<i32, "
-"str>(7)`, never `Pair<i32>(7)`."
+"**The generic instantiation law**: a constructor method's binders come from "
+"explicit type arguments or the expected type — never from the argument's "
+"shape (`JsonArr<JsonI64>::new(a)` — spell ALL binders or none; `let w: "
+"DebugWrap<i32> = DebugWrap::new(9)` takes them from the annotation). An "
+"undetermined binder refuses with the annotate-the-binding diagnostic, "
+"exactly like a generic fn call."
 msgstr ""
 
-#: src/reference/structs.md:364
+#: src/reference/structs.md:349
 msgid ""
-"**The third-party adapter** (the orphan case, dissolved): `struct "
-"TheirJson(TheirType);` plus a body `encode` hands THEIR type the capability "
-"— consumers manufacture `TheirJson(x)` from their own modules; the newtype "
-"flag rides the struct's surface row like the struct itself does."
+"**The third-party adapter** (the orphan case, dissolved): `struct TheirJson "
+"{ inner: TheirType; }` plus a body `encode` hands THEIR type the capability "
+"— consumers manufacture `TheirJson::new(x)` from their own modules; the "
+"`pub` method crosses on the struct's surface row like the struct itself does."
 msgstr ""
 
-#: src/reference/structs.md:369
+#: src/reference/structs.md:355
 msgid ""
-"A braced struct — even one with a single `inner` field — has no call "
-"construction of its own: the call form is the newtype mint, and the "
-"positional spelling is the one that provides it."
-msgstr ""
-
-#: src/reference/structs.md:373
-msgid ""
-"At runtime the construction mints a real cell: the wrapper is a value like "
+"At runtime the construction builds a real cell: the wrapper is a value like "
 "every struct."
 msgstr ""
 
-#: src/reference/structs.md:376
+#: src/reference/structs.md:358
 msgid "Reference semantics and equality"
 msgstr ""
 
-#: src/reference/structs.md:378
+#: src/reference/structs.md:360
 msgid ""
 "A struct value is a **heap cell handle** like every non-primitive (see "
 "[By-reference and nullable](by-reference-and-nullable.md)): assignment, "
@@ -13821,7 +13795,7 @@ msgid ""
 "alias is visible through all of them."
 msgstr ""
 
-#: src/reference/structs.md:383
+#: src/reference/structs.md:365
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -13838,7 +13812,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/structs.md:401
+#: src/reference/structs.md:383
 msgid ""
 "Writing is gated by the const-binding law (see [Modules and "
 "visibility](modules-and-visibility.md)): field stores are legal through any "
@@ -13848,7 +13822,7 @@ msgid ""
 "Point) -> f64` promises not to, and returns a fresh record instead."
 msgstr ""
 
-#: src/reference/structs.md:409
+#: src/reference/structs.md:391
 msgid ""
 "`==` on two record values is a **cell-identity test** — `q == p` is true "
 "exactly when they name one cell; two separately built literals are never "
@@ -13857,17 +13831,17 @@ msgid ""
 "dispatch](interfaces.md))."
 msgstr ""
 
-#: src/reference/structs.md:415
+#: src/reference/structs.md:397
 msgid ""
 "Recursive shapes (`next: ?Node`, trees, lists) are legal: composite fields "
 "and elements are pointer-sized handle slots."
 msgstr ""
 
-#: src/reference/structs.md:418
+#: src/reference/structs.md:400
 msgid "No inheritance"
 msgstr ""
 
-#: src/reference/structs.md:421
+#: src/reference/structs.md:403
 msgid ""
 "**The every-field-covered law**: a literal must cover **every** field — "
 "spelled in the literal, or covered by the field's declared initializer "
@@ -13876,7 +13850,7 @@ msgid ""
 "every-field-covered law)`` — the silent zero-fill default is gone."
 msgstr ""
 
-#: src/reference/structs.md:435
+#: src/reference/structs.md:417
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -13897,7 +13871,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/structs.md:455
+#: src/reference/structs.md:437
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -13914,11 +13888,11 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/structs.md:472
+#: src/reference/structs.md:454
 msgid "All fields public, always"
 msgstr ""
 
-#: src/reference/structs.md:474
+#: src/reference/structs.md:456
 msgid ""
 "A struct is an open data record: field visibility in a struct body is a "
 "compile error (privacy needs construction control, which is the struct's job "
@@ -13926,11 +13900,11 @@ msgid ""
 "members."
 msgstr ""
 
-#: src/reference/structs.md:479
+#: src/reference/structs.md:461
 msgid "Methods live in the type body"
 msgstr ""
 
-#: src/reference/structs.md:481
+#: src/reference/structs.md:463
 msgid ""
 "A struct body declares its **fields first, then its methods**; a field after "
 "a method diagnoses. A method is an ordinary body member — `[disposal]? "
@@ -13939,7 +13913,7 @@ msgid ""
 "for T` block (see [Interfaces and dispatch](interfaces.md)):"
 msgstr ""
 
-#: src/reference/structs.md:488
+#: src/reference/structs.md:470
 msgid ""
 "```rut\n"
 "pub interface Hashable {\n"
@@ -13957,14 +13931,14 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/structs.md:503
+#: src/reference/structs.md:485
 msgid ""
 "Methods carry real visibility — the struct rule: `pub fn` exports "
 "cross-module, plain `fn` is module-private. `Self` spells the struct, in "
 "signatures (`-> Self`) and the literal (`Self { x: 1, y: 2 }`) alike:"
 msgstr ""
 
-#: src/reference/structs.md:508
+#: src/reference/structs.md:490
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -13985,30 +13959,30 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/structs.md:530
+#: src/reference/structs.md:512
 msgid ""
 "Free functions over data remain the default idiom; body methods are for "
 "tight helpers and for the members other code observes."
 msgstr ""
 
-#: src/reference/structs.md:533
+#: src/reference/structs.md:515
 msgid "Limits, exhaustively:"
 msgstr ""
 
-#: src/reference/structs.md:535
+#: src/reference/structs.md:517
 msgid ""
 "**fields are always public** — no field-visibility dial (privacy needs "
 "construction control, which is the struct's job — see [Classes and "
 "constructors](classes.md));"
 msgstr ""
 
-#: src/reference/structs.md:538
+#: src/reference/structs.md:520
 msgid ""
 "**construction is the literal** — `Point { x: 1, y: 2 }` everywhere (open "
 "literal vs struct-method-gated _is_ the struct/struct distinction)."
 msgstr ""
 
-#: src/reference/structs.md:544
+#: src/reference/structs.md:526
 msgid ""
 "Everything else struct-shaped is allowed — `Self`, body methods, and "
 "`[disposal]`. And the old \"no destructor\" limit is gone: a shared value "
@@ -14018,13 +13992,13 @@ msgid ""
 "identity](rc-dispose-identity.md))."
 msgstr ""
 
-#: src/reference/structs.md:551
+#: src/reference/structs.md:533
 msgid ""
 "**No `extends`** — no base-struct constructors (`super(..)`), no method "
 "overriding, no `super.m()`, no `protected`."
 msgstr ""
 
-#: src/reference/structs.md:553
+#: src/reference/structs.md:535
 msgid ""
 "Code sharing is composition (hold a helper object in a field) or free "
 "functions; polymorphism is only the structural kind — a type used through an "
@@ -14032,7 +14006,7 @@ msgid ""
 "dispatch](interfaces.md))."
 msgstr ""
 
-#: src/reference/structs.md:557
+#: src/reference/structs.md:539
 msgid ""
 "Layout stays trivial: fields at fixed offsets — identical inside every cell "
 "payload (see [Reified types and layout](reified-types.md)) — no prefix "
@@ -14040,18 +14014,18 @@ msgid ""
 "forever. That keeps `typeid` a single table lookup."
 msgstr ""
 
-#: src/reference/structs.md:562
+#: src/reference/structs.md:544
 msgid "Interfaces and representation"
 msgstr ""
 
-#: src/reference/structs.md:564
+#: src/reference/structs.md:546
 msgid ""
 "Widening a struct to an interface `I` **attaches the itable to the same "
 "handle** — no allocation, no copy: the interface-typed value aliases the "
 "record, and mutations through it are visible to every other handle."
 msgstr ""
 
-#: src/reference/structs.md:568
+#: src/reference/structs.md:550
 msgid ""
 "Representation: one slot per field inside the cell, in declaration order — "
 "primitive fields widened into their slot, composite fields as cell-handle "
@@ -14059,7 +14033,7 @@ msgid ""
 "(`next: ?Node`) are legal because composite fields are pointer-sized."
 msgstr ""
 
-#: src/reference/structs.md:573
+#: src/reference/structs.md:555
 msgid "Structs are for records of any size; the field table is the whole shape."
 msgstr ""
 
@@ -14451,9 +14425,8 @@ msgstr ""
 
 #: src/reference/interfaces.md:71
 msgid ""
-"**Placement.** After the head's generics and every `requires` bound; a "
-"newtype spells it after the wrapped `(T)`: `struct JsonI64(i64) impl "
-"JsonSerialize { .. }`."
+"**Placement.** After the head's generics and every `requires` bound: `struct "
+"JsonI64 impl JsonSerialize { .. }`."
 msgstr ""
 
 #: src/reference/interfaces.md:74
@@ -14693,8 +14666,9 @@ msgstr ""
 #: src/reference/interfaces.md:224
 msgid ""
 "Primitives and composites cannot carry members, so they cannot carry an "
-"`impl` clause. A **newtype struct** carries the members, names the interface "
-"on its own head, and is manufactured **explicitly at every call site**:"
+"`impl` clause. A **one-field wrapper struct** carries the members, names the "
+"interface on its own head, and is manufactured **explicitly at every call "
+"site**:"
 msgstr ""
 
 #: src/reference/interfaces.md:229
@@ -14704,32 +14678,37 @@ msgid ""
 "    fn encode(self) -> str;\n"
 "}\n"
 "\n"
-"struct JsonI64(i64) impl Encodable {\n"
+"struct JsonI64 impl Encodable {\n"
+"    inner: i64;\n"
+"\n"
+"    pub fn new(v: i64) -> Self { return Self { inner: v }; }\n"
 "    pub fn encode(self) -> str { return str(self.inner); }\n"
 "}\n"
 "\n"
 "fn dump(x: Encodable) -> str { return x.encode(); }\n"
 "\n"
 "entry fn main() {\n"
-"    let s: str = dump(JsonI64(64));   // spelled manufacture\n"
+"    let s: str = dump(JsonI64::new(64));   // spelled manufacture\n"
 "}\n"
 "```"
 msgstr ""
 
-#: src/reference/interfaces.md:245
+#: src/reference/interfaces.md:248
 msgid ""
-"`dump(JsonI64(64))` — ✓ spelled, sound, per-call. The standard library's "
-"json package spells exactly this shape for real (`encode_json(JsonI64(64))` "
-"— see [core and the swappable packages](stdlib.md))."
-msgstr ""
-
-#: src/reference/interfaces.md:249
-msgid ""
-"`dump(64)` — ✗ **forever**. No auto-insertion exists at any layer: the "
-"newtype mint IS the manufacture, and its spelling is the audit trail."
+"`dump(JsonI64::new(64))` — ✓ spelled, sound, per-call. The standard "
+"library's json package spells exactly this shape for real "
+"(`encode_json(JsonI64::new(64))` — see [core and the swappable "
+"packages](stdlib.md))."
 msgstr ""
 
 #: src/reference/interfaces.md:252
+msgid ""
+"`dump(64)` — ✗ **forever**. No auto-insertion exists at any layer: the "
+"wrapper's constructor method IS the manufacture (`JsonI64::new(64)`), and "
+"its spelling is the audit trail."
+msgstr ""
+
+#: src/reference/interfaces.md:255
 msgid ""
 "Wrappers compose: a generic wrapper's bound checks at instantiation — "
 "`struct SWrap<T requires Encodable> { v: T; }` admits only instantiations "
@@ -14737,67 +14716,67 @@ msgid ""
 "`SWrap` implement in turn (recursive wrappers are legal)."
 msgstr ""
 
-#: src/reference/interfaces.md:257
+#: src/reference/interfaces.md:260
 msgid ""
 "The standard library's wrapper families (`JsonI64`/`JsonF64`/…, "
 "`ArrFlow`/`JsonArr`/…) are exactly this shape — see [core and the swappable "
 "packages](stdlib.md)."
 msgstr ""
 
-#: src/reference/interfaces.md:261
+#: src/reference/interfaces.md:264
 msgid "Dispatch — the two-rule law"
 msgstr ""
 
-#: src/reference/interfaces.md:263
+#: src/reference/interfaces.md:266
 msgid ""
 "Every method call compiles under exactly one of two rules; the rule is a "
 "property of the call site, fixed at compile time."
 msgstr ""
 
-#: src/reference/interfaces.md:266
+#: src/reference/interfaces.md:269
 msgid ""
 "**Static** — the call site names exactly one concrete type; the call binds "
 "directly to the member, no table hop:"
 msgstr ""
 
-#: src/reference/interfaces.md:268
+#: src/reference/interfaces.md:271
 msgid "a concrete receiver — `c.area()` on `c: Circle`;"
 msgstr ""
 
-#: src/reference/interfaces.md:269
+#: src/reference/interfaces.md:272
 msgid ""
 "an interface-typed local of **single concrete origin** — `let s: Shape = "
 "Point { .. }; s.area()` binds straight to `Point`'s member;"
 msgstr ""
 
-#: src/reference/interfaces.md:272
+#: src/reference/interfaces.md:275
 msgid ""
 "an interface-typed **parameter** — the callee specializes per concrete "
 "argument type (one clone per argument type — finite, terminating), so an "
 "interface parameter _is_ an implicit generic bound;"
 msgstr ""
 
-#: src/reference/interfaces.md:276
+#: src/reference/interfaces.md:279
 msgid ""
 "a monomorphized generic — inside `fn first<T>(..)`, `T`'s members are static "
 "per instantiation."
 msgstr ""
 
-#: src/reference/interfaces.md:281
+#: src/reference/interfaces.md:284
 msgid "heterogeneous container elements — `for (s of shapes)` over a `[Shape]`;"
 msgstr ""
 
-#: src/reference/interfaces.md:283
+#: src/reference/interfaces.md:286
 msgid "interface-typed field/element loads;"
 msgstr ""
 
-#: src/reference/interfaces.md:284
+#: src/reference/interfaces.md:287
 msgid ""
 "branch-merged origins — `let s = if (c) { a } else { b };` where the arms "
 "carry different concretes into one interface-typed binding."
 msgstr ""
 
-#: src/reference/interfaces.md:288
+#: src/reference/interfaces.md:291
 msgid ""
 "The itable rows are synthesized **at the boxing sites the declaration "
 "admitted** — the boundary that read the pair fills the row. The fill is not "
@@ -14807,7 +14786,7 @@ msgid ""
 "an itable hop, never a wrong static bind."
 msgstr ""
 
-#: src/reference/interfaces.md:295
+#: src/reference/interfaces.md:298
 msgid ""
 "**The use-both gate**: spelling an interface's name — a type annotation, a "
 "generic bound — requires the interface's `use` at the calling module (the "
@@ -14819,13 +14798,13 @@ msgid ""
 "changes spelling, never meaning)."
 msgstr ""
 
-#: src/reference/interfaces.md:307
+#: src/reference/interfaces.md:310
 msgid ""
 "rut has no `is` keyword: the static identity question is `typeid`'s, and the "
 "erased value's question is `opaque::downcast`'s."
 msgstr ""
 
-#: src/reference/interfaces.md:310
+#: src/reference/interfaces.md:313
 msgid ""
 "**Static — `typeid T == typeid U`**: the comparison folds to a constant per "
 "instantiation (see [Reified types and layout](reified-types.md)). An "
@@ -14834,7 +14813,7 @@ msgid ""
 "does not rename the value's row."
 msgstr ""
 
-#: src/reference/interfaces.md:316
+#: src/reference/interfaces.md:319
 msgid ""
 "**Erased — `opaque::downcast<T>(o) != nil`**: the check and the recovery in "
 "one spelling (see [opaque — erasure and downcast](opaque.md)). "
@@ -14842,18 +14821,18 @@ msgid ""
 "interface object."
 msgstr ""
 
-#: src/reference/interfaces.md:321
+#: src/reference/interfaces.md:324
 msgid ""
 "The declared `type_impls` table remains the conformance truth — the "
 "reflection plan's `get_implements<T>` door (not yet in the language) reads "
 "it; no keyword probes it."
 msgstr ""
 
-#: src/reference/interfaces.md:325
+#: src/reference/interfaces.md:328
 msgid "`for..of` — the sequence law"
 msgstr ""
 
-#: src/reference/interfaces.md:327
+#: src/reference/interfaces.md:330
 msgid ""
 "`for..of` iterates a **sequence**, and the sequence set is closed: `[T]` "
 "(the array), `map<K, V>` (yielding the `(K, V)` entry pair), `str` "
@@ -14861,13 +14840,13 @@ msgid ""
 "refuses:"
 msgstr ""
 
-#: src/reference/interfaces.md:336
+#: src/reference/interfaces.md:339
 msgid ""
 "A user type drives its own iteration through its members — a push-shaped "
 "member the type exposes, or the std pipeline over one:"
 msgstr ""
 
-#: src/reference/interfaces.md:339
+#: src/reference/interfaces.md:342
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -14894,7 +14873,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/interfaces.md:369
+#: src/reference/interfaces.md:372
 msgid ""
 "The member's shape is its own law: `emit` returning `false` stops the walk, "
 "the element type is the `emit` parameter's own, and the closure is an "
@@ -14907,25 +14886,25 @@ msgid ""
 "loops are fused index walks — never a per-element call."
 msgstr ""
 
-#: src/reference/interfaces.md:380
+#: src/reference/interfaces.md:383
 msgid "Engine contracts — the marker and closed structs"
 msgstr ""
 
-#: src/reference/interfaces.md:382
+#: src/reference/interfaces.md:385
 msgid ""
 "The engine's own contracts stand alone — they are neither interfaces nor "
 "user-visible polymorphism, and they share no machinery with the "
 "declared-conformance law. Two mechanisms, one job each:"
 msgstr ""
 
-#: src/reference/interfaces.md:386
+#: src/reference/interfaces.md:389
 msgid ""
 "**The bracket marker** — `[disposal]` designates a body method. The parser "
 "accepts any contextual word in the brackets; the checker validates the "
 "engine's CLOSED set — one marker, `[disposal]` — so every other word refuses:"
 msgstr ""
 
-#: src/reference/interfaces.md:395
+#: src/reference/interfaces.md:398
 msgid ""
 "At most one `[disposal]` member per struct, inherent-members-only, the "
 "signature checked against the contract. The descriptor ABI is a designated "
@@ -14933,7 +14912,7 @@ msgid ""
 "an itable lookup:"
 msgstr ""
 
-#: src/reference/interfaces.md:400
+#: src/reference/interfaces.md:403
 msgid ""
 "```rut\n"
 "struct Db {\n"
@@ -14946,7 +14925,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/interfaces.md:408
+#: src/reference/interfaces.md:411
 msgid ""
 "`[disposal]`'s contract: `fn <free>(self, cx: DisposalContext)` — the engine "
 "calls it when a value of the type reaches refcount zero ([the Rc "
@@ -14954,7 +14933,7 @@ msgid ""
 "cell's type id)."
 msgstr ""
 
-#: src/reference/interfaces.md:412
+#: src/reference/interfaces.md:415
 msgid ""
 "**The closed async structs** — `Future<T>` and `RunContext` are ordinary "
 "source structs in `core` that carry the async protocol. Both are **closed to "
@@ -14970,15 +14949,15 @@ msgid ""
 "files](host-fns.md), and [the Rc heap](rc-heap.md))."
 msgstr ""
 
-#: src/reference/interfaces.md:428
+#: src/reference/interfaces.md:431
 msgid "Accepted debts"
 msgstr ""
 
-#: src/reference/interfaces.md:430
+#: src/reference/interfaces.md:433
 msgid "The model trades three guarantees for its one mechanism, on purpose:"
 msgstr ""
 
-#: src/reference/interfaces.md:432
+#: src/reference/interfaces.md:435
 msgid ""
 "**Package-local conformances do not cross.** A type whose required members "
 "are `pub(pkg)` is admitted inside its own package, but a consumer's boundary "
@@ -14987,27 +14966,27 @@ msgid ""
 "declaration)."
 msgstr ""
 
-#: src/reference/interfaces.md:437
+#: src/reference/interfaces.md:440
 msgid ""
 "**Wrappers at every primitive boundary.** Because primitives cannot carry an "
 "`impl` clause, every polymorphic hand-off of a primitive spells a wrapper "
-"construction — `dump(JsonI64(64))`, per call site. The spelling is the price "
-"of having no auto-insertion; the payback is that a wrapper's presence is "
-"greppable and its cost is visible."
+"construction — `dump(JsonI64::new(64))`, per call site. The spelling is the "
+"price of having no auto-insertion; the payback is that a wrapper's presence "
+"is greppable and its cost is visible."
 msgstr ""
 
-#: src/reference/interfaces.md:442
+#: src/reference/interfaces.md:445
 msgid ""
 "**Bare containers never derive.** A `[T]`, a tuple, or a `?T` will never "
 "grow members; container polymorphism always goes through an explicit wrapper "
 "family (`JsonArr<T>`, `ArrFlow<T>`, …), never a compiler-derived instance."
 msgstr ""
 
-#: src/reference/interfaces.md:447
+#: src/reference/interfaces.md:450
 msgid "Equality"
 msgstr ""
 
-#: src/reference/interfaces.md:449
+#: src/reference/interfaces.md:452
 msgid ""
 "`==` is a built-in operator with no dynamic dispatch: primitives by value, "
 "`str`/`bytes` by content, everything else by cell identity — see [Rc, "
@@ -15614,7 +15593,7 @@ msgid ""
 "struct Point { pub x: i32; pub y: i32; }\n"
 "\n"
 "entry fn main() {\n"
-"    let log = Logger(\"t\");\n"
+"    let log = Logger::new(\"t\");\n"
 "    let TID_POINT: u32 = typeid Point;\n"
 "    log.info(f\"{TID_POINT} eq={typeid Point == TID_POINT}\");\n"
 "}\n"
@@ -21256,8 +21235,8 @@ msgid "emitted row"
 msgstr ""
 
 #: src/reference/host-fns.md:320 src/reference/stdlib.md:52
-#: src/reference/stdlib.md:211 src/reference/stdlib.md:268
-#: src/reference/stdlib.md:427 src/reference/typed-bytecode.md:101
+#: src/reference/stdlib.md:211 src/reference/stdlib.md:274
+#: src/reference/stdlib.md:433 src/reference/typed-bytecode.md:101
 #: src/reference/project-structure.md:59 src/reference/cli.md:398
 #: src/reference/glossary.md:9
 msgid "meaning"
@@ -22120,7 +22099,7 @@ msgstr ""
 msgid "struct"
 msgstr ""
 
-#: src/reference/stdlib.md:108 src/reference/stdlib.md:368
+#: src/reference/stdlib.md:108 src/reference/stdlib.md:374
 msgid "members"
 msgstr ""
 
@@ -22254,7 +22233,7 @@ msgid ""
 "whose bodies the embedder binds."
 msgstr ""
 
-#: src/reference/stdlib.md:154 src/reference/stdlib.md:268
+#: src/reference/stdlib.md:154 src/reference/stdlib.md:274
 msgid "surface"
 msgstr ""
 
@@ -22470,7 +22449,7 @@ msgid ""
 "([Built-in generic types](builtin-generic-types.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:211 src/reference/stdlib.md:427
+#: src/reference/stdlib.md:211 src/reference/stdlib.md:433
 msgid "member"
 msgstr ""
 
@@ -22525,31 +22504,37 @@ msgstr ""
 #: src/reference/stdlib.md:233
 msgid ""
 "Entry and sink are **interfaces, adopted by naming them in the wrapping "
-"type's head `impl` list** (`struct VecFlow<T>(Vec<T>) impl IntoFlow<T>, "
-"FromFlow<T>` — conformance is declared, never inferred): `IntoFlow<E>` is "
-"`fn into_flow(self) -> Flow<E>` — `Flow` itself carries the identity member "
-"(a chain re-enters as a source), and the built-in targets (which can never "
+"type's head `impl` list** (`struct VecFlow<T> impl IntoFlow<T>, FromFlow<T>` "
+"— conformance is declared, never inferred): `IntoFlow<E>` is `fn "
+"into_flow(self) -> Flow<E>` — `Flow` itself carries the identity member (a "
+"chain re-enters as a source), and the built-in targets (which can never "
 "carry an `impl` clause) enter through the spelled adapter wrappers "
 "`ArrFlow<T>`, `StrFlow`, and `BytesFlow`, each naming `IntoFlow` on its own "
 "head. `FromFlow<E>` is the no-self sink member `fn from_flow(it: Flow<E>) -> "
 "Self` — carried by the wrapper `ArrFlow<T>` (with `collected()` unwrapping "
 "the `[T]`; a set is `map<T, nil>` — there is no set wrapper). Nothing is "
-"auto-inserted: the call site spells the wrapper, every time."
+"auto-inserted: the entry is spelled — `Flow::new`, or your value's own "
+"`into_flow` — every time."
 msgstr ""
 
-#: src/reference/stdlib.md:247
+#: src/reference/stdlib.md:248
 msgid ""
 "```rut\n"
 "use flow::{ Flow, IntoFlow, FromFlow, ArrFlow };\n"
 "use ink::{ Logger };\n"
 "\n"
+"fn src<T>(xs: [T]) -> Flow<T> {\n"
+"    return Flow::new(fn (emit: fn(T) -> bool) -> nil {\n"
+"        for (let x of xs) { if (!emit(x)) { return; } }\n"
+"    });\n"
+"}\n"
+"\n"
 "entry fn main() -> nil {\n"
 "    let log = Logger::new(\"flow\");\n"
 "    let nums: [i32] = [];\n"
 "    nums.push(1); nums.push(2); nums.push(3); nums.push(4);\n"
-"    let src: ArrFlow<i32> = ArrFlow(nums);       // the spelled manufacture\n"
 "    // entry → adapters → consumers: one drive, stage by stage\n"
-"    let picked: Flow<i32> = src.into_flow()\n"
+"    let picked: Flow<i32> = src(nums)\n"
 "        .map(fn(x: i32) -> i32 { return x * 10; })\n"
 "        .filter(fn(x: i32) -> bool { return x > 15; });\n"
 "    log.info(f\"picked={picked.count()}\");\n"
@@ -22557,92 +22542,95 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:270
+#: src/reference/stdlib.md:276
 msgid "`x.into_flow() -> Flow<E>`"
 msgstr ""
 
-#: src/reference/stdlib.md:270
+#: src/reference/stdlib.md:276
 msgid ""
 "the entry — `IntoFlow<E>`'s member; `Flow` carries the identity row, the "
 "wrappers `ArrFlow<T>` / `StrFlow` / `BytesFlow` carry the rest"
 msgstr ""
 
-#: src/reference/stdlib.md:271
-msgid "`ArrFlow<T>(arr)` / `StrFlow(s)` / `BytesFlow(b)`"
+#: src/reference/stdlib.md:277
+msgid "`ArrFlow<T>` / `StrFlow` / `BytesFlow`"
 msgstr ""
 
-#: src/reference/stdlib.md:271
+#: src/reference/stdlib.md:277
 msgid ""
-"the adapters — newtype wrappers manufactured at the call site; a primitive "
-"or bare container cannot carry members, the wrapper does"
+"the adapters — one-field wrappers over the container, the field "
+"module-private and minted inside `flow` (`from_flow` materializes the array "
+"one at the sink); a primitive or bare container cannot carry members, the "
+"wrapper does — external code enters through `into_flow()` / `FromFlow`, "
+"never by constructing a wrapper"
 msgstr ""
 
-#: src/reference/stdlib.md:272
+#: src/reference/stdlib.md:278
 msgid "`map<R>(f: fn(E) -> R) -> Flow<R>`"
 msgstr ""
 
-#: src/reference/stdlib.md:272
+#: src/reference/stdlib.md:278
 msgid ""
 "transform — introduces a new type variable, so annotate the lambda or spell "
 "the type argument; a fn path infers"
 msgstr ""
 
-#: src/reference/stdlib.md:273
+#: src/reference/stdlib.md:279
 msgid "`filter(p: fn(E) -> bool) -> Self`"
 msgstr ""
 
-#: src/reference/stdlib.md:273
+#: src/reference/stdlib.md:279
 msgid "keep the elements the predicate admits"
 msgstr ""
 
-#: src/reference/stdlib.md:274
+#: src/reference/stdlib.md:280
 msgid "`take(n)` / `skip(n)`"
 msgstr ""
 
-#: src/reference/stdlib.md:274
+#: src/reference/stdlib.md:280
 msgid ""
 "the first `n` / everything after the first `n` — the counter is a record the "
 "drive mutates, so a drained stage stays drained"
 msgstr ""
 
-#: src/reference/stdlib.md:275
+#: src/reference/stdlib.md:281
 msgid ""
 "`count() -> i32` / `for_each(f)` / `fold<R>(init, f) -> R` / `enumerate() -> "
 "Flow<(i32, E)>`"
 msgstr ""
 
-#: src/reference/stdlib.md:275
+#: src/reference/stdlib.md:281
 msgid "the one-drive consumers"
 msgstr ""
 
-#: src/reference/stdlib.md:276
+#: src/reference/stdlib.md:282
 msgid "`W<T>::from_flow(it: Flow<E>) -> W<T>`"
 msgstr ""
 
-#: src/reference/stdlib.md:276
+#: src/reference/stdlib.md:282
 msgid ""
 "the sink — `FromFlow<E>`'s no-self member, carried by `ArrFlow<T>`; "
 "`collected()` unwraps the materialized container"
 msgstr ""
 
-#: src/reference/stdlib.md:277
+#: src/reference/stdlib.md:283
 msgid "`iterate(emit: fn(E) -> bool)`"
 msgstr ""
 
-#: src/reference/stdlib.md:277
+#: src/reference/stdlib.md:283
 msgid ""
 "the raw drive — a plain `pub fn` member; `emit` returning `false` stops. Not "
 "a for-of target: `for..of` takes a sequence only — materialize the `[T]` "
 "(`ArrFlow::from_flow(pipe).collected()`) and loop that"
 msgstr ""
 
-#: src/reference/stdlib.md:279
+#: src/reference/stdlib.md:285
 msgid ""
 "**Import the interfaces you spell and the pipeline type**: `use flow::{ "
 "Flow, IntoFlow, FromFlow }` — the use-both law names each one."
 msgstr ""
 
-#: src/reference/stdlib.md:282
+#: src/reference/stdlib.md:288
 msgid ""
 "**Deferred, documented**: a map sink is absent — a map is a primitive with "
 "no flow wrapper family (json's decode-only `JMap*` wrappers are the "
@@ -22651,11 +22639,11 @@ msgid ""
 "streams; keyed tables are not drained through them."
 msgstr ""
 
-#: src/reference/stdlib.md:288
+#: src/reference/stdlib.md:294
 msgid "`calc` — the generic float surface"
 msgstr ""
 
-#: src/reference/stdlib.md:290
+#: src/reference/stdlib.md:296
 msgid ""
 "```rut\n"
 "use calc::{ math };\n"
@@ -22674,7 +22662,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:309
+#: src/reference/stdlib.md:315
 msgid ""
 "The surface is `calc`'s `math` module — bind it (`use calc::{ math }`) and "
 "reach the members qualified (`math::sqrt(x)`), or spell the path fully "
@@ -22692,18 +22680,18 @@ msgid ""
 "Integer numeric methods are core's, not `calc`'s."
 msgstr ""
 
-#: src/reference/stdlib.md:325
+#: src/reference/stdlib.md:331
 msgid "`json` — the serde package"
 msgstr ""
 
-#: src/reference/stdlib.md:327
+#: src/reference/stdlib.md:333
 msgid ""
 "Pure rut, zero host fns — offering json adds no host bindings. Its container "
 "wrapper families are json's OWN source, and `strbuild` is the plain `dep` "
 "that rides along transitively ([dependency kinds](dependency-kinds.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:341
+#: src/reference/stdlib.md:347
 msgid ""
 "The cursor law: a cursor speaks JSON grammar, width lives in the schema (the "
 "wrappers), and the entry owns the one terminal door. The reader and writer "
@@ -22713,7 +22701,7 @@ msgid ""
 "member/element after the first requires one."
 msgstr ""
 
-#: src/reference/stdlib.md:348
+#: src/reference/stdlib.md:354
 msgid ""
 "**The pair law**: `(?T, ?E)` with exactly one nil — success = `(value, "
 "nil)`, failure = `(nil, err)`. Encode reports through the sink: `fn "
@@ -22721,14 +22709,14 @@ msgid ""
 "`w.fail(kind)`; the entry's `finish()` owns the terminal pair."
 msgstr ""
 
-#: src/reference/stdlib.md:352
+#: src/reference/stdlib.md:358
 msgid ""
 "**Direct decode**: no intermediate document; a type's `decode` reads its "
 "expectations straight off the cursor. A `JsonArr<Row>` decode grows one "
 "`[Row]` with `push` and mints exactly the program's values, once."
 msgstr ""
 
-#: src/reference/stdlib.md:355
+#: src/reference/stdlib.md:361
 msgid ""
 "**Conformance is declared**: your type implements "
 "`JsonSerialize`/`JsonDeserialize` by naming the interface on its own head "
@@ -22738,55 +22726,55 @@ msgid ""
 "entry's `T requires JsonSerialize` bound reads it."
 msgstr ""
 
-#: src/reference/stdlib.md:362
+#: src/reference/stdlib.md:368
 msgid ""
 "**The wrapper law**: primitives and bare containers never carry an `impl` "
 "clause — they have no member home. The wrapper families are the spelled, "
 "per-call manufacture, each naming its interfaces on its head: "
-"`encode_json(JsonI64(64))`, never `encode_json(64)` — nothing is "
+"`encode_json(JsonI64::new(64))`, never `encode_json(64)` — nothing is "
 "auto-inserted, forever."
 msgstr ""
 
-#: src/reference/stdlib.md:368
+#: src/reference/stdlib.md:374
 msgid "wrapper"
 msgstr ""
 
-#: src/reference/stdlib.md:368
+#: src/reference/stdlib.md:374
 msgid "wraps"
 msgstr ""
 
-#: src/reference/stdlib.md:370
+#: src/reference/stdlib.md:376
 msgid "`JsonI64` / `JsonF64` / `JsonBool` / `JsonStr`"
 msgstr ""
 
-#: src/reference/stdlib.md:370
+#: src/reference/stdlib.md:376
 msgid "`i64` / `f64` / `bool` / `str`"
 msgstr ""
 
-#: src/reference/stdlib.md:370
+#: src/reference/stdlib.md:376
 msgid "both directions (`impl JsonSerialize, JsonDeserialize`); `get()` unwraps"
 msgstr ""
 
-#: src/reference/stdlib.md:371
+#: src/reference/stdlib.md:377
 msgid "`JsonU64`"
 msgstr ""
 
-#: src/reference/stdlib.md:371
+#: src/reference/stdlib.md:377
 msgid "`u64`"
 msgstr ""
 
-#: src/reference/stdlib.md:371
+#: src/reference/stdlib.md:377
 msgid ""
 "decode-only — conformance is per-interface, so its head names "
 "`JsonDeserialize` alone (an out-of-`i64`\\-range producer has no encode "
 "row); `get()` unwraps"
 msgstr ""
 
-#: src/reference/stdlib.md:372
+#: src/reference/stdlib.md:378
 msgid "`SOpt<T requires JsonSerialize \\| JsonDeserialize>`"
 msgstr ""
 
-#: src/reference/stdlib.md:372
+#: src/reference/stdlib.md:378
 msgid ""
 "both; `nil` → `null`, `null` → `nil`; `get()` unwraps (admission needs ANY "
 "union member — `SOpt<JsonU64>` admits through `JsonDeserialize` — while the "
@@ -22794,30 +22782,30 @@ msgid ""
 "has no method `encode` ``)"
 msgstr ""
 
-#: src/reference/stdlib.md:373
+#: src/reference/stdlib.md:379
 msgid "`JsonArr<T requires JsonSerialize \\| JsonDeserialize>`"
 msgstr ""
 
-#: src/reference/stdlib.md:373
+#: src/reference/stdlib.md:379
 msgid "both; `to_arr()` unwraps"
 msgstr ""
 
-#: src/reference/stdlib.md:374
+#: src/reference/stdlib.md:380
 msgid ""
 "`JMapStr<V>` / `JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>`"
 msgstr ""
 
-#: src/reference/stdlib.md:374
+#: src/reference/stdlib.md:380
 msgid "the primitive `map<K, V>` per key shape"
 msgstr ""
 
-#: src/reference/stdlib.md:374
+#: src/reference/stdlib.md:380
 msgid ""
 "decode-only; `to_map()` unwraps — `JMapBytes` answers the bytes-keys "
 "disclosure, and `{}` is a legal empty map"
 msgstr ""
 
-#: src/reference/stdlib.md:376
+#: src/reference/stdlib.md:382
 msgid ""
 "**Numbers**: `i64` accepts integer lexemes only (overflow/decimal lexeme = "
 "`WrongType`, never a silent wrap); `f64` parses IEEE-exact in the common "
@@ -22825,13 +22813,13 @@ msgid ""
 "decimal through `w.number(f\"{v}\")`."
 msgstr ""
 
-#: src/reference/stdlib.md:380
+#: src/reference/stdlib.md:386
 msgid ""
 "**Depth**: capped at 128 both directions, recoverable "
 "(`DecodeErrorKind::Depth` / `EncodeErrorKind::Depth`)."
 msgstr ""
 
-#: src/reference/stdlib.md:382
+#: src/reference/stdlib.md:388
 msgid ""
 "**Errors**: payloadless kind enums + fixed-field structs — `DecodeErrorKind "
 "{ Unexpected, Truncated, InvalidUtf8, WrongType, Depth, Trailing }`, "
@@ -22842,11 +22830,11 @@ msgid ""
 "dangling key."
 msgstr ""
 
-#: src/reference/stdlib.md:389
+#: src/reference/stdlib.md:395
 msgid "`decode_json_bytes` is strict UTF-8 (`InvalidUtf8`), never lossy."
 msgstr ""
 
-#: src/reference/stdlib.md:390
+#: src/reference/stdlib.md:396
 msgid ""
 "**Ownership**: json owns everything — the interfaces AND the container "
 "wrapper families (json's own source); `strbuild` is the plain `dep`, and the "
@@ -22855,17 +22843,17 @@ msgid ""
 "kinds](dependency-kinds.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:395
+#: src/reference/stdlib.md:401
 msgid ""
 "The writer accumulates through `strbuild`'s `StringBuilder`; the reader "
 "rides the core `code_at`/`starts_with` primitives and O(1) string views."
 msgstr ""
 
-#: src/reference/stdlib.md:399
+#: src/reference/stdlib.md:405
 msgid "`strbuild` — the builder"
 msgstr ""
 
-#: src/reference/stdlib.md:401
+#: src/reference/stdlib.md:407
 msgid ""
 "The builder is a host package now (the `ink`/`Logger` pattern): the "
 "`strbuild_host` decl pkg declares the five rows (`sb_new` / `sb_push` / "
@@ -22875,7 +22863,7 @@ msgid ""
 "bodies:"
 msgstr ""
 
-#: src/reference/stdlib.md:408
+#: src/reference/stdlib.md:414
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -22893,53 +22881,53 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:429
+#: src/reference/stdlib.md:435
 msgid "`new()`"
 msgstr ""
 
-#: src/reference/stdlib.md:429
+#: src/reference/stdlib.md:435
 msgid "grow from small — `StringBuilder::new()` spells it"
 msgstr ""
 
-#: src/reference/stdlib.md:430
+#: src/reference/stdlib.md:436
 msgid "`with_cap(cap: i32)`"
 msgstr ""
 
-#: src/reference/stdlib.md:430
+#: src/reference/stdlib.md:436
 msgid ""
 "pre-size to an octet hint (negative traps; the hint is advisory — identical "
 "behavior for every cap)"
 msgstr ""
 
-#: src/reference/stdlib.md:431
+#: src/reference/stdlib.md:437
 msgid "`append(self, value: str)`"
 msgstr ""
 
-#: src/reference/stdlib.md:431
+#: src/reference/stdlib.md:437
 msgid "amortized O(\\|s\\|), in place"
 msgstr ""
 
-#: src/reference/stdlib.md:432
+#: src/reference/stdlib.md:438
 msgid "`append_code(self, cp: u32)`"
 msgstr ""
 
-#: src/reference/stdlib.md:432
+#: src/reference/stdlib.md:438
 msgid "one codepoint; invalid scalars mint U+FFFD"
 msgstr ""
 
-#: src/reference/stdlib.md:433
+#: src/reference/stdlib.md:439
 msgid "codepoints so far, O(1)"
 msgstr ""
 
-#: src/reference/stdlib.md:434
+#: src/reference/stdlib.md:440
 msgid "`build() -> str`"
 msgstr ""
 
-#: src/reference/stdlib.md:434
+#: src/reference/stdlib.md:440
 msgid "fresh immutable str; the builder keeps its buffer"
 msgstr ""
 
-#: src/reference/stdlib.md:436
+#: src/reference/stdlib.md:442
 msgid ""
 "Sharing is the default: appends through an alias (or a parameter) land in "
 "the caller's document; copies happen at exactly two engineered points — "
@@ -22949,25 +22937,25 @@ msgid ""
 "engine allocations."
 msgstr ""
 
-#: src/reference/stdlib.md:443
+#: src/reference/stdlib.md:449
 msgid ""
 "Embedder side: `.pkg(rut_std::strbuild::pkg())` on the run chain. Offering "
 "`strbuild` pulls `strbuild_host` along (`deps`); offering `json` pulls both "
 "(its writer rides the builder)."
 msgstr ""
 
-#: src/reference/stdlib.md:447
+#: src/reference/stdlib.md:453
 msgid ""
 "For the common accumulator shape no builder is needed at all: `out = "
 "f\"{out}{t}\"` appends in place, linear in the total output "
 "([f-strings](literals-and-inference.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:451
+#: src/reference/stdlib.md:457
 msgid "`calc`'s company: `async`, `http`, and `sse`"
 msgstr ""
 
-#: src/reference/stdlib.md:453
+#: src/reference/stdlib.md:459
 msgid ""
 "`async_host` declares the engine rows (`__launch`, `__abort`, `__sleep`, "
 "`__sleep_yield`); `futures` restores the typed surface: `launch_future(f: "
@@ -22978,7 +22966,7 @@ msgid ""
 "futures](launched-futures.md), [host futures](host-futures.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:461
+#: src/reference/stdlib.md:467
 msgid ""
 "`http_host` declares the transport rows (three async, five sync readbacks) "
 "as a surface tree — `net/` carries the send + the response readbacks, "
@@ -22989,7 +22977,7 @@ msgid ""
 "constructs:"
 msgstr ""
 
-#: src/reference/stdlib.md:470
+#: src/reference/stdlib.md:476
 msgid ""
 "```rut\n"
 "use http::{ HttpClient, ClientQueryMethod };\n"
@@ -23008,7 +22996,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:486
+#: src/reference/stdlib.md:492
 msgid ""
 "`send` answers the **answer channel** — `(resp, err)`, exactly one side nil, "
 "always (json's law): success `(Response, nil)` — every status a program "
@@ -23022,7 +23010,7 @@ msgid ""
 "can bind its own transport ([embedding](embedding.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:499
+#: src/reference/stdlib.md:505
 msgid ""
 "**Body xor stream — the one-shot law.** Each response's body is taken by "
 "exactly one lane: `await resp.body()` (the drain) or `resp.byte_stream()` "
@@ -23031,7 +23019,7 @@ msgid ""
 "immediate EOF — never a trap."
 msgstr ""
 
-#: src/reference/stdlib.md:505
+#: src/reference/stdlib.md:511
 msgid ""
 "**Backpressure is real.** The stream lane is bounded: once ~1 MiB (64 × 16 "
 "KiB pump chunks) sits queued and unread, the producer parks — one chunk may "
@@ -23041,7 +23029,7 @@ msgid ""
 "answer IS the whole body, gating buys nothing."
 msgstr ""
 
-#: src/reference/stdlib.md:513
+#: src/reference/stdlib.md:519
 msgid ""
 "**Cancel is the wire-abort.** Cancelling the frame parked on a row future — "
 "a `select2`/`select_all` loser, or `LaunchedFutureHandle::abort()` "
@@ -23051,27 +23039,27 @@ msgid ""
 "== \"cancelled\"` — never a trap. Disclosed edges:"
 msgstr ""
 
-#: src/reference/stdlib.md:522
+#: src/reference/stdlib.md:528
 msgid ""
 "cancel lands BETWEEN chunks — a blocking read already in flight still "
 "completes, and its bytes arrive as data;"
 msgstr ""
 
-#: src/reference/stdlib.md:524
+#: src/reference/stdlib.md:530
 msgid ""
 "a cancel before the headers (`send` still waiting) is best-effort: the "
 "worker runs to its blocking completion and the late response is simply never "
 "taken;"
 msgstr ""
 
-#: src/reference/stdlib.md:527
+#: src/reference/stdlib.md:533
 msgid ""
 "only the frame parked directly on the row future carries the abort — a user "
 "wrapper cancelled above its `await` clears only its own pending edge; the "
 "row frame (the wire) runs on ([the host futures bridge](host-futures.md));"
 msgstr ""
 
-#: src/reference/stdlib.md:531
+#: src/reference/stdlib.md:537
 msgid ""
 "an abandoned stream — minted, never drained, never cancelled — parks its "
 "pump at the budget plateau: the connection and the ~1 MiB queue stay until "
@@ -23079,7 +23067,7 @@ msgid ""
 "cancel what you stop reading."
 msgstr ""
 
-#: src/reference/stdlib.md:536
+#: src/reference/stdlib.md:542
 msgid ""
 "`sse` is pure rut over the bytes pair — no host rows of its own — with two "
 "deps: `http` (the client, for `EventSource`'s reconnects) and `futures` "
@@ -23099,7 +23087,7 @@ msgid ""
 "`.header(name, value)` chains, `await src.next()` answers `?SseEvent`:"
 msgstr ""
 
-#: src/reference/stdlib.md:554
+#: src/reference/stdlib.md:560
 msgid ""
 "```rut\n"
 "let src = EventSource::follow(client, url)\n"
@@ -23113,7 +23101,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:565
+#: src/reference/stdlib.md:571
 msgid ""
 "The door laws: the reconnect delay is the last `retry:` seen, else the 3000 "
 "ms default; a reconnect that answers a status other than 200 ENDS the source "
@@ -23126,11 +23114,11 @@ msgid ""
 "grammar, no connection."
 msgstr ""
 
-#: src/reference/stdlib.md:576
+#: src/reference/stdlib.md:582
 msgid "Offering"
 msgstr ""
 
-#: src/reference/stdlib.md:578
+#: src/reference/stdlib.md:584
 msgid ""
 "`core` is auto-offered — every compilation unit is offered core's compiled "
 "surface, and `core`'s own manifest declares its `core_host` dep. `calc` and "
@@ -23141,7 +23129,7 @@ msgid ""
 "packages a loose file names by `use` ([the rut CLI](cli.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:587
+#: src/reference/stdlib.md:593
 msgid ""
 "The rut packages over host rows (`ink`, `strbuild`, `futures`, `http`) pull "
 "their decl pkg along (`deps`) — the embedder pairs the mount with the bodies "
@@ -23151,7 +23139,7 @@ msgid ""
 "— every module links ([the compiler pipeline](compiler.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:594
+#: src/reference/stdlib.md:600
 msgid ""
 "Generic exports link on their own: instantiation happens where the body "
 "lives, consumers request it, and `[i64]` is one type program-wide ([the "
@@ -23998,53 +23986,52 @@ msgstr ""
 
 #: src/reference/frontend.md:212
 msgid ""
-"// fields first, then methods — a newtype keeps one\n"
-"              // synthesized `inner` field plus its body methods; a host\n"
-"              // struct is the same node with a host linkage (fields only)\n"
+"// fields first, then methods; a host struct is the same\n"
+"              // node with a host linkage (fields only)\n"
 msgstr ""
 
-#: src/reference/frontend.md:215
+#: src/reference/frontend.md:214
 msgid "// signatures only\n"
 msgstr ""
 
-#: src/reference/frontend.md:216
+#: src/reference/frontend.md:215
 msgid "// core's boot vocabulary\n"
 msgstr ""
 
-#: src/reference/frontend.md:218
+#: src/reference/frontend.md:217
 msgid ""
 "// .d.rut only\n"
 "    // statements\n"
 msgstr ""
 
-#: src/reference/frontend.md:221
+#: src/reference/frontend.md:220
 msgid "// expressions\n"
 msgstr ""
 
-#: src/reference/frontend.md:227
+#: src/reference/frontend.md:226
 msgid "// the block value; tail: Option\n"
 msgstr ""
 
-#: src/reference/frontend.md:229
+#: src/reference/frontend.md:228
 msgid "// the if ATOM (statement-if above)\n"
 msgstr ""
 
-#: src/reference/frontend.md:230
+#: src/reference/frontend.md:229
 msgid "// holes are NodeIds\n"
 msgstr ""
 
-#: src/reference/frontend.md:232
+#: src/reference/frontend.md:231
 msgid "// `expr as ty` — the one cast\n"
 msgstr ""
 
-#: src/reference/frontend.md:236
+#: src/reference/frontend.md:235
 msgid ""
 "Stable `NodeId`s are the rest of the pipeline's currency: the checker keys "
 "side tables by node id, diagnostics reach spans through them, and the LSP, "
 "formatter, and dumper hold copyable references with no reparenting."
 msgstr ""
 
-#: src/reference/frontend.md:240
+#: src/reference/frontend.md:239
 msgid ""
 "What the AST does **not** contain: no `new`, no `switch`/`case`, no `?.` or "
 "`??` — the grammar has no such forms (those words are ordinary identifiers, "
@@ -24052,11 +24039,11 @@ msgid ""
 "nodes either: the parse's grouping _is_ the tree."
 msgstr ""
 
-#: src/reference/frontend.md:245
+#: src/reference/frontend.md:244
 msgid "Diagnostics"
 msgstr ""
 
-#: src/reference/frontend.md:251
+#: src/reference/frontend.md:250
 msgid ""
 "One renderer serves every frontend stage: a primary `error:` line, the "
 "rustc-style `--> file:line:col` arrow (1-based line and char column; the "
@@ -24071,24 +24058,24 @@ msgid ""
 "methods)_ for a record literal whose site cannot see every field."
 msgstr ""
 
-#: src/reference/frontend.md:264
+#: src/reference/frontend.md:263
 msgid ""
 "The compile stops before IR if any diagnostic exists — a module with "
 "diagnostics never produces bytecode. See [Diagnostics, traces, and "
 "symbolication](diagnostics.md) for the runtime half of the story."
 msgstr ""
 
-#: src/reference/frontend.md:269
+#: src/reference/frontend.md:268
 msgid "The formatter"
 msgstr ""
 
-#: src/reference/frontend.md:271
+#: src/reference/frontend.md:270
 msgid ""
 "`rut fmt` (crate `rut-fmt`, CLI subcommand) reprints a parsed-clean module "
 "from the AST:"
 msgstr ""
 
-#: src/reference/frontend.md:274
+#: src/reference/frontend.md:273
 msgid ""
 "**Comment gap-scan** — comments live in the byte gaps between token spans, "
 "so the formatter recovers every `//` and block comment with zero "
@@ -24096,7 +24083,7 @@ msgid ""
 "runs at the enclosing indent."
 msgstr ""
 
-#: src/reference/frontend.md:278
+#: src/reference/frontend.md:277
 msgid ""
 "**Literals print verbatim** — a paren is kept exactly where the bare "
 "spelling would not re-parse to the same node; literals (numbers, strings, "
@@ -24106,20 +24093,20 @@ msgid ""
 "the formatter re-derives nothing else."
 msgstr ""
 
-#: src/reference/frontend.md:284
+#: src/reference/frontend.md:283
 msgid ""
 "**Tested invariants** — every corpus file formats, reparses clean, and is "
 "idempotent (`fmt(fmt(x)) == fmt(x)`); probe programs run through the full "
 "pipeline before and after formatting and log identical output."
 msgstr ""
 
-#: src/reference/frontend.md:287
+#: src/reference/frontend.md:286
 msgid ""
 "**Refusal law** — a source with diagnostics is refused: rendered "
 "diagnostics, exit 1, nothing rewritten. The formatter never guesses."
 msgstr ""
 
-#: src/reference/frontend.md:289
+#: src/reference/frontend.md:288
 msgid ""
 "**Style is the package's** — the nearest ancestor `rut.jsonc`'s `style` "
 "block sets `indent_width` (1–8, default 4) and `max_width` (≥ 20, default "
@@ -24127,11 +24114,11 @@ msgid ""
 "rut.jsonc](project-structure.md)."
 msgstr ""
 
-#: src/reference/frontend.md:294
+#: src/reference/frontend.md:293
 msgid "Testing"
 msgstr ""
 
-#: src/reference/frontend.md:296
+#: src/reference/frontend.md:295
 msgid ""
 "The corpus is the conformance suite: every `examples/**/*.rut`, "
 "`examples/**/*.d.rut`, and playground classic must parse with zero "
@@ -24348,8 +24335,8 @@ msgstr ""
 #: src/reference/compiler.md:53
 msgid ""
 "Record construction is decided here: a literal `C { .. }` is legal exactly "
-"where every field of `C` is visible; a type-call `Name(..)` is the newtype "
-"mint only, and a braced struct constructs through its struct methods (see "
+"where every field of `C` is visible, and a struct constructs through its "
+"struct methods (`C::new(..)`); no call form exists — `C(..)` refuses (see "
 "[Structs and records](structs.md))."
 msgstr ""
 

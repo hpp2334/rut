@@ -258,7 +258,7 @@ entry fn main() {
 
     // encode answers the same shape: (?str, ?EncodeJsonError) —
     // through the spelled wrapper: a bare [i64] cannot implement it
-    let (s, ee) = encode_json(JsonArr([JsonI64(1), JsonI64(2), JsonI64(3)]));
+    let (s, ee) = encode_json(JsonArr<JsonI64>::new([JsonI64::new(1), JsonI64::new(2), JsonI64::new(3)]));
     if (ee == nil) {
         let text = s!;
         log.info(f"s={text}");

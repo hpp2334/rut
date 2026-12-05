@@ -83,7 +83,6 @@ fn unit(
         name: tname,
         local: 0,
         is_generic: false,
-        newtype: false,
         params: Vec::new(),
         scope: None,
         owner: None,

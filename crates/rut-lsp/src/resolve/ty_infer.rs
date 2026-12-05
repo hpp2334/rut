@@ -32,7 +32,6 @@ use rut_ast::{
     StmtRef, TyRef,
 };
 
-use crate::resolve::prefer_mounted;
 use crate::resolve::MemberTarget;
 use crate::world::ty::{bind_var, Shape, Ty, TyForm};
 use crate::world::views::FnView;
@@ -359,9 +358,9 @@ fn path_ty<'a>(
 /// `f(..)` — a free fn's declared ret: a bare callee resolves through
 /// the hook first (the file scope — what the queried file binds), the
 /// window's unique match only otherwise (ambiguity is a miss, never a
-/// wrong type); the newtype mint call — a single
-/// CAPITALIZED path segment the index knows as a NEWTYPE — is the
-/// type itself (`let v = JsonI64(64);` types `v` as `JsonI64`)
+/// wrong type). No struct call form exists (the mint died with the
+/// positional grammar; v31 retired the designation), so a capitalized
+/// callee types nothing.
 fn call_ty<'a>(
     home: &File,
     idxs: &[&'a File],
@@ -416,32 +415,6 @@ fn call_ty<'a>(
                     args,
                     qual,
                 );
-            }
-            // `JsonI64(..)` — the newtype mint call. Only an INDEXED
-            // NEWTYPE answers (the call form is the newtype's mint
-            // only — v31 retired the `[constructor]` designation, so
-            // a braced struct's `Logger(..)` is a compile error and
-            // stays a miss, never wrong text). A capitalized name
-            // with no type head behind it (an enum, a plain unknown,
-            // a braced struct) stays a miss too. The free-fn match
-            // keeps precedence. Generic args render as the OWNING
-            // doc's own source text (the verbatim law):
-            // `HashMap<i32, i32>()` types the binding
-            // `HashMap<i32, i32>`
-            if is_cap(name) {
-                let ty_hits: Vec<(&File, crate::world::views::TyView<'_>)> = idxs
-                    .iter()
-                    .filter_map(|f| f.ty(name).map(|t| (*f, t)))
-                    .collect();
-                if let Some((_, ty)) = prefer_mounted(&ty_hits).into_iter().next() {
-                    if ty.form() == TyForm::Struct && ty.is_newtype() {
-                        return Some(if segs[0].generics.is_empty() {
-                            Ty::named(name)
-                        } else {
-                            written_arg_ty(home, ast, name, &segs[0].generics)
-                        });
-                    }
-                }
             }
             return None;
         }

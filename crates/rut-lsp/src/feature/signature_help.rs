@@ -23,11 +23,10 @@
 //! * a capitalized single-seg callee misses the free-fn lane into the
 //!   CTOR fallback, gated by the FILE SCOPE (`type_decl` — an unbound
 //!   or ambiguous name answers nothing, never wrong help from a
-//!   foreign same-named struct): the call form is the NEWTYPE's mint
-//!   only (v31 retired the `[constructor]` designation — a braced
-//!   struct's callee stays a miss), a positional newtype with its
-//!   synthesized mint label
-//!   (`TyView::mint_sig`, the hover's mint line's spelling). Anything
+//!   foreign same-named struct): no call form exists — the newtype
+//!   mint died with the positional grammar and the v31 marker cut
+//!   retired the `[constructor]` designation — so a struct callee
+//!   stays a miss. Anything
 //!   else stays a miss — no help, never wrong help.
 //!
 //! The signature renders verbatim (the fn view's own slice — the fn
@@ -172,39 +171,19 @@ pub fn signature_help(w: &World, file: FileId, pos: u32) -> Option<SignatureHelp
         // miss); the callee must be a plain single-seg name
         let callee_id = (segs.len() == 1).then(|| segs[0].name.ident)?;
         let name = ast.name(callee_id);
-        // the ctor fallback lane — a single capitalized callee
-        // names a struct in call position. The FILE SCOPE gates the
-        // whole fallback: the queried file must bind the struct
-        // (`type_decl`) — an unbound or ambiguous name answers
-        // nothing (the compiler refuses both; hover's candidates
-        // lane answers the ambiguity), never wrong help from a
-        // foreign same-named struct. The call form is the NEWTYPE's
-        // mint only (v31 retired the `[constructor]` designation —
-        // a braced struct has no call form, so it stays a miss: no
-        // help, never wrong help); the newtype answers through the
-        // mint arm (the synthesized label mentions the param name so
-        // the alignment check holds), `is_method = false` (the mint
-        // takes no receiver — its params ARE the call's args).
-        if let Some(one) = crate::resolve::unique_free_fn(w, file, name).and_then(|d| fn_view(w, d))
-        {
-            (
-                one.src(),
-                one.params(),
-                one.doc_lines(),
-                cd.args.clone(),
-                false,
-            )
-        } else {
-            if !crate::doc::is_cap(name) {
-                return None;
-            }
-            let t = crate::resolve::type_decl(w, file, name)?;
-            if !t.is_newtype() {
-                return None;
-            }
-            let label = t.mint_sig()?;
-            (label, t.mint_params(), Vec::new(), cd.args.clone(), false)
-        }
+        // the ctor fallback lane is DEAD: a capitalized callee names a
+        // struct with no call form (the newtype mint died with the
+        // positional grammar; the v31 marker cut retired the
+        // `[constructor]` designation) — the unique free-fn match or a
+        // miss, never wrong help.
+        let one = crate::resolve::unique_free_fn(w, file, name).and_then(|d| fn_view(w, d))?;
+        (
+            one.src(),
+            one.params(),
+            one.doc_lines(),
+            cd.args.clone(),
+            false,
+        )
     };
 
     // render: the verbatim signature, params as written

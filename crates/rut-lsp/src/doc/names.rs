@@ -15,12 +15,10 @@ use super::legend::{is_cap, is_primitive_ty, owned_by_tokens, TokenType};
 /// One recorded name position — emit unless the text is one the token
 /// layer already owns by word shape (keywords, `Self`): the token
 /// pass's struct stands there. A name position is the name TOKEN's own
-/// span; the synthesized forms carry a degenerate extent instead (the
-/// newtype's `inner` field — no token exists for it), so an empty span
-/// does not emit either.
+/// span.
 fn emit(name: &str, span: Span, ty: TokenType, out: &mut Vec<(Span, TokenType)>) {
-    if span.hi == span.lo || owned_by_tokens(name) {
-        return; // not a token position / the token layer's struct stands
+    if owned_by_tokens(name) {
+        return; // the token layer's struct stands
     }
     out.push((span, ty));
 }

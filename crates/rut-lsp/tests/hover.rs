@@ -234,15 +234,14 @@ return fetch(\"u\");
 }
 
 #[test]
-fn the_newtype_head_renders_without_the_terminator() {
-    // the brace-less newtype struct spelling has no `{` to cut the head
-    // at — the head slice trims the trailing `;`: the render is
-    // `struct Foo(Bar) {`, never `struct Foo(Bar); {` nor a headless ` {`
+fn the_refused_head_answers_no_hover() {
+    // the brace-less positional spelling is refused now — the name sits
+    // in an ErrorNode fence, so the hover answers null (never a struct
+    // block for a decl that does not exist)
     let mut s = S::boot();
     let src = "struct Foo(Bar);\n";
-    let md = markdown(s.hover_at("file:///t/newty.d.rut", src, "Foo", 1));
-    assert!(md.contains("struct Foo(Bar) {"), "{md}");
-    assert!(!md.contains(";"), "no terminator artifact: {md}");
+    let h = s.hover_at("file:///t/newty.d.rut", src, "Foo", 1);
+    assert!(no_hover(&h), "the refused decl renders no hover: {h}");
 }
 
 #[test]
@@ -578,12 +577,11 @@ return d.r;
 #[test]
 fn self_ret_chain_types_the_binding() {
     // the `-> Self` rung types the binding through the chain — the
-    // builder shape (`Thing(1).m()` answers `Thing`, not the empty
-    // display the un-resolved `Self` used to render); the receiver is
-    // the newtype's mint call (a braced struct's call form is gone —
-    // v31)
+    // builder shape (`Thing::mk(1).m()` answers `Thing`, not the empty
+    // display the un-resolved `Self` used to render); construction is
+    // the struct method (no call form exists)
     let mut s = S::boot();
-    let src = "struct Thing(i32) {\nfn m(self) -> Self { return self; }\n}\nfn go() -> nil {\nlet r = Thing(1).m();\n}\n";
+    let src = "struct Thing {\n v: i32;\n pub fn mk(v: i32) -> Self { return Self { v: v }; }\n fn m(self) -> Self { return self; }\n}\nfn go() -> nil {\nlet r = Thing::mk(1).m();\n}\n";
     let md = markdown(s.hover_in("file:///t/hov.rut", src, "let r", 1, 4));
     assert!(md.contains("let r: Thing"), "{md}");
 }
@@ -2277,65 +2275,37 @@ both_uri_shapes! {
     }
 }
 
-// ---- the struct callee's construction section (v31: the newtype's
-//      mint — the one construction hint a callee carries) ----
+// ---- the struct callee's construction hints — none exist (the
+//      call form is refused; hover answers the struct block alone) ----
 
 both_uri_shapes! {
 #[test]
 fn a_braced_struct_callee_hover_appends_no_ctor_section() {
-    // v31 cut the designated ctor: the call form is the newtype's mint
-    // only, so a braced struct's callee (`Logger("hi")` — a checker
-    // error the not-callable lint names) still hovers the struct block
-    // (primary), and NOTHING appends — the struct's `new` member lives
-    // on the two-seg lane (`Logger::new(..)`), never donated to the
-    // bare callee
+    // no call form exists (the mint died with the positional grammar;
+    // v31 cut the designated ctor), so a braced struct's callee
+    // (`Logger("hi")` — a checker error the not-callable lint names)
+    // still hovers the struct block (primary), and NOTHING appends —
+    // the struct's `new` member lives on the two-seg lane
+    // (`Logger::new(..)`), never donated to the bare callee
     let mut s = S::boot();
     let src = "struct Logger {\n    msg: str;\n\n    pub fn new(msg: str) -> Self { return Self { msg: msg }; }\n    pub fn show(self) -> str { return self.msg; }\n}\nentry fn main() -> nil {\n    let l = Logger::new(\"hello\");\n    let bad = Logger(\"hi\");\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "= Logger(", 1, 2));
     assert!(md.contains("struct Logger {"), "the struct block stays primary: {md}");
     assert!(!md.contains("constructor:"), "the ctor section is gone: {md}");
-    assert!(!md.contains("newtype mint"), "a braced struct has no mint: {md}");
+    assert!(!md.contains("newtype mint"), "no mint rides a struct: {md}");
 }
 }
 
 both_uri_shapes! {
 #[test]
 fn a_no_ctor_struct_callee_hover_appends_nothing() {
-    // a braced struct with no mint: the callee hover is the struct
-    // block alone — v31 cut the designated ctor, so no section exists
-    // to append
+    // a braced struct with no call form: the callee hover is the
+    // struct block alone — no construction section exists to append
     let mut s = S::boot();
     let src = "struct Plain {\n    n: i32;\n}\nentry fn main() -> nil {\n    let _p = Plain();\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "= Plain(", 1, 2));
     assert!(md.contains("struct Plain {"), "{md}");
     assert!(!md.contains("constructor:"), "no ctor, no section: {md}");
-    assert!(!md.contains("newtype mint"), "{md}");
-}
-}
-
-both_uri_shapes! {
-#[test]
-fn a_newtype_callee_hover_shows_the_mint_line() {
-    // a positional newtype's only constructor is the compiler-provided
-    // mint (`compile_newtype_ctor`: exactly one wrapped value, the
-    // wrapper back; the desugar names the field `inner`) — the
-    // synthesized line is source-less BY DESIGN (the LSP verbatim law
-    // renders inferred/semantic facts)
-    let mut s = S::boot();
-    let src = "// meters\nstruct Meters(f64);\nentry fn main() -> nil {\n    let m = Meters(1.0);\n}\n";
-    let md = markdown(s.hover_in("file:///t/main.rut", src, "= Meters(", 1, 2));
-    assert!(
-        md.contains("struct Meters(f64) {"),
-        "the struct block stays primary: {md}"
-    );
-    assert!(
-        md.contains("constructor — the newtype mint: Meters(inner: f64) -> Meters"),
-        "{md}"
-    );
-    assert!(
-        !md.contains("constructor:"),
-        "the mint is no designated ctor section: {md}"
-    );
 }
 }
 
@@ -2412,106 +2382,31 @@ fn the_self_lanes_carry_no_ctor_section() {
 
 both_uri_shapes! {
 #[test]
-fn a_qualified_newtype_callee_appends_the_mint_section() {
-    // `shape::Logger("x")` — the qualified newtype callee resolves
-    // through the module namespace lane; the struct block stays
-    // primary, the mint section appends as the bare callee's does
-    let mut s = S::boot();
-    s.index_mod_at(
-        "file:///ws/pkg/src/shape/mod.rut",
-        "pkg",
-        "shape",
-        "pub struct Logger(str);\n",
-    );
-    let doc = "mod shape;\nentry fn main() -> nil { let l = shape::Logger(\"x\"); }\n";
-    let uri = "file:///ws/pkg/src/mod.rut";
-    s.index_mod_at(uri, "pkg", "", doc);
-    let md = markdown(s.hover_in(uri, doc, "shape::Logger(", 1, 8));
-    assert!(md.contains("struct Logger(str) {"), "the struct block stays primary: {md}");
-    assert!(
-        md.contains("constructor — the newtype mint: Logger(inner: str) -> Logger"),
-        "{md}"
-    );
-    // the head segment still renders the module, no mint section
-    let md = markdown(s.hover_in(uri, doc, "shape::Logger(", 1, 2));
-    assert!(md.contains("file module"), "{md}");
-    assert!(!md.contains("newtype mint"), "{md}");
-}
-}
-
-// ---- the file-scope law on the construction door (review round 1):
-//      the mint is the RESOLVED struct's own file's, never a
-//      name-keyed flat sweep over the chain ----
-
-both_uri_shapes! {
-#[test]
-fn the_bound_packages_newtype_mint_donates_the_section() {
-    // P1 — two packages each carry `struct Logger` as a NEWTYPE over a
-    // DIFFERENT wrapped type; the file binds each in turn (`use
-    // aaa::{Logger}` / `use bbb::{Logger}`) and the mint section is
-    // the BOUND package's, in both mount orders — chain order must not
-    // decide
-    let aaa = "pub struct Logger(i32);\n";
-    let bbb = "pub struct Logger(str);\n";
-    for aaa_first in [true, false] {
-        let mut s = S::boot();
-        if aaa_first {
-            s.index_file("file:///ws/aaa.rut", aaa);
-            s.index_file("file:///ws/bbb.rut", bbb);
-        } else {
-            s.index_file("file:///ws/bbb.rut", bbb);
-            s.index_file("file:///ws/aaa.rut", aaa);
-        }
-        let src = "use aaa::{Logger};\nentry fn main() -> nil {\n    let l = Logger(1);\n}\n";
-        let md = markdown(s.hover_in("file:///t/main.rut", src, "= Logger(", 1, 2));
-        assert!(md.contains("struct Logger(i32) {"), "aaa's struct block: {md}");
-        assert!(
-            md.contains("constructor — the newtype mint: Logger(inner: i32) -> Logger"),
-            "aaa's mint: {md}"
-        );
-        assert!(!md.contains("inner: str"), "never bbb's mint: {md}");
-        let src = "use bbb::{Logger};\nentry fn main() -> nil {\n    let l = Logger(\"x\");\n}\n";
-        let md = markdown(s.hover_in("file:///t/main.rut", src, "= Logger(", 1, 2));
-        assert!(md.contains("struct Logger(str) {"), "bbb's struct block: {md}");
-        assert!(
-            md.contains("constructor — the newtype mint: Logger(inner: str) -> Logger"),
-            "bbb's mint: {md}"
-        );
-        assert!(!md.contains("inner: i32"), "never aaa's mint: {md}");
-    }
-}
-}
-
-both_uri_shapes! {
-#[test]
-fn a_foreign_newtype_donates_nothing_to_the_files_own_braced_struct() {
+fn a_foreign_struct_donates_nothing_to_the_files_own_braced_struct() {
     // P4 — the file's OWN braced `struct Logger` beside a mounted
-    // foreign NEWTYPE `Logger`: the compiler refuses the call
-    // ("`Logger` is not callable") — the foreign mint must not donate
-    // a section
+    // foreign `Logger`: the compiler refuses the call ("`Logger` is
+    // not callable") — the foreign struct must not donate its fields
     let mut s = S::boot();
     s.index_file(
         "file:///ws/aaa.rut",
-        "pub struct Logger(i32);\n",
+        "pub struct Logger {\n inner: i32;\n}\n",
     );
     let src = "struct Logger {\n    msg: str;\n}\nentry fn main() -> nil {\n    let l = Logger(\"x\");\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "= Logger(", 1, 2));
     assert!(md.contains("msg: str"), "the file's own struct block: {md}");
     assert!(!md.contains("inner: i32"), "never the foreign field: {md}");
-    assert!(!md.contains("newtype mint"), "no foreign mint donates: {md}");
 }
 }
 
 both_uri_shapes! {
 #[test]
 fn an_unbound_struct_name_hovers_nothing() {
-    // P2's hover half — an unbound capitalized name that is a newtype
-    // elsewhere answers nothing (the file scope's law; sig help was
-    // the leak, hover was already gated)
+    // P2's hover half — an unbound capitalized name that is a struct
+    // elsewhere answers nothing (the file scope's law)
     let mut s = S::boot();
     s.index_file(
         "file:///ws/aaa.rut",
-        "pub struct Widget(i32);\n",
+        "pub struct Widget {\n inner: i32;\n}\n",
     );
     let src = "entry fn main() -> nil {\n    let w = Widget(1);\n}\n";
     let h = s.hover_in("file:///t/main.rut", src, "= Widget(", 1, 2);
@@ -2521,33 +2416,14 @@ fn an_unbound_struct_name_hovers_nothing() {
 
 both_uri_shapes! {
 #[test]
-fn an_ambiguous_own_struct_lists_candidates_with_no_mint_section() {
+fn an_ambiguous_own_struct_lists_candidates_with_no_section() {
     // D's hover half — two own `struct Logger` decls (the one-name law
-    // refuses; a mid-edit state — one a braced struct, one a newtype):
-    // hover lists the candidates, never a pick, and the newtype
-    // sibling's mint never rides the ambiguity
+    // refuses; a mid-edit state): hover lists the candidates, never a
+    // pick
     let mut s = S::boot();
-    let src = "struct Logger {\n    n: i32;\n}\nstruct Logger(str);\nentry fn main() -> nil {\n    let l = Logger(1);\n}\n";
+    let src = "struct Logger {\n    n: i32;\n}\nstruct Logger {\n    s: str;\n}\nentry fn main() -> nil {\n    let l = Logger(1);\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, "= Logger(", 1, 2));
     assert!(md.contains("multiple definitions"), "{md}");
-    assert!(!md.contains("newtype mint"), "{md}");
-}
-}
-
-both_uri_shapes! {
-#[test]
-fn a_generic_newtype_callee_mints_with_its_binder() {
-    // `struct Box<T>(T);` — the mint carries the struct's generics on
-    // BOTH sides: Box<T>(inner: T) -> Box<T> (the wrapped type is the
-    // desugared field's type text — the binder as written)
-    let mut s = S::boot();
-    let src = "struct Box<T>(T);\nentry fn main() -> nil {\n    let b = Box(1);\n}\n";
-    let md = markdown(s.hover_in("file:///t/main.rut", src, "= Box(", 1, 2));
-    assert!(md.contains("struct Box<T>(T) {"), "{md}");
-    assert!(
-        md.contains("constructor — the newtype mint: Box<T>(inner: T) -> Box<T>"),
-        "{md}"
-    );
 }
 }
 

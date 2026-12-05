@@ -51,9 +51,9 @@ Name resolution walks the AST and binds every path to a symbol:
 - `Self` binds inside a type's body; `pub` visibility is checked per
   [Modules and visibility](modules-and-visibility.md).
 - Record construction is decided here: a literal `C { .. }` is legal
-  exactly where every field of `C` is visible; a type-call `Name(..)`
-  is the newtype mint only, and a braced struct constructs through its
-  struct methods (see [Structs and records](structs.md)).
+  exactly where every field of `C` is visible, and a struct constructs
+  through its struct methods (`C::new(..)`); no call form exists —
+  `C(..)` refuses (see [Structs and records](structs.md)).
 - `typeid` expressions resolve their type operand to the type table's
   identity row and fold to a constant; an unknown spelling is the one
   diagnostic (see [Reified types and layout](reified-types.md)).

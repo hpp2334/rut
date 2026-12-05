@@ -1,21 +1,20 @@
-//! The struct call form — the NEWTYPE mint (`Name(v)`) and its gates.
-//! v31 retired the `[constructor]` designation (the braced struct's
-//! `Type(..)` call form is gone: a braced struct constructs through a
-//! struct method or a visible record literal — `[disposal]` is the one
-//! bracket marker left). The pins here:
+//! The struct call form — REFUSED everywhere. No call form survives
+//! the law chain: the newtype mint died with the positional grammar
+//! (the one-construction law), and v31's marker cut retired the
+//! `[constructor]` designation — `[disposal]` is the one marker left.
+//! A struct constructs through a struct method or a visible record
+//! literal, never `Type(..)`. The pins here:
 //!
-//! - the mint: `JsonI64(64)` mints the wrapper (the one call form the
-//!   language keeps), locally, generically (the wrapped argument binds
-//!   the binder), and at a distance over a used surface;
-//! - the refusal: a braced struct's `Type(..)` names the fix — the
-//!   struct-method and record-literal surfaces — locally, through a
-//!   module path, and across a used surface;
-//! - the closed marker set: `[constructor]` itself (and any other
-//!   word) is no longer a designated surface — the checker names the
-//!   one marker left;
+//! - the refusal: `Type(..)` names the fix — the struct-method and
+//!   record-literal surfaces — locally, through a module path, and
+//!   across a used surface;
+//! - the marker set: `[constructor]`/`[iterable]`/any word but
+//!   `[disposal]` is not a designated surface (the checker names the
+//!   one marker);
 //! - resolution: a free fn named like the struct is a duplicate-name
-//!   refusal (the one-name law, per file) — the mint never competes
-//!   with a fn.
+//!   refusal (the one-name law, per file) — no call form competes;
+//! - cross-module: the construction surface that crosses is the `pub`
+//!   member (`Point::from_xy(..)`), never a call form.
 
 use rut_ast::parser::Mode;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
@@ -42,36 +41,6 @@ fn compile(src: &str) -> rut_driver::GraphOutput {
 
 fn diags_of(src: &str) -> Vec<String> {
     compile(src).diags.iter().map(|d| d.msg.clone()).collect()
-}
-
-/// compile + run: the entry fn hands an i32 back through the typed
-/// host boundary.
-fn run_returns(src: &str) -> Result<i64, String> {
-    let out = compile(src);
-    if !out.diags.is_empty() {
-        return Err(out
-            .diags
-            .iter()
-            .map(|d| d.msg.clone())
-            .collect::<Vec<_>>()
-            .join("; "));
-    }
-    let prog = rut_core::link::flatten(out.program.expect("linked program"));
-    rut_vm::verify::verify(&prog).expect("verify");
-    let limits = Limits {
-        fuel: Some(1_000_000),
-        heap_limit_bytes: Some(4 * 1024 * 1024),
-        interrupt_every: 1024,
-    };
-    let mut vm = Vm::builder()
-        .program(std::rc::Rc::new(prog))
-        .limits(limits)
-        .hosts(HostRegistry::new())
-        .build()
-        .map_err(|e| format!("{e:?}"))?;
-    vm.call::<_, i32>("main", ())
-        .map(|v| v as i64)
-        .map_err(|e| format!("{e:?}"))
 }
 
 /// The chain's graph: closure and shape refusals come back as one
@@ -156,52 +125,6 @@ struct Point {
     pub fn manhattan(self) -> f32 { return self.x + self.y; }
 }
 ";
-
-// ---- the mint ------------------------------------------------------------
-
-#[test]
-fn the_newtype_mint_runs() {
-    // the ONE construction call form left: the positional wrapper's
-    // compiler-provided mint — beside the braced struct's ordinary
-    // member construction
-    let v = run_returns(&format!(
-        "{POINT}\n\
-         struct Meters(f32);\n\
-         entry fn main() -> i32 {{\n\
-             let p = Point::from_xy(1.0, 2.0);\n\
-             if (p.manhattan() != 3.0) {{ return 1; }}\n\
-             let m = Meters(2.0);\n\
-             if (m.inner != 2.0) {{ return 2; }}\n\
-             return 0;\n\
-         }}\n"
-    ))
-    .expect("runs");
-    assert_eq!(v, 0);
-}
-
-#[test]
-fn generic_newtype_mint_binds_the_binder_from_the_argument() {
-    // the wrapped argument determines the binder — the wrapper infers
-    // `Box<i32>` from `Box(3)`, no annotation needed; an undetermined
-    // binder demands its spelling
-    let v = run_returns(
-        "use core::{ encode_utf8, panic };         struct Box<T>(T) {             pub fn get(self) -> T { return self.inner; }         }         entry fn main() -> i32 {             let b = Box(3);             if (b.get() != 3) { return 1; }             let e = Box(encode_utf8(\"x\"));             if (e.get().len() != 1) { return 2; }             return 0;         }\n",
-    )
-    .expect("runs");
-    assert_eq!(v, 0);
-}
-
-#[test]
-fn the_mint_takes_exactly_one_wrapped_value() {
-    // the mint's arity refusal — its own voice
-    let ds =
-        diags_of("struct Meters(f32);\n         entry fn main() { let m = Meters(1.0, 2.0); }\n");
-    assert!(
-        ds.iter()
-            .any(|d| d == "`Meters`(..) takes exactly one wrapped value"),
-        "the mint's arity refusal: {ds:?}"
-    );
-}
 
 // ---- the braced-struct refusal -------------------------------------------
 
@@ -307,8 +230,8 @@ fn markers_outside_body_members_stay_parse_rejects() {
 // ---- resolution order ----------------------------------------------------
 
 // the one-name law retired the free-fn-wins precedence: a same-named
-// fn/struct pair in one file refuses (the test below), so the mint
-// answers only for a name the file binds to the struct.
+// fn/struct pair in one file refuses (the test below) — and no call
+// form exists to compete anyway.
 
 #[test]
 fn a_free_fn_named_like_the_struct_refuses() {
@@ -344,29 +267,6 @@ pub struct Point {
     pub fn manhattan(self) -> f32 { return self.x + self.y; }
 }
 ";
-
-#[test]
-fn a_used_newtype_mints_at_a_distance() {
-    // the surface row's newtype flag arms the mint cross-package: the
-    // consumer manufactures the wrapper over the foreign value
-    let v = run_graph(&graph(&[
-        (
-            "geometry",
-            "pub struct Meters(f32) {\n    pub fn get(self) -> f32 { return self.inner; }\n}\n",
-        ),
-        (
-            "app",
-            "use geometry::{Meters};\
-             entry fn main() -> i32 {\
-                 let m = Meters(2.5);\
-                 if (m.get() != 2.5) { return 1; }\
-                 return 0;\
-             }\n",
-        ),
-    ]))
-    .expect("runs");
-    assert_eq!(v, 0);
-}
 
 #[test]
 fn a_used_braced_struct_call_form_refuses() {

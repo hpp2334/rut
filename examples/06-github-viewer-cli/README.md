@@ -120,7 +120,7 @@ json's pack time. `mod.rut` answers with LOCAL generic shims whose
 at instantiation — `Entry` and `Root` name those interfaces on their
 own heads, so the shims monomorphize in THIS unit and dispatch
 the members recursively. (The wrapper route over json's array wrapper
-— `decode_json<JsonArr<Entry>>`, `JsonArr(kids).encode(w)` — exists for
+— `decode_json<JsonArr<Entry>>`, `JsonArr::new(kids).encode(w)` — exists for
 the bare-container shapes; the direct loops keep the recursion in one
 spelled place.) 02-digest hits the same wall at `T = opaque`, where
 `opaque` can never carry an `impl` clause and the direct writer route

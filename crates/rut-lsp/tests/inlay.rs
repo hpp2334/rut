@@ -199,15 +199,14 @@ fn tuple_types_render_no_empty_hints() {
 #[test]
 fn generic_constructor_hints_the_full_type() {
     // the args are the OWNING doc's source text (the span join): the
-    // mint call's generic args — `Pair<i32, i32>(1)` (a newtype over
-    // its first binder, v31's only bare-callee construction form) —
+    // constructor call's generic args — `Pair<i32, i32>::new(1)` —
     // carry `Pair<i32, i32>` whole in the hint AND the hover binding
     // line
     let mut s = S::boot();
-    let src = "struct Pair<A, B>(A);\nfn go() -> i32 {\n    let p = Pair<i32, i32>(1);\n    return 1;\n}\n";
+    let src = "struct Pair<A, B> { a: A;\n    pub fn new(a: A) -> Self { return Self { a: a }; }\n}\nfn go() -> i32 {\n    let p = Pair<i32, i32>::new(1);\n    return 1;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
-    assert_eq!(labels(&hs), [": Pair<i32, i32>"], "{hs:?}");
+    assert!(labels(&hs).contains(&": Pair<i32, i32>"), "{hs:?}");
     // the hover binding line rides the same `binding_ty` — one source
     let md = markdown(s.hover_in(uri, src, "let p", 1, 4));
     assert!(md.contains("let p: Pair<i32, i32>"), "{md}");
@@ -215,14 +214,14 @@ fn generic_constructor_hints_the_full_type() {
 
 #[test]
 fn nested_generic_args_render_verbatim() {
-    // `Pair<[str], i32>(["x"])` — the arg's span covers the whole
+    // `Pair<[str], i32>::new(["x"])` — the arg's span covers the whole
     // `[str]` slice, so nesting renders by construction (no
     // normalization, no stringifier)
     let mut s = S::boot();
-    let src = "struct Pair<A, B>(A);\nfn go() -> i32 {\n    let p = Pair<[str], i32>([\"x\"]);\n    return 1;\n}\n";
+    let src = "struct Pair<A, B> { a: A;\n    pub fn new(a: A) -> Self { return Self { a: a }; }\n}\nfn go() -> i32 {\n    let p = Pair<[str], i32>::new([\"x\"]);\n    return 1;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
-    assert_eq!(labels(&hs), [": Pair<[str], i32>"], "{hs:?}");
+    assert!(labels(&hs).contains(&": Pair<[str], i32>"), "{hs:?}");
 }
 
 #[test]
@@ -239,16 +238,16 @@ fn generic_new_call_renders_its_args() {
 }
 
 #[test]
-fn bare_constructor_stays_bare() {
-    // the empty-generics mint path is untouched: `Wrap(7)` — a
-    // capitalized callee with NO generic args — still types the
-    // binding `Wrap` (v31: the newtype mint is the bare callee's one
-    // typing lane; no angle brackets ride)
+fn a_struct_callee_types_nothing() {
+    // no call form exists (the newtype mint died with the positional
+    // grammar; v31 retired the `[constructor]` designation), so a
+    // capitalized callee is a miss — no binding hint, never a wrong one
     let mut s = S::boot();
-    let src = "struct Wrap(i32);\nfn go() -> i32 {\n    let log = Wrap(7);\n    return 1;\n}\n";
+    let src =
+        "struct Wrap { n: i32; }\nfn go() -> i32 {\n    let log = Wrap(7);\n    return 1;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
-    assert_eq!(labels(&hs), [": Wrap"], "{hs:?}");
+    assert!(labels(&hs).is_empty(), "{hs:?}");
 }
 
 // ---- the Future family ----

@@ -1967,18 +1967,17 @@ fn member_completion_steps_through_self_ret_chains() {
     // the builder-chain law: an impl method's `-> Self` rung answers
     // the impl's target type, so the next dot enumerates the same
     // surface — the single ring and the multi-ring chain alike. The
-    // chain's root is the newtype's mint call (v31: the bare callee's
-    // one typing lane)
+    // chain's root is the constructor method (no call form exists).
     let mut s = S::boot();
     s.index_mod_at(
         "file:///deps/things/mod.rut",
         "things",
         "",
-        "pub struct Thing(i32) {\npub fn m(self) -> Self { return self; }\npub fn done(self) -> i32 { return 1; }\n}\n",
+        "pub struct Thing {\n inner: i32;\npub fn new(v: i32) -> Self { return Self { inner: v }; }\npub fn m(self) -> Self { return self; }\npub fn done(self) -> i32 { return 1; }\n}\n",
     );
     let uri = "file:///t/main.rut";
-    let src = "use things::{ Thing };\nentry fn main() -> nil {\n    Thing(1).m().\n}\n";
-    let items = s.complete_at(uri, src, "Thing(1).m().", 1);
+    let src = "use things::{ Thing };\nentry fn main() -> nil {\n    Thing::new(1).m().\n}\n";
+    let items = s.complete_at(uri, src, "Thing::new(1).m().", 1);
     let ls = labels(&items);
     assert!(
         ls.contains(&"m") && ls.contains(&"done"),
@@ -1986,8 +1985,8 @@ fn member_completion_steps_through_self_ret_chains() {
     );
 
     // `m` answers `Self`, so the second ring steps to the same type
-    let src = "use things::{ Thing };\nentry fn main() -> nil {\n    Thing(1).m().m().\n}\n";
-    let items = s.complete_at(uri, src, "Thing(1).m().m().", 1);
+    let src = "use things::{ Thing };\nentry fn main() -> nil {\n    Thing::new(1).m().m().\n}\n";
+    let items = s.complete_at(uri, src, "Thing::new(1).m().m().", 1);
     let ls = labels(&items);
     assert!(
         ls.contains(&"m") && ls.contains(&"done"),

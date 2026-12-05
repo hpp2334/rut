@@ -1205,7 +1205,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             if self.ctx.data_in(&m, name).is_some() {
                 self.ctx.err(sp, format!(
-                    "`{}` is a type — construct it (a literal, a struct method, a newtype call), never name it bare",
+                    "`{}` is a type — construct it (a record literal or a struct method call), never name it bare",
                     self.ctx.name(name)
                 ));
                 return Some(Err(()));

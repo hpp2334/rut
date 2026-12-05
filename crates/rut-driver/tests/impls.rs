@@ -4,7 +4,7 @@
 //! two dispatch rules — static bind when the call site names exactly one
 //! concrete origin, vtable when origins merge. Primitives carry no
 //! members: capability on a value type is manufactured by a spelled
-//! wrapper (a newtype struct) whose own body carries the members.
+//! wrapper (a one-field struct) whose own body carries the members.
 
 use rut_ast::parser::Mode;
 
@@ -264,7 +264,7 @@ fn reassignment_invalidates_a_stale_origin() {
 
 // ---- primitive capability is wrapper-manufactured --------------------
 // (the prim trait-impl rows died with the registry: a primitive takes no
-// impl blocks and never satisfies an interface — a newtype wrapper
+// impl blocks and never satisfies an interface — a one-field wrapper
 // struct is the spelled manufacture)
 
 /// Compile, flatten, verify, and run a single-module
@@ -288,17 +288,17 @@ fn run_main(src: &str) -> i32 {
     vm.call::<_, i32>("main", ()).expect("run")
 }
 
-const WI: &str = "interface Num { fn m(self) -> i32; }\n                  struct WI(i32) impl Num { pub fn m(self) -> i32 { return self.inner + 100; } }\n";
+const WI: &str = "interface Num { fn m(self) -> i32; }\n                  struct WI impl Num { inner: i32; \n pub fn new(v: i32) -> Self { return Self { inner: v }; } \n pub fn m(self) -> i32 { return self.inner + 100; } }\n";
 
 #[test]
 fn prim_capability_rides_a_wrapper_and_dispatches_statically() {
-    // the wrapper satisfies; `let w: Num = WI(5)` widens at the spelled
+    // the wrapper satisfies; `let w: Num = WI::new(5)` widens at the spelled
     // constructor, and the single-origin call binds statically —
     // the wrapped scalar rides inside the ref-repr wrapper
     let src = &format!(
         "{WI}\
                 entry fn main() -> i32 {{\n\
-                    let w: Num = WI(5);\n\
+                    let w: Num = WI::new(5);\n\
                     return w.m();\n\
                 }}\n"
     );
@@ -317,7 +317,7 @@ fn merged_origins_wrapper_and_struct_emit_calli() {
     // call consults the vtable (IR-level — the wrapper fills the same
     // slot as the record)
     let out = compiled_module(
-        "interface Num { fn m(self) -> i32; }\n         struct WI(i32) impl Num { pub fn m(self) -> i32 { return self.inner + 1; } }\n         struct S impl Num { v: i32 ;\n pub fn m(self) -> i32 { return self.v; } }\n                  fn pick(k: bool) -> Num {\n             if (k) { return WI(5); }\n             return S { v: 1 };\n         }\n         entry fn main() -> i32 {\n             let w: Num = pick(true);\n             let v = w.m();\n             return 0;\n         }\n",
+        "interface Num { fn m(self) -> i32; }\n         struct WI impl Num { inner: i32; \n pub fn new(v: i32) -> Self { return Self { inner: v }; } \n pub fn m(self) -> i32 { return self.inner + 1; } }\n         struct S impl Num { v: i32 ;\n pub fn m(self) -> i32 { return self.v; } }\n                  fn pick(k: bool) -> Num {\n             if (k) { return WI::new(5); }\n             return S { v: 1 };\n         }\n         entry fn main() -> i32 {\n             let w: Num = pick(true);\n             let v = w.m();\n             return 0;\n         }\n",
     );
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     let ir = out.ir_dump();
@@ -335,17 +335,17 @@ fn dep_manufactures_capability_via_a_wrapper() {
     // members, and the consumer wraps at the spelled constructor
     let dep = compiled(
         "dep",
-        "pub struct Tag(str) {\n             pub fn m(self) -> i32 { return 7; }\n         }\n",
+        "pub struct Tag { inner: str; \n             pub fn new(v: str) -> Self { return Self { inner: v }; } \n             pub fn m(self) -> i32 { return 7; }\n         }\n",
     );
     assert!(dep.diags.is_empty(), "{:?}", dep.diags);
 
     let out = world(
         "app",
         "use dep::{Tag};\n\
-         entry fn main() -> i32 { return Tag(\"s\").m(); }\n",
+         entry fn main() -> i32 { return Tag::new(\"s\").m(); }\n",
         &[(
             "dep",
-            "pub struct Tag(str) {\n                 pub fn m(self) -> i32 { return 7; }\n             }\n",
+            "pub struct Tag { inner: str; \n                 pub fn new(v: str) -> Self { return Self { inner: v }; } \n                 pub fn m(self) -> i32 { return 7; }\n             }\n",
         )],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -358,7 +358,7 @@ fn struct_vtable_fill_survives_the_link() {
     // when the module merges — pre-fix, rows below the boot prefix hit
     // `continue` and the fill was silently lost. The cross-module call
     // then runs end-to-end.
-    let dep_src = "interface Num { fn m(self) -> i32; }\n                   struct WI(i32) impl Num { pub fn m(self) -> i32 { return self.inner + 100; } }\n                   pub fn boxed() -> Num { return WI(5); }\n";
+    let dep_src = "interface Num { fn m(self) -> i32; }\n                   struct WI impl Num { inner: i32; \n pub fn new(v: i32) -> Self { return Self { inner: v }; } \n pub fn m(self) -> i32 { return self.inner + 100; } }\n                   pub fn boxed() -> Num { return WI::new(5); }\n";
     let dep = compiled("dep", dep_src);
     assert!(dep.diags.is_empty(), "{:?}", dep.diags);
 
@@ -418,7 +418,7 @@ fn wrapper_slots_survive_calls_and_vtable_dispatch() {
     // dispatches on the carried type. (The prim-slot shapes this test
     // once pinned died with prim satisfaction — wrappers are the
     // surviving manufacture.)
-    let src = "interface K { fn key(self) -> u64; fn same(self, other: Self) -> bool; }\n               struct KI(i32) impl K {\n               \x20   pub fn key(self) -> u64 { return (self.inner as u64).wrapping_mul(7); }\n               \x20   pub fn same(self, other: KI) -> bool { return self.inner == other.inner; }\n               }\n               struct KU(u8) impl K {\n               \x20   pub fn key(self) -> u64 { return self.inner as u64; }\n               \x20   pub fn same(self, other: KU) -> bool { return self.inner == other.inner; }\n               }\n               fn probe(k: K, h: u64) -> bool {\n               \x20   return k.key() == h && k.same(k);\n               }\n               fn pick(k: bool) -> K {\n               \x20   if (k) { return KI(5); }\n               \x20   return KU(9u8);\n               }\n               entry fn main() -> i32 {\n               \x20   let w: K = KI(5);\n               \x20   if (!probe(w, 35)) { return -1; }\n               \x20   let v: K = pick(true);\n               \x20   if (!v.same(v)) { return -2; }\n               \x20   if (v.key() != 35) { return -3; }\n               \x20   return 5;\n               }\n";
+    let src = "interface K { fn key(self) -> u64; fn same(self, other: Self) -> bool; }\n               struct KI impl K {\n               \x20   inner: i32;\n               \x20   pub fn new(v: i32) -> Self { return Self { inner: v }; }\n               \x20   pub fn key(self) -> u64 { return (self.inner as u64).wrapping_mul(7); }\n               \x20   pub fn same(self, other: KI) -> bool { return self.inner == other.inner; }\n               }\n               struct KU impl K {\n               \x20   inner: u8;\n               \x20   pub fn new(v: u8) -> Self { return Self { inner: v }; }\n               \x20   pub fn key(self) -> u64 { return self.inner as u64; }\n               \x20   pub fn same(self, other: KU) -> bool { return self.inner == other.inner; }\n               }\n               fn probe(k: K, h: u64) -> bool {\n               \x20   return k.key() == h && k.same(k);\n               }\n               fn pick(k: bool) -> K {\n               \x20   if (k) { return KI::new(5); }\n               \x20   return KU::new(9u8);\n               }\n               entry fn main() -> i32 {\n               \x20   let w: K = KI::new(5);\n               \x20   if (!probe(w, 35)) { return -1; }\n               \x20   let v: K = pick(true);\n               \x20   if (!v.same(v)) { return -2; }\n               \x20   if (v.key() != 35) { return -3; }\n               \x20   return 5;\n               }\n";
     assert_eq!(run_main(src), 5);
 }
 
@@ -508,14 +508,15 @@ fn engine_contract_hints_spell_the_body_form() {
 }
 
 #[test]
-fn newtype_body_method_runs() {
+fn one_field_struct_body_method_runs() {
     let out = compile(
-        "struct Meters(f64) {\n\
-         \x20   fn doubled(self) -> Meters { return Meters(self.inner * 2.0); }\n\
+        "struct Meters { inner: f64; \n\
+         \x20   pub fn new(v: f64) -> Self { return Self { inner: v }; }\n\
+         \x20   fn doubled(self) -> Meters { return Meters::new(self.inner * 2.0); }\n\
          \x20   fn get(self) -> f64 { return self.inner; }\n\
          }\n\
          entry fn main() -> i32 {\n\
-         \x20   let m = Meters(2.0).doubled();\n\
+         \x20   let m = Meters::new(2.0).doubled();\n\
          \x20   if (m.get() == 4.0) { return 1; }\n\
          \x20   return 0;\n\
          }\n",

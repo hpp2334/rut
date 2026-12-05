@@ -68,8 +68,8 @@ struct Point impl Shape, Serializable {
 
 The clause is a naming position, nothing more:
 
-- **Placement.** After the head's generics and every `requires` bound;
-  a newtype spells it after the wrapped `(T)`: `struct JsonI64(i64) impl
+- **Placement.** After the head's generics and every `requires` bound:
+  `struct JsonI64 impl
   JsonSerialize { .. }`.
 - **Each entry is a type path** — module-qualified and generic
   instantiations are legal (`impl flow::IntoFlow<E>`).
@@ -222,33 +222,36 @@ interface, or erase explicitly through `opaque`.
 ## The wrapper route — manufacturing a conformance
 
 Primitives and composites cannot carry members, so they cannot carry an
-`impl` clause. A **newtype struct** carries the members, names the
-interface on its own head, and is manufactured **explicitly at every
-call site**:
+`impl` clause. A **one-field wrapper struct** carries the members,
+names the interface on its own head, and is manufactured **explicitly
+at every call site**:
 
 ```rut
 pub interface Encodable {
     fn encode(self) -> str;
 }
 
-struct JsonI64(i64) impl Encodable {
+struct JsonI64 impl Encodable {
+    inner: i64;
+
+    pub fn new(v: i64) -> Self { return Self { inner: v }; }
     pub fn encode(self) -> str { return str(self.inner); }
 }
 
 fn dump(x: Encodable) -> str { return x.encode(); }
 
 entry fn main() {
-    let s: str = dump(JsonI64(64));   // spelled manufacture
+    let s: str = dump(JsonI64::new(64));   // spelled manufacture
 }
 ```
 
-- `dump(JsonI64(64))` — ✓ spelled, sound, per-call. The standard
+- `dump(JsonI64::new(64))` — ✓ spelled, sound, per-call. The standard
   library's json package spells exactly this shape for real
-  (`encode_json(JsonI64(64))` — see
+  (`encode_json(JsonI64::new(64))` — see
   [core and the swappable packages](stdlib.md)).
 - `dump(64)` — ✗ **forever**. No auto-insertion exists at any layer:
-  the newtype mint IS the manufacture, and its spelling is the audit
-  trail.
+  the wrapper's constructor method IS the manufacture
+  (`JsonI64::new(64)`), and its spelling is the audit trail.
 - Wrappers compose: a generic wrapper's bound checks at instantiation —
   `struct SWrap<T requires Encodable> { v: T; }` admits only
   instantiations whose argument implements the bound, and the
@@ -436,7 +439,7 @@ The model trades three guarantees for its one mechanism, on purpose:
   reachable from (an admission is not the declaration).
 - **Wrappers at every primitive boundary.** Because primitives cannot
   carry an `impl` clause, every polymorphic hand-off of a primitive
-  spells a wrapper construction — `dump(JsonI64(64))`, per call site.
+  spells a wrapper construction — `dump(JsonI64::new(64))`, per call site.
   The spelling is the price of having no auto-insertion; the payback
   is that a wrapper's presence is greppable and its cost is visible.
 - **Bare containers never derive.** A `[T]`, a tuple, or a `?T` will

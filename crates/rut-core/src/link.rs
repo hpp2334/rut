@@ -1340,7 +1340,6 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 name: nm(t.name),
                 local: t.local,
                 is_generic: t.is_generic,
-                newtype: t.newtype,
                 params: t.params.iter().map(|&p| nm(p)).collect(),
                 scope: Some(t.scope.unwrap_or(m.scope)),
                 owner: t.owner.map(nm),

@@ -387,9 +387,7 @@ impl<'a> Ctx<'a> {
                 "`{tname}` does not implement `{iname}` — its declaring package (`{owner}`) does not name `{iname}` on the type's head"
             );
         }
-        format!(
-            "`{tname}` cannot carry an `impl` list — implement `{iname}` on a wrapper struct (the spelled newtype route)"
-        )
+        format!("`{tname}` cannot carry an `impl` list — implement `{iname}` on a wrapper struct")
     }
 
     /// Record the itable fill for a proven (concrete × interface) pair —

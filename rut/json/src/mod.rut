@@ -53,7 +53,8 @@
 // anything — they have no members to have. The wrapper families
 // (`JsonI64`, `JsonF64`, `SOpt`, `JsonArr`, and the foot-of-file
 // `JMap*`) are the spelled, per-call manufacture:
-// `encode_json(JsonI64(64))`, never `encode_json(64)` — nothing is
+// `encode_json(JsonI64::new(64))` rides the wrapper's plain
+// constructor method `new` — never `encode_json(64)` — nothing is
 // auto-inserted, forever.
 //
 // DECODE MODEL: DIRECT — every type's `decode(r)` reads its own
@@ -1685,12 +1686,19 @@ pub interface JsonDeserialize {
 }
 
 // ---- the wrapper families (the scalar rows) --------------------------
-// One newtype struct per scalar shape, both members, one spelled
-// accessor. A primitive crosses ONLY inside its wrapper:
-// `encode_json(JsonI64(64))` — the wrapper is the manufacture, the
-// call site spells it.
+// One one-field wrapper struct per scalar shape, both members, one
+// spelled accessor, one constructor method (`new`). A primitive
+// crosses ONLY inside its wrapper: `encode_json(JsonI64::new(64))` —
+// the wrapper is the manufacture, the call site spells it (the
+// construction is the struct method; no call form exists).
 
-pub struct JsonI64(i64) impl JsonSerialize, JsonDeserialize {
+pub struct JsonI64 impl JsonSerialize, JsonDeserialize {
+    inner: i64;
+
+    pub fn new(v: i64) -> Self {
+        return Self { inner: v };
+    }
+
     pub fn encode(self, w: JsonWriter) -> nil {
         w.number(f"{self.inner}");
     }
@@ -1699,7 +1707,7 @@ pub struct JsonI64(i64) impl JsonSerialize, JsonDeserialize {
         if (r.error() != nil) {
             return (nil, r.error());
         }
-        return (JsonI64(v), nil);
+        return (JsonI64::new(v), nil);
     }
     pub fn get(self) -> i64 {
         return self.inner;
@@ -1708,7 +1716,13 @@ pub struct JsonI64(i64) impl JsonSerialize, JsonDeserialize {
 
 // f64 — shortest round-trip encode (non-finite -> NotFinite); the
 // two-tier decode (tier 1 exact, tier 2 ±1 ulp best-effort)
-pub struct JsonF64(f64) impl JsonSerialize, JsonDeserialize {
+pub struct JsonF64 impl JsonSerialize, JsonDeserialize {
+    inner: f64;
+
+    pub fn new(v: f64) -> Self {
+        return Self { inner: v };
+    }
+
     pub fn encode(self, w: JsonWriter) -> nil {
         let v = self.inner;
         if (v != v || v > 1.7976931348623157e308f64 || v < -1.7976931348623157e308f64) {
@@ -1722,7 +1736,7 @@ pub struct JsonF64(f64) impl JsonSerialize, JsonDeserialize {
         if (r.error() != nil) {
             return (nil, r.error());
         }
-        return (JsonF64(v), nil);
+        return (JsonF64::new(v), nil);
     }
     pub fn get(self) -> f64 {
         return self.inner;
@@ -1730,7 +1744,13 @@ pub struct JsonF64(f64) impl JsonSerialize, JsonDeserialize {
 }
 
 // bool — `true`/`false` only; `1`/`0` are WrongType
-pub struct JsonBool(bool) impl JsonSerialize, JsonDeserialize {
+pub struct JsonBool impl JsonSerialize, JsonDeserialize {
+    inner: bool;
+
+    pub fn new(v: bool) -> Self {
+        return Self { inner: v };
+    }
+
     pub fn encode(self, w: JsonWriter) -> nil {
         w.boolean(self.inner);
     }
@@ -1739,7 +1759,7 @@ pub struct JsonBool(bool) impl JsonSerialize, JsonDeserialize {
         if (r.error() != nil) {
             return (nil, r.error());
         }
-        return (JsonBool(v), nil);
+        return (JsonBool::new(v), nil);
     }
     pub fn get(self) -> bool {
         return self.inner;
@@ -1747,7 +1767,13 @@ pub struct JsonBool(bool) impl JsonSerialize, JsonDeserialize {
 }
 
 // str — escaped per RFC 8259; any JSON string decodes
-pub struct JsonStr(str) impl JsonSerialize, JsonDeserialize {
+pub struct JsonStr impl JsonSerialize, JsonDeserialize {
+    inner: str;
+
+    pub fn new(v: str) -> Self {
+        return Self { inner: v };
+    }
+
     pub fn encode(self, w: JsonWriter) -> nil {
         w.string(self.inner);
     }
@@ -1756,7 +1782,7 @@ pub struct JsonStr(str) impl JsonSerialize, JsonDeserialize {
         if (r.error() != nil) {
             return (nil, r.error());
         }
-        return (JsonStr(v), nil);
+        return (JsonStr::new(v), nil);
     }
     pub fn get(self) -> str {
         return self.inner;
@@ -1768,7 +1794,13 @@ pub struct JsonStr(str) impl JsonSerialize, JsonDeserialize {
 // u64 has no JSON producer here). The wrapper family's one asymmetric
 // member set: satisfaction is per-interface, so JsonU64 satisfies
 // JsonDeserialize alone.
-pub struct JsonU64(u64) impl JsonDeserialize {
+pub struct JsonU64 impl JsonDeserialize {
+    inner: u64;
+
+    pub fn new(v: u64) -> Self {
+        return Self { inner: v };
+    }
+
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         // the lexeme's own start — captured BEFORE number() advances
         let at = r.offset();
@@ -1789,7 +1821,7 @@ pub struct JsonU64(u64) impl JsonDeserialize {
                     }
                 );
         }
-        return (JsonU64(v!), nil);
+        return (JsonU64::new(v!), nil);
     }
     pub fn get(self) -> u64 {
         return self.inner;
@@ -1827,7 +1859,13 @@ fn gnu64(t: str) -> ?u64 {
 // the decode member delegates to `T::decode` per instantiation, so a
 // decode-only T (JsonU64) cannot ride SOpt — spell the optional inline
 // in that shape's own decode (the struct-decode convention anyway).
-pub struct SOpt<T requires JsonSerialize | JsonDeserialize>(?T) impl JsonSerialize, JsonDeserialize {
+pub struct SOpt<T requires JsonSerialize | JsonDeserialize> impl JsonSerialize, JsonDeserialize {
+    inner: ?T;
+
+    pub fn new(v: ?T) -> Self {
+        return Self { inner: v };
+    }
+
     pub fn encode(self, w: JsonWriter) -> nil {
         if (self.inner == nil) {
             w.null();
@@ -1841,7 +1879,7 @@ pub struct SOpt<T requires JsonSerialize | JsonDeserialize>(?T) impl JsonSeriali
             // success with an absent value: (nil, nil) — the pair law's
             // ?T reading
             let none: ?T = nil;
-            return (SOpt(none), nil);
+            return (SOpt::new(none), nil);
         }
         if (r.error() != nil) {
             return (nil, r.error());
@@ -1851,7 +1889,7 @@ pub struct SOpt<T requires JsonSerialize | JsonDeserialize>(?T) impl JsonSeriali
             return (nil, e);
         }
         let some: ?T = v;
-        let ok: ?Self = SOpt(some);
+        let ok: ?Self = SOpt::new(some);
         return (ok, nil);
     }
     pub fn get(self) -> ?T {
@@ -1862,7 +1900,13 @@ pub struct SOpt<T requires JsonSerialize | JsonDeserialize>(?T) impl JsonSeriali
 // JsonArr<T> — the structural array row. Encode walks forward; decode
 // grows the builtin `[T]` in one pass with `push` — no count, no
 // rewind, no seed.
-pub struct JsonArr<T requires JsonSerialize | JsonDeserialize>([T]) impl JsonSerialize, JsonDeserialize {
+pub struct JsonArr<T requires JsonSerialize | JsonDeserialize> impl JsonSerialize, JsonDeserialize {
+    inner: [T];
+
+    pub fn new(v: [T]) -> Self {
+        return Self { inner: v };
+    }
+
     pub fn encode(self, w: JsonWriter) -> nil {
         w.begin_array();
         for (let x of self.inner) {
@@ -1884,7 +1928,7 @@ pub struct JsonArr<T requires JsonSerialize | JsonDeserialize>([T]) impl JsonSer
         if (r.error() != nil) {
             return (nil, r.error());
         }
-        let ok: ?Self = JsonArr(a);
+        let ok: ?Self = JsonArr::new(a);
         return (ok, nil);
     }
     pub fn to_arr(self) -> [T] {
@@ -2060,7 +2104,7 @@ fn utf8_err(byte: u32, at: i32) -> ?DecodeJsonError {
 // carries no members, and satisfaction is having the members on the
 // type's own body — json cannot grow members on another module's
 // struct, and a bare container never derives. The wrapper is the
-// spelled manufacture: `encode_json(JsonArr(rows))` at the entry,
+// spelled manufacture: `encode_json(JsonArr::new(rows))` at the entry,
 // `decode_json<JsonArr<DocRow>>(doc)` at the sink, `to_arr()` unwraps.
 
 // ---- the map wrapper family (over the ambient map primitive) -------
@@ -2161,7 +2205,13 @@ fn map_err(at: i64, kt: str, want: str) -> DecodeJsonError {
 
 // ---- the family ----------------------------------------------------
 
-pub struct JMapStr<V requires JsonDeserialize>(map<str, V>) impl JsonDeserialize {
+pub struct JMapStr<V requires JsonDeserialize> impl JsonDeserialize {
+    inner: map<str, V>;
+
+    pub fn new(m: map<str, V>) -> Self {
+        return Self { inner: m };
+    }
+
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         let m = map<str, V>::new();
         r.begin_object();
@@ -2185,14 +2235,20 @@ pub struct JMapStr<V requires JsonDeserialize>(map<str, V>) impl JsonDeserialize
         if (r.error() != nil) {
             return (nil, r.error());
         }
-        return (JMapStr(m), nil);
+        return (JMapStr::new(m), nil);
     }
     pub fn to_map(self) -> map<str, V> {
         return self.inner;
     }
 }
 
-pub struct JMapI64<V requires JsonDeserialize>(map<i64, V>) impl JsonDeserialize {
+pub struct JMapI64<V requires JsonDeserialize> impl JsonDeserialize {
+    inner: map<i64, V>;
+
+    pub fn new(m: map<i64, V>) -> Self {
+        return Self { inner: m };
+    }
+
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         let m = map<i64, V>::new();
         r.begin_object();
@@ -2219,14 +2275,20 @@ pub struct JMapI64<V requires JsonDeserialize>(map<i64, V>) impl JsonDeserialize
         if (r.error() != nil) {
             return (nil, r.error());
         }
-        return (JMapI64(m), nil);
+        return (JMapI64::new(m), nil);
     }
     pub fn to_map(self) -> map<i64, V> {
         return self.inner;
     }
 }
 
-pub struct JMapBool<V requires JsonDeserialize>(map<bool, V>) impl JsonDeserialize {
+pub struct JMapBool<V requires JsonDeserialize> impl JsonDeserialize {
+    inner: map<bool, V>;
+
+    pub fn new(m: map<bool, V>) -> Self {
+        return Self { inner: m };
+    }
+
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         let m = map<bool, V>::new();
         r.begin_object();
@@ -2253,14 +2315,20 @@ pub struct JMapBool<V requires JsonDeserialize>(map<bool, V>) impl JsonDeseriali
         if (r.error() != nil) {
             return (nil, r.error());
         }
-        return (JMapBool(m), nil);
+        return (JMapBool::new(m), nil);
     }
     pub fn to_map(self) -> map<bool, V> {
         return self.inner;
     }
 }
 
-pub struct JMapU64<V requires JsonDeserialize>(map<u64, V>) impl JsonDeserialize {
+pub struct JMapU64<V requires JsonDeserialize> impl JsonDeserialize {
+    inner: map<u64, V>;
+
+    pub fn new(m: map<u64, V>) -> Self {
+        return Self { inner: m };
+    }
+
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         let m = map<u64, V>::new();
         r.begin_object();
@@ -2287,14 +2355,20 @@ pub struct JMapU64<V requires JsonDeserialize>(map<u64, V>) impl JsonDeserialize
         if (r.error() != nil) {
             return (nil, r.error());
         }
-        return (JMapU64(m), nil);
+        return (JMapU64::new(m), nil);
     }
     pub fn to_map(self) -> map<u64, V> {
         return self.inner;
     }
 }
 
-pub struct JMapBytes<V requires JsonDeserialize>(map<bytes, V>) impl JsonDeserialize {
+pub struct JMapBytes<V requires JsonDeserialize> impl JsonDeserialize {
+    inner: map<bytes, V>;
+
+    pub fn new(m: map<bytes, V>) -> Self {
+        return Self { inner: m };
+    }
+
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         let m = map<bytes, V>::new();
         r.begin_object();
@@ -2308,7 +2382,7 @@ pub struct JMapBytes<V requires JsonDeserialize>(map<bytes, V>) impl JsonDeseria
             if (r.error() != nil) {
                 return (nil, r.error());
             }
-            return (JMapBytes(m), nil);
+            return (JMapBytes::new(m), nil);
         }
         return
             (

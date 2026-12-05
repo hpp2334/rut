@@ -18,9 +18,9 @@
 // The entry interface: a source becomes a pipeline. A type satisfies
 // it STRUCTURALLY — by having `into_flow` in its own body —
 // so `Flow` itself carries the identity member, and the builtin
-// targets (which can carry no members) enter through the spelled
-// adapters (`ArrFlow(xs).into_flow()`) — conformance is DECLARED: each
-// adapter names `IntoFlow` on its own head. Generic
+// targets (which can carry no members) enter through the declared
+// wrappers — conformance is DECLARED: each adapter names `IntoFlow`
+// on its own head. Generic
 // `X requires IntoFlow<E>` code accepts chains and adapters alike.
 pub interface IntoFlow<E> {
     fn into_flow(self) -> Flow<E>;
@@ -189,14 +189,16 @@ struct FoldState<A> {
 
 // The builtin structural targets carry no members (primitives and
 // composites never satisfy anything), so they enter through the
-// spelled adapters — newtype structs whose bodies carry
+// spelled adapters — one-field structs whose bodies carry
 // `into_flow`.
 
 // The builtin array: the ENTRY AND the SINK. A fused loop over the
 // shared handle, the emit's `false` stopping the walk; `from_flow`
 // materializes the pipeline into a fresh `[T]` and wraps it,
 // `collected` unwraps.
-pub struct ArrFlow<T>([T]) impl IntoFlow<T>, FromFlow<T> {
+pub struct ArrFlow<T> impl IntoFlow<T>, FromFlow<T> {
+    inner: [T];
+
     pub fn into_flow(self) -> Flow<T> {
         return
             Flow::new(
@@ -215,7 +217,7 @@ pub struct ArrFlow<T>([T]) impl IntoFlow<T>, FromFlow<T> {
     pub fn from_flow(it: Flow<T>) -> Self {
         let out: [T] = [];
         it.iterate(fn (x: T) -> bool { out.push(x); return true; });
-        return ArrFlow(out);
+        return Self { inner: out };
     }
 
     pub fn collected(self) -> [T] {
@@ -223,7 +225,9 @@ pub struct ArrFlow<T>([T]) impl IntoFlow<T>, FromFlow<T> {
     }
 }
 
-pub struct StrFlow(str) impl IntoFlow<str> {
+pub struct StrFlow impl IntoFlow<str> {
+    inner: str;
+
     pub fn into_flow(self) -> Flow<str> {
         return
             Flow::new(
@@ -238,7 +242,9 @@ pub struct StrFlow(str) impl IntoFlow<str> {
     }
 }
 
-pub struct BytesFlow(bytes) impl IntoFlow<u8> {
+pub struct BytesFlow impl IntoFlow<u8> {
+    inner: bytes;
+
     pub fn into_flow(self) -> Flow<u8> {
         return
             Flow::new(

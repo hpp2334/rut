@@ -122,16 +122,6 @@ pub(crate) fn render_fn_hits(one: &FnView) -> String {
     out
 }
 
-/// the newtype's synthesized mint line — a positional newtype's only
-/// constructor is the compiler-provided mint, source-less BY DESIGN
-/// (no ctor decl exists to slice; the LSP verbatim law renders
-/// inferred/semantic facts). `None` when the decl carries no field —
-/// a damaged shape renders no mint, never a wrong one.
-pub(crate) fn render_newtype_mint(t: &TyView) -> Option<String> {
-    t.mint_sig()
-        .map(|sig| format!("constructor — the newtype mint: {sig}"))
-}
-
 /// the candidate list — one bullet per binding: the verbatim decl
 /// (source-less only for a leaf that binds nothing), its kind, the
 /// use edge it rode when one bound it, and the owning file's
@@ -541,7 +531,8 @@ fn mounted_child(w: &World, owner: FileId, child: &str) -> Option<FileId> {
 /// bare-name fall-through on the ridden segment); a tail renders the
 /// member target, else the module namespace lane's rows — types in a
 /// type position; type → the single let → the fn laws in a value
-/// position, the ctor section riding a value-position callee. An
+/// position (no construction section exists: the mint and the
+/// designation are both retired). An
 /// unbound head answers nothing (authoritative — the bare lanes never
 /// run on a qualified spelling's tail).
 fn render_path(w: &World, file: FileId, pos: u32, c: &Cursor, defs: &[Def]) -> Option<String> {
@@ -549,7 +540,7 @@ fn render_path(w: &World, file: FileId, pos: u32, c: &Cursor, defs: &[Def]) -> O
         node,
         segs,
         at,
-        is_ty,
+        is_ty: _,
     } = c
     else {
         return None;
@@ -581,11 +572,7 @@ fn render_path(w: &World, file: FileId, pos: u32, c: &Cursor, defs: &[Def]) -> O
         Some(View::Ty(t)) => Some(t),
         _ => None,
     }) {
-        let mut md = render_ty(&t);
-        if !*is_ty {
-            append_ctor_section(w, file, pos, &t, &mut md);
-        }
-        return Some(md);
+        return Some(render_ty(&t));
     }
     // the single let (the scope bound the name to exactly one)
     let consts: Vec<ConstView> = defs
@@ -690,7 +677,7 @@ fn render_member_or_name(
 /// ctor section riding a struct callee), the primitive blurbs, the
 /// binding pass's row, the one-name candidates (provenance — rule A),
 /// the bare rows over a multi-answer, the module const, the fns
-fn render_name(w: &World, file: FileId, pos: u32, id: IdentId, defs: &[Def]) -> Option<String> {
+fn render_name(w: &World, file: FileId, _pos: u32, id: IdentId, defs: &[Def]) -> Option<String> {
     let d = w.file(file);
     let name = d.doc.ast().name(id);
     // the FILE SCOPE's answers (the one home — the flat doors
@@ -703,9 +690,7 @@ fn render_name(w: &World, file: FileId, pos: u32, id: IdentId, defs: &[Def]) -> 
         // name's scope is empty: the candidates answer below, with
         // their provenance)
         if let Some(ty) = crate::resolve::type_decl(w, file, name) {
-            let mut md = render_ty(&ty);
-            append_ctor_section(w, file, pos, &ty, &mut md);
-            return Some(md);
+            return Some(render_ty(&ty));
         }
         // M7 — the numeric/bool primitives have no surface decl to
         // index; the static blurb is the answer
@@ -791,46 +776,4 @@ pub(crate) fn candidates(w: &World, defs: &[Def]) -> String {
         })
         .collect();
     render_candidates(&rows)
-}
-
-/// is the cursor's node the CALLEE of its parent call? The identity
-/// discriminator: the node must be the very path node the parent
-/// [`rut_ast::CallNode`]'s `callee` slot records — an ARGUMENT path
-/// shares the same parent CallNode and never matches
-/// (`AnyHandle: PartialEq` is the slot's identity), a type slot rides
-/// a `TyPathNode` (a different kind, never this parent), and a
-/// `a::b(..)` tail is the whole path node that IS the callee.
-fn ctor_callee_position(ast: &rut_ast::Ast, h: AnyHandle) -> bool {
-    let Some(parent) = ast.parent(h) else {
-        return false;
-    };
-    let Some(cd) = parent.downcast::<rut_ast::CallNode>() else {
-        return false;
-    };
-    matches!(cd.get(ast).callee, rut_ast::ExprRef::Path(ph) if ph.any() == h)
-}
-
-/// the newtype callee's mint section — the append's ONE home (the
-/// struct block stays primary; the section rides after `render_ty`'s
-/// output). A NEWTYPE callee answers through the mint arm (the call
-/// form is the newtype's mint only — v31 retired the `[constructor]`
-/// designation, so a braced struct's callee appends nothing). Every
-/// other shape — a non-struct, a braced struct, a cursor that is not
-/// a callee (type position, decl site, argument path, `Logger::new`
-/// tail) — appends nothing. The discriminator asks the caret's node
-/// — the same probe the classification rode, where the old hover
-/// asked it.
-fn append_ctor_section(w: &World, file: FileId, pos: u32, ty: &TyView, out: &mut String) {
-    let d = w.file(file);
-    let ast = d.doc.ast();
-    let Some(h) = crate::doc::node_at_caret(&d.doc, pos) else {
-        return;
-    };
-    if !ctor_callee_position(ast, h) || ty.form() != TyForm::Struct || !ty.is_newtype() {
-        return;
-    }
-    if let Some(mint) = render_newtype_mint(ty) {
-        out.push_str("\n\n");
-        out.push_str(&mint);
-    }
 }

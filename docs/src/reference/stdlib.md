@@ -231,7 +231,7 @@ element. Pipelines are
 the clarity tier; the fused built-in loops stay the perf tier.
 
 Entry and sink are **interfaces, adopted by naming them in the
-wrapping type's head `impl` list** (`struct VecFlow<T>(Vec<T>) impl
+wrapping type's head `impl` list** (`struct VecFlow<T> impl
 IntoFlow<T>, FromFlow<T>` — conformance is declared, never inferred):
 `IntoFlow<E>` is `fn into_flow(self) -> Flow<E>`
 — `Flow` itself carries the identity member (a chain re-enters as a
@@ -242,19 +242,25 @@ clause) enter through the spelled adapter wrappers `ArrFlow<T>`,
 `fn from_flow(it: Flow<E>) -> Self` — carried by the wrapper
 `ArrFlow<T>` (with `collected()` unwrapping the `[T]`; a set is
 `map<T, nil>` — there is no set wrapper). Nothing is auto-inserted: the
-call site spells the wrapper, every time.
+entry is spelled — `Flow::new`, or your value's own `into_flow` — every
+time.
 
 ```rut
 use flow::{ Flow, IntoFlow, FromFlow, ArrFlow };
 use ink::{ Logger };
 
+fn src<T>(xs: [T]) -> Flow<T> {
+    return Flow::new(fn (emit: fn(T) -> bool) -> nil {
+        for (let x of xs) { if (!emit(x)) { return; } }
+    });
+}
+
 entry fn main() -> nil {
     let log = Logger::new("flow");
     let nums: [i32] = [];
     nums.push(1); nums.push(2); nums.push(3); nums.push(4);
-    let src: ArrFlow<i32> = ArrFlow(nums);       // the spelled manufacture
     // entry → adapters → consumers: one drive, stage by stage
-    let picked: Flow<i32> = src.into_flow()
+    let picked: Flow<i32> = src(nums)
         .map(fn(x: i32) -> i32 { return x * 10; })
         .filter(fn(x: i32) -> bool { return x > 15; });
     log.info(f"picked={picked.count()}");
@@ -268,7 +274,7 @@ picked=3
 | surface | meaning |
 |---|---|
 | `x.into_flow() -> Flow<E>` | the entry — `IntoFlow<E>`'s member; `Flow` carries the identity row, the wrappers `ArrFlow<T>` / `StrFlow` / `BytesFlow` carry the rest |
-| `ArrFlow<T>(arr)` / `StrFlow(s)` / `BytesFlow(b)` | the adapters — newtype wrappers manufactured at the call site; a primitive or bare container cannot carry members, the wrapper does |
+| `ArrFlow<T>` / `StrFlow` / `BytesFlow` | the adapters — one-field wrappers over the container, the field module-private and minted inside `flow` (`from_flow` materializes the array one at the sink); a primitive or bare container cannot carry members, the wrapper does — external code enters through `into_flow()` / `FromFlow`, never by constructing a wrapper |
 | `map<R>(f: fn(E) -> R) -> Flow<R>` | transform — introduces a new type variable, so annotate the lambda or spell the type argument; a fn path infers |
 | `filter(p: fn(E) -> bool) -> Self` | keep the elements the predicate admits |
 | `take(n)` / `skip(n)` | the first `n` / everything after the first `n` — the counter is a record the drive mutates, so a drained stage stays drained |
@@ -362,7 +368,7 @@ member/element after the first requires one.
 - **The wrapper law**: primitives and bare containers never carry an
   `impl` clause — they have no member home. The wrapper families are
   the spelled, per-call manufacture, each naming its interfaces on its
-  head: `encode_json(JsonI64(64))`, never
+  head: `encode_json(JsonI64::new(64))`, never
   `encode_json(64)` — nothing is auto-inserted, forever.
 
   | wrapper | wraps | members |

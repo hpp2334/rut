@@ -91,11 +91,8 @@ impl<'a> Ctx<'a> {
 
     /// Bind a used type name to the exporter's scope-qualified id, in
     /// `site` (the per-file binding law).
-    pub fn add_extern_type(&mut self, site: &str, name: IdentId, ty: TypeId, newtype: bool) {
+    pub fn add_extern_type(&mut self, site: &str, name: IdentId, ty: TypeId) {
         self.extern_types.insert((site.to_string(), name), ty);
-        if newtype {
-            self.extern_newtypes.insert((site.to_string(), name));
-        }
     }
 
     /// The used type bound in the CURRENT file — the bare-name type
@@ -113,30 +110,21 @@ impl<'a> Ctx<'a> {
     /// from. The name still rides `extern_generics` (the bare template
     /// spells the owner's own row, e.g. in a `typeid T` probe);
     /// the template-table itself is unit-global by law (an impl may
-    /// live in a different module than its type), while the NEWTYPE
-    /// arming row — the call-construction flag, keyed by the site's
-    /// name binding — binds per file.
-    #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
+    /// live in a different module than its type).
     pub fn add_extern_generic(
         &mut self,
-        site: &str,
         name: IdentId,
         owner: String,
         params: Vec<IdentId>,
         template: TypeId,
-        newtype: bool,
     ) {
         self.decl_owner.insert(name, owner.clone());
-        if newtype {
-            self.extern_newtypes.insert((site.to_string(), name));
-        }
         self.extern_generics.insert(
             name,
             ExternGeneric {
                 owner,
                 params,
                 template,
-                newtype,
             },
         );
     }
@@ -612,11 +600,5 @@ impl<'a> Ctx<'a> {
             .get(&(self.cur_mod.clone(), name))
             .or_else(|| self.extern_mods.get(&(AMBIENT_SITE.to_string(), name)))
             .cloned()
-    }
-
-    /// Does the CURRENT file's bindings arm the newtype call
-    /// construction for `name`? (the per-file law)
-    pub fn is_extern_newtype(&self, name: IdentId) -> bool {
-        self.extern_newtypes.contains(&(self.cur_mod.clone(), name))
     }
 }

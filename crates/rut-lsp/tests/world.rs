@@ -330,10 +330,11 @@ both_uri_shapes! {
 #[test]
 fn an_open_scratch_file_is_invisible_to_other_documents() {
     let (a, b) = ("file:///t/a.rut", "file:///t/b.rut");
-    // the newtype's mint call prices the binding once b is visible to
-    // a's inference window (v31: the bare callee's one typing lane)
-    let bsrc = "struct Box2(i32);\n";
-    let asrc = "entry fn main() -> nil {\n    let b = Box2(1);\n}\n";
+    // a free-fn call prices the binding once b is visible to a's
+    // inference window (the call_ty resolution lane — a two-seg
+    // `Type::new` path types syntactically and would leak)
+    let bsrc = "struct Box2 { n: i32; }\npub fn make() -> Box2 { return Box2 { n: 1 }; }\n";
+    let asrc = "entry fn main() -> nil {\n    let b = make();\n}\n";
     let mut s = S::boot();
     s.analyze(b, bsrc);
     let md = markdown(s.hover_at(a, asrc, "b =", 1));

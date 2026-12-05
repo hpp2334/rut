@@ -84,7 +84,7 @@ fn a_dead_async_fn_body_is_checked() {
     // origin per box param at its call — an origin-less eager root
     // would be a second instantiation whose boxed lanes refuse), so a
     // dead one of those carries no root and diagnoses nothing
-    let src = "interface Num { fn m(self) -> i32; }\n         struct WI(i32) { pub fn m(self) -> i32 { return self.inner; } }\n         struct Wob { n: i32 ;\n pub fn get(self) -> i32 { return self.n; } }\n                  fn dead_gen<T>(x: T) -> T { let w = Wob { n: 0 }; return w.add2(1); }\n         async fn dead_async() -> nil { let w = Wob { n: 0 }; let _ = w.add2(1); }\n         fn dead_boxed(r: Num) -> i32 { let w = Wob { n: 0 }; return w.add2(1); }\n         entry fn main() -> i32 { return 0; }\n";
+    let src = "interface Num { fn m(self) -> i32; }\n         struct WI { inner: i32; pub fn m(self) -> i32 { return self.inner; } }\n         struct Wob { n: i32 ;\n pub fn get(self) -> i32 { return self.n; } }\n                  fn dead_gen<T>(x: T) -> T { let w = Wob { n: 0 }; return w.add2(1); }\n         async fn dead_async() -> nil { let w = Wob { n: 0 }; let _ = w.add2(1); }\n         fn dead_boxed(r: Num) -> i32 { let w = Wob { n: 0 }; return w.add2(1); }\n         entry fn main() -> i32 { return 0; }\n";
     let ds = compile(src).diags;
     assert_eq!(
         ds.len(),
