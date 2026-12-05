@@ -91,6 +91,7 @@ impl<'a> Ctx<'a> {
             | TyKind::Opaque
             | TyKind::Enum { .. }
             | TyKind::Array { .. }
+            | TyKind::Map { .. }
             | TyKind::Opt { .. }
             | TyKind::Fn { .. }
             | TyKind::IfaceObj { .. }
@@ -158,6 +159,7 @@ impl<'a> Ctx<'a> {
             | TyKind::Opaque
             | TyKind::Enum { .. }
             | TyKind::Array { .. }
+            | TyKind::Map { .. }
             | TyKind::Opt { .. }
             | TyKind::Fn { .. }
             | TyKind::Err => return Some(Vec::new()),
@@ -653,7 +655,8 @@ impl<'a> Ctx<'a> {
                 self.sig_leaf_matches(ae, be, iface_id, self_ty)
             }
             (TyKind::Map { key: ak, val: av }, TyKind::Map { key: bk, val: bv }) => {
-                self.sig_leaf_matches(ak, bk, iface_id) && self.sig_leaf_matches(av, bv, iface_id)
+                self.sig_leaf_matches(ak, bk, iface_id, self_ty)
+                    && self.sig_leaf_matches(av, bv, iface_id, self_ty)
             }
             (TyKind::Data { fields: fa }, TyKind::Data { fields: fb }) => {
                 fa.len() == fb.len()

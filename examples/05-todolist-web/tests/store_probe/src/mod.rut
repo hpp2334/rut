@@ -138,7 +138,7 @@ entry fn atom_counts(c: opaque) -> str {
 /// successor: the DAG is now WHAT THE PROGRAM READS.
 entry fn atom_deps(c: opaque) -> str {
     let w = wt(c);
-    return w!.store.deps_of<str>(w!.counts$.as_readable());
+    return w!.store.deps_of<str, Derived<str>>(w!.counts$);
 }
 
 /// Write a str atom by name (the str cells: draft, note, last).

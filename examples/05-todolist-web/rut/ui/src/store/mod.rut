@@ -74,7 +74,6 @@ pub class Source<T> impl Readable, Writable {
     }
     /// first touch: the seed lands
     pub(pkg) fn materialize(self, st: Store) -> nil {
-    pub(pkg) fn materialize(self, st: Store) -> nil {
         st.kv[self.id] = self.seed;
     }
     /// the public interface-typed route: the box is minted inside ui,

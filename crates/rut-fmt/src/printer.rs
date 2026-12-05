@@ -598,10 +598,7 @@ impl<'a> P<'a> {
             // the last element's ceiling is its own end (a comment
             // after its separator belongs to the closer / the decl).
             let saved_drain = self.drain_hi;
-            self.drain_hi = spans
-                .get(i + 1)
-                .map(|next| next.lo)
-                .unwrap_or(sp.hi);
+            self.drain_hi = spans.get(i + 1).map(|next| next.lo).unwrap_or(sp.hi);
             commented |= self.drain_trailing_bare(self.content_end(*sp));
             self.drain_hi = saved_drain;
         }
@@ -654,10 +651,7 @@ impl<'a> P<'a> {
             // the runs on its own line up to the next element; the last
             // element never steals the enclosing decl's trailing comment
             let saved_drain = self.drain_hi;
-            self.drain_hi = spans
-                .get(i + 1)
-                .map(|next| next.lo)
-                .unwrap_or(sp.hi);
+            self.drain_hi = spans.get(i + 1).map(|next| next.lo).unwrap_or(sp.hi);
             self.drain_trailing_bare(self.content_end(*sp));
             self.drain_hi = saved_drain;
         }
