@@ -243,19 +243,25 @@ clause) enter through the spelled adapter wrappers `ArrFlow<T>`,
 `fn from_flow(it: Flow<E>) -> Self` — carried by the wrapper
 `ArrFlow<T>` (with `collected()` unwrapping the `[T]`; a set is
 `map<T, nil>` — there is no set wrapper). Nothing is auto-inserted: the
-call site spells the wrapper, every time.
+entry is spelled — `Flow::new`, or your value's own `into_flow` — every
+time.
 
 ```rut
 use flow::{ Flow, IntoFlow, FromFlow, ArrFlow };
 use ink::{ Logger };
 
+fn src<T>(xs: [T]) -> Flow<T> {
+    return Flow::new(fn (emit: fn(T) -> bool) -> nil {
+        for (let x of xs) { if (!emit(x)) { return; } }
+    });
+}
+
 entry fn main() -> nil {
     let log = Logger("flow");
     let nums: [i32] = [];
     nums.push(1); nums.push(2); nums.push(3); nums.push(4);
-    let src: ArrFlow<i32> = ArrFlow(nums);       // the spelled manufacture
     // entry → adapters → consumers: one drive, stage by stage
-    let picked: Flow<i32> = src.into_flow()
+    let picked: Flow<i32> = src(nums)
         .map(fn(x: i32) -> i32 { return x * 10; })
         .filter(fn(x: i32) -> bool { return x > 15; });
     log.info(f"picked={picked.count()}");

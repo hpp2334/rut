@@ -49,7 +49,7 @@ entry fn dec_f(s: str) -> str {
 entry fn enc_a() -> ?str {
     let a: [JsonI64] = [JsonI64(1); 2];
     a[1] = JsonI64(2);
-    let (s, e) = encode_json(JsonArr(a));
+    let (s, e) = encode_json(JsonArr<JsonI64>(a));
     if (e != nil) { return nil; }
     return s;
 }

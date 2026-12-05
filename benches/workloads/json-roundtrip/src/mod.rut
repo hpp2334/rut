@@ -430,7 +430,7 @@ entry fn main() -> nil {
             panic("json-roundtrip: decode failed");
         }
         let decoded: [DocRow] = d.0!.to_arr();
-        let et = encode_json(JsonArr(decoded));
+        let et = encode_json(JsonArr<DocRow>(decoded));
         if (et.1 != nil) {
             panic("json-roundtrip: encode failed");
         }

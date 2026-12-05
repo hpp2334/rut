@@ -242,23 +242,28 @@ is no set type and no set-literal shorthand. Construction spells
 `Flow<E>` chains the push contract. A type is iterable when it marks
 an `[iterable]` member — `for (x of it)` calls that ONE designated
 member — and a Flow wraps one drive in adapter stages: a
-closure per stage, never per element. Entry is `into_flow()` — a
-member your value carries directly (`Flow` itself) or gets through a
-spelled adapter wrapper (`ArrFlow(xs)`, `StrFlow(s)`, `BytesFlow(b)`)
-— and everything after is chaining:
+closure per stage, never per element. Entry is `into_flow()` —
+a member your value carries directly (`Flow` itself, or your own type)
+— or the `Flow::new` push fn wrapping a bare sequence; everything after
+is chaining:
 
 ```rut
 use flow::{ Flow, IntoFlow, FromFlow, ArrFlow };
 use ink::{ Logger };
+
+fn src<T>(xs: [T]) -> Flow<T> {
+    return Flow::new(fn (emit: fn(T) -> bool) -> nil {
+        for (let x of xs) { if (!emit(x)) { return; } }
+    });
+}
 
 entry fn main() -> nil {
     let log = Logger("flow");
     let nums: [i32] = [];
     nums.push(1); nums.push(2); nums.push(3); nums.push(4); nums.push(5);
 
-    // entry through the spelled adapter → adapters → consumer
-    let src: ArrFlow<i32> = ArrFlow(nums);      // the manufacture, spelled
-    let picked: Flow<i32> = src.into_flow()
+    // entry → adapters → consumer
+    let picked: Flow<i32> = src(nums)
         .map(fn(x: i32) -> i32 { return x * 2; })
         .filter(fn(x: i32) -> bool { return x > 4; })
         .take(3);
@@ -266,7 +271,7 @@ entry fn main() -> nil {
 
     // a fresh chain re-drives the same source
     let joined: [str] = [];
-    src.into_flow().skip(1).for_each(fn(x: i32) -> nil {
+    src(nums).skip(1).for_each(fn(x: i32) -> nil {
         joined.push(f"{x}");                    // a shared cell survives the closure
     });
     log.info(f"total={total} n={joined.len()} first={joined[0]} last={joined[joined.len()-1]}");
@@ -376,7 +381,7 @@ use ink::{ Logger };
 entry fn main() {
     let log = Logger("json");
     let (n, e) = decode_json<JsonI64>("42");           // (?JsonI64, ?E) — see errors
-    let (s, ee) = encode_json(JsonArr([JsonI64(1), JsonI64(2), JsonI64(3)]));
+    let (s, ee) = encode_json(JsonArr<JsonI64>([JsonI64(1), JsonI64(2), JsonI64(3)]));
     if (e == nil && ee == nil) {
         log.info(f"n={n!.get()} s={s!}");
     }
@@ -389,7 +394,7 @@ n=42 s=[1,2,3]
 
 A bare `[i64]` never implements anything — it has no member home to
 carry an `impl` clause. The wrapper is the
-manufacture, spelled at the call (`JsonArr([JsonI64(1), ..])`), and
+manufacture, spelled at the call (`JsonArr<JsonI64>([JsonI64(1), ..])`), and
 the decode direction names the wrapper as the type argument
 (`decode_json<JsonArr<JsonI64>>(doc)` then `.to_arr()`); a user type
 skips all of it by naming the interfaces on its head and spelling

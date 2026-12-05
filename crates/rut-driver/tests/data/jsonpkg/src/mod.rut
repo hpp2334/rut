@@ -273,7 +273,7 @@ entry fn dec_q_i64(s: str) -> str {
 
 entry fn enc_q_nil() -> str {
     let q: ?JsonI64 = nil;
-    let (s, e) = encode_json(SOpt(q));
+    let (s, e) = encode_json(SOpt<JsonI64>(q));
     if (e != nil) {
         return enc_err(e);
     }
@@ -283,7 +283,7 @@ entry fn enc_q_nil() -> str {
 
 entry fn enc_q_val(v: i64) -> str {
     let q: ?JsonI64 = JsonI64(v);
-    let (s, e) = encode_json(SOpt(q));
+    let (s, e) = encode_json(SOpt<JsonI64>(q));
     if (e != nil) {
         return enc_err(e);
     }
@@ -513,7 +513,7 @@ entry fn dec_bytes_str(b: bytes) -> str {
 
 entry fn enc_arr_empty() -> str {
     let a: [JsonI64] = [];
-    let (s, e) = encode_json(JsonArr(a));
+    let (s, e) = encode_json(JsonArr<JsonI64>(a));
     if (e != nil) {
         return enc_err(e);
     }
@@ -525,7 +525,7 @@ entry fn enc_arr_three() -> str {
     let a: [JsonI64] = [JsonI64(7); 3];
     a[1] = JsonI64(8);
     a[2] = JsonI64(9);
-    let (s, e) = encode_json(JsonArr(a));
+    let (s, e) = encode_json(JsonArr<JsonI64>(a));
     if (e != nil) {
         return enc_err(e);
     }
