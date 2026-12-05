@@ -47,7 +47,7 @@ const INK_CALC_SRC: &str = r#"
 use ink::{ Logger };
 use calc::{ math };
 entry fn main() -> nil {
-    let log = Logger("envelope");
+    let log = Logger::new("envelope");
     log.info(f"sqrt={math::sqrt(4.0)} pi={math::PI}");
 }
 "#;

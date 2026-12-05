@@ -140,8 +140,10 @@ pipeline lives in the `Doc`.
   literal: `C { .. }` is legal at a site iff every field of `C` is
   visible there (the one home is `Ctx::field_vis_err`), and the
   every-field-covered law still applies once it is legal. `host struct`
-  is the declaration-file record surface — fields only, all public —
-  and `[constructor]` is orthogonal to openness.
+  is the declaration-file record surface — fields only, all public.
+  The call form `Type(..)` is the NEWTYPE mint only (the positional
+  one-field decl); a braced struct has no call form — `[constructor]`
+  and `[iterable]` are retired (v31), `[disposal]` is the one marker.
 - **The LSP verbatim law**: decl text in hover/completion is a
   `Doc::text(span)` slice on the OWNING document; only source-less
   text (inferred or absent — e.g. inlay hints) is rendered.

@@ -192,9 +192,6 @@ pub struct FnCompiler<'a, 'b> {
     inline_ret: Option<(u16, u32)>,
     /// struct methods currently being inlined — a recursion guard
     inline_stack: Vec<(IdentId, IdentId)>,
-    /// inside a desugared `for..of` emit closure:
-    /// `break` → `return false`, `continue` → `return true`
-    emit_closure: bool,
     /// Type-union bounds in scope for THIS instantiation (native-fastpath
     /// phase 1): fn/method bounds plus — for methods of a
     /// generic struct — the struct's own `requires`, filtered to

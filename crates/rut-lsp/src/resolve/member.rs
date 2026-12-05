@@ -7,9 +7,7 @@
 
 use std::collections::HashSet;
 
-use rut_ast::{
-    AnyHandle, Binding, ExprRef, IdentId, Lit, MethodDeclNode, RecordLitNode, UseNode, Vis,
-};
+use rut_ast::{AnyHandle, Binding, ExprRef, IdentId, Lit, RecordLitNode, UseNode, Vis};
 
 use crate::doc::Span;
 use crate::resolve::cursor::Recv;
@@ -556,36 +554,6 @@ pub(crate) fn unique_free_fn(w: &World, file: FileId, name: &str) -> Option<Def>
         file: w.id_of(f.file),
         node: f.h,
     })
-}
-
-/// the struct's designated constructor — a body method
-/// `[constructor] pub fn new(..) -> Self` — the ctor hover /
-/// signature-help lanes' shared door. The sweep is the RESOLVED
-/// struct's OWN FILE's, never a name-keyed flat sweep over the
-/// world (the compiler's member-home rule: a struct's members live in
-/// its own body — module ↔ file is 1:1 — so a
-/// same-named struct in another package can never donate a ctor,
-/// and a cross-module `[constructor]` impl is NOT a ctor of that
-/// struct). First hit in the file's own source order (the checker
-/// enforces one `[constructor]` per struct). A newtype never
-/// answers here — the checker refuses the marker on a newtype
-/// (the engine's `Ctx::struct_ctors` law: a newtype never
-/// registers; its call surface already IS the mint), so the
-/// newtype arm never rides this sweep.
-pub(crate) fn constructor_of(ty: TyView<'_>) -> Option<FnView<'_>> {
-    let ty_name = ty.name();
-    let ast = ty.file.doc.ast();
-    for f in ty.file.fns() {
-        if f.owner().as_deref() != Some(ty_name) {
-            continue;
-        }
-        if let Some(m) = f.h.downcast::<MethodDeclNode>() {
-            if m.get(ast).marker() == Some(rut_core::sym::CONSTRUCTOR_MARKER) {
-                return Some(f);
-            }
-        }
-    }
-    None
 }
 
 /// the interface named `name` — the file scope's answer

@@ -111,11 +111,15 @@ source text by design; a partially translated book is a valid book.
 | rut install | `rut install` | stays code；the lock-writing lane → 写入 `rut.lock` 的车道；`--locked` stays code（CI 校验车道，绝不写入） |
 | walk root | 遍历根 | the lock pins the whole closure at the walk root → 锁在遍历根固定整个闭包 |
 | fetch | 拉取 | the `DepRemote` contract → `DepRemote` 契约（代码不译）；re-warm → 再预热（the `rut install --locked` lane → `rut install --locked` 车道） |
-| bracket marker | 括号标记 | `[disposal]` / `[iterable]` / `[constructor]` stay code；标记词不译——方括号即指定 |
+| bracket marker | 括号标记 | `[disposal]` stays code（v31 起唯一的标记；`[iterable]`/`[constructor]` 已废止）；标记词不译——方括号即指定 |
 | marker | 标记 | the closed marker set → 封闭标记集；designation by bracket, not name → 以方括号指定，而非以名字指定 |
-| designated surface | 指定表面 | the three designated surfaces：`[disposal]`（引擎事件）、`[iterable]`（for-of 脱糖）、`[constructor]`（用户调用的 `Type(..)`）——stay code；the designation routes the call → 指定路由调用；designate → 指定 |
-| designated slot | 指定槽位 | for-of reads this slot → for-of 读取该指定槽位 |
+| designated surface | 指定表面 | the one designated surface：`[disposal]`（引擎事件）——stay code；the designation routes the call → 指定路由调用；designate → 指定 |
+| designated slot | 指定槽位 | the consumer's disposal path reads this slot → 消费方的 disposal 路径读取该指定槽位 |
 | snapshot (iteration) | 快照 | the walk is the snapshot taken when the loop starts → 遍历走的是循环开始时拍下的快照；host-side snapshot → 宿主侧快照 |
+| sequence (the for-of target) | 序列 | `for..of` takes a sequence only → `for..of` 只接受序列（`[T]`/`map`/`str`/`bytes`）；needs a sequence → 需要一个序列 |
+| sealed / open (record) | 封闭 / 开放（记录） | v31 字段可见性法则：一条记录在其每个字段都可见的位置是开放的，否则在那里封闭；the seal → 封印（the seal is field visibility → 封印就是字段可见性）；封闭记录经由结构体方法构造（construct through struct methods） |
+| vouching read | 受保读取 | depot 的读取（`entry(name, sha, url)`）：条目的元数据在每次加载时为锁的固定值作保；the pin gate at the mount door → 挂载门上的固定值门 |
+| member drive | 成员驱动 | a user type drives its own iteration through its members → 用户类型通过自身成员驱动迭代；drive → 驱动 |
 | birth order | 出生顺序 | the never-recycled birth handle IS the order → 永不回收的出生句柄即顺序；insertion order of live entries → 存活条目的插入顺序 |
 | mint (verb) | 铸造 | the engine mints the frame → 引擎铸造帧；engine-minted → 引擎铸造 |
 | async block | async 块 | `async { .. }` stays code；the async primitive → async 原语 |

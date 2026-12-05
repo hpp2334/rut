@@ -512,19 +512,22 @@ fn dep_body_methods_ride_the_dep_index() {
     // THE member law: a dep source's body methods ride the dep index,
     // so a consumer's `log.info(…)` click resolves through the member
     // fallback to the dep index's fn — the ink shape that
-    // stranded every scaffold's method jump
+    // stranded every scaffold's method jump. The binding types through
+    // the construction member (`Logger::new(..)` — v31: the braced
+    // struct's bare call form is gone)
     let mut s = S::boot();
     const INK: &str = concat!(
         "use ink_host::{ create_logger, logger_log };\n",
         "pub struct Logger {\n",
         "    internal: opaque;\n",
         "\n",
+        "    pub fn new(msg: str) -> Self { return Self { internal: create_logger(msg) }; }\n",
         "    pub fn info(self, msg: str) -> nil { logger_log(self.internal, 1, msg); }\n",
         "}\n",
     );
     s.index_mod_at("file:///deps/ink/src/mod.rut", "ink", "", INK);
     let consumer =
-        "use ink::{ Logger };\nentry fn main() {\n    let log = Logger(\"hello\");\n    log.info(\"hi\");\n}\n";
+        "use ink::{ Logger };\nentry fn main() {\n    let log = Logger::new(\"hello\");\n    log.info(\"hi\");\n}\n";
     let uri = "file:///t/main.rut";
     let hits = s.def_in(uri, consumer, "log.info", 1, 4);
     assert_eq!(hits.len(), 1, "the .info click resolves: {hits:?}");
@@ -608,9 +611,10 @@ fn an_unresolvable_closure_keeps_the_docs_own_errors() {
 #[test]
 fn a_resolved_closure_rides_the_ok_branch() {
     // the Ok branch is untouched: the same doc against a RESOLVABLE
-    // closure answers exactly today's set — the constructor-call lint
-    // (a ctor-less struct called directly) beside the doc's own unknown
-    // name, the dep's surface binding clean around them
+    // closure answers exactly today's set — the not-callable lint (a
+    // braced struct called directly — v31: the call form is the
+    // newtype's mint only) beside the doc's own unknown name, the
+    // dep's surface binding clean around them
     let mut s = S::boot();
     s.index_mod_at("file:///deps/ink/src/mod.rut", "ink", "", CLEAN_INK);
     let doc = "use ink::{ Logger };\nentry fn main() {\n    let log = Logger(\"x\");\n    log.info(\"hi\");\n    let x = y;\n}\n";
@@ -631,11 +635,10 @@ fn a_resolved_closure_rides_the_ok_branch() {
         "the doc's own unknown name at its site: {a}"
     );
     assert!(
-        diags.iter().any(|d| d["message"]
-            .as_str()
-            .unwrap()
-            .contains("has no `[constructor]`")),
-        "the ctor-call lint rides the resolved world, as today: {a}"
+        diags
+            .iter()
+            .any(|d| d["message"].as_str().unwrap().contains("is not callable")),
+        "the not-callable lint rides the resolved world, as today: {a}"
     );
 }
 

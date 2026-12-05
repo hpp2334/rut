@@ -5,7 +5,7 @@
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("sibling");
+    let log = Logger::new("sibling");
     let pad = 1;
     let tag = "sibling-local";
     let said = tag;

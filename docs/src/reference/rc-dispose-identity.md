@@ -47,7 +47,7 @@ struct Conn { pub log: Logger; pub url: str;
 
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let c = Conn { log: log, url: "tcp://edge" };
     log.info("main is done");
 }   // c's refcount reaches zero here; dispose runs at the call boundary
@@ -98,7 +98,7 @@ use ink::{ Logger };
 struct Tile { pub v: i32; }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let tile = Tile { v: 7 };
     let w = Weak::new(tile);        // does NOT keep the cell alive
     let got: ?Tile = w.upgrade();  // the live referent, or nil once dead

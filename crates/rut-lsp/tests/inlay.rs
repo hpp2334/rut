@@ -199,9 +199,12 @@ fn tuple_types_render_no_empty_hints() {
 #[test]
 fn generic_constructor_hints_the_full_type() {
     // the args are the OWNING doc's source text (the span join): the
-    // hint AND the hover binding line carry `Pair<i32, i32>` whole
+    // mint call's generic args — `Pair<i32, i32>(1)` (a newtype over
+    // its first binder, v31's only bare-callee construction form) —
+    // carry `Pair<i32, i32>` whole in the hint AND the hover binding
+    // line
     let mut s = S::boot();
-    let src = "struct Pair<A, B> {\n    head: A;\n}\nfn go() -> i32 {\n    let p = Pair<i32, i32>();\n    return p.head;\n}\n";
+    let src = "struct Pair<A, B>(A);\nfn go() -> i32 {\n    let p = Pair<i32, i32>(1);\n    return 1;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert_eq!(labels(&hs), [": Pair<i32, i32>"], "{hs:?}");
@@ -212,11 +215,11 @@ fn generic_constructor_hints_the_full_type() {
 
 #[test]
 fn nested_generic_args_render_verbatim() {
-    // `Pair<[str], i32>()` — the arg's span covers the whole
+    // `Pair<[str], i32>(["x"])` — the arg's span covers the whole
     // `[str]` slice, so nesting renders by construction (no
     // normalization, no stringifier)
     let mut s = S::boot();
-    let src = "struct Pair<A, B> {\n    head: A;\n}\nfn go() -> i32 {\n    let p = Pair<[str], i32>();\n    return 1;\n}\n";
+    let src = "struct Pair<A, B>(A);\nfn go() -> i32 {\n    let p = Pair<[str], i32>([\"x\"]);\n    return 1;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
     assert_eq!(labels(&hs), [": Pair<[str], i32>"], "{hs:?}");
@@ -237,13 +240,15 @@ fn generic_new_call_renders_its_args() {
 
 #[test]
 fn bare_constructor_stays_bare() {
-    // the empty-generics path is untouched: `Logger("hello")` still
-    // types the binding `Logger`
+    // the empty-generics mint path is untouched: `Wrap(7)` — a
+    // capitalized callee with NO generic args — still types the
+    // binding `Wrap` (v31: the newtype mint is the bare callee's one
+    // typing lane; no angle brackets ride)
     let mut s = S::boot();
-    let src = "struct Logger {\n    n: i32;\n}\nfn go() -> i32 {\n    let log = Logger(\"hello\");\n    return log.n;\n}\n";
+    let src = "struct Wrap(i32);\nfn go() -> i32 {\n    let log = Wrap(7);\n    return 1;\n}\n";
     let uri = "file:///t/main.rut";
     let hs = s.inlay_all(uri, src);
-    assert_eq!(labels(&hs), [": Logger"], "{hs:?}");
+    assert_eq!(labels(&hs), [": Wrap"], "{hs:?}");
 }
 
 // ---- the Future family ----

@@ -1,5 +1,4 @@
-// structs: sealed records, struct-method construction, and the
-// `[constructor]` call form.
+// structs: sealed records and struct-method construction.
 //
 // A struct's fields are its seal: unannotated fields are module-private,
 // so `Rect { .. }` is legal as a record literal only inside this module
@@ -8,11 +7,9 @@
 // Version::parse("1.2"), any no-self method returning Self. An open
 // struct (all fields `pub`) builds by literal wherever it is visible.
 //
-// `[constructor]` is a separate opt-in: it designates one no-self
-// method as the `Type(..)` call form, so `Logger("structs")` below is
-// the marked `new` (the ink logger's surface). The marker is orthogonal
-// to field visibility — a sealed struct may carry one, and an open struct
-// needs none.
+// The call form `Type(..)` belongs to the NEWTYPE alone
+// (`struct Meters(f64);` — `Meters(2.0)` mints the wrapper); a braced
+// struct constructs only through its methods or a visible literal.
 //
 // A struct method is just a function without a `self` receiver; it
 // builds the instance with the struct-private `Self { .. }` literal.
@@ -90,7 +87,7 @@ struct Version {
 }
 
 fn structs() {
-    let log = Logger("structs");
+    let log = Logger::new("structs");
     let c = Counter::new(); // struct method -> construction
     c.press();
     c.press();

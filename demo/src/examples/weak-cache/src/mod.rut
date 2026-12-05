@@ -29,7 +29,7 @@ fn evict(cache: [Tile], id: i32) -> ?Tile {
 }
 
 entry fn main() {
-    let log = Logger("weak");
+    let log = Logger::new("weak");
     let cache: [Tile] = [];
 
     let alive = Tile::new(1);

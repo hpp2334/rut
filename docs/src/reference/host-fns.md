@@ -165,8 +165,8 @@ host-linked record surface — fields only, all public by the crossing
 law, with methods as separate `host fn` rows. An initializer there
 diagnoses *"a declaration file computes nothing — struct fields carry no
 initializers"*, and a bracket marker diagnoses *"a declaration file
-designates no construction surface — bracket markers ride a source
-struct's body"*. A `host struct` carrying a method, a visibility, or an
+carries no bracket markers — `[disposal]` rides a source struct's
+body"*. A `host struct` carrying a method, a visibility, or an
 initializer diagnoses in kind: *"host structs declare fields only —
 methods live in rut wrapper structs"*, *"host struct fields carry no
 visibility — all fields are public"*, and *"host struct fields have no

@@ -47,7 +47,7 @@ pub struct StringBuilder {
     out: opaque; // the host box — the whole pkg is this field
 
     // grow from small
-    [constructor] pub fn new() -> Self {
+    pub fn new() -> Self {
         return Self { out: sb_new(0) };
     }
 

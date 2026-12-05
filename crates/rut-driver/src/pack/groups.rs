@@ -92,8 +92,8 @@ pub(super) fn rides_compiled(
 /// instantiations are identity rows the link lane mints structurally,
 /// no template needed — so it opens a generic surface without entering
 /// this predicate. (A plain struct's surface row can carry `local = 0`
-/// for a `[constructor]` whose body the caller mints — that is not a
-/// generic-method marker; the CLASS's genericity is.)
+/// for an engine-designated member whose body the caller mints — that
+/// is not a generic-method marker; the CLASS's genericity is.)
 ///
 /// (v22 role note: the old `has_open_generic_surface` riding trigger
 /// retired with the riding law — the binary-only delivery needs the

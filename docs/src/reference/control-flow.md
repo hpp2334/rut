@@ -26,7 +26,7 @@ construct branches and produces the taken arm's value:
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("if");
+    let log = Logger::new("if");
     let n = 7;
     let label = if (n > 5) { "big" } else { "small" };
     let odd = if (n % 2 == 0) { "no" } else { "yes" };
@@ -88,7 +88,7 @@ fn fact(n: i32) -> i32 {
 }
 
 entry fn main() {
-    let log = Logger("tails");
+    let log = Logger::new("tails");
     log.info(f"{classify(72)} {fact(5)}");
 }
 ```
@@ -104,21 +104,23 @@ are value blocks too (see [the laws](#the-laws)).
 
 ### `for` — two forms
 
-Iterating form — arrays, windows, strings (one-codepoint
-`str`s per step), `bytes` (`u8` per step), and any struct
-carrying an `[iterable]`-marked member (see
+Iterating form — a **sequence** only: `[T]` (arrays and their slice
+windows), `map<K, V>` (the entry pair per step), `str` (one-codepoint
+`str`s per step), `bytes` (`u8` per step). Anything else refuses —
+`` `for (let .. of ..)` needs a sequence — `X` is not one `` — a user
+type drives its own walk through its members (see
 [Interfaces and dispatch](interfaces.md)). Both spellings
 of this form are one loop: the loop variable is a single binding
-reassigned per iteration, and over a marked type the loop calls that
-ONE designated member with an `emit` closure that follows the capture
-law exactly like the fused form:
+reassigned per iteration, and the sequence loops are fused index
+walks, never a per-element call:
 
 ```rut
 for (let x of expr) { .. }         // mutable: the body may assign x
 for (const x of expr) { .. }       // `const`: reassigning x is refused
 ```
 
-The primitive `map<K, V>` marks it too: the element is the entry pair,
+The primitive `map<K, V>` is a sequence too: the element is the entry
+pair,
 so `for (let p of m)` binds `p: (K, V)` and `for (const (k, v) of m)`
 destructures the same pair in the header — birth order, a snapshot at
 loop start (see
@@ -140,7 +142,7 @@ header:
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("for");
+    let log = Logger::new("for");
     let total = 0;
     for (let i = 0; i < 5; i += 1) {   // the update clause assigns i
         total += i;
@@ -177,7 +179,7 @@ fn describe(n: i32) -> str {
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     log.info(f"{describe(0)} {describe(2)} {describe(10)}");
 }
 ```
@@ -223,9 +225,9 @@ use ink::{ Logger };
 
 enum Light { Green, Yellow, Red }
 
-fn go() { let log = Logger("t"); log.info("go"); }
-fn brake() { let log = Logger("t"); log.info("brake"); }
-fn stop() { let log = Logger("t"); log.info("stop"); }
+fn go() { let log = Logger::new("t"); log.info("go"); }
+fn brake() { let log = Logger::new("t"); log.info("brake"); }
+fn stop() { let log = Logger::new("t"); log.info("stop"); }
 
 entry fn main() {
     let l = Light::Yellow;
@@ -249,7 +251,7 @@ use ink::{ Logger };
 struct Point { pub x: i32; pub y: i32; }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let p: ?Point = Point { x: 7, y: 0 };
     when (p != nil) {
         true -> { log.info(f"{p!.x}"); },

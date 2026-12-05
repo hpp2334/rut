@@ -1,25 +1,21 @@
-//! The `[constructor]` designation — the third designated surface beside
-//! `[disposal]`/`[iterable]`. The call form `Type(..)` binds to the ONE
-//! `[constructor]`-marked body member of the struct: a call-site consumer
-//! (the lowering is byte-identical to `Type.ctor(..)`), never an engine
-//! row. The pins here:
+//! The struct call form — the NEWTYPE mint (`Name(v)`) and its gates.
+//! v31 retired the `[constructor]` designation (the braced struct's
+//! `Type(..)` call form is gone: a braced struct constructs through a
+//! struct method or a visible record literal — `[disposal]` is the one
+//! bracket marker left). The pins here:
 //!
-//! - the sugar: `Point(..)` runs and lowers exactly like
-//!   `Point::from_xy(..)` (the IR dumps are byte-identical);
-//! - the seal: visibility rides the member's `pub`, the designation
-//!   rides the bracket — the call IS the struct-method call;
-//! - `?Self`: the marked member's try-construction makes `Type(..)`
-//!   yield `?Type`;
-//! - the gates: one per struct (the duplicate names both members), no
-//!   receiver, `Self`/`?Self` return, struct targets only, newtypes
-//!   never carry it (`Name(v)` already IS the construction — the
-//!   newtype mint keeps precedence), generics ride the ordinary
-//!   unification path;
+//! - the mint: `JsonI64(64)` mints the wrapper (the one call form the
+//!   language keeps), locally, generically (the wrapped argument binds
+//!   the binder), and at a distance over a used surface;
+//! - the refusal: a braced struct's `Type(..)` names the fix — the
+//!   struct-method and record-literal surfaces — locally, through a
+//!   module path, and across a used surface;
+//! - the closed marker set: `[constructor]` itself (and any other
+//!   word) is no longer a designated surface — the checker names the
+//!   one marker left;
 //! - resolution: a free fn named like the struct is a duplicate-name
-//!   refusal (the one-name law, per file); the no-ctor miss
-//!   names the fix;
-//! - cross-module: the marker byte crosses the surface row, a used
-//!   struct's `Point(..)` mints at a distance.
+//!   refusal (the one-name law, per file) — the mint never competes
+//!   with a fn.
 
 use rut_ast::parser::Mode;
 use rut_vm::interp::{HostRegistry, Limits, Vm};
@@ -149,48 +145,33 @@ fn run_graph(g: &rut_driver::GraphOutput) -> Result<i64, String> {
         .map_err(|e| format!("{e:?}"))
 }
 
-/// The IR dump of a module's `main` — the lowering-evidence text the
-/// byte-identity pin compares. The record's own door over the linked
-/// program.
-fn ir_of_main(src: &str) -> String {
-    let compiled = rut_driver::Session::builder()
-        .bundle(rut_driver::BundleBuilder::module("test", src, Mode::Impl).build())
-        .build()
-        .compile()
-        .expect("compose");
-    assert!(
-        compiled.graph.diags.is_empty(),
-        "{:?}",
-        compiled.graph.diags
-    );
-    compiled.ir_dump()
-}
-
 const POINT: &str = "\
 struct Point {
     x: f32;
     y: f32;
 
-    [constructor] pub fn from_xy(x: f32, y: f32) -> Self {
+    pub fn from_xy(x: f32, y: f32) -> Self {
         return Self { x: x, y: y };
     }
     pub fn manhattan(self) -> f32 { return self.x + self.y; }
 }
 ";
 
-// ---- the sugar ---------------------------------------------------------
+// ---- the mint ------------------------------------------------------------
 
 #[test]
-fn the_call_form_runs_like_the_designated_member() {
-    // the plan's own example, through both spellings — the sugar and
-    // the member call answer identically
+fn the_newtype_mint_runs() {
+    // the ONE construction call form left: the positional wrapper's
+    // compiler-provided mint — beside the braced struct's ordinary
+    // member construction
     let v = run_returns(&format!(
         "{POINT}\n\
+         struct Meters(f32);\n\
          entry fn main() -> i32 {{\n\
-             let p = Point(1.0, 2.0);\n\
-             let q = Point::from_xy(1.0, 2.0);\n\
-             if (p.manhattan() != q.manhattan()) {{ return 1; }}\n\
-             if (p.manhattan() != 3.0) {{ return 2; }}\n\
+             let p = Point::from_xy(1.0, 2.0);\n\
+             if (p.manhattan() != 3.0) {{ return 1; }}\n\
+             let m = Meters(2.0);\n\
+             if (m.inner != 2.0) {{ return 2; }}\n\
              return 0;\n\
          }}\n"
     ))
@@ -199,160 +180,93 @@ fn the_call_form_runs_like_the_designated_member() {
 }
 
 #[test]
-fn the_lowering_is_byte_identical_to_the_member_call() {
-    // `Point(..)` IS `Point::from_xy(..)` — the compiled `main` bodies
-    // dump identically (same inst, same ops; the spelling is sugar)
-    let sugar = ir_of_main(&format!(
-        "{POINT}\nentry fn main() -> f32 {{ let p = Point(1.0, 2.0); return p.manhattan(); }}\n"
-    ));
-    let explicit = ir_of_main(&format!(
-        "{POINT}\nentry fn main() -> f32 {{ let p = Point::from_xy(1.0, 2.0); return p.manhattan(); }}\n"
-    ));
-    assert_eq!(sugar, explicit, "the sugar must lower byte-identically");
-}
-
-// ---- the ?Self try-construction ----------------------------------------
-
-#[test]
-fn try_ctor_yields_the_nullable() {
-    // `?Self` makes `Type(..)` a try-construction: nil on the refusal,
-    // the record on the success
+fn generic_newtype_mint_binds_the_binder_from_the_argument() {
+    // the wrapped argument determines the binder — the wrapper infers
+    // `Box<i32>` from `Box(3)`, no annotation needed; an undetermined
+    // binder demands its spelling
     let v = run_returns(
-        "use core::{ panic };         struct Port { n: i32; \n             [constructor] pub fn open(n: i32) -> ?Self {                 if (n <= 0) { return nil; }                 return Self { n: n };             }         }                  entry fn main() -> i32 {             let p = Port(41);             if (p == nil) { return 1; }             let none = Port(-1);             if (none != nil) { return 2; }             return 0;         }\n",
+        "use core::{ encode_utf8, panic };         struct Box<T>(T) {             pub fn get(self) -> T { return self.inner; }         }         entry fn main() -> i32 {             let b = Box(3);             if (b.get() != 3) { return 1; }             let e = Box(encode_utf8(\"x\"));             if (e.get().len() != 1) { return 2; }             return 0;         }\n",
     )
     .expect("runs");
     assert_eq!(v, 0);
 }
 
-// ---- the signature gates -----------------------------------------------
+#[test]
+fn the_mint_takes_exactly_one_wrapped_value() {
+    // the mint's arity refusal — its own voice
+    let ds =
+        diags_of("struct Meters(f32);\n         entry fn main() { let m = Meters(1.0, 2.0); }\n");
+    assert!(
+        ds.iter()
+            .any(|d| d == "`Meters`(..) takes exactly one wrapped value"),
+        "the mint's arity refusal: {ds:?}"
+    );
+}
+
+// ---- the braced-struct refusal -------------------------------------------
 
 #[test]
-fn arity_mismatch_is_the_one_voice() {
-    // the sugar's arity refusal is the member call's — the dominant
-    // "call arity: N args for M params" form (byte-identical
-    // diagnostics, like lowering)
-    let ds = diags_of(&format!(
-        "{POINT}\nentry fn main() {{ let p = Point(1.0); }}\n"
-    ));
-    assert!(
-        ds.iter().any(|d| d == "call arity: 1 args for 2 params"),
-        "the sugar's arity refusal is the one voice: {ds:?}"
+fn the_call_form_miss_names_the_fix() {
+    let ds = diags_of(
+        "struct Point { x: i32; y: i32; }\
+         entry fn main() { let p = Point(1, 2); }\n",
     );
+    assert!(
+        ds.iter().any(|d| d == "`Point` is not callable — construct through a struct method (`Point::new(..)`) or a record literal (`Point { .. }`) where every field is visible"),
+        "the miss names the fix: {ds:?}"
+    );
+}
+
+#[test]
+fn an_open_struct_has_no_call_form_either() {
+    // openness buys the literal, never the call form — the two
+    // construction surfaces stay what they were
+    let ds = diags_of("struct P { pub x: i32; }         entry fn main() { let p = P(1); }\n");
+    assert!(
+        ds.iter().any(|d| d == "`P` is not callable — construct through a struct method (`P::new(..)`) or a record literal (`P { .. }`) where every field is visible"),
+        "the open struct's call form is the same miss: {ds:?}"
+    );
+}
+
+#[test]
+fn the_arity_voice_is_the_member_calls() {
+    // the construction contract is whatever the struct's methods say —
+    // the member call's arity refusal is the one voice (there is no
+    // second spelling to agree with)
     let ds = diags_of(&format!(
         "{POINT}\nentry fn main() {{ let p = Point::from_xy(1.0); }}\n"
     ));
     assert!(
         ds.iter().any(|d| d == "call arity: 1 args for 2 params"),
-        "the explicit spelling answers identically: {ds:?}"
+        "the member call's arity refusal: {ds:?}"
     );
 }
 
-#[test]
-fn duplicate_constructor_names_both_members() {
-    let ds = diags_of(
-        "struct Point { x: f32; y: f32; \n             [constructor] pub fn from_xy(x: f32, y: f32) -> Self { return Self { x: x, y: y }; }             [constructor] pub fn origin() -> Self { return Self { x: 0.0, y: 0.0 }; }         }                  entry fn main() { }\n",
-    );
-    assert!(
-        ds.iter()
-            .any(|d| d.contains("`from_xy` and `origin` both designate the construction surface")),
-        "the duplicate names both spellings: {ds:?}"
-    );
-    // an earlier body member counts too (the decl carries it)
-    let ds = diags_of(
-        "struct Point { x: f32; y: f32; \n             [constructor] pub fn from_xy(x: f32, y: f32) -> Self { return Self { x: x, y: y }; }         \n             [constructor] pub fn origin() -> Self { return Self { x: 0.0, y: 0.0 }; }         }                           entry fn main() { }\n",
-    );
-    assert!(
-        ds.iter()
-            .any(|d| d.contains("`from_xy` and `origin` both designate the construction surface")),
-        "the second body member names the first: {ds:?}"
-    );
-}
+// ---- the closed marker set -----------------------------------------------
 
 #[test]
-fn a_receiver_is_refused() {
-    // Law: struct method only, NO self — the call spells the struct, not
-    // a value
-    let ds = diags_of(
-        "struct Point { x: f32; y: f32; \n             [constructor] pub fn from_self(self) -> Self { return Self { x: 0.0, y: 0.0 }; }         }                  entry fn main() { }\n",
-    );
-    assert!(
-        ds.iter().any(|d| d == "a `[constructor]` member takes no receiver — `fn <free>(..) -> Self` (the call `Type(..)` spells the struct, not a value)"),
-        "the receiver refusal names the shape: {ds:?}"
-    );
-}
-
-#[test]
-fn the_return_must_be_self_shaped() {
-    let ds = diags_of(
-        "struct Point { x: f32; y: f32; \n             [constructor] pub fn from_xy(x: f32, y: f32) -> f32 { return x; }         }                  entry fn main() { }\n",
-    );
-    assert!(
-        ds.iter().any(|d| d == "a `[constructor]` member returns `Self` (or `?Self` — the try-construction: `Type(..)` then yields `?Type`)"),
-        "the return refusal names the law: {ds:?}"
-    );
-}
-
-// ---- the target gates ---------------------------------------------------
-
-#[test]
-fn constructor_marker_is_legal_on_any_class() {
-    // openness and the marker are orthogonal: an open struct may carry
-    // both the literal and the designated call form
-    let ds = diags_of(
-        "struct P { pub x: i32; \n             [constructor] pub fn new(x: i32) -> Self { return Self { x: x }; }         }                  entry fn main() { }\n",
-    );
-    assert!(ds.is_empty(), "an open struct may carry the marker: {ds:?}");
-    // with no marker the type-call names both construction surfaces
-    let ds = diags_of("struct P { pub x: i32; }         entry fn main() { let p = P(1); }\n");
-    assert!(
-        ds.iter().any(|d| d == "`P` has no `[constructor]` — construct through a struct method (`P::new(..)`) or a record literal (`P { .. }`) where every field is visible"),
-        "the type-call miss names both surfaces: {ds:?}"
-    );
-}
-
-#[test]
-fn marker_on_a_newtype_is_refused() {
-    // the newtype's `Name(v)` surface already IS the construction —
-    // nothing to designate
-    let ds = diags_of(
-        "struct JsonI64(i64) {             [constructor] pub fn make(v: i64) -> Self { return JsonI64(v); }         }         entry fn main() { }\n",
-    );
-    assert!(
-        ds.iter().any(|d| d == "`JsonI64` cannot carry `[constructor]` — the newtype's call surface (`JsonI64(v)`) already IS the construction; there is nothing to designate"),
-        "the newtype refusal: {ds:?}"
-    );
-}
-
-#[test]
-fn the_newtype_mint_keeps_precedence_beside_a_ctor() {
-    // `JsonI64(64)` still mints while an unrelated struct carries a
-    // constructor — the two call surfaces never collide
-    let v = run_returns(
-        "use core::{ panic };         struct Point { x: i32; y: i32; \n             [constructor] pub fn from_xy(x: i32, y: i32) -> Self { return Self { x: x, y: y }; }         }                  struct JsonI64(i64);         entry fn main() -> i32 {             let p = Point(1, 2);             if (p.x != 1) { return 1; }             let j = JsonI64(64);             if (j.inner != 64) { return 2; }             return 0;         }\n",
-    )
-    .expect("runs");
-    assert_eq!(v, 0);
-}
-
-// ---- the closed set -----------------------------------------------------
-
-#[test]
-fn unknown_words_name_the_three_designated_surfaces() {
-    let ds = diags_of(
-        "struct P { pub x: i32; \n             [fragile] pub fn m(self) -> i32 { return self.x; }         }                  entry fn main() { }\n",
-    );
-    assert!(
-        ds.iter().any(|d| d == "`[fragile]` is not a designated surface — the closed marker set is `[disposal]`, `[iterable]`, and `[constructor]`"),
-        "the closed-set refusal names all three: {ds:?}"
-    );
+fn the_retired_marker_words_name_the_one_left() {
+    // v31: `[constructor]` (and any word but `disposal`) is no longer
+    // a designated surface — the checker names the one marker left
+    for word in ["constructor", "iterable", "fragile"] {
+        let ds = diags_of(&format!(
+            "struct P {{ pub x: i32; \n             [{word}] pub fn m(self) -> i32 {{ return self.x; }}         }}                  entry fn main() {{ }}\n"
+        ));
+        let want =
+            format!("`[{word}]` is not a designated surface — the only marker is `[disposal]`");
+        assert!(
+            ds.iter().any(|d| *d == want),
+            "`[{word}]` must be refused naming the one marker: {ds:?}"
+        );
+    }
 }
 
 #[test]
 fn markers_outside_body_members_stay_parse_rejects() {
-    // Law 4's pin: parse_member_marker only runs in a type body —
-    // an interface member's marker dies at the parser
+    // parse_member_marker only runs in a type body — an interface
+    // member's marker dies at the parser
     let p = rut_ast::parser::parse_with_recover(
-        "interface I { [constructor] fn make() -> i32; }".to_string(),
+        "interface I { [disposal] fn make() -> i32; }".to_string(),
         Mode::Impl,
     );
     let diags = p.ast().errors().to_vec();
@@ -365,7 +279,7 @@ fn markers_outside_body_members_stay_parse_rejects() {
     // a free fn's marker never parses either (the top level takes no
     // bracket groups)
     let p = rut_ast::parser::parse_with_recover(
-        "[constructor] fn make() -> i32 { return 0; }".to_string(),
+        "[disposal] fn make() -> i32 { return 0; }".to_string(),
         Mode::Impl,
     );
     assert!(
@@ -376,7 +290,7 @@ fn markers_outside_body_members_stay_parse_rejects() {
     // the trait-impl spelling is gone entirely — the marker never
     // reaches a `for` body
     let p = rut_ast::parser::parse_with_recover(
-        "struct C { }\ninterface I { fn m(self); }\nimpl I for C { [constructor] fn m(self) { } }"
+        "struct C { }\ninterface I { fn m(self); }\nimpl I for C { [disposal] fn m(self) { } }"
             .to_string(),
         Mode::Impl,
     );
@@ -390,25 +304,23 @@ fn markers_outside_body_members_stay_parse_rejects() {
     );
 }
 
-// ---- resolution order ---------------------------------------------------
+// ---- resolution order ----------------------------------------------------
 
 // the one-name law retired the free-fn-wins precedence: a same-named
-// fn/struct pair in one file refuses (the test above), so the ctor
-// fallback below answers only for a name the file binds to the struct.
+// fn/struct pair in one file refuses (the test below), so the mint
+// answers only for a name the file binds to the struct.
 
 #[test]
 fn a_free_fn_named_like_the_struct_refuses() {
     // the one-name law (per file): a struct and a free fn share ONE
     // file-scope name — the second spelling refuses, citing the
-    // struct. The old free-fn-wins precedence is gone; the ctor
-    // fallback no longer competes with a fn, because the pairing
+    // struct. The mint never competes with a fn, because the pairing
     // can no longer spell.
     let ds = diags_of(&format!(
         "{POINT}\n\
          fn Point(tag: i32) -> i32 {{ return tag; }}\n\
          entry fn main() -> i32 {{\n\
              let v = Point(7);\n\
-             if (v != 7) {{ return 1; }}\n\
              return 0;\n\
          }}\n"
     ));
@@ -419,48 +331,14 @@ fn a_free_fn_named_like_the_struct_refuses() {
     );
 }
 
-#[test]
-fn the_no_ctor_miss_names_the_fix() {
-    let ds = diags_of(
-        "struct Point { x: i32; y: i32; }\
-         entry fn main() { let p = Point(1, 2); }\n",
-    );
-    assert!(
-        ds.iter().any(|d| d == "`Point` has no `[constructor]` — construct through a struct method (`Point::new(..)`) or a record literal (`Point { .. }`) where every field is visible"),
-        "the miss names the fix: {ds:?}"
-    );
-}
-
-// ---- the generic path ---------------------------------------------------
-
-#[test]
-fn generic_struct_ctor_rides_the_unification_path() {
-    // `Box(3)` lowers exactly like `Box::of(3)` — the type arguments
-    // infer from the expected type's instantiation (or refuse to,
-    // identically)
-    let v = run_returns(
-        "use core::{ panic };         struct Box<T> { v: T; \n             [constructor] pub fn of(v: T) -> Self { return Self { v: v }; }             pub fn get(self) -> T { return self.v; }         }                  entry fn main() -> i32 {             let b: Box<i32> = Box(3);             if (b.get() != 3) { return 1; }             let b2 = Box<i32>::of(4);             if (b2.get() != 4) { return 2; }             return 0;         }\n",
-    )
-    .expect("runs");
-    assert_eq!(v, 0);
-    // and the inference miss is the member call's own — identical text
-    let ds = diags_of(
-        "struct Box<T> { v: T; \n             [constructor] pub fn of(v: T) -> Self { return Self { v: v }; }         }                  entry fn main() { let b = Box(3); }\n",
-    );
-    assert!(
-        ds.iter().any(|d| d == "cannot infer the type arguments for `Box` — annotate the binding (`let c: Box<T> = Box::of(..)`)"),
-        "the sugar rides the member call's inference: {ds:?}"
-    );
-}
-
-// ---- cross-module -------------------------------------------------------
+// ---- cross-module --------------------------------------------------------
 
 const POINT_PKG: &str = "\
 pub struct Point {
     x: f32;
     y: f32;
 
-    [constructor] pub fn from_xy(x: f32, y: f32) -> Self {
+    pub fn from_xy(x: f32, y: f32) -> Self {
         return Self { x: x, y: y };
     }
     pub fn manhattan(self) -> f32 { return self.x + self.y; }
@@ -468,20 +346,20 @@ pub struct Point {
 ";
 
 #[test]
-fn a_used_struct_call_form_mints_at_a_distance() {
-    // the marker byte crosses the surface row; the consumer's
-    // `Point(..)` resolves through the registry and lowers like the
-    // member call
+fn a_used_newtype_mints_at_a_distance() {
+    // the surface row's newtype flag arms the mint cross-package: the
+    // consumer manufactures the wrapper over the foreign value
     let v = run_graph(&graph(&[
-        ("geometry", POINT_PKG),
+        (
+            "geometry",
+            "pub struct Meters(f32) {\n    pub fn get(self) -> f32 { return self.inner; }\n}\n",
+        ),
         (
             "app",
-            "use geometry::{Point};\
+            "use geometry::{Meters};\
              entry fn main() -> i32 {\
-                 let p = Point(1.0, 2.0);\
-                 let q = Point::from_xy(1.0, 2.0);\
-                 if (p.manhattan() != q.manhattan()) { return 1; }\
-                 if (p.manhattan() != 3.0) { return 2; }\
+                 let m = Meters(2.5);\
+                 if (m.get() != 2.5) { return 1; }\
                  return 0;\
              }\n",
         ),
@@ -491,14 +369,13 @@ fn a_used_struct_call_form_mints_at_a_distance() {
 }
 
 #[test]
-fn a_private_ctor_does_not_cross() {
-    // the seal rides the member's `pub`: a private ctor is invisible
-    // across the surface, the consumer's miss names the fix
+fn a_used_braced_struct_call_form_refuses() {
+    // the used braced struct constructs through its member — the call
+    // form is refused at a distance with the same fix-naming miss
+    // (openness and `pub` change nothing: the call form is not a
+    // surface, it never crosses)
     let g = graph(&[
-        (
-            "geometry",
-            "pub struct Point { x: f32; y: f32; \n              [constructor] fn from_xy(x: f32, y: f32) -> Self { return Self { x: x, y: y }; }          }          ",
-        ),
+        ("geometry", POINT_PKG),
         (
             "app",
             "use geometry::{Point};\
@@ -507,8 +384,28 @@ fn a_private_ctor_does_not_cross() {
     ]);
     let ds = g.diags.iter().map(|d| d.msg.clone()).collect::<Vec<_>>();
     assert!(
-        ds.iter().any(|d| d == "`Point` has no `[constructor]` — construct through a struct method (`Point::new(..)`) or a record literal (`Point { .. }`) where every field is visible"),
-        "the private ctor never crosses: {ds:?}"
+        ds.iter().any(|d| d == "`Point` is not callable — construct through a struct method (`Point::new(..)`) or a record literal (`Point { .. }`) where every field is visible"),
+        "the used struct's call form refuses: {ds:?}"
     );
     assert!(g.program.is_none(), "the consumer must refuse");
+}
+
+#[test]
+fn a_used_struct_member_construction_crosses() {
+    // the construction surface that DOES cross: the `pub` member —
+    // `Point::from_xy(..)` mints at a distance
+    let v = run_graph(&graph(&[
+        ("geometry", POINT_PKG),
+        (
+            "app",
+            "use geometry::{Point};\
+             entry fn main() -> i32 {\
+                 let p = Point::from_xy(1.0, 2.0);\
+                 if (p.manhattan() != 3.0) { return 1; }\
+                 return 0;\
+             }\n",
+        ),
+    ]))
+    .expect("runs");
+    assert_eq!(v, 0);
 }

@@ -39,7 +39,7 @@ struct — the stack snapshot `StackTrace`, the disposal context
 pair (`Future<T>`, `RunContext`). The engine's weave itself never
 needs the import, only source that spells the names (a `cx: T`
 parameter, a launcher's `f: Future<T>`, a `downcast<Future<..>>`).
-The bracket markers (`[disposal]`/`[iterable]`/`[constructor]`) need
+The `[disposal]` marker needs
 NO import — the marker word is the designation, not a name. The
 ambient/gated split is documented in
 [Host fns and declaration files](host-fns.md) and
@@ -111,16 +111,14 @@ the private constructors; `capture_stacktrace` is core source over the
 | `Weak<T>` | `Weak::new(v)` (traps at runtime on nil and on a non-reference `T`), `upgrade() -> ?T` — `nil` once the referent died. **import-gated** — `use core::{ Weak }` |
 | `DisposalContext` | no public members — the engine-minted parameter of a `[disposal]` member; it exists so the context can grow without touching the marker's signature |
 
-### Engine contracts — markers and the async pair
+### Engine contracts — the marker and the async pair
 
 The engine's contracts are spellings on types, standing alone — no
 interface machinery behind them:
 
 | contract | spelling | notes |
 |---|---|---|
-| `[iterable]` | `fn <free>(self, emit: fn(E) -> bool)` in the type's body | `for (x of it)` calls that ONE designated member; `emit` returning `false` stops; the element type falls out of the marked member's signature. No import — the marker IS the designation; the built-in sequences' fused loops never mark one |
-| `[disposal]` | `fn <free>(self, cx: DisposalContext)` in the type's body | the cell-death contract: the engine calls it at refcount zero ([the Rc heap](rc-heap.md)); `DisposalContext` is **import-gated** — `use core::{ DisposalContext }` |
-| `[constructor]` | `fn <free>(..) -> Self` (or `?Self`) in a struct's body | the construction surface: the call form `Type(..)` binds to the ONE designated member — user-invoked, the lowering byte-identical to `Type.<name>(..)`; one per struct, no receiver; newtypes are refused — their positional mint already IS `Name(v)` ([structs](structs.md)) |
+| `[disposal]` | `fn <free>(self, cx: DisposalContext)` in the type's body | the cell-death contract: the engine calls it at refcount zero ([the Rc heap](rc-heap.md)); `DisposalContext` is **import-gated** — `use core::{ DisposalContext }`. The one marker — every other bracket word refuses: "`[fragile]` is not a designated surface — the only marker is `[disposal]`" |
 | `Future<T>` | a source struct — `core`'s private field holds the frame | every async producer's answer ([async and await](async.md)); **import-gated** — `use core::{ Future }` (a launcher's `f: Future<T>`, `downcast<Future<..>>`). No public constructor or user-writable members — the compiler mints it through core's private `from_frame` |
 | `RunContext` | a source struct — `checkpoint() -> u32`, `cancelled() -> bool`, host calls over the frame token | the cx the weave INJECTS into every async body; **import-gated** — `use core::{ RunContext }` (a `cx` probe's type). No public constructor — the compiler mints it per async call |
 
@@ -182,7 +180,7 @@ no-op — a script cannot accidentally spam an embedded host's stdout.
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("app");
+    let log = Logger::new("app");
     log.info(f"started");
 }
 ```
@@ -191,8 +189,8 @@ entry fn main() {
 started
 ```
 
-`Logger("app")` constructs through the struct's `[constructor]` member —
-the call form spells the construction.
+`Logger::new("app")` constructs through the struct's `new` struct
+method — construction is a method call.
 
 | method | level passed to `ink_host` |
 |---|---|
@@ -226,9 +224,10 @@ wrappers.
 
 ### `flow` — the push pipeline
 
-`Flow<E>` chains the push contract: a type is iterable when it marks
-an `[iterable]` member, and a Flow wraps one drive in
-adapter stages — a closure per STAGE, never per element. Pipelines are
+`Flow<E>` chains the push contract: a drive is an `iterate`-shaped
+member (`pub fn iterate(self, emit: fn(E) -> bool)`), and a Flow
+wraps one drive in adapter stages — a closure per STAGE, never per
+element. Pipelines are
 the clarity tier; the fused built-in loops stay the perf tier.
 
 Entry and sink are **interfaces, adopted by naming them in the
@@ -250,7 +249,7 @@ use flow::{ Flow, IntoFlow, FromFlow, ArrFlow };
 use ink::{ Logger };
 
 entry fn main() -> nil {
-    let log = Logger("flow");
+    let log = Logger::new("flow");
     let nums: [i32] = [];
     nums.push(1); nums.push(2); nums.push(3); nums.push(4);
     let src: ArrFlow<i32> = ArrFlow(nums);       // the spelled manufacture
@@ -275,7 +274,7 @@ picked=3
 | `take(n)` / `skip(n)` | the first `n` / everything after the first `n` — the counter is a record the drive mutates, so a drained stage stays drained |
 | `count() -> i32` / `for_each(f)` / `fold<R>(init, f) -> R` / `enumerate() -> Flow<(i32, E)>` | the one-drive consumers |
 | `W<T>::from_flow(it: Flow<E>) -> W<T>` | the sink — `FromFlow<E>`'s no-self member, carried by `ArrFlow<T>`; `collected()` unwraps the materialized container |
-| `for (x of chain)` | chains are iterable — the `[iterable]` member on `Flow<E>` feeds the ordinary desugar |
+| `iterate(emit: fn(E) -> bool)` | the raw drive — a plain `pub fn` member; `emit` returning `false` stops. Not a for-of target: `for..of` takes a sequence only — materialize the `[T]` (`ArrFlow::from_flow(pipe).collected()`) and loop that |
 
 **Import the interfaces you spell and the pipeline type**: `use flow::{
 Flow, IntoFlow, FromFlow }` — the use-both law names each one.
@@ -284,7 +283,7 @@ Flow, IntoFlow, FromFlow }` — the use-both law names each one.
 with no flow wrapper family (json's decode-only `JMap*` wrappers are the
 precedent such a family would follow), and the primitive's own pair
 iteration (`for (const (k, v) of m)`) is the walk. Pipelines carry
-sequences; keyed tables are not drained through them.
+element streams; keyed tables are not drained through them.
 
 ### `calc` — the generic float surface
 
@@ -293,7 +292,7 @@ use calc::{ math };
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let x = 3.0f64;
     let y = 4.0f64;
     let d = math::sqrt(x * x + y * y);
@@ -411,7 +410,7 @@ use ink::{ Logger };
 use strbuild::{ StringBuilder };
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let k = "name";
     let b = StringBuilder::with_cap(1024);   // octet hint
     b.append(f"{k}=");
@@ -427,7 +426,7 @@ name=!
 
 | member | meaning |
 |---|---|
-| `new()` | grow from small — the designated `[constructor]`: `StringBuilder()` spells it |
+| `new()` | grow from small — `StringBuilder::new()` spells it |
 | `with_cap(cap: i32)` | pre-size to an octet hint (negative traps; the hint is advisory — identical behavior for every cap) |
 | `append(self, value: str)` | amortized O(\|s\|), in place |
 | `append_code(self, cp: u32)` | one codepoint; invalid scalars mint U+FFFD |
@@ -465,13 +464,13 @@ For the common accumulator shape no builder is needed at all:
   structure](project-structure.md)); `http` wraps them in `HttpClient`
   / `RequestBuilder` / `Request` / `Response` / `ByteStream` (+ the
   `SendError` details struct beside the response struct) — async
-  only at the points that really wait, and `HttpClient()` constructs
-  through the designated `new`:
+  only at the points that really wait, and `HttpClient::new()`
+  constructs:
 
   ```rut
   use http::{ HttpClient, ClientQueryMethod };
 
-  let (resp, err) = await HttpClient().request()
+  let (resp, err) = await HttpClient::new().request()
       .method(ClientQueryMethod::Post)
       .url("https://example.com/api")
       .header("Accept", "application/json")

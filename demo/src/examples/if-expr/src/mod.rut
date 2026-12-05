@@ -33,7 +33,7 @@ fn grade(n: i32) -> i32 {
 }
 
 entry fn main() {
-    let log = Logger("if-expr");
+    let log = Logger::new("if-expr");
     for (let n of [95, 72, 10]) {
         log.info(f"{n}: {classify(n)} grade={grade(n)}");
     }

@@ -43,7 +43,7 @@ pub struct Ctx {
   // dial's law: a field a foreign pkg reads is declared `pub`
   pub v: u64;
 
-  [constructor] pub fn of(v: u64) -> Self {
+  pub fn of(v: u64) -> Self {
     return Self { v: v };
   }
 }
@@ -52,7 +52,7 @@ pub struct MutationOf<A> {
   f: opaque;
   run_atom: u64;
 
-  [constructor] pub fn of(f: opaque, run_atom: u64) -> Self {
+  pub fn of(f: opaque, run_atom: u64) -> Self {
     return Self { f: f, run_atom: run_atom };
   }
   pub fn atom_id(self) -> u64 {

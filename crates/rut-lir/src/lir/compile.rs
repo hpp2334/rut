@@ -1,4 +1,4 @@
-//! The function-compilation driver: `compile` dispatches an instantiation to the fused typecheck+emit walk (lambda and `for..of` emit closures get their own entries) — the entry the monomorphization queue (check/inst.rs) drives.
+//! The function-compilation driver: `compile` dispatches an instantiation to the fused typecheck+emit walk (lambdas get their own entry) — the entry the monomorphization queue (check/inst.rs) drives.
 
 use super::*;
 
@@ -19,9 +19,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         match &inst.key {
             FnKey::Lambda(n) => ctx.cur_mod = ctx.mod_of(n.span(ctx.ast)).to_string(),
             FnKey::AsyncBlock(n) => ctx.cur_mod = ctx.mod_of(n.span(ctx.ast)).to_string(),
-            FnKey::ForOfEmit { body, .. } => {
-                ctx.cur_mod = ctx.mod_of(body.span(ctx.ast)).to_string()
-            }
             FnKey::HostThunk(_) => {}
             FnKey::Free(name) => {
                 if let Some((_, node)) = ctx.fn_nodes.iter().find(|(n, _)| *n == *name) {
@@ -51,11 +48,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if let FnKey::Lambda(lambda_node) = inst.key {
             return Self::compile_lambda_fn(ctx, inst, fid, lambda_node);
         }
-        // a desugared `for..of` emit closure carries its signature in
-        // ctx.for_of_sigs
-        if let FnKey::ForOfEmit { body, var } = inst.key {
-            return Self::compile_for_of_emit_fn(ctx, fid, body, var);
-        }
         // an engine-backed thunk: a bodyless FuncCode whose
         // host_id names the embedder's registered body
         if let FnKey::HostThunk(thunk_name) = inst.key {
@@ -69,8 +61,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // (fn decl handle | method decl handle, self_ty, is_method,
         // struct_name) — the FnNode/MethodDeclNode halves dispatch below
         let (found, self_ty, is_method, struct_name, fn_sp) = match &inst.key {
-            // handled by the early return above
-            FnKey::ForOfEmit { .. } => unreachable!(),
             FnKey::Free(name) => {
                 let Some(fh) = ctx
                     .fn_nodes
@@ -263,7 +253,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             inline_self: None,
             inline_ret: None,
             inline_stack: Vec::new(),
-            emit_closure: false,
             union_bounds,
             iface_bounds,
             union_syms: std::collections::HashMap::new(),
@@ -475,7 +464,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             inline_self: None,
             inline_ret: None,
             inline_stack: Vec::new(),
-            emit_closure: false,
             union_bounds: std::collections::HashMap::new(),
             iface_bounds: std::collections::HashMap::new(),
             union_syms: std::collections::HashMap::new(),
@@ -626,189 +614,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ret: ret_ty,
             is_method: false,
             n_captures: n_caps,
-            regs,
-            argv,
-            labels,
-            code,
-            spans,
-            // pc → (line, col) is filled by the DRIVER, while the module
-            // source is in hand — the compiler's span table stays
-            // byte-offset-only
-            pos: vec![],
-            host_id: None,
-        };
-        let f = &mut c.ctx.funcs[fid as usize];
-        *f = fc;
-        Ok(())
-    }
-
-    /// Bind an emit closure's capture locals onto their parameter
-    /// registers. The caller's parameter order is `[elem] + (cell) +
-    /// caps`, so the captures must be pushed in exactly that order —
-    /// after the element (and after a plain binder's shared cell), and
-    /// BEFORE a destructured header's `GetF` temporaries.
-    fn bind_emit_captures(&mut self, caps: &[Capture]) {
-        for cap in caps {
-            let Capture {
-                name,
-                ty,
-                is_const,
-                cell,
-                origins,
-            } = cap;
-            let reg = self.new_reg(cell.unwrap_or(*ty));
-            self.locals.push(Local {
-                name: *name,
-                reg,
-                ty: *ty,
-                is_const: *is_const,
-                origins: origins.clone(),
-                field: NO_FIELD,
-                cell: *cell,
-            });
-        }
-    }
-
-    /// Compile a desugared `for..of` emit closure: one
-    /// parameter `v: E`, return `bool` — the body runs, then `true`;
-    /// `break`/`continue` were translated to returns at their sites.
-    ///
-    /// Under the sugar law the loop var is ONE variable reassigned per
-    /// iteration: when the loop var itself is captured, the closure
-    /// binds it cell-backed on the shared cell (the creation site
-    /// pooled it) and stores the incoming element into the cell at
-    /// frame entry — a stashed inner lambda sees the value current at
-    /// call time, exactly like the fused `while`-shaped form.
-    fn compile_for_of_emit_fn(
-        ctx: &mut Ctx<'a>,
-        fid: u32,
-        body: Handle<BlockNode>,
-        var: IdentId,
-    ) -> TcResult<()> {
-        let Some((elem_ty, caps, var_cell, is_const, destructure)) =
-            ctx.for_of_sigs.get(&fid).cloned()
-        else {
-            return Ok(()); // creation site already diagnosed
-        };
-        let mut c = FnCompiler {
-            ctx,
-            regs: Vec::new(),
-            code: Vec::new(),
-            pools: Pools::new(),
-            spans: Vec::new(),
-            locals: Vec::new(),
-            ret_ty: TY_BOOL,
-            self_ty: None,
-            subst: vec![],
-            current_struct: None,
-            depth: 0,
-            loops: Vec::new(),
-            labels: Vec::new(),
-            fixups: Vec::new(),
-            span: 0,
-            last_reg: 0,
-            inline_self: None,
-            inline_ret: None,
-            inline_stack: Vec::new(),
-            emit_closure: true,
-            union_bounds: std::collections::HashMap::new(),
-            iface_bounds: std::collections::HashMap::new(),
-            union_syms: std::collections::HashMap::new(),
-            async_frame: None,
-            assigned: std::collections::HashSet::new(),
-            captured: std::collections::HashSet::new(),
-            cell_counter: 0,
-            async_infer: false,
-            async_founds: Vec::new(),
-            terminated: false,
-            is_fold_tail: None,
-        };
-        // the emit closure's own pre-pass: its frame promotes its own
-        // bindings (nested lambdas / for-of bodies under the loop body)
-        c.capture_pre_pass(ExprRef::Block(body));
-        // the incoming element: the desugar's per-iteration store source
-        let preg = c.new_reg(elem_ty);
-        // the capture ABI: the element is param 0, the captures are the
-        // tail. A destructured header's field reads are body temporaries,
-        // so they must land AFTER the capture locals; the plain binder
-        // keeps its cell-first order.
-        if destructure.is_some() {
-            c.bind_emit_captures(&caps);
-        }
-        if let Some(names) = destructure.as_deref() {
-            // the header's tuple pattern binds the element's fields (the
-            // same `let` destructuring shape) — fresh names per frame
-            let TyKind::Data { fields } = c.ctx.types.kind(elem_ty).clone() else {
-                return Err(());
-            };
-            c.bind_tuple_fields(preg, &fields, names, is_const, 0);
-        } else if let Some(cty) = var_cell {
-            // the loop var, cell-backed on the SHARED cell (argv[1]);
-            // frame entry stores the element into it. The header's
-            // `const` rides the sig: the body's reassignments obey the
-            // same law in this frame as in the outer one
-            let crec = c.new_reg(cty);
-            c.locals.push(Local {
-                name: var,
-                reg: crec,
-                ty: elem_ty,
-                is_const,
-                origins: Vec::new(),
-                field: NO_FIELD,
-                cell: Some(cty),
-            });
-            let repr = c.ctx.types.repr_of(elem_ty);
-            c.emit(
-                Op::SetF {
-                    obj: crec,
-                    field: 0,
-                    val: preg,
-                    repr,
-                },
-                0,
-            );
-        } else {
-            // the loop variable: the closure's parameter — a fresh binding
-            // per iteration by construction (each emit call is a fresh frame);
-            // loop-owned, so the capture law pools it when captured. The
-            // header's `const` alone gates the body's reassignment of it
-            c.locals.push(Local {
-                name: var,
-                reg: preg,
-                ty: elem_ty,
-                is_const,
-                origins: Vec::new(),
-                field: NO_FIELD,
-                cell: None,
-            });
-        }
-        if destructure.is_none() {
-            c.bind_emit_captures(&caps);
-        }
-        if c.compile_block(body).is_err() {
-            return Err(());
-        }
-        let t = c.new_reg(TY_BOOL);
-        c.emit(Op::ConstRaw { dst: t, bits: 1 }, 0);
-        c.emit(Op::Ret { val: Some(t) }, 0);
-        c.resolve_labels();
-        let (code, spans) = sroa::run(c.code, c.spans, &mut c.pools, &c.ctx.disposal_dense_set());
-        let (code, spans, pools) = peephole::run(code, spans, c.pools, &c.ctx.types, &c.regs);
-        let Pools { argv, labels, .. } = pools;
-        let mut param_tys = vec![elem_ty];
-        if let Some(cty) = var_cell {
-            param_tys.push(cty);
-        }
-        for cap in &caps {
-            param_tys.push(cap.cell.unwrap_or(cap.ty));
-        }
-        let regs = c.regs;
-        let fc = rut_core::binary::FuncCode {
-            name: c.ctx.intern(&format!("forof@{}", body.index())),
-            params: param_tys,
-            ret: TY_BOOL,
-            is_method: false,
-            n_captures: caps.len() as u32 + var_cell.iter().map(|_| 1usize).sum::<usize>() as u32,
             regs,
             argv,
             labels,

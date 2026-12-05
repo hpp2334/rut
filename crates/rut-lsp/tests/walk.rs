@@ -1396,7 +1396,7 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
     // (b) the std caller forms check clean: the use-bound module path
     // (`math::sqrt` / `math::PI` through the pub-use re-export) and a
     // plain std use, over the SAME store-mounted world
-    let used = "use calc::{ math };\nuse ink::{ Logger };\nentry fn main() {\n    let log = Logger(\"w\");\n    log.info(f\"{math::sqrt(4.0)} {math::PI}\");\n}\n";
+    let used = "use calc::{ math };\nuse ink::{ Logger };\nentry fn main() {\n    let log = Logger::new(\"w\");\n    log.info(f\"{math::sqrt(4.0)} {math::PI}\");\n}\n";
     let a = take(pool.run_until(lsp.analyze(uri, used.to_string())));
     assert_eq!(
         a["diags"].as_array().unwrap().len(),

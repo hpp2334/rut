@@ -8,8 +8,10 @@
 //! `BytesFlow(b).into_flow()` — primitives and bare containers carry no
 //! members, the wrappers ARE the manufacture), the adapters
 //! (`map`/`filter`/`take`/`skip`/`count`/`fold`/`enumerate`/`for_each`),
-//! the `ArrFlow::from_flow` + `collected()` sink, chains feeding
-//! `for..of` (the `[iterable]` marker path), the identity row, and
+//! the `ArrFlow::from_flow` + `collected()` sink, chains consumed
+//! through the member drive (`iterate`/`for_each` — v31: `for..of`
+//! takes a sequence only, so a pipeline drives through its members),
+//! the identity row, and
 //! stop-propagation through `take`. A set is `map<T, nil>` — there is
 //! no set wrapper.
 //!
@@ -150,9 +152,10 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn adapters_take_skip_count_and_chain_for_of() {
-    // take/skip/count over an array source; a chain feeding plain for..of
-    // (the `[iterable]` marker desugar)
+fn adapters_take_skip_count_and_chain_member_drive() {
+    // take/skip/count over an array source; a chain feeding the member
+    // drive (v31: `for..of` takes a sequence only — a Flow is driven
+    // through its `iterate` member, `return false` playing `break`)
     let lines = run(r#"
 use flow::{ ArrFlow, Flow, IntoFlow, FromFlow };
 use ink::{ Logger };
@@ -167,10 +170,11 @@ entry fn main() -> nil {
     let total: i32 = ArrFlow<i32>(nums).into_flow().filter(fn(x: i32) -> bool { return x % 2 == 0; }).count();
     log.info(f"evens={total}");
     let grabbed: [i32] = [];
-    for (let x of ArrFlow<i32>(nums).into_flow().take(4)) {
+    ArrFlow<i32>(nums).into_flow().take(4).iterate(fn (x: i32) -> bool {
         grabbed.push(x);
-    }
-    log.info(f"for_of n={grabbed.len()} first={grabbed[0]} last={grabbed[grabbed.len()-1]}");
+        return true;
+    });
+    log.info(f"member n={grabbed.len()} first={grabbed[0]} last={grabbed[grabbed.len()-1]}");
 }
 "#);
     assert_eq!(lines.len(), 3, "{lines:?}");
@@ -228,12 +232,13 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn identity_row_and_user_iterable_sink() {
-    // the identity row: a chain re-enters as a source; a user iterable
+fn identity_row_and_user_member_drive() {
+    // the identity row: a chain re-enters as a source; a user type
     // feeds the array sink through its own `into_flow` member —
     // conformance is DECLARED (the head names the interface), the sink
     // parameter takes the EXPLICIT wrapper, and the widening is
-    // spelled at the call site
+    // spelled at the call site — and drives its own iteration through
+    // its ordinary `iterate` member (v31: no marker, no for-of)
     let lines = run(r#"
 use flow::{ ArrFlow, Flow, IntoFlow, FromFlow };
 use ink::{ Logger };
@@ -242,7 +247,7 @@ struct CountUp {
     n: i32;
 
     fn new(n: i32) -> Self { return Self { n: n }; }
-    [iterable] fn iterate(self, emit: fn(i32) -> bool) {
+    fn iterate(self, emit: fn(i32) -> bool) {
         let i = 1;
         while (i <= self.n) {
             if (!emit(i)) { return; }
@@ -270,15 +275,24 @@ entry fn main() -> nil {
     // identity: the chain re-enters as a source
     let reentered: [i32] = ArrFlow<i32>::from_flow(CountUp::new(4).into_flow().map(fn(x: i32) -> i32 { return x + 1; }).into_flow()).collected();
     log.info(f"reentered n={reentered.len()} last={reentered[reentered.len()-1]}");
-    // the user iterable widens through its member, spelled at the sink
+    // the user source feeds the array sink through its member, spelled at the sink
     let out: [i32] = ArrFlow<i32>::from_flow(CountUp::new(4).into_flow()).collected();
     log.info(f"countup n={out.len()} last={out[out.len()-1]}");
+    // and drives its own iteration through its member
+    let driven: [i32] = [];
+    CountUp::new(4).iterate(fn (x: i32) -> bool {
+        driven.push(x);
+        return true;
+    });
+    log.info(f"driven n={driven.len()} last={driven[driven.len()-1]}");
 }
 "#);
-    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines.len(), 3, "{lines:?}");
     assert!(lines[0].contains("last=5"), "{lines:?}");
     assert!(lines[1].contains("countup n=4"), "{lines:?}");
     assert!(lines[1].contains("last=4"), "{lines:?}");
+    assert!(lines[2].contains("driven n=4"), "{lines:?}");
+    assert!(lines[2].contains("last=4"), "{lines:?}");
 }
 
 #[test]
@@ -350,9 +364,9 @@ entry fn main() -> nil {
 fn take_stops_the_source() {
     // stop-propagation: flow's own `take(2)` feeds the sink exactly two
     // elements — the emit's `false` stops the source mid-drive. The
-    // local `[iterable]` member rides the same law: a for-of `break`
-    // answers `false` at the emit exactly like the take stage, and the
-    // counting source stops at the third drive.
+    // local member rides the same law: the drive closure's `return
+    // false` (the member drive's `break`) answers the emit exactly like
+    // the take stage, and the counting source stops at the third drive.
     let lines = run(r#"
 use flow::{ ArrFlow, Flow, IntoFlow, FromFlow };
 use ink::{ Logger };
@@ -361,7 +375,7 @@ struct Counting {
     n: i32;
 
     fn new() -> Self { return Self { n: 0 }; }
-    [iterable] fn iterate(self, emit: fn(i32) -> bool) {
+    fn iterate(self, emit: fn(i32) -> bool) {
         let i = 1;
         while (i <= 100) {
             self.n += 1;
@@ -375,10 +389,11 @@ entry fn main() -> nil {
     let log = Logger::new("flow");
     let c: Counting = Counting::new();
     let stopped: [i32] = [];
-    for (let x of c) {
-        if (stopped.len() == 2) { break; }
+    c.iterate(fn (x: i32) -> bool {
+        if (stopped.len() == 2) { return false; }
         stopped.push(x);
-    }
+        return true;
+    });
     log.info(f"stopped n={stopped.len()} last={stopped[1]} driven={c.n}");
     let nums: [i32] = [];
     let i = 0;
@@ -468,6 +483,67 @@ entry fn main() -> nil {
             d.msg
                 .contains("cannot infer `R` of `Flow::map` from an unannotated lambda")
                 && d.msg.contains("annotate its parameters")
+        }),
+        "{:?}",
+        out.graph
+            .diags
+            .iter()
+            .map(|d| d.msg.clone())
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn for_of_over_a_flow_is_refused() {
+    // v31's cut, pinned on the package's own type: `for..of` takes a
+    // sequence only (`[T]`, `map`, `str`, `bytes`) — a Flow is a user
+    // type, the retired `[iterable]` desugar is now a refusal, and the
+    // drive is the `iterate`/`for_each` member the cases above spell
+    let mut program = rut_driver::Bundle::builder();
+    let ink = rut_native::dir_pkgs(&root().join("rut/ink")).expect("ink");
+    for p in ink.pkgs() {
+        program = program.pkg(p.clone());
+    }
+    for p in unpacked_flow() {
+        program = program.pkg(p);
+    }
+    program =
+        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    program = program.pkg(
+        rut_driver::Pkg::builder(
+            "app",
+            r#"
+use flow::{ ArrFlow, Flow, IntoFlow };
+
+entry fn main() -> nil {
+    let nums: [i32] = [];
+    nums.push(1); nums.push(2);
+    let pipe: Flow<i32> = ArrFlow<i32>(nums).into_flow().take(2);
+    for (let x of pipe) {
+        let _ = x;
+    }
+}
+"#,
+            rut_driver::Mode::Impl,
+        )
+        // the root declares the heads it names (the nameability law —
+        // mounted-but-undeclared is D5)
+        .manifest(rut_driver::Manifest::lib(
+            "app",
+            &["flow", "ink", "ink_host", "calc"],
+        ))
+        .build(),
+    );
+    let out = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint("app")
+        .build()
+        .compile()
+        .unwrap();
+    assert!(
+        out.graph.diags.iter().any(|d| {
+            d.msg
+                .contains("`for (let .. of ..)` needs a sequence — `Flow<i32>` is not one")
         }),
         "{:?}",
         out.graph

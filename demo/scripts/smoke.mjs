@@ -218,7 +218,7 @@ console.log('\n[2b] fuel off by default: >10M ops of bounded work, no cap');
     'use ink::{Logger};',
     '',
     'entry fn main() {',
-    '    let log = Logger("case");',
+    '    let log = Logger::new("case");',
     '    let i = 0;',
     '    while (i < 2000000) {',
     '        i += 1;',

@@ -450,10 +450,9 @@ impl<'a> Ctx<'a> {
 
     /// Bind a used struct's inherent method surface (the
     /// linkable-structs phase): `methods` ride the surface verbatim,
-    /// each fn id scope-qualified with the exporter's scope. A
-    /// `[constructor]` byte on a row fills the designation registry —
-    /// the consumer's `Name(..)` fallback reads it (the marker crossed
-    /// the surface; the exporter's own gate proved the struct law).
+    /// each fn id scope-qualified with the exporter's scope. (The
+    /// rows' marker byte rides along for the consumer's own reads;
+    /// since v31 the closed set is `{none, [disposal]}`.)
     pub fn add_extern_inherent(
         &mut self,
         target: TypeId,
@@ -461,12 +460,6 @@ impl<'a> Ctx<'a> {
     ) {
         if methods.is_empty() {
             return;
-        }
-        let cname = self.types.type_at(target).name;
-        for m in &methods {
-            if m.marker == rut_core::binary::MARKER_CONSTRUCTOR {
-                self.struct_ctors.insert(cname, m.name);
-            }
         }
         self.extern_inherents
             .push(ExternInherent { target, methods });

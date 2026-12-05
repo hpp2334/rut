@@ -23,11 +23,10 @@
 //! * a capitalized single-seg callee misses the free-fn lane into the
 //!   CTOR fallback, gated by the FILE SCOPE (`type_decl` — an unbound
 //!   or ambiguous name answers nothing, never wrong help from a
-//!   foreign same-named struct): the bound struct's designated
-//!   constructor answers with its verbatim impl signature from the
-//!   struct's OWN file (`is_method = false` — a ctor takes no receiver,
-//!   its params ARE the call's args; the compiler's inherent-impl
-//!   rule), a positional newtype with its synthesized mint label
+//!   foreign same-named struct): the call form is the NEWTYPE's mint
+//!   only (v31 retired the `[constructor]` designation — a braced
+//!   struct's callee stays a miss), a positional newtype with its
+//!   synthesized mint label
 //!   (`TyView::mint_sig`, the hover's mint line's spelling). Anything
 //!   else stays a miss — no help, never wrong help.
 //!
@@ -179,16 +178,13 @@ pub fn signature_help(w: &World, file: FileId, pos: u32) -> Option<SignatureHelp
         // (`type_decl`) — an unbound or ambiguous name answers
         // nothing (the compiler refuses both; hover's candidates
         // lane answers the ambiguity), never wrong help from a
-        // foreign same-named struct. The newtype answers through
-        // the mint arm (never the marker sweep — the engine's
-        // `Ctx::struct_ctors` law: a newtype never registers; the
-        // synthesized label mentions the param name so the
-        // alignment check holds); the designated ctor answers with
-        // its verbatim impl signature from the struct's OWN file
-        // (the compiler's inherent-impl rule), `is_method = false`
-        // (a ctor takes no receiver — its params ARE the call's
-        // args). Anything else stays a miss — no help, never wrong
-        // help.
+        // foreign same-named struct. The call form is the NEWTYPE's
+        // mint only (v31 retired the `[constructor]` designation —
+        // a braced struct has no call form, so it stays a miss: no
+        // help, never wrong help); the newtype answers through the
+        // mint arm (the synthesized label mentions the param name so
+        // the alignment check holds), `is_method = false` (the mint
+        // takes no receiver — its params ARE the call's args).
         if let Some(one) = crate::resolve::unique_free_fn(w, file, name).and_then(|d| fn_view(w, d))
         {
             (
@@ -203,13 +199,11 @@ pub fn signature_help(w: &World, file: FileId, pos: u32) -> Option<SignatureHelp
                 return None;
             }
             let t = crate::resolve::type_decl(w, file, name)?;
-            if t.is_newtype() {
-                let label = t.mint_sig()?;
-                (label, t.mint_params(), Vec::new(), cd.args.clone(), false)
-            } else {
-                let f = crate::resolve::constructor_of(t)?;
-                (f.src(), f.params(), f.doc_lines(), cd.args.clone(), false)
+            if !t.is_newtype() {
+                return None;
             }
+            let label = t.mint_sig()?;
+            (label, t.mint_params(), Vec::new(), cd.args.clone(), false)
         }
     };
 

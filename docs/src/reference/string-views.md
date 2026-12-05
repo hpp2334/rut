@@ -11,7 +11,7 @@ view can never observe mutation, so no pointer spelling is needed.
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let s = "hello world";
     let w = s.slice(6, 11);        // "world" — no copy
     log.info(w);
@@ -41,7 +41,7 @@ use core::{ encode_utf8 };
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let accented = "héllo!";
     log.info(f"{accented.len()} {encode_utf8(accented).len()} {accented.slice(1, 2)}");
 }

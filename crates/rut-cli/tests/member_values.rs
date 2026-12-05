@@ -214,7 +214,7 @@ struct Tally { n: i32;
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let b = Tally::of(1);
     let f: fn(Tally, i32) -> i32 = Tally::plus;   // the member value
     log.info(f"{f(b, 2)}");
@@ -236,7 +236,7 @@ struct Bar { n: i32;
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let b = Bar::mk(1);
     let y = Bar::g;
     log.info(f"{y(b, "ab")}");
@@ -258,7 +258,7 @@ struct Tally { n: i32;
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let mk = Tally::of;
     let b = mk(4);
     let f: fn(Tally, i32) -> i32 = Tally::plus;
@@ -284,7 +284,7 @@ fn via_value(t: Tally) -> i32 {
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let a = Tally::of(0);
     let b = Tally::of(0);
     let c = Tally::of(0);
@@ -309,7 +309,7 @@ struct Pair { pub a: i32; pub b: i32;
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let f = Pair::sum;
     let g = Pair::zero;
     let p = Pair { a: 2, b: 3 };
@@ -332,7 +332,7 @@ struct Counter { n: i32;
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let b = Counter::of(0);
     let y = Counter::bump;
     let a = y(b);
@@ -355,7 +355,7 @@ struct Box<T> { v: T;
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let f: fn(Box<i32>) -> i32 = Box::get;
     let b = Box<i32>::make(9);
     log.info(f"{f(b)}");
@@ -471,7 +471,7 @@ struct C { n: i32;
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let b = C::of(2);
     let f = C::secret;
     log.info(f"{f(b)}");
@@ -546,7 +546,7 @@ use ink::{ Logger };
 use libx::{ Bar };
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let b = Bar::of(1);
     let f = Bar::g;
     let x = f(b, 2);
@@ -569,7 +569,7 @@ use ink::{ Logger };
 use libx::{ Cell };
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let c = Cell<i32>::of(4);
     let f: fn(Cell<i32>) -> i32 = Cell::get;
     let x = f(c);
@@ -593,7 +593,7 @@ use ink::{ Logger };
 use libx::{ Circle, Holder };
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
 
     let h1 = Holder<i32>::of(0);
     let c1 = Circle::of(4);
@@ -666,7 +666,7 @@ use ink::{ Logger };
 mod m;
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let b = m::Bar::of(1);
     let f = m::Bar::g;
     let x = f(b, 2);
@@ -749,7 +749,7 @@ struct Bar { n: i32;
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let b = Bar::of(0);
     let x = Bar::put<i32>(b, 7);
     log.info(f"{x} {b.n}");
@@ -873,7 +873,7 @@ struct Tally { n: i32;
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let f: (fn (Tally, i32) -> u64) = fn (t, n) -> u64 { return t.plus(n) as u64; };
     let b = Tally::of(1);
     log.info(f"{f(b, 2)}");

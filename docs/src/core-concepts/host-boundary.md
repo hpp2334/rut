@@ -149,7 +149,7 @@ over those — no tuples, no structs. `core`'s structs (`StackTrace`,
 plain source structs whose private fields hold an `opaque` payload the
 engine mints; the crossing set is the host pkg's law, and a struct
 never crosses. Core's contracts are spellings on those source types —
-the bracket markers and the private constructors — with no interface
+the `[disposal]` marker and the private construction methods — with no interface
 machinery behind them. Async rows (`pub host async fn`) are declared
 like any row and expand into a small row family the driving loop uses —
 the embedder binds them with one closure per future; see

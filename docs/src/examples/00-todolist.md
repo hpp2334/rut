@@ -89,7 +89,7 @@ pub struct TodoList {
 }
 
 entry fn main() {
-    let log = Logger("todos");
+    let log = Logger::new("todos");
     let list = TodoList::new();
     list.add("implement the VM");
     list.add("ship the demo");

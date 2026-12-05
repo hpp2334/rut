@@ -370,14 +370,14 @@ fn a_mounted_root_beats_the_ambient_surface_twin() {
 
 #[test]
 fn a_ctor_decl_click_answers_itself() {
-    // `[constructor] fn new` — the one name every struct reuses. The
+    // `fn new` — the one name every struct reuses. The
     // decl click answers ITSELF, never the cross-pkg fan-out of every
     // other struct's ctor the name layers would peek
     let mut s = S::boot();
-    let src = "struct Logger {\n    internal: opaque;\n\n    [constructor] pub fn new(name: str) -> Self {\n        return Self { internal: 1 };\n    }\n}\n";
+    let src = "struct Logger {\n    internal: opaque;\n\n    pub fn new(name: str) -> Self {\n        return Self { internal: 1 };\n    }\n}\n";
     s.index_file(
         "file:///ws/flow/lib.rut",
-        "struct Ctx {\n    internal: opaque;\n\n    [constructor] pub fn new(cap: i32) -> Self {\n        return Self { internal: 2 };\n    }\n}\n",
+        "struct Ctx {\n    internal: opaque;\n\n    pub fn new(cap: i32) -> Self {\n        return Self { internal: 2 };\n    }\n}\n",
     );
     let uri = "file:///t/main.rut";
     let hits = s.def_in(uri, src, "fn new", 1, 3);

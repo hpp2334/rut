@@ -211,21 +211,22 @@ fn a_primitive_member_answers_every_door() {
 /// THE HEALING-FLIP PIN: a core struct member (`StackTrace`'s `len`)
 /// answers every door from a USER file — hover renders the verbatim row,
 /// completion offers the member, definition and typeDefinition land. The
-/// struct is ordinary source with private state, so the member-vis law
-/// reads its spelled `pub`, and the typeDefinition of `-> i32` lands on
-/// the primitive's own body.
+/// struct is ordinary source with private state (its call form is gone —
+/// v31 — the binding rides core's own `capture_stacktrace` mint), so the
+/// member-vis law reads its spelled `pub`, and the typeDefinition of
+/// `-> i32` lands on the primitive's own body.
 #[test]
 fn a_core_struct_member_answers_every_door_from_a_user_file() {
     let (mut s, _io) = mirrored();
 
     // hover renders the member row
-    let src = "use core::{ StackTrace };\nentry fn main() -> nil {\n    let t = StackTrace();\n    t.len();\n}\n";
+    let src = "use core::{ StackTrace, capture_stacktrace };\nentry fn main() -> nil {\n    let t: StackTrace = capture_stacktrace();\n    t.len();\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, ".len", 1, 2));
     assert!(md.contains("fn len(self) -> i32"), "the verbatim row: {md}");
     assert!(md.contains("in `StackTrace`"), "the owning struct: {md}");
 
     // completion offers the member
-    let src = "use core::{ StackTrace };\nentry fn main() -> nil {\n    let t = StackTrace();\n    t.\n}\n";
+    let src = "use core::{ StackTrace, capture_stacktrace };\nentry fn main() -> nil {\n    let t: StackTrace = capture_stacktrace();\n    t.\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "t.", 1);
     assert!(
         offers(&items, "len"),
@@ -234,7 +235,7 @@ fn a_core_struct_member_answers_every_door_from_a_user_file() {
     );
 
     // definition jumps to the declaring row in the prelude
-    let src = "use core::{ StackTrace };\nentry fn main() -> nil {\n    let t = StackTrace();\n    t.len();\n}\n";
+    let src = "use core::{ StackTrace, capture_stacktrace };\nentry fn main() -> nil {\n    let t: StackTrace = capture_stacktrace();\n    t.len();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, ".len", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], ".rut/core/src/stacktrace.rut");
@@ -260,8 +261,10 @@ fn a_core_struct_member_answers_every_door_from_a_user_file() {
         "{hits:?}"
     );
 
-    // definition on the type-call answers the struct's own row
-    let hits = s.def_in("file:///t/main.rut", src, "StackTrace()", 1, 2);
+    // definition on the type slot answers the struct's own row (the
+    // annotated binding's `StackTrace` — v31 cut the type-call form,
+    // the construction rides the mint fn)
+    let hits = s.def_in("file:///t/main.rut", src, "t: StackTrace", 1, 4);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], ".rut/core/src/stacktrace.rut");
     let text = STACKTRACE.replace("\r\n", "\n");

@@ -167,7 +167,7 @@ const RE_BASE: &str = "\
 pub interface Readable<T> { fn get(self) -> T; }
 pub interface Mutation<A> { fn emit(self, a: A) -> u64; }
 pub struct Mof<A> impl Mutation<A> { f: opaque; 
-    [constructor] pub fn of(f: opaque) -> Self { return Self { f: f }; }
+    pub fn of(f: opaque) -> Self { return Self { f: f }; }
     pub fn emit(self, _a: A) -> u64 { return 1; }
 }
 pub fn mk<A>(f: fn(A)) -> Mutation<A> {

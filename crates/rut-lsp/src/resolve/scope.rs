@@ -623,7 +623,7 @@ pub(crate) fn type_via_imports<'a>(w: &'a World, file: FileId, name: &str) -> Op
     // the flat fallback — the old `type_decl` law, kept for the
     // computed heads ONLY: a type the doc neither declares nor
     // imports still navigates to its carrier (the
-    // ctor-inference shape — `Logger("h")` typing a binding off a
+    // mint-inference shape — `JsonI64(64)` typing a binding off a
     // mounted dep without a use edge); the mounted carrier wins
     // over the embedded prelude. Spelled names never ride this —
     // the spelling lanes stop at [`file_scope`]. The staging is the

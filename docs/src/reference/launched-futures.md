@@ -117,7 +117,7 @@ async fn run_race(log: Logger) -> nil {
 }
 
 entry fn main() {
-    let log = Logger("race");
+    let log = Logger::new("race");
     launch_future(run_race(log));
 }
 ```
@@ -170,7 +170,7 @@ async fn consume(log: Logger) -> nil {
 }
 
 entry fn main() {
-    let log = Logger("completer");
+    let log = Logger::new("completer");
     launch_future(consume(log));
 }
 ```

@@ -62,7 +62,7 @@ pub enum ClientQueryMethod { Get, Post, Put, Patch, Del }
 pub struct HttpClient {
     c: opaque;
 
-    [constructor] pub fn new() -> Self {
+    pub fn new() -> Self {
         return Self { c: opaque(nil) };
     }
 
@@ -73,7 +73,7 @@ pub struct HttpClient {
                 c: self.c,
                 m: "GET",
                 url: "",
-                headers: StringBuilder(),
+                headers: StringBuilder::new(),
                 body: encode_utf8(""),
             };
     }

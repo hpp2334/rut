@@ -13,7 +13,7 @@ Braces are always required, whatever the body length:
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("flow");
+    let log = Logger::new("flow");
     for (let hits of [0, 5, 12]) {
         let first = false;
         let warm = false;
@@ -55,7 +55,7 @@ fn grade(n: i32) -> str {
 }
 
 entry fn main() {
-    let log = Logger("if-expr");
+    let log = Logger::new("if-expr");
     for (let n of [95, 72, 10]) {
         let verdict = if (n > 50) { "pass" } else { "fail" };
         log.info(f"{n}: {grade(n)}, {verdict}");
@@ -84,7 +84,7 @@ where it shines.
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("sieve");
+    let log = Logger::new("sieve");
     let i = 2;
     let limit = 12;
     let marks = [0; 16];
@@ -101,17 +101,17 @@ entry fn main() {
 marks[4]=1 marks[5]=0 stopped at m=14
 ```
 
-**`for..of`** iterates anything with elements: arrays,
-`str` (yielding one-codepoint `str`s), `bytes` (yielding `u8`s), and
-any type that marks an `[iterable]` member (a struct —
-the loop calls that ONE designated member; see
+**`for..of`** iterates a sequence: `[T]` (arrays), `map<K, V>`
+(yielding the entry pair), `str` (yielding one-codepoint `str`s),
+`bytes` (yielding `u8`s). Anything else refuses — a user type drives
+its own walk through its members (see
 [interfaces](../reference/interfaces.md)):
 
 ```rut
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("loops");
+    let log = Logger::new("loops");
     let n = 0;
     for (let w of ["rut", "runs", "rut"]) {
         // w is a str
@@ -140,7 +140,7 @@ variable is reassigned by the loop).
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("loops");
+    let log = Logger::new("loops");
     let xs = [3, 1, 4];
     let n = xs.len();
     let total = 0;
@@ -174,7 +174,7 @@ fn swap(xs: [i32], a: i32, b: i32) {
 }
 
 entry fn main() {
-    let log = Logger("swap");
+    let log = Logger::new("swap");
     let xs = [1, 2, 3];
     swap(xs, 0, 2);
     log.info(f"first={xs[0]} last={xs[2]}");
@@ -207,7 +207,7 @@ fn fact(n: i32) -> i32 {
 }
 
 entry fn main() {
-    let log = Logger("tail");
+    let log = Logger::new("tail");
     log.info(f"{plus_one(41)} {fact(5)}");
 }
 ```
@@ -238,7 +238,7 @@ fn classify(n: i32) -> str {
 }
 
 entry fn main() {
-    let log = Logger("when");
+    let log = Logger::new("when");
     for (let n of [0, 2, 9]) {
         log.info(f"{n}: {classify(n)}");
     }
@@ -258,9 +258,9 @@ use ink::{ Logger };
 
 enum Light { Green, Yellow, Red }
 
-fn go()    { Logger("light").info("go"); }
-fn brake() { Logger("light").info("brake"); }
-fn stop()  { Logger("light").info("stop"); }
+fn go()    { Logger::new("light").info("go"); }
+fn brake() { Logger::new("light").info("brake"); }
+fn stop()  { Logger::new("light").info("stop"); }
 
 entry fn main() {
     let l = Light::Yellow;
@@ -310,9 +310,9 @@ use ink::{ Logger };
 
 enum Light { Green, Yellow, Red }
 
-fn go()    { Logger("light").info("go"); }
-fn brake() { Logger("light").info("brake"); }
-fn stop()  { Logger("light").info("stop"); }
+fn go()    { Logger::new("light").info("go"); }
+fn brake() { Logger::new("light").info("brake"); }
+fn stop()  { Logger::new("light").info("stop"); }
 
 fn drive(l: Light) {
     when (l) {
@@ -331,7 +331,7 @@ fn describe(n: i32) -> str {
 
 entry fn main() {
     drive(Light::Red);
-    let log = Logger("light");
+    let log = Logger::new("light");
     log.info(describe(0));
     log.info(describe(7));
 }
@@ -351,7 +351,7 @@ use ink::{ Logger };
 struct Point { pub x: i32; pub y: i32 }
 
 entry fn main() {
-    let log = Logger("nullable");
+    let log = Logger::new("nullable");
     let p: ?Point = Point { x: 1, y: 2 };
     when (p != nil) {
         true -> { log.info(f"point {p!.x} {p!.y}"); },
@@ -387,7 +387,7 @@ fn light_for(i: i32) -> Light {
 }
 
 entry fn main() {
-    let log = Logger("light");
+    let log = Logger::new("light");
     log.info(f"{light_for(0)} {light_for(1)} {light_for(5)}");
 }
 ```
@@ -428,7 +428,7 @@ fn classify(n: i32) -> str {
 }
 
 entry fn main() {
-    let log = Logger("lights");
+    let log = Logger::new("lights");
 
     for (let n of [0, 2, 9]) {
         log.info(f"{n}: {classify(n)}");

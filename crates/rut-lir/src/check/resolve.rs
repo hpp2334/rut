@@ -274,7 +274,7 @@ impl<'a> Ctx<'a> {
     pub fn engine_contract_head_error(&self, name: IdentId) -> Option<String> {
         if name == sym::ITERABLE {
             return Some(
-                "`Iterable` is gone — mark the member: `struct T { [iterable] fn iterate(self, emit: fn(E) -> bool) { .. } }` (the element type falls out of the marked member's signature)".to_string(),
+                "`Iterable` is gone — `for..of` takes a sequence (`[T]`, `map<K, V>`, `str`, `bytes`); a user type drives its own iteration through ordinary member calls".to_string(),
             );
         }
         if name == sym::DISPOSAL {
@@ -524,10 +524,11 @@ impl<'a> Ctx<'a> {
                         return self.resolve_qualified_leaf_ty(&from, &target, &leaf, sp, env);
                     }
                     // the removed engine-contract names (v20): a spelled
-                    // `Iterable`/`Disposal` in type position names its
-                    // marker. (`Future`/`RunContext` resolve through the
-                    // native-type match above when bound; unbound they fall
-                    // to the use-gate's scope fix like any gated name.)
+                    // `Disposal` in type position names its marker; a
+                    // spelled `Iterable` reads the sequence hint. (`Future`/
+                    // `RunContext` resolve through the native-type match
+                    // above when bound; unbound they fall to the
+                    // use-gate's scope fix like any gated name.)
                     if name == sym::ITERABLE || name == sym::DISPOSAL {
                         if let Some(msg) = self.engine_contract_head_error(name) {
                             self.err(sp, msg);

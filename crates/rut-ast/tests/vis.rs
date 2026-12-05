@@ -384,7 +384,7 @@ fn interface_member_pub_is_diagnosed() {
 #[test]
 fn interface_member_marker_is_diagnosed() {
     // `[marker]` is an inherent-impl spelling — never an interface's
-    let (_, diags) = parse("interface I { [iterable] fn it(self) -> i32; }", Mode::Impl);
+    let (_, diags) = parse("interface I { [disposal] fn it(self) -> i32; }", Mode::Impl);
     assert!(
         diags
             .iter()

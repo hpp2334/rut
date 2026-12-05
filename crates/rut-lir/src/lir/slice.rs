@@ -64,9 +64,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
     }
 
-    /// Resolve the `Iterable` impl for `ty`, if any: `(impl index, Item,
-    /// target subst)`. The subst resolves the `next` body and its return
-    /// `s.len()` — the element count.
+    /// Emit `ty`'s sequence length: the element count (`[T]`'s
+    /// `s.len()`, `str`'s, `bytes`'s).
     pub(crate) fn emit_slice_len(&mut self, recv: u16, info: &SliceInfo, sp: u32) -> TcResult<u16> {
         match &info.source {
             SliceSource::Array => {

@@ -729,41 +729,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             );
             return Err(());
         }
-        // the local type-call (`JsonI64(64)`, the designated `Point(..)`)
+        // the local type-call (`JsonI64(64)`, the newtype mint)
         // resolves in the CURRENT module (phase 3)
         if let Some(d) = self.ctx.data_here(name) {
             // the newtype decl's call construction — `JsonI64(64)`: the
-            // spelled constructor, the manufacture mechanism. The arm
-            // stays FIRST (Law: the newtype's call surface already IS
-            // the construction — the marker can never compete with it,
-            // the checker rejects that pairing outright). An
-            // ordinary (braced) struct falls through to its designated
-            // constructor, the seal holds.
+            // spelled constructor, the manufacture mechanism. A braced
+            // (ordinary) struct has NO call form — the v31 marker cut
+            // retired the `[constructor]` designation, so construction
+            // goes through a struct method or a record literal.
             if d.newtype {
                 return self.compile_newtype_ctor(name, &d, generics, args, expected, sp);
             }
-            // the `[constructor]` designation — `Point(..)` lowers
-            // exactly like `Point.from_xy(..)` (byte-identical: the
-            // struct-method call is the construction, the bracket only
-            // aims it)
-            if let Some(&ctor) = self.ctx.struct_ctors.get(&name) {
-                // the ctor spelling has no member segment — the
-                // type-call IS the member spelling (and the ctor names a
-                // real method: the member stage cannot miss here)
-                return self.compile_static_call(
-                    name,
-                    generics,
-                    ctor,
-                    vec![],
-                    args,
-                    expected,
-                    sp,
-                    segs[0].name.span,
-                    segs[0].name.span,
-                );
-            }
             self.ctx.err(sp, format!(
-                "`{0}` has no `[constructor]` — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
+                "`{0}` is not callable — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
                 self.ctx.name(name)
             ));
             return Err(());
@@ -775,31 +753,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if self.ctx.is_extern_newtype(name) {
             return self.compile_extern_newtype_ctor(name, generics, args, expected, sp);
         }
-        // a used/linked struct's designated constructor — the marker
-        // byte crossed the surface row, the registry names the member:
-        // the identical lowering (`Point(..)` at a distance)
-        if let Some(&ctor) = self.ctx.struct_ctors.get(&name) {
-            // the ctor spelling has no member segment — the type-call
-            // IS the member spelling
-            return self.compile_static_call(
-                name,
-                generics,
-                ctor,
-                vec![],
-                args,
-                expected,
-                sp,
-                segs[0].name.span,
-                segs[0].name.span,
-            );
-        }
-        // a used type's miss — a known name, a known fix: a struct's
-        // construction is a (designated) struct method or a visible
-        // record literal. An unknown name keeps the ordinary miss below.
+        // a used type's miss — a known name, a known fix: a braced
+        // struct constructs through a struct method or a visible
+        // record literal (no call form — the v31 marker cut). An
+        // unknown name keeps the ordinary miss below.
         // Per-file key = the gate.
         if self.ctx.extern_type(name).is_some() {
             self.ctx.err(sp, format!(
-                "`{0}` has no `[constructor]` — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
+                "`{0}` is not callable — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
                 self.ctx.name(name)
             ));
             return Err(());
@@ -818,7 +779,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The qualified CALL (`layout::column(..)`, two segments): the
     /// head names a child `mod` of the current module or of an
     /// ancestor; the leaf is that module's fn (the ordinary free-fn
-    /// call) or its type-call (newtype / designated constructor),
+    /// call) or its type-call (the newtype mint),
     /// gated by the crossing predicate. `None` = the head is not a
     /// module — the caller's static-call form carries on.
     /// The cross-package head's refusal (positions, phase 3): a used
@@ -992,31 +953,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.ctx.err(sp, msg);
                 return Some(Err(()));
             }
-            // the type-call arms, exactly like the bare spelling
+            // the type-call arm, exactly like the bare spelling: a
+            // newtype's mint (a braced struct has no call form — the
+            // v31 marker cut)
             if d.newtype {
                 let g = generics.to_vec();
                 return Some(self.compile_newtype_ctor(name, &d, g, args.to_vec(), expected, sp));
             }
-            if let Some(&ctor) = self.ctx.struct_ctors.get(&name) {
-                // the ctor spelling has no member segment — the
-                // type-call IS the member spelling (and the ctor names a
-                // real method: the member stage cannot miss here; the
-                // walked leaf names no segment of its own, so the
-                // call's span carries the impossible arm)
-                return Some(self.compile_static_call(
-                    name,
-                    generics.to_vec(),
-                    ctor,
-                    vec![],
-                    args.to_vec(),
-                    expected,
-                    sp,
-                    sp,
-                    sp,
-                ));
-            }
             self.ctx.err(sp, format!(
-                "`{0}` has no `[constructor]` — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
+                "`{0}` is not callable — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
                 self.ctx.name(name)
             ));
             return Some(Err(()));

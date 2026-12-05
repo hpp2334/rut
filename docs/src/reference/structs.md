@@ -22,7 +22,7 @@ struct Rect {
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let r = Rect { w: 3, h: 4 };
     log.info(f"area={r.area()}");
 }
@@ -57,10 +57,8 @@ visibility — there is no second record kind and no type-kind flag:
   ones.
 - Across packages only `pub` fields are visible.
 
-A sealed struct constructs through its struct methods (or its
-`[constructor]`); an open struct offers both the literal and any
-construction methods it declares. `[constructor]` is orthogonal to
-openness — an open struct may carry it too.
+A sealed struct constructs through its struct methods; an open struct
+offers both the literal and any construction methods it declares.
 
 ## The record literal
 
@@ -88,7 +86,7 @@ struct Style { pub color: u32 = 0xff00ff; pub width: f32 = 1; }
 struct Rect { pub min: Point; pub max: Point; }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let q = Point { x: 9, y: 9 };
     let s = Style {};                     // the declared initializers fill the fields
     let r = Rect { min: Point { x: 0, y: 0 }, max: q };  // max shares q's cell
@@ -123,7 +121,7 @@ struct `Point` is sealed here — field `_sealed` is not visible; a record liter
 
 Inside the struct's own module the same literal is clean. That privacy is
 the seal: outside code builds a sealed value only by calling a struct
-method (or `[constructor]`) that chooses to build one.
+method that chooses to build one.
 
 ## Every-field-covered and initializers
 
@@ -138,7 +136,7 @@ use ink::{ Logger };
 struct Task { pub id: i32; pub title: str; pub done: bool }
 
 entry fn main() {
-    let log = Logger("sh");
+    let log = Logger::new("sh");
     let id = 7;
     let t = Task { id, title: "Eat an apple", done: false };  // `id` is `id: id`
     log.info(f"{t.id} {t.title} {t.done}");
@@ -188,7 +186,7 @@ struct Counter {
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let c = Counter::new().bump().bump();
     log.info(f"{c.value()}");
 }
@@ -232,7 +230,7 @@ struct Rect {
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let r = Rect::from_square(3);
     log.info(f"area={r.area()}");
 }
@@ -251,8 +249,8 @@ area=9
 - **Sealed structs need a construction method; open records do not.**
   A struct with a field invisible at the site needs an explicit
   construction method that spells its fields — e.g.
-  `fn new(..) -> Self { return Self { field: value }; }` (or a
-  `[constructor]`) for outsiders to build it. An open record needs
+  `fn new(..) -> Self { return Self { field: value }; }` for outsiders
+  to build it. An open record needs
   nothing: its literal is the construction surface, so `Style {}`
   already builds it.
 - **Try-construction returns the nullable**: a struct method
@@ -275,103 +273,58 @@ area=9
   concrete origin is known (a non-generic async method itself is
   always reached: the never-reached cases above are the only ones).
 
-## `[constructor]` — the designated construction surface
+## The call form — the newtype mint
 
-A bracket marker designates THE member a surface binds to — the
-member's name is free; the designation routes the call. Three
-designated surfaces, one law:
-
-| marker | surface | caller | signature owner | body compiled |
-|---|---|---|---|---|
-| `[disposal]` | cell death | the engine, at refcount zero | the engine — `(self, cx: DisposalContext)` | eagerly queued at death ([the Rc heap](rc-heap.md)) |
-| `[iterable]` | `for (x of it)` | the for-of desugar | the member — its `emit` parameter fixes `E` | fused into the loop ([interfaces](interfaces.md)) |
-| `[constructor]` | the call form `Type(..)` | user code | the member — its parameters fix the call's shape | byte-identical to `Point::from_xy(..)` |
-
-`[constructor]` designates the struct's construction surface — the
-call form `Type(..)` binds to the one marked member:
+`Type(..)` is the newtype mint ONLY. A positional decl
+`struct Meters(f64);` constructs through the call; a braced struct
+(fields in `{ }`) has NO call form:
 
 ```rut
 use ink::{ Logger };
 
-struct Point {
-    pub x: f32;
-    pub y: f32;
-
-    [constructor] pub fn from_xy(x: f32, y: f32) -> Self {
-        return Self { x: x, y: y };
-    }
-}
+struct Meters(f64);
 
 entry fn main() {
-    let log = Logger("t");
-    let p = Point(1.0, 2.0);      // sugar for Point::from_xy(1.0, 2.0)
-    log.info(f"p=({p.x}, {p.y})");
+    let log = Logger::new("t");
+    let d = Meters(2.0);              // the newtype mint
+    log.info(f"{d.inner}");
 }
 ```
 
 ```text
-p=(1, 2)
+2
 ```
 
-- **Sugar, not a new mechanism.** `Point(1.0, 2.0)` lowers
-  byte-identically to `Point::from_xy(1.0, 2.0)` — the marker changes
-  what the call form binds to, never what the call compiles to.
-  `Point` as a bare (non-call) expression stays an error: the
+A braced struct constructs through its struct methods
+(`Point::new(..)`, `Rect::from_square(..)`, `Version::parse(..)`) or a
+record literal (`Point { .. }`) where every field is visible. The call
+form on one refuses:
+
+```text
+`Point` is not callable — construct through a struct method (`Point::new(..)`) or a record literal (`Point { .. }`) where every field is visible
+```
+
+- **Mint, not a mechanism.** `Meters(2.0)` is the newtype's own
+  positional construction — the call wraps the sole field, nothing
+  more. `Meters` as a bare (non-call) expression stays an error: the
   construction surface is the call form `Type(..)`, never the bare
   name.
-- **One designated constructor per struct, in the struct body.**
-  A struct body declares fields first, then methods; a second
-  `[constructor]` member is refused — "`Point` already carries a
-  `[constructor]` member —
-  `origin` and `from_xy` both designate the construction surface; at
-  most one per struct (`Point(..)` must lower to one member)". The
-  member takes no receiver — "a `[constructor]` member takes no
-  receiver — `fn <free>(..) -> Self` (the call `Type(..)` spells the
-  struct, not a value)" — and returns `Self` (or `?Self`): "a
-  `[constructor]` member returns `Self` (or `?Self` — the
-  try-construction: `Type(..)` then yields `?Type`)". An unknown
-  bracket word was always refused, and the closed set now names three:
-  "`[fragile]` is not a designated surface — the closed marker set is
-  `[disposal]`, `[iterable]`, and `[constructor]`".
-- **`?Self` is try-construction.** A constructor spelled
-  `fn parse(s: str) -> ?Self` makes `Type(..)` answer `?Type` — the
-  call yields the nullable, `nil` on a refused construction, exactly
-  like the method call it is.
-- **Only structs carry it.** Newtypes never do — `JsonI64(64)` is
-  already the newtype's construction surface, the compiler-provided
-  positional mint; there is nothing for the marker to designate. Enums
-  are refused too — an enum's members are its own immortal singletons.
-- **The seal holds.** Visibility rides the method's `pub` — an
-  unannotated (module-private) constructor answers `Type(..)` only
-  inside its own module. Outside, a struct with no designated call form
-  refuses one with:
-  `` `Point` has no `[constructor]` — construct through a struct method (`Point::new(..)`) or a record literal (`Point { .. }`) where every field is visible ``.
-  Arity is the member call's — the refusal names the member
-  (`Point::from_xy`).
-- **Resolution order for `Name(args)`** is the layer model derived:
-  the local layer answers first (a fn body's own fns), then the file
-  scope, then the ambient primitive names. A struct's call form sits in the
-  file scope too — so a free fn named `Point` and a struct `Point`
-  can no longer both spell: the one-name law refuses the second
-  spelling (``duplicate name `Point` — the struct already declares it
-  in this file``). What remains is the ladder within one name: the
-  newtype mint first, then the designated constructor, then the
-  error.
-- **Generics ride the method-call path.** `Box(3)` infers exactly
-  like `Box::of(3)` — the sugar IS the member call after resolution.
-- **Named constructors stay live.** `new`, `from_square`, `parse`,
-  `open`, `default` — every existing struct method keeps its place;
-  the marker designates one of them as the call form's target, it
-  does not remove the siblings.
+- **Only the positional decl takes it.** A braced struct — even one
+  with a single `inner` field — has no call construction of its own,
+  and no member or spelling adds one.
+- **The mint is ungated.** `JsonI64(64)` works wherever the newtype's
+  name is visible — the wrapper route ([interfaces](interfaces.md))
+  relies on exactly this spelled, per-call manufacture; validation
+  belongs on the methods the body declares.
 
 ## Newtypes: the one-field wrapper
 
 `struct Name(Wrapped);` — the positional one-field decl. It IS an
 ordinary struct: exactly one field, `inner`, of the wrapped type. The
-positional spelling additionally provides the constructor — the call
-form `Name(value)`. An optional body follows the head and declares
-**methods only** — the wrapped position is the sole field, so a field
-in that body diagnoses:
+positional spelling is the one decl that takes the call form —
+`Name(value)` mints it (the call form law above). An optional body
+follows the head and declares **methods only** — the wrapped position
+is the sole field, so a field in that body diagnoses:
 
 ```rut
 struct JsonI64(i64) {
@@ -392,7 +345,7 @@ dump(JsonI64(64));               // manufacture at the boundary
   the wrapper, spell the methods in its optional body, hand the wrapper
   across the boundary.
 - **No auto-insertion, ever.** `dump(64)` is an error forever; the
-  capability exists exactly where the constructor is spelled. And no
+  capability exists exactly where the mint is spelled. And no
   implicit forwarding: the wrapper exposes exactly its own members —
   `inner` (the ordinary field, ordinary visibility) and the methods its
   body declares.
@@ -403,7 +356,7 @@ dump(JsonI64(64));               // manufacture at the boundary
 - **The generic instantiation law**: a binder is determined by the
   wrapped argument when it appears there (`struct Tail<T>([T]);` →
   `Tail([1, 2])` is a `Tail<i32>`), or by explicit type arguments at
-  the constructor (`Converter<i32>("64")` — `struct Converter<T>(str);`
+  the call (`Converter<i32>("64")` — `struct Converter<T>(str);`
   cannot infer, the binder is not in `str`). If any binder is
   undetermined, the call spells ALL binders — all-or-nothing:
   `struct Pair<A, B>(i32);` accepts `Pair<i32, str>(7)`, never
@@ -414,11 +367,8 @@ dump(JsonI64(64));               // manufacture at the boundary
   own modules; the newtype flag rides the struct's surface row like the
   struct itself does.
 - A braced struct — even one with a single `inner` field — has no call
-  construction of its own: the positional spelling is what provides
-  the newtype's constructor, and a braced struct gains the call form
-  only by designating a `[constructor]` member (above). A newtype
-  itself never carries the marker — its mint already IS `Name(v)` —
-  and no struct gains a call form without the marker.
+  construction of its own: the call form is the newtype mint, and the
+  positional spelling is the one that provides it.
 
 At runtime the construction mints a real cell: the wrapper is a value
 like every struct.
@@ -436,7 +386,7 @@ use ink::{ Logger };
 struct Point { pub x: i32; pub y: i32; }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let p = Point { x: 1, y: 2 };
     let q = p;                       // SHARE: q and p name one cell (O(1))
     p.x = 4;                         // q.x is 4 now — sharing is the law
@@ -490,7 +440,7 @@ struct Style { color: u32 = 0xff00ff; width: f32 = 1; }
 struct Rect { min: Point; max: Point; }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let q = Point { x: 9, y: 9 };
     let s = Style {};                     // the declared initializers fill the fields
     let r = Rect { min: Point { x: 0, y: 0 }, max: q };  // max shares q's cell
@@ -508,7 +458,7 @@ use ink::{ Logger };
 struct Task { id: i32; title: str; done: bool }
 
 entry fn main() {
-    let log = Logger("sh");
+    let log = Logger::new("sh");
     let id = 7;
     let t = Task { id, title: "Eat an apple", done: false };  // `id` is `id: id`
     log.info(f"{t.id} {t.title} {t.done}");
@@ -530,7 +480,7 @@ also have no `static` members.
 
 A struct body declares its **fields first, then its methods**; a field
 after a method diagnoses. A method is an ordinary body member —
-`[marker]? [pub]? [async]? fn ..` — and the body is its one home. A
+`[disposal]? [pub]? [async]? fn ..` — and the body is its one home. A
 struct names its contracts on its own head (`struct Point impl
 Shape`), never in an `impl I for T` block (see
 [Interfaces and dispatch](interfaces.md)):
@@ -567,7 +517,7 @@ struct Counter {
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let c = Counter::new().bump().bump();
     log.info(f"{c.value()}");
 }

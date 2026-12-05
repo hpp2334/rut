@@ -186,8 +186,8 @@ pub struct InstRequest {
     pub is_fn: bool,
 }
 
-/// One capture of a lambda or a desugared `for..of` emit closure:
-/// the binding's `(name, value type, is_const)`, plus the capture law's
+/// One capture of a lambda: the binding's `(name, value type, is_const)`,
+/// plus the capture law's
 /// by-cell marker — `cell` is `Some(record type)` for a PROMOTED
 /// binding, in which case the closure's parameter carries the shared
 /// one-field cell's handle and the body reads/writes through it; the
@@ -207,18 +207,6 @@ pub struct Capture {
     pub origins: Vec<TypeId>,
 }
 
-/// One `[iterable]` for-of emit closure's signature: the element type,
-/// its captures, the loop var's shared cell (when captured), the
-/// header's `const` flag, and the destructure pattern (the full name
-/// list, first name included).
-pub type ForOfSig = (
-    TypeId,
-    Vec<Capture>,
-    Option<TypeId>,
-    bool,
-    Option<Vec<rut_ast::Name>>,
-);
-
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum FnKey {
     Free(IdentId),
@@ -233,13 +221,6 @@ pub enum FnKey {
     /// answer type) rides `ctx.async_block_sigs`; unit-local like a
     /// lambda — no ledger row
     AsyncBlock(Handle<AsyncBlockNode>),
-    /// the emit closure of a desugared `for (v of xs)` over the
-    /// `iterate` protocol: `body` with `v: E` bound;
-    /// `break` → `return false`, `continue` → `return true`
-    ForOfEmit {
-        body: Handle<BlockNode>,
-        var: IdentId,
-    },
     /// An engine-backed thunk: a bodyless FuncCode whose
     /// `host_id` names the embedder's registered body — the sleep
     /// future's `Future::yield`. The VM joins it like any host fn.
@@ -631,11 +612,6 @@ pub struct Ctx<'a> {
     pub iface_decls: Vec<(IdentId, IfaceDeclInfo)>,
     /// type aliases: `type X = A;` / `type X = A | B;`
     pub aliases: Vec<AliasDecl>,
-    /// the sequence-contract trait id once referenced (`Iter`) —
-    /// the sequence-lowering path keys on this, never on the trait's name
-
-    /// the iterable-contract trait id once referenced (`Iterable`)
-    /// — `for..of` lowers through the registered impl
     pub funcs: Vec<FuncCode>,
     pub consts: Vec<ConstVal>,
     pub exports: Vec<(IdentId, u32)>,
@@ -745,7 +721,6 @@ pub struct Ctx<'a> {
     /// nominal struct's, not the row's) — per-file
     pub extern_newtypes: std::collections::HashSet<(String, IdentId)>,
     /// used core builtin ifaces: name -> contract
-    /// (`Disposal`/`Index`/`Iterable`)
     /// ifaces exported by used modules' surfaces:
     /// name -> the descriptor registered in this module's table. The
     /// name binds only when the module used it — the use-both gate.
@@ -761,29 +736,11 @@ pub struct Ctx<'a> {
     /// linkable-structs phase): the struct-method rows a consumer's
     /// `b.append(..)` / `Logger.new(..)` resolve through
     pub extern_inherents: Vec<ExternInherent>,
-    /// the `[constructor]` designation registry (the third designated
-    /// surface): struct name → the member the call form `Name(..)`
-    /// lowers to. Filled at collect for this module's own structs and
-    /// at surface binding for used/linked ones (the marker byte crosses
-    /// the surface row); the 1-seg call's fallback reads it. A newtype
-    /// never registers — its `Name(v)` surface already IS the
-    /// construction, the marker diagnoses there.
-    pub struct_ctors: std::collections::HashMap<IdentId, IdentId>,
     /// generic fns bound from used modules' surfaces:
     /// `(binding file, name)` → the placeholder signature + parameter
     /// names. The call mints the mirror instantiation and requests the
     /// body from the owner. Per-file (the binding law).
     pub extern_generic_fns: std::collections::HashMap<(String, IdentId), ExternGenericFn>,
-    /// the emit-closure signature of each desugared `for..of`,
-    /// recorded at the creation site and read when the queue compiles the fn:
-    /// the instantiation's fid → (element type, captures, the loop var's
-    /// cell when the loop var itself is captured — the emit closure
-    /// binds it cell-backed and stores the incoming element into the
-    /// shared cell at frame entry, so both loop forms see one variable —
-    /// and the header's `mut` flag, the loop var's write law in the
-    /// body). Fid-keyed: one loop body may compile under several
-    /// enclosing generic substitutions, each with its own element typing.
-    pub for_of_sigs: std::collections::HashMap<u32, ForOfSig>,
     /// core's compiler-lowered intrinsics bound in a file (the
     /// bodyless `pub fn` rows): `(binding file, name)` — the name is
     /// callable only where its `use` was written.
@@ -1177,10 +1134,8 @@ impl<'a> Ctx<'a> {
             carried_impls: std::collections::HashMap::new(),
             pending_mirror_owner: None,
             extern_inherents: Vec::new(),
-            struct_ctors: std::collections::HashMap::new(),
             extern_enums: std::collections::HashMap::new(),
             extern_generic_fns: std::collections::HashMap::new(),
-            for_of_sigs: std::collections::HashMap::new(),
             core_intrinsics: std::collections::HashSet::new(),
             extern_mods: std::collections::HashMap::new(),
             inst_data: std::collections::HashMap::new(),

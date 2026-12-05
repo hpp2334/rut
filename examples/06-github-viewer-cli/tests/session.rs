@@ -817,7 +817,7 @@ use futures::launch_future;
 use rgh_host::{ out };
 
 async fn body_first(url: str) -> nil {
-    let client = HttpClient();
+    let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
         let why: str = err!.reason;
@@ -836,7 +836,7 @@ async fn body_first(url: str) -> nil {
 }
 
 async fn stream_first(url: str) -> nil {
-    let client = HttpClient();
+    let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
         let why: str = err!.reason;

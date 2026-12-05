@@ -206,15 +206,11 @@ pub const WELL_KNOWN: &[&str] = &[
     "Disposal",        // DISPOSAL
     "DisposalContext", // DISPOSAL_CONTEXT
     // v20 — the marker vocabulary + the injected cx binding: the bracket
-    // markers' contextual words (the closed set the checker validates)
-    // and the resume-context name the weave binds in every async body.
+    // marker's contextual word (v31 retired `[iterable]`/`[constructor]`
+    // — the row entries left with them, survivors renumbered dense) and
+    // the resume-context name the weave binds in every async body.
     "disposal", // DISPOSAL_MARKER
-    "iterable", // ITERABLE_MARKER
     "cx",       // CX
-    // the third designated surface: `[constructor]` designates the
-    // member the call form `Type(..)` lowers to (a call-site consumer,
-    // not an engine row).
-    "constructor", // CONSTRUCTOR_MARKER
     // the erasure box's inverse: `unopaque<T>(b) -> T` — the typed
     // recovery whose mismatch is the bad-cast trap (downcast is the
     // checked `?T` recovery).
@@ -373,44 +369,43 @@ pub const SLEEP_YIELD: IdentId = IdentId(75);
 // agrees on the surface names
 pub const DISPOSAL: IdentId = IdentId(76);
 pub const DISPOSAL_CONTEXT: IdentId = IdentId(77);
-// v20 — the marker vocabulary + the injected cx binding
+// v20 — the marker vocabulary + the injected cx binding (v31 retired the
+// `[iterable]`/`[constructor]` rows; the survivors renumbered dense, the
+// binary VERSION gate carrying the stability law)
 pub const DISPOSAL_MARKER: IdentId = IdentId(78);
-pub const ITERABLE_MARKER: IdentId = IdentId(79);
-pub const CX: IdentId = IdentId(80);
-// the third designated surface
-pub const CONSTRUCTOR_MARKER: IdentId = IdentId(81);
+pub const CX: IdentId = IdentId(79);
 // the erasure box's inverse
-pub const UNOPAQUE: IdentId = IdentId(82);
+pub const UNOPAQUE: IdentId = IdentId(80);
 // the poison type's row name (the boot row's label — never a surface
 // spelling; see the WELL_KNOWN tail)
-pub const ERR: IdentId = IdentId(83);
+pub const ERR: IdentId = IdentId(81);
 // the bytes pair's fresh owned join — `bytes.concat(a, b)` (appended:
 // ids are wire vocabulary)
-pub const CONCAT: IdentId = IdentId(84);
+pub const CONCAT: IdentId = IdentId(82);
 // the codec family — `encode_utf8` / `decode_utf8` / `decode_utf8_lossy`
 // (appended: ids are wire vocabulary)
-pub const ENCODE_UTF8: IdentId = IdentId(85);
-pub const DECODE_UTF8: IdentId = IdentId(86);
-pub const DECODE_UTF8_LOSSY: IdentId = IdentId(87);
+pub const ENCODE_UTF8: IdentId = IdentId(83);
+pub const DECODE_UTF8: IdentId = IdentId(84);
+pub const DECODE_UTF8_LOSSY: IdentId = IdentId(85);
 // The boot optionals' own row names — the `?` is part of the spelling
 // (`?T` is a distinct type spelling, and the engine's string lookups
 // derive frame/struct names from `type_name`, so the row must carry it).
-pub const OPT_STR: IdentId = IdentId(88);
-pub const OPT_BYTES: IdentId = IdentId(89);
-pub const OPT_OPAQUE: IdentId = IdentId(90);
+pub const OPT_STR: IdentId = IdentId(86);
+pub const OPT_BYTES: IdentId = IdentId(87);
+pub const OPT_OPAQUE: IdentId = IdentId(88);
 // the one-sequence law's removal member (`a.pop()`); appended: ids are
 // wire vocabulary
-pub const POP: IdentId = IdentId(91);
+pub const POP: IdentId = IdentId(89);
 // the keyed primitive's head — appended at the END (interner ids are
 // wire vocabulary)
-pub const MAP: IdentId = IdentId(92);
+pub const MAP: IdentId = IdentId(90);
 // the keyed primitive's member surface (appended: ids are wire
 // vocabulary)
-pub const PUT: IdentId = IdentId(93);
-pub const GET: IdentId = IdentId(94);
-pub const HAS: IdentId = IdentId(95);
-pub const REMOVE: IdentId = IdentId(96);
-pub const WITH_CAPACITY: IdentId = IdentId(97);
+pub const PUT: IdentId = IdentId(91);
+pub const GET: IdentId = IdentId(92);
+pub const HAS: IdentId = IdentId(93);
+pub const REMOVE: IdentId = IdentId(94);
+pub const WITH_CAPACITY: IdentId = IdentId(95);
 
 /// The text of a well-known id, if it is one — the bridge back to text at
 /// host-facing boundaries (e.g. mounting `core` into a `Session`).
@@ -558,10 +553,7 @@ mod tests {
             ("DisposalContext", DISPOSAL_CONTEXT),
             // the marker vocabulary + the injected cx binding
             ("disposal", DISPOSAL_MARKER),
-            ("iterable", ITERABLE_MARKER),
             ("cx", CX),
-            // the third designated surface
-            ("constructor", CONSTRUCTOR_MARKER),
             // the erasure box's inverse
             ("unopaque", UNOPAQUE),
             // the poison type's row name

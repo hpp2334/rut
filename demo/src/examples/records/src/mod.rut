@@ -36,7 +36,7 @@ fn length(pt: Point) -> f64 {     // free function instead of a method
 }
 
 fn records() {
-    let log = Logger("records");
+    let log = Logger::new("records");
     let p = Point { x: 1, y: 2 };   // literal — the only construction
     p.x = 3;                            // a field write through the binding
     let q = p;                          // SHARE: q and p name one cell (O(1))

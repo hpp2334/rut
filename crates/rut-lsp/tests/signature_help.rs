@@ -332,24 +332,27 @@ fn the_paren_only_the_request_saw_still_answers() {
     assert_eq!(slot, Some(0));
 }
 
-// ---- the ctor fallback lane ----
+// ---- the construction fallback lane: the newtype's mint ----
 
 both_uri_shapes! {
 #[test]
-fn a_ctor_call_shows_the_ctor_signature_and_the_active_param() {
-    // a capitalized callee the free-fn lane misses names a struct: the
-    // designated ctor answers with its verbatim impl signature
-    // (`is_method = false` — a ctor takes no receiver, its params ARE
-    // the call's args)
+fn a_newtype_ctor_call_shows_the_mint_and_the_active_param() {
+    // a capitalized callee the free-fn lane misses names a NEWTYPE:
+    // the mint answers with its synthesized label (v31 — the call form
+    // is the newtype's mint only, so a braced struct's callee is a
+    // miss; `is_method = false` — the mint takes no receiver, its ONE
+    // param IS the call's arg)
     let mut s = S::boot();
-    let src = "struct Logger {\n    msg: str;\n\n    [constructor] pub fn new(msg: str) -> Self { return Self { msg: msg }; }\n}\nentry fn main() -> nil {\n    let l = Logger(\"hello\");\n}\n";
+    let src = "struct Logger(str);\nentry fn main() -> nil {\n    let l = Logger(\"hello\");\n}\n";
     let uri = "file:///t/main.rut";
     let (lbl, slot, pieces) = slot_of(&s.sig_at(uri, src, "\"hello\"", 1));
-    assert_eq!(lbl, "[constructor] pub fn new(msg: str) -> Self");
+    assert_eq!(lbl, "Logger(inner: str) -> Logger");
     assert_eq!(slot, Some(0));
-    assert_eq!(pieces, ["msg: str"], "the params as written");
-    // mid-typing: the ctor signature lives through the open paren
-    let (_, slot, _) = slot_of(&s.sig_in(uri, src, "Logger(", 1, 7));
+    assert_eq!(pieces, ["inner: str"], "the mint's param as synthesized");
+    // mid-typing: the mint lives through the open paren (the needle
+    // rides the `= Logger(` call — the decl's own `Logger(` paren
+    // would shadow the plain spelling)
+    let (_, slot, _) = slot_of(&s.sig_in(uri, src, "= Logger(", 1, 9));
     assert_eq!(slot, Some(0));
 }
 }
@@ -372,17 +375,19 @@ fn a_newtype_call_shows_the_synthesized_mint() {
 
 both_uri_shapes! {
 #[test]
-fn a_ctor_call_with_more_args_than_params_stays_silent() {
-    // the never-wrong guard holds on the ctor lane too
+fn a_ctor_member_call_with_more_args_than_params_stays_silent() {
+    // the never-wrong guard holds on the construction member lane too
+    // (v31: `Two::mk(..)` is the braced struct's construction path —
+    // the callee is the two-seg member)
     let mut s = S::boot();
-    let src = "struct Two {\n    a: i32;\n    b: i32;\n\n    [constructor] pub fn mk(a: i32, b: i32) -> Self { return Self { a: a, b: b }; }\n}\nentry fn main() -> nil {\n    let t = Two(1, 2, 3);\n}\n";
+    let src = "struct Two {\n    a: i32;\n    b: i32;\n\n    pub fn mk(a: i32, b: i32) -> Self { return Self { a: a, b: b }; }\n}\nentry fn main() -> nil {\n    let t = Two::mk(1, 2, 3);\n}\n";
     let uri = "file:///t/main.rut";
     // three args for two params — on the third there is no slot left
     let h = s.sig_at(uri, src, "3);", 1);
     assert!(h.is_null(), "no slot left: {h}");
     // but the first two slots still answer honestly
     let (lbl, slot, pieces) = slot_of(&s.sig_at(uri, src, "1,", 1));
-    assert_eq!(lbl, "[constructor] pub fn mk(a: i32, b: i32) -> Self");
+    assert_eq!(lbl, "pub fn mk(a: i32, b: i32) -> Self");
     assert_eq!(slot, Some(0));
     assert_eq!(pieces, ["a: i32", "b: i32"]);
 }
@@ -391,8 +396,8 @@ fn a_ctor_call_with_more_args_than_params_stays_silent() {
 both_uri_shapes! {
 #[test]
 fn a_no_ctor_struct_callee_stays_silent() {
-    // a capitalized callee naming a struct with neither a designated
-    // ctor nor a mint — no help, never wrong help
+    // v31: a braced struct's callee is a miss — the call form is the
+    // newtype's mint only — no help, never wrong help
     let mut s = S::boot();
     let src = "struct Plain {\n    n: i32;\n}\nentry fn main() -> nil {\n    let _p = Plain();\n}\n";
     let h = s.sig_in("file:///t/main.rut", src, "Plain(", 1, 5);
@@ -400,18 +405,19 @@ fn a_no_ctor_struct_callee_stays_silent() {
 }
 }
 
-// ---- the file-scope law on the ctor fallback (review round 1): the
-//      whole fallback gates on `type_decl` and the ctor is the
+// ---- the file-scope law on the construction fallback (review round
+//      1): the whole fallback gates on `type_decl` and the mint is the
 //      resolved struct's own file's — never a name-keyed flat sweep ----
 
 both_uri_shapes! {
 #[test]
-fn the_bound_packages_ctor_answers_in_both_mount_orders() {
-    // P1's sig half — two packages each carry `struct Logger` with a
-    // DIFFERENT ctor; the signature is the BOUND package's, in both
-    // mount orders — chain order must not decide
-    let aaa = "pub struct Logger {\n    n: i32;\n\n    [constructor] pub fn mk(n: i32) -> Self { return Self { n: n }; }\n}\n";
-    let bbb = "pub struct Logger {\n    msg: str;\n\n    [constructor] pub fn build(msg: str) -> Self { return Self { msg: msg }; }\n}\n";
+fn the_bound_packages_newtype_mint_answers_in_both_mount_orders() {
+    // P1's construction half — two packages each carry `struct Logger`
+    // as a NEWTYPE over a DIFFERENT wrapped type; the mint's signature
+    // is the BOUND package's, in both mount orders — chain order must
+    // not decide
+    let aaa = "pub struct Logger(i32);\n";
+    let bbb = "pub struct Logger(str);\n";
     for aaa_first in [true, false] {
         let mut s = S::boot();
         if aaa_first {
@@ -424,28 +430,28 @@ fn the_bound_packages_ctor_answers_in_both_mount_orders() {
         let uri = "file:///t/main.rut";
         let src = "use aaa::{Logger};\nentry fn main() -> nil {\n    let l = Logger(1);\n}\n";
         let (lbl, slot, pieces) = slot_of(&s.sig_at(uri, src, "1);", 1));
-        assert_eq!(lbl, "[constructor] pub fn mk(n: i32) -> Self");
+        assert_eq!(lbl, "Logger(inner: i32) -> Logger");
         assert_eq!(slot, Some(0));
-        assert_eq!(pieces, ["n: i32"]);
+        assert_eq!(pieces, ["inner: i32"]);
         let src = "use bbb::{Logger};\nentry fn main() -> nil {\n    let l = Logger(\"x\");\n}\n";
         let (lbl, slot, pieces) = slot_of(&s.sig_at(uri, src, "\"x\");", 1));
-        assert_eq!(lbl, "[constructor] pub fn build(msg: str) -> Self");
+        assert_eq!(lbl, "Logger(inner: str) -> Logger");
         assert_eq!(slot, Some(0));
-        assert_eq!(pieces, ["msg: str"]);
+        assert_eq!(pieces, ["inner: str"]);
     }
 }
 }
 
 both_uri_shapes! {
 #[test]
-fn a_foreign_same_named_struct_donates_no_signature() {
-    // P4's sig half — the file's OWN no-ctor struct beside a mounted
-    // foreign `Logger` with a ctor: the foreign ctor must not answer
-    // (the compiler refuses the call)
+fn a_foreign_newtype_donates_no_signature() {
+    // P4's construction half — the file's OWN braced `struct Logger`
+    // beside a mounted foreign NEWTYPE `Logger`: the foreign mint must
+    // not answer (the compiler refuses the call)
     let mut s = S::boot();
     s.index_file(
         "file:///ws/aaa.rut",
-        "pub struct Logger {\n    n: i32;\n\n    [constructor] pub fn mk(n: i32) -> Self { return Self { n: n }; }\n}\n",
+        "pub struct Logger(i32);\n",
     );
     let src = "struct Logger {\n    msg: str;\n}\nentry fn main() -> nil {\n    let l = Logger(\"x\");\n}\n";
     let h = s.sig_in("file:///t/main.rut", src, "Logger(", 1, 7);
@@ -456,13 +462,13 @@ fn a_foreign_same_named_struct_donates_no_signature() {
 both_uri_shapes! {
 #[test]
 fn an_unbound_struct_callee_stays_silent() {
-    // P2 — an unbound capitalized name that is a struct elsewhere: the
+    // P2 — an unbound capitalized name that is a newtype elsewhere: the
     // file scope gates the whole fallback (the compiler: "unknown
-    // function `Widget`") — no help, never the foreign ctor
+    // name `Widget`") — no help, never the foreign mint
     let mut s = S::boot();
     s.index_file(
         "file:///ws/aaa.rut",
-        "pub struct Widget {\n    v: i32;\n\n    [constructor] pub fn new(v: i32) -> Self { return Self { v: v }; }\n}\n",
+        "pub struct Widget(i32);\n",
     );
     let src = "entry fn main() -> nil {\n    let w = Widget(1);\n}\n";
     let h = s.sig_in("file:///t/main.rut", src, "Widget(", 1, 7);
@@ -474,9 +480,9 @@ both_uri_shapes! {
 #[test]
 fn an_ambiguous_own_struct_stays_silent() {
     // D — two own `struct Logger` decls (ambiguous, refused): sig help
-    // answers nothing, never the FIRST decl's ctor
+    // answers nothing, never either decl's construction lane
     let mut s = S::boot();
-    let src = "struct Logger {\n    n: i32;\n}\nstruct Logger {\n    msg: str;\n\n    [constructor] pub fn build(msg: str) -> Self { return Self { msg: msg }; }\n}\nentry fn main() -> nil {\n    let l = Logger(1);\n}\n";
+    let src = "struct Logger {\n    n: i32;\n}\nstruct Logger(str);\nentry fn main() -> nil {\n    let l = Logger(1);\n}\n";
     let h = s.sig_in("file:///t/main.rut", src, "Logger(", 1, 7);
     assert!(h.is_null(), "{h}");
 }

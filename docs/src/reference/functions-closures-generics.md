@@ -13,7 +13,7 @@ fn add(a: i32, b: i32) -> i32 {
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     log.info(f"{add(2, 3)}");
 }
 ```
@@ -70,7 +70,7 @@ struct Tally { n: i32;
 fn apply(f: fn(Tally, i32) -> i32, t: Tally, k: i32) -> i32 { return f(t, k); }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let t = Tally::of(1);
     let f = Tally::plus;                       // fn(Tally, i32) -> i32
     log.info(f"{f(t, 2)} {apply(Tally::plus, t, 3)} {t.plus(4)}");
@@ -105,7 +105,7 @@ below:
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let add = fn (a: i32, b: i32) -> i32 { return a + b; };
     let area_of = fn (r: f32) -> f32 {
         let sq = r * r;
@@ -146,7 +146,7 @@ fn first<T>(xs: [T], fallback: T) -> T {
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let head = first([10, 20], -1);      // first<i32>   — monomorphized
     let name = first(["a", "b"], "?");   // first<str>   — separate instance
     log.info(f"{head} {name}");

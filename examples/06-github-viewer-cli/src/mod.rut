@@ -552,7 +552,7 @@ async fn rgh_run(args: str) -> i32 {
         return usage("missing a subcommand (list | download)");
     }
 
-    let client = HttpClient();
+    let client = HttpClient::new();
     let sub = argv[i];
     if (sub == "list") {
         if (i + 1 < argc) {

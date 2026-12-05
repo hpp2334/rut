@@ -749,33 +749,6 @@ fn the_loop_snapshot_ignores_body_mutation() {
 }
 
 #[test]
-fn a_destructured_user_iterable_keeps_the_capture_abi() {
-    // the emit closure's parameters are `[elem] + caps`: a destructured
-    // header's field reads must not consume the capture registers, and
-    // a same-named enclosing local must not shadow a destructured name.
-    let n = run_i32(
-        "struct Pairs {\n\
-         \x20   fn new() -> Self { return Self { }; }\n\
-         \x20   [iterable] fn iterate(self, emit: fn((i32, i32)) -> bool) {\n\
-         \x20       if (!emit((1, 2))) { return; }\n\
-         \x20       emit((3, 4));\n\
-         \x20   }\n\
-         }\n\
-         struct Acc { total: i32 = 0; }\n\
-         entry fn main() -> i32 {\n\
-         \x20   let acc: ?Acc = Acc { };\n\
-         \x20   let a = 99;\n\
-         \x20   let ps = Pairs::new();\n\
-         \x20   for (const (a, b) of ps) { acc!.total += a * 10 + b; }\n\
-         \x20   let plain: ?Acc = Acc { };\n\
-         \x20   for (const p of ps) { plain!.total += p.0 * 10 + p.1; }\n\
-         \x20   return acc!.total + plain!.total + a;\n\
-         }\n",
-    );
-    assert_eq!(n, 12 + 34 + 12 + 34 + 99);
-}
-
-#[test]
 fn a_for_of_destructure_checks_arity() {
     let ds = diags_of(
         "fn f(m: map<str, i32>) {\n\

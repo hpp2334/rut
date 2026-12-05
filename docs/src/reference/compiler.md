@@ -51,8 +51,8 @@ Name resolution walks the AST and binds every path to a symbol:
 - `Self` binds inside a type's body; `pub` visibility is checked per
   [Modules and visibility](modules-and-visibility.md).
 - Record construction is decided here: a literal `C { .. }` is legal
-  exactly where every field of `C` is visible; a type-call needs a
-  designated `[constructor]`, and a sealed struct constructs through its
+  exactly where every field of `C` is visible; a type-call `Name(..)`
+  is the newtype mint only, and a braced struct constructs through its
   struct methods (see [Structs and records](structs.md)).
 - `is` expressions resolve their right-hand side to a concrete type or an
   interface instantiation id; `is` on an erasure-typed receiver answers by the

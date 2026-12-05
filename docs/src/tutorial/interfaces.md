@@ -51,7 +51,7 @@ struct Circle impl Shape { r: f64;
 
 
 entry fn main() {
-    let log = Logger("interfaces");
+    let log = Logger::new("interfaces");
     let c = Circle { r: 1.0 };
     log.info(f"{c.name()}={c.area()}");
 }
@@ -111,7 +111,7 @@ struct Circle {
 
 
 entry fn main() {
-    let log = Logger("interfaces");
+    let log = Logger::new("interfaces");
     let c = Circle::new(1.0);
     log.info(f"r={c.r}");
 }
@@ -158,7 +158,7 @@ fn describe(s: Shape) -> str {
 }
 
 entry fn main() {
-    let log = Logger("interfaces");
+    let log = Logger::new("interfaces");
     log.info(describe(Circle { r: 1.0 }));    // Circle declares Shape
     log.info(describe(Square { side: 3.0 })); // and so does Square
 }
@@ -206,7 +206,7 @@ struct Square impl Shape { side: f64;
 
 
 entry fn main() {
-    let log = Logger("interfaces");
+    let log = Logger::new("interfaces");
     let s: Shape = Square { side: 2.0 };   // admitted by the declaration
     log.info(f"area={s.area()}");
 }
@@ -240,7 +240,7 @@ struct Square impl Shape { side: f64;
 
 
 entry fn main() {
-    let log = Logger("interfaces");
+    let log = Logger::new("interfaces");
     let shapes: [Shape] = [];   // each push reads the declaration
     shapes.push(Circle { r: 1.0 });
     shapes.push(Square { side: 3.0 });
@@ -280,7 +280,7 @@ struct NumI64(i64) impl Show {
 fn print_it(x: Show) -> str { return x.show(); }
 
 entry fn main() {
-    let log = Logger("interfaces");
+    let log = Logger::new("interfaces");
     log.info(print_it(NumI64(64)));    // spelled manufacture
 }
 ```
@@ -327,7 +327,7 @@ struct Square impl Shape { side: f64;
 
 
 entry fn main() {
-    let log = Logger("interfaces");
+    let log = Logger::new("interfaces");
     let shapes: [Shape] = [];
     shapes.push(Circle { r: 1.0 });
     shapes.push(Square { side: 2.0 });
@@ -356,20 +356,19 @@ where `T` is chosen. A non-conformer diagnoses
 [functions, closures, and generics](functions.md). The bound is what
 makes interface use legal inside the body: `let w: Labeled = x;`.
 
-## Making your type iterable
+## Driving your type's iteration
 
-A type becomes a `for..of` target by marking a body method
-`[iterable]` — the bracket marker designates the method (the NAME is
-free; the element type falls out of the method's own emit parameter).
-No import is needed — the marker word IS the designation; the builtin
-sequences never mark one:
+`for..of` takes a sequence only (`[T]`, `map`, `str`, `bytes`); your
+type drives its own walk by exposing a member that takes an `emit`
+closure — `emit` returning `false` stops, and the element type is the
+`emit` parameter's own:
 
 ```rut
 use ink::{ Logger };
 
 struct CountUp { n: i32; 
 
-    [iterable] pub fn iterate(self, emit: fn(i32) -> bool) {
+    pub fn iterate(self, emit: fn(i32) -> bool) {
         for (let i = 1; i <= self.n; i += 1) {
             if (!emit(i)) { return; }   // false = stop
         }
@@ -378,12 +377,13 @@ struct CountUp { n: i32;
 
 
 entry fn main() {
-    let log = Logger("iter");
+    let log = Logger::new("iter");
     let ups = CountUp { n: 4 };
-    let got: [i32] = [];   // shared: survives the loop's captures
-    for (let v of ups) {
+    let got: [i32] = [];   // shared: survives the closure's captures
+    ups.iterate(fn(v: i32) -> bool {
         got.push(v);
-    }
+        return true;
+    });
     log.info(f"n={got.len()} first={got[0]} last={got[got.len()-1]}");
 }
 ```
@@ -392,17 +392,19 @@ entry fn main() {
 n=4 first=1 last=4
 ```
 
-`for (let v of it)` desugars to `it.iterate(emit)` with a synthetic
-closure, and the capture law covers it like every closure: scalars
-copy (a rebind inside the loop stays local), ref-headed bindings share
-their slot — reassigning one inside the loop moves the original, and
-the loop variable is ONE variable reassigned per iteration, exactly
-like a handwritten `while` (see
+The member call is an ordinary call with an ordinary closure, and the
+capture law covers it like every closure: scalars
+copy (a rebind inside the closure stays local), ref-headed bindings share
+their slot — reassigning one inside the closure moves the original
+(see
 [functions, closures, and generics](functions.md)). Accumulating
-through a shared `vec.push(v)` works, and so does plain reassignment.
+through a shared `got.push(v)` works, and so does plain reassignment.
+The std's `Flow<E>` packages exactly this shape with the adapters
+chained on — `pipe.filter(..).for_each(..)`, `pipe.fold(0, ..)` (see
+[the std tour](stdlib.md)).
 
-The built-in sequences (`[T]`, `str`, `bytes`) iterate
-without the marker — their loops are fused, never a per-element call.
+The built-in sequences (`[T]`, `map`, `str`, `bytes`) iterate without
+any of this — their loops are fused, never a per-element call.
 
 ## Put it together
 
@@ -432,7 +434,7 @@ fn describe(s: Shape) -> str {
 }
 
 entry fn main() {
-    let log = Logger("interfaces");
+    let log = Logger::new("interfaces");
 
     let c: Shape = Circle { r: 1.0 };        // declared-conformance assertion
     log.info(describe(c));                    // single origin: static call

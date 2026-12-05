@@ -73,7 +73,7 @@ the rows, never in the grammar ([Module bundles](bundles.md)).
 use ink::Logger;
 
 entry fn main() {
-    let log = Logger("uses");
+    let log = Logger::new("uses");
     let v: [i32] = [];
     log.info(f"{v.len()}");
 }
@@ -101,7 +101,7 @@ modules are namespaces, not values; the diagnostic names the fix
 (spell a name at the leaf). rut is fully statically typed: the
 compiler resolves every used name and knows from usage whether it
 lands in type position (`Column` in an annotation) or value position
-(`Logger(..)`), so there is nothing for the user to annotate. A use
+(`Logger::new(..)`), so there is nothing for the user to annotate. A use
 line may spell only what the target exports: a name the target doesn't
 declare is rejected at the use line itself —
 `` `ink` has no `Nope` — unknown import `` — not later, at a call site
@@ -335,9 +335,8 @@ reference `Weak<T>`, and the async pair (`Future<T>`,
 `RunContext`). `core` is a package like any other — a lib over the
 engine's `core_host` host pkg, auto-offered to every unit — so its
 names follow the same import law; the engine's weave never needs the
-import, only source that spells one of the names does. The bracket
-markers (`[disposal]`/`[iterable]`/`[constructor]`) need no import —
-the marker word
+import, only source that spells one of the names does. The `[disposal]`
+marker needs no import — the marker word
 is the designation, not a name
 ([Host fns and declaration files](host-fns.md)).
 Package code (`flow`, `ink`, `json`, ...) mounts only through

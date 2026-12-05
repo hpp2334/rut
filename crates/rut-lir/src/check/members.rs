@@ -1,14 +1,14 @@
 //! The pass-2 member walk (`members`): a type's own body declares its
-//! methods, so marker validation and the constructor / disposal
-//! registration read the DataDecl directly.
+//! methods, so marker validation and the disposal registration read
+//! the DataDecl directly.
 
 use super::*;
 
 impl<'a> Ctx<'a> {
     /// Pass 2 — a struct decl's body members: the marker
-    /// validation (the closed set and each contract's signature), the
-    /// duplicate-method check, the `[constructor]` designation, and the
-    /// eager `[disposal]` queue.
+    /// validation (the closed set and the disposal contract's
+    /// signature), the duplicate-method check, and the eager
+    /// `[disposal]` queue.
     pub(crate) fn validate_data_members(&mut self, name: IdentId, d: &DataDecl) {
         let mut mths: Vec<(IdentId, Handle<MethodDeclNode>)> = Vec::new();
         for &(n, mh) in &d.methods {
@@ -43,25 +43,13 @@ impl<'a> Ctx<'a> {
         self.validate_impls(name, d, &param_env);
         // the engine calls a `[disposal]` member with NO call site: its
         // body queues eagerly, so the per-type disposal row finds a
-        // compiled fn (an `[iterable]` member binds at its for-of sites
-        // like any method)
+        // compiled fn
         let disposal = sym::DISPOSAL_MARKER;
         let marked: Vec<IdentId> = mths
             .iter()
             .filter(|(_, m)| m.get(self.ast).marker() == Some(disposal))
             .map(|(n, _)| *n)
             .collect();
-        // the `[constructor]` designation registers here — the 1-seg
-        // call's fallback reads it (`Point(..)` lowers exactly like
-        // `Point.<member>(..)`); a call-site consumer, so no eager
-        // queue and no engine row
-        let constructor = sym::CONSTRUCTOR_MARKER;
-        if let Some((cn, _)) = mths
-            .iter()
-            .find(|(_, m)| m.get(self.ast).marker() == Some(constructor))
-        {
-            self.struct_ctors.insert(name, *cn);
-        }
         for n in marked {
             self.ensure_inst(Inst {
                 key: FnKey::Method {
@@ -303,30 +291,22 @@ impl<'a> Ctx<'a> {
     }
 
     /// The bracket markers' CHECKER half: the parser accepts any
-    /// `[word]`, this validates the DESIGNATED SURFACES' closed set and
-    /// each surface's law.
+    /// `[word]`, this validates the DESIGNATED SURFACE's closed set
+    /// and its law.
     ///
-    /// - the set: `[disposal]`, `[iterable]`, `[constructor]` — the
-    ///   three designated surfaces, nothing else marks;
-    /// - at most one per surface per struct (a second `[disposal]`
-    ///   member has no slot to fill; a second `[constructor]` leaves
-    ///   `Type(..)` ambiguous — the duplicate names both members);
+    /// - the set: `[disposal]` — the one designated surface (v31
+    ///   retired `[iterable]` and `[constructor]`), nothing else
+    ///   marks;
+    /// - at most one per struct (a second `[disposal]` member has no
+    ///   slot to fill);
     /// - body-members-only (a type carries its own members, nowhere
     ///   else);
-    /// - the signature per surface: `[disposal] fn <free>(mut self,
+    /// - the signature: `[disposal] fn <free>(mut self,
     ///   cx: DisposalContext)` — the name is FREE, the bracket
     ///   designates; the engine calls it at refcount zero, so the
     ///   target must be a CONCRETE struct (the row keys the
     ///   cell's type id; a generic type has no single concrete cell
-    ///   type); `[iterable] fn <free>(self, emit: fn(E) -> bool)` — the
-    ///   element type falls out of the marked member's own signature;
-    ///   `[constructor] fn <free>(..) -> Self | ?Self` — struct targets
-    ///   only, no receiver: the call form `Type(..)` lowers exactly
-    ///   like `Type.<member>(..)` (a call-site consumer, not an engine
-    ///   row), so the visibility seal rides the member's `pub` and a
-    ///   `?Self` return makes the call a try-construction. A newtype
-    ///   never carries it — the newtype's `Name(v)` surface already IS
-    ///   the construction.
+    ///   type).
     fn validate_markers(
         &mut self,
         tname: IdentId,
@@ -336,16 +316,14 @@ impl<'a> Ctx<'a> {
         sp: rut_lexer::span::Span,
     ) {
         let disposal = sym::DISPOSAL_MARKER;
-        let iterable = sym::ITERABLE_MARKER;
-        let constructor = sym::CONSTRUCTOR_MARKER;
         for (i, (n, mnode)) in mths.iter().enumerate() {
             let md = mnode.get(self.ast);
             let Some(word) = md.marker() else { continue };
-            if word != disposal && word != iterable && word != constructor {
+            if word != disposal {
                 self.err(
                     mnode.span(self.ast),
                     format!(
-                        "`[{}]` is not a designated surface — the closed marker set is `[disposal]`, `[iterable]`, and `[constructor]`",
+                        "`[{}]` is not a designated surface — the only marker is `[disposal]`",
                         self.name(word)
                     ),
                 );
@@ -360,51 +338,22 @@ impl<'a> Ctx<'a> {
                     ),
                 );
             }
-            // at most one per surface per type — only an EARLIER member
-            // makes this one a duplicate (the later member is the one
-            // the diagnostic names)
+            // at most one per type — only an EARLIER member makes this
+            // one a duplicate (the later member is the one the
+            // diagnostic names)
             let already = mths[..i].iter().any(|(pn, mh)| {
                 let other = mh.get(self.ast);
                 *pn != *n && other.marker() == Some(word)
             });
             if already {
-                if word == constructor {
-                    // the duplicate names BOTH member spellings — the
-                    // call form `Type(..)` has to pick one
-                    let other = mths[..i].iter().find(|(pn, mh)| {
-                        let o = mh.get(self.ast);
-                        *pn != *n && o.marker() == Some(word)
-                    });
-                    match other {
-                        Some((on, _)) => self.err(
-                            mnode.span(self.ast),
-                            format!(
-                                "`{}` already carries a `[constructor]` member — `{}` and `{}` both designate the construction surface; at most one per struct (`{}(..)` must lower to one member)",
-                                self.name(tname),
-                                self.name(*on),
-                                self.name(*n),
-                                self.name(tname)
-                            ),
-                        ),
-                        None => self.err(
-                            mnode.span(self.ast),
-                            format!(
-                                "`{}` already carries a `[constructor]` member — at most one per struct (`{}(..)` must lower to one member)",
-                                self.name(tname),
-                                self.name(tname)
-                            ),
-                        ),
-                    }
-                } else {
-                    self.err(
-                        mnode.span(self.ast),
-                        format!(
-                            "`{}` already carries a `[{}]` member — at most one per contract per struct (the engine's slot is singular)",
-                            self.name(tname),
-                            self.name(word)
-                        ),
-                    );
-                }
+                self.err(
+                    mnode.span(self.ast),
+                    format!(
+                        "`{}` already carries a `[{}]` member — at most one per contract per struct (the engine's slot is singular)",
+                        self.name(tname),
+                        self.name(word)
+                    ),
+                );
             }
             match word {
                 w if w == disposal => {
@@ -469,97 +418,6 @@ impl<'a> Ctx<'a> {
                     }
                     // (the engine calls the member with NO call site;
                     // the eager queue happens in validate_data_members)
-                }
-                w if w == iterable => {
-                    // signature: `(self, emit: fn(E) -> bool)` -> nil —
-                    // the element type falls out of the emit parameter
-                    let mut params = md.params.iter();
-                    let has_self = params.next().is_some_and(|p| self.is_self_param(*p));
-                    if !has_self {
-                        self.err(
-                            mnode.span(self.ast),
-                            "an `[iterable]` member takes a receiver — `fn <name>(self, emit: fn(E) -> bool)`",
-                        );
-                    }
-                    let emit_ok = match params.next().and_then(|p| self.param_ty(*p)) {
-                        Some(t) => {
-                            let et = self.resolve_sig_ty(t, param_env, None);
-                            // a fn type names the element directly; a
-                            // target parameter (`emit: fn(E) -> bool`)
-                            // falls out at instantiation
-                            matches!(self.types.kind(et), TyKind::Fn { .. })
-                                || param_env.iter().any(|(_, ph)| *ph == et)
-                        }
-                        None => false,
-                    };
-                    if !emit_ok {
-                        self.err(
-                            mnode.span(self.ast),
-                            "an `[iterable]` member's second parameter is the emit callback — `emit: fn(E) -> bool` (`false` stops the iteration; the element type falls out of the marked member's signature)",
-                        );
-                    }
-                    if params.next().is_some() {
-                        self.err(
-                            mnode.span(self.ast),
-                            "an `[iterable]` member takes exactly `(self, emit: fn(E) -> bool)`",
-                        );
-                    }
-                    if md
-                        .ret
-                        .map(|r| self.resolve_sig_ty(r, param_env, None))
-                        .unwrap_or(TY_NIL)
-                        != TY_NIL
-                    {
-                        self.err(
-                            mnode.span(self.ast),
-                            "an `[iterable]` member returns nil — the drive consumes through `emit`",
-                        );
-                    }
-                }
-                w if w == constructor => {
-                    // NEWTYPES NEVER CARRY THE MARKER (Law 2a): the
-                    // newtype's call surface (`Name(v)`) already IS the
-                    // construction — the compile_newtype_ctor mint — and
-                    // nothing designates it.
-                    if d.newtype {
-                        self.err(
-                            sp,
-                            format!(
-                                "`{}` cannot carry `[constructor]` — the newtype's call surface (`{0}(v)`) already IS the construction; there is nothing to designate",
-                                self.name(tname)
-                            ),
-                        );
-                        continue;
-                    }
-                    // signature: NO receiver (the struct itself is the
-                    // call's subject) and the return is `Self` or `?Self`
-                    if md.params.first().is_some_and(|p| self.is_self_param(*p)) {
-                        self.err(
-                            mnode.span(self.ast),
-                            "a `[constructor]` member takes no receiver — `fn <free>(..) -> Self` (the call `Type(..)` spells the struct, not a value)",
-                        );
-                    }
-                    // the return resolves against the target's own
-                    // binders as placeholders — `Self` binds the target
-                    // type, `?Self` its nullable (the try-construction)
-                    let target_ty = d.ty;
-                    let ret_ok = md
-                        .ret
-                        .map(|r| {
-                            let t = self.resolve_sig_ty(r, param_env, Some(target_ty));
-                            t == target_ty || t == self.mk_opt(target_ty)
-                        })
-                        .unwrap_or(false);
-                    if !ret_ok {
-                        self.err(
-                            mnode.span(self.ast),
-                            "a `[constructor]` member returns `Self` (or `?Self` — the try-construction: `Type(..)` then yields `?Type`)",
-                        );
-                    }
-                    // (the call sites lower the member like any struct
-                    // method — `Type(..)` IS `Type.<member>(..)`; the
-                    // designation registry rides validate_data_members
-                    // above, no eager queue, no engine row)
                 }
                 _ => {}
             }

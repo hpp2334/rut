@@ -49,7 +49,7 @@ struct Node {
 
 
 fn use_node(n: Node) {
-    let log = Logger("t");
+    let log = Logger::new("t");
     log.info(f"node {n.value}");
 }
 
@@ -91,7 +91,7 @@ node 1
   fn make() -> Payload { return Payload { n: 1 }; }
 
   entry fn main() {
-      let log = Logger("t");
+      let log = Logger::new("t");
       let v = make();
       let w = Weak::new(v);  // watches the binding v — lives as long as v does
       log.info(f"{w.upgrade() != nil}");

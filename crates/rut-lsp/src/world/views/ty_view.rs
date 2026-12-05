@@ -80,9 +80,8 @@ impl<'a> TyView<'a> {
 
     /// the positional newtype spelling (`struct Meters(f64);`) — the
     /// mint-line arm's gate: a newtype's only constructor is the
-    /// compiler-provided mint, never a designated `[constructor]`
-    /// member (the checker refuses one — its call surface already IS
-    /// the construction)
+    /// compiler-provided mint (the call form `Name(v)` is the
+    /// construction — there is no other)
     pub(crate) fn is_newtype(&self) -> bool {
         self.h
             .downcast::<StructNode>()

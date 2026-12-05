@@ -23,14 +23,13 @@ use rut_lir::check::{Ctx, FnKey, Inst, AMBIENT_SITE};
 
 use super::seeds::Seeds;
 
-/// The marker's wire code (v20): the closed set is validated at
-/// collect, so an unknown word never reaches the surface build.
+/// The marker's wire code (v20; the closed set shrank to `[disposal]`
+/// at v31): the checker validates the set at collect, so an unknown
+/// word never reaches the surface build.
 fn marker_code(m: Option<rut_core::IdentId>) -> u8 {
     match m {
         None => rut_core::binary::MARKER_NONE,
         Some(w) if w == rut_core::sym::DISPOSAL_MARKER => rut_core::binary::MARKER_DISPOSAL,
-        Some(w) if w == rut_core::sym::ITERABLE_MARKER => rut_core::binary::MARKER_ITERABLE,
-        Some(w) if w == rut_core::sym::CONSTRUCTOR_MARKER => rut_core::binary::MARKER_CONSTRUCTOR,
         Some(_) => rut_core::binary::MARKER_NONE,
     }
 }
@@ -1541,8 +1540,8 @@ fn compile_program_inner(
                 local,
                 has_self,
                 // the designated-slot marker crosses the surface (the
-                // consumer's for-of reads it): the checker validated the
-                // closed set at collect
+                // consumer's disposal path reads it): the checker
+                // validated the closed set at collect
                 marker: marker_code(md.marker()),
                 generics: if method_generic {
                     md.generics.clone()

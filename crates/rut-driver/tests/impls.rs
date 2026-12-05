@@ -225,9 +225,8 @@ fn for_of_without_a_member_names_the_missing_contract() {
     assert!(
         ds.iter()
             .any(|d| d.contains("`for (let .. of ..)` needs a sequence")
-                && d.contains("`Count` is not one")
-                && d.contains("marks no `[iterable]` member")),
-        "missing iterable member must diagnose: {ds:?}"
+                && d.contains("`Count` is not one")),
+        "a non-sequence for-of must diagnose: {ds:?}"
     );
 }
 
@@ -505,8 +504,8 @@ fn engine_contract_hints_spell_the_body_form() {
         diags_of("fn f(x: Iterable) -> i32 { return 0; }\nentry fn main() -> i32 { return 0; }\n");
     assert!(
         ds.iter()
-            .any(|d| d.contains("[iterable]") && d.contains("struct T") && !d.contains("impl T")),
-        "the Iterable hint names the body form: {ds:?}"
+            .any(|d| d.contains("`Iterable` is gone") && d.contains("takes a sequence")),
+        "the Iterable hint names the sequence law: {ds:?}"
     );
     let ds =
         diags_of("fn f(x: Disposal) -> i32 { return 0; }\nentry fn main() -> i32 { return 0; }\n");

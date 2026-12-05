@@ -1265,7 +1265,7 @@ async fn waiter(log: Logger, client: HttpClient) {
 }
 
 entry fn main() {
-    let log = Logger("net");
+    let log = Logger::new("net");
     launch_future(waiter(log, HttpClient::new()));
     log.info("launched");
 }
@@ -1291,7 +1291,7 @@ async fn waiter(log: Logger, client: HttpClient) {
 }
 
 entry fn main() {
-    let log = Logger("net");
+    let log = Logger::new("net");
     launch_future(waiter(log, HttpClient::new()));
     let i = 0;
     while (i < 2000000) {
@@ -1373,7 +1373,7 @@ async fn drain(log: Logger, client: HttpClient, url: str) {
 }
 
 entry fn main() {
-    let log = Logger("net");
+    let log = Logger::new("net");
     let client = HttpClient::new();
     launch_future(
         drain(log, client, "https://cdn.jsdelivr.net/gh/hpp2334/rut/dist/std/ink.zip"),

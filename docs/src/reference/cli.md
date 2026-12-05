@@ -170,7 +170,7 @@ The three created files, for `rut new hello` — all verbatim:
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("hello");
+    let log = Logger::new("hello");
     let name = "rut";
     log.info(f"hello, {name}!");
 }

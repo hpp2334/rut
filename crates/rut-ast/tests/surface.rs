@@ -417,13 +417,13 @@ fn struct_in_a_declaration_file_parses() {
 #[test]
 fn declaration_struct_refuses_bracket_markers() {
     let (_, diags) = parse(
-        "struct Point {\n    pub x: i32;\n    [constructor] fn new(x: i32) -> Self;\n}\n",
+        "struct Point {\n    pub x: i32;\n    [disposal] fn new(x: i32) -> Self;\n}\n",
         Mode::Decl,
     );
     assert!(
         diags
             .iter()
-            .any(|d| d.msg.contains("designates no construction surface")),
+            .any(|d| d.msg.contains("carries no bracket markers")),
         "a declaration-struct marker must diagnose: {diags:?}"
     );
 }

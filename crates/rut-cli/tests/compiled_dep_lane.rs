@@ -100,7 +100,7 @@ use calc::{ math };
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let x = 3.0f64;
     let y = 4.0f64;
     let d = math::sqrt(x * x + y * y);
@@ -126,8 +126,9 @@ fn a_calc_consumer_runs_through_the_dependency_lane() {
 // flow — the push pipeline (`docs/src/reference/stdlib.md`, the flow
 // page): the spelled adapters at every entry, `map` at two DISTINCT
 // type arguments (R = i32 and R = str), `fold` likewise, the
-// `ArrFlow::from_flow` + `collected()` sink, a chain feeding `for..of`,
-// and stop through `take`.
+// `ArrFlow::from_flow` + `collected()` sink, a chain feeding the
+// `for_each` member drive (v31: for-of takes a sequence only), and
+// stop through `take`.
 // ---------------------------------------------------------------------
 
 const FLOW_CONSUMER: &str = r#"
@@ -135,7 +136,7 @@ use flow::{ Flow, IntoFlow, FromFlow, ArrFlow, StrFlow };
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("flow");
+    let log = Logger::new("flow");
     let nums: [i32] = [];
     nums.push(1);
     nums.push(2);
@@ -161,9 +162,9 @@ entry fn main() {
     let joined = StrFlow("hey").into_flow().fold("", fn(acc: str, c: str) -> str { return f"{acc}{c}"; });
     log.info(f"joined={joined}");
     let names: Flow<str> = ArrFlow(words).into_flow().map(fn(s: str) -> str { return f"<{s}>"; });
-    for (let w of names) {
+    names.for_each(fn (w: str) -> nil {
         log.info(f"w={w}");
-    }
+    });
     let bag = ArrFlow<i32>::from_flow(picked);
     let items: [i32] = bag.collected();
     log.info(f"sinklen={items.len()}");
@@ -238,7 +239,7 @@ async fn word() -> str {
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     launch_future(async {
         let p = await fut();
         let x = p.a;
@@ -278,7 +279,7 @@ use futures::launch_future;
 use ink::{ Logger };
 
 async fn probe(log: Logger, url: str) -> nil {
-    let client = HttpClient();
+    let client = HttpClient::new();
     let (resp, err) = await client.get(url).build().send();
     if (err != nil) {
         let why: str = err!.reason;
@@ -292,7 +293,7 @@ async fn probe(log: Logger, url: str) -> nil {
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     launch_future(probe(log, "http://127.0.0.1:@PORT@/hello"));
 }
 "#;
@@ -338,7 +339,7 @@ const INK_CONSUMER: &str = r#"
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("app");
+    let log = Logger::new("app");
     log.info("started");
     log.debug("detail");
     log.warn("watch");
@@ -384,7 +385,7 @@ use json::{ JsonI64, JsonStr, encode_json, decode_json };
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let (num, en) = decode_json<JsonI64>("64");
     if (en == nil) {
         let iv: JsonI64 = num!;
@@ -447,7 +448,7 @@ use core::{ decode_utf8_lossy };
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let v: [i32] = [];
     v.push(1);
     v.push(2);
@@ -495,7 +496,7 @@ use ink::{ Logger };
 use strbuild::{ StringBuilder };
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let k = "name";
     let b = StringBuilder::with_cap(1024);
     b.append(f"{k}=");
@@ -505,7 +506,7 @@ entry fn main() {
     log.info(f"len={b.len()}");
     b.append("MORE");
     log.info(f"immune={s} kept={b.build()}");
-    let b2 = StringBuilder();
+    let b2 = StringBuilder::new();
     b2.append("again");
     b2.append_code(0x3E9);
     log.info(b2.build());

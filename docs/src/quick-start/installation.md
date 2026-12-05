@@ -214,7 +214,7 @@ cat > hello/src/mod.rut <<'EOF'
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("hello");
+    let log = Logger::new("hello");
     log.info(f"hello, rut!");
 }
 EOF

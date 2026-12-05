@@ -476,7 +476,7 @@ fn scaffolded_project_runs_against_a_local_server() {
     // `pub use calc_host::{ PI, .. }` re-export resolves and the probe
     // prints PI and sqrt through the ordinary module path
     let probe = "use calc::{ math };\nuse ink::{ Logger };\n\nentry fn main() {\n    let log = \
-                 Logger(\"probe\");\n    log.info(f\"sqrt={math::sqrt(4.0)} \
+                 Logger::new(\"probe\");\n    log.info(f\"sqrt={math::sqrt(4.0)} \
                  pi={math::PI}\");\n}\n";
     std::fs::write(dir.join("src/mod.rut"), probe).unwrap();
     let out = rut_cmd(&root.join("home"), &["run", dir.to_str().unwrap()]);

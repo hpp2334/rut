@@ -21,7 +21,7 @@ use ink::{ Logger };
 struct Point { pub x: i32; pub y: i32; }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let p = Point { x: 1, y: 2 };
     let q = p;              // SHARE: one cell, two names — no copy
     p.x = 4;                // q.x is 4 now
@@ -159,7 +159,7 @@ unreachable — build a new one instead.
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let header = bytes::from([1, 2, 3]);
     let alias = header;                                     // shares: one buffer, two names
     let diverged = bytes::concat(header, bytes::zeroed(0)); // a fresh buffer, same octets

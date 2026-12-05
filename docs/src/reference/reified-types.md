@@ -23,7 +23,7 @@ use ink::{ Logger };
 struct Point { pub x: i32; pub y: i32; }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let TID_POINT: u32 = type_id<Point>();
     log.info(f"{TID_POINT} eq={type_id<Point>() == TID_POINT}");
 }

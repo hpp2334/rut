@@ -47,7 +47,7 @@ trap on overflow; these never do:
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("ladder");
+    let log = Logger::new("ladder");
     let v: u8 = 250;
     v = v.wrapping_add(10);            // 4 — two's-complement wrap
     let over = 200u8.checked_add(100); // (44, false) — .1 false = escaped
@@ -70,7 +70,7 @@ use core::{ encode_utf8 };
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("str");
+    let log = Logger::new("str");
     let s = "héllo rut";
     log.info(f"len={s.len()} first={s.code_at(0)}");
     log.info(f"at1={s.code_at(1)} octets={encode_utf8(s).len()}");
@@ -111,7 +111,7 @@ use core::{ decode_utf8, decode_utf8_lossy, encode_utf8 };
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("bytes");
+    let log = Logger::new("bytes");
     let b = encode_utf8("rut runs");
     let (text, err) = decode_utf8(b);   // STRICT: success is (str, nil)
     log.info(f"len={b.len()} text={text!} ok={err == nil}");
@@ -168,7 +168,7 @@ the total output.
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("array");
+    let log = Logger::new("array");
     let xs: [i32] = [];                       // the empty literal
     xs.push(10);                              // amortized O(1)
     let v: [f32] = [0.0; 1024];                // n slots of one value
@@ -204,7 +204,7 @@ grow or shrink).
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("map");
+    let log = Logger::new("map");
     let counts: map<str, i32> = map<str, i32>{};
     let fresh = counts.put("rut", 1);          // answers true when the key was NEWLY added
     let n = 1;
@@ -239,10 +239,11 @@ is no set type and no set-literal shorthand. Construction spells
 
 ## `flow` — the push pipeline
 
-`Flow<E>` chains the push contract. A type is iterable when it marks
-an `[iterable]` member — `for (x of it)` calls that ONE designated
-member — and a Flow wraps one drive in adapter stages: a
-closure per stage, never per element. Entry is `into_flow()` — a
+`Flow<E>` chains the push contract: a drive is an `iterate`-shaped
+member (`pub fn iterate(self, emit: fn(E) -> bool)` — `emit`
+returning `false` stops), and a Flow wraps one drive in adapter
+stages: a closure per stage, never per element. Entry is
+`into_flow()` — a
 member your value carries directly (`Flow` itself) or gets through a
 spelled adapter wrapper (`ArrFlow(xs)`, `StrFlow(s)`, `BytesFlow(b)`)
 — and everything after is chaining:
@@ -252,7 +253,7 @@ use flow::{ Flow, IntoFlow, FromFlow, ArrFlow };
 use ink::{ Logger };
 
 entry fn main() -> nil {
-    let log = Logger("flow");
+    let log = Logger::new("flow");
     let nums: [i32] = [];
     nums.push(1); nums.push(2); nums.push(3); nums.push(4); nums.push(5);
 
@@ -310,9 +311,9 @@ use strbuild::{ StringBuilder };
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("strbuild");
+    let log = Logger::new("strbuild");
     let n = 3;
-    let b = StringBuilder();     // or StringBuilder::with_cap(1024)
+    let b = StringBuilder::new();     // or StringBuilder::with_cap(1024)
     b.append("count: ");
     b.append_code(33);                   // one codepoint
     b.append(f" up to {n}");             // appends are amortized O(1)
@@ -325,7 +326,7 @@ entry fn main() {
 count: ! up to 3
 ```
 
-`StringBuilder()` is the designated `new`; `with_cap(n)` pre-sizes and
+`StringBuilder::new()` grows from small; `with_cap(n)` pre-sizes and
 stays named.
 
 Every `out = f"{out}{chunk}"` loop copies the whole prefix each time;
@@ -339,7 +340,7 @@ use calc::{ math };
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("calc");
+    let log = Logger::new("calc");
     let x: f64 = -2.0;
     let a: f64 = 3.0;
     let b: f64 = 7.0;
@@ -374,7 +375,7 @@ use json::{ decode_json, encode_json, JsonArr, JsonI64 };
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("json");
+    let log = Logger::new("json");
     let (n, e) = decode_json<JsonI64>("42");           // (?JsonI64, ?E) — see errors
     let (s, ee) = encode_json(JsonArr([JsonI64(1), JsonI64(2), JsonI64(3)]));
     if (e == nil && ee == nil) {
@@ -420,7 +421,7 @@ use ink::{ Logger };
 
 entry fn main() {
     let n = 3;
-    let log = Logger("app");
+    let log = Logger::new("app");
     log.info(f"started with {n} items");
     log.debug("..."); log.warn("..."); log.error("...");
 }
@@ -457,7 +458,7 @@ use ink::{ Logger };
 fn assert(c: bool, m: str) { if (!c) { panic(m); } }
 
 entry fn main() {
-    let log = Logger("std");
+    let log = Logger::new("std");
 
     // [T]: build, pop, read
     let v: [i32] = [];
@@ -472,7 +473,7 @@ entry fn main() {
     log.info(f"joined={str::join(parts)}");
 
     // StringBuilder: amortized appends, one materialization
-    let b = StringBuilder();
+    let b = StringBuilder::new();
     b.append("count: ");
     b.append_code(33);
     b.append(f" up to {v.len()}");

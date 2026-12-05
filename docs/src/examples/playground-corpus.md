@@ -108,7 +108,7 @@ fn quicksort(xs: [i32], lo: i32, hi: i32) {
 }
 
 entry fn main() {
-    let log = Logger("sort");
+    let log = Logger::new("sort");
     let xs = [5, 2, 9, 1, 7, 3, 8, 2];   // the array literal — growable
     quicksort(xs, 0, xs.len() - 1);
 
@@ -146,7 +146,7 @@ struct Point { pub x: f32; pub y: f32 }
 enum Flavor { Sweet, Sour }
 
 fn erase_and_recover() {
-    let log = Logger("opaque");
+    let log = Logger::new("opaque");
     let box1 = opaque(Point { x: 1, y: 2 });    // erasure = type-call;
     let box2 = opaque(Flavor::Sour);             // zero-copy (shares the cell)
     let box3 = opaque("hello");

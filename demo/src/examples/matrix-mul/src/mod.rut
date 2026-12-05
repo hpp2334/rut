@@ -16,7 +16,7 @@ fn gemm(n: i32, a: [f32], b: [f32], out: [f32]) {
 }
 
 entry fn main() {
-    let log = Logger("matrix");
+    let log = Logger::new("matrix");
     let n = 4;
     let a: [f32] = [0.0f32; n * n];   // index writes
     let b: [f32] = [0.0f32; n * n];

@@ -299,19 +299,20 @@ fn complete_syncs_the_doc_and_the_dot_guard_holds() {
     let (lsp, mut pool) = Lsp::spawn_native();
     // ink rides the dep lane now (the embedded surface died): the
     // repo's own ink source indexes as a named dep through the
-    // workspace-push ABI — ctor inference reads `Logger` off it, so
-    // `log.` lists the impl methods. The stored doc is STALE on
-    // purpose (the tail still short the dot — the analyze debounce's
-    // window): the `_in` entry stores the CURRENT text first, so the
-    // member tier still answers.
+    // workspace-push ABI — the construction member call types `log`
+    // off it (`Logger::new(..)` — v31: a braced struct's bare call
+    // form is gone), so `log.` lists the impl methods. The stored doc
+    // is STALE on purpose (the tail still short the dot — the analyze
+    // debounce's window): the `_in` entry stores the CURRENT text
+    // first, so the member tier still answers.
     take(pool.run_until(lsp.index_mod_at(
         "file:///ws/ink/src/mod.rut".to_string(),
         "ink".to_string(),
         String::new(),
         include_str!("../../../rut/ink/src/mod.rut").to_string(),
     )));
-    let stale = "fn go() -> nil {\n    let log = Logger(\"h\");\n    log\n}\n";
-    let fresh = "fn go() -> nil {\n    let log = Logger(\"h\");\n    log.\n}\n";
+    let stale = "fn go() -> nil {\n    let log = Logger::new(\"h\");\n    log\n}\n";
+    let fresh = "fn go() -> nil {\n    let log = Logger::new(\"h\");\n    log.\n}\n";
     let uri = "file:///ws/sync.rut";
     take(pool.run_until(lsp.analyze(uri.to_string(), stale.to_string())));
     let items = take(pool.run_until(lsp.complete(uri.to_string(), fresh.to_string(), 2, 8)));
@@ -324,7 +325,7 @@ fn complete_syncs_the_doc_and_the_dot_guard_holds() {
     for want in ["new", "debug", "info", "warn", "error"] {
         assert!(
             labels.contains(&want),
-            "`{want}` completes through the ctor binding: {labels:?}"
+            "`{want}` completes through the member-call binding: {labels:?}"
         );
     }
     // the bare tier's free fns never dump into a member position

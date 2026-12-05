@@ -1560,23 +1560,25 @@ fn the_empty_type_slot_offers_the_import() {
     assert_eq!(imp["detail"], "flow::Flow — import", "{}", imp);
 }
 
-// ---- constructor-call inference + the dot guard ----
+// ---- construction-call inference + the dot guard ----
 
 #[test]
-fn constructor_call_binding_completes_the_ink_surface() {
-    // `let log = Logger("h")` — the constructor-call form types the
-    // binding from the indexed struct, so `log.` lists the impl
-    // methods (new/debug/info/warn/error)
+fn ctor_member_call_binding_completes_the_ink_surface() {
+    // `let log = Logger::new("h")` — the construction member call
+    // types the binding from the indexed struct (v31: `Logger(..)` is
+    // the newtype's mint only — a braced struct constructs through its
+    // member), so `log.` lists the impl methods
+    // (new/debug/info/warn/error)
     let (io, root) = std_io_world();
     let mut s = S::with_io(&io);
     s.resolve(&[&root]);
-    let doc = "fn go() -> nil {\n    let log = Logger(\"h\");\n    log.\n}\n";
+    let doc = "fn go() -> nil {\n    let log = Logger::new(\"h\");\n    log.\n}\n";
     let items = s.complete_at("file:///t/main.rut", doc, "log.", 1);
     let ls = labels(&items);
     for want in ["new", "debug", "info", "warn", "error"] {
         assert!(
             ls.contains(&want),
-            "`{want}` completes through the ctor binding: {ls:?}"
+            "`{want}` completes through the member-call binding: {ls:?}"
         );
     }
     // the bare tier's free fns never dump into a member position
@@ -1964,17 +1966,19 @@ both_uri_shapes! {
 fn member_completion_steps_through_self_ret_chains() {
     // the builder-chain law: an impl method's `-> Self` rung answers
     // the impl's target type, so the next dot enumerates the same
-    // surface — the single ring and the multi-ring chain alike
+    // surface — the single ring and the multi-ring chain alike. The
+    // chain's root is the newtype's mint call (v31: the bare callee's
+    // one typing lane)
     let mut s = S::boot();
     s.index_mod_at(
         "file:///deps/things/mod.rut",
         "things",
         "",
-        "pub struct Thing {\nc: i32;\n\npub fn m(self) -> Self { return self; }\npub fn done(self) -> i32 { return 1; }\n}\n",
+        "pub struct Thing(i32) {\npub fn m(self) -> Self { return self; }\npub fn done(self) -> i32 { return 1; }\n}\n",
     );
     let uri = "file:///t/main.rut";
-    let src = "use things::{ Thing };\nentry fn main() -> nil {\n    Thing().m().\n}\n";
-    let items = s.complete_at(uri, src, "Thing().m().", 1);
+    let src = "use things::{ Thing };\nentry fn main() -> nil {\n    Thing(1).m().\n}\n";
+    let items = s.complete_at(uri, src, "Thing(1).m().", 1);
     let ls = labels(&items);
     assert!(
         ls.contains(&"m") && ls.contains(&"done"),
@@ -1982,8 +1986,8 @@ fn member_completion_steps_through_self_ret_chains() {
     );
 
     // `m` answers `Self`, so the second ring steps to the same type
-    let src = "use things::{ Thing };\nentry fn main() -> nil {\n    Thing().m().m().\n}\n";
-    let items = s.complete_at(uri, src, "Thing().m().m().", 1);
+    let src = "use things::{ Thing };\nentry fn main() -> nil {\n    Thing(1).m().m().\n}\n";
+    let items = s.complete_at(uri, src, "Thing(1).m().m().", 1);
     let ls = labels(&items);
     assert!(
         ls.contains(&"m") && ls.contains(&"done"),
@@ -2010,7 +2014,7 @@ fn http_builder_chain_completes_after_self_steps() {
         include_str!("../../../rut/http/src/mod.rut"),
     );
     let uri = "file:///t/main.rut";
-    let src = "use http::HttpClient;\nentry fn main() -> nil {\n    let r = HttpClient().request()\n        .header(\"Content-Type\", \"application/json\").\n}\n";
+    let src = "use http::HttpClient;\nentry fn main() -> nil {\n    let r = HttpClient::new().request()\n        .header(\"Content-Type\", \"application/json\").\n}\n";
     let items = s.complete_at(uri, src, "application/json\").", 1);
     let ls = labels(&items);
     for want in ["method", "url", "header", "body", "build"] {
@@ -2132,27 +2136,27 @@ fn a_deps_module_const_is_no_bound_name_of_the_bare_tier() {
 both_uri_shapes! {
 #[test]
 fn a_computed_head_with_two_same_named_mounted_types_answers_nothing() {
-    // law 6 / F59: a COMPUTED type head (the ctor binding `w`, whose
-    // type nothing spells) resolves through the doc's import pkgs, the
-    // world's flat sweep the fallback — and the fallback answers ONE
-    // declaration or NOTHING. Two mounted packages declare `Widget`:
-    // a pick between them is the one-name law's refusal, so the
-    // member tier is empty
+    // law 6 / F59: a COMPUTED type head (the member-call binding `w`,
+    // whose type nothing spells) resolves through the doc's import
+    // pkgs, the world's flat sweep the fallback — and the fallback
+    // answers ONE declaration or NOTHING. Two mounted packages declare
+    // `Widget`: a pick between them is the one-name law's refusal, so
+    // the member tier is empty
     let mut s = S::boot();
     s.index_mod_at(
         "file:///deps/aa/mod.rut",
         "aa",
         "",
-        "pub struct Widget {\n    n: i32,\n\n    pub fn aaa(self) -> i32 { return self.n + 1; }\n}\n",
+        "pub struct Widget {\n    n: i32,\n\n    pub fn new(n: i32) -> Self { return Self { n: n }; }\n    pub fn aaa(self) -> i32 { return self.n + 1; }\n}\n",
     );
     s.index_mod_at(
         "file:///deps/bb/mod.rut",
         "bb",
         "",
-        "pub struct Widget {\n    n: i32,\n\n    pub fn bbb(self) -> i32 { return self.n + 2; }\n}\n",
+        "pub struct Widget {\n    n: i32,\n\n    pub fn new(n: i32) -> Self { return Self { n: n }; }\n    pub fn bbb(self) -> i32 { return self.n + 2; }\n}\n",
     );
     let uri = "file:///ws/app/src/mod.rut";
-    let src = "entry fn main() -> nil {\n    let w = Widget(1);\n    w.\n}\n";
+    let src = "entry fn main() -> nil {\n    let w = Widget::new(1);\n    w.\n}\n";
     let items = s.complete_at(uri, src, "w.", 1);
     assert!(
         items.is_empty(),
@@ -2166,7 +2170,7 @@ fn a_computed_head_with_two_same_named_mounted_types_answers_nothing() {
         "file:///deps/aa/mod.rut",
         "aa",
         "",
-        "pub struct Widget {\n    n: i32,\n\n    pub fn aaa(self) -> i32 { return self.n + 1; }\n}\n",
+        "pub struct Widget {\n    n: i32,\n\n    pub fn new(n: i32) -> Self { return Self { n: n }; }\n    pub fn aaa(self) -> i32 { return self.n + 1; }\n}\n",
     );
     let items = s.complete_at(uri, src, "w.", 1);
     assert!(offers(&items, "aaa"), "one candidate answers: {items:?}");

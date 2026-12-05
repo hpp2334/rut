@@ -34,7 +34,7 @@ use ink::{ Logger };
 struct Point { pub x: f32; pub y: f32 }
 
 entry fn main() {
-    let log = Logger("values");
+    let log = Logger::new("values");
     let p = Point { x: 1, y: 2 };
     let q = p;          // q and p name ONE cell
     p.x = 4;            // q.x is 4 now — sharing is the law
@@ -88,7 +88,7 @@ fn lookup(id: i64) -> ?User {
 }
 
 entry fn main() {
-    let log = Logger("values");
+    let log = Logger::new("values");
     let u = lookup(7);                // ?User
     log.info(f"u.name = {u!.name}");  // the assert — traps HERE if nil
     let missing = lookup(8);
@@ -162,7 +162,7 @@ fn hex_digit(c: u32) -> i64 {
 }
 
 entry fn main() {
-    let log = Logger("values");
+    let log = Logger::new("values");
     let (raw, err) = parse_hex("4869");
     if (err != "") { log.info(f"err: {err}"); return; }   // propagate
     log.info(f"ok: {decode_utf8_lossy(raw)} ({raw.len()} bytes)");

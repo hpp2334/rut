@@ -5,38 +5,6 @@
 use super::*;
 use crate::check::{float_suffix_ty, int_suffix_ty, TcResult};
 
-/// One decl's member surface: `(decl name, method rows, generic params)`.
-type DeclMemberRow = (
-    IdentId,
-    Vec<(IdentId, Handle<MethodDeclNode>)>,
-    Vec<IdentId>,
-);
-
-use rut_core::sym;
-
-/// Where a for-of's designated `[iterable]` member binds (v20): the
-/// receiver's own struct/enum decl (the method monomorphizes here,
-/// keyed as the ordinary inherent method) or another module's
-/// inherent-method row (the body mints in its owner — the mirror
-/// request the linkable-structs machinery already speaks).
-pub(crate) enum IterSource {
-    /// `(decl name, marked member name, substitution env)`
-    Local {
-        data: IdentId,
-        method: IdentId,
-        env: Vec<(IdentId, TypeId)>,
-    },
-    /// the mirror: same key shape, the bodies live in the owner —
-    /// `(decl name, marked member name, substitution, owner, concrete target)`
-    Extern {
-        data: IdentId,
-        method: IdentId,
-        subst: Vec<(IdentId, TypeId)>,
-        owner: String,
-        concrete: TypeId,
-    },
-}
-
 impl<'a, 'b> FnCompiler<'a, 'b> {
     // ---- statements ----
 
@@ -1042,16 +1010,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(())
             }
             StmtRef::Break(_) => {
-                // inside a desugared `for..of` emit closure,
-                // stopping the iteration IS returning `false`
-                // (the desugar's own shape — no definite-return flag:
-                // the emit closure is checked by its compiler, not here)
-                if self.emit_closure {
-                    let f = self.new_reg(TY_BOOL);
-                    self.emit(Op::ConstRaw { dst: f, bits: 0 }, sp.lo);
-                    self.emit(Op::Ret { val: Some(f) }, sp.lo);
-                    return Ok(());
-                }
                 let Some((_, brk)) = self.loops.last().copied() else {
                     self.ctx.err(sp, "`break` outside a loop");
                     return Ok(());
@@ -1063,14 +1021,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 Ok(())
             }
             StmtRef::Continue(_) => {
-                // skipping to the next element IS returning `true`
-                // (the emit-closure desugar — see `Break`)
-                if self.emit_closure {
-                    let t = self.new_reg(TY_BOOL);
-                    self.emit(Op::ConstRaw { dst: t, bits: 1 }, sp.lo);
-                    self.emit(Op::Ret { val: Some(t) }, sp.lo);
-                    return Ok(());
-                }
                 let Some((cont, _)) = self.loops.last().copied() else {
                     self.ctx.err(sp, "`continue` outside a loop");
                     return Ok(());
@@ -1245,17 +1195,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<()> {
         let mut it = self.compile_expr(iter, None)?;
         let mut iter_reg = self.last_reg;
-        // the law: the iterable never peels — `for (x of opt)` on a
+        // the law: the sequence never peels — `for (x of opt)` on a
         // `?[T]` demands the assert (`for (x of opt!)`)
         self.demand_assert(it, sp)?;
-        // the quiet-audit law: a poison iterable already diagnosed at
+        // the quiet-audit law: a poison sequence already diagnosed at
         // its own failure — the sequence verdict on `<err>` stays
         // silent (the loop cannot lower; the loop var poisons for the
         // body, its uses read the failed-let silence)
         if self.ctx.ty_is_err(it) {
             return Err(());
         }
-        // a map iterable yields the entry pair `(K, V)`: ONE
+        // a map sequence yields the entry pair `(K, V)`: ONE
         // `TableEntries` snapshot into a fresh `[(K, V)]` register, then
         // the ordinary array loop below (puts/removes in the body never
         // touch the snapshot; birth order is the table's).
@@ -1290,47 +1240,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             iter_reg = entries;
         }
         // the builtin sequences (`[T]`, str, bytes) keep their fused
-        // loops; a user type iterates through its registered
-        // a `[iterable]`-marked member (the designated slot)
+        // loops — `for..of` takes a sequence and nothing else (v31
+        // retired the `[iterable]` designated member: a user type
+        // drives its own iteration through ordinary member calls)
         let info = match self.slice_info(it) {
             Some(info) => info,
-            None => match self.iterate_impl(it, sp) {
-                Some(Ok((src, elem_ty))) => {
-                    if std::env::var("RUT_PROBE_BT").is_ok() {
-                        eprintln!(
-                            "PROBE for-of marked member found, elem={}",
-                            self.ctx.type_name(elem_ty)
-                        );
-                    }
-                    self.check_for_of_destructure(destructure.as_deref(), elem_ty, sp)?;
-                    return self.compile_for_of_iterate(
-                        var,
-                        iter_reg,
-                        src,
-                        elem_ty,
-                        is_const,
-                        destructure,
-                        body,
-                        sp,
-                    );
-                }
-                // the marked member exists but refused the crossing —
-                // already diagnosed, no "needs a sequence" tail
-                Some(Err(())) => return Err(()),
-                None => {
-                    if std::env::var("RUT_PROBE_BT").is_ok() {
-                        eprintln!(
-                            "PROBE for-of NO marked member on {}",
-                            self.ctx.type_name(it)
-                        );
-                    }
-                    self.ctx.err(sp, format!(
-                        "`for (let .. of ..)` needs a sequence — `{}` is not one and marks no `[iterable]` member",
+            None => {
+                self.ctx.err(
+                    sp,
+                    format!(
+                        "`for (let .. of ..)` needs a sequence — `{}` is not one",
                         self.ctx.type_name(it)
-                    ));
-                    return Err(());
-                }
-            },
+                    ),
+                );
+                return Err(());
+            }
         };
         let elem_ty = info.elem;
         // the header's tuple pattern binds the element's fields (the
@@ -1483,379 +1407,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         );
         self.jmp(l_head);
         self.bind(l_end);
-        Ok(())
-    }
-
-    /// The receiver's designated `[iterable]` member (v20, the marker's
-    /// dispatch): where the weave's `xs.<member>(emit)` binds, and the
-    /// element type — read off the MARKED MEMBER's own emit parameter
-    /// (`fn(E) -> bool`) under the target substitution. Built-in
-    /// sequences never reach here (their fused loops lower first).
-    /// LOCAL first — this unit's own struct/enum decls; then the
-    /// cross-package inherent rows (the linkable-structs registry):
-    /// another module's marked member, a template row whose per-
-    /// instantiation bodies live in its owner.
-    fn iterate_impl(
-        &mut self,
-        ty: TypeId,
-        sp: rut_lexer::span::Span,
-    ) -> Option<Result<(IterSource, TypeId), ()>> {
-        if matches!(self.ctx.types.kind(ty), TyKind::IfaceObj { .. }) {
-            // trait objects dispatch through their vtable — a concrete
-            // iterable is needed at the call site in this build
-            return None;
-        }
-        let iterable_marker = sym::ITERABLE_MARKER;
-        // the receiver names the struct: either directly (a plain
-        // record) or through its instantiation's decl (`inst_data`)
-        let (dname, args): (IdentId, Vec<TypeId>) = match self.ctx.inst_data.get(&ty).cloned() {
-            Some((d, a)) => (d, a),
-            None => (self.ctx.types.type_at(ty).name, vec![]),
-        };
-        // LOCAL: the struct's or enum's own marked member (methods attach
-        // to the decl — the ordinary inherent machinery)
-        let mut locals: Vec<DeclMemberRow> = Vec::new();
-        if let Some((n, d)) = self.ctx.datas.iter().find(|(n, _)| *n == dname) {
-            locals.push((*n, d.methods.clone(), d.generics.clone()));
-        }
-        for (n, methods, generics) in locals {
-            for (mname, mnode) in &methods {
-                let md = mnode.get(self.ctx.ast);
-                if md.marker() != Some(iterable_marker) {
-                    continue;
-                }
-                // designated members take the `pub` dial: the weave's
-                // `xs.<member>(emit)` binds HERE, at the for-of site —
-                // the site's module must see the declaring module
-                if let Some(msg) =
-                    self.ctx
-                        .member_vis_err(n, mnode.span(self.ctx.ast), *mname, md.vis())
-                {
-                    self.ctx.err(sp, msg);
-                    return Some(Err(()));
-                }
-                let env: Vec<(IdentId, TypeId)> =
-                    generics.iter().cloned().zip(args.iter().cloned()).collect();
-                let Some(elem) = self.marker_emit_elem(&md.params, &env) else {
-                    self.ctx.err(
-                        mnode.span(self.ctx.ast),
-                        format!(
-                            "`[iterable] {}` needs an emit parameter — `fn {}(self, emit: fn(E) -> bool)` (the element type falls out of the marked member's signature)",
-                            self.ctx.name(*mname),
-                            self.ctx.name(*mname)
-                        ),
-                    );
-                    return None;
-                };
-                return Some(Ok((
-                    IterSource::Local {
-                        data: n,
-                        method: *mname,
-                        env,
-                    },
-                    elem,
-                )));
-            }
-        }
-        self.iterate_impl_extern(ty, dname, args).map(Ok)
-    }
-
-    /// The emit parameter's element: the marked member's one non-self
-    /// parameter must be `fn(E) -> bool` — `E` resolved under `env`.
-    fn marker_emit_elem(
-        &mut self,
-        params: &[ParamRef],
-        env: &[(IdentId, TypeId)],
-    ) -> Option<TypeId> {
-        for p in params {
-            if let Some(t) = self.ctx.param_ty(*p) {
-                let ty = self.ctx.resolve_sig_ty(t, env, None);
-                if let TyKind::Fn { params: fps, ret } = self.ctx.types.kind(ty).clone() {
-                    if fps.len() == 1 && ret == TY_BOOL {
-                        return Some(fps[0]);
-                    }
-                }
-                return None;
-            }
-        }
-        None
-    }
-
-    /// The cross-package half: another module's marked member on a used
-    /// struct — a TEMPLATE inherent row (the receiver instantiates the
-    /// row's target), the element read off the placeholder emit
-    /// parameter under the struct substitution, the mint owner the row's
-    /// exporter. The concrete member body need not exist here at all:
-    /// the weave lowers to the mirror request and link binds the
-    /// owner's compiled body.
-    fn iterate_impl_extern(
-        &mut self,
-        ty: TypeId,
-        dname: IdentId,
-        args: Vec<TypeId>,
-    ) -> Option<(IterSource, TypeId)> {
-        let rows = self.ctx.extern_inherents.clone();
-        for row in rows.iter() {
-            let hits_template = self
-                .ctx
-                .extern_generics
-                .get(&dname)
-                .is_some_and(|g| g.template == row.target);
-            if !hits_template && row.target != ty {
-                continue;
-            }
-            for m in row.methods.iter() {
-                if m.marker != rut_core::binary::MARKER_ITERABLE {
-                    continue;
-                }
-                let _ = m;
-                // the element: the emit parameter's `#leaf` re-spelled
-                // under the target substitution (the row's signatures
-                // spell the template's `#<param>` placeholders)
-                let subst: Vec<(IdentId, TypeId)> = match self.ctx.extern_generics.get(&dname) {
-                    Some(g) => g.params.iter().cloned().zip(args.iter().cloned()).collect(),
-                    None => vec![],
-                };
-                let Some(elem) = self.extern_marker_emit_elem(m.params.first().copied(), &subst)
-                else {
-                    continue;
-                };
-                let owner = self.ctx.owner_of_data(dname);
-                let method = m.name;
-                return Some((
-                    IterSource::Extern {
-                        data: dname,
-                        method,
-                        subst,
-                        owner,
-                        concrete: ty,
-                    },
-                    elem,
-                ));
-            }
-        }
-        None
-    }
-
-    /// The extern row's emit-parameter element: the placeholder fn row
-    /// (`fn(#E) -> bool`) resolves its leaf text through the target
-    /// substitution — the leaf spells the parameter, the substitution
-    /// keys the bare name.
-    fn extern_marker_emit_elem(
-        &mut self,
-        param: Option<TypeId>,
-        subst: &[(IdentId, TypeId)],
-    ) -> Option<TypeId> {
-        let p = param?;
-        let TyKind::Fn { params: fps, ret } = self.ctx.types.kind(p).clone() else {
-            return None;
-        };
-        if fps.len() != 1 || ret != TY_BOOL {
-            return None;
-        }
-        let leaf = self.ctx.type_name(fps[0]).to_string();
-        let bare = leaf.trim_start_matches('#');
-        let bid = self.ctx.lookup_name(bare);
-        if let Some((_, t)) = bid.and_then(|b| subst.iter().find(|(n, _)| *n == b)) {
-            return Some(*t);
-        }
-        // a CONCRETE element (a non-generic row): the leaf is the
-        // element's own spelling
-        bid.and_then(|b| self.ctx.types.dense_id_of_name(b))
-    }
-
-    /// `for (v of xs)` over a user iterable — desugars to
-    /// `xs.iterate(emit)` on the registered impl, where `emit` is a
-    /// synthetic closure carrying the loop body: `break` returns `false`,
-    /// `continue` and the fall-through return `true`.
-    ///
-    /// The capture law: plain captures copy their slot (ref-headed
-    /// handles share the cell, primitives copy); a PROMOTED capture
-    /// (captured ∧ reassigned) pools the binding's hidden cell instead,
-    /// so both frames stay linked. The loop var itself, when captured,
-    /// is ONE variable reassigned per iteration (the sugar law): the
-    /// outer frame mints its shared cell, the emit closure binds it
-    /// cell-backed and stores the incoming element at frame entry.
-    #[allow(clippy::too_many_arguments)] // the header's shape — binder, source, element, const
-    fn compile_for_of_iterate(
-        &mut self,
-        var: IdentId,
-        rreg: u16,
-        src: IterSource,
-        elem_ty: TypeId,
-        is_const: bool,
-        destructure: Option<Vec<rut_ast::Name>>,
-        body: Handle<BlockNode>,
-        sp: rut_lexer::span::Span,
-    ) -> TcResult<()> {
-        // captures: the body's enclosing locals; the capture inherits
-        // the binding's const flag (the capture law's bookkeeping)
-        let mut referenced = Vec::new();
-        self.scan_names_expr(ExprRef::Block(body), &mut referenced);
-        // every destructured name is a pattern binding, never a capture:
-        // a same-named enclosing local must not shadow the field (the
-        // header's first name is also `var`)
-        let destructured: Vec<IdentId> = destructure
-            .iter()
-            .flatten()
-            .map(|name| name.ident)
-            .collect();
-        let mut caps: Vec<Capture> = Vec::new();
-        let mut cap_regs: Vec<u16> = Vec::new();
-        for n in referenced {
-            if n == var || destructured.contains(&n) {
-                continue;
-            }
-            if let Some(l) = self.lookup(n).cloned() {
-                if l.cell.is_some() {
-                    // promoted: pool the SHARED CELL (not the value) —
-                    // reads and writes on either side route through it
-                    caps.push(Capture {
-                        name: n,
-                        ty: l.ty,
-                        is_const: l.is_const,
-                        cell: l.cell,
-                        origins: l.origins.clone(),
-                    });
-                    cap_regs.push(l.reg);
-                } else {
-                    // copy the CURRENT value into a capture register
-                    // (the immediate-slot copy: primitives copy, ref
-                    // handles share their cell)
-                    let cap_reg = self.read_local(&l, sp.lo);
-                    caps.push(Capture {
-                        name: n,
-                        ty: l.ty,
-                        is_const: l.is_const,
-                        cell: None,
-                        origins: l.origins.clone(),
-                    });
-                    cap_regs.push(cap_reg);
-                }
-            }
-        }
-        // the loop var captured: mint its shared cell in THIS frame
-        // (null-seeded — the emit closure stores the element before the
-        // body can ever read it), and pool it as the emit closure's
-        // first capture
-        let mut var_cell: Option<TypeId> = None;
-        let mut var_cell_reg: Option<u16> = None;
-        if destructure.is_none() && self.captured.contains(&var) {
-            let cname = self.ctx.intern(&format!(
-                "#cell@{}@{}",
-                self.ctx.name(var),
-                self.cell_counter
-            ));
-            self.cell_counter += 1;
-            let cty = self.ctx.types.intern(RutType {
-                name: cname,
-                kind: TyKind::Data {
-                    fields: vec![FieldInfo {
-                        name: var,
-                        ty: elem_ty,
-                        vis: FieldVis::Pub,
-                    }],
-                },
-            });
-            let crec = self.new_reg(cty);
-            let null = self.new_reg(elem_ty);
-            self.emit(Op::ConstRaw { dst: null, bits: 0 }, sp.lo);
-            {
-                let (argv_off, argc) = self.pool_args(&[null]);
-                self.emit(
-                    Op::MakeRecord {
-                        dst: crec,
-                        ty: cty,
-                        argv_off,
-                        argc,
-                    },
-                    sp.lo,
-                );
-            }
-            var_cell = Some(cty);
-            var_cell_reg = Some(crec);
-        }
-        let emit = crate::check::Inst {
-            key: crate::check::FnKey::ForOfEmit { body, var },
-            subst: self.subst.clone(),
-            iface_origins: vec![],
-        };
-        let fid = self.ctx.ensure_inst(emit);
-        // the sig keys by the instantiation's fid: one loop body may
-        // compile under several enclosing generic substitutions (the
-        // reseeded multi-seed shape), each with its own element typing
-        self.ctx.for_of_sigs.insert(
-            fid,
-            (elem_ty, caps.clone(), var_cell, is_const, destructure),
-        );
-        // the surface fn type spells the element parameter only — the
-        // capture tail (and a promoted loop var's cell) is ABI
-        let fty = self.ctx.mk_fn_ty(vec![elem_ty], TY_BOOL);
-        let clo = self.new_reg(fty);
-        {
-            let mut argv: Vec<u16> = var_cell_reg.into_iter().collect();
-            argv.extend(cap_regs.iter().copied());
-            let (argv_off, argc) = self.pool_args(&argv);
-            self.emit(
-                Op::MakeClosure {
-                    dst: clo,
-                    func: fid,
-                    argv_off,
-                    argc,
-                },
-                sp.lo,
-            );
-        }
-        // `xs.iterate(emit)` — the impl's method, statically bound to
-        // this impl (nominal registry); a cross-package row binds the
-        // mirror stub instead — the owner mints the template impl at
-        // the concrete target and compiles the body (link canonicalizes
-        // the ledger keys, the call lands on the owner's fn)
-        let mfid = match src {
-            // the marked member IS an inherent method: the ordinary
-            // struct-method key (the same one a plain `xs.<member>(..)`
-            // call binds), monomorphized under the target substitution
-            IterSource::Local { data, method, env } => self.ctx.ensure_inst(crate::check::Inst {
-                key: crate::check::FnKey::Method { data, name: method },
-                subst: env,
-                iface_origins: vec![],
-            }),
-            IterSource::Extern {
-                data,
-                method,
-                subst,
-                owner,
-                concrete,
-            } => {
-                // the mirror claims under the struct decl + method +
-                // substitution: the OWNER's compiled bodies ledger under
-                // that key, so link binds the call to the real body —
-                // and `mirror_inst` files the owner-side body request
-                // itself (the concrete instantiation is what the owner
-                // mints at).
-                let _ = (owner, concrete);
-                self.ctx.mirror_inst(crate::check::Inst {
-                    key: crate::check::FnKey::Method { data, name: method },
-                    subst,
-                    iface_origins: vec![],
-                })
-            }
-        };
-        {
-            let (argv_off, argc) = self.pool_recv_args(rreg, &[clo]);
-            self.emit(
-                Op::CallM {
-                    func: mfid,
-                    argv_off,
-                    argc,
-                    dst: NOREG,
-                },
-                sp.lo,
-            );
-        }
-        if std::env::var("RUT_PROBE_BT").is_ok() {
-            eprintln!("PROBE for-of iterate call emitted: mfid={mfid} recv_reg={rreg}");
-        }
         Ok(())
     }
 

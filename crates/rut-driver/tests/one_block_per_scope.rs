@@ -58,7 +58,7 @@ use common::{ apply, bump };
 pub struct Wrap {
     kid: u64;
 
-    [constructor] pub fn of(kid: u64) -> Self {
+    pub fn of(kid: u64) -> Self {
         return Self { kid: kid };
     }
     pub fn get(self) -> u64 {

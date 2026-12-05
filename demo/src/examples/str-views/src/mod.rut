@@ -12,7 +12,7 @@ use core::{ encode_utf8 };
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("views");
+    let log = Logger::new("views");
 
     // the O(1) window: the 1 MiB-buffer parse shape at toy scale
     let line = "hello world, rut here";

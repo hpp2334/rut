@@ -523,9 +523,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ResolvedHead::Data(dname, d) => {
                 if let Some((_, fmnode)) = d.methods.iter().find(|(m, _)| *m == member).cloned() {
                     // the member-visibility law: a static takes the `pub`
-                    // dial like any member — the `[constructor]` sugar
-                    // (`Type(..)`) lowers through this very arm, so the
-                    // construction seal rides the member's `pub` too
+                    // dial like any member — the construction seal rides
+                    // the member's `pub` too
                     let mvis = fmnode.get(self.ctx.ast).vis();
                     if let Some(msg) =
                         self.ctx

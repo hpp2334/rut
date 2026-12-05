@@ -106,7 +106,7 @@ construction sugar:
 ```rut
 use http::{ HttpClient };
 
-let client = HttpClient();
+let client = HttpClient::new();
 let (resp, err) = await client.get(url).build().send();
 if (err != nil) {
     let why: str = err!.reason;   // the transport failure's text
@@ -220,7 +220,7 @@ async fn countdown(log: Logger, n: u32) {
 }
 
 entry fn main() {
-    let log = Logger("countdown");
+    let log = Logger::new("countdown");
     launch_future(countdown(log, 3));
 }
 ```

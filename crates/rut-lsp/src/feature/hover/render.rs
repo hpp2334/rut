@@ -122,21 +122,6 @@ pub(crate) fn render_fn_hits(one: &FnView) -> String {
     out
 }
 
-/// the designated constructor's section — appended to the struct block
-/// when the hover rides a struct callee: the label, the verbatim impl
-/// slice (`[constructor] pub fn new(..) -> Self` whole), the ctor's
-/// doc lines. The door guarantees the impl is the struct's OWN file's
-/// (the compiler's inherent-impl rule — a cross-module impl is no
-/// ctor of the struct), so no provenance line rides: the struct block
-/// above already cites that file.
-pub(crate) fn render_ctor_section(ctor: &FnView) -> String {
-    let mut out = format!("constructor:\n{}", code_block(&ctor.src()));
-    for d in ctor.doc_lines() {
-        out.push_str(&format!("\n\n{d}"));
-    }
-    out
-}
-
 /// the newtype's synthesized mint line — a positional newtype's only
 /// constructor is the compiler-provided mint, source-less BY DESIGN
 /// (no ctor decl exists to slice; the LSP verbatim law renders
@@ -825,34 +810,27 @@ fn ctor_callee_position(ast: &rut_ast::Ast, h: AnyHandle) -> bool {
     matches!(cd.get(ast).callee, rut_ast::ExprRef::Path(ph) if ph.any() == h)
 }
 
-/// the struct callee's constructor section — the append's ONE home
-/// (the struct block stays primary; the section rides after
-/// `render_ty`'s output). A struct callee answers with the designated
-/// ctor's verbatim impl slice; a NEWTYPE answers through the mint arm
-/// — never through the marker sweep (the engine's `Ctx::struct_ctors`
-/// law: a newtype never registers). Every other shape — a non-struct,
-/// a no-ctor struct, a cursor that is not a callee (type position,
-/// decl site, argument path, `Logger::new` tail) — appends nothing.
-/// The discriminator asks the caret's node — the same probe the
-/// classification rode, where the old hover asked it.
+/// the newtype callee's mint section — the append's ONE home (the
+/// struct block stays primary; the section rides after `render_ty`'s
+/// output). A NEWTYPE callee answers through the mint arm (the call
+/// form is the newtype's mint only — v31 retired the `[constructor]`
+/// designation, so a braced struct's callee appends nothing). Every
+/// other shape — a non-struct, a braced struct, a cursor that is not
+/// a callee (type position, decl site, argument path, `Logger::new`
+/// tail) — appends nothing. The discriminator asks the caret's node
+/// — the same probe the classification rode, where the old hover
+/// asked it.
 fn append_ctor_section(w: &World, file: FileId, pos: u32, ty: &TyView, out: &mut String) {
     let d = w.file(file);
     let ast = d.doc.ast();
     let Some(h) = crate::doc::node_at_caret(&d.doc, pos) else {
         return;
     };
-    if !ctor_callee_position(ast, h) || ty.form() != TyForm::Struct {
+    if !ctor_callee_position(ast, h) || ty.form() != TyForm::Struct || !ty.is_newtype() {
         return;
     }
-    if ty.is_newtype() {
-        if let Some(mint) = render_newtype_mint(ty) {
-            out.push_str("\n\n");
-            out.push_str(&mint);
-        }
-        return;
-    }
-    if let Some(ctor) = crate::resolve::constructor_of(*ty) {
+    if let Some(mint) = render_newtype_mint(ty) {
         out.push_str("\n\n");
-        out.push_str(&render_ctor_section(&ctor));
+        out.push_str(&mint);
     }
 }

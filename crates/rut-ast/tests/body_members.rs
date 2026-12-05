@@ -51,7 +51,7 @@ fn fields_after_methods_diagnose() {
 
 #[test]
 fn marker_before_visibility_is_the_law() {
-    let (_, diags) = parse("struct C { pub [iterable] fn m(self) { } }", Mode::Impl);
+    let (_, diags) = parse("struct C { pub [disposal] fn m(self) { } }", Mode::Impl);
     assert!(
         diags
             .iter()

@@ -276,7 +276,6 @@ fn weave_async_body_infer(
         inline_self: None,
         inline_ret: None,
         inline_stack: Vec::new(),
-        emit_closure: false,
         union_bounds: std::collections::HashMap::new(),
         iface_bounds: std::collections::HashMap::new(),
         union_syms: std::collections::HashMap::new(),

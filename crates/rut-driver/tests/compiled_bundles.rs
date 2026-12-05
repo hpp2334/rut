@@ -1067,7 +1067,7 @@ pub interface Readable<T> {
 pub struct Holder<T> impl Readable<T> {
   v: T;
 
-  [constructor] pub fn of(v: T) -> Self {
+  pub fn of(v: T) -> Self {
     return Self { v: v };
   }
   pub fn get(self) -> T {
@@ -1193,7 +1193,7 @@ pub struct PairBox<A, B> impl Pair<A, B> {
   a: A;
   b: B;
 
-  [constructor] pub fn of(a: A, b: B) -> Self {
+  pub fn of(a: A, b: B) -> Self {
     return Self { a: a, b: b };
   }
   pub fn first(self) -> A {

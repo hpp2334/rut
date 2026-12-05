@@ -68,7 +68,7 @@ entry fn serialize(c: opaque) -> str {
 }
 
 entry fn main() {
-    let log = Logger("sort");
+    let log = Logger::new("sort");
     let bank: ?Bank = Bank { data: [5, 2, 9, 2] };
     let c = opaque(bank);
     log.info(f"serialized: {serialize(c)}");
@@ -137,7 +137,7 @@ entry fn fill(c: opaque, n: u32, seed: u32) {
 }
 
 entry fn main() {
-    let log = Logger("sort");
+    let log = Logger::new("sort");
     let bank: ?Bank = Bank { data: nil };
     let c = opaque(bank);
     fill(c, 8, 42);

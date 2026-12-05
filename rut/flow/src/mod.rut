@@ -1,9 +1,9 @@
 // flow/src/mod.rut — the push pipeline: `Flow<E>` is a chainable wrapper
-// over THE push contract. Rut's iteration is push-style, one schema: a
-// type is iterable when its own body marks a member `[iterable]`
-// and a `for..of` calls that ONE designated member (`emit` answering
-// `false` stops); a Flow is the same drive
-// wrapped in adapters — every stage wraps `drive` in one new closure
+// over THE push contract. Rut's iteration is push-style, one schema:
+// the builtin sequences (`[T]`, `map`, `str`, `bytes`) are the
+// `for..of` targets, and a user type drives its own iteration through
+// its members — a Flow IS the drive wrapped in adapters — every stage
+// wraps `drive` in one new closure
 // (a closure per STAGE, never per element). Pipelines are the clarity
 // tier: the fused builtin loops stay the perf tier.
 //
@@ -154,7 +154,7 @@ pub struct Flow<E> impl IntoFlow<E> {
             );
     }
 
-    [iterable] pub fn iterate(self, emit: fn(E) -> bool) {
+    pub fn iterate(self, emit: fn(E) -> bool) {
         (self.drive)(emit);
     }
 
@@ -176,11 +176,10 @@ struct FoldState<A> {
     acc: A;
 }
 
-// A Flow IS an iterable — the for..of weave reads the designated
-// member. The marked member on the struct's own body: the
-// exact shape the for-of dispatch keys, `pub` so every consumer's
-// loops (and the flow sinks) drive it. The element type E falls out
-// of the marked member's own emit parameter.
+// A Flow drives through its own `iterate` member (or any sink —
+// `for_each`, `fold`, `ArrFlow::from_flow`): the member is `pub` so
+// every consumer's loops (and the flow sinks) drive it. The element
+// type E is the emit parameter's own.
 
 // ---- the satisfaction rows ----
 

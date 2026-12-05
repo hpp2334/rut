@@ -387,56 +387,6 @@ entry fn main() -> nil {
 // ---- the emit-closure form: the const flag rides the for_of_sigs map ----
 
 #[test]
-fn user_iterable_for_of_const_reassign_is_refused() {
-    // a user `[iterable]` desugars to the synthetic emit closure
-    // (`FnKey::ForOfEmit`): the header's const must cross the
-    // monomorphization queue inside the sig and gate this frame's
-    // reassignment the same way the fused form does
-    let diags = diags_of(
-        r#"
-struct Bag { 
-    [iterable] fn iterate(self, emit: fn(i32) -> bool) {
-        emit(1);
-    }
-}
-entry fn main() -> nil {
-    for (const v of Bag { }) {
-        v = 3;
-    }
-}
-"#,
-    );
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.contains("cannot reassign `v` — a `const` binding is not reassignable")),
-        "want the const-law diag: {diags:?}"
-    );
-}
-
-#[test]
-fn user_iterable_for_of_const_write_through_runs() {
-    let lines = run_lines(
-        r#"
-struct Bag { 
-    [iterable] fn iterate(self, emit: fn(i32) -> bool) {
-        emit(1);
-        emit(2);
-    }
-}
-entry fn main() -> nil {
-    for (const v of Bag { }) {
-        Logger::new("law").info(f"v={v}");
-    }
-}
-"#,
-    );
-    assert_eq!(lines, vec!["v=1", "v=2"]);
-}
-
-// ---- async for-of: the const flag threads the weave ----
-
-#[test]
 fn async_for_of_const_var_runs() {
     let (mut vm, sink) = async_setup(
         r#"

@@ -5,7 +5,7 @@
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("connector");
+    let log = Logger::new("connector");
     log.info("hi");
     let tag = "connector-local";
     let said = tag;

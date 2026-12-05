@@ -31,7 +31,7 @@ iterates as one-codepoint `str`s, and codepoints read as `u32`
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("vars");
+    let log = Logger::new("vars");
     let a = 10;          // a mutable binding — the default
     a = 30;              // OK — `let` may reassign
     const b = 10;        // a const binding — the opt-out
@@ -74,7 +74,7 @@ the expected type only while it fits the default.
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("numbers");
+    let log = Logger::new("numbers");
     let a = 10;                        // i32
     let b = 10u8;                      // u8 via suffix
     let c: u64 = 10;                   // u64 via annotation — 10 fits
@@ -97,7 +97,7 @@ they never trap.
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("casts");
+    let log = Logger::new("casts");
     let cast = 300 as u8;   // 44 — keeps the low 8 bits
     log.info(f"cast={cast}");
 }
@@ -126,7 +126,7 @@ ever happens implicitly.
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("text");
+    let log = Logger::new("text");
     let name = "rut";
     let s = "hi\tname";              // plain: escapes processed
     let raw = r"C:\temp\log.txt";    // raw: every byte is literal
@@ -148,7 +148,7 @@ identifiers, calls, arithmetic — except nested string literals
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("text");
+    let log = Logger::new("text");
     log.info(f"open{{close}} braces");   // prints: open{close} braces
 }
 ```
@@ -177,7 +177,7 @@ part of the value):
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("text");
+    let log = Logger::new("text");
     let sql = r#"
         select id, name
         from users
@@ -209,7 +209,7 @@ a literal, a repeat, or the empty literal plus `push`:
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("arrays");
+    let log = Logger::new("arrays");
     let arr = [1, 2, 3];         // [i32] — the literal allocates the cell
     let zero: [u8] = [0u8; 34];  // 34 slots of 0
     log.info(f"len={arr.len()} first={arr[0]} zero.len={zero.len()}");
@@ -240,7 +240,7 @@ use core::{ decode_utf8_lossy, encode_utf8 };
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("bytes");
+    let log = Logger::new("bytes");
     let b = encode_utf8("rut runs");
     let ok = decode_utf8_lossy(b) == "rut runs";   // true — content comparison
     log.info(f"len={b.len()} roundtrip={ok}");
@@ -264,7 +264,7 @@ use ink::{ Logger };
 struct Point { pub x: i32; pub y: i32 }
 
 entry fn main() {
-    let log = Logger("sharing");
+    let log = Logger::new("sharing");
     let p = Point { x: 1, y: 2 };
     let q = p;          // q and p name ONE cell
     p.x = 4;            // q.x is 4 now
@@ -306,7 +306,7 @@ fn divmod(a: i32, b: i32) -> (i32, i32) {
 }
 
 entry fn main() {
-    let log = Logger("tuples");
+    let log = Logger::new("tuples");
     let (q, r) = divmod(17, 5);   // destructuring
     let t = (1, true);
     log.info(f"q={q} r={r} t.0={t.0}");
@@ -348,7 +348,7 @@ use ink::{ Logger };
 struct Point { pub x: f32; pub y: f32 }
 
 fn literals(name: str) {
-    let log = Logger("literals");
+    let log = Logger::new("literals");
     let a = 10;                      // i32 (default)
     let b = 10u8;                    // u8 via suffix
     let c: u64 = 10;                 // u64 via annotation — fits the default

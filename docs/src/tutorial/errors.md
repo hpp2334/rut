@@ -27,7 +27,7 @@ struct Node {
 }
 
 entry fn main() {
-    let log = Logger("nodes");
+    let log = Logger::new("nodes");
     let n = Node { value: 1, left: nil, right: nil };
     log.info(f"left is nil: {n.left == nil}");
 }
@@ -48,7 +48,7 @@ first where absence is expected:
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("optional");
+    let log = Logger::new("optional");
     let scores: map<str, i32> = map<str, i32>{ "rut": 41 };
     let n = 0;
     let hit = scores["rut"];          // ?i32
@@ -116,7 +116,7 @@ use json::{ decode_json, JsonI64 };
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("json");
+    let log = Logger::new("json");
     let (n, e) = decode_json<JsonI64>("42");
     if (e == nil) {
         log.info(f"n={n!.get()}");
@@ -160,7 +160,7 @@ use json::{ decode_json, JsonI64 };
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("json");
+    let log = Logger::new("json");
     let (bad, be) = decode_json<JsonI64>("[1,2,3]");
     if (be != nil) {
         let why = be;
@@ -220,7 +220,7 @@ use ink::{ Logger };
 struct Point { pub x: i32; pub y: i32 }
 
 entry fn main() {
-    let log = Logger("opaque");
+    let log = Logger::new("opaque");
     let box1 = opaque(Point { x: 1, y: 2 });
     let p = opaque::downcast<Point>(box1);   // ?Point
     when (p != nil) {
@@ -245,7 +245,7 @@ use json::{ decode_json, encode_json, JsonArr, JsonI64 };
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("json");
+    let log = Logger::new("json");
 
     // a successful decode: (value, nil)
     let (n, e) = decode_json<JsonI64>("42");

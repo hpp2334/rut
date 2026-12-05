@@ -2094,15 +2094,15 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn for_of_user_iterate_protocol() {
-    // a type is iterable when an inherent impl marks a member
-    // `[iterable]`; `for (v of it)` desugars to a call of that ONE
-    // designated member — `it.<name>(emit)` — and the loop var is the
-    // emit closure's parameter (fresh per iteration); `break` returns
-    // `false`, `continue` returns `true`; captures are by value, so the
-    // accumulator is a shared cell (`*Acc`). `total` takes the concrete
-    // type: the marked member is ordinary inherent surface, so the call
-    // binds statically.
+fn user_iteration_drives_through_the_member() {
+    // v31 retired the `[iterable]` marker: a user type drives its own
+    // iteration through an ORDINARY member — the caller hands the emit
+    // closure straight to `it.iterate(..)`. The loop shapes map onto
+    // the emit's answers: `continue` is `return true`, `break` is
+    // `return false` (the source stops at the drive's return);
+    // captures are by value, so the accumulator is a shared cell
+    // (`?Acc`). `total` takes the concrete type: the member is
+    // ordinary inherent surface, so the call binds statically.
     let src = r#"
 use ink::{ Logger };
 
@@ -2113,7 +2113,7 @@ struct CountUp {
 
 
     fn new(n: i32) -> Self { return Self { n: n }; }
-    [iterable] fn iterate(self, emit: fn(i32) -> bool) {
+    fn iterate(self, emit: fn(i32) -> bool) {
         for (let i = 1; i <= self.n; i += 1) {
             if (!emit(i)) { return; }
         }
@@ -2129,11 +2129,13 @@ fn total(it: CountUp) -> i32 {
 entry fn main() -> nil {
     let log = Logger::new("it");
     let acc: ?Acc = Acc { };
-    for (let v of CountUp::new(9)) {
-        if (v % 2 == 0) { continue; }
-        if (v > 6) { break; }
+    // the loop-shape drive: skip the evens, stop past 6
+    CountUp::new(9).iterate(fn (v: i32) -> bool {
+        if (v % 2 == 0) { return true; }
+        if (v > 6) { return false; }
         acc!.total = acc!.total + v;
-    }
+        return true;
+    });
     log.info(f"sum={acc!.total}");
     log.info(f"total={total(CountUp::new(4))}");
 }
@@ -2141,6 +2143,90 @@ entry fn main() -> nil {
     let (lines, trap, _) = run_case(src, 1_000_000);
     assert_eq!(trap, None);
     assert_eq!(lines, vec!["sum=9", "total=10"]);
+}
+
+#[test]
+fn for_of_over_a_user_type_is_refused() {
+    // the `[iterable]` desugar is GONE: for-of takes a sequence only
+    // (`[T]`, `map`, `str`, `bytes`), and a user type — here one whose
+    // own `iterate` member exists and runs — is refused at the loop
+    // head; the drive is the member call the test above runs
+    let out = compile(
+        r#"
+struct CountUp {
+    n: i32;
+    fn new(n: i32) -> Self { return Self { n: n }; }
+    fn iterate(self, emit: fn(i32) -> bool) {
+        for (let i = 1; i <= self.n; i += 1) {
+            if (!emit(i)) { return; }
+        }
+    }
+}
+entry fn main() -> nil {
+    for (let v of CountUp::new(9)) {
+        let _ = v;
+    }
+}
+"#,
+        "main",
+    );
+    assert!(
+        out.graph.diags.iter().any(|d| d
+            .msg
+            .contains("`for (let .. of ..)` needs a sequence — `CountUp` is not one")),
+        "{:?}",
+        out.graph.diags
+    );
+}
+
+#[test]
+fn a_braced_struct_call_form_is_refused() {
+    // the `[constructor]` cut's other half: the struct call form
+    // `Type(..)` is the NEWTYPE mint only — a braced (ordinary) struct
+    // constructs through a struct method or a record literal, and the
+    // bare call form is refused with the fix spelled
+    let out = compile(
+        r#"
+struct CountUp {
+    n: i32;
+    fn new(n: i32) -> Self { return Self { n: n }; }
+}
+entry fn main() -> nil {
+    let c = CountUp(9);
+    let _ = c;
+}
+"#,
+        "main",
+    );
+    assert!(
+        out.graph.diags.iter().any(|d| d
+            .msg == "`CountUp` is not callable — construct through a struct method (`CountUp::new(..)`) or a record literal (`CountUp { .. }`) where every field is visible"),
+        "{:?}",
+        out.graph.diags
+    );
+}
+
+#[test]
+fn a_retired_marker_word_is_refused() {
+    // `[disposal]` is the only bracket marker (v31): a retired word —
+    // `[iterable]` here, `[constructor]` identically — parses but is
+    // refused as not a designated surface
+    let out = compile(
+        r#"
+struct CountUp {
+    n: i32;
+    [iterable] fn iterate(self, emit: fn(i32) -> bool) { }
+}
+entry fn main() -> nil { }
+"#,
+        "main",
+    );
+    assert!(
+        out.graph.diags.iter().any(|d| d.msg
+            == "`[iterable]` is not a designated surface — the only marker is `[disposal]`"),
+        "{:?}",
+        out.graph.diags
+    );
 }
 
 #[test]
@@ -3000,10 +3086,11 @@ fn retired_unit_name_is_an_ordinary_unknown_type() {
 // ---- the capture law: primitives copy, ref-headed bindings share the slot ----
 
 #[test]
-fn capture_rebind_inside_for_of_body_propagates() {
-    // case 1 — a ref-headed binding reassigned inside a desugared
-    // `for..of` body shares its slot with the emit closure: the rebind
-    // is visible after the loop (it stayed invisible under the copy law)
+fn capture_rebind_inside_the_emit_closure_propagates() {
+    // case 1 — a ref-headed binding reassigned inside the emit closure
+    // (the member drive that replaced the desugared `for..of` body)
+    // shares its slot with the closure: the rebind is visible after
+    // the drive (it stayed invisible under the copy law)
     let src = r#"
 use ink::{ Logger };
 
@@ -3014,7 +3101,7 @@ struct Gen {
 
 
     fn new(n: i32) -> Self { return Self { n: n }; }
-    [iterable] fn iterate(self, emit: fn(i32) -> bool) {
+    fn iterate(self, emit: fn(i32) -> bool) {
         let i = 0;
         while (i < self.n) {
             if (!emit(i)) { return; }
@@ -3026,9 +3113,10 @@ struct Gen {
 entry fn main() -> nil {
     let log = Logger::new("cap");
     let cur = Box2 { v: -1 };
-    for (let b of Gen::new(3)) {
+    Gen::new(3).iterate(fn (b: i32) -> bool {
         cur = Box2 { v: b * 100 };
-    }
+        return true;
+    });
     log.info(f"last={cur.v}");
 }
 "#;
@@ -3120,10 +3208,11 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn nested_desugared_for_of_shares_slots() {
-    // case 6 — nested desugared loops: a rebind in the inner body (and
-    // one in the outer body, read by the inner) propagates through the
-    // two closure frames to the outermost binding
+fn nested_member_drives_share_slots() {
+    // case 6 — nested member drives (the emit closures that replaced
+    // the desugared loops): a rebind in the inner body (and one in the
+    // outer body, read by the inner) propagates through the two
+    // closure frames to the outermost binding
     let src = r#"
 use ink::{ Logger };
 
@@ -3134,7 +3223,7 @@ struct Gen {
 
 
     fn new(n: i32) -> Self { return Self { n: n }; }
-    [iterable] fn iterate(self, emit: fn(i32) -> bool) {
+    fn iterate(self, emit: fn(i32) -> bool) {
         let i = 0;
         while (i < self.n) {
             if (!emit(i)) { return; }
@@ -3146,21 +3235,25 @@ struct Gen {
 entry fn main() -> nil {
     let log = Logger::new("cap");
     let picked = Box2 { v: -1 };
-    for (let a of Gen::new(2)) {
-        for (let b of Gen::new(2)) {
+    Gen::new(2).iterate(fn (a: i32) -> bool {
+        Gen::new(2).iterate(fn (b: i32) -> bool {
             if (b == 1) { picked = Box2 { v: a * 10 + b }; }
-        }
-    }
+            return true;
+        });
+        return true;
+    });
     log.info(f"picked={picked.v}");
     let shared: [i32] = [];
     shared.push(0);
-    for (let a of Gen::new(2)) {
+    Gen::new(2).iterate(fn (a: i32) -> bool {
         let fresh: [i32] = [];
         shared = fresh;
-        for (let b of Gen::new(2)) {
+        Gen::new(2).iterate(fn (b: i32) -> bool {
             shared.push(a * 10 + b);
-        }
-    }
+            return true;
+        });
+        return true;
+    });
     log.info(f"len={shared.len()} last={shared[shared.len()-1]}");
 }
 "#;
@@ -3170,12 +3263,12 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn sugar_law_fused_and_desugared_loop_var_agree() {
-    // case 7 — the loop var is ONE variable reassigned per iteration in
-    // BOTH loop forms: a stashed lambda capturing it sees the value
-    // current at call time — the last element after the loop. The fused
-    // (builtin sequence) and desugared (user `[iterable]` member) forms
-    // answer identically.
+fn sugar_law_fused_loop_and_member_drive_agree() {
+    // case 7 — a stashed lambda capturing the per-element binding sees
+    // the value current at call time — the last element — in BOTH
+    // forms: the fused loop's var (ONE variable reassigned per
+    // iteration) and the member drive's emit parameter (fresh per
+    // call, the last stash winning)
     let src = r#"
 use ink::{ Logger };
 
@@ -3183,7 +3276,7 @@ struct Count3 {
 
 
     fn new() -> Self { return Self { }; }
-    [iterable] fn iterate(self, emit: fn(i32) -> bool) {
+    fn iterate(self, emit: fn(i32) -> bool) {
         emit(7); emit(8); emit(9);
         return;
     }
@@ -3198,9 +3291,10 @@ entry fn main() -> nil {
     }
     let fused = grab!();
     let grab2: ?(fn() -> i32) = nil;
-    for (let y of Count3::new()) {
+    Count3::new().iterate(fn (y: i32) -> bool {
         grab2 = fn() -> i32 { return y; };
-    }
+        return true;
+    });
     let desug = grab2!();
     log.info(f"fused={fused} desug={desug}");
 }

@@ -240,8 +240,6 @@ fn method_line(
     let marker = match m.marker {
         rut_core::binary::MARKER_NONE => String::new(),
         rut_core::binary::MARKER_DISPOSAL => " /* [disposal] */".to_string(),
-        rut_core::binary::MARKER_ITERABLE => " /* [iterable] */".to_string(),
-        rut_core::binary::MARKER_CONSTRUCTOR => " /* [constructor] */".to_string(),
         _ => String::new(),
     };
     // a source-shaped struct member needs a body; the empty block is the

@@ -10,7 +10,7 @@ use ink_host::{ create_logger, logger_log };
 pub struct Logger {
     internal: opaque;
 
-    [constructor] pub fn new(name: str) -> Self {
+    pub fn new(name: str) -> Self {
         return Self { internal: create_logger(name) };
     }
 

@@ -234,8 +234,8 @@ impl MethodDeclNode {
             .iter()
             .any(|m| matches!(m.kind, ModKind::Async))
     }
-    /// the designated surface the member fills (`[disposal]` /
-    /// `[iterable]` / `[constructor]`) — validated by the checker
+    /// the designated surface the member fills (`[disposal]`) —
+    /// validated by the checker
     pub fn marker(&self) -> Option<IdentId> {
         self.modifiers.iter().find_map(|m| match m.kind {
             ModKind::Marker(w) => Some(w),

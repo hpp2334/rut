@@ -19,7 +19,7 @@ enum Color { Red, Green, Blue }
 enum Direction { Up, Down, Left, Right }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     log.info(f"{Color::Blue} {Direction::Right}");
 }
 ```
@@ -44,7 +44,7 @@ use ink::{ Logger };
 enum Light { Red, Yellow, Green }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let l = Light::Yellow;
     log.info(f"{l == Light::Yellow}");   // true — members are immortal singleton cells
 }
@@ -69,9 +69,9 @@ use ink::{ Logger };
 
 enum Light { Green, Yellow, Red }
 
-fn go() { let log = Logger("t"); log.info("go"); }
-fn brake() { let log = Logger("t"); log.info("brake"); }
-fn stop() { let log = Logger("t"); log.info("stop"); }
+fn go() { let log = Logger::new("t"); log.info("go"); }
+fn brake() { let log = Logger::new("t"); log.info("brake"); }
+fn stop() { let log = Logger::new("t"); log.info("stop"); }
 
 entry fn main() {
     let l = Light::Yellow;
@@ -108,7 +108,7 @@ fn dial_flipped(d: Dial) -> Dial {
 }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let d = dial_flipped(dial_default());
     log.info(when (d) {
         Dial::Low  -> "low",
@@ -130,11 +130,10 @@ high
 - A variant is also a value at `Type::member`; see
   [Functions, closures, and generics](functions-closures-generics.md#member-values).
 
-A `for..of` target is a struct whose body marks an `[iterable]`
-member; the enum itself never carries one. The marker lives on the
-wrapper and emits enum values — `for (let v of c)` rides the same
-desugar as any struct's (see
-[The iteration protocol](interfaces.md)):
+A `for..of` target is a sequence — an array of enum values iterates
+like any `[T]`; a type's own walk over its enum members is a plain
+member the type exposes, emitting the enum values (see
+[the sequence law](interfaces.md)):
 
 ```rut
 use ink::{ Logger };
@@ -144,7 +143,7 @@ enum Light { Green, Yellow, Red }
 struct LightCycle {
     cur: Light;
 
-    [iterable] fn iterate(self, emit: fn(Light) -> bool) {
+    pub fn iterate(self, emit: fn(Light) -> bool) {
         let cur = self.cur;
         for (let i = 0; i < 3; i += 1) {
             if (!emit(cur)) { return; }
@@ -158,10 +157,12 @@ struct LightCycle {
 }
 
 entry fn main() {
-    let log = Logger("t");
-    for (let l of LightCycle { cur: Light::Red }) {
+    let log = Logger::new("t");
+    let cyc = LightCycle { cur: Light::Red };
+    cyc.iterate(fn(l: Light) -> bool {
         log.info(f"{l}");
-    }
+        return true;
+    });
 }
 ```
 

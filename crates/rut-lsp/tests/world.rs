@@ -330,7 +330,9 @@ both_uri_shapes! {
 #[test]
 fn an_open_scratch_file_is_invisible_to_other_documents() {
     let (a, b) = ("file:///t/a.rut", "file:///t/b.rut");
-    let bsrc = "struct Box2 {\n    n: i32;\n}\n";
+    // the newtype's mint call prices the binding once b is visible to
+    // a's inference window (v31: the bare callee's one typing lane)
+    let bsrc = "struct Box2(i32);\n";
     let asrc = "entry fn main() -> nil {\n    let b = Box2(1);\n}\n";
     let mut s = S::boot();
     s.analyze(b, bsrc);

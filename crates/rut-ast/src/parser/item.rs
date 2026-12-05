@@ -1204,10 +1204,7 @@ impl TypeBodyFrame {
             .map(|n| n.id)
             .unwrap_or(IdentId(0));
         if p.expect(Tok::RBracket).is_none() {
-            p.err(
-                br,
-                "unterminated marker — `[disposal]` / `[iterable]` / `[constructor]`",
-            );
+            p.err(br, "unterminated marker — `[disposal]`");
         }
         Some(crate::Name {
             ident: word,
@@ -1323,7 +1320,7 @@ impl TypeBodyFrame {
                         }
                     }
                     if matches!(p.tok(), Tok::LBracket) {
-                        p.err(lo, "the bracket marker comes first — e.g. `[constructor] pub fn ..` (marker-before-visibility)");
+                        p.err(lo, "the bracket marker comes first — e.g. `[disposal] pub fn ..` (marker-before-visibility)");
                     }
                     if p.at_kw("fn") {
                         if mods.iter().any(|m| matches!(m.kind, ModKind::Static)) {
@@ -1337,7 +1334,7 @@ impl TypeBodyFrame {
                         {
                             p.err(
                                 lo,
-                                "a declaration file designates no construction surface — bracket markers ride a source struct's body",
+                                "a declaration file carries no bracket markers — `[disposal]` rides a source struct's body",
                             );
                         }
                         self.seen_method = true;
@@ -1352,7 +1349,7 @@ impl TypeBodyFrame {
                     if mods.iter().any(|m| matches!(m.kind, ModKind::Marker(_))) {
                         p.err(
                             lo,
-                            "a bracket marker belongs to a method — `[constructor] fn ..`",
+                            "a bracket marker belongs to a method — `[disposal] fn ..`",
                         );
                     }
                     if self.seen_method {
@@ -1426,7 +1423,7 @@ impl TypeBodyFrame {
                         }
                     }
                     if matches!(p.tok(), Tok::LBracket) {
-                        p.err(lo, "the bracket marker comes first — e.g. `[constructor] pub fn ..` (marker-before-visibility)");
+                        p.err(lo, "the bracket marker comes first — e.g. `[disposal] pub fn ..` (marker-before-visibility)");
                     }
                     if p.at_kw("fn") {
                         if mods.iter().any(|m| matches!(m.kind, ModKind::Static)) {

@@ -82,7 +82,7 @@ fn badges(log: Logger) {
 }
 
 entry fn main() {
-    let log = Logger("maps");
+    let log = Logger::new("maps");
     word_counts(log);
     id_lane(log);
     badges(log);

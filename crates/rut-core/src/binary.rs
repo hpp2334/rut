@@ -202,19 +202,17 @@ pub struct SurfaceMethod {
     /// machinery; empty for plain methods
     pub generics: Vec<IdentId>,
     /// the engine-designated slot the member fills, if any (v20): the
-    /// closed marker set, engine-owned — 0 none, 1 `[disposal]`, 2
-    /// `[iterable]`, 3 `[constructor]`. The consumer's for-of/disposal
-    /// paths read THIS, never a per-(type × trait) lookup; the
-    /// `[constructor]` byte feeds the consumer's `Type(..)` fallback
-    /// (a call-site consumer — no engine row rides it).
+    /// closed marker set, engine-owned — 0 none, 1 `[disposal]`. The
+    /// consumer's disposal path reads THIS, never a per-(type × trait)
+    /// lookup. (The v20 codes 2 `[iterable]` and 3 `[constructor]` are
+    /// WITHDRAWN (v31), never re-meaninged — the designated-member law
+    /// they rode is gone.)
     pub marker: u8,
 }
 
 /// The marker wire codes of [`SurfaceMethod::marker`].
 pub const MARKER_NONE: u8 = 0;
 pub const MARKER_DISPOSAL: u8 = 1;
-pub const MARKER_ITERABLE: u8 = 2;
-pub const MARKER_CONSTRUCTOR: u8 = 3;
 
 /// One exported GENERIC function (`pub fn decode_json<T>(..)`): the
 /// usable name, its generic parameters in order, and the
@@ -796,7 +794,17 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// literal gate now), so a v29 surface row would shift every following
 /// byte by one. Stale bytes re-pack ("stale bytes re-pack, they never
 /// load back"); std zips are source, they just re-compile.
-pub const VERSION: u32 = 30;
+/// v31: the marker cut — the `[iterable]` and `[constructor]` bracket
+/// markers are GONE (the designated-member law they rode is superseded:
+/// `for..of` takes a sequence only, and a struct's call form is the
+/// newtype mint — `[disposal]` is the one marker left). The wire's
+/// marker byte keeps its shape but its closed set is {0 none,
+/// 1 `[disposal]`}: the v20 codes 2/3 are WITHDRAWN, never re-meaninged,
+/// and the retired marker words leave `WELL_KNOWN` (the survivors
+/// renumbered dense, the v23 precedent). A v30 artifact compiled from
+/// a marked member carries a withdrawn code — refused at this byte;
+/// the recipe is re-pack + re-tag + `rut install` re-pin.
+pub const VERSION: u32 = 31;
 
 pub fn encode(prog: &Program) -> Vec<u8> {
     let mut e = Enc::default();
@@ -1825,8 +1833,16 @@ fn decode_surface(
             let ret = d.u32()?;
             let local = d.u32()?;
             let has_self = d.u8()? != 0;
-            // v20: the designated-slot marker
+            // v20: the designated-slot marker — {0, 1} only since v31
+            // (codes 2/3 are withdrawn, never re-meaninged; an artifact
+            // that forced past the version byte still dies here, the
+            // v12 bad-opcode precedent)
             let marker = d.u8()?;
+            if marker > MARKER_DISPOSAL {
+                return Err(format!(
+                    "bad marker code {marker} — the designated-slot set is {{0, 1}}"
+                ));
+            }
             let mut generics = Vec::new();
             for _ in 0..(d.u32()? as usize) {
                 generics.push(name(d)?);

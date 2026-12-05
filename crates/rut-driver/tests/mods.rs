@@ -1277,17 +1277,18 @@ fn member_visibility_static_calls() {
     ];
     assert_eq!(run_main_pkgs(&pkgs, "pkg"), 42);
 
-    // the `[constructor]` sugar `Type(..)` IS the struct-method call —
-    // the seal rides the member's `pub`: a private ctor refuses from
-    // the root, answers in its own module
+    // the construction seal rides the member's `pub`: a private
+    // struct method refuses from the root, answers in its own module
+    // (v31: the call form is the newtype mint — the member call is
+    // the only spelling, so the seal is the member's own)
     let point = String::from(
-        "pub struct Point { pub x: i32; pub y: i32 ;\n\n             [constructor] fn from_xy(x: i32, y: i32) -> Self { return Self { x: x, y: y }; }\n         }\n                  pub fn inside() -> i32 { return Point(40, 2).x + 2; }\n",
+        "pub struct Point { pub x: i32; pub y: i32 ;\n\n             fn from_xy(x: i32, y: i32) -> Self { return Self { x: x, y: y }; }\n         }\n                  pub fn inside() -> i32 { return Point::from_xy(40, 2).x + 2; }\n",
     );
     let pkgs = vec![
         dep.clone(),
         modpkg(
             "pkg",
-            "mod a;\nentry fn main() -> i32 { let p = a::Point(40, 2); return p.x; }\n",
+            "mod a;\nentry fn main() -> i32 { let p = a::Point::from_xy(40, 2); return p.x; }\n",
             vec![("a", Vis::Self_, point.as_str())],
         ),
     ];
@@ -1355,28 +1356,30 @@ fn the_todolist_shape_private_impl_methods_are_errors() {
 
 #[test]
 fn for_of_gates_the_iterable_member() {
-    // the designated `[iterable]` member takes the `pub` dial: the
-    // weave's `xs.<member>(emit)` binds at the for-of site. The
-    // accumulator rides a struct cell (the every-field-defaulted
-    // literal) — the shape the for-of capture law drives cleanly.
+    // the iterate member takes the `pub` dial like any member: the
+    // drive's `xs.iterate(emit)` binds at the call site (v31: the
+    // designated `[iterable]` member is gone — the member call IS the
+    // drive). The accumulator rides a struct cell (the
+    // every-field-defaulted literal) — the shape the capture law
+    // drives cleanly.
     let count = |dial: &str| {
         format!(
-            "pub struct Acc {{ pub hits: i32 = 0; }}\n             pub struct Count {{ n: i32 ;\n\n             \x20   fn new(n: i32) -> Self {{ return Self {{ n: n }}; }}\n             \x20   [iterable] {dial}fn iterate(self, emit: fn(i32) -> bool) {{\n             \x20       let i = 1;\n             \x20       while (i <= self.n) {{\n             \x20           if (!emit(i)) {{ return; }}\n             \x20           i += 1;\n             \x20       }}\n             \x20   }}\n             }}\n                          pub fn mk(n: i32) -> Count {{ return Count::new(n); }}\n             pub fn new_acc() -> Acc {{ return Acc {{ }}; }}\n             pub fn sum_to(n: i32) -> i32 {{\n             \x20   let acc: ?Acc = Acc {{ }};\n             \x20   let c = Count::new(n);\n             \x20   for (let v of c) {{ acc!.hits += 1; }}\n             \x20   return acc!.hits;\n             }}\n"
+            "pub struct Acc {{ pub hits: i32 = 0; }}\n             pub struct Count {{ n: i32 ;\n\n             \x20   fn new(n: i32) -> Self {{ return Self {{ n: n }}; }}\n             \x20   {dial}fn iterate(self, emit: fn(i32) -> bool) {{\n             \x20       let i = 1;\n             \x20       while (i <= self.n) {{\n             \x20           if (!emit(i)) {{ return; }}\n             \x20           i += 1;\n             \x20       }}\n             \x20   }}\n             }}\n                          pub fn mk(n: i32) -> Count {{ return Count::new(n); }}\n             pub fn new_acc() -> Acc {{ return Acc {{ }}; }}\n             pub fn sum_to(n: i32) -> i32 {{\n             \x20   let acc: ?Acc = Acc {{ }};\n             \x20   let c = Count::new(n);\n             \x20   c.iterate(fn (v: i32) -> bool {{ acc!.hits += 1; return true; }});\n             \x20   return acc!.hits;\n             }}\n"
         )
     };
-    let root_loop = "mod a;\nentry fn main() -> i32 {\n\
+    let root_call = "mod a;\nentry fn main() -> i32 {\n\
                      \x20   let acc = a::new_acc();\n\
                      \x20   let c = a::mk(3);\n\
-                     \x20   for (let v of c) { acc.hits += 1; }\n\
+                     \x20   c.iterate(fn (v: i32) -> bool { acc.hits += 1; return true; });\n\
                      \x20   return acc.hits;\n\
                      }\n";
     let dep = modpkg("dep", "entry fn main() -> i32 { return 0; }\n", vec![]);
-    // a private marked member refuses the root's for-of
+    // a private member refuses the root's drive
     let pkgs = vec![
         dep.clone(),
         modpkg(
             "pkg",
-            root_loop,
+            root_call,
             vec![("a", Vis::Self_, count("").as_str())],
         ),
     ];
@@ -1387,7 +1390,7 @@ fn for_of_gates_the_iterable_member() {
             .any(|d| d.contains("`Count.iterate` — `iterate` is private to module `a`")),
         "{diags:?}"
     );
-    // same-module for-of over the private member: runs (3 iterations)
+    // same-module drive over the private member: runs (3 iterations)
     let pkgs = vec![
         dep.clone(),
         modpkg(
@@ -1397,12 +1400,12 @@ fn for_of_gates_the_iterable_member() {
         ),
     ];
     assert_eq!(run_main_pkgs(&pkgs, "pkg"), 3);
-    // and a `pub` marked member crosses: the root's for-of runs
+    // and a `pub` member crosses: the root's drive runs
     let pkgs = vec![
         dep,
         modpkg(
             "pkg",
-            root_loop,
+            root_call,
             vec![("a", Vis::Self_, count("pub ").as_str())],
         ),
     ];
@@ -2896,12 +2899,12 @@ fn cross_package_arity_typo_on_a_used_generic_method_diagnoses_at_the_call() {
 
 #[test]
 fn marked_members_resolve_in_their_own_module() {
-    // a marked member's signature types resolve in ITS module, not the
+    // a member's signature types resolve in ITS module, not the
     // module the last pass-1b item happened to visit: the marked
     // struct lives in `a`, and a later `b` data decl must not
     // steal the resolution context
     let root = "mod a;\nmod b;\nentry fn main() -> i32 { return 0; }\n";
-    let a = "use core::{ DisposalContext };\n             pub struct Row { pub n: i32; }\n             pub struct A { pub n: i32; [disposal] pub fn close(self, cx: DisposalContext) { } }\n             pub struct Rows { [iterable] pub fn iterate(self, emit: fn(Row) -> bool) { emit(Row { n: 1 }); } }\n";
+    let a = "use core::{ DisposalContext };\n             pub struct Row { pub n: i32; }\n             pub struct A { pub n: i32; [disposal] pub fn close(self, cx: DisposalContext) { } }\n             pub struct Rows { pub fn iterate(self, emit: fn(Row) -> bool) { emit(Row { n: 1 }); } }\n";
     let b = "pub struct B { pub n: i32; }\n";
     let ds = compile_with_diags(
         &[modpkg(

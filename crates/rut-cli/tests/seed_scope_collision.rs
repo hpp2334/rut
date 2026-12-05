@@ -79,14 +79,14 @@ pub struct Hold<T> {
   v: T;
   tag: i32;
 
-  [constructor] pub fn of(v: T) -> Self { return Self { v: v, tag: 1 }; }
+  pub fn of(v: T) -> Self { return Self { v: v, tag: 1 }; }
   pub fn get(self) -> T { return self.v; }
   pub fn tag(self) -> i32 { return self.tag; }
 }
 pub struct Pad {
   n: i32;
 
-  [constructor] pub fn of(n: i32) -> Self { return Self { n: n }; }
+  pub fn of(n: i32) -> Self { return Self { n: n }; }
   pub fn n(self) -> i32 { return self.n; }
 }
 pub fn wrap<T>(v: T) -> Hold<T> { return Hold::of(v); }

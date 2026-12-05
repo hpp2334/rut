@@ -94,7 +94,8 @@ fn the_ambient_prelude_binds_the_vocabulary_beyond_the_gated_names() {
 /// `for..of` over `[i32]` above and every launched host frame
 /// run with no import at all. The trait ERA is gone: `impl I for T`
 /// is unparseable (the impl grammar has the one inherent form), and a
-/// marked member compiles and for..of drives it with no gate.
+/// user type's iterate member drives through its ordinary call with
+/// no gate.
 #[test]
 fn the_gated_names_require_the_import() {
     // no use: each bare spelling names its fix (or its replacement)
@@ -144,10 +145,11 @@ fn the_gated_names_require_the_import() {
     );
     assert_eq!(v, 2);
 
-    // with the import: the marked member compiles and for..of drives
-    // it (the element type falls out of the marked member's signature)
+    // a user type's member drives its own iteration with no gate
+    // either — the member call is ordinary code (v31: the designated
+    // `[iterable]` member is gone, for-of takes a sequence only)
     let v = run_main(
-        "use core::{ Future };\n         struct CountUp { n: i32 = 0; \n fn new(n: i32) -> Self { return Self { n: n }; } \n\n             [iterable] fn iterate(self, emit: fn(i32) -> bool) {\n                 for (let i = 1; i <= self.n; i += 1) { if (!emit(i)) { return; } }\n             }\n         }\n         struct Acc { total: i32 = 0; }\n         entry fn main() -> i32 {\n             let acc: ?Acc = Acc { };\n             for (let v of CountUp::new(4)) { acc!.total = acc!.total + v; }\n             return acc!.total;\n         }\n",
+        "use core::{ Future };\n         struct CountUp { n: i32 = 0; \n fn new(n: i32) -> Self { return Self { n: n }; } \n\n             fn iterate(self, emit: fn(i32) -> bool) {\n                 for (let i = 1; i <= self.n; i += 1) { if (!emit(i)) { return; } }\n             }\n         }\n         struct Acc { total: i32 = 0; }\n         entry fn main() -> i32 {\n             let acc: ?Acc = Acc { };\n             CountUp::new(4).iterate(fn (v: i32) -> bool { acc!.total = acc!.total + v; return true; });\n             return acc!.total;\n         }\n",
     );
     assert_eq!(v, 10);
 }

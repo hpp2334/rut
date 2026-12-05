@@ -25,7 +25,7 @@ struct Point { pub x: i32; pub y: i32; }
 enum Flavor { Sour, Sweet }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let box1 = opaque(Point { x: 1, y: 2 });   // erasure = call of the type name
     let p = opaque::downcast<Point>(box1);      // ?Point — the nullable
     when (p != nil) {
@@ -56,7 +56,7 @@ wrong == nil: true
   use ink::{ Logger };
 
   entry fn main() {
-      let log = Logger("t");
+      let log = Logger::new("t");
       let n = 5;
       let b = opaque(n);    // a prim payload COPIES the bits
       n = 9;                // ...so the source moving stays out
@@ -84,7 +84,7 @@ wrong == nil: true
   use ink::{ Logger };
 
   entry fn main() {
-      let log = Logger("t");
+      let log = Logger::new("t");
       let b = opaque(7);
       let n: i32 = unopaque<i32>(b);
       log.info(f"{n}");
@@ -116,7 +116,7 @@ wrong == nil: true
   use ink::{ Logger };
 
   entry fn main() {
-      let log = Logger("t");
+      let log = Logger::new("t");
       let b = opaque("hello");
       log.info(f"{b is str} {opaque::downcast<str>(b) != nil}");
   }
@@ -143,7 +143,7 @@ use ink::{ Logger };
 struct Point { pub x: i32; pub y: i32; }
 
 entry fn main() {
-    let log = Logger("t");
+    let log = Logger::new("t");
     let boxes: [opaque] = [opaque(Point { x: 3, y: 4 }), opaque("two")];
     let vec: [opaque] = [opaque(5)];
     log.info(f"{boxes.len()} {vec.len()}");

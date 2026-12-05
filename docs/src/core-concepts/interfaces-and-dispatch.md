@@ -21,10 +21,9 @@ they are worth internalizing before any syntax:
 - **newtype = manufacture** — a wrapper struct manufactures a member
   home for a type that cannot carry one (a primitive, a composite);
   the call site spells the manufacture, every time.
-- **marker = designation** — the bracket markers (`[disposal]`,
-  `[iterable]`, `[constructor]`) are designated surfaces, not
-  polymorphism (`[disposal]` and `[iterable]` are engine hooks;
-  `[constructor]` binds the user's `Type(..)` call form). An empty
+- **marker = designation** — the one bracket marker, `[disposal]`, is
+  an engine hook (the cell-death call), not polymorphism; the call form
+  `Type(..)` is the newtype mint, not a designated member. An empty
   interface is the other kind of marker: a type designates itself by
   naming it.
 - **closed struct = engine value** — `Future<T>` and `RunContext` are
@@ -65,7 +64,7 @@ struct Point impl Area {
 }
 
 entry fn main() {
-    let log = Logger("areas");
+    let log = Logger::new("areas");
     let p = Point { x: 3, y: 4 };
     log.info(f"area = {p.area()}");     // a concrete receiver: static
 }
@@ -126,7 +125,7 @@ struct Canvas {
 fn blit(g: Canvas, s: Area) { g.render(s.area()); }   // a parameter over any Area
 
 entry fn main() {
-    let log = Logger("shapes");
+    let log = Logger::new("shapes");
     let g = Canvas { log: log };
     let mixed: [Area] = [];   // heterogeneous storage
     mixed.push(Circle { r: 1.0 });
@@ -215,12 +214,11 @@ member. The gate is diagnostic-level: it governs which names a
 module may spell, never what a type can do (scope changes spelling,
 never meaning).
 
-## The iteration protocol
+## Iteration: sequences, then members
 
-A type is iterable when its body marks a member `[iterable]`
-(the bracket marker — the contract's shape is `fn <free>(self,
-emit: fn(E) -> bool)`, the element falling out of the marked member's
-own signature):
+`for..of` takes a **sequence** only — `[T]`, `map<K, V>` (the entry
+pair), `str`, `bytes` — and those four loops are fused. Anything else
+refuses; a user type drives its own walk through a member it exposes:
 
 ```rut
 use ink::{ Logger };
@@ -228,7 +226,7 @@ use ink::{ Logger };
 struct CountUp {
     n: i32;
 
-    [iterable] pub fn iterate(self, emit: fn(i32) -> bool) {
+    pub fn iterate(self, emit: fn(i32) -> bool) {
         for (let i = 1; i <= self.n; i += 1) {
             if (!emit(i)) { return; }
         }
@@ -236,10 +234,12 @@ struct CountUp {
 }
 
 entry fn main() {
-    let log = Logger("iter");
-    for (let v of CountUp { n: 3 }) {
+    let log = Logger::new("iter");
+    let ups = CountUp { n: 3 };
+    ups.iterate(fn(v: i32) -> bool {
         log.info(f"tick {v}");
-    }
+        return true;
+    });
     log.info("done");
 }
 ```
@@ -251,24 +251,21 @@ tick 3
 done
 ```
 
-`for (let v of it) { body }` desugars to `it.<member>(emit)` with a
-synthetic closure: the body runs, then `emit` returns `true`; `break`
-returns `false`. The loop variable is ONE variable reassigned per
-iteration — the same law the fused index loops follow (the capture
-law treats the two forms identically; see
+The closure is an ordinary closure — the capture law covers it like
+every other: scalars copy, ref-headed bindings share their slot (see
 [functions, closures, and generics](../reference/functions-closures-generics.md)).
-The built-in sequences (`[T]`, `str`, `bytes`) keep fused index loops
-instead; they never pay a per-element call.
+The std's `Flow<E>` packages the shape with the adapters chained on —
+`pipe.filter(..).for_each(..)`,
+`ArrFlow::from_flow(pipe).collected()` — see
+[core and the swappable packages](../reference/stdlib.md).
 
 ## Engine contracts are not interfaces
 
 The engine's own contracts stand alone — no polymorphism machinery,
-no member-set checks: the bracket markers `[disposal]`, `[iterable]`,
-and `[constructor]` designate body methods (one per contract
-per struct, the signature checked against the contract — `[disposal]`
-and `[iterable]` dispatched through a designated slot, never an
-itable lookup; `[constructor]` bound at the call form `Type(..)`,
-byte-identical to the member call), and the async protocol
+no member-set checks: the one bracket marker `[disposal]` designates a
+body method (one per struct, the signature checked against the
+contract — dispatched through a designated slot, never an itable
+lookup), and the async protocol
 lives on two closed source structs in `core`, `Future<T>` and
 `RunContext`. Module locality IS the wall: their private fields and
 constructors live in `core`, so a user type cannot BE one — the

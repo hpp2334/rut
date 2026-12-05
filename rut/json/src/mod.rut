@@ -2088,8 +2088,8 @@ fn utf8_err(byte: u32, at: i32) -> ?DecodeJsonError {
 // `JMapStr<JsonU64>` is the u64-valued spelling, `to_map()` answers
 // `map<str, JsonU64>`, and each entry reads through its own `get()`.
 //
-// THE ENCODE HALF IS NOT LANDED — the map is iterable (pairs), so the
-// walking encode wrappers are a follow-up; the decode half is
+// THE ENCODE HALF IS NOT LANDED — the map is a for-of target (pairs),
+// so the walking encode wrappers are a follow-up; the decode half is
 // functional.
 
 // ---- the key-text folds (§2.6), one private fn per key shape ------

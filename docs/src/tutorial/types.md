@@ -29,7 +29,7 @@ enum Light { Green, Yellow, Red }
 enum Direction { Up, Down, Left, Right }
 
 entry fn main() {
-    let log = Logger("enums");
+    let log = Logger::new("enums");
     log.info(f"{Light::Green} {Direction::Left} {Direction::Right}");
 }
 ```
@@ -73,7 +73,7 @@ struct Style {
 }
 
 entry fn main() {
-    let log = Logger("structs");
+    let log = Logger::new("structs");
     let p = Point { x: 1, y: 2 };                    // every field, by name
     let s = Style {};                                // declared initializers fill the rest
     let r = Rect { min: Point { x: 0, y: 0 }, max: p };
@@ -107,7 +107,7 @@ use ink::{ Logger };
 struct Point { x: f32; y: f32 }
 
 entry fn main() {
-    let log = Logger("sharing");
+    let log = Logger::new("sharing");
     let p = Point { x: 1, y: 2 };
     let q = p;              // q and p name ONE cell
     p.x = 4;                // q.x is 4 now
@@ -143,7 +143,7 @@ fn count(n: ?Node) -> i32 {
 }
 
 entry fn main() {
-    let log = Logger("nodes");
+    let log = Logger::new("nodes");
     let n = Node {
         value: 1,
         left: Node { value: 2, left: nil, right: nil },
@@ -188,7 +188,7 @@ struct Counter {
 }
 
 entry fn main() {
-    let log = Logger("counter");
+    let log = Logger::new("counter");
     let c = Counter::new();
     c.press();
     c.press();
@@ -238,7 +238,7 @@ struct Rect {
 
 
 entry fn main() {
-    let log = Logger("rect");
+    let log = Logger::new("rect");
     let r = Rect::new(3, 4);
     let sq = Rect::from_square(2);
     log.info(f"area={r.area()} square={sq.area()}");
@@ -266,7 +266,7 @@ struct Counter {
 }
 
 entry fn main() {
-    let log = Logger("inline");
+    let log = Logger::new("inline");
     let c = Counter::new();
     c.bump();
     c.bump();
@@ -354,7 +354,7 @@ struct Rect {
 
 
 entry fn main() {
-    let log = Logger("structs");
+    let log = Logger::new("structs");
     let c = Counter::new();
     c.press();
     c.press();

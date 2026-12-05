@@ -37,13 +37,13 @@ impl<'a> Ctx<'a> {
         });
         // the owner-anchored fn ledger: link unifies instantiations
         // sharing a canonical `(owner, decl, args)` key into ONE
-        // program-wide copy. Lambdas and for-of emit closures are
+        // program-wide copy. Lambdas and async blocks are
         // unit-local by construction (their keys name this unit's AST
         // nodes) and never referenced across packages — no row.
         let subst: Vec<TypeId> = inst.subst.iter().map(|(_, t)| *t).collect();
         let origins = inst.iface_origins.clone();
         match inst.key {
-            FnKey::Lambda(_) | FnKey::ForOfEmit { .. } | FnKey::AsyncBlock(_) => {}
+            FnKey::Lambda(_) | FnKey::AsyncBlock(_) => {}
             FnKey::Free(n) => {
                 // a mirrored FOREIGN generic fn names its owner (the
                 // linkable-structs phase): the stub's row must spell the
@@ -153,7 +153,6 @@ impl<'a> Ctx<'a> {
             FnKey::Method { data, name } => format!("{}${}", self.name(data), self.name(name)),
             FnKey::Lambda(node) => format!("lambda@{}", node.index()),
             FnKey::AsyncBlock(node) => format!("async@{}", node.index()),
-            FnKey::ForOfEmit { body, .. } => format!("forof@{}", body.index()),
             FnKey::HostThunk(name) => format!("host@{}", self.name(name)),
         }
     }

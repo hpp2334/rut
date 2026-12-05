@@ -340,7 +340,7 @@ fn generic_dep_world(tag: &str, gen_manifest: &str) -> (PathBuf, rut_testkit::Sc
     v: T,
 
 
-    [constructor] pub fn new(v: T) -> Self {
+    pub fn new(v: T) -> Self {
         return Self { v };
     }
 

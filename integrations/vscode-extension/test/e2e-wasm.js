@@ -621,11 +621,11 @@ async function main() {
         smokes++;
     }
 
-    // ---- member completion through a CONSTRUCTOR binding, with the
+    // ---- member completion through a `Type::new` binding, with the
     // completion lane's doc sync + dot guard (the completion-correctness
-    // phase): `let log = Logger("h")` types the binding from the
-    // MOUNTED ink dep's class (the store world — std rides the dep
-    // lane; the ctor-call inference), `log.` offers the body methods —
+    // phase): `let log = Logger::new("h")` types the binding from the
+    // MOUNTED ink dep's struct (the store world — std rides the dep
+    // lane; the `Type::new` inference), `log.` offers the body methods —
     // and NEVER the bare tier's keyword/free-fn dump. The CURRENT text
     // rides the request (rut.complete's src argument → the doc-sync
     // complete), so the dot is fresh without the debounce. ----
@@ -636,7 +636,7 @@ async function main() {
         // member list), exactly the keystroke moment in the editor
         const src = [
             'fn go() -> nil {',
-            '    let log = Logger("h");',
+            '    let log = Logger::new("h");',
             '    log.info;',
             '    someUnknown.x;',
             '}',
@@ -2369,8 +2369,8 @@ async function main() {
             'doc-sync completion missing from the binding — rebuild (npm run build:wasm)',
         );
         const syncUri = 'file:///ws/e2e-sync.rut';
-        const staleDoc = 'fn go() -> nil {\n    let log = Logger("h");\n    log\n}\n';
-        const freshDoc = 'fn go() -> nil {\n    let log = Logger("h");\n    log.\n}\n';
+        const staleDoc = 'fn go() -> nil {\n    let log = Logger::new("h");\n    log\n}\n';
+        const freshDoc = 'fn go() -> nil {\n    let log = Logger::new("h");\n    log.\n}\n';
         await dep.analyze(syncUri, staleDoc);
         const synced = await dep.complete(syncUri, 2, 8, freshDoc);
         const syncedLabels = synced.map((i) => i.label);

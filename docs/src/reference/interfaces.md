@@ -48,8 +48,8 @@ pub interface Decoder<E> {
   sets.
 - Interfaces may be declared in `.d.rut` declaration files —
   signatures-only fits the declaration surface; core carries none
-  (the engine's contracts are the bracket markers and the structs
-  below).
+  (the engine's contracts are the `[disposal]` marker and the closed
+  structs below).
 
 ## The `impl` clause — the declaration
 
@@ -166,7 +166,7 @@ fn dump(x: Shape) -> f64 {            // 1. interface-typed parameter
 }
 
 entry fn main() {
-    let log = Logger("shapes");
+    let log = Logger::new("shapes");
 
     dump(Circle { r: 1.0 });          // 2. the boundary reads the declaration
 
@@ -247,8 +247,8 @@ entry fn main() {
   (`encode_json(JsonI64(64))` — see
   [core and the swappable packages](stdlib.md)).
 - `dump(64)` — ✗ **forever**. No auto-insertion exists at any layer:
-  the constructor call IS the manufacture, and its spelling is the
-  audit trail.
+  the newtype mint IS the manufacture, and its spelling is the audit
+  trail.
 - Wrappers compose: a generic wrapper's bound checks at instantiation —
   `struct SWrap<T requires Encodable> { v: T; }` admits only
   instantiations whose argument implements the bound, and the
@@ -326,9 +326,19 @@ interface name/instantiation.
   the linked runtime table.
 - `is` is total: never traps, yields only `bool`.
 
-## The iteration protocol — the `[iterable]` marker
+## `for..of` — the sequence law
 
-A type is iterable when its body marks a member `[iterable]`:
+`for..of` iterates a **sequence**, and the sequence set is closed:
+`[T]` (the array), `map<K, V>` (yielding the `(K, V)` entry pair),
+`str` (one-codepoint `str`s per step), and `bytes` (`u8` per step).
+Anything else refuses:
+
+```text
+`for (let .. of ..)` needs a sequence — `CountUp` is not one
+```
+
+A user type drives its own iteration through its members — a
+push-shaped member the type exposes, or the std pipeline over one:
 
 ```rut
 use ink::{ Logger };
@@ -336,22 +346,21 @@ use ink::{ Logger };
 struct CountUp {
     n: i32;
 
-
     pub fn new(n: i32) -> Self { return Self { n: n }; }
 
-    [iterable] pub fn iterate(self, emit: fn(i32) -> bool) {
+    pub fn iterate(self, emit: fn(i32) -> bool) {
         for (let i = 1; i <= self.n; i += 1) {
             if (!emit(i)) { return; }
         }
     }
 }
 
-
 entry fn main() {
-    let log = Logger("t");
-    for (let v of CountUp::new(3)) {
+    let log = Logger::new("t");
+    CountUp::new(3).iterate(fn(v: i32) -> bool {
         log.info(f"tick {v}");
-    }
+        return true;
+    });
 }
 ```
 
@@ -361,37 +370,36 @@ tick 2
 tick 3
 ```
 
-The contract's shape: `fn <free>(self, emit: fn(E) -> bool)` — the
-member's NAME IS FREE (the bracket designates, never the spelling),
-and the element type `E` falls out of the marked member's own emit
-parameter. `for (v of it) { body }` calls that ONE designated member —
-`it.<member>(emit)` — with a synthetic closure: the body runs, then
-`emit` returns `true`; `break` returns `false` (stopping the
-iteration); `continue` returns `true` immediately; a `return` inside
-the body stops the iteration (not the enclosing function). The loop
-variable is the closure's parameter — a fresh binding per iteration;
-captured enclosing locals are copied by value at the desugar, so
-accumulate through a shared cell or a method. The built-in sequences
-(`[T]`, `str`, `bytes`) keep their fused index loops and
-never reach the marker. An enum itself never carries one; a struct
-body's marked member makes `for (let v of c)` walk whatever it
-emits, enums included (see [Enums](enums.md)).
+The member's shape is its own law: `emit` returning `false` stops the
+walk, the element type is the `emit` parameter's own, and the closure
+is an ordinary closure — the capture law covers it like every other
+([functions, closures, and generics](functions-closures-generics.md)).
+The std's `Flow<E>` is this shape industrialized:
+`pipe.filter(..).take(3).for_each(fn (x: i32) -> nil { .. })`,
+`pipe.fold(0, fn (acc, x) -> i32 { .. })`, or
+`ArrFlow::from_flow(pipe).collected()` to materialize the `[T]` and
+loop it fused ([core and the swappable packages](stdlib.md)). The four
+sequences' loops are fused index walks — never a per-element call.
 
-## Engine contracts — markers and closed structs
+## Engine contracts — the marker and closed structs
 
 The engine's own contracts stand alone — they are neither interfaces
 nor user-visible polymorphism, and they share no machinery with the
 declared-conformance law. Two mechanisms, one job each:
 
-**The bracket markers** — `[disposal]`, `[iterable]`, and
-`[constructor]` designate a body method. The parser accepts
-any contextual word in the brackets; the checker validates the
-engine's CLOSED set, at most one member per contract per struct,
-inherent-members-only, and each contract's signature. The descriptor
-ABI is a designated slot per struct — the engine's release path and
-the for-of weave read their slot directly, never an itable lookup;
-`[constructor]`'s slot is bound at the call site — the call form
-`Type(..)` resolves to the designated member:
+**The bracket marker** — `[disposal]` designates a body method. The
+parser accepts any contextual word in the brackets; the checker
+validates the engine's CLOSED set — one marker, `[disposal]` — so
+every other word refuses:
+
+```text
+`[fragile]` is not a designated surface — the only marker is `[disposal]`
+```
+
+At most one `[disposal]` member per struct, inherent-members-only,
+the signature checked against the contract. The descriptor ABI is a
+designated slot per struct — the engine's release path reads its slot
+directly, never an itable lookup:
 
 ```rut
 struct Db {
@@ -399,25 +407,11 @@ struct Db {
         self.file.close();                                      // the bracket
     }                                                           // designates
 }
-
-struct Rows {
-    [iterable] fn iterate(self, emit: fn(Row) -> bool) { .. }   // for-of reads
-}                                                               // this slot
-
-struct Point {
-    [constructor] fn from_xy(x: f32, y: f32) -> Self { .. }     // Point(..)
-}                                                               // binds this slot
 ```
 
 `[disposal]`'s contract: `fn <free>(self, cx: DisposalContext)` —
 the engine calls it when a value of the type reaches refcount zero
-([the Rc heap](rc-heap.md)); the target must be a CONCRETE struct (the row keys the cell's type id). `[iterable]`'s contract is
-the iteration protocol above. `[constructor]`'s contract:
-`fn <free>(..) -> Self` (or `?Self`) on a struct's body — the
-one user-invoked surface: `Type(..)` lowers byte-identically to the
-designated member call, the seal rides the method's `pub`, and
-newtypes are refused (their positional mint already IS `Name(v)`) —
-see [Structs and records](structs.md).
+([the Rc heap](rc-heap.md)); the target must be a CONCRETE struct (the row keys the cell's type id).
 
 **The closed async structs** — `Future<T>` and `RunContext` are ordinary
 source structs in `core` that carry

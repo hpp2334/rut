@@ -27,7 +27,7 @@ fn length(pt: Point) -> f64 {
 }
 
 entry fn main() {
-    let log = Logger("fns");
+    let log = Logger::new("fns");
     let xs = [1, 2, 3];
     swap(xs, 0, 2);
     log.info(f"first={xs[0]} length={length(Point { x: 3, y: 4 })}");
@@ -57,7 +57,7 @@ types, which is what lets it inhabit a first-class `fn` type:
 use ink::{ Logger };
 
 entry fn main() {
-    let log = Logger("closures");
+    let log = Logger::new("closures");
     let add = fn (a: i32, b: i32) -> i32 { return a + b; };
 
     let area_of = fn (r: f32) -> f32 {
@@ -85,7 +85,7 @@ fn apply(f: fn(i32) -> i32, v: i32) -> i32 {
 }
 
 entry fn main() {
-    let log = Logger("fns");
+    let log = Logger::new("fns");
     let double = fn (x: i32) -> i32 { return x * 2; };
     log.info(f"apply={apply(double, 21)}");
 }
@@ -110,7 +110,7 @@ with the closure, so both sides always see the current value:
 use ink::{ Logger };
 
 entry fn main() -> nil {
-    let log = Logger("cap");
+    let log = Logger::new("cap");
     let xs: [i32] = [];
     xs.push(1);
     let len = fn() -> i32 { return xs.len(); };
@@ -138,7 +138,7 @@ fn first<T>(xs: [T], fallback: T) -> T {
 }
 
 entry fn main() {
-    let log = Logger("generics");
+    let log = Logger::new("generics");
     let head = first([10, 20], -1);      // first<i32> — inferred
     let name = first(["a", "b"], "?");   // first<str> — a separate instance
     log.info(f"head={head} name={name}");
@@ -185,7 +185,7 @@ fn name<T requires Labeled>(x: T) -> str {
 }
 
 entry fn main() {
-    let log = Logger("bounds");
+    let log = Logger::new("bounds");
     log.info(name(Tag { id: 7 }));
 }
 ```
@@ -225,7 +225,7 @@ fn nudged(pt: Point) -> Point {
 }
 
 entry fn main() {
-    let log = Logger("free-fns");
+    let log = Logger::new("free-fns");
     let p = nudged(Point { x: 2, y: 5 });
     log.info(f"p.x={p.x} p.y={p.y}");
 }
@@ -260,7 +260,7 @@ fn sum(xs: [i32]) -> i32 {
 }
 
 entry fn main() {
-    let log = Logger("closures");
+    let log = Logger::new("closures");
     let add = fn (a: i32, b: i32) -> i32 { return a + b; };
     let area_of = fn (r: f32) -> f32 {
         let sq = r * r;

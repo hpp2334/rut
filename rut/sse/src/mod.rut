@@ -40,7 +40,7 @@ pub struct SseParser {
     // across id-less connections AND still honor the
     // empty-id reset (nil alone cannot tell the two apart)
 
-    [constructor] pub fn new() -> Self {
+    pub fn new() -> Self {
         return
             Self {
                 buf: encode_utf8(""),
@@ -366,7 +366,7 @@ pub struct EventSource {
     last_event_id: ?str; // the spec's buffer, carried across connects
     retry: ?u32; // the spec's reconnection time (sticky)
 
-    [constructor] pub fn follow(client: HttpClient, url: str) -> Self {
+    pub fn follow(client: HttpClient, url: str) -> Self {
         return
             Self {
                 client: client,

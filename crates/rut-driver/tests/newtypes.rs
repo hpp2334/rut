@@ -300,8 +300,8 @@ fn wrapped_value_checks_against_the_instantiated_field() {
 #[test]
 fn braced_one_field_struct_has_no_constructor() {
     // the seal holds: the positional spelling is what arms the call —
-    // a braced struct's type-call miss names the designated-constructor
-    // fix instead
+    // a braced struct's type-call miss names the construction fix
+    // instead (a struct method or a visible record literal)
     let ds = diags_of(
         "struct Plain { inner: i32; }\n\
          entry fn main() {\n\
@@ -309,7 +309,7 @@ fn braced_one_field_struct_has_no_constructor() {
          }\n",
     );
     assert!(
-        ds.iter().any(|d| d == "`Plain` has no `[constructor]` — construct through a struct method (`Plain::new(..)`) or a record literal (`Plain { .. }`) where every field is visible"),
+        ds.iter().any(|d| d == "`Plain` is not callable — construct through a struct method (`Plain::new(..)`) or a record literal (`Plain { .. }`) where every field is visible"),
         "a braced struct keeps the seal, the miss names the fix: {ds:?}"
     );
 }

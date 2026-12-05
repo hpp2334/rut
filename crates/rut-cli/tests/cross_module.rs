@@ -317,7 +317,7 @@ fn foreign_owned_concrete_type_boxes_in_the_consumer() {
             "\
 pub interface Shape { fn area(self) -> f64; }
 pub struct Point impl Shape { pub x: f64; 
-  [constructor] pub fn of(x: f64) -> Self { return Self { x: x }; }
+  pub fn of(x: f64) -> Self { return Self { x: x }; }
   pub fn area(self) -> f64 { return self.x; }
 }
 ",
@@ -357,7 +357,7 @@ pub struct SourceF64 impl Readable<f64>, Writable<f64> {
   pub v: f64;
   pub atom: u64;
 
-  [constructor] pub fn of(v: f64) -> Self { return Self { v: v, atom: 7 }; }
+  pub fn of(v: f64) -> Self { return Self { v: v, atom: 7 }; }
   pub fn get(self) -> f64 { return self.v; }
   pub fn put(self, v: f64) -> nil { self.v = v; }
   pub fn atom_id(self) -> u64 { return self.atom; }
@@ -366,7 +366,7 @@ pub struct SourceStr impl Readable<str>, Writable<str> {
   pub v: str;
   pub atom: u64;
 
-  [constructor] pub fn of(v: str) -> Self { return Self { v: v, atom: 8 }; }
+  pub fn of(v: str) -> Self { return Self { v: v, atom: 8 }; }
   pub fn get(self) -> str { return self.v; }
   pub fn put(self, v: str) -> nil { self.v = v; }
   pub fn atom_id(self) -> u64 { return self.atom; }
@@ -375,7 +375,7 @@ pub struct SourceBool impl Readable<bool>, Writable<bool> {
   pub v: bool;
   pub atom: u64;
 
-  [constructor] pub fn of(v: bool) -> Self { return Self { v: v, atom: 9 }; }
+  pub fn of(v: bool) -> Self { return Self { v: v, atom: 9 }; }
   pub fn get(self) -> bool { return self.v; }
   pub fn put(self, v: bool) -> nil { self.v = v; }
   pub fn atom_id(self) -> u64 { return self.atom; }
@@ -384,14 +384,14 @@ pub struct SourceBool impl Readable<bool>, Writable<bool> {
 pub struct StaticValue impl Readable<f64> {
   pub v: f64;
 
-  [constructor] pub fn of(v: f64) -> Self { return Self { v: v }; }
+  pub fn of(v: f64) -> Self { return Self { v: v }; }
   pub fn get(self) -> f64 { return self.v; }
   pub fn atom_id(self) -> u64 { return 0; }
 }
 pub struct MutationCtx {
   n: i32;
 
-  [constructor] pub fn over(n: i32) -> Self { return Self { n: n }; }
+  pub fn over(n: i32) -> Self { return Self { n: n }; }
   pub fn get<T>(self, r: Readable<T>) -> T { return r.get(); }
   pub fn set<T>(self, s: Writable<T>, v: T) -> nil { s.put(v); }
 }
