@@ -1,8 +1,8 @@
 //! Host-constructed `opaque` boxes: the embedder news any
 //! `'static` Rust value behind an `opaque`, borrows it back typed, and rut
 //! sees only the box. The erasure semantics must hold on the rut side —
-//! `o is opaque` is `true`, `opaque::downcast<T>` is `None` for every `T` (never a
-//! trap), a returned handle is the SAME handle (sharing, not a copy) — and
+//! `opaque::downcast<T>` is `None` for every `T` (never a trap), a
+//! returned handle is the SAME handle (sharing, not a copy) — and
 //! the payload's `Drop` runs when the box's rc hits 0.
 //!
 //! The drop-timing flow drives the box through a wrapper-struct record as
@@ -42,12 +42,11 @@ entry fn wrap_get(c: opaque, k: str) -> i64 {
     return Store::adopt(c).get(k);
 }
 entry fn erase_laws(c: opaque) -> bool {
-    // on a host payload box: it is an opaque and nothing more
-    // specific — no rut type recovers from it, the recovery is `nil`,
-    // never a trap
+    // on a host payload box: nothing recovers from it — the recovery
+    // answers `nil` for every T, never a trap
     let i64_hit = opaque::downcast<i64>(c) != nil;
     let str_hit = opaque::downcast<str>(c) != nil;
-    return c is opaque && !i64_hit && !str_hit;
+    return !i64_hit && !str_hit;
 }
 entry fn share(c: opaque) -> opaque {
     // a host box IS a handle — returning it shares identity (v1.1)

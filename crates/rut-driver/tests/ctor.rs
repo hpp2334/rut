@@ -255,7 +255,7 @@ fn the_retired_marker_words_name_the_one_left() {
         let want =
             format!("`[{word}]` is not a designated surface — the only marker is `[disposal]`");
         assert!(
-            ds.iter().any(|d| *d == want),
+            ds.contains(&want),
             "`[{word}]` must be refused naming the one marker: {ds:?}"
         );
     }

@@ -22,7 +22,7 @@ impl Vm {
             }
             Op::Const { dst, k } => {
                 let s = self.const_slots[k as usize];
-                // only string consts are heap cells; `type_id`/scalar consts
+                // only string consts are heap cells; `typeid`/scalar consts
                 // are plain words
                 let is_ref = matches!(self.prog.consts[k as usize], ConstVal::Str(_));
                 if is_ref {
@@ -334,33 +334,6 @@ impl Vm {
                 // every T and yields None — never a trap
                 let ty = self.tid_ty(r!(obj));
                 self.cur_regs[dst as usize] = Slot::int(ty as i64);
-            }
-            Op::IsType { dst, obj, want } => {
-                // the `is` law: `is` names the box,
-                // never the payload — `o is X` misses for every payload
-                // X, `o is opaque` (or an alias) hits; recovery is
-                // `downcast<T>` only (its own TidOf keeps reading the
-                // payload). IsIface below probes the box for the same
-                // reason.
-                let ty = self.is_ty(r!(obj));
-                self.cur_regs[dst as usize] = Slot::bool(ty == want);
-            }
-            Op::IsIface { dst, obj, want } => {
-                let ty = match self.scalar_recv_ty(obj) {
-                    Some(t) => t,
-                    // the box probes its own type — TY_OPAQUE has no
-                    // declaration rows (see IsType's law comment)
-                    None => self.is_ty(r!(obj)),
-                };
-                // the declared-conformance truth: a type implements an
-                // interface only by being in the linked `type_impls`
-                // table — not by which vtable slots happened to be filled
-                let has = self
-                    .prog
-                    .type_impls
-                    .iter()
-                    .any(|&(t, i)| t == ty && i == want);
-                self.cur_regs[dst as usize] = Slot::bool(has);
             }
             Op::Unbox { dst, box_, ty } => {
                 let b = r!(box_);

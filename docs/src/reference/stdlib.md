@@ -28,7 +28,7 @@ The **name prelude is exactly the primitive items**: `primitive str`,
 `primitive bytes`, `primitive opaque`, and the integer widths' bodies
 are a top-level item in core's source, ambient by kind, in scope in
 every compilation unit with no `use` needed — their member contracts
-included. (`type_id<T>()` and `str(x)` are compiler syntax folded before
+included. (`typeid T` and `str(x)` are compiler syntax folded before
 name resolution — not prelude names.) Everything a program *calls* is
 core's `pub` surface and resolves only through `use core::{ .. }` — the
 import-gated spellings: `panic`, the codec family
@@ -88,7 +88,7 @@ primitive bytes {
 // decode_utf8_lossy(b) -> str — `use core::{ .. }` resolves them.
 
 primitive opaque {
-    fn downcast<T>(o: Self) -> ?T;           // nil on mismatch; `x is T` probes
+    fn downcast<T>(o: Self) -> ?T;           // nil on mismatch; the checked recovery
 }
 ```
 

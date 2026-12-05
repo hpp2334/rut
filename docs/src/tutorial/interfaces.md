@@ -297,53 +297,23 @@ implement in turn. The standard library's json and flow packages are
 built exactly this way (see
 [the standard library](stdlib.md)).
 
-## Type tests: `is`
+## Asking types questions
 
-`expr is Type` answers with a `bool` and never traps:
+rut has no type-test keyword. Two doors answer the questions that
+come up:
 
-- **Concrete RHS** — `p is Circle`: an exact-type test.
-- **Interface RHS** — `p is Shape`: a declared-capability probe — true
-  when the value's concrete type's declaration names `Shape`. The
-  linked program carries the `type_impls` table; the probe reads it, so
-  a declared conformance answers even if the value was never boxed as
-  `Shape`.
+- **`typeid T == typeid U`** — the static identity question, folded at
+  compile time: every type (including an interface instantiation) is
+  its own identity row, so `typeid Circle == typeid Square` is `false`
+  and comparing a type to itself is `true`.
+- **`opaque::downcast<T>(o) != nil`** — the erased-storage question:
+  the check and the recovery in one spelling (covered in
+  [errors and optionality](errors.md)).
 
-```rut
-use ink::{ Logger };
-
-pub interface Shape {
-    fn area(self) -> f64;
-}
-
-struct Circle impl Shape { r: f64; 
-
-    pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
-}
-struct Square impl Shape { side: f64; 
-
-    pub fn area(self) -> f64 { return self.side * self.side; }
-}
-
-
-
-entry fn main() {
-    let log = Logger::new("interfaces");
-    let shapes: [Shape] = [];
-    shapes.push(Circle { r: 1.0 });
-    shapes.push(Square { side: 2.0 });
-    let sq = Square { side: 2.0 };
-    log.info(f"shape: {sq is Shape} circle: {sq is Circle}");
-}
-```
-
-```text
-shape: true circle: false
-```
-
-`is` answers the question; it changes nothing — there is no narrowing
-and no downcast through an interface. An interface-typed value is used
-through its interface's members; if you need the erased-storage
-version — a value whose type is *forgotten* until recovered — that is
+An interface-typed value is used through its interface's members;
+there is no probe that narrows it and no downcast through an
+interface — if you need the erased-storage version — a value whose
+type is *forgotten* until recovered — that is
 `opaque`, covered in [errors and optionality](errors.md) and
 [the reference on opaque](../reference/opaque.md).
 
@@ -440,7 +410,6 @@ entry fn main() {
     log.info(describe(c));                    // single origin: static call
 
     let sq = Square { side: 2.0 };
-    log.info(f"is shape: {sq is Shape}");
 
     let shapes: [Shape] = [];   // heterogeneous storage
     shapes.push(Circle { r: 1.0 });
@@ -455,7 +424,6 @@ entry fn main() {
 
 ```text
 circle=3.14159
-is shape: true
 total=12.14159 n=2
 ```
 

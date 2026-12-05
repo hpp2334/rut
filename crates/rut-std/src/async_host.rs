@@ -565,7 +565,7 @@ pub fn pkg() -> HostPkg {
     });
     // `__completer`: the manual mint — a cold `#frame@completer<T>`
     // wrapped in a core `Future<T>` instance. `ty` is the linked answer
-    // id (`type_id<T>()` rebases through link), the same text the
+    // id (`typeid T` rebases through link), the same text the
     // compiler's mint derived from the wrapper's type argument. The
     // frame name spells the raw `type_name` (the compiler's
     // `ensure_completer_future` does), while the CLASS row rides the

@@ -2544,6 +2544,18 @@ impl<'a> Ctx<'a> {
                 .elems
                 .iter()
                 .any(|e| self.mentions_any(*e, env)),
+            TyRef::Typeof(h) => {
+                // the operand names a decl: a path's segments (and their
+                // generic arguments) are what could rebind; any other
+                // shape diagnoses at resolution — stay env-dependent
+                match h.get(self.ast).expr {
+                    ExprRef::Path(ph) => ph.get(self.ast).segs.iter().any(|seg| {
+                        env.iter().any(|(g, _)| *g == seg.name.ident)
+                            || seg.generics.iter().any(|g| self.mentions_any(*g, env))
+                    }),
+                    _ => true,
+                }
+            }
         }
     }
 
@@ -2598,9 +2610,527 @@ impl<'a> Ctx<'a> {
                 let et = self.resolve_sig_ty_deep(h.get(self.ast).elem, env, self_ty);
                 return self.mk_array(et);
             }
+            TyRef::Typeof(h) => {
+                // the vocabulary law: `typeof e`'s operand is
+                // type-checked but never evaluated — the answer is the
+                // operand's own type under this env (generic bodies
+                // substitute per instantiation through `env`)
+                let (e, sp) = {
+                    let n = h.get(self.ast);
+                    (n.expr, n.span)
+                };
+                return self.typeof_operand_ty(e, env, sp);
+            }
             _ => {}
         }
         self.resolve_type(node, env)
+    }
+
+    // ---- the typeof vocabulary ----
+
+    /// `typeof e`'s one answer: the operand NAMES a decl and the
+    /// decl's own type (under the current env) is the answer — a
+    /// single name (a fn value, a module const), a member path
+    /// (`Point::new`, `Color::Red`), or a qualified decl path
+    /// (`layout::LIMIT`). Every door here is a read: nothing emits,
+    /// nothing runs. Anything that would compute (a call, a lambda, an
+    /// operator) diagnoses — the operand names, it never evaluates.
+    pub(crate) fn typeof_operand_ty(
+        &mut self,
+        expr: ExprRef,
+        env: &[(IdentId, TypeId)],
+        sp: Span,
+    ) -> TypeId {
+        let ExprRef::Path(ph) = expr else {
+            self.err(
+                sp,
+                "`typeof` names a decl — its operand is a name or a member path \
+                 (`typeof f`, `typeof Point::new`), never something that runs",
+            );
+            return TY_ERR;
+        };
+        let segs = ph.get(self.ast).segs.clone();
+        // the leaf's own type arguments are a call-site shape, not a
+        // name (`Vec<i64>` is a type spelling)
+        if segs.last().is_some_and(|s| !s.generics.is_empty()) {
+            self.err(
+                sp,
+                "`typeof` names a decl — its operand spells no type arguments",
+            );
+            return TY_ERR;
+        }
+        match segs.len() {
+            1 => self.typeof_name(&segs[0], env, sp),
+            _ => self.typeof_path(&segs, env, sp),
+        }
+    }
+
+    /// one bare name: the current module's fn value or const, the
+    /// own-package use binding between, then the imported fn/const —
+    /// the same doors the value path reads, minus the value's mint.
+    fn typeof_name(&mut self, seg: &PathSeg, env: &[(IdentId, TypeId)], sp: Span) -> TypeId {
+        let name = seg.name.ident;
+        let n = self.name(name).to_string();
+        // the enclosing unit's fn
+        if self.fn_is_here(name) {
+            let fnode = self
+                .fn_nodes
+                .iter()
+                .find(|(nm, _)| *nm == name)
+                .map(|(_, nd)| *nd)
+                .expect("fn_is_here answered");
+            return self.typeof_fn_value(name, fnode, sp);
+        }
+        // an own-package use binding: the TARGET module's fn or const
+        // (the crossing predicate gates)
+        if let Some(target) = self.own_use_target(name) {
+            if let Some(fnode) = self.fn_in(&target, name) {
+                let from = self.cur_mod.clone();
+                let vis = fnode.get(self.ast).vis();
+                if !self.vis_crosses(&from, &target, vis) {
+                    self.err(
+                        sp,
+                        format!(
+                            "`{target}::{n}` — {}",
+                            self.vis_hint(name, &from, &target, vis)
+                        ),
+                    );
+                    return TY_ERR;
+                }
+                return self.typeof_fn_value(name, fnode, sp);
+            }
+            if let Some((_, ty_node, _, lvis)) = self.const_in(&target, name) {
+                let from = self.cur_mod.clone();
+                if !self.vis_crosses(&from, &target, lvis) {
+                    self.err(
+                        sp,
+                        format!(
+                            "`{target}::{n}` — {}",
+                            self.vis_hint(name, &from, &target, lvis)
+                        ),
+                    );
+                    return TY_ERR;
+                }
+                return ty_node
+                    .map(|t| self.resolve_sig_ty_deep(t, env, None))
+                    .unwrap_or(TY_I32);
+            }
+        }
+        // an imported fn: the exporter's own signature
+        if let Some(ef) = self.extern_fn(name).cloned() {
+            if ef.is_async {
+                self.err(
+                    sp,
+                    format!("`{n}` is async — async fns have no value in this build"),
+                );
+                return TY_ERR;
+            }
+            return self.mk_fn_ty(ef.params, ef.ret);
+        }
+        // a used GENERIC fn has no monomorphic value (the value lane's
+        // refusal, spelled for the annotation)
+        if self.extern_generic_fn(name).is_some() {
+            self.err(
+                sp,
+                format!("`{n}` is generic — generic fns have no value without type arguments"),
+            );
+            return TY_ERR;
+        }
+        // the module's own const (a bare name resolves in the current
+        // module only — a sibling's name diagnoses with its home)
+        if let Some((_, ty_node, init, _)) = self.find_module_const(name).cloned() {
+            let home = self.mod_of(init.span(self.ast));
+            if home != self.cur_mod {
+                let q = home.replace('/', "::");
+                self.err(
+                    sp,
+                    format!(
+                        "`{n}` is declared in module `{home}` — bind it with `use {q}::{{ {n} }}` (or qualify: `{q}::{n}`)"
+                    ),
+                );
+                return TY_ERR;
+            }
+            return ty_node
+                .map(|t| self.resolve_sig_ty_deep(t, env, None))
+                .unwrap_or(TY_I32);
+        }
+        // a mounted dep's const
+        if let Some((ty, _)) = self.extern_const(name) {
+            return ty;
+        }
+        self.err(sp, format!("unknown name `{n}`"));
+        TY_ERR
+    }
+
+    /// the fn VALUE's type — `fn(params) -> ret` — read off a free-fn
+    /// decl. The fn-value lane's own answer minus the mint: `typeof f`
+    /// reads the signature, it never binds a body.
+    fn typeof_fn_value(&mut self, name: IdentId, fnode: Handle<FnNode>, sp: Span) -> TypeId {
+        let fd = fnode.get(self.ast).clone();
+        let n = self.name(name).to_string();
+        if fd.is_async() {
+            self.err(
+                sp,
+                format!("`{n}` is async — call it; async fns have no value in this build"),
+            );
+            return TY_ERR;
+        }
+        if !fd.generics.is_empty() {
+            self.err(
+                sp,
+                format!(
+                    "`{n}` is generic — call it (spelling the type arguments there); a bare fn path has none to give"
+                ),
+            );
+            return TY_ERR;
+        }
+        let mut ptys = Vec::new();
+        for p in &fd.params {
+            if let Some(t) = self.param_ty(*p) {
+                ptys.push(self.resolve_sig_ty_deep(t, &[], None));
+            }
+        }
+        let ret = fd
+            .ret
+            .map(|r| self.resolve_sig_ty_deep(r, &[], None))
+            .unwrap_or(TY_NIL);
+        self.mk_fn_ty(ptys, ret)
+    }
+
+    /// a multi-segment operand: a child-mod walk (`m::CONST`,
+    /// `m::T::member`) or a member pair in the current module
+    /// (`T::member`, `Color::Red`).
+    fn typeof_path(&mut self, segs: &[PathSeg], env: &[(IdentId, TypeId)], sp: Span) -> TypeId {
+        let from = self.cur_mod.clone();
+        // a child-mod head extends the walk (the qualified decl path)
+        if let Some(mut m) = self.resolve_mod_head(&from, segs[0].name.ident) {
+            for (i, seg) in segs.iter().enumerate().skip(1) {
+                if let Some((path, _)) = self
+                    .mods
+                    .scopes
+                    .get(&m)
+                    .and_then(|s| s.children.get(self.name(seg.name.ident)))
+                {
+                    m = path.clone();
+                    continue;
+                }
+                if i == segs.len() - 2 {
+                    return self.typeof_member_in(&m, &segs[i], &segs[i + 1], env, sp);
+                }
+                if i == segs.len() - 1 {
+                    return self.typeof_leaf_in(&m, seg, env, sp);
+                }
+                self.err(
+                    sp,
+                    format!(
+                        "`{}` is not a module under `{}` — only `mod` children extend a qualified path",
+                        self.name(seg.name.ident),
+                        m
+                    ),
+                );
+                return TY_ERR;
+            }
+            self.err(sp, "a module is not a value — `typeof` names a decl");
+            return TY_ERR;
+        }
+        // a dep module of a use binding (`math::PI`): the leaf answers
+        // among the module's exported consts (fns have no bare value)
+        if let Some(dm) = self.extern_mod(segs[0].name.ident) {
+            let mut m = dm;
+            for seg in segs.iter().take(segs.len() - 1).skip(1) {
+                match m.children.get(&seg.name.ident).cloned() {
+                    Some(child) => m = child,
+                    None => {
+                        self.err(
+                            sp,
+                            format!(
+                                "`{}` is not a module of `{}` — only `pub mod` children extend a dep module path",
+                                self.name(seg.name.ident),
+                                self.name(segs[0].name.ident)
+                            ),
+                        );
+                        return TY_ERR;
+                    }
+                }
+            }
+            let name = segs[segs.len() - 1].name.ident;
+            if let Some(&(ty, _)) = m.consts.get(&name) {
+                return ty;
+            }
+            if m.fns.contains_key(&name) {
+                self.err(
+                    sp,
+                    format!(
+                        "`{}` is a fn — call it, never name it bare (a fn's type is spelled `fn(..) -> ..`)",
+                        self.name(name)
+                    ),
+                );
+                return TY_ERR;
+            }
+            self.err(sp, format!("unknown name `{}`", self.name(name)));
+            return TY_ERR;
+        }
+        // `T::member` in the current module
+        if segs.len() == 2 {
+            return self.typeof_member_in(&from, &segs[0], &segs[1], env, sp);
+        }
+        self.err(
+            sp,
+            format!(
+                "unknown name `{}`",
+                segs.iter()
+                    .map(|s| self.name(s.name.ident).to_string())
+                    .collect::<Vec<_>>()
+                    .join("::")
+            ),
+        );
+        TY_ERR
+    }
+
+    /// the leaf of a qualified decl path in module `m`: a fn value or
+    /// a const (the crossing predicate gates); a TYPE name is not a
+    /// value — the value lane's diagnostic stands.
+    fn typeof_leaf_in(
+        &mut self,
+        m: &str,
+        seg: &PathSeg,
+        env: &[(IdentId, TypeId)],
+        sp: Span,
+    ) -> TypeId {
+        let from = self.cur_mod.clone();
+        let name = seg.name.ident;
+        let n = self.name(name).to_string();
+        if let Some(fnode) = self.fn_in(m, name) {
+            let vis = fnode.get(self.ast).vis();
+            if !self.vis_crosses(&from, m, vis) {
+                self.err(
+                    sp,
+                    format!("`{m}::{n}` — {}", self.vis_hint(name, &from, m, vis)),
+                );
+                return TY_ERR;
+            }
+            return self.typeof_fn_value(name, fnode, sp);
+        }
+        if let Some((_, ty_node, _, lvis)) = self.const_in(m, name) {
+            if !self.vis_crosses(&from, m, lvis) {
+                self.err(
+                    sp,
+                    format!("`{m}::{n}` — {}", self.vis_hint(name, &from, m, lvis)),
+                );
+                return TY_ERR;
+            }
+            return ty_node
+                .map(|t| self.resolve_sig_ty_deep(t, env, None))
+                .unwrap_or(TY_I32);
+        }
+        if self.enum_in(m, name).is_some() || self.data_in(m, name).is_some() {
+            self.err(
+                sp,
+                format!(
+                    "`{n}` is a type — a `typeof` operand names a value (`typeof {n}::new`), not a type"
+                ),
+            );
+            return TY_ERR;
+        }
+        self.err(sp, format!("unknown name `{m}::{n}`"));
+        TY_ERR
+    }
+
+    /// the member pair (`Color::Red`, `T::m` — also under a walked
+    /// module, `m::T::m`): the enum variant namespace keeps precedence
+    /// (a variant IS the enum's value), then the struct's member — the
+    /// one projection the call/value lanes share, read-only here.
+    fn typeof_member_in(
+        &mut self,
+        m: &str,
+        head: &PathSeg,
+        member: &PathSeg,
+        env: &[(IdentId, TypeId)],
+        sp: Span,
+    ) -> TypeId {
+        let from = self.cur_mod.clone();
+        let base = head.name.ident;
+        let mname = member.name.ident;
+        // the head available exactly where the value lane's is
+        if let Some(home) = self.type_home(base) {
+            if home != self.cur_mod {
+                let q = home.replace('/', "::");
+                let prefix = if q.is_empty() {
+                    String::new()
+                } else {
+                    format!("{q}::")
+                };
+                self.err(
+                    sp,
+                    format!(
+                        "`{}` is declared in module `{home}` — bind it with `use {q}::{{ {} }}` (or qualify: `{}{}::{}`)",
+                        self.name(base),
+                        self.name(base),
+                        prefix,
+                        self.name(base),
+                        self.name(mname),
+                    ),
+                );
+                return TY_ERR;
+            }
+        }
+        // the enum variant namespace first
+        let enum_hit = if m == self.cur_mod {
+            self.enum_here(base)
+        } else {
+            self.enum_in(m, base)
+        };
+        if let Some(e) = enum_hit {
+            if !head.generics.is_empty() || !member.generics.is_empty() {
+                self.err(sp, "generic paths are not supported in this build");
+                return TY_ERR;
+            }
+            if !self.vis_crosses(&from, m, e.vis) {
+                self.err(
+                    sp,
+                    format!(
+                        "`{m}::{}` — {}",
+                        self.name(base),
+                        self.vis_hint(base, &from, m, e.vis)
+                    ),
+                );
+                return TY_ERR;
+            }
+            if e.members.contains(&mname) {
+                return e.ty;
+            }
+            // NOT a variant — the member lane answers below
+        }
+        // an interface head: members are signatures, never a value
+        if self.find_iface(base).is_some() {
+            self.err(
+                sp,
+                format!(
+                    "`{}` is an interface — its members are signatures; call one on a value (`x.{}(..)`)",
+                    self.name(base),
+                    self.name(mname)
+                ),
+            );
+            return TY_ERR;
+        }
+        // the struct's member: the head's spelled generics are the
+        // instantiation, the member's own binders ride the site
+        let d = if m == self.cur_mod {
+            self.data_here(base)
+        } else {
+            self.data_in(m, base)
+        };
+        let Some(d) = d else {
+            self.err(
+                sp,
+                format!("unknown name `{}::{}`", self.name(base), self.name(mname)),
+            );
+            return TY_ERR;
+        };
+        if !self.vis_crosses(&from, m, d.vis) {
+            self.err(
+                sp,
+                format!(
+                    "`{m}::{}` — {}",
+                    self.name(base),
+                    self.vis_hint(base, &from, m, d.vis)
+                ),
+            );
+            return TY_ERR;
+        }
+        let Some((_, mnode)) = d.methods.iter().find(|(nm, _)| *nm == mname).cloned() else {
+            self.err(
+                member.name.span,
+                format!(
+                    "no member `{}` on struct `{}`",
+                    self.name(mname),
+                    self.name(base)
+                ),
+            );
+            return TY_ERR;
+        };
+        let md = mnode.get(self.ast).clone();
+        // the member dial, exactly as on a call
+        if let Some(msg) = self.member_vis_err(base, mnode.span(self.ast), mname, md.vis()) {
+            self.err(sp, msg);
+            return TY_ERR;
+        }
+        if md.is_async() {
+            self.err(
+                sp,
+                format!(
+                    "`{}::{}` is async — async methods have no value in this build",
+                    self.name(base),
+                    self.name(mname)
+                ),
+            );
+            return TY_ERR;
+        }
+        // the value grammar cannot spell member generics — a generic
+        // member has no value (the call form is the one spelling)
+        if !md.generics.is_empty() {
+            let binders = md
+                .generics
+                .iter()
+                .map(|g| self.name(*g).to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            self.err(
+                member.name.span,
+                format!(
+                    "`{}::{}` is generic — a generic member has no value; call it with its type arguments (`{}::{}<{}>(..)`)",
+                    self.name(base),
+                    self.name(mname),
+                    self.name(base),
+                    self.name(mname),
+                    binders,
+                ),
+            );
+            return TY_ERR;
+        }
+        // the head's instantiation: the spelled generics (resolved
+        // under the current env — generic bodies substitute), the
+        // declared arity exact
+        let args: Vec<TypeId> = head
+            .generics
+            .iter()
+            .map(|&g| self.resolve_sig_ty_deep(g, env, None))
+            .collect();
+        let self_ty = if d.generics.is_empty() {
+            d.ty
+        } else {
+            if args.len() != d.generics.len() {
+                self.err(
+                    sp,
+                    format!(
+                        "`{}` takes {} type arguments — found {}",
+                        self.name(base),
+                        d.generics.len(),
+                        args.len()
+                    ),
+                );
+                return TY_ERR;
+            }
+            self.mk_data_inst(base, args.clone(), sp)
+        };
+        // the substitution IS (param -> arg); a non-generic head
+        // carries none
+        let subst: Vec<(IdentId, TypeId)> = d.generics.iter().copied().zip(args).collect();
+        let mut ptys = Vec::with_capacity(md.params.len());
+        for p in &md.params {
+            ptys.push(if self.is_self_param(*p) {
+                self_ty
+            } else {
+                self.param_ty(*p)
+                    .map(|t| self.resolve_sig_ty_deep(t, &subst, Some(self_ty)))
+                    .unwrap_or(TY_I32)
+            });
+        }
+        let ret = md
+            .ret
+            .map(|r| self.resolve_sig_ty_deep(r, &subst, Some(self_ty)))
+            .unwrap_or(TY_NIL);
+        self.mk_fn_ty(ptys, ret)
     }
 
     /// global trait-method slot id (assigned per trait

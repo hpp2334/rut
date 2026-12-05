@@ -1699,8 +1699,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 }
             }
-            ExprRef::Is(h) => self.scan_names_expr(h.get(self.ctx.ast).expr, out),
             ExprRef::Cast(h) => self.scan_names_expr(h.get(self.ctx.ast).expr, out),
+            // the type operand names no value
+            ExprRef::Typeid(_) => {}
         }
     }
 
@@ -1905,12 +1906,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ExprRef::Assert(h) => {
                 self.walk_capture_law_expr(h.get(self.ctx.ast).expr, inside, assigned, captured)
             }
-            ExprRef::Is(h) => {
-                self.walk_capture_law_expr(h.get(self.ctx.ast).expr, inside, assigned, captured)
-            }
             ExprRef::Cast(h) => {
                 self.walk_capture_law_expr(h.get(self.ctx.ast).expr, inside, assigned, captured)
             }
+            // the type operand names no value
+            ExprRef::Typeid(_) => {}
             ExprRef::FStr(h) => {
                 for p in h.get(self.ctx.ast).parts.clone() {
                     if let FPartAst::Hole(e) = p {

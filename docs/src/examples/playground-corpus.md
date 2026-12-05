@@ -53,7 +53,7 @@ in front of a reader.
 | `checked-arith` | `wrapping_*` wraps two's-complement, `checked_*` answers the `(T, bool)` tuple | `wrap=4 under=255` |
 | `str-views` | O(1) slice views (a slice IS a str), codepoints — `s.code_at` / `str::from_code` | `word=world len=5 eq=true` |
 | `bytes` | the binary primitive — the gated codec fns (`encode_utf8`/`decode_utf8`), no copy member | `round=true octets=8 chars=8` |
-| `opaque` | `opaque` / `opaque::downcast<T> -> ?T` / `is` — erasure and checked recovery | `point 1 2` |
+| `opaque` | `opaque` / `opaque::downcast<T> -> ?T` — erasure and checked recovery | `point 1 2` |
 | `when` | `when` pattern expressions over enums, exhaustiveness | `small` |
 | `if-expr` | the if ATOM — `if (cond) { x } else { y }` as an expression — and block tails (implicit return) | `95: hi grade=20` |
 | `maps` | the keyed-collection lane — the primitive `map<K, V>` (a set is `map<K, nil>`), keys admitted by the compile-time key set | `rut=3 runs=1` |
@@ -134,7 +134,7 @@ it here and compare with the fuel-counted host sweep.
 
 The `opaque` case is the reference for the erasure primitive —
 `opaque(v)` forgets the static type, `opaque::downcast<T>` answers the
-nullable, and `is` names the *box*, never the payload
+nullable, and the recovery's check is the box's payload question
 ([opaque — erasure and downcast](../reference/opaque.md)). The case's
 `erase_and_recover` verbatim, with its two payload types and a `main`
 so it runs in place:
@@ -158,7 +158,7 @@ fn erase_and_recover() {
     }
     let wrong = opaque::downcast<i32>(box2);     // wrong type: nil, no trap
     log.info(f"sour? {opaque::downcast<Flavor>(box2) != nil} wrong? {wrong == nil}");
-    log.info(f"is str: {box3 is str}");   // `is` names the box — misses every payload type; downcast recovers
+    log.info(f"str recovers: {opaque::downcast<str>(box3) != nil}");   // the box's payload question is downcast's — check and recovery in one spelling
 }
 
 entry fn main() {
@@ -169,7 +169,7 @@ entry fn main() {
 ```text
 point 1 2
 sour? true wrong? true
-is str: false
+str recovers: true
 ```
 
 ### How a case is wired

@@ -172,9 +172,9 @@ the boot table — the fixed primitive prefix — is shared by
 every module, and each module's remaining types append after it. Every
 type id reachable from a type descriptor, interface signature, constant,
 function signature, or op operand is remapped at link, and
-`type_id<T>()` constants rebase with everything else.
+`typeid T` constants rebase with everything else.
 
-`type_id<T>()` values are `u32`, comparable, and unique per *instantiated*
+`typeid T` values are `u32`, comparable, and unique per *instantiated*
 type within a VM run: `[f32]` ≠ `[f64]`, `[?i32]` ≠ `[i32]` (the
 element type is part of the identity), and `Point` = `Point`
 across modules — identity is assigned at link
@@ -192,7 +192,8 @@ across modules — identity is assigned at link
   boundaries where the declaration admitted the value — and reach every
   call site from there. A type that never crosses an interface-typed
   boundary fills nothing; the declared `type_impls` pairs remain the
-  conformance truth for `is`.
+  conformance truth (the reflection door reads them; see
+  [Reified types and layout](reified-types.md)).
 
 ## Verification (load time)
 
@@ -226,12 +227,12 @@ error: module `const` initializers must be load-time expressions — literals on
 ```
 
 An operator, an enum member, a record literal, an array literal,
-`type_id<T>()`, or `[v; n]` is refused there; a call to a
+`typeid T`, or `[v; n]` is refused there; a call to a
 user function is the same compile error — there is no deferred
 evaluation. The literal that survives becomes a constant-pool entry at
 emit.
 
-`type_id<T>()`, wherever it is spelled, never executes: it folds to a
+`typeid T`, wherever it is spelled, never executes: it folds to a
 constant from the type table. `debug` position folding and trace
 symbolication are covered in
 [Diagnostics, traces, and symbolication](diagnostics.md).

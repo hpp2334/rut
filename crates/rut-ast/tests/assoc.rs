@@ -1,5 +1,5 @@
 //! Associativity and precedence parity with v1's precedence climb
-//! (the binding-power table): relational/`is` are
+//! (the binding-power table): the relational operators are
 //! non-associative, assignment is right-associative, and
 //! unary/postfix chains compose.
 
@@ -35,15 +35,6 @@ fn relational_is_non_associative() {
             .iter()
             .any(|d| d.msg.contains("expected") && d.msg.contains('<')),
         "the second `<` must be left unconsumed: {diags:?}"
-    );
-}
-
-#[test]
-fn is_is_non_associative() {
-    let (_, diags) = parse("fn f() -> nil { let x = y is A is B; }", Mode::Impl);
-    assert!(
-        diags.iter().any(|d| d.msg.contains("expected") && (d.msg.contains("`is`") || d.msg.contains("is"))),
-        "the second `is` must be left unconsumed: {diags:?}"
     );
 }
 

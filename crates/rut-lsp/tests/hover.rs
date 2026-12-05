@@ -1638,13 +1638,13 @@ fn field_typed_receiver_with_a_sibling_module_type_resolves_members() {
 
 both_uri_shapes! {
 #[test]
-fn is_cast_narrowed_receiver_resolves_members() {
-    // the is-cast row (the cast's type operand is a SPELLING: the
-    // bare `Counter` must be bound — the compiler refuses the
+fn declared_receiver_resolves_members() {
+    // the annotation row (the annotation's type operand is a SPELLING:
+    // the bare `Counter` must be bound — the compiler refuses the
     // unbound shape). The member rides the binding's type.
     let mut s = S::boot();
     mount_counter_pkg(&mut s);
-    let doc = "mod m;\nuse m::{ Counter };\nentry fn main() -> i32 {\n    let q = m::mk(41);\n    if (q is Counter) { return q.bump(); }\n    return 0;\n}\n";
+    let doc = "mod m;\nuse m::{ Counter };\nentry fn main() -> i32 {\n    let q: Counter = m::mk(41);\n    if (typeid Counter == typeid Counter) { return q.bump(); }\n    return 0;\n}\n";
     let uri = "file:///ws/pkg/src/mod.rut";
     s.index_mod_at(uri, "pkg", "", doc);
     let md = markdown(s.hover_in(uri, doc, "q.bump();", 1, 2));
@@ -1907,11 +1907,11 @@ both_uri_shapes! {
             ".bump()",
             1,
         );
-        // the `is`-test receiver, and the own-package head in the
+        // the annotated receiver, and the own-package head in the
         // annotation
         bump(
             &mut s,
-            "use m::{ Counter };\nfn k() -> i32 { let q = m::mk(41); if (q is Counter) { return q.bump(); } return 0; }\n",
+            "use m::{ Counter };\nfn k() -> i32 { let q: Counter = m::mk(41); if (typeid Counter == typeid Counter) { return q.bump(); } return 0; }\n",
             "q.bump()",
             2,
         );

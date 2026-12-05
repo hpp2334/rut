@@ -43,8 +43,8 @@ And the corollaries that keep the model honest:
   crosses into polymorphism inside a spelled wrapper construction —
   never auto-inserted.
 - **Conformance is declaration reading, never resolution search.** The
-  compiler proves the head's clause once; boundaries, generic bounds,
-  and `is` read the declaration. It never scans the program for "who
+  compiler proves the head's clause once; boundaries and generic
+  bounds read the declaration. It never scans the program for "who
   might implement this".
 
 ## The shape of an interface
@@ -175,26 +175,16 @@ The itable rows are synthesized at the boxing sites — the boundaries
 where the declaration admitted the value. The origin
 analysis is conservative: any merge, indirection, or cross-function
 flow counts as multiple. Mis-analysis cannot produce wrong code — an
-uncertain origin costs one itable hop, never a wrong static bind. And
-the same declaration table answers `is` probes: one runtime truth per
-value.
+uncertain origin costs one itable hop, never a wrong static bind.
 
-## Type tests
+## Type questions
 
-`expr is Type` yields a `bool` and is total — it never traps. Two
-probes, one keyword:
+The static identity question is `typeid`'s — `typeid Circle ==
+typeid Square` folds to a constant, spelled on types. What interfaces
+add is the erased side: an interface-typed value carries a real cell
+that still names its exact struct, and the erasure lane
+(`opaque::downcast<T>`) is the one recovery that reads it.
 
-- **Concrete RHS**: is the value's exact type `T`? (No inheritance — a
-  single id compare.)
-- **Interface RHS**: does the value's concrete type's declaration name
-  the interface — is the pair in the linked `type_impls` table? A
-  declared-capability probe, usable on any value (`k is Encodable`).
-
-`is` has no flow-sensitive effects: a true probe does not narrow `x`.
-On an exact receiver whose declaration this unit can see, the declared
-pair answers at compile time and the probe folds to a constant. A used
-type's declaration is not visible here, so its row defers to the linked
-runtime table instead of folding.
 Interface-typed values cannot be downcast to a concrete type at all —
 if you need `Circle`-specific behavior behind an `Area`, put that
 member on the interface. The one recovery path for erased values is
@@ -204,7 +194,7 @@ the explicit `opaque` box (see the reference on
 ## Visibility: the use-both gate
 
 Spelling an interface's name requires the `use`: a type annotation, a
-generic bound, an `is` test — every naming position resolves only
+generic bound — every naming position resolves only
 what the module imported (the diagnostic names the missing head).
 Calls need less: a concrete receiver binds the type's own inherent
 member, and an interface-typed value dispatches through the

@@ -1716,7 +1716,7 @@ msgstr ""
 
 #: src/tutorial/values-and-variables.md:323 src/tutorial/control-flow.md:399
 #: src/tutorial/functions.md:242 src/tutorial/types.md:314
-#: src/tutorial/interfaces.md:409 src/tutorial/errors.md:241
+#: src/tutorial/interfaces.md:379 src/tutorial/errors.md:241
 #: src/tutorial/modules.md:296 src/tutorial/async.md:206
 #: src/tutorial/stdlib.md:449
 msgid "Put it together"
@@ -3427,71 +3427,43 @@ msgid ""
 msgstr ""
 
 #: src/tutorial/interfaces.md:300
-msgid "Type tests: `is`"
+msgid "Asking types questions"
 msgstr ""
 
 #: src/tutorial/interfaces.md:302
-msgid "`expr is Type` answers with a `bool` and never traps:"
-msgstr ""
-
-#: src/tutorial/interfaces.md:304
-msgid "**Concrete RHS** — `p is Circle`: an exact-type test."
+msgid ""
+"rut has no type-test keyword. Two doors answer the questions that come up:"
 msgstr ""
 
 #: src/tutorial/interfaces.md:305
 msgid ""
-"**Interface RHS** — `p is Shape`: a declared-capability probe — true when "
-"the value's concrete type's declaration names `Shape`. The linked program "
-"carries the `type_impls` table; the probe reads it, so a declared "
-"conformance answers even if the value was never boxed as `Shape`."
+"**`typeid T == typeid U`** — the static identity question, folded at compile "
+"time: every type (including an interface instantiation) is its own identity "
+"row, so `typeid Circle == typeid Square` is `false` and comparing a type to "
+"itself is `true`."
 msgstr ""
 
-#: src/tutorial/interfaces.md:311
+#: src/tutorial/interfaces.md:309
 msgid ""
-"```rut\n"
-"use ink::{ Logger };\n"
-"\n"
-"pub interface Shape {\n"
-"    fn area(self) -> f64;\n"
-"}\n"
-"\n"
-"struct Circle impl Shape { r: f64; \n"
-"\n"
-"    pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }\n"
-"}\n"
-"struct Square impl Shape { side: f64; \n"
-"\n"
-"    pub fn area(self) -> f64 { return self.side * self.side; }\n"
-"}\n"
-"\n"
-"\n"
-"\n"
-"entry fn main() {\n"
-"    let log = Logger::new(\"interfaces\");\n"
-"    let shapes: [Shape] = [];\n"
-"    shapes.push(Circle { r: 1.0 });\n"
-"    shapes.push(Square { side: 2.0 });\n"
-"    let sq = Square { side: 2.0 };\n"
-"    log.info(f\"shape: {sq is Shape} circle: {sq is Circle}\");\n"
-"}\n"
-"```"
+"**`opaque::downcast<T>(o) != nil`** — the erased-storage question: the check "
+"and the recovery in one spelling (covered in [errors and "
+"optionality](errors.md))."
 msgstr ""
 
-#: src/tutorial/interfaces.md:343
+#: src/tutorial/interfaces.md:313
 msgid ""
-"`is` answers the question; it changes nothing — there is no narrowing and no "
-"downcast through an interface. An interface-typed value is used through its "
-"interface's members; if you need the erased-storage version — a value whose "
-"type is _forgotten_ until recovered — that is `opaque`, covered in [errors "
-"and optionality](errors.md) and [the reference on "
-"opaque](../reference/opaque.md)."
+"An interface-typed value is used through its interface's members; there is "
+"no probe that narrows it and no downcast through an interface — if you need "
+"the erased-storage version — a value whose type is _forgotten_ until "
+"recovered — that is `opaque`, covered in [errors and optionality](errors.md) "
+"and [the reference on opaque](../reference/opaque.md)."
 msgstr ""
 
-#: src/tutorial/interfaces.md:350
+#: src/tutorial/interfaces.md:320
 msgid "Bounds connect interfaces to generics"
 msgstr ""
 
-#: src/tutorial/interfaces.md:352
+#: src/tutorial/interfaces.md:322
 msgid ""
 "`fn name<T requires Labeled>(x: T)` admits exactly the instantiations whose "
 "concrete type's head names `Labeled` — the declaration is read where `T` is "
@@ -3500,11 +3472,11 @@ msgid ""
 "interface use legal inside the body: `let w: Labeled = x;`."
 msgstr ""
 
-#: src/tutorial/interfaces.md:359
+#: src/tutorial/interfaces.md:329
 msgid "Driving your type's iteration"
 msgstr ""
 
-#: src/tutorial/interfaces.md:361
+#: src/tutorial/interfaces.md:331
 msgid ""
 "`for..of` takes a sequence only (`[T]`, `map`, `str`, `bytes`); your type "
 "drives its own walk by exposing a member that takes an `emit` closure — "
@@ -3512,7 +3484,7 @@ msgid ""
 "parameter's own:"
 msgstr ""
 
-#: src/tutorial/interfaces.md:366
+#: src/tutorial/interfaces.md:336
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -3540,7 +3512,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/interfaces.md:395
+#: src/tutorial/interfaces.md:365
 msgid ""
 "The member call is an ordinary call with an ordinary closure, and the "
 "capture law covers it like every closure: scalars copy (a rebind inside the "
@@ -3552,13 +3524,13 @@ msgid ""
 "`pipe.fold(0, ..)` (see [the std tour](stdlib.md))."
 msgstr ""
 
-#: src/tutorial/interfaces.md:406
+#: src/tutorial/interfaces.md:376
 msgid ""
 "The built-in sequences (`[T]`, `map`, `str`, `bytes`) iterate without any of "
 "this — their loops are fused, never a per-element call."
 msgstr ""
 
-#: src/tutorial/interfaces.md:411
+#: src/tutorial/interfaces.md:381
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -3593,7 +3565,6 @@ msgid ""
 "    log.info(describe(c));                    // single origin: static call\n"
 "\n"
 "    let sq = Square { side: 2.0 };\n"
-"    log.info(f\"is shape: {sq is Shape}\");\n"
 "\n"
 "    let shapes: [Shape] = [];   // heterogeneous storage\n"
 "    shapes.push(Circle { r: 1.0 });\n"
@@ -3607,7 +3578,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/interfaces.md:462
+#: src/tutorial/interfaces.md:430
 msgid "Next: [errors and optionality](errors.md)."
 msgstr ""
 
@@ -5421,10 +5392,12 @@ msgid ""
 "null`, implicit semicolons: each is a permanent liability the ecosystem "
 "re-implements forever. rut starts from a closed, small grammar — absence is "
 "`nil` on a nullable type, errors are values, and the handful of reserved "
-"words each name what to write instead. Nothing legacy can accrete."
+"words each name what to write instead (rut's `typeof` is one of them, and it "
+"is the type-position operator — it names an expression's type; JS's value "
+"operator has no rut twin). Nothing legacy can accrete."
 msgstr ""
 
-#: src/core-concepts/design-goals.md:75
+#: src/core-concepts/design-goals.md:77
 msgid ""
 "**Conformance means implementing the world.** A compliant engine needs "
 "`BigInt`, `Intl`, `Date`'s quirks, microtask ordering — thousands of "
@@ -5434,7 +5407,7 @@ msgid ""
 "ordinary packages, several of them written _in rut_ and swappable."
 msgstr ""
 
-#: src/core-concepts/design-goals.md:83
+#: src/core-concepts/design-goals.md:85
 msgid ""
 "**Too slow without a JIT.** Interpreter-only JS runs one to two orders of "
 "magnitude slower, because a JS engine's speed _is_ its JIT. rut's no-JIT "
@@ -5444,7 +5417,7 @@ msgid ""
 "actually erases types."
 msgstr ""
 
-#: src/core-concepts/design-goals.md:90
+#: src/core-concepts/design-goals.md:92
 msgid ""
 "**Too much memory.** JS values are boxes — per-object headers, tagged "
 "pointers, boxed array elements, collector overhead. rut's answer is layout: "
@@ -5452,46 +5425,46 @@ msgid ""
 "buffers, and reference counting with no collector pass on the hot path."
 msgstr ""
 
-#: src/core-concepts/design-goals.md:96
+#: src/core-concepts/design-goals.md:98
 msgid "What \"no dynamic typing\" leaves you"
 msgstr ""
 
-#: src/core-concepts/design-goals.md:98
+#: src/core-concepts/design-goals.md:100
 msgid "Erasure is never silent — it is spelled and checked:"
 msgstr ""
 
-#: src/core-concepts/design-goals.md:100
+#: src/core-concepts/design-goals.md:102
 msgid ""
 "**Interface-typed values** (`s: Drawable`) for polymorphism. Dispatch is "
 "dynamic only where a value may be one of several concrete types, and an "
 "interface-typed value still carries its exact struct at runtime."
 msgstr ""
 
-#: src/core-concepts/design-goals.md:103
+#: src/core-concepts/design-goals.md:105
 msgid ""
 "**The `opaque` box** (`opaque(v)`, `opaque::downcast<T>(o)`) for storage. "
 "Erasure mints a checked box; recovery checks the runtime type and yields "
 "`nil` on a mismatch — never a silent wrong-type read."
 msgstr ""
 
-#: src/core-concepts/design-goals.md:107
+#: src/core-concepts/design-goals.md:109
 msgid ""
 "JSON-shaped data, heterogeneous collections, and `any`\\-shaped host APIs "
 "all route through these two doors, which is what keeps \"every value has a "
 "runtime type\" true without giving up dynamism where it earns its keep."
 msgstr ""
 
-#: src/core-concepts/design-goals.md:111
+#: src/core-concepts/design-goals.md:113
 msgid "The execution model"
 msgstr ""
 
-#: src/core-concepts/design-goals.md:118
+#: src/core-concepts/design-goals.md:120
 msgid ""
 "**One thread per VM.** A `Vm` instance runs on one thread with one heap and "
 "no atomics."
 msgstr ""
 
-#: src/core-concepts/design-goals.md:120
+#: src/core-concepts/design-goals.md:122
 msgid ""
 "**The host owns time.** The VM exposes stepping verbs — drain the ready "
 "queue, expire timers, poll with a deadline (the engine-owned "
@@ -5502,20 +5475,20 @@ msgid ""
 "clock and gets fully deterministic schedules."
 msgstr ""
 
-#: src/core-concepts/design-goals.md:127
+#: src/core-concepts/design-goals.md:129
 msgid ""
 "**Traps stop at the boundary.** A panic in script (overflow, nil deref) "
 "unwinds as a `Trap` value to the host call — rut code never catches one. "
 "Bugs become host-visible errors with a script backtrace, not corrupted state."
 msgstr ""
 
-#: src/core-concepts/design-goals.md:132 src/core-concepts/reified-types.md:142
-#: src/core-concepts/interfaces-and-dispatch.md:285
+#: src/core-concepts/design-goals.md:134 src/core-concepts/reified-types.md:139
+#: src/core-concepts/interfaces-and-dispatch.md:275
 #: src/core-concepts/memory.md:206
 msgid "What this buys you"
 msgstr ""
 
-#: src/core-concepts/design-goals.md:134
+#: src/core-concepts/design-goals.md:136
 msgid ""
 "If you are **writing scripts**: assignments never deep-copy; cleanup runs "
 "when the last reference dies; a miss is `nil`, a failure is a returned `err` "
@@ -5526,7 +5499,7 @@ msgid ""
 "boilerplate to maintain."
 msgstr ""
 
-#: src/core-concepts/design-goals.md:142
+#: src/core-concepts/design-goals.md:144
 msgid ""
 "The rest of this section walks each pillar in depth; the tutorial shows the "
 "day-to-day syntax, and the reference pins down exact rules."
@@ -5892,9 +5865,8 @@ msgstr ""
 
 #: src/core-concepts/reified-types.md:22
 msgid ""
-"**`is` type tests** — `x is Circle` (exact) and `x is Drawable` (declared "
-"capability: does the value's type name the interface in the linked "
-"declaration table?)."
+"**`typeid T == typeid U`** — the static type question, folded at compile "
+"time (the identity of the instantiated type; every instantiation is its own)."
 msgstr ""
 
 #: src/core-concepts/reified-types.md:25
@@ -5936,10 +5908,9 @@ msgstr ""
 #: src/core-concepts/reified-types.md:42
 msgid ""
 "**Erasure is checked, not blind.** `opaque(v)` stamps the box; "
-"`opaque::downcast<T>` consults the stamp. A box answers type tests _by the "
-"box_ — `o is T` misses for every payload type — so the only way back to the "
-"payload is the checked recovery. Erasure without reification would be `any`; "
-"with reification it is a sealed box."
+"`opaque::downcast<T>` consults the stamp. A box is an `opaque`, always — the "
+"only way back to the payload is the checked recovery. Erasure without "
+"reification would be `any`; with reification it is a sealed box."
 msgstr ""
 
 #: src/core-concepts/reified-types.md:47
@@ -6068,53 +6039,50 @@ msgid ""
 msgstr ""
 
 #: src/core-concepts/reified-types.md:124
-msgid "Type tests, lowered"
+msgid "Type questions, lowered"
 msgstr ""
 
 #: src/core-concepts/reified-types.md:126
-msgid "Every type test is a small, pure read:"
+msgid "Every type question is a small, pure read, and each has its one home:"
 msgstr ""
 
 #: src/core-concepts/reified-types.md:128
 msgid ""
-"**Concrete test** (`d is Circle`): load the value's runtime type id, "
-"compare. When the receiver's static type already answers, the compiler folds "
-"it to a constant."
+"**Static** (`typeid T == typeid U`): both sides fold to constants — the "
+"compare is compile-time, and an if's dead arm prunes."
 msgstr ""
 
-#: src/core-concepts/reified-types.md:131
+#: src/core-concepts/reified-types.md:130
 msgid ""
-"**Interface probe** (`x is Drawable`): load the type id, look up the "
-"declared (type, interface) pair in the program's `type_impls` table. Pure in "
-"its inputs, so repeated probes deduplicate and invariant ones hoist."
+"**Erased** (`opaque::downcast<T>(o)`): the type-id compare, followed by the "
+"guarded payload extract."
+msgstr ""
+
+#: src/core-concepts/reified-types.md:132
+msgid ""
+"**Downcast's check** is the same type-id compare the static question folds."
 msgstr ""
 
 #: src/core-concepts/reified-types.md:135
-msgid ""
-"**Downcast** (`opaque::downcast<T>(o)`): the same type-id compare, followed "
-"by the guarded payload extract."
-msgstr ""
-
-#: src/core-concepts/reified-types.md:138
 msgid ""
 "There is no runtime layout introspection — the descriptors serve the VM, the "
 "checks, and tooling, not userland metaprogramming."
 msgstr ""
 
-#: src/core-concepts/reified-types.md:144
+#: src/core-concepts/reified-types.md:141
 msgid ""
 "Type errors are **runtime facts, not conventions**: a host call, a downcast, "
-"or an interface probe is checked against the same table the VM dispatches "
+"or an erased recovery is checked against the same table the VM dispatches "
 "through."
 msgstr ""
 
-#: src/core-concepts/reified-types.md:147
+#: src/core-concepts/reified-types.md:144
 msgid ""
 "**One runtime truth per value** — the vtable that answers dispatch is the "
-"same one that answers `is`."
+"same table the recovery reads."
 msgstr ""
 
-#: src/core-concepts/reified-types.md:149
+#: src/core-concepts/reified-types.md:146
 msgid ""
 "The tag-free hot path keeps the interpreter's arithmetic and field traffic "
 "at raw slot speed while reification costs only what the program's dynamic "
@@ -6208,9 +6176,8 @@ msgstr ""
 #: src/core-concepts/interfaces-and-dispatch.md:45
 msgid ""
 "**Conformance is declaration reading, never resolution search.** The "
-"compiler proves the head's clause once; boundaries, generic bounds, and `is` "
-"read the declaration. It never scans the program for \"who might implement "
-"this\"."
+"compiler proves the head's clause once; boundaries and generic bounds read "
+"the declaration. It never scans the program for \"who might implement this\"."
 msgstr ""
 
 #: src/core-concepts/interfaces-and-dispatch.md:50
@@ -6405,75 +6372,59 @@ msgid ""
 "the declaration admitted the value. The origin analysis is conservative: any "
 "merge, indirection, or cross-function flow counts as multiple. Mis-analysis "
 "cannot produce wrong code — an uncertain origin costs one itable hop, never "
-"a wrong static bind. And the same declaration table answers `is` probes: one "
-"runtime truth per value."
+"a wrong static bind."
+msgstr ""
+
+#: src/core-concepts/interfaces-and-dispatch.md:180
+#: src/reference/interfaces.md:305
+msgid "Type questions"
 msgstr ""
 
 #: src/core-concepts/interfaces-and-dispatch.md:182
-msgid "Type tests"
-msgstr ""
-
-#: src/core-concepts/interfaces-and-dispatch.md:184
 msgid ""
-"`expr is Type` yields a `bool` and is total — it never traps. Two probes, "
-"one keyword:"
+"The static identity question is `typeid`'s — `typeid Circle == typeid "
+"Square` folds to a constant, spelled on types. What interfaces add is the "
+"erased side: an interface-typed value carries a real cell that still names "
+"its exact struct, and the erasure lane (`opaque::downcast<T>`) is the one "
+"recovery that reads it."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:187
+#: src/core-concepts/interfaces-and-dispatch.md:188
 msgid ""
-"**Concrete RHS**: is the value's exact type `T`? (No inheritance — a single "
-"id compare.)"
+"Interface-typed values cannot be downcast to a concrete type at all — if you "
+"need `Circle`\\-specific behavior behind an `Area`, put that member on the "
+"interface. The one recovery path for erased values is the explicit `opaque` "
+"box (see the reference on [`opaque`](../reference/opaque.md))."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:189
-msgid ""
-"**Interface RHS**: does the value's concrete type's declaration name the "
-"interface — is the pair in the linked `type_impls` table? A "
-"declared-capability probe, usable on any value (`k is Encodable`)."
-msgstr ""
-
-#: src/core-concepts/interfaces-and-dispatch.md:193
-msgid ""
-"`is` has no flow-sensitive effects: a true probe does not narrow `x`. On an "
-"exact receiver whose declaration this unit can see, the declared pair "
-"answers at compile time and the probe folds to a constant. A used type's "
-"declaration is not visible here, so its row defers to the linked runtime "
-"table instead of folding. Interface-typed values cannot be downcast to a "
-"concrete type at all — if you need `Circle`\\-specific behavior behind an "
-"`Area`, put that member on the interface. The one recovery path for erased "
-"values is the explicit `opaque` box (see the reference on "
-"[`opaque`](../reference/opaque.md))."
-msgstr ""
-
-#: src/core-concepts/interfaces-and-dispatch.md:204
+#: src/core-concepts/interfaces-and-dispatch.md:194
 msgid "Visibility: the use-both gate"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:206
+#: src/core-concepts/interfaces-and-dispatch.md:196
 msgid ""
 "Spelling an interface's name requires the `use`: a type annotation, a "
-"generic bound, an `is` test — every naming position resolves only what the "
-"module imported (the diagnostic names the missing head). Calls need less: a "
-"concrete receiver binds the type's own inherent member, and an "
-"interface-typed value dispatches through the descriptor its signature "
-"carried — the value's proof travels with it, so the call site need not "
-"re-import the interface to call one member. The gate is diagnostic-level: it "
-"governs which names a module may spell, never what a type can do (scope "
-"changes spelling, never meaning)."
+"generic bound — every naming position resolves only what the module imported "
+"(the diagnostic names the missing head). Calls need less: a concrete "
+"receiver binds the type's own inherent member, and an interface-typed value "
+"dispatches through the descriptor its signature carried — the value's proof "
+"travels with it, so the call site need not re-import the interface to call "
+"one member. The gate is diagnostic-level: it governs which names a module "
+"may spell, never what a type can do (scope changes spelling, never meaning)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:217
+#: src/core-concepts/interfaces-and-dispatch.md:207
 msgid "Iteration: sequences, then members"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:219
+#: src/core-concepts/interfaces-and-dispatch.md:209
 msgid ""
 "`for..of` takes a **sequence** only — `[T]`, `map<K, V>` (the entry pair), "
 "`str`, `bytes` — and those four loops are fused. Anything else refuses; a "
 "user type drives its own walk through a member it exposes:"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:223
+#: src/core-concepts/interfaces-and-dispatch.md:213
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -6500,7 +6451,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:254
+#: src/core-concepts/interfaces-and-dispatch.md:244
 msgid ""
 "The closure is an ordinary closure — the capture law covers it like every "
 "other: scalars copy, ref-headed bindings share their slot (see [functions, "
@@ -6510,11 +6461,11 @@ msgid ""
 "[core and the swappable packages](../reference/stdlib.md)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:262
+#: src/core-concepts/interfaces-and-dispatch.md:252
 msgid "Engine contracts are not interfaces"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:264
+#: src/core-concepts/interfaces-and-dispatch.md:254
 msgid ""
 "The engine's own contracts stand alone — no polymorphism machinery, no "
 "member-set checks: the one bracket marker `[disposal]` designates a body "
@@ -6529,11 +6480,11 @@ msgid ""
 "heap](../reference/rc-heap.md)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:278
+#: src/core-concepts/interfaces-and-dispatch.md:268
 msgid "Equality is not an interface"
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:280
+#: src/core-concepts/interfaces-and-dispatch.md:270
 msgid ""
 "`==` is built-in and cannot be opted into or out of: primitives compare by "
 "value, `str`/`bytes` by content, everything else by cell identity. "
@@ -6541,20 +6492,20 @@ msgid ""
 "rules. See [everything is a value](everything-is-a-value.md)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:287
+#: src/core-concepts/interfaces-and-dispatch.md:277
 msgid ""
 "**Declared conformance keeps the surface small**: one mechanism (the head's "
 "`impl` list), one proving moment (the declaration), no registry to reason "
 "about — a type's capability is readable off its own head."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:290
+#: src/core-concepts/interfaces-and-dispatch.md:280
 msgid ""
 "**The two-rule law** makes dispatch predictable: you can tell, per call "
 "site, whether you are paying a hop."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:292
+#: src/core-concepts/interfaces-and-dispatch.md:282
 msgid ""
 "**Declaration reading** keeps costs local: the contract is proved once at "
 "the type, the itable row is filled at the boundary, and nothing anywhere "
@@ -10099,8 +10050,7 @@ msgid "`round=true octets=8 chars=8`"
 msgstr ""
 
 #: src/examples/playground-corpus.md:56
-msgid ""
-"`opaque` / `opaque::downcast<T> -> ?T` / `is` — erasure and checked recovery"
+msgid "`opaque` / `opaque::downcast<T> -> ?T` — erasure and checked recovery"
 msgstr ""
 
 #: src/examples/playground-corpus.md:56
@@ -10288,8 +10238,8 @@ msgstr ""
 #: src/examples/playground-corpus.md:135
 msgid ""
 "The `opaque` case is the reference for the erasure primitive — `opaque(v)` "
-"forgets the static type, `opaque::downcast<T>` answers the nullable, and "
-"`is` names the _box_, never the payload ([opaque — erasure and "
+"forgets the static type, `opaque::downcast<T>` answers the nullable, and the "
+"recovery's check is the box's payload question ([opaque — erasure and "
 "downcast](../reference/opaque.md)). The case's `erase_and_recover` verbatim, "
 "with its two payload types and a `main` so it runs in place:"
 msgstr ""
@@ -10318,8 +10268,9 @@ msgid ""
 "trap\n"
 "    log.info(f\"sour? {opaque::downcast<Flavor>(box2) != nil} wrong? {wrong "
 "== nil}\");\n"
-"    log.info(f\"is str: {box3 is str}\");   // `is` names the box — misses "
-"every payload type; downcast recovers\n"
+"    log.info(f\"str recovers: {opaque::downcast<str>(box3) != nil}\");   // "
+"the box's payload question is downcast's — check and recovery in one "
+"spelling\n"
 "}\n"
 "\n"
 "entry fn main() {\n"
@@ -10522,10 +10473,14 @@ msgid "`await`"
 msgstr ""
 
 #: src/reference/lexical-structure.md:47
-msgid "`is`"
+msgid "`typeid`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:48 src/reference/lexical-structure.md:72
+#: src/reference/lexical-structure.md:48
+msgid "`typeof`"
+msgstr ""
+
+#: src/reference/lexical-structure.md:48 src/reference/lexical-structure.md:73
 msgid "`host`"
 msgstr ""
 
@@ -10537,11 +10492,11 @@ msgstr ""
 msgid "`false`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:48 src/reference/value-boundary.md:35
+#: src/reference/lexical-structure.md:49 src/reference/value-boundary.md:35
 msgid "`nil`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:50
+#: src/reference/lexical-structure.md:51
 msgid ""
 "`const` is the binding head in both scopes: inside a body it is the shallow "
 "reassignment opt-out, and at module scope it declares the load-time constant "
@@ -10549,112 +10504,112 @@ msgid ""
 "old seat in the table; the word `mut` itself is an ordinary identifier now. "
 "Because `const` is a binding head, a binding may not be NAMED `const` (`let "
 "const = 1;` eats the ordinary \"expected a binding name\" error), while "
-"retired words like `null` and `var` stay nameable."
+"retired words like `null`, `var`, and `is` stay nameable."
 msgstr ""
 
-#: src/reference/lexical-structure.md:59
+#: src/reference/lexical-structure.md:60
 msgid "Contextual words — ordinary identifiers elsewhere:"
 msgstr ""
 
-#: src/reference/lexical-structure.md:61
+#: src/reference/lexical-structure.md:62
 msgid "Word"
 msgstr ""
 
-#: src/reference/lexical-structure.md:61
+#: src/reference/lexical-structure.md:62
 msgid "Special meaning"
 msgstr ""
 
-#: src/reference/lexical-structure.md:63 src/reference/project-structure.md:63
+#: src/reference/lexical-structure.md:64 src/reference/project-structure.md:63
 msgid "`type`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:63
+#: src/reference/lexical-structure.md:64
 msgid ""
 "the alias introducer (`type Km = Meters;` — see [Type aliases and union "
 "bounds](type-aliases.md))"
 msgstr ""
 
-#: src/reference/lexical-structure.md:64
+#: src/reference/lexical-structure.md:65
 msgid "`mod`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:64
+#: src/reference/lexical-structure.md:65
 msgid ""
 "the module introducer (`mod state;` — a `.rut` sibling in the package, see "
 "[Modules and visibility](modules-and-visibility.md))"
 msgstr ""
 
-#: src/reference/lexical-structure.md:65
+#: src/reference/lexical-structure.md:66
 msgid "`entry`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:65
+#: src/reference/lexical-structure.md:66
 msgid "`entry fn` at module scope publishes the function to the embedder"
 msgstr ""
 
-#: src/reference/lexical-structure.md:66
+#: src/reference/lexical-structure.md:67
 msgid "`self`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:66
+#: src/reference/lexical-structure.md:67
 msgid "the explicit receiver, first parameter of an instance method"
 msgstr ""
 
-#: src/reference/lexical-structure.md:67
+#: src/reference/lexical-structure.md:68
 msgid "`Self`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:67
+#: src/reference/lexical-structure.md:68
 msgid ""
 "names the enclosing type inside its body; the literal `Self { .. }` "
 "constructs it"
 msgstr ""
 
-#: src/reference/lexical-structure.md:68 src/reference/cli.md:96
+#: src/reference/lexical-structure.md:69 src/reference/cli.md:96
 msgid "`new`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:68
+#: src/reference/lexical-structure.md:69
 msgid "not special — the conventional construction-method name (`Rect::new(..)`)"
 msgstr ""
 
-#: src/reference/lexical-structure.md:69
+#: src/reference/lexical-structure.md:70
 msgid "`as`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:69
+#: src/reference/lexical-structure.md:70
 msgid "the numeric cast (`x as u32`)"
 msgstr ""
 
-#: src/reference/lexical-structure.md:70
+#: src/reference/lexical-structure.md:71
 msgid "`super`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:70
+#: src/reference/lexical-structure.md:71
 msgid "only inside `pub(super)`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:71
+#: src/reference/lexical-structure.md:72
 msgid "`break` / `continue`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:71
+#: src/reference/lexical-structure.md:72
 msgid ""
 "loop control — exit the loop / next iteration (see [Control flow and "
 "when](control-flow.md))"
 msgstr ""
 
-#: src/reference/lexical-structure.md:72
+#: src/reference/lexical-structure.md:73
 msgid ""
 "a host pkg's row — `host fn` / `host struct`, declaration files only (see "
 "[Host fns and declaration files](host-fns.md))"
 msgstr ""
 
-#: src/reference/lexical-structure.md:73
+#: src/reference/lexical-structure.md:74
 msgid "`impl`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:73
+#: src/reference/lexical-structure.md:74
 msgid ""
 "the head's interface clause — `struct C impl I, J { .. }` / `struct S impl I "
 "{ .. }`, after the generics/`requires` (and a newtype's `(T)`); outside a "
@@ -10662,21 +10617,21 @@ msgid ""
 "dispatch](interfaces.md))"
 msgstr ""
 
-#: src/reference/lexical-structure.md:74
+#: src/reference/lexical-structure.md:75
 msgid "`primitive`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:74
+#: src/reference/lexical-structure.md:75
 msgid ""
 "core's ambient boot vocabulary — `primitive <boot> { .. }`, a top-level item "
 "legal only in `core` ([host fns](host-fns.md))"
 msgstr ""
 
-#: src/reference/lexical-structure.md:75
+#: src/reference/lexical-structure.md:76
 msgid "`disposal`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:75
+#: src/reference/lexical-structure.md:76
 msgid ""
 "the one bracket marker — `[disposal] fn` designates a body method as the "
 "cell-death hook (before visibility: `[disposal] pub fn ..`); the set is "
@@ -10684,13 +10639,13 @@ msgid ""
 "([interfaces](interfaces.md))"
 msgstr ""
 
-#: src/reference/lexical-structure.md:77
+#: src/reference/lexical-structure.md:78
 msgid ""
 "`panic(msg)` is an import-gated core fn — `use core::{ panic };` resolves it "
 "— not a keyword."
 msgstr ""
 
-#: src/reference/lexical-structure.md:80
+#: src/reference/lexical-structure.md:81
 msgid ""
 "There is NO reserved-word hard-ban left: every word the lexer scans is an "
 "identifier token, and the parser's own keyword table decides what a word "
@@ -10707,54 +10662,54 @@ msgid ""
 "unresolved-name error at resolution, not a parse diag."
 msgstr ""
 
-#: src/reference/lexical-structure.md:96
+#: src/reference/lexical-structure.md:97
 msgid "Punctuation: `::` and `.`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:98
+#: src/reference/lexical-structure.md:99
 msgid "Two separators, one law:"
 msgstr ""
 
-#: src/reference/lexical-structure.md:100
+#: src/reference/lexical-structure.md:101
 msgid "token"
 msgstr ""
 
-#: src/reference/lexical-structure.md:100 src/reference/host-fns.md:358
+#: src/reference/lexical-structure.md:101 src/reference/host-fns.md:358
 #: src/reference/symbol-stripping.md:26
 msgid "role"
 msgstr ""
 
-#: src/reference/lexical-structure.md:100
+#: src/reference/lexical-structure.md:101
 msgid "spells"
 msgstr ""
 
-#: src/reference/lexical-structure.md:102
+#: src/reference/lexical-structure.md:103
 msgid "`::`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:102
+#: src/reference/lexical-structure.md:103
 msgid "the path separator — segments of any **name-resolution** path"
 msgstr ""
 
-#: src/reference/lexical-structure.md:102
+#: src/reference/lexical-structure.md:103
 msgid ""
 "use paths, module positions, enum members, associated fns, dep module paths: "
 "`use pkg::a::b::{ C }`, `Light::Green`, `Rect::new(..)`, `math::sqrt(..)`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:103
+#: src/reference/lexical-structure.md:104
 msgid "`.`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:103
+#: src/reference/lexical-structure.md:104
 msgid "**value access** on an expression"
 msgstr ""
 
-#: src/reference/lexical-structure.md:103
+#: src/reference/lexical-structure.md:104
 msgid "fields, instance methods, tuple indices: `p.x`, `v.push(..)`, `t.0`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:105
+#: src/reference/lexical-structure.md:106
 msgid ""
 "A path never spells `.`; a value access never spells `::`. Qualified "
 "positions resolve names inside one package, `use` paths cross packages (see "
@@ -10763,7 +10718,7 @@ msgid ""
 "ordinary value-access postfix)."
 msgstr ""
 
-#: src/reference/lexical-structure.md:111
+#: src/reference/lexical-structure.md:112
 msgid ""
 "A member name rides its `.`'s own line: the name after a dot — a tuple index "
 "(`t.0`) included — must be a non-reserved identifier on that same line. A "
@@ -10775,11 +10730,11 @@ msgid ""
 "binding named `const` is."
 msgstr ""
 
-#: src/reference/lexical-structure.md:120
+#: src/reference/lexical-structure.md:121
 msgid "The async block"
 msgstr ""
 
-#: src/reference/lexical-structure.md:122
+#: src/reference/lexical-structure.md:123
 msgid ""
 "`async { .. }` — keyword before a block — is the async primitive: one "
 "expression form whose evaluation mints the frame (pure; legal in sync code) "
@@ -10787,11 +10742,11 @@ msgid ""
 "`fn` is the declaration sugar over it."
 msgstr ""
 
-#: src/reference/lexical-structure.md:128
+#: src/reference/lexical-structure.md:129
 msgid "Naming conventions (enforced)"
 msgstr ""
 
-#: src/reference/lexical-structure.md:130
+#: src/reference/lexical-structure.md:131
 msgid ""
 "**Types are PascalCase** — user types and parameterized types: `JsonArr<T>`, "
 "`[T]`, `Weak<T>`, `opaque`, `LaunchedFutureHandle<T>`, `Point`, `Drawable`. "
@@ -10799,13 +10754,13 @@ msgid ""
 "`str`, `bytes`."
 msgstr ""
 
-#: src/reference/lexical-structure.md:135
+#: src/reference/lexical-structure.md:136
 msgid ""
 "**Functions and methods are lower_snake_case** — `unwrap_or(d)`, `push(v)`, "
 "`checked_add(y)`, `string_len(s)`."
 msgstr ""
 
-#: src/reference/lexical-structure.md:137
+#: src/reference/lexical-structure.md:138
 msgid ""
 "**Construction is the record literal or a method call; the call form is the "
 "newtype mint.** A struct whose fields are all visible at the site is open — "
@@ -10820,7 +10775,7 @@ msgid ""
 "repeat `[v; n]` (see [Built-in generic types](builtin-generic-types.md))."
 msgstr ""
 
-#: src/reference/lexical-structure.md:151
+#: src/reference/lexical-structure.md:152
 msgid ""
 "The trailing-`$` marker is kept meaningful by this style rule alone; the "
 "compiler attaches no semantics to it."
@@ -11312,7 +11267,7 @@ msgid ""
 "str`/`bytes`/`opaque` and the integer widths, with their member sets "
 "(`str::join`/`str::from_code`, the numeric "
 "`wrapping_*`/`saturating_*`/`checked_*` rows included): no `use` is needed "
-"for them. `type_id<T>()` and `str(x)` are compiler syntax folded before name "
+"for them. `typeid T` and `str(x)` are compiler syntax folded before name "
 "resolution — not prelude names. Everything a program _calls_ is `core`'s "
 "`pub` surface and resolves only through `use core::{ .. }`: the gated names "
 "— `panic`, the codec fns (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`), "
@@ -11397,7 +11352,7 @@ msgid ""
 "binding, so a module-scope `let` is a diagnostic naming the `const` fix. "
 "Initializers must be **load-time literals** — this build accepts an `Int`, "
 "`Float`, `Str`, or `Bool` literal and nothing else. An operator, an enum "
-"member, a record literal, `[nil; n]`, `type_id<T>()`, or any call is refused:"
+"member, a record literal, `[nil; n]`, `typeid T`, or any call is refused:"
 msgstr ""
 
 #: src/reference/modules-and-visibility.md:382
@@ -13237,7 +13192,7 @@ msgid ""
 "only."
 msgstr ""
 
-#: src/reference/control-flow.md:205 src/reference/opaque.md:45
+#: src/reference/control-flow.md:205 src/reference/opaque.md:44
 msgid "The laws"
 msgstr ""
 
@@ -14082,7 +14037,7 @@ msgid ""
 "Layout stays trivial: fields at fixed offsets — identical inside every cell "
 "payload (see [Reified types and layout](reified-types.md)) — no prefix "
 "layout, no fat pointers, and every object has exactly one concrete struct "
-"forever. That keeps `is` a single descriptor check."
+"forever. That keeps `typeid` a single table lookup."
 msgstr ""
 
 #: src/reference/structs.md:562
@@ -14855,65 +14810,50 @@ msgstr ""
 #: src/reference/interfaces.md:295
 msgid ""
 "**The use-both gate**: spelling an interface's name — a type annotation, a "
-"generic bound, an `is` test — requires the interface's `use` at the calling "
-"module (the diagnostic names the missing head). Calls need less: a concrete "
-"receiver binds the type's own inherent member, and an interface-typed value "
+"generic bound — requires the interface's `use` at the calling module (the "
+"diagnostic names the missing head). Calls need less: a concrete receiver "
+"binds the type's own inherent member, and an interface-typed value "
 "dispatches through the descriptor its signature carried — the value's proof "
 "travels with it. The gate is a naming position, not a dispatch condition, so "
 "a foreign interface can never silently change what a call site means (scope "
 "changes spelling, never meaning)."
 msgstr ""
 
-#: src/reference/interfaces.md:305
-msgid "Type tests — `is`"
-msgstr ""
-
 #: src/reference/interfaces.md:307
 msgid ""
-"`expr is Type` → `bool`, at relational precedence, non-associative. The "
-"right-hand side is a naming position: a concrete type or a bare interface "
-"name/instantiation."
+"rut has no `is` keyword: the static identity question is `typeid`'s, and the "
+"erased value's question is `opaque::downcast`'s."
 msgstr ""
 
-#: src/reference/interfaces.md:311
+#: src/reference/interfaces.md:310
 msgid ""
-"**Concrete RHS — exact-type test**: true when the value's exact struct _is_ "
-"`T`. With no inheritance this is a single descriptor lookup."
+"**Static — `typeid T == typeid U`**: the comparison folds to a constant per "
+"instantiation (see [Reified types and layout](reified-types.md)). An "
+"interface instantiation is its own identity row, so `typeid Shape == typeid "
+"Shape` is true while `typeid Circle == typeid Shape` is false — widening "
+"does not rename the value's row."
 msgstr ""
 
-#: src/reference/interfaces.md:314
+#: src/reference/interfaces.md:316
 msgid ""
-"**Interface RHS — declared-capability probe**: true when the value's "
-"concrete type's declaration names that interface instantiation. The linked "
-"program carries a `type_impls` table — the declared (type, interface) pairs "
-"— and the probe reads it. A type that implements `I` answers `is I` whether "
-"or not a value of it was ever boxed as `I`."
+"**Erased — `opaque::downcast<T>(o) != nil`**: the check and the recovery in "
+"one spelling (see [opaque — erasure and downcast](opaque.md)). "
+"Interface-typed values cannot be erased, so the recovery lane never meets an "
+"interface object."
 msgstr ""
 
-#: src/reference/interfaces.md:320
+#: src/reference/interfaces.md:321
 msgid ""
-"**No flow sensitivity**: `if (x is Shape) { .. }` grants nothing — no "
-"narrowing, no widening. The keyword answers; it does not admit."
+"The declared `type_impls` table remains the conformance truth — the "
+"reflection plan's `get_implements<T>` door (not yet in the language) reads "
+"it; no keyword probes it."
 msgstr ""
 
-#: src/reference/interfaces.md:322
-msgid ""
-"**Static folds**: when the receiver's static type already answers, the "
-"result is a compile-time constant, with an always-true/false lint. On an "
-"exact receiver whose declaration this unit can see, the declared pair "
-"decides at compile time; a used type's row defers to the linked runtime "
-"table."
-msgstr ""
-
-#: src/reference/interfaces.md:327
-msgid "`is` is total: never traps, yields only `bool`."
-msgstr ""
-
-#: src/reference/interfaces.md:329
+#: src/reference/interfaces.md:325
 msgid "`for..of` — the sequence law"
 msgstr ""
 
-#: src/reference/interfaces.md:331
+#: src/reference/interfaces.md:327
 msgid ""
 "`for..of` iterates a **sequence**, and the sequence set is closed: `[T]` "
 "(the array), `map<K, V>` (yielding the `(K, V)` entry pair), `str` "
@@ -14921,13 +14861,13 @@ msgid ""
 "refuses:"
 msgstr ""
 
-#: src/reference/interfaces.md:340
+#: src/reference/interfaces.md:336
 msgid ""
 "A user type drives its own iteration through its members — a push-shaped "
 "member the type exposes, or the std pipeline over one:"
 msgstr ""
 
-#: src/reference/interfaces.md:343
+#: src/reference/interfaces.md:339
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -14954,7 +14894,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/interfaces.md:373
+#: src/reference/interfaces.md:369
 msgid ""
 "The member's shape is its own law: `emit` returning `false` stops the walk, "
 "the element type is the `emit` parameter's own, and the closure is an "
@@ -14967,25 +14907,25 @@ msgid ""
 "loops are fused index walks — never a per-element call."
 msgstr ""
 
-#: src/reference/interfaces.md:384
+#: src/reference/interfaces.md:380
 msgid "Engine contracts — the marker and closed structs"
 msgstr ""
 
-#: src/reference/interfaces.md:386
+#: src/reference/interfaces.md:382
 msgid ""
 "The engine's own contracts stand alone — they are neither interfaces nor "
 "user-visible polymorphism, and they share no machinery with the "
 "declared-conformance law. Two mechanisms, one job each:"
 msgstr ""
 
-#: src/reference/interfaces.md:390
+#: src/reference/interfaces.md:386
 msgid ""
 "**The bracket marker** — `[disposal]` designates a body method. The parser "
 "accepts any contextual word in the brackets; the checker validates the "
 "engine's CLOSED set — one marker, `[disposal]` — so every other word refuses:"
 msgstr ""
 
-#: src/reference/interfaces.md:399
+#: src/reference/interfaces.md:395
 msgid ""
 "At most one `[disposal]` member per struct, inherent-members-only, the "
 "signature checked against the contract. The descriptor ABI is a designated "
@@ -14993,7 +14933,7 @@ msgid ""
 "an itable lookup:"
 msgstr ""
 
-#: src/reference/interfaces.md:404
+#: src/reference/interfaces.md:400
 msgid ""
 "```rut\n"
 "struct Db {\n"
@@ -15006,7 +14946,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/interfaces.md:412
+#: src/reference/interfaces.md:408
 msgid ""
 "`[disposal]`'s contract: `fn <free>(self, cx: DisposalContext)` — the engine "
 "calls it when a value of the type reaches refcount zero ([the Rc "
@@ -15014,7 +14954,7 @@ msgid ""
 "cell's type id)."
 msgstr ""
 
-#: src/reference/interfaces.md:416
+#: src/reference/interfaces.md:412
 msgid ""
 "**The closed async structs** — `Future<T>` and `RunContext` are ordinary "
 "source structs in `core` that carry the async protocol. Both are **closed to "
@@ -15030,24 +14970,24 @@ msgid ""
 "files](host-fns.md), and [the Rc heap](rc-heap.md))."
 msgstr ""
 
-#: src/reference/interfaces.md:432
+#: src/reference/interfaces.md:428
 msgid "Accepted debts"
 msgstr ""
 
-#: src/reference/interfaces.md:434
+#: src/reference/interfaces.md:430
 msgid "The model trades three guarantees for its one mechanism, on purpose:"
 msgstr ""
 
-#: src/reference/interfaces.md:436
+#: src/reference/interfaces.md:432
 msgid ""
 "**Package-local conformances do not cross.** A type whose required members "
 "are `pub(pkg)` is admitted inside its own package, but a consumer's boundary "
-"refuses it — the consumer cannot see the member signatures. The linked "
-"runtime `is` probe still answers from the owner's declaration row (a probe "
-"is not an admission)."
+"refuses it — the consumer cannot see the member signatures. The declared row "
+"is the owner's truth wherever it is reachable from (an admission is not the "
+"declaration)."
 msgstr ""
 
-#: src/reference/interfaces.md:441
+#: src/reference/interfaces.md:437
 msgid ""
 "**Wrappers at every primitive boundary.** Because primitives cannot carry an "
 "`impl` clause, every polymorphic hand-off of a primitive spells a wrapper "
@@ -15056,18 +14996,18 @@ msgid ""
 "greppable and its cost is visible."
 msgstr ""
 
-#: src/reference/interfaces.md:446
+#: src/reference/interfaces.md:442
 msgid ""
 "**Bare containers never derive.** A `[T]`, a tuple, or a `?T` will never "
 "grow members; container polymorphism always goes through an explicit wrapper "
 "family (`JsonArr<T>`, `ArrFlow<T>`, …), never a compiler-derived instance."
 msgstr ""
 
-#: src/reference/interfaces.md:451
+#: src/reference/interfaces.md:447
 msgid "Equality"
 msgstr ""
 
-#: src/reference/interfaces.md:453
+#: src/reference/interfaces.md:449
 msgid ""
 "`==` is a built-in operator with no dynamic dispatch: primitives by value, "
 "`str`/`bytes` by content, everything else by cell identity — see [Rc, "
@@ -15419,15 +15359,7 @@ msgid ""
 "mismatch"
 msgstr ""
 
-#: src/reference/opaque.md:19
-msgid "`x is opaque`"
-msgstr ""
-
-#: src/reference/opaque.md:19
-msgid "the ordinary concrete test for the box type itself"
-msgstr ""
-
-#: src/reference/opaque.md:21
+#: src/reference/opaque.md:20
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -15451,7 +15383,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/opaque.md:47
+#: src/reference/opaque.md:46
 msgid ""
 "**Construction is erasure.** Every value can become `opaque`. Under the "
 "all-cells regime, boxing is **zero-copy**: the box stores the payload's cell "
@@ -15461,7 +15393,7 @@ msgid ""
 "bits — value semantics where aliasing is unobservable:"
 msgstr ""
 
-#: src/reference/opaque.md:55
+#: src/reference/opaque.md:54
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -15476,21 +15408,21 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/opaque.md:71
+#: src/reference/opaque.md:70
 msgid ""
 "**A match is the box's own inner cell.** The recovered `?T` shares the box: "
 "writes through the recovery are the source's, in both directions, through "
 "every holder. A primitive payload reads the copied value."
 msgstr ""
 
-#: src/reference/opaque.md:74
+#: src/reference/opaque.md:73
 msgid ""
 "**A mismatch is `nil`.** There is no flag and no zero value — the miss is "
 "the nullable's null; an unguarded dereference traps `NilDeref`, never a "
 "silent zero."
 msgstr ""
 
-#: src/reference/opaque.md:77
+#: src/reference/opaque.md:76
 msgid ""
 "**`unopaque<T>` is the inverse — the bad-cast lane.** Where `downcast<T>` "
 "reports a miss as `nil`, `unopaque<T>(b) -> T` demands the sealed type: a "
@@ -15499,7 +15431,7 @@ msgid ""
 "naming both types:"
 msgstr ""
 
-#: src/reference/opaque.md:83
+#: src/reference/opaque.md:82
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -15513,7 +15445,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/opaque.md:98
+#: src/reference/opaque.md:97
 msgid ""
 "The split is the language's cast discipline: a mismatch the compiler can "
 "know is a compile error — interface objects are never boxed, so "
@@ -15524,23 +15456,23 @@ msgid ""
 "type will do."
 msgstr ""
 
-#: src/reference/opaque.md:105
+#: src/reference/opaque.md:104
 msgid ""
 "**The type argument must be concrete.** An interface-typed type argument "
 "(`opaque::downcast<Drawable>`) is a compile error — interface-typed values "
 "have no recovery path by design."
 msgstr ""
 
-#: src/reference/opaque.md:108
+#: src/reference/opaque.md:107
 msgid ""
-"**The opaque-is law: `is` names the box, never the payload.** `o is T` and "
-"`o is I` answer **by the box** — false for every payload type, concrete and "
-"interface alike. The one check that names what it is — `o is opaque` — is "
-"`true`. Recovery is `downcast<T>` only. On a non-box receiver, `x is opaque` "
-"is the ordinary concrete test for the box type."
+"**A box's type question is the recovery**: a statically-`opaque` value is an "
+"`opaque`, always — asking what the box \"really is\" is the recovery's job. "
+"`opaque::downcast<T>(o) != nil` is the check and the recovery in one "
+"spelling (the miss is the null; see the laws above); the static identity "
+"question is `typeid`'s, spelled on types, never on boxes."
 msgstr ""
 
-#: src/reference/opaque.md:115
+#: src/reference/opaque.md:114
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -15548,34 +15480,35 @@ msgid ""
 "entry fn main() {\n"
 "    let log = Logger::new(\"t\");\n"
 "    let b = opaque(\"hello\");\n"
-"    log.info(f\"{b is str} {opaque::downcast<str>(b) != nil}\");\n"
+"    log.info(f\"{opaque::downcast<str>(b) != nil} {opaque::downcast<i64>(b) "
+"== nil}\");\n"
 "}\n"
 "```"
 msgstr ""
 
-#: src/reference/opaque.md:129
+#: src/reference/opaque.md:128
 msgid ""
 "**Boxes are never equal unless identical**: `opaque(v) == opaque(v)` is "
 "`false` — two boxes, two cells. Box once, compare boxes."
 msgstr ""
 
-#: src/reference/opaque.md:131
+#: src/reference/opaque.md:130
 msgid ""
 "**Interface-typed values cannot be boxed**: erasure takes a concrete value. "
 "Fixed arrays box fine; their identity covers the element type."
 msgstr ""
 
-#: src/reference/opaque.md:134
+#: src/reference/opaque.md:133
 msgid "Composition and costs"
 msgstr ""
 
-#: src/reference/opaque.md:136
+#: src/reference/opaque.md:135
 msgid ""
 "`opaque` is a concrete primitive, not a lattice node: it composes in every "
 "type position trivially — `[opaque]`, fields, returns, parameters."
 msgstr ""
 
-#: src/reference/opaque.md:140
+#: src/reference/opaque.md:139
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -15591,23 +15524,22 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/opaque.md:157
+#: src/reference/opaque.md:156
 msgid ""
 "The rut-side box is one small cell: the erased value rides inline in the "
 "box, and cell churn is recycled by the heap arena. Heap accounting charges "
 "the box's cell, as always (see [Reified types and layout](reified-types.md))."
 msgstr ""
 
-#: src/reference/opaque.md:161
+#: src/reference/opaque.md:160
 msgid ""
 "The host side of the same surface: an embedder can mint the box over host "
-"data with no static rut shape. rut sees only the box — `o is opaque` is "
-"`true`, `o is T` misses for every rut `T`, and `opaque::downcast<T>` answers "
-"`nil` for every `T` (the miss is checked, never a trap). The host borrows "
-"the payload back typed, call-scoped and borrow-guarded."
+"data with no static rut shape. rut sees only the box — `opaque::downcast<T>` "
+"answers `nil` for every `T` (the miss is checked, never a trap). The host "
+"borrows the payload back typed, call-scoped and borrow-guarded."
 msgstr ""
 
-#: src/reference/opaque.md:167
+#: src/reference/opaque.md:165
 msgid ""
 "An `opaque` box can do nothing until it is recovered — no methods, no "
 "fields, no format-string rendering. That is the difference from gradual "
@@ -15637,12 +15569,11 @@ msgid "Mechanism"
 msgstr ""
 
 #: src/reference/reified-types.md:12
-msgid "`is` type tests — concrete and interface RHS"
+msgid "`typeid T == typeid U` — the static type question"
 msgstr ""
 
 #: src/reference/reified-types.md:12
-msgid ""
-"the value cell's descriptor (see [Interfaces and dispatch](interfaces.md))"
+msgid "the compile-time type-identity constant"
 msgstr ""
 
 #: src/reference/reified-types.md:13
@@ -15655,31 +15586,27 @@ msgid ""
 "downcast](opaque.md))"
 msgstr ""
 
-#: src/reference/reified-types.md:14 src/reference/reified-types.md:18
-msgid "`type_id<T>()`"
-msgstr ""
-
 #: src/reference/reified-types.md:14
-msgid "the compile-time type-identity constant"
-msgstr ""
-
-#: src/reference/reified-types.md:15
 msgid "host boundary checks"
 msgstr ""
 
-#: src/reference/reified-types.md:15
+#: src/reference/reified-types.md:14
 msgid "every crossing is checked against the declared parameter type"
 msgstr ""
 
-#: src/reference/reified-types.md:16
+#: src/reference/reified-types.md:15
 msgid "diagnostics"
 msgstr ""
 
-#: src/reference/reified-types.md:16
+#: src/reference/reified-types.md:15
 msgid "stack traces and host tooling read the same descriptors"
 msgstr ""
 
-#: src/reference/reified-types.md:20
+#: src/reference/reified-types.md:17
+msgid "`typeid T`"
+msgstr ""
+
+#: src/reference/reified-types.md:19
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -15687,51 +15614,74 @@ msgid ""
 "struct Point { pub x: i32; pub y: i32; }\n"
 "\n"
 "entry fn main() {\n"
-"    let log = Logger::new(\"t\");\n"
-"    let TID_POINT: u32 = type_id<Point>();\n"
-"    log.info(f\"{TID_POINT} eq={type_id<Point>() == TID_POINT}\");\n"
+"    let log = Logger(\"t\");\n"
+"    let TID_POINT: u32 = typeid Point;\n"
+"    log.info(f\"{TID_POINT} eq={typeid Point == TID_POINT}\");\n"
 "}\n"
 "```"
 msgstr ""
 
-#: src/reference/reified-types.md:36
+#: src/reference/reified-types.md:35
 msgid ""
-"`type_id<T>() -> u32` — the identity of the **instantiated** type: unique "
-"per VM run, stable across modules, comparable only. `[f32]` ≠ `[f64]`; "
-"`Point` = `Point` wherever declared."
+"`typeid T -> u32` — the identity of the **instantiated** type: unique per VM "
+"run, stable across modules, comparable only. `[f32]` ≠ `[f64]`; `Point` = "
+"`Point` wherever declared."
 msgstr ""
 
-#: src/reference/reified-types.md:39
+#: src/reference/reified-types.md:38
+msgid ""
+"`T` is a type operand — a concrete type, a generic parameter, an interface "
+"instantiation, a shape (`map<str, i32>`, `[T]`), or an alias (expanded "
+"first). There is no parenthesized call form: the operand is the type grammar "
+"itself. Every instantiation is its own identity: `typeid map<str, i32>` ≠ "
+"`typeid map<str, bool>`."
+msgstr ""
+
+#: src/reference/reified-types.md:43
 msgid ""
 "It is a **compile-time constant** — folded from the type table at compile "
-"time, never executed — but it is **not accepted in a module-level `const`**: "
-"those initializers are literals only, so `const TID: u32 = "
-"type_id<Point>();` refuses like any other non-literal (see [Modules and "
+"time, never executed; inside a generic body it folds at each instantiation "
+"(`T = i32` folds to i32's id) — but it is **not accepted in a module-level "
+"`const`**: those initializers are literals only, so `const TID: u32 = typeid "
+"Point;` refuses like any other non-literal (see [Modules and "
 "visibility](modules-and-visibility.md))."
 msgstr ""
 
-#: src/reference/reified-types.md:44
+#: src/reference/reified-types.md:49
+msgid ""
+"The static type question is a `typeid` comparison: `typeid T == typeid U` "
+"folds to a constant per instantiation, and the if's dead-arm pruning takes "
+"over dispatch."
+msgstr ""
+
+#: src/reference/reified-types.md:52
+msgid ""
+"`typeof e` is the type-position twin: spelled where a type is written, it "
+"names the operand expression's own type — checked, but never run."
+msgstr ""
+
+#: src/reference/reified-types.md:55
 msgid ""
 "Value size and alignment are implementation details, not a language surface."
 msgstr ""
 
-#: src/reference/reified-types.md:46
+#: src/reference/reified-types.md:57
 msgid ""
 "Constructing a value _from_ raw bytes is deliberately not provided: it could "
 "forge private fields and struct invariants."
 msgstr ""
 
-#: src/reference/reified-types.md:49
+#: src/reference/reified-types.md:60
 msgid "Value representation — slot arrays"
 msgstr ""
 
-#: src/reference/reified-types.md:51
+#: src/reference/reified-types.md:62
 msgid ""
 "Every struct value lives in a heap **cell**: header + (vtable, when the type "
 "fills interface slots) + the payload."
 msgstr ""
 
-#: src/reference/reified-types.md:54
+#: src/reference/reified-types.md:65
 msgid ""
 "The payload is a **slot array: one untagged 8-byte slot per field, in "
 "declaration order**. Primitive fields are widened into their slot "
@@ -15739,51 +15689,51 @@ msgid ""
 "composite fields are cell-handle slots."
 msgstr ""
 
-#: src/reference/reified-types.md:58
+#: src/reference/reified-types.md:69
 msgid ""
 "Visibility, generic parameters, and body methods add **nothing** — the "
 "payload depends only on the field list. Field access is by index; heap "
 "accounting charges `fields × 8` bytes."
 msgstr ""
 
-#: src/reference/reified-types.md:61
+#: src/reference/reified-types.md:72
 msgid ""
 "Buffers of primitive elements (`[f32]`, `[i32]`) stay **flat**, packed to "
 "the element's machine width; composite elements are one handle slot each — "
 "`[Point]` stores one handle per element."
 msgstr ""
 
-#: src/reference/reified-types.md:64
+#: src/reference/reified-types.md:75
 msgid ""
 "Enums are tagged cells (a tag slot plus a payload slot); dataless enum "
 "variants are immortal singleton cells."
 msgstr ""
 
-#: src/reference/reified-types.md:66
+#: src/reference/reified-types.md:77
 msgid ""
 "Nullable `?prim` element storage inside sequence backings is the raw payload "
 "plus a one-byte nil tag — no per-element cell."
 msgstr ""
 
-#: src/reference/reified-types.md:68
+#: src/reference/reified-types.md:79
 msgid ""
 "`bytes` at the engine level is a `u8` array cell; a `str` is an immutable, "
 "COW-shared UTF-8 block, and a slice of it is a small view cell (see [String "
 "slicing and views](string-views.md))."
 msgstr ""
 
-#: src/reference/reified-types.md:72
+#: src/reference/reified-types.md:83
 msgid "Cells and vtables"
 msgstr ""
 
-#: src/reference/reified-types.md:79
+#: src/reference/reified-types.md:90
 msgid ""
 "The **exact runtime type** lives in the cell (via the vtable when present, "
 "the header otherwise). Every cell is minted at construction with its vtable "
 "already attached."
 msgstr ""
 
-#: src/reference/reified-types.md:82
+#: src/reference/reified-types.md:93
 msgid ""
 "Interface member ids are assigned **globally per interface instantiation** "
 "at compile time (`Box<Point>` ≠ `Box<str>`); a type's vtable fills every "
@@ -15793,7 +15743,7 @@ msgid ""
 "fill is the dispatch table, not the truth of conformance: the declaration is."
 msgstr ""
 
-#: src/reference/reified-types.md:89
+#: src/reference/reified-types.md:100
 msgid ""
 "Widening a composite to an interface `I` **reuses the same cell and "
 "vtable**: the interface-typed value is the handle plus the vtable pointer — "
@@ -15801,14 +15751,14 @@ msgid ""
 "inheritance."
 msgstr ""
 
-#: src/reference/reified-types.md:93
+#: src/reference/reified-types.md:104
 msgid ""
 "A call through an interface object is two loads and an indirect jump (the "
 "receiver's vtable, the member slot). Interface members never devirtualize; "
 "inherent calls bind directly:"
 msgstr ""
 
-#: src/reference/reified-types.md:97
+#: src/reference/reified-types.md:108
 msgid ""
 "```text\n"
 "Op::CallI { recv, slot: 3, args }   // s.area() — itable slot 3\n"
@@ -15816,33 +15766,58 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/reified-types.md:102
-msgid "The type test"
+#: src/reference/reified-types.md:113
+msgid "The type question's three homes"
 msgstr ""
 
-#: src/reference/reified-types.md:104
+#: src/reference/reified-types.md:115
 msgid ""
-"`is` with a concrete right-hand side lowers to: load the object's exact type "
-"id, compare — a compile-time constant comparison when the static type "
-"already answers. The interface-RHS capability probe reads the linked "
-"`type_impls` table — the declared (type, interface) pairs — rather than the "
-"value's filled itable slots; a declared conformance answers even when the "
-"value was never boxed as that interface (see [Interfaces and "
-"dispatch](interfaces.md))."
+"rut answers \"what is this value's type?\" in exactly three places, each "
+"with one spelling:"
 msgstr ""
 
-#: src/reference/reified-types.md:112
+#: src/reference/reified-types.md:118
 msgid ""
-"`opaque` interacts with exactly one of these reads: `is` reads the **box's** "
-"own type, so every payload probe misses; only `opaque::downcast<T>`'s match "
-"test keeps reading the payload — the one legitimate see-through."
+"**Static** — `typeid T == typeid U`: the comparison folds to a constant per "
+"instantiation, and the if's dead-arm pruning takes over dispatch (a "
+"closed-union generic's per-member body is the shape — see the `typeid T` "
+"section above)."
 msgstr ""
 
-#: src/reference/reified-types.md:117
+#: src/reference/reified-types.md:122
+msgid ""
+"**Erased** — `opaque::downcast<T>(o) != nil`: the box's runtime type is "
+"checked, and the match hands the payload back (see [opaque — erasure and "
+"downcast](opaque.md))."
+msgstr ""
+
+#: src/reference/reified-types.md:125
+msgid ""
+"**Reflective** — the dynamic probe on an interface-sealed value (does the "
+"sealed value's concrete type declare this interface?) is the reflection "
+"plan's `get_implements<T>` door, not a language keyword; this page cites it "
+"rather than spelling it."
+msgstr ""
+
+#: src/reference/reified-types.md:130
+msgid ""
+"There is no fourth spelling: the old `is` type test is gone — `is` was an "
+"ordinary identifier from its removal on."
+msgstr ""
+
+#: src/reference/reified-types.md:133
+msgid ""
+"`opaque` interacts with exactly one of these reads: `downcast` reads the "
+"**box's** recorded runtime type — the payload's, on a rut box — so the "
+"recovered `?T` is the typed view of what was erased; the one legitimate "
+"see-through."
+msgstr ""
+
+#: src/reference/reified-types.md:138
 msgid "Boxing"
 msgstr ""
 
-#: src/reference/reified-types.md:119
+#: src/reference/reified-types.md:140
 msgid ""
 "Storing a value into an erasure box widens by the slot discipline: an "
 "integer box stores the 64-bit sign/zero-extended value, a float the 64-bit "
@@ -16171,15 +16146,15 @@ msgstr ""
 msgid ""
 "The union exists only in the type **grammar**; the compiler never interns a "
 "union runtime kind. There is no runtime union value, no subtyping, and no "
-"`is`/`when` support over unions (heterogeneous data goes through interfaces "
-"— see [Interfaces and dispatch](interfaces.md) — or enums, see "
+"`typeid`/`when` support over unions (heterogeneous data goes through "
+"interfaces — see [Interfaces and dispatch](interfaces.md) — or enums, see "
 "[Enums](enums.md))."
 msgstr ""
 
 #: src/reference/type-aliases.md:72
 msgid ""
 "**Value positions reject unions**: a union (or a union-alias name) in a "
-"param/field/return/let/`is` position is diagnosed as _bound-only_."
+"param/field/return/let position is diagnosed as _bound-only_."
 msgstr ""
 
 #: src/reference/type-aliases.md:74
@@ -20994,7 +20969,7 @@ msgid ""
 "([the Rc heap](rc-heap.md))."
 msgstr ""
 
-#: src/reference/host-fns.md:146 src/reference/frontend.md:170
+#: src/reference/host-fns.md:146 src/reference/frontend.md:171
 #: src/reference/cli.md:387
 msgid "Declaration mode"
 msgstr ""
@@ -22005,19 +21980,18 @@ msgid ""
 "`primitive bytes`, `primitive opaque`, and the integer widths' bodies are a "
 "top-level item in core's source, ambient by kind, in scope in every "
 "compilation unit with no `use` needed — their member contracts included. "
-"(`type_id<T>()` and `str(x)` are compiler syntax folded before name "
-"resolution — not prelude names.) Everything a program _calls_ is core's "
-"`pub` surface and resolves only through `use core::{ .. }` — the "
-"import-gated spellings: `panic`, the codec family "
-"(`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`), `capture_stacktrace`, and "
-"the constant `NAN`, plus every opt-in struct — the stack snapshot "
-"`StackTrace`, the disposal context `DisposalContext`, the weak reference "
-"`Weak<T>`, and the async pair (`Future<T>`, `RunContext`). The engine's "
-"weave itself never needs the import, only source that spells the names (a "
-"`cx: T` parameter, a launcher's `f: Future<T>`, a `downcast<Future<..>>`). "
-"The `[disposal]` marker needs NO import — the marker word is the "
-"designation, not a name. The ambient/gated split is documented in [Host fns "
-"and declaration files](host-fns.md) and [Modules and "
+"(`typeid T` and `str(x)` are compiler syntax folded before name resolution — "
+"not prelude names.) Everything a program _calls_ is core's `pub` surface and "
+"resolves only through `use core::{ .. }` — the import-gated spellings: "
+"`panic`, the codec family (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`), "
+"`capture_stacktrace`, and the constant `NAN`, plus every opt-in struct — the "
+"stack snapshot `StackTrace`, the disposal context `DisposalContext`, the "
+"weak reference `Weak<T>`, and the async pair (`Future<T>`, `RunContext`). "
+"The engine's weave itself never needs the import, only source that spells "
+"the names (a `cx: T` parameter, a launcher's `f: Future<T>`, a "
+"`downcast<Future<..>>`). The `[disposal]` marker needs NO import — the "
+"marker word is the designation, not a name. The ambient/gated split is "
+"documented in [Host fns and declaration files](host-fns.md) and [Modules and "
 "visibility](modules-and-visibility.md)."
 msgstr ""
 
@@ -22116,8 +22090,8 @@ msgid ""
 "// decode_utf8_lossy(b) -> str — `use core::{ .. }` resolves them.\n"
 "\n"
 "primitive opaque {\n"
-"    fn downcast<T>(o: Self) -> ?T;           // nil on mismatch; `x is T` "
-"probes\n"
+"    fn downcast<T>(o: Self) -> ?T;           // nil on mismatch; the checked "
+"recovery\n"
 "}\n"
 "```"
 msgstr ""
@@ -23504,7 +23478,7 @@ msgstr ""
 msgid "invariant"
 msgstr ""
 
-#: src/reference/frontend.md:19 src/reference/frontend.md:134
+#: src/reference/frontend.md:19 src/reference/frontend.md:135
 msgid "mechanism"
 msgstr ""
 
@@ -23736,10 +23710,11 @@ msgid "`=>` lambda bodies — decided by the scan below, not by binding powers"
 msgstr ""
 
 #: src/reference/frontend.md:109 src/reference/frontend.md:110
-#: src/reference/frontend.md:111 src/reference/frontend.md:113
-#: src/reference/frontend.md:114 src/reference/frontend.md:115
-#: src/reference/frontend.md:116 src/reference/frontend.md:117
-#: src/reference/frontend.md:118 src/reference/frontend.md:120
+#: src/reference/frontend.md:111 src/reference/frontend.md:112
+#: src/reference/frontend.md:113 src/reference/frontend.md:114
+#: src/reference/frontend.md:115 src/reference/frontend.md:116
+#: src/reference/frontend.md:117 src/reference/frontend.md:118
+#: src/reference/frontend.md:120
 msgid "left"
 msgstr ""
 
@@ -23768,11 +23743,7 @@ msgid "6"
 msgstr ""
 
 #: src/reference/frontend.md:112
-msgid "left; `is` non-assoc"
-msgstr ""
-
-#: src/reference/frontend.md:112
-msgid "`<` `>` `<=` `>=` `is`"
+msgid "`<` `>` `<=` `>=`"
 msgstr ""
 
 #: src/reference/frontend.md:113
@@ -23845,15 +23816,16 @@ msgstr ""
 msgid ""
 "Postfixes chain in one loop, so `p.value.x` and `arr[i].push(x)` compose "
 "without special cases. The assert `!` rides the same loop — `f!.x()`, `f![i] "
-"= v`, `f\"{f!}\"`; one `!` peels one `?` layer. `is` (type test) is a "
-"keyword; `as` is the only cast."
+"= v`, `f\"{f!}\"`; one `!` peels one `?` layer. `as` is the only cast; "
+"`typeid`/`typeof` are the type vocabulary's spellings (see [Reified types "
+"and layout](reified-types.md))."
 msgstr ""
 
-#: src/reference/frontend.md:127
+#: src/reference/frontend.md:128
 msgid "Lookahead"
 msgstr ""
 
-#: src/reference/frontend.md:129
+#: src/reference/frontend.md:130
 msgid ""
 "rut's grammar makes shallow peeking enough: statements are keyword-led, `{` "
 "never starts an expression, imports are flat, and paths are `::`\\-separated "
@@ -23861,91 +23833,91 @@ msgid ""
 "lookahead)."
 msgstr ""
 
-#: src/reference/frontend.md:134
+#: src/reference/frontend.md:135
 msgid "decision"
 msgstr ""
 
-#: src/reference/frontend.md:136
+#: src/reference/frontend.md:137
 msgid "item dispatch"
 msgstr ""
 
-#: src/reference/frontend.md:136
+#: src/reference/frontend.md:137
 msgid "peek 1 (`use` `const` `enum` `struct` `interface` `fn`)"
 msgstr ""
 
-#: src/reference/frontend.md:137
+#: src/reference/frontend.md:138
 msgid "statement vs expression-statement"
 msgstr ""
 
-#: src/reference/frontend.md:137
+#: src/reference/frontend.md:138
 msgid "peek 1 (leading keyword)"
 msgstr ""
 
-#: src/reference/frontend.md:138
+#: src/reference/frontend.md:139
 msgid "`for`\\-of vs C-style `for`"
 msgstr ""
 
-#: src/reference/frontend.md:138
+#: src/reference/frontend.md:139
 msgid "peek 4: `for ( let Ident <of or =>`"
 msgstr ""
 
-#: src/reference/frontend.md:139
+#: src/reference/frontend.md:140
 msgid "instance vs struct method"
 msgstr ""
 
-#: src/reference/frontend.md:139
+#: src/reference/frontend.md:140
 msgid "peek 4: `fn Ident ( <self? …>`"
 msgstr ""
 
-#: src/reference/frontend.md:140
+#: src/reference/frontend.md:141
 msgid "record literal vs path expression"
 msgstr ""
 
-#: src/reference/frontend.md:140
+#: src/reference/frontend.md:141
 msgid "peek 2: `Ident {` ⇒ literal"
 msgstr ""
 
-#: src/reference/frontend.md:141
+#: src/reference/frontend.md:142
 msgid "`when`\\-arm body form"
 msgstr ""
 
-#: src/reference/frontend.md:141
+#: src/reference/frontend.md:142
 msgid "peek 1 after `->` (`{` ⇒ block arm, else expression arm)"
 msgstr ""
 
-#: src/reference/frontend.md:142
+#: src/reference/frontend.md:143
 msgid "`if` atom vs statement"
 msgstr ""
 
-#: src/reference/frontend.md:142
+#: src/reference/frontend.md:143
 msgid ""
 "peek 2: `if (` in expression position ⇒ the if ATOM (statement-leading `if` "
 "is claimed by the statement grammar first)"
 msgstr ""
 
-#: src/reference/frontend.md:143
+#: src/reference/frontend.md:144
 msgid "postfix loop step"
 msgstr ""
 
-#: src/reference/frontend.md:143
+#: src/reference/frontend.md:144
 msgid "peek 1 (`.` `(` `[` `!`)"
 msgstr ""
 
-#: src/reference/frontend.md:144
+#: src/reference/frontend.md:145
 msgid "assignment target"
 msgstr ""
 
-#: src/reference/frontend.md:144
+#: src/reference/frontend.md:145
 msgid "no lookahead — parse, then validate"
 msgstr ""
 
-#: src/reference/frontend.md:146
+#: src/reference/frontend.md:147
 msgid ""
 "Two decisions need more than 4 tokens and use **scans** — read-only, "
 "commit-once, never a guess:"
 msgstr ""
 
-#: src/reference/frontend.md:149
+#: src/reference/frontend.md:150
 msgid ""
 "**Lambda vs parenthesized expression.** Scan to the matching `)`; it is a "
 "lambda iff `=>` follows the matching `)` (an optional `-> Type` may sit "
@@ -23953,7 +23925,7 @@ msgid ""
 "expression a tuple — `(a, b)`."
 msgstr ""
 
-#: src/reference/frontend.md:153
+#: src/reference/frontend.md:154
 msgid ""
 "**Generic call vs `<` comparison** (`Box<i32>(n)` vs `a < b > (c)`). Scan "
 "from the `<` tracking angle depth; a `>>`/`<<` consumed where a "
@@ -23963,25 +23935,25 @@ msgid ""
 "write `(a < b) > (c)`."
 msgstr ""
 
-#: src/reference/frontend.md:160
+#: src/reference/frontend.md:161
 msgid ""
 "Scans never mutate parser state. Peeking at arbitrary distance is allowed; "
 "checkpoint/rollback is not — the API does not exist, so the monotone-cursor "
 "invariant (debug-asserted) cannot be violated, even during error recovery."
 msgstr ""
 
-#: src/reference/frontend.md:164
+#: src/reference/frontend.md:165
 msgid "Recovery"
 msgstr ""
 
-#: src/reference/frontend.md:166
+#: src/reference/frontend.md:167
 msgid ""
 "Within a file the parser resynchronizes at `;`, `}`, or the token after a "
 "balanced block and keeps parsing — a file yields many diagnostics, not one. "
 "Resync only ever skips forward."
 msgstr ""
 
-#: src/reference/frontend.md:172
+#: src/reference/frontend.md:173
 msgid ""
 "The mode is chosen by file extension: `Mode::Impl` for `.rut`, `Mode::Decl` "
 "for `.d.rut`. Both share one grammar; declaration mode adds the surface "
@@ -23996,7 +23968,7 @@ msgid ""
 "[Host fns and declaration files](host-fns.md)."
 msgstr ""
 
-#: src/reference/frontend.md:185
+#: src/reference/frontend.md:186
 msgid ""
 "Declarations-only module scope is enforced by the parser itself: a statement "
 "at module top level is a syntax error, not a semantic one. The grammar "
@@ -24004,11 +23976,11 @@ msgid ""
 "[Modules and visibility](modules-and-visibility.md)."
 msgstr ""
 
-#: src/reference/frontend.md:190
+#: src/reference/frontend.md:191
 msgid "The AST"
 msgstr ""
 
-#: src/reference/frontend.md:192
+#: src/reference/frontend.md:193
 msgid ""
 "Nodes are plain records in one arena; children are `NodeId`s into it. Spans "
 "sit on every node; there are no `String` keys — names are `IdentId`s into an "
@@ -24020,59 +23992,59 @@ msgid ""
 "`IdentId` equality, never by text."
 msgstr ""
 
-#: src/reference/frontend.md:206
+#: src/reference/frontend.md:207
 msgid "// items\n"
 msgstr ""
 
-#: src/reference/frontend.md:211
+#: src/reference/frontend.md:212
 msgid ""
 "// fields first, then methods — a newtype keeps one\n"
 "              // synthesized `inner` field plus its body methods; a host\n"
 "              // struct is the same node with a host linkage (fields only)\n"
 msgstr ""
 
-#: src/reference/frontend.md:214
+#: src/reference/frontend.md:215
 msgid "// signatures only\n"
 msgstr ""
 
-#: src/reference/frontend.md:215
+#: src/reference/frontend.md:216
 msgid "// core's boot vocabulary\n"
 msgstr ""
 
-#: src/reference/frontend.md:217
+#: src/reference/frontend.md:218
 msgid ""
 "// .d.rut only\n"
 "    // statements\n"
 msgstr ""
 
-#: src/reference/frontend.md:220
+#: src/reference/frontend.md:221
 msgid "// expressions\n"
 msgstr ""
 
-#: src/reference/frontend.md:226
+#: src/reference/frontend.md:227
 msgid "// the block value; tail: Option\n"
 msgstr ""
 
-#: src/reference/frontend.md:228
+#: src/reference/frontend.md:229
 msgid "// the if ATOM (statement-if above)\n"
 msgstr ""
 
-#: src/reference/frontend.md:229
+#: src/reference/frontend.md:230
 msgid "// holes are NodeIds\n"
 msgstr ""
 
-#: src/reference/frontend.md:231
+#: src/reference/frontend.md:232
 msgid "// `expr as ty` — the one cast\n"
 msgstr ""
 
-#: src/reference/frontend.md:235
+#: src/reference/frontend.md:236
 msgid ""
 "Stable `NodeId`s are the rest of the pipeline's currency: the checker keys "
 "side tables by node id, diagnostics reach spans through them, and the LSP, "
 "formatter, and dumper hold copyable references with no reparenting."
 msgstr ""
 
-#: src/reference/frontend.md:239
+#: src/reference/frontend.md:240
 msgid ""
 "What the AST does **not** contain: no `new`, no `switch`/`case`, no `?.` or "
 "`??` — the grammar has no such forms (those words are ordinary identifiers, "
@@ -24080,11 +24052,11 @@ msgid ""
 "nodes either: the parse's grouping _is_ the tree."
 msgstr ""
 
-#: src/reference/frontend.md:244
+#: src/reference/frontend.md:245
 msgid "Diagnostics"
 msgstr ""
 
-#: src/reference/frontend.md:250
+#: src/reference/frontend.md:251
 msgid ""
 "One renderer serves every frontend stage: a primary `error:` line, the "
 "rustc-style `--> file:line:col` arrow (1-based line and char column; the "
@@ -24099,24 +24071,24 @@ msgid ""
 "methods)_ for a record literal whose site cannot see every field."
 msgstr ""
 
-#: src/reference/frontend.md:263
+#: src/reference/frontend.md:264
 msgid ""
 "The compile stops before IR if any diagnostic exists — a module with "
 "diagnostics never produces bytecode. See [Diagnostics, traces, and "
 "symbolication](diagnostics.md) for the runtime half of the story."
 msgstr ""
 
-#: src/reference/frontend.md:268
+#: src/reference/frontend.md:269
 msgid "The formatter"
 msgstr ""
 
-#: src/reference/frontend.md:270
+#: src/reference/frontend.md:271
 msgid ""
 "`rut fmt` (crate `rut-fmt`, CLI subcommand) reprints a parsed-clean module "
 "from the AST:"
 msgstr ""
 
-#: src/reference/frontend.md:273
+#: src/reference/frontend.md:274
 msgid ""
 "**Comment gap-scan** — comments live in the byte gaps between token spans, "
 "so the formatter recovers every `//` and block comment with zero "
@@ -24124,7 +24096,7 @@ msgid ""
 "runs at the enclosing indent."
 msgstr ""
 
-#: src/reference/frontend.md:277
+#: src/reference/frontend.md:278
 msgid ""
 "**Literals print verbatim** — a paren is kept exactly where the bare "
 "spelling would not re-parse to the same node; literals (numbers, strings, "
@@ -24134,20 +24106,20 @@ msgid ""
 "the formatter re-derives nothing else."
 msgstr ""
 
-#: src/reference/frontend.md:283
+#: src/reference/frontend.md:284
 msgid ""
 "**Tested invariants** — every corpus file formats, reparses clean, and is "
 "idempotent (`fmt(fmt(x)) == fmt(x)`); probe programs run through the full "
 "pipeline before and after formatting and log identical output."
 msgstr ""
 
-#: src/reference/frontend.md:286
+#: src/reference/frontend.md:287
 msgid ""
 "**Refusal law** — a source with diagnostics is refused: rendered "
 "diagnostics, exit 1, nothing rewritten. The formatter never guesses."
 msgstr ""
 
-#: src/reference/frontend.md:288
+#: src/reference/frontend.md:289
 msgid ""
 "**Style is the package's** — the nearest ancestor `rut.jsonc`'s `style` "
 "block sets `indent_width` (1–8, default 4) and `max_width` (≥ 20, default "
@@ -24155,11 +24127,11 @@ msgid ""
 "rut.jsonc](project-structure.md)."
 msgstr ""
 
-#: src/reference/frontend.md:293
+#: src/reference/frontend.md:294
 msgid "Testing"
 msgstr ""
 
-#: src/reference/frontend.md:295
+#: src/reference/frontend.md:296
 msgid ""
 "The corpus is the conformance suite: every `examples/**/*.rut`, "
 "`examples/**/*.d.rut`, and playground classic must parse with zero "
@@ -24383,9 +24355,9 @@ msgstr ""
 
 #: src/reference/compiler.md:57
 msgid ""
-"`is` expressions resolve their right-hand side to a concrete type or an "
-"interface instantiation id; `is` on an erasure-typed receiver answers by the "
-"box (see [opaque — erasure and downcast](opaque.md))."
+"`typeid` expressions resolve their type operand to the type table's identity "
+"row and fold to a constant; an unknown spelling is the one diagnostic (see "
+"[Reified types and layout](reified-types.md))."
 msgstr ""
 
 #: src/reference/compiler.md:60
@@ -24423,19 +24395,22 @@ msgstr ""
 
 #: src/reference/compiler.md:80
 msgid ""
-"**`is` folding** — when the receiver's static type already answers the "
-"question (a concrete receiver, `d: I is I`), the expression folds to a "
-"constant and an always-true/false lint fires."
+"**The `typeid` comparison fold** — when BOTH sides of an `==`/`!=` are "
+"`typeid` spellings, the comparison folds to a constant per instantiation "
+"(`typeid T == typeid U`): the if lowerings prune the dead arm, which then "
+"neither compiles nor typechecks — the closed-union generic's per-member "
+"dispatch (`calc::sqrt<T>`'s shape). A literal-true condition keeps the "
+"both-arms compile (the arms-agree diagnostic stays)."
 msgstr ""
 
-#: src/reference/compiler.md:83
+#: src/reference/compiler.md:87
 msgid ""
 "**Union bounds** — a generic parameter's `requires T1 | T2` bound is checked "
 "at every site that completes the substitution ([Type aliases and union "
 "bounds](type-aliases.md))."
 msgstr ""
 
-#: src/reference/compiler.md:86
+#: src/reference/compiler.md:90
 msgid ""
 "**Interface bounds** — a `T requires I` bound admits exactly the types whose "
 "head names `I`: the declaration is read once, when `T` is chosen (at a "
@@ -24444,7 +24419,7 @@ msgid ""
 "([Interfaces and dispatch](interfaces.md))."
 msgstr ""
 
-#: src/reference/compiler.md:92
+#: src/reference/compiler.md:96
 msgid ""
 "**The crossing rule** — an `entry fn`'s published signature may only use "
 "types that cross the host boundary: primitives, `str`, `bytes`, `opaque`, "
@@ -24453,28 +24428,28 @@ msgid ""
 "load time ([The host boundary](../core-concepts/host-boundary.md))."
 msgstr ""
 
-#: src/reference/compiler.md:98
+#: src/reference/compiler.md:102
 msgid ""
 "There is no orphan rule to enforce — nothing registers. Conformance is "
-"proved once at the type's `impl` clause; every boundary, bound, and `is` "
-"probe reads that declaration, never a program-wide search."
+"proved once at the type's `impl` clause; every boundary and generic bound "
+"reads that declaration, never a program-wide search."
 msgstr ""
 
-#: src/reference/compiler.md:102
+#: src/reference/compiler.md:106
 msgid "Monomorphization"
 msgstr ""
 
-#: src/reference/compiler.md:104
+#: src/reference/compiler.md:108
 msgid ""
 "Generic functions never reach a binary. The checker's instantiation queue "
 "compiles one concrete copy per substitution; the queue closes because "
 "instantiating a body can enqueue more. Instantiation names (`[i32]`, "
-"`JsonArr<f32>`) are synthesized into the shared interner, and `type_id<T>()` "
+"`JsonArr<f32>`) are synthesized into the shared interner, and `typeid T` "
 "folds to a constant from the type table at this point — it never executes at "
 "runtime."
 msgstr ""
 
-#: src/reference/compiler.md:111
+#: src/reference/compiler.md:115
 msgid ""
 "The same law fixes WHERE an instantiation compiles: where the body lives. "
 "`[i64]` is one type program-wide, and a generic declaration's owner is its "
@@ -24485,7 +24460,7 @@ msgid ""
 "code."
 msgstr ""
 
-#: src/reference/compiler.md:119
+#: src/reference/compiler.md:123
 msgid ""
 "There is no splice lane and no `inline` flag left: **every module links**. A "
 "struct's methods cross on the surface's inherent rows (the ordinary call "
@@ -24496,21 +24471,21 @@ msgid ""
 "structure and rut.jsonc](project-structure.md)."
 msgstr ""
 
-#: src/reference/compiler.md:128
+#: src/reference/compiler.md:132
 msgid "The type lattice"
 msgstr ""
 
-#: src/reference/compiler.md:130
+#: src/reference/compiler.md:134
 msgid ""
 "In a no-JIT VM, compile-time type knowledge is the only knowledge. The IR "
 "tracks a per-value lattice:"
 msgstr ""
 
-#: src/reference/compiler.md:137
+#: src/reference/compiler.md:141
 msgid "**Exact types** compile to direct calls and known layouts."
 msgstr ""
 
-#: src/reference/compiler.md:138
+#: src/reference/compiler.md:142
 msgid ""
 "**Interface-typed values** (`s: Drawable`) are unsized: the payload lives in "
 "a heap cell and the slot stores the cell handle. One indirect itable call "
@@ -24520,7 +24495,7 @@ msgid ""
 "devirtualizes at body-compile time and the dispatch overhead is zero."
 msgstr ""
 
-#: src/reference/compiler.md:146
+#: src/reference/compiler.md:150
 msgid ""
 "**Erasure sits off the lattice.** The `opaque` primitive is reached only "
 "through the type-call `opaque(v)`, and `opaque::downcast<T>(o)` is the "
@@ -24532,14 +24507,14 @@ msgid ""
 "through `opaque` is JIT behavior and does not exist."
 msgstr ""
 
-#: src/reference/compiler.md:155
+#: src/reference/compiler.md:159
 msgid ""
 "**The window tier** parallels interface widening: a concrete `[T]` has the "
 "fixed-length `?[T]` window tier above it. The element type is part of the "
 "type's identity; a window is never boxed or erased beyond its `?` box."
 msgstr ""
 
-#: src/reference/compiler.md:160
+#: src/reference/compiler.md:164
 msgid ""
 "The intended program shape: exact types on the hot path, interface-typed "
 "values where polymorphism is real, `opaque` only inside heterogeneous "
@@ -24547,34 +24522,34 @@ msgid ""
 "non-storage function boundaries."
 msgstr ""
 
-#: src/reference/compiler.md:165
+#: src/reference/compiler.md:169
 msgid "Optimization"
 msgstr ""
 
-#: src/reference/compiler.md:167
+#: src/reference/compiler.md:171
 msgid "A fixed pipeline with no flags:"
 msgstr ""
 
-#: src/reference/compiler.md:169
+#: src/reference/compiler.md:173
 msgid ""
-"**Folding** — constant arithmetic, `type_id<T>()`, statically-decided `is` "
-"probes, dead branches."
+"**Folding** — constant arithmetic, `typeid T`, folded typeid comparisons, "
+"dead branches."
 msgstr ""
 
-#: src/reference/compiler.md:171
+#: src/reference/compiler.md:175
 msgid ""
 "**Inlining** — single-callee calls and small bodies (a callee op-count "
 "budget). Cross-module inlining after linking is future work; binaries carry "
 "no cross-function inlined code."
 msgstr ""
 
-#: src/reference/compiler.md:174
+#: src/reference/compiler.md:178
 msgid ""
 "**CSE / LICM** over pure operations — type-id loads, downcast checks, field "
 "loads on immutable records."
 msgstr ""
 
-#: src/reference/compiler.md:176
+#: src/reference/compiler.md:180
 msgid ""
 "**Peephole + SROA** — the rewriters re-intern operand pools on register "
 "remap, so pool sharing stays consistent (see [Typed "
@@ -24583,24 +24558,24 @@ msgid ""
 "refcount zero), so its mint is never deleted."
 msgstr ""
 
-#: src/reference/compiler.md:181
+#: src/reference/compiler.md:185
 msgid ""
 "**Pattern lowering** — downcast chains become one type-id load plus a jump "
 "table; `when` on enums lowers to `brtable` over the member slot."
 msgstr ""
 
-#: src/reference/compiler.md:184
+#: src/reference/compiler.md:188
 msgid ""
 "The pipeline is honest by construction: there is no tier-2 to fall back on, "
 "so the emitted code must be right the first time. Every gate measures "
 "against the example programs and the benchmark corpus."
 msgstr ""
 
-#: src/reference/compiler.md:188 src/reference/typed-bytecode.md:173
+#: src/reference/compiler.md:192 src/reference/typed-bytecode.md:172
 msgid "Async lowering"
 msgstr ""
 
-#: src/reference/compiler.md:190
+#: src/reference/compiler.md:194
 msgid ""
 "`async fn` compiles to a state machine: each `await` is a checkpoint state "
 "in the hidden frame, resume dispatch is the existing jump-table op, locals "
@@ -24611,11 +24586,11 @@ msgid ""
 "futures](launched-futures.md)."
 msgstr ""
 
-#: src/reference/compiler.md:198 src/reference/module-binary.md:139
+#: src/reference/compiler.md:202 src/reference/module-binary.md:139
 msgid "Determinism"
 msgstr ""
 
-#: src/reference/compiler.md:200
+#: src/reference/compiler.md:204
 msgid ""
 "Same source + same dependency versions + same compiler version ⇒ "
 "byte-identical output. Serialization is ordered and little-endian "
@@ -24959,7 +24934,7 @@ msgid "type machine"
 msgstr ""
 
 #: src/reference/typed-bytecode.md:92
-msgid "`TidOf`, `IsType`, `IsIface`, `Unbox`, `Box`"
+msgid "`TidOf`, `Unbox`, `Box`"
 msgstr ""
 
 #: src/reference/typed-bytecode.md:92
@@ -25185,7 +25160,7 @@ msgstr ""
 #: src/reference/typed-bytecode.md:134
 msgid ""
 "**Nothing static.** What the type table answers is a constant, never an op: "
-"`type_id<T>()` folds at compile time. An array's length is runtime state, so "
+"`typeid T` folds at compile time. An array's length is runtime state, so "
 "`.len()` is a fused native, not a constant. Hence no `typeid` op."
 msgstr ""
 
@@ -25209,25 +25184,19 @@ msgid ""
 msgstr ""
 
 #: src/reference/typed-bytecode.md:153
-msgid "`is` and `downcast` lowering"
+msgid "The type question's lowering"
 msgstr ""
 
 #: src/reference/typed-bytecode.md:155
 msgid ""
-"`x is T` with concrete `T`: one `TidOf` + an integer compare. On an erasure "
-"box, `is` answers **by the box** — it misses for every payload type; "
-"`downcast` is the only see-through."
+"`typeid T == typeid U` with both sides static spellings: a constant — the "
+"checker folded it, no op runs. Inside a template-placeholder body the "
+"comparison stays a runtime compare (two `Const` rows the materialization "
+"remaps per substitution); a closed-union generic is enumerated per member at "
+"pack time, where the fold is honest per member — `calc::sqrt<T>`'s dispatch."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:158
-msgid ""
-"`x is I` with interface `I`: one `IsIface` over the program's `type_impls` "
-"pairs (the declared-conformance table — a type implements `I` only where its "
-"head names it), pure in `(recv, want)`, so repeated probes CSE and invariant "
-"ones hoist."
-msgstr ""
-
-#: src/reference/typed-bytecode.md:162
+#: src/reference/typed-bytecode.md:161
 msgid ""
 "`opaque::downcast<T>(o)` (yielding `?T`): `TidOf`; branch on the compare "
 "against `T`'s id; `Unbox` on the hit arm, a nil box on the miss. The check "
@@ -25238,39 +25207,39 @@ msgid ""
 "check."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:170
+#: src/reference/typed-bytecode.md:169
 msgid ""
-"Statically-answered `is` expressions never emit an op — the checker folded "
+"Statically-answered type questions never emit an op — the checker folded "
 "them ([The compiler pipeline](compiler.md))."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:175
+#: src/reference/typed-bytecode.md:174
 msgid "`async fn` compiles to a state machine with **zero extra opcodes**:"
 msgstr ""
 
-#: src/reference/typed-bytecode.md:177
+#: src/reference/typed-bytecode.md:176
 msgid ""
 "Each `await` is a checkpoint state — one enum-member-style singleton per "
 "suspension point, stored in the hidden frame's state field."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:179
+#: src/reference/typed-bytecode.md:178
 msgid "Resume dispatch is the existing `BrTable` over that state."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:180
+#: src/reference/typed-bytecode.md:179
 msgid ""
 "Locals live across suspension as cell-backed frame fields (`GetF`/`SetF`)."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:182
+#: src/reference/typed-bytecode.md:181
 msgid ""
 "The driven half is an ordinary `CallI` through the `Future<T>` struct's "
 "designated yield slot (the engine ABI — the vtable row is keyed by the "
 "hidden frame type, never spelled in source); suspension is a plain `Ret`."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:187
+#: src/reference/typed-bytecode.md:186
 msgid ""
 "The async plan rides the version gate like every surface change (v20 carried "
 "the closed `Future` struct) — bundles and binaries from different compiler "
@@ -25279,11 +25248,11 @@ msgid ""
 "[Async and await](async.md)."
 msgstr ""
 
-#: src/reference/typed-bytecode.md:193
+#: src/reference/typed-bytecode.md:192
 msgid "Budget hooks in the stream"
 msgstr ""
 
-#: src/reference/typed-bytecode.md:195
+#: src/reference/typed-bytecode.md:194
 msgid ""
 "The only budget artifacts in the op stream are `LoopHead` markers: loop "
 "back-edges are natural checkpoints where fuel is accounted ([Resource limits "
@@ -25573,16 +25542,16 @@ msgid ""
 "table — the fixed primitive prefix — is shared by every module, and each "
 "module's remaining types append after it. Every type id reachable from a "
 "type descriptor, interface signature, constant, function signature, or op "
-"operand is remapped at link, and `type_id<T>()` constants rebase with "
-"everything else."
+"operand is remapped at link, and `typeid T` constants rebase with everything "
+"else."
 msgstr ""
 
 #: src/reference/module-binary.md:177
 msgid ""
-"`type_id<T>()` values are `u32`, comparable, and unique per _instantiated_ "
-"type within a VM run: `[f32]` ≠ `[f64]`, `[?i32]` ≠ `[i32]` (the element "
-"type is part of the identity), and `Point` = `Point` across modules — "
-"identity is assigned at link ([Reified types and layout](reified-types.md))."
+"`typeid T` values are `u32`, comparable, and unique per _instantiated_ type "
+"within a VM run: `[f32]` ≠ `[f64]`, `[?i32]` ≠ `[i32]` (the element type is "
+"part of the identity), and `Point` = `Point` across modules — identity is "
+"assigned at link ([Reified types and layout](reified-types.md))."
 msgstr ""
 
 #: src/reference/module-binary.md:183
@@ -25604,95 +25573,96 @@ msgid ""
 "slots a type fills are decided at its boxing sites — the boundaries where "
 "the declaration admitted the value — and reach every call site from there. A "
 "type that never crosses an interface-typed boundary fills nothing; the "
-"declared `type_impls` pairs remain the conformance truth for `is`."
+"declared `type_impls` pairs remain the conformance truth (the reflection "
+"door reads them; see [Reified types and layout](reified-types.md))."
 msgstr ""
 
-#: src/reference/module-binary.md:197
+#: src/reference/module-binary.md:198
 msgid "Verification (load time)"
 msgstr ""
 
-#: src/reference/module-binary.md:199
+#: src/reference/module-binary.md:200
 msgid ""
 "Before any code executes, the verifier re-checks every function in the "
 "binary:"
 msgstr ""
 
-#: src/reference/module-binary.md:202 src/reference/bundles.md:461
+#: src/reference/module-binary.md:203 src/reference/bundles.md:461
 msgid "check"
 msgstr ""
 
-#: src/reference/module-binary.md:202
+#: src/reference/module-binary.md:203
 msgid "rule"
 msgstr ""
 
-#: src/reference/module-binary.md:204
+#: src/reference/module-binary.md:205
 msgid "register range"
 msgstr ""
 
-#: src/reference/module-binary.md:204
+#: src/reference/module-binary.md:205
 msgid ""
 "every register operand \\< the function's register-file size; `NOREG` legal "
 "only where an optional operand is defined"
 msgstr ""
 
-#: src/reference/module-binary.md:205
+#: src/reference/module-binary.md:206
 msgid "pool spans"
 msgstr ""
 
-#: src/reference/module-binary.md:205
+#: src/reference/module-binary.md:206
 msgid ""
 "every `(off, argc)` span lands inside its function's `argv` / `labels` pool"
 msgstr ""
 
-#: src/reference/module-binary.md:206
+#: src/reference/module-binary.md:207
 msgid "type operands"
 msgstr ""
 
-#: src/reference/module-binary.md:206
+#: src/reference/module-binary.md:207
 msgid "every type id names a row of the type table"
 msgstr ""
 
-#: src/reference/module-binary.md:207
+#: src/reference/module-binary.md:208
 msgid "jump targets"
 msgstr ""
 
-#: src/reference/module-binary.md:207
+#: src/reference/module-binary.md:208
 msgid "every `jmp`/`br`/`brtable` target is in range"
 msgstr ""
 
-#: src/reference/module-binary.md:208
+#: src/reference/module-binary.md:209
 msgid "call arity"
 msgstr ""
 
-#: src/reference/module-binary.md:208
+#: src/reference/module-binary.md:209
 msgid "call argument counts match the callee's declared signature"
 msgstr ""
 
-#: src/reference/module-binary.md:209
+#: src/reference/module-binary.md:210
 msgid "enum members"
 msgstr ""
 
-#: src/reference/module-binary.md:209
+#: src/reference/module-binary.md:210
 msgid "`EnumNew` member indices in range, target actually an enum"
 msgstr ""
 
-#: src/reference/module-binary.md:210
+#: src/reference/module-binary.md:211
 msgid "interface slots"
 msgstr ""
 
-#: src/reference/module-binary.md:210
+#: src/reference/module-binary.md:211
 msgid "`CallI` slot ids name a row of the global iface-slot table"
 msgstr ""
 
-#: src/reference/module-binary.md:211
+#: src/reference/module-binary.md:212
 msgid "host thunks"
 msgstr ""
 
-#: src/reference/module-binary.md:211
+#: src/reference/module-binary.md:212
 msgid "bodyless functions are skipped (nothing to verify)"
 msgstr ""
 
-#: src/reference/module-binary.md:213
+#: src/reference/module-binary.md:214
 msgid ""
 "A failed verification is a **load error** naming the module and function — "
 "`function name (#i): op @pc: message`. Corrupted binaries never execute. "
@@ -25701,37 +25671,36 @@ msgid ""
 "misbehaving at runtime."
 msgstr ""
 
-#: src/reference/module-binary.md:219
+#: src/reference/module-binary.md:220
 msgid "The constant pool and load-time expressions"
 msgstr ""
 
-#: src/reference/module-binary.md:221
+#: src/reference/module-binary.md:222
 msgid ""
 "Module-level `const` initializers must be **load-time literals** — the "
 "checker accepts an `Int`, `Float`, `Str`, or `Bool` literal only:"
 msgstr ""
 
-#: src/reference/module-binary.md:228
+#: src/reference/module-binary.md:229
 msgid ""
-"An operator, an enum member, a record literal, an array literal, "
-"`type_id<T>()`, or `[v; n]` is refused there; a call to a user function is "
-"the same compile error — there is no deferred evaluation. The literal that "
-"survives becomes a constant-pool entry at emit."
+"An operator, an enum member, a record literal, an array literal, `typeid T`, "
+"or `[v; n]` is refused there; a call to a user function is the same compile "
+"error — there is no deferred evaluation. The literal that survives becomes a "
+"constant-pool entry at emit."
 msgstr ""
 
-#: src/reference/module-binary.md:234
+#: src/reference/module-binary.md:235
 msgid ""
-"`type_id<T>()`, wherever it is spelled, never executes: it folds to a "
-"constant from the type table. `debug` position folding and trace "
-"symbolication are covered in [Diagnostics, traces, and "
-"symbolication](diagnostics.md)."
+"`typeid T`, wherever it is spelled, never executes: it folds to a constant "
+"from the type table. `debug` position folding and trace symbolication are "
+"covered in [Diagnostics, traces, and symbolication](diagnostics.md)."
 msgstr ""
 
-#: src/reference/module-binary.md:239 src/reference/symbol-stripping.md:153
+#: src/reference/module-binary.md:240 src/reference/symbol-stripping.md:153
 msgid "What is not here"
 msgstr ""
 
-#: src/reference/module-binary.md:241
+#: src/reference/module-binary.md:242
 msgid ""
 "A `.d.rut` declaration surface does not produce a binary — it has no bodies, "
 "so it compiles to a signature surface only ([Host fns and declaration "

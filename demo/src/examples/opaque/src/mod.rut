@@ -1,6 +1,6 @@
 // opaque: explicit type erasure with checked recovery.
 // opaque(v) forgets the static type, keeps the runtime type FOR
-// downcast; `is` names the BOX, never the payload. Recovery is
+// downcast. Recovery is
 // opaque::downcast<T> -> `?T` — the nullable. A
 // match IS the box's inner cell (the alias law: writes through the
 // recovery are the source's, in both directions, through every holder);
@@ -44,7 +44,7 @@ fn erase_and_recover() {
     let wrong = opaque::downcast<i32>(box2); // wrong type: nil, no trap
     log.info(f"sour? {opaque::downcast<Flavor>(box2) != nil} wrong? {wrong == nil}");
     log.info(
-        f"is str: {box3 is str}", // `is` names the box — misses every payload type; downcast recovers
+        f"str recovers: {opaque::downcast<str>(box3) != nil}", // the box's payload question is downcast's — the check and the recovery in one spelling
     );
 }
 
@@ -94,7 +94,7 @@ fn nested() {
     let boxes: [opaque] =
         [opaque(Point { x: 3, y: 4 }), opaque("two"), opaque(Point { x: 5, y: 6 })];
     log.info(
-        f"{boxes.len()} boxes; first is Point: {boxes[0] is Point}", // `is` needs a cell/interface RHS and names the BOX — the payload misses; recover via `opaque::downcast<T>`
+        f"{boxes.len()} boxes; first recovers: {opaque::downcast<Point>(boxes[0]) != nil}", // the payload question is downcast's — recover via `opaque::downcast<T>`
     );
     let arr: [opaque] = [opaque(5)];
     log.info(f"arr {arr.len()}");

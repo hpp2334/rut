@@ -178,7 +178,6 @@ pub(crate) fn expr_ty<'a>(
             })
         }
         ExprRef::Cast(h) => Some(Ty::of(ast, h.get(ast).ty)),
-        ExprRef::Is(_) => Some(Ty::named("bool")),
         ExprRef::Binary(h) => {
             let d = h.get(ast);
             match d.op {

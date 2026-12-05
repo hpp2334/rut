@@ -293,7 +293,7 @@ counts as multiple. Mis-analysis cannot produce wrong code — an
 uncertain origin costs an itable hop, never a wrong static bind.
 
 **The use-both gate**: spelling an interface's name — a type
-annotation, a generic bound, an `is` test — requires the interface's
+annotation, a generic bound — requires the interface's
 `use` at the calling module (the diagnostic names the missing head).
 Calls need less: a concrete receiver binds the type's own inherent
 member, and an interface-typed value dispatches through the
@@ -302,29 +302,25 @@ it. The gate is a naming position, not a dispatch condition, so a
 foreign interface can never silently change what a call site means
 (scope changes spelling, never meaning).
 
-## Type tests — `is`
+## Type questions
 
-`expr is Type` → `bool`, at relational precedence, non-associative.
-The right-hand side is a naming position: a concrete type or a bare
-interface name/instantiation.
+rut has no `is` keyword: the static identity question is `typeid`'s,
+and the erased value's question is `opaque::downcast`'s.
 
-- **Concrete RHS — exact-type test**: true when the value's exact
-  struct *is* `T`. With no inheritance this is a single
-  descriptor lookup.
-- **Interface RHS — declared-capability probe**: true when the value's
-  concrete type's declaration names that interface instantiation. The
-  linked program carries a `type_impls` table — the declared
-  (type, interface) pairs — and the probe reads it. A type that
-  implements `I` answers `is I` whether or not a value of it was ever
-  boxed as `I`.
-- **No flow sensitivity**: `if (x is Shape) { .. }` grants nothing —
-  no narrowing, no widening. The keyword answers; it does not admit.
-- **Static folds**: when the receiver's static type already answers,
-  the result is a compile-time constant, with an always-true/false
-  lint. On an exact receiver whose declaration this unit can see, the
-  declared pair decides at compile time; a used type's row defers to
-  the linked runtime table.
-- `is` is total: never traps, yields only `bool`.
+- **Static — `typeid T == typeid U`**: the comparison folds to a
+  constant per instantiation (see
+  [Reified types and layout](reified-types.md)). An interface
+  instantiation is its own identity row, so `typeid Shape == typeid
+  Shape` is true while `typeid Circle == typeid Shape` is false —
+  widening does not rename the value's row.
+- **Erased — `opaque::downcast<T>(o) != nil`**: the check and the
+  recovery in one spelling (see
+  [opaque — erasure and downcast](opaque.md)). Interface-typed values
+  cannot be erased, so the recovery lane never meets an interface
+  object.
+- The declared `type_impls` table remains the conformance truth —
+  the reflection plan's `get_implements<T>` door (not yet in the
+  language) reads it; no keyword probes it.
 
 ## `for..of` — the sequence law
 
@@ -436,8 +432,8 @@ The model trades three guarantees for its one mechanism, on purpose:
 - **Package-local conformances do not cross.** A type whose required
   members are `pub(pkg)` is admitted inside its own package, but a
   consumer's boundary refuses it — the consumer cannot see the member
-  signatures. The linked runtime `is` probe still answers from the
-  owner's declaration row (a probe is not an admission).
+  signatures. The declared row is the owner's truth wherever it is
+  reachable from (an admission is not the declaration).
 - **Wrappers at every primitive boundary.** Because primitives cannot
   carry an `impl` clause, every polymorphic hand-off of a primitive
   spells a wrapper construction — `dump(JsonI64(64))`, per call site.

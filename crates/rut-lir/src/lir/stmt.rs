@@ -727,7 +727,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.compile_expr(cond, Some(TY_BOOL))?;
                 let cond_reg = self.last_reg;
                 // the folded law: a compile-time-constant condition (the
-                // `is` exact-fold's per-member dispatch) selects its arm
+                // typeid comparison's per-member dispatch) selects its arm
                 // HERE — the dead arm neither compiles nor typechecks, so
                 // the live arm may name members the dead one could not
                 // (calc's `sqrt<T>` shape: the f32 member's body calls

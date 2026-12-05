@@ -1,5 +1,5 @@
 //! Control expressions: `when`, the if EXPRESSION, `await`, the async
-//! block, `is`, `as` — and the when ARM (shared by stmt/expr `when`).
+//! block, `as` — and the when ARM (shared by stmt/expr `when`).
 
 use crate::ast::expr::ExprRef;
 use crate::ast::handle::Handle;
@@ -49,11 +49,12 @@ pub struct AsyncBlockNode {
     pub body: Handle<crate::ast::expr::BlockNode>,
 }
 
-/// `expr is Type` — relational, non-associative
+/// `typeid T` — the type-identity VALUE (a `u32`, folded at compile
+/// time): one type operand in expression position, no parenthesized
+/// call form. Aliases expand first at lowering.
 #[derive(Clone, Debug)]
-pub struct IsNode {
+pub struct TypeidNode {
     pub span: Span,
-    pub expr: ExprRef,
     pub ty: TyRef,
 }
 
@@ -71,5 +72,5 @@ slot_alloc!(WhenExprNode, ExprRef::WhenExpr);
 slot_alloc!(IfExprNode, ExprRef::If);
 slot_alloc!(AwaitNode, ExprRef::Await);
 slot_alloc!(AsyncBlockNode, ExprRef::AsyncBlock);
-slot_alloc!(IsNode, ExprRef::Is);
+slot_alloc!(TypeidNode, ExprRef::Typeid);
 slot_alloc!(CastNode, ExprRef::Cast);

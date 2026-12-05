@@ -44,8 +44,9 @@ The keyword set is exactly:
 | `else` | `while` | `for` | `of` |
 | `return` | `when` | `enum` | `struct` |
 | `interface` | `requires` | `use` | `pub` |
-| `static` | `async` | `await` | `is` |
-| `host` | `true` | `false` | `nil` |
+| `static` | `async` | `await` | `typeid` |
+| `typeof` | `host` | `true` | `false` |
+| `nil` | | | |
 
 `const` is the binding head in both scopes: inside a body it is the
 shallow reassignment opt-out, and at module scope it declares the
@@ -54,7 +55,7 @@ load-time constant (see
 old seat in the table; the word `mut` itself is an ordinary identifier
 now. Because `const` is a binding head, a binding may not be NAMED
 `const` (`let const = 1;` eats the ordinary "expected a binding name"
-error), while retired words like `null` and `var` stay nameable.
+error), while retired words like `null`, `var`, and `is` stay nameable.
 
 Contextual words — ordinary identifiers elsewhere:
 

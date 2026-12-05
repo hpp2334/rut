@@ -1,12 +1,11 @@
-//! The closed-union dispatch: `x is <prim>` folds (prims carry no
-//! identity bits — the test is compile-time), and the if lowerings
+//! The closed-union dispatch: `typeid T == typeid <prim>` folds (the
+//! static type question answers at compile time), and the if lowerings
 //! prune the dead arm of a folded condition, which then neither
 //! compiles nor typechecks. The pair is `calc`'s `sqrt<T>` shape: a
 //! generic body over `T requires f32 | f64` routes per member, and the
 //! live arm may name members the dead one could not (an f64-only fn in
-//! the f64 arm). The interface folds and literal-true conditions keep
-//! today's both-arms compile (the agreement diagnostic stays — see
-//! if_expr.rs).
+//! the f64 arm). Literal-true conditions keep today's both-arms
+//! compile (the agreement diagnostic stays — see if_expr.rs).
 
 use rut_driver::Mode;
 use rut_vm::interp::Vm;
@@ -55,14 +54,14 @@ fn run_main(src: &str) -> i32 {
 // ---- the fold itself ----
 
 #[test]
-fn prim_is_folds_both_ways() {
+fn prim_typeid_compares_folds_both_ways() {
     let v = run_main(
         r#"
 entry fn main() -> i32 {
-    let f: f32 = 1.5;
-    let d: f64 = 2.5;
-    (f is f32 as i32) * 1000 + (f is f64 as i32) * 100
-        + (d is f64 as i32) * 10 + (d is f32 as i32)
+    ((typeid f32 == typeid f32) as i32) * 1000
+        + ((typeid f32 == typeid f64) as i32) * 100
+        + ((typeid f64 == typeid f64) as i32) * 10
+        + ((typeid f64 == typeid f32) as i32)
 }
 "#,
     );
@@ -70,15 +69,19 @@ entry fn main() -> i32 {
 }
 
 #[test]
-fn prim_is_folds_on_a_literal_receiver() {
+fn prim_typeid_compares_folds_in_a_generic_body() {
     let v = run_main(
         r#"
+fn width<T requires f32 | f64>() -> i32 {
+    ((typeid T == typeid f32) as i32) * 10 + ((typeid T == typeid f64) as i32)
+}
+
 entry fn main() -> i32 {
-    (2.5f64 is f64 as i32) * 10 + (2.5f64 is f32 as i32)
+    width<f32>() * 100 + width<f64>()
 }
 "#,
     );
-    assert_eq!(v, 10);
+    assert_eq!(v, 1001);
 }
 
 // ---- the pruning: the dead arm never typechecks ----
@@ -92,7 +95,7 @@ fn folded_dispatch_prunes_the_dead_arm() {
 fn only64(v: f64) -> f64 { v + 0.0 }
 
 fn pick<T requires f32 | f64>(x: T) -> T {
-    if (x is f32) { x } else { only64(x) }
+    if (typeid T == typeid f32) { x } else { only64(x) }
 }
 
 entry fn main() -> i32 {
@@ -110,7 +113,7 @@ fn folded_dispatch_selects_through_an_else_if_chain() {
     let v = run_main(
         r#"
 fn width<T requires f32 | f64>(x: T) -> i32 {
-    if (x is f32) { 32 } else if (x is f64) { 64 } else { 0 }
+    if (typeid T == typeid f32) { 32 } else if (typeid T == typeid f64) { 64 } else { 0 }
 }
 
 entry fn main() -> i32 {
@@ -129,7 +132,7 @@ fn folded_dispatch_in_the_value_form() {
 fn only64(v: f64) -> f64 { v * 2.0 }
 
 fn pick<T requires f32 | f64>(x: T) -> f64 {
-    if (x is f32) { 1.0 } else { only64(x) }
+    if (typeid T == typeid f32) { 1.0 } else { only64(x) }
 }
 
 entry fn main() -> i32 {
@@ -147,7 +150,7 @@ fn folded_dispatch_in_the_tail_statement_form() {
 fn only64(v: f64) -> f64 { v * 3.0 }
 
 fn pick<T requires f32 | f64>(x: T) -> f64 {
-    if (x is f32) {
+    if (typeid T == typeid f32) {
         2.0
     } else {
         only64(x)
@@ -167,10 +170,9 @@ fn no_else_form_runs_only_the_live_arm() {
     let v = run_main(
         r#"
 entry fn main() -> i32 {
-    let d: f64 = 1.0;
     let n = 0;
-    if (d is f32) { n = 10; }
-    if (d is f64) { n = n + 1; }
+    if (typeid f64 == typeid f32) { n = 10; }
+    if (typeid f64 == typeid f64) { n = n + 1; }
     n
 }
 "#,
@@ -183,7 +185,7 @@ fn explicit_type_argument_picks_the_member() {
     let v = run_main(
         r#"
 fn width<T requires f32 | f64>(x: T) -> i32 {
-    if (x is f32) { 32 } else { 64 }
+    if (typeid T == typeid f32) { 32 } else { 64 }
 }
 
 entry fn main() -> i32 {
@@ -201,7 +203,7 @@ fn a_union_bound_rejects_out_of_union_members() {
     let msg = one_diag(
         r#"
 fn width<T requires f32 | f64>(x: T) -> i32 {
-    if (x is f32) { 32 } else { 64 }
+    if (typeid T == typeid f32) { 32 } else { 64 }
 }
 
 entry fn main() -> i32 {
@@ -214,35 +216,13 @@ entry fn main() -> i32 {
 
 #[test]
 fn literal_true_still_compiles_both_arms() {
-    // the pruning is the `is` fold's dispatch, not a general
-    // constant-folding law: the agreement diagnostic keeps firing on a
-    // literal condition (if_expr.rs's pinned shape)
+    // the pruning is the typeid comparison fold's dispatch, not a
+    // general constant-folding law: the agreement diagnostic keeps
+    // firing on a literal condition (if_expr.rs's pinned shape)
     let msg = one_diag(
         r#"
 entry fn main() -> i32 {
     let x = if (true) { 1 } else { "s" };
-    x
-}
-"#,
-    );
-    assert!(msg.contains("`if` arms must agree"), "got: {msg}");
-}
-
-#[test]
-fn interface_is_keeps_the_both_arms_compile() {
-    // only the PRIM fold prunes: an interface capability probe on an
-    // exact receiver folds too, but the arm law is untouched there
-    let msg = one_diag(
-        r#"
-interface Ser {
-    fn encode(self) -> str;
-}
-
-struct P(i32) { pub fn encode(self) -> str { "P" } }
-
-entry fn main() -> i32 {
-    let p = P(1);
-    let x = if (p is Ser) { 1 } else { "s" };
     x
 }
 "#,

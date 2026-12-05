@@ -932,43 +932,6 @@ impl Machine for Vm {
         Ok(Flow::Next(pc + 1))
     }
 
-    unsafe fn op_istype(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
-        let Op::IsType { dst, obj, want } = op else {
-            unreachable_op!("op_istype: unexpected op")
-        };
-        // the `is` law: `is` names the box, never
-        // the payload — see the step.rs IsType body
-        let ty = self.is_ty(unsafe { *regs.add(*obj as usize) });
-        unsafe { *regs.add(*dst as usize) = Slot::bool(ty == *want) };
-        Ok(Flow::Next(pc + 1))
-    }
-
-    unsafe fn op_istrait(
-        &mut self,
-        op: &Op,
-        regs: *mut Slot,
-        pc: u32,
-    ) -> Result<Flow<Value>, Trap> {
-        let Op::IsIface { dst, obj, want } = op else {
-            unreachable_op!("op_istrait: unexpected op")
-        };
-        let ty = match self.scalar_recv_ty(*obj) {
-            Some(t) => t,
-            // the box probes its own vtable — TY_OPAQUE has no impl
-            // rows (see the step.rs IsType body)
-            None => self.is_ty(unsafe { *regs.add(*obj as usize) }),
-        };
-        // the declared-conformance truth: membership in the linked
-        // `type_impls` table, never which vtable slots happened to fill
-        let has = self
-            .prog
-            .type_impls
-            .iter()
-            .any(|&(t, i)| t == ty && i == *want);
-        unsafe { *regs.add(*dst as usize) = Slot::bool(has) };
-        Ok(Flow::Next(pc + 1))
-    }
-
     unsafe fn op_unbox(&mut self, op: &Op, regs: *mut Slot, pc: u32) -> Result<Flow<Value>, Trap> {
         let Op::Unbox { dst, box_, ty } = op else {
             unreachable_op!("op_unbox: unexpected op")

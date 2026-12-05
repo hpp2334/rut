@@ -54,9 +54,9 @@ Name resolution walks the AST and binds every path to a symbol:
   exactly where every field of `C` is visible; a type-call `Name(..)`
   is the newtype mint only, and a braced struct constructs through its
   struct methods (see [Structs and records](structs.md)).
-- `is` expressions resolve their right-hand side to a concrete type or an
-  interface instantiation id; `is` on an erasure-typed receiver answers by the
-  box (see [opaque — erasure and downcast](opaque.md)).
+- `typeid` expressions resolve their type operand to the type table's
+  identity row and fold to a constant; an unknown spelling is the one
+  diagnostic (see [Reified types and layout](reified-types.md)).
 - `host` surface references resolve against the declaration
   surfaces of the packages the module imports, with slot ids attached to
   every member reference.
@@ -77,9 +77,13 @@ Laws enforced here:
   tuple operands are a compile error (*pattern-match instead* —
   destructure the pair). A lint flags `==` between two obviously fresh
   composites.
-- **`is` folding** — when the receiver's static type already answers the
-  question (a concrete receiver, `d: I is I`), the expression folds to a
-  constant and an always-true/false lint fires.
+- **The `typeid` comparison fold** — when BOTH sides of an
+  `==`/`!=` are `typeid` spellings, the comparison folds to a
+  constant per instantiation (`typeid T == typeid U`): the if
+  lowerings prune the dead arm, which then neither compiles nor
+  typechecks — the closed-union generic's per-member dispatch
+  (`calc::sqrt<T>`'s shape). A literal-true condition keeps the
+  both-arms compile (the arms-agree diagnostic stays).
 - **Union bounds** — a generic parameter's `requires T1 | T2` bound is
   checked at every site that completes the substitution
   ([Type aliases and union bounds](type-aliases.md)).
@@ -96,8 +100,8 @@ Laws enforced here:
   reaches the embedder at load time ([The host boundary](../core-concepts/host-boundary.md)).
 
 There is no orphan rule to enforce — nothing registers. Conformance is
-proved once at the type's `impl` clause; every boundary, bound, and
-`is` probe reads that declaration, never a program-wide search.
+proved once at the type's `impl` clause; every boundary and generic
+bound reads that declaration, never a program-wide search.
 
 ## Monomorphization
 
@@ -105,7 +109,7 @@ Generic functions never reach a binary. The checker's instantiation queue
 compiles one concrete copy per substitution; the queue closes because
 instantiating a body can enqueue more. Instantiation names (`[i32]`,
 `JsonArr<f32>`) are synthesized into the shared interner, and
-`type_id<T>()` folds to a constant from the type table at this point —
+`typeid T` folds to a constant from the type table at this point —
 it never executes at runtime.
 
 The same law fixes WHERE an instantiation compiles: where the body
@@ -166,8 +170,8 @@ non-storage function boundaries.
 
 A fixed pipeline with no flags:
 
-1. **Folding** — constant arithmetic, `type_id<T>()`,
-   statically-decided `is` probes, dead branches.
+1. **Folding** — constant arithmetic, `typeid T`,
+   folded typeid comparisons, dead branches.
 2. **Inlining** — single-callee calls and small bodies (a callee op-count
    budget). Cross-module inlining after linking is future work; binaries
    carry no cross-function inlined code.

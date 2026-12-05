@@ -151,7 +151,6 @@ pub const WELL_KNOWN: &[&str] = &[
     "panic",              // PANIC
     "make_ptr",           // MAKE_PTR
     "join",               // JOIN
-    "type_id",            // TYPE_ID
     "from",               // FROM
     "zeroed",             // ZEROED
     "from_code",          // FROM_CODE
@@ -255,6 +254,12 @@ pub const WELL_KNOWN: &[&str] = &[
     "has",           // HAS
     "remove",        // REMOVE
     "with_capacity", // WITH_CAPACITY
+    // the type vocabulary's two spellings (v32 — the `type_id<T>()`
+    // call died; these are grammar keywords now). Appended at the END
+    // (interner ids are wire vocabulary — append-only, never
+    // renumbered).
+    "typeid", // TYPEID
+    "typeof", // TYPEOF
 ];
 
 /// The well-known symbols — ids into [`WELL_KNOWN`], meaningful in every
@@ -297,115 +302,119 @@ pub const DOWNCAST: IdentId = IdentId(27);
 pub const PANIC: IdentId = IdentId(28);
 pub const MAKE_PTR: IdentId = IdentId(29);
 pub const JOIN: IdentId = IdentId(30);
-pub const TYPE_ID: IdentId = IdentId(31);
-pub const FROM: IdentId = IdentId(32);
-pub const ZEROED: IdentId = IdentId(33);
-pub const FROM_CODE: IdentId = IdentId(34);
+pub const FROM: IdentId = IdentId(31);
+pub const ZEROED: IdentId = IdentId(32);
+pub const FROM_CODE: IdentId = IdentId(33);
 // core's numeric-method names (the integer prims' `primitive` bodies) + `NAN`, core's first const — well-known so every interner
 // agrees on the method-table keys
-pub const WRAPPING_ADD: IdentId = IdentId(35);
-pub const WRAPPING_SUB: IdentId = IdentId(36);
-pub const WRAPPING_MUL: IdentId = IdentId(37);
-pub const WRAPPING_SHL: IdentId = IdentId(38);
-pub const SATURATING_ADD: IdentId = IdentId(39);
-pub const SATURATING_SUB: IdentId = IdentId(40);
-pub const SATURATING_MUL: IdentId = IdentId(41);
-pub const CHECKED_ADD: IdentId = IdentId(42);
-pub const CHECKED_SUB: IdentId = IdentId(43);
-pub const CHECKED_MUL: IdentId = IdentId(44);
-pub const NAN: IdentId = IdentId(45);
+pub const WRAPPING_ADD: IdentId = IdentId(34);
+pub const WRAPPING_SUB: IdentId = IdentId(35);
+pub const WRAPPING_MUL: IdentId = IdentId(36);
+pub const WRAPPING_SHL: IdentId = IdentId(37);
+pub const SATURATING_ADD: IdentId = IdentId(38);
+pub const SATURATING_SUB: IdentId = IdentId(39);
+pub const SATURATING_MUL: IdentId = IdentId(40);
+pub const CHECKED_ADD: IdentId = IdentId(41);
+pub const CHECKED_SUB: IdentId = IdentId(42);
+pub const CHECKED_MUL: IdentId = IdentId(43);
+pub const NAN: IdentId = IdentId(44);
 // a copy escape hatch — `bytes.clone()` (`bytes.concat` is the
 // other; every other binding shares its cell)
-pub const CLONE: IdentId = IdentId(46);
+pub const CLONE: IdentId = IdentId(45);
 // the StackTrace surface: the opt-in
 // capture fn, the struct name, and its member contract —
 // well-known so every interner agrees on the surface names
-pub const CAPTURE_STACKTRACE: IdentId = IdentId(47);
-pub const STACK_TRACE: IdentId = IdentId(48);
-pub const NAME: IdentId = IdentId(49);
-pub const LINE: IdentId = IdentId(50);
-pub const COL: IdentId = IdentId(51);
-pub const RENDER: IdentId = IdentId(52);
+pub const CAPTURE_STACKTRACE: IdentId = IdentId(46);
+pub const STACK_TRACE: IdentId = IdentId(47);
+pub const NAME: IdentId = IdentId(48);
+pub const LINE: IdentId = IdentId(49);
+pub const COL: IdentId = IdentId(50);
+pub const RENDER: IdentId = IdentId(51);
 // the nullable's structural impl-target placeholder (`impl I for ?T`,
 // the rut-json batch phase 1): the TyKind::Opt arm mirrors `Array` — a
 // template target whose methods monomorphize per element instantiation.
 // Compiler-internal interner name only (never a wire surface).
-pub const OPT: IdentId = IdentId(53);
+pub const OPT: IdentId = IdentId(52);
 // the json-perf batch phase 2's general scan/classify surface: the `str`
 // members `code_at`/`scan`/`starts_with` — well-known so every interner
 // agrees on the surface names (the tokenizer primitives ANY parser
 // wants; the engine never learns json)
-pub const CODE_AT: IdentId = IdentId(54);
-pub const SCAN: IdentId = IdentId(55);
-pub const STARTS_WITH: IdentId = IdentId(56);
-pub const PUSH: IdentId = IdentId(57);
-pub const PUSH_CODE: IdentId = IdentId(58);
-pub const FINISH: IdentId = IdentId(59);
+pub const CODE_AT: IdentId = IdentId(53);
+pub const SCAN: IdentId = IdentId(54);
+pub const STARTS_WITH: IdentId = IdentId(55);
+pub const PUSH: IdentId = IdentId(56);
+pub const PUSH_CODE: IdentId = IdentId(57);
+pub const FINISH: IdentId = IdentId(58);
 
 // the weak-reference surface: the `Weak<T>` struct
 // and its one member `upgrade()` (`docs/src/reference/weak-refs.md`)
-pub const WEAK: IdentId = IdentId(60);
-pub const UPGRADE: IdentId = IdentId(61);
+pub const WEAK: IdentId = IdentId(59);
+pub const UPGRADE: IdentId = IdentId(60);
 
 // the async vocabulary (the Future-only landing)
-pub const FUTURE: IdentId = IdentId(62);
-pub const RUN_CONTEXT: IdentId = IdentId(63);
-pub const YIELD: IdentId = IdentId(64);
-pub const CHECKPOINT: IdentId = IdentId(65);
-pub const NEXT_CHECKPOINT: IdentId = IdentId(66);
-pub const CANCELLED: IdentId = IdentId(67);
-pub const ABORT: IdentId = IdentId(68);
-pub const SLEEP: IdentId = IdentId(69);
-pub const LAUNCH_FUTURE: IdentId = IdentId(70);
-pub const LAUNCHED_FUTURE_HANDLE: IdentId = IdentId(71);
-pub const LAUNCH_RAW: IdentId = IdentId(72);
-pub const ABORT_RAW: IdentId = IdentId(73);
-pub const SLEEP_RAW: IdentId = IdentId(74);
-pub const SLEEP_YIELD: IdentId = IdentId(75);
+pub const FUTURE: IdentId = IdentId(61);
+pub const RUN_CONTEXT: IdentId = IdentId(62);
+pub const YIELD: IdentId = IdentId(63);
+pub const CHECKPOINT: IdentId = IdentId(64);
+pub const NEXT_CHECKPOINT: IdentId = IdentId(65);
+pub const CANCELLED: IdentId = IdentId(66);
+pub const ABORT: IdentId = IdentId(67);
+pub const SLEEP: IdentId = IdentId(68);
+pub const LAUNCH_FUTURE: IdentId = IdentId(69);
+pub const LAUNCHED_FUTURE_HANDLE: IdentId = IdentId(70);
+pub const LAUNCH_RAW: IdentId = IdentId(71);
+pub const ABORT_RAW: IdentId = IdentId(72);
+pub const SLEEP_RAW: IdentId = IdentId(73);
+pub const SLEEP_YIELD: IdentId = IdentId(74);
 
 // the disposal surface (the cell-death contract): the engine calls
 // `dispose` when a value of an implementing type reaches refcount zero,
 // minting one `DisposalContext` per call — well-known so every interner
 // agrees on the surface names
-pub const DISPOSAL: IdentId = IdentId(76);
-pub const DISPOSAL_CONTEXT: IdentId = IdentId(77);
+pub const DISPOSAL: IdentId = IdentId(75);
+pub const DISPOSAL_CONTEXT: IdentId = IdentId(76);
 // v20 — the marker vocabulary + the injected cx binding (v31 retired the
 // `[iterable]`/`[constructor]` rows; the survivors renumbered dense, the
 // binary VERSION gate carrying the stability law)
-pub const DISPOSAL_MARKER: IdentId = IdentId(78);
-pub const CX: IdentId = IdentId(79);
+pub const DISPOSAL_MARKER: IdentId = IdentId(77);
+pub const CX: IdentId = IdentId(78);
 // the erasure box's inverse
-pub const UNOPAQUE: IdentId = IdentId(80);
+pub const UNOPAQUE: IdentId = IdentId(79);
 // the poison type's row name (the boot row's label — never a surface
 // spelling; see the WELL_KNOWN tail)
-pub const ERR: IdentId = IdentId(81);
+pub const ERR: IdentId = IdentId(80);
 // the bytes pair's fresh owned join — `bytes.concat(a, b)` (appended:
 // ids are wire vocabulary)
-pub const CONCAT: IdentId = IdentId(82);
+pub const CONCAT: IdentId = IdentId(81);
 // the codec family — `encode_utf8` / `decode_utf8` / `decode_utf8_lossy`
 // (appended: ids are wire vocabulary)
-pub const ENCODE_UTF8: IdentId = IdentId(83);
-pub const DECODE_UTF8: IdentId = IdentId(84);
-pub const DECODE_UTF8_LOSSY: IdentId = IdentId(85);
+pub const ENCODE_UTF8: IdentId = IdentId(82);
+pub const DECODE_UTF8: IdentId = IdentId(83);
+pub const DECODE_UTF8_LOSSY: IdentId = IdentId(84);
 // The boot optionals' own row names — the `?` is part of the spelling
 // (`?T` is a distinct type spelling, and the engine's string lookups
 // derive frame/struct names from `type_name`, so the row must carry it).
-pub const OPT_STR: IdentId = IdentId(86);
-pub const OPT_BYTES: IdentId = IdentId(87);
-pub const OPT_OPAQUE: IdentId = IdentId(88);
+pub const OPT_STR: IdentId = IdentId(85);
+pub const OPT_BYTES: IdentId = IdentId(86);
+pub const OPT_OPAQUE: IdentId = IdentId(87);
+// the type vocabulary's two spellings (v32 — the `type_id<T>()` call
+// died; these are grammar keywords now). Appended at the END (interner
+// ids are wire vocabulary).
+pub const TYPEID: IdentId = IdentId(95);
+pub const TYPEOF: IdentId = IdentId(96);
 // the one-sequence law's removal member (`a.pop()`); appended: ids are
 // wire vocabulary
-pub const POP: IdentId = IdentId(89);
+pub const POP: IdentId = IdentId(88);
 // the keyed primitive's head — appended at the END (interner ids are
 // wire vocabulary)
-pub const MAP: IdentId = IdentId(90);
+pub const MAP: IdentId = IdentId(89);
 // the keyed primitive's member surface (appended: ids are wire
 // vocabulary)
-pub const PUT: IdentId = IdentId(91);
-pub const GET: IdentId = IdentId(92);
-pub const HAS: IdentId = IdentId(93);
-pub const REMOVE: IdentId = IdentId(94);
-pub const WITH_CAPACITY: IdentId = IdentId(95);
+pub const PUT: IdentId = IdentId(90);
+pub const GET: IdentId = IdentId(91);
+pub const HAS: IdentId = IdentId(92);
+pub const REMOVE: IdentId = IdentId(93);
+pub const WITH_CAPACITY: IdentId = IdentId(94);
 
 /// The text of a well-known id, if it is one — the bridge back to text at
 /// host-facing boundaries (e.g. mounting `core` into a `Session`).
@@ -502,7 +511,6 @@ mod tests {
             ("panic", PANIC),
             ("make_ptr", MAKE_PTR),
             ("join", JOIN),
-            ("type_id", TYPE_ID),
             ("from", FROM),
             ("zeroed", ZEROED),
             ("from_code", FROM_CODE),
@@ -574,6 +582,9 @@ mod tests {
             ("has", HAS),
             ("remove", REMOVE),
             ("with_capacity", WITH_CAPACITY),
+            // the type vocabulary's two spellings
+            ("typeid", TYPEID),
+            ("typeof", TYPEOF),
         ];
         for (text, id) in cases {
             assert_eq!(WELL_KNOWN.get(id.0 as usize), Some(text), "id {id:?}");

@@ -424,201 +424,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 self.compile_if_expr(cond, then, els, expected, sp)
                     .map(|v| v.unwrap_or(TY_NIL))
             }
-            ExprRef::Is(ih) => {
-                let (expr, ty) = {
-                    let n = ih.get(self.ctx.ast);
-                    (n.expr, n.ty)
-                };
-                let rt = self.compile_expr(expr, None)?;
-                // the law: `is` probes the value's OWN cell — a
-                // nullable operand demands the assert (`f! is Foo`
-                // probes the payload cell and folds honest); the
-                // un-asserted form used to answer silently FALSE even
-                // on a real payload (the probe read the optional box's
-                // cell) — the footgun the flip kills
-                self.demand_assert(rt, sp)?;
-                let recv = self.last_reg;
-                let dst = self.new_reg(TY_BOOL);
-                // resolve the RHS (a naming position) — a single-segment
-                // name, generic arguments allowed (an instantiated record
-                // names itself: `v is Vec<i64>`)
-                if let TyRef::Path(th) = ty {
-                    let segs = &th.get(self.ctx.ast).segs;
-                    if segs.len() == 1 {
-                        let n = self.ctx.name(segs[0].name.ident).to_string();
-                        // trait RHS —capability probe (or fold). A generic
-                        // head (`Vec<i64>`) is never a trait spelling.
-                        if segs[0].generics.is_empty() {
-                            if let Some(tid) = self.ctx.iface_id_of(segs[0].name.ident) {
-                                match self.ctx.types.kind(rt).clone() {
-                                    TyKind::IfaceObj { iface_id } if iface_id == tid => {
-                                        self.emit(Op::ConstRaw { dst, bits: 1 }, sp.lo);
-                                        // fold
-                                    }
-                                    TyKind::IfaceObj { .. } => {
-                                        self.emit(
-                                            Op::IsIface {
-                                                dst,
-                                                obj: recv,
-                                                want: tid,
-                                            },
-                                            sp.lo,
-                                        );
-                                    }
-                                    TyKind::Opaque => {
-                                        self.emit(
-                                            Op::IsIface {
-                                                dst,
-                                                obj: recv,
-                                                want: tid,
-                                            },
-                                            sp.lo,
-                                        );
-                                    }
-                                    exact => {
-                                        let _ = exact;
-                                        // exact receiver: fold only when the
-                                        // type's whole declaration is visible
-                                        // here; a used type's row defers to
-                                        // the linked runtime table
-                                        if self.ctx.impls_complete(rt) {
-                                            let has = self.ctx.declares_impl(rt, tid);
-                                            self.emit(
-                                                Op::ConstRaw {
-                                                    dst,
-                                                    bits: has as u64,
-                                                },
-                                                sp.lo,
-                                            );
-                                        } else {
-                                            self.emit(
-                                                Op::IsIface {
-                                                    dst,
-                                                    obj: recv,
-                                                    want: tid,
-                                                },
-                                                sp.lo,
-                                            );
-                                        }
-                                    }
-                                }
-                                return Ok(TY_BOOL);
-                            }
-                            // Opaque RHS — ambient like the primitive
-                            // revised, builtin-surface phase 2): the surface
-                            // spelling IS the boot name (`sym::OPAQUE`)
-                            if n == "opaque" && segs[0].name.ident == rut_core::sym::OPAQUE {
-                                match self.ctx.types.kind(rt).clone() {
-                                    TyKind::Opaque => {
-                                        self.emit(Op::ConstRaw { dst, bits: 1 }, sp.lo);
-                                    }
-                                    _ => {
-                                        self.emit(Op::ConstRaw { dst, bits: 0 }, sp.lo);
-                                    }
-                                }
-                                return Ok(TY_BOOL);
-                            }
-                        }
-                        // concrete RHS — an instantiated record names
-                        // itself (`v is Vec<i64>` resolves through the
-                        // same instantiation the spelling mints)
-                        let want = self.resolve_type_now(ty);
-                        // the quiet-audit law: a poison on either side
-                        // stays silent — a failing RHS resolution means
-                        // no row exists to test against (the quiet
-                        // miss: the fold answers false); a poison
-                        // RECEIVER means the static type is unknown but
-                        // the runtime value is real (the IsType test
-                        // answers honestly at runtime)
-                        if self.ctx.ty_is_err(want) || self.ctx.ty_is_err(rt) {
-                            if self.ctx.ty_is_err(want) {
-                                self.emit(Op::ConstRaw { dst, bits: 0 }, sp.lo);
-                                self.mark_is_fold(dst, false);
-                            } else {
-                                self.emit(
-                                    Op::IsType {
-                                        dst,
-                                        obj: recv,
-                                        want,
-                                    },
-                                    sp.lo,
-                                );
-                            }
-                            return Ok(TY_BOOL);
-                        }
-                        // a primitive RHS folds — prims carry no
-                        // identity bits, so the test is compile-time:
-                        // true iff the receiver's (monomorphized) type
-                        // names the same prim. The closed-union
-                        // generic's `x is f32` is the per-width
-                        // dispatch (`calc::sqrt<T>`'s shape): bodies
-                        // compile per member, so the fold decides the
-                        // arm per instantiation and the if's dead-arm
-                        // pruning (the folded-constant tail) drops the
-                        // other one. A placeholder receiver diagnoses —
-                        // the pack-time template window compiles the
-                        // body ONCE for every T, and a baked fold would
-                        // lie for all but one width.
-                        if let TyKind::Prim(_) = self.ctx.types.kind(want) {
-                            if self.ctx.is_template_param(rt) {
-                                self.ctx.err(
-                                    sp,
-                                    "`is <prim>` needs the parameter's bound to be a closed \
-                                     union — the body compiles once per union member there, \
-                                     and the test folds per member",
-                                );
-                                return Err(());
-                            }
-                            let same = self.same_ty(rt, want);
-                            self.emit(
-                                Op::ConstRaw {
-                                    dst,
-                                    bits: same as u64,
-                                },
-                                sp.lo,
-                            );
-                            self.mark_is_fold(dst, same);
-                            return Ok(TY_BOOL);
-                        }
-                        if !self.ctx.types.is_ref(want) && want != TY_STR {
-                            self.ctx.err(
-                                sp,
-                                format!(
-                                "`is` needs a concrete (cell) or interface type — `{}` is by-value",
-                                self.ctx.type_name(want)
-                            ),
-                            );
-                        }
-                        match self.ctx.types.kind(rt).clone() {
-                            TyKind::Opaque => {
-                                self.emit(
-                                    Op::IsType {
-                                        dst,
-                                        obj: recv,
-                                        want,
-                                    },
-                                    sp.lo,
-                                );
-                            }
-                            _ => {
-                                // exact receiver: fold;
-                                // mirrors of one instantiation fold too
-                                let same = self.same_ty(rt, want);
-                                self.emit(
-                                    Op::ConstRaw {
-                                        dst,
-                                        bits: same as u64,
-                                    },
-                                    sp.lo,
-                                );
-                            }
-                        }
-                        return Ok(TY_BOOL);
-                    }
-                }
-                self.ctx
-                    .err(sp, "the `is` right-hand side must be a type name");
-                Err(())
+            ExprRef::Typeid(th) => {
+                // the vocabulary law: `typeid T` is the type-identity
+                // VALUE — one type operand, folded at compile time into
+                // one rebasable const-pool entry (link maps the
+                // module-local TypeId into the global table). Inside a
+                // generic body the fold is per-instantiation (the body
+                // compiles per member). The register is marked as the
+                // code tail's typeid constant: a `==`/`!=` whose BOTH
+                // sides are marked folds to a constant and re-marks the
+                // pruning tail (the static type question's dispatch —
+                // see compile_binary).
+                let t = self.resolve_type_now(th.get(self.ctx.ast).ty);
+                let dst = self.new_reg(TY_U32);
+                let k = self.konst(ConstVal::TypeId(t));
+                self.emit(Op::Const { dst, k: k as u32 }, sp.lo);
+                self.typeid_tail = Some((dst, t));
+                Ok(TY_U32)
             }
             ExprRef::Cast(ch) => {
                 let (expr, ty) = {
@@ -906,7 +728,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Ok(l.ty);
             }
             // a builtin fn name in value position — point at the call form
-            if (self.ctx.is_core_intrinsic(name) && name == sym::PANIC) || name == sym::TYPE_ID {
+            if self.ctx.is_core_intrinsic(name) && name == sym::PANIC {
                 self.ctx.err(
                     sp,
                     format!(

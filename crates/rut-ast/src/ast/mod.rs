@@ -73,13 +73,14 @@ pub use stmt::{
 pub use expr::{
     ArrayLitNode, ArrayRepeatNode, AssertNode, AssignNode, AsyncBlockNode, AwaitNode, BinOp,
     BinaryNode, BlockNode, CallNode, CastNode, ExprRef, FPartAst, FStrNode, FieldInit, FieldNode,
-    IfExprNode, IndexNode, IsNode, LambdaNode, Lit, LitNode, MethodNode, PathNode, PathSeg,
-    RecordLitNode, SelfNode, TupleNode, UnOp, UnaryNode, WhenArmNode, WhenExprNode,
+    IfExprNode, IndexNode, LambdaNode, Lit, LitNode, MethodNode, PathNode, PathSeg, RecordLitNode,
+    SelfNode, TupleNode, TypeidNode, UnOp, UnaryNode, WhenArmNode, WhenExprNode,
 };
 // types + patterns
 pub use pat::{PatElseNode, PatLitNode, PatPathNode, PatRef, PatWildNode};
 pub use ty::{
-    SelfTyNode, TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyRef, TyTupleNode, TyUnionNode,
+    SelfTyNode, TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyRef, TyTupleNode, TyTypeofNode,
+    TyUnionNode,
 };
 
 // the tree renderer — AstPrinter + PrintNode are the whole face; the

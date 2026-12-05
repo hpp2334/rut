@@ -345,6 +345,9 @@ fn classify_ty(ast: &Ast, t: TyRef, out: &mut Vec<(Span, TokenType)>) {
                 classify_ty(ast, *e, out);
             }
         }
+        // the `typeof` word rides the token layer; the operand
+        // expression classifies as its own nodes
+        TyRef::Typeof(h) => classify_expr(ast, h.get(ast).expr, out),
         TyRef::Error(_) => {}
     }
 }
@@ -539,16 +542,14 @@ fn classify_expr(ast: &Ast, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
         ExprRef::Await(h) => classify_expr(ast, h.get(ast).expr, out),
         ExprRef::Assert(h) => classify_expr(ast, h.get(ast).expr, out),
         ExprRef::AsyncBlock(h) => classify_block(ast, h.get(ast).body, out),
-        ExprRef::Is(h) => {
-            let d = h.get(ast);
-            classify_expr(ast, d.expr, out);
-            classify_ty(ast, d.ty, out);
-        }
         ExprRef::Cast(h) => {
             let d = h.get(ast);
             classify_expr(ast, d.expr, out);
             classify_ty(ast, d.ty, out);
         }
+        // the `typeid` word rides the token layer (a reserved keyword
+        // is token-owned); the type operand classifies
+        ExprRef::Typeid(h) => classify_ty(ast, h.get(ast).ty, out),
         // literals and paths' leaves carry no child slots to walk
         ExprRef::Lit(_) | ExprRef::Error(_) => {}
     }

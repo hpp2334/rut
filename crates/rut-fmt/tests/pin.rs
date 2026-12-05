@@ -455,22 +455,14 @@ fn paren_group_on_unary_and_await_survives() {
 fn level_six_operator_keeps_its_left_group() {
     // level 6 is not associative: the bare spelling either re-nests or
     // is rejected (`a < b < c`), so a level-6 left operand under a
-    // level-6 operator keeps its group — the four pairs
+    // level-6 operator keeps its group — the two pairs
     assert_eq!(
         fmt("fn f() -> bool { let x = (a < b) < c; x }"),
         "fn f() -> bool {\n    let x = (a < b) < c;\n    x\n}\n"
     );
     assert_eq!(
-        fmt("fn f() -> bool { let x = (a is i32) < c; x }"),
-        "fn f() -> bool {\n    let x = (a is i32) < c;\n    x\n}\n"
-    );
-    assert_eq!(
-        fmt("fn f() -> bool { let x = (a < b) is i32; x }"),
-        "fn f() -> bool {\n    let x = (a < b) is i32;\n    x\n}\n"
-    );
-    assert_eq!(
-        fmt("fn f() -> bool { let x = (a is i32) is i32; x }"),
-        "fn f() -> bool {\n    let x = (a is i32) is i32;\n    x\n}\n"
+        fmt("fn f() -> bool { let x = (a < b) >= c; x }"),
+        "fn f() -> bool {\n    let x = (a < b) >= c;\n    x\n}\n"
     );
 }
 
@@ -482,6 +474,22 @@ fn cast_keeps_its_group_before_a_less_than() {
     assert_eq!(
         fmt("fn f() -> bool { let x = (a as i64) < b; x }"),
         "fn f() -> bool {\n    let x = (a as i64) < b;\n    x\n}\n"
+    );
+}
+
+#[test]
+fn the_type_vocabulary_prints_its_two_spellings() {
+    // `typeid T` — the folded identity value; `typeof e` — the
+    // type-position operator. Both spell back exactly as written (the
+    // `typeof` operand rode a UnaryOnly parse, so a plain chain
+    // re-parses whole).
+    assert_eq!(
+        fmt("fn f() -> u32 { let x = typeid map<str, f64>; x }"),
+        "fn f() -> u32 {\n    let x = typeid map<str, f64>;\n    x\n}\n"
+    );
+    assert_eq!(
+        fmt("fn f() { let g: typeof P::mk = nil; }"),
+        "fn f() {\n    let g: typeof P::mk = nil;\n}\n"
     );
 }
 

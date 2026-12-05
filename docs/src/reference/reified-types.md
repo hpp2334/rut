@@ -9,13 +9,12 @@ is VM data, not a script value.
 
 | Surface | Mechanism |
 |---|---|
-| `is` type tests — concrete and interface RHS | the value cell's descriptor (see [Interfaces and dispatch](interfaces.md)) |
+| `typeid T == typeid U` — the static type question | the compile-time type-identity constant |
 | `opaque::downcast<T>` recovery | the box's recorded runtime type (see [opaque — erasure and downcast](opaque.md)) |
-| `type_id<T>()` | the compile-time type-identity constant |
 | host boundary checks | every crossing is checked against the declared parameter type |
 | diagnostics | stack traces and host tooling read the same descriptors |
 
-## `type_id<T>()`
+## `typeid T`
 
 ```rut
 use ink::{ Logger };
@@ -24,23 +23,35 @@ struct Point { pub x: i32; pub y: i32; }
 
 entry fn main() {
     let log = Logger::new("t");
-    let TID_POINT: u32 = type_id<Point>();
-    log.info(f"{TID_POINT} eq={type_id<Point>() == TID_POINT}");
+    let TID_POINT: u32 = typeid Point;
+    log.info(f"{TID_POINT} eq={typeid Point == TID_POINT}");
 }
 ```
 
 ```text
-23 eq=true
+30 eq=true
 ```
 
-- `type_id<T>() -> u32` — the identity of the **instantiated** type:
+- `typeid T -> u32` — the identity of the **instantiated** type:
   unique per VM run, stable across modules, comparable only.
   `[f32]` ≠ `[f64]`; `Point` = `Point` wherever declared.
+- `T` is a type operand — a concrete type, a generic parameter, an
+  interface instantiation, a shape (`map<str, i32>`, `[T]`), or an
+  alias (expanded first). There is no parenthesized call form: the
+  operand is the type grammar itself. Every instantiation is its own
+  identity: `typeid map<str, i32>` ≠ `typeid map<str, bool>`.
 - It is a **compile-time constant** — folded from the type table at
-  compile time, never executed — but it is **not accepted in a
-  module-level `const`**: those initializers are literals only, so
-  `const TID: u32 = type_id<Point>();` refuses like any other non-literal
-  (see [Modules and visibility](modules-and-visibility.md)).
+  compile time, never executed; inside a generic body it folds at each
+  instantiation (`T = i32` folds to i32's id) — but it is **not
+  accepted in a module-level `const`**: those initializers are literals
+  only, so `const TID: u32 = typeid Point;` refuses like any other
+  non-literal (see [Modules and visibility](modules-and-visibility.md)).
+- The static type question is a `typeid` comparison: `typeid T ==
+  typeid U` folds to a constant per instantiation, and the if's
+  dead-arm pruning takes over dispatch.
+- `typeof e` is the type-position twin: spelled where a type is
+  written, it names the operand expression's own type — checked, but
+  never run.
 - Value size and alignment are implementation details, not a language
   surface.
 - Constructing a value *from* raw bytes is deliberately not provided:
@@ -99,19 +110,29 @@ Op::CallI { recv, slot: 3, args }   // s.area() — itable slot 3
 Op::Call     { func: "Circle$area", recv, args }   // c.area() — inherent
 ```
 
-## The type test
+## The type question's three homes
 
-`is` with a concrete right-hand side lowers to: load the object's
-exact type id, compare — a compile-time constant comparison when the
-static type already answers. The interface-RHS capability probe reads
-the linked `type_impls` table — the declared (type, interface) pairs —
-rather than the value's filled itable slots; a declared conformance
-answers even when the value was never boxed as that interface (see
-[Interfaces and dispatch](interfaces.md)).
+rut answers "what is this value's type?" in exactly three places, each
+with one spelling:
 
-`opaque` interacts with exactly one of these reads: `is` reads the
-**box's** own type, so every payload probe misses; only
-`opaque::downcast<T>`'s match test keeps reading the payload — the one
+- **Static** — `typeid T == typeid U`: the comparison folds to a
+  constant per instantiation, and the if's dead-arm pruning takes over
+  dispatch (a closed-union generic's per-member body is the shape —
+  see the `typeid T` section above).
+- **Erased** — `opaque::downcast<T>(o) != nil`: the box's runtime type
+  is checked, and the match hands the payload back (see
+  [opaque — erasure and downcast](opaque.md)).
+- **Reflective** — the dynamic probe on an interface-sealed value
+  (does the sealed value's concrete type declare this interface?) is
+  the reflection plan's `get_implements<T>` door, not a language
+  keyword; this page cites it rather than spelling it.
+
+There is no fourth spelling: the old `is` type test is gone —
+`is` was an ordinary identifier from its removal on.
+
+`opaque` interacts with exactly one of these reads: `downcast` reads
+the **box's** recorded runtime type — the payload's, on a rut box — so
+the recovered `?T` is the typed view of what was erased; the one
 legitimate see-through.
 
 ## Boxing

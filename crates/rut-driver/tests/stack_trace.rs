@@ -467,10 +467,13 @@ fn stale_versions_reject_stale_artifacts() {
     // `type_impls`; v30 the one-record law — the surface type row
     // drops its `is_class` byte; v31 the marker cut — the withdrawn
     // `[iterable]`/`[constructor]` codes (the marker byte's closed set
-    // is {0, 1}) and the retired marker words leaving `WELL_KNOWN`)
+    // is {0, 1}) and the retired marker words leaving `WELL_KNOWN`;
+    // v32 the type question's one spelling — the `type_id<T>()` call
+    // and the `is` keyword die (their well-known rows leave the table,
+    // and the probe opcodes 39/40 are withdrawn — the v12 precedent)
     let out = compiled("app_main", "entry fn main() -> i32 { return 4; }");
     let prog = out.program.expect("program");
     let bytes = rut_core::binary::encode(&prog);
-    assert_eq!(&bytes[4..8], &31u32.to_le_bytes(), "the header carries v31");
+    assert_eq!(&bytes[4..8], &32u32.to_le_bytes(), "the header carries v32");
     assert!(rut_core::binary::decode(&bytes).is_ok());
 }

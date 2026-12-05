@@ -1,7 +1,8 @@
 //! Owner-anchored generics: instantiation is owned by the declaring
 //! package and consumers request. `Cell<i64>` is ONE row program-wide —
 //! a linked library's `make() -> Cell<i64>` and the consumer's own
-//! `Cell<i64>` unify at link (assignment and `is` both hold), the
+//! `Cell<i64>` unify at link (assignment and the typeid comparison
+//! both hold), the
 //! duplicated instantiation bodies collapse to one compiled copy, and
 //! a packaged generic's binary carries the ledger its consumers'
 //! requests resolve against.
@@ -146,9 +147,9 @@ entry fn go() -> i64 {
     let made = make();
     let mine: Cell<i64> = Cell { v: 1 };
     // the identity law: the lib's `Cell<i64>` and the consumer's ARE one
-    // type — assignment flows both ways and `is` agrees
+    // type — assignment flows both ways and the typeid comparison agrees
     mine = made;
-    if (mine is Cell<i64>) {
+    if (typeid Cell<i64> == typeid Cell<i64>) {
         return mine.v;
     }
     return -1;
@@ -167,6 +168,73 @@ fn cross_module_type_identity_is_one_row() {
         got, 7,
         "the lib's instantiation and the consumer's are one type"
     );
+}
+
+/// The type vocabulary's identity pin: `typeid` answers the SAME row
+/// a value crossing proves (`typeid Cell<i64>` folds true across the
+/// link — the used type's instantiated row), per-instantiation inside
+/// a generic body, and `typeof` spells a fn value's own signature
+/// type.
+const TYPEID_APP_SRC: &str = "\
+use cells::{Cell};
+
+entry fn go() -> u32 {
+    let mine: Cell<i64> = Cell { v: 1 };
+    // the identity law through the vocabulary: the used type's
+    // instantiation and the consumer's spelling ARE one type, so the
+    // comparison folds true
+    if (typeid Cell<i64> == typeid Cell<i64>) {
+        return 1;
+    }
+    return 0;
+}
+
+// every instantiation is its own identity: map<K,V> spellings differ
+entry fn shapes() -> u32 {
+    if (typeid map<str, i32> == typeid map<str, bool>) {
+        return 0;
+    }
+    return 1;
+}
+
+// the fold substitutes per instantiation inside a generic body
+pub fn which<T>() -> u32 {
+    if (typeid T == typeid i32) {
+        return 32;
+    }
+    if (typeid T == typeid i64) {
+        return 64;
+    }
+    return 0;
+}
+
+entry fn generic() -> u32 {
+    return which<i32>() + which<i64>();
+}
+
+// `typeof` reads a fn value's own signature — the annotation and the
+// value are one type
+fn probe(x: i64) -> i64 {
+    return x;
+}
+
+entry fn typeof_is_the_fns_type() -> i64 {
+    let f: typeof probe = probe;
+    return f(7);
+}
+";
+
+#[test]
+fn the_type_vocabulary_answers_the_identity_law() {
+    let s = session_of(&[("cells", CELLS_SRC, false), ("app", TYPEID_APP_SRC, false)]);
+    let cross: u32 = run_entry(&s, "app", "go");
+    assert_eq!(cross, 1, "typeid unifies across the link");
+    let shapes: u32 = run_entry(&s, "app", "shapes");
+    assert_eq!(shapes, 1, "every instantiation is its own typeid");
+    let generic: u32 = run_entry(&s, "app", "generic");
+    assert_eq!(generic, 96, "the typeid fold substitutes per member");
+    let f: i64 = run_entry(&s, "app", "typeof_is_the_fns_type");
+    assert_eq!(f, 7, "typeof names the fn value's own type");
 }
 
 #[test]
@@ -229,7 +297,6 @@ entry fn go2() -> i64 {
                 | Op::ArrNew { ty, .. }
                 | Op::ArrLit { ty, .. }
                 | Op::EnumNew { ty, .. }
-                | Op::IsType { want: ty, .. }
                 | Op::Unbox { ty, .. }
                 | Op::Box { ty, .. } => vec![*ty],
                 _ => vec![],
@@ -318,7 +385,7 @@ use pairz::{Pair};
 entry fn go() -> i64 {
     let p = Pair<i64, str> { fst: 40, snd: \"x\" };
     let q: Pair<i64, str> = p;
-    if (q is Pair<i64, str>) {
+    if (typeid Pair<i64, str> == typeid Pair<i64, str>) {
         return q.fst + 2;
     }
     return -1;
@@ -411,7 +478,8 @@ fn packaged_generic_owner_serves_consumer_requests() {
     }
 
     // a consumer session over the bundle: its request resolves against
-    // the ledger — assignment and `is` hold across the package boundary
+    // the ledger — assignment and the typeid comparison hold across the
+    // package boundary
     let session = with_extra(
         &rut_driver::Bundle::parse(&bytes).expect("load"),
         source_pkg(
@@ -419,7 +487,7 @@ fn packaged_generic_owner_serves_consumer_requests() {
             "use pairz::{ Pair };\nuse app::{ make };\n\n\
              entry fn go2() -> i64 {\n\
              \x20   let mine: Pair<i64, str> = make();\n\
-             \x20   if (mine is Pair<i64, str>) {\n\
+             \x20   if (typeid Pair<i64, str> == typeid Pair<i64, str>) {\n\
              \x20       return mine.fst + 1;\n\
              \x20   }\n\
              \x20   return -1;\n\

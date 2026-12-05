@@ -41,7 +41,7 @@
 //     through the members' own cancelled paths).
 //   `__completer` — the manually-resolvable future primitive: the body
 //     mints a cold `#frame@completer<T>` and seals it under the
-//     `Future<T>` struct spelling; `ty` (a `type_id<T>()` constant) is
+//     `Future<T>` struct spelling; `ty` (a `typeid T` constant) is
 //     the linked answer id the seal and frame names derive from.
 //   `__resolve` — the resolution RIGHT's engine half: store the answer,
 //     retire the frame, wake its awaiter — `__abort`-style stability

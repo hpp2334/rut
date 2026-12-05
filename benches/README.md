@@ -1998,7 +1998,7 @@ sidecar)? Searched the RFCs and the compiler honestly:
   not dynamic dispatch" — the opposite of per-member divergence. Static
   dispatch on a bare `T` is an explicitly **deferred** open question of the
   admission-only bounds design.
-- **Reflection is runtime** (`docs/src/reference/reified-types.md`): `reflect<T>()` / `type_id` are
+- **Reflection is runtime** (`docs/src/reference/reified-types.md`): `reflect<T>()` / `typeid` are
   descriptor handles over host fns — a dual-mode body through them is a
   runtime branch paying a check per op, compiling both paths through the
   same ops, and the raw-repr element ops are not surface-reachable.

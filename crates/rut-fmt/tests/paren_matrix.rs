@@ -38,7 +38,7 @@ fn kind_of(h: ExprRef) -> &'static str {
         ExprRef::Await(_) => "await",
         ExprRef::Assert(_) => "assert",
         ExprRef::AsyncBlock(_) => "async",
-        ExprRef::Is(_) => "is",
+        ExprRef::Typeid(_) => "typeid",
         ExprRef::Cast(_) => "cast",
         ExprRef::Error(_) => "error",
     }
@@ -72,8 +72,8 @@ const KINDS: &[(&str, &str)] = &[
     ("await", "await f()"),
     ("assert", "a!"),
     ("async", "async { 1 }"),
-    ("is", "a is i64"),
     ("cast", "a as i64"),
+    ("typeid", "typeid i64"),
 ];
 
 /// kinds that cannot stand as a `let`-value child at all, so no cell
@@ -89,7 +89,7 @@ const UNSPELLABLE: &[&str] = &["block", "error"];
 /// kind — exempt, and the exemption is asserted exact below
 const NON_TARGETS: &[&str] = &[
     "lit", "self", "call", "method", "unary", "binary", "assign", "lambda", "fstr", "record",
-    "tuple", "array", "repeat", "when", "if", "await", "assert", "async", "is", "cast",
+    "tuple", "array", "repeat", "when", "if", "await", "assert", "async", "typeid", "cast",
 ];
 
 /// the side of a binary operator a child sits on
@@ -108,7 +108,6 @@ enum Role {
     Bin(&'static str, Side),
     Unary,
     CastOperand,
-    IsOperand,
     AwaitOperand,
     AssertOperand,
     AssignValue,
@@ -124,7 +123,6 @@ fn roles() -> Vec<(&'static str, Role)> {
         ("assign-target", Role::AssignTarget),
         ("unary", Role::Unary),
         ("cast-operand", Role::CastOperand),
-        ("is-operand", Role::IsOperand),
         ("await-operand", Role::AwaitOperand),
         ("assert-operand", Role::AssertOperand),
         ("assign-value", Role::AssignValue),
@@ -146,7 +144,6 @@ fn spell(role: Role, child: &str) -> String {
         Role::Bin(op, Side::Rhs) => format!("const r = 1 {op} ({child});\n"),
         Role::Unary => format!("const r = -({child});\n"),
         Role::CastOperand => format!("const r = ({child}) as i64;\n"),
-        Role::IsOperand => format!("const r = ({child}) is i64;\n"),
         Role::AwaitOperand => format!("const r = await ({child});\n"),
         Role::AssertOperand => format!("const r = ({child})!;\n"),
         Role::AssignValue => format!("const r = t = ({child});\n"),

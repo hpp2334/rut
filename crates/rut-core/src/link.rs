@@ -5,13 +5,13 @@
 //! all modules share the same fixed **boot type prefix** (`TypeTable::boot`),
 //! and each module's remaining types are appended after it. Function ids
 //! and const-pool indices are offset; every `TypeId` reachable from a
-//! type, trait, const, function or op is remapped ("`type_id<T>()`
+//! type, trait, const, function or op is remapped ("`typeid T`
 //! constants are re-based with everything else").
 //!
 //! **Interface ids are global, not offset**: an interface bound as an
 //! extern in one module and declared in another is ONE interface — the merged
-//! table dedups by (mapped) name, so every module's `IfaceObj` ids,
-//! `IsIface` probes and interface-method slots land on the same global interface.
+//! table dedups by (mapped) name, so every module's `IfaceObj` ids and
+//! interface-method slots land on the same global interface.
 //! Interface-method slots re-lay through the merged table's enumeration.
 //!
 //! Impl registrations (`surface.impls`) merge here too: a duplicate
@@ -115,7 +115,6 @@ fn walk_type_ids(prog: &Program, f: &mut impl FnMut(TypeId)) {
             | Op::ArrNew { ty, .. }
             | Op::ArrLit { ty, .. }
             | Op::EnumNew { ty, .. }
-            | Op::IsType { want: ty, .. }
             | Op::Unbox { ty, .. }
             | Op::Box { ty, .. } => f(*ty),
             _ => {}
@@ -348,7 +347,7 @@ pub fn rebase(
         fc.regs = fc.regs.iter().map(|&r| rb_t(r)).collect();
         fc.code = std::mem::take(&mut fc.code)
             .into_iter()
-            .map(|op| remap_op(op, &rb_t, &rb_f, &tm, &tm, 0))
+            .map(|op| remap_op(op, &rb_t, &rb_f, &tm, 0))
             .collect();
     }
     // dense module-local tables (vtables, disposal rows, exports, trait
@@ -881,8 +880,8 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
 
     // the global trait table: mapped trait name -> global trait id. A
     // trait bound as an extern and declared in its owner are ONE trait —
-    // dedup by name keeps every module's `IfaceObj` ids, `IsIface` wants
-    // and slots pointing at the same global trait.
+    // dedup by name keeps every module's `IfaceObj` ids and slots
+    // pointing at the same global trait.
     let mut global_trait: std::collections::HashMap<IdentId, u32> =
         std::collections::HashMap::new();
     // global slot index: (global trait id, method) -> global slot
@@ -1207,7 +1206,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 code: f
                     .code
                     .into_iter()
-                    .map(|op| remap_op(op, &map, &map_func, &sm, &tm, const_off))
+                    .map(|op| remap_op(op, &map, &map_func, &sm, const_off))
                     .collect(),
                 spans: f.spans,
                 pos: f.pos,
@@ -1473,14 +1472,12 @@ fn remap_kind(
 }
 
 /// Remap every id-bearing operand of an op. Ops without ids fall through.
-/// `sm` re-lays trait-method slots through the global enumeration; `tm`
-/// maps trait ids (`IsIface` wants) to the global table.
+/// `sm` re-lays trait-method slots through the global enumeration.
 fn remap_op(
     op: Op,
     map: &impl Fn(TypeId) -> TypeId,
     map_func: &impl Fn(u32) -> u32,
     sm: &impl Fn(u32) -> u32,
-    tm: &impl Fn(u32) -> u32,
     const_off: u32,
 ) -> Op {
     match op {
@@ -1547,11 +1544,6 @@ fn remap_op(
             ty: map(ty),
             member,
         },
-        Op::IsType { dst, obj, want } => Op::IsType {
-            dst,
-            obj,
-            want: map(want),
-        },
         Op::Unbox { dst, box_, ty } => Op::Unbox {
             dst,
             box_,
@@ -1605,11 +1597,6 @@ fn remap_op(
             func: map_func(func),
             argv_off,
             argc,
-        },
-        Op::IsIface { dst, obj, want } => Op::IsIface {
-            dst,
-            obj,
-            want: tm(want),
         },
         other => other,
     }
@@ -1701,7 +1688,7 @@ mod tests {
     }
 
     /// A module carrying one trait `Shape` (1 method) and naming it from
-    /// an op. `slot`/`want` are module-local ids; both copies declare the
+    /// an op. `slot` is a module-local id; both copies declare the
     /// "same" trait, so link must dedup them into ONE global trait.
     fn trait_module(name: &str) -> Program {
         let mut p = Program {
@@ -1739,11 +1726,6 @@ mod tests {
                     argc: 0,
                     dst: 0,
                 },
-                Op::IsIface {
-                    dst: 0,
-                    obj: 0,
-                    want: 0,
-                },
                 Op::Ret { val: Some(0) },
             ],
             spans: vec![],
@@ -1757,7 +1739,7 @@ mod tests {
     #[test]
     fn same_iface_across_modules_merges_into_one_global_iface() {
         // a: declares the interface; b: binds it as an extern (its own
-        // copy of the descriptor) and calls through a slot + probe
+        // copy of the descriptor) and calls through a slot
         let a = trait_module("a");
         let b = trait_module("b");
         let out = link(vec![a, b]).expect("link");
@@ -1767,10 +1749,9 @@ mod tests {
             assert!(
                 f.code.iter().all(|op| match op {
                     Op::CallI { slot, .. } => *slot == 0,
-                    Op::IsIface { want, .. } => *want == 0,
                     _ => true,
                 }),
-                "slots and interface ids land on the global interface: {f:?}"
+                "slots land on the global interface: {f:?}"
             );
         }
     }

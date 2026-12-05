@@ -581,8 +581,12 @@ fn version_gate_rejects_stale_artifacts() {
     // `is_class` byte; v31 is the marker cut — `[iterable]` and
     // `[constructor]` are withdrawn (the surface rows' marker byte
     // keeps its shape but its closed set is {0, 1}, and the retired
-    // marker words leave `WELL_KNOWN`, survivors renumbered dense)
-    assert_eq!(VERSION, 31, "the marker cut owns this VERSION bump");
+    // marker words leave `WELL_KNOWN`, survivors renumbered dense);
+    // v32 is the type question's one spelling — the `type_id<T>()`
+    // call and the `is` keyword die (their well-known rows leave the
+    // table, `typeid`/`typeof` append, and the probe opcodes 39/40
+    // are withdrawn — the v12 precedent)
+    assert_eq!(VERSION, 32, "the typeid/`is` squash owns this VERSION bump");
     let out = compiled(
         "gate",
         "entry fn main() -> i64 { let a: [?i64] = [nil; 2]; a[0] = 1; let x = a[0]!; return x; }",
