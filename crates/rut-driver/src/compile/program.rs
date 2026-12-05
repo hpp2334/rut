@@ -770,6 +770,31 @@ fn compile_program_inner(
             let text = surface.names.name(t.name);
             let scope = t.scope.unwrap_or(dep_scope);
             let ty_id = rut_core::pack(scope, t.local);
+            // declared-conformance rows cross for EVERY exported type, not
+            // only names this file binds: a factory's return type can carry
+            // a generic instantiation the consumer never spells.
+            if !t.impls.is_empty() {
+                if t.is_generic {
+                    let base = ctx.intern(surface.names.name(t.name));
+                    let params: Vec<rut_core::IdentId> = t
+                        .params
+                        .iter()
+                        .map(|&p| ctx.intern(surface.names.name(p)))
+                        .collect();
+                    ctx.add_extern_impl_template(base, &params, &t.impls);
+                    ctx.extern_generic_templates.insert(base, ty_id);
+                    let owner = t
+                        .owner
+                        .map(|o| surface.names.name(o).to_string())
+                        .unwrap_or_else(|| origin.clone());
+                    ctx.decl_owner.entry(base).or_insert(owner);
+                    if t.is_class {
+                        ctx.extern_classes.insert(ty_id);
+                    }
+                } else {
+                    ctx.add_extern_impls(ty_id, &t.impls);
+                }
+            }
             // the head's declared conformance crosses by TYPE ROW, not
             // only by a used NAME: a concrete returned by a used fn is
             // bound to the interface at the consumer's boundary even
@@ -1899,6 +1924,24 @@ fn compile_program_inner(
                 ctx.carried_names
                     .entry(text)
                     .or_insert_with(|| group.requester.clone());
+            }
+            for (ty_text, iface_text) in &group.impls {
+                let iface_id = ctx
+                    .ifaces
+                    .iter()
+                    .position(|d| ctx.name(d.name) == *iface_text)
+                    .map(|i| i as u32)
+                    .or_else(|| {
+                        ctx.interner
+                            .lookup(iface_text)
+                            .and_then(|id| ctx.extern_iface_decls.get(&id).map(|e| e.id))
+                    });
+                if let Some(id) = iface_id {
+                    let row = ctx.carried_impls.entry(ty_text.clone()).or_default();
+                    if !row.contains(&id) {
+                        row.push(id);
+                    }
+                }
             }
         }
         for group in seeds.groups {

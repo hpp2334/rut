@@ -155,8 +155,10 @@ An op exists for exactly one of three reasons:
 - `x is T` with concrete `T`: one `TidOf` + an integer compare. On an
   erasure box, `is` answers **by the box** — it misses for every payload
   type; `downcast` is the only see-through.
-- `x is I` with interface `I`: one `IsIface` descriptor scan — pure in
-  `(recv, want)`, so repeated probes CSE and invariant ones hoist.
+- `x is I` with interface `I`: one `IsIface` over the program's
+  `type_impls` pairs (the declared-conformance table — a type implements
+  `I` only where its head names it), pure in `(recv, want)`, so repeated
+  probes CSE and invariant ones hoist.
 - `opaque::downcast<T>(o)` (yielding `?T`): `TidOf`; branch on the
   compare against `T`'s id; `Unbox` on the hit arm, a nil box on the
   miss. The check is visible dataflow — the compiler CSEs repeated checks,

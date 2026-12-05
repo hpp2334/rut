@@ -32,6 +32,10 @@ pub(crate) struct SeedGroup<'a> {
     /// `(fn name text, type arguments)` — the generic fn bodies whose
     /// mirrors this requester calls
     pub(crate) fns: Vec<(String, Vec<rut_core::types::TypeId>)>,
+    /// the requester's declared-conformance rows as `(type name text,
+    /// interface name text)` — the carried-row proof crosses with the
+    /// seed block so the owner's mirror body can read it
+    pub(crate) impls: Vec<(String, String)>,
 }
 
 impl<'a> Seeds<'a> {

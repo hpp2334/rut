@@ -590,8 +590,20 @@ impl<'a> P<'a> {
             // otherwise it leaks to the NEXT element's mid-expression
             // drain and migrates on the re-format. But a LINE comment
             // owns the rest of its line: the list must break so the
-            // separators/closers never print after a `//`.
+            // separators/closers never print after a `//`. The drain's
+            // ceiling is the NEXT element's start (the element owns the
+            // runs on its own line only — a one-line source makes every
+            // token same-line, and an uncapped drain would steal the
+            // enclosing decl's trailing comment onto the first member);
+            // the last element's ceiling is its own end (a comment
+            // after its separator belongs to the closer / the decl).
+            let saved_drain = self.drain_hi;
+            self.drain_hi = spans
+                .get(i + 1)
+                .map(|next| next.lo)
+                .unwrap_or(sp.hi);
             commented |= self.drain_trailing_bare(self.content_end(*sp));
+            self.drain_hi = saved_drain;
         }
         if self.flat() {
             return; // inline-flat context: no two-mode decision, no break
@@ -638,7 +650,16 @@ impl<'a> P<'a> {
             if !last || trailing_comma {
                 self.text(",");
             }
+            // the same ceiling as the flat probe: the element owns only
+            // the runs on its own line up to the next element; the last
+            // element never steals the enclosing decl's trailing comment
+            let saved_drain = self.drain_hi;
+            self.drain_hi = spans
+                .get(i + 1)
+                .map(|next| next.lo)
+                .unwrap_or(sp.hi);
             self.drain_trailing_bare(self.content_end(*sp));
+            self.drain_hi = saved_drain;
         }
         self.level -= 1;
         self.nl();

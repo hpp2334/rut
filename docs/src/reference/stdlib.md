@@ -231,8 +231,10 @@ an `[iterable]` member, and a Flow wraps one drive in
 adapter stages — a closure per STAGE, never per element. Pipelines are
 the clarity tier; the fused built-in loops stay the perf tier.
 
-Entry and sink are **interfaces, adopted by declaring them on the
-wrapping type's head**: `IntoFlow<E>` is `fn into_flow(self) -> Flow<E>`
+Entry and sink are **interfaces, adopted by naming them in the
+wrapping type's head `impl` list** (`class VecFlow<T>(Vec<T>) impl
+IntoFlow<T>, FromFlow<T>` — conformance is declared, never inferred):
+`IntoFlow<E>` is `fn into_flow(self) -> Flow<E>`
 — `Flow` itself carries the identity member (a chain re-enters as a
 source), and the built-in targets (which can never carry an `impl`
 clause) enter through the spelled adapter wrappers `ArrFlow<T>`,

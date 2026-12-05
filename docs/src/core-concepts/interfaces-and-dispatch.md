@@ -72,7 +72,7 @@ entry fn main() {
 ```
 
 ```text
-area = 3
+area = 12
 ```
 
 - **Signatures only, no bodies.** An interface declares members — no
@@ -204,14 +204,16 @@ the explicit `opaque` box (see the reference on
 
 ## Visibility: the use-both gate
 
-Calling an interface's member requires **both** names in scope: the
-type (by declaration or `use`) *and* the interface (`use`). Inherent
-members need only the type. A call through an interface no `use`
-brings in is an error — "use `I` to call its methods on `T`" — so a
-foreign interface can never silently change what a call site means.
-The gate is diagnostic-level: it governs which calls a module may
-spell, never what a type can do (scope changes spelling, never
-meaning).
+Spelling an interface's name requires the `use`: a type annotation, a
+generic bound, an `is` test — every naming position resolves only
+what the module imported (the diagnostic names the missing head).
+Calls need less: a concrete receiver binds the type's own inherent
+member, and an interface-typed value dispatches through the
+descriptor its signature carried — the value's proof travels with
+it, so the call site need not re-import the interface to call one
+member. The gate is diagnostic-level: it governs which names a
+module may spell, never what a type can do (scope changes spelling,
+never meaning).
 
 ## The iteration protocol
 

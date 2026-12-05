@@ -237,16 +237,28 @@ impl<'a> Ctx<'a> {
             let Some(args_text) = args_text.strip_suffix('>') else {
                 continue;
             };
-            let Some((base, g)) = self
+            let (base, params, owner, is_class) = if let Some((n, g)) = self
                 .extern_generics
                 .iter()
                 .find(|(n, _)| self.name(**n) == base_text)
-                .map(|(n, g)| (*n, g.clone()))
-            else {
+            {
+                (*n, g.params.clone(), g.owner.clone(), g.is_class)
+            } else if let Some((n, params)) = self
+                .extern_generic_impl_params
+                .iter()
+                .find(|(n, _)| self.name(**n) == base_text)
+            {
+                let is_class = self
+                    .extern_generic_templates
+                    .get(n)
+                    .is_some_and(|t| self.extern_classes.contains(t));
+                let owner = self.decl_owner.get(n).cloned().unwrap_or_default();
+                (*n, params.clone(), owner, is_class)
+            } else {
                 continue;
             };
             let arg_texts = crate::check::collect::split_top_commas(args_text);
-            if arg_texts.len() != g.params.len() {
+            if arg_texts.len() != params.len() {
                 continue;
             }
             let mut args = Vec::with_capacity(arg_texts.len());
@@ -285,17 +297,18 @@ impl<'a> Ctx<'a> {
             // carried row where it sits, and the link unifies mirrors of
             // one owner-anchored instantiation at the canonical key.
             self.inst_data.insert(ty, (base, args.clone()));
-            if g.is_class {
+            if is_class {
                 self.extern_classes.insert(ty);
             }
-            let owner = self.intern(&g.owner);
+            let owner_text = owner;
+            let owner = self.intern(&owner_text);
             self.ledger_types.push(rut_core::binary::InstTy {
                 owner,
                 decl: base,
                 args: args.clone(),
                 ty,
             });
-            self.request_inst(g.owner.clone(), base, args);
+            self.request_inst(owner_text, base, args);
         }
     }
 
@@ -527,23 +540,30 @@ impl<'a> Ctx<'a> {
                 Some((d, args)) => (Some(*d), args.clone()),
                 None => (None, vec![]),
             };
-            let hit = ih.target == rt
-                || dname
-                    .and_then(|d| self.extern_generics.get(&d))
-                    .is_some_and(|g| g.template == ih.target);
+            let template = dname
+                .and_then(|d| self.extern_generic_templates.get(&d).copied())
+                .or_else(|| {
+                    dname
+                        .and_then(|d| self.extern_generics.get(&d))
+                        .map(|g| g.template)
+                });
+            let hit = ih.target == rt || template.is_some_and(|t| t == ih.target);
             if !hit {
                 continue;
             }
             if let Some(midx) = ih.methods.iter().position(|m| m.name == name) {
-                let subst = match dname.and_then(|d| self.extern_generics.get(&d)) {
-                    Some(g) => g
-                        .params
-                        .iter()
-                        .cloned()
-                        .zip(cargs.iter().cloned())
-                        .collect(),
-                    None => vec![],
-                };
+                let params = dname.and_then(|d| {
+                    self.extern_generics
+                        .get(&d)
+                        .map(|g| g.params.clone())
+                        .or_else(|| self.extern_generic_impl_params.get(&d).cloned())
+                });
+                let subst = params
+                    .unwrap_or_default()
+                    .iter()
+                    .cloned()
+                    .zip(cargs.iter().cloned())
+                    .collect();
                 return Some((i, midx, subst));
             }
         }

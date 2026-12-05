@@ -689,14 +689,16 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// shifted nat tags, so stale artifacts are refused at the version
 /// byte, the v12 precedent.
 /// v21: the structural-interfaces fork (the select + type-surface plan's
-/// lane 6). `trait` and `impl I for T` are GONE — observed capability is
-/// satisfied by having the members, so the surface's impl-registration
+/// lane 6). `trait` and `impl I for T` are GONE — at this fork observed
+/// capability rode the member set, so the surface's impl-registration
 /// rows (`SurfaceImpl`), the native-iface table (`NativeTrait`, already
 /// empty since v20), and the `ImplMethod` instantiation-ledger tag (2)
 /// all leave the wire. Interfaces themselves cross exactly as traits
 /// did (`SurfaceIface`, the same layout — renamed, not re-shaped), the
 /// vtable + `CallI` slot dispatch is unchanged, and `IsTrait` keeps its
 /// opcode/tag as the capability probe under its new name `IsIface`.
+/// (v29 supersedes the member-shape half: conformance is declared, a
+/// type's head names its interfaces.)
 /// Old v20 artifacts are refused at the version byte.
 /// v22: generic bodies ride the binary — the templates section. After
 /// the surface, the wire carries the template index (first fid, then

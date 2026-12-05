@@ -70,7 +70,11 @@ impl<'a> Ctx<'a> {
     pub(crate) fn declares_impl(&mut self, concrete: TypeId, iface_id: u32) -> bool {
         let ans = self.declared_impls(concrete);
         match ans {
-            None => true,
+            // a requester-carried row has no declaration in THIS unit:
+            // admitting it here would demand a fill this unit cannot
+            // build. The requester must box the value where its
+            // declaration is visible.
+            None => false,
             Some(ids) => ids.contains(&iface_id),
         }
     }
@@ -107,6 +111,41 @@ impl<'a> Ctx<'a> {
         false
     }
 
+    /// The requester-carried rows' proof, keyed by the type's name text
+    /// (the seed block crosses names, not local ids). `None` = the
+    /// requester declared nothing for this carried row.
+    fn carried_impl_ids(&self, concrete: TypeId) -> Option<Vec<u32>> {
+        let name = self.types.type_at(concrete).name;
+        self.carried_impls.get(self.interner.name(name)).cloned()
+    }
+
+    /// A carried/used generic instantiation whose base template crossed
+    /// the surface: substitute the template's impl rows by the name text
+    /// (`Holder<i32>` → `Holder` + `i32`). This is the path a factory
+    /// return type takes when the consumer never spells the generic name.
+    fn template_impls_by_text(&mut self, concrete: TypeId) -> Option<Vec<u32>> {
+        let text = self.type_name(concrete).to_string();
+        let (base_text, rest) = text.split_once('<')?;
+        let rest = rest.strip_suffix('>')?;
+        let base = self.interner.lookup(base_text)?;
+        let params = self.extern_generic_impl_params.get(&base)?.clone();
+        let rows = self.extern_generic_impls.get(&base)?.clone();
+        let arg_texts = crate::check::collect::split_top_commas(rest);
+        if arg_texts.len() != params.len() {
+            return None;
+        }
+        let args: Vec<TypeId> = arg_texts
+            .iter()
+            .map(|t| self.type_from_text(t))
+            .collect::<Option<Vec<_>>>()?;
+        let env: std::collections::HashMap<String, TypeId> = params
+            .iter()
+            .zip(args.iter())
+            .map(|(p, a)| (format!("#{}", self.name(*p)), *a))
+            .collect();
+        Some(self.subst_impl_rows(&rows, &env))
+    }
+
     /// The one declaration reader behind [`Ctx::declared_impls`].
     fn compute_declared_impls(&mut self, concrete: TypeId) -> Option<Vec<u32>> {
         match self.types.kind(concrete).clone() {
@@ -131,7 +170,7 @@ impl<'a> Ctx<'a> {
             .iter()
             .any(|(start, len)| dense >= *start && dense < start + len)
         {
-            return None;
+            return self.carried_impl_ids(concrete);
         }
         // a local decl's instantiation (generic rows substitute per args)
         if let Some((dname, args)) = self.inst_data.get(&concrete).cloned() {
@@ -220,9 +259,16 @@ impl<'a> Ctx<'a> {
                     .unwrap_or_default(),
             );
         }
-        // a requester-carried row has no declaration here
+        // a carried/used generic instantiation: its base template's rows
+        // crossed the surface even when the consumer never spelled the
+        // generic name (a factory return type)
+        if let Some(ids) = self.template_impls_by_text(concrete) {
+            return Some(ids);
+        }
+        // a requester-carried row carries the requester's declared rows
+        // with the seed block; no row = no proof visible here
         if self.member_surface(concrete) == SurfaceKind::Carried {
-            return None;
+            return self.carried_impl_ids(concrete);
         }
         Some(Vec::new())
     }
@@ -300,6 +346,15 @@ impl<'a> Ctx<'a> {
     /// instantiation later).
     pub fn add_extern_generic_impls(&mut self, name: IdentId, rows: &[TypeId]) {
         self.extern_generic_impls.insert(name, rows.to_vec());
+    }
+
+    /// The same rows with the template's parameter names — registered for
+    /// EVERY exported generic (even one this file never names), so a
+    /// carried instantiation can substitute them by its name text.
+    pub fn add_extern_impl_template(&mut self, name: IdentId, params: &[IdentId], rows: &[TypeId]) {
+        self.extern_generic_impls.insert(name, rows.to_vec());
+        self.extern_generic_impl_params
+            .insert(name, params.to_vec());
     }
 
     /// The refusal text a boundary/`is` site emits when a type's
@@ -506,6 +561,25 @@ impl<'a> Ctx<'a> {
                             .cloned()
                             .zip(cargs.iter().cloned())
                             .collect();
+                        return Some(MemberSrc::Extern {
+                            subst,
+                            data: *dname,
+                        });
+                    }
+                }
+                return None;
+            }
+            // an unbound generic template: the factory-carried row's
+            // base name still names the surface template
+            if let Some(&tmpl) = self.extern_generic_templates.get(dname) {
+                if let Some(ih) = self.extern_inherents.iter().find(|ih| ih.target == tmpl) {
+                    if ih.methods.iter().any(|m| m.name == name) {
+                        let params = self
+                            .extern_generic_impl_params
+                            .get(dname)
+                            .cloned()
+                            .unwrap_or_default();
+                        let subst = params.iter().cloned().zip(cargs.iter().cloned()).collect();
                         return Some(MemberSrc::Extern {
                             subst,
                             data: *dname,

@@ -131,7 +131,7 @@ impl ClassNode {
 }
 
 /// `interface Name<..> { fn sig(..) -> T; .. }` — signatures only;
-/// satisfaction is structural.
+/// a type conforms by naming the interface on its own head.
 #[derive(Clone, Debug)]
 pub struct InterfaceNode {
     pub span: Span,

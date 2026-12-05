@@ -264,15 +264,39 @@ if (status.trim() !== "") {
 gateRow("working tree clean");
 
 // 2. HEAD is pushed — jsDelivr serves repo files at the ref, so an
-// unpushed HEAD would tag bytes the CDN cannot serve.
-const unpushed = gitOut(["log", "origin/master..HEAD"]);
-if (unpushed.trim() !== "") {
-  die(
-    `HEAD is not pushed (origin/master..HEAD holds ${unpushed.trim().split("\n").length} commit(s)) — ` +
-      "git push first: jsDelivr serves repo files at the ref, the pushed HEAD is the wire"
+// unpushed HEAD would tag bytes the CDN cannot serve. A real publish
+// requires the merged master; --dry-run is allowed on any pushed branch
+// (its proof is the tag the lane would print, not the merge state).
+if (dryRun) {
+  const branch = gitOut(["rev-parse", "--abbrev-ref", "HEAD"]).trim();
+  const upstream = spawnSync(
+    "git",
+    ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+    { cwd: ROOT, encoding: "utf8" }
   );
+  if (upstream.status !== 0) {
+    die(
+      `--dry-run needs a pushed branch (no upstream for ${branch}) — git push -u <remote> ${branch} first`
+    );
+  }
+  const ahead = gitOut(["log", "@{u}..HEAD"]);
+  if (ahead.trim() !== "") {
+    die(
+      `--dry-run HEAD is not pushed (@{u}..HEAD holds ${ahead.trim().split("\n").length} commit(s)) — ` +
+        "git push first"
+    );
+  }
+  gateRow(`--dry-run HEAD is pushed on ${branch} (@{u}..HEAD empty)`);
+} else {
+  const unpushed = gitOut(["log", "origin/master..HEAD"]);
+  if (unpushed.trim() !== "") {
+    die(
+      `HEAD is not pushed (origin/master..HEAD holds ${unpushed.trim().split("\n").length} commit(s)) — ` +
+        "git push first: jsDelivr serves repo files at the ref, the pushed HEAD is the wire"
+    );
+  }
+  gateRow("HEAD is pushed (origin/master..HEAD empty)");
 }
-gateRow("HEAD is pushed (origin/master..HEAD empty)");
 
 // 3. the tag story is coherent: absent locally AND on origin, numerically
 // past every remote std-v* (publish advances, never rewrites), and the

@@ -579,12 +579,23 @@ impl<'a> GraphCompiler<'a> {
                 continue;
             }
             home.name.insert(p.scope, p.name.clone());
-            let entry = home.members.entry(p.scope).or_default();
             for ih in &p.surface.inherents {
-                let set = entry.entry(ih.target).or_default();
-                for m in &ih.methods {
-                    set.insert(p.interner.name(m.name).to_string());
-                }
+                let ty_text = p.interner.name(p.types.type_at(ih.target).name).to_string();
+                let names: Vec<String> = ih
+                    .methods
+                    .iter()
+                    .map(|m| p.interner.name(m.name).to_string())
+                    .collect();
+                home.members
+                    .entry(p.scope)
+                    .or_default()
+                    .entry(ih.target)
+                    .or_default()
+                    .extend(names.iter().cloned());
+                home.members_by_name
+                    .entry((p.scope, ty_text))
+                    .or_default()
+                    .extend(names);
             }
         }
         // the request's name text spells through the REQUESTER's
@@ -754,6 +765,10 @@ impl<'a> GraphCompiler<'a> {
 struct Homes {
     name: HashMap<rut_core::id::ScopeId, String>,
     members: HashMap<rut_core::id::ScopeId, HashMap<u32, std::collections::HashSet<String>>>,
+    /// the same rows keyed by `(scope, type-name text)`: a staged mirror
+    /// row may carry a fresh local while its declaring scope/text is
+    /// unchanged, so the exact-id lookup alone can miss a real member
+    members_by_name: HashMap<(rut_core::id::ScopeId, String), std::collections::HashSet<String>>,
 }
 
 /// Materialize one template body into the owner program: reserve the
@@ -1292,15 +1307,36 @@ fn resolve_member_stub(
     // (c) a consumer-local class: the mirror stub — a bodyless fn whose
     // ledger row names the concrete's HOME unit; link unifies it with
     // the real body there
-    let home_scope = rut_core::scope_of(concrete);
+    let mut home_scope = rut_core::scope_of(concrete);
     if home_scope != rut_core::BOOT_SCOPE {
-        if let Some(home_name) = home.name.get(&home_scope).cloned() {
-            let served = home
-                .members
-                .get(&home_scope)
-                .and_then(|m| m.get(&concrete))
+        let mut served = home
+            .members
+            .get(&home_scope)
+            .and_then(|m| m.get(&concrete))
+            .map(|set| set.contains(&member_text))
+            .unwrap_or(false)
+            || home
+                .members_by_name
+                .get(&(home_scope, concrete_text.clone()))
                 .map(|set| set.contains(&member_text))
                 .unwrap_or(false);
+        // a STAGED mirror row carries the owner's fresh scope, not the
+        // type's home scope. When the exact scope fails, fall back to the
+        // unique declaring scope whose row carries this type text and
+        // member (the stub must still name the real home unit).
+        if !served {
+            let hits: Vec<_> = home
+                .members_by_name
+                .iter()
+                .filter(|((_, t), set)| t == &concrete_text && set.contains(&member_text))
+                .map(|((s, _), _)| *s)
+                .collect();
+            if hits.len() == 1 {
+                home_scope = hits[0];
+                served = true;
+            }
+        }
+        if let Some(home_name) = home.name.get(&home_scope).cloned() {
             if !served {
                 return Err(format!(
                     "`{owner}`'s template calls `{concrete_text}.{member_text}`, but the type's \

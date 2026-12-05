@@ -176,10 +176,11 @@ fn legal_target(w: &World, query: FileId, target: Def, name: &str) -> Result<(),
 /// does any interface declaration in the query's world window name
 /// `name`? The window is [`World::chain`] — the queried document first
 /// (a scratch document's own interface still counts) then every
-/// non-scratch world file. Structural satisfaction unifies an
-/// interface signature with a satisfying impl member only in the
-/// compiler; the editor refuses the impl side conservatively (the
-/// contract-name gate) rather than leave the other side stale.
+/// non-scratch world file. Conformance is declared (the head's impl
+/// list) — the compiler unifies a declared impl's member with the
+/// interface signature; the editor refuses the impl side
+/// conservatively (the contract-name gate) rather than leave the
+/// other side stale.
 fn contract_named(w: &World, query: FileId, name: &str) -> bool {
     w.chain(query).any(|id| {
         w.file(id).types().into_iter().any(|t| {

@@ -137,10 +137,14 @@ impl Doc {
     ///    granularity: the ROOT ITEM containing the first dirty token;
     ///    everything before it is byte-identical text and survives
     ///    slot-stable, everything from it on is reparsed to EOF;
-    /// 6. the dropped subtrees punched into holes (stale handles die
+    /// 6. the window reparse into FRESH SLOTS of the live store — the
+    ///    same engine a cold parse rides (above every lex-fence slot:
+    ///    the arenas fill holes oldest-first, so the dropped subtrees'
+    ///    holes are punched only AFTER the reparse — a parse-tier node
+    ///    that ties with a lex fence must sort after it, as a cold
+    ///    parse's does);
+    /// 7. the dropped subtrees punched into holes (stale handles die
     ///    loudly on read, never read yesterday's nodes);
-    /// 7. the window reparse into FRESH SLOTS of the live store — the
-    ///    same engine a cold parse rides;
     /// 8. the splice under the surviving parent (the root module — its
     ///    slot repaired in place, the root handle stable) and the flat
     ///    panel rebuilt `[lex…, surviving parse…, fresh parse…]`;
@@ -184,11 +188,6 @@ impl Doc {
         self.n_lex_items = fences.len();
         // 5. the dirty reuse unit
         let (drop_from, window_from, bnd) = self.dirty_unit(&e, change, &old_items, n_old_fences);
-        // 6. the dropped subtrees die loudly
-        let parsed_old = &old_items[n_old_fences..];
-        for it in &parsed_old[drop_from..] {
-            remove_subtree(&mut self.ast, it.any());
-        }
         // the survivors' parse rows: everything before the boundary
         // re-rides the surviving subtrees verbatim (byte-identical
         // text ⇒ byte-identical rows); the boundary is the first
@@ -203,7 +202,12 @@ impl Doc {
             .cloned()
             .collect();
         let deep_already = survivors.iter().any(|d| d.msg == DEEP_MSG);
-        // 7. the window reparse into fresh slots
+        // 6. the window reparse into fresh slots — BEFORE the drop, so
+        //    every fresh node lands ABOVE the lex-fence prefix (the
+        //    arenas fill the oldest hole first; holes punched here
+        //    would hand the reparse slots BELOW the fences and flip
+        //    the same-span ties a cold parse resolves toward the parse
+        //    tier — the index ≡ cold law)
         let mut window: Vec<Token> = self.toks[window_from..].to_vec();
         let prev_end = window.first().map(|t| t.span.lo).unwrap_or(0);
         let (fresh, parse_diags) = parse_item_window(
@@ -216,6 +220,11 @@ impl Doc {
             prev_end,
             deep_already,
         );
+        // 7. the dropped subtrees die loudly
+        let parsed_old = &old_items[n_old_fences..];
+        for it in &parsed_old[drop_from..] {
+            remove_subtree(&mut self.ast, it.any());
+        }
         // 8. splice under the surviving parent + the flat panel
         let mut items = fences;
         items.extend_from_slice(&parsed_old[..drop_from]);

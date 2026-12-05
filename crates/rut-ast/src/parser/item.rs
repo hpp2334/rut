@@ -848,16 +848,18 @@ impl TyDeclFrame {
     fn after_impl(&mut self, p: &mut Parser) -> Step {
         if p.at_kw("impl") {
             p.bump(); // impl
-            if !matches!(p.tok(), Tok::Ident(_)) {
+            if !matches!(p.tok(), Tok::Ident(_)) || p.at_item_start() {
                 p.err_here("expected an interface name after `impl`");
-                // drop the offending non-name run without crossing a
-                // following item's start, so a bodiless head leaves the
+                // drop the offending run without crossing a following
+                // item's head, so a bodiless malformed head leaves the
                 // next item to the top-level frame
-                while !matches!(
-                    p.tok(),
-                    Tok::Ident(_) | Tok::LBrace | Tok::Semi | Tok::Eof | Tok::RBrace
-                ) {
+                while !matches!(p.tok(), Tok::LBrace | Tok::Semi | Tok::Eof | Tok::RBrace)
+                    && !p.at_item_start()
+                {
                     p.bump();
+                }
+                if p.at_item_start() {
+                    return Step::Pop(Done::Failed);
                 }
                 return self.push_body(p);
             }
@@ -900,7 +902,34 @@ impl TyDeclFrame {
                 }
                 self.after_head(p)
             }
-            (TdStage::GenBound, Done::Failed) => Step::Pop(Done::Failed),
+            // a broken `requires` bound: the child already diagnosed it.
+            // Drop the rejected bound run, then keep parsing the head so
+            // the declaration (and every following item) survives.
+            (TdStage::GenBound, Done::Failed) => {
+                self.pending = None;
+                while !matches!(
+                    p.tok(),
+                    Tok::Comma
+                        | Tok::Gt
+                        | Tok::Shr
+                        | Tok::LParen
+                        | Tok::LBrace
+                        | Tok::Semi
+                        | Tok::Eof
+                ) {
+                    p.bump();
+                }
+                let owner = if self.is_class { "class" } else { "struct" };
+                if matches!(p.tok(), Tok::Comma | Tok::Gt | Tok::Shr) {
+                    let pending = generic_params_more(p, true, owner, &mut self.generics);
+                    if let Some(n) = pending {
+                        self.pending = Some(n.id);
+                        self.stage = TdStage::GenBound;
+                        return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
+                    }
+                }
+                self.after_head(p)
+            }
             (TdStage::NewtypeTy, Done::Ty(t)) => {
                 // `class Foo(Bar);` ≡ `class Foo { inner: Bar }` plus the
                 // compiler-provided constructor — the desugar happens
@@ -924,8 +953,16 @@ impl TyDeclFrame {
             // drop the offending run up to the clause's terminator so the
             // parsed list, the body, and the following items survive
             (TdStage::ImplTy, Done::Failed) => {
-                while !matches!(p.tok(), Tok::LBrace | Tok::Semi | Tok::Eof | Tok::RBrace) {
+                while !matches!(p.tok(), Tok::LBrace | Tok::Semi | Tok::Eof | Tok::RBrace)
+                    && !p.at_item_start()
+                {
                     p.bump();
+                }
+                // a malformed bodiless head followed by another item: fail
+                // THIS item and let the module frame resync at the next
+                // declaration (D's body must not become C's body)
+                if p.at_item_start() {
+                    return Step::Pop(Done::Failed);
                 }
                 self.push_body(p)
             }

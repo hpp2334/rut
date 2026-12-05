@@ -7,19 +7,19 @@
 // `f32`/`f64`/`bool`/`nil` declare no member body.
 
 primitive str {
-    fn len(self) -> i32;            // codepoints
+    fn len(self) -> i32; // codepoints
     fn code_at(self, i: i32) -> u32; // the codepoint at codepoint index i
-    fn slice(self, from: i32, to: i32) -> str;  // O(1) view [from, to)
+    fn slice(self, from: i32, to: i32) -> str; // O(1) view [from, to)
     fn starts_with(self, head: str) -> bool;
-    fn from_code(n: u32) -> str;       // type-method: the 1-codepoint str
-    fn join(parts: [str]) -> str;      // type-method: join in one pass
+    fn from_code(n: u32) -> str; // type-method: the 1-codepoint str
+    fn join(parts: [str]) -> str; // type-method: join in one pass
 }
 
 primitive bytes {
-    fn len(self) -> i32;            // octets
-    fn slice(self, from: i32, to: i32) -> bytes;  // O(1) view [from, to)
-    fn zeroed(n: i32) -> bytes;         // type-method
-    fn from(a: [u8]) -> bytes;          // type-method
+    fn len(self) -> i32; // octets
+    fn slice(self, from: i32, to: i32) -> bytes; // O(1) view [from, to)
+    fn zeroed(n: i32) -> bytes; // type-method
+    fn from(a: [u8]) -> bytes; // type-method
     fn concat(a: bytes, b: bytes) -> bytes; // type-method
 }
 

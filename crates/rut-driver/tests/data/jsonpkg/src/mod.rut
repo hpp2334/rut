@@ -776,7 +776,7 @@ entry fn dec_comma_arr(s: str) -> str {
 }
 
 // an empty key is a legitimate key — distinct from the nil "no more"
-struct EmptyKey {
+struct EmptyKey impl JsonDeserialize {
     v: i64;
 
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {

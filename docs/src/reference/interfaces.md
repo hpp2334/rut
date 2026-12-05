@@ -292,13 +292,15 @@ is conservative: any merge, indirection load, or cross-function flow
 counts as multiple. Mis-analysis cannot produce wrong code — an
 uncertain origin costs an itable hop, never a wrong static bind.
 
-**The use-both gate**: `x.iface_member()` requires **both** names at
-the call site's module — the type (by declaration or `use`) *and* the
-interface (`use`). A call through an interface no `use` names is an
-error — "use `I` to call its methods on `T`" — so a foreign interface
-can never silently change what a call site means. The clause is also a
-naming position: a type may only name interfaces its own module can
-resolve.
+**The use-both gate**: spelling an interface's name — a type
+annotation, a generic bound, an `is` test — requires the interface's
+`use` at the calling module (the diagnostic names the missing head).
+Calls need less: a concrete receiver binds the type's own inherent
+member, and an interface-typed value dispatches through the
+descriptor its signature carried — the value's proof travels with
+it. The gate is a naming position, not a dispatch condition, so a
+foreign interface can never silently change what a call site means
+(scope changes spelling, never meaning).
 
 ## Type tests — `is`
 

@@ -63,12 +63,27 @@ pub(super) fn build_seed_groups<'a>(
             .filter(|(_, r)| r.is_fn)
             .map(|(_, r)| (prog.interner.name(r.decl).to_string(), r.args.clone()))
             .collect();
+        // the requester's declared-conformance rows: the carried-row
+        // proof crosses with the seed block (the owner mirror body reads
+        // it by type/interface NAME, independent of local ids)
+        let impls = prog
+            .type_impls
+            .iter()
+            .filter_map(|&(ty, iface)| {
+                let desc = prog.ifaces.get(iface as usize)?;
+                Some((
+                    prog.type_name(ty).to_string(),
+                    prog.name_of(desc.name).to_string(),
+                ))
+            })
+            .collect();
         groups.push(crate::compile::SeedGroup {
             rows,
             requester: requester.clone(),
             names: &prog.interner,
             insts,
             fns,
+            impls,
         });
     }
     groups

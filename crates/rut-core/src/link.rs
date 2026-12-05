@@ -1776,5 +1776,6 @@ mod tests {
         }
     }
 }
-// (the duplicate-(trait, type)-impl link error died with the impl
-// registrations — satisfaction is structural, nothing registers)
+// (the duplicate-(trait, type)-impl link error died with the old
+// registrations — conformance is declared now, a type's head carries
+// its impl list once)

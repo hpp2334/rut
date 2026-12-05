@@ -108,3 +108,20 @@ fn is_on_a_used_type_defers_to_the_runtime_table() {
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     assert_eq!(run(out.program.expect("program"), "main"), 1);
 }
+
+#[test]
+fn unnamed_used_generic_impl_crosses_by_its_factory() {
+    // The app never spells `Holder`, it only receives `Holder<i32>` from
+    // the factory. The type's declaration (and its impl) must still cross
+    // the surface; a carried admission with no fill is not a proof.
+    let dep = format!(
+        "{I}pub class Holder<T> impl I {{\n  v: T;\n  pub fn new(v: T) -> Self {{ return Self {{ v: v }}; }}\n  pub fn m(self) -> i32 {{ return 7; }}\n}}\npub fn make() -> Holder<i32> {{ return Holder<i32>::new(1); }}\n"
+    );
+    let out = world(
+        "app",
+        "use dep::{I, make};\nentry fn main() -> i32 { let h = make(); let i: I = h; return i.m(); }\n",
+        &[("dep", &dep)],
+    );
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    assert_eq!(run(out.program.expect("program"), "main"), 7);
+}
