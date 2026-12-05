@@ -1,7 +1,7 @@
 {
   // flow — the push-pipeline package: `Flow<E>` chains, the
   // `IntoFlow`/`FromFlow` entry/sink interfaces. The base owns the
-  // class, the interfaces, and the builtin structural adapters. BOTH
+  // struct, the interfaces, and the builtin structural adapters. BOTH
   // laws hold here: `[T]` is the only sequence (`ArrFlow` is both the
   // array entry and the array sink — the Vec wrapper family retired
   // with pouch), and a set is `map<T, nil>` (there is no set wrapper;

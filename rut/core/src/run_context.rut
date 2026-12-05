@@ -3,7 +3,7 @@
 // token (one native call per checkpoint, accepted).
 use core_host::{ run_checkpoint, run_cancelled };
 
-pub class RunContext {
+pub struct RunContext {
     h: opaque;
     fn from_frame(h: opaque) -> RunContext {
         return RunContext { h: h };

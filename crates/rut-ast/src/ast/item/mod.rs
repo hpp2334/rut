@@ -2,23 +2,23 @@
 //! doc) directly inside (D1); `ItemRef` is the small tagged-handle
 //! walk surface with its `Error` variant (D2).
 
-mod class;
 mod const_decl;
 mod enum_decl;
 mod func;
 mod import;
 mod module_decl;
+mod record;
 mod type_alias;
 
-pub use class::{
-    item_is_async, item_linkage, item_vis, ClassNode, FieldDeclNode, FieldRef, InterfaceNode,
-    Linkage, MethodDeclNode, MethodRef, ModKind, ModifierNode, PrimitiveNode, StructNode,
-};
 pub use const_decl::ModuleConstNode;
 pub use enum_decl::{EnumMemberNode, EnumNode, MemberRef};
 pub use func::{FnNode, ParamNode, ParamRef, SelfParamNode};
 pub use import::UseNode;
 pub use module_decl::{ModDeclNode, ModuleNode};
+pub use record::{
+    item_is_async, item_linkage, item_vis, FieldDeclNode, FieldRef, InterfaceNode, Linkage,
+    MethodDeclNode, MethodRef, ModKind, ModifierNode, PrimitiveNode, StructNode,
+};
 pub use type_alias::AliasNode;
 
 use crate::ast::error::ErrorNode;
@@ -36,7 +36,6 @@ pub enum ItemRef {
     ModuleConst(Handle<ModuleConstNode>),
     Enum(Handle<EnumNode>),
     Struct(Handle<StructNode>),
-    Class(Handle<ClassNode>),
     Interface(Handle<InterfaceNode>),
     Fn(Handle<FnNode>),
     Primitive(Handle<PrimitiveNode>),
@@ -55,7 +54,6 @@ impl ItemRef {
             ItemRef::ModuleConst,
             ItemRef::Enum,
             ItemRef::Struct,
-            ItemRef::Class,
             ItemRef::Interface,
             ItemRef::Fn,
             ItemRef::Primitive,
@@ -108,12 +106,6 @@ impl ItemRef {
             _ => None,
         }
     }
-    pub fn as_class(self) -> Option<Handle<ClassNode>> {
-        match self {
-            ItemRef::Class(h) => Some(h),
-            _ => None,
-        }
-    }
     pub fn as_interface(self) -> Option<Handle<InterfaceNode>> {
         match self {
             ItemRef::Interface(h) => Some(h),
@@ -143,7 +135,6 @@ impl ItemRef {
             ItemRef::ModuleConst,
             ItemRef::Enum,
             ItemRef::Struct,
-            ItemRef::Class,
             ItemRef::Interface,
             ItemRef::Fn,
             ItemRef::Primitive,

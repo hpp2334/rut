@@ -170,7 +170,7 @@ impl<T> Completer<T> {
     /// settle bumps the generation and wakes the parked driving loop.
     /// The old detached `new` is gone (no compat inside the
     /// workspace): an unwired settle — a future that completes while
-    /// nobody notices — is exactly the silent-exit bug class this
+    /// nobody notices — is exactly the silent-exit bug struct this
     /// lane exists to kill. The sugars mint through
     /// `Vm::host_wakes`; the body never mints by hand.
     pub fn with_wake(wakes: HostWakesHandle) -> Completer<T> {

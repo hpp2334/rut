@@ -10,7 +10,7 @@
 //! - a used type takes no consumer impl blocks — its members live where
 //!   the type was declared (the inherent-placement law);
 //! - a primitive takes no impl blocks — capability on a value type is
-//!   manufactured by a wrapper (a newtype class) whose inherent impl
+//!   manufactured by a wrapper (a newtype struct) whose inherent impl
 //!   carries the members;
 //! - `?T`/`[T]` heads are exactly the same law — composites never carry
 //!   members, and the wrapper manufacture is the only door;
@@ -31,7 +31,7 @@ const IFACE: &str = "pub interface Mark { fn mark(self) -> i32; }\n";
 /// manufacture (a newtype over the generic, minted where the generic is
 /// local — a consumer wrapping a USED generic instantiation is the one
 /// shape the fork does not spell).
-const BOX: &str = "pub class Box<T> {\n    v: T;\n\n    pub fn new(v: T) -> Self {\n        return Self { v: v };\n    }\n    pub fn get(self) -> T { return self.v; }\n}\npub class IntBox(Box<i32>) {\n    pub fn new(v: i32) -> Self { return IntBox(Box<i32>::new(v)); }\n    pub fn get(self) -> i32 { return self.inner.get(); }\n}\n";
+const BOX: &str = "pub struct Box<T> {\n    v: T;\n\n    pub fn new(v: T) -> Self {\n        return Self { v: v };\n    }\n    pub fn get(self) -> T { return self.v; }\n}\npub struct IntBox(Box<i32>) {\n    pub fn new(v: i32) -> Self { return IntBox(Box<i32>::new(v)); }\n    pub fn get(self) -> i32 { return self.inner.get(); }\n}\n";
 
 /// One source pkg over the auto core — the chain's graph. Closure and
 /// shape refusals come back as one span-0 diagnostic.
@@ -148,7 +148,7 @@ fn the_owning_pkg_proves_its_interface_on_its_own_type() {
 #[test]
 fn a_consumer_wraps_a_foreign_type_to_prove_the_interface() {
     // the structural fork's third-party shape: the consumer cannot grow
-    // members on a used type, so it spells a WRAPPER (a newtype class)
+    // members on a used type, so it spells a WRAPPER (a newtype struct)
     // over the foreign value and carries the members there — the
     // boundary check admits the wrapper, never the bare type
     let g = graph(&[
@@ -156,7 +156,7 @@ fn a_consumer_wraps_a_foreign_type_to_prove_the_interface() {
         ("box", BOX),
         (
             "app",
-            "use mark::{Mark};\nuse box::{IntBox};\nclass MarkedBox(IntBox) impl Mark {\n    pub fn mark(self) -> i32 { return self.inner.get(); }\n}\nentry fn main() -> i32 {\n    let m: MarkedBox = MarkedBox(IntBox::new(7));\n    return m.mark();\n}\n",
+            "use mark::{Mark};\nuse box::{IntBox};\nstruct MarkedBox(IntBox) impl Mark {\n    pub fn mark(self) -> i32 { return self.inner.get(); }\n}\nentry fn main() -> i32 {\n    let m: MarkedBox = MarkedBox(IntBox::new(7));\n    return m.mark();\n}\n",
         ),
     ]);
     assert!(g.diags.is_empty(), "{}", diags_of(&g));
@@ -171,14 +171,7 @@ fn impl_is_not_an_item() {
     // spelled `impl ..` dies at the item dispatcher
     let g = graph(&[(
         "app",
-        "\
-use mark::{Mark};
-struct Thing { n: i32 }
-impl Mark for Thing {
-    fn mark(self) -> i32 { return self.n; }
-}
-entry fn main() -> i32 { return 0; }
-",
+        "use mark::{Mark};\nstruct Thing { pub n: i32 }\nimpl Mark for Thing {\n    fn mark(self) -> i32 { return self.n; }\n}\nentry fn main() -> i32 { return 0; }\n",
     )]);
     assert!(g.program.is_none(), "`impl` is no item any more");
     let ds = diags_of(&g);
@@ -208,7 +201,7 @@ fn consumer_proves_jsonserialize_on_its_own_type() {
         .pkg(
             rut_driver::Pkg::builder(
                 "main",
-                "use json::{ encode_json, JsonSerialize, JsonWriter };\n\nclass Todo impl JsonSerialize { name: str; n: i64; \n\n    pub fn encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.key(\"n\");\n        w.number(f\"{self.n}\");\n        w.end_object();\n    }\n}\n\nentry fn main() -> ?str {\n    let (doc, e) = encode_json(Todo { name: \"a\", n: 1 });\n    if (e != nil) { return nil; }\n    return doc;\n}\n",
+                "use json::{ encode_json, JsonSerialize, JsonWriter };\n\nstruct Todo impl JsonSerialize { name: str; n: i64; \n\n    pub fn encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.key(\"n\");\n        w.number(f\"{self.n}\");\n        w.end_object();\n    }\n}\n\nentry fn main() -> ?str {\n    let (doc, e) = encode_json(Todo { name: \"a\", n: 1 });\n    if (e != nil) { return nil; }\n    return doc;\n}\n",
                 Mode::Impl,
             )
             // the root declares the tree pkgs it names (the

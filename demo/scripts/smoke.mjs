@@ -338,6 +338,11 @@ console.log('\n[5] the grep gate: no dead-surface shapes anywhere under demo/src
   // .rut sources only).
   const DEAD_SHAPES = [
     ['dataclass (the dead record keyword — records are spelled `struct`)', /\bdataclass/],
+    [
+      '`struct` declaration (not a keyword — the record form is `struct`)',
+      /\bclass\s+[A-Za-z_]\w*\s*\{/,
+      /\.rut$/,
+    ],
     ['`where` clause (removed — inline `requires`)', /\bwhere\b/],
     ['`Ptr<` (the removed pointer type — the shape is the nullable `?T`)', /Ptr</],
     ['`Hashable` (the removed key contract — keys are admitted by the union bound)', /\bHashable\b/],
@@ -459,7 +464,7 @@ if (!existsSync(LSP_ARTIFACT)) {
     ['fuel-demo', /while \(true\) \{/, 'true', 'keyword'],
     ['ex-type-aliases', /^interface Labeled \{/, 'interface', 'keyword'],
     ['ex-type-aliases', /fn label\(self\) -> str;/, 'self', 'keyword'],
-    ['ex-classes', /^class Rect \{/, 'class', 'keyword'],
+    ['ex-structs', /^struct Rect \{/, 'struct', 'keyword'],
     // primitives (contextual type names — the `type` class in type position)
     ['hello-format', /^fn describe\(/, 'str', 'type'],
     ['values-and-pointers', /^struct Point \{/, 'f32', 'type'],
@@ -482,14 +487,14 @@ if (!existsSync(LSP_ARTIFACT)) {
     // MODULE `math` — still a lowercase leaf, so the import-by-case
     // law classifies it function (the path HEAD `calc` is the
     // namespace row; see the sieve census)
-    ['ex-structs', /^use calc::\{ math \};/, 'math', 'function'],
-    ['ex-classes', /^use core::\{ panic \};/, 'panic', 'function'],
+    ['ex-records', /^use calc::\{ math \};/, 'math', 'function'],
+    ['ex-structs', /^use core::\{ panic \};/, 'panic', 'function'],
     // strings
     ['hello-format', /let name = "rut";/, '"rut"', 'string'],
     ['when-exhaustive', /"red\+red"/, '"red+red"', 'string'],
     // the name positions the legend also owns (the overlay paints them)
     ['hello-format', /^enum Flavor \{/, 'Flavor', 'enum'],
-    ['values-and-pointers', /^struct Point \{/, 'Point', 'class'],
+    ['values-and-pointers', /^struct Point \{/, 'Point', 'struct'],
     ['when-exhaustive', /Color::Red\s+-> "red\+red",/, 'Red', 'enumMember'],
     ['hello-format', /let name = "rut";/, 'name', 'variable'],
     ['ex-type-aliases', /^interface Labeled \{/, 'Labeled', 'interface'],

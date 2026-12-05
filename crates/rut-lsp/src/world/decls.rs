@@ -15,7 +15,7 @@ use crate::world::File;
 /// other fact on read.
 #[derive(Debug, Default)]
 pub(crate) struct DeclMap {
-    /// type decls — class/struct/interface/enum/primitive/alias, in
+    /// type decls — struct/interface/enum/primitive/alias, in
     /// source order
     types: Vec<AnyHandle>,
     /// fns — free fns (the crossing `host fn` rows included) and body
@@ -38,15 +38,6 @@ pub(crate) fn decls_of(doc: &Document) -> DeclMap {
     let mut m = DeclMap::default();
     for item in ast.root().items(ast) {
         match item {
-            ItemRef::Class(h) => {
-                m.types.push(h.any());
-                for meth in &h.get(ast).methods {
-                    let MethodRef::Method(mh) = meth else {
-                        continue; // the recovery slot renders no row
-                    };
-                    m.fns.push(mh.any());
-                }
-            }
             ItemRef::Struct(h) => {
                 m.types.push(h.any());
                 for meth in &h.get(ast).methods {

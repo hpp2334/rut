@@ -14,11 +14,11 @@ use rut_core::sym;
 // methods), `method` (receiver dispatch + the missing-method
 // diagnostic), `trait_static` (registered/generic/extern trait
 // statics + the vtable finisher), `inline` (inherent calls + the
-// inline-at-site fast paths), `extern_class` (used-class method
-// calls — the linkable-classes phase), `field` (field reads + union
+// inline-at-site fast paths), `extern_struct` (used-struct method
+// calls — the linkable-structs phase), `field` (field reads + union
 // guards). Shared arg-widening and receiver-mut helpers stay here.
 mod builtin;
-mod extern_class;
+mod extern_struct;
 mod field;
 mod free;
 mod inline;
@@ -707,7 +707,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             return Ok(ef.ret);
         }
-        // a used GENERIC fn (the linkable-classes phase): the body
+        // a used GENERIC fn (the linkable-structs phase): the body
         // lives per argument list in the owner — infer the type
         // arguments against the placeholder signature, mint the mirror
         // instantiation, and request the body. Per-file key = the gate.
@@ -719,13 +719,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return self.compile_bytes_alloc(args, sp);
         }
         // the weak box's retired type-call spelling: construction is a
-        // class method now — `Weak.new(v)` (the Weak arm in
+        // struct method now — `Weak.new(v)` (the Weak arm in
         // compile_static_call carries the semantics). The loud,
         // actionable diagnostic names the fix.
         if name == sym::WEAK {
             self.ctx.err(
                 sp,
-                "`Weak(v)` is not a function — construction is a class method: `Weak::new(v)`",
+                "`Weak(v)` is not a function — construction is a struct method: `Weak::new(v)`",
             );
             return Err(());
         }
@@ -737,16 +737,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // stays FIRST (Law: the newtype's call surface already IS
             // the construction — the marker can never compete with it,
             // the checker rejects that pairing outright). An
-            // ordinary (braced) class falls through to its designated
+            // ordinary (braced) struct falls through to its designated
             // constructor, the seal holds.
             if d.newtype {
                 return self.compile_newtype_ctor(name, &d, generics, args, expected, sp);
             }
             // the `[constructor]` designation — `Point(..)` lowers
             // exactly like `Point.from_xy(..)` (byte-identical: the
-            // class-method call is the construction, the bracket only
+            // struct-method call is the construction, the bracket only
             // aims it)
-            if let Some(&ctor) = self.ctx.class_ctors.get(&name) {
+            if let Some(&ctor) = self.ctx.struct_ctors.get(&name) {
                 // the ctor spelling has no member segment — the
                 // type-call IS the member spelling (and the ctor names a
                 // real method: the member stage cannot miss here)
@@ -762,30 +762,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     segs[0].name.span,
                 );
             }
-            if d.kind == crate::check::DataKind::Class {
-                self.ctx.err(sp, format!(
-                    "`{}` constructs through its class methods (`{0}::new(..)`) — mark one `[constructor]` to call the class itself",
-                    self.ctx.name(name)
-                ));
-            } else {
-                self.ctx.err(sp, format!(
-                    "construction is a method call, never a type-call — use a struct literal `{} {{ .. }}`",
-                    self.ctx.name(name)
-                ));
-            }
+            self.ctx.err(sp, format!(
+                "`{0}` has no `[constructor]` — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
+                self.ctx.name(name)
+            ));
             return Err(());
         }
-        // a USED newtype class — the surface row's flag arms the same
+        // a USED newtype struct — the surface row's flag arms the same
         // construction at a distance (the third-party adapter: the
         // consumer manufactures the wrapper over the foreign value).
         // Per-file: the file whose `use` bound the name.
         if self.ctx.is_extern_newtype(name) {
             return self.compile_extern_newtype_ctor(name, generics, args, expected, sp);
         }
-        // a used/linked class's designated constructor — the marker
+        // a used/linked struct's designated constructor — the marker
         // byte crossed the surface row, the registry names the member:
         // the identical lowering (`Point(..)` at a distance)
-        if let Some(&ctor) = self.ctx.class_ctors.get(&name) {
+        if let Some(&ctor) = self.ctx.struct_ctors.get(&name) {
             // the ctor spelling has no member segment — the type-call
             // IS the member spelling
             return self.compile_static_call(
@@ -800,22 +793,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 segs[0].name.span,
             );
         }
-        // a used type's miss — a known name, a known fix: the used
-        // class's construction is a (designated) class method, a used
-        // struct's a literal. An unknown name keeps the ordinary miss
-        // below. Per-file key = the gate.
-        if let Some(t) = self.ctx.extern_type(name) {
-            if self.ctx.extern_classes.contains(&t) {
-                self.ctx.err(sp, format!(
-                    "`{}` constructs through its class methods (`{0}::new(..)`) — mark one `[constructor]` to call the class itself",
-                    self.ctx.name(name)
-                ));
-            } else {
-                self.ctx.err(sp, format!(
-                    "construction is a method call, never a type-call — use a struct literal `{} {{ .. }}`",
-                    self.ctx.name(name)
-                ));
-            }
+        // a used type's miss — a known name, a known fix: a struct's
+        // construction is a (designated) struct method or a visible
+        // record literal. An unknown name keeps the ordinary miss below.
+        // Per-file key = the gate.
+        if self.ctx.extern_type(name).is_some() {
+            self.ctx.err(sp, format!(
+                "`{0}` has no `[constructor]` — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
+                self.ctx.name(name)
+            ));
             return Err(());
         }
         let msg = self
@@ -1011,7 +997,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let g = generics.to_vec();
                 return Some(self.compile_newtype_ctor(name, &d, g, args.to_vec(), expected, sp));
             }
-            if let Some(&ctor) = self.ctx.class_ctors.get(&name) {
+            if let Some(&ctor) = self.ctx.struct_ctors.get(&name) {
                 // the ctor spelling has no member segment — the
                 // type-call IS the member spelling (and the ctor names a
                 // real method: the member stage cannot miss here; the
@@ -1029,17 +1015,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     sp,
                 ));
             }
-            if d.kind == crate::check::DataKind::Class {
-                self.ctx.err(sp, format!(
-                    "`{}` constructs through its class methods (`{0}::new(..)`) — mark one `[constructor]` to call the class itself",
-                    self.ctx.name(name)
-                ));
-            } else {
-                self.ctx.err(sp, format!(
-                    "construction is a method call, never a type-call — use a struct literal `{} {{ .. }}`",
-                    self.ctx.name(name)
-                ));
-            }
+            self.ctx.err(sp, format!(
+                "`{0}` has no `[constructor]` — construct through a struct method (`{0}::new(..)`) or a record literal (`{0} {{ .. }}`) where every field is visible",
+                self.ctx.name(name)
+            ));
             return Some(Err(()));
         }
         if let Some(e) = self.ctx.enum_in(&m, name) {

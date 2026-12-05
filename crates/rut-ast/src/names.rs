@@ -81,17 +81,6 @@ fn item_names(ast: &crate::Ast, item: ItemRef, out: &mut Vec<(Span, IdentId)>) {
             }
             member_names(ast, &d.fields, &d.methods, out);
         }
-        ItemRef::Class(h) => {
-            decl!(crate::ClassNode, h);
-            let d = h.get(ast);
-            for (_, b) in &d.requires {
-                ty_names(ast, *b, out);
-            }
-            for t in &d.impls {
-                ty_names(ast, *t, out);
-            }
-            member_names(ast, &d.fields, &d.methods, out);
-        }
         ItemRef::Interface(h) => {
             decl!(crate::InterfaceNode, h);
             method_names(ast, &h.get(ast).methods, out);
@@ -325,7 +314,7 @@ fn expr_names(ast: &crate::Ast, e: ExprRef, out: &mut Vec<(Span, IdentId)>) {
             expr_names(ast, d.recv, out);
         }
         // record entries: a data field label, or the key expression
-        ExprRef::Struct(h) => {
+        ExprRef::Record(h) => {
             let d = h.get(ast);
             for fi in &d.fields {
                 match &fi.field {

@@ -1,7 +1,7 @@
 // custom_async.rut — a user-written launcher over the closed `Future`
-// class (04-custom-async), in the Future-only vocabulary.
+// struct (04-custom-async), in the Future-only vocabulary.
 //
-// The surface, v20: `Future<T>` is a CLOSED builtin class — engine-
+// The surface, v20: `Future<T>` is a CLOSED builtin struct — engine-
 // minted only (an `async fn` call, an `async { }` block, `sleep`, the
 // race/completer mints); a user type cannot BE a future, and the cx is
 // INJECTED into every async body (never a spelled parameter). What a
@@ -28,11 +28,11 @@
 // holds one cell and reads the whole run's story out of it afterwards.
 
 struct AuditLog {
-    launches: u32; // futures this log saw started
-    yields: u32; // resumptions driven — one per checkpoint
-    cancels: u32; // cancellation probes that answered true
-    checkpoints: u32; // high-water mark of the context ledger
-    finished: u32; // runs that walked every step they booked
+    pub launches: u32; // futures this log saw started
+    pub yields: u32; // resumptions driven — one per checkpoint
+    pub cancels: u32; // cancellation probes that answered true
+    pub checkpoints: u32; // high-water mark of the context ledger
+    pub finished: u32; // runs that walked every step they booked
 
     fn new() -> Self {
         return Self { launches: 0, yields: 0, cancels: 0, checkpoints: 0, finished: 0 };
@@ -71,7 +71,7 @@ struct AuditLog {
 // The async BLOCK is the primitive: one expression form that mints the
 // frame where it stands (the mint is pure — legal in sync code), its
 // `return` answering the FUTURE, its reads capturing the enclosing
-// locals by value. Every producer answers the ONE closed class:
+// locals by value. Every producer answers the ONE closed struct:
 // `Future<nil>` here.
 //
 // Inside an async body the weave INJECTS the resume context as `cx`
@@ -134,9 +134,9 @@ fn cancellable(log: ?AuditLog) -> Future<nil> {
 use async_host::{ __abort, __launch };
 
 struct CustomLaunched {
-    task: ?Future<nil>; // the cell reference — the driven frame
-    log: ?AuditLog; // shared with the embedder — the stats survive
-    alive: bool; // false once the audit saw the run end
+    pub task: ?Future<nil>; // the cell reference — the driven frame
+    pub log: ?AuditLog; // shared with the embedder — the stats survive
+    pub alive: bool; // false once the audit saw the run end
 
     fn new(t: ?Future<nil>, log: ?AuditLog) -> Self {
         return Self { task: t, log: log, alive: true };

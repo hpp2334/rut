@@ -871,11 +871,11 @@ fn main() -> nil {
         // closing text at EOF reparses the open item whole — no
         // bolted-on tail items, no stale rows, ≡ cold
         let cases = [
-            ("struct S {\n    x: i32,\n", "}\n"),
-            ("class C {\n    x: i32,\n", "}\n"),
+            ("struct S {\n    pub x: i32,\n", "}\n"),
+            ("struct C {\n    x: i32,\n", "}\n"),
             ("enum E {\n    A,\n", "}\n"),
             ("interface I {\n    fn m(self);\n", "}\n"),
-            ("class S {\n    fn m(self) -> i32 {\n", "}\n}\n"),
+            ("struct S {\n    fn m(self) -> i32 {\n", "}\n}\n"),
             ("use pkg::{ a,\n", "};\n"),
         ];
         for (src, tail) in cases {

@@ -1290,7 +1290,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         // spellings, which the carried blocks below (offsets shifted
         // into the concatenated descriptors) keep resolvable — the one
         // vocabulary the wire validates. Inherent method locals ride
-        // verbatim: a generic class's rows spell 0 by law (bodies ride
+        // verbatim: a generic struct's rows spell 0 by law (bodies ride
         // the request machinery), and the rebase must not mistake the
         // placeholder for a fn id.
         let sbase = out.surface.types.len() as u32;
@@ -1340,7 +1340,6 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             out.surface.type_exports.push(SurfaceType {
                 name: nm(t.name),
                 local: t.local,
-                is_class: t.is_class,
                 is_generic: t.is_generic,
                 newtype: t.newtype,
                 params: t.params.iter().map(|&p| nm(p)).collect(),

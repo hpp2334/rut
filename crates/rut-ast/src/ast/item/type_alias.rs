@@ -2,7 +2,7 @@
 //! bound-only union alias `A | B`). Non-generic by law.
 
 use crate::ast::doc::DocData;
-use crate::ast::item::class::{item_vis, ModifierNode};
+use crate::ast::item::record::{item_vis, ModifierNode};
 use crate::ast::item::ItemRef;
 use crate::ast::ty::TyRef;
 use crate::slot_alloc;

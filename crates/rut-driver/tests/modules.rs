@@ -127,9 +127,7 @@ fn uses_and_links_a_type() {
          }\n",
         &[(
             "geo",
-            "struct Point { x: i32; y: i32; }\n\
-             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n\
-             entry fn main() -> i32 { return 0; }\n",
+            "struct Point { pub x: i32; pub y: i32; }\n             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n             entry fn main() -> i32 { return 0; }\n",
         )],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -171,7 +169,7 @@ fn binary_round_trips_the_whole_surface() {
          entry fn main() -> i32 { let p: Point = origin(); return p.x; }\n",
         &[(
             "geo",
-            "pub struct Point { x: i32; y: i32; \n pub fn area(self) -> i32 { return self.x * self.y; } }\n             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n             entry fn main() -> i32 { return 0; }\n",
+            "pub struct Point { pub x: i32; pub y: i32; \n pub fn area(self) -> i32 { return self.x * self.y; } }\n             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n             entry fn main() -> i32 { return 0; }\n",
         )],
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
@@ -250,9 +248,7 @@ fn graph_threads_a_type_through_a_chain() {
                     .pkg(
                         rut_driver::Pkg::builder(
                             "geo_base",
-                            "struct Point { x: i32; y: i32; }\n\
-                             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n\
-                             entry fn main() -> i32 { return 0; }\n",
+                            "struct Point { pub x: i32; pub y: i32; }\n                             pub fn origin() -> Point { return Point { x: 0, y: 0 }; }\n                             entry fn main() -> i32 { return 0; }\n",
                             Mode::Impl,
                         )
                         .build(),
@@ -309,7 +305,7 @@ fn gen_module_source_compiles() {
     let base =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/sibs/base/src/mod.rut");
     let merged = std::fs::read_to_string(&gen).expect("read");
-    assert!(merged.contains("class Box<T>"), "Box is here");
+    assert!(merged.contains("struct Box<T>"), "Box is here");
     let base_src = std::fs::read_to_string(&base).expect("read base");
     let src = format!(
         "{merged}\nentry fn main() -> i32 {{\n\
@@ -492,7 +488,7 @@ fn a_tuple_does_not_forge_a_dependency_record() {
          }\n",
         &[(
             "lib",
-            "pub class Secret {\n\
+            "pub struct Secret {\n\
              \x20   tag: str;\n\
              \x20   n: i32;\n\
              \x20   pub fn show(self) -> i32 { return self.n; }\n\

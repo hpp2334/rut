@@ -94,11 +94,16 @@ const isCode = (tok) => !inComment(tok) && !inString(tok);
 // Each check walks tokens and pushes human-readable violations.
 
 function checkDeadWords(tok, bad) {
-    // M1/M2: `dataclass` (an ordinary identifier — never a keyword) and
-    // `where` (removed, RFC 0043) must NEVER carry a keyword scope.
-    // `impl` is a HEAD-contextual word: it colors only where a type name
-    // follows (the `impl-head` rule), and stays plain elsewhere.
-    if ((tok.text === 'dataclass' || tok.text === 'where') && hasScope(tok, 'keyword')) {
+    // M1/M2: `dataclass` and `class` (ordinary identifiers — never
+    // keywords) and `where` (removed, RFC 0043) must NEVER carry a
+    // keyword scope. `impl` is a HEAD-CONTEXTUAL keyword (the
+    // declared-conformance clause) — it colors only there, never as a
+    // binding name; the corpus never spells it as a name, so any
+    // keyword-scoped `impl` in the corpus is a head clause (legal).
+    if (
+        (tok.text === 'dataclass' || tok.text === 'class' || tok.text === 'where') &&
+        hasScope(tok, 'keyword')
+    ) {
         bad.push(
             `${tok.file}:${tok.line} dead word '${tok.text}' is keyword-scoped (scopes: ${tok.scopes.join(' ')})`,
         );
@@ -146,6 +151,8 @@ const SNIPPETS = [
         text: 'impl',
         notScope: 'keyword',
     },
+    // M1: `class` is an ordinary identifier now (the one-record form is
+    // spelled `struct`).
     // The declared-conformance head clause: `impl` colors where a type
     // name follows it.
     {
@@ -156,10 +163,10 @@ const SNIPPETS = [
     },
     // M1: struct decls color.
     {
-        name: 'M1 struct keyword',
-        src: 'struct P { x: i32 }',
-        text: 'struct',
-        scope: 'keyword.other.rut',
+        name: 'M1 class not keyword',
+        src: 'let class = 1;',
+        text: 'class',
+        notScope: 'keyword',
     },
     // M3: real primitives color; the dead `string` does not.
     {

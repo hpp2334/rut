@@ -1,9 +1,0 @@
-{
-  // classes/ — class-method construction (new/from), Self {}, member pub + sealing.
-  "name": "classes",
-    "deps": {
-    "ink": {
-      "path": "../../../../rut/ink"
-    }
-  }
-}

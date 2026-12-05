@@ -5,7 +5,7 @@ destructors and no collector**. An object is destroyed the moment its
 last strong reference goes away — at a knowable statement, not "at some
 future GC". The cost is honesty about cycles: a strong cycle never
 reaches zero, so it lives until the VM is torn down. rut makes that a
-stated rule and ships `Weak<T>` as the first-class answer, instead of
+stated rule and ships `Weak<T>` as the first-struct answer, instead of
 hiding it behind a collector.
 
 ## Everything is a cell
@@ -23,7 +23,7 @@ refcount traffic is exactly the aliasing the program performs:
 ```rut
 use ink::{ Logger };
 
-struct Node { next: ?Node }
+struct Node { pub next: ?Node }
 
 entry fn main() {
     let log = Logger("cells");
@@ -50,7 +50,7 @@ When a count reaches zero, destruction runs in a fixed order:
    carrying a `[disposal]`-marked member gets it called —
    `(self, cx: DisposalContext)`, the engine minting the cx — the
    engine pins the dying cell, queues the call, and the interpreter
-   drains the queue at call boundaries. One marked member per class;
+   drains the queue at call boundaries. One marked member per struct;
    `use core::{ DisposalContext }` brings the cx type in. Fields
    release after the body returns.
 2. **Fields release in declaration order**, recursively — a dying
@@ -65,7 +65,7 @@ When a count reaches zero, destruction runs in a fixed order:
 use core::{ DisposalContext };
 use ink::{ Logger };
 
-class Connection {
+struct Connection {
     url: str;
     log: Logger;
 
@@ -107,7 +107,7 @@ Two edge rules worth knowing:
 
 `Weak::new(v)` mints a `Weak<T>` over `v`'s cell that **never keeps
 anything alive**; `w.upgrade()` answers `?T` — the retained referent, or
-`nil` once it died. Construction is the class-method form, with no type
+`nil` once it died. Construction is the struct-method form, with no type
 bound — `Weak<i32>` compiles and `Weak::new(3)` traps at runtime
 (*"weak needs a reference type"*) — and
 `Weak::new(nil)` traps. The name is **import-gated** — spell
@@ -118,11 +118,11 @@ bound — `Weak<i32>` compiles and `Weak::new(3)` traps at runtime
 use core::{ Weak };
 use ink::{ Logger };
 
-class Model {
+struct Model {
     name: str;
 }
 
-class View {
+struct View {
     model: ?Model;
     observer: ?Weak<Model>;      // a back-pointer that closes no cycle
 }
@@ -213,4 +213,4 @@ interleave with execution.
 - **A small, honest mental model.** Sharing is by reference, copies are
   built explicitly (see [everything is a value](everything-is-a-value.md)),
   lifetimes are refcounts, and the one thing refcounts cannot do —
-  cycles — is a documented rule with a first-class tool.
+  cycles — is a documented rule with a first-struct tool.

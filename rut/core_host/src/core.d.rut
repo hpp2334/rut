@@ -4,7 +4,7 @@
 // payload is an `opaque` erasure box minted by the engine and recognized
 // only by these bindings: `TraceBox` (a captured frame walk),
 // `WeakBox` (a weak side cell), `CtxBox` (the RunContext frame token),
-// `DisposeBox` (a disposal drain token). `core`'s source classes own the
+// `DisposeBox` (a disposal drain token). `core`'s source structs own the
 // boxes in a private `h` field; users cannot reach the box, the field,
 // or the constructors.
 //
@@ -38,5 +38,5 @@ pub host fn run_checkpoint(cx: opaque) -> u32;
 pub host fn run_cancelled(cx: opaque) -> bool;
 
 // ---- the disposal token (DisposeBox) ----
-// One token per `[disposal]` drain; the class carries no public members.
+// One token per `[disposal]` drain; the struct carries no public members.
 pub host fn disposal_context() -> opaque;

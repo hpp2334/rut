@@ -299,7 +299,7 @@ are [module bundles](bundles.md).
 
 **What to take from a url** is the engine's instantiation law, read
 from the embedding side: a compiled bundle serves host surfaces,
-concrete-class libs, **and** — by instantiation independence — the
+concrete-struct libs, **and** — by instantiation independence — the
 generic owners: a request the pack-time ledger lacks monomorphizes from the
 template the binary carries and compiles the body under the declaring
 pkg's spec, at the link, nothing persisted (`JsonArr<MyTodo>`,

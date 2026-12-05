@@ -218,9 +218,9 @@ fn the_driver_result_decodes_positionally() {
 #[test]
 fn a_non_crossable_nullable_still_rejects() {
     // no carve-out: `?Bag` fails exactly as `Bag` does — the nullable's
-    // ELEMENT answers the crossing rule (Bag is a class: a cell type,
+    // ELEMENT answers the crossing rule (Bag is a struct: a cell type,
     // never a crossing currency)
-    let src = "class Bag { f: fn(i64) -> i64; }\nentry fn bad() -> (?Bag, str) { return (nil, \"x\"); }\n";
+    let src = "struct Bag { f: fn(i64) -> i64; }\nentry fn bad() -> (?Bag, str) { return (nil, \"x\"); }\n";
     let out = compile(src, "m");
     assert!(
         out.graph

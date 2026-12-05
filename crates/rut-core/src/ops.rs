@@ -462,7 +462,7 @@ pub enum Op {
         default: Label,
     },
 
-    /// direct call (free fns + class methods + closure-entry direct calls)
+    /// direct call (free fns + struct methods + closure-entry direct calls)
     /// — argument registers in the function's `argv` pool; `dst == NOREG`
     /// discards
     Call {
@@ -510,7 +510,7 @@ pub enum Op {
         val: Option<Reg>,
     },
 
-    /// mint a value cell (the `Self { .. }` / struct literal)
+    /// mint a value cell (the `Self { .. }` / record literal)
     /// — fields follow via SetF
     NewCell {
         dst: Reg,

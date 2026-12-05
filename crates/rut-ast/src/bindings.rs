@@ -110,7 +110,6 @@ pub(crate) fn compute(doc: &crate::Doc) -> Vec<Binding> {
                     cx.walk_block(b);
                 }
             }
-            ItemRef::Class(h) => cx.walk_methods(&h.get(ast).methods),
             ItemRef::Struct(h) => cx.walk_methods(&h.get(ast).methods),
             ItemRef::Interface(h) => cx.walk_methods(&h.get(ast).methods),
             _ => {}
@@ -409,7 +408,7 @@ pub fn expr_children(ast: &crate::Ast, e: ExprRef) -> Vec<ExprRef> {
             out.push(d.target);
             out.push(d.value);
         }
-        ExprRef::Struct(h) => {
+        ExprRef::Record(h) => {
             let d = h.get(ast);
             for fi in &d.fields {
                 if fi.field.is_none() {

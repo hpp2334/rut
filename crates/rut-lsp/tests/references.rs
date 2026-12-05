@@ -10,7 +10,7 @@ use serde_json::Value;
 
 /// the gadget pkg's export — `pub`: a cross-package leaf binds only
 /// `pub` rows (the compiler's leaf gate, mirrored by the use tier)
-const WIDGET_SRC: &str = "pub class Widget {\n    id: i32;\n}\n";
+const WIDGET_SRC: &str = "pub struct Widget {\n    id: i32;\n}\n";
 const WIDGET_URI: &str = "file:///ws/gadgets/lib.rut";
 
 /// byte starts of the reference Locations that point into `src`'s uri
@@ -159,16 +159,16 @@ fn fn_refs_cover_calls_and_the_decl_toggle() {
 #[test]
 fn type_refs_cover_type_positions_and_ctor_paths() {
     let mut s = S::boot();
-    let src = "class Circle {\n    r: f64;\n\n    fn area(self) -> f64 { return 3.14; }\n}\nfn go(c: Circle) -> f64 {\n    let w = Circle::new(1.0);\n    return c.area() + w.r;\n}\n";
+    let src = "struct Circle {\n    r: f64;\n\n    fn area(self) -> f64 { return 3.14; }\n}\nfn go(c: Circle) -> f64 {\n    let w = Circle::new(1.0);\n    return c.area() + w.r;\n}\n";
     // the decl of `Circle` → the param annotation and the ctor path
     // (NOT the field read `w.r` / members)
     assert_refs(
         &mut s,
         "file:///t/main.rut",
         src,
-        "class Circle", // the decl ident
+        "struct Circle", // the decl ident
         1,
-        6,
+        7,
         &[
             byte_of(src, "c: Circle", 1) + 3,
             byte_of(src, "= Circle::new", 1) + 2,
@@ -179,7 +179,7 @@ fn type_refs_cover_type_positions_and_ctor_paths() {
 #[test]
 fn method_refs_need_the_receiver_type() {
     let mut s = S::boot();
-    let src = "class Circle {\n    r: f64;\n\n    fn area(self) -> f64 { return 3.14; }\n}\nstruct Box2 {\n    s: f64;\n\n    fn area(self) -> f64 { return 1.0; }\n}\nfn go(c: Circle, b: Box2) -> f64 {\n    let a = c.area();\n    let z = b.area();\n    return a + z;\n}\n";
+    let src = "struct Circle {\n    r: f64;\n\n    fn area(self) -> f64 { return 3.14; }\n}\nstruct Box2 {\n    pub s: f64;\n\n    fn area(self) -> f64 { return 1.0; }\n}\nfn go(c: Circle, b: Box2) -> f64 {\n    let a = c.area();\n    let z = b.area();\n    return a + z;\n}\n";
     let uri = "file:///t/main.rut";
     // references on Circle's `area` decl: the `c.area()` call, whose
     // receiver types to Circle — but NOT `b.area()`
@@ -201,7 +201,7 @@ fn method_refs_need_the_receiver_type() {
 #[test]
 fn field_refs_ride_the_receiver_inference() {
     let mut s = S::boot();
-    let src = "class Circle {\n    r: f64;\n}\nfn go(c: Circle, k: f64) -> f64 {\n    c.r = k;\n    return c.r;\n}\n";
+    let src = "struct Circle {\n    r: f64;\n}\nfn go(c: Circle, k: f64) -> f64 {\n    c.r = k;\n    return c.r;\n}\n";
     assert_refs(
         &mut s,
         "file:///t/main.rut",
@@ -306,7 +306,7 @@ fn refs_from_the_decl_side_reach_the_importing_doc() {
     let norm = widget_user_src();
     // query from the LIB's decl ident, doc = the lib: the scan's
     // reverse edge finds the importing doc's two sites
-    let hits = s.refs_in(WIDGET_URI, WIDGET_SRC, "class Widget", 1, 6, false);
+    let hits = s.refs_in(WIDGET_URI, WIDGET_SRC, "struct Widget", 1, 7, false);
     assert_eq!(hits.len(), 2, "{hits:?}");
     assert!(
         hits.iter().all(|l| l["uri"] == "file:///t/main.rut"),
@@ -329,7 +329,7 @@ fn an_unrelated_same_named_type_does_not_leak_in() {
     s.index_file(WIDGET_URI, WIDGET_SRC);
     s.index_file(
         "file:///ws/other/lib.rut",
-        "class Widget {\n    other: i32;\n}\n",
+        "struct Widget {\n    other: i32;\n}\n",
     );
     let norm = widget_user_src();
     // references on the gadgets Widget (via the importing doc's use
@@ -620,7 +620,7 @@ both_uri_shapes! {
         assert_eq!(hits.len(), 3, "{hits:?}");
         assert!(hits.iter().any(|l| l["uri"] == rut_new::at("src/m/mod.rut")), "{hits:?}");
         // a same-file method
-        let src = "struct R1 { n: i32; \n    fn go(self) -> i32 { return self.n; }\n}\nfn k() -> i32 { let r = R1 { n: 1 }; return r.go(); }\n";
+        let src = "struct R1 { pub n: i32; \n    fn go(self) -> i32 { return self.n; }\n}\nfn k() -> i32 { let r = R1 { n: 1 }; return r.go(); }\n";
         assert_refs(&mut s, &uri, src, "r.go()", 1, 2, &[byte_of(src, "r.go()", 1) + 2]);
     }
 }

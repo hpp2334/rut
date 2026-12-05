@@ -614,8 +614,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Err(());
             }
             let TyKind::Data { fields } = self.ctx.types.kind(rt).clone() else {
-                self.ctx
-                    .err(sp, "field assignment needs a struct/class receiver");
+                self.ctx.err(sp, "field assignment needs a struct receiver");
                 return Err(());
             };
             let Some(fidx) = fields.iter().position(|f| f.name == name) else {

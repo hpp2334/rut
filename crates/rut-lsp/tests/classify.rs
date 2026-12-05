@@ -1,7 +1,7 @@
 //! The classifier's gate — `analyze`'s semantic-token stream (decoded
 //! through the legend) and the document-symbol tree, asserted the way
 //! a client consumes them. Pins: the sorted/disjoint token contract,
-//! the cap law, the `::` resolution classes, the f-string tiling, the
+//! the cap law, the `::` resolution structs, the f-string tiling, the
 //! AST-over-token precedence, the 15-type legend, and the
 //! selection ⊆ range symbol invariant over damaged sources.
 
@@ -55,7 +55,7 @@ fn decls_and_keywords() {
 #[test]
 fn members_fields_and_locals() {
     let mut s = S::boot();
-    let src = "class Circle {\n    pub r: f32;\n    fn scale(self, k: f32) -> Self { self.r = self.r * k; }\n}\n";
+    let src = "struct Circle {\n    pub r: f32;\n    fn scale(self, k: f32) -> Self { self.r = self.r * k; }\n}\n";
     let toks = toks_of(&mut s, "file:///t/members.rut", src);
     assert_eq!(types_of(&toks, "Circle"), vec![t::CLASS]);
     // the declared field + both `self.r` path tails
@@ -99,14 +99,9 @@ fn f_string_tiles_and_lexes_holes() {
 }
 
 #[test]
-fn types_struct_literals_and_patterns() {
+fn types_record_literals_and_patterns() {
     let mut s = S::boot();
-    let src = "enum Color { Red, Green }\n\
-               struct Point { x: f64; y: f64; }\n\
-               fn make(c: Color) -> Point {\n\
-                   let p = Point { x: 1, y: 2 };\n\
-                   return when (c) { Color::Red -> p, _ -> p, };\n\
-               }\n";
+    let src = "enum Color { Red, Green }\n               struct Point { pub x: f64; pub y: f64; }\n               fn make(c: Color) -> Point {\n                   let p = Point { x: 1, y: 2 };\n                   return when (c) { Color::Red -> p, _ -> p, };\n               }\n";
     let toks = toks_of(&mut s, "file:///t/patterns.rut", src);
     // decl name, param type, literal type
     assert_eq!(types_of(&toks, "Point"), vec![t::CLASS, t::TYPE, t::TYPE]);
@@ -128,7 +123,7 @@ fn ast_wins_over_token_layer_at_equal_start() {
     // pass must replace it with `property`. (`nil` cannot be used — it
     // is a reserved word, unlike the contextual primitive names.)
     let mut s = S::boot();
-    let src = "struct T { str: i32; }\n";
+    let src = "struct T { pub str: i32; }\n";
     let toks = toks_of(&mut s, "file:///t/strfield.rut", src);
     assert_eq!(types_of(&toks, "str"), vec![t::PROPERTY]);
 }
@@ -147,7 +142,7 @@ fn cast_types_keep_their_type_color() {
 #[test]
 fn bare_calls_color_their_callee_as_function() {
     // `length(pt)` / `newCanvas()` — the callee gets the function
-    // color, overriding the single-seg path's variable class
+    // color, overriding the single-seg path's variable struct
     let mut s = S::boot();
     let src = "fn go() -> nil { let p = newCanvas(); blit_all(length(p), p); }\n";
     let toks = toks_of(&mut s, "file:///t/barecalls.rut", src);
@@ -163,7 +158,7 @@ fn bare_calls_color_their_callee_as_function() {
 #[test]
 fn symbols_outline() {
     let mut s = S::boot();
-    let src = "interface Drawable { fn draw(self, g: Canvas) -> nil; }\nclass Circle { fn draw(self, g: Canvas) -> nil {} }\nenum Color { Red }\nentry fn main() -> nil {}\n";
+    let src = "interface Drawable { fn draw(self, g: Canvas) -> nil; }\nstruct Circle { fn draw(self, g: Canvas) -> nil {} }\nenum Color { Red }\nentry fn main() -> nil {}\n";
     let a = s.analyze("file:///t/outline.rut", src);
     let syms = a["symbols"].as_array().unwrap();
     let names: Vec<&str> = syms.iter().map(|x| x["name"].as_str().unwrap()).collect();
@@ -196,9 +191,9 @@ fn symbols_selection_stays_inside_range_on_damaged_sources() {
         "enum Color { Red,\nentry fn main() -> nil {}\n",
         "enum Color { Red = , }\nentry fn main() -> nil {}\n",
         "fn () -> nil {}\nentry fn main() -> nil {}\n",
-        "class C { pub : i32, }\nentry fn main() -> nil {}\n",
+        "struct C { pub : i32, }\nentry fn main() -> nil {}\n",
         "use pkg::{,,};\nentry fn main() -> nil {}\n",
-        "class { fn m(self) -> nil {} }\nentry fn main() -> nil {}\n",
+        "struct { fn m(self) -> nil {} }\nentry fn main() -> nil {}\n",
     ];
     let mut walked = 0usize;
     for (i, src) in damaged.iter().enumerate() {
@@ -244,7 +239,7 @@ fn the_legend_is_fifteen_standard_types() {
 #[test]
 fn mod_decl_names_classify_as_namespace() {
     // `mod NAME;` declares a name-resolution head — the name reads
-    // namespace, the same class the `::` path law gives the head at
+    // namespace, the same struct the `::` path law gives the head at
     // its uses. `pub` rides (its ident never matches the name), and
     // the introducer word itself is token-owned by text.
     let mut s = S::boot();
@@ -305,7 +300,7 @@ fn colon2_value_paths_classify_by_the_resolution_law() {
     assert_eq!(types_of(&toks, "Color"), vec![t::ENUM, t::TYPE]);
     assert_eq!(types_of(&toks, "Red"), vec![t::ENUM_MEMBER, t::ENUM_MEMBER]);
     // a primitive head stays a type at an interior position (the
-    // token layer's class, confirmed by the path walk)
+    // token layer's struct, confirmed by the path walk)
     assert_eq!(types_of(&toks, "i32"), vec![t::TYPE]);
     assert_eq!(types_of(&toks, "abs"), vec![t::FUNCTION]);
     // the lone lowercase path is still the local read (decl + use)
@@ -340,7 +335,7 @@ fn use_lines_classify_by_the_capitalization_law() {
 
     // a lowercase import colors a function; a keyword-named head stays
     // token-owned (`mod` joins the classifier's keyword set — the text
-    // class wins in the token stream even in a legal path slot)
+    // struct wins in the token stream even in a legal path slot)
     let src = "use mod::{ helper };\n";
     let toks = toks_of(&mut s, "file:///t/usemod.rut", src);
     assert_eq!(types_of(&toks, "mod"), vec![t::KEYWORD]);
@@ -398,7 +393,7 @@ fn comments_never_enter_the_token_stream() {
 fn broken_source_still_classifies_and_recovers_symbols() {
     // missing closing brace — the recovery tree simply yields fewer
     // names; `entry` is token-owned by text now, so like the reserved
-    // words it never drops its class; the diags name the break and the
+    // words it never drops its struct; the diags name the break and the
     // symbol tree still answers (the recovering entry — the editor law)
     let mut s = S::boot();
     let src = "// still colored\nentry fn main( {\n  let x = ;\n";
@@ -415,7 +410,7 @@ fn broken_source_still_classifies_and_recovers_symbols() {
     // function), the reserved words never drop theirs
     assert_eq!(types_of(&toks, "main"), vec![t::FUNCTION], "{toks:?}");
     // a damaged `.d.rut` still answers a tree (symbols present)
-    let a = s.analyze("file:///t/broken.d.rut", "class B {\n    fn m();\n");
+    let a = s.analyze("file:///t/broken.d.rut", "struct B {\n    fn m();\n");
     let _syms = a["symbols"].as_array().unwrap();
 }
 
@@ -435,13 +430,13 @@ fn doc_chains_graft_onto_decl_nodes() {
 #[test]
 fn impl_head_types_classify_as_type() {
     // the head clause names interfaces in type position — the AST walk
-    // covers both class and struct heads
+    // covers both struct and struct heads
     let mut s = S::boot();
     let src = "\
 interface Shape {
     fn area(self) -> f64;
 }
-class P impl Shape {
+struct P impl Shape {
     x: f64;
     pub fn area(self) -> f64 { return self.x; }
 }

@@ -195,7 +195,7 @@ use ink::{ Logger };
 use ink_host::{ create_logger, logger_log };
 use futures::{ launch_future, sleep, select2, Either2 };
 
-class Tracked {
+struct Tracked {
     n: i32 = 0;
 
     [disposal] fn dispose_tracked(self, cx: DisposalContext) {
@@ -254,7 +254,7 @@ use ink::{ Logger };
 use ink_host::{ create_logger, logger_log };
 use futures::{ launch_future, sleep, select_all };
 
-class Tracked {
+struct Tracked {
     tag: str;
 
     [disposal] fn dispose_tracked(self, cx: DisposalContext) {

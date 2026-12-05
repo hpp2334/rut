@@ -1,6 +1,6 @@
-//! `capture_stacktrace()` + the `StackTrace` class (err-channel phase 2;
+//! `capture_stacktrace()` + the `StackTrace` struct (err-channel phase 2;
 //! now ordinary `core` source in `rut/core/src/stacktrace.rut`). The
-//! class wraps the engine's opaque trace handle. The pins here:
+//! struct wraps the engine's opaque trace handle. The pins here:
 //!
 //! - the frame walk: RAW frames, innermost first, `[c, b, a]` order at
 //!   known nesting (names exact);
@@ -449,7 +449,7 @@ fn stale_versions_reject_stale_artifacts() {
     // since v16; v17 added the owner-anchored instantiation ledger,
     // v18 the exported generic fns' placeholder signatures, v19 the
     // builder's engine-surface withdrawal, v20 the bracket markers +
-    // the closed async classes, v21 the structural interfaces — the
+    // the closed async structs, v21 the structural interfaces — the
     // trait tables left the wire, v22 the templates section — generic
     // bodies ride the binary, v23 the legacy-tables cut — the retired
     // symbol/boot rows and the surface section's filler byte are gone,
@@ -468,6 +468,6 @@ fn stale_versions_reject_stale_artifacts() {
     let out = compiled("app_main", "entry fn main() -> i32 { return 4; }");
     let prog = out.program.expect("program");
     let bytes = rut_core::binary::encode(&prog);
-    assert_eq!(&bytes[4..8], &29u32.to_le_bytes(), "the header carries v29");
+    assert_eq!(&bytes[4..8], &30u32.to_le_bytes(), "the header carries v30");
     assert!(rut_core::binary::decode(&bytes).is_ok());
 }

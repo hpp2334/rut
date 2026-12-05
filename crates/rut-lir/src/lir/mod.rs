@@ -159,7 +159,7 @@ pub struct FnCompiler<'a, 'b> {
     ret_ty: TypeId,
     self_ty: Option<TypeId>,
     subst: Vec<(IdentId, TypeId)>,
-    current_class: Option<IdentId>,
+    current_struct: Option<IdentId>,
     depth: u32,
     loops: Vec<(u32, u32)>, // (continue label, break label)
     labels: Vec<Option<u32>>,
@@ -190,14 +190,14 @@ pub struct FnCompiler<'a, 'b> {
     /// while inlining a returned method body: `(result reg, end label)` —
     /// `return` writes here and jumps, instead of emitting `Op::Ret`
     inline_ret: Option<(u16, u32)>,
-    /// class methods currently being inlined — a recursion guard
+    /// struct methods currently being inlined — a recursion guard
     inline_stack: Vec<(IdentId, IdentId)>,
     /// inside a desugared `for..of` emit closure:
     /// `break` → `return false`, `continue` → `return true`
     emit_closure: bool,
     /// Type-union bounds in scope for THIS instantiation (native-fastpath
     /// phase 1): fn/method bounds plus — for methods of a
-    /// generic class — the class's own `requires`, filtered to
+    /// generic struct — the struct's own `requires`, filtered to
     /// union-SPELLED bounds (trait bounds stay admission-only). Read by
     /// the method-call capability gate.
     union_bounds: HashMap<IdentId, TyRef>,
@@ -295,7 +295,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// no-op for slot-typed and ref-typed values.
     pub(crate) fn widen_to_slot(&mut self, _t: TypeId, to: TypeId, _sp_lo: u32) {
         // The slot always holds a cell handle: only ref-repr values
-        // (classes/enums — the types that can carry inherent members)
+        // (structs/enums — the types that can carry inherent members)
         // satisfy an interface, so no box is ever minted at an
         // interface widening. (`Op::Box` lives on as the erasure
         // primitive's `opaque(v)` mint, not a slot form.)

@@ -15,10 +15,8 @@ const SHAPES: &str = "pub interface Shape { fn area(self) -> f64; }\nstruct Poin
 
 /// A type library with NO interface and NO members — the interface and
 /// the satisfaction live elsewhere (the consumer's own types satisfy).
-const SHAPES_LIB: &str = "\
-struct Point { x: f64 }
-pub fn make_point() -> Point { return Point { x: 3.0 }; }
-";
+const SHAPES_LIB: &str =
+    "struct Point { pub x: f64 }\npub fn make_point() -> Point { return Point { x: 3.0 }; }\n";
 
 /// The interface + describing module: the interface is extras' own, the
 /// satisfying type is the consumer's own — the consumer proves the
@@ -356,14 +354,7 @@ fn declaration_names_the_missing_interface() {
         ("extras", EXTRAS),
         (
             "app",
-            "\
-use extras::{Shape, describe};
-struct TheirType { n: i32 }
-entry fn main() -> i32 {
-    let d = describe(TheirType { n: 1 });
-    return 0;
-}
-",
+            "use extras::{Shape, describe};\nstruct TheirType { pub n: i32 }\nentry fn main() -> i32 {\n    let d = describe(TheirType { n: 1 });\n    return 0;\n}\n",
         ),
     ]);
     assert!(g.program.is_none(), "a type without the clause must refuse");

@@ -403,7 +403,7 @@ impl<'a> Substitution<'a> {
     }
 
     /// Pin `t` to `row` explicitly — the self-row mapping's engine.
-    /// The template body's receiver spells the class's OWN bare row
+    /// The template body's receiver spells the struct's OWN bare row
     /// (`HashMap` — the record shape), whose tie to the type
     /// parameters rides the template row (`data` + `param_rows`), not
     /// any argument spell of its own; no name-arg rebuild can derive

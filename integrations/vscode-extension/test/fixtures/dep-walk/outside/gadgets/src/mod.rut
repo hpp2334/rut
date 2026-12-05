@@ -1,6 +1,6 @@
-// gadgets — one public class + one free fn: the completion and
+// gadgets — one public struct + one free fn: the completion and
 // auto-import surface the dep-walk host test asserts on
-pub class Widget {
+pub struct Widget {
     id: i32;
 }
 

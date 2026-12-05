@@ -193,7 +193,7 @@ fn a_sound_entry_signature_still_reports_the_bodys_mismatch() {
 /// `argument is `Other<i32>`, `Other<<err>>` expected` at the call.
 #[test]
 fn a_free_generic_param_compare_defers_to_the_completed_substitution() {
-    let src = "class Other<T> { n: T }\n\
+    let src = "struct Other<T> { n: T }\n\
                fn g<T>(x: Other<T>, y: T) -> nil { return nil; }\n\
                entry fn main() -> nil {\n\
                \x20   let o = Other<i32> { n: 1 };\n\
@@ -214,7 +214,7 @@ fn a_free_generic_param_compare_defers_to_the_completed_substitution() {
 /// answer identically. (Recorded green at base.)
 #[test]
 fn the_reversed_param_order_answers_like_the_forward_one() {
-    let src = "class Other<T> { n: T }\n\
+    let src = "struct Other<T> { n: T }\n\
                fn g<T>(y: T, x: Other<T>) -> nil { return nil; }\n\
                entry fn main() -> nil {\n\
                \x20   let o = Other<i32> { n: 1 };\n\
@@ -234,7 +234,7 @@ fn the_reversed_param_order_answers_like_the_forward_one() {
 /// completed-substitution ptys pass.
 #[test]
 fn a_genuine_mismatch_still_diagnoses_from_the_ptys_pass() {
-    let src = "class Other<T> { n: T }\n\
+    let src = "struct Other<T> { n: T }\n\
                fn g<T>(x: Other<T>, y: T) -> nil { return nil; }\n\
                entry fn main() -> nil {\n\
                \x20   g(\"s\", 2);\n\
@@ -262,7 +262,7 @@ fn a_genuine_mismatch_still_diagnoses_from_the_ptys_pass() {
 /// (the proof's owner) names it, once.
 #[test]
 fn an_unbindable_free_generic_still_names_the_inference_failure() {
-    let src = "class Other<T> { n: T }\n\
+    let src = "struct Other<T> { n: T }\n\
                fn h<T>(x: Other<T>) -> nil { return nil; }\n\
                entry fn main() -> nil {\n\
                \x20   let o = Other<i32> { n: 1 };\n\

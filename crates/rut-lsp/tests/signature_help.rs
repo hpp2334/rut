@@ -1,7 +1,7 @@
 //! Signature help's gate — the `signatureHelp` envelope: the verbatim
 //! signature, the comma/paren depth's active parameter, the receiver
 //! rule (self never surfaces), the never-wrong guards (arity
-//! mismatch, ambiguity, chained receivers, f-string commas, struct
+//! mismatch, ambiguity, chained receivers, f-string commas, record
 //! literals, control parens), the after-closer window (the hint lives
 //! through the just-typed `)` and dies on the next keystroke), the
 //! keystroke lane (the src rides every call), and the doc lines riding
@@ -119,7 +119,7 @@ fn zero_param_call_answers_right_after_its_closer() {
 #[test]
 fn method_call_answers_right_after_its_closer() {
     let mut s = S::boot();
-    let src = "class Circle {\n    r: f64;\n\n    fn grown(self, k: f64) -> Circle { return self; }\n}\nfn go() -> Circle {\n    let c = Circle::new(1.0);\n    c.grown()";
+    let src = "struct Circle {\n    r: f64;\n\n    fn grown(self, k: f64) -> Circle { return self; }\n}\nfn go() -> Circle {\n    let c = Circle::new(1.0);\n    c.grown()";
     let uri = "file:///t/main.rut";
     // `c.grown()|`: the method's hint survives its closer — `self`
     // never surfaces, the recorded params put the cursor on `k`
@@ -166,7 +166,7 @@ fn nested_call_answers_the_outer_right_after_its_closer() {
 #[test]
 fn method_call_through_a_binding_receiver() {
     let mut s = S::boot();
-    let src = "class Circle {\n    r: f64;\n\n    fn grown(self, k: f64) -> Circle { return self; }\n}\nfn go() -> Circle {\n    let c = Circle::new(1.0);\n    return c.grown(2.0);\n}\n";
+    let src = "struct Circle {\n    r: f64;\n\n    fn grown(self, k: f64) -> Circle { return self; }\n}\nfn go() -> Circle {\n    let c = Circle::new(1.0);\n    return c.grown(2.0);\n}\n";
     let uri = "file:///t/main.rut";
     let (lbl, slot, pieces) = slot_of(&s.sig_at(uri, src, "2.0)", 1));
     assert_eq!(lbl, "fn grown(self, k: f64) -> Circle");
@@ -185,7 +185,7 @@ fn own_surface_method_means_no_help() {
     // sweep: the interface's own signature renders (`k: i32`), never
     // the same-named impl fn's (`q: f64` would leak the impl)
     let mut s = S::boot();
-    let src = "struct P {\n    x: i32;\n\n    pub fn m(self, q: f64) -> i32 { return 0; }\n}\ninterface Draw {\n    fn m(self, k: i32) -> i32;\n}\nfn go(d: Draw) -> i32 {\n    return d.m(1);\n}\n";
+    let src = "struct P {\n    pub x: i32;\n\n    pub fn m(self, q: f64) -> i32 { return 0; }\n}\ninterface Draw {\n    fn m(self, k: i32) -> i32;\n}\nfn go(d: Draw) -> i32 {\n    return d.m(1);\n}\n";
     let (lbl, slot, pieces) = slot_of(&s.sig_in("file:///t/main.rut", src, "d.m(1)", 1, 5));
     assert_eq!(lbl, "fn m(self, k: i32) -> i32");
     assert_eq!(slot, Some(0), "the interface's own k slot");
@@ -208,7 +208,7 @@ fn a_primitive_body_member_answers_its_signature() {
 #[test]
 fn chained_receiver_is_an_honest_miss_but_the_first_call_helps() {
     let mut s = S::boot();
-    let src = "class Circle {\n    r: f64;\n\n    fn grown(self, k: f64) -> Circle { return self; }\n}\nfn go(c: Circle) -> f64 {\n    return c.grown(2.0).grown(3.0).r;\n}\n";
+    let src = "struct Circle {\n    r: f64;\n\n    fn grown(self, k: f64) -> Circle { return self; }\n}\nfn go(c: Circle) -> f64 {\n    return c.grown(2.0).grown(3.0).r;\n}\n";
     let uri = "file:///t/main.rut";
     // the FIRST grown: a plain-ident receiver — help answers
     let h = s.sig_at(uri, src, "2.0)", 1);
@@ -255,7 +255,7 @@ fn unknown_callee_stays_silent() {
     assert!(h.is_null(), "{h}");
 }
 
-// ---- f-strings, struct literals, and control parens cannot miscount ----
+// ---- f-strings, record literals, and control parens cannot miscount ----
 
 #[test]
 fn f_string_commas_do_not_count() {
@@ -275,9 +275,9 @@ fn f_string_commas_do_not_count() {
 }
 
 #[test]
-fn struct_literal_fields_do_not_count_as_arguments() {
+fn record_literal_fields_do_not_count_as_arguments() {
     let mut s = S::boot();
-    let src = "struct Point {\n    x: f64;\n    y: f64;\n}\nfn place(p: Point, k: i32) -> f64 {\n    return p.x;\n}\nentry fn main() -> f64 {\n    return place(Point { x: 1.0, y: 2.0 }, 3);\n}\n";
+    let src = "struct Point {\n    pub x: f64;\n    pub y: f64;\n}\nfn place(p: Point, k: i32) -> f64 {\n    return p.x;\n}\nentry fn main() -> f64 {\n    return place(Point { x: 1.0, y: 2.0 }, 3);\n}\n";
     let uri = "file:///t/main.rut";
     // the literal's `y: 2.0` comma is inside `{}` — the cursor on
     // `3` reads slot 1, not slot 2
@@ -337,12 +337,12 @@ fn the_paren_only_the_request_saw_still_answers() {
 both_uri_shapes! {
 #[test]
 fn a_ctor_call_shows_the_ctor_signature_and_the_active_param() {
-    // a capitalized callee the free-fn lane misses names a class: the
+    // a capitalized callee the free-fn lane misses names a struct: the
     // designated ctor answers with its verbatim impl signature
     // (`is_method = false` — a ctor takes no receiver, its params ARE
     // the call's args)
     let mut s = S::boot();
-    let src = "class Logger {\n    msg: str;\n\n    [constructor] pub fn new(msg: str) -> Self { return Self { msg: msg }; }\n}\nentry fn main() -> nil {\n    let l = Logger(\"hello\");\n}\n";
+    let src = "struct Logger {\n    msg: str;\n\n    [constructor] pub fn new(msg: str) -> Self { return Self { msg: msg }; }\n}\nentry fn main() -> nil {\n    let l = Logger(\"hello\");\n}\n";
     let uri = "file:///t/main.rut";
     let (lbl, slot, pieces) = slot_of(&s.sig_at(uri, src, "\"hello\"", 1));
     assert_eq!(lbl, "[constructor] pub fn new(msg: str) -> Self");
@@ -361,7 +361,7 @@ fn a_newtype_call_shows_the_synthesized_mint() {
     // `TyView::mint_sig`) and mentions the param name — the alignment
     // check holds on the synthesized shape
     let mut s = S::boot();
-    let src = "class Meters(f64);\nentry fn main() -> nil {\n    let m = Meters(1.0);\n}\n";
+    let src = "struct Meters(f64);\nentry fn main() -> nil {\n    let m = Meters(1.0);\n}\n";
     let uri = "file:///t/main.rut";
     let (lbl, slot, pieces) = slot_of(&s.sig_at(uri, src, "1.0", 1));
     assert_eq!(lbl, "Meters(inner: f64) -> Meters");
@@ -375,7 +375,7 @@ both_uri_shapes! {
 fn a_ctor_call_with_more_args_than_params_stays_silent() {
     // the never-wrong guard holds on the ctor lane too
     let mut s = S::boot();
-    let src = "class Two {\n    a: i32;\n    b: i32;\n\n    [constructor] pub fn mk(a: i32, b: i32) -> Self { return Self { a: a, b: b }; }\n}\nentry fn main() -> nil {\n    let t = Two(1, 2, 3);\n}\n";
+    let src = "struct Two {\n    a: i32;\n    b: i32;\n\n    [constructor] pub fn mk(a: i32, b: i32) -> Self { return Self { a: a, b: b }; }\n}\nentry fn main() -> nil {\n    let t = Two(1, 2, 3);\n}\n";
     let uri = "file:///t/main.rut";
     // three args for two params — on the third there is no slot left
     let h = s.sig_at(uri, src, "3);", 1);
@@ -390,11 +390,11 @@ fn a_ctor_call_with_more_args_than_params_stays_silent() {
 
 both_uri_shapes! {
 #[test]
-fn a_no_ctor_class_callee_stays_silent() {
-    // a capitalized callee naming a class with neither a designated
+fn a_no_ctor_struct_callee_stays_silent() {
+    // a capitalized callee naming a struct with neither a designated
     // ctor nor a mint — no help, never wrong help
     let mut s = S::boot();
-    let src = "class Plain {\n    n: i32;\n}\nentry fn main() -> nil {\n    let _p = Plain();\n}\n";
+    let src = "struct Plain {\n    n: i32;\n}\nentry fn main() -> nil {\n    let _p = Plain();\n}\n";
     let h = s.sig_in("file:///t/main.rut", src, "Plain(", 1, 5);
     assert!(h.is_null(), "{h}");
 }
@@ -402,16 +402,16 @@ fn a_no_ctor_class_callee_stays_silent() {
 
 // ---- the file-scope law on the ctor fallback (review round 1): the
 //      whole fallback gates on `type_decl` and the ctor is the
-//      resolved class's own file's — never a name-keyed flat sweep ----
+//      resolved struct's own file's — never a name-keyed flat sweep ----
 
 both_uri_shapes! {
 #[test]
 fn the_bound_packages_ctor_answers_in_both_mount_orders() {
-    // P1's sig half — two packages each carry `class Logger` with a
+    // P1's sig half — two packages each carry `struct Logger` with a
     // DIFFERENT ctor; the signature is the BOUND package's, in both
     // mount orders — chain order must not decide
-    let aaa = "pub class Logger {\n    n: i32;\n\n    [constructor] pub fn mk(n: i32) -> Self { return Self { n: n }; }\n}\n";
-    let bbb = "pub class Logger {\n    msg: str;\n\n    [constructor] pub fn build(msg: str) -> Self { return Self { msg: msg }; }\n}\n";
+    let aaa = "pub struct Logger {\n    n: i32;\n\n    [constructor] pub fn mk(n: i32) -> Self { return Self { n: n }; }\n}\n";
+    let bbb = "pub struct Logger {\n    msg: str;\n\n    [constructor] pub fn build(msg: str) -> Self { return Self { msg: msg }; }\n}\n";
     for aaa_first in [true, false] {
         let mut s = S::boot();
         if aaa_first {
@@ -438,16 +438,16 @@ fn the_bound_packages_ctor_answers_in_both_mount_orders() {
 
 both_uri_shapes! {
 #[test]
-fn a_foreign_same_named_class_donates_no_signature() {
-    // P4's sig half — the file's OWN no-ctor class beside a mounted
+fn a_foreign_same_named_struct_donates_no_signature() {
+    // P4's sig half — the file's OWN no-ctor struct beside a mounted
     // foreign `Logger` with a ctor: the foreign ctor must not answer
     // (the compiler refuses the call)
     let mut s = S::boot();
     s.index_file(
         "file:///ws/aaa.rut",
-        "pub class Logger {\n    n: i32;\n\n    [constructor] pub fn mk(n: i32) -> Self { return Self { n: n }; }\n}\n",
+        "pub struct Logger {\n    n: i32;\n\n    [constructor] pub fn mk(n: i32) -> Self { return Self { n: n }; }\n}\n",
     );
-    let src = "class Logger {\n    msg: str;\n}\nentry fn main() -> nil {\n    let l = Logger(\"x\");\n}\n";
+    let src = "struct Logger {\n    msg: str;\n}\nentry fn main() -> nil {\n    let l = Logger(\"x\");\n}\n";
     let h = s.sig_in("file:///t/main.rut", src, "Logger(", 1, 7);
     assert!(h.is_null(), "{h}");
 }
@@ -455,14 +455,14 @@ fn a_foreign_same_named_class_donates_no_signature() {
 
 both_uri_shapes! {
 #[test]
-fn an_unbound_class_callee_stays_silent() {
-    // P2 — an unbound capitalized name that is a class elsewhere: the
+fn an_unbound_struct_callee_stays_silent() {
+    // P2 — an unbound capitalized name that is a struct elsewhere: the
     // file scope gates the whole fallback (the compiler: "unknown
     // function `Widget`") — no help, never the foreign ctor
     let mut s = S::boot();
     s.index_file(
         "file:///ws/aaa.rut",
-        "pub class Widget {\n    v: i32;\n\n    [constructor] pub fn new(v: i32) -> Self { return Self { v: v }; }\n}\n",
+        "pub struct Widget {\n    v: i32;\n\n    [constructor] pub fn new(v: i32) -> Self { return Self { v: v }; }\n}\n",
     );
     let src = "entry fn main() -> nil {\n    let w = Widget(1);\n}\n";
     let h = s.sig_in("file:///t/main.rut", src, "Widget(", 1, 7);
@@ -472,11 +472,11 @@ fn an_unbound_class_callee_stays_silent() {
 
 both_uri_shapes! {
 #[test]
-fn an_ambiguous_own_class_stays_silent() {
-    // D — two own `class Logger` decls (ambiguous, refused): sig help
+fn an_ambiguous_own_struct_stays_silent() {
+    // D — two own `struct Logger` decls (ambiguous, refused): sig help
     // answers nothing, never the FIRST decl's ctor
     let mut s = S::boot();
-    let src = "class Logger {\n    n: i32;\n}\nclass Logger {\n    msg: str;\n\n    [constructor] pub fn build(msg: str) -> Self { return Self { msg: msg }; }\n}\nentry fn main() -> nil {\n    let l = Logger(1);\n}\n";
+    let src = "struct Logger {\n    n: i32;\n}\nstruct Logger {\n    msg: str;\n\n    [constructor] pub fn build(msg: str) -> Self { return Self { msg: msg }; }\n}\nentry fn main() -> nil {\n    let l = Logger(1);\n}\n";
     let h = s.sig_in("file:///t/main.rut", src, "Logger(", 1, 7);
     assert!(h.is_null(), "{h}");
 }
@@ -487,7 +487,7 @@ fn an_ambiguous_own_class_stays_silent() {
 #[test]
 fn a_member_value_call_shows_the_receiver_as_parameter_one() {
     let mut s = S::boot();
-    let src = "class Bar {\n    n: i32;\n\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> i32 {\n    return Bar::g(b, \"ab\");\n}\n";
+    let src = "struct Bar {\n    n: i32;\n\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> i32 {\n    return Bar::g(b, \"ab\");\n}\n";
     let uri = "file:///t/main.rut";
     let (lbl, slot, pieces) = slot_of(&s.sig_at(uri, src, "\"ab\"", 1));
     assert_eq!(lbl, "pub fn g(self, x: str) -> i32");
@@ -502,15 +502,15 @@ fn a_member_value_call_shows_the_receiver_as_parameter_one() {
 }
 
 #[test]
-fn a_class_method_value_call_counts_only_its_params() {
+fn a_struct_method_value_call_counts_only_its_params() {
     let mut s = S::boot();
-    let src = "class Bar {\n    n: i32;\n\n    pub fn mk(n: i32) -> Self { return Self { n: n }; }\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go() -> nil {\n    let b = Bar::mk(1);\n}\n";
+    let src = "struct Bar {\n    n: i32;\n\n    pub fn mk(n: i32) -> Self { return Self { n: n }; }\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go() -> nil {\n    let b = Bar::mk(1);\n}\n";
     let (lbl, slot, pieces) = slot_of(&s.sig_at("file:///t/main.rut", src, "1);", 1));
     assert_eq!(lbl, "pub fn mk(n: i32) -> Self");
     assert_eq!(slot, Some(0));
-    assert_eq!(pieces, ["n: i32"], "no receiver slot on a class method");
+    assert_eq!(pieces, ["n: i32"], "no receiver slot on a struct method");
     // one argument too many: no slot left, never a clamped answer
-    let src = "class Bar {\n    n: i32;\n\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> i32 {\n    return Bar::g(b, \"ab\", 3);\n}\n";
+    let src = "struct Bar {\n    n: i32;\n\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go(b: Bar) -> i32 {\n    return Bar::g(b, \"ab\", 3);\n}\n";
     let h = s.sig_at("file:///t/main.rut", src, "3);", 1);
     assert!(h.is_null(), "{h}");
 }
@@ -521,7 +521,7 @@ fn a_generic_newtype_call_mints_with_its_binder() {
     // the mint label carries the generics on both sides, consistent
     // with the hover's mint line
     let mut s = S::boot();
-    let src = "class Box<T>(T);\nentry fn main() -> nil {\n    let b = Box(1);\n}\n";
+    let src = "struct Box<T>(T);\nentry fn main() -> nil {\n    let b = Box(1);\n}\n";
     let (lbl, slot, pieces) = slot_of(&s.sig_at("file:///t/main.rut", src, "1);", 1));
     assert_eq!(lbl, "Box<T>(inner: T) -> Box<T>");
     assert_eq!(slot, Some(0));

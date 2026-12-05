@@ -3,7 +3,7 @@
 //! state live in [`rut_lsp`] (the core crate — native-clean AND
 //! wasm32-clean; the VS Code extension instantiates this face and
 //! registers its providers directly — no server process, no
-//! per-platform binaries). The face is the boundary: ONE class,
+//! per-platform binaries). The face is the boundary: ONE struct,
 //! [`RutLsp`], every method a one-line delegation onto the core's
 //! [`rut_lsp::Lsp`] handle (the one exception: [`RutLsp::prime_deps`],
 //! the prime door — a face-level store mutation, see `prime`) — the
@@ -11,7 +11,7 @@
 //! envelopes are frozen (the JS glue in `js/` and the hosts depend on
 //! them byte for byte).
 //!
-//! The module exports ONE class; the host constructs it with
+//! The module exports ONE struct; the host constructs it with
 //! `new RutLsp()` and calls its methods. Every method is an ASYNC RPC
 //! bridge (a `Promise` — the actor seam lives in the core): the call
 //! posts one message on the loop's mpsc inbox and awaits a oneshot

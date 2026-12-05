@@ -71,7 +71,7 @@ pub(super) fn type_tier_completions(w: &World, file: FileId) -> Vec<CompletionOu
 /// the owner string IS the type's name). An
 /// interface head offers nothing: its signatures ride receivers,
 /// never `::`. The member-vis gate rides the site context `doc` (the
-/// same dial the receiver tier applies — enum variants exempt, class
+/// same dial the receiver tier applies — enum variants exempt, struct
 /// statics + associated fns gate). `None` = the head resolves to no
 /// indexed type (the caller falls through); a resolved head is FINAL
 /// — the filtered list is the answer even when empty (the known-head
@@ -106,11 +106,10 @@ pub(super) fn type_head_completions(
             // `Greeter::⏐` — interface members ride receivers
             TyForm::Interface => {}
             // `Counter::⏐` — statics first, then the associated fns,
-            // each row through the member-vis dial (class statics
-            // gate; struct + host-struct fields have no dial, and the
-            // primitive surfaces are compiler-lowered)
+            // each row through the member-vis dial (struct statics and
+            // fields gate; the primitive surfaces are compiler-lowered)
             _ => {
-                let class = ty.form() == TyForm::Class;
+                let record = ty.form() == TyForm::Struct;
                 // a primitive's type-methods (`str::join`,
                 // `str::from_code`) ride the `::` tier
                 if ty.form() == TyForm::Primitive {
@@ -134,7 +133,7 @@ pub(super) fn type_head_completions(
                     // own modifier chain, never a string match on the
                     // rendered slice
                     if m.is_static() {
-                        if class && !resolve::member_dial_allows(w, file, m.file, m.vis()) {
+                        if record && !resolve::member_dial_allows(w, file, m.file, m.vis()) {
                             continue;
                         }
                         push_item(

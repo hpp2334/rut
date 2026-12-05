@@ -1,14 +1,14 @@
-//! Semantic tokens + document symbols — the M1 classifier (rut-semantic). Pure rut-side, no LSP types: token-level classes come from the
+//! Semantic tokens + document symbols — the M1 classifier (rut-semantic). Pure rut-side, no LSP types: token-level structs come from the
 //! lexed stream (keywords by text; literals; f-string
-//! tiling with fully-lexed holes), identifier classes from
+//! tiling with fully-lexed holes), identifier structs from
 //! a walk of the slot tree. Names are interner ids whose nodes record
 //! the name token's own span, so the AST walk emits each name at its
 //! recorded position — the one guard left: texts the token layer owns
 //! by word shape (keywords, `Self`) do not emit, and the token pass's
-//! class stands. `::` paths spell name resolution — their
+//! struct stands. `::` paths spell name resolution — their
 //! segments classify as the law's heads and members (modules read as
 //! `namespace`, never properties); value access after `.` rides the
-//! Field/Method nodes and keeps its own classes.
+//! Field/Method nodes and keeps its own structs.
 
 #[allow(clippy::module_inception)]
 // the document module inside the document layer — the plan's target tree spells `doc/doc.rs`
@@ -44,8 +44,8 @@ pub use rut_lexer::lexer::canonical;
 pub use rut_lexer::span::Span;
 pub use rut_lexer::token::{FloatSuffix, IntSuffix, Token};
 
-/// Classify a whole document: token-level classes, then AST-level name
-/// classes at their recorded spans (which win at equal positions).
+/// Classify a whole document: token-level structs, then AST-level name
+/// structs at their recorded spans (which win at equal positions).
 /// Output is sorted by start and guaranteed non-overlapping — LSP's
 /// semantic-token contract. The classifier's lane: `Document::spans`
 /// rides it lazily; no consumer calls it by hand.

@@ -36,7 +36,7 @@ use rgh_host::{ out, eprint, write_file, append_file, exit };
 
 // The argv splitter. No `str::split` primitive exists — the 02-digest
 // `split_chars` precedent — so carve on the three whitespace kinds the
-// host joins with (space/tab/newline): a `[u8]` class table marks the
+// host joins with (space/tab/newline): a `[u8]` struct table marks the
 // three codepoints (the same table shape the retired fused scan member
 // carried), and a local `code_at` loop walks the text one codepoint at
 // a time, carving a token at each separator boundary. Empty arguments
@@ -54,8 +54,8 @@ fn ws_table() -> [u8] {
     return t;
 }
 
-// the table's class for the codepoint at `i` — entry `min(cp, len-1)`
-// classes each codepoint (the retired scan member's clamp, spelled)
+// the table's struct for the codepoint at `i` — entry `min(cp, len-1)`
+// structs each codepoint (the retired scan member's clamp, spelled)
 fn sep_at(args: str, ws: [u8], i: i32) -> bool {
     let cp = args.code_at(i) as i32;
     let slot: i32 = ws.len() - 1;

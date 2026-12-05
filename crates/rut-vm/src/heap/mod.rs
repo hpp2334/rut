@@ -253,7 +253,7 @@ impl Heap {
     /// Append `extra` to a `Str` cell **in place**. The caller must
     /// guarantee the cell is uniquely owned (`rc == 1`): no other slot
     /// aliases it, so mutating behind the shared handle is sound. Growth
-    /// is geometric and class-rounded inside the block store — appending
+    /// is geometric and struct-rounded inside the block store — appending
     /// one byte at a time touches the allocator O(log n) times, which is
     /// what keeps an accumulator loop like `bytes_decode`'s `out = out + c`
     /// linear instead of copying the whole prefix every step. The charge
@@ -499,7 +499,7 @@ impl Heap {
         )
     }
 
-    /// Record with `n` zeroed fields — the `Self { .. }` / struct literal
+    /// Record with `n` zeroed fields — the `Self { .. }` / record literal
     /// path (`Op::NewCell`), keeping small payloads inline.
     pub fn alloc_record_zeroed(&self, ty: TypeId, n: usize) -> Result<Slot, Trap> {
         self.mint(

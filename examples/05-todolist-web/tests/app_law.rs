@@ -17,7 +17,7 @@
 //!      members) is ui-PRIVATE — it cannot be imported even by name;
 //!      the set equality is the second half of that law.
 //!   2. the biz file contains NO `Node`, no `ui_` (the crossing
-//!      prefix), no `class=`/quoted `"class"`, and no tag literals or
+//!      prefix), no `struct=`/quoted `"struct"`, and no tag literals or
 //!      DOM method names.
 //!   3. the render path is really the framework's (`t1_render` once
 //!      per turn, in the entry's paint), events really enter through
@@ -199,15 +199,15 @@ fn the_biz_layer_never_sinks_to_the_dom_vocabulary() {
     //     private business.
     // `ui_` — the crossing prefix: get/create/set_text/attr/append/
     //     remove/clear/set_input_value/listen are all dead in biz.
-    // `class=` / a quoted "class" — raw styling; tokens are the
+    // `struct=` / a quoted "struct" — raw styling; tokens are the
     //     lowering's emission, never the app's spelling.
     // quoted tag literals and the DOM method names — the manual
     //     building of the old shape, banned outright.
     const FORBIDDEN: &[&str] = &[
         "Node",
         "ui_",
-        "class=",
-        "\"class\"",
+        "struct=",
+        "\"struct\"",
         "\"div\"",
         "\"span\"",
         "\"button\"",
@@ -304,11 +304,11 @@ fn the_widgets_are_the_whole_ui_story_and_the_pull_is_the_freshness() {
             && !BIZ.contains("entry fn probe_"),
         "the store/atom probes are a test spec, not app ABI"
     );
-    // THE DOORS: one entry per event class, NAMED FOR THE DOM EVENT
+    // THE DOORS: one entry per event struct, NAMED FOR THE DOM EVENT
     // that produced it — the glue owns the listener rows and derives
     // the export (on_click, on_input, ...; on_timer for the clock), so
     // the kind-coded mega-entry is a tombstone: the host knows the
-    // class when it enqueues; rut never re-derives it from an integer.
+    // struct when it enqueues; rut never re-derives it from an integer.
     for door in [
         "entry fn on_click(",
         "entry fn on_input(",
@@ -316,7 +316,7 @@ fn the_widgets_are_the_whole_ui_story_and_the_pull_is_the_freshness() {
     ] {
         assert!(
             BIZ.contains(door),
-            "the app answers every event class with a named door — missing {door}"
+            "the app answers every event struct with a named door — missing {door}"
         );
     }
     assert!(

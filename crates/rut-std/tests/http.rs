@@ -16,7 +16,7 @@ use std::rc::Rc;
 /// match
 const PKG_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut");
 
-/// the probe: the FACE (the `rut/http` classes), driven as an async
+/// the probe: the FACE (the `rut/http` structs), driven as an async
 /// free fn over the launcher — the same shape the rgh brain rides.
 /// The awaits deliver (the answer lane): send at headers, body as
 /// the drain, stream reads per chunk.

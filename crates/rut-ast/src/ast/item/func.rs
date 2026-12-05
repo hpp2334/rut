@@ -7,7 +7,7 @@ use crate::ast::doc::DocData;
 use crate::ast::error::ErrorNode;
 use crate::ast::expr::BlockNode;
 use crate::ast::handle::{AnyHandle, Handle};
-use crate::ast::item::class::{
+use crate::ast::item::record::{
     item_is_async, item_linkage, item_vis, Linkage, ModKind, ModifierNode,
 };
 use crate::ast::item::{ItemRef, Vis};

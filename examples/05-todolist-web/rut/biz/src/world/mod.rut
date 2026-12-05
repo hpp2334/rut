@@ -13,7 +13,7 @@ use core::{ panic };
 /// mutations. Fields are HANDLES — keys into the store — and the
 /// bundle owns no machinery: no rail, no flush, no recompute pass.
 /// Built ONCE at boot; the host re-passes it every turn.
-pub class World {
+pub struct World {
     // THE FIELDS ARE PUB: the world is the app's state home and the
     // store-probe spec (tests/store_probe/) reads the same handles
     // the app does — one surface, no probe-only shape.

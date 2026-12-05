@@ -59,10 +59,10 @@ pub(crate) use store::remove_any;
 
 // items
 pub use item::{
-    item_is_async, item_linkage, item_vis, AliasNode, ClassNode, EnumMemberNode, EnumNode,
-    FieldDeclNode, FieldRef, FnNode, InterfaceNode, ItemRef, Linkage, MemberRef, MethodDeclNode,
-    MethodRef, ModDeclNode, ModKind, ModifierNode, ModuleConstNode, ModuleNode, ParamNode,
-    ParamRef, PrimitiveNode, SelfParamNode, StructNode, UseNode, Vis,
+    item_is_async, item_linkage, item_vis, AliasNode, EnumMemberNode, EnumNode, FieldDeclNode,
+    FieldRef, FnNode, InterfaceNode, ItemRef, Linkage, MemberRef, MethodDeclNode, MethodRef,
+    ModDeclNode, ModKind, ModifierNode, ModuleConstNode, ModuleNode, ParamNode, ParamRef,
+    PrimitiveNode, SelfParamNode, StructNode, UseNode, Vis,
 };
 // statements
 pub use stmt::{
@@ -74,7 +74,7 @@ pub use expr::{
     ArrayLitNode, ArrayRepeatNode, AssertNode, AssignNode, AsyncBlockNode, AwaitNode, BinOp,
     BinaryNode, BlockNode, CallNode, CastNode, ExprRef, FPartAst, FStrNode, FieldInit, FieldNode,
     IfExprNode, IndexNode, IsNode, LambdaNode, Lit, LitNode, MethodNode, PathNode, PathSeg,
-    SelfNode, StructLitNode, TupleNode, UnOp, UnaryNode, WhenArmNode, WhenExprNode,
+    RecordLitNode, SelfNode, TupleNode, UnOp, UnaryNode, WhenArmNode, WhenExprNode,
 };
 // types + patterns
 pub use pat::{PatElseNode, PatLitNode, PatPathNode, PatRef, PatWildNode};

@@ -196,7 +196,7 @@ entry fn main() -> i32 {
     assert_eq!(run_main(src), 5);
 }
 
-/// The `[disposal]` class logs its death through ink; the array's retain
+/// The `[disposal]` struct logs its death through ink; the array's retain
 /// keeps the pushed value alive after the local rebinds, `pop` transfers
 /// it out, and each value disposes exactly once at the frame end.
 fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {

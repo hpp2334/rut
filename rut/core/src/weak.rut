@@ -1,10 +1,10 @@
 // core/weak.rut — the weak reference. The engine's `weak_new`/`weak_upgrade`
-// rows own the WeakBox payload; the class is ordinary source over them.
+// rows own the WeakBox payload; the struct is ordinary source over them.
 // `Weak<T>` has no bound: a non-reference `T` compiles and traps at run
 // time in `Weak::new` (and a nil referent traps the same way).
 use core_host::{ weak_new, weak_upgrade };
 
-pub class Weak<T> {
+pub struct Weak<T> {
     h: opaque;
     fn from_handle(h: opaque) -> Weak<T> {
         return Weak { h: h };

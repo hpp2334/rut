@@ -14,14 +14,14 @@ use rut_core::sym;
 pub(crate) struct MemberProj {
     pub dname: IdentId,
     pub mname: IdentId,
-    /// class substitution ++ the member's own (already spelled) args
+    /// struct substitution ++ the member's own (already spelled) args
     pub subst: Vec<(IdentId, TypeId)>,
     /// [self_ty?, ...declared] — the callee body's own `params` rows
     pub ptys: Vec<TypeId>,
     pub ret: TypeId,
-    /// the exporter's fn for a plain used class; `None` = mint locally
+    /// the exporter's fn for a plain used struct; `None` = mint locally
     pub fixed: Option<u32>,
-    /// a used class's generic row: the body lives in the owner's unit,
+    /// a used struct's generic row: the body lives in the owner's unit,
     /// so the mint requests a mirror instead of compiling here
     pub mirror: bool,
 }
@@ -387,12 +387,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ExprRef::FStr(fsh) => {
                 self.compile_fstr(fsh.get(self.ctx.ast).parts.clone(), expected, sp)
             }
-            ExprRef::Struct(sh) => {
+            ExprRef::Record(sh) => {
                 let (ty, fields) = {
                     let n = sh.get(self.ctx.ast);
                     (n.ty, n.fields.clone())
                 };
-                self.compile_struct(ty, fields, expected, sp)
+                self.compile_record_lit(ty, fields, expected, sp)
             }
             ExprRef::ArrayLit(ah) => {
                 let elems = ah.get(self.ctx.ast).elems.clone();
@@ -1041,7 +1041,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         return Err(());
                     };
                     // the member-visibility law rides each hop: a plain
-                    // field is module-private (structs exempt by law)
+                    // field is module-private
                     if let Some(msg) = self.ctx.field_vis_err(cur_ty, seg.name.ident) {
                         self.ctx.err(sp, msg);
                         return Err(());
@@ -1162,8 +1162,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Err(());
             }
             // the lane answers the heads the one door resolves: local
-            // data, local enum, builtin, and the used classes (a plain
-            // class binds the exporter's fn, a generic one mirrors).
+            // data, local enum, builtin, and the used structs (a plain
+            // struct binds the exporter's fn, a generic one mirrors).
             if matches!(
                 self.resolve_static_head(head.name.ident),
                 ResolvedHead::Data(..)
@@ -1383,7 +1383,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
             if self.ctx.data_in(&m, name).is_some() {
                 self.ctx.err(sp, format!(
-                    "`{}` is a type — construct it (a literal, a class method, a newtype call), never name it bare",
+                    "`{}` is a type — construct it (a literal, a struct method, a newtype call), never name it bare",
                     self.ctx.name(name)
                 ));
                 return Some(Err(()));
@@ -1635,7 +1635,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn project_member(
         &mut self,
         dname: IdentId,
-        class_subst: &[(IdentId, TypeId)],
+        struct_subst: &[(IdentId, TypeId)],
         self_ty: TypeId,
         mnode: Handle<MethodDeclNode>,
         method_generics: &[TyRef],
@@ -1698,7 +1698,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.ctx.err(member_span, msg);
             return Err(());
         }
-        let mut subst = class_subst.to_vec();
+        let mut subst = struct_subst.to_vec();
         subst.extend(md.generics.iter().copied().zip(site_args));
         // the callee's module and instantiation own the signature
         let saved_mod = self.ctx.cur_mod.clone();
@@ -1736,7 +1736,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The path face: `T::m` segments → the projection. The head comes
     /// through the one head door, scoped to `head_mod` (the current
     /// module for a bare head, the walked module for `m::T::m`); the
-    /// class arguments are the head's spelled generics, else the
+    /// struct arguments are the head's spelled generics, else the
     /// expected `fn` type's receiver slot.
     pub(crate) fn project_path(
         &mut self,
@@ -1754,13 +1754,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.ctx.err(
                         member.name.span,
                         format!(
-                            "no member `{}` on {} `{}`",
+                            "no member `{}` on struct `{}`",
                             self.ctx.name(mname),
-                            if matches!(d.kind, crate::check::DataKind::Class) {
-                                "class"
-                            } else {
-                                "struct"
-                            },
                             self.ctx.name(n)
                         ),
                     );
@@ -1771,7 +1766,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .params
                     .first()
                     .is_some_and(|p| self.ctx.is_self_param(*p));
-                let args = self.class_args(head, &d.generics, n, mname, takes_self, expected)?;
+                let args = self.struct_args(head, &d.generics, n, mname, takes_self, expected)?;
                 let self_ty = if d.generics.is_empty() {
                     d.ty
                 } else {
@@ -1821,8 +1816,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ResolvedHead::ExternData(t) => {
                 let kind = if matches!(self.ctx.types.kind(t), TyKind::Enum { .. }) {
                     "enum"
-                } else if self.ctx.extern_classes.contains(&t) {
-                    "class"
                 } else {
                     "struct"
                 };
@@ -1851,7 +1844,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     return Err(());
                 };
                 let takes_self = self.ctx.extern_inherents[ih].methods[midx].has_self;
-                let args = self.class_args(head, &[], dname, mname, takes_self, expected)?;
+                let args = self.struct_args(head, &[], dname, mname, takes_self, expected)?;
                 self.project_extern_member(
                     ih,
                     midx,
@@ -1864,7 +1857,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 )
             }
             ResolvedHead::ExternGeneric(g) => {
-                let kind = if g.is_class { "class" } else { "struct" };
                 let hit = self
                     .ctx
                     .extern_inherents
@@ -1883,14 +1875,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         format!(
                             "no member `{}` on {} `{}`",
                             self.ctx.name(mname),
-                            kind,
+                            "struct",
                             self.ctx.name(dname)
                         ),
                     );
                     return Err(());
                 };
                 let takes_self = self.ctx.extern_inherents[ih].methods[midx].has_self;
-                let args = self.class_args(head, &g.params, dname, mname, takes_self, expected)?;
+                let args = self.struct_args(head, &g.params, dname, mname, takes_self, expected)?;
                 let self_ty = self.ctx.mk_data_inst(dname, args.clone(), sp);
                 self.project_extern_member(
                     ih,
@@ -1940,9 +1932,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     /// `Box<i32>::g` spelled the arguments; `Box::get` in a value
     /// position takes them from the expected `fn` type's first
-    /// parameter (the receiver slot — the only place the class appears).
+    /// parameter (the receiver slot — the only place the struct appears).
     #[allow(clippy::too_many_arguments)] // the law's face — head, member, expected, span
-    fn class_args(
+    fn struct_args(
         &mut self,
         head: &PathSeg,
         generics: &[IdentId],
@@ -1952,7 +1944,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         expected: Option<TypeId>,
     ) -> TcResult<Vec<TypeId>> {
         if !head.generics.is_empty() {
-            // the spelled head args are the class's binders, by arity —
+            // the spelled head args are the struct's binders, by arity —
             // the call lane's own text.
             if head.generics.len() != generics.len() {
                 self.ctx.err(

@@ -103,7 +103,7 @@ marks[4]=1 marks[5]=0 stopped at m=14
 
 **`for..of`** iterates anything with elements: arrays,
 `str` (yielding one-codepoint `str`s), `bytes` (yielding `u8`s), and
-any type that marks an `[iterable]` member (a class or struct —
+any type that marks an `[iterable]` member (a struct —
 the loop calls that ONE designated member; see
 [interfaces](../reference/interfaces.md)):
 
@@ -348,7 +348,7 @@ not zero
 ```rut
 use ink::{ Logger };
 
-struct Point { x: i32; y: i32 }
+struct Point { pub x: i32; pub y: i32 }
 
 entry fn main() {
     let log = Logger("nullable");

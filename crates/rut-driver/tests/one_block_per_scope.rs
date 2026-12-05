@@ -24,22 +24,22 @@
 use rut_driver::Mode;
 
 /// The dependency: its own block carries the `fn(u64) -> u64` row —
-/// late in the block, behind a dozen filler classes, so a row spelled
+/// late in the block, behind a dozen filler structs, so a row spelled
 /// through the NEXT scope's block lands past that scope's real rows
 /// (and, after link, past the table).
 const COMMON: &str = "\
-pub class C0 { a: u64; }
-pub class C1 { a: u64; }
-pub class C2 { a: u64; }
-pub class C3 { a: u64; }
-pub class C4 { a: u64; }
-pub class C5 { a: u64; }
-pub class C6 { a: u64; }
-pub class C7 { a: u64; }
-pub class C8 { a: u64; }
-pub class C9 { a: u64; }
-pub class C10 { a: u64; }
-pub class C11 { a: u64; }
+pub struct C0 { a: u64; }
+pub struct C1 { a: u64; }
+pub struct C2 { a: u64; }
+pub struct C3 { a: u64; }
+pub struct C4 { a: u64; }
+pub struct C5 { a: u64; }
+pub struct C6 { a: u64; }
+pub struct C7 { a: u64; }
+pub struct C8 { a: u64; }
+pub struct C9 { a: u64; }
+pub struct C10 { a: u64; }
+pub struct C11 { a: u64; }
 
 pub fn apply(f: fn(u64) -> u64, v: u64) -> u64 {
     return f(v);
@@ -55,7 +55,7 @@ pub fn bump(v: u64) -> u64 {
 const ALPHA: &str = "\
 use common::{ apply, bump };
 
-pub class Wrap {
+pub struct Wrap {
     kid: u64;
 
     [constructor] pub fn of(kid: u64) -> Self {

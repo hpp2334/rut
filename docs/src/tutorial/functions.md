@@ -156,10 +156,10 @@ explicitly. Two rules to know:
   whose type is just `T`. Pass concrete values in, spell an interface
   bound (`T requires Labeled`), or take an interface-typed parameter
   (next chapter).
-- A *user generic class* is an ordinary type in parameter position:
-  `class Box<T> { v: T; }` instantiates as `Box<i32>`, and a function
+- A *user generic struct* is an ordinary type in parameter position:
+  `struct Box<T> { v: T; }` instantiates as `Box<i32>`, and a function
   may take `Box<i32>` concretely or `Box<T>` under its own generic
-  binder. The sequence itself needs no class — use `[T]` directly, as
+  binder. The sequence itself needs no struct — use `[T]` directly, as
   `sum(xs: [i32])` does below.
 
 ### `requires` bounds
@@ -211,8 +211,8 @@ This is exactly how typed JSON entry points are spelled —
 
 ## Free functions are the default idiom
 
-rut's structs and classes can carry methods in their own bodies (see
-[structs, enums, and classes](types.md)), but the everyday shape is
+rut's structs and structs can carry methods in their own bodies (see
+[structs, enums, and structs](types.md)), but the everyday shape is
 still small data plus free functions over it:
 
 ```rut
@@ -279,4 +279,4 @@ add=3 area=3.1415927 sum=6
 head=10 name=a
 ```
 
-Next: [structs, enums, and classes](types.md).
+Next: [structs, enums, and structs](types.md).

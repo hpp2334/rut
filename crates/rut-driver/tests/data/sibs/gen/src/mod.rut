@@ -1,10 +1,10 @@
-// gen — the hermetic stand-in: a generic class
+// gen — the hermetic stand-in: a generic struct
 // with a few methods over the builtin `[T]`. In the source walk its text
 // splices into consumers as a dep unit — the world a std generic package
 // lives in.
 use base::{ base_tag };
 
-pub class Box<T> {
+pub struct Box<T> {
     items: [T];
 
     pub fn new() -> Self {

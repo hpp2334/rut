@@ -1,8 +1,8 @@
-//! The AST pass — identifier classes from a walk of the slot tree;
+//! The AST pass — identifier structs from a walk of the slot tree;
 //! every name-bearing node records its name token's span, so the walk
-//! emits `(recorded span, class)` directly (the only guard left: texts
+//! emits `(recorded span, struct)` directly (the only guard left: texts
 //! the token layer owns by word shape — keywords, `Self` — do not
-//! emit; the token pass's class stands).
+//! emit; the token pass's struct stands).
 
 use rut_ast::{
     Ast, ElseBranch, EnumNode, ExprRef, FieldDeclNode, FieldRef, FnNode, Handle, ItemRef,
@@ -14,13 +14,13 @@ use super::legend::{is_cap, is_primitive_ty, owned_by_tokens, TokenType};
 
 /// One recorded name position — emit unless the text is one the token
 /// layer already owns by word shape (keywords, `Self`): the token
-/// pass's class stands there. A name position is the name TOKEN's own
+/// pass's struct stands there. A name position is the name TOKEN's own
 /// span; the synthesized forms carry a degenerate extent instead (the
 /// newtype's `inner` field — no token exists for it), so an empty span
 /// does not emit either.
 fn emit(name: &str, span: Span, ty: TokenType, out: &mut Vec<(Span, TokenType)>) {
     if span.hi == span.lo || owned_by_tokens(name) {
-        return; // not a token position / the token layer's class stands
+        return; // not a token position / the token layer's struct stands
     }
     out.push((span, ty));
 }
@@ -66,15 +66,7 @@ fn classify_item(ast: &Ast, item: ItemRef, out: &mut Vec<(Span, TokenType)>) {
             let d = h.get(ast);
             // the `host struct` row IS a struct (fields only — the
             // methods list is empty there)
-            emit(ast.name(d.name.ident), d.name.span, TokenType::Class, out);
-            for t in &d.impls {
-                classify_ty(ast, *t, out);
-            }
-            classify_members(ast, &d.fields, &d.methods, out);
-        }
-        ItemRef::Class(h) => {
-            let d = h.get(ast);
-            emit(ast.name(d.name.ident), d.name.span, TokenType::Class, out);
+            emit(ast.name(d.name.ident), d.name.span, TokenType::Struct, out);
             for t in &d.impls {
                 classify_ty(ast, *t, out);
             }
@@ -92,7 +84,7 @@ fn classify_item(ast: &Ast, item: ItemRef, out: &mut Vec<(Span, TokenType)>) {
         }
         ItemRef::Primitive(h) => {
             let d = h.get(ast);
-            emit(ast.name(d.name.ident), d.name.span, TokenType::Class, out);
+            emit(ast.name(d.name.ident), d.name.span, TokenType::Struct, out);
             classify_methods(ast, &d.members, out);
         }
         // mod decls ARE namespaces — their names classify here (the
@@ -374,7 +366,7 @@ fn classify_expr(ast: &Ast, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
     match e {
         // `self` — the receiver — and the `Self` type spelling: the
         // tree's own kinds, classified from the node (the AST pass
-        // runs after the token pass, so its class stands here)
+        // runs after the token pass, so its struct stands here)
         ExprRef::Self_(h) => {
             let d = h.get(ast);
             let ty = if d.is_ty {
@@ -410,7 +402,7 @@ fn classify_expr(ast: &Ast, e: ExprRef, out: &mut Vec<(Span, TokenType)>) {
         }
         // record entries: a data field label (`Point { x: 1 }`), or the
         // written key expression when the key is not a bare name
-        ExprRef::Struct(h) => {
+        ExprRef::Record(h) => {
             let d = h.get(ast);
             for fi in &d.fields {
                 match fi.field {
@@ -581,7 +573,7 @@ enum TypeRule {
 
 /// Emit each segment at its recorded `name_span`, in source order.
 /// Segments the token layer already owns by text (the keywords) do not
-/// emit — their token class stands; the `Self` segments are the tree's
+/// emit — their token struct stands; the `Self` segments are the tree's
 /// own kinds and classify through the capitalization law like any head.
 fn classify_path_segs(
     ast: &Ast,
@@ -593,7 +585,7 @@ fn classify_path_segs(
     for (i, seg) in segs.iter().enumerate() {
         let s = ast.name(seg.name.ident);
         if owned_by_tokens(s) {
-            continue; // the token layer's class stands
+            continue; // the token layer's struct stands
         }
         let ty = match rule {
             TypeRule::Type => TokenType::Type,
@@ -612,7 +604,7 @@ fn classify_path_segs(
 
 /// One `::` path segment in value position. Interior segments are the
 /// resolution heads: capitalized = a type/enum head, lowercase = a
-/// module head (the `namespace` class — never a local variable). The
+/// module head (the `namespace` struct — never a local variable). The
 /// leaf is the member reached through the head: capitalized = an enum
 /// member/static/const, lowercase = the head's fn (a lone lowercase seg
 /// is a local read; call sites confirm with the function color). A

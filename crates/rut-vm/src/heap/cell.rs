@@ -179,7 +179,7 @@ impl ArrKind {
 pub struct ArrData {
     pub(crate) block: *mut u8,
     pub(crate) len: u32,
-    /// element capacity (class-rounded via the block header)
+    /// element capacity (struct-rounded via the block header)
     pub(crate) cap: u32,
     pub(crate) kind: ArrKind,
 }
@@ -562,7 +562,7 @@ pub enum CellData {
     Enum {
         member: u32,
     },
-    /// struct/class instance — the payload as one slot per field
+    /// struct/struct instance — the payload as one slot per field
     Record {
         fields: RefCell<Slots>,
     },
@@ -582,7 +582,7 @@ pub enum CellData {
 /// No name, no source position — capture is a raw walk of `vm.frames`
 /// and symbolication pays for the lookups only when someone reads them.
 /// A `TraceBox` (the `core_host` trace bindings' opaque payload) owns the
-/// vector; the class cell only holds the box.
+/// vector; the struct cell only holds the box.
 #[derive(Clone, Copy, Debug)]
 pub struct TraceFrame {
     pub func: u32,

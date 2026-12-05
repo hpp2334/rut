@@ -13,7 +13,7 @@ use server::{ subscribe, emit };
 
 // The type body declares its fields, then its methods below. The
 // muted list is a `[str]` — the builtin growable sequence.
-class Moderator {
+struct Moderator {
     bus: opaque; // the host's server — held, never inspected
     muted: [str]; // flood-control offenders
     online: i32; // live count

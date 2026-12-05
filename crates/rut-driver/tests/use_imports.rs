@@ -456,7 +456,7 @@ fn a_re_exported_name_binds_inside_the_package() {
             want: 7,
         },
         Shape {
-            decls: "pub struct S { v: i32 }\npub fn make() -> S { return S { v: 7 }; }\n",
+            decls: "pub struct S { pub v: i32 }\npub fn make() -> S { return S { v: 7 }; }\n",
             name: "S",
             leaf: "use HEAD::{ S };\nentry fn main() -> i32 { let s: S = a::make(); return s.v; }\n",
             qualified: "entry fn main() -> i32 { let s: HEAD::S = a::make(); return s.v; }\n",
@@ -678,7 +678,7 @@ fn an_unknown_std_leaf_rejects_at_the_use_line() {
 #[test]
 fn a_valid_std_leaf_compiles_clean() {
     // and the legitimate std import stays clean: `Logger` is ink's pub
-    // class at its root — zero diagnostics, compile only (running it
+    // struct at its root — zero diagnostics, compile only (running it
     // would want ink_host's registered bodies)
     let src = "use ink::{ Logger };\n\
                entry fn main() -> i32 { return 0; }\n";
@@ -776,21 +776,21 @@ fn a_re_exported_name_binds_across_packages() {
         },
         Shape {
             label: "type",
-            decls: "pub struct S { v: i32 }\npub fn make() -> S { return S { v: 7 }; }\n",
+            decls: "pub struct S { pub v: i32 }\npub fn make() -> S { return S { v: 7 }; }\n",
             names: "S, make",
             app: "entry fn main() -> i32 { let s = make(); return s.v; }\n",
             want: 7,
         },
         Shape {
-            label: "class",
-            decls: "pub class C { pub v: i32 = 0; }\npub fn make() -> C { return C { v: 7 }; }\n",
+            label: "struct",
+            decls: "pub struct C { pub v: i32 = 0; }\npub fn make() -> C { return C { v: 7 }; }\n",
             names: "C, make",
             app: "entry fn main() -> i32 { let c: C = make(); return c.v; }\n",
             want: 7,
         },
         Shape {
             label: "generic type",
-            decls: "pub struct Cell<T> { v: T }\npub fn wrap<T>(v: T) -> Cell<T> { return Cell { v: v }; }\n",
+            decls: "pub struct Cell<T> { pub v: T }\npub fn wrap<T>(v: T) -> Cell<T> { return Cell { v: v }; }\n",
             names: "Cell, wrap",
             app: "entry fn main() -> i32 { let c: Cell<i32> = wrap(5); return c.v; }\n",
             want: 5,

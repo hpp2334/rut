@@ -11,13 +11,13 @@ split explains assignment, parameter passing, equality, and why
 
 | | immediate | cells |
 |---|---|---|
-| types | `u8..u64`, `i8..i64`, `f32`, `f64`, `bool`, `fn` values | `str`, `bytes`, `struct` and `class` records, `[T]` arrays, enums, interface objects, `opaque` boxes, `?T` boxes, closures' captured cells |
+| types | `u8..u64`, `i8..i64`, `f32`, `f64`, `bool`, `fn` values | `str`, `bytes`, struct records, `[T]` arrays, enums, interface objects, `opaque` boxes, `?T` boxes, closures' captured cells |
 | assignment | copies the bits | copies the handle (O(1)) |
 | mutation | n/a — write the variable | visible through every alias |
 | `==` | by value | `str`/`bytes`: by content; everything else: identity |
 
 There is no third regime. No type is "sometimes copied, sometimes
-shared": a `struct` value never silently deep-copies, a `str` never
+shared": a struct value never silently deep-copies, a `str` never
 silently aliases. The regime is a property of the *type*, known at
 compile time, and the compiler emits the right move for it.
 
@@ -31,7 +31,7 @@ elements, not copies of them.
 ```rut
 use ink::{ Logger };
 
-struct Point { x: f32; y: f32 }
+struct Point { pub x: f32; pub y: f32 }
 
 entry fn main() {
     let log = Logger("values");
@@ -80,7 +80,7 @@ assert — `u!.name`, `u!.m(..)`, `u![i]` — and a `nil` operand traps
 ```rut
 use ink::{ Logger };
 
-struct User { id: i64; name: str }
+struct User { pub id: i64; pub name: str }
 
 fn lookup(id: i64) -> ?User {
     if (id == 7) { return User { id: 7, name: "ada" }; }

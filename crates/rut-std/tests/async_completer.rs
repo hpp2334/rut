@@ -1,10 +1,10 @@
-//! The `completer<?T>` regression: the async mint's `Future<T>` class
+//! The `completer<?T>` regression: the async mint's `Future<T>` struct
 //! row must be looked up with the `?`-spelled element (the compiler's
 //! `elem_spelling`), not the raw boot-optional `type_name` (whose rows
 //! are named after their ELEMENT — `?str` is the row named `str`).
 //!
 //! The round-1 `elem_spelling` fix made `Future<?T>` a real compiler
-//! instantiation (the class row is `Future<?str>`); `__completer` still
+//! instantiation (the struct row is `Future<?str>`); `__completer` still
 //! derived `Future<str>` from `type_name` and trapped
 //! `Future<str> was not minted` at the mint call. This pins the lane
 //! end to end: `completer<?str>()` mints, resolves, and drains.
@@ -70,7 +70,7 @@ fn run_main(src: &str) -> Result<(), String> {
     Err("the driving loop stalled".into())
 }
 
-/// The review repro: `Future<?str>` is the class row `Future<?str>`, so
+/// The review repro: `Future<?str>` is the struct row `Future<?str>`, so
 /// the mint must not look up `Future<str>`.
 #[test]
 fn a_partial_completer_mints_and_resolves() {

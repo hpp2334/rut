@@ -1,7 +1,7 @@
 # Interfaces and dispatch
 
 An interface declares a set of method signatures; a type **implements**
-it by naming the interface on its own head — `class Circle impl Shape {
+it by naming the interface on its own head — `struct Circle impl Shape {
 .. }`. The compiler proves the contract once, at the declaration; every
 boundary then reads that declaration. Members live in the type's own
 body, so the clause names contracts and the body supplies the members.
@@ -43,7 +43,7 @@ pub interface Shape {
     fn name(self) -> str;
 }
 
-class Circle impl Shape { r: f64; 
+struct Circle impl Shape { r: f64; 
 
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
     pub fn name(self) -> str { return "circle"; }
@@ -65,8 +65,8 @@ Rules worth knowing:
 
 - **The clause is the declaration** — after the head's generics and
   `requires` bounds (and after the wrapped `(T)` of a newtype):
-  `class Circle impl Shape`, `struct Row impl JsonSerialize`,
-  `class JsonI64(i64) impl JsonSerialize`, `class Flow<E> impl
+  `struct Circle impl Shape`, `struct Row impl JsonSerialize`,
+  `struct JsonI64(i64) impl JsonSerialize`, `struct Flow<E> impl
   IntoFlow<E>`. Each entry is a type path; a foreign interface must be
   `use`d in the type's own module.
 - **Signatures must match** — receiver presence (spelled or not),
@@ -78,29 +78,29 @@ Rules worth knowing:
   package-local (`pub(pkg)`) member set backs a conformance
   that lives inside its own package.
 - **Members live in the type's own body**, where the type is declared.
-  `pub fn area(self) -> f64 { .. }` inside `class Circle { .. }` is
+  `pub fn area(self) -> f64 { .. }` inside `struct Circle { .. }` is
   where the members come from; the clause is not a second member home.
 - **Only the type's own members count.** A used package's type
   implements through the members its own module spells; you cannot add
   members to a foreign type, and nothing you write can register a
   conformance for a type that lacks them or that omits the clause.
 - **The empty interface is a marker** — a type opts in by naming it
-  (`class Token impl Mark { .. }`). It is never vacuous truth.
+  (`struct Token impl Mark { .. }`). It is never vacuous truth.
 - **Extra members are legal** — the body may carry more than the
   interface requires.
 
 ## The body is the member home
 
-A type's own methods — class methods like `new`, instance methods,
+A type's own methods — struct methods like `new`, instance methods,
 helpers — live in the type's body: after the fields of a braced type,
 or in the optional body after the wrapped position of a newtype. A
-generic type's binders sit on the type head, so `class Box<T> { .. }`
+generic type's binders sit on the type head, so `struct Box<T> { .. }`
 gives every body method its `T`; `requires` bounds ride the head too.
 
 ```rut
 use ink::{ Logger };
 
-class Circle {
+struct Circle {
     r: f64;
 
 
@@ -140,12 +140,12 @@ pub interface Shape {
     fn name(self) -> str;
 }
 
-class Circle impl Shape { r: f64; 
+struct Circle impl Shape { r: f64; 
 
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
     pub fn name(self) -> str { return "circle"; }
 }
-class Square impl Shape { side: f64; 
+struct Square impl Shape { side: f64; 
 
     pub fn area(self) -> f64 { return self.side * self.side; }
     pub fn name(self) -> str { return "square"; }
@@ -179,7 +179,7 @@ pub interface Shape {
     fn area(self) -> f64;
 }
 
-class Point { x: i32; y: i32; }
+struct Point { x: i32; y: i32; }
 
 fn admit(p: Shape) -> nil { }
 fn call_it() { admit(Point { x: 1, y: 2 }); }
@@ -199,7 +199,7 @@ pub interface Shape {
     fn area(self) -> f64;
 }
 
-class Square impl Shape { side: f64; 
+struct Square impl Shape { side: f64; 
 
     pub fn area(self) -> f64 { return self.side * self.side; }
 }
@@ -228,11 +228,11 @@ pub interface Shape {
     fn area(self) -> f64;
 }
 
-class Circle impl Shape { r: f64; 
+struct Circle impl Shape { r: f64; 
 
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
 }
-class Square impl Shape { side: f64; 
+struct Square impl Shape { side: f64; 
 
     pub fn area(self) -> f64 { return self.side * self.side; }
 }
@@ -259,7 +259,7 @@ total=12.14159 n=2
 ## Primitives ride in wrappers
 
 Primitives, arrays, tuples, and `?T` have no inherent members — and no
-way to carry an `impl` clause. The route in is a **newtype class**: a
+way to carry an `impl` clause. The route in is a **newtype struct**: a
 one-field wrapper whose optional body declares the members and whose
 head names the interface, spelled at every call site:
 
@@ -270,7 +270,7 @@ pub interface Show {
     fn show(self) -> str;
 }
 
-class NumI64(i64) impl Show {
+struct NumI64(i64) impl Show {
 
     pub fn show(self) -> str { return str(self.inner); }
 
@@ -291,7 +291,7 @@ entry fn main() {
 
 `print_it(NumI64(64))` — ✓ spelled, sound, per-call.
 `print_it(64)` — ✗ forever: no auto-insertion exists. Wrappers
-compose — a generic wrapper `class Box<T requires Show> { v: T; }`
+compose — a generic wrapper `struct Box<T requires Show> { v: T; }`
 checks its bound at instantiation, and its own clause lets `Box`
 implement in turn. The standard library's json and flow packages are
 built exactly this way (see
@@ -315,11 +315,11 @@ pub interface Shape {
     fn area(self) -> f64;
 }
 
-class Circle impl Shape { r: f64; 
+struct Circle impl Shape { r: f64; 
 
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
 }
-class Square impl Shape { side: f64; 
+struct Square impl Shape { side: f64; 
 
     pub fn area(self) -> f64 { return self.side * self.side; }
 }
@@ -367,7 +367,7 @@ sequences never mark one:
 ```rut
 use ink::{ Logger };
 
-class CountUp { n: i32; 
+struct CountUp { n: i32; 
 
     [iterable] pub fn iterate(self, emit: fn(i32) -> bool) {
         for (let i = 1; i <= self.n; i += 1) {
@@ -414,12 +414,12 @@ pub interface Shape {
     fn name(self) -> str;
 }
 
-class Circle impl Shape { r: f64; 
+struct Circle impl Shape { r: f64; 
 
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
     pub fn name(self) -> str { return "circle"; }
 }
-class Square impl Shape { side: f64; 
+struct Square impl Shape { side: f64; 
 
     pub fn area(self) -> f64 { return self.side * self.side; }
     pub fn name(self) -> str { return "square"; }

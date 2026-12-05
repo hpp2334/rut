@@ -286,7 +286,7 @@ async function main() {
     {
         const uri = 'file:///ws/e2e-nullable.rut';
         const src = [
-            'class Circle {',
+            'struct Circle {',
             '    r: f64;',
             '    fn area(self) -> f64 { return 3.14; }',
             '}',
@@ -683,7 +683,7 @@ async function main() {
     {
         const uri = 'file:///ws/e2e-eof.rut';
         const src = [
-            'class List {',
+            'struct List {',
             '    items: i32;',
             '    fn count(self) -> i32 { return 0; }',
             '}',
@@ -735,7 +735,7 @@ async function main() {
     // inside `struct Slot { item: ?Circle; }` answers with the field's
     // decl and its owning struct (the decl layer's token-recovered span) ----
     {
-        const [line, ch] = posOnLine(fixtureSrc, /^\s*item: \?Circle;/, 'item');
+        const [line, ch] = posOnLine(fixtureSrc, /^\s*(pub )?item: \?Circle;/, 'item');
         const h = await rut.hover(fixtureUri, line, ch);
         if (
             !h?.contents.value.includes('item: ?Circle') ||
@@ -753,7 +753,7 @@ async function main() {
     {
         const uri = 'file:///ws/e2e-inferred-ident.rut';
         const src = [
-            'class Circle {',
+            'struct Circle {',
             '    r: f64;',
             '}',
             'fn go() -> f64 {',
@@ -787,7 +787,7 @@ async function main() {
     {
         const uri = 'file:///ws/e2e-field-read-recv.rut';
         const src = [
-            'class Circle {',
+            'struct Circle {',
             '    r: f64;',
             '    fn grown(self, k: f64) -> Circle { return self; }',
             '}',
@@ -952,7 +952,7 @@ async function main() {
     {
         const uri = 'file:///ws/e2e-def-within.rut';
         const src = [
-            'class Circle {',
+            'struct Circle {',
             '    r: f64;',
             '    fn area(self) -> f64 { return 3.14; }',
             '}',
@@ -996,7 +996,7 @@ async function main() {
         const libUri = 'file:///ws/gadgets/lib.rut';
         // the export is `pub` — a cross-package leaf binds only `pub`
         // rows (the compiler's leaf gate, mirrored by the use tier)
-        const libSrc = ['pub class Widget {', '    id: i32;', '}', ''].join('\n');
+        const libSrc = ['pub struct Widget {', '    id: i32;', '}', ''].join('\n');
         await rut.indexFile(libUri, libSrc, 'gadgets');
         const uri = 'file:///ws/e2e-def-cross.rut';
         const src = [
@@ -1014,7 +1014,7 @@ async function main() {
         }
         const want = {
             uri: libUri,
-            range: identAt(libSrc, /^pub class Widget \{/, 'Widget'),
+            range: identAt(libSrc, /^pub struct Widget \{/, 'Widget'),
             len: 6,
         };
         // the use-statement name — the survey's use-graph edge
@@ -1053,7 +1053,7 @@ async function main() {
         const wantUri = `${FLOW_STORE_DIR}/unpack/src/mod.rut`;
         const want = {
             uri: wantUri,
-            range: identAt(real, /^pub class Flow/, 'Flow'),
+            range: identAt(real, /^pub struct Flow/, 'Flow'),
             len: 4,
         };
         let locs = await std.definition(uri, ...identAt(src, /^use flow::\{ Flow \};/, 'Flow'));
@@ -1101,7 +1101,7 @@ async function main() {
         }
         const want = {
             uri: CORE_MIRROR,
-            range: identAt(coreReal, /^pub class StackTrace \{/, 'StackTrace'),
+            range: identAt(coreReal, /^pub struct StackTrace \{/, 'StackTrace'),
             len: 'StackTrace'.length,
         };
         const locs = await std.definition(uri, ...jumpAt());
@@ -1142,7 +1142,7 @@ async function main() {
     {
         const uri = 'file:///ws/e2e-typedef.rut';
         const src = [
-            'class Circle {',
+            'struct Circle {',
             '    r: f64;',
             '}',
             'fn go() -> f64 {',
@@ -1157,7 +1157,7 @@ async function main() {
                 `typedef probe doc has ${a.diags.length} diagnostic(s): ${JSON.stringify(a.diags[0])}`,
             );
         }
-        const want = { uri, range: identAt(src, /^class Circle \{/, 'Circle'), len: 6 };
+        const want = { uri, range: identAt(src, /^struct Circle \{/, 'Circle'), len: 6 };
         const locs = await rut.typeDefinition(uri, ...identAt(src, /return c\.r;/, 'c'));
         eqRange(locs, want, 'typeDefinition of a binding');
         smokes++;
@@ -1377,7 +1377,7 @@ async function main() {
     {
         const uri = 'file:///ws/e2e-inlay.rut';
         const src = [
-            'class Circle {',
+            'struct Circle {',
             '    r: f64;',
             '    fn grown(self, k: f64) -> Circle { return self; }',
             '}',
@@ -1489,7 +1489,7 @@ async function main() {
     // the doc side AND from the lib-decl side
     {
         const libUri = 'file:///ws/gadgets/lib.rut';
-        const libSrc = 'pub class Widget {\n    id: i32;\n}\n'; // `pub`: the leaf gate
+        const libSrc = 'pub struct Widget {\n    id: i32;\n}\n'; // `pub`: the leaf gate
         const mainUri = 'file:///ws/e2e-refs-cross.rut';
         const mainSrc =
             'use gadgets::{ Widget };\nfn main() -> nil {\n    let w = Widget.new();\n}\n';
@@ -1521,8 +1521,8 @@ async function main() {
                 `refs-cross lib doc has ${a2.diags.length} diagnostic(s): ${JSON.stringify(a2.diags[0])}`,
             );
         }
-        [dl, dc] = posOf(libSrc, 'class Widget', 1);
-        locs = await rut.references(libUri, dl, dc + 6, false);
+        [dl, dc] = posOf(libSrc, 'struct Widget', 1);
+        locs = await rut.references(libUri, dl, dc + 7, false);
         if (!(locs.length === 2 && locs.every((l) => l.uri === mainUri))) {
             bad.push(`cross-file refs (lib side) drifted: ${JSON.stringify(locs)}`);
         }
@@ -1544,7 +1544,7 @@ async function main() {
             'fn hex_val(c: str, k: i32) -> i32 {',
             '    return k;',
             '}',
-            'class Circle {',
+            'struct Circle {',
             '    r: f64;',
             '    fn grown(self, k: f64) -> Circle { return self; }',
             '}',
@@ -1912,7 +1912,7 @@ async function main() {
                 ['/ws/gadgets/rut.jsonc', '{\n  "name": "gadgets"\n}\n'],
                 [
                     '/ws/gadgets/src/mod.rut',
-                    'pub class Widget {\n    id: i32;\n}\npub fn tag() -> i32 {\n    return 1;\n}\n',
+                    'pub struct Widget {\n    id: i32;\n}\npub fn tag() -> i32 {\n    return 1;\n}\n',
                 ],
             ]);
             const genc = new TextEncoder();
@@ -2404,7 +2404,7 @@ async function main() {
         // depends on it. ----
         {
             const chkDepSrc =
-                'pub struct Task {\n    id: u32;\n    title: str;\n    completed: bool;\n}\n';
+                'pub struct Task {\n    pub id: u32;\n    pub title: str;\n    pub completed: bool;\n}\n';
             const chkDep = await dep.indexModAt(
                 'file:///ws/chk/dep/src/mod.rut',
                 'chkdep',
@@ -2577,7 +2577,7 @@ async function main() {
                     deps: { kitcore: { path: 'deps/kitcore@feed0123456789abc' } },
                 }),
                 [`${KIT_DIR}/unpack/src/mod.rut`]:
-                    'pub mod extra;\npub class KitBox {\n    n: i32;\n}\n',
+                    'pub mod extra;\npub struct KitBox {\n    n: i32;\n}\n',
                 [`${KIT_DIR}/unpack/src/extra/mod.rut`]:
                     'pub fn kit_extra() -> i32 {\n    return 7;\n}\n',
                 [`${KIT_DIR}/unpack/deps/kitcore@feed0123456789abc/rut.jsonc`]: JSON.stringify({
@@ -2712,7 +2712,7 @@ async function main() {
 
         // analyze: the crate's own envelope, exactly
         const src =
-            'class Widget {\n    id: i32;\n}\nfn go(w: Widget) -> i32 {\n    return w.id;\n}\n';
+            'struct Widget {\n    id: i32;\n}\nfn go(w: Widget) -> i32 {\n    return w.id;\n}\n';
         const uri = 'file:///ws/wire-shape.rut';
         const analysis = await core.analyze(uri, src);
         eqKeys(analysis, ['diags', 'symbols', 'tokens'], 'analysis');
@@ -2747,7 +2747,7 @@ async function main() {
             'diagnostic',
         );
 
-        const hover = await core.hover(uri, 0, 6);
+        const hover = await core.hover(uri, 0, 7);
         if (hover) {
             declaredOnly(hover, ['contents', 'range'], 'hover');
             eqKeys(hover.contents, ['kind', 'value'], 'hover.contents');
@@ -2761,8 +2761,8 @@ async function main() {
             ['label', 'kind', 'detail', 'documentation', 'sortText', 'additionalTextEdits'],
             'completion item',
         );
-        const defs = await core.definition(uri, 0, 6);
-        assert.ok(defs.length > 0, 'the class name defines');
+        const defs = await core.definition(uri, 0, 7);
+        assert.ok(defs.length > 0, 'the struct name defines');
         eqKeys(defs[0], ['range', 'uri'], 'location');
         eqKeys(defs[0].range, ['start', 'end'], 'location.range');
 

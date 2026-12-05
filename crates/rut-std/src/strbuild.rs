@@ -3,7 +3,7 @@
 //! `sb_len` / `sb_finish` (the ink/Logger pattern — the builder's state
 //! is an `opaque` handle owning Rust state rut never sees; the rows are
 //! declared in `rut/strbuild_host/` under the pkg-name scope, the
-//! rut class over them lives in `rut/strbuild/`).
+//! rut struct over them lives in `rut/strbuild/`).
 //!
 //! Core ships ZERO string-building machinery: the engine's growable
 //! cell is gone, and the builder is this host package. The laws move
@@ -14,7 +14,7 @@
 //!   so the embedder's heap budget (the wasm 4 MiB cap included)
 //!   governs builder growth exactly as it governed the engine cell.
 //!   The policy mirrors the engine's block store: geometric doubling,
-//!   class-rounded through the same size classes.
+//!   struct-rounded through the same size structs.
 //! - **the U+FFFD rule**: `sb_push_code` mints U+FFFD for invalid
 //!   scalars — the `str.from_code` rule, decided here, not in the
 //!   wrapper.
@@ -48,8 +48,8 @@ pub struct BuilderBuf {
     cap: usize,
 }
 
-/// The block store's size classes (bytes), mirrored from
-/// `rut_vm::heap::blocks` — the class rounding the engine's own
+/// The block store's size structs (bytes), mirrored from
+/// `rut_vm::heap::blocks` — the struct rounding the engine's own
 /// buffers grow through, so a host builder's allocation profile reads
 /// the same in a heap peak as an engine cell's. Above `SMALL_MAX` the
 /// engine takes a dedicated allocation rounded to 8; the mirror does
@@ -60,9 +60,9 @@ const CLASSES: [usize; 24] = [
 ];
 const SMALL_MAX: usize = *CLASSES.last().unwrap();
 
-/// Class-round a capacity request the way the block store does: the
-/// smallest class at or above `want`, 8-rounded past the table.
-fn class_round(want: usize) -> usize {
+/// Struct-round a capacity request the way the block store does: the
+/// smallest struct at or above `want`, 8-rounded past the table.
+fn struct_round(want: usize) -> usize {
     let req = (want.max(1) + 7) & !7;
     if req > SMALL_MAX {
         return req;
@@ -77,9 +77,9 @@ fn class_round(want: usize) -> usize {
 
 impl BuilderBuf {
     /// One empty UTF-8 buffer pre-sized to `cap` octets (advisory —
-    /// class-rounded, behavior identical for every hint).
+    /// struct-rounded, behavior identical for every hint).
     fn with_cap(cap: usize) -> BuilderBuf {
-        let cap = class_round(cap);
+        let cap = struct_round(cap);
         BuilderBuf {
             octets: Vec::new(),
             chars: 0,
@@ -89,14 +89,14 @@ impl BuilderBuf {
 
     /// The growth a push of `extra` octets needs, charged BEFORE the
     /// buffer grows: the geometric next-capacity (`max(need, 2 * cap)`,
-    /// class-rounded — the block store's `grow` policy) minus the
+    /// struct-rounded — the block store's `grow` policy) minus the
     /// current, or `None` when the capacity already holds the push.
     fn growth_charge(&self, extra: usize) -> Option<u64> {
         let need = self.octets.len() + extra;
         if need <= self.cap {
             return None;
         }
-        let target = class_round(need.max(self.cap.saturating_mul(2)));
+        let target = struct_round(need.max(self.cap.saturating_mul(2)));
         Some((target - self.cap) as u64)
     }
 
@@ -112,7 +112,7 @@ impl BuilderBuf {
         if let Some(bytes) = self.growth_charge(extra.len()) {
             charge(bytes)?;
             let need = self.octets.len() + extra.len();
-            let target = class_round(need.max(self.cap.saturating_mul(2)));
+            let target = struct_round(need.max(self.cap.saturating_mul(2)));
             self.octets.reserve_exact(target - self.octets.len());
             self.cap = self.octets.capacity().max(target);
         }
@@ -136,7 +136,7 @@ pub fn pkg() -> HostPkg {
                     format!("sb_new(cap): capacity must be >= 0, got {cap}"),
                 ));
             }
-            // the pre-size is advisory but REAL memory: the class-rounded
+            // the pre-size is advisory but REAL memory: the struct-rounded
             // hint charges before the buffer exists (the engine cell
             // charged exactly the same way), so a huge hint under a small
             // budget traps here, not at the first push

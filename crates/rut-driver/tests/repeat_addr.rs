@@ -50,23 +50,14 @@ fn repeat_compiles_scalar_nil_and_ref_fills() {
     // a scalar fill, a nil fill over a nullable array, and a ref fill
     // (the cell handle shared by every slot)
     let out = compile(
-        "struct P { x: i32 = 0 }\n\
-         entry fn main() -> i32 {\n\
-             let a: [i32] = [0; 8];\n\
-             let b: [?i32] = [nil; 4];\n\
-             let p = P { x: 1 };\n\
-             let c: [?P] = [p; 3];\n\
-             let n: i32 = 5;\n\
-             let d: [f64] = [1.5; n * 2];\n\
-             return a.len() + b.len() + c.len() + d.len();\n\
-         }\n",
+        "struct P { pub x: i32 = 0 }\n         entry fn main() -> i32 {\n             let a: [i32] = [0; 8];\n             let b: [?i32] = [nil; 4];\n             let p = P { x: 1 };\n             let c: [?P] = [p; 3];\n             let n: i32 = 5;\n             let d: [f64] = [1.5; n * 2];\n             return a.len() + b.len() + c.len() + d.len();\n         }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
 }
 
 #[test]
 fn nil_fill_lowers_to_arrnew_alone() {
-    // the nil fill IS the zero-fill: the memset-class op needs no loop
+    // the nil fill IS the zero-fill: the memset-struct op needs no loop
     let ir = ir_dump(
         "entry fn main() -> i32 {\n\
              let b: [?i32] = [nil; 4];\n\
@@ -84,14 +75,7 @@ fn address_of_boxes_the_operand() {
     // a `T` widening into `?T` boxes (the old `make_ptr(v)`):
     // the box the deref-position read consumes
     let ir = ir_dump(
-        "struct P { x: i32 = 0 }\n\
-         fn poke(p: ?P) -> i32 { return p!.x; }\n\
-         entry fn main() -> i32 {\n\
-             let v = P { x: 9 };\n\
-             let p: ?P = v;\n\
-             let q: ?i32 = 7;\n\
-             return poke(p) + q!;\n\
-         }\n",
+        "struct P { pub x: i32 = 0 }\n         fn poke(p: ?P) -> i32 { return p!.x; }\n         entry fn main() -> i32 {\n             let v = P { x: 9 };\n             let p: ?P = v;\n             let q: ?i32 = 7;\n             return poke(p) + q!;\n         }\n",
     );
     assert!(ir.contains("makeopt"), "the box op must be there: {ir}");
 }
@@ -123,9 +107,9 @@ fn bracket_types_need_no_use_statement() {
 #[test]
 fn record_shape_is_not_a_sequence() {
     // the one-sequence law: a record does NOT become indexable by having
-    // `buf` + `len`. The old DataBuf shape is gone — indexing a class is
+    // `buf` + `len`. The old DataBuf shape is gone — indexing a struct is
     // the new index diagnostic, and no `b[0]` lowering happens.
-    let body = "class Box2<T> {\n             buf: [?T];\n             len: i32;\n         \n\n             fn new() -> Self { return Self { buf: [nil; 4], len: 0 }; }\n             fn push(self, v: T) -> nil { self.buf[self.len] = v; self.len += 1; }\n             fn get(self, i: i32) -> T { return self.buf[i]!; }\n         }\n         entry fn main() -> i32 {\n             let b: Box2<i32> = Box2::new();\n             b.push(5);\n             b.push(7);\n             ";
+    let body = "struct Box2<T> {\n             buf: [?T];\n             len: i32;\n         \n\n             fn new() -> Self { return Self { buf: [nil; 4], len: 0 }; }\n             fn push(self, v: T) -> nil { self.buf[self.len] = v; self.len += 1; }\n             fn get(self, i: i32) -> T { return self.buf[i]!; }\n         }\n         entry fn main() -> i32 {\n             let b: Box2<i32> = Box2::new();\n             b.push(5);\n             b.push(7);\n             ";
     let set = diags_of(&format!(
         "{body}b[0] = 6;\n             return 0;\n         }}\n"
     ));
@@ -151,12 +135,7 @@ fn nullable_widen_narrow_and_nil_typing() {
     // expected `?T`, and a nil-vs-primitive let is the mismatch
     // diagnostic. The `== nil` compare stays the guard.
     let ds = diags_of(
-        "struct P { x: i32 = 0 }\n\
-         entry fn main() -> i32 {\n\
-             let q: ?i32 = nil;\n\
-             let n: i32 = q;\n\
-             return n;\n\
-         }\n",
+        "struct P { pub x: i32 = 0 }\n         entry fn main() -> i32 {\n             let q: ?i32 = nil;\n             let n: i32 = q;\n             return n;\n         }\n",
     );
     assert!(
         ds.iter()
@@ -164,15 +143,7 @@ fn nullable_widen_narrow_and_nil_typing() {
         "the un-asserted payload let demands the assert: {ds:?}"
     );
     let ir = ir_dump(
-        "struct P { x: i32 = 0 }\n\
-         fn poke(p: ?P) -> i32 { return p!.x; }\n\
-         entry fn main() -> i32 {\n\
-             let v = P { x: 8 };\n\
-             let p: ?P = v;\n\
-             let q: ?i32 = nil;\n\
-             let n: i32 = q!;\n\
-             return poke(v) + n * 0 + p!.x * 0 + (q == nil) as i32;\n\
-         }\n",
+        "struct P { pub x: i32 = 0 }\n         fn poke(p: ?P) -> i32 { return p!.x; }\n         entry fn main() -> i32 {\n             let v = P { x: 8 };\n             let p: ?P = v;\n             let q: ?i32 = nil;\n             let n: i32 = q!;\n             return poke(v) + n * 0 + p!.x * 0 + (q == nil) as i32;\n         }\n",
     );
     assert!(ir.contains("makeopt"), "the T → ?T widen must box: {ir}");
     // a nil literal against a primitive annotation is a type mismatch

@@ -1,7 +1,7 @@
 # The async model
 
 rut's concurrency is **pull-based**, built on one noun: `Future<T>` —
-a closed source class in `core`, engine-minted only. Calling an `async fn` (or
+a closed source struct in `core`, engine-minted only. Calling an `async fn` (or
 evaluating an `async { }` block) runs nothing — it produces a cold
 future. The future runs when something *drives* it: an `await` inside
 another async body, or a launch into the VM's queue. There are no promises, no
@@ -49,9 +49,9 @@ The rules:
   `RunContext`) in every async body; an async fn's parameters are
   ordinary values. It carries the frame edge: `checkpoint()` reads the
   resume state, `cancelled()` reads the frame's abort flag. The
-  `RunContext` class is core's, import-gated (`use core::{
+  `RunContext` struct is core's, import-gated (`use core::{
   RunContext }`) — the weave itself never needs the import, only
-  source that names the class does.
+  source that names the struct does.
 - **Calling does not run.** `async fn f(..) -> T` answers a
   `Future<T>`; it runs when awaited or launched. `async fn` is sugar —
   `fn f(..) -> Future<T> { return async { .. }; }` is the same program,
@@ -67,13 +67,13 @@ The rules:
   never asks "which kind". The walls hold by nominal closure: no
   constructor, no user-writable members — a user type cannot BE a future (which is
   how the standard `sleep` itself is minted: engine-side, sealed under
-  the class spelling).
+  the struct spelling).
 
 ## What the compiler emits
 
 An async producer compiles to one hidden frame — an ordinary heap
 cell — with a woven yield that the driving loop calls once per
-resumption (the `Future<T>` class's designated slot — the engine ABI,
+resumption (the `Future<T>` struct's designated slot — the engine ABI,
 unspelled):
 
 ```text

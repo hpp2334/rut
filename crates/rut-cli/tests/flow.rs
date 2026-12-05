@@ -238,7 +238,7 @@ fn identity_row_and_user_iterable_sink() {
 use flow::{ ArrFlow, Flow, IntoFlow, FromFlow };
 use ink::{ Logger };
 
-class CountUp {
+struct CountUp {
     n: i32;
 
     fn new(n: i32) -> Self { return Self { n: n }; }
@@ -292,7 +292,7 @@ fn consumer_satisfies_flow_generic_interface_for_local_type() {
 use flow::{ ArrFlow, Flow, IntoFlow };
 use ink::{ Logger };
 
-class Tube<T> {
+struct Tube<T> {
     items: [T];
 
     fn of(items: [T]) -> Self { return Tube { items: items }; }
@@ -357,7 +357,7 @@ fn take_stops_the_source() {
 use flow::{ ArrFlow, Flow, IntoFlow, FromFlow };
 use ink::{ Logger };
 
-class Counting {
+struct Counting {
     n: i32;
 
     fn new() -> Self { return Self { n: 0 }; }

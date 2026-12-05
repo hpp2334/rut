@@ -2,7 +2,7 @@
 //! (`crate::feature::analysis` and the sibling modules below), the
 //! values, the actor event loop, and the session state, ONE crate
 //! with no wasm coupling. Hosts embed it directly — the wasm-bindgen
-//! face (the exported `RutLsp` class, the JS envelope glue) lives
+//! face (the exported `RutLsp` struct, the JS envelope glue) lives
 //! beside it in `rut-lsp-wasm`, a thin delegation over this crate's
 //! [`Lsp`].
 //!

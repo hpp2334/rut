@@ -253,7 +253,7 @@ fn path_targets(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
         // module at its file top (delta 6). A walk that fails keeps
         // the bare-name fall-through on the ridden segment — today's
         // law, pinned (`Widget::new()`'s head answers the use-bound
-        // class): a DEAD qualified prefix is no qualified spelling.
+        // struct): a DEAD qualified prefix is no qualified spelling.
         let seg = path_seg(w.file(file).doc.ast(), *node, *at);
         return match module_segment_defs(w, file, &segs[..=*at], *is_ty) {
             Some(defs) => defs,
@@ -311,7 +311,7 @@ fn member_targets(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
 }
 
 /// the bare-name arm — the name lanes keyed on the cursor's own
-/// recorded name; a struct-literal label names a FIELD, never a
+/// recorded name; a record-literal label names a FIELD, never a
 /// binding, so it resolves through the member law instead
 fn name_targets(w: &World, file: FileId, c: &Cursor) -> Vec<Def> {
     let Cursor::Name {
@@ -421,8 +421,7 @@ fn refusal_defs(w: &World, file: FileId, name: &str) -> Option<Vec<Def>> {
 /// the node)
 fn target_defs(w: &World, target: &MemberTarget) -> Vec<Def> {
     let def = match target {
-        MemberTarget::ClassMember(m)
-        | MemberTarget::StructMember(m)
+        MemberTarget::StructMember(m)
         | MemberTarget::PrimitiveMember(m)
         | MemberTarget::EnumMember(m)
         | MemberTarget::IfaceMember(m) => node_def(w, m.file, m.h),

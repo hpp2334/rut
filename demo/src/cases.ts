@@ -53,7 +53,7 @@ export const CASES: RutCase[] = [
     source: [
       "use ink::{Logger};",
       "",
-      "struct Point { x: f32; y: f32 }",
+      "struct Point { pub x: f32; pub y: f32 }",
       "",
       "entry fn main() {",
       "    let log = Logger(\"case\");",
@@ -79,7 +79,7 @@ export const CASES: RutCase[] = [
     source: [
       "use ink::{Logger};",
       "",
-      "struct Point { x: f32; y: f32; }",
+      "struct Point { pub x: f32; pub y: f32; }",
       "",
       "entry fn main() {",
       "    let log = Logger(\"case\");",

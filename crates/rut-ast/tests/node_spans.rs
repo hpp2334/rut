@@ -75,9 +75,9 @@ fn a_block_that_never_saw_its_brace_spans_nothing() {
     // the parse is NOT clean — the fn never receives its body brace;
     // the pin reads the tree anyway. Layout:
     //
-    //   25..27  `fn`    — the fn item's first token
-    //   32..34  `->`    — the fn's last consumed token (hi = 34)
-    let src = "struct Thing {\nx: i32;\n}\nfn f() -> \n";
+    //   29..31  `fn`    — the fn item's first token
+    //   36..38  `->`    — the fn's last consumed token (hi = 38)
+    let src = "struct Thing {\npub x: i32;\n}\nfn f() -> \n";
     let (doc, _) = parse(src, Mode::Impl);
     let ast = doc.ast();
     assert!(!ast.is_clean(), "the unfinished fn must diagnose");
@@ -90,7 +90,7 @@ fn a_block_that_never_saw_its_brace_spans_nothing() {
     let fh = f.expect("the fn survives its unfinished body");
     assert_eq!(
         fh.get(ast).span,
-        Span::new(25, 34),
+        Span::new(29, 38),
         "the fn ends at its `->`"
     );
     let n = fh.get(ast).span.hi;

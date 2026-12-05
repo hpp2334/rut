@@ -99,10 +99,13 @@ showing how far the primitive surface alone goes.
 Byte payloads need no wrapper — `bytes` is in the crossing set, so
 `entry fn hex_enc(data: bytes) -> str` takes a host byte slice
 head-on ([primitive types](../reference/primitive-types.md)). The one
-erasure in the file is the recursive JSON tree: rut has no recursive
-struct, so the tree is a tagged union by hand with children boxed
-in `opaque` to break the recursion
-([opaque — erasure and downcast](../reference/opaque.md)):
+erasure in the file is the JSON tree's child slots: enums carry no data,
+so the tree is a tagged union by hand, and this example **chooses** to
+box the children in `opaque` — a recursive struct
+(`struct Json { arr: Vec<Json>; .. }`) is legal too, so the erasure here
+is the example's choice, not a recursion requirement
+([opaque — erasure and downcast](../reference/opaque.md),
+[structs and records](../reference/structs.md)):
 
 ```rut
 enum JTag { Null, False, True, Num, Str, Arr, Obj }
@@ -142,7 +145,7 @@ struct Json impl JsonSerialize {
             JTag::Arr -> {
                 w.begin_array();
                 for (let i = 0; i < self.arr.len(); i += 1) {
-                    let ae: Json = opaque::downcast<Json>(self.arr[i]);
+                    let ae: Json = opaque::downcast<Json>(self.arr[i]!)!;
                     ae.encode(w);
                 }
                 w.end_array();
@@ -150,8 +153,8 @@ struct Json impl JsonSerialize {
             JTag::Obj -> {
                 w.begin_object();
                 for (let i = 0; i < self.keys.len(); i += 1) {
-                    w.key(self.keys[i]);
-                    let ve: Json = opaque::downcast<Json>(self.vals[i]);
+                    w.key(self.keys[i]!);
+                    let ve: Json = opaque::downcast<Json>(self.vals[i]!)!;
                     ve.encode(w);
                 }
                 w.end_object();
@@ -200,8 +203,9 @@ call.
 - The integer surface (hex literals, `u32`/`u64`, wrapping ops,
   logical shifts) is enough for MD5-through-SHA-512 — verified, not
   asserted, against independent Rust.
-- `bytes` crosses the boundary directly; `opaque` is for the one
-  place recursion needs breaking.
+- `bytes` crosses the boundary directly; `opaque` is this example's
+  chosen erasure for the JSON tree's child slots — checked at the
+  downcast, not a recursion requirement.
 - The std `json` package is usable from day one: spell its
   serialize interface's member on your own type and its writer does
   the byte work ([core and the swappable packages](../reference/stdlib.md)).

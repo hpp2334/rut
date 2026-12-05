@@ -6,8 +6,8 @@
 //! its broken regions as ErrorNodes beside the survivors.
 
 use crate::{
-    AliasNode, BlockNode, ClassNode, DocData, EnumNode, FieldDeclNode, FieldRef, FnNode, Handle,
-    IdentId, InterfaceNode, Linkage, MemberRef, MethodDeclNode, MethodRef, ModDeclNode, ModKind,
+    AliasNode, BlockNode, DocData, EnumNode, FieldDeclNode, FieldRef, FnNode, Handle, IdentId,
+    InterfaceNode, Linkage, MemberRef, MethodDeclNode, MethodRef, ModDeclNode, ModKind,
     ModifierNode, ModuleConstNode, ParamNode, ParamRef, PrimitiveNode, SelfParamNode, StructNode,
     TyRef, UseNode,
 };
@@ -58,8 +58,7 @@ pub(crate) fn classify_item(p: &mut Parser) -> Option<Frame> {
                 None
             }
             "enum" => Some(Frame::Enum(EnumFrame::new(Vec::new()))),
-            "struct" => Some(Frame::Struct(TyDeclFrame::new(false, Vec::new()))),
-            "class" => Some(Frame::Class(TyDeclFrame::new(true, Vec::new()))),
+            "struct" => Some(Frame::Struct(TyDeclFrame::new(Vec::new()))),
             "interface" => Some(Frame::Interface(InterfaceFrame::new(Vec::new()))),
             // `primitive <boot> { .. }` — the ambient boot vocabulary.
             // A top-level item, ambient by KIND: it takes no
@@ -133,8 +132,7 @@ pub(crate) fn classify_pub(p: &mut Parser, mods: Vec<ModifierNode>) -> Option<Fr
             "use" => Some(Frame::Use(UseFrame::new(mods))),
             "type" => Some(Frame::Alias(TypeAliasFrame::new(mods))),
             "enum" => Some(Frame::Enum(EnumFrame::new(mods))),
-            "struct" => Some(Frame::Struct(TyDeclFrame::new(false, mods))),
-            "class" => Some(Frame::Class(TyDeclFrame::new(true, mods))),
+            "struct" => Some(Frame::Struct(TyDeclFrame::new(mods))),
             "interface" => Some(Frame::Interface(InterfaceFrame::new(mods))),
             // `pub async fn` — the async keyword rides as the chain's
             // second modifier (`entry` does not combine with `pub` —
@@ -720,7 +718,7 @@ fn generic_params_more(
                 return Some(n);
             }
             p.err_here(format!(
-                "`{owner}` generic parameters take no `requires` bounds — inline bounds bind fn/method/class/struct generics only"
+                "`{owner}` generic parameters take no `requires` bounds — inline bounds bind fn/method/struct generics only"
             ));
             // skip the rejected bound so the list continues cleanly
             while !matches!(
@@ -737,17 +735,15 @@ fn generic_params_more(
     }
 }
 
-// ---- struct / class ----
+// ---- struct ----
 
 pub(crate) struct TyDeclFrame {
-    is_class: bool,
     modifiers: Vec<ModifierNode>,
     lo: u32,
     stage: TdStage,
     name: Name,
     generics: Vec<IdentId>,
-    /// the class's admission bounds, in `requires` order (struct heads
-    /// carry the same bounds)
+    /// the struct's admission bounds, in `requires` order
     requires: Vec<(IdentId, TyRef)>,
     /// the generic whose `requires` bound is being parsed (GenBound stage)
     pending: Option<IdentId>,
@@ -763,7 +759,7 @@ pub(crate) struct TyDeclFrame {
 #[derive(Clone, Copy)]
 enum TdStage {
     GenBound,
-    /// the wrapped type of the positional decl (`class Name(Ty)`) —
+    /// the wrapped type of the positional decl (`struct Name(Ty)`) —
     /// a child Type frame
     NewtypeTy,
     /// the optional method-only body after the wrapped type
@@ -774,9 +770,8 @@ enum TdStage {
 }
 
 impl TyDeclFrame {
-    pub(crate) fn new(is_class: bool, modifiers: Vec<ModifierNode>) -> Self {
+    pub(crate) fn new(modifiers: Vec<ModifierNode>) -> Self {
         TyDeclFrame {
-            is_class,
             modifiers,
             lo: 0,
             stage: TdStage::Body,
@@ -795,25 +790,13 @@ impl TyDeclFrame {
 
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
         self.lo = item_lo(&self.modifiers, p.span().lo);
-        let kw = p.bump().span; // struct | class
-        if self.is_class && p.mode == Mode::Decl {
-            p.err(
-                kw,
-                "a declaration file declares host fns, host structs, and consts; classes are source",
-            );
-        }
-        let what = if self.is_class {
-            "a class name"
-        } else {
-            "a struct name"
-        };
-        let Some(name) = p.expect_ident(what) else {
+        p.bump(); // struct
+        let Some(name) = p.expect_ident("a struct name") else {
             return Step::Pop(Done::Failed);
         };
         self.name = name;
         if matches!(p.tok(), Tok::Lt) {
-            let owner = if self.is_class { "class" } else { "struct" };
-            let (gens, pending) = generic_params(p, true, owner);
+            let (gens, pending) = generic_params(p, true, "struct");
             self.generics = gens;
             if let Some(n) = pending {
                 self.pending = Some(n.id);
@@ -824,16 +807,16 @@ impl TyDeclFrame {
         self.after_head(p)
     }
 
-    /// After the generic/`requires` head: a class may take the
+    /// After the generic/`requires` head: a struct may take the
     /// positional newtype spelling; every head then reaches the
     /// optional `impl` clause and the body.
     fn after_head(&mut self, p: &mut Parser) -> Step {
-        // the positional one-field form — `class Name(Wrapped);` — the
+        // the positional one-field form — `struct Name(Wrapped);` — the
         // newtype decl
-        if self.is_class && matches!(p.tok(), Tok::LParen) {
+        if matches!(p.tok(), Tok::LParen) {
             p.bump(); // (
             if p.eat_punct(Tok::RParen) {
-                p.err_here("a newtype class wraps exactly one type — `class Name(Wrapped);`");
+                p.err_here("a newtype struct wraps exactly one type — `struct Name(Wrapped);`");
                 p.sync_item();
                 return Step::Pop(Done::Failed);
             }
@@ -883,10 +866,7 @@ impl TyDeclFrame {
             return self.finish_newtype(p, t, Vec::new(), body_span, true);
         }
         self.stage = TdStage::Body;
-        Step::Push(Frame::TypeBody(TypeBodyFrame::new(BodyMode::Class {
-            allow_pub: self.is_class,
-            is_struct: !self.is_class,
-        })))
+        Step::Push(Frame::TypeBody(TypeBodyFrame::new(BodyMode::Struct)))
     }
 
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
@@ -894,8 +874,7 @@ impl TyDeclFrame {
             (TdStage::GenBound, Done::Ty(t)) => {
                 let g = self.pending.take().expect("bound without a parameter");
                 self.requires.push((g, t));
-                let owner = if self.is_class { "class" } else { "struct" };
-                let pending = generic_params_more(p, true, owner, &mut self.generics);
+                let pending = generic_params_more(p, true, "struct", &mut self.generics);
                 if let Some(n) = pending {
                     self.pending = Some(n.id);
                     return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
@@ -919,7 +898,7 @@ impl TyDeclFrame {
                 ) {
                     p.bump();
                 }
-                let owner = if self.is_class { "class" } else { "struct" };
+                let owner = "struct";
                 if matches!(p.tok(), Tok::Comma | Tok::Gt | Tok::Shr) {
                     let pending = generic_params_more(p, true, owner, &mut self.generics);
                     if let Some(n) = pending {
@@ -931,7 +910,7 @@ impl TyDeclFrame {
                 self.after_head(p)
             }
             (TdStage::NewtypeTy, Done::Ty(t)) => {
-                // `class Foo(Bar);` ≡ `class Foo { inner: Bar }` plus the
+                // `struct Foo(Bar);` ≡ `struct Foo { inner: Bar }` plus the
                 // compiler-provided constructor — the desugar happens
                 // HERE, as one synthesized field. A `{..}` body after
                 // the wrapped type declares methods only; the optional
@@ -975,50 +954,27 @@ impl TyDeclFrame {
             }
             (TdStage::NewtypeBody, Done::Failed) => Step::Pop(Done::Failed),
             (TdStage::Body, Done::Body(fields, methods, body_span, closed)) => {
-                let item = if self.is_class {
-                    with_doc!(
-                        p,
-                        ClassNode {
-                            span: p.span_from(self.lo),
-                            body_span,
-                            closed,
-                            modifiers: std::mem::take(&mut self.modifiers),
-                            name: crate::Name {
-                                ident: self.name.id,
-                                span: self.name.span,
-                            },
-                            generics: std::mem::take(&mut self.generics),
-                            requires: std::mem::take(&mut self.requires),
-                            impls: std::mem::take(&mut self.impls),
-                            newtype: false,
-                            fields,
-                            methods,
-                            doc: DocData::default(),
-                        }
-                    )
-                    .allocate(&mut p.ast)
-                } else {
-                    with_doc!(
-                        p,
-                        StructNode {
-                            span: p.span_from(self.lo),
-                            body_span,
-                            closed,
-                            modifiers: std::mem::take(&mut self.modifiers),
-                            name: crate::Name {
-                                ident: self.name.id,
-                                span: self.name.span,
-                            },
-                            generics: std::mem::take(&mut self.generics),
-                            requires: std::mem::take(&mut self.requires),
-                            impls: std::mem::take(&mut self.impls),
-                            fields,
-                            methods,
-                            doc: DocData::default(),
-                        }
-                    )
-                    .allocate(&mut p.ast)
-                };
+                let item = with_doc!(
+                    p,
+                    StructNode {
+                        span: p.span_from(self.lo),
+                        body_span,
+                        closed,
+                        modifiers: std::mem::take(&mut self.modifiers),
+                        name: crate::Name {
+                            ident: self.name.id,
+                            span: self.name.span,
+                        },
+                        generics: std::mem::take(&mut self.generics),
+                        requires: std::mem::take(&mut self.requires),
+                        impls: std::mem::take(&mut self.impls),
+                        newtype: false,
+                        fields,
+                        methods,
+                        doc: DocData::default(),
+                    }
+                )
+                .allocate(&mut p.ast);
                 Step::Pop(Done::Item(item))
             }
             (TdStage::Body, Done::Failed) => Step::Pop(Done::Failed),
@@ -1026,7 +982,7 @@ impl TyDeclFrame {
         }
     }
 
-    /// the newtype's one synthesized `inner` field + the class node —
+    /// the newtype's one synthesized `inner` field + the struct node —
     /// shared by the `;` spelling and the method-only body spelling
     fn finish_newtype(
         &mut self,
@@ -1038,7 +994,7 @@ impl TyDeclFrame {
     ) -> Step {
         let inner = p.ast.intern("inner");
         let ty_span = t.span(&p.ast);
-        // SYNTHESIZED — no doc graft (it would steal the class's own
+        // SYNTHESIZED — no doc graft (it would steal the struct's own
         // chain above) and no name token exists either: the recorded
         // name span degenerates empty (consumers fall back to the
         // field's own extent)
@@ -1056,7 +1012,7 @@ impl TyDeclFrame {
         .allocate(&mut p.ast);
         let node = with_doc!(
             p,
-            ClassNode {
+            StructNode {
                 span: p.span_from(self.lo),
                 body_span,
                 closed,
@@ -1142,12 +1098,12 @@ impl InterfaceFrame {
     }
 }
 
-// ---- struct/class/interface bodies ----
+// ---- struct/interface bodies ----
 
 pub(crate) enum BodyMode {
-    /// struct/class body: fields first, then methods
-    Class { allow_pub: bool, is_struct: bool },
-    /// `class Name(Wrapped) { .. }` body: methods only (the wrapped
+    /// struct body: fields first, then methods
+    Struct,
+    /// `struct Name(Wrapped) { .. }` body: methods only (the wrapped
     /// position is the sole field)
     Newtype,
     /// `host struct` body: fields only, no initializers
@@ -1211,15 +1167,15 @@ impl TypeBodyFrame {
         match self.mode {
             BodyMode::Interface => "interfaces declare method signatures",
             BodyMode::HostStruct => "host structs declare fields",
-            BodyMode::Newtype => "a newtype class's body declares methods only",
-            BodyMode::Class { .. } => "type bodies declare fields and methods",
+            BodyMode::Newtype => "a newtype struct's body declares methods only",
+            BodyMode::Struct => "type bodies declare fields and methods",
         }
     }
 
     pub(crate) fn step(&mut self, p: &mut Parser) -> Step {
         let strict = matches!(
             self.mode,
-            BodyMode::Class { .. } | BodyMode::HostStruct | BodyMode::Interface
+            BodyMode::Struct | BodyMode::HostStruct | BodyMode::Interface
         );
         let brace = p.expect(Tok::LBrace);
         if strict && brace.is_none() {
@@ -1297,7 +1253,7 @@ impl TypeBodyFrame {
                         // parse (bodiless) to stay in sync; the methods are
                         // dropped — the struct keeps fields only
                         Tok::Ident(kw) if kw == "fn" => {
-                            p.err(lo, "host structs declare fields only — methods live in rut wrapper classes");
+                            p.err(lo, "host structs declare fields only — methods live in rut wrapper structs");
                             self.stage = TbStage::Method;
                             return Step::Push(Frame::Method(MethodFrame::new(
                                 Vec::new(),
@@ -1327,10 +1283,7 @@ impl TypeBodyFrame {
                         }
                     }
                 }
-                BodyMode::Class {
-                    allow_pub,
-                    is_struct,
-                } => {
+                BodyMode::Struct => {
                     let lo = p.span();
                     let mut mods: Vec<ModifierNode> = Vec::new();
                     if let Some(word) = Self::parse_member_marker(p) {
@@ -1357,9 +1310,6 @@ impl TypeBodyFrame {
                                     span: sp,
                                     kind: ModKind::Static,
                                 });
-                                if is_struct {
-                                    p.err(lo, "structs have no `static` members");
-                                }
                             }
                             "async" => {
                                 let sp = p.span();
@@ -1379,7 +1329,15 @@ impl TypeBodyFrame {
                         if mods.iter().any(|m| matches!(m.kind, ModKind::Static)) {
                             p.err(
                                 lo,
-                                "there is no `static fn` — a method without `self` IS a class method",
+                                "there is no `static fn` — a method without `self` IS a struct method",
+                            );
+                        }
+                        if p.mode == Mode::Decl
+                            && mods.iter().any(|m| matches!(m.kind, ModKind::Marker(_)))
+                        {
+                            p.err(
+                                lo,
+                                "a declaration file designates no construction surface — bracket markers ride a source struct's body",
                             );
                         }
                         self.seen_method = true;
@@ -1387,16 +1345,6 @@ impl TypeBodyFrame {
                         return Step::Push(Frame::Method(MethodFrame::new(
                             mods, lo.lo, true, true,
                         )));
-                    }
-                    // the field arm — the struct legality checks fire
-                    // here, after the member is known to be a field, so
-                    // `pub fn` is legal on a struct while `pub x: i32`
-                    // still diagnoses
-                    if !allow_pub && mods.iter().any(|m| matches!(m.kind, ModKind::Pub(_))) {
-                        p.err(
-                            lo,
-                            "structs have no field visibility — all fields are public",
-                        );
                     }
                     if mods.iter().any(|m| matches!(m.kind, ModKind::Async)) {
                         p.err(lo, "unexpected `async` — a type body field cannot be async");
@@ -1436,7 +1384,7 @@ impl TypeBodyFrame {
                     }
                 }
                 BodyMode::Newtype => {
-                    // `class Name(Wrapped) { fn .. }` — the wrapped
+                    // `struct Name(Wrapped) { fn .. }` — the wrapped
                     // position is the sole field; the body declares
                     // methods only
                     let lo = p.span();
@@ -1484,7 +1432,7 @@ impl TypeBodyFrame {
                         if mods.iter().any(|m| matches!(m.kind, ModKind::Static)) {
                             p.err(
                                 lo,
-                                "there is no `static fn` — a method without `self` IS a class method",
+                                "there is no `static fn` — a method without `self` IS a struct method",
                             );
                         }
                         self.seen_method = true;
@@ -1497,7 +1445,7 @@ impl TypeBodyFrame {
                     // the wrapped position is the only field there is
                     p.err(
                         lo,
-                        "a newtype class's wrapped type is its only field — the body declares methods only",
+                        "a newtype struct's wrapped type is its only field — the body declares methods only",
                     );
                     if mods.iter().any(|m| matches!(m.kind, ModKind::Async)) {
                         p.err(lo, "expected `fn` after `async`");
@@ -1518,7 +1466,7 @@ impl TypeBodyFrame {
                     // must make progress on every token
                     let found = p.peek(0).describe();
                     p.err_here(format!(
-                        "a newtype class's body declares methods only — expected `fn`, found {found}"
+                        "a newtype struct's body declares methods only — expected `fn`, found {found}"
                     ));
                     let before = p.pos;
                     p.sync_stmt();
@@ -1589,7 +1537,7 @@ impl TypeBodyFrame {
                         );
                     }
                     // the mode gates the body: a declaration file
-                    // computes nothing — struct/class fields carry no
+                    // computes nothing — struct fields carry no
                     // initializers there (the parse stays in sync, the
                     // initializer rides the node for recovery)
                     if p.mode == Mode::Decl {
@@ -2157,6 +2105,7 @@ impl SurfaceFrame {
                         generics: Vec::new(),
                         requires: Vec::new(),
                         impls: Vec::new(),
+                        newtype: false,
                         fields,
                         methods: Vec::new(),
                         doc: DocData::default(),

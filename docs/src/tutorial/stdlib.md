@@ -7,7 +7,7 @@ standard — a lib package whose source depends on the engine's
 the primitives and their members, in scope in every
 compilation unit, no `use` needed. Everything a program *calls* —
 `panic`, the `str`↔`bytes` codec fns,
-`capture_stacktrace` — plus every opt-in class is core's `pub`
+`capture_stacktrace` — plus every opt-in struct is core's `pub`
 surface, **import-gated**: it
 resolves only through `use core::{ .. }`. Everything else is a set of
 **swappable packages** shipped in the toolchain tree — a program that
@@ -97,7 +97,7 @@ from_code=H
 window over the parent, prints, compares by content, iterates, and can
 re-slice. Codepoint access is spelled with integers — `str::from_code(n)`
 builds the 1-codepoint `str` for a `u32`. Tokenizing is ordinary rut:
-a `code_at` walk over a caller-owned `[u8]` class table (exactly the
+a `code_at` walk over a caller-owned `[u8]` struct table (exactly the
 shape the `json` package's reader runs). See
 [string slicing and views](../reference/string-views.md).
 
@@ -150,7 +150,7 @@ once the referent died) — the memory stories live in
 
 ### The builder is a package
 
-Core has no string-building class: the growable builder lives in the
+Core has no string-building struct: the growable builder lives in the
 `strbuild` package ([the stdlib
 reference](../reference/stdlib.md#strbuild--the-builder)) —
 `use strbuild::{ StringBuilder }`. For the common accumulator shape you
@@ -433,9 +433,9 @@ started with 3 items
 ...
 ```
 
-`Logger` is a plain rut class over a host-provided handle; the
+`Logger` is a plain rut struct over a host-provided handle; the
 embedder chooses the sink (the `rut` CLI prints to stdout). The same
-pattern — declare a host surface in a `.d.rut`, wrap it in a rut class —
+pattern — declare a host surface in a `.d.rut`, wrap it in a rut struct —
 is how *any* embedder package reaches rut code; see
 [embedding and native modules](../reference/embedding.md).
 

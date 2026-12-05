@@ -1,6 +1,6 @@
 use ink::{ Logger };
 
-// binary-trees — allocation churn. Nodes are recursive structs naming
+// binary-trees — allocation churn. Nodes are recursive records naming
 // themselves through nullable fields (`?Node`, `nil` when absent — RFC
 // 0005 §8 + RFC 0044; `Option` is gone): `make` builds the tree
 // bottom-up, and
@@ -8,9 +8,9 @@ use ink::{ Logger };
 // benchmark stresses. Scale: depth = 14 (32767 nodes).
 
 struct Node {
-    value: i32,
-    left: ?Node,
-    right: ?Node,
+    pub value: i32,
+    pub left: ?Node,
+    pub right: ?Node,
 }
 
 fn make(depth: i32, v: i32) -> Node {

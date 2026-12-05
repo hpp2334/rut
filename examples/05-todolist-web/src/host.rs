@@ -54,7 +54,7 @@ impl<D: DomBackend> WebHost<D> {
     }
 
     /// The re-entrancy simulation: a synchronous DOM dispatch inside a
-    /// live turn (the real DOM's `focus()`/`click()` class). While this
+    /// live turn (the real DOM's `focus()`/`click()` struct). While this
     /// wrapper holds the guard up, any pump is the forbidden
     /// stack-dispatch (guard panic) and events can only queue.
     pub fn in_sync_dom_dispatch<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {

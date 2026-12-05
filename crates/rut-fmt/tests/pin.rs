@@ -361,7 +361,7 @@ fn unary_needs_parens_over_a_binary_operand() {
 }
 
 #[test]
-fn paren_group_on_a_struct_literal_survives_every_postfix_role() {
+fn paren_group_on_a_record_literal_survives_every_postfix_role() {
     // a composite literal leaves the atom frame — the paren group is
     // the only way back into the postfix loop — so every postfix role
     // keeps it: the callee, the field, method and index receivers
@@ -385,7 +385,7 @@ fn paren_group_on_a_struct_literal_survives_every_postfix_role() {
 
 #[test]
 fn paren_group_on_array_repeat_and_tuple_survives() {
-    // arrays, repeats and tuples leave the atom frame like a struct
+    // arrays, repeats and tuples leave the atom frame like a record
     // literal — their groups ride every postfix role
     assert_eq!(
         fmt("fn f(a: i32, b: i32, i: i32) -> i32 { let x = ([a, b])[i]; x }"),
@@ -817,7 +817,7 @@ fn a_source_with_diags_is_refused_never_guessed() {
 
 // ---- the postfix assert `e!` ----
 
-/// the assert's reprint: the operand rides the paren class (an
+/// the assert's reprint: the operand rides the paren struct (an
 /// operator child keeps its group, a postfix child never does), the
 /// `!` trails tight, and every spelling is idempotent
 #[test]

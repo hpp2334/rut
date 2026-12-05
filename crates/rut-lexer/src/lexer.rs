@@ -870,7 +870,7 @@ fn is_ident_continue(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b == b'$'
 }
 
-/// is `s` exactly ONE lexer identifier? The character classes are the
+/// is `s` exactly ONE lexer identifier? The character structs are the
 /// lexer's own (`is_ident_start`/`is_ident_continue`) — `$` is an
 /// ordinary identifier character, and an empty string is no ident.
 /// The rename lane's name gate; the parser's reserved table stays its

@@ -7,7 +7,7 @@
 use ls_types::{Position, Range};
 
 use rut_ast::{
-    AliasNode, AnyHandle, Ast, ClassNode, EnumMemberNode, EnumNode, FieldDeclNode, FnNode, IdentId,
+    AliasNode, AnyHandle, Ast, EnumMemberNode, EnumNode, FieldDeclNode, FnNode, IdentId,
     InterfaceNode, MethodDeclNode, ModDeclNode, ModuleConstNode, PrimitiveNode, StructNode,
 };
 
@@ -60,7 +60,6 @@ pub(crate) fn decl_ident(ast: &Ast, h: AnyHandle) -> Option<(IdentId, Span)> {
             }
         };
     }
-    d!(ClassNode);
     d!(StructNode);
     d!(InterfaceNode);
     d!(EnumNode);
@@ -203,7 +202,6 @@ impl Def {
                 }
             };
         }
-        ty!(ClassNode);
         ty!(StructNode);
         ty!(InterfaceNode);
         ty!(EnumNode);

@@ -63,11 +63,7 @@ fn omitted_field_without_an_initializer_diagnoses() {
     // value — the literal must cover it or the field must declare an
     // initializer
     let msg = one_diag(
-        "struct P { a: i32; b: str; }\n\
-         entry fn main() -> i32 {\n\
-             let p = P { a: 1 };\n\
-             return p.a;\n\
-         }\n",
+        "struct P { pub a: i32; pub b: str; }\n         entry fn main() -> i32 {\n             let p = P { a: 1 };\n             return p.a;\n         }\n",
     );
     assert!(
         msg.contains("missing field `b` in the `P` literal (the every-field-covered law)"),
@@ -76,12 +72,12 @@ fn omitted_field_without_an_initializer_diagnoses() {
 }
 
 #[test]
-fn missing_class_literal_field_names_the_field_and_type() {
-    // the same law on the class instance literal (struct vs class
-    // changes nothing at the literal): the diag names the uncovered
+fn missing_struct_literal_field_names_the_field_and_type() {
+    // the same law on the struct instance literal: the diag names the
+    // uncovered
     // field and the literal's type
     let msg = one_diag(
-        "class Tagged { x: i32; tag: str; }\n\
+        "struct Tagged { x: i32; tag: str; }\n\
          entry fn main() -> i32 {\n\
              let t = Tagged { x: 1 };\n\
              return t.x;\n\
@@ -98,23 +94,18 @@ fn omitted_field_with_a_declared_initializer_takes_it() {
     // the legal omission: the field's initializer covers it — `p.b`
     // observes `"hi"`, not the zero string
     let n = run_main(
-        "struct P { a: i32; b: str = \"hi\"; }\n\
-         entry fn main() -> i32 {\n\
-             let p = P { a: 1 };\n\
-             if (p.b == \"hi\") { return p.a + 10; }\n\
-             return -1;\n\
-         }\n",
+        "struct P { pub a: i32; pub b: str = \"hi\"; }\n         entry fn main() -> i32 {\n             let p = P { a: 1 };\n             if (p.b == \"hi\") { return p.a + 10; }\n             return -1;\n         }\n",
     );
     assert_eq!(n, 11);
 }
 
 #[test]
-fn class_literal_omission_takes_the_declared_initializer() {
-    // the class instance literal answers to the same law: every field
+fn struct_literal_omission_takes_the_declared_initializer() {
+    // the struct instance literal answers to the same law: every field
     // declared an initializer, so the empty spelling is legal — and
     // the initializer's value is what runs
     let n = run_main(
-        "class C { n: i32 = 42; }\n\
+        "struct C { n: i32 = 42; }\n\
          entry fn main() -> i32 {\n\
              let c = C { };\n\
              return c.n;\n\
@@ -126,14 +117,10 @@ fn class_literal_omission_takes_the_declared_initializer() {
 // ---- the duplicate-field law ------------------------------------------
 
 #[test]
-fn duplicate_struct_literal_field_diagnoses() {
+fn duplicate_record_literal_field_diagnoses() {
     // last-wins is gone: the second spelling of a field is a duplicate
     let msg = one_diag(
-        "struct P { a: i32; }\n\
-         entry fn main() -> i32 {\n\
-             let p = P { a: 1, a: 2 };\n\
-             return p.a;\n\
-         }\n",
+        "struct P { pub a: i32; }\n         entry fn main() -> i32 {\n             let p = P { a: 1, a: 2 };\n             return p.a;\n         }\n",
     );
     assert!(
         msg.contains("duplicate field `a` in the `P` literal"),
@@ -142,11 +129,11 @@ fn duplicate_struct_literal_field_diagnoses() {
 }
 
 #[test]
-fn duplicate_class_literal_field_diagnoses() {
-    // one path for struct and class: the class literal refuses the
+fn duplicate_struct_literal_field_diagnoses() {
+    // one record path: the struct literal refuses the
     // second spelling too
     let msg = one_diag(
-        "class Dup { a: i32; }\n\
+        "struct Dup { a: i32; }\n\
          entry fn main() -> i32 {\n\
              let d = Dup { a: 1, a: 2 };\n\
              return d.a;\n\

@@ -44,7 +44,7 @@ The completion cell — the one helper a host async fn's body needs:
 `T` must be a crossing type (`Ret`). The completer itself crosses boxed
 under `opaque` — it is what the woven frame holds in its state field
 ([opaque — erasure and downcast](opaque.md)). The handle the caller
-sees is core's source class `Future<T>`; the frame it seals is engine
+sees is core's source struct `Future<T>`; the frame it seals is engine
 representation.
 
 **Thread law**: the VM stays single-threaded. Worker threads touch only

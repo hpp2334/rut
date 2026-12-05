@@ -208,7 +208,7 @@ pub fn arr_elem_repr(table: &TypeTable, elem: TypeId) -> Repr {
 /// and riding the binary wire with the row. rut-core has no AST dep, so
 /// this is the descriptor's own spelling of the AST's `Vis` — the
 /// compiler converts at its boundary. The gate reads it when the unit
-/// holds no decl for the record (a used class, a mirror instantiation):
+/// holds no decl for the record (a used struct, a mirror instantiation):
 /// `Pub` is the only dial that crosses packages, and the check is
 /// STRICT equality — never the module predicate, whose `Pkg => true`
 /// arm would wrongly pass `pub(pkg)` across the use door. Synthesized
@@ -216,9 +216,8 @@ pub fn arr_elem_repr(table: &TypeTable, elem: TypeId) -> Repr {
 /// singleton) stamp `Pub`: machinery has no dial, never gated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FieldVis {
-    /// `pub` — usable from anywhere (struct fields stamp it AT THE
-    /// STAMP: the always-pub exemption folded into the row, so a
-    /// carried struct row passes without the kind at hand)
+    /// `pub` — usable from anywhere (a host struct stamps it at the
+    /// crossing law; a plain struct keeps the field dial)
     Pub,
     /// `pub(pkg)` — package-wide, no further
     Pkg,
@@ -283,8 +282,7 @@ pub enum TyKind {
     Enum {
         members: Vec<(IdentId, i64)>,
     },
-    /// struct or class record cell — fields stored as one slot each;
-    /// construction rules differ, representation does not
+    /// struct record cell — fields stored as one slot each
     Data {
         fields: Vec<FieldInfo>,
     },
@@ -866,10 +864,10 @@ impl TypeTable {
     /// host may hold and pass back. `entry fn` is the host-callable surface,
     /// so **host functions obey the same rule** — primitives, `str`, `nil`,
     /// `bytes`, `?T` over crossable, anonymous tuples of crossable types,
-    /// and `opaque`. Named records (user structs/classes) never cross. The
+    /// and `opaque`. Named records (user structs/structs) never cross. The
     /// row carries named-ness, so the caller's interner rides along: a
     /// minted tuple row's name is its `(T, ..)` spelling (the `mk_tuple`
-    /// convention), a declared struct/class row has a real ident.
+    /// convention), a declared struct/struct row has a real ident.
     pub fn crosses_boundary(&self, names: &sym::Interner, id: TypeId) -> bool {
         match self.kind(id) {
             TyKind::Nil | TyKind::Prim(_) | TyKind::Str | TyKind::Bytes | TyKind::Opaque => true,

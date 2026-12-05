@@ -1,5 +1,5 @@
 // strbuild/src/mod.rut — the 10th std pkg: the growable string
-// builder, a class over HOST fns (the ink/Logger pattern — the
+// builder, a struct over HOST fns (the ink/Logger pattern — the
 // `strbuild_host` decl pkg declares the rows, this pkg is the rut
 // face over them; the bodies live in `rut-std`). Core ships zero
 // string-building machinery: the builder's state is one `opaque`
@@ -9,7 +9,7 @@
 // embedder's heap budget host-side, and `build` is the one
 // materialization.
 //
-//   pub class StringBuilder — the growable builder
+//   pub struct StringBuilder — the growable builder
 //     new()               grow from small
 //     with_cap(cap)       pre-size to a capacity HINT (octets;
 //                         advisory — behavior is identical for
@@ -43,7 +43,7 @@
 
 use strbuild_host::{ sb_new, sb_push, sb_push_code, sb_len, sb_finish };
 
-pub class StringBuilder {
+pub struct StringBuilder {
     out: opaque; // the host box — the whole pkg is this field
 
     // grow from small

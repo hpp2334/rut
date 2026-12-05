@@ -53,9 +53,9 @@ function boot(hljs) {
   var highlight = hljs.highlightElement || hljs.highlightBlock;
   var blocks = document.querySelectorAll('pre code.language-rut');
   Array.prototype.forEach.call(blocks, function (el) {
-    // mdbook's book.js adds the \`hljs\` class to EVERY code block — even
+    // mdbook's book.js adds the \`hljs\` struct to EVERY code block — even
     // ones it could not highlight — so neither \`:not(.hljs)\` nor the
-    // class alone can mean "already done". Skip only blocks our own pass
+    // struct alone can mean "already done". Skip only blocks our own pass
     // already handled, or that verifiably carry rut spans.
     if (el.getAttribute('data-rut-hljs')) return;
     if (el.querySelector('.hljs-keyword, .hljs-literal, .hljs-type, .hljs-string, .hljs-comment, .hljs-number, .hljs-subst')) return;

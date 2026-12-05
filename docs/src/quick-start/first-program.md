@@ -87,9 +87,9 @@ Three things to notice:
   and the manifest's `deps` row is what mounts it: a `use` line says
   *which* names the program wants, the manifest says *where* the package
   lives ([project structure](../reference/project-structure.md)).
-- **`Logger("hello")`** constructs the logger through the class's
+- **`Logger("hello")`** constructs the logger through the struct's
   `[constructor]` member — the call form spells the construction
-  ([classes](../reference/classes.md)).
+  ([structs](../reference/structs.md)).
 - **`f"hello, {name}!"`** is a format literal: `{expr}` interpolates any
   expression, rendered through the value's display contract.
 
@@ -141,7 +141,7 @@ name `flags` itself never rebinds (writes through the array still work;
 loop body reassigns it freely (see
 [values and variables](../tutorial/values-and-variables.md)).
 
-The full tour — suffixes, casts, strings, `bytes`, structs — is the
+The full tour — suffixes, casts, strings, `bytes`, records — is the
 [values and variables](../tutorial/values-and-variables.md) tutorial,
 and the exact rules live in
 [literals and inference](../reference/literals-and-inference.md).

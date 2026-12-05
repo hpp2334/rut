@@ -872,7 +872,7 @@ fn qualified_positions_resolve_type_and_value() {
             vec![(
                 "a",
                 Vis::Self_,
-                "pub struct Pair { x: i32, y: i32 }\npub fn pair(v: i32) -> Pair { return Pair { x: v, y: v + 1 }; }\n",
+                "pub struct Pair { pub x: i32, pub y: i32 }\npub fn pair(v: i32) -> Pair { return Pair { x: v, y: v + 1 }; }\n",
             )],
         ),
     ];
@@ -1064,20 +1064,20 @@ fn pub_pkg_stays_inside_its_package() {
 }
 
 // =====================================================================
-// the member-visibility law — METHODS (classes/enums take the `pub`
+// the member-visibility law — METHODS (structs/enums take the `pub`
 // dial: `pub fn` exports cross-module, a plain `fn` is module-private —
-// the declaring module and its descendants). Fields and class literals
+// the declaring module and its descendants). Fields and struct literals
 // gate in the section below.
 // =====================================================================
 
-/// The Counter-on-`a` fixture: a `pub class` whose inherent impl carries
+/// The Counter-on-`a` fixture: a `pub struct` whose inherent impl carries
 /// a `bump` member spelled `vis` (`None` = plain `fn`), a `pub` maker,
 /// and a same-module `inside` that exercises the member in its own
 /// module.
 fn counter_mod(vis: Option<&str>) -> String {
     let dial = vis.unwrap_or("");
     format!(
-        "pub class Counter {{ n: i32 ;\n\n         \x20   {dial}fn bump(self) -> i32 {{ return self.n + 1; }}\n         }}\n                  pub fn mk(n: i32) -> Counter {{ return Counter {{ n: n }}; }}\n         pub fn inside() -> i32 {{ let c = Counter {{ n: 41 }}; return c.bump(); }}\n"
+        "pub struct Counter {{ n: i32 ;\n\n         \x20   {dial}fn bump(self) -> i32 {{ return self.n + 1; }}\n         }}\n                  pub fn mk(n: i32) -> Counter {{ return Counter {{ n: n }}; }}\n         pub fn inside() -> i32 {{ let c = Counter {{ n: 41 }}; return c.bump(); }}\n"
     )
 }
 
@@ -1105,7 +1105,7 @@ fn member_visibility_methods_matrix() {
         "{diags:?}"
     );
 
-    // plain method from a SIBLING subtree (class in `a/c`, call in
+    // plain method from a SIBLING subtree (struct in `a/c`, call in
     // `a/d`): refused — `a/d` is no descendant of `a/c`
     let pkgs = vec![
         dep.clone(),
@@ -1142,7 +1142,7 @@ fn member_visibility_methods_matrix() {
     ];
     assert_eq!(run_main_pkgs(&pkgs, "pkg"), 42);
 
-    // plain method from a DESCENDANT (call site in `a/sub`, class in
+    // plain method from a DESCENDANT (call site in `a/sub`, struct in
     // `a`): the declaring module's subtree sees it
     let pkgs = vec![
         dep.clone(),
@@ -1187,7 +1187,7 @@ fn member_visibility_methods_matrix() {
     ];
     assert_eq!(run_main_pkgs(&pkgs, "pkg"), 42);
 
-    // `pub(super)` (class in `a/c`): the parent module's subtree —
+    // `pub(super)` (struct in `a/c`): the parent module's subtree —
     // `a` reaches it, `a/d` (the sibling subtree) reaches it, the root
     // does not
     let pkgs = vec![
@@ -1249,7 +1249,7 @@ fn member_visibility_static_calls() {
     let dep = modpkg("dep", "entry fn main() -> i32 { return 0; }\n", vec![]);
     // a private static from the root: refused, owner prefixed
     let acc = String::from(
-        "pub class Acc { n: i32 ;\n\n         \x20   fn make(n: i32) -> Acc { return Acc { n: n }; }\n         \x20   pub fn bump(self) -> i32 { return self.n + 1; }\n         }\n                  pub fn inside() -> i32 { return Acc::make(41).bump(); }\n",
+        "pub struct Acc { pub n: i32 ;\n\n             fn make(n: i32) -> Acc { return Acc { n: n }; }\n             pub fn bump(self) -> i32 { return self.n + 1; }\n         }\n                  pub fn inside() -> i32 { return Acc::make(41).bump(); }\n",
     );
     let pkgs = vec![
         dep.clone(),
@@ -1277,11 +1277,11 @@ fn member_visibility_static_calls() {
     ];
     assert_eq!(run_main_pkgs(&pkgs, "pkg"), 42);
 
-    // the `[constructor]` sugar `Type(..)` IS the class-method call —
+    // the `[constructor]` sugar `Type(..)` IS the struct-method call —
     // the seal rides the member's `pub`: a private ctor refuses from
     // the root, answers in its own module
     let point = String::from(
-        "pub class Point { x: i32; y: i32 ;\n\n         \x20   [constructor] fn from_xy(x: i32, y: i32) -> Self { return Self { x: x, y: y }; }\n         }\n                  pub fn inside() -> i32 { return Point(40, 2).x + 2; }\n",
+        "pub struct Point { pub x: i32; pub y: i32 ;\n\n             [constructor] fn from_xy(x: i32, y: i32) -> Self { return Self { x: x, y: y }; }\n         }\n                  pub fn inside() -> i32 { return Point(40, 2).x + 2; }\n",
     );
     let pkgs = vec![
         dep.clone(),
@@ -1311,12 +1311,12 @@ fn member_visibility_static_calls() {
 
 #[test]
 fn the_todolist_shape_private_impl_methods_are_errors() {
-    // the repro's METHOD shape: `imp` declares a `pub class` whose
+    // the repro's METHOD shape: `imp` declares a `pub struct` whose
     // inherent impl members are plain `fn` — the root's `append_task`/
     // `toggle_task` calls refuse with the member diagnostic (the
     // field/literal halves land in the field phase)
     let imp = String::from(
-        "pub class TodoList { _id: u64 ;\n\n         \x20   fn toggle_task(self, id: u64) { self._id += id; }\n         \x20   fn append_task(self, t: str) { self._id += 1; }\n         }\n                  pub fn mk() -> TodoList { return TodoList { _id: 0 }; }\n",
+        "pub struct TodoList { _id: u64 ;\n\n         \x20   fn toggle_task(self, id: u64) { self._id += id; }\n         \x20   fn append_task(self, t: str) { self._id += 1; }\n         }\n                  pub fn mk() -> TodoList { return TodoList { _id: 0 }; }\n",
     );
     let main_src = "mod imp;\nentry fn main() -> i32 {\n\
                     \x20   let list = imp::mk();\n\
@@ -1341,8 +1341,8 @@ fn the_todolist_shape_private_impl_methods_are_errors() {
         ),
         "{diags:?}"
     );
-    // the same class with `pub` members runs — the law is the dial,
-    // never the class
+    // the same struct with `pub` members runs — the law is the dial,
+    // never the struct
     let pub_imp = imp
         .replace("fn toggle_task", "pub fn toggle_task")
         .replace("fn append_task", "pub fn append_task");
@@ -1361,7 +1361,7 @@ fn for_of_gates_the_iterable_member() {
     // literal) — the shape the for-of capture law drives cleanly.
     let count = |dial: &str| {
         format!(
-            "pub struct Acc {{ hits: i32 = 0; }}\n             pub class Count {{ n: i32 ;\n\n             \x20   fn new(n: i32) -> Self {{ return Self {{ n: n }}; }}\n             \x20   [iterable] {dial}fn iterate(self, emit: fn(i32) -> bool) {{\n             \x20       let i = 1;\n             \x20       while (i <= self.n) {{\n             \x20           if (!emit(i)) {{ return; }}\n             \x20           i += 1;\n             \x20       }}\n             \x20   }}\n             }}\n                          pub fn mk(n: i32) -> Count {{ return Count::new(n); }}\n             pub fn new_acc() -> Acc {{ return Acc {{ }}; }}\n             pub fn sum_to(n: i32) -> i32 {{\n             \x20   let acc: ?Acc = Acc {{ }};\n             \x20   let c = Count::new(n);\n             \x20   for (let v of c) {{ acc!.hits += 1; }}\n             \x20   return acc!.hits;\n             }}\n"
+            "pub struct Acc {{ pub hits: i32 = 0; }}\n             pub struct Count {{ n: i32 ;\n\n             \x20   fn new(n: i32) -> Self {{ return Self {{ n: n }}; }}\n             \x20   [iterable] {dial}fn iterate(self, emit: fn(i32) -> bool) {{\n             \x20       let i = 1;\n             \x20       while (i <= self.n) {{\n             \x20           if (!emit(i)) {{ return; }}\n             \x20           i += 1;\n             \x20       }}\n             \x20   }}\n             }}\n                          pub fn mk(n: i32) -> Count {{ return Count::new(n); }}\n             pub fn new_acc() -> Acc {{ return Acc {{ }}; }}\n             pub fn sum_to(n: i32) -> i32 {{\n             \x20   let acc: ?Acc = Acc {{ }};\n             \x20   let c = Count::new(n);\n             \x20   for (let v of c) {{ acc!.hits += 1; }}\n             \x20   return acc!.hits;\n             }}\n"
         )
     };
     let root_loop = "mod a;\nentry fn main() -> i32 {\n\
@@ -1411,26 +1411,26 @@ fn for_of_gates_the_iterable_member() {
 
 // =====================================================================
 // the member-visibility law — FIELDS + LITERALS (the field lanes): a
-// class field's read, its write, and a literal NAMING it take the same
-// `pub` dial the methods took above. Struct fields stay always-pub —
-// the law's DataKind::Struct exemption is pinned separately below.
+// struct field's read, its write, and the literal's all-fields gate take
+// the same `pub` dial the methods took above. An all-public struct is
+// open; one invisible field seals the literal separately below.
 // =====================================================================
 
-/// The Box-on-`a` fixture: a `pub class` with one field spelled `vis`
+/// The Box-on-`a` fixture: a `pub struct` with one field spelled `vis`
 /// (`None` = plain), a `pub` getter, a `pub` maker, and the
 /// same-module `inside_*` cells for every lane (read, write, literal,
 /// and the `::`-spelled path read).
 fn box_mod(vis: &str) -> String {
     format!(
-        "pub class Box {{ {vis}v: i32 ;\n pub fn get(self) -> i32 {{ return self.v; }} }}\n                  pub fn mk(n: i32) -> Box {{ return Box {{ v: n }}; }}\n         pub fn inside_read() -> i32 {{ let b = mk(41); return b.v; }}\n         pub fn inside_write() -> i32 {{ let b = mk(41); b.v = 42; return b.v; }}\n         pub fn inside_lit() -> i32 {{ let b = Box {{ v: 41 }}; return b.get(); }}\n         pub fn inside_colon() -> i32 {{ let b = mk(41); return b::v; }}\n"
+        "pub struct Box {{ {vis}v: i32 ;\n pub fn get(self) -> i32 {{ return self.v; }} }}\n                  pub fn mk(n: i32) -> Box {{ return Box {{ v: n }}; }}\n         pub fn inside_read() -> i32 {{ let b = mk(41); return b.v; }}\n         pub fn inside_write() -> i32 {{ let b = mk(41); b.v = 42; return b.v; }}\n         pub fn inside_lit() -> i32 {{ let b = Box {{ v: 41 }}; return b.get(); }}\n         pub fn inside_colon() -> i32 {{ let b = mk(41); return b::v; }}\n"
     )
 }
 
 /// A site module's three cross-module lane fns against `pfx` (the
-/// class module's qualified head) plus the `go` that sums them. The
+/// struct module's qualified head) plus the `go` that sums them. The
 /// fn names carry `tag` (fn names are package-global — two site
 /// modules in one world must not collide). The literal head is a bare
-/// ident, so that lane rides a `use` of the class; every fn body
+/// ident, so that lane rides a `use` of the struct; every fn body
 /// type-checks even unpublished, so one compile reports each lane's
 /// verdict and one run sums 41 + 42 + 41.
 fn box_site(pfx: &str, tag: &str) -> String {
@@ -1448,7 +1448,7 @@ fn member_visibility_fields_matrix() {
     let dep = modpkg("dep", "entry fn main() -> i32 { return 0; }\n", vec![]);
 
     // the declaring module's own cells, every dial: the law is the
-    // dial, never the class — same-module reads, writes, literals,
+    // dial, never the struct — same-module reads, writes, literals,
     // and the `::` path form all run (41 + 42 + 41 + 41)
     for dial in ["", "pub ", "pub(pkg) ", "pub(super) "] {
         let pkgs = vec![
@@ -1483,8 +1483,14 @@ fn member_visibility_fields_matrix() {
             .iter()
             .filter(|d| d.contains("`Box.v` — `v` is private to module `a`"))
             .count(),
-        3,
-        "read, write, and literal each diagnose: {diags:?}"
+        2,
+        "the read and the write each diagnose: {diags:?}"
+    );
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.contains("struct `Box` is sealed here — field `v` is not visible")),
+        "the literal refuses at the seal: {diags:?}"
     );
     assert!(
         diags
@@ -1493,7 +1499,7 @@ fn member_visibility_fields_matrix() {
         "{diags:?}"
     );
 
-    // plain field from a DESCENDANT (site in `a/sub`, class in `a`):
+    // plain field from a DESCENDANT (site in `a/sub`, struct in `a`):
     // the declaring module's subtree sees it — all three lanes run
     let pkgs = vec![
         dep.clone(),
@@ -1512,7 +1518,7 @@ fn member_visibility_fields_matrix() {
     ];
     assert_eq!(run_main_pkgs(&pkgs, "pkg"), 124);
 
-    // plain field from a SIBLING subtree (class in `a/c`, site in
+    // plain field from a SIBLING subtree (struct in `a/c`, site in
     // `a/d`): refused — `a/d` is no descendant of `a/c`
     let pkgs = vec![
         dep.clone(),
@@ -1532,8 +1538,14 @@ fn member_visibility_fields_matrix() {
             .iter()
             .filter(|d| d.contains("`Box.v` — `v` is private to module `a/c`"))
             .count(),
-        3,
+        2,
         "{diags:?}"
+    );
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.contains("struct `Box` is sealed here — field `v` is not visible")),
+        "the literal refuses at the seal: {diags:?}"
     );
 
     // `pub` and `pub(pkg)`: cross to the root, a sibling subtree, and
@@ -1555,7 +1567,7 @@ fn member_visibility_fields_matrix() {
         assert_eq!(run_main_pkgs(&pkgs, "pkg"), 124 + 124, "`{dial}v` crosses");
     }
 
-    // `pub(super)` (class in `a/c`): the parent module's subtree —
+    // `pub(super)` (struct in `a/c`): the parent module's subtree —
     // `a` and `a/d` reach the field, the root does not
     let pkgs = vec![
         dep.clone(),
@@ -1598,8 +1610,14 @@ fn member_visibility_fields_matrix() {
                 d.contains("`Box.v` — `v` is `pub(super)` — visible only in `a`'s subtree")
             })
             .count(),
-        3,
-        "the read, the write, and the literal each diagnose: {diags:?}"
+        2,
+        "the read and the write each diagnose: {diags:?}"
+    );
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.contains("struct `Box` is sealed here — field `v` is not visible")),
+        "the literal refuses at the seal: {diags:?}"
     );
 
     // the `::`-spelled path form rides the same dial (the path-chain
@@ -1634,7 +1652,7 @@ fn member_visibility_fields_matrix() {
 // included.
 // =====================================================================
 
-/// The exporting package's fixture: the class module `a` (the
+/// The exporting package's fixture: the struct module `a` (the
 /// `box_mod` shape) under a `pub mod a;` root — the consumer's
 /// `use dep::a::{ .. }` door.
 fn box_pkg(dial: &str) -> rut_driver::Pkg {
@@ -1661,9 +1679,8 @@ fn box_pkg_site() -> String {
 fn member_visibility_fields_cross_package() {
     // private field across the use door: the read and the write refuse
     // with the carried wording — the origin package named, `pub` the
-    // one widening that crosses; the literal refuses at the class gate
-    // (a used class has no instance literal — construction is the
-    // class's own statics)
+    // one widening that crosses; the literal refuses at the seal (one
+    // invisible field means the caller cannot see the whole shape)
     let pkgs = vec![box_pkg(""), modpkg("pkg", box_pkg_site().as_str(), vec![])];
     let diags = compile_with_diags(&pkgs, "pkg");
     assert_eq!(
@@ -1678,13 +1695,13 @@ fn member_visibility_fields_cross_package() {
     assert!(
         diags
             .iter()
-            .any(|d| d.contains("classes have no instance literal")),
-        "the literal stays refused at the class gate: {diags:?}"
+            .any(|d| d.contains("struct `Box` is sealed here — field `v` is not visible")),
+        "the literal stays refused at the seal: {diags:?}"
     );
 
     // `pub` field: crosses — the read and the write compile clean (the
-    // literal stays refused at the class gate for ANY dial — a used
-    // class has no instance literal; the runtime half rides the real
+    // literal stays refused at the struct gate for ANY dial — a used
+    // struct has no instance literal; the runtime half rides the real
     // walk flow, pinned below)
     let pkg_body = "use dep::a::{ Box, mk };\n\
                     fn r() -> i32 { let b = mk(41); return b.v; }\n\
@@ -1695,11 +1712,9 @@ fn member_visibility_fields_cross_package() {
     let diags = compile_with_diags(&pkgs, "pkg");
     assert!(diags.is_empty(), "`pub v` crosses: {diags:?}");
 
-    // struct fields across the use door: the always-pub law rides the
-    // carried rows (structs stamp `Pub` AT THE STAMP) — read, write,
-    // literal all compile clean
-    let point = "pub struct Point { x: i32; y: i32 }\n\
-                 pub fn mk(x: i32) -> Point { return Point { x: x, y: 0 }; }\n";
+    // an open struct's fields across the use door: every field is `pub`,
+    // so read, write, and literal all compile clean
+    let point = "pub struct Point { pub x: i32; pub y: i32 }\n                 pub fn mk(x: i32) -> Point { return Point { x: x, y: 0 }; }\n";
     let dep = modpkg(
         "dep",
         "pub mod a;\nentry fn main() -> i32 { return 0; }\n",
@@ -1720,7 +1735,7 @@ fn member_visibility_fields_cross_package() {
         ),
     ];
     let diags = compile_with_diags(&pkgs, "pkg");
-    assert!(diags.is_empty(), "struct fields cross: {diags:?}");
+    assert!(diags.is_empty(), "open-struct fields cross: {diags:?}");
 
     // `pub(pkg)`: package-wide AT HOME, refused across the door — the
     // strict carried check, never the module predicate (whose
@@ -1743,7 +1758,7 @@ fn member_visibility_fields_cross_package() {
         );
     }
 
-    // the method control: a used class's inherent-method surface
+    // the method control: a used struct's inherent-method surface
     // carries only `pub` fns, so a private (and a `pub(pkg)` /
     // `pub(super)`) member call refuses across the door exactly as
     // before this phase — the field change gates nothing there
@@ -1765,10 +1780,10 @@ fn member_visibility_fields_cross_package() {
         assert!(!diags.is_empty(), "`{dial:?} bump` refuses across the door");
     }
 
-    // the closed mirror hole: a used GENERIC class's literal routes
+    // the closed mirror hole: a used GENERIC struct's literal routes
     // through the mirror arm (the instantiation row IS the layout) —
     // the carried dial gates it now, the phase's wording
-    let node = "pub class Node<T> { v: T }\n\
+    let node = "pub struct Node<T> { v: T }\n\
                 pub fn mkv(v: i32) -> Node<i32> { return Node<i32> { v: v }; }\n";
     let pkgs = vec![
         modpkg(
@@ -1785,8 +1800,9 @@ fn member_visibility_fields_cross_package() {
     ];
     let diags = compile_with_diags(&pkgs, "pkg");
     assert!(
-        diags.iter().any(|d| d
-            .contains("`Node.v` — `v` is private to package `dep` — declare it `pub` to cross")),
+        diags
+            .iter()
+            .any(|d| d.contains("struct `Node<i32>` is sealed here — field `v` is not visible")),
         "the mirror-arm literal gates on the carried dial: {diags:?}"
     );
 }
@@ -1934,12 +1950,10 @@ fn member_visibility_fields_cross_package_runs() {
 }
 
 #[test]
-fn struct_fields_stay_public_cross_module() {
-    // the always-pub law pinned: `DataKind::Struct` has no dial — a
-    // struct field reads, writes, and literal-spells from another
-    // module exactly as before this phase
-    let point = "pub struct Point { x: i32; y: i32 }\n\
-                 pub fn mk(x: i32) -> Point { return Point { x: x, y: 0 }; }\n";
+fn open_struct_fields_cross_module() {
+    // an all-public struct is open: its fields read, write, and
+    // literal-spell from another module
+    let point = "pub struct Point { pub x: i32; pub y: i32 }\n                 pub fn mk(x: i32) -> Point { return Point { x: x, y: 0 }; }\n";
     let pkgs = vec![
         modpkg("dep", "entry fn main() -> i32 { return 0; }\n", vec![]),
         modpkg(
@@ -1960,7 +1974,7 @@ fn struct_fields_stay_public_cross_module() {
 /// fronts the two methods, `pubfld` the two fields.
 fn todolist_mod(pubf: &str, pubfld: &str) -> String {
     format!(
-        "pub class TodoList {{ {pubfld}_id: i32; {pubfld}tasks: str ;\n\n         \x20   {pubf}fn toggle_task(self, id: i32) {{ self._id += id; }}\n         \x20   {pubf}fn append_task(self, t: str) {{ self.tasks = t; }}\n         }}\n                  pub fn mk() -> TodoList {{ return TodoList {{ _id: 0, tasks: \"\" }}; }}\n"
+        "pub struct TodoList {{ {pubfld}_id: i32; {pubfld}tasks: str ;\n\n         \x20   {pubf}fn toggle_task(self, id: i32) {{ self._id += id; }}\n         \x20   {pubf}fn append_task(self, t: str) {{ self.tasks = t; }}\n         }}\n                  pub fn mk() -> TodoList {{ return TodoList {{ _id: 0, tasks: \"\" }}; }}\n"
     )
 }
 
@@ -1992,8 +2006,8 @@ fn the_todolist_shape_private_fields_are_errors() {
     assert!(
         diags
             .iter()
-            .any(|d| d.contains("`TodoList._id` — `_id` is private to module `imp`")),
-        "{diags:?}"
+            .any(|d| d.contains("struct `TodoList` is sealed here — field `_id` is not visible")),
+        "the literal refuses at the seal: {diags:?}"
     );
 
     // spelling `pub` on the fields turns the same program green and
@@ -2042,7 +2056,7 @@ fn the_todolist_shape_private_members_full_two_file_shape() {
         "`TodoList.toggle_task` — `toggle_task` is private to module `imp`",
         "`TodoList.append_task` — `append_task` is private to module `imp`",
         "`TodoList.tasks` — `tasks` is private to module `imp`",
-        "`TodoList._id` — `_id` is private to module `imp`",
+        "struct `TodoList` is sealed here — field `_id` is not visible",
     ] {
         assert!(
             diags.iter().any(|d| d.contains(want)),
@@ -2211,7 +2225,7 @@ fn use_bindings_are_per_file() {
 
 #[test]
 fn cross_file_methods_and_members_collect() {
-    // a's class carries its methods; the ROOT constructs and calls
+    // a's struct carries its methods; the ROOT constructs and calls
     // them through the qualified path — the type's module owns the
     // surface, the compiling file is just the entry
     let pkgs = vec![
@@ -2222,7 +2236,7 @@ fn cross_file_methods_and_members_collect() {
             vec![(
                 "a",
                 Vis::Self_,
-                "pub struct Acc { n: i32 ;\n\n    pub fn bump2(self) -> i32 { return self.n + 2; }\n}\npub fn mk(n: i32) -> Acc { return Acc { n: n }; }\n",
+                "pub struct Acc { pub n: i32 ;\n\n    pub fn bump2(self) -> i32 { return self.n + 2; }\n}\npub fn mk(n: i32) -> Acc { return Acc { n: n }; }\n",
             )],
         ),
     ];
@@ -2237,8 +2251,8 @@ fn duplicate_names_across_modules_are_loud() {
             "pkg",
             "mod a;\nmod b;\nentry fn main() -> i32 { return 0; }\n",
             vec![
-                ("a", Vis::Self_, "pub struct Thing { v: i32 }\n"),
-                ("b", Vis::Self_, "pub struct Thing { v: i32 }\n"),
+                ("a", Vis::Self_, "pub struct Thing { pub v: i32 }\n"),
+                ("b", Vis::Self_, "pub struct Thing { pub v: i32 }\n"),
             ],
         ),
     ];
@@ -2254,7 +2268,7 @@ fn duplicate_names_across_modules_are_loud() {
 
 #[test]
 fn qualified_iface_and_generic_types_resolve() {
-    // a's interface as a qualified param type; a's generic class
+    // a's interface as a qualified param type; a's generic struct
     // instantiated through the qualified spelling
     let pkgs = vec![
         modpkg("dep", "entry fn main() -> i32 { return 0; }\n", vec![]),
@@ -2264,7 +2278,7 @@ fn qualified_iface_and_generic_types_resolve() {
             vec![(
                 "a",
                 Vis::Self_,
-                "pub interface Sized { fn size(self) -> i32; }\npub class Box<T> { item: T }\npub fn mkbox(v: i32) -> Box<i32> { return Box { item: v }; }\npub fn widen(b: Box<i32>) -> i32 { return b.item; }\n",
+                "pub interface Sized { fn size(self) -> i32; }\npub struct Box<T> { item: T }\npub fn mkbox(v: i32) -> Box<i32> { return Box { item: v }; }\npub fn widen(b: Box<i32>) -> i32 { return b.item; }\n",
             )],
         ),
     ];
@@ -2283,7 +2297,7 @@ fn qualified_static_call_through_the_mod_path() {
             vec![(
                 "a",
                 Vis::Self_,
-                "pub struct Counter { n: i32 ;\n\n    pub fn make(n: i32) -> Counter { return Counter { n: n }; }\n    pub fn bump(self) -> i32 { return self.n + 1; }\n}\n",
+                "pub struct Counter { pub n: i32 ;\n\n    pub fn make(n: i32) -> Counter { return Counter { n: n }; }\n    pub fn bump(self) -> i32 { return self.n + 1; }\n}\n",
             )],
         ),
     ];
@@ -2694,7 +2708,7 @@ fn type_leaf_still_binds() {
     let pkgs = vec![
         modpkg(
             "pkga",
-            "pub struct Pair { x: i32, y: i32 }\npub fn pair(v: i32) -> Pair { return Pair { x: v, y: v + 1 }; }\n",
+            "pub struct Pair { pub x: i32, pub y: i32 }\npub fn pair(v: i32) -> Pair { return Pair { x: v, y: v + 1 }; }\n",
             vec![],
         ),
         modpkg(
@@ -2772,9 +2786,9 @@ fn anchor_no_longer_feeds_the_child() {
 // gate).
 // =====================================================================
 
-/// A class whose impl declares `make` with no `self` — legal, and
+/// A struct whose impl declares `make` with no `self` — legal, and
 /// addressable as `B::make()`.
-const SELF_LESS_MAKE: &str = "class B { n: i32 ;\n fn make() -> i32 { return 1; } }\n";
+const SELF_LESS_MAKE: &str = "struct B { pub n: i32 ;\n fn make() -> i32 { return 1; } }\n";
 
 #[test]
 fn receiver_call_on_a_self_less_method_is_a_diagnostic() {
@@ -2799,7 +2813,7 @@ fn receiver_call_with_an_argument_still_names_the_static_spelling() {
     // the one-parameter method: `params.len() - 1` is 0 at base, so the
     // receiver call reports a MISLEADING arity ("0 params") instead of
     // the no-self reason — this pin holds the law's message
-    let src = "class B { n: i32 ;\n fn make(x: i32) -> i32 { return x; } }\n               entry fn main() -> nil { let b = B { n: 0 }; let _ = b.make(1); }\n";
+    let src = "struct B { pub n: i32 ;\n fn make(x: i32) -> i32 { return x; } }\n               entry fn main() -> nil { let b = B { n: 0 }; let _ = b.make(1); }\n";
     let diags = compile_with_diags(&[modpkg("app", src, vec![])], "app");
     assert_eq!(diags.len(), 1, "{diags:?}");
     assert!(
@@ -2829,10 +2843,10 @@ fn a_never_called_self_less_declaration_stays_clean() {
 #[test]
 fn cross_package_receiver_call_on_a_self_less_method_is_a_diagnostic() {
     // the SAME law on the used-type lane: `find_extern_inherent` matches
-    // by NAME only, so a self-less method of a used class reaches the
+    // by NAME only, so a self-less method of a used struct reaches the
     // extern receiver arm — a diagnostic at the call, never the arm's
     // assume-the-receiver assert
-    let lib = "pub struct B { n: i32 ;\n pub fn make() -> i32 { return 1; } }\n";
+    let lib = "pub struct B { pub n: i32 ;\n pub fn make() -> i32 { return 1; } }\n";
     let app = "use lib::{ B };\n\
                entry fn main() -> nil { let b = B { n: 0 }; let _ = b.make(); }\n";
     let diags = compile_with_diags_spanned(
@@ -2851,7 +2865,7 @@ fn cross_package_receiver_call_on_a_self_less_method_is_a_diagnostic() {
 // =====================================================================
 // the arity proof ahead of the index (F65)
 //
-// A plain arity typo on a used class's GENERIC method panicked the
+// A plain arity typo on a used struct's GENERIC method panicked the
 // compiler: the extern mirror lane's inference loop indexed the
 // method's parameter list by the call's argument index, and the arity
 // proof sat AFTER the loop. The proof has one home, ahead of the
@@ -2864,11 +2878,11 @@ fn cross_package_arity_typo_on_a_used_generic_method_diagnoses_at_the_call() {
     // `pick<T>` takes (self, x: T, y: i32) — the call spells 3 args for
     // 2 params. At the pre-fix tree this panicked (`ptys0[2]` out of
     // bounds, exit 101) instead of diagnosing at the call. The used
-    // class is a `pub struct` with a body method — the same
-    // surface shape the F19 receiver pins ride (a class refuses
+    // struct is a `pub struct` with a body method — the same
+    // surface shape the F19 receiver pins ride (a struct refuses
     // instance literals, so the consumer's `B { n: 0 }` would never
     // reach the extern lane).
-    let lib = "pub struct B { n: i32 ;\n pub fn pick<T>(self, x: T, y: i32) -> T { return x; } }\n               ";
+    let lib = "pub struct B { pub n: i32 ;\n pub fn pick<T>(self, x: T, y: i32) -> T { return x; } }\n               ";
     let app = "use lib::{ B };\n\
                entry fn main() -> nil { let b = B { n: 0 }; let _ = b.pick(1, 2, 3); }\n";
     let diags = compile_with_diags_spanned(
@@ -2884,14 +2898,11 @@ fn cross_package_arity_typo_on_a_used_generic_method_diagnoses_at_the_call() {
 fn marked_members_resolve_in_their_own_module() {
     // a marked member's signature types resolve in ITS module, not the
     // module the last pass-1b item happened to visit: the marked
-    // struct/class lives in `a`, and a later `b` data decl must not
+    // struct lives in `a`, and a later `b` data decl must not
     // steal the resolution context
     let root = "mod a;\nmod b;\nentry fn main() -> i32 { return 0; }\n";
-    let a = "use core::{ DisposalContext };\n\
-             pub struct Row { n: i32; }\n\
-             pub struct A { n: i32; [disposal] pub fn close(self, cx: DisposalContext) { } }\n\
-             pub class Rows { [iterable] pub fn iterate(self, emit: fn(Row) -> bool) { emit(Row { n: 1 }); } }\n";
-    let b = "pub struct B { n: i32; }\n";
+    let a = "use core::{ DisposalContext };\n             pub struct Row { pub n: i32; }\n             pub struct A { pub n: i32; [disposal] pub fn close(self, cx: DisposalContext) { } }\n             pub struct Rows { [iterable] pub fn iterate(self, emit: fn(Row) -> bool) { emit(Row { n: 1 }); } }\n";
+    let b = "pub struct B { pub n: i32; }\n";
     let ds = compile_with_diags(
         &[modpkg(
             "app",

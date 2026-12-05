@@ -1,7 +1,7 @@
 {
   // http/ — the std HTTP lane's rut face: the async-only client, builder
-  // and response classes over the `http_host` rows (the ink pattern).
-  // Publishes COMPILED (the linkable-classes phase): the classes' methods
+  // and response structs over the `http_host` rows (the ink pattern).
+  // Publishes COMPILED (the linkable-structs phase): the structs' methods
   // cross on the surface's inherent rows, so every consumer's call site
   // binds them from this pkg's binary.
   "name": "http",

@@ -16,9 +16,9 @@ use crate::backend::DomBackend;
 
 /// One asynchronous fact, host → rut: an event row for ONE door. The
 /// host owns the listener rows (id → element + event name), so it
-/// knows the event class when it enqueues — the DOM row NAMES its
+/// knows the event struct when it enqueues — the DOM row NAMES its
 /// event and the pump derives the export (`on_click`, `on_input`,
-/// `on_keydown`, ...); rut never re-derives a class from a kind code.
+/// `on_keydown`, ...); rut never re-derives a struct from a kind code.
 /// `value` is the element's current value when the element IS an
 /// input (the detail law), "" otherwise.
 pub enum WebEvent {
@@ -95,7 +95,7 @@ impl<D: DomBackend> WebState<D> {
     /// A DOM listener fired: classify the row, attach the listened
     /// input's current value when the element IS an input, enqueue. A
     /// stale id is listener drift — a host-side internal error, panic,
-    /// never a rut diagnostic (the same class as the boot
+    /// never a rut diagnostic (the same struct as the boot
     /// panics).
     pub fn push_dom_event(&mut self, listener: i64) {
         let (el, event) = match self.listeners.get(&listener) {
@@ -182,7 +182,7 @@ pub fn drain_queue<D: DomBackend>(
             )
         })?;
         state.borrow_mut().begin_turn();
-        // THE DOOR: named for the event class the host already knows —
+        // THE DOOR: named for the event struct the host already knows —
         // the DOM row's event names the export; the timer has its own.
         let r = match ev {
             WebEvent::Dom { id, event, value } => {

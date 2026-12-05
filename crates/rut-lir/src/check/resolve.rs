@@ -1,5 +1,5 @@
 //! Type resolution: primitives, builtins (Array/Option/Result), user types
-//! (including generic classes), interface objects, fn types;
+//! (including generic structs), interface objects, fn types;
 //! naming-position resolution.
 
 use super::*;
@@ -158,8 +158,8 @@ impl<'a> Ctx<'a> {
     /// receiver, which the vtable ABI always supplies as argv\[0\].
     ///
     /// v20: NOT a user-visible trait anymore — the row is the internal
-    /// designated-slot allocation for the closed `Future<T>` class (the
-    /// "class layout binding"): every `Future<elem>` instantiation owns
+    /// designated-slot allocation for the closed `Future<T>` struct (the
+    /// "struct layout binding"): every `Future<elem>` instantiation owns
     /// ONE global yield slot, and every engine-minted frame over that
     /// elem fills it (`extra_vtable_fills`). No surface row exists;
     /// nothing in source can name or implement it.
@@ -185,7 +185,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// The canonical engine-frame view an `await` reads after unwrapping
-    /// the core `Future` class's private `h` box. Its fields are the
+    /// the core `Future` struct's private `h` box. Its fields are the
     /// frame's fixed prefix, in the engine's order; the answer lane
     /// carries the element (`state` is the fn's checkpoint enum at
     /// runtime — both are ref cells, so the repr law agrees).
@@ -236,8 +236,8 @@ impl<'a> Ctx<'a> {
 
     /// The `Future<T>` handle: the ONE surface spelling of every async
     /// producer's answer (`async fn` calls, `async { }` blocks, `sleep`,
-    /// the select/completer mints). It is core's ordinary generic class
-    /// (`Future { h: opaque }`) instantiated at `elem` — the class cell
+    /// the select/completer mints). It is core's ordinary generic struct
+    /// (`Future { h: opaque }`) instantiated at `elem` — the struct cell
     /// carries the engine's frame in its private `h` box. The internal
     /// `Future<elem>` vtable row (the frame ABI) is minted FIRST so
     /// every frame's yield slot exists.
@@ -247,7 +247,7 @@ impl<'a> Ctx<'a> {
             Some(g) => self.mk_extern_data_inst(sym::FUTURE, &g, vec![elem]),
             None => {
                 // no core surface bound (a bare lir unit test): the
-                // shape is still the class's one private field
+                // shape is still the struct's one private field
                 let name = self.intern(&format!("Future<{}>", self.elem_spelling(elem)));
                 let h = self.intern("h");
                 self.types.intern(RutType {
@@ -269,17 +269,17 @@ impl<'a> Ctx<'a> {
     /// The impl-head / naming-position diagnostic for a spelled engine
     /// contract: the old trait row kind is gone, and each of the two
     /// gated names has exactly one replacement. `Future` and
-    /// `RunContext` are ordinary `core` source classes, not traits — an
+    /// `RunContext` are ordinary `core` source structs, not traits — an
     /// unbound spelling of either falls to the ordinary use-gate.
     pub fn engine_contract_head_error(&self, name: IdentId) -> Option<String> {
         if name == sym::ITERABLE {
             return Some(
-                "`Iterable` is gone — mark the member: `class T { [iterable] fn iterate(self, emit: fn(E) -> bool) { .. } }` (the element type falls out of the marked member's signature)".to_string(),
+                "`Iterable` is gone — mark the member: `struct T { [iterable] fn iterate(self, emit: fn(E) -> bool) { .. } }` (the element type falls out of the marked member's signature)".to_string(),
             );
         }
         if name == sym::DISPOSAL {
             return Some(
-                "`Disposal` is gone — mark the member: `class T { [disposal] fn dispose_db(self, cx: DisposalContext) { .. } }` (the engine calls it at refcount zero; the name is free, the bracket designates)".to_string(),
+                "`Disposal` is gone — mark the member: `struct T { [disposal] fn dispose_db(self, cx: DisposalContext) { .. } }` (the engine calls it at refcount zero; the name is free, the bracket designates)".to_string(),
             );
         }
         None
@@ -287,8 +287,8 @@ impl<'a> Ctx<'a> {
 
     /// The engine-minted `RunContext` cx record: one field —
     /// the frame edge — laid out per `rut_core::async_frame`. The NAME
-    /// is core's source-class spelling (`rut/core/src/run_context.rut`),
-    /// so the weave's injected `cx` binding and the class's members all
+    /// is core's source-struct spelling (`rut/core/src/run_context.rut`),
+    /// so the weave's injected `cx` binding and the struct's members all
     /// land on this one type; its members
     /// inline as field ops in the weave and in user bodies alike.
     pub fn run_context_ty(&mut self) -> TypeId {
@@ -423,14 +423,14 @@ impl<'a> Ctx<'a> {
                     }
                     return p;
                 }
-                // `Weak<T>` resolves like every core class now —
+                // `Weak<T>` resolves like every core struct now —
                 // the pre-weak M5 stub ("not supported in this build") that
-                // pre-reserved the name is gone; the gated core classes
+                // pre-reserved the name is gone; the gated core structs
                 // (`Weak`, `StackTrace`, `DisposalContext`, …) bind under
                 // the ordinary used-surface path: only once the unit's
                 // `use` bound the name (the primitives — `opaque`, `[T]`'s
                 // `TyArray` — bind in every unit without it).
-                // A used core class is action, never ambient: it binds in
+                // A used core struct is action, never ambient: it binds in
                 // the module whose file used it (the per-file binding law),
                 // while the name prelude (the primitive items) binds
                 // everywhere.
@@ -447,9 +447,9 @@ impl<'a> Ctx<'a> {
                     }
                     return TY_OPAQUE;
                 }
-                // `Future<T>` is core's source class for the engine's
+                // `Future<T>` is core's source struct for the engine's
                 // async handle: bound through `use core::{ Future }`, the
-                // resolver instantiates the class at the element (the
+                // resolver instantiates the struct at the element (the
                 // weave's ABI). Exactly one parameter.
                 if name == sym::FUTURE
                     && (self.extern_type(name).is_some()

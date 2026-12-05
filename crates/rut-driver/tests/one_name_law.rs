@@ -177,8 +177,7 @@ fn same_file_kind_pairs_refuse_citing_the_first() {
     // register in pass 1a, fns in pass 2 — the site is the fn
     // regardless of source order, the citation the type's kind)
     for (decl, kind) in [
-        ("class X { }", "class"),
-        ("struct X { v: i32 }", "struct"),
+        ("struct X { }", "struct"),
         ("enum X { M }", "enum"),
         ("interface X { fn m(self); }", "interface"),
         ("type X = i64;", "alias"),
@@ -218,7 +217,7 @@ fn same_file_kind_pairs_refuse_citing_the_first() {
             && d.contains("the module const already declares it in this file")),
         "const x fn: {ds:?}"
     );
-    let ds = diags_of("struct V { v: i32 }\nconst V = 1;\nentry fn main() { }\n");
+    let ds = diags_of("struct V { pub v: i32 }\nconst V = 1;\nentry fn main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `V`")
             && d.contains("the struct already declares it in this file")),
@@ -229,8 +228,8 @@ fn same_file_kind_pairs_refuse_citing_the_first() {
     // it)
     for decl in [
         "fn m() { }",
-        "class m { }",
-        "struct m { v: i32 }",
+        "struct m { }",
+        "struct m { pub v: i32 }",
         "enum m { M }",
         "const m = 1;",
     ] {
@@ -243,17 +242,17 @@ fn same_file_kind_pairs_refuse_citing_the_first() {
     }
     // and the edge second-spelled against a type (both pass 1a — the
     // SOURCE order decides the citation)
-    let ds = diags_of("class m { }\nmod m;\nentry fn main() { }\n");
+    let ds = diags_of("struct m { }\nmod m;\nentry fn main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `m`")
-            && d.contains("the class already declares it in this file")),
-        "class x mod edge: {ds:?}"
+            && d.contains("the struct already declares it in this file")),
+        "struct x mod edge: {ds:?}"
     );
-    let ds = diags_of("mod m;\nclass m { }\nentry fn main() { }\n");
+    let ds = diags_of("mod m;\nstruct m { }\nentry fn main() { }\n");
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `m`")
             && d.contains("the `mod` edge already declares it in this file")),
-        "mod edge x class: {ds:?}"
+        "mod edge x struct: {ds:?}"
     );
 }
 
@@ -264,8 +263,8 @@ fn decl_vs_use_refuses_with_the_use_citation() {
     // source order. The exporter only needs the NAME on its surface
     // (a pub fn Foo); the colliding decl kind varies.
     for decl in [
-        "class Foo { }",
-        "struct Foo { v: i32 }",
+        "struct Foo { }",
+        "struct Foo { pub v: i32 }",
         "enum Foo { M }",
         "interface Foo { }",
         "type Foo = i64;",
@@ -375,7 +374,7 @@ fn fn_vs_type_in_sibling_modules_is_legal_each_file_resolves_its_own() {
                 (
                     "a",
                     Vis::Self_,
-                    "pub struct Config { n: i32 }\npub fn mk(n: i32) -> Config { return Config { n: n }; }\n",
+                    "pub struct Config { pub n: i32 }\npub fn mk(n: i32) -> Config { return Config { n: n }; }\n",
                 ),
                 (
                     "b",

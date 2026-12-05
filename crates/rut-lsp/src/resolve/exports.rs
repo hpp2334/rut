@@ -122,17 +122,14 @@ pub(crate) fn members_for<'a>(
     // import pkgs the fallback ([`type_via_imports`])
     let ty = type_decl(w, file, &ty_name).or_else(|| type_via_imports(w, file, &ty_name))?;
     // the member-vis gate (the compiler's law mirrored): a CLASS's
-    // fields + methods declared in the type's own body gate, a
-    // STRUCT's body methods gate (its fields stay public by law, and
-    // a method node is the tell), methods by owner gate; enum
+    // fields + methods declared in the type's own body gate; enum
     // variants are the enum lane's rows, and the builtin/primitive
     // surfaces are compiler-lowered (core's plain-`fn` rows keep
     // completing)
-    let class = ty.form() == TyForm::Class;
-    let struct_methods = ty.form() == TyForm::Struct;
+    let record = ty.form() == TyForm::Struct;
     let mut rows: Vec<MemberRow<'a>> = Vec::new();
     for m in ty.fields() {
-        if class && !super::member_dial_allows(w, file, m.file, m.vis()) {
+        if record && !super::member_dial_allows(w, file, m.file, m.vis()) {
             continue;
         }
         rows.push(MemberRow::Field(m));
@@ -146,7 +143,7 @@ pub(crate) fn members_for<'a>(
             // both tiers.
             continue;
         }
-        if (class || struct_methods) && !super::member_dial_allows(w, file, m.file, m.vis()) {
+        if record && !super::member_dial_allows(w, file, m.file, m.vis()) {
             continue;
         }
         rows.push(MemberRow::Method(m));

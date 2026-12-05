@@ -130,10 +130,10 @@ high
 - A variant is also a value at `Type::member`; see
   [Functions, closures, and generics](functions-closures-generics.md#member-values).
 
-A `for..of` target is a class or struct whose body marks an `[iterable]`
+A `for..of` target is a struct whose body marks an `[iterable]`
 member; the enum itself never carries one. The marker lives on the
 wrapper and emits enum values — `for (let v of c)` rides the same
-desugar as any class's (see
+desugar as any struct's (see
 [The iteration protocol](interfaces.md)):
 
 ```rut
@@ -141,7 +141,7 @@ use ink::{ Logger };
 
 enum Light { Green, Yellow, Red }
 
-class LightCycle {
+struct LightCycle {
     cur: Light;
 
     [iterable] fn iterate(self, emit: fn(Light) -> bool) {
@@ -171,7 +171,7 @@ Green
 Yellow
 ```
 
-One limit stays: `[disposal]` is for structs and classes only — the
+One limit stays: `[disposal]` is for structs only — the
 engine disposes a record's cell, and an enum member is immortal.
 
 ## Boundaries

@@ -10,7 +10,7 @@ pub enum SymKind {
     Variable,
     Enum,
     EnumMember,
-    Class,
+    Struct,
     Field,
     Method,
     Interface,
@@ -124,7 +124,7 @@ fn item_symbol(ast: &Ast, item: ItemRef) -> Option<Symbol> {
             let d = h.get(ast);
             Some(sym(
                 ast.name(d.name.ident),
-                SymKind::Class,
+                SymKind::Struct,
                 Some(d.name.span),
                 vec![],
             ))
@@ -157,17 +157,7 @@ fn item_symbol(ast: &Ast, item: ItemRef) -> Option<Symbol> {
             let children = member_symbols(ast, &d.fields, &d.methods);
             Some(sym(
                 ast.name(d.name.ident),
-                SymKind::Class,
-                Some(d.name.span),
-                children,
-            ))
-        }
-        ItemRef::Class(h) => {
-            let d = h.get(ast);
-            let children = member_symbols(ast, &d.fields, &d.methods);
-            Some(sym(
-                ast.name(d.name.ident),
-                SymKind::Class,
+                SymKind::Struct,
                 Some(d.name.span),
                 children,
             ))
@@ -187,7 +177,7 @@ fn item_symbol(ast: &Ast, item: ItemRef) -> Option<Symbol> {
             let children = method_symbols(ast, &d.members);
             Some(sym(
                 ast.name(d.name.ident),
-                SymKind::Class,
+                SymKind::Struct,
                 Some(d.name.span),
                 children,
             ))

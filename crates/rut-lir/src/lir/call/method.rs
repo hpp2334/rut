@@ -3,7 +3,7 @@
 use crate::check::{MemberSrc, TcResult};
 
 /// `find_extern_inherent`'s hit row: `(surface row, method index,
-/// class substitution args, decl name when the class is generic)`.
+/// struct substitution args, decl name when the struct is generic)`.
 type ExternInherentHit = (usize, usize, Vec<(IdentId, TypeId)>, Option<IdentId>);
 
 use crate::lir::slice::SliceSource;
@@ -485,11 +485,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             _ => {}
         }
         // a generic METHOD call (`store.get<T>(a)`) resolves on a user
-        // class below (the inherent-method path takes the site's type
+        // struct below (the inherent-method path takes the site's type
         // arguments); every other receiver shape has no generic member
         // surface in this build
         if !generics.is_empty() && !matches!(self.ctx.types.kind(rt), TyKind::Data { .. }) {
-            self.ctx.err(sp, "generic method calls are not supported on this receiver — only class methods take type arguments (the `store.get<T>` family)");
+            self.ctx.err(sp, "generic method calls are not supported on this receiver — only struct methods take type arguments (the `store.get<T>` family)");
             return Err(());
         }
         // `s.len()` — the Slice surface member shared by every sequence;
@@ -661,7 +661,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // `inst_data`) or a local non-generic record. An
             // owner-anchored body's first touch may race the seed-row
             // dedup (the instantiation arrived as a carried row) — force
-            // the inst row so the unit's own class answers.
+            // the inst row so the unit's own struct answers.
             self.ctx.ensure_local_inst_row(rt);
             let target = match self.ctx.inst_data.get(&rt).cloned() {
                 Some((dname, cargs)) => Some((dname, cargs)),
@@ -683,7 +683,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     })
                     .map(|(mnode, cargs)| (dname, cargs, mnode))
             });
-            if let Some((dname, class_args, mnode)) = found {
+            if let Some((dname, struct_args, mnode)) = found {
                 // the member-visibility law: a plain method is
                 // module-private — the call site's module must see the
                 // declaring module through the dial
@@ -696,12 +696,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     return Err(());
                 }
                 return self.compile_inherent_call(
-                    dname, class_args, rt, mnode, rreg, generics, args, expected, sp,
+                    dname,
+                    struct_args,
+                    rt,
+                    mnode,
+                    rreg,
+                    generics,
+                    args,
+                    expected,
+                    sp,
                 );
             }
-            // a used class (the linkable-classes phase): the surface's
-            // inherent rows answer — a plain class binds the exporter's
-            // fn, a generic class mints the mirror instantiation the
+            // a used struct (the linkable-structs phase): the surface's
+            // inherent rows answer — a plain struct binds the exporter's
+            // fn, a generic struct mints the mirror instantiation the
             // owner's unit compiles
             if let Some((ih, midx, subst, dname)) = self.find_extern_inherent(rt, name) {
                 return self.compile_extern_method_call(
@@ -842,7 +850,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // primitives take no member surface beyond core's `builtin
         // impl` (checked above): capability on a primitive is
-        // manufactured by spelling a wrapper class
+        // manufactured by spelling a wrapper struct
         if matches!(self.ctx.types.kind(rt), TyKind::Prim(_)) {
             self.no_method_error(rt, name, sp);
             return Err(());
@@ -1007,10 +1015,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         );
     }
 
-    /// The used class whose inherent surface answers `name` on `rt`:
-    /// `(row, method index, class substitution, decl name when
+    /// The used struct whose inherent surface answers `name` on `rt`:
+    /// `(row, method index, struct substitution, decl name when
     /// generic)`. The mirror machinery needs the decl name + argument
-    /// types for the owner request; a plain class returns `None` for
+    /// types for the owner request; a plain struct returns `None` for
     /// both (its fn id rides the surface row).
     pub(crate) fn find_extern_inherent(
         &self,

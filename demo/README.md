@@ -166,7 +166,7 @@ src/
   runner.ts              wasm-or-error resolution (no fallback)
   lsp/
     rut-lsp.ts           the standalone rut-lsp.wasm binding:
-                         the wasm-bindgen RutLsp class, ONE analyze call per change
+                         the wasm-bindgen RutLsp struct, ONE analyze call per change
     store-env.ts         the virtual $RUT_HOME + workspace (MemoryEnv), the zip
                          install lane (meta.json + unpack/ — rut install's shape)
     std-pins.ts          the eight std rows: sha-pinned CDN urls + the lock's sha256s

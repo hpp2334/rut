@@ -2,7 +2,7 @@
 //
 // `wasm-pack build crates/rut-lsp-wasm --target web --release` writes the
 // generated glue + module into `pkg/` (gitignored build output). That
-// glue speaks JSON strings; the typed face — the class that parses the
+// glue speaks JSON strings; the typed face — the struct that parses the
 // envelopes, `decodeTokens`, and the `.d.ts` that names every shape —
 // lives in this crate's `js/` source. This step installs it INTO the
 // package, so a consumer imports ONE package path

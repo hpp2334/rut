@@ -585,7 +585,6 @@ impl Parser<'_> {
                 | "const"
                 | "enum"
                 | "struct"
-                | "class"
                 | "interface"
                 | "primitive"
                 | "fn"
@@ -596,8 +595,8 @@ impl Parser<'_> {
     }
 
     /// Is the cursor on a word that can begin the next module item? A
-    /// declaration head needs a name after it (`class D`, `fn f`, …), so
-    /// a contextual word used as a TYPE name (`impl class { .. }`) is not
+    /// declaration head needs a name after it (`struct D`, `fn f`, …), so
+    /// a contextual word used as a TYPE name (`impl Foo { .. }`) is not
     /// mistaken for the next item. `pub` is always a boundary (it is not a
     /// plausible interface name and its scope may be parenthesized).
     pub(crate) fn at_item_start(&self) -> bool {
@@ -702,7 +701,6 @@ pub const RESERVED_KW: &[&str] = &[
     "return",
     "when",
     "enum",
-    "class",
     "struct",
     "interface",
     "requires",

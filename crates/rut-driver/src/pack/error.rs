@@ -1,5 +1,5 @@
 //! The pack lane's error currency — real types, not `String`:
-//! structured variants for the classes that carry data, a `Law` tail
+//! structured variants for the structs that carry data, a `Law` tail
 //! for the long-tail refusals. Display text is byte-for-byte today's
 //! messages. The FS half (rut-native) maps its own errors in.
 
@@ -50,7 +50,7 @@ impl PackError {
 }
 
 /// The walk's error currency (moved home from rut-native with the
-/// walk): structured variants for the classes that carry data, a
+/// walk): structured variants for the structs that carry data, a
 /// `Law` tail for the long-tail refusals whose text is built at the
 /// refusal site. LAW: every `Display` spells the messages
 /// byte-for-byte, so existing assertions keep passing.

@@ -275,7 +275,7 @@ fn guard_events_firing_mid_turn_are_queued_not_stacked() {
     let mut host = make_host();
     let log: OpaqueRef = host.call("probe_get", ("log",)).unwrap();
     // a synchronous DOM dispatch during a live turn (the focus()/
-    // click() class): the row can only join the queue
+    // click() struct): the row can only join the queue
     host.in_sync_dom_dispatch(|h| h.state.borrow_mut().push_dom_event(1));
     assert_eq!(host.state.borrow().queue.len(), 1);
     assert!(log_rows(&mut host, &log).is_empty(), "no nested turn ran");

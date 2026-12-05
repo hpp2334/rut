@@ -537,7 +537,7 @@ fn use_bound<'a>(
 
 /// layer 3 — the world's AMBIENT rows (the primitive items: the names
 /// the checker binds in every file, no `use` needed). Ambient is
-/// `ItemRef::Primitive` by kind — there are no ambient fns or classes.
+/// `ItemRef::Primitive` by kind — there are no ambient fns or structs.
 /// The queried file is excluded (its own decls spoke at layer 1 — by
 /// identity); the mounted carrier wins over the embedded tree — the
 /// mounted-over-embed preference, the fallback shape the old flat

@@ -45,7 +45,7 @@ fn bundle_with(src: &str, children: &[(&str, &str)]) -> rut_driver::Bundle {
     program.build()
 }
 
-/// A used class / used enum live in a mounted package (`libx`), so the
+/// A used struct / used enum live in a mounted package (`libx`), so the
 /// head resolves as `extern_types` — the arm phase 1 gates out.
 fn bundle_dep(app_src: &str) -> rut_driver::Bundle {
     let mut program = rut_driver::Bundle::builder();
@@ -58,22 +58,22 @@ fn bundle_dep(app_src: &str) -> rut_driver::Bundle {
     program = program.pkg(
         rut_driver::Pkg::builder(
             "libx",
-            "pub class Bar { n: i32;\n\
+            "pub struct Bar { n: i32;\n\
              \x20   pub fn of(n: i32) -> Self { return Self { n: n }; }\n\
              \x20   pub fn g(self, x: i32) -> i32 { return self.n + x; }\n\
              }\n\
              pub enum E { A, B }\n\
-             pub class Cell<T> { v: T;\n\
+             pub struct Cell<T> { v: T;\n\
              \x20   pub fn of(v: T) -> Self { return Self { v: v }; }\n\
              \x20   pub fn get(self) -> T { return self.v; }\n\
              \x20   pub fn put(self, x: T) -> T { self.v = x; return self.v; }\n\
              }\n\
              pub interface Shape { fn area(self) -> i32; }\n\
-             pub class Circle impl Shape { r: i32;\n\
+             pub struct Circle impl Shape { r: i32;\n\
              \x20   pub fn of(r: i32) -> Self { return Self { r: r }; }\n\
              \x20   pub fn area(self) -> i32 { return self.r * self.r; }\n\
              }\n\
-             pub class Holder<T> { v: T;\n\
+             pub struct Holder<T> { v: T;\n\
              \x20   pub fn of(v: T) -> Self { return Self { v: v }; }\n\
              \x20   pub fn show(self, s: Shape) -> i32 { return s.area(); }\n\
              }\n",
@@ -208,7 +208,7 @@ fn a_member_value_is_the_unbound_member() {
     let lines = run(r#"
 use ink::{ Logger };
 
-class Tally { n: i32; 
+struct Tally { n: i32;
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn plus(self, k: i32) -> i32 { return self.n + k; }
 }
@@ -230,7 +230,7 @@ fn a_member_value_takes_the_receiver_as_its_first_parameter() {
     let lines = run(r#"
 use ink::{ Logger };
 
-class Bar { n: i32; 
+struct Bar { n: i32;
     pub fn mk(n: i32) -> Self { return Self { n: n }; }
     pub fn g(self, x: str) -> i32 { return self.n + x.len(); }
 }
@@ -245,14 +245,14 @@ entry fn main() {
     assert_eq!(lines, vec!["3"], "{lines:?}");
 }
 
-/// A class method (no `self`) has a value too — the law has no
+/// A struct method (no `self`) has a value too — the law has no
 /// static/instance split at the value position.
 #[test]
-fn a_class_method_value_has_no_receiver_slot() {
+fn a_struct_method_value_has_no_receiver_slot() {
     let lines = run(r#"
 use ink::{ Logger };
 
-class Tally { n: i32; 
+struct Tally { n: i32;
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn plus(self, k: i32) -> i32 { return self.n + k; }
 }
@@ -273,7 +273,7 @@ fn the_three_spellings_are_one_application() {
     let lines = run(r#"
 use ink::{ Logger };
 
-class Tally { n: i32; 
+struct Tally { n: i32;
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn bump(self) -> i32 { self.n = self.n + 1; return self.n; }
 }
@@ -303,7 +303,7 @@ fn a_struct_member_is_a_value_too() {
     let lines = run(r#"
 use ink::{ Logger };
 
-struct Pair { a: i32; b: i32; 
+struct Pair { pub a: i32; pub b: i32;
     pub fn sum(self) -> i32 { return self.a + self.b; }
     pub fn zero() -> i32 { return 0; }
 }
@@ -326,7 +326,7 @@ fn the_value_form_shares_the_receiver_cell() {
     let lines = run(r#"
 use ink::{ Logger };
 
-class Counter { n: i32; 
+struct Counter { n: i32;
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn bump(self) -> i32 { self.n += 1; return self.n; }
 }
@@ -342,14 +342,14 @@ entry fn main() {
     assert_eq!(lines, vec!["1 1"], "{lines:?}");
 }
 
-/// `Box::get` in a value position takes the class arguments from the
+/// `Box::get` in a value position takes the struct arguments from the
 /// expected `fn` type's first parameter (the receiver slot).
 #[test]
-fn the_expected_fn_type_names_the_class_arguments() {
+fn the_expected_fn_type_names_the_struct_arguments() {
     let lines = run(r#"
 use ink::{ Logger };
 
-class Box<T> { v: T; 
+struct Box<T> { v: T;
     pub fn make(v: T) -> Self { return Self { v: v }; }
     pub fn get(self) -> T { return self.v; }
 }
@@ -370,7 +370,7 @@ fn a_generic_member_value_names_the_call_form() {
     // call spelling — the one that parses
     let ds = diags(
         r#"
-class Bar { n: i32; 
+struct Bar { n: i32;
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn put<T>(self, v: T) -> i32 { return 1; }
 }
@@ -389,10 +389,10 @@ entry fn main() {
 }
 
 #[test]
-fn a_bare_generic_class_diagnoses_with_the_spelling() {
+fn a_bare_generic_struct_diagnoses_with_the_spelling() {
     let ds = diags(
         r#"
-class Box<T> { v: T; 
+struct Box<T> { v: T;
     pub fn make(v: T) -> Self { return Self { v: v }; }
 }
 
@@ -413,7 +413,7 @@ entry fn main() {
 fn an_async_member_has_no_value() {
     let ds = diags(
         r#"
-class A { n: i32; 
+struct A { n: i32;
     pub fn of() -> Self { return Self { n: 1 }; }
     pub async fn go(self) -> i32 { return self.n; }
 }
@@ -444,7 +444,7 @@ entry fn main() {
 }
 "#;
     let child = r#"
-class C { n: i32; 
+struct C { n: i32;
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn g(self) -> i32 { return self.n; }
 }
@@ -465,7 +465,7 @@ fn a_same_module_private_member_is_a_value() {
     let lines = run(r#"
 use ink::{ Logger };
 
-class C { n: i32; 
+struct C { n: i32;
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     fn secret(self) -> i32 { return self.n; }
 }
@@ -480,17 +480,17 @@ entry fn main() {
     assert_eq!(lines, vec!["2"], "{lines:?}");
 }
 
-/// The head's spelled class args are the class's binders, by arity —
+/// The head's spelled struct args are the struct's binders, by arity —
 /// the call lane's own text. A non-generic head refuses spelled args.
 #[test]
-fn a_head_with_too_many_class_args_is_refused() {
+fn a_head_with_too_many_struct_args_is_refused() {
     let ds = diags(
         r#"
-class Box<T> { v: T; 
+struct Box<T> { v: T;
     pub fn make(v: T) -> Self { return Self { v: v }; }
 }
 
-class Pair { a: i32; 
+struct Pair { pub a: i32;
     pub fn make() -> Self { return Self { a: 0 }; }
 }
 
@@ -535,11 +535,11 @@ entry fn main() {
     );
 }
 
-/// A used (packed) class's member is a value and a direct call too: the
-/// exporter's fn binds directly for a plain class, and `CallM` folds the
+/// A used (packed) struct's member is a value and a direct call too: the
+/// exporter's fn binds directly for a plain struct, and `CallM` folds the
 /// receiver into argument 1.
 #[test]
-fn a_used_class_member_is_a_value_and_a_direct_call() {
+fn a_used_struct_member_is_a_value_and_a_direct_call() {
     let lines = run_dep(
         r#"
 use ink::{ Logger };
@@ -559,10 +559,10 @@ entry fn main() {
     assert_eq!(lines, vec!["3 15"], "{lines:?}");
 }
 
-/// A used (packed) generic class's member value and direct call ride the
+/// A used (packed) generic struct's member value and direct call ride the
 /// mirror instantiation; the receiver is argument 1, exactly as local.
 #[test]
-fn a_used_generic_class_member_is_a_value_and_a_direct_call() {
+fn a_used_generic_struct_member_is_a_value_and_a_direct_call() {
     let lines = run_dep(
         r#"
 use ink::{ Logger };
@@ -582,11 +582,11 @@ entry fn main() {
     assert_eq!(lines, vec!["4 7 7"], "{lines:?}");
 }
 
-/// A used generic class's member whose parameter is interface-typed: the
+/// A used generic struct's member whose parameter is interface-typed: the
 /// three spellings must share one mirror instantiation (the origins a
 /// mirror request carries must match the receiver lane's empty list).
 #[test]
-fn the_three_spellings_agree_on_a_used_classes_interface_param() {
+fn the_three_spellings_agree_on_a_used_structs_interface_param() {
     let lines = run_dep(
         r#"
 use ink::{ Logger };
@@ -615,10 +615,10 @@ entry fn main() {
     assert_eq!(lines, vec!["16 16 16"], "{lines:?}");
 }
 
-/// The `.`-read hint answers a used class's methods too (the extern rows
-/// are the only place the used class's method names live).
+/// The `.`-read hint answers a used struct's methods too (the extern rows
+/// are the only place the used struct's method names live).
 #[test]
-fn a_used_class_method_read_names_the_value_spelling() {
+fn a_used_struct_method_read_names_the_value_spelling() {
     let ds = diags_dep(
         r#"
 use libx::{ Holder };
@@ -676,7 +676,7 @@ entry fn main() {
 }
 "#;
     let child = r#"
-pub class Bar { n: i32; 
+pub struct Bar { n: i32;
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn g(self, x: i32) -> i32 { return self.n + x; }
 }
@@ -691,7 +691,7 @@ pub class Bar { n: i32;
 fn a_direct_call_checks_arity_and_argument_types() {
     let ds = diags(
         r#"
-class Bar { n: i32; 
+struct Bar { n: i32;
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn g(self, x: i32) -> i32 { return self.n + x; }
 }
@@ -722,7 +722,7 @@ entry fn main() {
 fn a_generic_member_call_names_the_spelling() {
     let ds = diags(
         r#"
-class Bar { n: i32; 
+struct Bar { n: i32;
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn put<T>(self, v: T) -> i32 { self.n = self.n + 1; return self.n; }
 }
@@ -743,7 +743,7 @@ entry fn main() {
     let lines = run(r#"
 use ink::{ Logger };
 
-class Bar { n: i32; 
+struct Bar { n: i32;
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn put<T>(self, v: T) -> i32 { self.n = self.n + 1; return self.n; }
 }
@@ -764,7 +764,7 @@ entry fn main() {
 fn a_self_less_member_through_a_receiver_still_refuses() {
     let ds = diags(
         r#"
-class Bar { n: i32; 
+struct Bar { n: i32;
     pub fn mk(n: i32) -> Self { return Self { n: n }; }
 }
 
@@ -789,7 +789,7 @@ entry fn main() {
 fn a_method_read_names_the_value_spelling() {
     let ds = diags(
         r#"
-class Bar { n: i32; 
+struct Bar { n: i32;
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn g(self, x: i32) -> i32 { return self.n + x; }
 }
@@ -867,7 +867,7 @@ fn the_outer_grouping_parens_and_elided_params_bind() {
     let lines = run(r#"
 use ink::{ Logger };
 
-class Tally { n: i32; 
+struct Tally { n: i32;
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn plus(self, k: i32) -> i32 { return self.n + k; }
 }

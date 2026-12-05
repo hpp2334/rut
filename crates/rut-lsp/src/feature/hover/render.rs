@@ -58,8 +58,8 @@ pub(crate) fn render_ty(t: &TyView) -> String {
             }
             out.push_str(&code_block(&format!("{} {{\n{}}}", t.head(), body)));
         }
-        // a CLASS's or STRUCT's own row renders fields + the method count
-        TyForm::Class | TyForm::Struct => {
+        // a struct's own row renders fields + the method count
+        TyForm::Struct => {
             let mut body = String::new();
             for f in t.fields() {
                 body.push_str("    ");
@@ -122,12 +122,12 @@ pub(crate) fn render_fn_hits(one: &FnView) -> String {
     out
 }
 
-/// the designated constructor's section — appended to the class block
-/// when the hover rides a class callee: the label, the verbatim impl
+/// the designated constructor's section — appended to the struct block
+/// when the hover rides a struct callee: the label, the verbatim impl
 /// slice (`[constructor] pub fn new(..) -> Self` whole), the ctor's
-/// doc lines. The door guarantees the impl is the class's OWN file's
+/// doc lines. The door guarantees the impl is the struct's OWN file's
 /// (the compiler's inherent-impl rule — a cross-module impl is no
-/// ctor of the class), so no provenance line rides: the class block
+/// ctor of the struct), so no provenance line rides: the struct block
 /// above already cites that file.
 pub(crate) fn render_ctor_section(ctor: &FnView) -> String {
     let mut out = format!("constructor:\n{}", code_block(&ctor.src()));
@@ -168,10 +168,9 @@ impl Candidate<'_> {
             CandRow::Ty(t) => (
                 t.head(),
                 // the kind words: the form names the kind, the linkage
-                // spells the crossing row (`host struct` — one node per
-                // kind, the linkage derives off the modifiers)
+                // spells the crossing row (`host struct` — one node, the
+                // linkage derives off the modifiers)
                 match t.form() {
-                    TyForm::Class => "class",
                     TyForm::Struct => match t.linkage() {
                         rut_ast::Linkage::Host => "host struct",
                         _ => "struct",
@@ -668,10 +667,9 @@ fn render_member_or_name(
             // parent TYPE BODY renders it (`in \`Circle\`` /
             // `declared in \`Greeter\``); a body method renders
             // its signature. The parent kind is the discriminator:
-            // the type-decl family (class/struct) vs the interface.
+            // the type-decl family (struct) vs the interface.
             let in_type_body = ast.parent(*node).is_some_and(|p| {
-                p.is::<rut_ast::ClassNode>()
-                    || p.is::<rut_ast::StructNode>()
+                p.is::<rut_ast::StructNode>()
                     || p.is::<rut_ast::InterfaceNode>()
                     || p.is::<rut_ast::EnumNode>()
                     || p.is::<rut_ast::PrimitiveNode>()
@@ -704,7 +702,7 @@ fn render_member_or_name(
 
 /// the bare-name rendering — today's hover lanes over the walk's
 /// answer, in the same order: the file scope's types (first wins, the
-/// ctor section riding a class callee), the primitive blurbs, the
+/// ctor section riding a struct callee), the primitive blurbs, the
 /// binding pass's row, the one-name candidates (provenance — rule A),
 /// the bare rows over a multi-answer, the module const, the fns
 fn render_name(w: &World, file: FileId, pos: u32, id: IdentId, defs: &[Def]) -> Option<String> {
@@ -762,7 +760,7 @@ fn render_name(w: &World, file: FileId, pos: u32, id: IdentId, defs: &[Def]) -> 
         match def.view(w) {
             Some(View::Const(l)) => return Some(render_const(w, &l)),
             Some(View::Fn(f)) => return Some(render_fn_hits(&f)),
-            // a struct-literal label resolves to a field — render it
+            // a record-literal label resolves to a field — render it
             // exactly as the access site's member lane does
             Some(View::Member(_)) => return render_def(w, def),
             _ => {}
@@ -827,13 +825,13 @@ fn ctor_callee_position(ast: &rut_ast::Ast, h: AnyHandle) -> bool {
     matches!(cd.get(ast).callee, rut_ast::ExprRef::Path(ph) if ph.any() == h)
 }
 
-/// the class callee's constructor section — the append's ONE home
-/// (the class block stays primary; the section rides after
-/// `render_ty`'s output). A class callee answers with the designated
+/// the struct callee's constructor section — the append's ONE home
+/// (the struct block stays primary; the section rides after
+/// `render_ty`'s output). A struct callee answers with the designated
 /// ctor's verbatim impl slice; a NEWTYPE answers through the mint arm
-/// — never through the marker sweep (the engine's `Ctx::class_ctors`
-/// law: a newtype never registers). Every other shape — a non-class,
-/// a no-ctor class, a cursor that is not a callee (type position,
+/// — never through the marker sweep (the engine's `Ctx::struct_ctors`
+/// law: a newtype never registers). Every other shape — a non-struct,
+/// a no-ctor struct, a cursor that is not a callee (type position,
 /// decl site, argument path, `Logger::new` tail) — appends nothing.
 /// The discriminator asks the caret's node — the same probe the
 /// classification rode, where the old hover asked it.
@@ -843,7 +841,7 @@ fn append_ctor_section(w: &World, file: FileId, pos: u32, ty: &TyView, out: &mut
     let Some(h) = crate::doc::node_at_caret(&d.doc, pos) else {
         return;
     };
-    if !ctor_callee_position(ast, h) || ty.form() != TyForm::Class {
+    if !ctor_callee_position(ast, h) || ty.form() != TyForm::Struct {
         return;
     }
     if ty.is_newtype() {

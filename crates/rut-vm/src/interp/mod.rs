@@ -213,7 +213,7 @@ const FOP_MOD: i32 = 4;
 
 const TY_ANY: TypeId = u32::MAX;
 
-/// The disposal class's surface spelling — core's `DisposalContext`
+/// The disposal struct's surface spelling — core's `DisposalContext`
 /// (the engine mints it per `[disposal]` call).
 const DISPOSAL_CONTEXT_TYPE: &str = "DisposalContext";
 
@@ -384,7 +384,7 @@ impl Vm {
                 }
             }
         }
-        // the cx class is core source (`RunContext`); the compiled type
+        // the cx struct is core source (`RunContext`); the compiled type
         // name may carry its module path
         let cx_ty: Option<TypeId> = prog
             .types
@@ -399,13 +399,13 @@ impl Vm {
                 }
             })
             .map(|(i, _)| i as TypeId);
-        // the class layout is engine law: `RunContext` carries its `h`
-        // frame token in field 0 (a class user code cannot construct)
+        // the struct layout is engine law: `RunContext` carries its `h`
+        // frame token in field 0 (a struct user code cannot construct)
         if let Some(ct) = cx_ty {
             if !matches!(prog.types.kind(ct), TyKind::Data { fields } if !fields.is_empty()) {
                 return Err(Trap::new(
                     TrapKind::Invalid,
-                    "the core `RunContext` class must carry its `h` opaque field",
+                    "the core `RunContext` struct must carry its `h` opaque field",
                 ));
             }
         }
@@ -630,7 +630,7 @@ impl Vm {
         Ok(v)
     }
 
-    /// The disposal drain's `DisposalContext`: core's source class, minted
+    /// The disposal drain's `DisposalContext`: core's source struct, minted
     /// with its private field `h` holding a fresh [`DisposeBox`] token
     /// (the `core_host::disposal_context()` payload).
     fn mint_disposal_context(&self) -> Result<Slot, Trap> {
@@ -653,7 +653,7 @@ impl Vm {
         }
     }
 
-    /// Find a compiled core class by its surface name (`RunContext`,
+    /// Find a compiled core struct by its surface name (`RunContext`,
     /// `DisposalContext`) — the name may carry its module path.
     fn find_class(&self, name: &str) -> Result<TypeId, Trap> {
         self.prog
@@ -671,7 +671,7 @@ impl Vm {
             .ok_or_else(|| {
                 Trap::new(
                     TrapKind::Invalid,
-                    format!("the program has no `{name}` class — core must be mounted"),
+                    format!("the program has no `{name}` struct — core must be mounted"),
                 )
             })
     }
@@ -1156,9 +1156,9 @@ impl Vm {
         Ok(self.heap.opaque_handle_take(unsafe { boxed.r }))
     }
 
-    /// The raw engine frame behind a core `Future<T>` class cell: field 0
+    /// The raw engine frame behind a core `Future<T>` struct cell: field 0
     /// (`h`) is the erasure box the engine minted over the frame. The
-    /// class's private layout is the engine's to read; users cannot.
+    /// struct's private layout is the engine's to read; users cannot.
     pub fn future_frame(&self, fut: Slot) -> Result<Slot, Trap> {
         if unsafe { fut.r.is_null() } {
             return Err(Trap::new(TrapKind::NilDeref, "a nil `Future` has no frame"));
@@ -1166,13 +1166,13 @@ impl Vm {
         let h = self.record_field(fut, 0).ok_or_else(|| {
             Trap::new(
                 TrapKind::Invalid,
-                "the `Future` class has no `h` frame field",
+                "the `Future` struct has no `h` frame field",
             )
         })?;
         if unsafe { h.r.is_null() } {
             return Err(Trap::new(
                 TrapKind::Invalid,
-                "the `Future` class's `h` field is nil — no frame was sealed",
+                "the `Future` struct's `h` field is nil — no frame was sealed",
             ));
         }
         self.opaque_rut_value(h)
@@ -1180,14 +1180,14 @@ impl Vm {
             .ok_or_else(|| {
                 Trap::new(
                     TrapKind::Invalid,
-                    "the `Future` class's `h` field holds no frame box",
+                    "the `Future` struct's `h` field holds no frame box",
                 )
             })
     }
 
-    /// Mint one core `Future<T>` class cell over a freshly minted frame:
-    /// the class's private `h` field takes the frame's erasure box, and
-    /// the class cell is sealed under `future_ty` for the rut-side
+    /// Mint one core `Future<T>` struct cell over a freshly minted frame:
+    /// the struct's private `h` field takes the frame's erasure box, and
+    /// the struct cell is sealed under `future_ty` for the rut-side
     /// `opaque(f)` crossing. The frame's mint reference moves into the
     /// box (the caller passes a fresh frame).
     pub fn mint_future(
@@ -1202,7 +1202,7 @@ impl Vm {
                 return Err(Trap::new(
                     TrapKind::Invalid,
                     format!(
-                        "`{}` is not the core `Future` class",
+                        "`{}` is not the core `Future` struct",
                         self.prog.type_name(future_ty)
                     ),
                 ))
@@ -1225,7 +1225,7 @@ impl Vm {
         self.seal_opaque(inst, future_ty)
     }
 
-    /// The per-drive `RunContext`: core's source class, minted with its
+    /// The per-drive `RunContext`: core's source struct, minted with its
     /// private `h` field holding the erasure box over the frame edge.
     fn mint_run_context(&self, cx_ty: TypeId, frame: Slot, frame_ty: TypeId) -> Result<Slot, Trap> {
         self.heap.retain(frame);
@@ -1492,7 +1492,7 @@ impl Vm {
                 "drive: the program has no `RunContext` cx record",
             )
         })?;
-        // the per-drive cx: core's `RunContext` class, minted with its
+        // the per-drive cx: core's `RunContext` struct, minted with its
         // private `h` field holding the erasure box over the frame edge
         let cx = self.mint_run_context(cx_ty, fut, ty)?;
         let r = if self.prog.funcs[fid as usize].host_id.is_some() {
@@ -1569,7 +1569,7 @@ impl Vm {
         // the per-drive cx's mint reference is this frame's: the callee's
         // root ret releases its own param retain, not this one — release
         // it here so the cx (and the frame box it carries) dies with the
-        // drive, never pinning the frame past the class cell
+        // drive, never pinning the frame past the struct cell
         self.heap.release(cx);
         let _ = r?; // a trap (including OutOfFuel) parks the frame at pc;
         let st = cell_of(fut);

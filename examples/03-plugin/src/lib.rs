@@ -1,6 +1,6 @@
 //! 03-plugin — the host side of the chat-server example, as a small SDK.
 //!
-//! The layering (see README): rut's business logic is a plain class
+//! The layering (see README): rut's business logic is a plain struct
 //! (`Moderator`), the crossing protocol lives in ~15 lines of `entry fn`
 //! shims, and this side mirrors it — [`Plugin`] is the typed embedder
 //! surface; `vm.call` happens in exactly one place (`Plugin::fire`),

@@ -238,7 +238,7 @@ interface Ser {
     fn encode(self) -> str;
 }
 
-class P(i32) { pub fn encode(self) -> str { "P" } }
+struct P(i32) { pub fn encode(self) -> str { "P" } }
 
 entry fn main() -> i32 {
     let p = P(1);

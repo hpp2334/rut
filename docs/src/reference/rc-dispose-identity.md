@@ -5,7 +5,7 @@ heap cell; destruction is deterministic; `==` is identity for cells.
 
 ## Reference semantics
 
-Every non-primitive value — struct and class records, `str`, `bytes`,
+Every non-primitive value — struct records, `str`, `bytes`,
 `[T]`, enums, `opaque` boxes, interface-typed values, `?T` boxes,
 closures' captured cells — is a **heap cell handle**:
 
@@ -38,7 +38,7 @@ designates):
 use core::{ DisposalContext };
 use ink::{ Logger };
 
-struct Conn { log: Logger; url: str; 
+struct Conn { pub log: Logger; pub url: str;
 
     [disposal] fn close(self, cx: DisposalContext) {
         self.log.info(f"closed {self.url}");
@@ -62,18 +62,18 @@ closed tcp://edge
   **zero** — deterministic destruction, not a collector callback. The
   dying value arrives as `self`; the fields release after the body
   returns. The member's NAME IS FREE — the bracket designates, the
-  spelling never does (one `[disposal]` member per class).
+  spelling never does (one `[disposal]` member per struct).
 - `cx: DisposalContext` is **engine-minted**, one per call. It is
   empty today — the parameter exists so the context can grow
   additively without ever touching the marker's signature.
-- `DisposalContext` is the **import-gated** core class:
+- `DisposalContext` is the **import-gated** core struct:
   `use core::{ DisposalContext };` brings it in
   ([core and the swappable packages](stdlib.md)). Using it without the
   use line diagnoses
   `` `DisposalContext` is not in scope — `use core::{ DisposalContext }` ``.
   The marker stands alone — there is no `Disposal` interface behind it
   and no import for the bracket word itself.
-- One marked member per class, by the marker's own law — there is no
+- One marked member per struct, by the marker's own law — there is no
   per-value attach and nothing to attach twice.
 - The body runs at a call boundary, not re-entrantly inside the
   release; the full sequence — weak boxes nulled first, then
@@ -84,7 +84,7 @@ closed tcp://edge
 
 Because every shared value now has a single knowable death — its
 refcount reaching zero — a struct can carry its own destructor: no
-wrapper class and no mint-site bookkeeping, just the body member.
+wrapper struct and no mint-site bookkeeping, just the body member.
 
 ## Weak references
 
@@ -95,7 +95,7 @@ demotes any handle to a non-keeping reference:
 use core::{ Weak };
 use ink::{ Logger };
 
-struct Tile { v: i32; }
+struct Tile { pub v: i32; }
 
 entry fn main() {
     let log = Logger("t");

@@ -21,9 +21,9 @@ value or `nil`:
 use ink::{ Logger };
 
 struct Node {
-    value: i32;
-    left: ?Node;      // one word — recursive shapes are legal
-    right: ?Node;
+    pub value: i32;
+    pub left: ?Node;      // one word — recursive shapes are legal
+    pub right: ?Node;
 }
 
 entry fn main() {
@@ -146,10 +146,10 @@ For errors a caller might want to *branch on*, pair a payloadless enum
 pub enum DecodeErrorKind { Unexpected, Truncated, InvalidUtf8, WrongType, Depth, Trailing }
 
 pub struct DecodeJsonError {
-    kind: DecodeErrorKind;
-    at: i64;        // codepoint offset in the input
-    got: str;       // the offending text
-    expected: str;  // what the schema asked for here
+    pub kind: DecodeErrorKind;
+    pub at: i64;        // codepoint offset in the input
+    pub got: str;       // the offending text
+    pub expected: str;  // what the schema asked for here
 }
 ```
 
@@ -217,7 +217,7 @@ never a trap):
 ```rut
 use ink::{ Logger };
 
-struct Point { x: i32; y: i32 }
+struct Point { pub x: i32; pub y: i32 }
 
 entry fn main() {
     let log = Logger("opaque");

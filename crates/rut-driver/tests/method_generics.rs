@@ -7,7 +7,7 @@
 //! span). The under-spelled call keeps its inference, the bare call
 //! on a non-generic method stays silent, and the named regression —
 //! `log.warn<T>("hi")` on the tree ink pkg's non-generic `Logger`
-//! method — used to run clean through the extern-class lane.
+//! method — used to run clean through the extern-struct lane.
 
 use rut_ast::parser::Mode;
 use rut_lexer::diag::Diag;
@@ -92,7 +92,7 @@ fn run_returns(src: &str) -> Result<i32, String> {
 /// spelled arg node's own span).
 #[test]
 fn non_generic_method_type_args_are_the_arity_error() {
-    let src = "class Box2 {\n               \x20   v: i32 = 0;\n               \n\n               \x20   fn bump(self) -> i32 { return self.v; }\n               }\n               entry fn main() -> i32 {\n               \x20   let b = Box2 {};\n               \x20   return b.bump<i64>();\n               }\n";
+    let src = "struct Box2 {\n               \x20   v: i32 = 0;\n               \n\n               \x20   fn bump(self) -> i32 { return self.v; }\n               }\n               entry fn main() -> i32 {\n               \x20   let b = Box2 {};\n               \x20   return b.bump<i64>();\n               }\n";
     let ds = compile(src).diags;
     assert_eq!(ds.len(), 1, "one diagnostic, not a cascade: {ds:?}");
     assert_eq!(
@@ -104,7 +104,7 @@ fn non_generic_method_type_args_are_the_arity_error() {
     assert_eq!(ds[0].span, Span::new(lo, lo + 3), "{ds:?}");
 }
 
-/// THE NAMED REGRESSION (the extern-class lane): `log.warn<T>("hi")`
+/// THE NAMED REGRESSION (the extern-struct lane): `log.warn<T>("hi")`
 /// on the tree ink pkg's non-generic `Logger::warn` used to run clean
 /// — the site's list rode along silently and the program printed. It
 /// is the arity error now, same house text, at the list's own span.
@@ -131,7 +131,7 @@ fn extern_method_type_args_are_the_arity_error() {
 /// span (the same lanes an `x: T` slot rides).
 #[test]
 fn unknown_type_argument_errs_at_the_arg_span() {
-    let src = "class Ctx2 {\n               \x20   n: i32 = 0;\n               \n\n               \x20   fn get<T, A>(self, a: A) -> i32 { let _ = a; return self.n; }\n               }\n               entry fn main() -> i32 {\n               \x20   let c = Ctx2 {};\n               \x20   return c.get<Bogus>(1);\n               }\n";
+    let src = "struct Ctx2 {\n               \x20   n: i32 = 0;\n               \n\n               \x20   fn get<T, A>(self, a: A) -> i32 { let _ = a; return self.n; }\n               }\n               entry fn main() -> i32 {\n               \x20   let c = Ctx2 {};\n               \x20   return c.get<Bogus>(1);\n               }\n";
     let ds = compile(src).diags;
     assert_eq!(ds.len(), 1, "one diagnostic, not a cascade: {ds:?}");
     assert_eq!(ds[0].msg, "unknown type `Bogus`", "{ds:?}");
@@ -146,7 +146,7 @@ fn unknown_type_argument_errs_at_the_arg_span() {
 #[test]
 fn legal_spelled_inferred_and_bare_calls_compile_and_run() {
     let v = run_returns(
-        "class Store2 {\n         \x20   n: i32 = 7;\n         \n\n         \x20   fn get<T>(self, a: T) -> i32 { let _ = a; return self.n; }\n         \x20   fn one(self) -> i32 { return 1; }\n         }\n         entry fn main() -> i32 {\n         \x20   let s = Store2 { n: 7 };\n         \x20   let exact = s.get<u32>(1);\n         \x20   let inferred = s.get(\"two\");\n         \x20   let bare = s.one();\n         \x20   return exact + inferred + bare;\n         }\n",
+        "struct Store2 {\n         \x20   n: i32 = 7;\n         \n\n         \x20   fn get<T>(self, a: T) -> i32 { let _ = a; return self.n; }\n         \x20   fn one(self) -> i32 { return 1; }\n         }\n         entry fn main() -> i32 {\n         \x20   let s = Store2 { n: 7 };\n         \x20   let exact = s.get<u32>(1);\n         \x20   let inferred = s.get(\"two\");\n         \x20   let bare = s.one();\n         \x20   return exact + inferred + bare;\n         }\n",
     )
     .expect("runs");
     assert_eq!(v, 15, "7 + 7 + 1 — every legal shape answered");

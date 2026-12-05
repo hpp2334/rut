@@ -9,7 +9,7 @@
 //! gate ran) drifted — the binary never bound `strbuild_host` (json's
 //! writer) and never joined `calc_host` into its expected table, so
 //! the eager decl↔bodies join panicked at boot (exit 101) while every
-//! offline test stayed green. One home ends the drift class: the
+//! offline test stayed green. One home ends the drift struct: the
 //! suite varies ONLY the http lane (the fixture `pkg_with` vs the
 //! real `pkg()`), passed in; the expected table reads the same tree
 //! mounts for both.

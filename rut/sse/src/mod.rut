@@ -20,12 +20,12 @@ use futures::{ sleep };
 
 /// one dispatched event
 pub struct SseEvent {
-    event: str; // the event: field, "message" when the frame had none
-    data: str; // the data: lines joined "\n" (no trailing newline)
-    id: ?str; // this frame's id: field, nil when the frame had none
+    pub event: str; // the event: field, "message" when the frame had none
+    pub data: str; // the data: lines joined "\n" (no trailing newline)
+    pub id: ?str; // this frame's id: field, nil when the frame had none
 }
 
-pub class SseParser {
+pub struct SseParser {
     buf: bytes; // the unconsumed raw octets (consumed prefix is sliced off)
     scan: i32; // the buf prefix already scanned terminator-less; an
     // UNDECIDED trailing "\r" keeps the cursor ON itself
@@ -298,7 +298,7 @@ pub class SseParser {
 /// (EOF-or-failed — the connection's own stream read names which;
 /// the wrapper never knows). Pkg-INTERNAL: the public doors are the
 /// parser above and the follow door below.
-class SseStream {
+struct SseStream {
     f: fn() -> Future<?bytes>; // the chunk source
     p: SseParser; // the grammar engine
     ended: bool; // the source answered nil once
@@ -357,7 +357,7 @@ class SseStream {
 /// the connection. close() is the one knob; a PARKED next() applies
 /// it at its next checkpoint (the lane's best-effort cancel law —
 /// abort the future if the socket must die now).
-pub class EventSource {
+pub struct EventSource {
     client: HttpClient;
     url: str;
     headers: str; // "\n"-joined "Name: value" lines ("" = none)

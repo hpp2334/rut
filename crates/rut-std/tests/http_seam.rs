@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 /// match (the tree packages, never a copied shim)
 const PKG_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut");
 
-/// the probe: the FACE (the `rut/http` classes), driven as an async
+/// the probe: the FACE (the `rut/http` structs), driven as an async
 /// free fn over the launcher — send at headers, the readbacks, the
 /// body as the drain
 const SRC: &str = r#"

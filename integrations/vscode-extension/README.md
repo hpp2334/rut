@@ -33,7 +33,7 @@ copy the folder into `~/.vscode/extensions`. Open any `.rut` file.
 ## How it runs
 
 `crates/rut-lsp-wasm` exposes the language core as a wasm-bindgen
-module (the `RutLsp` class — the `rut-wasm` engine pattern). The crate
+module (the `RutLsp` struct — the `rut-wasm` engine pattern). The crate
 owns the whole ABI face: `js/index.js` parses the envelopes and
 `js/index.d.ts` declares every shape, assembled into the wasm-pack
 package (`pkg/index.js` + `pkg/index.d.ts`) by `build:wasm`. The
@@ -72,7 +72,7 @@ whole dep lane is watchers + `reloadDeps()`.
 The language core is TWO crates: `crates/rut-lsp` holds the queries
 (`analysis`, `hover`, `completion`, `definition`, `check`, …) plus the
 actor event loop, and `crates/rut-lsp-wasm` is the face — one exported
-`RutLsp` class whose every method delegates onto the core's `Lsp`
+`RutLsp` struct whose every method delegates onto the core's `Lsp`
 handle. A feature lands on the editor face as soon as it lands on the
 core: wiring one delegation method into the face's `src/lib.rs` is the
 whole step. Other editors have no first-party face today (see
@@ -239,7 +239,7 @@ delete, and no fetch on it, by construction.
   middle segment lands on its `pub mod` edge, the leaf on its
   declaration (the body file, when a package ships both a `.d.rut`
   surface and a `mod.rut` body) — `flow` → the unpacked root,
-  `Flow` → the `pub class Flow` line; `layout` → `pub mod layout;`,
+  `Flow` → the `pub struct Flow` line; `layout` → `pub mod layout;`,
   `Column` → the child file's struct.
   Own-package paths ride the same lanes keyed on the doc's place in
   its package: `use app::…` (the package's own name) opens the root
@@ -319,7 +319,7 @@ before packing.
 | Layer           | What                                                                                                                                                                                                                                                                                                                             | Where                          |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
 | TextMate        | comments, strings (incl. `r"…"`, `f"…"`, and the hash-leveled multi-line forms `r#"…"#` / `f#"…"#` — the `#` run sets the level via a begin/end backreference), numbers + suffixes, keywords (incl. contextual `type`/`entry`/`primitive`), primitives (`str`/`bytes`), `opaque`, nullable `?`, operators — instant, no analysis | `syntaxes/rut.tmLanguage.json` |
-| Semantic tokens | identifier classes: functions, methods, types, primitives, params, fields, enum members — exact, incl. f-string holes                                                                                                                                                                                                            | `crates/rut-lsp` (`doc/`)      |
+| Semantic tokens | identifier structs: functions, methods, types, primitives, params, fields, enum members — exact, incl. f-string holes                                                                                                                                                                                                            | `crates/rut-lsp` (`doc/`)      |
 
 VS Code merges both: semantic tokens override the grammar inside their
 ranges. The `semanticTokenScopes` contribution maps the legend onto theme

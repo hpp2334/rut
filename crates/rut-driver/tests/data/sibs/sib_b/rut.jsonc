@@ -1,5 +1,5 @@
 {
-  // sib_b — the second sibling: same shape as sib_a, its own class
+  // sib_b — the second sibling: same shape as sib_a, its own struct
   // over the SAME gen. The consumer imports both siblings
   // separately — two uses whose splices both contain gen.
   "name": "sib_b",

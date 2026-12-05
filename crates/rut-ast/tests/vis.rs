@@ -1,7 +1,7 @@
 //! `pub` visibility on members: the scoped forms parse on
-//! class fields and on body methods (`pub(super)`, `pub(pkg)`), the
+//! struct fields and on body methods (`pub(super)`, `pub(pkg)`), the
 //! repealed `pub(mod)`/`pub(self)` spellings draw the ordinary pub
-//! error (``expected `super` or `pkg` in pub(..)``), structs reject the
+//! error (``expected `super` or `pkg` in pub(..)``), and the field dial
 //! field dial, and the dropped `private` keyword is an ordinary
 //! identifier — it names bindings and fns clean. A type body declares
 //! its fields first, then its methods.
@@ -15,7 +15,7 @@ use rut_ast::{FieldRef, ItemRef, MethodRef, Vis};
 #[test]
 fn member_pub_scopes_parse() {
     let src = "\
-class Widget {
+struct Widget {
     pub w: f32;
     pub(pkg) g: f32;
     pub(super) spare: i32;
@@ -32,8 +32,8 @@ class Widget {
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
-    let ItemRef::Class(ch) = items[0] else {
-        panic!("expected a class, got {:?}", items[0]);
+    let ItemRef::Struct(ch) = items[0] else {
+        panic!("expected a struct, got {:?}", items[0]);
     };
     let fields = ch.get(ast).fields.clone();
     let methods = ch.get(ast).methods.clone();
@@ -65,7 +65,10 @@ fn member_pub_mod_self_are_the_ordinary_scope_error() {
     // the paren spellings are repealed — each draws the ordinary
     // pub(..) scope error, and the member still parses (the default)
     // so the tail stays sane
-    let (_, diags) = parse("class C { pub(mod) n: i32; pub(self) m: i32; }", Mode::Impl);
+    let (_, diags) = parse(
+        "struct C { pub(mod) n: i32; pub(self) m: i32; }",
+        Mode::Impl,
+    );
     assert_eq!(diags.len(), 2, "one diag per repealed spelling: {diags:?}");
     assert!(
         diags
@@ -80,7 +83,7 @@ fn member_pub_combines_with_modifiers() {
     // `pub` + `async` on a body method; `static` fields parse (the
     // checker owns the "no static fields" diagnostic)
     let src = "\
-class Sink {
+struct Sink {
     pub static CAP: i32 = 4;
 
     pub async fn later(self) -> nil { }
@@ -90,8 +93,8 @@ class Sink {
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
-    let ItemRef::Class(ch) = items[0] else {
-        panic!("expected a class, got {:?}", items[0]);
+    let ItemRef::Struct(ch) = items[0] else {
+        panic!("expected a struct, got {:?}", items[0]);
     };
     let FieldRef::Field(fh) = ch.get(ast).fields[0] else {
         panic!("a field");
@@ -115,13 +118,13 @@ fn member_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
     // order (the marker's span covers its brackets; the flags a
     // checker asks for are the node's own derived accessors)
     let src =
-        "class C { pub static ready: bool;\n    [disposal] pub async fn drop_it(self) { }\n}\n";
+        "struct C { pub static ready: bool;\n    [disposal] pub async fn drop_it(self) { }\n}\n";
     let (doc, diags) = parse(src, Mode::Impl);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
-    let ItemRef::Class(ch) = items[0] else {
-        panic!("expected a class, got {:?}", items[0]);
+    let ItemRef::Struct(ch) = items[0] else {
+        panic!("expected a struct, got {:?}", items[0]);
     };
     let FieldRef::Field(fh) = ch.get(ast).fields[0] else {
         panic!("a field");
@@ -177,18 +180,6 @@ fn member_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
 }
 
 #[test]
-fn struct_rejects_member_pub() {
-    // struct members are always public — no visibility dial
-    let (_, diags) = parse("struct P { pub x: i32; }", Mode::Impl);
-    assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("structs have no field visibility")),
-        "member pub must be diagnosed in a struct: {diags:?}"
-    );
-}
-
-#[test]
 fn private_is_an_ordinary_identifier() {
     // the lexer's hard-ban retired: `private` is a plain identifier —
     // it names bindings and fns clean
@@ -208,7 +199,7 @@ fn private_is_an_ordinary_identifier() {
 fn pub_scope_rejects_unknown_scope() {
     // the scope diagnostic fires on a body method exactly as on a
     // field — the member still parses
-    let (_, diags) = parse("class C { pub(crate) fn m(self) -> nil { } }", Mode::Impl);
+    let (_, diags) = parse("struct C { pub(crate) fn m(self) -> nil { } }", Mode::Impl);
     assert!(
         diags
             .iter()
@@ -220,11 +211,11 @@ fn pub_scope_rejects_unknown_scope() {
 #[test]
 fn body_methods_parse_clean() {
     // the member-home law: a type body declares its methods
-    let (doc, diags) = parse("class C { fn m(self) -> nil { } }", Mode::Impl);
+    let (doc, diags) = parse("struct C { fn m(self) -> nil { } }", Mode::Impl);
     assert!(diags.is_empty(), "body methods must parse: {diags:?}");
     let ast = doc.ast();
-    let ItemRef::Class(ch) = ast.root().items(ast)[0] else {
-        panic!("expected a class");
+    let ItemRef::Struct(ch) = ast.root().items(ast)[0] else {
+        panic!("expected a struct");
     };
     assert_eq!(ch.get(ast).methods.len(), 1);
 }
@@ -234,7 +225,7 @@ fn impl_is_not_an_item() {
     // `impl` left the grammar — the word is an ordinary identifier at
     // module scope, so the item dispatcher draws its expected-decl
     // diagnostic
-    let (_, diags) = parse("struct T { x: i32 } impl I for T;", Mode::Impl);
+    let (_, diags) = parse("struct T { pub x: i32 } impl I for T;", Mode::Impl);
     assert!(
         diags
             .iter()
@@ -270,17 +261,15 @@ fn interface_bodies_accept_async_and_no_self_sigs() {
 
 #[test]
 fn struct_body_methods_attach() {
-    let src = "struct P { x: i32; fn new(x: i32) -> Self { return Self { x: x }; } } \
-        interface Show { fn show(self) -> str; } \
-        struct Q { y: i32; fn show(self) -> str { return \"\"; } }";
+    let src = "struct P { pub x: i32; fn new(x: i32) -> Self { return Self { x: x }; } }         interface Show { fn show(self) -> str; }         struct Q { pub y: i32; fn show(self) -> str { return \"\"; } }";
     let (doc, diags) = parse(src, Mode::Impl);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
-    let ItemRef::Struct(sh) = items[0] else {
+    let ItemRef::Struct(ch) = items[0] else {
         panic!("expected a struct, got {:?}", items[0]);
     };
-    assert_eq!(sh.get(ast).methods.len(), 1);
+    assert_eq!(ch.get(ast).methods.len(), 1);
     assert!(matches!(items[2], ItemRef::Struct(_)));
 }
 

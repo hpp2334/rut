@@ -59,7 +59,7 @@ pub enum ClientQueryMethod { Get, Post, Put, Patch, Del }
 /// virtual clock), so the handle crosses `http_send` untouched — the
 /// field exists so the face holds a client like the plan spells and a
 /// future per-client lane can key on it.
-pub class HttpClient {
+pub struct HttpClient {
     c: opaque;
 
     [constructor] pub fn new() -> Self {
@@ -102,7 +102,7 @@ pub class HttpClient {
 
 /// the chain: every step sync, every step `Self` (the shared-handle
 /// law — a builder mutates in place, the chain is spelling sugar)
-pub class RequestBuilder {
+pub struct RequestBuilder {
     c: opaque;
     m: str;
     url: str;
@@ -157,7 +157,7 @@ pub class RequestBuilder {
 
 /// the frozen request: canonical method str, the "\n"-joined header
 /// block ("" = none), body bytes (empty = none)
-pub class Request {
+pub struct Request {
     c: opaque;
     m: str;
     url: str;
@@ -199,11 +199,11 @@ pub class Request {
 /// protocol owns no kind fact — the reason text is everything the
 /// send lane produces.
 pub struct SendError {
-    reason: str; // the transport failure text (the host's Display)
+    pub reason: str; // the transport failure text (the host's Display)
 }
 
 /// the response handle: the host owns the layout, rut holds the opaque
-pub class Response {
+pub struct Response {
     r: opaque;
 
     /// the HTTP status word — always a real status here: the channel's
@@ -245,9 +245,9 @@ pub class Response {
 
 /// the chunk reader. Two handles, one disclosure: the row set has no
 /// stream-side error readback — `error()` reads the SAME sticky fact
-/// through the response row (`http_read_err`), so the class carries
+/// through the response row (`http_read_err`), so the struct carries
 /// the response handle beside the reader.
-pub class ByteStream {
+pub struct ByteStream {
     s: opaque;
     r: opaque;
 

@@ -89,7 +89,7 @@ Rules:
   the answer optionals `?str` / `?bytes` / `?opaque`. Named records never
   cross — a `host struct` decl is surface, not a signature type — and the
   anonymous-tuple lane belongs to the `entry fn` surface
-  ([value boundary](value-boundary.md)). Everything else (user classes,
+  ([value boundary](value-boundary.md)). Everything else (user structs,
   `[T]`, interface-typed values, closures) is a compile error on the
   declaration.
 - **A surface const is a float literal** — the type must be `f64`
@@ -119,7 +119,7 @@ Rules:
   surface — spell a body or declare a `host fn`*. Stateful engine
   objects are the other lane: `core_host`'s `host fn` rows.
 
-Core's `pub` names — the intrinsics and the classes — are **import-gated**:
+Core's `pub` names — the intrinsics and the structs — are **import-gated**:
 they resolve only through `use core::{ .. }`, the way a package's names
 do. Using one without the use line is a resolution miss that names the
 fix, never a bare "unknown name":
@@ -135,9 +135,11 @@ ambient names (the primitive items) are the other set: vocabulary by
 kind, no `use` ever, and an unused name in a `use core` line stays a
 lint, not an error ([core and the swappable packages](stdlib.md)).
 
-- **`opaque` wraps native state; there is no host class.** rut wraps the
-  handle in a class of its own — the wrapper-class pattern
-  ([native containers API surface](native-containers.md)). Destructors
+- **`opaque` wraps native state; `host struct` is a record surface.**
+  Native state crosses as an `opaque` handle, and rut wraps the handle in
+  a struct of its own — the wrapper-struct pattern
+  ([native containers API surface](native-containers.md)). A `host struct`
+  is the flat crossing record itself, not a behavior surface. Destructors
   still run deterministically: when a box's rc hits 0, the payload's
   finalize hook runs, then Rust `Drop` ([the Rc heap](rc-heap.md)).
 
@@ -152,14 +154,26 @@ complete as a surface.
 | `const` | the surface `pub const`, with load-time constant initializers |
 | `enum` | the member list is the whole definition |
 | `interface` | member signatures are the whole definition — signatures-only fits the surface model |
-| `struct` | fields (no field initializers — a declaration file computes nothing), then bodiless `fn ..;` signatures |
-| `host fn` / `host struct` | signatures only, concrete over the crossing set |
+| `struct` | fields (no field initializers — a declaration file computes nothing), then bodiless `fn ..;` signatures; no bracket markers |
+| `host fn` / `host struct` | `host fn`: signatures only, concrete over the crossing set; `host struct`: fields only, all public by the crossing law (methods stay separate `host fn` rows) |
 
-A declaration file declares host fns, host structs, and consts; **classes
-are source** — a `class` in a `.d.rut` is an error. Forbidden — the
-parser errors *"implementation in a declaration file"*: any braced fn
-body, statements. A struct body carries bodiless method signatures.
-Symmetrically, a `.rut` file that spells `host` errors
+A declaration file declares structs, host fns, host structs, enums,
+interfaces, and consts. A plain `struct` in a `.d.rut` is the
+declaration-file type row: fields and bodiless method signatures, no
+initializers, no bodies, no bracket markers. `host struct` is the
+host-linked record surface — fields only, all public by the crossing
+law, with methods as separate `host fn` rows. An initializer there
+diagnoses *"a declaration file computes nothing — struct fields carry no
+initializers"*, and a bracket marker diagnoses *"a declaration file
+designates no construction surface — bracket markers ride a source
+struct's body"*. A `host struct` carrying a method, a visibility, or an
+initializer diagnoses in kind: *"host structs declare fields only —
+methods live in rut wrapper structs"*, *"host struct fields carry no
+visibility — all fields are public"*, and *"host struct fields have no
+initializers — the host constructs the record"*. Forbidden — the parser
+errors *"implementation in a declaration file"*: any braced fn body,
+statements. A declaration struct body carries bodiless method
+signatures. Symmetrically, a `.rut` file that spells `host` errors
 *"belongs in a `.d.rut`"*.
 
 ## Signatures are derived, not hand-written
@@ -238,7 +252,7 @@ snapshot exposed for hosts that bind outside the chain):
 
 The raw lane's `verify_against(&program.expected_host_fns())`
 re-checks the whole flat table and
-panics on all three mismatch classes:
+panics on all three mismatch structs:
 
 1. **declared but unbound** — a rut call would trap mid-run;
 2. **bound but undeclared** — no surface declares what the host installed;
@@ -256,7 +270,7 @@ declaration order; the module binary carries the slot table. Calls compile
 to `callnat { slot }` — names are binding-time labels, resolved once at
 boot, never dispatch keys, never in IR. A typo'd binding is a startup
 error, never a runtime one. IR cannot inline into native bodies; if a body
-should be optimizable, it is rut source — the wrapper class is exactly
+should be optimizable, it is rut source — the wrapper struct is exactly
 that place.
 
 ## Async host fns

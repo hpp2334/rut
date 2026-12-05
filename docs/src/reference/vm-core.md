@@ -1,6 +1,6 @@
 # VM core
 
-One struct, one thread, one heap. The VM (`rut-vm`) interprets
+One VM, one thread, one heap. The VM (`rut-vm`) interprets
 [typed bytecode](typed-bytecode.md) over an RC heap with inline
 destruction — no JIT, no garbage-collection pass, no background threads.
 
@@ -144,7 +144,7 @@ queues and a virtual clock:
   **virtual clock** (`now_ms` / `set_now` — deterministic; the host
   advances it explicitly, or maps it to wall time).
 - `drive(fut)` — one drive step through the future's designated yield
-  slot (the `Future<T>` class's engine ABI): a fresh
+  slot (the `Future<T>` struct's engine ABI): a fresh
   engine context over the frame edge, answering `Done` or `Parked` off
   the frame's state field. Fuel accounting rides the per-op budget
   unchanged: an exhausted drive parks the frame at its pc, and a re-drive

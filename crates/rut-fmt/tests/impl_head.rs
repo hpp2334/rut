@@ -1,4 +1,4 @@
-//! The `impl` head clause's formatter round trip: `class/struct Name ..
+//! The `impl` head clause's formatter round trip: `struct Name ..
 //! impl A, B` prints between the head (or the newtype `(T)`) and the
 //! body/terminator, comments survive, and re-formatting is idempotent.
 
@@ -13,16 +13,16 @@ fn fmt(src: &str) -> String {
 fn class_struct_impl_list_round_trips() {
     for (src, head) in [
         (
-            "class P impl Shape, Serializable {\n    x: f64;\n}\n",
-            "class P impl Shape, Serializable {",
+            "struct P impl Shape, Serializable {\n    x: f64;\n}\n",
+            "struct P impl Shape, Serializable {",
         ),
         (
             "struct S impl Marker {\n    x: i32;\n}\n",
             "struct S impl Marker {",
         ),
         (
-            "class VeryLongClassNameForBreakTesting impl ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {\n    x: i32;\n}\n",
-            "class VeryLongClassNameForBreakTesting impl ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {",
+            "struct VeryLongClassNameForBreakTesting impl ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {\n    x: i32;\n}\n",
+            "struct VeryLongClassNameForBreakTesting impl ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {",
         ),
     ] {
         let out = fmt(src);
@@ -34,15 +34,15 @@ fn class_struct_impl_list_round_trips() {
 
 #[test]
 fn newtype_impl_list_round_trips() {
-    let out = fmt("class J(i64) impl Encode, Decode;\n");
+    let out = fmt("struct J(i64) impl Encode, Decode;\n");
     assert!(
-        out.contains("class J(i64) impl Encode, Decode;"),
+        out.contains("struct J(i64) impl Encode, Decode;"),
         "the clause follows the wrapped type: {out:?}"
     );
 
-    let out = fmt("class W(str) impl Enc { pub fn e(self) -> nil { } }\n");
+    let out = fmt("struct W(str) impl Enc { pub fn e(self) -> nil { } }\n");
     assert!(
-        out.contains("class W(str) impl Enc {"),
+        out.contains("struct W(str) impl Enc {"),
         "the method-only body follows the clause: {out:?}"
     );
     let again = fmt(&out);
@@ -51,7 +51,7 @@ fn newtype_impl_list_round_trips() {
 
 #[test]
 fn impl_list_comments_survive() {
-    let src = "class P impl // the contract\n    Shape /* marker */, Enc {\n    x: i32;\n}\n";
+    let src = "struct P impl // the contract\n    Shape /* marker */, Enc {\n    x: i32;\n}\n";
     let out = fmt(src);
     assert!(
         out.contains("the contract"),
@@ -77,10 +77,10 @@ fn impl_clause_trailing_line_comments_reparse() {
     // the body, before a newtype `;` — must print text that parses clean
     // and is a fixed point
     for src in [
-        "class P impl A, // c\n    B { x: i32; }\n",
-        "class P impl A // c\n    , B { x: i32; }\n",
-        "class P impl X // c\n{ x: i32; }\n",
-        "class J(i64) impl X // c\n;\n",
+        "struct P impl A, // c\n    B { x: i32; }\n",
+        "struct P impl A // c\n    , B { x: i32; }\n",
+        "struct P impl X // c\n{ x: i32; }\n",
+        "struct J(i64) impl X // c\n;\n",
     ] {
         let out = fmt(src);
         rut_ast::parser::parse(out.clone(), Mode::Impl).unwrap_or_else(|d| {
@@ -102,18 +102,22 @@ fn impl_clause_comments_keep_their_source_position() {
     // where it was written instead of jumping before an earlier token
     for (src, after, before) in [
         (
-            "class P impl X, Y { x: i32; } // after\n",
+            "struct P impl X, Y { x: i32; } // after\n",
             "} // after",
             "X, // after",
         ),
-        ("class P impl X, Y // c\n{ x: i32; }\n", "Y // c", "X, // c"),
         (
-            "class P impl X { x: i32; } /* after */\n",
+            "struct P impl X, Y // c\n{ x: i32; }\n",
+            "Y // c",
+            "X, // c",
+        ),
+        (
+            "struct P impl X { x: i32; } /* after */\n",
             "} /* after */",
             "{ /* after */",
         ),
         (
-            "class J(i64) impl X; // after\n",
+            "struct J(i64) impl X; // after\n",
             "; // after",
             "X // after",
         ),
@@ -141,16 +145,16 @@ fn impl_clause_comments_keep_their_source_position() {
 #[test]
 fn impl_list_is_idempotent() {
     for src in [
-        "class A impl X, Y, Z { }\nstruct B impl Q { n: i32; }\n",
-        "class C impl pulse::Flow<E> { e: E; }\n",
-        "class VeryLongClassNameForBreakTesting impl ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {\n    x: i32;\n}\n",
-        "class P impl // the contract\n    Shape /* marker */, Enc {\n    x: i32;\n}\n",
-        "class J(i64) impl ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree;\n",
+        "struct A impl X, Y, Z { }\nstruct B impl Q { n: i32; }\n",
+        "struct C impl pulse::Flow<E> { e: E; }\n",
+        "struct VeryLongClassNameForBreakTesting impl ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree {\n    x: i32;\n}\n",
+        "struct P impl // the contract\n    Shape /* marker */, Enc {\n    x: i32;\n}\n",
+        "struct J(i64) impl ReallyLongInterfaceNameOne, ReallyLongInterfaceNameTwo, ReallyLongInterfaceNameThree;\n",
     ] {
         let once = fmt(src);
         let twice = fmt(&once);
         assert_eq!(once, twice, "{src}: idempotent\nfirst:\n{once}\nsecond:\n{twice}");
-        if src.contains("VeryLongClassNameForBreakTesting") || src.contains("class J") {
+        if src.contains("VeryLongClassNameForBreakTesting") || src.contains("struct J") {
             assert!(
                 once.lines().next().unwrap_or("").contains("impl ReallyLongInterfaceNameOne"),
                 "a long clause stays flat: {once:?}"

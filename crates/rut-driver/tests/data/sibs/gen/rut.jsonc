@@ -1,5 +1,5 @@
 {
-  // gen — the hermetic stand-in: a generic class with a few methods,
+  // gen — the hermetic stand-in: a generic struct with a few methods,
   // shaped like a real generic pkg. Depends on `base` so the shared-dep walk
   // under the siblings is real (two levels deep).
   "name": "gen",

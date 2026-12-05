@@ -15,7 +15,7 @@ pub(crate) struct Seeds<'a> {
 /// `(scope, local) → row` pairs + the requester program's interner
 /// (the descriptors' name ids resolve against it, then re-intern into
 /// the owner's). The attach side merges EVERY group's rows into one
-/// run per scope — two requesters' rows share a scope (the classes of
+/// run per scope — two requesters' rows share a scope (the structs of
 /// a common dependency), and a second base registration would strand
 /// the first group's ids.
 #[derive(Clone)]

@@ -5,7 +5,7 @@
 // =====================================================================
 //
 // A CHILD module of the ui root (`pub mod store;`): the store's
-// VOCABULARY crosses to biz (`pub` — the classes, the capability
+// VOCABULARY crosses to biz (`pub` — the structs, the capability
 // interfaces, the handle verbs, the ctx forms); the PLUMBING (the
 // shared members the interfaces observe, the write lane's internals)
 // is `pub(pkg)`: visible to the rest of ui so this module's own
@@ -49,7 +49,7 @@ pub interface Writable {
 /// and the store that minted it. The general lane never equality-skips
 /// (a generic == is cell identity — a same-cell re-set would
 /// strand the deriveds; the recorded asymmetry).
-pub class Source<T> impl Readable, Writable {
+pub struct Source<T> impl Readable, Writable {
     id: u32 = 0;
     seed: opaque;
     str_lane: bool = false;
@@ -93,7 +93,7 @@ pub class Source<T> impl Readable, Writable {
 /// READ key, and it carries no write verb — a derived is not
 /// writable at the type level (the handle has no `set`; the store's
 /// write lane refuses it again, loud).
-pub class Derived<T> impl Readable {
+pub struct Derived<T> impl Readable {
     id: u32 = 0;
     st: Store;
 
@@ -118,7 +118,7 @@ pub class Derived<T> impl Readable {
 
 /// The write program: fn (MutCtx, A) -> R, plus the store that minted
 /// it. `run` invokes it through the ONE write lane.
-pub class Mutation<A, R> impl Writable {
+pub struct Mutation<A, R> impl Writable {
     id: u32 = 0;
     st: Store;
 
@@ -143,7 +143,7 @@ pub class Mutation<A, R> impl Writable {
 /// derive is pure BY CONSTRUCTION (the survey's auto-tracking
 /// rejection is overturned: the closure's ctx.get calls ARE the dep
 /// declaration, discovered fresh on every recompute).
-pub class DeriveCtx {
+pub struct DeriveCtx {
     store: Store;
     reader: u32 = 0;
 
@@ -159,7 +159,7 @@ pub class DeriveCtx {
 /// The mutation fn's world: get + set. set delegates to the ONE write
 /// lane (the str content-skip and the gen bump live in Store::set), so
 /// every write in the app lands in exactly one place.
-pub class MutCtx {
+pub struct MutCtx {
     store: Store;
 
     pub fn get<T>(self, a: Readable) -> T {
@@ -179,8 +179,8 @@ pub class MutCtx {
 /// tables, and the in-flight cycle guard. NOTHING here names a
 /// domain — the store is decoupled from biz by construction; the
 /// old TodoStore/ProbeStore containers are gone (their machinery was
-/// this class all along; their handles are biz data now).
-pub class Store {
+/// this struct all along; their handles are biz data now).
+pub struct Store {
     ids: u32 = 0; // the fresh-id counter
     gens: map<u32, i64>; // THE RAIL: writes bump the written atom,
     // a derived RECOMPUTE bumps the derived's own gen — that bump is

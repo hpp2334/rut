@@ -14,16 +14,16 @@ use common::*;
 /// the asking root: it declares the type; the impl carriers sit
 /// beside it (module `m`, module `n`), each spelling the same
 /// member on the same owner
-const ROOT: &str = "mod m;\nmod n;\n\nstruct Counter {\n    n: i32;\n}\n\nfn use_it(c: Counter) -> i32 {\n    return c.bump();\n}\n";
+const ROOT: &str = "mod m;\nmod n;\n\nstruct Counter {\n    pub n: i32;\n}\n\nfn use_it(c: Counter) -> i32 {\n    return c.bump();\n}\n";
 
 /// the one carrier — `m`'s spelling of the member (a full type decl:
 /// the body IS the member home)
 const M_BODY: &str =
-    "struct Counter {\n    n: i32;\n\n    pub fn bump(self) -> i32 { return self.n + 1; }\n}\n";
+    "struct Counter {\n    pub n: i32;\n\n    pub fn bump(self) -> i32 { return self.n + 1; }\n}\n";
 
 /// the second carrier — `n`'s spelling of the same member
 const N_BODY: &str =
-    "struct Counter {\n    n: i32;\n\n    pub fn bump(self) -> i32 { return self.n + 2; }\n}\n";
+    "struct Counter {\n    pub n: i32;\n\n    pub fn bump(self) -> i32 { return self.n + 2; }\n}\n";
 
 /// two mounted body methods of the owner name, one package: the sweep
 /// stages both (both are mounts, neither is the embedded prelude) and

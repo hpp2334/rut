@@ -77,12 +77,12 @@ fn snap(host: &WebHost<FakeDom>, hook: &str) -> Snapshot {
     })
 }
 
-/// The class attribute — the lowered token string the twin asserts
+/// The struct attribute — the lowered token string the twin asserts
 /// (the twin ignores CSS; the TOKENS are the styling contract, §5).
-fn class_of(host: &WebHost<FakeDom>, hook: &str) -> String {
+fn struct_of(host: &WebHost<FakeDom>, hook: &str) -> String {
     snap(host, hook)
         .attrs
-        .get("class")
+        .get("struct")
         .cloned()
         .unwrap_or_default()
 }
@@ -131,22 +131,22 @@ fn boot_builds_the_shell_and_paints_empty() {
     let app = snap(&host, "app");
     assert_eq!(app.child_tags, vec!["div"]);
     // the root's tokens: a padded, gapped column (the ladder's rungs)
-    assert_eq!(class_of(&host, "root"), "t1-col t1-gap-12 t1-pad-16");
+    assert_eq!(struct_of(&host, "root"), "t1-col t1-gap-12 t1-pad-16");
     // the head row: field + primary Add, by hook and token
     let field = snap(&host, "new-todo");
     assert_eq!(field.tag, "input");
     assert_eq!(field.attrs.get("placeholder").unwrap(), "What needs doing?");
-    assert_eq!(class_of(&host, "new-todo"), "t1-field");
+    assert_eq!(struct_of(&host, "new-todo"), "t1-field");
     let add = snap(&host, "add-btn");
     assert_eq!(add.tag, "button");
     assert_eq!(add.text.as_deref(), Some("Add"));
-    assert_eq!(class_of(&host, "add-btn"), "t1-btn t1-btn--primary");
+    assert_eq!(struct_of(&host, "add-btn"), "t1-btn t1-btn--primary");
     // the counts line and the (empty) list card
     assert_eq!(
         snap(&host, "status").text.as_deref(),
         Some("0 open | 0 done | 0 in flight — booted — type a title, press Add")
     );
-    assert_eq!(class_of(&host, "status"), "t1-text t1-text--muted");
+    assert_eq!(struct_of(&host, "status"), "t1-text t1-text--muted");
     let list = snap(&host, "list");
     assert_eq!(list.tag, "div");
     assert!(list.child_tags.is_empty());
@@ -185,13 +185,13 @@ fn an_add_is_a_request_until_the_timer_answers() {
     assert_eq!(list.child_tags, vec!["div"], "no pending lines remain");
     assert_eq!(list.child_texts, Vec::<String>::new());
     // the committed row: check + title + del, the lowered shape — the
-    // checkbox contributes no text (its glyph is its class token)
+    // checkbox contributes no text (its glyph is its struct token)
     let row = snap(&host, "row-1");
     assert_eq!(row.child_tags, vec!["button", "span", "button"]);
     assert_eq!(row.child_texts, vec!["milk", "del"]);
-    assert_eq!(class_of(&host, "mark-1"), "t1-check t1-check--off");
-    assert_eq!(class_of(&host, "lbl-1"), "t1-text t1-text--body");
-    assert_eq!(class_of(&host, "del-1"), "t1-btn t1-btn--quiet");
+    assert_eq!(struct_of(&host, "mark-1"), "t1-check t1-check--off");
+    assert_eq!(struct_of(&host, "lbl-1"), "t1-text t1-text--body");
+    assert_eq!(struct_of(&host, "del-1"), "t1-btn t1-btn--quiet");
     assert_eq!(
         snap(&host, "status").text.as_deref(),
         Some("1 open | 0 done | 0 in flight — added 'milk' as #1")
@@ -287,10 +287,10 @@ fn toggle_round_trip_paints_the_flight() {
     // the row shows the in-flight cue while the answer travels: the
     // title's variant patched to pending with the "... " text — one
     // token patch plus one text patch, the row's other widgets untouched
-    assert_eq!(class_of(&host, "lbl-1"), "t1-text t1-text--pending");
+    assert_eq!(struct_of(&host, "lbl-1"), "t1-text t1-text--pending");
     assert_eq!(snap(&host, "lbl-1").text.as_deref(), Some("... milk"));
     assert_eq!(
-        class_of(&host, "mark-1"),
+        struct_of(&host, "mark-1"),
         "t1-check t1-check--off",
         "the flip is the commit's"
     );
@@ -301,8 +301,8 @@ fn toggle_round_trip_paints_the_flight() {
     );
     host.advance(250).unwrap();
     // the commit: one token patch on the check, one on the title
-    assert_eq!(class_of(&host, "mark-1"), "t1-check t1-check--on");
-    assert_eq!(class_of(&host, "lbl-1"), "t1-text t1-text--done");
+    assert_eq!(struct_of(&host, "mark-1"), "t1-check t1-check--on");
+    assert_eq!(struct_of(&host, "lbl-1"), "t1-text t1-text--done");
     assert_eq!(snap(&host, "lbl-1").text.as_deref(), Some("milk"));
     assert_eq!(
         snap(&host, "status").text.as_deref(),
@@ -320,7 +320,7 @@ fn remove_round_trip() {
     }
     click(&mut host, "del-1");
     assert_eq!(
-        class_of(&host, "lbl-1"),
+        struct_of(&host, "lbl-1"),
         "t1-text t1-text--pending",
         "the flight paints"
     );
@@ -355,8 +355,8 @@ fn deadline_order_across_kinds_is_visible_between_advances() {
 
     // 250ms: the TOGGLE lands first (milk flips), the add still flies
     host.advance(250).unwrap();
-    assert_eq!(class_of(&host, "mark-1"), "t1-check t1-check--on");
-    assert_eq!(class_of(&host, "lbl-1"), "t1-text t1-text--done");
+    assert_eq!(struct_of(&host, "mark-1"), "t1-check t1-check--on");
+    assert_eq!(struct_of(&host, "lbl-1"), "t1-text t1-text--done");
     assert_eq!(snap(&host, "list").child_tags, vec!["div", "div", "span"]);
     assert_eq!(snap(&host, "list").child_texts, vec!["... jam"]);
     assert_eq!(
@@ -440,7 +440,7 @@ fn a_stale_row_listener_traps_loud() {
     host.advance(400).unwrap();
     click(&mut host, "mark-2");
     host.advance(250).unwrap();
-    assert_eq!(class_of(&host, "mark-2"), "t1-check t1-check--on");
+    assert_eq!(struct_of(&host, "mark-2"), "t1-check t1-check--on");
     assert_eq!(snap(&host, "row-2").child_texts, vec!["tea", "del"]);
 }
 
@@ -448,7 +448,7 @@ fn a_stale_row_listener_traps_loud() {
 fn an_event_without_a_door_traps_loud() {
     let (mut host, app) = make_host();
     // the app defines on_click/on_input/on_timer and nothing else — a
-    // DOM event class it has no door for (the glue routing keydown at
+    // DOM event struct it has no door for (the glue routing keydown at
     // a click-only page) is a MISSING EXPORT: loud at the VM
     let err = host
         .call::<_, (Option<OpaqueRef>, String)>(
@@ -592,7 +592,7 @@ fn events_firing_mid_turn_queue_and_run_as_the_next_turn() {
         .set_value_by_id("new-todo", "milk");
     let typing = listener_of(&host, "new-todo");
     let before = snap(&host, "status").text.unwrap_or_default();
-    // a synchronous DOM dispatch inside a live turn (the focus() class):
+    // a synchronous DOM dispatch inside a live turn (the focus() struct):
     // the row can only join the queue — no nested turn runs
     host.in_sync_dom_dispatch(|h| h.state.borrow_mut().push_dom_event(typing));
     assert_eq!(host.state.borrow().queue.len(), 1);
@@ -626,10 +626,10 @@ fn the_full_crud_session() {
 
     // toggle the first — the flight paints as a variant patch
     click(&mut host, "mark-1");
-    assert_eq!(class_of(&host, "lbl-1"), "t1-text t1-text--pending");
+    assert_eq!(struct_of(&host, "lbl-1"), "t1-text t1-text--pending");
     host.advance(250).unwrap();
-    assert_eq!(class_of(&host, "mark-1"), "t1-check t1-check--on");
-    assert_eq!(class_of(&host, "lbl-1"), "t1-text t1-text--done");
+    assert_eq!(struct_of(&host, "mark-1"), "t1-check t1-check--on");
+    assert_eq!(struct_of(&host, "lbl-1"), "t1-text t1-text--done");
     assert_eq!(snap(&host, "lbl-1").text.as_deref(), Some("milk"));
 
     // add a third
@@ -643,7 +643,7 @@ fn the_full_crud_session() {
     click(&mut host, "del-1");
     host.advance(120).unwrap();
     assert_eq!(snap(&host, "row-2").child_texts, vec!["tea", "del"]);
-    assert_eq!(class_of(&host, "mark-2"), "t1-check t1-check--off");
+    assert_eq!(struct_of(&host, "mark-2"), "t1-check t1-check--off");
     assert_eq!(snap(&host, "row-3").child_texts, vec!["jam", "del"]);
     assert_eq!(
         snap(&host, "status").text.as_deref(),

@@ -299,10 +299,7 @@ fn strip_serves_a_generic_owning_closure() {
     write(
         &lib,
         "src/mod.rut",
-        "pub struct Pair<A, B> {\n\
-         \x20   fst: A;\n\
-         \x20   snd: B;\n\
-         }\n",
+        "pub struct Pair<A, B> {\n             pub fst: A;\n             pub snd: B;\n         }\n",
     );
     let app = root.join("app");
     write(

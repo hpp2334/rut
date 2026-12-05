@@ -17,14 +17,14 @@ fn init(src: &str) -> (Doc, ExprRef) {
 }
 
 fn struct_fields(ast: &Ast, e: ExprRef) -> &[rut_ast::FieldInit] {
-    let ExprRef::Struct(h) = e else {
+    let ExprRef::Record(h) = e else {
         panic!("expected a record literal, found {e:?}");
     };
     &h.get(ast).fields
 }
 
 fn head_generics(ast: &Ast, e: ExprRef) -> Vec<String> {
-    let ExprRef::Struct(h) = e else {
+    let ExprRef::Record(h) = e else {
         panic!("expected a record literal, found {e:?}");
     };
     let TyRef::Path(t) = h.get(ast).ty else {
@@ -74,7 +74,7 @@ fn map_entries_carry_expression_keys_and_colons() {
 fn alias_head_enters_the_same_literal() {
     let (doc, e) = init(r#"fn f() { let t = Ages{ "a": 1 }; }"#);
     let ast = doc.ast();
-    let ExprRef::Struct(h) = e else {
+    let ExprRef::Record(h) = e else {
         panic!("expected a record literal");
     };
     let TyRef::Path(t) = h.get(ast).ty else {
@@ -89,7 +89,7 @@ fn nested_literal_is_a_record_value() {
     let (doc, e) = init(r#"fn f() { let t = Outer{ "a": Inner{ "b": 1 } }; }"#);
     let ast = doc.ast();
     let fs = struct_fields(ast, e);
-    assert!(matches!(fs[0].value, ExprRef::Struct(_)));
+    assert!(matches!(fs[0].value, ExprRef::Record(_)));
 }
 
 #[test]

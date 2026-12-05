@@ -616,7 +616,7 @@ entry fn classify_report() -> str {
 }
 
 // the array-context classification through `more`'s element loop.
-// HONEST NOTE: `more`'s own classes (comma / closers / other) are only
+// HONEST NOTE: `more`'s own structs (comma / closers / other) are only
 // partially observable from the public surface — the element decoder's
 // opinion follows every "other" byte, so generic content is
 // indistinguishable from a wrong closer in the outcome. The buckets

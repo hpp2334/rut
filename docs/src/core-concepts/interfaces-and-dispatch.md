@@ -2,7 +2,7 @@
 
 An interface in rut is a **declared capability**: a list of method
 signatures that a type adopts by *naming the interface on its own
-head* — `class Point impl Shape { .. }`. The declaration is proved
+head* — `struct Point impl Shape { .. }`. The declaration is proved
 once, at the type, and every boundary reads it: there is no
 re-discovery of a member set at a use site. The body still carries the
 members; the clause names the contracts.
@@ -18,7 +18,7 @@ they are worth internalizing before any syntax:
 - **interface = declared capability** — a type opts in by naming the
   interface on its head; the clause is a declaration, not a second
   member home.
-- **newtype = manufacture** — a wrapper class manufactures a member
+- **newtype = manufacture** — a wrapper struct manufactures a member
   home for a type that cannot carry one (a primitive, a composite);
   the call site spells the manufacture, every time.
 - **marker = designation** — the bracket markers (`[disposal]`,
@@ -27,8 +27,8 @@ they are worth internalizing before any syntax:
   `[constructor]` binds the user's `Type(..)` call form). An empty
   interface is the other kind of marker: a type designates itself by
   naming it.
-- **closed class = engine value** — `Future<T>` and `RunContext` are
-  closed source classes in `core`: engine-minted, with private fields
+- **closed struct = engine value** — `Future<T>` and `RunContext` are
+  closed source structs in `core`: engine-minted, with private fields
   and constructors, so no user spelling can become one.
 
 And the corollaries that keep the model honest:
@@ -57,7 +57,7 @@ pub interface Area {
     fn area(self) -> f64;
 }
 
-class Point impl Area {
+struct Point impl Area {
     x: f64;
     y: f64;
 
@@ -84,13 +84,13 @@ area = 12
   interface its own member set.
 - **No `pub` on members, no `requires` on the interface, no
   embedding.** A flat member set; compose by declaring the members.
-- **One member home.** A `struct` or `class` declares its members in
+- **One member home.** A `struct` or `struct` declares its members in
   its own body — fields first, then methods — and names the contracts
-  it implements on its head (`class Point impl Area { .. }`). The
+  it implements on its head (`struct Point impl Area { .. }`). The
   clause declares conformance; the body supplies the members.
 
 An enum is variants only; its helpers are free functions. A newtype
-class's optional body declares methods only (the wrapped position is
+struct's optional body declares methods only (the wrapped position is
 its sole field).
 
 ## Interface-typed values
@@ -105,19 +105,19 @@ pub interface Area {
     fn area(self) -> f64;
 }
 
-class Circle impl Area {
+struct Circle impl Area {
     r: f64;
 
     pub fn area(self) -> f64 { return 3.14159265358979 * self.r * self.r; }
 }
 
-class UnitSquare impl Area {
+struct UnitSquare impl Area {
     side: f64;
 
     pub fn area(self) -> f64 { return self.side * self.side; }
 }
 
-class Canvas {
+struct Canvas {
     log: Logger;
 
     pub fn render(self, a: f64) { self.log.info(f"blitted a shape of area {a}"); }
@@ -141,7 +141,7 @@ blitted a shape of area 4
 ```
 
 An interface-typed value is a reference to a real cell that still
-carries its exact class. Passing a concrete value at an
+carries its exact struct. Passing a concrete value at an
 interface-typed position is implicit on assignment, argument passing,
 and returns, allocates nothing, and is gated by exactly one question:
 does the value's declaration name this interface instantiation? There
@@ -225,7 +225,7 @@ own signature):
 ```rut
 use ink::{ Logger };
 
-class CountUp {
+struct CountUp {
     n: i32;
 
     [iterable] pub fn iterate(self, emit: fn(i32) -> bool) {
@@ -265,11 +265,11 @@ instead; they never pay a per-element call.
 The engine's own contracts stand alone — no polymorphism machinery,
 no member-set checks: the bracket markers `[disposal]`, `[iterable]`,
 and `[constructor]` designate body methods (one per contract
-per class, the signature checked against the contract — `[disposal]`
+per struct, the signature checked against the contract — `[disposal]`
 and `[iterable]` dispatched through a designated slot, never an
 itable lookup; `[constructor]` bound at the call form `Type(..)`,
 byte-identical to the member call), and the async protocol
-lives on two closed source classes in `core`, `Future<T>` and
+lives on two closed source structs in `core`, `Future<T>` and
 `RunContext`. Module locality IS the wall: their private fields and
 constructors live in `core`, so a user type cannot BE one — the
 compiler is core's implementer, and it alone mints the frame-bearing

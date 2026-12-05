@@ -73,12 +73,12 @@ entry fn main() -> i64 {
             "imp",
             Vis::Self_,
             r#"pub struct Task {
-    id: i64;
-    title: str;
-    done: bool;
+    pub id: i64;
+    pub title: str;
+    pub done: bool;
 }
 
-pub class TodoList {
+pub struct TodoList {
     pub count: i64;
     pub last: Task;
 
@@ -190,7 +190,7 @@ fn run_main(g: rut_driver::GraphOutput, expected: i64) {
 #[test]
 fn the_todolist_shape_imports_and_runs() {
     // `use imp::{ TodoList, Task };` beside `mod imp;` — the root
-    // imports the child's pub class and struct, constructs both,
+    // imports the child's pub struct and struct, constructs both,
     // calls the child's methods
     let g = graph_of(vec![todo_app()], "app");
     run_main(g, 4); // count 2 + last.id 2
@@ -256,7 +256,7 @@ entry fn main() -> i64 {
     );
     app.mods.insert(
         "imp/grid".to_string(),
-        mod_source("imp/grid", Vis::Self_, "pub struct Cell { x: i64; }\n"),
+        mod_source("imp/grid", Vis::Self_, "pub struct Cell { pub x: i64; }\n"),
     );
     let g = graph_of(vec![app.freeze()], "app");
     run_main(g, 3);
@@ -330,7 +330,7 @@ fn a_private_leaf_is_not_importable() {
         mod_source(
             "imp",
             Vis::Self_,
-            "struct Task { id: i64; }\npub fn ignored() -> i64 { return 0; }\n",
+            "struct Task { pub id: i64; }\npub fn ignored() -> i64 { return 0; }\n",
         ),
     );
     let src = "use imp::{ Task };\n\
@@ -366,7 +366,7 @@ fn a_private_leaf_spells_the_single_file_mount() {
         mod_file_source(
             "imp",
             Vis::Self_,
-            "struct Task { id: i64; }\npub fn ignored() -> i64 { return 0; }\n",
+            "struct Task { pub id: i64; }\npub fn ignored() -> i64 { return 0; }\n",
             "imp.rut",
         ),
     );
@@ -418,7 +418,7 @@ fn a_missing_leaf_hint_names_the_module_it_lives_in() {
     );
     app.mods.insert(
         "imp/grid".to_string(),
-        mod_source("imp/grid", Vis::Self_, "pub class TodoList { n: i64; }\n"),
+        mod_source("imp/grid", Vis::Self_, "pub struct TodoList { n: i64; }\n"),
     );
     let g = graph_of(vec![app.freeze()], "app");
     assert_eq!(g.diags.len(), 1, "exactly one diagnostic: {:?}", msgs(&g));
@@ -518,7 +518,7 @@ entry fn main() -> i64 {
         mod_source(
             "imp",
             Vis::Self_,
-            r#"pub(pkg) class Counter {
+            r#"pub(pkg) struct Counter {
     pub(pkg) n: i64;
 
 
@@ -737,7 +737,7 @@ pub const MAX: i64 = 10;
 
 pub fn bump(x: i64) -> i64 { return x + 1; }
 
-pub struct Boxed { v: i64; }
+pub struct Boxed { pub v: i64; }
 "#,
         ),
     );
@@ -782,7 +782,7 @@ fn a_qualified_fn_value_resolves() {
     // position is the fn the path walked to — the binding, the
     // higher-order argument, and the nested module's fn all resolve
     // (the private fn and the type keep their refusals)
-    let m_src = r#"pub struct Color { r: i32; }
+    let m_src = r#"pub struct Color { pub r: i32; }
 
 pub fn f(x: i32) -> i32 { return x + 1; }
 
@@ -848,7 +848,7 @@ entry fn main() -> i64 {
             "`m::secret` — `secret` is private to module `m` — visible only inside it and its \
              submodules; declare it `pub` (or `pub(pkg)`) to widen"
                 .to_string(),
-            "`Color` is a type — construct it (a literal, a class method, a newtype call), \
+            "`Color` is a type — construct it (a literal, a struct method, a newtype call), \
              never name it bare"
                 .to_string(),
             "`m::hidden` — `hidden` is private to module `m` — visible only inside it and its \

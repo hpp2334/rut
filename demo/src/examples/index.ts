@@ -13,9 +13,9 @@ import type { RutCase } from "../cases";
 import sieveSrc from "./sieve/src/mod.rut";
 import quicksortSrc from "./quicksort/src/mod.rut";
 import matrixMulSrc from "./matrix-mul/src/mod.rut";
-import classesSrc from "./classes/src/mod.rut";
-import closuresGenericsSrc from "./closures-generics/src/mod.rut";
 import structsSrc from "./structs/src/mod.rut";
+import closuresGenericsSrc from "./closures-generics/src/mod.rut";
+import recordsSrc from "./records/src/mod.rut";
 import literalsSrc from "./literals/src/mod.rut";
 import checkedArithSrc from "./checked-arith/src/mod.rut";
 import strViewsSrc from "./str-views/src/mod.rut";
@@ -49,10 +49,10 @@ export const EXAMPLES: RutCase[] = [
     source: matrixMulSrc,
   },
   {
-    id: "ex-classes",
-    name: "classes",
-    blurb: "class-method construction (new/from), Self {}, member pub + sealing",
-    source: classesSrc,
+    id: "ex-structs",
+    name: "structs",
+    blurb: "struct-method construction (new/from), Self {}, member pub + sealing",
+    source: structsSrc,
   },
   {
     id: "ex-closures-generics",
@@ -61,10 +61,10 @@ export const EXAMPLES: RutCase[] = [
     source: closuresGenericsSrc,
   },
   {
-    id: "ex-structs",
-    name: "structs",
+    id: "ex-records",
+    name: "records",
     blurb: "reference semantics (sharing by default), identity `==`",
-    source: structsSrc,
+    source: recordsSrc,
   },
   {
     id: "ex-literals",

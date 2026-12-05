@@ -307,7 +307,7 @@ fn symbol_kind(k: SymKind) -> SymbolKind {
         SymKind::Variable => SymbolKind::VARIABLE,
         SymKind::Enum => SymbolKind::ENUM,
         SymKind::EnumMember => SymbolKind::ENUM_MEMBER,
-        SymKind::Class => SymbolKind::CLASS,
+        SymKind::Struct => SymbolKind::CLASS,
         SymKind::Field => SymbolKind::FIELD,
         SymKind::Method => SymbolKind::METHOD,
         SymKind::Interface => SymbolKind::INTERFACE,

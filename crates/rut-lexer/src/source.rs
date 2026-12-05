@@ -1,4 +1,4 @@
-//! The text layer — [`Edit`], the first-class change, and
+//! The text layer — [`Edit`], the first-struct change, and
 //! [`Source`], THE editable source: the normalized text every span
 //! indexes plus its line geometry, maintained together through edits.
 //! One splice per edit; readers borrow through named doors. The

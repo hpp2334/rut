@@ -11,7 +11,7 @@ use strbuild::{ StringBuilder };
 //     an invalid scalar (surrogate) mints U+FFFD at the host fn — the
 //     str::from_code rule, decided BELOW the pkg (in rut-std)
 //   - the growth law: geometric growth is invisible to content —
-//     2^17 appends over a tiny hint cross ~16 class-rounded grows and
+//     2^17 appends over a tiny hint cross ~16 struct-rounded grows and
 //     answer byte-exact text
 //   - share/copy: an alias appends through the ONE instance cell
 //     (visible through the original, through a param too); build

@@ -42,7 +42,7 @@ fn bundle_manifest(name: &str, _entry: &str, extra: &str) -> String {
 /// → compiled group) and declares `boxy` without using it (declared
 /// but unlinked → source group). With instantiation owner-anchored,
 /// generic exports and iface params link — a source pkg rides compiled
-/// iff the graph linked it, so `boxy`'s class methods trigger nothing:
+/// iff the graph linked it, so `boxy`'s struct methods trigger nothing:
 /// the unused declaration still rides (declared deps publish
 /// completely) as a source group a consumer can splice.
 fn mixed_world(tag: &str) -> rut_testkit::Scratch {
@@ -79,7 +79,7 @@ fn mixed_world(tag: &str) -> rut_testkit::Scratch {
     write(
         &boxy,
         "src/mod.rut",
-        "pub class Holder<T> {\n         \x20   v: T;\n         \n\n         \x20   pub fn make(v: T) -> Self { return Self { v: v }; }\n         \x20   pub fn get(self) -> T { return self.v; }\n         }\n\n",
+        "pub struct Holder<T> {\n         \x20   v: T;\n         \n\n         \x20   pub fn make(v: T) -> Self { return Self { v: v }; }\n         \x20   pub fn get(self) -> T { return self.v; }\n         }\n\n",
     );
     root
 }
@@ -279,14 +279,7 @@ fn generic_and_iface_param_roots_publish_compiled() {
     write(
         &app,
         "src/mod.rut",
-        "pub struct Pair<A, B> {\n\
-         \x20   fst: A;\n\
-         \x20   snd: B;\n\
-         }\n\n\
-         entry fn go() -> i64 {\n\
-         \x20   let p = Pair<i64, i64> { fst: 1, snd: 2 };\n\
-         \x20   return p.fst + p.snd;\n\
-         }\n",
+        "pub struct Pair<A, B> {\n             pub fst: A;\n             pub snd: B;\n         }\n\n         entry fn go() -> i64 {\n             let p = Pair<i64, i64> { fst: 1, snd: 2 };\n             return p.fst + p.snd;\n         }\n",
     );
     let bytes = pack_bin(&app, &empty()).expect("a generic root publishes compiled");
     let names: Vec<String> = rut_driver::bundle::parse_bundle(&bytes)
@@ -404,7 +397,7 @@ fn stale_and_corrupt_group_binaries_are_refused() {
 }
 
 /// The one-closure fixture for the lane-equivalence golden: the hermetic
-/// generic fixture (`tests/data/sibs/gen`, a `Box<T>` class over `[T]`)
+/// generic fixture (`tests/data/sibs/gen`, a `Box<T>` struct over `[T]`)
 /// plus a consumer whose shape (`Box<i32>`) exists only because the
 /// consumer spells it. The consumer compiles identically in both lanes.
 const BOX_APP: &str = r#"
@@ -546,13 +539,13 @@ fn staged_lane_produces_what_the_reference_lane_would() {
 
 // ---- the substitution-shape matrix (the F0 falsifier, as a gate) ----
 
-/// The matrix libs' shared preamble: a small heap class (`Box` — the
-/// class-shaped T) and the probe's minimal one-slot container
+/// The matrix libs' shared preamble: a small heap struct (`Box` — the
+/// struct-shaped T) and the probe's minimal one-slot container
 /// (`Cell<T>` — the `?T` pattern). Every shape's lib carries both, so
 /// the only per-cell variable is the shape's own generic — the exact
 /// isolation the F0 probes ran.
 const MATRIX_LIB_PREAMBLE: &str = r#"
-pub class Box {
+pub struct Box {
     v: i32;
 
     pub fn new(v: i32) -> Self {
@@ -563,7 +556,7 @@ pub class Box {
     }
 }
 
-pub class Cell<T> {
+pub struct Cell<T> {
     v: ?T;
 
     pub fn put(v: T) -> Self {
@@ -587,7 +580,7 @@ struct MatrixCell {
 }
 
 /// The 7 F0 shapes × 3 T-kinds (`i32` — value repr; `Box` — a heap
-/// class; `opaque` — the erased builtin; both ref reprs). S1/S2/S5 are
+/// struct; `opaque` — the erased builtin; both ref reprs). S1/S2/S5 are
 /// the cells phase F0 measured DIVERGENT (the T→T ref move in a free
 /// generic fn's body substituted at a value-repr T — the staged lane
 /// retained the prim bits as a heap handle and aborted); the matrix
@@ -673,7 +666,7 @@ entry fn main() -> i32 {
 "#,
         expect: 1,
     },
-    // S3 — a free generic returning a class parameterized on T
+    // S3 — a free generic returning a struct parameterized on T
     MatrixCell {
         tag: "s03-wrap-i32",
         lib_tail: "pub fn wrap<T>(v: T) -> Cell<T> {\n    let c: Cell<T> = Cell::put(v);\n    return c;\n}\n",
@@ -714,7 +707,7 @@ entry fn main() -> i32 {
 "#,
         expect: 1,
     },
-    // S4 — a class METHOD returning T by value (the class shape that
+    // S4 — a struct METHOD returning T by value (the struct shape that
     // rescued the value-T return in F0)
     MatrixCell {
         tag: "s04-mget-i32",
@@ -800,7 +793,7 @@ entry fn main() -> i32 {
     MatrixCell {
         tag: "s06-stash-i32",
         lib_tail: r#"
-pub class Slot<T> {
+pub struct Slot<T> {
     buf: [?T];
     n: i32;
 
@@ -839,7 +832,7 @@ entry fn main() -> i32 {
     MatrixCell {
         tag: "s06-stash-cls",
         lib_tail: r#"
-pub class Slot<T> {
+pub struct Slot<T> {
     buf: [?T];
     n: i32;
 
@@ -878,7 +871,7 @@ entry fn main() -> i32 {
     MatrixCell {
         tag: "s06-stash-opq",
         lib_tail: r#"
-pub class Slot<T> {
+pub struct Slot<T> {
     buf: [?T];
     n: i32;
 
@@ -1062,7 +1055,7 @@ fn staged_and_reference_lanes_agree_across_the_substitution_matrix() {
 // template at all).
 
 /// The interface family's shared preamble: a generic interface, the
-/// generic class that satisfies it structurally, and a non-generic
+/// generic struct that satisfies it structurally, and a non-generic
 /// dispatch sink (its `CallI` names the CONCRETE row — the control's
 /// proof that pack-compiled dispatch is slot-correct as packed).
 const IFACE_LIB_PREAMBLE: &str = r#"
@@ -1071,7 +1064,7 @@ pub interface Readable<T> {
   fn tag(self) -> i64;
 }
 
-pub class Holder<T> impl Readable<T> {
+pub struct Holder<T> impl Readable<T> {
   v: T;
 
   [constructor] pub fn of(v: T) -> Self {
@@ -1196,7 +1189,7 @@ pub interface Pair<A, B> {
   fn second(self) -> B;
 }
 
-pub class PairBox<A, B> impl Pair<A, B> {
+pub struct PairBox<A, B> impl Pair<A, B> {
   a: A;
   b: B;
 

@@ -1,10 +1,10 @@
-//! [`TyView`] — a type decl view (class/struct/interface/enum/
-//! primitive/alias), plus the member-list bridges (`fields_of`/
+//! [`TyView`] — a type decl view (struct/interface/enum/primitive/alias),
+//! plus the member-list bridges (`fields_of`/
 //! `methods_of`) that fan its child lists into [`MemberView`] rows.
 
 use rut_ast::{
-    AliasNode, AnyHandle, Ast, ClassNode, EnumNode, FieldRef, InterfaceNode, Linkage, MemberRef,
-    MethodRef, PrimitiveNode, StructNode, Vis,
+    AliasNode, AnyHandle, Ast, EnumNode, FieldRef, InterfaceNode, Linkage, MemberRef, MethodRef,
+    PrimitiveNode, StructNode, Vis,
 };
 
 use super::{decl_src, doc_lines, head_src, MemberView};
@@ -38,7 +38,6 @@ impl<'a> TyView<'a> {
                 }
             };
         }
-        nm!(ClassNode);
         nm!(StructNode);
         nm!(InterfaceNode);
         nm!(EnumNode);
@@ -55,7 +54,6 @@ impl<'a> TyView<'a> {
                 }
             };
         }
-        f!(ClassNode, TyForm::Class);
         f!(StructNode, TyForm::Struct);
         f!(InterfaceNode, TyForm::Interface);
         f!(EnumNode, TyForm::Enum);
@@ -64,8 +62,8 @@ impl<'a> TyView<'a> {
         unreachable!("a type view addresses a type decl node")
     }
 
-    /// the spelled linkage — `Plain` / `Host` (`host struct`/`host
-    /// class`); DERIVED from the modifier chain at read. The link-free
+    /// the spelled linkage — `Plain` / `Host` (`host struct`); DERIVED
+    /// from the modifier chain at read. The link-free
     /// kinds answer `Plain` (the grammar spells no linkage on them)
     pub(crate) fn linkage(&self) -> Linkage {
         let ast = self.ast();
@@ -76,19 +74,18 @@ impl<'a> TyView<'a> {
                 }
             };
         }
-        lk!(ClassNode);
         lk!(StructNode);
         Linkage::Plain
     }
 
-    /// the positional newtype spelling (`class Meters(f64);`) — the
+    /// the positional newtype spelling (`struct Meters(f64);`) — the
     /// mint-line arm's gate: a newtype's only constructor is the
     /// compiler-provided mint, never a designated `[constructor]`
     /// member (the checker refuses one — its call surface already IS
     /// the construction)
     pub(crate) fn is_newtype(&self) -> bool {
         self.h
-            .downcast::<ClassNode>()
+            .downcast::<StructNode>()
             .is_some_and(|c| c.get(self.ast()).newtype)
     }
 
@@ -99,7 +96,7 @@ impl<'a> TyView<'a> {
     /// field `inner` (the parser's synthesized shape — no source token
     /// spells it), the wrapped type joins over the OWNING document as
     /// written (a generic wrapper's binder spells the field `T`), and
-    /// the class's own generics ride both sides. Source-less BY
+    /// the struct's own generics ride both sides. Source-less BY
     /// DESIGN: no ctor decl exists to slice (the LSP verbatim law
     /// renders inferred/semantic facts). `None` when the decl carries
     /// no field — a damaged shape mints no line, never a wrong one.
@@ -108,7 +105,7 @@ impl<'a> TyView<'a> {
         let ast = self.ast();
         let generics: Vec<String> = self
             .h
-            .downcast::<ClassNode>()
+            .downcast::<StructNode>()
             .map(|c| {
                 c.get(ast)
                     .generics
@@ -150,7 +147,6 @@ impl<'a> TyView<'a> {
                 }
             };
         }
-        hs!(ClassNode);
         hs!(StructNode);
         hs!(InterfaceNode);
         hs!(EnumNode);
@@ -186,7 +182,6 @@ impl<'a> TyView<'a> {
                 }
             };
         }
-        v!(ClassNode);
         v!(StructNode);
         macro_rules! pv {
             ($t:ty) => {
@@ -224,7 +219,6 @@ impl<'a> TyView<'a> {
                 }
             };
         }
-        flds!(ClassNode);
         flds!(StructNode);
         // an enum's members ride the fields list (the row-era shape:
         // `Color::Red` resolves through the member list)
@@ -253,7 +247,6 @@ impl<'a> TyView<'a> {
                 }
             };
         }
-        mths!(ClassNode, methods);
         mths!(StructNode, methods);
         mths!(InterfaceNode, methods);
         // the primitive's member contract rides its own list
@@ -270,7 +263,6 @@ impl<'a> TyView<'a> {
                 }
             };
         }
-        dd!(ClassNode);
         dd!(StructNode);
         dd!(InterfaceNode);
         dd!(EnumNode);
@@ -280,7 +272,7 @@ impl<'a> TyView<'a> {
     }
 
     /// the declared generic parameters in order (`K`, `V` for the
-    /// `map` primitive, `T` for a generic class) — the receiver-side
+    /// `map` primitive, `T` for a generic struct) — the receiver-side
     /// substitution env's variable list. A kind that declares none
     /// answers empty.
     pub(crate) fn generics(&self) -> Vec<String> {
@@ -297,7 +289,6 @@ impl<'a> TyView<'a> {
                 }
             };
         }
-        gs!(ClassNode);
         gs!(StructNode);
         gs!(InterfaceNode);
         gs!(PrimitiveNode);

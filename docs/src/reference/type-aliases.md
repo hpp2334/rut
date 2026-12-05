@@ -44,7 +44,7 @@ entry fn main() {
   a transparent name.
 - **One name = one type**: an alias may not share its name with any
   other module-scope binding of the same file — alias, enum, struct,
-  class, interface, fn, module `const`, `mod` edge, or use leaf (the
+  struct, interface, fn, module `const`, `mod` edge, or use leaf (the
   one-name law). The check is symmetric: the second spelling errors,
   whichever order they spell, citing the first's kind.
 - Visibility: `pub`, `pub(super)`, `pub(pkg)` parse on
@@ -142,16 +142,16 @@ ridge geo
   when the name rebinds. Documented holes (the gate under-fires, never
   over-fires): closure bodies compile with fresh provenance;
   destructuring carries none; a shadowing rebind resets it.
-- **Class generics take bounds; struct/interface/surface generics do not**:
+- **Struct generics take bounds; struct/interface/surface generics do not**:
 
   ```rut
-  pub class Slot<K requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64> { .. }
+  pub struct Slot<K requires i8 | i16 | i32 | i64 | u8 | u16 | u32 | u64> { .. }
   ```
 
-  The bound records on the class descriptor and admits every
+  The bound records on the struct descriptor and admits every
   instantiation: a type outside the set fails **at the instantiation
-  site**. Inside the class's method bodies the union contract applies
-  through the class's own `requires`.
+  site**. Inside the struct's method bodies the union contract applies
+  through the struct's own `requires`.
 
 See also [Functions, closures, and generics](functions-closures-generics.md)
 for the bound grammar in context.

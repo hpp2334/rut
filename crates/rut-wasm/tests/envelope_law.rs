@@ -6,7 +6,7 @@
 //! mounted pkg outside that set is D5's fire (main is a hand offer, so
 //! the diagnostic renders the host clause).
 //!
-//! Driven through the SAME methods the wasm class offers, natively —
+//! Driven through the SAME methods the wasm struct offers, natively —
 //! the crate builds as rlib beside the cdylib.
 
 /// One compile through the engine; the JSON envelope back as a String.

@@ -1,7 +1,7 @@
-//! The positional one-field class decl — `class Name(Wrapped);`: the
+//! The positional one-field struct decl — `struct Name(Wrapped);`: the
 //! newtype spelling. The decl DESUGARS at the parse to the ordinary
-//! one-field class (`inner` field, `newtype: true`), so every
-//! downstream machine sees a class; the tests pin the desugared shape,
+//! one-field struct (`inner` field, `newtype: true`), so every
+//! downstream machine sees a struct; the tests pin the desugared shape,
 //! the generic and bounded heads, the printed-back spelling, and the
 //! malformed forms.
 
@@ -13,13 +13,13 @@ use rut_ast::{FieldRef, ItemRef, TyRef, Vis};
 
 #[test]
 fn positional_decl_desugars_to_one_inner_field() {
-    let src = "class JsonI64(i64);\n";
+    let src = "struct JsonI64(i64);\n";
     let (doc, diags) = parse(src, Mode::Impl);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
-    let ItemRef::Class(ch) = items[0] else {
-        panic!("expected a class, got {:?}", items[0]);
+    let ItemRef::Struct(ch) = items[0] else {
+        panic!("expected a struct, got {:?}", items[0]);
     };
     let c = ch.get(ast);
     assert_eq!(ast.name(c.name.ident), "JsonI64");
@@ -48,16 +48,16 @@ fn generic_newtype_head_parses() {
     // the binder IN the wrapped arg (`Tail<T>([T])`) and the blanket
     // wrapper (`DebugWrap<T>(T)`) — both ordinary generic heads
     for (src, wrapped) in [
-        ("class Tail<T>([T]);\n", "[T]"),
-        ("class DebugWrap<T>(T);\n", "T"),
-        ("class M<T>(Vec<Future<T>>);\n", "composite"),
+        ("struct Tail<T>([T]);\n", "[T]"),
+        ("struct DebugWrap<T>(T);\n", "T"),
+        ("struct M<T>(Vec<Future<T>>);\n", "composite"),
     ] {
         let (doc, diags) = parse(src, Mode::Impl);
         let ast = doc.ast();
         assert!(diags.is_empty(), "{src}: expected a clean parse: {diags:?}");
         let items = ast.root().items(ast);
-        let ItemRef::Class(ch) = items[0] else {
-            panic!("{src}: expected a class, got {:?}", items[0]);
+        let ItemRef::Struct(ch) = items[0] else {
+            panic!("{src}: expected a struct, got {:?}", items[0]);
         };
         let c = ch.get(ast);
         assert!(c.newtype, "{src}");
@@ -69,14 +69,14 @@ fn generic_newtype_head_parses() {
 
 #[test]
 fn bounded_generic_newtype_head_parses() {
-    // the class `requires` grammar composes with the positional form
-    let src = "class HashWrap<K requires Hashable>(K);\n";
+    // the struct `requires` grammar composes with the positional form
+    let src = "struct HashWrap<K requires Hashable>(K);\n";
     let (doc, diags) = parse(src, Mode::Impl);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
-    let ItemRef::Class(ch) = items[0] else {
-        panic!("expected a class, got {:?}", items[0]);
+    let ItemRef::Struct(ch) = items[0] else {
+        panic!("expected a struct, got {:?}", items[0]);
     };
     let c = ch.get(ast);
     assert!(c.newtype);
@@ -86,13 +86,13 @@ fn bounded_generic_newtype_head_parses() {
 
 #[test]
 fn pub_newtype_decl_parses() {
-    let src = "pub class TheirJson(TheirType);\n";
+    let src = "pub struct TheirJson(TheirType);\n";
     let (doc, diags) = parse(src, Mode::Impl);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
-    let ItemRef::Class(ch) = items[0] else {
-        panic!("expected a class, got {:?}", items[0]);
+    let ItemRef::Struct(ch) = items[0] else {
+        panic!("expected a struct, got {:?}", items[0]);
     };
     let c = ch.get(ast);
     assert_eq!(c.vis(), Vis::Pub);
@@ -104,17 +104,17 @@ fn wrapped_type_may_be_any_type_term() {
     // composites, tuples, fn types, nullables — the wrapped position is
     // a FIELD type, not an impl target
     for src in [
-        "class Pair((i32, str));\n",
-        "class Cb(fn(i32) -> str);\n",
-        "class Opt(?i64);\n",
-        "class Arr([[i32]]);\n",
+        "struct Pair((i32, str));\n",
+        "struct Cb(fn(i32) -> str);\n",
+        "struct Opt(?i64);\n",
+        "struct Arr([[i32]]);\n",
     ] {
         let (doc, diags) = parse(src, Mode::Impl);
         let ast = doc.ast();
         assert!(diags.is_empty(), "{src}: {diags:?}");
         let items = ast.root().items(ast);
-        let ItemRef::Class(ch) = items[0] else {
-            panic!("{src}: expected a class, got {:?}", items[0]);
+        let ItemRef::Struct(ch) = items[0] else {
+            panic!("{src}: expected a struct, got {:?}", items[0]);
         };
         let c = ch.get(ast);
         assert!(c.newtype && c.fields.len() == 1, "{src}");
@@ -123,7 +123,7 @@ fn wrapped_type_may_be_any_type_term() {
 
 #[test]
 fn empty_parens_diagnose() {
-    let (_, diags) = parse("class Foo();\n", Mode::Impl);
+    let (_, diags) = parse("struct Foo();\n", Mode::Impl);
     assert!(
         diags
             .iter()
@@ -137,13 +137,13 @@ fn body_after_positional_form_parses_as_methods() {
     // the wrapped type keeps the position; an optional body declares
     // methods only
     let (doc, diags) = parse(
-        "class Foo(i32) { fn get(self) -> i32 { return self.inner; } }\n",
+        "struct Foo(i32) { fn get(self) -> i32 { return self.inner; } }\n",
         Mode::Impl,
     );
     assert!(diags.is_empty(), "a method-only body is legal: {diags:?}");
     let ast = doc.ast();
-    let ItemRef::Class(ch) = ast.root().items(ast)[0] else {
-        panic!("expected a class");
+    let ItemRef::Struct(ch) = ast.root().items(ast)[0] else {
+        panic!("expected a struct");
     };
     let c = ch.get(ast);
     assert!(c.newtype && c.fields.len() == 1 && c.methods.len() == 1);
@@ -151,7 +151,7 @@ fn body_after_positional_form_parses_as_methods() {
 
 #[test]
 fn field_in_newtype_body_diagnoses() {
-    let (_, diags) = parse("class Foo(i32) { n: i32; }\n", Mode::Impl);
+    let (_, diags) = parse("struct Foo(i32) { n: i32; }\n", Mode::Impl);
     assert!(
         diags
             .iter()
@@ -161,12 +161,14 @@ fn field_in_newtype_body_diagnoses() {
 }
 
 #[test]
-fn structs_have_no_positional_form() {
-    // the decl shape is a CLASS surface; a struct head with parens is
-    // the ordinary missing-body diagnostic
-    let (_, diags) = parse("struct Foo(i32);\n", Mode::Impl);
+fn class_is_not_a_declaration() {
+    // `class` is an ordinary identifier now — at module scope the
+    // dispatcher draws the ordinary expected-declaration diagnostic
+    let (_, diags) = parse("class Foo(i32);\n", Mode::Impl);
     assert!(
-        !diags.is_empty(),
-        "a tuple struct is not grammar: {diags:?}"
+        diags
+            .iter()
+            .any(|d| d.msg.contains("expected a declaration, found `class`")),
+        "`class` is no declaration: {diags:?}"
     );
 }

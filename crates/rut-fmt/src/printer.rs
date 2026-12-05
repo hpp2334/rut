@@ -630,7 +630,7 @@ impl<'a> P<'a> {
         trailing_comma: bool,
         mut one: impl FnMut(&mut Self, &T),
     ) {
-        // `trailing_comma`: calls/arrays/struct-literals take one (the
+        // `trailing_comma`: calls/arrays/record-literals take one (the
         // parser eats it); TUPLES do not — `(a, b,)` demands an element
         // after every comma (paren_top pushes an Expr frame per comma)
         self.nl_band();
@@ -642,7 +642,7 @@ impl<'a> P<'a> {
             one(self, it);
             // the SEPARATOR rides every element but the last; the
             // TRAILING comma re-adds one after the last (calls/arrays/
-            // struct literals take it — tuples never do)
+            // record literals take it — tuples never do)
             let last = i == items.len() - 1;
             if !last || trailing_comma {
                 self.text(",");
@@ -793,8 +793,6 @@ impl<'a> P<'a> {
             }
             ItemRef::Struct(h) => {
                 let d = h.get(self.a);
-                // `host struct` reprints its linkage word; the spelled
-                // `pub` rides ahead of it
                 if let Some(v) = vis_opt(d.vis()) {
                     self.text(v);
                     self.sp();
@@ -804,21 +802,10 @@ impl<'a> P<'a> {
                 }
                 self.text("struct ");
                 self.ty_decl(d.name.ident, &d.generics, &d.requires);
-                self.impl_clause(&d.impls, d.body_span.lo);
-                self.body_of_fields_methods(&d.fields, &d.methods, Some(span), d.body_span.lo);
-            }
-            ItemRef::Class(h) => {
-                let d = h.get(self.a);
-                if let Some(v) = vis_opt(d.vis()) {
-                    self.text(v);
-                    self.sp();
-                }
-                self.text("class ");
-                self.ty_decl(d.name.ident, &d.generics, &d.requires);
                 // the positional one-field decl prints back in its
                 // spelling — never as the desugared braced body; a
                 // method-only body follows the wrapped type when the
-                // class declares methods
+                // struct declares methods
                 let mut printed = false;
                 if d.newtype {
                     if let Some(f) = d.fields.first().and_then(|f| f.as_field()) {
@@ -1751,7 +1738,7 @@ impl<'a> P<'a> {
                 // `(b as u64)(x)`)
                 ExprRef::Field(_)
                 | ExprRef::Index(_)
-                | ExprRef::Struct(_)
+                | ExprRef::Record(_)
                 | ExprRef::Tuple(_)
                 | ExprRef::ArrayLit(_)
                 | ExprRef::ArrayRepeat(_)
@@ -1785,7 +1772,7 @@ impl<'a> P<'a> {
                 // expression re-nests (`(-a).x`, `(await f()).x`), and
                 // an operator expression re-nests
                 // (`(h ^ b as u32).wrapping_mul(..)`)
-                ExprRef::Struct(_)
+                ExprRef::Record(_)
                 | ExprRef::Tuple(_)
                 | ExprRef::ArrayLit(_)
                 | ExprRef::ArrayRepeat(_)
@@ -1836,7 +1823,7 @@ impl<'a> P<'a> {
             // stays; a postfix-family child or an atom absorbs the `!`
             // into its own postfix loop (`f!`, `t.x!`, `xs[i]!`,
             // `f"{a}"!`) and composites that leave the atom frame
-            // (struct/tuple/array literals) keep theirs
+            // (record/tuple/array literals) keep theirs
             Role::AssertOperand => match h {
                 ExprRef::Call(_)
                 | ExprRef::Method(_)
@@ -1852,7 +1839,7 @@ impl<'a> P<'a> {
                 | ExprRef::Is(_)
                 | ExprRef::Cast(_)
                 | ExprRef::Await(_)
-                | ExprRef::Struct(_)
+                | ExprRef::Record(_)
                 | ExprRef::Tuple(_)
                 | ExprRef::ArrayLit(_)
                 | ExprRef::ArrayRepeat(_)
@@ -1899,7 +1886,7 @@ impl<'a> P<'a> {
             | ExprRef::Lambda(_)
             | ExprRef::Assign(_)
             | ExprRef::FStr(_)
-            | ExprRef::Struct(_)
+            | ExprRef::Record(_)
             | ExprRef::Tuple(_)
             | ExprRef::ArrayLit(_)
             | ExprRef::ArrayRepeat(_)
@@ -2221,7 +2208,7 @@ impl<'a> P<'a> {
                 self.text_lit(&self.src[cursor..close_start]);
                 self.text_lit(&self.src[close_start..sp.hi as usize]);
             }
-            ExprRef::Struct(h) => {
+            ExprRef::Record(h) => {
                 let d = h.get(self.a);
                 self.ty(d.ty);
                 self.sp();

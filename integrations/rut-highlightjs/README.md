@@ -51,7 +51,7 @@ node scripts/build.mjs     # regen register.js — commit the result
 the build, so a committed shim inside `docs/` is the least machinery
 that survives deployment). Token colors live in
 `docs/theme/rut-book.css`, scoped to read well in both the ayu
-(default) and light themes, with a `.rut-run` hook class reserved for
+(default) and light themes, with a `.rut-run` hook struct reserved for
 the upcoming in-book run controls. After editing the grammar:
 
 ```sh

@@ -99,7 +99,7 @@ numeric primitives. There are no implicit numeric conversions at all.
 
 ## Tuples
 
-Tuples are first-class values: type `(T0, T1, ..)`, value `(a, b, ..)`,
+Tuples are first-struct values: type `(T0, T1, ..)`, value `(a, b, ..)`,
 numeric fields `.0` / `.1` / .., and destructuring:
 
 ```rut
@@ -213,7 +213,7 @@ Formattable types and their rendering:
 | `str` | contents, verbatim |
 | enum | member name (`Color::Red` → `"Red"`) |
 
-Everything else — struct/class values, arrays, `?T`
+Everything else — struct values, arrays, `?T`
 boxes, `opaque`, tuples — is a **compile error** inside `f"..."`
 (preventing accidental implementation-detail printing). Write a
 `to_string() -> str` method on your type and call it explicitly, and
@@ -223,7 +223,7 @@ package's `Logger::debug(f"...")`).
 The accumulator idiom `out = f"{out}{chunk}"` is recognized by the
 compiler and appends in place — amortized O(1) instead of copying the
 whole prefix per step, linear in the total output. Core ships no
-string-builder class: when a reusable builder reads better (a tokenizer
+string-builder struct: when a reusable builder reads better (a tokenizer
 or encoder threading text through many calls), reach for the `strbuild`
 package's `StringBuilder` ([stdlib](stdlib.md)); when an accumulator
 binding reads better, the f-string shape IS the optimized path.

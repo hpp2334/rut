@@ -16,28 +16,28 @@ pub(pkg) const LATENCY_TOGGLE: i64 = 250;
 pub(pkg) const LATENCY_REMOVE: i64 = 120;
 
 pub struct Todo {
-    id: i64;
-    title: str;
-    done: bool = false;
+    pub id: i64;
+    pub title: str;
+    pub done: bool = false;
 }
 
 /// One booked request — a row of the continuation table. The UI reads
 /// `tag`/`latency` to book the timer; the machine reads the rest at
 /// answer time.
 pub struct Req {
-    id: i64;
-    tag: str;
-    kind: i64;
-    todo: i64; // TOGGLE/REMOVE target; ADD books 0
-    title: str;
-    latency: i64;
+    pub id: i64;
+    pub tag: str;
+    pub kind: i64;
+    pub todo: i64; // TOGGLE/REMOVE target; ADD books 0
+    pub title: str;
+    pub latency: i64;
 }
 
-// ---- the constructors (the literal lives in the type's own module) ----
-// The struct literal is spellable only here (the grammar's Ident-only
-// literal heads); the sibling modules (world's machine) construct
-// through these. `pub(pkg)`: biz-internal construction, never past the
-// package (consumers READ the fields, the shape is the app's data).
+// ---- the constructors ----
+// Every field is public, so the record literal is open wherever the type
+// is visible; these helpers are the pkg-internal convenience. `pub(pkg)`:
+// biz-internal construction, never past the package (consumers READ the
+// fields, the shape is the app's data).
 
 pub(pkg) fn mk_todo(id: i64, title: str) -> Todo {
     return Todo { id: id, title: title };

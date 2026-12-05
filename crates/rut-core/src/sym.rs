@@ -322,7 +322,7 @@ pub const NAN: IdentId = IdentId(45);
 // other; every other binding shares its cell)
 pub const CLONE: IdentId = IdentId(46);
 // the StackTrace surface: the opt-in
-// capture fn, the class name, and its member contract —
+// capture fn, the struct name, and its member contract —
 // well-known so every interner agrees on the surface names
 pub const CAPTURE_STACKTRACE: IdentId = IdentId(47);
 pub const STACK_TRACE: IdentId = IdentId(48);
@@ -346,7 +346,7 @@ pub const PUSH: IdentId = IdentId(57);
 pub const PUSH_CODE: IdentId = IdentId(58);
 pub const FINISH: IdentId = IdentId(59);
 
-// the weak-reference surface: the `Weak<T>` class
+// the weak-reference surface: the `Weak<T>` struct
 // and its one member `upgrade()` (`docs/src/reference/weak-refs.md`)
 pub const WEAK: IdentId = IdentId(60);
 pub const UPGRADE: IdentId = IdentId(61);
@@ -394,7 +394,7 @@ pub const DECODE_UTF8: IdentId = IdentId(86);
 pub const DECODE_UTF8_LOSSY: IdentId = IdentId(87);
 // The boot optionals' own row names — the `?` is part of the spelling
 // (`?T` is a distinct type spelling, and the engine's string lookups
-// derive frame/class names from `type_name`, so the row must carry it).
+// derive frame/struct names from `type_name`, so the row must carry it).
 pub const OPT_STR: IdentId = IdentId(88);
 pub const OPT_BYTES: IdentId = IdentId(89);
 pub const OPT_OPAQUE: IdentId = IdentId(90);

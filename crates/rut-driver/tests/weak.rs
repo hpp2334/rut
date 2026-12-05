@@ -1,6 +1,6 @@
 //! `Weak<T>` — the weak reference. The
-//! surface is an ordinary `core` source class (`rut/core/src/weak.rut`)
-//! beside `StackTrace`, constructed by the class method `Weak::new(v)`
+//! surface is an ordinary `core` source struct (`rut/core/src/weak.rut`)
+//! beside `StackTrace`, constructed by the struct method `Weak::new(v)`
 //! with one member `upgrade() -> ?T`. The pins here:
 //!
 //! - alive round trip: `upgrade` retains the live referent (field reads
@@ -27,7 +27,7 @@
 //!   `use core::{ Weak };`, and a bare spelling (value or type
 //!   position) diagnoses naming the fix exactly;
 //! - the retired type-call spelling: a bare call of the type name does
-//!   not compile — the diagnostic names the class-method fix;
+//!   not compile — the diagnostic names the struct-method fix;
 //! - the consuming op: `Weak::new(make())` watches a referent that dies
 //!   with the argument's temporary;
 //! - the heap comes back clean: usage after the run returns to the
@@ -226,7 +226,7 @@ fn run_logged(src: &str) -> (Vec<String>, Option<String>) {
 }
 
 const TILE: &str = r#"
-class Tile { n: i32; 
+struct Tile { pub n: i32;
     fn new(n: i32) -> Self { return Self { n: n }; }
 }
 "#;
@@ -314,7 +314,7 @@ fn weak_back_pointer_breaks_the_cycle_and_dispose_sees_nil() {
     // pin (no resurrection, the shape frees to the last cell).
     let src = r#"
 use core::{ DisposalContext, Weak, panic };
-class Node {
+struct Node {
     name: str;
     other: ?Node = nil;            // the STRONG edge (parent -> child)
     back: ?Weak<?Node> = nil;      // the WEAK edge (child -> parent): the cycle cannot close
@@ -639,9 +639,9 @@ entry fn main() -> i32 {
 }
 
 #[test]
-fn the_retired_type_call_spell_names_the_class_method_fix() {
+fn the_retired_type_call_spell_names_the_struct_method_fix() {
     // The retired type-call spelling stopped compiling when construction
-    // became the class method: the diagnostic is loud and actionable,
+    // became the struct method: the diagnostic is loud and actionable,
     // naming the fix.
     let diags = compile_diags(
         r#"use core::{ Weak };
@@ -656,7 +656,7 @@ entry fn main() -> i32 {
         diags
             .iter()
             .any(|d| d.contains("`Weak(v)` is not a function")
-                && d.contains("construction is a class method: `Weak::new(v)`")),
+                && d.contains("construction is a struct method: `Weak::new(v)`")),
         "{diags:?}"
     );
 }
@@ -672,7 +672,7 @@ fn weak_new_consumes_the_argument_temporary() {
     // answering a handle past the rebind.
     let src = r#"
 use core::{ Weak };
-class Gad { n: i32; 
+struct Gad { n: i32;
     fn make(n: i32) -> Self { return Self { n: n }; }
 }
 entry fn main() -> i32 {
@@ -723,7 +723,7 @@ entry fn main() -> i32 {{
 fn weak_requires_the_import() {
     // no use: the value-position miss names the fix
     let diags = compile_diags(
-        r#"struct Tile { n: i32; }
+        r#"struct Tile { pub n: i32; }
 entry fn main() -> i32 {
     let t = Tile { n: 1 };
     let w = Weak::new(t);
@@ -741,7 +741,7 @@ entry fn main() -> i32 {
     // the type-position twin: same gate, same fix (the call forces the
     // signature's resolution, the ambient.rs shape)
     let diags = compile_diags(
-        r#"struct Tile { n: i32; }
+        r#"struct Tile { pub n: i32; }
 fn f(w: Weak<Tile>) -> i32 { return 0; }
 entry fn main() -> i32 { return f(nil); }
 "#,
@@ -831,15 +831,15 @@ entry fn main() -> i32 {{
 }
 
 /// Only CORE's `Weak::new` is the consuming mint. A package may export
-/// its own class named `Weak`; its `new` is an ordinary call and its
+/// its own struct named `Weak`; its `new` is an ordinary call and its
 /// primitive argument must not be nulled by the consumer (the old
 /// name-symbol gate wrote a `MovRef null` into an `i32` register and the
 /// VM aborted on a misaligned pointer).
 #[test]
-fn user_class_named_weak_is_an_ordinary_call() {
+fn user_struct_named_weak_is_an_ordinary_call() {
     let wk = rut_driver::Pkg::builder(
         "wk",
-        "pub class Weak {\n\
+        "pub struct Weak {\n\
          \x20   n: i32;\n\
          \x20   pub fn new(v: i32) -> Weak { return Weak { n: v }; }\n\
          \x20   pub fn get(self) -> i32 { return self.n; }\n\

@@ -26,7 +26,7 @@ fn let_init(src: &str) -> (Doc, ExprRef) {
 
 /// the field inits of a struct literal
 fn fields(ast: &Ast, e: ExprRef) -> &[FieldInit] {
-    let ExprRef::Struct(sh) = e else {
+    let ExprRef::Record(sh) = e else {
         panic!("expected a struct literal, found {e:?}");
     };
     &sh.get(ast).fields
@@ -124,7 +124,7 @@ fn generic_literal_takes_shorthand() {
     assert_eq!(ph.get(ast).segs.len(), 1);
     assert_eq!(ast.name(ph.get(ast).segs[0].name.ident), "v");
     // the literal head keeps its generic arguments
-    let ExprRef::Struct(sh) = init else {
+    let ExprRef::Record(sh) = init else {
         unreachable!()
     };
     let TyRef::Path(t) = sh.get(ast).ty else {

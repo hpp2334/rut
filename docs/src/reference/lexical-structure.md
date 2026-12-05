@@ -38,13 +38,14 @@ builders, or types.
 
 The keyword set is exactly:
 
-| | | | | |
-|---|---|---|---|---|
-| `fn` | `let` | `const` | `if` | `else` |
-| `while` | `for` | `of` | `return` | `when` |
-| `enum` | `struct` | `class` | `interface` | `requires` |
-| `use` | `pub` | `static` | `async` | `await` |
-| `is` | `host` | `true` | `false` | `nil` |
+| | | | |
+|---|---|---|---|
+| `fn` | `let` | `const` | `if` |
+| `else` | `while` | `for` | `of` |
+| `return` | `when` | `enum` | `struct` |
+| `interface` | `requires` | `use` | `pub` |
+| `static` | `async` | `await` | `is` |
+| `host` | `true` | `false` | `nil` |
 
 `const` is the binding head in both scopes: inside a body it is the
 shallow reassignment opt-out, and at module scope it declares the
@@ -69,7 +70,7 @@ Contextual words — ordinary identifiers elsewhere:
 | `super` | only inside `pub(super)` |
 | `break` / `continue` | loop control — exit the loop / next iteration (see [Control flow and when](control-flow.md)) |
 | `host` | a host pkg's row — `host fn` / `host struct`, declaration files only (see [Host fns and declaration files](host-fns.md)) |
-| `impl` | the head's interface clause — `class C impl I, J { .. }` / `struct S impl I { .. }`, after the generics/`requires` (and a newtype's `(T)`); outside a type head the word is unclaimed (see [Interfaces and dispatch](interfaces.md)) |
+| `impl` | the head's interface clause — `struct C impl I, J { .. }` / `struct S impl I { .. }`, after the generics/`requires` (and a newtype's `(T)`); outside a type head the word is unclaimed (see [Interfaces and dispatch](interfaces.md)) |
 | `primitive` | core's ambient boot vocabulary — `primitive <boot> { .. }`, a top-level item legal only in `core` ([host fns](host-fns.md)) |
 | `disposal` / `iterable` / `constructor` | the bracket markers — `[disposal] fn` / `[iterable] fn` / `[constructor] fn` designate a body method as a designated surface (before visibility: `[disposal] pub fn ..`); the set is closed and engine-owned ([interfaces](interfaces.md)) |
 
@@ -82,8 +83,8 @@ word means. Words that are keywords in JavaScript or Rust — `switch`,
 `match`, `null`, `var`, `delete`, `new`, `void`, `in`,
 `private`, `extern`, `where`, … — are ordinary identifiers here:
 `let null = 5;`, `fn match()` are legal rut. `impl` is
-head-contextual: the parser claims it only in a struct/class head's
-clause position (`class C impl I`); off the head it stays an ordinary
+head-contextual: the parser claims it only in a struct head's
+clause position (`struct C impl I`); off the head it stays an ordinary
 identifier — `let impl = 1;`, `fn impl()`, `impl: i32` are all legal,
 and a module-scope `impl` is not an item. `trait` is an ordinary
 identifier too (name your pet snake `trait` if you like). The
@@ -98,7 +99,7 @@ Two separators, one law:
 
 | token | role | spells |
 |---|---|---|
-| `::` | the path separator — segments of any **name-resolution** path | use paths, module positions, enum members, statics/associated fns, dep module paths: `use pkg::a::b::{ C }`, `Light::Green`, `Rect::new(..)`, `math::sqrt(..)` |
+| `::` | the path separator — segments of any **name-resolution** path | use paths, module positions, enum members, associated fns, dep module paths: `use pkg::a::b::{ C }`, `Light::Green`, `Rect::new(..)`, `math::sqrt(..)` |
 | `.` | **value access** on an expression | fields, instance methods, tuple indices: `p.x`, `v.push(..)`, `t.0` |
 
 A path never spells `.`; a value access never spells `::`. Qualified
@@ -133,16 +134,18 @@ sugar over it.
   `str`, `bytes`.
 - **Functions and methods are lower_snake_case** — `unwrap_or(d)`,
   `push(v)`, `checked_add(y)`, `string_len(s)`.
-- **Construction is a method call; the call form binds by
-  designation.** User classes construct through their own class
-  methods: `Rect::new(3, 4)`, `Rect::from(other)`, `Version::parse(s)` —
-  see [Classes and constructors](classes.md). A class that designates
+- **Construction is the record literal or a method call; the call form
+  binds by designation.** A struct whose fields are all visible at the
+  site is open — `Point { x: 1, y: 2 }` builds it directly. Sealed
+  structs construct through their own struct methods: `Rect::new(3, 4)`,
+  `Rect::from(other)`, `Version::parse(s)` — see
+  [Structs and records](structs.md). A struct that designates
   a `[constructor]` member additionally takes the call form:
   `Point(1.0, 2.0)` is sugar for the designated member call,
   byte-identical lowering. The newtype decl's own constructor needs
-  no marker: `class JsonI64(i64);` constructs as the call
+  no marker: `struct JsonI64(i64);` constructs as the call
   `JsonI64(64)` — the compiler-provided positional mint (see
-  [Newtypes](classes.md#newtypes-the-one-field-wrapper)). Only the
+  [Newtypes](structs.md#newtypes-the-one-field-wrapper)). Only the
   primitives' own type-method surfaces keep the other call forms:
   `bytes::zeroed(n)`, `bytes::from(a)`, `opaque(v)`, and the repeat
   `[v; n]` (see

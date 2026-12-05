@@ -36,7 +36,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the owner's OWN instantiation may dedup onto a seed-carried
         // row (the attach's structural dedup) before any value use
         // registered it — force the inst row first, so the carried test
-        // never misfires on the unit's own class
+        // never misfires on the unit's own struct
         self.ctx.ensure_local_inst_row(concrete);
         let is_template_row = self.ctx.is_template_param(concrete);
         if is_template_row || self.ctx.type_is_carried(concrete) {

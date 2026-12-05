@@ -91,18 +91,8 @@ impl<'a> Ctx<'a> {
 
     /// Bind a used type name to the exporter's scope-qualified id, in
     /// `site` (the per-file binding law).
-    pub fn add_extern_type(
-        &mut self,
-        site: &str,
-        name: IdentId,
-        ty: TypeId,
-        is_class: bool,
-        newtype: bool,
-    ) {
+    pub fn add_extern_type(&mut self, site: &str, name: IdentId, ty: TypeId, newtype: bool) {
         self.extern_types.insert((site.to_string(), name), ty);
-        if is_class {
-            self.extern_classes.insert(ty);
-        }
         if newtype {
             self.extern_newtypes.insert((site.to_string(), name));
         }
@@ -134,7 +124,6 @@ impl<'a> Ctx<'a> {
         owner: String,
         params: Vec<IdentId>,
         template: TypeId,
-        is_class: bool,
         newtype: bool,
     ) {
         self.decl_owner.insert(name, owner.clone());
@@ -147,7 +136,6 @@ impl<'a> Ctx<'a> {
                 owner,
                 params,
                 template,
-                is_class,
                 newtype,
             },
         );
@@ -216,7 +204,7 @@ impl<'a> Ctx<'a> {
     /// the same instantiation, which must dedup onto the very row the
     /// field carries — needs the maps filled. Rows this unit resolved
     /// itself are already registered; a row whose base is not a used
-    /// generic class passes through.
+    /// generic struct passes through.
     pub fn register_carried_insts(&mut self) {
         let names: Vec<String> = (0..self.types.types.len())
             .map(|i| {
@@ -237,23 +225,19 @@ impl<'a> Ctx<'a> {
             let Some(args_text) = args_text.strip_suffix('>') else {
                 continue;
             };
-            let (base, params, owner, is_class) = if let Some((n, g)) = self
+            let (base, params, owner) = if let Some((n, g)) = self
                 .extern_generics
                 .iter()
                 .find(|(n, _)| self.name(**n) == base_text)
             {
-                (*n, g.params.clone(), g.owner.clone(), g.is_class)
+                (*n, g.params.clone(), g.owner.clone())
             } else if let Some((n, params)) = self
                 .extern_generic_impl_params
                 .iter()
                 .find(|(n, _)| self.name(**n) == base_text)
             {
-                let is_class = self
-                    .extern_generic_templates
-                    .get(n)
-                    .is_some_and(|t| self.extern_classes.contains(t));
                 let owner = self.decl_owner.get(n).cloned().unwrap_or_default();
-                (*n, params.clone(), owner, is_class)
+                (*n, params.clone(), owner)
             } else {
                 continue;
             };
@@ -297,9 +281,6 @@ impl<'a> Ctx<'a> {
             // carried row where it sits, and the link unifies mirrors of
             // one owner-anchored instantiation at the canonical key.
             self.inst_data.insert(ty, (base, args.clone()));
-            if is_class {
-                self.extern_classes.insert(ty);
-            }
             let owner_text = owner;
             let owner = self.intern(&owner_text);
             self.ledger_types.push(rut_core::binary::InstTy {
@@ -312,7 +293,7 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// Bind a used enum (the linkable-classes phase) in `site`: the
+    /// Bind a used enum (the linkable-structs phase) in `site`: the
     /// member paths (`EncodeErrorKind.Depth`) resolve through this
     /// registry; the descriptor row itself rides the carried type block.
     pub fn add_extern_enum(
@@ -340,7 +321,7 @@ impl<'a> Ctx<'a> {
         params.iter().any(|p| format!("#{}", self.name(*p)) == text)
     }
 
-    /// The element of a `Future<E>` handle: the core class
+    /// The element of a `Future<E>` handle: the core struct
     /// instantiation's closed-vocabulary map, with the generic
     /// instantiation ledger as the structural fallback (a foreign row).
     pub fn future_elem(&mut self, ty: TypeId) -> Option<TypeId> {
@@ -352,7 +333,7 @@ impl<'a> Ctx<'a> {
                 return Some(args[0]);
             }
         }
-        // a linked surface's `Future<E>` row (the class row's name is
+        // a linked surface's `Future<E>` row (the struct row's name is
         // the only carrier across a scope block): decode the element
         // text through the same spellings the optional family uses
         let name = self.type_name(ty).to_string();
@@ -441,7 +422,7 @@ impl<'a> Ctx<'a> {
     /// pkg's `Future<Response>` ret is ITS unit's instantiation row
     /// (exporter-packed ids); the importing unit re-mints the row over
     /// THIS unit's element. The element rides the kind structurally
-    /// (v20's closed class — no name decoding): it resolves through the
+    /// (v20's closed struct — no name decoding): it resolves through the
     /// binding's own type exports first (the pkg carries the row), then
     /// the carried/boot rows (`?T` peels — see `resolve_elem_text`).
     pub fn respell_future_ret(
@@ -467,12 +448,12 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// Bind a used class's inherent method surface (the
-    /// linkable-classes phase): `methods` ride the surface verbatim,
+    /// Bind a used struct's inherent method surface (the
+    /// linkable-structs phase): `methods` ride the surface verbatim,
     /// each fn id scope-qualified with the exporter's scope. A
     /// `[constructor]` byte on a row fills the designation registry —
     /// the consumer's `Name(..)` fallback reads it (the marker crossed
-    /// the surface; the exporter's own gate proved the class law).
+    /// the surface; the exporter's own gate proved the struct law).
     pub fn add_extern_inherent(
         &mut self,
         target: TypeId,
@@ -484,14 +465,14 @@ impl<'a> Ctx<'a> {
         let cname = self.types.type_at(target).name;
         for m in &methods {
             if m.marker == rut_core::binary::MARKER_CONSTRUCTOR {
-                self.class_ctors.insert(cname, m.name);
+                self.struct_ctors.insert(cname, m.name);
             }
         }
         self.extern_inherents
             .push(ExternInherent { target, methods });
     }
 
-    /// Bind a used module's exported generic fn (the linkable-classes
+    /// Bind a used module's exported generic fn (the linkable-structs
     /// phase) in `site`: the placeholder signature the call site
     /// checks against, and the declaring pkg the body requests route to.
     pub fn add_extern_generic_fn(
@@ -524,17 +505,17 @@ impl<'a> Ctx<'a> {
             })
     }
 
-    /// The used class whose inherent surface answers `name` on
-    /// receiver `rt`, with the receiver's class substitution: the
+    /// The used struct whose inherent surface answers `name` on
+    /// receiver `rt`, with the receiver's struct substitution: the
     /// row's target matches either the receiver's own id (a plain
-    /// class's extern row) or the receiver's instantiation's TEMPLATE
+    /// struct's extern row) or the receiver's instantiation's TEMPLATE
     /// (a mirror instantiation of a used generic — `inst_data` names
-    /// the class, `extern_generics` its template). The substitution
+    /// the struct, `extern_generics` its template). The substitution
     /// pairs the template's parameter names with the receiver's
     /// concrete arguments, in the row's own order.
     pub fn find_extern_method(&self, rt: TypeId, name: IdentId) -> Option<InherentRow> {
         for (i, ih) in self.extern_inherents.iter().enumerate() {
-            // the receiver names the class: either directly (the plain
+            // the receiver names the struct: either directly (the plain
             // extern row) or through its instantiation's decl name
             let (dname, cargs) = match self.inst_data.get(&rt) {
                 Some((d, args)) => (Some(*d), args.clone()),
@@ -570,7 +551,7 @@ impl<'a> Ctx<'a> {
         None
     }
 
-    /// Does the used class surface provide `name` at all (the
+    /// Does the used struct surface provide `name` at all (the
     /// capability probe for union bounds and diagnostics)?
     pub fn has_extern_method(&self, rt: TypeId, name: IdentId) -> bool {
         self.find_extern_method(rt, name).is_some()

@@ -172,7 +172,7 @@ interface Wrap<T> {
     fn unwrap_or(self, d: T) -> T;
 }
 
-class Circle {
+struct Circle {
     r: f64;
 
     pub fn area(self) -> f64 { return self.r * 3.0; }
@@ -191,7 +191,7 @@ class Circle {
     );
     assert!(out.contains("interface Wrap<T> {"), "generics print: {out}");
     assert!(
-        out.contains("class Circle {") && out.contains("pub fn area(self) -> f64"),
+        out.contains("struct Circle {") && out.contains("pub fn area(self) -> f64"),
         "the body method prints in the type body: {out}"
     );
     assert!(!out.contains("impl "), "no impl spelling anywhere: {out}");
@@ -210,22 +210,22 @@ class Circle {
 /// bare newtype keeps its `;`.
 #[test]
 fn newtype_body_and_bare_newtype_print_their_spellings() {
-    let with_body = "class Meters(f64) {\n    pub fn get(self) -> f64 { return self.inner; }\n}\n";
+    let with_body = "struct Meters(f64) {\n    pub fn get(self) -> f64 { return self.inner; }\n}\n";
     let out =
         rut_fmt::format(with_body, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
-    assert!(out.contains("class Meters(f64) {"), "{out}");
+    assert!(out.contains("struct Meters(f64) {"), "{out}");
     assert!(out.contains("pub fn get(self) -> f64"), "{out}");
     assert!(!out.contains(");"), "a body newtype takes no `;`: {out}");
-    let bare = "class JsonI64(i64);\n";
+    let bare = "struct JsonI64(i64);\n";
     let out =
         rut_fmt::format(bare, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
-    assert!(out.contains("class JsonI64(i64);"), "{out}");
+    assert!(out.contains("struct JsonI64(i64);"), "{out}");
 }
 
 /// a struct head prints its `requires` bounds.
 #[test]
 fn struct_requires_prints() {
-    let src = "struct Box<K requires Hash> {\n    k: K;\n}\n";
+    let src = "struct Box<K requires Hash> {\n    pub k: K;\n}\n";
     let out = rut_fmt::format(src, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(out.contains("struct Box<K requires Hash> {"), "{out}");
 }
@@ -234,7 +234,7 @@ fn struct_requires_prints() {
 /// next item keeps its own line (the `end_el` pass must not be skipped).
 #[test]
 fn newtype_body_trailing_comment_stays_on_the_decl() {
-    let src = "class M(i64) {\n    fn f(self) -> i64 { return self.inner; }\n} // trailing note\nfn g() { }\n";
+    let src = "struct M(i64) {\n    fn f(self) -> i64 { return self.inner; }\n} // trailing note\nfn g() { }\n";
     let out = rut_fmt::format(src, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(out.contains("} // trailing note"), "{out}");
     assert!(!out.contains("// trailing note\n)"), "{out}");
@@ -246,7 +246,7 @@ fn newtype_body_trailing_comment_stays_on_the_decl() {
 
 #[test]
 fn fields_only_body_trailing_comment_stays_on_the_decl() {
-    let src = "struct A { x: i32; } // trailing note\nfn g() { }\n";
+    let src = "struct A { pub x: i32; } // trailing note\nfn g() { }\n";
     let out = rut_fmt::format(src, Mode::Impl, &rut_fmt::Style::default()).expect("fmt accepts it");
     assert!(out.contains("} // trailing note"), "{out}");
     assert!(

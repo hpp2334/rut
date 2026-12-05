@@ -2,7 +2,7 @@
 /**
  * bake-book.mjs — bake static highlight.js spans into the built book.
  *
- * `mdbook build docs` emits `<pre><code class="language-rut">` blocks
+ * `mdbook build docs` emits `<pre><code struct="language-rut">` blocks
  * with NO spans: mdbook (0.5) highlights only in the browser — its
  * bundled highlight.js runs at page load, and `register.js` (wired as
  * `additional-js` in docs/book.toml) teaches it rut there. For static
@@ -42,7 +42,7 @@ const seen = new Set();
   mode.contains.forEach(linkSelf);
 })(grammar);
 
-// word -> hljs class; first group in this order wins (`nil` is both a
+// word -> hljs struct; first group in this order wins (`nil` is both a
 // primitive type and a literal — it colors as literal, like hljs does).
 const GROUPS = ['keyword', 'literal', 'type', 'built_in'];
 const KW_MAP = new Map();
@@ -115,7 +115,7 @@ function renderLevel(text, start, limit, modes, kw, stop) {
         pos = after;
       }
       out += best.mode.scope
-        ? `<span class="hljs-${best.mode.scope}">${body}</span>`
+        ? `<span struct="hljs-${best.mode.scope}">${body}</span>`
         : body;
       continue;
     }
@@ -123,7 +123,7 @@ function renderLevel(text, start, limit, modes, kw, stop) {
       const m = matchAt(KW_PATTERN, text, pos);
       if (m) {
         const cls = KW_MAP.get(m[0]);
-        out += cls ? `<span class="hljs-${cls}">${esc(m[0])}</span>` : esc(m[0]);
+        out += cls ? `<span struct="hljs-${cls}">${esc(m[0])}</span>` : esc(m[0]);
         pos += m[0].length;
         continue;
       }
@@ -155,7 +155,7 @@ function unescapeHtml(s) {
     .replace(/&amp;/g, '&');
 }
 
-const BLOCK = /<pre><code class="language-rut([^"]*)">([\s\S]*?)<\/code><\/pre>/g;
+const BLOCK = /<pre><code struct="language-rut([^"]*)">([\s\S]*?)<\/code><\/pre>/g;
 
 let pages = 0;
 let blocks = 0;
@@ -173,7 +173,7 @@ function walk(dir) {
         if (body.includes('hljs-')) return whole; // already baked
         touched = true;
         blocks += 1;
-        return `<pre><code class="language-rut${extra}">${highlight(unescapeHtml(body))}</code></pre>`;
+        return `<pre><code struct="language-rut${extra}">${highlight(unescapeHtml(body))}</code></pre>`;
       });
       if (touched) writeFileSync(p, next);
     }

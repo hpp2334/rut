@@ -44,7 +44,7 @@ model](async-model.md).
 **Reference counting; no collector.** Objects die the moment their last
 reference goes away, so destructors are deterministic — host resources
 (threads, sockets, textures) release at a knowable point, not "sometime
-at GC". Strong cycles leak by design; weak references are the first-class
+at GC". Strong cycles leak by design; weak references are the first-struct
 answer. See [memory](memory.md).
 
 **No JIT.** All optimization happens ahead of time: fold, inline,
@@ -99,7 +99,7 @@ Erasure is never silent — it is spelled and checked:
 
 - **Interface-typed values** (`s: Drawable`) for polymorphism. Dispatch is
   dynamic only where a value may be one of several concrete types, and an
-  interface-typed value still carries its exact class at runtime.
+  interface-typed value still carries its exact struct at runtime.
 - **The `opaque` box** (`opaque(v)`, `opaque::downcast<T>(o)`) for
   storage. Erasure mints a checked box; recovery checks the runtime type
   and yields `nil` on a mismatch — never a silent wrong-type read.

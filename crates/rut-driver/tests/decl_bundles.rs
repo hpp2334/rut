@@ -469,7 +469,7 @@ fn url_host_bundle_is_a_leaf_no_fetch_walk() {
     write(
         &gen,
         "src/mod.rut",
-        "pub class Box<T> {\n    items: [T];\n}\n",
+        "pub struct Box<T> {\n    items: [T];\n}\n",
     );
 
     let mut table = BTreeMap::new();

@@ -9,7 +9,7 @@ use super::*;
 /// member-visibility law's three answers).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SurfaceKind {
-    /// the declaring decl or a used class's carried rows
+    /// the declaring decl or a used struct's carried rows
     Visible,
     /// a bare carried row (a requester's seed-block type in an
     /// owner-anchored mirror body) — no surface; the requester's own
@@ -20,8 +20,8 @@ pub(crate) enum SurfaceKind {
 }
 
 /// Where a concrete type's inherent member was found: a local decl
-/// (its AST node resolves under the class substitution) or a used
-/// class's surface row (its types arrive carried, substituted per
+/// (its AST node resolves under the struct substitution) or a used
+/// struct's surface row (its types arrive carried, substituted per
 /// instantiation).
 pub(crate) enum MemberSrc {
     Local {
@@ -240,7 +240,7 @@ impl<'a> Ctx<'a> {
             return Some(self.iface_ids_of(&d.impls));
         }
         // a used type: its declaration crossed the surface even when it
-        // has no inherent members (a methodless class with `impl Mark`)
+        // has no inherent members (a methodless struct with `impl Mark`)
         if self
             .extern_types
             .values()
@@ -421,7 +421,7 @@ impl<'a> Ctx<'a> {
             );
         }
         format!(
-            "`{tname}` cannot carry an `impl` list — implement `{iname}` on a wrapper class (the spelled newtype route)"
+            "`{tname}` cannot carry an `impl` list — implement `{iname}` on a wrapper struct (the spelled newtype route)"
         )
     }
 
@@ -434,7 +434,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// What this unit can SEE of `concrete`'s member surface: the
-    /// declaring decl or a used class's rows (`Visible`), a type this
+    /// declaring decl or a used struct's rows (`Visible`), a type this
     /// unit carries as a bare row with no surface at all (`Carried` —
     /// a requester's seed-block row in an owner-anchored mirror body).
     pub(crate) fn member_surface(&self, concrete: TypeId) -> SurfaceKind {
@@ -465,7 +465,7 @@ impl<'a> Ctx<'a> {
             return SurfaceKind::Visible;
         }
         // a used type is a visible declaration even when its inherent
-        // surface is empty (a methodless class with `impl Mark` must not
+        // surface is empty (a methodless struct with `impl Mark` must not
         // read as a requester-carried row)
         if self
             .extern_types
@@ -522,14 +522,14 @@ impl<'a> Ctx<'a> {
 
     /// The concrete type's own inherent member named `name` — the
     /// declaring decl's methods (a generic instantiation reads its
-    /// class's decl under the instantiation substitution) or a used
-    /// class's surface rows.
+    /// struct's decl under the instantiation substitution) or a used
+    /// struct's surface rows.
     pub(crate) fn find_inherent_member(
         &self,
         concrete: TypeId,
         name: IdentId,
     ) -> Option<MemberSrc> {
-        // the class substitution (a generic instantiation) and its decl
+        // the struct substitution (a generic instantiation) and its decl
         let inst = self.inst_data.get(&concrete).cloned();
         if let Some((dname, cargs)) = &inst {
             if let Some(d) = self.find_data(*dname) {
@@ -548,7 +548,7 @@ impl<'a> Ctx<'a> {
                 }
                 return None;
             }
-            // a used generic class: the surface rows carry the
+            // a used generic struct: the surface rows carry the
             // placeholder-spelled signatures
             if let Some(g) = self.extern_generics.get(dname) {
                 if let Some(ih) = self
@@ -606,7 +606,7 @@ impl<'a> Ctx<'a> {
             }
             return None;
         }
-        // a used plain class: its carried rows are the surface. The
+        // a used plain struct: its carried rows are the surface. The
         // mirror's ledger key spells the TYPE's name (the owner's own
         // row claims under it) — never a placeholder
         if let Some(ih) = self
@@ -832,7 +832,7 @@ impl<'a> Ctx<'a> {
     /// The capability probe behind union bounds (native-fastpath
     /// phase 1): does `ty` provide `name` as a method?
     /// Surfaces scanned: the str/bytes members, primitive impls,
-    /// the declaring decls' inherent methods, and used classes' carried
+    /// the declaring decls' inherent methods, and used structs' carried
     /// rows. Arity/signature stay the
     /// call's business: this answers "a member can be called this way".
     pub(crate) fn member_has_method(&self, ty: TypeId, name: IdentId) -> bool {
@@ -846,8 +846,8 @@ impl<'a> Ctx<'a> {
             TyKind::Bytes => matches!(name, sym::LEN | sym::SLICE),
             TyKind::Prim(_) => self.builtin_impl(name, ty).is_some(),
             TyKind::Data { .. } => {
-                // inherent: the declaring class/struct's methods — or a
-                // used class's surface rows (the linkable-classes phase)
+                // inherent: the declaring struct's methods — or a
+                // used struct's surface rows (the linkable-structs phase)
                 let inherent = match self.inst_data.get(&ty).cloned() {
                     Some((dname, _)) => self
                         .find_data(dname)
@@ -887,7 +887,7 @@ impl<'a> Ctx<'a> {
                 continue; // the generic was never substituted — earlier errors
             };
             // the TEMPLATE law: a `#<param>` placeholder instantiation
-            // (a generic wrapper's own field laying out its class
+            // (a generic wrapper's own field laying out its struct
             // template) defers admission — the real argument's check
             // fires at the CONSUMER's instantiation, where the
             // placeholder is spelled

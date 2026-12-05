@@ -109,7 +109,7 @@ const FRAGMENTS: &[&str] = &[
     "{\n",
     "\u{feff}",
     "pub ",
-    "class ",
+    "struct ",
     "impl ",
     "use core::{ };",
 ];

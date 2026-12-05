@@ -98,7 +98,7 @@ against the reference in `workloads/expected.json`.
 | `strview` | the `nmapset-str` six-phase churn with keys carved as fixed-width windows of ONE generated parent string, over the **primitive** `map<str, i32>` (the range lanes retired; see the performance log) | n = 50 000, parent = 600 000 chars | checksum `1264308351` — disclosed: the SAME value as the `nmapset-str` pin, because the formula reads counters + the value sum only (key content is invisible to it) |
 | `refvals` | a **record-valued** map `map<i64, Pt>` — the suite's only ref-V row (rut records are shared cells — the sharing regime, `docs/src/reference/by-reference-and-nullable.md`): insert/overwrite churn with a fresh `Pt` per put, hit-heavy gets (5:1), **read-modify-write through the alias** (a field write through the get-returned reference; the checksum depends on the write-through), and a grow-heavy sweep through every load-factor boundary (the growth is the primitive table's own; the sweep still crosses every boundary). K = i64 holds the hash term constant so the row isolates VALUE-side costs. (The refval-exp batch's phase-1 `refcolumn` twin re-spelled this exact op stream over an experimental host val column; phase 2 measured it SLOWER and the experiment was REVERTED — see the verdict log. The `refvals` row and its analysis are permanent.) | n = 100 000, grow sweep 200 000 (~1.32 M map ops, ~650 k record mints) | checksum `140052990000` |
 | `checkedadd` | the **`(T, ok)` pair economy**, isolated (err-channel phase 1): a hot loop of `a.checked_add(b)` calls through a helper fn (the callee/caller shape every `(T, err)` return rides — one `makerecord` mint per call), destructured `let (v, ok) = …`; `v` accumulates into an i64 wrapping checksum and the `ok == false` arm is counted separately and folded into the SAME checksum — both lanes are load-bearing, so a lowering that silently drops either moves the pin. Inputs make the overflow arm deterministic and rare-but-nonzero (b = i64::MAX − 1000, a sweeps [−1024, 1023] → 23 of 2048 calls overflow). The value lane is ±2⁶³-scale, so the .js twin accumulates in BigInt (exact i64 wrapping; a double cannot represent one term) | 10M checked ops | checksum `-10015207202` |
-| `strbuild` | the **std strbuild pkg's** row (the strbuild batch, survey §5 pre-registered): the two-phase builder workload — phase A churns ONE builder pre-sized to a 64-byte hint with n = 2²⁰ LCG-drawn fragments (the knucleotide constants, seed 42) of lengths {1,3,5,7,9} — odd sizes straddle the 8-byte class rounding, and the documented geometric grows ride INSIDE the measurement; phase B takes ONE `build()` on the ~5 MB doc (the amortized pattern, json's writer shape) plus m = 2¹⁶ per-fragment `with_cap(hint)` → append → `build()` mints (the `quote_slow` shape, so the materialization cost is visible per call). The checksum folds round-tripped COUNTS + 32 grid-sampled content-exact fragments re-sliced from the BUILT doc + per-build content equality (values-not-lexemes, the json-roundtrip precedent); the .js twin rides `Array#join` (the idiom choice disclosed on the twin's header; a single-piece build answers the piece itself) | 4 rounds × (2²⁰ + 2¹⁶) | checksum `-1259380140398818172` |
+| `strbuild` | the **std strbuild pkg's** row (the strbuild batch, survey §5 pre-registered): the two-phase builder workload — phase A churns ONE builder pre-sized to a 64-byte hint with n = 2²⁰ LCG-drawn fragments (the knucleotide constants, seed 42) of lengths {1,3,5,7,9} — odd sizes straddle the 8-byte struct rounding, and the documented geometric grows ride INSIDE the measurement; phase B takes ONE `build()` on the ~5 MB doc (the amortized pattern, json's writer shape) plus m = 2¹⁶ per-fragment `with_cap(hint)` → append → `build()` mints (the `quote_slow` shape, so the materialization cost is visible per call). The checksum folds round-tripped COUNTS + 32 grid-sampled content-exact fragments re-sliced from the BUILT doc + per-build content equality (values-not-lexemes, the json-roundtrip precedent); the .js twin rides `Array#join` (the idiom choice disclosed on the twin's header; a single-piece build answers the piece itself) | 4 rounds × (2²⁰ + 2¹⁶) | checksum `-1259380140398818172` |
 
 `sieve`, `quicksort`, `matrix-mul`, `mandelbrot`, `fannkuch`, `nbody` and
 `spectral-norm` follow the standard algorithms (fannkuch and nbody to the
@@ -148,7 +148,7 @@ touch to any surviving row.
   admitted): use the primitive `map<K, V>` (a set is `map<K, nil>`);
   a key outside the admitted set encodes canonically to `bytes`, or
   vendors the old `mapset` source from git history. The `nmapset`
-  classes still exist until the std cut but consumers no longer need
+  structs still exist until the std cut but consumers no longer need
   them.
 - The four map rows keep the deleted twins' exact checksums
   (`734932704` / `1264308351` / `21500055` / `2198604`) — they were
@@ -217,7 +217,7 @@ The json-perf batch's phase 1 (rut-side only, zero engine change —
 the phase-0 survey is this batch's pre-registered record). One change
 landed, in `rut/json`'s writer alone: per-event
 output no longer appends the accumulator one field-append each.
-The survey's §4 A/B measured the class-field accumulator shape ~750x
+The survey's §4 A/B measured the struct-field accumulator shape ~750x
 slower per append than a local (the rc==1 in-place append path does
 not fire through a field, so each event copied the WHOLE accumulator —
 ~6 GB of memcpy per rep at this doc's scale, invisible to fuel). The
@@ -282,15 +282,15 @@ phase 2:
   spelling (`encode_utf8(s)` on today's surface, `.encode()` in the
   batch's own surface) replaces the per-codepoint slice-per-char walk
   (`slice(i,i+1).code()` then; `code_at(i)` is the surviving read)
-  exactly (continuation octets cannot alias the three escape classes),
+  exactly (continuation octets cannot alias the three escape structs),
   but it measured +84 ops/call (writer micro: 18.7 → 26.3 M) and
   +1.96 M fuel/rep on the row with no exec win — rut's `bytes`
   indexing is fuel-expensive per read. The survey's gap list landed:
   `code_at` is the ambient codepoint read. The fused host-side
-  class-scan the same batch added (`str.scan(from, set)`) was later
+  struct-scan the same batch added (`str.scan(from, set)`) was later
   RETIRED by the ambient-vocabulary law — the fused member is gone;
   tokenizing is an explicit `code_at` walk over a caller-owned
-  `[u8]` class table (the shape json's reader spells). With that, the
+  `[u8]` struct table (the shape json's reader spells). With that, the
   "charset-scan call sites" lever stays measured EMPTY, and the
   writer's `quote_slow`/`unescape`/`lit` slice-per-char walks stay
   as-is — recorded, not approximated.
@@ -320,22 +320,22 @@ never learns json exists:
   so the WHOLE loop must leave the interpreter; a one-lookup-at-a-time
   primitive is worthless). Walks codepoints from `from`, classifies
   each through the caller's `[u8]` table (`set[min(cp, len-1)]`, `0`
-  keeps scanning), stops at the first nonzero class, and returns the
-  packed pair `(stop << 8) | class` — one rut call per token boundary,
+  keeps scanning), stops at the first nonzero struct, and returns the
+  packed pair `(stop << 8) | struct` — one rut call per token boundary,
   O(calls) not O(bytes-in-rut). New `StrScan` native.
 - **`str::starts_with(from, head)`** — the prefix test at a codepoint
   offset, compared host-side (gap 3's starts-with half; `lit()`
   becomes one call with zero per-index cells). New `StrStartsWith`
   native.
 - **`StrBuf`** — the growable string builder (gap 4): a `builtin
-  class` over an engine-owned UTF-8 block, constructed `StrBuf(cap)`
+  struct` over an engine-owned UTF-8 block, constructed `StrBuf(cap)`
   (pre-sizing — gap 4's second half, the phase-1 residual), with
   `push(s)`/`push_code(c)` appends that mutate the builder's own block
   in place (geometric growth, amortized O(1)), an O(1) tracked
   `len()`, and `finish()` as the ONE materialization. New
   `StrBufNew`/`StrBufPush`/`StrBufPushCode`/`StrBufLen`/`StrBufFinish`
   natives and a `CellData::StrBuf` payload (own() deep-copies;
-  assignment shares, the class law).
+  assignment shares, the struct law).
 - **The codepoint split re-rides (gap 5)**: `JsonReader::of` no longer
   materializes a `[?u32]` column — no per-codepoint walk, no column
   alloc + drop; the reader is a direct cursor over `src`, and the
@@ -417,7 +417,7 @@ checksum proves it); the engine grows 11 pins
 scan result, the `set[min(cp, len-1)]` table rule over ASCII and
 non-ASCII, a scan-vs-table parity sweep over all 256 codepoints,
 starts_with boundaries, the builder's byte-exact accumulation across
-40k appends, pre-sizing, push_code's U+FFFD rule, the class aliasing
+40k appends, pre-sizing, push_code's U+FFFD rule, the struct aliasing
 law, and a scan+builder round trip.
 
 ## Performance log — json-roundtrip: the json-perf batch phase 3, the str-op width question — measured, answered NO, REVERTED (Sep 2026)
@@ -445,7 +445,7 @@ stream is):
 | `StrStartsWith` | 9,000 | mean 4.2-octet head, one memcmp |
 | `StrBufFinish`/`New` | 3 / 3 | one materialization per rep |
 
-(The four class tables — `qt`/`tok`/`dig`/`stp`, 257 entries each —
+(The four struct tables — `qt`/`tok`/`dig`/`stp`, 257 entries each —
 were keyed separately in the histogram; every one of them stays in the
 0–7-byte buckets.)
 
@@ -2018,13 +2018,13 @@ sidecar)? Searched the RFCs and the compiler honestly:
   syntax routes a user generic's prim-ness into a body branch.
 
 **Verdict (§0.5): dual-mode NOT expressible → the fallback runs.** Phase 2
-lands a PUBLIC prim-val map class in nmapset over the phase-1 host val
+lands a PUBLIC prim-val map struct in nmapset over the phase-1 host val
 column: **`PrimMap<K requires i8 | i16 | i32 | i64 | u8 | u16 | u32 |
 u64 | bool | str | bytes, V requires i64 | u64 | f64 | bool>`** — the
 name follows the plan's own example; K keeps the closed union (host
 hashing unchanged), V is the four repr-distinct raw kinds that ride the
 u64 val lane. `HashMap` stays untouched (sidecar path, ref-V law, all
-laws); `get -> ?V` semantics preserved in the prim class (fresh opt per
+laws); `get -> ?V` semantics preserved in the prim struct (fresh opt per
 hit, round2's primitive-store law); the vals sidecar is absent by
 construction there. Constraints confirmed: a bench row may switch to
 `PrimMap` only under §0.1 — its checksum MUST still equal its pinned
@@ -2134,11 +2134,11 @@ clean apart from those; scratch under
 
 Phase 0c's verdict runs the §0.5 fallback: a PUBLIC prim-val map over
 the phase-1 column, `HashMap` untouched. The consumer shape is three
-classes in `nmapset` — `PrimMapI64<K>` / `PrimMapU64<K>` /
+structs in `nmapset` — `PrimMapI64<K>` / `PrimMapU64<K>` /
 `PrimMapF64<K>` (each generic over the SAME closed key union, vals
-fixed by the class) — not the plan-letter single `PrimMap<K, V>`, and
+fixed by the struct) — not the plan-letter single `PrimMap<K, V>`, and
 not the four-lane V union: two language facts, verified empirically
-and recorded in the class header comment:
+and recorded in the struct header comment:
 
 - **The get-side reinterpret has no spelling in a V-generic body.** The
   set direction is value-carried (a `v: V` would dispatch a lane method
@@ -2148,7 +2148,7 @@ and recorded in the class header comment:
   params are not expressions (`V::dec(raw)` / `i64::dec(raw)` both
   diagnose "unknown name"; there is no `::` path syntax), there is no
   `as V` cast to a type param, and the union bound is admission only,
-  never per-member divergence (the phase-0c finding). Each class body
+  never per-member divergence (the phase-0c finding). Each struct body
   therefore spells its two concrete reinterprets.
 - **The bool lane is deferred, not dropped silently.** `?bool` cannot
   serve the `get -> ?V` nil law in today's checker: a `?bool` value
@@ -2205,7 +2205,7 @@ expected.json moved; no VERSION bump anywhere.
   program answers the same `2598000` (the phase-1 column-law number);
   the prim get semantics (fresh opt per hit, held copies keep
   pre-replace bits, remove doesn't touch held copies) are identical on
-  both classes, both directions.
+  both structs, both directions.
 - **Headline, same-session interleaved 10 rounds × 7 fresh-VM iters,
   order alternated**: nmap-primmap **61.40 ms** exec (60.7–65.1) vs
   nmapset-int **68.93 ms** (67.5–71.4) — round ranges non-overlapping,
@@ -2213,7 +2213,7 @@ expected.json moved; no VERSION bump anywhere.
   ~−12.5 ns per map op). The phase-0b model predicted the column's
   one-line-per-op win at ≤ ~20 ns/op; the measured net lands at ~60 %
   of the naive drain+sidecar model, the honest residual being the
-  added val crossing per op (~10 ns class) and the column's own cache
+  added val crossing per op (~10 ns struct) and the column's own cache
   line. Heap: **1,966,551 → 324 B** — the `[?V]` sidecar is GONE (the
   column is plain Rust, invisible to cell accounting; the residue is
   the logger + the +24 B table box). For absolute placement: the box
@@ -2243,7 +2243,7 @@ with a str-keyed PrimMap riding the s lane. Workspace green (77 suite
 runs, 468 tests, zero failures; was 76/460). Files:
 `crates/rut-std/src/nmap.rs` (the f64 crossings + bit-pattern test),
 `rut/nmap_host/nmap.d.rut` + the CLI fixture mirror (+2 decls),
-`rut/nmapset/nmapset.rut` (the three classes + the header story),
+`rut/nmapset/nmapset.rut` (the three structs + the header story),
 `crates/rut-driver/tests/nmap_primmap.rs` (new), the three
 `nmap-primmap` bench files + the expected.json line, this section.
 Scratch under `/tmp/opencode/batch-nmapset-round3/p2/`.
@@ -2352,7 +2352,7 @@ ops). No performance claim is made for any row without a same-run pair
 behind it.
 
 Recorded here so the close-out is complete: the SHAPE DEVIATION stands
-as ratified in the phase-2 section (three lane classes
+as ratified in the phase-2 section (three lane structs
 `PrimMapI64/U64/F64<K>` — the V-generic get-side reinterpret is
 unspellable: no no-self trait call on primitives, no `as V`, union
 bounds admission-only). The **bool lane is DEFERRED, not dropped
@@ -2561,12 +2561,12 @@ costs — so both record and type are DEFERRED, and the plan's
 "crossing acceptance" law lands as: the sv lanes accept any `str` as
 the parent, including a slice view (flattens to the root — tested).
 
-**§0.6 answered: no view-keyed twin class is needed.** The keys stay
+**§0.6 answered: no view-keyed twin struct is needed.** The keys stay
 `str`-kind; the sv lanes are an s-lane overload — the wrapper
 `HashMap<str, V>` gains range-taking methods (`get_range`/
 `put_range`/`has_range`/`remove_range` or the phase-2 naming) over
 the same host table. The PrimMap precedent does not apply: PrimMap
-split classes over the VAL kind (a get has no V value to dispatch
+split structs over the VAL kind (a get has no V value to dispatch
 through); here nothing splits — the key type is unchanged and the
 stored key remains an owned host copy, so "stored view keys pin their
 parents" is satisfied trivially (nothing rut-side is stored) and the
@@ -2656,10 +2656,10 @@ and the equal-content `slice` key are THE SAME key through either
 spell (same recorded FNV-1a, same slot, same iteration position).
 
 Shape reasoning, recorded in the pkg header: **no view-keyed twin
-class** — keys stay `str`-kind and the sv lanes are an s-lane overload
-(§0.6; PrimMap's class split was over the VAL kind, where a get has no
+struct** — keys stay `str`-kind and the sv lanes are an s-lane overload
+(§0.6; PrimMap's struct split was over the VAL kind, where a get has no
 `V` value to dispatch through — that pressure does not exist here).
-The methods sit on the GENERIC class because rut has no
+The methods sit on the GENERIC struct because rut has no
 per-instantiation divergence (the union bound is admission only — the
 round3 phase-0c verdict); the CONTRACT is `K = str` (the only key type
 with a range spelling), with `off`/`len` in bytes — note `str::slice`
@@ -3087,7 +3087,7 @@ section. Scratch (stubs, phase clones, pair JSONLs, guard runs):
 
 ## Performance log — refcolumn phase 1: the experimental surface (Sep 2026)
 
-The experiment itself, additive only (plan §0.1): ONE class, TWO
+The experiment itself, additive only (plan §0.1): ONE struct, TWO
 crossings, ONE row — revert is one commit deleting the three.
 
 - **The crossings** `map_val_set_o(m, slot, v: opaque)` /
@@ -3116,7 +3116,7 @@ crossings, ONE row — revert is one commit deleting the three.
   the drained SET of independent pairs, never an order; same pairs,
   same `-1` drain end, same op count. A new unit test pins
   `size_of::<NativeTable>() == 144` as the tripwire.
-- **The class** `nmapset::RefMap<K requires <the closed key union>, V>`
+- **The struct** `nmapset::RefMap<K requires <the closed key union>, V>`
   — the PrimMap precedent's third family, keys on the same typed lanes
   (per-instantiation monomorphization), values in the column. Header
   documents: for REFERENCE V; prim V belongs on PrimMap (V is
@@ -3918,11 +3918,11 @@ costs the directive names:
 
 - **Phase A — churn**: ONE builder pre-sized `with_cap(64)`; an LCG
   (the knucleotide constants, seed 42) draws fragment lengths from
-  {1, 3, 5, 7, 9} — odd sizes straddle the 8-byte class rounding —
+  {1, 3, 5, 7, 9} — odd sizes straddle the 8-byte struct rounding —
   n = 2²⁰ appends per round, fragment content a repeated letter per
-  length class (derivable, so the fold verifies content, not just
+  length struct (derivable, so the fold verifies content, not just
   counts). The 64-byte hint forces the documented geometric grows
-  (log₂(5.2 MB / 64 B) ≈ 16 class-rounded events per round) — growth
+  (log₂(5.2 MB / 64 B) ≈ 16 struct-rounded events per round) — growth
   is INSIDE the measurement.
 - **Phase B — build**: ONE `build()` on the ~5.2 MB doc per round (the
   amortized pattern — json's writer shape), plus the
@@ -3995,7 +3995,7 @@ rejected:
 
 - **The mint-elimination restructure (quote writing straight into the
   writer's accumulator), fuel-priced on a scratch A/B** (the
-  `quote_slow` anatomy as a class field — json's `JsonWriter` shape —
+  `quote_slow` anatomy as a struct field — json's `JsonWriter` shape —
   local mint + 13 appends + build + one field append, vs 15 direct
   field appends; 100k strings, exact op counts): shape1 fuel
   33,600,581, shape2 fuel **34,600,581 = +10.000 ops/escaped string
@@ -4009,7 +4009,7 @@ rejected:
   correct.
 - **The instance-cell hop, the arg re-bind, and the static-mint P1.3
   gap are engine-lowering mechanisms** (a receiver-cell forwarding
-  lowering; a CallNat-ABI re-bind elision; static class-fn mint
+  lowering; a CallNat-ABI re-bind elision; static struct-fn mint
   eligibility in the P1.3 splicer). THE MENU (recorded, not
   engine-hopped): landing any of the three takes the +432,024 back —
   the append pair alone is ~432,006 ops/iter — and would retrospectively
@@ -4077,8 +4077,8 @@ old+new block coexistencies, so the watermark moves UP where builders
 are mid-sized. The factor is not a free knob: it moves every
 builder-heavy row's heap pin in BOTH directions (a full-suite re-pin
 bill) for an exec effect indistinguishable from build noise. Reverted;
-the power-of-2 factor's alignment with the block-store class list
-(16→2048 exact powers of two) and with malloc's size classes is
+the power-of-2 factor's alignment with the block-store struct list
+(16→2048 exact powers of two) and with malloc's size structs is
 recorded as load-bearing.
 
 **Candidate 5 (share/copy is the law): held — nobody optimized a copy
@@ -4129,8 +4129,8 @@ with the current method.
 The public keyed-collection surface became ONE family — `HashMap<K, V>`
 / `HashSet<T>` — with the VAL TYPE selecting the storage: rows
 `HashMap<K, i64>` / `HashMap<K, u64>` / `HashMap<K, f64>` resolve
-concrete-first to the prim-val classes (the val column), and any other
-`V` instantiates the generic class (the `[?V]` sidecar). The prim lane
+concrete-first to the prim-val structs (the val column), and any other
+`V` instantiates the generic struct (the `[?V]` sidecar). The prim lane
 names are nmapset-internal now. This section appends; the perf-log
 records above are their batches' history and keep their spellings (the
 strbuild precedent).
@@ -4139,9 +4139,9 @@ strbuild precedent).
 rows, generalized to the per-instantiation row form): the alias resolves to
 the TARGET's TypeId BEFORE any table work (the no-IR law — unions never
 intern a runtime kind, `docs/src/reference/type-aliases.md`) —
-`HashMap<i32, i64>` IS the val-column class the primmap row always ran,
+`HashMap<i32, i64>` IS the val-column struct the primmap row always ran,
 the same descriptor, the same IR, the same crossings. The
-`nmap-primmap` source re-spelled the val column's direct class name →
+`nmap-primmap` source re-spelled the val column's direct struct name →
 `HashMap<i32, i64>` (constructor mint included) and every pin held
 BIT-IDENTICALLY on
 the rebuilt release binaries:
@@ -4176,7 +4176,7 @@ admits no members again (a generic head is a parse error), the
 concrete-shadows-generic duplicate-name lift is gone, and the three
 `pub type HashMap<K, ..>` row decls left `rut/nmapset/nmapset.rut`.
 The row SPELLINGS survive everywhere (`HashMap<i32, i64>` is the
-generic class now) and re-seat to the `[?V]` sidecar by resolution —
+generic struct now) and re-seat to the `[?V]` sidecar by resolution —
 the hashmap-surface flip run in reverse. Because the MECHANISM changed
 (not the spelling), the rename theorem does not apply: what holds is
 that checksums fold the op stream, which does not move — so every
@@ -4199,7 +4199,7 @@ unchanged): `nmapset-int` 734932704 (fuel 20,703,284, heap 1,966,551),
 (13,267,176 / 551). `expected.json` was NOT touched by this batch —
 checksums only, all equal, the pin is the gate. json's three val
 impls folded into the generic map impl (without the rows a generic
-impl and a partial-instantiation impl over one class collide at
+impl and a partial-instantiation impl over one struct collide at
 link); decoded values unchanged, the bytes-key diagnostic text held
 verbatim.
 
@@ -4217,9 +4217,9 @@ wrapper (596 → 310 lines, `inline = true` so every consumer's splice
 shrank with it): the sentinel grow loops (7 copies) and the sidecar
 relocation drain (2 copies) are GONE from rut — the sidecar is
 handle-indexed, append-only, doubled only when births outgrow the
-pre-size. The `PrimMap*` classes died with the batch (unreached since
+pre-size. The `PrimMap*` structs died with the batch (unreached since
 the type-name-law repeal — every spelling resolves to the family
-class) and the `nmap-primmap` twin RETIRED with them: it had measured
+struct) and the `nmap-primmap` twin RETIRED with them: it had measured
 the column lane until the repeal, then the sidecar's i64-val variant
 of `nmapset-int` (fuel 20,903,285 / heap 3,539,324 B at its last
 receipt) — zero coverage lost. The retirement set:

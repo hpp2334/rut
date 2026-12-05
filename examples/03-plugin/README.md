@@ -24,7 +24,7 @@ where **both opaque directions** meet:
   handed to `init` as the plugin's
   view of the server. `subscribe` and `emit` are that box's callbacks.
 
-## The layering — callbacks at the edges, classes in the middle
+## The layering — callbacks at the edges, structs in the middle
 
 ```
 RUST biz (main / tests)      →  typed Plugin methods, no vm.call

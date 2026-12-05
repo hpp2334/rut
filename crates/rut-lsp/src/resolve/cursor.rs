@@ -13,7 +13,7 @@
 //!    access — the typing edge carries no member yet);
 //! 6. a multi-segment `::` path, value or type position; a pattern path
 //!    names its head's type and its tail's member;
-//! 7. a name position (a lone path segment, a struct-literal label —
+//! 7. a name position (a lone path segment, a record-literal label —
 //!    which carries its literal — a single type-slot segment);
 //! 8. otherwise nothing — a keyword, an operator, whitespace.
 //!
@@ -22,7 +22,7 @@
 
 use rut_ast::{
     AnyHandle, ExprRef, ForCNode, ForOfNode, IdentId, LetStmtNode, ParamNode, PatPathNode,
-    PathNode, PathSeg, SelfNode, SelfTyNode, StructLitNode, TyPathNode, UseNode,
+    PathNode, PathSeg, RecordLitNode, SelfNode, SelfTyNode, TyPathNode, UseNode,
 };
 
 use rut_lexer::span::Span;
@@ -75,7 +75,7 @@ pub(crate) enum Cursor {
         recv: Recv,
         name: Option<IdentId>,
     },
-    /// a name position: a lone path segment, a struct-literal label,
+    /// a name position: a lone path segment, a record-literal label,
     /// a type-slot segment
     Name {
         id: IdentId,
@@ -85,7 +85,7 @@ pub(crate) enum Cursor {
         /// its import slot with it; the hover lanes key on the name
         /// either way
         is_ty: bool,
-        /// the struct literal the name is a field label of (`Some`),
+        /// the record literal the name is a field label of (`Some`),
         /// else `None` — the label lane's member door keys on it
         field_of: Option<AnyHandle>,
     },
@@ -232,7 +232,7 @@ fn classify(w: &World, file: FileId, ast: &rut_ast::Ast, h: Option<AnyHandle>, p
     //    decides the key's meaning: a DATA literal's key is a field
     //    label (the member lane), a MAP literal's key is a value use
     //    (the name lanes), aliases included.
-    if let Some(sl) = h.downcast::<StructLitNode>() {
+    if let Some(sl) = h.downcast::<RecordLitNode>() {
         let is_map = crate::resolve::member::record_lit_is_map(w, file, sl.any());
         for fi in &sl.get(ast).fields {
             if let Some(f) = fi.field {

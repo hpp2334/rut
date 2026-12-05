@@ -41,14 +41,14 @@
 // (the old "what is not an atom" list shrinks to nothing).
 //
 // THE MACHINE AS MUTATIONS (the survey §1.3 mutation-atom rejection is
-// overturned — its recorded reason predates first-class fns): every
+// overturned — its recorded reason predates first-struct fns): every
 // multi-step write is a mutation fn whose ctx exposes get + set; all
 // writes land in the ONE write lane inside the store. The answers stay
 // DATA ((line, err) — the entry-err shape); the timers stay OUT (the
 // mutations never touch the clock — the app books tim_after from the
 // returned Req). view NEVER writes (the survey §4.2 law, kept).
 //
-// THE TURN SHAPE (kept): one door per event class, one paint per turn, the
+// THE TURN SHAPE (kept): one door per event struct, one paint per turn, the
 // ONE keyed-diff render. The FLUSH IS GONE (pull-on-read): paint does
 // no flush — the view's first get computes what this turn's writes
 // staled, at most once per write-set. The status line reads

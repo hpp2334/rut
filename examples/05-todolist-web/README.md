@@ -15,7 +15,7 @@ the loop; rut owns the state.
 
 The page's UI is not hand-built DOM: the app composes **widgets**, and
 the framework's keyed diff lowers them to those same ten crossings.
-Biz speaks widgets, handles and mutations; tags, class tokens,
+Biz speaks widgets, handles and mutations; tags, struct tokens,
 listener ids and the patch loop are the framework's private business —
 literally: the store's machinery is module-private to `ui`, and biz
 cannot name it even to import it.
@@ -53,7 +53,7 @@ host-enqueued turns through doors named for their events. The pattern:
   (`tests/store_probe/`, `use app::{World, world_boot, Todo}`);
   the law gate counts the module's exports and fails on a fourth.
 * **every asynchronous fact enters through a DOOR NAMED FOR ITS
-  EVENT.** One door per class — `on_click`/`on_input` for DOM events
+  EVENT.** One door per struct — `on_click`/`on_input` for DOM events
   (the glue owns the listener rows and derives the export from the
   row's event name), `on_timer` for the clock; the host is the only
   writer of the queue (a FIFO with a re-entrancy guard — `events are
@@ -98,14 +98,14 @@ makes a UI a VALUE:
   cell.
 * **the lowering is framework-private and total.** `view` returns go
   through `t1_render`, whose diff lowers through ONE table mapping
-  each kind to its tag, class tokens and event — `check` lowers to
+  each kind to its tag, struct tokens and event — `check` lowers to
   `button[role=checkbox]` with the `t1-check--on/--off` token, `col`
   to `div.t1-col`. A control with children, a Text without a variant,
   or a listener without an event mutation is a LOUD lowering panic.
 * **the keyed diff patches in place.** Match children by key
   (`.key(...)`, defaulting from `.hook(...)`) with PATH keys, fire
   only deltas: nothing changed = nothing fires, a toggle is exactly
-  one class-token patch, a reorder is re-appends (appendChild moves),
+  one struct-token patch, a reorder is re-appends (appendChild moves),
   gone keys retire their listeners. No clear-and-rebuild paint
   exists — which is also what makes the CSS transitions in
   `index.html` possible: nodes survive long enough to animate.
@@ -126,7 +126,7 @@ makes a UI a VALUE:
   verb left is `m.run(arg)` at the timer door.
 * **styling is a token contract.** `index.html`'s stylesheet keys
   ONLY the lowered tokens (the `t1-*` families, the fixed utility
-  ladder, variant tokens); the app spells no class and the stylesheet
+  ladder, variant tokens); the app spells no struct and the stylesheet
   names no widget field. The lowering table IS the styling contract,
   and
   the twin asserts it.
@@ -181,7 +181,7 @@ store.recompute_count() / store.deps_of<V>(a.as_readable())       observability
   no dirty set, no refresh — the survey's turn-boundary refresh is
   retired; `paint` has no flush line, and the view's first get
   computes what this turn's writes staled.
-* **deps are DISCOVERED, never declared.** A derive is a first-class
+* **deps are DISCOVERED, never declared.** A derive is a first-struct
   fn — `store.derive(fn (ctx) -> str { ... })` — and the `ctx.get`
   calls inside it ARE the dependency declaration, recorded as a side
   effect of answering each read, re-discovered fresh on every
@@ -225,7 +225,7 @@ generation rail (a cached derived is servable iff its recorded
 generations still match); DISCOVERED deps (tur's tracker-stack shape —
 the read records the edge); the in-flight cycle guard (returned:
 discovered edges admit cycles); mutation atoms with the `{get,set}`
-ctx (returned as the MutCtx — its rejection predates first-class fns);
+ctx (returned as the MutCtx — its rejection predates first-struct fns);
 equality-skip on the `str` lane (type-directed `==`; the general lane
 never skips); cells a store MATERIALIZES, never globals.
 
@@ -376,7 +376,7 @@ shape-annotated call sites
 (`ctx.get<[domain::Todo]>(items$.as_readable())` — the fork's
 annotation law,
 [functions, closures, generics](../../docs/src/reference/functions-closures-generics.md)),
-first-class fns as values
+first-struct fns as values
 (`store.derive` / `store.mutation`
 take fn literals; `opaque::downcast` unwraps the erased program at the
 trust boundary, [opaque](../../docs/src/reference/opaque.md)), literal structs (`World`,
@@ -531,7 +531,7 @@ real):
   vocabulary (the store's public names + the widget type +
   `t1_mount`/`t1_render`/`t1_event` + `capture` + the component constructors +
   `web`'s ONE crossing `tim_after`) with per-name pins; no `Node`, no
-  `ui_`, no class writes, no tag literals or DOM method names (whole
+  `ui_`, no struct writes, no tag literals or DOM method names (whole
   file, comments included, no whitelist); the widgets are the whole
   UI story and PULL is the freshness (one `t1_render(`, no `refresh`
   anywhere in biz, the view reads and never writes); and the

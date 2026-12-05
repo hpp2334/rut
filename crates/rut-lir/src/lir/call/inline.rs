@@ -13,14 +13,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// completed substitution. That full substitution resolves the
     /// callee's signature AND keys the Inst, so a method's parameter
     /// registers are typed per instantiation in the monomorphized frame —
-    /// v1's class-instantiation-only typing is what left a generic
+    /// v1's struct-instantiation-only typing is what left a generic
     /// method's `Readable<T>` parameter unresolved (the stale-wrong-value
     /// frames the spike0 e-cluster died of).
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     pub(crate) fn compile_inherent_call(
         &mut self,
         dname: IdentId,
-        class_args: Vec<TypeId>,
+        struct_args: Vec<TypeId>,
         self_ty: TypeId,
         mnode: Handle<MethodDeclNode>,
         rreg: u16,
@@ -29,14 +29,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         _expected: Option<TypeId>,
         sp: rut_lexer::span::Span,
     ) -> TcResult<TypeId> {
-        // the decl name may be a class (generics substitute) or an
+        // the decl name may be a struct (generics substitute) or an
         // enum (concrete — the empty substitution)
-        let class_subst: Vec<(IdentId, TypeId)> = match self.ctx.find_data(dname) {
+        let struct_subst: Vec<(IdentId, TypeId)> = match self.ctx.find_data(dname) {
             Some(d) => d
                 .generics
                 .iter()
                 .cloned()
-                .zip(class_args.iter().cloned())
+                .zip(struct_args.iter().cloned())
                 .collect(),
             None => vec![],
         };
@@ -61,10 +61,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         // the method's own generics: the site's explicit list gates
         // first (the arity + resolution law — the helper), then the
-        // resolved args join the class's substitution
+        // resolved args join the struct's substitution
         let decl_generics: Vec<IdentId> = md.generics.clone();
         let site_args = self.check_method_generics(mname, decl_generics.len(), &generics)?;
-        let mut subst = class_subst.clone();
+        let mut subst = struct_subst.clone();
         for (g, t) in decl_generics.iter().zip(site_args) {
             subst.push((*g, t));
         }
@@ -251,7 +251,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 iface_origins.push(arg_tys[i]);
             }
         }
-        // small instance methods inline at the call site: a class's
+        // small instance methods inline at the call site: a struct's
         // `push`/`pop` are rut code, so an interpreted frame per call
         // is the cost of the design; inlining removes it
         // (generic methods never inline — the generic-method gate inside)
@@ -306,7 +306,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn try_inline_method(
         &mut self,
         dname: IdentId,
-        class_subst: &[(IdentId, TypeId)],
+        struct_subst: &[(IdentId, TypeId)],
         self_ty: TypeId,
         mnode: Handle<MethodDeclNode>,
         mname: IdentId,
@@ -318,7 +318,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> bool {
         let _ = (
             dname,
-            class_subst,
+            struct_subst,
             self_ty,
             mnode,
             mname,
@@ -380,17 +380,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         let saved_self_ty = self.self_ty;
         let saved_subst = std::mem::replace(&mut self.subst, subst.to_vec());
-        let saved_class = self.current_class;
+        let saved_class = self.current_struct;
         let saved_ret = self.ret_ty;
         let saved_inline_ret = self.inline_ret;
         let saved_inline_self = self.inline_self;
         let saved_ub = std::mem::take(&mut self.union_bounds);
         let saved_us = std::mem::take(&mut self.union_syms);
         // the callee's union-spelled bounds gate the spliced body (RFC
-        // 0043 §3) — a free fn has no class
+        // 0043 §3) — a free fn has no struct
         self.arm_union_bounds(&fd.bounds, None);
         self.self_ty = None;
-        self.current_class = None;
+        self.current_struct = None;
         self.ret_ty = ret_ty;
         let base = self.locals.len();
         let params: Vec<ParamRef> = fd.params.clone();
@@ -437,7 +437,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         self.locals.truncate(base);
         self.self_ty = saved_self_ty;
         self.subst = saved_subst;
-        self.current_class = saved_class;
+        self.current_struct = saved_class;
         self.ret_ty = saved_ret;
         self.inline_ret = saved_inline_ret;
         self.inline_self = saved_inline_self;

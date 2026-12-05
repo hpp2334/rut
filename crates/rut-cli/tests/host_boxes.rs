@@ -5,7 +5,7 @@
 //! trap), a returned handle is the SAME handle (sharing, not a copy) — and
 //! the payload's `Drop` runs when the box's rc hits 0.
 //!
-//! The drop-timing flow drives the box through a wrapper-class record as
+//! The drop-timing flow drives the box through a wrapper-struct record as
 //! well as direct host calls — the record's field retain releases with the
 //! record at rc-0, so the payload's `Drop` runs with the last handle even
 //! with the wrapper in the mix (the recursive field walk).
@@ -20,10 +20,10 @@ use rut_vm::{Opaque, OpaqueRef, Trap};
 const SRC: &str = r#"
 use boxes::{ store_new, store_set, store_get, store_size };
 
-// the wrapper class (the Logger pattern): one opaque field,
+// the wrapper struct (the Logger pattern): one opaque field,
 // one host fn call per method — the Rust payload never leaks into rut
-class Store {
-    h: opaque;
+struct Store {
+    pub h: opaque;
 
     fn adopt(h: opaque) -> Self { return Self { h: h }; }
     fn set(self, k: str, v: i64) -> nil { store_set(self.h, k, v); }
@@ -166,7 +166,7 @@ fn host_boxes_hold_any_rust_type() {
     // in the VM heap as long as either side holds a reference
     let held: OpaqueRef = vm.call("make", ()).unwrap();
 
-    // drive it from rut, both through the wrapper class and direct — the
+    // drive it from rut, both through the wrapper struct and direct — the
     // wrapper's records release the box's field retain when they die, so
     // this is the flow that needs the recursive field release to hold
     vm.call::<_, ()>("wrap_put", (held.clone(), "via-wrapper", 1i64))
@@ -260,13 +260,13 @@ fn host_boxes_hold_any_rust_type() {
 
 #[test]
 fn record_fields_release_at_rc0() {
-    // the direct proof of the recursive field release: pure rut, class
+    // the direct proof of the recursive field release: pure rut, struct
     // instances with `str` / `opaque` / `[str]` fields created and
     // dropped in a loop — before the fix every record leaked its fields'
     // references and the heap climbed by ~n cells; now it returns to
     // baseline (plus the run's immortal singletons).
     let src = r#"
-class Node {
+struct Node {
     name: str;
     tag: opaque;
     tags: [str];

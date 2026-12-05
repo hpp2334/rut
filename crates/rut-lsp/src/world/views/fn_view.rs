@@ -1,8 +1,8 @@
 //! [`FnView`] — a fn view: a free fn (a crossing `host fn` row
 /// included — one node per kind, the linkage rides the modifier
 /// chain), or a type-body method (the owner derives from the parent
-/// class/struct decl).
-use rut_ast::{AnyHandle, Ast, ClassNode, FnNode, MethodDeclNode, ParamRef, StructNode, Vis};
+/// struct decl).
+use rut_ast::{AnyHandle, Ast, FnNode, MethodDeclNode, ParamRef, StructNode, Vis};
 
 use super::{doc_lines, param_names, sig_src};
 use crate::world::ty::Ty;
@@ -242,9 +242,6 @@ impl<'a> FnView<'a> {
         let ast = self.ast();
         self.h.downcast::<MethodDeclNode>()?;
         let parent = ast.parent(self.h)?;
-        if let Some(d) = parent.downcast::<ClassNode>() {
-            return Some(ast.name(d.get(ast).name.ident).to_string());
-        }
         if let Some(d) = parent.downcast::<StructNode>() {
             return Some(ast.name(d.get(ast).name.ident).to_string());
         }

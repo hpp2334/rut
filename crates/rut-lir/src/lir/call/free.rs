@@ -243,28 +243,28 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     pub(crate) fn compile_direct_method(
         &mut self,
         dname: IdentId,
-        class_args: Vec<TypeId>,
+        struct_args: Vec<TypeId>,
         self_ty: TypeId,
         mnode: Handle<MethodDeclNode>,
         member_generics: &[TyRef],
         args: Vec<ExprRef>,
         sp: rut_lexer::span::Span,
     ) -> TcResult<TypeId> {
-        // the decl name may be a class (generics substitute) or an
+        // the decl name may be a struct (generics substitute) or an
         // enum (concrete — the empty substitution)
-        let class_subst: Vec<(IdentId, TypeId)> = match self.ctx.find_data(dname) {
+        let struct_subst: Vec<(IdentId, TypeId)> = match self.ctx.find_data(dname) {
             Some(d) => d
                 .generics
                 .iter()
                 .copied()
-                .zip(class_args.iter().copied())
+                .zip(struct_args.iter().copied())
                 .collect(),
             None => vec![],
         };
         let head_mod = self.ctx.mod_of(mnode.span(self.ctx.ast)).to_string();
         let proj = self.project_member(
             dname,
-            &class_subst,
+            &struct_subst,
             self_ty,
             mnode,
             member_generics,

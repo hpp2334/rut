@@ -63,7 +63,7 @@ fn msgs(ds: &[Diag]) -> Vec<String> {
 /// the unknown-type diag remains.
 #[test]
 fn failing_annotation_mints_the_poison_not_the_i32_lie() {
-    let src = "class Response {\n\
+    let src = "struct Response {\n\
                \x20   code: i32 = 200;\n\
                }\n\
                entry fn main() {\n\
@@ -112,7 +112,7 @@ fn genuine_mismatch_still_fires() {
 /// ONE diag: the resolution failure.
 #[test]
 fn poisoned_binding_field_read_is_silent() {
-    let src = "class Response {\n\
+    let src = "struct Response {\n\
                \x20   code: i32 = 200;\n\
                }\n\
                entry fn main() {\n\
@@ -130,7 +130,7 @@ fn poisoned_binding_field_read_is_silent() {
 /// contracts, the no-method residue) never speak on `<err>`.
 #[test]
 fn poisoned_binding_method_call_is_silent() {
-    let src = "class Response {\n\
+    let src = "struct Response {\n\
                \x20   code: i32 = 200;\n\
                }\n\
                entry fn main() {\n\
@@ -234,7 +234,7 @@ fn poisoned_entry_signature_skips_the_crossing_verdict() {
 /// guard never silences an honest refusal).
 #[test]
 fn real_entry_signature_still_refuses_the_crossing() {
-    let src = "class Wob { n: i32 }\n\
+    let src = "struct Wob { n: i32 }\n\
                entry fn main(w: Wob) {\n\
                }\n";
     let ds = compile(src).diags;
@@ -250,7 +250,7 @@ fn real_entry_signature_still_refuses_the_crossing() {
 /// quiet audit never over-silences. No `<err>` text anywhere.
 #[test]
 fn real_type_field_and_method_misses_still_fire() {
-    let src = "class Wob { n: i32; \n pub fn get(self) -> i32 { return self.n; } }\n               entry fn main() {\n               \x20   let w = Wob { n: 1 };\n               \x20   let a = w.nope;\n               \x20   let b = w.miss();\n               }\n";
+    let src = "struct Wob { n: i32; \n pub fn get(self) -> i32 { return self.n; } }\n               entry fn main() {\n               \x20   let w = Wob { n: 1 };\n               \x20   let a = w.nope;\n               \x20   let b = w.miss();\n               }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert!(
@@ -343,23 +343,23 @@ fn poisoned_destructuring_takes_the_initializer_shape() {
 /// honest, the argument's poison widens quietly (no false mismatch).
 #[test]
 fn real_method_with_poison_arg_stays_honest() {
-    let src = "class Wob { n: i32; \n pub fn get(self, k: i32) -> i32 { return self.n + k; } }\n               entry fn main() {\n               \x20   let x: Bogus = 5;\n               \x20   let w = Wob { n: 1 };\n               \x20   let a = w.get(x);\n               }\n";
+    let src = "struct Wob { n: i32; \n pub fn get(self, k: i32) -> i32 { return self.n + k; } }\n               entry fn main() {\n               \x20   let x: Bogus = 5;\n               \x20   let w = Wob { n: 1 };\n               \x20   let a = w.get(x);\n               }\n";
     let ds = compile(src).diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "the arg widens quietly: {ms:?}");
 }
 
-// ---- review round 1: the struct-literal dispatch tail ----
+// ---- review round 1: the record-literal dispatch tail ----
 
 /// The bare-generic literal: `Wrap { .. }` spells a generic head
 /// WITHOUT its arguments — the spelling fails honestly (one diag),
-/// the poison row it mints must not fall through the struct-literal
-/// dispatch into `` `<err>` is not a struct/class of this module ``
+/// the poison row it mints must not fall through the record-literal
+/// dispatch into `` `<err>` is not a record of this module ``
 /// (the extern-literal entry verdict quoting the poison). Exactly ONE
 /// diag, no `<err>` text anywhere.
 #[test]
 fn bare_generic_literal_mints_no_err_leak() {
-    let src = "class Wrap<T> { v: ?T = nil; }\n\
+    let src = "struct Wrap<T> { v: ?T = nil; }\n\
                entry fn main() {\n\
                \x20   let w = Wrap { v: 5 };\n\
                }\n";
@@ -385,7 +385,7 @@ fn bare_generic_literal_mints_no_err_leak() {
 /// from the dispatch tail.
 #[test]
 fn connector_composite_stays_quiet() {
-    let src = "class Wrap<T> { v: ?T = nil; }\n\
+    let src = "struct Wrap<T> { v: ?T = nil; }\n\
                entry fn main() {\n\
                \x20   let x: Bogus = 5;\n\
                \x20   let w = Wrap { v: 5 };\n\

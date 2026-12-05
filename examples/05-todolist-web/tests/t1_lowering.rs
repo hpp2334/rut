@@ -1,6 +1,6 @@
 //! The t1 lowering snapshots (design §6, the twin as the framework's
 //! test bed): build a widget tree, render once, and assert the twin's
-//! tag / class-token / text / attr tree — every WKind and every
+//! tag / struct-token / text / attr tree — every WKind and every
 //! variant at least once, plus the fixed utility ladder and the
 //! lowering's LOUD boundaries (controls with children, missing
 //! variants, off-ladder tokens, listeners with no subject).
@@ -12,8 +12,8 @@ mod t1_support;
 
 use t1_support::{els_has, make_host, render, snap, Host};
 
-fn class_of(host: &Host, hook: &str) -> String {
-    snap(host, hook).attrs.get("class").unwrap().clone()
+fn struct_of(host: &Host, hook: &str) -> String {
+    snap(host, hook).attrs.get("struct").unwrap().clone()
 }
 
 // ---- the §4.1 table, row by row --------------------------------------
@@ -24,25 +24,25 @@ fn every_kind_lowers_to_its_tag_and_tokens() {
     render(&mut host, &app, "t1p_render_kinds");
 
     // layout kinds: div + their base token (root also carries ladder)
-    assert_eq!(class_of(&host, "kinds"), "t1-col t1-gap-16 t1-pad-16");
+    assert_eq!(struct_of(&host, "kinds"), "t1-col t1-gap-16 t1-pad-16");
     assert_eq!(snap(&host, "kinds").tag, "div");
-    assert_eq!(class_of(&host, "head"), "t1-row t1-gap-8");
+    assert_eq!(struct_of(&host, "head"), "t1-row t1-gap-8");
     assert_eq!(snap(&host, "head").tag, "div");
-    assert_eq!(class_of(&host, "card"), "t1-card t1-pad-12");
+    assert_eq!(struct_of(&host, "card"), "t1-card t1-pad-12");
     assert_eq!(snap(&host, "card").tag, "div");
-    assert_eq!(class_of(&host, "sp"), "t1-spacer t1-size-8");
+    assert_eq!(struct_of(&host, "sp"), "t1-spacer t1-size-8");
     assert_eq!(snap(&host, "sp").tag, "div");
 
     // controls
     assert_eq!(snap(&host, "new-todo").tag, "input");
-    assert_eq!(class_of(&host, "new-todo"), "t1-field");
+    assert_eq!(struct_of(&host, "new-todo"), "t1-field");
     assert_eq!(snap(&host, "add-btn").tag, "button");
-    assert_eq!(class_of(&host, "add-btn"), "t1-btn t1-btn--primary");
+    assert_eq!(struct_of(&host, "add-btn"), "t1-btn t1-btn--primary");
     assert_eq!(snap(&host, "add-btn").text.as_deref(), Some("Add"));
     assert_eq!(snap(&host, "row-1").tag, "div");
-    assert_eq!(class_of(&host, "row-1"), "t1-row");
-    assert_eq!(class_of(&host, "mark-1"), "t1-check t1-check--off");
-    assert_eq!(class_of(&host, "mark-2"), "t1-check t1-check--on");
+    assert_eq!(struct_of(&host, "row-1"), "t1-row");
+    assert_eq!(struct_of(&host, "mark-1"), "t1-check t1-check--off");
+    assert_eq!(struct_of(&host, "mark-2"), "t1-check t1-check--on");
 }
 
 #[test]
@@ -50,14 +50,14 @@ fn every_text_variant_lowers_to_its_token() {
     let (mut host, app) = make_host();
     render(&mut host, &app, "t1p_render_kinds");
 
-    assert_eq!(class_of(&host, "title"), "t1-text t1-text--title");
+    assert_eq!(struct_of(&host, "title"), "t1-text t1-text--title");
     assert_eq!(snap(&host, "title").text.as_deref(), Some("Today"));
-    assert_eq!(class_of(&host, "body-line"), "t1-text t1-text--body");
-    assert_eq!(class_of(&host, "lbl-2"), "t1-text t1-text--done");
+    assert_eq!(struct_of(&host, "body-line"), "t1-text t1-text--body");
+    assert_eq!(struct_of(&host, "lbl-2"), "t1-text t1-text--done");
     assert_eq!(snap(&host, "lbl-2").text.as_deref(), Some("tea"));
-    assert_eq!(class_of(&host, "pend"), "t1-text t1-text--pending");
+    assert_eq!(struct_of(&host, "pend"), "t1-text t1-text--pending");
     assert_eq!(snap(&host, "pend").text.as_deref(), Some("... jam"));
-    assert_eq!(class_of(&host, "muted-line"), "t1-text t1-text--muted");
+    assert_eq!(struct_of(&host, "muted-line"), "t1-text t1-text--muted");
     assert_eq!(snap(&host, "muted-line").tag, "span");
 }
 
@@ -65,22 +65,22 @@ fn every_text_variant_lowers_to_its_token() {
 fn the_quiet_button_variant_lowers() {
     let (mut host, app) = make_host();
     render(&mut host, &app, "t1p_render_kinds");
-    assert_eq!(class_of(&host, "del-1"), "t1-btn t1-btn--quiet");
+    assert_eq!(struct_of(&host, "del-1"), "t1-btn t1-btn--quiet");
     assert_eq!(snap(&host, "del-1").text.as_deref(), Some("del"));
 }
 
 #[test]
 fn a_checkbox_is_a_framework_owned_button_with_a_role() {
     // the recorded deviation: never a native input — the framework
-    // owns the visual so a toggle is one class-token patch
+    // owns the visual so a toggle is one struct-token patch
     let (mut host, app) = make_host();
     render(&mut host, &app, "t1p_render_kinds");
 
     assert_eq!(snap(&host, "mark-1").tag, "button");
     assert_eq!(snap(&host, "mark-1").attrs.get("role").unwrap(), "checkbox");
-    assert_eq!(class_of(&host, "mark-1"), "t1-check t1-check--off");
+    assert_eq!(struct_of(&host, "mark-1"), "t1-check t1-check--off");
     assert_eq!(snap(&host, "mark-2").attrs.get("role").unwrap(), "checkbox");
-    assert_eq!(class_of(&host, "mark-2"), "t1-check t1-check--on");
+    assert_eq!(struct_of(&host, "mark-2"), "t1-check t1-check--on");
 }
 
 #[test]
@@ -137,10 +137,10 @@ fn hooked_children_take_their_place_in_the_path_tree() {
 fn the_ladder_emits_only_its_rungs() {
     let (mut host, app) = make_host();
     render(&mut host, &app, "t1p_render_kinds");
-    assert_eq!(class_of(&host, "kinds"), "t1-col t1-gap-16 t1-pad-16");
-    assert_eq!(class_of(&host, "head"), "t1-row t1-gap-8");
-    assert_eq!(class_of(&host, "card"), "t1-card t1-pad-12");
-    assert_eq!(class_of(&host, "sp"), "t1-spacer t1-size-8");
+    assert_eq!(struct_of(&host, "kinds"), "t1-col t1-gap-16 t1-pad-16");
+    assert_eq!(struct_of(&host, "head"), "t1-row t1-gap-8");
+    assert_eq!(struct_of(&host, "card"), "t1-card t1-pad-12");
+    assert_eq!(struct_of(&host, "sp"), "t1-spacer t1-size-8");
 }
 
 #[test]

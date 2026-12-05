@@ -1,19 +1,19 @@
-# Structs, enums, and classes
+# Structs, enums, and structs
 
 rut has three user-defined type forms, each with one job:
 
 - **`enum`** — a small set of named constants.
 - **`struct`** — an open data record: every field public, literal
   construction everywhere.
-- **`class`** — a sealed record: private fields, construction through
-  class methods only.
+- **`struct`** — a sealed record: private fields, construction through
+  struct methods only.
 
-A `struct` or `class` declares its fields **and** its methods in one
+A `struct` or `struct` declares its fields **and** its methods in one
 body — fields first, then methods. An enum declares variants only;
 its helpers are free functions. The reference pages are
 [structs](../reference/structs.md),
 [enums](../reference/enums.md), and
-[classes and constructors](../reference/classes.md).
+[structs and constructors](../reference/structs.md).
 
 ## Enums
 
@@ -91,7 +91,7 @@ initializer is a compile error, and so is spelling a field twice (see
 [structs](../reference/structs.md) for the exact diagnostics).
 
 All fields are public, always — field visibility in a struct is a
-compile error. Privacy is what classes are for. Body methods take real
+compile error. Privacy is what structs are for. Body methods take real
 visibility — `pub fn` exports cross-module, plain `fn` stays
 module-private (see [structs](../reference/structs.md)).
 
@@ -162,10 +162,10 @@ only peel is the assert, and inside a true guard it cannot trap.
 
 ## Classes — sealed records
 
-A class adds two things to a struct: module-private fields and
-construction gated through class methods. There is no outside literal —
-the only way to build a class value from outside is to call a class
-method that chooses to. (Cleanup hooks are not a class privilege:
+A struct adds two things to a struct: module-private fields and
+construction gated through struct methods. There is no outside literal —
+the only way to build a struct value from outside is to call a struct
+method that chooses to. (Cleanup hooks are not a struct privilege:
 mark a `[disposal]` member on either shape, and the engine calls it
 when the value's cell refcount reaches zero — see
 [Rc, dispose, and identity](../reference/rc-dispose-identity.md).)
@@ -173,11 +173,11 @@ when the value's cell refcount reaches zero — see
 ```rut
 use ink::{ Logger };
 
-class Counter {
-    n: i32 = 0;             // module-private — the class's business
+struct Counter {
+    n: i32 = 0;             // module-private — the struct's business
 
     pub fn new() -> Self {                 // the construction surface
-        return Self { };                   // the class-private literal
+        return Self { };                   // the struct-private literal
     }
 
     pub fn press(self) {
@@ -202,11 +202,11 @@ count=2
 
 The pieces:
 
-- **A class method is just a function without `self`.** `Rect::new(w, h)`,
+- **A struct method is just a function without `self`.** `Rect::new(w, h)`,
   `Version::parse(s)`, `Rect::from_square(s)` — any no-`self` method
   returning `Self` is a constructor. `new` is a convention, not syntax.
-- **The `Self { .. }` literal is class-private** — legal anywhere in
-  the class's own body, never outside. This is the seal.
+- **The `Self { .. }` literal is struct-private** — legal anywhere in
+  the struct's own body, never outside. This is the seal.
 - **Instance methods spell `self` explicitly** as the first parameter;
   every method may write (mutability is the default). A computed
   property is a method (`c.count()`).
@@ -217,7 +217,7 @@ The pieces:
 use core::{ panic };
 use ink::{ Logger };
 
-class Rect {
+struct Rect {
     w: f32;
     h: f32;
 
@@ -251,14 +251,14 @@ area=12 square=4
 
 ### Methods live directly in the body
 
-A class body spells its methods directly: the body is the type's one
+A struct body spells its methods directly: the body is the type's one
 member home, so there is no other surface to declare them on. The same
 `pub` forms apply:
 
 ```rut
 use ink::{ Logger };
 
-class Counter {
+struct Counter {
     n: i32;
     pub fn new() -> Counter { return Counter { n: 0 }; }
     fn bump(self) -> i32 { self.n += 1; return self.n; }
@@ -282,7 +282,7 @@ A *try*-constructor answers the nullable — `nil` is a failed
 validation, not a crash:
 
 ```rut
-class Version {
+struct Version {
     pub fn parse(s: str) -> ?Version {
         // ... split "1.2" — on failure:
         return nil;
@@ -300,14 +300,14 @@ interface on its head, the next chapter.
 - Struct fields: public, always.
 - Class members: unannotated is module-private; `pub` exposes to
   importers (also `pub(super)`, `pub(pkg)`).
-- The types themselves follow the same rule: `pub class Box<T>` is
-  importable, a bare `class Helper` stays in its module. See
+- The types themselves follow the same rule: `pub struct Box<T>` is
+  importable, a bare `struct Helper` stays in its module. See
   [modules and packages](modules.md).
 
-## Struct or class?
+## Struct or struct?
 
 Default to a struct: data in, data out, shared like every other value.
-Reach for a class when the type has rules that construction must
+Reach for a struct when the type has rules that construction must
 enforce, holds private state that outsiders must not read, or owns a
 resource that needs explicit cleanup.
 
@@ -317,7 +317,7 @@ resource that needs explicit cleanup.
 use core::{ panic };
 use ink::{ Logger };
 
-class Counter {
+struct Counter {
     n: i32 = 0;
 
 
@@ -333,7 +333,7 @@ class Counter {
 }
 
 
-class Rect {
+struct Rect {
     w: f32;
     h: f32;
 
@@ -354,7 +354,7 @@ class Rect {
 
 
 entry fn main() {
-    let log = Logger("classes");
+    let log = Logger("structs");
     let c = Counter::new();
     c.press();
     c.press();

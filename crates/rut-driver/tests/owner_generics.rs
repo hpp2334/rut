@@ -128,11 +128,7 @@ fn run_entry<R: rut_vm::interp::Ret>(world: &rut_driver::Bundle, root: &str, ent
 /// no inline flag) and `maker` (a linked lib whose pub fn returns an
 /// instantiation of the foreign generic). The consumer uses both plus
 /// its own spelling of the same instantiation.
-const CELLS_SRC: &str = "\
-pub struct Cell<T> {
-    v: T;
-}
-";
+const CELLS_SRC: &str = "pub struct Cell<T> {\n    pub v: T;\n}\n";
 
 const MAKER_SRC: &str = "\
 use cells::{Cell};
@@ -315,12 +311,7 @@ where
 /// at link.
 #[test]
 fn consumer_requests_route_to_the_source_owner() {
-    let pairz = "\
-pub struct Pair<A, B> {
-    fst: A;
-    snd: B;
-}
-";
+    let pairz = "pub struct Pair<A, B> {\n    pub fst: A;\n    pub snd: B;\n}\n";
     let app = "\
 use pairz::{Pair};
 
@@ -354,10 +345,7 @@ fn packaged_generic_owner_serves_consumer_requests() {
     write(
         &pairz,
         "src/mod.rut",
-        "pub struct Pair<A, B> {\n\
-         \x20   fst: A;\n\
-         \x20   snd: B;\n\
-         }\n",
+        "pub struct Pair<A, B> {\n             pub fst: A;\n             pub snd: B;\n         }\n",
     );
     let app = root.join("app");
     write(
@@ -492,10 +480,7 @@ fn compiled_bundle_matches_the_directory_with_a_generic_lib() {
     write(
         &pairz,
         "src/mod.rut",
-        "pub struct Pair<A, B> {\n\
-         \x20   fst: A;\n\
-         \x20   snd: B;\n\
-         }\n",
+        "pub struct Pair<A, B> {\n             pub fst: A;\n             pub snd: B;\n         }\n",
     );
     let app = root.join("app");
     write(

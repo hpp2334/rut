@@ -5,7 +5,7 @@
   // and `stream/mod.d.rut` beside it. The embedding Rust binds the
   // bodies (`http::pkg()` / `pkg_with`) through the pkg scope with
   // scope-relative paths (`"net::http_send"`, `"stream::http_body"`);
-  // the `http` package wraps them in the Response class.
+  // the `http` package wraps them in the Response struct.
   //
   // The root surface is `mod.d.rut` beside this manifest — the default
   // root (lib parity with a body's `mod.rut`); no `entry.type` is

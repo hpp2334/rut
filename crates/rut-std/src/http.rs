@@ -1,5 +1,5 @@
 //! The std HTTP lane's bodies (the rut/http redesign): the host rows of
-//! `rut/http_host`, wrapped by `rut/http`'s class face (the ink
+//! `rut/http_host`, wrapped by `rut/http`'s struct face (the ink
 //! pattern). The surface is a MOD TREE (the host-.d.rut-mod-tree
 //! plan's pilot): `net/` carries the send + the response readbacks,
 //! `stream/` the body lanes. Three ASYNC rows ride the host future
@@ -324,7 +324,7 @@ impl HttpResponse {
 
 /// The response crosses OUT only — `http_send`'s take marshal. The box
 /// is allocated here, on the VM thread (the mint law); it never binds
-/// as a param (the face wraps the handle in the `Response` class).
+/// as a param (the face wraps the handle in the `Response` struct).
 impl Ret for HttpResponse {
     const TY: TypeId = TY_OPAQUE;
     fn rust_name() -> &'static str {

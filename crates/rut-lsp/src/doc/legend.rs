@@ -1,5 +1,5 @@
 //! The legend — semantic token types in legend order, plus the word
-//! classes the token layer owns by text.
+//! structs the token layer owns by text.
 
 /// Semantic token types, in legend order. **Standard types only** — stock
 /// themes color them in every LSP editor without scope mappings (the VS
@@ -17,10 +17,10 @@ pub enum TokenType {
     Property,
     Enum,
     EnumMember,
-    Class,
+    Struct,
     Interface,
     /// a name-resolution module segment (`layout` in `layout::mk`) —
-    /// the `::` law's head class; `.` value access never spells one
+    /// the `::` law's head struct; `.` value access never spells one
     Namespace,
     Operator,
 }
@@ -37,7 +37,7 @@ pub(crate) const ALL: [TokenType; 15] = [
     TokenType::Property,
     TokenType::Enum,
     TokenType::EnumMember,
-    TokenType::Class,
+    TokenType::Struct,
     TokenType::Interface,
     TokenType::Namespace,
     TokenType::Operator,
@@ -57,7 +57,7 @@ impl TokenType {
             TokenType::Property => "property",
             TokenType::Enum => "enum",
             TokenType::EnumMember => "enumMember",
-            TokenType::Class => "class",
+            TokenType::Struct => "struct",
             TokenType::Interface => "interface",
             TokenType::Namespace => "namespace",
             TokenType::Operator => "operator",
@@ -80,7 +80,7 @@ impl TokenType {
 /// `matches!` list joins by TEXT for highlighting only: contextual in
 /// the grammar, never reserved — so a name or path may still legally
 /// carry one, and `owned_by_tokens` semantics then keep the token
-/// layer's keyword class there (the AST pass skips token-owned texts,
+/// layer's keyword struct there (the AST pass skips token-owned texts,
 /// so no same-named name is reclassified). The corpus never spells an
 /// identifier with one, so the tradeoff costs nothing. `true`/`false`
 /// lex as `Tok::Bool` and are classified there (keyword constants).
@@ -99,7 +99,7 @@ pub fn is_primitive_ty(s: &str) -> bool {
 /// A word the token layer already owns by text (the keywords) — never
 /// a name position. Primitives (`str`, `bytes`, …) are contextual type
 /// names, NOT reserved: a field or param may legally carry one, and the
-/// AST pass then overrides the token layer's `type` class. (`nil` is
+/// AST pass then overrides the token layer's `type` struct. (`nil` is
 /// reserved, so it never needs that rescue.) The receiver `self` rides
 /// `is_keyword`; the `Self` type spelling is the tree's own node kind —
 /// the AST pass classifies those positions from the nodes.

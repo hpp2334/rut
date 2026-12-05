@@ -45,11 +45,11 @@ pub(crate) enum Done {
     Pat(PatRef),
     Members(Vec<ParamRef>),
     Method(crate::MethodRef),
-    /// a struct/class/interface/host-struct body: (fields,
-    /// methods, the brace pair's span — braces included; the decl
-    /// node's `body_span`, the LSP head slice's right cut — and
-    /// whether the body's own `}` landed; EOF did not close it, and
-    /// the edit lane's survivor rule asks exactly this)
+    /// a struct/interface/host-struct body: (fields, methods, the brace
+    /// pair's span — braces included; the decl node's `body_span`, the
+    /// LSP head slice's right cut — and whether the body's own `}`
+    /// landed; EOF did not close it, and the edit lane's survivor rule
+    /// asks exactly this)
     Body(Vec<crate::FieldRef>, Vec<crate::MethodRef>, Span, bool),
     WhenParts {
         scrut: ExprRef,
@@ -72,7 +72,6 @@ pub(crate) enum Frame {
     ModuleConst(ModuleConstFrame),
     Enum(EnumFrame),
     Struct(TyDeclFrame),
-    Class(TyDeclFrame),
     Interface(InterfaceFrame),
     Fn(FnFrame),
     Method(MethodFrame),
@@ -104,7 +103,6 @@ impl Frame {
                 Frame::ModuleConst(f) => f.step(p),
                 Frame::Enum(f) => f.step(p),
                 Frame::Struct(f) => f.step(p),
-                Frame::Class(f) => f.step(p),
                 Frame::Interface(f) => f.step(p),
                 Frame::Fn(f) => f.step(p),
                 Frame::Method(f) => f.step(p),
@@ -132,7 +130,6 @@ impl Frame {
                 Frame::ModuleConst(f) => f.absorb(p, d),
                 Frame::Enum(f) => f.absorb(p, d),
                 Frame::Struct(f) => f.absorb(p, d),
-                Frame::Class(f) => f.absorb(p, d),
                 Frame::Interface(f) => f.absorb(p, d),
                 Frame::Fn(f) => f.absorb(p, d),
                 Frame::Method(f) => f.absorb(p, d),

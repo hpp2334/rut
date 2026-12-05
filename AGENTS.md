@@ -125,7 +125,7 @@ pipeline lives in the `Doc`.
   token — modifiers included — and ends at its own terminator (`}` /
   `;`); a block's and a when-arm's span end at their own last token,
   and a block that never received its `{` spans nothing. The
-  brace-bodied type decls (class/struct/interface/enum and
+  brace-bodied type decls (struct/interface/enum and
   the `primitive` family) also record `body_span` (the `{..}`
   region, braces included) — the head slice's right cut.
 - **The modifier-node law**: modifiers are spanned child nodes
@@ -134,6 +134,14 @@ pipeline lives in the `Doc`.
   structs (`vis()`/`is_async()`/`is_static()`/`marker()`/`linkage()`/
   `ambient()`), single truth in the tree. Views derive `ambient`/vis
   the same way — nothing stored, nothing stale.
+- **The one-record law**: `struct` is the only user-defined record
+  declaration — `class` is an ordinary identifier, not a keyword, not
+  a declaration, not a node. Field visibility is the seal on the
+  literal: `C { .. }` is legal at a site iff every field of `C` is
+  visible there (the one home is `Ctx::field_vis_err`), and the
+  every-field-covered law still applies once it is legal. `host struct`
+  is the declaration-file record surface — fields only, all public —
+  and `[constructor]` is orthogonal to openness.
 - **The LSP verbatim law**: decl text in hover/completion is a
   `Doc::text(span)` slice on the OWNING document; only source-less
   text (inferred or absent — e.g. inlay hints) is rendered.

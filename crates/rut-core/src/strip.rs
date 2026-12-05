@@ -225,7 +225,7 @@ pub fn strip_programs(groups: &mut [(String, &mut Program)]) -> Result<SymbolMap
             keep.insert(prog.interner.name(s.member).to_string());
         }
         // a generic type export's name (the request spelling) and a
-        // generic-method class's name (the mirror row's data half)
+        // generic-method struct's name (the mirror row's data half)
         for t in &prog.surface.type_exports {
             if t.is_generic {
                 keep.insert(prog.interner.name(t.name).to_string());
@@ -297,7 +297,7 @@ pub fn strip_programs(groups: &mut [(String, &mut Program)]) -> Result<SymbolMap
         // mirror construction reads the target row's NAME spell (the
         // nominal instantiation law — `JsonArr<#T>` materializes to
         // `JsonArr<JsonI64>` through the target's text), and a generic
-        // class's `#Self`/`#<param>` placeholder rows are what the
+        // struct's `#Self`/`#<param>` placeholder rows are what the
         // surface method signatures substitute through. A multi-module
         // package's rows live in SEVERAL scope blocks, so keeping only
         // the last block orphaned every earlier module's placeholders

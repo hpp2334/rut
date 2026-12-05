@@ -41,8 +41,8 @@ use ink::{ Logger };
 // sweep — ~1.32M map ops and ~650k record mints per run.
 
 struct Pt {
-    x: i32,
-    y: i32,
+    pub x: i32,
+    pub y: i32,
 }
 
 // the golden-ratio mix on the i64 lane — nmapset-int's key shape,

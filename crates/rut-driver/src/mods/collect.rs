@@ -34,9 +34,8 @@ pub(crate) struct DeclRow {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DeclKind {
     Fn,
-    Struct,
     Enum,
-    Class,
+    Struct,
     Interface,
     Alias,
     ModuleConst,
@@ -338,10 +337,6 @@ pub(crate) fn decl_rows(ast: &Ast) -> Vec<DeclRow> {
             ItemRef::Struct(h) => {
                 let d = h.get(ast);
                 (d.name.ident, d.vis(), DeclKind::Struct, false)
-            }
-            ItemRef::Class(h) => {
-                let d = h.get(ast);
-                (d.name.ident, d.vis(), DeclKind::Class, false)
             }
             ItemRef::Interface(h) => {
                 let d = h.get(ast);

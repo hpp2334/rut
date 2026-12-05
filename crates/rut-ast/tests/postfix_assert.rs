@@ -152,7 +152,7 @@ fn assert_operand_binds_the_whole_binary_only_through_a_group() {
     assert_eq!(bh.get(ast).op, BinOp::Add);
 }
 
-/// the paren class's no-parens side, pinned at the grammar: each
+/// the paren struct's no-parens side, pinned at the grammar: each
 /// postfix-family child absorbs a bare `!` into its own postfix loop —
 /// `f!`, `t.x!`, `xs[i]!`, `m()!`, `f!!`, `1!`, `t!`, `self!`,
 /// `f"{a}"!` re-parse to Assert(child), never to a re-nested tree

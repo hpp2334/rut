@@ -66,7 +66,7 @@ fn run_entry(prog: rut_core::binary::Program, entry: &str) -> i32 {
 }
 
 const FUT: &str = "\
-// the row exporter both surfaces share: a generic holder class, a
+// the row exporter both surfaces share: a generic holder struct, a
 // generic constructor fn (its `#T` placeholder row interns at the TOP of
 // this table — past any sparse seed run), and filler rows so the table
 // is wide enough for the collision to bite at real locals. `demo`
@@ -75,7 +75,7 @@ const FUT: &str = "\
 // onto the exporter-scoped id, which is what puts fut-scope rows in the
 // app's mirror requests.
 pub interface Held<T> { fn get(self) -> T; }
-pub class Hold<T> {
+pub struct Hold<T> {
   v: T;
   tag: i32;
 
@@ -83,7 +83,7 @@ pub class Hold<T> {
   pub fn get(self) -> T { return self.v; }
   pub fn tag(self) -> i32 { return self.tag; }
 }
-pub class Pad {
+pub struct Pad {
   n: i32;
 
   [constructor] pub fn of(n: i32) -> Self { return Self { n: n }; }

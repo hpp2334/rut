@@ -102,7 +102,7 @@ type term that follows:
 
 ## `Weak<T>` — the weak reference
 
-`Weak<T>` is a core source class whose private `opaque` field holds an
+`Weak<T>` is a core source struct whose private `opaque` field holds an
 *unretained* word to a
 referent — a weak never keeps anything alive. The name is
 **import-gated**: spell `use core::{ Weak };` or the bare `Weak`
@@ -117,7 +117,7 @@ struct Tile { v: i32; }
 entry fn main() {
     let log = Logger("t");
     let tile = Tile { v: 7 };
-    let w = Weak::new(tile);        // the class-method construction
+    let w = Weak::new(tile);        // the struct-method construction
     let got: ?Tile = w.upgrade();  // the live referent, or nil once dead
     log.info(f"{got!.v}");
 }
@@ -139,7 +139,7 @@ entry fn main() {
 ## Keyed collections
 
 `map<K, V>` is the one keyed collection, and it is a **core primitive**,
-not a package class — its literal/index/compound/pair forms, the closed
+not a package struct — its literal/index/compound/pair forms, the closed
 key set, the `?V` aliasing law, and the unit map ("a set is
 `map<K, nil>`") live on
 [Primitive types](primitive-types.md#keyed-tables--mapk-v).

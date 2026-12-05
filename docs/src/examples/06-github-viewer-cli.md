@@ -78,7 +78,7 @@ match vm.run_until_idle(rut_vm::interp::Wait::Block) {
 ```
 
 The awaits live at the fetch sites and only there — everything else
-(argv carving with a `code_at` walk over its own whitespace class
+(argv carving with a `code_at` walk over its own whitespace struct
 table, flags,
 JSON, formatting) is the same sync code it always was.
 
@@ -168,14 +168,14 @@ dead reader) rather than trapping.
 
 ### The readbacks, on the response handle
 
-The `Response` class wraps the host's opaque handle with sync
+The `Response` struct wraps the host's opaque handle with sync
 readbacks — status, the 2xx test, and the sticky mid-read failure
 ([the std
 packages](../reference/stdlib.md)); the transport failure never gets
 here — `send()` answers it on the channel before a response exists:
 
 ```rut
-class Response {
+struct Response {
     /// the HTTP status word — always a real status here: the channel's
     /// resp side never carries a failed mint (0 stays the host
     /// protocol's internal reservation, documented on the host side)

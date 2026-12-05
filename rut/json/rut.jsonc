@@ -1,9 +1,9 @@
 {
   // json — the 9th std pkg (the rut-json batch, phase 1). The base owns
-  // every public name (interfaces, reader/writer classes, entries,
+  // every public name (interfaces, reader/writer structs, entries,
   // errors, the scalar/optional/array wrapper families).
   //
-  // Publishes COMPILED (the linkable-classes phase): the entries are
+  // Publishes COMPILED (the linkable-structs phase): the entries are
   // GENERIC FUNCTIONS, and instantiation is owner-anchored — a consumer
   // requests `decode_json<i64>` from this pkg, whose unit compiles the
   // monomorphized body (the surface exports names + signatures; the

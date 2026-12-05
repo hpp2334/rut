@@ -443,7 +443,7 @@ fn kit_store(home: &Path) -> PathBuf {
     put(
         &dir,
         &format!("{}/src/mod.rut", UNPACK_DIR),
-        "pub mod extra;\npub class KitBox {\n    n: i32;\n}\n",
+        "pub mod extra;\npub struct KitBox {\n    n: i32;\n}\n",
     );
     put(
         &dir,
@@ -1258,7 +1258,7 @@ fn a_path_dep_feeds_the_use_path_tier() {
     put(
         &ws.join("toolkit"),
         "src/mod.rut",
-        "pub class Widget {\n    id: i32;\n}\npub fn tag() -> i32 {\n    return 1;\n}\n",
+        "pub struct Widget {\n    id: i32;\n}\npub fn tag() -> i32 {\n    return 1;\n}\n",
     );
     let (lsp, mut pool, io) = boot(&ws.join("store"));
 

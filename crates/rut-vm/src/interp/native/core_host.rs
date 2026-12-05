@@ -23,7 +23,7 @@ use rut_core::async_frame::{CANCELLED_FIELD, STATE_FIELD};
 pub(crate) const SCOPE: &str = "core_host";
 
 /// The disposal drain's opaque token: one per `[disposal]` call. The
-/// class carries no public members; the token exists so the context can
+/// struct carries no public members; the token exists so the context can
 /// grow without touching the `[disposal]` member signature.
 pub(crate) struct DisposeBox;
 
@@ -220,7 +220,7 @@ mod tests {
     use std::rc::Rc;
 
     /// A program carrying one engine frame type and the core
-    /// `Future<i32>` class row — the two shapes the mint/unbox lane
+    /// `Future<i32>` struct row — the two shapes the mint/unbox lane
     /// trades in.
     fn future_vm() -> (Vm, u32, u32) {
         let mut interner = Interner::new();
@@ -285,23 +285,23 @@ mod tests {
     }
 
     /// The falsifier: a `Future` frame lives exactly as long as its
-    /// class cell and dies with it. If the mint leaked a frame reference
-    /// (or the class's `h` box did not own the frame), the heap would not
+    /// struct cell and dies with it. If the mint leaked a frame reference
+    /// (or the struct's `h` box did not own the frame), the heap would not
     /// return to the pre-mint mark.
     #[test]
-    fn a_future_frame_dies_with_its_class_cell() {
+    fn a_future_frame_dies_with_its_struct_cell() {
         let (vm, frame_ty, future_ty) = future_vm();
         let base = vm.heap_usage();
         let frame = vm.alloc_zeroed_record(frame_ty, 5).unwrap();
         vm.set_record_field(frame, 0, Slot::int(7));
         let sealed = vm.mint_future(frame, frame_ty, future_ty).unwrap();
-        assert!(vm.heap_usage() > base, "the class + frame are live");
+        assert!(vm.heap_usage() > base, "the struct + frame are live");
 
-        // the class cell is the sealed payload; its private `h` field
+        // the struct cell is the sealed payload; its private `h` field
         // recovers the very frame the mint took
         let (inst, inst_ty) = vm
             .opaque_rut_value(Slot { r: sealed.ptr() })
-            .expect("the mint seals the class cell");
+            .expect("the mint seals the struct cell");
         assert_eq!(inst_ty, future_ty);
         let recovered = vm.future_frame(inst).expect("h holds the frame box");
         assert!(Slot::same_ref(recovered, frame));
@@ -315,7 +315,7 @@ mod tests {
         assert_eq!(
             vm.heap_usage(),
             base,
-            "the frame died WITH the class cell (no leaked frame reference)"
+            "the frame died WITH the struct cell (no leaked frame reference)"
         );
         assert_eq!(vm.heap.arena_store().live(), 0, "no box survives");
     }

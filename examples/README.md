@@ -6,11 +6,11 @@ example:
 
 | Project | Run | Demonstrates |
 |---|---|---|
-| [`00-todolist/`](00-todolist/) | `cargo run -p todolist` | an `entry fn` surface over a rut `class` — the host drives CRUD through `opaque` handles, and the list is a builtin `[Todo]` |
+| [`00-todolist/`](00-todolist/) | `cargo run -p todolist` | an `entry fn` surface over a rut `struct` — the host drives CRUD through `opaque` handles, and the list is a builtin `[Todo]` |
 | [`01-sort/`](01-sort/) | `cargo run -p sort` | a sorting library behind one dispatcher entry; `Result` at the boundary, known-input gates |
 | [`02-digest/`](02-digest/) | `cargo run -p digests` | byte-level codecs and hashes (MD5/SHA/base64/CRC/FNV), the host as test oracle |
 | [`03-plugin/`](03-plugin/) | `cargo run -p plugin` | a module directory + [`.rutbundle`](../docs/src/reference/bundles.md) chat-moderator plugin; re-entrant `vm.call`, both `opaque` directions; the moderator's muted list is a builtin `[str]`, and the pack carries its own closure inside the published bundle |
-| [`04-custom-async/`](04-custom-async/) | parse-only — no runnable harness yet (the disclosed follow-up); the dir carries its `rut.jsonc` for the shape law | a user-written launcher (`launch_custom`) over the CLOSED builtin `Future` class — per-checkpoint stats, cancellation probes read as data inside the async body (`cx.cancelled()`), resume state at each checkpoint (`cx.checkpoint()`). The engine mints every future (`async fn`/`async {}`/`sleep`); a user type cannot BE a future. `await` targets engine-woven futures — `select2`/`select_all` are the competition surface (`join` on a launched receipt is compile-gated in this build) |
+| [`04-custom-async/`](04-custom-async/) | parse-only — no runnable harness yet (the disclosed follow-up); the dir carries its `rut.jsonc` for the shape law | a user-written launcher (`launch_custom`) over the CLOSED builtin `Future` struct — per-checkpoint stats, cancellation probes read as data inside the async body (`cx.cancelled()`), resume state at each checkpoint (`cx.checkpoint()`). The engine mints every future (`async fn`/`async {}`/`sleep`); a user type cannot BE a future. `await` targets engine-woven futures — `select2`/`select_all` are the competition surface (`join` on a launched receipt is compile-gated in this build) |
 | [`05-todolist-web/`](05-todolist-web/) | `cargo test -p todolist-web` + `node tests/e2e-browser.mjs` | the full page app: a todolist with a simulated server (request table + per-kind `tim_after` latency) whose brain is pure rut — ten DOM/timer crossings over web_sys on wasm32, the fake-DOM twin as the cargo gate, a through-the-artifact e2e in node and Firefox headless; the wasm mirror takes the std source zips (`mount_bundle_bytes` over `include_bytes!` — the keyed table is the VM's primitive `map`, so no host group rides) |
 | [`06-github-viewer-cli/`](06-github-viewer-cli/) | `cargo run -p rgh -- --repo=… --ref=… list` | `rgh` — a GitHub viewer over the jsDelivr CDN whose brain is rut (`mod.rut`, an ASYNC free fn over the redesigned std `rut/http` lane): argv carving, the tree JSON decode, and the human-size formatter run in the VM; `send` resolves at headers, the list drains in one body await, the download walks the byte stream chunk by chunk through the sync `append_file` row; the embedder launches the brain (`boot` + `launch_future`), rides the engine's driving loop to idle, exits with the brain's i32; the offline suite rides the fixture lane keyed on method+URL with virtual-clock chunk arrival; the std closure mounts through the project manifest (`rut.jsonc` — the url carrier), with `http` riding the committed source zip (sha256-pinned) and the generic owners on path rows (the tree checkout is this example's hermetic test input; their zips would serve the shapes the same way — the source carries the template bodies) |
 
@@ -142,7 +142,7 @@ family in json's own source (`JsonArr<T>`), and the map shapes ride the
 ambient `map<K, V>` primitive (`JMapStr<V>`, …); `strbuild` is the one
 plain dep riding along transitively — the pinned grammar:
 - **The bounds are load-bearing** — `fn f<T requires Shape>` /
-  `class W<T requires Shape>` admit only declared conformers at every
+  `struct W<T requires Shape>` admit only declared conformers at every
   instantiation, and an interface-typed value (`a: Shape`) boxes
   through a per-type itable the compiler fills at the boundary the
   declaration admitted.
@@ -239,17 +239,17 @@ The run recipe:
   body), golden-tested against serde_json (9/9).
 - **The bench row**: `node benches/run.mjs --workload json-roundtrip`.
 
-## The std `strbuild` package — the class contract, the mut law, the row
+## The std `strbuild` package — the struct contract, the mut law, the row
 
-`rut/strbuild/` is a std pkg — a rut class over
+`rut/strbuild/` is a std pkg — a rut struct over
 the HOST builder (the `ink`/`Logger` pattern): the `strbuild_host`
 decl pkg declares the five rows (`sb_new`/`sb_push`/`sb_push_code`/
 `sb_len`/`sb_finish`, registered under the pkg-name scope), the
 bodies live in `rut-std` (`strbuild::pkg()`), and core ships zero
-string-building machinery. The whole rut contract is one class:
+string-building machinery. The whole rut contract is one struct:
 
 ```rut
-pub class StringBuilder {
+pub struct StringBuilder {
     out: opaque;   // the host box — the whole pkg is this field
 }
 
@@ -280,7 +280,7 @@ for zero need). The rulings, user-visible as spells:
   twice answers the same text; the built `str` is immune to later
   appends.
 - **`with_cap` is a hint, not a promise** — honored as the mint
-  allocation (the host class-rounds it, engine-style), advisory as
+  allocation (the host struct-rounds it, engine-style), advisory as
   behavior: every cap answers identical content and `len`; a negative
   hint is the host fn's `Invalid` trap.
 - **`append_code` inherits the engine's rule**: a surrogate mints
@@ -393,7 +393,7 @@ together:
   and stays (sticky) — never a trap; a failed completer is NOT the
   mid-read path.
 - **`http`** — the rut face over the handles (the ink pattern — a
-  rut class over host rows, published compiled), ASYNC-ONLY and
+  rut struct over host rows, published compiled), ASYNC-ONLY and
   unsuffixed: only the operations that really wait are async points;
   everything else is sync construction sugar. `HttpClient()`
   with the five verbs as BUILD sugars (`get`/`post`/`put`/`patch`/

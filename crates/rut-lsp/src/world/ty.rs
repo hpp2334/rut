@@ -25,11 +25,8 @@ use crate::world::File;
 /// axis — `node = TyForm = verdict arm`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TyForm {
-    /// `class Name<..> { .. }` (one node, one form; the linkage derives
-    /// off the modifiers)
-    Class,
-    /// `struct Name<..> { fields }` — or the embedder's `host struct`
-    /// row (same node, same form)
+    /// `struct Name<..> { .. }` (one node, one form; the linkage derives
+    /// off the modifiers — a `host struct` included)
     Struct,
     /// `interface Name<..> { fn sig(..); }` — an observed-capability
     /// declaration (signatures only; a type conforms by naming the

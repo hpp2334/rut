@@ -30,7 +30,7 @@ entry fn main() {
     let alias = header;
     log.info(f"alias same content: {alias == header}");
 
-    // bytes is a first-class value: it shares into records and lanes
+    // bytes is a first-struct value: it shares into records and lanes
     // like any cell (a map key lane takes it DIRECTLY — the host hashes
     // the octets), and `len` counts octets, not codepoints
     let multi = encode_utf8("héllo");

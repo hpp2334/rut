@@ -8,7 +8,7 @@
 //!
 //! [`HostRegistry::verify_against`] is the contract check, also
 //! pre-VM: the session's declared `.d.rut` surface vs the registry,
-//! panicking on the three mismatch classes before any rut code runs.
+//! panicking on the three mismatch structs before any rut code runs.
 
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
@@ -245,7 +245,7 @@ impl HostRegistry {
     }
 
     /// The `.d.rut` ↔ host-impl contract check, PANICKING
-    /// before the Vm boots on three mismatch classes:
+    /// before the Vm boots on three mismatch structs:
     ///
     /// - declared but unbound — a rut call would trap mid-run;
     /// - bound but undeclared — the pkg's surface lies about what exists;

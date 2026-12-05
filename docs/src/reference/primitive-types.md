@@ -16,7 +16,7 @@ The primitive types, the one sharing regime, and integer semantics.
 | keyed | `map<K, V>` | the one keyed table — keys admitted by a closed set; a set is `map<K, nil>` (see [below](#keyed-tables--mapk-v)) |
 | nullable | `?T` | nil-able cell; `nil` is the null (see [By-reference and nullable](by-reference-and-nullable.md)) |
 | erasure | `opaque` | the erasure box (see [opaque — erasure and downcast](opaque.md)) |
-| user | `struct` / `class` records | shared cell handles (see [Structs](structs.md), [Classes and constructors](classes.md)) |
+| user | `struct` records | shared cell handles (see [Structs and records](structs.md)) |
 
 There is **no character type**: `'x'` does not parse, and `str`
 iteration yields one-codepoint `str`s. Codepoints are spelled with
@@ -119,8 +119,8 @@ for (const (k, v) of ages) {  // the element is the pair (K, V)
 Primitives (`u8..u64`, `i8..i64`, `f32`/`f64`, `bool`) and `fn` values
 copy on assignment, passing, and return — plain slot moves. **Every
 other type is a refcounted heap cell handle**: assignment shares, and
-mutation through any alias is visible through all of them — struct and
-class instances, `str`, `bytes`, `[T]`, enums, `opaque` boxes,
+mutation through any alias is visible through all of them — struct
+instances, `str`, `bytes`, `[T]`, enums, `opaque` boxes,
 interface-typed values, `?T` boxes alike. Writing is gated by the
 const-binding law (see [Modules and visibility](modules-and-visibility.md)),
 never by the sharing.
@@ -142,7 +142,7 @@ boundary.
 
 ## Tuples and the answer channel
 
-Tuples are first-class values: type `(A, B)`, value `(a, b)`, numeric
+Tuples are first-struct values: type `(A, B)`, value `(a, b)`, numeric
 field access `.0`, `.1`, .., destructuring:
 
 ```rut

@@ -114,8 +114,6 @@ pub struct SurfaceType {
     pub name: IdentId,
     /// local id within the exporter's own type block
     pub local: u32,
-    /// records: a `class` (no outside literal) vs a `struct`
-    pub is_class: bool,
     /// a generic template (`Box<T>`): the consumer does not monomorphize
     /// it locally — it binds the template, instantiates a mirror row, and
     /// REQUESTS the instantiation from the declaring package (whose unit
@@ -126,10 +124,10 @@ pub struct SurfaceType {
     /// the generic parameters in declaration order — the positional key
     /// a consumer's `Vec<i64>` spells its arguments against
     pub params: Vec<IdentId>,
-    /// the positional one-field decl (`class Name(Wrapped);`): the
+    /// the positional one-field decl (`struct Name(Wrapped);`): the
     /// newtype spelling. The flag IS the constructor's crossing paper —
     /// a consumer's `Name(x)` call construction checks it (a fact about
-    /// the nominal class, never a field-count guess).
+    /// the nominal struct, never a field-count guess).
     pub newtype: bool,
     /// the id's scope: `None` — the exporter's own scope (ordinary rows);
     /// `Some(s)` — an explicit one. A transparent alias to a BOOT type
@@ -169,18 +167,18 @@ pub struct SurfaceIface {
     pub methods: Vec<IfaceMethod>,
 }
 
-/// One exported class's inherent method surface (the linkable-classes
-/// phase): `(class row → method name → fn local + signature)`. The
-/// class row is packed in the exporter's table — a plain class's own
-/// row, a generic class's TEMPLATE row (signatures spell the
+/// One exported struct's inherent method surface (the linkable-classes
+/// phase): `(struct row → method name → fn local + signature)`. The
+/// struct row is packed in the exporter's table — a plain struct's own
+/// row, a generic struct's TEMPLATE row (signatures spell the
 /// `#<param>` placeholder rows; the consumer substitutes per
-/// instantiation and REQUESTS the bodies from the owner). Class
+/// instantiation and REQUESTS the bodies from the owner). Struct
 /// methods (no receiver) and instance methods ride the same row list;
 /// `params` excludes the receiver, `has_self` says which call shape
 /// the site lowers to (`Call` vs `CallM`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SurfaceInherent {
-    /// the class's type id, packed in the exporter's table
+    /// the struct's type id, packed in the exporter's table
     pub target: TypeId,
     /// the methods: name, argument types (receiver excluded), return,
     /// fn local, and whether the first parameter is a receiver
@@ -193,11 +191,11 @@ pub struct SurfaceMethod {
     pub name: IdentId,
     pub params: Vec<TypeId>,
     pub ret: TypeId,
-    /// the exporter's module-local fn id (a plain class: the one
-    /// compiled body; a generic class: zero — bodies are per
+    /// the exporter's module-local fn id (a plain struct: the one
+    /// compiled body; a generic struct: zero — bodies are per
     /// instantiation and ride the request machinery)
     pub local: u32,
-    /// instance method (receiver) vs class method (no receiver)
+    /// instance method (receiver) vs struct method (no receiver)
     pub has_self: bool,
     /// a generic method's own type parameters (`store.source<T>`) —
     /// the call site substitutes and the bodies ride the request
@@ -223,7 +221,7 @@ pub const MARKER_CONSTRUCTOR: u8 = 3;
 /// placeholder-spelled signature (params/ret carry the `#<param>`
 /// rows). A generic fn's body exists per argument list only — the
 /// consumer mints the mirror instantiation and requests the body from
-/// the owner, exactly like a generic class's methods.
+/// the owner, exactly like a generic struct's methods.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SurfaceGenericFn {
     pub name: IdentId,
@@ -259,8 +257,8 @@ pub struct TemplateRow {
 }
 
 /// Which decl a [`TemplateRow`] compiles: a free generic fn or a
-/// method (a generic class's member, or a generic method on a plain
-/// class — `data` names the class).
+/// method (a generic struct's member, or a generic method on a plain
+/// struct — `data` names the struct).
 #[derive(Clone, Debug, PartialEq)]
 pub enum TemplateKind {
     Free { name: IdentId },
@@ -310,7 +308,7 @@ pub struct Surface {
     /// declared trait declarations (non-generic)
     pub ifaces: Vec<SurfaceIface>,
     /// inherent method surfaces (the linkable-classes phase): one row
-    /// per class with methods — populated since the phase that retired
+    /// per struct with methods — populated since the phase that retired
     /// source-inlining
     pub inherents: Vec<SurfaceInherent>,
 }
@@ -421,7 +419,7 @@ pub fn is_lowered_prim_member(prim: IdentId, member: IdentId) -> bool {
 // resolves its requests against the instantiations the pack baked in.
 
 /// One instantiation's type row: the declaring package (`owner`, an
-/// interned pkg spec), the declared class/struct name, the concrete type
+/// interned pkg spec), the declared struct/struct name, the concrete type
 /// arguments, and the program-local row the instantiation interned into.
 /// `args` are `TypeId`s into this program's table — foreign arguments
 /// keep their declaring scope (`pack(scope, local)`), which is what makes
@@ -568,7 +566,7 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// shape's `(T, bool)` lowering and are rejected with the standard version
 /// error
 /// v8: the StackTrace surface — the
-/// `capture_stacktrace()` builtin fn + the `StackTrace` builtin class
+/// `capture_stacktrace()` builtin fn + the `StackTrace` builtin struct
 /// (the member contract), a declared-surface change (the 6→7
 /// precedent); the func table also serializes `pos` (pc → line/col)
 /// beside `spans`, so stale v7 artifacts are rejected with the standard
@@ -655,7 +653,7 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// the standard version error.
 /// v20: the `builtin trait` row kind is GONE — the select + type-surface
 /// plan's lanes 3+4. `Future<T>` and `RunContext` became CLOSED builtin
-/// classes (native type tags 5/6; `TyKind::Future { elem }` kind tag 18 —
+/// structs (native type tags 5/6; `TyKind::Future { elem }` kind tag 18 —
 /// the async handle, engine-minted only), `Iterable`/`Disposal` became
 /// the bracket markers, and the engine-trait surface rows left
 /// `Surface::core`. The inherent-method surface rows gained the
@@ -793,7 +791,12 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// program has no pair table), so it would misparse the section and
 /// bind conformance by shape. Refused with the standard version error;
 /// the recipe is re-pack + re-tag + `rut install` re-pin.
-pub const VERSION: u32 = 29;
+/// v30: the one-record law — the surface type row drops its `is_class`
+/// byte (one record form; the field `FieldVis` rows are the whole
+/// literal gate now), so a v29 surface row would shift every following
+/// byte by one. Stale bytes re-pack ("stale bytes re-pack, they never
+/// load back"); std zips are source, they just re-compile.
+pub const VERSION: u32 = 30;
 
 pub fn encode(prog: &Program) -> Vec<u8> {
     let mut e = Enc::default();
@@ -1108,7 +1111,6 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
     for t in &s.type_exports {
         e.u32(t.name.0);
         e.u32(t.local);
-        e.u8(t.is_class as u8);
         e.u8(t.is_generic as u8);
         e.u8(t.newtype as u8);
         e.u32(t.params.len() as u32);
@@ -1171,7 +1173,7 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
             e.u8(m.is_async as u8);
         }
     }
-    // inherent impls (class methods): one row per class with methods —
+    // inherent impls (struct methods): one row per struct with methods —
     // the table v16 reserved (length-prefixed, zero rows) so this
     // population rides the same format without a second bump
     e.u32(s.inherents.len() as u32);
@@ -1726,7 +1728,6 @@ fn decode_surface(
     for _ in 0..n {
         let tname = name(d)?;
         let local = d.u32()?;
-        let is_class = d.u8()? != 0;
         let is_generic = d.u8()? != 0;
         let newtype = d.u8()? != 0;
         let nparams = d.u32()? as usize;
@@ -1744,7 +1745,6 @@ fn decode_surface(
         s.type_exports.push(SurfaceType {
             name: tname,
             local,
-            is_class,
             is_generic,
             newtype,
             params,
@@ -1807,7 +1807,7 @@ fn decode_surface(
             methods,
         });
     }
-    // inherent impls (class methods): one row per class with methods —
+    // inherent impls (struct methods): one row per struct with methods —
     // v16 reserved the table (zero rows) so this population rides the
     // same format version
     let ninherent = d.u32()? as usize;
@@ -3367,7 +3367,6 @@ mod tests {
         p.surface.type_exports.push(SurfaceType {
             name: point,
             local: 0,
-            is_class: false,
             is_generic: false,
             newtype: false,
             params: Vec::new(),
@@ -3422,7 +3421,6 @@ mod tests {
         p.surface.type_exports.push(SurfaceType {
             name: point,
             local: 0,
-            is_class: false,
             is_generic: false,
             newtype: false,
             params: Vec::new(),
@@ -3492,7 +3490,6 @@ mod tests {
         p.surface.type_exports.push(SurfaceType {
             name: point,
             local: 3, // the carried block holds exactly one row
-            is_class: false,
             is_generic: false,
             newtype: false,
             params: Vec::new(),
@@ -3525,7 +3522,6 @@ mod tests {
         p.surface.type_exports.push(SurfaceType {
             name: meters,
             local: crate::types::TY_I64,
-            is_class: false,
             is_generic: false,
             newtype: false,
             params: Vec::new(),

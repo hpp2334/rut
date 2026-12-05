@@ -8,7 +8,7 @@
 // spelled through the `widget.` qualified positions.
 use core::{ panic };
 
-// widget::Widget -> Lowered: the tag, the space-joined class tokens, and the
+// widget::Widget -> Lowered: the tag, the space-joined struct tokens, and the
 // event the widget listens to. This table is THE styling contract
 // (design §5) — the one place a tag or a token may be spelled. The
 // five recorded deviations it implements (the design's §0):
@@ -18,12 +18,12 @@ use core::{ panic };
 // never a style attr); the token set stays enumerable and
 // twin-assertible. Pure: no state, no crossings.
 
-/// One row of the lowering table: the tag, the space-joined class
+/// One row of the lowering table: the tag, the space-joined struct
 /// tokens, and the event this widget listens to ("" = none).
 pub(pkg) struct Lowered {
-    tag: str;
-    cls: str;
-    listens: str;
+    pub tag: str;
+    pub cls: str;
+    pub listens: str;
 }
 
 // the token tables spell through `==` chains: `when` patterns take

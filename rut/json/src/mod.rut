@@ -78,8 +78,8 @@
 // failure. Decode enforces it on container entry.
 //
 // THE READER: a direct cursor over the doc str. Every classify rides
-// the module's own `class_scan` loop (the `[u8]` class tables, the
-// packed `(stop << 8) | class` result), single-codepoint reads ride
+// the module's own `class_scan` loop (the `[u8]` struct tables, the
+// packed `(stop << 8) | struct` result), single-codepoint reads ride
 // `code_at`, and literal prefixes ride `starts_with`. Cursor arithmetic
 // and offsets stay CODEPOINT-based; token payloads carve as O(1) views
 // of `src`. The strict UTF-8 DFA gates the bytes entry — invalid
@@ -113,22 +113,22 @@ pub enum DecodeErrorKind { Unexpected, Truncated, InvalidUtf8, WrongType, Depth,
 pub enum EncodeErrorKind { Depth, NotFinite, KeyUnsupported, Misuse }
 
 pub struct DecodeJsonError {
-    kind: DecodeErrorKind;
-    at: i64; // codepoint offset in the input doc
-    got: str; // the offending text (failure path only — never built on success)
-    expected: str; // what the schema asked for here
+    pub kind: DecodeErrorKind;
+    pub at: i64; // codepoint offset in the input doc
+    pub got: str; // the offending text (failure path only — never built on success)
+    pub expected: str; // what the schema asked for here
 }
 
 pub struct EncodeJsonError {
-    kind: EncodeErrorKind;
-    at: i64; // codepoint offset in the output so far
-    path: str; // the lazily-built `$.rows[3].name` spelling
+    pub kind: EncodeErrorKind;
+    pub at: i64; // codepoint offset in the output so far
+    pub path: str; // the lazily-built `$.rows[3].name` spelling
 }
 
 // ---- the writer ----
 
-pub class JsonWriter {
-    out: StringBuilder; // THE accumulator — the std builder pkg's class
+pub struct JsonWriter {
+    out: StringBuilder; // THE accumulator — the std builder pkg's struct
     top: i32; // open levels (the 128 cap)
     st_kind: [i32]; // per level: 1 object, 2 array — 128 slots, the cap
     st_key: [?str]; // per object level: the pending key (nil until key())
@@ -387,7 +387,7 @@ pub class JsonWriter {
     // the escape policy: exactly RFC 8259 — `"` `\` and C0 controls; the
     // shorthands first, other controls \u00xx, everything else verbatim.
     // The clean check is ONE classify walk (the escape-class table's
-    // first nonzero class is the first escape; class 0 at end = clean)
+    // first nonzero struct is the first escape; struct 0 at end = clean)
     // — the slice-per-char walk it replaced stays dead.
     fn quote(self, s: str) -> str {
         let r = class_scan(s, 0, self.qt);
@@ -400,7 +400,7 @@ pub class JsonWriter {
 
     // escape from `first` (the first escape site) on; the clean prefix
     // [0, first) appends as one piece. Builds through a StringBuilder
-    // (the std builder pkg's class) — the
+    // (the std builder pkg's struct) — the
     // local f-string accumulator it replaces was the one place the
     // slice-per-char disease could still reach an escaped doc.
     fn quote_slow(self, s: str, first: i32) -> str {
@@ -450,9 +450,9 @@ pub class JsonWriter {
 
 // the tokenizer's scan, spelled in-language (the ambient-vocabulary
 // flip retired the fused host-side `str.scan` member): walk codepoints
-// from `from`, class each through the caller's `[u8]` table — entry
-// `min(cp, set.len()-1)` classes each codepoint, `0` keeps scanning —
-// and stop at the FIRST nonzero class. The SAME packed contract the
+// from `from`, struct each through the caller's `[u8]` table — entry
+// `min(cp, set.len()-1)` structs each codepoint, `0` keeps scanning —
+// and stop at the FIRST nonzero struct. The SAME packed contract the
 // member answered: `(stop_index << 8) | stop_class`; end of input is
 // `(src.len() << 8) | 0`. The host-side fused loop is gone BY DESIGN
 // (the json-perf bench rows regress; accepted) — the per-codepoint
@@ -460,7 +460,7 @@ pub class JsonWriter {
 fn class_scan(src: str, from: i32, set: [u8]) -> i64 {
     let n = src.len();
     let i: i32 = from;
-    // an empty table classes everything 0 — the whole walk keeps
+    // an empty table structs everything 0 — the whole walk keeps
     // scanning (the retired member's law); the min(cp, len-1) clamp
     // needs a slot to name
     if (set.len() == 0) {
@@ -481,14 +481,14 @@ fn class_scan(src: str, from: i32, set: [u8]) -> i64 {
     return n as i64 << 8;
 }
 
-pub class JsonReader {
+pub struct JsonReader {
     src: str; // the doc itself — token payloads carve as views
     n: i32; // codepoint count (s.len() at open)
     pos: i32; // codepoint cursor (at / offsets are codepoints everywhere)
     top: i32; // open container count (the 128 cap)
     st_kind: [i32]; // per level: 1 object, 2 array — 128 slots, the cap
     st_n: [i32]; // per level: children read (the comma law)
-    tok: [u8]; // dispatch class table: ws->0 (keep scanning), `{`->2,
+    tok: [u8]; // dispatch struct table: ws->0 (keep scanning), `{`->2,
     // `}`->3, `[`->4, `]`->5, `"`->6, `,`->7, `-`->8,
     // digits->9, `t`->10, `f`->11, `n`->12, `+`->13,
     // everything else (incl. all non-ASCII)->1
@@ -567,7 +567,7 @@ pub class JsonReader {
         self.err = DecodeJsonError { kind: kind, at: at as i64, got: got, expected: expected };
     }
 
-    // whitespace skip — the tok table's class-0 set
+    // whitespace skip — the tok table's struct-0 set
     fn ws(self) {
         let r = class_scan(self.src, self.pos, self.tok);
         self.pos = (r >> 8) as i32;
@@ -652,7 +652,7 @@ pub class JsonReader {
     // a plain digit run — the RFC 8259 leading-zero law belongs to the
     // INTEGER part only (frac digits may lead with zeros), so it lives
     // in check_lead_zero, not here. ONE classify walk over the dig
-    // table (digits are its class-0 set).
+    // table (digits are its struct-0 set).
     fn digit_run(self) -> i32 {
         let r = class_scan(self.src, self.pos, self.dig);
         let end = (r >> 8) as i32;
@@ -1062,7 +1062,7 @@ pub class JsonReader {
 
     // the string production — verbatim docs carve as ONE view; escaped
     // docs build through a StringBuilder. The body classify is ONE pass
-    // per token piece: the stp table's classes are `"`->1, control->2,
+    // per token piece: the stp table's structs are `"`->1, control->2,
     // `\`->3, content 0 (keep scanning).
     pub fn string(self) -> str {
         self.ws();
@@ -1590,7 +1590,7 @@ fn pow10_exact(k: i64) -> f64 {
 // value = (hi:lo) × 2^shift, every bit exact — round to nearest f64 ONCE
 // (ties to even). The tier-1 e ≥ 0 path: the product m×5^e is an exact
 // 128-bit integer, the ×2^e is exact, so this is a correctly-rounded
-// f64 — the same guarantee class as serde_json's fast path.
+// f64 — the same guarantee struct as serde_json's fast path.
 fn round_exact_scaled(hi: u64, lo: u64, shift: i32) -> f64 {
     // bit length of (hi:lo)
     let bl: i32 = 0;
@@ -1685,12 +1685,12 @@ pub interface JsonDeserialize {
 }
 
 // ---- the wrapper families (the scalar rows) --------------------------
-// One newtype class per scalar shape, both members, one spelled
+// One newtype struct per scalar shape, both members, one spelled
 // accessor. A primitive crosses ONLY inside its wrapper:
 // `encode_json(JsonI64(64))` — the wrapper is the manufacture, the
 // call site spells it.
 
-pub class JsonI64(i64) impl JsonSerialize, JsonDeserialize {
+pub struct JsonI64(i64) impl JsonSerialize, JsonDeserialize {
     pub fn encode(self, w: JsonWriter) -> nil {
         w.number(f"{self.inner}");
     }
@@ -1708,7 +1708,7 @@ pub class JsonI64(i64) impl JsonSerialize, JsonDeserialize {
 
 // f64 — shortest round-trip encode (non-finite -> NotFinite); the
 // two-tier decode (tier 1 exact, tier 2 ±1 ulp best-effort)
-pub class JsonF64(f64) impl JsonSerialize, JsonDeserialize {
+pub struct JsonF64(f64) impl JsonSerialize, JsonDeserialize {
     pub fn encode(self, w: JsonWriter) -> nil {
         let v = self.inner;
         if (v != v || v > 1.7976931348623157e308f64 || v < -1.7976931348623157e308f64) {
@@ -1730,7 +1730,7 @@ pub class JsonF64(f64) impl JsonSerialize, JsonDeserialize {
 }
 
 // bool — `true`/`false` only; `1`/`0` are WrongType
-pub class JsonBool(bool) impl JsonSerialize, JsonDeserialize {
+pub struct JsonBool(bool) impl JsonSerialize, JsonDeserialize {
     pub fn encode(self, w: JsonWriter) -> nil {
         w.boolean(self.inner);
     }
@@ -1747,7 +1747,7 @@ pub class JsonBool(bool) impl JsonSerialize, JsonDeserialize {
 }
 
 // str — escaped per RFC 8259; any JSON string decodes
-pub class JsonStr(str) impl JsonSerialize, JsonDeserialize {
+pub struct JsonStr(str) impl JsonSerialize, JsonDeserialize {
     pub fn encode(self, w: JsonWriter) -> nil {
         w.string(self.inner);
     }
@@ -1768,7 +1768,7 @@ pub class JsonStr(str) impl JsonSerialize, JsonDeserialize {
 // u64 has no JSON producer here). The wrapper family's one asymmetric
 // member set: satisfaction is per-interface, so JsonU64 satisfies
 // JsonDeserialize alone.
-pub class JsonU64(u64) impl JsonDeserialize {
+pub struct JsonU64(u64) impl JsonDeserialize {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         // the lexeme's own start — captured BEFORE number() advances
         let at = r.offset();
@@ -1827,7 +1827,7 @@ fn gnu64(t: str) -> ?u64 {
 // the decode member delegates to `T::decode` per instantiation, so a
 // decode-only T (JsonU64) cannot ride SOpt — spell the optional inline
 // in that shape's own decode (the struct-decode convention anyway).
-pub class SOpt<T requires JsonSerialize | JsonDeserialize>(?T) impl JsonSerialize, JsonDeserialize {
+pub struct SOpt<T requires JsonSerialize | JsonDeserialize>(?T) impl JsonSerialize, JsonDeserialize {
     pub fn encode(self, w: JsonWriter) -> nil {
         if (self.inner == nil) {
             w.null();
@@ -1862,7 +1862,7 @@ pub class SOpt<T requires JsonSerialize | JsonDeserialize>(?T) impl JsonSerializ
 // JsonArr<T> — the structural array row. Encode walks forward; decode
 // grows the builtin `[T]` in one pass with `push` — no count, no
 // rewind, no seed.
-pub class JsonArr<T requires JsonSerialize | JsonDeserialize>([T]) impl JsonSerialize, JsonDeserialize {
+pub struct JsonArr<T requires JsonSerialize | JsonDeserialize>([T]) impl JsonSerialize, JsonDeserialize {
     pub fn encode(self, w: JsonWriter) -> nil {
         w.begin_array();
         for (let x of self.inner) {
@@ -2059,7 +2059,7 @@ fn utf8_err(byte: u32, at: i32) -> ?DecodeJsonError {
 // THE WRAPPER LAW (the structural-interfaces fork): a bare container
 // carries no members, and satisfaction is having the members on the
 // type's own body — json cannot grow members on another module's
-// class, and a bare container never derives. The wrapper is the
+// struct, and a bare container never derives. The wrapper is the
 // spelled manufacture: `encode_json(JsonArr(rows))` at the entry,
 // `decode_json<JsonArr<DocRow>>(doc)` at the sink, `to_arr()` unwraps.
 
@@ -2161,7 +2161,7 @@ fn map_err(at: i64, kt: str, want: str) -> DecodeJsonError {
 
 // ---- the family ----------------------------------------------------
 
-pub class JMapStr<V requires JsonDeserialize>(map<str, V>) impl JsonDeserialize {
+pub struct JMapStr<V requires JsonDeserialize>(map<str, V>) impl JsonDeserialize {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         let m = map<str, V>::new();
         r.begin_object();
@@ -2192,7 +2192,7 @@ pub class JMapStr<V requires JsonDeserialize>(map<str, V>) impl JsonDeserialize 
     }
 }
 
-pub class JMapI64<V requires JsonDeserialize>(map<i64, V>) impl JsonDeserialize {
+pub struct JMapI64<V requires JsonDeserialize>(map<i64, V>) impl JsonDeserialize {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         let m = map<i64, V>::new();
         r.begin_object();
@@ -2226,7 +2226,7 @@ pub class JMapI64<V requires JsonDeserialize>(map<i64, V>) impl JsonDeserialize 
     }
 }
 
-pub class JMapBool<V requires JsonDeserialize>(map<bool, V>) impl JsonDeserialize {
+pub struct JMapBool<V requires JsonDeserialize>(map<bool, V>) impl JsonDeserialize {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         let m = map<bool, V>::new();
         r.begin_object();
@@ -2260,7 +2260,7 @@ pub class JMapBool<V requires JsonDeserialize>(map<bool, V>) impl JsonDeserializ
     }
 }
 
-pub class JMapU64<V requires JsonDeserialize>(map<u64, V>) impl JsonDeserialize {
+pub struct JMapU64<V requires JsonDeserialize>(map<u64, V>) impl JsonDeserialize {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         let m = map<u64, V>::new();
         r.begin_object();
@@ -2294,7 +2294,7 @@ pub class JMapU64<V requires JsonDeserialize>(map<u64, V>) impl JsonDeserialize 
     }
 }
 
-pub class JMapBytes<V requires JsonDeserialize>(map<bytes, V>) impl JsonDeserialize {
+pub struct JMapBytes<V requires JsonDeserialize>(map<bytes, V>) impl JsonDeserialize {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         let m = map<bytes, V>::new();
         r.begin_object();

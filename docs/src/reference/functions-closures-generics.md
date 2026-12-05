@@ -41,7 +41,7 @@ entry fn main() {
   law covers the closure block form.
 - Methods are functions in a type's body: the first parameter spelled
   `self` makes it an instance method; absence of `self` makes it a
-  class method (see [Classes and constructors](classes.md)).
+  struct method (see [Classes and constructors](structs.md)).
 - `entry fn` publishes a function to the embedder (see
   [Modules and visibility](modules-and-visibility.md)); `async fn`
   declares a suspending function (see [Async and await](async.md)).
@@ -51,7 +51,7 @@ entry fn main() {
 
 Every inherent member is a value at `Type::member`, whether or not it
 spells `self`. An instance member's value takes the receiver as its first
-parameter; a class method's takes only its declared parameters.
+parameter; a struct method's takes only its declared parameters.
 `bar.g(s)` and `Bar::g(bar, s)` are the same application — the receiver is
 evaluated first, cell values share (nothing copies), and the member's own
 body runs. The call spelling is sugar: it compiles to a direct call, never
@@ -60,7 +60,7 @@ through a materialized value.
 ```rut
 use ink::{ Logger };
 
-class Tally { n: i32; 
+struct Tally { n: i32; 
 
     pub fn of(n: i32) -> Self { return Self { n: n }; }
     pub fn plus(self, k: i32) -> i32 { return self.n + k; }
@@ -84,7 +84,7 @@ entry fn main() {
 - A member value is a function pointer: copyable, no captures, no bound
   receiver. There is no `bar.g` value spelling — `bar.g` is a field
   access; write `Bar::g` or call it.
-- Concrete at the site: a generic class spells its arguments on the head
+- Concrete at the site: a generic struct spells its arguments on the head
   (`Box<i32>::get`), or takes them from the expected `fn` type's receiver
   slot (`let f: fn(Box<i32>) -> i32 = Box::get;`). An unspelled generic
   diagnoses with the fix.
@@ -179,7 +179,7 @@ bound := Type ('|' Type)*
 ```
 
 `fn f<T requires A | B>(x: T)` — an **admission-only** bound on fn,
-method, and class generic parameters (struct and interface generic
+method, and struct generic parameters (struct and interface generic
 parameters reject `requires`):
 
 - The bound gates which instantiations compile: enforcement is at every
@@ -207,7 +207,7 @@ parameters reject `requires`):
   method.
 - Bounds may reference the item's other generics:
   `fn hold<T, U requires [T]>(x: U)`.
-- Generic **classes** take bounds on their parameters — the bound
-  records on the class descriptor and admits every instantiation:
-  `pub class Slot<T requires i32 | i64> { .. }` — the same admission
+- Generic **structs** take bounds on their parameters — the bound
+  records on the struct descriptor and admits every instantiation:
+  `pub struct Slot<T requires i32 | i64> { .. }` — the same admission
   law as a fn's `requires`.

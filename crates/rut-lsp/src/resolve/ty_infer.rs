@@ -143,7 +143,7 @@ pub(crate) fn expr_ty<'a>(
             }
             recv.first_arg().cloned()
         }
-        ExprRef::Struct(h) => Some(Ty::of(ast, h.get(ast).ty)),
+        ExprRef::Record(h) => Some(Ty::of(ast, h.get(ast).ty)),
         ExprRef::Tuple(h) => {
             let elems = &h.get(ast).elems;
             let parts: Option<Vec<Ty>> = elems
@@ -361,7 +361,7 @@ fn path_ty<'a>(
 /// the hook first (the file scope — what the queried file binds), the
 /// window's unique match only otherwise (ambiguity is a miss, never a
 /// wrong type); the constructor-call form — a single
-/// CAPITALIZED path segment the index knows as a class/struct — is the
+/// CAPITALIZED path segment the index knows as a struct — is the
 /// type itself (`let log = Logger("hello");` types `log` as `Logger`,
 /// the positional shape of the `Type::new(..)` arm below)
 fn call_ty<'a>(
@@ -420,7 +420,7 @@ fn call_ty<'a>(
                 );
             }
             // `Logger(..)` — the constructor call. Only an INDEXED
-            // class/struct answers: a capitalized name with no type
+            // the struct answers: a capitalized name with no type
             // head behind it (an enum, a plain unknown) stays a miss —
             // never wrong text. The free-fn match keeps precedence.
             // Generic args render as the OWNING doc's own source text
@@ -432,7 +432,7 @@ fn call_ty<'a>(
                     .filter_map(|f| f.ty(name).map(|t| (*f, t)))
                     .collect();
                 if let Some((_, ty)) = prefer_mounted(&ty_hits).into_iter().next() {
-                    if matches!(ty.form(), TyForm::Class | TyForm::Struct) {
+                    if ty.form() == TyForm::Struct {
                         return Some(if segs[0].generics.is_empty() {
                             Ty::named(name)
                         } else {
@@ -464,7 +464,7 @@ fn call_ty<'a>(
                 .and_then(super::callee_fn_view)
             {
                 // an async member has no unbound call (the compiler
-                // refuses it); an unresolved class binder or a bare
+                // refuses it); an unresolved struct binder or a bare
                 // generic member would be wrong text — misses, never
                 // guesses
                 if f.is_async()
@@ -569,8 +569,7 @@ fn member_ret<'a>(
     let ty_name = recv.head();
     let env = receiver_env(idxs, &recv, &ty_name);
     match super::member_callee_in(idxs.iter().copied(), &ty_name, member)? {
-        MemberTarget::ClassMember(m)
-        | MemberTarget::StructMember(m)
+        MemberTarget::StructMember(m)
         | MemberTarget::PrimitiveMember(m)
         | MemberTarget::IfaceMember(m) => {
             let f = FnView {
@@ -613,7 +612,7 @@ fn receiver_env(idxs: &[&File], recv: &Ty, ty_name: &str) -> Vec<(String, Ty)> {
 fn member_value_ty(idxs: &[&File], ty_head: &str, member: &str) -> Option<Ty> {
     let fv = match super::member_callee_in(idxs.iter().copied(), ty_head, member)? {
         // a body method (the member home) rides its own node
-        MemberTarget::ClassMember(m) | MemberTarget::StructMember(m) => FnView {
+        MemberTarget::StructMember(m) => FnView {
             file: m.file,
             h: m.h,
         },

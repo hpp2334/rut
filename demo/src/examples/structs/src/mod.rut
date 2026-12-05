@@ -1,63 +1,105 @@
-// `struct`: the record keyword. By reference:
-// every binding SHARES its cell — assignment is an O(1) handle move, and
-// a mutation through any binding is visible through all of them. All
-// fields public. Methods live in the body (see classes); here the
-// idiom stays data + free functions. Constructed ONLY
-// by literal, everywhere (module-level `const` initializers included).
+// structs: sealed records, struct-method construction, and the
+// `[constructor]` call form.
+//
+// A struct's fields are its seal: unannotated fields are module-private,
+// so `Rect { .. }` is legal as a record literal only inside this module
+// — the literal needs EVERY field visible. Outside, construction goes
+// through the struct's own methods — Rect::new(3, 4), Counter::new(),
+// Version::parse("1.2"), any no-self method returning Self. An open
+// struct (all fields `pub`) builds by literal wherever it is visible.
+//
+// `[constructor]` is a separate opt-in: it designates one no-self
+// method as the `Type(..)` call form, so `Logger("structs")` below is
+// the marked `new` (the ink logger's surface). The marker is orthogonal
+// to field visibility — a sealed struct may carry one, and an open struct
+// needs none.
+//
+// A struct method is just a function without a `self` receiver; it
+// builds the instance with the struct-private `Self { .. }` literal.
+// Instance methods spell `self` explicitly; a method without `self` is a
+// struct method — no separate "static" form. Type bodies declare fields
+// first, then methods. Members follow the visibility rules:
+// unannotated = module-private, `pub` (optionally scoped: `pub(pkg)`,
+// `pub(super)`) exposes them.
 
+use core::{ panic };
 use ink::{ Logger };
-use calc::{ math };
 
-struct Point {
-    x: f32;
-    y: f32;
+struct Counter {
+    n: i32 = 0; // field initializer — module-private
+
+    pub fn new() -> Self {
+        return
+            // the construction surface — a
+            Self { }; // struct method (no self); free to
+    } // run logic. `new` is a convention,
+    // not syntax
+
+    pub fn press(
+        self, // instance method: explicit receiver,
+    ) {
+        self.n = self.n.wrapping_add(1); // wrapping add (§8) — or `+=` to trap
+    }
+
+    pub fn count(
+        self, // plain method; no get/set syntax
+    ) -> i32 {
+        return self.n;
+    }
 }
 
 struct Rect {
-    min: Point;                 // the field holds a shared handle too —
-    max: Point;                 // `r.max` can be the very cell `p` names
+    w: f32;
+    h: f32;
+
+    pub fn new(
+        w: f32, // construction VALIDATES — it's
+        h: f32,
+    ) -> Self {
+        if (w <= 0 || h <= 0) {
+            // just a function
+            panic("Rect: negative extents");
+        }
+        return Self { w: w, h: h }; // must initialize fieldless-initialized
+    }
+
+    pub fn from_square(
+        s: f32, // named constructors are siblings:
+    ) -> Self {
+        return Rect::new(s, s); // any no-self method returning Self
+    }
+
+    pub fn area(self) -> f32 {
+        return self.w * self.h;
+    }
 }
 
-struct Style {
-    color: u32 = 0xff00ff;      // field initializer: literals may omit it
-    width: f32 = 1;
-}
+// Try-construction: a struct method returning a pointer — nil on failure.
+struct Version {
+    major: i32;
+    minor: i32;
 
-fn nudge(pt: ?Point) {     // nullable param: mutation is shared —
-    pt!.x += 1;                // writes through hit the caller's Point
-}
+    pub fn parse(s: str) -> ?Version {
+        // ... split "1.2" — on failure:
+        return nil; // nil = the validation failed
+    }
 
-fn nudged(pt: Point) -> Point {    // no mutation: builds a NEW record
-    return Point { x: pt.x + 1, y: pt.y };  // and returns its handle
-}
-
-fn length(pt: Point) -> f64 {     // free function instead of a method
-    return math::sqrt((pt.x * pt.x + pt.y * pt.y) as f64);
+    pub fn label(self) -> str {
+        return f"{self.major}.{self.minor}";
+    }
 }
 
 fn structs() {
     let log = Logger("structs");
-    let p = Point { x: 1, y: 2 };   // literal — the only construction
-    p.x = 3;                            // a field write through the binding
-    let q = p;                          // SHARE: q and p name one cell (O(1))
-    p.x = 4;                            // q.x is 4 now — sharing is the law
-
-    // a write through a `?T` head writes the SHARED record:
-    let rp: ?Point = p;             // rp: ?Point — shares p's cell
-    rp!.x = 9;                          // p.x is now 9 too
-
-    // `==` on records is CELL IDENTITY: bindings of one cell
-    // are equal; separately-built records are not, whatever their fields
-    let same_cell = q == p;                    // true — one shared cell
-    let distinct = q == Point { x: 9, y: 2 };  // false — a different cell
-
-    let r = Rect { min: Point { x: 0, y: 0 }, max: q };  // max shares p
-    let s = Style {};              // zero-value defaults fill the fields
-    r.max.x = 5;                   // a write THROUGH r: p.x is now 5
-    nudge(p);                      // shared write through `?Point`: p.x = 6
-    let fresh = nudged(p);         // builds a new Point; p is untouched
-    log.info(f"len={length(p)} color={s.color} area={r.max.x - r.min.x}");
-    log.info(f"same={same_cell} distinct={distinct} fresh.x={fresh.x}");
+    let c = Counter::new(); // struct method -> construction
+    c.press();
+    c.press();
+    let r = Rect::new(3, 4);
+    let v = Version::parse("1.2"); // ?Version — nil on failure
+    log.info(f"count={c.count()} area={r.area()}");
+    // let bad = Rect::new(3);       // ERROR: arity — the struct's construction
+    // contract is whatever its methods say
+    // Rect { w: 1, h: 1 };         // ERROR: sealed — w/h are private; use Rect::new(1, 1)
 }
 
 entry fn main() {

@@ -22,15 +22,15 @@ use rut_driver::Mode;
 
 /// The consumer-local record shape: `Todo` is the app's own struct and
 /// the element of the builtin `[T]` — the array rides a FIELD of the
-/// app's own class, and `[]` + `push` is called from inside a METHOD —
-/// the instantiation requested mid-class-compile.
+/// app's own struct, and `[]` + `push` is called from inside a METHOD —
+/// the instantiation requested mid-compile.
 const TODO_APP: &str = r#"
-class Todo {
+struct Todo {
     title: str;
     done: bool;
 }
 
-class TodoList {
+struct TodoList {
     items: [Todo];
     next_id: i32;
 

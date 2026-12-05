@@ -10,13 +10,13 @@
 use crate::ast::expr::{
     ArrayLitNode, ArrayRepeatNode, AssertNode, AssignNode, AsyncBlockNode, AwaitNode, BinaryNode,
     BlockNode, CallNode, CastNode, FPartAst, FStrNode, FieldNode, IfExprNode, IndexNode, IsNode,
-    LambdaNode, MethodNode, PathNode, StructLitNode, TupleNode, UnaryNode, WhenArmNode,
+    LambdaNode, MethodNode, PathNode, RecordLitNode, TupleNode, UnaryNode, WhenArmNode,
     WhenExprNode,
 };
 use crate::ast::handle::AnyHandle;
 use crate::ast::item::{
-    AliasNode, ClassNode, EnumNode, FieldDeclNode, FnNode, InterfaceNode, MethodDeclNode,
-    ModuleConstNode, ModuleNode, ParamNode, PrimitiveNode, StructNode,
+    AliasNode, EnumNode, FieldDeclNode, FnNode, InterfaceNode, MethodDeclNode, ModuleConstNode,
+    ModuleNode, ParamNode, PrimitiveNode, StructNode,
 };
 use crate::ast::pat::{PatLitNode, PatPathNode};
 use crate::ast::stmt::{
@@ -30,8 +30,13 @@ pub(crate) struct TreeIndex {
     /// parents[kind][idx] — the parent's address. The root's row stays
     /// `None`, so do dead holes.
     parents: Vec<Vec<Option<AnyHandle>>>,
-    /// every live node, sorted by (lo, hi, kind, idx) — the cursor's
-    /// deepest-match search scans the `lo <= pos` window
+    /// every live node, sorted by (lo, hi) — the cursor's deepest-match
+    /// search scans the `lo <= pos` window. The sort is STABLE, so
+    /// equal-span rows keep the construction walk's order: a parent row
+    /// always precedes its children, and the walk is a pure function of
+    /// the tree SHAPE — never of the arena's slot layout (an edited
+    /// tree recycles slots a cold parse doesn't, and a tie keyed on
+    /// `idx` would answer differently for identical shapes).
     rows: Vec<(Span, AnyHandle)>,
 }
 
@@ -52,9 +57,7 @@ impl TreeIndex {
                 stack.push(child);
             }
         }
-        idx.rows.sort_by(|(sa, ha), (sb, hb)| {
-            (sa.lo, sa.hi, ha.kind, ha.idx).cmp(&(sb.lo, sb.hi, hb.kind, hb.idx))
-        });
+        idx.rows.sort_by_key(|(s, _)| (s.lo, s.hi));
         idx
     }
 
@@ -80,7 +83,8 @@ impl TreeIndex {
     /// stops at the first row past the window; equal-size spans (an
     /// item ending at EOF ties with the root module) break on the
     /// sorted row order — the LATER row wins, so the item beats the
-    /// root that wraps it.
+    /// root that wraps it. Ties keep the construction walk's order
+    /// (a pure function of the tree shape), never the arena layout.
     pub(crate) fn node_at(&self, pos: u32) -> Option<AnyHandle> {
         let mut best: Option<(Span, AnyHandle)> = None;
         for &(s, h) in &self.rows {
@@ -113,12 +117,6 @@ pub(crate) fn children_of(ast: &Ast, h: AnyHandle) -> Vec<AnyHandle> {
     } else if let Some(n) = h.downcast::<EnumNode>() {
         out.extend(n.get(ast).members.iter().map(|m| m.any()));
     } else if let Some(n) = h.downcast::<StructNode>() {
-        let d = n.get(ast);
-        out.extend(d.requires.iter().map(|&(_, t)| t.any()));
-        out.extend(d.impls.iter().map(|t| t.any()));
-        out.extend(d.fields.iter().map(|f| f.any()));
-        out.extend(d.methods.iter().map(|m| m.any()));
-    } else if let Some(n) = h.downcast::<ClassNode>() {
         let d = n.get(ast);
         out.extend(d.requires.iter().map(|&(_, t)| t.any()));
         out.extend(d.impls.iter().map(|t| t.any()));
@@ -250,7 +248,7 @@ pub(crate) fn children_of(ast: &Ast, h: AnyHandle) -> Vec<AnyHandle> {
             FPartAst::Lit(_) => None,
             FPartAst::Hole(e) => Some(e.any()),
         }));
-    } else if let Some(n) = h.downcast::<StructLitNode>() {
+    } else if let Some(n) = h.downcast::<RecordLitNode>() {
         let d = n.get(ast);
         out.push(d.ty.any());
         out.extend(d.fields.iter().map(|f| f.value.any()));

@@ -1,4 +1,4 @@
-//! The newtype decl's formatter round trip: `class Name(Wrapped);`
+//! The newtype decl's formatter round trip: `struct Name(Wrapped);`
 //! prints back in its positional spelling — never as the desugared
 //! braced body — reparses clean, and is idempotent.
 
@@ -11,9 +11,9 @@ fn fmt(src: &str) -> String {
 
 #[test]
 fn positional_decl_prints_back_positional() {
-    let out = fmt("class JsonI64(i64);\n");
+    let out = fmt("struct JsonI64(i64);\n");
     assert!(
-        out.contains("class JsonI64(i64);"),
+        out.contains("struct JsonI64(i64);"),
         "the positional spelling survives: {out:?}"
     );
     assert!(
@@ -25,9 +25,9 @@ fn positional_decl_prints_back_positional() {
 #[test]
 fn generic_and_pub_heads_print_positional() {
     for src in [
-        "pub class TheirJson(TheirType);\n",
-        "class Tail<T>([T]);\n",
-        "class HashWrap<K requires Hashable>(K);\n",
+        "pub struct TheirJson(TheirType);\n",
+        "struct Tail<T>([T]);\n",
+        "struct HashWrap<K requires Hashable>(K);\n",
     ] {
         let out = fmt(src);
         let want = src.trim_end_matches('\n');

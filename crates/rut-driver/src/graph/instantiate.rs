@@ -682,7 +682,7 @@ impl<'a> GraphCompiler<'a> {
             )?
         } else {
             // a type-only request: the instantiation's identity row —
-            // the class's template export substitutes structurally and
+            // the struct's template export substitutes structurally and
             // the owner-anchored row mints (no body exists)
             let base = own
                 .surface
@@ -932,7 +932,7 @@ fn materialize_body(
             owner.to_string(),
         )
         .with_ledger_owners(&ledger_rows);
-        // the method template's RECEIVER: the body spells the class's
+        // the method template's RECEIVER: the body spells the struct's
         // OWN bare row (`HashMap` — the record shape), whose tie to the
         // type parameters rides the template row (`data` +
         // `param_rows`), not any argument spell of its own — no name
@@ -1014,7 +1014,7 @@ fn materialize_body(
         // the body SPEAKS: interface widening emits NO op (`widen_to_slot`
         // is a no-op — the cell handle flows and dispatch reads the
         // cell's own type), so the pairing's only witnesses are the
-        // types themselves. Every concrete class/enum row the body
+        // types themselves. Every concrete struct/enum row the body
         // builds or carries × every iface row it names (regs, params,
         // ret, CallI/IsIface operands): a satisfiable pair is exactly
         // the fill a fresh compile's check phase demands at its widen;
@@ -1194,7 +1194,7 @@ fn materialize_body(
 
 /// The T2b fill's member probe: only an OWNER-SERVED member fills —
 /// the surface's own compiled member (a local inherent on the concrete
-/// row) or the generic class's member template. A consumer-local
+/// row) or the generic struct's member template. A consumer-local
 /// payload (the mirror-stub shape) was demanded by the requester's own
 /// check at its boundary; an unsatisfiable co-mention has no member to
 /// bind and the pair is skipped.
@@ -1209,7 +1209,7 @@ fn owner_serves_member(own: &Program, concrete: rut_core::types::TypeId, member:
     }) {
         return true;
     }
-    // (b) an OWN generic class instantiation: the member template of
+    // (b) an OWN generic struct instantiation: the member template of
     // the matching arity exists
     let concrete_text = own.type_name(concrete).to_string();
     if let Some((base, args_text)) = concrete_text.split_once('<') {
@@ -1229,9 +1229,9 @@ fn owner_serves_member(own: &Program, concrete: rut_core::types::TypeId, member:
 }
 
 /// Resolve one bound-member stub: the concrete argument's own surface
-/// answers. An owner-local class binds its compiled fn directly; an
-/// instantiation of an OWN generic class materializes the member
-/// template recursively; a consumer-local class mints the mirror stub
+/// answers. An owner-local struct binds its compiled fn directly; an
+/// instantiation of an OWN generic struct materializes the member
+/// template recursively; a consumer-local struct mints the mirror stub
 /// whose ledger row names the consumer (link unifies it with the real
 /// body there — the carried-member law's direction).
 #[allow(clippy::too_many_arguments)]
@@ -1263,7 +1263,7 @@ fn resolve_member_stub(
     if let Some(local) = local {
         return Ok(local);
     }
-    // (b) an instantiation of an OWN generic class: the member template
+    // (b) an instantiation of an OWN generic struct: the member template
     // materializes at the concrete's arguments
     let concrete_text = own.type_name(concrete).to_string();
     if let Some((base, args_text)) = concrete_text.split_once('<') {
@@ -1304,7 +1304,7 @@ fn resolve_member_stub(
             );
         }
     }
-    // (c) a consumer-local class: the mirror stub — a bodyless fn whose
+    // (c) a consumer-local struct: the mirror stub — a bodyless fn whose
     // ledger row names the concrete's HOME unit; link unifies it with
     // the real body there
     let mut home_scope = rut_core::scope_of(concrete);

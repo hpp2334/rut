@@ -77,7 +77,7 @@ the host boundary** ([The host boundary](../core-concepts/host-boundary.md)).
 
 ```rut
 // core/src/stacktrace.rut — the surface (bodies elided)
-pub class StackTrace {
+pub struct StackTrace {
     h: opaque;                        // core-private: the raw-frame box
     pub fn len(self) -> i32;          // frame count (innermost first)
     pub fn name(self, i: i32) -> str; // frame i's function name
@@ -155,7 +155,7 @@ the message, and (via `vm.fuel_used`, `heap_usage()`) the budget context
   `use core::{ panic }`);
   the `[disposal]` marker is the cleanup surface
   ([The Rc heap and destructors](rc-heap.md)).
-- `capture_stacktrace()` and the `StackTrace` class — import-gated
+- `capture_stacktrace()` and the `StackTrace` struct — import-gated
   core names: `use core::{ capture_stacktrace, StackTrace }`
   ([core and the swappable
   packages](stdlib.md)).

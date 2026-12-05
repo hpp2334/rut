@@ -29,7 +29,7 @@ fn kind_of(h: ExprRef) -> &'static str {
         ExprRef::Assign(_) => "assign",
         ExprRef::Lambda(_) => "lambda",
         ExprRef::FStr(_) => "fstr",
-        ExprRef::Struct(_) => "struct",
+        ExprRef::Record(_) => "record",
         ExprRef::Tuple(_) => "tuple",
         ExprRef::ArrayLit(_) => "array",
         ExprRef::ArrayRepeat(_) => "repeat",
@@ -63,7 +63,7 @@ const KINDS: &[(&str, &str)] = &[
     ("assign", "a = 1"),
     ("lambda", "x => x"),
     ("fstr", "f\"{a}\""),
-    ("struct", "P { a: 1 }"),
+    ("record", "P { a: 1 }"),
     ("tuple", "(a, 1)"),
     ("array", "[a, 1]"),
     ("repeat", "[a; 2]"),
@@ -88,7 +88,7 @@ const UNSPELLABLE: &[&str] = &["block", "error"];
 /// parenthesized input is unclean BY CONSTRUCTION for every other
 /// kind — exempt, and the exemption is asserted exact below
 const NON_TARGETS: &[&str] = &[
-    "lit", "self", "call", "method", "unary", "binary", "assign", "lambda", "fstr", "struct",
+    "lit", "self", "call", "method", "unary", "binary", "assign", "lambda", "fstr", "record",
     "tuple", "array", "repeat", "when", "if", "await", "assert", "async", "is", "cast",
 ];
 

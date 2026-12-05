@@ -199,7 +199,7 @@ Event wiring rides the widgets as **data, not closures** — a row's
 toggle mutation carries its argument bound (`.on_row(w.toggle_row,
 t.id)`), and the framework resolves a firing listener id to that
 wiring. Styling is a token contract: the stylesheet keys only the
-lowered `t1-*` tokens, and the app spells no class.
+lowered `t1-*` tokens, and the app spells no struct.
 
 ### Two packages, two manifests
 

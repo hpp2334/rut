@@ -2,7 +2,7 @@
 // module the demo playground bundles) + the StackTrace lane (err-channel
 // phase 2): the SAME frame walk and lazy symbolication on wasm32 —
 // a->b->c capture pinned innermost-first with exact call-site lines,
-// through the engine class. Run after
+// through the engine struct. Run after
 //   wasm-pack build crates/rut-wasm --target web --release
 //   node crates/rut-wasm/smoke.js            (from the repo root)
 const fs = require("fs");

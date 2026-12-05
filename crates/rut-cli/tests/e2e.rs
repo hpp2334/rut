@@ -655,7 +655,7 @@ fn generic_static_receiver_resolves() {
     // Bag — module paths`, order-dependently. The explicit type argument
     // now reaches the static: it plays the annotation's role.
     let src = r#"
-class Bag<T> {
+struct Bag<T> {
     items: [T];
 
     fn from(items: [T]) -> Self { return Self { items: items }; }
@@ -863,18 +863,18 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn zero_param_class_constructor_and_self_ty() {
-    // zero-param class methods panicked on params[0]; `Self` in signature
+fn zero_param_struct_constructor_and_self_ty() {
+    // zero-param struct methods panicked on params[0]; `Self` in signature
     // position was rejected at the call site
     let src = r#"
-class Counter {
+struct Counter {
     n: i32;
 
     fn new() -> Self { return Self { n: 0 }; }
     fn bump(self) -> nil { self.n += 1; }
     fn count(self) -> i32 { return self.n; }
 }
-class Wrapped {
+struct Wrapped {
     inner: Counter;
 
     fn new() -> Self { return Self { inner: Counter::new() }; }
@@ -1268,7 +1268,7 @@ fn plain_pub_stays_unrestricted() {
     // the host surface: a Stack crosses fine between rut fns
     let src = r#"
 struct Row { id: i32; }
-pub class Stack {
+pub struct Stack {
     items: [Row];                // unannotated member = module-private
 
 
@@ -1290,10 +1290,10 @@ entry fn main() -> nil {
 
 #[test]
 fn member_pub_scopes_compile_and_run() {
-    // the pub scopes apply to class members —
+    // the pub scopes apply to struct members —
     // parsing, the AST dump label, and the compiled call path
     let src = r#"
-pub class Gauge {
+pub struct Gauge {
     n: i32;                        // unannotated = module-private
     pub w: i32;                    // pub field
 
@@ -1393,11 +1393,11 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn recursive_class_field_resolves_and_runs() {
-    // The class form of a self-referential field (a handle slot, so
+fn recursive_struct_field_resolves_and_runs() {
+    // The struct form of a self-referential field (a handle slot, so
     // pointer-sized) — `demo/src/examples/node-cycle/main.rut`'s shape.
     let src = r#"
-class Node {
+struct Node {
     v: i32 = 0;
     next: ?Node = nil;
 
@@ -1417,11 +1417,11 @@ entry fn main() -> nil {
 
 #[test]
 fn generic_box_over_array_runs() {
-    // a generic class over the growable heap array `[T]`, monomorphized
+    // a generic struct over the growable heap array `[T]`, monomorphized
     // for i32: the box owns its `[T]`, pushes grow in place, and the
     // fused `v[i]` load yields `T` (no pointer-array backing, no `!`).
     let src = r#"
-class Box2<T> {
+struct Box2<T> {
     items: [T];
 
 
@@ -2075,7 +2075,7 @@ fn generic_interface_dispatch() {
 interface Wrap<T> {
     fn get(self) -> T;
 }
-class B impl Wrap<i32> {
+struct B impl Wrap<i32> {
     v: i32;
 
 
@@ -2108,7 +2108,7 @@ use ink::{ Logger };
 
 struct Acc { total: i32 = 0; }
 
-class CountUp {
+struct CountUp {
     n: i32;
 
 
@@ -2479,7 +2479,7 @@ entry fn main() -> nil { }
 fn disposal_refuses_a_generic_target() {
     let src = r#"
 use core::{ DisposalContext };
-class Box2<T> { v: T; 
+struct Box2<T> { v: T; 
  [disposal] fn dispose(self, cx: DisposalContext) { } }
 entry fn main() -> nil { }
 "#;
@@ -2570,7 +2570,7 @@ fn a1_fn_value_stored_and_called_later() {
     // field call through `self`, as the drive field spells it)
     let src = r#"
 fn square(x: i32) -> i32 { return x * x; }
-class Runner { op: fn(i32) -> i32; 
+struct Runner { op: fn(i32) -> i32; 
 
     fn run(self, v: i32) -> i32 { return (self.op)(v); }
 }
@@ -3009,7 +3009,7 @@ use ink::{ Logger };
 
 struct Box2 { v: i32 }
 
-class Gen {
+struct Gen {
     n: i32;
 
 
@@ -3129,7 +3129,7 @@ use ink::{ Logger };
 
 struct Box2 { v: i32 }
 
-class Gen {
+struct Gen {
     n: i32;
 
 
@@ -3179,7 +3179,7 @@ fn sugar_law_fused_and_desugared_loop_var_agree() {
     let src = r#"
 use ink::{ Logger };
 
-class Count3 {
+struct Count3 {
 
 
     fn new() -> Self { return Self { }; }
@@ -3291,7 +3291,7 @@ fn struct_field_init_shorthand_compiles_and_runs() {
     // desugars the field-init shorthand to a like-named value read, so
     // the COMPILED values (not just the parse) must come out identical
     let src = r#"
-class Task {
+struct Task {
     id: i32;
     title: str;
     completed: bool;
@@ -3356,12 +3356,12 @@ fn loop_todo_toggle_and_format_list_end_to_end() {
     let src = r#"
 use ink::{ Logger };
 
-class Task {
+struct Task {
     title: str;
     completed: bool;
 }
 
-class TodoList {
+struct TodoList {
     tasks: [Task];
 
 

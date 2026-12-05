@@ -5,7 +5,7 @@ is a single rut file with no Cargo harness — you cannot run it today,
 and that is a deliberate disclosure, not an oversight. What it shows
 is the async vocabulary from the *user* side: `async { }` blocks and
 `async fn`s as the producers (the engine mints their frames; a user
-type cannot BE a future — `Future<T>` is a closed class), the injected
+type cannot BE a future — `Future<T>` is a closed struct), the injected
 `cx` read as data inside the async bodies, and a **user-written
 launcher** with per-checkpoint stats and cancellation audits. The
 runnable harness that would drive it end to end is the follow-up work;
@@ -51,7 +51,7 @@ renders the one-line audit.
 
 ### The producers — `async { }` blocks and the injected cx
 
-Every async producer answers the ONE closed class: an `async fn` call,
+Every async producer answers the ONE closed struct: an `async fn` call,
 an `async { }` block, `sleep` — all `Future<..>`, so the whole
 await/select/launch vocabulary never asks "which kind". The
 **`async { }` block is the primitive**: one expression form that mints
@@ -116,9 +116,9 @@ launched frame from there.
 Two boundaries to keep straight when you read this file:
 
 - **Futures are engine-minted only.** `Future<T>` is a closed source
-  class in `core`: no public constructor, no contract a user type can
+  struct in `core`: no public constructor, no contract a user type can
   name on its head. Its
-  private field holds the engine's frame; the compiler is the class's
+  private field holds the engine's frame; the compiler is the struct's
   one implementer, so a user type cannot BE a future.
 - **The file is parse-only** — nothing launches or drives it here.
   The runnable version of the same story is
@@ -127,7 +127,7 @@ Two boundaries to keep straight when you read this file:
 
 ## Takeaways
 
-- Every async producer has ONE type — `Future<T>`, the closed class;
+- Every async producer has ONE type — `Future<T>`, the closed struct;
   the hidden frame is representation, the handle is the surface.
 - `async { }` is the primitive and `async fn` its sugar; a block mints
   where it stands, its `return` answering the future.

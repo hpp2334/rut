@@ -5,7 +5,7 @@
 //! each `GetF` becomes the move it always was semantically (`Mov` for a
 //! prim field — the pair unboxes entirely; `MovRef` for a ref field — one
 //! retain at the handoff, no record cell). Pins: destructured pairs
-//! elide, escaping tuples still mint (the returned and stored classes —
+//! elide, escaping tuples still mint (the returned and stored structs —
 //! the census's 16%), the boxed `?T` mint is untouched, the multi-writer
 //! join slot declines, and every pin rides a value check (values
 //! identical; only cells not minted).
@@ -228,7 +228,7 @@ fn three_field_return_family_elides() {
 
 /// A pair genuinely RETURNED (a callee too big to inline) still mints —
 /// the record crosses the real frame boundary (the census's
-/// return-family `returned directly` class, 105 mints).
+/// return-family `returned directly` struct, 105 mints).
 #[test]
 fn returned_pair_from_a_non_inlined_callee_still_mints() {
     let src = r#"
@@ -332,7 +332,7 @@ fn two_return_join_declines_and_still_mints() {
     assert_eq!(run_main(src), 1);
 }
 
-/// The boxed `?T` mint (the census's boxed-payload class) is untouched by
+/// The boxed `?T` mint (the census's boxed-payload struct) is untouched by
 /// the fusion: every `T → ?T` coercion still boxes.
 #[test]
 fn boxed_opt_mint_unchanged() {
@@ -369,12 +369,12 @@ fn boxed_opt_mint_unchanged() {
 /// `[disposal]` member even when every use is a non-ref field read:
 /// deleting the allocation would delete the call. The exact shape that
 /// used to swallow the dispose (mint → prim `getf` → scope end) keeps
-/// its `makerecord`; the same shape over a plain class still scalarizes.
+/// its `makerecord`; the same shape over a plain struct still scalarizes.
 #[test]
-fn disposal_record_keeps_its_mint_plain_class_still_elides() {
+fn disposal_record_keeps_its_mint_plain_struct_still_elides() {
     let disposal_src = r#"
         use core::{ DisposalContext };
-        class A { pub n: i32 = 0; 
+        struct A { pub n: i32 = 0; 
  [disposal] fn dispose_a(self, cx: DisposalContext) { } }
         entry fn main() -> i32 {
             let a = A { n: 1 };
@@ -389,7 +389,7 @@ fn disposal_record_keeps_its_mint_plain_class_still_elides() {
     );
 
     let plain_src = r#"
-        class P { pub n: i32 = 0; }
+        struct P { pub n: i32 = 0; }
         entry fn main() -> i32 {
             let p = P { n: 1 };
             let x = p.n;

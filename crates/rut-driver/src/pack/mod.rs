@@ -18,7 +18,7 @@
 //! (single-package: its `.d.rut` surface rides as source, nothing to
 //! compile — that arm lives in `dir::pack_host_root`, no compiler
 //! needed). Instantiation is owner-anchored (a generic export
-//! links, its consumers request), class methods cross on the surface's
+//! links, its consumers request), struct methods cross on the surface's
 //! inherent rows, and the pack-time scope ledger lets a loader rebase
 //! every decoded program onto its own numbering.
 //!

@@ -2,7 +2,7 @@
 
 use crate::ast::doc::DocData;
 use crate::ast::expr::ExprRef;
-use crate::ast::item::class::{item_vis, ModifierNode};
+use crate::ast::item::record::{item_vis, ModifierNode};
 use crate::ast::item::{ItemRef, Vis};
 use crate::ast::ty::TyRef;
 use crate::slot_alloc;

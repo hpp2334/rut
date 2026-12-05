@@ -19,7 +19,7 @@ use rut_fmt::{format, Style};
 /// its always-broken arm list, `async` with its always-broken block),
 /// the nesting (an f-string whose inner hole holds a `when`), and the
 /// wide shapes (the try-flat sites whose broken spelling emits
-/// newlines — a 45-argument call, a struct literal, a binary chain)
+/// newlines — a 45-argument call, a record literal, a binary chain)
 fn constructs() -> Vec<(&'static str, String)> {
     let call_args = (1..=45)
         .map(|i| i.to_string())
@@ -42,7 +42,7 @@ fn constructs() -> Vec<(&'static str, String)> {
         ),
         ("call-45", format!("g({call_args})")),
         (
-            "struct-wide",
+            "record-wide",
             "P { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9, j: 10, k: 11, l: 12, m: 13, n: 14, o: 15, p: 16 }".to_string(),
         ),
         ("binary-wide", binary_chain),

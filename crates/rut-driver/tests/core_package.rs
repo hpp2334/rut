@@ -1,6 +1,6 @@
 //! `core` is a package: an ordinary lib compiled once per session over
 //! the engine's `core_host` boundary. This gate proves the compiled
-//! surface — the classes, the codec intrinsics, `NAN` — and the two
+//! surface — the structs, the codec intrinsics, `NAN` — and the two
 //! runtime contracts that moved from the engine's old builtin lanes:
 //! `str::join` is a type-method and `Weak<i32>` compiles but traps in
 //! `Weak::new` (the no-bound law).
@@ -56,7 +56,7 @@ fn run_main(src: &str) -> i32 {
 #[test]
 fn core_compiles_clean_and_exports_the_surface() {
     // every public core name binds through `use core::{ .. }`: the
-    // classes, the stack snapshot pair, the codec intrinsics, and NAN
+    // structs, the stack snapshot pair, the codec intrinsics, and NAN
     let out = compiled(
         "app_main",
         "use core::{ StackTrace, capture_stacktrace, Weak, Future, RunContext, \

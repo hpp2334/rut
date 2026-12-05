@@ -16,10 +16,10 @@
 //!   l.session.<method>(..))`, or `done(tx)` for the void entries;
 //!   the session's bodies carry the stored read-only host env,
 //!   `crate::env`). They cannot await, so the borrow-across-await
-//!   class of bug is unwritable.
+//!   struct of bug is unwritable.
 //! - **A handler gets NO sender to the loop** — the reply oneshot
 //!   rides IN the command, so a handler can answer but never post; the
-//!   self-RPC deadlock class is unwritable. The posters are the
+//!   self-RPC deadlock struct is unwritable. The posters are the
 //!   bridges and the loop's own WAKE SOURCE (the clock capability's
 //!   stored trigger — machinery, never a handler).
 //! - **No walking flag, no borrow choreography** — mutations are

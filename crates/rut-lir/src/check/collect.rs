@@ -1,5 +1,5 @@
 //! Collection: pass 1 declares types (enums, structs,
-//! classes, ifaces), pass 2 members/fns/consts. Record payloads are slot
+//! structs, ifaces), pass 2 members/fns/consts. Record payloads are slot
 //! arrays; body methods enter the instantiation queue eagerly.
 
 use super::*;
@@ -64,7 +64,7 @@ impl<'a> Ctx<'a> {
                 }
             }
         }
-        // pass 1a: declare types (enums, structs, classes, ifaces,
+        // pass 1a: declare types (enums, structs, ifaces,
         // aliases) and the `mod NAME;` file edges, so every name is in
         // scope before any field/signature is resolved. Each arm
         // claims its file-scope name in the one-name registry first.
@@ -96,20 +96,6 @@ impl<'a> Ctx<'a> {
                     let d = h.get(self.ast).clone();
                     self.declare_data(
                         *it,
-                        DataKind::Struct,
-                        d.vis(),
-                        d.name.ident,
-                        &d.generics,
-                        &d.requires,
-                        &d.impls,
-                        &d.methods,
-                    );
-                }
-                ItemRef::Class(h) => {
-                    let d = h.get(self.ast).clone();
-                    self.declare_data(
-                        *it,
-                        DataKind::Class,
                         d.vis(),
                         d.name.ident,
                         &d.generics,
@@ -196,10 +182,6 @@ impl<'a> Ctx<'a> {
             self.cur_mod = self.mod_of(it.span(self.ast)).to_string();
             let data_decl: Option<(IdentId, Vec<FieldRef>)> = match *it {
                 ItemRef::Struct(h) => {
-                    let d = h.get(self.ast);
-                    Some((d.name.ident, d.fields.clone()))
-                }
-                ItemRef::Class(h) => {
                     let d = h.get(self.ast);
                     Some((d.name.ident, d.fields.clone()))
                 }
@@ -455,14 +437,13 @@ impl<'a> Ctx<'a> {
         ));
     }
 
-    /// Pass 1a — intern a struct/class placeholder and register its name.
+    /// Pass 1a — intern a struct placeholder and register its name.
     /// Fields are resolved later (pass 1b), so a field may name this type or
     /// any type declared later in the module (recursive shapes).
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     pub(crate) fn declare_data(
         &mut self,
         node: ItemRef,
-        kind: DataKind,
         _vis: Vis,
         name: IdentId,
         generics: &[IdentId],
@@ -471,17 +452,13 @@ impl<'a> Ctx<'a> {
         methods: &[MethodRef],
     ) {
         let sp = node.span(self.ast);
-        let name_kind = match kind {
-            DataKind::Struct => NameKind::Struct,
-            DataKind::Class => NameKind::Class,
-        };
-        if !self.claim_type_name(name, name_kind, sp) {
+        if !self.claim_type_name(name, NameKind::Struct, sp) {
             return;
         }
         // the positional spelling rides the decl — the call
-        // construction's arming flag (structs and braced classes: false)
+        // construction's arming flag (braced structs: false)
         let newtype = match node {
-            ItemRef::Class(h) => h.get(self.ast).newtype,
+            ItemRef::Struct(h) => h.get(self.ast).newtype,
             _ => false,
         };
         // the instantiation ledger's owner anchor: this decl's bodies
@@ -504,7 +481,6 @@ impl<'a> Ctx<'a> {
         self.datas.push((
             name,
             DataDecl {
-                kind,
                 ty: placeholder,
                 node,
                 fields: vec![],
@@ -520,22 +496,31 @@ impl<'a> Ctx<'a> {
         ));
     }
 
+    /// The declaration's linkage, read off its AST slot — a host struct
+    /// stamps every field `Pub` (`Linkage::forces_pub`).
+    fn data_linkage(&self, node: ItemRef) -> Linkage {
+        match node {
+            ItemRef::Struct(h) => h.get(self.ast).linkage(),
+            _ => Linkage::Plain,
+        }
+    }
+
     /// The AST member dial → the descriptor row's spelling
     /// ([`rut_core::types::FieldVis`]; rut-core has no AST dep, so the
     /// row carries this enum and the conversion lives at this
-    /// boundary). Struct fields stamp `Pub` AT THE STAMP — the
-    /// always-pub exemption folded into the row, so a carried struct
-    /// row keeps passing the field gate without the kind on the wire —
-    /// and a class member defaults `Private`.
-    fn field_vis_of(kind: DataKind, fvis: Option<Vis>) -> FieldVis {
-        match kind {
-            DataKind::Struct => FieldVis::Pub,
-            DataKind::Class => match fvis {
-                Some(Vis::Pub) => FieldVis::Pub,
-                Some(Vis::Pkg) => FieldVis::Pkg,
-                Some(Vis::Super) => FieldVis::Super,
-                Some(Vis::Self_) | None => FieldVis::Private,
-            },
+    /// boundary). A host struct crosses by construction
+    /// ([`Linkage::forces_pub`]): its fields stamp `Pub` regardless of
+    /// the dial; a plain struct member keeps the dial and defaults
+    /// `Private`.
+    fn field_vis_of(linkage: Linkage, fvis: Option<Vis>) -> FieldVis {
+        if linkage.forces_pub() {
+            return FieldVis::Pub;
+        }
+        match fvis {
+            Some(Vis::Pub) => FieldVis::Pub,
+            Some(Vis::Pkg) => FieldVis::Pkg,
+            Some(Vis::Super) => FieldVis::Super,
+            Some(Vis::Self_) | None => FieldVis::Private,
         }
     }
 
@@ -551,7 +536,7 @@ impl<'a> Ctx<'a> {
             return;
         };
         let ty = self.datas[idx].1.ty;
-        let kind = self.datas[idx].1.kind;
+        let linkage = self.data_linkage(self.datas[idx].1.node);
         let generics = self.datas[idx].1.generics.clone();
         let env: Vec<(IdentId, TypeId)> = generics
             .iter()
@@ -563,11 +548,11 @@ impl<'a> Ctx<'a> {
                 continue;
             };
             let fd = fh.get(self.ast);
-            let fty = self.resolve_type(fd.ty, &env);
+            let fty = self.resolve_sig_ty(fd.ty, &env, Some(ty));
             resolved.push(FieldInfo {
                 name: fd.name.ident,
                 ty: fty,
-                vis: Self::field_vis_of(kind, fd.vis()),
+                vis: Self::field_vis_of(linkage, fd.vis()),
             });
         }
         let pi = self.types.dense(ty) as usize;
@@ -581,7 +566,7 @@ impl<'a> Ctx<'a> {
             return;
         };
         let placeholder = self.datas[idx].1.ty;
-        let kind = self.datas[idx].1.kind;
+        let linkage = self.data_linkage(self.datas[idx].1.node);
         let mut resolved: Vec<FieldInfo> = Vec::new();
         for f in fields {
             let FieldRef::Field(fh) = *f else {
@@ -594,15 +579,15 @@ impl<'a> Ctx<'a> {
                     "`static` fields do not exist — there is no mutable module state; thread state explicitly or hold it in an `opaque` container the host passes back",
                 );
             }
-            let fty = self.resolve_type(fd.ty, &[]);
+            let fty = self.resolve_sig_ty(fd.ty, &[], Some(placeholder));
             resolved.push(FieldInfo {
                 name: fd.name.ident,
                 ty: fty,
-                vis: Self::field_vis_of(kind, fd.vis()),
+                vis: Self::field_vis_of(linkage, fd.vis()),
             });
         }
-        // publish the resolved field table on the descriptor (construction
-        // rules for struct vs class differ; the field table does not)
+        // publish the resolved field table on the descriptor (the literal
+        // gate reads field visibility, never a kind)
         let pi = self.types.dense(placeholder) as usize;
         self.types.types[pi].kind = TyKind::Data {
             fields: resolved.clone(),
@@ -856,14 +841,14 @@ impl<'a> Ctx<'a> {
     /// on the same (trait, type) pair. The placeholder exists so trait-ref
     /// resolution and the coverage check can proceed; it is a
     /// template-level type, never a runtime one — the phase-2 dispatch
-    /// half substitutes the class's concrete argument per instantiation.
+    /// half substitutes the struct's concrete argument per instantiation.
     pub fn param_placeholder(&mut self, p: IdentId) -> TypeId {
         let name = self.intern(&format!("#{}", self.name(p)));
         // reuse before mint: an existing `#<param>` empty-record row of
         // this spelling is THE placeholder (the surface build mints the
-        // class templates' leaves pre-attribution; a later mint — the
+        // struct templates' leaves pre-attribution; a later mint — the
         // template window's, a hint's — must land on the SAME row or
-        // the class template splits from its own bodies). Seed-staged
+        // the struct template splits from its own bodies). Seed-staged
         // rows are never reused: a carried `#<param>` spelling belongs
         // to the requester's world, never this unit's placeholders.
         if let Some(id) = self.types.dense_id_of_name(name) {
@@ -885,7 +870,7 @@ impl<'a> Ctx<'a> {
 
     /// Instantiate a generic record for concrete type arguments (monomorphization). The id is interned and cached before fields resolve
     /// so recursive shapes (`Node<T> { next: Option<Node<T>> }`) terminate.
-    /// The class's inline bounds gate the substitution here (admission-only) — once per concrete argument list, at the spelling
+    /// The struct's inline bounds gate the substitution here (admission-only) — once per concrete argument list, at the spelling
     /// that created it.
     /// Mint a type from its source spelling (the erasure fields' text is
     /// the only carrier across a scope block for a placeholder-spelled
@@ -1002,7 +987,6 @@ impl<'a> Ctx<'a> {
         self.admit_bounds(&decl.requires, &env, sp);
         let field_nodes: Vec<FieldRef> = match decl.node {
             ItemRef::Struct(h) => h.get(self.ast).fields.clone(),
-            ItemRef::Class(h) => h.get(self.ast).fields.clone(),
             _ => Vec::new(),
         };
 
@@ -1022,11 +1006,11 @@ impl<'a> Ctx<'a> {
                     "`static` fields do not exist — there is no mutable module state; thread state explicitly or hold it in an `opaque` container the host passes back",
                 );
             }
-            let fty = self.resolve_type(fd.ty, &env);
+            let fty = self.resolve_sig_ty(fd.ty, &env, Some(ty));
             resolved.push(FieldInfo {
                 name: fd.name.ident,
                 ty: fty,
-                vis: Self::field_vis_of(decl.kind, fd.vis()),
+                vis: Self::field_vis_of(self.data_linkage(decl.node), fd.vis()),
             });
         }
         self.map_key_instantiation = saved_map_key;
@@ -1124,9 +1108,7 @@ impl<'a> Ctx<'a> {
             self.extern_type_impls.insert(ty, ids);
         }
         // a `class` has no outside literal — the gate names the mirror row
-        if g.is_class {
-            self.extern_classes.insert(ty);
-        }
+
         let owner = self.intern(&g.owner);
         self.ledger_types.push(rut_core::binary::InstTy {
             owner,
@@ -1202,7 +1184,7 @@ impl<'a> Ctx<'a> {
     /// matched by name text) becomes its argument; structural wrappers
     /// rebuild per element; everything else (boot rows, registered
     /// block rows) passes through — the consumer-side law for the
-    /// carried surface signatures of generic classes.
+    /// carried surface signatures of generic structs.
     /// The interface-object row's substitution half — NAMELESS-SAFE:
     /// the row's own descriptor id is the base (the use-both gate
     /// leaves interfaces the consumer never named registered without a
@@ -1271,9 +1253,9 @@ impl<'a> Ctx<'a> {
                 return arg;
             }
         }
-        // the async handle's element is erased from the class row's
+        // the async handle's element is erased from the struct row's
         // fields; a placeholder-spelled inner (`Future<Either2<#T,#U>>`)
-        // substitutes through the name text, then re-mints the class
+        // substitutes through the name text, then re-mints the struct
         if let Some(inner) = text
             .strip_prefix("Future<")
             .and_then(|s| s.strip_suffix('>'))
@@ -1292,8 +1274,8 @@ impl<'a> Ctx<'a> {
             }
         }
         // the async handle: its element rides the instantiation ledger
-        // (the class row's `h` field erases it), so substitution must
-        // re-mint the class over the substituted element
+        // (the struct row's `h` field erases it), so substitution must
+        // re-mint the struct over the substituted element
         if let Some((decl, args)) = self.inst_data.get(&id).cloned() {
             if decl == sym::FUTURE && args.len() == 1 {
                 let a = self.subst_template_ty(args[0], env);
@@ -1436,7 +1418,7 @@ impl<'a> Ctx<'a> {
             // NOMINAL row whose name parses as `Base<..>` with a bound
             // foreign generic re-mints at the substituted arguments (the
             // mirror law — the owner request rides along). A row whose
-            // fields substitute to themselves (a used class's own row,
+            // fields substitute to themselves (a used struct's own row,
             // say) passes through unchanged.
             TyKind::Data { fields } if !fields.is_empty() => {
                 if text.starts_with('(') {

@@ -8,7 +8,7 @@ every other page assumes them.
 
 - **Primitives and `fn` values copy** (immediate slots): `u8..u64`,
   `i8..i64`, `f32`/`f64`, `bool`, and closures' function values.
-- **Every cell type shares its cell**: `str`, `bytes`, struct/class
+- **Every cell type shares its cell**: `str`, `bytes`, struct
   records, `[T]` arrays, enums, interface objects, `opaque` boxes, closures'
   captured cells, and `?T` boxes.
 - `let b = a` — any cell type — is an O(1) handle move (retain new,
@@ -18,7 +18,7 @@ every other page assumes them.
 ```rut
 use ink::{ Logger };
 
-struct Point { x: i32; y: i32; }
+struct Point { pub x: i32; pub y: i32; }
 
 entry fn main() {
     let log = Logger("t");
@@ -88,7 +88,7 @@ spelled `p!.x`, `p!.m(..)`, `p![i]`, `for (x of p!)`.
 ```rut
 use core::{ panic };
 
-class Foo {
+struct Foo {
 
     pub fn mk() -> Self { return Foo {}; }
     pub fn x(self) -> i32 { return 42; }
@@ -127,7 +127,7 @@ entry fn main() -> nil {
   `[disposal]` member — the cell-death hook
   (see [Rc, dispose, and identity](rc-dispose-identity.md)).
 - Across the host boundary `?T` crosses nil-flattened when its element
-  crosses — an `entry fn -> (?T, err)` is a first-class host answer.
+  crosses — an `entry fn -> (?T, err)` is a first-struct host answer.
 
 ## `==` — identity for cells, content for text
 

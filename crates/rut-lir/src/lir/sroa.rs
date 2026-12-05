@@ -18,7 +18,7 @@
 //!
 //! So does a `Disposal` row on the record's type: `dispose` runs at
 //! refcount zero, which makes the allocation's LIFETIME observable even
-//! when its identity is not — a type whose class implements `Disposal`
+//! when its identity is not — a type whose struct implements `Disposal`
 //! keeps its mint (the caller passes the dense-type set; the guard is
 //! exactly the static dispatch table's row existence, generic targets
 //! included under the template id).

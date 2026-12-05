@@ -84,14 +84,14 @@ pub(super) fn rides_compiled(
 }
 
 /// Does the program export generic BODIES — free generic fns or
-/// generic-method rows (a generic class's members)? The
+/// generic-method rows (a generic struct's members)? The
 /// templates-must-emit trigger (v22 — the mount seam's anti-doctoring
 /// check and the pack's gate both read it): these are the decls whose
 /// bodies must ride the binary as template rows. A generic TYPE export
 /// alone (a method-less `Pair<A, B>`) carries no bodies — its
 /// instantiations are identity rows the link lane mints structurally,
 /// no template needed — so it opens a generic surface without entering
-/// this predicate. (A plain class's surface row can carry `local = 0`
+/// this predicate. (A plain struct's surface row can carry `local = 0`
 /// for a `[constructor]` whose body the caller mints — that is not a
 /// generic-method marker; the CLASS's genericity is.)
 ///
@@ -104,12 +104,12 @@ pub(crate) fn has_generic_bodies(prog: &rut_core::binary::Program) -> bool {
     !s.fn_generics.is_empty()
         || s.inherents.iter().any(|ih| {
             let cname = prog.types.type_at(ih.target).name;
-            let class_generic = s
+            let struct_generic = s
                 .type_exports
                 .iter()
                 .find(|t| t.name == cname)
                 .is_some_and(|t| t.is_generic);
-            class_generic || ih.methods.iter().any(|m| !m.generics.is_empty())
+            struct_generic || ih.methods.iter().any(|m| !m.generics.is_empty())
         })
 }
 
@@ -160,12 +160,12 @@ pub(crate) fn generic_surface_served(prog: &rut_core::binary::Program) -> bool {
     }
     let methods_generic = s.inherents.iter().any(|ih| {
         let cname = prog.types.type_at(ih.target).name;
-        let class_generic = s
+        let struct_generic = s
             .type_exports
             .iter()
             .find(|t| t.name == cname)
             .is_some_and(|t| t.is_generic);
-        class_generic || ih.methods.iter().any(|m| !m.generics.is_empty())
+        struct_generic || ih.methods.iter().any(|m| !m.generics.is_empty())
     });
     if methods_generic && prog.templates.is_empty() {
         return false;

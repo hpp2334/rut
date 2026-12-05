@@ -1,6 +1,6 @@
 {
   // strbuild — the 10th std pkg: the growable string builder, a rut
-  // class over the `strbuild_host` decl pkg's host fns (the ink/Logger
+  // struct over the `strbuild_host` decl pkg's host fns (the ink/Logger
   // pattern; the bodies live in `rut-std`). One field, one forwarded
   // host call per member — no copy, no re-buffering, the share law rides
   // the host box.
@@ -11,7 +11,7 @@
   // embedder pairs the mount with `strbuild::pkg()` (exactly ink +
   // `logger::pkg`).
   //
-  // Publishes COMPILED (the linkable-classes phase): StringBuilder's
+  // Publishes COMPILED (the linkable-structs phase): StringBuilder's
   // methods cross on the surface's inherent rows, so `b.append(...)`
   // binds in every consumer from this pkg's binary — the ordinary call
   // boundary, no source ever crossing.

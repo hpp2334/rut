@@ -29,8 +29,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if let Some(fidx) = fields.iter().position(|f| f.name == name) {
                 // the member-visibility law: a plain field is
                 // module-private — the read site's module must see the
-                // declaring module through the dial (structs are
-                // always-pub, the helper exempts them)
+                // declaring module through the dial
                 if let Some(msg) = self.ctx.field_vis_err(rt, name) {
                     self.ctx.err(sp, msg);
                     return Err(());
@@ -101,7 +100,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// is spelled from a union-bounded generic of this frame:
     /// a bare path bound from one (param, annotated let, a copy of
     /// either), or a direct data field whose declared type node spells
-    /// the generic (`self.k` in a class body). Pure AST + declared-shape
+    /// the generic (`self.k` in a struct body). Pure AST + declared-shape
     /// question — the receiver does not need compiling twice.
     pub(crate) fn union_provenance(&mut self, recv: ExprRef) -> Option<(IdentId, TyRef)> {
         match recv {
@@ -162,7 +161,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             }
         };
         let fields = match decl_node {
-            ItemRef::Class(h) => h.get(self.ctx.ast).fields.clone(),
             ItemRef::Struct(h) => h.get(self.ctx.ast).fields.clone(),
             _ => return None,
         };
@@ -202,21 +200,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// Register the union-spelled bounds of a decl being spliced inline
-    /// (its own bounds plus its class's `requires`). The standalone
+    /// (its own bounds plus its struct's `requires`). The standalone
     /// instantiation compiles the same body, so the capability gate
     /// applies inside inlines too — a small body is not exempt from the
     /// union law.
     pub(crate) fn arm_union_bounds(
         &mut self,
         bounds: &[(IdentId, TyRef)],
-        class_name: Option<IdentId>,
+        struct_name: Option<IdentId>,
     ) {
         for (g, b) in bounds {
             if self.ctx.bound_is_union(*b) {
                 self.union_bounds.insert(*g, *b);
             }
         }
-        if let Some(cn) = class_name {
+        if let Some(cn) = struct_name {
             if let Some(d) = self.ctx.find_data(cn) {
                 let rs = d.requires.clone();
                 for (g, b) in rs {

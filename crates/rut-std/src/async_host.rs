@@ -25,12 +25,12 @@
 //!
 //! Every `opaque` crossing rides the erasure box. A launcher seals a
 //! core `Future<T>` CLASS value (`opaque(f)`), so the bodies recover the
-//! class cell and read its private `h` field — the box the engine minted
+//! struct cell and read its private `h` field — the box the engine minted
 //! over the raw frame. The mints go the other way: build the frame, wrap
-//! it in a core `Future<T>` instance (`Vm::mint_future`), seal the class
+//! it in a core `Future<T>` instance (`Vm::mint_future`), seal the struct
 //! under its own type. The yield rows keep the raw-pair ABI: their
 //! compiler-minted sealing wrapper boxes the raw frame and the
-//! `RunContext` class, so those bodies unbox the frame directly.
+//! `RunContext` struct, so those bodies unbox the frame directly.
 
 use rut_vm::heap::cell_of;
 use rut_vm::interp::{HostPkg, Vm};
@@ -44,8 +44,8 @@ use rut_core::async_frame as af;
 /// law: a Rut entry answers its recorded `val_ty`).
 const FUTURE_NIL_OBJ: &str = "Future<nil>";
 
-/// The element spelling inside a `Future<T>` class name — the compiler's
-/// `Ctx::elem_spelling` mirror. The class name is the only carrier of
+/// The element spelling inside a `Future<T>` struct name — the compiler's
+/// `Ctx::elem_spelling` mirror. The struct name is the only carrier of
 /// the element across the binding, so an optional element MUST spell its
 /// `?` or the mint's `Future<T>` lookup loses the optionality. (The boot
 /// optional rows are themselves named `?str`/`?bytes`/`?opaque` —
@@ -59,9 +59,9 @@ fn answer_spelling(vm: &Vm, ty: u32) -> String {
     n
 }
 
-/// The frame/class/checkpoint type, found by its reserved name (the
+/// The frame/struct/checkpoint type, found by its reserved name (the
 /// compiler mints the frame pair the first time `__sleep` is called, the
-/// class row when the `sleep`/`select` surface compiles). A core class's
+/// struct row when the `sleep`/`select` surface compiles). A core struct's
 /// compiled name may carry its module path, so a qualified hit matches
 /// its surface tail.
 fn find_ty(vm: &Vm, name: &str) -> Result<u32, Trap> {
@@ -97,16 +97,16 @@ fn unsealed(vm: &Vm, b: &OpaqueRef, what: &str) -> Result<Slot, Trap> {
         })
 }
 
-/// The raw frame behind a core `Future<T>` class cell (the launcher's
-/// sealed `opaque(f)` recovers the class, field `h` the frame).
+/// The raw frame behind a core `Future<T>` struct cell (the launcher's
+/// sealed `opaque(f)` recovers the struct, field `h` the frame).
 fn future_frame(vm: &Vm, fut: Slot, what: &str) -> Result<Slot, Trap> {
     vm.future_frame(fut)
         .map_err(|t| Trap::new(t.kind, format!("async engine: `{what}`: {}", t.msg)))
 }
 
 /// A child slot's raw frame. Select frames store the child `Future<T>`
-/// class cells in their opaque child fields; the driving loop needs the
-/// behind-the-class frame.
+/// struct cells in their opaque child fields; the driving loop needs the
+/// behind-the-struct frame.
 fn child_frame(vm: &Vm, child: Slot, what: &str) -> Result<Slot, Trap> {
     if unsafe { child.r.is_null() } {
         return Err(Trap::new(
@@ -176,7 +176,7 @@ fn cancel_child(vm: &mut Vm, child: Slot) {
 
 /// The rut-side `T -> ?T` funnel, engine half: a composite answer
 /// crossing into the Either2's `?T` fields boxes exactly as a rut
-/// struct literal would — a cell-repr payload retains its handle, a
+/// record literal would — a cell-repr payload retains its handle, a
 /// primitive copies its bits. The minted box's reference transfers to
 /// the caller. A non-nullable field stores raw.
 fn box_answer_for_field(vm: &Vm, field_ty: u32, raw: Slot) -> Result<Slot, Trap> {
@@ -242,7 +242,7 @@ fn arm_child(vm: &Vm, select_frame: Slot, child_frame: Slot) {
 /// compiler minted, and wrap the new race frame in a core
 /// `Future<Either2<A, B>>` instance sealed for the wrapper's downcast.
 fn mint_select2(vm: &Vm, a: Slot, b: Slot) -> Result<OpaqueRef, Trap> {
-    // the children's type comes off the FRAMES (the class cell is the
+    // the children's type comes off the FRAMES (the struct cell is the
     // surface; the frame is the engine representation)
     let a_frame = child_frame(vm, a, "__select2")?;
     let b_frame = child_frame(vm, b, "__select2")?;
@@ -278,7 +278,7 @@ fn mint_select2(vm: &Vm, a: Slot, b: Slot) -> Result<OpaqueRef, Trap> {
 /// crossing.
 pub fn pkg() -> HostPkg {
     let mut pkg = HostPkg::new("async_host");
-    // launch_future's engine half: unbox the sealed `Future<T>` class
+    // launch_future's engine half: unbox the sealed `Future<T>` struct
     // (the box the rut launcher minted with `opaque(f)`), read its
     // private `h` frame, and let the queue take its own reference
     rut_vm::pkg_fn!(pkg, "__launch", (OpaqueRef,) -> (),
@@ -362,7 +362,7 @@ pub fn pkg() -> HostPkg {
     });
     // ---- the structured-competition rows ----
     //
-    // `__select2`: unbox both children's class cells, mint the race
+    // `__select2`: unbox both children's struct cells, mint the race
     // frame over their frames, and wrap it in a core
     // `Future<Either2<A, B>>` instance. Nothing runs here — the yield's
     // fresh arm arms the cohort and launches it.
@@ -518,8 +518,8 @@ pub fn pkg() -> HostPkg {
         } else {
             cell_of(cohort).seq_items_copy().unwrap_or_default()
         };
-        // the members are core `Future<T>` class cells; every arm below
-        // drives the FRAME behind each class
+        // the members are core `Future<T>` struct cells; every arm below
+        // drives the FRAME behind each struct
         let frames: Vec<Slot> = members
             .iter()
             .map(|&m| child_frame(vm, m, "__select_all_yield"))
@@ -573,9 +573,9 @@ pub fn pkg() -> HostPkg {
     rut_vm::pkg_fn!(pkg, "__completer", (u32,) -> OpaqueRef,
     |vm: &mut Vm, ty: u32| {
         let t_ans = vm.prog.type_name(ty).to_string();
-        let class_ans = answer_spelling(vm, ty);
+        let struct_ans = answer_spelling(vm, ty);
         let frame_ty = find_ty(vm, &format!("{}{}>", af::COMPLETER_FRAME_PREFIX, t_ans))?;
-        let fut_obj = find_ty(vm, &format!("Future<{class_ans}>"))?;
+        let fut_obj = find_ty(vm, &format!("Future<{struct_ans}>"))?;
         let ckpt = find_ty(vm, af::COMPLETER_CKPT)?;
         let nfields = match vm.prog.types.kind(frame_ty) {
             rut_core::types::TyKind::Data { fields } => fields.len(),
@@ -609,7 +609,7 @@ pub fn pkg() -> HostPkg {
         if unsafe { !awaiter.r.is_null() } {
             // the launch takes its own reference BEFORE the edge is
             // cleared: the edge can be the awaiter's LAST owner (the
-            // future class that minted it may already be gone), so
+            // future struct that minted it may already be gone), so
             // clearing first would free it mid-wake
             vm.launch(awaiter);
             vm.set_record_field(frame, af::AWAITER_FIELD as usize, Slot::null());

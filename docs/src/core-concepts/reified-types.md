@@ -15,7 +15,7 @@ composites the method tables its instances point at. Every heap cell's
 header names an entry in that table. A value never "forgets" its type,
 because its type is one field read away.
 
-Types themselves are not first-class script values — you cannot put a
+Types themselves are not first-struct script values — you cannot put a
 type in a variable or write a function over types. What you get is the
 language-facing *surfaces* of reification:
 
@@ -71,7 +71,7 @@ checked, typed values.
 
 ## Record layout: one slot per field
 
-Both `struct` and `class` values live in a cell: a header (refcount +
+Every struct value lives in a cell: a header (refcount +
 type id), a pointer to the type's vtable when the type has methods, and
 the payload — **a slot array, one untagged slot per field, in
 declaration order**.
@@ -89,7 +89,7 @@ declaration order**.
 Consequences:
 
 - `size_of`/`align_of` do not exist, deliberately. Layout is an
-  implementation detail, not an API — rut has no C-ABI struct surface
+  implementation detail, not an API — rut has no C-ABI record surface
   for hosts to mirror. Hosts see records only through the checked
   boundary (see [the host boundary](host-boundary.md)).
 - A record's memory cost is its field count times 8 bytes plus the cell

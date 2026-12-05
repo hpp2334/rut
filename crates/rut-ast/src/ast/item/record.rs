@@ -1,4 +1,4 @@
-//! Structs, classes, interfaces, primitives — and their member
+//! Structs, interfaces, primitives — and their member
 //! satellites: field and method declarations. Field/method lists are
 //! SLOTS: a broken member region is an `ErrorNode` beside the
 //! survivors. The linkage vocabulary (the `host` modifier row's
@@ -49,63 +49,26 @@ pub fn item_linkage(modifiers: &[ModifierNode]) -> Linkage {
     Linkage::Plain
 }
 
-/// `struct Name<..> { fields; methods }` — fields first, then methods.
+/// `struct Name<..> { fields; methods }` — or the positional newtype
+/// `struct Name(Wrapped);` (the desugared one-`inner`-field shape).
 #[derive(Clone, Debug)]
 pub struct StructNode {
     pub span: Span,
-    /// the `{..}` region, braces included — the head slice's right cut
-    /// (the LSP verbatim law: decl text is a span×src slice)
-    pub body_span: Span,
-    /// did the body frame eat the decl's own `}`? `false` when the
-    /// parse closed the body at EOF — the decl is still open (the
-    /// edit lane's survivor rule asks exactly this)
-    pub closed: bool,
-    /// the modifier chain in source order — `vis()` derives from it
-    pub modifiers: Vec<ModifierNode>,
-    pub name: Name,
-    pub generics: Vec<IdentId>,
-    /// admission-only bounds on the struct's own generics
-    /// (`struct Box<K requires Hash>`)
-    pub requires: Vec<(IdentId, TyRef)>,
-    /// the head's declared interfaces, in source order — signatures
-    /// only, the members stay in the body
-    pub impls: Vec<TyRef>,
-    pub fields: Vec<FieldRef>,
-    pub methods: Vec<MethodRef>,
-    pub doc: DocData,
-}
-
-impl StructNode {
-    /// the spelled item visibility — `Vis::Self_` when unannotated
-    pub fn vis(&self) -> Vis {
-        item_vis(&self.modifiers)
-    }
-    /// the spelled linkage — `Plain` / `Host` (a `host struct`)
-    pub fn linkage(&self) -> Linkage {
-        item_linkage(&self.modifiers)
-    }
-}
-
-/// `class Name<..> { fields; methods }` — or the positional newtype
-/// `class Name(Wrapped);` (the desugared one-`inner`-field shape).
-#[derive(Clone, Debug)]
-pub struct ClassNode {
-    pub span: Span,
     /// the `{..}` region, braces included — the head slice's right cut.
-    /// The newtype spelling (`class Name(Wrapped);`) has no braces: the
+    /// The newtype spelling (`struct Name(Wrapped);`) has no braces: the
     /// span degenerates to the decl's own terminator cut
     pub body_span: Span,
     /// the modifier chain in source order — `vis()` derives from it
     pub modifiers: Vec<ModifierNode>,
     pub name: Name,
     pub generics: Vec<IdentId>,
-    /// admission-only bounds on the class's own generics
-    /// (`class Pair<K requires Hashable, V>`)
+    /// admission-only bounds on the struct's own generics
+    /// (`struct HashMap<K requires Hashable, V>`)
     pub requires: Vec<(IdentId, TyRef)>,
     /// the head's declared interfaces, in source order — signatures
     /// only, the members stay in the body
     pub impls: Vec<TyRef>,
-    /// the positional one-field decl (`class JsonI64(i64);`) — arms the
+    /// the positional one-field decl (`struct JsonI64(i64);`) — arms the
     /// call construction at the checker
     pub newtype: bool,
     /// did the body frame eat the decl's own `}`? `false` when the
@@ -118,13 +81,13 @@ pub struct ClassNode {
     pub doc: DocData,
 }
 
-impl ClassNode {
+impl StructNode {
     /// the spelled item visibility — `Vis::Self_` when unannotated
     pub fn vis(&self) -> Vis {
         item_vis(&self.modifiers)
     }
-    /// the spelled linkage — `Plain` / `Host` (a `host class` is no
-    /// grammar)
+    /// the spelled linkage — `Plain` / `Host` (a `host struct` is the
+    /// declaration-file record spelling)
     pub fn linkage(&self) -> Linkage {
         item_linkage(&self.modifiers)
     }
@@ -208,7 +171,7 @@ pub enum ModKind {
     Host,
 }
 
-/// struct/class field: `pub(..)`? `static`? name: ty (= init)?
+/// struct field: `pub(..)`? `static`? name: ty (= init)?
 #[derive(Clone, Debug)]
 pub struct FieldDeclNode {
     pub span: Span,
@@ -252,7 +215,7 @@ pub struct MethodDeclNode {
     pub bounds: Vec<(IdentId, TyRef)>,
     pub params: Vec<crate::ast::item::ParamRef>,
     pub ret: Option<TyRef>,
-    /// `None` in interfaces / surface classes / diagnosed bodiless forms
+    /// `None` in interfaces / surface structs / diagnosed bodiless forms
     pub body: Option<Handle<BlockNode>>,
     pub doc: DocData,
 }
@@ -342,12 +305,11 @@ impl MethodRef {
 slot_alloc!(FieldDeclNode, FieldRef::Field);
 slot_alloc!(MethodDeclNode, MethodRef::Method);
 slot_alloc!(StructNode, ItemRef::Struct);
-slot_alloc!(ClassNode, ItemRef::Class);
 slot_alloc!(InterfaceNode, ItemRef::Interface);
 slot_alloc!(PrimitiveNode, ItemRef::Primitive);
 
 /// `primitive <boot> { .. }` — a boot primitive's surface statement
-/// (`str`/`bytes`/`opaque`): NOT a class. Ambient by kind: the grammar
+/// (`str`/`bytes`/`opaque`): NOT a struct. Ambient by kind: the grammar
 /// takes no visibility and no modifiers.
 #[derive(Clone, Debug)]
 pub struct PrimitiveNode {
@@ -361,7 +323,6 @@ pub struct PrimitiveNode {
     pub closed: bool,
     pub name: Name,
     /// the primitive's type parameters (`primitive map<K, V>`) — bounds
-    /// are rejected at parse, exactly the interface lane
     pub generics: Vec<IdentId>,
     pub members: Vec<MethodRef>,
     pub doc: DocData,

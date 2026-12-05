@@ -15,11 +15,11 @@ fn assert(c: bool, m: str) { if (!c) { panic(m); } }
 //   Phase A — churn: ONE builder pre-sized SMALL (`with_cap(64)`); an
 //     LCG (the knucleotide constants, seed 42 pinned) draws fragment
 //     lengths from {1, 3, 5, 7, 9} — odd sizes straddle the 8-byte
-//     class rounding — n = 2^20 appends per round. The 64-byte hint
+//     struct rounding — n = 2^20 appends per round. The 64-byte hint
 //     forces the documented geometric grows (log2(doc/64B) ~ 16 events
 //     per MB-scale doc), so growth is INSIDE the measurement, not
 //     assumed away. Every fragment's content is derivable (a repeated
-//     letter per length class), so the fold verifies content, not just
+//     letter per length struct), so the fold verifies content, not just
 //     counts.
 //   Phase B — build: ONE `build()` on the big doc per round (the
 //     amortized pattern — json's writer shape), plus the
@@ -47,7 +47,7 @@ fn m_builds() -> i32 { return 65536; }      // 2^16, phase B per round
 fn rounds_n() -> i32 { return 4; }
 fn samples_n() -> i32 { return 32; }
 
-// The fragment table: a repeated letter per length class — class k
+// The fragment table: a repeated letter per length struct — struct k
 // answers letter k of "abcde" repeated 2k+1 times ("a", "bbb",
 // "ccccc", "ddddddd", "eeeeeeeee"), built through the pkg itself.
 fn frags() -> [str] {
@@ -80,7 +80,7 @@ fn round(fr: [str]) -> i64 {
     let cps: i32 = 0;          // codepoints appended
     let ns: i32 = 0;           // samples taken
     let poss = [0; 32];        // sample start offsets (codepoints)
-    let scls = [0; 32];        // sample length classes
+    let scls = [0; 32];        // sample length structs
     for (let i = 0; i < n; i += 1) {
         x = lcg(x);
         let cls = ((x >> 16) % 5) as i32;

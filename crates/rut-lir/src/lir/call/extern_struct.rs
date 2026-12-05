@@ -1,8 +1,8 @@
-//! Used-class calls (the linkable-classes phase): a consumer's
-//! `Logger.new(..)` / `b.append(..)` against a class that compiled in
-//! another package. A PLAIN class's method binds the exporter's
+//! Used-struct calls (the linkable-structs phase): a consumer's
+//! `Logger.new(..)` / `b.append(..)` against a struct that compiled in
+//! another package. A PLAIN struct's method binds the exporter's
 //! scope-qualified fn directly (the surface row carries it, link
-//! rebases it — the extern-fn law). A GENERIC class's method mints a
+//! rebases it — the extern-fn law). A GENERIC struct's method mints a
 //! MIRROR instantiation (`Ctx::mirror_inst`): the bodyless stub's
 //! ledger row names the declaring package as owner, so link redirects
 //! the call onto the owner's compiled copy — instantiation is owned by
@@ -17,7 +17,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// The signature of an extern inherent method under the receiver's
     /// instantiation: the row's carried types spell the exporter's
     /// table — placeholder leaves (`#<param>`, and `#Self` for a
-    /// generic class's `Self`) substitute through the class's concrete
+    /// generic struct's `Self`) substitute through the struct's concrete
     /// arguments (the instantiated self row for `#Self`), everything
     /// else resolves as carried (the `use_types` blocks registered the
     /// exporter's rows here).
@@ -45,10 +45,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         (ptys, ret)
     }
 
-    /// Instance-method call into a used class: the receiver register is
-    /// compiled and bare; `subst` pairs the class's generic parameters
-    /// with the receiver's concrete arguments. A plain class calls the
-    /// exporter's fn; a generic class mints the mirror.
+    /// Instance-method call into a used struct: the receiver register is
+    /// compiled and bare; `subst` pairs the struct's generic parameters
+    /// with the receiver's concrete arguments. A plain struct calls the
+    /// exporter's fn; a generic struct mints the mirror.
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     pub(crate) fn compile_extern_method_call(
         &mut self,
@@ -68,7 +68,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // a receiver call resolves a SELF-BEARING method: a self-less
         // method is a static — addressed by its owner, never through a
         // receiver. `find_extern_inherent` matches by NAME only, so a
-        // used class's class method reaches this arm; the local lane's
+        // used struct's struct method reaches this arm; the local lane's
         // gate (inline.rs) spells the same diagnostic.
         if !has_self {
             let owner = dname
@@ -86,7 +86,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             );
             return Err(());
         }
-        // a generic METHOD's own parameters join the class's
+        // a generic METHOD's own parameters join the struct's
         // substitution: explicit site arguments first (`source<i64>`),
         // else structural unification against the placeholder signature
         let mut full_subst = subst.to_vec();
@@ -249,8 +249,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         } else {
             Some(self.new_reg(ret_ty))
         };
-        // the mirror request: a generic class's method OR a generic
-        // method on a plain class — the bodies live in the owner
+        // the mirror request: a generic struct's method OR a generic
+        // method on a plain struct — the bodies live in the owner
         let needs_mirror = dname.is_some() || !mgen.is_empty();
         let fid = if needs_mirror {
             let data = dname.unwrap_or_else(|| self.ctx.types.type_at(rt).name);
@@ -514,7 +514,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             env.entry(ptext).or_insert(arg);
             return Ok(());
         }
-        // the async handle: its element is erased from the class row's
+        // the async handle: its element is erased from the struct row's
         // fields, so a placeholder-spelled parameter (`Future<#T>`)
         // binds from the name text against the argument's element
         if let Some(ae) = self.ctx.future_elem(arg) {
@@ -580,16 +580,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
     }
 
-    /// The used-class face of the projection: a surface row's
-    /// (has_self, params, ret, local, generics) plus the class's
+    /// The used-struct face of the projection: a surface row's
+    /// (has_self, params, ret, local, generics) plus the struct's
     /// substitution. `params` excludes the receiver by the row's law.
-    #[allow(clippy::too_many_arguments)] // the projection's face — row, class, site
+    #[allow(clippy::too_many_arguments)] // the projection's face — row, struct, site
     pub(crate) fn project_extern_member(
         &mut self,
         ih: usize,
         midx: usize,
         dname: Option<IdentId>,
-        class_args: &[TypeId],
+        struct_args: &[TypeId],
         self_ty: TypeId,
         member_generics: &[TyRef],
         member_span: Span,
@@ -631,7 +631,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.ctx.err(member_span, msg);
             return Err(());
         }
-        let subst = self.extern_class_subst(dname, class_args);
+        let subst = self.extern_struct_subst(dname, struct_args);
         let mut full = subst;
         full.extend(mgen.iter().copied().zip(site_args));
         // the row's own signature resolution (`extern_sig`)
@@ -641,7 +641,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ptys.push(self_ty);
         }
         ptys.extend(params);
-        // a plain used class calls the exporter's fn; a generic class or
+        // a plain used struct calls the exporter's fn; a generic struct or
         // a generic method mints the mirror instantiation (the local mint
         // is `fixed: None`, `mirror: false`)
         let plain =
@@ -658,37 +658,37 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         })
     }
 
-    /// The class's substitution: a used generic class pairs its template
+    /// The struct's substitution: a used generic struct pairs its template
     /// parameters with the site's arguments, in the row's own order.
-    fn extern_class_subst(
+    fn extern_struct_subst(
         &self,
         dname: Option<IdentId>,
-        class_args: &[TypeId],
+        struct_args: &[TypeId],
     ) -> Vec<(IdentId, TypeId)> {
         match dname.and_then(|d| self.ctx.extern_generics.get(&d)) {
             Some(g) => g
                 .params
                 .iter()
                 .cloned()
-                .zip(class_args.iter().cloned())
+                .zip(struct_args.iter().cloned())
                 .collect(),
             None => vec![],
         }
     }
 
-    /// Class-method call through a used class's name
+    /// Struct-method call through a used struct's name
     /// (`Logger.new(..)`, `Box<T>.new()`): project the member once, then
     /// emit the direct call — `CallM` when the member bears `self`
     /// (argument 1 is the receiver), `Call` when it does not.
-    /// `class_args` carries the generic class's resolved arguments
-    /// (empty for a plain class).
+    /// `struct_args` carries the generic struct's resolved arguments
+    /// (empty for a plain struct).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn compile_extern_class_method_call(
+    pub(crate) fn compile_extern_struct_method_call(
         &mut self,
         ih: usize,
         midx: usize,
         dname: Option<IdentId>,
-        class_args: Vec<TypeId>,
+        struct_args: Vec<TypeId>,
         self_ty: Option<TypeId>,
         member_generics: &[TyRef],
         args: Vec<ExprRef>,
@@ -698,7 +698,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ih,
             midx,
             dname,
-            &class_args,
+            &struct_args,
             self_ty.unwrap_or(TY_NIL),
             member_generics,
             sp,
@@ -722,11 +722,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             arg_tys.push(t);
             aregs.push(self.last_reg);
         }
-        self.finish_extern_class_method_call(
+        self.finish_extern_struct_method_call(
             ih,
             midx,
             dname,
-            class_args,
+            struct_args,
             self_ty,
             member_generics,
             aregs,
@@ -736,17 +736,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// The call's tail over ALREADY-compiled arguments: the projection,
-    /// the widening checks, and the emission. The static generic-class
-    /// arm compiles arguments once — it must infer the class's type
+    /// the widening checks, and the emission. The static generic-struct
+    /// arm compiles arguments once — it must infer the struct's type
     /// arguments from them (`Weak::new(5)` binds `T := i32`) before the
     /// projection can name the instantiation.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn finish_extern_class_method_call(
+    pub(crate) fn finish_extern_struct_method_call(
         &mut self,
         ih: usize,
         midx: usize,
         dname: Option<IdentId>,
-        class_args: Vec<TypeId>,
+        struct_args: Vec<TypeId>,
         self_ty: Option<TypeId>,
         member_generics: &[TyRef],
         aregs: Vec<u16>,
@@ -758,7 +758,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ih,
             midx,
             dname,
-            &class_args,
+            &struct_args,
             self_ty.unwrap_or(TY_NIL),
             member_generics,
             sp,
@@ -821,7 +821,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 sp.lo,
             );
             // Only CORE's `Weak::new` consumes its argument: a package
-            // may export its own class named `Weak`, and its `new` is an
+            // may export its own struct named `Weak`, and its `new` is an
             // ordinary call (nulling a primitive argument's register
             // would abort the VM). The declaring package is the identity,
             // never the interned name text.

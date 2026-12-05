@@ -13,7 +13,7 @@ Everything except primitives and `fn` values is a heap cell:
 
 | Inline (moved by plain copy) | Heap cells (refcounted handles) |
 |---|---|
-| `u8..u64`, `i8..i64`, `u`/`isize`, `f32`, `f64`, `bool`, `nil` | `str`, `bytes`, `[T]`, enums, structs, classes, interface objects, `opaque` boxes, host boxes, `?T` boxes, coroutine frames |
+| `u8..u64`, `i8..i64`, `u`/`isize`, `f32`, `f64`, `bool`, `nil` | `str`, `bytes`, `[T]`, enums, structs, interface objects, `opaque` boxes, host boxes, `?T` boxes, coroutine frames |
 
 Assignment, argument passing, and returning copy the **handle** (retain),
 never the bytes. Mutation through one alias is visible through every
@@ -51,7 +51,7 @@ for the marker's surface — the name is free, the bracket designates):
 use core::{ DisposalContext };
 use ink::{ Logger };
 
-struct Audit { log: Logger; n: i32; 
+struct Audit { pub log: Logger; pub n: i32;
 
     [disposal] fn release(self, cx: DisposalContext) {
         self.log.info(f"released {self.n} octets");
@@ -159,7 +159,7 @@ disposal-armed markers (cells whose `dispose` is queued or has run)
 are arena side tables, not header words.
 
 Cell kinds: string, array (growable), array window, record
-(every user struct/class — vtable + payload slots), enum (tag + payload
+(every user struct — vtable + payload slots), enum (tag + payload
 slots; dataless variants are immortal singletons), opaque box, weak box,
 and the coroutine frames the async weave mints. Reified layouts are
 covered in [reified types and layout](reified-types.md).

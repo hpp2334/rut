@@ -9,7 +9,7 @@ static page. It is deployed at
 
 - **Case list** — prepared programs, ordered the way the repo's own
   gate runs them: algorithms first (sieve, quicksort, matrix multiply),
-  then language-surface tours (classes, closures & generics, structs,
+  then language-surface tours (structs, closures & generics, records,
   literals, checked arithmetic, str views, bytes, opaque, when, maps &
   sets, type aliases), then memory shapes (node cycle, tree, weak
   cache).

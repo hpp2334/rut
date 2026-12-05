@@ -33,44 +33,44 @@ pub enum BVariant { Primary, Quiet }
 
 /// One widget — the fat `Json` shape: kinds as enums, irrelevant
 /// fields defaulted, `children` making the tree recursive. Semantic
-/// options ONLY: there is no `tag` field and no `class` field.
+/// options ONLY: there is no `tag` field and no `struct` field.
 pub struct Widget {
-    kind: WKind = WKind::Text;
+    pub kind: WKind = WKind::Text;
     // -- controls
-    text: str = "";
-    tvar: ?TVariant = nil; // Text's variant
-    bvar: ?BVariant = nil; // Button's variant
-    on: bool = false; // Checkbox
-    placeholder: str = "";
-    value: str = ""; // Field (the resolved value; see value$)
+    pub text: str = "";
+    pub tvar: ?TVariant = nil; // Text's variant
+    pub bvar: ?BVariant = nil; // Button's variant
+    pub on: bool = false; // Checkbox
+    pub placeholder: str = "";
+    pub value: str = ""; // Field (the resolved value; see value$)
     // -- reactive props (tur's reads-as-props: the RECIPE rides the
     // tree, never a pulled value; t1_render resolves them at the
     // render door — pull-on-read freshness, moved to where the tree
     // meets the page). nil = the literal arm.
-    text$: ?store::Derived<str> = nil; // a reactive Text content
-    value$: ?store::Derived<str> = nil; // a reactive Field value
-    live: ?store::Derived<Widget> = nil; // a reactive SUBTREE (tur's Each:
+    pub text$: ?store::Derived<str> = nil; // a reactive Text content
+    pub value$: ?store::Derived<str> = nil; // a reactive Field value
+    pub live: ?store::Derived<Widget> = nil; // a reactive SUBTREE (tur's Each:
     // the derived computes the whole branch; resolution splices it in)
     // -- semantic options
-    on_click: ?store::Mutation<str, opaque> = nil; // tur's onClick prop: the
+    pub on_click: ?store::Mutation<str, opaque> = nil; // tur's onClick prop: the
     // mutation the framework RUNS when this widget's listener fires
     // (clicks land here; the event detail is "")
-    on_input: ?store::Mutation<str, opaque> = nil; // tur's onInput prop: the
+    pub on_input: ?store::Mutation<str, opaque> = nil; // tur's onInput prop: the
     // mutation run with the input's carried value as the detail
-    on_row: ?store::Mutation<i64, opaque> = nil; // tur's
+    pub on_row: ?store::Mutation<i64, opaque> = nil; // tur's
     // `mutate((ctx, _ev) => act(ctx, index))` — the arg BOUND AS DATA,
     // never a runtime closure (a VM makeclosure inside a recompute
     // mints with a nil capture slot — the arena abort the rejected-add
     // session caught; the binding is fields, the run is ev_run's)
-    row_arg: i64 = 0; // the bound arg (the row's id)
-    hook: str = ""; // stable test id (the lowering emits it as `id`)
-    key: str = ""; // keyed-diff identity (defaults from hook)
+    pub row_arg: i64 = 0; // the bound arg (the row's id)
+    pub hook: str = ""; // stable test id (the lowering emits it as `id`)
+    pub key: str = ""; // keyed-diff identity (defaults from hook)
     // -- layout data (the utility-token ladder's inputs)
-    gap: i32 = 0;
-    pad: i32 = 0;
-    size: i32 = 0;
+    pub gap: i32 = 0;
+    pub pad: i32 = 0;
+    pub size: i32 = 0;
     // -- layout
-    children: [Widget] = [];
+    pub children: [Widget] = [];
 
     /// Append a child (no variadics — one at a time, per §2.4).
     pub fn w(self, child: Widget) -> Self {

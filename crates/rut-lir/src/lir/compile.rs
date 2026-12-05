@@ -67,8 +67,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return super::asyncfn::compile_async_block_fn(ctx, fid, node);
         }
         // (fn decl handle | method decl handle, self_ty, is_method,
-        // class_name) — the FnNode/MethodDeclNode halves dispatch below
-        let (found, self_ty, is_method, class_name, fn_sp) = match &inst.key {
+        // struct_name) — the FnNode/MethodDeclNode halves dispatch below
+        let (found, self_ty, is_method, struct_name, fn_sp) = match &inst.key {
             // handled by the early return above
             FnKey::ForOfEmit { .. } => unreachable!(),
             FnKey::Free(name) => {
@@ -87,7 +87,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let d = d.clone();
                     let m = d.methods.iter().find(|(n, _)| n == name).map(|(_, n)| *n);
                     m.map(|m| {
-                        // a generic class's method is monomorphized per instantiation:
+                        // a generic struct's method is monomorphized per instantiation:
                         // `self_ty` is `Name<args>` from the Inst substitution, not the
                         // uninstantiated template
                         let self_ty = if d.generics.is_empty() {
@@ -180,7 +180,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         };
         // Type-union bounds in scope for THIS instantiation (native-fastpath
         // phase 1): the item's own bounds plus — for a
-        // class method — the class's `requires`. Only union-SPELLED
+        // struct method — the struct's `requires`. Only union-SPELLED
         // bounds register: a trait bound stays admission-only, and its
         // method calls keep resolving per instantiation (the
         // single-trait `K requires Trait` law).
@@ -197,9 +197,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
         }
-        // the class's own bounds when this method is one of a generic
-        // class's (its methods or a trait impl over the class)
-        if let Some(cn) = class_name {
+        // the struct's own bounds when this method is one of a generic
+        // struct's (its methods or a trait impl over the struct)
+        if let Some(cn) = struct_name {
             let crequires = ctx.find_data(cn).map(|d| d.requires.clone());
             if let Some(rs) = crequires {
                 for (g, b) in rs {
@@ -228,7 +228,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 }
             }
-            if let Some(cn) = class_name {
+            if let Some(cn) = struct_name {
                 let rs = ctx
                     .find_data(cn)
                     .map(|d| d.requires.clone())
@@ -253,7 +253,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ret_ty: TY_NIL,
             self_ty,
             subst: inst.subst.clone(),
-            current_class: class_name,
+            current_struct: struct_name,
             depth: 0,
             loops: Vec::new(),
             labels: Vec::new(),
@@ -465,7 +465,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ret_ty: TY_NIL,
             self_ty: None,
             subst: inst.subst.clone(),
-            current_class: None,
+            current_struct: None,
             depth: 0,
             loops: Vec::new(),
             labels: Vec::new(),
@@ -700,7 +700,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             ret_ty: TY_BOOL,
             self_ty: None,
             subst: vec![],
-            current_class: None,
+            current_struct: None,
             depth: 0,
             loops: Vec::new(),
             labels: Vec::new(),

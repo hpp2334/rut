@@ -161,9 +161,9 @@ generic instantiations its own pack closure spelled **in its ledger**,
 and — by instantiation independence — its exported generic decls ride
 **as templates inside the binary**:
 
-- **host surfaces and concrete-class libs deliver** — a `type = "host"`
+- **host surfaces and concrete-struct libs deliver** — a `type = "host"`
   bundle is a declaration surface (no generics), and a lib of concrete
-  classes (`http`, `ink`, `strbuild`) crosses on its surface's inherent
+  structs (`http`, `ink`, `strbuild`) crosses on its surface's inherent
   rows with its whole closure riding inside;
 - **generic owners deliver too** — `flow`, `json`,
   `futures` carry their generic bodies as templates in the binaries,

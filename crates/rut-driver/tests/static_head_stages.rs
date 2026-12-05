@@ -66,32 +66,15 @@ fn an_enum_heads_member_miss_names_the_enum_at_the_member_segment() {
     );
 }
 
-/// THE STRUCT ARM: a resolved struct head with a missing member names
+/// THE CLASS ARM: a resolved struct head with a missing member names
 /// the kind, at the member segment.
 #[test]
 fn a_struct_heads_member_miss_names_the_struct_at_the_member_segment() {
-    let src = "struct S { x: i32 ;\n\n               \x20   pub fn present() -> i32 { return 1; }\n               }\n                              entry fn main() {\n               \x20   let v = S::missing();\n               }\n";
+    let src = "struct C { x: i32 ;\n\n               \x20   pub fn present() -> i32 { return 1; }\n               }\n                              entry fn main() {\n               \x20   let v = C::missing();\n               }\n";
     let ds = compile(src).graph.diags;
     let ms = msgs(&ds);
     assert_eq!(ds.len(), 1, "one member miss, and nothing else: {ms:?}");
-    assert_eq!(ms[0], "no member `missing` on struct `S`", "{ms:?}");
-    let lo = src.find("missing").expect("the member segment") as u32;
-    assert_eq!(
-        ds[0].span,
-        Span::new(lo, lo + 7),
-        "the diag squiggles the member segment: {ds:?}"
-    );
-}
-
-/// THE CLASS ARM: a resolved class head with a missing member names
-/// the kind, at the member segment.
-#[test]
-fn a_class_heads_member_miss_names_the_class_at_the_member_segment() {
-    let src = "class C { x: i32 ;\n\n               \x20   pub fn present() -> i32 { return 1; }\n               }\n                              entry fn main() {\n               \x20   let v = C::missing();\n               }\n";
-    let ds = compile(src).graph.diags;
-    let ms = msgs(&ds);
-    assert_eq!(ds.len(), 1, "one member miss, and nothing else: {ms:?}");
-    assert_eq!(ms[0], "no member `missing` on class `C`", "{ms:?}");
+    assert_eq!(ms[0], "no member `missing` on struct `C`", "{ms:?}");
     let lo = src.find("missing").expect("the member segment") as u32;
     assert_eq!(
         ds[0].span,

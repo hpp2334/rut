@@ -74,13 +74,13 @@ entry fn main() -> nil {
 
 #[test]
 fn await_on_a_user_type_diagnoses() {
-    // futures are engine-minted only: awaiting a user class value
+    // futures are engine-minted only: awaiting a user struct value
     // diagnoses with the frame law — the record is a raw frame type
     // that cannot surface, and the awaitable is the async CALL's
     // `Future<T>`, never the argument
     let msg = one_diag(
         r#"
-class NotWoven {
+struct NotWoven {
     n: i32 = 0;
 }
 
@@ -236,7 +236,7 @@ fn a_spelled_cx_parameter_refuses_at_its_declaration() {
     // the spelled-`cx` law needs no call site: the fn below is
     // call-site-shaped (a trait-object parameter — no root reaches it
     // uncalled) and refused all the same, at registration
-    let src = "interface Num { fn m(self) -> i32; }\n               class WI(i32) { pub fn m(self) -> i32 { return self.inner; } }\n               async fn work(cx: Num) -> nil { }\n               entry fn main() { }\n";
+    let src = "interface Num { fn m(self) -> i32; }\n               struct WI(i32) { pub fn m(self) -> i32 { return self.inner; } }\n               async fn work(cx: Num) -> nil { }\n               entry fn main() { }\n";
     let ds = graph_diags(src);
     assert_eq!(ds.len(), 1, "expected exactly one diagnostic, got {ds:?}");
     assert!(
@@ -264,7 +264,7 @@ fn a_dead_async_method_refuses_at_its_declaration() {
     // law 3: an async METHOD is refused, dead or called — the private
     // method below is no root-skipped body anymore, so the compile
     // lane's own refusal fires without a call site
-    let src = "class Wob { n: i32 ;\n\n               \x20   async fn tick(self) -> nil { }\n               }\n                              entry fn main() -> nil { }\n";
+    let src = "struct Wob { n: i32 ;\n\n               \x20   async fn tick(self) -> nil { }\n               }\n                              entry fn main() -> nil { }\n";
     let ds = graph_diags(src);
     assert_eq!(ds.len(), 1, "expected exactly one diagnostic, got {ds:?}");
     assert!(
@@ -288,7 +288,7 @@ fn a_dead_async_method_refuses_at_its_declaration() {
 fn a_dead_pub_async_method_refuses_at_its_declaration() {
     // the pub half: an exported async method roots eagerly — for the
     // refusal only (the surface rows still carry no async method)
-    let src = "class Wob { n: i32 ;\n\n               \x20   pub async fn tick(self) -> nil { }\n               }\n                              entry fn main() -> nil { }\n";
+    let src = "struct Wob { n: i32 ;\n\n               \x20   pub async fn tick(self) -> nil { }\n               }\n                              entry fn main() -> nil { }\n";
     let ds = graph_diags(src);
     assert_eq!(ds.len(), 1, "expected exactly one diagnostic, got {ds:?}");
     assert!(
@@ -313,7 +313,7 @@ fn a_dead_pub_async_method_refuses_at_its_declaration() {
 #[test]
 fn a_user_launcher_over_the_same_future_surface() {
     // a minimal private launcher, typed by the SAME core surface: the
-    // engine's standard set is untouched, the receipt is a user class,
+    // engine's standard set is untouched, the receipt is a user struct,
     // and the driving API is the engine half the user's row binds to
     let engine = rut_driver::Pkg::host_surface(
         "my_engine",
@@ -327,7 +327,7 @@ fn a_user_launcher_over_the_same_future_surface() {
 use core::{ Future };
 use my_engine::{ __launch };
 
-class MyHandle {
+struct MyHandle {
     f: ?Future<nil>;
 }
 
@@ -364,7 +364,7 @@ entry fn main() -> nil {
     );
 }
 
-/// The element-erased `Future<T>` class row must keep its element's
+/// The element-erased `Future<T>` struct row must keep its element's
 /// optionality: `Future<(u32, ?str)>` is NOT `Future<(u32, str)>`.
 /// Name text collapses a boot optional into its element, so the
 /// instantiation identity is the ledger `(owner, decl, args)` — compared

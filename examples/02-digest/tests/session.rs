@@ -222,7 +222,7 @@ fn official_vectors() {
 #[test]
 fn crate_cross_check_on_padding_edges() {
     let mut vm = session(100_000_000, 64 * 1024 * 1024);
-    // every length class around the block/padding boundaries, plus randoms
+    // every length struct around the block/padding boundaries, plus randoms
     let lens: Vec<usize> = vec![
         0, 1, 2, 3, 54, 55, 56, 57, 63, 64, 65, 111, 112, 113, 119, 120, 127, 128, 129, 200,
     ];

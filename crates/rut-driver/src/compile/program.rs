@@ -573,7 +573,7 @@ fn compile_program_inner(
     )> = Vec::new();
     let mut reexport_types: Vec<(String, rut_core::IdentId, rut_core::binary::SurfaceType)> =
         Vec::new();
-    // a re-exported class carries its DECLARING unit's inherent rows too
+    // a re-exported struct carries its DECLARING unit's inherent rows too
     // — the methods are part of the type's usable surface (a consumer's
     // declared conformance and method calls read them), and their
     // `local`s name the declaring unit's fns exactly like the type row
@@ -702,7 +702,7 @@ fn compile_program_inner(
         // instantiation's name (its only carrier) and resolves through
         // the same surface's own type exports (carried unconditionally
         // by `use_types`)
-        // exported generic fns (the linkable-classes phase): the
+        // exported generic fns (the linkable-structs phase): the
         // placeholder signature + the declaring pkg — the call site
         // infers against it and requests the body. Per (file, leaf).
         for g in &surface.fn_generics {
@@ -770,6 +770,7 @@ fn compile_program_inner(
             let text = surface.names.name(t.name);
             let scope = t.scope.unwrap_or(dep_scope);
             let ty_id = rut_core::pack(scope, t.local);
+            // the weave's well-known core struct: the cx injection reads
             // declared-conformance rows cross for EVERY exported type, not
             // only names this file binds: a factory's return type can carry
             // a generic instantiation the consumer never spells.
@@ -788,9 +789,6 @@ fn compile_program_inner(
                         .map(|o| surface.names.name(o).to_string())
                         .unwrap_or_else(|| origin.clone());
                     ctx.decl_owner.entry(base).or_insert(owner);
-                    if t.is_class {
-                        ctx.extern_classes.insert(ty_id);
-                    }
                 } else {
                     ctx.add_extern_impls(ty_id, &t.impls);
                 }
@@ -802,7 +800,7 @@ fn compile_program_inner(
             if !t.is_generic {
                 ctx.add_extern_impls(ty_id, &t.impls);
             }
-            // the weave's well-known core class: the cx injection reads
+            // the weave's well-known core struct: the cx injection reads
             // the compiled core surface (no engine-minted special row),
             // whether or not this file spelled the name
             if *head == crate::core::CORE_PKG
@@ -810,7 +808,7 @@ fn compile_program_inner(
             {
                 ctx.run_context_ty = Some(ty_id);
             }
-            // core's `Future<T>` template: the weave mints class
+            // core's `Future<T>` template: the weave mints struct
             // instances without a source `use`, so the template is
             // recorded whether or not this file spelled the name
             if *head == crate::core::CORE_PKG
@@ -830,7 +828,6 @@ fn compile_program_inner(
                     owner,
                     params,
                     template: ty_id,
-                    is_class: t.is_class,
                     newtype: t.newtype,
                 });
             }
@@ -847,7 +844,7 @@ fn compile_program_inner(
                 if let TyKind::Enum { members } = ctx.types.kind(ty_id).clone() {
                     ctx.add_extern_enum(&site, id, ty_id, members);
                 }
-                ctx.add_extern_type(&site, id, ty_id, t.is_class, t.newtype);
+                ctx.add_extern_type(&site, id, ty_id, t.newtype);
                 // the type's origin pkg rides the binding
                 ctx.extern_origins.insert(id, owner.clone());
                 // the head's declared conformance: a plain type binds its
@@ -873,7 +870,6 @@ fn compile_program_inner(
                         owner.clone(),
                         params,
                         template_row,
-                        t.is_class,
                         t.newtype,
                     );
                 }
@@ -889,7 +885,6 @@ fn compile_program_inner(
                         rut_core::binary::SurfaceType {
                             name: id,
                             local: t.local,
-                            is_class: t.is_class,
                             is_generic: t.is_generic,
                             newtype: t.newtype,
                             params,
@@ -905,7 +900,7 @@ fn compile_program_inner(
                             impls: t.impls.clone(),
                         },
                     ));
-                    // the declaring unit's inherent rows for this class
+                    // the declaring unit's inherent rows for this struct
                     for ih in &surface.inherents {
                         if ih.target != ty_id {
                             continue;
@@ -939,9 +934,9 @@ fn compile_program_inner(
                 }
             }
         }
-        // inherent method surfaces (the linkable-classes phase): the
-        // used classes' method signatures + fn ids, each fn
-        // scope-qualified with the exporter's scope. A generic class's
+        // inherent method surfaces (the linkable-structs phase): the
+        // used structs' method signatures + fn ids, each fn
+        // scope-qualified with the exporter's scope. A generic struct's
         // row carries the TEMPLATE (placeholder signatures, fn local
         // zero) — the call site substitutes and requests. The rows'
         // ids (target, params, rets) spell the EXPORTER'S own scope
@@ -949,7 +944,7 @@ fn compile_program_inner(
         // same law the type exports speak, or two linked pkgs (each
         // compiling as its own scope 1) collide on their ids.
         //
-        // A unit that binds no class surface compiles to the same bytes
+        // A unit that binds no struct surface compiles to the same bytes
         // whether or not the prelude is mounted.
         if !surface.inherents.is_empty() {
             let own_scope = surface
@@ -958,8 +953,8 @@ fn compile_program_inner(
                 .map(|(s, _)| *s)
                 .unwrap_or(dep_scope);
             for ih in &surface.inherents {
-                // the class's declaring unit: an ordinary row is the
-                // exporter's own packed scope; a re-exported class's row
+                // the struct's declaring unit: an ordinary row is the
+                // exporter's own packed scope; a re-exported struct's row
                 // spells its declaring unit (and the method locals belong
                 // to THAT unit's fn table)
                 let target2 = respell_surface_ty(ih.target, own_scope, dep_scope);
@@ -986,8 +981,8 @@ fn compile_program_inner(
                     })
                     .collect();
                 ctx.add_extern_inherent(target2, methods);
-                // the class's declaring pkg anchors the mirror requests
-                // (`MutCtx::set<A, R>` — a PLAIN class's generic method —
+                // the struct's declaring pkg anchors the mirror requests
+                // (`MutCtx::set<A, R>` — a PLAIN struct's generic method —
                 // names its owner through this row; `owner_of_data`
                 // reads it). A re-export row carries the declaring
                 // package; an ordinary row is this exporter's.
@@ -1253,11 +1248,11 @@ fn compile_program_inner(
             iface_origins: vec![],
         });
     }
-    // library surface, class half (the linkable-classes phase): every
+    // library surface, struct half (the linkable-structs phase): every
     // non-generic data's pub methods are callable from a
     // consumer, so their bodies compile even when nothing local calls
     // them — the inherent surface rows carry the fn ids. Generic
-    // classes monomorphize per instantiation (the owner-side request
+    // structs monomorphize per instantiation (the owner-side request
     // machinery seeds their bodies). An async METHOD roots for the
     // refusal only — an async method is refused in this build, dead or
     // called, and the surface rows still carry none; generic METHODS
@@ -1454,9 +1449,9 @@ fn compile_program_inner(
     for (_, _, row) in reexport_inherents {
         surface.inherents.push(row);
     }
-    // inherent method surface (the linkable-classes phase): one row
-    // per class with exported methods — a plain class's row binds
-    // the compiled fn ids; a generic class's row spells the
+    // inherent method surface (the linkable-structs phase): one row
+    // per struct with exported methods — a plain struct's row binds
+    // the compiled fn ids; a generic struct's row spells the
     // TEMPLATE (placeholder `#<param>` signatures, fn local zero),
     // and the consumer substitutes per instantiation and requests
     // the bodies. Method visibility is the pub law — `pub fn` crosses,
@@ -1469,11 +1464,11 @@ fn compile_program_inner(
         // the surface signatures resolve in the TYPE's module (phase 3)
         let saved_mod = ctx.cur_mod.clone();
         ctx.cur_mod = ctx.mod_of(d.node.span(ctx.ast)).to_string();
-        // the class's template substitution: each generic parameter
+        // the struct's template substitution: each generic parameter
         // spells its `#<param>` placeholder row, `Self` — for a
-        // GENERIC class — its own `#Self` placeholder (the
+        // GENERIC struct — its own `#Self` placeholder (the
         // consumer's receiver instantiation substitutes it; a
-        // plain class's `Self` is the class's own row, which
+        // plain struct's `Self` is the struct's own row, which
         // resolves through the carried block). `resolve_sig_ty`
         // binds `Self` at any structural depth.
         let generic = !d.generics.is_empty();
@@ -1500,7 +1495,7 @@ fn compile_program_inner(
             let method_generic = !md.generics.is_empty();
             let has_self = matches!(md.params.first(), Some(rut_ast::ParamRef::SelfParam(_)));
             // a generic method's signature resolves under ITS OWN
-            // placeholder env layered on the class's (the class env for
+            // placeholder env layered on the struct's (the struct env for
             // the receiver's `Self`, the method env for its parameters)
             let mut menv = env.clone();
             menv.extend(md.generics.iter().map(|&p| (p, ctx.param_placeholder(p))));
@@ -1520,8 +1515,8 @@ fn compile_program_inner(
                 .ret
                 .map(|r| ctx.resolve_sig_ty(r, &menv, Some(self_ty)))
                 .unwrap_or(TY_NIL);
-            // a plain non-generic method's fn id: the eager class-method
-            // roots compiled it; a generic class's or generic method's
+            // a plain non-generic method's fn id: the eager struct-method
+            // roots compiled it; a generic struct's or generic method's
             // body is per instantiation — zero, the request machinery
             // carries it
             let local = if generic || method_generic {
@@ -1565,7 +1560,7 @@ fn compile_program_inner(
         });
         ctx.cur_mod = saved_mod;
     }
-    // exported GENERIC fns (the linkable-classes phase): names +
+    // exported GENERIC fns (the linkable-structs phase): names +
     // placeholder signatures — the bodies exist per argument list, so
     // nothing compiles here; the consumer mints the mirror
     // instantiation and requests the body from this pkg. A module's
@@ -1746,7 +1741,6 @@ fn compile_program_inner(
             surface.type_exports.push(rut_core::binary::SurfaceType {
                 name: *name,
                 local: rut_core::local_of(d.ty),
-                is_class: d.kind == rut_lir::check::DataKind::Class,
                 is_generic: !d.generics.is_empty(),
                 newtype: d.newtype,
                 params: if d.generics.is_empty() {
@@ -1763,7 +1757,6 @@ fn compile_program_inner(
             surface.type_exports.push(rut_core::binary::SurfaceType {
                 name: *name,
                 local: rut_core::local_of(e.ty),
-                is_class: false,
                 is_generic: false,
                 newtype: false,
                 params: Vec::new(),
@@ -1774,7 +1767,7 @@ fn compile_program_inner(
         }
         // type aliases: a single-target alias adds a row keyed
         // by the TARGET's id — importers need zero changes, cross-module
-        // transparency by construction; `is_class`/`is_generic` false
+        // transparency by construction; `is_generic` false
         // (aliases are non-generic). Union aliases stay module-local.
         // A boot target (`pub type Meters = i64;`) keeps the shared boot
         // scope — its id needs no rebase.
@@ -1783,7 +1776,6 @@ fn compile_program_inner(
             surface.type_exports.push(rut_core::binary::SurfaceType {
                 name,
                 local: rut_core::local_of(ty),
-                is_class: false,
                 is_generic: false,
                 newtype: false,
                 params: Vec::new(),
@@ -1852,7 +1844,7 @@ fn compile_program_inner(
     // scan below walks exactly this range
     let seed_start = ctx.types.types.len();
     // ONE run per scope across ALL groups: two requesters' rows share
-    // a scope (the classes of a common dependency), and a second base
+    // a scope (the structs of a common dependency), and a second base
     // registration would strand the first group's ids. Each group's
     // rows re-intern through ITS OWN interner first; identical texts
     // converge onto one ident here, so equal keys dedup safely.
@@ -1964,21 +1956,21 @@ fn compile_program_inner(
             continue;
         };
         let d = ctx.find_data(dname).cloned();
-        // a generic class's instantiation carries ONLY the class's own
+        // a generic struct's instantiation carries ONLY the struct's own
         // arguments — a generic method's ride the request tail (below)
-        let class_arity = d.as_ref().map_or(0, |d| d.generics.len());
+        let struct_arity = d.as_ref().map_or(0, |d| d.generics.len());
         ctx.mk_data_inst(
             dname,
-            args[..class_arity.min(args.len())].to_vec(),
+            args[..struct_arity.min(args.len())].to_vec(),
             rut_lexer::span::Span::new(0, 0),
         );
         if let Some(d) = d {
-            // a generic CLASS's bodies substitute the class parameters
+            // a generic CLASS's bodies substitute the struct parameters
             // (a generic METHOD's own parameters ride the request's
-            // tail — the caller's full substitution flattened: class
+            // tail — the caller's full substitution flattened: struct
             // parameters first, the method's appended in declaration
             // order — `Flow<i32>.map<R>` crosses `[i32, i32]`);
-            // a PLAIN class's seeded method (`MutCtx::set<A, R>`) reads
+            // a PLAIN struct's seeded method (`MutCtx::set<A, R>`) reads
             // the args as the METHOD's own parameters, in declaration
             // order
             let plain_method_env =
@@ -2012,7 +2004,7 @@ fn compile_program_inner(
                         .map(|(_, node)| node.get(ctx.ast).generics.clone())
                         .unwrap_or_default();
                     let mut full = env.clone();
-                    for (g, t) in mgen.iter().zip(args[class_arity.min(args.len())..].iter()) {
+                    for (g, t) in mgen.iter().zip(args[struct_arity.min(args.len())..].iter()) {
                         if !full.iter().any(|(n, _)| n == g) {
                             full.push((*g, *t));
                         }
@@ -2043,7 +2035,7 @@ fn compile_program_inner(
             }
         }
     }
-    // the seed half's NESTED class instantiations: the consumer's rows
+    // the seed half's NESTED struct instantiations: the consumer's rows
     // (`Vec<Vec<i64>>` and its element `Vec<i64>`) ride the seed block,
     // and the group impl bodies recurse into the element's own impls —
     // the dispatch reads `inst_data`, which only `mk_data_inst` fills.
@@ -2052,7 +2044,7 @@ fn compile_program_inner(
     // boot rows for primitives).
     {
         // the scan registers BOTH used-generic and LOCAL-generic bases: an
-        // owner's own class arrives as a carried row (the requester's
+        // owner's own struct arrives as a carried row (the requester's
         // spelling), and the reseed drain's mk_data_inst must dedup onto
         // it (the type_inst cache) — or the admit re-derives a second row
         // and checks the members against the wrong id
@@ -2120,7 +2112,7 @@ fn compile_program_inner(
             let base_id = ctx.intern(base_text);
             let param_len = match ctx.extern_generics.get(&base_id) {
                 Some(g) => g.params.len(),
-                // a local generic class: the arity reads off its decl
+                // a local generic struct: the arity reads off its decl
                 None => match ctx.find_data(base_id) {
                     Some(d) if !d.generics.is_empty() => d.generics.len(),
                     _ => continue,
@@ -2191,7 +2183,7 @@ fn compile_program_inner(
         });
     }
     // the dead-code-checking roots: every PRIVATE non-generic
-    // free fn and every private concrete class/struct method compiles too
+    // free fn and every private concrete struct method compiles too
     // — the fused typecheck+codegen walk must see real source whether or
     // not anything calls it (a bogus body in dead code is a real
     // diagnostic, and rut-lsp rides this lane). They run HERE, after the
@@ -2423,8 +2415,8 @@ fn compile_program_inner(
         ctx.template_first_fid = template_first_fid;
         // the decl list, in surface order: the exported generic fns
         // (the surface's fn_generics order), then the exported generic
-        // methods (a generic class's members, or a generic method on a
-        // plain class — the inherents order)
+        // methods (a generic struct's members, or a generic method on a
+        // plain struct — the inherents order)
         enum Decl {
             Free {
                 name: IdentId,

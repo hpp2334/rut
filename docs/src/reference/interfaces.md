@@ -2,7 +2,7 @@
 
 An `interface` is a member set: signatures only, no bodies. A type
 **implements** an interface by naming it on its own head —
-`class Point impl Shape { .. }` — and the compiler proves the whole
+`struct Point impl Shape { .. }` — and the compiler proves the whole
 contract once, at the declaration. Every use site reads that
 declaration; no boundary re-discovers a member set. Members live in
 the type's body (fields first, then methods), and the `impl` clause is
@@ -48,16 +48,16 @@ pub interface Decoder<E> {
   sets.
 - Interfaces may be declared in `.d.rut` declaration files —
   signatures-only fits the declaration surface; core carries none
-  (the engine's contracts are the bracket markers and the classes
+  (the engine's contracts are the bracket markers and the structs
   below).
 
 ## The `impl` clause — the declaration
 
-A `struct` or `class` head names the interfaces it implements, in one
+A `struct` or `struct` head names the interfaces it implements, in one
 comma-separated clause after the generic/`requires` head:
 
 ```rut
-class Point impl Shape, Serializable {
+struct Point impl Shape, Serializable {
     x: f64;
     y: f64;
 
@@ -69,7 +69,7 @@ class Point impl Shape, Serializable {
 The clause is a naming position, nothing more:
 
 - **Placement.** After the head's generics and every `requires` bound;
-  a newtype spells it after the wrapped `(T)`: `class JsonI64(i64) impl
+  a newtype spells it after the wrapped `(T)`: `struct JsonI64(i64) impl
   JsonSerialize { .. }`.
 - **Each entry is a type path** — module-qualified and generic
   instantiations are legal (`impl flow::IntoFlow<E>`).
@@ -122,7 +122,7 @@ fixed for every instantiation. Each instantiation substitutes the
 interface arguments:
 
 ```rut
-pub class Flow<E> impl IntoFlow<E> {
+pub struct Flow<E> impl IntoFlow<E> {
     .. // the declaration names IntoFlow<E> once; Flow<i32> implements
        // IntoFlow<i32>, Flow<str> implements IntoFlow<str>
 }
@@ -155,9 +155,9 @@ use ink::{ Logger };
 
 pub interface Shape { fn area(self) -> f64; }
 
-class Circle impl Shape { r: f64; 
+struct Circle impl Shape { r: f64; 
  pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; } }
-class Square impl Shape { side: f64; 
+struct Square impl Shape { side: f64; 
  pub fn area(self) -> f64 { return self.side * self.side; } }
 
 
@@ -186,7 +186,7 @@ total=12.14159
 ```
 
 An interface-typed value is a reference to a real cell that still
-carries its exact class. Passing a concrete value at an
+carries its exact struct. Passing a concrete value at an
 interface-typed position is implicit and allocates nothing; the
 compiler reads the type's declaration, admits the value only when the
 declaration names that exact interface instantiation, and moves on.
@@ -199,7 +199,7 @@ pub interface Shape {
     fn area(self) -> f64;
 }
 
-class Point { x: i32; y: i32; }
+struct Point { x: i32; y: i32; }
 
 fn admit(p: Shape) -> nil { }
 fn call_it() { admit(Point { x: 1, y: 2 }); }
@@ -222,7 +222,7 @@ interface, or erase explicitly through `opaque`.
 ## The wrapper route — manufacturing a conformance
 
 Primitives and composites cannot carry members, so they cannot carry an
-`impl` clause. A **newtype class** carries the members, names the
+`impl` clause. A **newtype struct** carries the members, names the
 interface on its own head, and is manufactured **explicitly at every
 call site**:
 
@@ -231,7 +231,7 @@ pub interface Encodable {
     fn encode(self) -> str;
 }
 
-class JsonI64(i64) impl Encodable {
+struct JsonI64(i64) impl Encodable {
     pub fn encode(self) -> str { return str(self.inner); }
 }
 
@@ -250,7 +250,7 @@ entry fn main() {
   the constructor call IS the manufacture, and its spelling is the
   audit trail.
 - Wrappers compose: a generic wrapper's bound checks at instantiation —
-  `class SWrap<T requires Encodable> { v: T; }` admits only
+  `struct SWrap<T requires Encodable> { v: T; }` admits only
   instantiations whose argument implements the bound, and the
   wrapper's own clause lets `SWrap` implement in turn (recursive
   wrappers are legal).
@@ -309,7 +309,7 @@ The right-hand side is a naming position: a concrete type or a bare
 interface name/instantiation.
 
 - **Concrete RHS — exact-type test**: true when the value's exact
-  class or struct *is* `T`. With no inheritance this is a single
+  struct *is* `T`. With no inheritance this is a single
   descriptor lookup.
 - **Interface RHS — declared-capability probe**: true when the value's
   concrete type's declaration names that interface instantiation. The
@@ -333,7 +333,7 @@ A type is iterable when its body marks a member `[iterable]`:
 ```rut
 use ink::{ Logger };
 
-class CountUp {
+struct CountUp {
     n: i32;
 
 
@@ -373,11 +373,11 @@ variable is the closure's parameter — a fresh binding per iteration;
 captured enclosing locals are copied by value at the desugar, so
 accumulate through a shared cell or a method. The built-in sequences
 (`[T]`, `str`, `bytes`) keep their fused index loops and
-never reach the marker. An enum itself never carries one; a class or
-struct body's marked member makes `for (let v of c)` walk whatever it
+never reach the marker. An enum itself never carries one; a struct
+body's marked member makes `for (let v of c)` walk whatever it
 emits, enums included (see [Enums](enums.md)).
 
-## Engine contracts — markers and closed classes
+## Engine contracts — markers and closed structs
 
 The engine's own contracts stand alone — they are neither interfaces
 nor user-visible polymorphism, and they share no machinery with the
@@ -386,42 +386,41 @@ declared-conformance law. Two mechanisms, one job each:
 **The bracket markers** — `[disposal]`, `[iterable]`, and
 `[constructor]` designate a body method. The parser accepts
 any contextual word in the brackets; the checker validates the
-engine's CLOSED set, at most one member per contract per class,
+engine's CLOSED set, at most one member per contract per struct,
 inherent-members-only, and each contract's signature. The descriptor
-ABI is a designated slot per class — the engine's release path and
+ABI is a designated slot per struct — the engine's release path and
 the for-of weave read their slot directly, never an itable lookup;
 `[constructor]`'s slot is bound at the call site — the call form
 `Type(..)` resolves to the designated member:
 
 ```rut
-class Db {
+struct Db {
     [disposal] fn dispose_db(self, cx: DisposalContext) {  // name FREE —
         self.file.close();                                      // the bracket
     }                                                           // designates
 }
 
-class Rows {
+struct Rows {
     [iterable] fn iterate(self, emit: fn(Row) -> bool) { .. }   // for-of reads
 }                                                               // this slot
 
-class Point {
+struct Point {
     [constructor] fn from_xy(x: f32, y: f32) -> Self { .. }     // Point(..)
 }                                                               // binds this slot
 ```
 
 `[disposal]`'s contract: `fn <free>(self, cx: DisposalContext)` —
 the engine calls it when a value of the type reaches refcount zero
-([the Rc heap](rc-heap.md)); the target must be a CONCRETE struct or
-class (the row keys the cell's type id). `[iterable]`'s contract is
+([the Rc heap](rc-heap.md)); the target must be a CONCRETE struct (the row keys the cell's type id). `[iterable]`'s contract is
 the iteration protocol above. `[constructor]`'s contract:
-`fn <free>(..) -> Self` (or `?Self`) on a class's body — the
+`fn <free>(..) -> Self` (or `?Self`) on a struct's body — the
 one user-invoked surface: `Type(..)` lowers byte-identically to the
 designated member call, the seal rides the method's `pub`, and
 newtypes are refused (their positional mint already IS `Name(v)`) —
-see [Classes and constructors](classes.md).
+see [Structs and records](structs.md).
 
-**The closed async classes** — `Future<T>` and `RunContext` are ordinary
-source classes in `core` that carry
+**The closed async structs** — `Future<T>` and `RunContext` are ordinary
+source structs in `core` that carry
 the async protocol. Both are **closed to users**: their private fields
 (the engine's `opaque` frame/token) and private constructors live in
 `core`, whose module locality makes the inherent-member law do the wall —

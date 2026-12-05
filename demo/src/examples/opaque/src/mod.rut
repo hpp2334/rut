@@ -9,7 +9,7 @@
 // `.0`/`.1` spelling is gone: refval-round2). The
 // handoff allocates nothing — no per-call record mint.
 // `opaque` is the erased-storage CONCRETE type — it composes like any
-// class (`[opaque]`, fields, returns). Under the
+// struct (`[opaque]`, fields, returns). Under the
 // all-cells regime boxing is ZERO-COPY: the box stores
 // the cell handle, so the box shares identity with the original. The
 // only any-shaped value in rut — and it can do nothing until recovered.
@@ -17,12 +17,12 @@
 use ink::{ Logger };
 
 struct Point {
-    x: f32;
-    y: f32;
+    pub x: f32;
+    pub y: f32;
 }
 enum Flavor { Sweet, Sour }
 
-class Session {
+struct Session {
     token: str;
 
     fn new(token: str) -> Self {

@@ -23,9 +23,8 @@ use crate::ast::expr::ExprRef;
 use crate::ast::handle::{AnyHandle, Handle, NodeKind};
 use crate::ast::item::{AliasNode, EnumMemberNode, Linkage, ModDeclNode, PrimitiveNode, UseNode};
 use crate::ast::item::{
-    ClassNode, EnumNode, FieldDeclNode, FieldRef, FnNode, InterfaceNode, ItemRef, MemberRef,
-    MethodDeclNode, MethodRef, ModuleConstNode, ModuleNode, ParamNode, ParamRef, SelfParamNode,
-    StructNode, Vis,
+    EnumNode, FieldDeclNode, FieldRef, FnNode, InterfaceNode, ItemRef, MemberRef, MethodDeclNode,
+    MethodRef, ModuleConstNode, ModuleNode, ParamNode, ParamRef, SelfParamNode, StructNode, Vis,
 };
 use crate::ast::pat::{PatElseNode, PatRef, PatWildNode};
 use crate::ast::stmt::{
@@ -38,7 +37,7 @@ use crate::{
     ArrayLitNode, ArrayRepeatNode, AssertNode, AssignNode, Ast, AsyncBlockNode, AwaitNode, BinOp,
     BinaryNode, BlockNode, CallNode, CastNode, FPartAst, FStrNode, FieldNode, IfExprNode,
     IndexNode, IsNode, LambdaNode, LitNode, MethodNode, PatLitNode, PatPathNode, PathNode, PathSeg,
-    StructLitNode, TupleNode, TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyTupleNode,
+    RecordLitNode, TupleNode, TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyTupleNode,
     TyUnionNode, UnOp, UnaryNode, WhenArmNode, WhenExprNode,
 };
 use rut_core::IdentId;
@@ -67,9 +66,7 @@ struct PrintSeg {
 struct PrintMember {
     pub ident: String,
 }
-struct PrintStructField {
-    /// the data field name when the key is a bare single-segment path;
-    /// empty for a map/expression key
+struct PrintRecordField {
     pub ident: String,
     /// the key expression's recorded span
     pub span: (u32, u32),
@@ -95,7 +92,7 @@ enum PrintVal {
     Nodes(Vec<PrintNode>),
     Idents(Vec<String>),
     Members(Vec<PrintMember>),
-    StructFields(Vec<PrintStructField>),
+    RecordFields(Vec<PrintRecordField>),
     Bounds(Vec<PrintBound>),
     Segs(Vec<PrintSeg>),
     FParts(Vec<PrintFPart>),
@@ -292,40 +289,13 @@ fn item_dump(a: &Ast, r: ItemRef, next: &mut u32) -> PrintNode {
             if !d.requires.is_empty() {
                 fields.push(field("bounds", bounds_dump(a, &d.requires, next)));
             }
+            if d.newtype {
+                fields.push(field("newtype", PrintVal::Flag(true)));
+            }
             if !d.impls.is_empty() {
                 fields.push(field("impls", impls_dump(a, &d.impls, next)));
             }
             <StructNode as NodeKind>::NAME
-        }
-        ItemRef::Class(h) => {
-            let d: &ClassNode = h.get(a);
-            decl_fields(
-                a,
-                &mut fields,
-                (d.body_span.lo, d.body_span.hi),
-                d.vis(),
-                d.name.ident,
-                &d.generics,
-                &d.fields,
-                &d.methods,
-                next,
-            );
-            if !matches!(d.linkage(), Linkage::Plain) {
-                fields.push(field(
-                    "linkage",
-                    PrintVal::Str(linkage_text(d.linkage()).to_string()),
-                ));
-            }
-            if d.newtype {
-                fields.push(field("newtype", PrintVal::Flag(true)));
-            }
-            if !d.requires.is_empty() {
-                fields.push(field("bounds", bounds_dump(a, &d.requires, next)));
-            }
-            if !d.impls.is_empty() {
-                fields.push(field("impls", impls_dump(a, &d.impls, next)));
-            }
-            <ClassNode as NodeKind>::NAME
         }
         ItemRef::Interface(h) => {
             let d: &InterfaceNode = h.get(a);
@@ -1034,18 +1004,18 @@ fn expr_dump(a: &Ast, r: ExprRef, next: &mut u32) -> PrintNode {
             ));
             <FStrNode as NodeKind>::NAME
         }
-        ExprRef::Struct(h) => {
-            let d: &StructLitNode = h.get(a);
+        ExprRef::Record(h) => {
+            let d: &RecordLitNode = h.get(a);
             fields.push(field(
                 "ty",
                 PrintVal::Node(Box::new(ty_dump(a, d.ty, next))),
             ));
             fields.push(field(
                 "fields",
-                PrintVal::StructFields(
+                PrintVal::RecordFields(
                     d.fields
                         .iter()
-                        .map(|fi| PrintStructField {
+                        .map(|fi| PrintRecordField {
                             ident: fi
                                 .field
                                 .map(|f| a.name(f.ident).to_string())
@@ -1059,7 +1029,7 @@ fn expr_dump(a: &Ast, r: ExprRef, next: &mut u32) -> PrintNode {
                         .collect(),
                 ),
             ));
-            <StructLitNode as NodeKind>::NAME
+            <RecordLitNode as NodeKind>::NAME
         }
         ExprRef::Tuple(h) => {
             let d: &TupleNode = h.get(a);
@@ -1252,7 +1222,7 @@ fn val_json(v: &PrintVal, out: &mut String) {
             }
             out.push(']');
         }
-        PrintVal::StructFields(fs) => {
+        PrintVal::RecordFields(fs) => {
             out.push('[');
             for (i, f) in fs.iter().enumerate() {
                 if i > 0 {
@@ -1461,7 +1431,7 @@ fn val_text(label: &str, v: &PrintVal, d: usize, src: &str, out: &mut String) {
                 out.push_str(&format!("{}- {}\n", ind(d + 1), m.ident));
             }
         }
-        PrintVal::StructFields(fs) => {
+        PrintVal::RecordFields(fs) => {
             out.push_str(&format!("{i}{label}:\n"));
             for f in fs {
                 if let Some(field) = &f.field {
@@ -1634,9 +1604,6 @@ fn print_node_of(a: &Ast, h: AnyHandle, next: &mut u32) -> PrintNode {
     if let Some(x) = h.downcast::<StructNode>() {
         return item_dump(a, ItemRef::Struct(x), next);
     }
-    if let Some(x) = h.downcast::<ClassNode>() {
-        return item_dump(a, ItemRef::Class(x), next);
-    }
     if let Some(x) = h.downcast::<InterfaceNode>() {
         return item_dump(a, ItemRef::Interface(x), next);
     }
@@ -1730,8 +1697,8 @@ fn print_node_of(a: &Ast, h: AnyHandle, next: &mut u32) -> PrintNode {
     if let Some(x) = h.downcast::<FStrNode>() {
         return expr_dump(a, ExprRef::FStr(x), next);
     }
-    if let Some(x) = h.downcast::<StructLitNode>() {
-        return expr_dump(a, ExprRef::Struct(x), next);
+    if let Some(x) = h.downcast::<RecordLitNode>() {
+        return expr_dump(a, ExprRef::Record(x), next);
     }
     if let Some(x) = h.downcast::<TupleNode>() {
         return expr_dump(a, ExprRef::Tuple(x), next);

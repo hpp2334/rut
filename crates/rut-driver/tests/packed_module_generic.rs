@@ -38,7 +38,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
 }
 
 const LIB: &str = r#"
-pub class Ctx {
+pub struct Ctx {
   // the pack root's probe reads it across the use door — the field
   // dial's law: a field a foreign pkg reads is declared `pub`
   pub v: u64;
@@ -48,7 +48,7 @@ pub class Ctx {
   }
 }
 
-pub class MutationOf<A> {
+pub struct MutationOf<A> {
   f: opaque;
   run_atom: u64;
 

@@ -24,12 +24,12 @@
 //
 //   * a committed row is `div.t1-row` under `#list` (hook `row-<id>`),
 //     children 0=check 1=title 2=del as before;
-//   * a check's state is the class TOKEN (`t1-check--on/--off` on the
+//   * a check's state is the struct TOKEN (`t1-check--on/--off` on the
 //     framework-owned `button[role=checkbox]`), not `[x]` text — the
 //     adapters map the token back to `[x]`/`[ ]` so the session's
 //     assertions keep reading as they always have;
 //   * a pending line (and a row's in-flight title — the same variant)
-//     is `span.t1-text--pending`, not `class=pending`.
+//     is `span.t1-text--pending`, not `struct=pending`.
 //
 // Missing artifact/CLI  -> exit 1 with the exact build command
 //                         (loud-fail: the gate guards the artifact).
@@ -251,7 +251,7 @@ async function tier1(gluePath) {
   // the fake globals satisfy. setAttribute("id") indexes by id — the
   // real DOM's own law, and the app's ui_get contract.
   const byId = new Map();
-  class FakeElement {
+  struct FakeElement {
     constructor(tag) {
       this.tagName = tag.toUpperCase();
       this.children = [];
@@ -284,8 +284,8 @@ async function tier1(gluePath) {
     }
     fire(type) { for (const cb of this.listeners.get(type) ?? []) cb(); }
   }
-  class HTMLInputElement extends FakeElement {}
-  class Window {}
+  struct HTMLInputElement extends FakeElement {}
+  struct Window {}
   byId.set("app", new FakeElement("div"));
   globalThis.HTMLInputElement = HTMLInputElement;
   globalThis.Window = Window;
@@ -321,12 +321,12 @@ async function tier1(gluePath) {
 
   // The lowered DOM's adapters: committed rows are the `t1-row`
   // children of #list; a pending line (or an in-flight row title) is
-  // the `t1-text--pending` variant; a check's state is its class
+  // the `t1-text--pending` variant; a check's state is its struct
   // token, mapped back to the `[x]`/`[ ]` the session has always
   // asserted. Child order inside a row is unchanged: 0=mark 1=title.
-  const isRow = (c) => (c.attrs.get("class") ?? "").includes("t1-row");
-  const isPendingLine = (c) => (c.attrs.get("class") ?? "").includes("t1-text--pending");
-  const markOf = (row) => ((row.children[0].attrs.get("class") ?? "").includes("t1-check--on") ? "[x]" : "[ ]");
+  const isRow = (c) => (c.attrs.get("struct") ?? "").includes("t1-row");
+  const isPendingLine = (c) => (c.attrs.get("struct") ?? "").includes("t1-text--pending");
+  const markOf = (row) => ((row.children[0].attrs.get("struct") ?? "").includes("t1-check--on") ? "[x]" : "[ ]");
   const committed = () => byId.get("list").children.filter(isRow);
   const field = byId.get("new-todo");
   const read = {
@@ -477,14 +477,14 @@ async function tier2() {
       rows: async () => {
         const out = [];
         for (const id of await rowIds()) {
-          out.push(`${markTokenToText(await soft(attr(`#${id} [role="checkbox"]`, "class")))} ${await soft(text(`#${id} span`))}`);
+          out.push(`${markTokenToText(await soft(attr(`#${id} [role="checkbox"]`, "struct")))} ${await soft(text(`#${id} span`))}`);
         }
         return out;
       },
       rowMarks: async () => {
         const out = [];
         for (const id of await rowIds()) {
-          out.push(markTokenToText(await soft(attr(`#${id} [role="checkbox"]`, "class"))));
+          out.push(markTokenToText(await soft(attr(`#${id} [role="checkbox"]`, "struct"))));
         }
         return out;
       },

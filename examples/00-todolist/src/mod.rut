@@ -10,7 +10,7 @@
 // `entry fn` marks the host-callable surface; the checker
 // enforces the crossing rule on those signatures at compile time. Plain
 // `pub` is use-visibility for other rut modules and
-// carries no such limit — `pub class TodoList` stays fully typed.
+// carries no such limit — `pub struct TodoList` stays fully typed.
 
 struct Todo {
     id: i32;
@@ -19,9 +19,9 @@ struct Todo {
 }
 
 // The type body declares fields first, then methods.
-pub class TodoList {
+pub struct TodoList {
     items: [Todo]; // unannotated members = module-private
-    next_id: i32; // (the class's own business)
+    next_id: i32; // (the struct's own business)
 
     pub fn new() -> Self {
         return Self { items: [], next_id: 1 };

@@ -10,8 +10,8 @@ mod common;
 use common::parse;
 use rut_ast::parser::Mode;
 use rut_ast::{
-    AnyHandle, AstPrinter, BinaryNode, BlockNode, ClassNode, ErrorNode, LetStmtNode,
-    MethodDeclNode, ModuleNode, NodeKind, TyPathNode, WhenArmNode, WhenStmtNode,
+    AnyHandle, AstPrinter, BinaryNode, BlockNode, ErrorNode, LetStmtNode, MethodDeclNode,
+    ModuleNode, NodeKind, StructNode, TyPathNode, WhenArmNode, WhenStmtNode,
 };
 
 const SRC: &str = "\
@@ -29,7 +29,7 @@ fn main() {
     }
 }
 
-class Boxed {
+struct Boxed {
     v: i32;
 
     fn hit(self, v: i32) -> i32 {
@@ -138,8 +138,8 @@ fn parent_rows_answer_the_owners() {
         .expect("the binary sits inside hit()");
     let owner = ast.parent(method).expect("the method has an owner");
     assert!(
-        owner.is::<ClassNode>(),
-        "hit()'s owner is the class, got {}",
+        owner.is::<StructNode>(),
+        "hit()'s owner is the struct, got {}",
         owner.kind_name()
     );
     let body = method
@@ -151,9 +151,9 @@ fn parent_rows_answer_the_owners() {
         .any();
     let body_owner = ast.parent(body).expect("the block has an owner");
     assert_eq!(body_owner, method, "the closed position names the method");
-    // and the class's parent is the module
-    let module = ast.parent(owner).expect("the class has an owner");
-    assert!(module.is::<ModuleNode>(), "the class hangs off the module");
+    // and the struct's parent is the module
+    let module = ast.parent(owner).expect("the struct has an owner");
+    assert!(module.is::<ModuleNode>(), "the struct hangs off the module");
     let root = ast.root().any();
     assert_eq!(ast.parent(root), None, "the root has no parent");
 }
@@ -307,23 +307,23 @@ fn same_tree_same_bytes() {
 
 #[test]
 fn impl_clause_types_hang_off_the_type_head() {
-    let src = "class C impl Foo<Bar> { x: i32; }\nstruct S impl A, B { y: i32; }\n";
+    let src = "struct C impl Foo<Bar> { x: i32; }\nstruct S impl A, B { y: i32; }\n";
     let (doc, diags) = parse(src, Mode::Impl);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
 
-    // the interface leaf's parent is the class
+    // the interface leaf's parent is the struct
     let foo = src.find("Foo").unwrap() as u32;
     let h = ast.node_at(foo).expect("the clause target has a node");
     assert!(h.is::<TyPathNode>(), "got {}", h.kind_name());
     let owner = ast.parent(h).expect("the target has an owner");
     assert!(
-        owner.is::<ClassNode>(),
-        "Foo's parent is the class, got {}",
+        owner.is::<StructNode>(),
+        "Foo's parent is the struct, got {}",
         owner.kind_name()
     );
 
-    // the generic argument's parent is the interface path, then the class
+    // the generic argument's parent is the interface path, then the struct
     let bar = src.find("Bar").unwrap() as u32;
     let arg = ast.node_at(bar).expect("the generic arg has a node");
     let path = ast.parent(arg).expect("the arg has an owner");
@@ -333,7 +333,7 @@ fn impl_clause_types_hang_off_the_type_head() {
         path.kind_name()
     );
     let owner = ast.parent(path).expect("the path has an owner");
-    assert!(owner.is::<ClassNode>(), "got {}", owner.kind_name());
+    assert!(owner.is::<StructNode>(), "got {}", owner.kind_name());
 
     // a struct's clause targets hang off the struct too
     let a = src.find("A,").unwrap() as u32;
@@ -348,7 +348,7 @@ fn impl_clause_types_hang_off_the_type_head() {
 
 #[test]
 fn impl_clause_names_are_in_the_inventory() {
-    let src = "class C impl Shape<Inner> { x: i32; }\nstruct S impl Marker { y: i32; }\n";
+    let src = "struct C impl Shape<Inner> { x: i32; }\nstruct S impl Marker { y: i32; }\n";
     let (doc, diags) = parse(src, Mode::Impl);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");

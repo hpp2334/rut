@@ -1,11 +1,11 @@
 // core/stacktrace.rut — the opt-in stack snapshot. Capture stores RAW
 // frames in an engine `opaque` payload; every member symbolicates lazily
-// through the engine's host rows. The class is ordinary source: its
+// through the engine's host rows. The struct is ordinary source: its
 // private field and constructor are reachable only from `core`.
 use codec::{ capture_raw };
 use core_host::{ trace_len, trace_name, trace_line, trace_col, trace_render };
 
-pub class StackTrace {
+pub struct StackTrace {
     h: opaque;
     fn from_handle(h: opaque) -> StackTrace {
         return StackTrace { h: h };

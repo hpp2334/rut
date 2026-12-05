@@ -1,4 +1,4 @@
-//! The token pass — classes from the lexed stream alone: keywords and
+//! The token pass — structs from the lexed stream alone: keywords and
 //! primitives by text, literals, operators, f-string tiling.
 
 use rut_lexer::span::Span;

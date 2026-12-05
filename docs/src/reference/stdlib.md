@@ -22,7 +22,7 @@ store (`$RUT_HOME/core/` and `$RUT_HOME/core_host/`):
 | package | kind | carries |
 |---|---|---|
 | `core_host` | host pkg | the engine's stateful rows: `capture_stacktrace` + the `trace_*` reads, `weak_new`/`weak_upgrade`, `run_checkpoint`/`run_cancelled`, `disposal_context` — crossing primitives/`str`/`bytes`/`opaque`/`?T` only |
-| `core` | lib (rut source) | the primitives, the five classes, the intrinsic fns, and `NAN` — over `core_host` |
+| `core` | lib (rut source) | the primitives, the five structs, the intrinsic fns, and `NAN` — over `core_host` |
 
 The **name prelude is exactly the primitive items**: `primitive str`,
 `primitive bytes`, `primitive opaque`, and the integer widths' bodies
@@ -34,7 +34,7 @@ core's `pub` surface and resolves only through `use core::{ .. }` — the
 import-gated spellings: `panic`, the codec family
 (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
 `capture_stacktrace`, and the constant `NAN`, plus every opt-in
-class — the stack snapshot `StackTrace`, the disposal context
+struct — the stack snapshot `StackTrace`, the disposal context
 `DisposalContext`, the weak reference `Weak<T>`, and the async
 pair (`Future<T>`, `RunContext`). The engine's weave itself never
 needs the import, only source that spells the names (a `cx: T`
@@ -93,19 +93,19 @@ primitive opaque {
 ```
 
 Construction keeps its forms: `opaque(v)` seals, `Weak::new(v)`
-wraps (the class-method construction; the `Weak` name itself is
+wraps (the struct-method construction; the `Weak` name itself is
 import-gated — `use core::{ Weak }`) ([opaque](opaque.md),
 [weak references](weak-refs.md)).
 
 ### Classes
 
-The five are plain source classes in `core`: a private field holds an
+The five are plain source structs in `core`: a private field holds an
 `opaque` payload the engine mints, so user code cannot construct one.
 The engine (generated code included) is core's implementer and reaches
 the private constructors; `capture_stacktrace` is core source over the
 `core_host` row.
 
-| class | members |
+| struct | members |
 |---|---|
 | `StackTrace` | `len() -> i32`, `name(i) -> str`, `line(i) -> i32`, `col(i) -> i32`, `render() -> str` — **import-gated** with `capture_stacktrace`: `use core::{ capture_stacktrace, StackTrace }` |
 | `Weak<T>` | `Weak::new(v)` (traps at runtime on nil and on a non-reference `T`), `upgrade() -> ?T` — `nil` once the referent died. **import-gated** — `use core::{ Weak }` |
@@ -120,9 +120,9 @@ interface machinery behind them:
 |---|---|---|
 | `[iterable]` | `fn <free>(self, emit: fn(E) -> bool)` in the type's body | `for (x of it)` calls that ONE designated member; `emit` returning `false` stops; the element type falls out of the marked member's signature. No import — the marker IS the designation; the built-in sequences' fused loops never mark one |
 | `[disposal]` | `fn <free>(self, cx: DisposalContext)` in the type's body | the cell-death contract: the engine calls it at refcount zero ([the Rc heap](rc-heap.md)); `DisposalContext` is **import-gated** — `use core::{ DisposalContext }` |
-| `[constructor]` | `fn <free>(..) -> Self` (or `?Self`) in a class's body | the construction surface: the call form `Type(..)` binds to the ONE designated member — user-invoked, the lowering byte-identical to `Type.<name>(..)`; one per class, no receiver; newtypes are refused — their positional mint already IS `Name(v)` ([classes](classes.md)) |
-| `Future<T>` | a source class — `core`'s private field holds the frame | every async producer's answer ([async and await](async.md)); **import-gated** — `use core::{ Future }` (a launcher's `f: Future<T>`, `downcast<Future<..>>`). No public constructor or user-writable members — the compiler mints it through core's private `from_frame` |
-| `RunContext` | a source class — `checkpoint() -> u32`, `cancelled() -> bool`, host calls over the frame token | the cx the weave INJECTS into every async body; **import-gated** — `use core::{ RunContext }` (a `cx` probe's type). No public constructor — the compiler mints it per async call |
+| `[constructor]` | `fn <free>(..) -> Self` (or `?Self`) in a struct's body | the construction surface: the call form `Type(..)` binds to the ONE designated member — user-invoked, the lowering byte-identical to `Type.<name>(..)`; one per struct, no receiver; newtypes are refused — their positional mint already IS `Name(v)` ([structs](structs.md)) |
+| `Future<T>` | a source struct — `core`'s private field holds the frame | every async producer's answer ([async and await](async.md)); **import-gated** — `use core::{ Future }` (a launcher's `f: Future<T>`, `downcast<Future<..>>`). No public constructor or user-writable members — the compiler mints it through core's private `from_frame` |
+| `RunContext` | a source struct — `checkpoint() -> u32`, `cancelled() -> bool`, host calls over the frame token | the cx the weave INJECTS into every async body; **import-gated** — `use core::{ RunContext }` (a `cx` probe's type). No public constructor — the compiler mints it per async call |
 
 The ENGINE weaves without any of them — async frames, the minted cx,
 and the fused `for..of` loops never consult user scope: a module that
@@ -156,10 +156,10 @@ declaration surface whose bodies the embedder binds.
 | package | kind | surface |
 |---|---|---|
 | `ink_host` | host pkg | `create_logger(name: str) -> opaque`, `logger_log(log: opaque, level: i32, msg: str)` |
-| `ink` | rut pkg (over `ink_host`) | the `Logger` class |
+| `ink` | rut pkg (over `ink_host`) | the `Logger` struct |
 | `flow` | rut pkg | the push pipeline (`Flow<E>`, the wrappers — no container dep) |
 | `json` | rut pkg (`strbuild` as a dep) | `encode_json` / `decode_json` / `decode_json_bytes` + the serde interfaces and the wrapper families (the keyed table is the `map` primitive) |
-| `strbuild_host` / `strbuild` | host pkg + rut pkg | the builder rows; the `StringBuilder` class |
+| `strbuild_host` / `strbuild` | host pkg + rut pkg | the builder rows; the `StringBuilder` struct |
 | `calc` | rut pkg (over `calc_host`) | the generic float surface — the `math` module (`sqrt<T requires f32 \| f64>`, the width falls out of the argument) |
 | `calc_host` | host pkg | the math rows + the `PI` constants (bound bare at its root, re-exported through `calc`'s `math`) |
 | `async_host` / `futures` | host pkg + rut pkg | the launcher rows; `launch_future` / `sleep` |
@@ -191,7 +191,7 @@ entry fn main() {
 started
 ```
 
-`Logger("app")` constructs through the class's `[constructor]` member —
+`Logger("app")` constructs through the struct's `[constructor]` member —
 the call form spells the construction.
 
 | method | level passed to `ink_host` |
@@ -232,7 +232,7 @@ adapter stages — a closure per STAGE, never per element. Pipelines are
 the clarity tier; the fused built-in loops stay the perf tier.
 
 Entry and sink are **interfaces, adopted by naming them in the
-wrapping type's head `impl` list** (`class VecFlow<T>(Vec<T>) impl
+wrapping type's head `impl` list** (`struct VecFlow<T>(Vec<T>) impl
 IntoFlow<T>, FromFlow<T>` — conformance is declared, never inferred):
 `IntoFlow<E>` is `fn into_flow(self) -> Flow<E>`
 — `Flow` itself carries the identity member (a chain re-enters as a
@@ -403,7 +403,7 @@ The builder is a host package now (the `ink`/`Logger` pattern): the
 `strbuild_host` decl pkg declares the five rows (`sb_new` / `sb_push` /
 `sb_push_code` / `sb_len` / `sb_finish`, registered under the
 pkg-name scope), and the `strbuild` package wraps them in the
-`StringBuilder` class. Core ships no string-building machinery; offering
+`StringBuilder` struct. Core ships no string-building machinery; offering
 strbuild pairs with the bodies:
 
 ```rut
@@ -464,7 +464,7 @@ For the common accumulator shape no builder is needed at all:
   response readbacks, `stream/` the body lanes ([project
   structure](project-structure.md)); `http` wraps them in `HttpClient`
   / `RequestBuilder` / `Request` / `Response` / `ByteStream` (+ the
-  `SendError` details struct beside the response class) — async
+  `SendError` details struct beside the response struct) — async
   only at the points that really wait, and `HttpClient()` constructs
   through the designated `new`:
 

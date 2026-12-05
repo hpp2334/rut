@@ -73,15 +73,8 @@ pub struct EnumDecl {
     pub vis: Vis,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DataKind {
-    Struct,
-    Class,
-}
-
 #[derive(Clone, Debug)]
 pub struct DataDecl {
-    pub kind: DataKind,
     pub ty: TypeId,
     /// the declaration's AST slot — re-read to instantiate generics
     pub node: ItemRef,
@@ -92,9 +85,8 @@ pub struct DataDecl {
     pub methods: Vec<(IdentId, Handle<MethodDeclNode>)>,
     pub generics: Vec<IdentId>,
     /// The type head's admission bounds
-    /// (`class Pair<K requires i8 | … | bytes, V>` /
-    /// `struct Box<K requires Hash>`); checked at every `mk_data_inst`.
-    /// Empty without bounds.
+    /// (`struct Pair<K requires i8 | … | bytes, V>`); checked at every
+    /// `mk_data_inst`. Empty without bounds.
     pub requires: Vec<(IdentId, TyRef)>,
     /// the head's declared interface-object rows, resolved (template rows
     /// carry `#<param>` leaves for a generic type)
@@ -105,9 +97,9 @@ pub struct DataDecl {
     /// the head's impl list as written — resolved in pass 2, when every
     /// interface name and signature is in scope
     pub(crate) impl_nodes: Vec<TyRef>,
-    /// the positional one-field decl (`class JsonI64(i64);`): the flag
+    /// the positional one-field decl (`struct JsonI64(i64);`): the flag
     /// that arms the call construction `JsonI64(64)` — the spelled
-    /// constructor. A braced class never gets one (the seal holds).
+    /// constructor. A braced struct never gets one (the seal holds).
     pub newtype: bool,
     /// the declared visibility — the crossing predicate's input
     pub vis: Vis,
@@ -164,10 +156,8 @@ pub struct ExternGeneric {
     /// exporter's surface block; its field descriptors carry the
     /// `#<param>` placeholder leaves)
     pub template: TypeId,
-    /// `class` — no outside record literal
-    pub is_class: bool,
     /// the positional one-field decl — the call construction's flag,
-    /// crossed on the surface row (a fact about the nominal class)
+    /// crossed on the surface row (a fact about the nominal struct)
     pub newtype: bool,
 }
 
@@ -184,13 +174,13 @@ pub struct InstRequest {
     /// the concrete arguments, in the consumer's type space
     pub args: Vec<TypeId>,
     /// the methods whose mirrors this request exists for (the
-    /// linkable-classes phase): an instantiation IS its bodies, but a
+    /// linkable-structs phase): an instantiation IS its bodies, but a
     /// body only compiles when some call site needs it — the owner
     /// seeds exactly the mirrored methods at the requested
     /// instantiation, never the whole method set (a body may only
     /// typecheck at some instantiations)
     pub methods: Vec<IdentId>,
-    /// a GENERIC FN seed (the linkable-classes phase): `decl` names a
+    /// a GENERIC FN seed (the linkable-structs phase): `decl` names a
     /// fn, not a type, and `args` are the fn's type arguments — the
     /// owner queues the fn's monomorphized body
     pub is_fn: bool,
@@ -590,7 +580,6 @@ pub fn reexport_edge(
 /// it in this file`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NameKind {
-    Class,
     Struct,
     Enum,
     Interface,
@@ -605,7 +594,6 @@ impl NameKind {
     /// The citation word in the decl-shape duplicate message.
     pub fn word(self) -> &'static str {
         match self {
-            NameKind::Class => "class",
             NameKind::Struct => "struct",
             NameKind::Enum => "enum",
             NameKind::Interface => "interface",
@@ -679,7 +667,7 @@ pub struct Ctx<'a> {
     /// the per-type memo behind [`Ctx::declared_impls`]
     decl_impls_cache: std::collections::HashMap<TypeId, Option<Vec<u32>>>,
     /// the interface bounds in scope for THIS unit's generic items
-    /// (`fn f<T requires Shape>` / class requires naming an interface):
+    /// (`fn f<T requires Shape>` / struct requires naming an interface):
     /// generic param ident → interface id. The mirror-body law reads
     /// these — a member call on a carried instantiation binds through
     /// the bound's descriptor.
@@ -751,14 +739,10 @@ pub struct Ctx<'a> {
     /// used types: `(binding file, name)` -> the exporter's
     /// scope-qualified type id — per-file (the binding law)
     pub extern_types: std::collections::HashMap<(String, IdentId), TypeId>,
-    /// used types that are `class` (no outside record literal) — a
-    /// property of the type ROW (global by construction: the row is
-    /// reached only through the per-file name binding)
-    pub extern_classes: std::collections::HashSet<TypeId>,
-    /// used types spelled `class Name(Wrapped);` — the call
+    /// used types spelled `struct Name(Wrapped);` — the call
     /// construction's arming set, keyed by `(binding file, the bound
     /// NAME)` (the construction site has the name, and the flag is the
-    /// nominal class's, not the row's) — per-file
+    /// nominal struct's, not the row's) — per-file
     pub extern_newtypes: std::collections::HashSet<(String, IdentId)>,
     /// used core builtin ifaces: name -> contract
     /// (`Disposal`/`Index`/`Iterable`)
@@ -767,24 +751,24 @@ pub struct Ctx<'a> {
     /// name binds only when the module used it — the use-both gate.
     pub extern_iface_decls: std::collections::HashMap<IdentId, ExternIface>,
     /// trait impls registered by used modules' surfaces
-    /// used enums (the linkable-classes phase): `(binding file, name)`
+    /// used enums (the linkable-structs phase): `(binding file, name)`
     /// → (the enum's type id, its members as bound) — a used enum's
     /// member paths (`EncodeErrorKind.Depth`) resolve through this
     /// registry; the descriptor row itself rides the carried type
     /// block. Per-file (the binding law).
     pub extern_enums: std::collections::HashMap<(String, IdentId), ExternEnumRow>,
     /// inherent method surfaces bound from used modules' surfaces (the
-    /// linkable-classes phase): the class-method rows a consumer's
+    /// linkable-structs phase): the struct-method rows a consumer's
     /// `b.append(..)` / `Logger.new(..)` resolve through
     pub extern_inherents: Vec<ExternInherent>,
     /// the `[constructor]` designation registry (the third designated
-    /// surface): class name → the member the call form `Name(..)`
-    /// lowers to. Filled at collect for this module's own classes and
+    /// surface): struct name → the member the call form `Name(..)`
+    /// lowers to. Filled at collect for this module's own structs and
     /// at surface binding for used/linked ones (the marker byte crosses
     /// the surface row); the 1-seg call's fallback reads it. A newtype
     /// never registers — its `Name(v)` surface already IS the
     /// construction, the marker diagnoses there.
-    pub class_ctors: std::collections::HashMap<IdentId, IdentId>,
+    pub struct_ctors: std::collections::HashMap<IdentId, IdentId>,
     /// generic fns bound from used modules' surfaces:
     /// `(binding file, name)` → the placeholder signature + parameter
     /// names. The call mints the mirror instantiation and requests the
@@ -818,16 +802,16 @@ pub struct Ctx<'a> {
     pub type_inst: std::collections::HashMap<(IdentId, Vec<TypeId>), TypeId>,
     /// generic-trait instantiation cache: (trait, type args) -> trait id
     pub iface_inst: std::collections::HashMap<(IdentId, Vec<TypeId>), u32>,
-    /// the async handle's closed vocabulary: the core `Future<T>` class
+    /// the async handle's closed vocabulary: the core `Future<T>` struct
     /// instantiation → its element (the `h` box erases the frame, so the
-    /// element has no structural home in the class row).
+    /// element has no structural home in the struct row).
     pub future_elems: std::collections::HashMap<u32, TypeId>,
     /// core's `Future<T>` generic template, recorded from the compiled
     /// core surface whether or not this file spelled the name — the
-    /// weave mints class instances without a source `use`.
+    /// weave mints struct instances without a source `use`.
     pub future_generic: Option<ExternGeneric>,
     /// the await shell: a canonical five-field frame view keyed by the
-    /// answer element. `await` unwraps the class's `h` box and types the
+    /// answer element. `await` unwraps the struct's `h` box and types the
     /// result with this row (the engine frame's fixed prefix; the
     /// verifier's field indexing needs the static shape).
     pub future_frames: std::collections::HashMap<TypeId, TypeId>,
@@ -886,7 +870,7 @@ pub struct Ctx<'a> {
     pub allow_uses: bool,
     /// this unit's own pkg spec (= the module name). Every decl's
     /// origin IS its module — source crosses no boundary since the
-    /// linkable-classes phase retired splicing, so the orphan rule's
+    /// linkable-structs phase retired splicing, so the orphan rule's
     /// inputs are this spec and the bound names' exporters
     /// ([`Ctx::extern_origins`]).
     pub own_spec: String,
@@ -1060,19 +1044,19 @@ pub struct ExternIface {
     pub generics: usize,
 }
 
-/// One used class's inherent method surface (the linkable-classes
-/// phase): the exporter's class row and its method signatures + fn
+/// One used struct's inherent method surface (the linkable-structs
+/// phase): the exporter's struct row and its method signatures + fn
 /// ids. `target` is packed with the exporter's scope — a plain
-/// class's own row, a generic class's TEMPLATE row (signatures spell
+/// struct's own row, a generic struct's TEMPLATE row (signatures spell
 /// the `#<param>` placeholder rows a call site substitutes per
 /// instantiation; `local` is zero — the bodies ride the owner-side
-/// request machinery, keyed by the class name via
+/// request machinery, keyed by the struct name via
 /// [`Ctx::extern_generics`]).
 #[derive(Clone, Debug)]
 pub struct ExternInherent {
     pub target: TypeId,
     /// (name, argument types with the receiver excluded, return, fn
-    /// local, instance-vs-class, the method's own generic parameters)
+    /// local, instance-vs-struct, the method's own generic parameters)
     pub methods: Vec<rut_core::binary::SurfaceMethod>,
 }
 
@@ -1177,7 +1161,6 @@ impl<'a> Ctx<'a> {
             builtin_impls: std::collections::HashMap::new(),
             extern_consts: std::collections::HashMap::new(),
             extern_types: std::collections::HashMap::new(),
-            extern_classes: std::collections::HashSet::new(),
             extern_newtypes: std::collections::HashSet::new(),
             extern_iface_decls: std::collections::HashMap::new(),
             iface_fills: Vec::new(),
@@ -1194,7 +1177,7 @@ impl<'a> Ctx<'a> {
             carried_impls: std::collections::HashMap::new(),
             pending_mirror_owner: None,
             extern_inherents: Vec::new(),
-            class_ctors: std::collections::HashMap::new(),
+            struct_ctors: std::collections::HashMap::new(),
             extern_enums: std::collections::HashMap::new(),
             extern_generic_fns: std::collections::HashMap::new(),
             for_of_sigs: std::collections::HashMap::new(),
@@ -1364,7 +1347,7 @@ impl<'a> Ctx<'a> {
         self.enum_in(&self.cur_mod.clone(), name)
     }
 
-    /// The current module's struct/class (single-seg resolution).
+    /// The current module's struct (single-seg resolution).
     pub(crate) fn data_here(&self, name: IdentId) -> Option<DataDecl> {
         self.data_in(&self.cur_mod.clone(), name)
     }
@@ -1490,7 +1473,7 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// A struct/class declared in module `m`.
+    /// A struct declared in module `m`.
     pub(crate) fn data_in(&self, m: &str, name: IdentId) -> Option<DataDecl> {
         let find = |m: &str| {
             self.datas
@@ -1650,15 +1633,15 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// The member-visibility law (class members and body methods take
+    /// The member-visibility law (struct members and body methods take
     /// the `pub` dial — `pub fn` exports cross-module, a plain
     /// `fn`/unannotated member is module-private): may the CURRENT
     /// module see `owner`'s member, whose declaration stands at
     /// `decl_node` with `mvis` (`None` = the module-private default)?
     /// `None` = visible; `Some` spells the crossing fix — the
-    /// free-fn wording family, the owner prefixed. Struct FIELDS are
-    /// exempt by law (always public); struct body METHODS take the
-    /// dial, so the helper is called for method nodes.
+    /// free-fn wording family, the owner prefixed. Struct FIELDS use the
+    /// field lane below; body METHODS take the dial, so this helper is
+    /// called for method nodes.
     pub(crate) fn member_vis_err(
         &self,
         owner: IdentId,
@@ -1684,23 +1667,22 @@ impl<'a> Ctx<'a> {
     /// field write, a literal naming the field): may the CURRENT module
     /// see `ty`'s field `name`? Two halves, one door:
     ///
-    /// - a record this unit holds a DECL for (own classes, their
+    /// - a record this unit holds a DECL for (own structs, their
     ///   instantiations) answers from the AST — the decl's own member
     ///   list is the dial (the generic template keeps no resolved field
-    ///   table; its instantiations re-read the decl). Structs are exempt
-    ///   BY LAW here (their fields are always public — the field law has
-    ///   no dial for `DataKind::Struct`).
-    /// - a record with no decl here (a used foreign class, a mirror
+    ///   table; its instantiations re-read the decl). The field law has
+    ///   the field's own dial, so a private field is visible only inside
+    ///   its declaring module.
+    /// - a record with no decl here (a used foreign struct, a mirror
     ///   instantiation — `find_data` misses) answers from the CARRIED
-    ///   rows: the used-class surface carries each field's dial
-    ///   ([`FieldVis`], stamped at the exporter's collection, copied by
-    ///   every mirror rebuild, riding the wire). `Pub` passes — structs
-    ///   stamp it AT THE STAMP — and every other dial refuses
-    ///   cross-package (the strict check, never the module predicate:
-    ///   `pub(pkg)` names one package, and this is not it).
+    ///   rows: the surface carries each field's dial ([`FieldVis`],
+    ///   stamped at the exporter's collection, copied by every mirror
+    ///   rebuild, riding the wire). `Pub` passes and every other dial
+    ///   refuses cross-package (the strict check, never the module
+    ///   predicate: `pub(pkg)` names one package, and this is not it).
     ///
     /// `None` = visible; `Some` spells the crossing fix — the phase-1
-    /// wording family, the owner (the class) prefixed.
+    /// wording family, the owner (the struct) prefixed.
     pub(crate) fn field_vis_err(&self, ty: TypeId, name: IdentId) -> Option<String> {
         let dname = self
             .inst_data
@@ -1709,14 +1691,15 @@ impl<'a> Ctx<'a> {
             .or_else(|| self.datas.iter().find(|(_, d)| d.ty == ty).map(|(n, _)| *n));
         if let Some(dname) = dname {
             if let Some(d) = self.find_data(dname) {
-                if d.kind == DataKind::Struct {
-                    return None;
-                }
                 let members: Vec<FieldRef> = match d.node {
                     ItemRef::Struct(h) => h.get(self.ast).fields.clone(),
-                    ItemRef::Class(h) => h.get(self.ast).fields.clone(),
                     _ => Vec::new(),
                 };
+                // a host struct crosses by construction — its fields
+                // carry no dial, so `forces_pub` is the row's answer
+                // (the same branch the collection stamps)
+                let host =
+                    matches!(d.node, ItemRef::Struct(h) if h.get(self.ast).linkage().forces_pub());
                 let fvis = members
                     .iter()
                     .find_map(|&f| {
@@ -1724,7 +1707,11 @@ impl<'a> Ctx<'a> {
                             return None;
                         };
                         let fd = fh.get(self.ast);
-                        (fd.name.ident == name).then_some(fd.vis())
+                        (fd.name.ident == name).then_some(if host {
+                            Some(Vis::Pub)
+                        } else {
+                            fd.vis()
+                        })
                     })
                     .flatten();
                 return self.member_vis_err(dname, d.node.span(self.ast), name, fvis);
@@ -1847,7 +1834,7 @@ impl<'a> Ctx<'a> {
     /// The request seeds' requester rows, re-interned through
     /// `source` into THIS unit's interner — without appending. The
     /// attach side merges every seed group's rows into ONE run per
-    /// scope (two requesters' rows share a scope — the classes of a
+    /// scope (two requesters' rows share a scope — the structs of a
     /// common dependency — and a second base registration would strand
     /// the first group's ids), then appends once.
     pub fn stage_seed_rows(
@@ -2192,7 +2179,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// Register `concrete` in `inst_data` when it spells a LOCAL
-    /// generic class's instantiation (`JsonArr<Row>`) whose row arrived
+    /// generic struct's instantiation (`JsonArr<Row>`) whose row arrived
     /// carried (the seed block's dedup) and no value use has minted the
     /// inst row yet. A no-op for every other shape.
     pub fn ensure_local_inst_row(&mut self, concrete: TypeId) {
@@ -2349,7 +2336,7 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// Route a mirrored METHOD body request (the linkable-classes
+    /// Route a mirrored METHOD body request (the linkable-structs
     /// phase): the mirror stub's instantiation + the method whose body
     /// must exist in the owner. Dedup per `owner + decl + args +
     /// method`; several methods on one instantiation ride as several
@@ -2378,7 +2365,7 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// Route a mirrored GENERIC FN body request (the linkable-classes
+    /// Route a mirrored GENERIC FN body request (the linkable-structs
     /// phase): `name` is the fn, `args` its type arguments in the
     /// consumer's space (the seed block carries their rows to the
     /// owner, so the ids spell identically there).

@@ -2,7 +2,7 @@
 
 A "native container" is host state rut can hold: a Rust value boxed as an
 `opaque` handle, with a set of **host fns** as its API and a **wrapper
-class** on the rut side. No second class system, no per-instantiation
+struct** on the rut side. No second struct system, no per-instantiation
 machinery: the declaration is host fns with concrete signatures over
 `opaque` ([host fns and declaration files](host-fns.md)), and the wrapper
 is ordinary rut source the compiler can optimize around.
@@ -59,13 +59,13 @@ pub fn my_map_module() -> HostRegistry {
 }
 ```
 
-Consumer side — an ordinary rut class; every method is exactly one host
+Consumer side — an ordinary rut struct; every method is exactly one host
 call:
 
 ```rut
 use my_map::{ my_map_new, my_map_set, my_map_get, my_map_size };
 
-pub class MyMap {
+pub struct MyMap {
     h: opaque;
 
 
@@ -131,7 +131,7 @@ Guards live on the store entry and clear on return; to keep data, copy
 ## In-tree consumers
 
 - **the logger** — `ink_host`'s two host fns behind `ink`'s `Logger` wrapper
-  class ([core and the swappable packages](stdlib.md)).
+  struct ([core and the swappable packages](stdlib.md)).
 - **keyed collections are primitives, not host state** —
   `map<K, V>` lives in the VM (the table, its hash words, and the key
   admission law are the engine's own), so there is no host package, no

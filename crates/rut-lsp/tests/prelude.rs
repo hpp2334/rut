@@ -54,7 +54,7 @@ fn the_ambient_primitives_complete_plain_and_core_pub_names_wait_for_use() {
     let items = s.complete_at(uri, bare, "StackTr", 1);
     assert!(
         !offers(&items, "StackTrace"),
-        "the gated class stays off bare: {:?}",
+        "the gated struct stays off bare: {:?}",
         labels(&items)
     );
     // panic — gated like every core fn (the ambient-vocabulary law)
@@ -71,7 +71,7 @@ fn the_ambient_primitives_complete_plain_and_core_pub_names_wait_for_use() {
     let items = s.complete_at(uri, used, "StackTr", 1);
     assert!(
         offers(&items, "StackTrace"),
-        "the imported class completes: {:?}",
+        "the imported struct completes: {:?}",
         labels(&items)
     );
     let items = s.complete_at(uri, used, "pan", 1);
@@ -111,7 +111,7 @@ fn definition_on_a_core_name_jumps_to_the_vouched_store_mirror() {
     assert_eq!(hits[0]["uri"], ".rut/core/src/stacktrace.rut");
     // the range is the declaring row in the REAL source
     let real = STACKTRACE.replace("\r\n", "\n");
-    let want = byte_of(&real, "pub class StackTrace", 1) + "pub class ".len() as u32;
+    let want = byte_of(&real, "pub struct StackTrace", 1) + "pub struct ".len() as u32;
     assert_eq!(
         span_of(&real, &hits[0]),
         (want as usize, want as usize + 10),
@@ -208,28 +208,28 @@ fn a_primitive_member_answers_every_door() {
     );
 }
 
-/// THE HEALING-FLIP PIN: a core class member (`StackTrace`'s `len`)
+/// THE HEALING-FLIP PIN: a core struct member (`StackTrace`'s `len`)
 /// answers every door from a USER file — hover renders the verbatim row,
 /// completion offers the member, definition and typeDefinition land. The
-/// class is ordinary source with private state, so the member-vis law
+/// struct is ordinary source with private state, so the member-vis law
 /// reads its spelled `pub`, and the typeDefinition of `-> i32` lands on
 /// the primitive's own body.
 #[test]
-fn a_core_class_member_answers_every_door_from_a_user_file() {
+fn a_core_struct_member_answers_every_door_from_a_user_file() {
     let (mut s, _io) = mirrored();
 
     // hover renders the member row
     let src = "use core::{ StackTrace };\nentry fn main() -> nil {\n    let t = StackTrace();\n    t.len();\n}\n";
     let md = markdown(s.hover_in("file:///t/main.rut", src, ".len", 1, 2));
     assert!(md.contains("fn len(self) -> i32"), "the verbatim row: {md}");
-    assert!(md.contains("in `StackTrace`"), "the owning class: {md}");
+    assert!(md.contains("in `StackTrace`"), "the owning struct: {md}");
 
     // completion offers the member
     let src = "use core::{ StackTrace };\nentry fn main() -> nil {\n    let t = StackTrace();\n    t.\n}\n";
     let items = s.complete_at("file:///t/main.rut", src, "t.", 1);
     assert!(
         offers(&items, "len"),
-        "the core class's members complete: {:?}",
+        "the core struct's members complete: {:?}",
         labels(&items)
     );
 
@@ -260,14 +260,14 @@ fn a_core_class_member_answers_every_door_from_a_user_file() {
         "{hits:?}"
     );
 
-    // definition on the type-call answers the class's own row
+    // definition on the type-call answers the struct's own row
     let hits = s.def_in("file:///t/main.rut", src, "StackTrace()", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], ".rut/core/src/stacktrace.rut");
-    let class = STACKTRACE.replace("\r\n", "\n");
-    let want = byte_of(&class, "pub class StackTrace", 1) + "pub class ".len() as u32;
+    let text = STACKTRACE.replace("\r\n", "\n");
+    let want = byte_of(&text, "pub struct StackTrace", 1) + "pub struct ".len() as u32;
     assert_eq!(
-        span_of(&class, &hits[0]),
+        span_of(&text, &hits[0]),
         (want as usize, want as usize + "StackTrace".len()),
         "{hits:?}"
     );

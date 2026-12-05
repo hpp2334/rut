@@ -4,7 +4,7 @@ The language core ships as TWO crates: `crates/rut-lsp` holds the
 queries (semantic tokens, diagnostics, hover, completion, definition,
 references, inlay hints, signature help, the check lane) plus the
 actor event loop that owns them, and `crates/rut-lsp-wasm` is the thin
-wasm-bindgen face — one exported `RutLsp` class whose every method
+wasm-bindgen face — one exported `RutLsp` struct whose every method
 delegates onto the core's `Lsp` handle. The VS Code extension runs it
 in-process — no server process, no per-platform binaries; the
 playground bundles the same module. The extension's dep lane is the
@@ -30,7 +30,7 @@ What the editor face provides (the LSP slice landed early; the
 `lsp-features` batch added the navigation + inference layer):
 
 - **semantic tokens** — grammar highlighting: keywords, literals,
-  primitives, and identifier classes (functions, methods, types, params,
+  primitives, and identifier structs (functions, methods, types, params,
   fields, enum members), including inside `f"…"` holes
 - **diagnostics** — lexer + parser errors as you type (`.d.rut` files
   parse in declaration mode); when the document's package graph
@@ -39,7 +39,7 @@ What the editor face provides (the LSP slice landed early; the
   assignment mismatches, missing record fields — publish at their
   sites, mapped per file through the graph's stamps (parse-only for
   stray files: never worse)
-- **document symbols** — the outline: fns, enums, structs, classes,
+- **document symbols** — the outline: fns, enums, structs,
   interfaces, and their body methods
 - **hover** — types on identifiers (written annotation or inferred),
   fields, methods, enum members, and primitives, at decl and use sites

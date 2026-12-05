@@ -4,7 +4,7 @@
 //! concrete receiver, slot-bound local, merged origins), and the
 //! cross-module member call binding the exporter's compiled fn. The
 //! prim-target dual-ABI machinery died with prim satisfaction (a
-//! primitive carries no members — capability rides wrapper classes),
+//! primitive carries no members — capability rides wrapper structs),
 //! and method-inlining retired with it: methods stay real `CallM`s.
 
 use rut_ast::parser::Mode;
@@ -131,7 +131,7 @@ fn mix64_shaped_free_fn_flattens() {
 #[test]
 fn iface_heavy_checksum_parity() {
     let checksum = run_main(
-        "interface K {\n         \x20   fn key(self) -> u64;\n         \x20   fn key_eq(self, other: Self) -> bool;\n         }\n         fn mix(bits: u64) -> u64 { return (bits ^ 14695981039346656037u64).wrapping_mul(1099511628211u64); }\n         class KI(i32) impl K {\n         \x20   pub fn key(self) -> u64 { return mix(self.inner as u64); }\n         \x20   pub fn key_eq(self, other: KI) -> bool { return self.inner == other.inner; }\n         }\n         class KU(u8) impl K {\n         \x20   pub fn key(self) -> u64 { return mix(self.inner as u64); }\n         \x20   pub fn key_eq(self, other: KU) -> bool { return self.inner == other.inner; }\n         }\n         struct Pt impl K { x: i32 ;\n\n         \x20   pub fn key(self) -> u64 { return mix(self.x as u64); }\n         \x20   pub fn key_eq(self, other: Pt) -> bool { return self.x == other.x; }\n         }\n                  fn pick(k: bool) -> K {\n         \x20   if (k) { return KI(5); }\n         \x20   return KU(9u8);\n         }\n         entry fn main() -> i32 {\n         \x20   let acc: i32 = 0;\n         \x20   let a = KI(5);\n         \x20   if (a.key_eq(KI(5))) { acc += 1; }\n         \x20   if (!a.key_eq(KI(6))) { acc += 10; }\n         \x20   let h1 = a.key();\n         \x20   let b = KU(9u8);\n         \x20   if (b.key_eq(KU(9u8))) { acc += 100; }\n         \x20   let h2 = b.key();\n         \x20   if (h1 == h2) { acc += 1000; }\n         \x20   let p = Pt { x: 3 };\n         \x20   let q = Pt { x: 3 };\n         \x20   if (p.key_eq(q)) { acc += 10000; }\n         \x20   if (!p.key_eq(Pt { x: 4 })) { acc += 100000; }\n         \x20   let wa: K = a;\n         \x20   if (wa.key_eq(a)) { acc += 1000000; }\n         \x20   if (wa.key() == h1) { acc += 10000000; }\n         \x20   let v: K = pick(true);\n         \x20   if (v.key_eq(KI(5))) { acc += 100000000; }\n         \x20   return acc;\n         }\n",
+        "interface K {\n         \x20   fn key(self) -> u64;\n         \x20   fn key_eq(self, other: Self) -> bool;\n         }\n         fn mix(bits: u64) -> u64 { return (bits ^ 14695981039346656037u64).wrapping_mul(1099511628211u64); }\n         struct KI(i32) impl K {\n         \x20   pub fn key(self) -> u64 { return mix(self.inner as u64); }\n         \x20   pub fn key_eq(self, other: KI) -> bool { return self.inner == other.inner; }\n         }\n         struct KU(u8) impl K {\n         \x20   pub fn key(self) -> u64 { return mix(self.inner as u64); }\n         \x20   pub fn key_eq(self, other: KU) -> bool { return self.inner == other.inner; }\n         }\n         struct Pt impl K { x: i32 ;\n\n         \x20   pub fn key(self) -> u64 { return mix(self.x as u64); }\n         \x20   pub fn key_eq(self, other: Pt) -> bool { return self.x == other.x; }\n         }\n                  fn pick(k: bool) -> K {\n         \x20   if (k) { return KI(5); }\n         \x20   return KU(9u8);\n         }\n         entry fn main() -> i32 {\n         \x20   let acc: i32 = 0;\n         \x20   let a = KI(5);\n         \x20   if (a.key_eq(KI(5))) { acc += 1; }\n         \x20   if (!a.key_eq(KI(6))) { acc += 10; }\n         \x20   let h1 = a.key();\n         \x20   let b = KU(9u8);\n         \x20   if (b.key_eq(KU(9u8))) { acc += 100; }\n         \x20   let h2 = b.key();\n         \x20   if (h1 == h2) { acc += 1000; }\n         \x20   let p = Pt { x: 3 };\n         \x20   let q = Pt { x: 3 };\n         \x20   if (p.key_eq(q)) { acc += 10000; }\n         \x20   if (!p.key_eq(Pt { x: 4 })) { acc += 100000; }\n         \x20   let wa: K = a;\n         \x20   if (wa.key_eq(a)) { acc += 1000000; }\n         \x20   if (wa.key() == h1) { acc += 10000000; }\n         \x20   let v: K = pick(true);\n         \x20   if (v.key_eq(KI(5))) { acc += 100000000; }\n         \x20   return acc;\n         }\n",
     );
     assert_eq!(checksum, 111_110_111);
 }
@@ -142,7 +142,7 @@ fn iface_heavy_checksum_parity() {
 /// ref-repr receiver, ever.
 #[test]
 fn slot_path_still_binds_statically() {
-    let src = "interface T { fn m(self) -> i32; }\n               class WI(i32) impl T { pub fn m(self) -> i32 { return self.inner + 100; } }\n               entry fn main() -> i32 {\n               \x20   let w = WI(5);\n               \x20   let hk: T = w;\n               \x20   return hk.m();\n               }\n";
+    let src = "interface T { fn m(self) -> i32; }\n               struct WI(i32) impl T { pub fn m(self) -> i32 { return self.inner + 100; } }\n               entry fn main() -> i32 {\n               \x20   let w = WI(5);\n               \x20   let hk: T = w;\n               \x20   return hk.m();\n               }\n";
     let out = compile(src);
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     let ir = out.ir_dump();
@@ -161,7 +161,7 @@ fn slot_path_still_binds_statically() {
 /// `CallM`, linked, and correct.
 #[test]
 fn cross_module_member_call_binds_the_exporters_fn() {
-    let dep_src = "interface T { fn m(self) -> i32; }\n                   class WI(i32) impl T { pub fn m(self) -> i32 { return self.inner + 100; } }\n                   pub fn make() -> WI { return WI(5); }\n";
+    let dep_src = "interface T { fn m(self) -> i32; }\n                   struct WI(i32) impl T { pub fn m(self) -> i32 { return self.inner + 100; } }\n                   pub fn make() -> WI { return WI(5); }\n";
     // the dep compiles clean as its own root first
     let dep = compiled("dep", dep_src);
     assert!(dep.diags.is_empty(), "{:?}", dep.diags);

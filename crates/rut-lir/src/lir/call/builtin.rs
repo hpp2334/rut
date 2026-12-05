@@ -13,10 +13,10 @@ pub(crate) enum ResolvedHead {
     /// a boot primitive's head — the ambient constructor/member
     /// spellings (`bytes`/`str`/`opaque`)
     Native,
-    /// the current unit's own struct/class decl (the decl cloned —
+    /// the current unit's own struct decl (the decl cloned —
     /// stage 2 owns it)
     Data(IdentId, DataDecl),
-    /// a used generic class — the template row (a generic class rides
+    /// a used generic struct — the template row (a generic struct rides
     /// `extern_types` too; this arm answers first)
     ExternGeneric(ExternGeneric),
     /// a used plain type — the exporter's scope-qualified id
@@ -143,13 +143,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // Explicit type args on a static head are meaningful only where the
         // member can use them (`Vec<u32>.from(..)` — the element type);
         // everywhere else they stay unsupported rather than silently ignored.
-        // A used class (own or linked — the linkable-classes phase) takes
+        // A used struct (own or linked — the linkable-structs phase) takes
         // them the same way.
         let is_data = self.ctx.find_data(base).is_some()
             || self.ctx.extern_type(base).is_some()
             || self.ctx.extern_generics.contains_key(&base);
         // the boot map head takes its two type arguments (`map<K, V>::new`),
-        // exactly like a generic class takes the class's.
+        // exactly like a generic struct takes the struct's.
         let is_map = base == sym::MAP;
         if !base_generics.is_empty() && !is_data && !is_map {
             self.ctx.err(
@@ -515,9 +515,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
                 Err(())
             }
-            // class method call: `Circle.new(..)` — resolve the
-            // class BY NAME first, then its member: searching for the first
-            // class with a same-named method would shadow every later class
+            // struct method call: `Circle.new(..)` — resolve the
+            // struct BY NAME first, then its member: searching for the first
+            // struct with a same-named method would shadow every later struct
             // (two `new`s in one module made the second uncallable)
             // (stage 1 resolved the decl; the clone rides the arm)
             ResolvedHead::Data(dname, d) => {
@@ -534,10 +534,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.ctx.err(sp, msg);
                         return Err(());
                     }
-                    // The mint: (decl name, decl, method node, class args).
+                    // The mint: (decl name, decl, method node, struct args).
                     //
-                    // The class is looked up BY NAME: `HashMap<K, i64>` IS
-                    // the generic class (one name, one decl — the row form
+                    // The struct is looked up BY NAME: `HashMap<K, i64>` IS
+                    // the generic struct (one name, one decl — the row form
                     // is repealed), so the explicit-arguments arm instanti-
                     // ates it directly and the inference arm follows the
                     // expected type's own instantiation.
@@ -550,10 +550,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             (dname, d.clone(), fmnode, args)
                         } else if !d.generics.is_empty() {
                             // infer from the expected type first: a method whose
-                            // return elem DIFFERS from the class's (`enumerate ->
+                            // return elem DIFFERS from the struct's (`enumerate ->
                             // Flow<(i32, E)>` on a `Flow<i32>` receiver)
                             // constructs at the RETURN's arguments — the
-                            // enclosing method's class args would mint the wrong
+                            // enclosing method's struct args would mint the wrong
                             // instantiation. `Self`-shaped returns carry the
                             // same args, so the ordinary `Flow.new` shape mints
                             // identically; the `Self`-ish arm stays as the
@@ -562,7 +562,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 Some((ed, eargs)) if ed == dname => {
                                     (dname, d.clone(), fmnode, eargs)
                                 }
-                                _ if self.current_class == Some(dname) => {
+                                _ if self.current_struct == Some(dname) => {
                                     let args: Vec<TypeId> = d
                                         .generics
                                         .iter()
@@ -587,15 +587,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         } else {
                             (dname, d.clone(), fmnode, vec![])
                         };
-                    let (dname, d, mnode, class_args) = mint;
-                    if !d.generics.is_empty() && class_args.len() != d.generics.len() {
+                    let (dname, d, mnode, struct_args) = mint;
+                    if !d.generics.is_empty() && struct_args.len() != d.generics.len() {
                         self.ctx.err(
                             sp,
                             format!(
                                 "`{}`<..> takes {} type argument(s), {} given",
                                 self.ctx.name(dname),
                                 d.generics.len(),
-                                class_args.len()
+                                struct_args.len()
                             ),
                         );
                         return Err(());
@@ -603,11 +603,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     let self_ty = if d.generics.is_empty() {
                         d.ty
                     } else {
-                        self.ctx.mk_data_inst(dname, class_args.clone(), sp)
+                        self.ctx.mk_data_inst(dname, struct_args.clone(), sp)
                     };
                     return self.compile_direct_method(
                         dname,
-                        class_args,
+                        struct_args,
                         self_ty,
                         mnode,
                         &member_generics,
@@ -616,7 +616,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     );
                 }
                 // no inherent member: a trait impl's NO-SELF static —
-                // `ArrFlow::from_flow(it)` (the FromFlow surface). The class
+                // `ArrFlow::from_flow(it)` (the FromFlow surface). The struct
                 // instantiation rides the same explicit-or-expected mint.
                 if !d.methods.iter().any(|(m, _)| *m == member) {
                     let _concrete = if !d.generics.is_empty() {
@@ -643,29 +643,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     };
                 }
                 // neither the inherent surface nor the trait-impl mint
-                // answered: the arm's miss — the kind the decl holds, at
-                // the member segment
-                let kind = match d.kind {
-                    crate::check::DataKind::Struct => "struct",
-                    crate::check::DataKind::Class => "class",
-                };
+                // answered: the arm's miss — the struct, at the member
+                // segment
                 self.ctx.err(
                     member_span,
                     format!(
-                        "no member `{}` on {} `{}`",
+                        "no member `{}` on struct `{}`",
                         self.ctx.name(member),
-                        kind,
                         self.ctx.name(base)
                     ),
                 );
                 Err(())
             }
-            // used classes (the linkable-classes phase): the surface's
-            // inherent rows answer static (class-method) calls — a plain
-            // class binds the exporter's fn, a generic class resolves its
+            // used structs (the linkable-structs phase): the surface's
+            // inherent rows answer static (struct-method) calls — a plain
+            // struct binds the exporter's fn, a generic struct resolves its
             // arguments here (explicit ones, else the expected type's own
             // instantiation) and mints the mirror instantiation the
-            // owner's unit compiles. (Generic classes ride `extern_types`
+            // owner's unit compiles. (Generic structs ride `extern_types`
             // too — the template row — so the generic arm answers first.)
             ResolvedHead::ExternGeneric(g) => {
                 if let Some(ih) = self
@@ -680,7 +675,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         .position(|m| m.name == member)
                     {
                         let mut precompiled: Option<(Vec<u16>, Vec<TypeId>)> = None;
-                        let class_args: Vec<TypeId> = if !base_generics.is_empty() {
+                        let struct_args: Vec<TypeId> = if !base_generics.is_empty() {
                             base_generics
                                 .iter()
                                 .map(|gn| self.resolve_type_now(*gn))
@@ -698,7 +693,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 return Err(());
                             }
                         } else {
-                            // infer the class's arguments from the call's
+                            // infer the struct's arguments from the call's
                             // own arguments (`Weak::new(5)` binds
                             // `T := i32`): compile once here, then reuse
                             // the registers in the call's tail
@@ -750,13 +745,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             precompiled = Some((aregs, tys));
                             cargs
                         };
-                        let self_ty = self.ctx.mk_data_inst(base, class_args.clone(), sp);
+                        let self_ty = self.ctx.mk_data_inst(base, struct_args.clone(), sp);
                         if let Some((aregs, tys)) = precompiled {
-                            return self.finish_extern_class_method_call(
+                            return self.finish_extern_struct_method_call(
                                 ih,
                                 midx,
                                 Some(base),
-                                class_args,
+                                struct_args,
                                 Some(self_ty),
                                 &member_generics,
                                 aregs,
@@ -764,11 +759,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 sp,
                             );
                         }
-                        return self.compile_extern_class_method_call(
+                        return self.compile_extern_struct_method_call(
                             ih,
                             midx,
                             Some(base),
-                            class_args,
+                            struct_args,
                             Some(self_ty),
                             &member_generics,
                             args,
@@ -776,11 +771,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         );
                     }
                 }
-                // the arm's miss: a used generic class is a class
+                // the arm's miss: a used generic struct is a struct
                 self.ctx.err(
                     member_span,
                     format!(
-                        "no member `{}` on class `{}`",
+                        "no member `{}` on struct `{}`",
                         self.ctx.name(member),
                         self.ctx.name(base)
                     ),
@@ -794,7 +789,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         .iter()
                         .position(|m| m.name == member)
                     {
-                        return self.compile_extern_class_method_call(
+                        return self.compile_extern_struct_method_call(
                             ih,
                             midx,
                             Some(base),
@@ -807,11 +802,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 }
                 // the arm's miss: the kind the surface row carries — a used
-                // class spells class, a used struct struct, a used enum enum
+                // record is a struct, an enum is an enum
                 let kind = if matches!(self.ctx.types.kind(t), TyKind::Enum { .. }) {
                     "enum"
-                } else if self.ctx.extern_classes.contains(&t) {
-                    "class"
                 } else {
                     "struct"
                 };
@@ -868,7 +861,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     /// The static head's resolution — stage 1 (`Type::member`'s
     /// `Type`). The head sources try in today's arm order — core
-    /// natives, own data, extern generics (a generic class rides
+    /// natives, own data, extern generics (a generic struct rides
     /// `extern_types` too: the template row answers first), plain
     /// extern types, enums — first hit wins; order preservation is
     /// behavior preservation.
@@ -879,7 +872,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return ResolvedHead::Native;
         }
         // the boot primitives' heads: the ambient constructor and
-        // member spellings (`bytes`/`str`/`opaque`). A used class that
+        // member spellings (`bytes`/`str`/`opaque`). A used struct that
         // shadows the name resolves through the extern lanes below.
         if (base == sym::BYTES || base == sym::STR || base == sym::OPAQUE)
             && self.ctx.extern_type(base).is_none()

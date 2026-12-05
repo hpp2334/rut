@@ -125,7 +125,7 @@ offset  field
   it declares, its members carrying receiver/`async` flags; a consumer
   links them into one merged table), the
   inherent method surfaces (the linkable-classes phase's one row per
-  class with methods), and the native rows with their ambient bits.
+  struct with methods), and the native rows with their ambient bits.
   The wire also carries the program's declared `type_impls` pairs —
   a type implements an interface only by being in that table, so the
   surface's impl rows and the linked table are the declaration, never

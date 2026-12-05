@@ -5,7 +5,7 @@
 use super::*;
 
 impl<'a> Ctx<'a> {
-    /// Pass 2 — a struct/class decl's body members: the marker
+    /// Pass 2 — a struct decl's body members: the marker
     /// validation (the closed set and each contract's signature), the
     /// duplicate-method check, the `[constructor]` designation, and the
     /// eager `[disposal]` queue.
@@ -60,7 +60,7 @@ impl<'a> Ctx<'a> {
             .iter()
             .find(|(_, m)| m.get(self.ast).marker() == Some(constructor))
         {
-            self.class_ctors.insert(name, *cn);
+            self.struct_ctors.insert(name, *cn);
         }
         for n in marked {
             self.ensure_inst(Inst {
@@ -308,7 +308,7 @@ impl<'a> Ctx<'a> {
     ///
     /// - the set: `[disposal]`, `[iterable]`, `[constructor]` — the
     ///   three designated surfaces, nothing else marks;
-    /// - at most one per surface per class (a second `[disposal]`
+    /// - at most one per surface per struct (a second `[disposal]`
     ///   member has no slot to fill; a second `[constructor]` leaves
     ///   `Type(..)` ambiguous — the duplicate names both members);
     /// - body-members-only (a type carries its own members, nowhere
@@ -316,11 +316,11 @@ impl<'a> Ctx<'a> {
     /// - the signature per surface: `[disposal] fn <free>(mut self,
     ///   cx: DisposalContext)` — the name is FREE, the bracket
     ///   designates; the engine calls it at refcount zero, so the
-    ///   target must be a CONCRETE struct/class (the row keys the
+    ///   target must be a CONCRETE struct (the row keys the
     ///   cell's type id; a generic type has no single concrete cell
     ///   type); `[iterable] fn <free>(self, emit: fn(E) -> bool)` — the
     ///   element type falls out of the marked member's own signature;
-    ///   `[constructor] fn <free>(..) -> Self | ?Self` — class targets
+    ///   `[constructor] fn <free>(..) -> Self | ?Self` — struct targets
     ///   only, no receiver: the call form `Type(..)` lowers exactly
     ///   like `Type.<member>(..)` (a call-site consumer, not an engine
     ///   row), so the visibility seal rides the member's `pub` and a
@@ -379,7 +379,7 @@ impl<'a> Ctx<'a> {
                         Some((on, _)) => self.err(
                             mnode.span(self.ast),
                             format!(
-                                "`{}` already carries a `[constructor]` member — `{}` and `{}` both designate the construction surface; at most one per class (`{}(..)` must lower to one member)",
+                                "`{}` already carries a `[constructor]` member — `{}` and `{}` both designate the construction surface; at most one per struct (`{}(..)` must lower to one member)",
                                 self.name(tname),
                                 self.name(*on),
                                 self.name(*n),
@@ -389,7 +389,7 @@ impl<'a> Ctx<'a> {
                         None => self.err(
                             mnode.span(self.ast),
                             format!(
-                                "`{}` already carries a `[constructor]` member — at most one per class (`{}(..)` must lower to one member)",
+                                "`{}` already carries a `[constructor]` member — at most one per struct (`{}(..)` must lower to one member)",
                                 self.name(tname),
                                 self.name(tname)
                             ),
@@ -399,7 +399,7 @@ impl<'a> Ctx<'a> {
                     self.err(
                         mnode.span(self.ast),
                         format!(
-                            "`{}` already carries a `[{}]` member — at most one per contract per class (the engine's slot is singular)",
+                            "`{}` already carries a `[{}]` member — at most one per contract per struct (the engine's slot is singular)",
                             self.name(tname),
                             self.name(word)
                         ),
@@ -412,7 +412,7 @@ impl<'a> Ctx<'a> {
                         self.err(
                             sp,
                             format!(
-                                "`{}` cannot carry `[disposal]` — a generic type has no single concrete cell type; declare it on a concrete struct or class's own body (the engine's row keys the cell's type id)",
+                                "`{}` cannot carry `[disposal]` — a generic type has no single concrete cell type; declare it on a concrete struct's own body (the engine's row keys the cell's type id)",
                                 self.name(tname)
                             ),
                         );
@@ -422,7 +422,7 @@ impl<'a> Ctx<'a> {
                         self.err(
                             sp,
                             format!(
-                                "`{}` cannot carry `[disposal]` — only a struct or class can (the engine calls the member on the record's cell at refcount zero)",
+                                "`{}` cannot carry `[disposal]` — only a struct can (the engine calls the member on the record's cell at refcount zero)",
                                 self.name(tname)
                             ),
                         );
@@ -531,27 +531,12 @@ impl<'a> Ctx<'a> {
                         );
                         continue;
                     }
-                    // CLASS targets only (Law 4): a struct constructs by
-                    // literal, an enum's members are its own singletons
-                    match d.kind {
-                        crate::check::DataKind::Class => {}
-                        crate::check::DataKind::Struct => {
-                            self.err(
-                                sp,
-                                format!(
-                                    "`{}` cannot carry `[constructor]` — structs construct by literal (`{0} {{ .. }}`); the marker designates a class's call form",
-                                    self.name(tname)
-                                ),
-                            );
-                            continue;
-                        }
-                    }
-                    // signature: NO receiver (the class itself is the
+                    // signature: NO receiver (the struct itself is the
                     // call's subject) and the return is `Self` or `?Self`
                     if md.params.first().is_some_and(|p| self.is_self_param(*p)) {
                         self.err(
                             mnode.span(self.ast),
-                            "a `[constructor]` member takes no receiver — `fn <free>(..) -> Self` (the call `Type(..)` spells the class, not a value)",
+                            "a `[constructor]` member takes no receiver — `fn <free>(..) -> Self` (the call `Type(..)` spells the struct, not a value)",
                         );
                     }
                     // the return resolves against the target's own
@@ -571,7 +556,7 @@ impl<'a> Ctx<'a> {
                             "a `[constructor]` member returns `Self` (or `?Self` — the try-construction: `Type(..)` then yields `?Type`)",
                         );
                     }
-                    // (the call sites lower the member like any class
+                    // (the call sites lower the member like any struct
                     // method — `Type(..)` IS `Type.<member>(..)`; the
                     // designation registry rides validate_data_members
                     // above, no eager queue, no engine row)

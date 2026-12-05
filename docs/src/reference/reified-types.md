@@ -20,7 +20,7 @@ is VM data, not a script value.
 ```rut
 use ink::{ Logger };
 
-struct Point { x: i32; y: i32; }
+struct Point { pub x: i32; pub y: i32; }
 
 entry fn main() {
     let log = Logger("t");
@@ -44,11 +44,11 @@ entry fn main() {
 - Value size and alignment are implementation details, not a language
   surface.
 - Constructing a value *from* raw bytes is deliberately not provided:
-  it could forge private fields and class invariants.
+  it could forge private fields and struct invariants.
 
 ## Value representation — slot arrays
 
-Every struct and class value lives in a heap **cell**:
+Every struct value lives in a heap **cell**:
 header + (vtable, when the type fills interface slots) + the payload.
 
 - The payload is a **slot array: one untagged 8-byte slot per field, in

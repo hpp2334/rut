@@ -8,7 +8,7 @@ The split:
 
 | file | role |
 |---|---|
-| `mod.rut` | **the rut part** — `TodoList` class with full CRUD (`add` / `len` / `title_of` / `render` / `set_done` / `remove`) + the `entry fn` surface the host calls. No `main` — it's a library |
+| `mod.rut` | **the rut part** — `TodoList` struct with full CRUD (`add` / `len` / `title_of` / `render` / `set_done` / `remove`) + the `entry fn` surface the host calls. No `main` — it's a library |
 | `src/main.rs` | **the Rust part** — the embedder: compile → verify → drive the run through `vm.call` |
 | `tests/session.rs` | asserts the whole CRUD run; runs under `cargo test --workspace` |
 
@@ -67,7 +67,7 @@ fuel used: 978 of Some(1000000)
   run executes under fuel + heap limits;
   embedder mistakes (wrong value shape) come back as named traps, never
   silent zeros
-- the executable surface — classes (`Self {}` construction,
+- the executable surface — structs (`Self {}` construction,
   zero-param `new`, `-> Self`), structs with field initializers,
   `[T]`/`?T` optionals, `if/else`, `&&`/`||`, `when` with
   block arms, f-strings, `opaque(v)`/`opaque::downcast<T>`

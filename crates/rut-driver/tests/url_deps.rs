@@ -885,7 +885,7 @@ fn codec_world(tag: &str) -> (rut_testkit::Scratch, Vec<u8>, String) {
     write(
         &root.join("gen"),
         "src/mod.rut",
-        "pub class Box<T> {\n    items: [T];\n\n    pub fn filled(v: T, n: i32) -> Self {\n        let items: [T] = [v; n];\n        return Self { items: items };\n    }\n\n    pub fn first(self) -> T {\n        return self.items[0];\n    }\n}\n",
+        "pub struct Box<T> {\n    items: [T];\n\n    pub fn filled(v: T, n: i32) -> Self {\n        let items: [T] = [v; n];\n        return Self { items: items };\n    }\n\n    pub fn first(self) -> T {\n        return self.items[0];\n    }\n}\n",
     );
     // codec — the json shape: the interface and public names in the
     // base, dev-deps for its own build
@@ -901,7 +901,7 @@ fn codec_world(tag: &str) -> (rut_testkit::Scratch, Vec<u8>, String) {
     write(
         &root.join("codec"),
         "src/mod.rut",
-        "pub interface Coded {\n    fn coded(self) -> str;\n}\n\npub class CodedStr(str) {\n    pub fn coded(self) -> str {\n        return self.inner;\n    }\n}\n\npub fn encode(s: str) -> str {\n    return CodedStr(s).coded();\n}\n",
+        "pub interface Coded {\n    fn coded(self) -> str;\n}\n\npub struct CodedStr(str) {\n    pub fn coded(self) -> str {\n        return self.inner;\n    }\n}\n\npub fn encode(s: str) -> str {\n    return CodedStr(s).coded();\n}\n",
     );
     // zeta — packs codec as a declared-but-unused (source) group
     write(

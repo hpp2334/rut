@@ -1,7 +1,7 @@
 //! `pub? use pkg::A::B::{C, D};` — the import (re-export) edge.
 
 use crate::ast::doc::DocData;
-use crate::ast::item::class::{item_vis, ModifierNode};
+use crate::ast::item::record::{item_vis, ModifierNode};
 use crate::ast::item::ItemRef;
 use crate::slot_alloc;
 use crate::Name;

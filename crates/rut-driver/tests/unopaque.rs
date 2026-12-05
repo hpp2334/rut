@@ -55,28 +55,7 @@ fn diags_of(src: &str) -> Vec<String> {
 fn every_kind_round_trips_through_the_box() {
     // i32, f64, bool, str, bytes, a record, a tuple — box, recover,
     // compare: the recovered value IS the sealed one
-    let src = "\
-struct Point { x: i32; y: i32; }
-entry fn main() -> i32 {
-    let bi = opaque(7);
-    let vi: i32 = unopaque<i32>(bi);
-    let bf = opaque(2.5f64);
-    let vf: f64 = unopaque<f64>(bf);
-    let bb = opaque(true);
-    let vb: bool = unopaque<bool>(bb);
-    let bs = opaque(\"hi\");
-    let vs: str = unopaque<str>(bs);
-    let bz = opaque(bytes::from([1u8, 2u8, 3u8]));
-    let vz: bytes = unopaque<bytes>(bz);
-    let bp = opaque(Point { x: 3, y: 4 });
-    let vp: Point = unopaque<Point>(bp);
-    let bt = opaque((1, 2));
-    let vt: (i32, i32) = unopaque<(i32, i32)>(bt);
-    let acc: i32 = vi + (vf as i32) + (vb as i32) + (vs == \"hi\") as i32
-        + (vz.len() as i32) + vp.x + vp.y + (vt.0 + vt.1);
-    return acc;
-}
-";
+    let src = "struct Point { pub x: i32; pub y: i32; }\nentry fn main() -> i32 {\n    let bi = opaque(7);\n    let vi: i32 = unopaque<i32>(bi);\n    let bf = opaque(2.5f64);\n    let vf: f64 = unopaque<f64>(bf);\n    let bb = opaque(true);\n    let vb: bool = unopaque<bool>(bb);\n    let bs = opaque(\"hi\");\n    let vs: str = unopaque<str>(bs);\n    let bz = opaque(bytes::from([1u8, 2u8, 3u8]));\n    let vz: bytes = unopaque<bytes>(bz);\n    let bp = opaque(Point { x: 3, y: 4 });\n    let vp: Point = unopaque<Point>(bp);\n    let bt = opaque((1, 2));\n    let vt: (i32, i32) = unopaque<(i32, i32)>(bt);\n    let acc: i32 = vi + (vf as i32) + (vb as i32) + (vs == \"hi\") as i32\n        + (vz.len() as i32) + vp.x + vp.y + (vt.0 + vt.1);\n    return acc;\n}\n";
     assert_eq!(run_main(src), 7 + 2 + 1 + 1 + 3 + 3 + 4 + 3);
 }
 
@@ -84,16 +63,7 @@ entry fn main() -> i32 {
 fn a_record_recovery_shares_the_source_cell() {
     // the alias law through the inverse: the recovery writes through
     // to the source (one cell, everywhere), like downcast's
-    let src = "\
-struct Point { x: i32; y: i32; }
-entry fn main() -> i32 {
-    let p = Point { x: 1, y: 2 };
-    let b = opaque(p);
-    let back: Point = unopaque<Point>(b);
-    back.x = 99;
-    return p.x;
-}
-";
+    let src = "struct Point { pub x: i32; pub y: i32; }\nentry fn main() -> i32 {\n    let p = Point { x: 1, y: 2 };\n    let b = opaque(p);\n    let back: Point = unopaque<Point>(b);\n    back.x = 99;\n    return p.x;\n}\n";
     assert_eq!(run_main(src), 99);
 }
 

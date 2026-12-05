@@ -82,7 +82,6 @@ fn unit(
     p.surface.type_exports.push(SurfaceType {
         name: tname,
         local: 0,
-        is_class: false,
         is_generic: false,
         newtype: false,
         params: Vec::new(),

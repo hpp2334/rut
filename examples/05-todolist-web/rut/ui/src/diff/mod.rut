@@ -62,12 +62,12 @@ pub(pkg) fn ev_run(e: Ev, detail: str) -> opaque {
 /// The patch state — plain rut data, a field of the app container
 /// (the state crosses, the host re-passes it).
 pub struct T1Root {
-    parent: opaque; // the mounted root element
-    prev: ?widget::Widget = nil; // the previous tree — the diff's left side
-    els: map<str, opaque>; // path -> live handle (ops application)
-    regs: map<str, Ev>; // listener id (as crossed) -> the
+    pub parent: opaque; // the mounted root element
+    pub prev: ?widget::Widget = nil; // the previous tree — the diff's left side
+    pub els: map<str, opaque>; // path -> live handle (ops application)
+    pub regs: map<str, Ev>; // listener id (as crossed) -> the
     // widget's event wiring (a data-shaped binding)
-    lids: map<str, i64>; // path -> listener id (retirement)
+    pub lids: map<str, i64>; // path -> listener id (retirement)
 }
 
 /// Mount the framework on the element `root_id` (index.html's seeded
@@ -184,7 +184,7 @@ fn create_subtree(r: T1Root, w: widget::Widget, path: str, parent: opaque) -> ni
     if (w.hook != "") {
         ui_attr(el, "id", w.hook);
     }
-    ui_attr(el, "class", low.cls);
+    ui_attr(el, "struct", low.cls);
     if (widget::is_check(w)) {
         ui_attr(el, "role", "checkbox");
     }
@@ -254,7 +254,7 @@ fn patch_tree(r: T1Root, old: widget::Widget, new: widget::Widget, path: str) ->
         }
     }
     if (low_old.cls != low_new.cls) {
-        ui_attr(el, "class", low_new.cls);
+        ui_attr(el, "struct", low_new.cls);
     }
     if (widget::is_field(new)) {
         if (old.placeholder != new.placeholder) {

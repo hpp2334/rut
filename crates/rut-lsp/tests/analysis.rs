@@ -63,7 +63,7 @@ fn the_delta_stream_decodes_onto_real_text() {
             "token must not span whitespace: {t:?}"
         );
     }
-    // spot the decode against known classes: the enum decl + member
+    // spot the decode against known structs: the enum decl + member
     assert_eq!(types_of(&toks, "Color"), vec![t::ENUM], "{toks:?}");
     assert_eq!(types_of(&toks, "Red"), vec![t::ENUM_MEMBER], "{toks:?}");
     assert_eq!(types_of(&toks, "f"), vec![t::FUNCTION], "{toks:?}");
@@ -72,8 +72,8 @@ fn the_delta_stream_decodes_onto_real_text() {
 #[test]
 fn pub_on_a_use_classifies_as_the_keyword() {
     // `pub use` — the re-export prefix: `pub` is a reserved word, so
-    // the token layer owns it (Keyword — the same class it carries on
-    // every item), and the use's own names keep the cap-law classes
+    // the token layer owns it (Keyword — the same struct it carries on
+    // every item), and the use's own names keep the cap-law structs
     let mut s = S::boot();
     let src = "pub use util::{ helper };\n";
     let a = s.analyze("file:///t/pubuse.rut", src);
@@ -89,9 +89,8 @@ fn pub_on_a_use_classifies_as_the_keyword() {
 fn decl_mode_for_dot_d_rut() {
     // the filename convention, THE authority: a `.d.rut` uri parses in
     // declaration mode (`host fn` rows live there), every other uri full
-    // Impl. A class is SOURCE — clean at an Impl uri and refused at a
-    // declaration uri (a declaration file declares host fns, host
-    // structs, and consts).
+    // Impl. A declaration file declares structs: fields and bodiless
+    // method signatures.
     let mut s = S::boot();
     let surface = "pub host fn ping() -> nil;\n";
     let a = s.analyze("file:///t/plugin.d.rut", surface);
@@ -104,17 +103,19 @@ fn decl_mode_for_dot_d_rut() {
         !b["diags"].as_array().unwrap().is_empty(),
         "the same surface form is refused in Impl mode: {b}"
     );
-    // a class is ordinary source: refused in Decl mode, clean in Impl
-    let class = "class Box {\n    fn make() -> i32 { return 0; }\n}\n";
-    let a = s.analyze("file:///t/mod.d.rut", class);
+    // a declaration struct: fields + bodiless signatures, clean in Decl
+    let decl_class = "pub struct Box {\n    pub value: i32;\n    fn make() -> i32;\n}\n";
+    let a = s.analyze("file:///t/mod.d.rut", decl_class);
     assert!(
-        !a["diags"].as_array().unwrap().is_empty(),
-        "a declaration file declares no classes: {a}"
+        a["diags"].as_array().unwrap().is_empty(),
+        "a declaration file declares structs: {a}"
     );
-    let b = s.analyze("file:///t/net/mod.rut", class);
+    // a source struct (braced bodies) is clean at an Impl uri
+    let impl_class = "struct Box {\n    fn make() -> i32 { return 0; }\n}\n";
+    let b = s.analyze("file:///t/net/mod.rut", impl_class);
     assert!(
         b["diags"].as_array().unwrap().is_empty(),
-        "the class is ordinary source: {b}"
+        "the struct is ordinary source: {b}"
     );
 }
 
@@ -150,7 +151,7 @@ fn check_enabled_doc_maps_lir_diags_to_ranges() {
     // the statement's terminator), and the missing-field flag sits at
     // the literal's line
     let mut s = S::boot();
-    let dep = "pub struct Task {\n    id: u32;\n}\n";
+    let dep = "pub struct Task {\n    pub id: u32;\n}\n";
     s.index_mod_at("file:///ws/rng/kit/mod.rut", "kit", "", dep);
     let uri = "file:///ws/rng/app/mod.rut";
     let doc =
@@ -179,7 +180,7 @@ fn check_enabled_doc_maps_lir_diags_to_ranges() {
     );
 
     // half two: the missing record field flags at the literal
-    let dep = "pub struct Task {\n    id: u32;\n    title: str;\n}\n";
+    let dep = "pub struct Task {\n    pub id: u32;\n    pub title: str;\n}\n";
     s.index_mod_at("file:///ws/rng/taskkit/mod.rut", "taskkit", "", dep);
     let doc = "use taskkit::{ Task };\nfn main() -> nil {\n    let t = Task { title: \"x\" };\n}\n";
     let uri = "file:///ws/rng/app2/mod.rut";
@@ -212,13 +213,13 @@ fn unattributable_spans_skip() {
         "file:///ws/cyc/aa/mod.rut",
         "aa",
         "",
-        "use bb::{ B };\npub struct A {\n    x: i32;\n}\n",
+        "use bb::{ B };\npub struct A {\n    pub x: i32;\n}\n",
     );
     s.index_mod_at(
         "file:///ws/cyc/bb/mod.rut",
         "bb",
         "",
-        "use aa::{ A };\npub struct B {\n    y: i32;\n}\n",
+        "use aa::{ A };\npub struct B {\n    pub y: i32;\n}\n",
     );
     let uri = "file:///ws/cyc/app/mod.rut";
     let doc = "use aa::{ A };\nfn main() -> nil {\n    let a = A { x: 1 };\n    let _x = a.x;\n}\n";

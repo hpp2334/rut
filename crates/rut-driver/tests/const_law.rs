@@ -164,7 +164,7 @@ fn const_field_write_runs() {
     // `t.done = true` is not the binding's own reassignment — allowed
     let lines = run_lines(
         r#"
-struct Task { done: bool }
+struct Task { pub done: bool }
 entry fn main() -> nil {
     const t = Task { done: false };
     t.done = true;
@@ -214,7 +214,7 @@ fn for_of_const_field_write_runs() {
     // const element view is author-legal (shallow)
     let lines = run_lines(
         r#"
-struct Task { done: bool }
+struct Task { pub done: bool }
 entry fn main() -> nil {
     const tasks = [Task { done: false }, Task { done: true }];
     for (const t of tasks) {
@@ -237,7 +237,7 @@ fn for_of_const_whole_var_reassign_is_refused() {
     // element view refuses it through the shared direct lane
     let diags = diags_of(
         r#"
-struct Task { done: bool }
+struct Task { pub done: bool }
 entry fn main() -> nil {
     let tasks = [Task { done: false }];
     for (const t of tasks) {
@@ -260,7 +260,7 @@ fn for_of_plain_let_writes_stay_legal() {
     // var reassignment, both legal under the default
     let lines = run_lines(
         r#"
-struct Task { done: bool }
+struct Task { pub done: bool }
 entry fn main() -> nil {
     let tasks = [Task { done: false }];
     for (let t of tasks) {
@@ -369,7 +369,7 @@ fn closure_capture_of_const_write_through_stays_legal() {
     // cell (the capture law is untouched)
     let lines = run_lines(
         r#"
-struct Task { done: bool }
+struct Task { pub done: bool }
 entry fn main() -> nil {
     const t = Task { done: false };
     let flip = fn () -> bool {
@@ -394,7 +394,7 @@ fn user_iterable_for_of_const_reassign_is_refused() {
     // reassignment the same way the fused form does
     let diags = diags_of(
         r#"
-class Bag { 
+struct Bag { 
     [iterable] fn iterate(self, emit: fn(i32) -> bool) {
         emit(1);
     }
@@ -418,7 +418,7 @@ entry fn main() -> nil {
 fn user_iterable_for_of_const_write_through_runs() {
     let lines = run_lines(
         r#"
-class Bag { 
+struct Bag { 
     [iterable] fn iterate(self, emit: fn(i32) -> bool) {
         emit(1);
         emit(2);
@@ -522,7 +522,7 @@ fn read_only_loops_stay_legal() {
     // (the `while`-style shape: the condition carries the progress)
     let lines = run_lines(
         r#"
-struct Task { done: bool }
+struct Task { pub done: bool }
 entry fn main() -> nil {
     let tasks = [Task { done: false }, Task { done: true }];
     let trues = 0;

@@ -15,10 +15,10 @@ type DeclMemberRow = (
 use rut_core::sym;
 
 /// Where a for-of's designated `[iterable]` member binds (v20): the
-/// receiver's own class/enum decl (the method monomorphizes here,
+/// receiver's own struct/enum decl (the method monomorphizes here,
 /// keyed as the ordinary inherent method) or another module's
 /// inherent-method row (the body mints in its owner — the mirror
-/// request the linkable-classes machinery already speaks).
+/// request the linkable-structs machinery already speaks).
 pub(crate) enum IterSource {
     /// `(decl name, marked member name, substitution env)`
     Local {
@@ -1491,8 +1491,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// element type — read off the MARKED MEMBER's own emit parameter
     /// (`fn(E) -> bool`) under the target substitution. Built-in
     /// sequences never reach here (their fused loops lower first).
-    /// LOCAL first — this unit's own class/enum decls; then the
-    /// cross-package inherent rows (the linkable-classes registry):
+    /// LOCAL first — this unit's own struct/enum decls; then the
+    /// cross-package inherent rows (the linkable-structs registry):
     /// another module's marked member, a template row whose per-
     /// instantiation bodies live in its owner.
     fn iterate_impl(
@@ -1506,13 +1506,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             return None;
         }
         let iterable_marker = sym::ITERABLE_MARKER;
-        // the receiver names the class: either directly (a plain
+        // the receiver names the struct: either directly (a plain
         // record) or through its instantiation's decl (`inst_data`)
         let (dname, args): (IdentId, Vec<TypeId>) = match self.ctx.inst_data.get(&ty).cloned() {
             Some((d, a)) => (d, a),
             None => (self.ctx.types.type_at(ty).name, vec![]),
         };
-        // LOCAL: the class's or enum's own marked member (methods attach
+        // LOCAL: the struct's or enum's own marked member (methods attach
         // to the decl — the ordinary inherent machinery)
         let mut locals: Vec<DeclMemberRow> = Vec::new();
         if let Some((n, d)) = self.ctx.datas.iter().find(|(n, _)| *n == dname) {
@@ -1582,9 +1582,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// The cross-package half: another module's marked member on a used
-    /// class — a TEMPLATE inherent row (the receiver instantiates the
+    /// struct — a TEMPLATE inherent row (the receiver instantiates the
     /// row's target), the element read off the placeholder emit
-    /// parameter under the class substitution, the mint owner the row's
+    /// parameter under the struct substitution, the mint owner the row's
     /// exporter. The concrete member body need not exist here at all:
     /// the weave lowers to the mirror request and link binds the
     /// owner's compiled body.
@@ -1813,7 +1813,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the ledger keys, the call lands on the owner's fn)
         let mfid = match src {
             // the marked member IS an inherent method: the ordinary
-            // class-method key (the same one a plain `xs.<member>(..)`
+            // struct-method key (the same one a plain `xs.<member>(..)`
             // call binds), monomorphized under the target substitution
             IterSource::Local { data, method, env } => self.ctx.ensure_inst(crate::check::Inst {
                 key: crate::check::FnKey::Method { data, name: method },
@@ -1827,7 +1827,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 owner,
                 concrete,
             } => {
-                // the mirror claims under the class decl + method +
+                // the mirror claims under the struct decl + method +
                 // substitution: the OWNER's compiled bodies ledger under
                 // that key, so link binds the call to the real body —
                 // and `mirror_inst` files the owner-side body request
@@ -2021,7 +2021,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .get(self.ctx.ast)
                 .tail
                 .map_or(TY_NIL, |t| self.expr_type_hint(t)),
-            ExprRef::Struct(sh) => self.resolve_type_now(sh.get(self.ctx.ast).ty),
+            ExprRef::Record(sh) => self.resolve_type_now(sh.get(self.ctx.ast).ty),
             _ => TY_NIL,
         }
     }

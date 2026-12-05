@@ -13,8 +13,8 @@ use t1_support::{
     regs_len, render, snap, Host,
 };
 
-fn class_of(host: &Host, hook: &str) -> String {
-    snap(host, hook).attrs.get("class").unwrap().clone()
+fn struct_of(host: &Host, hook: &str) -> String {
+    snap(host, hook).attrs.get("struct").unwrap().clone()
 }
 
 /// Every path a row owns (rows_a/rows_b/rows_toggle shape).
@@ -77,8 +77,8 @@ fn a_text_change_patches_text_and_never_relistens() {
         "the node survived the patch"
     );
     // the OTHER reads are untouched — the delta was text-only
-    assert_eq!(class_of(&host, "line"), "t1-text t1-text--body");
-    assert_eq!(class_of(&host, "solo"), "t1-col t1-gap-8");
+    assert_eq!(struct_of(&host, "line"), "t1-text t1-text--body");
+    assert_eq!(struct_of(&host, "solo"), "t1-col t1-gap-8");
     assert_eq!(
         host_listener_len(&host),
         listeners,
@@ -87,7 +87,7 @@ fn a_text_change_patches_text_and_never_relistens() {
 }
 
 #[test]
-fn a_toggle_is_one_class_token_patch() {
+fn a_toggle_is_one_struct_token_patch() {
     let (mut host, app) = make_host();
     render(&mut host, &app, "t1p_rows_a");
     let mark1 = node_id(&mut host, &app, "list/row-1/mark-1");
@@ -100,7 +100,7 @@ fn a_toggle_is_one_class_token_patch() {
 
     render(&mut host, &app, "t1p_rows_toggle");
     // row 1's checkbox flipped its token IN PLACE
-    assert_eq!(class_of(&host, "mark-1"), "t1-check t1-check--on");
+    assert_eq!(struct_of(&host, "mark-1"), "t1-check t1-check--on");
     assert_eq!(node_id(&mut host, &app, "list/row-1/mark-1"), mark1);
     assert_eq!(
         listener_of(&mut host, &app, "list/row-1/mark-1"),
@@ -115,7 +115,7 @@ fn a_toggle_is_one_class_token_patch() {
             .collect::<Vec<u32>>(),
         row2
     );
-    assert_eq!(class_of(&host, "mark-2"), "t1-check t1-check--off");
+    assert_eq!(struct_of(&host, "mark-2"), "t1-check t1-check--off");
     assert_eq!(host_listener_len(&host), listeners);
 }
 

@@ -8,11 +8,11 @@
 enum Color { Red, Green, Blue }
 
 struct Point {
-    x: i32;
-    y: i32;
+    pub x: i32;
+    pub y: i32;
 }
 
-class Circle {
+struct Circle {
     center: Point;
     radius: i32;
     color: Color;
@@ -33,7 +33,7 @@ type Maybe = ?i32;
 
 // RFC 0009 v1.1 struct + RFC 0044 nullable field
 struct Slot {
-    item: ?Circle;
+    pub item: ?Circle;
 }
 
 // RFC 0004 v1.1: str and bytes are primitives (the dead `string` is not)

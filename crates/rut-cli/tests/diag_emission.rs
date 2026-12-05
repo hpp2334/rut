@@ -134,8 +134,7 @@ fn a_use_of_a_failed_binding_diagnoses_only_the_let() {
     // error for a name the programmer plainly declared
     let dir = pkg(
         "poison",
-        "struct P { a: i32; }\n\
-         entry fn main() -> i32 {\n    let p = P { a: 1, a: 2 };\n    return p.a;\n}\n",
+        "struct P { pub a: i32; }\n         entry fn main() -> i32 {\n    let p = P { a: 1, a: 2 };\n    return p.a;\n}\n",
     );
     let (code, stderr) = run(&dir);
     assert_eq!(code, 1, "stderr: {stderr}");

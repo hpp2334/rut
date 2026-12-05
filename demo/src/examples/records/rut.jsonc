@@ -1,0 +1,10 @@
+{
+  // records/ — reference semantics (sharing by default), identity `==`.
+  "name": "records",
+    "deps": {
+    "calc": { "path": "../../../../rut/calc" },
+    "ink": {
+      "path": "../../../../rut/ink"
+    }
+  }
+}

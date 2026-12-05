@@ -14,7 +14,7 @@
 // and `http::pkg()`, the reqwest lane); the async rows expand into
 // their row families (`__start`/`__yield`/`__take`/`__cancel` — the
 // host future lane) and ride `register_async!` at the embedder.
-// `rut/http` (the class face) imports through the qualified spellings
+// `rut/http` (the struct face) imports through the qualified spellings
 // (`use http_host::net::{ .. }`, `use http_host::stream::{ .. }`).
 
 pub mod net;

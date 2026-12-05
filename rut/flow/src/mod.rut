@@ -29,18 +29,18 @@ pub interface IntoFlow<E> {
 // The sink interface: a pipeline materializes into the implementing
 // type — the member is a no-self static (`fn from_flow(it: Flow<E>)
 // -> Self`), and the adapters are the only shapes that can carry it
-// (the sink targets are foreign classes). The call site spells it:
+// (the sink targets are foreign structs). The call site spells it:
 // `ArrFlow<T>::from_flow(pipe)`, `collected()` unwraps — wrappers are
 // explicit manufacture; nothing is auto-inserted.
 pub interface FromFlow<E> {
     fn from_flow(it: Flow<E>) -> Self;
 }
 
-// The pipeline class: one field, the drive. A `Flow` is as reusable as
+// The pipeline struct: one field, the drive. A `Flow` is as reusable as
 // its source allows — stateful stages (`take`, `skip`) hold their
 // counter in a record the drive closure mutates, so a drained stage
 // stays drained (one drive per chain end).
-pub class Flow<E> impl IntoFlow<E> {
+pub struct Flow<E> impl IntoFlow<E> {
     drive: fn(fn(E) -> bool) -> nil;
 
     // Wrap a raw push fn: the escape hatch for hand-written sources.
@@ -177,7 +177,7 @@ struct FoldState<A> {
 }
 
 // A Flow IS an iterable — the for..of weave reads the designated
-// member. The marked member on the class's own body: the
+// member. The marked member on the struct's own body: the
 // exact shape the for-of dispatch keys, `pub` so every consumer's
 // loops (and the flow sinks) drive it. The element type E falls out
 // of the marked member's own emit parameter.
@@ -190,14 +190,14 @@ struct FoldState<A> {
 
 // The builtin structural targets carry no members (primitives and
 // composites never satisfy anything), so they enter through the
-// spelled adapters — newtype classes whose bodies carry
+// spelled adapters — newtype structs whose bodies carry
 // `into_flow`.
 
 // The builtin array: the ENTRY AND the SINK. A fused loop over the
 // shared handle, the emit's `false` stopping the walk; `from_flow`
 // materializes the pipeline into a fresh `[T]` and wraps it,
 // `collected` unwraps.
-pub class ArrFlow<T>([T]) impl IntoFlow<T>, FromFlow<T> {
+pub struct ArrFlow<T>([T]) impl IntoFlow<T>, FromFlow<T> {
     pub fn into_flow(self) -> Flow<T> {
         return
             Flow::new(
@@ -224,7 +224,7 @@ pub class ArrFlow<T>([T]) impl IntoFlow<T>, FromFlow<T> {
     }
 }
 
-pub class StrFlow(str) impl IntoFlow<str> {
+pub struct StrFlow(str) impl IntoFlow<str> {
     pub fn into_flow(self) -> Flow<str> {
         return
             Flow::new(
@@ -239,7 +239,7 @@ pub class StrFlow(str) impl IntoFlow<str> {
     }
 }
 
-pub class BytesFlow(bytes) impl IntoFlow<u8> {
+pub struct BytesFlow(bytes) impl IntoFlow<u8> {
     pub fn into_flow(self) -> Flow<u8> {
         return
             Flow::new(

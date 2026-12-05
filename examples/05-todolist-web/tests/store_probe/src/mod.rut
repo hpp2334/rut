@@ -189,7 +189,7 @@ entry fn atom_items_set(c: opaque, title: str) -> nil {
 // doubles items$; down$ doubles up$. The closures append their own
 // recompute log — the order the pull recomputed in. ----
 
-pub class Probe {
+pub struct Probe {
     store: Store;
     items$: Source<i64>;
     up$: Derived<i64>;
@@ -275,11 +275,11 @@ entry fn probe_recomputes(c: opaque) -> i32 {
 // closures see. ----
 
 /// The late-bound handle: minted after a$, assigned before any read.
-pub class CycleHolder {
+pub struct CycleHolder {
     b$: ?Derived<i64> = nil;
 }
 
-pub class CycleProbe {
+pub struct CycleProbe {
     store: Store;
     a$: Derived<i64>;
 }

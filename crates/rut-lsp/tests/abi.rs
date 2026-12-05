@@ -4,7 +4,7 @@
 //! a deterministic single-threaded `LocalPool` (`Lsp::spawn_native`,
 //! the native half of the executor seam; the wasm face parks the same
 //! loop on `spawn_local`). The queries underneath have their own
-//! gates, and the wasm attribute layer itself (the exported class, the
+//! gates, and the wasm attribute layer itself (the exported struct, the
 //! promise bridge) is covered by the extension's through-wasm e2e.
 
 mod common;
@@ -95,7 +95,7 @@ fn complete_answers_locals_and_members_at_the_end_of_buffer() {
     // tier dropped the receiver (an empty list). The fn body's scope
     // extends through the source end, so the member tier answers
     // through the doc-sync entry — never the bare keyword dump.
-    let doc = "class List {\n    items: i32;\n\n    fn count(self) -> i32 { return 0; }\n}\nfn go() -> nil {\n    let list = List.new();\n    list.";
+    let doc = "struct List {\n    items: i32;\n\n    fn count(self) -> i32 { return 0; }\n}\nfn go() -> nil {\n    let list = List.new();\n    list.";
     let uri = "file:///ws/eof-member.rut";
     let last = doc.rfind('\n').map(|i| i + 1).unwrap_or(0);
     let line = doc[..last].matches('\n').count() as u32;
@@ -201,7 +201,7 @@ fn code_actions_answers_the_quickfix_envelope() {
     io.put("/ws/widgets/rut.jsonc", "{\n  \"name\": \"widgets\"\n}\n");
     io.put(
         "/ws/widgets/src/mod.rut",
-        "pub class Widget {\n    n: i32;\n}\n",
+        "pub struct Widget {\n    n: i32;\n}\n",
     );
     let (lsp, mut pool) = Lsp::spawn_native();
     pool.run_until(lsp.set_env_io(std::rc::Rc::new(io)));
@@ -250,7 +250,7 @@ fn definition_on_the_mod_edge_names_the_child_file_top() {
     // analyzed doc; the `helpers`
     // ident in `pub mod helpers;` jumps to the mounted child at 0:0
     let root = "pub mod helpers;\nentry fn main() -> nil {\n}\n";
-    let child = "pub struct Slot {\n    n: i32;\n}\n";
+    let child = "pub struct Slot {\n    pub n: i32;\n}\n";
     let ru = "file:///ws/edgemod/mod.rut";
     let cu = "file:///ws/edgemod/helpers/mod.rut";
     take(pool.run_until(lsp.index_mod_at(
@@ -352,7 +352,8 @@ fn complete_syncs_the_doc_and_the_dot_guard_holds() {
 fn analyze_runs_the_checker_over_a_stamped_chain() {
     let (lsp, mut pool) = Lsp::spawn_native();
     // the dep: one mod-tree file mounted under its module NAME
-    let dep_src = "pub struct Task {\n    id: u32;\n    title: str;\n    completed: bool;\n}\n";
+    let dep_src =
+        "pub struct Task {\n    pub id: u32;\n    pub title: str;\n    pub completed: bool;\n}\n";
     let dep_uri = "file:///ws/chk/dep/mod.rut";
     let stamped = take(pool.run_until(lsp.index_mod_at(
         dep_uri.to_string(),
@@ -440,7 +441,7 @@ fn index_mod_at_stamps_the_tree_and_feeds_the_use_walk() {
     );
     // the child, stamped at its mod path
     let layout_src =
-        "pub struct Column {\n    w: i32;\n}\npub fn mk() -> Column { return Column { w: 1 }; }\n";
+        "pub struct Column {\n    pub w: i32;\n}\npub fn mk() -> Column { return Column { w: 1 }; }\n";
     let uri_layout = "file:///ws/gadgets/layout/mod.rut";
     let out = take(pool.run_until(lsp.index_mod_at(
         uri_layout.to_string(),

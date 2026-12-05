@@ -10,7 +10,7 @@ and [dependency kinds](../reference/dependency-kinds.md).
 ## What lives at module scope
 
 Module scope contains **declarations only**: `use`, `const`, `fn`,
-`struct`, `class`, `enum`, `interface`. Every statement lives
+`struct`, `enum`, `interface`. Every statement lives
 inside a function — and **loading a module executes nothing**. There is
 no load-time side-effect ordering to reason about; the host loads your
 module and calls one of its `entry fn`s (`entry fn main` for a plain
@@ -55,10 +55,12 @@ Every declaration has a visibility, and unannotated means
 | `pub(super) fn ..` | visible to the parent module only |
 | `fn ..` | module-private — the default |
 
-The same forms apply to types, module `const`s, and class members.
-Struct fields are the exception: a struct is an open record, so its
-fields are public always. Its body methods take the ordinary `pub`
-dial — `pub fn` exports, plain `fn` stays module-private.
+The same forms apply to types, module `const`s, and struct members.
+Struct fields take the ordinary dial too: unannotated is module-private,
+`pub` is public, and `pub(pkg)` / `pub(super)` scope it. Field
+visibility is what seals the record literal: a literal is legal exactly
+where every field is visible. Body methods take the same `pub` dial —
+`pub fn` exports, plain `fn` stays module-private.
 
 ## `use` — naming other modules
 
@@ -74,8 +76,8 @@ The name prelude — the primitives and their members (the
 is **ambient**: no `use` needed. Everything a program *calls* —
 `panic`, the codec fns
 (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
-`capture_stacktrace` with its `StackTrace` class, the constant
-`NAN` — plus every opt-in class (the disposal context
+`capture_stacktrace` with its `StackTrace` struct, the constant
+`NAN` — plus every opt-in struct (the disposal context
 `DisposalContext`, the async pair, the weak reference `Weak`) —
 resolves only through `use core::{ .. }`, like any package name.
 Package names from your manifest are imported the same way; an unused

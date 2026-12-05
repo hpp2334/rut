@@ -7,7 +7,7 @@ runs is exactly what was compiled. This chapter is the tour of that
 artifact — the instruction set, the module binary, the load-time
 verification, and the interpreter's execution and budgeting model.
 
-## One struct, one thread, one heap
+## One VM, one thread, one heap
 
 ```rust
 pub struct Vm {

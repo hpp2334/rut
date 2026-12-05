@@ -516,7 +516,7 @@ fn dep_body_methods_ride_the_dep_index() {
     let mut s = S::boot();
     const INK: &str = concat!(
         "use ink_host::{ create_logger, logger_log };\n",
-        "pub class Logger {\n",
+        "pub struct Logger {\n",
         "    internal: opaque;\n",
         "\n",
         "    pub fn info(self, msg: str) -> nil { logger_log(self.internal, 1, msg); }\n",
@@ -540,7 +540,7 @@ fn dep_body_methods_ride_the_dep_index() {
 
 /// the self-contained ink surface (the nested e2e fixture's shape — no
 /// dangling heads of its own, so the full world assembles)
-const CLEAN_INK: &str = "pub class Logger {\n    internal: opaque;\n\n    pub fn info(self, msg: str) -> nil {\n        return;\n    }\n}\n";
+const CLEAN_INK: &str = "pub struct Logger {\n    internal: opaque;\n\n    pub fn info(self, msg: str) -> nil {\n        return;\n    }\n}\n";
 
 #[test]
 fn an_unresolvable_closure_keeps_the_docs_own_errors() {
@@ -609,7 +609,7 @@ fn an_unresolvable_closure_keeps_the_docs_own_errors() {
 fn a_resolved_closure_rides_the_ok_branch() {
     // the Ok branch is untouched: the same doc against a RESOLVABLE
     // closure answers exactly today's set — the constructor-call lint
-    // (a ctor-less class called directly) beside the doc's own unknown
+    // (a ctor-less struct called directly) beside the doc's own unknown
     // name, the dep's surface binding clean around them
     let mut s = S::boot();
     s.index_mod_at("file:///deps/ink/src/mod.rut", "ink", "", CLEAN_INK);
@@ -634,7 +634,7 @@ fn a_resolved_closure_rides_the_ok_branch() {
         diags.iter().any(|d| d["message"]
             .as_str()
             .unwrap()
-            .contains("constructs through its class methods")),
+            .contains("has no `[constructor]`")),
         "the ctor-call lint rides the resolved world, as today: {a}"
     );
 }
@@ -683,7 +683,7 @@ fn mod_path_stamps_spell_the_tree() {
         "file:///deps/gadgets/layout/mod.rut",
         "gadgets",
         "layout",
-        "pub struct Column {\n    w: i32;\n}\n",
+        "pub struct Column {\n    pub w: i32;\n}\n",
     );
     assert!(child["decls"].as_array().unwrap().is_empty(), "{}", child);
     // `use gadgets::` — the walkable child's row spells the mounted
@@ -710,13 +710,13 @@ fn mod_path_stamps_spell_the_tree() {
 #[test]
 fn a_dep_without_consts_indexes_none() {
     // a lib dep carries no surface consts — the brace tier offers its
-    // classes and fns, never invented const rows
+    // structs and fns, never invented const rows
     let mut s = S::boot();
     s.index_mod_at(
         "file:///deps/mylib.rut",
         "mylib",
         "",
-        "pub class Widget {\n}\n",
+        "pub struct Widget {\n}\n",
     );
     let items = s.complete_pos("file:///t/main.rut", "use mylib::{", 0, 13);
     let ls = labels(&items);

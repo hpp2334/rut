@@ -116,17 +116,12 @@ pub host fn legacy_ping() -> bool;
     assert_eq!(ast.name(d.name.ident), "legacy_ping");
 }
 
-const HOST_STRUCT: &str = "\
-pub host struct Location {
-    file: str,
-    line: i32,
-    col: i32,
-}
-";
+const HOST_CLASS: &str =
+    "pub host struct Location {\n    file: str,\n    line: i32,\n    col: i32,\n}\n";
 
 #[test]
 fn host_struct_parses() {
-    let (doc, diags) = parse(HOST_STRUCT, Mode::Decl);
+    let (doc, diags) = parse(HOST_CLASS, Mode::Decl);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
@@ -161,12 +156,11 @@ fn host_struct_members_are_fields_only() {
 
 #[test]
 fn decl_mode_struct_fields_carry_no_initializers() {
-    // the mode gates the body: USER struct fields parse initializer
-    // slots (the `x: i32 = 0` shape), so a declaration file — which
-    // computes nothing — diagnoses the initializer; the parse stays in
-    // sync (the node carries the field, the panel carries the diag)
+    // the mode gates the body: a declaration file — which computes
+    // nothing — diagnoses the initializer; the parse stays in sync
+    // (the node carries the field, the panel carries the diag)
     let (doc, diags) = parse(
-        "pub struct Pair {\n    fst: i32 = 0;\n    snd: i32;\n}",
+        "pub struct Pair {\n    pub fst: i32 = 0;\n    pub snd: i32;\n}",
         Mode::Decl,
     );
     assert!(
@@ -185,7 +179,7 @@ fn decl_mode_struct_fields_carry_no_initializers() {
 
     // the same initializer is FINE in an implementation file
     let (_, diags) = parse(
-        "pub struct Pair {\n    fst: i32 = 0;\n    snd: i32;\n}",
+        "pub struct Pair {\n    pub fst: i32 = 0;\n    pub snd: i32;\n}",
         Mode::Impl,
     );
     assert!(
@@ -201,7 +195,7 @@ fn the_modifier_chain_carries_the_linkage() {
     // LAW (linkage Host ⇒ `Vis::Pub`) is the consumer views' one
     // accessor branch, never a second node shape
     let (doc, diags) = parse(
-        "host struct C { x: i32; }\npub struct D { x: i32; }\n",
+        "host struct C { x: i32; }\npub struct D { pub x: i32; }\n",
         Mode::Decl,
     );
     let ast = doc.ast();
@@ -225,15 +219,15 @@ fn the_modifier_chain_carries_the_linkage() {
         "a plain struct: Plain linkage, spelled pub"
     );
 
-    // a source class has no linkage word — Plain in an implementation
-    // file (a class in a declaration file is the classes-are-source
-    // error below)
-    let (doc, diags) = parse("class E { }\npub class F { }\n", Mode::Impl);
+    // a source struct has no linkage word — Plain in an implementation
+    // file (a struct in a declaration file is the declaration-file type
+    // row now)
+    let (doc, diags) = parse("struct E { }\npub struct F { }\n", Mode::Impl);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
-    let ItemRef::Class(h) = items[1] else {
-        panic!("expected the class, got {:?}", items[1]);
+    let ItemRef::Struct(h) = items[1] else {
+        panic!("expected the struct, got {:?}", items[1]);
     };
     let c = h.get(ast);
     assert_eq!(c.linkage(), Linkage::Plain);
@@ -360,7 +354,7 @@ fn prelude_and_builtin_are_the_ordinary_unknown_declaration_errors() {
             "expected a declaration, found `prelude`",
         ),
         (
-            "prelude builtin class Option<T> { fn some(v: T) -> Self; }",
+            "prelude builtin struct Option<T> { fn some(v: T) -> Self; }",
             "expected a declaration, found `prelude`",
         ),
         (
@@ -401,25 +395,36 @@ fn prelude_is_contextual() {
     );
 }
 
-// ---- the class-is-source law (.d.rut) ----
+// ---- declaration structs (.d.rut) ----
 
 #[test]
-fn class_in_a_declaration_file_is_the_classes_are_source_error() {
+fn struct_in_a_declaration_file_parses() {
     let (doc, diags) = parse(
-        "pub class Option<T> {\n    fn some(v: T) -> Self;\n}\n",
+        "pub struct Option<T> {\n    pub value: T;\n    fn some(v: T) -> Self;\n}\n",
+        Mode::Decl,
+    );
+    assert!(diags.is_empty(), "a declaration struct parses: {diags:?}");
+    let ast = doc.ast();
+    let items = ast.root().items(ast);
+    let ItemRef::Struct(h) = items[0] else {
+        panic!("expected a struct, got {:?}", items[0]);
+    };
+    let d = h.get(ast);
+    assert_eq!(d.fields.len(), 1);
+    assert_eq!(d.methods.len(), 1);
+}
+
+#[test]
+fn declaration_struct_refuses_bracket_markers() {
+    let (_, diags) = parse(
+        "struct Point {\n    pub x: i32;\n    [constructor] fn new(x: i32) -> Self;\n}\n",
         Mode::Decl,
     );
     assert!(
-        diags.iter().any(|d| d.msg.contains("classes are source")),
-        "a class in a .d.rut must be diagnosed: {diags:?}"
-    );
-    // the parse stays in sync: the item still lands as a Class (the
-    // declaration-file surface is the panel's, not a fence's)
-    let ast = doc.ast();
-    let items = ast.root().items(ast);
-    assert!(
-        items.iter().any(|i| matches!(i, ItemRef::Class(_))),
-        "the class keeps its node: {items:?}"
+        diags
+            .iter()
+            .any(|d| d.msg.contains("designates no construction surface")),
+        "a declaration-struct marker must diagnose: {diags:?}"
     );
 }
 
@@ -573,17 +578,15 @@ fn removed_forms_are_rejected() {
             .any(|d| d.msg.contains("expected `fn` or `struct` after `host`")),
         "`host primitive` must be diagnosed: {diags:?}"
     );
-    // `host class` — the same ordinary error as `host primitive`: the
-    // after-`host` slot wants `fn` or `struct`
+    // `host struct` is the host-linked record spelling; methods stay
+    // separate `host fn` rows, so a method inside the body diagnoses
     let (_, diags) = parse(
-        "pub host class Canvas { fn flush(self) -> nil; }",
+        "pub host struct Canvas { fn flush(self) -> nil; }",
         Mode::Decl,
     );
     assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("expected `fn` or `struct` after `host`")),
-        "`host class` must be diagnosed: {diags:?}"
+        diags.iter().any(|d| d.msg.contains("fields only")),
+        "a host struct body is fields only: {diags:?}"
     );
     // `extern` left the reserved table with its refusal arm: the word
     // is an ordinary identifier, so `pub extern fn` draws the ordinary
@@ -614,7 +617,7 @@ fn host_fn_terminates_on_malformed() {
     for src in [
         "host fn x(",
         "host fn",
-        "host class {",
+        "host struct {",
         "host struct L {",
         "host struct L { x",
         "primitive",

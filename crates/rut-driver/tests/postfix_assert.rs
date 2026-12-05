@@ -44,7 +44,7 @@ fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver
 }
 
 const HEAD: &str = "\
-class Foo {
+struct Foo {
     fn mk() -> Foo { return Foo {}; }
     fn x(self) -> i32 { return 42; }
 }
@@ -390,7 +390,7 @@ entry fn main() -> i32 {{\n\
 /// demand error; `f!.x = 4` writes the shared record.
 #[test]
 fn the_field_write_demands_the_assert() {
-    let src = "class P { pub x: i32; }\n\
+    let src = "struct P { pub x: i32; }\n\
                entry fn main() -> i32 {\n\
                let f: ?P = P { x: 0 };\n\
                f.x = 4;\n\
@@ -404,7 +404,7 @@ fn the_field_write_demands_the_assert() {
         "{diags:?}"
     );
 
-    let ok = "class P { pub x: i32; }\n\
+    let ok = "struct P { pub x: i32; }\n\
              entry fn main() -> i32 {\n\
              let f: ?P = P { x: 0 };\n\
              f!.x = 4;\n\
@@ -417,7 +417,7 @@ fn the_field_write_demands_the_assert() {
 /// demand error (`f!.x` reads the payload).
 #[test]
 fn the_field_read_demands_the_assert() {
-    let src = "class P { pub x: i32; }\n\
+    let src = "struct P { pub x: i32; }\n\
                entry fn main() -> i32 {\n\
                let f: ?P = P { x: 7 };\n\
                return f.x;\n\

@@ -34,10 +34,9 @@ use crate::ast::index::TreeIndex;
 // kind CANNOT lack one: the arity forces it), and the NodeKind stamps
 // — `KIND` is the row's own variant and `NAME` the single
 // printable-name table (a kind CANNOT lack a name either; variant and
-// label are separate columns because two pairs share labels — `Struct`
-// the item and `Struct` the literal, `If` the statement and `If` the
-// expression). The wire labels and `AnyHandle::kind_name` both read
-// that one table.
+// label are separate columns because a pair shares a label — `If` the
+// statement and `If` the expression). The wire labels and
+// `AnyHandle::kind_name` both read that one table.
 macro_rules! arenas {
     ($($rest:tt)*) => {
         arenas_munch!(@emit []; $($rest)*);
@@ -247,7 +246,6 @@ arenas! {
     module_consts: crate::ast::item::ModuleConstNode => ModuleConst, "ModuleConst",
     enums: crate::ast::item::EnumNode => Enum, "Enum" (|n: &Self| !n.closed),
     structs: crate::ast::item::StructNode => Struct, "Struct" (|n: &Self| !n.closed),
-    classes: crate::ast::item::ClassNode => Class, "Class" (|n: &Self| !n.closed),
     interfaces: crate::ast::item::InterfaceNode => Interface, "Interface" (|n: &Self| !n.closed),
     fns: crate::ast::item::FnNode => Fn, "Fn" (|n: &Self| !n.closed),
     primitives: crate::ast::item::PrimitiveNode => Primitive, "Primitive" (|n: &Self| !n.closed),
@@ -284,7 +282,7 @@ arenas! {
     assigns: crate::ast::expr::AssignNode => Assign, "Assign",
     lambdas: crate::ast::expr::LambdaNode => Lambda, "Lambda",
     fstrs: crate::ast::expr::FStrNode => FStr, "FStr",
-    struct_lits: crate::ast::expr::StructLitNode => StructLit, "Struct",
+    record_lits: crate::ast::expr::RecordLitNode => RecordLit, "Record",
     tuples: crate::ast::expr::TupleNode => Tuple, "Tuple",
     array_lits: crate::ast::expr::ArrayLitNode => ArrayLit, "ArrayLit",
     array_repeats: crate::ast::expr::ArrayRepeatNode => ArrayRepeat, "ArrayRepeat",

@@ -3,7 +3,7 @@
 // into the consumer's unit even though both siblings carry it.
 use gen::{ Box };
 
-pub class Crate {
+pub struct Crate {
     v: Box<i64>;
 
     pub fn make(v: i64) -> Self {

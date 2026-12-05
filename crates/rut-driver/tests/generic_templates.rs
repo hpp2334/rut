@@ -46,7 +46,7 @@ entry fn main() -> i32 {
 "#;
 
 /// The hermetic generic fixture: `gen/Box<T>` over `[T]` (and its own
-/// `base` dep) — the consumer-spelled generic class the two lanes serve.
+/// `base` dep) — the consumer-spelled generic struct the two lanes serve.
 fn gen_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/sibs/gen")
 }

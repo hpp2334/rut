@@ -6,7 +6,7 @@
 //!   single-interface bound (`K requires Enc`) stays
 //!   legal;
 //! - **admission per member** — each named member instantiates; a
-//!   record and a user class do not, and the failure names the type and
+//!   record and a user struct do not, and the failure names the type and
 //!   the bound;
 //! - **capability resolution through the union** — a method call on a
 //!   union-bounded `K` (param, annotated let, a copy, or `self.f`) is
@@ -84,7 +84,7 @@ fn run_entry(src: &str, entry: &str) -> i64 {
     vm.call::<_, i64>(entry, ()).expect("run")
 }
 
-// ---- admission: accept every member, reject a record and a class ----
+// ---- admission: accept every member, reject a record and a struct ----
 
 const MULTI_UNION: &str = "fn take<K requires i32 | i64 | bool>(k: K) -> i64 { return 0; }\n";
 
@@ -107,12 +107,10 @@ fn union_bound_admits_each_member_type() {
 }
 
 #[test]
-fn union_bound_rejects_record_and_user_class_naming_the_bound() {
+fn union_bound_rejects_record_and_user_struct_naming_the_bound() {
     // a record type is not a member
     let ds = diags_of(&format!(
-        "{MULTI_UNION}\
-         struct Pt {{ x: i32; }}\n\
-         entry fn probe() -> i64 {{ return take(Pt {{ x: 1 }}); }}\n"
+        "{MULTI_UNION}         struct Pt {{ x: i32; }}\n         entry fn probe() -> i64 {{ return take(Pt {{ x: 1 }}); }}\n"
     ));
     assert!(
         ds.iter()
@@ -120,14 +118,14 @@ fn union_bound_rejects_record_and_user_class_naming_the_bound() {
         "the reject names the record and the bound: {ds:?}"
     );
 
-    // a user class is not a member either
+    // a user struct is not a member either
     let ds = diags_of(&format!(
-        "{MULTI_UNION}         class Tok {{ v: i32; \n pub fn new() -> Self {{ return Self {{ v: 1 }}; }} }}\n                  entry fn probe() -> i64 {{ let t: Tok = Tok::new(); return take(t); }}\n"
+        "{MULTI_UNION}         struct Tok {{ v: i32; \n pub fn new() -> Self {{ return Self {{ v: 1 }}; }} }}\n                  entry fn probe() -> i64 {{ let t: Tok = Tok::new(); return take(t); }}\n"
     ));
     assert!(
         ds.iter()
             .any(|d| d.contains("`Tok` does not satisfy `K` requires `i32 | i64 | bool`")),
-        "the reject names the class and the bound: {ds:?}"
+        "the reject names the struct and the bound: {ds:?}"
     );
 }
 
@@ -261,10 +259,10 @@ fn method_call_diagnoses_when_a_member_lacks_the_method() {
 }
 
 #[test]
-fn class_body_method_call_through_the_union_bound() {
-    // a class field typed by a union-bounded generic,
-    // a method call through `self.field` inside the class body
-    let src = "         class Box<K requires i32 | i64, V> {\n         \x20   k: K;\n         \x20   v: V;\n         \n\n         \x20   pub fn new(k: K, v: V) -> Self { return Self { k: k, v: v }; }\n         \x20   pub fn go(self) -> i32 { let kk = self.k; return kk.wrapping_mul(10) as i32; }\n         }\n         ";
+fn struct_body_method_call_through_the_union_bound() {
+    // a struct field typed by a union-bounded generic,
+    // a method call through `self.field` inside the struct body
+    let src = "         struct Box<K requires i32 | i64, V> {\n         \x20   k: K;\n         \x20   v: V;\n         \n\n         \x20   pub fn new(k: K, v: V) -> Self { return Self { k: k, v: v }; }\n         \x20   pub fn go(self) -> i32 { let kk = self.k; return kk.wrapping_mul(10) as i32; }\n         }\n         ";
 
     let full = format!(
         "{src}\
@@ -277,18 +275,18 @@ fn class_body_method_call_through_the_union_bound() {
     let out = compile_app(&full);
     assert!(
         out.diags.is_empty(),
-        "both members satisfy the class bound: {:?}",
+        "both members satisfy the struct bound: {:?}",
         out.diags
     );
 
-    // a member WITHOUT the capability inside a class union bound
+    // a member WITHOUT the capability inside a struct union bound
     let ds = diags_of(
-        "class Box<K requires i32 | bool, V> {\n         \x20   k: K;\n         \x20   v: V;\n         \n\n         \x20   pub fn new(k: K, v: V) -> Self { return Self { k: k, v: v }; }\n         \x20   pub fn go(self) -> i32 { let kk = self.k; return kk.wrapping_mul(10) as i32; }\n         }\n                  entry fn probe() -> i64 {             let b: Box<i32, str> = Box::new(5, \"x\");\n             return b.go() as i64;\n         }\n",
+        "struct Box<K requires i32 | bool, V> {\n         \x20   k: K;\n         \x20   v: V;\n         \n\n         \x20   pub fn new(k: K, v: V) -> Self { return Self { k: k, v: v }; }\n         \x20   pub fn go(self) -> i32 { let kk = self.k; return kk.wrapping_mul(10) as i32; }\n         }\n                  entry fn probe() -> i64 {             let b: Box<i32, str> = Box::new(5, \"x\");\n             return b.go() as i64;\n         }\n",
     );
     assert!(
         ds.iter()
             .any(|d| d.contains("`bool` does not provide `wrapping_mul`")
                 && d.contains("`K` requires `i32 | bool`")),
-        "the class-body capability failure names the member and the bound: {ds:?}"
+        "the struct-body capability failure names the member and the bound: {ds:?}"
     );
 }

@@ -1,7 +1,7 @@
 // core/disposal.rut — the cell-death context. The engine's drain calls
-// `core_host::disposal_context()` and mints the class through this
-// private constructor; the class has no public members.
-pub class DisposalContext {
+// `core_host::disposal_context()` and mints the struct through this
+// private constructor; the struct has no public members.
+pub struct DisposalContext {
     h: opaque;
     fn from_token(h: opaque) -> DisposalContext {
         return DisposalContext { h: h };

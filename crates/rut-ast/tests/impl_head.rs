@@ -27,8 +27,8 @@ fn ty_name(ast: &Ast, t: TyRef) -> String {
 fn class_and_struct_heads_carry_impl_lists() {
     let src = "\
 struct S impl Shape, Encodable { x: i32; }
-class C impl Shape, io::Writable { y: i32; }
-class Flow<E> impl IntoFlow<E> { e: E; }
+struct C impl Shape, io::Writable { y: i32; }
+struct Flow<E> impl IntoFlow<E> { e: E; }
 ";
     let (doc, diags) = parse(src, Mode::Impl);
     let ast = doc.ast();
@@ -43,7 +43,7 @@ class Flow<E> impl IntoFlow<E> { e: E; }
     assert_eq!(names, ["Shape", "Encodable"], "struct clause in order");
     assert_eq!(s.fields.len(), 1, "the members stay in the body");
 
-    let ItemRef::Class(ch) = items[1] else {
+    let ItemRef::Struct(ch) = items[1] else {
         panic!("expected a class, got {:?}", items[1]);
     };
     let c = ch.get(ast);
@@ -51,7 +51,7 @@ class Flow<E> impl IntoFlow<E> { e: E; }
     assert_eq!(names, ["Shape", "io::Writable"], "module-qualified entries");
     assert_eq!(c.fields.len(), 1);
 
-    let ItemRef::Class(ch) = items[2] else {
+    let ItemRef::Struct(ch) = items[2] else {
         panic!("expected a class, got {:?}", items[2]);
     };
     let c = ch.get(ast);
@@ -71,15 +71,15 @@ class Flow<E> impl IntoFlow<E> { e: E; }
 #[test]
 fn newtype_impl_clause_follows_the_wrapped_type() {
     let src = "\
-class JsonI64(i64) impl JsonI64Encode, JsonDecode;
-class Wrapped(str) impl Enc { pub fn encode(self) -> nil { } }
+struct JsonI64(i64) impl JsonI64Encode, JsonDecode;
+struct Wrapped(str) impl Enc { pub fn encode(self) -> nil { } }
 ";
     let (doc, diags) = parse(src, Mode::Impl);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
 
-    let ItemRef::Class(ch) = items[0] else {
+    let ItemRef::Struct(ch) = items[0] else {
         panic!("expected a class, got {:?}", items[0]);
     };
     let c = ch.get(ast);
@@ -89,7 +89,7 @@ class Wrapped(str) impl Enc { pub fn encode(self) -> nil { } }
     assert_eq!(names, ["JsonI64Encode", "JsonDecode"]);
     assert_eq!(c.fields.len(), 1, "the synthesized inner field only");
 
-    let ItemRef::Class(ch) = items[1] else {
+    let ItemRef::Struct(ch) = items[1] else {
         panic!("expected a class, got {:?}", items[1]);
     };
     let c = ch.get(ast);
@@ -99,7 +99,7 @@ class Wrapped(str) impl Enc { pub fn encode(self) -> nil { } }
 #[test]
 fn impl_is_a_contextual_word_off_the_head() {
     let src = "\
-class C {
+struct C {
     impl: i32;
 }
 fn impl() -> i32 { return 1; }
@@ -114,7 +114,7 @@ fn f(impl: i32) -> i32 {
         "off the head `impl` is an ordinary identifier: {diags:?}"
     );
     let ast = doc.ast();
-    let ItemRef::Class(ch) = ast.root().items(ast)[0] else {
+    let ItemRef::Struct(ch) = ast.root().items(ast)[0] else {
         panic!("expected a class");
     };
     let field = ch.get(ast).fields[0]
@@ -133,7 +133,7 @@ fn f(impl: i32) -> i32 {
 #[test]
 fn a_broken_impl_target_keeps_the_body() {
     // a missing target names the fix and still parses the body
-    let (doc, diags) = parse("class C impl { x: i32; }\n", Mode::Impl);
+    let (doc, diags) = parse("struct C impl { x: i32; }\n", Mode::Impl);
     assert!(
         diags
             .iter()
@@ -141,7 +141,7 @@ fn a_broken_impl_target_keeps_the_body() {
         "the clause diagnostic is specific: {diags:?}"
     );
     let ast = doc.ast();
-    let ItemRef::Class(ch) = ast.root().items(ast)[0] else {
+    let ItemRef::Struct(ch) = ast.root().items(ast)[0] else {
         panic!("expected a class");
     };
     let c = ch.get(ast);
@@ -150,10 +150,10 @@ fn a_broken_impl_target_keeps_the_body() {
 
     // a trailing comma is an ordinary parse error: the parsed list and
     // the body survive
-    let (doc, diags) = parse("class D impl Shape, { y: i32; }\n", Mode::Impl);
+    let (doc, diags) = parse("struct D impl Shape, { y: i32; }\n", Mode::Impl);
     assert!(!diags.is_empty(), "the dangling comma diagnoses: {diags:?}");
     let ast = doc.ast();
-    let ItemRef::Class(ch) = ast.root().items(ast)[0] else {
+    let ItemRef::Struct(ch) = ast.root().items(ast)[0] else {
         panic!("expected a class");
     };
     let c = ch.get(ast);
@@ -168,42 +168,42 @@ fn a_broken_impl_target_keeps_the_body() {
     // a non-empty garbage target is dropped up to the terminator: the
     // body and the following item both survive
     let (doc, diags) = parse(
-        "class C impl A, 1 { x: i32; }\nclass D { y: i32; }\n",
+        "struct C impl A, 1 { x: i32; }\nstruct D { y: i32; }\n",
         Mode::Impl,
     );
     assert!(!diags.is_empty(), "the garbage target diagnoses: {diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 2, "the following item survives: {diags:?}");
-    let ItemRef::Class(ch) = items[0] else {
-        panic!("expected class C");
+    let ItemRef::Struct(ch) = items[0] else {
+        panic!("expected struct C");
     };
     let c = ch.get(ast);
     assert_eq!(c.impls.len(), 1, "the parsed target is kept");
     assert_eq!(c.fields.len(), 1, "C's body survives");
-    let ItemRef::Class(ch) = items[1] else {
-        panic!("expected class D");
+    let ItemRef::Struct(ch) = items[1] else {
+        panic!("expected struct D");
     };
     assert_eq!(ch.get(ast).fields.len(), 1, "D survives");
 
     // an immediate non-identifier target is dropped up to the body, so
     // the head still takes its body and the following item survives
     let (doc, diags) = parse(
-        "class C impl 1 { x: i32; }\nclass D { y: i32; }\n",
+        "struct C impl 1 { x: i32; }\nstruct D { y: i32; }\n",
         Mode::Impl,
     );
     assert!(!diags.is_empty(), "the garbage target diagnoses: {diags:?}");
     let ast = doc.ast();
     let items = ast.root().items(ast);
     assert_eq!(items.len(), 2, "the following item survives: {diags:?}");
-    let ItemRef::Class(ch) = items[0] else {
-        panic!("expected class C");
+    let ItemRef::Struct(ch) = items[0] else {
+        panic!("expected struct C");
     };
     let c = ch.get(ast);
     assert!(c.impls.is_empty(), "the garbage target is dropped");
     assert_eq!(c.fields.len(), 1, "C's body survives");
-    let ItemRef::Class(ch) = items[1] else {
-        panic!("expected class D");
+    let ItemRef::Struct(ch) = items[1] else {
+        panic!("expected struct D");
     };
     let d = ch.get(ast);
     assert_eq!(ast.name(d.name.ident), "D");
@@ -212,11 +212,11 @@ fn a_broken_impl_target_keeps_the_body() {
 
 #[test]
 fn the_clause_does_not_move_the_decl_spans() {
-    let src = "pub class P impl A, B {\n    x: i32;\n}\n";
+    let src = "pub struct P impl A, B {\n    x: i32;\n}\n";
     let (doc, diags) = parse(src, Mode::Impl);
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
-    let ItemRef::Class(ch) = ast.root().items(ast)[0] else {
+    let ItemRef::Struct(ch) = ast.root().items(ast)[0] else {
         panic!("expected a class");
     };
     let c = ch.get(ast);

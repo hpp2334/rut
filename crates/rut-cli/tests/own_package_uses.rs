@@ -29,7 +29,7 @@ fn rut_cmd(home: &Path) -> Command {
 }
 
 /// The todolist shape: a root module importing its own `imp` child's
-/// pub class + struct through `use imp::{ .. };`.
+/// pub struct + record struct through `use imp::{ .. };`.
 fn todolist(tag: &str) -> rut_testkit::Scratch {
     let root = scratch(tag);
     let dir = root.join("todolist");
@@ -59,12 +59,12 @@ entry fn main() {
         &dir,
         "src/imp/mod.rut",
         r#"pub struct Task {
-    id: i64;
-    title: str;
-    done: bool;
+    pub id: i64;
+    pub title: str;
+    pub done: bool;
 }
 
-pub class TodoList {
+pub struct TodoList {
     pub count: i64;
     pub last: Task;
 
@@ -132,7 +132,7 @@ fn a_private_own_member_refuses_at_the_use_line() {
          mod imp;\n\
          entry fn main() {}\n",
     );
-    write(&dir, "src/imp/mod.rut", "struct Task { id: i64; }\n");
+    write(&dir, "src/imp/mod.rut", "struct Task { pub id: i64; }\n");
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
         .output()
@@ -167,7 +167,7 @@ fn the_single_file_private_refusal_spells_the_file() {
          mod imp;\n\
          entry fn main() {}\n",
     );
-    write(&dir, "src/imp.rut", "struct Task { id: i64; }\n");
+    write(&dir, "src/imp.rut", "struct Task { pub id: i64; }\n");
     let out = rut_cmd(&home)
         .args(["run", dir.to_str().unwrap()])
         .output()
@@ -208,9 +208,9 @@ entry fn main() {
         &dir,
         "src/imp.rut",
         r#"pub struct Task {
-    id: i64;
-    title: str;
-    done: bool;
+    pub id: i64;
+    pub title: str;
+    pub done: bool;
 }
 "#,
     );

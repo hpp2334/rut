@@ -105,7 +105,7 @@ are value blocks too (see [the laws](#the-laws)).
 ### `for` — two forms
 
 Iterating form — arrays, windows, strings (one-codepoint
-`str`s per step), `bytes` (`u8` per step), and any class or struct
+`str`s per step), `bytes` (`u8` per step), and any struct
 carrying an `[iterable]`-marked member (see
 [Interfaces and dispatch](interfaces.md)). Both spellings
 of this form are one loop: the loop variable is a single binding
@@ -246,7 +246,7 @@ A `when` is also the idiomatic nullable guard, together with `!= nil`:
 ```rut
 use ink::{ Logger };
 
-struct Point { x: i32; y: i32; }
+struct Point { pub x: i32; pub y: i32; }
 
 entry fn main() {
     let log = Logger("t");

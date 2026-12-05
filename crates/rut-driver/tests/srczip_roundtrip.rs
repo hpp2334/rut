@@ -93,7 +93,7 @@ fn grammar_refusals() {
 
 const MANIFEST: &str = r#"{
   // ink — the logger package: rut source wrapping the `ink_host`
-  // host surface in the `Logger` class. Publishes COMPILED.
+  // host surface in the `Logger` struct. Publishes COMPILED.
   "name": "ink",
     "deps": {
     "ink_host": {

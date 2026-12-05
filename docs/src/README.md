@@ -7,7 +7,7 @@ JavaScript engines with a language whose type system is *not erased*:
 types exist at runtime, drive bytecode specialization, and make the host
 boundary fully checked.
 
-Syntax feels like TypeScript (simple `enum`, the `class` shape, anonymous
+Syntax feels like TypeScript (simple `enum`, the `struct` shape, anonymous
 functions), with Go-flavored interfaces (`interface` +
 declared conformance — a type names its contracts on its own head) and
 Kotlin-style structured

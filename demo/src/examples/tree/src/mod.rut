@@ -6,9 +6,9 @@
 
 use ink::{ Logger };
 struct Node {
-    value: i32;
-    left: ?Node;
-    right: ?Node;
+    pub value: i32;
+    pub left: ?Node;
+    pub right: ?Node;
 }
 
 fn make(depth: i32, v: i32) -> Node {

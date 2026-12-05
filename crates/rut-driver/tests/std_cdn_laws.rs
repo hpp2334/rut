@@ -24,9 +24,9 @@
 //!    `gen` compiles and runs). A bundle whose binary carries no
 //!    template bodies — torn or doctored — refuses loudly at mount.
 //!    Determinism: same bundle + same consumer ⇒ byte-identical output.
-//! 5. **The concrete-lib law** — a compiled concrete-class lib (the
+//! 5. **The concrete-lib law** — a compiled concrete-struct lib (the
 //!    string builder) serves its consumers from the bundle: the
-//!    classes' methods cross on the surface's inherent rows, no
+//!    structs' methods cross on the surface's inherent rows, no
 //!    instantiation required.
 //! 6. **The ambient law** — the tree's auto-riding std face (core +
 //!    calc offered) and a url-mounted core bundle coexist
@@ -174,7 +174,7 @@ fn the_pin_set_loads_and_duplicates_first_mount_wins() {
     // strbuild (+ strbuild_host) groups — first-mount-wins mounts one
     // body, and the per-archive ledger namespacing means neither
     // archive argues about a scope number. The consumer binds json's
-    // Writer class + trait from the compiled binary over a LOCAL impl
+    // Writer struct + trait from the compiled binary over a LOCAL impl
     // (the concrete surface law — no owner-anchored instantiation).
     let mut table = BTreeMap::new();
     let mut rows = String::new();
@@ -188,10 +188,10 @@ fn the_pin_set_loads_and_duplicates_first_mount_wins() {
         &base,
         &rows,
         table,
-        // json's compiled rows: the Writer class binds from the binary;
+        // json's compiled rows: the Writer struct binds from the binary;
         // the interface crosses on the surface; the satisfaction is THIS
         // app's own members (structural, local dispatch)
-        "use json::{ JsonWriter };\n\nclass Item { name: str; n: i64; \n    pub fn encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.end_object();\n    }\n}\n\nentry fn main() -> str {\n    let w = JsonWriter::new();\n    let it = Item { name: \"a\", n: 1 };\n    it.encode(w);\n    let (s, e) = w.finish();\n    if (e != nil) { return \"err\"; }\n    return s!;\n}\n",
+        "use json::{ JsonWriter };\n\nstruct Item { name: str; n: i64; \n    pub fn encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.end_object();\n    }\n}\n\nentry fn main() -> str {\n    let w = JsonWriter::new();\n    let it = Item { name: \"a\", n: 1 };\n    it.encode(w);\n    let (s, e) = w.finish();\n    if (e != nil) { return \"err\"; }\n    return s!;\n}\n",
     )
     .expect("the four-pin world loads");
     assert!(diags.is_empty(), "{}", diags.join("; "));
@@ -459,8 +459,8 @@ fn the_load_time_compile_is_deterministic() {
 }
 
 #[test]
-fn a_concrete_class_lib_serves_from_the_bundle() {
-    // strbuild: a compiled lib whose classes are CONCRETE — the
+fn a_concrete_struct_lib_serves_from_the_bundle() {
+    // strbuild: a compiled lib whose structs are CONCRETE — the
     // methods cross on the surface's inherent rows, the builder's
     // bodies ride the host pkg's rows (bound by the embedder below) —
     // the exact shape the CDN lane delivers for lib pkgs

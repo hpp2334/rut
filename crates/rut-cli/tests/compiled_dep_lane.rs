@@ -329,7 +329,7 @@ fn a_http_consumer_runs_through_the_dependency_lane() {
 
 // ---------------------------------------------------------------------
 // ink — the logger (`docs/src/reference/stdlib.md`, the ink page): the
-// `Logger` class over `ink_host`, every level. There is no global
+// `Logger` struct over `ink_host`, every level. There is no global
 // output builtin — the logger IS the package's whole surface; it has
 // neither a generic nor an async member to spell.
 // ---------------------------------------------------------------------

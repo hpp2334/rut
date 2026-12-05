@@ -1,5 +1,5 @@
 //! The strbuild pkg's gate (the strbuild batch; this suite is the
-//! contract): the six-member class face over the HOST builder
+//! contract): the six-member struct face over the HOST builder
 //! (`strbuild_host::*` — the ink/Logger pattern; core ships zero
 //! string-building machinery), driven as a real `[deps]` pkg through
 //! the `strbuildpkg` fixture. json_pkg's conventions: canonical-string

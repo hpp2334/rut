@@ -34,11 +34,6 @@ fn first_let_init(ast: &rut_ast::Ast) -> ExprRef {
                     }
                 }
             }
-            ItemRef::Class(h) => {
-                if let Some(e) = first_method_let(ast, &h.get(ast).methods) {
-                    return e;
-                }
-            }
             ItemRef::Struct(h) => {
                 if let Some(e) = first_method_let(ast, &h.get(ast).methods) {
                     return e;
@@ -70,7 +65,7 @@ fn first_method_let(ast: &rut_ast::Ast, methods: &[rut_ast::MethodRef]) -> Optio
 #[test]
 fn self_is_its_own_expr_kind_not_a_path() {
     let (doc, init) =
-        let_init_of("class C { r: i32; fn m(self) -> i32 { let x = self.r; return x; } }\n");
+        let_init_of("struct C { r: i32; fn m(self) -> i32 { let x = self.r; return x; } }\n");
     let ast = doc.ast();
     let ExprRef::Field(f) = init else {
         panic!("field access expected")
@@ -88,10 +83,10 @@ fn self_is_its_own_expr_kind_not_a_path() {
 #[test]
 fn self_ty_is_its_own_type_kind() {
     let (doc, _) =
-        let_init_of("class C { r: i32; fn m(self) -> Self { let x = self.r; return x; } }\n");
+        let_init_of("struct C { r: i32; fn m(self) -> Self { let x = self.r; return x; } }\n");
     let ast = doc.ast();
     for i in ast.root().items(ast) {
-        if let ItemRef::Class(h) = *i {
+        if let ItemRef::Struct(h) = *i {
             for m in &h.get(ast).methods {
                 let rut_ast::MethodRef::Method(mh) = m else {
                     continue;
@@ -106,17 +101,17 @@ fn self_ty_is_its_own_type_kind() {
             }
         }
     }
-    panic!("no class in the module");
+    panic!("no struct in the module");
 }
 
 #[test]
 fn self_literal_head_is_the_self_ty_kind() {
     let (doc, init) = let_init_of(
-        "class C { r: i32; fn m(self) -> Self { let x = Self { r: 1 }; return x.r; } }\n",
+        "struct C { r: i32; fn m(self) -> Self { let x = Self { r: 1 }; return x.r; } }\n",
     );
     let ast = doc.ast();
-    let ExprRef::Struct(s) = init else {
-        panic!("struct literal expected: {:?}", init)
+    let ExprRef::Record(s) = init else {
+        panic!("record literal expected: {:?}", init)
     };
     assert!(matches!(s.get(ast).ty, TyRef::Self_(_)));
 }

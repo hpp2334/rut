@@ -1,8 +1,8 @@
 //! The async weave: an `async fn(..)` (or an `async { }` block)
 //! compiles into the hidden frame's driven half — the
 //! frame IS the coroutine, the body becomes its `yield`, and the
-//! surface answers the closed `Future<T>` class (v20: no trait, no
-//! impl row — the class's designated slot row is the layout binding).
+//! surface answers the closed `Future<T>` struct (v20: no trait, no
+//! impl row — the struct's designated slot row is the layout binding).
 //!
 //! The woven FuncCode (one per async fn, existing ops only):
 //!
@@ -44,7 +44,7 @@ type Layout = crate::check::AsyncLayout;
 /// Mint the async machinery of one async producer (idempotent per
 /// fid): the hidden frame type, the checkpoint enum, the `Future<ret>`
 /// designated slot row, and the yield slot. v20: the `Future<ret>` row
-/// is the CLOSED class's layout binding — an internal descriptor (one
+/// is the CLOSED struct's layout binding — an internal descriptor (one
 /// designated yield slot per `Future<elem>`), not a trait: no impl
 /// registers, nothing in source can name it.
 pub(crate) fn ensure_layout(
@@ -107,7 +107,7 @@ pub(crate) fn ensure_layout(
         name: frame_name,
         kind: TyKind::Data { fields },
     });
-    // the closed class's designated slot: one global yield slot per
+    // the closed struct's designated slot: one global yield slot per
     // `Future<ret>` instantiation, filled per frame type below (the
     // await's `CallI` and the driving loop's `drive` both aim at it)
     let fut_inst = ctx.mk_future_inst(sym::FUTURE, ret_ty);
@@ -266,7 +266,7 @@ fn weave_async_body_infer(
         ret_ty,
         self_ty: None,
         subst: vec![],
-        current_class: None,
+        current_struct: None,
         depth: 0,
         loops: Vec::new(),
         labels: Vec::new(),
@@ -646,7 +646,7 @@ pub(crate) fn compile_await(
     // v20 await-legality: the operand's type is `Future<T>` — the ONE
     // surface spelling (an async fn call, an `async { }` block, `sleep`,
     // a select/completer mint). Plain type identity: every producer
-    // mints the closed class, so `await` never asks "which kind" — and
+    // mints the closed struct, so `await` never asks "which kind" — and
     // nothing else is awaitable (the walls: a user type cannot BE a
     // Future).
     let elem = match c.ctx.future_elem(t) {
@@ -676,7 +676,7 @@ pub(crate) fn compile_await(
         }
     };
     let fut = c.last_reg;
-    // the core `Future<T>` class is a Data cell; its private field `h`
+    // the core `Future<T>` struct is a Data cell; its private field `h`
     // is the erasure box over the engine frame. Generated code is core's
     // implementer: unwrap `h` (field 0 is the box's payload slot) and
     // type the result with the canonical frame view the await's field
@@ -702,8 +702,8 @@ pub(crate) fn compile_await(
         },
         sp.lo,
     );
-    // the CallI aims at the `Future<elem>` class's designated yield slot
-    // (the class layout binding — every engine frame over this elem
+    // the CallI aims at the `Future<elem>` struct's designated yield slot
+    // (the struct layout binding — every engine frame over this elem
     // fills it; the vtable dispatches by the cell's own frame type)
     let fut_inst = c.ctx.mk_future_inst(sym::FUTURE, elem);
     let yield_slot = c
@@ -719,7 +719,7 @@ pub(crate) fn compile_await(
         f.arm_labels.push(l_sresume);
     }
     let sp_lo = sp.lo;
-    // THE ANSWER: the awaited frame's element — the `Future<T>` class's
+    // THE ANSWER: the awaited frame's element — the `Future<T>` struct's
     // T (the await expression's value, the rut-http
     // face's whole point: `let r = await http_send(..)`).
     let ans_ty = elem;
@@ -892,7 +892,7 @@ struct AsyncFrameView {
 /// The async call site (`compile_free_fn_call`'s is_async arm): mint
 /// the frame cell, store the argument values, arm the entry state —
 /// the call's value IS the frame, typed as the closed `Future<ret>`
-/// class (the call's answer is the frame's answer lane; the register
+/// struct (the call's answer is the frame's answer lane; the register
 /// keeps the frame's own type for the field ops the await emits).
 pub(crate) fn compile_async_call(
     c: &mut FnCompiler,
@@ -978,7 +978,7 @@ pub(crate) fn compile_async_call(
     let layout = *c.ctx.async_layout.get(&fid).ok_or(())?; // the weave failed (diagnostics recorded)
     let ret_ty = answer_ty_of_layout(c.ctx, &layout);
     mint_frame(c, layout, &aregs, &atys, sp_lo);
-    // the call's type IS the closed `Future<ret>` class — generic
+    // the call's type IS the closed `Future<ret>` struct — generic
     // inference (`launch_future(work())` binding `T := nil`) unifies
     // through the element, structurally
     Ok(c.ctx.mk_future(ret_ty))
@@ -1171,7 +1171,7 @@ fn mint_frame(c: &mut FnCompiler, layout: Layout, vals: &[u16], tys: &[TypeId], 
         },
         sp_lo,
     );
-    // the call's value is core's `Future<T>` class over the frame (the
+    // the call's value is core's `Future<T>` struct over the frame (the
     // engine's representation behind the surface spelling)
     let elem = answer_ty_of_layout(c.ctx, &layout);
     wrap_frame(c, frame, layout.frame_ty, elem, sp_lo);
@@ -1243,7 +1243,7 @@ pub(crate) fn ensure_sleep_future(ctx: &mut Ctx) -> TcResult<()> {
             ],
         },
     });
-    // the Future<ret> designated slot (the closed class's layout
+    // the Future<ret> designated slot (the closed struct's layout
     // binding): one global yield slot per `Future<nil>`, filled per
     // frame type below
     let fut_inst = ctx.mk_future_inst(sym::FUTURE, TY_NIL);
@@ -1477,7 +1477,7 @@ fn mint_engine_future(
 }
 
 /// The shared fill: the `Future<answer>` designated slot's vtable fill
-/// over the minted frame (the closed class's layout binding — no impl
+/// over the minted frame (the closed struct's layout binding — no impl
 /// row exists or is needed; dispatch reads the frame type's fill).
 fn finish_engine_future(
     ctx: &mut Ctx,
@@ -1780,7 +1780,7 @@ pub(crate) fn ensure_host_async(
             ],
         },
     });
-    // the Future<ret> designated slot (the closed class's layout
+    // the Future<ret> designated slot (the closed struct's layout
     // binding) — the wrapper's vtable fill carries the yield
     let fut_inst = ctx.mk_future_inst(sym::FUTURE, ret_ty);
     let slot = ctx
@@ -2022,14 +2022,14 @@ pub(crate) fn compile_host_async_call(
         },
         sp_lo,
     );
-    // the call's value is core's `Future<ret>` class over the frame
+    // the call's value is core's `Future<ret>` struct over the frame
     let future_ty = wrap_frame(c, frame, layout.frame_ty, ef.ret, sp_lo);
     c.ctx.engine_frames.insert(layout.frame_ty);
     Ok(future_ty)
 }
 
-/// Wrap a freshly minted frame in core's `Future<T>` class cell: the
-/// private `h` field takes the erasure box over the frame, and the class
+/// Wrap a freshly minted frame in core's `Future<T>` struct cell: the
+/// private `h` field takes the erasure box over the frame, and the struct
 /// cell is the expression's value. `frame` is the register holding the
 /// frame's mint reference; the box consumes it (`Box` onto itself), so
 /// the register ends up holding the box (released with the frame's
@@ -2145,7 +2145,7 @@ impl<'a> Ctx<'a> {
             val: ckpt,
             repr: self.types.repr_of(layout.ckpt_ty),
         });
-        // the crossing's value is the core `Future<T>` class over the
+        // the crossing's value is the core `Future<T>` struct over the
         // armed frame — the private `h` box is the engine's handle
         code.push(Op::Box {
             dst: frame,
@@ -2265,7 +2265,7 @@ fn ensure_crossed_async(ctx: &mut Ctx, name: IdentId, ef: &crate::check::ExternF
 /// The crossed async call site (`compile_free_fn_call`'s extern arm,
 /// the non-host `is_async` split): an ordinary cross-package Call into
 /// the exporter's start wrapper — declared params in, the armed frame
-/// cell out — typed as the closed `Future<ret>` class. The register
+/// cell out — typed as the closed `Future<ret>` struct. The register
 /// keeps the annotation frame's type (the await's field ops verify
 /// against it); the expression's type is the Future the caller sees.
 pub(crate) fn compile_crossed_async_call(
@@ -2306,10 +2306,10 @@ pub(crate) fn compile_crossed_async_call(
         aregs.push(c.last_reg);
     }
     // the annotation layout keeps the frame/ckpt rows in the unit (the
-    // await unwraps the class's `h` box; the rows are unused here)
+    // await unwraps the struct's `h` box; the rows are unused here)
     let _layout = ensure_crossed_async(c.ctx, name, ef);
     // the crossing: the exporter's start wrapper answers the armed
-    // core `Future<ret>` class cell
+    // core `Future<ret>` struct cell
     let future_ty = c.ctx.mk_future(ef.ret);
     let frame = c.new_reg(future_ty);
     {

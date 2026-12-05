@@ -23,9 +23,9 @@
 //! * a capitalized single-seg callee misses the free-fn lane into the
 //!   CTOR fallback, gated by the FILE SCOPE (`type_decl` — an unbound
 //!   or ambiguous name answers nothing, never wrong help from a
-//!   foreign same-named class): the bound class's designated
+//!   foreign same-named struct): the bound struct's designated
 //!   constructor answers with its verbatim impl signature from the
-//!   class's OWN file (`is_method = false` — a ctor takes no receiver,
+//!   struct's OWN file (`is_method = false` — a ctor takes no receiver,
 //!   its params ARE the call's args; the compiler's inherent-impl
 //!   rule), a positional newtype with its synthesized mint label
 //!   (`TyView::mint_sig`, the hover's mint line's spelling). Anything
@@ -174,17 +174,17 @@ pub fn signature_help(w: &World, file: FileId, pos: u32) -> Option<SignatureHelp
         let callee_id = (segs.len() == 1).then(|| segs[0].name.ident)?;
         let name = ast.name(callee_id);
         // the ctor fallback lane — a single capitalized callee
-        // names a class in call position. The FILE SCOPE gates the
-        // whole fallback: the queried file must bind the class
+        // names a struct in call position. The FILE SCOPE gates the
+        // whole fallback: the queried file must bind the struct
         // (`type_decl`) — an unbound or ambiguous name answers
         // nothing (the compiler refuses both; hover's candidates
         // lane answers the ambiguity), never wrong help from a
-        // foreign same-named class. The newtype answers through
+        // foreign same-named struct. The newtype answers through
         // the mint arm (never the marker sweep — the engine's
-        // `Ctx::class_ctors` law: a newtype never registers; the
+        // `Ctx::struct_ctors` law: a newtype never registers; the
         // synthesized label mentions the param name so the
         // alignment check holds); the designated ctor answers with
-        // its verbatim impl signature from the class's OWN file
+        // its verbatim impl signature from the struct's OWN file
         // (the compiler's inherent-impl rule), `is_method = false`
         // (a ctor takes no receiver — its params ARE the call's
         // args). Anything else stays a miss — no help, never wrong
@@ -324,9 +324,6 @@ fn signature_help_at_decl(
             // MethodDeclNode downcast is infallible by the door's
             // contract)
             let owner = ast.parent(a).and_then(|p| {
-                if let Some(t) = p.downcast::<rut_ast::ClassNode>() {
-                    return Some(ast.name(t.get(ast).name.ident).to_string());
-                }
                 if let Some(t) = p.downcast::<rut_ast::StructNode>() {
                     return Some(ast.name(t.get(ast).name.ident).to_string());
                 }

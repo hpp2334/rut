@@ -12,7 +12,7 @@ use crate::{
     ArrayLitNode, ArrayRepeatNode, AssertNode, AssignNode, AsyncBlockNode, AwaitNode, BinOp,
     BinaryNode, CallNode, CastNode, ExprRef, FPartAst, FStrNode, FieldInit, FieldNode, IfExprNode,
     IndexNode, IsNode, LambdaNode, Lit, LitNode, MethodNode, ParamNode, ParamRef, PathNode,
-    PathSeg, SelfNode, StructLitNode, TupleNode, UnOp, UnaryNode, WhenExprNode,
+    PathSeg, RecordLitNode, SelfNode, TupleNode, UnOp, UnaryNode, WhenExprNode,
 };
 use rut_lexer::span::Span;
 use rut_lexer::token::{FPart, FStrTok, FloatSuffix, Tok, Token};
@@ -442,7 +442,7 @@ enum AtomStage {
     Repeat {
         value: ExprRef,
     },
-    Struct {
+    Record {
         ty: crate::TyRef,
         fields: Vec<crate::FieldInit>,
     },
@@ -631,9 +631,9 @@ impl AtomFrame {
                 }
                 if name == "Self" {
                     p.bump();
-                    // `Self { .. }` — the class-private literal
+                    // `Self { .. }` — the struct-private literal
                     if matches!(p.tok(), Tok::LBrace) {
-                        return self.struct_enter_self(p, sp);
+                        return self.record_enter_self(p, sp);
                     }
                     let e = SelfNode {
                         span: sp,
@@ -646,7 +646,7 @@ impl AtomFrame {
                 if matches!(p.peek(1).tok, Tok::LBrace) && !is_reserved_kw(&name) {
                     let ty_name = p.ast.intern(&name);
                     p.bump(); // the type ident
-                    return self.struct_enter(
+                    return self.record_enter(
                         p,
                         crate::Name {
                             ident: ty_name,
@@ -901,23 +901,23 @@ impl AtomFrame {
 
     // -- struct literal: `Name { field: expr, .. }` / `Name<Ty> { .. }` --
 
-    fn struct_enter(&mut self, p: &mut Parser, head: crate::Name) -> Step {
-        self.struct_enter_gen(p, head, Vec::new())
+    fn record_enter(&mut self, p: &mut Parser, head: crate::Name) -> Step {
+        self.record_enter_gen(p, head, Vec::new())
     }
 
     /// `Self { .. }` — the literal's head is the `Self` TYPE node, not
     /// a path spelling
-    fn struct_enter_self(&mut self, p: &mut Parser, name_span: Span) -> Step {
+    fn record_enter_self(&mut self, p: &mut Parser, name_span: Span) -> Step {
         p.bump(); // {
         let ty = crate::SelfTyNode { span: name_span }.allocate(&mut p.ast);
-        self.stage = AtomStage::Struct {
+        self.stage = AtomStage::Record {
             ty,
             fields: Vec::new(),
         };
-        self.struct_top(p)
+        self.record_top(p)
     }
 
-    fn struct_enter_gen(
+    fn record_enter_gen(
         &mut self,
         p: &mut Parser,
         head: crate::Name,
@@ -935,26 +935,26 @@ impl AtomFrame {
             }],
         }
         .allocate(&mut p.ast);
-        self.stage = AtomStage::Struct {
+        self.stage = AtomStage::Record {
             ty,
             fields: Vec::new(),
         };
-        self.struct_top(p)
+        self.record_top(p)
     }
 
     /// the record-literal entry: parse the KEY expression first — a
     /// data field label and a map key are the same grammar (the head
     /// type decides which meaning the entry has)
-    fn struct_top(&mut self, p: &mut Parser) -> Step {
+    fn record_top(&mut self, p: &mut Parser) -> Step {
         if p.eat_punct(Tok::RBrace) {
-            return self.struct_pop(p);
+            return self.record_pop(p);
         }
         // the literal closed at EOF: the frame still pops a real node
         // (the recovery loop must make progress — an entry cannot start
         // past the last token)
         if p.at_eof() {
             p.expect(Tok::RBrace);
-            return self.struct_pop(p);
+            return self.record_pop(p);
         }
         self.field_before = p.pos;
         self.field_mark = p.mark();
@@ -969,10 +969,10 @@ impl AtomFrame {
         }
         // `Head { x }` — the data shorthand: the value IS the key path
         // (a map entry always spells `key: value`)
-        self.struct_field_done(p, key, false, key)
+        self.record_field_done(p, key, false, key)
     }
 
-    fn struct_field_done(
+    fn record_field_done(
         &mut self,
         p: &mut Parser,
         key: ExprRef,
@@ -981,7 +981,7 @@ impl AtomFrame {
     ) -> Step {
         let field = field_of_key(&p.ast, key);
         match &mut self.stage {
-            AtomStage::Struct { fields, .. } => fields.push(FieldInit {
+            AtomStage::Record { fields, .. } => fields.push(FieldInit {
                 key,
                 field,
                 colon,
@@ -990,10 +990,10 @@ impl AtomFrame {
             _ => unreachable!("struct field at the wrong stage"),
         }
         if p.eat_punct(Tok::Comma) {
-            self.struct_top(p)
+            self.record_top(p)
         } else {
             p.expect(Tok::RBrace);
-            self.struct_pop(p)
+            self.record_pop(p)
         }
     }
 
@@ -1008,7 +1008,7 @@ impl AtomFrame {
         };
         let field = field_of_key(&p.ast, key);
         match &mut self.stage {
-            AtomStage::Struct { fields, .. } => fields.push(FieldInit {
+            AtomStage::Record { fields, .. } => fields.push(FieldInit {
                 key,
                 field,
                 colon,
@@ -1017,19 +1017,19 @@ impl AtomFrame {
             _ => unreachable!("struct field at the wrong stage"),
         }
         if p.eat_punct(Tok::Comma) || !matches!(p.tok(), Tok::RBrace) {
-            self.struct_top(p)
+            self.record_top(p)
         } else {
             p.expect(Tok::RBrace);
-            self.struct_pop(p)
+            self.record_pop(p)
         }
     }
 
-    fn struct_pop(&mut self, p: &mut Parser) -> Step {
+    fn record_pop(&mut self, p: &mut Parser) -> Step {
         let (ty, fields) = match &mut self.stage {
-            AtomStage::Struct { ty, fields } => (*ty, std::mem::take(fields)),
+            AtomStage::Record { ty, fields } => (*ty, std::mem::take(fields)),
             _ => unreachable!(),
         };
-        let node = StructLitNode {
+        let node = RecordLitNode {
             span: Span::new(self.lo.lo, p.prev_end.max(self.lo.lo)),
             ty,
             fields,
@@ -1121,7 +1121,7 @@ impl AtomFrame {
                 if segs.len() == 1 && matches!(p.tok(), Tok::LBrace) {
                     let head = segs[0].name;
                     let generics = std::mem::take(&mut segs[0].generics);
-                    return self.struct_enter_gen(p, head, generics);
+                    return self.record_enter_gen(p, head, generics);
                 }
                 self.stage = AtomStage::PathColons { segs };
                 self.pathcolons_top(p)
@@ -1363,8 +1363,8 @@ impl AtomFrame {
                     .allocate(&mut p.ast);
                     Step::Pop(Done::Expr(node))
                 }
-                AtomStage::Struct { .. } => match self.cur_key.take() {
-                    Some(key) => self.struct_field_done(p, key, true, e),
+                AtomStage::Record { .. } => match self.cur_key.take() {
+                    Some(key) => self.record_field_done(p, key, true, e),
                     None => self.struct_key_done(p, e),
                 },
                 AtomStage::PostCall { args, .. } | AtomStage::PostDotCall { args, .. } => {
@@ -1454,7 +1454,7 @@ impl AtomFrame {
                 AtomStage::PostDotCall { .. } | AtomStage::PostDotGen { .. } => {
                     self.dotcall_failed_partial(p)
                 }
-                AtomStage::Struct { .. } => self.struct_failed(p),
+                AtomStage::Record { .. } => self.struct_failed(p),
                 _ => Step::Pop(Done::Failed),
             },
             _ => unreachable!("atom frame receives expressions, types, or when/if parts"),

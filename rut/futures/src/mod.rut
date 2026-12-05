@@ -1,13 +1,13 @@
 // futures/src/mod.rut — the standard launcher surface in rut
 // (ruling 8: launch_future / LaunchedFutureHandle / sleep are HOST
-// surface — ordinary code over the closed `Future` class, mounted by
+// surface — ordinary code over the closed `Future` struct, mounted by
 // each embedder by choice; users may write their own launchers the
 // same way). The engine rows cross the erasure box (`opaque`);
 // this package restores the typed arrow: `opaque(f)` seals the frame
 // on the way out, `opaque::downcast<Future<nil>>` recovers the sleep
 // mint on the way in.
 //
-// `Future<T>` is core's CLOSED engine class (v20): every async
+// `Future<T>` is core's CLOSED engine struct (v20): every async
 // producer — an `async fn` call, an `async { }` block, the engine
 // mints below — answers it, and `await` is the in-body consume.
 // `launch_future` is the other consume — the driving loop's trigger —
@@ -26,7 +26,7 @@ use async_host::{ __launch, __abort, __sleep, __select2, __select_all, __complet
 // NOT a Future — `await` diagnoses on this type — and not re-launchable
 // (`launch_future` takes a `Future<T>`; the receipt is not one — a type
 // error, never a runtime check: ruling 6). One member: `abort`.
-pub class LaunchedFutureHandle<T> {
+pub struct LaunchedFutureHandle<T> {
     f: ?Future<T>;
 
     // Mark the frame cancelled and re-enqueue it: the probe at its
@@ -60,7 +60,7 @@ pub fn launch_future<T>(f: Future<T>) -> LaunchedFutureHandle<T> {
 // The one in-tree pender: a Future<nil> that parks its awaiter until
 // `ms` elapses on the VM's clock (engine-assisted mint; the driving
 // loop's timer queue does the waiting). The mint crosses SEALED under
-// the `Future<nil>` class spelling — the downcast is the recovery.
+// the `Future<nil>` struct spelling — the downcast is the recovery.
 pub fn sleep(ms: u32) -> Future<nil> {
     return opaque::downcast<Future<nil>>(__sleep(ms))!;
 }
@@ -76,10 +76,10 @@ pub fn sleep(ms: u32) -> Future<nil> {
 
 // The race's answer: one of the two winners. rut's enums are the
 // C-style member set (no payloads), so the two-sided answer is an
-// ordinary generic class — private fields, the side readable through
+// ordinary generic struct — private fields, the side readable through
 // the accessors. `left`/`right` hold exactly one side; the other is
 // nil.
-pub class Either2<A, B> {
+pub struct Either2<A, B> {
     left: ?A;
     right: ?B;
 
@@ -147,7 +147,7 @@ pub fn select_all<T>(futs: [Future<T>]) -> Future<(u32, T)> {
 
 // The resolution RIGHT: a closed handle over the minted frame's edge.
 // NOT a Future (await diagnoses on it), one member: `resolve`.
-pub class Completer<T> {
+pub struct Completer<T> {
     f: ?Future<T>;
 
     // Settle the future with its answer: the engine row stores the

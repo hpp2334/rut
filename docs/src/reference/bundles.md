@@ -517,7 +517,7 @@ pins). The laws:
   only).
 - **The compiled lane keeps serving.** The `.rutbundle` files stay
   for consumers of the compiled wire: **host surfaces** (decl
-  bundles), **concrete-class libs** (`http`, `ink`, `strbuild` —
+  bundles), **concrete-struct libs** (`http`, `ink`, `strbuild` —
   methods cross on the surface's inherent rows), **and the generic
   owners** (`flow`, `json`, `futures` —
   `JsonArr<Todo>`, `Flow<i32>`, `decode_json<T>` compile at the link from

@@ -5,7 +5,7 @@
 use crate::ast::doc::DocData;
 use crate::ast::error::ErrorNode;
 use crate::ast::handle::{AnyHandle, Handle};
-use crate::ast::item::class::{item_vis, ModifierNode};
+use crate::ast::item::record::{item_vis, ModifierNode};
 use crate::ast::item::ItemRef;
 use crate::slot_alloc;
 use crate::Name;

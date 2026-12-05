@@ -6,7 +6,7 @@
   // THE CDN ROW: `http` ships as a COMMITTED source zip
   // (dist/std/http.zip, jsDelivr-served at the landed cut commit's
   // sha ref, pinned in rut.lock — the pin is law at the mount door on
-  // every load). Its classes
+  // every load). Its structs
   // are CONCRETE, and its whole closure (http_host, strbuild,
   // strbuild_host) rides inside as embedded source groups.
   //

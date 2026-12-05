@@ -118,7 +118,7 @@ fn inline_union_bound_and_multiple_params_parse() {
 fn inline_requires_on_method_parses() {
     let src = "\
 interface Enc { fn enc(self) -> bytes; }
-class Widget {
+struct Widget {
     fn wrap<T requires Enc>(self, x: T) -> bytes { return x.enc(); }
 }
 ";
@@ -126,8 +126,8 @@ class Widget {
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
-    let ItemRef::Class(ch) = items[1] else {
-        panic!("expected a class");
+    let ItemRef::Struct(ch) = items[1] else {
+        panic!("expected a struct");
     };
     let MethodRef::Method(mh) = ch.get(ast).methods[0] else {
         panic!("expected a method");
@@ -159,32 +159,27 @@ fn stray_where_is_the_ordinary_error_ladder() {
 
 #[test]
 fn misplaced_bounds_are_rejected() {
-    // class AND struct generics take `requires` (the admission
-    // bounds); interface / builtin-class generics reject them
-    let cases = [
-        (
-            "interface Tr<T requires D> { }",
-            "`interface` generic parameters take no `requires` bounds",
-            Mode::Impl,
-        ),
-        (
-            "class Bt<T requires D> { }",
-            "classes are source",
-            Mode::Decl,
-        ),
-    ];
-    for (src, want, mode) in cases {
-        let full = format!("interface D {{ fn d(self) -> u64; }}\n{src}\n");
-        let (_, diags) = parse(&full, mode);
-        assert!(
-            diags.iter().any(|d| d.msg.contains(want)),
-            "expected `{want}` for `{src}`: {diags:?}"
-        );
-    }
+    // struct generics take `requires` (the admission
+    // bounds); interface / builtin-struct generics reject them
+    let src = "interface Tr<T requires D> { }";
+    let full = format!("interface D {{ fn d(self) -> u64; }}\n{src}\n");
+    let (_, diags) = parse(&full, Mode::Impl);
+    assert!(
+        diags.iter().any(|d| d
+            .msg
+            .contains("`interface` generic parameters take no `requires` bounds")),
+        "interface bounds stay rejected: {diags:?}"
+    );
+    // a bounded struct is the declaration-file type row now — legal
+    let (_, diags) = parse(
+        "interface D { fn d(self) -> u64; }\nstruct Bt<T requires D> { }\n",
+        Mode::Decl,
+    );
+    assert!(diags.is_empty(), "a Decl-mode struct is legal: {diags:?}");
 
-    // the old `prelude builtin class` spelling is now the ordinary
+    // the old `prelude builtin struct` spelling is now the ordinary
     // unknown-declaration error
-    let (_, diags) = parse("prelude builtin class Bt<T requires D> { }", Mode::Decl);
+    let (_, diags) = parse("prelude builtin struct Bt<T requires D> { }", Mode::Decl);
     assert!(
         diags
             .iter()
@@ -194,12 +189,12 @@ fn misplaced_bounds_are_rejected() {
 }
 
 #[test]
-fn class_requires_parses_into_the_class_frame() {
-    // the bounded-gparam grammar extends to classes —
-    // bounds land on the class frame, the body still parses
+fn struct_requires_parses_into_the_struct_frame() {
+    // the bounded-gparam grammar extends to structs —
+    // bounds land on the struct frame, the body still parses
     let src = "\
 interface D { fn d(self) -> u64; }
-class Box<K requires D, V> {
+struct Box<K requires D, V> {
     k: K;
     v: V;
 }
@@ -208,8 +203,8 @@ class Box<K requires D, V> {
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
-    let ItemRef::Class(ch) = items[1] else {
-        panic!("expected a class");
+    let ItemRef::Struct(ch) = items[1] else {
+        panic!("expected a struct");
     };
     let c = ch.get(ast);
     assert_eq!(c.generics.len(), 2, "K, V both collected: {:?}", c.generics);
@@ -222,16 +217,16 @@ class Box<K requires D, V> {
 }
 
 #[test]
-fn class_union_bound_and_unbounded_params_parse() {
+fn struct_union_bound_and_unbounded_params_parse() {
     // a union bound on one param, an unbounded param after it — the
     // list continues through the absorbed bounds like the fn grammar
-    let src = "class C<A, T requires i32 | str, B> { v: T; }\n";
+    let src = "struct C<A, T requires i32 | str, B> { v: T; }\n";
     let (doc, diags) = parse(src, Mode::Impl);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
-    let ItemRef::Class(ch) = items[0] else {
-        panic!("expected a class");
+    let ItemRef::Struct(ch) = items[0] else {
+        panic!("expected a struct");
     };
     let c = ch.get(ast);
     assert_eq!(
@@ -248,13 +243,13 @@ fn class_union_bound_and_unbounded_params_parse() {
 }
 
 #[test]
-fn dumper_renders_class_requires() {
-    let src = "interface D { fn d(self) -> u64; }\nclass Box<K requires D, V> { k: K; v: V; }\n";
+fn dumper_renders_struct_requires() {
+    let src = "interface D { fn d(self) -> u64; }\nstruct Box<K requires D, V> { k: K; v: V; }\n";
     let (doc, diags) = parse(src, Mode::Impl);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let text = AstPrinter::text_of(ast, src);
-    assert!(text.contains("Class"), "class node in the dump: {text}");
+    assert!(text.contains("Struct"), "struct node in the dump: {text}");
     assert!(
         text.contains("bounds:"),
         "requires field in the dump: {text}"

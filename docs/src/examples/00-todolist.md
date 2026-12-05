@@ -4,7 +4,7 @@ The first runnable host example, and the template for the rest of the
 chapter: a Rust program embeds rut, compiles a rut **library** (there
 is no `main` in it), and drives the library through its `entry fn`
 surface. The split is two sides — `src/mod.rut` (the rut module) owns the data and the
-logic as a `TodoList` class with full CRUD; `src/main.rs` owns the
+logic as a `TodoList` struct with full CRUD; `src/main.rs` owns the
 run: compile, verify, then a scripted conversation of `vm.call`s.
 The one-sentence design rule: **the host owns the run, rut owns
 the data.**
@@ -34,13 +34,12 @@ fuel used: 978 of Some(1000000)
 
 ## Code tour
 
-### The data: a class with fields and methods in one body
+### The data: a struct with fields and methods in one body
 
 `examples/00-todolist/src/mod.rut` — the type body declares fields
 first, then its methods
-([Structs](../reference/structs.md),
-[Classes and constructors](../reference/classes.md)). Unannotated
-members are module-private. The block below is the class verbatim —
+([Structs and records](../reference/structs.md)). Unannotated
+members are module-private. The block below is the struct verbatim —
 `new`, `add`, and `remove` — closed with a `main` so it runs on its
 own; the example file itself has no `main` — it is a library the host
 drives through its `entry fn` surface:
@@ -54,7 +53,7 @@ struct Todo {
     done: bool = false;      // field initializer — `done` may be omitted
 }
 
-pub class TodoList {
+pub struct TodoList {
     items: [Todo];            // unannotated members = module-private
     next_id: i32;
 
@@ -104,7 +103,7 @@ entry fn main() {
 remove(#1) = true, again = false, left: 1
 ```
 
-Note `self`: writing through a class handle needs no header spelling —
+Note `self`: writing through a struct handle needs no header spelling —
 mutation is the default, the same law [01 — Sort](01-sort.md)
 exercises on plain arrays — `add` and `remove` both write through it.
 `remove` filters through a

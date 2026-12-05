@@ -20,7 +20,7 @@ a compile error on the declaration or binding — never a call-time failure.
 - Tuples cross field-by-field; each field must itself cross.
 - Entry fns follow the same rule in both directions: `?T` crosses iff `T`
   crosses, decoded nil-flattened.
-- Everything else — structs, classes, `[T]`, interface-typed
+- Everything else — structs, `[T]`, interface-typed
   values, closures — stays inside the VM. Seal polymorphic values in the
   erasure box: `opaque(v)` at the call, `opaque::downcast<T>(v)` after
   ([opaque — erasure and downcast](opaque.md)).
@@ -133,6 +133,6 @@ let back: rut_vm::OpaqueRef = vm.call("stash", (b,))?;
 ## Cross-links
 
 - Declaring and binding the surface: [host fns and declaration files](host-fns.md).
-- Wrapping host state in rut classes: [native containers API surface](native-containers.md).
+- Wrapping host state in rut structs: [native containers API surface](native-containers.md).
 - Async bodies and the `Completer`: [the host futures bridge](host-futures.md).
 - Budgets and traps: [resource limits](resource-limits.md).

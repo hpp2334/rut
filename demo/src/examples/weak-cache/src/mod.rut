@@ -5,7 +5,7 @@
 
 use ink::{ Logger };
 
-class Tile {
+struct Tile {
     n: i32;
 
     fn new(n: i32) -> Self {

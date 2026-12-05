@@ -46,7 +46,7 @@ impl<'a> Ctx<'a> {
             FnKey::Lambda(_) | FnKey::ForOfEmit { .. } | FnKey::AsyncBlock(_) => {}
             FnKey::Free(n) => {
                 // a mirrored FOREIGN generic fn names its owner (the
-                // linkable-classes phase): the stub's row must spell the
+                // linkable-structs phase): the stub's row must spell the
                 // same owner text the real body's row does, or the keys
                 // never unify at link. Own fns keep this unit's spec.
                 let origin = match self.extern_generic_fn(n) {
@@ -100,8 +100,8 @@ impl<'a> Ctx<'a> {
 
     /// Mint an instantiation's fn id + ledger row WITHOUT queueing a
     /// body — the mirror arm of [`Ctx::ensure_inst`] (the
-    /// linkable-classes phase): a consumer's call into a used generic
-    /// class's method binds a mirror fn that has no body here. The
+    /// linkable-structs phase): a consumer's call into a used generic
+    /// struct's method binds a mirror fn that has no body here. The
     /// ledger row names the declaring package as owner, so LINK
     /// redirects the mirror onto the owner's compiled copy (the key
     /// canonicalizes the instantiation the same way the owner's own
@@ -110,7 +110,7 @@ impl<'a> Ctx<'a> {
         if let Some(&f) = self.inst_map.get(&inst) {
             return f;
         }
-        // a mirrored GENERIC fn or GENERIC-class method doubles as the
+        // a mirrored GENERIC fn or GENERIC-struct method doubles as the
         // owner-side body request: the stub's ledger row claims nothing
         // until the owner's unit compiles the body at this
         // instantiation
@@ -126,7 +126,7 @@ impl<'a> Ctx<'a> {
                     .any(|ih| self.types.type_at(ih.target).name == data)
                     || self.extern_origins.contains_key(&data)
                 {
-                    // a plain class's GENERIC method: the row's bound
+                    // a plain struct's GENERIC method: the row's bound
                     // name names the declaring package, and the body
                     // rides the same owner-side machinery
                     let owner = self.owner_of_data(data);
@@ -166,7 +166,7 @@ impl<'a> Ctx<'a> {
 
     /// Drain the instantiation queue without a root — the library
     /// shape's compile entry (a pkg may seed method bodies via owner
-    /// requests and carry no `main`/`entry fn`/class-method roots of
+    /// requests and carry no `main`/`entry fn`/struct-method roots of
     /// its own).
     #[allow(clippy::result_unit_err)] // TcResult's unit marks "diag recorded"
     pub fn drain_queue(&mut self) -> TcResult<()> {
@@ -227,7 +227,7 @@ impl<'a> Ctx<'a> {
     pub fn build_vtables(&mut self) -> TcResult<Vec<Vec<Option<u32>>>> {
         // (type, slot, inst) — collected first, compiled after, so
         // queue-driven interning cannot mutate what we walk. Generic
-        // classes' fills sort on the dense type id (deterministic
+        // structs' fills sort on the dense type id (deterministic
         // emission — the same source always emits the same binary).
         let mut fills: Vec<(TypeId, u32, Inst)> = Vec::new();
         let mut pairs = self.iface_fills.clone();

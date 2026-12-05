@@ -13,7 +13,7 @@ Allowed at module scope:
 | import | `use pkg::{ A, B };` / `use pkg::A;` / `use pkg::a::b::{ C };` — `pub`-prefixed to re-export (see below) |
 | child module | `mod name;` / `pub mod name;` — declares a **file module** |
 | binding | `const name: T = expr;` (also under `pub`) |
-| enum / struct / class / interface | `enum E { .. }`, `struct S { .. }`, `class C { .. }`, `interface I { .. }` — a struct/class body declares its own fields and methods |
+| enum / struct / interface | `enum E { .. }`, `struct C { .. }`, `interface I { .. }` — a struct body declares its own fields and methods |
 | function | `fn f(..) { .. }`, `async fn f(..) { .. }` |
 | entry point | `entry fn f(..) { .. }` |
 | alias | `type X = A;` (see [Type aliases and union bounds](type-aliases.md)) |
@@ -125,10 +125,10 @@ packed `.rutbundle` — carries its declarations as a binary surface
 with no source text, so a leaf its surface never carried states the
 bare law: `` `leaf` is not part of `pkga`'s exported surface — nothing
 binds in this file ``. The rows carry the field dial too — every
-carried class field stamps its visibility — so a member access on a
-dep class gates from the carried rows, exactly as source does: only a
-`pub` field crosses the package line (struct fields stay the
-always-public exemption), and anything stricter refuses, naming the
+carried struct field stamps its visibility — so a member access on a
+dep struct gates from the carried rows, exactly as source does: only a
+`pub` field crosses the package line — `pub(pkg)` and `pub(super)`
+stop at the package boundary — and anything stricter refuses, naming the
 origin package — `` `Box.v` — `v` is private to package `dep` —
 declare it `pub` to cross ``.
 
@@ -169,13 +169,13 @@ name is a mounted export no use spells at all:
 **One name, one leaf, per file.** The name law is NAME-level, not
 package-level, and it covers every module-scope binding — not just
 use leaves. A file's scope binds each name at most once, by a
-declaration of any kind (class, struct, enum, interface, alias, fn,
+declaration of any kind (struct, enum, interface, alias, fn,
 module `const`, `mod` edge) or by a use leaf; the SECOND spelling of a
 name in the same file errors, citing the first:
 
 ```text
-class Widget { }        // fine
-fn Widget() { }         // ERROR: duplicate name `Widget` — the class already declares it in this file
+struct Widget { }        // fine
+fn Widget() { }         // ERROR: duplicate name `Widget` — the struct already declares it in this file
 ```
 
 ```text
@@ -202,7 +202,7 @@ inner wins:
    never competes: it rides the `use` line or it is a miss).
 
 **Siblings never meet — across kinds.** The law is per FILE (module ↔
-file is 1:1): a fn in one sibling beside a class in the other, two
+file is 1:1): a fn in one sibling beside a struct in the other, two
 module `const`s of one name, or a `mod NAME;` edge beside a sibling's
 decl — all legal, each file resolving its own. Two of the SAME kind
 still refuse across siblings — two fns, or two types, of one name
@@ -261,7 +261,7 @@ Consequences:
   against *that* module — the deeper package stays an implementation
   detail of the exporter. The exporter's compiled surface carries the
   re-export as a **surface row** whose origin is the declaring package:
-  a fn, generic fn, type (class/struct), enum, interface, or host-surface
+  a fn, generic fn, type (struct), enum, interface, or host-surface
   const re-export binds through it like any of the exporter's own `pub`
   names, and a chain of re-exports collapses to the original declaration.
   A module `const` has no surface row (it is not a surface const), so a
@@ -329,7 +329,7 @@ before name resolution — not prelude names. Everything a program
 `use core::{ .. }`: the gated names — `panic`,
 the codec fns
 (`encode_utf8`/`decode_utf8`/`decode_utf8_lossy`),
-`capture_stacktrace` — plus every opt-in class and the constant
+`capture_stacktrace` — plus every opt-in struct and the constant
 `NAN`: `StackTrace`, the disposal context `DisposalContext`, the weak
 reference `Weak<T>`, and the async pair (`Future<T>`,
 `RunContext`). `core` is a package like any other — a lib over the
@@ -357,7 +357,7 @@ package's own name, or one of its `mod` edges (see
 positions stay spelling-free: `imp::grid::Cell` never needed an
 import, and still spells. `::` is THE path separator — every
 name-resolution path (use paths, qualified positions, enum members,
-statics/associated fns, dep module paths) spells its segments with
+associated fns, dep module paths) spells its segments with
 it; `.` is value access only (fields, instance methods, tuple indices
 — see [Lexical structure](lexical-structure.md)). One separator, two
 doors:
@@ -441,7 +441,7 @@ declaration head, and `let` is not a module-scope item.
 
 Modules form a tree per package (the package root is the root module
 `mod.rut`; each declared child is a module file). Every declaration —
-and every class member — carries a visibility:
+and every struct member — carries a visibility:
 
 | Form | Meaning |
 |---|---|
@@ -454,23 +454,22 @@ and every class member — carries a visibility:
   (a child module sees its ancestors' privates, never a sibling's).
 - The paren forms `pub(mod)` / `pub(self)` are gone — a paren scope
   other than `super`/`pkg` is the ordinary `pub(..)` error.
-- Applies uniformly: `const`, `enum`, `struct`, `class`, `interface`,
+- Applies uniformly: `const`, `enum`, `struct`, `interface`,
   `fn`, `type` aliases,
   the `mod` edge itself (`pub mod` opens the child's `pub` members
   to other packages; a plain `mod` keeps the child package-internal),
   and the `use` edge (`pub use` re-exports its imported names — see
   [Uses](#uses)).
-  On a `class` declaration it means the *type name* is visible.
-- **Class members take the same forms**: an unannotated field or method
-  is module-private; `pub` (optionally scoped) exposes it. See
-  [Classes and constructors](classes.md).
-- **Struct fields are always public** — the field law has no dial
-  (see [Structs](structs.md)). **Body methods take the `pub` dial** —
-  `pub fn` exports cross-module, plain `fn` is module-private — the
-  same law in a struct's or class's body. A newtype body's methods
+  On a `struct` declaration it means the *type name* is visible.
+- **Struct fields and methods take the same forms**: an unannotated
+  field or method is module-private; `pub` (optionally scoped) exposes
+  it. Field visibility is the seal on the record literal — a literal is
+  legal only where every field is visible (see
+  [Structs and records](structs.md)). **Body methods take the `pub`
+  dial** — `pub fn` exports cross-module, plain `fn` is module-private —
+  the same law inside a struct body. A newtype body's methods
   follow it too; an enum has no methods at all (see
-  [Structs](structs.md), [Classes and constructors](classes.md), and
-  [Enums](enums.md)).
+  [Structs and records](structs.md) and [Enums](enums.md)).
   Interface members take no `pub` at all — they are as visible as
   their interface; a type implements an interface by naming it on the
   type head, and the conformance proof requires each interface member's
@@ -492,6 +491,6 @@ and every class member — carries a visibility:
   a generic async fn is refused at its declaration, dead or called —
   the weave refuses generics there ([async](async.md)); a generic
   async method is instead simply never reached
-  ([classes](classes.md)). Methods have no interface-typed-parameter
+  ([structs](structs.md)). Methods have no interface-typed-parameter
   exclusion — a non-generic sync method body is checked dead like any
   other.

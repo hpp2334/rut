@@ -105,7 +105,7 @@ fn a_single_file_child_is_named_by_its_file_in_every_message() {
         "src/mod.rut",
         "use imp::{ Task };\nmod imp;\nentry fn main() {}\n",
     );
-    write(&dir, "src/imp.rut", "struct Task { id: i64; }\n");
+    write(&dir, "src/imp.rut", "struct Task { pub id: i64; }\n");
     names(&run("single-vis", &dir), "in `imp.rut`", "in `imp/imp.rut`");
 
     // the checker's not-declared hint (a qualified value path)
@@ -156,7 +156,7 @@ fn a_nested_single_file_child_is_named_by_its_path() {
     );
     write(&dir, "src/m/mod.rut", "pub mod a;\n");
     write(&dir, "src/m/a/mod.rut", "pub mod b;\n");
-    write(&dir, "src/m/a/b.rut", "struct Task { id: i64; }\n");
+    write(&dir, "src/m/a/b.rut", "struct Task { pub id: i64; }\n");
     names(&run("nested-vis", &dir), "in `m/a/b.rut`", "in `b.rut`");
 
     let root = scratch("nested-check");
@@ -210,7 +210,7 @@ fn a_child_of_a_single_file_parent_is_named_by_its_path() {
     );
     write(&dir, "src/m/mod.rut", "pub mod a;\n");
     write(&dir, "src/m/a.rut", "pub mod b;\n");
-    write(&dir, "src/m/b.rut", "struct Task { id: i64; }\n");
+    write(&dir, "src/m/b.rut", "struct Task { pub id: i64; }\n");
     names(&run("child-vis", &dir), "in `m/b.rut`", "in `b.rut`");
 
     let root = scratch("child-check");

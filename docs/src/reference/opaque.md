@@ -21,7 +21,7 @@ it. Its entire API:
 ```rut
 use ink::{ Logger };
 
-struct Point { x: i32; y: i32; }
+struct Point { pub x: i32; pub y: i32; }
 enum Flavor { Sour, Sweet }
 
 entry fn main() {
@@ -140,7 +140,7 @@ returns, parameters.
 ```rut
 use ink::{ Logger };
 
-struct Point { x: i32; y: i32; }
+struct Point { pub x: i32; pub y: i32; }
 
 entry fn main() {
     let log = Logger("t");

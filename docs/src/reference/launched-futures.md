@@ -20,7 +20,7 @@ vocabulary ([async and await](async.md)).
 ## The receipt — `LaunchedFutureHandle<T>`
 
 ```rut
-pub class LaunchedFutureHandle<T> {
+pub struct LaunchedFutureHandle<T> {
     pub fn abort(self) -> bool;
 }
 ```
@@ -63,7 +63,7 @@ drives it again.
 ```rut
 use core::{ DisposalContext };
 
-class Drops {
+struct Drops {
     n: u32;
 
 
@@ -137,7 +137,7 @@ entry fn main() {
   every other still-live member. Ties (two members already retired)
   break by index order.
 
-`Either2` is an ordinary generic class (`left: ?A; right: ?B`) —
+`Either2` is an ordinary generic struct (`left: ?A; right: ?B`) —
 rut's enums are the C-style member set, so the two-sided answer is
 private fields plus accessors, not pattern arms.
 

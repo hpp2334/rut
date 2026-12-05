@@ -5,7 +5,7 @@
 // compile (the pre-dedup graph defined Box twice here).
 use gen::{ Box };
 
-pub class Slot {
+pub struct Slot {
     v: Box<i64>;
 
     pub fn make(v: i64) -> Self {

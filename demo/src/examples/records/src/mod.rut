@@ -1,0 +1,65 @@
+// `struct`: the record keyword. By reference:
+// every binding SHARES its cell — assignment is an O(1) handle move, and
+// a mutation through any binding is visible through all of them. All
+// fields public. Methods live in the body (see structs); here the
+// idiom stays data + free functions. Constructed ONLY
+// by literal, everywhere (module-level `const` initializers included).
+
+use ink::{ Logger };
+use calc::{ math };
+
+struct Point {
+    pub x: f32;
+    pub y: f32;
+}
+
+struct Rect {
+    pub min: Point;                 // the field holds a shared handle too —
+    pub max: Point;                 // `r.max` can be the very cell `p` names
+}
+
+struct Style {
+    pub color: u32 = 0xff00ff;      // field initializer: literals may omit it
+    pub width: f32 = 1;
+}
+
+fn nudge(pt: ?Point) {     // nullable param: mutation is shared —
+    pt!.x += 1;                // writes through hit the caller's Point
+}
+
+fn nudged(pt: Point) -> Point {    // no mutation: builds a NEW record
+    return Point { x: pt.x + 1, y: pt.y };  // and returns its handle
+}
+
+fn length(pt: Point) -> f64 {     // free function instead of a method
+    return math::sqrt((pt.x * pt.x + pt.y * pt.y) as f64);
+}
+
+fn records() {
+    let log = Logger("records");
+    let p = Point { x: 1, y: 2 };   // literal — the only construction
+    p.x = 3;                            // a field write through the binding
+    let q = p;                          // SHARE: q and p name one cell (O(1))
+    p.x = 4;                            // q.x is 4 now — sharing is the law
+
+    // a write through a `?T` head writes the SHARED record:
+    let rp: ?Point = p;             // rp: ?Point — shares p's cell
+    rp!.x = 9;                          // p.x is now 9 too
+
+    // `==` on records is CELL IDENTITY: bindings of one cell
+    // are equal; separately-built records are not, whatever their fields
+    let same_cell = q == p;                    // true — one shared cell
+    let distinct = q == Point { x: 9, y: 2 };  // false — a different cell
+
+    let r = Rect { min: Point { x: 0, y: 0 }, max: q };  // max shares p
+    let s = Style {};              // zero-value defaults fill the fields
+    r.max.x = 5;                   // a write THROUGH r: p.x is now 5
+    nudge(p);                      // shared write through `?Point`: p.x = 6
+    let fresh = nudged(p);         // builds a new Point; p is untouched
+    log.info(f"len={length(p)} color={s.color} area={r.max.x - r.min.x}");
+    log.info(f"same={same_cell} distinct={distinct} fresh.x={fresh.x}");
+}
+
+entry fn main() {
+    records();
+}

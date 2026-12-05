@@ -506,7 +506,7 @@ fn version_gate_rejects_stale_artifacts() {
     // was the orphan rule (the orphan-rule batch's
     // rejection addition, the 5→6 precedent); v8 was the err-channel
     // phase 2 declared-surface change (`capture_stacktrace()` + the
-    // `StackTrace` builtin class + the `pos` span table);
+    // `StackTrace` builtin struct + the `pos` span table);
     // v13 is the weak batch (`TyKind::Weak` + the two
     // Weak ops — new encoded vocabulary, the bump law); v14 is the
     // disposal surface (the `DisposalContext` boot type — id 22, kind
@@ -530,8 +530,8 @@ fn version_gate_rejects_stale_artifacts() {
     // generic fns' placeholder signatures; v19 withdraws the builder's
     // engine surface (kind tag 15, native-type tag 2, the five
     // `Nat::StrBuf*` rows — every later nat's tag shifts down); v20
-    // closes the async classes (`Future`/`RunContext` became CLOSED
-    // builtin classes and `Iterable`/`Disposal` the bracket markers,
+    // closes the async structs (`Future`/`RunContext` became CLOSED
+    // builtin structs and `Iterable`/`Disposal` the bracket markers,
     // and the inherent-method surface rows gained the
     // designated-slot marker byte — a stale v19 artifact misparses the
     // first marked method row); v21 is the structural-interfaces fork —
@@ -577,7 +577,7 @@ fn version_gate_rejects_stale_artifacts() {
     // `DecodeUtf8Lossy`), the map kind (`TyKind::Map { key, val }` at
     // kind tag 20), AND the declared-conformance law — surface impl
     // rows, iface receiver/async flags, the `type_impls` pair table
-    assert_eq!(VERSION, 29, "the v29 laws own this VERSION bump");
+    assert_eq!(VERSION, 30, "the one-record bump owns this VERSION bump");
     let out = compiled(
         "gate",
         "entry fn main() -> i64 { let a: [?i64] = [nil; 2]; a[0] = 1; let x = a[0]!; return x; }",

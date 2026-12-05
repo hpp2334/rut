@@ -31,8 +31,8 @@ pub const AWAITER_FIELD: u32 = 2;
 /// probe may fall straight through on an already-done future), so the
 /// resume arm can always recover the edge — and read the answer below.
 pub const PENDING_FIELD: u32 = 3;
-/// The core `Future<T>` class's private field index: `h`, the erasure
-/// box over the engine frame. The compiler mints the class and reads
+/// The core `Future<T>` struct's private field index: `h`, the erasure
+/// box over the engine frame. The compiler mints the struct and reads
 /// this field in `await`; users cannot.
 pub const FUTURE_H_FIELD: u32 = 0;
 /// Field 4 — the ANSWER lane: a completing frame stores its value here
@@ -52,7 +52,7 @@ pub const LOCALS_BASE: u32 = 5;
 pub const RUN_CONTEXT_TYPE: &str = "RunContext";
 
 /// The well-known symbol for the engine-minted cx type (`RunContext`) —
-/// the cross-unit singleton's name (the linkable-classes phase: a
+/// the cross-unit singleton's name (the linkable-structs phase: a
 /// linked pkg's surface cx params re-spell to the importing unit's
 /// minted row).
 pub const RUN_CONTEXT_TYPE_SYM: &str = RUN_CONTEXT_TYPE;

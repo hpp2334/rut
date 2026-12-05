@@ -12,7 +12,7 @@
 // panic still kills the pump.
 use core::{ panic };
 
-struct Tally { hits: i64 = 0 }
+struct Tally { pub hits: i64 = 0 }
 
 entry fn main() -> opaque {
     // the app's own shape: the nullable is a LET before the mint, so

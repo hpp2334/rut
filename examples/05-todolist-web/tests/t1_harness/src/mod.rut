@@ -72,7 +72,7 @@ entry fn main() -> opaque {
     return opaque(h);
 }
 
-// The event doors: one per DOM event class, NAMED FOR THE EVENT (the
+// The event doors: one per DOM event struct, NAMED FOR THE EVENT (the
 // glue derives the export from the listener row it registered). The
 // framework resolves the firing listener id to the widget's OWN event
 // mutation and runs it (tur's onClick/onInput, framework-side — the
@@ -187,7 +187,7 @@ entry fn t1p_rows_d(c: opaque) {
     t1_render(root, tree);
 }
 
-/// Row 1's checkbox ON — the toggle's one-class-patch right side.
+/// Row 1's checkbox ON — the toggle's one-struct-patch right side.
 entry fn t1p_rows_toggle(c: opaque) {
     let h = opaque::downcast<?Harness>(c);
     let root: T1Root = h!!.root;

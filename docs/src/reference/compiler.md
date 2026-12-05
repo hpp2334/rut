@@ -50,8 +50,10 @@ Name resolution walks the AST and binds every path to a symbol:
   [Loading](loading.md) and [Dependency kinds](dependency-kinds.md)).
 - `Self` binds inside a type's body; `pub` visibility is checked per
   [Modules and visibility](modules-and-visibility.md).
-- Struct-vs-class is decided here: literals are legal only for structs;
-  classes construct through their class methods.
+- Record construction is decided here: a literal `C { .. }` is legal
+  exactly where every field of `C` is visible; a type-call needs a
+  designated `[constructor]`, and a sealed struct constructs through its
+  struct methods (see [Structs and records](structs.md)).
 - `is` expressions resolve their right-hand side to a concrete type or an
   interface instantiation id; `is` on an erasure-typed receiver answers by the
   box (see [opaque — erasure and downcast](opaque.md)).
@@ -115,7 +117,7 @@ the declaring package's compile, so a linked library's
 the binary ships one copy of each instantiation's code.
 
 There is no splice lane and no `inline` flag left: **every module
-links**. A class's methods cross on the surface's inherent rows (the
+links**. A struct's methods cross on the surface's inherent rows (the
 ordinary call boundary — the `ink`-pattern packages over host rows
 compile like any other), and a generic export links owner-anchored,
 the way the section above describes. The swappable std packages
@@ -174,7 +176,7 @@ A fixed pipeline with no flags:
 4. **Peephole + SROA** — the rewriters re-intern operand pools on register
    remap, so pool sharing stays consistent (see
    [Typed bytecode](typed-bytecode.md)). SROA declines a record whose
-   class carries a `[disposal]` member: the cell's death is observable (it runs
+   struct carries a `[disposal]` member: the cell's death is observable (it runs
    runs at refcount zero), so its mint is never deleted.
 5. **Pattern lowering** — downcast chains become one type-id load plus a
    jump table; `when` on enums lowers to `brtable` over the member slot.
@@ -189,7 +191,7 @@ against the example programs and the benchmark corpus.
 state in the hidden frame, resume dispatch is the existing jump-table op,
 locals become frame fields, and suspension is a plain return. The op set
 grows zero rows for this — the driven half is an ordinary call through
-the frame sealed in the closed `Future` class's `opaque` field (the
+the frame sealed in the closed `Future` struct's `opaque` field (the
 engine ABI). The full protocol lives in
 [Async and await](async.md) and [launched futures](launched-futures.md).
 

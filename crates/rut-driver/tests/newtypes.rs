@@ -1,6 +1,6 @@
-//! Newtype classes — `class Name(Wrapped);` — end to end: the call
+//! Newtype structs — `struct Name(Wrapped);` — end to end: the call
 //! construction manufactures the wrapper (a real cell), the wrapper is
-//! nameable and first-class, the boundary crossing is the spelled
+//! nameable and first-struct, the boundary crossing is the spelled
 //! constructor (no auto-insertion, forever), the generic instantiation
 //! law (binder from the wrapped argument, or explicit args —
 //! all-or-nothing), and the third-party adapter crosses modules on the
@@ -130,11 +130,11 @@ fn run_returns(src: &str) -> Result<i64, String> {
 
 const WRAPPER: &str = "\
 interface Serializable { fn encode(self) -> str; }
-class JsonI64(i64) impl Serializable {
+struct JsonI64(i64) impl Serializable {
     pub fn get(self) -> i64 { return self.inner; }
     pub fn encode(self) -> str { return f\"{self.inner}\"; }
 }
-class JsonF64(f64) impl Serializable {
+struct JsonF64(f64) impl Serializable {
     pub fn encode(self) -> str { return f\"{self.inner}\"; }
 }
 fn dump(x: Serializable) -> str { return x.encode(); }
@@ -157,7 +157,7 @@ fn construction_mints_a_usable_wrapper() {
 #[test]
 fn wrapper_crosses_the_boundary_and_plain_value_does_not() {
     // THE law: capability manufactured by a spelled constructor — a
-    // fact about the nominal class. The bare value never widens.
+    // fact about the nominal struct. The bare value never widens.
     let ds = diags_of(&format!(
         "{WRAPPER}\n\
          entry fn main() {{\n\
@@ -183,10 +183,10 @@ fn wrapper_crosses_the_boundary_and_plain_value_does_not() {
 
 #[test]
 fn wrapper_is_first_class() {
-    // fields, lets, `is` — the wrapper is an ordinary class value
+    // fields, lets, `is` — the wrapper is an ordinary struct value
     let v = run_returns(&format!(
         "{WRAPPER}\n\
-         class Holder {{ w: JsonI64; }}\n\
+         struct Holder {{ w: JsonI64; }}\n\
          entry fn main() -> i32 {{\n\
              let h = Holder {{ w: JsonI64(7) }};\n\
              let picked: JsonI64 = h.w;\n\
@@ -202,7 +202,7 @@ fn wrapper_is_first_class() {
 fn generic_newtype_infers_from_the_wrapped_argument() {
     // the binder IN the wrapped arg → inferred (`Tail<T>([T])`)
     let v = run_returns(
-        "class Tail<T>([T]);\n\
+        "struct Tail<T>([T]);\n\
          entry fn main() -> i32 {\n\
              let t = Tail([3, 1, 2]);\n\
              return t.inner.len();\n\
@@ -212,7 +212,7 @@ fn generic_newtype_infers_from_the_wrapped_argument() {
     assert_eq!(v, 3);
     // the blanket wrapper claims nothing about T — the arg names it
     let v = run_returns(
-        "class DebugWrap<T>(T);\n\
+        "struct DebugWrap<T>(T);\n\
          entry fn main() -> i32 {\n\
              let d = DebugWrap(9);\n\
              return d.inner;\n\
@@ -227,7 +227,7 @@ fn binder_not_in_the_wrapped_arg_demands_the_spelling() {
     // `Converter<T>(str)`: the wrapped `str` cannot name T — the
     // constructor demands it, naming the wrapped type
     let ds = diags_of(
-        "class Converter<T>(str);\n\
+        "struct Converter<T>(str);\n\
          entry fn main() {\n\
              let c = Converter(\"64\");\n\
          }\n",
@@ -241,7 +241,7 @@ fn binder_not_in_the_wrapped_arg_demands_the_spelling() {
     );
     // ... and the explicit form compiles and runs
     let v = run_returns(
-        "class Converter<T>(str);\n\
+        "struct Converter<T>(str);\n\
          entry fn main() -> i32 {\n\
              let c = Converter<i32>(\"64\");\n\
              return c.inner.len();\n\
@@ -255,7 +255,7 @@ fn binder_not_in_the_wrapped_arg_demands_the_spelling() {
 fn explicit_args_are_all_or_nothing() {
     // two binders, one spelled — the call spells ALL binders or none
     let ds = diags_of(
-        "class Pair<A, B>(i32);\n\
+        "struct Pair<A, B>(i32);\n\
          entry fn main() {\n\
              let p = Pair<i32>(7);\n\
          }\n",
@@ -267,7 +267,7 @@ fn explicit_args_are_all_or_nothing() {
     );
     // the full spelling compiles
     let out = compile(
-        "class Pair<A, B>(i32);\n\
+        "struct Pair<A, B>(i32);\n\
          entry fn main() {\n\
              let p = Pair<i32, str>(7);\n\
          }\n",
@@ -278,7 +278,7 @@ fn explicit_args_are_all_or_nothing() {
 #[test]
 fn wrapped_value_checks_against_the_instantiated_field() {
     let ds = diags_of(
-        "class Tail<T>([T]);\n\
+        "struct Tail<T>([T]);\n\
          entry fn main() {\n\
              let t = Tail<i32>([\"no\"]);\n\
          }\n",
@@ -288,7 +288,7 @@ fn wrapped_value_checks_against_the_instantiated_field() {
         "an arg that contradicts the explicit binders diagnoses: {ds:?}"
     );
     let ds = diags_of(
-        "class DebugWrap<T>(T);\n\
+        "struct DebugWrap<T>(T);\n\
          entry fn main() {\n\
              let d = DebugWrap(1.5);\n\
              let e: DebugWrap<i32> = d;\n\
@@ -298,19 +298,19 @@ fn wrapped_value_checks_against_the_instantiated_field() {
 }
 
 #[test]
-fn braced_one_field_class_has_no_constructor() {
+fn braced_one_field_struct_has_no_constructor() {
     // the seal holds: the positional spelling is what arms the call —
-    // a braced class's type-call miss names the designated-constructor
+    // a braced struct's type-call miss names the designated-constructor
     // fix instead
     let ds = diags_of(
-        "class Plain { inner: i32; }\n\
+        "struct Plain { inner: i32; }\n\
          entry fn main() {\n\
              let p = Plain(7);\n\
          }\n",
     );
     assert!(
-        ds.iter().any(|d| d == "`Plain` constructs through its class methods (`Plain::new(..)`) — mark one `[constructor]` to call the class itself"),
-        "a braced class keeps the seal, the miss names the fix: {ds:?}"
+        ds.iter().any(|d| d == "`Plain` has no `[constructor]` — construct through a struct method (`Plain::new(..)`) or a record literal (`Plain { .. }`) where every field is visible"),
+        "a braced struct keeps the seal, the miss names the fix: {ds:?}"
     );
 }
 
@@ -334,16 +334,16 @@ fn wrapper_family_with_per_type_bodies() {
 // ---- the third-party adapter: the orphan case, dissolved ------------
 
 const THEIRS: &str = "\
-pub class TheirVal { n: i32 = 0; 
+pub struct TheirVal { n: i32 = 0; 
     pub fn new(n: i32) -> Self { return Self { n: n }; }
 }
-pub class TheirJson(TheirVal) {
+pub struct TheirJson(TheirVal) {
     pub fn n(self) -> i32 { return self.inner.n; }
 }
-pub class Wrap<T>(T) {
+pub struct Wrap<T>(T) {
     pub fn peek(self) -> ?T { return self.inner; }
 }
-pub class Blanket<T>(str);
+pub struct Blanket<T>(str);
 ";
 
 #[test]
@@ -431,7 +431,7 @@ fn undetermined_binder_at_a_distance_names_the_spelling() {
 #[test]
 fn a_tuple_does_not_forge_a_record() {
     let ds = diags_of(
-        "class P { a: u32; s: str; }\n\
+        "struct P { a: u32; s: str; }\n\
          entry fn main() -> i32 {\n\
              let p: P = (1u32, \"x\");\n\
              return 0;\n\

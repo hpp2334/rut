@@ -2,7 +2,7 @@
 //! `pub? mod NAME;` — the ONE mod spelling, both modes.
 
 use crate::ast::doc::DocData;
-use crate::ast::item::class::{item_vis, ModifierNode};
+use crate::ast::item::record::{item_vis, ModifierNode};
 use crate::ast::item::{ItemRef, Vis};
 use crate::slot_alloc;
 use crate::Name;

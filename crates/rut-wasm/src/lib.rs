@@ -6,7 +6,7 @@
 //! (`docs/theme/rut-book.js`) rides `compile` / `run`.
 //!
 //! wasm-bindgen over the engine (the `rut-lsp-wasm` pattern): the
-//! module exports ONE class, [`RutEngine`]; the page constructs it
+//! module exports ONE struct, [`RutEngine`]; the page constructs it
 //! with `new RutEngine()` and calls its methods. Every answer is the
 //! JSON envelope as a `String`; the wasm-bindgen runtime owns the
 //! string copies both ways (the raw-ABI era's `rut_alloc` arena, its
@@ -595,7 +595,7 @@ fn compile_playground(
     // the http pair: the decl surface lowers exactly like the other
     // host surfaces — its MOD TREE rides the children map (`net/` the
     // request lane + readbacks, `stream/` the body lanes; the rows
-    // register path-qualified) — and the class face mounts as a
+    // register path-qualified) — and the struct face mounts as a
     // source pkg through `std_pkg!` below. A `use http::` block now
     // resolves here exactly the way the CLI's does; the bodies bind
     // in `run` (`rut_std::http_wasm::pkg_fetch()` — the fetch lane,
@@ -914,7 +914,7 @@ fn run_envelope(
 }
 
 // ---- host tests: the ABI is testable natively (crate-type includes
-// rlib; the same methods the wasm class offers run under `cargo test`)
+// rlib; the same methods the wasm struct offers run under `cargo test`)
 // — the park/resume law is gated HERE, in the workspace gate, not only
 // in the demo smoke. Each test owns a fresh engine instance, so no
 // serialization is needed across tests.
@@ -1348,7 +1348,7 @@ entry fn main() {
     }
 
     // ---- the http mounts (the fetch lane): the decl surface (its
-    // net/stream mod tree) + the class face lower in
+    // net/stream mod tree) + the struct face lower in
     // `compile_playground`, so a `use http::` program compiles here
     // exactly like the CLI's. The BODIES bind only on wasm32 (the
     // fetch backend — `pkg_fetch`); natively the Vm join refuses the

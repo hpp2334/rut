@@ -151,13 +151,13 @@ fn bool_ladder_and_is_survive_formatting() {
         "bool-is",
         r#"
 use ink::{ Logger };
-class Box {
+struct Box {
     v: i32;
 }
 entry fn main() {
     let log = Logger::new("b");
     let bx = Box { v: 9 };
-    let t = bx is Box;                   // the class check
+    let t = bx is Box;                   // the struct check
     let y = true && false || true;       // && over ||
     let z = 1 == 2 || 3 >= 3 && 4 > 3;   // mixed ladder
     log.info(f"{t} {y} {z}");
@@ -211,7 +211,7 @@ fn empty_containers_and_struct_literals_survive_formatting() {
         "containers",
         r#"
 use ink::{ Logger };
-class P {
+struct P {
     x: i32;
     y: i32;
 }
@@ -235,7 +235,7 @@ fn struct_field_init_shorthand_survives_formatting() {
     // output.
     let src = r#"
 use ink::{ Logger };
-class Task {
+struct Task {
     id: i32;
     title: str;
     completed: bool;
@@ -330,7 +330,7 @@ fn an_async_block_tail_survives_formatting() {
         r#"
 use ink::{ Logger };
 use futures::{ launch_future };
-class Box {
+struct Box {
     v: i32;
 }
 entry fn main() {
@@ -359,7 +359,7 @@ fn struct_literal_in_postfix_position_survives_formatting() {
         "struct-postfix",
         r#"
 use ink::{ Logger };
-class P {
+struct P {
     a: i32;
 }
 entry fn main() {
@@ -387,7 +387,7 @@ fn loop_header_const_survives_formatting() {
         "loop-const",
         r#"
 use ink::{ Logger };
-class Task {
+struct Task {
     done: bool;
 }
 entry fn main() {
@@ -440,7 +440,7 @@ use ink::{ Logger };
 interface Shape {
     fn area(self) -> f64;
 }
-class Point impl Shape {
+struct Point impl Shape {
     x: f64;
     y: f64;
     pub fn area(self) -> f64 { return self.x * self.y; }

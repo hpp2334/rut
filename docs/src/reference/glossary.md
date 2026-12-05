@@ -21,6 +21,7 @@ community's word and documents only the delta — there are exactly two.
 | pre-instantiated bodies | the ledger rows the pack closure already compiled — ≈ COMDAT-folded duplicates |
 | auto-offered core | `core` (and its `core_host` host pkg) — compiled and offered to every unit automatically, like Go's runtime ([core and the swappable packages](stdlib.md)) |
 | host bindings | host packages and their rows — the FFI surface ([Embedding and native modules](embedding.md)) |
+| record | rut's one user-defined data shape — a `struct`; field visibility decides whether a literal is legal at a site ([Structs and records](structs.md)) |
 | compilation session | the run chain's internal compile state (`.build()` freezes it inside `Session::builder()`) — an implementation detail, never user-facing vocabulary |
 
 Already community-standard, unchanged: **pkg**, **manifest**,

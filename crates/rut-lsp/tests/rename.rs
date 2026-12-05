@@ -146,7 +146,7 @@ fn a_type_rename_edits_every_type_position() {
     let mut s = S::boot();
     let root = "file:///ws/pkg/src/mod.rut";
     let m = "file:///ws/pkg/src/m/mod.rut";
-    let m_src = "pub struct Box2<T> {\n    v: T,\n\n    pub fn get(self) -> T { return self.v; }\n}\npub fn mk_box<T>(v: T) -> Box2<T> { return Box2 { v: v }; }\n";
+    let m_src = "pub struct Box2<T> {\n    pub v: T,\n\n    pub fn get(self) -> T { return self.v; }\n}\npub fn mk_box<T>(v: T) -> Box2<T> { return Box2 { v: v }; }\n";
     s.index_mod_at(m, "pkg", "m", m_src);
     let src =
         "mod m;\nuse m::{ Box2 };\nentry fn main() -> nil {\n    let b: Box2<i32> = m::mk_box(1);\n}\n";
@@ -174,13 +174,13 @@ fn a_type_rename_edits_every_type_position() {
 #[test]
 fn a_fn_bound_rename_edits_the_requires_spelling() {
     let mut s = S::boot();
-    let src = "class Circle {\n    r: i32;\n}\nfn kind<T requires Circle>(x: T) -> i32 {\n    return 0;\n}\n";
+    let src = "struct Circle {\n    r: i32;\n}\nfn kind<T requires Circle>(x: T) -> i32 {\n    return 0;\n}\n";
     let uri = "file:///t/main.rut";
-    let hits = edits(&s.rename_in(uri, src, "class Circle", 1, 6, "Ring"));
+    let hits = edits(&s.rename_in(uri, src, "struct Circle", 1, 7, "Ring"));
     assert_eq!(
         edit_offsets(src, uri, &hits),
         vec![
-            byte_of(src, "class Circle", 1) + 6,
+            byte_of(src, "struct Circle", 1) + 7,
             byte_of(src, "requires Circle", 1) + 9,
         ],
         "the fn's requires bound is a spelling the walk owns: {hits:?}"
@@ -206,7 +206,7 @@ fn a_module_const_rename_edits_decl_and_reads() {
 #[test]
 fn a_field_rename_edits_decl_access_and_label() {
     let mut s = S::boot();
-    let src = "struct Point {\n    x: f64;\n    y: f64;\n}\nfn f() -> f64 {\n    let p = Point { x: 1, y: 2 };\n    return p.x;\n}\n";
+    let src = "struct Point {\n    pub x: f64;\n    pub y: f64;\n}\nfn f() -> f64 {\n    let p = Point { x: 1, y: 2 };\n    return p.x;\n}\n";
     let uri = "file:///t/main.rut";
     let hits = edits(&s.rename_at(uri, src, "x: f64", 1, "px"));
     assert_eq!(
@@ -236,7 +236,7 @@ fn an_enum_member_rename_edits_decl_path_and_pattern() {
 #[test]
 fn a_body_method_rename_edits_decl_and_call_sites() {
     let mut s = S::boot();
-    let src = "class Circle {\n    r: f64;\n\n    fn area(self) -> f64 { return 3.14; }\n}\nfn go(c: Circle) -> f64 {\n    return c.area();\n}\n";
+    let src = "struct Circle {\n    r: f64;\n\n    fn area(self) -> f64 { return 3.14; }\n}\nfn go(c: Circle) -> f64 {\n    return c.area();\n}\n";
     let uri = "file:///t/main.rut";
     let hits = edits(&s.rename_in(uri, src, "fn area", 1, 3, "size"));
     assert_eq!(
@@ -256,7 +256,7 @@ fn a_field_rename_reaches_another_files_access_and_label() {
     let geom = "file:///ws/app/src/geom/mod.rut";
     let site = "file:///ws/app/src/use_site/mod.rut";
     let root_src = "mod geom;\nmod use_site;\n";
-    let geom_src = "pub struct Point {\n    x: f64,\n    y: f64,\n}\n";
+    let geom_src = "pub struct Point {\n    pub x: f64,\n    pub y: f64,\n}\n";
     let site_src = "use geom::{ Point };\nfn f(p: Point) -> f64 {\n    let q = Point { x: 1, y: 2 };\n    return p.x;\n}\n";
     s.index_mod_at(geom, "app", "geom", geom_src);
     s.index_mod_at(site, "app", "use_site", site_src);
@@ -341,7 +341,7 @@ fn an_interface_signature_rename_is_refused() {
 #[test]
 fn a_contract_named_method_rename_is_refused() {
     let mut s = S::boot();
-    let src = "interface Shape {\n    fn area(self) -> f64;\n}\nclass P {\n    n: f64;\n\n    fn area(self) -> f64 { return self.n; }\n}\n";
+    let src = "interface Shape {\n    fn area(self) -> f64;\n}\nstruct P {\n    n: f64;\n\n    fn area(self) -> f64 { return self.n; }\n}\n";
     let a = s.rename_in(
         "file:///t/main.rut",
         src,
@@ -396,7 +396,7 @@ fn a_dep_symbol_rename_is_refused() {
 #[test]
 fn an_ambiguous_site_refuses() {
     let mut s = S::boot();
-    let src = "fn area() -> i32 { return 1; }\nclass P {\n    n: i32;\n\n    fn area(self) -> i32 { return self.n; }\n}\nfn go(p: P) -> i32 {\n    return area();\n}\n";
+    let src = "fn area() -> i32 { return 1; }\nstruct P {\n    n: i32;\n\n    fn area(self) -> i32 { return self.n; }\n}\nfn go(p: P) -> i32 {\n    return area();\n}\n";
     let a = s.rename_in("file:///t/main.rut", src, "fn area()", 1, 3, "size");
     assert!(edits_empty(&a), "{a:?}");
     assert!(rejection(&a).contains("ambiguous at"), "{a:?}");

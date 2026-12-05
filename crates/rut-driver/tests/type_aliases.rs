@@ -100,15 +100,7 @@ fn diags_of(src: &str) -> Vec<String> {
 #[test]
 fn alias_is_transparent_in_params_fields_and_lets() {
     let out = compile(
-        "type Meters = i64;\n\
-         struct Trip { dist: Meters }\n\
-         fn walk(m: Meters) -> Meters { return m; }\n\
-         entry fn main() -> i32 {\n\
-             let d: Meters = 42;\n\
-             let t: Trip = Trip { dist: d };\n\
-             let n = walk(t.dist);\n\
-             return n as i32;\n\
-         }\n",
+        "type Meters = i64;\n         struct Trip { pub dist: Meters }\n         fn walk(m: Meters) -> Meters { return m; }\n         entry fn main() -> i32 {\n             let d: Meters = 42;\n             let t: Trip = Trip { dist: d };\n             let n = walk(t.dist);\n             return n as i32;\n         }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
 }
@@ -216,7 +208,7 @@ entry fn main() -> i32 {\n\
 
 #[test]
 fn iface_member_bound_via_declared_conformance() {
-    let src = "interface Enc { fn enc(self) -> bytes; }\nclass Token impl Enc { v: i32; \n    pub fn new() -> Self { return Token { v: 1 }; }\n    pub fn enc(self) -> bytes { return bytes(0); }\n}\nfn seal<T requires Enc>(x: T) -> i32 {\n    let e: Enc = x;\n    return e.enc().len();\n}\nentry fn main() -> i32 { let t: Token = Token::new(); return seal(t); }\n";
+    let src = "interface Enc { fn enc(self) -> bytes; }\nstruct Token impl Enc { v: i32; \n    pub fn new() -> Self { return Token { v: 1 }; }\n    pub fn enc(self) -> bytes { return bytes(0); }\n}\nfn seal<T requires Enc>(x: T) -> i32 {\n    let e: Enc = x;\n    return e.enc().len();\n}\nentry fn main() -> i32 { let t: Token = Token::new(); return seal(t); }\n";
     let out = compile(src);
     assert!(
         out.diags.is_empty(),
@@ -226,7 +218,7 @@ fn iface_member_bound_via_declared_conformance() {
 
     // str has no members — the bound names it
     let ds = diags_of(
-        "interface Enc { fn enc(self) -> bytes; }\n         class Token impl Enc { v: i32; \n\n             pub fn new() -> Self { return Token { v: 1 }; }\n             pub fn enc(self) -> bytes { return bytes(0); }\n         }\n         fn seal<T requires Enc>(x: T) -> i32 { return 0; }\n         entry fn main() -> i32 { return seal(\"nope\"); }\n",
+        "interface Enc { fn enc(self) -> bytes; }\n         struct Token impl Enc { v: i32; \n\n             pub fn new() -> Self { return Token { v: 1 }; }\n             pub fn enc(self) -> bytes { return bytes(0); }\n         }\n         fn seal<T requires Enc>(x: T) -> i32 { return 0; }\n         entry fn main() -> i32 { return seal(\"nope\"); }\n",
     );
     assert!(
         ds.iter()
@@ -240,7 +232,7 @@ fn iface_object_implements_nothing() {
     // an interface-object value satisfies no bound —
     // only a concrete type with the members does
     let ds = diags_of(
-        "interface Enc { fn enc(self) -> bytes; }\n         class Token impl Enc { v: i32; \n\n             pub fn new() -> Self { return Token { v: 1 }; }\n             pub fn enc(self) -> bytes { return bytes(0); }\n         }\n         fn seal<T requires Enc>(x: T) -> i32 { return 0; }\n         entry fn main() -> i32 {\n             let w: Enc = Token::new();\n             return seal(w);\n         }\n",
+        "interface Enc { fn enc(self) -> bytes; }\n         struct Token impl Enc { v: i32; \n\n             pub fn new() -> Self { return Token { v: 1 }; }\n             pub fn enc(self) -> bytes { return bytes(0); }\n         }\n         fn seal<T requires Enc>(x: T) -> i32 { return 0; }\n         entry fn main() -> i32 {\n             let w: Enc = Token::new();\n             return seal(w);\n         }\n",
     );
     assert!(
         ds.iter().any(|d| d.contains("does not implement")),
@@ -279,7 +271,7 @@ fn method_bounds_parse_and_collect() {
     // a bounded method parses, collects, and compiles when uncalled —
     // the bound rides the method declaration
     let out = compile(
-        "interface Enc { fn enc(self) -> bytes; }\n         class Token impl Enc { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n         class W { v: i32; \n\n             fn new() -> Self { return Self { v: 0 }; }\n             fn wrap<T requires Enc>(self, x: T) -> i32 { return 0; }\n         }\n         entry fn main() -> i32 { let w: W = W::new(); return w.v; }\n",
+        "interface Enc { fn enc(self) -> bytes; }\n         struct Token impl Enc { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n         struct W { v: i32; \n\n             fn new() -> Self { return Self { v: 0 }; }\n             fn wrap<T requires Enc>(self, x: T) -> i32 { return 0; }\n         }\n         entry fn main() -> i32 { let w: W = W::new(); return w.v; }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
 }
@@ -355,9 +347,7 @@ fn alias_shadows_nothing_and_duplicate_names_diagnose() {
     // (the one-name law, per file): the second spelling errors,
     // citing the first's kind
     let ds = diags_of(
-        "struct S { v: i32 }\n\
-         type S = i64;\n\
-         entry fn main() -> i32 { return 0; }\n",
+        "struct S { pub v: i32 }\n         type S = i64;\n         entry fn main() -> i32 { return 0; }\n",
     );
     assert!(
         ds.iter().any(|d| d.contains("duplicate name `S`")
@@ -401,26 +391,26 @@ fn alias_head_params_are_a_parse_error_again() {
 
 #[test]
 fn one_name_one_decl_diagnoses_in_both_orders() {
-    // alias-vs-class, both orders — the row-vs-class shape (silent in
-    // the class-first order under the removed lift) cannot even parse
-    // now; a PLAIN alias colliding with a class diagnoses both ways,
+    // alias-vs-struct, both orders — the row-vs-struct shape (silent in
+    // the struct-first order under the removed lift) cannot even parse
+    // now; a PLAIN alias colliding with a struct diagnoses both ways,
     // each order citing the OTHER decl's kind
     for src in [
-        "class C { }\n type C = i64;\n entry fn main() -> i32 { return 0; }\n",
-        "type C = i64;\n class C { }\n entry fn main() -> i32 { return 0; }\n",
+        "struct C { }\n type C = i64;\n entry fn main() -> i32 { return 0; }\n",
+        "type C = i64;\n struct C { }\n entry fn main() -> i32 { return 0; }\n",
     ] {
         let ds = diags_of(src);
         assert!(
             ds.iter().any(|d| d.contains("duplicate name `C`")
-                && (d.contains("the class already declares it in this file")
+                && (d.contains("the struct already declares it in this file")
                     || d.contains("the alias already declares it in this file"))),
-            "alias x class must diagnose both orders: {ds:?}"
+            "alias x struct must diagnose both orders: {ds:?}"
         );
     }
     // alias-vs-generic-struct, both orders (the lifted leg-2 shape)
     for src in [
-        "struct W<T> { v: T }\n type W = i64;\n entry fn main() -> i32 { return 0; }\n",
-        "type W = i64;\n struct W<T> { v: T }\n entry fn main() -> i32 { return 0; }\n",
+        "struct W<T> { pub v: T }\n type W = i64;\n entry fn main() -> i32 { return 0; }\n",
+        "type W = i64;\n struct W<T> { pub v: T }\n entry fn main() -> i32 { return 0; }\n",
     ] {
         let ds = diags_of(src);
         assert!(

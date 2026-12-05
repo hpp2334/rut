@@ -2,7 +2,7 @@
 //! the boot primitives and their member contracts (the erasure
 //! primitive's statics are `opaque(..)` / `opaque::downcast<T>`) —
 //! with no `use` needed. EVERY fn is action and import-gated, and so
-//! is every opt-in class (`StackTrace`, `Weak`, the async pair): a
+//! is every opt-in struct (`StackTrace`, `Weak`, the async pair): a
 //! bare spelling names the `use core::{ .. }` fix. The type-name
 //! string itself is `opaque` since phase 2 (interner/boot/
 //! crossing in lockstep); the old boot/free call spellings are gone
@@ -56,16 +56,7 @@ fn builtins_resolve_with_no_use_statement() {
     // erasure primitive, its statics, the member calls. (The fns are
     // gated now — the ambient-vocabulary law; the miss table pins it.)
     let v = run_main(
-        "struct Point { x: i32; y: i32 }\n\
-         entry fn main() -> i32 {\n\
-             let b = opaque(Point { x: 3, y: 4 });\n\
-             let p = opaque::downcast<Point>(b);\n\
-             if (p == nil) { return 1; }\n\
-             let b2 = opaque(7);\n\
-             let n = opaque::downcast<i32>(b2);\n\
-             if (n == nil) { return 2; }\n\
-             return p!.x + p!.y + n!;\n\
-         }\n",
+        "struct Point { pub x: i32; pub y: i32 }\n         entry fn main() -> i32 {\n             let b = opaque(Point { x: 3, y: 4 });\n             let p = opaque::downcast<Point>(b);\n             if (p == nil) { return 1; }\n             let b2 = opaque(7);\n             let n = opaque::downcast<i32>(b2);\n             if (n == nil) { return 2; }\n             return p!.x + p!.y + n!;\n         }\n",
     );
     assert_eq!(v, 14);
 }
@@ -97,7 +88,7 @@ fn the_ambient_prelude_binds_the_vocabulary_beyond_the_gated_names() {
 }
 
 /// The import-gated core names (core's `pub` surface):
-/// EVERY fn and every opt-in class resolves ONLY through
+/// EVERY fn and every opt-in struct resolves ONLY through
 /// `use core::{ .. }` — the bare spelling names the fix exactly —
 /// while the engine's weave never consults user scope: the fused
 /// `for..of` over `[i32]` above and every launched host frame
@@ -111,12 +102,12 @@ fn the_gated_names_require_the_import() {
         // `impl` left the grammar (`impl I for T` is unparseable —
         // satisfaction is having the members): the head dies at the
         // item dispatcher
-        ("class C { }\nimpl Iterable<i32> for C { fn iterate(self, emit: fn(i32) -> bool) { } }\nentry fn main() -> i32 { for (let v of C { }) { } return 0; }\n", "expected a declaration, found `impl`"),
+        ("struct C { }\nimpl Iterable<i32> for C { fn iterate(self, emit: fn(i32) -> bool) { } }\nentry fn main() -> i32 { for (let v of C { }) { } return 0; }\n", "expected a declaration, found `impl`"),
         ("fn f(cx: RunContext) -> i32 { return cx.checkpoint() as i32; }\nentry fn main() -> i32 { return f(nil); }\n", "`RunContext` is not in scope"),
         ("fn make() -> ?Future<nil> { return nil; }\nentry fn main() -> i32 { let f = make(); return 0; }\n", "`Future` is not in scope"),
         ("use core::{ Future };\nfn make() -> ?Future<nil> { return nil; }\nentry fn main() -> i32 { let f = make(); return 0; }\n", ""),
         // the ambient-vocabulary flip: EVERY fn gates, the snapshot
-        // class with it — the miss spells the exact use fix
+        // struct with it — the miss spells the exact use fix
         ("entry fn main() -> i32 { panic(\"x\"); return 0; }\n", "`panic` is not in scope — `use core::{ panic }`"),
         ("entry fn main() -> i32 { let s = string_join([\"a\", \"b\"]); return s.len() as i32; }\n", "unknown function `string_join`"),
         ("entry fn main() -> i32 { let t = capture_stacktrace(); return t.len(); }\n", "`capture_stacktrace` is not in scope — `use core::{ capture_stacktrace }`"),
@@ -133,7 +124,7 @@ fn the_gated_names_require_the_import() {
             assert!(out.program.is_none(), "the bare spelling must not compile");
         } else {
             // the gated name resolves through the use: the closed
-            // a gated class sits in type position fine
+            // a gated struct sits in type position fine
             assert!(
                 out.diags.is_empty(),
                 "the imported Future type-checks: {:?}",
@@ -156,7 +147,7 @@ fn the_gated_names_require_the_import() {
     // with the import: the marked member compiles and for..of drives
     // it (the element type falls out of the marked member's signature)
     let v = run_main(
-        "use core::{ Future };\n         class CountUp { n: i32 = 0; \n fn new(n: i32) -> Self { return Self { n: n }; } \n\n             [iterable] fn iterate(self, emit: fn(i32) -> bool) {\n                 for (let i = 1; i <= self.n; i += 1) { if (!emit(i)) { return; } }\n             }\n         }\n         class Acc { total: i32 = 0; }\n         entry fn main() -> i32 {\n             let acc: ?Acc = Acc { };\n             for (let v of CountUp::new(4)) { acc!.total = acc!.total + v; }\n             return acc!.total;\n         }\n",
+        "use core::{ Future };\n         struct CountUp { n: i32 = 0; \n fn new(n: i32) -> Self { return Self { n: n }; } \n\n             [iterable] fn iterate(self, emit: fn(i32) -> bool) {\n                 for (let i = 1; i <= self.n; i += 1) { if (!emit(i)) { return; } }\n             }\n         }\n         struct Acc { total: i32 = 0; }\n         entry fn main() -> i32 {\n             let acc: ?Acc = Acc { };\n             for (let v of CountUp::new(4)) { acc!.total = acc!.total + v; }\n             return acc!.total;\n         }\n",
     );
     assert_eq!(v, 10);
 }

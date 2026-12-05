@@ -3,7 +3,7 @@
 //! surface — the binary's own names interner — so the text can never
 //! disagree with what links (one truth, two renderings; the text is
 //! generated, never hand-maintained). Canonical ordering (sorted decl
-//! sections) keeps the bytes deterministic. Classes are ordinary source
+//! sections) keeps the bytes deterministic. Structs are ordinary source
 //! now, so the generated editing entry is SOURCE-shaped (Impl mode) and
 //! rides at its own generated-entry name (`mod.entry.rut` — never the
 //! authored `mod.rut` the delivery law keeps source-free); the loader
@@ -16,7 +16,7 @@
 //! beside it. Structure lives in the rows, never in the grammar.
 //!
 //! The generation invariant is a GATE: a compiled group's emitted text
-//! must parse back clean (Impl mode — source classes) and re-state the
+//! must parse back clean (Impl mode — source structs) and re-state the
 //! same surface
 //! ([`decl_facts`]); a host tree's rows envelope must mount and lower
 //! to the same rows its file-tree form did ([`rows_agree`] over
@@ -26,7 +26,7 @@
 use rut_ast::parser::{parse_with_recover, Mode};
 use rut_ast::{Ast, FieldRef, ItemRef, MethodRef, ParamRef, TyRef};
 use rut_core::binary::Program;
-use rut_core::types::{TyKind, TypeId};
+use rut_core::types::{FieldVis, TyKind, TypeId};
 
 use crate::session::HostRow;
 
@@ -44,7 +44,7 @@ pub const ENTRY_HEADER: &str = "\
 /// surface. Flat by construction (the binary's surface rows carry no
 /// mod paths — a compiled group's mod tree is the rows envelope's
 /// truth); sections in fixed order, names sorted within each:
-/// record types — classes and structs (fields in declaration order —
+/// record types — structs (fields in declaration order —
 /// layout is positional — methods after), then free + generic fns, then the interfaces as
 /// comment lines (the surface carries an interface's generic COUNT,
 /// not parameter names, so a faithful re-spelling is impossible — the
@@ -60,7 +60,7 @@ pub(crate) fn render_program_entry(prog: &Program) -> String {
     let own = rut_core::link::own_scope(prog);
 
     let mut out = String::from(ENTRY_HEADER);
-    // ---- the record types (classes and structs), sorted by name
+    // ---- the record types (structs), sorted by name
     let mut records: Vec<&rut_core::binary::SurfaceType> = s
         .type_exports
         .iter()
@@ -72,8 +72,11 @@ pub(crate) fn render_program_entry(prog: &Program) -> String {
             continue;
         };
         let gens = generics_spelled(&t.params.iter().map(|&p| name(p)).collect::<Vec<_>>());
-        let fields: Vec<(String, String)> = match prog.types.kind(row_id) {
-            TyKind::Data { fields } => fields.iter().map(|f| (name(f.name), ty(f.ty))).collect(),
+        let fields: Vec<(String, String, bool)> = match prog.types.kind(row_id) {
+            TyKind::Data { fields } => fields
+                .iter()
+                .map(|f| (name(f.name), ty(f.ty), f.vis == FieldVis::Pub))
+                .collect(),
             _ => Vec::new(),
         };
         // a newtype renders DESUGARED — the wire's own shape (the one
@@ -81,10 +84,11 @@ pub(crate) fn render_program_entry(prog: &Program) -> String {
         // grammar's. Methods (the body's members) spell beside the
         // field, and a comment carries the construction fact the flag
         // arms.
-        let kw = if t.is_class { "class" } else { "struct" };
+        let kw = "struct";
         out.push_str(&format!("\npub {kw} {}{gens} {{\n", name(t.name)));
-        for (fname, fty) in &fields {
-            out.push_str(&format!("    {fname}: {fty};\n"));
+        for (fname, fty, is_pub) in &fields {
+            let vis = if *is_pub { "pub " } else { "" };
+            out.push_str(&format!("    {vis}{fname}: {fty};\n"));
         }
         if let Some(ih) = s.inherents.iter().find(|ih| ih.target == row_id) {
             if !fields.is_empty() {
@@ -97,7 +101,7 @@ pub(crate) fn render_program_entry(prog: &Program) -> String {
         out.push_str("}\n");
         if t.newtype {
             out.push_str(
-                "// constructed positional: this class is a newtype — `Name(x)` mints the inner\n",
+                "// constructed positional: this struct is a newtype — `Name(x)` mints the inner\n",
             );
         }
     }
@@ -190,18 +194,15 @@ fn entry_row_id(
     }
 }
 
-/// Render a type export as a record body: every class, plus every
-/// STRUCT declaration. Enums and aliases stay out (an alias row points
-/// at its target's name, not its own; a re-exported struct is the
-/// target's row, not a new declaration).
+/// Render a type export as a record body: every struct. Enums and
+/// aliases stay out (an alias row points at its target's name, not its
+/// own; a re-exported struct is the target's row, not a new
+/// declaration).
 fn is_entry_record(
     prog: &Program,
     t: &rut_core::binary::SurfaceType,
     own: Option<rut_core::ScopeId>,
 ) -> bool {
-    if t.is_class {
-        return true;
-    }
     let Some(id) = entry_row_id(t, own) else {
         return false;
     };
@@ -243,8 +244,8 @@ fn method_line(
         rut_core::binary::MARKER_CONSTRUCTOR => " /* [constructor] */".to_string(),
         _ => String::new(),
     };
-    // a source-shaped class member needs a body (classes are source now);
-    // the empty block is the editing entry's inert implementation — the
+    // a source-shaped struct member needs a body; the empty block is the
+    // editing entry's inert implementation — the
     // compiled body is the linking truth
     format!(
         "    pub fn {}{mgens}({ps}){ret} {{ }}{marker}\n",
@@ -365,7 +366,7 @@ fn facts_of_program(prog: &Program) -> std::collections::BTreeSet<String> {
                 .collect(),
             _ => Vec::new(),
         };
-        let kind = if t.is_class { "class" } else { "struct" };
+        let kind = "struct";
         let head = format!("{kind} {}<{}>", name(t.name), gens.join(","));
         // a newtype states its DESUGARED shape — the wire's own
         // one-field descriptor (`inner`), exactly what the rendered
@@ -501,21 +502,9 @@ fn facts_of_text(text: &str) -> Result<std::collections::BTreeSet<String>, Strin
 fn facts_of_items(ast: &Ast, items: &[ItemRef], facts: &mut std::collections::BTreeSet<String>) {
     for &it in items {
         match it {
-            ItemRef::Class(h) => {
-                let c = h.get(ast);
-                class_facts(
-                    ast,
-                    "class",
-                    c.name.ident,
-                    &c.generics,
-                    &c.fields,
-                    &c.methods,
-                    facts,
-                );
-            }
             ItemRef::Struct(h) => {
                 let c = h.get(ast);
-                class_facts(
+                struct_facts(
                     ast,
                     "struct",
                     c.name.ident,
@@ -578,9 +567,9 @@ fn facts_of_items(ast: &Ast, items: &[ItemRef], facts: &mut std::collections::BT
     }
 }
 
-/// The class/struct fact lines: the type head (fields in declaration
+/// The struct fact lines: the type head (fields in declaration
 /// order), then one method line per member.
-fn class_facts(
+fn struct_facts(
     ast: &Ast,
     kind: &str,
     name: rut_core::IdentId,

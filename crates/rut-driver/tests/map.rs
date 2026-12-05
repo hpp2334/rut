@@ -213,7 +213,7 @@ fn a_data_literal_still_takes_field_names() {
 fn a_generic_template_admits_its_key_at_the_instantiation() {
     // the template lays out `map<#T, i32>` — the placeholder key is
     // legal while the template is being laid out
-    let shape = "class Bag<T> {\n\
+    let shape = "struct Bag<T> {\n\
                  \x20   m: map<T, i32>;\n\
                  }\n";
     assert_clean(shape);
@@ -251,7 +251,7 @@ fn a_record_literal_head_must_be_a_record_or_map() {
     let ds = diags_of("fn f() {\n    let x = i32{ 1: 2 };\n}\n");
     assert!(
         ds.iter()
-            .any(|d| d.contains("a record literal's head must be a struct, class, or map")),
+            .any(|d| d.contains("a record literal's head must be a struct or a map")),
         "an i32 head names the legal heads: {ds:?}"
     );
 }
@@ -754,14 +754,14 @@ fn a_destructured_user_iterable_keeps_the_capture_abi() {
     // header's field reads must not consume the capture registers, and
     // a same-named enclosing local must not shadow a destructured name.
     let n = run_i32(
-        "class Pairs {\n\
+        "struct Pairs {\n\
          \x20   fn new() -> Self { return Self { }; }\n\
          \x20   [iterable] fn iterate(self, emit: fn((i32, i32)) -> bool) {\n\
          \x20       if (!emit((1, 2))) { return; }\n\
          \x20       emit((3, 4));\n\
          \x20   }\n\
          }\n\
-         class Acc { total: i32 = 0; }\n\
+         struct Acc { total: i32 = 0; }\n\
          entry fn main() -> i32 {\n\
          \x20   let acc: ?Acc = Acc { };\n\
          \x20   let a = 99;\n\
@@ -808,7 +808,7 @@ fn a_non_map_destructured_loop_binds_every_name() {
 fn map_in_a_generic_fn_class_and_alias() {
     let n = run_i32(
         "type Ages = map<str, i32>;\n\
-         class Bag<T> { m: map<T, i32>; }\n\
+         struct Bag<T> { m: map<T, i32>; }\n\
          fn one<T>(k: T) -> map<T, i32> {\n\
          \x20   let m: map<T, i32> = map<T, i32>{};\n\
          \x20   m[k] = 1;\n\

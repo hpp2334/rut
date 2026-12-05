@@ -1,7 +1,7 @@
 //! The `str` members `code_at`/`starts_with` (the sequence vocabulary
 //! that survived the ambient-vocabulary flip — the fused host-side
 //! `scan` member retired with it; json now walks codepoints in-language
-//! through its own `class_scan` helper). The tests pin the members'
+//! through its own `struct_scan` helper). The tests pin the members'
 //! semantics over ASCII and non-ASCII text. (The builder half of the
 //! old phase's surface left core
 //! with the host strbuild pkg — `strbuild_pkg.rs` pins it now.)

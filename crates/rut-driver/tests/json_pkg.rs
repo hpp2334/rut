@@ -610,7 +610,7 @@ fn user_type_implements_declared() {
 // and the writer's chunk-buffer shape (unit pins through the public
 // surface; the Rust side computes the expectations independently) ----
 
-/// the expected per-codepoint class for `classify_one`, computed HERE.
+/// the expected per-codepoint struct for `classify_one`, computed HERE.
 /// The rut ladder is: digit probe, ws probe, in-string probe — so the
 /// ws trio answers 'w' even though it is ALSO a raw control in-string
 /// (the dual classification the LUT experiment's bit 1|16 had to
@@ -622,7 +622,7 @@ fn expect_class(cp: u32) -> char {
         return 'd';
     }
     match cp {
-        // the quote and the backslash are in-string classes first
+        // the quote and the backslash are in-string structs first
         0x22 => return 'q',
         0x5C => return 'e',
         // whitespace (the ws probe fires before the in-string one)
@@ -643,7 +643,7 @@ fn reader_byte_classification_total() {
     }
     let mut vm = vm_at(PKG);
     let out: String = vm.call("classify_report", ()).unwrap();
-    assert_eq!(out.len(), 256, "one class char per codepoint");
+    assert_eq!(out.len(), 256, "one struct char per codepoint");
     assert_eq!(out, want, "total byte classification");
 }
 
@@ -663,7 +663,7 @@ fn reader_byte_classification_more() {
     }
     let mut vm = vm_at(PKG);
     let out: String = vm.call("classify_more_report", ()).unwrap();
-    assert_eq!(out.len(), 256, "one class char per codepoint");
+    assert_eq!(out.len(), 256, "one struct char per codepoint");
     assert_eq!(out, want, "total comma/closer classification");
 }
 

@@ -126,7 +126,7 @@ fn recovered_fixture_member_slots() {
         "    return y;\n",
         "}\n",
         "\n",
-        "class Pt {\n",
+        "struct Pt {\n",
         "    x: i64;\n",
         "    :: f64;\n", // broken FIELD beside good ones
         "    y: i64;\n",
@@ -153,8 +153,8 @@ fn recovered_fixture_member_slots() {
         .collect();
     assert_eq!(param_kinds, vec!["error", "param"], "{param_kinds:?}");
 
-    // the class ALLOCATED with its field hole beside the survivors
-    let ItemRef::Class(ch) = items[1] else {
+    // the struct ALLOCATED with its field hole beside the survivors
+    let ItemRef::Struct(ch) = items[1] else {
         panic!()
     };
     let c = ch.get(ast);

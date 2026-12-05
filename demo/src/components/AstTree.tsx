@@ -12,7 +12,7 @@
 
 import { memo, useEffect, useState } from "react";
 import type {
-  AstBound, AstFPart, AstMember, AstNode, AstSeg, AstStructField,
+  AstBound, AstFPart, AstMember, AstNode, AstRecordField, AstSeg,
   BinOpTag, Span2, UnOpTag, VisTag,
 } from "../wasm/rut-api";
 
@@ -65,7 +65,7 @@ type Row =
   | { label: string; text: string; node: AstNode } // labeled node line
   | { label: string; items: string[] } // bullet list of derived strings
   | { label: string; list: AstNode[] } // indented list of nodes
-  | { label: string; fields: AstStructField[] };
+  | { label: string; fields: AstRecordField[] };
 
 function rowsOf(n: AstNode, src: string): Row[] {
   switch (n.kind) {
@@ -101,9 +101,10 @@ function rowsOf(n: AstNode, src: string): Row[] {
         { label: "name", text: n.name },
         { label: "members", items: n.members.map(textOfMember) },
       ];
-    case "Class":
+    case "Struct":
       return [
         { label: "vis", text: VIS_LABEL[n.vis] },
+        ...(n.linkage ? [{ label: "linkage", text: n.linkage }] : []),
         { label: "name", text: n.name },
         ...(n.generics ? [{ label: "generics", items: n.generics }] : []),
         { label: "fields", list: n.fields },
@@ -116,12 +117,6 @@ function rowsOf(n: AstNode, src: string): Row[] {
         { label: "vis", text: VIS_LABEL[n.vis] },
         { label: "name", text: n.name },
         ...(n.generics ? [{ label: "generics", items: n.generics }] : []),
-        { label: "methods", list: n.methods },
-      ];
-    case "Impl":
-      return [
-        ...(n.generics ? [{ label: "generics", items: n.generics }] : []),
-        { label: "target", node: n.target },
         { label: "methods", list: n.methods },
       ];
     case "Fn":
@@ -145,30 +140,10 @@ function rowsOf(n: AstNode, src: string): Row[] {
         { label: "params", list: n.params },
         ...(n.ret ? [{ label: "ret", node: n.ret }] : []),
       ];
-    case "SurfaceStruct":
+    case "Primitive":
       return [
-        { label: "vis", text: VIS_LABEL[n.vis] },
-        { label: "name", text: n.name },
-        { label: "fields", list: n.fields },
-      ];
-    case "BuiltinTy":
-      return [
-        { label: "vis", text: VIS_LABEL[n.vis] },
-        { label: "linkage", text: n.linkage },
-        { label: "name", text: n.name },
-        ...(n.generics ? [{ label: "generics", items: n.generics }] : []),
-        { label: "members", list: n.members },
-      ];
-    case "BuiltinPrimitive":
-      return [
-        { label: "linkage", text: n.linkage },
         { label: "name", text: n.name },
         { label: "members", list: n.members },
-      ];
-    case "BuiltinImpl":
-      return [
-        { label: "prim", text: n.prim },
-        { label: "methods", list: n.methods },
       ];
     case "Error":
       return n.diag ? [{ label: "diag", text: n.diag }] : [];
@@ -335,21 +310,10 @@ function rowsOf(n: AstNode, src: string): Row[] {
       return [{ label: "expr", node: n.expr }];
     case "FStr":
       return [{ label: "parts", items: n.parts.map(textOfFPart) }];
-    case "Struct":
-      // one wire kind, two shapes: the `{ .. }` literal expression vs
-      // the field-only struct decl
-      if ("ty" in n) {
-        return [
-          { label: "ty", node: n.ty },
-          { label: "fields", fields: n.fields },
-        ];
-      }
+    case "Record":
       return [
-        { label: "vis", text: VIS_LABEL[n.vis] },
-        { label: "name", text: n.name },
-        ...(n.generics ? [{ label: "generics", items: n.generics }] : []),
-        { label: "fields", list: n.fields },
-        { label: "methods", list: n.methods },
+        { label: "ty", node: n.ty },
+        { label: "fields", fields: n.fields },
       ];
     case "ArrayLit":
       return [{ label: "elems", list: n.elems }];

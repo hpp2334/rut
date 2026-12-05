@@ -326,7 +326,7 @@ fn the_run_help_names_the_cache_law_and_the_debug_door() {
 // serves the body at load (the mirror-seed law). The miss and the hit
 // must behave identically — run 1 replays the very bytes run 2 will.
 
-/// A generic dep world: `gen` owns a generic class, `app` instantiates
+/// A generic dep world: `gen` owns a generic struct, `app` instantiates
 /// it across the package line. The manifests ride multi-line — the
 /// source-zip rewrite drops wire rows line-wise.
 fn generic_dep_world(tag: &str, gen_manifest: &str) -> (PathBuf, rut_testkit::Scratch) {
@@ -336,7 +336,7 @@ fn generic_dep_world(tag: &str, gen_manifest: &str) -> (PathBuf, rut_testkit::Sc
     write(
         &gen,
         "src/mod.rut",
-        r#"pub class Box<T> {
+        r#"pub struct Box<T> {
     v: T,
 
 

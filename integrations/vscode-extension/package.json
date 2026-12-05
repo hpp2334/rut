@@ -90,8 +90,8 @@
                     "enumMember": [
                         "variable.other.enummember"
                     ],
-                    "class": [
-                        "entity.name.type.class"
+                    "struct": [
+                        "entity.name.type.struct"
                     ],
                     "namespace": [
                         "entity.name.namespace"

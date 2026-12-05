@@ -6,14 +6,14 @@ Reference counting frees an object when its strong count reaches zero
 rule instead of hiding it behind a collector: the heap stays trivially
 simple, destructors stay exactly deterministic, and `Weak<T>` gives the
 two shapes that cause accidental cycles — back-pointers and caches — a
-first-class answer.
+first-struct answer.
 
 ## Cycle policy
 
 | Rule | Content |
 |---|---|
 | No collector | No mark bits, no colors, no pauses beyond destructor chains. What leaks leaks wholly and predictably. |
-| Resource holders | Classes holding resources (`[disposal]` members, host boxes) must **not** participate in strong cycles. |
+| Resource holders | Structs holding resources (`[disposal]` members, host boxes) must **not** participate in strong cycles. |
 | Back-pointers | Parent/child and observer shapes take a `Weak` back-pointer. |
 | Pure-data cycles | Harmless — memory only, freed wholesale at teardown. |
 | Lints | The compiler may warn on obvious self-reference (a value stored into its own field through a handle path); general cycle detection stays out of scope. |
@@ -23,14 +23,14 @@ back-pointers) as well as through collections.
 
 ## `Weak<T>`
 
-`Weak<T>` is a source class in `core` over `core_host`'s weak rows. A
+`Weak<T>` is a source struct in `core` over `core_host`'s weak rows. A
 private `opaque` field holds the weak side cell — the referent's slot
 word, **unretained**: a weak never
 keeps anything alive, and a path through a `Weak` does not close a
 strong cycle.
 
 `Weak` is core's `pub` surface: spell
-`use core::{ Weak };` to bring the class in
+`use core::{ Weak };` to bring the struct in
 ([core and the swappable packages](stdlib.md)). A bare `Weak` does not
 compile — the diagnostic is
 `` `Weak` is not in scope — `use core::{ Weak }` ``.
@@ -39,7 +39,7 @@ compile — the diagnostic is
 use core::{ Weak };
 use ink::{ Logger };
 
-class Node {
+struct Node {
     value: u32;
     next: ?Node;          // strong — keeps the tail alive
 
@@ -69,11 +69,11 @@ node 1
 
 ### Construction — `Weak::new(v)`
 
-- Construction is a **class method**; there is no type bound. `T` may
+- Construction is a **struct method**; there is no type bound. `T` may
   be any type — `Weak<i32>` compiles, and `Weak::new(3)` traps at
   runtime: *"weak needs a reference type"*. A `fn` value and a
   non-reference cell are the same runtime trap.
-- Works over **any cell**: a class, struct, `[T]`, enum, `str`,
+- Works over **any cell**: a struct, `[T]`, enum, `str`,
   `bytes`, a user `opaque` box, or a host box.
 - `Weak::new(nil)` traps ("weak on nil").
 - **`Weak::new(v)` consumes the argument's temporary** and nulls its
@@ -86,7 +86,7 @@ node 1
   use core::{ Weak };
   use ink::{ Logger };
 
-  struct Payload { n: i32; }
+  struct Payload { pub n: i32; }
 
   fn make() -> Payload { return Payload { n: 1 }; }
 
@@ -125,8 +125,8 @@ dispose body that calls `upgrade()` sees `nil`, with no window:
 ```rut
 use core::{ DisposalContext, Weak };
 
-class Node  { child: ?Node; }
-class Child { back: ?Weak<Node>; 
+struct Node  { child: ?Node; }
+struct Child { back: ?Weak<Node>; 
 
     [disposal] fn release(self, cx: DisposalContext) {
         // the parent's death released self through the field walk,

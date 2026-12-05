@@ -1,5 +1,5 @@
 //! Composite literals: f-strings (the concat desugaring),
-//! struct literals (every field initialized), array literals,
+//! record literals (every field initialized), array literals,
 //! and closures (by-value captures with the v1 capture
 //! scan).
 
@@ -194,12 +194,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(part_regs)
     }
 
-    // ---- literals: struct / array ----
+    // ---- literals: record / array ----
 
     // ---- the newtype call construction ----
     //
     // `JsonI64(64)`, `Tail([1, 2])`, `Converter<i32>("64")` — the
-    // positional one-field class's compiler-provided constructor. THE
+    // positional one-field struct's compiler-provided constructor. THE
     // manufacture mechanism for everything satisfaction can't reach: a
     // wrapper comes into being only where a constructor is spelled —
     // never auto-inserted, never forwarded (the wrapper exposes exactly
@@ -228,13 +228,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // the wrapped type, as the decl spells it — the synthesized
         // `inner` field's node (the desugared decl's single field)
         let field_node = match d.node {
-            ItemRef::Class(ch) if ch.get(self.ctx.ast).fields.len() == 1 => {
+            ItemRef::Struct(ch) if ch.get(self.ctx.ast).fields.len() == 1 => {
                 ch.get(self.ctx.ast).fields[0]
             }
             _ => {
                 self.ctx.err(
                     sp,
-                    format!("`{}` is not a newtype class", self.ctx.name(name)),
+                    format!("`{}` is not a newtype struct", self.ctx.name(name)),
                 );
                 return Err(());
             }
@@ -242,7 +242,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let FieldRef::Field(fdh) = field_node else {
             self.ctx.err(
                 sp,
-                format!("`{}` is not a newtype class", self.ctx.name(name)),
+                format!("`{}` is not a newtype struct", self.ctx.name(name)),
             );
             return Err(());
         };
@@ -394,7 +394,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// constructor at a distance. A concrete wrapper's layout is the
     /// carried row (the `inner` field descriptor); a generic one lays
     /// the mirror instantiation out of the template's placeholder field
-    /// and routes the bodies request to the owner (the linkable-classes
+    /// and routes the bodies request to the owner (the linkable-structs
     /// machinery — nothing new).
     pub(crate) fn compile_extern_newtype_ctor(
         &mut self,
@@ -414,7 +414,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             );
             return Err(());
         }
-        // the generic form first: the template answers (a generic class
+        // the generic form first: the template answers (a generic struct
         // rides `extern_generics` too — the generic arm answers before
         // the concrete row)
         if let Some(g) = self.ctx.extern_generics.get(&name).cloned() {
@@ -423,7 +423,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 _ => {
                     self.ctx.err(
                         sp,
-                        format!("`{}` is not a newtype class", self.ctx.name(name)),
+                        format!("`{}` is not a newtype struct", self.ctx.name(name)),
                     );
                     return Err(());
                 }
@@ -561,7 +561,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let Some((ty, fty)) = ty.zip(fty) else {
             self.ctx.err(
                 sp,
-                format!("`{}` is not a newtype class", self.ctx.name(name)),
+                format!("`{}` is not a newtype struct", self.ctx.name(name)),
             );
             return Err(());
         };
@@ -647,7 +647,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             (TyKind::Opt { elem: a }, TyKind::Opt { elem: b }) => {
                 self.unify_template_field(a, b, params, subst)
             }
-            // two instantiations of one generic class unify element-wise
+            // two instantiations of one generic struct unify element-wise
             // (`Vec<#T>` against `Vec<JsonI64>` — the wrapper-construction
             // inference at a consumer); the FIELD-WISE walk answers even
             // when neither row is in `inst_data` (a template's stamped
@@ -753,7 +753,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         base(&ta) == base(&tb)
     }
 
-    /// `field` and `arg` are instantiations of the SAME generic class:
+    /// `field` and `arg` are instantiations of the SAME generic struct:
     /// unify their arguments element-wise. `false` when either side is
     /// not an instantiation or the heads differ.
     fn unify_inst_pair(
@@ -780,14 +780,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         true
     }
 
-    pub(crate) fn compile_struct(
+    pub(crate) fn compile_record_lit(
         &mut self,
         ty: TyRef,
         fields: Vec<FieldInit>,
         expected: Option<TypeId>,
         sp: rut_lexer::span::Span,
     ) -> TcResult<TypeId> {
-        // `Self` binds inside class bodies. A generic head
+        // `Self` binds inside struct bodies. A generic head
         // spelled WITHOUT its arguments (`M { .. }` where `M` is generic)
         // takes them from the expected instantiation — the literal types
         // against its annotation or return (`let m: M<i64, ?Item> = M { .. }`)
@@ -835,21 +835,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             .iter()
             .find(|(_, d)| d.ty == sty)
             .map(|(n, d)| (*n, d.clone()));
-        let (dname, kind, field_list, class_subst) = if let Some((dname, cargs)) = inst.clone() {
+        let decl_name = inst
+            .as_ref()
+            .map(|(n, _)| *n)
+            .or_else(|| local.as_ref().map(|(n, _)| *n));
+        let (field_list, struct_subst, cross_package) = if let Some((dname, cargs)) = inst.clone() {
             match self.ctx.find_data(dname).cloned() {
                 Some(d) => {
-                    let class_subst: Vec<(IdentId, TypeId)> = d
+                    let struct_subst: Vec<(IdentId, TypeId)> = d
                         .generics
                         .iter()
                         .cloned()
                         .zip(cargs.iter().cloned())
                         .collect();
                     let field_nodes: Vec<FieldRef> = match d.node {
-                        ItemRef::Struct(sh) => sh.get(self.ctx.ast).fields.clone(),
-                        ItemRef::Class(ch) => ch.get(self.ctx.ast).fields.clone(),
+                        ItemRef::Struct(ch) => ch.get(self.ctx.ast).fields.clone(),
                         _ => Vec::new(),
                     };
-                    let saved_subst = std::mem::replace(&mut self.subst, class_subst.clone());
+                    let saved_subst = std::mem::replace(&mut self.subst, struct_subst.clone());
                     let saved_self = self.self_ty;
                     self.self_ty = Some(sty);
                     // the field types resolve in the DECL's module (phase 3)
@@ -867,7 +870,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     self.ctx.cur_mod = saved_mod;
                     self.subst = saved_subst;
                     self.self_ty = saved_self;
-                    (dname, d.kind, list, class_subst)
+                    (list, struct_subst, false)
                 }
                 // a foreign generic's mirror: the row IS the layout — its
                 // fields resolved under the caller's substitution at the
@@ -890,27 +893,51 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     };
                     let desc = desc.clone();
                     (
-                        dname,
-                        crate::check::DataKind::Struct,
                         desc.into_iter().map(|f| (f.name, f.ty, None)).collect(),
                         Vec::new(),
+                        false,
                     )
                 }
             }
-        } else if let Some((dname, d)) = local {
+        } else if let Some((_, d)) = local {
             let list = d.fields.iter().map(|(n, t, i, _)| (*n, *t, *i)).collect();
-            (dname, d.kind, list, Vec::new())
+            (list, Vec::new(), false)
         } else {
-            return self.compile_struct_extern(sty, fields, sp);
+            // a used (non-generic) record: the layout is the copied type
+            // descriptor; field names compare by string (separate ASTs
+            // intern separately), and cross-package field defaults are not
+            // carried. The carried `FieldVis` rows are the visibility
+            // answer (the all-fields gate below).
+            if self.ctx.ty_is_err(sty) {
+                return Err(());
+            }
+            let TyKind::Data { fields: desc } = self.ctx.types.kind(sty).clone() else {
+                self.ctx
+                    .err(sp, "a record literal's head must be a struct or a map");
+                return Err(());
+            };
+            (
+                desc.into_iter().map(|f| (f.name, f.ty, None)).collect(),
+                Vec::new(),
+                true,
+            )
         };
-        // classes have no outside literal — RELAXED in the
-        // two-pkg store batch: the store's and the app's boot turns
-        // construct their containers directly (`World { .. }`, the spikes'
-        // `Source<str> { .. }`), so the instance literal is the
-        // constructor surface everywhere now. The every-field-covered law
-        // below still holds; struct vs class changes nothing at the
-        // literal any more (`kind` stays for the extern path).
-        let _ = kind;
+        // THE LITERAL LAW — the whole shape must be visible: every
+        // declared field takes the one visibility door; the first
+        // invisible field in declaration order seals the literal here.
+        let ty_name = self.ctx.type_name(sty).to_string();
+        for (fname, _, _) in &field_list {
+            if self.ctx.field_vis_err(sty, *fname).is_some() {
+                self.ctx.err(
+                    sp,
+                    format!(
+                        "struct `{ty_name}` is sealed here — field `{}` is not visible; a record literal needs every field visible (construct through `{ty_name}`'s struct methods)",
+                        self.ctx.name(*fname)
+                    ),
+                );
+                return Err(());
+            }
+        }
         // every field initialized (any order, by name) or has an initializer;
         // collect each field value in a register, then mint the
         // whole record with one MakeRecord (no NewCell/SetF/MovRef sequence)
@@ -928,28 +955,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let Some(fidx) = field_list.iter().position(|(n, _, _)| n == fname) else {
                 self.ctx.err(
                     v.span(self.ctx.ast),
-                    format!(
-                        "`{}` has no field `{}`",
-                        self.ctx.name(dname),
-                        self.ctx.name(*fname)
-                    ),
+                    format!("`{}` has no field `{}`", ty_name, self.ctx.name(*fname)),
                 );
                 return Err(());
             };
-            // the member-visibility law: NAMING a field in a literal is
-            // the read+write in one — the spelling takes the dial
-            // (struct literals are exempt, the fields always-pub)
-            if let Some(msg) = self.ctx.field_vis_err(sty, *fname) {
-                self.ctx.err(v.span(self.ctx.ast), msg);
-                return Err(());
-            }
             if set[fidx] {
                 self.ctx.err(
                     v.span(self.ctx.ast),
                     format!(
                         "duplicate field `{}` in the `{}` literal",
                         self.ctx.name(*fname),
-                        self.ctx.name(dname)
+                        ty_name
                     ),
                 );
                 return Err(());
@@ -976,27 +992,42 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if !set[fidx] {
                 match init {
                     None => {
-                        // the every-field-covered law: an omitted
-                        // field is legal only when the field declares
-                        // an initializer — no silent zero-fill
-                        self.ctx.err(
-                            sp,
-                            format!(
-                            "missing field `{}` in the `{}` literal (the every-field-covered law)",
-                            self.ctx.name(*fname), self.ctx.name(dname)
-                        ),
-                        );
+                        if cross_package {
+                            self.ctx.err(sp, format!(
+                                "record `{}` from another package must initialize every field — `{}` is missing (cross-package field defaults are not carried)",
+                                ty_name, self.ctx.name(*fname)
+                            ));
+                        } else {
+                            // the every-field-covered law: an omitted
+                            // field is legal only when the field declares
+                            // an initializer — no silent zero-fill
+                            self.ctx.err(
+                                sp,
+                                format!(
+                                "missing field `{}` in the `{}` literal (the every-field-covered law)",
+                                self.ctx.name(*fname), ty_name
+                            ),
+                            );
+                        }
                         return Err(());
                     }
                     Some(init) => {
-                        // initializers are class code: resolve under the class subst,
+                        // initializers are struct code: resolve under the struct subst,
                         // in the decl's module (phase 3)
-                        let saved_subst = std::mem::replace(&mut self.subst, class_subst.clone());
+                        let saved_subst = std::mem::replace(&mut self.subst, struct_subst.clone());
                         let saved_self = self.self_ty;
                         let saved_mod = self.ctx.cur_mod.clone();
-                        if let Some((_, d)) = self.ctx.datas.iter().find(|(n, _)| *n == dname) {
-                            self.ctx.cur_mod =
-                                self.ctx.mod_of(d.node.span(self.ctx.ast)).to_string();
+                        if let Some(dn) = decl_name {
+                            if let Some(d) = self
+                                .ctx
+                                .datas
+                                .iter()
+                                .find(|(n, _)| *n == dn)
+                                .map(|(_, d)| d.clone())
+                            {
+                                self.ctx.cur_mod =
+                                    self.ctx.mod_of(d.node.span(self.ctx.ast)).to_string();
+                            }
                         }
                         self.self_ty = Some(sty);
                         let t = self.compile_expr(*init, Some(*fty));
@@ -1152,115 +1183,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(sty)
     }
 
-    /// Record literal for a USED struct: the layout is
-    /// the copied type descriptor; field names compare by string (separate
-    /// ASTs intern separately), and field defaults from other modules are not carried.
-    ///
-    /// The member-visibility law holds here STRUCTURALLY, no dial read:
-    /// a used (non-generic) CLASS never reaches this arm (the
-    /// `extern_classes` check below refuses the instance literal —
-    /// construction is the class's own statics, each phase-1 gated), and
-    /// a used STRUCT's fields stamp `Pub` AT THE STAMP (the always-pub
-    /// exemption folded into the carried rows), so every field the
-    /// descriptor carries may be spelled. A used GENERIC class's literal
-    /// routes through `compile_struct`'s mirror arm (the instantiation
-    /// row IS the layout) — the carried dial gates it there, like every
-    /// field lane.
-    fn compile_struct_extern(
-        &mut self,
-        sty: TypeId,
-        fields: Vec<FieldInit>,
-        sp: rut_lexer::span::Span,
-    ) -> TcResult<TypeId> {
-        // the quiet-audit law: a poison `sty` names no layout — the
-        // entry verdict would mint a second diagnostic FROM the poison
-        // row (quoting `<err>`, e.g. the bare-generic literal
-        // `Wrap { .. }` whose spelling already failed). Silent skip.
-        if self.ctx.ty_is_err(sty) {
-            return Err(());
-        }
-        let TyKind::Data { fields: desc } = self.ctx.types.kind(sty).clone() else {
-            self.ctx.err(
-                sp,
-                "a record literal's head must be a struct, class, or map",
-            );
-            return Err(());
-        };
-        if self.ctx.extern_classes.contains(&sty) {
-            self.ctx.err(sp, format!(
-                "classes have no instance literal — construct through a class method (`{}::new(..)`)",
-                self.ctx.type_name(sty)
-            ));
-            return Err(());
-        }
-        let n = desc.len();
-        let mut val_regs: Vec<Option<u16>> = vec![None; n];
-        for fi in &fields {
-            let Some(field) = fi.field else {
-                self.ctx.err(
-                    fi.key.span(self.ctx.ast),
-                    "a struct literal's field name must be an identifier",
-                );
-                return Err(());
-            };
-            let (fname, v) = (&field.ident, &fi.value);
-            let Some(fidx) = desc.iter().position(|f| f.name == *fname) else {
-                self.ctx.err(
-                    v.span(self.ctx.ast),
-                    format!(
-                        "`{}` has no field `{}`",
-                        self.ctx.type_name(sty),
-                        self.ctx.name(*fname)
-                    ),
-                );
-                return Err(());
-            };
-            let fty = desc[fidx].ty;
-            let t = self.compile_expr(*v, Some(fty))?;
-            // the quiet-audit law: a poison field (or a poison value)
-            // skips the verdict
-            if t != fty && !self.ctx.ty_is_err(t) && !self.ctx.ty_is_err(fty) {
-                self.ctx.err(
-                    v.span(self.ctx.ast),
-                    format!(
-                        "field `{}` is `{}`, found `{}`",
-                        self.ctx.name(*fname),
-                        self.ctx.type_name(fty),
-                        self.ctx.type_name(t)
-                    ),
-                );
-            }
-            val_regs[fidx] = Some(self.last_reg);
-        }
-        if let Some(missing) = desc
-            .iter()
-            .zip(&val_regs)
-            .find(|(_, r)| r.is_none())
-            .map(|(f, _)| f.name)
-        {
-            self.ctx.err(sp, format!(
-                "record `{}` from another module must initialize every field — `{}` is missing (cross-module field defaults are not carried)",
-                self.ctx.type_name(sty), self.ctx.name(missing)
-            ));
-            return Err(());
-        }
-        let vals: Vec<u16> = val_regs.into_iter().map(|r| r.unwrap()).collect();
-        let dst = self.new_reg(sty);
-        {
-            let (argv_off, argc) = self.pool_args(&(vals));
-            self.emit(
-                Op::MakeRecord {
-                    dst,
-                    ty: sty,
-                    argv_off,
-                    argc,
-                },
-                sp.lo,
-            );
-        }
-        Ok(sty)
-    }
-
     pub(crate) fn compile_array_lit(
         &mut self,
         elems: Vec<ExprRef>,
@@ -1316,7 +1238,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     /// `[v; n]` — the repeat construction: `ArrNew` for n
     /// slots, then a fill loop storing `v` into each. A scalar/nil fill is
-    /// the memset-class op (the store is a plain slot move); a ref fill
+    /// the memset-struct op (the store is a plain slot move); a ref fill
     /// copies the cell handle n times — every slot aliases the one cell.
     pub(crate) fn compile_array_repeat(
         &mut self,
@@ -1729,7 +1651,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 }
             }
-            ExprRef::Struct(h) => {
+            ExprRef::Record(h) => {
                 let (ty, fields) = {
                     let n = h.get(self.ctx.ast);
                     (n.ty, n.fields.clone())
@@ -1996,7 +1918,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 }
             }
-            ExprRef::Struct(h) => {
+            ExprRef::Record(h) => {
                 let (ty, fields) = {
                     let n = h.get(self.ctx.ast);
                     (n.ty, n.fields.clone())

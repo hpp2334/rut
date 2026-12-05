@@ -143,10 +143,10 @@ fn a_value_position_offers_the_fn_and_ctor_imports() {
         actions[0]
     );
     assert_eq!(actions[0]["kind"], "quickfix", "{}", actions[0]);
-    // the class row: an unbound ctor call
+    // the struct row: an unbound ctor call
     let ctor = "entry fn main() -> nil {\n    Flow();\n}\n";
     let actions = s.actions_at(uri, ctor, "Flow", 1);
-    assert_eq!(actions.len(), 1, "the class row's action: {actions:?}");
+    assert_eq!(actions.len(), 1, "the struct row's action: {actions:?}");
     assert_eq!(actions[0]["title"], "use flow::Flow;", "{}", actions[0]);
 }
 

@@ -7,7 +7,7 @@ use super::legend::TokenType;
 
 /// Sort by start; drop empty and overlapping spans. At equal starts the
 /// entry pushed LAST wins (the AST pass runs after the token pass, so
-/// identifier classes beat literal classes there); stable sort keeps the
+/// identifier structs beat literal structs there); stable sort keeps the
 /// push order inside a group.
 pub(crate) fn finalize(mut raw: Vec<(Span, TokenType)>) -> Vec<(Span, TokenType)> {
     raw.sort_by_key(|(s, _)| s.lo);

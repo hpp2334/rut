@@ -49,7 +49,7 @@ const I: &str = "pub interface I { fn m(self) -> i32; }\n";
 #[test]
 fn used_type_impl_crosses_the_surface() {
     let dep = format!(
-        "{I}pub class C impl I {{\n  pub fn new() -> Self {{ return Self {{}}; }}\n  pub fn m(self) -> i32 {{ return 7; }}\n}}\n"
+        "{I}pub struct C impl I {{\n  pub fn new() -> Self {{ return Self {{}}; }}\n  pub fn m(self) -> i32 {{ return 7; }}\n}}\n"
     );
     let out = world(
         "app",
@@ -63,7 +63,7 @@ fn used_type_impl_crosses_the_surface() {
 #[test]
 fn package_local_impl_does_not_cross() {
     let dep = format!(
-        "{I}pub class D impl I {{\n  pub fn new() -> Self {{ return Self {{}}; }}\n  pub(pkg) fn m(self) -> i32 {{ return 7; }}\n}}\n"
+        "{I}pub struct D impl I {{\n  pub fn new() -> Self {{ return Self {{}}; }}\n  pub(pkg) fn m(self) -> i32 {{ return 7; }}\n}}\n"
     );
     let out = world(
         "app",
@@ -84,7 +84,7 @@ fn runtime_is_reads_the_declaration_not_the_fill() {
     // C names I and J; the boxing site fills J only. `is I` answers from
     // the linked declaration table, not from a missing I fill.
     let dep = format!(
-        "{I}pub interface J {{ fn j(self) -> i32; }}\npub class C impl I, J {{\n  pub fn new() -> Self {{ return Self {{}}; }}\n  pub fn m(self) -> i32 {{ return 1; }}\n  pub fn j(self) -> i32 {{ return 2; }}\n}}\n"
+        "{I}pub interface J {{ fn j(self) -> i32; }}\npub struct C impl I, J {{\n  pub fn new() -> Self {{ return Self {{}}; }}\n  pub fn m(self) -> i32 {{ return 1; }}\n  pub fn j(self) -> i32 {{ return 2; }}\n}}\n"
     );
     let out = world(
         "app",
@@ -98,7 +98,7 @@ fn runtime_is_reads_the_declaration_not_the_fill() {
 #[test]
 fn is_on_a_used_type_defers_to_the_runtime_table() {
     let dep = format!(
-        "{I}pub class C impl I {{\n  pub fn new() -> Self {{ return Self {{}}; }}\n  pub fn m(self) -> i32 {{ return 7; }}\n}}\npub fn make() -> C {{ return C::new(); }}\n"
+        "{I}pub struct C impl I {{\n  pub fn new() -> Self {{ return Self {{}}; }}\n  pub fn m(self) -> i32 {{ return 7; }}\n}}\npub fn make() -> C {{ return C::new(); }}\n"
     );
     let out = world(
         "app",
@@ -115,7 +115,7 @@ fn unnamed_used_generic_impl_crosses_by_its_factory() {
     // the factory. The type's declaration (and its impl) must still cross
     // the surface; a carried admission with no fill is not a proof.
     let dep = format!(
-        "{I}pub class Holder<T> impl I {{\n  v: T;\n  pub fn new(v: T) -> Self {{ return Self {{ v: v }}; }}\n  pub fn m(self) -> i32 {{ return 7; }}\n}}\npub fn make() -> Holder<i32> {{ return Holder<i32>::new(1); }}\n"
+        "{I}pub struct Holder<T> impl I {{\n  v: T;\n  pub fn new(v: T) -> Self {{ return Self {{ v: v }}; }}\n  pub fn m(self) -> i32 {{ return 7; }}\n}}\npub fn make() -> Holder<i32> {{ return Holder<i32>::new(1); }}\n"
     );
     let out = world(
         "app",

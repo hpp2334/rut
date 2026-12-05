@@ -65,12 +65,12 @@ runtime negotiation:
   `?bytes`, `?opaque` — `Option<String>`, `Option<Vec<u8>>`, and the
   opaque handles mint the nullable box, with `None` as the flat `nil`.
 - **Tuples** cross field by field, which makes the error convention —
-  `(value, err)` — a first-class entry answer. The two channels stay
+  `(value, err)` — a first-struct entry answer. The two channels stay
   distinct by law: a *returned* `err` is data the host reads and acts
   on; a *panic* is drift and arrives on the trap channel, never filling
   an err field.
 
-Everything else — user structs and classes, arrays, interface-typed values,
+Everything else — user structs, arrays, interface-typed values,
 closures — stays inside the VM. A declaration that violates the set is
 a compile error at the declaration, not a failed call at 2 a.m. A
 polymorphic crossing seals its value in an erasure box
@@ -97,14 +97,18 @@ re-entrant call traps with `borrowed by host` instead of racing. Guards
 clear on return. This is sound forever because the heap never moves
 objects (see [memory](memory.md)).
 
-## Wrapping host state: the class-in-rut pattern
+## Wrapping host state: host structs and wrapper structs
 
-There is no "host class". Native state crosses as an `opaque` handle
-and a rut class wraps it — ordinary source the compiler can see and
-optimize around:
+`host struct Name { fields }` is the host-linked record surface: fields
+only, all public by the crossing law, declared in a `.d.rut`. Methods
+stay separate `host fn` rows.
+
+For behavior over native state, `opaque` carries the handle and a rut
+struct wraps it — ordinary source the compiler can see and optimize
+around:
 
 ```rut
-class Canvas {
+struct Canvas {
     h: opaque;
     fn circle(self, x: f32, y: f32, r: f32) -> nil {
         canvas_circle(self.h, x, y, r);
@@ -114,7 +118,7 @@ class Canvas {
 ```
 
 Every method is exactly one host call — the same crossing a magic host
-class would have paid — but the wrapper can also carry body methods,
+struct would have paid — but the wrapper can also carry body methods,
 validation, and convenience the native side never needed to know about.
 The payoff for keeping the boundary this small: host resources die
 deterministically. When the wrapper's last reference goes, the handle's
@@ -140,10 +144,10 @@ The engine obeys the same law instead of sitting outside it: it is a
 cells, the run-context probes, the disposal token) — plus an ordinary
 **lib** written in rut over it (`core`). Every `core_host` row crosses
 exactly the set above: primitives, `str`, `bytes`, `opaque`, and `?T`
-over those — no tuples, no classes. `core`'s classes (`StackTrace`,
+over those — no tuples, no structs. `core`'s structs (`StackTrace`,
 `Weak<T>`, `Future<T>`, `RunContext`, `DisposalContext`) are therefore
-plain source classes whose private fields hold an `opaque` payload the
-engine mints; the crossing set is the host pkg's law, and a class
+plain source structs whose private fields hold an `opaque` payload the
+engine mints; the crossing set is the host pkg's law, and a struct
 never crosses. Core's contracts are spellings on those source types —
 the bracket markers and the private constructors — with no interface
 machinery behind them. Async rows (`pub host async fn`) are declared

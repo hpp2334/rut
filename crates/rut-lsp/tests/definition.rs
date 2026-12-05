@@ -14,7 +14,7 @@ use serde_json::Value;
 
 /// the gadget pkg's export — `pub`: a cross-package leaf binds only
 /// `pub` rows (the compiler's leaf gate, mirrored by the use tier)
-const WIDGET_SRC: &str = "pub class Widget {\n    id: i32;\n}\n";
+const WIDGET_SRC: &str = "pub struct Widget {\n    id: i32;\n}\n";
 const WIDGET_URI: &str = "file:///ws/gadgets/lib.rut";
 
 /// the `occ`-th needle's byte span in the target file must be exactly
@@ -71,7 +71,7 @@ fn param_jumps_to_its_decl() {
 #[test]
 fn field_read_jumps_to_the_field_decl() {
     let mut s = S::boot();
-    let src = "class Circle {\n    r: f64;\n}\nstruct Wrap {\n    c: Circle;\n}\nfn go(wrap: Wrap) -> f64 {\n    let inner = wrap.c;\n    return inner.r;\n}\n";
+    let src = "struct Circle {\n    r: f64;\n}\nstruct Wrap {\n    c: Circle;\n}\nfn go(wrap: Wrap) -> f64 {\n    let inner = wrap.c;\n    return inner.r;\n}\n";
     // `wrap.c` — the `c` after the dot → the field decl ident
     let hits = s.def_in("file:///t/main.rut", src, "wrap.c", 1, 5);
     assert_eq!(hits.len(), 1, "{hits:?}");
@@ -104,7 +104,7 @@ fn a_struct_literal_label_answers_the_field() {
 #[test]
 fn method_call_jumps_to_the_method_name() {
     let mut s = S::boot();
-    let src = "class Circle {\n    r: f64;\n\n    fn area(self) -> f64 { return 3.14; }\n}\nfn go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.area();\n}\n";
+    let src = "struct Circle {\n    r: f64;\n\n    fn area(self) -> f64 { return 3.14; }\n}\nfn go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.area();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "c.area", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_target(src, &hits[0], "area(self)", 1, 4, "the method name");
@@ -114,9 +114,9 @@ fn method_call_jumps_to_the_method_name() {
 fn a_body_method_resolves_through_the_type_parent() {
     // the member-home law's LSP pin: hover and definition both find a
     // method declared in its type's body, the owner read from the
-    // parent class decl (FnView::owner)
+    // parent struct decl (FnView::owner)
     let mut s = S::boot();
-    let src = "class Counter {\n    n: i32;\n\n    fn bump(self) -> i32 { self.n += 1; return self.n; }\n}\nfn go(c: Counter) -> i32 { return c.bump(); }\n";
+    let src = "struct Counter {\n    n: i32;\n\n    fn bump(self) -> i32 { self.n += 1; return self.n; }\n}\nfn go(c: Counter) -> i32 { return c.bump(); }\n";
     let uri = "file:///t/main.rut";
     let md = markdown(s.hover_in(uri, src, "c.bump", 1, 2));
     assert!(
@@ -133,7 +133,7 @@ fn a_member_value_jumps_to_the_method_name() {
     // `Bar::g` in a VALUE position (no call parens) is the member's
     // function value — definition still lands on the declaring member
     let mut s = S::boot();
-    let src = "class Bar {\n    n: i32;\n\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go() -> nil {\n    let y = Bar::g;\n}\n";
+    let src = "struct Bar {\n    n: i32;\n\n    pub fn g(self, x: str) -> i32 { return self.n; }\n}\nfn go() -> nil {\n    let y = Bar::g;\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "Bar::g;", 1, 5);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_target(src, &hits[0], "g(self, x", 1, 1, "the method name");
@@ -166,16 +166,16 @@ fn a_pattern_tail_answers_the_enum_member() {
 #[test]
 fn type_and_fn_names_jump_to_their_decls() {
     let mut s = S::boot();
-    let src = "class Circle {\n    r: f64;\n}\nfn make() -> Circle {\n    return Circle::new(1.0);\n}\nentry fn main() -> nil {\n    let c = make();\n    let d = make();\n}\n";
-    // the type token in `Circle::new` → the class decl ident
+    let src = "struct Circle {\n    r: f64;\n}\nfn make() -> Circle {\n    return Circle::new(1.0);\n}\nentry fn main() -> nil {\n    let c = make();\n    let d = make();\n}\n";
+    // the type token in `Circle::new` → the struct decl ident
     let hits = s.def_at("file:///t/main.rut", src, "Circle::new(1.0)", 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
     {
-        let want = byte_of(src, "class Circle", 1) + 6;
+        let want = byte_of(src, "struct Circle", 1) + 7;
         assert_eq!(
             span_of(src, &hits[0]),
             (want as usize, want as usize + 6),
-            "the class decl ident"
+            "the struct decl ident"
         );
     }
     // a free-fn call site → the fn decl ident
@@ -213,7 +213,7 @@ fn use_name_jumps_to_the_exporting_module() {
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], WIDGET_URI);
     {
-        let want = byte_of(WIDGET_SRC, "class Widget", 1) + 6;
+        let want = byte_of(WIDGET_SRC, "struct Widget", 1) + 7;
         assert_eq!(
             span_of(WIDGET_SRC, &hits[0]),
             (want as usize, want as usize + 6),
@@ -232,7 +232,7 @@ fn the_use_graph_restricts_the_search_to_the_imported_pkg() {
     s.index_file(WIDGET_URI, WIDGET_SRC);
     s.index_file(
         "file:///ws/other/lib.rut",
-        "class Widget {\n    other: i32;\n}\n",
+        "struct Widget {\n    other: i32;\n}\n",
     );
     let src = "use gadgets::{ Widget };\nfn main() -> nil {\n    let w = Widget::new();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "= Widget::new();", 1, 2);
@@ -370,14 +370,14 @@ fn a_mounted_root_beats_the_ambient_surface_twin() {
 
 #[test]
 fn a_ctor_decl_click_answers_itself() {
-    // `[constructor] fn new` — the one name every class reuses. The
+    // `[constructor] fn new` — the one name every struct reuses. The
     // decl click answers ITSELF, never the cross-pkg fan-out of every
-    // other class's ctor the name layers would peek
+    // other struct's ctor the name layers would peek
     let mut s = S::boot();
-    let src = "class Logger {\n    internal: opaque;\n\n    [constructor] pub fn new(name: str) -> Self {\n        return Self { internal: 1 };\n    }\n}\n";
+    let src = "struct Logger {\n    internal: opaque;\n\n    [constructor] pub fn new(name: str) -> Self {\n        return Self { internal: 1 };\n    }\n}\n";
     s.index_file(
         "file:///ws/flow/lib.rut",
-        "class Ctx {\n    internal: opaque;\n\n    [constructor] pub fn new(cap: i32) -> Self {\n        return Self { internal: 2 };\n    }\n}\n",
+        "struct Ctx {\n    internal: opaque;\n\n    [constructor] pub fn new(cap: i32) -> Self {\n        return Self { internal: 2 };\n    }\n}\n",
     );
     let uri = "file:///t/main.rut";
     let hits = s.def_in(uri, src, "fn new", 1, 3);
@@ -408,7 +408,7 @@ fn an_indexed_file_opened_under_its_own_uri_answers_once() {
     // and a name both lanes carry resolves once. The ambiguity peek
     // is for DISTINCT targets
     let mut s = S::boot();
-    let src = "class Widget {\n    id: i32;\n}\n";
+    let src = "struct Widget {\n    id: i32;\n}\n";
     s.index_file("file:///t/main.rut", src); // the index lane's stamp, which opening adopts
     let hits = s.def_at("file:///t/main.rut", src, "Widget", 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
@@ -654,7 +654,7 @@ fn the_unnamed_fallback_stays_the_path_derivation() {
     // `…/bag.rut` for `bag`
     let mut s = S::boot();
     s.index_file(WIDGET_URI, WIDGET_SRC);
-    s.index_file("file:///ws/bag.rut", "pub class Bag {\n    n: i32;\n}\n");
+    s.index_file("file:///ws/bag.rut", "pub struct Bag {\n    n: i32;\n}\n");
     let src = "use gadgets::{ Widget };\nfn main() -> nil {\n    let w = Widget::new();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "= Widget::new();", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
@@ -683,7 +683,7 @@ fn std_use_jumps_to_the_true_source_path() {
     // source file (normalized like the server normalizes)
     let real = FLOW.replace("\r\n", "\n");
     {
-        let want = byte_of(&real, "class Flow", 1) + 6;
+        let want = byte_of(&real, "struct Flow", 1) + 7;
         assert_eq!(
             span_of(&real, &hits[0]),
             (want as usize, want as usize + 4),
@@ -695,7 +695,7 @@ fn std_use_jumps_to_the_true_source_path() {
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "rut/flow/src/mod.rut");
     {
-        let want = byte_of(&real, "class Flow", 1) + 6;
+        let want = byte_of(&real, "struct Flow", 1) + 7;
         assert_eq!(
             span_of(&real, &hits[0]),
             (want as usize, want as usize + 4),
@@ -710,15 +710,15 @@ fn std_use_jumps_to_the_true_source_path() {
 #[test]
 fn type_definition_from_a_binding() {
     let mut s = S::boot();
-    let src = "class Circle {\n    r: f64;\n}\nfn go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.r;\n}\n";
+    let src = "struct Circle {\n    r: f64;\n}\nfn go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.r;\n}\n";
     let hits = s.typedef_in("file:///t/main.rut", src, "return c.r", 1, 7);
     assert_eq!(hits.len(), 1, "{hits:?}");
     {
-        let want = byte_of(src, "class Circle", 1) + 6;
+        let want = byte_of(src, "struct Circle", 1) + 7;
         assert_eq!(
             span_of(src, &hits[0]),
             (want as usize, want as usize + 6),
-            "the class decl"
+            "the struct decl"
         );
     }
 }
@@ -726,16 +726,16 @@ fn type_definition_from_a_binding() {
 #[test]
 fn type_definition_from_a_nullable_field_member() {
     let mut s = S::boot();
-    let src = "class Circle {\n    r: f64;\n}\nstruct Slot {\n    item: ?Circle;\n}\nfn go(s: Slot) -> f64 {\n    return s.item.r;\n}\n";
+    let src = "struct Circle {\n    r: f64;\n}\nstruct Slot {\n    item: ?Circle;\n}\nfn go(s: Slot) -> f64 {\n    return s.item.r;\n}\n";
     // `s.item` — the `?Circle` field's type head is `Circle`
     let hits = s.typedef_in("file:///t/main.rut", src, "s.item.r", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     {
-        let want = byte_of(src, "class Circle", 1) + 6;
+        let want = byte_of(src, "struct Circle", 1) + 7;
         assert_eq!(
             span_of(src, &hits[0]),
             (want as usize, want as usize + 6),
-            "the class decl"
+            "the struct decl"
         );
     }
 }
@@ -743,15 +743,15 @@ fn type_definition_from_a_nullable_field_member() {
 #[test]
 fn type_definition_on_a_type_token_is_its_own_decl() {
     let mut s = S::boot();
-    let src = "class Circle {\n    r: f64;\n}\nfn go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.r;\n}\n";
+    let src = "struct Circle {\n    r: f64;\n}\nfn go() -> f64 {\n    let c = Circle::new(1.0);\n    return c.r;\n}\n";
     let hits = s.typedef_at("file:///t/main.rut", src, "Circle::new(1.0)", 1);
     assert_eq!(hits.len(), 1, "{hits:?}");
     {
-        let want = byte_of(src, "class Circle", 1) + 6;
+        let want = byte_of(src, "struct Circle", 1) + 7;
         assert_eq!(
             span_of(src, &hits[0]),
             (want as usize, want as usize + 6),
-            "the class decl"
+            "the struct decl"
         );
     }
 }
@@ -814,7 +814,7 @@ fn nan_definition_lands_on_the_declared_const() {
 both_uri_shapes! {
 #[test]
 fn member_definition_gates_the_foreign_privates() {
-    // the member-vis law on goto-def: a foreign class's private field
+    // the member-vis law on goto-def: a foreign struct's private field
     // is no jump (the compile refuses it — Act 1), the pub impl
     // method still jumps, and the doc's own private field still does
     let mut s = S::boot();
@@ -822,7 +822,7 @@ fn member_definition_gates_the_foreign_privates() {
         "file:///deps/http/mod.rut",
         "http",
         "",
-        "pub class RequestBuilder {\nheaders: str;\n\npub fn build(self) -> i32 { return 0; }\n}\n\
+        "pub struct RequestBuilder {\nheaders: str;\n\npub fn build(self) -> i32 { return 0; }\n}\n\
          pub fn builder() -> RequestBuilder { return nil; }\n",
     );
     let src = "use http::{ builder };\nfn go() -> nil {\n    let b = builder();\n    b.headers;\n    b.build();\n}\n";
@@ -836,7 +836,7 @@ fn member_definition_gates_the_foreign_privates() {
     assert_eq!(hits[0]["uri"], "file:///deps/http/mod.rut", "{hits:?}");
 
     let own =
-        "class C {\nhidden: i32;\n\nfn read(self) -> i32 { return self.hidden; }\n}\n";
+        "struct C {\nhidden: i32;\n\nfn read(self) -> i32 { return self.hidden; }\n}\n";
     let hits = s.def_in("file:///t/own.rut", own, "self.hidden", 1, 5);
     assert_eq!(hits.len(), 1, "own privates still jump: {hits:?}");
 }
@@ -1015,7 +1015,7 @@ fn qualified_annotation_receiver_resolves_members() {
 fn assert_jump(hits: &[Value], uri: &str, target: &str, needle: &str, occ: usize, what: &str) {
     assert_eq!(hits.len(), 1, "{what}: one target, exactly: {hits:?}");
     assert_eq!(hits[0]["uri"], uri, "{what}: {}", hits[0]["uri"]);
-    const KW: [&str; 7] = ["pub", "fn", "let", "struct", "mod", "class", "pkg"];
+    const KW: [&str; 7] = ["pub", "fn", "let", "struct", "mod", "struct", "pkg"];
     let (off, len) = needle
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
         .filter(|w| !w.is_empty())
@@ -1306,8 +1306,8 @@ both_uri_shapes! {
         let hits = s.def_in(&uri, src, "fn mk(", 1, 3);
         assert_eq!(hits.len(), 1, "the decl itself: {hits:?}");
         assert_target(src, &hits[0], "mk", 2, 2, "the decl site is exact");
-        // two own decls — a fn and a class
-        let src = "fn mk(n: i32) -> i32 { return n; }\nclass mk {\n    n: i32,\n}\nfn k() -> i32 { return mk(41); }\n";
+        // two own decls — a fn and a struct
+        let src = "fn mk(n: i32) -> i32 { return n; }\nstruct mk {\n    n: i32,\n}\nfn k() -> i32 { return mk(41); }\n";
         assert!(
             s.def_in(&uri, src, "mk(41)", 1, 0).is_empty(),
             "two own decls: {:?}",
@@ -1315,19 +1315,19 @@ both_uri_shapes! {
         );
         let hits = s.def_in(&uri, src, "fn mk(", 1, 3);
         assert_target(src, &hits[0], "mk", 1, 2, "the fn's own site");
-        let hits = s.def_in(&uri, src, "class mk", 1, 6);
-        assert_eq!(hits.len(), 1, "the class's own site: {hits:?}");
-        assert_target(src, &hits[0], "mk", 2, 2, "the class's own site");
+        let hits = s.def_in(&uri, src, "struct mk", 1, 7);
+        assert_eq!(hits.len(), 1, "the struct's own site: {hits:?}");
+        assert_target(src, &hits[0], "mk", 2, 2, "the struct's own site");
         // a type beside a leaf: the type's own site is itself, a
         // spelling of the name (typeDefinition too) jumps nowhere
-        let src = "class Counter {\n    n: i32,\n}\nuse m::{ Counter };\nfn k(c: Counter) -> i32 { return c.bump(); }\n";
-        let hits = s.def_in(&uri, src, "class Counter", 1, 6);
+        let src = "struct Counter {\n    n: i32,\n}\nuse m::{ Counter };\nfn k(c: Counter) -> i32 { return c.bump(); }\n";
+        let hits = s.def_in(&uri, src, "struct Counter", 1, 7);
         assert_eq!(hits.len(), 1, "the type's own site: {hits:?}");
         assert_target(src, &hits[0], "Counter", 1, 7, "the type's own site is exact");
         assert!(s.def_in(&uri, src, "c: Counter", 1, 3).is_empty(), "a use site: ");
         assert!(s.typedef_in(&uri, src, "c: Counter", 1, 3).is_empty(), "typeDefinition never picks either");
         assert!(s.typedef_in(&uri, src, "{ Counter }", 1, 2).is_empty(), "the leaf too");
-        let hits = s.typedef_in(&uri, src, "class Counter", 1, 6);
+        let hits = s.typedef_in(&uri, src, "struct Counter", 1, 7);
         assert_target(src, &hits[0], "Counter", 1, 7, "typeDefinition at the type's own site");
     }
 }
@@ -1335,14 +1335,14 @@ both_uri_shapes! {
 both_uri_shapes! {
     #[test]
     fn members_are_silent_when_the_annotations_candidates_differ() {
-        // an own `class Counter` beside a `use m::{ Counter }` leaf:
+        // an own `struct Counter` beside a `use m::{ Counter }` leaf:
         // the file binds the name twice by DISTINCT declarations, so
         // the annotation's candidates differ — the asking file's own
         // declaration is a candidate like any other, and no member
         // picks between them (hover, definition, completion alike)
         let (mut s, _io) = rut_new::boot();
         let uri = rut_new::at("src/child/mod.rut");
-        let src = "class Counter {\n    n: i32,\n}\nuse m::{ Counter };\nfn k(c: Counter) -> i32 { return c.bump(); }\n";
+        let src = "struct Counter {\n    n: i32,\n}\nuse m::{ Counter };\nfn k(c: Counter) -> i32 { return c.bump(); }\n";
         let hits = s.def_in(&uri, src, "c.bump", 1, 2);
         assert!(hits.is_empty(), "no pick between the candidates: {hits:?}");
         let h = s.hover_in(&uri, src, "c.bump", 1, 2);
@@ -1522,7 +1522,7 @@ fn receiver_caret_at_the_dot_answers_the_receiver() {
     // answered null/[]/[]/[] there.
     let mut s = S::boot();
     let uri = "file:///t/main.rut";
-    let src = "class Box2 {\n    n: i32;\n\n    fn bump(self) -> i32 { return self.n; }\n}\nfn go() -> i32 {\n    let p = Box2 { n: 1 };\n    return p.bump();\n}\n";
+    let src = "struct Box2 {\n    n: i32;\n\n    fn bump(self) -> i32 { return self.n; }\n}\nfn go() -> i32 {\n    let p = Box2 { n: 1 };\n    return p.bump();\n}\n";
     s.analyze(uri, src);
     // the caret at `p`'s end byte — the DOT itself
     let (l, c) = S::pos_at_byte(src, byte_of(src, "p.bump", 1) + 1);
@@ -1537,7 +1537,7 @@ fn receiver_caret_at_the_dot_answers_the_receiver() {
     assert_eq!(pos_pair(&refs[1]["range"]["start"]), (7, 11), "{refs:?}");
     let tys = s.typedef_in(uri, src, "p.bump", 1, 1);
     assert_eq!(tys.len(), 1, "{tys:?}");
-    assert_eq!(pos_pair(&tys[0]["range"]["start"]), (0, 6), "{tys:?}");
+    assert_eq!(pos_pair(&tys[0]["range"]["start"]), (0, 7), "{tys:?}");
 }
 
 both_uri_shapes! {
@@ -1557,7 +1557,7 @@ fn struct_lit_tail_caret_past_the_name_typedefs_the_type() {
     let tys = s.typedef_pos(uri, l, c);
     assert_eq!(tys.len(), 1, "{tys:?}");
     assert_eq!(tys[0]["uri"], WIDGET_URI, "{tys:?}");
-    assert_eq!(pos_pair(&tys[0]["range"]["start"]), (0, 10), "{tys:?}");
+    assert_eq!(pos_pair(&tys[0]["range"]["start"]), (0, 11), "{tys:?}");
 }
 }
 

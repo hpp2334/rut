@@ -108,7 +108,7 @@ async function run() {
 //       text is the old name) beside the declaration's placeholder;
 //   (b) `vscode.executeDocumentRenameProvider` answers a WorkspaceEdit
 //       holding EVERY code spelling of the type in the fixture — the
-//       class's seven positions (its `fn kind<T requires Circle>` bound
+//       struct's seven positions (its `fn kind<T requires Circle>` bound
 //       included), each still spelling the old name;
 //   (c) a refusal rejects with the core's one-line reason: an interface
 //       signature is never renameable, and neither is a prelude symbol
@@ -365,7 +365,7 @@ async function depWalkChecks(log) {
         fs.writeFileSync(join(depDir, 'unpack', 'rut.jsonc'), JSON.stringify({ name: 'flow' }));
         fs.writeFileSync(
             join(depDir, 'unpack', 'src', 'mod.rut'),
-            'pub class Box<T> {\n    n: T;\n}\n',
+            'pub struct Box<T> {\n    n: T;\n}\n',
         );
         await vscode.commands.executeCommand('rut.reindexDeps');
         const mounted = await poll('store dep mounted (store go-to-def)', async () => {
@@ -386,7 +386,7 @@ async function depWalkChecks(log) {
                 autoProbe.uri,
                 new vscode.Position(2, 14), // right after the `Wi` fragment
             );
-            // the plain `class Widget` item and the auto-import item share
+            // the plain `struct Widget` item and the auto-import item share
             // the label — the import offer is the one carrying the edit
             const item = items.find(
                 (i) =>

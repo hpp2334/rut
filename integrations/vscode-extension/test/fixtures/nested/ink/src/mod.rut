@@ -1,7 +1,7 @@
-// ink — the shared dep's surface: a Logger class + the body method the
+// ink — the shared dep's surface: a Logger struct + the body method the
 // nested fixture's hover probes resolve (the ink shape —
 // crates/rut-lsp/tests/deps.rs `dep_body_methods_ride_the_dep_index`).
-pub class Logger {
+pub struct Logger {
     internal: opaque;
 
     pub fn info(self, msg: str) -> nil {

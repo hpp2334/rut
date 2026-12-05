@@ -183,7 +183,7 @@ fn nested_if_atoms_in_expr_positions() {
 #[test]
 fn parens_stay_required() {
     // the guard: `if` without `(` never enters the frame — the spelling
-    // diagnoses (the struct-literal path is closed to it too: reserved)
+    // diagnoses (the record-literal path is closed to it too: reserved)
     let (_, diags) = parse(
         "fn f(c: bool) -> i32 { let x = if c { 1 } else { 2 }; x }",
         Mode::Impl,

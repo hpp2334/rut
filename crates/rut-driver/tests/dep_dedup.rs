@@ -478,7 +478,7 @@ fn t13_no_collision_chain_compiles_clean_one_body_per_instantiation() {
     // world died with it; the chain's behavior IS the preservation
     // law's answer).
     let cell_src = "\
-pub class Cell<T> {
+pub struct Cell<T> {
     v: T;
 
     pub fn make(v: T) -> Self {
@@ -493,7 +493,7 @@ pub class Cell<T> {
     let wrap_src = "\
 use cell::{Cell};
 
-pub class Wrap {
+pub struct Wrap {
     c: Cell<i64>;
 
     pub fn make(v: i64) -> Self {
@@ -583,7 +583,7 @@ fn t13_no_collision_multi_dep_composition_compiles_clean() {
     // one body materializes per instantiation (the ledger's cell rows
     // are unique)
     let cell_src = "\
-pub class Cell<T> {
+pub struct Cell<T> {
     v: T;
 
     pub fn make(v: T) -> Self {
@@ -598,7 +598,7 @@ pub class Cell<T> {
     let wrap_src = "\
 use cell::{Cell};
 
-pub class Wrap {
+pub struct Wrap {
     c: Cell<i64>;
 
     pub fn make(v: i64) -> Self {
@@ -612,7 +612,7 @@ pub class Wrap {
 }
 ";
     let box_src = "\
-pub class Boxx<T> {
+pub struct Boxx<T> {
     v: T;
 
     pub fn make(v: T) -> Self {
@@ -627,7 +627,7 @@ pub class Boxx<T> {
     let held_src = "\
 use boxx::{Boxx};
 
-pub class Held {
+pub struct Held {
     b: Boxx<i64>;
 
     pub fn make(v: i64) -> Self {

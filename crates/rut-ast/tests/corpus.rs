@@ -114,7 +114,7 @@ fn the_reserved_trio_are_ordinary_identifiers() {
             Mode::Impl,
         ),
         ("fn name", "fn in() -> nil { }", Mode::Impl),
-        ("struct name", "struct void { n: i32 }", Mode::Impl),
+        ("struct name", "struct void { pub n: i32 }", Mode::Impl),
         (
             "method call",
             "fn f() -> nil { let m = 1; let k = m.private(m); }",
@@ -137,7 +137,7 @@ fn the_reserved_trio_are_ordinary_identifiers() {
 #[test]
 fn interface_is_reserved_and_trait_is_not() {
     // `interface` moved from the lexer's hard-ban list to the parser's
-    // reserved table (it gates struct-literal/lambda reads of the
+    // reserved table (it gates record-literal/lambda reads of the
     // word); `trait` is an ordinary identifier again — it lexes and
     // parses clean everywhere
     assert!(rut_ast::parser::is_reserved_kw("interface"));
@@ -202,7 +202,7 @@ fn retired_reservations_are_ordinary_identifiers() {
             Mode::Impl,
         ),
         ("fn name", "fn match() -> nil { }", Mode::Impl),
-        ("struct name", "struct var { n: i32 }", Mode::Impl),
+        ("struct name", "struct var { pub n: i32 }", Mode::Impl),
         (
             "method call",
             "fn f() -> nil { let m = 1; let k = m.delete(m); }",

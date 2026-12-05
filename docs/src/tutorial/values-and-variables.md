@@ -59,10 +59,10 @@ scope — `const NAME: T = value;`, with a load-time literal initializer
 naming the `const` fix.
 
 Every type has a zero value: `0` for numbers, `false` for `bool`, the
-empty string, `nil` for nullables. But nothing fills a struct literal's
+empty string, `nil` for nullables. But nothing fills a record literal's
 fields for you: a literal must cover every field — spelled in the
 literal, or covered by the field's declared initializer (see
-[structs, enums, and classes](types.md)).
+[enums and structs](types.md)).
 
 ## Numbers
 
@@ -160,7 +160,7 @@ open{close} braces
 What an f-string can render: integers (decimal), floats (shortest
 round-trip decimal: `3.5`, `0.1`), `bool` (`true`/`false`), `str`
 (contents), and enum members (their name: `Color::Green` renders
-`Green`). Composite values — structs, classes, arrays — are a
+`Green`). Composite values — structs, arrays — are a
 compile error inside an f-string; write a `to_string()`-style method
 and call it, or use a debug dump for development.
 
@@ -261,7 +261,7 @@ of them.
 ```rut
 use ink::{ Logger };
 
-struct Point { x: i32; y: i32 }
+struct Point { pub x: i32; pub y: i32 }
 
 entry fn main() {
     let log = Logger("sharing");
@@ -296,7 +296,7 @@ the postfix assert `e!` — see
 
 ## Tuples
 
-Records `(A, B)` are first-class values with numeric fields:
+Records `(A, B)` are first-struct values with numeric fields:
 
 ```rut
 use ink::{ Logger };
@@ -345,7 +345,7 @@ Save the program as `literals/src/mod.rut`, then `rut install literals`
 ```rut
 use ink::{ Logger };
 
-struct Point { x: f32; y: f32 }
+struct Point { pub x: f32; pub y: f32 }
 
 fn literals(name: str) {
     let log = Logger("literals");
@@ -367,7 +367,7 @@ fn literals(name: str) {
     arr[0] = 7;                      // a write through the binding
     zero[0] = 9.0f32;
     let bin = bytes(64);             // 64 zeroed octets
-    let p = Point { x: 1, y: 2 };    // struct literal: no `new`
+    let p = Point { x: 1, y: 2 };    // record literal: no `new`
 
     log.info(f"a={a} e={e} d64={d64} ch={ch} p.x={p.x} zero[0]={zero[0]} len={grow.len()} bin={bin.len()}");
 }

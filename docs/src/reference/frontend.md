@@ -133,11 +133,11 @@ stage — no lookahead).
 
 | decision | mechanism |
 |---|---|
-| item dispatch | peek 1 (`use` `const` `enum` `struct` `class` `interface` `fn`) |
+| item dispatch | peek 1 (`use` `const` `enum` `struct` `interface` `fn`) |
 | statement vs expression-statement | peek 1 (leading keyword) |
 | `for`-of vs C-style `for` | peek 4: `for ( let Ident <of or =>` |
-| instance vs class method | peek 4: `fn Ident ( <self? …>` |
-| struct literal vs path expression | peek 2: `Ident {` ⇒ literal (classes have no instance literal) |
+| instance vs struct method | peek 4: `fn Ident ( <self? …>` |
+| record literal vs path expression | peek 2: `Ident {` ⇒ literal |
 | `when`-arm body form | peek 1 after `->` (`{` ⇒ block arm, else expression arm) |
 | `if` atom vs statement | peek 2: `if (` in expression position ⇒ the if ATOM (statement-leading `if` is claimed by the statement grammar first) |
 | postfix loop step | peek 1 (`.` `(` `[` `!`) |
@@ -173,9 +173,11 @@ The mode is chosen by file extension: `Mode::Impl` for `.rut`,
 `Mode::Decl` for `.d.rut`. Both share one grammar; declaration mode adds
 the surface declarations — `host fn`, `host struct`, and the surface
 `pub const` — and **forbids bodies**: any braced fn body is rejected with
-*implementation in a declaration file*. A `class` in a declaration file
-is an error: classes are source. A struct body carries bodiless method
-signatures (`fn m(self);`); `primitive` rows are core's own boot
+*implementation in a declaration file*. A `struct` in a declaration file
+is legal: it declares fields and bodiless method signatures
+(`fn m(self);`), with no initializers, bodies, or bracket markers.
+`host struct` is the host-linked record surface (fields only; methods stay
+separate `host fn` rows). `primitive` rows are core's own boot
 vocabulary. Implementation mode rejects `host` with the mirror
 message. The full surface and how bodies bind at load time live in
 [Host fns and declaration files](host-fns.md).
@@ -206,13 +208,13 @@ enum NodeKind {
     Let { modifiers, name: IdentId, ty: Option<NodeId>, init: NodeId },
     Enum { modifiers, name, members: Vec<IdentId> },
     Struct { modifiers, name, generics, requires, fields, methods },
-    Class  { modifiers, name, generics, requires, fields, methods },
               // fields first, then methods — a newtype keeps one
-              // synthesized `inner` field plus its body methods
+              // synthesized `inner` field plus its body methods; a host
+              // struct is the same node with a host linkage (fields only)
     Interface { modifiers, name, generics, methods },           // signatures only
     Primitive { modifiers, name, members },                      // core's boot vocabulary
     Fn     { modifiers, name, generics, params, ret, body },
-    SurfaceFn / SurfaceStruct,                            // .d.rut only
+    SurfaceFn,                                            // .d.rut only
     // statements
     LetStmt, If, While, ForOf, ForC, Return, When, ExprStmt,
     // expressions
@@ -225,7 +227,7 @@ enum NodeKind {
     Lambda { params, ret, body }, When { scrut, arms },
     If { cond, then, els },              // the if ATOM (statement-if above)
     FStr { parts },               // holes are NodeIds
-    StructLit { ty, fields }, Array { elems }, ArrayRepeat { value, count },
+    RecordLit { ty, fields }, Array { elems }, ArrayRepeat { value, count },
     Cast { ty, expr },                   // `expr as ty` — the one cast
 }
 ```
@@ -253,9 +255,10 @@ offsets (`rut_lexer::diag::render_diags`).
 Rendering sorts by (file, span start) and groups by file, so multi-file
 output is stable; a diag with no file of its own spells the fallback
 `--> line L, column C`. Messages name their fixes: *expected `super` or
-`pkg` in pub(..)* for an unknown visibility scope; *classes have no
-instance literal — construct through a class method (`Circle::new(..)`)*
-for a struct literal on a class from a used package.
+`pkg` in pub(..)* for an unknown visibility scope; *struct `Circle` is
+sealed here — field `_sealed` is not visible; a record literal needs every
+field visible (construct through `Circle`'s struct methods)* for a record
+literal whose site cannot see every field.
 
 The compile stops before IR if any diagnostic exists — a module with
 diagnostics never produces bytecode. See

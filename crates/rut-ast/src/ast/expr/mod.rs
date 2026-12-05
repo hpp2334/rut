@@ -50,7 +50,7 @@ pub enum ExprRef {
     Assign(Handle<AssignNode>),
     Lambda(Handle<LambdaNode>),
     FStr(Handle<FStrNode>),
-    Struct(Handle<StructLitNode>),
+    Record(Handle<RecordLitNode>),
     Tuple(Handle<TupleNode>),
     ArrayLit(Handle<ArrayLitNode>),
     ArrayRepeat(Handle<ArrayRepeatNode>),
@@ -82,7 +82,7 @@ impl ExprRef {
             ExprRef::Assign,
             ExprRef::Lambda,
             ExprRef::FStr,
-            ExprRef::Struct,
+            ExprRef::Record,
             ExprRef::Tuple,
             ExprRef::ArrayLit,
             ExprRef::ArrayRepeat,
@@ -113,7 +113,7 @@ impl ExprRef {
             ExprRef::Assign,
             ExprRef::Lambda,
             ExprRef::FStr,
-            ExprRef::Struct,
+            ExprRef::Record,
             ExprRef::Tuple,
             ExprRef::ArrayLit,
             ExprRef::ArrayRepeat,
@@ -225,10 +225,11 @@ pub struct FieldInit {
     pub value: ExprRef,
 }
 
-/// struct / `Self { .. }` / map literal — the ONE record literal
-/// (classes have no instance literal)
+/// a record literal `C { .. }` / `Self { .. }` / map literal — the ONE
+/// construction form (map<K,V>{..} shares it; the resolved head type
+/// decides data vs map)
 #[derive(Clone, Debug)]
-pub struct StructLitNode {
+pub struct RecordLitNode {
     pub span: Span,
     pub ty: crate::ast::ty::TyRef,
     pub fields: Vec<FieldInit>,
@@ -269,7 +270,7 @@ plain_alloc!(BlockNode);
 slot_alloc!(PathNode, ExprRef::Path);
 slot_alloc!(SelfNode, ExprRef::Self_);
 slot_alloc!(TupleNode, ExprRef::Tuple);
-slot_alloc!(StructLitNode, ExprRef::Struct);
+slot_alloc!(RecordLitNode, ExprRef::Record);
 slot_alloc!(ArrayLitNode, ExprRef::ArrayLit);
 slot_alloc!(ArrayRepeatNode, ExprRef::ArrayRepeat);
 slot_alloc!(LambdaNode, ExprRef::Lambda);

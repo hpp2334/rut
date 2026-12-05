@@ -82,7 +82,7 @@ pub(crate) fn definition_silent(w: &World, file: FileId, pos: u32, c: &Cursor) -
             let ud = uh.get(ast);
             one_name_refused(w, file, ast.name(ud.names[*i].ident))
         }
-        // a struct-literal label names a field, never a binding; the
+        // a record-literal label names a field, never a binding; the
         // one-name gate must not silence it
         Cursor::Name {
             field_of: Some(_), ..
@@ -131,8 +131,7 @@ pub fn get_type_definition(w: &World, file: FileId, pos: u32) -> Vec<DefLocation
         match crate::resolve::member(w, file, pos, h) {
             MemberHit::Found(target) => {
                 let ty_text = match &target {
-                    MemberTarget::ClassMember(m)
-                    | MemberTarget::StructMember(m)
+                    MemberTarget::StructMember(m)
                     | MemberTarget::PrimitiveMember(m)
                     | MemberTarget::EnumMember(m)
                     | MemberTarget::IfaceMember(m) => m.ty(),

@@ -21,7 +21,7 @@ land. The point of the discipline:
 
 | Managed by the VM heap | The host's business |
 |---|---|
-| every cell — structs, classes, enums, `opaque` boxes, weak boxes ([the Rc heap](rc-heap.md)) | module binaries and maps (read zero-copy, never copied into the heap) |
+| every cell — structs, enums, `opaque` boxes, weak boxes ([the Rc heap](rc-heap.md)) | module binaries and maps (read zero-copy, never copied into the heap) |
 | variable-size payload blocks — `[T]` data, string buffers | the shared type table |
 | coroutine frames and register blocks ([async and await](async.md)) | native-module state |
 | the ready ring, the frame pool, the timer wheel | host-side handles, caches, futures, channel buffers at the boundary |
@@ -69,12 +69,12 @@ resumable ([resource limits](resource-limits.md)).
 - **The block store.** Every *variable-size* payload — string octets,
   array element runs — lives in a block carved from size-classed pages
   the VM owns:
-  - Size classes 16 B … 2 KiB (multiples of 8); small blocks come from
-    32 KiB pages via per-class free lists plus a single-slot LIFO cache
+  - Size structs 16 B … 2 KiB (multiples of 8); small blocks come from
+    32 KiB pages via per-struct free lists plus a single-slot LIFO cache
     for the churn pattern (a temp dies, the same size is minted again).
-  - In-place growth within a class keeps append-accumulation loops
-    linear; the block header carries the class-rounded capacity, so
-    free re-derives the class with no side table.
+  - In-place growth within a struct keeps append-accumulation loops
+    linear; the block header carries the struct-rounded capacity, so
+    free re-derives the struct with no side table.
   - Large blocks (> 2 KiB) get dedicated allocations, freed wholesale.
   - Blocks are 1:1 with their cell (the cell is the counted unit) and
     **never move**, so a raw `&[u8]` into the store stays valid for the

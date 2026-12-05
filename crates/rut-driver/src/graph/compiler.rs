@@ -1215,7 +1215,7 @@ impl GraphCompiler<'_> {
             let dep_name = head_text;
             if path.len() < 2 {
                 // the flat spelling — each leaf must be a decl of the
-                // dep's root module: a fn/const/type/class row binds
+                // dep's root module: a fn/const/type/struct row binds
                 // flat, a `mod` row binds the MODULE name (the
                 // qualified forms `math::sqrt(x)`/`math::PI` resolve
                 // through it). The gate names only what the dep never

@@ -249,7 +249,7 @@ entry fn main() -> nil {
 /// the engine releases it — the disposal analog of the old on_drop
 /// observation closures.
 const DROPLOG: &str = r#"
-class DropLog { log: opaque; 
+struct DropLog { log: opaque; 
     fn new(log: opaque) -> Self { return Self { log: log }; }
 
     [disposal] fn dispose_log(self, cx: DisposalContext) {
@@ -257,7 +257,7 @@ class DropLog { log: opaque;
     }
 }
 
-class DropTag { log: opaque; tag: str; 
+struct DropTag { log: opaque; tag: str; 
     fn new(log: opaque, tag: str) -> Self { return Self { log: log, tag: tag }; }
 
     [disposal] fn dispose_tag(self, cx: DisposalContext) {
@@ -510,7 +510,7 @@ fn async_local_captured_by_closure_shares_its_slot() {
 use ink_host::{ create_logger, logger_log };
 use futures::{ launch_future, sleep };
 
-struct Box2 { v: i32 }
+struct Box2 { pub v: i32 }
 
 async fn work(log: opaque, seed: i32) -> nil {
     let r = Box2 { v: seed };

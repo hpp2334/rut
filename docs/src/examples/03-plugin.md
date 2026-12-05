@@ -41,7 +41,7 @@ unknown format version or CRC corruption.
 
 ## Code tour
 
-### The layering: callbacks at the edges, classes in the middle
+### The layering: callbacks at the edges, structs in the middle
 
 Four layers, and neither business layer ever touches the crossing
 protocol:

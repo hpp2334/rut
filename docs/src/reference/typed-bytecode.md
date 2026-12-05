@@ -100,9 +100,9 @@ Call ops:
 
 | op | meaning |
 |---|---|
-| `Call { func, argv, dst }` | direct call — free functions, class construction, closure entries, and host thunks |
+| `Call { func, argv, dst }` | direct call — free functions, struct construction, closure entries, and host thunks |
 | `CallM { func, argv, dst }` | direct method call; receiver is `argv[0]` |
-| `CallI { slot, argv, dst }` | interface itable call — the only path for interface-typed receivers: always dynamic, even when the receiver's exact class is statically known |
+| `CallI { slot, argv, dst }` | interface itable call — the only path for interface-typed receivers: always dynamic, even when the receiver's exact struct is statically known |
 | `CallFn { fval, argv, dst }` | call through an `fn`-typed value (closures: two consecutive registers, `{ fn_ptr, env }`) |
 | `CallNat { nat, recv, argv, dst }` | internal native, `recv == NOREG` for free functions |
 
@@ -124,7 +124,7 @@ compiled-in table:
 | `StrFromCode` | `str::from_code(n)` — one codepoint to `str` |
 
 Everything else rut spells with a name is a fused array native,
-ordinary rut code (a class's methods), or a bodyless host function.
+ordinary rut code (a struct's methods), or a bodyless host function.
 There is no `strcat` op and no template op.
 
 ## What is not an op
@@ -180,12 +180,12 @@ them ([The compiler pipeline](compiler.md)).
 - Locals live across suspension as cell-backed frame fields
   (`GetF`/`SetF`).
 - The driven half is an ordinary `CallI` through the `Future<T>`
-  class's designated yield slot (the engine ABI — the vtable row is
+  struct's designated yield slot (the engine ABI — the vtable row is
   keyed by the hidden frame type, never spelled in source);
   suspension is a plain `Ret`.
 
 The async plan rides the version gate like every surface change
-(v20 carried the closed `Future` class) — bundles and binaries from
+(v20 carried the closed `Future` struct) — bundles and binaries from
 different compiler versions are refused at the version byte. The driving loop that wakes
 these frames is [VM core](vm-core.md)'s scheduler; the surface semantics
 are [Async and await](async.md).

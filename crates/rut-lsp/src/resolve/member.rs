@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 
 use rut_ast::{
-    AnyHandle, Binding, ExprRef, IdentId, Lit, MethodDeclNode, StructLitNode, UseNode, Vis,
+    AnyHandle, Binding, ExprRef, IdentId, Lit, MethodDeclNode, RecordLitNode, UseNode, Vis,
 };
 
 use crate::doc::Span;
@@ -97,7 +97,7 @@ fn member_derived<'a>(
 
 /// the member law's post-receiver half — given the receiver's type,
 /// where its member declares. The spelling/resolve half lives in
-/// [`member_derived`]; the struct-literal label lane reaches this
+/// [`member_derived`]; the record-literal label lane reaches this
 /// same body through [`field_init`] (one member law, two entries).
 fn resolve_on_ty<'a>(
     w: &'a World,
@@ -151,13 +151,9 @@ fn resolve_on_ty<'a>(
         }
         return MemberHit::None;
     }
-    // fields — only class/struct bodies carry them (the `host struct`
-    // row IS a struct); the declaring form keys the arm
+    // fields — only struct bodies carry them
     if let Some(m) = ty.fields().into_iter().find(|f| f.name() == member_text) {
-        return MemberHit::Found(match ty.form() {
-            TyForm::Class => MemberTarget::ClassMember(m),
-            _ => MemberTarget::StructMember(m),
-        });
+        return MemberHit::Found(MemberTarget::StructMember(m));
     }
     // owner-matched body methods in the same package — the
     // duplicate-type sweep: the owner string IS the target type's
@@ -202,7 +198,7 @@ fn resolve_on_ty<'a>(
     }
 }
 
-/// the struct-literal label lane — a `Point { x: 1 }` label `x` is
+/// the record-literal label lane — a `Point { x: 1 }` label `x` is
 /// the type's field, resolved through the SAME member law: the
 /// literal types itself (its written type), then [`resolve_on_ty`]
 /// answers. One member law, two entry shapes (the receiver path is
@@ -215,10 +211,10 @@ pub(crate) fn field_init<'a>(
     name: IdentId,
 ) -> MemberHit<'a> {
     let ast = w.file(file).doc.ast();
-    let Some(h) = lit.downcast::<StructLitNode>() else {
+    let Some(h) = lit.downcast::<RecordLitNode>() else {
         return MemberHit::UnknownReceiver;
     };
-    let Some(ty) = expr_ty(w, file, ExprRef::Struct(h)) else {
+    let Some(ty) = expr_ty(w, file, ExprRef::Record(h)) else {
         return MemberHit::UnknownReceiver;
     };
     resolve_on_ty(w, file, pos, ty, ast.name(name))
@@ -226,24 +222,14 @@ pub(crate) fn field_init<'a>(
 
 /// the resolved target's half of the member-vis gate — the same
 /// law the completion tier applies per row: the verdict names the
-/// declaring form and the gate reads the arm. A class's members and
-/// body methods dial; a struct's body methods dial while its fields
-/// stay public by law; enum variants are the enum lane's rows,
+/// declaring form and the gate reads the arm. A struct's members and
+/// body methods dial; enum variants are the enum lane's rows,
 /// interface signatures already answered behind the use-both gate,
 /// and the primitive rows are compiler-lowered (no dial — the
 /// engine's own contract).
 fn target_visible(w: &World, file: FileId, target: &MemberTarget<'_>) -> bool {
     match target {
-        MemberTarget::ClassMember(m) => member_dial_allows(w, file, m.file, m.vis()),
-        MemberTarget::StructMember(m) => {
-            // a struct's field is always public; a body METHOD takes
-            // the visibility dial exactly like a class's
-            if m.h.downcast::<MethodDeclNode>().is_some() {
-                member_dial_allows(w, file, m.file, m.vis())
-            } else {
-                true
-            }
-        }
+        MemberTarget::StructMember(m) => member_dial_allows(w, file, m.file, m.vis()),
         MemberTarget::PrimitiveMember(_)
         | MemberTarget::EnumMember(_)
         | MemberTarget::IfaceMember(_) => true,
@@ -408,7 +394,7 @@ pub(crate) fn canonical_ty(w: &World, file: FileId, t: &Ty) -> Ty {
 /// The literal's head type decides map vs data: a map's entry key is a
 /// value use, a data literal's key is a field label.
 pub(crate) fn record_lit_is_map(w: &World, file: FileId, lit: AnyHandle) -> bool {
-    let Some(h) = lit.downcast::<StructLitNode>() else {
+    let Some(h) = lit.downcast::<RecordLitNode>() else {
         return false;
     };
     let ty = Ty::of(w.file(file).doc.ast(), h.get(w.file(file).doc.ast()).ty);
@@ -471,7 +457,6 @@ fn window<'a>(
 fn body_member<'a>(ty: TyView<'a>, member: &str) -> Option<MemberTarget<'a>> {
     let m = ty.methods().into_iter().find(|m| m.name() == member)?;
     Some(match ty.form() {
-        TyForm::Class => MemberTarget::ClassMember(m),
         TyForm::Struct => MemberTarget::StructMember(m),
         TyForm::Primitive => MemberTarget::PrimitiveMember(m),
         TyForm::Interface => MemberTarget::IfaceMember(m),
@@ -533,8 +518,7 @@ pub(crate) fn member_callee<'a>(
 pub(crate) fn callee_fn_view(t: MemberTarget<'_>) -> Option<FnView<'_>> {
     match t {
         MemberTarget::Method(f) => Some(f),
-        MemberTarget::ClassMember(m)
-        | MemberTarget::StructMember(m)
+        MemberTarget::StructMember(m)
         | MemberTarget::PrimitiveMember(m)
         | MemberTarget::IfaceMember(m) => Some(FnView {
             file: m.file,
@@ -574,18 +558,18 @@ pub(crate) fn unique_free_fn(w: &World, file: FileId, name: &str) -> Option<Def>
     })
 }
 
-/// the class's designated constructor — a body method
+/// the struct's designated constructor — a body method
 /// `[constructor] pub fn new(..) -> Self` — the ctor hover /
 /// signature-help lanes' shared door. The sweep is the RESOLVED
-/// class's OWN FILE's, never a name-keyed flat sweep over the
-/// world (the compiler's member-home rule: a class's members live in
+/// struct's OWN FILE's, never a name-keyed flat sweep over the
+/// world (the compiler's member-home rule: a struct's members live in
 /// its own body — module ↔ file is 1:1 — so a
-/// same-named class in another package can never donate a ctor,
+/// same-named struct in another package can never donate a ctor,
 /// and a cross-module `[constructor]` impl is NOT a ctor of that
-/// class). First hit in the file's own source order (the checker
-/// enforces one `[constructor]` per class). A newtype never
+/// struct). First hit in the file's own source order (the checker
+/// enforces one `[constructor]` per struct). A newtype never
 /// answers here — the checker refuses the marker on a newtype
-/// (the engine's `Ctx::class_ctors` law: a newtype never
+/// (the engine's `Ctx::struct_ctors` law: a newtype never
 /// registers; its call surface already IS the mint), so the
 /// newtype arm never rides this sweep.
 pub(crate) fn constructor_of(ty: TyView<'_>) -> Option<FnView<'_>> {
@@ -618,7 +602,7 @@ pub(crate) fn iface_decl<'a>(w: &'a World, file: FileId, name: &str) -> Option<T
 
 // ---- the enclosing-type walk (the self-receiver's resolver) ----
 
-/// the type whose body contains `pos` — a class/struct/interface body,
+/// the type whose body contains `pos` — a struct/interface body,
 /// or the owner of the enclosing body method. Over
 /// any file window (the queried file alone or the inference pass's
 /// slice — one law, two shapes).
@@ -684,9 +668,6 @@ pub(crate) enum MemberHit<'a> {
 /// the vis gate reads the arm.
 pub(crate) enum MemberTarget<'a> {
     /// a CLASS's own-body member; carries the vis dial
-    ClassMember(MemberView<'a>),
-    /// a STRUCT's member — its fields carry no dial (always public),
-    /// its body methods take the vis dial
     StructMember(MemberView<'a>),
     /// a PRIMITIVE's member — compiler-lowered contract
     PrimitiveMember(MemberView<'a>),

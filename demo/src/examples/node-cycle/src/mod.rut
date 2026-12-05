@@ -10,7 +10,7 @@
 
 use ink::{ Logger };
 
-class Node {
+struct Node {
     next: ?Node =
     // initializer covers `next`
     nil; // a nullable slot — recursive types
