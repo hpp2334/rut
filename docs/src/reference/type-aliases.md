@@ -87,10 +87,10 @@ gparam := Ident ('requires' bound)?
 use ink::{ Logger };
 
 interface Labeled { fn label(self) -> str; }
-struct Ridge { depth: i32; 
- fn label(self) -> str { return "ridge"; } }
+struct Ridge impl Labeled { depth: i32; 
+ pub fn label(self) -> str { return "ridge"; } }
 struct Trench { depth: i32; 
- fn label(self) -> str { return "trench"; } }
+ pub fn label(self) -> str { return "trench"; } }
 
 
 fn name<T requires Labeled>(x: T) -> str {
@@ -117,13 +117,13 @@ ridge geo
   interface bound must stand alone.
 - **Enforcement at every substitution-completing site**: free-fn calls,
   direct and instance method instantiation, and method enqueue. A
-  failing instantiation diagnoses with the bound spelled out:
+  failing union instantiation diagnoses with the bound spelled out:
   "`bool` does not satisfy `T` requires `i32 | str` — no matching type
-  in the bound". An interface bound fails with the member set:
-  "`T`'s instantiation does not satisfy `Labeled`: no member `label`".
+  in the bound". A single interface bound fails at the declaration:
+  "`X` does not implement `Labeled`".
 - **Interface-typed values satisfy nothing**: instantiating `T` at an
-  interface type fails any bound — only a concrete type with the
-  members admits.
+  interface type fails any bound — only a concrete type whose head
+  names the interface admits.
 - **Bounds may reference the item's other generics**:
   `fn hold<T, U requires [T]>(x: U)` — members resolve under the
   call-site substitution.

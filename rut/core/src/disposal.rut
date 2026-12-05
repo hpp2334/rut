@@ -3,5 +3,7 @@
 // private constructor; the class has no public members.
 pub class DisposalContext {
     h: opaque;
-    fn from_token(h: opaque) -> DisposalContext { return DisposalContext { h: h }; }
+    fn from_token(h: opaque) -> DisposalContext {
+        return DisposalContext { h: h };
+    }
 }

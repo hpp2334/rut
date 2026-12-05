@@ -1,19 +1,17 @@
-//! Cross-module interfaces & structural satisfaction: an interface is
-//! declared in one module, a type in another, and a consumer proves the
-//! foreign interface by HAVING the members — on its own type's inherent
-//! impl (a used type's members live where the type was declared; a
-//! third-party inherent block is refused). Satisfaction is boundary
-//! checking (the member-set match), interface-typed values dispatch
-//! through per-type itable fills (global iface ids, one slot per
-//! member), and the use statement governs which names the call site
-//! sees.
+//! Cross-module interfaces & DECLARED conformance: an interface is
+//! declared in one module, a type in another, and a consumer names the
+//! foreign interface on its own type's head (the clause resolves at the
+//! type's module under the ordinary use gate). The declaration is proved
+//! once at the type; interface-typed values dispatch through per-type
+//! itable fills (global iface ids, one slot per member), and the use
+//! statement governs which names the call site sees.
 
 use rut_driver::GraphOutput;
 use rut_driver::Mode;
 
 /// The shapes library: the interface AND both satisfying types live
 /// here (each type's inherent impl carries `area`).
-const SHAPES: &str = "interface Shape { fn area(self) -> f64; }\nstruct Point { x: f64; \n pub fn area(self) -> f64 { return self.x; } }\nstruct Circle { r: f64; \n pub fn area(self) -> f64 { return self.r; } }\npub fn make_point() -> Point { return Point { x: 3.0 }; }\npub fn pick(k: bool) -> Shape {\n    if (k) { return Point { x: 1.0 }; }\n    return Circle { r: 2.0 };\n}\n";
+const SHAPES: &str = "pub interface Shape { fn area(self) -> f64; }\nstruct Point impl Shape { x: f64; \n pub fn area(self) -> f64 { return self.x; } }\nstruct Circle impl Shape { r: f64; \n pub fn area(self) -> f64 { return self.r; } }\npub fn make_point() -> Point { return Point { x: 3.0 }; }\npub fn pick(k: bool) -> Shape {\n    if (k) { return Point { x: 1.0 }; }\n    return Circle { r: 2.0 };\n}\n";
 
 /// A type library with NO interface and NO members — the interface and
 /// the satisfaction live elsewhere (the consumer's own types satisfy).
@@ -27,7 +25,7 @@ pub fn make_point() -> Point { return Point { x: 3.0 }; }
 /// foreign interface structurally, at the boundary where it passes its
 /// value to extras' interface-typed fn.
 const EXTRAS: &str = "\
-interface Shape { fn area(self) -> f64; }
+pub interface Shape { fn area(self) -> f64; }
 pub fn describe(s: Shape) -> f64 {
     return s.area();
 }
@@ -228,7 +226,7 @@ fn consumer_satisfies_a_foreign_interface_on_its_own_type() {
         ("extras", EXTRAS),
         (
             "app",
-            "use extras::{Shape, describe};\nstruct Square { s: f64; \n    pub fn area(self) -> f64 { return self.s * self.s; }\n}\nentry fn main() -> i32 {\n    let d = describe(Square { s: 3.0 });\n    return 0;\n}\n",
+            "use extras::{Shape, describe};\nstruct Square impl Shape { s: f64; \n    pub fn area(self) -> f64 { return self.s * self.s; }\n}\nentry fn main() -> i32 {\n    let d = describe(Square { s: 3.0 });\n    return 0;\n}\n",
         ),
     ]);
     assert!(g.diags.is_empty(), "{:?}", g.diags);
@@ -350,7 +348,7 @@ entry fn main() -> i32 {
 }
 
 #[test]
-fn satisfaction_failure_names_the_missing_member() {
+fn declaration_names_the_missing_interface() {
     // the boundary check's diagnostic: passing a concrete where the
     // interface is expected runs the member-set match — the Go-shape
     // error names the type, the interface, and the first missing member
@@ -368,7 +366,7 @@ entry fn main() -> i32 {
 ",
         ),
     ]);
-    assert!(g.program.is_none(), "an unsatisfied concrete must refuse");
+    assert!(g.program.is_none(), "a type without the clause must refuse");
     let ds = g
         .diags
         .iter()
@@ -376,23 +374,24 @@ entry fn main() -> i32 {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
-        ds.contains("`TheirType` does not satisfy `Shape`: no member `area`"),
+        ds.contains("`TheirType` does not implement `Shape`")
+            && ds.contains("add `impl Shape` to `TheirType`'s head"),
         "{ds}"
     );
 }
 
 #[test]
-fn satisfaction_failure_names_the_signature_mismatch() {
+fn declaration_names_the_signature_mismatch() {
     // the member present but wrong-shaped: the check names the first
     // mismatched member instead
     let g = graph(&[
         ("extras", EXTRAS),
         (
             "app",
-            "use extras::{Shape, describe};\nstruct Odd { n: i32; \n    pub fn area(self) -> i32 { return self.n; }\n}\nentry fn main() -> i32 {\n    let d = describe(Odd { n: 1 });\n    return 0;\n}\n",
+            "use extras::{Shape, describe};\nstruct Odd impl Shape { n: i32; \n    pub fn area(self) -> i32 { return self.n; }\n}\nentry fn main() -> i32 {\n    let d = describe(Odd { n: 1 });\n    return 0;\n}\n",
         ),
     ]);
-    assert!(g.program.is_none(), "a mismatched member must refuse");
+    assert!(g.program.is_none(), "a mismatched declaration must refuse");
     let ds = g
         .diags
         .iter()
@@ -400,7 +399,7 @@ fn satisfaction_failure_names_the_signature_mismatch() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
-        ds.contains("`Odd` does not satisfy `Shape`")
+        ds.contains("`Odd` implements `Shape`")
             && ds.contains("member `area`'s signature differs from the interface's"),
         "{ds}"
     );

@@ -137,14 +137,13 @@ fn gen_doc(rows: i32, vals_n: i32, alpha: [str]) -> str {
 // -------------------------------------------------------- the row type ---
 //
 // The user story the member matrix must demo (survey §2.6): the types are
-// THIS module's, the interfaces are json's — satisfaction is
-// structural (the members live in this module's type bodies). The
-// doc's fixed shape:
+// THIS module's, the interfaces are json's — each type names them on
+// its own head. The doc's fixed shape:
 //   {"id":I,"name":"mm-AB","active":B,"score":IIII.FFFF,
 //    "vals":[v0..v5],"tags":["ab","cd","ef"],"note":null,
 //    "meta":{"rev":R,"kind":"kl"}}
 
-struct DocMeta {
+struct DocMeta impl JsonSerialize {
     rev: i64;
     kind: str;
 
@@ -157,7 +156,7 @@ struct DocMeta {
         w.end_object();
     }
 }
-struct DocRow {
+struct DocRow impl JsonSerialize, JsonDeserialize {
     id: i64;
     name: str;
     active: bool;
@@ -348,7 +347,7 @@ struct DocRow {
 // receiver (struct types aren't in the static-call receiver set), so
 // DocRow's decode inlines the shape directly onto the reader — see
 // the "meta" arm below. The ENCODE side rides normal method dispatch
-// (`self.meta.encode(w)` — the interface satisfaction is structural).
+// (`self.meta.encode(w)` — the declaration admits the call).
 
 // ----------------------------------------------------------------- fold ---
 // (the pre-registered value checksum; mirrored bit-for-bit by the JS

@@ -173,9 +173,9 @@ interface Labeled {
     fn label(self) -> str;
 }
 
-struct Tag { id: i32;
+struct Tag impl Labeled { id: i32;
 
-    fn label(self) -> str { return f"tag-{self.id}"; }
+    pub fn label(self) -> str { return f"tag-{self.id}"; }
 }
 
 
@@ -195,7 +195,8 @@ tag-7
 ```
 
 The bound is *admission-only*: it checks at each call site that the
-concrete type satisfies the named interface (or union of type names), and it
+concrete type's head names the named interface (or that it matches a
+union of type names), and it
 proves a `T`-typed value may be used as that interface type — it does not
 put methods on `T` itself. Union bounds admit any member:
 

@@ -1,10 +1,10 @@
-//! Body members and structural interface satisfaction: the member-home
-//! grammar (fields first, then methods), the boundary satisfaction
-//! check (missing member, signature differs), and the two dispatch
-//! rules — static bind when the call site names exactly one concrete
-//! origin, vtable when origins merge. Primitives carry no members:
-//! capability on a value type is manufactured by a spelled wrapper (a
-//! newtype class) whose own body carries the members.
+//! Body members and DECLARED interface conformance: the member-home
+//! grammar (fields first, then methods), the head's `impl` clause
+//! proved once at the type (missing member, signature differs), and the
+//! two dispatch rules — static bind when the call site names exactly one
+//! concrete origin, vtable when origins merge. Primitives carry no
+//! members: capability on a value type is manufactured by a spelled
+//! wrapper (a newtype class) whose own body carries the members.
 
 use rut_ast::parser::Mode;
 
@@ -91,14 +91,13 @@ fn diags_of(src: &str) -> Vec<String> {
     compile(src).diags.iter().map(|d| d.msg.clone()).collect()
 }
 
-// The old nominal laws — `impl I for T` coverage/extra-member checks,
-// the duplicate (trait, type) pair error, and the nominal (not
-// structural) satisfaction — died with the trait registry. Their
-// nearest surviving laws live at the BOUNDARY (the member-set match:
-// `satisfaction_fails_names_the_missing_member` /
-// `signature_differs_at_the_boundary` below and in
-// cross_traits.rs) and in the duplicate body-member check
-// (`duplicate_body_member_diagnoses`).
+// The old nominal laws — `impl I for T` coverage/extra-member checks
+// and the duplicate (trait, type) pair error — died with the trait
+// registry. Conformance is now the head's declared `impl` list, proved
+// once at the type (`conformance_is_declared`,
+// `declaration_names_the_missing_member`, `signature_differs_at_the_declaration`
+// below and in cross_traits.rs), and the duplicate body-member check
+// (`duplicate_body_member_diagnoses`) stays.
 
 #[test]
 fn duplicate_body_member_diagnoses() {
@@ -114,27 +113,30 @@ fn duplicate_body_member_diagnoses() {
 }
 
 #[test]
-fn satisfaction_is_structural() {
-    // S HAS the member `m` on its inherent impl — it satisfies I at the
-    // boundary (the fork's inversion of the old nominal law): the
-    // widening compiles, dispatches, and the probe folds true
-    let out = compile(
-        "interface I { fn m(self) -> i32; }\n         struct S { x: i32 ;\n pub fn m(self) -> i32 { return self.x; } }\n                  entry fn main() -> i32 {\n             let s = S { x: 1 };\n             let i: I = s;\n             return i.m();\n         }\n",
-    );
+fn conformance_is_declared() {
+    // S names I on its head — the widening compiles, dispatches, and the
+    // probe folds true. The SAME source without the clause refuses with
+    // the head fix (no shape-only admission survives).
+    let with = "interface I { fn m(self) -> i32; }\n         struct S impl I { x: i32 ;\n pub fn m(self) -> i32 { return self.x; } }\n                  entry fn main() -> i32 {\n             let s = S { x: 1 };\n             let i: I = s;\n             return i.m();\n         }\n";
+    let out = compile(with);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
-    let out = compile(
-        "interface I { fn m(self) -> i32; }\n         struct S { x: i32 ;\n pub fn m(self) -> i32 { return self.x; } }\n                  entry fn main() -> i32 {\n             let s = S { x: 1 };\n             if (s is I) { return 1; }\n             return 0;\n         }\n",
+    let out = compile(&with.replace("struct S impl I", "struct S"));
+    assert!(
+        out.diags
+            .iter()
+            .any(|d| d.msg.contains("add `impl I` to `S`'s head")),
+        "{:?}",
+        out.diags
     );
-    assert!(out.diags.is_empty(), "{:?}", out.diags);
 }
 
 #[test]
-fn satisfaction_fails_names_the_missing_member() {
-    // S has NO member `m` — the boundary check names the type, the
-    // interface, and the member
+fn declaration_names_the_missing_member() {
+    // S names I but has no member `m` — the declaration proof names the
+    // type, the interface, and the member
     let ds = diags_of(
         "interface I { fn m(self) -> i32; }\n\
-         struct S { x: i32 }\n\
+         struct S impl I { x: i32 }\n\
          entry fn main() -> i32 {\n\
              let s = S { x: 1 };\n\
              let i: I = s;\n\
@@ -143,41 +145,46 @@ fn satisfaction_fails_names_the_missing_member() {
     );
     assert!(
         ds.iter()
-            .any(|d| d.contains("`S` does not satisfy `I`: no member `m`")),
-        "structural satisfaction must diagnose at the boundary: {ds:?}"
+            .any(|d| d.contains("`S` implements `I` but has no member `m`")),
+        "the declaration must name the missing member: {ds:?}"
     );
 }
 
 #[test]
-fn signature_differs_at_the_boundary() {
+fn signature_differs_at_the_declaration() {
     // the member is there but shaped differently (an extra parameter) —
-    // the signature differs, at the boundary. (Receiver mutability
-    // forms died with `mut`: a receiver is a receiver; only shape and
-    // asyncness still distinguish members.)
+    // the declaration proof reports it at the head.
     let ds = diags_of(
-        "interface I { fn m(self) -> nil; }\n         struct S { x: i32 ;\n pub fn m(self, v: i32) -> nil { } }\n                  entry fn main() -> i32 {\n             let s = S { x: 1 };\n             let i: I = s;\n             return 0;\n         }\n",
+        "interface I { fn m(self) -> nil; }\n         struct S impl I { x: i32 ;\n pub fn m(self, v: i32) -> nil { } }\n                  entry fn main() -> i32 {\n             let s = S { x: 1 };\n             let i: I = s;\n             return 0;\n         }\n",
     );
     assert!(
         ds.iter()
-            .any(|d| d.contains("`S` does not satisfy `I`") && d.contains("signature differs")),
-        "signature mismatch must diagnose: {ds:?}"
+            .any(|d| d.contains("`S` implements `I`") && d.contains("signature differs")),
+        "signature mismatch must diagnose at the declaration: {ds:?}"
     );
 }
 
 #[test]
-fn empty_interface_admits_every_class() {
-    // an interface with no members: the member-set match is vacuous, so
-    // any class satisfies it at the boundary
-    let out = compile(
-        "interface Mark { }\n\
-         struct S { x: i32 }\n\
+fn empty_interface_needs_the_clause() {
+    // an empty interface is a MARKER: a type opts in by naming it on its
+    // head, and a type without the clause refuses.
+    let with = "interface Mark { }\n\
+         struct S impl Mark { x: i32 }\n\
          entry fn main() -> i32 {\n\
              let s = S { x: 1 };\n\
              let m: Mark = s;\n\
              return 0;\n\
-         }\n",
-    );
+         }\n";
+    let out = compile(with);
     assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let out = compile(&with.replace("struct S impl Mark", "struct S"));
+    assert!(
+        out.diags
+            .iter()
+            .any(|d| d.msg.contains("add `impl Mark` to `S`'s head")),
+        "{:?}",
+        out.diags
+    );
 }
 
 #[test]
@@ -185,7 +192,7 @@ fn static_dispatch_when_the_origin_is_single() {
     // `w` is interface-typed with ONE concrete origin — the call binds
     // statically to the member (no vtable hop)
     let out = compiled_module(
-        "interface Get { fn get(self) -> i32; }\n         struct B { v: i32 ;\n\n             pub fn new(v: i32) -> Self { return Self { v: v }; }\n             pub fn get(self) -> i32 { return self.v; }\n         }\n                  entry fn main() -> i32 {\n             let b = B::new(7);\n             let w: Get = b;\n             return w.get();\n         }\n",
+        "interface Get { fn get(self) -> i32; }\n         struct B impl Get { v: i32 ;\n\n             pub fn new(v: i32) -> Self { return Self { v: v }; }\n             pub fn get(self) -> i32 { return self.v; }\n         }\n                  entry fn main() -> i32 {\n             let b = B::new(7);\n             let w: Get = b;\n             return w.get();\n         }\n",
     );
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     let ir = out.ir_dump();
@@ -200,7 +207,7 @@ fn vtable_dispatch_when_origins_merge() {
     // branch-merged origins: the compiler cannot name one concrete
     // receiver, so the call consults the descriptor (CallI)
     let out = compiled_module(
-        "interface Get { fn get(self) -> i32; }\n         struct A { v: i32 ;\n pub fn get(self) -> i32 { return self.v; } }\n         struct B { v: i32 ;\n pub fn get(self) -> i32 { return self.v; } }\n                           fn pick(k: bool) -> Get {\n             if (k) { return A { v: 1 }; }\n             return B { v: 2 };\n         }\n         entry fn main() -> i32 {\n             let g: Get = pick(true);\n             return g.get();\n         }\n",
+        "interface Get { fn get(self) -> i32; }\n         struct A impl Get { v: i32 ;\n pub fn get(self) -> i32 { return self.v; } }\n         struct B impl Get { v: i32 ;\n pub fn get(self) -> i32 { return self.v; } }\n                           fn pick(k: bool) -> Get {\n             if (k) { return A { v: 1 }; }\n             return B { v: 2 };\n         }\n         entry fn main() -> i32 {\n             let g: Get = pick(true);\n             return g.get();\n         }\n",
     );
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     let ir = out.ir_dump();
@@ -243,7 +250,7 @@ fn reassignment_invalidates_a_stale_origin() {
     // to produce a wrong call). Runtime-checked in rut-cli's e2e
     // (`reassigned_trait_binding_dispatches_as_the_new_type`).
     let out = compiled_module(
-        "interface Get { fn get(self) -> i32; }\n         struct A { v: i32 ;\n pub fn get(self) -> i32 { return 10; } }\n         struct B { v: i32 ;\n pub fn get(self) -> i32 { return 20; } }\n                           entry fn main() -> i32 {\n             let w: Get = A { v: 1 };\n             w = B { v: 2 };\n             return w.get();\n         }\n",
+        "interface Get { fn get(self) -> i32; }\n         struct A impl Get { v: i32 ;\n pub fn get(self) -> i32 { return 10; } }\n         struct B impl Get { v: i32 ;\n pub fn get(self) -> i32 { return 20; } }\n                           entry fn main() -> i32 {\n             let w: Get = A { v: 1 };\n             w = B { v: 2 };\n             return w.get();\n         }\n",
     );
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     // whatever call form the origin analysis chose, A's member body must
@@ -282,7 +289,7 @@ fn run_main(src: &str) -> i32 {
     vm.call::<_, i32>("main", ()).expect("run")
 }
 
-const WI: &str = "interface Num { fn m(self) -> i32; }\n                  class WI(i32) { pub fn m(self) -> i32 { return self.inner + 100; } }\n";
+const WI: &str = "interface Num { fn m(self) -> i32; }\n                  class WI(i32) impl Num { pub fn m(self) -> i32 { return self.inner + 100; } }\n";
 
 #[test]
 fn prim_capability_rides_a_wrapper_and_dispatches_statically() {
@@ -306,11 +313,11 @@ fn prim_capability_rides_a_wrapper_and_dispatches_statically() {
 }
 
 #[test]
-fn probe_answers_the_boxed_satisfaction() {
+fn probe_answers_the_declared_conformance() {
     // `is` folds at the exact receiver: true where the type's itable
     // carries a fill for the interface (it was satisfaction-boxed
     // somewhere in the program), false where it did not
-    let src = "interface T { fn m(self) -> i32; }\n               class WI(i32) { pub fn m(self) -> i32 { return 1; } }\n               class Plain(i32);\n               entry fn main() -> i32 {\n                   let acc = 0;\n                   let w: T = WI(5);\n                   if (w is T) { acc = acc + 1; }\n                   let p = Plain(7);\n                   if (p is T) { acc = acc + 10; }\n                   return acc;\n               }\n";
+    let src = "interface T { fn m(self) -> i32; }\n               class WI(i32) impl T { pub fn m(self) -> i32 { return 1; } }\n               class Plain(i32);\n               entry fn main() -> i32 {\n                   let acc = 0;\n                   let w: T = WI(5);\n                   if (w is T) { acc = acc + 1; }\n                   let p = Plain(7);\n                   if (p is T) { acc = acc + 10; }\n                   return acc;\n               }\n";
     assert_eq!(run_main(src), 1);
 }
 
@@ -320,7 +327,7 @@ fn merged_origins_wrapper_and_struct_emit_calli() {
     // call consults the vtable (IR-level — the wrapper fills the same
     // slot as the record)
     let out = compiled_module(
-        "interface Num { fn m(self) -> i32; }\n         class WI(i32) { pub fn m(self) -> i32 { return self.inner + 1; } }\n         struct S { v: i32 ;\n pub fn m(self) -> i32 { return self.v; } }\n                  fn pick(k: bool) -> Num {\n             if (k) { return WI(5); }\n             return S { v: 1 };\n         }\n         entry fn main() -> i32 {\n             let w: Num = pick(true);\n             let v = w.m();\n             return 0;\n         }\n",
+        "interface Num { fn m(self) -> i32; }\n         class WI(i32) impl Num { pub fn m(self) -> i32 { return self.inner + 1; } }\n         struct S impl Num { v: i32 ;\n pub fn m(self) -> i32 { return self.v; } }\n                  fn pick(k: bool) -> Num {\n             if (k) { return WI(5); }\n             return S { v: 1 };\n         }\n         entry fn main() -> i32 {\n             let w: Num = pick(true);\n             let v = w.m();\n             return 0;\n         }\n",
     );
     assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
     let ir = out.ir_dump();
@@ -361,7 +368,7 @@ fn class_vtable_fill_survives_the_link() {
     // when the module merges — pre-fix, rows below the boot prefix hit
     // `continue` and the fill was silently lost. The cross-module call
     // then runs end-to-end.
-    let dep_src = "interface Num { fn m(self) -> i32; }\n                   class WI(i32) { pub fn m(self) -> i32 { return self.inner + 100; } }\n                   pub fn boxed() -> Num { return WI(5); }\n";
+    let dep_src = "interface Num { fn m(self) -> i32; }\n                   class WI(i32) impl Num { pub fn m(self) -> i32 { return self.inner + 100; } }\n                   pub fn boxed() -> Num { return WI(5); }\n";
     let dep = compiled("dep", dep_src);
     assert!(dep.diags.is_empty(), "{:?}", dep.diags);
 
@@ -421,7 +428,7 @@ fn wrapper_slots_survive_calls_and_vtable_dispatch() {
     // dispatches on the carried type. (The prim-slot shapes this test
     // once pinned died with prim satisfaction — wrappers are the
     // surviving manufacture.)
-    let src = "interface K { fn key(self) -> u64; fn same(self, other: Self) -> bool; }\n               class KI(i32) {\n               \x20   pub fn key(self) -> u64 { return (self.inner as u64).wrapping_mul(7); }\n               \x20   pub fn same(self, other: KI) -> bool { return self.inner == other.inner; }\n               }\n               class KU(u8) {\n               \x20   pub fn key(self) -> u64 { return self.inner as u64; }\n               \x20   pub fn same(self, other: KU) -> bool { return self.inner == other.inner; }\n               }\n               fn probe(k: K, h: u64) -> bool {\n               \x20   return k.key() == h && k.same(k);\n               }\n               fn pick(k: bool) -> K {\n               \x20   if (k) { return KI(5); }\n               \x20   return KU(9u8);\n               }\n               entry fn main() -> i32 {\n               \x20   let w: K = KI(5);\n               \x20   if (!probe(w, 35)) { return -1; }\n               \x20   let v: K = pick(true);\n               \x20   if (!v.same(v)) { return -2; }\n               \x20   if (v.key() != 35) { return -3; }\n               \x20   return 5;\n               }\n";
+    let src = "interface K { fn key(self) -> u64; fn same(self, other: Self) -> bool; }\n               class KI(i32) impl K {\n               \x20   pub fn key(self) -> u64 { return (self.inner as u64).wrapping_mul(7); }\n               \x20   pub fn same(self, other: KI) -> bool { return self.inner == other.inner; }\n               }\n               class KU(u8) impl K {\n               \x20   pub fn key(self) -> u64 { return self.inner as u64; }\n               \x20   pub fn same(self, other: KU) -> bool { return self.inner == other.inner; }\n               }\n               fn probe(k: K, h: u64) -> bool {\n               \x20   return k.key() == h && k.same(k);\n               }\n               fn pick(k: bool) -> K {\n               \x20   if (k) { return KI(5); }\n               \x20   return KU(9u8);\n               }\n               entry fn main() -> i32 {\n               \x20   let w: K = KI(5);\n               \x20   if (!probe(w, 35)) { return -1; }\n               \x20   let v: K = pick(true);\n               \x20   if (!v.same(v)) { return -2; }\n               \x20   if (v.key() != 35) { return -3; }\n               \x20   return 5;\n               }\n";
     assert_eq!(run_main(src), 5);
 }
 
@@ -530,7 +537,7 @@ fn newtype_body_method_runs() {
 fn struct_bounds_admit_at_instantiation() {
     let shape = "\
 interface Hash { fn hash(self) -> u64; }
-struct Token { v: i32; pub fn hash(self) -> u64 { return 9; } }
+struct Token impl Hash { v: i32; pub fn hash(self) -> u64 { return 9; } }
 struct Box<K requires Hash> {
     k: K;
     pub fn new(k: K) -> Self { return Self { k: k }; }
@@ -553,7 +560,7 @@ struct Box<K requires Hash> {
     ));
     assert!(
         bad.iter()
-            .any(|d| d.contains("`str` does not satisfy `Hash`")),
+            .any(|d| d.contains("`str` does not implement `Hash`")),
         "{bad:?}"
     );
 }

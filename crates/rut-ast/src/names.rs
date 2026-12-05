@@ -76,6 +76,9 @@ fn item_names(ast: &crate::Ast, item: ItemRef, out: &mut Vec<(Span, IdentId)>) {
             for (_, b) in &d.requires {
                 ty_names(ast, *b, out);
             }
+            for t in &d.impls {
+                ty_names(ast, *t, out);
+            }
             member_names(ast, &d.fields, &d.methods, out);
         }
         ItemRef::Class(h) => {
@@ -83,6 +86,9 @@ fn item_names(ast: &crate::Ast, item: ItemRef, out: &mut Vec<(Span, IdentId)>) {
             let d = h.get(ast);
             for (_, b) in &d.requires {
                 ty_names(ast, *b, out);
+            }
+            for t in &d.impls {
+                ty_names(ast, *t, out);
             }
             member_names(ast, &d.fields, &d.methods, out);
         }

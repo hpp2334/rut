@@ -590,8 +590,17 @@ impl<'a> P<'a> {
             // otherwise it leaks to the NEXT element's mid-expression
             // drain and migrates on the re-format. But a LINE comment
             // owns the rest of its line: the list must break so the
-            // separators/closers never print after a `//`.
+            // separators/closers never print after a `//`. The drain's
+            // ceiling is the NEXT element's start (the element owns the
+            // runs on its own line only — a one-line source makes every
+            // token same-line, and an uncapped drain would steal the
+            // enclosing decl's trailing comment onto the first member);
+            // the last element's ceiling is its own end (a comment
+            // after its separator belongs to the closer / the decl).
+            let saved_drain = self.drain_hi;
+            self.drain_hi = spans.get(i + 1).map(|next| next.lo).unwrap_or(sp.hi);
             commented |= self.drain_trailing_bare(self.content_end(*sp));
+            self.drain_hi = saved_drain;
         }
         if self.flat() {
             return; // inline-flat context: no two-mode decision, no break
@@ -638,7 +647,13 @@ impl<'a> P<'a> {
             if !last || trailing_comma {
                 self.text(",");
             }
+            // the same ceiling as the flat probe: the element owns only
+            // the runs on its own line up to the next element; the last
+            // element never steals the enclosing decl's trailing comment
+            let saved_drain = self.drain_hi;
+            self.drain_hi = spans.get(i + 1).map(|next| next.lo).unwrap_or(sp.hi);
             self.drain_trailing_bare(self.content_end(*sp));
+            self.drain_hi = saved_drain;
         }
         self.level -= 1;
         self.nl();
@@ -789,7 +804,8 @@ impl<'a> P<'a> {
                 }
                 self.text("struct ");
                 self.ty_decl(d.name.ident, &d.generics, &d.requires);
-                self.body_of_fields_methods(&d.fields, &d.methods, Some(span));
+                self.impl_clause(&d.impls, d.body_span.lo);
+                self.body_of_fields_methods(&d.fields, &d.methods, Some(span), d.body_span.lo);
             }
             ItemRef::Class(h) => {
                 let d = h.get(self.a);
@@ -810,16 +826,25 @@ impl<'a> P<'a> {
                         self.text("(");
                         self.ty(fd.ty);
                         self.text(")");
+                        // the head ends at `{` when a body follows, or at
+                        // the `;` for the bodiless spelling
+                        let head_end = if d.methods.is_empty() {
+                            span.hi
+                        } else {
+                            d.body_span.lo
+                        };
+                        self.impl_clause(&d.impls, head_end);
                         if d.methods.is_empty() {
                             self.text(";");
                         } else {
-                            self.methods_body(&d.methods, span);
+                            self.methods_body(&d.methods, span, d.body_span.lo);
                         }
                         printed = true;
                     }
                 }
                 if !printed {
-                    self.body_of_fields_methods(&d.fields, &d.methods, Some(span));
+                    self.impl_clause(&d.impls, d.body_span.lo);
+                    self.body_of_fields_methods(&d.fields, &d.methods, Some(span), d.body_span.lo);
                 }
             }
             ItemRef::Interface(h) => {
@@ -879,6 +904,64 @@ impl<'a> P<'a> {
         self.end_el(span);
     }
 
+    /// the head's `impl` clause: ` impl A, B` — between the generic
+    /// head (or the newtype `(T)`) and the body/terminator. A clause is a
+    /// naming position: its types never wrap, so the list is joined flat
+    /// and only comments can put it on more than one line.
+    fn impl_clause(&mut self, impls: &[TyRef], head_end: u32) {
+        if impls.is_empty() {
+            return;
+        }
+        self.sp();
+        self.text("impl ");
+        let saved_drain = self.drain_hi;
+        let mut line_commented = false;
+        for (i, &t) in impls.iter().enumerate() {
+            if i > 0 {
+                if line_commented {
+                    self.nl();
+                } else {
+                    self.text(" ");
+                }
+            }
+            let span = t.span(self.a);
+            self.begin_el(span, Begin::List);
+            self.ty(t);
+            // the separator prints BEFORE this entry's trailing comment:
+            // a `//` run owns the rest of its line, so a comma emitted
+            // afterwards would be commented out
+            if i + 1 < impls.len() {
+                self.text(",");
+            }
+            // a trailing run belongs to this entry only until the next
+            // entry (or the head's end) — never steal a comment that
+            // sits after a later token
+            let bound = impls
+                .get(i + 1)
+                .map_or(head_end, |&next| next.span(self.a).lo);
+            self.drain_hi = bound.min(head_end);
+            line_commented = self.drain_trailing_line(self.content_end(span));
+        }
+        self.drain_hi = saved_drain;
+        // a line comment on the last entry closes the head — the body's
+        // `{` or the newtype's `;` must start on the fresh line
+        if line_commented {
+            self.nl();
+        }
+    }
+
+    /// Drain the trailing runs after `content_hi`; true when a `//` run
+    /// closed the line (the next token must start on a fresh line).
+    fn drain_trailing_line(&mut self, content_hi: u32) -> bool {
+        let before = self.ri;
+        if !self.drain_trailing_bare(content_hi) {
+            return false;
+        }
+        self.runs[before..self.ri]
+            .iter()
+            .any(|r| self.src[r.lo as usize..r.hi as usize].starts_with("//"))
+    }
+
     fn ty_decl(&mut self, name: IdentId, gens: &[IdentId], requires: &[(IdentId, TyRef)]) {
         self.text(self.a.name(name));
         if gens.is_empty() {
@@ -905,12 +988,14 @@ impl<'a> P<'a> {
         fields: &[FieldRef],
         methods: &[MethodRef],
         enclosing: Option<Span>,
+        body_lo: u32,
     ) {
         self.sp();
         self.text("{");
-        if let Some(e) = enclosing {
-            self.passed = self.passed.max(e.lo);
-        }
+        // the first member's blank rule measures from the body's own `{`,
+        // never the item start — a multi-line head (a comment in the impl
+        // clause) must not inject a blank after the brace on the second pass
+        self.passed = self.passed.max(body_lo);
         let saved_drain = self.drain_hi;
         if let Some(e) = enclosing {
             // a trailing comment after the body's `}` belongs to the
@@ -952,10 +1037,10 @@ impl<'a> P<'a> {
         self.text("}");
     }
 
-    fn methods_body(&mut self, methods: &[MethodRef], enclosing: Span) {
+    fn methods_body(&mut self, methods: &[MethodRef], enclosing: Span, body_lo: u32) {
         self.sp();
         self.text("{");
-        self.passed = self.passed.max(enclosing.lo);
+        self.passed = self.passed.max(body_lo);
         let saved_drain = self.drain_hi;
         self.drain_hi = enclosing.hi;
         self.level += 1;

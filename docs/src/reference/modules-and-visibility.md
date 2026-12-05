@@ -472,8 +472,10 @@ and every class member — carries a visibility:
   [Structs](structs.md), [Classes and constructors](classes.md), and
   [Enums](enums.md)).
   Interface members take no `pub` at all — they are as visible as
-  their interface; satisfaction reads a type's **public** inherent
-  members (see [Interfaces and dispatch](interfaces.md)).
+  their interface; a type implements an interface by naming it on the
+  type head, and the conformance proof requires each interface member's
+  body method to be public (any `pub(..)` form; see
+  [Interfaces and dispatch](interfaces.md)).
 - Visibility is checked at compile time; it has no runtime
   representation. Only `pub` names enter a module's export table; a
   non-exported declaration is *known* inside its module but *nameable*

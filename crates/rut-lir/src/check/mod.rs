@@ -96,6 +96,15 @@ pub struct DataDecl {
     /// `struct Box<K requires Hash>`); checked at every `mk_data_inst`.
     /// Empty without bounds.
     pub requires: Vec<(IdentId, TyRef)>,
+    /// the head's declared interface-object rows, resolved (template rows
+    /// carry `#<param>` leaves for a generic type)
+    pub impls: Vec<TypeId>,
+    /// the subset whose interface and required members are fully `pub`
+    /// (the surface-exportable rows)
+    pub impls_cross: Vec<TypeId>,
+    /// the head's impl list as written — resolved in pass 2, when every
+    /// interface name and signature is in scope
+    pub(crate) impl_nodes: Vec<TyRef>,
     /// the positional one-field decl (`class JsonI64(i64);`): the flag
     /// that arms the call construction `JsonI64(64)` — the spelled
     /// constructor. A braced class never gets one (the seal holds).
@@ -646,13 +655,29 @@ pub struct Ctx<'a> {
     pub enums: Vec<(IdentId, EnumDecl)>,
     pub datas: Vec<(IdentId, DataDecl)>,
     /// the demand-recorded itable fills: every (concrete type ×
-    /// interface) pair a boxing site proved (structural satisfaction
-    /// at a widen). build_vtables materializes one row per pair —
+    /// interface) pair a boxing site proved (the declaration admitted
+    /// the widen). build_vtables materializes one row per pair —
     /// each interface member slot binding the concrete type's own
     /// inherent member. Demand-driven (finiteness: keyed by the
     /// spelled sites), never a registration scan.
     pub iface_fills: Vec<(TypeId, u32)>,
     pub iface_fill_set: std::collections::HashSet<(TypeId, u32)>,
+    /// used types' crossable declared impls (consumer-side iface ids)
+    pub extern_type_impls: std::collections::HashMap<TypeId, Vec<u32>>,
+    /// used generic templates' declared impl rows (iface-object TypeIds)
+    pub extern_generic_impls: std::collections::HashMap<IdentId, Vec<TypeId>>,
+    /// the generic impl templates' parameter names, in declaration order
+    /// (the same rows as `extern_generic_impls`; used when a carried
+    /// instantiation's base name was never bound in this file)
+    pub extern_generic_impl_params: std::collections::HashMap<IdentId, Vec<IdentId>>,
+    /// the generic type's TEMPLATE row, keyed by its base name — registered
+    /// for every exported generic so a factory-carried instantiation can
+    /// find the inherent surface without a source spelling of the name
+    pub extern_generic_templates: std::collections::HashMap<IdentId, TypeId>,
+    /// the emitted (type, interface) declaration pairs
+    pub type_impls: Vec<(TypeId, u32)>,
+    /// the per-type memo behind [`Ctx::declared_impls`]
+    decl_impls_cache: std::collections::HashMap<TypeId, Option<Vec<u32>>>,
     /// the interface bounds in scope for THIS unit's generic items
     /// (`fn f<T requires Shape>` / class requires naming an interface):
     /// generic param ident → interface id. The mirror-body law reads
@@ -665,6 +690,12 @@ pub struct Ctx<'a> {
     /// each carried row's home spec (the mirror ledger's owner anchor).
     pub carried_dense: Vec<(u32, u32)>,
     pub carried_names: std::collections::HashMap<String, String>,
+    /// the requester-carried declared-conformance rows: type name text →
+    /// interface ids (mapped into THIS unit's table at the seed attach).
+    /// A carried row with a visible proof may cross an interface
+    /// boundary; a carried row with none is refused, never admitted into
+    /// an empty fill.
+    pub carried_impls: std::collections::HashMap<String, Vec<u32>>,
     /// the owner override for the next mirrored method inst (the
     /// carried-type law: the mirror's ledger row names the type's HOME
     /// unit, so link unifies it with the real body)
@@ -1057,7 +1088,7 @@ pub struct ExternGenericFn {
 }
 
 /// One `requires` member: a concrete type (exact `TypeId`
-/// equality) or an interface (structural member-set satisfaction).
+/// equality) or an interface (its declared conformance).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum BoundMember {
     Concrete(TypeId),
@@ -1151,9 +1182,16 @@ impl<'a> Ctx<'a> {
             extern_iface_decls: std::collections::HashMap::new(),
             iface_fills: Vec::new(),
             iface_fill_set: std::collections::HashSet::new(),
+            extern_type_impls: std::collections::HashMap::new(),
+            extern_generic_impls: std::collections::HashMap::new(),
+            extern_generic_impl_params: std::collections::HashMap::new(),
+            extern_generic_templates: std::collections::HashMap::new(),
+            type_impls: Vec::new(),
+            decl_impls_cache: std::collections::HashMap::new(),
             iface_bounds: std::collections::HashMap::new(),
             carried_dense: Vec::new(),
             carried_names: std::collections::HashMap::new(),
+            carried_impls: std::collections::HashMap::new(),
             pending_mirror_owner: None,
             extern_inherents: Vec::new(),
             class_ctors: std::collections::HashMap::new(),

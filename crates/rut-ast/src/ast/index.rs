@@ -115,11 +115,13 @@ pub(crate) fn children_of(ast: &Ast, h: AnyHandle) -> Vec<AnyHandle> {
     } else if let Some(n) = h.downcast::<StructNode>() {
         let d = n.get(ast);
         out.extend(d.requires.iter().map(|&(_, t)| t.any()));
+        out.extend(d.impls.iter().map(|t| t.any()));
         out.extend(d.fields.iter().map(|f| f.any()));
         out.extend(d.methods.iter().map(|m| m.any()));
     } else if let Some(n) = h.downcast::<ClassNode>() {
         let d = n.get(ast);
         out.extend(d.requires.iter().map(|&(_, t)| t.any()));
+        out.extend(d.impls.iter().map(|t| t.any()));
         out.extend(d.fields.iter().map(|f| f.any()));
         out.extend(d.methods.iter().map(|m| m.any()));
     } else if let Some(n) = h.downcast::<InterfaceNode>() {

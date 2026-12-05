@@ -40,7 +40,7 @@
 // module-private, so biz cannot spell them — and a Derived carries no
 // set, so a derived is not writable AT THE TYPE LEVEL. The ctx forms
 // are the app's only read/write spellings and they spell their shape:
-// `ctx.get<V, K>(a)` / `ctx.set<R, A, K>(a, v)` (the fork's
+// `ctx.get<V>(a)` / `ctx.set<R, A>(w, v)` (the fork's
 // annotation law — the call site names the value type and the handle
 // shape). A derive's ctx exposes get ONLY (derives are pure by
 // construction); a mutation's ctx exposes get + set. Freshness is

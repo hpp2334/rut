@@ -24,13 +24,12 @@
 // `Name: value` lines ("" = none); request `body` bytes with empty =
 // none (the empty-vs-none merge at the crossing is disclosed).
 
-pub host async fn http_send(c: opaque, method: str, url: str,
-                            headers: str, body: bytes) -> opaque;
+pub host async fn http_send(c: opaque, method: str, url: str, headers: str, body: bytes) -> opaque;
 
-pub host fn http_status(r: opaque) -> i32;      // 0 = transport failure
+pub host fn http_status(r: opaque) -> i32; // 0 = transport failure
 
-pub host fn http_err(r: opaque) -> ?str;        // nil unless status 0
+pub host fn http_err(r: opaque) -> ?str; // nil unless status 0
 
-pub host fn http_read_err(r: opaque) -> ?str;   // sticky mid-read failure
+pub host fn http_read_err(r: opaque) -> ?str; // sticky mid-read failure
 
-pub host fn http_resp_stream(r: opaque) -> opaque;  // the reader mint
+pub host fn http_resp_stream(r: opaque) -> opaque; // the reader mint

@@ -142,7 +142,7 @@ fn iface_union_admits_a_satisfying_type_and_fails_outside() {
     // a type carrying `enc` admits through the Enc leg; `str` carries no
     // members and names the whole bound
     let out = compile_app(
-        "interface Enc { fn enc(self) -> bytes; }\n         interface Shade { fn shade(self) -> i32; }\n         struct Token { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  fn tag<K requires Enc | Shade>(k: K) -> i64 { return 0; }\n         entry fn probe() -> i64 { let t: Token = Token { v: 1 }; return tag(t); }\n",
+        "interface Enc { fn enc(self) -> bytes; }\n         interface Shade { fn shade(self) -> i32; }\n         struct Token impl Enc { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  fn tag<K requires Enc | Shade>(k: K) -> i64 { return 0; }\n         entry fn probe() -> i64 { let t: Token = Token { v: 1 }; return tag(t); }\n",
     );
     assert!(
         out.diags.is_empty(),
@@ -169,13 +169,13 @@ fn mixed_union_admits_concrete_and_iface_members() {
     // admits by id, a member-carrying type admits by the member-set
     // match
     let out = compile_app(
-        "interface Enc { fn enc(self) -> bytes; }\n         struct Token { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  fn tag<K requires i32 | Enc>(k: K) -> i64 { return 0; }\n         entry fn probe() -> i64 {\n             let a = tag(5);\n             let t: Token = Token { v: 1 };\n             let b = tag(t);\n             return a + b;\n         }\n",
+        "interface Enc { fn enc(self) -> bytes; }\n         struct Token impl Enc { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  fn tag<K requires i32 | Enc>(k: K) -> i64 { return 0; }\n         entry fn probe() -> i64 {\n             let a = tag(5);\n             let t: Token = Token { v: 1 };\n             let b = tag(t);\n             return a + b;\n         }\n",
     );
     assert!(out.diags.is_empty(), "both members admit: {:?}", out.diags);
 
     // bool is neither
     let ds = diags_of(
-        "interface Enc { fn enc(self) -> bytes; }\n         struct Token { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  fn tag<K requires i32 | Enc>(k: K) -> i64 { return 0; }\n         entry fn probe() -> i64 { return tag(true); }\n",
+        "interface Enc { fn enc(self) -> bytes; }\n         struct Token impl Enc { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  fn tag<K requires i32 | Enc>(k: K) -> i64 { return 0; }\n         entry fn probe() -> i64 { return tag(true); }\n",
     );
     assert!(
         ds.iter()
@@ -189,7 +189,7 @@ fn iface_union_through_an_alias_admits() {
     // the union alias carries the interface leg fine as a BOUND; the
     // admission is the same any-member-suffices match
     let out = compile_app(
-        "interface Enc { fn enc(self) -> bytes; }\n         struct Token { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  type Mix = i32 | Enc;\n         fn tag<K requires Mix>(k: K) -> i64 { return 0; }\n         entry fn probe() -> i64 {\n             let a = tag(5);\n             let t: Token = Token { v: 1 };\n             return a + tag(t);\n         }\n",
+        "interface Enc { fn enc(self) -> bytes; }\n         struct Token impl Enc { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  type Mix = i32 | Enc;\n         fn tag<K requires Mix>(k: K) -> i64 { return 0; }\n         entry fn probe() -> i64 {\n             let a = tag(5);\n             let t: Token = Token { v: 1 };\n             return a + tag(t);\n         }\n",
     );
     assert!(
         out.diags.is_empty(),
@@ -204,7 +204,7 @@ fn single_iface_bound_stays_legal() {
     // the single-interface law — admission via the structural member-set
     // match
     let out = compile_app(
-        "interface Enc { fn enc(self) -> bytes; }\n         struct Token { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  fn seal<T requires Enc>(x: T) -> i64 { return 0; }\n         entry fn probe() -> i64 { let t: Token = Token { v: 1 }; return seal(t); }\n",
+        "interface Enc { fn enc(self) -> bytes; }\n         struct Token impl Enc { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n                  fn seal<T requires Enc>(x: T) -> i64 { return 0; }\n         entry fn probe() -> i64 { let t: Token = Token { v: 1 }; return seal(t); }\n",
     );
     assert!(
         out.diags.is_empty(),

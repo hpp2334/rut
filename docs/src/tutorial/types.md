@@ -249,11 +249,11 @@ entry fn main() {
 area=12 square=4
 ```
 
-### Methods may be declared inline
+### Methods live directly in the body
 
-A class body may spell its methods directly instead of opening an
-`impl` block — the same members, the same `pub` forms, one inherent
-surface either way (core's source classes use this form):
+A class body spells its methods directly: the body is the type's one
+member home, so there is no other surface to declare them on. The same
+`pub` forms apply:
 
 ```rut
 use ink::{ Logger };
@@ -261,7 +261,7 @@ use ink::{ Logger };
 class Counter {
     n: i32;
     pub fn new() -> Counter { return Counter { n: 0 }; }
-    fn bump(self) -> i32 { self.n += 1; return self.n; }   // inline method
+    fn bump(self) -> i32 { self.n += 1; return self.n; }
     pub fn label(self) -> str { return f"n={self.n}"; }
 }
 
@@ -292,7 +292,8 @@ class Version {
 
 **No inheritance.** There is no `extends`, no `super`, no overriding.
 Code sharing is composition (hold a helper in a field) or free
-functions; polymorphism is structural interfaces — the next chapter.
+functions; polymorphism is declared interfaces — a type names the
+interface on its head, the next chapter.
 
 ## Visibility recap
 

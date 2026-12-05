@@ -151,6 +151,11 @@ fn bounds_dump(a: &Ast, bounds: &[(IdentId, TyRef)], next: &mut u32) -> PrintVal
     )
 }
 
+/// the head's `impl` clause — type rows in source order
+fn impls_dump(a: &Ast, impls: &[TyRef], next: &mut u32) -> PrintVal {
+    PrintVal::Nodes(impls.iter().map(|&t| ty_dump(a, t, next)).collect())
+}
+
 fn error_dump(a: &Ast, h: Handle<ErrorNode>, next: &mut u32) -> PrintNode {
     let e = h.get(a);
     let mut fields = Vec::new();
@@ -287,6 +292,9 @@ fn item_dump(a: &Ast, r: ItemRef, next: &mut u32) -> PrintNode {
             if !d.requires.is_empty() {
                 fields.push(field("bounds", bounds_dump(a, &d.requires, next)));
             }
+            if !d.impls.is_empty() {
+                fields.push(field("impls", impls_dump(a, &d.impls, next)));
+            }
             <StructNode as NodeKind>::NAME
         }
         ItemRef::Class(h) => {
@@ -313,6 +321,9 @@ fn item_dump(a: &Ast, r: ItemRef, next: &mut u32) -> PrintNode {
             }
             if !d.requires.is_empty() {
                 fields.push(field("bounds", bounds_dump(a, &d.requires, next)));
+            }
+            if !d.impls.is_empty() {
+                fields.push(field("impls", impls_dump(a, &d.impls, next)));
             }
             <ClassNode as NodeKind>::NAME
         }

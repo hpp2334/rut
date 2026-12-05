@@ -130,11 +130,11 @@ fn run_returns(src: &str) -> Result<i64, String> {
 
 const WRAPPER: &str = "\
 interface Serializable { fn encode(self) -> str; }
-class JsonI64(i64) {
+class JsonI64(i64) impl Serializable {
     pub fn get(self) -> i64 { return self.inner; }
     pub fn encode(self) -> str { return f\"{self.inner}\"; }
 }
-class JsonF64(f64) {
+class JsonF64(f64) impl Serializable {
     pub fn encode(self) -> str { return f\"{self.inner}\"; }
 }
 fn dump(x: Serializable) -> str { return x.encode(); }

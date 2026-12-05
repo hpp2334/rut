@@ -19,6 +19,7 @@
     { "include": "#mod-decl" },
     { "include": "#control-keyword" },
     { "include": "#use-line" },
+    { "include": "#impl-head" },
     { "include": "#keyword" },
     { "include": "#primitive-keyword" },
     { "include": "#nullable-type" },
@@ -174,6 +175,10 @@
     "primitive-keyword": {
       "name": "keyword.other.rut",
       "match": "\\bprimitive(?=\\s+[A-Za-z_][A-Za-z0-9_]*\\s*\\{)"
+    },
+    "impl-head": {
+      "name": "keyword.other.rut",
+      "match": "\\bimpl\\b(?=\\s+[A-Za-z_])"
     },
     "use-line": {
       "name": "meta.use.rut",

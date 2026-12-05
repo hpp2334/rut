@@ -11,8 +11,8 @@ pub mod disposal;
 pub mod codec;
 
 pub use stacktrace::{ StackTrace, capture_stacktrace };
-pub use weak::Weak;
-pub use future::Future;
-pub use run_context::RunContext;
-pub use disposal::DisposalContext;
+pub use weak::{ Weak };
+pub use future::{ Future };
+pub use run_context::{ RunContext };
+pub use disposal::{ DisposalContext };
 pub use codec::{ panic, encode_utf8, decode_utf8, decode_utf8_lossy, NAN };

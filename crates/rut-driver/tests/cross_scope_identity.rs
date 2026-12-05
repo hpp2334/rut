@@ -166,7 +166,7 @@ fn a_lambda_in_a_reseeded_owner_keeps_each_seeds_body() {
 const RE_BASE: &str = "\
 pub interface Readable<T> { fn get(self) -> T; }
 pub interface Mutation<A> { fn emit(self, a: A) -> u64; }
-pub class Mof<A> { f: opaque; 
+pub class Mof<A> impl Mutation<A> { f: opaque; 
     [constructor] pub fn of(f: opaque) -> Self { return Self { f: f }; }
     pub fn emit(self, _a: A) -> u64 { return 1; }
 }

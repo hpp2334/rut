@@ -348,24 +348,18 @@ impl Vm {
             Op::IsIface { dst, obj, want } => {
                 let ty = match self.scalar_recv_ty(obj) {
                     Some(t) => t,
-                    // the box probes its own vtable — TY_OPAQUE has no
-                    // impl rows (see IsType's law comment)
+                    // the box probes its own type — TY_OPAQUE has no
+                    // declaration rows (see IsType's law comment)
                     None => self.is_ty(r!(obj)),
                 };
+                // the declared-conformance truth: a type implements an
+                // interface only by being in the linked `type_impls`
+                // table — not by which vtable slots happened to be filled
                 let has = self
                     .prog
-                    .iface_slots
+                    .type_impls
                     .iter()
-                    .enumerate()
-                    .any(|(slot, &(t, _))| {
-                        t == want
-                            && self
-                                .prog
-                                .vtables
-                                .get(ty as usize)
-                                .and_then(|v| v.get(slot))
-                                .is_some_and(|f| f.is_some())
-                    });
+                    .any(|&(t, i)| t == ty && i == want);
                 self.cur_regs[dst as usize] = Slot::bool(has);
             }
             Op::Unbox { dst, box_, ty } => {

@@ -1,10 +1,10 @@
 # Interfaces and dispatch
 
-An interface declares a set of method signatures; a type satisfies it
-by **having the members**. Satisfaction is **structural** — there is
-no admission step, no registration, and no second member home: a
-`struct` or `class` declares its members in its own body, and the
-boundary check is the whole law.
+An interface declares a set of method signatures; a type **implements**
+it by naming the interface on its own head — `class Circle impl Shape {
+.. }`. The compiler proves the contract once, at the declaration; every
+boundary then reads that declaration. Members live in the type's own
+body, so the clause names contracts and the body supplies the members.
 The one-mechanism-per-job philosophy behind this is in
 [interfaces and dispatch](../core-concepts/interfaces-and-dispatch.md);
 the full story is in
@@ -29,11 +29,11 @@ signatures; interface members carry no `pub` — they are as visible as
 the interface — and the interface itself takes no bounds and embeds
 nothing: a flat member set, compose by declaring the members.
 
-## Satisfying an interface
+## Implementing an interface
 
-Satisfaction is membership. Give the type a `pub` member for every
-interface member, in the type's own body, and it satisfies — nothing
-else to write:
+Name the interface on the type's head, and give the type a `pub` member
+for every interface member in the type's own body. The compiler proves
+the whole contract once, where the type is declared:
 
 ```rut
 use ink::{ Logger };
@@ -43,7 +43,7 @@ pub interface Shape {
     fn name(self) -> str;
 }
 
-class Circle { r: f64; 
+class Circle impl Shape { r: f64; 
 
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
     pub fn name(self) -> str { return "circle"; }
@@ -63,26 +63,31 @@ circle=3.14159
 
 Rules worth knowing:
 
+- **The clause is the declaration** — after the head's generics and
+  `requires` bounds (and after the wrapped `(T)` of a newtype):
+  `class Circle impl Shape`, `struct Row impl JsonSerialize`,
+  `class JsonI64(i64) impl JsonSerialize`, `class Flow<E> impl
+  IntoFlow<E>`. Each entry is a type path; a foreign interface must be
+  `use`d in the type's own module.
 - **Signatures must match** — receiver presence (spelled or not),
   parameter types, return type, and `async` spelling, exactly.
   A member that is almost right is not right: the diagnostic names the
   first mismatching member.
+- **Members must be public.** Any `pub(..)` form counts, but the proof
+  requires the member to be public; a private member fails it. A
+  package-local (`pub(pkg)`) member set backs a conformance
+  that lives inside its own package.
 - **Members live in the type's own body**, where the type is declared.
   `pub fn area(self) -> f64 { .. }` inside `class Circle { .. }` is
-  where the member set comes from; there is no second member home to
-  reach for.
-- **Only the type's own public members count.** A used package's type
-  satisfies through the members its own module spells; you cannot add
+  where the members come from; the clause is not a second member home.
+- **Only the type's own members count.** A used package's type
+  implements through the members its own module spells; you cannot add
   members to a foreign type, and nothing you write can register a
-  satisfaction for a type that lacks the members.
-- **Shape-equal is satisfied** — including by types whose author never
-  thought of your interface. Two types with the same member shapes
-  both satisfy, and there is no opt-out. The convention that keeps
-  this honest: give near-miss members distinct names or shapes, so
-  accidental satisfaction stays a non-event in practice.
-- **An interface with no members is satisfied by everything** — the
-  empty member set is vacuously true. There is no marker idiom: if a
-  declaration needs to mean something, it spells a member.
+  conformance for a type that lacks them or that omits the clause.
+- **The empty interface is a marker** — a type opts in by naming it
+  (`class Token impl Mark { .. }`). It is never vacuous truth.
+- **Extra members are legal** — the body may carry more than the
+  interface requires.
 
 ## The body is the member home
 
@@ -116,16 +121,16 @@ entry fn main() {
 r=1
 ```
 
-Every member the satisfaction law reads comes from here — the public
+Every member the declaration proof reads comes from here — the public
 members of the type's body, and nothing else.
 
 ## Using interface values
 
 An interface name in type position is the bare name. Four forms, one
-law each — checking at the boundary, never a search:
+law each — reading the declaration at the boundary, never a search:
 
-**Interface-typed parameters accept any satisfying type** — write the
-function once, call it with each concrete type:
+**Interface-typed parameters accept any declared implementer** — write
+the function once, call it with each concrete type:
 
 ```rut
 use ink::{ Logger };
@@ -135,12 +140,12 @@ pub interface Shape {
     fn name(self) -> str;
 }
 
-class Circle { r: f64; 
+class Circle impl Shape { r: f64; 
 
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
     pub fn name(self) -> str { return "circle"; }
 }
-class Square { side: f64; 
+class Square impl Shape { side: f64; 
 
     pub fn area(self) -> f64 { return self.side * self.side; }
     pub fn name(self) -> str { return "square"; }
@@ -154,8 +159,8 @@ fn describe(s: Shape) -> str {
 
 entry fn main() {
     let log = Logger("interfaces");
-    log.info(describe(Circle { r: 1.0 }));    // Circle satisfies: checked here
-    log.info(describe(Square { side: 3.0 })); // and here
+    log.info(describe(Circle { r: 1.0 }));    // Circle declares Shape
+    log.info(describe(Square { side: 3.0 })); // and so does Square
 }
 ```
 
@@ -164,10 +169,10 @@ circle=3.14159
 square=9
 ```
 
-The check fires where the concrete value crosses into the interface —
-each call above verifies the argument's member set once. A type
-without the members is refused at that same spot, and the diagnostic
-names the type, the interface, and the missing member:
+The boundary reads the value's declaration — each call above admits the
+argument because its type's head names `Shape`. A type whose head does
+not name it is refused at the same spot, and the diagnostic says how to
+fix the declaration:
 
 ```rut
 pub interface Shape {
@@ -181,11 +186,11 @@ fn call_it() { admit(Point { x: 1, y: 2 }); }
 ```
 
 ```text
-`Point` does not satisfy `Shape`: no member `area`
+`Point` does not implement `Shape` — add `impl Shape` to `Point`'s head
 ```
 
-**Typed lets are satisfaction assertions** — the annotation is the
-question, the initializer's member set is the answer:
+**Typed lets are declared-conformance assertions** — the annotation asks
+whether the declaration names the interface:
 
 ```rut
 use ink::{ Logger };
@@ -194,7 +199,7 @@ pub interface Shape {
     fn area(self) -> f64;
 }
 
-class Square { side: f64; 
+class Square impl Shape { side: f64; 
 
     pub fn area(self) -> f64 { return self.side * self.side; }
 }
@@ -202,7 +207,7 @@ class Square { side: f64;
 
 entry fn main() {
     let log = Logger("interfaces");
-    let s: Shape = Square { side: 2.0 };   // asserted and checked
+    let s: Shape = Square { side: 2.0 };   // admitted by the declaration
     log.info(f"area={s.area()}");
 }
 ```
@@ -211,7 +216,7 @@ entry fn main() {
 area=4
 ```
 
-**Heterogeneous containers** hold mixed satisfiers behind the
+**Heterogeneous containers** hold mixed implementers behind the
 interface name. Inside a single-typed context calls bind directly;
 iterating a collection of `Shape` consults each value's itable — the
 compiler picks, and mis-guessing costs one hop, never wrong behavior:
@@ -223,11 +228,11 @@ pub interface Shape {
     fn area(self) -> f64;
 }
 
-class Circle { r: f64; 
+class Circle impl Shape { r: f64; 
 
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
 }
-class Square { side: f64; 
+class Square impl Shape { side: f64; 
 
     pub fn area(self) -> f64 { return self.side * self.side; }
 }
@@ -236,7 +241,7 @@ class Square { side: f64;
 
 entry fn main() {
     let log = Logger("interfaces");
-    let shapes: [Shape] = [];   // each push checks
+    let shapes: [Shape] = [];   // each push reads the declaration
     shapes.push(Circle { r: 1.0 });
     shapes.push(Square { side: 3.0 });
     let total: f64 = 0.0;
@@ -253,10 +258,10 @@ total=12.14159 n=2
 
 ## Primitives ride in wrappers
 
-Primitives, arrays, tuples, and `?T` have no inherent members, so they
-can never satisfy — and no layer will invent a satisfaction for you.
-The route in is a **newtype class**: a one-field wrapper whose optional
-body declares the members, spelled at every call site:
+Primitives, arrays, tuples, and `?T` have no inherent members — and no
+way to carry an `impl` clause. The route in is a **newtype class**: a
+one-field wrapper whose optional body declares the members and whose
+head names the interface, spelled at every call site:
 
 ```rut
 use ink::{ Logger };
@@ -265,7 +270,7 @@ pub interface Show {
     fn show(self) -> str;
 }
 
-class NumI64(i64) {
+class NumI64(i64) impl Show {
 
     pub fn show(self) -> str { return str(self.inner); }
 
@@ -287,8 +292,8 @@ entry fn main() {
 `print_it(NumI64(64))` — ✓ spelled, sound, per-call.
 `print_it(64)` — ✗ forever: no auto-insertion exists. Wrappers
 compose — a generic wrapper `class Box<T requires Show> { v: T; }`
-checks its bound at instantiation, and its own members let `Box`
-satisfy in turn. The standard library's json and flow packages are
+checks its bound at instantiation, and its own clause lets `Box`
+implement in turn. The standard library's json and flow packages are
 built exactly this way (see
 [the standard library](stdlib.md)).
 
@@ -297,9 +302,11 @@ built exactly this way (see
 `expr is Type` answers with a `bool` and never traps:
 
 - **Concrete RHS** — `p is Circle`: an exact-type test.
-- **Interface RHS** — `p is Shape`: a capability probe — true when
-  the value's concrete type was satisfaction-boxed somewhere (itable
-  fills exist for `Shape`).
+- **Interface RHS** — `p is Shape`: a declared-capability probe — true
+  when the value's concrete type's declaration names `Shape`. The
+  linked program carries the `type_impls` table; the probe reads it, so
+  a declared conformance answers even if the value was never boxed as
+  `Shape`.
 
 ```rut
 use ink::{ Logger };
@@ -308,11 +315,11 @@ pub interface Shape {
     fn area(self) -> f64;
 }
 
-class Circle { r: f64; 
+class Circle impl Shape { r: f64; 
 
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
 }
-class Square { side: f64; 
+class Square impl Shape { side: f64; 
 
     pub fn area(self) -> f64 { return self.side * self.side; }
 }
@@ -343,8 +350,9 @@ version — a value whose type is *forgotten* until recovered — that is
 ## Bounds connect interfaces to generics
 
 `fn name<T requires Labeled>(x: T)` admits exactly the instantiations
-whose concrete type satisfies `Labeled` — the same member-set check,
-run where `T` is chosen — see
+whose concrete type's head names `Labeled` — the declaration is read
+where `T` is chosen. A non-conformer diagnoses
+"`X` does not implement `Labeled`". See
 [functions, closures, and generics](functions.md). The bound is what
 makes interface use legal inside the body: `let w: Labeled = x;`.
 
@@ -406,12 +414,12 @@ pub interface Shape {
     fn name(self) -> str;
 }
 
-class Circle { r: f64; 
+class Circle impl Shape { r: f64; 
 
     pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }
     pub fn name(self) -> str { return "circle"; }
 }
-class Square { side: f64; 
+class Square impl Shape { side: f64; 
 
     pub fn area(self) -> f64 { return self.side * self.side; }
     pub fn name(self) -> str { return "square"; }
@@ -426,7 +434,7 @@ fn describe(s: Shape) -> str {
 entry fn main() {
     let log = Logger("interfaces");
 
-    let c: Shape = Circle { r: 1.0 };        // satisfaction assertion
+    let c: Shape = Circle { r: 1.0 };        // declared-conformance assertion
     log.info(describe(c));                    // single origin: static call
 
     let sq = Square { side: 2.0 };

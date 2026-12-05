@@ -231,15 +231,18 @@ an `[iterable]` member, and a Flow wraps one drive in
 adapter stages — a closure per STAGE, never per element. Pipelines are
 the clarity tier; the fused built-in loops stay the perf tier.
 
-Entry and sink are **interfaces, satisfied structurally**:
-`IntoFlow<E>` is `fn into_flow(self) -> Flow<E>` — `Flow` itself
-carries the identity member (a chain re-enters as a source), and the
-built-in structural targets (which can never carry members) enter
-through the spelled adapter wrappers `ArrFlow<T>`, `StrFlow`, and
-`BytesFlow`. `FromFlow<E>` is the no-self sink member
+Entry and sink are **interfaces, adopted by naming them in the
+wrapping type's head `impl` list** (`class VecFlow<T>(Vec<T>) impl
+IntoFlow<T>, FromFlow<T>` — conformance is declared, never inferred):
+`IntoFlow<E>` is `fn into_flow(self) -> Flow<E>`
+— `Flow` itself carries the identity member (a chain re-enters as a
+source), and the built-in targets (which can never carry an `impl`
+clause) enter through the spelled adapter wrappers `ArrFlow<T>`,
+`StrFlow`, and `BytesFlow`, each naming `IntoFlow` on its own head.
+`FromFlow<E>` is the no-self sink member
 `fn from_flow(it: Flow<E>) -> Self` — carried by the wrapper
-`ArrFlow<T>` (with `collected()` unwrapping the `[T]`). A set is
-`map<T, nil>` — there is no set wrapper. Nothing is auto-inserted: the
+`ArrFlow<T>` (with `collected()` unwrapping the `[T]`; a set is
+`map<T, nil>` — there is no set wrapper). Nothing is auto-inserted: the
 call site spells the wrapper, every time.
 
 ```rut
@@ -350,20 +353,24 @@ member/element after the first requires one.
 - **Direct decode**: no intermediate document; a type's `decode` reads its
   expectations straight off the cursor. A `JsonArr<Row>` decode grows one
   `[Row]` with `push` and mints exactly the program's values, once.
-- **Satisfaction is structural**: your type satisfies
-  `JsonSerialize`/`JsonDeserialize` by spelling the members in its own
-  body — `pub fn encode(self, w: JsonWriter) -> nil { .. }` on `Row`.
-  json owns the interfaces; user types satisfy them without asking.
-- **The wrapper law**: primitives and bare containers never satisfy —
-  no inherent members to have. The wrapper families are the spelled,
-  per-call manufacture: `encode_json(JsonI64(64))`, never
+- **Conformance is declared**: your type implements
+  `JsonSerialize`/`JsonDeserialize` by naming the interface on its own
+  head and spelling the members in its body —
+  `struct Row impl JsonSerialize { pub fn encode(self, w: JsonWriter) ->
+  nil { .. } }`. json owns the interfaces; a user type must `use` them
+  and name them. The declaration is proved once; the entry's
+  `T requires JsonSerialize` bound reads it.
+- **The wrapper law**: primitives and bare containers never carry an
+  `impl` clause — they have no member home. The wrapper families are
+  the spelled, per-call manufacture, each naming its interfaces on its
+  head: `encode_json(JsonI64(64))`, never
   `encode_json(64)` — nothing is auto-inserted, forever.
 
   | wrapper | wraps | members |
   |---|---|---|
-  | `JsonI64` / `JsonF64` / `JsonBool` / `JsonStr` | `i64` / `f64` / `bool` / `str` | both directions; `get()` unwraps |
-  | `JsonU64` | `u64` | decode-only — satisfaction is per-interface, so it satisfies `JsonDeserialize` alone (an out-of-`i64`-range producer has no encode row); `get()` unwraps |
-  | `SOpt<T requires JsonSerialize \| JsonDeserialize>` | `?T` | both; `nil` → `null`, `null` → `nil`; `get()` unwraps (admission needs ANY union member — `SOpt<JsonU64>` admits through `JsonDeserialize` — while the `encode` member is the one a decode-only `T` cannot satisfy: `` `JsonU64` has no method `encode` ``) |
+  | `JsonI64` / `JsonF64` / `JsonBool` / `JsonStr` | `i64` / `f64` / `bool` / `str` | both directions (`impl JsonSerialize, JsonDeserialize`); `get()` unwraps |
+  | `JsonU64` | `u64` | decode-only — conformance is per-interface, so its head names `JsonDeserialize` alone (an out-of-`i64`-range producer has no encode row); `get()` unwraps |
+  | `SOpt<T requires JsonSerialize \| JsonDeserialize>` | `?T` | both; `nil` → `null`, `null` → `nil`; `get()` unwraps (admission needs ANY union member — `SOpt<JsonU64>` admits through `JsonDeserialize` — while the `encode` member is the one a decode-only `T` cannot provide: `` `JsonU64` has no method `encode` ``) |
   | `JsonArr<T requires JsonSerialize \| JsonDeserialize>` | `[T]` | both; `to_arr()` unwraps |
   | `JMapStr<V>` / `JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>` | the primitive `map<K, V>` per key shape | decode-only; `to_map()` unwraps — `JMapBytes` answers the bytes-keys disclosure, and `{}` is a legal empty map |
 

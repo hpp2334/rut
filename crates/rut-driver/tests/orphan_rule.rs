@@ -127,7 +127,7 @@ fn consumer_proves_a_foreign_interface_on_its_own_type() {
         ("fmt", IFACE),
         (
             "app",
-            "use fmt::{Mark};\npub fn prove(x: Mark) -> i32 { return x.mark(); }\nstruct Thing { n: i32; \n\n    pub fn mark(self) -> i32 { return self.n; }\n}\nentry fn main() -> i32 {\n    let t = Thing { n: 7 };\n    return prove(t);\n}\n",
+            "use fmt::{Mark};\npub fn prove(x: Mark) -> i32 { return x.mark(); }\nstruct Thing impl Mark { n: i32; \n\n    pub fn mark(self) -> i32 { return self.n; }\n}\nentry fn main() -> i32 {\n    let t = Thing { n: 7 };\n    return prove(t);\n}\n",
         ),
     ]);
     assert!(g.diags.is_empty(), "{}", diags_of(&g));
@@ -140,7 +140,7 @@ fn the_owning_pkg_proves_its_interface_on_its_own_type() {
     // type in one module, the members on the type's inherent impl
     let g = graph(&[(
         "app",
-        "interface Mark { fn mark(self) -> i32; }\nstruct Thing { n: i32; \n\n    pub fn mark(self) -> i32 { return self.n; }\n}\nentry fn main() -> i32 { let t = Thing { n: 7 }; return t.mark(); }\n",
+        "interface Mark { fn mark(self) -> i32; }\nstruct Thing impl Mark { n: i32; \n\n    pub fn mark(self) -> i32 { return self.n; }\n}\nentry fn main() -> i32 { let t = Thing { n: 7 }; return t.mark(); }\n",
     )]);
     assert!(g.diags.is_empty(), "{}", diags_of(&g));
 }
@@ -156,7 +156,7 @@ fn a_consumer_wraps_a_foreign_type_to_prove_the_interface() {
         ("box", BOX),
         (
             "app",
-            "use mark::{Mark};\nuse box::{IntBox};\nclass MarkedBox(IntBox) {\n    pub fn mark(self) -> i32 { return self.inner.get(); }\n}\nentry fn main() -> i32 {\n    let m: MarkedBox = MarkedBox(IntBox::new(7));\n    return m.mark();\n}\n",
+            "use mark::{Mark};\nuse box::{IntBox};\nclass MarkedBox(IntBox) impl Mark {\n    pub fn mark(self) -> i32 { return self.inner.get(); }\n}\nentry fn main() -> i32 {\n    let m: MarkedBox = MarkedBox(IntBox::new(7));\n    return m.mark();\n}\n",
         ),
     ]);
     assert!(g.diags.is_empty(), "{}", diags_of(&g));
@@ -208,7 +208,7 @@ fn consumer_proves_jsonserialize_on_its_own_type() {
         .pkg(
             rut_driver::Pkg::builder(
                 "main",
-                "use json::{ encode_json, JsonSerialize, JsonWriter };\n\nclass Todo { name: str; n: i64; \n\n    pub fn encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.key(\"n\");\n        w.number(f\"{self.n}\");\n        w.end_object();\n    }\n}\n\nentry fn main() -> ?str {\n    let (doc, e) = encode_json(Todo { name: \"a\", n: 1 });\n    if (e != nil) { return nil; }\n    return doc;\n}\n",
+                "use json::{ encode_json, JsonSerialize, JsonWriter };\n\nclass Todo impl JsonSerialize { name: str; n: i64; \n\n    pub fn encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.key(\"n\");\n        w.number(f\"{self.n}\");\n        w.end_object();\n    }\n}\n\nentry fn main() -> ?str {\n    let (doc, e) = encode_json(Todo { name: \"a\", n: 1 });\n    if (e != nil) { return nil; }\n    return doc;\n}\n",
                 Mode::Impl,
             )
             // the root declares the tree pkgs it names (the
@@ -238,7 +238,7 @@ fn no_map_unit_is_inert() {
     // untouched through the bare single-module run chain
     let out = compiled(
         "app",
-        "interface Mark { fn mark(self) -> i32; }\nstruct Thing { n: i32; \n\n    pub fn mark(self) -> i32 { return self.n; }\n}\nentry fn main() -> i32 { let t = Thing { n: 7 }; return t.mark(); }\n",
+        "interface Mark { fn mark(self) -> i32; }\nstruct Thing impl Mark { n: i32; \n\n    pub fn mark(self) -> i32 { return self.n; }\n}\nentry fn main() -> i32 { let t = Thing { n: 7 }; return t.mark(); }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
     assert!(out.program.is_some());

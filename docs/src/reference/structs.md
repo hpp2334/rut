@@ -157,18 +157,23 @@ also have no `static` members.
 
 A struct body declares its **fields first, then its methods**; a field
 after a method diagnoses. A method is an ordinary body member —
-`[marker]? [pub]? [async]? fn ..` — and the body is its one home. There
-is no `impl` block: `impl` is an ordinary identifier, not a grammar
-word (see [Interfaces and dispatch](interfaces.md)):
+`[marker]? [pub]? [async]? fn ..` — and the body is its one home. A
+struct names its contracts on its own head (`struct Point impl
+Shape`), never in an `impl I for T` block (see
+[Interfaces and dispatch](interfaces.md)):
 
 ```rut
-struct Point {
+pub interface Hashable {
+    fn hash(self) -> u64;
+    fn eq(self, other: Self) -> bool;
+}
+
+struct Point impl Hashable {
     x: f32;
     y: f32;
 
-    fn dist(self, other: Point) -> f32 { .. }   // a body method
-    fn hash(self) -> u64 { .. }                 // a member set, if you want one:
-    fn eq(self, other: Point) -> bool { .. }    // satisfaction reads these
+    pub fn hash(self) -> u64 { .. }              // body members
+    pub fn eq(self, other: Point) -> bool { .. } // the proof reads these
 }
 ```
 

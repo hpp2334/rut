@@ -21,6 +21,7 @@ pub struct Program {
     pub types: TypeTable,           // type descriptors, dense ids
     pub ifaces: Vec<IfaceDesc>,     // interface tables
     pub iface_slots: Vec<(u32, u32)>,   // global interface-member slots
+    pub type_impls: Vec<(TypeId, u32)>, // declared (type, interface) pairs
     pub vtables: Vec<Vec<Option<u32>>>, // per type: slot -> func id
     pub disposal_impls: Vec<Option<u32>>, // per type: dispose fn id (historical field name; the marker is [disposal])
     pub consts: Vec<ConstVal>,      // the constant pool
@@ -50,12 +51,13 @@ host.
 ```
 offset  field
 0       magic "RUTC"                      # 4 bytes
-4       version: u32                      # VERSION = 27; refuses any other value
+4       version: u32                      # VERSION = 29; refuses any other value
 8       name: str
         name table: u32 count, then count × str
         types: u32 count, then per type { name: IdentId, kind }
         ifaces: u32 count, then per iface { name, methods[] }
         iface slots: u32 count, then (iface: u32, member: u32) pairs
+        type impls: u32 count, then (type: u32, iface: u32) pairs
         vtables: u32 entries, then per entry { ty, [(slot, func)] }  # sparse
         disposal rows: u32 entries, then (ty, func) pairs            # sparse
         consts: u32 count, then tag + payload (below)
@@ -117,13 +119,17 @@ offset  field
   binds the re-export like any of the exporter's own exports), consts,
   the
   carried type descriptors + scope blocks + type exports (generic
-  exports carry their parameter names in order), interface
+  exports carry their parameter names in order and their declared impl
+  rows — interface-object rows the exporter could cross), interface
   declarations (`SurfaceIface` — every module publishes the interfaces
-  it declares; a consumer links them into one merged table), the
+  it declares, its members carrying receiver/`async` flags; a consumer
+  links them into one merged table), the
   inherent method surfaces (the linkable-classes phase's one row per
   class with methods), and the native rows with their ambient bits.
-  There are no interface-registration rows on the wire — satisfaction is
-  structural, so nothing registers. Names are ids into the name table
+  The wire also carries the program's declared `type_impls` pairs —
+  a type implements an interface only by being in that table, so the
+  surface's impl rows and the linked table are the declaration, never
+  an interface-registration side channel. Names are ids into the name table
   above; decode rejects any id its tables cannot resolve.
 - **Versioning policy**: the version `u32` must equal the toolchain's
   exactly — there is no migration or best-effort decode. A byte that
@@ -183,9 +189,10 @@ across modules — identity is assigned at link
 - Interface-member slots are a global table of `(iface, member)` pairs;
   vtables are per-type sparse maps slot → function id, merged at link.
   The slots a type fills are decided at its boxing sites — the
-  boundaries where satisfaction was proved — and reach every call site
-  from there. Nothing registers: a type that never crosses an
-  interface-typed boundary fills nothing.
+  boundaries where the declaration admitted the value — and reach every
+  call site from there. A type that never crosses an interface-typed
+  boundary fills nothing; the declared `type_impls` pairs remain the
+  conformance truth for `is`.
 
 ## Verification (load time)
 

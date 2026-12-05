@@ -314,7 +314,7 @@ fn generic_and_iface_param_roots_publish_compiled() {
     write(
         &app,
         "src/mod.rut",
-        "pub interface Shape { fn area(self) -> i32; }\n         pub fn draw(s: Shape) -> i32 { return s.area(); }\n\n         entry fn go() -> i32 {\n         \x20   return draw(Square { side: 6 });\n         }\n\n         struct Square { side: i32; \n\n         \x20   pub fn area(self) -> i32 { return self.side * self.side; }\n         }\n\n",
+        "pub interface Shape { fn area(self) -> i32; }\n         pub fn draw(s: Shape) -> i32 { return s.area(); }\n\n         entry fn go() -> i32 {\n         \x20   return draw(Square { side: 6 });\n         }\n\n         struct Square impl Shape { side: i32; \n\n         \x20   pub fn area(self) -> i32 { return self.side * self.side; }\n         }\n\n",
     );
     let bytes = pack_bin(&app, &empty()).expect("an iface-param root publishes compiled");
     let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
@@ -1071,7 +1071,7 @@ pub interface Readable<T> {
   fn tag(self) -> i64;
 }
 
-pub class Holder<T> {
+pub class Holder<T> impl Readable<T> {
   v: T;
 
   [constructor] pub fn of(v: T) -> Self {
@@ -1196,7 +1196,7 @@ pub interface Pair<A, B> {
   fn second(self) -> B;
 }
 
-pub class PairBox<A, B> {
+pub class PairBox<A, B> impl Pair<A, B> {
   a: A;
   b: B;
 

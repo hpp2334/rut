@@ -1,28 +1,32 @@
 # Interfaces and dispatch
 
-An interface in rut is an **observed capability**: a list of method
-signatures that a type satisfies by *having the members*. Satisfaction
-is structural — checked once, at the boundary where a concrete value
-is used as the interface. There is no admission step: no registration,
-no interface-side body to write on the type, nothing a type can join by
-saying so.
+An interface in rut is a **declared capability**: a list of method
+signatures that a type adopts by *naming the interface on its own
+head* — `class Point impl Shape { .. }`. The declaration is proved
+once, at the type, and every boundary reads it: there is no
+re-discovery of a member set at a use site. The body still carries the
+members; the clause names the contracts.
 
 ## The philosophy
 
 Every polymorphism mechanism in rut answers to one table of equations;
 they are worth internalizing before any syntax:
 
-- **inherent = contract** — a type's own body is its contract: the
-  members it actually declares, visible to whoever can name the type.
-- **interface = observed capability** — an interface never changes a
-  type; it is a member set some code observes the type through.
+- **inherent = contract** — a type's own body is its member contract:
+  the members it actually declares, visible to whoever can name the
+  type.
+- **interface = declared capability** — a type opts in by naming the
+  interface on its head; the clause is a declaration, not a second
+  member home.
 - **newtype = manufacture** — a wrapper class manufactures a member
-  set for a type that cannot carry one (a primitive, a composite);
+  home for a type that cannot carry one (a primitive, a composite);
   the call site spells the manufacture, every time.
 - **marker = designation** — the bracket markers (`[disposal]`,
   `[iterable]`, `[constructor]`) are designated surfaces, not
   polymorphism (`[disposal]` and `[iterable]` are engine hooks;
-  `[constructor]` binds the user's `Type(..)` call form).
+  `[constructor]` binds the user's `Type(..)` call form). An empty
+  interface is the other kind of marker: a type designates itself by
+  naming it.
 - **closed class = engine value** — `Future<T>` and `RunContext` are
   closed source classes in `core`: engine-minted, with private fields
   and constructors, so no user spelling can become one.
@@ -30,18 +34,18 @@ they are worth internalizing before any syntax:
 And the corollaries that keep the model honest:
 
 - **Scope changes spelling, never meaning.** What a module imports
-  changes which names resolve, never what a type can do.
-- **One job per mechanism.** The member-set check admits; the itable
+  changes which names resolve, never what a type implements.
+- **One job per mechanism.** The declared pair admits; the itable
   dispatches; the marker designates. No mechanism does two jobs.
 - **No mechanism may make a type's capability depend on imports.** A
-  type's members are where the type is declared; no `use` anywhere can
-  add or remove them.
+  type's members and its `impl` list are where the type is declared;
+  no `use` anywhere can add or remove them.
 - **Wrappers are explicit manufacture at the call site.** A primitive
   crosses into polymorphism inside a spelled wrapper construction —
   never auto-inserted.
-- **Satisfaction is boundary checking, never resolution search.** The
-  compiler checks the member set at param-passing, typed lets/assigns,
-  returns, and boxing sites; it never scans the program for "who
+- **Conformance is declaration reading, never resolution search.** The
+  compiler proves the head's clause once; boundaries, generic bounds,
+  and `is` read the declaration. It never scans the program for "who
   might implement this".
 
 ## The shape of an interface
@@ -53,7 +57,7 @@ pub interface Area {
     fn area(self) -> f64;
 }
 
-class Point {
+class Point impl Area {
     x: f64;
     y: f64;
 
@@ -68,7 +72,7 @@ entry fn main() {
 ```
 
 ```text
-area = 3
+area = 12
 ```
 
 - **Signatures only, no bodies.** An interface declares members — no
@@ -81,8 +85,9 @@ area = 3
 - **No `pub` on members, no `requires` on the interface, no
   embedding.** A flat member set; compose by declaring the members.
 - **One member home.** A `struct` or `class` declares its members in
-  its own body — fields first, then methods. There is no `impl` form;
-  `impl` is an ordinary identifier, not a grammar word.
+  its own body — fields first, then methods — and names the contracts
+  it implements on its head (`class Point impl Area { .. }`). The
+  clause declares conformance; the body supplies the members.
 
 An enum is variants only; its helpers are free functions. A newtype
 class's optional body declares methods only (the wrapped position is
@@ -100,13 +105,13 @@ pub interface Area {
     fn area(self) -> f64;
 }
 
-class Circle {
+class Circle impl Area {
     r: f64;
 
     pub fn area(self) -> f64 { return 3.14159265358979 * self.r * self.r; }
 }
 
-class UnitSquare {
+class UnitSquare impl Area {
     side: f64;
 
     pub fn area(self) -> f64 { return self.side * self.side; }
@@ -139,10 +144,10 @@ An interface-typed value is a reference to a real cell that still
 carries its exact class. Passing a concrete value at an
 interface-typed position is implicit on assignment, argument passing,
 and returns, allocates nothing, and is gated by exactly one question:
-does the value's type have the members? There is no top interface to
-widen to, and intersection types (`A & B`) are ruled out by design —
-when you need both capabilities, declare an interface that spells both
-member sets.
+does the value's declaration name this interface instantiation? There
+is no top interface to widen to, and intersection types (`A & B`) are
+ruled out by design — when you need both capabilities, declare an
+interface that spells both member sets.
 
 ## Dispatch: the two-rule law
 
@@ -163,17 +168,17 @@ compile time as a property of the *call site*:
    per-(concrete type × interface) method table:
    - elements of a heterogeneous container (`[Area]`);
    - interface-typed field and element loads (the cell may hold any
-     satisfier);
+     implementer);
    - branch-merged bindings (`if` arms carrying different concretes
      into one interface-typed variable).
 
-The itable rows are synthesized at the boxing sites — the same
-boundary checks that proved satisfaction fill the rows. The origin
+The itable rows are synthesized at the boxing sites — the boundaries
+where the declaration admitted the value. The origin
 analysis is conservative: any merge, indirection, or cross-function
 flow counts as multiple. Mis-analysis cannot produce wrong code — an
 uncertain origin costs one itable hop, never a wrong static bind. And
-the same descriptor that answers itable calls answers `is` probes: one
-runtime truth per value.
+the same declaration table answers `is` probes: one runtime truth per
+value.
 
 ## Type tests
 
@@ -182,13 +187,15 @@ probes, one keyword:
 
 - **Concrete RHS**: is the value's exact type `T`? (No inheritance — a
   single id compare.)
-- **Interface RHS**: does the value's concrete type have itable fills
-  for the interface — i.e. was it satisfaction-boxed somewhere? A
-  capability probe, usable on any value (`k is Encodable`).
+- **Interface RHS**: does the value's concrete type's declaration name
+  the interface — is the pair in the linked `type_impls` table? A
+  declared-capability probe, usable on any value (`k is Encodable`).
 
 `is` has no flow-sensitive effects: a true probe does not narrow `x`.
-When the static type already answers — on an exact receiver the member
-set decides at compile time — the probe folds to a constant.
+On an exact receiver whose declaration this unit can see, the declared
+pair answers at compile time and the probe folds to a constant. A used
+type's declaration is not visible here, so its row defers to the linked
+runtime table instead of folding.
 Interface-typed values cannot be downcast to a concrete type at all —
 if you need `Circle`-specific behavior behind an `Area`, put that
 member on the interface. The one recovery path for erased values is
@@ -197,14 +204,16 @@ the explicit `opaque` box (see the reference on
 
 ## Visibility: the use-both gate
 
-Calling an interface's member requires **both** names in scope: the
-type (by declaration or `use`) *and* the interface (`use`). Inherent
-members need only the type. A call through an interface no `use`
-brings in is an error — "use `I` to call its methods on `T`" — so a
-foreign interface can never silently change what a call site means.
-The gate is diagnostic-level: it governs which calls a module may
-spell, never what a type can do (scope changes spelling, never
-meaning).
+Spelling an interface's name requires the `use`: a type annotation, a
+generic bound, an `is` test — every naming position resolves only
+what the module imported (the diagnostic names the missing head).
+Calls need less: a concrete receiver binds the type's own inherent
+member, and an interface-typed value dispatches through the
+descriptor its signature carried — the value's proof travels with
+it, so the call site need not re-import the interface to call one
+member. The gate is diagnostic-level: it governs which names a
+module may spell, never what a type can do (scope changes spelling,
+never meaning).
 
 ## The iteration protocol
 
@@ -278,11 +287,11 @@ rules. See [everything is a value](everything-is-a-value.md).
 
 ## What this buys you
 
-- **Structural satisfaction keeps the surface small**: one mechanism
-  (the member set), one checking moment (the boundary), no registry to
-  reason about — a type's capability is readable off its own body.
+- **Declared conformance keeps the surface small**: one mechanism (the
+  head's `impl` list), one proving moment (the declaration), no registry
+  to reason about — a type's capability is readable off its own head.
 - **The two-rule law** makes dispatch predictable: you can tell, per
   call site, whether you are paying a hop.
-- **The boundary check** keeps costs local: satisfaction is proved
-  where the value crosses, the itable row is filled right there, and
+- **Declaration reading** keeps costs local: the contract is proved
+  once at the type, the itable row is filled at the boundary, and
   nothing anywhere else in the program can change either.

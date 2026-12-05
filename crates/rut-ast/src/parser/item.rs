@@ -753,6 +753,11 @@ pub(crate) struct TyDeclFrame {
     pending: Option<IdentId>,
     /// the newtype's wrapped type, held until its body returns
     wrapped: Option<TyRef>,
+    /// the head's declared interfaces, in `impl` clause order
+    impls: Vec<TyRef>,
+    /// the newtype spelling's `(T)` has been consumed — `push_body`
+    /// must not look for it again
+    in_newtype: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -763,6 +768,8 @@ enum TdStage {
     NewtypeTy,
     /// the optional method-only body after the wrapped type
     NewtypeBody,
+    /// the `impl` clause's type paths — one per comma
+    ImplTy,
     Body,
 }
 
@@ -781,6 +788,8 @@ impl TyDeclFrame {
             requires: Vec::new(),
             pending: None,
             wrapped: None,
+            impls: Vec::new(),
+            in_newtype: false,
         }
     }
 
@@ -812,10 +821,13 @@ impl TyDeclFrame {
                 return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
             }
         }
-        self.push_body(p)
+        self.after_head(p)
     }
 
-    fn push_body(&mut self, p: &mut Parser) -> Step {
+    /// After the generic/`requires` head: a class may take the
+    /// positional newtype spelling; every head then reaches the
+    /// optional `impl` clause and the body.
+    fn after_head(&mut self, p: &mut Parser) -> Step {
         // the positional one-field form — `class Name(Wrapped);` — the
         // newtype decl
         if self.is_class && matches!(p.tok(), Tok::LParen) {
@@ -827,6 +839,48 @@ impl TyDeclFrame {
             }
             self.stage = TdStage::NewtypeTy;
             return Step::Push(Frame::Type(TypeFrame::new(p)));
+        }
+        self.after_impl(p)
+    }
+
+    /// The head's optional `impl I1, I2` clause — first type, then one
+    /// per comma; the terminator (`{` / `;`) follows the last type.
+    fn after_impl(&mut self, p: &mut Parser) -> Step {
+        if p.at_kw("impl") {
+            p.bump(); // impl
+            if !matches!(p.tok(), Tok::Ident(_)) || p.at_item_start() {
+                p.err_here("expected an interface name after `impl`");
+                // drop the offending run without crossing a following
+                // item's head, so a bodiless malformed head leaves the
+                // next item to the top-level frame
+                while !matches!(p.tok(), Tok::LBrace | Tok::Semi | Tok::Eof | Tok::RBrace)
+                    && !p.at_item_start()
+                {
+                    p.bump();
+                }
+                if p.at_item_start() {
+                    return Step::Pop(Done::Failed);
+                }
+                return self.push_body(p);
+            }
+            self.stage = TdStage::ImplTy;
+            return Step::Push(Frame::Type(TypeFrame::new(p)));
+        }
+        self.push_body(p)
+    }
+
+    fn push_body(&mut self, p: &mut Parser) -> Step {
+        // the newtype spelling's wrapped type already landed — the
+        // remaining forms are the method-only body or the `;`
+        if self.in_newtype {
+            if matches!(p.tok(), Tok::LBrace) {
+                self.stage = TdStage::NewtypeBody;
+                return Step::Push(Frame::TypeBody(TypeBodyFrame::new(BodyMode::Newtype)));
+            }
+            p.expect(Tok::Semi);
+            let body_span = p.span_from(self.lo);
+            let t = self.wrapped.take().expect("a newtype has a wrapped type");
+            return self.finish_newtype(p, t, Vec::new(), body_span, true);
         }
         self.stage = TdStage::Body;
         Step::Push(Frame::TypeBody(TypeBodyFrame::new(BodyMode::Class {
@@ -846,25 +900,72 @@ impl TyDeclFrame {
                     self.pending = Some(n.id);
                     return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
                 }
-                self.push_body(p)
+                self.after_head(p)
             }
-            (TdStage::GenBound, Done::Failed) => Step::Pop(Done::Failed),
+            // a broken `requires` bound: the child already diagnosed it.
+            // Drop the rejected bound run, then keep parsing the head so
+            // the declaration (and every following item) survives.
+            (TdStage::GenBound, Done::Failed) => {
+                self.pending = None;
+                while !matches!(
+                    p.tok(),
+                    Tok::Comma
+                        | Tok::Gt
+                        | Tok::Shr
+                        | Tok::LParen
+                        | Tok::LBrace
+                        | Tok::Semi
+                        | Tok::Eof
+                ) {
+                    p.bump();
+                }
+                let owner = if self.is_class { "class" } else { "struct" };
+                if matches!(p.tok(), Tok::Comma | Tok::Gt | Tok::Shr) {
+                    let pending = generic_params_more(p, true, owner, &mut self.generics);
+                    if let Some(n) = pending {
+                        self.pending = Some(n.id);
+                        self.stage = TdStage::GenBound;
+                        return Step::Push(Frame::Type(TypeFrame::new_bound(p)));
+                    }
+                }
+                self.after_head(p)
+            }
             (TdStage::NewtypeTy, Done::Ty(t)) => {
                 // `class Foo(Bar);` ≡ `class Foo { inner: Bar }` plus the
                 // compiler-provided constructor — the desugar happens
                 // HERE, as one synthesized field. A `{..}` body after
-                // the wrapped type declares methods only.
+                // the wrapped type declares methods only; the optional
+                // `impl` clause sits between the `(T)` and the body.
                 p.expect(Tok::RParen);
-                if !matches!(p.tok(), Tok::LBrace) {
-                    p.expect(Tok::Semi);
-                    let body_span = p.span_from(self.lo);
-                    return self.finish_newtype(p, t, Vec::new(), body_span, true);
-                }
                 self.wrapped = Some(t);
-                self.stage = TdStage::NewtypeBody;
-                Step::Push(Frame::TypeBody(TypeBodyFrame::new(BodyMode::Newtype)))
+                self.in_newtype = true;
+                self.after_impl(p)
             }
             (TdStage::NewtypeTy, Done::Failed) => Step::Pop(Done::Failed),
+            (TdStage::ImplTy, Done::Ty(t)) => {
+                self.impls.push(t);
+                if p.eat_punct(Tok::Comma) {
+                    return Step::Push(Frame::Type(TypeFrame::new(p)));
+                }
+                self.push_body(p)
+            }
+            // the target is a parse error the child already diagnosed —
+            // drop the offending run up to the clause's terminator so the
+            // parsed list, the body, and the following items survive
+            (TdStage::ImplTy, Done::Failed) => {
+                while !matches!(p.tok(), Tok::LBrace | Tok::Semi | Tok::Eof | Tok::RBrace)
+                    && !p.at_item_start()
+                {
+                    p.bump();
+                }
+                // a malformed bodiless head followed by another item: fail
+                // THIS item and let the module frame resync at the next
+                // declaration (D's body must not become C's body)
+                if p.at_item_start() {
+                    return Step::Pop(Done::Failed);
+                }
+                self.push_body(p)
+            }
             (TdStage::NewtypeBody, Done::Body(_, methods, body_span, closed)) => {
                 let t = self
                     .wrapped
@@ -888,6 +989,7 @@ impl TyDeclFrame {
                             },
                             generics: std::mem::take(&mut self.generics),
                             requires: std::mem::take(&mut self.requires),
+                            impls: std::mem::take(&mut self.impls),
                             newtype: false,
                             fields,
                             methods,
@@ -909,6 +1011,7 @@ impl TyDeclFrame {
                             },
                             generics: std::mem::take(&mut self.generics),
                             requires: std::mem::take(&mut self.requires),
+                            impls: std::mem::take(&mut self.impls),
                             fields,
                             methods,
                             doc: DocData::default(),
@@ -964,6 +1067,7 @@ impl TyDeclFrame {
                 },
                 generics: std::mem::take(&mut self.generics),
                 requires: std::mem::take(&mut self.requires),
+                impls: std::mem::take(&mut self.impls),
                 newtype: true,
                 fields: vec![field],
                 methods,
@@ -2052,6 +2156,7 @@ impl SurfaceFrame {
                         },
                         generics: Vec::new(),
                         requires: Vec::new(),
+                        impls: Vec::new(),
                         fields,
                         methods: Vec::new(),
                         doc: DocData::default(),

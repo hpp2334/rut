@@ -594,12 +594,11 @@ fn light_consumer_base_rows() {
     assert_eq!(arr, Some("[1,2]".to_string()));
 }
 
-// ---- the user-type lane: the fixture's DocRow satisfies both
-// interfaces on its own inherent impl (the structural fork's whole
-// point); the boundary check admits it at the entries ----
+// ---- the user-type lane: the fixture's DocRow names both interfaces
+// on its own head; the boundary reads the declaration at the entries ----
 
 #[test]
-fn user_type_satisfies_structurally() {
+fn user_type_implements_declared() {
     let mut vm = vm_at(PKG);
     let dec: String = vm
         .call("dec_row", (r#"{"id":7,"name":"seven"}"#.to_string(),))

@@ -2,17 +2,29 @@
 // frames in an engine `opaque` payload; every member symbolicates lazily
 // through the engine's host rows. The class is ordinary source: its
 // private field and constructor are reachable only from `core`.
-use codec::capture_raw;
+use codec::{ capture_raw };
 use core_host::{ trace_len, trace_name, trace_line, trace_col, trace_render };
 
 pub class StackTrace {
     h: opaque;
-    fn from_handle(h: opaque) -> StackTrace { return StackTrace { h: h }; }
-    pub fn len(self) -> i32 { return trace_len(self.h); }
-    pub fn name(self, i: i32) -> str { return trace_name(self.h, i); }
-    pub fn line(self, i: i32) -> i32 { return trace_line(self.h, i); }
-    pub fn col(self, i: i32) -> i32 { return trace_col(self.h, i); }
-    pub fn render(self) -> str { return trace_render(self.h); }
+    fn from_handle(h: opaque) -> StackTrace {
+        return StackTrace { h: h };
+    }
+    pub fn len(self) -> i32 {
+        return trace_len(self.h);
+    }
+    pub fn name(self, i: i32) -> str {
+        return trace_name(self.h, i);
+    }
+    pub fn line(self, i: i32) -> i32 {
+        return trace_line(self.h, i);
+    }
+    pub fn col(self, i: i32) -> i32 {
+        return trace_col(self.h, i);
+    }
+    pub fn render(self) -> str {
+        return trace_render(self.h);
+    }
 }
 
 pub fn capture_stacktrace() -> StackTrace {

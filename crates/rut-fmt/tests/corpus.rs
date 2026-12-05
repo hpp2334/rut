@@ -157,7 +157,7 @@ fn corpus_dump_trees_match_through_format() {
     );
 }
 
-/// the structural-interfaces fork: an `interface` and the satisfying
+/// the declared-conformance law: an `interface` and the implementing
 /// type body round-trip — the printed source reparses clean and
 /// formatting is idempotent, and the printer spells the new forms
 /// (`interface Name { .. }`, a type's methods in its own body).

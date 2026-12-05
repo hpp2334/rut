@@ -1,8 +1,8 @@
 //! Type aliases, union bounds, and inline `requires` end to end
 //!: transparency through params/fields/chains, the
 //! recursion and bound-only diagnostics, admission at the call site
-//! (concrete by id, interfaces via the structural member-set match,
-//! interface objects satisfy nothing), and cross-module `pub type`
+//! (concrete by id, interfaces by their declared conformance,
+//! interface objects implement nothing), and cross-module `pub type`
 //! export.
 
 use rut_ast::parser::Mode;
@@ -215,31 +215,35 @@ entry fn main() -> i32 {\n\
 }
 
 #[test]
-fn iface_member_bound_via_structural_satisfaction() {
-    let src = "interface Enc { fn enc(self) -> bytes; }\nclass Token { v: i32; \n    pub fn new() -> Self { return Token { v: 1 }; }\n    pub fn enc(self) -> bytes { return bytes(0); }\n}\nfn seal<T requires Enc>(x: T) -> i32 {\n    let e: Enc = x;\n    return e.enc().len();\n}\nentry fn main() -> i32 { let t: Token = Token::new(); return seal(t); }\n";
+fn iface_member_bound_via_declared_conformance() {
+    let src = "interface Enc { fn enc(self) -> bytes; }\nclass Token impl Enc { v: i32; \n    pub fn new() -> Self { return Token { v: 1 }; }\n    pub fn enc(self) -> bytes { return bytes(0); }\n}\nfn seal<T requires Enc>(x: T) -> i32 {\n    let e: Enc = x;\n    return e.enc().len();\n}\nentry fn main() -> i32 { let t: Token = Token::new(); return seal(t); }\n";
     let out = compile(src);
-    assert!(out.diags.is_empty(), "Token satisfies Enc: {:?}", out.diags);
+    assert!(
+        out.diags.is_empty(),
+        "Token implements Enc: {:?}",
+        out.diags
+    );
 
     // str has no members — the bound names it
     let ds = diags_of(
-        "interface Enc { fn enc(self) -> bytes; }\n         class Token { v: i32; \n\n             pub fn new() -> Self { return Token { v: 1 }; }\n             pub fn enc(self) -> bytes { return bytes(0); }\n         }\n         fn seal<T requires Enc>(x: T) -> i32 { return 0; }\n         entry fn main() -> i32 { return seal(\"nope\"); }\n",
+        "interface Enc { fn enc(self) -> bytes; }\n         class Token impl Enc { v: i32; \n\n             pub fn new() -> Self { return Token { v: 1 }; }\n             pub fn enc(self) -> bytes { return bytes(0); }\n         }\n         fn seal<T requires Enc>(x: T) -> i32 { return 0; }\n         entry fn main() -> i32 { return seal(\"nope\"); }\n",
     );
     assert!(
         ds.iter()
-            .any(|d| d.contains("`str` does not satisfy") && d.contains("Enc")),
+            .any(|d| d.contains("`str` does not implement") && d.contains("Enc")),
         "no satisfaction for str: {ds:?}"
     );
 }
 
 #[test]
-fn iface_object_satisfies_nothing() {
+fn iface_object_implements_nothing() {
     // an interface-object value satisfies no bound —
     // only a concrete type with the members does
     let ds = diags_of(
-        "interface Enc { fn enc(self) -> bytes; }\n         class Token { v: i32; \n\n             pub fn new() -> Self { return Token { v: 1 }; }\n             pub fn enc(self) -> bytes { return bytes(0); }\n         }\n         fn seal<T requires Enc>(x: T) -> i32 { return 0; }\n         entry fn main() -> i32 {\n             let w: Enc = Token::new();\n             return seal(w);\n         }\n",
+        "interface Enc { fn enc(self) -> bytes; }\n         class Token impl Enc { v: i32; \n\n             pub fn new() -> Self { return Token { v: 1 }; }\n             pub fn enc(self) -> bytes { return bytes(0); }\n         }\n         fn seal<T requires Enc>(x: T) -> i32 { return 0; }\n         entry fn main() -> i32 {\n             let w: Enc = Token::new();\n             return seal(w);\n         }\n",
     );
     assert!(
-        ds.iter().any(|d| d.contains("does not satisfy")),
+        ds.iter().any(|d| d.contains("does not implement")),
         "an interface object satisfies nothing: {ds:?}"
     );
 }
@@ -275,7 +279,7 @@ fn method_bounds_parse_and_collect() {
     // a bounded method parses, collects, and compiles when uncalled —
     // the bound rides the method declaration
     let out = compile(
-        "interface Enc { fn enc(self) -> bytes; }\n         class Token { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n         class W { v: i32; \n\n             fn new() -> Self { return Self { v: 0 }; }\n             fn wrap<T requires Enc>(self, x: T) -> i32 { return 0; }\n         }\n         entry fn main() -> i32 { let w: W = W::new(); return w.v; }\n",
+        "interface Enc { fn enc(self) -> bytes; }\n         class Token impl Enc { v: i32; \n pub fn enc(self) -> bytes { return bytes(0); } }\n         class W { v: i32; \n\n             fn new() -> Self { return Self { v: 0 }; }\n             fn wrap<T requires Enc>(self, x: T) -> i32 { return 0; }\n         }\n         entry fn main() -> i32 { let w: W = W::new(); return w.v; }\n",
     );
     assert!(out.diags.is_empty(), "{:?}", out.diags);
 }

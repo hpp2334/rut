@@ -32,8 +32,8 @@ pub enum TyForm {
     /// row (same node, same form)
     Struct,
     /// `interface Name<..> { fn sig(..); }` — an observed-capability
-    /// declaration (signatures only; satisfaction is structural, so a
-    /// type qualifies by having the members, never by registering)
+    /// declaration (signatures only; a type conforms by naming the
+    /// interface on its own head, never by member shape)
     Interface,
     Enum,
     /// `primitive <name> { .. }` — a boot primitive's surface statement

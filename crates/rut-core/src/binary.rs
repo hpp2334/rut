@@ -14,6 +14,10 @@ pub struct IfaceMethod {
     pub name: IdentId,
     pub params: Vec<TypeId>,
     pub ret: TypeId,
+    /// the member takes a receiver (`fn m(self, ..)` vs `fn m(..)`)
+    pub has_self: bool,
+    /// the member is `async`
+    pub is_async: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -139,6 +143,9 @@ pub struct SurfaceType {
     /// names the unit that compiled the template, never the
     /// re-exporter.
     pub owner: Option<IdentId>,
+    /// the head's crossable declared impl rows: interface-object TypeIds
+    /// (the stated contract — the consumer proves nothing structurally)
+    pub impls: Vec<TypeId>,
 }
 
 /// One exported trait declaration (trait impls may live in
@@ -478,6 +485,9 @@ pub struct Program {
     pub ifaces: Vec<IfaceDesc>,
     /// global trait-method slots: (trait id, method index)
     pub iface_slots: Vec<(u32, u32)>,
+    /// the declared-conformance pairs: (type, interface instantiation),
+    /// sorted. A type implements an interface only by being in this table.
+    pub type_impls: Vec<(TypeId, u32)>,
     /// per-type vtables: entry per type, mapping slot → func id
     pub vtables: Vec<Vec<Option<u32>>>,
     /// per-type disposal rows: entry per type, `Some(dispose func id)`
@@ -679,14 +689,16 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// shifted nat tags, so stale artifacts are refused at the version
 /// byte, the v12 precedent.
 /// v21: the structural-interfaces fork (the select + type-surface plan's
-/// lane 6). `trait` and `impl I for T` are GONE — observed capability is
-/// satisfied by having the members, so the surface's impl-registration
+/// lane 6). `trait` and `impl I for T` are GONE — at this fork observed
+/// capability rode the member set, so the surface's impl-registration
 /// rows (`SurfaceImpl`), the native-iface table (`NativeTrait`, already
 /// empty since v20), and the `ImplMethod` instantiation-ledger tag (2)
 /// all leave the wire. Interfaces themselves cross exactly as traits
 /// did (`SurfaceIface`, the same layout — renamed, not re-shaped), the
 /// vtable + `CallI` slot dispatch is unchanged, and `IsTrait` keeps its
 /// opcode/tag as the capability probe under its new name `IsIface`.
+/// (v29 supersedes the member-shape half: conformance is declared, a
+/// type's head names its interfaces.)
 /// Old v20 artifacts are refused at the version byte.
 /// v22: generic bodies ride the binary — the templates section. After
 /// the surface, the wire carries the template index (first fid, then
@@ -756,19 +768,31 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// law, so they refuse at this byte. Every compiled artifact re-packs
 /// ("stale bytes re-pack, they never load back"); std zips are source,
 /// they just re-compile.
-/// v29 carries TWO laws at once. (1) the one-sequence law — `[T]` grows
-/// in place. Two new natives, `Nat::ArrPush` (tag 17) and `Nat::ArrPop`
-/// (tag 18), appended after `DecodeUtf8Lossy` (nat tags are positional,
-/// the v19 shift law). A v28 artifact carries no push/pop call and
-/// remains behavior-identical for its own op stream, but the engine's
-/// sequence law changed (a `[T]` is growable, `push`/`pop` are its
-/// members) and the byte is what says which law an artifact's bytes
-/// belong to; every compiled artifact re-packs at its source. (2) the
-/// map kind — `TyKind` gains `Map { key, val }` at kind tag 20 (the
-/// keyed table `map<K, V>`). No old artifact decodes: VERSION is the
-/// only gate, and the new tag is unreachable in a v28 stream (the old
-/// codec answered "bad type kind tag 20"). There is no `Set` kind — a
-/// set is `map<K, nil>`.
+/// v29 carries THREE laws at once. (1) the one-sequence law — `[T]`
+/// grows in place. Two new natives, `Nat::ArrPush` (tag 17) and
+/// `Nat::ArrPop` (tag 18), appended after `DecodeUtf8Lossy` (nat tags
+/// are positional, the v19 shift law). A v28 artifact carries no
+/// push/pop call and remains behavior-identical for its own op stream,
+/// but the engine's sequence law changed (a `[T]` is growable,
+/// `push`/`pop` are its members) and the byte is what says which law
+/// an artifact's bytes belong to; every compiled artifact re-packs at
+/// its source. (2) the map kind — `TyKind` gains `Map { key, val }` at
+/// kind tag 20 (the keyed table `map<K, V>`). No old artifact decodes:
+/// VERSION is the only gate, and the new tag is unreachable in a v28
+/// stream (the old codec answered "bad type kind tag 20"). There is no
+/// `Set` kind — a set is `map<K, nil>`. (3) the declared-conformance
+/// law — a type implements an interface only by naming it on its own
+/// head. Every exported type row carries its crossable declared impl
+/// rows (`SurfaceType::impls`), so a consumer reads the declaration
+/// instead of re-discovering the member set; `IfaceMethod` carries the
+/// member's receiver/async flags, so a cross-package declaration is
+/// checkable without the interface's AST; and the linked program
+/// carries its `type_impls` declaration pairs — the runtime `is`
+/// truth. A v28 artifact carries none of these (its surface type rows
+/// end at the owner tag, its iface methods end at `ret`, and the
+/// program has no pair table), so it would misparse the section and
+/// bind conformance by shape. Refused with the standard version error;
+/// the recipe is re-pack + re-tag + `rut install` re-pin.
 pub const VERSION: u32 = 29;
 
 pub fn encode(prog: &Program) -> Vec<u8> {
@@ -801,6 +825,8 @@ pub fn encode(prog: &Program) -> Vec<u8> {
             e.u32(m.name.0);
             e.tys(&m.params);
             e.u32(m.ret);
+            e.u8(m.has_self as u8);
+            e.u8(m.is_async as u8);
         }
     }
     // trait slots
@@ -808,6 +834,12 @@ pub fn encode(prog: &Program) -> Vec<u8> {
     for &(t, m) in &prog.iface_slots {
         e.u32(t);
         e.u32(m);
+    }
+    // declared-conformance pairs (v29): (type, interface instantiation)
+    e.u32(prog.type_impls.len() as u32);
+    for &(ty, iface) in &prog.type_impls {
+        e.u32(ty);
+        e.u32(iface);
     }
     // vtables: entries as (ty, [(slot, func)])
     let vt_entries: Vec<(u32, Vec<(u32, u32)>)> = prog
@@ -1098,6 +1130,11 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
             }
             None => e.u8(0),
         }
+        // v29: the head's crossable declared impl rows
+        e.u32(t.impls.len() as u32);
+        for imp in &t.impls {
+            e.u32(*imp);
+        }
     }
     // exported generic fns: names + placeholder signatures (the bodies
     // ride the request machinery)
@@ -1130,6 +1167,8 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
             e.u32(m.name.0);
             e.tys(&m.params);
             e.u32(m.ret);
+            e.u8(m.has_self as u8);
+            e.u8(m.is_async as u8);
         }
     }
     // inherent impls (class methods): one row per class with methods —
@@ -1264,10 +1303,14 @@ pub fn decode(bytes: &[u8]) -> Result<Program, String> {
             let mname = interned(&mut d)?;
             let params = d.tys()?;
             let ret = d.u32()?;
+            let has_self = d.u8()? != 0;
+            let is_async = d.u8()? != 0;
             methods.push(IfaceMethod {
                 name: mname,
                 params,
                 ret,
+                has_self,
+                is_async,
             });
         }
         ifaces.push(IfaceDesc {
@@ -1281,6 +1324,14 @@ pub fn decode(bytes: &[u8]) -> Result<Program, String> {
         let t = d.u32()?;
         let m = d.u32()?;
         iface_slots.push((t, m));
+    }
+    // declared-conformance pairs (v29)
+    let npairs = d.u32()? as usize;
+    let mut type_impls = Vec::with_capacity(npairs);
+    for _ in 0..npairs {
+        let ty = d.u32()?;
+        let iface = d.u32()?;
+        type_impls.push((ty, iface));
     }
     let nvt = d.u32()? as usize;
     let mut vtables = vec![Vec::new(); types.types.len()];
@@ -1462,6 +1513,7 @@ pub fn decode(bytes: &[u8]) -> Result<Program, String> {
         types,
         ifaces,
         iface_slots,
+        type_impls,
         vtables,
         disposal_impls,
         consts,
@@ -1684,6 +1736,11 @@ fn decode_surface(
         }
         let scope = if d.u8()? != 0 { Some(d.u16()?) } else { None };
         let owner = if d.u8()? != 0 { Some(name(d)?) } else { None };
+        let nimpls = d.u32()? as usize;
+        let mut impls = Vec::with_capacity(nimpls);
+        for _ in 0..nimpls {
+            impls.push(d.u32()?);
+        }
         s.type_exports.push(SurfaceType {
             name: tname,
             local,
@@ -1693,6 +1750,7 @@ fn decode_surface(
             params,
             scope,
             owner,
+            impls,
         });
     }
     // exported generic fns
@@ -1732,10 +1790,14 @@ fn decode_surface(
             let mname = name(d)?;
             let params = d.tys()?;
             let ret = d.u32()?;
+            let has_self = d.u8()? != 0;
+            let is_async = d.u8()? != 0;
             methods.push(IfaceMethod {
                 name: mname,
                 params,
                 ret,
+                has_self,
+                is_async,
             });
         }
         s.ifaces.push(SurfaceIface {
@@ -1880,6 +1942,9 @@ fn validate_surface(
     // tag, so a per-block bound would need one (the funcs lane's
     // re-export caveat).
     for t in &s.type_exports {
+        for &imp in &t.impls {
+            ty(imp)?;
+        }
         match t.scope {
             // a scoped row names a packed id (the boot-table alias rows
             // spell `Some(BOOT_SCOPE)`, a `pub use` row its declaring unit):
@@ -3172,6 +3237,8 @@ mod tests {
                 name: sym::ITERATE,
                 params: vec![],
                 ret: TY_NIL,
+                has_self: true,
+                is_async: false,
             }],
         });
         p.funcs.push(FuncCode {
@@ -3306,6 +3373,7 @@ mod tests {
             params: Vec::new(),
             scope: None,
             owner: None,
+            impls: Vec::new(),
         });
         p.surface.ifaces.push(SurfaceIface {
             local: 0,
@@ -3315,6 +3383,8 @@ mod tests {
                 name: area,
                 params: vec![TY_I32],
                 ret: TY_NIL,
+                has_self: true,
+                is_async: false,
             }],
         });
         // the producer's law (the compiler mounts a clone of the
@@ -3328,6 +3398,57 @@ mod tests {
         // the decoded surface shares the program's rebuilt interner —
         // its names are ids into the one table, like the compiler's
         assert_eq!(q.surface.names, q.interner);
+    }
+
+    #[test]
+    fn wire_roundtrip_carries_impls_and_flags() {
+        // v29: the surface type row carries its declared impl rows,
+        // `IfaceMethod` its receiver/async flags, and the program its
+        // `type_impls` declaration pairs.
+        let mut p = sample();
+        let point = p.interner.lookup("Point").unwrap();
+        let shape = p.interner.lookup("Vec").unwrap();
+        let obj_name = p.interner.intern("[interface] Vec");
+        let obj = p.types.intern(RutType {
+            name: obj_name,
+            kind: TyKind::IfaceObj { iface_id: 0 },
+        });
+        let obj_packed = crate::id::pack(7, obj - boot_len());
+        p.ifaces[0].methods[0].has_self = true;
+        p.ifaces[0].methods[0].is_async = true;
+        p.type_impls.push((crate::id::pack(7, 0), 0));
+        p.surface.types = p.types.types[boot_len() as usize..].to_vec();
+        p.surface.scope_blocks.push((7, 0));
+        p.surface.type_exports.push(SurfaceType {
+            name: point,
+            local: 0,
+            is_class: false,
+            is_generic: false,
+            newtype: false,
+            params: Vec::new(),
+            scope: None,
+            owner: None,
+            impls: vec![obj_packed],
+        });
+        p.surface.ifaces.push(SurfaceIface {
+            local: 0,
+            name: shape,
+            generics: 0,
+            methods: vec![IfaceMethod {
+                name: sym::ITERATE,
+                params: vec![],
+                ret: TY_NIL,
+                has_self: true,
+                is_async: true,
+            }],
+        });
+        p.surface.names = p.interner.clone();
+        let q = decode(&encode(&p)).expect("decode");
+        assert_eq!(q.type_impls, vec![(crate::id::pack(7, 0), 0)]);
+        assert_eq!(q.surface.type_exports[0].impls, vec![obj_packed]);
+        assert!(q.surface.ifaces[0].methods[0].has_self);
+        assert!(q.surface.ifaces[0].methods[0].is_async);
+        assert_eq!(q.surface, p.surface);
     }
 
     #[test]
@@ -3377,6 +3498,7 @@ mod tests {
             params: Vec::new(),
             scope: None,
             owner: None,
+            impls: Vec::new(),
         });
         // the producer's law: the surface's names ARE the program's
         p.surface.names = p.interner.clone();
@@ -3409,6 +3531,7 @@ mod tests {
             params: Vec::new(),
             scope: Some(crate::id::BOOT_SCOPE),
             owner: None,
+            impls: Vec::new(),
         });
         p.surface.names = p.interner.clone();
         let q = decode(&encode(&p)).expect("a boot-scoped alias is a lawful type export");

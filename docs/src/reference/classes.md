@@ -191,13 +191,20 @@ form `Name(value)`. An optional body follows the head and declares
 in that body diagnoses:
 
 ```rut
-class JsonI64(i64) {
+pub interface JsonSerialize {
+    fn encode(self, w: JsonWriter) -> nil;
+}
+
+class JsonI64(i64) impl JsonSerialize {
     pub fn encode(self, w: JsonWriter) -> nil { w.number(f"{self.inner}"); }
 }
 class JsonI32(i32);              // the bare wrappers keep the positional
 class JsonF64(f64);              // spelling — one per wrapped type
 
-dump(JsonI64(64));               // manufacture at the boundary
+fn dump(x: JsonSerialize, w: JsonWriter) -> nil {
+    x.encode(w);                 // the interface-typed boundary
+}
+dump(JsonI64(64), JsonWriter::new());   // manufacture at the boundary
 ```
 
 - **The wrapped type is unrestricted** — primitives, composites,
@@ -205,9 +212,10 @@ dump(JsonI64(64));               // manufacture at the boundary
   `class Pair((i32, str));`, `class Cb(fn(i32) -> str);` are all legal.
   The wrapped position is the **sole field**, never a second member
   home — that is the point. A wrapper is how a primitive or a
-  third-party type gains a capability satisfaction can't reach: declare
-  the wrapper, spell the methods in its optional body, hand the wrapper
-  across the boundary.
+  third-party type gains a capability the type itself cannot carry:
+  declare the wrapper, name the interface on the wrapper's head, spell
+  the methods in its optional body, hand the wrapper across the
+  boundary.
 - **No auto-insertion, ever.** `dump(64)` is an error forever; the
   capability exists exactly where the constructor is spelled. And no
   implicit forwarding: the wrapper exposes exactly its own members —
@@ -226,9 +234,11 @@ dump(JsonI64(64));               // manufacture at the boundary
   `class Pair<A, B>(i32);` accepts `Pair<i32, str>(7)`, never
   `Pair<i32>(7)`.
 - **The third-party adapter** (the orphan case, dissolved):
-  `class TheirJson(TheirType);` plus a body `encode` hands THEIR
-  type the capability — consumers manufacture `TheirJson(x)` from their
-  own modules; the newtype flag rides the class's surface row like the
+  `class TheirJson(TheirType) impl JsonSerialize { pub fn encode(self,
+  w: JsonWriter) -> nil { .. } }` — the wrapper's head names the
+  contract and its body spells the member; the wrapped type gains
+  nothing. Consumers manufacture `TheirJson(x)` from their own
+  modules; the newtype flag rides the class's surface row like the
   class itself does.
 - A braced class — even one with a single `inner` field — has no call
   construction of its own: the positional spelling is what provides
@@ -283,8 +293,8 @@ identity; field-wise comparison is an interface you write for it.
 - **No `extends` for classes** — no base-class constructors
   (`super(..)`), no method overriding, no `super.m()`, no `protected`.
 - Code sharing is composition (hold a helper object or struct in a
-  field) or free functions; polymorphism is only the structural kind —
-  a type used through an interface whose members it has (see
+  field) or free functions; polymorphism is only the declared kind —
+  a type used through an interface its head names (see
   [Interfaces and dispatch](interfaces.md)).
 - Layout stays trivial: fields at fixed offsets — identical inside every
   cell payload (see [Reified types and layout](reified-types.md)) — no

@@ -6,11 +6,17 @@ use core_host::{ weak_new, weak_upgrade };
 
 pub class Weak<T> {
     h: opaque;
-    fn from_handle(h: opaque) -> Weak<T> { return Weak { h: h }; }
-    pub fn new(v: T) -> Weak<T> { return Weak { h: weak_new(opaque(v)) }; }
+    fn from_handle(h: opaque) -> Weak<T> {
+        return Weak { h: h };
+    }
+    pub fn new(v: T) -> Weak<T> {
+        return Weak { h: weak_new(opaque(v)) };
+    }
     pub fn upgrade(self) -> ?T {
         let o = weak_upgrade(self.h);
-        if (o == nil) { return nil; }
+        if (o == nil) {
+            return nil;
+        }
         return opaque::downcast<T>(o!);
     }
 }

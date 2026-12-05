@@ -18,8 +18,9 @@
 // The entry interface: a source becomes a pipeline. A type satisfies
 // it STRUCTURALLY — by having `into_flow` in its own body —
 // so `Flow` itself carries the identity member, and the builtin
-// structural targets (which can carry no members) enter through the
-// spelled adapters (`ArrFlow(xs).into_flow()`). Generic
+// targets (which can carry no members) enter through the spelled
+// adapters (`ArrFlow(xs).into_flow()`) — conformance is DECLARED: each
+// adapter names `IntoFlow` on its own head. Generic
 // `X requires IntoFlow<E>` code accepts chains and adapters alike.
 pub interface IntoFlow<E> {
     fn into_flow(self) -> Flow<E>;
@@ -39,7 +40,7 @@ pub interface FromFlow<E> {
 // its source allows — stateful stages (`take`, `skip`) hold their
 // counter in a record the drive closure mutates, so a drained stage
 // stays drained (one drive per chain end).
-pub class Flow<E> {
+pub class Flow<E> impl IntoFlow<E> {
     drive: fn(fn(E) -> bool) -> nil;
 
     // Wrap a raw push fn: the escape hatch for hand-written sources.
@@ -196,7 +197,7 @@ struct FoldState<A> {
 // shared handle, the emit's `false` stopping the walk; `from_flow`
 // materializes the pipeline into a fresh `[T]` and wraps it,
 // `collected` unwraps.
-pub class ArrFlow<T>([T]) {
+pub class ArrFlow<T>([T]) impl IntoFlow<T>, FromFlow<T> {
     pub fn into_flow(self) -> Flow<T> {
         return
             Flow::new(
@@ -223,7 +224,7 @@ pub class ArrFlow<T>([T]) {
     }
 }
 
-pub class StrFlow(str) {
+pub class StrFlow(str) impl IntoFlow<str> {
     pub fn into_flow(self) -> Flow<str> {
         return
             Flow::new(
@@ -238,7 +239,7 @@ pub class StrFlow(str) {
     }
 }
 
-pub class BytesFlow(bytes) {
+pub class BytesFlow(bytes) impl IntoFlow<u8> {
     pub fn into_flow(self) -> Flow<u8> {
         return
             Flow::new(

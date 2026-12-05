@@ -202,12 +202,12 @@ entry fn probes_new() -> opaque {
     let items$ = store.source<i64>(0);
     let log: [str] = [];
     let up$ = store.derive(fn (ctx) -> i64 {
-        let v = ctx.get<i64, Source<i64>>(items$);
+        let v = ctx.get<i64>(items$.as_readable());
         log.push("up");
         return v * 2;
     });
     let down$ = store.derive(fn (ctx) -> i64 {
-        let v = ctx.get<i64, Derived<i64>>(up$); // the DERIVED dep
+        let v = ctx.get<i64>(up$.as_readable()); // the DERIVED dep
         log.push("down");
         return v * 2;
     });
@@ -289,11 +289,11 @@ entry fn probes_cycle_new() -> opaque {
     let h: CycleHolder = CycleHolder { };
     let a$ = store.derive(fn (ctx) -> i64 {
         let b: Derived<i64> = h.b$!;
-        let v = ctx.get<i64, Derived<i64>>(b);
+        let v = ctx.get<i64>(b.as_readable());
         return v + 1;
     });
     let b$ = store.derive(fn (ctx) -> i64 {
-        let v = ctx.get<i64, Derived<i64>>(a$);
+        let v = ctx.get<i64>(a$.as_readable());
         return v * 2;
     });
     h.b$ = b$;

@@ -263,7 +263,7 @@ fn case3_opaque() {
     // at all.)
     let src = r#"
 interface Hashable { fn hash(self) -> i32; }
-struct Point { x: f32; y: f32 ;
+struct Point impl Hashable { x: f32; y: f32 ;
 
     pub fn hash(self) -> i32 { return 0; }
 }
@@ -424,9 +424,9 @@ fn reassigned_interface_binding_dispatches_as_the_new_type() {
     // would mean A's statically-bound callee ran on a B
     let src = r#"
 interface Get { fn get(self) -> i32; }
-struct A { v: i32 ;
+struct A impl Get { v: i32 ;
  pub fn get(self) -> i32 { return 10; } }
-struct B { v: i32 ;
+struct B impl Get { v: i32 ;
  pub fn get(self) -> i32 { return 20; } }
 entry fn main() -> nil {
     let w: Get = A { v: 1 };
@@ -447,17 +447,17 @@ interface Shape {
     fn area(self) -> f32;
     fn name(self) -> str;
 }
-// structural satisfaction: a Circle IS a Shape because its inherent
-// impl HAS the members (pub) — not because anything was registered.
+// declared satisfaction: a Circle IS a Shape because its head NAMES
+// the interface — the members live in its own body.
 // The `[Shape]` element use is where each value satisfaction-boxes.
-struct Circle {
+struct Circle impl Shape {
     r: f32;
 
 
     pub fn area(self) -> f32 { return 3.14159265f32 * self.r * self.r; }
     pub fn name(self) -> str { return "circle"; }
 }
-struct Square {
+struct Square impl Shape {
     s: f32;
 
 
@@ -2075,7 +2075,7 @@ fn generic_interface_dispatch() {
 interface Wrap<T> {
     fn get(self) -> T;
 }
-class B {
+class B impl Wrap<i32> {
     v: i32;
 
 

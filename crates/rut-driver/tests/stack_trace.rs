@@ -461,8 +461,10 @@ fn stale_versions_reject_stale_artifacts() {
     // re-export is a surface row — fn rows gain a declaring-unit scope
     // tag, type / generic-fn rows an owner tag, v28 the
     // ambient-vocabulary flip — the codec gate, v29 the one-sequence
-    // bump (`[T]` grows in place) + the map kind
-    // (`TyKind::Map { key, val }` at kind tag 20))
+    // bump (`[T]` grows in place), the map kind
+    // (`TyKind::Map { key, val }` at kind tag 20), AND the
+    // declared-conformance law — surface impl rows, iface flags,
+    // `type_impls`)
     let out = compiled("app_main", "entry fn main() -> i32 { return 4; }");
     let prog = out.program.expect("program");
     let bytes = rut_core::binary::encode(&prog);

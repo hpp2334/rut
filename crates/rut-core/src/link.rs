@@ -163,6 +163,14 @@ fn walk_type_ids(prog: &Program, f: &mut impl FnMut(TypeId)) {
     for t in &s.types {
         kind(&t.kind, &mut id);
     }
+    for t in &s.type_exports {
+        for &imp in &t.impls {
+            id(imp);
+        }
+    }
+    for &(ty, _) in &prog.type_impls {
+        id(ty);
+    }
     for ih in &s.inherents {
         id(ih.target);
         for m in &ih.methods {
@@ -418,6 +426,12 @@ pub fn rebase(
     }
     for t in s.type_exports.iter_mut() {
         t.scope = t.scope.map(&map);
+        for imp in t.impls.iter_mut() {
+            *imp = rb_t(*imp);
+        }
+    }
+    for pair in prog.type_impls.iter_mut() {
+        pair.0 = rb_t(pair.0);
     }
     for r in prog.inst_types.iter_mut() {
         r.args = r.args.iter().map(|&a| rb_t(a)).collect();
@@ -990,11 +1004,11 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                     // the check is count + names.
                     let prev = &out.ifaces[g as usize];
                     let same = prev.methods.len() == tr.methods.len()
-                        && prev
-                            .methods
-                            .iter()
-                            .zip(tr.methods.iter())
-                            .all(|(a, b)| a.name == nm(b.name));
+                        && prev.methods.iter().zip(tr.methods.iter()).all(|(a, b)| {
+                            a.name == nm(b.name)
+                                && a.has_self == b.has_self
+                                && a.is_async == b.is_async
+                        });
                     if !same {
                         return Err(LinkError(format!(
                             "link: interface `{}` has different members across modules",
@@ -1012,6 +1026,8 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                             name: nm(tm.name),
                             params: tm.params.iter().map(|&p| map(p)).collect(),
                             ret: map(tm.ret),
+                            has_self: tm.has_self,
+                            is_async: tm.is_async,
                         })
                         .collect();
                     for meth in 0..methods.len() as u32 {
@@ -1132,6 +1148,33 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 out.disposal_impls.resize(gi as usize + 1, None);
             }
             out.disposal_impls[gi as usize] = Some(map_func(fid));
+        }
+
+        // declared-conformance pairs: the type half follows the same
+        // dense->global path the vtable/disposal rows take; the iface
+        // half re-lays through the global interface table
+        for (ty, iface) in std::mem::take(&mut m.type_impls) {
+            // a compiled module's id is packed `(scope, local)`; a
+            // decoded binary's is already its own dense index. The
+            // dense lane follows the vtable/disposal redirect path, the
+            // packed lane the ordinary packed-type map.
+            let gi = if packed {
+                let dense = m.types.dense(ty);
+                plan.ty_redirect_dense
+                    .get(&dense)
+                    .copied()
+                    .or_else(|| Some(map(ty)))
+            } else {
+                plan.ty_redirect_dense
+                    .get(&ty)
+                    .copied()
+                    .or_else(|| gi_of(ty))
+            };
+            let Some(gi) = gi else { continue };
+            let pair = (gi, tm(iface));
+            if !out.type_impls.contains(&pair) {
+                out.type_impls.push(pair);
+            }
         }
 
         // consts: `type_id` entries are rebased
@@ -1303,6 +1346,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 params: t.params.iter().map(|&p| nm(p)).collect(),
                 scope: Some(t.scope.unwrap_or(m.scope)),
                 owner: t.owner.map(nm),
+                impls: t.impls.clone(),
             });
         }
         for g in &m.surface.fn_generics {
@@ -1331,6 +1375,8 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                         name: nm(meth.name),
                         params: meth.params.clone(),
                         ret: meth.ret,
+                        has_self: meth.has_self,
+                        is_async: meth.is_async,
                     })
                     .collect(),
             });
@@ -1362,6 +1408,11 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
         const_off += nconsts;
     }
 
+    // the declared-conformance pairs are sorted and deduped in the
+    // merged program (the doc's invariant, deterministic across link
+    // order)
+    out.type_impls.sort_unstable();
+    out.type_impls.dedup();
     // the merged surface's name context: the producer law (the
     // compiler mounts a clone of the program interner; decode rebuilds
     // the same) — every surface id is an id into the one table
@@ -1667,6 +1718,8 @@ mod tests {
                 name: area,
                 params: vec![],
                 ret: TY_I32,
+                has_self: true,
+                is_async: false,
             }],
         });
         p.iface_slots.push((0, 0));
@@ -1723,5 +1776,6 @@ mod tests {
         }
     }
 }
-// (the duplicate-(trait, type)-impl link error died with the impl
-// registrations — satisfaction is structural, nothing registers)
+// (the duplicate-(trait, type)-impl link error died with the old
+// registrations — conformance is declared now, a type's head carries
+// its impl list once)

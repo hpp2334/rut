@@ -324,9 +324,12 @@ through the bundle's scope ledger ([Module bundles](bundles.md)).
   package's dev table (pass 2 is root-only), so dev-only convenience
   packages cannot leak into consumer worlds
   ([Module bundles](bundles.md)).
-- **Structural satisfaction is unaffected**: a consumer's own types
-  satisfy json's interfaces by having the members, whether the
-  interface came from a path row or a packed bundle.
+- **Declared conformance travels on the surface.** A consumer's own
+  types implement json's interfaces by naming them on their own heads;
+  a used type's exported `impl` rows cross with the surface, so the
+  consumer's boundary can read a declared conformance whether the
+  interface came from a path row or a packed bundle. A package-local
+  (`pub(pkg)` member) conformance does not cross.
 - **The LSP is advisory.** The language server embeds the toolchain
   packages' sources, never parses manifests, indexes every dep it can
   reach (any depth, the root's dev-deps too), and completes heads the

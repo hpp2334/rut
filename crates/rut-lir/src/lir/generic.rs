@@ -159,7 +159,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
                 // non-generic: resolve and compare — a registered impl
                 // (nominal widening) counts as a match
-                let want = self.ctx.resolve_sig_ty(param_node, subst, None);
+                let want = self.ctx.resolve_sig_ty(param_node, subst, self.self_ty);
                 let ok = match arg_node {
                     Some(n) => self.widens_val(n, arg_ty, want),
                     None => self.widens(arg_ty, want),
@@ -304,12 +304,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         }
                     }
                     _ => {
-                        // no parameterized impl infers the interface's
-                        // arguments from a CONCRETE argument — the
-                        // concrete type does not spell the interface
-                        // (satisfaction is member-set checking, not a
-                        // registration that carries args). The call must
-                        // pass an interface-typed value or annotate.
+                        // the declaration now carries the args, but this
+                        // cut's inference lane is not wired to them: the
+                        // call must pass an interface-typed value or
+                        // annotate (a later inference lane reads the
+                        // declaration's applied rows).
                         self.ctx.err(sp, format!(
                             "cannot infer `{}`'s type arguments from `{}` — annotate the binding or pass an interface-typed value",
                             self.ctx.name(tname),
@@ -352,7 +351,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // core names, gated on the use statement like everywhere
                 // else (an unused name falls through to `resolve_type`,
                 // which reports it as not in scope)
-                let want = self.ctx.resolve_sig_ty(param_node, subst, None);
+                let want = self.ctx.resolve_sig_ty(param_node, subst, self.self_ty);
                 if !self.widens(arg_ty, want) {
                     self.ctx.err(
                         sp,
@@ -404,7 +403,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 }
             }
             _ => {
-                let want = self.ctx.resolve_sig_ty(param_node, subst, None);
+                let want = self.ctx.resolve_sig_ty(param_node, subst, self.self_ty);
                 // the quiet-audit law: a poison argument skips the
                 // equality verdict
                 if want != arg_ty && !self.ctx.ty_is_err(arg_ty) && !self.ctx.ty_is_err(want) {

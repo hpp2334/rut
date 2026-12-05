@@ -81,10 +81,11 @@ VTable := { exact type id, dispose trampoline, interface member slots }
   with its vtable already attached.
 - Interface member ids are assigned **globally per interface
   instantiation** at compile time (`Box<Point>` ≠ `Box<str>`); a
-  type's vtable fills every slot of every interface instantiation it
-  was satisfaction-boxed at — the fill is synthesized by the boxing
-  site's boundary check, and a type that never crosses an
-  interface-typed boundary fills nothing.
+  type's vtable fills every slot of every interface instantiation the
+  program boxes it as — the fill is synthesized at the boxing sites the
+  type's declared `impl` row admitted, and a type that never crosses an
+  interface-typed boundary fills nothing. The fill is the dispatch
+  table, not the truth of conformance: the declaration is.
 - Widening a composite to an interface `I` **reuses the same cell and
   vtable**: the interface-typed value is the handle plus the vtable
   pointer — no allocation, no copy. The vtable reserves no
@@ -102,9 +103,10 @@ Op::Call     { func: "Circle$area", recv, args }   // c.area() — inherent
 
 `is` with a concrete right-hand side lowers to: load the object's
 exact type id, compare — a compile-time constant comparison when the
-static type already answers. The interface-RHS capability probe is:
-exact-type compare, then a flat scan of the descriptor's filled
-itable slots — no inheritance chain to walk (see
+static type already answers. The interface-RHS capability probe reads
+the linked `type_impls` table — the declared (type, interface) pairs —
+rather than the value's filled itable slots; a declared conformance
+answers even when the value was never boxed as that interface (see
 [Interfaces and dispatch](interfaces.md)).
 
 `opaque` interacts with exactly one of these reads: `is` reads the

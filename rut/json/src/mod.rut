@@ -1690,7 +1690,7 @@ pub interface JsonDeserialize {
 // `encode_json(JsonI64(64))` — the wrapper is the manufacture, the
 // call site spells it.
 
-pub class JsonI64(i64) {
+pub class JsonI64(i64) impl JsonSerialize, JsonDeserialize {
     pub fn encode(self, w: JsonWriter) -> nil {
         w.number(f"{self.inner}");
     }
@@ -1708,7 +1708,7 @@ pub class JsonI64(i64) {
 
 // f64 — shortest round-trip encode (non-finite -> NotFinite); the
 // two-tier decode (tier 1 exact, tier 2 ±1 ulp best-effort)
-pub class JsonF64(f64) {
+pub class JsonF64(f64) impl JsonSerialize, JsonDeserialize {
     pub fn encode(self, w: JsonWriter) -> nil {
         let v = self.inner;
         if (v != v || v > 1.7976931348623157e308f64 || v < -1.7976931348623157e308f64) {
@@ -1730,7 +1730,7 @@ pub class JsonF64(f64) {
 }
 
 // bool — `true`/`false` only; `1`/`0` are WrongType
-pub class JsonBool(bool) {
+pub class JsonBool(bool) impl JsonSerialize, JsonDeserialize {
     pub fn encode(self, w: JsonWriter) -> nil {
         w.boolean(self.inner);
     }
@@ -1747,7 +1747,7 @@ pub class JsonBool(bool) {
 }
 
 // str — escaped per RFC 8259; any JSON string decodes
-pub class JsonStr(str) {
+pub class JsonStr(str) impl JsonSerialize, JsonDeserialize {
     pub fn encode(self, w: JsonWriter) -> nil {
         w.string(self.inner);
     }
@@ -1768,7 +1768,7 @@ pub class JsonStr(str) {
 // u64 has no JSON producer here). The wrapper family's one asymmetric
 // member set: satisfaction is per-interface, so JsonU64 satisfies
 // JsonDeserialize alone.
-pub class JsonU64(u64) {
+pub class JsonU64(u64) impl JsonDeserialize {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         // the lexeme's own start — captured BEFORE number() advances
         let at = r.offset();
@@ -1827,7 +1827,7 @@ fn gnu64(t: str) -> ?u64 {
 // the decode member delegates to `T::decode` per instantiation, so a
 // decode-only T (JsonU64) cannot ride SOpt — spell the optional inline
 // in that shape's own decode (the struct-decode convention anyway).
-pub class SOpt<T requires JsonSerialize | JsonDeserialize>(?T) {
+pub class SOpt<T requires JsonSerialize | JsonDeserialize>(?T) impl JsonSerialize, JsonDeserialize {
     pub fn encode(self, w: JsonWriter) -> nil {
         if (self.inner == nil) {
             w.null();
@@ -1862,7 +1862,7 @@ pub class SOpt<T requires JsonSerialize | JsonDeserialize>(?T) {
 // JsonArr<T> — the structural array row. Encode walks forward; decode
 // grows the builtin `[T]` in one pass with `push` — no count, no
 // rewind, no seed.
-pub class JsonArr<T requires JsonSerialize | JsonDeserialize>([T]) {
+pub class JsonArr<T requires JsonSerialize | JsonDeserialize>([T]) impl JsonSerialize, JsonDeserialize {
     pub fn encode(self, w: JsonWriter) -> nil {
         w.begin_array();
         for (let x of self.inner) {
@@ -2066,6 +2066,9 @@ fn utf8_err(byte: u32, at: i32) -> ?DecodeJsonError {
 // ---- the map wrapper family (over the ambient map primitive) -------
 //
 // One wrapper per KEY SHAPE (`JMapStr`, `JMapI64`, `JMapBool`,
+// ---- the map wrapper family (over the ambient map primitive) -------
+//
+// One wrapper per KEY SHAPE (`JMapStr`, `JMapI64`, `JMapBool`,
 // `JMapU64`, `JMapBytes`): the KEY is a primitive, and primitives
 // carry no members, so the key-text parse cannot dispatch through the
 // type — it is baked into the wrapper. The key law (the survey §2.6's
@@ -2158,7 +2161,7 @@ fn map_err(at: i64, kt: str, want: str) -> DecodeJsonError {
 
 // ---- the family ----------------------------------------------------
 
-pub class JMapStr<V requires JsonDeserialize>(map<str, V>) {
+pub class JMapStr<V requires JsonDeserialize>(map<str, V>) impl JsonDeserialize {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         let m = map<str, V>::new();
         r.begin_object();
@@ -2189,7 +2192,7 @@ pub class JMapStr<V requires JsonDeserialize>(map<str, V>) {
     }
 }
 
-pub class JMapI64<V requires JsonDeserialize>(map<i64, V>) {
+pub class JMapI64<V requires JsonDeserialize>(map<i64, V>) impl JsonDeserialize {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         let m = map<i64, V>::new();
         r.begin_object();
@@ -2223,7 +2226,7 @@ pub class JMapI64<V requires JsonDeserialize>(map<i64, V>) {
     }
 }
 
-pub class JMapBool<V requires JsonDeserialize>(map<bool, V>) {
+pub class JMapBool<V requires JsonDeserialize>(map<bool, V>) impl JsonDeserialize {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         let m = map<bool, V>::new();
         r.begin_object();
@@ -2257,7 +2260,7 @@ pub class JMapBool<V requires JsonDeserialize>(map<bool, V>) {
     }
 }
 
-pub class JMapU64<V requires JsonDeserialize>(map<u64, V>) {
+pub class JMapU64<V requires JsonDeserialize>(map<u64, V>) impl JsonDeserialize {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         let m = map<u64, V>::new();
         r.begin_object();
@@ -2291,7 +2294,7 @@ pub class JMapU64<V requires JsonDeserialize>(map<u64, V>) {
     }
 }
 
-pub class JMapBytes<V requires JsonDeserialize>(map<bytes, V>) {
+pub class JMapBytes<V requires JsonDeserialize>(map<bytes, V>) impl JsonDeserialize {
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
         let m = map<bytes, V>::new();
         r.begin_object();

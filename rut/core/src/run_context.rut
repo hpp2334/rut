@@ -5,7 +5,13 @@ use core_host::{ run_checkpoint, run_cancelled };
 
 pub class RunContext {
     h: opaque;
-    fn from_frame(h: opaque) -> RunContext { return RunContext { h: h }; }
-    pub fn checkpoint(self) -> u32 { return run_checkpoint(self.h); }
-    pub fn cancelled(self) -> bool { return run_cancelled(self.h); }
+    fn from_frame(h: opaque) -> RunContext {
+        return RunContext { h: h };
+    }
+    pub fn checkpoint(self) -> u32 {
+        return run_checkpoint(self.h);
+    }
+    pub fn cancelled(self) -> bool {
+        return run_cancelled(self.h);
+    }
 }

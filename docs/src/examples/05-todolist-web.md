@@ -122,10 +122,10 @@ rows, unchanged.
 `rut/ui/src/store/mod.rut` is the kernel. Handles are keys, not objects —
 `Source<T>`, `Derived<T>`, `Mutation<A, R>` carry ids and have no
 logic of their own beyond routing through their store. The machinery
-interfaces are **module-private** — the domain package cannot name
-them even to import them — and satisfaction is structural: each
-handle carries the members in its own body, and the
-member-set match at the store's boundary is the whole admission
+interfaces are **public names backed by a package-local conformance**:
+each handle declares `impl Readable`/`impl Writable` on its own head,
+and ui mints the interface object at its `as_readable`/`as_writable`
+conversion before the value crosses to the domain package
 ([Interfaces and dispatch](../core-concepts/interfaces-and-dispatch.md)):
 
 ```rut
@@ -142,10 +142,9 @@ interface Writable {
 "Non-writability" rides the **shape, not a seal**: a derived cell is
 not writable because the write verb does not exist where a derive
 could reach it — the derive ctx exposes `get` only, and the one write
-lane takes a `Mutation` handle (the store re-checks, loud). Under
-structural satisfaction no interface can fence a member set, so the
-guarantee is the API's shape; the private interfaces are the store's
-uniform plumbing over handles.
+lane takes a `Mutation` handle (the store re-checks, loud). The
+guarantee is the API's shape; the interfaces are the store's uniform
+plumbing over handles.
 
 Freshness is **pull-on-read**: a write bumps a generation, and a
 `get` recomputes a stale derived at most once per write-set. There is
@@ -156,8 +155,8 @@ line is the worked example (`rut/biz/src/world/mod.rut`):
 
 ```rut
 let counts$ = store::derive(fn (ctx) -> str {
-    let items = ctx.get(items$);
-    let reqs = ctx.get(reqs$);
+    let items = ctx.get(items$.as_readable());
+    let reqs = ctx.get(reqs$.as_readable());
     let open = 0;
     for (let t of items) {
         if (t.done == false) {

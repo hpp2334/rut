@@ -304,3 +304,57 @@ fn same_tree_same_bytes() {
     let chain_b: Vec<AnyHandle> = b.ancestors(hb).collect();
     assert_eq!(chain_a, chain_b);
 }
+
+#[test]
+fn impl_clause_types_hang_off_the_type_head() {
+    let src = "class C impl Foo<Bar> { x: i32; }\nstruct S impl A, B { y: i32; }\n";
+    let (doc, diags) = parse(src, Mode::Impl);
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+
+    // the interface leaf's parent is the class
+    let foo = src.find("Foo").unwrap() as u32;
+    let h = ast.node_at(foo).expect("the clause target has a node");
+    assert!(h.is::<TyPathNode>(), "got {}", h.kind_name());
+    let owner = ast.parent(h).expect("the target has an owner");
+    assert!(
+        owner.is::<ClassNode>(),
+        "Foo's parent is the class, got {}",
+        owner.kind_name()
+    );
+
+    // the generic argument's parent is the interface path, then the class
+    let bar = src.find("Bar").unwrap() as u32;
+    let arg = ast.node_at(bar).expect("the generic arg has a node");
+    let path = ast.parent(arg).expect("the arg has an owner");
+    assert!(
+        path.is::<TyPathNode>(),
+        "the arg rides Foo, got {}",
+        path.kind_name()
+    );
+    let owner = ast.parent(path).expect("the path has an owner");
+    assert!(owner.is::<ClassNode>(), "got {}", owner.kind_name());
+
+    // a struct's clause targets hang off the struct too
+    let a = src.find("A,").unwrap() as u32;
+    let h = ast.node_at(a).expect("the struct's first target");
+    let owner = ast.parent(h).expect("the target has an owner");
+    assert!(
+        owner.is::<rut_ast::StructNode>(),
+        "A's parent is the struct, got {}",
+        owner.kind_name()
+    );
+}
+
+#[test]
+fn impl_clause_names_are_in_the_inventory() {
+    let src = "class C impl Shape<Inner> { x: i32; }\nstruct S impl Marker { y: i32; }\n";
+    let (doc, diags) = parse(src, Mode::Impl);
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let names = rut_ast::name_positions(ast);
+    let has = |want: &str| names.iter().any(|&(_, id)| ast.name(id) == want);
+    assert!(has("Shape"), "the interface leaf is a name position");
+    assert!(has("Inner"), "the generic argument is a name position");
+    assert!(has("Marker"), "the struct's marker is a name position");
+}

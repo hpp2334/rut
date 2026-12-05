@@ -46,6 +46,12 @@ pub struct Substitution<'a> {
     /// `gen@…#Box<…>` — the key a fresh compile claims — or link sees
     /// two ununified mirrors of one instantiation.
     foreign_owners: HashMap<String, String>,
+    /// param NAME text → the concrete value row. The exact-id map's
+    /// fallback: a placeholder row met through a different mint than the
+    /// template row's `param_rows` (a ledger entry's `subst`, a stub's
+    /// `param`) still spells the same `#T` text, so the substitution
+    /// answers by that text when the id misses.
+    by_name: HashMap<String, TypeId>,
 }
 
 impl<'a> Substitution<'a> {
@@ -55,6 +61,10 @@ impl<'a> Substitution<'a> {
         params: Vec<(TypeId, TypeId)>,
         owner: String,
     ) -> Substitution<'a> {
+        let by_name = params
+            .iter()
+            .map(|&(p, v)| (interner.name(tt.type_at(p).name).to_string(), v))
+            .collect();
         Substitution {
             tt,
             interner,
@@ -62,6 +72,7 @@ impl<'a> Substitution<'a> {
             minted_inst_tys: Vec::new(),
             owner,
             foreign_owners: HashMap::new(),
+            by_name,
         }
     }
 
@@ -377,6 +388,15 @@ impl<'a> Substitution<'a> {
         if let Some(&m) = self.map.get(&t) {
             return m;
         }
+        // the name lane: a placeholder row minted through a different
+        // pool entry than `param_rows` still spells the param's text
+        // (`#T`) — substitute by that text and memoize under this id.
+        // Only placeholder spellings collide (a concrete row never
+        // carries a bare `#name`), so the text pin is exact.
+        if let Some(&m) = self.by_name.get(self.name_of(t)) {
+            self.map.insert(t, m);
+            return m;
+        }
         let out = self.rebuild(t).unwrap_or(t);
         self.map.insert(t, out);
         out
@@ -673,6 +693,8 @@ fn resolve_iface_row(
             name: m.name,
             params: m.params.iter().map(|&p| sub.run(p)).collect(),
             ret: sub.run(m.ret),
+            has_self: m.has_self,
+            is_async: m.is_async,
         })
         .collect();
     let new_row = ifaces.len() as u32;

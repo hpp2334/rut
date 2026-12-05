@@ -713,7 +713,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // binds through the bound's descriptor — the mirror's
             // ledger row names the type's HOME unit, link unifies it
             // with the real body
-            if self.ctx.type_is_carried(rt) {
+            if self.ctx.type_is_carried(rt) && !self.ctx.is_template_param(rt) {
                 if let Some(ifaces) = self.subst.iter().find_map(|(n, t)| {
                     if *t == rt {
                         self.iface_bounds.get(n).cloned()
@@ -862,42 +862,56 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let origins = self.origins_of(segs[0].name.ident);
                         if origins.len() == 1 {
                             let origin = origins[0];
-                            if let Some(member) = self.ctx.find_inherent_member(origin, name) {
-                                match member {
-                                    MemberSrc::Local { node, data, .. } => {
-                                        // the single-origin static bind IS
-                                        // a member call — the visibility
-                                        // law rides it
-                                        let mvis = node.get(self.ctx.ast).vis();
-                                        if let Some(msg) = self.ctx.member_vis_err(
-                                            data,
-                                            node.span(self.ctx.ast),
-                                            name,
-                                            mvis,
-                                        ) {
-                                            self.ctx.err(sp, msg);
-                                            return Err(());
-                                        }
-                                        let cargs = self
-                                            .ctx
-                                            .inst_data
-                                            .get(&origin)
-                                            .cloned()
-                                            .map(|(_, a)| a)
-                                            .unwrap_or_default();
-                                        return self.compile_inherent_call(
-                                            data, cargs, origin, node, rreg, generics, args,
-                                            expected, sp,
-                                        );
-                                    }
-                                    MemberSrc::Extern { .. } => {
-                                        if let Some((ih, emidx, subst, dname)) =
-                                            self.find_extern_inherent(origin, name)
-                                        {
-                                            return self.compile_extern_method_call(
-                                                ih, emidx, &subst, dname, origin, rreg, generics,
-                                                args, expected, sp,
+                            // a `Self`-spelled (or same-interface) parameter
+                            // belongs to the INTERFACE signature: the call
+                            // site passes the interface object, so the itable
+                            // is the safe bind. A static bind would type the
+                            // argument against the concrete member's applied
+                            // `Self` and reject the boxed value.
+                            let self_param = tdesc.methods[midx].params.iter().any(|&p| {
+                                matches!(
+                                    self.ctx.types.kind(p),
+                                    TyKind::IfaceObj { iface_id: t } if *t == iface_id
+                                )
+                            });
+                            if !self_param {
+                                if let Some(member) = self.ctx.find_inherent_member(origin, name) {
+                                    match member {
+                                        MemberSrc::Local { node, data, .. } => {
+                                            // the single-origin static bind IS
+                                            // a member call — the visibility
+                                            // law rides it
+                                            let mvis = node.get(self.ctx.ast).vis();
+                                            if let Some(msg) = self.ctx.member_vis_err(
+                                                data,
+                                                node.span(self.ctx.ast),
+                                                name,
+                                                mvis,
+                                            ) {
+                                                self.ctx.err(sp, msg);
+                                                return Err(());
+                                            }
+                                            let cargs = self
+                                                .ctx
+                                                .inst_data
+                                                .get(&origin)
+                                                .cloned()
+                                                .map(|(_, a)| a)
+                                                .unwrap_or_default();
+                                            return self.compile_inherent_call(
+                                                data, cargs, origin, node, rreg, generics, args,
+                                                expected, sp,
                                             );
+                                        }
+                                        MemberSrc::Extern { .. } => {
+                                            if let Some((ih, emidx, subst, dname)) =
+                                                self.find_extern_inherent(origin, name)
+                                            {
+                                                return self.compile_extern_method_call(
+                                                    ih, emidx, &subst, dname, origin, rreg,
+                                                    generics, args, expected, sp,
+                                                );
+                                            }
                                         }
                                     }
                                 }
@@ -972,10 +986,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         Ok(generics.iter().map(|g| self.resolve_type_now(*g)).collect())
     }
 
-    /// The diagnostic for a missing method on a user type. With the
-    /// impl registry gone, the shape is plain: satisfaction failures
-    /// speak at their boundary (the instantiation's `admit_bounds`, the
-    /// widening site's check) — this is the residue.
+    /// The diagnostic for a missing method on a user type. With
+    /// conformance declared (the head's impl list), satisfaction
+    /// failures speak at their boundary (the instantiation's
+    /// `admit_bounds`, the widening site's check) — this is the residue.
     pub(crate) fn no_method_error(&mut self, rt: TypeId, name: IdentId, sp: rut_lexer::span::Span) {
         // the quiet-audit law (receiver silence): the poison row never
         // reaches the residue — every caller lane is guarded upstream;

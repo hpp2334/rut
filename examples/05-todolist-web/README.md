@@ -150,8 +150,8 @@ store.mutation<A, R>(fn (ctx, a) -> R) -> Mutation<A, R> the write program
 a.get()                                -> T              THE read (handle)
 a.set(v)                               -> nil            the plain write (Source)
 m.run(arg)                             -> R              the invocation (Mutation)
-ctx.get<V, K>(a) / ctx.set<R, A, K>(a, v)                the ctx forms
-store.recompute_count() / store.deps_of<V, K>(a)         observability
+ctx.get<V>(a.as_readable()) / ctx.set<R, A>(w.as_writable(), v)  the ctx forms
+store.recompute_count() / store.deps_of<V>(a.as_readable())       observability
 ```
 
 * **handles are keys that KNOW their store.** `Source<T>` carries its
@@ -160,22 +160,19 @@ store.recompute_count() / store.deps_of<V, K>(a)         observability
   ON the handles and the app never touches a store object after boot.
 * **the machinery is the handles' shared members** —
   `Source<T>`/`Derived<T>` carry `atom_id` + `materialize`,
-  `Mutation<A, R>` carries `atom_id`, and
-  `store.get`/`store.set` are GENERIC OVER THE HANDLE SHAPE
-  (`fn get<T, A>(a: A)` binding `Source<T>`/`Derived<T>` per
-  instantiation): a verb admits a handle because the handle CARRIES
-  the member. The members cross pub (the ctx bodies are
-  owner-anchored mirrors over the consumer's shapes — they bind
-  through the exported rows), but they are key plumbing, not verbs,
-  and the law gate greps them out of biz's vocabulary; a shape
-  without them fails ITS compile, loud
+  `Mutation<A, R>` carries `atom_id`, and the store verbs take the
+  public `Readable`/`Writable` interface objects. The handle declares
+  its conformance on its own head; the members are `pub(pkg)` (a
+  package-local conformance), and ui mints the box at the public
+  `as_readable`/`as_writable` conversion. They are key plumbing, not
+  verbs, and the law gate greps them out of biz's vocabulary
   ([functions, closures, generics](../../docs/src/reference/functions-closures-generics.md)).
   Biz cannot name the store verbs at all — and a `Derived<T>`
   carries no `set`, which is how `Derived` being unwritable is
   enforced AT THE TYPE LEVEL, not by a runtime check first. The ctx
-  verbs cross the pkg boundary, so their call sites spell the shape
-  (the fork's annotation law): `ctx.get<V, K>(a)` / 
-  `ctx.set<R, A, K>(a, v)`.
+  verbs take the interface objects, so their call sites spell the
+  conversion: `ctx.get<V>(a.as_readable())` /
+  `ctx.set<R, A>(w.as_writable(), v)`.
 * **freshness is PULL-ON-READ.** `get` recomputes a stale derived at
   most once per write-set: the rail is a generation map, a write bumps
   the written atom, a derived's recompute bumps its own gen (what
@@ -371,11 +368,12 @@ the mount and the patch, and biz itself spells exactly ONE crossing
 name, `tim_after`). The host never grew an `ui_create_todo` or an
 `ui_unlisten`.
 
-**6. Idiomatic current rut.** Generic verbs over structural members
-(`Source<T>` carries `atom_id`/`materialize` privately;
-`fn get<T, A>(a: A)` binds the handle shape per instantiation — the
-store's whole trick), shape-annotated call sites
-(`ctx.get<[Todo], Source<[Todo]>>(items$)` — the fork's
+**6. Idiomatic current rut.** Generic verbs over declared interfaces
+(`Source<T>`'s head names `impl Readable, Writable` and
+`Derived<T>`'s names `impl Readable`; `fn get<T>(a: Readable) -> T`
+dispatches through the interface — the store's whole trick),
+shape-annotated call sites
+(`ctx.get<[domain::Todo]>(items$.as_readable())` — the fork's
 annotation law,
 [functions, closures, generics](../../docs/src/reference/functions-closures-generics.md)),
 first-class fns as values

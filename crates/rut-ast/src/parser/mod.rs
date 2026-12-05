@@ -572,6 +572,44 @@ impl Parser<'_> {
         }
     }
 
+    /// A word that can begin a module item — the item-level resync's
+    /// boundary. Contextual words (`async`/`entry`) are included: at
+    /// module scope a stop before them is still progress.
+    fn item_start_word(w: &str) -> bool {
+        matches!(
+            w,
+            "use"
+                | "mod"
+                | "pub"
+                | "type"
+                | "const"
+                | "enum"
+                | "struct"
+                | "class"
+                | "interface"
+                | "primitive"
+                | "fn"
+                | "entry"
+                | "host"
+                | "async"
+        )
+    }
+
+    /// Is the cursor on a word that can begin the next module item? A
+    /// declaration head needs a name after it (`class D`, `fn f`, …), so
+    /// a contextual word used as a TYPE name (`impl class { .. }`) is not
+    /// mistaken for the next item. `pub` is always a boundary (it is not a
+    /// plausible interface name and its scope may be parenthesized).
+    pub(crate) fn at_item_start(&self) -> bool {
+        let Tok::Ident(w) = self.tok() else {
+            return false;
+        };
+        if w.as_str() == "pub" {
+            return true;
+        }
+        Self::item_start_word(w) && matches!(&self.peek(1).tok, Tok::Ident(_))
+    }
+
     pub(crate) fn sync_stmt(&mut self) {
         let mut brace = 0i32;
         loop {
@@ -602,8 +640,41 @@ impl Parser<'_> {
         }
     }
 
+    /// The ITEM-level resync. A bare `;` search can run through a
+    /// body when an item omits its terminator, so the walk also
+    /// returns at the close of one balanced `{..}` run and before a
+    /// token that can start the next declaration — but the first `;`
+    /// stops at any brace depth (the recovery ladder's pinned shape:
+    /// a damaged body's `}` strands for its own fence).
     pub(crate) fn sync_item(&mut self) {
-        self.sync_stmt();
+        let mut brace = 0i32;
+        loop {
+            match self.tok().clone() {
+                Tok::Eof => return,
+                Tok::Semi => {
+                    self.bump();
+                    return;
+                }
+                Tok::LBrace => {
+                    brace += 1;
+                    self.bump();
+                }
+                Tok::RBrace => {
+                    if brace == 0 {
+                        return; // let the enclosing frame see it
+                    }
+                    brace -= 1;
+                    self.bump();
+                    if brace == 0 {
+                        return;
+                    }
+                }
+                Tok::Ident(w) if brace == 0 && Self::item_start_word(&w) => return,
+                _ => {
+                    self.bump();
+                }
+            }
+        }
     }
 }
 

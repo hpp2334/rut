@@ -231,9 +231,9 @@ entry fn main() -> nil {
 fn identity_row_and_user_iterable_sink() {
     // the identity row: a chain re-enters as a source; a user iterable
     // feeds the array sink through its own `into_flow` member —
-    // satisfaction is STRUCTURAL now: the member rides the type's
-    // inherent impl (pub), the sink parameter takes the EXPLICIT
-    // wrapper, and the widening is spelled at the call site
+    // conformance is DECLARED (the head names the interface), the sink
+    // parameter takes the EXPLICIT wrapper, and the widening is
+    // spelled at the call site
     let lines = run(r#"
 use flow::{ ArrFlow, Flow, IntoFlow, FromFlow };
 use ink::{ Logger };
@@ -249,9 +249,8 @@ class CountUp {
             i += 1;
         }
     }
-    // the IntoFlow member, satisfied structurally: a local type
-    // carries it on its own inherent impl — the same law the generic
-    // crossing probe pins below
+    // the IntoFlow member: a local type carries it in its own body —
+    // the same law the generic crossing probe pins below
     pub fn into_flow(self) -> Flow<i32> {
         let n: i32 = self.n;
         return Flow::new(fn (emit: fn(i32) -> bool) -> nil {
@@ -285,11 +284,10 @@ entry fn main() -> nil {
 #[test]
 fn consumer_satisfies_flow_generic_interface_for_local_type() {
     // the generic foreign-interface crossing, std-shaped: the consumer's
-    // LOCAL generic type carries `into_flow` (flow's generic
-    // `IntoFlow<T>` satisfied STRUCTURALLY — the interface's declaration
-    // crosses the flow bundle; nothing registers), and the pipeline
-    // drives through it — `map`/`count` run on the returned chain
-    // (flow's own rows answer downstream).
+    // LOCAL generic type declares `impl IntoFlow<T>` (the interface's
+    // declaration crosses the flow bundle), and the pipeline drives
+    // through the concrete member — `map`/`count` run on the returned
+    // chain (flow's own rows answer downstream).
     let lines = run(r#"
 use flow::{ ArrFlow, Flow, IntoFlow };
 use ink::{ Logger };

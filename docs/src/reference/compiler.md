@@ -81,10 +81,11 @@ Laws enforced here:
 - **Union bounds** — a generic parameter's `requires T1 | T2` bound is
   checked at every site that completes the substitution
   ([Type aliases and union bounds](type-aliases.md)).
-- **Interface bounds** — a `T requires I` bound checks the interface's
-  member set once, where `T` is chosen: at a generic call's
-  instantiation and at a satisfying value's crossing. A type without
-  the members is refused there, naming the first missing member
+- **Interface bounds** — a `T requires I` bound admits exactly the
+  types whose head names `I`: the declaration is read once, when `T` is
+  chosen (at a generic call's instantiation and at a bound-interface
+  value's crossing). A type without the clause is refused there —
+  "`X` does not implement `I`"
   ([Interfaces and dispatch](interfaces.md)).
 - **The crossing rule** — an `entry fn`'s published signature may only use
   types that cross the host boundary: primitives, `str`, `bytes`,
@@ -92,9 +93,9 @@ Laws enforced here:
   crossing types. A violation is a compile error, so a bad surface never
   reaches the embedder at load time ([The host boundary](../core-concepts/host-boundary.md)).
 
-There is no orphan rule to enforce — nothing registers. Satisfaction
-is checked at boundaries only, so the checker's interface work is a
-per-call-site member-set match, never a program-wide search.
+There is no orphan rule to enforce — nothing registers. Conformance is
+proved once at the type's `impl` clause; every boundary, bound, and
+`is` probe reads that declaration, never a program-wide search.
 
 ## Monomorphization
 
@@ -128,7 +129,7 @@ In a no-JIT VM, compile-time type knowledge is the only knowledge. The IR
 tracks a per-value lattice:
 
 ```
-exact concrete  >  I (interface-typed, satisfies I)
+exact concrete  >  I (interface-typed, declared I)
 ```
 
 - **Exact types** compile to direct calls and known layouts.

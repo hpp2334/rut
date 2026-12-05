@@ -9,6 +9,20 @@ use rut_core::types::{Repr, TyKind, TY_U8};
 
 pub fn verify(prog: &Program) -> Result<(), String> {
     let ntypes = prog.types.types.len() as u32;
+    // the declared-conformance pairs: both halves name real table rows
+    for &(ty, iface) in &prog.type_impls {
+        if ty >= ntypes {
+            return Err(format!(
+                "type_impls: type id {ty} out of range ({ntypes} rows)"
+            ));
+        }
+        if iface as usize >= prog.ifaces.len() {
+            return Err(format!(
+                "type_impls: interface id {iface} out of range ({} rows)",
+                prog.ifaces.len()
+            ));
+        }
+    }
     for (fi, f) in prog.funcs.iter().enumerate() {
         let ctx = |m: String| format!("function {} (#{fi}): {m}", prog.func_name(f));
         // the signature's type ids must be in the table — the op loop checks

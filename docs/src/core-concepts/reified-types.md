@@ -20,7 +20,8 @@ type in a variable or write a function over types. What you get is the
 language-facing *surfaces* of reification:
 
 - **`is` type tests** — `x is Circle` (exact) and `x is Drawable`
-  (capability: does this value's type have itable fills registered?).
+  (declared capability: does the value's type name the interface in the
+  linked declaration table?).
 - **Checked erasure** — `opaque::downcast<T>(o)` reads the box's runtime
   type and recovers the payload, or `nil` on a mismatch.
 - **Host-boundary checks** — native functions declare parameter types
@@ -100,10 +101,11 @@ Consequences:
 
 A cell's vtable is filled when the value is constructed and never
 changes. It names the exact type and holds one entry per interface member
-the type was satisfaction-boxed at, keyed by a global (interface
+the program boxes the type as, keyed by a global (interface
 instantiation, member) id
 — `Box<Point>` and `Box<str>` have separate slot sets, because they
-are separate interface instantiations.
+are separate interface instantiations. The boxing sites are the ones the
+type's declared `impl` rows admit.
 
 A call through an interface object is two loads and an indirect jump:
 
@@ -126,8 +128,9 @@ Every type test is a small, pure read:
 - **Concrete test** (`d is Circle`): load the value's runtime type id,
   compare. When the receiver's static type already answers, the compiler
   folds it to a constant.
-- **Interface probe** (`x is Drawable`): load the type id, scan the
-  descriptor's registered itable-fill list. Pure in its inputs, so repeated
+- **Interface probe** (`x is Drawable`): load the type id, look up the
+  declared (type, interface) pair in the program's `type_impls` table.
+  Pure in its inputs, so repeated
   probes deduplicate and invariant ones hoist.
 - **Downcast** (`opaque::downcast<T>(o)`): the same type-id compare,
   followed by the guarded payload extract.
