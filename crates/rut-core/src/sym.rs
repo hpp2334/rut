@@ -254,7 +254,7 @@ pub const WELL_KNOWN: &[&str] = &[
     "has",           // HAS
     "remove",        // REMOVE
     "with_capacity", // WITH_CAPACITY
-    // (v36 — the `typeid`/`typeof` spellings died with the vocabulary
+    // (v37 — the `typeid`/`typeof` spellings died with the vocabulary
     // amendment v3: the raw id word is `__builtin_typeof` now, the
     // type-position `typeof` lane is gone; the rows left the table,
     // the survivors renumbered dense — the v32 deletion precedent.)
@@ -291,7 +291,7 @@ pub const WELL_KNOWN: &[&str] = &[
     "min",      // MIN
     "max",      // MAX
     "signum",   // SIGNUM
-    // the type vocabulary's one spelling (v36 — `typeid` renamed): the
+    // the type vocabulary's one spelling (v37 — `typeid` renamed): the
     // raw type-id word, a grammar keyword spellable only inside
     // core/core_host (the `__builtin_*` namespace law). Appended at the
     // END (interner ids are wire vocabulary — append-only, never
@@ -438,7 +438,7 @@ pub const DECODE_UTF8_LOSSY: IdentId = IdentId(84);
 pub const OPT_STR: IdentId = IdentId(85);
 pub const OPT_BYTES: IdentId = IdentId(86);
 pub const OPT_OPAQUE: IdentId = IdentId(87);
-// (v36 — the `typeid`/`typeof` spellings died with the vocabulary
+// (v37 — the `typeid`/`typeof` spellings died with the vocabulary
 // amendment v3; the rows left the table, the survivors renumbered
 // dense.)
 // the float math surface — the `primitive f32`/`f64` bodies' member
@@ -471,7 +471,7 @@ pub const ABS: IdentId = IdentId(118);
 pub const MIN: IdentId = IdentId(119);
 pub const MAX: IdentId = IdentId(120);
 pub const SIGNUM: IdentId = IdentId(121);
-// the type vocabulary's one spelling (v36 — `typeid` renamed): the
+// the type vocabulary's one spelling (v37 — `typeid` renamed): the
 // raw type-id word, spellable only inside core/core_host (the
 // `__builtin_*` namespace law); appended: ids are wire vocabulary
 pub const BUILTIN_TYPEOF: IdentId = IdentId(122);

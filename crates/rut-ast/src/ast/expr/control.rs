@@ -49,9 +49,9 @@ pub struct AsyncBlockNode {
     pub body: Handle<crate::ast::expr::BlockNode>,
 }
 
-/// `typeid T` — the type-identity VALUE (a `u32`, folded at compile
-/// time): one type operand in expression position, no parenthesized
-/// call form. Aliases expand first at lowering.
+/// `__builtin_typeof T` — the type-identity VALUE (a `u32`, folded at
+/// compile time): one type operand in expression position, no
+/// parenthesized call form. Aliases expand first at lowering.
 #[derive(Clone, Debug)]
 pub struct TypeidNode {
     pub span: Span,

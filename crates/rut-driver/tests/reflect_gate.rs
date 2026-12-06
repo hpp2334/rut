@@ -181,6 +181,58 @@ entry fn main() -> i32 {
     assert_eq!(v, 0, "the door ladder failed at step {v}");
 }
 
+/// The out-of-range contract at NEGATIVE indices: every query door
+/// answers its miss (`""`/`nil`/`false`), never a clamp to index 0 —
+/// and dispatch's negative method ordinal is the undeclared nil, not a
+/// dispatch of method 0 (whose live answer would be observable).
+#[test]
+fn negative_indices_answer_the_miss_never_field_zero() {
+    let mut vm = vm_for(
+        r#"
+use core::reflect::{ Value, type_of };
+
+pub interface Start {
+    fn begin() -> i32;
+}
+
+pub struct Widget impl Start {
+    pub x: i32;
+    pub fn begin() -> i32 { return 42; }
+    pub fn new(x: i32) -> Widget { return Widget { x: x }; }
+}
+
+pub enum Color { Red, Green }
+
+entry fn main() -> i32 {
+    let t = type_of<Widget>();
+    // field_name(-1) is "" — field 0's name would be "x"
+    if (t.field_name(-1) != "") { return 1; }
+    // field_type(-1) is nil — field 0's type would be i32's handle
+    if (t.field_type(-1) != nil) { return 2; }
+    // field_visible(-1) is false — field 0 IS visible, so a clamp
+    // would answer true
+    if (t.field_visible(-1)) { return 3; }
+    // member_name(-1) is "" — Color's member 0 would be "Red"
+    let c = type_of<Color>();
+    if (c.member_name(-1) != "") { return 4; }
+    // dispatch at m < 0 is the undeclared nil — method 0 is live and
+    // would answer 42
+    let v = Value::of<Widget>(Widget::new(1));
+    let d = v.ty().dispatch(type_of<Start>(), -1, []);
+    if (d != nil) { return 5; }
+    // the control: method 0 at the SAME type answers — the nil above
+    // is the miss, not a dead lane
+    let d0 = v.ty().dispatch(type_of<Start>(), 0, []);
+    if (d0 == nil) { return 6; }
+    if (d0!.get<i32>()! != 42) { return 7; }
+    return 0;
+}
+"#,
+    );
+    let v: i32 = vm.call::<_, i32>("main", ()).expect("run");
+    assert_eq!(v, 0, "the negative-index ladder failed at step {v}");
+}
+
 #[test]
 fn containers_and_opts_round_trip() {
     let mut vm = vm_for(

@@ -429,7 +429,7 @@ enum AtomStage {
     PathColons {
         segs: Vec<PathSeg>,
     },
-    /// `typeid` — waiting for its one TYPE operand
+    /// `__builtin_typeof` — waiting for its one TYPE operand
     TypeidTy {
         /// the keyword's own span — the anchored parse error's extent
         lo: Span,
@@ -1321,7 +1321,7 @@ impl AtomFrame {
                     unreachable!("atom frame received an expr inside the async body")
                 }
                 AtomStage::TypeidTy { .. } => {
-                    unreachable!("atom frame received an expr inside the typeid operand")
+                    unreachable!("atom frame received an expr inside the type operand")
                 }
                 AtomStage::Paren {
                     first,
@@ -1469,8 +1469,9 @@ impl AtomFrame {
                     self.dotcall_failed_partial(p)
                 }
                 AtomStage::Record { .. } => self.struct_failed(p),
-                // a `typeid` whose type operand failed mid-parse: the
-                // child frame already diagnosed — the failure propagates
+                // a `__builtin_typeof` whose type operand failed
+                // mid-parse: the child frame already diagnosed — the
+                // failure propagates
                 AtomStage::TypeidTy { .. } => Step::Pop(Done::Failed),
                 _ => Step::Pop(Done::Failed),
             },

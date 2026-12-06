@@ -800,7 +800,7 @@ fn map_in_a_generic_fn_class_and_alias() {
 }
 
 #[test]
-fn typeid_and_the_erasure_lanes_see_the_map() {
+fn the_type_question_and_the_erasure_lanes_see_the_map() {
     let n = run_i32(
         "use core::{ is_same_type };\n\
          entry fn main() -> i32 {\n\

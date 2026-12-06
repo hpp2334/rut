@@ -43,7 +43,9 @@ pub host fn disposal_context() -> opaque;
 
 // ---- the reflect rows: the linked program's own tables, read through
 // engine rows. No second table, no registration; params/returns stay in
-// the crossing set (opaque + prims + ?prims-that-cross + str), composites
+// the crossing set (opaque + prims + str + the answer optionals
+// ?str/?bytes/?opaque — a row that wants any other `?T` answers a
+// boxed value and the door body downcasts), composites
 // cross as opaque boxes. All rows are read-only over
 // prog.types/interner/type_name/type_impls/ifaces/vtables and the heap;
 // the matching law is exact (the type id + the opt box — no family

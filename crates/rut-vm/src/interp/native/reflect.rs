@@ -709,20 +709,29 @@ fn reflect_type_field_count_row(vm: &mut Vm, t: u32) -> Result<i32, Trap> {
 }
 
 fn reflect_type_field_name_row(vm: &mut Vm, t: u32, i: i32) -> Result<String, Trap> {
+    // the out-of-range contract: a negative index (like an index past
+    // the end) is the miss — "" — never a clamp to field 0
+    if i < 0 {
+        return Ok(String::new());
+    }
     let Some(fields) = data_fields(vm, t) else {
         return Ok(String::new());
     };
-    match fields.get(i.max(0) as usize) {
+    match fields.get(i as usize) {
         Some(f) => Ok(vm.prog.interner.name(f.name).to_string()),
         None => Ok(String::new()),
     }
 }
 
 fn reflect_type_field_type_row(vm: &mut Vm, t: u32, i: i32) -> Result<Option<OpaqueRef>, Trap> {
+    // negative (like out of range) is the miss — nil, never field 0
+    if i < 0 {
+        return Ok(None);
+    }
     let Some(fields) = data_fields(vm, t) else {
         return Ok(None);
     };
-    match fields.get(i.max(0) as usize) {
+    match fields.get(i as usize) {
         Some(f) => {
             let boxed = vm.seal_opaque(Slot::int(f.ty as i64), rut_core::types::TY_U32)?;
             Ok(Some(boxed))
@@ -732,11 +741,15 @@ fn reflect_type_field_type_row(vm: &mut Vm, t: u32, i: i32) -> Result<Option<Opa
 }
 
 fn reflect_type_field_visible_row(vm: &mut Vm, t: u32, i: i32) -> Result<bool, Trap> {
+    // negative (like out of range) is the miss — false, never field 0
+    if i < 0 {
+        return Ok(false);
+    }
     let Some(fields) = data_fields(vm, t) else {
         return Ok(false);
     };
     Ok(fields
-        .get(i.max(0) as usize)
+        .get(i as usize)
         .map(|f| f.vis == FieldVis::Pub)
         .unwrap_or(false))
 }
@@ -753,10 +766,14 @@ fn reflect_type_member_count_row(vm: &mut Vm, t: u32) -> Result<i32, Trap> {
 }
 
 fn reflect_type_member_name_row(vm: &mut Vm, t: u32, i: i32) -> Result<String, Trap> {
+    // negative (like out of range) is the miss — "", never member 0
+    if i < 0 {
+        return Ok(String::new());
+    }
     let Some(members) = enum_members(vm, t) else {
         return Ok(String::new());
     };
-    match members.get(i.max(0) as usize) {
+    match members.get(i as usize) {
         Some((name, _)) => Ok(vm.prog.interner.name(*name).to_string()),
         None => Ok(String::new()),
     }
@@ -813,7 +830,12 @@ fn reflect_dispatch_row(
             return Ok(None);
         }
     };
-    let Some(slot) = vm.prog.slot_of(iface_id, m.max(0) as u32) else {
+    // a negative method ordinal is the miss — the undeclared nil, never
+    // a dispatch of method 0
+    if m < 0 {
+        return Ok(None);
+    }
+    let Some(slot) = vm.prog.slot_of(iface_id, m as u32) else {
         return Ok(None);
     };
     let fid = match vm

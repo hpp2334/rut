@@ -2310,8 +2310,9 @@ fn compile_program_inner(
     // ordinary fns, below the template window) and the delivery law's
     // FIRST lane answers every consumer request from the pack-time
     // ledger. No template row, no placeholder compile — which is the
-    // point: a closed-union body may branch on the member (`typeid T ==
-    // typeid f32`, the `calc::sqrt<T>` dispatch), and a fold baked into
+    // point: a closed-union body may branch on the member
+    // (`is_same_type<T, f32>()`, the per-width dispatch), and a fold
+    // baked into
     // a placeholder template would lie for all but one width. The union
     // bound's admission at every call site keeps the request set
     // inside the enumeration, so a ledger miss for these names is
