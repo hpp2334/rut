@@ -37,7 +37,11 @@ entry fn main() {
   a `let` binding is mutable by default, and `const` opts out — it
   refuses only the binding's own reassignment, while writes through the
   value stay legal (see
-  [Modules and visibility](modules-and-visibility.md)). Parameters are
+  [Modules and visibility](modules-and-visibility.md)). The const law
+  owns bindings and members alike: a `const` field refuses its own
+  reassignment the same shallow way, never the writes through it (see
+  [Const fields — the write gate](structs.md#const-fields--the-write-gate)).
+  Parameters are
   mutable like any `let`: `fn step(p: Point)` writes the caller's
   point; a callee that promises not to write simply doesn't.
 - A `T` stored into a `?T` slot boxes once — the box **aliases** the

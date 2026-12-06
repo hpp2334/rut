@@ -1272,7 +1272,7 @@ msgstr ""
 #: src/tutorial/values-and-variables.md:19 src/reference/primitive-types.md:13
 #: src/reference/literals-and-inference.md:213
 #: src/reference/rc-dispose-identity.md:126
-#: src/reference/by-reference-and-nullable.md:137
+#: src/reference/by-reference-and-nullable.md:141
 #: src/reference/value-boundary.md:36 src/reference/value-boundary.md:37
 #: src/reference/templates.md:19
 msgid "`str`"
@@ -1288,7 +1288,7 @@ msgstr ""
 
 #: src/tutorial/values-and-variables.md:20 src/examples/playground-corpus.md:55
 #: src/reference/primitive-types.md:14 src/reference/rc-dispose-identity.md:127
-#: src/reference/by-reference-and-nullable.md:138
+#: src/reference/by-reference-and-nullable.md:142
 #: src/reference/value-boundary.md:38 src/reference/value-boundary.md:39
 msgid "`bytes`"
 msgstr ""
@@ -1639,7 +1639,7 @@ msgstr ""
 
 #: src/tutorial/values-and-variables.md:281
 #: src/reference/rc-dispose-identity.md:123
-#: src/reference/by-reference-and-nullable.md:134
+#: src/reference/by-reference-and-nullable.md:138
 msgid "`==` means"
 msgstr ""
 
@@ -1715,7 +1715,7 @@ msgid ""
 msgstr ""
 
 #: src/tutorial/values-and-variables.md:323 src/tutorial/control-flow.md:399
-#: src/tutorial/functions.md:242 src/tutorial/types.md:314
+#: src/tutorial/functions.md:242 src/tutorial/types.md:315
 #: src/tutorial/interfaces.md:379 src/tutorial/errors.md:241
 #: src/tutorial/modules.md:296 src/tutorial/async.md:206
 #: src/tutorial/stdlib.md:456
@@ -2757,10 +2757,12 @@ msgid ""
 "**Structs share.** A struct value is a handle to a heap cell: assignment, "
 "arguments, and returns all pass the handle, and a write through any alias is "
 "visible through all of them. Any binding may write — mutability is the "
-"default, `const` only refuses the binding's own reassignment:"
+"default, `const` only refuses the binding's own reassignment (and a `const` "
+"field its own, the same shallow way — see "
+"[structs](../reference/structs.md#const-fields--the-write-gate)):"
 msgstr ""
 
-#: src/tutorial/types.md:104
+#: src/tutorial/types.md:105
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -2777,20 +2779,20 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/types.md:122
+#: src/tutorial/types.md:123
 msgid ""
 "`==` on struct values is **cell identity** — `q == p` is true (one cell), `p "
 "== Point { x: 4, y: 2 }` is false (a different cell). To compare field by "
 "field, write a function."
 msgstr ""
 
-#: src/tutorial/types.md:126
+#: src/tutorial/types.md:127
 msgid ""
 "Recursive shapes are legal — a record may name itself through a nullable "
 "field, because `?Node` is one word:"
 msgstr ""
 
-#: src/tutorial/types.md:129
+#: src/tutorial/types.md:130
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -2820,17 +2822,17 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/types.md:160
+#: src/tutorial/types.md:161
 msgid ""
 "The guard decides absence; the `!` reads the field — the nullable's only "
 "peel is the assert, and inside a true guard it cannot trap."
 msgstr ""
 
-#: src/tutorial/types.md:163
+#: src/tutorial/types.md:164
 msgid "Classes — sealed records"
 msgstr ""
 
-#: src/tutorial/types.md:165
+#: src/tutorial/types.md:166
 msgid ""
 "A struct adds two things to a struct: module-private fields and construction "
 "gated through struct methods. There is no outside literal — the only way to "
@@ -2840,7 +2842,7 @@ msgid ""
 "zero — see [Rc, dispose, and identity](../reference/rc-dispose-identity.md).)"
 msgstr ""
 
-#: src/tutorial/types.md:173
+#: src/tutorial/types.md:174
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -2869,37 +2871,37 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/types.md:203
+#: src/tutorial/types.md:204
 msgid "The pieces:"
 msgstr ""
 
-#: src/tutorial/types.md:205
+#: src/tutorial/types.md:206
 msgid ""
 "**A struct method is just a function without `self`.** `Rect::new(w, h)`, "
 "`Version::parse(s)`, `Rect::from_square(s)` — any no-`self` method returning "
 "`Self` is a constructor. `new` is a convention, not syntax."
 msgstr ""
 
-#: src/tutorial/types.md:208
+#: src/tutorial/types.md:209
 msgid ""
 "**The `Self { .. }` literal is struct-private** — legal anywhere in the "
 "struct's own body, never outside. This is the seal."
 msgstr ""
 
-#: src/tutorial/types.md:210
+#: src/tutorial/types.md:211
 msgid ""
 "**Instance methods spell `self` explicitly** as the first parameter; every "
 "method may write (mutability is the default). A computed property is a "
 "method (`c.count()`)."
 msgstr ""
 
-#: src/tutorial/types.md:213
+#: src/tutorial/types.md:214
 msgid ""
 "**Construction is validation.** A constructor is an ordinary function — it "
 "can check arguments and refuse:"
 msgstr ""
 
-#: src/tutorial/types.md:216
+#: src/tutorial/types.md:217
 msgid ""
 "```rut\n"
 "use core::{ panic };\n"
@@ -2934,18 +2936,18 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/types.md:252
+#: src/tutorial/types.md:253
 msgid "Methods live directly in the body"
 msgstr ""
 
-#: src/tutorial/types.md:254
+#: src/tutorial/types.md:255
 msgid ""
 "A struct body spells its methods directly: the body is the type's one member "
 "home, so there is no other surface to declare them on. The same `pub` forms "
 "apply:"
 msgstr ""
 
-#: src/tutorial/types.md:258
+#: src/tutorial/types.md:259
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -2967,13 +2969,13 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/types.md:281
+#: src/tutorial/types.md:282
 msgid ""
 "A _try_\\-constructor answers the nullable — `nil` is a failed validation, "
 "not a crash:"
 msgstr ""
 
-#: src/tutorial/types.md:284
+#: src/tutorial/types.md:285
 msgid ""
 "```rut\n"
 "struct Version {\n"
@@ -2985,7 +2987,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/types.md:293
+#: src/tutorial/types.md:294
 msgid ""
 "**No inheritance.** There is no `extends`, no `super`, no overriding. Code "
 "sharing is composition (hold a helper in a field) or free functions; "
@@ -2993,32 +2995,32 @@ msgid ""
 "head, the next chapter."
 msgstr ""
 
-#: src/tutorial/types.md:298
+#: src/tutorial/types.md:299
 msgid "Visibility recap"
 msgstr ""
 
-#: src/tutorial/types.md:300
+#: src/tutorial/types.md:301
 msgid "Struct fields: public, always."
 msgstr ""
 
-#: src/tutorial/types.md:301
+#: src/tutorial/types.md:302
 msgid ""
 "Class members: unannotated is module-private; `pub` exposes to importers "
 "(also `pub(super)`, `pub(pkg)`)."
 msgstr ""
 
-#: src/tutorial/types.md:303
+#: src/tutorial/types.md:304
 msgid ""
 "The types themselves follow the same rule: `pub struct Box<T>` is "
 "importable, a bare `struct Helper` stays in its module. See [modules and "
 "packages](modules.md)."
 msgstr ""
 
-#: src/tutorial/types.md:307
+#: src/tutorial/types.md:308
 msgid "Struct or struct?"
 msgstr ""
 
-#: src/tutorial/types.md:309
+#: src/tutorial/types.md:310
 msgid ""
 "Default to a struct: data in, data out, shared like every other value. Reach "
 "for a struct when the type has rules that construction must enforce, holds "
@@ -3026,7 +3028,7 @@ msgid ""
 "explicit cleanup."
 msgstr ""
 
-#: src/tutorial/types.md:316
+#: src/tutorial/types.md:317
 msgid ""
 "```rut\n"
 "use core::{ panic };\n"
@@ -3080,7 +3082,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/types.md:371
+#: src/tutorial/types.md:372
 msgid "Next: [interfaces and dispatch](interfaces.md)."
 msgstr ""
 
@@ -4013,7 +4015,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/modules.md:45 src/reference/modules-and-visibility.md:439
+#: src/tutorial/modules.md:45 src/reference/modules-and-visibility.md:445
 msgid "Visibility"
 msgstr ""
 
@@ -4023,12 +4025,12 @@ msgid ""
 "— the safe default. Nothing leaks unless it says `pub`:"
 msgstr ""
 
-#: src/tutorial/modules.md:51 src/reference/modules-and-visibility.md:445
+#: src/tutorial/modules.md:51 src/reference/modules-and-visibility.md:451
 #: src/reference/literals-and-inference.md:132 src/reference/structs.md:43
 msgid "Form"
 msgstr ""
 
-#: src/tutorial/modules.md:51 src/reference/modules-and-visibility.md:445
+#: src/tutorial/modules.md:51 src/reference/modules-and-visibility.md:451
 #: src/reference/primitive-types.md:25
 #: src/reference/builtin-generic-types.md:47
 #: src/reference/literals-and-inference.md:132 src/reference/structs.md:43
@@ -4040,7 +4042,7 @@ msgstr ""
 msgid "Meaning"
 msgstr ""
 
-#: src/tutorial/modules.md:53 src/reference/modules-and-visibility.md:447
+#: src/tutorial/modules.md:53 src/reference/modules-and-visibility.md:453
 msgid "`pub fn ..`"
 msgstr ""
 
@@ -4048,7 +4050,7 @@ msgstr ""
 msgid "public — importable by any module, other packages included"
 msgstr ""
 
-#: src/tutorial/modules.md:54 src/reference/modules-and-visibility.md:448
+#: src/tutorial/modules.md:54 src/reference/modules-and-visibility.md:454
 msgid "`pub(pkg) fn ..`"
 msgstr ""
 
@@ -4056,7 +4058,7 @@ msgstr ""
 msgid "visible everywhere in this package's module tree"
 msgstr ""
 
-#: src/tutorial/modules.md:55 src/reference/modules-and-visibility.md:449
+#: src/tutorial/modules.md:55 src/reference/modules-and-visibility.md:455
 msgid "`pub(super) fn ..`"
 msgstr ""
 
@@ -10416,7 +10418,8 @@ msgstr ""
 msgid "`let`"
 msgstr ""
 
-#: src/reference/lexical-structure.md:43 src/reference/host-fns.md:154
+#: src/reference/lexical-structure.md:43 src/reference/structs.md:49
+#: src/reference/host-fns.md:154
 msgid "`const`"
 msgstr ""
 
@@ -10805,7 +10808,7 @@ msgstr ""
 
 #: src/reference/modules-and-visibility.md:11
 #: src/reference/builtin-generic-types.md:78
-#: src/reference/by-reference-and-nullable.md:64
+#: src/reference/by-reference-and-nullable.md:68
 #: src/reference/launched-futures.md:10
 msgid "Spelling"
 msgstr ""
@@ -11423,20 +11426,29 @@ msgstr ""
 
 #: src/reference/modules-and-visibility.md:421
 msgid ""
+"The const law owns bindings and members alike: the same keyword on a struct "
+"field is the same shallow gate — a `const` field refuses its own "
+"reassignment (``cannot reassign `P.x` — a `const` field is not "
+"reassignable``, `P` the owner type), never the writes through it (see [Const "
+"fields — the write gate](structs.md#const-fields--the-write-gate))."
+msgstr ""
+
+#: src/reference/modules-and-visibility.md:427
+msgid ""
 "Sharing is not gated at all: every non-primitive is a shared cell (see "
 "[By-reference and nullable](by-reference-and-nullable.md)), writes are "
 "visible through every handle, and a const binding shares like any other — "
 "`const` is _about the name_, never a copy or a fence."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:426
+#: src/reference/modules-and-visibility.md:432
 msgid ""
 "The same keyword at module scope declares the load-time constant (see "
 "[Module-level `const`](#module-level-const)); there `const` is the "
 "declaration head, and `let` is not a module-scope item."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:430
+#: src/reference/modules-and-visibility.md:436
 msgid ""
 "**Two meanings of \"const\".** This page's `const` is the _binding head_: "
 "inside a body, `const x = e;` is the shallow reassignment opt-out; at module "
@@ -11447,47 +11459,47 @@ msgid ""
 "[Host fns and declaration files](host-fns.md#the-surface-grammar))."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:441
+#: src/reference/modules-and-visibility.md:447
 msgid ""
 "Modules form a tree per package (the package root is the root module "
 "`mod.rut`; each declared child is a module file). Every declaration — and "
 "every struct member — carries a visibility:"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:447
+#: src/reference/modules-and-visibility.md:453
 msgid "**public** — nameable by any rut module (other packages included)"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:448
+#: src/reference/modules-and-visibility.md:454
 msgid "visible everywhere inside this **package** (its whole module tree)"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:449
+#: src/reference/modules-and-visibility.md:455
 msgid "visible to the **parent module's subtree** only"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:450 src/reference/structs.md:45
+#: src/reference/modules-and-visibility.md:456 src/reference/structs.md:45
 msgid "_(unannotated)_"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:450 src/reference/structs.md:45
+#: src/reference/modules-and-visibility.md:456 src/reference/structs.md:45
 msgid ""
 "module-private — visible in this module and its descendants; **the default**"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:452
+#: src/reference/modules-and-visibility.md:458
 msgid ""
 "Unannotated = private to the declaring module _and its descendants_ (a child "
 "module sees its ancestors' privates, never a sibling's)."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:454
+#: src/reference/modules-and-visibility.md:460
 msgid ""
 "The paren forms `pub(mod)` / `pub(self)` are gone — a paren scope other than "
 "`super`/`pkg` is the ordinary `pub(..)` error."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:456
+#: src/reference/modules-and-visibility.md:462
 msgid ""
 "Applies uniformly: `const`, `enum`, `struct`, `interface`, `fn`, `type` "
 "aliases, the `mod` edge itself (`pub mod` opens the child's `pub` members to "
@@ -11496,7 +11508,7 @@ msgid ""
 "a `struct` declaration it means the _type name_ is visible."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:463
+#: src/reference/modules-and-visibility.md:469
 msgid ""
 "**Struct fields and methods take the same forms**: an unannotated field or "
 "method is module-private; `pub` (optionally scoped) exposes it. Field "
@@ -11511,7 +11523,7 @@ msgid ""
 "public (any `pub(..)` form; see [Interfaces and dispatch](interfaces.md))."
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:476
+#: src/reference/modules-and-visibility.md:482
 msgid ""
 "Visibility is checked at compile time; it has no runtime representation. "
 "Only `pub` names enter a module's export table; a non-exported declaration "
@@ -11599,7 +11611,7 @@ msgstr ""
 
 #: src/reference/primitive-types.md:17
 #: src/reference/builtin-generic-types.md:80
-#: src/reference/by-reference-and-nullable.md:66 src/reference/stdlib.md:378
+#: src/reference/by-reference-and-nullable.md:70 src/reference/stdlib.md:378
 msgid "`?T`"
 msgstr ""
 
@@ -12057,67 +12069,67 @@ msgstr ""
 
 #: src/reference/builtin-generic-types.md:78
 #: src/reference/literals-and-inference.md:208
-#: src/reference/by-reference-and-nullable.md:64
+#: src/reference/by-reference-and-nullable.md:68
 msgid "Type"
 msgstr ""
 
 #: src/reference/builtin-generic-types.md:78
-#: src/reference/by-reference-and-nullable.md:64
+#: src/reference/by-reference-and-nullable.md:68
 msgid "Reading"
 msgstr ""
 
 #: src/reference/builtin-generic-types.md:80
-#: src/reference/by-reference-and-nullable.md:66
+#: src/reference/by-reference-and-nullable.md:70
 msgid "`T \\| nil`"
 msgstr ""
 
 #: src/reference/builtin-generic-types.md:80
-#: src/reference/by-reference-and-nullable.md:66
+#: src/reference/by-reference-and-nullable.md:70
 msgid "the nullable"
 msgstr ""
 
 #: src/reference/builtin-generic-types.md:81
-#: src/reference/by-reference-and-nullable.md:67
+#: src/reference/by-reference-and-nullable.md:71
 msgid "`[?T]`"
 msgstr ""
 
 #: src/reference/builtin-generic-types.md:81
-#: src/reference/by-reference-and-nullable.md:67
+#: src/reference/by-reference-and-nullable.md:71
 msgid "`[T \\| nil]`"
 msgstr ""
 
 #: src/reference/builtin-generic-types.md:81
-#: src/reference/by-reference-and-nullable.md:67
+#: src/reference/by-reference-and-nullable.md:71
 msgid "array of nullables"
 msgstr ""
 
 #: src/reference/builtin-generic-types.md:82
-#: src/reference/by-reference-and-nullable.md:68
+#: src/reference/by-reference-and-nullable.md:72
 msgid "`?[T]`"
 msgstr ""
 
 #: src/reference/builtin-generic-types.md:82
-#: src/reference/by-reference-and-nullable.md:68
+#: src/reference/by-reference-and-nullable.md:72
 msgid "`[T] \\| nil`"
 msgstr ""
 
 #: src/reference/builtin-generic-types.md:82
-#: src/reference/by-reference-and-nullable.md:68
+#: src/reference/by-reference-and-nullable.md:72
 msgid "nullable array"
 msgstr ""
 
 #: src/reference/builtin-generic-types.md:83
-#: src/reference/by-reference-and-nullable.md:69
+#: src/reference/by-reference-and-nullable.md:73
 msgid "`??T`"
 msgstr ""
 
 #: src/reference/builtin-generic-types.md:83
-#: src/reference/by-reference-and-nullable.md:69
+#: src/reference/by-reference-and-nullable.md:73
 msgid "chained"
 msgstr ""
 
 #: src/reference/builtin-generic-types.md:83
-#: src/reference/by-reference-and-nullable.md:69
+#: src/reference/by-reference-and-nullable.md:73
 msgid "the same runtime box — one `!` per layer"
 msgstr ""
 
@@ -13346,47 +13358,54 @@ msgstr ""
 msgid "visible to the parent module's subtree"
 msgstr ""
 
-#: src/reference/structs.md:50
+#: src/reference/structs.md:49
+msgid ""
+"the **write gate** — not reassignable after construction; orthogonal to "
+"visibility, so `pub const` spells both (see [Const "
+"fields](#const-fields--the-write-gate))"
+msgstr ""
+
+#: src/reference/structs.md:51
 msgid ""
 "A record is **open** when all its fields are visible at the site that builds "
 "a literal, and **sealed** there otherwise. The seal is field visibility — "
 "there is no second record kind and no type-kind flag:"
 msgstr ""
 
-#: src/reference/structs.md:54
+#: src/reference/structs.md:55
 msgid ""
 "Inside the declaring module every private field is visible, so `Self { .. }` "
 "and module-internal construction keep working."
 msgstr ""
 
-#: src/reference/structs.md:56
+#: src/reference/structs.md:57
 msgid ""
 "Another module of the same package sees `pub(pkg)` fields, not private ones."
 msgstr ""
 
-#: src/reference/structs.md:58
+#: src/reference/structs.md:59
 msgid "Across packages only `pub` fields are visible."
 msgstr ""
 
-#: src/reference/structs.md:60
+#: src/reference/structs.md:61
 msgid ""
 "A sealed struct constructs through its struct methods; an open struct offers "
 "both the literal and any construction methods it declares."
 msgstr ""
 
-#: src/reference/structs.md:63
+#: src/reference/structs.md:64
 msgid "The record literal"
 msgstr ""
 
-#: src/reference/structs.md:65
+#: src/reference/structs.md:66
 msgid "`Name { field: expr, .. }` builds a record:"
 msgstr ""
 
-#: src/reference/structs.md:67 src/reference/structs.md:402
+#: src/reference/structs.md:68 src/reference/structs.md:481
 msgid "Fields may be given in any order, by name."
 msgstr ""
 
-#: src/reference/structs.md:68
+#: src/reference/structs.md:69
 msgid ""
 "**The every-field-covered law**: a literal must cover **every** field — "
 "spelled in the literal, or covered by the field's declared initializer "
@@ -13395,26 +13414,26 @@ msgid ""
 "every-field-covered law)``. There is no silent zero-fill."
 msgstr ""
 
-#: src/reference/structs.md:73 src/reference/structs.md:409
+#: src/reference/structs.md:74 src/reference/structs.md:488
 msgid ""
 "A field spelled twice is a compile error — ``duplicate field `a` in the `P` "
 "literal`` — there is no last-wins."
 msgstr ""
 
-#: src/reference/structs.md:75 src/reference/structs.md:411
+#: src/reference/structs.md:76 src/reference/structs.md:490
 msgid ""
 "An omitted field with an initializer takes it; `{}` with all-initialized "
 "fields is legal."
 msgstr ""
 
-#: src/reference/structs.md:77 src/reference/structs.md:413
+#: src/reference/structs.md:78 src/reference/structs.md:492
 msgid ""
 "**Field-init shorthand**: a bare field name takes its value from the "
 "like-named binding in scope — `Name { x, y }` is exactly `Name { x: x, y: y "
 "}`."
 msgstr ""
 
-#: src/reference/structs.md:81
+#: src/reference/structs.md:82
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -13435,11 +13454,11 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/structs.md:101
+#: src/reference/structs.md:102
 msgid "The literal law — the whole shape must be visible"
 msgstr ""
 
-#: src/reference/structs.md:103
+#: src/reference/structs.md:104
 msgid ""
 "A literal `C { .. }` is legal at a site **iff every field of `C` is visible "
 "at that site**. One invisible field seals the literal there, whether or not "
@@ -13449,7 +13468,7 @@ msgid ""
 "leaves nothing hidden."
 msgstr ""
 
-#: src/reference/structs.md:110
+#: src/reference/structs.md:111
 msgid ""
 "A struct with **no fields** is vacuously open — `C {}` is legal wherever `C` "
 "is visible. A private field with an initializer still seals the literal "
@@ -13457,24 +13476,24 @@ msgid ""
 "caller-visible hole in the shape."
 msgstr ""
 
-#: src/reference/structs.md:115
+#: src/reference/structs.md:116
 msgid ""
 "Spelling a literal the site cannot see diagnoses, naming the first invisible "
 "field in declaration order:"
 msgstr ""
 
-#: src/reference/structs.md:122
+#: src/reference/structs.md:123
 msgid ""
 "Inside the struct's own module the same literal is clean. That privacy is "
 "the seal: outside code builds a sealed value only by calling a struct method "
 "that chooses to build one."
 msgstr ""
 
-#: src/reference/structs.md:126
+#: src/reference/structs.md:127
 msgid "Every-field-covered and initializers"
 msgstr ""
 
-#: src/reference/structs.md:128
+#: src/reference/structs.md:129
 msgid ""
 "Field initializers run for omitted fields. A struct is **sealed at a site** "
 "exactly when not every field is visible there — never because of which "
@@ -13482,7 +13501,7 @@ msgid ""
 "open and needs no constructor at all."
 msgstr ""
 
-#: src/reference/structs.md:133
+#: src/reference/structs.md:134
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -13499,18 +13518,115 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/structs.md:150
+#: src/reference/structs.md:151
 msgid ""
 "The surface carries field visibility, never a default: a cross-package "
 "literal names every field, because a carried row has no initializer to fall "
 "back on."
 msgstr ""
 
-#: src/reference/structs.md:154
+#: src/reference/structs.md:155
+msgid "Const fields — the write gate"
+msgstr ""
+
+#: src/reference/structs.md:157
+msgid ""
+"A field spelled `const` is **not reassignable after construction** — the "
+"const law extends from bindings to members: one keyword, one law. `const` on "
+"a field means what `const` on a binding means — the direct write lane "
+"refuses, writes through stay legal (the binding law lives in [By-reference "
+"and nullable](by-reference-and-nullable.md)):"
+msgstr ""
+
+#: src/reference/structs.md:163
+msgid ""
+"```rut\n"
+"use ink::{ Logger };\n"
+"\n"
+"struct Counter {\n"
+"    pub const step: i32 = 1;   // the initializer is the one writer\n"
+"    pub hits: i32 = 0;         // ordinary mutable field\n"
+"\n"
+"    pub fn bump(self) -> nil {\n"
+"        self.hits += self.step;   // legal: hits is written, step is READ\n"
+"        // self.step += 1;        // REFUSED: cannot reassign `Counter.step` "
+"— a `const` field is not reassignable\n"
+"    }\n"
+"}\n"
+"\n"
+"entry fn main() {\n"
+"    let log = Logger::new(\"t\");\n"
+"    let c = Counter { };       // legal: the declared initializers fill both "
+"fields\n"
+"    c.hits = 10;               // legal: hits is not const\n"
+"    c.bump();\n"
+"    // c.step = 2;             // REFUSED — the gate is absolute, inside and "
+"outside, own module and foreign\n"
+"    log.info(f\"hits={c.hits} step={c.step}\");\n"
+"}\n"
+"```"
+msgstr ""
+
+#: src/reference/structs.md:190
+msgid ""
+"**Construction is the one writer.** A const field receives its value exactly "
+"where the record is built — from the field's declared initializer (`step` "
+"above) or from the literal that spells it. A const field with no initializer "
+"obeys the every-field-covered law like any other: every literal must spell "
+"it, and spelling it is that literal's one write. No method — the struct's "
+"own included — ever writes one: the gate is absolute, never module-relative, "
+"so the body's `self.step += 1` and the site's `c.step = 2` refuse "
+"identically:"
+msgstr ""
+
+#: src/reference/structs.md:203
+msgid "`P.x` names the owner type and the field."
+msgstr ""
+
+#: src/reference/structs.md:205
+msgid ""
+"The gate is **shallow** — reassignment of the field itself, nothing else. A "
+"const field holding a composite value is still a shared cell (see "
+"[By-reference and nullable](by-reference-and-nullable.md)): writes THROUGH "
+"it stay legal, and only rebinding the field refuses:"
+msgstr ""
+
+#: src/reference/structs.md:210
+msgid ""
+"```rut\n"
+"struct Log {\n"
+"    pub const lines: [str];    // the FIELD is const; the array is the "
+"payload\n"
+"\n"
+"    pub fn add(self, s: str) -> nil {\n"
+"        self.lines.push(s);    // legal: a write THROUGH the field, not a "
+"reassign of it\n"
+"        // self.lines = [ ];   // REFUSED: the direct write lane\n"
+"    }\n"
+"}\n"
+"```"
+msgstr ""
+
+#: src/reference/structs.md:221
+msgid ""
+"Constness rides the field's carried surface row, beside its visibility, so a "
+"foreign package's direct write refuses with the same message:"
+msgstr ""
+
+#: src/reference/structs.md:225
+msgid ""
+"```rut\n"
+"// package A: pub struct Config { pub const retries: i32 = 3; }\n"
+"// package B: cfg.retries = 5;   // REFUSED — the carried row answers, same "
+"message\n"
+"```"
+msgstr ""
+
+#: src/reference/structs.md:230
 msgid "Methods"
 msgstr ""
 
-#: src/reference/structs.md:156
+#: src/reference/structs.md:232
 msgid ""
 "**The receiver is explicit.** An instance method spells its receiver as the "
 "first parameter — `fn add(self, x: i32)` — and the body reads fields through "
@@ -13520,7 +13636,7 @@ msgid ""
 "visibility](modules-and-visibility.md))."
 msgstr ""
 
-#: src/reference/structs.md:162
+#: src/reference/structs.md:238
 msgid ""
 "A method **without** a `self` parameter is a **struct method** — invoked on "
 "the struct itself (`Rect::new(..)`; inside the body spell the struct name "
@@ -13529,25 +13645,25 @@ msgid ""
 "default, cache, register, or hand out singletons."
 msgstr ""
 
-#: src/reference/structs.md:168
+#: src/reference/structs.md:244
 msgid ""
 "**A computed property is a method** (`c.count()`), and a settable one takes "
 "an argument (`c.set_count(n)`). One member kind, one call convention."
 msgstr ""
 
-#: src/reference/structs.md:171 src/reference/structs.md:523
+#: src/reference/structs.md:247 src/reference/structs.md:602
 msgid ""
 "A member is also a value at `Type::member`; see [Functions, closures, and "
 "generics](functions-closures-generics.md#member-values)."
 msgstr ""
 
-#: src/reference/structs.md:174
+#: src/reference/structs.md:250
 msgid ""
 "Methods take real visibility — `pub fn` exports cross-module, plain `fn` is "
 "module-private:"
 msgstr ""
 
-#: src/reference/structs.md:177
+#: src/reference/structs.md:253
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -13568,7 +13684,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/structs.md:199
+#: src/reference/structs.md:275
 msgid ""
 "Append-only methods are unannotated, so a record's private state stays "
 "private while its public surface stays minimal. Free functions over data "
@@ -13576,18 +13692,18 @@ msgid ""
 "members other code observes."
 msgstr ""
 
-#: src/reference/structs.md:204
+#: src/reference/structs.md:280
 msgid "Construction through struct methods"
 msgstr ""
 
-#: src/reference/structs.md:206
+#: src/reference/structs.md:282
 msgid ""
 "A struct method returning `Self` is the conventional constructor — `new`, "
 "`from`, `parse`, `open`, `default` are all ordinary names, never syntax. A "
 "struct method can validate and refuse:"
 msgstr ""
 
-#: src/reference/structs.md:210
+#: src/reference/structs.md:286
 msgid ""
 "```rut\n"
 "use core::{ panic };\n"
@@ -13621,7 +13737,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/structs.md:243
+#: src/reference/structs.md:319
 msgid ""
 "**`Self { field: expr, .. }` is the struct's own literal** — legal anywhere "
 "inside the struct body (struct methods and instance methods alike); the "
@@ -13630,7 +13746,7 @@ msgid ""
 "initializers run for omitted fields."
 msgstr ""
 
-#: src/reference/structs.md:249
+#: src/reference/structs.md:325
 msgid ""
 "**Sealed structs need a construction method; open records do not.** A struct "
 "with a field invisible at the site needs an explicit construction method "
@@ -13639,19 +13755,19 @@ msgid ""
 "literal is the construction surface, so `Style {}` already builds it."
 msgstr ""
 
-#: src/reference/structs.md:256 src/reference/structs.md:302
+#: src/reference/structs.md:332 src/reference/structs.md:378
 msgid ""
 "**Try-construction returns the nullable**: a struct method `fn parse(s: str) "
 "-> ?Version` answers `nil` on failure."
 msgstr ""
 
-#: src/reference/structs.md:258 src/reference/structs.md:304
+#: src/reference/structs.md:334 src/reference/structs.md:380
 msgid ""
 "**No parameter properties**: parameters are parameters — the `Self { field: "
 "name }` literal makes the param→field mapping explicit."
 msgstr ""
 
-#: src/reference/structs.md:260
+#: src/reference/structs.md:336
 msgid ""
 "**`async` struct methods are not woven in this build** — they parse, and the "
 "checker refuses one wherever it reaches it, dead or called (a generic async "
@@ -13668,11 +13784,11 @@ msgid ""
 "never-reached cases above are the only ones)."
 msgstr ""
 
-#: src/reference/structs.md:276
+#: src/reference/structs.md:352
 msgid "The call form — none"
 msgstr ""
 
-#: src/reference/structs.md:278
+#: src/reference/structs.md:354
 msgid ""
 "A struct has NO call form. `Type(..)` refuses — locally, through a module "
 "path, and across a used surface — because both spellings that ever armed it "
@@ -13681,7 +13797,7 @@ msgid ""
 "names the two surviving construction surfaces:"
 msgstr ""
 
-#: src/reference/structs.md:288
+#: src/reference/structs.md:364
 msgid ""
 "A struct constructs through its struct methods (`Point::new(..)`, "
 "`Rect::from_square(..)`, `Version::parse(..)`) or a record literal (`Point { "
@@ -13689,7 +13805,7 @@ msgid ""
 "error too: the construction surface is the method, never the name."
 msgstr ""
 
-#: src/reference/structs.md:294
+#: src/reference/structs.md:370
 msgid ""
 "**The one-name law.** A free fn named `Point` and a struct `Point` cannot "
 "both spell in one file: the one-name law refuses the second (`duplicate name "
@@ -13697,7 +13813,7 @@ msgid ""
 "form competes with a fn because there is no call form."
 msgstr ""
 
-#: src/reference/structs.md:298
+#: src/reference/structs.md:374
 msgid ""
 "**Named constructors are the surface.** `new`, `from_square`, `parse`, "
 "`open`, `default` — every struct method keeps its place; the member call IS "
@@ -13705,18 +13821,18 @@ msgid ""
 "ordinary member call's."
 msgstr ""
 
-#: src/reference/structs.md:307
+#: src/reference/structs.md:383
 msgid "The one-field wrapper"
 msgstr ""
 
-#: src/reference/structs.md:309
+#: src/reference/structs.md:385
 msgid ""
 "A wrapper is an ordinary one-field struct: field `inner`, of the wrapped "
 "type, plus a struct-method constructor (`pub fn new(v: T) -> Self`) when "
 "construction is the published API — one shape grammar, one construction path:"
 msgstr ""
 
-#: src/reference/structs.md:314
+#: src/reference/structs.md:390
 msgid ""
 "```rut\n"
 "struct JsonI64 {\n"
@@ -13733,7 +13849,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/structs.md:327
+#: src/reference/structs.md:403
 msgid ""
 "**The wrapped type is unrestricted** — primitives, composites, tuples, fn "
 "types, another module's struct: `?i64`, `(i32, str)`, `fn(i32) -> str` are "
@@ -13743,7 +13859,7 @@ msgid ""
 "the methods in its body, hand the wrapper across the boundary."
 msgstr ""
 
-#: src/reference/structs.md:334
+#: src/reference/structs.md:410
 msgid ""
 "**No auto-insertion, ever.** `dump(64)` is an error forever; the capability "
 "exists exactly where the constructor method is spelled. And no implicit "
@@ -13751,7 +13867,7 @@ msgid ""
 "ordinary field, ordinary visibility) and the methods its body declares."
 msgstr ""
 
-#: src/reference/structs.md:339
+#: src/reference/structs.md:415
 msgid ""
 "**The naming law**: wrappers are named for what they wrap (`JsonI64`, never "
 "`JsonExt`). Per-type wrappers with type-specific bodies when the bodies "
@@ -13759,7 +13875,7 @@ msgid ""
 "inner: T; }`."
 msgstr ""
 
-#: src/reference/structs.md:343
+#: src/reference/structs.md:419
 msgid ""
 "**The generic instantiation law**: a constructor method's binders come from "
 "explicit type arguments or the expected type — never from the argument's "
@@ -13769,7 +13885,7 @@ msgid ""
 "exactly like a generic fn call."
 msgstr ""
 
-#: src/reference/structs.md:349
+#: src/reference/structs.md:425
 msgid ""
 "**The third-party adapter** (the orphan case, dissolved): `struct TheirJson "
 "{ inner: TheirType; }` plus a body `encode` hands THEIR type the capability "
@@ -13777,17 +13893,17 @@ msgid ""
 "`pub` method crosses on the struct's surface row like the struct itself does."
 msgstr ""
 
-#: src/reference/structs.md:355
+#: src/reference/structs.md:431
 msgid ""
 "At runtime the construction builds a real cell: the wrapper is a value like "
 "every struct."
 msgstr ""
 
-#: src/reference/structs.md:358
+#: src/reference/structs.md:434
 msgid "Reference semantics and equality"
 msgstr ""
 
-#: src/reference/structs.md:360
+#: src/reference/structs.md:436
 msgid ""
 "A struct value is a **heap cell handle** like every non-primitive (see "
 "[By-reference and nullable](by-reference-and-nullable.md)): assignment, "
@@ -13795,7 +13911,7 @@ msgid ""
 "alias is visible through all of them."
 msgstr ""
 
-#: src/reference/structs.md:365
+#: src/reference/structs.md:441
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -13812,17 +13928,19 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/structs.md:383
+#: src/reference/structs.md:459
 msgid ""
-"Writing is gated by the const-binding law (see [Modules and "
+"Writing is gated by the const laws (see [Modules and "
 "visibility](modules-and-visibility.md)): field stores are legal through any "
-"`let` binding — `const` opts out, refusing only the binding's own "
-"reassignment, never the write-through. Parameters are mutable like any "
+"`let` binding — the binding's `const` opts out, refusing only the binding's "
+"own reassignment, never the write-through, and a `const` field refuses its "
+"own reassignment the same way (see [Const "
+"fields](#const-fields--the-write-gate)). Parameters are mutable like any "
 "`let`: `fn nudge(pt: Point)` may write the caller's point; `fn length(pt: "
 "Point) -> f64` promises not to, and returns a fresh record instead."
 msgstr ""
 
-#: src/reference/structs.md:391
+#: src/reference/structs.md:470
 msgid ""
 "`==` on two record values is a **cell-identity test** — `q == p` is true "
 "exactly when they name one cell; two separately built literals are never "
@@ -13831,17 +13949,17 @@ msgid ""
 "dispatch](interfaces.md))."
 msgstr ""
 
-#: src/reference/structs.md:397
+#: src/reference/structs.md:476
 msgid ""
 "Recursive shapes (`next: ?Node`, trees, lists) are legal: composite fields "
 "and elements are pointer-sized handle slots."
 msgstr ""
 
-#: src/reference/structs.md:400
+#: src/reference/structs.md:479
 msgid "No inheritance"
 msgstr ""
 
-#: src/reference/structs.md:403
+#: src/reference/structs.md:482
 msgid ""
 "**The every-field-covered law**: a literal must cover **every** field — "
 "spelled in the literal, or covered by the field's declared initializer "
@@ -13850,7 +13968,7 @@ msgid ""
 "every-field-covered law)`` — the silent zero-fill default is gone."
 msgstr ""
 
-#: src/reference/structs.md:417
+#: src/reference/structs.md:496
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -13871,7 +13989,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/structs.md:437
+#: src/reference/structs.md:516
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -13888,11 +14006,11 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/structs.md:454
+#: src/reference/structs.md:533
 msgid "All fields public, always"
 msgstr ""
 
-#: src/reference/structs.md:456
+#: src/reference/structs.md:535
 msgid ""
 "A struct is an open data record: field visibility in a struct body is a "
 "compile error (privacy needs construction control, which is the struct's job "
@@ -13900,11 +14018,11 @@ msgid ""
 "members."
 msgstr ""
 
-#: src/reference/structs.md:461
+#: src/reference/structs.md:540
 msgid "Methods live in the type body"
 msgstr ""
 
-#: src/reference/structs.md:463
+#: src/reference/structs.md:542
 msgid ""
 "A struct body declares its **fields first, then its methods**; a field after "
 "a method diagnoses. A method is an ordinary body member — `[disposal]? "
@@ -13913,7 +14031,7 @@ msgid ""
 "for T` block (see [Interfaces and dispatch](interfaces.md)):"
 msgstr ""
 
-#: src/reference/structs.md:470
+#: src/reference/structs.md:549
 msgid ""
 "```rut\n"
 "pub interface Hashable {\n"
@@ -13931,14 +14049,14 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/structs.md:485
+#: src/reference/structs.md:564
 msgid ""
 "Methods carry real visibility — the struct rule: `pub fn` exports "
 "cross-module, plain `fn` is module-private. `Self` spells the struct, in "
 "signatures (`-> Self`) and the literal (`Self { x: 1, y: 2 }`) alike:"
 msgstr ""
 
-#: src/reference/structs.md:490
+#: src/reference/structs.md:569
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -13959,30 +14077,30 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/structs.md:512
+#: src/reference/structs.md:591
 msgid ""
 "Free functions over data remain the default idiom; body methods are for "
 "tight helpers and for the members other code observes."
 msgstr ""
 
-#: src/reference/structs.md:515
+#: src/reference/structs.md:594
 msgid "Limits, exhaustively:"
 msgstr ""
 
-#: src/reference/structs.md:517
+#: src/reference/structs.md:596
 msgid ""
 "**fields are always public** — no field-visibility dial (privacy needs "
 "construction control, which is the struct's job — see [Classes and "
 "constructors](classes.md));"
 msgstr ""
 
-#: src/reference/structs.md:520
+#: src/reference/structs.md:599
 msgid ""
 "**construction is the literal** — `Point { x: 1, y: 2 }` everywhere (open "
 "literal vs struct-method-gated _is_ the struct/struct distinction)."
 msgstr ""
 
-#: src/reference/structs.md:526
+#: src/reference/structs.md:605
 msgid ""
 "Everything else struct-shaped is allowed — `Self`, body methods, and "
 "`[disposal]`. And the old \"no destructor\" limit is gone: a shared value "
@@ -13992,13 +14110,13 @@ msgid ""
 "identity](rc-dispose-identity.md))."
 msgstr ""
 
-#: src/reference/structs.md:533
+#: src/reference/structs.md:612
 msgid ""
 "**No `extends`** — no base-struct constructors (`super(..)`), no method "
 "overriding, no `super.m()`, no `protected`."
 msgstr ""
 
-#: src/reference/structs.md:535
+#: src/reference/structs.md:614
 msgid ""
 "Code sharing is composition (hold a helper object in a field) or free "
 "functions; polymorphism is only the structural kind — a type used through an "
@@ -14006,7 +14124,7 @@ msgid ""
 "dispatch](interfaces.md))."
 msgstr ""
 
-#: src/reference/structs.md:539
+#: src/reference/structs.md:618
 msgid ""
 "Layout stays trivial: fields at fixed offsets — identical inside every cell "
 "payload (see [Reified types and layout](reified-types.md)) — no prefix "
@@ -14014,18 +14132,18 @@ msgid ""
 "forever. That keeps `typeid` a single table lookup."
 msgstr ""
 
-#: src/reference/structs.md:544
+#: src/reference/structs.md:623
 msgid "Interfaces and representation"
 msgstr ""
 
-#: src/reference/structs.md:546
+#: src/reference/structs.md:625
 msgid ""
 "Widening a struct to an interface `I` **attaches the itable to the same "
 "handle** — no allocation, no copy: the interface-typed value aliases the "
 "record, and mutations through it are visible to every other handle."
 msgstr ""
 
-#: src/reference/structs.md:550
+#: src/reference/structs.md:629
 msgid ""
 "Representation: one slot per field inside the cell, in declaration order — "
 "primitive fields widened into their slot, composite fields as cell-handle "
@@ -14033,7 +14151,7 @@ msgid ""
 "(`next: ?Node`) are legal because composite fields are pointer-sized."
 msgstr ""
 
-#: src/reference/structs.md:555
+#: src/reference/structs.md:634
 msgid "Structs are for records of any size; the field table is the whole shape."
 msgstr ""
 
@@ -14223,22 +14341,22 @@ msgid ""
 msgstr ""
 
 #: src/reference/rc-dispose-identity.md:123
-#: src/reference/by-reference-and-nullable.md:134
+#: src/reference/by-reference-and-nullable.md:138
 msgid "Operand type"
 msgstr ""
 
 #: src/reference/rc-dispose-identity.md:123
-#: src/reference/by-reference-and-nullable.md:134
+#: src/reference/by-reference-and-nullable.md:138
 msgid "Lowering"
 msgstr ""
 
 #: src/reference/rc-dispose-identity.md:125
-#: src/reference/by-reference-and-nullable.md:136
+#: src/reference/by-reference-and-nullable.md:140
 msgid "numeric / `bool` primitives"
 msgstr ""
 
 #: src/reference/rc-dispose-identity.md:125
-#: src/reference/by-reference-and-nullable.md:136
+#: src/reference/by-reference-and-nullable.md:140
 msgid "value"
 msgstr ""
 
@@ -14247,36 +14365,36 @@ msgid "compare, IEEE 754 for floats (`NaN != NaN`, `-0.0 == 0.0`)"
 msgstr ""
 
 #: src/reference/rc-dispose-identity.md:126
-#: src/reference/by-reference-and-nullable.md:137
+#: src/reference/by-reference-and-nullable.md:141
 msgid "content (codepoints)"
 msgstr ""
 
 #: src/reference/rc-dispose-identity.md:126
 #: src/reference/rc-dispose-identity.md:127
-#: src/reference/by-reference-and-nullable.md:137
-#: src/reference/by-reference-and-nullable.md:138
+#: src/reference/by-reference-and-nullable.md:141
+#: src/reference/by-reference-and-nullable.md:142
 msgid "content compare"
 msgstr ""
 
 #: src/reference/rc-dispose-identity.md:127
-#: src/reference/by-reference-and-nullable.md:138
+#: src/reference/by-reference-and-nullable.md:142
 msgid "content (octets)"
 msgstr ""
 
 #: src/reference/rc-dispose-identity.md:128
-#: src/reference/by-reference-and-nullable.md:139
+#: src/reference/by-reference-and-nullable.md:143
 msgid ""
 "everything else — records, arrays, enums, closures, interface objects, "
 "`opaque`, `?T`"
 msgstr ""
 
 #: src/reference/rc-dispose-identity.md:128
-#: src/reference/by-reference-and-nullable.md:139
+#: src/reference/by-reference-and-nullable.md:143
 msgid "**cell identity**"
 msgstr ""
 
 #: src/reference/rc-dispose-identity.md:128
-#: src/reference/by-reference-and-nullable.md:139
+#: src/reference/by-reference-and-nullable.md:143
 msgid "the raw slot compare"
 msgstr ""
 
@@ -16304,19 +16422,22 @@ msgid ""
 "Writing is gated by the **const-binding law**, never by the sharing: a `let` "
 "binding is mutable by default, and `const` opts out — it refuses only the "
 "binding's own reassignment, while writes through the value stay legal (see "
-"[Modules and visibility](modules-and-visibility.md)). Parameters are mutable "
-"like any `let`: `fn step(p: Point)` writes the caller's point; a callee that "
+"[Modules and visibility](modules-and-visibility.md)). The const law owns "
+"bindings and members alike: a `const` field refuses its own reassignment the "
+"same shallow way, never the writes through it (see [Const fields — the write "
+"gate](structs.md#const-fields--the-write-gate)). Parameters are mutable like "
+"any `let`: `fn step(p: Point)` writes the caller's point; a callee that "
 "promises not to write simply doesn't."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:43
+#: src/reference/by-reference-and-nullable.md:47
 msgid ""
 "A `T` stored into a `?T` slot boxes once — the box **aliases** the payload's "
 "cell (a share); primitives and `nil` copy the bits. There is no "
 "deref-on-load/box-on-store special case anywhere."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:46
+#: src/reference/by-reference-and-nullable.md:50
 msgid ""
 "Primitive elements in a `[T]` stay flat slots; composite elements are handle "
 "slots. `for (let x of xs)` yields the **shared** element, not a per-element "
@@ -16325,33 +16446,33 @@ msgid ""
 "loop variable's reassignment)."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:51
+#: src/reference/by-reference-and-nullable.md:55
 msgid ""
 "The repeat `[v; n]` retains the handle `n` times: every slot aliases the one "
 "cell. The repeat never copies."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:54
+#: src/reference/by-reference-and-nullable.md:58
 msgid ""
 "Copy-by-value is unobservable except through the two legal effects: "
 "**aliasing** (writes visible through every binding) and `==` (below)."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:57
+#: src/reference/by-reference-and-nullable.md:61
 msgid "`?T` — the nullable type"
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:59
+#: src/reference/by-reference-and-nullable.md:63
 msgid ""
 "`?T` is a nil-able cell — a one-slot box. `nil` is the null literal; "
 "dereferencing it traps `NilDeref` — never a silent read."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:62
+#: src/reference/by-reference-and-nullable.md:66
 msgid "Grammar — prefix only, binds tightest"
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:71
+#: src/reference/by-reference-and-nullable.md:75
 msgid ""
 "There is no postfix `T?` and no `*T` — each falls to the ordinary error "
 "ladder (in type position, \"expected a type name\"); the nullable spells "
@@ -16360,11 +16481,11 @@ msgid ""
 "itself (binary `*`/`&` operators are untouched)."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:78
+#: src/reference/by-reference-and-nullable.md:82
 msgid "Coercions and uses"
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:80
+#: src/reference/by-reference-and-nullable.md:84
 msgid ""
 "**`T → ?T` boxes — implicit, cannot fail. `?T → T` happens ONLY through the "
 "postfix assert `e!`** — one `?` layer per `!`, and a `nil` operand traps "
@@ -16375,7 +16496,7 @@ msgid ""
 "`for (x of p!)`."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:88
+#: src/reference/by-reference-and-nullable.md:92
 msgid ""
 "```rut\n"
 "use core::{ panic };\n"
@@ -16403,7 +16524,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:111
+#: src/reference/by-reference-and-nullable.md:115
 msgid ""
 "`p == nil` / `p != nil` compare against the null slot — the guard; `?T == "
 "?T` is slot identity (see [Rc, dispose, and "
@@ -16411,7 +16532,7 @@ msgid ""
 "error — spell `p! == t`."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:115
+#: src/reference/by-reference-and-nullable.md:119
 msgid ""
 "The guard idiom: `if (f != nil) { let t = f!; t.x(); }` — inside a true "
 "guard the assert cannot trap, but the compiler does not prove it (no flow "
@@ -16419,13 +16540,13 @@ msgid ""
 "complete list of its nil-trap sites."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:119
+#: src/reference/by-reference-and-nullable.md:123
 msgid ""
 "A `?T` binding IS the cell reference: writes through it hit the shared cell "
 "(a `nudge(pt: ?Point)` moves the caller's point)."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:121
+#: src/reference/by-reference-and-nullable.md:125
 msgid ""
 "`nil` typing: a context-free `nil` has type `nil`; in an expected-`?T` "
 "position it types as that `?T` — so `let p: ?Node = nil` and a `left: nil` "
@@ -16433,28 +16554,28 @@ msgid ""
 "and `nil` means \"not found\"."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:126
+#: src/reference/by-reference-and-nullable.md:130
 msgid ""
 "When the cell's refcount reaches zero, the engine runs the type's "
 "`[disposal]` member — the cell-death hook (see [Rc, dispose, and "
 "identity](rc-dispose-identity.md))."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:129
+#: src/reference/by-reference-and-nullable.md:133
 msgid ""
 "Across the host boundary `?T` crosses nil-flattened when its element crosses "
 "— an `entry fn -> (?T, err)` is a first-struct host answer."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:132
+#: src/reference/by-reference-and-nullable.md:136
 msgid "`==` — identity for cells, content for text"
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:136
+#: src/reference/by-reference-and-nullable.md:140
 msgid "IEEE 754 for floats (`NaN != NaN`, `-0.0 == 0.0`)"
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:141
+#: src/reference/by-reference-and-nullable.md:145
 msgid ""
 "`[1, 2] == [1, 2]` is **false** — two cells. Identity is O(1) with no deep "
 "walk; compare content where content is the contract (a loop, or a hash/eq "
@@ -16464,11 +16585,11 @@ msgid ""
 "obviously-fresh composites."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:148
+#: src/reference/by-reference-and-nullable.md:152
 msgid "`bytes` is immutable — no copy member"
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:150
+#: src/reference/by-reference-and-nullable.md:154
 msgid ""
 "`bytes` bindings share the cell like every other value, and `bytes` is "
 "immutable in the language: there is no `clone` member, no copy escape hatch. "
@@ -16478,7 +16599,7 @@ msgid ""
 "of any other type is unreachable — build a new one instead."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:158
+#: src/reference/by-reference-and-nullable.md:162
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -16495,11 +16616,11 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:174
+#: src/reference/by-reference-and-nullable.md:178
 msgid "Containers under sharing"
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:176
+#: src/reference/by-reference-and-nullable.md:180
 msgid ""
 "`[T]` stores `T` slots — never a nullable backing. `push` grows the array in "
 "place, `pop` removes and returns the last element, and `a[i]` yields a plain "
@@ -16507,14 +16628,14 @@ msgid ""
 "backing. See [Built-in generic types](builtin-generic-types.md)."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:181
+#: src/reference/by-reference-and-nullable.md:185
 msgid ""
 "Keyed collections: `get(k) -> ?V` — `nil` = absent, a hit answers the "
 "**stored cell** (the aliasing law: two gets of one key name one cell until a "
 "replace re-stores)."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:184
+#: src/reference/by-reference-and-nullable.md:188
 msgid ""
 "Array windows (`v.slice(a, b) -> ?[T]`) are the shared cell: writes through "
 "the window hit the parent, parent growth keeps the window attached, and "
@@ -16522,18 +16643,18 @@ msgid ""
 "views](string-views.md))."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:188
+#: src/reference/by-reference-and-nullable.md:192
 msgid ""
 "Erasure rides the same laws: `opaque(v)` aliases the payload's cell, and "
 "`opaque::downcast<T>(o)`'s match is the box's own inner cell (see [opaque — "
 "erasure and downcast](opaque.md))."
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:192
+#: src/reference/by-reference-and-nullable.md:196
 msgid "The answer channel"
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:194
+#: src/reference/by-reference-and-nullable.md:198
 msgid ""
 "**`(?T, err)` — concretely `(value, ok)` / `(T, str)` — is THE answer "
 "channel.** The convention is law: empty err + a value = success; empty err + "
@@ -20269,7 +20390,7 @@ msgstr ""
 msgid "direction"
 msgstr ""
 
-#: src/reference/value-boundary.md:30 src/reference/diagnostics.md:94
+#: src/reference/value-boundary.md:30 src/reference/diagnostics.md:104
 msgid "cost"
 msgstr ""
 
@@ -26638,6 +26759,12 @@ msgstr ""
 
 #: src/reference/diagnostics.md:35
 msgid ""
+"The const laws share that form — the field gate's wording names the owner "
+"type and the field:"
+msgstr ""
+
+#: src/reference/diagnostics.md:45
+msgid ""
 "That `--> line L, column C` spelling is the file-less fallback (the "
 "single-file lanes). When the diag names a file the arrow spells `--> "
 "<file>:<line>:<col>`: `rut run` labels the graph's root with its pkg spec "
@@ -26652,7 +26779,7 @@ msgid ""
 "diagnostic exists; there is no warnings-only lane."
 msgstr ""
 
-#: src/reference/diagnostics.md:49
+#: src/reference/diagnostics.md:59
 msgid ""
 "A compile trap worth knowing: name-level misses are not all one shape. A "
 "name nothing offers is the bare _unresolved name_; a head that IS mounted "
@@ -26660,44 +26787,44 @@ msgid ""
 "mount edge and the fix ([Dependency kinds](dependency-kinds.md))."
 msgstr ""
 
-#: src/reference/diagnostics.md:55
+#: src/reference/diagnostics.md:65
 msgid "Runtime traces"
 msgstr ""
 
-#: src/reference/diagnostics.md:57
+#: src/reference/diagnostics.md:67
 msgid "Capture — raw pcs, nothing else"
 msgstr ""
 
-#: src/reference/diagnostics.md:59
+#: src/reference/diagnostics.md:69
 msgid ""
 "`capture_stacktrace() -> StackTrace` (core source over the `core_host` host "
 "row — import-gated like every core fn: `use core::{ capture_stacktrace, "
 "StackTrace }`) walks the frame stack and stores raw frames:"
 msgstr ""
 
-#: src/reference/diagnostics.md:64
+#: src/reference/diagnostics.md:74
 msgid ""
 "the active frame innermost, then every saved frame outward, as `(func, "
 "call-site pc)` pairs — about 8 bytes per frame;"
 msgstr ""
 
-#: src/reference/diagnostics.md:66
+#: src/reference/diagnostics.md:76
 msgid ""
 "**no name lookup, no source access, no symbolication at capture** — capture "
 "is cheap enough for any error path;"
 msgstr ""
 
-#: src/reference/diagnostics.md:68
+#: src/reference/diagnostics.md:78
 msgid ""
 "saved-frame pcs are resume points, so symbolication backs one op to the call "
 "site;"
 msgstr ""
 
-#: src/reference/diagnostics.md:70
+#: src/reference/diagnostics.md:80
 msgid "target-independent by construction — the same walk runs on wasm."
 msgstr ""
 
-#: src/reference/diagnostics.md:72
+#: src/reference/diagnostics.md:82
 msgid ""
 "The result lives behind a core-private `opaque` field holding a dedicated "
 "immutable trace box: a snapshot, shared by handle, safe to store in error "
@@ -26706,7 +26833,7 @@ msgid ""
 "boundary](../core-concepts/host-boundary.md))."
 msgstr ""
 
-#: src/reference/diagnostics.md:78
+#: src/reference/diagnostics.md:88
 msgid ""
 "```rut\n"
 "// core/src/stacktrace.rut — the surface (bodies elided)\n"
@@ -26721,112 +26848,112 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/diagnostics.md:90
+#: src/reference/diagnostics.md:100
 msgid "Out-of-range `i` traps `IndexOutOfBounds` — the index is a bug, not data."
 msgstr ""
 
-#: src/reference/diagnostics.md:92
+#: src/reference/diagnostics.md:102
 msgid "The tiers"
 msgstr ""
 
-#: src/reference/diagnostics.md:94
+#: src/reference/diagnostics.md:104
 msgid "tier"
 msgstr ""
 
-#: src/reference/diagnostics.md:94
+#: src/reference/diagnostics.md:104
 msgid "when it exists"
 msgstr ""
 
-#: src/reference/diagnostics.md:96
+#: src/reference/diagnostics.md:106
 msgid "`StackTrace` capture"
 msgstr ""
 
-#: src/reference/diagnostics.md:96
+#: src/reference/diagnostics.md:106
 msgid "explicit; a depth-proportional frame walk (~30 ns base + ~0.2 ns/frame)"
 msgstr ""
 
-#: src/reference/diagnostics.md:96
+#: src/reference/diagnostics.md:106
 msgid ""
 "opt-in at raise sites — a rich err carries `trace: ?StackTrace` only where "
 "the producer decides the cost is worth it"
 msgstr ""
 
-#: src/reference/diagnostics.md:97
+#: src/reference/diagnostics.md:107
 msgid "`Trap`"
 msgstr ""
 
-#: src/reference/diagnostics.md:97
+#: src/reference/diagnostics.md:107
 msgid "automatic at trap unwind"
 msgstr ""
 
-#: src/reference/diagnostics.md:97
+#: src/reference/diagnostics.md:107
 msgid "bugs, overflow, `panic` — the loud channel carries `kind` + message"
 msgstr ""
 
-#: src/reference/diagnostics.md:98
+#: src/reference/diagnostics.md:108
 msgid "`?` / err propagation"
 msgstr ""
 
-#: src/reference/diagnostics.md:98
+#: src/reference/diagnostics.md:108
 msgid "zero cost — no auto-capture on propagation"
 msgstr ""
 
-#: src/reference/diagnostics.md:98
+#: src/reference/diagnostics.md:108
 msgid "always"
 msgstr ""
 
-#: src/reference/diagnostics.md:100
+#: src/reference/diagnostics.md:110
 msgid ""
 "Opt-in is the design: the cheap error path stays cheap, and capture is "
 "pay-per-capture."
 msgstr ""
 
-#: src/reference/diagnostics.md:103
+#: src/reference/diagnostics.md:113
 msgid "Symbolication — lazy, per index"
 msgstr ""
 
-#: src/reference/diagnostics.md:105
+#: src/reference/diagnostics.md:115
 msgid "Members symbolicate **on access**, against the loaded program:"
 msgstr ""
 
-#: src/reference/diagnostics.md:107
+#: src/reference/diagnostics.md:117
 msgid "`name(i)` — one interner lookup for frame _i_'s function name."
 msgstr ""
 
-#: src/reference/diagnostics.md:108
+#: src/reference/diagnostics.md:118
 msgid ""
 "`line(i)` / `col(i)` — one direct read of the function's position table (pc "
 "→ `(line, col)`, parallel to the pc → byte-offset span table; [Module binary "
 "and verification](module-binary.md))."
 msgstr ""
 
-#: src/reference/diagnostics.md:111
+#: src/reference/diagnostics.md:121
 msgid "`render()` — the only whole-trace pass, innermost first:"
 msgstr ""
 
-#: src/reference/diagnostics.md:118
+#: src/reference/diagnostics.md:128
 msgid ""
 "There is no eager symbolication and no frames array — a frame array would "
 "mint rut-side data per access and fix the representation into the surface."
 msgstr ""
 
-#: src/reference/diagnostics.md:122
+#: src/reference/diagnostics.md:132
 msgid "Restoration paths"
 msgstr ""
 
-#: src/reference/diagnostics.md:124
+#: src/reference/diagnostics.md:134
 msgid ""
 "A trace is captured against whatever is loaded — possibly a stripped, "
 "published artifact. Four ways back to names:"
 msgstr ""
 
-#: src/reference/diagnostics.md:127
+#: src/reference/diagnostics.md:137
 msgid ""
 "**In-VM (the default).** The loaded program carries its interner and "
 "position tables; every member call symbolicates from them."
 msgstr ""
 
-#: src/reference/diagnostics.md:129
+#: src/reference/diagnostics.md:139
 msgid ""
 "**Recompile by determinism.** Serialization is deterministic — same source + "
 "same compiler version ⇒ byte-identical binary ⇒ identical pcs — so tooling "
@@ -26834,13 +26961,13 @@ msgid ""
 "compiler pipeline](compiler.md))."
 msgstr ""
 
-#: src/reference/diagnostics.md:133
+#: src/reference/diagnostics.md:143
 msgid ""
 "**Stripped, no artifact.** Traces still _work_: they degrade to the pc-only "
 "render form above, and stay restorable via path 2 later."
 msgstr ""
 
-#: src/reference/diagnostics.md:135
+#: src/reference/diagnostics.md:145
 msgid ""
 "**The stripped artifact's private symbol table.** Name resolution and "
 "position lookup follow the loaded program — so supplying a `.rutsym` sidecar "
@@ -26850,11 +26977,11 @@ msgid ""
 "refusal — is [Symbol stripping and `.rutsym` sidecars](symbol-stripping.md)."
 msgstr ""
 
-#: src/reference/diagnostics.md:143
+#: src/reference/diagnostics.md:153
 msgid "Trap messages"
 msgstr ""
 
-#: src/reference/diagnostics.md:145
+#: src/reference/diagnostics.md:155
 msgid ""
 "A trap renders as its kind plus message, e.g. `IndexOutOfBounds: index 9, "
 "len 3`, `OutOfFuel: fuel exhausted — the frame is parked; add fuel and "
@@ -26864,25 +26991,25 @@ msgid ""
 "([VM core](vm-core.md))."
 msgstr ""
 
-#: src/reference/diagnostics.md:152
+#: src/reference/diagnostics.md:162
 msgid "Where the surfaces live"
 msgstr ""
 
-#: src/reference/diagnostics.md:154
+#: src/reference/diagnostics.md:164
 msgid ""
 "`panic(msg)` — the core intrinsic that raises (import-gated: `use core::{ "
 "panic }`); the `[disposal]` marker is the cleanup surface ([The Rc heap and "
 "destructors](rc-heap.md))."
 msgstr ""
 
-#: src/reference/diagnostics.md:158
+#: src/reference/diagnostics.md:168
 msgid ""
 "`capture_stacktrace()` and the `StackTrace` struct — import-gated core "
 "names: `use core::{ capture_stacktrace, StackTrace }` ([core and the "
 "swappable packages](stdlib.md))."
 msgstr ""
 
-#: src/reference/diagnostics.md:162
+#: src/reference/diagnostics.md:172
 msgid ""
 "The web runner surfaces the same data in its envelope: `\"trap\"` beside "
 "`\"err\"` ([Loading and the embed loop](loading.md))."

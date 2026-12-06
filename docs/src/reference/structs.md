@@ -46,6 +46,7 @@ Fields carry the ordinary visibility dial (see
 | `pub` | public — visible anywhere the struct is |
 | `pub(pkg)` | visible everywhere inside this package |
 | `pub(super)` | visible to the parent module's subtree |
+| `const` | the **write gate** — not reassignable after construction; orthogonal to visibility, so `pub const` spells both (see [Const fields](#const-fields--the-write-gate)) |
 
 A record is **open** when all its fields are visible at the site that
 builds a literal, and **sealed** there otherwise. The seal is field
@@ -150,6 +151,81 @@ entry fn main() {
 The surface carries field visibility, never a default: a cross-package
 literal names every field, because a carried row has no initializer to
 fall back on.
+
+## Const fields — the write gate
+
+A field spelled `const` is **not reassignable after construction** —
+the const law extends from bindings to members: one keyword, one law.
+`const` on a field means what `const` on a binding means — the direct
+write lane refuses, writes through stay legal (the binding law lives
+in [By-reference and nullable](by-reference-and-nullable.md)):
+
+```rut
+use ink::{ Logger };
+
+struct Counter {
+    pub const step: i32 = 1;   // the initializer is the one writer
+    pub hits: i32 = 0;         // ordinary mutable field
+
+    pub fn bump(self) -> nil {
+        self.hits += self.step;   // legal: hits is written, step is READ
+        // self.step += 1;        // REFUSED: cannot reassign `Counter.step` — a `const` field is not reassignable
+    }
+}
+
+entry fn main() {
+    let log = Logger::new("t");
+    let c = Counter { };       // legal: the declared initializers fill both fields
+    c.hits = 10;               // legal: hits is not const
+    c.bump();
+    // c.step = 2;             // REFUSED — the gate is absolute, inside and outside, own module and foreign
+    log.info(f"hits={c.hits} step={c.step}");
+}
+```
+
+```text
+hits=11 step=1
+```
+
+**Construction is the one writer.** A const field receives its value
+exactly where the record is built — from the field's declared
+initializer (`step` above) or from the literal that spells it. A const
+field with no initializer obeys the every-field-covered law like any
+other: every literal must spell it, and spelling it is that literal's
+one write. No method — the struct's own included — ever writes one:
+the gate is absolute, never module-relative, so the body's
+`self.step += 1` and the site's `c.step = 2` refuse identically:
+
+```text
+cannot reassign `Counter.step` — a `const` field is not reassignable
+```
+
+`P.x` names the owner type and the field.
+
+The gate is **shallow** — reassignment of the field itself, nothing
+else. A const field holding a composite value is still a shared cell
+(see [By-reference and nullable](by-reference-and-nullable.md)):
+writes THROUGH it stay legal, and only rebinding the field refuses:
+
+```rut
+struct Log {
+    pub const lines: [str];    // the FIELD is const; the array is the payload
+
+    pub fn add(self, s: str) -> nil {
+        self.lines.push(s);    // legal: a write THROUGH the field, not a reassign of it
+        // self.lines = [ ];   // REFUSED: the direct write lane
+    }
+}
+```
+
+Constness rides the field's carried surface row, beside its
+visibility, so a foreign package's direct write refuses with the same
+message:
+
+```rut
+// package A: pub struct Config { pub const retries: i32 = 3; }
+// package B: cfg.retries = 5;   // REFUSED — the carried row answers, same message
+```
 
 ## Methods
 
@@ -380,10 +456,13 @@ entry fn main() {
 4
 ```
 
-Writing is gated by the const-binding law (see
+Writing is gated by the const laws (see
 [Modules and visibility](modules-and-visibility.md)): field stores are
-legal through any `let` binding — `const` opts out, refusing only the
-binding's own reassignment, never the write-through. Parameters are
+legal through any `let` binding — the binding's `const` opts out,
+refusing only the binding's own reassignment, never the write-through,
+and a `const` field refuses its own reassignment the same way (see
+[Const fields](#const-fields--the-write-gate)).
+Parameters are
 mutable like any `let`: `fn nudge(pt: Point)` may write the caller's
 point; `fn length(pt: Point) -> f64` promises not to, and returns a
 fresh record instead.
