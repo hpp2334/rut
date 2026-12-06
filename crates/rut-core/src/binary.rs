@@ -335,9 +335,10 @@ pub fn prim_methods() -> Vec<(crate::types::TypeId, IdentId, crate::ops::Intrins
 
 /// The boot primitive names a `primitive <name> { .. }` item may
 /// declare (the plan's prelude is exactly this set). `str`, `bytes`,
-/// `opaque`, and `map` declare members; `f32`/`f64`/`bool`/`nil`
-/// declare none. `map` is the one generic boot primitive (two type
-/// parameters); a set is not a primitive.
+/// `opaque`, and `map` declare members; the float primitives declare
+/// the float math surface (`sqrt`..`signum`, engine-executed);
+/// `bool`/`nil` declare none. `map` is the one generic boot primitive
+/// (two type parameters); a set is not a primitive.
 pub fn is_boot_primitive(name: IdentId) -> bool {
     use crate::types::{
         TY_BOOL, TY_BYTES, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_NIL, TY_OPAQUE,

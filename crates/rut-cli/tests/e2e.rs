@@ -2185,6 +2185,23 @@ entry fn main() -> nil {
         "the bare name must be diagnosed with the fix: {:?}",
         out.graph.diags
     );
+
+    // the negated literals ride the same machinery: the surface fold's
+    // exact sign flip end to end — NEG_INFINITY/MIN through the
+    // qualified dep-module lane (MIN checksummed: its decimal
+    // expansion is ~310 digits), and the source-level loader arm via a
+    // negated local const read bare
+    let negated = r#"
+const NEG_HALF: f64 = -0.5;
+entry fn main() -> nil {
+    let log = Logger::new("neg");
+    log.info(f"{core::math::NEG_INFINITY} {core::math::MIN == -1.7976931348623157e308f64}");
+    log.info(f"{NEG_HALF} {core::math::MIN < -1.0e300f64}");
+}
+"#;
+    let (lines, trap, _) = run_case(negated, 1_000_000);
+    assert_eq!(trap, None);
+    assert_eq!(lines, vec!["-inf true", "-0.5 true"]);
 }
 
 #[test]
