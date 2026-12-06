@@ -230,13 +230,14 @@ impl<'a> GraphCompiler<'a> {
 
     /// The native-module path: no rut body — synthesize
     /// a placeholder program whose bodyless funcs the embedder
-    /// implements. Intrinsics (compiler-lowered) and constants ride the
-    /// same surface. `core` rides it too: no funcs, just the native
+    /// implements. Intrinsics (compiler-lowered) ride the same
+    /// surface. `core` rides it too: no funcs, just the native
     /// type/trait/fn names of the prelude.
     fn ensure_host(&mut self, spec: &str) -> Option<Unit> {
         let module = self.session.resolve(spec).ok()?;
         let MountedBody::Host {
-            host_funcs, consts, ..
+            host_funcs,
+            root_surface: _,
         } = &module.body
         else {
             return None;
@@ -330,13 +331,6 @@ impl<'a> GraphCompiler<'a> {
                     spans: vec![],
                     pos: vec![],
                     host_id: Some(surface.names.intern(&host)),
-                });
-            }
-            for (name, ty, bits) in consts {
-                surface.consts.push(rut_core::binary::SurfaceConst {
-                    name: surface.names.intern(name),
-                    ty: *ty,
-                    bits: *bits,
                 });
             }
             let interner = surface.names.clone();

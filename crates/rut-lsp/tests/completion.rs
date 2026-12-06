@@ -874,16 +874,17 @@ fn use_path_completion_lists_the_modules_exports() {
 
 both_uri_shapes! {
 #[test]
-fn use_path_completion_lists_the_dep_consts_and_mods() {
-    // a dep index (the host-surface shape: `pub fn` rows beside a
-    // surface const) + a mod-carrying dep: the names tier offers the
-    // fns/lets and the dep's `pub mod` children
+fn use_path_completion_lists_the_dep_fns_and_mods() {
+    // a dep index (the host-surface shape: `pub host fn` rows — a
+    // host surface carries no consts, the host-const lane died with
+    // calc_host) + a mod-carrying dep: the names tier offers the fns
+    // and the dep's `pub mod` children
     let mut s = S::boot();
     s.index_mod_at(
         "file:///deps/strbuild_host.d.rut",
         "strbuild_host",
         "",
-        "pub host fn append(b: str) -> str;\npub const LIMIT: i32 = 8;\n",
+        "pub host fn append(b: str) -> str;\n",
     );
     s.index_mod_at("file:///deps/gadgets/mod.rut", "gadgets", "", "pub mod math;\n");
     s.index_mod_at(
@@ -896,9 +897,10 @@ fn use_path_completion_lists_the_dep_consts_and_mods() {
     let items = s.complete_pos(uri, "use strbuild_host::", 0, 18);
     let ls = labels(&items);
     assert!(ls.contains(&"append"), "the module's fns complete: {ls:?}");
-    assert!(ls.contains(&"LIMIT"), "the surface consts complete: {ls:?}");
-    let limit = item(&items, "LIMIT");
-    assert_eq!(limit["kind"], k::CONSTANT, "{}", limit);
+    assert!(
+        !ls.contains(&"LIMIT"),
+        "no invented consts (the host-const lane is gone): {ls:?}"
+    );
     // the dep's mod tree walks: `use gadgets::` offers the `pub mod` child
     let items = s.complete_pos(uri, "use gadgets::", 0, 13);
     assert!(
@@ -2232,10 +2234,9 @@ fn an_auto_import_tier_offers_no_foreign_module_const() {
     // does not cross package surfaces; it binds only inside its own
     // package" — probed live: the run errors naming exactly that). The
     // tier's lets loop rides `pkg::same_pkg`: only the asking file's
-    // own package answers a const (a HOST surface's folded consts stay —
-    // `use calc_host::{ PI }` compiles, the book's documented
-    // spelling). The types and fns loops are untouched: pub types and
-    // fns DO cross packages (the control).
+    // own package answers a const (a host surface carries none — the
+    // host-const lane died with calc_host). The types and fns loops
+    // are untouched: pub types and fns DO cross packages (the control).
     let (mut s, _io) = rut_new::boot();
     let uri = rut_new::at("src/child/mod.rut");
     let src = "fn k() -> f64 { return CP }\n";
@@ -2262,7 +2263,8 @@ fn a_qualified_use_tier_answers_no_foreign_module_const() {
     // law 6 / F82: `use calc::math::{CP⏐` — the walked surface's Let
     // rows rode the enumeration, answering `CPI` — the leaf import the
     // compiler refuses (the same crossing law as F81). The Const push
-    // rides `pkg::same_pkg` (a host surface's folded consts stay);
+    // rides `pkg::same_pkg` (a host surface carries no consts — the
+    // host-const lane died with calc_host);
     // the walked pub fn still answers (the control).
     let (mut s, _io) = rut_new::boot();
     let uri = rut_new::at("src/child/mod.rut");

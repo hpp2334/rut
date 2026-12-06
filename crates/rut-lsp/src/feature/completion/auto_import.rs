@@ -146,8 +146,9 @@ pub(crate) fn auto_import_completions(
             }
             // the compiler's own law: a module const crosses no package
             // surface (`program.rs`) — a foreign let is no import
-            // offer (the host surface's folded consts are the one
-            // exemption the compiler spells; see `pkg::same_pkg`)
+            // offer (the gate's one home is `pkg::same_pkg`; a host
+            // surface carries no consts — the lane died with
+            // calc_host)
             if !crate::resolve::pkg::same_pkg(asking, f) {
                 continue;
             }

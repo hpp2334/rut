@@ -42,9 +42,6 @@ pub enum MountedBody {
         /// `is_async` marks a `host async fn` (the row family expands
         /// at the mount)
         host_funcs: Vec<HostRow>,
-        /// exported constants: `(name, type, raw bits)` — the surface
-        /// `pub const` rows folded in (`calc_host::PI`)
-        consts: Vec<(String, rut_core::types::TypeId, u64)>,
         /// the `.d.rut` root surface the rows lowered from — `Some`
         /// for a loaded `type = "host"` pkg (the rows' only carrier;
         /// the dep-side decl tables of phase 2 read the tree off it),
@@ -300,9 +297,10 @@ pub(crate) fn stage_srczip(
     // the entry mount, by pkg type — the dir lane's own dispatch: a
     // HOST pkg's surface is a `.d.rut` (a spelled `entry.type` wins,
     // `src/mod.d.rut` the default root), LOWERED to host rows — the
-    // surface `pub const` rows fold into the const rows inside the
-    // lowering; a LIB pkg's body is `src/mod.rut` (a spelled decl
-    // surface on a lib is the dir lane's law — refused here, named)
+    // rows are `pub host fn` only (a surface `pub const` refuses at
+    // the lowering; the host-surface const lane is gone); a LIB
+    // pkg's body is `src/mod.rut` (a spelled decl surface on a lib
+    // is the dir lane's law — refused here, named)
     let pkg = match manifest.pkg_type {
         crate::bundle::PkgType::Host => {
             let rel = match &manifest.entry.type_path {

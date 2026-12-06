@@ -298,6 +298,20 @@ fn non_crossing_signatures_refuse_at_load() {
         err.contains("does not parse"),
         "parse failures refuse: {err}"
     );
+
+    // a surface `pub const` refuses: the host-surface const lane died
+    // with calc_host — the rows are `pub host fn` only, constants live
+    // in a lib module
+    let err = surface_refusal(rut_driver::Pkg::host_surface(
+        "test",
+        "pub const PI: f64 = 3.141592653589793;\n",
+        "test.d.rut",
+        BTreeMap::new(),
+    ));
+    assert!(
+        err.contains("const PI") && err.contains("`pub host fn` rows only"),
+        "the const refusal names the law: {err}"
+    );
 }
 
 // ---- the load-time binding contract: .d.rut ↔ host impl ----

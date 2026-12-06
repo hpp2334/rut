@@ -422,13 +422,10 @@ fn build_world(groups: &[PkgFiles]) -> Vec<Pkg> {
         } else {
             // a host surface: the `.d.rut` tree lowers into bodyless
             // rows; a surface that refuses (a non-crossing signature, a
-            // parse failure) is inert — consumers' misses skip. The
+            // parse failure, a `pub const` — the host-const lane died
+            // with calc_host) is inert — consumers' misses skip. The
             // registration scope rides the compose door's own `name` —
-            // the lowering's surface, named at the compose. The
-            // surface's own `pub const NAME: f64 = <literal>;` rows fold
-            // into the host body's const rows INSIDE the lowering
-            // (bound bare at the pkg's root) — a `pub use calc_host::{
-            // PI }` re-export resolves against them. The manifest
+            // the lowering's surface, named at the compose. The manifest
             // carries no consts of its own (the retired table refuses
             // at parse)
             let mut children: BTreeMap<String, ModSource> = BTreeMap::new();
@@ -447,12 +444,10 @@ fn build_world(groups: &[PkgFiles]) -> Vec<Pkg> {
                 );
             }
             match Pkg::host_surface(&g.module, &root.text, &g.module, children) {
-                // the surface's own `pub const NAME: f64 = <literal>;`
-                // rows fold into the host body's const rows inside the
-                // lowering (bound bare at the pkg's root) — a
-                // `pub use calc_host::{ PI }` re-export resolves
-                // against them. The manifest carries no consts of its
-                // own (the retired table refuses at parse)
+                // the rows are `pub host fn` only — the lowering
+                // refuses a surface const (the host-const lane died
+                // with calc_host), and the refusal is the inert skip
+                // above
                 Ok(p) => p.manifest(Manifest::lib(&g.module, &deps)).build(),
                 Err(_) => continue,
             }
