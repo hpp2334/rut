@@ -157,7 +157,8 @@ An op exists for exactly one of three reasons:
   body the comparison stays a runtime compare (two `Const` rows the
   materialization remaps per substitution); a closed-union generic is
   enumerated per member at pack time, where the fold is honest per
-  member — `calc::sqrt<T>`'s dispatch.
+  member — the closed-union dispatch's shape (each member's body asks
+  `typeid T == typeid U` for its own union arm).
 - `opaque::downcast<T>(o)` (yielding `?T`): `TidOf`; branch on the
   compare against `T`'s id; `Unbox` on the hit arm, a nil box on the
   miss. The check is visible dataflow — the compiler CSEs repeated checks,

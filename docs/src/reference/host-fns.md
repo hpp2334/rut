@@ -69,11 +69,6 @@ host struct Name { fields }           // flat record; every field a crossing
                                       // type; no methods, no field
                                       // initializers — the shape IS the
                                       // whole surface
-pub const NAME: f64 = <float literal>;  // a SURFACE CONST — f64 end-to-end, a
-                                      // float literal (or its negation) only,
-                                      // `inf`/`-inf`/`nan` included; the surface
-                                      // computes nothing. Binds bare at the
-                                      // pkg's root (`use calc_host::{ PI }`)
 
 // core's source only — the ambient boot vocabulary
 primitive str {                       // a top-level item; no visibility, and
@@ -92,17 +87,16 @@ Rules:
   ([value boundary](value-boundary.md)). Everything else (user structs,
   `[T]`, interface-typed values, closures) is a compile error on the
   declaration.
-- **A surface const is a float literal** — the type must be `f64`
-  (spelled or inferred off the literal), the initializer a float
-  literal or its negation (`pub const INFINITY: f64 = inf;`, `pub const
-  MIN: f64 = -1.7976931348623157e308;`). Anything else — a call,
-  arithmetic, an `f32` literal, another type — refuses loudly at the
-  lowering. One const, one name across the pkg: the rows bind bare at
-  the root, so a name folded twice (here or in a sibling module) refuses.
-  The surface `pub const` is the one spelling — the manifest's old
-  `consts` table is retired: the key refuses loudly on the ONE grammar,
-  every lane (directory door, bundle reader, zip boundary — nothing old
-  mounts; stale bytes re-pack).
+- **No consts on a host surface** — a `pub const` in a `.d.rut` is a
+  loud load error: *a host surface declares `pub host fn` rows only;
+  the host-surface const lane is gone (declare the constants in a lib
+  module, as ordinary module consts)*. Constants are a lib's
+  vocabulary: core's `NAN` and the `math` family are the shape —
+  declared `pub const` in a module, bound through `use`
+  ([core and the swappable packages](stdlib.md)). The manifest's old
+  `consts` table is retired too: the key refuses loudly on the ONE
+  grammar, every lane (directory door, bundle reader, zip boundary —
+  nothing old mounts; stale bytes re-pack).
 - **`any` is not in the language.** An `any` spelling fails at
   resolution as an unknown type — there is no `any` type to write.
   Seal polymorphic values with `opaque(v)` / `opaque::downcast<T>(v)`
@@ -151,14 +145,13 @@ complete as a surface.
 | allowed | notes |
 |---|---|
 | `use` / `pub` | visibility exactly as in a module; non-exported decls are known inside the file, nameable nowhere else |
-| `const` | the surface `pub const`, with load-time constant initializers |
 | `enum` | the member list is the whole definition |
 | `interface` | member signatures are the whole definition — signatures-only fits the surface model |
 | `struct` | fields (no field initializers — a declaration file computes nothing), then bodiless `fn ..;` signatures; no bracket markers |
 | `host fn` / `host struct` | `host fn`: signatures only, concrete over the crossing set; `host struct`: fields only, all public by the crossing law (methods stay separate `host fn` rows) |
 
 A declaration file declares structs, host fns, host structs, enums,
-interfaces, and consts. A plain `struct` in a `.d.rut` is the
+and interfaces. A plain `struct` in a `.d.rut` is the
 declaration-file type row: fields and bodiless method signatures, no
 initializers, no bodies, no bracket markers. `host struct` is the
 host-linked record surface — fields only, all public by the crossing
@@ -349,7 +342,7 @@ headers) finds no slot: the disclosed best-effort law above. The
 contract and the embedder-side doors are in
 [embedding and native modules](embedding.md#the-std-http-lane--your-own-transport-pkg_over);
 the rut-side disclosures are in
-[core and the swappable packages](stdlib.md#calcs-company-async-http-and-sse).
+[core and the swappable packages](stdlib.md#async-http-and-sse).
 
 ## Declaration files as artifacts
 

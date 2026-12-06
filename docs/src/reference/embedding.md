@@ -60,7 +60,6 @@ let program = rut_driver::Bundle::parse(
 //    compiles.
 let compiled = rut_driver::Session::builder()
     .bundle(program)                                   // first-mount wins
-    .host(rut_std::math::pkg())                        // calc's bodies — the binding lane
     .host(rut_std::logger::pkg(|s| println!("{s}")))
     .build()
     .compile()?;
@@ -162,7 +161,7 @@ directory and answers the program value directly:
 | lane | what it does |
 |---|---|
 | `rut_native::dir_pkgs(dir)` | the closure: `[deps]` recursion (cycle guard, first-mount-wins, name-mismatch is an error), the lock pins vouched at the depot door, url rows served by the depot — a miss is the loud install-first refusal. Answers a `rut_driver::Bundle` (the frozen program; `.pkgs()` the members, `.root()` the root's name). |
-| `rut_native::tree_pkg(name)` | one toolchain-tree package (`rut/calc`, `rut/futures`, …) as a `rut_driver::Pkg`. A pkg whose `[deps]` pull a closure is refused — offer the whole closure (`dir_pkgs`) instead, never a silently-truncated world. |
+| `rut_native::tree_pkg(name)` | one toolchain-tree package (`rut/flow`, `rut/async_host`, …) as a `rut_driver::Pkg`. A pkg whose `[deps]` pull a closure is refused — offer the whole closure (`dir_pkgs`) instead, never a silently-truncated world. |
 
 **The program value** — [`rut_driver::Bundle`] — has two origins:
 the WIRE and HANDS:
@@ -189,11 +188,10 @@ restamps the declaration. The composed program rides the run through
 the LAST bundle's root claims the default entrypoint).
 
 `core` is never offered by the embedder — every compile offers the
-embedded tree. `calc_host` and
-the async pair are ordinary tree packages: the host offers
-`rut_native::tree_pkg("calc_host")` when the program's surface needs it
-(the `calc` lib beside it mounts through `dir_pkgs` — its `deps` pull
-the host pkg) and binds `rut_std::math::pkg()` for the bodies
+embedded tree. The async pair and the other tree packages are ordinary
+tree packages: the host offers `rut_native::tree_pkg(..)` (a
+dep-free pkg) or the `dir_pkgs` closure when the program's surface
+needs them, and binds the matching `rut_std` builders on the chain
 ([core and the swappable packages](stdlib.md)).
 
 ### Hand mounts carry a manifest
@@ -225,7 +223,8 @@ beside the source — `compile_manifest` on the wasm engine (a manifest
 that does not parse returns as a span-0 diagnostic) — while plain
 `compile` defaults the program's declaration to the offered lib
 names (`ink_host`, `ink`, `flow`,
-`async_host`, `futures`, `strbuild_host`, `strbuild`, `json`, `calc` —
+`async_host`, `futures`, `strbuild_host`, `strbuild`, `json`,
+`http_host`, `http` —
 `core` is auto-offered, its `core_host` rows engine-bound, so offering
 it is free by law), computed from the
 world the host actually mounts. A `use` outside the declared set is D5.
@@ -453,14 +452,13 @@ their own registered modules.
 ## Host-side helpers (`rut-std`)
 
 One `pkg()` builder per module; each rides the chain —
-`.pkg(rut_std::math::pkg())` — and installs at `.compile()`
+`.pkg(rut_std::logger::pkg(|s| println!("{s}")))` — and installs at `.compile()`
 against the rows snapshot (see [host fns](host-fns.md) for the
 asymmetric contract — an unmounted scope merges inert, so hosts
 blanket-install their subset):
 
 | builder | binds |
 |---|---|
-| `math::pkg()` | `calc`'s float functions, both widths |
 | `logger::pkg(sink)` | `ink_host`'s two rows, routed to a `FnMut(&str)` sink |
 | `strbuild::pkg()` | the string builder's rows behind `strbuild` ([stdlib](stdlib.md)) — growth is charged against the embedder's heap budget |
 | `async_host::pkg()` | the launcher rows (`__launch`/`__abort`/`__sleep`/`__sleep_yield`) |

@@ -383,7 +383,8 @@ if (doCheck) {
 }
 
 // ---------------------------------------------------------------------------
-// the cut: pack 9 zips + re-pin the two carriers, print NEXT, STOP.
+// the cut: pack the lock's zips (seven) + re-pin the two carriers,
+// print NEXT, STOP.
 // No git — committing is the human review point; publishing is
 // publish-std.cjs's act.
 // ---------------------------------------------------------------------------

@@ -277,7 +277,7 @@ acceptance):
   instantiates. Over a tunnel that is a few seconds — poll/snapshot
   again instead of declaring the page broken on the first empty tree.
   The playground's STD is async too: the page renders std-less first,
-  then fetches the seven std zips from jsDelivr at a pinned commit sha
+  then fetches the six std zips from jsDelivr at a pinned commit sha
   into an in-memory store (`demo/src/lsp/std-pins.ts` names the pins)
   — completion/check light up when the deps panel says `mounted`, so
   wait for that row before judging a `use flow::{` probe.
@@ -305,7 +305,7 @@ exactly how the retired bin lane rotted), and `cargo nextest run -p rut-cli
 Delivery is THREE ACTS with one boundary — no script ever types `git commit`:
 
 1. **Cut**: `node scripts/pack-std.cjs` — derives the next tag (`git tag
-   -l "std-v*"` max + 1), packs the eight source zips into `dist/std-vNN/`
+   -l "std-v*"` max + 1), packs the seven source zips into `dist/std-vNN/`
    AND the same bytes into the `dist/std/` working mirror (the path the
    lock urls serve), and re-pins `crates/rut-cli/template/rut.jsonc`
    (url token swap) + `template/rut.lock` (regenerated). It prints a
