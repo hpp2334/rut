@@ -598,7 +598,10 @@ fn version_gate_rejects_stale_artifacts() {
     // table serializes only the instance-local tail with the
     // well-known range implied by the format, so the append re-bases
     // every local id an old artifact carries)
-    assert_eq!(VERSION, 35, "the float math law owns this VERSION bump (v34 is the const field law's)");
+    assert_eq!(
+        VERSION, 35,
+        "the float math law owns this VERSION bump (v34 is the const field law's)"
+    );
     let out = compiled(
         "gate",
         "entry fn main() -> i64 { let a: [?i64] = [nil; 2]; a[0] = 1; let x = a[0]!; return x; }",
