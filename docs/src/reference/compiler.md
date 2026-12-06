@@ -81,7 +81,8 @@ Laws enforced here:
   constant per instantiation (`typeid T == typeid U`): the if
   lowerings prune the dead arm, which then neither compiles nor
   typechecks — the closed-union generic's per-member dispatch
-  (`calc::sqrt<T>`'s shape). A literal-true condition keeps the
+  (a `T requires A | B` body asking `typeid T == typeid A` inside
+  each of its members). A literal-true condition keeps the
   both-arms compile (the arms-agree diagnostic stays).
 - **Union bounds** — a generic parameter's `requires T1 | T2` bound is
   checked at every site that completes the substitution
@@ -125,7 +126,7 @@ ordinary call boundary — the `ink`-pattern packages over host rows
 compile like any other), and a generic export links owner-anchored,
 the way the section above describes. The swappable std packages
 (`ink`, `flow`, `json`, `strbuild`, `futures`, `http`,
-`calc`, `sse`) are ordinary linked packages. See
+`sse`) are ordinary linked packages. See
 [Project structure and rut.jsonc](project-structure.md).
 
 ## The type lattice

@@ -341,17 +341,17 @@ fn an_error_in_a_dep_refuses_the_run() {
     write(
         &hello,
         "rut.jsonc",
-        r#"{"name": "hello", "deps": {"calc": {"path": "../calc"}}}"#,
+        r#"{"name": "hello", "deps": {"widget": {"path": "../widget"}}}"#,
     );
     write(
         &hello,
         "src/mod.rut",
-        "use calc::{pi};\nentry fn main() -> nil { return; }\n",
+        "use widget::{pi};\nentry fn main() -> nil { return; }\n",
     );
-    let calc = root.join("calc");
-    write(&calc, "rut.jsonc", r#"{"name": "calc"}"#);
+    let widget = root.join("widget");
+    write(&widget, "rut.jsonc", r#"{"name": "widget"}"#);
     write(
-        &calc,
+        &widget,
         "src/mod.rut",
         "pub fn pi() -> f64 {\n    let = 7;\n}\n",
     );

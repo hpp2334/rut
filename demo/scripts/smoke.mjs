@@ -482,12 +482,13 @@ if (!existsSync(LSP_ARTIFACT)) {
     ['tuple-errors', /^fn parse_u8\(s: str\) -> \(i32, str\) \{/, 'parse_u8', 'function'],
     ['closures-generics', /^fn map<T, U>\(v: \[T\], f: fn\(T\) -> U\) -> \[U\] \{/, 'map', 'function'],
     ['ex-closures-generics', /fn sum\(xs: \[i32\]\) -> i32 \{/, 'sum', 'function'],
-    // lowercase use imports classify function (imports by case); the
-    // calc restructure (the namespace death) made the import the
-    // MODULE `math` — still a lowercase leaf, so the import-by-case
-    // law classifies it function (the path HEAD `calc` is the
-    // namespace row; see the sieve census)
-    ['ex-records', /^use calc::\{ math \};/, 'math', 'function'],
+    // the dotted use path: `math` is a lowercase path SEGMENT here (the
+    // module head chain `core::math`), so the path-segment law colors it
+    // namespace (the sieve census's `ink` row); the braced import `PI`
+    // rides the capitalization law (type). The old calc row pinned the
+    // lowercase-braced-import tier (`function`) — that tier lives on in
+    // the ex-structs `panic` row
+    ['ex-records', /^use core::math::\{ PI \};/, 'math', 'namespace'],
     ['ex-structs', /^use core::\{ panic \};/, 'panic', 'function'],
     // strings
     ['hello-format', /let name = "rut";/, '"rut"', 'string'],

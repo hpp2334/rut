@@ -120,14 +120,14 @@ fn run_entry(binary: Vec<u8>) -> i64 {
 /// declared rows) mounts through the data door beside it.
 #[test]
 fn pkg_host_offers_the_host_bodies() {
-    let mut calc = rut_vm::HostPkg::new("calc_host");
-    calc.register::<_, (i64,), i64, _>("twice", |_vm: &mut rut_vm::interp::Vm, v: i64| v * 2);
+    let mut sample = rut_vm::HostPkg::new("sample_host");
+    sample.register::<_, (i64,), i64, _>("twice", |_vm: &mut rut_vm::interp::Vm, v: i64| v * 2);
     // the demand side: the host surface's `.d.rut` row lowers through
     // the compose door (the surface text the rows derive from)
     let surface = rut_driver::Pkg::host_surface(
-        "calc_host",
+        "sample_host",
         "pub host fn twice(v: i64) -> i64;\n",
-        "calc_host.d.rut",
+        "sample_host.d.rut",
         Default::default(),
     )
     .expect("the surface lowers")
@@ -138,16 +138,16 @@ fn pkg_host_offers_the_host_bodies() {
                 .pkg(
                     rut_driver::Pkg::builder(
                         "app",
-                        "use calc_host::{ twice };\n\nentry fn go() -> i64 {\n    return twice(20);\n}\n",
+                        "use sample_host::{ twice };\n\nentry fn go() -> i64 {\n    return twice(20);\n}\n",
                         rut_driver::Mode::Impl,
                     )
-                    .manifest(rut_driver::Manifest::lib("app", &["calc_host"]))
+                    .manifest(rut_driver::Manifest::lib("app", &["sample_host"]))
                     .build(),
                 )
                 .pkg(surface)
                 .build(),
         )
-        .host(calc)
+        .host(sample)
         .entrypoint("app")
         .build()
         .compile()

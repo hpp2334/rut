@@ -217,7 +217,7 @@ impl Default for HostRegistry {
 
 impl HostRegistry {
     /// The magic: the callable's Rust shape IS the `.d.rut` row —
-    /// `hosts.register("calc::abs", |_vm, x: f64| x.abs())`. The
+    /// `hosts.register("mathy::abs", |_vm, x: f64| x.abs())`. The
     /// signature is DERIVED (`F::SIG`, a fixed array, no heap); the
     /// adapter `F::entry` IS the table entry. Infallible `-> R` and
     /// fallible `-> Result<R, Trap>` bodies both fit — `K` is solved by
@@ -364,7 +364,7 @@ impl HostRegistry {
 /// from [`HostPkg::new`].
 ///
 /// ```ignore
-/// let mut pkg = HostPkg::new("calc");
+/// let mut pkg = HostPkg::new("mathy");
 /// rut_vm::pkg_fn!(pkg, "abs", (f64,) -> f64, |vm, x| x.abs());
 /// rut_vm::pkg_fn!(pkg, "net::connect", (str,) -> opaque, |vm, url| ...);
 /// hosts.install_host_pkg(&ctx, pkg.build());
@@ -457,7 +457,7 @@ fn host_sig_str(params: &[TypeId], ret: TypeId) -> String {
 /// semantics: built once per boot lane; rebuild if mounts change after.
 #[derive(Clone, Debug, Default)]
 pub struct HostPkgContext {
-    /// scope ("ink_host", "demo_host", "calc") → row name → sig;
+    /// scope ("ink_host", "demo_host", "mathy") → row name → sig;
     /// async rows pre-expanded into their family
     scopes: BTreeMap<String, BTreeMap<String, (Vec<TypeId>, TypeId)>>,
 }
@@ -515,13 +515,13 @@ mod host_pkg_tests {
     fn two_pkg_ctx() -> HostPkgContext {
         use rut_core::types::TY_I64;
         let mut ctx = HostPkgContext::default();
-        ctx.declare("calc", "abs", vec![TY_I64], TY_I64);
-        ctx.declare("calc", "neg", vec![TY_I64], TY_I64);
+        ctx.declare("mathy", "abs", vec![TY_I64], TY_I64);
+        ctx.declare("mathy", "neg", vec![TY_I64], TY_I64);
         ctx
     }
 
-    fn calc_pkg() -> HostPkg {
-        let mut pkg = HostPkg::new("calc");
+    fn mathy_pkg() -> HostPkg {
+        let mut pkg = HostPkg::new("mathy");
         pkg.register::<_, (i64,), i64, _>("abs", |_vm: &mut Vm, x: i64| x.abs());
         pkg.register::<_, (i64,), i64, _>("neg", |_vm: &mut Vm, x: i64| -x);
         pkg.build()
@@ -532,7 +532,7 @@ mod host_pkg_tests {
         // auto-prefix: the builder's bare names merge as `<scope>::<name>`
         let ctx = two_pkg_ctx();
         let mut hosts = HostRegistry::new();
-        hosts.install_host_pkg(&ctx, calc_pkg());
+        hosts.install_host_pkg(&ctx, mathy_pkg());
         // the full names resolve through take_binding's public twin:
         // verify_against passes only when the prefixed rows exist
         hosts.verify_against(&ctx.flatten());
@@ -541,27 +541,27 @@ mod host_pkg_tests {
     #[test]
     #[should_panic(expected = "registers `abs` twice — one row per name")]
     fn a_duplicate_row_in_one_pkg_panics() {
-        let mut pkg = HostPkg::new("calc");
+        let mut pkg = HostPkg::new("mathy");
         pkg.register::<_, (i64,), i64, _>("abs", |_vm: &mut Vm, x: i64| x);
         pkg.register::<_, (i64,), i64, _>("abs", |_vm: &mut Vm, x: i64| x + 1);
     }
 
     #[test]
-    #[should_panic(expected = "host pkg `calc` is already installed — one installer per pkg")]
+    #[should_panic(expected = "host pkg `mathy` is already installed — one installer per pkg")]
     fn a_second_install_of_a_scope_panics() {
         let ctx = two_pkg_ctx();
         let mut hosts = HostRegistry::new();
-        hosts.install_host_pkg(&ctx, calc_pkg());
-        hosts.install_host_pkg(&ctx, calc_pkg());
+        hosts.install_host_pkg(&ctx, mathy_pkg());
+        hosts.install_host_pkg(&ctx, mathy_pkg());
     }
 
     #[test]
     #[should_panic(
-        expected = "host fn `calc::neg` is declared by the mounted pkg but never bound — installer `calc` must register it"
+        expected = "host fn `mathy::neg` is declared by the mounted pkg but never bound — installer `mathy` must register it"
     )]
     fn declared_but_unbound_panics_scoped() {
         let ctx = two_pkg_ctx();
-        let mut pkg = HostPkg::new("calc");
+        let mut pkg = HostPkg::new("mathy");
         // `neg` left out — the mounted pkg's row never bound
         pkg.register::<_, (i64,), i64, _>("abs", |_vm: &mut Vm, x: i64| x.abs());
         let mut hosts = HostRegistry::new();
@@ -569,13 +569,13 @@ mod host_pkg_tests {
     }
 
     #[test]
-    #[should_panic(expected = "host fn `calc::abs` signature drift")]
+    #[should_panic(expected = "host fn `mathy::abs` signature drift")]
     fn drift_panics_scoped() {
         use rut_core::types::{TY_I64, TY_STR};
         let mut ctx = HostPkgContext::default();
-        ctx.declare("calc", "abs", vec![TY_STR], TY_I64); // the decl lies
+        ctx.declare("mathy", "abs", vec![TY_STR], TY_I64); // the decl lies
         let mut hosts = HostRegistry::new();
-        hosts.install_host_pkg(&ctx, calc_pkg());
+        hosts.install_host_pkg(&ctx, mathy_pkg());
     }
 
     #[test]
@@ -583,10 +583,10 @@ mod host_pkg_tests {
         // the blanket-install lane: no panic, dead bindings ride
         let ctx = two_pkg_ctx();
         let mut hosts = HostRegistry::new();
-        hosts.install_host_pkg(&ctx, calc_pkg()); // `calc` not in ctx
-                                                  // and the ctx's OWN scopes still check against what was installed
+        hosts.install_host_pkg(&ctx, mathy_pkg()); // `mathy` not in ctx
+                                                   // and the ctx's OWN scopes still check against what was installed
         let mut hosts2 = HostRegistry::new();
-        hosts2.install_host_pkg(&ctx, calc_pkg());
+        hosts2.install_host_pkg(&ctx, mathy_pkg());
         hosts2.verify_against(&ctx.flatten());
     }
 
@@ -595,8 +595,8 @@ mod host_pkg_tests {
         // rows the decl does not name are inert extras, never drift
         use rut_core::types::TY_I64;
         let mut ctx = HostPkgContext::default();
-        ctx.declare("calc", "abs", vec![TY_I64], TY_I64);
-        let mut pkg = HostPkg::new("calc");
+        ctx.declare("mathy", "abs", vec![TY_I64], TY_I64);
+        let mut pkg = HostPkg::new("mathy");
         pkg.register::<_, (i64,), i64, _>("abs", |_vm: &mut Vm, x: i64| x.abs());
         pkg.register::<_, (i64,), i64, _>("undeclared_row", |_vm: &mut Vm, x: i64| x + 1);
         let mut hosts = HostRegistry::new();

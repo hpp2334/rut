@@ -482,6 +482,78 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 ));
                 return Err(());
             }
+            // the float math surface (the primitive law): `x.sqrt()` on
+            // an `f64`/`f32` receiver — ambient like the integers'
+            // numeric methods, lowered to the per-width `Nat` off the
+            // ONE table (`rut_core::binary::float_member`), the width
+            // riding the receiver. The receiver is compiled once above;
+            // its register is reused, so a side-effecting receiver
+            // still evaluates exactly once.
+            TyKind::Prim(p) if matches!(p, PrimTy::F32 | PrimTy::F64) => {
+                let prim_id = if matches!(p, PrimTy::F32) {
+                    sym::F32
+                } else {
+                    sym::F64
+                };
+                let Some(nat) = rut_core::binary::float_member(prim_id, name) else {
+                    let who = recv_name(self.ctx, recv);
+                    self.ctx.err(sp, format!(
+                        "`{}` has no method `{}` — its members are the float math surface: sqrt/floor/ceil/round/trunc/exp/ln/log2/log10/sin/cos/tan/asin/acos/atan/sinh/cosh/tanh/abs/signum/pow/atan2/hypot/copysign/fma/min/max (compiler-lowered; receiver `{who}`)",
+                        self.ctx.type_name(rt),
+                        self.ctx.name(name)
+                    ));
+                    return Err(());
+                };
+                // the signature: the receiver's width is every
+                // argument's width (the arity data rides the table's
+                // lane — `float_member_args`)
+                let want = rut_core::binary::float_member_args(nat) as usize;
+                if args.len() != want {
+                    let call = member_call_shape(self.ctx, name, want);
+                    let count = match want {
+                        0 => "no arguments",
+                        1 => "one argument",
+                        _ => "two arguments",
+                    };
+                    self.ctx.err(sp, format!("`{call}` takes {count}"));
+                    return Err(());
+                }
+                let mut argv = Vec::with_capacity(want);
+                for a in &args {
+                    let t = self.compile_expr(*a, Some(rt))?;
+                    if !self.ctx.spells_same(t, rt)
+                        && !self.ctx.ty_is_err(t)
+                        && !self.ctx.ty_is_err(rt)
+                    {
+                        let call = member_call_shape(self.ctx, name, want);
+                        let s = if want == 1 { "" } else { "s" };
+                        let count = if want == 1 { "one " } else { "two " };
+                        self.ctx.err(
+                            a.span(self.ctx.ast),
+                            format!(
+                                "`{call}` takes {count}`{}` argument{s} — the receiver's width",
+                                self.ctx.type_name(rt)
+                            ),
+                        );
+                    }
+                    argv.push(self.last_reg);
+                }
+                let dst = self.new_reg(rt);
+                {
+                    let (argv_off, argc) = self.pool_args(&argv);
+                    self.emit(
+                        Op::CallNat {
+                            nat,
+                            recv: rreg,
+                            argv_off,
+                            argc,
+                            dst,
+                        },
+                        sp.lo,
+                    );
+                }
+                return Ok(rt);
+            }
             _ => {}
         }
         // a generic METHOD call (`store.get<T>(a)`) resolves on a user
@@ -1070,5 +1142,17 @@ fn recv_name(ctx: &crate::check::Ctx, recv: ExprRef) -> String {
             .collect::<Vec<_>>()
             .join("::"),
         _ => "expr".to_string(),
+    }
+}
+
+/// The call shape a float-member diagnostic spells — `x.sqrt()`,
+/// `x.pow(y)`, `x.fma(y, z)` — the arity carried by the shape (the
+/// receiver is always spelled `x`; `recv_name` names the real one).
+fn member_call_shape(ctx: &crate::check::Ctx, name: IdentId, want: usize) -> String {
+    let n = ctx.name(name);
+    match want {
+        0 => format!("x.{n}()"),
+        1 => format!("x.{n}(y)"),
+        _ => format!("x.{n}(y, z)"),
     }
 }

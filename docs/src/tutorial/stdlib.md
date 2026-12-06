@@ -159,8 +159,10 @@ the total output.
 
 ### One gated name
 
-`NAN` is core's single constant, deliberately name-explicit:
-`use core::{ NAN };`. The float constants live in `calc`.
+`NAN` is core's one root constant, deliberately name-explicit:
+`use core::{ NAN };`. The rest of the float family lives one module
+down, in core's `math` — `use core::math::{ PI }` or qualified
+`core::math::PI`.
 
 ## `[T]` — the builtin sequence
 
@@ -340,23 +342,23 @@ Every `out = f"{out}{chunk}"` loop copies the whole prefix each time;
 the builder appends into one growable cell and copies once, at
 `build()`.
 
-## `calc` — float math
+## Float math — the primitives' own members
 
 ```rut
-use calc::{ math };
 use ink::{ Logger };
+use core::math::{ PI };
 
 entry fn main() {
-    let log = Logger::new("calc");
+    let log = Logger::new("math");
     let x: f64 = -2.0;
     let a: f64 = 3.0;
     let b: f64 = 7.0;
-    let d = math::sqrt(2.0f64);      // f64 members: sin, pow, atan2, fma, ...
-    let f = math::sqrt(2.0);         // f32 — the width falls out of the argument
-    let mx = math::max(a, b);
-    let sg = math::signum(x);
-    log.info(f"sqrt={d} sqrt_f={f} pi={math::PI}");
-    log.info(f"abs={math::abs(x)} min={math::min(a, b)} max={mx} signum={sg}");
+    let d = 2.0f64.sqrt();      // f64 members: sin, pow, atan2, fma, ...
+    let f = 2.0.sqrt();         // f32 — unsuffixed literals default f32
+    let mx = a.max(b);
+    let sg = x.signum();
+    log.info(f"sqrt={d} sqrt_f={f} pi={PI}");
+    log.info(f"abs={x.abs()} min={a.min(b)} max={mx} signum={sg}");
 }
 ```
 
@@ -365,15 +367,15 @@ sqrt=1.4142135623730951 sqrt_f=1.4142135 pi=3.141592653589793
 abs=2 min=3 max=7 signum=-1
 ```
 
-The surface is `calc`'s `math` module: bind it and reach the members
-qualified (`math::sqrt(x)`), or spell the path fully qualified
-(`calc::math::sqrt(x)`, no `use`). Every member is a closed-union
-generic (`sqrt<T requires f32 | f64>`) — the width falls out of the
-argument, or an explicit `math::sqrt<f32>(x)` spells it. The constants
-are `calc_host`'s SURFACE CONSTS (`pub const PI: f64 = ..;` rows in its
-declaration file) re-exported through the module's `pub use` (callers
-never touch the host package). The integer ladder
-is *not* here — those are core's, always available.
+There is no package and no `use` here either: float math is the float
+primitives' own ambient member surface — `x.sqrt()` reads like
+`s.len()`, the width is the receiver's (`2.0f64.sqrt()` is the f64
+row, `2.0.sqrt()` the f32 row — unsuffixed literals default f32), and
+the engine executes every call as a per-width native. The full member
+table, the `atan2`/`fma`/`signum` laws, and the constants live in
+[the stdlib reference](../reference/stdlib.md#the-float-math-surface).
+The integer ladder earlier in this chapter is the same shape — members
+on the primitive's own body, always available.
 
 ## `json` — encode and decode
 
@@ -458,7 +460,7 @@ byte streams — in [async: futures and await](async.md).
 ```rut
 use core::{ panic };
 use strbuild::{ StringBuilder };
-use calc::{ math };
+use core::math::{ PI };
 use ink::{ Logger };
 
 // assert is plain rut code now: the helper a package writes over panic
@@ -487,12 +489,11 @@ entry fn main() {
     let s = b.build();
     log.info(s);
 
-    // calc's generic float surface — the module qualifies the members
-    // (the width falls out of the argument); the constants ride the
-    // module's pub use re-export
-    let d = math::sqrt(2.0f64);
-    let f = math::sqrt(2.0);
-    log.info(f"sqrt2 f64~{d} f32~{f} pi={math::PI}");
+    // the float's own members — the width rides the receiver; the
+    // constants are core's module consts
+    let d = 2.0f64.sqrt();
+    let f = 2.0.sqrt();
+    log.info(f"sqrt2 f64~{d} f32~{f} pi={PI}");
 
     // assert: the bug-catcher this file wrote itself
     assert(v.len() == 2, "the array should hold two");

@@ -1,7 +1,8 @@
 //! The closed-union dispatch: `typeid T == typeid <prim>` folds (the
 //! static type question answers at compile time), and the if lowerings
 //! prune the dead arm of a folded condition, which then neither
-//! compiles nor typechecks. The pair is `calc`'s `sqrt<T>` shape: a
+//! compiles nor typechecks. The pair is the closed-union shape (the
+//! json pkg's `JsonSerialize` bounds are the living example): a
 //! generic body over `T requires f32 | f64` routes per member, and the
 //! live arm may name members the dead one could not (an f64-only fn in
 //! the f64 arm). Literal-true conditions keep today's both-arms

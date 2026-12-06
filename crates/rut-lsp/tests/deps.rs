@@ -4,7 +4,7 @@
 //! keys' loud refusals, the host shapes), the lock's pin stamping (and
 //! a missing row staying honest `null`), the dev-deps rows, and the
 //! named-dep mounts the walk lays down (impl methods riding the dep
-//! index, the surface `pub const` rows, the mod-path stamps).
+//! index, the host fns, the mod-path stamps).
 
 mod common;
 
@@ -173,30 +173,29 @@ fn a_malformed_lock_hints_the_error_not_silent_pins() {
 }
 
 #[test]
-fn the_retired_keys_refuse_loudly_and_calc_host_parses() {
+fn the_retired_keys_refuse_loudly_and_core_host_parses() {
     // the consts RETIRED from the manifest: the ONE grammar refuses
-    // the key loudly, naming the surface spelling — no lane
-    // grandfathered. The real calc_host manifest — the surface consts
-    // are the one spelling now — parses clean.
+    // the key loudly — no lane grandfathered. The real core_host
+    // manifest — fns only, no const rows — parses clean.
     let mut s = S::boot();
-    let calc_host = include_str!("../../../rut/calc_host/rut.jsonc");
-    let t = s.parse_manifest(calc_host);
-    assert_eq!(t["name"], "calc_host");
+    let core_host = include_str!("../../../rut/core_host/rut.jsonc");
+    let t = s.parse_manifest(core_host);
+    assert_eq!(t["name"], "core_host");
     assert_eq!(
         t["entries"],
-        serde_json::json!([{ "path": "src/calc.d.rut", "mode": "Decl" }]),
+        serde_json::json!([{ "path": "src/core.d.rut", "mode": "Decl" }]),
         "the host surface: decl mode, no body — {}",
         t["entries"]
     );
-    // the refusal names the fix: the surface `pub const` row
+    // the refusal names the law: a host surface carries fns only
     let bad = s.parse_manifest(
-        r#"{"name": "calc_host", "type": "host", "consts": {"PI": 3.141592653589793}}"#,
+        r#"{"name": "sample_host", "type": "host", "consts": {"PI": 3.141592653589793}}"#,
     );
     let err = bad["error"].as_str().unwrap();
     assert!(
         err.contains("consts: retired")
-            && err.contains("declare `pub const NAME: f64 = <literal>;` in the surface"),
-        "the refusal names the fix: {err}"
+            && err.contains("a host surface declares `pub host fn` rows only"),
+        "the refusal names the law: {err}"
     );
     // the wire pair parses on the ONE grammar — the packer stamps it
     // and the bundle reader gates on it (legal-optional)
@@ -204,7 +203,7 @@ fn the_retired_keys_refuse_loudly_and_calc_host_parses() {
     assert_eq!(t["name"], "x", "{t}");
     // the retired `namespace` key refuses loudly, naming the spellings
     // that replaced it
-    let bad = s.parse_manifest(&calc_host.replace(
+    let bad = s.parse_manifest(&core_host.replace(
         "\"type\": \"host\",",
         "\"type\": \"host\",\n  \"namespace\": \"Math\",",
     ));
@@ -269,23 +268,24 @@ fn cache_path_hashes_the_url_not_the_bytes() {
 // ---- the named-dep mounts the walk lays down ----
 
 #[test]
-fn a_host_surface_mount_indexes_the_lets_and_fns() {
+fn a_host_surface_mount_indexes_the_fns() {
     // the walk mounts a host pkg's `.d.rut` surface named: the flat
-    // fns AND the surface `pub const` rows ride the ordinary paths (the
-    // `use calc_host::{ PI }` form indexes exactly as authored source;
-    // `inf` spells the non-finite literal)
+    // fns ride the ordinary paths (the `use strbuild_host::{ sb_new }`
+    // form indexes exactly as authored source — the strbuild_host
+    // shape: `pub host fn` rows only; a surface const refuses at the
+    // lowering, the host-const lane died with calc_host)
     let mut io = MemIo::default();
     io.put(
-        "/ws/calchost/rut.jsonc",
-        "{\n  \"name\": \"calchost\",\n  \"type\": \"host\"\n}\n",
+        "/ws/strbuild_host/rut.jsonc",
+        "{\n  \"name\": \"strbuild_host\",\n  \"type\": \"host\"\n}\n",
     );
     io.put(
-        "/ws/calchost/src/mod.d.rut",
-        "pub host fn sqrt(x: f64) -> f64;\npub const PI: f64 = 3.141592653589793;\npub const INFINITY: f64 = inf;\n",
+        "/ws/strbuild_host/src/mod.d.rut",
+        "pub host fn sb_new(cap: i32) -> opaque;\npub host fn sb_len(b: opaque) -> i32;\n",
     );
     io.put(
         "/ws/proj/rut.jsonc",
-        "{\n  \"name\": \"proj\",\n  \"deps\": {\"calchost\": {\"path\": \"/ws/calchost\"}}\n}\n",
+        "{\n  \"name\": \"proj\",\n  \"deps\": {\"strbuild_host\": {\"path\": \"/ws/strbuild_host\"}}\n}\n",
     );
     io.put("/ws/proj/src/mod.rut", "fn main() -> nil {\n}\n");
     let io = Rc::new(io);
@@ -293,35 +293,27 @@ fn a_host_surface_mount_indexes_the_lets_and_fns() {
     let out = s.resolve(&["/ws/proj"]);
     assert_eq!(out["missing"].as_array().unwrap().len(), 0, "{out}");
 
-    // the brace tier offers the fns and the consts (PI a constant)
+    // the brace tier offers the fns
     let uri = "file:///t/main.rut";
-    let items = s.complete_pos(uri, "use calchost::{", 0, 15);
+    let items = s.complete_pos(uri, "use strbuild_host::{", 0, 19);
     let ls = labels(&items);
-    assert!(ls.contains(&"sqrt"), "the surface fns complete: {ls:?}");
-    assert!(ls.contains(&"PI"), "the surface consts complete: {ls:?}");
+    assert!(ls.contains(&"sb_new"), "the surface fns complete: {ls:?}");
+    assert!(ls.contains(&"sb_len"), "every flat row completes: {ls:?}");
     assert!(
-        ls.contains(&"INFINITY"),
-        "the inf literal indexes like any float: {ls:?}"
-    );
-    let pi = item(&items, "PI");
-    assert_eq!(pi["kind"], k::CONSTANT, "{}", pi);
-    // the verbatim head rides the detail: the spelled `pub` + the row
-    let detail = pi["detail"].as_str().unwrap();
-    assert!(
-        detail.starts_with("pub const PI: f64 = 3.141592653589793"),
-        "the verbatim row: {detail}"
+        !ls.contains(&"PI"),
+        "no invented consts (the host-const lane is gone): {ls:?}"
     );
 
     // the leaf resolves into the surface (F12 lands in the dep's file)
     let hits = s.def_in(
         uri,
-        "use calchost::{ PI };\nfn main() -> nil {\n}\n",
-        "{ PI }",
+        "use strbuild_host::{ sb_new };\nfn main() -> nil {\n}\n",
+        "{ sb_new }",
         1,
         2,
     );
     assert_eq!(hits.len(), 1, "{hits:?}");
-    assert_eq!(hits[0]["uri"], "file:///ws/calchost/src/mod.d.rut");
+    assert_eq!(hits[0]["uri"], "file:///ws/strbuild_host/src/mod.d.rut");
 }
 
 #[test]

@@ -34,20 +34,20 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     )
 }
 
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
+/// [`compiled`] with the host surface offered: core auto-rides, the
 /// ordinary pkg).
 #[allow(dead_code)]
 fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
-            // the root DECLARES its calc use (the structural form; the
+            // the root DECLARES its host-surface use (the structural form; the
             // offer stays the walked tree pkg)
             .bundle(
                 rut_driver::BundleBuilder::module(spec, src, Mode::Impl)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"]))
+                    .manifest(rut_driver::Manifest::lib(spec, &["strbuild_host"]))
                     .pkg(
-                        rut_native::tree_pkg("calc_host")
-                            .expect("the toolchain tree's rut/calc_host"),
+                        rut_native::tree_pkg("strbuild_host")
+                            .expect("the toolchain tree's rut/strbuild_host"),
                     )
                     .build(),
             )
@@ -473,10 +473,15 @@ fn stale_versions_reject_stale_artifacts() {
     // and the probe opcodes 39/40 are withdrawn — the v12 precedent);
     // v33 the one-construction law — the surface type row drops its
     // `newtype` byte (no call form survives); v34 the const field law
-    // — each `Data` field row gains one byte after the vis byte
+    // — each `Data` field row gains one byte after the vis byte;
+    // v35 the float math law — the float primitives' own ambient
+    // member surface (the 54 float `Nat` rows append at the tail —
+    // compatible alone; the 27 member names append at `WELL_KNOWN`'s
+    // tail, and the name table's instance-local-tail serialization
+    // re-bases every local id, so the bump refuses the stale bytes)
     let out = compiled("app_main", "entry fn main() -> i32 { return 4; }");
     let prog = out.program.expect("program");
     let bytes = rut_core::binary::encode(&prog);
-    assert_eq!(&bytes[4..8], &34u32.to_le_bytes(), "the header carries v34");
+    assert_eq!(&bytes[4..8], &35u32.to_le_bytes(), "the header carries v35");
     assert!(rut_core::binary::decode(&bytes).is_ok());
 }

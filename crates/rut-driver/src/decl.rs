@@ -22,17 +22,12 @@
 //! sites into the host future and the embedder registers the row
 //! family with `rut_vm::register_async!`.
 //!
-//! A surface `pub const` lowers as a CONST: every `ModuleConst` whose
-//! type is `f64` (spelled or inferred off a float literal) and whose
-//! initializer is a float literal — or its negation, `inf`/`-inf`
-//! included — folds into the host body's const rows (the literal-only
-//! law, D3: the surface computes nothing). Anything else refuses
-//! loudly at the lowering; one const, one name — a `const` spelling a
-//! name another module of the same pkg already folded is the loud
-//! refusal (the rows bind BARE at the pkg's root). The manifest's
-//! `consts` table is RETIRED: the grammar refuses the key everywhere
-//! (no lane grandfathered) — the surface `pub const` is the one
-//! spelling.
+//! A host surface carries `pub host fn` rows ONLY: the surface-const
+//! lane died with `calc_host` (its one consumer), so a `pub const` in
+//! a `.d.rut` is the loud refusal — the constants live in a lib
+//! module as ordinary module consts (core's `math` is the spelling).
+//! The manifest's `consts` table is RETIRED: the grammar refuses the
+//! key everywhere (no lane grandfathered).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -92,6 +87,24 @@ fn crossing_ret_ty(name: &str) -> Option<TypeId> {
     })
 }
 
+/// The host-surface const refusal — the lane died with `calc_host`
+/// (its one consumer), so a surface `const` names the law: the rows
+/// are `pub host fn` only, constants live in a lib module.
+fn refuse_const_rows(ast: &Ast, items: &[ItemRef], display: &str) -> Result<(), String> {
+    for &it in items {
+        let ItemRef::ModuleConst(h) = it else {
+            continue;
+        };
+        let name = ast.name(h.get(ast).name.ident).to_string();
+        return Err(format!(
+            "{display}: `const {name}` — a host surface declares `pub host fn` rows \
+             only; the host-surface const lane is gone (declare the constants in \
+             a lib module, as ordinary module consts)"
+        ));
+    }
+    Ok(())
+}
+
 /// Render a host signature's type node as text for diagnostics — a
 /// host signature is bare names over the crossing set; a nested shape
 /// reports as such. `?T` renders as `?` + its inner's text (the answer
@@ -143,23 +156,13 @@ pub(crate) fn lower_decl_module(
     }
     let ast = p.ast();
     let mut host_funcs: Vec<HostRow> = Vec::new();
-    let mut consts: Vec<(String, TypeId, u64)> = Vec::new();
     // first mount wins, mirrored in the lowering: a repeated
     // `mod NAME;` names the same mounted child — lower it once
     let mut lowered: BTreeSet<String> = BTreeSet::new();
-    lower_module(
-        ast,
-        "",
-        children,
-        origin,
-        &mut host_funcs,
-        &mut consts,
-        &mut lowered,
-    )?;
+    lower_module(ast, "", children, origin, &mut host_funcs, &mut lowered)?;
     Ok(Mounted {
         body: MountedBody::Host {
             host_funcs,
-            consts,
             root_surface: Some(src.to_string()),
         },
         mods: children.clone(),
@@ -168,10 +171,11 @@ pub(crate) fn lower_decl_module(
 }
 
 /// One const row as the lowering folds it: the f64 bits of a float
-/// literal (or its negation) — `None` when the shape is not one. This
-/// is the literal-only law's READ side: `f32`-suffixed literals are
-/// not the family (f64 end-to-end), and any other expression computes
-/// something — the surface computes nothing.
+/// literal (or its negation) — `None` when the shape is not one. The
+/// LIB module-const lane's read side (`compile/program.rs`'s surface
+/// fold): a float literal — or its negation, `inf`/`-inf` included —
+/// is the one shape that rides; anything else computes something and
+/// stays off the wire.
 pub(crate) fn const_lit_bits(ast: &Ast, e: ExprRef) -> Option<u64> {
     match e {
         ExprRef::Lit(h) => match &h.get(ast).lit {
@@ -190,57 +194,6 @@ pub(crate) fn const_lit_bits(ast: &Ast, e: ExprRef) -> Option<u64> {
         }
         _ => None,
     }
-}
-
-/// The surface-const law's refusal text — one sentence, every shape
-/// (a non-`f64` type, a non-literal initializer, an `f32` literal).
-/// `lead` names the offender (`const X: i64` / `const X`).
-fn const_law(display: &str, lead: &str) -> String {
-    format!(
-        "{display}: `{lead}` — a surface const is a FLOAT LITERAL \
-         (f64, `inf`/`-inf` allowed); the surface computes nothing"
-    )
-}
-
-/// Fold one module's `const` items into const rows: the type must be
-/// `f64` (spelled or inferred off the literal — the family is f64
-/// end-to-end), the initializer a float literal or its negation.
-/// Names ride BARE at the pkg's root, so one name folds ONCE across
-/// the whole pkg — a second `const` of an already-folded name (here or
-/// in a sibling module) is the loud refusal, mod path aside.
-fn lower_const_rows(
-    ast: &Ast,
-    items: &[ItemRef],
-    display: &str,
-    consts: &mut Vec<(String, TypeId, u64)>,
-) -> Result<(), String> {
-    for &it in items {
-        let ItemRef::ModuleConst(h) = it else {
-            continue;
-        };
-        let mc = h.get(ast);
-        let name = ast.name(mc.name.ident).to_string();
-        if let Some(t) = mc.ty {
-            let tyname = ty_text(ast, t);
-            if tyname != "f64" {
-                return Err(const_law(display, &format!("const {name}: {tyname}")));
-            }
-        }
-        let Some(bits) = const_lit_bits(ast, mc.init) else {
-            // inferred-off-the-literal covers the untyped spelling;
-            // everything else — a call, an arithmetic shape, an `f32`
-            // literal, an int/str/bool — refuses here
-            return Err(const_law(display, &format!("const {name}")));
-        };
-        if consts.iter().any(|(n, _, _)| *n == name) {
-            return Err(format!(
-                "{display}: `const {name}` — the const `{name}` is already declared in this \
-                 pkg (one const, one name; the rows bind bare at the pkg's root)"
-            ));
-        }
-        consts.push((name, TY_F64, bits));
-    }
-    Ok(())
 }
 
 /// One module's `host fn` rows, off the module's OWN items — the
@@ -311,7 +264,8 @@ fn lower_rows_in(
 }
 
 /// Lower one module of the surface tree: its own `host fn`s as
-/// path-carrying rows and its `const` items as const rows, then each
+/// path-carrying rows (a surface `const` is the loud refusal — the
+/// host-surface const lane is gone), then each
 /// `mod NAME;` recursed (first mount wins — a repeated declaration
 /// lowers its child once, `lowered` tracking the paths already
 /// walked). `display` is the declaring file's diagnostics name (the
@@ -324,7 +278,6 @@ fn lower_module(
     children: &BTreeMap<String, ModSource>,
     origin: &str,
     rows: &mut Vec<HostRow>,
-    consts: &mut Vec<(String, TypeId, u64)>,
     lowered: &mut BTreeSet<String>,
 ) -> Result<(), String> {
     let display = if path.is_empty() {
@@ -333,7 +286,7 @@ fn lower_module(
         format!("{path}/{DECL_CHILD_FILE}")
     };
     lower_rows(ast, path, &display, rows)?;
-    lower_const_rows(ast, ast.root().items(ast), &display, consts)?;
+    refuse_const_rows(ast, ast.root().items(ast), &display)?;
     for it in ast.root().items(ast).to_vec() {
         match it {
             ItemRef::ModDecl(h) => {
@@ -360,15 +313,7 @@ fn lower_module(
                         msgs.join("; ")
                     ));
                 }
-                lower_module(
-                    cp.ast(),
-                    &child_path,
-                    children,
-                    origin,
-                    rows,
-                    consts,
-                    lowered,
-                )?;
+                lower_module(cp.ast(), &child_path, children, origin, rows, lowered)?;
             }
             _ => continue,
         }

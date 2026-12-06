@@ -43,40 +43,42 @@ fn compiles_clean(src: &str, man: Option<&str>) -> bool {
     msgs.is_empty()
 }
 
-const INK_CALC_SRC: &str = r#"
+const INK_JSON_SRC: &str = r#"
 use ink::{ Logger };
-use calc::{ math };
+use strbuild::{ StringBuilder };
 entry fn main() -> nil {
     let log = Logger::new("envelope");
-    log.info(f"sqrt={math::sqrt(4.0)} pi={math::PI}");
+    let b = StringBuilder::new();
+    b.append("envelope");
+    log.info(f"len={b.len()}");
 }
 "#;
 
 #[test]
 fn the_default_manifest_declares_the_offered_lib_names() {
     // plain compile: the host-side default names EVERY offered lib,
-    // so a use of ink + calc (both std heads) compiles clean — the
+    // so a use of ink + strbuild (both std heads) compiles clean — the
     // smoke's 26 programs ride exactly this lane
     assert!(
-        compiles_clean(INK_CALC_SRC, None),
+        compiles_clean(INK_JSON_SRC, None),
         "the default lane declares the std uses: {}",
-        compile_envelope(INK_CALC_SRC, None)
+        compile_envelope(INK_JSON_SRC, None)
     );
 }
 
 #[test]
 fn a_manifest_lane_use_outside_the_set_is_d5_host_clause() {
-    // the page's manifest names ONLY ink: calc stays mounted (the
+    // the page's manifest names ONLY ink: strbuild stays mounted (the
     // world offers it) but undeclared by main → D5, and main is a hand
     // offer, so the host clause renders
     let env = compile_envelope(
-        INK_CALC_SRC,
+        INK_JSON_SRC,
         Some(r#"{"name": "main", "deps": {"ink": {"path": "../ink"}}}"#),
     );
     let msgs = diag_msgs(&env);
     assert!(
-        msgs.iter().any(|m| m.contains("cannot resolve `calc`")
-            && m.contains("`calc` is mounted in this program (offered by the host)")
+        msgs.iter().any(|m| m.contains("cannot resolve `strbuild`")
+            && m.contains("`strbuild` is mounted in this program (offered by the host)")
             && m.contains("`main` does not declare it")),
         "{msgs:?}"
     );
@@ -87,9 +89,9 @@ fn a_manifest_lane_use_inside_the_set_compiles() {
     // the same manifest naming BOTH heads: declared, green — the door
     // never loosens beyond what the page spelled
     assert!(compiles_clean(
-        INK_CALC_SRC,
+        INK_JSON_SRC,
         Some(
-            r#"{"name": "main", "deps": {"ink": {"path": "../ink"}, "calc": {"path": "../calc"}}}"#
+            r#"{"name": "main", "deps": {"ink": {"path": "../ink"}, "strbuild": {"path": "../strbuild"}}}"#
         ),
     ));
 }

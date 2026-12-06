@@ -74,10 +74,10 @@ fn mount_std(s: &mut S) {
         include_str!("../../../rut/flow/src/mod.rut"),
     );
     s.index_mod_at(
-        "rut/calc/src/mod.rut",
-        "calc",
+        "rut/strbuild/src/mod.rut",
+        "strbuild",
         "",
-        include_str!("../../../rut/calc/src/mod.rut"),
+        include_str!("../../../rut/strbuild/src/mod.rut"),
     );
     s.index_mod_at(
         "rut/json/src/mod.rut",
@@ -99,7 +99,7 @@ fn mount_std(s: &mut S) {
 /// one move (the auto-import tier's live gate beside its offers)
 fn std_io_world() -> (Rc<MemIo>, String) {
     let mut io = MemIo::default();
-    let four = ["flow", "calc", "json", "ink"];
+    let four = ["flow", "strbuild", "json", "ink"];
     let deps = format!(
         "{{{}}}",
         four.iter()
@@ -114,7 +114,10 @@ fn std_io_world() -> (Rc<MemIo>, String) {
     io.put("/ws/proj/src/mod.rut", "fn main() -> nil {\n}\n");
     let srcs: &[(&str, &str)] = &[
         ("flow", include_str!("../../../rut/flow/src/mod.rut")),
-        ("calc", include_str!("../../../rut/calc/src/mod.rut")),
+        (
+            "strbuild",
+            include_str!("../../../rut/strbuild/src/mod.rut"),
+        ),
         ("json", include_str!("../../../rut/json/src/mod.rut")),
         ("ink", include_str!("../../../rut/ink/src/mod.rut")),
     ];
@@ -781,6 +784,49 @@ fn str_type_methods_complete_after_colon_colon_only() {
     );
 }
 
+#[test]
+fn float_receiver_completes_the_math_surface() {
+    // the embedded core's `primitive f64`/`f32` bodies supply the
+    // member list — the receiver tier offers every float math member;
+    // all take `self`, so `f64::` offers NOTHING (the `::` tier's
+    // takes_self skip — no type-method exists on the floats)
+    let mut s = S::boot();
+    let src = "fn f(x: f64) -> f64 { return x.sq; }\n";
+    let items = s.complete_at("file:///t/main.rut", src, "x.sq", 1);
+    let ls = labels(&items);
+    assert!(ls.contains(&"sqrt"), "the f64 receiver offers sqrt: {ls:?}");
+    // the full surface rides the receiver tier — sqrt..signum, 27 rows
+    let src = "fn f(x: f64) -> f64 { return x. }\n";
+    let items = s.complete_at("file:///t/main.rut", src, "x.", 1);
+    let ls = labels(&items);
+    for want in [
+        "sqrt", "floor", "ceil", "round", "trunc", "exp", "ln", "log2", "log10", "sin", "cos",
+        "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "pow", "atan2", "hypot", "copysign",
+        "fma", "abs", "min", "max", "signum",
+    ] {
+        assert!(
+            ls.contains(&want),
+            "the receiver tier offers `{want}`: {ls:?}"
+        );
+    }
+    // the f32 twin: the same shape, the width the receiver's
+    let src = "fn f(x: f32) -> f32 { return x.h; }\n";
+    let items = s.complete_at("file:///t/main.rut", src, "x.h", 1);
+    let ls = labels(&items);
+    assert!(
+        ls.contains(&"hypot"),
+        "the f32 receiver offers hypot: {ls:?}"
+    );
+    // `f64::` offers nothing — every member takes `self`
+    let src = "fn f() -> f64 { let a = f64::; return a; }\n";
+    let items = s.complete_at("file:///t/main.rut", src, "f64::", 1);
+    assert!(
+        items.is_empty(),
+        "`f64::` offers nothing (all members take self): {:?}",
+        labels(&items)
+    );
+}
+
 // ---- the use-path tiers ----
 
 #[test]
@@ -794,7 +840,7 @@ fn use_path_completion_lists_the_chain_module_names() {
     let uri = "file:///t/main.rut";
     let items = s.complete_pos(uri, "use ", 0, 4);
     let ls = labels(&items);
-    for want in ["flow", "core", "calc", "json"] {
+    for want in ["flow", "core", "strbuild", "json"] {
         assert!(ls.contains(&want), "module `{want}` completes: {ls:?}");
     }
     let flow = item(&items, "flow");
@@ -828,33 +874,35 @@ fn use_path_completion_lists_the_modules_exports() {
 
 both_uri_shapes! {
 #[test]
-fn use_path_completion_lists_the_dep_consts_and_mods() {
-    // a dep index (the calc_host shape: surface `pub const` rows) + a
-    // mod-carrying dep (the calc shape): the names tier offers the
-    // lets and the dep's `pub mod` children
+fn use_path_completion_lists_the_dep_fns_and_mods() {
+    // a dep index (the host-surface shape: `pub host fn` rows — a
+    // host surface carries no consts, the host-const lane died with
+    // calc_host) + a mod-carrying dep: the names tier offers the fns
+    // and the dep's `pub mod` children
     let mut s = S::boot();
     s.index_mod_at(
-        "file:///deps/calc_host.d.rut",
-        "calc_host",
+        "file:///deps/strbuild_host.d.rut",
+        "strbuild_host",
         "",
-        "pub host fn sqrt(x: f64) -> f64;\npub const PI: f64 = 3.141592653589793;\n",
+        "pub host fn append(b: str) -> str;\n",
     );
-    s.index_mod_at("file:///deps/calc/mod.rut", "calc", "", "pub mod math;\n");
+    s.index_mod_at("file:///deps/gadgets/mod.rut", "gadgets", "", "pub mod math;\n");
     s.index_mod_at(
-        "file:///deps/calc/math.rut",
-        "calc",
+        "file:///deps/gadgets/math.rut",
+        "gadgets",
         "math",
-        "pub use calc_host::{ PI };\npub fn sqrt(x: f64) -> f64 { return x; }\n",
+        "pub fn deg(x: i32) -> i32 { return x; }\n",
     );
     let uri = "file:///t/main.rut";
-    let items = s.complete_pos(uri, "use calc_host::", 0, 15);
+    let items = s.complete_pos(uri, "use strbuild_host::", 0, 18);
     let ls = labels(&items);
-    assert!(ls.contains(&"sqrt"), "the module's fns complete: {ls:?}");
-    assert!(ls.contains(&"PI"), "the surface consts complete: {ls:?}");
-    let pi = item(&items, "PI");
-    assert_eq!(pi["kind"], k::CONSTANT, "{}", pi);
-    // the dep's mod tree walks: `use calc::` offers the `pub mod` child
-    let items = s.complete_pos(uri, "use calc::", 0, 10);
+    assert!(ls.contains(&"append"), "the module's fns complete: {ls:?}");
+    assert!(
+        !ls.contains(&"LIMIT"),
+        "no invented consts (the host-const lane is gone): {ls:?}"
+    );
+    // the dep's mod tree walks: `use gadgets::` offers the `pub mod` child
+    let items = s.complete_pos(uri, "use gadgets::", 0, 13);
     assert!(
         offers(&items, "math"),
         "the pub mod child completes: {:?}",
@@ -1157,28 +1205,28 @@ fn colon2_completion_lists_the_enum_members() {
 both_uri_shapes! {
 #[test]
 fn colon2_completion_lists_the_dep_module_statics() {
-    // `math::⏐` over the calc dep's stamped module index — the
+    // `math::⏐` over a dep's stamped module index — the
     // module's pub fns and its re-exported consts
     let mut s = S::boot();
-    s.index_mod_at("file:///deps/calc/mod.rut", "calc", "", "pub mod math;\n");
+    s.index_mod_at("file:///deps/gadgets/mod.rut", "gadgets", "", "pub mod math;\n");
     s.index_mod_at(
-        "file:///deps/calc/math.rut",
-        "calc",
+        "file:///deps/gadgets/math.rut",
+        "gadgets",
         "math",
-        "pub use calc_host::{ PI };\npub fn sqrt(x: f64) -> f64 { return x; }\n",
+        "pub use strbuild_host::{ LIMIT };\npub fn deg(x: f64) -> f64 { return x; }\n",
     );
     let uri = "file:///t/main.rut";
-    let src = "use calc::{ math };\nentry fn main() -> nil {\n    let x = math::\n}\n";
+    let src = "use gadgets::{ math };\nentry fn main() -> nil {\n    let x = math::\n}\n";
     let items = s.complete_at(uri, src, "math::", 1);
     let ls = labels(&items);
-    assert!(ls.contains(&"sqrt"), "the module's fns complete: {ls:?}");
+    assert!(ls.contains(&"deg"), "the module's fns complete: {ls:?}");
     assert!(
-        ls.contains(&"PI"),
+        ls.contains(&"LIMIT"),
         "the pub use's re-exported names complete: {ls:?}"
     );
-    let sqrt = item(&items, "sqrt");
+    let sqrt = item(&items, "deg");
     assert_eq!(sqrt["kind"], k::FUNCTION, "{}", sqrt);
-    let pi = item(&items, "PI");
+    let pi = item(&items, "LIMIT");
     assert_eq!(
         pi["kind"],
         k::CLASS,
@@ -1582,7 +1630,7 @@ fn ctor_member_call_binding_completes_the_ink_surface() {
         );
     }
     // the bare tier's free fns never dump into a member position
-    // (calc's `abs` rides the same fixture chain)
+    // (the strbuild dep's fns ride the same fixture chain)
     assert!(!ls.contains(&"abs"), "no free-fn dump after a dot: {ls:?}");
 }
 
@@ -2186,10 +2234,9 @@ fn an_auto_import_tier_offers_no_foreign_module_const() {
     // does not cross package surfaces; it binds only inside its own
     // package" — probed live: the run errors naming exactly that). The
     // tier's lets loop rides `pkg::same_pkg`: only the asking file's
-    // own package answers a const (a HOST surface's folded consts stay —
-    // `use calc_host::{ PI }` compiles, the book's documented
-    // spelling). The types and fns loops are untouched: pub types and
-    // fns DO cross packages (the control).
+    // own package answers a const (a host surface carries none — the
+    // host-const lane died with calc_host). The types and fns loops
+    // are untouched: pub types and fns DO cross packages (the control).
     let (mut s, _io) = rut_new::boot();
     let uri = rut_new::at("src/child/mod.rut");
     let src = "fn k() -> f64 { return CP }\n";
@@ -2216,7 +2263,8 @@ fn a_qualified_use_tier_answers_no_foreign_module_const() {
     // law 6 / F82: `use calc::math::{CP⏐` — the walked surface's Let
     // rows rode the enumeration, answering `CPI` — the leaf import the
     // compiler refuses (the same crossing law as F81). The Const push
-    // rides `pkg::same_pkg` (a host surface's folded consts stay);
+    // rides `pkg::same_pkg` (a host surface carries no consts — the
+    // host-const lane died with calc_host);
     // the walked pub fn still answers (the control).
     let (mut s, _io) = rut_new::boot();
     let uri = rut_new::at("src/child/mod.rut");

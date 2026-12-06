@@ -117,7 +117,7 @@ fn book_blocks_compile_and_run() {
             // the book's host lane: offer what the block names — and
             // DECLARE what was offered on the root (the structural
             // form the wasm host stamps; the world's heads are the
-            // declaration's rows, calc included)
+            // declaration's rows)
             let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
             let mut program = rut_driver::Bundle::builder();
             let mut heads: Vec<&str> = Vec::new();
@@ -131,8 +131,6 @@ fn book_blocks_compile_and_run() {
                 ("futures", "rut/futures"),
                 ("http_host", "rut/http_host"),
                 ("http", "rut/http"),
-                ("calc", "rut/calc"),
-                ("calc_host", "rut/calc_host"),
             ] {
                 if body.contains(&format!("use {name}::")) {
                     let walked = rut_native::dir_pkgs(&tree.join(dir))
@@ -196,7 +194,6 @@ fn book_blocks_compile_and_run() {
                 &ctx,
                 rut_std::logger::pkg(move |msg| sink.borrow_mut().push(msg.to_string())),
             );
-            hosts.install_host_pkg(&ctx, rut_std::math::pkg());
             hosts.install_host_pkg(&ctx, rut_std::async_host::pkg());
             hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
             let mut vm = match rut_vm::interp::Vm::builder()

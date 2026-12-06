@@ -818,8 +818,9 @@ fn primitive_type_token_hover() {
     // M7, post re-spell: `i32` in type position renders the rich DECL
     // — the width declares a body now, and a surface decl wins over
     // the static blurb (the same precedence `str` pins below). The
-    // body-less primitives (`bool`, the floats) keep the blurb —
-    // pinned by primitive_bool_and_float_hover.
+    // body-less primitives (`bool`) keep the blurb — pinned by
+    // primitive_bool_and_float_hover; the floats declare the math
+    // surface now, so they ride the rich decl too.
     let mut s = S::boot();
     let src = "fn f(x: i32) -> i32 { return x; }\n";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "i32", 1));
@@ -845,8 +846,12 @@ fn primitive_bool_and_float_hover() {
     let src = "fn f(b: bool, w: f64) -> f64 { return w; }\n";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "bool", 1));
     assert!(md.contains("true` / `false"), "{md}");
+    // the floats declare the math surface now — the rich DECL wins
+    // (the same precedence i32 pins above); the members render
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "f64", 1));
-    assert!(md.contains("binary64"), "{md}");
+    assert!(md.contains("primitive f64 {"), "{md}");
+    assert!(md.contains("fn sqrt(self) -> f64"), "{md}");
+    assert!(md.contains("fn signum(self) -> f64"), "{md}");
 }
 
 #[test]
@@ -1012,25 +1017,19 @@ fn host_fn_surface_signature_cuts_at_its_own_semicolon() {
 
 both_uri_shapes! {
 #[test]
-fn host_fn_hover_via_the_calc_fixture_has_no_next_decl_artifact() {
-    // calc rides the PUBLIC dep lane — the repo's own source mounted
-    // as a fixture (the root shell + the math module beside it),
-    // exactly what the walk indexes; the hover markdown carries the
-    // clean signature only
+fn dep_fn_hover_via_the_gadgets_fixture_has_no_next_decl_artifact() {
+    // a dep rides the PUBLIC index lane — fixture source mounted
+    // (the root shell + the math module beside it), exactly what the
+    // walk indexes; the hover markdown carries the clean signature only
     let mut s = S::boot();
+    s.index_mod_at("rut/gadgets/src/mod.rut", "gadgets", "", "pub mod math;\n");
     s.index_mod_at(
-        "rut/calc/src/mod.rut",
-        "calc",
-        "",
-        include_str!("../../../rut/calc/src/mod.rut"),
-    );
-    s.index_mod_at(
-        "rut/calc/src/math.rut",
-        "calc",
+        "rut/gadgets/src/math.rut",
+        "gadgets",
         "math",
-        include_str!("../../../rut/calc/src/math.rut"),
+        "pub fn abs<T requires f32 | f64>(x: T) -> T {\n    return x;\n}\npub fn floor(x: f64) -> f64 {\n    return x;\n}\n",
     );
-    let src = "use calc::math::{ abs };\nfn go(x: f64) -> f64 {\n    return abs(x);\n}\n";
+    let src = "use gadgets::math::{ abs };\nfn go(x: f64) -> f64 {\n    return abs(x);\n}\n";
     let h = s.hover_at("file:///t/hov.rut", src, "abs", 1);
     let md = markdown(h);
     assert!(

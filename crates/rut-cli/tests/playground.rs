@@ -42,7 +42,7 @@ fn classics_run_clean() {
         // know them)
         let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         // the classics use the toolchain libs offered from the tree;
-        // calc rides beside; the core prelude auto-offers. The root
+        // the core prelude auto-offers. The root
         // DECLARES its uses structurally — the classic's own rut.jsonc
         // is the manifest (the same file the page's manifest-honoring
         // lane reads), parsed at the door.
@@ -56,7 +56,7 @@ fn classics_run_clean() {
                 .manifest(manifest)
                 .build(),
         );
-        for d in ["rut/ink", "rut/calc"] {
+        for d in ["rut/ink"] {
             let pkgs =
                 rut_native::dir_pkgs(&tree.join(d)).unwrap_or_else(|e| panic!("mount {d}: {e}"));
             for p in pkgs.pkgs() {
@@ -96,7 +96,7 @@ fn classics_run_clean() {
             interrupt_every: 1024,
         };
         // the bindings BEFORE the Vm: the compiled program
-        // carries calc's and ink_host's thunks (mount = declare =
+        // carries ink_host's thunks (mount = declare =
         // install). The log sink discards: the run's truth here is the
         // trap channel, not the bytes.
         // the installs against the offered world's rows snapshot
@@ -108,15 +108,9 @@ fn classics_run_clean() {
                 program = program.pkg(p.clone());
             }
         }
-        let walked = rut_native::dir_pkgs(&tree.join("rut/calc"))
-            .unwrap_or_else(|e| panic!("mount calc: {e}"));
-        for p in walked.pkgs() {
-            program = program.pkg(p.clone());
-        }
         let ctx = program.build().host_pkg_ctx();
         let mut hosts = rut_vm::interp::HostRegistry::new();
         hosts.install_host_pkg(&ctx, rut_std::logger::pkg(|_| {}));
-        hosts.install_host_pkg(&ctx, rut_std::math::pkg());
         let mut vm = match rut_vm::interp::Vm::builder()
             .program(Rc::new(prog))
             .limits(limits)

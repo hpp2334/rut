@@ -62,7 +62,7 @@ fn with_extra(world: &rut_driver::Bundle, extra: rut_driver::Pkg) -> rut_driver:
     program.build()
 }
 
-/// The composed world's pkgs folded into a run chain with the calc_host
+/// The composed world's pkgs folded into a run chain with the host surface
 /// fixture, compiled at `root`.
 fn compiled_world(
     world: &rut_driver::Bundle,
@@ -74,7 +74,8 @@ fn compiled_world(
         .cloned()
         .fold(
             rut_driver::Bundle::builder().pkg(
-                rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"),
+                rut_native::tree_pkg("strbuild_host")
+                    .expect("the toolchain tree's rut/strbuild_host"),
             ),
             |b, p| b.pkg(p),
         )
@@ -495,10 +496,7 @@ fn packaged_generic_owner_serves_consumer_requests() {
         )
         // the consumer declares the heads it names (the nameability
         // law — mounted-but-undeclared is D5)
-        .manifest(rut_driver::Manifest::lib(
-            "consumer",
-            &["pairz", "app", "calc"],
-        ))
+        .manifest(rut_driver::Manifest::lib("consumer", &["pairz", "app"]))
         .build(),
     );
     let got: i64 = run_entry(&session, "consumer", "go2");
@@ -522,7 +520,7 @@ fn packaged_generic_owner_serves_consumer_requests() {
              }\n",
             Mode::Impl,
         )
-        .manifest(rut_driver::Manifest::lib("late", &["pairz", "calc"]))
+        .manifest(rut_driver::Manifest::lib("late", &["pairz"]))
         .build(),
     );
     let g = graph_of(compiled_world(&lone, "late"));

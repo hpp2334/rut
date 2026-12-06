@@ -1,0 +1,20 @@
+// core/math.rut — the math CONSTANTS. Ordinary module consts over
+// f64 literals: the family is f64-only — the width falls out of the
+// float members (`x.sqrt()`), never the constants. Like NAN one
+// module up (`codec.rut`), the names are not ambient: import-gated
+// `use core::math::{ PI }` or qualified `core::math::PI`.
+
+pub const PI: f64 = 3.141592653589793;
+pub const TAU: f64 = 6.283185307179586;
+pub const E: f64 = 2.718281828459045;
+pub const SQRT_2: f64 = 1.4142135623730951;
+pub const LN_2: f64 = 0.6931471805599453;
+pub const LN_10: f64 = 2.302585092994046;
+pub const LOG2_E: f64 = 1.4426950408889634;
+pub const LOG10_E: f64 = 0.4342944819032518;
+pub const INFINITY: f64 = inf;
+pub const NEG_INFINITY: f64 = -inf;
+pub const EPSILON: f64 = 2.220446049250313e-16;
+pub const MAX: f64 = 1.7976931348623157e308;
+pub const MIN: f64 = -1.7976931348623157e308;
+pub const MIN_POSITIVE: f64 = 2.2250738585072014e-308;

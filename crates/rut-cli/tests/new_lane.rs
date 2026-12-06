@@ -22,11 +22,9 @@ const MOD_RUT: &str = include_str!("../template/src/mod.rut");
 const MANIFEST_TEMPLATE: &str = include_str!("../template/rut.jsonc");
 const LOCK_TEMPLATE: &str = include_str!("../template/rut.lock");
 
-/// The eight dep keys the template declares — the swappable std set
+/// The seven dep keys the template declares — the swappable std set
 /// (no `core`, no `*_host`, no `bench_cross`).
-const STD_PKGS: [&str; 8] = [
-    "ink", "flow", "json", "strbuild", "calc", "futures", "http", "sse",
-];
+const STD_PKGS: [&str; 7] = ["ink", "flow", "json", "strbuild", "futures", "http", "sse"];
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("cli-newlane-{tag}"))
@@ -74,8 +72,8 @@ fn scaffold_creates_the_manifest_and_root_module() {
     );
     assert_eq!(
         m.deps.len(),
-        8,
-        "exactly the eight — no core, no *_host, no bench_cross"
+        7,
+        "exactly the seven — no core, no *_host, no bench_cross"
     );
     for pkg in STD_PKGS {
         let dep = m
@@ -270,7 +268,7 @@ fn pins_match_the_frozen_std_snapshot() {
     // each pin against the committed artifact; no table duplication
     let lock_text = std::fs::read_to_string(dir.join("rut.lock")).unwrap();
     let lock = rut_driver::parse_lock(&lock_text).expect("the scaffolded rut.lock parses");
-    assert_eq!(lock.deps().len(), 8, "the lock pins exactly the eight");
+    assert_eq!(lock.deps().len(), 7, "the lock pins exactly the seven");
     // the live tag is DERIVED from the lock's own urls (the cut
     // advances it; nothing here spells a number)
     let tag = lock
@@ -370,14 +368,13 @@ impl BundleServer {
 
 #[test]
 fn scaffolded_project_runs_against_a_local_server() {
-    // the wire: the whole FROZEN snapshot — the eight the manifest
+    // the wire: the whole FROZEN snapshot — the seven the manifest
     // names, plus the host surfaces they can pull (bundles are closed,
     // but the server answers whatever the graph asks). The tag is
     // DERIVED from the scaffold's own lock (the cut advances it).
     // This gate PROVES the pinned std world keeps working: the
-    // envelope's zips are STRICT-CLEAN on the one grammar (the surface
-    // `pub const` rows are the one constants spelling), so calc's `pub
-    // use` re-exports resolve, current pins intact
+    // envelope's zips are STRICT-CLEAN on the one grammar, current
+    // pins intact
     let (_probe_root, probe_dir) = scaffold("e2e-tag", "hello");
     let probe_lock = std::fs::read_to_string(probe_dir.join("rut.lock")).unwrap();
     let tag = rut_driver::parse_lock(&probe_lock)
@@ -470,14 +467,15 @@ fn scaffolded_project_runs_against_a_local_server() {
         "the project stays the three files the scaffold wrote: {listed:?}"
     );
 
-    // the reviewer's probe, STANDING: a consumer that USES calc over
-    // the frozen pins. The v17 envelope's calc_host carries its
-    // constants as surface consts (the one spelling), so `math.rut`'s
-    // `pub use calc_host::{ PI, .. }` re-export resolves and the probe
-    // prints PI and sqrt through the ordinary module path
-    let probe = "use calc::{ math };\nuse ink::{ Logger };\n\nentry fn main() {\n    let log = \
-                 Logger::new(\"probe\");\n    log.info(f\"sqrt={math::sqrt(4.0)} \
-                 pi={math::PI}\");\n}\n";
+    // the reviewer's probe, STANDING: a consumer that USES the float
+    // members and the math consts over the frozen pins. The members
+    // are ambient on the float primitives (core auto-rides — no pin
+    // needed), and `PI` is core's own math module const (import-gated
+    // `use core::math::{ PI }`); the probe prints both
+    let probe =
+        "use core::math::{ PI };\nuse ink::{ Logger };\n\nentry fn main() {\n    let log = \
+                 Logger::new(\"probe\");\n    log.info(f\"sqrt={4.0.sqrt()} \
+                 pi={PI}\");\n}\n";
     std::fs::write(dir.join("src/mod.rut"), probe).unwrap();
     let out = rut_cmd(&root.join("home"), &["run", dir.to_str().unwrap()]);
     assert!(

@@ -1,12 +1,10 @@
 use ink::{ Logger };
-use calc::{ math };
 
-// mathhost — calc's float helpers (abs/min/max/signum) in a hot loop:
-// every call routes through the generic wrapper (one rut-level call,
-// the closed-union dispatch folded per width) into the host crossing
-// (arg Values in, dyn dispatch, body, result back). The host-fn
-// hot-path canary (the hotpath plan): re-bench after any change to
-// call_host / HostRegistry / the join.
+// mathhost — the float members (abs/min/max/signum) in a hot loop:
+// every call lowers to a per-width CallNat native (compiler-lowered,
+// no rut-level call, no host crossing — the receiver's width names
+// the row). The float-Nat hot-path canary (the hotpath plan): re-bench
+// after any change to call_nat / the native float lane.
 // Scale: 1_000_000 iterations x 4 calls. Canonical reference: 3500000.
 
 entry fn main() -> nil {
@@ -18,10 +16,10 @@ entry fn main() -> nil {
         y = y * 0.9999999 + 0.0000002;
         if (x < 0.25) { x = x + 2.75; }
         if (y < 0.10) { y = y + 1.50; }
-        acc = acc + math::abs(x - y);
-        acc = acc + math::min(x, y);
-        acc = acc + math::max(x, y);
-        acc = acc + math::signum(x - y) * 0.5;
+        acc = acc + (x - y).abs();
+        acc = acc + x.min(y);
+        acc = acc + x.max(y);
+        acc = acc + (x - y).signum() * 0.5;
     }
     Logger("app").info(f"CHECKSUM {acc}");
 }

@@ -22,7 +22,7 @@ store (`$RUT_HOME/core/` and `$RUT_HOME/core_host/`):
 | package | kind | carries |
 |---|---|---|
 | `core_host` | host pkg | the engine's stateful rows: `capture_stacktrace` + the `trace_*` reads, `weak_new`/`weak_upgrade`, `run_checkpoint`/`run_cancelled`, `disposal_context` — crossing primitives/`str`/`bytes`/`opaque`/`?T` only |
-| `core` | lib (rut source) | the primitives, the five structs, the intrinsic fns, and `NAN` — over `core_host` |
+| `core` | lib (rut source) | the primitives, the five structs, the intrinsic fns, and the float constants (`NAN` + the `math` family) — over `core_host` |
 
 The **name prelude is exactly the primitive items**: `primitive str`,
 `primitive bytes`, `primitive opaque`, and the integer widths' bodies
@@ -140,9 +140,13 @@ Ambient like the primitives themselves: `x.wrapping_add(y)` needs no
 
 ### Constants
 
-`NAN` (f64) — core's one constant, a declared `pub const NAN: f64 = nan;`,
-behind `use core::{NAN}`. All other float
-constants are `calc_host`'s.
+The float constants are core's own — ordinary module consts over f64
+literals, no package anywhere. `NAN` rides core's root re-export,
+behind `use core::{NAN}`; the `math` family rides its module path —
+import-gated `use core::math::{ PI }` or qualified `core::math::PI`.
+The family is f64-only: the width falls out of the float members
+(`x.sqrt()`), never the constants (the full list lives in
+[the float math surface](#the-float-math-surface)).
 
 ## The swappable set
 
@@ -158,8 +162,6 @@ declaration surface whose bodies the embedder binds.
 | `flow` | rut pkg | the push pipeline (`Flow<E>`, the wrappers — no container dep) |
 | `json` | rut pkg (`strbuild` as a dep) | `encode_json` / `decode_json` / `decode_json_bytes` + the serde interfaces and the wrapper families (the keyed table is the `map` primitive) |
 | `strbuild_host` / `strbuild` | host pkg + rut pkg | the builder rows; the `StringBuilder` struct |
-| `calc` | rut pkg (over `calc_host`) | the generic float surface — the `math` module (`sqrt<T requires f32 \| f64>`, the width falls out of the argument) |
-| `calc_host` | host pkg | the math rows + the `PI` constants (bound bare at its root, re-exported through `calc`'s `math`) |
 | `async_host` / `futures` | host pkg + rut pkg | the launcher rows; `launch_future` / `sleep` |
 | `http_host` / `http` | host pkg (a mod-tree surface: `net/` + `stream/`) + rut pkg | the std HTTP lanes |
 | `sse` | rut pkg (over `http` + `futures`) | the WHATWG `text/event-stream` surface — `EventSource` reconnects + `SseParser` |
@@ -291,19 +293,18 @@ precedent such a family would follow), and the primitive's own pair
 iteration (`for (const (k, v) of m)`) is the walk. Pipelines carry
 element streams; keyed tables are not drained through them.
 
-### `calc` — the generic float surface
+### The float math surface
 
 ```rut
-use calc::{ math };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger::new("t");
     let x = 3.0f64;
     let y = 4.0f64;
-    let d = math::sqrt(x * x + y * y);
-    let a = math::abs(x);
-    let hf = math::sqrt(2.0);              // f32 — the width falls out of the argument
+    let d = (x * x + y * y).sqrt();
+    let a = x.abs();
+    let hf = 2.0.sqrt();                   // f32 — unsuffixed literals default f32
     log.info(f"{d} {a} {hf}");
 }
 ```
@@ -312,21 +313,27 @@ entry fn main() {
 5 3 1.4142135
 ```
 
-The surface is `calc`'s `math` module — bind it (`use calc::{ math }`)
-and reach the members qualified (`math::sqrt(x)`), or spell the path
-fully qualified off the package name (`calc::math::sqrt(x)`, no `use`).
-Functions (each a closed-union generic over `f32 | f64` — the width is
-inferred from the arguments, or spelled `math::sqrt<f32>(x)`): `sqrt`,
+Float math is the float primitives' own ambient member surface — there
+is no package, no `use`, and no host binding anywhere. The members are
+declared on `primitive f32` / `primitive f64` in core's own source, the
+compiler lowers every call to a per-width native (`CallNat`) — the
+width is the RECEIVER's, so `2.0f64.sqrt()` is the f64 row and
+`2.0.sqrt()` the f32 row (unsuffixed literals default f32) — and the
+engine executes the row exactly like every other native member
+(`s.len()`'s lane). The members (27 per width): `sqrt`,
 `floor`, `ceil`, `round`, `trunc`, `exp`, `ln`, `log2`, `log10`, `sin`,
 `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `pow`,
 `atan2`, `hypot`, `copysign`, `fma`, plus the float helpers `abs`,
-`min`, `max`, `signum`. Constants: `math::PI`, `TAU`, `E`, `SQRT_2`,
-`LN_2`, `LN_10`, `LOG2_E`, `LOG10_E`, `INFINITY`, `NEG_INFINITY`,
-`EPSILON`, `MAX`, `MIN`, `MIN_POSITIVE` — `calc_host`'s SURFACE CONSTS
-(`pub const PI: f64 = 3.141592653589793;` rows in its declaration file,
-`inf`/`-inf` for the non-finite pair) re-exported through the module's
-`pub use` (callers never touch the host package). Integer numeric
-methods are core's, not `calc`'s.
+`min`, `max`, `signum` — each taking the receiver's width for its
+arguments and answer. `atan2`'s receiver is the `y` of `atan2(y, x)`;
+`fma` is the fused multiply-add; `signum` keeps the JS `Math.sign` law
+(`±0` stay `0`, NaN passes through). Constants: the `math` family is
+core's, spelled `use core::math::{ PI }` or qualified `core::math::PI`
+— f64-only, 14 rows (`PI`, `TAU`, `E`, `SQRT_2`, `LN_2`, `LN_10`,
+`LOG2_E`, `LOG10_E`, `INFINITY`, `NEG_INFINITY`, `EPSILON`, `MAX`,
+`MIN`, `MIN_POSITIVE` — `inf`/`-inf` for the non-finite pair; no f32
+constants exist). Integer numeric methods are core's too — every
+primitive's members live on the primitive's own body.
 
 ### `json` — the serde package
 
@@ -454,7 +461,7 @@ For the common accumulator shape no builder is needed at all:
 `out = f"{out}{t}"` appends in place, linear in the total output
 ([f-strings](literals-and-inference.md)).
 
-### `calc`'s company: `async`, `http`, and `sse`
+### `async`, `http`, and `sse`
 
 - `async_host` declares the engine rows (`__launch`, `__abort`,
   `__sleep`, `__sleep_yield`); `futures` restores the typed surface:
@@ -582,12 +589,14 @@ For the common accumulator shape no builder is needed at all:
 ## Offering
 
 - `core` is auto-offered — every compilation unit is offered core's compiled
-  surface, and `core`'s own manifest declares its `core_host` dep. `calc`
-  and the async pair are
-  ordinary tree packages: the host offers them
-  (`rut_native::tree_pkg(..)`) when the program's surface names them,
-  and binds the bodies (`rut_std::math::pkg()`,
-  `rut_std::async_host::pkg()`) on the chain ([embedding](embedding.md)).
+  surface, and `core`'s own manifest declares its `core_host` dep. Float
+  math needs no offer at all: the members live on the float primitives
+  and the engine executes them
+  ([the float math surface](#the-float-math-surface)). The async pair is
+  an ordinary tree package: the host offers it
+  (`rut_native::tree_pkg(..)`) when the program's surface names it,
+  and binds the bodies (`rut_std::async_host::pkg()`) on the chain
+  ([embedding](embedding.md)).
   The `rut` CLI offers the tree packages a loose file names by `use`
   ([the rut CLI](cli.md)).
 - The rut packages over host rows (`ink`, `strbuild`,

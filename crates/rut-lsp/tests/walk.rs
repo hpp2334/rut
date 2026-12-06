@@ -1305,17 +1305,14 @@ const FLOW_URL: &str = "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std
 /// self-consistent only — readers never re-hash (meta vouches the pin)
 const FLOW_PIN: &str = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
 
-/// THE FULL STD WORLD (the playground's own shape): all eight source
+/// THE FULL STD WORLD (the playground's own shape): all seven source
 /// zips — the committed current-cut envelope — declared + pinned +
 /// store-mounted at once. The pinning law this gate owns: the check
-/// lane must keep answering through a world that carries `calc` over
-/// the current cut's bytes — the zips are STRICT-CLEAN (the surface `pub const`
-/// rows are the one constants spelling; the manifest carries `name` +
-/// `deps` rows only), so `math.rut`'s `pub use calc_host::{ PI, .. }`
-/// resolves exactly as it does on a current tree's surface consts. One
-/// grammar, store mounts included.
-const EIGHT_STD: &[(&str, &[u8])] = &[
-    ("calc", include_bytes!("../../../dist/std/calc.zip")),
+/// lane must keep answering through the whole store-mounted world —
+/// the zips are STRICT-CLEAN (the manifest carries `name` + `deps`
+/// rows only), the float members and the `core::math` consts ride
+/// core. One grammar, store mounts included.
+const SEVEN_STD: &[(&str, &[u8])] = &[
     ("flow", include_bytes!("../../../dist/std/flow.zip")),
     ("futures", include_bytes!("../../../dist/std/futures.zip")),
     ("http", include_bytes!("../../../dist/std/http.zip")),
@@ -1324,9 +1321,9 @@ const EIGHT_STD: &[(&str, &[u8])] = &[
     ("sse", include_bytes!("../../../dist/std/sse.zip")),
     ("strbuild", include_bytes!("../../../dist/std/strbuild.zip")),
 ];
-/// one made-up pin the eight ride (distinct per name — the address is
+/// one made-up pin the seven ride (distinct per name — the address is
 /// `<name>@<pin16>`; readers never re-hash, meta vouches)
-fn eight_pin(name: &str) -> String {
+fn seven_pin(name: &str) -> String {
     let salt = name.len();
     (0..64)
         .map(|i| char::from_digit(((i * 7 + salt * 13) % 16) as u32, 16).expect("hex digit"))
@@ -1335,24 +1332,24 @@ fn eight_pin(name: &str) -> String {
 
 #[test]
 fn the_full_std_world_keeps_the_check_lane_alive() {
-    let ws = scratch("eight");
+    let ws = scratch("seven");
     let home = ws.join("store");
     let proj = ws.join("proj");
     let url = |n: &str| format!("https://cdn.example/rut/dist/std/{n}.zip");
     let lock = rut_driver::render_lock(&rut_driver::LockFile::from_rows(
-        EIGHT_STD
+        SEVEN_STD
             .iter()
             .map(|(n, _)| rut_driver::LockRow {
                 pkg: (*n).to_string(),
                 url: url(n),
-                sha256: eight_pin(n),
+                sha256: seven_pin(n),
             })
             .collect(),
     ))
     .to_string();
     let deps = format!(
         "{{{}}}",
-        EIGHT_STD
+        SEVEN_STD
             .iter()
             .map(|(n, _)| format!("\"{n}\": {{\"url\": \"{}\"}}", url(n)))
             .collect::<Vec<_>>()
@@ -1365,8 +1362,8 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
         &deps,
         "entry fn main() {\n}\n",
     );
-    for (n, zip) in EIGHT_STD {
-        let dir = store_dep(&home, n, &eight_pin(n), &url(n));
+    for (n, zip) in SEVEN_STD {
+        let dir = store_dep(&home, n, &seven_pin(n), &url(n));
         for (rel, bytes) in rut_driver::bundle::read_srczip(zip).expect("the std zip unpacks") {
             let p = dir.join(UNPACK_DIR).join(&rel);
             std::fs::create_dir_all(p.parent().expect("a parent")).expect("the parent creates");
@@ -1382,8 +1379,8 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
     // the doc IS the project's entry (the uri the walk's origin stamps)
     // — the check lane compiles it against the whole mounted world
     let uri = proj.join("src/mod.rut").to_str().unwrap().to_string();
-    // (a) the doc's own type error surfaces — the surface-let consts
-    // keep calc's re-exports from eating it
+    // (a) the doc's own type error surfaces — the full std world
+    // never eats it
     let bad = "entry fn main() {\n    let x = 1 + \"nope\";\n}\n";
     let a = take(pool.run_until(lsp.analyze(uri.clone(), bad.to_string())));
     assert!(
@@ -1391,12 +1388,12 @@ fn the_full_std_world_keeps_the_check_lane_alive() {
             .as_str()
             .unwrap_or_default()
             .contains("equal width")),
-        "the doc's own diag surfaces through the calc-carrying world: {a}"
+        "the doc's own diag surfaces through the std-carrying world: {a}"
     );
-    // (b) the std caller forms check clean: the use-bound module path
-    // (`math::sqrt` / `math::PI` through the pub-use re-export) and a
-    // plain std use, over the SAME store-mounted world
-    let used = "use calc::{ math };\nuse ink::{ Logger };\nentry fn main() {\n    let log = Logger::new(\"w\");\n    log.info(f\"{math::sqrt(4.0)} {math::PI}\");\n}\n";
+    // (b) the caller forms check clean: the float members (ambient —
+    // core auto-rides) and a core::math const (`use core::math::{ PI }`)
+    // plus a plain std use, over the SAME store-mounted world
+    let used = "use core::math::{ PI };\nuse ink::{ Logger };\nentry fn main() {\n    let log = Logger::new(\"w\");\n    log.info(f\"{4.0.sqrt()} {PI}\");\n}\n";
     let a = take(pool.run_until(lsp.analyze(uri, used.to_string())));
     assert_eq!(
         a["diags"].as_array().unwrap().len(),

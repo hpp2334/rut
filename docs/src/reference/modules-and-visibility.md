@@ -261,11 +261,12 @@ Consequences:
   against *that* module — the deeper package stays an implementation
   detail of the exporter. The exporter's compiled surface carries the
   re-export as a **surface row** whose origin is the declaring package:
-  a fn, generic fn, type (struct), enum, interface, or host-surface
-  const re-export binds through it like any of the exporter's own `pub`
+  a fn, generic fn, type (struct), enum, interface, or const re-export
+  binds through it like any of the exporter's own `pub`
   names, and a chain of re-exports collapses to the original declaration.
-  A module `const` has no surface row (it is not a surface const), so a
-  `pub use` naming one refuses at the re-exporting use line.
+  A module `const` rides the same edge — the row lands on the
+  re-exporting module's surface (core's `pub use codec::{ NAN }` is
+  the shape; `use core::{ NAN }` resolves through it).
 - **The editor reads the edge.** Re-exported names complete through
   the module (`use mid::{ ⏐` offers `helper`, the detail naming the
   edge), and the imported names carry the re-export visibility.
@@ -436,11 +437,12 @@ declaration head, and `let` is not a module-scope item.
 > **Two meanings of "const".** This page's `const` is the *binding
 > head*: inside a body, `const x = e;` is the shallow reassignment
 > opt-out; at module scope, the same keyword declares the load-time
-> constant. The **surface const** is a different animal: the load-time
-> constants a dependency's `.d.rut` interface (or a host package)
-> exports, bound bare by a `use` — spelled `pub const` in the interface,
-> the one surface-const spelling (see
-> [Host fns and declaration files](host-fns.md#the-surface-grammar)).
+> constant. A dependency's module consts are ordinary load-time
+> constants: a `use` names them (core's `use core::{ NAN }`), and a
+> `pub use` of one is a re-export edge on the exporter's surface —
+> there is no separate host-surface const spelling (a `.d.rut`
+> declares `pub host fn` rows only; see [Host fns and declaration
+> files](host-fns.md#the-surface-grammar)).
 
 ## Visibility
 

@@ -98,7 +98,7 @@ pub struct SurfaceFn {
     pub host: Option<IdentId>,
 }
 
-/// One exported constant in a module's surface — `calc::PI` and
+/// One exported constant in a module's surface — core's `math::PI` and
 /// friends. `bits` is the raw scalar payload (f64 bits, i64 bits, …) the
 /// using module materializes with `ConstRaw`.
 #[derive(Clone, Debug, PartialEq)]
@@ -285,7 +285,8 @@ pub struct Surface {
     /// `types`' descriptors); starts with the well-known table
     pub names: Interner,
     pub funcs: Vec<SurfaceFn>,
-    /// exported constants (native modules: `calc`)
+    /// exported constants (a lib's `pub const` literal rows — core's
+    /// `math`; host surfaces carry none)
     pub consts: Vec<SurfaceConst>,
     /// the exporter's non-boot type descriptors, verbatim; ids inside are
     /// packed with the exporter's scope
@@ -335,9 +336,10 @@ pub fn prim_methods() -> Vec<(crate::types::TypeId, IdentId, crate::ops::Intrins
 
 /// The boot primitive names a `primitive <name> { .. }` item may
 /// declare (the plan's prelude is exactly this set). `str`, `bytes`,
-/// `opaque`, and `map` declare members; `f32`/`f64`/`bool`/`nil`
-/// declare none. `map` is the one generic boot primitive (two type
-/// parameters); a set is not a primitive.
+/// `opaque`, and `map` declare members; the float primitives declare
+/// the float math surface (`sqrt`..`signum`, engine-executed);
+/// `bool`/`nil` declare none. `map` is the one generic boot primitive
+/// (two type parameters); a set is not a primitive.
 pub fn is_boot_primitive(name: IdentId) -> bool {
     use crate::types::{
         TY_BOOL, TY_BYTES, TY_F32, TY_F64, TY_I16, TY_I32, TY_I64, TY_I8, TY_NIL, TY_OPAQUE,
@@ -394,9 +396,122 @@ pub fn is_lowered_prim_member(prim: IdentId, member: IdentId) -> bool {
     if prim == sym::OPAQUE {
         return member == sym::DOWNCAST;
     }
+    // the float primitives' member surface: the one table answers
+    // both widths (`primitive f32`/`f64` declare the float math
+    // members; the checker validates the bodies against this)
+    if prim == sym::F32 || prim == sym::F64 {
+        return float_member(prim, member).is_some();
+    }
     prim_methods()
         .iter()
         .any(|(recv, n, _)| sym::primitive_name(*recv) == Some(prim) && *n == member)
+}
+
+/// The float primitives' numeric-method lowering table: `(receiver
+/// prim, member) -> the per-width native`. ONE home — the checker
+/// validates the `primitive f32`/`f64` bodies' declared members
+/// against it (`is_lowered_prim_member`) and rut-lir lowers the
+/// receiver call off it. AMBIENT like the primitives themselves; the
+/// width rides the answered `Nat` (the f32 slot is widened at rest).
+/// The row order is the surface order: the 18 unary libm members,
+/// then `pow`/`atan2`/`hypot`/`copysign`, then `fma`, then the float
+/// helpers `abs`/`min`/`max`/`signum`.
+pub fn float_member(prim: IdentId, member: IdentId) -> Option<crate::ops::Nat> {
+    use crate::ops::Nat;
+    let (f64_row, member_of) = match prim {
+        p if p == sym::F64 => (true, member),
+        p if p == sym::F32 => (false, member),
+        _ => return None,
+    };
+    let nat = match member_of {
+        m if m == sym::SQRT => Nat::F64Sqrt,
+        m if m == sym::FLOOR => Nat::F64Floor,
+        m if m == sym::CEIL => Nat::F64Ceil,
+        m if m == sym::ROUND => Nat::F64Round,
+        m if m == sym::TRUNC => Nat::F64Trunc,
+        m if m == sym::EXP => Nat::F64Exp,
+        m if m == sym::LN => Nat::F64Ln,
+        m if m == sym::LOG2 => Nat::F64Log2,
+        m if m == sym::LOG10 => Nat::F64Log10,
+        m if m == sym::SIN => Nat::F64Sin,
+        m if m == sym::COS => Nat::F64Cos,
+        m if m == sym::TAN => Nat::F64Tan,
+        m if m == sym::ASIN => Nat::F64Asin,
+        m if m == sym::ACOS => Nat::F64Acos,
+        m if m == sym::ATAN => Nat::F64Atan,
+        m if m == sym::SINH => Nat::F64Sinh,
+        m if m == sym::COSH => Nat::F64Cosh,
+        m if m == sym::TANH => Nat::F64Tanh,
+        m if m == sym::POW => Nat::F64Pow,
+        m if m == sym::ATAN2 => Nat::F64Atan2,
+        m if m == sym::HYPOT => Nat::F64Hypot,
+        m if m == sym::COPYSIGN => Nat::F64Copysign,
+        m if m == sym::FMA => Nat::F64Fma,
+        m if m == sym::ABS => Nat::F64Abs,
+        m if m == sym::MIN => Nat::F64Min,
+        m if m == sym::MAX => Nat::F64Max,
+        m if m == sym::SIGNUM => Nat::F64Signum,
+        _ => return None,
+    };
+    Some(match (f64_row, nat) {
+        // the f32 twin is the same member one block down (the enum's
+        // two 27-variant blocks answer each other 1:1)
+        (false, n) => match n {
+            Nat::F64Sqrt => Nat::F32Sqrt,
+            Nat::F64Floor => Nat::F32Floor,
+            Nat::F64Ceil => Nat::F32Ceil,
+            Nat::F64Round => Nat::F32Round,
+            Nat::F64Trunc => Nat::F32Trunc,
+            Nat::F64Exp => Nat::F32Exp,
+            Nat::F64Ln => Nat::F32Ln,
+            Nat::F64Log2 => Nat::F32Log2,
+            Nat::F64Log10 => Nat::F32Log10,
+            Nat::F64Sin => Nat::F32Sin,
+            Nat::F64Cos => Nat::F32Cos,
+            Nat::F64Tan => Nat::F32Tan,
+            Nat::F64Asin => Nat::F32Asin,
+            Nat::F64Acos => Nat::F32Acos,
+            Nat::F64Atan => Nat::F32Atan,
+            Nat::F64Sinh => Nat::F32Sinh,
+            Nat::F64Cosh => Nat::F32Cosh,
+            Nat::F64Tanh => Nat::F32Tanh,
+            Nat::F64Pow => Nat::F32Pow,
+            Nat::F64Atan2 => Nat::F32Atan2,
+            Nat::F64Hypot => Nat::F32Hypot,
+            Nat::F64Copysign => Nat::F32Copysign,
+            Nat::F64Fma => Nat::F32Fma,
+            Nat::F64Abs => Nat::F32Abs,
+            Nat::F64Min => Nat::F32Min,
+            Nat::F64Max => Nat::F32Max,
+            Nat::F64Signum => Nat::F32Signum,
+            _ => unreachable!("float_member: non-float row"),
+        },
+        (true, n) => n,
+    })
+}
+
+/// The argument tail a float member takes (the receiver excluded):
+/// the unary libm members and the helpers take none, the binary
+/// members one, `fma` two. The lowering lane's arity gate reads this —
+/// the signature data rides beside the table.
+pub fn float_member_args(nat: crate::ops::Nat) -> u8 {
+    use crate::ops::Nat;
+    match nat {
+        Nat::F64Fma | Nat::F32Fma => 2,
+        Nat::F64Pow
+        | Nat::F32Pow
+        | Nat::F64Atan2
+        | Nat::F32Atan2
+        | Nat::F64Hypot
+        | Nat::F32Hypot
+        | Nat::F64Copysign
+        | Nat::F32Copysign
+        | Nat::F64Min
+        | Nat::F32Min
+        | Nat::F64Max
+        | Nat::F32Max => 1,
+        _ => 0,
+    }
 }
 
 // ---- the owner-anchored instantiation ledger ----
@@ -823,7 +938,19 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// one byte after the vis byte (a v33 row shifts every following
 /// byte). Stale bytes re-pack ("stale bytes re-pack, they never load
 /// back"); std zips are source, they just re-compile.
-pub const VERSION: u32 = 34;
+/// v35: the float math law — the float primitives' own ambient member
+/// surface. TWO vocabulary movements at once. (1) the 54 float
+/// `Nat` rows append at the enum's tail (tags 26..79, the v19
+/// positional law — compatible alone). (2) the 27 member names
+/// (`sqrt`..`signum`) append at `WELL_KNOWN`'s tail — and THAT is
+/// the bump: the name table serializes only the instance-local tail
+/// with the well-known range implied by the format, so the append
+/// re-bases every local id an old artifact carries and the artifact
+/// would decode one name early everywhere. Refused with the standard
+/// version error; the recipe is re-pack + re-tag + `rut install`
+/// re-pin ("stale bytes re-pack, they never load back"); std zips
+/// are source, they just re-compile.
+pub const VERSION: u32 = 35;
 
 pub fn encode(prog: &Program) -> Vec<u8> {
     let mut e = Enc::default();
@@ -3067,6 +3194,60 @@ fn nat(b: u8) -> Result<Nat, String> {
         23 => Nat::TableRemove,
         24 => Nat::TableLen,
         25 => Nat::TableEntries,
+        26 => Nat::F64Sqrt,
+        27 => Nat::F64Floor,
+        28 => Nat::F64Ceil,
+        29 => Nat::F64Round,
+        30 => Nat::F64Trunc,
+        31 => Nat::F64Exp,
+        32 => Nat::F64Ln,
+        33 => Nat::F64Log2,
+        34 => Nat::F64Log10,
+        35 => Nat::F64Sin,
+        36 => Nat::F64Cos,
+        37 => Nat::F64Tan,
+        38 => Nat::F64Asin,
+        39 => Nat::F64Acos,
+        40 => Nat::F64Atan,
+        41 => Nat::F64Sinh,
+        42 => Nat::F64Cosh,
+        43 => Nat::F64Tanh,
+        44 => Nat::F64Pow,
+        45 => Nat::F64Atan2,
+        46 => Nat::F64Hypot,
+        47 => Nat::F64Copysign,
+        48 => Nat::F64Fma,
+        49 => Nat::F64Abs,
+        50 => Nat::F64Min,
+        51 => Nat::F64Max,
+        52 => Nat::F64Signum,
+        53 => Nat::F32Sqrt,
+        54 => Nat::F32Floor,
+        55 => Nat::F32Ceil,
+        56 => Nat::F32Round,
+        57 => Nat::F32Trunc,
+        58 => Nat::F32Exp,
+        59 => Nat::F32Ln,
+        60 => Nat::F32Log2,
+        61 => Nat::F32Log10,
+        62 => Nat::F32Sin,
+        63 => Nat::F32Cos,
+        64 => Nat::F32Tan,
+        65 => Nat::F32Asin,
+        66 => Nat::F32Acos,
+        67 => Nat::F32Atan,
+        68 => Nat::F32Sinh,
+        69 => Nat::F32Cosh,
+        70 => Nat::F32Tanh,
+        71 => Nat::F32Pow,
+        72 => Nat::F32Atan2,
+        73 => Nat::F32Hypot,
+        74 => Nat::F32Copysign,
+        75 => Nat::F32Fma,
+        76 => Nat::F32Abs,
+        77 => Nat::F32Min,
+        78 => Nat::F32Max,
+        79 => Nat::F32Signum,
         _ => return Err("bad nat tag".into()),
     })
 }

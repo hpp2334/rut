@@ -279,6 +279,12 @@ primitive bytes {
     fn len(self) -> i32;
     fn zeroed(n: i32) -> bytes;
 }
+
+primitive f64 {
+    fn sqrt(self) -> f64;
+    fn pow(self, y: f64) -> f64;
+    fn signum(self) -> f64;
+}
 ";
 
 #[test]
@@ -287,7 +293,7 @@ fn primitive_parses_as_a_top_level_item() {
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let items = ast.root().items(ast);
-    assert_eq!(items.len(), 2);
+    assert_eq!(items.len(), 3);
     let ItemRef::Primitive(h) = items[0] else {
         panic!("expected a Primitive item, got {:?}", items[0]);
     };
@@ -314,11 +320,22 @@ fn primitive_parses_as_a_top_level_item() {
     };
     assert_eq!(ast.name(h2.get(ast).name.ident), "bytes");
     assert_eq!(h2.get(ast).members.len(), 2);
+    let ItemRef::Primitive(h3) = items[2] else {
+        panic!("expected a Primitive item, got {:?}", items[2]);
+    };
+    let f = h3.get(ast);
+    assert_eq!(ast.name(f.name.ident), "f64");
+    assert_eq!(f.members.len(), 3, "the float body parses like any other");
+    let rut_ast::MethodRef::Method(mh) = f.members[0] else {
+        panic!("expected a method, got {:?}", f.members[0]);
+    };
+    assert_eq!(ast.name(mh.get(ast).name.ident), "sqrt");
 }
 
 #[test]
 fn a_zero_member_primitive_parses() {
-    // the floats/bools declare no member body
+    // an empty body stays legal grammar (bool/nil declare no members
+    // in core)
     let (doc, diags) = parse("primitive f64 { }\n", Mode::Impl);
     let ast = doc.ast();
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");

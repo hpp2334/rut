@@ -52,20 +52,20 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     )
 }
 
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
-/// ordinary pkg).
+/// [`compiled`] with the host surface offered: core auto-rides, the
+/// surface is an ordinary pkg).
 #[allow(dead_code)]
 fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
-            // the root DECLARES its calc use (the structural form; the
+            // the root DECLARES its host-surface use (the structural form; the
             // offer stays the walked tree pkg)
             .bundle(
                 rut_driver::BundleBuilder::module(spec, src, Mode::Impl)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"]))
+                    .manifest(rut_driver::Manifest::lib(spec, &["strbuild_host"]))
                     .pkg(
-                        rut_native::tree_pkg("calc_host")
-                            .expect("the toolchain tree's rut/calc_host"),
+                        rut_native::tree_pkg("strbuild_host")
+                            .expect("the toolchain tree's rut/strbuild_host"),
                     )
                     .build(),
             )
@@ -158,7 +158,7 @@ fn run_logged(src: &str) -> (Vec<String>, Option<String>) {
         .pkgs()
         .iter()
         .chain(std::iter::once(
-            &rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"),
+            &rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
         ))
         .cloned()
         .collect();
@@ -204,7 +204,10 @@ fn run_logged(src: &str) -> (Vec<String>, Option<String>) {
             sink.borrow_mut().push(msg.to_string());
         }),
     );
-    hosts.install_host_pkg(&ctx, rut_std::math::pkg());
+    // the mounted host surface's rows must be bound (the mount =
+    // declare = install law; the surface is inert here, the bodies
+    // bind anyway)
+    hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
     hosts.verify_against(&ctx.flatten());
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),

@@ -14,7 +14,8 @@
 //!   parent);
 //! - the child of a single-file parent (`src/m/a.rut` declares `b`,
 //!   mounted beside its declaring file as `src/m/b.rut`);
-//! - the dependency lane: `rut/calc`'s only child is `src/math.rut`.
+//! - the dependency lane: a path dep's single-file child
+//!   (`src/math.rut`).
 
 use std::path::Path;
 use std::process::Command;
@@ -250,24 +251,30 @@ fn a_child_of_a_single_file_parent_is_named_by_its_path() {
 
 #[test]
 fn the_dep_lane_names_a_single_file_child_by_its_file() {
-    // `rut/calc`'s only child is `src/math.rut` (`pub mod math;`) — a
-    // path dependency's walked-module hint names `math.rut`.
+    // a path dependency's single-file child (`src/math.rut`, `pub mod
+    // math;`) — the walked-module hint names `math.rut`.
     let root = scratch("dep-lane");
     let dir = root.join("app");
-    let calc = concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut/calc");
+    let dep = root.join("widget");
+    write(&dep, "rut.jsonc", r#"{"name": "widget"}"#);
+    write(&dep, "src/mod.rut", "pub mod math;\nentry fn main() {}\n");
+    write(&dep, "src/math.rut", "pub fn deg() -> i64 { return 1; }\n");
     write(
         &dir,
         "rut.jsonc",
-        &format!(r#"{{"name": "app", "deps": {{"calc": {{"path": "{calc}"}}}}}}"#),
+        &format!(
+            r#"{{"name": "app", "deps": {{"widget": {{"path": "{}"}}}}}}"#,
+            dep.display()
+        ),
     );
     write(
         &dir,
         "src/mod.rut",
-        "use calc::math::{ nope };\nentry fn main() {}\n",
+        "use widget::math::{ nope };\nentry fn main() {}\n",
     );
     names(
         &run("dep-lane", &dir),
-        "`calc`'s module `math` (math.rut)",
+        "`widget`'s module `math` (math.rut)",
         "(math/mod.rut)",
     );
 }

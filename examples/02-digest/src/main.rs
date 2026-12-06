@@ -125,7 +125,6 @@ fn main() {
         // json's writer rides the strbuild pkg — its `strbuild_host` rows
         // are in this closure's declared set, so the bodies install here
         .host(rut_std::strbuild::pkg())
-        .host(rut_std::math::pkg()) // calc: .d.rut ↔ bodies, checked at compile
         .build()
         .compile()
         .expect("compile the module dir");

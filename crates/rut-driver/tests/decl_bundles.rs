@@ -495,8 +495,8 @@ fn url_host_bundle_is_a_leaf_no_fetch_walk() {
 #[test]
 fn std_then_a_decl_bundle_consumer_runs_the_pattern() {
     // the embedder story end to end: the std mount (core auto-rides,
-    // calc offered), then a consumer that names BOTH the ambient core
-    // rows and a CDN-fetched host surface compiles + links
+    // a host surface offered), then a consumer that names BOTH the
+    // ambient core rows and a CDN-fetched host surface compiles + links
     let (_base, dir) = host_world(
         "embed",
         "logger_host",
@@ -526,8 +526,9 @@ fn std_then_a_decl_bundle_consumer_runs_the_pattern() {
         .iter()
         .cloned()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
-    program =
-        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    program = program.pkg(
+        rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
+    );
     let root = session.root().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())

@@ -9,6 +9,10 @@ pub mod future;
 pub mod run_context;
 pub mod disposal;
 pub mod codec;
+// The math constants are import-gated (`use core::math::{ PI }`) or
+// qualified (`core::math::PI`) — the module path is the spelling; no
+// root re-export.
+pub mod math;
 
 pub use stacktrace::{ StackTrace, capture_stacktrace };
 pub use weak::{ Weak };

@@ -113,7 +113,7 @@ fn main() -> Result<(), String> {
 `cargo run` prints `42`: a rut value crossed into Rust unchanged, no
 std bindings involved.
 
-When the program uses the std packages (`ink`, `json`, `calc`, …), add
+When the program uses the std packages (`ink`, `json`, `strbuild`, …), add
 `rut-std` as a dependency the same way and bind its `pkg()` builders —
 the [embedding and native modules](../reference/embedding.md) page is
 the full contract.
@@ -186,7 +186,7 @@ Options:
 
 The binary embeds the whole engine: lexer, parser, compiler, typed
 bytecode, and the VM. The toolchain's standard packages (`core`,
-`ink`, `json`, `calc`, …) ship as source zips on jsDelivr —
+`ink`, `json`, `strbuild`, …) ship as source zips on jsDelivr —
 source compiles with YOUR toolchain, so a pinned zip never goes stale
 the way compiled IR can. A program says `use ink::{ Logger };` and its
 manifest's `deps` row

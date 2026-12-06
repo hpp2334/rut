@@ -22,17 +22,12 @@ fn run(src: &str) -> Result<Vec<String>, String> {
             program = program.pkg(p.clone());
         }
     }
-    program =
-        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
     program = program.pkg(
         // the probe DECLARES its uses structurally — the world's
         // heads (the fmt lane must not change them, and doesn't:
         // both texts compile over the same declaration)
         rut_driver::Pkg::builder("probe", src, rut_ast::parser::Mode::Impl)
-            .manifest(rut_driver::Manifest::lib(
-                "probe",
-                &["calc_host", "ink", "futures"],
-            ))
+            .manifest(rut_driver::Manifest::lib("probe", &["ink", "futures"]))
             .build(),
     );
     let program = program.build();
@@ -58,7 +53,6 @@ fn run(src: &str) -> Result<Vec<String>, String> {
             sink_lines.borrow_mut().push(msg.to_string());
         }),
     );
-    hosts.install_host_pkg(&ctx, rut_std::math::pkg());
     // the async intrinsics' bodies (`__launch`/`__abort`/`__sleep`) —
     // declared by the mounted async_host pkg, bound here like the CLI's
     // run chain binds them; inert for probes that never launch

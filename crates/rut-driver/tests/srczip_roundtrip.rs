@@ -99,7 +99,7 @@ const MANIFEST: &str = r#"{
     "ink_host": {
       "path": "../ink_host"
     },
-    "calc": { "url": "https://cdn.example/calc.rutbundle" }
+    "widget": { "url": "https://cdn.example/widget.rutbundle" }
   }
 }"#;
 
@@ -110,7 +110,10 @@ fn rewrite_drops_wire_rows_and_paths_every_dep() {
         "ink_host".to_string(),
         "deps/ink_host@a1b2c3d4e5f60718".to_string(),
     );
-    idents.insert("calc".to_string(), "deps/calc@b1b2c3d4e5f60718".to_string());
+    idents.insert(
+        "widget".to_string(),
+        "deps/widget@b1b2c3d4e5f60718".to_string(),
+    );
     let out = rewrite_for_zip(MANIFEST, &idents, &[]).unwrap();
     assert!(!out.contains("rutbundle\""), "the wire rows drop: {out}");
     assert!(!out.contains("format_version"), "{out}");
@@ -123,7 +126,7 @@ fn rewrite_drops_wire_rows_and_paths_every_dep() {
         "{out}"
     );
     assert!(
-        out.contains(r#""path": "deps/calc@b1b2c3d4e5f60718""#),
+        out.contains(r#""path": "deps/widget@b1b2c3d4e5f60718""#),
         "{out}"
     );
     assert!(!out.contains("../ink_host"), "{out}");

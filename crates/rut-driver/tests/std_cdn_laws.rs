@@ -28,8 +28,8 @@
 //!    string builder) serves its consumers from the bundle: the
 //!    structs' methods cross on the surface's inherent rows, no
 //!    instantiation required.
-//! 6. **The ambient law** — the tree's auto-riding std face (core +
-//!    calc offered) and a url-mounted core bundle coexist
+//! 6. **The ambient law** — the tree's auto-riding std face (core;
+//!    declared rows only) and a url-mounted core bundle coexist
 //!    (first-mount-wins).
 
 use std::collections::BTreeMap;
@@ -48,13 +48,11 @@ const PKGS: &[(&str, &str)] = &[
     ("ink", "ink"),
     ("http", "http"),
     ("futures", "futures"),
-    ("calc", "calc"),
     ("ink_host", "ink_host"),
     ("http_host", "http_host"),
     ("strbuild_host", "strbuild_host"),
     ("async_host", "async_host"),
     ("core", "core"),
-    ("calc_host", "calc_host"),
     ("bench-cross", "bench_cross"),
 ];
 
@@ -81,8 +79,8 @@ fn gen_artifact() -> (String, Vec<u8>) {
 }
 
 /// Write a consumer app over the given dep rows + source, load it
-/// through the fetcher, mount the std face (core auto-rides, calc
-/// offered), compile — the CDN-consumer lane end to end. Answers the
+/// through the fetcher, mount the std face (core auto-rides; the
+/// declared rows mount), compile — the CDN-consumer lane end to end. Answers the
 /// graph diags (empty = compiled).
 fn load_and_compile(
     dir: &Path,
@@ -109,8 +107,9 @@ fn load_and_compile(
         .iter()
         .cloned()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
-    program =
-        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    program = program.pkg(
+        rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
+    );
     let root = loaded.root().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
@@ -145,7 +144,7 @@ fn retired_manifest_keys_refuse_at_the_parse() {
     // parse, never silently); the wire pair itself parses
     // legal-optional on the ONE grammar (the pack door stamps it)
     let err = rut_driver::bundle::parse_manifest(
-        r#"{"name": "calc_host", "type": "host", "consts": {"PI": 3.141592653589793}}"#,
+        r#"{"name": "sample_host", "type": "host", "consts": {"PI": 3.141592653589793}}"#,
     )
     .unwrap_err();
     assert!(
@@ -153,7 +152,7 @@ fn retired_manifest_keys_refuse_at_the_parse() {
         "the refusal names the key: {err}"
     );
     let err = rut_driver::bundle::parse_manifest(
-        r#"{"name": "calc_host", "type": "host", "namespace": "Math"}"#,
+        r#"{"name": "sample_host", "type": "host", "namespace": "Math"}"#,
     )
     .unwrap_err();
     assert!(
@@ -326,8 +325,9 @@ fn load_compile_run(
         .iter()
         .cloned()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
-    program =
-        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    program = program.pkg(
+        rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
+    );
     let root = loaded.root().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
@@ -485,18 +485,18 @@ fn a_concrete_struct_lib_serves_from_the_bundle() {
     write_lock(&app, &table);
     let session = load(&app, &Table::from(table).depot()).expect("strbuild bundle loads");
     // the builder's host rows demand bodies — the embedder half
-    // (calc offered beside; the core prelude auto-rides)
+    // (the core prelude auto-rides)
     let mut world = session
         .pkgs()
         .iter()
         .cloned()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
-    world =
-        world.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    world = world.pkg(
+        rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
+    );
     let world = world.build();
     let ctx = world.host_pkg_ctx();
     let mut hosts = rut_vm::interp::HostRegistry::new();
-    hosts.install_host_pkg(&ctx, rut_std::math::pkg());
     hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
     hosts.verify_against(&ctx.flatten());
     let root = world
@@ -559,9 +559,9 @@ fn a_concrete_struct_lib_serves_from_the_bundle() {
 #[test]
 fn ambient_std_and_a_url_std_bundle_coexist() {
     // the redundancy note, post-ambient-tier (Q2-3: nothing ambient-
-    // mounts calc anymore — only declared rows mount; core still
-    // auto-offers): this host's calc offer beside a pinned core CDN
-    // bundle is a HARMLESS doubled mount of core (first-mount-wins —
+    // mounts — only declared rows mount; core still
+    // auto-offers): a url row naming core beside the tree's own core
+    // offer is a HARMLESS doubled mount of core (first-mount-wins —
     // the same law as any duplicate) and custom hosts that offer none
     // of the std get the rows from the bundle
     let (url, bytes) = artifact("core");
