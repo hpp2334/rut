@@ -22,10 +22,6 @@ impl<'a> Ctx<'a> {
             name: fname,
             params: vec![],
             ret: TY_NIL,
-            // the key's own shape: a Method reservation is a method slot
-            // from birth (a mirror stub that never compiles keeps it —
-            // the verifier's CallM check reads the callee's flag)
-            is_method: matches!(inst.key, FnKey::Method { .. }),
             n_captures: 0,
             regs: vec![],
             argv: vec![],

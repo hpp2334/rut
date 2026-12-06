@@ -478,10 +478,14 @@ fn stale_versions_reject_stale_artifacts() {
     // member surface (the 54 float `Nat` rows append at the tail —
     // compatible alone; the 27 member names append at `WELL_KNOWN`'s
     // tail, and the name table's instance-local-tail serialization
-    // re-bases every local id, so the bump refuses the stale bytes)
+    // re-bases every local id, so the bump refuses the stale bytes);
+    // v36 the one-signature law — `params[0]` is the receiver on
+    // every signature table, the three redundant flag bytes leave the
+    // wire, and the `CallM` opcode (tag 16) is withdrawn (`Call` is
+    // the one direct call)
     let out = compiled("app_main", "entry fn main() -> i32 { return 4; }");
     let prog = out.program.expect("program");
     let bytes = rut_core::binary::encode(&prog);
-    assert_eq!(&bytes[4..8], &35u32.to_le_bytes(), "the header carries v35");
+    assert_eq!(&bytes[4..8], &36u32.to_le_bytes(), "the header carries v36");
     assert!(rut_core::binary::decode(&bytes).is_ok());
 }

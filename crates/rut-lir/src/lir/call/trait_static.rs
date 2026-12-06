@@ -51,6 +51,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Err(());
             };
             let (ptys, ret_ty, iface_id) = self.iface_member_shape(concrete, &ifaces, name, sp)?;
+            // the receiver IS params[0] (the one-signature law) — and
+            // the static spelling passes it as the FIRST argument
             if args.len() != ptys.len() {
                 self.ctx.err(
                     sp,
@@ -75,8 +77,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 aregs.push(self.last_reg);
             }
             let fid = if is_template_row {
-                self.ctx
-                    .mint_member_stub(concrete, name, ptys, ret_ty, false)
+                self.ctx.mint_member_stub(concrete, name, ptys, ret_ty)
             } else {
                 self.mirror_carried(concrete, iface_id, name)
             };
@@ -395,7 +396,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// type through the itable (the fill was proved at the boxing
     /// site). The receiver register holds the cell handle (only
     /// ref-repr values satisfy interfaces); the args widen to the
-    /// interface's declared signature.
+    /// interface's declared signature. The receiver IS the signature's
+    /// `params[0]` — the interface's own object type — so the site's
+    /// args exclude it and the pool span supplies it.
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     pub(crate) fn finish_iface_call(
         &mut self,
@@ -407,28 +410,36 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         _expected: Option<TypeId>,
         sp: rut_lexer::span::Span,
     ) -> TcResult<TypeId> {
-        if args.len() != param_tys.len() {
+        // the receiver IS params[0] (the one-signature law): an
+        // interface member's receiver is its own object type; a static
+        // contract member spells a plain parameter there
+        let takes_recv = param_tys
+            .first()
+            .is_some_and(|&t| matches!(self.ctx.types.kind(t), TyKind::IfaceObj { .. }));
+        if args.len() + usize::from(takes_recv) != param_tys.len() {
             self.ctx.err(
                 sp,
                 format!(
                     "call arity: {} args for {} params",
                     args.len(),
-                    param_tys.len()
+                    param_tys.len() - usize::from(takes_recv)
                 ),
             );
             return Err(());
         }
+        let skip = usize::from(takes_recv);
         let mut aregs = Vec::new();
         for (i, a) in args.iter().enumerate() {
-            let t = self.compile_expr(*a, Some(param_tys[i]))?;
-            if !self.widens_val(*a, t, param_tys[i]) {
+            let want = param_tys[i + skip];
+            let t = self.compile_expr(*a, Some(want))?;
+            if !self.widens_val(*a, t, want) {
                 self.ctx.err(
                     a.span(self.ctx.ast),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
                         self.ctx.type_name(t),
-                        self.ctx.type_name(param_tys[i])
+                        self.ctx.type_name(want)
                     ),
                 );
             }

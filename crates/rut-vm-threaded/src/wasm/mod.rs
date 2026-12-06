@@ -56,7 +56,6 @@ pub fn run<M: Machine>(
             T_GETF => unsafe { m.op_getf(op, regs, pc)? },
             T_SETF => unsafe { m.op_setf(op, regs, pc)? },
             T_CALL => unsafe { m.op_call(op, regs, pc)? },
-            T_CALLM => unsafe { m.op_call_m(op, regs, pc)? },
             T_CALLI => unsafe { m.op_call_i(op, regs, pc)? },
             T_CALLFN => unsafe { m.op_call_fn(op, regs, pc)? },
             T_CALLNAT => unsafe { m.op_call_nat(op, regs, pc)? },

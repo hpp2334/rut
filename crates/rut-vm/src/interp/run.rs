@@ -133,15 +133,6 @@ impl Vm {
                     self.op_call(*func, *argv_off, *argc, *dst);
                 }
             }
-            Op::CallM {
-                func,
-                argv_off,
-                argc,
-                dst,
-            } => {
-                self.cur_pc += 1;
-                self.op_call(*func, *argv_off, *argc, *dst);
-            }
             Op::CallI {
                 slot,
                 argv_off,

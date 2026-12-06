@@ -495,9 +495,10 @@ impl Vm {
         Ok(())
     }
 
-    /// `Call`/`CallM` — shared by `step` and the `run_loop` fast path.
-    /// The pool span IS the callee's parameter list (for `CallM` the
-    /// receiver is `argv[0]`), so one uniform copy loop covers both.
+    /// `Call` — shared by `step` and the `run_loop` fast path.
+    /// The pool span IS the callee's parameter list (a method's
+    /// receiver is `argv[0]`), so one uniform copy loop covers every
+    /// direct call.
     #[inline(always)]
     pub(super) fn op_call(&mut self, func: u32, argv_off: u32, argc: u16, dst: Reg) {
         let prog = Rc::clone(&self.prog);

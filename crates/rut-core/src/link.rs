@@ -266,7 +266,7 @@ pub fn foreign_scopes(prog: &Program) -> std::collections::BTreeSet<crate::id::S
     for fc in &prog.funcs {
         for op in &fc.code {
             match op {
-                Op::Call { func, .. } | Op::CallM { func, .. } | Op::MakeClosure { func, .. } => {
+                Op::Call { func, .. } | Op::MakeClosure { func, .. } => {
                     let s = crate::id::scope_of(*func);
                     if s != crate::id::BOOT_SCOPE {
                         out.insert(s);
@@ -1003,11 +1003,11 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                     // the check is count + names.
                     let prev = &out.ifaces[g as usize];
                     let same = prev.methods.len() == tr.methods.len()
-                        && prev.methods.iter().zip(tr.methods.iter()).all(|(a, b)| {
-                            a.name == nm(b.name)
-                                && a.has_self == b.has_self
-                                && a.is_async == b.is_async
-                        });
+                        && prev
+                            .methods
+                            .iter()
+                            .zip(tr.methods.iter())
+                            .all(|(a, b)| a.name == nm(b.name) && a.is_async == b.is_async);
                     if !same {
                         return Err(LinkError(format!(
                             "link: interface `{}` has different members across modules",
@@ -1025,7 +1025,6 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                             name: nm(tm.name),
                             params: tm.params.iter().map(|&p| map(p)).collect(),
                             ret: map(tm.ret),
-                            has_self: tm.has_self,
                             is_async: tm.is_async,
                         })
                         .collect();
@@ -1197,7 +1196,6 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 name: nm(f.name),
                 params: f.params.into_iter().map(&map).collect(),
                 ret: map(f.ret),
-                is_method: f.is_method,
                 n_captures: f.n_captures,
                 regs: f.regs.into_iter().map(&map).collect(),
                 // pools are function-local: spans move verbatim, untouched
@@ -1372,7 +1370,6 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                         name: nm(meth.name),
                         params: meth.params.clone(),
                         ret: meth.ret,
-                        has_self: meth.has_self,
                         is_async: meth.is_async,
                     })
                     .collect(),
@@ -1389,7 +1386,6 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                         params: meth.params.clone(),
                         ret: meth.ret,
                         local: meth.local,
-                        has_self: meth.has_self,
                         generics: meth.generics.clone(),
                         marker: meth.marker,
                     })
@@ -1565,17 +1561,6 @@ fn remap_op(
             argc,
             dst,
         },
-        Op::CallM {
-            func,
-            argv_off,
-            argc,
-            dst,
-        } => Op::CallM {
-            func: map_func(func),
-            argv_off,
-            argc,
-            dst,
-        },
         Op::CallI {
             slot,
             argv_off,
@@ -1637,7 +1622,6 @@ mod tests {
             name: main,
             params: vec![],
             ret: TY_I32,
-            is_method: false,
             n_captures: 0,
             regs: vec![TY_I32],
             argv: vec![],
@@ -1705,7 +1689,6 @@ mod tests {
                 name: area,
                 params: vec![],
                 ret: TY_I32,
-                has_self: true,
                 is_async: false,
             }],
         });
@@ -1715,7 +1698,6 @@ mod tests {
             name: main,
             params: vec![],
             ret: TY_I32,
-            is_method: false,
             n_captures: 0,
             regs: vec![TY_I32],
             argv: vec![],

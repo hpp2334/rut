@@ -108,7 +108,6 @@ impl<'a> Ctx<'a> {
                 name: tm.name,
                 params,
                 ret,
-                has_self: tm.has_self,
                 is_async: tm.is_async,
             });
         }
@@ -154,8 +153,9 @@ impl<'a> Ctx<'a> {
     /// trait per type-argument list, its single member `yield(cx)`. The
     /// engine weaves impls for async fn frames; user impls register
     /// through the same trait (launcher-drivable). Mirrors
-    /// `mk_iterator_inst` — the descriptor's params exclude the
-    /// receiver, which the vtable ABI always supplies as argv\[0\].
+    /// `mk_iterator_inst` — the descriptor spells the full signature
+    /// (no receiver: `yield` is a static contract member; the engine's
+    /// vtable ABI supplies the receiver as argv\[0\] where one applies).
     ///
     /// v20: NOT a user-visible trait anymore — the row is the internal
     /// designated-slot allocation for the closed `Future<T>` struct (the
@@ -176,7 +176,6 @@ impl<'a> Ctx<'a> {
                 name: sym::YIELD,
                 params: vec![cx],
                 ret: TY_NIL,
-                has_self: false,
                 is_async: false,
             }],
         });

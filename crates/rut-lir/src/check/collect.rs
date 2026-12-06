@@ -681,11 +681,15 @@ impl<'a> Ctx<'a> {
                 continue;
             };
             let md = mh.get(self.ast);
-            let has_self = matches!(md.params.first(), Some(ParamRef::SelfParam(_)));
             let mut ptys = Vec::new();
             for (i, p) in md.params.iter().enumerate() {
                 match *p {
-                    ParamRef::SelfParam(_) if i == 0 => {} // receiver — resolved at the member
+                    ParamRef::SelfParam(_) if i == 0 => {
+                        // the receiver IS params[0] (the one-signature
+                        // law): an interface member's receiver is the
+                        // interface's own object type
+                        ptys.push(self.mk_iface_obj(id));
+                    }
                     ParamRef::SelfParam(_) => {
                         self.err(p.span(self.ast), "`self` must be the first parameter");
                     }
@@ -704,22 +708,22 @@ impl<'a> Ctx<'a> {
                 }
             }
             let rty = md.ret.map(|r| self.resolve_iface_sig_ty(r, id, &[]));
-            tms.push((md.name.ident, ptys, rty, has_self, md.is_async()));
+            tms.push((md.name.ident, ptys, rty, md.is_async()));
         }
         // trait methods take `self` — except engine-contract
         // members, which may spell plain parameters only (`fn yield(cx: ..)`).
-        // Either way the binary desc's params exclude the receiver: the
-        // compiler passes self as arg0 for receiver methods.
+        // Either way the binary desc's params ARE the full signature: a
+        // receiver member's params[0] is the interface's object type, the
+        // one shape every call site lowers (the receiver is argv[0]).
         let mut desc = IfaceDesc {
             name,
             methods: vec![],
         };
-        for (mname, ptys, rty, has_self, is_async) in tms {
+        for (mname, ptys, rty, is_async) in tms {
             desc.methods.push(rut_core::binary::IfaceMethod {
                 name: mname,
                 params: ptys,
                 ret: rty.unwrap_or(TY_NIL),
-                has_self,
                 is_async,
             });
         }
@@ -805,13 +809,21 @@ impl<'a> Ctx<'a> {
                 continue;
             };
             let md = mh.get(self.ast);
-            let has_self = matches!(md.params.first(), Some(ParamRef::SelfParam(_)));
             let mut ptys = Vec::new();
-            for p in md.params.iter() {
-                if let ParamRef::Param(ph) = *p {
-                    if let Some(t) = ph.get(self.ast).ty {
-                        ptys.push(self.resolve_iface_sig_ty(t, id, &subst));
+            for (i, p) in md.params.iter().enumerate() {
+                match *p {
+                    ParamRef::SelfParam(_) if i == 0 => {
+                        // the receiver IS params[0]: the interface's own
+                        // object type (the minted instantiation's)
+                        ptys.push(self.mk_iface_obj(id));
                     }
+                    ParamRef::SelfParam(_) => {}
+                    ParamRef::Param(ph) => {
+                        if let Some(t) = ph.get(self.ast).ty {
+                            ptys.push(self.resolve_iface_sig_ty(t, id, &subst));
+                        }
+                    }
+                    _ => {}
                 }
             }
             let rty = md.ret.map(|r| self.resolve_iface_sig_ty(r, id, &subst));
@@ -819,7 +831,6 @@ impl<'a> Ctx<'a> {
                 name: md.name.ident,
                 params: ptys,
                 ret: rty.unwrap_or(TY_NIL),
-                has_self,
                 is_async: md.is_async(),
             });
         }

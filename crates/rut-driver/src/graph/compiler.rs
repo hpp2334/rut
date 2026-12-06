@@ -322,7 +322,6 @@ impl<'a> GraphCompiler<'a> {
                     name: surface.names.intern(&qual),
                     params: row.params.clone(),
                     ret: row.ret,
-                    is_method: false,
                     n_captures: 0,
                     regs: vec![],
                     argv: vec![],

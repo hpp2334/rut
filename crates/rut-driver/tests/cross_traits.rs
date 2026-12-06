@@ -157,7 +157,7 @@ entry fn main() -> i32 {
     ]);
     let dump = compiled.ir_dump();
     assert!(
-        dump.contains("callm"),
+        dump.contains("call f"),
         "static bind through the foreign impl:\n{dump}"
     );
     assert!(
@@ -418,7 +418,7 @@ fn two_phase_surfaces_carry_interfaces() {
     let p = compiled.graph.program.expect("linked program");
     assert!(iface_of(&p, "Shape").is_some(), "one merged Shape");
     assert!(
-        dump.contains("callm") && !dump.contains("calli"),
+        dump.contains("call f") && !dump.contains("calli"),
         "\n{dump}"
     );
 }

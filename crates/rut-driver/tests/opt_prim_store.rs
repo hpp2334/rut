@@ -598,9 +598,14 @@ fn version_gate_rejects_stale_artifacts() {
     // table serializes only the instance-local tail with the
     // well-known range implied by the format, so the append re-bases
     // every local id an old artifact carries)
+    // v36 is the one-signature law — `params[0]` is the receiver on
+    // every signature table, the three redundant flag bytes leave the
+    // wire, and the `CallM` opcode (tag 16) is withdrawn (`Call` is
+    // the one direct call; a v35 artifact's method signatures decode
+    // one parameter short)
     assert_eq!(
-        VERSION, 35,
-        "the float math law owns this VERSION bump (v34 is the const field law's)"
+        VERSION, 36,
+        "the one-signature law owns this VERSION bump (v35 is the float math law's)"
     );
     let out = compiled(
         "gate",

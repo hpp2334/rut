@@ -7341,8 +7341,7 @@ msgstr ""
 
 #: src/tutorial/stdlib.md:345
 msgid "Float math — the primitives' own members"
-msgstr ""
-"浮点数学——原语自己的成员"
+msgstr "浮点数学——原语自己的成员"
 
 #: src/tutorial/stdlib.md:347
 msgid ""
@@ -7394,11 +7393,12 @@ msgid ""
 "chapter is the same shape — members on the primitive's own body, always "
 "available."
 msgstr ""
-"这里同样没有包、也不需要 `use`：浮点数学是浮点原语自己的环境性成员表面——`x.sqrt()` 读起来就像"
-"`s.len()`，宽度随接收者而定（`2.0f64.sqrt()` 是 f64 行，`2.0.sqrt()` 是 f32 行——无后缀字面量默认"
-"f32），而引擎把每次调用作为逐宽度的原生调用执行。完整的成员表、`atan2`/`fma`/`signum` 法则以及常量都住在[标准库参考](."
-"./reference/stdlib.md#the-float-math-surface)里。本章前面的整数阶梯也是同一个形状——成员就在原语自己的"
-"主体上，始终可用。"
+"这里同样没有包、也不需要 `use`：浮点数学是浮点原语自己的环境性成员表面——"
+"`x.sqrt()` 读起来就像`s.len()`，宽度随接收者而定（`2.0f64.sqrt()` 是 f64 行，"
+"`2.0.sqrt()` 是 f32 行——无后缀字面量默认f32），而引擎把每次调用作为逐宽度的原"
+"生调用执行。完整的成员表、`atan2`/`fma`/`signum` 法则以及常量都住在[标准库参"
+"考](../reference/stdlib.md#the-float-math-surface)里。本章前面的整数阶梯也是"
+"同一个形状——成员就在原语自己的主体上，始终可用。"
 
 #: src/tutorial/stdlib.md:380
 msgid "`json` — encode and decode"
@@ -28330,11 +28330,13 @@ msgid ""
 "grammar, every lane (directory door, bundle reader, zip boundary — nothing "
 "old mounts; stale bytes re-pack)."
 msgstr ""
-"**宿主表面上没有常量**——`.d.rut` 里的 `pub const` 是一个响亮的加载错误：_宿主表面只声明 `pub host fn`"
-"行；宿主表面 const 车道已经移除（请把常量声明在 lib 模块里，作为普通模块常量）_。常量是 lib 的词汇：core 的 `NAN` 与"
-"`math` 家族就是这个形状——在模块里声明 `pub const`，经 `use` 绑定（[core"
-"与可换包](stdlib.md)）。清单里旧的 `consts`"
-"表也已退役：该键在唯一语法上大声拒绝，每条车道都是如此（目录门、捆绑包读取器、zip 边界——任何老物都不再挂载；过时的字节重新打包）。"
+"**宿主表面上没有常量**——`.d.rut` 里的 `pub const` 是一个响亮的加载错误：_宿主"
+"表面只声明 `pub host fn`行；宿主表面 const 车道已经移除（请把常量声明在 lib "
+"模块里，作为普通模块常量）_。常量是 lib 的词汇：core 的 `NAN` 与`math` 家族就"
+"是这个形状——在模块里声明 `pub const`，经 `use` 绑定（[core与可换包]"
+"(stdlib.md)）。清单里旧的 `consts`表也已退役：该键在唯一语法上大声拒绝，每条"
+"车道都是如此（目录门、捆绑包读取器、zip 边界——任何老物都不再挂载；过时的字节"
+"重新打包）。"
 
 #: src/reference/host-fns.md:100
 msgid ""
@@ -28430,7 +28432,7 @@ msgid "allowed"
 msgstr "允许"
 
 #: src/reference/host-fns.md:145 src/reference/stdlib.md:119
-#: src/reference/compiler.md:25 src/reference/typed-bytecode.md:74
+#: src/reference/compiler.md:25 src/reference/typed-bytecode.md:75
 msgid "notes"
 msgstr "说明"
 
@@ -28769,7 +28771,7 @@ msgstr "生成行"
 
 #: src/reference/host-fns.md:313 src/reference/stdlib.md:52
 #: src/reference/stdlib.md:213 src/reference/stdlib.md:276
-#: src/reference/stdlib.md:440 src/reference/typed-bytecode.md:101
+#: src/reference/stdlib.md:440 src/reference/typed-bytecode.md:102
 #: src/reference/project-structure.md:59 src/reference/cli.md:395
 #: src/reference/glossary.md:9
 msgid "meaning"
@@ -29928,10 +29930,11 @@ msgid ""
 "constants (the full list lives in [the float math surface](#the-float-math-"
 "surface))."
 msgstr ""
-"浮点常量是 core 自己的——基于 f64 字面量的普通模块常量，不涉及任何包。`NAN` 搭乘 core 的根再导出，在 `use"
-"core::{NAN}` 之后；`math` 家族搭乘它的模块路径——经导入门控 `use core::math::{ PI }`，或用限定名"
-"`core::math::PI`。该家族仅"
-"f64：宽度由浮点成员（`x.sqrt()`）得出，绝不由常量得出（完整列表见[浮点数学表面](#the-float-math-surface)）。"
+"浮点常量是 core 自己的——基于 f64 字面量的普通模块常量，不涉及任何包。`NAN` 搭"
+"乘 core 的根再导出，在 `usecore::{NAN}` 之后；`math` 家族搭乘它的模块路径——经"
+"导入门控 `use core::math::{ PI }`，或用限定名`core::math::PI`。该家族仅f64："
+"宽度由浮点成员（`x.sqrt()`）得出，绝不由常量得出（完整列表见[浮点数学表面]"
+"(#the-float-math-surface)）。"
 
 #: src/reference/stdlib.md:151
 msgid "The swappable set"
@@ -30465,18 +30468,22 @@ msgid ""
 "the non-finite pair; no f32 constants exist). Integer numeric methods are "
 "core's too — every primitive's members live on the primitive's own body."
 msgstr ""
-"浮点数学是浮点原语自己的环境性成员表面——没有任何包、任何 `use`、任何宿主绑定。成员声明在 core 自己源码的 `primitive"
-"f32` / `primitive f64` 上，编译器把每次调用下降为逐宽度的原生调用（`CallNat`）——宽度属于接收者，因此"
-"`2.0f64.sqrt()` 是 f64 行，`2.0.sqrt()` 是 f32 行（无后缀字面量默认"
-"f32）——而引擎像执行其他任何原生成员一样执行这一行（`s.len()` 的车道）。成员（每个宽度 27 个）：`sqrt`、`floor`、`c"
-"eil`、`round`、`trunc`、`exp`、`ln`、`log2`、`log10`、`sin`、`cos`、`tan`、`asin`、`a"
-"cos`、`atan`、`sinh`、`cosh`、`tanh`、`pow`、`atan2`、`hypot`、`copysign`、`fma`，加上"
-"浮点辅助成员 `abs`、`min`、`max`、`signum`——每一个都以接收者的宽度取其参数与答案。`atan2` 的接收者是"
-"`atan2(y, x)` 的 `y`；`fma` 是融合乘加；`signum` 保持 JS `Math.sign` 法则（`±0` 保持"
-"`0`，NaN 穿透）。常量：`math` 家族是 core 的，拼作 `use core::math::{ PI }` 或限定名"
-"`core::math::PI`——仅 f64，14 行（`PI`、`TAU`、`E`、`SQRT_2`、`LN_2`、`LN_10`、`LOG2_"
-"E`、`LOG10_E`、`INFINITY`、`NEG_INFINITY`、`EPSILON`、`MAX`、`MIN`、`MIN_POSITIVE"
-"`——非有限对用 `inf`/`-inf`；不存在 f32 常量）。整数数值方法也是 core 的——每个原语的成员都住在原语自己的主体上。"
+"浮点数学是浮点原语自己的环境性成员表面——没有任何包、任何 `use`、任何宿主绑"
+"定。成员声明在 core 自己源码的 `primitivef32` / `primitive f64` 上，编译器把"
+"每次调用下降为逐宽度的原生调用（`CallNat`）——宽度属于接收者，因此"
+"`2.0f64.sqrt()` 是 f64 行，`2.0.sqrt()` 是 f32 行（无后缀字面量默认f32）——而"
+"引擎像执行其他任何原生成员一样执行这一行（`s.len()` 的车道）。成员（每个宽度 "
+"27 个）：`sqrt`、`floor`、`ceil`、`round`、`trunc`、`exp`、`ln`、`log2`、"
+"`log10`、`sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`sinh`、`cosh`、"
+"`tanh`、`pow`、`atan2`、`hypot`、`copysign`、`fma`，加上浮点辅助成员 `abs`、"
+"`min`、`max`、`signum`——每一个都以接收者的宽度取其参数与答案。`atan2` 的接收"
+"者是`atan2(y, x)` 的 `y`；`fma` 是融合乘加；`signum` 保持 JS `Math.sign` 法则"
+"（`±0` 保持`0`，NaN 穿透）。常量：`math` 家族是 core 的，拼作 `use "
+"core::math::{ PI }` 或限定名`core::math::PI`——仅 f64，14 行（`PI`、`TAU`、"
+"`E`、`SQRT_2`、`LN_2`、`LN_10`、`LOG2_E`、`LOG10_E`、`INFINITY`、"
+"`NEG_INFINITY`、`EPSILON`、`MAX`、`MIN`、`MIN_POSITIVE`——非有限对用 `inf`/`-"
+"inf`；不存在 f32 常量）。整数数值方法也是 core 的——每个原语的成员都住在原语自"
+"己的主体上。"
 
 #: src/reference/stdlib.md:338
 msgid "`json` — the serde package"
@@ -32817,7 +32824,7 @@ msgstr ""
 "的帧（引擎 ABI）。完整协议见[异步与 await](async.md)与[已启动的 future]"
 "(launched-futures.md)。"
 
-#: src/reference/compiler.md:202 src/reference/module-binary.md:139
+#: src/reference/compiler.md:202 src/reference/module-binary.md:145
 msgid "Determinism"
 msgstr "确定性"
 
@@ -32868,39 +32875,39 @@ msgstr ""
 msgid "// methods: params[0] is the receiver\n"
 msgstr "// methods: params[0] is the receiver\n"
 
-#: src/reference/typed-bytecode.md:23
+#: src/reference/typed-bytecode.md:22
 msgid "// closure environment size\n"
 msgstr "// closure environment size\n"
 
-#: src/reference/typed-bytecode.md:24
+#: src/reference/typed-bytecode.md:23
 msgid "// the register file's static types\n"
 msgstr "// the register file's static types\n"
 
-#: src/reference/typed-bytecode.md:25
+#: src/reference/typed-bytecode.md:24
 msgid "// operand pool (below)\n"
 msgstr "// operand pool (below)\n"
 
-#: src/reference/typed-bytecode.md:26
+#: src/reference/typed-bytecode.md:25
 msgid "// branch-table pool (below)\n"
 msgstr "// branch-table pool (below)\n"
 
-#: src/reference/typed-bytecode.md:27
+#: src/reference/typed-bytecode.md:26
 msgid "// the stream\n"
 msgstr "// the stream\n"
 
-#: src/reference/typed-bytecode.md:28
+#: src/reference/typed-bytecode.md:27
 msgid "// pc -> source byte offset\n"
 msgstr "// pc -> source byte offset\n"
 
-#: src/reference/typed-bytecode.md:29
+#: src/reference/typed-bytecode.md:28
 msgid "// pc -> (line, col), parallel to spans\n"
 msgstr "// pc -> (line, col), parallel to spans\n"
 
-#: src/reference/typed-bytecode.md:30
+#: src/reference/typed-bytecode.md:29
 msgid "// Some = bodyless host fn (thunk)\n"
 msgstr "// Some = bodyless host fn (thunk)\n"
 
-#: src/reference/typed-bytecode.md:34
+#: src/reference/typed-bytecode.md:33
 msgid ""
 "`host_id` is the one name kind carried as an interner id: a host function is "
 "a bodyless `FuncCode` whose `call` dispatches to the embedder's registered "
@@ -32910,11 +32917,11 @@ msgstr ""
 "`FuncCode`，它的 `call` 分派到嵌入方注册的函数体，而不是解释执行（[嵌入]"
 "(embedding.md)）。"
 
-#: src/reference/typed-bytecode.md:38
+#: src/reference/typed-bytecode.md:37
 msgid "Operand pools"
 msgstr "操作数池"
 
-#: src/reference/typed-bytecode.md:40
+#: src/reference/typed-bytecode.md:39
 msgid ""
 "No op owns a heap allocation. The variadic operand lists — call arguments, "
 "record/array/capture element registers, branch-table arms — live in **per-"
@@ -32927,7 +32934,7 @@ msgstr ""
 "用 `FuncCode::labels`）；每个操作携带一个指入自己函数池的 `(off, argc)` 跨"
 "度。推论："
 
-#: src/reference/typed-bytecode.md:46
+#: src/reference/typed-bytecode.md:45
 msgid ""
 "`Op` is a fixed **24 bytes** — pinned by a compile-time assert, with a never-"
 "constructed `Op::Pad` variant holding the reasoning. The natural 16-byte "
@@ -32940,7 +32947,7 @@ msgstr ""
 "件存储在 2 的幂步长上混叠）；24 测得干净，而且远窄于它所取代的携带指针的布"
 "局。"
 
-#: src/reference/typed-bytecode.md:52
+#: src/reference/typed-bytecode.md:51
 msgid ""
 "Pools are append-only and **deduplicated at emission** — repeated argument "
 "shapes share one entry. The empty list is the span `(0, 0)` and is never "
@@ -32951,7 +32958,7 @@ msgstr ""
 "0)`，从不存储。优化器重写在寄存器重映射时重新驻留；被删除的操作会孤儿化自己的"
 "条目，那是死重，不是损坏。"
 
-#: src/reference/typed-bytecode.md:56
+#: src/reference/typed-bytecode.md:55
 msgid ""
 "`argc` is `u16`: a list can name at most as many registers as the register "
 "file holds. The emitter rejects literals beyond that bound."
@@ -32959,22 +32966,25 @@ msgstr ""
 "`argc` 是 `u16`：一个列表最多能点名与寄存器文件容量相同数量的寄存器。发出器拒"
 "绝超出该界限的字面量。"
 
-#: src/reference/typed-bytecode.md:58
+#: src/reference/typed-bytecode.md:57
 msgid ""
 "**Method calls fold the receiver into the pool as `argv[0]`**, so the span "
 "_is_ the callee's parameter list and one uniform copy loop transfers a frame "
-"— no special-cased slot zero."
+"— no special-cased slot zero. The one-signature law says the same on the "
+"wire: every signature spells the receiver as its first parameter, and there "
+"is one direct-call op."
 msgstr ""
 "**方法调用把接收者折进池里作为 `argv[0]`**，因此跨度_就是_被调用者的参数表，"
-"一条统一的复制循环就能转移一个帧——没有特判的零号槽位。"
+"一条统一的复制循环就能转移一个帧——没有特判的零号槽位。一签名法在线上说着同"
+"一件事：每个签名都把接收者拼成第一个参数，而直接调用只有一个。"
 
-#: src/reference/typed-bytecode.md:61
+#: src/reference/typed-bytecode.md:62
 msgid ""
 "The binary format serializes the pools ahead of the code; the verifier "
 "bounds-checks every span before execution."
 msgstr "二进制格式把池序列化在代码之前；校验器在执行前对每个跨度做边界检查。"
 
-#: src/reference/typed-bytecode.md:64
+#: src/reference/typed-bytecode.md:65
 msgid ""
 "Scalar ops are one opcode per operation — the kind (int vs float) is in the "
 "opcode and the width in a `prim` operand, resolved by the compiler. The VM "
@@ -32985,159 +32995,159 @@ msgstr ""
 "`prim` 操作数里，由编译器解析。VM 做算术从不查询类型表，也不存在运行时操作选"
 "择器。"
 
-#: src/reference/typed-bytecode.md:69
+#: src/reference/typed-bytecode.md:70
 msgid "The op families"
 msgstr "操作家族"
 
-#: src/reference/typed-bytecode.md:71
+#: src/reference/typed-bytecode.md:72
 msgid ""
 "Representative ops (exact Rust names; the table below is the whole machine):"
 msgstr "代表性操作（确切的 Rust 名字；下表就是整台机器）："
 
-#: src/reference/typed-bytecode.md:74
+#: src/reference/typed-bytecode.md:75
 msgid "family"
 msgstr "家族"
 
-#: src/reference/typed-bytecode.md:74
+#: src/reference/typed-bytecode.md:75
 msgid "ops"
 msgstr "操作"
 
-#: src/reference/typed-bytecode.md:76
+#: src/reference/typed-bytecode.md:77
 msgid "moves"
 msgstr "移动"
 
-#: src/reference/typed-bytecode.md:76
+#: src/reference/typed-bytecode.md:77
 msgid "`Mov`, `MovRef`"
 msgstr "`Mov`, `MovRef`"
 
-#: src/reference/typed-bytecode.md:76
+#: src/reference/typed-bytecode.md:77
 msgid "ref move retains new, releases old"
 msgstr "引用移动保留新的，释放旧的"
 
-#: src/reference/typed-bytecode.md:77
+#: src/reference/typed-bytecode.md:78
 msgid "constants"
 msgstr "常量"
 
-#: src/reference/typed-bytecode.md:77
+#: src/reference/typed-bytecode.md:78
 msgid "`Const` (pool), `ConstRaw` (folded scalar bits)"
 msgstr "`Const` (pool), `ConstRaw` (folded scalar bits)"
 
-#: src/reference/typed-bytecode.md:78
+#: src/reference/typed-bytecode.md:79
 msgid "int arithmetic"
 msgstr "整数算术"
 
-#: src/reference/typed-bytecode.md:78
+#: src/reference/typed-bytecode.md:79
 msgid "`AddI` `SubI` `MulI` `DivI` `ModI` (+`prim`)"
 msgstr "`AddI` `SubI` `MulI` `DivI` `ModI` (+`prim`)"
 
-#: src/reference/typed-bytecode.md:78
+#: src/reference/typed-bytecode.md:79
 msgid "`+ - * / %` trap on overflow / divide-by-zero"
 msgstr "`+ - * / %` 在溢出 / 除零时触发陷阱"
 
-#: src/reference/typed-bytecode.md:79
+#: src/reference/typed-bytecode.md:80
 msgid "wrap arithmetic"
 msgstr "回绕算术"
 
-#: src/reference/typed-bytecode.md:79
+#: src/reference/typed-bytecode.md:80
 msgid "`WAddI` `WSubI` `WMulI`, `WrapShlI`"
 msgstr "`WAddI` `WSubI` `WMulI`, `WrapShlI`"
 
-#: src/reference/typed-bytecode.md:79
+#: src/reference/typed-bytecode.md:80
 msgid "the `wrapping_*`/`wrapping_shl` primitive methods, lowered inline"
 msgstr "`wrapping_*`/`wrapping_shl` 原语方法，内联下降"
 
-#: src/reference/typed-bytecode.md:80
+#: src/reference/typed-bytecode.md:81
 msgid "float arithmetic"
 msgstr "浮点算术"
 
-#: src/reference/typed-bytecode.md:80
+#: src/reference/typed-bytecode.md:81
 msgid "`AddF` `SubF` `MulF` `DivF` `ModF` `NegF`"
 msgstr "`AddF` `SubF` `MulF` `DivF` `ModF` `NegF`"
 
-#: src/reference/typed-bytecode.md:81
+#: src/reference/typed-bytecode.md:82
 msgid "int bitwise"
 msgstr "整数位运算"
 
-#: src/reference/typed-bytecode.md:81
+#: src/reference/typed-bytecode.md:82
 msgid "`AndI` `OrI` `XorI` `ShlI` `ShrI`"
 msgstr "`AndI` `OrI` `XorI` `ShlI` `ShrI`"
 
-#: src/reference/typed-bytecode.md:81
+#: src/reference/typed-bytecode.md:82
 msgid "shifts mask the count; overflow traps"
 msgstr "移位对计数取掩码；溢出触发陷阱"
 
-#: src/reference/typed-bytecode.md:82
+#: src/reference/typed-bytecode.md:83
 msgid "compares"
 msgstr "比较"
 
-#: src/reference/typed-bytecode.md:82
+#: src/reference/typed-bytecode.md:83
 msgid "`EqI`…`GeI` (+`prim`), `EqF`…`GeF`"
 msgstr "`EqI`…`GeI` (+`prim`), `EqF`…`GeF`"
 
-#: src/reference/typed-bytecode.md:82
+#: src/reference/typed-bytecode.md:83
 msgid "bools and codepoints ride the int slots"
 msgstr "布尔与码点搭乘整数槽位"
 
-#: src/reference/typed-bytecode.md:83
+#: src/reference/typed-bytecode.md:84
 msgid "equality on refs"
 msgstr "引用上的相等"
 
-#: src/reference/typed-bytecode.md:83
+#: src/reference/typed-bytecode.md:84
 msgid "`StrCmp` (content), `ArrayCmp` (content), `RefEq` (cell identity)"
 msgstr "`StrCmp` (content), `ArrayCmp` (content), `RefEq` (cell identity)"
 
-#: src/reference/typed-bytecode.md:83
+#: src/reference/typed-bytecode.md:84
 msgid "the `==` law's arms — records never reach here (a check-time refusal)"
 msgstr "`==` 法则的各分支——记录永远不会到达这里（检查期拒绝）"
 
-#: src/reference/typed-bytecode.md:84
+#: src/reference/typed-bytecode.md:85
 msgid "control"
 msgstr "控制"
 
-#: src/reference/typed-bytecode.md:84
+#: src/reference/typed-bytecode.md:85
 msgid "`Jmp`, `Br`, `BrTable`"
 msgstr "`Jmp`, `Br`, `BrTable`"
 
-#: src/reference/typed-bytecode.md:84
+#: src/reference/typed-bytecode.md:85
 msgid "`BrTable` arms in the `labels` pool"
 msgstr "`BrTable` 的分支在 `labels` 池里"
 
-#: src/reference/typed-bytecode.md:85
+#: src/reference/typed-bytecode.md:86
 msgid "calls"
 msgstr "调用"
 
-#: src/reference/typed-bytecode.md:85
-msgid "`Call`, `CallM`, `CallI`, `CallFn`, `CallNat`, `Ret`"
-msgstr "`Call`, `CallM`, `CallI`, `CallFn`, `CallNat`, `Ret`"
+#: src/reference/typed-bytecode.md:86
+msgid "`Call`, `CallI`, `CallFn`, `CallNat`, `Ret`"
+msgstr "`Call`, `CallI`, `CallFn`, `CallNat`, `Ret`"
 
-#: src/reference/typed-bytecode.md:85
+#: src/reference/typed-bytecode.md:86
 msgid "see below"
 msgstr "见下文"
 
-#: src/reference/typed-bytecode.md:86
+#: src/reference/typed-bytecode.md:87
 msgid "records"
 msgstr "记录"
 
-#: src/reference/typed-bytecode.md:86
+#: src/reference/typed-bytecode.md:87
 msgid "`NewCell`, `MakeRecord`, `GetF`, `SetF`"
 msgstr "`NewCell`, `MakeRecord`, `GetF`, `SetF`"
 
-#: src/reference/typed-bytecode.md:86
+#: src/reference/typed-bytecode.md:87
 msgid ""
 "`MakeRecord` allocates + initializes every field in one op; field operands "
 "bake the field's `Repr`"
 msgstr ""
 "`MakeRecord` 一个操作完成分配 + 初始化所有字段；字段操作数烘焙字段的 `Repr`"
 
-#: src/reference/typed-bytecode.md:87
+#: src/reference/typed-bytecode.md:88
 msgid "ownership"
 msgstr "所有权"
 
-#: src/reference/typed-bytecode.md:87
+#: src/reference/typed-bytecode.md:88
 msgid "`Own` (payload copy; `bytes::from`'s lowering)"
 msgstr "`Own`（载荷复制；`bytes::from` 的 lowering）"
 
-#: src/reference/typed-bytecode.md:87
+#: src/reference/typed-bytecode.md:88
 msgid ""
 "opcode 90 (`OnDrop`) is retired — cell-death code is the `[disposal]` "
 "marker, dispatched by the release path, not an op ([the Rc heap](rc-heap.md))"
@@ -33145,35 +33155,35 @@ msgstr ""
 "操作码 90（`OnDrop`）已废止——单元死亡代码是 `[disposal]` 标记，由释放路径分"
 "派，不是一个操作（[Rc 堆](rc-heap.md)）"
 
-#: src/reference/typed-bytecode.md:88
+#: src/reference/typed-bytecode.md:89
 msgid "nullables"
 msgstr "可空"
 
-#: src/reference/typed-bytecode.md:88
+#: src/reference/typed-bytecode.md:89
 msgid "`MakeOpt`"
 msgstr "`MakeOpt`"
 
-#: src/reference/typed-bytecode.md:88
+#: src/reference/typed-bytecode.md:89
 msgid "`T -> ?T`: box into a one-slot cell (shares, never copies)"
 msgstr "`T -> ?T`：装盒进一个单槽单元（共享，绝不复制）"
 
-#: src/reference/typed-bytecode.md:89
+#: src/reference/typed-bytecode.md:90
 msgid "weak refs"
 msgstr "弱引用"
 
-#: src/reference/typed-bytecode.md:89
+#: src/reference/typed-bytecode.md:90
 msgid "`WeakNew`, `WeakUpgrade`"
 msgstr "`WeakNew`, `WeakUpgrade`"
 
-#: src/reference/typed-bytecode.md:89
+#: src/reference/typed-bytecode.md:90
 msgid "[Weak references](weak-refs.md)"
 msgstr "[弱引用](weak-refs.md)"
 
-#: src/reference/typed-bytecode.md:90
+#: src/reference/typed-bytecode.md:91
 msgid "arrays"
 msgstr "数组"
 
-#: src/reference/typed-bytecode.md:90
+#: src/reference/typed-bytecode.md:91
 msgid ""
 "`ArrNew` (zeroed), `ArrLit` (fixed), `ArrGet`/`ArrSet`, `ArrGetF`/`ArrSetF` "
 "(fused field+index)"
@@ -33181,115 +33191,112 @@ msgstr ""
 "`ArrNew` (zeroed), `ArrLit` (fixed), `ArrGet`/`ArrSet`, `ArrGetF`/`ArrSetF` "
 "(fused field+index)"
 
-#: src/reference/typed-bytecode.md:90
+#: src/reference/typed-bytecode.md:91
 msgid "bounds trap; element repr baked in"
 msgstr "越界触发陷阱；元素表示已烘焙"
 
-#: src/reference/typed-bytecode.md:91
+#: src/reference/typed-bytecode.md:92
 msgid "enums"
 msgstr "枚举"
 
-#: src/reference/typed-bytecode.md:91
+#: src/reference/typed-bytecode.md:92
 msgid "`EnumNew`"
 msgstr "`EnumNew`"
 
-#: src/reference/typed-bytecode.md:91
+#: src/reference/typed-bytecode.md:92
 msgid "immortal singleton cell per member"
 msgstr "每个成员一个不朽的单例单元"
 
-#: src/reference/typed-bytecode.md:92
+#: src/reference/typed-bytecode.md:93
 msgid "type machine"
 msgstr "类型机器"
 
-#: src/reference/typed-bytecode.md:92
+#: src/reference/typed-bytecode.md:93
 msgid "`TidOf`, `Unbox`, `Box`"
 msgstr "`TidOf`, `Unbox`, `Box`"
 
-#: src/reference/typed-bytecode.md:92
+#: src/reference/typed-bytecode.md:93
 msgid "the two readbacks + their guards"
 msgstr "两个读回 + 它们的守卫"
 
-#: src/reference/typed-bytecode.md:93
+#: src/reference/typed-bytecode.md:94
 msgid "closures"
 msgstr "闭包"
 
-#: src/reference/typed-bytecode.md:93
+#: src/reference/typed-bytecode.md:94
 msgid "`MakeClosure`"
 msgstr "`MakeClosure`"
 
-#: src/reference/typed-bytecode.md:93
+#: src/reference/typed-bytecode.md:94
 msgid "`{ func, captures }`, captures in the pool"
 msgstr "`{ func, captures }`，捕获在池里"
 
-#: src/reference/typed-bytecode.md:94
+#: src/reference/typed-bytecode.md:95
 msgid "panics"
 msgstr "panic"
 
-#: src/reference/typed-bytecode.md:94
+#: src/reference/typed-bytecode.md:95
 msgid "`Panic`, `Assert`"
 msgstr "`Panic`, `Assert`"
 
-#: src/reference/typed-bytecode.md:95
+#: src/reference/typed-bytecode.md:96
 msgid "conversion"
 msgstr "转换"
 
-#: src/reference/typed-bytecode.md:95
+#: src/reference/typed-bytecode.md:96
 msgid "`Conv`"
 msgstr "`Conv`"
 
-#: src/reference/typed-bytecode.md:95
+#: src/reference/typed-bytecode.md:96
 msgid "`i32(x)` etc.; narrowing traps when the value does not fit"
 msgstr "`i32(x)` 等；值装不下时窄化触发陷阱"
 
-#: src/reference/typed-bytecode.md:96
+#: src/reference/typed-bytecode.md:97
 msgid "strings"
 msgstr "字符串"
 
-#: src/reference/typed-bytecode.md:96
+#: src/reference/typed-bytecode.md:97
 msgid "`StrCodeAt`"
 msgstr "`StrCodeAt`"
 
-#: src/reference/typed-bytecode.md:96
+#: src/reference/typed-bytecode.md:97
 msgid "one codepoint read as `u32`, bounds trap"
 msgstr "一个码点以 `u32` 读取，越界触发陷阱"
 
-#: src/reference/typed-bytecode.md:97
+#: src/reference/typed-bytecode.md:98
 msgid "budgets"
 msgstr "预算"
 
-#: src/reference/typed-bytecode.md:97
+#: src/reference/typed-bytecode.md:98
 msgid "`LoopHead`"
 msgstr "`LoopHead`"
 
-#: src/reference/typed-bytecode.md:97
+#: src/reference/typed-bytecode.md:98
 msgid "fuel-check back-edge marker at loop heads"
 msgstr "循环头上的燃料检查回边标记"
 
-#: src/reference/typed-bytecode.md:99
+#: src/reference/typed-bytecode.md:100
 msgid "Call ops:"
 msgstr "调用操作："
 
-#: src/reference/typed-bytecode.md:101
+#: src/reference/typed-bytecode.md:102
 msgid "op"
 msgstr "操作"
 
-#: src/reference/typed-bytecode.md:103
+#: src/reference/typed-bytecode.md:104
 msgid "`Call { func, argv, dst }`"
 msgstr "`Call { func, argv, dst }`"
 
-#: src/reference/typed-bytecode.md:103
+#: src/reference/typed-bytecode.md:104
 msgid ""
-"direct call — free functions, struct construction, closure entries, and host "
+"the one direct call — free functions, struct methods (`a.m(..)` and the "
+"static spelling `A::m(a, ..)` alike: the receiver is `argv[0]` and arrives "
+"as the callee's `params[0]`), struct construction, closure entries, and host "
 "thunks"
-msgstr "直接调用——自由函数、结构体构造、闭包入口，以及宿主 thunk"
-
-#: src/reference/typed-bytecode.md:104
-msgid "`CallM { func, argv, dst }`"
-msgstr "`CallM { func, argv, dst }`"
-
-#: src/reference/typed-bytecode.md:104
-msgid "direct method call; receiver is `argv[0]`"
-msgstr "直接方法调用；接收者是 `argv[0]`"
+msgstr ""
+"唯一的直接调用——自由函数、结构体方法（`a.m(..)` 与静态拼写 `A::m(a, ..)` 同"
+"形：接收者是 `argv[0]`，抵达为被调用者的 `params[0]`）、结构体构造、闭包入"
+"口，以及宿主 thunk"
 
 #: src/reference/typed-bytecode.md:105
 msgid "`CallI { slot, argv, dst }`"
@@ -33813,16 +33820,17 @@ msgstr ""
 
 #: src/reference/module-binary.md:103
 msgid ""
-"**Funcs** serialize in full: name, param/ret types, `is_method`, capture "
-"count, the typed register table, both operand pools, the op stream, the span "
-"table, the parallel `(line, col)` position table, and the host-fn binding id "
-"when the function is a bodyless thunk."
+"**Funcs** serialize in full: name, param/ret types (the one-signature law: a "
+"method's `params[0]` IS the receiver), capture count, the typed register "
+"table, both operand pools, the op stream, the span table, the parallel "
+"`(line, col)` position table, and the host-fn binding id when the function "
+"is a bodyless thunk."
 msgstr ""
-"**函数**完整序列化：名字、参数/返回类型、`is_method`、捕获计数、带类型的寄存"
-"器表、两个操作数池、操作流、span 表、平行的 `(line, col)` 位置表，以及函数为"
-"无体 thunk 时的宿主函数绑定 id。"
+"**函数**完整序列化：名字、参数/返回类型（一签名法：方法的 `params[0]` 就是接"
+"收者）、捕获计数、带类型的寄存器表、两个操作数池、操作流、span 表、平行的 "
+"`(line, col)` 位置表，以及函数为无体 thunk 时的宿主函数绑定 id。"
 
-#: src/reference/module-binary.md:107
+#: src/reference/module-binary.md:108
 msgid ""
 "**Instantiation ledger**: the owner-anchored identity of every instantiation "
 "the program compiled — type rows `(owner, decl, arguments, type id)` first, "
@@ -33837,7 +33845,7 @@ msgstr ""
 "归声明包所有，链接把共享同一键的行统一为全程序唯一的一行；消费方针对打包二进"
 "制的台账解析自己的请求。类型导出在其旁携带自己的泛型参数表（见下方表面）。"
 
-#: src/reference/module-binary.md:115
+#: src/reference/module-binary.md:116
 msgid ""
 "**Surface**: the exported surface rides after `exports` — funcs (module rows "
 "spelled mod-qualified, with their async/host rows; v27 adds a `pub use` re-"
@@ -33847,28 +33855,34 @@ msgid ""
 "+ type exports (generic exports carry their parameter names in order and "
 "their declared impl rows — interface-object rows the exporter could cross), "
 "interface declarations (`SurfaceIface` — every module publishes the "
-"interfaces it declares, its members carrying receiver/`async` flags; a "
-"consumer links them into one merged table), the inherent method surfaces "
-"(the linkable-classes phase's one row per struct with methods), and the "
-"native rows with their ambient bits. The wire also carries the program's "
-"declared `type_impls` pairs — a type implements an interface only by being "
-"in that table, so the surface's impl rows and the linked table are the "
-"declaration, never an interface-registration side channel. Names are ids "
-"into the name table above; decode rejects any id its tables cannot resolve."
+"interfaces it declares, its members carrying the full signatures (the one-"
+"signature law: a receiver member's `params[0]` IS the receiver — the "
+"interface's own object type — plus the `async` flag; a consumer links them "
+"into one merged table), the inherent method surfaces (the linkable-classes "
+"phase's one row per struct with methods), and the native rows with their "
+"ambient bits. The wire also carries the program's declared `type_impls` "
+"pairs — a type implements an interface only by being in that table, so the "
+"surface's impl rows and the linked table are the declaration, never an "
+"interface-registration side channel. Names are ids into the name table "
+"above; decode rejects any id its tables cannot resolve. The inherent method "
+"rows spell the full signature too — a receiver member's `params[0]` IS the "
+"receiver (the struct's self row, or the `#Self` placeholder for a generic)."
 msgstr ""
 "**表面**：导出的表面搭乘在 `exports` 之后——函数（模块行以模块限定拼写，带其 "
 "async/host 行；v27 为 `pub use` 再导出行的函数增加**声明单元**作用域标签，并"
 "为泛型函数/类型增加 owner 标签，因此消费者像绑定导出方自己的任何导出一样绑定"
 "再导出）、常量、携带的类型描述符 + 作用域块 + 类型导出（泛型导出按顺序携带其"
 "参数名与其声明的 impl 行——导出方能够跨越的接口对象行）、接口声明"
-"（`SurfaceIface`——每个模块发布它声明的接口，其成员带接收者/`async` 标志；消费"
-"者把它们链接进一张合并表）、固有方法表面（可链接结构体阶段每个带方法的结构体"
-"一行），以及带其环境性位的原生行。线路还携带程序声明的 `type_impls` 配对——一"
-"个类型只有出现在那张表里才是实现了接口，所以表面的 impl 行与链接后的表就是声"
-"明，绝没有接口注册的旁路。名字是上面名字表中的 id；解码拒绝其表无法解析的任"
-"何 id。"
+"（`SurfaceIface`——每个模块发布它声明的接口，其成员携带完整签名（一签名法：带"
+"接收者的成员其 `params[0]` 就是接收者——接口自己的对象类型——外加 `async` 标"
+"志；消费者把它们链接进一张合并表））、固有方法表面（可链接结构体阶段每个带方"
+"法的结构体一行），以及带其环境性位的原生行。线路还携带程序声明的 `type_impls` "
+"配对——一个类型只有出现在那张表里才是实现了接口，所以表面的 impl 行与链接后"
+"的表就是声明，绝没有接口注册的旁路。名字是上面名字表中的 id；解码拒绝其表无"
+"法解析的任何 id。固有方法行拼的也是完整签名——带接收者的成员其 `params[0]` 就"
+"是接收者（结构体的 self 行，泛型则为 `#Self` 占位行）。"
 
-#: src/reference/module-binary.md:134
+#: src/reference/module-binary.md:140
 msgid ""
 "**Versioning policy**: the version `u32` must equal the toolchain's exactly "
 "— there is no migration or best-effort decode. A byte that changes "
@@ -33878,7 +33892,7 @@ msgstr ""
 "**版本策略**：版本 `u32` 必须与工具链的完全一致——没有迁移，也没有尽力解码。改"
 "变可观察行为的字节会推进版本；旧编译器的工件以标准的版本错误拒绝。"
 
-#: src/reference/module-binary.md:141
+#: src/reference/module-binary.md:147
 msgid ""
 "Same AST + same dependency versions + same compiler version ⇒ byte-identical "
 "bytes. Serialization order is fixed (mount order, manifest order, pool "
@@ -33892,11 +33906,11 @@ msgstr ""
 "而针对一个二进制捕获的追踪可以针对本地重建的二进制还原（[诊断、追踪与符号化]"
 "(diagnostics.md)）。"
 
-#: src/reference/module-binary.md:148
+#: src/reference/module-binary.md:154
 msgid "Strip levels"
 msgstr "剥离级别"
 
-#: src/reference/module-binary.md:150
+#: src/reference/module-binary.md:156
 msgid ""
 "The symbolication data rides in every function: the `spans` table (pc → byte "
 "offset) and the parallel `pos` table (pc → line/col). A build that skips "
@@ -33910,7 +33924,7 @@ msgstr ""
 "仅 pc 的文本。名字随驻留器走；丢弃名字字符串是发布时的选择，被剥离的追踪经由"
 "确定性重编译还原（见[诊断、追踪与符号化](diagnostics.md)）。"
 
-#: src/reference/module-binary.md:158
+#: src/reference/module-binary.md:164
 msgid ""
 "Both strippable halves are format-legal encodings, not special cases: tail "
 "strings are opaque to the format (rewriting them to mangled `%N` names "
@@ -33926,11 +33940,11 @@ msgstr ""
 "它们的工具链车道——改名/保留集法则、私有的 `.rutsym` 旁车、以及 `run --"
 "symbols`——见[符号剥离与 `.rutsym` 旁车](symbol-stripping.md)。"
 
-#: src/reference/module-binary.md:167
+#: src/reference/module-binary.md:173
 msgid "Type ids at rest and at link"
 msgstr "静止时与链接时的类型 id"
 
-#: src/reference/module-binary.md:169
+#: src/reference/module-binary.md:175
 msgid ""
 "Type ids are program-global in a linked binary only because **link** already "
 "rebased them. At rest (per module, pre-link) ids are module-local; the boot "
@@ -33945,7 +33959,7 @@ msgstr ""
 "个模块剩余的类型追加在它之后。从类型描述符、接口签名、常量、函数签名或 op 操"
 "作数可达的每个类型 id 都在链接时重映射，`typeid T` 常量与其它一切一起重基。"
 
-#: src/reference/module-binary.md:177
+#: src/reference/module-binary.md:183
 msgid ""
 "`typeid T` values are `u32`, comparable, and unique per _instantiated_ type "
 "within a VM run: `[f32]` ≠ `[f64]`, `[?i32]` ≠ `[i32]` (the element type is "
@@ -33957,11 +33971,11 @@ msgstr ""
 "的 `Point` = `Point`——同一性在链接时分配（[具体化类型与布局](reified-"
 "types.md)）。"
 
-#: src/reference/module-binary.md:183
+#: src/reference/module-binary.md:189
 msgid "Interface and vtable tables"
 msgstr "接口与 vtable 表"
 
-#: src/reference/module-binary.md:185
+#: src/reference/module-binary.md:191
 msgid ""
 "Interfaces serialize with their member signatures; interface ids merge by "
 "name at link — an interface imported in one module and declared in another "
@@ -33972,7 +33986,7 @@ msgstr ""
 "一个模块里声明的接口是同一个接口，每个能力探针与 itable 槽位都落在同一张全局"
 "表上。"
 
-#: src/reference/module-binary.md:189
+#: src/reference/module-binary.md:195
 msgid ""
 "Interface-member slots are a global table of `(iface, member)` pairs; "
 "vtables are per-type sparse maps slot → function id, merged at link. The "
@@ -33988,29 +34002,29 @@ msgstr ""
 "也不填充；声明的 `type_impls` 对仍是实现的真相（反射之门读取它们；见 [具体化"
 "类型与布局](reified-types.md)）。"
 
-#: src/reference/module-binary.md:198
+#: src/reference/module-binary.md:204
 msgid "Verification (load time)"
 msgstr "校验（加载期）"
 
-#: src/reference/module-binary.md:200
+#: src/reference/module-binary.md:206
 msgid ""
 "Before any code executes, the verifier re-checks every function in the "
 "binary:"
 msgstr "在任何代码执行之前，校验器会重新检查二进制里的每个函数："
 
-#: src/reference/module-binary.md:203 src/reference/bundles.md:461
+#: src/reference/module-binary.md:209 src/reference/bundles.md:461
 msgid "check"
 msgstr "检查"
 
-#: src/reference/module-binary.md:203
+#: src/reference/module-binary.md:209
 msgid "rule"
 msgstr "规则"
 
-#: src/reference/module-binary.md:205
+#: src/reference/module-binary.md:211
 msgid "register range"
 msgstr "寄存器范围"
 
-#: src/reference/module-binary.md:205
+#: src/reference/module-binary.md:211
 msgid ""
 "every register operand \\< the function's register-file size; `NOREG` legal "
 "only where an optional operand is defined"
@@ -34018,64 +34032,64 @@ msgstr ""
 "每个寄存器操作数 \\< 该函数的寄存器文件大小；`NOREG` 仅在定义了可选操作数之处"
 "合法"
 
-#: src/reference/module-binary.md:206
+#: src/reference/module-binary.md:212
 msgid "pool spans"
 msgstr "池跨度"
 
-#: src/reference/module-binary.md:206
+#: src/reference/module-binary.md:212
 msgid ""
 "every `(off, argc)` span lands inside its function's `argv` / `labels` pool"
 msgstr "每个 `(off, argc)` 跨度都落在其函数的 `argv` / `labels` 池之内"
 
-#: src/reference/module-binary.md:207
+#: src/reference/module-binary.md:213
 msgid "type operands"
 msgstr "类型操作数"
 
-#: src/reference/module-binary.md:207
+#: src/reference/module-binary.md:213
 msgid "every type id names a row of the type table"
 msgstr "每个类型 id 都指名类型表的一行"
 
-#: src/reference/module-binary.md:208
+#: src/reference/module-binary.md:214
 msgid "jump targets"
 msgstr "跳转目标"
 
-#: src/reference/module-binary.md:208
+#: src/reference/module-binary.md:214
 msgid "every `jmp`/`br`/`brtable` target is in range"
 msgstr "每个 `jmp`/`br`/`brtable` 目标都在范围内"
 
-#: src/reference/module-binary.md:209
+#: src/reference/module-binary.md:215
 msgid "call arity"
 msgstr "调用元数"
 
-#: src/reference/module-binary.md:209
+#: src/reference/module-binary.md:215
 msgid "call argument counts match the callee's declared signature"
 msgstr "调用实参数量与被调用者声明的签名匹配"
 
-#: src/reference/module-binary.md:210
+#: src/reference/module-binary.md:216
 msgid "enum members"
 msgstr "枚举成员"
 
-#: src/reference/module-binary.md:210
+#: src/reference/module-binary.md:216
 msgid "`EnumNew` member indices in range, target actually an enum"
 msgstr "`EnumNew` 成员索引在范围内，目标确实是枚举"
 
-#: src/reference/module-binary.md:211
+#: src/reference/module-binary.md:217
 msgid "interface slots"
 msgstr "接口槽位"
 
-#: src/reference/module-binary.md:211
+#: src/reference/module-binary.md:217
 msgid "`CallI` slot ids name a row of the global iface-slot table"
 msgstr "`CallI` 的槽位 id 点名全局接口槽位表的一行"
 
-#: src/reference/module-binary.md:212
+#: src/reference/module-binary.md:218
 msgid "host thunks"
 msgstr "宿主 thunk"
 
-#: src/reference/module-binary.md:212
+#: src/reference/module-binary.md:218
 msgid "bodyless functions are skipped (nothing to verify)"
 msgstr "无函数体的函数被跳过（没有可校验的东西）"
 
-#: src/reference/module-binary.md:214
+#: src/reference/module-binary.md:220
 msgid ""
 "A failed verification is a **load error** naming the module and function — "
 "`function name (#i): op @pc: message`. Corrupted binaries never execute. "
@@ -34087,11 +34101,11 @@ msgstr ""
 "message`。损坏的二进制绝不执行。校验是结构性的：它重新确立编译器在发出时强制"
 "的东西，因此手工损坏或陈旧的产物在这里失败，而不是在运行时行为不端。"
 
-#: src/reference/module-binary.md:220
+#: src/reference/module-binary.md:226
 msgid "The constant pool and load-time expressions"
 msgstr "常量池与加载期表达式"
 
-#: src/reference/module-binary.md:222
+#: src/reference/module-binary.md:228
 msgid ""
 "Module-level `const` initializers must be **load-time literals** — the "
 "checker accepts an `Int`, `Float`, `Str`, or `Bool` literal only:"
@@ -34099,7 +34113,7 @@ msgstr ""
 "模块级 `const` 初始化器必须是**加载期字面量**——检查器只接受 `Int`、`Float`、"
 "`Str` 或 `Bool` 字面量："
 
-#: src/reference/module-binary.md:229
+#: src/reference/module-binary.md:235
 msgid ""
 "An operator, an enum member, a record literal, an array literal, `typeid T`, "
 "or `[v; n]` is refused there; a call to a user function is the same compile "
@@ -34110,7 +34124,7 @@ msgstr ""
 "拒绝；对用户函数的调用是同一个编译错误——没有延迟求值。存活的字面量在发射时成"
 "为常量池条目。"
 
-#: src/reference/module-binary.md:235
+#: src/reference/module-binary.md:241
 msgid ""
 "`typeid T`, wherever it is spelled, never executes: it folds to a constant "
 "from the type table. `debug` position folding and trace symbolication are "
@@ -34119,11 +34133,11 @@ msgstr ""
 "`typeid T` 无论拼写在哪里都绝不执行：它从类型表折叠成常量。`debug` 位置折叠与"
 "追踪符号化见[诊断、追踪与符号化](diagnostics.md)。"
 
-#: src/reference/module-binary.md:240 src/reference/symbol-stripping.md:153
+#: src/reference/module-binary.md:246 src/reference/symbol-stripping.md:153
 msgid "What is not here"
 msgstr "这里没有什么"
 
-#: src/reference/module-binary.md:242
+#: src/reference/module-binary.md:248
 msgid ""
 "A `.d.rut` declaration surface does not produce a binary — it has no bodies, "
 "so it compiles to a signature surface only ([Host fns and declaration files]"
@@ -39660,6 +39674,17 @@ msgid ""
 msgstr ""
 "引擎内部词汇——seeds、reseed、graph walk、dev 表——可能出现在源码注释与追踪输出"
 "里。它们不是模型的一部分，本书回避它们。"
+
+#~ msgid ""
+#~ "direct call — free functions, struct construction, closure entries, and "
+#~ "host thunks"
+#~ msgstr "直接调用——自由函数、结构体构造、闭包入口，以及宿主 thunk"
+
+#~ msgid "`CallM { func, argv, dst }`"
+#~ msgstr "`CallM { func, argv, dst }`"
+
+#~ msgid "direct method call; receiver is `argv[0]`"
+#~ msgstr "直接方法调用；接收者是 `argv[0]`"
 
 #~ msgid ""
 #~ "When the program uses the std packages (`ink`, `json`, `calc`, …), add "

@@ -51,7 +51,6 @@ fn unit(
             name,
             params: vec![],
             ret: TY_I32,
-            is_method: false,
             n_captures: 0,
             regs: vec![TY_I32],
             argv: vec![],
@@ -217,7 +216,6 @@ fn declared_conformance_pairs_merge_and_relay_through_the_global_iface() {
                 name: p.interner.intern("area"),
                 params: vec![],
                 ret: TY_NIL,
-                has_self: true,
                 is_async: false,
             }],
         });

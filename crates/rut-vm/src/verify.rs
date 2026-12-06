@@ -54,7 +54,7 @@ pub fn verify(prog: &Program) -> Result<(), String> {
         // mirror stub (empty code, no params — every compiled body ends
         // in its implicit Ret) that lost the ledger claim was
         // redirected at link, and one nothing claimed is refused at
-        // its call site (the Call/CallM arm below — never executed)
+        // its call site (the Call arm below — never executed)
         if f.host_id.is_some() || (f.code.is_empty() && f.params.is_empty()) {
             continue;
         }
@@ -122,12 +122,6 @@ pub fn verify(prog: &Program) -> Result<(), String> {
                     argv_off,
                     argc,
                     ..
-                }
-                | Op::CallM {
-                    func,
-                    argv_off,
-                    argc,
-                    ..
                 } => {
                     let callee = prog
                         .funcs
@@ -146,10 +140,8 @@ pub fn verify(prog: &Program) -> Result<(), String> {
                             prog.func_name(callee)
                         )));
                     }
-                    if matches!(op, Op::CallM { .. }) && !callee.is_method {
-                        return Err(bad("CallM to a non-method".into()));
-                    } // the pool span is the callee's whole parameter list
-                      // (`CallM` folds the receiver into `argv[0]`)
+                    // the pool span is the callee's whole parameter list
+                    // (a method's receiver is `argv[0]` — params[0])
                     let n = *argc as usize;
                     if n != callee.params.len() {
                         return Err(bad(format!(
@@ -691,10 +683,7 @@ fn regs_of(op: &Op, f: &FuncCode) -> Vec<u16> {
         }
         Op::Br { cond, .. } => push(*cond),
         Op::BrTable { idx, .. } => push(*idx),
-        Op::Call { dst, .. }
-        | Op::CallM { dst, .. }
-        | Op::CallI { dst, .. }
-        | Op::CallFn { dst, .. } => {
+        Op::Call { dst, .. } | Op::CallI { dst, .. } | Op::CallFn { dst, .. } => {
             if *dst != rut_core::ops::NOREG {
                 v.push(*dst);
             }
@@ -759,7 +748,6 @@ mod tests {
             name,
             params: Vec::new(),
             ret: 0,
-            is_method: false,
             n_captures: 0,
             regs: Vec::new(),
             argv: Vec::new(),
@@ -782,7 +770,6 @@ mod tests {
             name: main_id,
             params: Vec::new(),
             ret: 0,
-            is_method: false,
             n_captures: 0,
             regs: vec![0],
             argv: Vec::new(),

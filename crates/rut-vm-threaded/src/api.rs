@@ -41,7 +41,8 @@ pub const T_ARRSETF: u8 = 19;
 pub const T_GETF: u8 = 20;
 pub const T_SETF: u8 = 21;
 pub const T_CALL: u8 = 22;
-pub const T_CALLM: u8 = 23;
+// tag 23 is withdrawn with the `CallM` opcode (v36) — unused, never
+// re-meaninged
 pub const T_CALLI: u8 = 24;
 pub const T_CALLFN: u8 = 25;
 pub const T_CALLNAT: u8 = 26;
@@ -115,7 +116,6 @@ pub fn tag_of(op: &Op) -> u8 {
         Op::GetF { .. } => T_GETF,
         Op::SetF { .. } => T_SETF,
         Op::Call { .. } => T_CALL,
-        Op::CallM { .. } => T_CALLM,
         Op::CallI { .. } => T_CALLI,
         Op::CallFn { .. } => T_CALLFN,
         Op::CallNat { .. } => T_CALLNAT,
@@ -546,20 +546,6 @@ pub trait Machine {
     ) -> Result<Flow<Self::Out>, Self::Err> {
         let _ = (op, regs, pc);
         unimplemented!("op_call: not threaded by this Machine")
-    }
-    /// # Safety
-    ///
-    /// See the [`Machine`] trait docs: `op` must be this handler's op (the
-    /// engine's tag table guarantees the match) and `regs`/`pc` follow the
-    /// register-file contract.
-    unsafe fn op_call_m(
-        &mut self,
-        op: &Op,
-        regs: *mut Self::Word,
-        pc: u32,
-    ) -> Result<Flow<Self::Out>, Self::Err> {
-        let _ = (op, regs, pc);
-        unimplemented!("op_call_m: not threaded by this Machine")
     }
     /// # Safety
     ///

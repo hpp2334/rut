@@ -58,11 +58,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .find(|(_, d)| d.ty == rt)
                     .map(|(n, _)| *n)
             });
-            let is_method = dname
+            let is_a_member = dname
                 .and_then(|n| self.ctx.find_data(n))
                 .is_some_and(|d| d.methods.iter().any(|(m, _)| *m == name))
                 || self.ctx.find_extern_method(rt, name).is_some();
-            let msg = if is_method {
+            let msg = if is_a_member {
                 format!(
                     "`{}` has no field `{}` — a method is a value at `{}::{}`, or call it (`x.{}(..)`)",
                     self.ctx.type_name(rt),

@@ -224,17 +224,13 @@ impl<'a> Ctx<'a> {
                     "`{type_text}` implements `{iface_text}` but member `{mtext}` is not public"
                 ));
             }
-            let has_self = matches!(md.params.first(), Some(ParamRef::SelfParam(_)));
-            if has_self != tm.has_self {
-                return Err(format!(
-                    "`{type_text}` implements `{iface_text}` but member `{mtext}`'s receiver differs from the interface's"
-                ));
-            }
             if md.is_async() != tm.is_async {
                 return Err(format!(
                     "`{type_text}` implements `{iface_text}` but member `{mtext}`'s asyncness differs from the interface's"
                 ));
             }
+            // the full signature, receiver included (the one-signature
+            // law): the impl's receiver IS `self` — the applied head
             let mut got_ptys = Vec::new();
             for (i, p) in md.params.iter().enumerate() {
                 match *p {
@@ -242,6 +238,7 @@ impl<'a> Ctx<'a> {
                         if i != 0 {
                             // the declaration already diagnosed the position
                         }
+                        got_ptys.push(self_ty);
                     }
                     ParamRef::Param(ph) => {
                         if let Some(t) = ph.get(self.ast).ty {
@@ -379,8 +376,8 @@ impl<'a> Ctx<'a> {
                     }
                     // signature: `(self, cx: DisposalContext)` -> nil
                     let mut params = md.params.iter();
-                    let has_self = params.next().is_some_and(|p| self.is_self_param(*p));
-                    if !has_self {
+                    let takes_self = params.next().is_some_and(|p| self.is_self_param(*p));
+                    if !takes_self {
                         self.err(
                             mnode.span(self.ast),
                             "a `[disposal]` member takes `self` first — the engine calls it on the pinned cell",

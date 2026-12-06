@@ -805,24 +805,31 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.iface_member_shape(rt, &ifaces, name, sp)?;
                     // the bound's member declares no binders — the gate
                     self.check_method_generics(name, 0, &generics)?;
-                    if args.len() != ptys.len() {
+                    // the receiver IS params[0] (the one-signature law):
+                    // the site's args exclude it, the pool span does not
+                    if args.len() + 1 != ptys.len() {
                         self.ctx.err(
                             sp,
-                            format!("call arity: {} args for {} params", args.len(), ptys.len()),
+                            format!(
+                                "call arity: {} args for {} params",
+                                args.len(),
+                                ptys.len() - 1
+                            ),
                         );
                         return Err(());
                     }
                     let mut aregs = Vec::new();
                     for (i, a) in args.iter().enumerate() {
-                        let t = self.compile_expr(*a, Some(ptys[i]))?;
-                        if !self.widens_val(*a, t, ptys[i]) {
+                        let want = ptys[i + 1];
+                        let t = self.compile_expr(*a, Some(want))?;
+                        if !self.widens_val(*a, t, want) {
                             self.ctx.err(
                                 a.span(self.ctx.ast),
                                 format!(
                                     "argument {} is `{}`, `{}` expected",
                                     i + 1,
                                     self.ctx.type_name(t),
-                                    self.ctx.type_name(ptys[i])
+                                    self.ctx.type_name(want)
                                 ),
                             );
                         }
@@ -838,7 +845,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     {
                         let (argv_off, argc) = self.pool_recv_args(rreg, &(aregs));
                         self.emit(
-                            Op::CallM {
+                            Op::Call {
                                 func: fid,
                                 argv_off,
                                 argc,
@@ -873,30 +880,37 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let (ptys, ret_ty, _) = self.iface_member_shape(rt, &ifaces, name, sp)?;
                 // the bound's member declares no binders — the gate
                 self.check_method_generics(name, 0, &generics)?;
-                if args.len() != ptys.len() {
+                // the receiver IS params[0]: the site's args exclude it,
+                // the pool span does not
+                if args.len() + 1 != ptys.len() {
                     self.ctx.err(
                         sp,
-                        format!("call arity: {} args for {} params", args.len(), ptys.len()),
+                        format!(
+                            "call arity: {} args for {} params",
+                            args.len(),
+                            ptys.len() - 1
+                        ),
                     );
                     return Err(());
                 }
                 let mut aregs = Vec::new();
                 for (i, a) in args.iter().enumerate() {
-                    let t = self.compile_expr(*a, Some(ptys[i]))?;
-                    if !self.widens_val(*a, t, ptys[i]) {
+                    let want = ptys[i + 1];
+                    let t = self.compile_expr(*a, Some(want))?;
+                    if !self.widens_val(*a, t, want) {
                         self.ctx.err(
                             a.span(self.ctx.ast),
                             format!(
                                 "argument {} is `{}`, `{}` expected",
                                 i + 1,
                                 self.ctx.type_name(t),
-                                self.ctx.type_name(ptys[i])
+                                self.ctx.type_name(want)
                             ),
                         );
                     }
                     aregs.push(self.last_reg);
                 }
-                let fid = self.ctx.mint_member_stub(rt, name, ptys, ret_ty, true);
+                let fid = self.ctx.mint_member_stub(rt, name, ptys, ret_ty);
                 let dst = if ret_ty == TY_NIL {
                     None
                 } else {
@@ -906,7 +920,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 {
                     let (argv_off, argc) = self.pool_recv_args(rreg, &(aregs));
                     self.emit(
-                        Op::CallM {
+                        Op::Call {
                             func: fid,
                             argv_off,
                             argc,
@@ -942,18 +956,33 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         let origins = self.origins_of(segs[0].name.ident);
                         if origins.len() == 1 {
                             let origin = origins[0];
-                            // a `Self`-spelled (or same-interface) parameter
+                            // a `Self`-spelled (or same-interface) PARAMETER
                             // belongs to the INTERFACE signature: the call
                             // site passes the interface object, so the itable
                             // is the safe bind. A static bind would type the
                             // argument against the concrete member's applied
-                            // `Self` and reject the boxed value.
-                            let self_param = tdesc.methods[midx].params.iter().any(|&p| {
-                                matches!(
-                                    self.ctx.types.kind(p),
-                                    TyKind::IfaceObj { iface_id: t } if *t == iface_id
-                                )
-                            });
+                            // `Self` and reject the boxed value. (The
+                            // receiver IS params[0] — the interface's own
+                            // object type, bridged by base name like every
+                            // carried descriptor leaf — so the scan starts
+                            // past it.)
+                            let recv = tdesc.methods[midx]
+                                .params
+                                .first()
+                                .is_some_and(|&p| {
+                                    matches!(self.ctx.types.kind(p), TyKind::IfaceObj { iface_id: t }
+                                        if self.ctx.iface_base_name(*t) == self.ctx.iface_base_name(iface_id))
+                                });
+                            let self_param = tdesc.methods[midx]
+                                .params
+                                .iter()
+                                .skip(if recv { 1 } else { 0 })
+                                .any(|&p| {
+                                    matches!(
+                                        self.ctx.types.kind(p),
+                                        TyKind::IfaceObj { iface_id: t } if *t == iface_id
+                                    )
+                                });
                             if !self_param {
                                 if let Some(member) = self.ctx.find_inherent_member(origin, name) {
                                     match member {

@@ -277,7 +277,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         {
             let (argv_off, argc) = self.pool_recv_args(rreg, &(aregs));
             self.emit(
-                Op::CallM {
+                Op::Call {
                     func: fid,
                     argv_off,
                     argc,
@@ -290,7 +290,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// Inline a small, non-recursive instance method body at the call site.
-    /// Returns `true` when it compiled the body; `false` to emit `CallM`.
+    /// Returns `true` when it compiled the body; `false` to emit `Call`.
     ///
     /// SUSPENDED (the two-pkg store batch): the splice re-interns the
     /// body's pooled operand lists into the caller's pool, and a body
@@ -299,7 +299,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     /// pool the peephole has since re-rewritten — the site types scramble
     /// (`store.kv.put(id, box)` decoded its KEY as the table). Until the
     /// rewriter tracks the register-type table in lockstep, methods stay
-    /// real calls: `CallM` to the compiled Inst keeps every argv span and
+    /// real calls: `Call` to the compiled Inst keeps every argv span and
     /// its site types exact. (P1.3's perf stays for FREE fns, whose
     /// bodies never cross the host lanes in the corpus.)
     #[allow(clippy::too_many_arguments)]

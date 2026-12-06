@@ -1665,7 +1665,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     );
                     return Err(());
                 };
-                let takes_self = self.ctx.extern_inherents[ih].methods[midx].has_self;
+                // the receiver IS params[0] (the one-signature law): the
+                // value's fn type spells it first
+                let takes_self = self.ctx.surface_method_takes_self(
+                    self.ctx.extern_inherents[ih].target,
+                    &self.ctx.extern_inherents[ih].methods[midx],
+                );
                 let args = self.struct_args(head, &[], dname, mname, takes_self, expected)?;
                 self.project_extern_member(
                     ih,
@@ -1703,7 +1708,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     );
                     return Err(());
                 };
-                let takes_self = self.ctx.extern_inherents[ih].methods[midx].has_self;
+                // the receiver IS params[0] (the one-signature law): the
+                // value's fn type spells it first
+                let takes_self = self.ctx.surface_method_takes_self(
+                    self.ctx.extern_inherents[ih].target,
+                    &self.ctx.extern_inherents[ih].methods[midx],
+                );
                 let args = self.struct_args(head, &g.params, dname, mname, takes_self, expected)?;
                 let self_ty = self.ctx.mk_data_inst(dname, args.clone(), sp);
                 self.project_extern_member(

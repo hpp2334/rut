@@ -278,12 +278,15 @@ fn declaration_names_the_private_member() {
 
 #[test]
 fn declaration_names_the_receiver_mismatch() {
+    // the receiver IS the signature's first parameter (the
+    // one-signature law): a member missing it is a signature mismatch
+    // against the receiver-counted shape
     let ds = diags_of(
         "interface I { fn m(self) -> i32; }\nstruct S impl I { pub fn m() -> i32 { return 1; } }\nentry fn main() -> i32 { return 0; }\n",
     );
     assert!(
         ds.iter()
-            .any(|d| d.contains("member `m`'s receiver differs")),
+            .any(|d| d.contains("member `m`'s signature differs")),
         "{ds:?}"
     );
 }

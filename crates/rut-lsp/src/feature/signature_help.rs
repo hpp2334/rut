@@ -19,7 +19,7 @@
 //! * a two-segment callee (`T::m(..)`) is the member's UNBOUND value
 //!   applied to the receiver: the same callee door answers the member,
 //!   and its verbatim signature renders with `self` in place
-//!   (`is_method = false` — argument 1 IS the receiver);
+//!   (the unbound view — argument 1 IS the receiver);
 //! * a capitalized single-seg callee misses the free-fn lane into the
 //!   CTOR fallback, gated by the FILE SCOPE (`type_decl` — an unbound
 //!   or ambiguous name answers nothing, never wrong help from a
@@ -105,8 +105,7 @@ pub fn signature_help(w: &World, file: FileId, pos: u32) -> Option<SignatureHelp
     };
 
     // the callee + the args, from the node
-    let (fndef, params, fndef_doc, args, is_method) = if let Some(m) = call.downcast::<MethodNode>()
-    {
+    let (fndef, params, fndef_doc, args, bound) = if let Some(m) = call.downcast::<MethodNode>() {
         let md = m.get(ast);
         let name = md.member?.ident;
         // the receiver must be ONE plain identifier (`c`, `Circle`) —
@@ -164,7 +163,7 @@ pub fn signature_help(w: &World, file: FileId, pos: u32) -> Option<SignatureHelp
                 &fv.doc_lines(),
                 &cd.args,
                 pos,
-                /* is_method */ false,
+                /* unbound */ false,
             );
         }
         // free fn by unique match (the call_ty law: ambiguity is a
@@ -187,12 +186,12 @@ pub fn signature_help(w: &World, file: FileId, pos: u32) -> Option<SignatureHelp
     };
 
     // render: the verbatim signature, params as written
-    render_help(ast, &fndef, &params, &fndef_doc, &args, pos, is_method)
+    render_help(ast, &fndef, &params, &fndef_doc, &args, pos, bound)
 }
 
 /// the signature answer's render half — the verbatim label, each
 /// parameter's as-written piece, and the active slot from the child
-/// spans. `is_method` decides whether `self` is a surface parameter
+/// spans. `bound` decides whether `self` is a surface parameter
 /// (the bound call's `params` drop it; the unbound `T::m` keeps it).
 #[allow(clippy::too_many_arguments)] // the render's inputs ARE the call's shape
 fn render_help(
@@ -202,9 +201,9 @@ fn render_help(
     docs: &[String],
     args: &[ExprRef],
     pos: u32,
-    is_method: bool,
+    bound: bool,
 ) -> Option<SignatureHelp> {
-    let (label, pieces) = signature_parts(src, params, is_method)?;
+    let (label, pieces) = signature_parts(src, params, bound)?;
 
     // the ACTIVE parameter from the child spans: the argument the
     // cursor rides (closed on both ends — a cursor at an arg's start
@@ -272,7 +271,7 @@ fn signature_help_at_decl(
         // the fn/method the cursor rides — its name position or param
         // region decides; the view (recorded params, verbatim slice)
         // comes from the chain
-        let (name, nsp, param_spans, is_method) = if let Some(f) = a.downcast::<rut_ast::FnNode>() {
+        let (name, nsp, param_spans, bound) = if let Some(f) = a.downcast::<rut_ast::FnNode>() {
             let fd = f.get(ast);
             (fd.name.ident, fd.name.span, fd.params.clone(), false)
         } else if let Some(m) = a.downcast::<rut_ast::MethodDeclNode>() {
@@ -289,7 +288,7 @@ fn signature_help_at_decl(
             continue;
         }
         let name_text = ast.name(name);
-        let (view, is_method) = if is_method {
+        let (view, bound) = if bound {
             // the owner derives from the parent type decl; an
             // interface decl rides the interface itself — the callee
             // door answers both (the interface's declared signature
@@ -313,7 +312,7 @@ fn signature_help_at_decl(
             (one, false)
         };
         let params = view.params();
-        let (label, pieces) = signature_parts(&view.src(), &params, is_method)?;
+        let (label, pieces) = signature_parts(&view.src(), &params, bound)?;
         let active_parameter = if params.is_empty() {
             None
         } else {
@@ -376,7 +375,7 @@ fn is_call_at(h: &rut_ast::AnyHandle, ast: &rut_ast::Ast, pos: u32) -> bool {
 /// piece (a substring of the label, per the LSP contract). `self` (or
 /// `mut self`) never surfaces — the recorded params exclude it, and the
 /// surviving pieces must line up with them or there is no help.
-fn signature_parts(src: &str, params: &[String], is_method: bool) -> Option<(String, Vec<String>)> {
+fn signature_parts(src: &str, params: &[String], bound: bool) -> Option<(String, Vec<String>)> {
     let open = src.find('(')?;
     let mut depth = 0i32;
     let mut close = None;
@@ -429,7 +428,7 @@ fn signature_parts(src: &str, params: &[String], is_method: bool) -> Option<(Str
     if !cur.trim().is_empty() {
         pieces.push(cur.trim().to_string());
     }
-    if is_method {
+    if bound {
         let first = pieces.first()?;
         if first != "self" {
             return None; // the recorded params exclude self — a mismatch is degenerate

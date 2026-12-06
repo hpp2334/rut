@@ -90,7 +90,7 @@ pub(crate) fn render_program_entry(prog: &Program) -> String {
                 out.push('\n');
             }
             for m in &ih.methods {
-                out.push_str(&method_line(prog, &name, m, &ty));
+                out.push_str(&method_line(prog, row_id, &name, m, &ty));
             }
         }
         out.push_str("}\n");
@@ -212,17 +212,36 @@ fn generics_spelled(names: &[String]) -> String {
     }
 }
 
+/// Does the method row's `params[0]` spell the receiver? The
+/// one-signature law: no flag rides the wire — a receiver member's
+/// first parameter IS the receiver, spelled as the struct's self row
+/// (the struct's own row, or the `#Self` placeholder for a generic).
+fn row_takes_self(prog: &Program, target: TypeId, m: &rut_core::binary::SurfaceMethod) -> bool {
+    let Some(&p0) = m.params.first() else {
+        return false;
+    };
+    if p0 == target {
+        return true;
+    }
+    matches!(prog.types.kind(p0), TyKind::Data { fields } if fields.is_empty())
+        && prog
+            .interner
+            .lookup("#Self")
+            .is_some_and(|id| prog.types.type_at(p0).name == id)
+}
+
 /// One inherent method's entry line — `pub fn m<G>(mut self, _0: T)
 /// -> R;` with the marker as a trailing comment (comments keep the
 /// parse clean; the facts exclude them).
 fn method_line(
-    _prog: &Program,
+    prog: &Program,
+    target: TypeId,
     name: &impl Fn(rut_core::sym::IdentId) -> String,
     m: &rut_core::binary::SurfaceMethod,
     ty: &impl Fn(TypeId) -> String,
 ) -> String {
     let ps = params_spelled(
-        m.has_self,
+        row_takes_self(prog, target, m),
         &m.params.iter().map(|&p| ty(p)).collect::<Vec<_>>(),
     );
     let ret = ret_spelled(&ty(m.ret));
@@ -244,13 +263,16 @@ fn method_line(
 /// `mut self, _0: T, _1: U` — value-parameter names are not in the
 /// surface (the binary carries types), so the entry spells positional
 /// placeholders; a host group's own surface keeps its authored names
-/// verbatim (it rides as source, not generated).
-fn params_spelled(has_self: bool, tys: &[String]) -> String {
+/// verbatim (it rides as source, not generated). The receiver IS
+/// `params[0]` when the member bears one (the one-signature law): the
+/// row spells it as the struct's self row, the entry re-spells it
+/// `self` and the placeholders number the rest.
+fn params_spelled(takes_self: bool, tys: &[String]) -> String {
     let mut ps: Vec<String> = Vec::with_capacity(tys.len() + 1);
-    if has_self {
+    if takes_self {
         ps.push("self".to_string());
     }
-    for (i, t) in tys.iter().enumerate() {
+    for (i, t) in tys.iter().skip(if takes_self { 1 } else { 0 }).enumerate() {
         ps.push(format!("_{i}: {t}"));
     }
     ps.join(", ")
@@ -360,7 +382,14 @@ fn facts_of_program(prog: &Program) -> std::collections::BTreeSet<String> {
         facts.insert(format!("{head}{{{}}}", fs.join(",")));
         if let Some(ih) = s.inherents.iter().find(|ih| ih.target == row_id) {
             for m in &ih.methods {
-                let ps: Vec<String> = m.params.iter().map(|&p| ty_text(prog, p)).collect();
+                // the receiver IS params[0] (the one-signature law)
+                let takes = row_takes_self(prog, row_id, m);
+                let ps: Vec<String> = m
+                    .params
+                    .iter()
+                    .skip(if takes { 1 } else { 0 })
+                    .map(|&p| ty_text(prog, p))
+                    .collect();
                 facts.insert(format!(
                     "method {}.{}<{}>({}{}) -> {}",
                     name(t.name),
@@ -370,7 +399,7 @@ fn facts_of_program(prog: &Program) -> std::collections::BTreeSet<String> {
                         .map(|&g| name(g))
                         .collect::<Vec<_>>()
                         .join(","),
-                    if m.has_self { "self;" } else { "" },
+                    if takes { "self;" } else { "" },
                     ps.join(";"),
                     ty_text(prog, m.ret)
                 ));
@@ -614,7 +643,7 @@ fn struct_facts(
                 _ => None, // `self` / `mut self`
             })
             .collect();
-        let has_self = d
+        let takes_self = d
             .params
             .iter()
             .any(|&p| matches!(p, ParamRef::SelfParam(_)));
@@ -632,7 +661,7 @@ fn struct_facts(
             ast.name(name),
             ast.name(d.name.ident),
             mgens.join(","),
-            if has_self { "self;" } else { "" },
+            if takes_self { "self;" } else { "" },
             ps.join(";"),
             ret
         ));

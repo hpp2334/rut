@@ -434,7 +434,6 @@ mod tests {
             name: worker,
             params: vec![],
             ret: TY_NIL,
-            is_method: false,
             n_captures: 0,
             regs: vec![],
             argv: vec![],

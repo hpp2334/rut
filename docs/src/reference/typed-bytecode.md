@@ -19,7 +19,6 @@ pub struct FuncCode {
     pub name: IdentId,
     pub params: Vec<TypeId>,   // methods: params[0] is the receiver
     pub ret: TypeId,
-    pub is_method: bool,
     pub n_captures: u32,       // closure environment size
     pub regs: Vec<TypeId>,     // the register file's static types
     pub argv: Vec<Reg>,        // operand pool (below)
@@ -57,7 +56,9 @@ span into its own function's pool. Consequences:
   register file holds. The emitter rejects literals beyond that bound.
 - **Method calls fold the receiver into the pool as `argv[0]`**, so the
   span *is* the callee's parameter list and one uniform copy loop
-  transfers a frame — no special-cased slot zero.
+  transfers a frame — no special-cased slot zero. The one-signature
+  law says the same on the wire: every signature spells the receiver
+  as its first parameter, and there is one direct-call op.
 - The binary format serializes the pools ahead of the code; the verifier
   bounds-checks every span before execution.
 
@@ -82,7 +83,7 @@ machine):
 | compares | `EqI`…`GeI` (+`prim`), `EqF`…`GeF` | bools and codepoints ride the int slots |
 | equality on refs | `StrCmp` (content), `ArrayCmp` (content), `RefEq` (cell identity) | the `==` law's arms — records never reach here (a check-time refusal) |
 | control | `Jmp`, `Br`, `BrTable` | `BrTable` arms in the `labels` pool |
-| calls | `Call`, `CallM`, `CallI`, `CallFn`, `CallNat`, `Ret` | see below |
+| calls | `Call`, `CallI`, `CallFn`, `CallNat`, `Ret` | see below |
 | records | `NewCell`, `MakeRecord`, `GetF`, `SetF` | `MakeRecord` allocates + initializes every field in one op; field operands bake the field's `Repr` |
 | ownership | `Own` (payload copy; `bytes::from`'s lowering) | opcode 90 (`OnDrop`) is retired — cell-death code is the `[disposal]` marker, dispatched by the release path, not an op ([the Rc heap](rc-heap.md)) |
 | nullables | `MakeOpt` | `T -> ?T`: box into a one-slot cell (shares, never copies) |
@@ -100,8 +101,7 @@ Call ops:
 
 | op | meaning |
 |---|---|
-| `Call { func, argv, dst }` | direct call — free functions, struct construction, closure entries, and host thunks |
-| `CallM { func, argv, dst }` | direct method call; receiver is `argv[0]` |
+| `Call { func, argv, dst }` | the one direct call — free functions, struct methods (`a.m(..)` and the static spelling `A::m(a, ..)` alike: the receiver is `argv[0]` and arrives as the callee's `params[0]`), struct construction, closure entries, and host thunks |
 | `CallI { slot, argv, dst }` | interface itable call — the only path for interface-typed receivers: always dynamic, even when the receiver's exact struct is statically known |
 | `CallFn { fval, argv, dst }` | call through an `fn`-typed value (closures: two consecutive registers, `{ fn_ptr, env }`) |
 | `CallNat { nat, recv, argv, dst }` | internal native, `recv == NOREG` for free functions |

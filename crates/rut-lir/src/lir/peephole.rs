@@ -1137,7 +1137,6 @@ fn dst_slot(op: &mut Op) -> Option<&mut u16> {
         | Op::Conv { dst, .. }
         | Op::StrCodeAt { dst, .. } => Some(dst),
         Op::Call { dst, .. }
-        | Op::CallM { dst, .. }
         | Op::CallI { dst, .. }
         | Op::CallNat { dst, .. }
         | Op::CallFn { dst, .. } => {
@@ -1246,10 +1245,7 @@ pub(crate) fn def_use(op: &Op, argv: &[Reg]) -> (Vec<u16>, Vec<u16>) {
         }
         Op::Br { cond, .. } => u.push(*cond),
         Op::BrTable { idx, .. } => u.push(*idx),
-        Op::Call { dst, .. }
-        | Op::CallM { dst, .. }
-        | Op::CallI { dst, .. }
-        | Op::CallFn { dst, .. } => {
+        Op::Call { dst, .. } | Op::CallI { dst, .. } | Op::CallFn { dst, .. } => {
             if *dst != NOREG {
                 d.push(*dst);
             }

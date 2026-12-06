@@ -869,7 +869,6 @@ fn materialize_body(
             name: stub_name,
             params: vec![],
             ret: rut_core::types::TY_NIL,
-            is_method: !is_fn,
             n_captures: 0,
             regs: vec![],
             argv: vec![],
@@ -1070,15 +1069,12 @@ fn materialize_body(
     let member_stubs: HashMap<u32, (rut_core::types::TypeId, rut_core::sym::IdentId)> =
         stubs.iter().map(|s| (s.fid, (s.param, s.member))).collect();
     for op in body.code.iter_mut() {
-        let needs_fix = matches!(
-            op,
-            Op::Call { .. } | Op::CallM { .. } | Op::MakeClosure { .. }
-        );
+        let needs_fix = matches!(op, Op::Call { .. } | Op::MakeClosure { .. });
         if !needs_fix {
             continue;
         }
         let f = match op {
-            Op::Call { func, .. } | Op::CallM { func, .. } | Op::MakeClosure { func, .. } => *func,
+            Op::Call { func, .. } | Op::MakeClosure { func, .. } => *func,
             _ => unreachable!("guarded above"),
         };
         let fixed = if let Some((param, member)) = member_stubs.get(&f).copied() {
@@ -1118,7 +1114,6 @@ fn materialize_body(
         };
         match op {
             Op::Call { func, .. } => *func = fixed,
-            Op::CallM { func, .. } => *func = fixed,
             Op::MakeClosure { func, .. } => *func = fixed,
             _ => {}
         }
@@ -1353,7 +1348,6 @@ fn resolve_member_stub(
                 name: stub_name,
                 params: vec![],
                 ret: rut_core::types::TY_NIL,
-                is_method: true,
                 n_captures: 0,
                 regs: vec![],
                 argv: vec![],

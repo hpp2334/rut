@@ -100,8 +100,9 @@ offset  field
   interface objects, `opaque`, fn types, `?T`, trace, `Weak<T>`.
 - **Const tags**: `0` i64, `1` f64, `2` bool, `4` str, `5` type id.
   Retired tags fail decode loudly rather than being reinterpreted.
-- **Funcs** serialize in full: name, param/ret types, `is_method`,
-  capture count, the typed register table, both operand pools, the op
+- **Funcs** serialize in full: name, param/ret types (the
+  one-signature law: a method's `params[0]` IS the receiver), capture
+  count, the typed register table, both operand pools, the op
   stream, the span table, the parallel `(line, col)` position table, and
   the host-fn binding id when the function is a bodyless thunk.
 - **Instantiation ledger**: the owner-anchored identity of every
@@ -122,7 +123,9 @@ offset  field
   exports carry their parameter names in order and their declared impl
   rows — interface-object rows the exporter could cross), interface
   declarations (`SurfaceIface` — every module publishes the interfaces
-  it declares, its members carrying receiver/`async` flags; a consumer
+  it declares, its members carrying the full signatures (the
+  one-signature law: a receiver member's `params[0]` IS the receiver —
+  the interface's own object type — plus the `async` flag; a consumer
   links them into one merged table), the
   inherent method surfaces (the linkable-classes phase's one row per
   struct with methods), and the native rows with their ambient bits.
@@ -130,7 +133,10 @@ offset  field
   a type implements an interface only by being in that table, so the
   surface's impl rows and the linked table are the declaration, never
   an interface-registration side channel. Names are ids into the name table
-  above; decode rejects any id its tables cannot resolve.
+  above; decode rejects any id its tables cannot resolve. The inherent
+  method rows spell the full signature too — a receiver member's
+  `params[0]` IS the receiver (the struct's self row, or the `#Self`
+  placeholder for a generic).
 - **Versioning policy**: the version `u32` must equal the toolchain's
   exactly — there is no migration or best-effort decode. A byte that
   changes observable behavior bumps the version; artifacts from older

@@ -64,13 +64,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: rut_lexer::span::Span,
     ) -> TcResult<TypeId> {
         let m = self.ctx.extern_inherents[ih].methods[midx].clone();
-        let (name, func, has_self, mgen) = (m.name, m.local, m.has_self, m.generics);
-        // a receiver call resolves a SELF-BEARING method: a self-less
-        // method is a static — addressed by its owner, never through a
-        // receiver. `find_extern_inherent` matches by NAME only, so a
-        // used struct's struct method reaches this arm; the local lane's
+        let (name, func, mgen) = (m.name, m.local, m.generics);
+        // a receiver call resolves a SELF-BEARING method: the receiver
+        // IS the signature's params[0] (the one-signature law) — spelled
+        // as the struct's self row. A self-less method is a static —
+        // addressed by its owner, never through a receiver.
+        // `find_extern_inherent` matches by NAME only, so a used
+        // struct's struct method reaches this arm; the local lane's
         // gate (inline.rs) spells the same diagnostic.
-        if !has_self {
+        let takes_self = self.ctx.surface_method_takes_self(
+            self.ctx.extern_inherents[ih].target,
+            &self.ctx.extern_inherents[ih].methods[midx],
+        );
+        if !takes_self {
             let owner = dname
                 .map(|d| self.ctx.name(d).to_string())
                 .unwrap_or_else(|| self.ctx.type_name(rt).to_string());
@@ -121,12 +127,18 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // arity is proven BEFORE any positional consumption: the lambda
         // and inference lanes below index the method's parameter list by
         // the call's argument index — the proof has one home, ahead of
-        // both (free.rs and inline.rs already sit in this shape)
+        // both (free.rs and inline.rs already sit in this shape). The
+        // receiver IS params[0] (the one-signature law): the site's args
+        // exclude it.
         let mparams_len = self.ctx.extern_inherents[ih].methods[midx].params.len();
-        if args.len() != mparams_len {
+        if args.len() + 1 != mparams_len {
             self.ctx.err(
                 sp,
-                format!("call arity: {} args for {} params", args.len(), mparams_len),
+                format!(
+                    "call arity: {} args for {} params",
+                    args.len(),
+                    mparams_len - 1
+                ),
             );
             return Err(());
         }
@@ -139,7 +151,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let mparams = self.ctx.extern_inherents[ih].methods[midx].params.clone();
             for (i, a) in args.iter().enumerate() {
                 let mentions_leaf = mparams
-                    .get(i)
+                    .get(i + 1)
                     .is_some_and(|&p| self.ctx.type_name(p).to_string().contains('#'));
                 if !mentions_leaf {
                     continue;
@@ -166,8 +178,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     }
                 }
             }
-            // inference: compile args against the placeholder signature,
-            // binding the method's generics from the arguments
+            // inference: compile args against the placeholder signature
+            // (the receiver's own position excluded — the site's args
+            // start at params[1]), binding the method's generics from
+            // the arguments
             let env0: HashMap<String, TypeId> = full_subst
                 .iter()
                 .map(|(g, t)| (format!("#{}", self.ctx.name(*g)), *t))
@@ -175,6 +189,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             let mparams = self.ctx.extern_inherents[ih].methods[midx].params.clone();
             let ptys0: Vec<TypeId> = mparams
                 .iter()
+                .skip(1)
                 .map(|&p| self.ctx.subst_template_ty(p, &env0))
                 .collect();
             let mut arg_tys = Vec::new();
@@ -229,15 +244,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let saved_subst = std::mem::replace(&mut self.subst, full_subst.clone());
         let mut aregs = Vec::new();
         for (i, a) in args.iter().enumerate() {
-            let t = self.compile_expr(*a, Some(ptys[i]))?;
-            if !self.widens_val(*a, t, ptys[i]) {
+            // the receiver IS params[0]: the site's args start at [1]
+            let want = ptys[i + 1];
+            let t = self.compile_expr(*a, Some(want))?;
+            if !self.widens_val(*a, t, want) {
                 self.ctx.err(
                     a.span(self.ctx.ast),
                     format!(
                         "argument {} is `{}`, `{}` expected",
                         i + 1,
                         self.ctx.type_name(t),
-                        self.ctx.type_name(ptys[i])
+                        self.ctx.type_name(want)
                     ),
                 );
             }
@@ -266,7 +283,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         {
             let (argv_off, argc) = self.pool_recv_args(rreg, &(aregs));
             self.emit(
-                Op::CallM {
+                Op::Call {
                     func: fid,
                     argv_off,
                     argc,
@@ -581,8 +598,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     }
 
     /// The used-struct face of the projection: a surface row's
-    /// (has_self, params, ret, local, generics) plus the struct's
-    /// substitution. `params` excludes the receiver by the row's law.
+    /// (params, ret, local, generics) plus the struct's substitution.
+    /// `params` IS the full signature — a receiver member's `params[0]`
+    /// IS the receiver (the one-signature law).
     #[allow(clippy::too_many_arguments)] // the projection's face — row, struct, site
     pub(crate) fn project_extern_member(
         &mut self,
@@ -596,7 +614,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         as_value: bool,
     ) -> TcResult<MemberProj> {
         let m = self.ctx.extern_inherents[ih].methods[midx].clone();
-        let (name, func, has_self, mgen) = (m.name, m.local, m.has_self, m.generics);
+        let (name, func, mgen) = (m.name, m.local, m.generics);
         // the method's own binders: spelled, or the law's fix
         let site_args = self.check_method_generics(name, mgen.len(), member_generics)?;
         if site_args.len() != mgen.len() {
@@ -634,13 +652,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let subst = self.extern_struct_subst(dname, struct_args);
         let mut full = subst;
         full.extend(mgen.iter().copied().zip(site_args));
-        // the row's own signature resolution (`extern_sig`)
-        let (params, ret) = self.extern_sig(ih, midx, &full, Some(self_ty));
-        let mut ptys = Vec::with_capacity(params.len() + usize::from(has_self));
-        if has_self {
-            ptys.push(self_ty);
-        }
-        ptys.extend(params);
+        // the row's own signature resolution (`extern_sig`) — the full
+        // signature, receiver included
+        let (ptys, ret) = self.extern_sig(ih, midx, &full, Some(self_ty));
         // a plain used struct calls the exporter's fn; a generic struct or
         // a generic method mints the mirror instantiation (the local mint
         // is `fixed: None`, `mirror: false`)
@@ -678,10 +692,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     /// Struct-method call through a used struct's name
     /// (`Logger.new(..)`, `Box<T>.new()`): project the member once, then
-    /// emit the direct call — `CallM` when the member bears `self`
-    /// (argument 1 is the receiver), `Call` when it does not.
-    /// `struct_args` carries the generic struct's resolved arguments
-    /// (empty for a plain struct).
+    /// emit the direct call — the pool span is the callee's whole
+    /// parameter list (a receiver-bearing member's first argument IS
+    /// the receiver). `struct_args` carries the generic struct's
+    /// resolved arguments (empty for a plain struct).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn compile_extern_struct_method_call(
         &mut self,
@@ -753,7 +767,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         arg_tys: Vec<TypeId>,
         sp: rut_lexer::span::Span,
     ) -> TcResult<TypeId> {
-        let has_self = self.ctx.extern_inherents[ih].methods[midx].has_self;
+        // the receiver IS params[0] (the one-signature law) — and the
+        // static spelling passes it as the first argument
+        let takes_self = self.ctx.surface_method_takes_self(
+            self.ctx.extern_inherents[ih].target,
+            &self.ctx.extern_inherents[ih].methods[midx],
+        );
         let proj = self.project_extern_member(
             ih,
             midx,
@@ -798,56 +817,49 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         } else {
             Some(self.new_reg(proj.ret))
         };
-        if has_self {
-            let (argv_off, argc) = self.pool_recv_args(aregs[0], &aregs[1..]);
-            self.emit(
-                Op::CallM {
-                    func: fid,
-                    argv_off,
-                    argc,
-                    dst: opt_reg(dst),
-                },
-                sp.lo,
-            );
+        // the pool span is the callee's whole parameter list: a
+        // receiver-bearing member's first argument IS the receiver
+        let (argv_off, argc) = if takes_self {
+            self.pool_recv_args(aregs[0], &aregs[1..])
         } else {
-            let (argv_off, argc) = self.pool_args(&(aregs));
+            self.pool_args(&(aregs))
+        };
+        self.emit(
+            Op::Call {
+                func: fid,
+                argv_off,
+                argc,
+                dst: opt_reg(dst),
+            },
+            sp.lo,
+        );
+        // Only CORE's `Weak::new` consumes its argument: a package
+        // may export its own struct named `Weak`, and its `new` is an
+        // ordinary call (nulling a primitive argument's register
+        // would abort the VM). The declaring package is the identity,
+        // never the interned name text.
+        let core_weak = dname == Some(sym::WEAK)
+            && self
+                .ctx
+                .extern_origins
+                .get(&sym::WEAK)
+                .is_some_and(|owner| owner == "core");
+        if core_weak
+            && self.ctx.extern_inherents[ih].methods[midx].name == sym::NEW
+            && aregs.len() == 1
+        {
+            let null = self.emit_null(sp.lo);
             self.emit(
-                Op::Call {
-                    func: fid,
-                    argv_off,
-                    argc,
-                    dst: opt_reg(dst),
+                Op::MovRef {
+                    dst: aregs[0],
+                    src: null,
                 },
                 sp.lo,
             );
-            // Only CORE's `Weak::new` consumes its argument: a package
-            // may export its own struct named `Weak`, and its `new` is an
-            // ordinary call (nulling a primitive argument's register
-            // would abort the VM). The declaring package is the identity,
-            // never the interned name text.
-            let core_weak = dname == Some(sym::WEAK)
-                && self
-                    .ctx
-                    .extern_origins
-                    .get(&sym::WEAK)
-                    .is_some_and(|owner| owner == "core");
-            if core_weak
-                && self.ctx.extern_inherents[ih].methods[midx].name == sym::NEW
-                && aregs.len() == 1
-            {
-                let null = self.emit_null(sp.lo);
-                self.emit(
-                    Op::MovRef {
-                        dst: aregs[0],
-                        src: null,
-                    },
-                    sp.lo,
-                );
-                // the release's null register must not become the
-                // expression's value: restore the call's dst
-                if let Some(d) = dst {
-                    self.last_reg = d;
-                }
+            // the release's null register must not become the
+            // expression's value: restore the call's dst
+            if let Some(d) = dst {
+                self.last_reg = d;
             }
         }
         Ok(proj.ret)

@@ -606,8 +606,16 @@ impl<'a> Ctx<'a> {
         if a == b {
             return true;
         }
+        // the interface's declared Self (this interface's object type)
+        // accepts the APPLIED head (`self_ty`) or the same interface
+        // object at the leaf — bridged by the row's BASE name, the same
+        // carried-descriptor bridge the dispatch law uses: a carried
+        // descriptor's object leaf may name a FOREIGN table's row (the
+        // exporter's own base), whose id differs from this unit's
+        // registered descriptor for the same interface
         let self_obj = |t: TypeId| -> bool {
-            matches!(self.types.kind(t), TyKind::IfaceObj { iface_id: tid } if *tid == iface_id)
+            matches!(self.types.kind(t), TyKind::IfaceObj { iface_id: tid }
+                if *tid == iface_id || self.iface_base_name(*tid) == self.iface_base_name(iface_id))
         };
         if self_obj(a) {
             return b == self_ty || self_obj(b);

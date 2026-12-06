@@ -2103,14 +2103,15 @@ impl<'a> Ctx<'a> {
     /// placeholder call): a FuncCode with no body and no host — the
     /// stub shape the mirror law already uses — recorded for the
     /// wire's `TemplateRow`. The link-side materialization resolves the
-    /// stub against the concrete argument's own inherent surface.
+    /// stub against the concrete argument's own inherent surface. The
+    /// stub's signature IS the bound member's — receiver included (the
+    /// one-signature law).
     pub fn mint_member_stub(
         &mut self,
         param: TypeId,
         member: IdentId,
         params: Vec<TypeId>,
         ret: TypeId,
-        is_method: bool,
     ) -> u32 {
         let pname = self
             .template_params
@@ -2124,7 +2125,6 @@ impl<'a> Ctx<'a> {
             name: fname,
             params,
             ret,
-            is_method,
             n_captures: 0,
             regs: vec![],
             argv: vec![],
@@ -2260,6 +2260,32 @@ impl<'a> Ctx<'a> {
     }
     pub fn find_alias(&self, name: IdentId) -> Option<&AliasDecl> {
         self.aliases.iter().find(|a| a.name == name)
+    }
+
+    /// Does a surface inherent row's `params[0]` spell the receiver?
+    /// The one-signature law: the wire carries no flag — a receiver
+    /// member's first parameter IS the receiver, spelled as the
+    /// struct's self row (the struct's own row, or the `#Self`
+    /// placeholder for a generic). A static member spells a plain
+    /// parameter there.
+    pub fn surface_method_takes_self(
+        &self,
+        target: TypeId,
+        m: &rut_core::binary::SurfaceMethod,
+    ) -> bool {
+        let Some(&p0) = m.params.first() else {
+            return false;
+        };
+        if p0 == target {
+            return true;
+        }
+        // the generic struct's `#Self` placeholder row (the same mint
+        // `param_placeholder` spells — an empty record named `#Self`)
+        matches!(self.types.kind(p0), TyKind::Data { fields } if fields.is_empty())
+            && self
+                .interner
+                .lookup("#Self")
+                .is_some_and(|id| self.types.type_at(p0).name == id)
     }
 
     /// this unit's own pkg spec. Every definition in the unit is the

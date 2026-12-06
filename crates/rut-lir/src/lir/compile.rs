@@ -58,9 +58,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if let FnKey::AsyncBlock(node) = inst.key {
             return super::asyncfn::compile_async_block_fn(ctx, fid, node);
         }
-        // (fn decl handle | method decl handle, self_ty, is_method,
-        // struct_name) — the FnNode/MethodDeclNode halves dispatch below
-        let (found, self_ty, is_method, struct_name, fn_sp) = match &inst.key {
+        // (fn decl handle | method decl handle, self_ty, struct_name) —
+        // the FnNode/MethodDeclNode halves dispatch below
+        let (found, self_ty, struct_name, fn_sp) = match &inst.key {
             FnKey::Free(name) => {
                 let Some(fh) = ctx
                     .fn_nodes
@@ -70,7 +70,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 else {
                     return Ok(()); // unknown fn —already diagnosed
                 };
-                (FoundDecl::Fn(fh), None, false, None, fh.span(ctx.ast))
+                (FoundDecl::Fn(fh), None, None, fh.span(ctx.ast))
             }
             FnKey::Method { data, name } => {
                 let found = if let Some((_, d)) = ctx.datas.iter().find(|(n, _)| n == data) {
@@ -96,21 +96,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 .collect();
                             ctx.mk_data_inst(*data, args, m.span(ctx.ast))
                         };
-                        (m, Some(self_ty), true, Some(*data))
+                        (m, Some(self_ty), Some(*data))
                     })
                 } else {
                     None
                 };
-                let Some((mh, self_ty, has_self, cname)) = found else {
+                let Some((mh, self_ty, cname)) = found else {
                     return Ok(());
                 };
-                (
-                    FoundDecl::Method(mh),
-                    self_ty,
-                    has_self,
-                    cname,
-                    mh.span(ctx.ast),
-                )
+                (FoundDecl::Method(mh), self_ty, cname, mh.span(ctx.ast))
             }
             FnKey::Lambda(_) | FnKey::AsyncBlock(_) => unreachable!(),
             FnKey::HostThunk(_) => unreachable!(),
@@ -413,7 +407,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             name: fn_name,
             params: param_tys,
             ret: ret_ty,
-            is_method,
             n_captures: 0,
             regs,
             argv,
@@ -614,7 +607,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             name: c.ctx.intern(&format!("lambda@{}", lambda_node.index())),
             params: param_tys,
             ret: ret_ty,
-            is_method: false,
             n_captures: n_caps,
             regs,
             argv,

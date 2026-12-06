@@ -951,8 +951,8 @@ struct Json impl JsonSerialize {
                 for (let i = 0; i < self.arr.len(); i += 1) {
                     // downcast binds ?Json; the match law makes the
                     // coerced binding the box's inner cell (a method
-                    // call ON the ?Json form is "CallM to a non-method"
-                    // in the verifier — coerce first, then dispatch)
+                    // call ON the ?Json form does not resolve — coerce
+                    // first, then dispatch)
                     let ae: Json = opaque::downcast<Json>(self.arr[i])!;
                     ae.encode(w);
                 }

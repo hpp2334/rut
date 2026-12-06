@@ -906,7 +906,6 @@ fn compile_program_inner(
                                 params: m.params.clone(),
                                 ret: m.ret,
                                 local: m.local,
-                                has_self: m.has_self,
                                 marker: m.marker,
                                 generics: m
                                     .generics
@@ -964,7 +963,6 @@ fn compile_program_inner(
                             .collect(),
                         ret: respell_surface_ty(m.ret, own_scope, dep_scope),
                         local: rut_core::pack(row_scope, m.local),
-                        has_self: m.has_self,
                         marker: m.marker,
                         generics: m
                             .generics
@@ -1486,22 +1484,26 @@ fn compile_program_inner(
                 continue;
             }
             let method_generic = !md.generics.is_empty();
-            let has_self = matches!(md.params.first(), Some(rut_ast::ParamRef::SelfParam(_)));
             // a generic method's signature resolves under ITS OWN
             // placeholder env layered on the struct's (the struct env for
             // the receiver's `Self`, the method env for its parameters)
             let mut menv = env.clone();
             menv.extend(md.generics.iter().map(|&p| (p, ctx.param_placeholder(p))));
             let self_ty = self_ph.unwrap_or(d.ty);
+            // the FULL signature — the receiver IS params[0] (the
+            // one-signature law): spelled as the struct's self row (the
+            // struct's own row for a plain struct, the `#Self`
+            // placeholder for a generic — the same spelling `Self`
+            // resolves to everywhere else in the row)
             let mut params = Vec::new();
-            for &p in md.params.iter().skip(if has_self { 1 } else { 0 }) {
-                let t = match p {
-                    rut_ast::ParamRef::Param(ph) => ph.get(ctx.ast).ty,
-                    _ => None,
-                };
-                match t {
-                    Some(t) => params.push(ctx.resolve_sig_ty(t, &menv, Some(self_ty))),
-                    None => params.push(TY_I32),
+            for &p in md.params.iter() {
+                match p {
+                    rut_ast::ParamRef::SelfParam(_) => params.push(self_ty),
+                    rut_ast::ParamRef::Param(ph) => match ph.get(ctx.ast).ty {
+                        Some(t) => params.push(ctx.resolve_sig_ty(t, &menv, Some(self_ty))),
+                        None => params.push(TY_I32),
+                    },
+                    _ => params.push(TY_I32),
                 }
             }
             let ret = md
@@ -1532,7 +1534,6 @@ fn compile_program_inner(
                 params,
                 ret,
                 local,
-                has_self,
                 // the designated-slot marker crosses the surface (the
                 // consumer's disposal path reads it): the checker
                 // validated the closed set at collect

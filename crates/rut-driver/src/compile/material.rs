@@ -693,7 +693,6 @@ fn resolve_iface_row(
             name: m.name,
             params: m.params.iter().map(|&p| sub.run(p)).collect(),
             ret: sub.run(m.ret),
-            has_self: m.has_self,
             is_async: m.is_async,
         })
         .collect();
@@ -726,7 +725,6 @@ pub(crate) fn materialize_fn(
         name: fc.name,
         params: fc.params.iter().map(|&t| sub.run(t)).collect(),
         ret: sub.run(fc.ret),
-        is_method: fc.is_method,
         n_captures: fc.n_captures,
         regs: fc.regs.iter().map(|&t| sub.run(t)).collect(),
         argv: fc.argv.clone(),
@@ -994,17 +992,6 @@ fn remap_op(
             argc,
             dst,
         } => Op::Call {
-            func: map_fid(*func),
-            argv_off: *argv_off,
-            argc: *argc,
-            dst: *dst,
-        },
-        Op::CallM {
-            func,
-            argv_off,
-            argc,
-            dst,
-        } => Op::CallM {
             func: map_fid(*func),
             argv_off: *argv_off,
             argc: *argc,

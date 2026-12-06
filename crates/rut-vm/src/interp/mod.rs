@@ -1928,7 +1928,6 @@ mod tests {
                         regs: params.clone(),
                         params,
                         ret,
-                        is_method: false,
                         n_captures: 0,
                         argv: vec![],
                         labels: vec![],
@@ -1954,7 +1953,6 @@ mod tests {
                         ],
                         params: vec![frame_ty, cx_ty],
                         ret: TY_NIL,
-                        is_method: false,
                         n_captures: 0,
                         // the argv pool: [state] for the cancel row ·
                         // [state, sealed cx] for the yield probe ·
@@ -2062,7 +2060,6 @@ mod tests {
                         regs: vec![sleep_ty, cx_ty, TY_OPAQUE, TY_OPAQUE],
                         params: vec![sleep_ty, cx_ty],
                         ret: TY_NIL,
-                        is_method: false,
                         n_captures: 0,
                         argv: vec![2, 3],
                         labels: vec![],
@@ -2104,7 +2101,6 @@ mod tests {
                             name: s_yield,
                             params: vec![frame_ty, cx_ty],
                             ret: TY_NIL,
-                            has_self: false,
                             is_async: false,
                         }],
                     }],
