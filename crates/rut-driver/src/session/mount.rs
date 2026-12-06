@@ -33,8 +33,8 @@ pub enum MountedBody {
     /// (version + surface verification) has passed.
     Compiled(rut_core::binary::Program),
     /// a native/host module: no rut body — bodyless
-    /// functions the embedder binds at run time, exported constants,
-    /// and the host rows a built-in host package binds (`core_host`).
+    /// functions the embedder binds at run time, and the host rows a
+    /// built-in host package binds (`core_host`).
     /// The graph synthesizes a placeholder program from these rows.
     Host {
         /// the declared rows — [`HostRow`] carries the mod path each

@@ -98,7 +98,7 @@ pub struct SurfaceFn {
     pub host: Option<IdentId>,
 }
 
-/// One exported constant in a module's surface — `calc::PI` and
+/// One exported constant in a module's surface — core's `math::PI` and
 /// friends. `bits` is the raw scalar payload (f64 bits, i64 bits, …) the
 /// using module materializes with `ConstRaw`.
 #[derive(Clone, Debug, PartialEq)]
@@ -285,7 +285,8 @@ pub struct Surface {
     /// `types`' descriptors); starts with the well-known table
     pub names: Interner,
     pub funcs: Vec<SurfaceFn>,
-    /// exported constants (native modules: `calc`)
+    /// exported constants (a lib's `pub const` literal rows — core's
+    /// `math`; host surfaces carry none)
     pub consts: Vec<SurfaceConst>,
     /// the exporter's non-boot type descriptors, verbatim; ids inside are
     /// packed with the exporter's scope
