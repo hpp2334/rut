@@ -3,7 +3,7 @@
   // dir — the manifest carries the deps, and `src/mod.rut` is the root
   // module the loader mounts.
   //
-  // THE STD SET: all nine swappable std libs, each a COMMITTED
+  // THE STD SET: all seven swappable std libs, each a COMMITTED
   // source zip (dist/std, jsDelivr-served at the std-v26 tag) —
   // source compiles with YOUR toolchain, so a zip never goes stale
   // the way compiled IR does.
@@ -19,7 +19,6 @@
     "flow": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/flow.zip" },
     "json": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/json.zip" },
     "strbuild": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/strbuild.zip" },
-    "calc": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/calc.zip" },
     "futures": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/futures.zip" },
     "http": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/http.zip" },
     "sse": { "url": "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v26/dist/std/sse.zip" }

@@ -7,7 +7,7 @@
 //! The two-homes shape WAS the bug: the suite's world (right, and the
 //! one the tests run) and the binary's world (wrong, and the one no
 //! gate ran) drifted — the binary never bound `strbuild_host` (json's
-//! writer) and never joined `calc_host` into its expected table, so
+//! writer) and never joined its host surface into its expected table, so
 //! the eager decl↔bodies join panicked at boot (exit 101) while every
 //! offline test stayed green. One home ends the drift struct: the
 //! suite varies ONLY the http lane (the fixture `pkg_with` vs the
@@ -24,23 +24,17 @@
 use rut_driver::Depot;
 use rut_vm::HostPkg;
 
-/// The host-body installs: the calc Math surface, strbuild (json's
+/// The host-body installs: strbuild (json's
 /// writer rides it — the `strbuild_host` rows are in every consumer's
 /// declared set, so the bodies install beside it), the async engine's
 /// launcher set, and the http lane the CALLER names (the suite's
 /// fixture `pkg_with`, the binary's real `pkg()`).
 pub fn host_pkgs(http: HostPkg) -> Vec<HostPkg> {
-    vec![
-        rut_std::math::pkg(),
-        rut_std::strbuild::pkg(),
-        rut_std::async_host::pkg(),
-        http,
-    ]
+    vec![rut_std::strbuild::pkg(), rut_std::async_host::pkg(), http]
 }
 
 /// The declared world, as tree mounts: the std closure (json, the http
-/// pair) + rgh_host + the async pair + calc
-/// (the Math bodies' decl surface) — every one a walked pkg riding
+/// pair) + rgh_host + the async pair — every one a walked pkg riding
 /// its real rut.jsonc manifest, so the declared closure covers the
 /// deps' own host rows (json's strbuild pair included). The binary's
 /// CHAIN still rides the manifest walk (the brain's source is the
@@ -67,9 +61,7 @@ pub fn decl_world() -> rut_driver::Bundle {
     {
         program = program.pkg(p.clone());
     }
-    program
-        .pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
-        .build()
+    program.build()
 }
 
 /// The declared host-fn table over [`decl_world`] — the raw rows'

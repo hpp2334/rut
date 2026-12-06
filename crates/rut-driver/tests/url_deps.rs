@@ -139,15 +139,16 @@ fn linked_binary(loaded: &rut_driver::Bundle) -> Vec<u8> {
     rut_core::binary::encode(&g.graph.program.expect("linked program"))
 }
 
-/// Mount (calc offered) + compile + flatten + run one entry.
+/// Mount (the host surface offered) + compile + flatten + run one entry.
 fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, entry: &str) -> R {
     let mut program = loaded
         .pkgs()
         .iter()
         .cloned()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
-    program =
-        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    program = program.pkg(
+        rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
+    );
     let root = loaded.root().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())

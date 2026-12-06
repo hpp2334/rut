@@ -64,7 +64,7 @@ fn manifest_names_must_be_bare_package_names() {
         err.to_string(),
         "name: 'std:core' is not a bare package name — expected [a-zA-Z0-9_]+"
     );
-    let err = parse_manifest(r#"{"deps": {"std:math": {"path": "rut/calc"}}}"#).unwrap_err();
+    let err = parse_manifest(r#"{"deps": {"std:math": {"path": "rut/ink"}}}"#).unwrap_err();
     assert_eq!(
         err.to_string(),
         "deps: 'std:math' is not a bare package name — expected [a-zA-Z0-9_]+"

@@ -49,7 +49,7 @@ fn unpacked_flow() -> Vec<rut_driver::Pkg> {
     program.pkgs().to_vec()
 }
 
-/// The consumer world: core + calc mounted, the flow closure's
+/// The consumer world: core mounted, the flow closure's
 /// unpacked zip, ink for the logger.
 fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
     let base = root();
@@ -61,14 +61,12 @@ fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
     for p in unpacked_flow() {
         program = program.pkg(p);
     }
-    program =
-        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
     // the root DECLARES its uses structurally — exactly the heads this
-    // world mounts (calc, ink, flow; the bundles ride their own
+    // world mounts (ink, flow; the bundles ride their own
     // committed manifests)
     program = program.pkg(
         rut_driver::Pkg::builder("app", src, rut_driver::Mode::Impl)
-            .manifest(rut_driver::Manifest::lib("app", &["calc", "flow", "ink"]))
+            .manifest(rut_driver::Manifest::lib("app", &["flow", "ink"]))
             .build(),
     );
     let program = program.build();
@@ -100,7 +98,6 @@ fn setup(src: &str) -> (Vm, std::rc::Rc<std::cell::RefCell<Vec<String>>>) {
         &ctx,
         rut_std::logger::pkg(move |m| sink.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, rut_std::math::pkg());
     hosts.verify_against(&ctx.flatten());
     let limits = Limits {
         fuel: Some(8_000_000),
@@ -483,8 +480,6 @@ fn unannotated_lambda_diagnoses_with_the_fix() {
     for p in unpacked_flow() {
         program = program.pkg(p);
     }
-    program =
-        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
     program = program.pkg(
         rut_driver::Pkg::builder(
             "app",
@@ -508,7 +503,7 @@ entry fn main() -> nil {
         // mounted-but-undeclared is D5)
         .manifest(rut_driver::Manifest::lib(
             "app",
-            &["flow", "ink", "ink_host", "calc"],
+            &["flow", "ink", "ink_host"],
         ))
         .build(),
     );
@@ -547,8 +542,6 @@ fn for_of_over_a_flow_is_refused() {
     for p in unpacked_flow() {
         program = program.pkg(p);
     }
-    program =
-        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
     program = program.pkg(
         rut_driver::Pkg::builder(
             "app",
@@ -572,7 +565,7 @@ entry fn main() -> nil {
         // mounted-but-undeclared is D5)
         .manifest(rut_driver::Manifest::lib(
             "app",
-            &["flow", "ink", "ink_host", "calc"],
+            &["flow", "ink", "ink_host"],
         ))
         .build(),
     );

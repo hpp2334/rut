@@ -8,7 +8,7 @@
 //!   loads (flat and tree shapes), from the directory AND from a
 //!   packed bundle;
 //! - precedence: a spelled `entry.type` still wins when both sit in
-//!   the shell (existing flat pkgs keep their `calc.d.rut`-style
+//!   the shell (existing flat pkgs keep their `host.d.rut`-style
 //!   roots byte-identically);
 //! - neither present is the loud no-entry error naming BOTH doors;
 //! - a `mod.rut` beside a host manifest is an inert unread file (the
@@ -113,7 +113,7 @@ fn the_default_root_is_discovered_without_an_entry_type() {
 #[test]
 fn a_spelled_entry_type_wins_over_the_default_root() {
     // both doors present: the spelled `entry.type` is the root — the
-    // precedence law keeps every existing flat pkg (calc, engine,
+    // precedence law keeps every existing flat pkg (engine,
     // …) loading byte-identically
     let precedence_base = scratch("precedence");
     let dir = make_pkg(

@@ -90,8 +90,9 @@ fn run_entry<R: rut_vm::interp::Ret>(loaded: rut_driver::Bundle, entry: &str) ->
         .iter()
         .cloned()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
-    program =
-        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    program = program.pkg(
+        rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
+    );
     let root = loaded.root().to_string();
     let g = rut_driver::Session::builder()
         .bundle(program.build())
@@ -216,10 +217,7 @@ fn a_source_group_splices_into_a_consumer_session() {
             )
             // the consumer declares the bundle groups it names (the
             // nameability law — mounted-but-undeclared is D5)
-            .manifest(rut_driver::Manifest::lib(
-                "consumer",
-                &["boxy", "util", "calc"],
-            ))
+            .manifest(rut_driver::Manifest::lib("consumer", &["boxy", "util"]))
             .build(),
         )
         .build();
@@ -229,8 +227,9 @@ fn a_source_group_splices_into_a_consumer_session() {
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
     }
-    program =
-        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    program = program.pkg(
+        rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
+    );
     let g = rut_driver::Session::builder()
         .bundle(program.build())
         .entrypoint("consumer")

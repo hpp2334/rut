@@ -12,5 +12,4 @@ pub mod http;
 #[cfg(all(feature = "http-wasm", target_arch = "wasm32"))]
 pub mod http_wasm;
 pub mod logger;
-pub mod math;
 pub mod strbuild;

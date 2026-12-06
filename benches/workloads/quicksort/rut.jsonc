@@ -1,13 +1,9 @@
 {
   // quicksort/ — deterministic LCG input, in-place Lomuto quicksort, rolled
-  // checksum, n = 100_000. A module dir: it mounts `calc`, a path
-  // row into the tree; `ink` is declared for the logger.
+  // checksum, n = 100_000. A module dir; `ink` is declared for the logger.
   // The JS twin is ../quicksort.js.
   "name": "quicksort",
     "deps": {
-    "calc": {
-      "path": "../../../rut/calc"
-    },
     "ink": {
       "path": "../../../rut/ink"
     }

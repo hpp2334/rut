@@ -33,7 +33,7 @@ fn vm_at(dir: &str) -> Vm {
         .iter()
         .cloned()
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
-        .pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"))
+        .pkg(rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"))
         .build();
     let compiled = rut_driver::Session::builder()
         .bundle(program)

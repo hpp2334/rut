@@ -22,7 +22,7 @@ use std::rc::Rc;
 /// same rows the bare tier does.
 fn std_io_world() -> (Rc<MemIo>, String) {
     let mut io = MemIo::default();
-    let four = ["flow", "calc", "json", "ink"];
+    let four = ["flow", "strbuild", "json", "ink"];
     let deps = format!(
         "{{{}}}",
         four.iter()
@@ -37,7 +37,10 @@ fn std_io_world() -> (Rc<MemIo>, String) {
     io.put("/ws/proj/src/mod.rut", "fn main() -> nil {\n}\n");
     let srcs: &[(&str, &str)] = &[
         ("flow", include_str!("../../../rut/flow/src/mod.rut")),
-        ("calc", include_str!("../../../rut/calc/src/mod.rut")),
+        (
+            "strbuild",
+            include_str!("../../../rut/strbuild/src/mod.rut"),
+        ),
         ("json", include_str!("../../../rut/json/src/mod.rut")),
         ("ink", include_str!("../../../rut/ink/src/mod.rut")),
     ];

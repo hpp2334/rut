@@ -96,7 +96,7 @@ impl Plugin {
         // `server` resolved from the plugin manifest's
         // `[deps]` (the server surface is server/server.d.rut, no
         // hand-written Rust surface). The core prelude auto-rides.
-        // Offering `calc` would DECLARE its host fns, and the
+        // Offering a std head would DECLARE its host fns, and the
         // install-time contract (below) would rightly demand their
         // bodies.
         let root = program.root().to_string();

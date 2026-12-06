@@ -10,37 +10,32 @@ use rut_core::ops::{Nat, Op};
 /// The toolchain libs a single-file case declares by use (`ink`) —
 /// mounted from the tree as real packages (the driver does not know
 /// their names): mounting `ink` pulls its `ink_host` dep along.
-/// The mount snapshot for a case session (core+calc+libs) — what the
+/// The mount snapshot for a case session (core+libs) — what the
 /// installs answer to (`install_host_pkg`'s declared-side check) and
 /// what `verify_against` re-checks at boot.
 /// The case world: the toolchain libs a case declares by use (`ink`
-/// with `ink_host`) — walked from the tree as real packages — plus
-/// calc.
+/// with `ink_host`) — walked from the tree as real packages.
 fn case_world() -> Vec<rut_driver::Pkg> {
     let mut world = Vec::new();
-    for d in ["rut/ink", "rut/calc"] {
-        let walked = rut_native::dir_pkgs(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../..")
-                .join(d),
-        )
-        .expect("mount case libs");
-        world.extend(walked.pkgs().iter().cloned());
-    }
+    let walked = rut_native::dir_pkgs(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("rut/ink"),
+    )
+    .expect("mount case libs");
+    world.extend(walked.pkgs().iter().cloned());
     world
 }
 
 fn case_ctx() -> rut_vm::interp::HostPkgContext {
     let mut world = Vec::new();
-    for d in ["rut/ink", "rut/calc"] {
-        let walked = rut_native::dir_pkgs(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../..")
-                .join(d),
-        )
-        .expect("mount case libs");
-        world.extend(walked.pkgs().iter().cloned());
-    }
+    let walked = rut_native::dir_pkgs(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("rut/ink"),
+    )
+    .expect("mount case libs");
+    world.extend(walked.pkgs().iter().cloned());
     let mut program = rut_driver::Bundle::builder();
     for p in world {
         program = program.pkg(p);
@@ -103,7 +98,6 @@ fn run_case_keep_vm(
             sink.borrow_mut().push(msg.to_string());
         }),
     );
-    hosts.install_host_pkg(&ctx, rut_std::math::pkg());
     hosts.verify_against(&ctx.flatten());
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
@@ -155,33 +149,27 @@ fn compile_out(src: &str, module: &str) -> rut_driver::CompileOutput {
 
 /// Compile a snippet with the logger use appended (the original spans of
 /// `src` are preserved). The root DECLARES its uses structurally: the
-/// case world's heads (`ink`, `calc` — the libs the world mounts,
-/// `Logger`'s use appended above included).
+/// case world's heads (`ink` with `ink_host` — the libs the world
+/// mounts, `Logger`'s use appended above included).
 fn compile(src: &str, module: &str) -> rut_driver::Compiled {
     let combined = with_logger_use(src);
     let mut program = rut_driver::Bundle::builder().pkg(
         rut_driver::Pkg::builder(module, &combined, rut_driver::Mode::Impl)
-            .manifest(rut_driver::Manifest::lib(
-                module,
-                &["calc", "calc_host", "ink"],
-            ))
+            .manifest(rut_driver::Manifest::lib(module, &["ink", "ink_host"]))
             .build(),
     );
-    for d in ["rut/ink", "rut/calc"] {
-        let pkgs = rut_native::dir_pkgs(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../..")
-                .join(d),
-        )
-        .expect("mount case libs");
-        for p in pkgs.pkgs() {
-            program = program.pkg(p.clone());
-        }
+    let pkgs = rut_native::dir_pkgs(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("rut/ink"),
+    )
+    .expect("mount case libs");
+    for p in pkgs.pkgs() {
+        program = program.pkg(p.clone());
     }
     rut_driver::Session::builder()
         .bundle(program.build())
         .host(rut_std::logger::pkg(|_msg| {}))
-        .host(rut_std::math::pkg())
         .entrypoint(module)
         .build()
         .compile()
@@ -921,12 +909,11 @@ fn entry_vm(src: &str) -> rut_vm::interp::Vm {
         heap_limit_bytes: Some(4 * 1024 * 1024),
         interrupt_every: 1024,
     };
-    // the compiled program carries calc's and ink_host's thunks (mount =
+    // the compiled program carries ink_host's thunks (mount =
     // declare) — install them, sink discarded
     let ctx = case_ctx();
     let mut hosts = rut_vm::interp::HostRegistry::new();
     hosts.install_host_pkg(&ctx, rut_std::logger::pkg(|_msg| {}));
-    hosts.install_host_pkg(&ctx, rut_std::math::pkg());
     rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog))
         .limits(limits)
@@ -1421,12 +1408,11 @@ entry fn main() -> nil {
 fn array_grow_via_module_loader_runs() {
     // a consumer over the mounted world grows a builtin `[T]` in place
     // (push/pop) and runs — ink rides the same mount (with its ink_host).
-    // the full std shape (not just core): the run installs calc's
-    // bodies too, and the load-time contract requires mount ↔ bindings
-    // to agree
+    // the full std shape (not just core): the load-time contract
+    // requires mount ↔ bindings to agree
     let mut program = rut_driver::Bundle::builder();
     for p in case_world() {
-        program = program.pkg(p); // ink (+ink_host), calc — from the tree
+        program = program.pkg(p); // ink (+ink_host) — from the tree
     }
     program = program.pkg(
         rut_driver::Pkg::builder(
@@ -1446,10 +1432,7 @@ entry fn main() -> nil {
         )
         // the root declares the heads it names (the nameability law —
         // mounted-but-undeclared is D5)
-        .manifest(rut_driver::Manifest::lib(
-            "app_main",
-            &["ink", "ink_host", "calc"],
-        ))
+        .manifest(rut_driver::Manifest::lib("app_main", &["ink", "ink_host"]))
         .build(),
     );
     let program = program.build();
@@ -1480,7 +1463,6 @@ entry fn main() -> nil {
         &ctx,
         rut_std::logger::pkg(move |msg| sink.borrow_mut().push(msg.to_string())),
     );
-    hosts.install_host_pkg(&ctx, rut_std::math::pkg());
     hosts.verify_against(&ctx.flatten()); // the load-time contract
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
@@ -1500,7 +1482,7 @@ fn std_collection_via_module_loader_runs() {
     // module loader end to end
     let mut program = rut_driver::Bundle::builder();
     for p in case_world() {
-        program = program.pkg(p); // ink (+ink_host), calc — from the tree
+        program = program.pkg(p); // ink (+ink_host) — from the tree
     }
     program = program.pkg(
         rut_driver::Pkg::builder(
@@ -1520,10 +1502,7 @@ entry fn main() -> nil {
         )
         // the root declares the heads it names (the nameability law —
         // mounted-but-undeclared is D5; core rides free)
-        .manifest(rut_driver::Manifest::lib(
-            "app_main",
-            &["ink", "ink_host", "calc"],
-        ))
+        .manifest(rut_driver::Manifest::lib("app_main", &["ink", "ink_host"]))
         .build(),
     );
     let program = program.build();
@@ -1554,7 +1533,6 @@ entry fn main() -> nil {
         &ctx,
         rut_std::logger::pkg(move |msg| sink.borrow_mut().push(msg.to_string())),
     );
-    hosts.install_host_pkg(&ctx, rut_std::math::pkg());
     hosts.verify_against(&ctx.flatten()); // the load-time contract
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
@@ -1847,14 +1825,12 @@ fn unsuffixed_int_literals_must_fit_i32() {
 #[test]
 fn primitive_numeric_methods_run() {
     // core's integer primitive methods (ambient by kind on the
-    // primitives, compiler-lowered) + `calc`'s generic float surface: the width
-    // falls out of the argument (`math::sqrt(2.0f64)` is the f64
-    // row), and the constants are calc_host's manifest consts,
-    // re-exported through calc's math module (`math::PI`). The
-    // integer abs/min/max/signum forms are gone — the float helpers
-    // are host fns now.
+    // primitives, compiler-lowered) + the float primitives' own
+    // ambient math members (`2.0f64.sqrt()` is the f64 row — the
+    // width is the receiver's), and the constants are core's math
+    // module consts (`use core::math::{ PI }`).
     let src = r#"
-use calc::{ math };
+use core::math::{ PI };
 entry fn main() -> nil {
     let log = Logger::new("app");
     // i32 wrapping
@@ -1885,9 +1861,9 @@ entry fn main() -> nil {
     log.info(f"{w.wrapping_add(1u64)} {w.saturating_add(1u64)} {cw.1}");
     // wrapping shift
     log.info(f"{1073741824.wrapping_shl(1)}");
-    // float helpers (the generic surface, f64 members) + constants
-    log.info(f"{math::abs(-2.5f64)} {math::min(1.0f64, 2.0f64)} {math::max(1.0f64, 2.0f64)} {math::signum(-3.5f64)} {math::signum(0.0f64)} {math::signum(4.5f64)}");
-    log.info(f"{math::sqrt(2.0f64)} {math::PI}");
+    // float members (the ambient surface, f64 rows) + constants
+    log.info(f"{(-2.5f64).abs()} {1.0f64.min(2.0)} {1.0f64.max(2.0)} {(-3.5f64).signum()} {0.0f64.signum()} {4.5f64.signum()}");
+    log.info(f"{2.0f64.sqrt()} {PI}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 2_000_000);
@@ -2035,20 +2011,18 @@ fn float_member_arity_and_type_refuse() {
 
 #[test]
 fn case_f32_math_surface() {
-    // the f32 members of the generic surface: unsuffixed float
-    // literals default to f32, so `sqrt(2.0)` IS the f32 member — the
-    // width falls out of the argument, no suffix to spell (the old
-    // `_f` twins are calc_host's internal row names now)
+    // the f32 members: unsuffixed float literals default to f32, so
+    // `2.0.sqrt()` IS the f32 row — the width falls out of the
+    // receiver, no suffix to spell
     let src = r#"
-use calc::{ math };
 entry fn main() -> nil {
-    Logger::new("f32").info(f"{math::sqrt(2.0)} {math::abs(-2.5)} {math::min(1.0, 2.0)} {math::max(1.0, 2.0)}");
-    Logger::new("f32").info(f"{math::signum(-3.5)} {math::signum(0.0)} {math::signum(4.5)} {math::copysign(3.0, -1.0)}");
-    Logger::new("f32").info(f"{math::fma(2.0, 3.0, 4.0)} {math::pow(2.0, 10.0)} {math::floor(2.7)} {math::hypot(3.0, 4.0)}");
+    Logger::new("f32").info(f"{2.0.sqrt()} {(-2.5).abs()} {1.0.min(2.0)} {1.0.max(2.0)}");
+    Logger::new("f32").info(f"{(-3.5).signum()} {0.0.signum()} {4.5.signum()} {3.0.copysign(-1.0)}");
+    Logger::new("f32").info(f"{2.0.fma(3.0, 4.0)} {2.0.pow(10.0)} {2.7.floor()} {3.0.hypot(4.0)}");
     // the width survives the boundary: 0.1f32 rounds differently from
     // 0.1f64, and sqrt(x*x) comes back f32-rounded
     let x: f32 = 0.1;
-    let r: f32 = math::sqrt(x * x);
+    let r: f32 = (x * x).sqrt();
     Logger::new("f32").info(f"{x} {r}");
 }
 "#;
@@ -2061,18 +2035,19 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn calc_generic_surface_widths() {
-    // the closed-union dispatch end to end: inference from an
-    // annotated variable, inference from a literal's default, the
-    // explicit type argument, and a same-T binary member
+fn float_member_widths() {
+    // the width law end to end: inference from an annotated variable
+    // (each width its own row), an explicit-width literal, an
+    // unsuffixed literal at the f32 default, and a same-width binary
+    // member
     let src = r#"
-use calc::{ math };
+use core::math::{ E, SQRT_2 };
 entry fn main() -> nil {
     let log = Logger::new("w");
     let d: f64 = 2.0;
     let f: f32 = 2.0;
-    log.info(f"{math::sqrt(d)} {math::sqrt(f)} {math::sqrt<f64>(4.0)} {math::pow(3.0f64, 2.0f64)}");
-    log.info(f"{math::E} {math::SQRT_2}");
+    log.info(f"{d.sqrt()} {f.sqrt()} {(4.0f64).sqrt()} {(3.0f64).pow(2.0)}");
+    log.info(f"{E} {SQRT_2}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -2087,17 +2062,17 @@ entry fn main() -> nil {
 }
 
 #[test]
-fn the_fully_qualified_const_form_reads_the_re_export() {
-    // the pkg-rooted CONST form against the REAL calc pkg: no `use`
-    // at all — the path roots at the dep pkg name, walks the `pub mod
-    // math` tree, and reads THROUGH math's `pub use calc_host::{ PI }`
-    // re-export. The fq-FN twin rides
-    // `the_fully_qualified_module_path_needs_no_use` (driver tests,
-    // a synthetic dep); this pin holds the const lane end-to-end on
-    // the toolchain's own tree, fn beside const, with VM values.
+fn the_fully_qualified_const_form_reads_core_math() {
+    // the pkg-rooted CONST form against core's own math module: no
+    // `use` at all — the path roots at `core`, walks the `pub mod
+    // math` tree, and reads the consts where they live. The fq-FN twin
+    // rides `the_fully_qualified_module_path_needs_no_use` (driver
+    // tests, a synthetic dep); this pin holds the const lane
+    // end-to-end on the toolchain's own tree, fn beside const, with VM
+    // values.
     let src = r#"
 entry fn main() -> nil {
-    Logger::new("fq").info(f"{calc::math::sqrt(4.0)} {calc::math::PI} {calc::math::E}");
+    Logger::new("fq").info(f"{(4.0f64).sqrt()} {core::math::PI} {core::math::E}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
@@ -2865,13 +2840,11 @@ fn dbg_digest() {
             program = program.pkg(p.clone());
         }
     }
-    program =
-        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
     // the root declares the heads it names (the nameability law —
     // mounted-but-undeclared is D5)
     program = program.pkg(
         rut_driver::Pkg::builder("digests", &src, rut_driver::Mode::Impl)
-            .manifest(rut_driver::Manifest::lib("digests", &["json", "calc"]))
+            .manifest(rut_driver::Manifest::lib("digests", &["json"]))
             .build(),
     );
     let out = rut_driver::Session::builder()
@@ -2914,7 +2887,6 @@ entry fn put(c: opaque) -> u32 {
     let ctx = case_ctx();
     let mut hosts0 = rut_vm::interp::HostRegistry::new();
     hosts0.install_host_pkg(&ctx, rut_std::logger::pkg(|_msg| {}));
-    hosts0.install_host_pkg(&ctx, rut_std::math::pkg());
     let mut vm = rut_vm::interp::Vm::builder()
         .program(std::rc::Rc::new(prog.clone()))
         .limits(limits)

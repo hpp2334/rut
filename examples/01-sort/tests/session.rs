@@ -59,7 +59,6 @@ fn vm() -> (rut_vm::interp::Vm, OpaqueRef) {
     let program = load();
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .host(rut_std::math::pkg()) // calc: .d.rut ↔ bodies, checked at compile
         .build()
         .compile()
         .expect("compile the module dir");

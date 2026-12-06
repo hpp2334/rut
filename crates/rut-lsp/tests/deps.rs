@@ -173,24 +173,24 @@ fn a_malformed_lock_hints_the_error_not_silent_pins() {
 }
 
 #[test]
-fn the_retired_keys_refuse_loudly_and_calc_host_parses() {
+fn the_retired_keys_refuse_loudly_and_core_host_parses() {
     // the consts RETIRED from the manifest: the ONE grammar refuses
     // the key loudly, naming the surface spelling — no lane
-    // grandfathered. The real calc_host manifest — the surface consts
-    // are the one spelling now — parses clean.
+    // grandfathered. The real core_host manifest — fns only, no const
+    // rows — parses clean.
     let mut s = S::boot();
-    let calc_host = include_str!("../../../rut/calc_host/rut.jsonc");
-    let t = s.parse_manifest(calc_host);
-    assert_eq!(t["name"], "calc_host");
+    let core_host = include_str!("../../../rut/core_host/rut.jsonc");
+    let t = s.parse_manifest(core_host);
+    assert_eq!(t["name"], "core_host");
     assert_eq!(
         t["entries"],
-        serde_json::json!([{ "path": "src/calc.d.rut", "mode": "Decl" }]),
+        serde_json::json!([{ "path": "src/core.d.rut", "mode": "Decl" }]),
         "the host surface: decl mode, no body — {}",
         t["entries"]
     );
     // the refusal names the fix: the surface `pub const` row
     let bad = s.parse_manifest(
-        r#"{"name": "calc_host", "type": "host", "consts": {"PI": 3.141592653589793}}"#,
+        r#"{"name": "sample_host", "type": "host", "consts": {"PI": 3.141592653589793}}"#,
     );
     let err = bad["error"].as_str().unwrap();
     assert!(
@@ -204,7 +204,7 @@ fn the_retired_keys_refuse_loudly_and_calc_host_parses() {
     assert_eq!(t["name"], "x", "{t}");
     // the retired `namespace` key refuses loudly, naming the spellings
     // that replaced it
-    let bad = s.parse_manifest(&calc_host.replace(
+    let bad = s.parse_manifest(&core_host.replace(
         "\"type\": \"host\",",
         "\"type\": \"host\",\n  \"namespace\": \"Math\",",
     ));

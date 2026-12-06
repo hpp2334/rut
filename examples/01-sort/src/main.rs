@@ -30,15 +30,12 @@ fn load(base: &Path) -> Result<rut_driver::Bundle, rut_driver::RunError> {
 
 fn main() {
     // the manifest lane: this dir's `rut.jsonc` carries the deps —
-    // calc is a DECLARED head like the rest (its path row into the
-    // toolchain tree), so the packer mounts exactly the declared
-    // closure — then the run chain (the core prelude auto-rides; the
-    // host bodies ride the binding lane: calc's `.d.rut` ↔ bodies,
-    // checked at compile), verify, drive
+    // so the packer mounts exactly the declared
+    // closure — then the run chain (the core prelude auto-rides),
+    // verify, drive
     let program = load(Path::new(env!("CARGO_MANIFEST_DIR"))).expect("load the module dir");
     let compiled = rut_driver::Session::builder()
         .bundle(program)
-        .host(rut_std::math::pkg()) // calc: .d.rut ↔ bodies, checked at compile
         .build()
         .compile()
         .expect("compile the module dir");

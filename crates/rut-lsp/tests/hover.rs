@@ -1017,25 +1017,19 @@ fn host_fn_surface_signature_cuts_at_its_own_semicolon() {
 
 both_uri_shapes! {
 #[test]
-fn host_fn_hover_via_the_calc_fixture_has_no_next_decl_artifact() {
-    // calc rides the PUBLIC dep lane — the repo's own source mounted
-    // as a fixture (the root shell + the math module beside it),
-    // exactly what the walk indexes; the hover markdown carries the
-    // clean signature only
+fn dep_fn_hover_via_the_gadgets_fixture_has_no_next_decl_artifact() {
+    // a dep rides the PUBLIC index lane — fixture source mounted
+    // (the root shell + the math module beside it), exactly what the
+    // walk indexes; the hover markdown carries the clean signature only
     let mut s = S::boot();
+    s.index_mod_at("rut/gadgets/src/mod.rut", "gadgets", "", "pub mod math;\n");
     s.index_mod_at(
-        "rut/calc/src/mod.rut",
-        "calc",
-        "",
-        include_str!("../../../rut/calc/src/mod.rut"),
-    );
-    s.index_mod_at(
-        "rut/calc/src/math.rut",
-        "calc",
+        "rut/gadgets/src/math.rut",
+        "gadgets",
         "math",
-        include_str!("../../../rut/calc/src/math.rut"),
+        "pub fn abs<T requires f32 | f64>(x: T) -> T {\n    return x;\n}\npub fn floor(x: f64) -> f64 {\n    return x;\n}\n",
     );
-    let src = "use calc::math::{ abs };\nfn go(x: f64) -> f64 {\n    return abs(x);\n}\n";
+    let src = "use gadgets::math::{ abs };\nfn go(x: f64) -> f64 {\n    return abs(x);\n}\n";
     let h = s.hover_at("file:///t/hov.rut", src, "abs", 1);
     let md = markdown(h);
     assert!(

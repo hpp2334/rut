@@ -269,17 +269,17 @@ fn a_dir_with_a_path_dep_caches_one_closed_entry() {
     write(
         &hello,
         "rut.jsonc",
-        r#"{"name": "hello", "deps": {"calc": {"path": "../calc"}}}"#,
+        r#"{"name": "hello", "deps": {"widget": {"path": "../widget"}}}"#,
     );
     write(
         &hello,
         "src/mod.rut",
-        "use calc::{ seven };\nentry fn main() -> nil {\n    let n = seven();\n    return;\n}\n",
+        "use widget::{ seven };\nentry fn main() -> nil {\n    let n = seven();\n    return;\n}\n",
     );
-    let calc = root.join("calc");
-    write(&calc, "rut.jsonc", r#"{"name": "calc"}"#);
+    let widget = root.join("widget");
+    write(&widget, "rut.jsonc", r#"{"name": "widget"}"#);
     write(
-        &calc,
+        &widget,
         "src/mod.rut",
         "pub fn seven() -> i64 { return 7; }\n",
     );
