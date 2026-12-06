@@ -819,7 +819,11 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// v32 surface row would shift every following byte by one. Stale
 /// bytes re-pack ("stale bytes re-pack, they never load back"); std
 /// zips are source, they just re-compile.
-pub const VERSION: u32 = 33;
+/// v34: the const field law's wire byte — each `Data` field row gains
+/// one byte after the vis byte (a v33 row shifts every following
+/// byte). Stale bytes re-pack ("stale bytes re-pack, they never load
+/// back"); std zips are source, they just re-compile.
+pub const VERSION: u32 = 34;
 
 pub fn encode(prog: &Program) -> Vec<u8> {
     let mut e = Enc::default();
@@ -1263,6 +1267,7 @@ fn encode_kind(e: &mut Enc, k: &TyKind) {
                 e.u32(f.name.0);
                 e.u32(f.ty);
                 e.u8(f.vis.tag());
+                e.u8(f.is_const as u8);
             }
         }
         TyKind::IfaceObj { iface_id } => {
@@ -2035,7 +2040,17 @@ fn decode_kind(d: &mut Dec) -> Result<TyKind, String> {
                 let ty = d.u32()?;
                 let vis = FieldVis::from_tag(d.u8()?)
                     .ok_or_else(|| "bad field vis tag (under a Data row)".to_string())?;
-                fields.push(FieldInfo { name, ty, vis });
+                let is_const = match d.u8()? {
+                    0 => false,
+                    1 => true,
+                    _ => return Err("bad field const tag (under a Data row)".to_string()),
+                };
+                fields.push(FieldInfo {
+                    name,
+                    ty,
+                    vis,
+                    is_const,
+                });
             }
             TyKind::Data { fields }
         }
@@ -3228,11 +3243,13 @@ mod tests {
                         name: x,
                         ty: TY_I32,
                         vis: FieldVis::Pub,
+                        is_const: false,
                     },
                     FieldInfo {
                         name: vid,
                         ty: TY_STR,
                         vis: FieldVis::Pub,
+                        is_const: false,
                     },
                 ],
             },

@@ -1287,6 +1287,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         name: var,
                         ty: elem_ty,
                         vis: FieldVis::Pub,
+                        is_const: false,
                     }],
                 },
             });

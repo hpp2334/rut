@@ -1453,6 +1453,7 @@ fn remap_kind(
                     name: nm(f.name),
                     ty: map(f.ty),
                     vis: f.vis,
+                    is_const: f.is_const,
                 })
                 .collect(),
         },
@@ -1624,6 +1625,7 @@ mod tests {
                         name: x,
                         ty: TY_I32,
                         vis: FieldVis::Pub,
+                        is_const: false,
                     }],
                 },
             });

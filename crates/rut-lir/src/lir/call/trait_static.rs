@@ -347,6 +347,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         name: f.name,
                         ty: o.unwrap_or(f.ty),
                         vis: f.vis,
+                        is_const: f.is_const,
                     })
                     .collect();
                 self.ctx.types.intern(rut_core::types::RutType {

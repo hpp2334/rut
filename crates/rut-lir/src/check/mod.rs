@@ -1664,6 +1664,24 @@ impl<'a> Ctx<'a> {
         self.carried_field_vis_err(ty, name)
     }
 
+    /// THE CONST FIELD LAW's write gate — `None` = writable. One source:
+    /// the field row (stamped from the declaring AST at collection,
+    /// carried on the wire for foreign rows). Constness is absolute,
+    /// never module-relative: no AST half, no origin ledger.
+    pub(crate) fn field_write_err(&self, ty: TypeId, name: IdentId) -> Option<String> {
+        let TyKind::Data { fields } = self.types.kind(ty) else {
+            return None;
+        };
+        let f = fields.iter().find(|f| f.name == name)?;
+        f.is_const.then(|| {
+            format!(
+                "cannot reassign `{}.{}` — a `const` field is not reassignable",
+                self.type_name(ty),
+                self.name(name)
+            )
+        })
+    }
+
     /// The field gate's carried half: `ty`'s row answers from the
     /// surface-carried descriptor (see [`Ctx::field_vis_err`]). A field
     /// this unit never declared takes the declaring package from the
@@ -3254,6 +3272,7 @@ impl<'a> Ctx<'a> {
                 name: self.intern(&i.to_string()),
                 ty,
                 vis: FieldVis::Pub,
+                is_const: false,
             })
             .collect();
         self.types.intern(RutType {

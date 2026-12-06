@@ -418,6 +418,12 @@ exactly as on a `let`. Nothing in rut freezes a record; if you need a
 value no one can write through, build a fresh one (a literal, or a
 copy of the fields you need) rather than expecting `const` to guard it.
 
+The const law owns bindings and members alike: the same keyword on a
+struct field is the same shallow gate — a `const` field refuses its
+own reassignment (``cannot reassign `P.x` — a `const` field is not
+reassignable``, `P` the owner type), never the writes through it (see
+[Const fields — the write gate](structs.md#const-fields--the-write-gate)).
+
 Sharing is not gated at all: every non-primitive is a shared cell (see
 [By-reference and nullable](by-reference-and-nullable.md)), writes are
 visible through every handle, and a const binding shares like any

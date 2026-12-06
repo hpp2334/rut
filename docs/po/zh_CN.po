@@ -1528,7 +1528,7 @@ msgstr "文本"
 #: src/tutorial/values-and-variables.md:19 src/reference/primitive-types.md:13
 #: src/reference/literals-and-inference.md:213
 #: src/reference/rc-dispose-identity.md:126
-#: src/reference/by-reference-and-nullable.md:137
+#: src/reference/by-reference-and-nullable.md:141
 #: src/reference/value-boundary.md:36 src/reference/value-boundary.md:37
 #: src/reference/templates.md:19
 msgid "`str`"
@@ -1544,7 +1544,7 @@ msgstr "二进制"
 
 #: src/tutorial/values-and-variables.md:20 src/examples/playground-corpus.md:55
 #: src/reference/primitive-types.md:14 src/reference/rc-dispose-identity.md:127
-#: src/reference/by-reference-and-nullable.md:138
+#: src/reference/by-reference-and-nullable.md:142
 #: src/reference/value-boundary.md:38 src/reference/value-boundary.md:39
 msgid "`bytes`"
 msgstr "`bytes`"
@@ -2056,7 +2056,7 @@ msgstr "操作数"
 
 #: src/tutorial/values-and-variables.md:281
 #: src/reference/rc-dispose-identity.md:123
-#: src/reference/by-reference-and-nullable.md:134
+#: src/reference/by-reference-and-nullable.md:138
 msgid "`==` means"
 msgstr "`==` 的含义"
 
@@ -2151,7 +2151,7 @@ msgid ""
 msgstr "这个二元组也是 rut 标准的错误通道——接下来的章节会不断用到它。"
 
 #: src/tutorial/values-and-variables.md:323 src/tutorial/control-flow.md:399
-#: src/tutorial/functions.md:242 src/tutorial/types.md:314
+#: src/tutorial/functions.md:242 src/tutorial/types.md:315
 #: src/tutorial/interfaces.md:379 src/tutorial/errors.md:241
 #: src/tutorial/modules.md:296 src/tutorial/async.md:206
 #: src/tutorial/stdlib.md:456
@@ -3798,13 +3798,17 @@ msgid ""
 "**Structs share.** A struct value is a handle to a heap cell: assignment, "
 "arguments, and returns all pass the handle, and a write through any alias is "
 "visible through all of them. Any binding may write — mutability is the "
-"default, `const` only refuses the binding's own reassignment:"
+"default, `const` only refuses the binding's own reassignment (and a `const` "
+"field its own, the same shallow way — see [structs](../reference/"
+"structs.md#const-fields--the-write-gate)):"
 msgstr ""
 "**结构体共享。**结构体值是指向堆单元的句柄：赋值、实参和返回传递的都是句柄，"
 "经由任何别名做出的写入，经所有别名都可见。任何绑定都可以写——可变是默认，"
-"`const` 只拒绝绑定自身的重新赋值："
+"`const` 只拒绝绑定自身的重新赋值（`const` 字段亦然，同样浅层地只拒绝其自身"
+"的重新赋值——参见[结构体](../reference/structs.md#const-fields--the-write-"
+"gate)）："
 
-#: src/tutorial/types.md:104
+#: src/tutorial/types.md:105
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -3834,7 +3838,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/tutorial/types.md:122
+#: src/tutorial/types.md:123
 msgid ""
 "`==` on struct values is **cell identity** — `q == p` is true (one cell), `p "
 "== Point { x: 4, y: 2 }` is false (a different cell). To compare field by "
@@ -3843,14 +3847,14 @@ msgstr ""
 "结构体值上的 `==` 是**单元同一性**——`q == p` 为 true（同一个单元），`p == "
 "Point { x: 4, y: 2 }` 为 false（另一个单元）。想逐字段比较，就写一个函数。"
 
-#: src/tutorial/types.md:126
+#: src/tutorial/types.md:127
 msgid ""
 "Recursive shapes are legal — a record may name itself through a nullable "
 "field, because `?Node` is one word:"
 msgstr ""
 "递归的形状是合法的——记录可以经由可空字段指涉自身，因为 `?Node` 就是一个词："
 
-#: src/tutorial/types.md:129
+#: src/tutorial/types.md:130
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -3906,7 +3910,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/tutorial/types.md:160
+#: src/tutorial/types.md:161
 msgid ""
 "The guard decides absence; the `!` reads the field — the nullable's only "
 "peel is the assert, and inside a true guard it cannot trap."
@@ -3914,11 +3918,11 @@ msgstr ""
 "守卫判定缺失；`!` 负责读取字段——可空值唯一的剥层手段就是断言，并且在为真的守"
 "卫内它绝不会触发陷阱。"
 
-#: src/tutorial/types.md:163
+#: src/tutorial/types.md:164
 msgid "Classes — sealed records"
 msgstr "类——封闭的记录"
 
-#: src/tutorial/types.md:165
+#: src/tutorial/types.md:166
 msgid ""
 "A struct adds two things to a struct: module-private fields and construction "
 "gated through struct methods. There is no outside literal — the only way to "
@@ -3933,7 +3937,7 @@ msgstr ""
 "标记 `[disposal]` 成员，当值的单元引用计数归零时引擎就会调用它——参见[Rc、"
 "dispose 与同一性](../reference/rc-dispose-identity.md)。）"
 
-#: src/tutorial/types.md:173
+#: src/tutorial/types.md:174
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -3987,11 +3991,11 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/tutorial/types.md:203
+#: src/tutorial/types.md:204
 msgid "The pieces:"
 msgstr "组成部分如下："
 
-#: src/tutorial/types.md:205
+#: src/tutorial/types.md:206
 msgid ""
 "**A struct method is just a function without `self`.** `Rect::new(w, h)`, "
 "`Version::parse(s)`, `Rect::from_square(s)` — any no-`self` method returning "
@@ -4001,7 +4005,7 @@ msgstr ""
 "`Version::parse(s)`、`Rect::from_square(s)`——任何不带 `self` 且返回 `Self` 的"
 "方法都是构造器。`new` 是约定，不是语法。"
 
-#: src/tutorial/types.md:208
+#: src/tutorial/types.md:209
 msgid ""
 "**The `Self { .. }` literal is struct-private** — legal anywhere in the "
 "struct's own body, never outside. This is the seal."
@@ -4009,7 +4013,7 @@ msgstr ""
 "**`Self { .. }` 字面量是结构体私有的**——在结构体自己的主体内任何位置都合法，"
 "外部绝不合法。这就是封印。"
 
-#: src/tutorial/types.md:210
+#: src/tutorial/types.md:211
 msgid ""
 "**Instance methods spell `self` explicitly** as the first parameter; every "
 "method may write (mutability is the default). A computed property is a "
@@ -4018,13 +4022,13 @@ msgstr ""
 "**实例方法把 `self` 显式写成第一个参数**；每个方法都可以写（可变是默认）。计"
 "算属性就是一个方法（`c.count()`）。"
 
-#: src/tutorial/types.md:213
+#: src/tutorial/types.md:214
 msgid ""
 "**Construction is validation.** A constructor is an ordinary function — it "
 "can check arguments and refuse:"
 msgstr "**构造即验证。**构造器是一个普通函数——它可以检查实参并拒绝："
 
-#: src/tutorial/types.md:216
+#: src/tutorial/types.md:217
 msgid ""
 "```rut\n"
 "use core::{ panic };\n"
@@ -4090,11 +4094,11 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/tutorial/types.md:252
+#: src/tutorial/types.md:253
 msgid "Methods live directly in the body"
 msgstr "方法直接住在主体里"
 
-#: src/tutorial/types.md:254
+#: src/tutorial/types.md:255
 msgid ""
 "A struct body spells its methods directly: the body is the type's one member "
 "home, so there is no other surface to declare them on. The same `pub` forms "
@@ -4103,7 +4107,7 @@ msgstr ""
 "结构体主体直接拼写自己的方法：主体是类型唯一的成员之家，没有别的表面可以声明"
 "它们。同样的 `pub` 形式适用："
 
-#: src/tutorial/types.md:258
+#: src/tutorial/types.md:259
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -4143,13 +4147,13 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/tutorial/types.md:281
+#: src/tutorial/types.md:282
 msgid ""
 "A _try_\\-constructor answers the nullable — `nil` is a failed validation, "
 "not a crash:"
 msgstr "_try_ 构造器以可空作答——`nil` 是一次验证失败，不是崩溃："
 
-#: src/tutorial/types.md:284
+#: src/tutorial/types.md:285
 msgid ""
 "```rut\n"
 "struct Version {\n"
@@ -4169,7 +4173,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/tutorial/types.md:293
+#: src/tutorial/types.md:294
 msgid ""
 "**No inheritance.** There is no `extends`, no `super`, no overriding. Code "
 "sharing is composition (hold a helper in a field) or free functions; "
@@ -4180,15 +4184,15 @@ msgstr ""
 "里持有一个帮手）或自由函数；多态靠声明的接口——类型在自己的头上点名接口，下一"
 "章。"
 
-#: src/tutorial/types.md:298
+#: src/tutorial/types.md:299
 msgid "Visibility recap"
 msgstr "可见性小结"
 
-#: src/tutorial/types.md:300
+#: src/tutorial/types.md:301
 msgid "Struct fields: public, always."
 msgstr "结构体字段：永远公开。"
 
-#: src/tutorial/types.md:301
+#: src/tutorial/types.md:302
 msgid ""
 "Class members: unannotated is module-private; `pub` exposes to importers "
 "(also `pub(super)`, `pub(pkg)`)."
@@ -4196,7 +4200,7 @@ msgstr ""
 "类成员：不标注即模块私有；`pub` 对导入方可见（另有 `pub(super)`、"
 "`pub(pkg)`）。"
 
-#: src/tutorial/types.md:303
+#: src/tutorial/types.md:304
 msgid ""
 "The types themselves follow the same rule: `pub struct Box<T>` is "
 "importable, a bare `struct Helper` stays in its module. See [modules and "
@@ -4205,11 +4209,11 @@ msgstr ""
 "类型本身遵循同一条规则：`pub struct Box<T>` 可被导入，裸的 `struct Helper` 则"
 "留在其模块内。参见[模块与包](modules.md)。"
 
-#: src/tutorial/types.md:307
+#: src/tutorial/types.md:308
 msgid "Struct or struct?"
 msgstr "开放结构体，还是封闭结构体？"
 
-#: src/tutorial/types.md:309
+#: src/tutorial/types.md:310
 msgid ""
 "Default to a struct: data in, data out, shared like every other value. Reach "
 "for a struct when the type has rules that construction must enforce, holds "
@@ -4220,7 +4224,7 @@ msgstr ""
 "时必须强制执行的规则、持有外人不得读取的私有状态、或拥有需要显式清理的资源"
 "时，才选（封闭形态的）结构体。"
 
-#: src/tutorial/types.md:316
+#: src/tutorial/types.md:317
 msgid ""
 "```rut\n"
 "use core::{ panic };\n"
@@ -4324,7 +4328,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/tutorial/types.md:371
+#: src/tutorial/types.md:372
 msgid "Next: [interfaces and dispatch](interfaces.md)."
 msgstr "下一章：[接口与分派](interfaces.md)。"
 
@@ -5721,7 +5725,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/tutorial/modules.md:45 src/reference/modules-and-visibility.md:439
+#: src/tutorial/modules.md:45 src/reference/modules-and-visibility.md:445
 msgid "Visibility"
 msgstr "可见性"
 
@@ -5733,12 +5737,12 @@ msgstr ""
 "每个声明都有一个可见性，不标注即**模块私有**——这是安全的默认。除非写明 "
 "`pub`，任何东西都不会外泄："
 
-#: src/tutorial/modules.md:51 src/reference/modules-and-visibility.md:445
+#: src/tutorial/modules.md:51 src/reference/modules-and-visibility.md:451
 #: src/reference/literals-and-inference.md:132 src/reference/structs.md:43
 msgid "Form"
 msgstr "形式"
 
-#: src/tutorial/modules.md:51 src/reference/modules-and-visibility.md:445
+#: src/tutorial/modules.md:51 src/reference/modules-and-visibility.md:451
 #: src/reference/primitive-types.md:25
 #: src/reference/builtin-generic-types.md:47
 #: src/reference/literals-and-inference.md:132 src/reference/structs.md:43
@@ -5750,7 +5754,7 @@ msgstr "形式"
 msgid "Meaning"
 msgstr "含义"
 
-#: src/tutorial/modules.md:53 src/reference/modules-and-visibility.md:447
+#: src/tutorial/modules.md:53 src/reference/modules-and-visibility.md:453
 msgid "`pub fn ..`"
 msgstr "`pub fn ..`"
 
@@ -5758,7 +5762,7 @@ msgstr "`pub fn ..`"
 msgid "public — importable by any module, other packages included"
 msgstr "公开——任何模块都可导入，其他包也不例外"
 
-#: src/tutorial/modules.md:54 src/reference/modules-and-visibility.md:448
+#: src/tutorial/modules.md:54 src/reference/modules-and-visibility.md:454
 msgid "`pub(pkg) fn ..`"
 msgstr "`pub(pkg) fn ..`"
 
@@ -5766,7 +5770,7 @@ msgstr "`pub(pkg) fn ..`"
 msgid "visible everywhere in this package's module tree"
 msgstr "在本包的模块树内处处可见"
 
-#: src/tutorial/modules.md:55 src/reference/modules-and-visibility.md:449
+#: src/tutorial/modules.md:55 src/reference/modules-and-visibility.md:455
 msgid "`pub(super) fn ..`"
 msgstr "`pub(super) fn ..`"
 
@@ -14540,7 +14544,8 @@ msgstr "`fn`"
 msgid "`let`"
 msgstr "`let`"
 
-#: src/reference/lexical-structure.md:43 src/reference/host-fns.md:154
+#: src/reference/lexical-structure.md:43 src/reference/structs.md:49
+#: src/reference/host-fns.md:154
 msgid "`const`"
 msgstr "`const`"
 
@@ -14993,7 +14998,7 @@ msgstr "声明"
 
 #: src/reference/modules-and-visibility.md:11
 #: src/reference/builtin-generic-types.md:78
-#: src/reference/by-reference-and-nullable.md:64
+#: src/reference/by-reference-and-nullable.md:68
 #: src/reference/launched-futures.md:10
 msgid "Spelling"
 msgstr "书写形式"
@@ -15817,6 +15822,19 @@ msgstr ""
 
 #: src/reference/modules-and-visibility.md:421
 msgid ""
+"The const law owns bindings and members alike: the same keyword on a struct "
+"field is the same shallow gate — a `const` field refuses its own "
+"reassignment (``cannot reassign `P.x` — a `const` field is not "
+"reassignable``, `P` the owner type), never the writes through it (see [Const "
+"fields — the write gate](structs.md#const-fields--the-write-gate))."
+msgstr ""
+"const 法则对绑定与成员一体适用：结构体字段上的同一关键词就是同一道浅层的门——"
+"`const` 字段拒绝它自身的重新赋值（``cannot reassign `P.x` — a `const` field "
+"is not reassignable``，`P` 为所有者类型），绝不拒绝透过它的写入（参见[const "
+"字段——写入门](structs.md#const-fields--the-write-gate)）。"
+
+#: src/reference/modules-and-visibility.md:427
+msgid ""
 "Sharing is not gated at all: every non-primitive is a shared cell (see [By-"
 "reference and nullable](by-reference-and-nullable.md)), writes are visible "
 "through every handle, and a const binding shares like any other — `const` is "
@@ -15826,7 +15844,7 @@ msgstr ""
 "reference-and-nullable.md)），写入经所有句柄可见，常量绑定也和任何绑定一样共"
 "享——`const` 只_关乎名字_，绝不是复制，也不是栅栏。"
 
-#: src/reference/modules-and-visibility.md:426
+#: src/reference/modules-and-visibility.md:432
 msgid ""
 "The same keyword at module scope declares the load-time constant (see "
 "[Module-level `const`](#module-level-const)); there `const` is the "
@@ -15835,7 +15853,7 @@ msgstr ""
 "同一个关键词在模块作用域声明加载期常量（参见[模块级 `const`](#module-level-"
 "const)）；在那里 `const` 是声明头，而 `let` 不是模块作用域的项。"
 
-#: src/reference/modules-and-visibility.md:430
+#: src/reference/modules-and-visibility.md:436
 msgid ""
 "**Two meanings of \"const\".** This page's `const` is the _binding head_: "
 "inside a body, `const x = e;` is the shallow reassignment opt-out; at module "
@@ -15851,7 +15869,7 @@ msgstr ""
 "条 `use` 裸名绑定——在接口里拼作 `pub const`，是唯一的表面常量拼写（参见[宿主 "
 "fn 与声明文件](host-fns.md#the-surface-grammar)）。"
 
-#: src/reference/modules-and-visibility.md:441
+#: src/reference/modules-and-visibility.md:447
 msgid ""
 "Modules form a tree per package (the package root is the root module "
 "`mod.rut`; each declared child is a module file). Every declaration — and "
@@ -15860,28 +15878,28 @@ msgstr ""
 "每个包的模块构成一棵树（包根就是根模块 `mod.rut`；每个被声明的子模块都是一个"
 "模块文件）。每个声明——以及每个结构体成员——都带有一个可见性："
 
-#: src/reference/modules-and-visibility.md:447
+#: src/reference/modules-and-visibility.md:453
 msgid "**public** — nameable by any rut module (other packages included)"
 msgstr "**public** —— 可被任何 rut 模块命名（包括其他包）"
 
-#: src/reference/modules-and-visibility.md:448
+#: src/reference/modules-and-visibility.md:454
 msgid "visible everywhere inside this **package** (its whole module tree)"
 msgstr "在整个**包**内可见（整棵模块树）"
 
-#: src/reference/modules-and-visibility.md:449
+#: src/reference/modules-and-visibility.md:455
 msgid "visible to the **parent module's subtree** only"
 msgstr "仅对**父模块的子树**可见"
 
-#: src/reference/modules-and-visibility.md:450 src/reference/structs.md:45
+#: src/reference/modules-and-visibility.md:456 src/reference/structs.md:45
 msgid "_(unannotated)_"
 msgstr "_（无标注）_"
 
-#: src/reference/modules-and-visibility.md:450 src/reference/structs.md:45
+#: src/reference/modules-and-visibility.md:456 src/reference/structs.md:45
 msgid ""
 "module-private — visible in this module and its descendants; **the default**"
 msgstr "模块私有 —— 在本模块及其后代中可见；**默认值**"
 
-#: src/reference/modules-and-visibility.md:452
+#: src/reference/modules-and-visibility.md:458
 msgid ""
 "Unannotated = private to the declaring module _and its descendants_ (a child "
 "module sees its ancestors' privates, never a sibling's)."
@@ -15889,7 +15907,7 @@ msgstr ""
 "无标注 = 对声明模块_及其后代_私有（子模块能看到祖先的私有项，永远看不到兄弟"
 "的）。"
 
-#: src/reference/modules-and-visibility.md:454
+#: src/reference/modules-and-visibility.md:460
 msgid ""
 "The paren forms `pub(mod)` / `pub(self)` are gone — a paren scope other than "
 "`super`/`pkg` is the ordinary `pub(..)` error."
@@ -15897,7 +15915,7 @@ msgstr ""
 "括号形式 `pub(mod)` / `pub(self)` 已不复存在——除 `super`/`pkg` 之外的括号作用"
 "域就是普通的 `pub(..)` 错误。"
 
-#: src/reference/modules-and-visibility.md:456
+#: src/reference/modules-and-visibility.md:462
 msgid ""
 "Applies uniformly: `const`, `enum`, `struct`, `interface`, `fn`, `type` "
 "aliases, the `mod` edge itself (`pub mod` opens the child's `pub` members to "
@@ -15910,7 +15928,7 @@ msgstr ""
 "内），以及 `use` 边（`pub use` 再导出其导入的名字——参见 [Uses](#uses)）。在 "
 "`struct` 声明上，它意味着*类型名*可见。"
 
-#: src/reference/modules-and-visibility.md:463
+#: src/reference/modules-and-visibility.md:469
 #, fuzzy
 msgid ""
 "**Struct fields and methods take the same forms**: an unannotated field or "
@@ -15934,7 +15952,7 @@ msgstr ""
 "头上点名接口即实现接口，而实现的证明要求每个接口成员的主体方法公开（任何 "
 "`pub(..)` 形式；参见[接口与分派](interfaces.md)）。"
 
-#: src/reference/modules-and-visibility.md:476
+#: src/reference/modules-and-visibility.md:482
 msgid ""
 "Visibility is checked at compile time; it has no runtime representation. "
 "Only `pub` names enter a module's export table; a non-exported declaration "
@@ -16039,7 +16057,7 @@ msgstr "可空"
 
 #: src/reference/primitive-types.md:17
 #: src/reference/builtin-generic-types.md:80
-#: src/reference/by-reference-and-nullable.md:66 src/reference/stdlib.md:378
+#: src/reference/by-reference-and-nullable.md:70 src/reference/stdlib.md:378
 msgid "`?T`"
 msgstr "`?T`"
 
@@ -16618,67 +16636,67 @@ msgstr "其写法**仅为前缀且结合最紧** —— `?` 作用于紧随其�
 
 #: src/reference/builtin-generic-types.md:78
 #: src/reference/literals-and-inference.md:208
-#: src/reference/by-reference-and-nullable.md:64
+#: src/reference/by-reference-and-nullable.md:68
 msgid "Type"
 msgstr "类型"
 
 #: src/reference/builtin-generic-types.md:78
-#: src/reference/by-reference-and-nullable.md:64
+#: src/reference/by-reference-and-nullable.md:68
 msgid "Reading"
 msgstr "读法"
 
 #: src/reference/builtin-generic-types.md:80
-#: src/reference/by-reference-and-nullable.md:66
+#: src/reference/by-reference-and-nullable.md:70
 msgid "`T \\| nil`"
 msgstr "`T \\| nil`"
 
 #: src/reference/builtin-generic-types.md:80
-#: src/reference/by-reference-and-nullable.md:66
+#: src/reference/by-reference-and-nullable.md:70
 msgid "the nullable"
 msgstr "可空类型"
 
 #: src/reference/builtin-generic-types.md:81
-#: src/reference/by-reference-and-nullable.md:67
+#: src/reference/by-reference-and-nullable.md:71
 msgid "`[?T]`"
 msgstr "`[?T]`"
 
 #: src/reference/builtin-generic-types.md:81
-#: src/reference/by-reference-and-nullable.md:67
+#: src/reference/by-reference-and-nullable.md:71
 msgid "`[T \\| nil]`"
 msgstr "`[T \\| nil]`"
 
 #: src/reference/builtin-generic-types.md:81
-#: src/reference/by-reference-and-nullable.md:67
+#: src/reference/by-reference-and-nullable.md:71
 msgid "array of nullables"
 msgstr "可空类型的数组"
 
 #: src/reference/builtin-generic-types.md:82
-#: src/reference/by-reference-and-nullable.md:68
+#: src/reference/by-reference-and-nullable.md:72
 msgid "`?[T]`"
 msgstr "`?[T]`"
 
 #: src/reference/builtin-generic-types.md:82
-#: src/reference/by-reference-and-nullable.md:68
+#: src/reference/by-reference-and-nullable.md:72
 msgid "`[T] \\| nil`"
 msgstr "`[T] \\| nil`"
 
 #: src/reference/builtin-generic-types.md:82
-#: src/reference/by-reference-and-nullable.md:68
+#: src/reference/by-reference-and-nullable.md:72
 msgid "nullable array"
 msgstr "可为 nil 的数组"
 
 #: src/reference/builtin-generic-types.md:83
-#: src/reference/by-reference-and-nullable.md:69
+#: src/reference/by-reference-and-nullable.md:73
 msgid "`??T`"
 msgstr "`??T`"
 
 #: src/reference/builtin-generic-types.md:83
-#: src/reference/by-reference-and-nullable.md:69
+#: src/reference/by-reference-and-nullable.md:73
 msgid "chained"
 msgstr "链式"
 
 #: src/reference/builtin-generic-types.md:83
-#: src/reference/by-reference-and-nullable.md:69
+#: src/reference/by-reference-and-nullable.md:73
 msgid "the same runtime box — one `!` per layer"
 msgstr "同一个运行时盒——每层 `!` 剥掉一层"
 
@@ -18409,7 +18427,16 @@ msgstr "`pub(super)`"
 msgid "visible to the parent module's subtree"
 msgstr "对父模块的子树可见"
 
-#: src/reference/structs.md:50
+#: src/reference/structs.md:49
+msgid ""
+"the **write gate** — not reassignable after construction; orthogonal to "
+"visibility, so `pub const` spells both (see [Const fields](#const-fields--"
+"the-write-gate))"
+msgstr ""
+"**写入门**——构造之后不可重新赋值；与可见性正交，因此 `pub const` 一并拼出两"
+"者（参见[const 字段](#const-fields--the-write-gate)）"
+
+#: src/reference/structs.md:51
 msgid ""
 "A record is **open** when all its fields are visible at the site that builds "
 "a literal, and **sealed** there otherwise. The seal is field visibility — "
@@ -18418,7 +18445,7 @@ msgstr ""
 "一条记录的所有字段在构建字面量的位置都可见时，它在那里是**开放的**；否则在那"
 "里**封闭**。封印就是字段可见性——没有第二种记录，也没有类型种类标志："
 
-#: src/reference/structs.md:54
+#: src/reference/structs.md:55
 msgid ""
 "Inside the declaring module every private field is visible, so `Self { .. }` "
 "and module-internal construction keep working."
@@ -18426,16 +18453,16 @@ msgstr ""
 "在声明模块内部，每个私有字段都可见，所以 `Self { .. }` 与模块内部的构造照常工"
 "作。"
 
-#: src/reference/structs.md:56
+#: src/reference/structs.md:57
 msgid ""
 "Another module of the same package sees `pub(pkg)` fields, not private ones."
 msgstr "同包的另一个模块看得见 `pub(pkg)` 字段，看不见私有字段。"
 
-#: src/reference/structs.md:58
+#: src/reference/structs.md:59
 msgid "Across packages only `pub` fields are visible."
 msgstr "跨包只有 `pub` 字段可见。"
 
-#: src/reference/structs.md:60
+#: src/reference/structs.md:61
 msgid ""
 "A sealed struct constructs through its struct methods; an open struct offers "
 "both the literal and any construction methods it declares."
@@ -18443,19 +18470,19 @@ msgstr ""
 "封闭结构体经由自己的结构体方法构造；开放结构体既提供字面量，也提供它声明的任"
 "何构造方法。"
 
-#: src/reference/structs.md:63
+#: src/reference/structs.md:64
 msgid "The record literal"
 msgstr "记录字面量"
 
-#: src/reference/structs.md:65
+#: src/reference/structs.md:66
 msgid "`Name { field: expr, .. }` builds a record:"
 msgstr "`Name { field: expr, .. }` 构建一条记录："
 
-#: src/reference/structs.md:67 src/reference/structs.md:402
+#: src/reference/structs.md:68 src/reference/structs.md:481
 msgid "Fields may be given in any order, by name."
 msgstr "字段可以按名称以任意顺序给出。"
 
-#: src/reference/structs.md:68
+#: src/reference/structs.md:69
 msgid ""
 "**The every-field-covered law**: a literal must cover **every** field — "
 "spelled in the literal, or covered by the field's declared initializer "
@@ -18468,7 +18495,7 @@ msgstr ""
 "是编译错误——``missing field `b` in the `P` literal (the every-field-covered "
 "law)``。没有悄无声息的零值填充。"
 
-#: src/reference/structs.md:73 src/reference/structs.md:409
+#: src/reference/structs.md:74 src/reference/structs.md:488
 msgid ""
 "A field spelled twice is a compile error — ``duplicate field `a` in the `P` "
 "literal`` — there is no last-wins."
@@ -18476,7 +18503,7 @@ msgstr ""
 "把一个字段写两遍是编译错误——``duplicate field `a` in the `P` literal``——不存"
 "在“后者胜”（last-wins）。"
 
-#: src/reference/structs.md:75 src/reference/structs.md:411
+#: src/reference/structs.md:76 src/reference/structs.md:490
 msgid ""
 "An omitted field with an initializer takes it; `{}` with all-initialized "
 "fields is legal."
@@ -18484,7 +18511,7 @@ msgstr ""
 "带初始化器的字段被省略时取其初始化器；当所有字段都有初始化器时，`{}` 是合法"
 "的。"
 
-#: src/reference/structs.md:77 src/reference/structs.md:413
+#: src/reference/structs.md:78 src/reference/structs.md:492
 msgid ""
 "**Field-init shorthand**: a bare field name takes its value from the like-"
 "named binding in scope — `Name { x, y }` is exactly `Name { x: x, y: y }`."
@@ -18492,7 +18519,7 @@ msgstr ""
 "**字段初始化简写（field-init shorthand）**：裸字段名从作用域中的同名绑定取值"
 "——`Name { x, y }` 恰为 `Name { x: x, y: y }`。"
 
-#: src/reference/structs.md:81
+#: src/reference/structs.md:82
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -18530,11 +18557,11 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/structs.md:101
+#: src/reference/structs.md:102
 msgid "The literal law — the whole shape must be visible"
 msgstr "字面量法则——整个形状必须可见"
 
-#: src/reference/structs.md:103
+#: src/reference/structs.md:104
 msgid ""
 "A literal `C { .. }` is legal at a site **iff every field of `C` is visible "
 "at that site**. One invisible field seals the literal there, whether or not "
@@ -18548,7 +18575,7 @@ msgstr ""
 "形状，就拼不出完整的字面量。在声明模块内部每个字段都可见；在外面，字面量恰好"
 "在那圈字段拨盘不藏任何东西时可用。"
 
-#: src/reference/structs.md:110
+#: src/reference/structs.md:111
 msgid ""
 "A struct with **no fields** is vacuously open — `C {}` is legal wherever `C` "
 "is visible. A private field with an initializer still seals the literal "
@@ -18559,14 +18586,14 @@ msgstr ""
 "器的私有字段仍在其可见范围之外封住字面量：初始化器是结构体的代码，不是形状上"
 "调用方可见的洞。"
 
-#: src/reference/structs.md:115
+#: src/reference/structs.md:116
 msgid ""
 "Spelling a literal the site cannot see diagnoses, naming the first invisible "
 "field in declaration order:"
 msgstr ""
 "在位置上看不见的地方拼写字面量会诊断，按声明顺序点名第一个不可见的字段："
 
-#: src/reference/structs.md:122
+#: src/reference/structs.md:123
 msgid ""
 "Inside the struct's own module the same literal is clean. That privacy is "
 "the seal: outside code builds a sealed value only by calling a struct method "
@@ -18575,11 +18602,11 @@ msgstr ""
 "在结构体自己的模块内，同一个字面量干干净净。这份隐私就是封印：外部代码构建封"
 "闭值，只能调用一个愿意构建它的结构体方法。"
 
-#: src/reference/structs.md:126
+#: src/reference/structs.md:127
 msgid "Every-field-covered and initializers"
 msgstr "字段全覆盖与初始化器"
 
-#: src/reference/structs.md:128
+#: src/reference/structs.md:129
 msgid ""
 "Field initializers run for omitted fields. A struct is **sealed at a site** "
 "exactly when not every field is visible there — never because of which "
@@ -18590,7 +18617,7 @@ msgstr ""
 "段在那里都可见——绝不是因为它声明了哪些方法。字段在构建处全部可见的结构体是开"
 "放的，根本不需要构造器。"
 
-#: src/reference/structs.md:133
+#: src/reference/structs.md:134
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -18620,7 +18647,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/structs.md:150
+#: src/reference/structs.md:151
 msgid ""
 "The surface carries field visibility, never a default: a cross-package "
 "literal names every field, because a carried row has no initializer to fall "
@@ -18629,11 +18656,162 @@ msgstr ""
 "表面携带字段可见性，绝不携带默认值：跨包字面量必须点名每个字段，因为被承载的"
 "行没有可供兜底的初始化器。"
 
-#: src/reference/structs.md:154
+#: src/reference/structs.md:155
+msgid "Const fields — the write gate"
+msgstr "const 字段——写入门"
+
+#: src/reference/structs.md:157
+msgid ""
+"A field spelled `const` is **not reassignable after construction** — the "
+"const law extends from bindings to members: one keyword, one law. `const` on "
+"a field means what `const` on a binding means — the direct write lane "
+"refuses, writes through stay legal (the binding law lives in [By-reference "
+"and nullable](by-reference-and-nullable.md)):"
+msgstr ""
+"拼作 `const` 的字段**在构造之后不可重新赋值**——const 法则从绑定延伸到成员：一"
+"个关键词，一条法则。字段上的 `const` 与绑定上的 `const` 含义相同——直接写入车"
+"道拒绝，穿透写入照旧合法（绑定法则位于[按引用与可空](by-reference-and-"
+"nullable.md)）："
+
+#: src/reference/structs.md:163
+msgid ""
+"```rut\n"
+"use ink::{ Logger };\n"
+"\n"
+"struct Counter {\n"
+"    pub const step: i32 = 1;   // the initializer is the one writer\n"
+"    pub hits: i32 = 0;         // ordinary mutable field\n"
+"\n"
+"    pub fn bump(self) -> nil {\n"
+"        self.hits += self.step;   // legal: hits is written, step is READ\n"
+"        // self.step += 1;        // REFUSED: cannot reassign `Counter.step` "
+"— a `const` field is not reassignable\n"
+"    }\n"
+"}\n"
+"\n"
+"entry fn main() {\n"
+"    let log = Logger::new(\"t\");\n"
+"    let c = Counter { };       // legal: the declared initializers fill both "
+"fields\n"
+"    c.hits = 10;               // legal: hits is not const\n"
+"    c.bump();\n"
+"    // c.step = 2;             // REFUSED — the gate is absolute, inside and "
+"outside, own module and foreign\n"
+"    log.info(f\"hits={c.hits} step={c.step}\");\n"
+"}\n"
+"```"
+msgstr ""
+"```rut\n"
+"use ink::{ Logger };\n"
+"\n"
+"struct Counter {\n"
+"    pub const step: i32 = 1;   // 初始化器是唯一的写入者\n"
+"    pub hits: i32 = 0;         // 普通可变字段\n"
+"\n"
+"    pub fn bump(self) -> nil {\n"
+"        self.hits += self.step;   // 合法：写入的是 hits，读取的是 step\n"
+"        // self.step += 1;        // 拒绝：cannot reassign `Counter.step` "
+"— a `const` field is not reassignable\n"
+"    }\n"
+"}\n"
+"\n"
+"entry fn main() {\n"
+"    let log = Logger::new(\"t\");\n"
+"    let c = Counter { };       // 合法：声明初始化器填满两个字段\n"
+"    c.hits = 10;               // 合法：hits 不是 const\n"
+"    c.bump();\n"
+"    // c.step = 2;             // 拒绝——这道门是绝对的，模块内外、本模块与"
+"外部包一视同仁\n"
+"    log.info(f\"hits={c.hits} step={c.step}\");\n"
+"}\n"
+"```"
+
+#: src/reference/structs.md:190
+msgid ""
+"**Construction is the one writer.** A const field receives its value exactly "
+"where the record is built — from the field's declared initializer (`step` "
+"above) or from the literal that spells it. A const field with no initializer "
+"obeys the every-field-covered law like any other: every literal must spell "
+"it, and spelling it is that literal's one write. No method — the struct's "
+"own included — ever writes one: the gate is absolute, never module-relative, "
+"so the body's `self.step += 1` and the site's `c.step = 2` refuse "
+"identically:"
+msgstr ""
+"**构造是唯一的写入者。**const 字段只在记录被构造之处获得值——来自字段的声明初"
+"始化器（上面的 `step`）或拼出它的字面量。没有初始化器的 const 字段与其他字段"
+"一样服从字段全覆盖法则：每个字面量都必须拼出它，而拼出它就是该字面量的唯一一"
+"次写入。没有任何方法——包括结构体自己的方法——会写入 const 字段：这道门是绝对"
+"的，绝不随模块而相对，因此主体里的 `self.step += 1` 与调用点的 `c.step = 2` "
+"得到完全相同的拒绝："
+
+#: src/reference/structs.md:203
+msgid "`P.x` names the owner type and the field."
+msgstr "`P.x` 指名所有者类型与字段。"
+
+#: src/reference/structs.md:205
+msgid ""
+"The gate is **shallow** — reassignment of the field itself, nothing else. A "
+"const field holding a composite value is still a shared cell (see [By-"
+"reference and nullable](by-reference-and-nullable.md)): writes THROUGH it "
+"stay legal, and only rebinding the field refuses:"
+msgstr ""
+"这道门是**浅层的**——只拒绝字段自身的重新赋值，别无其他。持有复合值的 const 字"
+"段仍然是一个共享单元（参见[按引用与可空](by-reference-and-nullable.md)）：透"
+"过它的写入照旧合法，只有重新绑定字段才会被拒绝："
+
+#: src/reference/structs.md:210
+msgid ""
+"```rut\n"
+"struct Log {\n"
+"    pub const lines: [str];    // the FIELD is const; the array is the "
+"payload\n"
+"\n"
+"    pub fn add(self, s: str) -> nil {\n"
+"        self.lines.push(s);    // legal: a write THROUGH the field, not a "
+"reassign of it\n"
+"        // self.lines = [ ];   // REFUSED: the direct write lane\n"
+"    }\n"
+"}\n"
+"```"
+msgstr ""
+"```rut\n"
+"struct Log {\n"
+"    pub const lines: [str];    // const 的是字段；数组是载荷\n"
+"\n"
+"    pub fn add(self, s: str) -> nil {\n"
+"        self.lines.push(s);    // 合法：透过字段的写入，不是对字段的重新赋"
+"值\n"
+"        // self.lines = [ ];   // 拒绝：直接写入车道\n"
+"    }\n"
+"}\n"
+"```"
+
+#: src/reference/structs.md:221
+msgid ""
+"Constness rides the field's carried surface row, beside its visibility, so a "
+"foreign package's direct write refuses with the same message:"
+msgstr ""
+"字段的 const 标记搭载在它的携带表面行上，与可见性并肩；因此外部包的直接写入会"
+"以同样的消息被拒绝："
+
+#: src/reference/structs.md:225
+msgid ""
+"```rut\n"
+"// package A: pub struct Config { pub const retries: i32 = 3; }\n"
+"// package B: cfg.retries = 5;   // REFUSED — the carried row answers, same "
+"message\n"
+"```"
+msgstr ""
+"```rut\n"
+"// 包 A：pub struct Config { pub const retries: i32 = 3; }\n"
+"// 包 B：cfg.retries = 5;   // 拒绝——携带行作答，同样的消息\n"
+"```"
+
+#: src/reference/structs.md:230
 msgid "Methods"
 msgstr "方法"
 
-#: src/reference/structs.md:156
+#: src/reference/structs.md:232
 msgid ""
 "**The receiver is explicit.** An instance method spells its receiver as the "
 "first parameter — `fn add(self, x: i32)` — and the body reads fields through "
@@ -18647,7 +18825,7 @@ msgstr ""
 "调用方的 `const` 退出选择把关（`const` 绑定拒绝自身的重新赋值，绝不拒绝穿透写"
 "入——参见[模块与可见性](modules-and-visibility.md)）。"
 
-#: src/reference/structs.md:162
+#: src/reference/structs.md:238
 msgid ""
 "A method **without** a `self` parameter is a **struct method** — invoked on "
 "the struct itself (`Rect::new(..)`; inside the body spell the struct name "
@@ -18660,7 +18838,7 @@ msgstr ""
 "`Self.new(..)`）。有或没有 `self` 就是全部区别。结构体方法就是普通函数：它们"
 "做校验、给默认值、缓存、注册或发放单例。"
 
-#: src/reference/structs.md:168
+#: src/reference/structs.md:244
 msgid ""
 "**A computed property is a method** (`c.count()`), and a settable one takes "
 "an argument (`c.set_count(n)`). One member kind, one call convention."
@@ -18668,7 +18846,7 @@ msgstr ""
 "**计算属性就是一个方法**（`c.count()`），可写的属性则接受一个参数"
 "（`c.set_count(n)`）。一种成员类别，一种调用约定。"
 
-#: src/reference/structs.md:171 src/reference/structs.md:523
+#: src/reference/structs.md:247 src/reference/structs.md:602
 msgid ""
 "A member is also a value at `Type::member`; see [Functions, closures, and "
 "generics](functions-closures-generics.md#member-values)."
@@ -18676,13 +18854,13 @@ msgstr ""
 "成员也是 `Type::member` 处的值；参见[函数、闭包与泛型](functions-closures-"
 "generics.md#member-values)。"
 
-#: src/reference/structs.md:174
+#: src/reference/structs.md:250
 msgid ""
 "Methods take real visibility — `pub fn` exports cross-module, plain `fn` is "
 "module-private:"
 msgstr "方法带真实可见性——`pub fn` 跨模块导出，普通 `fn` 模块私有："
 
-#: src/reference/structs.md:177
+#: src/reference/structs.md:253
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -18720,7 +18898,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/structs.md:199
+#: src/reference/structs.md:275
 msgid ""
 "Append-only methods are unannotated, so a record's private state stays "
 "private while its public surface stays minimal. Free functions over data "
@@ -18731,11 +18909,11 @@ msgstr ""
 "上的自由函数仍是默认惯用法；主体方法用于紧凑的辅助函数，以及其他代码会观察的"
 "成员。"
 
-#: src/reference/structs.md:204
+#: src/reference/structs.md:280
 msgid "Construction through struct methods"
 msgstr "经由结构体方法构造"
 
-#: src/reference/structs.md:206
+#: src/reference/structs.md:282
 msgid ""
 "A struct method returning `Self` is the conventional constructor — `new`, "
 "`from`, `parse`, `open`, `default` are all ordinary names, never syntax. A "
@@ -18744,7 +18922,7 @@ msgstr ""
 "返回 `Self` 的结构体方法是惯用构造器——`new`、`from`、`parse`、`open`、"
 "`default` 都是普通名字，绝不是语法。结构体方法可以校验并拒绝："
 
-#: src/reference/structs.md:210
+#: src/reference/structs.md:286
 msgid ""
 "```rut\n"
 "use core::{ panic };\n"
@@ -18808,7 +18986,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/structs.md:243
+#: src/reference/structs.md:319
 msgid ""
 "**`Self { field: expr, .. }` is the struct's own literal** — legal anywhere "
 "inside the struct body (struct methods and instance methods alike); the "
@@ -18821,7 +18999,7 @@ msgstr ""
 "`）。它遵循同一条字段全覆盖法则，字段拼写两遍是错误；被省略的字段运行其字段初"
 "始化器。"
 
-#: src/reference/structs.md:249
+#: src/reference/structs.md:325
 msgid ""
 "**Sealed structs need a construction method; open records do not.** A struct "
 "with a field invisible at the site needs an explicit construction method "
@@ -18834,7 +19012,7 @@ msgstr ""
 "{ field: value }; }`——外部才能构建它。开放记录什么都不需要：它的字面量就是构"
 "造表面，所以 `Style {}` 已经构建了它。"
 
-#: src/reference/structs.md:256 src/reference/structs.md:302
+#: src/reference/structs.md:332 src/reference/structs.md:378
 msgid ""
 "**Try-construction returns the nullable**: a struct method `fn parse(s: str) "
 "-> ?Version` answers `nil` on failure."
@@ -18842,7 +19020,7 @@ msgstr ""
 "**尝试式构造返回可空值**：结构体方法 `fn parse(s: str) -> ?Version` 失败时应"
 "答 `nil`。"
 
-#: src/reference/structs.md:258 src/reference/structs.md:304
+#: src/reference/structs.md:334 src/reference/structs.md:380
 msgid ""
 "**No parameter properties**: parameters are parameters — the `Self { field: "
 "name }` literal makes the param→field mapping explicit."
@@ -18850,7 +19028,7 @@ msgstr ""
 "**没有参数属性**：参数就是参数 —— `Self { field: name }` 字面量把参数→字段的"
 "映射写明确。"
 
-#: src/reference/structs.md:260
+#: src/reference/structs.md:336
 msgid ""
 "**`async` struct methods are not woven in this build** — they parse, and the "
 "checker refuses one wherever it reaches it, dead or called (a generic async "
@@ -18877,12 +19055,12 @@ msgstr ""
 "async 方法本身总会被检查到：上面列出的根本不会被检查到的情形就是仅有的情"
 "形）。"
 
-#: src/reference/structs.md:276
+#: src/reference/structs.md:352
 #, fuzzy
 msgid "The call form — none"
 msgstr "调用形式——新类型的铸造"
 
-#: src/reference/structs.md:278
+#: src/reference/structs.md:354
 msgid ""
 "A struct has NO call form. `Type(..)` refuses — locally, through a module "
 "path, and across a used surface — because both spellings that ever armed it "
@@ -18891,7 +19069,7 @@ msgid ""
 "the two surviving construction surfaces:"
 msgstr ""
 
-#: src/reference/structs.md:288
+#: src/reference/structs.md:364
 #, fuzzy
 msgid ""
 "A struct constructs through its struct methods (`Point::new(..)`, "
@@ -18903,7 +19081,7 @@ msgstr ""
 "`Rect::from_square(..)`、`Version::parse(..)`）或字段全部可见之处的记录字面量"
 "（`Point { .. }`）构造。在它身上用调用形式会拒绝："
 
-#: src/reference/structs.md:294
+#: src/reference/structs.md:370
 msgid ""
 "**The one-name law.** A free fn named `Point` and a struct `Point` cannot "
 "both spell in one file: the one-name law refuses the second (`duplicate name "
@@ -18911,7 +19089,7 @@ msgid ""
 "form competes with a fn because there is no call form."
 msgstr ""
 
-#: src/reference/structs.md:298
+#: src/reference/structs.md:374
 msgid ""
 "**Named constructors are the surface.** `new`, `from_square`, `parse`, "
 "`open`, `default` — every struct method keeps its place; the member call IS "
@@ -18919,19 +19097,19 @@ msgid ""
 "ordinary member call's."
 msgstr ""
 
-#: src/reference/structs.md:307
+#: src/reference/structs.md:383
 #, fuzzy
 msgid "The one-field wrapper"
 msgstr "新类型：单字段包装器"
 
-#: src/reference/structs.md:309
+#: src/reference/structs.md:385
 msgid ""
 "A wrapper is an ordinary one-field struct: field `inner`, of the wrapped "
 "type, plus a struct-method constructor (`pub fn new(v: T) -> Self`) when "
 "construction is the published API — one shape grammar, one construction path:"
 msgstr ""
 
-#: src/reference/structs.md:314
+#: src/reference/structs.md:390
 #, fuzzy
 msgid ""
 "```rut\n"
@@ -18959,7 +19137,7 @@ msgstr ""
 "dump(JsonI64(64));               // manufacture at the boundary\n"
 "```"
 
-#: src/reference/structs.md:327
+#: src/reference/structs.md:403
 #, fuzzy
 msgid ""
 "**The wrapped type is unrestricted** — primitives, composites, tuples, fn "
@@ -18975,7 +19153,7 @@ msgstr ""
 "点。包装器正是原语或第三方类型获得满足无法触及的能力的方式：声明包装器，在其"
 "可选主体中拼写方法，把包装器递过边界。"
 
-#: src/reference/structs.md:334
+#: src/reference/structs.md:410
 #, fuzzy
 msgid ""
 "**No auto-insertion, ever.** `dump(64)` is an error forever; the capability "
@@ -18987,7 +19165,7 @@ msgstr ""
 "式转发：包装器正好暴露自己的成员——`inner`（普通字段，普通可见性）和其主体声明"
 "的方法。"
 
-#: src/reference/structs.md:339
+#: src/reference/structs.md:415
 #, fuzzy
 msgid ""
 "**The naming law**: wrappers are named for what they wrap (`JsonI64`, never "
@@ -18999,7 +19177,7 @@ msgstr ""
 "体各异时用逐类型的包装器，各带自己的方法体；一致的地方用泛型包装器覆盖："
 "`struct DebugWrap<T>(T);`。"
 
-#: src/reference/structs.md:343
+#: src/reference/structs.md:419
 msgid ""
 "**The generic instantiation law**: a constructor method's binders come from "
 "explicit type arguments or the expected type — never from the argument's "
@@ -19009,7 +19187,7 @@ msgid ""
 "exactly like a generic fn call."
 msgstr ""
 
-#: src/reference/structs.md:349
+#: src/reference/structs.md:425
 #, fuzzy
 msgid ""
 "**The third-party adapter** (the orphan case, dissolved): `struct TheirJson "
@@ -19021,7 +19199,7 @@ msgstr ""
 "体 `encode`，把能力交给他们的类型——消费者从自己的模块制造 `TheirJson(x)`；新"
 "类型标志像结构体本身一样搭乘结构体的表面行。"
 
-#: src/reference/structs.md:355
+#: src/reference/structs.md:431
 #, fuzzy
 msgid ""
 "At runtime the construction builds a real cell: the wrapper is a value like "
@@ -19029,11 +19207,11 @@ msgid ""
 msgstr ""
 "在运行时，这次构造铸造一个真实的单元：包装器和任何结构体一样，是一个值。"
 
-#: src/reference/structs.md:358
+#: src/reference/structs.md:434
 msgid "Reference semantics and equality"
 msgstr "引用语义与相等"
 
-#: src/reference/structs.md:360
+#: src/reference/structs.md:436
 msgid ""
 "A struct value is a **heap cell handle** like every non-primitive (see [By-"
 "reference and nullable](by-reference-and-nullable.md)): assignment, argument "
@@ -19044,7 +19222,7 @@ msgstr ""
 "and-nullable.md)）：赋值、传参和返回都共享该单元，透过任何别名做出的修改透过"
 "所有别名可见。"
 
-#: src/reference/structs.md:365
+#: src/reference/structs.md:441
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -19074,22 +19252,25 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/structs.md:383
+#: src/reference/structs.md:459
 msgid ""
-"Writing is gated by the const-binding law (see [Modules and visibility]"
-"(modules-and-visibility.md)): field stores are legal through any `let` "
-"binding — `const` opts out, refusing only the binding's own reassignment, "
-"never the write-through. Parameters are mutable like any `let`: `fn "
-"nudge(pt: Point)` may write the caller's point; `fn length(pt: Point) -> "
-"f64` promises not to, and returns a fresh record instead."
+"Writing is gated by the const laws (see [Modules and visibility](modules-and-"
+"visibility.md)): field stores are legal through any `let` binding — the "
+"binding's `const` opts out, refusing only the binding's own reassignment, "
+"never the write-through, and a `const` field refuses its own reassignment "
+"the same way (see [Const fields](#const-fields--the-write-gate)). Parameters "
+"are mutable like any `let`: `fn nudge(pt: Point)` may write the caller's "
+"point; `fn length(pt: Point) -> f64` promises not to, and returns a fresh "
+"record instead."
 msgstr ""
-"写入由常量绑定法则把关（参见[模块与可见性](modules-and-visibility.md)）：透过"
-"任何 `let` 绑定做字段存储都合法——`const` 退出选择，只拒绝绑定自身的重新赋值，"
-"绝不拒绝穿透写入。参数与任何 `let` 一样默认可变：`fn nudge(pt: Point)` 可以写"
-"入调用方的点；`fn length(pt: Point) -> f64` 承诺不这样做，而是返回一个全新的"
-"记录。"
+"写入由 const 法则把关（参见[模块与可见性](modules-and-visibility.md)）：透过"
+"任何 `let` 绑定做字段存储都合法——绑定的 `const` 退出选择，只拒绝绑定自身的重"
+"新赋值，绝不拒绝穿透写入；而 `const` 字段以同样的方式拒绝它自身的重新赋值（参"
+"见[const 字段](#const-fields--the-write-gate)）。参数与任何 `let` 一样默认可"
+"变：`fn nudge(pt: Point)` 可以写入调用方的点；`fn length(pt: Point) -> f64` "
+"承诺不这样做，而是返回一个全新的记录。"
 
-#: src/reference/structs.md:391
+#: src/reference/structs.md:470
 msgid ""
 "`==` on two record values is a **cell-identity test** — `q == p` is true "
 "exactly when they name one cell; two separately built literals are never "
@@ -19101,7 +19282,7 @@ msgstr ""
 "元时；分别构建的两个字面量永远不相等。逐字段比较是你自己的接口形状契约（拼写"
 "一个做比较的成员——参见[接口与分派](interfaces.md)）。"
 
-#: src/reference/structs.md:397
+#: src/reference/structs.md:476
 msgid ""
 "Recursive shapes (`next: ?Node`, trees, lists) are legal: composite fields "
 "and elements are pointer-sized handle slots."
@@ -19109,11 +19290,11 @@ msgstr ""
 "递归形状（`next: ?Node`、树、链表）是合法的：复合字段与元素是指针大小的句柄"
 "槽。"
 
-#: src/reference/structs.md:400
+#: src/reference/structs.md:479
 msgid "No inheritance"
 msgstr "没有继承"
 
-#: src/reference/structs.md:403
+#: src/reference/structs.md:482
 msgid ""
 "**The every-field-covered law**: a literal must cover **every** field — "
 "spelled in the literal, or covered by the field's declared initializer "
@@ -19126,7 +19307,7 @@ msgstr ""
 "是编译错误——``missing field `b` in the `P` literal (the every-field-covered "
 "law)``——悄无声息的零值填充默认已不复存在。"
 
-#: src/reference/structs.md:417
+#: src/reference/structs.md:496
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -19164,7 +19345,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/structs.md:437
+#: src/reference/structs.md:516
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -19194,11 +19375,11 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/structs.md:454
+#: src/reference/structs.md:533
 msgid "All fields public, always"
 msgstr "所有字段公开，始终如此"
 
-#: src/reference/structs.md:456
+#: src/reference/structs.md:535
 msgid ""
 "A struct is an open data record: field visibility in a struct body is a "
 "compile error (privacy needs construction control, which is the struct's job "
@@ -19209,11 +19390,11 @@ msgstr ""
 "那是（封闭形态）结构体的职责——参见[类与构造器](classes.md)）。结构体也没有 "
 "`static` 成员。"
 
-#: src/reference/structs.md:461
+#: src/reference/structs.md:540
 msgid "Methods live in the type body"
 msgstr "方法住在类型主体中"
 
-#: src/reference/structs.md:463
+#: src/reference/structs.md:542
 msgid ""
 "A struct body declares its **fields first, then its methods**; a field after "
 "a method diagnoses. A method is an ordinary body member — `[disposal]? "
@@ -19226,7 +19407,7 @@ msgstr ""
 "点名契约（`struct Point impl Shape`），绝不在 `impl I for T` 块里（参见[接口"
 "与分派](interfaces.md)）："
 
-#: src/reference/structs.md:470
+#: src/reference/structs.md:549
 msgid ""
 "```rut\n"
 "pub interface Hashable {\n"
@@ -19258,7 +19439,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/structs.md:485
+#: src/reference/structs.md:564
 msgid ""
 "Methods carry real visibility — the struct rule: `pub fn` exports cross-"
 "module, plain `fn` is module-private. `Self` spells the struct, in "
@@ -19268,7 +19449,7 @@ msgstr ""
 "见。`Self` 拼写的就是这个结构体，签名（`-> Self`）和字面量（`Self { x: 1, y: "
 "2 }`）里都一样："
 
-#: src/reference/structs.md:490
+#: src/reference/structs.md:569
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -19306,7 +19487,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/structs.md:512
+#: src/reference/structs.md:591
 msgid ""
 "Free functions over data remain the default idiom; body methods are for "
 "tight helpers and for the members other code observes."
@@ -19314,11 +19495,11 @@ msgstr ""
 "作用在数据上的自由函数仍是默认惯用法；主体方法用于紧凑的辅助函数，以及其他代"
 "码会观察的成员。"
 
-#: src/reference/structs.md:515
+#: src/reference/structs.md:594
 msgid "Limits, exhaustively:"
 msgstr "限制，穷尽列举："
 
-#: src/reference/structs.md:517
+#: src/reference/structs.md:596
 msgid ""
 "**fields are always public** — no field-visibility dial (privacy needs "
 "construction control, which is the struct's job — see [Classes and "
@@ -19327,7 +19508,7 @@ msgstr ""
 "**字段永远公开**——字段可见性没有拨盘（隐私需要构造控制，那是（封闭形态）结构"
 "体的职责——参见[类与构造器](classes.md)）；"
 
-#: src/reference/structs.md:520
+#: src/reference/structs.md:599
 msgid ""
 "**construction is the literal** — `Point { x: 1, y: 2 }` everywhere (open "
 "literal vs struct-method-gated _is_ the struct/struct distinction)."
@@ -19335,7 +19516,7 @@ msgstr ""
 "**构造就是字面量**——`Point { x: 1, y: 2 }` 到处可用（开放字面量 vs 结构体方法"
 "把门_正是_开放结构体/封闭结构体的分界）。"
 
-#: src/reference/structs.md:526
+#: src/reference/structs.md:605
 msgid ""
 "Everything else struct-shaped is allowed — `Self`, body methods, and "
 "`[disposal]`. And the old \"no destructor\" limit is gone: a shared value "
@@ -19349,7 +19530,7 @@ msgstr ""
 "成员——在类型上标记一个 `[disposal]` 成员，引擎就在那一刻调用 `dispose`（参见"
 "[Rc、dispose 与同一性](rc-dispose-identity.md)）。"
 
-#: src/reference/structs.md:533
+#: src/reference/structs.md:612
 msgid ""
 "**No `extends`** — no base-struct constructors (`super(..)`), no method "
 "overriding, no `super.m()`, no `protected`."
@@ -19357,7 +19538,7 @@ msgstr ""
 "**没有 `extends`**——没有基结构体构造器（`super(..)`），没有方法重写，没有 "
 "`super.m()`，没有 `protected`。"
 
-#: src/reference/structs.md:535
+#: src/reference/structs.md:614
 msgid ""
 "Code sharing is composition (hold a helper object in a field) or free "
 "functions; polymorphism is only the structural kind — a type used through an "
@@ -19367,7 +19548,7 @@ msgstr ""
 "代码共享靠组合（在字段里持有一个帮手对象）或自由函数；多态只有结构化的那一种"
 "——类型经由一个其成员它已拥有的接口使用（参见[接口与分派](interfaces.md)）。"
 
-#: src/reference/structs.md:539
+#: src/reference/structs.md:618
 msgid ""
 "Layout stays trivial: fields at fixed offsets — identical inside every cell "
 "payload (see [Reified types and layout](reified-types.md)) — no prefix "
@@ -19378,11 +19559,11 @@ msgstr ""
 "布局](reified-types.md)）—— 没有前缀布局，没有胖指针，每个对象永远恰好只有一"
 "个具体结构体。这让 `typeid` 保持为一次单表查找。"
 
-#: src/reference/structs.md:544
+#: src/reference/structs.md:623
 msgid "Interfaces and representation"
 msgstr "接口与表示"
 
-#: src/reference/structs.md:546
+#: src/reference/structs.md:625
 msgid ""
 "Widening a struct to an interface `I` **attaches the itable to the same "
 "handle** — no allocation, no copy: the interface-typed value aliases the "
@@ -19391,7 +19572,7 @@ msgstr ""
 "把结构体放宽为接口 `I` **把 itable 附到同一个句柄上**——不分配、不复制：接口类"
 "型的值就是该记录的别名，透过它做出的修改对每个其他句柄都可见。"
 
-#: src/reference/structs.md:550
+#: src/reference/structs.md:629
 msgid ""
 "Representation: one slot per field inside the cell, in declaration order — "
 "primitive fields widened into their slot, composite fields as cell-handle "
@@ -19402,7 +19583,7 @@ msgstr ""
 "合字段作为单元句柄槽（参见[具体化类型与布局](reified-types.md)）。递归形状"
 "（`next: ?Node`）是合法的，因为复合字段是指针大小的。"
 
-#: src/reference/structs.md:555
+#: src/reference/structs.md:634
 msgid ""
 "Structs are for records of any size; the field table is the whole shape."
 msgstr "结构体适用于任何尺寸的记录；字段表就是整个形状。"
@@ -19669,22 +19850,22 @@ msgstr ""
 "它的否定。"
 
 #: src/reference/rc-dispose-identity.md:123
-#: src/reference/by-reference-and-nullable.md:134
+#: src/reference/by-reference-and-nullable.md:138
 msgid "Operand type"
 msgstr "操作数类型"
 
 #: src/reference/rc-dispose-identity.md:123
-#: src/reference/by-reference-and-nullable.md:134
+#: src/reference/by-reference-and-nullable.md:138
 msgid "Lowering"
 msgstr "降格方式"
 
 #: src/reference/rc-dispose-identity.md:125
-#: src/reference/by-reference-and-nullable.md:136
+#: src/reference/by-reference-and-nullable.md:140
 msgid "numeric / `bool` primitives"
 msgstr "数字 / `bool` 基本类型"
 
 #: src/reference/rc-dispose-identity.md:125
-#: src/reference/by-reference-and-nullable.md:136
+#: src/reference/by-reference-and-nullable.md:140
 msgid "value"
 msgstr "值"
 
@@ -19693,36 +19874,36 @@ msgid "compare, IEEE 754 for floats (`NaN != NaN`, `-0.0 == 0.0`)"
 msgstr "数值比较，浮点遵循 IEEE 754（`NaN != NaN`、`-0.0 == 0.0`）"
 
 #: src/reference/rc-dispose-identity.md:126
-#: src/reference/by-reference-and-nullable.md:137
+#: src/reference/by-reference-and-nullable.md:141
 msgid "content (codepoints)"
 msgstr "内容（码点）"
 
 #: src/reference/rc-dispose-identity.md:126
 #: src/reference/rc-dispose-identity.md:127
-#: src/reference/by-reference-and-nullable.md:137
-#: src/reference/by-reference-and-nullable.md:138
+#: src/reference/by-reference-and-nullable.md:141
+#: src/reference/by-reference-and-nullable.md:142
 msgid "content compare"
 msgstr "内容比较"
 
 #: src/reference/rc-dispose-identity.md:127
-#: src/reference/by-reference-and-nullable.md:138
+#: src/reference/by-reference-and-nullable.md:142
 msgid "content (octets)"
 msgstr "内容（字节）"
 
 #: src/reference/rc-dispose-identity.md:128
-#: src/reference/by-reference-and-nullable.md:139
+#: src/reference/by-reference-and-nullable.md:143
 msgid ""
 "everything else — records, arrays, enums, closures, interface objects, "
 "`opaque`, `?T`"
 msgstr "其余一切——记录、数组、枚举、闭包、接口对象、`opaque`、`?T`"
 
 #: src/reference/rc-dispose-identity.md:128
-#: src/reference/by-reference-and-nullable.md:139
+#: src/reference/by-reference-and-nullable.md:143
 msgid "**cell identity**"
 msgstr "**单元同一性**"
 
 #: src/reference/rc-dispose-identity.md:128
-#: src/reference/by-reference-and-nullable.md:139
+#: src/reference/by-reference-and-nullable.md:143
 msgid "the raw slot compare"
 msgstr "原始槽位比较"
 
@@ -22478,16 +22659,21 @@ msgid ""
 "Writing is gated by the **const-binding law**, never by the sharing: a `let` "
 "binding is mutable by default, and `const` opts out — it refuses only the "
 "binding's own reassignment, while writes through the value stay legal (see "
-"[Modules and visibility](modules-and-visibility.md)). Parameters are mutable "
-"like any `let`: `fn step(p: Point)` writes the caller's point; a callee that "
+"[Modules and visibility](modules-and-visibility.md)). The const law owns "
+"bindings and members alike: a `const` field refuses its own reassignment the "
+"same shallow way, never the writes through it (see [Const fields — the write "
+"gate](structs.md#const-fields--the-write-gate)). Parameters are mutable like "
+"any `let`: `fn step(p: Point)` writes the caller's point; a callee that "
 "promises not to write simply doesn't."
 msgstr ""
 "写入由**常量绑定法则**把关，而不是由共享把关：`let` 绑定默认可变，`const` 退"
 "出——只拒绝绑定自身的重新赋值，透过值的写入仍然合法（参见[模块与可见性]"
-"(modules-and-visibility.md)）。参数与任何 `let` 一样默认可变：`fn step(p: "
-"Point)` 写入调用方的点；承诺不写的被调用方自然就不写。"
+"(modules-and-visibility.md)）。const 法则对绑定与成员一体适用：`const` 字段以"
+"同样的浅层方式拒绝它自身的重新赋值，绝不拒绝透过它的写入（参见[const 字段——"
+"写入门](structs.md#const-fields--the-write-gate)）。参数与任何 `let` 一样默"
+"认可变：`fn step(p: Point)` 写入调用方的点；承诺不写的被调用方自然就不写。"
 
-#: src/reference/by-reference-and-nullable.md:43
+#: src/reference/by-reference-and-nullable.md:47
 msgid ""
 "A `T` stored into a `?T` slot boxes once — the box **aliases** the payload's "
 "cell (a share); primitives and `nil` copy the bits. There is no deref-on-"
@@ -22496,7 +22682,7 @@ msgstr ""
 "存入 `?T` 槽的 `T` 装一次盒 —— 盒**别名**载荷的单元（共享）；基本类型与 "
 "`nil` 复制位。任何地方都没有加载时解引用/存储时装盒的特例。"
 
-#: src/reference/by-reference-and-nullable.md:46
+#: src/reference/by-reference-and-nullable.md:50
 msgid ""
 "Primitive elements in a `[T]` stay flat slots; composite elements are handle "
 "slots. `for (let x of xs)` yields the **shared** element, not a per-element "
@@ -22508,14 +22694,14 @@ msgstr ""
 "**共享的**元素，而不是逐元素复制 —— 单元元素的写入直接穿透到序列，而透过它的"
 "写入与任何绑定一样由循环头把关（那里的 `const` 拒绝循环变量的重新赋值）。"
 
-#: src/reference/by-reference-and-nullable.md:51
+#: src/reference/by-reference-and-nullable.md:55
 msgid ""
 "The repeat `[v; n]` retains the handle `n` times: every slot aliases the one "
 "cell. The repeat never copies."
 msgstr ""
 "重复形式 `[v; n]` 把句柄保留 `n` 次：每个槽都是同一单元的别名。重复绝不复制。"
 
-#: src/reference/by-reference-and-nullable.md:54
+#: src/reference/by-reference-and-nullable.md:58
 msgid ""
 "Copy-by-value is unobservable except through the two legal effects: "
 "**aliasing** (writes visible through every binding) and `==` (below)."
@@ -22523,11 +22709,11 @@ msgstr ""
 "按值复制是不可观测的，除非透过两个合法效应：**别名**（写入透过每个绑定可见）"
 "与 `==`（见下）。"
 
-#: src/reference/by-reference-and-nullable.md:57
+#: src/reference/by-reference-and-nullable.md:61
 msgid "`?T` — the nullable type"
 msgstr "`?T` —— 可空类型"
 
-#: src/reference/by-reference-and-nullable.md:59
+#: src/reference/by-reference-and-nullable.md:63
 msgid ""
 "`?T` is a nil-able cell — a one-slot box. `nil` is the null literal; "
 "dereferencing it traps `NilDeref` — never a silent read."
@@ -22535,11 +22721,11 @@ msgstr ""
 "`?T` 是可为 nil 的单元 —— 一个单槽盒。`nil` 是空字面量；对它解引用触发 "
 "`NilDeref` 陷阱 —— 绝不是无声读取。"
 
-#: src/reference/by-reference-and-nullable.md:62
+#: src/reference/by-reference-and-nullable.md:66
 msgid "Grammar — prefix only, binds tightest"
 msgstr "文法 —— 仅为前缀，结合最紧"
 
-#: src/reference/by-reference-and-nullable.md:71
+#: src/reference/by-reference-and-nullable.md:75
 msgid ""
 "There is no postfix `T?` and no `*T` — each falls to the ordinary error "
 "ladder (in type position, \"expected a type name\"); the nullable spells `?"
@@ -22552,11 +22738,11 @@ msgstr ""
 "（\"expected an expression\"）——绑定按引用共享；直接传值本身（二元 `*`/`&` 运"
 "算符不受影响）。"
 
-#: src/reference/by-reference-and-nullable.md:78
+#: src/reference/by-reference-and-nullable.md:82
 msgid "Coercions and uses"
 msgstr "强制转换与用法"
 
-#: src/reference/by-reference-and-nullable.md:80
+#: src/reference/by-reference-and-nullable.md:84
 msgid ""
 "**`T → ?T` boxes — implicit, cannot fail. `?T → T` happens ONLY through the "
 "postfix assert `e!`** — one `?` layer per `!`, and a `nil` operand traps "
@@ -22572,7 +22758,7 @@ msgstr ""
 "`p.m(..)`、`p[i]`、`for (x of p)`、对 `p` 载荷的算术运算——可空值的每个使用处"
 "都先要求断言，拼作 `p!.x`、`p!.m(..)`、`p![i]`、`for (x of p!)`。"
 
-#: src/reference/by-reference-and-nullable.md:88
+#: src/reference/by-reference-and-nullable.md:92
 msgid ""
 "```rut\n"
 "use core::{ panic };\n"
@@ -22624,7 +22810,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/by-reference-and-nullable.md:111
+#: src/reference/by-reference-and-nullable.md:115
 msgid ""
 "`p == nil` / `p != nil` compare against the null slot — the guard; `?T == ?"
 "T` is slot identity (see [Rc, dispose, and identity](rc-dispose-"
@@ -22634,7 +22820,7 @@ msgstr ""
 "[Rc、dispose 与同一性](rc-dispose-identity.md)）；可空与不可空的混合比较是编"
 "译错误——写成 `p! == t`。"
 
-#: src/reference/by-reference-and-nullable.md:115
+#: src/reference/by-reference-and-nullable.md:119
 msgid ""
 "The guard idiom: `if (f != nil) { let t = f!; t.x(); }` — inside a true "
 "guard the assert cannot trap, but the compiler does not prove it (no flow "
@@ -22645,7 +22831,7 @@ msgstr ""
 "发陷阱，但编译器并不证明这一点（没有流类型化）。`!` 是作者亲手留下的标记：对"
 "整个程序 `grep '!'` 得到的就是它全部的 nil 陷阱点。"
 
-#: src/reference/by-reference-and-nullable.md:119
+#: src/reference/by-reference-and-nullable.md:123
 msgid ""
 "A `?T` binding IS the cell reference: writes through it hit the shared cell "
 "(a `nudge(pt: ?Point)` moves the caller's point)."
@@ -22653,7 +22839,7 @@ msgstr ""
 "`?T` 绑定本身就是单元引用：透过它写入命中共享单元（`nudge(pt: ?Point)` 会移动"
 "调用方的点）。"
 
-#: src/reference/by-reference-and-nullable.md:121
+#: src/reference/by-reference-and-nullable.md:125
 msgid ""
 "`nil` typing: a context-free `nil` has type `nil`; in an expected-`?T` "
 "position it types as that `?T` — so `let p: ?Node = nil` and a `left: nil` "
@@ -22664,7 +22850,7 @@ msgstr ""
 "T` —— 因此 `let p: ?Node = nil` 与字面量中的 `left: nil` 字段直接可用。缺失读"
 "起来直白：查找返回 `?V`，`nil` 表示“未找到”。"
 
-#: src/reference/by-reference-and-nullable.md:126
+#: src/reference/by-reference-and-nullable.md:130
 msgid ""
 "When the cell's refcount reaches zero, the engine runs the type's "
 "`[disposal]` member — the cell-death hook (see [Rc, dispose, and identity]"
@@ -22673,7 +22859,7 @@ msgstr ""
 "当单元的引用计数归零，引擎运行该类型的 `[disposal]` 成员——单元死亡钩子（参见"
 "[Rc、dispose 与同一性](rc-dispose-identity.md)）。"
 
-#: src/reference/by-reference-and-nullable.md:129
+#: src/reference/by-reference-and-nullable.md:133
 msgid ""
 "Across the host boundary `?T` crosses nil-flattened when its element crosses "
 "— an `entry fn -> (?T, err)` is a first-struct host answer."
@@ -22681,15 +22867,15 @@ msgstr ""
 "跨越宿主边界时，`?T` 的跨越方式是 nil 展平：元素跨越的同时它随之展平——`entry "
 "fn -> (?T, err)` 是一等公民的宿主应答。"
 
-#: src/reference/by-reference-and-nullable.md:132
+#: src/reference/by-reference-and-nullable.md:136
 msgid "`==` — identity for cells, content for text"
 msgstr "`==` —— 单元用同一性，文本用内容"
 
-#: src/reference/by-reference-and-nullable.md:136
+#: src/reference/by-reference-and-nullable.md:140
 msgid "IEEE 754 for floats (`NaN != NaN`, `-0.0 == 0.0`)"
 msgstr "浮点遵循 IEEE 754（`NaN != NaN`、`-0.0 == 0.0`）"
 
-#: src/reference/by-reference-and-nullable.md:141
+#: src/reference/by-reference-and-nullable.md:145
 msgid ""
 "`[1, 2] == [1, 2]` is **false** — two cells. Identity is O(1) with no deep "
 "walk; compare content where content is the contract (a loop, or a hash/eq "
@@ -22702,11 +22888,11 @@ msgstr ""
 "一性：两个 `nil` 相等，一个 nil 和一个盒不等。完整法则与针对明显新组合的 "
 "lint 见[Rc、dispose 与同一性](rc-dispose-identity.md)。"
 
-#: src/reference/by-reference-and-nullable.md:148
+#: src/reference/by-reference-and-nullable.md:152
 msgid "`bytes` is immutable — no copy member"
 msgstr "`bytes` 不可变——没有复制成员"
 
-#: src/reference/by-reference-and-nullable.md:150
+#: src/reference/by-reference-and-nullable.md:154
 msgid ""
 "`bytes` bindings share the cell like every other value, and `bytes` is "
 "immutable in the language: there is no `clone` member, no copy escape hatch. "
@@ -22721,7 +22907,7 @@ msgstr ""
 "`bytes::from(a)` 同样深复制。其他每个类型在绑定时都共享，任何其他类型的分歧值"
 "都不可达 —— 需要不同值就新建一个。"
 
-#: src/reference/by-reference-and-nullable.md:158
+#: src/reference/by-reference-and-nullable.md:162
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -22751,11 +22937,11 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/by-reference-and-nullable.md:174
+#: src/reference/by-reference-and-nullable.md:178
 msgid "Containers under sharing"
 msgstr "共享之下的容器"
 
-#: src/reference/by-reference-and-nullable.md:176
+#: src/reference/by-reference-and-nullable.md:180
 msgid ""
 "`[T]` stores `T` slots — never a nullable backing. `push` grows the array in "
 "place, `pop` removes and returns the last element, and `a[i]` yields a plain "
@@ -22766,7 +22952,7 @@ msgstr ""
 "最后一个元素，`a[i]` 产出普通 `T`（无需断言）。`[?T]` 是可空元素数组，不是序"
 "列后备。见[内置泛型类型](builtin-generic-types.md)。"
 
-#: src/reference/by-reference-and-nullable.md:181
+#: src/reference/by-reference-and-nullable.md:185
 msgid ""
 "Keyed collections: `get(k) -> ?V` — `nil` = absent, a hit answers the "
 "**stored cell** (the aliasing law: two gets of one key name one cell until a "
@@ -22775,7 +22961,7 @@ msgstr ""
 "键控集合：`get(k) -> ?V` —— `nil` = 不存在，命中应答**存储的单元**（别名法"
 "则：对同一个键的两次 get 命名同一个单元，直到某次 replace 重新存储）。"
 
-#: src/reference/by-reference-and-nullable.md:184
+#: src/reference/by-reference-and-nullable.md:188
 msgid ""
 "Array windows (`v.slice(a, b) -> ?[T]`) are the shared cell: writes through "
 "the window hit the parent, parent growth keeps the window attached, and "
@@ -22786,7 +22972,7 @@ msgstr ""
 "组增长时窗口仍附着在同一单元上，而透过它 `push`/`pop` 会陷阱（参见[字符串切片"
 "与视图](string-views.md)）。"
 
-#: src/reference/by-reference-and-nullable.md:188
+#: src/reference/by-reference-and-nullable.md:192
 msgid ""
 "Erasure rides the same laws: `opaque(v)` aliases the payload's cell, and "
 "`opaque::downcast<T>(o)`'s match is the box's own inner cell (see [opaque — "
@@ -22795,11 +22981,11 @@ msgstr ""
 "擦除遵循同样的法则：`opaque(v)` 别名载荷的单元，`opaque::downcast<T>(o)` 的匹"
 "配就是盒自己的内层单元（参见[opaque —— 擦除与向下转型](opaque.md)）。"
 
-#: src/reference/by-reference-and-nullable.md:192
+#: src/reference/by-reference-and-nullable.md:196
 msgid "The answer channel"
 msgstr "应答通道"
 
-#: src/reference/by-reference-and-nullable.md:194
+#: src/reference/by-reference-and-nullable.md:198
 msgid ""
 "**`(?T, err)` — concretely `(value, ok)` / `(T, str)` — is THE answer "
 "channel.** The convention is law: empty err + a value = success; empty err + "
@@ -27451,7 +27637,7 @@ msgstr "rut 类型"
 msgid "direction"
 msgstr "方向"
 
-#: src/reference/value-boundary.md:30 src/reference/diagnostics.md:94
+#: src/reference/value-boundary.md:30 src/reference/diagnostics.md:104
 msgid "cost"
 msgstr "开销"
 
@@ -35167,6 +35353,13 @@ msgstr ""
 
 #: src/reference/diagnostics.md:35
 msgid ""
+"The const laws share that form — the field gate's wording names the owner "
+"type and the field:"
+msgstr ""
+"const 法则共享这一形态——字段门的措辞指名所有者类型与字段："
+
+#: src/reference/diagnostics.md:45
+msgid ""
 "That `--> line L, column C` spelling is the file-less fallback (the single-"
 "file lanes). When the diag names a file the arrow spells `--> <file>:<line>:"
 "<col>`: `rut run` labels the graph's root with its pkg spec (`--> "
@@ -35190,7 +35383,7 @@ msgstr ""
 "继续前进，因此一个文件产出许多条诊断，而不是一条。只要存在任何诊断，编译就在 "
 "IR 之前停止；没有只警告的通道。"
 
-#: src/reference/diagnostics.md:49
+#: src/reference/diagnostics.md:59
 msgid ""
 "A compile trap worth knowing: name-level misses are not all one shape. A "
 "name nothing offers is the bare _unresolved name_; a head that IS mounted "
@@ -35201,15 +35394,15 @@ msgstr ""
 "解析名*；确已挂载但消费者未声明的头则得到专门的诊断，点名挂载边与修复"
 "（[Dependencykinds](dependency-kinds.md)）。"
 
-#: src/reference/diagnostics.md:55
+#: src/reference/diagnostics.md:65
 msgid "Runtime traces"
 msgstr "运行时追踪"
 
-#: src/reference/diagnostics.md:57
+#: src/reference/diagnostics.md:67
 msgid "Capture — raw pcs, nothing else"
 msgstr "捕获——只有原始 pc，别无其他"
 
-#: src/reference/diagnostics.md:59
+#: src/reference/diagnostics.md:69
 msgid ""
 "`capture_stacktrace() -> StackTrace` (core source over the `core_host` host "
 "row — import-gated like every core fn: `use core::{ capture_stacktrace, "
@@ -35219,7 +35412,7 @@ msgstr ""
 "上——与每个 core fn 一样导入把守：`use core::{ capture_stacktrace, "
 "StackTrace }`）遍历帧栈并存储原始帧："
 
-#: src/reference/diagnostics.md:64
+#: src/reference/diagnostics.md:74
 msgid ""
 "the active frame innermost, then every saved frame outward, as `(func, call-"
 "site pc)` pairs — about 8 bytes per frame;"
@@ -35227,7 +35420,7 @@ msgstr ""
 "最内是活跃帧，然后向外是每个保存的帧，形如 `(func, call-site pc)` 对——每帧约 "
 "8 字节；"
 
-#: src/reference/diagnostics.md:66
+#: src/reference/diagnostics.md:76
 msgid ""
 "**no name lookup, no source access, no symbolication at capture** — capture "
 "is cheap enough for any error path;"
@@ -35235,17 +35428,17 @@ msgstr ""
 "**捕获时不查名字、不访问源码、不做符号化**——捕获足够便宜，任何错误路径都负担"
 "得起；"
 
-#: src/reference/diagnostics.md:68
+#: src/reference/diagnostics.md:78
 msgid ""
 "saved-frame pcs are resume points, so symbolication backs one op to the call "
 "site;"
 msgstr "保存帧的 pc 是恢复点，因此符号化会向回退一个操作到调用点；"
 
-#: src/reference/diagnostics.md:70
+#: src/reference/diagnostics.md:80
 msgid "target-independent by construction — the same walk runs on wasm."
 msgstr "从构造上与目标无关——同一遍历在 wasm 上同样运行。"
 
-#: src/reference/diagnostics.md:72
+#: src/reference/diagnostics.md:82
 msgid ""
 "The result lives behind a core-private `opaque` field holding a dedicated "
 "immutable trace box: a snapshot, shared by handle, safe to store in error "
@@ -35258,7 +35451,7 @@ msgstr ""
 "`StackTrace` 不是跨越类型——**用户代码从不把它传过宿主边界**（[宿主边界](../"
 "core-concepts/host-boundary.md)）。"
 
-#: src/reference/diagnostics.md:78
+#: src/reference/diagnostics.md:88
 msgid ""
 "```rut\n"
 "// core/src/stacktrace.rut — the surface (bodies elided)\n"
@@ -35284,32 +35477,32 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/diagnostics.md:90
+#: src/reference/diagnostics.md:100
 msgid ""
 "Out-of-range `i` traps `IndexOutOfBounds` — the index is a bug, not data."
 msgstr "越界的 `i` 触发 `IndexOutOfBounds` 陷阱——索引是 bug，不是数据。"
 
-#: src/reference/diagnostics.md:92
+#: src/reference/diagnostics.md:102
 msgid "The tiers"
 msgstr "分层"
 
-#: src/reference/diagnostics.md:94
+#: src/reference/diagnostics.md:104
 msgid "tier"
 msgstr "层"
 
-#: src/reference/diagnostics.md:94
+#: src/reference/diagnostics.md:104
 msgid "when it exists"
 msgstr "何时存在"
 
-#: src/reference/diagnostics.md:96
+#: src/reference/diagnostics.md:106
 msgid "`StackTrace` capture"
 msgstr "`StackTrace` 捕获"
 
-#: src/reference/diagnostics.md:96
+#: src/reference/diagnostics.md:106
 msgid "explicit; a depth-proportional frame walk (~30 ns base + ~0.2 ns/frame)"
 msgstr "显式；与深度成比例的帧遍历（约 30 ns 底价 + 每帧约 0.2 ns）"
 
-#: src/reference/diagnostics.md:96
+#: src/reference/diagnostics.md:106
 msgid ""
 "opt-in at raise sites — a rich err carries `trace: ?StackTrace` only where "
 "the producer decides the cost is worth it"
@@ -35317,49 +35510,49 @@ msgstr ""
 "在抛出点选择加入——只有当生产者判定代价值得时，富 err 才携带 `trace: ?"
 "StackTrace`"
 
-#: src/reference/diagnostics.md:97
+#: src/reference/diagnostics.md:107
 msgid "`Trap`"
 msgstr "`Trap`"
 
-#: src/reference/diagnostics.md:97
+#: src/reference/diagnostics.md:107
 msgid "automatic at trap unwind"
 msgstr "陷阱展开时自动"
 
-#: src/reference/diagnostics.md:97
+#: src/reference/diagnostics.md:107
 msgid "bugs, overflow, `panic` — the loud channel carries `kind` + message"
 msgstr "bug、溢出、`panic`——响亮通道携带 `kind` + 消息"
 
-#: src/reference/diagnostics.md:98
+#: src/reference/diagnostics.md:108
 msgid "`?` / err propagation"
 msgstr "`?` / err 传播"
 
-#: src/reference/diagnostics.md:98
+#: src/reference/diagnostics.md:108
 msgid "zero cost — no auto-capture on propagation"
 msgstr "零开销——传播时不自动捕获"
 
-#: src/reference/diagnostics.md:98
+#: src/reference/diagnostics.md:108
 msgid "always"
 msgstr "始终"
 
-#: src/reference/diagnostics.md:100
+#: src/reference/diagnostics.md:110
 msgid ""
 "Opt-in is the design: the cheap error path stays cheap, and capture is pay-"
 "per-capture."
 msgstr "选择加入就是设计：便宜的错误路径保持便宜，捕获按次付费。"
 
-#: src/reference/diagnostics.md:103
+#: src/reference/diagnostics.md:113
 msgid "Symbolication — lazy, per index"
 msgstr "符号化——惰性，按索引"
 
-#: src/reference/diagnostics.md:105
+#: src/reference/diagnostics.md:115
 msgid "Members symbolicate **on access**, against the loaded program:"
 msgstr "成员**在访问时**对照已加载的程序符号化："
 
-#: src/reference/diagnostics.md:107
+#: src/reference/diagnostics.md:117
 msgid "`name(i)` — one interner lookup for frame _i_'s function name."
 msgstr "`name(i)`——一次驻留器查找，取帧 _i_ 的函数名。"
 
-#: src/reference/diagnostics.md:108
+#: src/reference/diagnostics.md:118
 msgid ""
 "`line(i)` / `col(i)` — one direct read of the function's position table (pc "
 "→ `(line, col)`, parallel to the pc → byte-offset span table; [Module binary "
@@ -35368,11 +35561,11 @@ msgstr ""
 "`line(i)` / `col(i)`——对函数位置表的一次直接读取（pc → `(line, col)`，与 pc "
 "→ 字节偏移的 span 表平行；[模块二进制与校验](module-binary.md)）。"
 
-#: src/reference/diagnostics.md:111
+#: src/reference/diagnostics.md:121
 msgid "`render()` — the only whole-trace pass, innermost first:"
 msgstr "`render()`——唯一的一次整条追踪的遍历，最内帧在前："
 
-#: src/reference/diagnostics.md:118
+#: src/reference/diagnostics.md:128
 msgid ""
 "There is no eager symbolication and no frames array — a frame array would "
 "mint rut-side data per access and fix the representation into the surface."
@@ -35380,11 +35573,11 @@ msgstr ""
 "没有急切的符号化，也没有帧数组——帧数组会在每次访问时铸造 rut 侧数据，并把表示"
 "钉死在表面里。"
 
-#: src/reference/diagnostics.md:122
+#: src/reference/diagnostics.md:132
 msgid "Restoration paths"
 msgstr "还原路径"
 
-#: src/reference/diagnostics.md:124
+#: src/reference/diagnostics.md:134
 msgid ""
 "A trace is captured against whatever is loaded — possibly a stripped, "
 "published artifact. Four ways back to names:"
@@ -35392,7 +35585,7 @@ msgstr ""
 "追踪是针对当时加载的东西捕获的——可能是一个已剥离、已发布的产物。回到名字有四"
 "条路："
 
-#: src/reference/diagnostics.md:127
+#: src/reference/diagnostics.md:137
 msgid ""
 "**In-VM (the default).** The loaded program carries its interner and "
 "position tables; every member call symbolicates from them."
@@ -35400,7 +35593,7 @@ msgstr ""
 "**VM 内（默认）。**已加载的程序携带自己的驻留器与位置表；每次成员调用都从它们"
 "符号化。"
 
-#: src/reference/diagnostics.md:129
+#: src/reference/diagnostics.md:139
 msgid ""
 "**Recompile by determinism.** Serialization is deterministic — same source + "
 "same compiler version ⇒ byte-identical binary ⇒ identical pcs — so tooling "
@@ -35411,7 +35604,7 @@ msgstr ""
 "的二进制 ⇒ 相同的 pc——因此工具可以对照本地重建的二进制为捕获的追踪符号化（[编"
 "译器流水线](compiler.md)）。"
 
-#: src/reference/diagnostics.md:133
+#: src/reference/diagnostics.md:143
 msgid ""
 "**Stripped, no artifact.** Traces still _work_: they degrade to the pc-only "
 "render form above, and stay restorable via path 2 later."
@@ -35419,7 +35612,7 @@ msgstr ""
 "**已剥离、无产物。**追踪仍然_可用_：它们退化为上文仅 pc 的渲染形态，并且日后"
 "仍可经路径 2 还原。"
 
-#: src/reference/diagnostics.md:135
+#: src/reference/diagnostics.md:145
 msgid ""
 "**The stripped artifact's private symbol table.** Name resolution and "
 "position lookup follow the loaded program — so supplying a `.rutsym` sidecar "
@@ -35434,11 +35627,11 @@ msgstr ""
 "改名、什么保留、混合闭包拒绝——见[符号剥离与 `.rutsym` 旁车](symbol-"
 "stripping.md)。"
 
-#: src/reference/diagnostics.md:143
+#: src/reference/diagnostics.md:153
 msgid "Trap messages"
 msgstr "陷阱消息"
 
-#: src/reference/diagnostics.md:145
+#: src/reference/diagnostics.md:155
 msgid ""
 "A trap renders as its kind plus message, e.g. `IndexOutOfBounds: index 9, "
 "len 3`, `OutOfFuel: fuel exhausted — the frame is parked; add fuel and "
@@ -35453,11 +35646,11 @@ msgstr ""
 "消息，以及（经由 `vm.fuel_used`、`heap_usage()`）预算上下文（[VM 核心](vm-"
 "core.md)）。"
 
-#: src/reference/diagnostics.md:152
+#: src/reference/diagnostics.md:162
 msgid "Where the surfaces live"
 msgstr "表面住在哪里"
 
-#: src/reference/diagnostics.md:154
+#: src/reference/diagnostics.md:164
 msgid ""
 "`panic(msg)` — the core intrinsic that raises (import-gated: `use core::"
 "{ panic }`); the `[disposal]` marker is the cleanup surface ([The Rc heap "
@@ -35466,7 +35659,7 @@ msgstr ""
 "`panic(msg)`——引发的 core intrinsic（导入把守：`use core::{ panic }`）；"
 "`[disposal]` 标记是清理表面（[Rc 堆与析构器](rc-heap.md)）。"
 
-#: src/reference/diagnostics.md:158
+#: src/reference/diagnostics.md:168
 msgid ""
 "`capture_stacktrace()` and the `StackTrace` struct — import-gated core "
 "names: `use core::{ capture_stacktrace, StackTrace }` ([core and the "
@@ -35475,7 +35668,7 @@ msgstr ""
 "`capture_stacktrace()` 与 `StackTrace` 结构体——导入把守的 core 名字：`use "
 "core::{ capture_stacktrace, StackTrace }`（[core 与可换包](stdlib.md)）。"
 
-#: src/reference/diagnostics.md:162
+#: src/reference/diagnostics.md:172
 msgid ""
 "The web runner surfaces the same data in its envelope: `\"trap\"` beside "
 "`\"err\"` ([Loading and the embed loop](loading.md))."

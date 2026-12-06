@@ -32,6 +32,16 @@ error: cannot reassign `x` — a `const` binding is not reassignable
      |     ^^^^^
 ```
 
+The const laws share that form — the field gate's wording names the
+owner type and the field:
+
+```text
+error: cannot reassign `Counter.step` — a `const` field is not reassignable
+  --> line 4, column 9
+   4 |         self.step += 1;
+     |         ^^^^^^^^^^^^^^
+```
+
 That `--> line L, column C` spelling is the file-less fallback (the
 single-file lanes). When the diag names a file the arrow spells
 `--> <file>:<line>:<col>`: `rut run` labels the graph's root with its

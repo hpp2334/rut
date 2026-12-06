@@ -39,6 +39,7 @@ fn unit(
                 name: p.interner.intern("v"),
                 ty: TY_I32,
                 vis: FieldVis::Pub,
+                is_const: false,
             }],
         },
     });

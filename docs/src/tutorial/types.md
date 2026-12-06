@@ -99,7 +99,8 @@ module-private (see [structs](../reference/structs.md)).
 assignment, arguments, and returns all pass the handle, and a write
 through any alias is visible through all of them. Any binding may
 write — mutability is the default, `const` only refuses the binding's
-own reassignment:
+own reassignment (and a `const` field its own, the same shallow way —
+see [structs](../reference/structs.md#const-fields--the-write-gate)):
 
 ```rut
 use ink::{ Logger };

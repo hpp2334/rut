@@ -462,6 +462,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         name,
                         ty,
                         vis: FieldVis::Pub,
+                        is_const: false,
                     }],
                 },
             });
@@ -575,6 +576,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     name,
                     ty,
                     vis: FieldVis::Pub,
+                    is_const: false,
                 }],
             },
         });

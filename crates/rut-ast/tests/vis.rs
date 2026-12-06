@@ -10,7 +10,7 @@ mod common;
 
 use common::parse;
 use rut_ast::parser::Mode;
-use rut_ast::{FieldRef, ItemRef, MethodRef, Vis};
+use rut_ast::{AstPrinter, FieldRef, ItemRef, MethodRef, Vis};
 
 #[test]
 fn member_pub_scopes_parse() {
@@ -177,6 +177,111 @@ fn member_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
         "the marker accessor derives from the nodes"
     );
     assert!(md.vis() == Some(Vis::Pub) && md.is_async());
+}
+
+#[test]
+fn member_const_field_parses_beside_pub() {
+    // the const field law's grammar seat: `const` rides the field's
+    // modifier chain in source order — a spanned child beside `pub` —
+    // and the accessor derives from the nodes, never stored
+    let src = "struct P { pub const x: i32; }";
+    let (doc, diags) = parse(src, Mode::Impl);
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let items = ast.root().items(ast);
+    let ItemRef::Struct(ch) = items[0] else {
+        panic!("expected a struct, got {:?}", items[0]);
+    };
+    let FieldRef::Field(fh) = ch.get(ast).fields[0] else {
+        panic!("a field, got {:?}", ch.get(ast).fields[0]);
+    };
+    let fd = fh.get(ast);
+    let field_lo = src.find("pub const").unwrap() as u32;
+    assert_eq!(
+        fd.span.lo, field_lo,
+        "the field span starts at its first modifier"
+    );
+    assert_eq!(fd.modifiers.len(), 2, "pub + const, in source order");
+    let rut_ast::ModKind::Pub(v) = fd.modifiers[0].kind else {
+        panic!("a pub modifier, got {:?}", fd.modifiers[0].kind);
+    };
+    assert_eq!(v, Vis::Pub);
+    assert!(matches!(fd.modifiers[1].kind, rut_ast::ModKind::Const));
+    assert_eq!(fd.modifiers[1].span.text(src), "const");
+    assert!(fd.is_const(), "the const dial derives from the nodes");
+    assert_eq!(fd.vis(), Some(Vis::Pub));
+}
+
+#[test]
+fn member_const_field_carries_its_initializer() {
+    // the declared initializer is the const field's one writer — it
+    // rides the node unchanged, exactly as on an ordinary field
+    let src = "struct P { const x: i32 = 1; }";
+    let (doc, diags) = parse(src, Mode::Impl);
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let items = ast.root().items(ast);
+    let ItemRef::Struct(ch) = items[0] else {
+        panic!("expected a struct, got {:?}", items[0]);
+    };
+    let FieldRef::Field(fh) = ch.get(ast).fields[0] else {
+        panic!("a field, got {:?}", ch.get(ast).fields[0]);
+    };
+    let fd = fh.get(ast);
+    assert!(fd.is_const());
+    let i = fd.init.expect("the initializer rides the node");
+    assert_eq!(i.span(ast).text(src), "1", "the initializer unchanged");
+}
+
+#[test]
+fn const_fn_in_a_type_body_is_diagnosed() {
+    // methods may not carry `const` — there is no `const fn`; the
+    // refusal mirrors the `static fn` family
+    let (_, diags) = parse(
+        "struct C { const fn f(self) -> i32 { return 0; } }",
+        Mode::Impl,
+    );
+    assert_eq!(diags.len(), 1, "one diag: {diags:?}");
+    assert!(
+        diags[0]
+            .msg
+            .contains("there is no `const fn` — const rides fields, not methods"),
+        "{diags:?}"
+    );
+}
+
+#[test]
+fn const_field_without_a_name_recovers_as_a_field_error() {
+    // `const }` — the modifier parses, the missing name/ty fences the
+    // member: an ErrorNode beside the survivors, the body stays sane
+    let (doc, diags) = parse("struct P { const }", Mode::Impl);
+    assert!(
+        !diags.is_empty(),
+        "the bare `const` must diagnose: {diags:?}"
+    );
+    let ast = doc.ast();
+    let ItemRef::Struct(ch) = ast.root().items(ast)[0] else {
+        panic!("expected a struct, got {:?}", ast.root().items(ast)[0]);
+    };
+    assert_eq!(ch.get(ast).fields.len(), 1);
+    assert!(
+        ch.get(ast).fields[0].is_error(),
+        "the field slot is the error fence"
+    );
+}
+
+#[test]
+fn const_field_dump_carries_the_const_flag() {
+    // the dump exposes the const dial beside the static flag
+    let (doc, diags) = parse(
+        "struct P { static cap: i32 = 2; pub const x: i32 = 1; }",
+        Mode::Impl,
+    );
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let json = AstPrinter::json_of(ast);
+    assert!(json.contains("\"const\":true"), "{json}");
+    assert!(json.contains("\"static\":true"), "{json}");
 }
 
 #[test]
@@ -403,5 +508,20 @@ fn interface_non_fn_member_is_diagnosed() {
             .any(|d| d.msg.contains("interfaces declare method signatures")
                 && d.msg.contains("expected `fn`")),
         "a non-fn member must diagnose: {diags:?}"
+    );
+}
+
+#[test]
+fn interface_const_member_is_diagnosed() {
+    // `const` rides fields, not interfaces — no new refusal code: the
+    // word breaks the member loop and the terminal `— expected `fn``
+    // refusal answers
+    let (_, diags) = parse("interface I { const x: i32; }", Mode::Impl);
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.msg.contains("interfaces declare method signatures")
+                && d.msg.contains("expected `fn`")),
+        "an interface `const` member must diagnose: {diags:?}"
     );
 }
