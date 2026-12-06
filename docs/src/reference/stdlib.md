@@ -294,16 +294,15 @@ element streams; keyed tables are not drained through them.
 ### `calc` — the generic float surface
 
 ```rut
-use calc::{ math };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger::new("t");
     let x = 3.0f64;
     let y = 4.0f64;
-    let d = math::sqrt(x * x + y * y);
-    let a = math::abs(x);
-    let hf = math::sqrt(2.0);              // f32 — the width falls out of the argument
+    let d = (x * x + y * y).sqrt();
+    let a = x.abs();
+    let hf = 2.0.sqrt();                   // f32 — unsuffixed literals default f32
     log.info(f"{d} {a} {hf}");
 }
 ```

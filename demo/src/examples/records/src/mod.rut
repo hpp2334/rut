@@ -6,7 +6,7 @@
 // by literal, everywhere (module-level `const` initializers included).
 
 use ink::{ Logger };
-use calc::{ math };
+use core::math::{ PI };
 
 struct Point {
     pub x: f32;
@@ -32,7 +32,7 @@ fn nudged(pt: Point) -> Point {    // no mutation: builds a NEW record
 }
 
 fn length(pt: Point) -> f64 {     // free function instead of a method
-    return math::sqrt((pt.x * pt.x + pt.y * pt.y) as f64);
+    return ((pt.x * pt.x + pt.y * pt.y) as f64).sqrt();
 }
 
 fn records() {
@@ -56,7 +56,7 @@ fn records() {
     r.max.x = 5;                   // a write THROUGH r: p.x is now 5
     nudge(p);                      // shared write through `?Point`: p.x = 6
     let fresh = nudged(p);         // builds a new Point; p is untouched
-    log.info(f"len={length(p)} color={s.color} area={r.max.x - r.min.x}");
+    log.info(f"len={length(p)} color={s.color} area={r.max.x - r.min.x} pi={PI}");
     log.info(f"same={same_cell} distinct={distinct} fresh.x={fresh.x}");
 }
 

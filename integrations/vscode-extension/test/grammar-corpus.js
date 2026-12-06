@@ -394,13 +394,13 @@ const SNIPPETS = [
     // unchanged beneath it.
     {
         name: 'pub use prefix stays keyword',
-        src: 'pub use calc_host::{ PI };',
+        src: 'pub use core::math::{ PI };',
         text: 'pub',
         scope: 'keyword.other.rut',
     },
     {
         name: 'pub use imported const shape',
-        src: 'pub use calc_host::{ PI };',
+        src: 'pub use core::math::{ PI };',
         text: 'PI',
         scope: 'entity.name.type.rut',
     },
