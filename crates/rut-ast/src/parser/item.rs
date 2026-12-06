@@ -1133,7 +1133,7 @@ impl TypeBodyFrame {
                                     "host struct fields carry no visibility — all fields are public",
                                 );
                             }
-                            "static" | "async" => {
+                            "static" | "async" | "const" => {
                                 p.bump();
                                 p.err(lo, format!("host struct fields carry no modifiers — `{m}` is not declarable here"));
                             }
@@ -1202,6 +1202,14 @@ impl TypeBodyFrame {
                                     kind: ModKind::Static,
                                 });
                             }
+                            "const" => {
+                                let sp = p.span();
+                                p.bump();
+                                mods.push(ModifierNode {
+                                    span: sp,
+                                    kind: ModKind::Const,
+                                });
+                            }
                             "async" => {
                                 let sp = p.span();
                                 p.bump();
@@ -1221,6 +1229,12 @@ impl TypeBodyFrame {
                             p.err(
                                 lo,
                                 "there is no `static fn` — a method without `self` IS a struct method",
+                            );
+                        }
+                        if mods.iter().any(|m| matches!(m.kind, ModKind::Const)) {
+                            p.err(
+                                lo,
+                                "there is no `const fn` — const rides fields, not methods",
                             );
                         }
                         if p.mode == Mode::Decl

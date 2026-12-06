@@ -1005,6 +1005,9 @@ impl<'a> P<'a> {
             if d.is_static() {
                 self.text("static ");
             }
+            if d.is_const() {
+                self.text("const ");
+            }
             self.text(self.a.name(d.name.ident));
             self.text(": ");
             self.ty(d.ty);

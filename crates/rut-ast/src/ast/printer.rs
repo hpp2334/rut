@@ -443,6 +443,9 @@ fn field_decl_dump(a: &Ast, h: Handle<FieldDeclNode>, next: &mut u32) -> PrintNo
     if d.is_static() {
         fields.push(field("static", PrintVal::Flag(true)));
     }
+    if d.is_const() {
+        fields.push(field("const", PrintVal::Flag(true)));
+    }
     fields.push(field(
         "name",
         PrintVal::Str(a.name(d.name.ident).to_string()),

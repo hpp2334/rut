@@ -17,12 +17,15 @@
 // struct method — no separate "static" form. Type bodies declare fields
 // first, then methods. Members follow the visibility rules:
 // unannotated = module-private, `pub` (optionally scoped: `pub(pkg)`,
-// `pub(super)`) exposes them.
+// `pub(super)`) exposes them. A `const` field fixes its value at the
+// declared initializer — that initializer is the field's one writer;
+// methods only read it.
 
 use core::{ panic };
 use ink::{ Logger };
 
 struct Counter {
+    pub const step: i32 = 1; // const field — the initializer is its one writer
     n: i32 = 0; // field initializer — module-private
 
     pub fn new() -> Self {
@@ -35,7 +38,7 @@ struct Counter {
     pub fn press(
         self, // instance method: explicit receiver,
     ) {
-        self.n = self.n.wrapping_add(1); // wrapping add (§8) — or `+=` to trap
+        self.n = self.n.wrapping_add(self.step); // wrapping add (§8) — or `+=` to trap
     }
 
     pub fn count(

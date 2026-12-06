@@ -10,7 +10,7 @@ mod common;
 
 use common::parse;
 use rut_ast::parser::Mode;
-use rut_ast::{ItemRef, Linkage, Vis};
+use rut_ast::{FieldRef, ItemRef, Linkage, Vis};
 
 const FN_SURFACE: &str = "\
 // the string natives, declared where the host binds them
@@ -152,6 +152,38 @@ fn host_struct_members_are_fields_only() {
         diags.iter().any(|d| d.msg.contains("no initializers")),
         "an initializer must be diagnosed: {diags:?}"
     );
+}
+
+#[test]
+fn host_struct_const_field_is_diagnosed() {
+    // the host constructs the record — a const field (a declared
+    // initializer as the one writer) is not declarable there; the word
+    // joins the existing no-modifiers refusal
+    let (_, diags) = parse("host struct L { const x: i32; }", Mode::Decl);
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.msg.contains("host struct fields carry no modifiers")
+                && d.msg.contains("`const`")),
+        "a host-struct `const` field must diagnose: {diags:?}"
+    );
+}
+
+#[test]
+fn decl_mode_struct_const_field_rides() {
+    // Decl bodies parse through the same struct arm — `const` rides
+    // legal (no initializer there anyway: the mode diagnoses it apart)
+    let (doc, diags) = parse("pub struct Pair {\n    pub const step: i32;\n}", Mode::Decl);
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let items = ast.root().items(ast);
+    let ItemRef::Struct(h) = items[0] else {
+        panic!("expected the struct, got {:?}", items[0]);
+    };
+    let FieldRef::Field(fh) = h.get(ast).fields[0] else {
+        panic!("a field, got {:?}", h.get(ast).fields[0]);
+    };
+    assert!(fh.get(ast).is_const());
 }
 
 #[test]

@@ -145,9 +145,10 @@ pub fn item_is_async(modifiers: &[ModifierNode]) -> bool {
     modifiers.iter().any(|m| matches!(m.kind, ModKind::Async))
 }
 
-/// the item modifier set. Member kinds (`static`/`marker`) land on the
-/// decls inside type bodies; the item kinds (`entry`/`host`) belong to
-/// the module-level item decls and land with them.
+/// the item modifier set. Member kinds (`static`/`const`/`marker`)
+/// land on the decls inside type bodies; the item kinds
+/// (`entry`/`host`) belong to the module-level item decls and land
+/// with them.
 #[derive(Clone, Debug)]
 pub enum ModKind {
     /// `pub`, `pub(super)`, `pub(pkg)` — the span covers the parens
@@ -156,6 +157,8 @@ pub enum ModKind {
     Async,
     /// `static`
     Static,
+    /// `const` — the member's const dial, the const law's member half
+    Const,
     /// `[disposal]` etc. — the span covers the brackets
     Marker(IdentId),
     /// `entry fn` — the host-callable declaration surface
@@ -168,8 +171,8 @@ pub enum ModKind {
 #[derive(Clone, Debug)]
 pub struct FieldDeclNode {
     pub span: Span,
-    /// the modifier chain in source order — `vis()`/`is_static()`
-    /// derive from it
+    /// the modifier chain in source order — `vis()`/`is_static()`/
+    /// `is_const()` derive from it
     pub modifiers: Vec<ModifierNode>,
     pub name: Name,
     pub ty: TyRef,
@@ -190,6 +193,12 @@ impl FieldDeclNode {
         self.modifiers
             .iter()
             .any(|m| matches!(m.kind, ModKind::Static))
+    }
+    /// spelled `const`?
+    pub fn is_const(&self) -> bool {
+        self.modifiers
+            .iter()
+            .any(|m| matches!(m.kind, ModKind::Const))
     }
 }
 
