@@ -136,13 +136,14 @@ pub(super) fn walk_top_lane(
                     .into(),
             ));
         }
-        // the host body's constants (`calc_host`'s `PI` family) RETIRED:
-        // the surface `const` row is the one spelling (`pub const PI: f64 =
-        // 3.141592653589793;`, `inf`/`-inf` for the non-finite pair) —
-        // the key refuses loudly, everywhere (no discard-by-decree lane)
+        // the host body's constants table RETIRED, and the
+        // host-surface const lane it fed died with `calc_host`: a host
+        // surface declares `pub host fn` rows only (constants live in
+        // a lib module as ordinary module consts). The key refuses
+        // loudly, everywhere (no discard-by-decree lane)
         "consts" => {
             return Err(ManifestError(
-                "consts: retired — declare `pub const NAME: f64 = <literal>;` in the surface; \
+                "consts: retired — a host surface declares `pub host fn` rows only; \
                  delete the key"
                     .into(),
             ));

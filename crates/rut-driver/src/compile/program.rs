@@ -743,12 +743,15 @@ fn compile_program_inner(
         // core's const stays USE-GATED: the primitive names ride the
         // name prelude ambient by kind, its const does not — `NAN` is
         // `use core::{NAN}` explicit. Other pkgs' consts bind where
-        // their use was written (bare at the pkg's root). A `pub use`
+        // their use was written (a lib module const rides its own
+        // pkg's surface row; a host surface carries none — the
+        // host-const lane died with calc_host). A `pub use`
         // const binding is a RE-EXPORT EDGE: the row also rides this
         // unit's own surface, spelled by the importing file's mod path
-        // (`math::PI` for a `pub use calc_host::{ PI }` in `math.rut`)
-        // — self-contained rows (consts are f64-manifest rows, so the
-        // type is the universal `f64`, never a scope-packed id).
+        // (`math::PI` for a `pub use core::math::{ PI }` in
+        // `math.rut`) — self-contained rows (consts are
+        // f64-manifest rows, so the type is the universal `f64`, never
+        // a scope-packed id).
         for c in &surface.consts {
             let text = surface.names.name(c.name);
             let Some(id) = frozen.lookup(text) else {

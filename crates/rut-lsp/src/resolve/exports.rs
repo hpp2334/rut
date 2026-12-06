@@ -334,8 +334,9 @@ pub(crate) fn walked_surface<'a>(
         for l in f.consts() {
             // the compiler's own law: a module const crosses no package
             // surface (`program.rs`) — a foreign let is no use-tier
-            // row (the host surface's folded consts are the one
-            // exemption the compiler spells; see `pkg::same_pkg`)
+            // row (the gate's one home is `pkg::same_pkg`; a host
+            // surface carries no consts — the lane died with
+            // calc_host)
             if l.vis() == Vis::Pub && crate::resolve::pkg::same_pkg(asking, f) {
                 rows.push(ExportRow::Const(l));
             }

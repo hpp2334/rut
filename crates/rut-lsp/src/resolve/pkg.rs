@@ -39,16 +39,15 @@ pub fn matches_pkg(f: &File, pkg: &str) -> bool {
 /// surfaces; it binds only inside its own package") — the offer tiers'
 /// gate: only a file of the ASKING file's own package answers a let.
 /// The `Option<String>` stamp comparison: an unowned asking file keeps
-/// only unowned rows. THE TWO EXEMPTIONS the compiler itself spells:
-/// a HOST pkg's surface `pub const` folds into const rows that bind
-/// BARE at the pkg's root and DO cross (`use calc_host::{ PI }`
-/// compiles and runs), and the CORE package's declared `pub const` is
-/// its import-gated surface (`use core::{ NAN }` — law 3); the mount's
-/// word for a host file is the Decl mode (a mount stamps the mode it
-/// parsed with), so a Decl-mode file's lets answer every asker, and the
-/// core package answers by its `module` stamp. Probed live under the
-/// store guard: an ordinary lib pkg's module const import errors naming
-/// the law above, the host surface's `PI` import compiles clean.
+/// only unowned rows. THE SURVIVING CROSSINGS the compiler itself
+/// spells: the CORE package's declared `pub const` is its import-gated
+/// surface (`use core::math::{ PI }` — law 3), and the mount's word
+/// for a host file is the Decl mode (a mount stamps the mode it
+/// parsed with), so a Decl-mode file's rows answer every asker — the
+/// lib-over-host use lane (`ink`/`strbuild`/`http`/`futures`); a host
+/// surface itself carries no consts (the host-const lane died with
+/// calc_host). Probed live under the store guard: an ordinary lib
+/// pkg's module const import errors naming the law above.
 pub fn same_pkg(asking: Option<&str>, f: &File) -> bool {
     f.stamp.mode == crate::doc::Mode::Decl
         || f.stamp.module.as_deref() == Some(rut_driver::CORE_PKG)

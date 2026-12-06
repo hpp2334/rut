@@ -474,8 +474,8 @@ fn use_bound<'a>(
     // binds only inside its own package"), and the editor never answers
     // what the compiler refuses. The let sweep rides
     // [`crate::resolve::pkg::same_pkg`] — the gate's ONE home (the
-    // asking file's own package answers; the host surface's folded
-    // consts are the compiler's own crossing exemption). Pub TYPES and
+    // asking file's own package answers; a host surface carries no
+    // consts — the host-const lane died with calc_host). Pub TYPES and
     // FNS still cross — their push is unchanged.
     let asking = w.file(file).stamp.module.as_deref();
     for &id in &in_scope {

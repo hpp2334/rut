@@ -140,25 +140,10 @@ pub(crate) fn collect_module_set(spec: &str, pkg: &Mounted) -> (ModuleSet, Vec<S
                 );
                 BTreeMap::new()
             } else {
-                let mut decls = decl_rows(p.ast());
-                // the manifest consts ride the root's rows: they bind
-                // BARE at the pkg's root (the surface grammar has no
-                // `static` spelling), so the leaf gate reads them like
-                // any declared name — `use calc_host::{ PI }` names a
-                // row the pkg did declare
-                if let MountedBody::Host { consts, .. } = &pkg.body {
-                    for (name, _ty, _bits) in consts {
-                        if !decls.iter().any(|d| &d.name == name) {
-                            decls.push(DeclRow {
-                                name: name.clone(),
-                                vis: Vis::Pub,
-                                kind: DeclKind::ModuleConst,
-                                is_async: false,
-                                path: None,
-                            });
-                        }
-                    }
-                }
+                let decls = decl_rows(p.ast());
+                // the rows are the parse's own (`pub host fn` leaves —
+                // a host surface carries no consts: the lane died with
+                // calc_host, and the lowering refuses a surface const)
                 let declared: BTreeMap<String, Vis> = decls
                     .iter()
                     .filter(|d| d.kind == DeclKind::Mod)
