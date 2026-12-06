@@ -54,11 +54,9 @@ fn main() {
     // the std closure walks through the manifest lane (rut.jsonc is
     // the url carrier; the committed artifact seeds the fetcher) — the
     // brain's source IS the walk's root, riding the manifest it read —
-    // and the embedder's extra offers ride beside it: the async pair
+    // and the embedder's extra offer rides beside it: the async pair
     // (its declared row already mounted it; the re-offer is inert by
-    // first-pkg-wins) and calc (the host-install base — the Math
-    // bodies' decl surface; nothing `use`s it, and no row names it:
-    // the declared closure is the manifest's alone). The passes run
+    // first-pkg-wins). The passes run
     // for real, peer gate included
     let (loaded, rgh_host) = match load_rgh() {
         Ok(x) => x,
@@ -84,8 +82,6 @@ fn main() {
     for p in rgh_host.pkgs() {
         program = program.pkg(p.clone());
     }
-    program =
-        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
     let program = program.build();
     // the body installs are the ONE world's (src/world.rs — the suite
     // reads the same home); only the http lane is the binary's own

@@ -1,5 +1,5 @@
 //! The compiled-dependency lane at std scale: the std packages this
-//! lane covers (`calc flow futures http ink json strbuild`) are
+//! lane covers (`flow futures http ink json strbuild`) are
 //! compiled path dependencies of a consumer that exercises each the way
 //! a user does, and the loaded result runs. The builtin `[T]` sequence
 //! surface gets its own consumer over the compiled `ink` dep. The lane:
@@ -87,37 +87,36 @@ fn expect_lines(tag: &str, deps: &[&str], src: &str, want: &[&str]) {
 }
 
 // ---------------------------------------------------------------------
-// calc — the float math lib: the surface lives one module down
-// (`calc::math`), every member a closed-union generic whose width
-// falls out of the argument (`docs/src/reference/stdlib.md`, the calc
-// page). The consumer calls the book's shape and reads the SAME
-// generic (`math::sqrt`) at two DISTINCT type arguments — the f64 row
-// and the f32 row — plus the binary/rounding members.
+// the float members — ambient on the float primitives (no package,
+// the width is the receiver's), riding beside the compiled `ink` dep.
+// The consumer spells the book's shape: the same member family at
+// both widths — `(x*x + y*y).sqrt()` the f64 row, `2.0.sqrt()` the
+// f32 row (unsuffixed literals default f32) — plus the binary and
+// rounding members.
 // ---------------------------------------------------------------------
 
-const CALC_CONSUMER: &str = r#"
-use calc::{ math };
+const FLOAT_CONSUMER: &str = r#"
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger::new("t");
     let x = 3.0f64;
     let y = 4.0f64;
-    let d = math::sqrt(x * x + y * y);
-    let a = math::abs(x);
-    let hf = math::sqrt(2.0);
+    let d = (x * x + y * y).sqrt();
+    let a = x.abs();
+    let hf = 2.0.sqrt();
     log.info(f"{d} {a} {hf}");
-    log.info(f"{math::min(1.0f64, 2.0f64)} {math::max(1.0f64, 2.0f64)} {math::pow(2.0f64, 10.0f64)}");
-    log.info(f"{math::floor(2.7f64)} {math::ceil(2.1f64)} {math::round(2.5f64)}");
+    log.info(f"{1.0f64.min(2.0)} {1.0f64.max(2.0)} {2.0f64.pow(10.0)}");
+    log.info(f"{2.7f64.floor()} {2.1f64.ceil()} {2.5f64.round()}");
 }
 "#;
 
 #[test]
-fn a_calc_consumer_runs_through_the_dependency_lane() {
+fn a_float_member_consumer_runs_through_the_dependency_lane() {
     expect_lines(
-        "calc",
-        &["calc", "ink"],
-        CALC_CONSUMER,
+        "float",
+        &["ink"],
+        FLOAT_CONSUMER,
         &["5 3 1.4142135", "1 2 1024", "2 3 3"],
     );
 }

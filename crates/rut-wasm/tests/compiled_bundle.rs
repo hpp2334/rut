@@ -71,8 +71,9 @@ fn compiled_bundle_mounts_from_bytes_and_runs() {
     for p in bundle.pkgs() {
         program = program.pkg(p.clone());
     }
-    program =
-        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    program = program.pkg(
+        rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
+    );
     let g = rut_driver::Session::builder()
         .bundle(program.build())
         .entrypoint(bundle.root())

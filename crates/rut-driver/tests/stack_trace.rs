@@ -34,20 +34,20 @@ fn compiled(spec: &str, src: &str) -> rut_driver::GraphOutput {
     )
 }
 
-/// [`compiled`] with calc offered: core auto-rides, `calc` is an
+/// [`compiled`] with the host surface offered: core auto-rides, the
 /// ordinary pkg).
 #[allow(dead_code)]
 fn compiled_std(spec: &str, src: &str) -> rut_driver::GraphOutput {
     graph_of(
         rut_driver::Session::builder()
-            // the root DECLARES its calc use (the structural form; the
+            // the root DECLARES its host-surface use (the structural form; the
             // offer stays the walked tree pkg)
             .bundle(
                 rut_driver::BundleBuilder::module(spec, src, Mode::Impl)
-                    .manifest(rut_driver::Manifest::lib(spec, &["calc_host"]))
+                    .manifest(rut_driver::Manifest::lib(spec, &["strbuild_host"]))
                     .pkg(
-                        rut_native::tree_pkg("calc_host")
-                            .expect("the toolchain tree's rut/calc_host"),
+                        rut_native::tree_pkg("strbuild_host")
+                            .expect("the toolchain tree's rut/strbuild_host"),
                     )
                     .build(),
             )

@@ -1,15 +1,11 @@
 {
-  // mathhost/ — calc's float helpers (abs/min/max/signum) in a hot
-  // loop: every call routes through the generic wrapper into the host
-  // crossing — the host-fn hot-path canary. `calc` is a declared path
-  // row (the walk mounts the lib; its `[deps]` pull `calc_host`, whose
-  // bodies the chain's blanket host-pkg install binds); `ink` is
+  // mathhost/ — the float members (abs/min/max/signum) in a hot
+  // loop: every call lowers to a per-width CallNat native — the
+  // float-Nat hot-path canary. The members are ambient (declared on
+  // the float primitives' own bodies in core); `ink` is
   // declared for the logger. The JS twin is ../mathhost.js.
   "name": "mathhost",
     "deps": {
-    "calc": {
-      "path": "../../../rut/calc"
-    },
     "ink": {
       "path": "../../../rut/ink"
     }

@@ -159,7 +159,7 @@ impl RutEngine {
             interrupt_every: 1024,
         };
         // the playground host's bindings, BEFORE the Vm: the logger routes
-        // into the output cell; calc's float fns ride rut-std. The installs
+        // into the output cell. The installs
         // answer to the COMPILE-time mount snapshot (the ctx is owned; the
         // session died with the compile call) — the blanket-install lane:
         // this host ships no `bench_cross`, the rest merge inert unless the
@@ -175,7 +175,6 @@ impl RutEngine {
                 }
             }),
         );
-        hosts.install_host_pkg(&ctx, rut_std::math::pkg());
         // the async host set: launch/abort/sleep bodies for the
         // `async_host` rows the playground offers in `compile_playground`
         hosts.install_host_pkg(&ctx, rut_std::async_host::pkg());
@@ -462,7 +461,7 @@ fn mount_children(children: &[(&str, &str)]) -> BTreeMap<String, rut_driver::Mod
 /// lowers with its (include_str!-fed) mod tree, under the registration
 /// scope the spec spells. A declared child with no map entry is the
 /// lowering's loud refusal (the expect names it at the mount). The
-/// lane stays UNFROZEN — `calc_host` stamps its manifest before
+/// lane stays UNFROZEN — a surface stamps its manifest before
 /// `.build()`.
 fn host_surface(
     spec: &str,
@@ -478,8 +477,8 @@ fn host_surface(
 /// the manifest ride `include_str!`, so `rut/<name>/rut.jsonc` stays
 /// the single source of truth (no hand-maintained dep table here; the
 /// parsed structural form carries the `deps` rows). `children` mounts
-/// the pkg's file modules beside the root (calc's `math` module —
-/// `pub mod math;` in the root, `math.rut` the module file).
+/// the pkg's file modules beside the root (`json`'s writer module —
+/// `pub mod writer;` in the root, `writer.rut` the module file).
 macro_rules! std_pkg {
     ($name:literal) => {
         rut_driver::Pkg::builder(
@@ -619,28 +618,6 @@ fn compile_playground(
         ],
     )
     .build();
-    // calc_host rides as a lowered surface — the same shape a
-    // `tree_pkg("calc_host")` walk yields (the wasm host has no
-    // filesystem, so the files ride `include_str!`; the core prelude
-    // auto-offers in `.compile()`). The PI family folds into the
-    // host body's const rows INSIDE the lowering — the surface's own
-    // `pub const NAME: f64 = <literal>;` rows (the manifest's `consts`
-    // table is retired; `inf`/`-inf` spell the non-finite pair). The
-    // whole parsed manifest rides the pkg like every other offer's
-    // does. `calc` (the generic lib beside it, its `math` module
-    // mounted through the children arm) mounts through `std_pkg!`
-    // below — its `deps` row names this host surface.
-    let calc_host_manifest =
-        rut_driver::parse_manifest(include_str!("../../../rut/calc_host/rut.jsonc"))
-            .expect("the calc_host manifest is valid");
-    let calc_host = host_surface(
-        "calc_host",
-        include_str!("../../../rut/calc_host/src/calc.d.rut"),
-        "calc.d.rut",
-        &[],
-    )
-    .manifest(calc_host_manifest)
-    .build();
     // the library world (everything but the program's own source): the
     // run-side install snapshot reads its declared rows. Every source
     // pkg mounts through `std_pkg!` — the tree's own rut.jsonc is the
@@ -658,8 +635,6 @@ fn compile_playground(
         std_pkg!("json"),
         http_host,
         std_pkg!("http"),
-        calc_host,
-        std_pkg!("calc", "math" => "math"),
     ];
     // the library world as its own program: the rows snapshot `run`'s
     // installs answer to reads off it (owned; the compile-time world

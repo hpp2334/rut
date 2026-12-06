@@ -10,7 +10,6 @@ fn case_world() -> Vec<rut_driver::Pkg> {
     let walked =
         rut_native::dir_pkgs(&root.join("rut/ink")).unwrap_or_else(|e| panic!("mount ink: {e}"));
     world.extend(walked.pkgs().iter().cloned());
-    world.push(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
     world
 }
 
@@ -34,13 +33,12 @@ fn compile(src: &str, module: &str) -> rut_driver::Compiled {
     }
     program = program.pkg(
         rut_driver::Pkg::builder(module, &combined, rut_driver::Mode::Impl)
-            .manifest(rut_driver::Manifest::lib(module, &["calc", "ink"]))
+            .manifest(rut_driver::Manifest::lib(module, &["ink"]))
             .build(),
     );
     match rut_driver::Session::builder()
         .bundle(program.build())
         .host(rut_std::logger::pkg(|_msg| {}))
-        .host(rut_std::math::pkg())
         .entrypoint(module)
         .build()
         .compile()

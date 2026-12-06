@@ -207,7 +207,7 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
         .pkgs()
         .iter()
         .chain(std::iter::once(
-            &rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"),
+            &rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
         ))
         .cloned()
         .collect();
@@ -217,7 +217,7 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
         .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
         .pkg(
             rut_driver::Pkg::builder("app_main", &combined, Mode::Impl)
-                .manifest(rut_driver::Manifest::lib("app_main", &["calc", "ink"]))
+                .manifest(rut_driver::Manifest::lib("app_main", &["ink"]))
                 .build(),
         )
         .build();
@@ -249,7 +249,10 @@ fn run_logged(src: &str) -> (rut_vm::interp::Vm, Vec<String>) {
             sink.borrow_mut().push(msg.to_string());
         }),
     );
-    hosts.install_host_pkg(&ctx, rut_std::math::pkg());
+    // the mounted host surface's rows must be bound (the mount =
+    // declare = install law; the surface is inert here, the bodies
+    // bind anyway)
+    hosts.install_host_pkg(&ctx, rut_std::strbuild::pkg());
     hosts.verify_against(&ctx.flatten());
     let limits = rut_vm::interp::Limits {
         fuel: Some(2_000_000),

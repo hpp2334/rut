@@ -122,8 +122,8 @@ fn brain(src: &str) -> rut_driver::Pkg {
 }
 
 /// Compile `src` as the brain over the ONE world (`world::decl_world`
-/// — the walked pkgs, each carrying its manifest, calc's decl surface
-/// included), the core prelude riding auto, the body installs riding
+/// — the walked pkgs, each carrying its manifest), the core prelude
+/// riding auto, the body installs riding
 /// the chain, one `.compile()` (the gate ran inside).
 fn compile_brain(src: &str, extra_hosts: Vec<rut_vm::HostPkg>) -> rut_driver::Compiled {
     let mut chain = rut_driver::Session::builder().bundle(world::decl_world());
@@ -162,8 +162,8 @@ fn boot(
     fix: impl Fn(&str, &str, &str, &[u8]) -> Result<FixtureReply, String> + 'static,
 ) -> (Vm, Sinks, HttpFixture) {
     // the brain compiles over the walked world (every pkg riding its
-    // manifest; calc is the embedder's host-install base offer, the
-    // core prelude auto-rides) with the body installs riding the chain
+    // manifest; the core prelude auto-rides) with the body installs
+    // riding the chain
     let sinks = Sinks::default();
     let (http_pkg, fx) = rut_std::http::pkg_with(fix);
     let mut compiled = compile_brain(SRC, world::host_pkgs(http_pkg));

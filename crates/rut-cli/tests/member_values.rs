@@ -22,8 +22,6 @@ fn bundle_with(src: &str, children: &[(&str, &str)]) -> rut_driver::Bundle {
     for p in ink.pkgs() {
         program = program.pkg(p.clone());
     }
-    program =
-        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
     let mut map = std::collections::BTreeMap::new();
     for (name, text) in children {
         map.insert(
@@ -53,8 +51,6 @@ fn bundle_dep(app_src: &str) -> rut_driver::Bundle {
     for p in ink.pkgs() {
         program = program.pkg(p.clone());
     }
-    program =
-        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
     program = program.pkg(
         rut_driver::Pkg::builder(
             "libx",
@@ -132,7 +128,6 @@ fn setup_bundle(program: rut_driver::Bundle) -> (Vm, std::rc::Rc<std::cell::RefC
         &ctx,
         rut_std::logger::pkg(move |m| sink.borrow_mut().push(m.to_string())),
     );
-    hosts.install_host_pkg(&ctx, rut_std::math::pkg());
     hosts.verify_against(&ctx.flatten());
     let limits = Limits {
         fuel: Some(8_000_000),

@@ -495,7 +495,7 @@ fn host_pkg_context_partitions_per_pkg_and_expands_async() {
         );
     }
     assert!(ctx.is_mounted("engine"));
-    assert!(!ctx.is_mounted("calc_host"));
+    assert!(!ctx.is_mounted("strbuild_host"));
     assert_eq!(
         ctx.scopes().collect::<Vec<_>>(),
         vec!["engine", "ink_host"],

@@ -281,11 +281,12 @@ entry fn churn(n: i64) -> nil {
 }
 "#;
     let mut program = rut_driver::Bundle::builder();
-    program =
-        program.pkg(rut_native::tree_pkg("calc_host").expect("the toolchain tree's rut/calc_host"));
+    program = program.pkg(
+        rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
+    );
     program = program.pkg(
         rut_driver::Pkg::builder("churn", src, rut_driver::Mode::Impl)
-            .manifest(rut_driver::Manifest::lib("churn", &["calc"]))
+            .manifest(rut_driver::Manifest::lib("churn", &["strbuild_host"]))
             .build(),
     );
     let program = program.build();
@@ -316,7 +317,6 @@ entry fn churn(n: i64) -> nil {
     };
     let mut hosts0 = rut_vm::interp::HostRegistry::new();
     hosts0.install_host_pkg(&ctx, rut_std::logger::pkg(|_msg| {}));
-    hosts0.install_host_pkg(&ctx, rut_std::math::pkg());
     let mut vm = rut_vm::interp::Vm::builder()
         .program(Rc::new(prog))
         .limits(limits)
