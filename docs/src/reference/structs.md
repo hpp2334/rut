@@ -467,10 +467,9 @@ mutable like any `let`: `fn nudge(pt: Point)` may write the caller's
 point; `fn length(pt: Point) -> f64` promises not to, and returns a
 fresh record instead.
 
-`==` on two record values is a **cell-identity test** — `q == p` is true
-exactly when they name one cell; two separately built literals are never
-equal. Field-wise comparison is an interface-shaped contract of your own
-(spell a member that compares — see
+`==` on two record values is a **compile error** — a record has no
+equality contract. Field-wise comparison is a function you write, or an
+interface-shaped contract of your own (see
 [Interfaces and dispatch](interfaces.md)).
 
 Recursive shapes (`next: ?Node`, trees, lists) are legal: composite

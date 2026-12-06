@@ -140,14 +140,14 @@ entry fn main() -> nil {
 | numeric / `bool` primitives | value | IEEE 754 for floats (`NaN != NaN`, `-0.0 == 0.0`) |
 | `str` | content (codepoints) | content compare |
 | `bytes` | content (octets) | content compare |
-| everything else — records, arrays, enums, closures, interface objects, `opaque`, `?T` | **cell identity** | the raw slot compare |
+| records, tuples | **compile error** — not defined | none — compare the fields yourself |
+| everything else — arrays, enums, closures, interface objects, `opaque`, `?T` | **cell identity** | the raw slot compare |
 
 `[1, 2] == [1, 2]` is **false** — two cells. Identity is O(1) with no
 deep walk; compare content where content is the contract (a loop, or a
 hash/eq interface contract for keys). `?T == ?T` is slot identity: two
 `nil`s are equal, a null and a box are not. See
-[Rc, dispose, and identity](rc-dispose-identity.md) for the full law
-and the lint on obviously-fresh composites.
+[Rc, dispose, and identity](rc-dispose-identity.md) for the full law.
 
 ## `bytes` is immutable — no copy member
 

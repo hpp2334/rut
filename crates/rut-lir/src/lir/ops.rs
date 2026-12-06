@@ -107,10 +107,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         let ty = lt;
         match op {
             Eq | Ne => {
-                // the `==` law: primitives by value, string and
-                // bytes by content, everything else CELL IDENTITY (the raw
-                // slot compare — by-reference sharing makes structural
-                // equality unobservable); Option/Result is a compile error
+                // the `==` law: primitives by value, string and bytes by
+                // content, the identity kinds by CELL IDENTITY (the raw slot
+                // compare); a record has NO contract — struct, tuple, or
+                // `#<param>` placeholder — the operator is a compile error
+                // (the field-wise compare is the author's, spelled per type)
                 let eq = op == Eq;
                 let dst = self.new_reg(TY_BOOL);
                 // the typeid-comparison fold: BOTH operands are
@@ -167,6 +168,20 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             },
                             sp.lo,
                         );
+                    }
+                    TyKind::Data { .. } => {
+                        // the quiet-audit law: the rhs may be poison, already
+                        // diagnosed at its own site — no second error
+                        if !self.ctx.ty_is_err(rt_) {
+                            self.ctx.err(
+                                sp,
+                                format!(
+                                    "`==` is not defined for `{}` — compare the fields yourself",
+                                    self.ctx.type_name(ty)
+                                ),
+                            );
+                        }
+                        return Err(());
                     }
                     _ => {
                         self.emit(

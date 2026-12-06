@@ -638,15 +638,17 @@ fn prim_and_ref_values_alias_by_the_optional_box() {
          \x20   m[\"a\"] = Box { n: 1 };\n\
          \x20   let first = m[\"a\"]!;\n\
          \x20   let second = m[\"a\"]!;\n\
-         \x20   if (first != second) { return -1; }\n\
+         \x20   first.n = 7;\n\
+         \x20   if (second.n != 7) { return -1; }\n\
          \x20   m[\"a\"] = Box { n: 2 };\n\
          \x20   let third = m[\"a\"]!;\n\
-         \x20   if (first == third) { return -2; }\n\
+         \x20   first.n = 9;\n\
+         \x20   if (third.n != 2) { return -2; }\n\
          \x20   if (!m.remove(\"a\")) { return -3; }\n\
          \x20   return second.n;\n\
          }\n",
     );
-    assert_eq!(n, 1, "a held alias survives replace and remove");
+    assert_eq!(n, 9, "a held alias survives replace and remove");
 }
 
 #[test]

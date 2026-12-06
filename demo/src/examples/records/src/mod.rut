@@ -46,10 +46,9 @@ fn records() {
     let rp: ?Point = p;             // rp: ?Point — shares p's cell
     rp!.x = 9;                          // p.x is now 9 too
 
-    // `==` on records is CELL IDENTITY: bindings of one cell
-    // are equal; separately-built records are not, whatever their fields
-    let same_cell = q == p;                    // true — one shared cell
-    let distinct = q == Point { x: 9, y: 2 };  // false — a different cell
+    // `==` on records is NOT DEFINED — the compare is the author's,
+    // field by field; one shared cell shares every field's fate
+    let same_fields = q.x == p.x && q.y == p.y;  // true — one cell (and one fate)
 
     let r = Rect { min: Point { x: 0, y: 0 }, max: q };  // max shares p
     let s = Style {};              // zero-value defaults fill the fields
@@ -57,7 +56,7 @@ fn records() {
     nudge(p);                      // shared write through `?Point`: p.x = 6
     let fresh = nudged(p);         // builds a new Point; p is untouched
     log.info(f"len={length(p)} color={s.color} area={r.max.x - r.min.x}");
-    log.info(f"same={same_cell} distinct={distinct} fresh.x={fresh.x}");
+    log.info(f"same_fields={same_fields} fresh.x={fresh.x}");
 }
 
 entry fn main() {

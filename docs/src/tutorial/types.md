@@ -112,17 +112,17 @@ entry fn main() {
     let p = Point { x: 1, y: 2 };
     let q = p;              // q and p name ONE cell
     p.x = 4;                // q.x is 4 now
-    log.info(f"q.x={q.x} same cell: {q == p}");
+    log.info(f"q.x={q.x}");
 }
 ```
 
 ```text
-q.x=4 same cell: true
+q.x=4
 ```
 
-`==` on struct values is **cell identity** — `q == p` is true (one
-cell), `p == Point { x: 4, y: 2 }` is false (a different cell). To
-compare field by field, write a function.
+`==` on struct values is a **compile error** — a record has no
+equality contract. To compare field by field, write a function
+(`fn same(a: Point, b: Point) -> bool { return a.x == b.x && a.y == b.y; }`).
 
 Recursive shapes are legal — a record may name itself through a
 nullable field, because `?Node` is one word:

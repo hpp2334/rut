@@ -227,7 +227,8 @@ entry fn main() -> nil {
 fn case2_sharing() {
     // the by-reference law: every binding shares its cell —
     // `let q = p` aliases p, so writes through either are visible through
-    // both, and `==` is CELL IDENTITY (two aliases of one cell are equal)
+    // both. Sharing is pinned by the mutation probe; `==` on records is
+    // now a compile error (pinned in crates/rut-driver/tests/eq_law.rs)
     let src = r#"
 struct Point { x: f32; y: f32 }
 entry fn main() -> nil {
@@ -237,12 +238,11 @@ entry fn main() -> nil {
     let r = p;
     r.x = 9;
     Logger::new("app").info(f"q.x={q.x} p.x={p.x} r.x={r.x}");
-    Logger::new("app").info(f"q==p {q == p}, r==p {r == p}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);
     assert_eq!(trap, None);
-    assert_eq!(lines, vec!["q.x=9 p.x=9 r.x=9", "q==p true, r==p true"]);
+    assert_eq!(lines, vec!["q.x=9 p.x=9 r.x=9"]);
 }
 
 #[test]

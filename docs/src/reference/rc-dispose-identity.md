@@ -125,7 +125,8 @@ element-wise story. `a != b` is its negation.
 | numeric / `bool` primitives | value | compare, IEEE 754 for floats (`NaN != NaN`, `-0.0 == 0.0`) |
 | `str` | content (codepoints) | content compare |
 | `bytes` | content (octets) | content compare |
-| everything else — records, arrays, enums, closures, interface objects, `opaque`, `?T` | **cell identity** | the raw slot compare |
+| records, tuples | **compile error** — not defined | none — compare the fields yourself |
+| everything else — arrays, enums, closures, interface objects, `opaque`, `?T` | **cell identity** | the raw slot compare |
 
 - Identity is the only `==` sharing can defend: with aliasing
   everywhere, structural equality of two independently built cells is
@@ -136,9 +137,6 @@ element-wise story. `a != b` is its negation.
 - `?T == ?T` is slot identity: two `nil`s are equal, a null and a box
   are not; `p == nil` compares against the null slot — the payload
   reads only through the assert (`p!`).
-- An **identity-compare lint** flags `==` between two obviously fresh
-  composites (`[1, 2] == [1, 2]`): "always false — compare fields".
-  Asserting distinctness is legitimate and suppressible.
 - Field-wise comparison is a library interface contract (`hash` + `eq`
   spelled per type) — the mechanism value-keyed maps ride. It is
   not connected to `==`.

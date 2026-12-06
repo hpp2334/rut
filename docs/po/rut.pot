@@ -1624,7 +1624,7 @@ msgid ""
 "    let p = Point { x: 1, y: 2 };\n"
 "    let q = p;          // q and p name ONE cell\n"
 "    p.x = 4;            // q.x is 4 now\n"
-"    log.info(f\"q.x={q.x} same cell: {q == p}\");\n"
+"    log.info(f\"q.x={q.x}\");\n"
 "}\n"
 "```"
 msgstr ""
@@ -1660,14 +1660,24 @@ msgid "content comparison"
 msgstr ""
 
 #: src/tutorial/values-and-variables.md:285
-msgid "everything else"
+#: src/reference/rc-dispose-identity.md:128
+#: src/reference/by-reference-and-nullable.md:143
+msgid "records, tuples"
 msgstr ""
 
 #: src/tutorial/values-and-variables.md:285
-msgid "cell identity — two separately-built literals are never equal"
+msgid "compile error — no equality contract; compare the fields yourself"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:287
+#: src/tutorial/values-and-variables.md:286
+msgid "enums, `?T`, opaque, arrays, maps, closures, interface objects"
+msgstr ""
+
+#: src/tutorial/values-and-variables.md:286
+msgid "cell identity"
+msgstr ""
+
+#: src/tutorial/values-and-variables.md:288
 msgid ""
 "The one materializer on `bytes` is `bytes.concat(a, b)` — a fresh buffer "
 "with the joined octets (there is no copy member: `bytes` is immutable). "
@@ -1675,22 +1685,22 @@ msgid ""
 "build a new one."
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:293
+#: src/tutorial/values-and-variables.md:294
 msgid ""
 "Absence is `nil` on a nullable `?T` — a nullable peels only through the "
 "postfix assert `e!` — see [errors and optionality](errors.md)."
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:297
+#: src/tutorial/values-and-variables.md:298
 #: src/reference/literals-and-inference.md:100
 msgid "Tuples"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:299
+#: src/tutorial/values-and-variables.md:300
 msgid "Records `(A, B)` are first-struct values with numeric fields:"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:301
+#: src/tutorial/values-and-variables.md:302
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -1708,13 +1718,13 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:320
+#: src/tutorial/values-and-variables.md:321
 msgid ""
 "The pair is also rut's standard error channel — the next chapters use it "
 "constantly."
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:323 src/tutorial/control-flow.md:399
+#: src/tutorial/values-and-variables.md:324 src/tutorial/control-flow.md:399
 #: src/tutorial/functions.md:242 src/tutorial/types.md:315
 #: src/tutorial/interfaces.md:379 src/tutorial/errors.md:241
 #: src/tutorial/modules.md:296 src/tutorial/async.md:206
@@ -1722,13 +1732,13 @@ msgstr ""
 msgid "Put it together"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:325
+#: src/tutorial/values-and-variables.md:326
 msgid ""
 "Put this in a module directory and run it: `literals/rut.jsonc` names the "
 "package the program uses, and the program is `literals/src/mod.rut`:"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:329
+#: src/tutorial/values-and-variables.md:330
 msgid ""
 "```jsonc\n"
 "// literals/rut.jsonc\n"
@@ -1744,13 +1754,13 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:341
+#: src/tutorial/values-and-variables.md:342
 msgid ""
 "Save the program as `literals/src/mod.rut`, then `rut install literals` "
 "(fetches the url dep and writes `rut.lock`) and `rut run literals`:"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:345
+#: src/tutorial/values-and-variables.md:346
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -1792,7 +1802,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/tutorial/values-and-variables.md:384
+#: src/tutorial/values-and-variables.md:385
 msgid "Next: [control flow and `when`](control-flow.md)."
 msgstr ""
 
@@ -2774,16 +2784,16 @@ msgid ""
 "    let p = Point { x: 1, y: 2 };\n"
 "    let q = p;              // q and p name ONE cell\n"
 "    p.x = 4;                // q.x is 4 now\n"
-"    log.info(f\"q.x={q.x} same cell: {q == p}\");\n"
+"    log.info(f\"q.x={q.x}\");\n"
 "}\n"
 "```"
 msgstr ""
 
 #: src/tutorial/types.md:123
 msgid ""
-"`==` on struct values is **cell identity** — `q == p` is true (one cell), `p "
-"== Point { x: 4, y: 2 }` is false (a different cell). To compare field by "
-"field, write a function."
+"`==` on struct values is a **compile error** — a record has no equality "
+"contract. To compare field by field, write a function (`fn same(a: Point, b: "
+"Point) -> bool { return a.x == b.x && a.y == b.y; }`)."
 msgstr ""
 
 #: src/tutorial/types.md:127
@@ -5490,7 +5500,7 @@ msgid ""
 msgstr ""
 
 #: src/core-concepts/design-goals.md:134 src/core-concepts/reified-types.md:139
-#: src/core-concepts/interfaces-and-dispatch.md:274
+#: src/core-concepts/interfaces-and-dispatch.md:277
 #: src/core-concepts/memory.md:206
 msgid "What this buys you"
 msgstr ""
@@ -5712,42 +5722,49 @@ msgstr ""
 
 #: src/core-concepts/everything-is-a-value.md:117
 msgid ""
+"A record has **no** `==` — a compile error; the field-wise compare is a loop "
+"you write."
+msgstr ""
+
+#: src/core-concepts/everything-is-a-value.md:119
+msgid ""
 "Everything else compares **by identity** — two bindings are equal exactly "
 "when they name the same cell."
 msgstr ""
 
-#: src/core-concepts/everything-is-a-value.md:120
+#: src/core-concepts/everything-is-a-value.md:122
 msgid ""
 "Identity is the only equality full sharing can defend: two separately built "
-"`[1, 2]` arrays are two cells, so `[1,2] == [1,2]` is `false`. Content "
-"comparison is a loop over fields, written where content is the contract. The "
-"one place identity quietly behaves like value equality: enum variants are "
-"immortal singletons, so `Flavor::Sour == Flavor::Sour` is `true`."
-msgstr ""
-
-#: src/core-concepts/everything-is-a-value.md:127
-msgid "The answer channel: a pair"
+"`[1, 2]` arrays are two cells, so `[1,2] == [1,2]` is `false`. Records "
+"refuse `==` — the field-wise compare is that loop, written where content is "
+"the contract. The one place identity quietly behaves like value equality: "
+"enum variants are immortal singletons, so `Flavor::Sour == Flavor::Sour` is "
+"`true`."
 msgstr ""
 
 #: src/core-concepts/everything-is-a-value.md:129
+msgid "The answer channel: a pair"
+msgstr ""
+
+#: src/core-concepts/everything-is-a-value.md:131
 msgid ""
 "There is no exception type. Failures are data in the second element of a "
 "record — `(value, err)` — with one documented convention:"
 msgstr ""
 
-#: src/core-concepts/everything-is-a-value.md:133
+#: src/core-concepts/everything-is-a-value.md:135
 msgid "an **empty err plus a value** is success;"
 msgstr ""
 
-#: src/core-concepts/everything-is-a-value.md:134
+#: src/core-concepts/everything-is-a-value.md:136
 msgid "an **empty err plus `nil`** means \"not found\";"
 msgstr ""
 
-#: src/core-concepts/everything-is-a-value.md:135
+#: src/core-concepts/everything-is-a-value.md:137
 msgid "a **non-empty err** means \"failed\"."
 msgstr ""
 
-#: src/core-concepts/everything-is-a-value.md:137
+#: src/core-concepts/everything-is-a-value.md:139
 msgid ""
 "```rut\n"
 "use core::{ decode_utf8_lossy };\n"
@@ -5788,7 +5805,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/core-concepts/everything-is-a-value.md:179
+#: src/core-concepts/everything-is-a-value.md:181
 msgid ""
 "The pair destructure in return position is free — the compiler fuses the "
 "mint away — so this shape costs nothing on hot paths. At the host boundary "
@@ -5796,18 +5813,18 @@ msgid ""
 "the standard answer a Rust embedder reads."
 msgstr ""
 
-#: src/core-concepts/everything-is-a-value.md:184
+#: src/core-concepts/everything-is-a-value.md:186
 msgid "Consequences you feel day to day"
 msgstr ""
 
-#: src/core-concepts/everything-is-a-value.md:186
+#: src/core-concepts/everything-is-a-value.md:188
 msgid ""
 "**Reassignment is cheap.** Moving containers around — returning them, "
 "storing them, restructuring them — is handle traffic, not payload traffic. "
 "Algorithms that churn records and arrays pay aliasing, not copying."
 msgstr ""
 
-#: src/core-concepts/everything-is-a-value.md:190
+#: src/core-concepts/everything-is-a-value.md:192
 msgid ""
 "**Loop variables share elements; the binding is one variable.** A `for (let "
 "x of xs)` loop hands you the stored element: the loop variable is mutable "
@@ -5818,14 +5835,14 @@ msgid ""
 "law treats it like any other ref-headed binding."
 msgstr ""
 
-#: src/core-concepts/everything-is-a-value.md:198
+#: src/core-concepts/everything-is-a-value.md:200
 msgid ""
 "**Containers of primitives stay flat.** A growable `[i32]` is a packed `i32` "
 "buffer; the nullable-element array `[?i32]` stores raw payloads with a "
 "one-byte nil tag — no per-element heap box."
 msgstr ""
 
-#: src/core-concepts/everything-is-a-value.md:201
+#: src/core-concepts/everything-is-a-value.md:203
 msgid ""
 "**Erasure is a box.** `opaque(v)` mints an erasure box; recovery is "
 "`opaque::downcast<T>(o)`, checked against the runtime type. See [reified "
@@ -5833,7 +5850,7 @@ msgid ""
 "[`opaque`](../reference/opaque.md)."
 msgstr ""
 
-#: src/core-concepts/everything-is-a-value.md:206
+#: src/core-concepts/everything-is-a-value.md:208
 msgid ""
 "The memory machinery under all of this — refcounts, deterministic "
 "destructors, weak references — is the next chapter's subject: "
@@ -6493,25 +6510,28 @@ msgstr ""
 #: src/core-concepts/interfaces-and-dispatch.md:269
 msgid ""
 "`==` is built-in and cannot be opted into or out of: primitives compare by "
-"value, `str`/`bytes` by content, everything else by cell identity. "
-"Field-wise comparison is a loop you write, or the map packages' own key "
-"rules. See [everything is a value](everything-is-a-value.md)."
+"value, `str`/`bytes` by content, records refuse the operator outright — a "
+"compile error (`==` is not defined for records; compare the fields "
+"yourself). Everything else compares by cell identity. The field-wise "
+"contract is an interface-shaped story of your own — a member you spell, or "
+"the map packages' own key rules. See [everything is a "
+"value](everything-is-a-value.md)."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:276
+#: src/core-concepts/interfaces-and-dispatch.md:279
 msgid ""
 "**Declared conformance keeps the surface small**: one mechanism (the head's "
 "`impl` list), one proving moment (the declaration), no registry to reason "
 "about — a type's capability is readable off its own head."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:279
+#: src/core-concepts/interfaces-and-dispatch.md:282
 msgid ""
 "**The two-rule law** makes dispatch predictable: you can tell, per call "
 "site, whether you are paying a hop."
 msgstr ""
 
-#: src/core-concepts/interfaces-and-dispatch.md:281
+#: src/core-concepts/interfaces-and-dispatch.md:284
 msgid ""
 "**Declaration reading** keeps costs local: the contract is proved once at "
 "the type, the itable row is filled at the boundary, and nothing anywhere "
@@ -9972,7 +9992,7 @@ msgstr ""
 msgid "`out[0]=21 out[last]=107`"
 msgstr ""
 
-#: src/examples/playground-corpus.md:49 src/examples/playground-corpus.md:51
+#: src/examples/playground-corpus.md:49
 msgid "`structs`"
 msgstr ""
 
@@ -9998,7 +10018,13 @@ msgid "`add=3 area=3.1415927 sum=6`"
 msgstr ""
 
 #: src/examples/playground-corpus.md:51
-msgid "reference semantics (sharing by default), identity `==`"
+msgid "`records`"
+msgstr ""
+
+#: src/examples/playground-corpus.md:51
+msgid ""
+"reference semantics (sharing by default), field-wise compare — `==` on "
+"records is a compile error"
 msgstr ""
 
 #: src/examples/playground-corpus.md:51
@@ -13401,7 +13427,7 @@ msgstr ""
 msgid "`Name { field: expr, .. }` builds a record:"
 msgstr ""
 
-#: src/reference/structs.md:68 src/reference/structs.md:481
+#: src/reference/structs.md:68 src/reference/structs.md:480
 msgid "Fields may be given in any order, by name."
 msgstr ""
 
@@ -13414,19 +13440,19 @@ msgid ""
 "every-field-covered law)``. There is no silent zero-fill."
 msgstr ""
 
-#: src/reference/structs.md:74 src/reference/structs.md:488
+#: src/reference/structs.md:74 src/reference/structs.md:487
 msgid ""
 "A field spelled twice is a compile error — ``duplicate field `a` in the `P` "
 "literal`` — there is no last-wins."
 msgstr ""
 
-#: src/reference/structs.md:76 src/reference/structs.md:490
+#: src/reference/structs.md:76 src/reference/structs.md:489
 msgid ""
 "An omitted field with an initializer takes it; `{}` with all-initialized "
 "fields is legal."
 msgstr ""
 
-#: src/reference/structs.md:78 src/reference/structs.md:492
+#: src/reference/structs.md:78 src/reference/structs.md:491
 msgid ""
 "**Field-init shorthand**: a bare field name takes its value from the "
 "like-named binding in scope — `Name { x, y }` is exactly `Name { x: x, y: y "
@@ -13651,7 +13677,7 @@ msgid ""
 "an argument (`c.set_count(n)`). One member kind, one call convention."
 msgstr ""
 
-#: src/reference/structs.md:247 src/reference/structs.md:602
+#: src/reference/structs.md:247 src/reference/structs.md:601
 msgid ""
 "A member is also a value at `Type::member`; see [Functions, closures, and "
 "generics](functions-closures-generics.md#member-values)."
@@ -13942,24 +13968,23 @@ msgstr ""
 
 #: src/reference/structs.md:470
 msgid ""
-"`==` on two record values is a **cell-identity test** — `q == p` is true "
-"exactly when they name one cell; two separately built literals are never "
-"equal. Field-wise comparison is an interface-shaped contract of your own "
-"(spell a member that compares — see [Interfaces and "
+"`==` on two record values is a **compile error** — a record has no equality "
+"contract. Field-wise comparison is a function you write, or an "
+"interface-shaped contract of your own (see [Interfaces and "
 "dispatch](interfaces.md))."
 msgstr ""
 
-#: src/reference/structs.md:476
+#: src/reference/structs.md:475
 msgid ""
 "Recursive shapes (`next: ?Node`, trees, lists) are legal: composite fields "
 "and elements are pointer-sized handle slots."
 msgstr ""
 
-#: src/reference/structs.md:479
+#: src/reference/structs.md:478
 msgid "No inheritance"
 msgstr ""
 
-#: src/reference/structs.md:482
+#: src/reference/structs.md:481
 msgid ""
 "**The every-field-covered law**: a literal must cover **every** field — "
 "spelled in the literal, or covered by the field's declared initializer "
@@ -13968,7 +13993,7 @@ msgid ""
 "every-field-covered law)`` — the silent zero-fill default is gone."
 msgstr ""
 
-#: src/reference/structs.md:496
+#: src/reference/structs.md:495
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -13989,7 +14014,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/structs.md:516
+#: src/reference/structs.md:515
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -14006,11 +14031,11 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/structs.md:533
+#: src/reference/structs.md:532
 msgid "All fields public, always"
 msgstr ""
 
-#: src/reference/structs.md:535
+#: src/reference/structs.md:534
 msgid ""
 "A struct is an open data record: field visibility in a struct body is a "
 "compile error (privacy needs construction control, which is the struct's job "
@@ -14018,11 +14043,11 @@ msgid ""
 "members."
 msgstr ""
 
-#: src/reference/structs.md:540
+#: src/reference/structs.md:539
 msgid "Methods live in the type body"
 msgstr ""
 
-#: src/reference/structs.md:542
+#: src/reference/structs.md:541
 msgid ""
 "A struct body declares its **fields first, then its methods**; a field after "
 "a method diagnoses. A method is an ordinary body member — `[disposal]? "
@@ -14031,7 +14056,7 @@ msgid ""
 "for T` block (see [Interfaces and dispatch](interfaces.md)):"
 msgstr ""
 
-#: src/reference/structs.md:549
+#: src/reference/structs.md:548
 msgid ""
 "```rut\n"
 "pub interface Hashable {\n"
@@ -14049,14 +14074,14 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/structs.md:564
+#: src/reference/structs.md:563
 msgid ""
 "Methods carry real visibility — the struct rule: `pub fn` exports "
 "cross-module, plain `fn` is module-private. `Self` spells the struct, in "
 "signatures (`-> Self`) and the literal (`Self { x: 1, y: 2 }`) alike:"
 msgstr ""
 
-#: src/reference/structs.md:569
+#: src/reference/structs.md:568
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -14077,30 +14102,30 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/structs.md:591
+#: src/reference/structs.md:590
 msgid ""
 "Free functions over data remain the default idiom; body methods are for "
 "tight helpers and for the members other code observes."
 msgstr ""
 
-#: src/reference/structs.md:594
+#: src/reference/structs.md:593
 msgid "Limits, exhaustively:"
 msgstr ""
 
-#: src/reference/structs.md:596
+#: src/reference/structs.md:595
 msgid ""
 "**fields are always public** — no field-visibility dial (privacy needs "
 "construction control, which is the struct's job — see [Classes and "
 "constructors](classes.md));"
 msgstr ""
 
-#: src/reference/structs.md:599
+#: src/reference/structs.md:598
 msgid ""
 "**construction is the literal** — `Point { x: 1, y: 2 }` everywhere (open "
 "literal vs struct-method-gated _is_ the struct/struct distinction)."
 msgstr ""
 
-#: src/reference/structs.md:605
+#: src/reference/structs.md:604
 msgid ""
 "Everything else struct-shaped is allowed — `Self`, body methods, and "
 "`[disposal]`. And the old \"no destructor\" limit is gone: a shared value "
@@ -14110,13 +14135,13 @@ msgid ""
 "identity](rc-dispose-identity.md))."
 msgstr ""
 
-#: src/reference/structs.md:612
+#: src/reference/structs.md:611
 msgid ""
 "**No `extends`** — no base-struct constructors (`super(..)`), no method "
 "overriding, no `super.m()`, no `protected`."
 msgstr ""
 
-#: src/reference/structs.md:614
+#: src/reference/structs.md:613
 msgid ""
 "Code sharing is composition (hold a helper object in a field) or free "
 "functions; polymorphism is only the structural kind — a type used through an "
@@ -14124,7 +14149,7 @@ msgid ""
 "dispatch](interfaces.md))."
 msgstr ""
 
-#: src/reference/structs.md:618
+#: src/reference/structs.md:617
 msgid ""
 "Layout stays trivial: fields at fixed offsets — identical inside every cell "
 "payload (see [Reified types and layout](reified-types.md)) — no prefix "
@@ -14132,18 +14157,18 @@ msgid ""
 "forever. That keeps `typeid` a single table lookup."
 msgstr ""
 
-#: src/reference/structs.md:623
+#: src/reference/structs.md:622
 msgid "Interfaces and representation"
 msgstr ""
 
-#: src/reference/structs.md:625
+#: src/reference/structs.md:624
 msgid ""
 "Widening a struct to an interface `I` **attaches the itable to the same "
 "handle** — no allocation, no copy: the interface-typed value aliases the "
 "record, and mutations through it are visible to every other handle."
 msgstr ""
 
-#: src/reference/structs.md:629
+#: src/reference/structs.md:628
 msgid ""
 "Representation: one slot per field inside the cell, in declaration order — "
 "primitive fields widened into their slot, composite fields as cell-handle "
@@ -14151,7 +14176,7 @@ msgid ""
 "(`next: ?Node`) are legal because composite fields are pointer-sized."
 msgstr ""
 
-#: src/reference/structs.md:634
+#: src/reference/structs.md:633
 msgid "Structs are for records of any size; the field table is the whole shape."
 msgstr ""
 
@@ -14383,22 +14408,31 @@ msgstr ""
 
 #: src/reference/rc-dispose-identity.md:128
 #: src/reference/by-reference-and-nullable.md:143
-msgid ""
-"everything else — records, arrays, enums, closures, interface objects, "
-"`opaque`, `?T`"
+msgid "**compile error** — not defined"
 msgstr ""
 
 #: src/reference/rc-dispose-identity.md:128
 #: src/reference/by-reference-and-nullable.md:143
+msgid "none — compare the fields yourself"
+msgstr ""
+
+#: src/reference/rc-dispose-identity.md:129
+#: src/reference/by-reference-and-nullable.md:144
+msgid ""
+"everything else — arrays, enums, closures, interface objects, `opaque`, `?T`"
+msgstr ""
+
+#: src/reference/rc-dispose-identity.md:129
+#: src/reference/by-reference-and-nullable.md:144
 msgid "**cell identity**"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:128
-#: src/reference/by-reference-and-nullable.md:143
+#: src/reference/rc-dispose-identity.md:129
+#: src/reference/by-reference-and-nullable.md:144
 msgid "the raw slot compare"
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:130
+#: src/reference/rc-dispose-identity.md:131
 msgid ""
 "Identity is the only `==` sharing can defend: with aliasing everywhere, "
 "structural equality of two independently built cells is ambiguous, and "
@@ -14406,33 +14440,26 @@ msgid ""
 "cells."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:134
+#: src/reference/rc-dispose-identity.md:135
 msgid ""
 "Enum members are immortal singletons, so `Flavor::Sour == Flavor::Sour` is "
 "`true` — the one place identity quietly behaves as value."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:136
+#: src/reference/rc-dispose-identity.md:137
 msgid ""
 "`?T == ?T` is slot identity: two `nil`s are equal, a null and a box are not; "
 "`p == nil` compares against the null slot — the payload reads only through "
 "the assert (`p!`)."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:139
-msgid ""
-"An **identity-compare lint** flags `==` between two obviously fresh "
-"composites (`[1, 2] == [1, 2]`): \"always false — compare fields\". "
-"Asserting distinctness is legitimate and suppressible."
-msgstr ""
-
-#: src/reference/rc-dispose-identity.md:142
+#: src/reference/rc-dispose-identity.md:140
 msgid ""
 "Field-wise comparison is a library interface contract (`hash` + `eq` spelled "
 "per type) — the mechanism value-keyed maps ride. It is not connected to `==`."
 msgstr ""
 
-#: src/reference/rc-dispose-identity.md:145
+#: src/reference/rc-dispose-identity.md:143
 msgid ""
 "`when` literal patterns are unaffected: arms match compile-time values, "
 "never runtime `==`."
@@ -15107,8 +15134,10 @@ msgstr ""
 #: src/reference/interfaces.md:452
 msgid ""
 "`==` is a built-in operator with no dynamic dispatch: primitives by value, "
-"`str`/`bytes` by content, everything else by cell identity — see [Rc, "
-"dispose, and identity](rc-dispose-identity.md). Field-wise comparison is an "
+"`str`/`bytes` by content, records refuse the operator outright — a compile "
+"error (`==` is not defined for records; compare the fields yourself), "
+"everything else by cell identity — see [Rc, dispose, and "
+"identity](rc-dispose-identity.md). Field-wise comparison is an "
 "interface-shaped contract implemented per type; it is not connected to `==`."
 msgstr ""
 
@@ -16575,14 +16604,13 @@ msgstr ""
 msgid "IEEE 754 for floats (`NaN != NaN`, `-0.0 == 0.0`)"
 msgstr ""
 
-#: src/reference/by-reference-and-nullable.md:145
+#: src/reference/by-reference-and-nullable.md:146
 msgid ""
 "`[1, 2] == [1, 2]` is **false** — two cells. Identity is O(1) with no deep "
 "walk; compare content where content is the contract (a loop, or a hash/eq "
 "interface contract for keys). `?T == ?T` is slot identity: two `nil`s are "
 "equal, a null and a box are not. See [Rc, dispose, and "
-"identity](rc-dispose-identity.md) for the full law and the lint on "
-"obviously-fresh composites."
+"identity](rc-dispose-identity.md) for the full law."
 msgstr ""
 
 #: src/reference/by-reference-and-nullable.md:152
@@ -24496,12 +24524,12 @@ msgid ""
 "**The `==` law** — primitives and `str` compare by value; every other cell "
 "type compares by identity; `?T == ?T` is slot identity and `p == nil` / `p "
 "!= nil` compare against the null slot, while a MIXED nullable/plain compare "
-"is the demand-`!` error (spell `p! == t`); tuple operands are a compile "
-"error (_pattern-match instead_ — destructure the pair). A lint flags `==` "
-"between two obviously fresh composites."
+"is the demand-`!` error (spell `p! == t`); struct and tuple operands are a "
+"compile error (_compare the fields yourself_ — for a tuple, destructure the "
+"pair)."
 msgstr ""
 
-#: src/reference/compiler.md:80
+#: src/reference/compiler.md:79
 msgid ""
 "**The `typeid` comparison fold** — when BOTH sides of an `==`/`!=` are "
 "`typeid` spellings, the comparison folds to a constant per instantiation "
@@ -24511,14 +24539,14 @@ msgid ""
 "both-arms compile (the arms-agree diagnostic stays)."
 msgstr ""
 
-#: src/reference/compiler.md:87
+#: src/reference/compiler.md:86
 msgid ""
 "**Union bounds** — a generic parameter's `requires T1 | T2` bound is checked "
 "at every site that completes the substitution ([Type aliases and union "
 "bounds](type-aliases.md))."
 msgstr ""
 
-#: src/reference/compiler.md:90
+#: src/reference/compiler.md:89
 msgid ""
 "**Interface bounds** — a `T requires I` bound admits exactly the types whose "
 "head names `I`: the declaration is read once, when `T` is chosen (at a "
@@ -24527,7 +24555,7 @@ msgid ""
 "([Interfaces and dispatch](interfaces.md))."
 msgstr ""
 
-#: src/reference/compiler.md:96
+#: src/reference/compiler.md:95
 msgid ""
 "**The crossing rule** — an `entry fn`'s published signature may only use "
 "types that cross the host boundary: primitives, `str`, `bytes`, `opaque`, "
@@ -24536,18 +24564,18 @@ msgid ""
 "load time ([The host boundary](../core-concepts/host-boundary.md))."
 msgstr ""
 
-#: src/reference/compiler.md:102
+#: src/reference/compiler.md:101
 msgid ""
 "There is no orphan rule to enforce — nothing registers. Conformance is "
 "proved once at the type's `impl` clause; every boundary and generic bound "
 "reads that declaration, never a program-wide search."
 msgstr ""
 
-#: src/reference/compiler.md:106
+#: src/reference/compiler.md:105
 msgid "Monomorphization"
 msgstr ""
 
-#: src/reference/compiler.md:108
+#: src/reference/compiler.md:107
 msgid ""
 "Generic functions never reach a binary. The checker's instantiation queue "
 "compiles one concrete copy per substitution; the queue closes because "
@@ -24557,7 +24585,7 @@ msgid ""
 "runtime."
 msgstr ""
 
-#: src/reference/compiler.md:115
+#: src/reference/compiler.md:114
 msgid ""
 "The same law fixes WHERE an instantiation compiles: where the body lives. "
 "`[i64]` is one type program-wide, and a generic declaration's owner is its "
@@ -24568,7 +24596,7 @@ msgid ""
 "code."
 msgstr ""
 
-#: src/reference/compiler.md:123
+#: src/reference/compiler.md:122
 msgid ""
 "There is no splice lane and no `inline` flag left: **every module links**. A "
 "struct's methods cross on the surface's inherent rows (the ordinary call "
@@ -24579,21 +24607,21 @@ msgid ""
 "structure and rut.jsonc](project-structure.md)."
 msgstr ""
 
-#: src/reference/compiler.md:132
+#: src/reference/compiler.md:131
 msgid "The type lattice"
 msgstr ""
 
-#: src/reference/compiler.md:134
+#: src/reference/compiler.md:133
 msgid ""
 "In a no-JIT VM, compile-time type knowledge is the only knowledge. The IR "
 "tracks a per-value lattice:"
 msgstr ""
 
-#: src/reference/compiler.md:141
+#: src/reference/compiler.md:140
 msgid "**Exact types** compile to direct calls and known layouts."
 msgstr ""
 
-#: src/reference/compiler.md:142
+#: src/reference/compiler.md:141
 msgid ""
 "**Interface-typed values** (`s: Drawable`) are unsized: the payload lives in "
 "a heap cell and the slot stores the cell handle. One indirect itable call "
@@ -24603,7 +24631,7 @@ msgid ""
 "devirtualizes at body-compile time and the dispatch overhead is zero."
 msgstr ""
 
-#: src/reference/compiler.md:150
+#: src/reference/compiler.md:149
 msgid ""
 "**Erasure sits off the lattice.** The `opaque` primitive is reached only "
 "through the type-call `opaque(v)`, and `opaque::downcast<T>(o)` is the "
@@ -24615,14 +24643,14 @@ msgid ""
 "through `opaque` is JIT behavior and does not exist."
 msgstr ""
 
-#: src/reference/compiler.md:159
+#: src/reference/compiler.md:158
 msgid ""
 "**The window tier** parallels interface widening: a concrete `[T]` has the "
 "fixed-length `?[T]` window tier above it. The element type is part of the "
 "type's identity; a window is never boxed or erased beyond its `?` box."
 msgstr ""
 
-#: src/reference/compiler.md:164
+#: src/reference/compiler.md:163
 msgid ""
 "The intended program shape: exact types on the hot path, interface-typed "
 "values where polymorphism is real, `opaque` only inside heterogeneous "
@@ -24630,34 +24658,34 @@ msgid ""
 "non-storage function boundaries."
 msgstr ""
 
-#: src/reference/compiler.md:169
+#: src/reference/compiler.md:168
 msgid "Optimization"
 msgstr ""
 
-#: src/reference/compiler.md:171
+#: src/reference/compiler.md:170
 msgid "A fixed pipeline with no flags:"
 msgstr ""
 
-#: src/reference/compiler.md:173
+#: src/reference/compiler.md:172
 msgid ""
 "**Folding** — constant arithmetic, `typeid T`, folded typeid comparisons, "
 "dead branches."
 msgstr ""
 
-#: src/reference/compiler.md:175
+#: src/reference/compiler.md:174
 msgid ""
 "**Inlining** — single-callee calls and small bodies (a callee op-count "
 "budget). Cross-module inlining after linking is future work; binaries carry "
 "no cross-function inlined code."
 msgstr ""
 
-#: src/reference/compiler.md:178
+#: src/reference/compiler.md:177
 msgid ""
 "**CSE / LICM** over pure operations — type-id loads, downcast checks, field "
 "loads on immutable records."
 msgstr ""
 
-#: src/reference/compiler.md:180
+#: src/reference/compiler.md:179
 msgid ""
 "**Peephole + SROA** — the rewriters re-intern operand pools on register "
 "remap, so pool sharing stays consistent (see [Typed "
@@ -24666,24 +24694,24 @@ msgid ""
 "refcount zero), so its mint is never deleted."
 msgstr ""
 
-#: src/reference/compiler.md:185
+#: src/reference/compiler.md:184
 msgid ""
 "**Pattern lowering** — downcast chains become one type-id load plus a jump "
 "table; `when` on enums lowers to `brtable` over the member slot."
 msgstr ""
 
-#: src/reference/compiler.md:188
+#: src/reference/compiler.md:187
 msgid ""
 "The pipeline is honest by construction: there is no tier-2 to fall back on, "
 "so the emitted code must be right the first time. Every gate measures "
 "against the example programs and the benchmark corpus."
 msgstr ""
 
-#: src/reference/compiler.md:192 src/reference/typed-bytecode.md:172
+#: src/reference/compiler.md:191 src/reference/typed-bytecode.md:172
 msgid "Async lowering"
 msgstr ""
 
-#: src/reference/compiler.md:194
+#: src/reference/compiler.md:193
 msgid ""
 "`async fn` compiles to a state machine: each `await` is a checkpoint state "
 "in the hidden frame, resume dispatch is the existing jump-table op, locals "
@@ -24694,11 +24722,11 @@ msgid ""
 "futures](launched-futures.md)."
 msgstr ""
 
-#: src/reference/compiler.md:202 src/reference/module-binary.md:139
+#: src/reference/compiler.md:201 src/reference/module-binary.md:139
 msgid "Determinism"
 msgstr ""
 
-#: src/reference/compiler.md:204
+#: src/reference/compiler.md:203
 msgid ""
 "Same source + same dependency versions + same compiler version ⇒ "
 "byte-identical output. Serialization is ordered and little-endian "
@@ -24932,7 +24960,7 @@ msgid "`StrCmp` (content), `ArrayCmp` (content), `RefEq` (cell identity)"
 msgstr ""
 
 #: src/reference/typed-bytecode.md:83
-msgid "the `==` law's three arms"
+msgid "the `==` law's arms — records never reach here (a check-time refusal)"
 msgstr ""
 
 #: src/reference/typed-bytecode.md:84

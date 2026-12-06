@@ -63,7 +63,7 @@ export const EXAMPLES: RutCase[] = [
   {
     id: "ex-records",
     name: "records",
-    blurb: "reference semantics (sharing by default), identity `==`",
+    blurb: "reference semantics (sharing by default), field-wise compare — `==` on records is a compile error",
     source: recordsSrc,
   },
   {

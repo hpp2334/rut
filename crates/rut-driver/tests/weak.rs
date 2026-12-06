@@ -517,10 +517,10 @@ entry fn main() -> i32 {{
     assert_eq!(run_main(&src), 3);
 }
 
-// ---- box identity -------------------------------------------------------------
+// ---- one referent cell --------------------------------------------------------
 
 #[test]
-fn weak_boxes_compare_by_cell_identity() {
+fn weak_boxes_share_one_referent() {
     let src = format!(
         r#"{TILE}
 use core::{{ Weak }};
@@ -528,9 +528,9 @@ entry fn main() -> i32 {{
     let t = Tile::new(1);
     let w1 = Weak::new(t);
     let w2 = Weak::new(t);      // a SECOND box over the same referent
-    if (w1 == w2) {{ return 1; }}   // distinct cells: never equal
-    let alias = w1;
-    if (alias != w1) {{ return 2; }} // one handle's alias: equal (the identity law)
+    t.n = 7;                    // a write through the STRONG binding
+    if (w1.upgrade()!.n != 7) {{ return 1; }}  // visible through BOTH weaks
+    if (w2.upgrade()!.n != 7) {{ return 2; }}  // — one referent cell
     return 42;
 }}
 "#

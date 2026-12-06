@@ -268,12 +268,12 @@ entry fn main() {
     let p = Point { x: 1, y: 2 };
     let q = p;          // q and p name ONE cell
     p.x = 4;            // q.x is 4 now
-    log.info(f"q.x={q.x} same cell: {q == p}");
+    log.info(f"q.x={q.x}");
 }
 ```
 
 ```text
-q.x=4 same cell: true
+q.x=4
 ```
 
 Equality follows the same split:
@@ -282,7 +282,8 @@ Equality follows the same split:
 |---|---|
 | numbers, `bool` | value comparison |
 | `str`, `bytes` | content comparison |
-| everything else | cell identity — two separately-built literals are never equal |
+| records, tuples | compile error — no equality contract; compare the fields yourself |
+| enums, `?T`, opaque, arrays, maps, closures, interface objects | cell identity |
 
 The one materializer on `bytes` is `bytes.concat(a, b)` — a fresh
 buffer with the joined octets (there is no copy member: `bytes` is

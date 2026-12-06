@@ -74,9 +74,8 @@ Laws enforced here:
   cell type compares by identity; `?T == ?T` is slot identity and
   `p == nil` / `p != nil` compare against the null slot, while a MIXED
   nullable/plain compare is the demand-`!` error (spell `p! == t`);
-  tuple operands are a compile error (*pattern-match instead* —
-  destructure the pair). A lint flags `==` between two obviously fresh
-  composites.
+  struct and tuple operands are a compile error (*compare the fields
+  yourself* — for a tuple, destructure the pair).
 - **The `typeid` comparison fold** — when BOTH sides of an
   `==`/`!=` are `typeid` spellings, the comparison folds to a
   constant per instantiation (`typeid T == typeid U`): the if

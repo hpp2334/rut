@@ -80,7 +80,7 @@ machine):
 | float arithmetic | `AddF` `SubF` `MulF` `DivF` `ModF` `NegF` | |
 | int bitwise | `AndI` `OrI` `XorI` `ShlI` `ShrI` | shifts mask the count; overflow traps |
 | compares | `EqI`…`GeI` (+`prim`), `EqF`…`GeF` | bools and codepoints ride the int slots |
-| equality on refs | `StrCmp` (content), `ArrayCmp` (content), `RefEq` (cell identity) | the `==` law's three arms |
+| equality on refs | `StrCmp` (content), `ArrayCmp` (content), `RefEq` (cell identity) | the `==` law's arms — records never reach here (a check-time refusal) |
 | control | `Jmp`, `Br`, `BrTable` | `BrTable` arms in the `labels` pool |
 | calls | `Call`, `CallM`, `CallI`, `CallFn`, `CallNat`, `Ret` | see below |
 | records | `NewCell`, `MakeRecord`, `GetF`, `SetF` | `MakeRecord` allocates + initializes every field in one op; field operands bake the field's `Repr` |

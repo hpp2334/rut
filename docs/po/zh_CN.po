@@ -2028,7 +2028,7 @@ msgid ""
 "    let p = Point { x: 1, y: 2 };\n"
 "    let q = p;          // q and p name ONE cell\n"
 "    p.x = 4;            // q.x is 4 now\n"
-"    log.info(f\"q.x={q.x} same cell: {q == p}\");\n"
+"    log.info(f\"q.x={q.x}\");\n"
 "}\n"
 "```"
 msgstr ""
@@ -2042,7 +2042,7 @@ msgstr ""
 "    let p = Point { x: 1, y: 2 };\n"
 "    let q = p;          // q and p name ONE cell\n"
 "    p.x = 4;            // q.x is 4 now\n"
-"    log.info(f\"q.x={q.x} same cell: {q == p}\");\n"
+"    log.info(f\"q.x={q.x}\");\n"
 "}\n"
 "```"
 
@@ -2077,12 +2077,16 @@ msgid "content comparison"
 msgstr "内容比较"
 
 #: src/tutorial/values-and-variables.md:285
-msgid "everything else"
-msgstr "其余一切"
+msgid "compile error — no equality contract; compare the fields yourself"
+msgstr "编译错误——没有相等契约；请自行比较字段"
 
-#: src/tutorial/values-and-variables.md:285
-msgid "cell identity — two separately-built literals are never equal"
-msgstr "单元同一性——两个分别构建的字面量永不相等"
+#: src/tutorial/values-and-variables.md:286
+msgid "enums, `?T`, opaque, arrays, maps, closures, interface objects"
+msgstr "枚举、`?T`、opaque、数组、map、闭包、接口对象"
+
+#: src/tutorial/values-and-variables.md:286
+msgid "cell identity"
+msgstr "单元同一性"
 
 #: src/tutorial/values-and-variables.md:287
 msgid ""
@@ -3820,7 +3824,7 @@ msgid ""
 "    let p = Point { x: 1, y: 2 };\n"
 "    let q = p;              // q and p name ONE cell\n"
 "    p.x = 4;                // q.x is 4 now\n"
-"    log.info(f\"q.x={q.x} same cell: {q == p}\");\n"
+"    log.info(f\"q.x={q.x}\");\n"
 "}\n"
 "```"
 msgstr ""
@@ -3834,18 +3838,19 @@ msgstr ""
 "    let p = Point { x: 1, y: 2 };\n"
 "    let q = p;              // q and p name ONE cell\n"
 "    p.x = 4;                // q.x is 4 now\n"
-"    log.info(f\"q.x={q.x} same cell: {q == p}\");\n"
+"    log.info(f\"q.x={q.x}\");\n"
 "}\n"
 "```"
 
 #: src/tutorial/types.md:123
 msgid ""
-"`==` on struct values is **cell identity** — `q == p` is true (one cell), `p "
-"== Point { x: 4, y: 2 }` is false (a different cell). To compare field by "
-"field, write a function."
+"`==` on struct values is a **compile error** — a record has no equality "
+"contract. To compare field by field, write a function (`fn same(a: Point, "
+"b: Point) -> bool { return a.x == b.x && a.y == b.y; }`)."
 msgstr ""
-"结构体值上的 `==` 是**单元同一性**——`q == p` 为 true（同一个单元），`p == "
-"Point { x: 4, y: 2 }` 为 false（另一个单元）。想逐字段比较，就写一个函数。"
+"结构体值上的 `==` 是**编译错误**——记录没有相等契约。想逐字段比较，就写一个函"
+"数（`fn same(a: Point, b: Point) -> bool { return a.x == b.x && a.y == b.y;"
+" }`）。"
 
 #: src/tutorial/types.md:127
 msgid ""
@@ -8190,22 +8195,29 @@ msgstr "`str` 按**内容**（码点）比较；`bytes` 按字节（octet）比�
 
 #: src/core-concepts/everything-is-a-value.md:117
 msgid ""
+"A record has **no** `==` — a compile error; the field-wise compare is a loop "
+"you write."
+msgstr "记录**没有** `==`——那是编译错误；逐字段比较是你自己写的循环。"
+
+#: src/core-concepts/everything-is-a-value.md:119
+msgid ""
 "Everything else compares **by identity** — two bindings are equal exactly "
 "when they name the same cell."
 msgstr "其余一切**按身份**比较——两个绑定相等，当且仅当它们指名同一个单元。"
 
-#: src/core-concepts/everything-is-a-value.md:120
+#: src/core-concepts/everything-is-a-value.md:122
 msgid ""
 "Identity is the only equality full sharing can defend: two separately built "
-"`[1, 2]` arrays are two cells, so `[1,2] == [1,2]` is `false`. Content "
-"comparison is a loop over fields, written where content is the contract. The "
-"one place identity quietly behaves like value equality: enum variants are "
-"immortal singletons, so `Flavor::Sour == Flavor::Sour` is `true`."
+"`[1, 2]` arrays are two cells, so `[1,2] == [1,2]` is `false`. Records "
+"refuse `==` — the field-wise compare is that loop, written where content is "
+"the contract. The one place identity quietly behaves like value equality: "
+"enum variants are immortal singletons, so `Flavor::Sour == Flavor::Sour` is "
+"`true`."
 msgstr ""
 "身份是完全共享唯一能捍卫的相等：两个分别构建的 `[1, 2]` 数组是两个单元，因此 "
-"`[1,2] == [1,2]` 是 `false`。内容比较是一个遍历字段的循环，写在内容才是契约的"
-"地方。身份唯一一处悄悄表现得像值相等的地方：枚举成员是不朽的单例，所以 "
-"`Flavor::Sour == Flavor::Sour` 是 `true`。"
+"`[1,2] == [1,2]` 是 `false`。记录拒绝 `==`——逐字段比较正是那个循环，写在内容"
+"才是契约的地方。身份唯一一处悄悄表现得像值相等的地方：枚举成员是不朽的单例，"
+"所以 `Flavor::Sour == Flavor::Sour` 是 `true`。"
 
 #: src/core-concepts/everything-is-a-value.md:127
 msgid "The answer channel: a pair"
@@ -9247,13 +9259,17 @@ msgstr "相等不是接口"
 #: src/core-concepts/interfaces-and-dispatch.md:269
 msgid ""
 "`==` is built-in and cannot be opted into or out of: primitives compare by "
-"value, `str`/`bytes` by content, everything else by cell identity. Field-"
-"wise comparison is a loop you write, or the map packages' own key rules. See "
-"[everything is a value](everything-is-a-value.md)."
+"value, `str`/`bytes` by content, records refuse the operator outright — a "
+"compile error (`==` is not defined for records; compare the fields "
+"yourself). Everything else compares by cell identity. The field-wise "
+"contract is an interface-shaped story of your own — a member you spell, or "
+"the map packages' own key rules. See [everything is a value](everything-is-a-"
+"value.md)."
 msgstr ""
-"`==` 是内置的，不能选择加入或退出：原始类型按值比较，`str`/`bytes` 按内容，其"
-"余一切按单元身份。逐字段比较是你自己写的循环，或者 map 包自带的键规则。参见"
-"[一切皆值](everything-is-a-value.md)。"
+"`==` 是内置的，不能选择加入或退出：原始类型按值比较，`str`/`bytes` 按内容，记"
+"录直接拒绝该运算符——编译错误（`==` 未对记录定义；请自行比较字段）。其余一切"
+"按单元身份比较。逐字段契约由你自己以接口形状书写——拼写一个成员，或用 map 包"
+"自带的键规则。参见[一切皆值](everything-is-a-value.md)。"
 
 #: src/core-concepts/interfaces-and-dispatch.md:276
 msgid ""
@@ -14002,7 +14018,7 @@ msgstr "扁平 `[f32]` 热循环——不装箱的缓冲区，没有逐元素引
 msgid "`out[0]=21 out[last]=107`"
 msgstr "`out[0]=21 out[last]=107`"
 
-#: src/examples/playground-corpus.md:49 src/examples/playground-corpus.md:51
+#: src/examples/playground-corpus.md:49
 msgid "`structs`"
 msgstr "`structs`"
 
@@ -14028,8 +14044,14 @@ msgid "`add=3 area=3.1415927 sum=6`"
 msgstr "`add=3 area=3.1415927 sum=6`"
 
 #: src/examples/playground-corpus.md:51
-msgid "reference semantics (sharing by default), identity `==`"
-msgstr "引用语义（默认共享）、身份 `==`"
+msgid "`records`"
+msgstr "`records`"
+
+#: src/examples/playground-corpus.md:51
+msgid ""
+"reference semantics (sharing by default), field-wise compare — `==` on "
+"records is a compile error"
+msgstr "引用语义（默认共享）、逐字段比较——记录上的 `==` 是编译错误"
 
 #: src/examples/playground-corpus.md:51
 msgid "`len=6.324555320336759 color=16711935 area=6`"
@@ -19272,15 +19294,12 @@ msgstr ""
 
 #: src/reference/structs.md:470
 msgid ""
-"`==` on two record values is a **cell-identity test** — `q == p` is true "
-"exactly when they name one cell; two separately built literals are never "
-"equal. Field-wise comparison is an interface-shaped contract of your own "
-"(spell a member that compares — see [Interfaces and dispatch]"
-"(interfaces.md))."
+"`==` on two record values is a **compile error** — a record has no equality "
+"contract. Field-wise comparison is a function you write, or an interface-"
+"shaped contract of your own (see [Interfaces and dispatch](interfaces.md))."
 msgstr ""
-"两个记录值上的 `==` 是**单元同一性测试**——`q == p` 为真，恰好在它们指同一个单"
-"元时；分别构建的两个字面量永远不相等。逐字段比较是你自己的接口形状契约（拼写"
-"一个做比较的成员——参见[接口与分派](interfaces.md)）。"
+"两个记录值上的 `==` 是**编译错误**——记录没有相等契约。逐字段比较是你自己写的"
+"函数，或是你自己打造的接口形状契约（参见[接口与分派](interfaces.md)）。"
 
 #: src/reference/structs.md:476
 msgid ""
@@ -19890,20 +19909,35 @@ msgstr "内容比较"
 msgid "content (octets)"
 msgstr "内容（字节）"
 
+#: src/tutorial/values-and-variables.md:285
 #: src/reference/rc-dispose-identity.md:128
 #: src/reference/by-reference-and-nullable.md:143
-msgid ""
-"everything else — records, arrays, enums, closures, interface objects, "
-"`opaque`, `?T`"
-msgstr "其余一切——记录、数组、枚举、闭包、接口对象、`opaque`、`?T`"
+msgid "records, tuples"
+msgstr "记录、元组"
 
 #: src/reference/rc-dispose-identity.md:128
 #: src/reference/by-reference-and-nullable.md:143
+msgid "**compile error** — not defined"
+msgstr "**编译错误**——未定义"
+
+#: src/reference/rc-dispose-identity.md:128
+#: src/reference/by-reference-and-nullable.md:143
+msgid "none — compare the fields yourself"
+msgstr "无——请自行比较字段"
+
+#: src/reference/rc-dispose-identity.md:129
+#: src/reference/by-reference-and-nullable.md:144
+msgid ""
+"everything else — arrays, enums, closures, interface objects, `opaque`, `?T`"
+msgstr "其余一切——数组、枚举、闭包、接口对象、`opaque`、`?T`"
+
+#: src/reference/rc-dispose-identity.md:129
+#: src/reference/by-reference-and-nullable.md:144
 msgid "**cell identity**"
 msgstr "**单元同一性**"
 
-#: src/reference/rc-dispose-identity.md:128
-#: src/reference/by-reference-and-nullable.md:143
+#: src/reference/rc-dispose-identity.md:129
+#: src/reference/by-reference-and-nullable.md:144
 msgid "the raw slot compare"
 msgstr "原始槽位比较"
 
@@ -19936,16 +19970,6 @@ msgstr ""
 "较——载荷只能透过断言（`p!`）读取。"
 
 #: src/reference/rc-dispose-identity.md:139
-msgid ""
-"An **identity-compare lint** flags `==` between two obviously fresh "
-"composites (`[1, 2] == [1, 2]`): \"always false — compare fields\". "
-"Asserting distinctness is legitimate and suppressible."
-msgstr ""
-"**同一性比较 lint** 会对两个明显崭新的复合值之间的 `==` 报警（`[1, 2] == [1, "
-"2]`）：“永远为 false —— 请比较字段”。断言两者不同是合法用例，可以抑制该 "
-"lint。"
-
-#: src/reference/rc-dispose-identity.md:142
 msgid ""
 "Field-wise comparison is a library interface contract (`hash` + `eq` spelled "
 "per type) — the mechanism value-keyed maps ride. It is not connected to `==`."
@@ -20865,13 +20889,16 @@ msgstr "相等"
 #: src/reference/interfaces.md:452
 msgid ""
 "`==` is a built-in operator with no dynamic dispatch: primitives by value, "
-"`str`/`bytes` by content, everything else by cell identity — see [Rc, "
-"dispose, and identity](rc-dispose-identity.md). Field-wise comparison is an "
-"interface-shaped contract implemented per type; it is not connected to `==`."
+"`str`/`bytes` by content, records refuse the operator outright — a compile "
+"error (`==` is not defined for records; compare the fields yourself), "
+"everything else by cell identity — see [Rc, dispose, and identity](rc-"
+"dispose-identity.md). Field-wise comparison is an interface-shaped contract "
+"implemented per type; it is not connected to `==`."
 msgstr ""
-"`==` 是没有动态分派的内置运算符：原始类型按值，`str`/`bytes` 按内容，其余一切"
-"按单元身份——见[Rc、dispose 与同一性](rc-dispose-identity.md)。逐字段比较是按"
-"类型实现的接口形契约；它与 `==` 没有连接。"
+"`==` 是没有动态分派的内置运算符：原始类型按值，`str`/`bytes` 按内容，记录直接"
+"拒绝该运算符——编译错误（`==` 未对记录定义；请自行比较字段），其余一切按单元"
+"同一性——见[Rc、dispose 与同一性](rc-dispose-identity.md)。逐字段比较是按类型"
+"实现的接口形契约；它与 `==` 没有连接。"
 
 #: src/reference/functions-closures-generics.md:3
 msgid ""
@@ -22881,12 +22908,12 @@ msgid ""
 "walk; compare content where content is the contract (a loop, or a hash/eq "
 "interface contract for keys). `?T == ?T` is slot identity: two `nil`s are "
 "equal, a null and a box are not. See [Rc, dispose, and identity](rc-dispose-"
-"identity.md) for the full law and the lint on obviously-fresh composites."
+"identity.md) for the full law."
 msgstr ""
 "`[1, 2] == [1, 2]` 是 **false**——两个单元。同一性是 O(1) 的，没有深遍历；在内"
 "容即契约的地方比较内容（循环，或键的 hash/eq 接口契约）。`?T == ?T` 是槽位同"
-"一性：两个 `nil` 相等，一个 nil 和一个盒不等。完整法则与针对明显新组合的 "
-"lint 见[Rc、dispose 与同一性](rc-dispose-identity.md)。"
+"一性：两个 `nil` 相等，一个 nil 和一个盒不等。完整法则见[Rc、dispose 与同一"
+"性](rc-dispose-identity.md)。"
 
 #: src/reference/by-reference-and-nullable.md:152
 msgid "`bytes` is immutable — no copy member"
@@ -32596,14 +32623,14 @@ msgid ""
 "**The `==` law** — primitives and `str` compare by value; every other cell "
 "type compares by identity; `?T == ?T` is slot identity and `p == nil` / `p !"
 "= nil` compare against the null slot, while a MIXED nullable/plain compare "
-"is the demand-`!` error (spell `p! == t`); tuple operands are a compile "
-"error (_pattern-match instead_ — destructure the pair). A lint flags `==` "
-"between two obviously fresh composites."
+"is the demand-`!` error (spell `p! == t`); struct and tuple operands are a "
+"compile error (_compare the fields yourself_ — for a tuple, destructure the "
+"pair)."
 msgstr ""
 "**`==` 法则**——基本类型和 `str` 按值比较；其余每个单元类型按同一性比较；`?T "
 "== ?T` 是槽位同一性，`p == nil` / `p != nil` 与空槽比较，而可空与不可空的混合"
-"比较是要求 `!` 的错误（写成 `p! == t`）；元组操作数是编译错误（_请改用模式匹"
-"配_——解构那个对偶）。lint 会标记两个明显崭新的复合值之间的 `==`。"
+"比较是要求 `!` 的错误（写成 `p! == t`）；结构体与元组操作数是编译错误（_请自"
+"行比较字段_——元组就解构那个对偶）。"
 
 #: src/reference/compiler.md:80
 msgid ""
@@ -33128,8 +33155,8 @@ msgid "`StrCmp` (content), `ArrayCmp` (content), `RefEq` (cell identity)"
 msgstr "`StrCmp` (content), `ArrayCmp` (content), `RefEq` (cell identity)"
 
 #: src/reference/typed-bytecode.md:83
-msgid "the `==` law's three arms"
-msgstr "`==` 法则的三个分支"
+msgid "the `==` law's arms — records never reach here (a check-time refusal)"
+msgstr "`==` 法则的各分支——记录永远不会到达这里（检查期拒绝）"
 
 #: src/reference/typed-bytecode.md:84
 msgid "control"
