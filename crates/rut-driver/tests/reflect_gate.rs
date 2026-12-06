@@ -121,6 +121,88 @@ entry fn main() -> i32 {
     assert!(out.diags.is_empty(), "{:?}", out.diags);
 }
 
+/// The qualified-head bypass pin: `core::reflect::type_of<i32>()` with
+/// NO `use` line resolves through the dep-module walk, not the use
+/// lane — the same per-pkg gate answers there, with the same message
+/// (and nothing else diagnoses alongside it).
+#[test]
+fn qualified_call_heads_gate_like_use_lines() {
+    let src = r#"
+entry fn main() -> i32 {
+    let t = core::reflect::type_of<i32>();
+    return 0;
+}
+"#;
+    let out = graph_of(src, false);
+    assert!(
+        out.diags
+            .iter()
+            .any(|d| d.msg == "`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"),
+        "the qualified spelling answers the gate: {:?}",
+        out.diags
+    );
+    assert_eq!(out.diags.len(), 1, "one diag: {:?}", out.diags);
+}
+
+/// The qualified value head (`core::reflect::X` with no `use`) is the
+/// same gate — the dep-module value walk never sees the module either.
+#[test]
+fn qualified_value_heads_gate_like_use_lines() {
+    let src = r#"
+entry fn main() -> i32 {
+    let f = core::reflect::type_of;
+    return 0;
+}
+"#;
+    let out = graph_of(src, false);
+    assert!(
+        out.diags
+            .iter()
+            .any(|d| d.msg == "`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"),
+        "the qualified value spelling answers the gate: {:?}",
+        out.diags
+    );
+}
+
+/// The declared pkg's qualified spelling compiles and the doors answer
+/// through the ambient binding — the capability is the manifest's, not
+/// the use line's.
+#[test]
+fn qualified_call_heads_compile_and_answer_with_the_flag() {
+    let mut vm = vm_for(
+        r#"
+entry fn main() -> i32 {
+    let t = core::reflect::type_of<i32>();
+    if (t.name() != "i32") { return 1; }
+    return 0;
+}
+"#,
+    );
+    let v: i32 = vm.call::<_, i32>("main", ()).expect("run");
+    assert_eq!(v, 0, "the qualified ladder failed at step {v}");
+}
+
+/// The `__builtin_*` namespace law's driver pin: the raw type-id word
+/// spells only inside core/core_host — a user spelling is the one
+/// diagnostic, at the word's own lowering.
+#[test]
+fn the_builtin_namespace_rejects_spellings_outside_core() {
+    let src = r#"
+entry fn main() -> u32 {
+    let x = __builtin_typeof i32;
+    return x;
+}
+"#;
+    let out = graph_of(src, false);
+    assert!(
+        out.diags.iter().any(|d| d.msg
+            == "`__builtin_*` is a compiler builtin — only core and core_host may spell it"),
+        "the namespace law's diagnostic: {:?}",
+        out.diags
+    );
+    assert_eq!(out.diags.len(), 1, "one diag: {:?}", out.diags);
+}
+
 #[test]
 fn the_builtin_manifest_gate_rejects_unknown_keys() {
     let text = r#"{

@@ -160,6 +160,7 @@ impl<'a> GraphCompiler<'a> {
         let layout = src.layout.clone();
         let own_uses = src.own_uses.clone();
         let foreign_uses = src.foreign_uses.clone();
+        let builtin_reflect = src.builtin_reflect;
         let groups = build_seed_groups(&self.programs, &self.done, owner, seeds);
         let mode = if is_decl { Mode::Decl } else { Mode::Impl };
         let out = crate::compile::compile_program_pre(
@@ -178,6 +179,7 @@ impl<'a> GraphCompiler<'a> {
             // gate (same text, same bindings) — no classification input
             // to carry
             &[],
+            builtin_reflect,
         );
         for r in &out.requests {
             self.requests.push((owner.to_string(), r.clone()));

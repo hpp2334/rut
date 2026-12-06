@@ -814,6 +814,12 @@ pub struct Ctx<'a> {
     /// inputs are this spec and the bound names' exporters
     /// ([`Ctx::extern_origins`]).
     pub own_spec: String,
+    /// This unit's manifest declares `builtin: { reflect: true }` — the
+    /// manifest gate's per-pkg key (the driver reads it off the
+    /// importing pkg's own manifest and carries it here). False closes
+    /// both spellings: the use lines (the driver's gate) and the
+    /// qualified dep-module walks (`Ctx::reflect_qualified_gate`).
+    pub builtin_reflect: bool,
     /// The module inputs (phase 3): the file layout + scope tree this
     /// compilation resolves against. Flat by default — a single-file
     /// package resolves exactly as before.
@@ -1143,6 +1149,7 @@ impl<'a> Ctx<'a> {
             frame_yield_slot: std::collections::HashMap::new(),
             allow_uses: false,
             own_spec: String::new(),
+            builtin_reflect: false,
             mods: ModInputs::flat(),
             cur_mod: String::new(),
             use_sites: std::collections::HashMap::new(),
@@ -1200,6 +1207,29 @@ impl<'a> Ctx<'a> {
         self.name(n).starts_with("__builtin_").then(|| {
             "`__builtin_*` is a compiler builtin — only core and core_host may spell it".to_string()
         })
+    }
+
+    /// The manifest gate's qualified spellings (`core::reflect::..` — a
+    /// call or value head with NO `use` line): the same per-pkg gate
+    /// the use lines answer, keyed on this unit's own manifest
+    /// ([`Ctx::builtin_reflect`]). `Some(msg)` — the gate diagnostic —
+    /// when the head names the core pkg, the path names its `reflect`
+    /// module, and the pkg has not declared the capability. Declared
+    /// (or any other path) walks as usual.
+    pub fn reflect_qualified_gate(
+        &self,
+        head: IdentId,
+        path: &[rut_ast::PathSeg],
+    ) -> Option<String> {
+        if self.builtin_reflect || self.name(head) != "core" {
+            return None;
+        }
+        path.iter()
+            .any(|s| self.name(s.name.ident) == "reflect")
+            .then(|| {
+                "`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"
+                    .to_string()
+            })
     }
 
     // ---- file-module resolution helpers (phase 3) ----

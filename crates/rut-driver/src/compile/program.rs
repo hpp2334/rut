@@ -140,6 +140,7 @@ pub(crate) fn compile_program_pre(
         String,
         std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>,
     )],
+    builtin_reflect: bool,
 ) -> ProgramOutput {
     compile_program_inner(
         parsed,
@@ -152,6 +153,7 @@ pub(crate) fn compile_program_pre(
         own_uses,
         foreign_uses,
         dep_decls,
+        builtin_reflect,
     )
 }
 
@@ -196,6 +198,7 @@ fn compile_program_inner(
         String,
         std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>,
     )],
+    builtin_reflect: bool,
 ) -> ProgramOutput {
     let fail = |diags: Vec<Diag>| ProgramOutput {
         diags,
@@ -259,6 +262,11 @@ fn compile_program_inner(
     // pass re-interns trait and method names), so the snapshot keeps
     // every read answering v1's question against v1's word.
     ctx.allow_uses = allow_uses;
+    // the manifest gate's per-pkg key (the importing pkg's own
+    // `builtin.reflect`): closes both spellings — the use lines (the
+    // graph validation's gate) and the qualified dep-module walks
+    // (`reflect_qualified_gate`) plus the ambient tree strip below
+    ctx.builtin_reflect = builtin_reflect;
     // the file-module inputs (phase 3): the file layout + scope tree
     // this unit resolves against (flat for single-file packages)
     ctx.mods = mods.clone();
@@ -1103,6 +1111,14 @@ fn compile_program_inner(
             }
             if !has_rows {
                 continue; // a flat dep — no module path can root inside
+            }
+            // the manifest gate's mount half (the conditional mount,
+            // keyed per importing pkg): an undeclared pkg's view of
+            // core carries no `reflect` module — every qualified
+            // spelling misses at the walk, exactly as the use lines do
+            // (the checker's gate carries the message)
+            if !builtin_reflect && head.as_str() == crate::core::CORE_PKG {
+                tree.children.remove(&ctx.intern("reflect"));
             }
             // the pkg-name root binds AMBIENT: the fully-qualified
             // path (`calc::math::sqrt(x)`) is the manifest's own

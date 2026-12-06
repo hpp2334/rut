@@ -11,7 +11,7 @@
 //! pub host fn __select2_yield(f: opaque, cx: opaque);         // arm / arbitrate
 //! pub host fn __select_all(cohort: opaque) -> opaque;         // cohort race mint
 //! pub host fn __select_all_yield(f: opaque, cx: opaque);      // arm / arbitrate
-//! pub host fn __completer(ty: u32) -> opaque;                 // manual mint
+//! pub host fn __completer<T>() -> opaque;                    // manual mint
 //! pub host fn __resolve(f: opaque, v: opaque) -> bool;        // settle + wake
 //! pub host fn __completer_yield(f: opaque, cx: opaque);       // cancelled retire
 //! ```

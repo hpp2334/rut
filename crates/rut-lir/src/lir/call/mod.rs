@@ -1127,6 +1127,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         expected: Option<TypeId>,
         sp: rut_lexer::span::Span,
     ) -> Option<TcResult<TypeId>> {
+        // the manifest gate rides FIRST: a qualified `core::reflect::..`
+        // head with no `use` line is the same per-pkg gate the use
+        // lines answer — the walk never sees the module
+        if let Some(msg) = self
+            .ctx
+            .reflect_qualified_gate(segs[0].name.ident, &segs[1..])
+        {
+            self.ctx.err(sp, msg);
+            return Some(Err(()));
+        }
         let mut m = self.ctx.extern_mod(segs[0].name.ident)?;
         // the qualified spelling folds exactly like the bare one
         // (`core::ty::is_same_type<T, U>(..)`)

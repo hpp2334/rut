@@ -1249,6 +1249,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         segs: &[PathSeg],
         sp: rut_lexer::span::Span,
     ) -> Option<TcResult<TypeId>> {
+        // the manifest gate rides FIRST (the value twin of the call
+        // lane's): a qualified `core::reflect::..` head with no `use`
+        // line is the per-pkg gate, never the walk
+        if let Some(msg) = self
+            .ctx
+            .reflect_qualified_gate(segs[0].name.ident, &segs[1..])
+        {
+            self.ctx.err(sp, msg);
+            return Some(Err(()));
+        }
         let mut m = self.ctx.extern_mod(segs[0].name.ident)?;
         let walked = |up_to: usize| -> String {
             segs[..up_to]

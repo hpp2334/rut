@@ -122,6 +122,9 @@ pub(super) struct UnitSrc {
     /// the cross-package re-export hand-offs (`(file, leaf, row path)`)
     /// — the replay binds the same dependency surface rows
     pub(super) foreign_uses: Vec<(String, String, Vec<String>)>,
+    /// the manifest gate's per-pkg key this unit compiled with — the
+    /// replay re-reads the same gate
+    pub(super) builtin_reflect: bool,
 }
 
 impl<'a> GraphCompiler<'a> {
@@ -689,6 +692,9 @@ impl<'a> GraphCompiler<'a> {
             &own_uses,
             &foreign_reexports,
             &dep_tables,
+            // the manifest gate's per-pkg key: read off THIS unit's own
+            // manifest
+            module.manifest.builtin.reflect,
         );
         for r in &out.requests {
             self.requests.push((spec.to_string(), r.clone()));
@@ -720,6 +726,7 @@ impl<'a> GraphCompiler<'a> {
                 layout,
                 own_uses,
                 foreign_uses: foreign_reexports,
+                builtin_reflect: module.manifest.builtin.reflect,
             },
         );
         let idx = self.programs.len();
