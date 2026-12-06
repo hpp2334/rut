@@ -781,6 +781,49 @@ fn str_type_methods_complete_after_colon_colon_only() {
     );
 }
 
+#[test]
+fn float_receiver_completes_the_math_surface() {
+    // the embedded core's `primitive f64`/`f32` bodies supply the
+    // member list — the receiver tier offers every float math member;
+    // all take `self`, so `f64::` offers NOTHING (the `::` tier's
+    // takes_self skip — no type-method exists on the floats)
+    let mut s = S::boot();
+    let src = "fn f(x: f64) -> f64 { return x.sq; }\n";
+    let items = s.complete_at("file:///t/main.rut", src, "x.sq", 1);
+    let ls = labels(&items);
+    assert!(ls.contains(&"sqrt"), "the f64 receiver offers sqrt: {ls:?}");
+    // the full surface rides the receiver tier — sqrt..signum, 27 rows
+    let src = "fn f(x: f64) -> f64 { return x. }\n";
+    let items = s.complete_at("file:///t/main.rut", src, "x.", 1);
+    let ls = labels(&items);
+    for want in [
+        "sqrt", "floor", "ceil", "round", "trunc", "exp", "ln", "log2", "log10", "sin", "cos",
+        "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "pow", "atan2", "hypot", "copysign",
+        "fma", "abs", "min", "max", "signum",
+    ] {
+        assert!(
+            ls.contains(&want),
+            "the receiver tier offers `{want}`: {ls:?}"
+        );
+    }
+    // the f32 twin: the same shape, the width the receiver's
+    let src = "fn f(x: f32) -> f32 { return x.h; }\n";
+    let items = s.complete_at("file:///t/main.rut", src, "x.h", 1);
+    let ls = labels(&items);
+    assert!(
+        ls.contains(&"hypot"),
+        "the f32 receiver offers hypot: {ls:?}"
+    );
+    // `f64::` offers nothing — every member takes `self`
+    let src = "fn f() -> f64 { let a = f64::; return a; }\n";
+    let items = s.complete_at("file:///t/main.rut", src, "f64::", 1);
+    assert!(
+        items.is_empty(),
+        "`f64::` offers nothing (all members take self): {:?}",
+        labels(&items)
+    );
+}
+
 // ---- the use-path tiers ----
 
 #[test]

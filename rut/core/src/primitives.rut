@@ -4,7 +4,10 @@
 // lowered by rut-lir; the checker validates each declared member against
 // that lowering table.
 //
-// `f32`/`f64`/`bool`/`nil` declare no member body.
+// `bool`/`nil` declare no member body; the float primitives declare
+// the float math surface (`sqrt`..`signum`), engine-executed — the
+// checker validates each member against the per-width lowering table.
+// The math CONSTANTS live one module down (`math.rut`).
 
 primitive str {
     fn len(self) -> i32; // codepoints
@@ -129,6 +132,70 @@ primitive u64 {
     fn checked_add(self, y: u64) -> (u64, bool);
     fn checked_sub(self, y: u64) -> (u64, bool);
     fn checked_mul(self, y: u64) -> (u64, bool);
+}
+
+// The float math surface: ambient by kind like every primitive member —
+// `x.sqrt()` needs no `use`, the width is the receiver's. `atan2`'s
+// receiver is the `y` of `atan2(y, x)`; `fma` is `mul_add`; `signum`
+// keeps the JS `Math.sign` law (±0 stay 0, NaN passes through).
+primitive f64 {
+    fn sqrt(self) -> f64;
+    fn floor(self) -> f64;
+    fn ceil(self) -> f64;
+    fn round(self) -> f64;
+    fn trunc(self) -> f64;
+    fn exp(self) -> f64;
+    fn ln(self) -> f64;
+    fn log2(self) -> f64;
+    fn log10(self) -> f64;
+    fn sin(self) -> f64;
+    fn cos(self) -> f64;
+    fn tan(self) -> f64;
+    fn asin(self) -> f64;
+    fn acos(self) -> f64;
+    fn atan(self) -> f64;
+    fn sinh(self) -> f64;
+    fn cosh(self) -> f64;
+    fn tanh(self) -> f64;
+    fn pow(self, y: f64) -> f64;
+    fn atan2(self, x: f64) -> f64;
+    fn hypot(self, y: f64) -> f64;
+    fn copysign(self, y: f64) -> f64;
+    fn fma(self, y: f64, z: f64) -> f64;
+    fn abs(self) -> f64;
+    fn min(self, y: f64) -> f64;
+    fn max(self, y: f64) -> f64;
+    fn signum(self) -> f64;
+}
+
+primitive f32 {
+    fn sqrt(self) -> f32;
+    fn floor(self) -> f32;
+    fn ceil(self) -> f32;
+    fn round(self) -> f32;
+    fn trunc(self) -> f32;
+    fn exp(self) -> f32;
+    fn ln(self) -> f32;
+    fn log2(self) -> f32;
+    fn log10(self) -> f32;
+    fn sin(self) -> f32;
+    fn cos(self) -> f32;
+    fn tan(self) -> f32;
+    fn asin(self) -> f32;
+    fn acos(self) -> f32;
+    fn atan(self) -> f32;
+    fn sinh(self) -> f32;
+    fn cosh(self) -> f32;
+    fn tanh(self) -> f32;
+    fn pow(self, y: f32) -> f32;
+    fn atan2(self, x: f32) -> f32;
+    fn hypot(self, y: f32) -> f32;
+    fn copysign(self, y: f32) -> f32;
+    fn fma(self, y: f32, z: f32) -> f32;
+    fn abs(self) -> f32;
+    fn min(self, y: f32) -> f32;
+    fn max(self, y: f32) -> f32;
+    fn signum(self) -> f32;
 }
 
 // The keyed table: the language's one ambient map. A set is the unit map

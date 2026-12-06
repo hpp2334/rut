@@ -818,8 +818,9 @@ fn primitive_type_token_hover() {
     // M7, post re-spell: `i32` in type position renders the rich DECL
     // — the width declares a body now, and a surface decl wins over
     // the static blurb (the same precedence `str` pins below). The
-    // body-less primitives (`bool`, the floats) keep the blurb —
-    // pinned by primitive_bool_and_float_hover.
+    // body-less primitives (`bool`) keep the blurb — pinned by
+    // primitive_bool_and_float_hover; the floats declare the math
+    // surface now, so they ride the rich decl too.
     let mut s = S::boot();
     let src = "fn f(x: i32) -> i32 { return x; }\n";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "i32", 1));
@@ -845,8 +846,12 @@ fn primitive_bool_and_float_hover() {
     let src = "fn f(b: bool, w: f64) -> f64 { return w; }\n";
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "bool", 1));
     assert!(md.contains("true` / `false"), "{md}");
+    // the floats declare the math surface now — the rich DECL wins
+    // (the same precedence i32 pins above); the members render
     let md = markdown(s.hover_at("file:///t/hov.rut", src, "f64", 1));
-    assert!(md.contains("binary64"), "{md}");
+    assert!(md.contains("primitive f64 {"), "{md}");
+    assert!(md.contains("fn sqrt(self) -> f64"), "{md}");
+    assert!(md.contains("fn signum(self) -> f64"), "{md}");
 }
 
 #[test]

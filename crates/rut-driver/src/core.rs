@@ -33,6 +33,7 @@ const CORE_FUTURE: &str = include_str!("../../../rut/core/src/future.rut");
 const CORE_RUN_CONTEXT: &str = include_str!("../../../rut/core/src/run_context.rut");
 const CORE_DISPOSAL: &str = include_str!("../../../rut/core/src/disposal.rut");
 const CORE_CODEC: &str = include_str!("../../../rut/core/src/codec.rut");
+const CORE_MATH: &str = include_str!("../../../rut/core/src/math.rut");
 
 const CORE_HOST_MANIFEST: &str = include_str!("../../../rut/core_host/rut.jsonc");
 const CORE_HOST_DECL: &str = include_str!("../../../rut/core_host/src/core.d.rut");
@@ -49,6 +50,7 @@ pub const CORE_FILES: &[(&str, &str)] = &[
     ("src/run_context.rut", CORE_RUN_CONTEXT),
     ("src/disposal.rut", CORE_DISPOSAL),
     ("src/codec.rut", CORE_CODEC),
+    ("src/math.rut", CORE_MATH),
 ];
 
 /// Every embedded file of the `core_host` package: `(store-relative
@@ -72,6 +74,7 @@ pub(crate) fn core_pkg() -> Mounted {
         ("run_context", CORE_RUN_CONTEXT, Vis::Pub),
         ("disposal", CORE_DISPOSAL, Vis::Pub),
         ("codec", CORE_CODEC, Vis::Pub),
+        ("math", CORE_MATH, Vis::Pub),
     ] {
         mods.insert(
             path.to_string(),

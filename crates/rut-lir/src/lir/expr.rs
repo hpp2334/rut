@@ -1824,9 +1824,24 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
     ) -> TcResult<u16> {
         // the shape gate is the CHECK layer's (`check::inst::compile_module_consts`,
         // the message the book quotes) — this arm never fires on a program
-        // that reached codegen
+        // that reached codegen. A float literal's exact bit-level negation
+        // rides too (the surface fold's `const_lit_bits` law — `-inf`
+        // and `-0.0` included; the sign flip, nothing computed).
         let lit = match init {
             ExprRef::Lit(lh) => lh.get(self.ctx.ast).lit.clone(),
+            ExprRef::Unary(h) => {
+                let n = h.get(self.ctx.ast);
+                if n.op != UnOp::Neg {
+                    return Err(());
+                }
+                let ExprRef::Lit(lh) = n.expr else {
+                    return Err(());
+                };
+                match lh.get(self.ctx.ast).lit.clone() {
+                    Lit::Float(b, sfx) => Lit::Float((-f64::from_bits(b)).to_bits(), sfx),
+                    _ => return Err(()),
+                }
+            }
             _ => return Err(()),
         };
         match lit {

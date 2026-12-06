@@ -2136,6 +2136,58 @@ entry fn main() -> nil {
 }
 
 #[test]
+fn core_math_consts_run() {
+    // core's `math` module: the 14 f64 constants ride the ordinary
+    // module-const machinery — import-gated (`use core::math::{ PI }`)
+    // or qualified (`core::math::PI`), never ambient; the bare name is
+    // refused with the fix named. (f64-only — the width falls out of
+    // the float members, not the constants.)
+    let with = r#"
+use core::math::{ PI, E };
+entry fn main() -> nil {
+    let log = Logger::new("math");
+    log.info(f"{PI} {E} {PI == 3.141592653589793} {E == 2.718281828459045}");
+    log.info(f"{core::math::SQRT_2} {core::math::TAU}");
+}
+"#;
+    let (lines, trap, _) = run_case(with, 1_000_000);
+    assert_eq!(trap, None);
+    assert_eq!(
+        lines,
+        vec![
+            "3.141592653589793 2.718281828459045 true true",
+            "1.4142135623730951 6.283185307179586",
+        ]
+    );
+
+    // the qualified form roots at the pkg name — no `use` at all
+    let qualified = r#"
+entry fn main() -> nil {
+    Logger::new("fq").info(f"{core::math::PI} {core::math::LN_2}");
+}
+"#;
+    let (lines, trap, _) = run_case(qualified, 1_000_000);
+    assert_eq!(trap, None);
+    assert_eq!(lines, vec!["3.141592653589793 0.6931471805599453"]);
+
+    // without the use, the bare name does not resolve — the prelude is
+    // never ambient
+    let bare = r#"
+entry fn main() -> nil {
+    let x = PI;
+}
+"#;
+    let out = compile_bare(bare, "main");
+    assert!(
+        out.graph.diags.iter().any(|d| d
+            .msg
+            .contains("`PI` is not bound — no `use` statement names it")),
+        "the bare name must be diagnosed with the fix: {:?}",
+        out.graph.diags
+    );
+}
+
+#[test]
 fn generic_interface_dispatch() {
     // `Wrap<i32>` — one interface id per type-argument list, satisfied
     // structurally: B's inherent impl carries the member, the
