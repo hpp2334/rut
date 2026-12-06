@@ -9,6 +9,7 @@ use super::*;
 mod array;
 mod bytes;
 pub(super) mod core_host;
+mod float;
 mod map;
 mod str;
 mod trace;
@@ -48,6 +49,63 @@ impl Vm {
             | Nat::TableRemove
             | Nat::TableLen
             | Nat::TableEntries => self.call_map_nat(nat, recv, args, dst),
+            // the float math surface — the f64 rows and their f32 twins
+            // (the float primitives' own member surface; the width
+            // rides the nat)
+            Nat::F64Sqrt
+            | Nat::F64Floor
+            | Nat::F64Ceil
+            | Nat::F64Round
+            | Nat::F64Trunc
+            | Nat::F64Exp
+            | Nat::F64Ln
+            | Nat::F64Log2
+            | Nat::F64Log10
+            | Nat::F64Sin
+            | Nat::F64Cos
+            | Nat::F64Tan
+            | Nat::F64Asin
+            | Nat::F64Acos
+            | Nat::F64Atan
+            | Nat::F64Sinh
+            | Nat::F64Cosh
+            | Nat::F64Tanh
+            | Nat::F64Pow
+            | Nat::F64Atan2
+            | Nat::F64Hypot
+            | Nat::F64Copysign
+            | Nat::F64Fma
+            | Nat::F64Abs
+            | Nat::F64Min
+            | Nat::F64Max
+            | Nat::F64Signum
+            | Nat::F32Sqrt
+            | Nat::F32Floor
+            | Nat::F32Ceil
+            | Nat::F32Round
+            | Nat::F32Trunc
+            | Nat::F32Exp
+            | Nat::F32Ln
+            | Nat::F32Log2
+            | Nat::F32Log10
+            | Nat::F32Sin
+            | Nat::F32Cos
+            | Nat::F32Tan
+            | Nat::F32Asin
+            | Nat::F32Acos
+            | Nat::F32Atan
+            | Nat::F32Sinh
+            | Nat::F32Cosh
+            | Nat::F32Tanh
+            | Nat::F32Pow
+            | Nat::F32Atan2
+            | Nat::F32Hypot
+            | Nat::F32Copysign
+            | Nat::F32Fma
+            | Nat::F32Abs
+            | Nat::F32Min
+            | Nat::F32Max
+            | Nat::F32Signum => self.call_float_nat(nat, recv, args, dst),
             // The trace family moved behind the `core_host` rows (the
             // engine is a host pkg): the compiler emits the host call,
             // never a native. These arms are unreachable vocabulary

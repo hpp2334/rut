@@ -588,11 +588,15 @@ fn version_gate_rejects_stale_artifacts() {
     // are withdrawn — the v12 precedent)
     // v33 is the one-construction law — the surface type row drops its
     // `newtype` byte (the positional one-field decl is gone; no call form
-    // exists — construction is a struct method or a record literal)
-    assert_eq!(
-        VERSION, 33,
-        "the one-construction squash owns this VERSION bump"
-    );
+    // exists — construction is a struct method or a record literal);
+    // v34 is the float math law — the float primitives' own ambient
+    // member surface (the 54 float `Nat` rows append at the tail, tags
+    // 26..79 — compatible alone; the 27 member names `sqrt`..`signum`
+    // append at `WELL_KNOWN`'s tail, and THAT is the bump: the name
+    // table serializes only the instance-local tail with the
+    // well-known range implied by the format, so the append re-bases
+    // every local id an old artifact carries)
+    assert_eq!(VERSION, 34, "the float math law owns this VERSION bump");
     let out = compiled(
         "gate",
         "entry fn main() -> i64 { let a: [?i64] = [nil; 2]; a[0] = 1; let x = a[0]!; return x; }",
