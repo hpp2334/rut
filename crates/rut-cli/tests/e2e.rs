@@ -1911,6 +1911,129 @@ entry fn main() -> nil {
 }
 
 #[test]
+fn float_member_surface_runs() {
+    // the float primitives' own ambient member surface (compiler-
+    // lowered to the per-width `Nat` rows): `x.sqrt()` — the width is
+    // the receiver's, no `use`, no package. The `atan2` receiver is
+    // the `y` of `atan2(y, x)`; `fma` is `mul_add`; `signum` keeps the
+    // JS `Math.sign` law (±0 stay 0, NaN passes through).
+    let src = r#"
+use core::{NAN};
+entry fn main() -> nil {
+    let log = Logger::new("f64");
+    // the unary libm rows
+    log.info(f"{4.0f64.sqrt()} {2.7f64.floor()} {2.2f64.ceil()} {2.5f64.round()} {(-2.5f64).round()} {(-2.7f64).trunc()}");
+    log.info(f"{0.0f64.exp()} {1.0f64.ln()} {8.0f64.log2()} {1000.0f64.log10()}");
+    log.info(f"{0.0f64.sin()} {0.0f64.cos()}");
+    // the binary members — the receiver leads, `atan2`'s receiver-y order
+    log.info(f"{3.0f64.pow(2.0)} {(1.0f64).atan2(0.0)} {3.0f64.hypot(4.0)} {3.0f64.copysign(-1.0)}");
+    // the ternary fma + the helpers
+    log.info(f"{2.0f64.fma(3.0, 4.0)} {(-2.5f64).abs()} {1.0f64.min(2.0)} {1.0f64.max(2.0)}");
+    log.info(f"{2.0f64.sqrt()} {4.0f64.sqrt()}");
+    // the JS signum law over ±x / ±0 / NaN
+    log.info(f"{4.5f64.signum()} {(-3.5f64).signum()} {0.0f64.signum()} {(-0.0f64).signum()} {NAN.signum()}");
+}
+"#;
+    let (lines, trap, _) = run_case(src, 2_000_000);
+    assert_eq!(trap, None);
+    assert_eq!(
+        lines,
+        vec![
+            "2 2 3 3 -3 -2",
+            "1 0 3 3",
+            "0 1",
+            "9 1.5707963267948966 5 -3",
+            "10 2.5 1 2",
+            "1.4142135623730951 2",
+            "1 -1 0 0 NaN",
+        ]
+    );
+}
+
+#[test]
+fn float_member_f32_twins_run() {
+    // the widen law: the slot is f64 at rest, the width rides the op —
+    // unsuffixed literals default f32, so `2.0.sqrt()` IS the f32 row,
+    // and its answer prints f32-rounded (distinct from the f64 one).
+    let src = r#"
+entry fn main() -> nil {
+    let log = Logger::new("f32");
+    log.info(f"{2.0.sqrt()} {(-2.5).abs()} {1.0.min(2.0)} {1.0.max(2.0)}");
+    log.info(f"{3.0.pow(2.0)} {3.0.copysign(-1.0)} {2.0.fma(3.0, 4.0)} {3.0.hypot(4.0)}");
+    log.info(f"{(-3.5).signum()} {0.0.signum()} {2.7.floor()} {2.2.ceil()}");
+    // the width survives the boundary: 0.1f32 rounds differently from
+    // 0.1f64, and sqrt(x*x) comes back f32-rounded
+    let x: f32 = 0.1;
+    let r: f32 = (x * x).sqrt();
+    log.info(f"{x} {r}");
+}
+"#;
+    let (lines, trap, _) = run_case(src, 1_000_000);
+    assert_eq!(trap, None);
+    assert_eq!(
+        lines,
+        vec!["1.4142135 2.5 1 2", "9 -3 10 5", "-1 0 2 3", "0.1 0.1",]
+    );
+}
+
+#[test]
+fn float_member_arity_and_type_refuse() {
+    // wrong arg count — the unary members take none
+    let out = compile_bare(
+        r#"entry fn main() -> nil { let x = 4.0f64.sqrt(1.0); }"#,
+        "main",
+    );
+    assert!(
+        out.graph
+            .diags
+            .iter()
+            .any(|d| d.msg.contains("`x.sqrt()` takes no arguments")),
+        "the arity miss must be diagnosed: {:?}",
+        out.graph.diags
+    );
+    // wrong arg width — a genuinely `f32` argument on an `f64`
+    // receiver (an unsuffixed LITERAL adapts to the receiver's width,
+    // so the pin needs the variable)
+    let out = compile_bare(
+        r#"entry fn main() -> nil { let y: f32 = 2.0; let x = 4.0f64.pow(y); }"#,
+        "main",
+    );
+    assert!(
+        out.graph.diags.iter().any(|d| d
+            .msg
+            .contains("`x.pow(y)` takes one `f64` argument — the receiver's width")),
+        "the width miss must be diagnosed: {:?}",
+        out.graph.diags
+    );
+    // unknown member — the miss names the surface
+    let out = compile_bare(
+        r#"entry fn main() -> nil { let x = 4.0f64.isqrt(); }"#,
+        "main",
+    );
+    assert!(
+        out.graph.diags.iter().any(|d| d
+            .msg
+            .contains("`f64` has no method `isqrt` — its members are the float math surface:")),
+        "the member miss must be diagnosed: {:?}",
+        out.graph.diags
+    );
+    // surplus generics — the pre-existing closed-contract gate covers
+    // the float receivers (`x.sqrt<f64>()` refuses; no re-arm)
+    let out = compile_bare(
+        r#"entry fn main() -> nil { let x = 4.0f64.sqrt<f64>(); }"#,
+        "main",
+    );
+    assert!(
+        out.graph
+            .diags
+            .iter()
+            .any(|d| d.msg.contains("`sqrt` takes 0 type argument(s), 1 given")),
+        "the surplus generics must be diagnosed: {:?}",
+        out.graph.diags
+    );
+}
+
+#[test]
 fn case_f32_math_surface() {
     // the f32 members of the generic surface: unsuffixed float
     // literals default to f32, so `sqrt(2.0)` IS the f32 member — the

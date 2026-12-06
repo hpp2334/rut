@@ -260,6 +260,39 @@ pub const WELL_KNOWN: &[&str] = &[
     // renumbered).
     "typeid", // TYPEID
     "typeof", // TYPEOF
+    // the float math surface — the `primitive f32`/`f64` bodies' 27
+    // member names (the members the engine lowers to the per-width
+    // `Nat` rows; `float_member` is the table). Well-known so every
+    // interner agrees on the method-table keys, like the integers'
+    // numeric-method block above. Appended at the END (interner ids
+    // are wire vocabulary — append-only, never renumbered).
+    "sqrt",     // SQRT
+    "floor",    // FLOOR
+    "ceil",     // CEIL
+    "round",    // ROUND
+    "trunc",    // TRUNC
+    "exp",      // EXP
+    "ln",       // LN
+    "log2",     // LOG2
+    "log10",    // LOG10
+    "sin",      // SIN
+    "cos",      // COS
+    "tan",      // TAN
+    "asin",     // ASIN
+    "acos",     // ACOS
+    "atan",     // ATAN
+    "sinh",     // SINH
+    "cosh",     // COSH
+    "tanh",     // TANH
+    "pow",      // POW
+    "atan2",    // ATAN2
+    "hypot",    // HYPOT
+    "copysign", // COPYSIGN
+    "fma",      // FMA
+    "abs",      // ABS
+    "min",      // MIN
+    "max",      // MAX
+    "signum",   // SIGNUM
 ];
 
 /// The well-known symbols — ids into [`WELL_KNOWN`], meaningful in every
@@ -402,6 +435,36 @@ pub const OPT_OPAQUE: IdentId = IdentId(87);
 // ids are wire vocabulary).
 pub const TYPEID: IdentId = IdentId(95);
 pub const TYPEOF: IdentId = IdentId(96);
+// the float math surface — the `primitive f32`/`f64` bodies' member
+// names (the float members' one lowering table is
+// `crate::binary::float_member`); appended: ids are wire vocabulary
+pub const SQRT: IdentId = IdentId(97);
+pub const FLOOR: IdentId = IdentId(98);
+pub const CEIL: IdentId = IdentId(99);
+pub const ROUND: IdentId = IdentId(100);
+pub const TRUNC: IdentId = IdentId(101);
+pub const EXP: IdentId = IdentId(102);
+pub const LN: IdentId = IdentId(103);
+pub const LOG2: IdentId = IdentId(104);
+pub const LOG10: IdentId = IdentId(105);
+pub const SIN: IdentId = IdentId(106);
+pub const COS: IdentId = IdentId(107);
+pub const TAN: IdentId = IdentId(108);
+pub const ASIN: IdentId = IdentId(109);
+pub const ACOS: IdentId = IdentId(110);
+pub const ATAN: IdentId = IdentId(111);
+pub const SINH: IdentId = IdentId(112);
+pub const COSH: IdentId = IdentId(113);
+pub const TANH: IdentId = IdentId(114);
+pub const POW: IdentId = IdentId(115);
+pub const ATAN2: IdentId = IdentId(116);
+pub const HYPOT: IdentId = IdentId(117);
+pub const COPYSIGN: IdentId = IdentId(118);
+pub const FMA: IdentId = IdentId(119);
+pub const ABS: IdentId = IdentId(120);
+pub const MIN: IdentId = IdentId(121);
+pub const MAX: IdentId = IdentId(122);
+pub const SIGNUM: IdentId = IdentId(123);
 // the one-sequence law's removal member (`a.pop()`); appended: ids are
 // wire vocabulary
 pub const POP: IdentId = IdentId(88);
@@ -585,6 +648,34 @@ mod tests {
             // the type vocabulary's two spellings
             ("typeid", TYPEID),
             ("typeof", TYPEOF),
+            // the float math surface
+            ("sqrt", SQRT),
+            ("floor", FLOOR),
+            ("ceil", CEIL),
+            ("round", ROUND),
+            ("trunc", TRUNC),
+            ("exp", EXP),
+            ("ln", LN),
+            ("log2", LOG2),
+            ("log10", LOG10),
+            ("sin", SIN),
+            ("cos", COS),
+            ("tan", TAN),
+            ("asin", ASIN),
+            ("acos", ACOS),
+            ("atan", ATAN),
+            ("sinh", SINH),
+            ("cosh", COSH),
+            ("tanh", TANH),
+            ("pow", POW),
+            ("atan2", ATAN2),
+            ("hypot", HYPOT),
+            ("copysign", COPYSIGN),
+            ("fma", FMA),
+            ("abs", ABS),
+            ("min", MIN),
+            ("max", MAX),
+            ("signum", SIGNUM),
         ];
         for (text, id) in cases {
             assert_eq!(WELL_KNOWN.get(id.0 as usize), Some(text), "id {id:?}");

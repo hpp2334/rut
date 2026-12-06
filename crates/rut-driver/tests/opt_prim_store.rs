@@ -591,7 +591,14 @@ fn version_gate_rejects_stale_artifacts() {
     // exists — construction is a struct method or a record literal)
     // v34 is the const field law — each `Data` field row gains one byte
     // after the vis byte (a v33 row shifts every following byte)
-    assert_eq!(VERSION, 34, "the const field byte owns this VERSION bump");
+    // v35 is the float math law — the float primitives' own ambient
+    // member surface (the 54 float `Nat` rows append at the tail, tags
+    // 26..79 — compatible alone; the 27 member names `sqrt`..`signum`
+    // append at `WELL_KNOWN`'s tail, and THAT is the bump: the name
+    // table serializes only the instance-local tail with the
+    // well-known range implied by the format, so the append re-bases
+    // every local id an old artifact carries)
+    assert_eq!(VERSION, 35, "the float math law owns this VERSION bump (v34 is the const field law's)");
     let out = compiled(
         "gate",
         "entry fn main() -> i64 { let a: [?i64] = [nil; 2]; a[0] = 1; let x = a[0]!; return x; }",
