@@ -159,8 +159,10 @@ the total output.
 
 ### One gated name
 
-`NAN` is core's single constant, deliberately name-explicit:
-`use core::{ NAN };`. The float constants live in `calc`.
+`NAN` is core's one root constant, deliberately name-explicit:
+`use core::{ NAN };`. The rest of the float family lives one module
+down, in core's `math` — `use core::math::{ PI }` or qualified
+`core::math::PI`.
 
 ## `[T]` — the builtin sequence
 
@@ -340,7 +342,7 @@ Every `out = f"{out}{chunk}"` loop copies the whole prefix each time;
 the builder appends into one growable cell and copies once, at
 `build()`.
 
-## `calc` — float math
+## Float math — the primitives' own members
 
 ```rut
 use ink::{ Logger };
@@ -365,15 +367,15 @@ sqrt=1.4142135623730951 sqrt_f=1.4142135 pi=3.141592653589793
 abs=2 min=3 max=7 signum=-1
 ```
 
-The surface is `calc`'s `math` module: bind it and reach the members
-qualified (`math::sqrt(x)`), or spell the path fully qualified
-(`calc::math::sqrt(x)`, no `use`). Every member is a closed-union
-generic (`sqrt<T requires f32 | f64>`) — the width falls out of the
-argument, or an explicit `math::sqrt<f32>(x)` spells it. The constants
-are `calc_host`'s SURFACE CONSTS (`pub const PI: f64 = ..;` rows in its
-declaration file) re-exported through the module's `pub use` (callers
-never touch the host package). The integer ladder
-is *not* here — those are core's, always available.
+There is no package and no `use` here either: float math is the float
+primitives' own ambient member surface — `x.sqrt()` reads like
+`s.len()`, the width is the receiver's (`2.0f64.sqrt()` is the f64
+row, `2.0.sqrt()` the f32 row — unsuffixed literals default f32), and
+the engine executes every call as a per-width native. The full member
+table, the `atan2`/`fma`/`signum` laws, and the constants live in
+[the stdlib reference](../reference/stdlib.md#the-float-math-surface).
+The integer ladder earlier in this chapter is the same shape — members
+on the primitive's own body, always available.
 
 ## `json` — encode and decode
 

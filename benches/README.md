@@ -3573,7 +3573,8 @@ this section is the only committed artifact.
   `refcolumn` twin was reverted with its batch's verdict),
   `json-decode` (it mounts `ink` for the logger), and `crossing-nop` (it
   mounts `bench-cross`, the phase-0 crossing-tax pkg). The bench
-  runtimes install the host halves (math + the logger) as usual;
+  runtimes install the host halves the workloads mount (the logger)
+  as usual;
   `rut-bench-probe` additionally binds the nmap and bench-cross hosts
   only when the program's dep graph declares them (the
   host-surface check is exact in both directions — `docs/src/reference/module-binary.md`).

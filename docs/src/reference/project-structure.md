@@ -24,18 +24,18 @@ the resolution laws, and where everything lives in the toolchain tree.
   "name": "greet"
 }
 
-// rut/calc_host/rut.jsonc — a pure declaration surface (a host pkg);
-// the spelled surface resolves under src/ (the file is src/calc.d.rut)
+// rut/strbuild_host/rut.jsonc — a pure declaration surface (a host pkg);
+// the spelled surface resolves under src/ (the file is src/strbuild_host.d.rut)
 {
-  "name": "calc_host",
+  "name": "strbuild_host",
   "type": "host",
-  "entry": { "type": "./calc.d.rut" }
+  "entry": { "type": "./strbuild_host.d.rut" }
 }
 
 // the same surface, the default-root spelling: src/mod.d.rut IS the
-// root — entry.type is optional on a host pkg
+// root — entry.type is optional on a host pkg (http_host's shape)
 {
-  "name": "calc_host",
+  "name": "http_host",
   "type": "host"
 }
 
@@ -71,9 +71,9 @@ pair into the packed manifest at the pack door, the bundle reader
 gates on it, and a directory manifest carrying it is unusual but
 harmless and legal. Two keys are **retired** and refuse loudly —
 everywhere, nothing grandfathered — each error naming the fix:
-`consts` (declare `pub const NAME: f64 = <literal>;` in
-the surface instead — see [Host fns and declaration
-files](host-fns.md)), and `namespace` (module paths and `pub use`
+`consts` (a host surface declares `pub host fn` rows only — constants
+live in a lib module, as ordinary module consts; see [Host fns and
+declaration files](host-fns.md)), and `namespace` (module paths and `pub use`
 re-exports are the spellings).
 
 The **grammar is strict at the top level**: the keys above are all of
@@ -175,7 +175,7 @@ A `type = "host"` package has no body — but its `.d.rut` surface
 organizes as the same kind of tree. The **root surface** follows the
 same discovery law a body's `src/mod.rut` does: `src/mod.d.rut` is the
 default root (lib parity), and a spelled `entry.type` still wins,
-resolved under `src/` — `calc.d.rut`, `engine.d.rut` and every other
+resolved under `src/` — `strbuild_host.d.rut`, `net/mod.d.rut` and every other
 flat host pkg keep their custom root names, moved under the shell.
 Neither present is the loud no-entry
 error naming both spellings. `mod NAME;` in the surface file mounts
@@ -233,7 +233,7 @@ rut/
 │   ├── rut-driver/       # the run chain: Bundle, Session, Compiled; bundles, dep graph, decl
 │   ├── rut-native/       # the host half: Disk, MemDepot, HttpRemote, dir_pkgs, rut_home
 │   ├── rut-fmt/          # the formatter
-│   ├── rut-std/          # host bodies: log, math, http, async
+│   ├── rut-std/          # host bodies: log, strbuild, http, async
 │   ├── rut-wasm/         # the wasm ABI (compile/run envelope)
 │   ├── rut-lsp/          # the language core: the queries + the sealed
 │   │                     #   `doc` module (classifier, Document); the
@@ -278,10 +278,8 @@ demand:
 
 | package | shape |
 |---|---|
-| `core` | the only standard lib — the primitive set, the five structs, and the intrinsic fns, written in rut over `core_host`; auto-offered to every compilation unit |
+| `core` | the only standard lib — the primitive set (the float math members on `f32`/`f64` included), the five structs, the intrinsic fns, and the float constants, written in rut over `core_host`; auto-offered to every compilation unit |
 | `core_host` | host pkg: the engine's stateful rows (stack capture, weak cells, the run-context probes, the disposal token) — the VM binds it as a built-in; an embedder never registers it |
-| `calc` | the math surface as a normal lib (its `math` module) — generic fns over `calc_host`; a `deps`-carrying dir mounts through `dir_pkgs`, never `tree_pkg` ([stdlib](stdlib.md)) |
-| `calc_host` | host pkg: the math rows + the `PI` constants (bare at its root) — offer `rut_native::tree_pkg("calc_host")`, bind `rut_std::math::pkg()` ([stdlib](stdlib.md)) |
 | `ink_host`, `async_host`, `bench_cross` | host pkgs — flat `.d.rut` surfaces; bodies live in `rut-std` |
 | `http_host` | host pkg, the surface-tree pilot — the default `src/mod.d.rut` root over the std HTTP rows, `net/` + `stream/` mods ([project structure](#host-surface-trees)); bodies in `rut-std` |
 | `ink`, `http`, `strbuild`, `futures` | rut structs over host rows (published compiled — methods cross on the surface's inherent rows) |

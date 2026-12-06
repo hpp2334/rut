@@ -50,7 +50,7 @@ command); `build:wasm` copies them with the same curated loud-fail.
 ## Deps (the playground is a real dep consumer)
 
 Std rides the DEP lane here, nothing ambient beyond `core`: the page
-boots std-less, then fetches the eight std source zips from jsDelivr's
+boots std-less, then fetches the six std source zips from jsDelivr's
 gh lane at a **pinned commit sha** (the urls + sha256 pins baked in
 `src/lsp/std-pins.ts`, mirroring `crates/rut-cli/template/rut.lock` —
 the sha ref serves before the tag exists and is stricter after),
@@ -143,7 +143,8 @@ dropFrame(): number               // retire a parked frame (case switch,
                                   // any auto-run)
 ```
 
-The demo host exposes the logger (+ calc's math) to the guest.
+The demo host exposes the logger to the guest — float math is the
+engine's own, no host rows.
 Default budgets: 10M fuel / 4 MiB heap. Case 8 intentionally loops
 forever to demonstrate `Trap::OutOfFuel` + the resume button — at the
 default budget zero ticks fit in 10M; a raised fuel box or a Resume
@@ -169,7 +170,7 @@ src/
                          the wasm-bindgen RutLsp struct, ONE analyze call per change
     store-env.ts         the virtual $RUT_HOME + workspace (MemoryEnv), the zip
                          install lane (meta.json + unpack/ — rut install's shape)
-    std-pins.ts          the eight std rows: sha-pinned CDN urls + the lock's sha256s
+    std-pins.ts          the six std rows: sha-pinned CDN urls + the lock's sha256s
     overlay.ts           tokens+diags -> overlay spans (pure, smoke-driven)
   wasm/rut-api.d.ts      the compile/run/resume contract
   smoke/smoke-entry.ts   the smoke bundle's exports (the app's own surface)
@@ -209,8 +210,8 @@ zoom regardless; Android forgoes it (honest trade, not a silent one).
   free-form edit — executes for real, and the Output pane shows exactly
   what it produced; there is nothing to match against.
 - **The wasm host mounts a slice, not the whole std**: ink, flow,
-  futures, async_host, strbuild, json, http, calc (+math), and the
-  `ink_host`/`strbuild_host`/`calc_host` surfaces — the core prelude
+  futures, async_host, strbuild, json, http, and the
+  `ink_host`/`strbuild_host` surfaces — the core prelude
   rides free of rows, and keyed collections are the VM's primitive
   `map<K, V>` (no package). `await`
   runs against the mounted async host (`async_host` + the `futures`

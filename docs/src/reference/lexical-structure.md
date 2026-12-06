@@ -100,7 +100,7 @@ Two separators, one law:
 
 | token | role | spells |
 |---|---|---|
-| `::` | the path separator — segments of any **name-resolution** path | use paths, module positions, enum members, associated fns, dep module paths: `use pkg::a::b::{ C }`, `Light::Green`, `Rect::new(..)`, `math::sqrt(..)` |
+| `::` | the path separator — segments of any **name-resolution** path | use paths, module positions, enum members, associated fns, dep module paths: `use pkg::a::b::{ C }`, `Light::Green`, `Rect::new(..)`, `core::math::PI` |
 | `.` | **value access** on an expression | fields, instance methods, tuple indices: `p.x`, `v.push(..)`, `t.0` |
 
 A path never spells `.`; a value access never spells `::`. Qualified
