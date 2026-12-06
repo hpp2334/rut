@@ -343,20 +343,20 @@ the builder appends into one growable cell and copies once, at
 ## `calc` — float math
 
 ```rut
-use calc::{ math };
 use ink::{ Logger };
+use core::math::{ PI };
 
 entry fn main() {
-    let log = Logger::new("calc");
+    let log = Logger::new("math");
     let x: f64 = -2.0;
     let a: f64 = 3.0;
     let b: f64 = 7.0;
-    let d = math::sqrt(2.0f64);      // f64 members: sin, pow, atan2, fma, ...
-    let f = math::sqrt(2.0);         // f32 — the width falls out of the argument
-    let mx = math::max(a, b);
-    let sg = math::signum(x);
-    log.info(f"sqrt={d} sqrt_f={f} pi={math::PI}");
-    log.info(f"abs={math::abs(x)} min={math::min(a, b)} max={mx} signum={sg}");
+    let d = 2.0f64.sqrt();      // f64 members: sin, pow, atan2, fma, ...
+    let f = 2.0.sqrt();         // f32 — unsuffixed literals default f32
+    let mx = a.max(b);
+    let sg = x.signum();
+    log.info(f"sqrt={d} sqrt_f={f} pi={PI}");
+    log.info(f"abs={x.abs()} min={a.min(b)} max={mx} signum={sg}");
 }
 ```
 
@@ -458,7 +458,7 @@ byte streams — in [async: futures and await](async.md).
 ```rut
 use core::{ panic };
 use strbuild::{ StringBuilder };
-use calc::{ math };
+use core::math::{ PI };
 use ink::{ Logger };
 
 // assert is plain rut code now: the helper a package writes over panic
@@ -487,12 +487,11 @@ entry fn main() {
     let s = b.build();
     log.info(s);
 
-    // calc's generic float surface — the module qualifies the members
-    // (the width falls out of the argument); the constants ride the
-    // module's pub use re-export
-    let d = math::sqrt(2.0f64);
-    let f = math::sqrt(2.0);
-    log.info(f"sqrt2 f64~{d} f32~{f} pi={math::PI}");
+    // the float's own members — the width rides the receiver; the
+    // constants are core's module consts
+    let d = 2.0f64.sqrt();
+    let f = 2.0.sqrt();
+    log.info(f"sqrt2 f64~{d} f32~{f} pi={PI}");
 
     // assert: the bug-catcher this file wrote itself
     assert(v.len() == 2, "the array should hold two");

@@ -11,7 +11,6 @@ Parameter and return types are always written. A function whose return
 type is omitted returns nothing:
 
 ```rut
-use calc::{ math };
 use ink::{ Logger };
 
 struct Point { x: f32; y: f32 }
@@ -23,7 +22,7 @@ fn swap(xs: [i32], a: i32, b: i32) {
 }
 
 fn length(pt: Point) -> f64 {
-    return math::sqrt((pt.x * pt.x + pt.y * pt.y) as f64);
+    return ((pt.x * pt.x + pt.y * pt.y) as f64).sqrt();
 }
 
 entry fn main() {
