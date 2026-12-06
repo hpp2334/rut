@@ -611,14 +611,11 @@ pub struct Ctx<'a> {
     // decl tables
     pub enums: Vec<(IdentId, EnumDecl)>,
     pub datas: Vec<(IdentId, DataDecl)>,
-    /// the demand-recorded itable fills: every (concrete type ×
-    /// interface) pair a boxing site proved (the declaration admitted
-    /// the widen). build_vtables materializes one row per pair —
-    /// each interface member slot binding the concrete type's own
-    /// inherent member. Demand-driven (finiteness: keyed by the
-    /// spelled sites), never a registration scan.
-    pub iface_fills: Vec<(TypeId, u32)>,
-    pub iface_fill_set: std::collections::HashSet<(TypeId, u32)>,
+    /// the emitted (type, interface) declaration pairs — the ONE table
+    /// the vtable fill reads (`build_vtables` walks it wholesale, so a
+    /// declared pair fills its row even when no site ever boxes the
+    /// value as that interface)
+    pub type_impls: Vec<(TypeId, u32)>,
     /// used types' crossable declared impls (consumer-side iface ids)
     pub extern_type_impls: std::collections::HashMap<TypeId, Vec<u32>>,
     /// used generic templates' declared impl rows (iface-object TypeIds)
@@ -631,8 +628,6 @@ pub struct Ctx<'a> {
     /// for every exported generic so a factory-carried instantiation can
     /// find the inherent surface without a source spelling of the name
     pub extern_generic_templates: std::collections::HashMap<IdentId, TypeId>,
-    /// the emitted (type, interface) declaration pairs
-    pub type_impls: Vec<(TypeId, u32)>,
     /// the per-type memo behind [`Ctx::declared_impls`]
     decl_impls_cache: std::collections::HashMap<TypeId, Option<Vec<u32>>>,
     /// the interface bounds in scope for THIS unit's generic items
@@ -1107,8 +1102,6 @@ impl<'a> Ctx<'a> {
             extern_consts: std::collections::HashMap::new(),
             extern_types: std::collections::HashMap::new(),
             extern_iface_decls: std::collections::HashMap::new(),
-            iface_fills: Vec::new(),
-            iface_fill_set: std::collections::HashSet::new(),
             extern_type_impls: std::collections::HashMap::new(),
             extern_generic_impls: std::collections::HashMap::new(),
             extern_generic_impl_params: std::collections::HashMap::new(),

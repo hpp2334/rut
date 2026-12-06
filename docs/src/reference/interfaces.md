@@ -288,9 +288,10 @@ a property of the call site, fixed at compile time.
     the arms carry different concretes into one interface-typed
     binding.
 
-The itable rows are synthesized **at the boxing sites the declaration
-admitted** — the boundary that read the pair fills the row. The fill
-is not the truth of conformance; the declaration is. Origin counting
+The itable rows are synthesized **from the declarations** — every
+declared `(type × interface)` pair fills its row, whether or not a
+site boxes the value as that interface (the linker refuses a declared
+pair whose row is unfilled). Origin counting
 is conservative: any merge, indirection load, or cross-function flow
 counts as multiple. Mis-analysis cannot produce wrong code — an
 uncertain origin costs an itable hop, never a wrong static bind.

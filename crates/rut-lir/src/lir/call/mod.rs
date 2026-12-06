@@ -1168,7 +1168,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         if let TyKind::IfaceObj { iface_id } = self.ctx.types.kind(to).clone() {
             if self.ctx.declares_impl(from, iface_id) {
-                self.ctx.demand_iface_fill(from, iface_id);
                 return true;
             }
             let msg = self.ctx.impl_refusal(from, iface_id);
@@ -1305,9 +1304,9 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             self.ctx.err(sp, msg);
             return false;
         }
-        for &origin in &origins {
-            self.ctx.demand_iface_fill(origin, to_if);
-        }
+        // no fill demand here — the declared-fill table is complete at
+        // the declarations and instantiations, and `declares_impl`'s
+        // read above kept the proven origin's pair recorded
         true
     }
 

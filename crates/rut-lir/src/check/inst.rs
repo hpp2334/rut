@@ -209,9 +209,10 @@ impl<'a> Ctx<'a> {
         Ok(())
     }
 
-    /// after all instantiations: materialize the demanded itables.
-    /// Each fill is a (concrete type × interface) pair a boxing site
-    /// PROVED (declared conformance at a widen); the pair's row
+    /// after all instantiations: materialize the declared itables.
+    /// Each fill is a (concrete type × interface) pair the type's head
+    /// DECLARES (the declared-fill law: the walk reads the emitted
+    /// declaration table, never the boxing sites); the pair's row
     /// binds every interface member slot to the concrete type's own
     /// inherent member — the member compiles here (with its transitive
     /// calls) so every reachable slot carries a real function id. A
@@ -221,12 +222,15 @@ impl<'a> Ctx<'a> {
     #[allow(clippy::result_unit_err)] // TcResult's unit marks "diag recorded"
     pub fn build_vtables(&mut self) -> TcResult<Vec<Vec<Option<u32>>>> {
         // (type, slot, inst) — collected first, compiled after, so
-        // queue-driven interning cannot mutate what we walk. Generic
-        // structs' fills sort on the dense type id (deterministic
-        // emission — the same source always emits the same binary).
+        // queue-driven interning cannot mutate what we walk. Pairs sort
+        // on the dense type id (deterministic emission — the same
+        // source always emits the same binary); the dedupe is a no-op
+        // by construction (every collection point checks) and keeps
+        // the walk honest if that ever drifts.
         let mut fills: Vec<(TypeId, u32, Inst)> = Vec::new();
-        let mut pairs = self.iface_fills.clone();
-        pairs.sort_by_key(|(ty, _)| self.types.dense(*ty));
+        let mut pairs = self.type_impls.clone();
+        pairs.sort_by_key(|&(ty, iface)| (self.types.dense(ty), iface));
+        pairs.dedup();
         for (concrete, iface_id) in pairs {
             let desc = self.iface_by_id(iface_id).clone();
             for (midx, tm) in desc.methods.iter().enumerate() {
@@ -234,7 +238,10 @@ impl<'a> Ctx<'a> {
                     continue;
                 };
                 let Some(member) = self.find_inherent_member(concrete, tm.name) else {
-                    continue; // the site's declaration check already spoke
+                    // no member surface for this pair in THIS unit (a
+                    // carried/mirror row): the declaring unit's fill
+                    // merges onto the same global row at link
+                    continue;
                 };
                 let inst = match member {
                     crate::check::impls::MemberSrc::Local { env, data, .. } => Inst {

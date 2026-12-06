@@ -222,6 +222,14 @@ fn declared_conformance_pairs_merge_and_relay_through_the_global_iface() {
         p.surface.types = p.types.types[TypeTable::boot().types.len()..].to_vec();
         p.surface.type_exports[0].impls.push(pack(scope, 1));
         p.type_impls.push((TypeTable::boot().types.len() as u32, 0));
+        // the declared pair's fill: link refuses a declared pair whose
+        // row is unfilled (the declared-fill law's completeness check),
+        // so the fixture lays the slot exactly as a compiled unit would
+        // — iface 0's member 0 binds fid 0, on the declared type's dense row
+        let boot = TypeTable::boot().types.len() as u32;
+        p.iface_slots.push((0, 0));
+        p.vtables.resize(boot as usize + 1, Vec::new());
+        p.vtables[boot as usize] = vec![Some(0)];
         p
     }
 

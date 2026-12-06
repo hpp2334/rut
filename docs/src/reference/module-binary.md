@@ -194,11 +194,10 @@ across modules — identity is assigned at link
   itable slot lands on the same global table.
 - Interface-member slots are a global table of `(iface, member)` pairs;
   vtables are per-type sparse maps slot → function id, merged at link.
-  The slots a type fills are decided at its boxing sites — the
-  boundaries where the declaration admitted the value — and reach every
-  call site from there. A type that never crosses an interface-typed
-  boundary fills nothing; the declared `type_impls` pairs remain the
-  conformance truth (the reflection door reads them; see
+  The slots a type fills follow its declarations — every declared
+  `(type × interface)` pair fills its row, and the linker refuses a
+  declared pair whose row is unfilled. The declared `type_impls` pairs
+  remain the conformance truth (the reflection door reads them; see
   [Reified types and layout](reified-types.md)).
 
 ## Verification (load time)

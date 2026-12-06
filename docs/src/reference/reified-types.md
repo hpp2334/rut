@@ -92,11 +92,12 @@ VTable := { exact type id, dispose trampoline, interface member slots }
   with its vtable already attached.
 - Interface member ids are assigned **globally per interface
   instantiation** at compile time (`Box<Point>` ≠ `Box<str>`); a
-  type's vtable fills every slot of every interface instantiation the
-  program boxes it as — the fill is synthesized at the boxing sites the
-  type's declared `impl` row admitted, and a type that never crosses an
-  interface-typed boundary fills nothing. The fill is the dispatch
-  table, not the truth of conformance: the declaration is.
+  type's vtable fills every slot of every interface its declaration
+  names. Fill ≡ declaration: the emitted `(type × interface)` pairs
+  drive the fill, so a declared pair answers even when no site ever
+  boxes the value as that interface — and the linker refuses a
+  declared pair whose row is unfilled, so dispatch and the declaration
+  can never disagree.
 - Widening a composite to an interface `I` **reuses the same cell and
   vtable**: the interface-typed value is the handle plus the vtable
   pointer — no allocation, no copy. The vtable reserves no

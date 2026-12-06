@@ -139,13 +139,33 @@ impl<'a> Ctx<'a> {
         if d.generics.is_empty() {
             for t in resolved {
                 if let TyKind::IfaceObj { iface_id } = *self.types.kind(t) {
-                    if !self
-                        .type_impls
-                        .iter()
-                        .any(|&(ty, id)| ty == d.ty && id == iface_id)
-                    {
-                        self.type_impls.push((d.ty, iface_id));
-                    }
+                    self.record_type_impl(d.ty, iface_id);
+                }
+            }
+        } else {
+            // the generic decl's pairs substitute per instantiation. Most
+            // mint AFTER this validation (a body spelling, `mk_data_inst`'s
+            // own eager record); these substitute at their mint. The
+            // instantiations that minted BEFORE it — a pass-1b field
+            // spelling resolves while sibling decls' impl lists are still
+            // unrecorded — substitute HERE, so the declared table is
+            // complete by the time `build_vtables` walks it. The walk is
+            // sorted on the dense row id: the substitution (and the
+            // interface interning it mints) stays deterministic;
+            // `record_type_impl` excludes the template row itself.
+            let impls = resolved.clone();
+            let generics = d.generics.clone();
+            let mut minted: Vec<(TypeId, Vec<TypeId>)> = self
+                .type_inst
+                .iter()
+                .filter(|((n, _), _)| *n == name)
+                .map(|((_, args), &ty)| (ty, args.clone()))
+                .collect();
+            minted.sort_by_key(|&(ty, _)| self.types.dense(ty));
+            for (ty, args) in minted {
+                let env = self.impl_env(&generics, &args);
+                for id in self.subst_impl_rows(&impls, &env) {
+                    self.record_type_impl(ty, id);
                 }
             }
         }

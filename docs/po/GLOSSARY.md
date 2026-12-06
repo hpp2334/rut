@@ -30,6 +30,7 @@ source text by design; a partially translated book is a valid book.
 | trait | trait | 保留不译（Rust 中文社区惯例；勿译作"特征/特质"） |
 | impl block (RETIRED) | impl 块（已废止） | the old `impl I for T` block is retired — historical mentions only; the live form is the head's impl clause (下一行) |
 | impl clause | impl 子句 | the head's `impl I1, I2` list (`class C impl I`) — the declaration of conformance; members stay in the type body，子句只命名契约 |
+| declared-fill law | 声明填充法则 | fill ≡ declaration → 填充即声明；every declared `(type × interface)` pair fills its row → 每对已声明的 `(type × interface)` 填自己的行；a declared pair whose row is unfilled → 行未填满的已声明配对；boxing site → 装箱位（历史语境——填表已由声明驱动） |
 | type body | 类型主体 | a `struct` body: fields first, then methods（the one shape grammar——字段列表只有大括号一种拼法） |
 | body method | 主体方法 | a method declared in its type's body — the one member home；markers and `pub` ride it there, and the head's impl clause names the contracts it proves |
 | member home | 成员之家 | the type body is a type's one member home → 类型主体是类型唯一的成员之家；no second member home → 没有第二个成员之家 |

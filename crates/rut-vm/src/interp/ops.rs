@@ -540,7 +540,7 @@ impl Vm {
                 Trap::new(
                     TrapKind::Invalid,
                     format!(
-                        "no impl for interface slot {slot} on {} — the declared-conformance probe would have said false",
+                        "no impl for interface slot {slot} on {} — the declared-fill law was violated: a declared pair shipped without its row (link checks this at boot, so this trap is unreachable in a sound build)",
                         self.prog.type_name(ty)
                     ),
                 )

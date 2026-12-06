@@ -762,7 +762,6 @@ impl<'a> Ctx<'a> {
         if let Some(&id) = self.iface_inst.get(&(name, args.clone())) {
             return id;
         }
-        let id = self.ifaces.len() as u32;
         let tname = if args.is_empty() {
             self.interner.name(name).to_string()
         } else {
@@ -781,6 +780,22 @@ impl<'a> Ctx<'a> {
                     .join(", ")
             )
         };
+        // the applied-NAME dedup: the substituted-impl lane
+        // (`mint_iface_inst_from_desc` — the declaration's impl rows)
+        // and this spelling lane must land on ONE descriptor, or the
+        // declared pair's fill answers empty through the other
+        // spelling. One applied name, one descriptor row.
+        if let Some(existing) = self
+            .ifaces
+            .iter()
+            .enumerate()
+            .find(|(_, d)| self.interner.name(d.name) == tname)
+            .map(|(i, _)| i as u32)
+        {
+            self.iface_inst.insert((name, args.clone()), existing);
+            return existing;
+        }
+        let id = self.ifaces.len() as u32;
         let tname = self.intern(&tname);
         self.ifaces.push(IfaceDesc {
             name: tname,
@@ -977,6 +992,17 @@ impl<'a> Ctx<'a> {
         });
         self.type_inst.insert((data, args.clone()), ty);
         self.inst_data.insert(ty, (data, args.clone()));
+        // the declaration's impl rows substitute per instantiation — the
+        // same eager record `mk_extern_data_inst` lays. The declared-fill
+        // walk reads this table wholesale, so the pair must exist even
+        // when no site ever crosses the boundary. (A TEMPLATE mint — the
+        // decl's own validation instantiating under the placeholders —
+        // arrives with `decl.impls` still empty, and `record_type_impl`
+        // excludes the template row anyway.)
+        let env = self.impl_env(&decl.generics, &args);
+        for id in self.subst_impl_rows(&decl.impls, &env) {
+            self.record_type_impl(ty, id);
+        }
         let env: Vec<(IdentId, TypeId)> = decl
             .generics
             .iter()
@@ -1104,13 +1130,7 @@ impl<'a> Ctx<'a> {
         if let Some(rows) = self.extern_generic_impls.get(&data).cloned() {
             let ids = self.subst_impl_rows(&rows, &env);
             for &id in &ids {
-                if !self
-                    .type_impls
-                    .iter()
-                    .any(|&(t, pair)| t == ty && pair == id)
-                {
-                    self.type_impls.push((ty, id));
-                }
+                self.record_type_impl(ty, id);
             }
             self.extern_type_impls.insert(ty, ids);
         }

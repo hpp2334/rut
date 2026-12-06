@@ -170,8 +170,9 @@ compile time as a property of the *call site*:
    - branch-merged bindings (`if` arms carrying different concretes
      into one interface-typed variable).
 
-The itable rows are synthesized at the boxing sites — the boundaries
-where the declaration admitted the value. The origin
+The itable rows are synthesized from the declarations — every declared
+`(type × interface)` pair fills its row, whether or not a site ever
+boxes the value as that interface. The origin
 analysis is conservative: any merge, indirection, or cross-function
 flow counts as multiple. Mis-analysis cannot produce wrong code — an
 uncertain origin costs one itable hop, never a wrong static bind.
