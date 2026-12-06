@@ -589,10 +589,9 @@ fn version_gate_rejects_stale_artifacts() {
     // v33 is the one-construction law — the surface type row drops its
     // `newtype` byte (the positional one-field decl is gone; no call form
     // exists — construction is a struct method or a record literal)
-    assert_eq!(
-        VERSION, 33,
-        "the one-construction squash owns this VERSION bump"
-    );
+    // v34 is the const field law — each `Data` field row gains one byte
+    // after the vis byte (a v33 row shifts every following byte)
+    assert_eq!(VERSION, 34, "the const field byte owns this VERSION bump");
     let out = compiled(
         "gate",
         "entry fn main() -> i64 { let a: [?i64] = [nil; 2]; a[0] = 1; let x = a[0]!; return x; }",

@@ -306,11 +306,13 @@ mod tests {
                         name: IdentId(0),
                         ty: k,
                         vis: FieldVis::Pub,
+                        is_const: false,
                     },
                     FieldInfo {
                         name: IdentId(1),
                         ty: v,
                         vis: FieldVis::Pub,
+                        is_const: false,
                     },
                 ],
             },

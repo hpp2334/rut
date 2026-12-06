@@ -257,6 +257,9 @@ pub struct FieldInfo {
     /// the field's own dial (see [`FieldVis`]) — stamped from the
     /// declaring AST at collection, `Pub` on synthesized rows
     pub vis: FieldVis,
+    /// the const field law's flag — stamped from the declaring AST at
+    /// collection, `false` on synthesized rows
+    pub is_const: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

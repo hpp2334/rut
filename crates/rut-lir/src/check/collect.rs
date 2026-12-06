@@ -546,6 +546,7 @@ impl<'a> Ctx<'a> {
                 name: fd.name.ident,
                 ty: fty,
                 vis: Self::field_vis_of(linkage, fd.vis()),
+                is_const: fd.is_const(),
             });
         }
         let pi = self.types.dense(ty) as usize;
@@ -577,6 +578,7 @@ impl<'a> Ctx<'a> {
                 name: fd.name.ident,
                 ty: fty,
                 vis: Self::field_vis_of(linkage, fd.vis()),
+                is_const: fd.is_const(),
             });
         }
         // publish the resolved field table on the descriptor (the literal
@@ -1004,6 +1006,7 @@ impl<'a> Ctx<'a> {
                 name: fd.name.ident,
                 ty: fty,
                 vis: Self::field_vis_of(self.data_linkage(decl.node), fd.vis()),
+                is_const: fd.is_const(),
             });
         }
         self.map_key_instantiation = saved_map_key;
@@ -1351,6 +1354,7 @@ impl<'a> Ctx<'a> {
                             name: self.intern(&i.to_string()),
                             ty: t,
                             vis: FieldVis::Pub,
+                            is_const: false,
                         })
                         .collect();
                     let name = self.intern(&format!(
@@ -1421,6 +1425,7 @@ impl<'a> Ctx<'a> {
                             name: f.name,
                             ty: self.subst_template_ty(f.ty, env),
                             vis: f.vis,
+                            is_const: f.is_const,
                         })
                         .collect();
                     let changed = fs.iter().zip(fields.iter()).any(|(n, o)| n.ty != o.ty);

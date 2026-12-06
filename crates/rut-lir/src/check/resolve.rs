@@ -204,26 +204,31 @@ impl<'a> Ctx<'a> {
                 name: state,
                 ty: TY_OPAQUE,
                 vis: rut_core::types::FieldVis::Pub,
+                is_const: false,
             },
             rut_core::types::FieldInfo {
                 name: cancelled,
                 ty: TY_BOOL,
                 vis: rut_core::types::FieldVis::Pub,
+                is_const: false,
             },
             rut_core::types::FieldInfo {
                 name: awaiter,
                 ty: TY_OPAQUE,
                 vis: rut_core::types::FieldVis::Pub,
+                is_const: false,
             },
             rut_core::types::FieldInfo {
                 name: pending,
                 ty: TY_OPAQUE,
                 vis: rut_core::types::FieldVis::Pub,
+                is_const: false,
             },
             rut_core::types::FieldInfo {
                 name: answer,
                 ty: elem,
                 vis: rut_core::types::FieldVis::Pub,
+                is_const: false,
             },
         ];
         let ty = self.types.intern(RutType {
@@ -257,6 +262,7 @@ impl<'a> Ctx<'a> {
                             name: h,
                             ty: TY_OPAQUE,
                             vis: rut_core::types::FieldVis::Private,
+                            is_const: false,
                         }],
                     },
                 })
@@ -308,6 +314,7 @@ impl<'a> Ctx<'a> {
                     name: fname,
                     ty: TY_OPAQUE,
                     vis: FieldVis::Pub,
+                    is_const: false,
                 }],
             },
         });

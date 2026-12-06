@@ -247,6 +247,7 @@ impl<'a> Substitution<'a> {
                         name: f.name,
                         ty: self.run(f.ty),
                         vis: f.vis,
+                        is_const: f.is_const,
                     })
                     .collect();
                 let fields_changed = nf.iter().zip(fields.iter()).any(|(n, o)| n.ty != o.ty);

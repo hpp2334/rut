@@ -454,9 +454,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                             return Err(());
                         };
                         // the final SetF target takes the dial: the WRITE
-                        // is the visibility's test (the const law is the
-                        // binding's own reassignment only)
+                        // is the visibility's test; then THE CONST FIELD
+                        // LAW's gate — placed before `match op`, so plain
+                        // `=` and compound `op=` refuse identically
                         if let Some(msg) = self.ctx.field_vis_err(cur_ty, last.name.ident) {
+                            self.ctx.err(sp, msg);
+                            return Err(());
+                        }
+                        if let Some(msg) = self.ctx.field_write_err(cur_ty, last.name.ident) {
                             self.ctx.err(sp, msg);
                             return Err(());
                         }
@@ -666,8 +671,14 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Err(());
             };
             // the member-visibility law: the postfix write takes the
-            // dial like the path form (structs exempt by law)
+            // dial like the path form (structs exempt by law); then THE
+            // CONST FIELD LAW's gate — before `match op`, so `=` and
+            // `op=` refuse identically
             if let Some(msg) = self.ctx.field_vis_err(rt, name) {
+                self.ctx.err(sp, msg);
+                return Err(());
+            }
+            if let Some(msg) = self.ctx.field_write_err(rt, name) {
                 self.ctx.err(sp, msg);
                 return Err(());
             }
