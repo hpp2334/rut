@@ -65,7 +65,7 @@ type Num = i32 | str;    // legal — here and in requires bounds ONLY
 
 - The union exists only in the type **grammar**; the compiler never
   interns a union runtime kind. There is no runtime union value, no
-  subtyping, and no `typeid`/`when` support over unions (heterogeneous
+  subtyping, and no type-question/`when` support over unions (heterogeneous
   data goes through interfaces — see
   [Interfaces and dispatch](interfaces.md) — or
   enums, see [Enums](enums.md)).

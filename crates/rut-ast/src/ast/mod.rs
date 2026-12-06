@@ -79,8 +79,7 @@ pub use expr::{
 // types + patterns
 pub use pat::{PatElseNode, PatLitNode, PatPathNode, PatRef, PatWildNode};
 pub use ty::{
-    SelfTyNode, TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyRef, TyTupleNode, TyTypeofNode,
-    TyUnionNode,
+    SelfTyNode, TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyRef, TyTupleNode, TyUnionNode,
 };
 
 // the tree renderer — AstPrinter + PrintNode are the whole face; the

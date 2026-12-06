@@ -19,7 +19,7 @@ Types themselves are not first-struct script values — you cannot put a
 type in a variable or write a function over types. What you get is the
 language-facing *surfaces* of reification:
 
-- **`typeid T == typeid U`** — the static type question, folded at
+- **`is_same_type<T, U>()`** — the static type question, folded at
   compile time (the identity of the instantiated type; every
   instantiation is its own).
 - **Checked erasure** — `opaque::downcast<T>(o)` reads the box's runtime
@@ -127,7 +127,7 @@ between the two are the subject of the next chapter,
 
 Every type question is a small, pure read, and each has its one home:
 
-- **Static** (`typeid T == typeid U`): both sides fold to constants —
+- **Static** (`is_same_type<T, U>()`): the call folds to a constant —
   the compare is compile-time, and an if's dead arm prunes.
 - **Erased** (`opaque::downcast<T>(o)`): the type-id compare, followed
   by the guarded payload extract.

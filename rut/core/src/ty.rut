@@ -1,0 +1,12 @@
+// core/ty.rut — the static type question's ungated home. Identity
+// comparison never reads the linked program's tables (it answers at
+// compile time), so it rides NO manifest gate — the manifest gate is
+// the read-the-table face (`core::reflect`), not this word. The body
+// is the honest spec, and it is also the template lane's path: a call
+// the site-fold cannot answer (a template placeholder argument) rides
+// the ordinary generic call into this body, whose `==` walks the
+// operator lane's template law (a runtime compare, remapped per
+// materialization).
+pub fn is_same_type<T, U>() -> bool {
+    return __builtin_typeof T == __builtin_typeof U;
+}

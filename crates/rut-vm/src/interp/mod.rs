@@ -699,6 +699,55 @@ impl Vm {
         r.map(|_| ())
     }
 
+    /// Call a compiled function id with prepared argument slots — the
+    /// nested-run door the reflect dispatch row rides ([`Vm::call_raw`]
+    /// minus the export lookup and the value conversion; the caller
+    /// owns the arg refs, the callee's root ret releases them per the
+    /// call ABI). The same cursor stash: the outer frame stays
+    /// resumable whether the callee returns or traps.
+    pub(crate) fn call_fid_slots(&mut self, func: u32, args: Vec<Slot>) -> Result<Value, Trap> {
+        let nparams = self.prog.funcs[func as usize].params.len();
+        if args.len() != nparams {
+            return Err(Trap::new(
+                TrapKind::Invalid,
+                format!("call takes {nparams} params, {} given", args.len()),
+            ));
+        }
+        let nregs = self.prog.funcs[func as usize].regs.len();
+        let mut regs = self.take_regs(nregs);
+        for (i, s) in args.into_iter().enumerate() {
+            regs[i] = s;
+        }
+        if self.running {
+            // nested entry: stash the outer cursor, run the callee to its
+            // root ret on a clean frame stack, restore either way
+            let outer = InterpCursor {
+                frames: std::mem::take(&mut self.frames),
+                func: self.cur_func,
+                pc: self.cur_pc,
+                regs: std::mem::take(&mut self.cur_regs),
+                ret_dst: self.cur_ret_dst,
+            };
+            self.running = false; // enter() must not push a phantom frame
+            self.enter(func, regs, None);
+            let r = self.run_loop();
+            // queued `dispose` calls run before the cursor restore —
+            // the machine is idle here
+            let r = self.drain_disposal(r);
+            self.frames = outer.frames;
+            self.cur_func = outer.func;
+            self.cur_pc = outer.pc;
+            self.cur_regs = outer.regs;
+            self.cur_ret_dst = outer.ret_dst;
+            self.running = true;
+            r
+        } else {
+            self.enter(func, regs, None);
+            let r = self.run_loop();
+            self.drain_disposal(r)
+        }
+    }
+
     /// Host `Value` → slot under the callee's declared param type. A kind
     /// mismatch is a trap naming both sides — the rut module's signatures
     /// were already checked against the crossing rule at compile time, so

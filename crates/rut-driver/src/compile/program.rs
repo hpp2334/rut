@@ -656,6 +656,7 @@ fn compile_program_inner(
                     ret2,
                     f.is_async,
                     f.host.map(|h| surface.names.name(h).to_string()),
+                    f.type_params,
                 );
                 // core's bodyless `pub fn` rows are compiler-lowered
                 // intrinsics, matched by the core origin + name
@@ -684,6 +685,7 @@ fn compile_program_inner(
                             // `dep_scope`)
                             scope: Some(row_scope),
                             is_async: f.is_async,
+                            type_params: f.type_params,
                             // the host registration name re-interns into
                             // THIS unit's surface names (only a host row
                             // carries one)
@@ -721,6 +723,13 @@ fn compile_program_inner(
                     .map(|o| surface.names.name(o).to_string())
                     .unwrap_or_else(|| origin.clone());
                 ctx.add_extern_generic_fn(&site, id, owner, params.clone(), g.args.clone(), g.ret);
+                // `core::ty::is_same_type` rides the same core-origin +
+                // name key the bodyless rows do: the lir call-site fold
+                // keys on it (both type arguments concrete → the call
+                // IS the answer)
+                if *head == crate::core::CORE_PKG && id == rut_core::sym::IS_SAME_TYPE {
+                    ctx.add_core_intrinsic(&site, id);
+                }
                 if let Some(file) = reexport_site(head, id) {
                     let owner = g
                         .owner
@@ -1048,6 +1057,7 @@ fn compile_program_inner(
                     ret: ret2,
                     is_async: f.is_async,
                     host: f.host.map(|h| surface.names.name(h).to_string()),
+                    type_params: f.type_params,
                 };
                 insert(&frozen, &mut tree, &path, |m| {
                     m.fns.insert(id, row);
@@ -1385,6 +1395,7 @@ fn compile_program_inner(
                     scope: None,
                     is_async,
                     host: None,
+                    type_params: 0,
                 });
             }
         }

@@ -300,7 +300,6 @@ arenas! {
     ty_arrays: crate::ast::ty::TyArrayNode => TyArray, "TyArray",
     ty_tuples: crate::ast::ty::TyTupleNode => TyTuple, "TyTuple",
     ty_unions: crate::ast::ty::TyUnionNode => TyUnion, "TyUnion",
-    ty_typeofs: crate::ast::ty::TyTypeofNode => TyTypeof, "TyTypeof",
     // patterns
     pat_lits: crate::ast::pat::PatLitNode => PatLit, "PatLit",
     pat_paths: crate::ast::pat::PatPathNode => PatPath, "PatPath",

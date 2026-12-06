@@ -345,7 +345,6 @@ fn classify_ty(ast: &Ast, t: TyRef, out: &mut Vec<(Span, TokenType)>) {
         }
         // the `typeof` word rides the token layer; the operand
         // expression classifies as its own nodes
-        TyRef::Typeof(h) => classify_expr(ast, h.get(ast).expr, out),
         TyRef::Error(_) => {}
     }
 }

@@ -127,24 +127,44 @@ fn opt_prim_element_ops_lower_to_the_prim_store() {
         }
     "#;
     let dump = ir_dump(src);
+    // the churn lives in main's own body — the linked core rides the
+    // dump too (its reflect doors legitimately mint their `?Type`
+    // answers), so the no-makeopt law scopes to THIS fn
+    let main_body = match dump.split("fn #").find(|f| f.contains("main")) {
+        Some(f) => f,
+        None => panic!("main is in the dump:\n{dump}"),
+    };
     // repr codes: PrimTy::I64 wire code 7 — OptPrimRaw(I64) = 26 + 7 = 33,
     // OptPrim(I64) = 14 + 7 = 21, OptPrimLoad(I64) = 38 + 7 = 45.
     assert!(
-        dump.contains(":33"),
+        main_body.contains(":33"),
         "stores into a `[?i64]` must bake OptPrimRaw (the elided raw form):\n{dump}"
     );
     assert!(
-        dump.contains(":45"),
+        main_body.contains(":45"),
         "a read whose only use is the payload must bake OptPrimLoad (the deref fold):\n{dump}"
     );
     assert!(
-        dump.contains(":21"),
+        main_body.contains(":21"),
         "a read bound to a name keeps the mint form (value semantics):\n{dump}"
     );
     assert!(
-        !dump.contains("makeopt"),
+        !main_body.contains("makeopt"),
         "no `T → ?T` box may survive the churn — the raw store needs no cell:\n{dump}"
     );
+    let lines: Vec<&str> = dump.lines().collect();
+    let mut start = 0;
+    for (i, l) in lines.iter().enumerate() {
+        if l.starts_with("fn #50") {
+            start = i;
+        }
+        if start > 0 && i > start && l.starts_with("fn #") {
+            break;
+        }
+        if start > 0 {
+            eprintln!("L: {l}");
+        }
+    }
 }
 
 /// The elision and the fold are LOCAL rewrites of `[?prim]` traffic: the
@@ -602,10 +622,16 @@ fn version_gate_rejects_stale_artifacts() {
     // every signature table, the three redundant flag bytes leave the
     // wire, and the `CallM` opcode (tag 16) is withdrawn (`Call` is
     // the one direct call; a v35 artifact's method signatures decode
-    // one parameter short)
+    // one parameter short); v37 is the vocabulary amendment v3 — the
+    // raw type-id word is `__builtin_typeof` (the `typeid` spelling
+    // died), the type-position `typeof` lane is gone, and
+    // `core::ty::is_same_type` joins as the ungated static question
+    // (the `typeid`/`typeof` WELL_KNOWN rows leave the table, the
+    // survivors renumber dense — a v36 artifact's float-member ids
+    // decode two rows off)
     assert_eq!(
-        VERSION, 36,
-        "the one-signature law owns this VERSION bump (v35 is the float math law's)"
+        VERSION, 37,
+        "the vocabulary amendment v3 owns this VERSION bump (v36 is the one-signature law's)"
     );
     let out = compiled(
         "gate",

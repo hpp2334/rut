@@ -1109,12 +1109,6 @@ impl<'a> P<'a> {
                     self.ty(*e);
                 }
             }
-            TyRef::Typeof(h) => {
-                let d = h.get(self.a);
-                self.text("typeof");
-                self.sp();
-                self.expr(d.expr);
-            }
             TyRef::Error(_) => {}
         }
     }
@@ -1720,8 +1714,9 @@ impl<'a> P<'a> {
                 | ExprRef::WhenExpr(_)
                 | ExprRef::If(_)
                 | ExprRef::AsyncBlock(_) => false,
-                // `typeid T` rides its atom's postfix loop like the
-                // family above (`(typeid T)(x)` prints bare)
+                // `__builtin_typeof T` rides its atom's postfix loop
+                // like the family above (`(__builtin_typeof T)(x)`
+                // prints bare)
                 ExprRef::Typeid(_) => false,
                 // unreachable (the early return above), spelled so the
                 // match stays exhaustive with no wildcard arm
@@ -1759,7 +1754,7 @@ impl<'a> P<'a> {
                 | ExprRef::WhenExpr(_)
                 | ExprRef::If(_)
                 | ExprRef::AsyncBlock(_) => false,
-                // `typeid T` rides its atom's postfix loop
+                // `__builtin_typeof T` rides its atom's postfix loop
                 ExprRef::Typeid(_) => false,
                 // unreachable (the early return above), spelled so the
                 // match stays exhaustive with no wildcard arm
@@ -1778,9 +1773,9 @@ impl<'a> P<'a> {
                     // cast's bare spelling on the left of `<` feeds the
                     // type parse (`(a as i64) < b`)
                     || (child == L_CAST && side == Side::Lhs && op == BinOp::Lt)
-                    // the same type-grammar rule for `typeid`: its TYPE
-                    // operand would eat `< 1` as generic arguments
-                    // (`(typeid i64) < b`)
+                    // the same type-grammar rule for `__builtin_typeof`:
+                    // its TYPE operand would eat `< 1` as generic
+                    // arguments (`(__builtin_typeof i64) < b`)
                     || (side == Side::Lhs
                         && op == BinOp::Lt
                         && matches!(h, ExprRef::Typeid(_)))
@@ -1817,8 +1812,8 @@ impl<'a> P<'a> {
                 // match stays exhaustive with no wildcard arm
                 | ExprRef::Lambda(_)
                 | ExprRef::Assign(_) => true,
-                // `typeid T!` — the assert rides the typeid's own
-                // postfix loop, the bare spelling re-parses
+                // `__builtin_typeof T!` — the assert rides the word's
+                // own postfix loop, the bare spelling re-parses
                 ExprRef::Typeid(_) => false,
                 ExprRef::Block(_) | ExprRef::Error(_) => false,
             },
@@ -2253,7 +2248,7 @@ impl<'a> P<'a> {
             }
             ExprRef::Typeid(h) => {
                 let d = h.get(self.a);
-                self.text("typeid");
+                self.text("__builtin_typeof");
                 self.sp();
                 self.ty(d.ty);
             }

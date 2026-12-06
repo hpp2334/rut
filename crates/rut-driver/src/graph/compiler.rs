@@ -305,13 +305,19 @@ impl<'a> GraphCompiler<'a> {
                 // rows stay bare (`connect`), the flat byte-identical
                 // shape
                 let qual = row.rel_name();
+                // the checker-facing signature is the VALUE parameters:
+                // the leading `u32` per declared type parameter is the
+                // compiler's own lane (the call site prepends the ids),
+                // never a value the caller passes
+                let value_params = row.params[row.type_params..].to_vec();
                 surface.funcs.push(rut_core::binary::SurfaceFn {
                     name: surface.names.intern(&qual),
-                    params: row.params.clone(),
+                    params: value_params,
                     ret: row.ret,
                     local: i as u32,
                     scope: None,
                     is_async: row.is_async,
+                    type_params: row.type_params as u32,
                     // the registration name rides the surface: the
                     // importer derives the minted row family's host ids
                     // from it, so `register_async!`'s one literal stays
@@ -1206,6 +1212,34 @@ impl GraphCompiler<'_> {
             // the dep lane: the head is a mounted, declared dep — the
             // nameability gate already answered above
             let dep_name = head_text;
+            // the manifest gate (the read-the-table capability):
+            // `core::reflect` resolves only where the importing pkg's
+            // own manifest declares `builtin.reflect` — reflection
+            // reads the linked program's whole table, so the
+            // capability is declared at the import, reviewable as one
+            // manifest diff. Source-compile only, never the wire: a
+            // compiled artifact already carries the calls, and a
+            // declaring dep's own units pass on their own manifest.
+            if dep_name == crate::core::CORE_PKG
+                && !self
+                    .session
+                    .resolve(spec)
+                    .map(|m| m.manifest.builtin.reflect)
+                    .unwrap_or(false)
+                && (path[1..].iter().any(|seg| ast.name(seg.ident) == "reflect")
+                    || names.iter().any(|n| ast.name(n.ident) == "reflect"))
+            {
+                self.diags.extend(attribute_diags(
+                    vec![Diag::new(
+                        span,
+                        "`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc",
+                    )],
+                    spec,
+                    layout,
+                ));
+                ok = false;
+                continue;
+            }
             if path.len() < 2 {
                 // the flat spelling — each leaf must be a decl of the
                 // dep's root module: a fn/const/type/struct row binds

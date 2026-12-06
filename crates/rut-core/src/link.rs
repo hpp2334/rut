@@ -1317,6 +1317,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 scope: None,
                 is_async: f.is_async,
                 host: f.host.map(nm),
+                type_params: f.type_params,
             });
         }
         for c in &m.surface.consts {

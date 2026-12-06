@@ -3,8 +3,7 @@
 //! ( < ... > then ( or . ). Read-only lookahead; no backtracking.
 
 use crate::{
-    PathSeg, TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyRef, TyTupleNode, TyTypeofNode,
-    TyUnionNode,
+    PathSeg, TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyRef, TyTupleNode, TyUnionNode,
 };
 use rut_lexer::span::Span;
 use rut_lexer::token::Tok;
@@ -54,11 +53,6 @@ enum TyStage {
     Union {
         elems: Vec<TyRef>,
     },
-    /// `typeof` — waiting for its one expression operand
-    TypeofExpr {
-        /// the keyword's own span — the anchored parse error's extent
-        lo: Span,
-    },
 }
 
 impl TypeFrame {
@@ -105,30 +99,11 @@ impl TypeFrame {
                     self.stage = TyStage::FnParams { params: Vec::new() };
                     return self.fnparams_top(p);
                 }
-                // `typeof e` — the type-of operator: one expression
-                // operand, checked by the checker but never evaluated
-                if p.at_kw("typeof") {
+                // `__builtin_typeof` in type position — the misplacement
+                // the vocabulary law diagnoses (it is a value spelling)
+                if p.at_kw("__builtin_typeof") {
                     let lo = p.span();
-                    p.bump();
-                    if !crate::parser::expr::tok_starts_expr(p.tok()) {
-                        let found = p.peek(0).describe();
-                        p.err(
-                            lo,
-                            format!("`typeof` needs an expression operand — found {found}"),
-                        );
-                        return Step::Pop(Done::Failed);
-                    }
-                    self.stage = TyStage::TypeofExpr { lo };
-                    return Step::Push(Frame::Expr(crate::parser::expr::ExprFrame::new(
-                        p,
-                        crate::parser::expr::ExprMode::UnaryOnly,
-                    )));
-                }
-                // `typeid` in type position — the misplacement the
-                // vocabulary law diagnoses (it is a value spelling)
-                if p.at_kw("typeid") {
-                    let lo = p.span();
-                    p.err(lo, "`typeid` is a value, not a type");
+                    p.err(lo, "`__builtin_typeof` is a value, not a type");
                     p.bump();
                     return Step::Pop(Done::Failed);
                 }
@@ -335,20 +310,6 @@ impl TypeFrame {
 
     pub(crate) fn absorb(&mut self, p: &mut Parser, d: Done) -> Step {
         match d {
-            // the `typeof` operand's expression landed: the node IS the
-            // type (the operand rode a UnaryOnly expr frame)
-            Done::Expr(e) => match &mut self.stage {
-                TyStage::TypeofExpr { lo } => {
-                    let lo = *lo;
-                    let node = TyTypeofNode {
-                        span: Span::new(lo.lo, p.prev_end.max(lo.lo)),
-                        expr: e,
-                    }
-                    .allocate(&mut p.ast);
-                    self.pop_or_union(p, node)
-                }
-                _ => unreachable!("type frame received an expr outside the typeof operand"),
-            },
             Done::Ty(t) => match &mut self.stage {
                 TyStage::Union { .. } => self.union_absorb(p, t),
                 TyStage::Opt => {
@@ -420,9 +381,6 @@ impl TypeFrame {
             Done::Failed => match self.stage {
                 // v1: a failed parameter type breaks to the arrow
                 TyStage::FnParams { .. } => self.step_fn_ret(p),
-                // a `typeof` operand that failed mid-parse: the child
-                // frame already diagnosed — the failure propagates
-                TyStage::TypeofExpr { .. } => Step::Pop(Done::Failed),
                 _ => Step::Pop(Done::Failed),
             },
             _ => unreachable!("type frame receives types"),

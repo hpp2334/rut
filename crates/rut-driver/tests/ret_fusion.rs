@@ -351,10 +351,17 @@ fn boxed_opt_mint_unchanged() {
         }
     "#;
     let dump = ir_dump(src);
-    // exactly one box: `x: ?i64 = 5` coerces through `makeopt`; `= nil`
-    // needs none (the null slot IS nil — no cell for absence)
+    // exactly one box IN MAIN: `x: ?i64 = 5` coerces through `makeopt`;
+    // `= nil` needs none (the null slot IS nil — no cell for absence).
+    // The linked core rides the dump too (its reflect doors
+    // legitimately mint their `?Type` answers), so the count scopes to
+    // main's own body.
+    let main_body = match dump.split("fn #").find(|f| f.contains(" main(")) {
+        Some(f) => f.to_string(),
+        None => panic!("main is in the dump:\n{dump}"),
+    };
     assert_eq!(
-        dump.matches("makeopt").count(),
+        main_body.matches("makeopt").count(),
         1,
         "the `T → ?T` coercion still boxes and the fusion touches no opt mint:\n{dump}"
     );

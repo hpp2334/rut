@@ -221,7 +221,7 @@ fn lower_rows_in(
             continue;
         }
         let fname = ast.name(sf.name.ident).to_string();
-        let mut ptys = Vec::new();
+        let mut ptys_value = Vec::new();
         for &p in &sf.params {
             let ParamRef::Param(pd) = p else {
                 return Err(format!(
@@ -239,7 +239,7 @@ fn lower_rows_in(
                     "{display}: host fn `{fname}`: `{tyname}` is not a crossing type — host signatures are concrete over primitives, `str`, `bytes`, and `opaque`"
                 ));
             };
-            ptys.push(t);
+            ptys_value.push(t);
         }
         let rty = match sf.ret {
             Some(r) => {
@@ -252,12 +252,22 @@ fn lower_rows_in(
             }
             None => TY_NIL,
         };
+        // the type parameters are the compiler's own lane: each one
+        // crosses as its linked type id, PREPENDED to the argv — the
+        // wire row leads with one `u32` per parameter (the value
+        // signature stays concrete; the engine binding's Rust shape is
+        // unchanged). A type parameter named in the value signature is
+        // the ordinary non-crossing refusal above.
+        let type_params = sf.generics.len();
+        let mut ptys = vec![TY_U32; type_params];
+        ptys.extend(ptys_value);
         rows.push(HostRow {
             path: path.to_string(),
             name: fname,
             params: ptys,
             ret: rty,
             is_async: sf.is_async(),
+            type_params,
         });
     }
     Ok(())

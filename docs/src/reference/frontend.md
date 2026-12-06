@@ -122,7 +122,9 @@ powers, loosest to tightest:
 Postfixes chain in one loop, so `p.value.x` and `arr[i].push(x)` compose
 without special cases. The assert `!` rides the same loop — `f!.x()`,
 `f![i] = v`, `f"{f!}"`; one `!` peels one `?` layer. `as` is the only
-cast; `typeid`/`typeof` are the type vocabulary's spellings (see
+cast; `__builtin_typeof` is the type vocabulary's raw-id word — a
+compiler internal, spellable only inside core/core_host; user code
+asks the static question through `core::ty::is_same_type` (see
 [Reified types and layout](reified-types.md)).
 
 ### Lookahead

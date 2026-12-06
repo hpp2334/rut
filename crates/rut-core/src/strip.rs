@@ -464,6 +464,7 @@ mod tests {
                 scope: None,
                 is_async: true,
                 host: Some(tick),
+                type_params: 0,
             }],
             ..Default::default()
         };

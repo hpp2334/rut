@@ -41,8 +41,11 @@
 //     through the members' own cancelled paths).
 //   `__completer` — the manually-resolvable future primitive: the body
 //     mints a cold `#frame@completer<T>` and seals it under the
-//     `Future<T>` struct spelling; `ty` (a `typeid T` constant) is
-//     the linked answer id the seal and frame names derive from.
+//     `Future<T>` struct spelling. The row DECLARES its type
+//     parameter: the call site validates it and the linked answer id
+//     crosses PREPENDED to the argv (argv[0] is that u32 — the wire
+//     row and the engine body are unchanged), the id the seal and
+//     frame names derive from.
 //   `__resolve` — the resolution RIGHT's engine half: store the answer,
 //     retire the frame, wake its awaiter — `__abort`-style stability
 //     (false when the frame already retired). The right itself is
@@ -74,7 +77,7 @@ pub host fn __select_all(cohort: opaque) -> opaque;
 
 pub host fn __select_all_yield(f: opaque, cx: opaque);
 
-pub host fn __completer(ty: u32) -> opaque;
+pub host fn __completer<T>() -> opaque;
 
 pub host fn __resolve(f: opaque, v: opaque) -> bool;
 

@@ -366,15 +366,6 @@ impl<'a> Ctx<'a> {
                 // TcResult law's in-table half)
                 TY_ERR
             }
-            TyRef::Typeof(h) => {
-                // the direct resolver's door (the sig funnel answers
-                // first): the same one answer, the operand named
-                let (e, esp) = {
-                    let n = h.get(self.ast);
-                    (n.expr, n.span)
-                };
-                self.typeof_operand_ty(e, env, esp)
-            }
             TyRef::Self_(_) => {
                 // the sig lane binds `Self` (resolve_sig_ty_deep); reaching
                 // the ordinary resolver means no enclosing type — the
@@ -710,7 +701,8 @@ impl<'a> Ctx<'a> {
                         return TY_ERR;
                     }
                     let msg = self
-                        .not_in_core_scope(name)
+                        .builtin_spelling_err(name)
+                        .or_else(|| self.not_in_core_scope(name))
                         .or_else(|| self.use_elsewhere_hint(name))
                         .or_else(|| self.elsewhere_hint(name))
                         .unwrap_or_else(|| format!("unknown type `{}`", self.name(name)));

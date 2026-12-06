@@ -482,10 +482,14 @@ fn stale_versions_reject_stale_artifacts() {
     // v36 the one-signature law — `params[0]` is the receiver on
     // every signature table, the three redundant flag bytes leave the
     // wire, and the `CallM` opcode (tag 16) is withdrawn (`Call` is
-    // the one direct call)
+    // the one direct call); v37 the vocabulary amendment v3 — the raw
+    // type-id word is `__builtin_typeof` (the `typeid` spelling died),
+    // the `typeof` lane is gone, and `core::ty::is_same_type` joins
+    // (the `typeid`/`typeof` WELL_KNOWN rows leave the table, the
+    // survivors renumber dense)
     let out = compiled("app_main", "entry fn main() -> i32 { return 4; }");
     let prog = out.program.expect("program");
     let bytes = rut_core::binary::encode(&prog);
-    assert_eq!(&bytes[4..8], &36u32.to_le_bytes(), "the header carries v36");
+    assert_eq!(&bytes[4..8], &37u32.to_le_bytes(), "the header carries v37");
     assert!(rut_core::binary::decode(&bytes).is_ok());
 }

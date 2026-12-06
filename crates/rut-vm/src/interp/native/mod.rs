@@ -11,6 +11,7 @@ mod bytes;
 pub(super) mod core_host;
 mod float;
 mod map;
+mod reflect;
 mod str;
 mod trace;
 

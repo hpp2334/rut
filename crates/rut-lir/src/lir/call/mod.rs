@@ -88,6 +88,92 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
     }
 
+    /// The sealed argument's answer type — the compile-time mirror of
+    /// what the engine rows read at runtime: `opaque(f)` seals ONE
+    /// future (a plain path is the only spelling the typed surface
+    /// gives), and a `Future<E>` binding answers `E` (the
+    /// `Future<E>` keying), a `[Future<E>]` cohort `E` off its
+    /// element. `None` = not that shape — the caller diagnoses.
+    fn sealed_answer_ty(&mut self, e: ExprRef) -> Option<TypeId> {
+        let ExprRef::Call(ch) = e else {
+            return None;
+        };
+        let (callee, args) = {
+            let n = ch.get(self.ctx.ast);
+            (n.callee, n.args.clone())
+        };
+        if args.len() != 1 {
+            return None;
+        }
+        let ExprRef::Path(ph) = callee else {
+            return None;
+        };
+        let segs = ph.get(self.ctx.ast).segs.clone();
+        if segs.len() != 1 || segs[0].name.ident != sym::OPAQUE {
+            return None;
+        }
+        let ExprRef::Path(ih) = args[0] else {
+            return None;
+        };
+        let isegs = ih.get(self.ctx.ast).segs.clone();
+        if isegs.len() != 1 || !isegs[0].generics.is_empty() {
+            return None;
+        }
+        let t = self.lookup(isegs[0].name.ident)?.ty;
+        self.future_answer_ty(t)
+    }
+
+    /// The `Future<E>` answer behind `t`: an array's element first (the
+    /// cohort spelling), then the `Future<E>` elem keying (`mk_future`'s
+    /// own record — the one home the await lane reads too).
+    fn future_answer_ty(&self, t: TypeId) -> Option<TypeId> {
+        match self.ctx.types.kind(t) {
+            TyKind::Array { elem } => self.future_answer_ty(*elem),
+            _ => self.ctx.future_elems.get(&t).copied(),
+        }
+    }
+
+    /// The static type question's call-site fold (`core::ty::is_same_type`):
+    /// both type arguments concrete → the call IS the answer — one
+    /// `ConstRaw` of `same_ty`, the pruning tail re-marked (the if
+    /// lowerings drop the dead arm per instantiation, exactly like the
+    /// `==` fold's). `None` when the name is not the question or an
+    /// argument is a template placeholder — an ordinary call rides the
+    /// generic lane into the body (the template law: the body's `==`
+    /// remaps its const rows per materialization, so the runtime
+    /// compare answers per instantiation).
+    fn fold_is_same_type(
+        &mut self,
+        name: IdentId,
+        generics: &[TyRef],
+        sp: rut_lexer::span::Span,
+    ) -> Option<TcResult<TypeId>> {
+        if name != sym::IS_SAME_TYPE || !self.ctx.is_core_intrinsic(name) {
+            return None;
+        }
+        if generics.len() != 2 {
+            self.ctx
+                .err(sp, "`is_same_type<T, U>()` takes two type arguments");
+            return Some(Err(()));
+        }
+        let a = self.resolve_type_now(generics[0]);
+        let b = self.resolve_type_now(generics[1]);
+        if self.ctx.is_template_param(a) || self.ctx.is_template_param(b) {
+            return None;
+        }
+        let bits = self.same_ty(a, b);
+        let dst = self.new_reg(TY_BOOL);
+        self.emit(
+            Op::ConstRaw {
+                dst,
+                bits: bits as u64,
+            },
+            sp.lo,
+        );
+        self.mark_cond_fold(dst, bits);
+        Some(Ok(TY_BOOL))
+    }
+
     pub(crate) fn finish_call_fn(
         &mut self,
         freg: u16,
@@ -292,6 +378,13 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // only when the name was used from the core surface — the
         // prelude is used, never ambient.
         let core_fn = self.ctx.is_core_intrinsic(name);
+        // the static type question's fold rides FIRST: the bare
+        // spelling answers at the site when both arguments are
+        // concrete; a placeholder falls through to the ordinary
+        // generic call into the body
+        if let Some(r) = self.fold_is_same_type(name, &generics, sp) {
+            return r;
+        }
         match name {
             sym::OPAQUE => {
                 // `opaque(v)`: the erasure box. The payload IS `v` —
@@ -586,52 +679,88 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             if name == sym::SLEEP_RAW {
                 crate::lir::asyncfn::ensure_sleep_future(self.ctx)?;
             }
-            // the structured-competition rows: minting rides the wrapper's
-            // call, keyed on the type arguments the wrapper spells (the
-            // concrete answers under its own substitution). Type args ride
-            // the CALL spelling — the decl rows stay concrete (`opaque`
-            // wires), the types are compile-time only.
-            // the structured-competition rows: minting rides the wrapper's
-            // call, keyed on the type arguments the wrapper spells (the
-            // concrete answers under its own substitution). Type args ride
-            // the CALL spelling — the decl rows stay concrete (`opaque`
-            // wires), the types are compile-time only — so the rows
-            // CONSUME their type arguments where every other used fn
-            // rejects them.
-            // the rows are matched by NAME TEXT (not well-known symbols —
-            // the well-known table is binary-format surface, pinned by the
-            // committed bundles): the caller's interner binds the extern
-            // row and the call from the same table, so the text compare is
-            // exact where it runs.
+            // the structured-competition mints fire at the wrapper's
+            // call, keyed on the answer types (compile-time only — the
+            // decl rows stay concrete `opaque` wires). `__select2`'s
+            // answers derive from the boxed arguments — the same source
+            // the engine row reads at runtime (the sealed children) —
+            // so the call spelling carries no type arguments;
+            // `__select_all` spells its element answer at the call (a
+            // cohort's uniformity is the caller's declaration, not
+            // derivable past the box). The rows are matched by NAME
+            // TEXT (not well-known symbols — the well-known table is
+            // binary-format surface, pinned by the committed bundles):
+            // the caller's interner binds the extern row and the call
+            // from the same table, so the text compare is exact where
+            // it runs.
             let row_name = self.ctx.name(name).to_string();
-            let row_takes_type_args =
-                row_name == "__select2" || row_name == "__select_all" || row_name == "__completer";
-            if row_takes_type_args {
-                let (want, what) = if row_name == "__select2" {
-                    (2, "`__select2<T, U>` takes the two futures' answer types — the typed surface is futures' `select2`")
-                } else {
-                    (1, "the row takes the answer type as its type argument — the typed surface is futures'")
-                };
-                if generics.len() != want {
-                    self.ctx.err(sp, what);
+            if row_name == "__select2" {
+                if !generics.is_empty() {
+                    self.ctx.err(
+                        sp,
+                        "`__select2` takes no type arguments — the answers derive from the boxed futures",
+                    );
+                    return Err(());
+                }
+                let mut answers: Vec<TypeId> = Vec::new();
+                for a in &args {
+                    match self.sealed_answer_ty(*a) {
+                        Some(t) => answers.push(t),
+                        None => {
+                            self.ctx.err(
+                                sp,
+                                "`__select2` takes two boxed futures (`opaque(f)`) — the typed surface is futures' `select2`",
+                            );
+                            return Err(());
+                        }
+                    }
+                }
+                if answers.len() != 2 {
+                    self.ctx.err(
+                        sp,
+                        "`__select2` takes two boxed futures (`opaque(f)`) — the typed surface is futures' `select2`",
+                    );
+                    return Err(());
+                }
+                crate::lir::asyncfn::ensure_select_future(self.ctx, answers[0], answers[1], sp)?;
+            } else if row_name == "__select_all" {
+                if generics.len() != 1 {
+                    self.ctx.err(
+                        sp,
+                        "`__select_all<T>` takes the cohort's answer type — the typed surface is futures' `select_all`",
+                    );
                     return Err(());
                 }
                 let resolved: Vec<TypeId> =
                     generics.iter().map(|g| self.resolve_type_now(*g)).collect();
-                if row_name == "__select2" {
-                    crate::lir::asyncfn::ensure_select_future(
-                        self.ctx,
-                        resolved[0],
-                        resolved[1],
+                crate::lir::asyncfn::ensure_select_all_future(self.ctx, resolved[0], sp)?;
+            } else if ef.type_params > 0 {
+                // the declared type parameters (the host-row type-param
+                // law): the call spelling validates their count, the
+                // mint rides the call, and the argv LEADS with one
+                // linked type id per parameter — the wire row's
+                // signature is unchanged (each id crosses as one u32).
+                if generics.len() != ef.type_params as usize {
+                    self.ctx.err(
                         sp,
-                    )?;
-                } else if row_name == "__select_all" {
-                    crate::lir::asyncfn::ensure_select_all_future(self.ctx, resolved[0], sp)?;
-                } else {
+                        format!(
+                            "`{}` takes {} type argument{}, {} given",
+                            self.ctx.name(name),
+                            ef.type_params,
+                            if ef.type_params == 1 { "" } else { "s" },
+                            generics.len()
+                        ),
+                    );
+                    return Err(());
+                }
+                let resolved: Vec<TypeId> =
+                    generics.iter().map(|g| self.resolve_type_now(*g)).collect();
+                if row_name == "__completer" {
+                    // the completer's engine-backed frame mints at its
+                    // call, keyed on the answer type
                     crate::lir::asyncfn::ensure_completer_future(self.ctx, resolved[0])?;
                 }
-            }
-            if !generics.is_empty() && !row_takes_type_args {
+            } else if !generics.is_empty() {
                 self.ctx.err(
                     sp,
                     format!(
@@ -653,6 +782,23 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Err(());
             }
             let mut aregs = Vec::new();
+            // the declared type parameters cross FIRST: one linked type
+            // id per parameter, ahead of every value argument
+            if ef.type_params > 0 {
+                for g in &generics {
+                    let t = self.resolve_type_now(*g);
+                    let k = self.konst(ConstVal::TypeId(t));
+                    let r = self.new_reg(TY_U32);
+                    self.emit(
+                        Op::Const {
+                            dst: r,
+                            k: k as u32,
+                        },
+                        sp.lo,
+                    );
+                    aregs.push(r);
+                }
+            }
             for (i, a) in args.iter().enumerate() {
                 let t = self.compile_expr(*a, Some(ef.params[i]))?;
                 if !self.widens_val(*a, t, ef.params[i]) {
@@ -735,7 +881,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         }
         let msg = self
             .ctx
-            .not_in_core_scope(name)
+            .builtin_spelling_err(name)
+            .or_else(|| self.ctx.not_in_core_scope(name))
             .or_else(|| self.ctx.use_elsewhere_hint(name))
             .or_else(|| self.ctx.unbound_hint(name))
             .or_else(|| self.ctx.elsewhere_hint(name))
@@ -981,6 +1128,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         sp: rut_lexer::span::Span,
     ) -> Option<TcResult<TypeId>> {
         let mut m = self.ctx.extern_mod(segs[0].name.ident)?;
+        // the qualified spelling folds exactly like the bare one
+        // (`core::ty::is_same_type<T, U>(..)`)
+        if let Some(r) = self.fold_is_same_type(name, generics, sp) {
+            return Some(r);
+        }
         let walked = |up_to: usize| -> String {
             segs[..up_to]
                 .iter()

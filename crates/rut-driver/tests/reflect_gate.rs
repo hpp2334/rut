@@ -1,0 +1,219 @@
+//! The reflect surface's acceptance gate (phase 3A): `core::reflect`
+//! is the manifest-declared door — a program imports it ONLY where its
+//! own manifest declares `builtin: { reflect: true }` (the gate is the
+//! use-line name resolution; the message mirrors the import-gate law),
+//! while `core::ty::is_same_type` — the ungated static question —
+//! needs no declaration. The smoke run proves the doors end to end:
+//! the rows are the linked program's own tables, read-only.
+
+use rut_ast::parser::Mode;
+
+/// One source pkg over the auto core, optionally declaring the
+/// reflect capability. Closure and shape refusals come back as one
+/// span-0 diagnostic.
+fn graph_of(src: &str, reflect: bool) -> rut_driver::GraphOutput {
+    let manifest = rut_driver::Manifest {
+        builtin: rut_driver::Builtin { reflect },
+        ..rut_driver::Manifest::lib("app", &[])
+    };
+    match rut_driver::Session::builder()
+        .bundle(
+            rut_driver::BundleBuilder::module("app", src, Mode::Impl)
+                .manifest(manifest)
+                .build(),
+        )
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
+}
+
+fn vm_for(src: &str) -> rut_vm::interp::Vm {
+    let out = graph_of(src, true);
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let prog = out.program.expect("linked program");
+    rut_vm::verify::verify(&prog).expect("verify");
+    let limits = rut_vm::interp::Limits {
+        fuel: Some(1_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+        interrupt_every: 1024,
+    };
+    rut_vm::interp::Vm::builder()
+        .program(std::rc::Rc::new(prog))
+        .limits(limits)
+        .hosts(rut_vm::interp::HostRegistry::new())
+        .build()
+        .expect("vm")
+}
+
+const GATE_SRC: &str = r#"
+use core::reflect::{ Value };
+entry fn main() -> i32 { return 0; }
+"#;
+
+#[test]
+fn reflect_import_requires_the_manifest_flag() {
+    let out = graph_of(GATE_SRC, false);
+    assert!(
+        out.diags
+            .iter()
+            .any(|d| d.msg == "`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"),
+        "the gate names the manifest fix: {:?}",
+        out.diags
+    );
+    assert_eq!(out.diags.len(), 1, "one diag: {:?}", out.diags);
+}
+
+#[test]
+fn reflect_import_compiles_with_the_flag_declared() {
+    let out = graph_of(GATE_SRC, true);
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+}
+
+#[test]
+fn reflect_qualified_and_module_spellings_gate_alike() {
+    let qualified = r#"
+use core::reflect::{ Value };
+entry fn main() -> i32 { return 0; }
+"#;
+    let out = graph_of(qualified, false);
+    assert!(
+        out.diags
+            .iter()
+            .any(|d| d.msg.contains("`core::reflect` is not in scope")),
+        "the qualified spelling gates too: {:?}",
+        out.diags
+    );
+    let module = r#"
+use core::{ reflect };
+entry fn main() -> i32 { return 0; }
+"#;
+    let out = graph_of(module, false);
+    assert!(
+        out.diags
+            .iter()
+            .any(|d| d.msg.contains("`core::reflect` is not in scope")),
+        "the module-leaf spelling gates too: {:?}",
+        out.diags
+    );
+}
+
+#[test]
+fn is_same_type_needs_no_manifest() {
+    // the ungated static question: identity comparison answers at
+    // compile time, no table read, no declaration
+    let src = r#"
+use core::{ is_same_type };
+entry fn main() -> i32 {
+    if (is_same_type<i32, i32>()) { return 1; }
+    return 0;
+}
+"#;
+    let out = graph_of(src, false);
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+}
+
+#[test]
+fn the_builtin_manifest_gate_rejects_unknown_keys() {
+    let text = r#"{
+        "name": "app",
+        "builtin": { "reflect": true, "flight": true }
+    }"#;
+    let err = rut_driver::parse_manifest(text).expect_err("unknown capability refuses");
+    assert!(
+        err.to_string().contains("builtin: unknown key 'flight'"),
+        "{err}"
+    );
+}
+
+// ---- the doors, end to end: the rows read the linked program's own
+// tables ----
+
+#[test]
+fn the_value_doors_round_trip_a_struct() {
+    let mut vm = vm_for(
+        r#"
+use core::reflect::{ Value, Kind, type_of };
+
+pub struct Point {
+    pub x: i32;
+    pub y: i32;
+    pub fn new(x: i32, y: i32) -> Point { return Point { x: x, y: y }; }
+}
+
+fn kind_name(v: Value) -> str {
+    return when (v.kind()) {
+        Kind::Struct -> "struct",
+        Kind::I32 -> "i32",
+        else -> "other",
+    };
+}
+
+entry fn main() -> i32 {
+    let v = Value::of<Point>(Point::new(7, 9));
+    if (kind_name(v) != "struct") { return 1; }
+    let t = v.ty();
+    if (t.field_count() != 2) { return 2; }
+    if (t.field_name(0) != "x") { return 3; }
+    let fx = v.field(0)!;
+    if (fx.get<i32>()! != 7) { return 4; }
+    let moved = Value::of<Point>(Point::new(1, 2));
+    if (!moved.set_field(0, Value::of<i32>(5))) { return 5; }
+    if (moved.field(0)!.get<i32>()! != 5) { return 6; }
+    let nine = Value::of<i32>(9);
+    if (kind_name(nine) != "i32") { return 7; }
+    if (nine.get<i64>() != nil) { return 8; }
+    if (nine.get<i32>()! != 9) { return 9; }
+    if (type_of<Point>().name() != "Point") { return 10; }
+    return 0;
+}
+"#,
+    );
+    let v: i32 = vm.call::<_, i32>("main", ()).expect("run");
+    assert_eq!(v, 0, "the door ladder failed at step {v}");
+}
+
+#[test]
+fn containers_and_opts_round_trip() {
+    let mut vm = vm_for(
+        r#"
+use core::reflect::{ Value, Kind, type_of };
+
+entry fn main() -> i32 {
+    let xs: [i32] = [1, 2, 3];
+    let v = Value::of<[i32]>(xs);
+    if (v.kind() != Kind::Array) { return 1; }
+    if (v.len()! != 3) { return 2; }
+    if (v.at(1)!.get<i32>()! != 2) { return 3; }
+
+    let ages: map<str, i32> = map<str, i32>{ "apple": 1, "pear": 2 };
+    let m = Value::of<map<str, i32>>(ages);
+    if (m.kind() != Kind::Map) { return 4; }
+    if (m.len()! != 2) { return 5; }
+    let pairs = m.entries()!;
+    if (pairs[0].0.get<str>()! != "apple") { return 6; }
+    if (pairs[0].1.get<i32>()! != 1) { return 7; }
+
+    let built = Value::of_map(type_of<map<str, i32>>(), [
+        (Value::of<str>("pear"), Value::of<i32>(2)),
+        (Value::of<str>("fig"), Value::of<i32>(3)),
+        (Value::of<str>("pear"), Value::of<i32>(9)),
+    ])!;
+    if (built.len()! != 2) { return 8; }
+    let back = built.entries()!;
+    if (back[0].1.get<i32>()! != 9) { return 9; }
+    return 0;
+}
+"#,
+    );
+    let v: i32 = vm.call::<_, i32>("main", ()).expect("run");
+    assert_eq!(v, 0, "the container ladder failed at step {v}");
+}

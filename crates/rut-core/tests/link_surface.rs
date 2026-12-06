@@ -71,6 +71,7 @@ fn unit(
         scope: None,
         is_async: false,
         host: None,
+        type_params: 0,
     });
     p.surface.consts.push(SurfaceConst {
         name: p.interner.intern(const_name),
@@ -106,6 +107,7 @@ fn the_merged_surface_is_the_union_of_the_units_rebased_rows() {
         scope: Some(geo.scope), // the DECLARING unit's scope (v27)
         is_async: false,
         host: None,
+        type_params: 0,
     });
 
     let out = link(vec![geo, app]).expect("link");

@@ -65,6 +65,12 @@ pub struct HostRow {
     pub params: Vec<rut_core::types::TypeId>,
     pub ret: rut_core::types::TypeId,
     pub is_async: bool,
+    /// the row's declared TYPE parameters (`pub host fn f<T>()`) —
+    /// the compiler's own lane. The wire `params` lead with one `u32`
+    /// per type parameter (the linked type id crosses prepended), so
+    /// the engine binding's Rust shape is unchanged; this count tells
+    /// the surface builder how many of `params` those are.
+    pub type_params: usize,
 }
 
 impl HostRow {

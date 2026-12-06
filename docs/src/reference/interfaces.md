@@ -308,14 +308,15 @@ foreign interface can never silently change what a call site means
 
 ## Type questions
 
-rut has no `is` keyword: the static identity question is `typeid`'s,
-and the erased value's question is `opaque::downcast`'s.
+rut has no type-test keyword: the static identity question is
+`core::ty::is_same_type`'s, and the erased value's question is
+`opaque::downcast`'s.
 
-- **Static — `typeid T == typeid U`**: the comparison folds to a
-  constant per instantiation (see
+- **Static — `is_same_type<T, U>()`**: the call folds to a constant
+  per instantiation (see
   [Reified types and layout](reified-types.md)). An interface
-  instantiation is its own identity row, so `typeid Shape == typeid
-  Shape` is true while `typeid Circle == typeid Shape` is false —
+  instantiation is its own identity row, so `is_same_type<Shape,
+  Shape>()` is true while `is_same_type<Circle, Shape>()` is false —
   widening does not rename the value's row.
 - **Erased — `opaque::downcast<T>(o) != nil`**: the check and the
   recovery in one spelling (see

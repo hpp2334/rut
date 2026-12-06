@@ -38,7 +38,7 @@ fn kind_of(h: ExprRef) -> &'static str {
         ExprRef::Await(_) => "await",
         ExprRef::Assert(_) => "assert",
         ExprRef::AsyncBlock(_) => "async",
-        ExprRef::Typeid(_) => "typeid",
+        ExprRef::Typeid(_) => "builtin_typeof",
         ExprRef::Cast(_) => "cast",
         ExprRef::Error(_) => "error",
     }
@@ -73,7 +73,7 @@ const KINDS: &[(&str, &str)] = &[
     ("assert", "a!"),
     ("async", "async { 1 }"),
     ("cast", "a as i64"),
-    ("typeid", "typeid i64"),
+    ("builtin_typeof", "__builtin_typeof i64"),
 ];
 
 /// kinds that cannot stand as a `let`-value child at all, so no cell
@@ -88,8 +88,26 @@ const UNSPELLABLE: &[&str] = &["block", "error"];
 /// parenthesized input is unclean BY CONSTRUCTION for every other
 /// kind — exempt, and the exemption is asserted exact below
 const NON_TARGETS: &[&str] = &[
-    "lit", "self", "call", "method", "unary", "binary", "assign", "lambda", "fstr", "record",
-    "tuple", "array", "repeat", "when", "if", "await", "assert", "async", "typeid", "cast",
+    "lit",
+    "self",
+    "call",
+    "method",
+    "unary",
+    "binary",
+    "assign",
+    "lambda",
+    "fstr",
+    "record",
+    "tuple",
+    "array",
+    "repeat",
+    "when",
+    "if",
+    "await",
+    "assert",
+    "async",
+    "builtin_typeof",
+    "cast",
 ];
 
 /// the side of a binary operator a child sits on

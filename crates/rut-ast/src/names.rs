@@ -285,7 +285,6 @@ fn ty_names(ast: &crate::Ast, t: TyRef, out: &mut Vec<(Span, IdentId)>) {
             }
         }
         // the operand expression's own names
-        TyRef::Typeof(h) => expr_names(ast, h.get(ast).expr, out),
         TyRef::Error(_) => {}
     }
 }

@@ -44,9 +44,9 @@ The keyword set is exactly:
 | `else` | `while` | `for` | `of` |
 | `return` | `when` | `enum` | `struct` |
 | `interface` | `requires` | `use` | `pub` |
-| `static` | `async` | `await` | `typeid` |
-| `typeof` | `host` | `true` | `false` |
-| `nil` | | | |
+| `static` | `async` | `await` | `host` |
+| `__builtin_typeof` | `true` | `false` | `nil` |
+| | | | |
 
 `const` is the binding head in both scopes: inside a body it is the
 shallow reassignment opt-out, and at module scope it declares the

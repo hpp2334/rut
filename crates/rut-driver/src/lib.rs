@@ -40,7 +40,7 @@ pub mod decl;
 mod lock;
 pub mod mods;
 
-pub use bundle::{parse_manifest, Manifest};
+pub use bundle::{parse_manifest, Builtin, Manifest};
 /// The wasm envelope's compile record — `ir_dump` rides
 /// [`Compiled::ir_dump`] (the record's own door; no free fn on the
 /// crate root).

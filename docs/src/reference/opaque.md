@@ -108,8 +108,8 @@ wrong == nil: true
   value is an `opaque`, always — asking what the box "really is" is
   the recovery's job. `opaque::downcast<T>(o) != nil` is the check and
   the recovery in one spelling (the miss is the null; see the laws
-  above); the static identity question is `typeid`'s, spelled on
-  types, never on boxes.
+  above); the static identity question is `core::ty::is_same_type`'s,
+  spelled on types, never on boxes.
 
   ```rut
   use ink::{ Logger };

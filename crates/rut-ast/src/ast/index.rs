@@ -22,9 +22,7 @@ use crate::ast::pat::{PatLitNode, PatPathNode};
 use crate::ast::stmt::{
     ForCNode, ForOfNode, IfNode, LetStmtNode, ReturnNode, WhenStmtNode, WhileNode,
 };
-use crate::ast::ty::{
-    TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyTupleNode, TyTypeofNode, TyUnionNode,
-};
+use crate::ast::ty::{TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyTupleNode, TyUnionNode};
 use crate::Ast;
 use rut_lexer::span::Span;
 
@@ -307,8 +305,6 @@ pub(crate) fn children_of(ast: &Ast, h: AnyHandle) -> Vec<AnyHandle> {
         out.extend(n.get(ast).elems.iter().map(|t| t.any()));
     } else if let Some(n) = h.downcast::<TyUnionNode>() {
         out.extend(n.get(ast).elems.iter().map(|t| t.any()));
-    } else if let Some(n) = h.downcast::<TyTypeofNode>() {
-        out.push(n.get(ast).expr.any());
     }
     // patterns
     else if let Some(n) = h.downcast::<PatLitNode>() {

@@ -179,9 +179,9 @@ uncertain origin costs one itable hop, never a wrong static bind.
 
 ## Type questions
 
-The static identity question is `typeid`'s — `typeid Circle ==
-typeid Square` folds to a constant, spelled on types. What interfaces
-add is the erased side: an interface-typed value carries a real cell
+The static identity question is `core::ty::is_same_type`'s —
+`is_same_type<Circle, Square>()` folds to a constant, spelled on
+types. What interfaces add is the erased side: an interface-typed value carries a real cell
 that still names its exact struct, and the erasure lane
 (`opaque::downcast<T>`) is the one recovery that reads it.
 

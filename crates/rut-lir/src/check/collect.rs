@@ -356,6 +356,12 @@ impl<'a> Ctx<'a> {
         sp: Span,
         head: Option<String>,
     ) -> bool {
+        // the `__builtin_*` namespace law first: a compiler-internal
+        // word never claims a surface name outside core/core_host
+        if let Some(msg) = self.builtin_spelling_err(name) {
+            self.err(sp, msg);
+            return false;
+        }
         let key = (self.cur_mod.clone(), name);
         if let Some((prev_kind, _, prev_head)) = self.one_name.get(&key).cloned() {
             let msg = match prev_kind {

@@ -40,3 +40,49 @@ pub host fn run_cancelled(cx: opaque) -> bool;
 // ---- the disposal token (DisposeBox) ----
 // One token per `[disposal]` drain; the struct carries no public members.
 pub host fn disposal_context() -> opaque;
+
+// ---- the reflect rows: the linked program's own tables, read through
+// engine rows. No second table, no registration; params/returns stay in
+// the crossing set (opaque + prims + ?prims-that-cross + str), composites
+// cross as opaque boxes. All rows are read-only over
+// prog.types/interner/type_name/type_impls/ifaces/vtables and the heap;
+// the matching law is exact (the type id + the opt box — no family
+// widening).
+
+// ---- value-side readers (the box is Value's private h) ----
+pub host fn reflect_value_ty(v: opaque) -> u32;
+pub host fn reflect_value_kind(v: opaque) -> i32;                // a Kind ordinal
+pub host fn reflect_value_field(v: opaque, i: i32) -> ?opaque;
+pub host fn reflect_value_set_field(v: opaque, i: i32, x: opaque) -> bool; // a const field -> false (reads is_const)
+pub host fn reflect_value_is_nil(v: opaque) -> bool;
+pub host fn reflect_value_unwrap(v: opaque) -> ?opaque;
+pub host fn reflect_value_enum_member(v: opaque) -> ?str;
+pub host fn reflect_value_len(v: opaque) -> ?opaque;             // an i32 box; non-Array/Map -> nil
+pub host fn reflect_value_at(v: opaque, i: i32) -> ?opaque;
+pub host fn reflect_value_entries(v: opaque) -> ?opaque;         // [(Value, Value)] boxed out
+pub host fn reflect_value_get(v: opaque, want: u32) -> ?opaque;  // an effective-type probe, re-sealed as want
+
+// ---- construction (minted by type id) ----
+pub host fn reflect_build(t: u32, fields: opaque) -> ?opaque;    // [Value] boxed in
+pub host fn reflect_array(t: u32, elems: opaque) -> ?opaque;     // [Value] boxed in
+pub host fn reflect_map(t: u32, pairs: opaque) -> ?opaque;       // [(Value, Value)] boxed in
+pub host fn reflect_enum_member(t: u32, i: i32) -> ?opaque;
+pub host fn reflect_opt(t: u32, has: bool, inner: opaque) -> ?opaque;
+
+// ---- type-side queries (Type.id crosses privately) ----
+pub host fn reflect_type_kind(t: u32) -> i32;
+pub host fn reflect_type_name(t: u32) -> str;
+pub host fn reflect_type_field_count(t: u32) -> i32;
+pub host fn reflect_type_field_name(t: u32, i: i32) -> str;
+pub host fn reflect_type_field_type(t: u32, i: i32) -> ?opaque;  // a u32 box; out of range -> nil
+pub host fn reflect_type_field_visible(t: u32, i: i32) -> bool;
+pub host fn reflect_type_member_count(t: u32) -> i32;
+pub host fn reflect_type_member_name(t: u32, i: i32) -> str;
+pub host fn reflect_type_elem(t: u32) -> ?opaque;                // a u32 box
+pub host fn reflect_type_key_type(t: u32) -> ?opaque;            // a u32 box
+pub host fn reflect_type_val_type(t: u32) -> ?opaque;            // a u32 box
+
+// ---- dispatch (an interface static method: the engine computes the
+// slot, reads the vtables, runs the fid inline, seals the result
+// honestly under the method's declared return type) ----
+pub host fn reflect_dispatch(t: u32, iface: u32, m: i32, args: opaque) -> ?opaque; // [Value] boxed in

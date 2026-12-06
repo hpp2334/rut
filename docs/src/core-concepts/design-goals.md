@@ -70,9 +70,10 @@ implementation — is fourfold, and each item has a structural answer:
    ecosystem re-implements forever. rut starts from a closed, small
    grammar — absence is `nil` on a nullable type, errors are values, and
    the handful of reserved words each name what to write instead
-   (rut's `typeof` is one of them, and it is the type-position operator
-   — it names an expression's type; JS's value operator has no rut
-   twin). Nothing legacy can accrete.
+   (rut has no value operator at all: static type questions ask
+   `core::ty::is_same_type`, and the compiler's internal
+   `__builtin_typeof` never leaves core/core_host). Nothing legacy can
+   accrete.
 
 2. **Conformance means implementing the world.** A compliant engine
    needs `BigInt`, `Intl`, `Date`'s quirks, microtask ordering —

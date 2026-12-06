@@ -97,6 +97,12 @@ pub struct SurfaceFn {
     /// so the embedder's `register_async!` names stay the one source
     /// of truth. `None` on ordinary fn exports.
     pub host: Option<IdentId>,
+    /// the row's declared TYPE parameters (`pub host fn f<T>()`) —
+    /// the compiler's own lane: the call spelling validates their
+    /// count and the argv leads with one linked type id per parameter,
+    /// so the wire `params` stay concrete (the crossing set). Zero on
+    /// every value-only row.
+    pub type_params: u32,
 }
 
 /// One exported constant in a module's surface — core's `math::PI` and
@@ -952,23 +958,16 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// version error; the recipe is re-pack + re-tag + `rut install`
 /// re-pin ("stale bytes re-pack, they never load back"); std zips
 /// are source, they just re-compile.
-/// v36: the one-signature law — the wire carries ONE signature shape.
-/// `params[0]` is the receiver: every signature table (`IfaceMethod`,
-/// `FuncCode`, `SurfaceMethod`) now spells the receiver as its first
-/// parameter where the member bears `self` (an interface member's
-/// receiver is the interface's own object type; an inherent method's
-/// is the struct's self row), and the three redundant flag bytes
-/// (`IfaceMethod.has_self`, `FuncCode.is_method`,
-/// `SurfaceMethod.has_self`) leave the wire — no second encoding. The
-/// `CallM` opcode (tag 16) is WITHDRAWN with them (`Call` is the one
-/// direct call; the old tag answers `bad opcode` now, never
-/// re-meaninged — the v32 probe precedent): `a.x(y)` and `A::x(a, y)`
-/// lower to the same `Call`, the receiver `argv[0]`, the value law's
-/// own shape. A v35 artifact's signatures exclude the receiver, so
-/// every method signature would decode one parameter short. Refused
-/// with the standard version error; the recipe is re-pack + re-tag +
+/// v37: the vocabulary amendment v3 — the raw type-id word is
+/// `__builtin_typeof` (the `typeid` spelling died), the type-position
+/// `typeof` lane is gone, and `core::ty::is_same_type` joins as the
+/// ungated static question. The WELL_KNOWN rows `typeid`/`typeof`
+/// left the table and the survivors renumbered dense (the v32
+/// deletion precedent): a v36 artifact's float-member ids (97..)
+/// would decode two rows off, so every stale artifact refuses with
+/// the standard version error; the recipe is re-pack + re-tag +
 /// `rut install` re-pin; std zips are source, they just re-compile.
-pub const VERSION: u32 = 36;
+pub const VERSION: u32 = 37;
 
 pub fn encode(prog: &Program) -> Vec<u8> {
     let mut e = Enc::default();
@@ -1255,6 +1254,9 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
             }
             None => e.u8(0),
         }
+        // v37: the declared type-parameter count (the compiler's own
+        // lane — the argv leads with one linked type id per parameter)
+        e.u32(f.type_params);
     }
     // consts: raw scalar payloads (`ConstRaw` materializes them)
     e.u32(s.consts.len() as u32);
@@ -1847,6 +1849,7 @@ fn decode_surface(
         let scope = if d.u8()? != 0 { Some(d.u16()?) } else { None };
         let is_async = d.u8()? != 0;
         let host = if d.u8()? != 0 { Some(name(d)?) } else { None };
+        let type_params = d.u32()?;
         s.funcs.push(SurfaceFn {
             name: fname,
             params,
@@ -1855,6 +1858,7 @@ fn decode_surface(
             scope,
             is_async,
             host,
+            type_params,
         });
     }
     // consts
@@ -3537,6 +3541,7 @@ mod tests {
             scope: None,
             is_async: false,
             host: None,
+            type_params: 0,
         });
         // a host row: the async lane + the registration name (decl and
         // native modules only)
@@ -3548,6 +3553,7 @@ mod tests {
             scope: None,
             is_async: true,
             host: Some(p.interner.intern("rt::sleep")),
+            type_params: 0,
         });
         p.surface.consts.push(SurfaceConst {
             name: pi,
@@ -3658,6 +3664,7 @@ mod tests {
             scope: None,
             is_async: false,
             host: None,
+            type_params: 0,
         });
         assert!(decode(&encode(&p)).is_err(), "name id outside the interner");
 
