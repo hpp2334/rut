@@ -237,11 +237,11 @@ pub(crate) fn render_primitive(name: &str) -> Option<String> {
             ));
         }
         "f32" => format!(
-            "{}\n\nIEEE-754 binary32 — the unsuffixed float default\n\nliterals `1.0`, `1.0f32`",
+            "{}\n\nIEEE-754 binary32 — the unsuffixed float default\n\nliterals `1.0`, `1.0f32`; the float math members are compiler-lowered (declared on the primitive's own body in core's `primitives.rut`); the constants are `core::math::{{ .. }}`",
             code_block("f32")
         ),
         "f64" => format!(
-            "{}\n\nIEEE-754 binary64 — double precision\n\nliterals `1.0f64`",
+            "{}\n\nIEEE-754 binary64 — double precision\n\nliterals `1.0f64`; the float math members are compiler-lowered (declared on the primitive's own body in core's `primitives.rut`); the constants are `core::math::{{ .. }}`",
             code_block("f64")
         ),
         "i8" => prim_line(name, "signed", 8, "-128 ..= 127"),

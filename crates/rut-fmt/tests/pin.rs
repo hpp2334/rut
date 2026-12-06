@@ -611,6 +611,25 @@ fn impl_mode_round_trips_a_generic_primitive() {
 }
 
 #[test]
+fn impl_mode_round_trips_a_primitive_float() {
+    // the float math surface re-prints verbatim — the bodies are
+    // ordinary primitive members (core's `primitives.rut` shape)
+    let src = "primitive f64 {\n\
+               fn sqrt(self) -> f64;\n\
+               fn pow(self, y: f64) -> f64;\n\
+               fn atan2(self, x: f64) -> f64;\n\
+               fn fma(self, y: f64, z: f64) -> f64;\n\
+               fn signum(self) -> f64;\n\
+               }\n";
+    let out = format(src, Mode::Impl, &Style::default()).unwrap();
+    assert_eq!(
+        out,
+        "primitive f64 {\n    fn sqrt(self) -> f64;\n    fn pow(self, y: f64) -> f64;\n    fn atan2(self, x: f64) -> f64;\n    fn fma(self, y: f64, z: f64) -> f64;\n    fn signum(self) -> f64;\n}\n"
+    );
+    assert_eq!(format(&out, Mode::Impl, &Style::default()).unwrap(), out);
+}
+
+#[test]
 fn decl_mode_round_trips_a_host_fn() {
     let src = "pub host fn string_len(s: str) -> i32;\n";
     let out = format(src, Mode::Decl, &Style::default()).unwrap();

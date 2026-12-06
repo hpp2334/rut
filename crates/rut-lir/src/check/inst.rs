@@ -361,11 +361,22 @@ impl<'a> Ctx<'a> {
         let entries: Vec<ModuleConstRow> = self.module_consts.clone();
         for (_, ty, init, _) in entries {
             let sp = init.span(self.ast);
+            // the load-time law is the surface fold's (`const_lit_bits`):
+            // a literal, or its exact bit-level negation (the sign flip
+            // — `-inf` and `-0.0` included)
             let lit_is_load_time = match init {
                 ExprRef::Lit(lh) => matches!(
                     lh.get(self.ast).lit,
                     Lit::Int(..) | Lit::Float(..) | Lit::Str(_) | Lit::Bool(_)
                 ),
+                ExprRef::Unary(h) => {
+                    let n = h.get(self.ast);
+                    n.op == UnOp::Neg
+                        && matches!(
+                            n.expr,
+                            ExprRef::Lit(lh) if matches!(lh.get(self.ast).lit, Lit::Float(..))
+                        )
+                }
                 _ => false,
             };
             if !lit_is_load_time {
