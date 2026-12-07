@@ -8,9 +8,10 @@
 //! session links it, verify gates it, and the entry runs. At the
 //! staged-copy rename's absence the packed enum's members spelled
 //! their neighbors' words — the consumer's own shapes mis-attributed
-//! across the boundary. (The custom-codec half of the family — the
-//! `impl` probe's dispatch — rides a separate law and is NOT pinned
-//! here: it still answers the standard record shape on this lane.)
+//! across the boundary. (The custom-codec's DECODE half — the reader
+//! crossing into the consumer's `of_json` body — rides a separate law
+//! and is NOT pinned here: it still answers the standard record shape
+//! on this lane.)
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -35,6 +36,19 @@ fn write_world(dir: &Path, body: &str) {
     std::fs::create_dir_all(dir.join("src")).unwrap();
     let manifest = format!(
         r#"{{"name": "app", "deps": {{"ink": {{"path": "{ink}"}}, "json": {{"path": "{json}"}}}}}}"#,
+        ink = tree_pkg("ink"),
+        json = tree_pkg("json"),
+    );
+    std::fs::write(dir.join("rut.jsonc"), manifest).unwrap();
+    std::fs::write(dir.join("src/mod.rut"), body).unwrap();
+}
+
+/// The reflect-gated world: the same shape with the manifest's
+/// `builtin: { reflect: true }` declared.
+fn write_world_reflect(dir: &Path, body: &str) {
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let manifest = format!(
+        r#"{{"name": "app", "builtin": {{"reflect": true}}, "deps": {{"ink": {{"path": "{ink}"}}, "json": {{"path": "{json}"}}}}}}"#,
         ink = tree_pkg("ink"),
         json = tree_pkg("json"),
     );
@@ -83,6 +97,41 @@ fn packed_run(dir: &Path) -> Vec<String> {
     let out = lines.borrow().clone();
     assert!(!out.is_empty(), "the entry must log");
     out
+}
+
+/// The reflect half (the F33 family): a consumer importing
+/// `core::reflect` alongside json's generic entries crosses the pack
+/// boundary without the bodyless-stub verify trap — the lane reaches
+/// the entry's own decode outcome, exactly as the one-session
+/// directory lane does.
+#[test]
+fn packed_reflect_import_survives_remount() {
+    let dir = rut_testkit::Scratch::new("packed-reflect").join("app");
+    write_world_reflect(
+        &dir,
+        r#"use core::{ panic };
+use core::reflect::{ type_of, Value };
+use ink::{ Logger };
+use json::{ encode_json, decode_json };
+
+struct P { pub x: i32; }
+
+entry fn main() {
+    let log = Logger::new("f33");
+    let t = type_of<P>();
+    let v = Value::of_struct(t, [Value::of<i32>(7)]);
+    let n = v!.field(0)!.get<i32>()!;
+    let m: map<str, i32> = map<str, i32>{ "a": n };
+    let (s, e) = encode_json(m);
+    if (e != nil) { log.info("enc-failed"); return; }
+    let (p, e2) = decode_json<P>(s!);
+    if (e2 != nil) { log.info("dec-failed"); return; }
+    log.info(f"got {p!.x}");
+}
+"#,
+    );
+    let out = packed_run(&dir);
+    assert_eq!(out, vec![r#"dec-failed"#]);
 }
 
 /// The consumer's OWN enum crosses the pack boundary: the packed

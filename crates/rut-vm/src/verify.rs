@@ -460,7 +460,7 @@ pub fn verify(prog: &Program) -> Result<(), String> {
 /// and never by two units' dense ids. (A Debug render of a kind embeds
 /// the nested rows' ids — `Fn { params: [141] }` vs `[152]` for one
 /// spelling — which is why the walk is structural.)
-fn spelling_same(
+pub(crate) fn spelling_same(
     types: &rut_core::types::TypeTable,
     interner: &rut_core::Interner,
     a: u32,

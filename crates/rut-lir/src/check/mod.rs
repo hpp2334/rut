@@ -930,6 +930,7 @@ pub struct Ctx<'a> {
     /// compiles as a TEMPLATE (its substitution is the placeholder
     /// rows). `u32::MAX` outside the pass — no body is a template.
     pub template_first_fid: u32,
+
     /// The instantiation span currently resolving a generic record's
     /// template fields (the map key-admission deferral): while set, a
     /// concrete `map<bad-key, V>` is MINTED without diagnosing so

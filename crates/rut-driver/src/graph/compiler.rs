@@ -96,6 +96,13 @@ pub(super) struct GraphCompiler<'a> {
     /// coordinate system per staged block, mapped at link by the
     /// staged-scope sweep.
     pub(super) staged_scopes: HashMap<(String, rut_core::ScopeId), rut_core::ScopeId>,
+    /// THE ARCHIVE LANE's gate: the graph mounts a compiled archive or
+    /// feeds the packer's emission — the identity law (the staged-copy
+    /// claims, the seed-block fold) applies ONLY here. A one-session
+    /// source world's link maps every scope it compiles, the identity
+    /// probes stay consistent within it, and the law's redirects would
+    /// only re-arrange rows the world already spells consistently.
+    pub(super) will_pack: bool,
     /// The program root's spec — the dev arm's key: only the ROOT may
     /// `use` its `dev-deps` heads (D5's allowlist reads it). From
     /// `compile_graph`/`compile_units`' `root_spec`.
@@ -475,8 +482,22 @@ impl<'a> GraphCompiler<'a> {
         // or its templates; a host owner refuses). Without this sweep
         // the stub lands unclaimed: link keeps it as "the loud trap"
         // and the first executed call died in it.
+        //
+        // THE TEMPLATE WINDOW'S ROWS ARE THE ONE EXCLUSION (the v22
+        // law): the placeholder compilations' stub rows spell the
+        // template's own `#<param>` rows — they are inert keys, never
+        // instantiations, and the materialization re-derives them from
+        // the template bodies (the same law the row emission applies at
+        // link, where the window's rows die). Re-queued, they route the
+        // template's own placeholder spellings at the owners as if they
+        // were real shapes: the seed law refuses the nil-kind
+        // placeholder rows, and one refused seed turns the owner's
+        // whole reseed — the REAL seeds' served rows die with it.
         let mut mirror_seeds: Vec<(String, rut_lir::check::InstRequest)> = Vec::new();
         for row in &program.inst_fns {
+            if row.fid >= program.template_first_fid && row.fid < program.template_end_fid {
+                continue;
+            }
             let stub = program
                 .funcs
                 .get(row.fid as usize)

@@ -24,11 +24,13 @@ pub(crate) struct SeedGroup<'a> {
     /// the requesting unit's spec — the carried rows' home (the
     /// carried-member law's mirror owner anchor)
     pub(crate) requester: String,
+    /// the per-row identity anchors: a carried row's HOME spec — the
     pub(crate) names: &'a rut_core::Interner,
     /// `(decl name text, args in the registered blocks' id space, the
     /// method names whose bodies this request needs — empty for a
     /// plain type instantiation)`
     pub(crate) insts: Vec<(String, Vec<rut_core::types::TypeId>, Vec<String>)>,
+
     /// `(fn name text, type arguments)` — the generic fn bodies whose
     /// mirrors this requester calls
     pub(crate) fns: Vec<(String, Vec<rut_core::types::TypeId>)>,

@@ -144,7 +144,12 @@ impl<'a> GraphCompiler<'a> {
         // into re-spells its staged-scope ids into the unit's own
         // block — the archive carries no mapping for the staging
         // scopes, so the fold is what makes the emitted binary
-        // remount-safe.
+        // remount-safe. The law rides the archive lane's gate (see
+        // `will_pack`): a one-session source world maps every scope it
+        // compiles and never remounts.
+        if !self.will_pack {
+            return;
+        }
         let mut served: Vec<String> = self.staged_scopes.keys().map(|(o, _)| o.clone()).collect();
         served.sort();
         served.dedup();
@@ -175,7 +180,7 @@ impl<'a> GraphCompiler<'a> {
         let engine_core = src.engine_core;
         let groups = build_seed_groups(&self.programs, &self.done, owner, seeds);
         let mode = if is_decl { Mode::Decl } else { Mode::Impl };
-        let out = crate::compile::compile_program_pre(
+        let mut out = crate::compile::compile_program_pre(
             // the owned clone moves into the parse — the old shape paid
             // the clone AND the normalize copy; this pays the clone only
             parse_with_recover(text, mode),
@@ -194,15 +199,63 @@ impl<'a> GraphCompiler<'a> {
             builtin_reflect,
             engine_core,
         );
-        for r in &out.requests {
-            self.requests.push((owner.to_string(), r.clone()));
-        }
         if !out.diags.is_empty() || out.program.is_none() {
             self.diags
                 .extend(attribute_diags(out.diags, owner, &layout));
             return;
         }
         self.programs[idx] = out.program.expect("checked above");
+        // THE SOURCE-RESEED FOLD: the recompiled unit's seed blocks
+        // spell the requesters' scopes — scopes the surface does not
+        // declare, whose bases an archive never carries. Re-spell them
+        // into the unit's own block before anything downstream (a
+        // later round's seeds, the emission, a remount) reads them.
+        // The law rides the archive lane's gate (`will_pack`): a
+        // one-session source world maps every scope it compiles and
+        // never remounts. The replay's REQUESTS push after this either
+        // way — they are the next rounds' seeds in every lane.
+        let staged = if self.will_pack {
+            let staged = Self::seed_block_scopes(&self.programs[idx]);
+            self.fold_scopes_into_own(owner, staged.clone());
+            staged
+        } else {
+            Vec::new()
+        };
+        // THE DOOR'S RE-SPELL: the requests the replay minted speak the
+        // PRE-fold table (the check ran before the fold) — their args'
+        // ids decode through the dropped bases and land on foreign
+        // rows. Re-spell them onto the folded coordinates before they
+        // enter the queue.
+        if self.will_pack && !staged.is_empty() {
+            let own_scope = self.programs[idx].types.scope;
+            let own_base = self.programs[idx]
+                .types
+                .scope_base
+                .get(own_scope as usize)
+                .copied()
+                .unwrap_or(0);
+            let map = |a: rut_core::types::TypeId| -> rut_core::types::TypeId {
+                let s = rut_core::id::scope_of(a);
+                if s == rut_core::id::BOOT_SCOPE || s == own_scope {
+                    return a;
+                }
+                for &(ss, b) in &staged {
+                    if ss == s {
+                        return rut_core::pack(
+                            own_scope,
+                            (b - own_base) + rut_core::id::local_of(a),
+                        );
+                    }
+                }
+                a
+            };
+            for r in out.requests.iter_mut() {
+                r.args.iter_mut().for_each(|a| *a = map(*a));
+            }
+        }
+        for r in &out.requests {
+            self.requests.push((owner.to_string(), r.clone()));
+        }
     }
 
     /// A packaged owner serves a missed request from its TEMPLATES (v22
@@ -473,6 +526,72 @@ impl<'a> GraphCompiler<'a> {
             own.types.scope_base.resize(need, 0);
         }
         own.types.scope_base[stage_scope as usize] = tail;
+        // THE STAGED-COPY CLAIMS: each staged copy is a second dense row
+        // for ONE instantiation — the requester's own row is the one its
+        // world spells (the declaration, the impl fill), the copy is the
+        // one the served bodies bake. Without a claim the two rows ship
+        // ununified and the runtime's identity probes (the codec's
+        // `impl` query) read the copy while the registry carries the
+        // declaration — the miss that answered a custom codec's probe
+        // with the standard record shape. The claim law binds them: both
+        // units ledger the same owner-anchored row (owner = the
+        // requester's spec, decl = the row's own name text), and the
+        // link's first-claimant pass redirects the loser onto the
+        // winner — ONE row program-wide, whoever links first. The
+        // hole-filler rows (the nil pads) and the non-identity shapes
+        // bind nothing: no requester-side row exists for them.
+        let mut claims: Vec<(usize, rut_core::types::TypeId, rut_core::sym::IdentId)> = Vec::new();
+        {
+            let r_prog = &mut self.programs[r_idx];
+            for (i, (_, s_old, filled)) in plan.iter().enumerate() {
+                let requester_ty = rut_core::pack(*s_old, *filled);
+                let dense = r_prog.types.dense(requester_ty) as usize;
+                let Some(row) = r_prog.types.types.get(dense) else {
+                    continue; // densifies out — nothing to bind
+                };
+                if row.name == rut_core::sym::NIL {
+                    continue; // the requester's own hole — nothing to bind
+                }
+                if !matches!(
+                    row.kind,
+                    rut_core::types::TyKind::Data { .. } | rut_core::types::TyKind::Enum { .. }
+                ) {
+                    continue; // a wrapper leaf carries no identity row
+                }
+                claims.push((i, requester_ty, row.name));
+            }
+        }
+        if !self.will_pack || claims.is_empty() {
+            return Ok(());
+        }
+        {
+            let own = &mut self.programs[idx];
+            let spec_id = own.interner.intern(requester);
+            for (i, _, _) in &claims {
+                // the staged copy's own-interner name IS the requester's
+                // decl text (the staging re-interned it by text)
+                let decl = own.types.types[tail as usize + *i].name;
+                own.inst_types.push(rut_core::binary::InstTy {
+                    owner: spec_id,
+                    decl,
+                    args: vec![],
+                    ty: rut_core::pack(stage_scope, *i as u32),
+                });
+            }
+        }
+        if let Some(unit) = self.done.get(requester) {
+            let ridx = unit.idx;
+            let r_prog = &mut self.programs[ridx];
+            let spec_id = r_prog.interner.intern(requester);
+            for (_, requester_ty, decl) in &claims {
+                r_prog.inst_types.push(rut_core::binary::InstTy {
+                    owner: spec_id,
+                    decl: *decl,
+                    args: vec![],
+                    ty: *requester_ty,
+                });
+            }
+        }
         Ok(())
     }
 
@@ -492,23 +611,15 @@ impl<'a> GraphCompiler<'a> {
     /// identically and the link's ledger matching keys on that
     /// spelling.
     fn fold_staged_scopes_into_own(&mut self, owner: &str) {
-        let Some(unit) = self.done.get(owner) else {
-            return;
-        };
-        let idx = unit.idx;
-        let own_scope = self.programs[idx].types.scope;
-        let own_base = self.programs[idx]
-            .types
-            .scope_base
-            .get(own_scope as usize)
-            .copied()
-            .unwrap_or(0);
         // the staged scopes: exactly the blocks THIS unit's IR-serve
         // registered (the `staged_scopes` ledger's values for this
         // owner)
         let mut staged: Vec<(rut_core::id::ScopeId, u32)> = Vec::new();
         {
-            let types = &self.programs[idx].types;
+            let Some(unit) = self.done.get(owner) else {
+                return;
+            };
+            let types = &self.programs[unit.idx].types;
             for ((o, _), &ss) in self.staged_scopes.iter() {
                 if o != owner {
                     continue;
@@ -522,6 +633,68 @@ impl<'a> GraphCompiler<'a> {
                 }
             }
         }
+        self.fold_scopes_into_own(owner, staged);
+    }
+
+    /// THE SOURCE-RESEED HALF OF THE FOLD: a recompiled owner
+    /// registers the requesters' carried rows as seed blocks beneath
+    /// the REQUESTERS' scope numbers — scopes the unit's own surface
+    /// never declares. The archive carries only the surface's blocks
+    /// (the mount rebuilds `scope_base` from them), so every seed-block
+    /// scope loses its base across a pack → remount boundary and every
+    /// id spelling it — the served bodies' operands, the baked consts,
+    /// the ledger substs — decodes through the wrong base and lands on
+    /// a foreign row. The fold re-spells each non-traveling scope into
+    /// the unit's OWN block (own attribution already pins the whole
+    /// tail there) and drops its base, making the emitted binary
+    /// self-consistent under any remount. A scope the surface declares
+    /// travels and never re-spells.
+    /// The recompiled unit's non-traveling scopes: registered bases
+    /// above the own block for scopes the surface does not declare —
+    /// the seed blocks, whose bases an archive never carries.
+    fn seed_block_scopes(prog: &Program) -> Vec<(rut_core::id::ScopeId, u32)> {
+        let own_scope = prog.types.scope;
+        let own_base = prog
+            .types
+            .scope_base
+            .get(own_scope as usize)
+            .copied()
+            .unwrap_or(0);
+        let surface_scopes: std::collections::HashSet<rut_core::id::ScopeId> =
+            prog.surface.scope_blocks.iter().map(|&(s, _)| s).collect();
+        let mut staged: Vec<(rut_core::id::ScopeId, u32)> = Vec::new();
+        for (s, &b) in prog.types.scope_base.iter().enumerate() {
+            let s = s as rut_core::id::ScopeId;
+            if s == rut_core::id::BOOT_SCOPE
+                || s == own_scope
+                || b == 0
+                || b <= own_base
+                || surface_scopes.contains(&s)
+            {
+                continue;
+            }
+            staged.push((s, b));
+        }
+        staged
+    }
+
+    /// The fold's body: re-spell `staged`'s scope ids into the owner's
+    /// own block and drop their bases. The map is dense-preserving:
+    /// `(staged, local)` decodes at `b + local`, and the new spelling
+    /// `(own, b - own_base + local)` decodes at the same row through
+    /// the own base.
+    fn fold_scopes_into_own(&mut self, owner: &str, staged: Vec<(rut_core::id::ScopeId, u32)>) {
+        let Some(unit) = self.done.get(owner) else {
+            return;
+        };
+        let idx = unit.idx;
+        let own_scope = self.programs[idx].types.scope;
+        let own_base = self.programs[idx]
+            .types
+            .scope_base
+            .get(own_scope as usize)
+            .copied()
+            .unwrap_or(0);
         if staged.is_empty() {
             return;
         }
@@ -715,6 +888,81 @@ impl<'a> GraphCompiler<'a> {
                 }
                 _ => {}
             }
+        }
+        // the iface descriptors: method signatures are packed ids
+        for tr in prog.ifaces.iter_mut() {
+            for m in tr.methods.iter_mut() {
+                m.params.iter_mut().for_each(|t| *t = map(*t));
+                m.ret = map(m.ret);
+            }
+        }
+        // the declared-conformance pairs: the registry's row half is a
+        // packed id (the runtime's identity probes binary-search it)
+        for r in prog.type_impls.iter_mut() {
+            r.0 = map(r.0);
+        }
+        // the exported surface: every carried id spells the unit's own
+        // table — the consumer's bindings decode through it
+        for ty in prog.surface.types.iter_mut() {
+            Self::remap_surface_kind(&mut ty.kind, &map);
+        }
+        for ih in prog.surface.inherents.iter_mut() {
+            ih.target = map(ih.target);
+            for m in ih.methods.iter_mut() {
+                m.params.iter_mut().for_each(|t| *t = map(*t));
+                m.ret = map(m.ret);
+            }
+        }
+        for f in prog.surface.funcs.iter_mut() {
+            f.params.iter_mut().for_each(|t| *t = map(*t));
+            f.ret = map(f.ret);
+        }
+        for c in prog.surface.consts.iter_mut() {
+            c.ty = map(c.ty);
+        }
+        for sf in prog.surface.ifaces.iter_mut() {
+            for m in sf.methods.iter_mut() {
+                m.params.iter_mut().for_each(|t| *t = map(*t));
+                m.ret = map(m.ret);
+            }
+        }
+        // the template window: the placeholder rows are own-block rows
+        // (minted at the window's open) and pass through the map — but
+        // a nested instantiation's carried rows spell staged scopes and
+        // re-spell like everything else
+        for tr in prog.templates.iter_mut() {
+            tr.param_rows.iter_mut().for_each(|t| *t = map(*t));
+        }
+        for ts in prog.template_stubs.iter_mut() {
+            ts.param = map(ts.param);
+        }
+    }
+
+    /// The carried descriptor rows' kind walk: every nested type id
+    /// re-spells through `map` (the same law the type table's own rows
+    /// follow — the surface's carried descriptors spell the unit's table).
+    fn remap_surface_kind(
+        kind: &mut rut_core::types::TyKind,
+        map: &impl Fn(rut_core::types::TypeId) -> rut_core::types::TypeId,
+    ) {
+        match kind {
+            rut_core::types::TyKind::Array { elem } | rut_core::types::TyKind::Opt { elem } => {
+                *elem = map(*elem);
+            }
+            rut_core::types::TyKind::Map { key, val } => {
+                *key = map(*key);
+                *val = map(*val);
+            }
+            rut_core::types::TyKind::Data { fields } => {
+                for f in fields.iter_mut() {
+                    f.ty = map(f.ty);
+                }
+            }
+            rut_core::types::TyKind::Fn { params, ret } => {
+                params.iter_mut().for_each(|t| *t = map(*t));
+                *ret = map(*ret);
+            }
+            _ => {}
         }
     }
 

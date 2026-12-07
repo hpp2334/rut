@@ -74,6 +74,16 @@ impl Session {
         Session::default()
     }
 
+    /// THE ARCHIVE LANE's probe: does any mounted module ride a
+    /// COMPILED body? A graph over such a session mounts compiled
+    /// archives and remounts them — the identity law's lane (see
+    /// `GraphCompiler::will_pack`).
+    pub(crate) fn mounts_compiled(&self) -> bool {
+        self.modules
+            .values()
+            .any(|m| matches!(m.body, MountedBody::Compiled(_)))
+    }
+
     /// Mount a pkg. Its `spec` is a mount key — a bare package name or
     /// a content identity (`name@fp16`, a `deps/` group's key).
     pub(crate) fn mount(&mut self, mut pkg: Mounted) -> Result<(), ManifestError> {

@@ -77,7 +77,7 @@ use crate::bundle::{
 };
 use crate::depot::Depot;
 use crate::fs::Fs;
-use crate::graph::compile_units;
+use crate::graph::compile_units_for_pack;
 use crate::mods::{rows_json, ROWS_NAME};
 use crate::program::MissingDep;
 use crate::run::Walk;
@@ -374,7 +374,7 @@ pub(crate) fn pack(
             }
         }
     }
-    let mut units = compile_units(&session, &root);
+    let mut units = compile_units_for_pack(&session, &root);
     if !units.diags.is_empty() || !units.ok {
         let msgs: Vec<String> = units.diags.iter().map(|d| d.msg.clone()).collect();
         return Err(PackError::law(format!("pack: {}", msgs.join("; "))));

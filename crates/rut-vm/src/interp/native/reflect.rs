@@ -893,7 +893,20 @@ fn reflect_dispatch_row(
     // parameter's declared type
     let mut regs = Vec::with_capacity(views.len());
     for (i, (payload, payload_ty)) in views.into_iter().enumerate() {
-        if payload_ty != params[i] {
+        // the crossing's type gate is the LAYOUT LAW (the same law
+        // verify's record check applies): two units' rows for ONE
+        // instantiation carry different dense ids and identical
+        // spellings — the call is sound when the spellings agree, and
+        // the raw-id equality alone would refuse the toolchain's own
+        // carried copies
+        if payload_ty != params[i]
+            && !crate::verify::spelling_same(
+                &vm.prog.types,
+                &vm.prog.interner,
+                payload_ty,
+                params[i],
+            )
+        {
             return Err(Trap::new(
                 TrapKind::Invalid,
                 format!(
