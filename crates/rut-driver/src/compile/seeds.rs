@@ -24,7 +24,6 @@ pub(crate) struct SeedGroup<'a> {
     /// the requesting unit's spec — the carried rows' home (the
     /// carried-member law's mirror owner anchor)
     pub(crate) requester: String,
-    /// the per-row identity anchors: a carried row's HOME spec — the
     pub(crate) names: &'a rut_core::Interner,
     /// `(decl name text, args in the registered blocks' id space, the
     /// method names whose bodies this request needs — empty for a
@@ -39,7 +38,6 @@ pub(crate) struct SeedGroup<'a> {
     /// seed block so the owner's mirror body can read it
     pub(crate) impls: Vec<(String, String)>,
 }
-
 impl<'a> Seeds<'a> {
     pub(crate) fn none() -> Seeds<'a> {
         Seeds { groups: &[] }

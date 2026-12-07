@@ -1942,13 +1942,11 @@ fn compile_program_inner(
     {
         let mut merged: std::collections::BTreeMap<
             (rut_core::ScopeId, u32),
-            (rut_core::types::RutType, String),
+            rut_core::types::RutType,
         > = std::collections::BTreeMap::new();
         for group in seeds.groups {
             for ((s, l), row) in ctx.stage_seed_rows(group.rows.clone(), group.names) {
-                merged
-                    .entry((s, l))
-                    .or_insert((row, group.requester.clone()));
+                merged.entry((s, l)).or_insert(row);
             }
         }
         let pad = rut_core::types::RutType {
@@ -1981,7 +1979,7 @@ fn compile_program_inner(
             let mut off = lo;
             loop {
                 match iter.peek() {
-                    Some(&(&(s2, l2), (row, _))) if s2 == s => {
+                    Some(&(&(s2, l2), row)) if s2 == s => {
                         // pad any gap inside the scope's local space,
                         // then take the row at its local
                         while off < l2 {
