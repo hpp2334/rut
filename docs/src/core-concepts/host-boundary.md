@@ -42,6 +42,11 @@ vm.call::<_, ()>("main", ())?;      // an entry point
 vm.run_until_idle(rut_vm::interp::Wait::Block)?;   // idle or trap
 ```
 
+The program value is always source — composed in code, or parsed from a
+packed source zip through the one wire door,
+`rut_driver::Bundle::parse`
+([the source zip](../reference/source-zip.md)).
+
 The declaration file (a *host package*) spells the surface in rut:
 
 ```rut

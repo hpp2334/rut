@@ -287,11 +287,17 @@ take `--entry <name>`. See
 ## Tooling
 
 ```sh
-rut run <dir | mod.rutbundle> [--entry <fn>] [--fuel N]      # compile + run
+rut run <dir | mod.zip> [--entry <fn>] [--fuel N]     # compile and run in-process
 rut fmt <file.rut | dir> [--check]                    # format in place
-rut pack <dir> [-o out.rutbundle]                     # a self-contained bundle
+rut pack <dir> [-o out.zip]                           # one self-contained source zip
 rut dump <file.rut>                                   # dump module info
 ```
+
+A package directory is also the unit you ship: `rut pack` writes one
+deterministic source zip (`rut.jsonc` + `src/` + the whole dependency
+closure under `deps/`), and `rut run` accepts either the directory or
+that `.zip`, compiling the sources in-process. The one-artifact rules
+are on [the source zip](../reference/source-zip.md).
 
 ## Put it together
 

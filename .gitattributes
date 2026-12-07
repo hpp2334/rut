@@ -1,8 +1,3 @@
-# Binary delivery artifacts: jsDelivr serves these as repo files at a
-# tag — the artifact IS the delivery (unlike docs/wasm/, build output).
-# Never pollute diffs with the bytes; pack-std --check gates freshness.
-*.rutbundle -diff
-
 # npm regenerates the lockfile on every install; keep git's eol
 # machinery off it (no clean/smudge conversion ever applies to the
 # bytes, on any platform). Verified this session: the observed 4,561-line

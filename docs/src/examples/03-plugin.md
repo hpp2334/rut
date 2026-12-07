@@ -7,19 +7,19 @@ rut while the first call is still parked) and **both `opaque`
 directions** (rut hands the host a handle to its own state; the host
 hands rut a handle to the server's event bus). It is also the
 packaging example: the plugin loads from a **module directory** and
-from a **`.rutbundle`** packed from that directory at runtime — the
+from a **source `.zip`** packed from that directory at runtime — the
 two forms of one contract
-([Module bundles](../reference/bundles.md)).
+([the source zip](../reference/source-zip.md)).
 
 ## Run it
 
 ```sh
 cargo run -p plugin         # from the repo root
-cargo test -p plugin        # transcript asserted + bundle round-trip gates
+cargo test -p plugin        # transcript asserted + source-zip round-trip gates
 ```
 
 The demo drives one scripted run twice — once against the
-directory, once against the packed bundle — and prints both
+directory, once against the packed source zip — and prints both
 transcripts plus the round-trip proof. Abridged:
 
 ```text
@@ -35,9 +35,9 @@ transcript identical to the directory form: true
 ```
 
 The test suite asserts the transcript exactly, proves every line
-crossed the nested render (`emits == renders`), and gates the bundle
-form: round-trip equality, byte-determinism, and refusal on an
-unknown format version or CRC corruption.
+crossed the nested render (`emits == renders`), and gates the
+source-zip form: transcript equality, byte-determinism, and refusal
+of a truncated zip, a non-zip file, or a non-`.zip` path.
 
 ## Code tour
 
@@ -178,9 +178,13 @@ plus its deps, loadable as-is and packable unchanged
 }
 ```
 
-(The bundle wire pair — `format`/`format_version` — is the packer's
-stamp: `rut pack --mode bin` adds it to the packed manifest at the
-pack door; a directory manifest spelling it refuses loudly.)
+The packed form is the same source: `rut pack` writes one deterministic
+source zip — `rut.jsonc` and `src/` at the zip root, every
+dependency (here `server`) embedded as its own source tree under
+`deps/<name>@<fp16>/`, with its rows rewritten to point inside. There
+is one artifact and one load door, so a packaged plugin compiles from
+source exactly like the directory
+([the source zip](../reference/source-zip.md)).
 
 `server/` is the interesting dependency: a **pure declaration
 surface** — a host package whose manifest points at a `.d.rut` decl
@@ -194,17 +198,16 @@ pub host fn emit(bus: opaque, topic: str, payload: str);
 ```
 
 `main.rs` packs the same directory with
-`rut_driver::Packer::builder(&fs, &depot).mode(rut_driver::PackMode::Bin)`
-— a
-**compiled** bundle: the plugin rides as a `.rutc` binary, its host
-pkg `server` as a source group — writes `plugin.rutbundle` to temp, and
-loads it back through the identical `Plugin::load`. The transcript
+`rut_driver::Packer::builder(&fs, &depot)` — one deterministic source
+zip: the plugin's own `rut.jsonc` + `src/` and the `server`
+dependency's source tree under `deps/` — writes `plugin.zip` to temp,
+and loads it back through the identical `Plugin::load`. The transcript
 equality print is the proof. The CLI drives the same loader for any self-contained module:
 
 ```sh
 rut run path/to/mod            # a module directory (rut.jsonc)
-rut pack path/to/mod           # -> mod.rutbundle
-rut run path/to/mod.rutbundle  # the packed form
+rut pack path/to/mod           # -> mod.zip
+rut run path/to/mod.zip        # the packed source form
 ```
 
 The Rust side mirrors the rut layering: business code calls typed
@@ -216,7 +219,8 @@ running when a plugin didn't subscribe.
 ## Takeaways
 
 - **One directory is one module**; the manifest names the entry and
-  the deps, and the same directory packs to a `.rutbundle` unchanged.
+  the deps, and the same directory packs to a source `.zip` unchanged,
+  its dependency closure embedded as source.
 - **Registration by name, not by closure** — callbacks never cross
   the boundary as values, in either direction.
 - **Re-entrancy is sound by construction**: a host fn can call back
@@ -228,5 +232,5 @@ running when a plugin didn't subscribe.
   business logic stays pure — is what keeps a plugin auditable.
 
 The crossing rules this example lives on are in
-[the host boundary](../core-concepts/host-boundary.md); the load
-forms are specified in [Module bundles](../reference/bundles.md).
+[the host boundary](../core-concepts/host-boundary.md); the artifact
+is specified in [the source zip](../reference/source-zip.md).

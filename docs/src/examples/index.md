@@ -14,7 +14,7 @@ Each project has its own page in this chapter; the classics share
 | [00 — Todolist](00-todolist.md) | `cargo run -p todolist` | an `entry fn` surface over a rut `struct` — the host drives CRUD through `opaque` handles |
 | [01 — Sort](01-sort.md) | `cargo run -p sort` | five sorting algorithms behind one dispatcher entry; `when` on strings, the const-binding law, fuel budgets |
 | [02 — Digest](02-digest.md) | `cargo run -p digests` | byte-level codecs and hashes (MD5/SHA/base64/CRC/FNV); the host as an independent test oracle |
-| [03 — Plugin](03-plugin.md) | `cargo run -p plugin` | a module directory + `.rutbundle` chat-moderator plugin; re-entrant `vm.call`, both `opaque` directions |
+| [03 — Plugin](03-plugin.md) | `cargo run -p plugin` | a module directory + source `.zip` chat-moderator plugin; re-entrant `vm.call`, both `opaque` directions |
 | [04 — Custom async](04-custom-async.md) | parse-only — no runnable harness | a user launcher re-spelled over the closed `Future` surface (no user type can BE a future) with per-checkpoint stats and cancellation audits |
 | [05 — Todolist web](05-todolist-web.md) | `cargo test -p todolist-web` + `node tests/e2e-browser.mjs` | a full page app whose brain is a two-package rut project — ten DOM/timer crossings over web_sys on wasm32 |
 | [06 — GitHub viewer CLI](06-github-viewer-cli.md) | `cargo run -p rgh -- --repo=… --ref=… list` | `rgh` — an async rut brain over the std `http` lane; headers-then-stream downloads, fixture-lane tests |
@@ -50,9 +50,10 @@ There is no third table: the grammar is strict at the top level, so a
 retired key (`peer-deps`) or flag (`inline`) refuses as the unknown
 key it now is, naming the key.
 
-The full rules — the declaration-scoped nameability law, the closed
-bundle closure, and what bundle format the packer emits — are on
-[Dependency kinds](../reference/dependency-kinds.md).
+The full rules — the declaration-scoped nameability law and the
+source-zip closure the packer embeds — are on
+[Dependency kinds](../reference/dependency-kinds.md) and
+[the source zip](../reference/source-zip.md).
 
 ## Reading order
 
