@@ -41,11 +41,11 @@ source text by design; a partially translated book is a valid book.
 | channel | 通道 | workers and channels → worker 与通道 |
 | worker | worker | 保留不译（rut 的独立 VM 隔离单元，非泛指线程） |
 | module | 模块 | |
-| package | 包 | distinct from bundle |
+| package | 包 | a source package（源码包）：`rut.jsonc` + `src/`；distinct from a source zip（源码压缩包）——zip 是它打包后的传输形态 |
 | manifest | 清单 | the manifest → 清单（`rut.jsonc` stays code） |
 | JSONC | JSONC | 保留不译（格式名）；JSONC 切换 → the JSONC cutover；尾随逗号 → trailing commas；`//` 行注释 / `/* */` 块注释 stays code |
-| bundle | 捆绑包 | module bundle → 模块捆绑包（`mod.rutbundle` stays code） |
-| runnable unit | 可运行单元 | the manifest makes the directory THE runnable unit — `rut run` accepts dir-or-bundle only; a loose `.rut` file is not a program |
+| bundle | 捆绑包 | the API's program value — `Session::builder().bundle(program)` mounts the whole world as one value（`bundle` 是代码，程序值不是工件）；the compiled `.rutbundle` artifact is retired — 源码压缩包是唯一的包工件（对照 source zip） |
+| runnable unit | 可运行单元 | the manifest makes the directory THE runnable unit — `rut run` accepts a directory or a source zip only; a loose `.rut` file is not a program |
 | declaration file | 声明文件 | `.d.rut` stays code |
 | bytecode | 字节码 | typed bytecode → 类型化字节码 |
 | VM | VM | 保留不译；"virtual machine" spelled out → 虚拟机 |
@@ -76,31 +76,31 @@ source text by design; a partially translated book is a valid book.
 | compile | 编译 | the compiler → 编译器；frontend → 前端 |
 | symbolication | 符号化 | |
 | embed loop | 嵌入循环 | |
-| compiled group | 编译组 | a bundle dep whose `.rutc` rides（对照 source group） |
-| source group | 源码组 | a host pkg (or a declared dep whose unit did not link) riding its declaration file set |
+| compiled group (RETIRED) | 编译组（已废止） | the compiled wire retired with the artifact — 编译组不再存在，仅历史语境 |
+| source group (RETIRED) | 源码组（已废止） | the compiled wire's counterpart term retired with it；a host pkg rides its declaration file set — 仅历史语境 |
 | riding (generic-source, RETIRED) | 承载（泛型源码承载，已废止） | generic-source riding is retired — historical mentions in source comments only（仅历史语境）；the riding law → 承载法则（仅历史语境，勿在用户可见文本使用）；rides beside the binary → 在二进制旁承载 |
 | delivery law (v22, RETIRED) | 交付法则（v22，已废止） | the branded law name is retired from user-facing prose — sweep it（用户可见文本一律改用规范名）：the concept is now instantiation independence（实例化独立）+ templates（模板） |
 | instantiation independence | 实例化独立 | the separate-compilation contract → 分离编译契约；the same substitution ⇒ the same body, one row program-wide → 同一替换必得同一代码体，全程序一行；consumer spelling picks shapes, never changes bodies → 消费方拼写挑选形状，绝不改变代码体；no standard word — describe, don't brand → 无标准词——描述而不造词 |
 | deterministic reference mode | 确定性参考模式 | whole-program compilation → 全程序编译；the contract, not a fallback → 是契约，不是退路；byte-identical everywhere → 任何机器、任何日期都字节一致 |
-| archive | 归档 | the `.rutbundle`（stays code）；uber-jar / Go `.a` semantics → uber-jar / Go `.a` 语义；the compiled wire's publication unit → 编译线的发布单元；shade the closure → 收纳闭包 |
+| archive | 归档 | the source zip is THE archive now — `rut pack <dir>` writes one deterministic `.zip`（uber-jar / Go `.a` semantics → uber-jar / Go `.a` 语义）；the one publication unit → 唯一的发布单元；shade the closure → 收纳闭包；the retired `.rutbundle` archive → 已退役的 `.rutbundle` 归档（仅历史语境） |
 | source zip | 源码压缩包 | the `.zip` source transport（stays code 的部分：`.zip`、`rut.jsonc`、`src/`、`deps/<name>@<fp16>/`）；a package directory packed for travel → 为旅行打包的包目录；compiles with the consumer's toolchain → 用消费方的工具链编译；never goes stale the way compiled IR does → 绝不像编译后 IR 那样过时；the publication lane → 发布车道 |
-| source transport / compiled wire | 源码传输 / 编译线 | the two url-dep kinds——url 的扩展名即种类；zips are closed → 压缩包是封闭的（`rut install` 绝不走进去，锁只保留直接行） |
-| tree flavor / wire flavor | 树风味 / 线风味 | the content identity's two input sets：树风味 = 被改写的清单 + `src/**.rut` 源码；线风味 = 四个规范搭乘文件；the two never cross-compare → 两种风味绝不互比 |
-| object file | 目标文件 | `mod.rutc` stays code；linking truth → 链接的真相 |
-| declaration entry | 声明条目 | generated at pack, never hand-maintained → 打包期生成，绝不手工维护；editing truth → 编辑的真相；the `.d.ts` pattern → `.d.ts` 模式（stays code） |
-| linking truth | 链接的真相 | the object; a consumer binds exports from the binary alone → 消费方仅凭二进制绑定导出 |
-| editing truth | 编辑的真相 | the declaration entry → 即声明条目 |
-| surface validation at compile | 编译期表面校验 | the consumer compile reads the object's surface (the rustc-reads-metadata precedent) → 消费者编译读取目标文件的表面（rustc 读元数据的前例） |
+| source transport | 源码传输 | the ONE url-dep kind — the `.zip`：url 的扩展名即种类，non-`.zip` urls refuse at parse（非 `.zip` 的 url 在解析处拒绝）；zips are closed → 压缩包是封闭的（`rut install` 绝不走进去，锁只保留直接行）；compiled wire (RETIRED) → 编译线（已废止）——随编译工件一同退役，仅历史语境 |
+| tree flavor | 树风味 | the content identity's ONE input set：被改写的清单 + `src/**.rut` 源码；same source ⇒ same identity → 同一源码即同一标识；wire flavor (RETIRED) → 线风味（已废止）——随编译线退役，仅历史语境 |
+| object file (RETIRED) | 目标文件（已废止） | there is no object file and no `mod.rutc` — the compiled object retired with the wire，仅历史语境 |
+| declaration entry (RETIRED) | 声明条目（已废止） | pack no longer generates a declaration entry — `.d.rut` files ride the source zip as source；仅历史语境 |
+| linking truth (RETIRED) | 链接的真相（已废止） | no consumer binds exports from a binary — every consumer compiles from source；仅历史语境 |
+| editing truth (RETIRED) | 编辑的真相（已废止） | the declaration entry retired with it；仅历史语境 |
+| surface validation at compile | 编译期表面校验 | the consumer compile reads the dependency's surface — derived from that dependency's own source in the same run (for a host pkg, its `.d.rut` text) → 消费者编译读取依赖的表面——同一次运行中由依赖自己的源码派生（宿主包则读其 `.d.rut` 文本） |
 | load + relocate | 加载 + 重定基 | ids rebase onto the loader's numbering → id 重定基到加载者的编号 |
 | compilation session | 编译会话 | impl detail — `Session` stays code; never user-facing → 实现细节，绝不出现在用户侧 |
-| pre-instantiated bodies | 预实例化代码体 | ≈ COMDAT-folded duplicates → ≈ COMDAT 折重的副本 |
-| auto-linked core / prelude | 自动链接的 core / prelude | like Go's runtime → 类似 Go 的运行时 |
+| pre-instantiated bodies (RETIRED) | 预实例化代码体（已废止） | no pre-instantiation exists — 每个消费方拼写的形状都在同一次整闭包编译中从源码编译；仅历史语境 |
+| auto-offered core / prelude | 自动 offer 的 core / prelude | like Go's runtime → 类似 Go 的运行时（`core` 与 `core_host` 自动 offer 给每次编译） |
 | host bindings | 宿主绑定 | host pkg / rows（FFI）→ 宿主包及其行 |
-| template (wire) | 模板 | generic bodies ride the binary as templates → 泛型代码体作为模板承载在二进制内；monomorphize from the template → 从模板单态化；template bodies → 模板代码体 |
-| scope ledger | 作用域台账 | `rut.scopes` stays code；打包期作用域 → 打包期作用域 |
+| template | 模板 | the string template surface — `f"..."` 字面量编译为模板构造（literal chunks + boxed values），不是预渲染文本；the wire's template windows (RETIRED) → 编译线的模板窗口（已废止） |
+| scope ledger (RETIRED) | 作用域台账（已废止） | `rut.scopes` and pack-time scopes retired with the compiled wire；仅历史语境（逃生路是消费者自己的 `deps` 行） |
 | rebase | 重定基 | packed ids rebase onto the loader's numbering |
-| symbol stripping | 符号剥离 | the `--strip` lane — compile-time name/position stripping |
-| sidecar | 旁车 | the `.rutsym` private symbol table rides beside the bundle；`.rutsym` stays code（与 compiler.md 的"旁车 map 文件"同一词） |
+| symbol stripping | 符号剥离 | compile-time name/position stripping stays a property of the in-memory module binary; the shipped `--strip` lane retired with the artifact → 随工件退役（仅历史语境） |
+| sidecar (RETIRED) | 旁车（已废止） | the `.rutsym` sidecar retired with the compiled wire — no shipped stripped artifact carries one；仅历史语境（the-vm.md 的理论性说法除外） |
 | symbol table | 符号表 | the private restore half; not a secret |
 | mangled name | 改名后的名称 | the strip's rename — `%N` stays code；动词 mangle → 改名 |
 | keep-set | 保留集 | names that never rename（host ABI、exports、pkg specs） |
@@ -129,16 +129,16 @@ source text by design; a partially translated book is a valid book.
 | offline remote | 离线远程 | `HttpRemote::offline` — cache-only → 只用缓存；prime the cache → 预热缓存 |
 | poisoned entry | 被污染的条目 | the eviction law → 驱逐法则；the poisoned store dir → 被污染的存储目录（meta 点名该 url 的目录整体删除，下一次 `install` 重新取回自愈） |
 | global dep store | 全局依赖存储 | `$RUT_HOME` 下按内容寻址的依赖存储（`deps/<name>@<sha256[:16]>/`）；store 统一译作存储（git 仓库才是仓库）；fills the store → 填充存储；a store hit → 存储命中；re-warms the store → 再预热存储；no dep cache lands beside a project → 依赖缓存绝不落在项目旁边；the walk's `.rut/unpacked/` scratch → 遍历的 `.rut/unpacked/` 解包草稿（`.zip` 依赖按内容寻址一次性解包、gitignored 机器输出） |
-| run cache | 运行缓存 | `$RUT_HOME/run/<key>.rutbundle`——`run` 重放的整程序归档缓存，跨项目共享；`RUT_HOME` overrides → `RUT_HOME` 可覆盖（默认 `~/.rut`） |
+| run cache (RETIRED) | 运行缓存（已废止） | there is no run cache — every run compiles the sources it was given；仅历史语境 |
 | the pin IS the address | 固定值即地址 | `<name>@<sha256[:16]>`——清单行的名字 + 锁固定值的前 16 位十六进制；content-addressed → 按内容寻址 |
 | verify-then-publish | 先校验后发布 | install/fetch 的发布协议：整个依赖目录（工件 + meta + 解包树）填进 tmp 兄弟目录，一次原子改名落位（verify-then-rename → 先校验后改名）；readers never re-hash → 读取者绝不重新哈希（安装期校验是唯一一次哈希） |
 | store-first | 存储优先 | 对照 cache-first → 缓存优先；store root → 存储根目录 |
 | per-project install lock | 每项目安装锁 | `rut install` 的内核强制（kernel-enforced）互斥锁，落位 `$RUT_HOME/locks/<sha256(canonical project path)[:16]>.lock`；holder → 持有者（锁文件里记录 pid/启动时间/命令，仅供等待者宣报）；the lock rides the file descriptor → 锁搭载在文件描述符上（崩溃或 Ctrl-C 自动释放，绝无残留锁清理代码）；readers never lock → 读取者绝不加锁；lock-free → 无锁（存储靠按内容寻址保持无锁）；wait → 等待（10 分钟期限，超时点名持有者响亮失败） |
 | mount door | 挂载门 | the loader's mount point where the pin is law — 每次加载都校验 |
-| rode-along group | 随行组 | a url dep's groups riding a consumer's pack |
+| rode-along dep | 随行依赖 | a url dep riding a consumer's source zip — embedded under `deps/<name>@<fp16>/`；rides along transitively → 传递随行 |
 | nameability | 可命名性 | the declaration-scoped use law → 可命名性按声明划定（nameability is declaration-scoped）：一个包只能 `use` 自己清单点名的头（`deps` ∪ 根上的 `dev-deps` ∪ `core`）；transitive mount ≠ nameable → 传递挂载不等于可命名；D5 stays code |
-| content identity | 内容标识 | a bundle group's dirname: `name@<16 hex>` — sha256 over the group's own rode source set (`rut.jsonc` + `mod.rut` + `mod.d.rut` + `rut.mods`, fixed order, absent skipped)，`name@<fp16>` stays code；同一源码 ⇒ 同一标识，同一标识只挂载一次（精确去重） |
-| coexistence | 共存 | 同名两个内容标识并肩挂载；多标识之下裸 `use` 头是响亮的歧义——用自己的 `deps` 行固定其一，或经作用域台账绑定 |
+| content identity | 内容标识 | a dep's dirname: `name@<fp16>` — the first 16 hex chars of sha256 over the package's own rewritten manifest and its `src/**.rut` sources (path-framed, path-sorted)，`name@<fp16>` stays code；同一源码 ⇒ 同一标识，同一标识只挂载一次（精确去重） |
+| coexistence | 共存 | 同名两个内容标识并肩挂载；多标识之下裸 `use` 头是响亮的歧义——用自己的 `deps` 行固定其一（作用域台账车道已退役） |
 | one-name law | 单一名字法则 | the per-file file-scope name law（modules-and-visibility）——一个文件的作用域里每个名字至多绑定一次（任何种类的声明或 use 叶子）；第二处拼写报错并引用第一处；second spelling → 第二处拼写；the layer model → 分层模型（local → 文件作用域 → ambient，内层优先）；file scope → 文件作用域；ambient → 环境性的（既有译名不变） |
 | cursor | 游标 | the JSON cursor → JSON 游标；a cursor speaks JSON grammar → 游标说 JSON 语法 |
 | terminal door | 终端门 | the entry owns the one terminal door → 入口拥有唯一的终端门 |
@@ -157,7 +157,7 @@ context; after that, use the zh-CN rendering alone.
    identifiers, type names, field/method names, keywords, numeric
    literals, and URLs stay byte-identical: `rut`, `opaque`,
    `opaque::downcast<T>`, `entry fn main`, `rut.jsonc`, `.d.rut`,
-   `mod.rutbundle`, `rc`, `spawn`, CLI verbs (`rut run`, `rut build`,
+   `rc`, `spawn`, CLI verbs (`rut run`, `rut build`,
    `rut check`, `rut fmt`, `rut doc`, …), package names (`core`,
    `ink`, `nmapset`, …).
 2. **Product and tool names stay unchanged**: mdbook, mdbook-i18n-helpers,
@@ -208,7 +208,7 @@ context; after that, use the zh-CN rendering alone.
 | mount | 挂载 | mounting is declared, not discovered → 挂载由声明决定，而非目录发现 |
 | declarations are the graph | 声明即图 | the `mod` decls ARE the module set — never a directory listing |
 | repealed | 已废除 | a retired manifest key refuses loudly → 被废除的键会大声拒绝并给出修复方法 |
-| module rows | 模块行 | the `rut.mods` additive envelope section（path-keyed source rows） |
+| module rows (RETIRED) | 模块行（已废止） | the `rut.mods` envelope section retired with the compiled wire — 声明行现在由 `mod` 声明与文件模块携带；仅历史语境 |
 | riding source | 承载源码 | generic-source riding：the source that serves consumer-spelled shapes |
 | run chain | 运行链 | `Session::builder()..compile()` 的组合 —— `Bundle` → `Session` → `Compiled` → `Vm` 一值贯通 |
 | auto-ride / auto-offer | 自动承载 / 自动 offer | core 在 `.compile()` 中自动承载（riding → 承载）；除非已 offer 了名为 `core` 的包 |
