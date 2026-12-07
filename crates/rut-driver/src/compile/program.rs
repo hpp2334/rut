@@ -622,7 +622,7 @@ fn compile_program_inner(
         let dep_scope = *dep_scope;
         // the `use core::{ X }` miss hint derives from the compiled core
         // surface's gated `pub` names
-        if *head == crate::core::CORE_PKG {
+        if *head == sym::ENGINE_PKG {
             for f in &surface.funcs {
                 let id = ctx.intern(surface.names.name(f.name));
                 ctx.pub_core.insert(id);
@@ -698,7 +698,7 @@ fn compile_program_inner(
                 );
                 // core's bodyless `pub fn` rows are compiler-lowered
                 // intrinsics, matched by the core origin + name
-                if *head == crate::core::CORE_PKG
+                if *head == sym::ENGINE_PKG
                     && matches!(
                         id,
                         i if i == rut_core::sym::PANIC
@@ -868,7 +868,7 @@ fn compile_program_inner(
             // the weave's well-known core struct: the cx injection reads
             // the compiled core surface (no engine-minted special row),
             // whether or not this file spelled the name
-            if *head == crate::core::CORE_PKG
+            if *head == sym::ENGINE_PKG
                 && text == rut_core::sym::text(rut_core::sym::RUN_CONTEXT).unwrap_or_default()
             {
                 ctx.run_context_ty = Some(ty_id);
@@ -876,7 +876,7 @@ fn compile_program_inner(
             // core's `Future<T>` template: the weave mints struct
             // instances without a source `use`, so the template is
             // recorded whether or not this file spelled the name
-            if *head == crate::core::CORE_PKG
+            if *head == sym::ENGINE_PKG
                 && text == rut_core::sym::text(rut_core::sym::FUTURE).unwrap_or_default()
                 && t.is_generic
             {

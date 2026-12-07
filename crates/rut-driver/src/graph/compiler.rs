@@ -419,11 +419,11 @@ impl<'a> GraphCompiler<'a> {
         // redundant for them), while core's `pub` names bind only when
         // the module's use named them — the binding loops read each
         // row's ambient bit.
-        if spec != "core"
-            && self.session.resolve("core").is_ok()
-            && !uses.iter().any(|u| u == "core")
+        if spec != rut_core::sym::ENGINE_PKG
+            && self.session.resolve(rut_core::sym::ENGINE_PKG).is_ok()
+            && !uses.iter().any(|u| u == rut_core::sym::ENGINE_PKG)
         {
-            uses.push("core".to_string());
+            uses.push(rut_core::sym::ENGINE_PKG.to_string());
         }
 
         // every dep links; its surface binds into this unit — the use

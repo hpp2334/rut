@@ -843,7 +843,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 .ctx
                 .extern_origins
                 .get(&sym::WEAK)
-                .is_some_and(|owner| owner == "core");
+                .is_some_and(|owner| owner == sym::ENGINE_PKG);
         if core_weak
             && self.ctx.extern_inherents[ih].methods[midx].name == sym::NEW
             && aregs.len() == 1

@@ -167,7 +167,7 @@ impl Session {
         root: &str,
     ) -> Result<&Mounted, ResolveError> {
         let pkg = self.resolve(head)?;
-        if head == "core" || self.declares(consumer, head, root) {
+        if head == rut_core::sym::ENGINE_PKG || self.declares(consumer, head, root) {
             Ok(pkg)
         } else {
             // the diagnostic spells BARE names on both sides (an

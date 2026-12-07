@@ -342,7 +342,7 @@ fn blank_dangling_heads(
             continue; // the incomplete shape — no head to dangle
         };
         let head = ast.name(head.ident);
-        if head == "core"
+        if head == rut_core::sym::ENGINE_PKG
             || rut_lir::check::mod_head(
                 &rut_lir::check::mod_tree_from(group.files.keys().map(|p| (p.as_str(), Vis::Pub))),
                 &group.module,

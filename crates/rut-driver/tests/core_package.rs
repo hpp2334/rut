@@ -110,6 +110,54 @@ fn weak_i32_compiles_and_traps_in_new() {
 }
 
 #[test]
+fn intrinsic_is_the_engine_packages_linkage_only() {
+    // THE INTRINSIC PACKAGE GATE: `intrinsic` is legal only in the
+    // engine package. Every spelling is refused in a user package at
+    // the same message (the constant names the package).
+    for (what, src) in [
+        (
+            "fn",
+            "intrinsic fn f() -> i32;\nentry fn main() -> i32 { return 0; }\n",
+        ),
+        (
+            "struct",
+            "intrinsic struct S { }\nentry fn main() -> i32 { return 0; }\n",
+        ),
+        (
+            "primitive",
+            "intrinsic primitive str { fn len(self) -> i32; }\n\
+             entry fn main() -> i32 { return 0; }\n",
+        ),
+    ] {
+        let out = compiled("app_main", src);
+        assert!(
+            out.diags.iter().any(|d| d.msg
+                == "`intrinsic` is the engine package's linkage — only `core` may spell it"),
+            "`intrinsic {what}` in a user package must be refused: {:?}",
+            out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn a_plain_bodyless_fn_names_the_explicit_lane() {
+    // the old implicit "bodyless fn in core" lane is gone: a user's
+    // bodyless fn is told the one spelling it could have used.
+    let out = compiled(
+        "app_main",
+        "fn f() -> i32;\nentry fn main() -> i32 { return 0; }\n",
+    );
+    assert!(
+        out.diags
+            .iter()
+            .any(|d| d.msg
+                == "a bodyless fn is the engine's — declare it `intrinsic`, or spell a body"),
+        "a plain bodyless fn carries the explicit-lane message: {:?}",
+        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn retired_names_are_ordinary_unknown_names() {
     let out = compiled(
         "app_main",

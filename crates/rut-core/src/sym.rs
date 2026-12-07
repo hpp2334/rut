@@ -19,6 +19,13 @@
 //! assert_eq!(i.name(sym::ITERATE), "iterate");
 //! ```
 
+/// The engine's one package name — the language's own surface. A
+/// declaration the engine implements spells `intrinsic`, and that
+/// linkage is legal only under this package (the checker's package
+/// gate). The store mirror and the embedded tree answer the same
+/// name; Phase 5 flips the value to `builtin`.
+pub const ENGINE_PKG: &str = "core";
+
 /// An interned name — an index into an [`Interner`]. Ids below
 /// `WELL_KNOWN.len()` are the pre-interned well-known table and are
 /// valid in *every* interner; ids above are instance-local.

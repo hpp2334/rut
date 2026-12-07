@@ -677,7 +677,7 @@ fn compile_playground(
                 .pkgs()
                 .iter()
                 .map(|p| p.name())
-                .filter(|s| *s != "core")
+                .filter(|s| *s != rut_core::sym::ENGINE_PKG)
                 .collect::<Vec<_>>(),
         ),
     };

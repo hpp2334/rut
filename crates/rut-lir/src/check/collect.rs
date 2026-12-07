@@ -94,6 +94,11 @@ impl<'a> Ctx<'a> {
                 }
                 ItemRef::Struct(h) => {
                     let d = h.get(self.ast).clone();
+                    // THE INTRINSIC PACKAGE GATE — a struct the engine
+                    // implements is legal only in the engine package.
+                    if d.linkage() == Linkage::Intrinsic {
+                        self.gate_intrinsic_pkg(it.span(self.ast));
+                    }
                     self.declare_data(
                         *it,
                         d.vis(),
@@ -112,54 +117,51 @@ impl<'a> Ctx<'a> {
                 ItemRef::Primitive(h) => {
                     let d = h.get(self.ast);
                     let pname = d.name.ident;
-                    if self.own_spec != "core" {
-                        self.err(
-                            it.span(self.ast),
-                            format!(
-                                "`primitive` is core's boot vocabulary — `{}` is only legal in the `core` package",
-                                self.name(pname)
-                            ),
-                        );
-                    } else if !rut_core::binary::is_boot_primitive(pname) {
-                        self.err(
-                            d.name.span,
-                            format!(
-                                "`{}` is not a boot primitive — the primitive set is `str`/`bytes`/`opaque`/`map` and the numeric widths",
-                                self.name(pname)
-                            ),
-                        );
-                    } else {
-                        // arity law: `map` takes exactly two type
-                        // parameters; every other boot primitive takes
-                        // none (a primitive's generics are language
-                        // vocabulary, never a user knob)
-                        if pname == sym::MAP {
-                            if d.generics.len() != 2 {
+                    // THE INTRINSIC PACKAGE GATE — a boot primitive is
+                    // the engine's; the grammar's one spelling is
+                    // `intrinsic primitive`.
+                    if self.gate_intrinsic_pkg(it.span(self.ast)) {
+                        if !rut_core::binary::is_boot_primitive(pname) {
+                            self.err(
+                                d.name.span,
+                                format!(
+                                    "`{}` is not a boot primitive — the primitive set is `str`/`bytes`/`opaque`/`map` and the numeric widths",
+                                    self.name(pname)
+                                ),
+                            );
+                        } else {
+                            // arity law: `map` takes exactly two type
+                            // parameters; every other boot primitive takes
+                            // none (a primitive's generics are language
+                            // vocabulary, never a user knob)
+                            if pname == sym::MAP {
+                                if d.generics.len() != 2 {
+                                    self.err(
+                                        it.span(self.ast),
+                                        "`map` takes exactly two type parameters (`map<K, V>`)",
+                                    );
+                                }
+                            } else if !d.generics.is_empty() {
                                 self.err(
                                     it.span(self.ast),
-                                    "`map` takes exactly two type parameters (`map<K, V>`)",
+                                    format!("`{}` takes no type parameters", self.name(pname)),
                                 );
                             }
-                        } else if !d.generics.is_empty() {
-                            self.err(
-                                it.span(self.ast),
-                                format!("`{}` takes no type parameters", self.name(pname)),
-                            );
-                        }
-                        for m in &d.members {
-                            let MethodRef::Method(mh) = *m else {
-                                continue;
-                            };
-                            let mname = mh.get(self.ast).name.ident;
-                            if !rut_core::binary::is_lowered_prim_member(pname, mname) {
-                                self.err(
-                                    mh.span(self.ast),
-                                    format!(
-                                        "`{}::{}(..)` has no lowering — a primitive member must be one the compiler implements",
-                                        self.name(pname),
-                                        self.name(mname)
-                                    ),
-                                );
+                            for m in &d.members {
+                                let MethodRef::Method(mh) = *m else {
+                                    continue;
+                                };
+                                let mname = mh.get(self.ast).name.ident;
+                                if !rut_core::binary::is_lowered_prim_member(pname, mname) {
+                                    self.err(
+                                        mh.span(self.ast),
+                                        format!(
+                                            "`{}::{}(..)` has no lowering — a primitive member must be one the compiler implements",
+                                            self.name(pname),
+                                            self.name(mname)
+                                        ),
+                                    );
+                                }
                             }
                         }
                     }
@@ -224,18 +226,24 @@ impl<'a> Ctx<'a> {
                 ItemRef::Fn(fh) => {
                     let f = fh.get(self.ast).clone();
                     let is_pub = f.vis() == Vis::Pub;
-                    // a bodyless fn is core's intrinsic surface only;
-                    // every other bodyless declaration is a `host fn`
-                    // (declaration files) — an implementation file must
-                    // spell a body or declare the row
-                    if f.body.is_none()
-                        && !matches!(f.linkage(), Linkage::Host)
-                        && self.own_spec != "core"
-                    {
-                        self.err(
-                            fh.span(self.ast),
-                            "a bodyless fn is core's intrinsic surface — spell a body or declare a `host fn`",
-                        );
+                    // THE EXPLICIT LANE: a bodyless fn is legal iff it
+                    // is the engine's `intrinsic` declaration. A `host
+                    // fn` keeps its own declaration-file lane (Decl mode
+                    // spells the bodyless signature). A plain bodyless
+                    // fn is neither — the old implicit "bodyless in core"
+                    // lane is gone.
+                    match f.linkage() {
+                        Linkage::Intrinsic => {
+                            self.gate_intrinsic_pkg(fh.span(self.ast));
+                        }
+                        Linkage::Host => {}
+                        Linkage::Plain if f.body.is_none() => {
+                            self.err(
+                                fh.span(self.ast),
+                                "a bodyless fn is the engine's — declare it `intrinsic`, or spell a body",
+                            );
+                        }
+                        Linkage::Plain => {}
                     }
                     // THE DECLARATION-LEVEL REFUSALS (the weave carried
                     // them; a dead fn never reached it): an async fn's
@@ -337,6 +345,24 @@ impl<'a> Ctx<'a> {
                 _ => {}
             }
         }
+    }
+
+    /// THE INTRINSIC PACKAGE GATE: `intrinsic` is the engine package's
+    /// linkage — only [`sym::ENGINE_PKG`] may spell it. The message uses
+    /// the constant, so it reads `core` until Phase 5 flips the value.
+    /// `true` = the spelling is legal here.
+    fn gate_intrinsic_pkg(&mut self, sp: Span) -> bool {
+        if self.own_spec == sym::ENGINE_PKG {
+            return true;
+        }
+        self.err(
+            sp,
+            format!(
+                "`intrinsic` is the engine package's linkage — only `{}` may spell it",
+                sym::ENGINE_PKG
+            ),
+        );
+        false
     }
 
     /// THE ONE-NAME LAW (per file): claim `(cur_mod, name)` for

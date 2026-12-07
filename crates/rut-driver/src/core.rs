@@ -15,8 +15,10 @@ use crate::mods::ModSource;
 use crate::session::{Mounted, MountedBody};
 use rut_ast::Vis;
 
-/// The package name of the language's own lib.
-pub const CORE_PKG: &str = "core";
+/// The package name of the language's own lib — the one home is
+/// [`rut_core::sym::ENGINE_PKG`]; the public driver name stays until
+/// Phase 5's rename.
+pub use rut_core::sym::ENGINE_PKG as CORE_PKG;
 /// The package name of the engine's stateful host surface.
 pub const CORE_HOST_PKG: &str = "core_host";
 /// The store-relative directory `core` mirrors under.
