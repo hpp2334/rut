@@ -1,42 +1,31 @@
-//! The std-CDN laws — the url-dep mount lane end to end. The COMMITTED
-//! `.rutbundle` envelopes are GONE (purged with the readers that
-//! refused them): every world here packs the LIVE tree fresh and
-//! serves the bytes through the test-local fetcher table, because
-//! these laws are about MOUNT/COMPILE behavior, not frozen bytes. The
-//! CDN lane itself is the `std-vNN` SOURCE zips (freshness lives in
-//! rut-cli's `new_lane` pin gate + `pack-std --check`); older tags
-//! stay at their immutable commits, and their bytes refuse at this
-//! toolchain's doors — no lane crosses a wire era.
+//! The std-CDN laws — the url-dep mount lane end to end. Every world
+//! here packs the LIVE tree fresh and serves the bytes through the
+//! test-local depot table, because these laws are about MOUNT/COMPILE
+//! behavior, not frozen bytes. The CDN lane itself is the `std-vNN`
+//! SOURCE zips (freshness lives in rut-cli's `new_lane` pin gate +
+//! `pack-std --check`); older tags stay at their immutable commits.
 //!
-//! 1. **Freshness, re-scoped** — every toolchain tree still PACKS
-//!    clean (the std cut's raw material; the zip pins gate the cut).
-//! 2. **The one wire family** — the retired manifest keys
-//!    (`consts`, `namespace`) refuse loudly at the parse, naming the
-//!    fix; the wire pair parses legal-optional (synthetic — the
-//!    envelope that carried the retired keys is gone).
-//! 3. **The duplicate-mount law** — two archives in one session:
-//!    first-mount-wins, and the scope ledgers namespace per archive
-//!    (independently packed bundles never argue about a number).
-//! 4. **The generic law, flipped** — the engine's owner-anchored
-//!    instantiation law over the CDN: a compiled generic bundle carries
-//!    its generic BODIES as templates (v22), so it serves consumer-spelled
-//!    shapes at the consumer's link (`Box<i64>` from a bundle-mounted
-//!    `gen` compiles and runs). A bundle whose binary carries no
-//!    template bodies — torn or doctored — refuses loudly at mount.
-//!    Determinism: same bundle + same consumer ⇒ byte-identical output.
-//! 5. **The concrete-lib law** — a compiled concrete-struct lib (the
-//!    string builder) serves its consumers from the bundle: the
-//!    structs' methods cross on the surface's inherent rows, no
-//!    instantiation required.
+//! 1. **Freshness** — every toolchain tree still PACKS clean (the std
+//!    cut's raw material; the zip pins gate the cut).
+//! 2. **The one grammar** — the retired manifest keys (`consts`,
+//!    `namespace`) refuse loudly at the parse, naming the fix; the
+//!    wire pair is an unknown key (there is no wire version).
+//! 3. **The duplicate-mount law** — two source zips in one session:
+//!    first-mount-wins by name.
+//! 4. **The generic law** — a source-zip `gen` serves consumer-spelled
+//!    shapes because the consumer compiles its source; determinism:
+//!    same zip + same consumer ⇒ byte-identical output.
+//! 5. **The concrete-lib law** — a source-zip concrete-struct lib (the
+//!    string builder) serves its consumers' compile.
 //! 6. **The ambient law** — the tree's auto-riding std face (core;
-//!    declared rows only) and a url-mounted core bundle coexist
+//!    declared rows only) and a url-mounted core zip coexist
 //!    (first-mount-wins).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 mod common;
-use common::{empty, load, pack_bin, write_lock, Table};
+use common::{empty, load, pack_zip, write_lock, Table};
 
 /// The std tree set: (tree dir, artifact name) — every pkg the cut
 /// packs. The live zip rows are the lock's: crates/rut-cli/template/
@@ -60,22 +49,21 @@ const PKGS: &[(&str, &str)] = &[
 /// row spells (the manifest name). The bytes are the LIVE tree's fresh
 /// pack — the committed envelope lane is gone — and the url is a
 /// stand-in string: the fetcher here IS the test's in-memory table,
-/// so any url a publisher might name works (the url's extension
-/// routes the artifact kind, so a compiled bundle's url spells
-/// `.rutbundle`).
+/// so any url a publisher might name works (the one transport is a
+/// source zip ending `.zip`).
 fn artifact(key: &str) -> (String, Vec<u8>) {
     let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut")).join(key);
-    let bytes = pack_bin(&tree, &empty()).unwrap_or_else(|e| panic!("pack rut/{key}: {e}"));
-    let url = format!("https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/{key}.rutbundle");
+    let bytes = pack_zip(&tree, &empty()).unwrap_or_else(|e| panic!("pack rut/{key}: {e}"));
+    let url = format!("https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/std/{key}.zip");
     (url, bytes)
 }
 
-/// The hermetic generic fixture packed as the same kind of archive: a
-/// compiled `gen/Box<T>` bundle (its `base` path dep rides its closure).
+/// The hermetic generic fixture packed as a source zip: a `gen/Box<T>`
+/// lib (its `base` path dep rides its closure).
 fn gen_artifact() -> (String, Vec<u8>) {
     let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/sibs/gen"));
-    let bytes = pack_bin(&tree, &empty()).unwrap_or_else(|e| panic!("pack gen fixture: {e}"));
-    ("https://fixtures.test/gen.rutbundle".to_string(), bytes)
+    let bytes = pack_zip(&tree, &empty()).unwrap_or_else(|e| panic!("pack gen fixture: {e}"));
+    ("https://fixtures.test/gen.zip".to_string(), bytes)
 }
 
 /// Write a consumer app over the given dep rows + source, load it
@@ -88,211 +76,12 @@ fn load_and_compile(
     table: BTreeMap<String, Vec<u8>>,
     src: &str,
 ) -> Result<Vec<String>, String> {
-    let app = dir.join("app");
-    std::fs::create_dir_all(&app).unwrap();
-    std::fs::write(
-        app.join("rut.jsonc"),
-        format!(
-            r#"{{"name": "app", "deps": {{{}}}}}"#,
-            rows.trim_end_matches(|c: char| c == ',' || c.is_whitespace())
-        ),
-    )
-    .unwrap();
-    std::fs::create_dir_all(app.join("src")).unwrap();
-    std::fs::write(app.join("src/mod.rut"), src).unwrap();
-    write_lock(&app, &table);
-    let loaded = load(&app, &Table::from(table).depot()).map_err(|e| e.to_string())?;
-    let mut program = loaded
-        .pkgs()
-        .iter()
-        .cloned()
-        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p));
-    program = program.pkg(
-        rut_native::tree_pkg("strbuild_host").expect("the toolchain tree's rut/strbuild_host"),
-    );
-    let root = loaded.root().to_string();
-    let g = rut_driver::Session::builder()
-        .bundle(program.build())
-        .entrypoint(&root)
-        .build()
-        .compile()
-        .map_err(|e| e.to_string())?;
-    Ok(g.graph.diags.iter().map(|d| d.msg.clone()).collect())
+    load_compile_run(dir, rows, table, src).map(|(diags, _, _)| diags)
 }
 
-/// The consumer-spelled shape served by the hermetic generic fixture.
-const BOX_APP: &str = "use gen::{ Box };\n\nentry fn main() -> i32 {\n    let items: Box<i64> = Box::new();\n    items.push(7);\n    return items.len() as i32;\n}\n";
-
-#[test]
-fn every_toolchain_tree_packs_clean() {
-    // the std cut's raw material: every tree in the set packs clean
-    // under the current toolchain (the zip freshness law itself is the
-    // pin gate — rut-cli's `new_lane` — and `pack-std --check`'s
-    // byte-compare)
-    for (dir, _) in PKGS {
-        let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut")).join(dir);
-        pack_bin(&tree, &empty()).unwrap_or_else(|e| panic!("pack rut/{dir}: {e}"));
-    }
-}
-
-#[test]
-fn retired_manifest_keys_refuse_at_the_parse() {
-    // the strict-grammar law, synthetic (the committed envelope that
-    // carried the retired keys is gone): `consts` and `namespace` —
-    // the surface spellings replaced them — refuse LOUDLY at the
-    // parse, naming the fix (old bytes carrying the keys die at the
-    // parse, never silently); the wire pair itself parses
-    // legal-optional on the ONE grammar (the pack door stamps it)
-    let err = rut_driver::bundle::parse_manifest(
-        r#"{"name": "sample_host", "type": "host", "consts": {"PI": 3.141592653589793}}"#,
-    )
-    .unwrap_err();
-    assert!(
-        err.to_string().starts_with("consts: retired"),
-        "the refusal names the key: {err}"
-    );
-    let err = rut_driver::bundle::parse_manifest(
-        r#"{"name": "sample_host", "type": "host", "namespace": "Math"}"#,
-    )
-    .unwrap_err();
-    assert!(
-        err.to_string().contains("namespace: retired"),
-        "the refusal names the key: {err}"
-    );
-    let m = rut_driver::bundle::parse_manifest(
-        r#"{"name": "x", "format": "rutbundle", "format_version": 13}"#,
-    )
-    .unwrap();
-    assert_eq!(m.format_version, Some(13), "the wire pair parses");
-}
-
-#[test]
-fn the_pin_set_loads_and_duplicates_first_mount_wins() {
-    // 06-github-viewer-cli's pin set, loaded over the fresh-packed
-    // artifacts: two archives (json's and http's) carry the SAME
-    // strbuild (+ strbuild_host) groups — first-mount-wins mounts one
-    // body, and the per-archive ledger namespacing means neither
-    // archive argues about a scope number. The consumer binds json's
-    // Writer struct + trait from the compiled binary over a LOCAL impl
-    // (the concrete surface law — no owner-anchored instantiation).
-    let mut table = BTreeMap::new();
-    let mut rows = String::new();
-    for key in ["futures", "http", "json"] {
-        let (url, bytes) = artifact(key);
-        rows.push_str(&format!("\"{key}\": {{\"url\": \"{url}\"}},\n"));
-        table.insert(url, bytes);
-    }
-    let base = rut_testkit::Scratch::new("std-cdn-four");
-    let diags = load_and_compile(
-        &base,
-        &rows,
-        table,
-        // json's compiled rows: the Writer struct binds from the binary;
-        // the interface crosses on the surface; the satisfaction is THIS
-        // app's own members (structural, local dispatch)
-        "use json::{ JsonWriter };\n\nstruct Item { name: str; n: i64; \n    pub fn encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.end_object();\n    }\n}\n\nentry fn main() -> str {\n    let w = JsonWriter::new();\n    let it = Item { name: \"a\", n: 1 };\n    it.encode(w);\n    let (s, e) = w.finish();\n    if (e != nil) { return \"err\"; }\n    return s!;\n}\n",
-    )
-    .expect("the four-pin world loads");
-    assert!(diags.is_empty(), "{}", diags.join("; "));
-}
-
-#[test]
-fn a_generic_owning_bundle_without_template_bodies_refuses_at_mount() {
-    // THE GENERIC BOUNDARY, the mount seam (v22): a compiled pkg whose
-    // surface exports generics must carry its template bodies INSIDE
-    // the binary — the delivery law has no third lane. The fixture is
-    // the honest torn artifact: the fresh pack (binary-only — no source
-    // rides), its templates section emptied, re-written into an
-    // archive. The mount refuses LOUDLY (the earliest point the decoded
-    // program is in hand), naming the fix.
-    let (url, bytes) = gen_artifact();
-    let parsed = rut_driver::bundle::parse_bundle(&bytes).expect("parse the gen pack");
-    assert!(
-        !parsed.iter().any(|(n, _)| n == "mod.rut"),
-        "the fresh pack carries no source (the delivery law: ledger | templates)"
-    );
-    let torn: Vec<(String, Vec<u8>)> = parsed
-        .into_iter()
-        .map(|(n, b)| {
-            if n == "mod.rutc" {
-                let mut prog = rut_core::binary::decode(&b).expect("decode the gen module binary");
-                prog.templates.clear();
-                prog.template_stubs.clear();
-                (n, rut_core::binary::encode(&prog))
-            } else {
-                (n, b)
-            }
-        })
-        .collect();
-    let torn_bytes = rut_driver::bundle::write_bundle(&torn).expect("re-write the torn archive");
-    let base = rut_testkit::Scratch::new("std-cdn-wall");
-    let mut table = BTreeMap::new();
-    table.insert(url.clone(), torn_bytes.clone());
-    let err = load_and_compile(
-        &base,
-        &format!("\"gen\": {{\"url\": \"{url}\"}}"),
-        table,
-        BOX_APP,
-    )
-    .expect_err("the torn bundle refuses at mount");
-    assert!(err.contains("`gen` owns an open generic surface"), "{err}");
-    assert!(err.contains("no template bodies"), "{err}");
-    assert!(err.contains("re-pack the directory"), "{err}");
-}
-
-#[test]
-fn a_doctored_bundle_missing_one_template_row_refuses_loudly() {
-    // the anti-doctoring seam's FINE form: a bundle whose templates
-    // section merely LOSES one row (a doctored `Box::push`) decodes and
-    // mounts — the binary looks whole — but the consumer-spelled shape
-    // the removed row served is answered by neither the pack-time
-    // ledger nor the remaining templates, and the link refuses loudly
-    // instead of fabricating a bodyless method row (the v22 delivery
-    // law: ledger | templates | refusal — never a fabricated `Method
-    // { fid: 0 }`)
-    let (url, bytes) = gen_artifact();
-    let parsed = rut_driver::bundle::parse_bundle(&bytes).expect("parse the gen pack");
-    let torn: Vec<(String, Vec<u8>)> = parsed
-        .into_iter()
-        .map(|(n, b)| {
-            if n == "mod.rutc" {
-                let mut prog = rut_core::binary::decode(&b).expect("decode the gen module binary");
-                // drop exactly one method-body template row: Box::push
-                let before = prog.templates.len();
-                prog.templates.retain(|t| match &t.kind {
-                    rut_core::binary::TemplateKind::Method { data, name } => {
-                        !(prog.interner.name(*data) == "Box" && prog.interner.name(*name) == "push")
-                    }
-                    _ => true,
-                });
-                assert_eq!(prog.templates.len(), before - 1, "the push row left");
-                (n, rut_core::binary::encode(&prog))
-            } else {
-                (n, b)
-            }
-        })
-        .collect();
-    let torn_bytes =
-        rut_driver::bundle::write_bundle(&torn).expect("re-write the doctored archive");
-    let base = rut_testkit::Scratch::new("std-cdn-row");
-    let mut table = BTreeMap::new();
-    table.insert(url.clone(), torn_bytes.clone());
-    let diags = load_and_compile(
-        &base,
-        &format!("\"gen\": {{\"url\": \"{url}\"}}"),
-        table,
-        BOX_APP,
-    )
-    .expect("the world loads — the refusal is the compile's diag");
-    let err = diags.join("; ");
-    assert!(err.contains("served by neither"), "{err}");
-    assert!(err.contains("push"), "{err}");
-    assert!(err.contains("re-pack the directory"), "{err}");
-}
-
-/// One consumer world over the fresh-packed CDN stand-ins: rows +
-/// source → (diags, linked program, the session). Empty diags ⇒
-/// compiled.
+/// One consumer world over the fresh-packed source-zip stand-ins:
+/// dep rows and source → (diags, linked program, the loaded program).
+/// Empty diags ⇒ compiled.
 fn load_compile_run(
     dir: &Path,
     rows: &str,
@@ -339,13 +128,87 @@ fn load_compile_run(
     Ok((diags, g.graph.program, loaded))
 }
 
+/// The consumer-spelled shape served by the hermetic generic fixture.
+const BOX_APP: &str = "use gen::{ Box };\n\nentry fn main() -> i32 {\n    let items: Box<i64> = Box::new();\n    items.push(7);\n    return items.len() as i32;\n}\n";
+
 #[test]
-fn a_consumer_spelled_shape_compiles_from_a_bundle_mounted_gen() {
-    // THE FLIPPED LAW: a compiled gen whose binary carries the
-    // generic bodies as templates (v22) serves consumer-spelled shapes
-    // at the consumer's LINK — a shape the ledger lacks monomorphizes
-    // from the template with owner = the pkg's spec, and the linked
-    // program runs. Nothing persists: the `.rutc` bytes stay pack-time.
+fn every_toolchain_tree_packs_clean() {
+    // the std cut's raw material: every tree in the set packs clean
+    // under the current toolchain (the zip freshness law itself is the
+    // pin gate — rut-cli's `new_lane` — and `pack-std --check`'s
+    // byte-compare)
+    for (dir, _) in PKGS {
+        let tree = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rut")).join(dir);
+        pack_zip(&tree, &empty()).unwrap_or_else(|e| panic!("pack rut/{dir}: {e}"));
+    }
+}
+
+#[test]
+fn retired_manifest_keys_refuse_at_the_parse() {
+    // the strict-grammar law, synthetic (the committed envelope that
+    // carried the retired keys is gone): `consts` and `namespace` —
+    // the surface spellings replaced them — refuse LOUDLY at the
+    // parse, naming the fix (old bytes carrying the keys die at the
+    // parse, never silently); the wire pair itself parses
+    // legal-optional on the ONE grammar (the pack door stamps it)
+    let err = rut_driver::bundle::parse_manifest(
+        r#"{"name": "sample_host", "type": "host", "consts": {"PI": 3.141592653589793}}"#,
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().starts_with("consts: retired"),
+        "the refusal names the key: {err}"
+    );
+    let err = rut_driver::bundle::parse_manifest(
+        r#"{"name": "sample_host", "type": "host", "namespace": "Math"}"#,
+    )
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("namespace: retired"),
+        "the refusal names the key: {err}"
+    );
+    // the wire pair is an ordinary unknown key now: the source zip has
+    // no compiler-versioned payload
+    let err =
+        rut_driver::bundle::parse_manifest(r#"{"name": "x", "format_version": 13}"#).unwrap_err();
+    assert_eq!(err.to_string(), "manifest: unknown key 'format_version'");
+}
+
+#[test]
+fn the_pin_set_loads_and_duplicates_first_mount_wins() {
+    // 06-github-viewer-cli's pin set, loaded over the fresh-packed
+    // artifacts: two archives (json's and http's) carry the SAME
+    // strbuild (+ strbuild_host) groups — first-mount-wins mounts one
+    // body, and the per-archive ledger namespacing means neither
+    // archive argues about a scope number. The consumer binds json's
+    // Writer struct + trait from its source over a LOCAL impl
+    // (the concrete surface law — no owner-anchored instantiation).
+    let mut table = BTreeMap::new();
+    let mut rows = String::new();
+    for key in ["futures", "http", "json"] {
+        let (url, bytes) = artifact(key);
+        rows.push_str(&format!("\"{key}\": {{\"url\": \"{url}\"}},\n"));
+        table.insert(url, bytes);
+    }
+    let base = rut_testkit::Scratch::new("std-cdn-four");
+    let diags = load_and_compile(
+        &base,
+        &rows,
+        table,
+        // json's source rows: the Writer struct binds from its source;
+        // the interface crosses on the surface; the satisfaction is THIS
+        // app's own members (structural, local dispatch)
+        "use json::{ JsonWriter };\n\nstruct Item { name: str; n: i64; \n    pub fn encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.end_object();\n    }\n}\n\nentry fn main() -> str {\n    let w = JsonWriter::new();\n    let it = Item { name: \"a\", n: 1 };\n    it.encode(w);\n    let (s, e) = w.finish();\n    if (e != nil) { return \"err\"; }\n    return s!;\n}\n",
+    )
+    .expect("the four-pin world loads");
+    assert!(diags.is_empty(), "{}", diags.join("; "));
+}
+
+#[test]
+fn a_consumer_spelled_shape_compiles_from_a_source_zip_gen() {
+    // a source-zip `gen` carries its source: consumer-spelled shapes
+    // monomorphize at the consumer's own compile/link, and the linked
+    // program runs.
     let (url, bytes) = gen_artifact();
     let base = rut_testkit::Scratch::new("std-cdn-gen");
     let mut table = BTreeMap::new();
@@ -372,18 +235,15 @@ fn a_consumer_spelled_shape_compiles_from_a_bundle_mounted_gen() {
         .build()
         .expect("vm");
     let out: i32 = vm.call("main", ()).expect("run");
-    assert_eq!(out, 2, "the load-time-compiled body runs");
+    assert_eq!(out, 2, "the source-compiled body runs");
 }
 
 #[test]
-fn mixed_dir_and_archive_of_one_pkg_bind_per_row() {
-    // THE PER-ROW BINDING LAW: a dep mounts under its ROW's spelling —
-    // a path row bare (its row key; a Source group stages under the
-    // row's own name), a url archive's embedded compiled group under
-    // its CONTENT IDENTITY. The bare `use strbuild::` head resolves
-    // the bare mount; the identity ride rides beside it, and routing
-    // the same artifact twice dedups per identity (first mount wins),
-    // never per name.
+fn mixed_dir_and_source_zip_of_one_pkg_mount_per_row() {
+    // THE PER-ROW BINDING LAW, source flavor: a dep mounts under its
+    // ROW's spelling — a path row bare, a url zip's embedded group
+    // under the row key — and a name already mounted first wins at the
+    // run. The mixed world compiles and links.
     let mut table = BTreeMap::new();
     let mut rows = String::new();
     {
@@ -406,22 +266,15 @@ fn mixed_dir_and_archive_of_one_pkg_bind_per_row() {
     )
     .expect("the mixed world loads");
     assert!(diags.is_empty(), "{}", diags.join("; "));
-    // the app's path row bound the DIRECTORY (its own row's body); the
-    // archive's compiled group rode beside it under its identity
-    let dir_mount = session
+    // both mounts are source (the path dir and the embedded zip group)
+    let mounts: Vec<&rut_driver::Pkg> = session
         .pkgs()
         .iter()
-        .find(|p| p.name() == "strbuild")
-        .expect("the app's own strbuild row");
+        .filter(|p| p.name() == "strbuild")
+        .collect();
     assert!(
-        !dir_mount.src().is_empty(),
-        "the consumer binds its own row's mount (the dir source)"
-    );
-    assert!(
-        session.pkgs().iter().any(
-            |p| rut_driver::bundle::parse_identity(p.name()).map(|(n, _)| n) == Some("strbuild")
-        ),
-        "the archive's strbuild group mounted under its content identity: {:?}",
+        !mounts.is_empty() && mounts.iter().all(|p| !p.src().is_empty()),
+        "the strbuild mounts are source: {:?}",
         session
             .pkgs()
             .iter()
@@ -433,10 +286,10 @@ fn mixed_dir_and_archive_of_one_pkg_bind_per_row() {
 }
 
 #[test]
-fn the_load_time_compile_is_deterministic() {
-    // same bundle + same consumer ⇒ byte-identical output: the
-    // on-demand compilation is the deterministic compiler over the same
-    // inputs — no clocks, no iteration-order hazards
+fn the_packed_gen_compiles_deterministically() {
+    // same source zip + same consumer ⇒ byte-identical output: the
+    // compile is deterministic over the same inputs — no clocks, no
+    // iteration-order hazards
     let (url, bytes) = gen_artifact();
     let src = BOX_APP;
     let mut outs: Vec<Vec<u8>> = Vec::new();
@@ -455,12 +308,15 @@ fn the_load_time_compile_is_deterministic() {
         let prog = program.expect("linked");
         outs.push(rut_core::binary::encode(&prog));
     }
-    assert_eq!(outs[0], outs[1], "same bundle + same consumer ⇒ same bytes");
+    assert_eq!(
+        outs[0], outs[1],
+        "same source zip + same consumer ⇒ same bytes"
+    );
 }
 
 #[test]
-fn a_concrete_struct_lib_serves_from_the_bundle() {
-    // strbuild: a compiled lib whose structs are CONCRETE — the
+fn a_concrete_struct_lib_serves_from_the_source_zip() {
+    // strbuild: a source-zip lib whose structs are CONCRETE — the
     // methods cross on the surface's inherent rows, the builder's
     // bodies ride the host pkg's rows (bound by the embedder below) —
     // the exact shape the CDN lane delivers for lib pkgs
@@ -483,7 +339,7 @@ fn a_concrete_struct_lib_serves_from_the_bundle() {
     )
     .unwrap();
     write_lock(&app, &table);
-    let session = load(&app, &Table::from(table).depot()).expect("strbuild bundle loads");
+    let session = load(&app, &Table::from(table).depot()).expect("strbuild zip loads");
     // the builder's host rows demand bodies — the embedder half
     // (the core prelude auto-rides)
     let mut world = session
@@ -536,15 +392,10 @@ fn a_concrete_struct_lib_serves_from_the_bundle() {
         .expect("vm");
     let out: String = vm.call("main", ()).expect("run");
     assert_eq!(out, "hello, cdn");
-    // and strbuild_host rode the archive as the decl-surface group —
-    // under its content identity (the mount key), rows registered
-    // under the pkg's bare name
+    // and strbuild_host rode the zip as a host decl-surface group,
+    // mounted under its row key, rows registered under the pkg's
+    // bare name
     let sbh = common::pkg_named(&session, "strbuild_host");
-    assert!(
-        rut_driver::bundle::is_identity(sbh.name()),
-        "the group mounts under its identity: {}",
-        sbh.name()
-    );
     // the host body: its rows mount under the pkg's bare-name scope
     assert!(
         rut_driver::Bundle::builder()
@@ -557,13 +408,13 @@ fn a_concrete_struct_lib_serves_from_the_bundle() {
 }
 
 #[test]
-fn ambient_std_and_a_url_std_bundle_coexist() {
+fn ambient_std_and_a_url_std_zip_coexist() {
     // the redundancy note, post-ambient-tier (Q2-3: nothing ambient-
     // mounts — only declared rows mount; core still
     // auto-offers): a url row naming core beside the tree's own core
     // offer is a HARMLESS doubled mount of core (first-mount-wins —
     // the same law as any duplicate) and custom hosts that offer none
-    // of the std get the rows from the bundle
+    // of the std get the rows from the zip
     let (url, bytes) = artifact("core");
     let base = rut_testkit::Scratch::new("std-cdn-core");
     let mut table = BTreeMap::new();

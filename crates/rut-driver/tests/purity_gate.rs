@@ -140,10 +140,10 @@ fn the_driver_wall_holds_no_host_tokens() {
 #[test]
 fn the_packer_runs_over_a_fake_fs() {
     use common::memfs::MemFs;
-    use rut_driver::{Fs, PackMode, Packer};
+    use rut_driver::{Fs, Packer};
 
     // a flat one-package project, packed over the fake — the pack
-    // walks, compiles, and emits with NO filesystem behind it
+    // walks, stages, and emits with NO filesystem behind it
     let mut fake = MemFs::new();
     fake.write("app/rut.jsonc", br#"{"name": "app"}"#)
         .expect("the fake writes");
@@ -154,7 +154,6 @@ fn the_packer_runs_over_a_fake_fs() {
     .expect("the fake writes");
     let depot = rut_native::MemDepot::new();
     let packed = Packer::builder(&fake, &depot)
-        .mode(PackMode::Bin)
         .build()
         .pack("app")
         .expect("the packer runs over the fake");

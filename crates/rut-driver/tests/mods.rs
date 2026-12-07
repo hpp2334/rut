@@ -20,21 +20,20 @@
 //!   package's `src/` shell — the body keys refuse in a directory, the
 //!   surface-only dev state stands when no `mod.rut` exists, and the
 //!   ambiguity (`entry.type`, no kind, no body) names both fixes;
-//! - bundles: a mod package packs its tree as the `rut.mods` rows
-//!   section and loads mounting the same tree; retired keys refuse at
-//!   the manifest door — no lane crosses a wire era (the old-envelope
-//!   splice forges the refusal synthetically; the committed envelope
-//!   lane is gone) — and a flat package repacks byte-identically;
+//! - source packs: a mod package packs its tree as the source zip's
+//!   `src/` files and loads mounting the same tree; retired keys refuse
+//!   at the manifest door — no lane crosses a wire era; and a flat
+//!   package repacks byte-identically;
 //! - a mod file's `use` statements join the run chain's closure check.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use rut_ast::Vis;
 use rut_driver::mods::ModSource;
 use rut_driver::{Mode, Pkg};
 
 mod common;
-use common::{dep_dir, empty, pack_bin, pkg_named};
+use common::{dep_dir, empty, pack_zip, pkg_named};
 
 fn scratch(tag: &str) -> rut_testkit::Scratch {
     rut_testkit::Scratch::new(&format!("mods-{tag}"))
@@ -208,10 +207,10 @@ fn a_mixed_tree_mounts_both_forms_at_every_level() {
 #[test]
 fn both_forms_are_the_loud_ambiguity() {
     // `layout/grid/mod.rut` AND `layout/grid.rut` — which mounts is
-    // undecidable; the mount RECORDS the miss, and the bin door
-    // refuses naming both spellings (the source lane's own tree gate
-    // refuses the unread files, so the row's rendering lives at the
-    // bin door)
+    // undecidable, so the mount records the ambiguity and mounts the
+    // child childless; the source pack refuses the twin nothing
+    // declares (the tree gate is the loud half — there is no second
+    // door refusal)
     let root = world("ambiguous", false);
     let pkg = root.join("pkg");
     write(
@@ -219,12 +218,12 @@ fn both_forms_are_the_loud_ambiguity() {
         "src/layout/grid.rut",
         "pub fn cell() -> i32 { return 2; }\n",
     );
-    let err = pack_bin(&pkg, &empty()).unwrap_err().to_string();
-    assert!(
-        err.contains("`mod grid;` in layout/mod.rut — both `grid/mod.rut` and `grid.rut` exist"),
-        "{err}"
-    );
-    assert!(err.contains("keep one"), "{err}");
+    let err = common::load_packed(&pkg, &empty())
+        .map(|_| ())
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("src/layout/grid.rut"), "{err}");
+    assert!(err.contains("nothing declares this module"), "{err}");
 }
 
 #[test]
@@ -256,11 +255,10 @@ fn a_cycle_through_a_file_child_is_the_loud_cyclic_mod_error() {
 }
 
 #[test]
-fn a_missing_child_is_a_ledger_row_and_the_bin_door_refuses() {
+fn a_missing_child_is_a_ledger_row_and_the_compile_names_it() {
     // `layout/grid/` gone entirely: the mount records the mid-edit row
     // (the source lane carries it; the tree mounts childless — the
-    // use-site miss is the compile's loud half), and the bin door
-    // refuses naming the child, the declaring file, and the expectation
+    // use-site miss is the compile's loud half)
     let root = world("missing", false);
     let pkg = root.join("pkg");
     std::fs::remove_dir_all(pkg.join("src/layout/grid")).unwrap();
@@ -288,26 +286,25 @@ fn a_missing_child_is_a_ledger_row_and_the_bin_door_refuses() {
         vec!["layout"],
         "the missed child mounts childless"
     );
-    let err = pack_bin(&pkg, &empty()).unwrap_err().to_string();
+    let out = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("pkg")
+        .build()
+        .compile()
+        .expect("the chain answers the diagnostic");
     assert!(
-        err.contains("`mod grid;` in layout/mod.rut — no `grid/mod.rut` beside it"),
-        "{err}"
+        out.graph.diags.iter().any(|d| d.msg.contains("grid")),
+        "{:?}",
+        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
     );
 }
 
 #[test]
-fn a_directory_without_mod_rut_records_and_the_bin_door_refuses() {
+fn a_directory_without_mod_rut_records_and_the_tree_gate_refuses() {
     let root = world("nomodrut", false);
     let pkg = root.join("pkg");
     std::fs::remove_file(pkg.join("src/layout/grid/mod.rut")).unwrap();
     write(&pkg, "src/layout/grid/helpers.rut", "// no mod.rut here\n");
-    // THE BIN DOOR'S POLICY: the recorded row refuses the compiled wire
-    // (the ledger door fires before the tree gate)
-    let err = pack_bin(&pkg, &empty()).unwrap_err().to_string();
-    assert!(
-        err.contains("`mod grid;` in layout/mod.rut — `grid/` has no `mod.rut`"),
-        "{err}"
-    );
     // the source lane's tree gate refuses the unread file its own way —
     // never a silent ride-along
     let err = common::load_packed(&pkg, &empty())
@@ -341,11 +338,18 @@ fn a_symlinked_child_dir_is_not_descended() {
         pkg.join("src/a/b"),
     )
     .unwrap();
-    let err = pack_bin(&pkg, &empty()).unwrap_err().to_string();
-    assert!(err.contains("mod b;"), "{err}");
+    // the walk never descends the link (the mount records `b` as a
+    // missing child), and the source pack's collector — which reads
+    // entries by their UNFOLLOWED type — refuses to read the linked
+    // name as a file: the linked dir never enters the tree
+    let err = common::load_packed(&pkg, &empty())
+        .map(|_| ())
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("src/a/b"), "{err}");
     assert!(
-        err.contains("no `b/mod.rut` beside it"),
-        "the linked alias is not a dir: {err}"
+        err.contains("Is a directory"),
+        "the link was never descended: {err}"
     );
 }
 
@@ -603,20 +607,29 @@ fn no_entry_at_all_names_the_mod_rut_recipe() {
 // ----------------------------------------------------------------------
 
 #[test]
-fn a_mod_package_packs_rows_and_loads_the_same_tree() {
+fn a_mod_package_packs_its_src_tree_and_loads_the_same_tree() {
     let root = world("pack", true);
-    let bytes = pack_bin(&root.join("pkg"), &empty()).expect("pack");
-    // deterministic: same dir ⇒ byte-identical bundle
-    assert_eq!(bytes, pack_bin(&root.join("pkg"), &empty()).unwrap());
-    // the additive section: the rows entry rides the compiled root
-    let names: Vec<String> = rut_driver::bundle::parse_bundle(&bytes)
+    let bytes = pack_zip(&root.join("pkg"), &empty()).expect("pack");
+    // deterministic: same dir ⇒ byte-identical source zip
+    assert_eq!(bytes, pack_zip(&root.join("pkg"), &empty()).unwrap());
+    // the source tree rides under `src/` (the one artifact kind)
+    let names: Vec<String> = rut_driver::bundle::read_srczip(&bytes)
         .unwrap()
         .into_iter()
         .map(|(n, _)| n)
         .collect();
-    assert!(names.contains(&"rut.mods".to_string()), "{names:?}");
-    // loading the bundle mounts the tree exactly as the directory did
-    // (the group mounts under its content identity)
+    for want in [
+        "rut.jsonc",
+        "src/mod.rut",
+        "src/layout/mod.rut",
+        "src/layout/grid/mod.rut",
+    ] {
+        assert!(
+            names.contains(&want.to_string()),
+            "{want} missing: {names:?}"
+        );
+    }
+    // loading the zip mounts the tree exactly as the directory did
     let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
     let bundled = pkg_named(&loaded, "pkg");
     let dir = load(&root.join("pkg"));
@@ -628,15 +641,16 @@ fn a_mod_package_packs_rows_and_loads_the_same_tree() {
     assert_eq!(
         bundled.children(),
         on_disk.children(),
-        "the bundle mounts the same tree"
+        "the source zip mounts the same tree"
     );
     assert_eq!(run_main(loaded), 7);
 }
 
 #[test]
-fn flat_packages_pack_without_a_rows_entry() {
-    // a package with no mod children: no `rut.mods` — the flat
-    // envelope's pack shape (every std tree's pack gates the same)
+fn flat_packages_pack_just_the_manifest_and_root_module() {
+    // a package with no mod children: exactly the manifest + the root
+    // module under `src/` — the flat source-zip shape (every std tree's
+    // pack gates the same)
     let root = scratch("flat-pack");
     let pkg = root.join("pkg");
     write(&pkg, "rut.jsonc", r#"{"name": "pkg"}"#);
@@ -645,13 +659,16 @@ fn flat_packages_pack_without_a_rows_entry() {
         "src/mod.rut",
         "entry fn main() -> i32 { return 7; }\n",
     );
-    let bytes = pack_bin(&pkg, &empty()).expect("pack");
-    let names: Vec<String> = rut_driver::bundle::parse_bundle(&bytes)
+    let bytes = pack_zip(&pkg, &empty()).expect("pack");
+    let names: Vec<String> = rut_driver::bundle::read_srczip(&bytes)
         .unwrap()
         .into_iter()
         .map(|(n, _)| n)
         .collect();
-    assert!(!names.iter().any(|n| n.ends_with("rut.mods")), "{names:?}");
+    assert_eq!(
+        names,
+        vec!["rut.jsonc".to_string(), "src/mod.rut".to_string()]
+    );
 }
 
 #[test]
@@ -668,9 +685,10 @@ fn an_unknown_dep_table_refuses_at_the_manifest_door() {
 }
 
 #[test]
-fn a_mod_dep_group_packs_its_rows_and_mounts_as_a_dep() {
+fn a_mod_dep_group_packs_its_src_tree_and_mounts_as_a_dep() {
     // the consumer shape: a mod-rooted pkg as a [deps] group — its
-    // rows ride under `pkg/rut.mods` and mount at the consumer's load
+    // source tree rides under `deps/<identity>/src/` and mounts at the
+    // consumer's load
     let root = world("group", true);
     let app = root.join("app");
     write(
@@ -689,58 +707,25 @@ fn a_mod_dep_group_packs_its_rows_and_mounts_as_a_dep() {
         "src/mod.rut",
         "mod layout;\npub fn who() -> str { return \"pkg\"; }\nentry fn main() -> i32 { return 7; }\n",
     );
-    let bytes = pack_bin(&app, &empty()).expect("pack");
-    let names: Vec<String> = rut_driver::bundle::parse_bundle(&bytes)
+    let bytes = pack_zip(&app, &empty()).expect("pack");
+    let names: Vec<String> = rut_driver::bundle::read_srczip(&bytes)
         .unwrap()
         .into_iter()
         .map(|(n, _)| n)
         .collect();
+    let group = dep_dir(&names, "pkg");
     assert!(
-        names.contains(&format!("{}/rut.mods", dep_dir(&names, "pkg"))),
-        "{names:?}"
+        names.contains(&format!("{group}/rut.jsonc")),
+        "the group's manifest rides: {names:?}"
+    );
+    assert!(
+        names.contains(&format!("{group}/src/layout/grid/mod.rut")),
+        "the group's whole source tree rides: {names:?}"
     );
     let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
     let pkg = pkg_named(&loaded, "pkg");
     let keys: Vec<&str> = pkg.children().keys().map(String::as_str).collect();
     assert_eq!(keys, vec!["layout", "layout/grid"]);
-}
-
-#[test]
-fn an_old_envelopes_legacy_splice_refuses() {
-    // THE REPEAL, wire flavor: an OLD-envelope manifest (the repealed
-    // keys, the source at the legacy names) refuses at parse — no
-    // lane splices the old shape back, whatever wire number it
-    // stamps. Forged honestly: a real pack of the hermetic base fixture,
-    // re-spelled into the flat envelope (the manifest swaps to the
-    // legacy keys, the root source takes the legacy name, the rows
-    // section is dropped).
-    let bytes = pack_bin(
-        &PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/sibs/base")),
-        &empty(),
-    )
-    .expect("pack the base fixture");
-    let legacy = r#"{"format": "rutbundle", "format_version": 13, "name": "base", "entry": {"lib": "./base.rut", "libs": ["./extra.rut"]}}"#;
-    let entries: Vec<(String, Vec<u8>)> = rut_driver::bundle::parse_bundle(&bytes)
-        .unwrap()
-        .into_iter()
-        .filter(|(n, _)| n != "rut.mods" && n != "mod.rut")
-        .flat_map(|(n, b)| {
-            if n == "rut.jsonc" {
-                vec![("rut.jsonc".to_string(), legacy.as_bytes().to_vec())]
-            } else {
-                vec![(n, b)]
-            }
-        })
-        .collect();
-    let legacy_bytes = rut_driver::bundle::write_bundle(&entries).unwrap();
-    let err = rut_driver::Bundle::parse(&legacy_bytes)
-        .err()
-        .unwrap()
-        .to_string();
-    assert!(
-        err.contains("entry.lib: repealed"),
-        "the old envelope refuses at the manifest door: {err}"
-    );
 }
 
 // =====================================================================

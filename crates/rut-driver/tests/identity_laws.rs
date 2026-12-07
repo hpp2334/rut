@@ -1,45 +1,56 @@
-//! The identity laws — moved verbatim from `src/bundle/identity.rs`'s
-//! `#[cfg(test)]` module (Phase 5, the movers): the fingerprint over
-//! the empty set, the fixed file-name order (input order never moves
-//! the hash; a prefixed read picks the group's own files; a foreign
-//! entry never enters), and the `<name>@<16 hex>` identity shape law.
+//! The identity laws — moved from `src/bundle/identity.rs`'s
+//! `#[cfg(test)]` module and the tree-flavor sweep: the fingerprint over
+//! the empty set, the fixed (sorted-path, length-framed) input order —
+//! input order never moves the hash — the every-carried-file-enters law,
+//! and the `<name>@<16 hex>` identity shape law. The wire flavor
+//! (`fp16_of`) died with the compiled lane; the tree flavor is the one
+//! fingerprint.
 
-use rut_driver::bundle::{fp16_of, mount_name, parse_identity, valid_mount_key, valid_spec};
+use rut_driver::bundle::{fp16_of_tree, mount_name, parse_identity, valid_mount_key, valid_spec};
 
 #[test]
 fn empty_set_is_the_empty_hash() {
     // a pkg with no rode files (an engine mount's ledger row)
     // fingerprints the empty byte string — deterministic
-    assert_eq!(fp16_of(&[], ""), "e3b0c44298fc1c14");
+    assert_eq!(fp16_of_tree(&[]), "e3b0c44298fc1c14");
 }
 
 #[test]
-fn fixed_order_absent_skipped() {
+fn fixed_order_and_every_file_enters() {
     let entries = vec![
         ("mod.rut".to_string(), b"body".to_vec()),
         ("rut.jsonc".to_string(), b"manifest".to_vec()),
     ];
-    let a = fp16_of(&entries, "");
-    // reordering the INPUT list must not move the hash — the order
-    // is the file-name law's, never the archive's
+    let a = fp16_of_tree(&entries);
+    // reordering the INPUT list must not move the hash — the order is
+    // the sorted path order, never the archive's
     let entries2 = vec![
         ("rut.jsonc".to_string(), b"manifest".to_vec()),
         ("mod.rut".to_string(), b"body".to_vec()),
     ];
-    assert_eq!(a, fp16_of(&entries2, ""));
-    // a prefixed read picks the group's own files
-    let grouped = vec![
-        ("deps/u@abc/rut.jsonc".to_string(), b"manifest".to_vec()),
-        ("rut.jsonc".to_string(), b"OTHER".to_vec()),
+    assert_eq!(a, fp16_of_tree(&entries2));
+    // a changed byte changes the hash
+    let changed = vec![
+        ("mod.rut".to_string(), b"body2".to_vec()),
+        ("rut.jsonc".to_string(), b"manifest".to_vec()),
     ];
-    assert_ne!(a, fp16_of(&grouped, "deps/u@abc/"));
-    // a foreign entry never enters the hash
+    assert_ne!(a, fp16_of_tree(&changed));
+    // the tree flavor hashes exactly the carried files: a foreign entry
+    // is part of the tree and moves the hash
     let noisy = vec![
         ("rut.jsonc".to_string(), b"manifest".to_vec()),
         ("mod.rut".to_string(), b"body".to_vec()),
         ("extra.rut".to_string(), b"noise".to_vec()),
     ];
-    assert_eq!(a, fp16_of(&noisy, ""));
+    assert_ne!(a, fp16_of_tree(&noisy));
+    // the framing kills boundary ambiguity: the same concatenated bytes
+    // under different path splits are different trees
+    let one = vec![("ab".to_string(), b"c".to_vec())];
+    let two = vec![
+        ("a".to_string(), b"b".to_vec()),
+        ("".to_string(), b"c".to_vec()),
+    ];
+    assert_ne!(fp16_of_tree(&one), fp16_of_tree(&two));
 }
 
 #[test]

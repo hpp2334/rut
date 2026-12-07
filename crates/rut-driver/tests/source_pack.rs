@@ -1,0 +1,561 @@
+//! Source-pack laws — the directory packed to its source zip (the one
+//! artifact): the file-set shape and order, entry-name normalization,
+//! the conventional output path, the directory≡packed equivalence,
+//! the dep-graph closure, the JSONC manifest, the retired-`rut.json`
+//! refusal, and the child-miss ledger. The pack/load round trips live
+//! in the sibling driver tests — this file never builds a session
+//! except to prove the packed bytes compile and run.
+
+use std::path::{Path, PathBuf};
+
+use rut_driver::bundle::entry_key;
+use rut_native::default_out_path;
+
+mod common;
+use common::{dep_dir, empty, load_path, pack_zip, pkg_named};
+
+fn scratch(tag: &str) -> rut_testkit::Scratch {
+    rut_testkit::Scratch::new(&format!("source-pack-{tag}"))
+}
+
+fn write(dir: &Path, rel: &str, text: &str) {
+    let p = dir.join(rel);
+    if let Some(parent) = p.parent() {
+        std::fs::create_dir_all(parent).unwrap();
+    }
+    std::fs::write(p, text).unwrap();
+}
+
+fn names_of(bytes: &[u8]) -> Vec<String> {
+    rut_driver::bundle::read_srczip(bytes)
+        .expect("the source zip reads")
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect()
+}
+
+/// A one-file module in a temp dir (one directory, one entry file).
+fn make_dir(base: &Path) -> PathBuf {
+    let dir = base.join("mod");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("rut.jsonc"), r#"{"name": "mod"}"#).unwrap();
+
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("src/mod.rut"),
+        "pub fn seven() -> i32 { return 7; }\nfn main() -> i32 { return seven(); }\n",
+    )
+    .unwrap();
+    dir
+}
+
+fn linked_binary(loaded: &rut_driver::Bundle) -> Vec<u8> {
+    let mut program = rut_driver::Bundle::builder();
+    for p in loaded.pkgs().iter().cloned() {
+        program = program.pkg(p);
+    }
+    let root = loaded.root().to_string();
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(&root)
+        .build()
+        .compile()
+        .expect("compile the walk");
+    assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
+    rut_core::binary::encode(&g.graph.program.expect("linked program"))
+}
+
+#[test]
+fn source_file_set_rides_manifest_first() {
+    // a FLAT package's file set: its rewritten `rut.jsonc` and the
+    // `src/` tree. The shape rides a declared-but-unused dep (nothing
+    // links it): the dep stages as its own source tree under
+    // `deps/<identity>/`, the manifest first.
+    let root = scratch("order");
+    let app = root.join("app");
+    let json = root.join("json");
+    write(&json, "rut.jsonc", r#"{"name": "json"}"#);
+    write(
+        &json,
+        "src/mod.rut",
+        "pub fn f() -> str { return \"j\"; }\n",
+    );
+    write(
+        &app,
+        "rut.jsonc",
+        r#"{"name": "app", "deps": {"json": {"path": "../json"}}}"#,
+    );
+    write(
+        &app,
+        "src/mod.rut",
+        "entry fn main() -> i64 { return 0; }\n", // no `use json::` — the dep stays source
+    );
+    let bytes = pack_zip(&app, &empty()).expect("pack");
+    let names = names_of(&bytes);
+    assert_eq!(
+        names.first().map(String::as_str),
+        Some("rut.jsonc"),
+        "the root manifest rides first: {names:?}"
+    );
+    assert!(
+        names.contains(&"src/mod.rut".to_string()),
+        "the root source tree rides: {names:?}"
+    );
+    let group = dep_dir(&names, "json");
+    let manifest_at = format!("{group}/rut.jsonc");
+    let module_at = format!("{group}/src/mod.rut");
+    let idx = names
+        .iter()
+        .position(|n| *n == manifest_at)
+        .unwrap_or_else(|| panic!("the json group's manifest rides: {names:?}"));
+    assert!(
+        names.contains(&module_at),
+        "the dep rides as its source tree: {names:?}"
+    );
+    assert!(
+        names
+            .iter()
+            .position(|n| *n == module_at)
+            .is_some_and(|m| m > idx),
+        "the group's manifest rides before its sources: {names:?}"
+    );
+    assert!(
+        !names.iter().any(|n| n.ends_with(".rutc")),
+        "a source zip carries no IR payload: {names:?}"
+    );
+
+    // the OLD envelope's spelling (the repealed keys) REFUSES at the
+    // dep manifest parse — no lane repacks it
+    let bad = root.join("bad");
+    write(
+        &bad,
+        "rut.jsonc",
+        r#"{"name": "bad", "entry": {"lib": "./bad.rut", "libs": ["./store.rut"]}}"#,
+    );
+    write(&bad, "src/mod.rut", "pub fn b()\n");
+    write(
+        &app,
+        "rut.jsonc",
+        r#"{"name": "app", "deps": {"bad": {"path": "../bad"}}}"#,
+    );
+    let err = pack_zip(&app, &empty()).unwrap_err().to_string();
+    assert!(err.contains("entry.lib: repealed"), "{err}");
+}
+
+#[test]
+fn a_manifest_named_file_the_tree_lacks_is_a_read_error() {
+    // a flat pkg with no root module and no spelled surface — the
+    // walk's entry law, surfaced through the pack: the same texts the
+    // group collector spelled when the read seam was a closure.
+    let root = scratch("noentry");
+    let app = root.join("app");
+    let json = root.join("json");
+    write(&json, "rut.jsonc", r#"{"name": "json"}"#);
+    write(
+        &app,
+        "rut.jsonc",
+        r#"{"name": "app", "deps": {"json": {"path": "../json"}}}"#,
+    );
+    write(
+        &app,
+        "src/mod.rut",
+        "entry fn main() -> i64 { return 0; }\n",
+    );
+    let err = pack_zip(&app, &empty()).unwrap_err().to_string();
+    assert!(err.contains("has no entry"), "{err}");
+    assert!(err.contains("the root module is `src/mod.rut`"), "{err}");
+}
+
+#[test]
+fn entry_names_normalize_and_escape_refuses() {
+    assert_eq!(entry_key("./a.rut").unwrap(), "a.rut");
+    assert_eq!(entry_key("deps/a.rut").unwrap(), "deps/a.rut");
+    let err = entry_key("../evil.rut").unwrap_err();
+    assert!(err.contains("escapes"), "{err}");
+    assert!(entry_key("/abs.rut").is_err());
+}
+
+#[test]
+fn default_out_path_is_a_sibling() {
+    let z = default_out_path(Path::new("demo/mod"));
+    assert_eq!(z, PathBuf::from("demo/mod.zip"));
+}
+
+#[test]
+fn directory_and_packed_source_compile_identically() {
+    let base = scratch("equivalence");
+    let dir = make_dir(&base);
+
+    // the directory form
+    let loaded = load_path(&dir, &empty()).unwrap();
+    let from_dir = linked_binary(&loaded);
+
+    // the packed form: same sources, same linked bytes
+    let bytes = pack_zip(&dir, &empty()).unwrap();
+    let zip_path = base.join("mod.zip");
+    std::fs::write(&zip_path, &bytes).unwrap();
+    let loaded = load_path(&zip_path, &empty()).unwrap();
+    let from_zip = linked_binary(&loaded);
+    assert_eq!(from_dir, from_zip, "dir and source zip compile identically");
+
+    // dispatch agrees on both forms
+    let s1 = load_path(&dir, &empty()).unwrap();
+    let s2 = load_path(&zip_path, &empty()).unwrap();
+    assert_eq!(linked_binary(&s1), from_dir);
+    assert_eq!(linked_binary(&s2), from_dir);
+}
+
+#[test]
+fn a_single_file_child_mounts_beside_the_declaring_file_in_the_zip_lane() {
+    // F51's law over the source zip: a carried tree's child mounts at
+    // the SINGLE-FILE spelling `tool.rut` beside the declaring root (the
+    // `mods.rs` `child_probes` law), never in a directory named after
+    // the parent's mod path — so `mod tool;` mounts `tool.rut` and
+    // records it by the display law's form.
+    let base = scratch("loose");
+    let dep = base.join("dep");
+    std::fs::create_dir_all(&dep).unwrap();
+    std::fs::write(dep.join("rut.jsonc"), r#"{"name": "dep"}"#).unwrap();
+    std::fs::create_dir_all(dep.join("src")).unwrap();
+    std::fs::write(
+        dep.join("src/mod.rut"),
+        "mod tool;\nuse tool::{ three };\npub fn go() -> i32 { return three(); }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dep.join("src/tool.rut"),
+        "pub fn three() -> i32 { return 3; }\n",
+    )
+    .unwrap();
+    let zip = pack_zip(&dep, &empty()).expect("pack the dep as a source zip");
+    let url = "https://fixtures.test/dep.zip";
+
+    let app = base.join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::write(
+        app.join("rut.jsonc"),
+        format!(r#"{{"name": "app", "deps": {{"dep": {{"url": "{url}"}}}}}}"#),
+    )
+    .unwrap();
+    std::fs::create_dir_all(app.join("src")).unwrap();
+    std::fs::write(
+        app.join("src/mod.rut"),
+        "use dep::{go};\nentry fn main() -> i32 { return go(); }\n",
+    )
+    .unwrap();
+    let mut table = std::collections::BTreeMap::new();
+    table.insert(url.to_string(), zip);
+    common::write_lock(&app, &table);
+
+    let loaded =
+        common::load(&app, &common::Table::from(table).depot()).expect("the zip dep mounts");
+    let dep_pkg = pkg_named(&loaded, "dep");
+    assert_eq!(dep_pkg.children().keys().collect::<Vec<_>>(), vec!["tool"]);
+    assert_eq!(
+        dep_pkg.children()["tool"].file,
+        "tool.rut",
+        "the single-file twin's record is its own name beside the declaring file"
+    );
+}
+
+#[test]
+fn packs_the_dep_graph_and_loads_it_by_name() {
+    // a source zip embeds the whole `[deps]` closure as source trees —
+    // linkable pkgs and host pkgs alike — and the loader resolves the
+    // groups' names (the deps' `path` keys are directory-time only)
+    let base = scratch("deps");
+
+    // the dep: a linkable source pkg
+    let m = base.join("m");
+    std::fs::create_dir_all(&m).unwrap();
+    std::fs::write(m.join("rut.jsonc"), r#"{"name": "m"}"#).unwrap();
+    std::fs::create_dir_all(m.join("src")).unwrap();
+    std::fs::write(
+        m.join("src/mod.rut"),
+        "pub fn four() -> i32 { return 4; }\n",
+    )
+    .unwrap();
+    // the dep's dep: a host pkg (declaration-only surface)
+    let s = base.join("s");
+    std::fs::create_dir_all(&s).unwrap();
+    std::fs::write(
+        s.join("rut.jsonc"),
+        r#"{"name": "s", "type": "host", "entry": {"type": "./s.d.rut"}}"#,
+    )
+    .unwrap();
+    std::fs::create_dir_all(s.join("src")).unwrap();
+    std::fs::write(s.join("src/s.d.rut"), "pub host fn ping(x: i32) -> i32;\n").unwrap();
+    // m uses s
+    std::fs::write(
+        m.join("rut.jsonc"),
+        r#"{"name": "m", "deps": {"s": {"path": "../s"}}}"#,
+    )
+    .unwrap();
+
+    // the consumer: m (+ transitively s)
+    let main = base.join("consumer");
+    std::fs::create_dir_all(&main).unwrap();
+    std::fs::write(
+        main.join("rut.jsonc"),
+        r#"{"name": "main", "deps": {"m": {"path": "../m"}}}"#,
+    )
+    .unwrap();
+
+    std::fs::create_dir_all(main.join("src")).unwrap();
+    std::fs::write(
+        main.join("src/mod.rut"),
+        "use m::{ four };\nentry fn main() -> i32 { return four(); }\n",
+    )
+    .unwrap();
+
+    let bytes = pack_zip(&main, &empty()).unwrap();
+    let names = names_of(&bytes);
+    let m_dir = dep_dir(&names, "m");
+    let s_dir = dep_dir(&names, "s");
+    let mut want = vec![
+        "rut.jsonc".to_string(),
+        "src/mod.rut".to_string(),
+        format!("{m_dir}/rut.jsonc"),
+        format!("{m_dir}/src/mod.rut"),
+        format!("{s_dir}/rut.jsonc"),
+        format!("{s_dir}/src/s.d.rut"),
+    ];
+    want.sort();
+    let mut got = names.clone();
+    got.sort();
+    assert_eq!(
+        got, want,
+        "the closure rides as source trees under deps/<identity>/"
+    );
+
+    // determinism with deps too
+    assert_eq!(
+        bytes,
+        pack_zip(&main, &empty()).unwrap(),
+        "same dir => byte-identical source zip"
+    );
+
+    // the packed form compiles like the directory form
+    let zip = base.join("main.zip");
+    std::fs::write(&zip, &bytes).unwrap();
+    let session = load_path(&zip, &empty()).unwrap();
+    assert_eq!(session.root(), "main");
+    assert_eq!(
+        pkg_named(&session, "main").src(),
+        "use m::{ four };\nentry fn main() -> i32 { return four(); }\n",
+        "the root mounts as source"
+    );
+    let sf = pkg_named(&session, "s");
+    // the host pkg rode along as a host body — its rows mount under
+    // the pkg's bare-name scope
+    assert!(
+        rut_driver::Bundle::builder()
+            .pkg(sf.clone())
+            .build()
+            .host_pkg_ctx()
+            .is_mounted("s"),
+        "the host pkg rode along as a host body"
+    );
+    let mf = pkg_named(&session, "m");
+    assert_eq!(mf.manifest().name.as_deref(), Some("m"));
+    assert!(
+        mf.manifest().deps.contains_key("s"),
+        "the group's own dep rows ride"
+    );
+    let g = rut_driver::Session::builder()
+        .bundle(session.clone())
+        .build()
+        .compile()
+        .unwrap();
+    assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
+    assert!(g.graph.program.is_some());
+
+    // a source zip missing a declared dep group refuses at the load
+    // door, naming the group
+    let stripped: Vec<(String, Vec<u8>)> = rut_driver::bundle::read_srczip(&bytes)
+        .unwrap()
+        .into_iter()
+        .filter(|(n, _)| !n.starts_with(&format!("{m_dir}/")))
+        .collect();
+    let bytes = rut_driver::bundle::write_srczip(&stripped).unwrap();
+    let err = rut_driver::Bundle::parse(&bytes).unwrap_err().to_string();
+    assert!(err.contains("the archive carries no such group"), "{err}");
+}
+
+#[test]
+fn the_directory_manifest_speaks_jsonc() {
+    // the JSONC leniency through the LOADER lane: `//` and `/* */`
+    // comments and trailing commas in a directory's `rut.jsonc` — the
+    // same value laws underneath
+    let base = scratch("jsonc-dir");
+    let dir = base.join("jsonc");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("rut.jsonc"),
+        r#"// mod — the JSONC manifest
+{
+  // the header prose
+  "name": "mod", /* beside the value */
+  "style": { "indent": "2", }, // a trailing comma, the JSONC way
+}
+"#,
+    )
+    .unwrap();
+
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("src/mod.rut"),
+        "pub fn seven() -> i32 { return 7; }\nfn main() -> i32 { return seven(); }\n",
+    )
+    .unwrap();
+    let loaded = load_path(&dir, &empty()).unwrap();
+    let root = loaded.root();
+    assert_eq!(root, "mod");
+}
+
+#[test]
+fn a_directory_still_holding_rut_json_gets_the_pointed_refusal() {
+    // the retired name: no fallback lane reads it — the refusal names
+    // the file and the cutover recipe
+    let base = scratch("old-name");
+    let dir = base.join("old");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("rut.json"), r#"{"name": "mod"}"#).unwrap();
+
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("src/mod.rut"),
+        "pub fn seven() -> i32 { return 7; }\nfn main() -> i32 { return seven(); }\n",
+    )
+    .unwrap();
+    let err = load_path(&dir, &empty()).unwrap_err().to_string();
+    assert!(err.contains("rut.json"), "{err}");
+    assert!(err.contains("rut.jsonc"), "{err}");
+    assert!(
+        err.contains("re-name the file or re-pack the directory"),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_packed_re_export_loads_when_the_re_exporter_owns_no_fn() {
+    // a re-export surface row names the DECLARING unit's fn table; the
+    // source zip must LOAD and the program must run. The chain is utilx
+    // (`pub fn f`) → midx (`pub use utilx::{ f };`, NO own fn) → app.
+    let base = scratch("reexport");
+    let write = |name: &str, manifest: &str, src: &str| -> PathBuf {
+        let dir = base.join(name);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("rut.jsonc"), manifest).unwrap();
+        std::fs::write(dir.join("src/mod.rut"), src).unwrap();
+        dir
+    };
+    write(
+        "utilx",
+        r#"{"name": "utilx"}"#,
+        "pub fn f() -> i32 { return 7; }\n",
+    );
+    write(
+        "midx",
+        r#"{"name": "midx", "deps": {"utilx": {"path": "../utilx"}}}"#,
+        "pub use utilx::{ f };\n",
+    );
+    let app = write(
+        "app",
+        r#"{"name": "app", "deps": {"midx": {"path": "../midx"}}}"#,
+        "use midx::{ f };\nentry fn main() -> i32 { return f(); }\n",
+    );
+
+    let bytes = pack_zip(&app, &empty()).unwrap();
+    let loaded = match rut_driver::Bundle::parse(&bytes) {
+        Ok(l) => l,
+        Err(e) => panic!("LOAD REFUSED: {e}"),
+    };
+    // the program runs on the loaded bundle: `main` answers f's 7
+    let mut program = rut_driver::Bundle::builder();
+    for p in loaded.pkgs().iter().cloned() {
+        program = program.pkg(p);
+    }
+    let root = loaded.root().to_string();
+    let g = rut_driver::Session::builder()
+        .bundle(program.build())
+        .entrypoint(&root)
+        .build()
+        .compile()
+        .expect("compile the loaded walk");
+    assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
+    let flat = rut_core::link::flatten(g.graph.program.expect("linked program"));
+    rut_vm::verify::verify(&flat).expect("verify");
+    let limits = rut_vm::interp::Limits {
+        fuel: Some(2_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+        interrupt_every: 1024,
+    };
+    let mut vm = rut_vm::interp::Vm::builder()
+        .program(std::rc::Rc::new(flat))
+        .limits(limits)
+        .hosts(rut_vm::interp::HostRegistry::new())
+        .build()
+        .expect("vm");
+    assert_eq!(vm.call::<_, i32>("main", ()).expect("run"), 7);
+}
+
+#[test]
+fn the_source_zip_carries_the_src_tree_and_the_child_miss_ledger() {
+    // the `src/` tree is the archive's code (every file, declared or
+    // the mount's probe), and a declared-but-missing child records the
+    // pack-time mid-edit row on the source lane's ledger. The pack
+    // itself SUCCEEDS: the unbound `use` is the compile's normal
+    // NoModule diagnostic (the bin door's extra refusal is gone).
+    let base = scratch("child-ledger");
+    let pkg = base.join("pkg");
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::fs::write(pkg.join("rut.jsonc"), r#"{"name": "pkg"}"#).unwrap();
+    std::fs::create_dir_all(pkg.join("src")).unwrap();
+    std::fs::write(
+        pkg.join("src/mod.rut"),
+        "mod gone;\nuse gone::{ f };\nentry fn main() -> i64 { return f(); }\n",
+    )
+    .unwrap();
+
+    let fs = rut_native::Disk::new();
+    let packed = rut_driver::Packer::builder(&fs, &empty())
+        .build()
+        .pack(&pkg.to_string_lossy())
+        .expect("the source pack succeeds despite the child miss");
+    let names = names_of(packed.bytes());
+    assert_eq!(
+        names,
+        vec!["rut.jsonc".to_string(), "src/mod.rut".to_string()],
+        "the source tree rides: {names:?}"
+    );
+    assert_eq!(packed.missing().len(), 1, "the child-miss ledger rides");
+    assert!(
+        matches!(
+            packed.missing()[0].why(),
+            rut_driver::MissWhy::MidEdit { .. }
+        ),
+        "{:?}",
+        packed.missing()[0].why()
+    );
+
+    // the program loads and the missing child surfaces at the compile
+    // door as the ordinary unbound-module diagnostic
+    let program = rut_driver::Bundle::parse(packed.bytes()).expect("the zip mounts");
+    let out = rut_driver::Session::builder()
+        .bundle(program)
+        .entrypoint("pkg")
+        .build()
+        .compile()
+        .expect("the chain answers the diagnostic");
+    assert!(
+        out.graph.diags.iter().any(|d| d.msg.contains("NoModule")
+            || d.msg.contains("`gone`")
+            || d.msg.contains("no module")),
+        "{:?}",
+        out.graph.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+    );
+}

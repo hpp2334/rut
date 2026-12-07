@@ -64,7 +64,7 @@ fn comments_inside_strings_are_not_stripped() {
   "name": "x",
   "deps": {
     "p": {
-      "url": "https://example.com/p.rutbundle // not a comment /* neither */",
+      "url": "https://example.com/p.zip?q=// not a comment /* neither */",
     },
   },
   "style": {
@@ -75,7 +75,7 @@ fn comments_inside_strings_are_not_stripped() {
     let m = parse_manifest(text).expect("comment marks inside strings are text");
     assert_eq!(
         m.deps["p"].get("url").map(String::as_str),
-        Some("https://example.com/p.rutbundle // not a comment /* neither */"),
+        Some("https://example.com/p.zip?q=// not a comment /* neither */"),
         "the url row rides whole — `//` inside the string is not a comment"
     );
     assert_eq!(

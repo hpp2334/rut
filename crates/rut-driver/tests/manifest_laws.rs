@@ -1,6 +1,6 @@
 //! The manifest grammar's laws — `src/bundle/manifest/mod.rs`'s test
-//! module, moved verbatim (the JSONC front stage, the strict-keys law,
-//! the retired-key refusals, the dep tables, the wire pair).
+//! module, moved (the JSONC front stage, the strict-keys law, the
+//! retired-key refusals, the dep tables, the `.zip` url law).
 
 use rut_driver::bundle::{parse_manifest, Manifest, PkgType};
 
@@ -25,15 +25,10 @@ fn parses_name_and_entry() {
 }
 
 #[test]
-fn the_wire_pair_parses_and_consts_refuses() {
-    // the wire pair is the CURRENT wire — the packer stamps it and
-    // the bundle reader gates on it — so the one grammar parses it
-    // (fields on `Manifest`); the retired `consts` table refuses
-    // loudly, naming the fix
-    let m =
-        parse_manifest(r#"{"format": "rutbundle", "format_version": 13, "name": "x"}"#).unwrap();
-    assert_eq!(m.format.as_deref(), Some("rutbundle"));
-    assert_eq!(m.format_version, Some(13));
+fn consts_refuses() {
+    // the retired `consts` table refuses loudly, naming the fix. The
+    // source zip has no wire version — `format`/`format_version` are
+    // ordinary unknown keys (the strict-keys law below).
     let err = parse_manifest(r#"{"consts": 1}"#).unwrap_err();
     assert!(err.to_string().starts_with("consts: retired"), "{err}");
 }
@@ -42,15 +37,12 @@ fn the_wire_pair_parses_and_consts_refuses() {
 fn the_retired_keys_refuse_even_value_shaped_wrong() {
     // the key's EXISTENCE is the crime, never its value (the
     // host_scope/namespace treatment) — the consts table refuses
-    // shape-blind, and so do the pair's keys when the VALUE is
-    // not what the grammar reads
+    // shape-blind. The retired wire pair is an unknown key now: any
+    // value refuses through the strict-keys law, never a value law.
     let err = parse_manifest(r#"{"format": 3}"#).unwrap_err();
-    assert!(err.to_string().starts_with("format: expected"), "{err}");
+    assert_eq!(err.to_string(), "manifest: unknown key 'format'");
     let err = parse_manifest(r#"{"format_version": "1"}"#).unwrap_err();
-    assert!(
-        err.to_string().starts_with("format_version: expected"),
-        "{err}"
-    );
+    assert_eq!(err.to_string(), "manifest: unknown key 'format_version'");
     let err = parse_manifest(r#"{"consts": "nope"}"#).unwrap_err();
     assert!(err.to_string().starts_with("consts: retired"), "{err}");
 }
@@ -151,30 +143,13 @@ fn host_pkg_refuses_a_body() {
 }
 
 #[test]
-fn the_wire_pair_is_legal_optional_on_the_one_grammar() {
-    // the packer stamps the pair into every packed manifest and
-    // the bundle reader gates on it — so the ONE grammar parses
-    // it (fields on `Manifest`), on a host manifest and a lib
-    // manifest alike; a directory manifest carrying the pair is
-    // unusual but harmless and legal
-    let text = r#"{"format": "rutbundle", "format_version": 13, "name": "h", "type": "host", "entry": {"type": "./h.d.rut"}}"#;
-    let m = parse_manifest(text).unwrap();
-    assert_eq!(m.pkg_type, PkgType::Host);
-    assert_eq!(m.format.as_deref(), Some("rutbundle"));
-    assert_eq!(m.format_version, Some(13));
-    let m = parse_manifest(r#"{"format_version": 13, "name": "x"}"#).unwrap();
-    assert_eq!(m.format_version, Some(13));
-}
-
-#[test]
-fn host_bundle_manifest_still_refuses_its_other_laws() {
-    // the wire pair changes nothing else: the deps tables still
-    // refuse WITH the pair present (`entry.type` stays optional —
-    // the default-root discovery is the mount doors' law, never
-    // the manifest's)
+fn host_manifest_still_refuses_its_other_laws() {
+    // nothing changes the host laws (and `entry.type` stays optional —
+    // the default-root discovery is the mount doors' law, never the
+    // manifest's)
     for table in ["deps", "dev-deps"] {
         let err = parse_manifest(&format!(
-            r#"{{"format": "rutbundle", "format_version": 13, "name": "h", "type": "host", "entry": {{"type": "./h.d.rut"}}, "{table}": {{"ink": {{"path": "../ink"}}}}}}"#
+            r#"{{"name": "h", "type": "host", "entry": {{"type": "./h.d.rut"}}, "{table}": {{"ink": {{"path": "../ink"}}}}}}"#
         ))
         .unwrap_err();
         assert!(
@@ -182,27 +157,6 @@ fn host_bundle_manifest_still_refuses_its_other_laws() {
             "[{table}]: {err}"
         );
     }
-}
-
-#[test]
-fn format_version_must_be_an_integer() {
-    // a JSON-legal but non-integer value trips the value law — the
-    // reader gates on this field, so the grammar types it
-    let err = parse_manifest(
-        r#"{"format": "rutbundle", "format_version": "1", "name": "h", "type": "host", "entry": {"type": "./h.d.rut"}}"#,
-    )
-    .unwrap_err();
-    assert_eq!(
-        err.to_string(),
-        r#"format_version: expected an integer, found "1""#
-    );
-    // a float is not an integer either — the JSON spellings are
-    // the parser's business, the law only sees u64
-    let err = parse_manifest(r#"{"format_version": 1.0}"#).unwrap_err();
-    assert_eq!(
-        err.to_string(),
-        "format_version: expected an integer, found 1.0"
-    );
 }
 
 #[test]
@@ -273,11 +227,8 @@ fn full_json_spellings_parse() {
     // value laws are unchanged
     let m = parse_manifest(r#"{"name": "g\u0065n"}"#).unwrap();
     assert_eq!(m.name.as_deref(), Some("gen"));
-    let m = parse_manifest(
-        r#"{"name": "x", "format": "rutbundle", "format_version": 18446744073709551615}"#,
-    )
-    .unwrap();
-    assert_eq!(m.format_version, Some(u64::MAX));
+    let m = parse_manifest(r#"{"name": "x", "style": {"indent": "2"}}"#).unwrap();
+    assert_eq!(m.style.get("indent").map(String::as_str), Some("2"));
 }
 
 #[test]
@@ -287,13 +238,12 @@ fn duplicate_keys_are_last_wins() {
     // retired with the syntax)
     let m = parse_manifest(r#"{"name": "a", "name": "b"}"#).unwrap();
     assert_eq!(m.name.as_deref(), Some("b"));
-    let m = parse_manifest(
-        r#"{"deps": {"p": {"url": "https://x/a.rutbundle", "url": "https://x/b.rutbundle"}}}"#,
-    )
-    .unwrap();
+    let m =
+        parse_manifest(r#"{"deps": {"p": {"url": "https://x/a.zip", "url": "https://x/b.zip"}}}"#)
+            .unwrap();
     assert_eq!(
         m.deps.get("p").unwrap().get("url").unwrap(),
-        "https://x/b.rutbundle"
+        "https://x/b.zip"
     );
 }
 
@@ -583,13 +533,14 @@ fn t11_d4_deps_beside_dev_is_the_collision() {
 
 #[test]
 fn url_dep_parses_and_the_pin_is_retired_in_directories() {
-    // the url row's new shape: no pin — pins live in rut.lock
+    // the url row's new shape: no pin — pins live in rut.lock; the
+    // one transport is a source zip ending `.zip`
     let m = parse_manifest(
-        r#"{"name": "app", "deps": {"gen": {"url": "https://example.com/gen.rutbundle"}}}"#,
+        r#"{"name": "app", "deps": {"gen": {"url": "https://example.com/gen.zip"}}}"#,
     )
     .unwrap();
     let d = m.deps.get("gen").unwrap();
-    assert_eq!(d.get("url").unwrap(), "https://example.com/gen.rutbundle");
+    assert_eq!(d.get("url").unwrap(), "https://example.com/gen.zip");
     assert!(
         d.get("sha256").is_none(),
         "the pin is retired from the grammar"
@@ -597,7 +548,7 @@ fn url_dep_parses_and_the_pin_is_retired_in_directories() {
     // the retirement is LOUD (the host_scope treatment): the key's
     // existence is the crime, never a silent ignore
     let err = parse_manifest(
-        r#"{"name": "app", "deps": {"gen": {"url": "https://example.com/gen.rutbundle", "sha256": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"}}}"#,
+        r#"{"name": "app", "deps": {"gen": {"url": "https://example.com/gen.zip", "sha256": "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"}}}"#,
     )
     .unwrap_err();
     assert_eq!(
@@ -606,10 +557,9 @@ fn url_dep_parses_and_the_pin_is_retired_in_directories() {
     );
     // the refusal fires even value-shaped wrong (bad hex, beside
     // path — the key is retired, not its value)
-    let err = parse_manifest(
-        r#"{"deps": {"gen": {"url": "https://x/p.rutbundle", "sha256": "nothex"}}}"#,
-    )
-    .unwrap_err();
+    let err =
+        parse_manifest(r#"{"deps": {"gen": {"url": "https://x/p.zip", "sha256": "nothex"}}}"#)
+            .unwrap_err();
     assert!(
         err.to_string().starts_with("deps.gen: 'sha256' retired"),
         "{err}"
@@ -625,9 +575,8 @@ fn url_dep_parses_and_the_pin_is_retired_in_directories() {
 #[test]
 fn url_descriptor_refusal_matrix() {
     // url + path: one descriptor, one source
-    let err =
-        parse_manifest(r#"{"deps": {"gen": {"url": "https://x/p.rutbundle", "path": "../gen"}}}"#)
-            .unwrap_err();
+    let err = parse_manifest(r#"{"deps": {"gen": {"url": "https://x/p.zip", "path": "../gen"}}}"#)
+        .unwrap_err();
     assert_eq!(
         err.to_string(),
         "deps.gen: 'path' and 'url' are both set — one descriptor, one source: a directory or a remote url, never both"
@@ -639,14 +588,34 @@ fn url_descriptor_refusal_matrix() {
         "deps.gen: the descriptor has no source — 'path' for a directory, or 'url' for a remote artifact"
     );
     // non-http(s)
-    let err = parse_manifest(r#"{"deps": {"gen": {"url": "ftp://x/p.rutbundle"}}}"#).unwrap_err();
+    let err = parse_manifest(r#"{"deps": {"gen": {"url": "ftp://x/p.zip"}}}"#).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "deps.gen: 'url' must be an http(s) url, found 'ftp://x/p.rutbundle'"
+        "deps.gen: 'url' must be an http(s) url, found 'ftp://x/p.zip'"
+    );
+    // an http(s) url whose path does not end `.zip` refuses — the one
+    // transport is a source zip
+    let err = parse_manifest(r#"{"deps": {"gen": {"url": "https://x/p.tgz"}}}"#).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "deps.gen: 'url' must name a source zip ending .zip"
+    );
+    // the `.zip` check reads the PATH: a query/fragment suffix is
+    // stripped first (an `.zip` path with a query parses)
+    let m = parse_manifest(r#"{"deps": {"gen": {"url": "https://x/p.zip?v=1"}}}"#).unwrap();
+    assert_eq!(
+        m.deps.get("gen").unwrap().get("url").unwrap(),
+        "https://x/p.zip?v=1"
+    );
+    // and it is ASCII-case-insensitive on the extension
+    let m = parse_manifest(r#"{"deps": {"gen": {"url": "https://x/p.ZIP"}}}"#).unwrap();
+    assert_eq!(
+        m.deps.get("gen").unwrap().get("url").unwrap(),
+        "https://x/p.ZIP"
     );
     // unknown keys keep the entry strictness
-    let err =
-        parse_manifest(r#"{"deps": {"gen": {"url": "https://x/p", "feats": "x"}}}"#).unwrap_err();
+    let err = parse_manifest(r#"{"deps": {"gen": {"url": "https://x/p.zip", "feats": "x"}}}"#)
+        .unwrap_err();
     assert_eq!(err.to_string(), "deps.gen: unknown key 'feats'");
 }
 
@@ -654,7 +623,6 @@ fn url_descriptor_refusal_matrix() {
 fn dev_tables_refuse_the_url_kind() {
     // `dev-deps` stays path-only — its rows mount only for the
     // pkg's own self-build walk (directories, never fetches)
-    let err =
-        parse_manifest(r#"{"dev-deps": {"gen": {"url": "https://x/p.rutbundle"}}}"#).unwrap_err();
+    let err = parse_manifest(r#"{"dev-deps": {"gen": {"url": "https://x/p.zip"}}}"#).unwrap_err();
     assert_eq!(err.to_string(), "dev-deps.gen: unknown key 'url'");
 }

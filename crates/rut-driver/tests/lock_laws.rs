@@ -53,7 +53,7 @@ fn the_plain_lock_parses() {
 
 #[test]
 fn hex_must_be_64_digits_and_the_error_is_path_targeted() {
-    let text = r#"{"format": "rutlock", "format_version": 1, "deps": [{ "pkg": "gen", "url": "https://x/p.rutbundle", "sha256": "nothex" }]}"#.to_string();
+    let text = r#"{"format": "rutlock", "format_version": 1, "deps": [{ "pkg": "gen", "url": "https://x/p.zip", "sha256": "nothex" }]}"#.to_string();
     let err = parse_lock(&text).unwrap_err();
     assert_eq!(
         err.to_string(),
@@ -61,7 +61,7 @@ fn hex_must_be_64_digits_and_the_error_is_path_targeted() {
     );
     // 63 digits is not 64
     let text = format!(
-        r#"{{"format": "rutlock", "format_version": 1, "deps": [{{ "pkg": "gen", "url": "https://x/p.rutbundle", "sha256": "{}" }}]}}"#,
+        r#"{{"format": "rutlock", "format_version": 1, "deps": [{{ "pkg": "gen", "url": "https://x/p.zip", "sha256": "{}" }}]}}"#,
         &INK_SHA[1..]
     );
     let err = parse_lock(&text).unwrap_err();
@@ -88,7 +88,7 @@ fn hex_must_be_64_digits_and_the_error_is_path_targeted() {
 fn uppercase_hex_normalizes_to_lowercase() {
     // the pin law compares byte-exactly — the parse normalizes first
     let text = format!(
-        r#"{{"format": "rutlock", "format_version": 1, "deps": [{{ "pkg": "gen", "url": "https://x/p.rutbundle", "sha256": "{}" }}]}}"#,
+        r#"{{"format": "rutlock", "format_version": 1, "deps": [{{ "pkg": "gen", "url": "https://x/p.zip", "sha256": "{}" }}]}}"#,
         INK_SHA.to_ascii_uppercase()
     );
     let lock = parse_lock(&text).unwrap();
@@ -102,14 +102,14 @@ fn a_duplicate_url_refuses() {
     // naming it is a corrupt lock
     let text = format!(
         r#"{{"format": "rutlock", "format_version": 1, "deps": [
-              {{ "pkg": "ink", "url": "https://x/p.rutbundle", "sha256": "{INK_SHA}" }},
-              {{ "pkg": "pigment", "url": "https://x/p.rutbundle", "sha256": "{GEN_SHA}" }}
+              {{ "pkg": "ink", "url": "https://x/p.zip", "sha256": "{INK_SHA}" }},
+              {{ "pkg": "pigment", "url": "https://x/p.zip", "sha256": "{GEN_SHA}" }}
             ]}}"#
     );
     let err = parse_lock(&text).unwrap_err();
     assert_eq!(
         err.to_string(),
-        "deps[1]: url 'https://x/p.rutbundle' appears twice — the url is the identity: one url, one row"
+        "deps[1]: url 'https://x/p.zip' appears twice — the url is the identity: one url, one row"
     );
 }
 
@@ -152,7 +152,7 @@ fn unknown_keys_ride() {
     // forward compatibility, the manifest's rule — at every level
     let text = format!(
         r#"{{"format": "rutlock", "format_version": 1, "future": {{"a": [1, 2]}}, "deps": [
-              {{ "pkg": "ink", "url": "https://x/i.rutbundle", "sha256": "{INK_SHA}", "fetched": "2026-10-12" }}
+              {{ "pkg": "ink", "url": "https://x/i.zip", "sha256": "{INK_SHA}", "fetched": "2026-10-12" }}
             ]}}"#
     );
     let lock = parse_lock(&text).expect("unknown keys ride");
@@ -194,7 +194,7 @@ fn jsonc_comments_and_trailing_commas_parse() {
     // the lock parses through the SAME front stage as the manifest:
     // hand-edits keep their prose
     let text = format!(
-        "// the std set, pinned\n{{\n  // the gates\n  \"format\": \"rutlock\", /* mid */\n  \"format_version\": 1,\n  \"deps\": [\n    {{ \"pkg\": \"ink\", \"url\": \"https://x/i.rutbundle\", \"sha256\": \"{INK_SHA}\", }}, // trailing prose\n  ],\n}}"
+        "// the std set, pinned\n{{\n  // the gates\n  \"format\": \"rutlock\", /* mid */\n  \"format_version\": 1,\n  \"deps\": [\n    {{ \"pkg\": \"ink\", \"url\": \"https://x/i.zip\", \"sha256\": \"{INK_SHA}\", }}, // trailing prose\n  ],\n}}"
     );
     let lock = parse_lock(&text).expect("JSONC leniency");
     assert_eq!(lock.deps()[0].pkg, "ink");
@@ -262,7 +262,7 @@ fn parse_accepts_hand_edits_and_renders_the_canonical_shape() {
     // a hand-edited lock (different order, unaligned, commented)
     // parses, and re-rendering snaps it to the canonical bytes
     let hand = format!(
-        "// my edits\n{{\"deps\": [{{ \"url\": \"https://x/p.rutbundle\", \"pkg\": \"gen\", \"sha256\": \"{GEN_SHA}\" }}, {{ \"pkg\": \"ink\", \"url\": \"https://x/i.rutbundle\", \"sha256\": \"{INK_SHA}\" }}], \"format\": \"rutlock\", \"format_version\": 1}}"
+        "// my edits\n{{\"deps\": [{{ \"url\": \"https://x/p.zip\", \"pkg\": \"gen\", \"sha256\": \"{GEN_SHA}\" }}, {{ \"pkg\": \"ink\", \"url\": \"https://x/i.zip\", \"sha256\": \"{INK_SHA}\" }}], \"format\": \"rutlock\", \"format_version\": 1}}"
     );
     let lock = parse_lock(&hand).unwrap();
     let out = render_lock(&lock);

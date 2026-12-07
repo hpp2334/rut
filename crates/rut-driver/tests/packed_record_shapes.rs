@@ -1,22 +1,18 @@
 //! The record-element shape gate (task D — the packed program runs as
 //! the source program runs):
 //!
-//! The parity pins in `generic_templates.rs` fence boot-prim shapes
-//! (`Box<i32>`) and pkg-row shapes (`HashSet<str>`) — the shapes whose
-//! argument rows are boot-scoped or owner-visible. The shape the
-//! todolist app spells is a CONSUMER-LOCAL record: `[Todo]` where
-//! `Todo` is the app's own struct — the element row is requester-scoped,
-//! staged into the owner by the seed law, and the template materializer
-//! bakes the array op's repr from the staged rows. This gate pins that
-//! shape through BOTH lanes: the directory world (source bodies) and
-//! the packed bundle whose closure was compiled at pack time (the
-//! app's own generic instantiations riding its group binary's ledger),
-//! compile clean, verify clean, and run to the same answer.
+//! The shape the todolist app spells is a CONSUMER-LOCAL record:
+//! `[Todo]` where `Todo` is the app's own struct — the element row is
+//! requester-scoped, staged into the owner by the seed law. This gate
+//! pins that shape through BOTH lanes: the directory world (source
+//! bodies) and the source-zip world (the same sources packed and
+//! parsed back), compile clean, verify clean, and run to the same
+//! answer.
 
 use std::path::Path;
 
 mod common;
-use common::{empty, pack_bin};
+use common::{empty, pack_zip};
 
 use rut_driver::Mode;
 
@@ -79,11 +75,11 @@ fn dir_lane() -> rut_driver::GraphOutput {
     compile(program)
 }
 
-/// The packed lane: the whole closure compiled at pack time, parsed
-/// back, compiled, run.
+/// The source-zip lane: the whole closure packed, parsed back,
+/// compiled, run.
 fn packed_lane(tag: &str) -> rut_driver::GraphOutput {
     let app = app_dir(tag);
-    let bytes = pack_bin(&app, &empty()).expect("pack the app closure");
+    let bytes = pack_zip(&app, &empty()).expect("pack the app closure");
     let program = rut_driver::Bundle::parse(&bytes).expect("parse the packed closure");
     compile(program)
 }
@@ -128,9 +124,9 @@ fn run(graph: &rut_driver::GraphOutput, tag: &str) -> i32 {
 #[test]
 fn consumer_local_record_shapes_match_across_the_lanes() {
     let dir = dir_lane();
-    let bundle = packed_lane("full");
+    let zipped = packed_lane("full");
     let d = run(&dir, "dir");
-    let b = run(&bundle, "bundle");
+    let b = run(&zipped, "source zip");
     assert_eq!(d, b, "the two lanes answer the same");
     assert_eq!(d, 22, "2 items * 10 + the second add's len");
 }

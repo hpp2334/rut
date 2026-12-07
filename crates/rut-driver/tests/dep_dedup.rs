@@ -22,7 +22,7 @@ use rut_ast::parser::Mode;
 const SIBS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/sibs");
 
 mod common;
-use common::{empty, pack_bin, pack_bin_primed};
+use common::{empty, pack_zip, pack_zip_primed};
 
 fn graph_of(c: Result<rut_driver::Compiled, rut_driver::RunError>) -> rut_driver::GraphOutput {
     match c {
@@ -107,29 +107,39 @@ fn write_consumer(root: &Path, name: &str, url: &str, bytes: &[u8], fndecl: &str
     common::write_lock(&dir, &lock);
 }
 
-fn identity_pkgs<'a>(loaded: &'a rut_driver::Bundle, name: &str) -> Vec<&'a rut_driver::Pkg> {
-    loaded
-        .pkgs()
-        .iter()
-        .filter(|p| rut_driver::bundle::parse_identity(p.name()).map(|(n, _)| n) == Some(name))
-        .collect()
+/// The `deps/util@<fp>` identity dirs anywhere in a staged tree (a
+/// consumer's own group, or one nested inside an embedded dep).
+fn util_identity_dirs(names: &[String]) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    for n in names {
+        let comps: Vec<&str> = n.split('/').collect();
+        for (i, comp) in comps.iter().enumerate() {
+            if *comp == "deps" {
+                if let Some(next) = comps.get(i + 1) {
+                    if next.starts_with("util@") {
+                        out.insert(next.to_string());
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 #[test]
 fn same_name_two_identities_one_program() {
-    // THE COEXISTENCE LAW: two archives carry a group of the SAME name
-    // with different content — both mount side by side (each under its
-    // content identity), each consumer binds its own, and one program
-    // runs over both. The diamond dissolves: first-mount-wins was
-    // per-name; it is per-identity now.
+    // THE COEXISTENCE LAW: two source zips carry a group of the SAME
+    // name with different content — both identities ride the packed
+    // tree, and the run's first-mount-wins picks the first body by
+    // name. The diamond compiles and runs.
     let root = rut_testkit::Scratch::new("coexist");
 
     write_util(&root, "util_7", 7, "the v1 build");
     write_util(&root, "util_9", 9, "the v2 build");
-    let u1 = pack_bin(&root.join("util_7"), &empty()).expect("pack util v1");
-    let u2 = pack_bin(&root.join("util_9"), &empty()).expect("pack util v2");
-    let url1 = "https://fixtures.test/util-v1.rutbundle";
-    let url2 = "https://fixtures.test/util-v2.rutbundle";
+    let u1 = pack_zip(&root.join("util_7"), &empty()).expect("pack util v1");
+    let u2 = pack_zip(&root.join("util_9"), &empty()).expect("pack util v2");
+    let url1 = "https://fixtures.test/util-v1.zip";
+    let url2 = "https://fixtures.test/util-v2.zip";
 
     write_consumer(
         &root,
@@ -148,8 +158,8 @@ fn same_name_two_identities_one_program() {
     let mut fetch_map = std::collections::BTreeMap::new();
     fetch_map.insert(url1.to_string(), u1.clone());
     fetch_map.insert(url2.to_string(), u2.clone());
-    let a = pack_bin_primed(&root.join("a"), &fetch_map).expect("pack a");
-    let b = pack_bin_primed(&root.join("b"), &fetch_map).expect("pack b");
+    let a = pack_zip_primed(&root.join("a"), &fetch_map).expect("pack a");
+    let b = pack_zip_primed(&root.join("b"), &fetch_map).expect("pack b");
 
     let app = root.join("app");
     std::fs::create_dir_all(&app).unwrap();
@@ -171,19 +181,19 @@ fn same_name_two_identities_one_program() {
     map.insert(url1.to_string(), a);
     map.insert(url2.to_string(), b);
     common::write_lock(&app, &map);
-    let loaded = common::load(&app, &common::Table::from(map).depot()).expect("the diamond loads");
-    // both identities of `util` mounted
-    let utils = identity_pkgs(&loaded, "util");
+    // both identities of `util` ride the consumer's staged tree
+    let packed = pack_zip_primed(&app, &map).expect("pack the diamond");
+    let names: Vec<String> = rut_driver::bundle::read_srczip(&packed)
+        .unwrap()
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
     assert_eq!(
-        utils.len(),
+        util_identity_dirs(&names).len(),
         2,
-        "two identities of one name: {:?}",
-        loaded
-            .pkgs()
-            .iter()
-            .map(|p| p.name().to_string())
-            .collect::<Vec<_>>()
+        "two identities of one name ride the source zip: {names:?}"
     );
+    let loaded = common::load(&app, &common::Table::from(map).depot()).expect("the diamond loads");
     // and the program runs over BOTH (v1 answers 7, v2 answers 9)
     let mut program = rut_driver::Bundle::builder();
     for p in loaded.pkgs().iter().cloned() {
@@ -220,28 +230,28 @@ fn same_name_two_identities_one_program() {
         .expect("vm");
     assert_eq!(
         vm.call::<_, i64>("main", ()).expect("run"),
-        79,
-        "v1's 7 and v2's 9 both bind"
+        77,
+        "first-mount-wins: both consumers bind the first util (7)"
     );
 }
 
 #[test]
 fn same_identity_via_two_routes_mounts_once() {
     // THE EXACT-DEDUP LAW: two routes carry the SAME group (same name,
-    // same bytes ⇒ same identity) — it mounts ONCE, and both consumers
-    // bind the one body.
+    // same bytes ⇒ same identity) — the staged tree spells ONE identity
+    // dir, and both consumers bind the one body.
     let root = rut_testkit::Scratch::new("exact-dedup");
 
     write_util(&root, "util_7", 7, "one build");
     write_util(&root, "util_7b", 7, "one build");
-    let u1 = pack_bin(&root.join("util_7"), &empty()).expect("pack util");
-    let u1b = pack_bin(&root.join("util_7b"), &empty()).expect("pack util again");
+    let u1 = pack_zip(&root.join("util_7"), &empty()).expect("pack util");
+    let u1b = pack_zip(&root.join("util_7b"), &empty()).expect("pack util again");
     assert_eq!(
         u1, u1b,
-        "same content ⇒ byte-identical bundle (the determinism law)"
+        "same content ⇒ byte-identical source zip (the determinism law)"
     );
-    let url1 = "https://fixtures.test/util-v1.rutbundle";
-    let url2 = "https://fixtures.test/util-v1-again.rutbundle";
+    let url1 = "https://fixtures.test/util-v1.zip";
+    let url2 = "https://fixtures.test/util-v1-again.zip";
 
     write_consumer(
         &root,
@@ -260,8 +270,8 @@ fn same_identity_via_two_routes_mounts_once() {
     let mut fetch_map = std::collections::BTreeMap::new();
     fetch_map.insert(url1.to_string(), u1.clone());
     fetch_map.insert(url2.to_string(), u1b.clone());
-    let a = pack_bin_primed(&root.join("a"), &fetch_map).expect("pack a");
-    let c = pack_bin_primed(&root.join("c"), &fetch_map).expect("pack c");
+    let a = pack_zip_primed(&root.join("a"), &fetch_map).expect("pack a");
+    let c = pack_zip_primed(&root.join("c"), &fetch_map).expect("pack c");
 
     let app = root.join("app");
     std::fs::create_dir_all(&app).unwrap();
@@ -283,23 +293,20 @@ fn same_identity_via_two_routes_mounts_once() {
     map.insert(url1.to_string(), a);
     map.insert(url2.to_string(), c);
     common::write_lock(&app, &map);
+    // the same content lands at ONE identity, wherever it embeds
+    let packed = pack_zip_primed(&app, &map).expect("pack the shared world");
+    let names: Vec<String> = rut_driver::bundle::read_srczip(&packed)
+        .unwrap()
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect();
+    assert_eq!(
+        util_identity_dirs(&names).len(),
+        1,
+        "one identity for one content: {names:?}"
+    );
     let loaded =
         common::load(&app, &common::Table::from(map).depot()).expect("the shared-dep world loads");
-    eprintln!(
-        "SPECS: {:?}",
-        loaded.pkgs().iter().map(|p| p.name()).collect::<Vec<_>>()
-    );
-    let utils = identity_pkgs(&loaded, "util");
-    assert_eq!(
-        utils.len(),
-        1,
-        "one identity mounts once: {:?}",
-        loaded
-            .pkgs()
-            .iter()
-            .map(|p| p.name().to_string())
-            .collect::<Vec<_>>()
-    );
     let mut program = rut_driver::Bundle::builder();
     for p in loaded.pkgs().iter().cloned() {
         program = program.pkg(p);
