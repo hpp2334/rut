@@ -64,6 +64,7 @@
 - [Functions, closures, and generics](reference/functions-closures-generics.md)
 - [opaque — erasure and downcast](reference/opaque.md)
 - [Reified types and layout](reference/reified-types.md)
+- [Reflection — core::reflect](reference/reflect.md)
 - [String slicing and views](reference/string-views.md)
 - [Type aliases and union bounds](reference/type-aliases.md)
 - [By-reference and nullable](reference/by-reference-and-nullable.md)

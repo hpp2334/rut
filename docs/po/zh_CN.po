@@ -201,148 +201,152 @@ msgstr "opaque —— 擦除与向下转型"
 msgid "Reified types and layout"
 msgstr "具体化类型与布局"
 
-#: src/SUMMARY.md:67 src/reference/string-views.md:1
+#: src/SUMMARY.md:67 src/reference/reflect.md:1
+msgid "Reflection — core::reflect"
+msgstr "反射——core::reflect"
+
+#: src/SUMMARY.md:68 src/reference/string-views.md:1
 msgid "String slicing and views"
 msgstr "字符串切片与视图"
 
-#: src/SUMMARY.md:68 src/reference/type-aliases.md:1
+#: src/SUMMARY.md:69 src/reference/type-aliases.md:1
 msgid "Type aliases and union bounds"
 msgstr "类型别名与联合约束"
 
-#: src/SUMMARY.md:69 src/reference/by-reference-and-nullable.md:1
+#: src/SUMMARY.md:70 src/reference/by-reference-and-nullable.md:1
 msgid "By-reference and nullable"
 msgstr "按引用与可空"
 
-#: src/SUMMARY.md:71
+#: src/SUMMARY.md:72
 msgid "Runtime and memory"
 msgstr "运行时与内存"
 
-#: src/SUMMARY.md:73 src/reference/rc-heap.md:1
+#: src/SUMMARY.md:74 src/reference/rc-heap.md:1
 msgid "The Rc heap and destructors"
 msgstr "Rc 堆与析构器"
 
-#: src/SUMMARY.md:74 src/reference/weak-refs.md:1
+#: src/SUMMARY.md:75 src/reference/weak-refs.md:1
 msgid "Weak references and the cycle collector"
 msgstr "弱引用与循环收集器"
 
-#: src/SUMMARY.md:75 src/reference/vm-heap.md:1
+#: src/SUMMARY.md:76 src/reference/vm-heap.md:1
 msgid "The VM heap"
 msgstr "VM 堆"
 
-#: src/SUMMARY.md:76 src/reference/resource-limits.md:1
+#: src/SUMMARY.md:77 src/reference/resource-limits.md:1
 msgid "Resource limits and fuel"
 msgstr "资源限制与燃料"
 
-#: src/SUMMARY.md:78
+#: src/SUMMARY.md:79
 msgid "Async and concurrency"
 msgstr "异步与并发"
 
-#: src/SUMMARY.md:80 src/reference/async.md:1
+#: src/SUMMARY.md:81 src/reference/async.md:1
 msgid "Async and await"
 msgstr "异步与 await"
 
-#: src/SUMMARY.md:81 src/reference/launched-futures.md:1
+#: src/SUMMARY.md:82 src/reference/launched-futures.md:1
 msgid "Launched futures"
 msgstr "已启动的 future"
 
-#: src/SUMMARY.md:82 src/reference/host-futures.md:1
+#: src/SUMMARY.md:83 src/reference/host-futures.md:1
 msgid "The host futures bridge"
 msgstr "宿主 future 桥"
 
-#: src/SUMMARY.md:84
+#: src/SUMMARY.md:85
 msgid "Embedding and interop"
 msgstr "嵌入与互操作"
 
-#: src/SUMMARY.md:86 src/reference/embedding.md:1
+#: src/SUMMARY.md:87 src/reference/embedding.md:1
 msgid "Embedding and native modules"
 msgstr "嵌入与原生模块"
 
-#: src/SUMMARY.md:87 src/reference/value-boundary.md:1
+#: src/SUMMARY.md:88 src/reference/value-boundary.md:1
 msgid "Value boundary and borrows"
 msgstr "值边界与借用"
 
-#: src/SUMMARY.md:88 src/reference/host-fns.md:1
+#: src/SUMMARY.md:89 src/reference/host-fns.md:1
 msgid "Host fns and declaration files"
 msgstr "宿主函数与声明文件"
 
-#: src/SUMMARY.md:89 src/reference/native-containers.md:1
+#: src/SUMMARY.md:90 src/reference/native-containers.md:1
 msgid "Native containers API surface"
 msgstr "原生容器 API 表面"
 
-#: src/SUMMARY.md:90 src/reference/templates.md:1
+#: src/SUMMARY.md:91 src/reference/templates.md:1
 msgid "Templates — f\"...\" across the boundary"
 msgstr "模板——跨越边界的 f\"...\""
 
-#: src/SUMMARY.md:92
+#: src/SUMMARY.md:93
 msgid "Standard library"
 msgstr "标准库"
 
-#: src/SUMMARY.md:94 src/reference/stdlib.md:1
+#: src/SUMMARY.md:95 src/reference/stdlib.md:1
 msgid "core and the swappable packages"
 msgstr "core 与可换包"
 
-#: src/SUMMARY.md:96
+#: src/SUMMARY.md:97
 msgid "Toolchain"
 msgstr "工具链"
 
-#: src/SUMMARY.md:98 src/reference/compilation-model.md:1
+#: src/SUMMARY.md:99 src/reference/compilation-model.md:1
 msgid "The compilation model"
 msgstr "编译模型"
 
-#: src/SUMMARY.md:99 src/reference/frontend.md:1
+#: src/SUMMARY.md:100 src/reference/frontend.md:1
 msgid "The frontend"
 msgstr "前端"
 
-#: src/SUMMARY.md:100 src/reference/compiler.md:1
+#: src/SUMMARY.md:101 src/reference/compiler.md:1
 msgid "The compiler pipeline"
 msgstr "编译器流水线"
 
-#: src/SUMMARY.md:101 src/core-concepts/the-vm.md:42
+#: src/SUMMARY.md:102 src/core-concepts/the-vm.md:42
 #: src/reference/typed-bytecode.md:1
 msgid "Typed bytecode"
 msgstr "类型化字节码"
 
-#: src/SUMMARY.md:102 src/reference/module-binary.md:1
+#: src/SUMMARY.md:103 src/reference/module-binary.md:1
 msgid "Module binary and verification"
 msgstr "模块二进制与校验"
 
-#: src/SUMMARY.md:103 src/reference/symbol-stripping.md:1
+#: src/SUMMARY.md:104 src/reference/symbol-stripping.md:1
 msgid "Symbol stripping and `.rutsym` sidecars"
 msgstr "符号剥离与 `.rutsym` 旁车"
 
-#: src/SUMMARY.md:104 src/reference/vm-core.md:1
+#: src/SUMMARY.md:105 src/reference/vm-core.md:1
 msgid "VM core"
 msgstr "VM 核心"
 
-#: src/SUMMARY.md:105 src/reference/loading.md:1
+#: src/SUMMARY.md:106 src/reference/loading.md:1
 msgid "Loading and the embed loop"
 msgstr "加载与嵌入循环"
 
-#: src/SUMMARY.md:106 src/reference/diagnostics.md:1
+#: src/SUMMARY.md:107 src/reference/diagnostics.md:1
 msgid "Diagnostics, traces, and symbolication"
 msgstr "诊断、追踪与符号化"
 
-#: src/SUMMARY.md:107 src/reference/embedding.md:280 src/reference/bundles.md:1
+#: src/SUMMARY.md:108 src/reference/embedding.md:280 src/reference/bundles.md:1
 msgid "Module bundles"
 msgstr "模块捆绑包"
 
-#: src/SUMMARY.md:109
+#: src/SUMMARY.md:110
 msgid "Packages and tooling"
 msgstr "包与工具"
 
-#: src/SUMMARY.md:111 src/reference/project-structure.md:1
+#: src/SUMMARY.md:112 src/reference/project-structure.md:1
 msgid "Project structure and rut.jsonc"
 msgstr "项目结构与 rut.jsonc"
 
-#: src/SUMMARY.md:112 src/reference/dependency-kinds.md:1
+#: src/SUMMARY.md:113 src/reference/dependency-kinds.md:1
 msgid "Dependency kinds"
 msgstr "依赖种类"
 
-#: src/SUMMARY.md:113 src/reference/cli.md:1
+#: src/SUMMARY.md:114 src/reference/cli.md:1
 msgid "The rut CLI"
 msgstr "rut CLI"
 
-#: src/SUMMARY.md:114 src/reference/glossary.md:1
+#: src/SUMMARY.md:115 src/reference/glossary.md:1
 msgid "Glossary"
 msgstr "术语表"
 
@@ -2164,7 +2168,7 @@ msgstr "这个二元组也是 rut 标准的错误通道——接下来的章节�
 #: src/tutorial/functions.md:241 src/tutorial/types.md:315
 #: src/tutorial/interfaces.md:379 src/tutorial/errors.md:241
 #: src/tutorial/modules.md:296 src/tutorial/async.md:206
-#: src/tutorial/stdlib.md:458
+#: src/tutorial/stdlib.md:455
 msgid "Put it together"
 msgstr "综合运用"
 
@@ -4883,7 +4887,10 @@ msgid ""
 "time: every type (including an interface instantiation) is its own identity "
 "row, so `is_same_type<Circle, Square>()` is `false` and comparing a type to "
 "itself is `true`."
-msgstr "**`is_same_type<T, U>()`** —— 静态同一性问题，编译期折叠：每个类型（包括接口实例化）都是它自己的同一性行，因此 `is_same_type<Circle, Square>()` 为 `false`，类型与自身比较为 `true`。"
+msgstr ""
+"**`is_same_type<T, U>()`** —— 静态同一性问题，编译期折叠：每个类型（包括接口"
+"实例化）都是它自己的同一性行，因此 `is_same_type<Circle, Square>()` 为 "
+"`false`，类型与自身比较为 `true`。"
 
 #: src/tutorial/interfaces.md:309
 msgid ""
@@ -5288,17 +5295,15 @@ msgstr "可空的半边让两个槽位都显式——这正是标准库自身的
 #: src/tutorial/errors.md:106
 msgid ""
 "```rut\n"
-"// json's entry points\n"
-"fn decode_json<T requires JsonDeserialize>(s: str) -> (?T, ?"
-"DecodeJsonError);\n"
-"fn encode_json<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError);\n"
+"// json's entry points — bare types, no bound\n"
+"fn decode_json<T>(s: str) -> (?T, ?DecodeJsonError);\n"
+"fn encode_json<T>(v: T) -> (?str, ?EncodeJsonError);\n"
 "```"
 msgstr ""
 "```rut\n"
-"// json's entry points\n"
-"fn decode_json<T requires JsonDeserialize>(s: str) -> (?T, ?"
-"DecodeJsonError);\n"
-"fn encode_json<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError);\n"
+"// json's entry points — bare types, no bound\n"
+"fn decode_json<T>(s: str) -> (?T, ?DecodeJsonError);\n"
+"fn encode_json<T>(v: T) -> (?str, ?EncodeJsonError);\n"
 "```"
 
 #: src/tutorial/errors.md:112
@@ -5308,14 +5313,14 @@ msgstr "调用方解构，并先检查 err 那一半："
 #: src/tutorial/errors.md:114
 msgid ""
 "```rut\n"
-"use json::{ decode_json, JsonI64 };\n"
+"use json::{ decode_json };\n"
 "use ink::{ Logger };\n"
 "\n"
 "entry fn main() {\n"
 "    let log = Logger::new(\"json\");\n"
-"    let (n, e) = decode_json<JsonI64>(\"42\");\n"
+"    let (n, e) = decode_json<i64>(\"42\");\n"
 "    if (e == nil) {\n"
-"        log.info(f\"n={n!.get()}\");\n"
+"        log.info(f\"n={n!}\");\n"
 "    } else {\n"
 "        let why = e;\n"
 "        log.info(f\"decode failed at {why!.at}\");\n"
@@ -5324,14 +5329,14 @@ msgid ""
 "```"
 msgstr ""
 "```rut\n"
-"use json::{ decode_json, JsonI64 };\n"
+"use json::{ decode_json };\n"
 "use ink::{ Logger };\n"
 "\n"
 "entry fn main() {\n"
 "    let log = Logger::new(\"json\");\n"
-"    let (n, e) = decode_json<JsonI64>(\"42\");\n"
+"    let (n, e) = decode_json<i64>(\"42\");\n"
 "    if (e == nil) {\n"
-"        log.info(f\"n={n!.get()}\");\n"
+"        log.info(f\"n={n!}\");\n"
 "    } else {\n"
 "        let why = e;\n"
 "        log.info(f\"decode failed at {why!.at}\");\n"
@@ -5395,12 +5400,12 @@ msgstr "调用方自行选择：按 `kind` 分支，或直接渲染字段："
 #: src/tutorial/errors.md:158
 msgid ""
 "```rut\n"
-"use json::{ decode_json, JsonI64 };\n"
+"use json::{ decode_json };\n"
 "use ink::{ Logger };\n"
 "\n"
 "entry fn main() {\n"
 "    let log = Logger::new(\"json\");\n"
-"    let (bad, be) = decode_json<JsonI64>(\"[1,2,3]\");\n"
+"    let (bad, be) = decode_json<i64>(\"[1,2,3]\");\n"
 "    if (be != nil) {\n"
 "        let why = be;\n"
 "        // rejected at 0: got '[', wanted an i64\n"
@@ -5411,12 +5416,12 @@ msgid ""
 "```"
 msgstr ""
 "```rut\n"
-"use json::{ decode_json, JsonI64 };\n"
+"use json::{ decode_json };\n"
 "use ink::{ Logger };\n"
 "\n"
 "entry fn main() {\n"
 "    let log = Logger::new(\"json\");\n"
-"    let (bad, be) = decode_json<JsonI64>(\"[1,2,3]\");\n"
+"    let (bad, be) = decode_json<i64>(\"[1,2,3]\");\n"
 "    if (be != nil) {\n"
 "        let why = be;\n"
 "        // rejected at 0: got '[', wanted an i64\n"
@@ -5563,25 +5568,24 @@ msgstr ""
 #: src/tutorial/errors.md:243
 msgid ""
 "```rut\n"
-"use json::{ decode_json, encode_json, JsonArr, JsonI64 };\n"
+"use json::{ decode_json, encode_json };\n"
 "use ink::{ Logger };\n"
 "\n"
 "entry fn main() {\n"
 "    let log = Logger::new(\"json\");\n"
 "\n"
 "    // a successful decode: (value, nil)\n"
-"    let (n, e) = decode_json<JsonI64>(\"42\");\n"
+"    let (n, e) = decode_json<i64>(\"42\");\n"
 "    if (e == nil) {\n"
-"        log.info(f\"n={n!.get()}\");\n"
+"        log.info(f\"n={n!}\");\n"
 "    } else {\n"
 "        let why = e;\n"
 "        log.info(f\"decode failed at {why!.at}: {why!.expected}\");\n"
 "    }\n"
 "\n"
 "    // encode answers the same shape: (?str, ?EncodeJsonError) —\n"
-"    // through the spelled wrapper: a bare [i64] cannot implement it\n"
-"    let (s, ee) = encode_json(JsonArr<JsonI64>::new([JsonI64::new(1), "
-"JsonI64::new(2), JsonI64::new(3)]));\n"
+"    // bare types ride the walker; no wrapper, no bound\n"
+"    let (s, ee) = encode_json([1, 2, 3]);\n"
 "    if (ee == nil) {\n"
 "        let text = s!;\n"
 "        log.info(f\"s={text}\");\n"
@@ -5590,7 +5594,7 @@ msgid ""
 "    }\n"
 "\n"
 "    // a bad decode: the (nil, err) half answers the failure\n"
-"    let (bad, be) = decode_json<JsonI64>(\"[1,2,3]\");\n"
+"    let (bad, be) = decode_json<i64>(\"[1,2,3]\");\n"
 "    if (be == nil) {\n"
 "        log.info(\"unexpected success\");\n"
 "    } else {\n"
@@ -5602,25 +5606,24 @@ msgid ""
 "```"
 msgstr ""
 "```rut\n"
-"use json::{ decode_json, encode_json, JsonArr, JsonI64 };\n"
+"use json::{ decode_json, encode_json };\n"
 "use ink::{ Logger };\n"
 "\n"
 "entry fn main() {\n"
 "    let log = Logger::new(\"json\");\n"
 "\n"
 "    // a successful decode: (value, nil)\n"
-"    let (n, e) = decode_json<JsonI64>(\"42\");\n"
+"    let (n, e) = decode_json<i64>(\"42\");\n"
 "    if (e == nil) {\n"
-"        log.info(f\"n={n!.get()}\");\n"
+"        log.info(f\"n={n!}\");\n"
 "    } else {\n"
 "        let why = e;\n"
 "        log.info(f\"decode failed at {why!.at}: {why!.expected}\");\n"
 "    }\n"
 "\n"
 "    // encode answers the same shape: (?str, ?EncodeJsonError) —\n"
-"    // through the spelled wrapper: a bare [i64] cannot implement it\n"
-"    let (s, ee) = encode_json(JsonArr([JsonI64(1), JsonI64(2), "
-"JsonI64(3)]));\n"
+"    // bare types ride the walker; no wrapper, no bound\n"
+"    let (s, ee) = encode_json([1, 2, 3]);\n"
 "    if (ee == nil) {\n"
 "        let text = s!;\n"
 "        log.info(f\"s={text}\");\n"
@@ -5629,7 +5632,7 @@ msgstr ""
 "    }\n"
 "\n"
 "    // a bad decode: the (nil, err) half answers the failure\n"
-"    let (bad, be) = decode_json<JsonI64>(\"[1,2,3]\");\n"
+"    let (bad, be) = decode_json<i64>(\"[1,2,3]\");\n"
 "    if (be == nil) {\n"
 "        log.info(\"unexpected success\");\n"
 "    } else {\n"
@@ -6518,7 +6521,7 @@ msgid ""
 "        eprint(f\"rgh: CDN {resp!.status()}\");\n"
 "        return 1;\n"
 "    }\n"
-"    let (tree, e) = decode_json_bytes<Root>(await resp!.body());\n"
+"    let (tree, e) = decode_root_bytes(await resp!.body());\n"
 "    if (e != nil) {\n"
 "        let why: DecodeJsonError = e!;\n"
 "        eprint(f\"rgh: bad tree JSON at {why.at}\");\n"
@@ -6530,10 +6533,10 @@ msgid ""
 "```"
 msgstr ""
 "```rut\n"
-"async fn do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i32 "
-"{\n"
-"    let url = f\"https://data.jsdelivr.com/v1/packages/gh/{owner}/{repo}@{rf}"
-"\";\n"
+"async fn do_list(client: HttpClient, owner: str, repo: str, rf: str) -> "
+"i32 {\n"
+"    let url = "
+"f\"https://data.jsdelivr.com/v1/packages/gh/{owner}/{repo}@{rf}\";\n"
 "    let (resp, err) = await client.get(url).build().send();\n"
 "    if (err != nil) {\n"
 "        let why: str = err!.reason;\n"
@@ -6544,7 +6547,7 @@ msgstr ""
 "        eprint(f\"rgh: CDN {resp!.status()}\");\n"
 "        return 1;\n"
 "    }\n"
-"    let (tree, e) = decode_json_bytes<Root>(await resp!.body());\n"
+"    let (tree, e) = decode_root_bytes(await resp!.body());\n"
 "    if (e != nil) {\n"
 "        let why: DecodeJsonError = e!;\n"
 "        eprint(f\"rgh: bad tree JSON at {why.at}\");\n"
@@ -7389,94 +7392,85 @@ msgstr ""
 "考](../reference/stdlib.md#the-float-math-surface)里。本章前面的整数阶梯也是"
 "同一个形状——成员就在原语自己的主体上，始终可用。"
 
-#: src/tutorial/stdlib.md:380
+#: src/tutorial/stdlib.md:380 src/reference/stdlib.md:338
 msgid "`json` — encode and decode"
 msgstr "`json`——编码与解码"
 
 #: src/tutorial/stdlib.md:382
 msgid ""
 "```rut\n"
-"use json::{ decode_json, encode_json, JsonArr, JsonI64 };\n"
+"use json::{ decode_json, encode_json };\n"
 "use ink::{ Logger };\n"
 "\n"
 "entry fn main() {\n"
 "    let log = Logger::new(\"json\");\n"
-"    let (n, e) = decode_json<JsonI64>(\"42\");           // (?JsonI64, ?E) — "
-"see errors\n"
-"    let (s, ee) = encode_json(JsonArr<JsonI64>::new([JsonI64::new(1), "
-"JsonI64::new(2), JsonI64::new(3)]));\n"
+"    let (n, e) = decode_json<i64>(\"42\");               // (?i64, ?E) — see "
+"errors\n"
+"    let (s, ee) = encode_json([1, 2, 3]);              // bare types ride "
+"the walker\n"
 "    if (e == nil && ee == nil) {\n"
-"        log.info(f\"n={n!.get()} s={s!}\");\n"
+"        log.info(f\"n={n!} s={s!}\");\n"
 "    }\n"
 "}\n"
 "```"
 msgstr ""
 "```rut\n"
-"use json::{ decode_json, encode_json, JsonArr, JsonI64 };\n"
+"use json::{ decode_json, encode_json };\n"
 "use ink::{ Logger };\n"
 "\n"
 "entry fn main() {\n"
 "    let log = Logger::new(\"json\");\n"
-"    let (n, e) = decode_json<JsonI64>(\"42\");           // (?JsonI64, ?E) — "
+"    let (n, e) = decode_json<i64>(\"42\");               // (?i64, ?E) — "
 "see errors\n"
-"    let (s, ee) = encode_json(JsonArr([JsonI64(1), JsonI64(2), "
-"JsonI64(3)]));\n"
+"    let (s, ee) = encode_json([1, 2, 3]);              // bare types ride "
+"the walker\n"
 "    if (e == nil && ee == nil) {\n"
-"        log.info(f\"n={n!.get()} s={s!}\");\n"
+"        log.info(f\"n={n!} s={s!}\");\n"
 "    }\n"
 "}\n"
 "```"
 
 #: src/tutorial/stdlib.md:400
 msgid ""
-"A bare `[i64]` never implements anything — it has no member home to carry an "
-"`impl` clause. The wrapper is the manufacture, spelled at the call "
-"(`JsonArr<JsonI64>::new([JsonI64::new(1), ..])`), and the decode direction "
-"names the wrapper as the type argument (`decode_json<JsonArr<JsonI64>>(doc)` "
-"then `.to_arr()`); a user type skips all of it by naming the interfaces on "
-"its head and spelling `encode`/`decode` in its own body."
+"Bare types ride the walker directly — `encode_json([1, 2, 3])` and "
+"`decode_json<[i64]>(doc)` need no wrapper and no bound: the standard shape "
+"comes from the reflection (`core::reflect`'s kind walk over pub fields, "
+"arrays, maps and sets), and json's own manifest declares the capability "
+"(`builtin: { reflect: true }`) so your package inherits nothing."
 msgstr ""
-"裸 `[i64]` 永远不实现任何东西——它没有可以携带 `impl` 子句的成员之家。包装器就"
-"是制造，在调用处拼写（`JsonArr([JsonI64(1), ..])`），解码方向把包装器命名为类"
-"型实参（`decode_json<JsonArr<JsonI64>>(doc)` 再 `.to_arr()`）；用户类型在头上"
-"点名接口、在自己的主体里拼写 `encode`/`decode`，就跳过这一切。"
 
-#: src/tutorial/stdlib.md:408
+#: src/tutorial/stdlib.md:407
 msgid ""
-"Decode is direct and schema-driven: your type's `decode` member reads "
-"exactly the fields it expects, no intermediate tree. Your types opt in by "
-"naming the interfaces on their heads (conformance is declared, not "
-"inferred): `struct Row impl JsonSerialize, JsonDeserialize { .. }` with two "
-"small public members — `pub fn encode(self, w: JsonWriter) -> nil` (a member "
-"that must fail calls `w.fail(kind)`) and `pub fn decode(r: JsonReader) -> (?"
-"Self, ?DecodeJsonError)`. The cursor speaks JSON grammar — `key`, `string`, "
-"`int`/`float`, `boolean`, `null`, `begin_*`/`end_*`, `skip`, and the "
-"terminal `finish()` — while width lives in the wrapper schema (`JsonArr<T>` "
-"for `[T]`, the `JMap*` family for the ambient `map<K, V>` primitive); those "
-"wrappers mount automatically when json is in your program. Error values are "
-"a kind enum plus a struct with `.at`/`.got`/`.expected` (decode) or `.at`/"
-"`.path` (encode) — see [errors and optionality](errors.md)."
+"Decode is direct and schema-driven: the walker reads exactly the fields your "
+"type declares, no intermediate tree, unknown keys refused. A type with a "
+"DIFFERENT wire shape opts in by naming `OverriddenJsonCodec` on its head and "
+"spelling `to_json(self, w: JsonWriter) -> ?EncodeJsonError` / `of_json(r: "
+"JsonReader) -> (?Self, ?DecodeJsonError)` — the walker dispatches by "
+"declaration at any depth, and inside a codec body `write_json`/`read_json` "
+"compose the standard shape of the inner values. The cursor speaks JSON "
+"grammar — `key`, `string`, `int`/`float`, `boolean`, `null`, `begin_*`/"
+"`end_*`, `skip`, and the terminal `finish()`. Error values are a kind enum "
+"plus a struct with `.at`/`.got`/`.expected` (decode) or `.at`/`.path` "
+"(encode) — see [errors and optionality](errors.md)."
 msgstr ""
-"解码是直接且模式驱动的：你的类型的 `decode` 成员只读取它期望的字段，没有中间"
-"树。你的类型在头上点名接口即选择加入（实现是声明的，不是推断的）：`struct "
-"Row impl JsonSerialize, JsonDeserialize { .. }` 配两个小公开成员——`pub fn "
-"encode(self, w: JsonWriter) -> nil`（必须失败的成员调用 `w.fail(kind)`）和 "
-"`pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError)`。游标说 JSON 语法"
-"——`key`、`string`、`int`/`float`、`boolean`、`null`、`begin_*`/`end_*`、"
-"`skip`，以及终端 `finish()`——而宽度住在包装器模式中（`[T]` 的 `JsonArr<T>`、"
-"环境性 `map<K, V>` 原语的 `JMap*` 家族）；当 json 在你的程序中时，这些包装器"
-"会自动挂载。错误值是一个 kind 枚举加上一个带 `.at`/`.got`/`.expected`（解码）"
-"或 `.at`/`.path`（编码）的结构体——参见[错误与可空性](errors.md)。"
+"解码直接且模式驱动：walker 恰好读取你的类型声明的字段，没有中间树，未知键拒绝。线形状不同的类型把 "
+"`OverriddenJsonCodec` 点名在头上选择加入，并拼出 `to_json(self, w: JsonWriter) -> "
+"?EncodeJsonError` / `of_json(r: JsonReader) -> (?Self, "
+"?DecodeJsonError)`——walker 按声明在任意深度分派，codec 体里 `write_json`/`read_json` "
+"组合内部值的标准形状。游标说 JSON "
+"语法——`key`、`string`、`int`/`float`、`boolean`、`null`、`begin_*`/`end_*`、`skip`，以及终端 "
+"`finish()`。错误值是一个 kind 枚举加上带 `.at`/`.got`/`.expected`（解码）或 "
+"`.at`/`.path`（编码）的结构体——参见[错误与可空性](errors.md)。"
 
-#: src/tutorial/stdlib.md:424
+#: src/tutorial/stdlib.md:421
 msgid "`ink` — logging"
 msgstr "`ink`——日志"
 
-#: src/tutorial/stdlib.md:426
+#: src/tutorial/stdlib.md:423
 msgid "All output goes through a logger:"
 msgstr "所有输出都经过一个 logger："
 
-#: src/tutorial/stdlib.md:428
+#: src/tutorial/stdlib.md:425
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -7500,7 +7494,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/tutorial/stdlib.md:446
+#: src/tutorial/stdlib.md:443
 msgid ""
 "`Logger` is a plain rut struct over a host-provided handle; the embedder "
 "chooses the sink (the `rut` CLI prints to stdout). The same pattern — "
@@ -7513,11 +7507,11 @@ msgstr ""
 "个 rut 结构体把它包起来——就是_任何_嵌入方包抵达 rut 代码的方式；参见[嵌入与原"
 "生模块](../reference/embedding.md)。"
 
-#: src/tutorial/stdlib.md:452
+#: src/tutorial/stdlib.md:449
 msgid "`http`"
 msgstr "`http`"
 
-#: src/tutorial/stdlib.md:454
+#: src/tutorial/stdlib.md:451
 msgid ""
 "The async HTTP client lives with the concurrency chapter — builder "
 "construction, `send()` resolving at headers, body drains and byte streams — "
@@ -7526,7 +7520,7 @@ msgstr ""
 "异步 HTTP 客户端与并发那一章同住——构建器的构造、在响应头处完成的 `send()`、响"
 "应体排干与字节流——见[异步：future 与 await](async.md)。"
 
-#: src/tutorial/stdlib.md:460
+#: src/tutorial/stdlib.md:457
 msgid ""
 "```rut\n"
 "use core::{ panic };\n"
@@ -7616,7 +7610,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/tutorial/stdlib.md:512
+#: src/tutorial/stdlib.md:509
 msgid ""
 "That completes the tutorial. From here, the [core concepts](../core-concepts/"
 "design-goals.md) explain _why_ the language is shaped the way it is, and the "
@@ -7765,7 +7759,13 @@ msgid ""
 "static type questions ask `core::ty::is_same_type`, and the compiler's "
 "internal `__builtin_typeof` never leaves core/core_host). Nothing legacy can "
 "accrete."
-msgstr "**历史债务复利式累积。**两个表示\\\"空\\\"的值、会做转换的 `==`、`typeof null`、隐式分号：每一条都是永久性的负担，生态系统要永远为之重新实现补丁。rut 从一个封闭的小语法出发——缺失即可空类型上的 `nil`，错误是值，仅有的几个保留字各自指明该写什么（rut 完全没有取值操作符：静态类型问题问 `core::ty::is_same_type`，而编译器内部的 `__builtin_typeof` 从不离开 core/core_host）。任何遗留物都无从沉积。"
+msgstr ""
+"**历史债务复利式累积。**两个表示\\\"空\\\"的值、会做转换的 `==`、`typeof "
+"null`、隐式分号：每一条都是永久性的负担，生态系统要永远为之重新实现补丁。rut "
+"从一个封闭的小语法出发——缺失即可空类型上的 `nil`，错误是值，仅有的几个保留字"
+"各自指明该写什么（rut 完全没有取值操作符：静态类型问题问 "
+"`core::ty::is_same_type`，而编译器内部的 `__builtin_typeof` 从不离开 core/"
+"core_host）。任何遗留物都无从沉积。"
 
 #: src/core-concepts/design-goals.md:78
 msgid ""
@@ -8414,7 +8414,9 @@ msgstr ""
 msgid ""
 "**`is_same_type<T, U>()`** — the static type question, folded at compile "
 "time (the identity of the instantiated type; every instantiation is its own)."
-msgstr "**`is_same_type<T, U>()`** —— 静态类型问题，编译期折叠（实例化类型的同一性；每个实例化都有自己的）。"
+msgstr ""
+"**`is_same_type<T, U>()`** —— 静态类型问题，编译期折叠（实例化类型的同一性；"
+"每个实例化都有自己的）。"
 
 #: src/core-concepts/reified-types.md:25
 msgid ""
@@ -8636,7 +8638,9 @@ msgstr "每一个类型问题都是一次小小的纯读取，各有唯一的家
 msgid ""
 "**Static** (`is_same_type<T, U>()`): the call folds to a constant — the "
 "compare is compile-time, and an if's dead arm prunes."
-msgstr "**静态**（`is_same_type<T, U>()`）：调用折叠为常量 —— 比较发生在编译期，if 的死分支被剪除。"
+msgstr ""
+"**静态**（`is_same_type<T, U>()`）：调用折叠为常量 —— 比较发生在编译期，if 的"
+"死分支被剪除。"
 
 #: src/core-concepts/reified-types.md:132
 msgid ""
@@ -9088,7 +9092,11 @@ msgid ""
 "interfaces add is the erased side: an interface-typed value carries a real "
 "cell that still names its exact struct, and the erasure lane "
 "(`opaque::downcast<T>`) is the one recovery that reads it."
-msgstr "静态同一性问题归 `core::ty::is_same_type` —— `is_same_type<Circle, Square>()` 折叠为常量，拼在类型上。接口加上的是擦除的一侧：接口类型的值携带一个仍指名其确切结构体的真实单元，擦除车道（`opaque::downcast<T>`）是读取它的唯一恢复。"
+msgstr ""
+"静态同一性问题归 `core::ty::is_same_type` —— `is_same_type<Circle, "
+"Square>()` 折叠为常量，拼在类型上。接口加上的是擦除的一侧：接口类型的值携带一"
+"个仍指名其确切结构体的真实单元，擦除车道（`opaque::downcast<T>`）是读取它的唯"
+"一恢复。"
 
 #: src/core-concepts/interfaces-and-dispatch.md:188
 msgid ""
@@ -15672,7 +15680,8 @@ msgstr "形式"
 msgid "spelling"
 msgstr "拼写"
 
-#: src/reference/modules-and-visibility.md:366 src/reference/embedding.md:169
+#: src/reference/modules-and-visibility.md:366 src/reference/reflect.md:157
+#: src/reference/reflect.md:174 src/reference/embedding.md:169
 #: src/reference/embedding.md:473
 msgid "door"
 msgstr "门"
@@ -15712,7 +15721,11 @@ msgid ""
 "Initializers must be **load-time literals** — this build accepts an `Int`, "
 "`Float`, `Str`, or `Bool` literal and nothing else. An operator, an enum "
 "member, a record literal, `[nil; n]`, or any call is refused:"
-msgstr "模块常量用 `const` 声明；`let` 是函数局部绑定，所以模块作用域的 `let` 是一条诊断，指出 `const` 修法。初始化式必须是**加载期字面量**——本构建接受 `Int`、`Float`、`Str` 或 `Bool` 字面量，别的都不行。运算符、枚举成员、记录字面量、`[nil; n]` 或任何调用都会被拒绝："
+msgstr ""
+"模块常量用 `const` 声明；`let` 是函数局部绑定，所以模块作用域的 `let` 是一条"
+"诊断，指出 `const` 修法。初始化式必须是**加载期字面量**——本构建接受 `Int`、"
+"`Float`、`Str` 或 `Bool` 字面量，别的都不行。运算符、枚举成员、记录字面量、"
+"`[nil; n]` 或任何调用都会被拒绝："
 
 #: src/reference/modules-and-visibility.md:384
 msgid ""
@@ -16002,7 +16015,7 @@ msgstr "不可变、按内容比较的字节缓冲；引擎层面的 `u8` 数组
 msgid "seq"
 msgstr "序列"
 
-#: src/reference/primitive-types.md:15 src/reference/stdlib.md:387
+#: src/reference/primitive-types.md:15
 msgid "`[T]`"
 msgstr "`[T]`"
 
@@ -16036,7 +16049,7 @@ msgstr "可空"
 
 #: src/reference/primitive-types.md:17
 #: src/reference/builtin-generic-types.md:80
-#: src/reference/by-reference-and-nullable.md:70 src/reference/stdlib.md:386
+#: src/reference/by-reference-and-nullable.md:70
 msgid "`?T`"
 msgstr "`?T`"
 
@@ -16548,7 +16561,7 @@ msgid "element access; out-of-bounds traps"
 msgstr "元素访问；越界陷阱"
 
 #: src/reference/builtin-generic-types.md:52 src/reference/stdlib.md:219
-#: src/reference/stdlib.md:447
+#: src/reference/stdlib.md:527
 msgid "`len() -> i32`"
 msgstr "`len() -> i32`"
 
@@ -19519,7 +19532,10 @@ msgid ""
 "payload (see [Reified types and layout](reified-types.md)) — no prefix "
 "layout, no fat pointers, and every object has exactly one concrete struct "
 "forever. That keeps the type question a single table lookup."
-msgstr "布局保持平凡：字段在固定偏移处 —— 在每个单元载荷内完全一致（见 [具体化类型与布局](reified-types.md)）—— 没有前缀布局，没有胖指针，每个对象永远恰好只有一个具体结构体。这让类型问题保持为一次单表查找。"
+msgstr ""
+"布局保持平凡：字段在固定偏移处 —— 在每个单元载荷内完全一致（见 [具体化类型与"
+"布局](reified-types.md)）—— 没有前缀布局，没有胖指针，每个对象永远恰好只有一"
+"个具体结构体。这让类型问题保持为一次单表查找。"
 
 #: src/reference/structs.md:623
 msgid "Interfaces and representation"
@@ -20554,7 +20570,9 @@ msgid ""
 "rut has no type-test keyword: the static identity question is "
 "`core::ty::is_same_type`'s, and the erased value's question is "
 "`opaque::downcast`'s."
-msgstr "rut 没有类型测试关键字：静态同一性问题归 `core::ty::is_same_type`，擦除后值的问题归 `opaque::downcast`。"
+msgstr ""
+"rut 没有类型测试关键字：静态同一性问题归 `core::ty::is_same_type`，擦除后值的"
+"问题归 `opaque::downcast`。"
 
 #: src/reference/interfaces.md:315
 msgid ""
@@ -20563,7 +20581,11 @@ msgid ""
 "interface instantiation is its own identity row, so `is_same_type<Shape, "
 "Shape>()` is true while `is_same_type<Circle, Shape>()` is false — widening "
 "does not rename the value's row."
-msgstr "**静态 —— `is_same_type<T, U>()`**：该调用按实例化折叠为常量（见 [具体化类型与布局](reified-types.md)）。接口实例化是它自己的同一性行，因此 `is_same_type<Shape, Shape>()` 为真而 `is_same_type<Circle, Shape>()` 为假 —— 加宽不会给值的行改名。"
+msgstr ""
+"**静态 —— `is_same_type<T, U>()`**：该调用按实例化折叠为常量（见 [具体化类型"
+"与布局](reified-types.md)）。接口实例化是它自己的同一性行，因此 "
+"`is_same_type<Shape, Shape>()` 为真而 `is_same_type<Circle, Shape>()` 为假 "
+"—— 加宽不会给值的行改名。"
 
 #: src/reference/interfaces.md:321
 msgid ""
@@ -21472,7 +21494,11 @@ msgid ""
 "`opaque::downcast<T>(o) != nil` is the check and the recovery in one "
 "spelling (the miss is the null; see the laws above); the static identity "
 "question is `core::ty::is_same_type`'s, spelled on types, never on boxes."
-msgstr "**盒的类型问题就是恢复**：静态为 `opaque` 的值永远是 `opaque` —— 问盒\\\"到底是什么\\\"是恢复的职责。`opaque::downcast<T>(o) != nil` 用一种拼法同时完成检查与恢复（脱靶即空；见上文各法则）；静态同一性问题归 `core::ty::is_same_type`，拼在类型上，绝不拼在盒上。"
+msgstr ""
+"**盒的类型问题就是恢复**：静态为 `opaque` 的值永远是 `opaque` —— 问盒\\\"到底"
+"是什么\\\"是恢复的职责。`opaque::downcast<T>(o) != nil` 用一种拼法同时完成检"
+"查与恢复（脱靶即空；见上文各法则）；静态同一性问题归 "
+"`core::ty::is_same_type`，拼在类型上，绝不拼在盒上。"
 
 #: src/reference/opaque.md:114
 msgid ""
@@ -21653,7 +21679,19 @@ msgid ""
 "other={is_same_type<Point, str>()}\");\n"
 "}\n"
 "```"
-msgstr "```rut\nuse core::{ is_same_type };\nuse ink::{ Logger };\n\nstruct Point { pub x: i32; pub y: i32; }\n\nentry fn main() {\n    let log = Logger::new(\"t\");\n    log.info(f\"same={is_same_type<Point, Point>()} other={is_same_type<Point, str>()}\");\n}\n```"
+msgstr ""
+"```rut\n"
+"use core::{ is_same_type };\n"
+"use ink::{ Logger };\n"
+"\n"
+"struct Point { pub x: i32; pub y: i32; }\n"
+"\n"
+"entry fn main() {\n"
+"    let log = Logger::new(\"t\");\n"
+"    log.info(f\"same={is_same_type<Point, Point>()} "
+"other={is_same_type<Point, str>()}\");\n"
+"}\n"
+"```"
 
 #: src/reference/reified-types.md:35
 msgid ""
@@ -21662,14 +21700,20 @@ msgid ""
 "per VM run, stable across modules, comparable only. `[f32]` ≠ `[f64]`; "
 "`Point` = `Point` wherever declared. Every instantiation is its own "
 "identity: `is_same_type<map<str, i32>, map<str, bool>>()` is false."
-msgstr "`is_same_type<T, U>() -> bool` 是静态类型问题的唯一公开拼法。答案是**实例化后类型**的同一性：每次 VM 运行唯一，跨模块稳定，仅可比较。`[f32]` ≠ `[f64]`；`Point` 无论在哪里声明都等于 `Point`。每个实例化都是自己的同一性：`is_same_type<map<str, i32>, map<str, bool>>()` 为假。"
+msgstr ""
+"`is_same_type<T, U>() -> bool` 是静态类型问题的唯一公开拼法。答案是**实例化后"
+"类型**的同一性：每次 VM 运行唯一，跨模块稳定，仅可比较。`[f32]` ≠ `[f64]`；"
+"`Point` 无论在哪里声明都等于 `Point`。每个实例化都是自己的同一性："
+"`is_same_type<map<str, i32>, map<str, bool>>()` 为假。"
 
 #: src/reference/reified-types.md:41
 msgid ""
 "Both type arguments are type operands — a concrete type, a generic "
 "parameter, an interface instantiation, a shape (`map<str, i32>`, `[T]`), or "
 "an alias (expanded first)."
-msgstr "两个类型实参都是类型操作数——具体类型、泛型参数、接口实例化、形状（`map<str, i32>`、`[T]`），或是别名（先展开）。"
+msgstr ""
+"两个类型实参都是类型操作数——具体类型、泛型参数、接口实例化、形状（`map<str, "
+"i32>`、`[T]`），或是别名（先展开）。"
 
 #: src/reference/reified-types.md:44
 msgid ""
@@ -21677,7 +21721,9 @@ msgid ""
 "if's dead-arm pruning takes over dispatch; a generic parameter argument "
 "rides the ordinary call into the body, whose comparison folds at each "
 "instantiation (the body compiles per member)."
-msgstr "两个实参都具体时，调用**在调用点折叠**，if 的死分支剪除接管分派；泛型参数实参骑进函数体的普通调用，其比较在每个实例化时折叠（函数体按成员编译）。"
+msgstr ""
+"两个实参都具体时，调用**在调用点折叠**，if 的死分支剪除接管分派；泛型参数实参"
+"骑进函数体的普通调用，其比较在每个实例化时折叠（函数体按成员编译）。"
 
 #: src/reference/reified-types.md:49
 msgid ""
@@ -21686,7 +21732,10 @@ msgid ""
 "user code asks the question (`is_same_type`), it never reads the raw id. "
 "There is no parenthesized call form on the word: the operand is the type "
 "grammar itself."
-msgstr "裸类型 id 在下一层：`__builtin_typeof T` 是编译器的内部拼法（一个 `u32`），只在 `core` 和 `core_host` 内可拼写 —— 用户代码问问题（`is_same_type`），从不读裸 id。这个词没有带括号的调用形式：操作数就是类型文法本身。"
+msgstr ""
+"裸类型 id 在下一层：`__builtin_typeof T` 是编译器的内部拼法（一个 `u32`），只"
+"在 `core` 和 `core_host` 内可拼写 —— 用户代码问问题（`is_same_type`），从不读"
+"裸 id。这个词没有带括号的调用形式：操作数就是类型文法本身。"
 
 #: src/reference/reified-types.md:55
 msgid ""
@@ -21694,7 +21743,10 @@ msgid ""
 "initializers are literals only, so `const SAME: bool = is_same_type<Point, "
 "Point>();` refuses like any other non-literal (see [Modules and visibility]"
 "(modules-and-visibility.md))."
-msgstr "该问题**不被**模块级 `const` 接受：那些初始化式只接受字面量，因此 `const SAME: bool = is_same_type<Point, Point>();` 会像任何其他非字面量一样被拒绝（参见[模块与可见性](modules-and-visibility.md)）。"
+msgstr ""
+"该问题**不被**模块级 `const` 接受：那些初始化式只接受字面量，因此 `const "
+"SAME: bool = is_same_type<Point, Point>();` 会像任何其他非字面量一样被拒绝"
+"（参见[模块与可见性](modules-and-visibility.md)）。"
 
 #: src/reference/reified-types.md:59
 msgid ""
@@ -21850,7 +21902,10 @@ msgid ""
 "instantiation, and the if's dead-arm pruning takes over dispatch (a closed-"
 "union generic's per-member body is the shape — see [core::ty](#corety-the-"
 "ungated-question) above)."
-msgstr "**静态** —— `is_same_type<T, U>()`：该调用按实例化折叠为常量，if 的死分支剪除接管分派（闭并集泛型的按成员代码体正是这个形状 —— 见上文的 [core::ty](#corety-the-ungated-question) 一节）。"
+msgstr ""
+"**静态** —— `is_same_type<T, U>()`：该调用按实例化折叠为常量，if 的死分支剪除"
+"接管分派（闭并集泛型的按成员代码体正是这个形状 —— 见上文的 [core::ty]"
+"(#corety-the-ungated-question) 一节）。"
 
 #: src/reference/reified-types.md:127
 msgid ""
@@ -21905,6 +21960,722 @@ msgstr ""
 "位宽度。因此一次类别检查加上 `opaque::downcast<i64>()` / `downcast<f64>()` / "
 "`downcast<bool>()` / `downcast<str>()` 在分支内是完全的：在成功的分支内，值的"
 "类型就是精确的具体类型，下游一切都像该值从未被擦除一样优化。"
+
+#: src/reference/reflect.md:3
+msgid ""
+"`core::reflect` is a read-only view of the linked program's own tables: the "
+"type table (shape, fields, visibility dials), the interner's names, the "
+"heap's cells, the declaration-filled interface rows. There is no second "
+"metadata table and nothing registers at runtime — every door reads what the "
+"compiler and linker already produced. It is the machinery json's walker is "
+"built from: encode walks a value's `pub` fields, decode builds one back (see "
+"[core and the swappable packages](stdlib.md))."
+msgstr ""
+"`core::reflect` 是链接程序自己那张表的只读视图：类型表（形状、字段、可见性拨盘）、interner "
+"的名字、堆上的单元、声明填充的接口行。没有第二张元数据表，运行时也没有任何注册——每扇门读的都是编译器与链接器已经产出的东西。它正是 json 的 "
+"walker 赖以构建的机器：编码走查一个值的 `pub` 字段，解码把它构造回来（参见[core 与可换软件包](stdlib.md)）。"
+
+#: src/reference/reflect.md:12
+msgid "The manifest gate"
+msgstr "清单门"
+
+#: src/reference/reflect.md:14
+msgid ""
+"Reflection reads the whole table, so the capability is opt-in per package: a "
+"pkg imports `core::reflect` only where its **own** manifest declares it. A "
+"`use` line without the declaration refuses at name resolution, and the "
+"diagnostic names the fix:"
+msgstr ""
+"反射读的是整张表，因此这项能力按包自愿启用：一个包只有在**自己的**清单声明了它之后才能导入 `core::reflect`。没有声明的 "
+"`use` 行在名称解析处拒绝，诊断点名修复方法："
+
+#: src/reference/reflect.md:19
+msgid ""
+"```jsonc\n"
+"{\n"
+"  \"name\": \"inspector\",\n"
+"  \"builtin\": { \"reflect\": true }\n"
+"}\n"
+"```"
+msgstr ""
+"```jsonc\n"
+"{\n"
+"  \"name\": \"inspector\",\n"
+"  \"builtin\": { \"reflect\": true }\n"
+"}\n"
+"```"
+
+#: src/reference/reflect.md:30
+msgid ""
+"The declaration lives at the import, and it does not travel: json declares "
+"the capability because its walker imports `core::reflect`, while a package "
+"that merely uses json declares nothing — being reflected **by** json is not "
+"using reflect. The gate is a source-compile gate only: it never rides the "
+"wire, so a compiled bundle that already carries reflect calls works for "
+"every consumer."
+msgstr ""
+"声明住在导入处，而且不随行：json 的 walker 导入 `core::reflect`，所以 json 声明这项能力；而仅仅使用 json "
+"的包什么也不声明——**被** json 反射不等于使用 reflect。这扇门只是源编译期的门：它从不进线（wire），已经带着 reflect "
+"调用的编译捆绑包对每个消费者都照常工作。"
+
+#: src/reference/reflect.md:37
+msgid ""
+"The static type question next door stays **ungated**: "
+"`core::ty::is_same_type<T, U>()` needs no declaration, because it reads no "
+"table — the answer folds at compile time (see [Reified types and layout]"
+"(reified-types.md)). Two doors, one rule: the door guards reading the "
+"program's tables; questions the compiler can answer on types alone never "
+"needed one."
+msgstr ""
+"隔壁的静态类型问题保持**无门**：`core::ty::is_same_type<T, U>()` "
+"不需要任何声明，因为它不读表——答案在编译期折叠（参见[具体化类型与布局](reified-types.md)）。两扇门，一条规则：门守的是读程序那张表的面；编译器只凭类型就能回答的问题从来不需要门。"
+
+#: src/reference/reflect.md:44
+msgid "Encode and decode — the standard shape"
+msgstr "编码与解码——标准形状"
+
+#: src/reference/reflect.md:46
+msgid ""
+"Most programs meet reflection through json's entries, where the standard "
+"shape is entirely automatic:"
+msgstr "大多数程序经 json 的入口遇见反射，标准形状在这里完全自动："
+
+#: src/reference/reflect.md:49
+msgid ""
+"```rut\n"
+"use json::{ decode_json, encode_json };\n"
+"use ink::{ Logger };\n"
+"\n"
+"struct Point {\n"
+"    pub x: i32;\n"
+"    pub y: i32;\n"
+"}\n"
+"\n"
+"entry fn main() {\n"
+"    let log = Logger::new(\"json\");\n"
+"    let (s, e) = encode_json(Point { x: 1, y: 2 });\n"
+"    if (e != nil) { return; }\n"
+"    let (q, e2) = decode_json<Point>(s!);\n"
+"    if (e2 != nil) { return; }\n"
+"    log.info(f\"{s!} back={q!.x},{q!.y}\");\n"
+"}\n"
+"```"
+msgstr ""
+"```rut\n"
+"use json::{ decode_json, encode_json };\n"
+"use ink::{ Logger };\n"
+"\n"
+"struct Point {\n"
+"    pub x: i32;\n"
+"    pub y: i32;\n"
+"}\n"
+"\n"
+"entry fn main() {\n"
+"    let log = Logger::new(\"json\");\n"
+"    let (s, e) = encode_json(Point { x: 1, y: 2 });\n"
+"    if (e != nil) { return; }\n"
+"    let (q, e2) = decode_json<Point>(s!);\n"
+"    if (e2 != nil) { return; }\n"
+"    log.info(f\"{s!} back={q!.x},{q!.y}\");\n"
+"}\n"
+"```"
+
+#: src/reference/reflect.md:68
+msgid ""
+"```text\n"
+"{\"x\":1,\"y\":2} back=1,2\n"
+"```"
+msgstr "```text\n{\"x\":1,\"y\":2} back=1,2\n```"
+
+#: src/reference/reflect.md:72
+msgid "The walker's shape knowledge is the reflection's kind walk:"
+msgstr "walker 的形状知识就是反射的形态走查："
+
+#: src/reference/reflect.md:74
+msgid ""
+"A record encodes as an object — its `pub` fields, in declaration order — and "
+"decodes the same way. Unknown keys refuse (`WrongType`), and every non-"
+"optional field must appear (a missing field refuses; a missing `?T` field "
+"decodes as `nil`)."
+msgstr ""
+"记录编码为对象——它的 `pub` "
+"字段、按声明顺序——解码同理。未知键拒绝（`WrongType`），每个非可选字段必须出现（缺失字段拒绝；缺失的 `?T` 字段解码为 "
+"`nil`）。"
+
+#: src/reference/reflect.md:78
+msgid ""
+"An enum encodes as its member's name string and decodes by matching the text "
+"against the declaration's members."
+msgstr "枚举编码为其成员名的字符串，解码时把文本与声明的成员比对。"
+
+#: src/reference/reflect.md:80
+msgid "`?T` encodes `null` when nil; JSON `null` decodes to `nil`."
+msgstr "`?T` 为 nil 时编码为 `null`；JSON `null` 解码为 `nil`。"
+
+#: src/reference/reflect.md:81
+msgid ""
+"Numbers follow the reader's policy: the expected type decides the grammar "
+"(`i64` takes integer lexemes only; `f64` two tiers, best effort beyond "
+"exact)."
+msgstr "数字遵循读取器的策略：期望的类型决定语法（`i64` 只接受整数字面量；`f64` 分两档，超出精确范围尽力而为）。"
+
+#: src/reference/reflect.md:84
+msgid "Depth caps at 128 in both directions; `bytes` have no JSON spelling."
+msgstr "深度双向封顶 128；`bytes` 没有 JSON 拼写。"
+
+#: src/reference/reflect.md:86
+msgid "Containers, maps, and sets"
+msgstr "容器、键控表与集合"
+
+#: src/reference/reflect.md:88
+msgid ""
+"Containers are engine primitives, and the walker rides them directly — no "
+"wrapper, no interface, no bound:"
+msgstr "容器是引擎原语，walker 直接骑在它们上面——无包装器、无接口、无 bound："
+
+#: src/reference/reflect.md:91
+msgid ""
+"```rut\n"
+"use json::{ decode_json, encode_json };\n"
+"use ink::{ Logger };\n"
+"\n"
+"enum Shade { Lite, Dark }\n"
+"\n"
+"struct Row {\n"
+"    pub name: str;\n"
+"    pub shade: Shade;\n"
+"    pub note: ?str;\n"
+"}\n"
+"\n"
+"entry fn main() {\n"
+"    let log = Logger::new(\"json\");\n"
+"    let ages: map<str, i32> = map<str, i32>{ \"ada\": 36, \"bob\": 25 };\n"
+"    let tags: map<str, nil> = map<str, nil>{ \"red\": nil, \"blue\": nil };\n"
+"    let (m, e1) = encode_json(ages);\n"
+"    let (t, e2) = encode_json(tags);\n"
+"    let (r, e3) = encode_json(Row { name: \"wall\", shade: Shade::Dark, "
+"note: nil });\n"
+"    if (e1 != nil || e2 != nil || e3 != nil) { return; }\n"
+"    log.info(f\"{m!} | {t!} | {r!}\");\n"
+"    let (back, e4) = decode_json<map<str, nil>>(t!);\n"
+"    if (e4 != nil) { return; }\n"
+"    let n = back!.len();\n"
+"    log.info(f\"tags={n}\");\n"
+"}\n"
+"```"
+msgstr ""
+"```rut\n"
+"use json::{ decode_json, encode_json };\n"
+"use ink::{ Logger };\n"
+"\n"
+"enum Shade { Lite, Dark }\n"
+"\n"
+"struct Row {\n"
+"    pub name: str;\n"
+"    pub shade: Shade;\n"
+"    pub note: ?str;\n"
+"}\n"
+"\n"
+"entry fn main() {\n"
+"    let log = Logger::new(\"json\");\n"
+"    let ages: map<str, i32> = map<str, i32>{ \"ada\": 36, \"bob\": 25 };\n"
+"    let tags: map<str, nil> = map<str, nil>{ \"red\": nil, \"blue\": nil "
+"};\n"
+"    let (m, e1) = encode_json(ages);\n"
+"    let (t, e2) = encode_json(tags);\n"
+"    let (r, e3) = encode_json(Row { name: \"wall\", shade: Shade::Dark, "
+"note: nil });\n"
+"    if (e1 != nil || e2 != nil || e3 != nil) { return; }\n"
+"    log.info(f\"{m!} | {t!} | {r!}\");\n"
+"    let (back, e4) = decode_json<map<str, nil>>(t!);\n"
+"    if (e4 != nil) { return; }\n"
+"    let n = back!.len();\n"
+"    log.info(f\"tags={n}\");\n"
+"}\n"
+"```"
+
+#: src/reference/reflect.md:119
+msgid ""
+"```text\n"
+"{\"ada\":36,\"bob\":25} | [\"red\",\"blue\"] | {\"name\":\"wall\",\"shade\":"
+"\"Dark\",\"note\":null}\n"
+"tags=2\n"
+"```"
+msgstr ""
+"```text\n"
+"{\"ada\":36,\"bob\":25} | [\"red\",\"blue\"] | "
+"{\"name\":\"wall\",\"shade\":\"Dark\",\"note\":null}\n"
+"tags=2\n"
+"```"
+
+#: src/reference/reflect.md:124
+msgid "`[T]` encodes and decodes as a JSON array."
+msgstr "`[T]` 编码和解码为 JSON 数组。"
+
+#: src/reference/reflect.md:125
+msgid ""
+"A `map<K, V>` encodes as an object over the legal key shapes (`str`, `i64`, "
+"`u64`, `bool`); decode parses the key text back per the declared key type. A "
+"duplicate key answers last-writer-wins."
+msgstr ""
+"`map<K, V>` "
+"编码为对象，键形状限于合法集合（`str`、`i64`、`u64`、`bool`）；解码按声明的键类型把键文本解析回来。重复键答后写者胜。"
+
+#: src/reference/reflect.md:128
+msgid ""
+"**A set is `map<K, nil>`**, and it travels as the keys' JSON array — the "
+"only shape with no value column (see [Primitive types](primitive-"
+"types.md#keyed-tables--mapk-v))."
+msgstr ""
+"**集合即 `map<K, nil>`**，它以键的 JSON 数组旅行——唯一没有值列的形状（参见[Primitive "
+"types](primitive-types.md#keyed-tables--mapk-v)）。"
+
+#: src/reference/reflect.md:131
+msgid "`bytes` keys and `bytes` values refuse: there is no JSON spelling."
+msgstr "`bytes` 键与 `bytes` 值拒绝：没有 JSON 拼写。"
+
+#: src/reference/reflect.md:133
+msgid "The Value view"
+msgstr "`Value` 视图"
+
+#: src/reference/reflect.md:135
+msgid ""
+"Declaring the gate opens the surface itself. A `Value` is a view box over a "
+"rut value — minted from a static value, read by kind, field, and recovery; "
+"it never adopts an erased `opaque` box:"
+msgstr ""
+"声明了门，表面本身就打开了。`Value` 是一个 rut 值之上的视图盒——从静态值铸造，按形态、字段与恢复读取；它绝不领养擦除的 "
+"`opaque` 盒："
+
+#: src/reference/reflect.md:139
+msgid ""
+"```rut\n"
+"use core::reflect::{ Kind, Value };\n"
+"\n"
+"struct Point { pub x: i32; pub y: i32; }\n"
+"\n"
+"fn inspect(p: Point) -> ?i32 {\n"
+"    let v = Value::of<Point>(p);        // the view box (the static type is "
+"spelled)\n"
+"    let t = v.ty();                     // the type-identity handle "
+"(\"Point\")\n"
+"    if (v.kind() != Kind::Struct) { return nil; }\n"
+"    let fx = v.field(0);                // field 0 (x) — the key is a "
+"position\n"
+"    if (fx == nil) { return nil; }\n"
+"    return fx!.get<i32>();              // exact recovery: the field is "
+"declared i32\n"
+"}\n"
+"```"
+msgstr ""
+"```rut\n"
+"use core::reflect::{ Kind, Value };\n"
+"\n"
+"struct Point { pub x: i32; pub y: i32; }\n"
+"\n"
+"fn inspect(p: Point) -> ?i32 {\n"
+"    let v = Value::of<Point>(p);        // the view box (the static type "
+"is spelled)\n"
+"    let t = v.ty();                     // the type-identity handle "
+"(\"Point\")\n"
+"    if (v.kind() != Kind::Struct) { return nil; }\n"
+"    let fx = v.field(0);                // field 0 (x) — the key is a "
+"position\n"
+"    if (fx == nil) { return nil; }\n"
+"    return fx!.get<i32>();              // exact recovery: the field is "
+"declared i32\n"
+"}\n"
+"```"
+
+#: src/reference/reflect.md:154
+msgid ""
+"Read doors answer `nil`/`false` on a miss — reflection never traps. The full "
+"surface:"
+msgstr "读门在失配时答 `nil`/`false`——反射从不陷阱。完整表面："
+
+#: src/reference/reflect.md:157 src/reference/reflect.md:174
+#: src/reference/stdlib.md:358
+msgid "answers"
+msgstr "应答"
+
+#: src/reference/reflect.md:159
+msgid "`Value::of<T>(v)` / `Value::of_nil()`"
+msgstr "`Value::of<T>(v)` / `Value::of_nil()`"
+
+#: src/reference/reflect.md:159
+msgid "a view of a static value / of `nil`"
+msgstr "静态值 / `nil` 的视图"
+
+#: src/reference/reflect.md:160
+msgid "`reflect::type_of<T>() -> Type`"
+msgstr "`reflect::type_of<T>() -> Type`"
+
+#: src/reference/reflect.md:160
+msgid "the type-identity handle (the gate's entry)"
+msgstr "类型同一性句柄（门的入口）"
+
+#: src/reference/reflect.md:161
+msgid "`v.ty()` / `v.kind()`"
+msgstr "`v.ty()` / `v.kind()`"
+
+#: src/reference/reflect.md:161
+msgid "the value's `Type` / its `Kind` (`Struct`, `Array`, `Map`, `Enum`, …)"
+msgstr "值的 `Type` / 它的 `Kind`（`Struct`、`Array`、`Map`、`Enum`、……）"
+
+#: src/reference/reflect.md:162
+msgid "`v.field(i) -> ?Value`"
+msgstr "`v.field(i) -> ?Value`"
+
+#: src/reference/reflect.md:162
+msgid "field `i`'s sub-view (declaration order; non-`pub` → `nil`)"
+msgstr "字段 `i` 的子视图（声明顺序；非 `pub` → `nil`）"
+
+#: src/reference/reflect.md:163
+msgid "`v.set_field(i, x) -> bool`"
+msgstr "`v.set_field(i, x) -> bool`"
+
+#: src/reference/reflect.md:163
+msgid "the one write door — parent-addressed; a const field refuses"
+msgstr "唯一的写门——按父寻址；const 字段拒绝"
+
+#: src/reference/reflect.md:164
+msgid "`v.len()` / `v.at(i)` / `v.entries()`"
+msgstr "`v.len()` / `v.at(i)` / `v.entries()`"
+
+#: src/reference/reflect.md:164
+msgid "`[T]` and `map` reads: count, element, the birth-order pairs"
+msgstr "`[T]` 与 `map` 的读取：计数、元素、出生顺序的对"
+
+#: src/reference/reflect.md:165
+msgid "`v.is_nil()` / `v.unwrap()`"
+msgstr "`v.is_nil()` / `v.unwrap()`"
+
+#: src/reference/reflect.md:165
+msgid "`?T` and `opaque` views"
+msgstr "`?T` 与 `opaque` 视图"
+
+#: src/reference/reflect.md:166
+msgid "`v.get_enum_member() -> ?str`"
+msgstr "`v.get_enum_member() -> ?str`"
+
+#: src/reference/reflect.md:166
+msgid "the enum member's name (non-Enum → `nil`)"
+msgstr "枚举成员名（非 Enum → `nil`）"
+
+#: src/reference/reflect.md:167
+msgid "`v.get<T>() -> ?T`"
+msgstr "`v.get<T>() -> ?T`"
+
+#: src/reference/reflect.md:167
+msgid "the typed recovery door (below)"
+msgstr "类型化恢复门（见下）"
+
+#: src/reference/reflect.md:168
+msgid "`Value::of_struct(t, fields)`"
+msgstr "`Value::of_struct(t, fields)`"
+
+#: src/reference/reflect.md:168
+msgid "total construction: every field, declaration order, all `pub`"
+msgstr "全量构造：每个字段、声明顺序、全部 `pub`"
+
+#: src/reference/reflect.md:169
+msgid "`Value::of_array(t, elems)` / `of_map(t, pairs)`"
+msgstr "`Value::of_array(t, elems)` / `of_map(t, pairs)`"
+
+#: src/reference/reflect.md:169
+msgid "build the containers back"
+msgstr "把容器构造回来"
+
+#: src/reference/reflect.md:170
+msgid "`Value::of_enum_member(t, i)` / `of_opt(t, v)`"
+msgstr "`Value::of_enum_member(t, i)` / `of_opt(t, v)`"
+
+#: src/reference/reflect.md:170
+msgid "build an enum member / box a `?T`"
+msgstr "构造一个枚举成员 / 把 `?T` 装盒"
+
+#: src/reference/reflect.md:172
+msgid "`Type` is the identity handle the queries hang on:"
+msgstr "`Type` 是查询所挂的类型同一性句柄："
+
+#: src/reference/reflect.md:176
+msgid "`t.name()`"
+msgstr "`t.name()`"
+
+#: src/reference/reflect.md:176
+msgid "the display name — `\"Point\"`, `\"map<str, i32>\"`"
+msgstr "显示名——`\"Point\"`、`\"map<str, i32>\"`"
+
+#: src/reference/reflect.md:177
+msgid "`t.eq(other)`"
+msgstr "`t.eq(other)`"
+
+#: src/reference/reflect.md:177
+msgid "the identity comparison (a `Value` never compares with `==`)"
+msgstr "同一性比较（`Value` 从不用 `==` 比较）"
+
+#: src/reference/reflect.md:178
+msgid ""
+"`t.field_count()` / `field_name(i)` / `field_type(i)` / `field_visible(i)`"
+msgstr "`t.field_count()` / `field_name(i)` / `field_type(i)` / `field_visible(i)`"
+
+#: src/reference/reflect.md:178
+msgid "the record's fields — names and types are not secrets, the dial answers"
+msgstr "记录的字段——名字与类型不是秘密，拨盘照答"
+
+#: src/reference/reflect.md:179
+msgid "`t.member_count()` / `member_name(i)`"
+msgstr "`t.member_count()` / `member_name(i)`"
+
+#: src/reference/reflect.md:179
+msgid "the enum's members"
+msgstr "枚举的成员"
+
+#: src/reference/reflect.md:180
+msgid "`t.elem()` / `t.key_type()` / `t.val_type()`"
+msgstr "`t.elem()` / `t.key_type()` / `t.val_type()`"
+
+#: src/reference/reflect.md:180
+msgid "`?T`'s payload, `[T]`'s element, `map<K, V>`'s columns"
+msgstr "`?T` 的载荷、`[T]` 的元素、`map<K, V>` 的列"
+
+#: src/reference/reflect.md:181
+msgid "`t.dispatch(iface, m, args) -> ?Value`"
+msgstr "`t.dispatch(iface, m, args) -> ?Value`"
+
+#: src/reference/reflect.md:181
+msgid ""
+"an interface **static** method, run by declaration (json's decode dispatch)"
+msgstr "接口**静态**方法，按声明运行（json 的解码分派）"
+
+#: src/reference/reflect.md:183
+msgid ""
+"Keys are positions everywhere — a field index, a member ordinal, a type "
+"handle. Names are a read-only projection (`str` only ever leaves): turning a "
+"name into a position is the consumer's own loop over `field_name`/"
+"`member_name`, which is exactly what json's key matching does."
+msgstr ""
+"键处处都是位置——字段索引、成员序数、类型句柄。名字是只读投影（`str` 只出不进）：把名字变成位置是消费者自己遍历 "
+"`field_name`/`member_name` 的循环，json 的键匹配做的正是这件事。"
+
+#: src/reference/reflect.md:189
+msgid "The pub face"
+msgstr "pub 面"
+
+#: src/reference/reflect.md:191
+msgid ""
+"Reflection's read face is the `pub` face. A field that is not `pub` never "
+"reads: `v.field(i)` answers `nil`, `v.set_field(..)` answers `false`, and "
+"`Value::of_struct` refuses to build the record. The dial itself stays "
+"answerable — `field_count`/`field_name`/`field_type` still list a hidden "
+"field (names and types are not secrets), and `field_visible(i)` reports it. "
+"A struct whose fields are all hidden encodes as `{}` and refuses to decode: "
+"there is no visible shape to construct."
+msgstr ""
+"反射的读面就是 `pub` 面。非 `pub` 的字段从不读取：`v.field(i)` 答 `nil`，`v.set_field(..)` 答 "
+"`false`，`Value::of_struct` "
+"拒绝构造记录。拨盘本身照常可问——`field_count`/`field_name`/`field_type` "
+"仍列出隐藏字段（名字与类型不是秘密），`field_visible(i)` 报告它。字段全部隐藏的结构体编码为 `{}` "
+"并拒绝解码：没有可见的形状可构造。"
+
+#: src/reference/reflect.md:200
+msgid "Const fields — literals may omit, reflection may not"
+msgstr "const 字段——字面量可省略，反射不可"
+
+#: src/reference/reflect.md:202
+msgid ""
+"One asymmetry, stated once. At a literal site a field with a declared "
+"initializer may be omitted — the initializer fills it (see [Structs and "
+"records](structs.md)). Reflection cannot ride that lane: the compiled shape "
+"carries the field's **const bit, never the initializer's value**, so the "
+"view and the constructor are total."
+msgstr ""
+"一条不对称，只说一次。在字面量位置，带声明初始化器的字段可以省略——初始化器填充它（参见[结构体与记录](structs.md)）。反射走不了那条车道：编译后的形状携带字段的 "
+"**const 位，从不携带初始化器的值**，所以视图与构造都是全量的。"
+
+#: src/reference/reflect.md:208
+msgid ""
+"```rut\n"
+"use core::reflect::{ type_of, Value };\n"
+"\n"
+"struct Step {\n"
+"    pub const def: i32 = 4;\n"
+"    pub hits: i32;\n"
+"}\n"
+"\n"
+"fn build() -> ?Value {\n"
+"    let t = type_of<Step>();\n"
+"    let v = Value::of_struct(t, [Value::of<i32>(4), Value::of<i32>(0)]);\n"
+"    //            ^^^^^^ total: both fields, declaration order — `def` "
+"included\n"
+"    let short = Value::of_struct(t, [Value::of<i32>(0)]);\n"
+"    let _ = short;                       // nil — a literal may omit, "
+"reflection may not\n"
+"    return v;\n"
+"}\n"
+"```"
+msgstr ""
+"```rut\n"
+"use core::reflect::{ type_of, Value };\n"
+"\n"
+"struct Step {\n"
+"    pub const def: i32 = 4;\n"
+"    pub hits: i32;\n"
+"}\n"
+"\n"
+"fn build() -> ?Value {\n"
+"    let t = type_of<Step>();\n"
+"    let v = Value::of_struct(t, [Value::of<i32>(4), Value::of<i32>(0)]);\n"
+"    //            ^^^^^^ total: both fields, declaration order — `def` "
+"included\n"
+"    let short = Value::of_struct(t, [Value::of<i32>(0)]);\n"
+"    let _ = short;                       // nil — a literal may omit, "
+"reflection may not\n"
+"    return v;\n"
+"}\n"
+"```"
+
+#: src/reference/reflect.md:226
+msgid ""
+"The write gate holds on the view side: `v.set_field(0, ..)` on the const "
+"field answers `false` (construction was its one write), while the ordinary "
+"field writes. json aligns with the total law — every non-optional field must "
+"appear in the document, const fields included."
+msgstr ""
+"写入门在视图这一侧照样把守：const 字段上的 `v.set_field(0, ..)` 答 "
+"`false`（构造是它唯一的写入），普通字段照常写入。json 与全量法则对齐——每个非可选字段都必须出现在文档中，const 字段也不例外。"
+
+#: src/reference/reflect.md:231
+msgid "Recovery — one door, two halves"
+msgstr "恢复——一扇门，两半"
+
+#: src/reference/reflect.md:233
+msgid ""
+"`v.get<T>()` is the only typed recovery door, and one question covers both "
+"shapes:"
+msgstr "`v.get<T>()` 是唯一的类型化恢复门，一个问题覆盖两种形状："
+
+#: src/reference/reflect.md:236
+msgid ""
+"```rut\n"
+"use core::reflect::{ Value };\n"
+"\n"
+"pub interface Shape {\n"
+"    fn area(self) -> f64;\n"
+"}\n"
+"\n"
+"pub struct Circle impl Shape {\n"
+"    pub r: f64;\n"
+"    pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }\n"
+"}\n"
+"\n"
+"fn dispatch_area(v: Value) -> ?f64 {\n"
+"    let s = v.get<Shape>();             // the declaration half: impl on the "
+"head\n"
+"    if (s == nil) { return nil; }\n"
+"    return s!.area();                   // the ordinary interface call\n"
+"}\n"
+"```"
+msgstr ""
+"```rut\n"
+"use core::reflect::{ Value };\n"
+"\n"
+"pub interface Shape {\n"
+"    fn area(self) -> f64;\n"
+"}\n"
+"\n"
+"pub struct Circle impl Shape {\n"
+"    pub r: f64;\n"
+"    pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }\n"
+"}\n"
+"\n"
+"fn dispatch_area(v: Value) -> ?f64 {\n"
+"    let s = v.get<Shape>();             // the declaration half: impl on "
+"the head\n"
+"    if (s == nil) { return nil; }\n"
+"    return s!.area();                   // the ordinary interface call\n"
+"}\n"
+"```"
+
+#: src/reference/reflect.md:255
+msgid ""
+"**`T` concrete** — the value's effective type must be exactly `T`: an `i32` "
+"box answers `get<i32>()` and `nil` to `get<i64>()` (no family widening), and "
+"the read pierces an interface seal — a `Shape` slot still holds the `Circle` "
+"cell, so `get<Circle>()` hits."
+msgstr ""
+"**`T` 具体**——值的有效类型必须恰是 `T`：`i32` 盒答 `get<i32>()`，对 `get<i64>()` 答 "
+"`nil`（无家族加宽），而且读取穿透接口密封——`Shape` 槽位里存的仍是 `Circle` 单元，所以 `get<Circle>()` "
+"命中。"
+
+#: src/reference/reflect.md:259
+msgid ""
+"**`T` an interface** — the declaration decides: non-nil exactly when the "
+"value's type names the interface on its head. The fills are declaration-"
+"driven (`fill ≡ declaration`), so a pair answers even if no site ever boxed "
+"the value as that interface (see [Reified types and layout](reified-"
+"types.md))."
+msgstr ""
+"**`T` 是接口**——声明说了算：恰在值的类型把接口点名在头上时非 nil。填充由声明驱动（`fill ≡ "
+"declaration`），所以即使没有任何位置曾把该值按此接口装箱，这一对也照答（参见[具体化类型与布局](reified-types.md)）。"
+
+#: src/reference/reflect.md:265
+msgid ""
+"A miss answers `nil` — nothing else, and never a trap. Dispatching through "
+"the recovered value is the language's own `CallI`; the static half (an "
+"interface **static** method, where the caller holds only the `Type`) is "
+"`t.dispatch(iface, m, args)`."
+msgstr ""
+"失配答 `nil`——没有别的，也从不陷阱。经恢复的值分派是语言自己的 `CallI`；静态的半边（接口**静态**方法，调用方手里只有 "
+"`Type`）是 `t.dispatch(iface, m, args)`。"
+
+#: src/reference/reflect.md:270
+msgid "Calls walk the language, not reflection"
+msgstr "调用走语言，不走反射"
+
+#: src/reference/reflect.md:272
+msgid ""
+"Reflection is data; behavior goes through the type system. A method needs no "
+"reflect door: `Counter::add` **is** a function value (the receiver is the "
+"first argument), and from a view the road is recover-then-call — "
+"`v.get<Counter>()!` and the ordinary `c.add(2)`, or `v.get<Shape>()` for the "
+"interface dispatch. There is no `invoke`, no `construct`, and no method "
+"enumeration: async and generic members refuse at their spelling with the "
+"language's own diagnostics (a member value of an async or generic method "
+"does not exist)."
+msgstr ""
+"反射是数据；行为走类型系统。方法不需要 reflect 门：`Counter::add` "
+"**就是**函数值（接收者是第一个实参），从视图出发的路是先恢复再调用——`v.get<Counter>()!` 加普通的 "
+"`c.add(2)`，走接口分派则用 `v.get<Shape>()`。没有 `invoke`，没有 "
+"`construct`，也没有方法枚举：async 与泛型成员在拼写处就用语言自己的诊断拒绝（async 或泛型方法的成员值不存在）。"
+
+#: src/reference/reflect.md:281
+msgid ""
+"Building an enum member from a name is the same shape: loop "
+"`t.member_name(i)` to find the ordinal, then `Value::of_enum_member(t, i)` — "
+"the name-to-position walk is the consumer's, the position is the door's key."
+msgstr ""
+"从名字构造枚举成员是同一个形状：循环 `t.member_name(i)` 找到序数，然后 `Value::of_enum_member(t, "
+"i)`——名字到位置的遍历是消费者的，位置才是门的键。"
+
+#: src/reference/reflect.md:286
+msgid "The compiler's own word"
+msgstr "编译器自己的词"
+
+#: src/reference/reflect.md:288
+msgid ""
+"The identity **value** has no public spelling: `__builtin_typeof T` is the "
+"compiler's internal word (a raw id), spellable only inside `core` and "
+"`core_host`. User code asks the two questions instead — "
+"`core::ty::is_same_type<T, U>()` (ungated, a folded constant) or "
+"`reflect::type_of<T>()` (behind the gate, the `Type` handle whose `eq` "
+"compares identities). See [Reified types and layout](reified-types.md) for "
+"the static half."
+msgstr ""
+"同一性**值**没有公开拼写：`__builtin_typeof T` 是编译器的内部词（一个裸 id），只在 `core` 与 "
+"`core_host` 内可拼写。用户代码改问两个问题——`core::ty::is_same_type<T, U>()`（无门，一个折叠常量）或 "
+"`reflect::type_of<T>()`（门后，`eq` 比较同一性的 `Type` "
+"句柄）。静态的半边参见[具体化类型与布局](reified-types.md)。"
 
 #: src/reference/string-views.md:3
 msgid ""
@@ -22333,7 +23104,10 @@ msgid ""
 "type-question/`when` support over unions (heterogeneous data goes through "
 "interfaces — see [Interfaces and dispatch](interfaces.md) — or enums, see "
 "[Enums](enums.md))."
-msgstr "联合只存在于类型**语法**中；编译器绝不内部化联合的运行时种类。没有运行时联合值，没有子类型化，联合之上也没有类型问题/`when` 支持（异构数据走接口 —— 见 [接口与分派](interfaces.md) —— 或枚举，见 [枚举](enums.md)）。"
+msgstr ""
+"联合只存在于类型**语法**中；编译器绝不内部化联合的运行时种类。没有运行时联合"
+"值，没有子类型化，联合之上也没有类型问题/`when` 支持（异构数据走接口 —— 见 "
+"[接口与分派](interfaces.md) —— 或枚举，见 [枚举](enums.md)）。"
 
 #: src/reference/type-aliases.md:72
 msgid ""
@@ -27810,7 +28584,7 @@ msgid ""
 "store entry is one of two kinds:"
 msgstr "宿主载荷与宿主持有的 rut 值共享同一个擦除盒。存储表项是两种之一："
 
-#: src/reference/value-boundary.md:89
+#: src/reference/value-boundary.md:89 src/reference/stdlib.md:358
 msgid "entry"
 msgstr "表项"
 
@@ -28685,7 +29459,7 @@ msgstr "生成行"
 
 #: src/reference/host-fns.md:313 src/reference/stdlib.md:53
 #: src/reference/stdlib.md:214 src/reference/stdlib.md:277
-#: src/reference/stdlib.md:441 src/reference/typed-bytecode.md:102
+#: src/reference/stdlib.md:521 src/reference/typed-bytecode.md:102
 #: src/reference/project-structure.md:59 src/reference/cli.md:395
 #: src/reference/glossary.md:9
 msgid "meaning"
@@ -29517,11 +30291,12 @@ msgstr "宿主包"
 msgid ""
 "the engine's stateful rows: `capture_stacktrace` + the `trace_*` reads, "
 "`weak_new`/`weak_upgrade`, `run_checkpoint`/`run_cancelled`, "
-"`disposal_context` — crossing primitives/`str`/`bytes`/`opaque`/`?T` only"
+"`disposal_context`, and the `reflect_*` reads (the reflection surface's "
+"engine rows) — crossing primitives/`str`/`bytes`/`opaque`/`?T` only"
 msgstr ""
-"引擎的有状态条目：`capture_stacktrace` + 各 `trace_*` 读、`weak_new`/"
-"`weak_upgrade`、`run_checkpoint`/`run_cancelled`、`disposal_context` —— 只跨"
-"越原语/`str`/`bytes`/`opaque`/`?T`"
+"引擎的有状态行：`capture_stacktrace` + 各 `trace_*` "
+"读、`weak_new`/`weak_upgrade`、`run_checkpoint`/`run_cancelled`、`disposal_context`，以及各 "
+"`reflect_*` 读（反射表面的引擎行）——只跨越原语/`str`/`bytes`/`opaque`/`?T`"
 
 #: src/reference/stdlib.md:25 src/reference/project-structure.md:281
 msgid "`core`"
@@ -29533,11 +30308,13 @@ msgstr "lib（rut 源码）"
 
 #: src/reference/stdlib.md:25
 msgid ""
-"the primitives, the five structs, the intrinsic fns, and the float constants "
-"(`NAN` + the `math` family) — over `core_host`"
+"the primitives, the structs, the intrinsic fns, the float constants (`NAN` + "
+"the `math` family), the static type question (`core::ty`), and the "
+"reflection surface (`core::reflect` — the manifest-declared gate) — over "
+"`core_host`"
 msgstr ""
-"原语、五个结构体、intrinsic fn，以及浮点常量（`NAN` + `math` 家族）——建在 "
-"`core_host` 之上"
+"原语、各结构体、intrinsic fn、浮点常量（`NAN` + `math` "
+"家族）、静态类型问题（`core::ty`）与反射表面（`core::reflect`——清单声明的门）——建在 `core_host` 之上"
 
 #: src/reference/stdlib.md:27
 msgid ""
@@ -29696,7 +30473,7 @@ msgstr ""
 msgid "struct"
 msgstr "结构体"
 
-#: src/reference/stdlib.md:109 src/reference/stdlib.md:382
+#: src/reference/stdlib.md:109
 msgid "members"
 msgstr "成员"
 
@@ -29916,11 +30693,13 @@ msgstr "rut 包（以 `strbuild` 为依赖）"
 
 #: src/reference/stdlib.md:164
 msgid ""
-"`encode_json` / `decode_json` / `decode_json_bytes` + the serde interfaces "
-"and the wrapper families (the keyed table is the `map` primitive)"
+"`encode_json` / `decode_json` / `decode_json_bytes` + the "
+"`OverriddenJsonCodec` custom lane — the standard shape is the reflection's "
+"kind walk, no interfaces and no wrappers (the keyed table is the `map` "
+"primitive)"
 msgstr ""
-"`encode_json` / `decode_json` / `decode_json_bytes` + serde 接口与包装器家族"
-"（键控表即 `map` 原语）"
+"`encode_json` / `decode_json` / `decode_json_bytes` + "
+"`OverriddenJsonCodec` 自定义车道——标准形状是反射的形态走查，无接口、无包装器（键控表即 `map` 原语）"
 
 #: src/reference/stdlib.md:165
 msgid "`strbuild_host` / `strbuild`"
@@ -30081,7 +30860,7 @@ msgstr ""
 "`[T]` 不是一个包：它是唯一的内置序列，就地增长（[内置泛型类型](builtin-"
 "generic-types.md)）。"
 
-#: src/reference/stdlib.md:214 src/reference/stdlib.md:441
+#: src/reference/stdlib.md:214 src/reference/stdlib.md:521
 msgid "member"
 msgstr "成员"
 
@@ -30124,11 +30903,12 @@ msgid ""
 "`[u8]` is the mutable byte builder: `bytes::from(a)` copies exactly the live "
 "octets into the immutable `bytes`; `bytes::zeroed(n)` allocates a zeroed "
 "buffer. `[T]` has no declared members, so it never satisfies an interface — "
-"`ArrFlow<T>` and `JsonArr<T>` are its member-bearing wrappers."
+"`ArrFlow<T>` is its member-bearing wrapper (flow's adapter; json needs none "
+"— the walker rides the containers directly)."
 msgstr ""
 "`[u8]` 是可变的字节构建器：`bytes::from(a)` 把存活的八位组精确复制进不可变 "
-"`bytes`；`bytes::zeroed(n)` 分配一个清零缓冲。`[T]` 没有声明成员，因此永远不"
-"能满足接口——`ArrFlow<T>` 与 `JsonArr<T>` 是它的带成员包装器。"
+"`bytes`；`bytes::zeroed(n)` 分配一个清零缓冲。`[T]` 没有声明成员，因此永远不能满足接口——`ArrFlow<T>` "
+"是它的带成员包装器（flow 的适配器；json 不需要——walker 直接骑在容器上）。"
 
 #: src/reference/stdlib.md:230
 msgid ""
@@ -30313,20 +31093,18 @@ msgstr ""
 #: src/reference/stdlib.md:291
 msgid ""
 "**Deferred, documented**: a map sink is absent — a map is a primitive with "
-"no flow wrapper family (json's decode-only `JMap*` wrappers are the "
-"precedent such a family would follow), and the primitive's own pair "
-"iteration (`for (const (k, v) of m)`) is the walk. Pipelines carry element "
-"streams; keyed tables are not drained through them."
+"no flow wrapper family, and the primitive's own pair iteration (`for (const "
+"(k, v) of m)`) is the walk. Pipelines carry element streams; keyed tables "
+"are not drained through them."
 msgstr ""
-"**已推迟，已记录**：map 汇点缺席——map 是原语，没有 flow 包装器家族（json 的仅"
-"解码 `JMap*` 包装器是此类家族会遵循的前例），而原语自己的成对迭代（`for "
-"(const (k, v) of m)`）就是遍历。管线承载元素流；键控表不经它们排空。"
+"**已推迟，已记录**：map 汇点缺席——map 是原语，没有 flow 包装器家族，原语自己的成对迭代（`for (const (k, v) "
+"of m)`）就是遍历。管线承载元素流；键控表不经它们排空。"
 
-#: src/reference/stdlib.md:297
+#: src/reference/stdlib.md:296
 msgid "The float math surface"
 msgstr "浮点数学表面"
 
-#: src/reference/stdlib.md:299
+#: src/reference/stdlib.md:298
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -30358,7 +31136,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/stdlib.md:317
+#: src/reference/stdlib.md:316
 msgid ""
 "Float math is the float primitives' own ambient member surface — there is no "
 "package, no `use`, and no host binding anywhere. The members are declared on "
@@ -30397,215 +31175,276 @@ msgstr ""
 "inf`；不存在 f32 常量）。整数数值方法也是 core 的——每个原语的成员都住在原语自"
 "己的主体上。"
 
-#: src/reference/stdlib.md:339
-msgid "`json` — the serde package"
-msgstr "`json`——serde 包"
-
-#: src/reference/stdlib.md:341
+#: src/reference/stdlib.md:340
 msgid ""
-"Pure rut, zero host fns — offering json adds no host bindings. Its container "
-"wrapper families are json's OWN source, and `strbuild` is the plain `dep` "
-"that rides along transitively ([dependency kinds](dependency-kinds.md))."
+"Pure rut, zero host fns — offering json adds no host bindings. `strbuild` is "
+"the plain `dep` that rides along transitively ([dependency kinds](dependency-"
+"kinds.md)); the keyed table is the ambient `map<K, V>` primitive — there are "
+"no interfaces to implement and no wrappers to manufacture."
 msgstr ""
-"纯 rut，零宿主函数——offer json 不增加任何宿主绑定。它的容器包装器家族是 json "
-"自己的源码，`strbuild` 则是随行传递的普通 `dep`（[dependency kinds]"
-"(dependency-kinds.md)）。"
+"纯 rut，零宿主函数——offer json 不增加任何宿主绑定。`strbuild` 是随行传递的普通 `dep`（[dependency "
+"kinds](dependency-kinds.md)）；键控表是环境性 `map<K, V>` 原语——没有要实现的接口，也没有要制造的包装器。"
 
-#: src/reference/stdlib.md:355
+#: src/reference/stdlib.md:346
 msgid ""
-"The cursor law: a cursor speaks JSON grammar, width lives in the schema (the "
-"wrappers), and the entry owns the one terminal door. The reader and writer "
-"share one name per production (`begin_object`, `begin_array`, `key`, "
-"`string`, `number`/`int`/`float`, `boolean`, `null`, `end_object`, "
-"`end_array`, `finish`, `error`); the advance owns the comma, and a member/"
-"element after the first requires one."
+"```rut\n"
+"use json::{ decode_json, encode_json };\n"
+"\n"
+"fn round_trip(doc: str) -> (?[i64], ?str) {\n"
+"    let (v, e1) = decode_json<[i64]>(doc);\n"
+"    if (e1 != nil) { return (nil, \"decode\"); }\n"
+"    let (s, e2) = encode_json(v!);\n"
+"    if (e2 != nil) { return (nil, \"encode\"); }\n"
+"    return (v, s);\n"
+"}\n"
+"```"
 msgstr ""
-"游标法则：游标说 JSON 语法，宽度住在模式（包装器）里，入口拥有唯一的终端门。"
-"reader 与 writer 为每个产生式共享一个名字（`begin_object`、`begin_array`、"
-"`key`、`string`、`number`/`int`/`float`、`boolean`、`null`、`end_object`、"
-"`end_array`、`finish`、`error`）；前进拥有逗号，第一个之后的成员/元素必须有一"
-"个。"
+"```rut\n"
+"use json::{ decode_json, encode_json };\n"
+"\n"
+"fn round_trip(doc: str) -> (?[i64], ?str) {\n"
+"    let (v, e1) = decode_json<[i64]>(doc);\n"
+"    if (e1 != nil) { return (nil, \"decode\"); }\n"
+"    let (s, e2) = encode_json(v!);\n"
+"    if (e2 != nil) { return (nil, \"encode\"); }\n"
+"    return (v, s);\n"
+"}\n"
+"```"
+
+#: src/reference/stdlib.md:360
+msgid "`encode_json<T>(v: T) -> (?str, ?EncodeJsonError)`"
+msgstr "`encode_json<T>(v: T) -> (?str, ?EncodeJsonError)`"
+
+#: src/reference/stdlib.md:360
+msgid "the document, or the first encode error"
+msgstr "文档，或第一个编码错误"
+
+#: src/reference/stdlib.md:361
+msgid "`decode_json<T>(s: str) -> (?T, ?DecodeJsonError)`"
+msgstr "`decode_json<T>(s: str) -> (?T, ?DecodeJsonError)`"
+
+#: src/reference/stdlib.md:361
+msgid "the typed value, or the first decode error"
+msgstr "类型化的值，或第一个解码错误"
 
 #: src/reference/stdlib.md:362
+msgid "`decode_json_bytes<T>(b: bytes) -> (?T, ?DecodeJsonError)`"
+msgstr "`decode_json_bytes<T>(b: bytes) -> (?T, ?DecodeJsonError)`"
+
+#: src/reference/stdlib.md:362
+msgid "the same decode over bytes — STRICT UTF-8 (`InvalidUtf8`, never lossy)"
+msgstr "字节上的同一解码——严格 UTF-8（`InvalidUtf8`），绝不有损"
+
+#: src/reference/stdlib.md:363
 msgid ""
-"**The pair law**: `(?T, ?E)` with exactly one nil — success = `(value, "
-"nil)`, failure = `(nil, err)`. Encode reports through the sink: `fn "
-"encode(self, w: JsonWriter) -> nil`, and a member that must fail calls "
-"`w.fail(kind)`; the entry's `finish()` owns the terminal pair."
+"`write_json<T>(v: T, w: JsonWriter)` / `read_json<T>(r: JsonReader) -> ?T`"
+msgstr "`write_json<T>(v: T, w: JsonWriter)` / `read_json<T>(r: JsonReader) -> ?T`"
+
+#: src/reference/stdlib.md:363
+msgid ""
+"the stream-level combo — the walker on the caller's cursor; codec bodies "
+"compose these"
+msgstr "流级组合件——walker 骑在调用方的游标上；codec 体组合它们"
+
+#: src/reference/stdlib.md:365
+msgid ""
+"The **pair law**: `(?T, ?E)` with exactly one nil — success `(value, nil)`, "
+"failure `(nil, err)`."
+msgstr "**成对法则**：`(?T, ?E)` 恰有一个 nil——成功 `(value, nil)`，失败 `(nil, err)`。"
+
+#: src/reference/stdlib.md:368
+msgid ""
+"**The standard shape is the reflection's kind walk.** No bound stands on any "
+"entry: the walker reads the type's shape from `core::reflect` — `pub` fields "
+"in declaration order, `[T]` arrays, `map<K, V>` tables, enum member names, "
+"the leaf widths — and builds values back through the construction doors. "
+"Records round-trip as objects, `[T]` as arrays, `map<K, V>` as objects over "
+"the legal key shapes (`str`, `i64`, `u64`, `bool`), a **set** (`map<K, "
+"nil>`) as the keys' JSON array, an enum as its member's name string, `?T` as "
+"`null`/absent = `nil`. Decode is strict: unknown keys refuse, every non-"
+"optional field must appear (const fields included — the declared initializer "
+"is a compile-time lane the document cannot omit), and a duplicate key "
+"answers last-writer-wins. `bytes` have no JSON spelling in either direction. "
+"Numbers: the expected type decides the grammar — `i64` takes integer lexemes "
+"only (a decimal lexeme or an overflow is `WrongType`, never a silent wrap); "
+"`f64` parses IEEE-exact in the common range, ±1 ulp beyond (disclosed). "
+"Depth caps at 128 both directions, recoverable (`DecodeErrorKind::Depth` / "
+"`EncodeErrorKind::Depth`)."
 msgstr ""
-"**配对法则**：`(?T, ?E)` 恰好一侧为 nil——成功 = `(value, nil)`，失败 = "
-"`(nil, err)`。编码通过 sink 报告：`fn encode(self, w: JsonWriter) -> nil`，必"
-"须失败的成员调用 `w.fail(kind)`；入口的 `finish()` 拥有终端配对。"
-
-#: src/reference/stdlib.md:366
-msgid ""
-"**Direct decode**: no intermediate document; a type's `decode` reads its "
-"expectations straight off the cursor. A `JsonArr<Row>` decode grows one "
-"`[Row]` with `push` and mints exactly the program's values, once."
-msgstr ""
-"**直接解码**：没有中间文档；类型的 `decode` 直接从游标上读取它期望的东西。一"
-"次 `JsonArr<Row>` 解码用 `push` 长出一个 `[Row]`，恰好铸造程序需要的值，且只"
-"铸一次。"
-
-#: src/reference/stdlib.md:369
-msgid ""
-"**Conformance is declared**: your type implements `JsonSerialize`/"
-"`JsonDeserialize` by naming the interface on its own head and spelling the "
-"members in its body — `struct Row impl JsonSerialize { pub fn encode(self, "
-"w: JsonWriter) -> nil { .. } }`. json owns the interfaces; a user type must "
-"`use` them and name them. The declaration is proved once; the entry's `T "
-"requires JsonSerialize` bound reads it."
-msgstr ""
-"**实现是声明的**：你的类型靠在自己的头上点名接口、在主体里拼写成员来实现 "
-"`JsonSerialize`/`JsonDeserialize`——`struct Row impl JsonSerialize { pub fn "
-"encode(self, w: JsonWriter) -> nil { .. } }`。json 拥有这些接口；用户类型必"
-"须 `use` 它们并点名它们。声明一次性证明；条目的 `T requires JsonSerialize` 约"
-"束读取它。"
-
-#: src/reference/stdlib.md:376
-msgid ""
-"**The wrapper law**: primitives and bare containers never carry an `impl` "
-"clause — they have no member home. The wrapper families are the spelled, per-"
-"call manufacture, each naming its interfaces on its head: "
-"`encode_json(JsonI64::new(64))`, never `encode_json(64)` — nothing is auto-"
-"inserted, forever."
-msgstr ""
-"**包装器法则**：原语与裸容器永远不能携带 `impl` 子句——它们没有成员之家。包装"
-"器家族是拼写的、逐次调用的制造，每个都在自己的头上点名自己的接口："
-"`encode_json(JsonI64(64))`，绝不是 `encode_json(64)`——没有任何东西被自动插"
-"入，永远没有。"
-
-#: src/reference/stdlib.md:382
-msgid "wrapper"
-msgstr "包装器"
-
-#: src/reference/stdlib.md:382
-msgid "wraps"
-msgstr "包装的类型"
-
-#: src/reference/stdlib.md:384
-msgid "`JsonI64` / `JsonF64` / `JsonBool` / `JsonStr`"
-msgstr "`JsonI64` / `JsonF64` / `JsonBool` / `JsonStr`"
-
-#: src/reference/stdlib.md:384
-msgid "`i64` / `f64` / `bool` / `str`"
-msgstr "`i64` / `f64` / `bool` / `str`"
-
-#: src/reference/stdlib.md:384
-msgid ""
-"both directions (`impl JsonSerialize, JsonDeserialize`); `get()` unwraps"
-msgstr "双向（`impl JsonSerialize, JsonDeserialize`）；`get()` 解包"
-
-#: src/reference/stdlib.md:385
-msgid "`JsonU64`"
-msgstr "`JsonU64`"
-
-#: src/reference/stdlib.md:385
-msgid "`u64`"
-msgstr "`u64`"
-
-#: src/reference/stdlib.md:385
-msgid ""
-"decode-only — conformance is per-interface, so its head names "
-"`JsonDeserialize` alone (an out-of-`i64`\\-range producer has no encode "
-"row); `get()` unwraps"
-msgstr ""
-"仅解码——实现按接口逐个声明，所以它的头只点名 `JsonDeserialize`（超出 `i64` 范"
-"围的生产者没有 encode 行）；`get()` 解包"
-
-#: src/reference/stdlib.md:386
-msgid "`SOpt<T requires JsonSerialize \\| JsonDeserialize>`"
-msgstr "`SOpt<T requires JsonSerialize \\| JsonDeserialize>`"
-
-#: src/reference/stdlib.md:386
-msgid ""
-"both; `nil` → `null`, `null` → `nil`; `get()` unwraps (admission needs ANY "
-"union member — `SOpt<JsonU64>` admits through `JsonDeserialize` — while the "
-"`encode` member is the one a decode-only `T` cannot provide: `` `JsonU64` "
-"has no method `encode` ``)"
-msgstr ""
-"双向；`nil` → `null`，`null` → `nil`；`get()` 解包（准入只需**任一**联合成员"
-"——`SOpt<JsonU64>` 经 `JsonDeserialize` 获准——而 `encode` 成员才是只解码的 "
-"`T` 提供不了的那一个：`` `JsonU64` has no method `encode` ``）"
+"**标准形状就是反射的形态走查。** 任何入口都不带 bound：walker 从 `core::reflect` 读类型的形状——按声明顺序的 "
+"`pub` 字段、`[T]` 数组、`map<K, V>` 表、枚举成员名、叶子宽度——再经构造门把值构造回来。记录按对象往返，`[T]` "
+"按数组，`map<K, V>` 按合法键形状（`str`、`i64`、`u64`、`bool`）的对象，**集合**（`map<K, "
+"nil>`）按键的 JSON 数组，枚举按其成员名的字符串，`?T` 按 `null`/缺席 = "
+"`nil`。解码严格：未知键拒绝，每个非可选字段必须出现（const "
+"字段也不例外——声明初始化器是文档无法省略的编译期车道），重复键答后写者胜。`bytes` 两个方向都没有 JSON "
+"拼写。数字：期望的类型决定语法——`i64` 只接受整数字面量（小数字面量或溢出是 `WrongType`，绝不静默回绕）；`f64` "
+"在常见范围内 IEEE 精确，超出 ±1 ulp（已披露）。深度双向封顶 128，可恢复（`DecodeErrorKind::Depth` / "
+"`EncodeErrorKind::Depth`）。"
 
 #: src/reference/stdlib.md:387
-msgid "`JsonArr<T requires JsonSerialize \\| JsonDeserialize>`"
-msgstr "`JsonArr<T requires JsonSerialize \\| JsonDeserialize>`"
-
-#: src/reference/stdlib.md:387
-msgid "both; `to_arr()` unwraps"
-msgstr "双向；`to_arr()` 解包"
-
-#: src/reference/stdlib.md:388
 msgid ""
-"`JMapStr<V>` / `JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>`"
+"**The capability is declared where it is used.** json's walker imports "
+"`core::reflect`, so json's own manifest declares `builtin: { reflect: true }"
+"` — the reflection manifest gate (see [Reflection — core::reflect]"
+"(reflect.md)). A consumer of json declares nothing: being reflected BY json "
+"is not USING reflect, and the capability does not infect consumers."
 msgstr ""
-"`JMapStr<V>` / `JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>`"
-
-#: src/reference/stdlib.md:388
-msgid "the primitive `map<K, V>` per key shape"
-msgstr "按键形态的原始 `map<K, V>`"
-
-#: src/reference/stdlib.md:388
-msgid ""
-"decode-only; `to_map()` unwraps — `JMapBytes` answers the bytes-keys "
-"disclosure, and `{}` is a legal empty map"
-msgstr ""
-"仅解码；`to_map()` 解包——`JMapBytes` 应答 bytes 键的披露，`{}` 是合法的空 map"
-
-#: src/reference/stdlib.md:390
-msgid ""
-"**Numbers**: `i64` accepts integer lexemes only (overflow/decimal lexeme = "
-"`WrongType`, never a silent wrap); `f64` parses IEEE-exact in the common "
-"range, ±1 ulp beyond (disclosed); encode renders the shortest round-trip "
-"decimal through `w.number(f\"{v}\")`."
-msgstr ""
-"**数字**：`i64` 只接受整型词素（溢出/带小数点的词素 = `WrongType`，绝不无声回"
-"绕）；`f64` 在常见范围内按 IEEE 精确解析，范围之外误差 ±1 ulp（明示）；"
-"encode 通过 `w.number(f\"{v}\")` 渲染最短往返十进制。"
+"**能力声明在使用处。** json 的 walker 导入 `core::reflect`，所以 json 自己的清单声明 `builtin: "
+"{ reflect: true }`——反射的清单门（参见[反射——core::reflect](reflect.md)）。json "
+"的消费者什么也不声明：被 json 反射不等于使用 reflect，能力不传染消费者。"
 
 #: src/reference/stdlib.md:394
 msgid ""
-"**Depth**: capped at 128 both directions, recoverable "
-"(`DecodeErrorKind::Depth` / `EncodeErrorKind::Depth`)."
-msgstr ""
-"**深度**：两个方向都以 128 封顶，可恢复（`DecodeErrorKind::Depth` / "
-"`EncodeErrorKind::Depth`）。"
-
-#: src/reference/stdlib.md:396
-msgid ""
-"**Errors**: payloadless kind enums + fixed-field structs — `DecodeErrorKind "
+"**The cursor law**: a cursor speaks JSON grammar, and the entry owns the one "
+"terminal door. The reader and writer share one name per production "
+"(`begin_object`, `begin_array`, `key`, `string`, `number`/`int`/`float`, "
+"`boolean`, `null`, `end_object`, `end_array`, `finish`, `error`); the "
+"advance owns the comma (`key()`/`more()` consume the separator and peek the "
+"closer), and a member/element after the first requires one. The writer's "
+"numeric door takes the lexeme the program produced; the reader validates the "
+"document (strict UTF-8, escapes, depth, trailing input). Errors are "
+"payloadless kind enums + fixed-field structs — `DecodeErrorKind "
 "{ Unexpected, Truncated, InvalidUtf8, WrongType, Depth, Trailing }`, "
 "`EncodeErrorKind { Depth, NotFinite, KeyUnsupported, Misuse }`; decode "
 "details carry `at`/`got`/`expected`, encode details carry `at` and the "
-"lazily built `$.rows[3].name` path. `Misuse` is data, not a clamp: an "
-"unbalanced stack, a close of the wrong kind, a key outside an object, or a "
-"dangling key."
+"lazily built `$.rows[3].name` path (assembled only on the failure path). "
+"`Misuse` is data, not a clamp: an unbalanced stack, a close of the wrong "
+"kind, a key outside an object, or a dangling key."
 msgstr ""
-"**错误**：无载荷的种类枚举 + 固定字段结构体——`DecodeErrorKind { Unexpected, "
-"Truncated, InvalidUtf8, WrongType, Depth, Trailing }`、`EncodeErrorKind "
-"{ Depth, NotFinite, KeyUnsupported, Misuse }`；decode 细节携带 `at`/`got`/"
-"`expected`，encode 细节携带 `at` 和惰性构建的 `$.rows[3].name` 路径。"
-"`Misuse` 是数据，不是钳制：不平衡的栈、关闭错误种类、对象外的键，或悬空的键。"
+"**游标法则**：游标说 JSON "
+"语法，入口拥有唯一的终端门。读取器与写入器每个产式共用一个名字（`begin_object`、`begin_array`、`key`、`string`、`number`/`int`/`float`、`boolean`、`null`、`end_object`、`end_array`、`finish`、`error`）；advance "
+"拥有逗号（`key()`/`more()` "
+"消费分隔符并窥视收尾符），首个之后的成员/元素必须有一个。写入器的数字门接受程序产出的字面量；读取器校验文档（严格 "
+"UTF-8、转义、深度、尾随输入）。错误是无载荷的 kind 枚举 + 定字段结构体——`DecodeErrorKind { "
+"Unexpected, Truncated, InvalidUtf8, WrongType, Depth, Trailing "
+"}`、`EncodeErrorKind { Depth, NotFinite, KeyUnsupported, Misuse }`；解码细节携带 "
+"`at`/`got`/`expected`，编码细节携带 `at` 与惰性构建的 `$.rows[3].name` "
+"路径（只在失败路径组装）。`Misuse` 是数据，不是钳制：失衡的栈、关错种类、对象外的键、悬空的键。"
 
-#: src/reference/stdlib.md:403
-msgid "`decode_json_bytes` is strict UTF-8 (`InvalidUtf8`), never lossy."
-msgstr "`decode_json_bytes` 是严格 UTF-8（`InvalidUtf8`），绝不有损。"
-
-#: src/reference/stdlib.md:404
+#: src/reference/stdlib.md:411
 msgid ""
-"**Ownership**: json owns everything — the interfaces AND the container "
-"wrapper families (json's own source); `strbuild` is the plain `dep`, and the "
-"keyed wrappers ride the ambient `map<K, V>` primitive, so the wrappers' "
-"`use` heads resolve in every consumer's closure ([dependency kinds]"
-"(dependency-kinds.md))."
-msgstr ""
-"**所有权**：json 拥有一切——接口与容器包装器家族都是（json 自己的源码）；"
-"`strbuild` 是普通 `dep`，键控包装器骑在环境性 `map<K, V>` 原语上，因此包装器"
-"的 `use` 头在每个消费者的闭包里都可解析（[dependency kinds](dependency-"
-"kinds.md)）。"
+"**A different wire shape is a declaration.** A type that should not ride the "
+"standard shape names `OverriddenJsonCodec` on its head:"
+msgstr "**不同的线形状是一份声明。** 不该走标准形状的类型把 `OverriddenJsonCodec` 点名在头上："
 
-#: src/reference/stdlib.md:409
+#: src/reference/stdlib.md:421
+msgid ""
+"Encode dispatches through the value (`v.get<OverriddenJsonCodec>()`, the "
+"ordinary interface call) and decode through the type (`t.dispatch(..)` — the "
+"reflection's static-method door); both probes run at every node, so a custom "
+"shape composes at any depth — as a field, an element, or a map value — and "
+"plain containers around it need zero code. The interface's shape IS the "
+"entries' shape: `of_json` answers the exactly-one-nil pair, `to_json` "
+"answers the typed error (`nil` = success). Inside a codec body, `write_json`/"
+"`read_json` compose the standard shape of the inner values (nested custom "
+"shapes dispatch the same way):"
+msgstr ""
+"编码经值分派（`v.get<OverriddenJsonCodec>()`，普通的接口调用），解码经类型分派（`t.dispatch(..)`——反射的静态方法门）；两个探针在每个节点上运行，所以自定义形状在任意深度组合——作字段、作元素、作 "
+"map 值——而包围它的普通容器零代码。接口的形状就是入口的形状：`of_json` 答恰有一个 nil 的对，`to_json` "
+"答类型化的错误（`nil` = 成功）。在 codec 体里，`write_json`/`read_json` "
+"组合内部值的标准形状（嵌套的自定义形状照走分派）："
+
+#: src/reference/stdlib.md:432
+msgid ""
+"```rut\n"
+"use json::{\n"
+"    decode_json, encode_json, DecodeJsonError, EncodeJsonError, JsonReader,\n"
+"    JsonWriter, OverriddenJsonCodec,\n"
+"};\n"
+"use ink::{ Logger };\n"
+"\n"
+"struct Point2 impl OverriddenJsonCodec {\n"
+"    pub x: i32;\n"
+"    pub y: i32;\n"
+"    pub fn new(x: i32, y: i32) -> Point2 { return Point2 { x: x, y: y }; }\n"
+"    pub fn to_json(self, w: JsonWriter) -> ?EncodeJsonError {\n"
+"        w.begin_array();\n"
+"        w.number(f\"{self.x}\");\n"
+"        w.number(f\"{self.y}\");\n"
+"        w.end_array();\n"
+"        return w.error();              // the stream's own error passes "
+"through\n"
+"    }\n"
+"    pub fn of_json(r: JsonReader) -> (?Point2, ?DecodeJsonError) {\n"
+"        // the cursor law holds inside a codec: `more()` owns the\n"
+"        // separator — one per element, the second consuming the comma\n"
+"        r.begin_array();\n"
+"        let more_x = r.more();\n"
+"        let x = if (more_x) { r.int() } else { 0i64 };\n"
+"        let more_y = r.more();\n"
+"        let y = if (more_y) { r.int() } else { 0i64 };\n"
+"        r.end_array();\n"
+"        if (r.error() != nil) { return (nil, r.error()!); }\n"
+"        return (Point2::new(x as i32, y as i32), nil);\n"
+"    }\n"
+"}\n"
+"\n"
+"entry fn main() {\n"
+"    let log = Logger::new(\"json\");\n"
+"    let (s, e) = encode_json(Point2::new(1, 2));\n"
+"    if (e != nil) { return; }\n"
+"    let (p, e2) = decode_json<Point2>(s!);\n"
+"    if (e2 != nil) { return; }\n"
+"    log.info(f\"{s!} back={p!.x},{p!.y}\");\n"
+"}\n"
+"```"
+msgstr ""
+"```rut\n"
+"use json::{\n"
+"    decode_json, encode_json, DecodeJsonError, EncodeJsonError, "
+"JsonReader,\n"
+"    JsonWriter, OverriddenJsonCodec,\n"
+"};\n"
+"use ink::{ Logger };\n"
+"\n"
+"struct Point2 impl OverriddenJsonCodec {\n"
+"    pub x: i32;\n"
+"    pub y: i32;\n"
+"    pub fn new(x: i32, y: i32) -> Point2 { return Point2 { x: x, y: y }; }\n"
+"    pub fn to_json(self, w: JsonWriter) -> ?EncodeJsonError {\n"
+"        w.begin_array();\n"
+"        w.number(f\"{self.x}\");\n"
+"        w.number(f\"{self.y}\");\n"
+"        w.end_array();\n"
+"        return w.error();              // the stream's own error passes "
+"through\n"
+"    }\n"
+"    pub fn of_json(r: JsonReader) -> (?Point2, ?DecodeJsonError) {\n"
+"        // the cursor law holds inside a codec: `more()` owns the\n"
+"        // separator — one per element, the second consuming the comma\n"
+"        r.begin_array();\n"
+"        let more_x = r.more();\n"
+"        let x = if (more_x) { r.int() } else { 0i64 };\n"
+"        let more_y = r.more();\n"
+"        let y = if (more_y) { r.int() } else { 0i64 };\n"
+"        r.end_array();\n"
+"        if (r.error() != nil) { return (nil, r.error()!); }\n"
+"        return (Point2::new(x as i32, y as i32), nil);\n"
+"    }\n"
+"}\n"
+"\n"
+"entry fn main() {\n"
+"    let log = Logger::new(\"json\");\n"
+"    let (s, e) = encode_json(Point2::new(1, 2));\n"
+"    if (e != nil) { return; }\n"
+"    let (p, e2) = decode_json<Point2>(s!);\n"
+"    if (e2 != nil) { return; }\n"
+"    log.info(f\"{s!} back={p!.x},{p!.y}\");\n"
+"}\n"
+"```"
+
+#: src/reference/stdlib.md:478
+msgid ""
+"There is no registry and no caller state: the declaration is the "
+"registration, and `decode_json<A>(s)` works directly over plain containers. "
+"The wrapper families and the `JsonSerialize`/`JsonDeserialize` interface "
+"pair are gone — the standard shapes needed them only because the reflection "
+"did not exist yet."
+msgstr ""
+"没有注册表，也没有调用方状态：声明即注册，`decode_json<A>(s)` 直接作用于普通容器。包装器家族与 "
+"`JsonSerialize`/`JsonDeserialize` 接口对已死——标准形状当年需要它们，只因为反射还不存在。"
+
+#: src/reference/stdlib.md:485
 msgid ""
 "The writer accumulates through `strbuild`'s `StringBuilder`; the reader "
 "rides the core `code_at`/`starts_with` primitives and O(1) string views."
@@ -30613,11 +31452,20 @@ msgstr ""
 "写入器经由 `strbuild` 的 `StringBuilder` 累积；读取器借助 core 的 `code_at`/"
 "`starts_with` 原语和 O(1) 字符串视图。"
 
-#: src/reference/stdlib.md:413
+#: src/reference/stdlib.md:488
+msgid ""
+"**Ownership**: json owns everything — the reader/writer pair, the error "
+"kinds, and the one custom lane; `strbuild` is the plain `dep`, and the "
+"writer rides the builder ([dependency kinds](dependency-kinds.md))."
+msgstr ""
+"**所有权**：json 拥有一切——读取器/写入器对、错误 kind 与唯一的自定义车道；`strbuild` 是普通 "
+"`dep`，写入器骑在构建器上（[dependency kinds](dependency-kinds.md)）。"
+
+#: src/reference/stdlib.md:493
 msgid "`strbuild` — the builder"
 msgstr "`strbuild`——构建器"
 
-#: src/reference/stdlib.md:415
+#: src/reference/stdlib.md:495
 msgid ""
 "The builder is a host package now (the `ink`/`Logger` pattern): the "
 "`strbuild_host` decl pkg declares the five rows (`sb_new` / `sb_push` / "
@@ -30631,7 +31479,7 @@ msgstr ""
 "用域注册），`strbuild` 包把它们包成 `StringBuilder` 结构体。core 不自带字符串"
 "构建机构；offer strbuild 与安装函数体配套："
 
-#: src/reference/stdlib.md:422
+#: src/reference/stdlib.md:502
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -30663,19 +31511,19 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/stdlib.md:443
+#: src/reference/stdlib.md:523
 msgid "`new()`"
 msgstr "`new()`"
 
-#: src/reference/stdlib.md:443
+#: src/reference/stdlib.md:523
 msgid "grow from small — `StringBuilder::new()` spells it"
 msgstr "从小处开始增长——`StringBuilder::new()` 拼写的就是它"
 
-#: src/reference/stdlib.md:444
+#: src/reference/stdlib.md:524
 msgid "`with_cap(cap: i32)`"
 msgstr "`with_cap(cap: i32)`"
 
-#: src/reference/stdlib.md:444
+#: src/reference/stdlib.md:524
 msgid ""
 "pre-size to an octet hint (negative traps; the hint is advisory — identical "
 "behavior for every cap)"
@@ -30683,35 +31531,35 @@ msgstr ""
 "按八位组提示预定尺寸（负数触发陷阱；提示仅供参考 —— 每个容量值的行为完全相"
 "同）"
 
-#: src/reference/stdlib.md:445
+#: src/reference/stdlib.md:525
 msgid "`append(self, value: str)`"
 msgstr "`append(self, value: str)`"
 
-#: src/reference/stdlib.md:445
+#: src/reference/stdlib.md:525
 msgid "amortized O(\\|s\\|), in place"
 msgstr "均摊 O(\\|s\\|)，就地追加"
 
-#: src/reference/stdlib.md:446
+#: src/reference/stdlib.md:526
 msgid "`append_code(self, cp: u32)`"
 msgstr "`append_code(self, cp: u32)`"
 
-#: src/reference/stdlib.md:446
+#: src/reference/stdlib.md:526
 msgid "one codepoint; invalid scalars mint U+FFFD"
 msgstr "一个码点；无效标量铸造 U+FFFD"
 
-#: src/reference/stdlib.md:447
+#: src/reference/stdlib.md:527
 msgid "codepoints so far, O(1)"
 msgstr "迄今为止的码点数，O(1)"
 
-#: src/reference/stdlib.md:448
+#: src/reference/stdlib.md:528
 msgid "`build() -> str`"
 msgstr "`build() -> str`"
 
-#: src/reference/stdlib.md:448
+#: src/reference/stdlib.md:528
 msgid "fresh immutable str; the builder keeps its buffer"
 msgstr "全新的不可变 str；构建器保留自己的缓冲区"
 
-#: src/reference/stdlib.md:450
+#: src/reference/stdlib.md:530
 msgid ""
 "Sharing is the default: appends through an alias (or a parameter) land in "
 "the caller's document; copies happen at exactly two engineered points — "
@@ -30725,7 +31573,7 @@ msgstr ""
 "方的堆预算（几何下一容量按记账收取），因此 wasm 的 4 MiB 上限对构建器增长的约"
 "束与对引擎分配完全一致。"
 
-#: src/reference/stdlib.md:457
+#: src/reference/stdlib.md:537
 msgid ""
 "Embedder side: `.pkg(rut_std::strbuild::pkg())` on the run chain. Offering "
 "`strbuild` pulls `strbuild_host` along (`deps`); offering `json` pulls both "
@@ -30735,7 +31583,7 @@ msgstr ""
 "经 `deps` 拉上 `strbuild_host`；offer `json` 两者都拉（它的写入器搭载在构建器"
 "上）。"
 
-#: src/reference/stdlib.md:461
+#: src/reference/stdlib.md:541
 msgid ""
 "For the common accumulator shape no builder is needed at all: `out = f\"{out}"
 "{t}\"` appends in place, linear in the total output ([f-strings](literals-"
@@ -30744,11 +31592,11 @@ msgstr ""
 "对常见的累加器形状，完全不需要构建器：`out = f\"{out}{t}\"` 就地追加，总输出"
 "量级为线性（[f 字符串](literals-and-inference.md)）。"
 
-#: src/reference/stdlib.md:465
+#: src/reference/stdlib.md:545
 msgid "`async`, `http`, and `sse`"
 msgstr "`async`、`http` 与 `sse`"
 
-#: src/reference/stdlib.md:467
+#: src/reference/stdlib.md:547
 msgid ""
 "`async_host` declares the engine rows (`__launch`, `__abort`, `__sleep`, "
 "`__sleep_yield`); `futures` restores the typed surface: `launch_future(f: "
@@ -30766,7 +31614,7 @@ msgstr ""
 "皆不 offer 的世界没有启动器（[已启动的 future](launched-futures.md)、[宿主 "
 "future](host-futures.md)）。"
 
-#: src/reference/stdlib.md:475
+#: src/reference/stdlib.md:555
 msgid ""
 "`http_host` declares the transport rows (three async, five sync readbacks) "
 "as a surface tree — `net/` carries the send + the response readbacks, "
@@ -30782,7 +31630,7 @@ msgstr ""
 "`Request` / `Response` / `ByteStream`（响应结构体旁边还有 `SendError` 详情结"
 "构体）——只在真正等待的点是异步的，而构造走 `HttpClient::new()`："
 
-#: src/reference/stdlib.md:484
+#: src/reference/stdlib.md:564
 msgid ""
 "```rut\n"
 "use http::{ HttpClient, ClientQueryMethod };\n"
@@ -30816,7 +31664,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/stdlib.md:500
+#: src/reference/stdlib.md:580
 msgid ""
 "`send` answers the **answer channel** — `(resp, err)`, exactly one side nil, "
 "always (json's law): success `(Response, nil)` — every status a program "
@@ -30838,7 +31686,7 @@ msgstr ""
 "`error()` 变为非 nil 并保持。reqwest 链路仅限原生构建；浏览器骑 `fetch`，任何"
 "嵌入方都能绑定自己的传输（[嵌入](embedding.md)）。"
 
-#: src/reference/stdlib.md:513
+#: src/reference/stdlib.md:593
 msgid ""
 "**Body xor stream — the one-shot law.** Each response's body is taken by "
 "exactly one lane: `await resp.body()` (the drain) or `resp.byte_stream()` "
@@ -30851,7 +31699,7 @@ msgstr ""
 "名的取用者退化：排干应答为空，第二次铸造应答一个死 reader，其 `next()` 是立即"
 "的 EOF——绝不是陷阱。"
 
-#: src/reference/stdlib.md:519
+#: src/reference/stdlib.md:599
 msgid ""
 "**Backpressure is real.** The stream lane is bounded: once ~1 MiB (64 × 16 "
 "KiB pump chunks) sits queued and unread, the producer parks — one chunk may "
@@ -30866,7 +31714,7 @@ msgstr ""
 "律；没有任何东西提前读取。排干依法豁免——它的答案就是整个响应体，门控在那里一"
 "无所获。"
 
-#: src/reference/stdlib.md:527
+#: src/reference/stdlib.md:607
 msgid ""
 "**Cancel is the wire-abort.** Cancelling the frame parked on a row future — "
 "a `select2`/`select_all` loser, or `LaunchedFutureHandle::abort()` "
@@ -30881,14 +31729,14 @@ msgstr ""
 "下，连接关闭，其余读取者退化为 `nil` 且 `read_error() == \"cancelled\"`——绝不"
 "是陷阱。已明示的边缘："
 
-#: src/reference/stdlib.md:536
+#: src/reference/stdlib.md:616
 msgid ""
 "cancel lands BETWEEN chunks — a blocking read already in flight still "
 "completes, and its bytes arrive as data;"
 msgstr ""
 "取消落在数据块之间——已在飞行中的阻塞式读取仍会完成，其字节作为数据到达；"
 
-#: src/reference/stdlib.md:538
+#: src/reference/stdlib.md:618
 msgid ""
 "a cancel before the headers (`send` still waiting) is best-effort: the "
 "worker runs to its blocking completion and the late response is simply never "
@@ -30897,7 +31745,7 @@ msgstr ""
 "响应头之前的取消（`send` 仍在等待）是尽力而为：worker 跑完它的阻塞式完成，迟"
 "到的响应只是永不入账；"
 
-#: src/reference/stdlib.md:541
+#: src/reference/stdlib.md:621
 msgid ""
 "only the frame parked directly on the row future carries the abort — a user "
 "wrapper cancelled above its `await` clears only its own pending edge; the "
@@ -30907,7 +31755,7 @@ msgstr ""
 "掉自己的 pending 边；行帧（这条线）继续运行（[宿主 future 桥](host-"
 "futures.md)）；"
 
-#: src/reference/stdlib.md:545
+#: src/reference/stdlib.md:625
 msgid ""
 "an abandoned stream — minted, never drained, never cancelled — parks its "
 "pump at the budget plateau: the connection and the ~1 MiB queue stay until "
@@ -30918,7 +31766,7 @@ msgstr ""
 "1 MiB 的队列会一直留到读取帧被取消或会话结束。有界，但不是免费的：不读的东西"
 "就取消它。"
 
-#: src/reference/stdlib.md:550
+#: src/reference/stdlib.md:630
 msgid ""
 "`sse` is pure rut over the bytes pair — no host rows of its own — with two "
 "deps: `http` (the client, for `EventSource`'s reconnects) and `futures` "
@@ -30948,7 +31796,7 @@ msgstr ""
 "`close()` 是你唯一的旋钮。**`EventSource::follow(client, url)` + "
 "`.header(name, value)` 链式拼写，`await src.next()` 应答 `?SseEvent`："
 
-#: src/reference/stdlib.md:568
+#: src/reference/stdlib.md:648
 msgid ""
 "```rut\n"
 "let src = EventSource::follow(client, url)\n"
@@ -30972,7 +31820,7 @@ msgstr ""
 "}\n"
 "```"
 
-#: src/reference/stdlib.md:579
+#: src/reference/stdlib.md:659
 msgid ""
 "The door laws: the reconnect delay is the last `retry:` seen, else the 3000 "
 "ms default; a reconnect that answers a status other than 200 ENDS the source "
@@ -30991,11 +31839,11 @@ msgstr ""
 "`retry_hint()` 是规范的缓冲与重连时间的可观测回读。对非 http 的字节源，"
 "`SseParser` 是同步引擎——`feed(chunk)` / `next()`——同一文法，没有连接。"
 
-#: src/reference/stdlib.md:590
+#: src/reference/stdlib.md:670
 msgid "Offering"
 msgstr "提供"
 
-#: src/reference/stdlib.md:592
+#: src/reference/stdlib.md:672
 msgid ""
 "`core` is auto-offered — every compilation unit is offered core's compiled "
 "surface, and `core`'s own manifest declares its `core_host` dep. Float math "
@@ -31014,22 +31862,22 @@ msgstr ""
 "绑定函数体（`rut_std::async_host::pkg()`）（[嵌入](embedding.md)）。`rut` "
 "CLI 会 offer 松散文件 `use`点名的树包（[rut CLI](cli.md)）。"
 
-#: src/reference/stdlib.md:603
+#: src/reference/stdlib.md:683
 msgid ""
 "The rut packages over host rows (`ink`, `strbuild`, `futures`, `http`) pull "
 "their decl pkg along (`deps`) — the embedder pairs the mount with the bodies "
 "(`rut_std::logger::pkg()` et al), exactly ink + `logger::pkg`. `json`, "
-"`flow`, and `sse` pull their own wrapper-deps the same way (`sse` is pure "
-"rut — `http` + `futures` are its deps); there is no special compilation lane "
-"— every module links ([the compiler pipeline](compiler.md))."
+"`flow`, and `sse` pull their own plain deps the same way (`sse` is pure rut "
+"— `http` + `futures` are its deps); there is no special compilation lane — "
+"every module links ([the compiler pipeline](compiler.md))."
 msgstr ""
-"架在宿主行上的 rut 包（`ink`、`strbuild`、`futures`、`http`）会随之拉入各自"
-"的 decl 包（`deps`）——嵌入方把挂载与函数体配对（`rut_std::logger::pkg()` "
-"等），正是 ink + `logger::pkg` 的样子。`json`、`flow` 与 `sse` 以同样方式拉入"
-"自己的包装器依赖（`sse` 是纯 rut——`http` 与 `futures` 是它的依赖）；没有特殊"
-"编译车道——每个模块都链接（[the compiler pipeline](compiler.md)）。"
+"架在宿主行上的 rut 包（`ink`、`strbuild`、`futures`、`http`）随之拉入各自的 decl "
+"包（`deps`）——嵌入方把挂载与函数体配对（`rut_std::logger::pkg()` 等），正是 ink + "
+"`logger::pkg` 的样子。`json`、`flow` 与 `sse` 以同样方式拉入自己的普通依赖（`sse` 是纯 "
+"rut——`http` 与 `futures` 是它的依赖）；没有特殊编译车道——每个模块都链接（[the compiler "
+"pipeline](compiler.md)）。"
 
-#: src/reference/stdlib.md:610
+#: src/reference/stdlib.md:690
 msgid ""
 "Generic exports link on their own: instantiation happens where the body "
 "lives, consumers request it, and `[i64]` is one type program-wide ([the "
@@ -31800,7 +32648,13 @@ msgid ""
 "internal, spellable only inside core/core_host; user code asks the static "
 "question through `core::ty::is_same_type` (see [Reified types and layout]"
 "(reified-types.md))."
-msgstr "后缀在同一个循环里成链，因此 `p.value.x` 与 `arr[i].push(x)` 无需特例即可组合。断言 `!` 搭乘同一个循环 —— `f!.x()`、`f![i] = v`、`f\"{f!}\"`；每个 `!` 剥掉一层 `?`。`as` 是唯一的转换；`__builtin_typeof` 是类型词汇表的裸 id 词 —— 编译器内部词汇，只在 core/core_host 内可拼写；用户代码通过 `core::ty::is_same_type` 问静态问题（见 [具体化类型与布局](reified-types.md)）。"
+msgstr ""
+"后缀在同一个循环里成链，因此 `p.value.x` 与 `arr[i].push(x)` 无需特例即可组"
+"合。断言 `!` 搭乘同一个循环 —— `f!.x()`、`f![i] = v`、`f\"{f!}\"`；每个 `!` "
+"剥掉一层 `?`。`as` 是唯一的转换；`__builtin_typeof` 是类型词汇表的裸 id 词 "
+"—— 编译器内部词汇，只在 core/core_host 内可拼写；用户代码通过 "
+"`core::ty::is_same_type` 问静态问题（见 [具体化类型与布局](reified-"
+"types.md)）。"
 
 #: src/reference/frontend.md:130
 msgid "Lookahead"
@@ -32433,7 +33287,10 @@ msgid ""
 "diagnostic (see [Reified types and layout](reified-types.md)). "
 "`__builtin_typeof T` — the raw-id word under the fold — is spellable only "
 "inside core/core_host."
-msgstr "`is_same_type<T, U>()` 把类型操作数解析到类型表的同一性行并在调用点折叠；未知拼写是唯一诊断（见 [具体化类型与布局](reified-types.md)）。`__builtin_typeof T` —— 折叠之下的裸 id 词 —— 只在 core/core_host 内可拼写。"
+msgstr ""
+"`is_same_type<T, U>()` 把类型操作数解析到类型表的同一性行并在调用点折叠；未知"
+"拼写是唯一诊断（见 [具体化类型与布局](reified-types.md)）。`__builtin_typeof "
+"T` —— 折叠之下的裸 id 词 —— 只在 core/core_host 内可拼写。"
 
 #: src/reference/compiler.md:62
 msgid ""
@@ -32486,7 +33343,13 @@ msgid ""
 "the closed-union generic's per-member dispatch (a `T requires A | B` body "
 "asking `is_same_type<T, A>()` inside each of its members). A literal-true "
 "condition keeps the both-arms compile (the arms-agree diagnostic stays)."
-msgstr "**类型问题折叠** —— 两个实参都具体的 `is_same_type<T, U>()` 调用折叠为常量（与链接后运行时比较给出的答案相同）；而当 `==`/`!=` 两侧都是 `__builtin_typeof` 拼写时，该比较以同样的方式折叠：if 降级剪除死分支，使其既不编译也不类型检查 —— 这就是闭并集泛型的按成员分派（`T requires A | B` 的代码体在自己的每个成员内部询问 `is_same_type<T, A>()`）。字面量为真的条件保持双分支编译（arms-agree 诊断保留）。"
+msgstr ""
+"**类型问题折叠** —— 两个实参都具体的 `is_same_type<T, U>()` 调用折叠为常量"
+"（与链接后运行时比较给出的答案相同）；而当 `==`/`!=` 两侧都是 "
+"`__builtin_typeof` 拼写时，该比较以同样的方式折叠：if 降级剪除死分支，使其既"
+"不编译也不类型检查 —— 这就是闭并集泛型的按成员分派（`T requires A | B` 的代码"
+"体在自己的每个成员内部询问 `is_same_type<T, A>()`）。字面量为真的条件保持双分"
+"支编译（arms-agree 诊断保留）。"
 
 #: src/reference/compiler.md:91
 msgid ""
@@ -32544,7 +33407,11 @@ msgid ""
 "`JsonArr<f32>`) are synthesized into the shared interner, and "
 "`is_same_type<T, U>()` folds to a constant from the type table at this point "
 "— it never executes at runtime."
-msgstr "泛型函数绝不进入二进制。检查器的实例化队列为每个替换编译一份具体副本；队列会闭合，因为实例化一个函数体可能入队更多。实例化名字（`[i32]`、`JsonArr<f32>`）被合成进共享驻留器，而 `is_same_type<T, U>()` 在此刻就从类型表折叠成常量——它绝不在运行时执行。"
+msgstr ""
+"泛型函数绝不进入二进制。检查器的实例化队列为每个替换编译一份具体副本；队列会"
+"闭合，因为实例化一个函数体可能入队更多。实例化名字（`[i32]`、`JsonArr<f32>`）"
+"被合成进共享驻留器，而 `is_same_type<T, U>()` 在此刻就从类型表折叠成常量——它"
+"绝不在运行时执行。"
 
 #: src/reference/compiler.md:119
 msgid ""
@@ -32655,7 +33522,9 @@ msgstr "一条无开关的固定流水线："
 msgid ""
 "**Folding** — constant arithmetic, the type question's folds (`is_same_type` "
 "calls, folded `__builtin_typeof` comparisons), dead branches."
-msgstr "**折叠** —— 常量算术、类型问题的折叠（`is_same_type` 调用、已折叠的 `__builtin_typeof` 比较）、死分支。"
+msgstr ""
+"**折叠** —— 常量算术、类型问题的折叠（`is_same_type` 调用、已折叠的 "
+"`__builtin_typeof` 比较）、死分支。"
 
 #: src/reference/compiler.md:180
 msgid ""
@@ -33344,7 +34213,11 @@ msgid ""
 "the type question (`is_same_type<T, U>()`, over `__builtin_typeof`'s folded "
 "ids) folds at compile time. An array's length is runtime state, so `.len()` "
 "is a fused native, not a constant. Hence no type-id op."
-msgstr "**静态的都不做。**类型表能回答的就是常量，绝不是操作：类型问题（`is_same_type<T, U>()`，骑在 `__builtin_typeof` 折叠的 id 之上）在编译期折叠。数组长度是运行期状态，所以 `.len()` 是融合 native，不是常量。因此没有类型 id 操作。"
+msgstr ""
+"**静态的都不做。**类型表能回答的就是常量，绝不是操作：类型问题"
+"（`is_same_type<T, U>()`，骑在 `__builtin_typeof` 折叠的 id 之上）在编译期折"
+"叠。数组长度是运行期状态，所以 `.len()` 是融合 native，不是常量。因此没有类"
+"型 id 操作。"
 
 #: src/reference/typed-bytecode.md:139
 msgid ""
@@ -33386,7 +34259,12 @@ msgid ""
 "closed-union generic is enumerated per member at pack time, where the fold "
 "is honest per member — the closed-union dispatch's shape (each member's body "
 "asks `is_same_type<T, U>()` for its own union arm)."
-msgstr "`is_same_type<T, U>()` 两个类型实参都具体：即一个常量 —— 检查器已在调用点折叠，没有 op 运行。在模板占位符代码体内，该调用骑普通函数体，其中的比较保持为运行时比较（两条 `Const` 行由物化按替换重定基）；闭并集泛型在打包期按成员枚举，折叠按成员如实进行—— 正是闭并集分派的形状（每个成员的代码体为自己的并集分支询问 `is_same_type<T, U>()`）。"
+msgstr ""
+"`is_same_type<T, U>()` 两个类型实参都具体：即一个常量 —— 检查器已在调用点折"
+"叠，没有 op 运行。在模板占位符代码体内，该调用骑普通函数体，其中的比较保持为"
+"运行时比较（两条 `Const` 行由物化按替换重定基）；闭并集泛型在打包期按成员枚"
+"举，折叠按成员如实进行—— 正是闭并集分派的形状（每个成员的代码体为自己的并集分"
+"支询问 `is_same_type<T, U>()`）。"
 
 #: src/reference/typed-bytecode.md:164
 msgid ""
@@ -33847,7 +34725,12 @@ msgid ""
 "type descriptor, interface signature, constant, function signature, or op "
 "operand is remapped at link, and `__builtin_typeof T` constants rebase with "
 "everything else."
-msgstr "类型 id 在链接后的二进制里是程序全局的，只因为**链接**已经重基了它们。静置时（每模块、链接前）id 是模块局部的；引导表——固定的原语前缀——被每个模块共享，每个模块剩余的类型追加在它之后。从类型描述符、接口签名、常量、函数签名或 op 操作数可达的每个类型 id 都在链接时重映射，`__builtin_typeof T` 常量与其它一切一起重基。"
+msgstr ""
+"类型 id 在链接后的二进制里是程序全局的，只因为**链接**已经重基了它们。静置时"
+"（每模块、链接前）id 是模块局部的；引导表——固定的原语前缀——被每个模块共享，每"
+"个模块剩余的类型追加在它之后。从类型描述符、接口签名、常量、函数签名或 op 操"
+"作数可达的每个类型 id 都在链接时重映射，`__builtin_typeof T` 常量与其它一切一"
+"起重基。"
 
 #: src/reference/module-binary.md:183
 msgid ""
@@ -33855,7 +34738,11 @@ msgid ""
 "type within a VM run: `[f32]` ≠ `[f64]`, `[?i32]` ≠ `[i32]` (the element "
 "type is part of the identity), and `Point` = `Point` across modules — "
 "identity is assigned at link ([Reified types and layout](reified-types.md))."
-msgstr "裸类型 id 的值是 `u32`，可比较，且在单次 VM 运行内对每个_已实例化_类型唯一：`[f32]` ≠ `[f64]`，`[?i32]` ≠ `[i32]`（元素类型是同一性的一部分），而跨模块的 `Point` = `Point`——同一性在链接时分配（[具体化类型与布局](reified-types.md)）。"
+msgstr ""
+"裸类型 id 的值是 `u32`，可比较，且在单次 VM 运行内对每个_已实例化_类型唯一："
+"`[f32]` ≠ `[f64]`，`[?i32]` ≠ `[i32]`（元素类型是同一性的一部分），而跨模块"
+"的 `Point` = `Point`——同一性在链接时分配（[具体化类型与布局](reified-"
+"types.md)）。"
 
 #: src/reference/module-binary.md:189
 msgid "Interface and vtable tables"
@@ -34005,7 +34892,10 @@ msgid ""
 "is refused there; a call to a user function is the same compile error — "
 "there is no deferred evaluation. The literal that survives becomes a "
 "constant-pool entry at emit."
-msgstr "运算符、枚举成员、记录字面量、数组字面量或 `[v; n]` 在这里都会被拒绝；对用户函数的调用是同一个编译错误——没有延迟求值。存活的字面量在发射时成为常量池条目。"
+msgstr ""
+"运算符、枚举成员、记录字面量、数组字面量或 `[v; n]` 在这里都会被拒绝；对用户"
+"函数的调用是同一个编译错误——没有延迟求值。存活的字面量在发射时成为常量池条"
+"目。"
 
 #: src/reference/module-binary.md:240
 msgid ""
@@ -34013,7 +34903,10 @@ msgid ""
 "executes: it folds to a constant from the type table. `debug` position "
 "folding and trace symbolication are covered in [Diagnostics, traces, and "
 "symbolication](diagnostics.md)."
-msgstr "`__builtin_typeof T` 无论拼写在哪里（仅 core/core_host）都绝不执行：它从类型表折叠成常量。`debug` 位置折叠与追踪符号化见[诊断、追踪与符号化](diagnostics.md)。"
+msgstr ""
+"`__builtin_typeof T` 无论拼写在哪里（仅 core/core_host）都绝不执行：它从类型"
+"表折叠成常量。`debug` 位置折叠与追踪符号化见[诊断、追踪与符号化]"
+"(diagnostics.md)。"
 
 #: src/reference/module-binary.md:245 src/reference/symbol-stripping.md:153
 msgid "What is not here"

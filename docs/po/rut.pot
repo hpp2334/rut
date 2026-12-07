@@ -202,148 +202,152 @@ msgstr ""
 msgid "Reified types and layout"
 msgstr ""
 
-#: src/SUMMARY.md:67 src/reference/string-views.md:1
+#: src/SUMMARY.md:67 src/reference/reflect.md:1
+msgid "Reflection — core::reflect"
+msgstr ""
+
+#: src/SUMMARY.md:68 src/reference/string-views.md:1
 msgid "String slicing and views"
 msgstr ""
 
-#: src/SUMMARY.md:68 src/reference/type-aliases.md:1
+#: src/SUMMARY.md:69 src/reference/type-aliases.md:1
 msgid "Type aliases and union bounds"
 msgstr ""
 
-#: src/SUMMARY.md:69 src/reference/by-reference-and-nullable.md:1
+#: src/SUMMARY.md:70 src/reference/by-reference-and-nullable.md:1
 msgid "By-reference and nullable"
 msgstr ""
 
-#: src/SUMMARY.md:71
+#: src/SUMMARY.md:72
 msgid "Runtime and memory"
 msgstr ""
 
-#: src/SUMMARY.md:73 src/reference/rc-heap.md:1
+#: src/SUMMARY.md:74 src/reference/rc-heap.md:1
 msgid "The Rc heap and destructors"
 msgstr ""
 
-#: src/SUMMARY.md:74 src/reference/weak-refs.md:1
+#: src/SUMMARY.md:75 src/reference/weak-refs.md:1
 msgid "Weak references and the cycle collector"
 msgstr ""
 
-#: src/SUMMARY.md:75 src/reference/vm-heap.md:1
+#: src/SUMMARY.md:76 src/reference/vm-heap.md:1
 msgid "The VM heap"
 msgstr ""
 
-#: src/SUMMARY.md:76 src/reference/resource-limits.md:1
+#: src/SUMMARY.md:77 src/reference/resource-limits.md:1
 msgid "Resource limits and fuel"
 msgstr ""
 
-#: src/SUMMARY.md:78
+#: src/SUMMARY.md:79
 msgid "Async and concurrency"
 msgstr ""
 
-#: src/SUMMARY.md:80 src/reference/async.md:1
+#: src/SUMMARY.md:81 src/reference/async.md:1
 msgid "Async and await"
 msgstr ""
 
-#: src/SUMMARY.md:81 src/reference/launched-futures.md:1
+#: src/SUMMARY.md:82 src/reference/launched-futures.md:1
 msgid "Launched futures"
 msgstr ""
 
-#: src/SUMMARY.md:82 src/reference/host-futures.md:1
+#: src/SUMMARY.md:83 src/reference/host-futures.md:1
 msgid "The host futures bridge"
 msgstr ""
 
-#: src/SUMMARY.md:84
+#: src/SUMMARY.md:85
 msgid "Embedding and interop"
 msgstr ""
 
-#: src/SUMMARY.md:86 src/reference/embedding.md:1
+#: src/SUMMARY.md:87 src/reference/embedding.md:1
 msgid "Embedding and native modules"
 msgstr ""
 
-#: src/SUMMARY.md:87 src/reference/value-boundary.md:1
+#: src/SUMMARY.md:88 src/reference/value-boundary.md:1
 msgid "Value boundary and borrows"
 msgstr ""
 
-#: src/SUMMARY.md:88 src/reference/host-fns.md:1
+#: src/SUMMARY.md:89 src/reference/host-fns.md:1
 msgid "Host fns and declaration files"
 msgstr ""
 
-#: src/SUMMARY.md:89 src/reference/native-containers.md:1
+#: src/SUMMARY.md:90 src/reference/native-containers.md:1
 msgid "Native containers API surface"
 msgstr ""
 
-#: src/SUMMARY.md:90 src/reference/templates.md:1
+#: src/SUMMARY.md:91 src/reference/templates.md:1
 msgid "Templates — f\"...\" across the boundary"
 msgstr ""
 
-#: src/SUMMARY.md:92
+#: src/SUMMARY.md:93
 msgid "Standard library"
 msgstr ""
 
-#: src/SUMMARY.md:94 src/reference/stdlib.md:1
+#: src/SUMMARY.md:95 src/reference/stdlib.md:1
 msgid "core and the swappable packages"
 msgstr ""
 
-#: src/SUMMARY.md:96
+#: src/SUMMARY.md:97
 msgid "Toolchain"
 msgstr ""
 
-#: src/SUMMARY.md:98 src/reference/compilation-model.md:1
+#: src/SUMMARY.md:99 src/reference/compilation-model.md:1
 msgid "The compilation model"
 msgstr ""
 
-#: src/SUMMARY.md:99 src/reference/frontend.md:1
+#: src/SUMMARY.md:100 src/reference/frontend.md:1
 msgid "The frontend"
 msgstr ""
 
-#: src/SUMMARY.md:100 src/reference/compiler.md:1
+#: src/SUMMARY.md:101 src/reference/compiler.md:1
 msgid "The compiler pipeline"
 msgstr ""
 
-#: src/SUMMARY.md:101 src/core-concepts/the-vm.md:42
+#: src/SUMMARY.md:102 src/core-concepts/the-vm.md:42
 #: src/reference/typed-bytecode.md:1
 msgid "Typed bytecode"
 msgstr ""
 
-#: src/SUMMARY.md:102 src/reference/module-binary.md:1
+#: src/SUMMARY.md:103 src/reference/module-binary.md:1
 msgid "Module binary and verification"
 msgstr ""
 
-#: src/SUMMARY.md:103 src/reference/symbol-stripping.md:1
+#: src/SUMMARY.md:104 src/reference/symbol-stripping.md:1
 msgid "Symbol stripping and `.rutsym` sidecars"
 msgstr ""
 
-#: src/SUMMARY.md:104 src/reference/vm-core.md:1
+#: src/SUMMARY.md:105 src/reference/vm-core.md:1
 msgid "VM core"
 msgstr ""
 
-#: src/SUMMARY.md:105 src/reference/loading.md:1
+#: src/SUMMARY.md:106 src/reference/loading.md:1
 msgid "Loading and the embed loop"
 msgstr ""
 
-#: src/SUMMARY.md:106 src/reference/diagnostics.md:1
+#: src/SUMMARY.md:107 src/reference/diagnostics.md:1
 msgid "Diagnostics, traces, and symbolication"
 msgstr ""
 
-#: src/SUMMARY.md:107 src/reference/embedding.md:280 src/reference/bundles.md:1
+#: src/SUMMARY.md:108 src/reference/embedding.md:280 src/reference/bundles.md:1
 msgid "Module bundles"
 msgstr ""
 
-#: src/SUMMARY.md:109
+#: src/SUMMARY.md:110
 msgid "Packages and tooling"
 msgstr ""
 
-#: src/SUMMARY.md:111 src/reference/project-structure.md:1
+#: src/SUMMARY.md:112 src/reference/project-structure.md:1
 msgid "Project structure and rut.jsonc"
 msgstr ""
 
-#: src/SUMMARY.md:112 src/reference/dependency-kinds.md:1
+#: src/SUMMARY.md:113 src/reference/dependency-kinds.md:1
 msgid "Dependency kinds"
 msgstr ""
 
-#: src/SUMMARY.md:113 src/reference/cli.md:1
+#: src/SUMMARY.md:114 src/reference/cli.md:1
 msgid "The rut CLI"
 msgstr ""
 
-#: src/SUMMARY.md:114 src/reference/glossary.md:1
+#: src/SUMMARY.md:115 src/reference/glossary.md:1
 msgid "Glossary"
 msgstr ""
 
@@ -5155,7 +5159,7 @@ msgid ""
 "primitive's own body, always available."
 msgstr ""
 
-#: src/tutorial/stdlib.md:380
+#: src/tutorial/stdlib.md:380 src/reference/stdlib.md:338
 msgid "`json` — encode and decode"
 msgstr ""
 
@@ -11327,7 +11331,8 @@ msgstr ""
 msgid "spelling"
 msgstr ""
 
-#: src/reference/modules-and-visibility.md:366 src/reference/embedding.md:169
+#: src/reference/modules-and-visibility.md:366 src/reference/reflect.md:157
+#: src/reference/reflect.md:174 src/reference/embedding.md:169
 #: src/reference/embedding.md:473
 msgid "door"
 msgstr ""
@@ -11590,7 +11595,7 @@ msgstr ""
 msgid "seq"
 msgstr ""
 
-#: src/reference/primitive-types.md:15 src/reference/stdlib.md:387
+#: src/reference/primitive-types.md:15
 msgid "`[T]`"
 msgstr ""
 
@@ -11620,7 +11625,7 @@ msgstr ""
 
 #: src/reference/primitive-types.md:17
 #: src/reference/builtin-generic-types.md:80
-#: src/reference/by-reference-and-nullable.md:70 src/reference/stdlib.md:386
+#: src/reference/by-reference-and-nullable.md:70
 msgid "`?T`"
 msgstr ""
 
@@ -12021,7 +12026,7 @@ msgid "element access; out-of-bounds traps"
 msgstr ""
 
 #: src/reference/builtin-generic-types.md:52 src/reference/stdlib.md:219
-#: src/reference/stdlib.md:447
+#: src/reference/stdlib.md:527
 msgid "`len() -> i32`"
 msgstr ""
 
@@ -15940,6 +15945,561 @@ msgid ""
 "`downcast<bool>()` / `downcast<str>()` is therefore total in-branch: within "
 "the successful branch the value's type is the exact concrete type, and "
 "everything downstream optimizes as if the value had never been erased."
+msgstr ""
+
+#: src/reference/reflect.md:3
+msgid ""
+"`core::reflect` is a read-only view of the linked program's own tables: the "
+"type table (shape, fields, visibility dials), the interner's names, the "
+"heap's cells, the declaration-filled interface rows. There is no second "
+"metadata table and nothing registers at runtime — every door reads what the "
+"compiler and linker already produced. It is the machinery json's walker is "
+"built from: encode walks a value's `pub` fields, decode builds one back (see "
+"[core and the swappable packages](stdlib.md))."
+msgstr ""
+
+#: src/reference/reflect.md:12
+msgid "The manifest gate"
+msgstr ""
+
+#: src/reference/reflect.md:14
+msgid ""
+"Reflection reads the whole table, so the capability is opt-in per package: a "
+"pkg imports `core::reflect` only where its **own** manifest declares it. A "
+"`use` line without the declaration refuses at name resolution, and the "
+"diagnostic names the fix:"
+msgstr ""
+
+#: src/reference/reflect.md:19
+msgid ""
+"```jsonc\n"
+"{\n"
+"  \"name\": \"inspector\",\n"
+"  \"builtin\": { \"reflect\": true }\n"
+"}\n"
+"```"
+msgstr ""
+
+#: src/reference/reflect.md:30
+msgid ""
+"The declaration lives at the import, and it does not travel: json declares "
+"the capability because its walker imports `core::reflect`, while a package "
+"that merely uses json declares nothing — being reflected **by** json is not "
+"using reflect. The gate is a source-compile gate only: it never rides the "
+"wire, so a compiled bundle that already carries reflect calls works for "
+"every consumer."
+msgstr ""
+
+#: src/reference/reflect.md:37
+msgid ""
+"The static type question next door stays **ungated**: "
+"`core::ty::is_same_type<T, U>()` needs no declaration, because it reads no "
+"table — the answer folds at compile time (see [Reified types and "
+"layout](reified-types.md)). Two doors, one rule: the door guards reading the "
+"program's tables; questions the compiler can answer on types alone never "
+"needed one."
+msgstr ""
+
+#: src/reference/reflect.md:44
+msgid "Encode and decode — the standard shape"
+msgstr ""
+
+#: src/reference/reflect.md:46
+msgid ""
+"Most programs meet reflection through json's entries, where the standard "
+"shape is entirely automatic:"
+msgstr ""
+
+#: src/reference/reflect.md:49
+msgid ""
+"```rut\n"
+"use json::{ decode_json, encode_json };\n"
+"use ink::{ Logger };\n"
+"\n"
+"struct Point {\n"
+"    pub x: i32;\n"
+"    pub y: i32;\n"
+"}\n"
+"\n"
+"entry fn main() {\n"
+"    let log = Logger::new(\"json\");\n"
+"    let (s, e) = encode_json(Point { x: 1, y: 2 });\n"
+"    if (e != nil) { return; }\n"
+"    let (q, e2) = decode_json<Point>(s!);\n"
+"    if (e2 != nil) { return; }\n"
+"    log.info(f\"{s!} back={q!.x},{q!.y}\");\n"
+"}\n"
+"```"
+msgstr ""
+
+#: src/reference/reflect.md:68
+msgid ""
+"```text\n"
+"{\"x\":1,\"y\":2} back=1,2\n"
+"```"
+msgstr ""
+
+#: src/reference/reflect.md:72
+msgid "The walker's shape knowledge is the reflection's kind walk:"
+msgstr ""
+
+#: src/reference/reflect.md:74
+msgid ""
+"A record encodes as an object — its `pub` fields, in declaration order — and "
+"decodes the same way. Unknown keys refuse (`WrongType`), and every "
+"non-optional field must appear (a missing field refuses; a missing `?T` "
+"field decodes as `nil`)."
+msgstr ""
+
+#: src/reference/reflect.md:78
+msgid ""
+"An enum encodes as its member's name string and decodes by matching the text "
+"against the declaration's members."
+msgstr ""
+
+#: src/reference/reflect.md:80
+msgid "`?T` encodes `null` when nil; JSON `null` decodes to `nil`."
+msgstr ""
+
+#: src/reference/reflect.md:81
+msgid ""
+"Numbers follow the reader's policy: the expected type decides the grammar "
+"(`i64` takes integer lexemes only; `f64` two tiers, best effort beyond "
+"exact)."
+msgstr ""
+
+#: src/reference/reflect.md:84
+msgid "Depth caps at 128 in both directions; `bytes` have no JSON spelling."
+msgstr ""
+
+#: src/reference/reflect.md:86
+msgid "Containers, maps, and sets"
+msgstr ""
+
+#: src/reference/reflect.md:88
+msgid ""
+"Containers are engine primitives, and the walker rides them directly — no "
+"wrapper, no interface, no bound:"
+msgstr ""
+
+#: src/reference/reflect.md:91
+msgid ""
+"```rut\n"
+"use json::{ decode_json, encode_json };\n"
+"use ink::{ Logger };\n"
+"\n"
+"enum Shade { Lite, Dark }\n"
+"\n"
+"struct Row {\n"
+"    pub name: str;\n"
+"    pub shade: Shade;\n"
+"    pub note: ?str;\n"
+"}\n"
+"\n"
+"entry fn main() {\n"
+"    let log = Logger::new(\"json\");\n"
+"    let ages: map<str, i32> = map<str, i32>{ \"ada\": 36, \"bob\": 25 };\n"
+"    let tags: map<str, nil> = map<str, nil>{ \"red\": nil, \"blue\": nil };\n"
+"    let (m, e1) = encode_json(ages);\n"
+"    let (t, e2) = encode_json(tags);\n"
+"    let (r, e3) = encode_json(Row { name: \"wall\", shade: Shade::Dark, "
+"note: nil });\n"
+"    if (e1 != nil || e2 != nil || e3 != nil) { return; }\n"
+"    log.info(f\"{m!} | {t!} | {r!}\");\n"
+"    let (back, e4) = decode_json<map<str, nil>>(t!);\n"
+"    if (e4 != nil) { return; }\n"
+"    let n = back!.len();\n"
+"    log.info(f\"tags={n}\");\n"
+"}\n"
+"```"
+msgstr ""
+
+#: src/reference/reflect.md:119
+msgid ""
+"```text\n"
+"{\"ada\":36,\"bob\":25} | [\"red\",\"blue\"] | "
+"{\"name\":\"wall\",\"shade\":\"Dark\",\"note\":null}\n"
+"tags=2\n"
+"```"
+msgstr ""
+
+#: src/reference/reflect.md:124
+msgid "`[T]` encodes and decodes as a JSON array."
+msgstr ""
+
+#: src/reference/reflect.md:125
+msgid ""
+"A `map<K, V>` encodes as an object over the legal key shapes (`str`, `i64`, "
+"`u64`, `bool`); decode parses the key text back per the declared key type. A "
+"duplicate key answers last-writer-wins."
+msgstr ""
+
+#: src/reference/reflect.md:128
+msgid ""
+"**A set is `map<K, nil>`**, and it travels as the keys' JSON array — the "
+"only shape with no value column (see [Primitive "
+"types](primitive-types.md#keyed-tables--mapk-v))."
+msgstr ""
+
+#: src/reference/reflect.md:131
+msgid "`bytes` keys and `bytes` values refuse: there is no JSON spelling."
+msgstr ""
+
+#: src/reference/reflect.md:133
+msgid "The Value view"
+msgstr ""
+
+#: src/reference/reflect.md:135
+msgid ""
+"Declaring the gate opens the surface itself. A `Value` is a view box over a "
+"rut value — minted from a static value, read by kind, field, and recovery; "
+"it never adopts an erased `opaque` box:"
+msgstr ""
+
+#: src/reference/reflect.md:139
+msgid ""
+"```rut\n"
+"use core::reflect::{ Kind, Value };\n"
+"\n"
+"struct Point { pub x: i32; pub y: i32; }\n"
+"\n"
+"fn inspect(p: Point) -> ?i32 {\n"
+"    let v = Value::of<Point>(p);        // the view box (the static type is "
+"spelled)\n"
+"    let t = v.ty();                     // the type-identity handle "
+"(\"Point\")\n"
+"    if (v.kind() != Kind::Struct) { return nil; }\n"
+"    let fx = v.field(0);                // field 0 (x) — the key is a "
+"position\n"
+"    if (fx == nil) { return nil; }\n"
+"    return fx!.get<i32>();              // exact recovery: the field is "
+"declared i32\n"
+"}\n"
+"```"
+msgstr ""
+
+#: src/reference/reflect.md:154
+msgid ""
+"Read doors answer `nil`/`false` on a miss — reflection never traps. The full "
+"surface:"
+msgstr ""
+
+#: src/reference/reflect.md:157 src/reference/reflect.md:174
+#: src/reference/stdlib.md:358
+msgid "answers"
+msgstr ""
+
+#: src/reference/reflect.md:159
+msgid "`Value::of<T>(v)` / `Value::of_nil()`"
+msgstr ""
+
+#: src/reference/reflect.md:159
+msgid "a view of a static value / of `nil`"
+msgstr ""
+
+#: src/reference/reflect.md:160
+msgid "`reflect::type_of<T>() -> Type`"
+msgstr ""
+
+#: src/reference/reflect.md:160
+msgid "the type-identity handle (the gate's entry)"
+msgstr ""
+
+#: src/reference/reflect.md:161
+msgid "`v.ty()` / `v.kind()`"
+msgstr ""
+
+#: src/reference/reflect.md:161
+msgid "the value's `Type` / its `Kind` (`Struct`, `Array`, `Map`, `Enum`, …)"
+msgstr ""
+
+#: src/reference/reflect.md:162
+msgid "`v.field(i) -> ?Value`"
+msgstr ""
+
+#: src/reference/reflect.md:162
+msgid "field `i`'s sub-view (declaration order; non-`pub` → `nil`)"
+msgstr ""
+
+#: src/reference/reflect.md:163
+msgid "`v.set_field(i, x) -> bool`"
+msgstr ""
+
+#: src/reference/reflect.md:163
+msgid "the one write door — parent-addressed; a const field refuses"
+msgstr ""
+
+#: src/reference/reflect.md:164
+msgid "`v.len()` / `v.at(i)` / `v.entries()`"
+msgstr ""
+
+#: src/reference/reflect.md:164
+msgid "`[T]` and `map` reads: count, element, the birth-order pairs"
+msgstr ""
+
+#: src/reference/reflect.md:165
+msgid "`v.is_nil()` / `v.unwrap()`"
+msgstr ""
+
+#: src/reference/reflect.md:165
+msgid "`?T` and `opaque` views"
+msgstr ""
+
+#: src/reference/reflect.md:166
+msgid "`v.get_enum_member() -> ?str`"
+msgstr ""
+
+#: src/reference/reflect.md:166
+msgid "the enum member's name (non-Enum → `nil`)"
+msgstr ""
+
+#: src/reference/reflect.md:167
+msgid "`v.get<T>() -> ?T`"
+msgstr ""
+
+#: src/reference/reflect.md:167
+msgid "the typed recovery door (below)"
+msgstr ""
+
+#: src/reference/reflect.md:168
+msgid "`Value::of_struct(t, fields)`"
+msgstr ""
+
+#: src/reference/reflect.md:168
+msgid "total construction: every field, declaration order, all `pub`"
+msgstr ""
+
+#: src/reference/reflect.md:169
+msgid "`Value::of_array(t, elems)` / `of_map(t, pairs)`"
+msgstr ""
+
+#: src/reference/reflect.md:169
+msgid "build the containers back"
+msgstr ""
+
+#: src/reference/reflect.md:170
+msgid "`Value::of_enum_member(t, i)` / `of_opt(t, v)`"
+msgstr ""
+
+#: src/reference/reflect.md:170
+msgid "build an enum member / box a `?T`"
+msgstr ""
+
+#: src/reference/reflect.md:172
+msgid "`Type` is the identity handle the queries hang on:"
+msgstr ""
+
+#: src/reference/reflect.md:176
+msgid "`t.name()`"
+msgstr ""
+
+#: src/reference/reflect.md:176
+msgid "the display name — `\"Point\"`, `\"map<str, i32>\"`"
+msgstr ""
+
+#: src/reference/reflect.md:177
+msgid "`t.eq(other)`"
+msgstr ""
+
+#: src/reference/reflect.md:177
+msgid "the identity comparison (a `Value` never compares with `==`)"
+msgstr ""
+
+#: src/reference/reflect.md:178
+msgid ""
+"`t.field_count()` / `field_name(i)` / `field_type(i)` / `field_visible(i)`"
+msgstr ""
+
+#: src/reference/reflect.md:178
+msgid "the record's fields — names and types are not secrets, the dial answers"
+msgstr ""
+
+#: src/reference/reflect.md:179
+msgid "`t.member_count()` / `member_name(i)`"
+msgstr ""
+
+#: src/reference/reflect.md:179
+msgid "the enum's members"
+msgstr ""
+
+#: src/reference/reflect.md:180
+msgid "`t.elem()` / `t.key_type()` / `t.val_type()`"
+msgstr ""
+
+#: src/reference/reflect.md:180
+msgid "`?T`'s payload, `[T]`'s element, `map<K, V>`'s columns"
+msgstr ""
+
+#: src/reference/reflect.md:181
+msgid "`t.dispatch(iface, m, args) -> ?Value`"
+msgstr ""
+
+#: src/reference/reflect.md:181
+msgid ""
+"an interface **static** method, run by declaration (json's decode dispatch)"
+msgstr ""
+
+#: src/reference/reflect.md:183
+msgid ""
+"Keys are positions everywhere — a field index, a member ordinal, a type "
+"handle. Names are a read-only projection (`str` only ever leaves): turning a "
+"name into a position is the consumer's own loop over "
+"`field_name`/`member_name`, which is exactly what json's key matching does."
+msgstr ""
+
+#: src/reference/reflect.md:189
+msgid "The pub face"
+msgstr ""
+
+#: src/reference/reflect.md:191
+msgid ""
+"Reflection's read face is the `pub` face. A field that is not `pub` never "
+"reads: `v.field(i)` answers `nil`, `v.set_field(..)` answers `false`, and "
+"`Value::of_struct` refuses to build the record. The dial itself stays "
+"answerable — `field_count`/`field_name`/`field_type` still list a hidden "
+"field (names and types are not secrets), and `field_visible(i)` reports it. "
+"A struct whose fields are all hidden encodes as `{}` and refuses to decode: "
+"there is no visible shape to construct."
+msgstr ""
+
+#: src/reference/reflect.md:200
+msgid "Const fields — literals may omit, reflection may not"
+msgstr ""
+
+#: src/reference/reflect.md:202
+msgid ""
+"One asymmetry, stated once. At a literal site a field with a declared "
+"initializer may be omitted — the initializer fills it (see [Structs and "
+"records](structs.md)). Reflection cannot ride that lane: the compiled shape "
+"carries the field's **const bit, never the initializer's value**, so the "
+"view and the constructor are total."
+msgstr ""
+
+#: src/reference/reflect.md:208
+msgid ""
+"```rut\n"
+"use core::reflect::{ type_of, Value };\n"
+"\n"
+"struct Step {\n"
+"    pub const def: i32 = 4;\n"
+"    pub hits: i32;\n"
+"}\n"
+"\n"
+"fn build() -> ?Value {\n"
+"    let t = type_of<Step>();\n"
+"    let v = Value::of_struct(t, [Value::of<i32>(4), Value::of<i32>(0)]);\n"
+"    //            ^^^^^^ total: both fields, declaration order — `def` "
+"included\n"
+"    let short = Value::of_struct(t, [Value::of<i32>(0)]);\n"
+"    let _ = short;                       // nil — a literal may omit, "
+"reflection may not\n"
+"    return v;\n"
+"}\n"
+"```"
+msgstr ""
+
+#: src/reference/reflect.md:226
+msgid ""
+"The write gate holds on the view side: `v.set_field(0, ..)` on the const "
+"field answers `false` (construction was its one write), while the ordinary "
+"field writes. json aligns with the total law — every non-optional field must "
+"appear in the document, const fields included."
+msgstr ""
+
+#: src/reference/reflect.md:231
+msgid "Recovery — one door, two halves"
+msgstr ""
+
+#: src/reference/reflect.md:233
+msgid ""
+"`v.get<T>()` is the only typed recovery door, and one question covers both "
+"shapes:"
+msgstr ""
+
+#: src/reference/reflect.md:236
+msgid ""
+"```rut\n"
+"use core::reflect::{ Value };\n"
+"\n"
+"pub interface Shape {\n"
+"    fn area(self) -> f64;\n"
+"}\n"
+"\n"
+"pub struct Circle impl Shape {\n"
+"    pub r: f64;\n"
+"    pub fn area(self) -> f64 { return 3.14159 * self.r * self.r; }\n"
+"}\n"
+"\n"
+"fn dispatch_area(v: Value) -> ?f64 {\n"
+"    let s = v.get<Shape>();             // the declaration half: impl on the "
+"head\n"
+"    if (s == nil) { return nil; }\n"
+"    return s!.area();                   // the ordinary interface call\n"
+"}\n"
+"```"
+msgstr ""
+
+#: src/reference/reflect.md:255
+msgid ""
+"**`T` concrete** — the value's effective type must be exactly `T`: an `i32` "
+"box answers `get<i32>()` and `nil` to `get<i64>()` (no family widening), and "
+"the read pierces an interface seal — a `Shape` slot still holds the `Circle` "
+"cell, so `get<Circle>()` hits."
+msgstr ""
+
+#: src/reference/reflect.md:259
+msgid ""
+"**`T` an interface** — the declaration decides: non-nil exactly when the "
+"value's type names the interface on its head. The fills are "
+"declaration-driven (`fill ≡ declaration`), so a pair answers even if no site "
+"ever boxed the value as that interface (see [Reified types and "
+"layout](reified-types.md))."
+msgstr ""
+
+#: src/reference/reflect.md:265
+msgid ""
+"A miss answers `nil` — nothing else, and never a trap. Dispatching through "
+"the recovered value is the language's own `CallI`; the static half (an "
+"interface **static** method, where the caller holds only the `Type`) is "
+"`t.dispatch(iface, m, args)`."
+msgstr ""
+
+#: src/reference/reflect.md:270
+msgid "Calls walk the language, not reflection"
+msgstr ""
+
+#: src/reference/reflect.md:272
+msgid ""
+"Reflection is data; behavior goes through the type system. A method needs no "
+"reflect door: `Counter::add` **is** a function value (the receiver is the "
+"first argument), and from a view the road is recover-then-call — "
+"`v.get<Counter>()!` and the ordinary `c.add(2)`, or `v.get<Shape>()` for the "
+"interface dispatch. There is no `invoke`, no `construct`, and no method "
+"enumeration: async and generic members refuse at their spelling with the "
+"language's own diagnostics (a member value of an async or generic method "
+"does not exist)."
+msgstr ""
+
+#: src/reference/reflect.md:281
+msgid ""
+"Building an enum member from a name is the same shape: loop "
+"`t.member_name(i)` to find the ordinal, then `Value::of_enum_member(t, i)` — "
+"the name-to-position walk is the consumer's, the position is the door's key."
+msgstr ""
+
+#: src/reference/reflect.md:286
+msgid "The compiler's own word"
+msgstr ""
+
+#: src/reference/reflect.md:288
+msgid ""
+"The identity **value** has no public spelling: `__builtin_typeof T` is the "
+"compiler's internal word (a raw id), spellable only inside `core` and "
+"`core_host`. User code asks the two questions instead — "
+"`core::ty::is_same_type<T, U>()` (ungated, a folded constant) or "
+"`reflect::type_of<T>()` (behind the gate, the `Type` handle whose `eq` "
+"compares identities). See [Reified types and layout](reified-types.md) for "
+"the static half."
 msgstr ""
 
 #: src/reference/string-views.md:3
@@ -20640,7 +21200,7 @@ msgid ""
 "store entry is one of two kinds:"
 msgstr ""
 
-#: src/reference/value-boundary.md:89
+#: src/reference/value-boundary.md:89 src/reference/stdlib.md:358
 msgid "entry"
 msgstr ""
 
@@ -21348,7 +21908,7 @@ msgstr ""
 
 #: src/reference/host-fns.md:313 src/reference/stdlib.md:53
 #: src/reference/stdlib.md:214 src/reference/stdlib.md:277
-#: src/reference/stdlib.md:441 src/reference/typed-bytecode.md:102
+#: src/reference/stdlib.md:521 src/reference/typed-bytecode.md:102
 #: src/reference/project-structure.md:59 src/reference/cli.md:395
 #: src/reference/glossary.md:9
 msgid "meaning"
@@ -22048,7 +22608,8 @@ msgstr ""
 msgid ""
 "the engine's stateful rows: `capture_stacktrace` + the `trace_*` reads, "
 "`weak_new`/`weak_upgrade`, `run_checkpoint`/`run_cancelled`, "
-"`disposal_context` — crossing primitives/`str`/`bytes`/`opaque`/`?T` only"
+"`disposal_context`, and the `reflect_*` reads (the reflection surface's "
+"engine rows) — crossing primitives/`str`/`bytes`/`opaque`/`?T` only"
 msgstr ""
 
 #: src/reference/stdlib.md:25 src/reference/project-structure.md:281
@@ -22061,8 +22622,10 @@ msgstr ""
 
 #: src/reference/stdlib.md:25
 msgid ""
-"the primitives, the five structs, the intrinsic fns, and the float constants "
-"(`NAN` + the `math` family) — over `core_host`"
+"the primitives, the structs, the intrinsic fns, the float constants (`NAN` + "
+"the `math` family), the static type question (`core::ty`), and the "
+"reflection surface (`core::reflect` — the manifest-declared gate) — over "
+"`core_host`"
 msgstr ""
 
 #: src/reference/stdlib.md:27
@@ -22212,7 +22775,7 @@ msgstr ""
 msgid "struct"
 msgstr ""
 
-#: src/reference/stdlib.md:109 src/reference/stdlib.md:382
+#: src/reference/stdlib.md:109
 msgid "members"
 msgstr ""
 
@@ -22399,8 +22962,10 @@ msgstr ""
 
 #: src/reference/stdlib.md:164
 msgid ""
-"`encode_json` / `decode_json` / `decode_json_bytes` + the serde interfaces "
-"and the wrapper families (the keyed table is the `map` primitive)"
+"`encode_json` / `decode_json` / `decode_json_bytes` + the "
+"`OverriddenJsonCodec` custom lane — the standard shape is the reflection's "
+"kind walk, no interfaces and no wrappers (the keyed table is the `map` "
+"primitive)"
 msgstr ""
 
 #: src/reference/stdlib.md:165
@@ -22543,7 +23108,7 @@ msgid ""
 "([Built-in generic types](builtin-generic-types.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:214 src/reference/stdlib.md:441
+#: src/reference/stdlib.md:214 src/reference/stdlib.md:521
 msgid "member"
 msgstr ""
 
@@ -22584,7 +23149,8 @@ msgid ""
 "`[u8]` is the mutable byte builder: `bytes::from(a)` copies exactly the live "
 "octets into the immutable `bytes`; `bytes::zeroed(n)` allocates a zeroed "
 "buffer. `[T]` has no declared members, so it never satisfies an interface — "
-"`ArrFlow<T>` and `JsonArr<T>` are its member-bearing wrappers."
+"`ArrFlow<T>` is its member-bearing wrapper (flow's adapter; json needs none "
+"— the walker rides the containers directly)."
 msgstr ""
 
 #: src/reference/stdlib.md:230
@@ -22727,17 +23293,16 @@ msgstr ""
 #: src/reference/stdlib.md:291
 msgid ""
 "**Deferred, documented**: a map sink is absent — a map is a primitive with "
-"no flow wrapper family (json's decode-only `JMap*` wrappers are the "
-"precedent such a family would follow), and the primitive's own pair "
-"iteration (`for (const (k, v) of m)`) is the walk. Pipelines carry element "
-"streams; keyed tables are not drained through them."
+"no flow wrapper family, and the primitive's own pair iteration (`for (const "
+"(k, v) of m)`) is the walk. Pipelines carry element streams; keyed tables "
+"are not drained through them."
 msgstr ""
 
-#: src/reference/stdlib.md:297
+#: src/reference/stdlib.md:296
 msgid "The float math surface"
 msgstr ""
 
-#: src/reference/stdlib.md:299
+#: src/reference/stdlib.md:298
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -22755,7 +23320,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:317
+#: src/reference/stdlib.md:316
 msgid ""
 "Float math is the float primitives' own ambient member surface — there is no "
 "package, no `use`, and no host binding anywhere. The members are declared on "
@@ -22778,180 +23343,212 @@ msgid ""
 "core's too — every primitive's members live on the primitive's own body."
 msgstr ""
 
-#: src/reference/stdlib.md:339
-msgid "`json` — the serde package"
+#: src/reference/stdlib.md:340
+msgid ""
+"Pure rut, zero host fns — offering json adds no host bindings. `strbuild` is "
+"the plain `dep` that rides along transitively ([dependency "
+"kinds](dependency-kinds.md)); the keyed table is the ambient `map<K, V>` "
+"primitive — there are no interfaces to implement and no wrappers to "
+"manufacture."
 msgstr ""
 
-#: src/reference/stdlib.md:341
+#: src/reference/stdlib.md:346
 msgid ""
-"Pure rut, zero host fns — offering json adds no host bindings. Its container "
-"wrapper families are json's OWN source, and `strbuild` is the plain `dep` "
-"that rides along transitively ([dependency kinds](dependency-kinds.md))."
+"```rut\n"
+"use json::{ decode_json, encode_json };\n"
+"\n"
+"fn round_trip(doc: str) -> (?[i64], ?str) {\n"
+"    let (v, e1) = decode_json<[i64]>(doc);\n"
+"    if (e1 != nil) { return (nil, \"decode\"); }\n"
+"    let (s, e2) = encode_json(v!);\n"
+"    if (e2 != nil) { return (nil, \"encode\"); }\n"
+"    return (v, s);\n"
+"}\n"
+"```"
 msgstr ""
 
-#: src/reference/stdlib.md:355
-msgid ""
-"The cursor law: a cursor speaks JSON grammar, width lives in the schema (the "
-"wrappers), and the entry owns the one terminal door. The reader and writer "
-"share one name per production (`begin_object`, `begin_array`, `key`, "
-"`string`, `number`/`int`/`float`, `boolean`, `null`, `end_object`, "
-"`end_array`, `finish`, `error`); the advance owns the comma, and a "
-"member/element after the first requires one."
+#: src/reference/stdlib.md:360
+msgid "`encode_json<T>(v: T) -> (?str, ?EncodeJsonError)`"
+msgstr ""
+
+#: src/reference/stdlib.md:360
+msgid "the document, or the first encode error"
+msgstr ""
+
+#: src/reference/stdlib.md:361
+msgid "`decode_json<T>(s: str) -> (?T, ?DecodeJsonError)`"
+msgstr ""
+
+#: src/reference/stdlib.md:361
+msgid "the typed value, or the first decode error"
 msgstr ""
 
 #: src/reference/stdlib.md:362
+msgid "`decode_json_bytes<T>(b: bytes) -> (?T, ?DecodeJsonError)`"
+msgstr ""
+
+#: src/reference/stdlib.md:362
+msgid "the same decode over bytes — STRICT UTF-8 (`InvalidUtf8`, never lossy)"
+msgstr ""
+
+#: src/reference/stdlib.md:363
 msgid ""
-"**The pair law**: `(?T, ?E)` with exactly one nil — success = `(value, "
-"nil)`, failure = `(nil, err)`. Encode reports through the sink: `fn "
-"encode(self, w: JsonWriter) -> nil`, and a member that must fail calls "
-"`w.fail(kind)`; the entry's `finish()` owns the terminal pair."
+"`write_json<T>(v: T, w: JsonWriter)` / `read_json<T>(r: JsonReader) -> ?T`"
 msgstr ""
 
-#: src/reference/stdlib.md:366
+#: src/reference/stdlib.md:363
 msgid ""
-"**Direct decode**: no intermediate document; a type's `decode` reads its "
-"expectations straight off the cursor. A `JsonArr<Row>` decode grows one "
-"`[Row]` with `push` and mints exactly the program's values, once."
+"the stream-level combo — the walker on the caller's cursor; codec bodies "
+"compose these"
 msgstr ""
 
-#: src/reference/stdlib.md:369
+#: src/reference/stdlib.md:365
 msgid ""
-"**Conformance is declared**: your type implements "
-"`JsonSerialize`/`JsonDeserialize` by naming the interface on its own head "
-"and spelling the members in its body — `struct Row impl JsonSerialize { pub "
-"fn encode(self, w: JsonWriter) -> nil { .. } }`. json owns the interfaces; a "
-"user type must `use` them and name them. The declaration is proved once; the "
-"entry's `T requires JsonSerialize` bound reads it."
+"The **pair law**: `(?T, ?E)` with exactly one nil — success `(value, nil)`, "
+"failure `(nil, err)`."
 msgstr ""
 
-#: src/reference/stdlib.md:376
+#: src/reference/stdlib.md:368
 msgid ""
-"**The wrapper law**: primitives and bare containers never carry an `impl` "
-"clause — they have no member home. The wrapper families are the spelled, "
-"per-call manufacture, each naming its interfaces on its head: "
-"`encode_json(JsonI64::new(64))`, never `encode_json(64)` — nothing is "
-"auto-inserted, forever."
-msgstr ""
-
-#: src/reference/stdlib.md:382
-msgid "wrapper"
-msgstr ""
-
-#: src/reference/stdlib.md:382
-msgid "wraps"
-msgstr ""
-
-#: src/reference/stdlib.md:384
-msgid "`JsonI64` / `JsonF64` / `JsonBool` / `JsonStr`"
-msgstr ""
-
-#: src/reference/stdlib.md:384
-msgid "`i64` / `f64` / `bool` / `str`"
-msgstr ""
-
-#: src/reference/stdlib.md:384
-msgid "both directions (`impl JsonSerialize, JsonDeserialize`); `get()` unwraps"
-msgstr ""
-
-#: src/reference/stdlib.md:385
-msgid "`JsonU64`"
-msgstr ""
-
-#: src/reference/stdlib.md:385
-msgid "`u64`"
-msgstr ""
-
-#: src/reference/stdlib.md:385
-msgid ""
-"decode-only — conformance is per-interface, so its head names "
-"`JsonDeserialize` alone (an out-of-`i64`\\-range producer has no encode "
-"row); `get()` unwraps"
-msgstr ""
-
-#: src/reference/stdlib.md:386
-msgid "`SOpt<T requires JsonSerialize \\| JsonDeserialize>`"
-msgstr ""
-
-#: src/reference/stdlib.md:386
-msgid ""
-"both; `nil` → `null`, `null` → `nil`; `get()` unwraps (admission needs ANY "
-"union member — `SOpt<JsonU64>` admits through `JsonDeserialize` — while the "
-"`encode` member is the one a decode-only `T` cannot provide: `` `JsonU64` "
-"has no method `encode` ``)"
+"**The standard shape is the reflection's kind walk.** No bound stands on any "
+"entry: the walker reads the type's shape from `core::reflect` — `pub` fields "
+"in declaration order, `[T]` arrays, `map<K, V>` tables, enum member names, "
+"the leaf widths — and builds values back through the construction doors. "
+"Records round-trip as objects, `[T]` as arrays, `map<K, V>` as objects over "
+"the legal key shapes (`str`, `i64`, `u64`, `bool`), a **set** (`map<K, "
+"nil>`) as the keys' JSON array, an enum as its member's name string, `?T` as "
+"`null`/absent = `nil`. Decode is strict: unknown keys refuse, every "
+"non-optional field must appear (const fields included — the declared "
+"initializer is a compile-time lane the document cannot omit), and a "
+"duplicate key answers last-writer-wins. `bytes` have no JSON spelling in "
+"either direction. Numbers: the expected type decides the grammar — `i64` "
+"takes integer lexemes only (a decimal lexeme or an overflow is `WrongType`, "
+"never a silent wrap); `f64` parses IEEE-exact in the common range, ±1 ulp "
+"beyond (disclosed). Depth caps at 128 both directions, recoverable "
+"(`DecodeErrorKind::Depth` / `EncodeErrorKind::Depth`)."
 msgstr ""
 
 #: src/reference/stdlib.md:387
-msgid "`JsonArr<T requires JsonSerialize \\| JsonDeserialize>`"
-msgstr ""
-
-#: src/reference/stdlib.md:387
-msgid "both; `to_arr()` unwraps"
-msgstr ""
-
-#: src/reference/stdlib.md:388
 msgid ""
-"`JMapStr<V>` / `JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>`"
-msgstr ""
-
-#: src/reference/stdlib.md:388
-msgid "the primitive `map<K, V>` per key shape"
-msgstr ""
-
-#: src/reference/stdlib.md:388
-msgid ""
-"decode-only; `to_map()` unwraps — `JMapBytes` answers the bytes-keys "
-"disclosure, and `{}` is a legal empty map"
-msgstr ""
-
-#: src/reference/stdlib.md:390
-msgid ""
-"**Numbers**: `i64` accepts integer lexemes only (overflow/decimal lexeme = "
-"`WrongType`, never a silent wrap); `f64` parses IEEE-exact in the common "
-"range, ±1 ulp beyond (disclosed); encode renders the shortest round-trip "
-"decimal through `w.number(f\"{v}\")`."
+"**The capability is declared where it is used.** json's walker imports "
+"`core::reflect`, so json's own manifest declares `builtin: { reflect: true "
+"}` — the reflection manifest gate (see [Reflection — "
+"core::reflect](reflect.md)). A consumer of json declares nothing: being "
+"reflected BY json is not USING reflect, and the capability does not infect "
+"consumers."
 msgstr ""
 
 #: src/reference/stdlib.md:394
 msgid ""
-"**Depth**: capped at 128 both directions, recoverable "
-"(`DecodeErrorKind::Depth` / `EncodeErrorKind::Depth`)."
-msgstr ""
-
-#: src/reference/stdlib.md:396
-msgid ""
-"**Errors**: payloadless kind enums + fixed-field structs — `DecodeErrorKind "
-"{ Unexpected, Truncated, InvalidUtf8, WrongType, Depth, Trailing }`, "
+"**The cursor law**: a cursor speaks JSON grammar, and the entry owns the one "
+"terminal door. The reader and writer share one name per production "
+"(`begin_object`, `begin_array`, `key`, `string`, `number`/`int`/`float`, "
+"`boolean`, `null`, `end_object`, `end_array`, `finish`, `error`); the "
+"advance owns the comma (`key()`/`more()` consume the separator and peek the "
+"closer), and a member/element after the first requires one. The writer's "
+"numeric door takes the lexeme the program produced; the reader validates the "
+"document (strict UTF-8, escapes, depth, trailing input). Errors are "
+"payloadless kind enums + fixed-field structs — `DecodeErrorKind { "
+"Unexpected, Truncated, InvalidUtf8, WrongType, Depth, Trailing }`, "
 "`EncodeErrorKind { Depth, NotFinite, KeyUnsupported, Misuse }`; decode "
 "details carry `at`/`got`/`expected`, encode details carry `at` and the "
-"lazily built `$.rows[3].name` path. `Misuse` is data, not a clamp: an "
-"unbalanced stack, a close of the wrong kind, a key outside an object, or a "
-"dangling key."
+"lazily built `$.rows[3].name` path (assembled only on the failure path). "
+"`Misuse` is data, not a clamp: an unbalanced stack, a close of the wrong "
+"kind, a key outside an object, or a dangling key."
 msgstr ""
 
-#: src/reference/stdlib.md:403
-msgid "`decode_json_bytes` is strict UTF-8 (`InvalidUtf8`), never lossy."
-msgstr ""
-
-#: src/reference/stdlib.md:404
+#: src/reference/stdlib.md:411
 msgid ""
-"**Ownership**: json owns everything — the interfaces AND the container "
-"wrapper families (json's own source); `strbuild` is the plain `dep`, and the "
-"keyed wrappers ride the ambient `map<K, V>` primitive, so the wrappers' "
-"`use` heads resolve in every consumer's closure ([dependency "
-"kinds](dependency-kinds.md))."
+"**A different wire shape is a declaration.** A type that should not ride the "
+"standard shape names `OverriddenJsonCodec` on its head:"
 msgstr ""
 
-#: src/reference/stdlib.md:409
+#: src/reference/stdlib.md:421
+msgid ""
+"Encode dispatches through the value (`v.get<OverriddenJsonCodec>()`, the "
+"ordinary interface call) and decode through the type (`t.dispatch(..)` — the "
+"reflection's static-method door); both probes run at every node, so a custom "
+"shape composes at any depth — as a field, an element, or a map value — and "
+"plain containers around it need zero code. The interface's shape IS the "
+"entries' shape: `of_json` answers the exactly-one-nil pair, `to_json` "
+"answers the typed error (`nil` = success). Inside a codec body, "
+"`write_json`/`read_json` compose the standard shape of the inner values "
+"(nested custom shapes dispatch the same way):"
+msgstr ""
+
+#: src/reference/stdlib.md:432
+msgid ""
+"```rut\n"
+"use json::{\n"
+"    decode_json, encode_json, DecodeJsonError, EncodeJsonError, JsonReader,\n"
+"    JsonWriter, OverriddenJsonCodec,\n"
+"};\n"
+"use ink::{ Logger };\n"
+"\n"
+"struct Point2 impl OverriddenJsonCodec {\n"
+"    pub x: i32;\n"
+"    pub y: i32;\n"
+"    pub fn new(x: i32, y: i32) -> Point2 { return Point2 { x: x, y: y }; }\n"
+"    pub fn to_json(self, w: JsonWriter) -> ?EncodeJsonError {\n"
+"        w.begin_array();\n"
+"        w.number(f\"{self.x}\");\n"
+"        w.number(f\"{self.y}\");\n"
+"        w.end_array();\n"
+"        return w.error();              // the stream's own error passes "
+"through\n"
+"    }\n"
+"    pub fn of_json(r: JsonReader) -> (?Point2, ?DecodeJsonError) {\n"
+"        // the cursor law holds inside a codec: `more()` owns the\n"
+"        // separator — one per element, the second consuming the comma\n"
+"        r.begin_array();\n"
+"        let more_x = r.more();\n"
+"        let x = if (more_x) { r.int() } else { 0i64 };\n"
+"        let more_y = r.more();\n"
+"        let y = if (more_y) { r.int() } else { 0i64 };\n"
+"        r.end_array();\n"
+"        if (r.error() != nil) { return (nil, r.error()!); }\n"
+"        return (Point2::new(x as i32, y as i32), nil);\n"
+"    }\n"
+"}\n"
+"\n"
+"entry fn main() {\n"
+"    let log = Logger::new(\"json\");\n"
+"    let (s, e) = encode_json(Point2::new(1, 2));\n"
+"    if (e != nil) { return; }\n"
+"    let (p, e2) = decode_json<Point2>(s!);\n"
+"    if (e2 != nil) { return; }\n"
+"    log.info(f\"{s!} back={p!.x},{p!.y}\");\n"
+"}\n"
+"```"
+msgstr ""
+
+#: src/reference/stdlib.md:478
+msgid ""
+"There is no registry and no caller state: the declaration is the "
+"registration, and `decode_json<A>(s)` works directly over plain containers. "
+"The wrapper families and the `JsonSerialize`/`JsonDeserialize` interface "
+"pair are gone — the standard shapes needed them only because the reflection "
+"did not exist yet."
+msgstr ""
+
+#: src/reference/stdlib.md:485
 msgid ""
 "The writer accumulates through `strbuild`'s `StringBuilder`; the reader "
 "rides the core `code_at`/`starts_with` primitives and O(1) string views."
 msgstr ""
 
-#: src/reference/stdlib.md:413
+#: src/reference/stdlib.md:488
+msgid ""
+"**Ownership**: json owns everything — the reader/writer pair, the error "
+"kinds, and the one custom lane; `strbuild` is the plain `dep`, and the "
+"writer rides the builder ([dependency kinds](dependency-kinds.md))."
+msgstr ""
+
+#: src/reference/stdlib.md:493
 msgid "`strbuild` — the builder"
 msgstr ""
 
-#: src/reference/stdlib.md:415
+#: src/reference/stdlib.md:495
 msgid ""
 "The builder is a host package now (the `ink`/`Logger` pattern): the "
 "`strbuild_host` decl pkg declares the five rows (`sb_new` / `sb_push` / "
@@ -22961,7 +23558,7 @@ msgid ""
 "bodies:"
 msgstr ""
 
-#: src/reference/stdlib.md:422
+#: src/reference/stdlib.md:502
 msgid ""
 "```rut\n"
 "use ink::{ Logger };\n"
@@ -22979,53 +23576,53 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:443
+#: src/reference/stdlib.md:523
 msgid "`new()`"
 msgstr ""
 
-#: src/reference/stdlib.md:443
+#: src/reference/stdlib.md:523
 msgid "grow from small — `StringBuilder::new()` spells it"
 msgstr ""
 
-#: src/reference/stdlib.md:444
+#: src/reference/stdlib.md:524
 msgid "`with_cap(cap: i32)`"
 msgstr ""
 
-#: src/reference/stdlib.md:444
+#: src/reference/stdlib.md:524
 msgid ""
 "pre-size to an octet hint (negative traps; the hint is advisory — identical "
 "behavior for every cap)"
 msgstr ""
 
-#: src/reference/stdlib.md:445
+#: src/reference/stdlib.md:525
 msgid "`append(self, value: str)`"
 msgstr ""
 
-#: src/reference/stdlib.md:445
+#: src/reference/stdlib.md:525
 msgid "amortized O(\\|s\\|), in place"
 msgstr ""
 
-#: src/reference/stdlib.md:446
+#: src/reference/stdlib.md:526
 msgid "`append_code(self, cp: u32)`"
 msgstr ""
 
-#: src/reference/stdlib.md:446
+#: src/reference/stdlib.md:526
 msgid "one codepoint; invalid scalars mint U+FFFD"
 msgstr ""
 
-#: src/reference/stdlib.md:447
+#: src/reference/stdlib.md:527
 msgid "codepoints so far, O(1)"
 msgstr ""
 
-#: src/reference/stdlib.md:448
+#: src/reference/stdlib.md:528
 msgid "`build() -> str`"
 msgstr ""
 
-#: src/reference/stdlib.md:448
+#: src/reference/stdlib.md:528
 msgid "fresh immutable str; the builder keeps its buffer"
 msgstr ""
 
-#: src/reference/stdlib.md:450
+#: src/reference/stdlib.md:530
 msgid ""
 "Sharing is the default: appends through an alias (or a parameter) land in "
 "the caller's document; copies happen at exactly two engineered points — "
@@ -23035,25 +23632,25 @@ msgid ""
 "engine allocations."
 msgstr ""
 
-#: src/reference/stdlib.md:457
+#: src/reference/stdlib.md:537
 msgid ""
 "Embedder side: `.pkg(rut_std::strbuild::pkg())` on the run chain. Offering "
 "`strbuild` pulls `strbuild_host` along (`deps`); offering `json` pulls both "
 "(its writer rides the builder)."
 msgstr ""
 
-#: src/reference/stdlib.md:461
+#: src/reference/stdlib.md:541
 msgid ""
 "For the common accumulator shape no builder is needed at all: `out = "
 "f\"{out}{t}\"` appends in place, linear in the total output "
 "([f-strings](literals-and-inference.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:465
+#: src/reference/stdlib.md:545
 msgid "`async`, `http`, and `sse`"
 msgstr ""
 
-#: src/reference/stdlib.md:467
+#: src/reference/stdlib.md:547
 msgid ""
 "`async_host` declares the engine rows (`__launch`, `__abort`, `__sleep`, "
 "`__sleep_yield`); `futures` restores the typed surface: `launch_future(f: "
@@ -23064,7 +23661,7 @@ msgid ""
 "futures](launched-futures.md), [host futures](host-futures.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:475
+#: src/reference/stdlib.md:555
 msgid ""
 "`http_host` declares the transport rows (three async, five sync readbacks) "
 "as a surface tree — `net/` carries the send + the response readbacks, "
@@ -23075,7 +23672,7 @@ msgid ""
 "constructs:"
 msgstr ""
 
-#: src/reference/stdlib.md:484
+#: src/reference/stdlib.md:564
 msgid ""
 "```rut\n"
 "use http::{ HttpClient, ClientQueryMethod };\n"
@@ -23094,7 +23691,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:500
+#: src/reference/stdlib.md:580
 msgid ""
 "`send` answers the **answer channel** — `(resp, err)`, exactly one side nil, "
 "always (json's law): success `(Response, nil)` — every status a program "
@@ -23108,7 +23705,7 @@ msgid ""
 "can bind its own transport ([embedding](embedding.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:513
+#: src/reference/stdlib.md:593
 msgid ""
 "**Body xor stream — the one-shot law.** Each response's body is taken by "
 "exactly one lane: `await resp.body()` (the drain) or `resp.byte_stream()` "
@@ -23117,7 +23714,7 @@ msgid ""
 "immediate EOF — never a trap."
 msgstr ""
 
-#: src/reference/stdlib.md:519
+#: src/reference/stdlib.md:599
 msgid ""
 "**Backpressure is real.** The stream lane is bounded: once ~1 MiB (64 × 16 "
 "KiB pump chunks) sits queued and unread, the producer parks — one chunk may "
@@ -23127,7 +23724,7 @@ msgid ""
 "answer IS the whole body, gating buys nothing."
 msgstr ""
 
-#: src/reference/stdlib.md:527
+#: src/reference/stdlib.md:607
 msgid ""
 "**Cancel is the wire-abort.** Cancelling the frame parked on a row future — "
 "a `select2`/`select_all` loser, or `LaunchedFutureHandle::abort()` "
@@ -23137,27 +23734,27 @@ msgid ""
 "== \"cancelled\"` — never a trap. Disclosed edges:"
 msgstr ""
 
-#: src/reference/stdlib.md:536
+#: src/reference/stdlib.md:616
 msgid ""
 "cancel lands BETWEEN chunks — a blocking read already in flight still "
 "completes, and its bytes arrive as data;"
 msgstr ""
 
-#: src/reference/stdlib.md:538
+#: src/reference/stdlib.md:618
 msgid ""
 "a cancel before the headers (`send` still waiting) is best-effort: the "
 "worker runs to its blocking completion and the late response is simply never "
 "taken;"
 msgstr ""
 
-#: src/reference/stdlib.md:541
+#: src/reference/stdlib.md:621
 msgid ""
 "only the frame parked directly on the row future carries the abort — a user "
 "wrapper cancelled above its `await` clears only its own pending edge; the "
 "row frame (the wire) runs on ([the host futures bridge](host-futures.md));"
 msgstr ""
 
-#: src/reference/stdlib.md:545
+#: src/reference/stdlib.md:625
 msgid ""
 "an abandoned stream — minted, never drained, never cancelled — parks its "
 "pump at the budget plateau: the connection and the ~1 MiB queue stay until "
@@ -23165,7 +23762,7 @@ msgid ""
 "cancel what you stop reading."
 msgstr ""
 
-#: src/reference/stdlib.md:550
+#: src/reference/stdlib.md:630
 msgid ""
 "`sse` is pure rut over the bytes pair — no host rows of its own — with two "
 "deps: `http` (the client, for `EventSource`'s reconnects) and `futures` "
@@ -23185,7 +23782,7 @@ msgid ""
 "`.header(name, value)` chains, `await src.next()` answers `?SseEvent`:"
 msgstr ""
 
-#: src/reference/stdlib.md:568
+#: src/reference/stdlib.md:648
 msgid ""
 "```rut\n"
 "let src = EventSource::follow(client, url)\n"
@@ -23199,7 +23796,7 @@ msgid ""
 "```"
 msgstr ""
 
-#: src/reference/stdlib.md:579
+#: src/reference/stdlib.md:659
 msgid ""
 "The door laws: the reconnect delay is the last `retry:` seen, else the 3000 "
 "ms default; a reconnect that answers a status other than 200 ENDS the source "
@@ -23212,11 +23809,11 @@ msgid ""
 "grammar, no connection."
 msgstr ""
 
-#: src/reference/stdlib.md:590
+#: src/reference/stdlib.md:670
 msgid "Offering"
 msgstr ""
 
-#: src/reference/stdlib.md:592
+#: src/reference/stdlib.md:672
 msgid ""
 "`core` is auto-offered — every compilation unit is offered core's compiled "
 "surface, and `core`'s own manifest declares its `core_host` dep. Float math "
@@ -23229,17 +23826,17 @@ msgid ""
 "file names by `use` ([the rut CLI](cli.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:603
+#: src/reference/stdlib.md:683
 msgid ""
 "The rut packages over host rows (`ink`, `strbuild`, `futures`, `http`) pull "
 "their decl pkg along (`deps`) — the embedder pairs the mount with the bodies "
 "(`rut_std::logger::pkg()` et al), exactly ink + `logger::pkg`. `json`, "
-"`flow`, and `sse` pull their own wrapper-deps the same way (`sse` is pure "
-"rut — `http` + `futures` are its deps); there is no special compilation lane "
-"— every module links ([the compiler pipeline](compiler.md))."
+"`flow`, and `sse` pull their own plain deps the same way (`sse` is pure rut "
+"— `http` + `futures` are its deps); there is no special compilation lane — "
+"every module links ([the compiler pipeline](compiler.md))."
 msgstr ""
 
-#: src/reference/stdlib.md:610
+#: src/reference/stdlib.md:690
 msgid ""
 "Generic exports link on their own: instantiation happens where the body "
 "lives, consumers request it, and `[i64]` is one type program-wide ([the "

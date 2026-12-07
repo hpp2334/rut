@@ -21,8 +21,8 @@ store (`$RUT_HOME/core/` and `$RUT_HOME/core_host/`):
 
 | package | kind | carries |
 |---|---|---|
-| `core_host` | host pkg | the engine's stateful rows: `capture_stacktrace` + the `trace_*` reads, `weak_new`/`weak_upgrade`, `run_checkpoint`/`run_cancelled`, `disposal_context` — crossing primitives/`str`/`bytes`/`opaque`/`?T` only |
-| `core` | lib (rut source) | the primitives, the five structs, the intrinsic fns, and the float constants (`NAN` + the `math` family) — over `core_host` |
+| `core_host` | host pkg | the engine's stateful rows: `capture_stacktrace` + the `trace_*` reads, `weak_new`/`weak_upgrade`, `run_checkpoint`/`run_cancelled`, `disposal_context`, and the `reflect_*` reads (the reflection surface's engine rows) — crossing primitives/`str`/`bytes`/`opaque`/`?T` only |
+| `core` | lib (rut source) | the primitives, the structs, the intrinsic fns, the float constants (`NAN` + the `math` family), the static type question (`core::ty`), and the reflection surface (`core::reflect` — the manifest-declared gate) — over `core_host` |
 
 The **name prelude is exactly the primitive items**: `primitive str`,
 `primitive bytes`, `primitive opaque`, and the integer widths' bodies
@@ -161,7 +161,7 @@ declaration surface whose bodies the embedder binds.
 | `ink_host` | host pkg | `create_logger(name: str) -> opaque`, `logger_log(log: opaque, level: i32, msg: str)` |
 | `ink` | rut pkg (over `ink_host`) | the `Logger` struct |
 | `flow` | rut pkg | the push pipeline (`Flow<E>`, the wrappers — no container dep) |
-| `json` | rut pkg (`strbuild` as a dep) | `encode_json` / `decode_json` / `decode_json_bytes` + the serde interfaces and the wrapper families (the keyed table is the `map` primitive) |
+| `json` | rut pkg (`strbuild` as a dep) | `encode_json` / `decode_json` / `decode_json_bytes` + the `OverriddenJsonCodec` custom lane — the standard shape is the reflection's kind walk, no interfaces and no wrappers (the keyed table is the `map` primitive) |
 | `strbuild_host` / `strbuild` | host pkg + rut pkg | the builder rows; the `StringBuilder` struct |
 | `async_host` / `futures` | host pkg + rut pkg | the launcher rows; `launch_future` / `sleep` |
 | `http_host` / `http` | host pkg (a mod-tree surface: `net/` + `stream/`) + rut pkg | the std HTTP lanes |
@@ -222,8 +222,8 @@ place ([Built-in generic types](builtin-generic-types.md)).
 `[u8]` is the mutable byte builder: `bytes::from(a)` copies exactly the
 live octets into the immutable `bytes`; `bytes::zeroed(n)` allocates a
 zeroed buffer. `[T]` has no declared members, so it never satisfies an
-interface — `ArrFlow<T>` and `JsonArr<T>` are its member-bearing
-wrappers.
+interface — `ArrFlow<T>` is its member-bearing wrapper (flow's
+adapter; json needs none — the walker rides the containers directly).
 
 ### `flow` — the push pipeline
 
@@ -289,8 +289,7 @@ picked=3
 Flow, IntoFlow, FromFlow }` — the use-both law names each one.
 
 **Deferred, documented**: a map sink is absent — a map is a primitive
-with no flow wrapper family (json's decode-only `JMap*` wrappers are the
-precedent such a family would follow), and the primitive's own pair
+with no flow wrapper family, and the primitive's own pair
 iteration (`for (const (k, v) of m)`) is the walk. Pipelines carry
 element streams; keyed tables are not drained through them.
 
@@ -336,79 +335,160 @@ core's, spelled `use core::math::{ PI }` or qualified `core::math::PI`
 constants exist). Integer numeric methods are core's too — every
 primitive's members live on the primitive's own body.
 
-### `json` — the serde package
+### `json` — encode and decode
 
-Pure rut, zero host fns — offering json adds no host bindings. Its
-container wrapper families are json's OWN source, and `strbuild` is the
-plain `dep` that rides along transitively
-([dependency kinds](dependency-kinds.md)).
+Pure rut, zero host fns — offering json adds no host bindings.
+`strbuild` is the plain `dep` that rides along transitively
+([dependency kinds](dependency-kinds.md)); the keyed table is the
+ambient `map<K, V>` primitive — there are no interfaces to implement
+and no wrappers to manufacture.
 
 ```rut
-fn encode_json<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError);
-fn decode_json<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError);
-fn decode_json_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonError);
+use json::{ decode_json, encode_json };
 
-pub interface JsonSerialize   { fn encode(self, w: JsonWriter) -> nil; }
-pub interface JsonDeserialize { fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError); }
+fn round_trip(doc: str) -> (?[i64], ?str) {
+    let (v, e1) = decode_json<[i64]>(doc);
+    if (e1 != nil) { return (nil, "decode"); }
+    let (s, e2) = encode_json(v!);
+    if (e2 != nil) { return (nil, "encode"); }
+    return (v, s);
+}
 ```
 
-The cursor law: a cursor speaks JSON grammar, width lives in the schema
-(the wrappers), and the entry owns the one terminal door. The reader and
-writer share one name per production (`begin_object`, `begin_array`,
-`key`, `string`, `number`/`int`/`float`, `boolean`, `null`, `end_object`,
-`end_array`, `finish`, `error`); the advance owns the comma, and a
-member/element after the first requires one.
+| entry | answers |
+|---|---|
+| `encode_json<T>(v: T) -> (?str, ?EncodeJsonError)` | the document, or the first encode error |
+| `decode_json<T>(s: str) -> (?T, ?DecodeJsonError)` | the typed value, or the first decode error |
+| `decode_json_bytes<T>(b: bytes) -> (?T, ?DecodeJsonError)` | the same decode over bytes — STRICT UTF-8 (`InvalidUtf8`, never lossy) |
+| `write_json<T>(v: T, w: JsonWriter)` / `read_json<T>(r: JsonReader) -> ?T` | the stream-level combo — the walker on the caller's cursor; codec bodies compose these |
 
-- **The pair law**: `(?T, ?E)` with exactly one nil — success = `(value,
-  nil)`, failure = `(nil, err)`. Encode reports through the sink:
-  `fn encode(self, w: JsonWriter) -> nil`, and a member that must fail
-  calls `w.fail(kind)`; the entry's `finish()` owns the terminal pair.
-- **Direct decode**: no intermediate document; a type's `decode` reads its
-  expectations straight off the cursor. A `JsonArr<Row>` decode grows one
-  `[Row]` with `push` and mints exactly the program's values, once.
-- **Conformance is declared**: your type implements
-  `JsonSerialize`/`JsonDeserialize` by naming the interface on its own
-  head and spelling the members in its body —
-  `struct Row impl JsonSerialize { pub fn encode(self, w: JsonWriter) ->
-  nil { .. } }`. json owns the interfaces; a user type must `use` them
-  and name them. The declaration is proved once; the entry's
-  `T requires JsonSerialize` bound reads it.
-- **The wrapper law**: primitives and bare containers never carry an
-  `impl` clause — they have no member home. The wrapper families are
-  the spelled, per-call manufacture, each naming its interfaces on its
-  head: `encode_json(JsonI64::new(64))`, never
-  `encode_json(64)` — nothing is auto-inserted, forever.
+The **pair law**: `(?T, ?E)` with exactly one nil — success
+`(value, nil)`, failure `(nil, err)`.
 
-  | wrapper | wraps | members |
-  |---|---|---|
-  | `JsonI64` / `JsonF64` / `JsonBool` / `JsonStr` | `i64` / `f64` / `bool` / `str` | both directions (`impl JsonSerialize, JsonDeserialize`); `get()` unwraps |
-  | `JsonU64` | `u64` | decode-only — conformance is per-interface, so its head names `JsonDeserialize` alone (an out-of-`i64`-range producer has no encode row); `get()` unwraps |
-  | `SOpt<T requires JsonSerialize \| JsonDeserialize>` | `?T` | both; `nil` → `null`, `null` → `nil`; `get()` unwraps (admission needs ANY union member — `SOpt<JsonU64>` admits through `JsonDeserialize` — while the `encode` member is the one a decode-only `T` cannot provide: `` `JsonU64` has no method `encode` ``) |
-  | `JsonArr<T requires JsonSerialize \| JsonDeserialize>` | `[T]` | both; `to_arr()` unwraps |
-  | `JMapStr<V>` / `JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>` | the primitive `map<K, V>` per key shape | decode-only; `to_map()` unwraps — `JMapBytes` answers the bytes-keys disclosure, and `{}` is a legal empty map |
+**The standard shape is the reflection's kind walk.** No bound stands
+on any entry: the walker reads the type's shape from
+`core::reflect` — `pub` fields in declaration order, `[T]` arrays,
+`map<K, V>` tables, enum member names, the leaf widths — and builds
+values back through the construction doors. Records round-trip as
+objects, `[T]` as arrays, `map<K, V>` as objects over the legal key
+shapes (`str`, `i64`, `u64`, `bool`), a **set** (`map<K, nil>`) as the
+keys' JSON array, an enum as its member's name string, `?T` as
+`null`/absent = `nil`. Decode is strict: unknown keys refuse, every
+non-optional field must appear (const fields included — the declared
+initializer is a compile-time lane the document cannot omit), and a
+duplicate key answers last-writer-wins. `bytes` have no JSON spelling
+in either direction. Numbers: the expected type decides the grammar —
+`i64` takes integer lexemes only (a decimal lexeme or an overflow is
+`WrongType`, never a silent wrap); `f64` parses IEEE-exact in the
+common range, ±1 ulp beyond (disclosed). Depth caps at 128 both
+directions, recoverable (`DecodeErrorKind::Depth` /
+`EncodeErrorKind::Depth`).
 
-- **Numbers**: `i64` accepts integer lexemes only (overflow/decimal
-  lexeme = `WrongType`, never a silent wrap); `f64` parses IEEE-exact in
-  the common range, ±1 ulp beyond (disclosed); encode renders the
-  shortest round-trip decimal through `w.number(f"{v}")`.
-- **Depth**: capped at 128 both directions, recoverable
-  (`DecodeErrorKind::Depth` / `EncodeErrorKind::Depth`).
-- **Errors**: payloadless kind enums + fixed-field structs —
-  `DecodeErrorKind { Unexpected, Truncated, InvalidUtf8, WrongType,
-  Depth, Trailing }`, `EncodeErrorKind { Depth, NotFinite,
-  KeyUnsupported, Misuse }`; decode details carry `at`/`got`/`expected`,
-  encode details carry `at` and the lazily built `$.rows[3].name` path.
-  `Misuse` is data, not a clamp: an unbalanced stack, a close of the
-  wrong kind, a key outside an object, or a dangling key.
-- `decode_json_bytes` is strict UTF-8 (`InvalidUtf8`), never lossy.
-- **Ownership**: json owns everything — the interfaces AND the
-  container wrapper families (json's own source); `strbuild` is the
-  plain `dep`, and the keyed wrappers ride the ambient `map<K, V>`
-  primitive, so the wrappers' `use` heads resolve in every consumer's
-  closure ([dependency kinds](dependency-kinds.md)).
+**The capability is declared where it is used.** json's walker
+imports `core::reflect`, so json's own manifest declares
+`builtin: { reflect: true }` — the reflection manifest gate
+(see [Reflection — core::reflect](reflect.md)). A consumer of json
+declares nothing: being reflected BY json is not USING reflect, and
+the capability does not infect consumers.
+
+**The cursor law**: a cursor speaks JSON grammar, and the entry owns
+the one terminal door. The reader and writer share one name per
+production (`begin_object`, `begin_array`, `key`, `string`,
+`number`/`int`/`float`, `boolean`, `null`, `end_object`, `end_array`,
+`finish`, `error`); the advance owns the comma (`key()`/`more()`
+consume the separator and peek the closer), and a member/element after
+the first requires one. The writer's numeric door takes the lexeme the
+program produced; the reader validates the document (strict UTF-8,
+escapes, depth, trailing input). Errors are payloadless kind enums +
+fixed-field structs — `DecodeErrorKind { Unexpected, Truncated,
+InvalidUtf8, WrongType, Depth, Trailing }`, `EncodeErrorKind { Depth,
+NotFinite, KeyUnsupported, Misuse }`; decode details carry
+`at`/`got`/`expected`, encode details carry `at` and the lazily built
+`$.rows[3].name` path (assembled only on the failure path). `Misuse`
+is data, not a clamp: an unbalanced stack, a close of the wrong kind,
+a key outside an object, or a dangling key.
+
+**A different wire shape is a declaration.** A type that should not
+ride the standard shape names `OverriddenJsonCodec` on its head:
+
+```rut
+pub interface OverriddenJsonCodec {
+    fn to_json(self, w: JsonWriter) -> ?EncodeJsonError;
+    fn of_json(r: JsonReader) -> (?Self, ?DecodeJsonError);
+}
+```
+
+Encode dispatches through the value (`v.get<OverriddenJsonCodec>()`,
+the ordinary interface call) and decode through the type
+(`t.dispatch(..)` — the reflection's static-method door); both probes
+run at every node, so a custom shape composes at any depth — as a
+field, an element, or a map value — and plain containers around it
+need zero code. The interface's shape IS the entries' shape: `of_json`
+answers the exactly-one-nil pair, `to_json` answers the typed error
+(`nil` = success). Inside a codec body, `write_json`/`read_json`
+compose the standard shape of the inner values (nested custom shapes
+dispatch the same way):
+
+```rut
+use json::{
+    decode_json, encode_json, DecodeJsonError, EncodeJsonError, JsonReader,
+    JsonWriter, OverriddenJsonCodec,
+};
+use ink::{ Logger };
+
+struct Point2 impl OverriddenJsonCodec {
+    pub x: i32;
+    pub y: i32;
+    pub fn new(x: i32, y: i32) -> Point2 { return Point2 { x: x, y: y }; }
+    pub fn to_json(self, w: JsonWriter) -> ?EncodeJsonError {
+        w.begin_array();
+        w.number(f"{self.x}");
+        w.number(f"{self.y}");
+        w.end_array();
+        return w.error();              // the stream's own error passes through
+    }
+    pub fn of_json(r: JsonReader) -> (?Point2, ?DecodeJsonError) {
+        // the cursor law holds inside a codec: `more()` owns the
+        // separator — one per element, the second consuming the comma
+        r.begin_array();
+        let more_x = r.more();
+        let x = if (more_x) { r.int() } else { 0i64 };
+        let more_y = r.more();
+        let y = if (more_y) { r.int() } else { 0i64 };
+        r.end_array();
+        if (r.error() != nil) { return (nil, r.error()!); }
+        return (Point2::new(x as i32, y as i32), nil);
+    }
+}
+
+entry fn main() {
+    let log = Logger::new("json");
+    let (s, e) = encode_json(Point2::new(1, 2));
+    if (e != nil) { return; }
+    let (p, e2) = decode_json<Point2>(s!);
+    if (e2 != nil) { return; }
+    log.info(f"{s!} back={p!.x},{p!.y}");
+}
+```
+
+```text
+[1,2] back=1,2
+```
+
+There is no registry and no caller state: the declaration is the
+registration, and `decode_json<A>(s)` works directly over plain
+containers. The wrapper families and the
+`JsonSerialize`/`JsonDeserialize` interface pair are gone — the
+standard shapes needed them only because the reflection did not exist
+yet.
+
 - The writer accumulates through `strbuild`'s `StringBuilder`; the reader
   rides the core `code_at`/`starts_with` primitives and O(1) string
   views.
+- **Ownership**: json owns everything — the reader/writer pair, the
+  error kinds, and the one custom lane; `strbuild` is the plain `dep`,
+  and the writer rides the builder
+  ([dependency kinds](dependency-kinds.md)).
 
 ### `strbuild` — the builder
 
@@ -604,7 +684,7 @@ For the common accumulator shape no builder is needed at all:
   `futures`, `http`) pull their decl pkg along (`deps`) — the embedder
   pairs the mount with the bodies (`rut_std::logger::pkg()` et al),
   exactly ink + `logger::pkg`. `json`, `flow`, and `sse` pull their
-  own wrapper-deps the same way (`sse` is pure rut — `http` +
+  own plain deps the same way (`sse` is pure rut — `http` +
   `futures` are its deps); there is no special compilation lane —
   every module links ([the compiler pipeline](compiler.md)).
 - Generic exports link on their own: instantiation happens where the

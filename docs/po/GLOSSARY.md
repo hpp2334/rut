@@ -272,7 +272,14 @@ context; after that, use the zh-CN rendering alone.
 | receiver | 接收者 | the method's `self` parameter（`self` stays code）；the receiver is explicit → 接收者显式拼写；a self-bearing member → 带 `self` 的成员；the receiver slot → 接收者槽位 |
 | member value | 成员值 | the function value at `Type::member` → `Type::member` 处的函数值；`T::m` stays code；no bound form → 没有绑定形式（接收者作第一参数） |
 | function value | 函数值 | a 0-capture code pointer → 零捕获的代码指针；copyable → 可复制；对照 closure → 闭包 |
-| typeid | `typeid` | stays code；`typeid T` stays code（类型同一性值：the compile-time type-identity constant → 编译期类型同一性常量；folds per instantiation → 按实例化折叠） |
-| typeof | `typeof` | stays code；`typeof e` stays code（类型位置操作符：type-checked but never evaluated → 被检查但从不求值；与 JS 的取值 `typeof` 无关） |
+| typeid (RETIRED) | `typeid`（已废止） | the v3 vocabulary amended the spelling away — the keyword became `__builtin_typeof`（见下一行）；historical mentions only |
+| __builtin_typeof | `__builtin_typeof` | stays code；`__builtin_typeof T` stays code（编译器内部词：the compiler's internal word, a raw id → 编译器的内部词、一个裸 id；spellable only inside core/core_host → 只在 core/core_host 内可拼写；类型同一性值无公开拼写，问题走 `is_same_type` / `type_of`） |
+| typeof (RETIRED) | `typeof`（已废止） | the type-position inference died with the v3 vocabulary — `TyRef::Typeof` 与解析车道整体删除；historical mentions only |
 | dead-arm pruning | 死分支剪除 | the if lowerings drop the folded condition's dead arm（arm → 分支）；the dead arm neither compiles nor typechecks → 死分支既不编译也不类型检查；live arm → 活分支 |
-| the static type question | 静态类型问题 | `typeid T == typeid U` 是它的唯一拼法；the erased question → 擦除后的问题（`opaque::downcast<T>`）；erasure box → 擦除盒 |
+| the static type question | 静态类型问题 | `core::ty::is_same_type<T, U>()` 是它的唯一拼法（无门——不读表）；the erased question → 擦除后的问题（`opaque::downcast<T>`）；erasure box → 擦除盒 |
+| the manifest gate | 清单门 | the reflection is opt-in per package — `builtin: { reflect: true }` stays code；json declares it, consumers declare nothing → json 声明、消费者零声明（被 json 反射 ≠ 使用 reflect）；source-compile only → 只在源编译设门 |
+| kind walk | 形态走查 | the walker's shape knowledge is the kind walk → walker 的形状知识就是形态走查（`Kind` stays code） |
+| view box | 视图盒 | a `Value` is a view box over a rut value → rut 值之上的视图盒（box → 盒，同擦除盒）；view → 视图 |
+| construction door | 构造门 | total construction → 全量构造；`of_struct` 等门名 stays code |
+| recovery door | 恢复门 | the typed recovery door → 类型化恢复门；recovery → 恢复；a miss answers `nil` → 失配答 `nil` |
+| read door | 读门 | read doors answer `nil`/`false` on a miss → 读门在失配时答 `nil`/`false`（door → 门） |
