@@ -99,6 +99,9 @@ pub struct DataDecl {
     pub(crate) impl_nodes: Vec<TyRef>,
     /// the declared visibility — the crossing predicate's input
     pub vis: Vis,
+    /// the declaration's linkage (`Plain`/`Host`/`Intrinsic`) — the
+    /// hidden-slot, field-visibility and surface-export laws read it
+    pub linkage: Linkage,
 }
 
 #[derive(Clone, Debug)]
@@ -703,6 +706,10 @@ pub struct Ctx<'a> {
     /// used types: `(binding file, name)` -> the exporter's
     /// scope-qualified type id — per-file (the binding law)
     pub extern_types: std::collections::HashMap<(String, IdentId), TypeId>,
+    /// intrinsic types bound from used modules' surfaces (the v36
+    /// linkage flag): the literal ban and the hidden-slot law read this
+    /// set (a local intrinsic decl is answered by [`DataDecl::linkage`]).
+    pub intrinsic_types: std::collections::HashSet<TypeId>,
     /// used core builtin ifaces: name -> contract
     /// ifaces exported by used modules' surfaces:
     /// name -> the descriptor registered in this module's table. The
@@ -728,6 +735,10 @@ pub struct Ctx<'a> {
     /// bodyless `pub fn` rows): `(binding file, name)` — the name is
     /// callable only where its `use` was written.
     pub core_intrinsics: std::collections::HashSet<(String, IdentId)>,
+    /// The intrinsic table's native host rows (v36): registration name →
+    /// `(params, ret)` — `compile_host_thunk` mints the bodyless
+    /// `FuncCode` with `host_id` naming the engine's pre-bound row.
+    pub native_thunks: std::collections::HashMap<IdentId, (Vec<TypeId>, TypeId)>,
     /// Dep modules bound by a use (`use calc::{ math }`) — the
     /// module-qualified access forms (`math::sqrt(x)`, `math::PI`, and
     /// the pkg-rooted `calc::math::sqrt(x)`) resolve through these
@@ -954,6 +965,9 @@ pub struct ExternFn {
     /// call spelling validates their count and the argv leads with one
     /// linked type id per parameter. `params` are the VALUE signature.
     pub type_params: u32,
+    /// the declaring row's v36 linkage flag — an `intrinsic` free fn is
+    /// lowered at the call site from the compiler's table
+    pub is_intrinsic: bool,
 }
 
 /// A dep module bound by a use — the module's exported member rows,
@@ -1014,6 +1028,9 @@ pub struct ExternInherent {
     /// (name, argument types with the receiver excluded, return, fn
     /// local, instance-vs-struct, the method's own generic parameters)
     pub methods: Vec<rut_core::binary::SurfaceMethod>,
+    /// the type row's v36 linkage flag — an `intrinsic` type's members
+    /// lower at the call site from the compiler's table
+    pub is_intrinsic: bool,
 }
 
 /// A used module's exported GENERIC fn: the owner pkg, the parameter
@@ -1117,6 +1134,7 @@ impl<'a> Ctx<'a> {
             builtin_impls: std::collections::HashMap::new(),
             extern_consts: std::collections::HashMap::new(),
             extern_types: std::collections::HashMap::new(),
+            intrinsic_types: std::collections::HashSet::new(),
             extern_iface_decls: std::collections::HashMap::new(),
             extern_type_impls: std::collections::HashMap::new(),
             extern_generic_impls: std::collections::HashMap::new(),
@@ -1133,6 +1151,7 @@ impl<'a> Ctx<'a> {
             extern_enums: std::collections::HashMap::new(),
             extern_generic_fns: std::collections::HashMap::new(),
             core_intrinsics: std::collections::HashSet::new(),
+            native_thunks: std::collections::HashMap::new(),
             extern_mods: std::collections::HashMap::new(),
             inst_data: std::collections::HashMap::new(),
             type_inst: std::collections::HashMap::new(),

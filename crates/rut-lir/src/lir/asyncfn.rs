@@ -1696,6 +1696,25 @@ pub(crate) fn compile_host_thunk(ctx: &mut Ctx, fid: u32, thunk_name: IdentId) -
             return Ok(());
         }
     }
+    // the intrinsic table's native rows (v36): a bodyless
+    // `FuncCode` whose `host_id` names the engine's pre-bound row.
+    if let Some((params, ret)) = ctx.native_thunks.get(&thunk_name).cloned() {
+        let fc = rut_core::binary::FuncCode {
+            name: thunk_name,
+            regs: vec![],
+            params,
+            ret,
+            is_method: false,
+            n_captures: 0,
+            argv: vec![],
+            labels: vec![],
+            code: vec![],
+            spans: vec![],
+            pos: vec![],
+            host_id: Some(thunk_name),
+        };
+        ctx.funcs[fid as usize] = fc;
+    }
     Ok(())
 }
 

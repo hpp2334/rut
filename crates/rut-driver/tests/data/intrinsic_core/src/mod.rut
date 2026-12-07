@@ -1,0 +1,8 @@
+// intrinsic_core/src/mod.rut — the phase-3 fixture's engine surface.
+// `RunContext` is an `intrinsic` struct: NO fields in source (the
+// compiler synthesizes the hidden private `opaque` slot), every member
+// bodiless, and the compiler's table lowers `checkpoint` to slot 0 +
+// the engine's `run_checkpoint` row.
+pub intrinsic struct RunContext {
+    pub fn checkpoint(self) -> u32;
+}

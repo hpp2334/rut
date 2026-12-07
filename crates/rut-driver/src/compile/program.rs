@@ -36,6 +36,17 @@ fn marker_code(m: Option<rut_core::IdentId>) -> u8 {
     }
 }
 
+/// The declaration's AST linkage → its crossing flag (v36). `Plain` and
+/// `Host` are the embedder's ordinary lanes; `Intrinsic` marks the
+/// engine's rows (the consumer lowers them from the table).
+fn surface_linkage(l: rut_ast::Linkage) -> rut_core::binary::SurfaceLinkage {
+    match l {
+        rut_ast::Linkage::Plain => rut_core::binary::SurfaceLinkage::Plain,
+        rut_ast::Linkage::Host => rut_core::binary::SurfaceLinkage::Host,
+        rut_ast::Linkage::Intrinsic => rut_core::binary::SurfaceLinkage::Intrinsic,
+    }
+}
+
 /// The async-gap message (plan10 phase 3): the surface carries the
 /// real `is_async` now, so a plain `pub async fn` crosses — its start
 /// wrapper rides the row and the importer calls it like any used fn.
@@ -695,6 +706,7 @@ fn compile_program_inner(
                     f.is_async,
                     f.host.map(|h| surface.names.name(h).to_string()),
                     f.type_params,
+                    f.linkage == rut_core::binary::SurfaceLinkage::Intrinsic,
                 );
                 // core's bodyless `pub fn` rows are compiler-lowered
                 // intrinsics, matched by the core origin + name
@@ -734,6 +746,9 @@ fn compile_program_inner(
                             // THIS unit's surface names (only a host row
                             // carries one)
                             host: f.host.map(|h| ctx.intern(surface.names.name(h))),
+                            // a re-export row copies the DECLARING row's
+                            // linkage flag
+                            linkage: f.linkage,
                         },
                     ));
                 }
@@ -915,6 +930,11 @@ fn compile_program_inner(
                     ctx.add_extern_enum(&site, id, ty_id, members);
                 }
                 ctx.add_extern_type(&site, id, ty_id);
+                // the v36 linkage flag: an intrinsic type's literal is
+                // banned and its methods lower from the table
+                if t.linkage == rut_core::binary::SurfaceLinkage::Intrinsic {
+                    ctx.add_intrinsic_type(ty_id);
+                }
                 // the type's origin pkg rides the binding
                 ctx.extern_origins.insert(id, owner.clone());
                 // the head's declared conformance: a plain type binds its
@@ -969,6 +989,7 @@ fn compile_program_inner(
                                 .or_else(|| Some(ctx.intern(origin))),
                             impls: t.impls.clone(),
                             gated_origin,
+                            linkage: t.linkage,
                         },
                     ));
                     // the declaring unit's inherent rows for this struct
@@ -1049,7 +1070,14 @@ fn compile_program_inner(
                             .collect(),
                     })
                     .collect();
-                ctx.add_extern_inherent(target2, methods);
+                // the v36 linkage flag rides the type row: a type's
+                // members inherit its linkage
+                let is_intrinsic = surface
+                    .type_exports
+                    .iter()
+                    .find(|t| rut_core::pack(t.scope.unwrap_or(dep_scope), t.local) == target2)
+                    .is_some_and(|t| t.linkage == rut_core::binary::SurfaceLinkage::Intrinsic);
+                ctx.add_extern_inherent(target2, methods, is_intrinsic);
                 // the struct's declaring pkg anchors the mirror requests
                 // (`MutCtx::set<A, R>` — a PLAIN struct's generic method —
                 // names its owner through this row; `owner_of_data`
@@ -1127,6 +1155,7 @@ fn compile_program_inner(
                     is_async: f.is_async,
                     host: f.host.map(|h| surface.names.name(h).to_string()),
                     type_params: f.type_params,
+                    is_intrinsic: f.linkage == rut_core::binary::SurfaceLinkage::Intrinsic,
                 };
                 insert(&frozen, &mut tree, &path, |m| {
                     m.fns.insert(id, row);
@@ -1464,6 +1493,9 @@ fn compile_program_inner(
                 } else {
                     (f.params.clone(), f.ret, fid)
                 };
+                let linkage = node
+                    .map(|n| surface_linkage(n.get(ctx.ast).linkage()))
+                    .unwrap_or(rut_core::binary::SurfaceLinkage::Plain);
                 surface.funcs.push(rut_core::binary::SurfaceFn {
                     name: row_name,
                     params,
@@ -1474,6 +1506,7 @@ fn compile_program_inner(
                     host: None,
                     type_params: 0,
                     gated_origin: false,
+                    linkage,
                 });
             }
         }
@@ -1835,6 +1868,7 @@ fn compile_program_inner(
                 owner: None,
                 impls: d.impls_cross.clone(),
                 gated_origin: false,
+                linkage: surface_linkage(d.linkage),
             });
         }
         for (name, e) in &ctx.enums {
@@ -1847,6 +1881,7 @@ fn compile_program_inner(
                 owner: None,
                 impls: Vec::new(),
                 gated_origin: false,
+                linkage: rut_core::binary::SurfaceLinkage::Plain,
             });
         }
         // type aliases: a single-target alias adds a row keyed
@@ -1866,6 +1901,7 @@ fn compile_program_inner(
                 owner: None,
                 impls: Vec::new(),
                 gated_origin: false,
+                linkage: rut_core::binary::SurfaceLinkage::Plain,
             });
         }
         // trait surface: declared ifaces with their

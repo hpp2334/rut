@@ -338,6 +338,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 true,
             )
         };
+        // THE LITERAL BAN — an intrinsic type's layout belongs to the
+        // engine; the engine mints it (type name + hidden slot 0), never
+        // a source literal (this holds inside the engine package too).
+        if self.ctx.type_is_intrinsic(sty) {
+            self.ctx.err(
+                sp,
+                "an intrinsic type is minted by the engine — no source literal",
+            );
+            return Err(());
+        }
         // THE LITERAL LAW — the whole shape must be visible: every
         // declared field takes the one visibility door; the first
         // invisible field in declaration order seals the literal here.

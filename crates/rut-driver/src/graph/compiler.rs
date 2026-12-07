@@ -271,6 +271,7 @@ impl<'a> GraphCompiler<'a> {
                     // from it, so `register_async!`'s one literal stays
                     // the source of truth on both sides
                     host: Some(surface.names.intern(&host)),
+                    linkage: rut_core::binary::SurfaceLinkage::Host,
                 });
                 funcs.push(FuncCode {
                     name: surface.names.intern(&qual),

@@ -488,10 +488,11 @@ fn stale_versions_reject_stale_artifacts() {
     // (the `typeid`/`typeof` WELL_KNOWN rows leave the table, the
     // survivors renumber dense); v38 the manifest gate's origin
     // marker — the three re-export row kinds gain one `gated_origin`
-    // bool
+    // bool; v39 the intrinsic surface byte — each row gains one
+    // linkage byte at its tail (after `gated_origin`)
     let out = compiled("app_main", "entry fn main() -> i32 { return 4; }");
     let prog = out.program.expect("program");
     let bytes = rut_core::binary::encode(&prog);
-    assert_eq!(&bytes[4..8], &38u32.to_le_bytes(), "the header carries v38");
+    assert_eq!(&bytes[4..8], &39u32.to_le_bytes(), "the header carries v39");
     assert!(rut_core::binary::decode(&bytes).is_ok());
 }

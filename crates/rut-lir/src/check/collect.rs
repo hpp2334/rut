@@ -511,6 +511,7 @@ impl<'a> Ctx<'a> {
             };
             mths.push((mh.get(self.ast).name.ident, mh));
         }
+        let linkage = self.data_linkage(node);
         self.datas.push((
             name,
             DataDecl {
@@ -524,6 +525,7 @@ impl<'a> Ctx<'a> {
                 impls_cross: Vec::new(),
                 impl_nodes: impls.to_vec(),
                 vis: _vis,
+                linkage,
             },
         ));
     }
@@ -535,6 +537,46 @@ impl<'a> Ctx<'a> {
             ItemRef::Struct(h) => h.get(self.ast).linkage(),
             _ => Linkage::Plain,
         }
+    }
+
+    /// The hidden-layout law's one synthesized field: an intrinsic
+    /// struct carries exactly one private `opaque` slot at index 0; the
+    /// AST and the source show no field (the engine mints by type name +
+    /// this slot).
+    fn intrinsic_hidden_field(&mut self) -> FieldInfo {
+        FieldInfo {
+            name: self.intern("h"),
+            ty: TY_OPAQUE,
+            vis: FieldVis::Private,
+            is_const: false,
+        }
+    }
+
+    /// Mark a type id bound from a used surface as intrinsic (v36) — the
+    /// literal ban and the hidden-slot law read it. A generic template
+    /// propagates the mark to its instantiations in `mk_extern_data_inst`.
+    pub fn add_intrinsic_type(&mut self, ty: TypeId) {
+        self.intrinsic_types.insert(ty);
+    }
+
+    /// Is `ty` an intrinsic (engine-minted) type? A local decl answers
+    /// through its `DataDecl::linkage`; a used type answers through the
+    /// bound surface's flag (generic instantiations inherit the
+    /// template's mark).
+    pub fn type_is_intrinsic(&self, ty: TypeId) -> bool {
+        if self.intrinsic_types.contains(&ty) {
+            return true;
+        }
+        if let Some((data, _)) = self.inst_data.get(&ty) {
+            if let Some((_, d)) = self.datas.iter().find(|(n, _)| n == data) {
+                if d.linkage == Linkage::Intrinsic {
+                    return true;
+                }
+            }
+        }
+        self.datas
+            .iter()
+            .any(|(_, d)| d.ty == ty && d.linkage == Linkage::Intrinsic)
     }
 
     /// The AST member dial → the descriptor row's spelling
@@ -588,6 +630,9 @@ impl<'a> Ctx<'a> {
                 is_const: fd.is_const(),
             });
         }
+        if linkage == Linkage::Intrinsic {
+            resolved.push(self.intrinsic_hidden_field());
+        }
         let pi = self.types.dense(ty) as usize;
         self.types.types[pi].kind = TyKind::Data { fields: resolved };
     }
@@ -620,6 +665,9 @@ impl<'a> Ctx<'a> {
                 is_const: fd.is_const(),
             });
         }
+        if linkage == Linkage::Intrinsic {
+            resolved.push(self.intrinsic_hidden_field());
+        }
         // publish the resolved field table on the descriptor (the literal
         // gate reads field visibility, never a kind)
         let pi = self.types.dense(placeholder) as usize;
@@ -640,6 +688,9 @@ impl<'a> Ctx<'a> {
                 .map(|x| x.ty)
                 .unwrap_or(TY_I32);
             flds.push((fd.name.ident, fty, fd.init, fd.vis()));
+        }
+        if linkage == Linkage::Intrinsic {
+            flds.push((self.intern("h"), TY_OPAQUE, None, None));
         }
         self.datas[idx].1.fields = flds;
     }
@@ -1085,6 +1136,9 @@ impl<'a> Ctx<'a> {
                 is_const: fd.is_const(),
             });
         }
+        if decl.linkage == Linkage::Intrinsic {
+            resolved.push(self.intrinsic_hidden_field());
+        }
         self.map_key_instantiation = saved_map_key;
         self.cur_mod = saved_mod;
         let pi = self.types.dense(ty) as usize;
@@ -1164,6 +1218,9 @@ impl<'a> Ctx<'a> {
         });
         self.type_inst.insert((data, args.clone()), ty);
         self.inst_data.insert(ty, (data, args.clone()));
+        if self.intrinsic_types.contains(&g.template) {
+            self.intrinsic_types.insert(ty);
+        }
         // the template's declared impls substitute per instantiation —
         // the mirror row records the concrete ids and the emitted pairs
         if let Some(rows) = self.extern_generic_impls.get(&data).cloned() {

@@ -385,6 +385,15 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if let Some(r) = self.fold_is_same_type(name, &generics, sp) {
             return r;
         }
+        // the intrinsic lowering table (v36): a bound intrinsic free fn
+        // lowers from the compiler's one home. The name-based
+        // `core_intrinsics` lane stays live until Phase 4 switches the
+        // engine sources; the surface flag is the general path.
+        if core_fn {
+            if let Some(r) = self.lower_intrinsic_free(name, &args, sp) {
+                return r;
+            }
+        }
         match name {
             sym::OPAQUE => {
                 // `opaque(v)`: the erasure box. The payload IS `v` —
@@ -459,111 +468,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 );
                 return Ok(want);
             }
-            sym::PANIC if core_fn => {
-                if args.len() != 1 {
-                    self.ctx.err(sp, "panic(msg) takes a message");
-                    return Err(());
-                }
-                let t = self.compile_expr(args[0], Some(TY_STR))?;
-                if t != TY_STR {
-                    self.ctx.err(sp, "panic takes a `str`");
-                }
-                self.emit(Op::Panic { msg: self.last_reg }, sp.lo);
-                return Ok(TY_NIL);
-            }
-            sym::ENCODE_UTF8 if core_fn => {
-                // `encode_utf8(s) -> bytes`: the UTF-8 octets. The
-                // lowering is the EXISTING inline two-pass walker (the
-                // one `str.encode` rides) — the free fn is the same
-                // machinery under the gated name.
-                if args.len() != 1 {
-                    self.ctx.err(sp, "encode_utf8(s) takes one `str`");
-                    return Err(());
-                }
-                let t = self.compile_expr(args[0], Some(TY_STR))?;
-                if t != TY_STR {
-                    self.ctx.err(
-                        sp,
-                        format!(
-                            "encode_utf8 expects a `str` — found `{}`",
-                            self.ctx.type_name(t)
-                        ),
-                    );
-                    return Err(());
-                }
-                let src = self.last_reg;
-                let dst = self.emit_string_encode(src, sp.lo);
-                self.last_reg = dst;
-                return Ok(TY_BYTES);
-            }
-            sym::DECODE_UTF8 if core_fn => {
-                // `decode_utf8(b) -> (?str, ?str)`: the STRICT decode —
-                // `(str, nil)` on success, `(nil, "invalid UTF-8 at
-                // octet {i}")` on failure, exactly one leg non-nil. The
-                // op is a native at heart but carries its type (the
-                // MakeOpt law): the tuple row travels in the op, so the
-                // runtime can mint the record and its opt legs without
-                // a CallNat indirection.
-                if args.len() != 1 {
-                    self.ctx.err(sp, "decode_utf8(b) takes one `bytes`");
-                    return Err(());
-                }
-                let t = self.compile_expr(args[0], Some(TY_BYTES))?;
-                if t != TY_BYTES {
-                    self.ctx.err(
-                        sp,
-                        format!(
-                            "decode_utf8 expects `bytes` — found `{}`",
-                            self.ctx.type_name(t)
-                        ),
-                    );
-                    return Err(());
-                }
-                let src = self.last_reg;
-                let os = self.ctx.mk_opt(TY_STR);
-                let tty = self.ctx.mk_tuple(vec![os, os]);
-                let dst = self.new_reg(tty);
-                self.emit(Op::DecodeUtf8 { dst, src, ty: tty }, sp.lo);
-                self.last_reg = dst;
-                return Ok(tty);
-            }
-            sym::DECODE_UTF8_LOSSY if core_fn => {
-                // `decode_utf8_lossy(b) -> str`: the lossy decode —
-                // invalid octets yield U+FFFD. A plain native (no type
-                // to carry: the answer is a `str`), so CallNat with the
-                // bytes in `recv`, no args.
-                if args.len() != 1 {
-                    self.ctx.err(sp, "decode_utf8_lossy(b) takes one `bytes`");
-                    return Err(());
-                }
-                let t = self.compile_expr(args[0], Some(TY_BYTES))?;
-                if t != TY_BYTES {
-                    self.ctx.err(
-                        sp,
-                        format!(
-                            "decode_utf8_lossy expects `bytes` — found `{}`",
-                            self.ctx.type_name(t)
-                        ),
-                    );
-                    return Err(());
-                }
-                let src = self.last_reg;
-                let dst = self.new_reg(TY_STR);
-                {
-                    let (argv_off, argc) = self.pool_args(&[]);
-                    self.emit(
-                        Op::CallNat {
-                            nat: Nat::DecodeUtf8Lossy,
-                            recv: src,
-                            argv_off,
-                            argc,
-                            dst,
-                        },
-                        sp.lo,
-                    );
-                }
-                return Ok(TY_STR);
-            }
             sym::STR => {
                 if args.len() != 1 {
                     self.ctx.err(sp, "str(x) takes one argument");
@@ -618,6 +522,19 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // (the per-file binding law): the name resolves only in the
         // file whose `use` bound it.
         if let Some(ef) = self.ctx.extern_fn(name).cloned() {
+            // the v36 linkage flag: a used intrinsic free fn lowers from
+            // the table (the live engine sources keep the name lane
+            // until Phase 4)
+            if ef.is_intrinsic {
+                if let Some(r) = self.lower_intrinsic_free(name, &args, sp) {
+                    return r;
+                }
+                self.ctx.err(
+                    sp,
+                    format!("`{}` has no intrinsic lowering", self.ctx.name(name)),
+                );
+                return Err(());
+            }
             // the host future lane (phase 4): an async host fn's call
             // mints the cold engine-woven frame over `__start`'s state
             // cell — the weave owns the call site

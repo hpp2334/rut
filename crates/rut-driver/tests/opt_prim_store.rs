@@ -630,10 +630,14 @@ fn version_gate_rejects_stale_artifacts() {
     // survivors renumber dense — a v36 artifact's float-member ids
     // decode two rows off); v38 is the manifest gate's origin marker —
     // the three re-export row kinds gain one bool (`gated_origin`),
-    // so a v37 artifact's rows decode without the bit
+    // so a v37 artifact's rows decode without the bit; v39 is the
+    // intrinsic surface byte — each `SurfaceFn` row gains one linkage
+    // byte at its tail (after `gated_origin`), each `SurfaceType` row
+    // one at its tail, so a v38 row decodes the byte as the next row's
+    // first byte
     assert_eq!(
-        VERSION, 38,
-        "the origin marker owns this VERSION bump (v37 is the vocabulary amendment v3's)"
+        VERSION, 39,
+        "the intrinsic surface byte owns this VERSION bump (v38 is the manifest gate's origin marker)"
     );
     let out = compiled(
         "gate",

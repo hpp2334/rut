@@ -12,6 +12,8 @@
 
 use super::*;
 
+mod api;
+
 /// Inclusive bounds of an integer primitive, as exact mathematical values.
 fn int_bounds(p: PrimTy) -> (i128, i128) {
     match p {

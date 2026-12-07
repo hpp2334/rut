@@ -261,6 +261,25 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             aregs.push(self.last_reg);
         }
         self.subst = saved_subst;
+        // the v36 intrinsic table: an engine-implemented member lowers at
+        // the call site from the surface linkage (no body exists here)
+        if self.ctx.extern_inherents[ih].is_intrinsic {
+            let owner = dname.unwrap_or_else(|| self.ctx.types.type_at(rt).name);
+            match self.lower_intrinsic_method(owner, name, Some(rreg), &aregs, &ptys, ret_ty, sp) {
+                Some(r) => return r,
+                None => {
+                    self.ctx.err(
+                        sp,
+                        format!(
+                            "`{}::{}` has no intrinsic lowering",
+                            self.ctx.name(owner),
+                            self.ctx.name(name)
+                        ),
+                    );
+                    return Err(());
+                }
+            }
+        }
         let dst = if ret_ty == TY_NIL {
             None
         } else {
@@ -805,6 +824,33 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                         self.ctx.type_name(proj.ptys[i])
                     ),
                 );
+            }
+        }
+        // the v36 intrinsic table: the static (type-qualified) member
+        // lowers from the surface linkage; `Weak::new` and
+        // `StackTrace::capture` are the members that arrive here.
+        if self.ctx.extern_inherents[ih].is_intrinsic {
+            let mname = self.ctx.extern_inherents[ih].methods[midx].name;
+            let owner =
+                dname.unwrap_or_else(|| self.ctx.types.type_at(self_ty.unwrap_or(TY_NIL)).name);
+            let (recv, cargs, cptys) = if has_self && aregs.len() == proj.ptys.len() {
+                (Some(aregs[0]), &aregs[1..], &proj.ptys[1..])
+            } else {
+                (None, aregs.as_slice(), proj.ptys.as_slice())
+            };
+            match self.lower_intrinsic_method(owner, mname, recv, cargs, cptys, proj.ret, sp) {
+                Some(r) => return r,
+                None => {
+                    self.ctx.err(
+                        sp,
+                        format!(
+                            "`{}::{}` has no intrinsic lowering",
+                            self.ctx.name(owner),
+                            self.ctx.name(mname)
+                        ),
+                    );
+                    return Err(());
+                }
             }
         }
         // the mirror request carries no interface origins: the owner-side

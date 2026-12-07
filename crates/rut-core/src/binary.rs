@@ -74,6 +74,30 @@ pub enum ConstVal {
     TypeId(TypeId),
 }
 
+/// The declaration's linkage as it crosses a surface (v39). `Plain` is
+/// an ordinary source declaration; `Host` is the embedder's linkage
+/// (`host.is_some()` still marks the registration row); `Intrinsic` is
+/// the engine's — the declaring package implements it and the consumer
+/// lowers the call site from this flag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SurfaceLinkage {
+    Plain = 0,
+    Host = 1,
+    Intrinsic = 2,
+}
+
+impl SurfaceLinkage {
+    /// The wire byte's meaning; a bad tag is a decode error.
+    pub fn from_tag(t: u8) -> Option<SurfaceLinkage> {
+        match t {
+            0 => Some(SurfaceLinkage::Plain),
+            1 => Some(SurfaceLinkage::Host),
+            2 => Some(SurfaceLinkage::Intrinsic),
+            _ => None,
+        }
+    }
+}
+
 /// One exported function in a module's surface: the usable name, its
 /// signature, and its module-local id. Names are
 /// [`IdentId`]s into the surface's own [`Surface::names`] interner — a
@@ -114,6 +138,9 @@ pub struct SurfaceFn {
     /// `builtin` gate's origin law — a re-export is the declared door,
     /// whatever spelling imports it). False on every other row.
     pub gated_origin: bool,
+    /// the declaration's linkage (v39) — `Intrinsic` marks the engine's
+    /// bodyless surface rows; the consumer lowers them from the table.
+    pub linkage: SurfaceLinkage,
 }
 
 /// One exported constant in a module's surface — core's `math::PI` and
@@ -162,6 +189,9 @@ pub struct SurfaceType {
     /// `gated_origin` spells; the importing unit binds the row only
     /// when its OWN manifest declares the capability.
     pub gated_origin: bool,
+    /// the declaration's linkage (v39) — a type's members inherit it;
+    /// `Intrinsic` types carry the engine's private hidden slot.
+    pub linkage: SurfaceLinkage,
 }
 
 /// One exported trait declaration (trait impls may live in
@@ -1013,7 +1043,14 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// source, they just re-compile.
 /// `RUTC` is the compiler/VM value wire and the wasm handoff — never a
 /// file artifact and never a `.rutbundle` member.
-pub const VERSION: u32 = 38;
+/// v39: the intrinsic surface byte — each `SurfaceFn` row gains one
+/// linkage byte at its tail (after `gated_origin`), and each
+/// `SurfaceType` row gains one before its `impls` count.
+/// A v38 row would decode the byte as the next row's first byte,
+/// so every stale artifact refuses with the standard version error;
+/// the recipe is re-pack + re-tag + `rut install` re-pin; std zips
+/// are source, they just re-compile.
+pub const VERSION: u32 = 39;
 
 pub fn encode(prog: &Program) -> Vec<u8> {
     let mut e = Enc::default();
@@ -1306,6 +1343,8 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
         // v38: the manifest gate's origin bit (a re-export of a gated
         // surface)
         e.u8(f.gated_origin as u8);
+        // v39: the linkage byte
+        e.u8(f.linkage as u8);
     }
     // consts: raw scalar payloads (`ConstRaw` materializes them)
     e.u32(s.consts.len() as u32);
@@ -1352,6 +1391,8 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
             }
             None => e.u8(0),
         }
+        // v39: the linkage byte (before the impls count)
+        e.u8(t.linkage as u8);
         // v29: the head's crossable declared impl rows
         e.u32(t.impls.len() as u32);
         for imp in &t.impls {
@@ -1906,6 +1947,9 @@ fn decode_surface(
         let host = if d.u8()? != 0 { Some(name(d)?) } else { None };
         let type_params = d.u32()?;
         let gated_origin = d.u8()? != 0;
+        let tag = d.u8()?;
+        let linkage = SurfaceLinkage::from_tag(tag)
+            .ok_or_else(|| format!("bad surface linkage tag {tag}"))?;
         s.funcs.push(SurfaceFn {
             name: fname,
             params,
@@ -1916,6 +1960,7 @@ fn decode_surface(
             host,
             type_params,
             gated_origin,
+            linkage,
         });
     }
     // consts
@@ -1961,6 +2006,9 @@ fn decode_surface(
         }
         let scope = if d.u8()? != 0 { Some(d.u16()?) } else { None };
         let owner = if d.u8()? != 0 { Some(name(d)?) } else { None };
+        let tag = d.u8()?;
+        let linkage = SurfaceLinkage::from_tag(tag)
+            .ok_or_else(|| format!("bad surface linkage tag {tag}"))?;
         let nimpls = d.u32()? as usize;
         let mut impls = Vec::with_capacity(nimpls);
         for _ in 0..nimpls {
@@ -1976,6 +2024,7 @@ fn decode_surface(
             owner,
             impls,
             gated_origin,
+            linkage,
         });
     }
     // exported generic fns
@@ -3599,6 +3648,7 @@ mod tests {
             host: None,
             type_params: 0,
             gated_origin: false,
+            linkage: SurfaceLinkage::Plain,
         });
         // a host row: the async lane + the registration name (decl and
         // native modules only)
@@ -3612,6 +3662,7 @@ mod tests {
             host: Some(p.interner.intern("rt::sleep")),
             type_params: 0,
             gated_origin: false,
+            linkage: SurfaceLinkage::Host,
         });
         p.surface.consts.push(SurfaceConst {
             name: pi,
@@ -3630,6 +3681,7 @@ mod tests {
             owner: None,
             impls: Vec::new(),
             gated_origin: false,
+            linkage: SurfaceLinkage::Plain,
         });
         p.surface.ifaces.push(SurfaceIface {
             local: 0,
@@ -3685,6 +3737,7 @@ mod tests {
             owner: None,
             impls: vec![obj_packed],
             gated_origin: false,
+            linkage: SurfaceLinkage::Plain,
         });
         p.surface.ifaces.push(SurfaceIface {
             local: 0,
@@ -3712,6 +3765,43 @@ mod tests {
     }
 
     #[test]
+    fn surface_linkage_round_trips_and_validates() {
+        // v39: the linkage byte on both row kinds — intrinsic survives
+        // encode → decode, and an unknown tag never decodes.
+        let mut p = sample();
+        let point = p.interner.lookup("Point").unwrap();
+        let marker = p.interner.intern("marker");
+        p.surface.funcs.push(SurfaceFn {
+            name: marker,
+            params: vec![],
+            ret: TY_NIL,
+            local: 0,
+            scope: None,
+            is_async: false,
+            host: None,
+            linkage: SurfaceLinkage::Intrinsic,
+        });
+        p.surface.types = p.types.types[boot_len() as usize..].to_vec();
+        p.surface.scope_blocks.push((7, 0));
+        p.surface.type_exports.push(SurfaceType {
+            name: point,
+            local: 0,
+            is_generic: false,
+            params: Vec::new(),
+            scope: None,
+            owner: None,
+            impls: Vec::new(),
+            linkage: SurfaceLinkage::Intrinsic,
+        });
+        p.surface.names = p.interner.clone();
+        let q = decode(&encode(&p)).expect("decode");
+        assert_eq!(q.surface.funcs[0].linkage, SurfaceLinkage::Intrinsic);
+        assert_eq!(q.surface.type_exports[0].linkage, SurfaceLinkage::Intrinsic);
+        assert!(SurfaceLinkage::from_tag(3).is_none());
+        assert!(SurfaceLinkage::from_tag(255).is_none());
+    }
+
+    #[test]
     fn decode_rejects_out_of_range_surface_ids() {
         // a bad binary never reaches the VM: every surface id is
         // validated against the tables the binary carries
@@ -3726,6 +3816,7 @@ mod tests {
             host: None,
             type_params: 0,
             gated_origin: false,
+            linkage: SurfaceLinkage::Plain,
         });
         assert!(decode(&encode(&p)).is_err(), "name id outside the interner");
 
@@ -3760,6 +3851,7 @@ mod tests {
             owner: None,
             impls: Vec::new(),
             gated_origin: false,
+            linkage: SurfaceLinkage::Plain,
         });
         // the producer's law: the surface's names ARE the program's
         p.surface.names = p.interner.clone();
@@ -3792,6 +3884,7 @@ mod tests {
             owner: None,
             impls: Vec::new(),
             gated_origin: false,
+            linkage: SurfaceLinkage::Plain,
         });
         p.surface.names = p.interner.clone();
         let q = decode(&encode(&p)).expect("a boot-scoped alias is a lawful type export");
