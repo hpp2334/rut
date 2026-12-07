@@ -2,10 +2,9 @@
 //! keyed by the lock's own `(name, sha, url)` triple. No law inside —
 //! `put` composes the driver's hashing door and the map answers exact
 //! keys (a different sha misses: the pin gate by construction). The
-//! body a read answers follows the same kind law as
-//! [`rut_driver::FileDepot`] (the url's artifact kind picks
-//! [`rut_driver::DepBody`]): a `.zip` url carries its staged tree,
-//! anything else the compiled artifact bytes.
+//! body a read answers is the staged tree — the source zip's entries
+//! laid flat — the one body every artifact carries now that the wire
+//! is source-only.
 //!
 //! Call sites: the embedder worlds, the tests' primed fixtures, and
 //! the interim pack lanes' closed worlds (install's validate lane
@@ -19,10 +18,10 @@
 
 use std::collections::BTreeMap;
 
-use rut_driver::{DepBody, DepEntry, Depot, DepotError, EntryMeta};
+use rut_driver::{DepEntry, Depot, DepotError, EntryMeta};
 
 /// One held row: the vouching record, the artifact bytes, and the
-/// unpacked tree (a `.zip` url's body source).
+/// staged tree (every url's body source).
 type Row = (EntryMeta, Vec<u8>, Vec<(String, Vec<u8>)>);
 
 /// The closed-world depot — a plain map, keyed `(name, sha, url)`.
@@ -59,19 +58,19 @@ impl MemDepot {
 
 impl Depot for MemDepot {
     /// The map's exact `(name, sha, url)` — a different sha misses (the
-    /// pin gate by construction). The body follows the url's kind. The
+    /// pin gate by construction). The body is the staged tree. The
     /// ORIGIN is the closed world's own key: the url IS the identity
     /// (the lock's map is keyed by it), so the seam answers the url.
     fn entry(&self, name: &str, sha: &str, url: &str) -> Option<DepEntry> {
         let (meta, artifact, tree) =
             self.0
                 .get(&(name.to_string(), sha.to_string(), url.to_string()))?;
-        let body = if meta.format() == "zip" {
-            DepBody::Source(tree.clone())
-        } else {
-            DepBody::Compiled(artifact.clone())
-        };
-        Some(DepEntry::new(meta.clone(), body, url.to_string()))
+        Some(DepEntry::new(
+            meta.clone(),
+            tree.clone(),
+            artifact.len(),
+            url.to_string(),
+        ))
     }
 
     /// The map insert — the sha derives here ([`EntryMeta::of`]) and

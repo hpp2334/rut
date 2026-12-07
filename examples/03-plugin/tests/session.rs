@@ -1,7 +1,7 @@
 //! The example's gate: drive the moderator through the typed `Plugin`
 //! surface and assert the exact transcript — `cargo test --workspace`
 //! runs it. The plugin loads from a module directory (`plugin/rut.jsonc`)
-//! and from a packed `.rutbundle`; both forms must behave
+//! and from a packed `.zip`; both forms must behave
 //! identically.
 
 use std::path::Path;
@@ -32,10 +32,7 @@ fn pack_seeded() -> Result<Vec<u8>, String> {
         let bytes = std::fs::read(dist.join(artifact)).map_err(|e| {
             format!("the committed artifact is the depot — cannot read {artifact}: {e}")
         })?;
-        let tree = match rut_native::cache_ext(url) {
-            ".zip" => rut_driver::bundle::read_srczip(&bytes).map_err(|e| format!("{url}: {e}"))?,
-            _ => rut_driver::bundle::parse_bundle(&bytes).expect("parse the bundle"),
-        };
+        let tree = rut_driver::bundle::read_srczip(&bytes).map_err(|e| format!("{url}: {e}"))?;
         let spec = artifact
             .rsplit_once('.')
             .map(|(stem, _)| stem.to_string())
@@ -47,7 +44,6 @@ fn pack_seeded() -> Result<Vec<u8>, String> {
     // the packer over the primed depot: the url rows resolve through
     // `FileDepot::entry` — cache-only by construction
     rut_driver::Packer::builder(&fs, &depot)
-        .mode(rut_driver::PackMode::Bin)
         .build()
         .pack(&d.to_string_lossy())
         .map(|packed| packed.bytes().to_vec())
@@ -97,10 +93,7 @@ fn prime_project_cache() {
             let bytes = std::fs::read(dist.join(artifact)).unwrap_or_else(|e| {
                 panic!("the committed artifact is the depot — {artifact}: {e}")
             });
-            let tree = match rut_native::cache_ext(url) {
-                ".zip" => rut_driver::bundle::read_srczip(&bytes).expect("unzip the source zip"),
-                _ => rut_driver::bundle::parse_bundle(&bytes).expect("parse the bundle"),
-            };
+            let tree = rut_driver::bundle::read_srczip(&bytes).expect("unzip the source zip");
             depot
                 .put(spec, url, &bytes, &tree)
                 .expect("prime the depot");
@@ -152,11 +145,11 @@ fn moderated_session_transcript() {
 }
 
 #[test]
-fn bundle_form_matches_the_directory() {
-    // pack the same directory, load the bundle, run the same session
+fn zip_form_matches_the_directory() {
+    // pack the same directory, load the source zip, run the same session
     let bytes = pack_seeded().unwrap();
     let dir = rut_testkit::Scratch::new("03-plugin-test");
-    let path = dir.join("plugin.rutbundle");
+    let path = dir.join("plugin.zip");
     std::fs::write(&path, &bytes).unwrap();
     let mut p = Plugin::load(&path, &limits()).unwrap();
     let (lines, total) = session(&mut p);
@@ -173,35 +166,38 @@ fn packing_is_deterministic() {
 }
 
 #[test]
-fn bad_bundles_are_refused_at_load() {
+fn bad_packs_are_refused_at_load() {
     let base = rut_testkit::Scratch::new("03-plugin-ref");
 
-    // unknown format_version — refused before anything else is read
-    let manifest = r#"{"format": "rutbundle", "format_version": 99, "name": "plugin"}"#;
-    let bytes = rut_driver::bundle::write_bundle(&[
-        ("rut.jsonc".to_string(), manifest.as_bytes().to_vec()),
-        ("mod.rut".to_string(), b"fn x() {} \n".to_vec()),
-    ])
-    .unwrap();
-    let path = base.join("v99.rutbundle");
-    std::fs::write(&path, &bytes).unwrap();
-    let err = match Plugin::load(&path, &limits()) {
-        Err(e) => e,
-        Ok(_) => panic!("unknown format_version must refuse"),
-    };
-    assert!(err.msg.contains("format_version"), "{}", err.msg);
-
-    // a corrupted payload byte fails the CRC check
+    // a truncated zip — no end-of-central-directory — refuses at the
+    // source-zip decode, before anything else is read
     let mut bytes = pack_seeded().unwrap();
-    let at = 30 + r#"{"format": "rutbundle","#.len();
-    bytes[at] ^= 0x01;
-    let path = base.join("corrupt.rutbundle");
+    bytes.truncate(bytes.len() / 2);
+    let path = base.join("truncated.zip");
     std::fs::write(&path, &bytes).unwrap();
     let err = match Plugin::load(&path, &limits()) {
         Err(e) => e,
-        Ok(_) => panic!("a corrupted bundle must refuse"),
+        Ok(_) => panic!("a truncated zip must refuse"),
     };
-    assert!(err.msg.contains("CRC"), "{}", err.msg);
+    assert!(err.msg.contains("srczip"), "{}", err.msg);
+
+    // a file that is not a zip at all refuses the same way
+    let path = base.join("not-a-zip.zip");
+    std::fs::write(&path, b"definitely not a zip").unwrap();
+    let err = match Plugin::load(&path, &limits()) {
+        Err(e) => e,
+        Ok(_) => panic!("a non-zip file must refuse"),
+    };
+    assert!(err.msg.contains("srczip"), "{}", err.msg);
+
+    // a path that is neither a directory nor a `.zip` refuses by shape
+    let path = base.join("plugin.txt");
+    std::fs::write(&path, b"not a plugin").unwrap();
+    let err = match Plugin::load(&path, &limits()) {
+        Err(e) => e,
+        Ok(_) => panic!("a non-zip file name must refuse"),
+    };
+    assert!(err.msg.contains("`.zip`"), "{}", err.msg);
 }
 
 #[test]

@@ -21,7 +21,7 @@ fn warm(base: &Path) -> rut_native::MemDepot {
         let artifact = url.rsplit('/').next().unwrap_or_default();
         let bytes = std::fs::read(dist.join(artifact))
             .unwrap_or_else(|e| panic!("the committed artifact is the depot — {artifact}: {e}"));
-        let tree = tree_of(url, &bytes);
+        let tree = tree_of(&bytes);
         depot
             .put(spec, url, &bytes, &tree)
             .expect("prime the depot");
@@ -30,13 +30,9 @@ fn warm(base: &Path) -> rut_native::MemDepot {
 }
 
 /// The staged tree a dep artifact rides: a source zip's entries via
-/// the driver's pure reader, a bundle's entries via the container
-/// parse — laid verbatim.
-fn tree_of(url: &str, bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
-    match rut_native::cache_ext(url) {
-        ".zip" => rut_driver::bundle::read_srczip(bytes).expect("unzip the source zip"),
-        _ => rut_driver::bundle::parse_bundle(bytes).expect("parse the bundle"),
-    }
+/// the driver's pure reader — laid verbatim.
+fn tree_of(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
+    rut_driver::bundle::read_srczip(bytes).expect("unzip the source zip")
 }
 
 fn load() -> rut_driver::Bundle {
@@ -45,7 +41,6 @@ fn load() -> rut_driver::Bundle {
     let fs = rut_native::Disk::new();
     let key = base.to_string_lossy().into_owned();
     let packed = rut_driver::Packer::builder(&fs, &depot)
-        .mode(rut_driver::PackMode::Bin)
         .build()
         .pack(&key)
         .expect("pack the module dir");

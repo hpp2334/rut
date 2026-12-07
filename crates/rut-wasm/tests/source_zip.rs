@@ -1,6 +1,6 @@
-//! The compiled-bundle mount from BYTES: the driver's bundle walk over
-//! an in-memory archive, no filesystem at load — a decoded `.rutc`
-//! root, its compiled groups, and a run through the same `Vm` path
+//! The source-zip mount from BYTES: the driver's source walk over an
+//! in-memory archive, no filesystem at load — a source root, its
+//! embedded source groups, and a run through the same `Vm` path
 //! `RutEngine::run` drives. No rut-wasm API is exercised here: the
 //! test composes the driver's mount, the native pack (host-side — the
 //! wasm lane cannot pack) and the vm's verify/run shapes, which is the
@@ -8,9 +8,9 @@
 
 use std::rc::Rc;
 
-/// A tiny linkable world (root + one compiled dep), packed.
+/// A tiny linkable world (root + one dep), packed as a source zip.
 fn pack_world() -> Vec<u8> {
-    let base = rut_testkit::Scratch::new("wasm-bundle");
+    let base = rut_testkit::Scratch::new("wasm-source-zip");
     let lib = base.join("lib");
     std::fs::create_dir_all(lib.join("src")).unwrap();
     std::fs::write(lib.join("rut.jsonc"), r#"{"name": "lib"}"#).unwrap();
@@ -34,7 +34,6 @@ fn pack_world() -> Vec<u8> {
     let fs = rut_native::Disk::new();
     let depot = rut_native::MemDepot::new();
     rut_driver::Packer::builder(&fs, &depot)
-        .mode(rut_driver::PackMode::Bin)
         .build()
         .pack(&app.to_string_lossy())
         .expect("pack")
@@ -43,30 +42,31 @@ fn pack_world() -> Vec<u8> {
 }
 
 #[test]
-fn compiled_bundle_mounts_from_bytes_and_runs() {
+fn source_zip_mounts_from_bytes_and_runs() {
     let bytes = pack_world();
-    // the mount: bytes in, no fs — decode once, the program's reads
-    // answer what mounted
+    // the mount: bytes in, no fs — the source tree stages once, the
+    // program's reads answer what mounted
     let bundle = rut_driver::Bundle::parse(&bytes).expect("load");
     assert_eq!(bundle.root(), "app");
-    // the root and its dep mounted as compiled bodies — decoded
-    // programs, not sources (a compiled body carries NO src). The dep
-    // group mounts under its content identity, so the lookup goes by
-    // the bare name half
+    // the root and its dep mounted as SOURCE bodies — the packed source
+    // is the body. The dep group mounts under its content identity, so
+    // the lookup goes by the bare name half
     let app = bundle
         .pkgs()
         .iter()
         .find(|p| p.name() == "app")
         .expect("the root mounted");
-    assert!(app.src().is_empty(), "decoded programs, not sources");
+    assert!(
+        app.src().contains("entry fn main"),
+        "source bodies, not binaries"
+    );
     let lib = bundle
         .pkgs()
         .iter()
         .find(|p| rut_driver::bundle::parse_identity(p.name()).map(|(n, _)| n) == Some("lib"))
         .expect("the lib group mounted");
-    assert!(lib.src().is_empty(), "decoded programs, not sources");
-    // the ordinary pipeline takes over: compose the program (the
-    // compiled-mount arm rebases and pushes), link, verify, run
+    assert!(lib.src().contains("fn four"), "source bodies, not binaries");
+    // the ordinary pipeline takes over: compose the program and compile
     let mut program = rut_driver::Bundle::builder();
     for p in bundle.pkgs() {
         program = program.pkg(p.clone());

@@ -29,9 +29,9 @@
 //!   host bodies, no compile, no emission — exactly the shape a
 //!   hand-mounted world composes against; the root's `[dev-deps]`
 //!   mounts too). [`dir_pkgs`] rides the
-//!   driver's Packer — the Source-mode pack stages the closure
+//!   driver's Packer — the source pack stages the closure
 //!   without compiling over an empty closed-world [`MemDepot`], and
-//!   `rut_driver::Bundle::parse_srczip` answers the program value.
+//!   `rut_driver::Bundle::parse` answers the program value.
 //! - [`default_out_path`] — the conventional pack output path.
 //!
 //! The wasm hosts (`rut-wasm`, the demo page) mount in memory and
@@ -52,6 +52,5 @@ pub use home::rut_home;
 pub use mem_depot::MemDepot;
 pub use pack::default_out_path;
 pub use remote::HttpRemote;
-pub use rut_driver::bundle::cache_ext;
 pub use source::Disk;
 pub use walk::{dir_pkgs, tree_dir, tree_pkg};
