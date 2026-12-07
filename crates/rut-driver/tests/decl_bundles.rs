@@ -240,6 +240,8 @@ fn the_real_tree_host_pkgs_pack_and_load() {
             rut_driver::Bundle::parse(&bytes).unwrap_or_else(|e| panic!("load rut/{name}: {e}"));
         assert_eq!(session.root(), name);
         // every real host pkg mounts its rows under the bare-name scope
+        // (the core_host shim carries the ENGINE tree's own bytes — the
+        // mount law's identity adoption sets the marker for it)
         let mounted = host_ctx(pkg_named(&session, name)).is_mounted(name);
         assert!(mounted, "rut/{name}: the root mounts as host rows");
     }

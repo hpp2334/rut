@@ -64,6 +64,21 @@ pub const CORE_HOST_FILES: &[(&str, &str)] = &[
     ("src/core.d.rut", CORE_HOST_DECL),
 ];
 
+/// The embedded tree's source fingerprint — the mount law's identity
+/// key: the std cut and the store mirror carry the same bytes through
+/// other doors, and the mount ADOPTS the engine marker for them; a
+/// forged variant's fingerprint diverges and the variant never gains
+/// the core-only exemptions. Computed over the src files (the root
+/// body + every declared child), sorted.
+pub(crate) fn source_fp(files: &[(&str, &str)]) -> String {
+    crate::bundle::identity::fp16_of_tree(
+        &files
+            .iter()
+            .map(|(p, t)| ((*p).to_string(), (*t).as_bytes().to_vec()))
+            .collect::<Vec<_>>(),
+    )
+}
+
 /// The mounted `core` lib: its root body, its declared child modules,
 /// and its parsed manifest (the `core_host` dep).
 pub(crate) fn core_pkg() -> Mounted {
@@ -101,6 +116,7 @@ pub(crate) fn core_pkg() -> Mounted {
         },
         mods,
         manifest,
+        engine_core: true,
         ..Default::default()
     }
 }
@@ -114,5 +130,6 @@ pub(crate) fn core_host_pkg() -> Mounted {
         .expect("the embedded core_host surface lowers");
     m.spec = CORE_HOST_PKG.to_string();
     m.manifest = manifest;
+    m.engine_core = true;
     m
 }

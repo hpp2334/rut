@@ -745,3 +745,101 @@ entry fn main() -> u32 {
         out.diags
     );
 }
+
+// ---- the exemption's identity: the gates key on the ENGINE-MOUNTED
+// core tree's marker, never the user-controlled spec string — a pkg
+// merely NAMED core/core_host is the mount law's refusal, and the
+// real tree keeps every exemption (the pins above stay green) ----
+
+/// P7: a root pkg merely NAMED `core` — it carries no engine marker,
+/// so the core-only exemptions never apply to it: the raw-row use
+/// refuses with the namespace diagnostic (the fake cannot even pull
+/// the real tree out of the world by name — the auto-offer honors the
+/// first claim, and the gates treat the claimant as what it is).
+#[test]
+fn a_root_pkg_named_core_gains_no_exemption() {
+    let src = r#"
+use core_host::{ reflect_type_name };
+
+entry fn main() -> u32 {
+    return reflect_type_name(0);
+}
+"#;
+    let out = match rut_driver::Session::builder()
+        .bundle(
+            rut_driver::BundleBuilder::module("core", src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("core", &["core_host"]))
+                .build(),
+        )
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    };
+    assert!(
+        out.diags.iter().all(|d| d.msg
+            == "`core_host::reflect_*` is engine plumbing — only core and core_host may spell it"),
+        "the forged name gains no exemption: {:?}",
+        out.diags
+    );
+    assert!(
+        !out.diags.is_empty(),
+        "the forged-name world refuses: {:?}",
+        out.diags
+    );
+}
+
+/// P7b: the same forgery as a wrapping dep named `core` consumed by an
+/// ordinary undeclared app — the wrapping unit is non-exempt, its raw
+/// row use refuses, and the chain never composes.
+#[test]
+fn a_wrapping_dep_named_core_gains_no_exemption() {
+    let dep_src = "pub use core_host::{ reflect_type_name };\n";
+    let root_src = r#"
+use core::{ reflect_type_name };
+
+entry fn main() -> u32 {
+    return reflect_type_name(0);
+}
+"#;
+    let world = rut_driver::BundleBuilder::module("app", root_src, Mode::Impl)
+        .manifest(rut_driver::Manifest::lib("app", &["core"]))
+        .pkg(
+            rut_driver::Pkg::builder("core", dep_src, Mode::Impl)
+                .manifest(rut_driver::Manifest::lib("core", &["core_host"]))
+                .build(),
+        )
+        .build();
+    let out = match rut_driver::Session::builder()
+        .bundle(world)
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    };
+    assert!(
+        out.diags.iter().all(|d| d.msg
+            == "`core_host::reflect_*` is engine plumbing — only core and core_host may spell it"),
+        "the forged wrapping dep gains no exemption: {:?}",
+        out.diags
+    );
+    assert!(
+        !out.diags.is_empty(),
+        "the forged-name world refuses: {:?}",
+        out.diags
+    );
+}

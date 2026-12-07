@@ -125,6 +125,9 @@ pub(super) struct UnitSrc {
     /// the manifest gate's per-pkg key this unit compiled with — the
     /// replay re-reads the same gate
     pub(super) builtin_reflect: bool,
+    /// whether this unit IS the engine-mounted core tree — the
+    /// exemption marker replayed with the rest
+    pub(super) engine_core: bool,
 }
 
 impl<'a> GraphCompiler<'a> {
@@ -696,6 +699,9 @@ impl<'a> GraphCompiler<'a> {
             // the manifest gate's per-pkg key: read off THIS unit's own
             // manifest
             module.manifest.builtin.reflect,
+            // the exemption marker: THIS unit is the engine-mounted
+            // core tree (the identity the core-only gates key on)
+            module.engine_core,
         );
         for r in &out.requests {
             self.requests.push((spec.to_string(), r.clone()));
@@ -728,6 +734,7 @@ impl<'a> GraphCompiler<'a> {
                 own_uses,
                 foreign_uses: foreign_reexports,
                 builtin_reflect: module.manifest.builtin.reflect,
+                engine_core: module.engine_core,
             },
         );
         let idx = self.programs.len();
@@ -983,6 +990,14 @@ impl GraphCompiler<'_> {
             .session
             .resolve(spec)
             .map(|m| m.manifest.builtin.reflect)
+            .unwrap_or(false);
+        // the core-only exemptions' identity key: THIS unit is the
+        // engine-mounted core tree (the marker the embedded
+        // constructors set — never the user-controlled spec string)
+        let engine_mounted = self
+            .session
+            .resolve(spec)
+            .map(|m| m.engine_core)
             .unwrap_or(false);
         let mut ok = true;
         let mut own_uses: Vec<(String, String, String)> = Vec::new();
@@ -1260,8 +1275,7 @@ impl GraphCompiler<'_> {
             // manifest gate governs core::reflect; this governs
             // core_host's family)
             if dep_name == crate::core::CORE_HOST_PKG
-                && spec != crate::core::CORE_PKG
-                && spec != crate::core::CORE_HOST_PKG
+                && !engine_mounted
                 && names
                     .iter()
                     .any(|n| ast.name(n.ident).starts_with("reflect_"))

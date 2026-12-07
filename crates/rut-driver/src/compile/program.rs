@@ -143,6 +143,7 @@ pub(crate) fn compile_program_pre(
         std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>,
     )],
     builtin_reflect: bool,
+    engine_core: bool,
 ) -> ProgramOutput {
     compile_program_inner(
         parsed,
@@ -156,6 +157,7 @@ pub(crate) fn compile_program_pre(
         foreign_uses,
         dep_decls,
         builtin_reflect,
+        engine_core,
     )
 }
 
@@ -201,6 +203,7 @@ fn compile_program_inner(
         std::collections::BTreeMap<String, Vec<crate::mods::DeclRow>>,
     )],
     builtin_reflect: bool,
+    engine_core: bool,
 ) -> ProgramOutput {
     let fail = |diags: Vec<Diag>| ProgramOutput {
         diags,
@@ -269,6 +272,10 @@ fn compile_program_inner(
     // graph validation's gate) and the qualified dep-module walks
     // (`reflect_qualified_gate`) plus the ambient tree strip below
     ctx.builtin_reflect = builtin_reflect;
+    // the core-only exemptions' identity key: THIS unit is the
+    // engine-mounted core tree (the marker the embedded constructors
+    // set — never the user-controlled spec string)
+    ctx.engine_core = engine_core;
     // the file-module inputs (phase 3): the file layout + scope tree
     // this unit resolves against (flat for single-file packages)
     ctx.mods = mods.clone();
@@ -669,12 +676,11 @@ fn compile_program_inner(
                 bound_sites.insert((site.clone(), id));
                 // the core_host reflect family's namespace law (the
                 // binding half): the raw engine rows bind only inside
-                // core/core_host — a gated row (or any spelling) from
-                // another unit never imports them
+                // the engine-mounted core tree — the exemption is the
+                // identity marker, never the spec string
                 if *head == crate::core::CORE_HOST_PKG
                     && text.starts_with("reflect_")
-                    && ctx.own_spec != "core"
-                    && ctx.own_spec != "core_host"
+                    && !ctx.engine_core
                 {
                     diags.push(Diag::new(Span::new(0, 0), super::CORE_HOST_ROWS_MSG));
                     continue;

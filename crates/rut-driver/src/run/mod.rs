@@ -202,7 +202,24 @@ pub(crate) struct RutRun {
 pub(crate) fn host_pkg_ctx(pkgs: &[Mounted]) -> rut_vm::interp::HostPkgContext {
     let mut session = crate::session::Session::new();
     for pkg in pkgs {
-        let _ = session.mount(pkg.clone());
+        // the toolchain's own names are the engine's: the identity law
+        // (Session::mount's) applies at the distillation door too — the
+        // engine's own bytes ADOPT the marker; a forged variant (its
+        // fingerprint diverges) never distills, so its rows can never
+        // install themselves as the pre-bound core_host family
+        let mut pkg = pkg.clone();
+        if !pkg.engine_core
+            && (pkg.spec == crate::core::CORE_PKG || pkg.spec == crate::core::CORE_HOST_PKG)
+            && pkg.is_engine_tree()
+        {
+            pkg.engine_core = true;
+        }
+        if !pkg.engine_core
+            && (pkg.spec == crate::core::CORE_PKG || pkg.spec == crate::core::CORE_HOST_PKG)
+        {
+            continue;
+        }
+        let _ = session.mount(pkg);
     }
     session.host_pkg_context()
 }

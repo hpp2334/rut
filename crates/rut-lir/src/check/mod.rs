@@ -820,6 +820,11 @@ pub struct Ctx<'a> {
     /// both spellings: the use lines (the driver's gate) and the
     /// qualified dep-module walks (`Ctx::reflect_qualified_gate`).
     pub builtin_reflect: bool,
+    /// THIS unit is the engine-mounted core tree (the embedded
+    /// constructors' marker, carried from the mount) — the core-only
+    /// exemptions' identity key: a pkg merely NAMED `core`/`core_host`
+    /// carries no marker and never gains the exemptions.
+    pub engine_core: bool,
     /// The module inputs (phase 3): the file layout + scope tree this
     /// compilation resolves against. Flat by default — a single-file
     /// package resolves exactly as before.
@@ -1150,6 +1155,7 @@ impl<'a> Ctx<'a> {
             allow_uses: false,
             own_spec: String::new(),
             builtin_reflect: false,
+            engine_core: false,
             mods: ModInputs::flat(),
             cur_mod: String::new(),
             use_sites: std::collections::HashMap::new(),
@@ -1201,7 +1207,10 @@ impl<'a> Ctx<'a> {
     /// puts it in place of its ordinary miss diagnostic (the keyword's
     /// own lowering and every name terminal check it the same way).
     pub fn builtin_spelling_err(&self, n: IdentId) -> Option<String> {
-        if self.own_spec == "core" || self.own_spec == "core_host" {
+        // the exemption follows the engine-mounted core tree's
+        // identity (see core_host_reflect_spelling_err) — never the
+        // spec string
+        if self.engine_core {
             return None;
         }
         self.name(n).starts_with("__builtin_").then(|| {
