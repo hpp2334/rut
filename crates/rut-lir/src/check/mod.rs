@@ -1209,6 +1209,26 @@ impl<'a> Ctx<'a> {
         })
     }
 
+    /// The core_host reflect family's namespace law (the `__builtin_*`
+    /// law's twin): the raw identity rows are engine plumbing — the
+    /// spelling is core/core_host's alone (invariant 9: the u32 is the
+    /// compiler's/engine's internal representation). The manifest gate
+    /// governs `core::reflect`; this governs `core_host`'s
+    /// `reflect_*` family — a `builtin.reflect`-declared unit still
+    /// cannot spell the rows. `head` is the use row's spelled head
+    /// (`None` on a decl claim — a user's own `reflect_*` name is an
+    /// ordinary name).
+    pub fn core_host_reflect_spelling_err(&self, head: Option<&str>, n: IdentId) -> Option<String> {
+        if self.own_spec == "core" || self.own_spec == "core_host" {
+            return None;
+        }
+        let from_core_host = head.map(|h| h == "core_host").unwrap_or(false);
+        (from_core_host && self.name(n).starts_with("reflect_")).then(|| {
+            "`core_host::reflect_*` is engine plumbing — only core and core_host may spell it"
+                .to_string()
+        })
+    }
+
     /// The manifest gate's qualified spellings (`core::reflect::..` — a
     /// call or value head with NO `use` line): the same per-pkg gate
     /// the use lines answer, keyed on this unit's own manifest

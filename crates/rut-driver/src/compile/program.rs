@@ -667,6 +667,18 @@ fn compile_program_inner(
             let row_scope = f.scope.unwrap_or(dep_scope);
             for (site, id) in sites {
                 bound_sites.insert((site.clone(), id));
+                // the core_host reflect family's namespace law (the
+                // binding half): the raw engine rows bind only inside
+                // core/core_host — a gated row (or any spelling) from
+                // another unit never imports them
+                if *head == crate::core::CORE_HOST_PKG
+                    && text.starts_with("reflect_")
+                    && ctx.own_spec != "core"
+                    && ctx.own_spec != "core_host"
+                {
+                    diags.push(Diag::new(Span::new(0, 0), super::CORE_HOST_ROWS_MSG));
+                    continue;
+                }
                 // the manifest gate's origin law: a row re-laid from
                 // core's reflect module IS the capability — the
                 // importing unit binds it only when its OWN manifest

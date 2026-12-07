@@ -28,7 +28,7 @@ use rut_lexer::span::Span;
 
 use rut_ast::{Ast, ItemRef, Vis};
 
-use crate::compile::{Seeds, REFLECT_GATE_MSG};
+use crate::compile::{Seeds, CORE_HOST_ROWS_MSG, REFLECT_GATE_MSG};
 use crate::session::{MountedBody, Session};
 
 /// A resolved module: the claim ticket into the walk's tables — the
@@ -1247,10 +1247,27 @@ impl GraphCompiler<'_> {
                     || names.iter().any(|n| ast.name(n.ident) == "reflect"))
             {
                 self.diags.extend(attribute_diags(
-                    vec![Diag::new(
-                        span,
-                        "`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc",
-                    )],
+                    vec![Diag::new(span, REFLECT_GATE_MSG)],
+                    spec,
+                    layout,
+                ));
+                ok = false;
+                continue;
+            }
+            // the core_host reflect family's namespace law (the use
+            // line): the raw identity rows are engine plumbing — the
+            // spelling is core/core_host's alone, flag or no flag (the
+            // manifest gate governs core::reflect; this governs
+            // core_host's family)
+            if dep_name == crate::core::CORE_HOST_PKG
+                && spec != crate::core::CORE_PKG
+                && spec != crate::core::CORE_HOST_PKG
+                && names
+                    .iter()
+                    .any(|n| ast.name(n.ident).starts_with("reflect_"))
+            {
+                self.diags.extend(attribute_diags(
+                    vec![Diag::new(span, CORE_HOST_ROWS_MSG)],
                     spec,
                     layout,
                 ));

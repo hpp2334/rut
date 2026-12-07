@@ -612,3 +612,136 @@ fn the_compiled_dep_lane_gates_the_reexport_origin() {
         "the door ladder through the compiled re-export failed at step {v}"
     );
 }
+
+// ---- the core_host reflect family: engine plumbing (invariant 9's
+// raw identity-u32 lane) — the rows spell only inside core/core_host,
+// flag or no flag; core's own internal spelling stays legal (every
+// door pin above compiles core's reflect.rut through this exact use
+// line), and the manifest-gated core::reflect path stays green ----
+
+/// The reviewer's probe: a plain `core_host` dep, no `builtin` table,
+/// the raw row called — the namespace law refuses at the use line.
+#[test]
+fn the_core_host_reflect_rows_refuse_outside_core() {
+    let manifest = rut_driver::Manifest::lib("app", &["core_host"]);
+    let src = r#"
+use core_host::{ reflect_type_name };
+
+entry fn main() -> u32 {
+    return reflect_type_name(0);
+}
+"#;
+    let out = match rut_driver::Session::builder()
+        .bundle(
+            rut_driver::BundleBuilder::module("app", src, Mode::Impl)
+                .manifest(manifest)
+                .build(),
+        )
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    };
+    assert_eq!(out.diags.len(), 1, "one diag: {:?}", out.diags);
+    assert!(
+        out.diags[0].msg
+            == "`core_host::reflect_*` is engine plumbing — only core and core_host may spell it",
+        "the namespace law's diagnostic: {:?}",
+        out.diags
+    );
+}
+
+/// The control: plain core_host rows bind for a declaring dep exactly
+/// as before — the family gate names `reflect_*`, not core_host.
+#[test]
+fn plain_core_host_rows_still_bind() {
+    let manifest = rut_driver::Manifest::lib("app", &["core_host"]);
+    // the row binds and lowers (the box drops — plain core_host rows
+    // answer opaque, core's wrappers own the typed reads)
+    let src = r#"
+use core_host::{ capture_stacktrace };
+
+entry fn main() -> i32 {
+    capture_stacktrace();
+    return 0;
+}
+"#;
+    let out = rut_driver::Session::builder()
+        .bundle(
+            rut_driver::BundleBuilder::module("app", src, Mode::Impl)
+                .manifest(manifest)
+                .build(),
+        )
+        .build()
+        .compile()
+        .expect("compile");
+    assert!(out.graph.diags.is_empty(), "{:?}", out.graph.diags);
+}
+
+/// A user's own `reflect_*` name is an ordinary name — the family gate
+/// keys on the `core_host` head, never the name alone.
+#[test]
+fn a_users_own_reflect_named_fn_is_ordinary() {
+    let src = r#"
+fn reflect_helper(v: i32) -> i32 {
+    return v * 2;
+}
+
+entry fn main() -> i32 {
+    return reflect_helper(21);
+}
+"#;
+    let out = graph_of(src, false);
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+}
+
+/// The re-export route dies at the middle pkg: its own use line is
+/// the gated spelling, so a chain can never compose the rows.
+#[test]
+fn reexport_of_the_rows_refuses_at_the_middle_pkg() {
+    let dep_manifest = rut_driver::Manifest::lib("rows_dep", &["core_host"]);
+    let dep_src = "pub use core_host::{ reflect_type_name };\n";
+    let root_manifest = rut_driver::Manifest::lib("app", &["rows_dep"]);
+    let root_src = r#"
+use rows_dep::{ reflect_type_name };
+
+entry fn main() -> u32 {
+    return reflect_type_name(0);
+}
+"#;
+    let world = rut_driver::BundleBuilder::module("app", root_src, Mode::Impl)
+        .manifest(root_manifest)
+        .pkg(
+            rut_driver::Pkg::builder("rows_dep", dep_src, Mode::Impl)
+                .manifest(dep_manifest)
+                .build(),
+        )
+        .build();
+    let out = match rut_driver::Session::builder()
+        .bundle(world)
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    };
+    assert!(
+        out.diags.iter().any(|d| d.msg
+            == "`core_host::reflect_*` is engine plumbing — only core and core_host may spell it"),
+        "the middle pkg's own use line refuses: {:?}",
+        out.diags
+    );
+}

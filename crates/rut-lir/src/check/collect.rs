@@ -362,6 +362,13 @@ impl<'a> Ctx<'a> {
             self.err(sp, msg);
             return false;
         }
+        // the core_host reflect family's namespace law (the twin): the
+        // raw engine rows spell only inside core/core_host — a use of
+        // `core_host::{ reflect_* }` never claims the name
+        if let Some(msg) = self.core_host_reflect_spelling_err(head.as_deref(), name) {
+            self.err(sp, msg);
+            return false;
+        }
         let key = (self.cur_mod.clone(), name);
         if let Some((prev_kind, _, prev_head)) = self.one_name.get(&key).cloned() {
             let msg = match prev_kind {

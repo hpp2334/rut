@@ -1296,7 +1296,7 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
         // v37: the declared type-parameter count (the compiler's own
         // lane — the argv leads with one linked type id per parameter)
         e.u32(f.type_params);
-        // v37: the manifest gate's origin bit (a re-export of a gated
+        // v38: the manifest gate's origin bit (a re-export of a gated
         // surface)
         e.u8(f.gated_origin as u8);
     }
@@ -1350,7 +1350,7 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
         for imp in &t.impls {
             e.u32(*imp);
         }
-        // v37: the manifest gate's origin bit (a re-export of a gated
+        // v38: the manifest gate's origin bit (a re-export of a gated
         // surface)
         e.u8(t.gated_origin as u8);
     }
@@ -1373,7 +1373,7 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
             }
             None => e.u8(0),
         }
-        // v37: the manifest gate's origin bit (a re-export of a gated
+        // v38: the manifest gate's origin bit (a re-export of a gated
         // surface)
         e.u8(g.gated_origin as u8);
     }
