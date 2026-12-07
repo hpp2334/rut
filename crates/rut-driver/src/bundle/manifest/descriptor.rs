@@ -23,8 +23,7 @@ pub(super) fn check_dep_key(table: &str, key: &str) -> Result<(), ManifestError>
 }
 
 /// A `deps` descriptor: exactly ONE source — `path` (a directory) or
-/// `url` (a remote artifact: the url's extension routes the lane,
-/// `.zip` source transport vs the compiled `.rutbundle`), never both,
+/// `url` (a remote source zip: its path must end `.zip`), never both,
 /// never neither. The
 /// `sha256` pin is RETIRED from the grammar — pins live in `rut.lock`
 /// — so the key refuses loudly (the `host_scope` treatment: a silent
@@ -80,6 +79,14 @@ pub(super) fn parse_deps_descriptor(
         if !(url.starts_with("https://") || url.starts_with("http://")) {
             return Err(ManifestError(format!(
                 "{path}: 'url' must be an http(s) url, found '{url}'"
+            )));
+        }
+        // the one transport is a source zip: the url's path (query and
+        // fragment stripped) must end `.zip`, ASCII-case-insensitively
+        let file = url.split(['?', '#']).next().unwrap_or("");
+        if !file.to_ascii_lowercase().ends_with(".zip") {
+            return Err(ManifestError(format!(
+                "{path}: 'url' must name a source zip ending .zip"
             )));
         }
     }

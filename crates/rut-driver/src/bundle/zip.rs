@@ -1,12 +1,12 @@
-//! The zip mechanics layer: pure archive plumbing over the `zip`
-//! crate. This module knows nothing about rut or bundles — it fixes
+//! The source-zip mechanics layer: pure archive plumbing over the
+//! `zip` crate. This module knows nothing about rut packages — it fixes
 //! the DETERMINISTIC knobs once (STORE entries, the 1980-01-01 DOS
 //! epoch timestamp, no extra fields, no zip64 on write, entry order
 //! as given) and reads archives back verbatim: central-directory
 //! order, CRC verified in-read, every entry riding through — the
-//! layer has no opinion on names. The format's policy (which names
-//! are legal, which methods the format accepts, how far back the
-//! zip64 refusal reaches) lives one layer up, in `container`.
+//! layer has no opinion on names. The source-zip grammar (which names
+//! are legal, which methods the reader accepts, how far back the
+//! zip64 refusal reaches) lives one layer up, in `srczip`.
 
 use std::io::{Cursor, Read, Write};
 

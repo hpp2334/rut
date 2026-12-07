@@ -1,33 +1,33 @@
 //! The `.zip` source transport — the directory grammar over the wire.
 //! A source zip is a package directory packed for travel: `rut.jsonc`
 //! at the archive root, the module tree under `src/`, and every dep
-//! riding embedded under `deps/<name>@<fp16>/` — a source dep as its
-//! own tree (`rut.jsonc` + `src/`), a compiled dep as its `.rutbundle`
-//! file verbatim. The published manifest's `[deps]` rows all spell
-//! `path` into that `deps/` area ([`rewrite_for_zip`]); the consumer
-//! unpacks once and mounts an ordinary directory package.
+//! riding embedded under `deps/<name>@<fp16>/` as its own source tree
+//! (`rut.jsonc` + `src/`). There is ONE artifact — the source tree.
+//! The published manifest's `[deps]` rows all spell `path` into that
+//! `deps/` area ([`rewrite_for_zip`]); the consumer unpacks once and
+//! mounts an ordinary directory package.
 //!
 //! The laws this module owns:
 //!
 //! - **Placement** (`validate_grammar`): `.rut` code lives ONLY
 //!   under a `src/` shell; `rut.jsonc` only at a package root
-//!   (the archive root or `deps/<identity>/`); a `.rutbundle` only as
-//!   a dep's IR file. Everything else rides inert (README, LICENSE,
-//!   tooling droppings — nothing reads them).
+//!   (the archive root or `deps/<identity>/`); a `.rutbundle` is never
+//!   a source-zip payload. Everything else rides inert (README,
+//!   LICENSE, tooling droppings — nothing reads them).
 //! - **Slip + hygiene**: no absolute paths, no `..`, no backslashes,
 //!   no empty components, no dot entries; explicit directory entries
 //!   (trailing `/`) are skipped.
 //! - **Determinism** ([`write_srczip`]): STORE entries, fixed order as
-//!   given, the DOS epoch — the bundle writer's knobs, shared. Same
+//!   given, the DOS epoch — the source-zip writer's knobs. Same
 //!   input ⇒ byte-identical zip, so published zips are cacheable and
 //!   pin-stable.
 //! - **Reader subset**: the zip essentials (CRC verified in-read,
-//!   zip64 refused like the bundle lane) plus DEFLATE — user-made zips
+//!   zip64 refused) plus DEFLATE — user-made zips
 //!   compress; ours don't have to.
 //!
-//! The zip64 refusal and the CRC law ride the same mechanical layer
-//! the bundle policy uses; this module is that layer's second
-//! consumer, with its own grammar.
+//! The zip64 refusal and the CRC law ride the mechanical layer
+//! ([`super::zip`]); this module is that layer's consumer, with its
+//! own grammar.
 
 use std::collections::BTreeMap;
 
@@ -49,9 +49,8 @@ pub struct SrcZipError(pub String);
 /// directory entries (trailing `/`) are skipped; what remains is the
 /// file set the unpacker lays down verbatim.
 pub fn read_srczip(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, SrcZipError> {
-    // the zip64 gate is OURS — the same sentinel scan the bundle
-    // policy runs: the crate reads zip64 transparently, this reader
-    // refuses
+    // the zip64 gate is OURS — the sentinel scan: the crate reads zip64
+    // transparently, this reader refuses
     if !has_eocd(data) {
         return Err(SrcZipError(
             "not a zip archive (no end-of-central-directory)".into(),
@@ -95,9 +94,9 @@ pub fn read_srczip(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, SrcZipError> {
     Ok(files)
 }
 /// Pack `(name, bytes)` entries into a source zip — deterministically
-/// (the bundle writer's knobs: STORE, the DOS epoch, no extra fields,
-/// order as given). The placement grammar is enforced here too: the
-/// writer never emits what the reader would refuse.
+/// (STORE, the DOS epoch, no extra fields, order as given). The
+/// placement grammar is enforced here too: the writer never emits what
+/// the reader would refuse.
 pub fn write_srczip(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>, SrcZipError> {
     for (name, _) in entries {
         if name.is_empty() || name.len() > 0xFFFF || name.starts_with('/') || name.contains('\\') {
@@ -130,7 +129,8 @@ pub fn validate_grammar(entries: &[(String, Vec<u8>)]) -> Result<(), SrcZipError
 /// root (the archive root, or inside some `deps/<identity>/`) may
 /// carry `rut.jsonc`, descend into `src/` (anything legal under it),
 /// descend into `deps/<identity>/` (recursively a package root), or an
-/// inert file. A `.rutbundle` is legal only as a dep's IR file.
+/// inert file. A `.rutbundle` is never a source-zip payload: deps ride
+/// as source trees.
 fn check_entry(name: &str) -> Result<(), SrcZipError> {
     let comps: Vec<&str> = name.split('/').collect();
     for c in &comps {
@@ -141,8 +141,14 @@ fn check_entry(name: &str) -> Result<(), SrcZipError> {
             )));
         }
     }
+    // the retired compiled payload: an IR artifact never rides a
+    // source zip, at any depth
+    if name.ends_with(".rutbundle") {
+        return Err(SrcZipError(format!(
+            "source-zip entry `{name}` — not a source-zip payload; a dep rides as a source tree"
+        )));
+    }
     let mut at_pkg_root = true;
-    let mut depth = 0usize; // how many `deps/<identity>/` levels we are inside
     let mut i = 0usize;
     while i < comps.len() {
         let c = comps[i];
@@ -174,23 +180,14 @@ fn check_entry(name: &str) -> Result<(), SrcZipError> {
                 )));
             }
             at_pkg_root = true;
-            depth += 1;
             i += 2;
             continue;
         }
         // an inert file at a package root — or a violation: a `.rut`
-        // beside a manifest, a `.rutbundle` at the ARCHIVE root (a
-        // dep's own IR file is the one legal spelling), a directory
-        // shaped where a file was due
+        // beside a manifest, a directory shaped where a file was due
         if c.ends_with(".rut") {
             return Err(SrcZipError(format!(
                 "source-zip entry `{name}` — rut code rides only under a `{SRC_DIR}/` shell"
-            )));
-        }
-        if c.ends_with(".rutbundle") && depth == 0 {
-            return Err(SrcZipError(format!(
-                "source-zip entry `{name}` — a `.rutbundle` rides only at \
-                 `{DEPS_DIR}/<name>@<16 hex>/`"
             )));
         }
         if !last {
@@ -208,12 +205,11 @@ fn check_entry(name: &str) -> Result<(), SrcZipError> {
 /// `[deps]` row's descriptor becomes `{ "path": "<rel>" }` — the
 /// `url` and external `path` values drop (the dep rides embedded at
 /// that relative spot), the row keys stay, and every comment outside
-/// the replaced descriptor blocks rides. The `format`/`format_version`
-/// rows drop too: a source zip's manifest does not claim the compiled
-/// wire. The surgery is textual and comment-aware; the result is
-/// RE-PARSED and compared against the original (fields the rewrite
-/// does not touch must survive byte-for-byte in meaning) — any drift
-/// refuses loudly: normalize the manifest's dep rows and re-pack.
+/// the replaced descriptor blocks rides. The surgery is textual and
+/// comment-aware; the result is RE-PARSED and compared against the
+/// original (fields the rewrite does not touch must survive
+/// byte-for-byte in meaning) — any drift refuses loudly: normalize the
+/// manifest's dep rows and re-pack.
 /// (The dev-deps twin lives in the pack module —
 /// `crate::pack::rewrite_dev_deps_for_zip`, the publication
 /// rewrites' one home beside the packer that emits them.)
@@ -225,18 +221,9 @@ pub fn rewrite_for_zip(
     let original = super::manifest::parse_manifest(text)
         .map_err(|e| SrcZipError(format!("rut.jsonc: {e}")))?;
     let mut out = text.to_string();
-    // the wire rows drop, line-wise: `"format": …` and
-    // `"format_version": …` at the object's top level
-    for key in ["format", "format_version"] {
-        while let Some(span) = find_scalar_row(&out, key) {
-            let line_span = line_span_of(&out, span);
-            out.replace_range(line_span, "");
-        }
-    }
     // the deps block: each row's descriptor block becomes the one
     // canonical path spelling. A manifest with no `deps` object and no
-    // rows to rewrite rides as-is (minus the wire rows) — a leaf dep's
-    // manifest has none.
+    // rows to rewrite rides as-is — a leaf dep's manifest has none.
     if !dep_paths.is_empty() {
         let deps_span = find_object_row(&out, "deps").ok_or_else(|| {
             SrcZipError(format!(
@@ -292,12 +279,8 @@ pub fn rewrite_for_zip(
         ))
     })?;
     let mut check = original.clone();
-    check.format = None;
-    check.format_version = None;
     check.deps = Default::default();
     let mut expect = result.clone();
-    expect.format = None;
-    expect.format_version = None;
     expect.deps = Default::default();
     if check != expect {
         return Err(SrcZipError(
@@ -380,71 +363,6 @@ pub(crate) fn find_object_row(text: &str, key: &str) -> Option<std::ops::Range<u
         i += 1;
     }
     None
-}
-
-/// The span of a top-level scalar row (`"key": <scalar>`) — used for
-/// the wire rows the rewrite drops.
-fn find_scalar_row(text: &str, key: &str) -> Option<std::ops::Range<usize>> {
-    let b = text.as_bytes();
-    let mut i = 0usize;
-    while i < b.len() {
-        skip_ws_comments(b, &mut i);
-        if i >= b.len() {
-            break;
-        }
-        if b[i] == b'{' {
-            i += 1;
-            loop {
-                skip_ws_comments(b, &mut i);
-                if i >= b.len() || b[i] == b'}' {
-                    return None;
-                }
-                if b[i] != b'"' {
-                    return None;
-                }
-                let key_tok = read_string(b, &mut i)?;
-                skip_ws_comments(b, &mut i);
-                if i >= b.len() || b[i] != b':' {
-                    return None;
-                }
-                i += 1;
-                skip_ws_comments(b, &mut i);
-                if key_tok == key {
-                    // the scalar value's span, to its end
-                    let vstart = i;
-                    skip_value(b, &mut i)?;
-                    return Some(vstart..i);
-                }
-                skip_value(b, &mut i)?;
-                skip_ws_comments(b, &mut i);
-                if i < b.len() && b[i] == b',' {
-                    i += 1;
-                }
-            }
-        }
-        i += 1;
-    }
-    None
-}
-
-/// Expand a value span to cover its whole line (the line the row sits
-/// on — trailing comma INCLUDED — plus its newline), so the deletion
-/// leaves no residue.
-fn line_span_of(text: &str, span: std::ops::Range<usize>) -> std::ops::Range<usize> {
-    let b = text.as_bytes();
-    let mut start = span.start;
-    while start > 0 && b[start - 1] != b'\n' {
-        start -= 1;
-    }
-    let mut end = span.end.min(b.len());
-    while end < b.len() && b[end] != b'\n' {
-        end += 1;
-    }
-    // swallow the newline itself so no blank line remains
-    if end < b.len() && b[end] == b'\n' {
-        end += 1;
-    }
-    start..end
 }
 
 fn skip_ws_comments(b: &[u8], i: &mut usize) {

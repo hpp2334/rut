@@ -2,6 +2,11 @@
 //! serialization of the linked module. v1 links a single module: type ids
 //! in the binary are program-global (link-time rebase, lands
 //! with multi-module).
+//!
+//! `RUTC` is the compiler/VM VALUE wire — and the wasm handoff. It is
+//! never a file artifact and never a `.rutbundle` member: the code is
+//! source-only, so this encoding crosses a process or a wasm boundary,
+//! it does not ride a package.
 
 use crate::ops::*;
 use crate::sym::{self, IdentId, Interner};
@@ -663,6 +668,8 @@ impl Program {
 
 // ---- encoding ----
 
+/// `RUTC` — the compiler/VM value wire (and the wasm handoff), never a
+/// file artifact.
 pub const MAGIC: &[u8; 4] = b"RUTC";
 /// v6: the primitive-optional element store (`[?prim]` arrays hold raw
 /// payloads + nil tags) — array element ops bake the new
@@ -697,7 +704,7 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// vtables and byte output are identical), so no decode/verify change
 /// rides this: the bump is policy, not format necessity, and a v8
 /// artifact remains behaviorally correct forever. It moves because the
-/// version byte is the only provenance marker a `.rutc`/bundle carries
+/// version byte is the only provenance marker the wire carries
 /// about the law that produced it — rejecting-more can strand a source,
 /// and the byte is what says which law it was.
 /// v11: the opaque-is law (opaque-is batch phase 1) — `is` on an
@@ -711,7 +718,7 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// behavior-identical (the same `istype` bytes answer differently
 /// under the new engine), so the v8 no-bump shield fails and the byte
 /// is what says which `is` law an artifact's answers belong to. The
-/// bump's cost is refusing pre-packed v10 `.rutbundle`s — forcing a
+/// bump's cost is refusing pre-packed v10 wire artifacts — forcing a
 /// re-pack under the law their bytes will actually run with.
 /// v10: the general scan/classify + builder surface (json-perf batch
 /// phase 2) — new opcode-stream encodings (the `StrScan`/`StrStartsWith`
@@ -812,7 +819,7 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// `#<param>` placeholder rows, the bound names, the body's fid, and
 /// the row's bound-member stubs) — the bodies themselves are ordinary
 /// funcs inside the template window. A consumer-spelled shape
-/// monomorphizes at link from these rows; NO source rides a bundle
+/// monomorphizes at link from these rows; NO source rides the binary
 /// anymore (v21's generic-source riding is dead — its artifacts are
 /// v21 binaries, refused here). Stale v21 artifacts refuse with the
 /// standard version error; the recipe is re-pack + re-tag + `rut
@@ -843,16 +850,14 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// consumer attributes them to the scope below, a structural spelling
 /// (`intern`) then leaves the table through the wrong scope, and the VM
 /// dies at boot on an out-of-range type id. Refused with the standard
-/// version error; the recipe is `rut run --repack`, and a compiled
-/// `.rutbundle` dep re-packs at its source.
+/// version error; the recipe is re-pack the directory.
 /// v27: a re-export is a surface row — the surface section's fn rows gain
 /// a declaring-unit scope tag, and its type and generic-fn rows gain an
 /// owner tag (the `pub use` re-export's DECLARING package). A v26 surface
 /// has neither tag; the decoder would read the next row's bytes as the
 /// tag, misparse the section, and bind a re-exported name to whatever id
 /// happens to sit there. Refused with the standard version error; the
-/// recipe is `rut run --repack`, and a compiled `.rutbundle` dep re-packs
-/// at its source.
+/// recipe is re-pack the directory.
 /// v28: the ambient-vocabulary flip — core's callable surface goes
 /// import-gated. THREE wire-visible changes in one bump: (1) the
 /// retired natives leave the `Nat` enum MID-RUN — `Nat::BytesClone`
@@ -950,6 +955,9 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// version error; the recipe is re-pack + re-tag + `rut install`
 /// re-pin ("stale bytes re-pack, they never load back"); std zips
 /// are source, they just re-compile.
+///
+/// `RUTC` is the compiler/VM value wire and the wasm handoff — never a
+/// file artifact and never a `.rutbundle` member.
 pub const VERSION: u32 = 35;
 
 pub fn encode(prog: &Program) -> Vec<u8> {
@@ -3318,11 +3326,6 @@ pub(crate) struct Dec<'a> {
     pub(crate) pos: usize,
 }
 impl<'a> Dec<'a> {
-    /// A fresh decoder over the whole byte range — the shared-codec
-    /// entry for sibling formats (the strip sidecar).
-    pub(crate) fn new(b: &'a [u8]) -> Dec<'a> {
-        Dec { b, pos: 0 }
-    }
     fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
         if self.pos + n > self.b.len() {
             return Err(format!(

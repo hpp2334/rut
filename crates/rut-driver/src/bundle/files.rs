@@ -1,10 +1,9 @@
-//! Entry-key and manifest-reference helpers over in-memory values:
-//! normalizing bundle entry names, reading one entry's text, and the
-//! manifest's file name. Same input ⇒ same bytes; the collectors only
-//! ever read manifest-named paths, never list directories. The
-//! file-reading half (a directory's `rut.jsonc`, a package's source
-//! file set, the output-path suggestion) lives in rut-native — the
-//! native host's crate.
+//! Entry-key helpers over in-memory values: normalizing source-zip and
+//! depot entry names, and the manifest's file name. Same input ⇒ same
+//! bytes; the collectors only ever read manifest-named paths, never
+//! list directories. The file-reading half (a directory's `rut.jsonc`,
+//! a package's source file set, the output-path suggestion) lives in
+//! rut-native — the native host's crate.
 
 /// The manifest's file name — ONE name, no fallback lane: a directory
 /// is one module and its manifest is `rut.jsonc` (JSONC: comments and
@@ -31,46 +30,13 @@ pub fn src_rel(rel: &str) -> String {
     format!("src/{}", rel.strip_prefix("./").unwrap_or(rel))
 }
 
-/// The cache filename's extension for one url — the artifact kind the
-/// url's own spelling declares (`.zip` = source transport,
-/// `.rutbundle` = compiled). The bytes behind a url are pinned by
-/// sha256 either way; the suffix only keeps the two transports honest
-/// at a glance.
-pub fn cache_ext(url: &str) -> &'static str {
-    if url
-        .rsplit('.')
-        .next()
-        .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
-    {
-        ".zip"
-    } else {
-        ".rutbundle"
-    }
-}
-
-/// Bundle entry normalization: `./x.rut` → `x.rut`; anything reaching
+/// Entry-key normalization: `./x.rut` → `x.rut`; anything reaching
 /// outside the archive root is refused (entries are archive-relative).
-pub fn bundle_key(rel: &str) -> Result<String, String> {
+/// The one door for source-zip and depot tree keys.
+pub fn entry_key(rel: &str) -> Result<String, String> {
     let key = rel.strip_prefix("./").unwrap_or(rel);
     if key.starts_with('/') || key.split('/').any(|p| p == "..") {
-        return Err(format!("bundle entry `{rel}` escapes the bundle root"));
+        return Err(format!("source-zip entry `{rel}` escapes the archive root"));
     }
     Ok(key.to_string())
 }
-
-/// One archive entry's text — UTF-8-checked; a miss names the key.
-pub fn read_entry(entries: &[(String, Vec<u8>)], key: &str) -> Result<String, String> {
-    match entries.iter().find(|(n, _)| n == key) {
-        Some((_, bytes)) => String::from_utf8(bytes.clone())
-            .map_err(|_| format!("bundle entry `{key}` is not UTF-8")),
-        None => Err(format!("bundle has no entry `{key}`")),
-    }
-}
-
-/// The manifest's surface file (the `.d.rut` entry key — the only key
-/// left; the body is `mod.rut` by convention, never a key).
-pub fn entry_rel(manifest: &Manifest) -> Option<&String> {
-    manifest.entry.type_path.as_ref()
-}
-
-use super::manifest::Manifest;

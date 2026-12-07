@@ -22,16 +22,6 @@ pub(super) fn expect_string(path: &str, value: &Value) -> Result<String, Manifes
     }
 }
 
-/// A non-negative integer (`format_version`).
-pub(super) fn expect_u64(path: &str, value: &Value) -> Result<u64, ManifestError> {
-    match value.as_u64() {
-        Some(v) => Ok(v),
-        None => Err(ManifestError(format!(
-            "{path}: expected an integer, found {value}"
-        ))),
-    }
-}
-
 /// A string field inside a table — the diagnostic names the TABLE's
 /// path and the key (`entry: expected a string for 'type'`).
 pub(super) fn expect_field_string(

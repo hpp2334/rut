@@ -32,10 +32,8 @@
 //! { "deps": { "gen": { "path": "dep/gen" } } }
 //! ```
 //!
-//! or by url — a remote artifact fetched over http(s), routed by the
-//! url's own extension (`.zip` unpacks a source-zip transport — the
-//! lane the std set ships; anything else loads as a compiled
-//! `.rutbundle`):
+//! or by url — a remote source zip fetched over http(s); the url's
+//! path must end `.zip` (the one transport the std set ships):
 //!
 //! ```json
 //! { "deps": { "gen": { "url": "https://example.com/gen.zip" } } }
@@ -44,12 +42,7 @@
 //! The url row carries NO pin: the old `sha256` key is RETIRED — pins
 //! live in `rut.lock` beside the walk root's manifest (written by
 //! `rut install`). The grammar refuses the key loudly, naming the fix.
-//! The same loud refusal governs the retired `consts` table; the ONE
-//! exception is the bundle wire pair itself (`format`/
-//! `format_version`), which is legal-optional on the ONE grammar — the
-//! packer stamps it into every packed manifest and the bundle reader
-//! gates on it (a directory manifest carrying the pair is unusual but
-//! harmless and legal).
+//! The same loud refusal governs the retired `consts` table.
 //!
 //! Resolution is exact and single-step: a use path resolves only if a
 //! module with that `name` is mounted — nothing is derived. Package
@@ -130,22 +123,12 @@ pub struct Manifest {
     /// fixes — the manifest text alone cannot see the file)
     pub type_declared: bool,
     pub entry: Entry,
-    /// `format = "rutbundle"` — the bundle WIRE stamp, legal-optional
-    /// on the one grammar: the packer writes it (`rut pack --mode
-    /// bin` stamps the pair at the pack door — the only writer) and
-    /// the bundle reader gates on it
-    pub format: Option<String>,
-    /// `format_version` — the bundle LAYOUT version (see [`format`]):
-    /// the reader refuses an archive whose version is not the one it
-    /// knows
-    pub format_version: Option<u64>,
     /// `deps` — exact specifier → descriptor: exactly one source key,
-    /// `path` (a directory) or `url` (a remote artifact — the url's
-    /// extension routes the lane: `.zip` source transport, anything
-    /// else the compiled `.rutbundle`). The old
-    /// `sha256` pin key is retired from the grammar (pins live in
-    /// `rut.lock`): the grammar refuses it. Kept for the host to
-    /// resolve; the run does not read the filesystem or the network.
+    /// `path` (a directory) or `url` (a remote source zip — the url's
+    /// path must end `.zip`). The old `sha256` pin key is retired from
+    /// the grammar (pins live in `rut.lock`): the grammar refuses it.
+    /// Kept for the host to resolve; the run does not read the
+    /// filesystem or the network.
     pub deps: BTreeMap<String, BTreeMap<String, String>>,
     /// `dev-deps` — mounted ONLY when building/testing
     /// the pkg itself (the program root), never in a consumer's world.
@@ -209,8 +192,8 @@ fn underscore_refused_top(key: &str) -> ManifestError {
 /// naming the key. Syntax errors keep the `line N:` prefix (the
 /// ORIGINAL file's line); value laws are path-targeted.
 ///
-/// ONE grammar, every lane: the directory door, the bundle reader, the
-/// zip boundary — the same value laws everywhere, no compat parameter,
+/// ONE grammar, every lane: the directory door, the source-zip
+/// boundary — the same value laws everywhere, no compat parameter,
 /// nothing grandfathered.
 pub fn parse_manifest(text: &str) -> Result<Manifest, ManifestError> {
     let plain = jsonc::strip(text);

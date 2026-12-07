@@ -15,9 +15,9 @@ rut-lexer = { path = "../rut-lexer" }
 rut-ast = { path = "../rut-ast" }
 rut-lir = { path = "../rut-lir" }
 rut-vm = { path = "../rut-vm" }
-# the `.rutbundle` container — a module of this crate (`bundle/`), not a
+# the source-zip format — a module of this crate (`bundle/`), not a
 # separate crate: serde_json parses the manifest grammar, zip carries the
-# deterministic archive subset
+# deterministic source-zip subset
 serde_json = "1" # user-approved: the manifest's JSON syntax lane (no features)
 zip = { workspace = true }
 thiserror = { workspace = true }

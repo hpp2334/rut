@@ -6,7 +6,7 @@
 use serde_json::{Map, Value};
 
 use super::descriptor::{check_dep_key, parse_deps_descriptor, parse_dev_descriptor};
-use super::expect::{expect_field_string, expect_string, expect_u64};
+use super::expect::{expect_field_string, expect_string};
 use super::{valid_spec, Manifest, ManifestError, PkgType};
 
 // ---- the syntax boundary: serde_json's diagnostics become the
@@ -72,10 +72,7 @@ pub(crate) fn underscore_refused(path: &str, key: &str) -> ManifestError {
 /// Top-level keys. The grammar carries NO unknown keys — anything
 /// unnamed refuses loudly, naming the key (the no-forward-compat law:
 /// a typo or a retired key is a manifest error, never a silent
-/// ignore); `host_scope` keeps its dedicated retirement refusal. The
-/// bundle wire pair (`format`/`format_version`) is the one
-/// legal-optional pair — the packer stamps it, the bundle reader gates
-/// on it.
+/// ignore); `host_scope` keeps its dedicated retirement refusal.
 pub(super) fn walk_top_lane(
     key: &str,
     value: &Value,
@@ -107,12 +104,6 @@ pub(super) fn walk_top_lane(
                 }
             }
         }
-        // the bundle WIRE pair: the packer stamps it into every packed
-        // manifest and the bundle reader gates on it — legal-optional
-        // on the one grammar (a directory manifest carrying it is
-        // unusual but harmless and legal)
-        "format" => m.format = Some(expect_string(key, value)?),
-        "format_version" => m.format_version = Some(expect_u64(key, value)?),
         // `host_scope` (the retired registration-prefix override)
         // refuses LOUDLY: the key was load-bearing for
         // registration names, so a silent ignore would surface as

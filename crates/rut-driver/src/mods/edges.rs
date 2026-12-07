@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use rut_ast::parser::{parse_with_recover, Mode};
 use rut_ast::{Ast, ItemRef, Vis};
 
-use super::rows::ModSource;
+use super::ModSource;
 
 /// What the FS/archive lane answers for one `mod` declaration's child
 /// lookup. The four cases ARE the diagnostics: found (with the file's
