@@ -104,22 +104,22 @@ Nullable halves make both slots explicit — this is the standard
 library's own shape, `(?T, ?E)`:
 
 ```rut
-// json's entry points
-fn decode_json<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError);
-fn encode_json<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError);
+// json's entry points — bare types, no bound
+fn decode_json<T>(s: str) -> (?T, ?DecodeJsonError);
+fn encode_json<T>(v: T) -> (?str, ?EncodeJsonError);
 ```
 
 The caller destructures and checks the err half first:
 
 ```rut
-use json::{ decode_json, JsonI64 };
+use json::{ decode_json };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger::new("json");
-    let (n, e) = decode_json<JsonI64>("42");
+    let (n, e) = decode_json<i64>("42");
     if (e == nil) {
-        log.info(f"n={n!.get()}");
+        log.info(f"n={n!}");
     } else {
         let why = e;
         log.info(f"decode failed at {why!.at}");
@@ -156,12 +156,12 @@ pub struct DecodeJsonError {
 The caller picks: branch on `kind`, or just render the fields:
 
 ```rut
-use json::{ decode_json, JsonI64 };
+use json::{ decode_json };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger::new("json");
-    let (bad, be) = decode_json<JsonI64>("[1,2,3]");
+    let (bad, be) = decode_json<i64>("[1,2,3]");
     if (be != nil) {
         let why = be;
         // rejected at 0: got '[', wanted an i64
@@ -241,24 +241,24 @@ point 1 2
 ## Put it together
 
 ```rut
-use json::{ decode_json, encode_json, JsonArr, JsonI64 };
+use json::{ decode_json, encode_json };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger::new("json");
 
     // a successful decode: (value, nil)
-    let (n, e) = decode_json<JsonI64>("42");
+    let (n, e) = decode_json<i64>("42");
     if (e == nil) {
-        log.info(f"n={n!.get()}");
+        log.info(f"n={n!}");
     } else {
         let why = e;
         log.info(f"decode failed at {why!.at}: {why!.expected}");
     }
 
     // encode answers the same shape: (?str, ?EncodeJsonError) —
-    // through the spelled wrapper: a bare [i64] cannot implement it
-    let (s, ee) = encode_json(JsonArr<JsonI64>::new([JsonI64::new(1), JsonI64::new(2), JsonI64::new(3)]));
+    // bare types ride the walker; no wrapper, no bound
+    let (s, ee) = encode_json([1, 2, 3]);
     if (ee == nil) {
         let text = s!;
         log.info(f"s={text}");
@@ -267,7 +267,7 @@ entry fn main() {
     }
 
     // a bad decode: the (nil, err) half answers the failure
-    let (bad, be) = decode_json<JsonI64>("[1,2,3]");
+    let (bad, be) = decode_json<i64>("[1,2,3]");
     if (be == nil) {
         log.info("unexpected success");
     } else {

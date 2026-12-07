@@ -234,6 +234,14 @@ impl Vm {
             }
             None => {
                 self.running = false;
+                // the dispatch lane's raw capture: the ret slot
+                // transfers as-is (the pending reference rides with
+                // it — never released here), and the caller reads it
+                // through `root_ret_slot`
+                if self.root_ret_raw {
+                    self.root_ret_slot = Some(val);
+                    return Some(Value::Nil); // the dummy the raw lane ignores
+                }
                 let out = slot_to_value(val, ret_ty, &self.prog, &self.heap);
                 if is_ref {
                     self.heap.release(val);

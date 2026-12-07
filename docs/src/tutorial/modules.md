@@ -68,7 +68,7 @@ where every field is visible. Body methods take the same `pub` dial —
 
 ```rut
 use ink::{ Logger };
-use json::{ decode_json_bytes, JsonDeserialize };
+use json::{ decode_json_bytes };
 ```
 
 The name prelude — the primitives and their members (the

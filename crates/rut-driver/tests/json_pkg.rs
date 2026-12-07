@@ -1,11 +1,12 @@
-//! The json pkg's gate (the rut-json batch; this suite is the
+//! The json pkg's gate (the reflection rewrite; this suite is the
 //! contract). DOM-free and pure — the `store.rs` precedent: every
 //! test drives the pkg through its entry surface on a plain VM and
 //! asserts canonical strings, no DOM, no clock, no host surface.
 //!
 //! The fixtures: `tests/data/jsonpkg` (json — the base surface end to
-//! end) and `tests/data/jsonlight` (json alone — the fixture lists only
-//! json, a minimal entry set over the same base).
+//! end, plus the custom codec lane) and `tests/data/jsonlight` (json
+//! alone — the fixture lists only json, a minimal entry set over the
+//! same base).
 //!
 //! Entry answer shape:
 //!   successes  ->  `OK:<payload>`
@@ -27,7 +28,8 @@ fn vm_at(dir: &str) -> Vm {
     let loaded = common::load(Path::new(dir), &empty()).expect("mount");
     // json's writer rides the strbuild pkg — its `strbuild_host` rows
     // are in this closure's declared set, so the bodies install
-    // through the same chain
+    // through the same chain; the walker's `core_host` reflect rows
+    // are the engine's own seeded pkg (never a registry entry)
     let program = loaded
         .pkgs()
         .iter()
@@ -155,6 +157,47 @@ fn i64_encode_decimal() {
     }
 }
 
+// ---- u64: the integer fold beyond i64's reach (gnu64) ----
+
+#[test]
+fn u64_decode_edges() {
+    let cases = [
+        ("0", "OK:0"),
+        // u64::MAX exact — the fold pre-checks its bound
+        ("18446744073709551615", "OK:18446744073709551615"),
+        // the first overflow: WrongType naming the lexeme
+        (
+            "18446744073709551616",
+            "ERR:WrongType@0:18446744073709551616:a u64",
+        ),
+        // a signed lexeme has no u64 reading
+        ("-1", "ERR:WrongType@0:-1:a u64"),
+        ("1.5", "ERR:WrongType@0:1.5:a u64"),
+    ];
+    for (doc, want) in cases {
+        dec_expect("dec_u64", doc, want);
+    }
+}
+
+// ---- the narrow widths: the 64-bit read, the honest range gate ----
+
+#[test]
+fn narrow_widths_range_check() {
+    let cases = [
+        ("-5", "dec_i8", "OK:-5"),
+        ("127", "dec_i8", "OK:127"),
+        ("128", "dec_i8", "ERR:WrongType@0::an i8 in range"),
+        ("-129", "dec_i8", "ERR:WrongType@0::an i8 in range"),
+        ("255", "dec_u8", "OK:255"),
+        ("0", "dec_u8", "OK:0"),
+        ("256", "dec_u8", "ERR:WrongType@0::a u8 in range"),
+        ("-1", "dec_u8", "ERR:WrongType@0::a u8 in range"),
+    ];
+    for (doc, entry, want) in cases {
+        dec_expect(entry, doc, want);
+    }
+}
+
 // ---- f64: tier 1 exact, the round-trip law (survey §2.4) ----
 
 #[test]
@@ -239,6 +282,7 @@ fn bool_laws() {
     let mut vm = vm_at(PKG);
     let t: String = vm.call("enc_bool", (true,)).unwrap();
     assert_eq!(t, "true");
+    let mut vm = vm_at(PKG);
     let f: String = vm.call("enc_bool", (false,)).unwrap();
     assert_eq!(f, "false");
 }
@@ -322,7 +366,7 @@ fn str_escape_round_trips() {
     }
 }
 
-// ---- [T]: the base's structural row ----
+// ---- [T]: the walker's array lane ----
 
 #[test]
 fn arr_decodes() {
@@ -331,7 +375,7 @@ fn arr_decodes() {
         ("[7]", "OK:len=1:7"),
         ("[7,8,9]", "OK:len=3:7:8:9"),
         ("[1, 2 , 3]", "OK:len=3:1:2:3"),
-        // nested arrays ride the element's own impl
+        // nested arrays: the element type answers first
         ("[[1,2],[3]]", "ERR:WrongType@1:[:an i64"),
     ];
     for (doc, want) in cases {
@@ -355,19 +399,21 @@ fn arr_encodes() {
     let mut vm = vm_at(PKG);
     let empty: String = vm.call("enc_arr_empty", ()).unwrap();
     assert_eq!(empty, "[]");
+    let mut vm = vm_at(PKG);
     let three: String = vm.call("enc_arr_three", ()).unwrap();
     assert_eq!(three, "[7,8,9]");
+    let mut vm = vm_at(PKG);
     let nested: String = vm.call("enc_arr_nested", ()).unwrap();
     assert_eq!(nested, "OK:[[1,2],[3]]");
 }
 
-// ---- ?T: null <-> nil (survey §2.6's optional row) ----
+// ---- ?T: null answers the (nil, nil) success (the top-level lift) ----
 
 #[test]
 fn opt_mapping() {
     let cases = [
-        // the null case: (nil, nil) — successful absence, the pair law's
-        // ?T reading
+        // the null case: (nil, nil) — successful absence, err == nil
+        // disambiguates it from a decode failure
         ("null", "OK:nil"),
         ("55", "OK:55"),
         ("\"x\"", "ERR:WrongType@0:\":an i64"),
@@ -378,8 +424,310 @@ fn opt_mapping() {
     let mut vm = vm_at(PKG);
     let nil_doc: String = vm.call("enc_q_nil", ()).unwrap();
     assert_eq!(nil_doc, "null");
+    let mut vm = vm_at(PKG);
     let val_doc: String = vm.call("enc_q_val", (55i64,)).unwrap();
     assert_eq!(val_doc, "55");
+}
+
+// ---- the struct lane: the walker reads the pub face ----
+
+#[test]
+fn struct_lane_decodes_the_pub_face() {
+    // enc_row: the pub fields in declaration order; the map field is
+    // the OLD BOUNDARY, now legal (the relaxation this phase lands);
+    // the optional nil field answers null
+    let mut vm = vm_at(PKG);
+    let enc: String = vm.call("enc_row", ()).unwrap();
+    assert_eq!(
+        enc,
+        "{\"id\":7,\"name\":\"seven\",\"scores\":{\"a\":1,\"b\":2},\"note\":null}"
+    );
+    let mut vm = vm_at(PKG);
+    let dec: String = vm
+        .call(
+            "dec_row",
+            (r#"{"id":7,"name":"seven","scores":{"a":1,"b":2},"note":null}"#.to_string(),),
+        )
+        .unwrap();
+    assert_eq!(dec, "OK:7:seven:2:nil");
+    // the optional field present decodes verbatim
+    let mut vm = vm_at(PKG);
+    let dec: String = vm
+        .call(
+            "dec_row",
+            (r#"{"id":1,"name":"a","scores":{},"note":"hey"}"#.to_string(),),
+        )
+        .unwrap();
+    assert_eq!(dec, "OK:1:a:0:hey");
+}
+
+#[test]
+fn struct_round_trips_field_by_field() {
+    // the full round trip, the map<str, i32> field included (the old
+    // boundary, pinned legal), the optional verbatim
+    let mut vm = vm_at(PKG);
+    let out: String = vm.call("row_rt", ()).unwrap();
+    assert_eq!(out, "RT", "the map-field struct round trip");
+}
+
+#[test]
+fn single_field_record_round_trips() {
+    let mut vm = vm_at(PKG);
+    let out: String = vm.call("one_rt", ()).unwrap();
+    assert_eq!(out, "RT:41");
+}
+
+#[test]
+fn struct_strictness() {
+    // an unknown key is WrongType naming the key, at the position past
+    // its colon (`{"extra":` is 9 codepoints)
+    dec_expect(
+        "dec_row_unknown_key",
+        r#"{"extra":9}"#,
+        "ERR:WrongType@9:extra:a known field",
+    );
+    // a missing non-optional field is an error, in declaration order
+    // (`{"id":1}` is 8 codepoints; `name` answers first)
+    dec_expect(
+        "dec_row_missing_field",
+        r#"{"id":1}"#,
+        "ERR:WrongType@8::field `name`",
+    );
+    // a missing OPTIONAL field lands nil (the ?T reading)
+    dec_expect(
+        "dec_row",
+        r#"{"id":2,"name":"b","scores":{}}"#,
+        "OK:2:b:0:nil",
+    );
+}
+
+// ---- enum ----
+
+#[test]
+fn enum_laws() {
+    let mut vm = vm_at(PKG);
+    let on: String = vm.call("enc_shade", (true,)).unwrap();
+    assert_eq!(on, "\"On\"");
+    let mut vm = vm_at(PKG);
+    let off: String = vm.call("enc_shade", (false,)).unwrap();
+    assert_eq!(off, "\"Off\"");
+    let cases = [
+        ("\"On\"", "OK:On"),
+        ("\"Off\"", "OK:Off"),
+        (" \"Off\" ", "OK:Off"),
+        // an unknown member name: WrongType naming the text, at the
+        // token the walker captured
+        (
+            "\"Sideways\"",
+            "ERR:WrongType@0:Sideways:an enum member of Shade",
+        ),
+        // a non-string doc: the string door's own error answers first
+        ("7", "ERR:WrongType@0:7:a string"),
+    ];
+    for (doc, want) in cases {
+        dec_expect("dec_shade", doc, want);
+    }
+}
+
+// ---- map: the keyed table rides the walker (the wrappers' job, bare) ----
+
+#[test]
+fn map_families_decode() {
+    for (entry, doc, want) in [
+        ("dec_map_str", "{}", "OK:len=0"),
+        ("dec_map_str", r#"{"k":1}"#, "OK:len=1"),
+        ("dec_map_i64", r#"{"1":2}"#, "OK:len=1"),
+        ("dec_map_bool", r#"{"true":2}"#, "OK:len=1"),
+        ("dec_map_u64", r#"{"1":2}"#, "OK:len=1"),
+    ] {
+        dec_expect(entry, doc, want);
+    }
+
+    // an unparsable key text is WrongType naming the text
+    dec_expect(
+        "dec_map_i64_bad_key",
+        r#"{"x":2}"#,
+        "ERR:WrongType@5:x:an i64 key",
+    );
+
+    // bytes keys have no JSON spelling: `{}` is a legal empty map; any
+    // member answers WrongType with the key union's disclosure
+    dec_expect("dec_map_bytes", "{}", "OK:len=0");
+    dec_expect(
+        "dec_map_bytes",
+        r#"{"k":1}"#,
+        "ERR:WrongType@5:k:a str/i64/u64/bool key",
+    );
+}
+
+// ---- set: `map<K, nil>` rides the KEYS' JSON array ----
+
+#[test]
+fn set_round_trips_as_the_key_array() {
+    let mut vm = vm_at(PKG);
+    let enc: String = vm.call("enc_set", ()).unwrap();
+    assert_eq!(enc, "[\"alpha\",\"beta\"]", "the set's array spelling");
+    let mut vm = vm_at(PKG);
+    let out: String = vm.call("set_rt", ()).unwrap();
+    assert_eq!(out, "RT", "the set round trip");
+}
+
+// ---- the boundary pins: shapes with no JSON spelling ----
+
+#[test]
+fn unspellable_targets_refuse() {
+    // bytes: encode answers KeyUnsupported at the (empty) output
+    let mut vm = vm_at(PKG);
+    let enc: String = vm.call("enc_bytes", (b"AB".to_vec(),)).unwrap();
+    assert_eq!(enc, "ERR:KeyUnsupported@0:$");
+    // bytes: decode has no reflective shape
+    dec_expect(
+        "dec_bytes",
+        "\"x\"",
+        "ERR:WrongType@0::no reflective shape: bytes",
+    );
+
+    // an interface target: no reflective shape (decode); a SEALED
+    // interface value encodes through its payload's effective type —
+    // the value side never reports Interface, the concrete cell does
+    dec_expect(
+        "dec_iface",
+        "{}",
+        "ERR:WrongType@0::no reflective shape: [interface] Marker",
+    );
+    let mut vm = vm_at(PKG);
+    let enc: String = vm.call("enc_iface", ()).unwrap();
+    assert_eq!(enc, "{\"n\":2}", "the sealed value's pub face");
+
+    // an opaque target
+    dec_expect(
+        "dec_opaque",
+        "7",
+        "ERR:WrongType@0::no reflective shape: opaque",
+    );
+    let mut vm = vm_at(PKG);
+    let enc: String = vm.call("enc_opaque", ()).unwrap();
+    assert_eq!(enc, "ERR:KeyUnsupported@0:$");
+
+    // a fn target: no reflective shape (the name spelling is the
+    // engine's; the refusal is the law)
+    let out = dec("dec_fn", "1");
+    assert!(
+        out.starts_with("ERR:WrongType@0::no reflective shape: "),
+        "fn target: {out}"
+    );
+    let mut vm = vm_at(PKG);
+    let enc: String = vm.call("enc_fn", ()).unwrap();
+    assert_eq!(enc, "ERR:KeyUnsupported@0:$");
+}
+
+#[test]
+fn all_private_fields_encode_empty_and_decode_refuses() {
+    // the pub face is the wire: a sealed struct encodes `{}`
+    let mut vm = vm_at(PKG);
+    let enc: String = vm.call("sealed_enc", ()).unwrap();
+    assert_eq!(enc, "{}");
+    // and the decode refuses — there is nothing to build with
+    dec_expect(
+        "sealed_dec",
+        "{}",
+        "ERR:WrongType@0::no reflective shape: Sealed",
+    );
+}
+
+// ---- the custom lane (§5.5): `OverriddenJsonCodec` ----
+//
+// The fixture never names the codec interface in a value position:
+// every hit below rides the DECLARED pair alone (the declared-fill
+// law's json-side pin — get/dispatch hit a pair that never statically
+// crossed).
+
+#[test]
+fn codec_pair_shape_round_trips() {
+    // encode: the get dispatch answers the declaration — `[x, y]`
+    let mut vm = vm_at(PKG);
+    let enc: String = vm.call("point_enc", ()).unwrap();
+    assert_eq!(enc, "[1,2]");
+    // decode: the dispatch dispatch answers the same declaration
+    dec_expect("point_dec", "[9,8]", "OK:9:8");
+    // and the pair round-trips
+    let mut vm = vm_at(PKG);
+    let rt: String = vm.call("point_rt", ()).unwrap();
+    assert_eq!(rt, "RT");
+}
+
+#[test]
+fn codec_dispatches_at_any_depth_both_ways() {
+    // the codec under an array element, a map value, and a nested
+    // struct field — plain containers, zero code on the user side
+    let mut vm = vm_at(PKG);
+    let out: String = vm.call("nested_rt", ()).unwrap();
+    assert_eq!(out, "RT", "the any-depth two-way dispatch");
+}
+
+#[test]
+fn undeclared_types_answer_the_kind_walk() {
+    // the two-nils death, half one: dispatch nil = UNDECLARED — the
+    // method never ran and the reader is untouched, so the plain
+    // struct's object decodes through the kind walk
+    dec_expect("undeclared_point", "{\"p\":[1,2],\"n\":9}", "OK:1:2:9");
+}
+
+#[test]
+fn the_composite_composes_default_and_custom_cores() {
+    // A{B{C}}: encode dispatches on the b field (B's shell over
+    // write_json(One)), the plain fields ride the walker
+    let mut vm = vm_at(PKG);
+    let enc: String = vm.call("abc_enc", ()).unwrap();
+    assert_eq!(enc, "{\"b\":{\"v\":2,\"c\":{\"v\":7}},\"n\":1}");
+    // and the whole composite round-trips through the dispatch chain
+    let mut vm = vm_at(PKG);
+    let rt: String = vm.call("abc_rt", ()).unwrap();
+    assert_eq!(rt, "RT");
+}
+
+#[test]
+fn codec_pair_error_half_goes_home_without_fail() {
+    // the two-nils death, half two: B's of_json answers a SEMANTIC
+    // failure WITHOUT touching the reader's channel — the walker's
+    // unpack files the pair's error half itself (`{"b":{"v":2}` is 12
+    // codepoints when B's object closes)
+    dec_expect(
+        "abc_missing_c",
+        "{\"b\":{\"v\":2},\"n\":1}",
+        "ERR:WrongType@12::field `c`",
+    );
+}
+
+#[test]
+fn codec_pair_stream_error_passes_through() {
+    // the pair's stream-error half: B's of_json returns the reader's
+    // own error and it lands verbatim (the `\"x\"` value at 10)
+    dec_expect(
+        "abc_stream_err",
+        "{\"b\":{\"c\":\"x\"},\"n\":1}",
+        "ERR:WrongType@10:\":an object",
+    );
+}
+
+#[test]
+fn codec_encode_error_restamps_the_cursor_facts() {
+    // the codec returns a clean Misuse with author-filled at/path —
+    // the walker's w.fail stamps the CURSOR's facts instead: `{"l":`
+    // is 4 codepoints in, path $.l
+    let mut vm = vm_at(PKG);
+    let out: String = vm.call("lies_enc", ()).unwrap();
+    assert_eq!(out, "ERR:Misuse@5:$.l", "the re-stamp");
+}
+
+#[test]
+fn codec_encode_sticky_stream_error_stands() {
+    // the codec fails the stream itself (NotFinite at the fail site,
+    // `{"s":` = 5 codepoints) and hands back w.error() — the walker's
+    // w.fail is a no-op, the stream's first error keeps its own stamp
+    let mut vm = vm_at(PKG);
+    let out: String = vm.call("sticky_enc", ()).unwrap();
+    assert_eq!(out, "ERR:NotFinite@5:$.s", "the sticky first error");
 }
 
 // ---- the depth limit: 128, both directions, recoverable ----
@@ -387,21 +735,13 @@ fn opt_mapping() {
 #[test]
 fn depth_decode() {
     // the reader's own container ops enforce the cap directly: 200 open
-    // brackets answer Depth at the 129th (a DIRECT schema like
-    // `JsonArr<i64>` answers WrongType at the first type mismatch long
-    // before doc nesting accrues — the type, not the doc, is the law)
+    // brackets answer Depth at the 129th (a DIRECT schema like `[i64]`
+    // answers WrongType at the first type mismatch long before doc
+    // nesting accrues — the type, not the doc, is the law)
     let mut vm = vm_at(PKG);
     let out: String = vm.call("reader_depth", ()).unwrap();
     assert!(out.starts_with("ERR:Depth@"), "deep decode: {out}");
 
-    let mut okdeep = String::new();
-    for _ in 0..100 {
-        okdeep.push('[');
-    }
-    okdeep.push('1');
-    for _ in 0..100 {
-        okdeep.push(']');
-    }
     // 100 levels: inside the cap, the reader stays clean
     let mut vm = vm_at(PKG);
     let okout: String = vm.call("reader_depth_ok", ()).unwrap();
@@ -433,7 +773,7 @@ fn trailing_and_truncated() {
     }
 }
 
-// ---- the writer's public surface (the serde model) ----
+// ---- the writer's public surface ----
 
 #[test]
 fn writer_surface() {
@@ -447,8 +787,8 @@ fn writer_surface() {
 
 #[test]
 fn writer_not_finite() {
-    // inf/nan have NO JSON spelling — NotFinite, at the output offset,
-    // with the lazily-built path
+    // inf/nan have NO JSON spelling — the walker's float lane files
+    // NotFinite at the output offset, with the lazily-built path
     let mut vm = vm_at(PKG);
     let out: String = vm.call("writer_not_finite", (f64::INFINITY,)).unwrap();
     assert_eq!(out, "ERR:NotFinite@7:$.bad");
@@ -478,29 +818,29 @@ fn reader_surface() {
 #[test]
 fn bytes_entry() {
     let mut vm = vm_at(PKG);
-    let clean: String = vm.call("dec_bytes", (b"17".to_vec(),)).unwrap();
+    let clean: String = vm.call("dec_bytes_i64", (b"17".to_vec(),)).unwrap();
     assert_eq!(clean, "OK:17");
 
     // 0xFF in the middle: InvalidUtf8 at the octet, hex `got`
     let mut vm = vm_at(PKG);
-    let bad: String = vm.call("dec_bytes", (vec![b'1', 0xFF, b'2'],)).unwrap();
+    let bad: String = vm.call("dec_bytes_i64", (vec![b'1', 0xFF, b'2'],)).unwrap();
     assert_eq!(bad, "ERR:InvalidUtf8@1:0xff:UTF-8");
 
     // a CJK lead octet with the continuation missing
     let mut vm = vm_at(PKG);
-    let trunc: String = vm.call("dec_bytes", (vec![0xE3],)).unwrap();
+    let trunc: String = vm.call("dec_bytes_i64", (vec![0xE3],)).unwrap();
     assert_eq!(trunc, "ERR:InvalidUtf8@1:0x00:UTF-8");
 
     // C0 AF — the overlong '/', classically nasty — the lead octet C0
     // itself is rejected (an overlong lead can never start a sequence)
     let mut vm = vm_at(PKG);
-    let overlong: String = vm.call("dec_bytes", (vec![0xC0, 0xAF],)).unwrap();
+    let overlong: String = vm.call("dec_bytes_i64", (vec![0xC0, 0xAF],)).unwrap();
     assert_eq!(overlong, "ERR:InvalidUtf8@0:0xc0:UTF-8");
 
     // an ED A0 continuation (surrogate range) — rejected
     let mut vm = vm_at(PKG);
     let surrogate: String = vm
-        .call("dec_bytes", (vec![b'"', 0xED, 0xA0, 0x80, b'"'],))
+        .call("dec_bytes_i64", (vec![b'"', 0xED, 0xA0, 0x80, b'"'],))
         .unwrap();
     assert!(
         surrogate.starts_with("ERR:InvalidUtf8"),
@@ -510,13 +850,15 @@ fn bytes_entry() {
     // F4 90 (beyond U+10FFFF) — rejected
     let mut vm = vm_at(PKG);
     let beyond: String = vm
-        .call("dec_bytes", (vec![0xF4, 0x90, 0x80, 0x80],))
+        .call("dec_bytes_i64", (vec![0xF4, 0x90, 0x80, 0x80],))
         .unwrap();
     assert!(beyond.starts_with("ERR:InvalidUtf8"), "f4-90: {beyond}");
 
     // clean multi-byte content rides the same str cursor
     let mut vm = vm_at(PKG);
-    let world: String = vm.call("dec_bytes", ("-5".as_bytes().to_vec(),)).unwrap();
+    let world: String = vm
+        .call("dec_bytes_i64", ("-5".as_bytes().to_vec(),))
+        .unwrap();
     assert_eq!(world, "OK:-5");
     let mut vm = vm_at(PKG);
     let cjk: String = vm
@@ -545,21 +887,24 @@ fn every_decode_kind_reachable() {
     let tl: String = vm.call("dec_i64", ("1 x".to_string(),)).unwrap();
     assert!(tl.contains("Trailing"), "{tl}");
     let mut vm = vm_at(PKG);
-    let iu: String = vm.call("dec_bytes", (vec![0xFFu8],)).unwrap();
+    let iu: String = vm.call("dec_bytes_i64", (vec![0xFFu8],)).unwrap();
     assert!(iu.contains("InvalidUtf8"), "{iu}");
 }
 
 #[test]
 fn every_encode_kind_reachable() {
-    // Depth: the cyclic writer (the expected failure — data,
-    // never a trap); NotFinite: inf. KeyUnsupported is DECLARED in the
-    // finalized error set (survey §2.3) but DORMANT, on record.
+    // Depth: the cyclic writer (the expected failure — data, never a
+    // trap); NotFinite: inf; KeyUnsupported: a bytes target — live
+    // since the reflection rewrite (the walker's Bytes arm)
     let mut vm = vm_at(PKG);
     let deep: String = vm.call("enc_deep", (200i32,)).unwrap();
     assert!(deep.starts_with("ERR:Depth"), "{deep}");
     let mut vm = vm_at(PKG);
     let inf: String = vm.call("writer_not_finite", (f64::INFINITY,)).unwrap();
     assert_eq!(inf, "ERR:NotFinite@7:$.bad");
+    let mut vm = vm_at(PKG);
+    let key: String = vm.call("enc_bytes", (vec![1u8, 2u8],)).unwrap();
+    assert_eq!(key, "ERR:KeyUnsupported@0:$");
 }
 
 // ---- the LIGHT consumer: json mounts base-only ----
@@ -592,18 +937,6 @@ fn light_consumer_base_rows() {
     // Option crossing); read it as an Option
     let arr: Option<String> = vm.call("enc_a", ()).unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(arr, Some("[1,2]".to_string()));
-}
-
-// ---- the user-type lane: the fixture's DocRow names both interfaces
-// on its own head; the boundary reads the declaration at the entries ----
-
-#[test]
-fn user_type_implements_declared() {
-    let mut vm = vm_at(PKG);
-    let dec: String = vm
-        .call("dec_row", (r#"{"id":7,"name":"seven"}"#.to_string(),))
-        .unwrap();
-    assert_eq!(dec, "OK:7:seven");
 }
 
 // ---- the json-perf batch phase 1: the reader's per-byte classification
@@ -706,8 +1039,7 @@ fn writer_chunk_flat_stream_and_dangling() {
     assert_eq!(out, "ERR:Misuse@12:$.dangling");
 }
 
-// ---- the new-law fixtures: the comma law, empty keys, offset, Misuse,
-// and the map/set family ----
+// ---- the new-law fixtures: the comma law, empty keys, offset, Misuse ----
 
 #[test]
 fn comma_law_is_strict() {
@@ -730,11 +1062,7 @@ fn comma_law_is_strict() {
 
 #[test]
 fn empty_key_is_a_key() {
-    let mut vm = vm_at(PKG);
-    let out: String = vm
-        .call("dec_empty_key", (r#"{"":1}"#.to_string(),))
-        .unwrap();
-    assert_eq!(out, "OK:1");
+    dec_expect("dec_empty_key", r#"{"":1}"#, "OK:len=1");
 }
 
 #[test]
@@ -753,34 +1081,6 @@ fn writer_misuse_is_data() {
     let mut vm = vm_at(PKG);
     let end: String = vm.call("writer_misuse_end", ()).unwrap();
     assert_eq!(end, "ERR:Misuse@1:$.?");
-}
-
-#[test]
-fn map_families_decode() {
-    for (entry, doc) in [
-        ("dec_map_str", "{}"),
-        ("dec_map_str", r#"{"k":1}"#),
-        ("dec_map_i64", r#"{"1":2}"#),
-        ("dec_map_bool", r#"{"true":2}"#),
-        ("dec_map_u64", r#"{"1":2}"#),
-    ] {
-        let mut vm = vm_at(PKG);
-        let out: String = vm.call(entry, (doc.to_string(),)).unwrap();
-        assert_eq!(out, "OK", "{entry}({doc})");
-    }
-
-    // JMapBytes: `{}` is a legal empty map; any member is rejected
-    let mut vm = vm_at(PKG);
-    let empty_bytes: String = vm.call("dec_map_bytes", ("{}".to_string(),)).unwrap();
-    assert_eq!(empty_bytes, "OK");
-    let mut vm = vm_at(PKG);
-    let member: String = vm
-        .call("dec_map_bytes", (r#"{"k":1}"#.to_string(),))
-        .unwrap();
-    assert_eq!(
-        member,
-        "ERR:WrongType@5:k:a key type JSON can spell (bytes keys have no JSON spelling)"
-    );
 }
 
 #[test]

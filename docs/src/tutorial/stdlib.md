@@ -380,15 +380,15 @@ on the primitive's own body, always available.
 ## `json` — encode and decode
 
 ```rut
-use json::{ decode_json, encode_json, JsonArr, JsonI64 };
+use json::{ decode_json, encode_json };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger::new("json");
-    let (n, e) = decode_json<JsonI64>("42");           // (?JsonI64, ?E) — see errors
-    let (s, ee) = encode_json(JsonArr<JsonI64>::new([JsonI64::new(1), JsonI64::new(2), JsonI64::new(3)]));
+    let (n, e) = decode_json<i64>("42");               // (?i64, ?E) — see errors
+    let (s, ee) = encode_json([1, 2, 3]);              // bare types ride the walker
     if (e == nil && ee == nil) {
-        log.info(f"n={n!.get()} s={s!}");
+        log.info(f"n={n!} s={s!}");
     }
 }
 ```
@@ -397,27 +397,24 @@ entry fn main() {
 n=42 s=[1,2,3]
 ```
 
-A bare `[i64]` never implements anything — it has no member home to
-carry an `impl` clause. The wrapper is the
-manufacture, spelled at the call (`JsonArr<JsonI64>::new([JsonI64::new(1), ..])`), and
-the decode direction names the wrapper as the type argument
-(`decode_json<JsonArr<JsonI64>>(doc)` then `.to_arr()`); a user type
-skips all of it by naming the interfaces on its head and spelling
-`encode`/`decode` in its own body.
+Bare types ride the walker directly — `encode_json([1, 2, 3])` and
+`decode_json<[i64]>(doc)` need no wrapper and no bound: the standard
+shape comes from the reflection (`core::reflect`'s kind walk over pub
+fields, arrays, maps and sets), and json's own manifest declares the
+capability (`builtin: { reflect: true }`) so your package inherits
+nothing.
 
-Decode is direct and schema-driven: your type's `decode` member reads
-exactly the fields it expects, no intermediate tree. Your types opt in
-by naming the interfaces on their heads (conformance is declared, not
-inferred): `struct Row impl JsonSerialize, JsonDeserialize { .. }`
-with two small public members —
-`pub fn encode(self, w: JsonWriter) -> nil` (a member that
-must fail calls `w.fail(kind)`) and `pub fn decode(r: JsonReader) ->
-(?Self, ?DecodeJsonError)`. The cursor speaks JSON grammar — `key`,
+Decode is direct and schema-driven: the walker reads exactly the
+fields your type declares, no intermediate tree, unknown keys refused.
+A type with a DIFFERENT wire shape opts in by naming
+`OverriddenJsonCodec` on its head and spelling
+`to_json(self, w: JsonWriter) -> ?EncodeJsonError` /
+`of_json(r: JsonReader) -> (?Self, ?DecodeJsonError)` — the walker
+dispatches by declaration at any depth, and inside a codec body
+`write_json`/`read_json` compose the standard shape of the inner
+values. The cursor speaks JSON grammar — `key`,
 `string`, `int`/`float`, `boolean`, `null`, `begin_*`/`end_*`, `skip`,
-and the terminal `finish()` — while width lives in the wrapper schema
-(`JsonArr<T>` for `[T]`, the `JMap*` family for the ambient
-`map<K, V>` primitive); those wrappers mount
-automatically when json is in your program. Error values are
+and the terminal `finish()`. Error values are
 a kind enum plus a struct with `.at`/`.got`/`.expected` (decode) or
 `.at`/`.path` (encode) — see [errors and optionality](errors.md).
 

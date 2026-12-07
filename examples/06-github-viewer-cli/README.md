@@ -67,7 +67,7 @@ checked; 403 → the CDN's rate-limit note; any other non-2xx →
 
 | piece | where | does |
 |---|---|---|
-| the brain | `mod.rut` | argv carve (hand-rolled — there is no `str.split`; the `scan`/`slice` tokenizer primitives), flag/subcommand parse, URL building, `decode_json_bytes`-shaped root decode over the tree JSON (`Entry` + `Root` name `impl JsonDeserialize` on their heads and spell its members in their bodies — declared conformance — over `rut/json`'s reader), depth-first flatten, `human_size`, every message and exit code; the awaits live at the fetch sites |
+| the brain | `mod.rut` | argv carve (hand-rolled — there is no `str.split`; the `scan`/`slice` tokenizer primitives), flag/subcommand parse, URL building, the root decode over the tree JSON (`Entry` + `Root` spell their own reader members over `rut/json`'s cursor — the tolerant walk: jsDelivr's shape is open-ended, and json's reflection walker is v1-strict), depth-first flatten, `human_size`, every message and exit code; the awaits live at the fetch sites |
 | the std HTTP lane | `rut/http_host` + `rut/http` (tree pkgs), bodies in `rut-std` behind its default-off `http` feature | the async-only face: `HttpClient::new()`, the verbs as build sugars (`get`/`post`/`put`/`patch`/`del`), the builder chain, `build()`, and the async points — `send()` (headers, the answer channel `(resp, err)` with `SendError` on the err side), `body()` (the drain), `byte_stream()` + `next()` (chunk per await); `status()`, `ok()`, `read_error()` |
 | the example's host rows | `rgh_host/` + `src/main.rs` | CLI I/O only: `out` (stdout line), `eprint` (stderr line), `write_file` (truncate-or-create), `append_file` (append-or-create — one streamed chunk per call), `exit` (the one-way door) |
 | the embedder | `src/main.rs` | mount std (the manifest walk) + the async pair + `rgh_host`, compile `mod.rut` (Impl mode), verify, install the ONE world's body set (`world::host_pkgs` in `src/world.rs` — strbuild + async_host + the real `http::pkg()`), `verify_against` over the same home's expected table, `vm.call("boot", (args,))`, drive `run_until_idle(Wait::Block)` to idle, exit with the carried code |
@@ -110,21 +110,16 @@ Two naming disclosures, both load-bearing:
   grammar (the dynamic-property statement) — the fifth verb spells
   `del`; the wire still sees the canonical `DELETE`.
 
-And one engine-side gap this example documented rather than dodged:
-json's generic-fn bodies are owner-anchored — only what json's own
-pack closure spells rides its compiled binary — so the entry spellings
-(`decode_json_bytes<Root>`, an encode entry over a consumer type) could
-never be seeded there: this pkg's `Root`/`Entry` did not exist at
-json's pack time. `mod.rut` answers with LOCAL generic shims whose
-`T requires JsonSerialize/JsonDeserialize` bounds read the declaration
-at instantiation — `Entry` and `Root` name those interfaces on their
-own heads, so the shims monomorphize in THIS unit and dispatch
-the members recursively. (The wrapper route over json's array wrapper
-— `decode_json<JsonArr<Entry>>`, `JsonArr::new(kids).encode(w)` — exists for
-the bare-container shapes; the direct loops keep the recursion in one
-spelled place.) 02-digest hits the same wall at `T = opaque`, where
-`opaque` can never carry an `impl` clause and the direct writer route
-is the only answer.
+And one spelling choice this example documents rather than dodges:
+the tree decode must SKIP unknown keys — jsDelivr's shape is
+open-ended ("type"/"time" today, whatever comes next) — while json's
+reflection walker is v1-strict (unknown keys are WrongType). So
+`Entry`/`Root` spell their own reader members over `rut/json`'s cursor
+(the tolerant walk is this file's own law, spelled once), and the
+root decode rides `JsonReader` + `Root::decode` + `finish` directly
+instead of `decode_json_bytes<Root>`. json's reflection lane stays the
+right tool for the CLOSED shapes — the strictness this file dodges is
+the same strictness the json suite pins.
 
 ## The offline gate — the fixture lane
 

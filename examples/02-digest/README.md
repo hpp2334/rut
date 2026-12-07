@@ -17,13 +17,11 @@ the shapes the [value boundary](../../docs/src/reference/value-boundary.md) lets
 - **JSON** — decode to an `opaque` tree, encode back, round-trip;
   numbers are stored as verbatim lexemes so round-trips are exact.
   Since the rut-json batch the **encode half rides the std `json` pkg**
-  (`rut/json`): `Json`'s head names `impl JsonSerialize`, and its body's
-  `pub fn encode` drives the pkg's
-  `JsonWriter` — the exact shape a user type spells (the
-  declared-conformance direction — the compiler's law,
-  [interfaces](../../docs/src/reference/interfaces.md): json owns the
-  interface, `Json` is this file's, and naming it is the whole
-  admission).
+  (`rut/json`): `Json`'s own `pub fn encode` drives the pkg's
+  `JsonWriter` (the member is this file's law — json's reflection
+  walker is strict over pub fields, and this tagged-union tree has
+  none to reflect; the writer's RFC 8259 escape policy and depth cap
+  are the pkg's).
   The decode half stays the private cursor parser until json's
   schema-less `JsonValue` lands
 
@@ -102,14 +100,12 @@ fuel used: 1014105 of Some(50000000)
   50 M fuel; the 64 KiB stress test raises the same run to 500 M
 - **the FNV/djb2/sdbm trio never shifts 64-bit words** — a deliberate
   demonstration that `&*`/`&+`/`^` alone carry the classic hash keys
-- **the serde model, lived in** (the rut-json batch): a user type
-  implements another pkg's interface — `Json`'s head names
-  `impl JsonSerialize` and its body spells json's `encode`
-  member, so the declaration is the conformance — and
-  the lib's writer does the byte work (the f-string accumulator, the
-  IETF RFC 8259's escape policy, the 128-level depth law). The lib teaches
-  the shape every json consumer spells — and this block is the
-  declared-conformance law's cross-pkg case
+- **the std writer, lived in** (the rut-json batch): a user type
+  drives another pkg's stream — `Json`'s body spells json's `encode`
+  shape over the lib's `JsonWriter`, so the lib does the byte work
+  (the f-string accumulator, the IETF RFC 8259's escape policy, the
+  128-level depth law). The strict reflection lane answers closed
+  shapes; this tree is the open one, spelled on its own member
   ([interfaces](../../docs/src/reference/interfaces.md)): the interface is
   json's, the type is ours, and naming it on the head is the admission
   exactly here

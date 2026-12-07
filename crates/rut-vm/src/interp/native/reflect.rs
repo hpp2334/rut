@@ -909,14 +909,12 @@ fn reflect_dispatch_row(
         }
         regs.push(payload);
     }
-    let ret = vm.call_fid_slots(fid, regs)?;
+    let ret = vm.call_fid_ret_slot(fid, regs)?;
     let ret_ty = vm.prog.funcs[fid as usize].ret;
-    // re-marshal the root answer under the declared return type, then
-    // seal — the caller's `Value` view
-    let ret_slot = vm
-        .value_in(&ret, ret_ty)
-        .map_err(|m| Trap::new(TrapKind::Invalid, format!("reflect: dispatch result: {m}")))?;
-    Ok(Some(vm.seal_opaque(ret_slot, ret_ty)?))
+    // the root answer seals DIRECTLY under the method's declared
+    // return type — the raw slot, never a decoded round-trip (the
+    // honest box; the caller's `Value` view reads it through)
+    Ok(Some(vm.seal_opaque(ret, ret_ty)?))
 }
 
 /// Build the engine's reflect rows — the `core_host` pkg appends them.

@@ -181,10 +181,11 @@ fn impl_is_not_an_item() {
 // ---- the real std pkgs ------------------------------------------------
 
 #[test]
-fn consumer_proves_jsonserialize_on_its_own_type() {
-    // the survey probe B's modern replacement: json's interface, the
-    // consumer's own type, the members on the consumer's inherent impl
-    // — the boundary check at the encode_json entry admits it and the
+fn consumer_type_rides_the_owner_anchored_walker() {
+    // the json side of the same law the other rows pin: a CONSUMER's
+    // own type rides json's generic entry (the used package's struct
+    // is what the walker reflects — the pub fields are the shape, the
+    // boundary check at the entry sees no member at all) and the
     // document comes back
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut program = rut_driver::Bundle::builder();
@@ -201,7 +202,7 @@ fn consumer_proves_jsonserialize_on_its_own_type() {
         .pkg(
             rut_driver::Pkg::builder(
                 "main",
-                "use json::{ encode_json, JsonSerialize, JsonWriter };\n\nstruct Todo impl JsonSerialize { name: str; n: i64; \n\n    pub fn encode(self, w: JsonWriter) -> nil {\n        w.begin_object();\n        w.key(\"name\");\n        w.string(self.name);\n        w.key(\"n\");\n        w.number(f\"{self.n}\");\n        w.end_object();\n    }\n}\n\nentry fn main() -> ?str {\n    let (doc, e) = encode_json(Todo { name: \"a\", n: 1 });\n    if (e != nil) { return nil; }\n    return doc;\n}\n",
+                "use json::{ encode_json };\n\nstruct Todo { pub name: str; pub n: i64; }\n\nentry fn main() -> ?str {\n    let (doc, e) = encode_json(Todo { name: \"a\", n: 1 });\n    if (e != nil) { return nil; }\n    return doc;\n}\n",
                 Mode::Impl,
             )
             // the root declares the tree pkgs it names (the

@@ -1,4 +1,4 @@
-use json::{ EncodeJsonError, JsonSerialize, JsonWriter };
+use json::{ EncodeJsonError, JsonWriter };
 // digest.rut — 02-digest: byte-level encodings, hashes, and JSON in rut.
 //
 // The second algorithmic example: everything here operates on `bytes`
@@ -923,15 +923,18 @@ entry fn digest(algo: str, data: bytes) -> (bytes, str) {
 // `Json`.
 //
 // Since the rut-json batch's phase 2, the ENCODE half rides the std
-// json pkg (`Json`'s head names `JsonSerialize` and its body carries
-// `pub fn encode(..)` below — the declaration is the admission);
-// the DECODE half stays the private cursor parser
-// until json's schema-less `JsonValue` lands (survey §2.10 keeps it as
-// the err-channel batch's historical proof).
+// json pkg's writer (`pub fn encode(..)` below drives `JsonWriter`
+// directly — the writer's escape policy and depth cap are the pkg's
+// law; the member stays this file's own spell since the reflection
+// rewrite: json's walker is STRICT over pub fields, and this tree's
+// tagged-union shape has no pub fields to reflect). The DECODE half
+// stays the private cursor parser until json's schema-less `JsonValue`
+// lands (survey §2.10 keeps it as the err-channel batch's historical
+// proof).
 
 enum JTag { Null, False, True, Num, Str, Arr, Obj }
 
-struct Json impl JsonSerialize {
+struct Json {
     tag: JTag;
     num: str; // verbatim lexeme — exact round-trips, no
     str: str; // float formatting anywhere in this file
@@ -1365,11 +1368,10 @@ fn unwrap_box(r: (opaque, str)) -> opaque {
 /// Encode a tree back to compact JSON — through the std json pkg's
 /// writer. This is the rut-json batch's phase-2 migration (survey
 /// §2.10): the private `jencode`/`jquote` f-string economy is gone,
-/// and this member drives `JsonWriter` exactly as a user type would —
-/// the structural-satisfaction direction: json owns the
-/// `JsonSerialize` interface, `Json` is this file's, and `Json`
-/// qualifies by HAVING the member in its own body (no
-/// registration exists anymore). Byte-identical to the old encoder on
+/// and this member drives `JsonWriter` on Json's own inherent body —
+/// the member is this file's law (json's reflection walker is strict
+/// over pub fields; this tagged-union tree has none to reflect).
+/// Byte-identical to the old encoder on
 /// every input the golden tests pin: same member order, same verbatim
 /// number lexemes, same minimal escapes. Two disclosed deltas: (1) the
 /// old per-char `jquote` table is the writer's RFC 8259 escape policy
@@ -1410,12 +1412,9 @@ fn json_parse(s: str) -> (opaque, str) {
 
 entry fn json_enc(o: opaque) -> str {
     let j = opaque::downcast<Json>(o);
-    // the member+writer route, spelled directly (the CDN-bundle law:
-    // json's generic-fn bodies are owner-anchored — `encode_json<Json>`
-    // can never ride json's binary, because THIS pkg's Json did not
-    // exist at json's pack time; the member dispatch here is local —
-    // `j.encode(w)` binds Json's own inherent member). Same semantics
-    // as the `encode_json` wrapper it replaces.
+    // the member+writer route: `j.encode(w)` binds Json's own
+    // inherent member — the tree's tagged-union shape rides this
+    // file's own member, not json's strict reflection walk.
     let w = JsonWriter::new();
     j!.encode(w);
     let (out, e) = w.finish();
@@ -1435,8 +1434,7 @@ entry fn json_roundtrip(s: str) -> (str, str) {
         return ("", v.1);
     }
     let vv = opaque::downcast<Json>(v.0);
-    // the member+writer route — see json_enc's note (the CDN-bundle
-    // law); same semantics as the `encode_json` wrapper it replaces
+    // the member+writer route — see json_enc's note
     let w = JsonWriter::new();
     vv!.encode(w);
     let (text, e) = w.finish();

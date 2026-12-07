@@ -1,17 +1,6 @@
 use core::{ panic };
 use ink::{ Logger };
-use json::{
-    decode_json,
-    encode_json,
-    DecodeErrorKind,
-    DecodeJsonError,
-    EncodeJsonError,
-    JsonArr,
-    JsonDeserialize,
-    JsonReader,
-    JsonSerialize,
-    JsonWriter,
-};
+use json::{ decode_json, encode_json };
 
 // the assert builtin is gone — the workload keeps its sanity checks
 // with the plain-rut helper over `panic`
@@ -22,20 +11,20 @@ fn assert(c: bool, m: str) {
 }
 
 // json-roundtrip — the std json pkg's bench row (rut-json batch,
-// phase 2; this file is its contract — the §2.11 design as written).
+// phase 2; this file is its contract — the §2.11 design as written,
+// now riding the reflection walker).
 //
 // The document generator is json-decode's gen_doc ported VERBATIM (same
 // LCG, seed 42, same draws, same order — the generator is data, and
 // identical data is what makes cross-row comparisons meaningful).
 // Scale identical: 1200 rows x 6 vals x 3 reps, doc ~204 KB.
 //
-// Per rep: `decode_json<JsonArr<DocRow>>(&doc)` DIRECT into typed rows (the
-// schema decides the grammar; no DOM), then `encode_json(rows)` through
-// the same encode path, then the fold. This row is the first that
-// exercises std json end to end (the manifest declares
-// `[deps] json` — a plain path dep; json owns the
-// `JsonArr` wrapper in its own source, and the `[i64]`/`[str]`
-// field encodes below dispatch through it).
+// Per rep: `decode_json<[DocRow]>(&doc)` DIRECT into typed rows (the
+// walker reads the pub face; no DOM, no wrappers, no bound), then
+// `encode_json(rows)` through the same walker, then the fold. This row
+// exercises std json end to end (the manifest declares `[deps] json` —
+// a plain path dep; the `[i64]`/`[str]` fields ride the walker's
+// array lanes).
 //
 // THE CHECKSUM (pre-registered): defined over the ROUND-TRIPPED
 // VALUES, not lexemes — strings fold codepoints
@@ -65,13 +54,6 @@ fn alpha_chars() -> [str] {
         a.push(f"{c}");
     }
     return a;
-}
-
-fn b2s(b: bool) -> str {
-    if (b) {
-        return "true";
-    }
-    return "false";
 }
 
 // sign+magnitude draw -> JSON number text (never "-0"; both sides emit
@@ -134,220 +116,39 @@ fn gen_doc(rows: i32, vals_n: i32, alpha: [str]) -> str {
     return f"[{str::join(parts)}]";
 }
 
+fn b2s(b: bool) -> str {
+    if (b) {
+        return "true";
+    }
+    return "false";
+}
+
 // -------------------------------------------------------- the row type ---
 //
-// The user story the member matrix must demo (survey §2.6): the types are
-// THIS module's, the interfaces are json's — each type names them on
-// its own head. The doc's fixed shape:
+// The user story the walker must demo: the types are THIS module's,
+// the pub fields ARE the shape — no interface spelling, no encode/
+// decode members, the walker reads and builds through the reflect
+// doors. The doc's fixed shape (the field order IS the declaration
+// order, both directions):
 //   {"id":I,"name":"mm-AB","active":B,"score":IIII.FFFF,
 //    "vals":[v0..v5],"tags":["ab","cd","ef"],"note":null,
 //    "meta":{"rev":R,"kind":"kl"}}
 
-struct DocMeta impl JsonSerialize {
-    rev: i64;
-    kind: str;
-
-    pub fn encode(self, w: JsonWriter) -> nil {
-        w.begin_object();
-        w.key("rev");
-        w.number(f"{self.rev}");
-        w.key("kind");
-        w.string(self.kind);
-        w.end_object();
-    }
-}
-struct DocRow impl JsonSerialize, JsonDeserialize {
-    id: i64;
-    name: str;
-    active: bool;
-    score: f64;
-    vals: [i64];
-    tags: [str];
-    note: ?i64;
-    meta: DocMeta;
-
-    pub fn encode(self, w: JsonWriter) -> nil {
-        w.begin_object();
-        w.key("id");
-        w.number(f"{self.id}");
-        w.key("name");
-        w.string(self.name);
-        w.key("active");
-        w.boolean(self.active);
-        w.key("score");
-        w.number(f"{self.score}");
-        w.key("vals");
-        w.begin_array();
-        for (let v of self.vals) {
-            w.number(f"{v}");
-        }
-        w.end_array();
-        w.key("tags");
-        w.begin_array();
-        for (let tag of self.tags) {
-            w.string(tag);
-        }
-        w.end_array();
-        w.key("note");
-        // the optional, spelled explicitly (the tree's law: deref then
-        // delegate — nil writes null, else the inner value's writer;
-        // a method call ON a ?T receiver nil-derefs at runtime, so the
-        // nil test is spelled out here)
-        if (self.note == nil) {
-            w.null();
-        } else {
-            let nv: i64 = self.note!;
-            w.number(f"{nv}");
-        }
-        w.key("meta");
-        self.meta.encode(w);
-        w.end_object();
-    }
-
-    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        r.begin_object();
-        let id: ?i64 = nil;
-        let name: ?str = nil;
-        let active: ?bool = nil;
-        // `?bool == nil` is a checker limit — presence rides a flag
-        // instead
-        let have_active = false;
-        let score: ?f64 = nil;
-        let vals: ?[i64] = nil;
-        let tags: ?[str] = nil;
-        let note: ?i64 = nil;
-        let meta: ?DocMeta = nil;
-        while (true) {
-            let k = r.key();
-            if (k == nil) {
-                break;
-            }
-            when (k!) {
-                "id" -> { id = r.int(); },
-                "name" -> { name = r.string(); },
-                "active" -> { active = r.boolean(); have_active = true; },
-                "score" -> { score = r.float(); },
-                "vals" -> {
-                    let v: [i64] = [];
-                    r.begin_array();
-                    while (r.more()) {
-                        v.push(r.int());
-                    }
-                    r.end_array();
-                    vals = v;
-                },
-                "tags" -> {
-                    let v: [str] = [];
-                    r.begin_array();
-                    while (r.more()) {
-                        v.push(r.string());
-                    }
-                    r.end_array();
-                    tags = v;
-                },
-                "note" -> {
-                    // the ?T row, spelled directly on the reader:
-                    // null -> nil, else T
-                    if (r.null()) {
-                        note = nil;
-                    } else {
-                        note = r.int();
-                    }
-                },
-                "meta" -> {
-                    // DocMeta's shape inlined onto the reader (the
-                    // interface-static form `DocMeta::decode(r)` is not
-                    // an admitted receiver here — struct types aren't
-                    // in the static-call receiver set, so the loop is
-                    // spelled directly, exactly the shape the member
-                    // would run)
-                    r.begin_object();
-                    let rev: ?i64 = nil;
-                    let kind: ?str = nil;
-                    while (true) {
-                        let mk = r.key();
-                        if (mk == nil) {
-                            break;
-                        }
-                        when (mk!) {
-                            "rev" -> { rev = r.int(); },
-                            "kind" -> { kind = r.string(); },
-                            else -> { r.skip(); },
-                        }
-                    }
-                    r.end_object();
-                    if (r.error() != nil) {
-                        return (nil, r.error());
-                    }
-                    if (rev == nil || kind == nil) {
-                        let kd: DecodeErrorKind = DecodeErrorKind::WrongType;
-                        return
-                            (
-                                nil,
-                                DecodeJsonError {
-                                    kind: kd,
-                                    at: r.offset(),
-                                    got: "",
-                                    expected: "rev and kind",
-                                }
-                            );
-                    }
-                    let ri: i64 = rev!;
-                    let ki: str = kind!;
-                    meta = DocMeta { rev: ri, kind: ki };
-                },
-                else -> { r.skip(); },
-            }
-        }
-        r.end_object();
-        if (r.error() != nil) {
-            return (nil, r.error());
-        }
-        if (id == nil || have_active == false || name == nil || score == nil || vals == nil ||
-            tags == nil ||
-            meta == nil) {
-            let kd: DecodeErrorKind = DecodeErrorKind::WrongType;
-            return
-                (
-                    nil,
-                    DecodeJsonError {
-                        kind: kd,
-                        at: r.offset(),
-                        got: "",
-                        expected: "every key of the row",
-                    }
-                );
-        }
-        let idi: i64 = id!;
-        let ni: str = name!;
-        let ai: bool = active!;
-        let si: f64 = score!;
-        let vi: [i64] = vals!;
-        let ti: [str] = tags!;
-        let mi: DocMeta = meta!;
-        return
-            (
-                DocRow {
-                    id: idi,
-                    name: ni,
-                    active: ai,
-                    score: si,
-                    vals: vi,
-                    tags: ti,
-                    note: note,
-                    meta: mi,
-                },
-                nil
-            );
-    }
+struct DocMeta {
+    pub rev: i64;
+    pub kind: str;
 }
 
-// DocMeta's DECODE is not spelt as a delegating member here: the
-// interface-static form `DocMeta::decode(r)` is not an admitted
-// receiver (struct types aren't in the static-call receiver set), so
-// DocRow's decode inlines the shape directly onto the reader — see
-// the "meta" arm below. The ENCODE side rides normal method dispatch
-// (`self.meta.encode(w)` — the declaration admits the call).
+struct DocRow {
+    pub id: i64;
+    pub name: str;
+    pub active: bool;
+    pub score: f64;
+    pub vals: [i64];
+    pub tags: [str];
+    pub note: ?i64;
+    pub meta: DocMeta;
+}
 
 // ----------------------------------------------------------------- fold ---
 // (the pre-registered value checksum; mirrored bit-for-bit by the JS
@@ -408,9 +209,11 @@ fn rows_sum(rows: [DocRow]) -> i64 {
 fn rows_n() -> i32 {
     return 1200;
 }
+
 fn vals_n() -> i32 {
     return 6;
 }
+
 fn reps_n() -> i32 {
     return 3;
 }
@@ -425,12 +228,12 @@ entry fn main() -> nil {
     let first: i64 = 0;
     let first_len: i32 = 0;
     for (let r = 0; r < reps; r += 1) {
-        let d = decode_json<JsonArr<DocRow>>(doc);
+        let d = decode_json<[DocRow]>(doc);
         if (d.1 != nil) {
             panic("json-roundtrip: decode failed");
         }
-        let decoded: [DocRow] = d.0!.to_arr();
-        let et = encode_json(JsonArr<DocRow>::new(decoded));
+        let decoded: [DocRow] = d.0!;
+        let et = encode_json(decoded);
         if (et.1 != nil) {
             panic("json-roundtrip: encode failed");
         }
@@ -451,5 +254,5 @@ entry fn main() -> nil {
         total = total.wrapping_mul(31 as i64).wrapping_add(s);
     }
     let final_c = total.wrapping_mul(31 as i64).wrapping_add(reps as i64);
-    Logger("app").info(f"CHECKSUM {final_c}");
+    Logger::new("app").info(f"CHECKSUM {final_c}");
 }

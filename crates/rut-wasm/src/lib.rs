@@ -1141,17 +1141,15 @@ entry fn main() {
     // the docs run buttons must answer the same `rut run` does ----
 
     const BOOK_JSON: &str = r#"
-use json::{ decode_json, JsonI64 };
+use json::{ decode_json };
 use strbuild::{ StringBuilder };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger::new("book");
-    let (n, e) = decode_json<JsonI64>("42");
+    let (n, e) = decode_json<i64>("42");
     if (e == nil) {
-        let v: JsonI64 = n!;
-        let shown: i64 = v.get();
-        log.info(f"n={shown}");
+        log.info(f"n={n!}");
     }
     let b = StringBuilder::new();
     b.append("count: ");
