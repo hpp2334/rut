@@ -52,8 +52,8 @@ let fs = rut_native::Disk::new();
 let mut depot_fs = rut_native::Disk::new();
 let depot = rut_driver::FileDepot::at(&mut depot_fs, &rut_native::rut_home()); // the global dep store — the home explicit
 let program = rut_driver::Bundle::parse(
-    &rut_driver::Packer::builder(&fs, &depot)
-    .build().pack("plugins/server")?.bytes)?;
+    rut_driver::Packer::builder(&fs, &depot)
+    .build().pack("plugins/server")?.bytes())?;
 
 // 2. The chain (rut-driver): the frozen program mounts as ONE value,
 //    the host bodies ride the binding lane — and ONE terminal step
@@ -124,7 +124,7 @@ the graph, the registration strings must spell the same tree.
 1. **offer the core tree** — the embedded `core` lib and its
    `core_host` host pkg; every unit is offered core's compiled surface;
 2. **close the world** — every offered pkg mounts into the run's
-   internal table; the bundle already carried its groups, and
+   internal table; the program value already carried its packages, and
    every module links — nothing appends after the mount;
 3. **the host registry** — every `.host(..)` pkg installs against the
    mounted rows snapshot. A mounted scope whose declared rows the
@@ -164,20 +164,14 @@ directory and answers the program value directly:
 | `rut_native::tree_pkg(name)` | one toolchain-tree package (`rut/flow`, `rut/async_host`, …) as a `rut_driver::Pkg`. A pkg whose `[deps]` pull a closure is refused — offer the whole closure (`dir_pkgs`) instead, never a silently-truncated world. |
 
 **The program value** — [`rut_driver::Bundle`] — has two origins:
-the WIRE and HANDS:
+the PACKED ZIP and HANDS:
 
 | door | what it is |
 |---|---|
-| `Bundle::parse(&bytes)` | a decoded `.rutbundle` archive: decodes + verifies ONCE (CRC, version, group decode); the handle CLONES — parse once, offer many, every offer re-mounts per world |
-| `Bundle::parse_srczip(&bytes)` | a packed source zip (the tree lane's own wire) staged as source pkgs — nothing compiled |
+| `Bundle::parse(&bytes)` | a packed **source zip** staged as source pkgs — the one load door: unpacks, validates, identity-checks every embedded dep, nothing compiled; the handle CLONES — parse once, offer many, every offer re-mounts per world |
 | `Bundle::builder()` — `BundleBuilder::module(name, src, mode)` / `.manifest(m)` / `.pkg(pkg)` / `.build()` | composed pkgs — assembly only, never compiles; the run compiles the member when it is offered |
 | `.pkg(Pkg::builder(name, src, mode).children(rows).manifest(m).build())` | one package — the open record: source body, mounted mod tree, declaration |
 | `.pkg(Pkg::host_surface(name, text, file, children)?.build())` | a `.d.rut` surface lowered to host rows — the compose door over the lowering; `Err` is the loud refusal |
-
-An archive handle carries its strip restore too:
-`program.restore_symbols(&map)` — applied once, before any offer; every
-subsequent offer carries the restored names
-([symbol stripping](symbol-stripping.md)).
 
 `Pkg` is a frozen capsule: reads only — `name()` (the mount spec),
 `src()`, `mode()`, `children()` (the mounted mod tree), `manifest()`
@@ -234,7 +228,7 @@ world the host actually mounts. A `use` outside the declared set is D5.
 The embedder supplies exactly three things: the fs policy
 ([`Disk`](#the-two-seams--the-tree-lane-rut-native)), the dep depot
 ([`Depot`]), and its own runtime for the wire. Url-free projects and
-`.rutbundle`s are closed — they load with no depot primed at all.
+packed source zips are closed — they load with no depot primed at all.
 
 The store is the DEPOT: `rut_driver::FileDepot::at(&mut fs, &rut_home())`
 — the global dep store the CLI lanes ride, shared across projects, warm
@@ -277,37 +271,31 @@ The walk still owns WHAT the bytes are: the pin is **lock law** — the
 root's `rut.lock` (url → sha256), verified at the depot door on every
 load — fresh fetch, store hit, primed fixture.
 
-## Module bundles
+## Packed source zips
 
-A packed `.rutbundle` is the same contract zipped — loading it never
-fetches (bundles are closed; their closure rode inside at pack time):
+A source zip is the same contract zipped — loading it never fetches
+(packed artifacts are closed; their closure rode inside at pack time):
 
 ```rust
-// from bytes (embedders, tests, wasm): decode + verify ONCE —
+// from bytes (embedders, tests, wasm): unpack + validate ONCE —
 // the handle CLONES across runs (Session::builder().bundle(program.clone()))
 let program = rut_driver::Bundle::parse(&bytes)?;
 ```
 
-Both root kinds load (a compiled root with its groups and its
-pack-time scope ledger, rebased at the close of the world; a decl
-root as the pkg's host rows), first-mount-wins, and the bundle root's
-package name claims the default entrypoint. Wasm hosts
-`include_bytes!` the committed artifact and parse through
-`Bundle::parse`. The container, the manifest grammar, and the wire
-are [module bundles](bundles.md).
+The zip stages as source pkgs — every package (root and embedded deps)
+is source, first-mount-wins, and the root's package name claims the
+default entrypoint. Wasm hosts `include_bytes!` the committed artifact
+and parse through `Bundle::parse`. The layout, the placement grammar,
+and the identity law are [source packages and the source zip](source-zip.md).
 
-**What to take from a url** is the engine's instantiation law, read
-from the embedding side: a compiled bundle serves host surfaces,
-concrete-struct libs, **and** — by instantiation independence — the
-generic owners: a request the pack-time ledger lacks monomorphizes from the
-template the binary carries and compiles the body under the declaring
-pkg's spec, at the link, nothing persisted (`JsonArr<MyTodo>`,
-`decode_json<T>` — [module bundles](bundles.md) — the std-CDN section).
-A bundle that owns an open generic surface but whose binary carries no
-template bodies refuses at the mount (corrupt or doctored — re-pack
-the directory), and a bundle-mounted json names its
-pack-time dev closure in its ledger, so the consumer's closure must
-contain those names.
+**What to take from a url.** A url dep's bytes are a source zip: the
+store's extracted tree mounts as an ordinary directory package, so the
+consumer's own toolchain compiles it in the same whole-closure run. That
+is the engine's instantiation law read from the embedding side — a
+request the owner never saw in its own build still compiles, because the
+body's source is right there in the zip and instantiation is
+source-owned ([the compilation model](compilation-model.md)). There is no
+compiled surface to bind and no template lane to miss.
 
 ## The two seams + the tree lane (`rut-native`)
 
@@ -316,7 +304,7 @@ contain those names.
 | `Disk` (implements `rut_driver::Fs`) | the real filesystem — the walk's read/list/write half over std, STRING keys (`/`-joined), the UNFOLLOWED entry type on `list` (a symlink to a dir is not a dir — the walk never descends links) |
 | `MemDepot` | the closed-world depot — a primed `BTreeMap` keyed `(name, sha, url)`; data only, no law inside (the closed-world flavor of install's validate-before-publish and the embedder tests) |
 | `HttpRemote` | the wire: `get_bytes` (install's fetcher — a miss GETs under hard timeouts and caches nothing; the store's publish is install's verify-then-rename) and `online()`. The conventional embedder depot is `FileDepot::at(&mut fs, &rut_home())` — the home explicit, the wire invisible to the driver |
-| `dir_pkgs(dir)` | one package directory — and, recursively, its `[deps]` — as the program value (`rut_driver::Bundle`): the Source-mode pack stages the closure without compiling, `Bundle::parse_srczip` answers it. Url rows resolve through the handed-in depot — a miss is the loud install-first refusal |
+| `dir_pkgs(dir)` | one package directory — and, recursively, its `[deps]` — as the program value (`rut_driver::Bundle`): the packer stages the whole source closure without compiling, and `Bundle::parse` answers it. Url rows resolve through the handed-in depot — a miss is the loud install-first refusal |
 | `tree_pkg(name)` | one toolchain-tree package (`rut/<name>`) as a `rut_driver::Pkg`; a `[deps]` closure is refused — offer the whole closure (`dir_pkgs`) instead |
 | `rut_home()` | `$RUT_HOME` → `$HOME/.rut` → the degenerate `.rut`, read per call — the env law's one home |
 
@@ -326,16 +314,15 @@ contain those names.
 |---|---|
 | `Session::builder()` | the compose lane: `.bundle(program)` (first mount wins per pkg name; the LAST bundle's root claims the default entrypoint), `.host(host_pkg)` (the binding lane — the ONE non-bundle door), `.entrypoint(name)` (outranks every bundle root), `.build()`, `.compile()` ([the law](#the-compile-law)) |
 | `Compiled { graph, hosts }` | the linked graph (diags inside — check `graph.diags` before trusting `graph.program`), the host registry every `.host(..)` pkg installed, and `Compiled::ir_dump()` — the record's own IR read |
-| `Bundle::parse(&bytes)` | decode + verify an archive ONCE (CRC, version, group decode) — the handle CLONES (parse once, offer many); `program.restore_symbols(&map)` restores a stripped artifact's names on the handle ([symbol stripping](symbol-stripping.md)) |
-| `Bundle::parse_srczip(&bytes)` | a packed source zip staged as source pkgs — nothing compiled |
+| `Bundle::parse(&bytes)` | unpack + validate a packed source zip ONCE (placement grammar, dep identity) — the handle CLONES (parse once, offer many) |
 | `Bundle::builder()` / `BundleBuilder::module / manifest / pkg / build` | the compose lane over HANDS: `module(name, src, mode)` starts the root; `.pkg(Pkg)` adds a package; `.build()` freezes |
 | `Pkg::builder(name, src, mode)` / `.children(rows)` / `.manifest(m)` / `.build()` | the open record — a source body, its mounted mod tree, its declaration |
 | `Pkg::host_surface(name, text, file, children)` | a `.d.rut` surface lowered to host rows (`children` = the mounted `mod` tree — a declared child with no mounted `NAME/mod.d.rut` is a loud error; registration is path-qualified, `pkg::net::connect`); `Err` is the loud refusal |
 | `Pkg` reads | `name()` (the mount spec) · `src()` · `mode()` · `children()` · `manifest()`; `named(name)` renames (a walked identity key to its bare half), `with_manifest(m)` restamps the declaration |
 | `program.expected_host_fns()` / `program.host_pkg_ctx()` | the declared rows, flattened (the raw lane's `verify_against` input) / partitioned by scope (hosts building registries OUTSIDE the chain) |
 | `RunError` | why a run refused to compose or compile — shape (bad name, missing entrypoint) or closure (a `use` nothing offered resolves); the message IS the diagnostic |
-| `bundle::{parse_manifest, parse_bundle, write_bundle, read_entry, ..}` | the container codec, the `rut.jsonc` grammar, the entry helpers — pure, in-memory |
-| `pack::{PackMode, Packed, Packer, PackerBuilder, PackError}` | the directory's one door: `Packer::builder(&fs, &depot)` takes the two seams, `.mode(..)`/`.strip(..)` ride the builder, `pack(dir)` answers `Packed` (the bytes) |
+| `bundle::{parse_manifest, read_srczip, write_srczip, rewrite_for_zip, fp16_of_tree, ..}` | the source-zip codec, the `rut.jsonc` grammar, the identity law, the entry helpers — pure, in-memory |
+| `pack::{Packed, Packer, PackerBuilder, PackError}` | the directory's one door: `Packer::builder(&fs, &depot)` takes the two seams, `pack(dir)` walks the closure and answers `Packed` (the source-zip bytes) |
 | `EntryMeta::of(name, url, artifact)` / `EntryMeta::sha256_of(bytes)` | the depot entry's record — the ONE hashing door (the pin arithmetic lives behind it) / the bare-hex read for a pin that names no entry yet |
 
 `mode` is `Mode::Impl` for `.rut` and `Mode::Decl` for `.d.rut`
@@ -349,7 +336,7 @@ lives in `rut-native`.
 
 | API | Meaning |
 |---|---|
-| `Vm::builder()` | the construction door: `.compiled(x)` (anything `IntoVmParts` — the driver's `Compiled`) or `.program(rc)` for embedders holding a decoded binary, each plus `.limits(l)` / `.hosts(registry)`, ending at `.build() -> Result<Vm, VmError>`. Unset limits ⇒ `Limits::default()` — uncapped, the mechanism law; explicit setters win over the compiled parts |
+| `Vm::builder()` | the construction door: `.compiled(x)` (anything `IntoVmParts` — the driver's `Compiled`) or `.program(rc)` for embedders holding a compiled `Program` value, each plus `.limits(l)` / `.hosts(registry)`, ending at `.build() -> Result<Vm, VmError>`. Unset limits ⇒ `Limits::default()` — uncapped, the mechanism law; explicit setters win over the compiled parts |
 | `HostRegistry::new()` | an empty binding table (the raw lane) |
 | `HostPkg::new(scope)` | a pkg builder; rows register under bare names or scope-relative paths (`"net::connect"` — a row under the pkg's `mod net` tree; the scope itself is never part of the row name) and the scope prefixes once, at the install |
 | `pkg_fn!` / `pkg_async_fn!` | the builder's sugar: one spelling → one row / the five-row async family (the spelling may carry the mod path: `"net::send"` → `net::send__start` et al) |
@@ -604,7 +591,7 @@ stream lanes degrading exactly as `HttpResponse::failed` discloses.
 
 - [03 — Plugin](../examples/03-plugin.md): a Rust chat server driving a rut
   moderator plugin, loaded from a module directory and from a packed
-  `.rutbundle`; re-entrant `emit` crossings.
+  source zip; re-entrant `emit` crossings.
 - [06 — GitHub viewer CLI](../examples/06-github-viewer-cli.md): walks the
   std packages, binds example-local I/O rows, launches an async entry fn,
   and pumps the driving loop to idle.

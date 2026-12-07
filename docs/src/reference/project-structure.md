@@ -6,12 +6,13 @@ tree** under the package's `src/` shell: the root module is
 `src/mod.rut`, and `mod NAME;` declarations in it mount child modules
 (`src/NAME/mod.rut` beside the declaring file, or the single-file
 `NAME.rut` next to it) — recursively, so the whole module tree lives
-under `src/`, and only the module tree does: the manifest, `rut.lock`,
-and `rut.scopes` stay at the package root. The shell is law, not
+under `src/`, and only the module tree does: the manifest and `rut.lock`
+stay at the package root. The shell is law, not
 convention — a `.rut` outside `src/` refuses at the pack door and in
-the source-zip grammar alike ([Module bundles](bundles.md)). The manifest is
+the source-zip grammar alike ([Source packages and the source zip](source-zip.md)).
+The manifest is
 what makes the directory **the runnable unit**: `rut run <dir>` (or its
-packed artifact — the source `.zip` or the compiled `.rutbundle`) is
+packed artifact — the source `.zip`) is
 the only run lane — a loose `.rut` file is not
 a program ([the rut CLI](cli.md)). This page is the manifest grammar,
 the resolution laws, and where everything lives in the toolchain tree.
@@ -40,9 +41,8 @@ the resolution laws, and where everything lives in the toolchain tree.
 }
 
 // a consumer (an app directory): a `path` row for a sibling package
-// of your own, url rows for the toolchain's packages (source zips;
-// a `.rutbundle` url names the compiled wire) — the pins live
-// in the app's rut.lock (`rut install` writes it)
+// of your own, url rows for the toolchain's packages (source zips) —
+// the pins live in the app's rut.lock (`rut install` writes it)
 {
   "name": "app",
 
@@ -61,15 +61,11 @@ The keys, all of them:
 | `name` | the package's use-path name: bare `[a-zA-Z0-9_]+` only. A scoped or quoted spelling is a manifest error. |
 | `entry.type` | the declaration surface: one `.d.rut` file — the ONLY entry key left. OPTIONAL on a host pkg: when absent, `src/mod.d.rut` is the root surface (lib parity with a body's `src/mod.rut`), and when spelled it wins — the path resolves under `src/`. Neither present is the loud no-entry error naming both spellings. On a lib pkg it is documentation surface (a surface-only dev state mounts as a declaration unit; `host fn` text there is refused) |
 | `type` | the declared kind: `type = "host"` for a **host pkg** — a pure declaration surface whose `host fn`s the embedder binds at load ([Host fns and declaration files](host-fns.md)); the surface organizes as a module tree of `mod.d.rut` files under `src/`, rooted at the default root or the spelled `entry.type` ([below](#host-surface-trees)); `type = "lib"` (or absent) is the ordinary source package. The kind is never inferred — an `entry.type`-only manifest with no kind and no `src/mod.rut` is an error naming both fixes |
-| `deps` | the transitively mounted dependencies — and the declaration table: a pkg may `use` exactly the heads its manifest names (`deps` ∪ `core`, plus `dev-deps` at the program root), so a head riding someone else's `deps` is mounted but not nameable ([Nameability](dependency-kinds.md#nameability)). One source per descriptor: `pkg = { path = "..." }` (relative to this manifest) or `pkg = { url = "https://…" }` (a remote artifact — a `.zip` source archive or a `.rutbundle` compiled bundle; the extension is the kind) — never both, never neither. Url rows carry **no pin**: the `sha256` key is retired from the grammar, and the pins live in the walk root's `rut.lock` beside this manifest — `rut install` writes it and every load verifies against it ([Dependency kinds](dependency-kinds.md), [The rut CLI](cli.md)). `optional` is rejected here. |
+| `deps` | the transitively mounted dependencies — and the declaration table: a pkg may `use` exactly the heads its manifest names (`deps` ∪ `core`, plus `dev-deps` at the program root), so a head riding someone else's `deps` is mounted but not nameable ([Nameability](dependency-kinds.md#nameability)). One source per descriptor: `pkg = { path = "..." }` (relative to this manifest) or `pkg = { url = "https://…zip" }` (a remote source zip; the url must end `.zip`) — never both, never neither. Url rows carry **no pin**: the `sha256` key is retired from the grammar, and the pins live in the walk root's `rut.lock` beside this manifest — `rut install` writes it and every load verifies against it ([Dependency kinds](dependency-kinds.md), [The rut CLI](cli.md)). `optional` is rejected here. |
 | `dev-deps` | mounted only while building/testing this pkg itself — never in a consumer's world. Descriptors are **`path`-only**: a dev row is directory-time metadata for the declarer's own build, nothing to fetch ([Dependency kinds](dependency-kinds.md)) |
 | `style` | formatter knobs: `indent_width` (1–8, default 4), `max_width` (≥ 20, default 100). Schema-free at the manifest layer — unknown keys ride; malformed values are formatter errors, never compile errors. Resolution: the nearest ancestor manifest of the formatted file; no manifest → defaults. |
 
-The bundle wire pair `format`/`format_version` is **legal-optional**
-on the ONE grammar — every lane: `rut pack --mode bin` stamps the
-pair into the packed manifest at the pack door, the bundle reader
-gates on it, and a directory manifest carrying it is unusual but
-harmless and legal. Two keys are **retired** and refuse loudly —
+Two keys are **retired** and refuse loudly —
 everywhere, nothing grandfathered — each error naming the fix:
 `consts` (a host surface declares `pub host fn` rows only — constants
 live in a lib module, as ordinary module consts; see [Host fns and
@@ -210,10 +206,9 @@ own rows keep the flat `pkg::name` shape. Consumers spell the tree in
 their uses (`use http_host::net::{ send }`), and the embedding Rust
 registers the bodies scope-relatively (`"net::send"` under
 `HostPkg::new("http_host")` — [embedding and native
-modules](embedding.md)). Packing rides the same additive envelope a
-body tree uses: the tree travels as `rut.mods` source rows inside the
-bundle, and a FLAT host pkg packs byte-identically (no rows entry) —
-[module bundles](bundles.md).
+modules](embedding.md)). Packing carries the whole tree as source: the
+surface files ride under `src/` like any package, and a flat host pkg
+packs the same way — [source packages and the source zip](source-zip.md).
 
 ## The toolchain tree
 
@@ -230,7 +225,7 @@ rut/
 │   ├── rut-core/         # types, ops, binary encode/decode, link, sym
 │   ├── rut-vm/           # heap, interpreter, verifier, driving loop
 │   ├── rut-vm-threaded/  # tail-call threaded dispatch (nightly `become`)
-│   ├── rut-driver/       # the run chain: Bundle, Session, Compiled; bundles, dep graph, decl
+│   ├── rut-driver/       # the run chain: Bundle, Session, Compiled; source zips, dep graph, decl
 │   ├── rut-native/       # the host half: Disk, MemDepot, HttpRemote, dir_pkgs, rut_home
 │   ├── rut-fmt/          # the formatter
 │   ├── rut-std/          # host bodies: log, strbuild, http, async
@@ -258,7 +253,7 @@ net, no `std::path`), hosts
 (`rut-std`, `rut-wasm`) on top, and `rut-cli`/`demo` above those.
 `rut-lsp` sits on the frontend crates — tokens, diagnostics, and
 symbols need no VM — plus the driver's pure core for manifest and
-bundle parsing (the dep tables behind the editor's dep walk). It is
+source-zip parsing (the dep tables behind the editor's dep walk). It is
 the language core, and its layers point downward only — the actor's
 event loop, then the session's one method per request, then the load
 lanes and the queries (`analysis`, `completion`, `definition`,
@@ -282,7 +277,7 @@ demand:
 | `core_host` | host pkg: the engine's stateful rows (stack capture, weak cells, the run-context probes, the disposal token) — the VM binds it as a built-in; an embedder never registers it |
 | `ink_host`, `async_host`, `bench_cross` | host pkgs — flat `.d.rut` surfaces; bodies live in `rut-std` |
 | `http_host` | host pkg, the surface-tree pilot — the default `src/mod.d.rut` root over the std HTTP rows, `net/` + `stream/` mods ([project structure](#host-surface-trees)); bodies in `rut-std` |
-| `ink`, `http`, `strbuild`, `futures` | rut structs over host rows (published compiled — methods cross on the surface's inherent rows) |
+| `ink`, `http`, `strbuild`, `futures` | rut structs over host rows (published as source zips — methods cross on the surface's inherent rows) |
 | `flow` | the push pipeline (`Flow<E>`; its `ArrFlow` wrapper over the builtin `[T]` — a set is `map<K, nil>`) |
 | `json` | the serde pkg — owns the wrapper families over `[T]` and the primitive `map<K, V>`, plain `deps` ([Dependency kinds](dependency-kinds.md)) |
 | `sse` | the pure-rut event-stream pkg (over `http` + `futures`) — `EventSource` reconnects + `SseParser` |

@@ -1,9 +1,12 @@
 # Module binary and verification
 
-The compiled module artifact — a `.rutc` file — is a versioned,
+The **compiler and VM value format** — `RUTC` — is a versioned,
 deterministic, hash-stable serialization of a linked program. Encoder and
 decoder live in `rut-core/src/binary.rs`; this page is the layout, the
-verification contract, and the constant-pool rules. The loader that runs
+verification contract, and the constant-pool rules. It is **not a file
+artifact**: no package ships it, no loader accepts it from disk, and it
+is never a member of a [source zip](source-zip.md). It crosses a process
+or a wasm boundary (the compiler→VM handoff), and the loader that runs
 verification is [Loading and the embed loop](loading.md).
 
 ## Program shape
@@ -51,7 +54,7 @@ host.
 ```
 offset  field
 0       magic "RUTC"                      # 4 bytes
-4       version: u32                      # VERSION = 29; refuses any other value
+4       version: u32                      # VERSION = 35; refuses any other value
 8       name: str
         name table: u32 count, then count × str
         types: u32 count, then per type { name: IdentId, kind }
@@ -74,10 +77,10 @@ offset  field
 - **Templates (instantiation-independent bodies)**: after the
   surface, the wire carries the template window — `template_first_fid`
   and `template_end_fid` (every func in `[first, end)` is
-  template-derived; the end is WIRE, not implicit, because a pack walk
-  that materializes consumer-served instantiations into a decoded dep
-  appends them AFTER the window — real ledger instantiations, not
-  window entries), then one index row
+  template-derived; the end is WIRE, not implicit, because a compile
+  that materializes consumer-served instantiations appends them AFTER
+  the window — real ledger instantiations, not window entries), then one
+  index row
   per exported generic decl: the kind tag (`0` free / `1` method), the
   bound name(s), the `#<param>` placeholder rows in declaration order,
   the bound interface names, and the fid of the placeholder-compiled
@@ -85,8 +88,8 @@ offset  field
   ride beside the rows as `(fid, param placeholder, member name)`
   triples. Decode validates the window against the func table and every
   type id against the carried blocks; a consumer-spelled shape the
-  pack-time ledger misses monomorphizes from these rows at link (see
-  [Bundles](bundles.md) — instantiation independence).
+  program's ledger misses monomorphizes from these rows at link (see
+  [The compiler pipeline](compiler.md) — instantiation independence).
 
 - **Name table.** Names are interner ids everywhere — type names, field
   names, enum members, interface/method names, function names, exports.
@@ -109,8 +112,8 @@ offset  field
   arguments, type id)` first, then fn identities (the kind, the
   substitution values, and the local fn id). Instantiation is owned by
   the declaring package, and link unifies rows sharing a key into ONE
-  program-wide row; a consumer resolves its requests against a packaged
-  binary's ledger. Type exports carry their generic parameter lists
+  program-wide row; a consumer resolves its requests against the linked
+  program's ledger. Type exports carry their generic parameter lists
   beside this (see the surface below).
 - **Surface**: the exported surface rides after `exports` —
   funcs (module rows spelled mod-qualified, with their async/host
@@ -133,36 +136,32 @@ offset  field
   above; decode rejects any id its tables cannot resolve.
 - **Versioning policy**: the version `u32` must equal the toolchain's
   exactly — there is no migration or best-effort decode. A byte that
-  changes observable behavior bumps the version; artifacts from older
+  changes observable behavior bumps the version; values from older
   compilers are refused with the standard version error.
 
 ## Determinism
 
 Same AST + same dependency versions + same compiler version ⇒
 byte-identical bytes. Serialization order is fixed (mount order, manifest
-order, pool order), so binaries are cacheable by content hash, two builds
-diff to nothing, and a trace captured against one binary can be restored
+order, pool order), so program values are cacheable by content hash, two builds
+diff to nothing, and a trace captured against one build can be restored
 against a locally rebuilt one ([Diagnostics, traces, and
 symbolication](diagnostics.md)).
 
-## Strip levels
+## Symbolication data in the value
 
 The symbolication data rides in every function: the `spans` table
 (pc → byte offset) and the parallel `pos` table (pc → line/col). A build
-that skips filling `pos` produces a binary whose traces still capture and
-render, degrading to pc-only text. Names ride the interner; dropping name
-strings is a publishing choice, and stripped traces restore through
-recompilation-by-determinism (see [Diagnostics, traces, and
-symbolication](diagnostics.md)).
+that skips filling `pos` produces a program whose traces still capture and
+render, degrading to pc-only text. Names ride the interner.
 
-Both strippable halves are format-legal encodings, not special cases:
-tail strings are opaque to the format (rewriting them to mangled
-`%N` names touches no id, opcode, or table), and `0`/empty `pos` is the
-documented stripped encoding — a stripped binary decodes and verifies
-identically, no version bump required. The toolchain lane that produces
-and restores them — the mangle/keep-set law, the private `.rutsym`
-sidecar, and `run --symbols` — is [Symbol stripping and `.rutsym`
-sidecars](symbol-stripping.md).
+Both halves are format-legal encodings, not special cases: tail strings
+are opaque to the format, and `0`/empty `pos` is a documented stripped
+encoding — such a value decodes and verifies identically, no version bump
+required. Because packages are shared as source, there is no shipped
+stripped artifact to restore: a trace lacking names is symbolicated by
+recompiling the same source deterministically
+([Diagnostics, traces, and symbolication](diagnostics.md)).
 
 ## Type ids at rest and at link
 
@@ -212,9 +211,9 @@ binary:
 | host thunks | bodyless functions are skipped (nothing to verify) |
 
 A failed verification is a **load error** naming the module and function —
-`function name (#i): op @pc: message`. Corrupted binaries never execute.
+`function name (#i): op @pc: message`. Corrupted values never execute.
 Verification is structural: it re-establishes what the compiler enforced
-at emit time, so a hand-corrupted or stale artifact fails here instead of
+at emit time, so a hand-corrupted or stale value fails here instead of
 misbehaving at runtime.
 
 ## The constant pool and load-time expressions
@@ -239,9 +238,12 @@ symbolication are covered in
 
 ## What is not here
 
-A `.d.rut` declaration surface does not produce a binary — it has no
-bodies, so it compiles to a signature surface only
-([Host fns and declaration files](host-fns.md)). And a `.rutbundle` is
-binaries plus their container: the compiled packages ride as `.rutc`
-binaries (this format), splice-needed packages and host pkgs as source
-groups ([Module bundles](bundles.md)).
+A `.d.rut` declaration surface does not produce a compiled program — it
+has no bodies, so it compiles to a signature surface only
+([Host fns and declaration files](host-fns.md)).
+
+Nor is this format a thing a package publishes. A package is shared as
+source — a directory or a [source zip](source-zip.md) — and the consumer
+compiles it with its own toolchain. The format exists so a compiled
+`Program` can cross a process or a wasm boundary; no loader reads it from
+disk, and no source zip carries it.

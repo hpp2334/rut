@@ -131,24 +131,23 @@ surface.
 
 ### Restoration paths
 
-A trace is captured against whatever is loaded — possibly a stripped,
-published artifact. Four ways back to names:
+A trace is captured against the loaded program's own names and position
+tables. Symbolication is therefore **recompilation-based**: if a program
+value was built without names or positions, the same source recompiles
+deterministically to the same pcs, and the trace renders against the
+rebuilt program.
 
 1. **In-VM (the default).** The loaded program carries its interner and
    position tables; every member call symbolicates from them.
 2. **Recompile by determinism.** Serialization is deterministic — same
-   source + same compiler version ⇒ byte-identical binary ⇒ identical
+   source + same compiler version ⇒ byte-identical program ⇒ identical
    pcs — so tooling can symbolicate a captured trace against a locally
-   rebuilt binary ([The compiler pipeline](compiler.md)).
-3. **Stripped, no artifact.** Traces still *work*: they degrade to the
-   pc-only render form above, and stay restorable via path 2 later.
-4. **The stripped artifact's private symbol table.** Name resolution
-   and position lookup follow the loaded program — so supplying a
-   `.rutsym` sidecar at load time (`run --symbols`, or
-   `bundle.restore_symbols(&map)` on the decoded archive handle) restores real names
-   and line/col before any trace is taken. The sidecar's law — what
-   mangles, what stays, the mixed-closure refusal — is [Symbol
-   stripping and `.rutsym` sidecars](symbol-stripping.md).
+   rebuilt program ([The compiler pipeline](compiler.md)).
+
+A trace without names still *works*: it degrades to the pc-only render
+form above, and stays restorable by recompiling. Packages are shared as
+source, so there is no shipped stripped artifact and no symbol sidecar to
+distribute ([source packages and the source zip](source-zip.md)).
 
 ## Trap messages
 

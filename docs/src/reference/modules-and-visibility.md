@@ -63,9 +63,9 @@ visibility read identically over either shape. `mod` versus `pub mod`
 feeds the same visibility law every declaration follows (below): a
 `pub mod` child's `pub` members cross packages; a plain `mod` child is
 the package's own. A host surface tree organizes the same way —
-`NAME/mod.d.rut` beside the declaring `.d.rut` — and a published
-group's mod tree rides the rows envelope over the wire, structure in
-the rows, never in the grammar ([Module bundles](bundles.md)).
+`NAME/mod.d.rut` beside the declaring `.d.rut` — and a packed package
+carries the tree as source files under `src/`, so structure is always
+the source's own ([source packages and the source zip](source-zip.md)).
 
 ### Uses
 
@@ -120,11 +120,12 @@ fix on the exporter's side:
 
 (a qualified leaf names the walked module: `` not exported by
 `pkga::layout::grid` ``; the intra-package lane keeps its own
-visibility spelling, naming both files). A compiled dependency — a
-packed `.rutbundle` — carries its declarations as a binary surface
-with no source text, so a leaf its surface never carried states the
-bare law: `` `leaf` is not part of `pkga`'s exported surface — nothing
-binds in this file ``. The rows carry the field dial too — every
+visibility spelling, naming both files). A dependency is source — a
+directory or a source-zip tree — so the leaf gate reads the declarations
+the target's own source compiles (or, for a host dependency, the
+surface its `.d.rut` text carries); a leaf the target never declares
+states the bare law: `` `leaf` is not part of `pkga`'s exported surface
+— nothing binds in this file ``. The rows carry the field dial too — every
 carried struct field stamps its visibility — so a member access on a
 dep struct gates from the carried rows, exactly as source does: only a
 `pub` field crosses the package line — `pub(pkg)` and `pub(super)`
@@ -259,7 +260,7 @@ Consequences:
   name is a re-export edge, not a private import: the name surfaces
   through the re-exporting module, so a consumer validates its import
   against *that* module — the deeper package stays an implementation
-  detail of the exporter. The exporter's compiled surface carries the
+  detail of the exporter. The exporter's exported surface carries the
   re-export as a **surface row** whose origin is the declaring package:
   a fn, generic fn, type (struct), enum, interface, or const re-export
   binds through it like any of the exporter's own `pub`
