@@ -1189,7 +1189,6 @@ dependencies = [
  "rut-std",
  "rut-testkit",
  "rut-vm",
- "sha2",
 ]
 
 [[package]]

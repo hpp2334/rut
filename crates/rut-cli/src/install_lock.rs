@@ -1,8 +1,8 @@
 //! The per-project install lock — `rut install`'s kernel-enforced
 //! mutual exclusion, acquired ONCE at CLI entry before any download
 //! or rut.lock write. One lockfile per project under
-//! `$RUT_HOME/locks/` (the CANONICAL dir's sha256 names it — this
-//! crate's own derivation law, the home resolved through
+//! `$RUT_HOME/locks/` (the CANONICAL dir's sha256 names it — the
+//! driver's one hashing door, the home resolved through
 //! rut-native's [`rut_native::rut_home`]; symlinked spellings share
 //! one lock); different projects never wait on each other, readers
 //! (`run`/`pack`, the editor) never lock at all, and the global
@@ -25,7 +25,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use fd_lock::{RwLock, RwLockWriteGuard};
-use sha2::{Digest, Sha256};
 
 /// The production wait: how long a second install keeps trying before
 /// failing loudly — ten minutes, never an open-ended block.
@@ -47,10 +46,11 @@ const LOCKS_DIR: &str = "locks";
 /// The file is a STABLE flock target — created if missing, never
 /// renamed or deleted (locking rut.lock itself is broken by its own
 /// tmp+rename write), and accumulation is accepted (a future `--gc`
-/// prunes). The hash is this crate's own sha2 dep.
+/// prunes). The hash is the driver's ONE hashing door
+/// ([`rut_driver::EntryMeta::sha256_of`]) — this crate spells no
+/// second hash law.
 fn lock_path(canonical_project: &str) -> PathBuf {
-    let digest = Sha256::digest(canonical_project.as_bytes());
-    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    let hex = rut_driver::EntryMeta::sha256_of(canonical_project.as_bytes());
     PathBuf::from(format!(
         "{}/{LOCKS_DIR}/{}.lock",
         rut_native::rut_home(),
