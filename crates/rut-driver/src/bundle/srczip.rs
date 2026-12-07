@@ -25,9 +25,8 @@
 //!   zip64 refused) plus DEFLATE — user-made zips
 //!   compress; ours don't have to.
 //!
-//! The zip64 refusal and the CRC law ride the mechanical layer
-//! ([`super::zip`]); this module is that layer's consumer, with its
-//! own grammar.
+//! The zip64 refusal and the CRC law ride the mechanical layer (`zip`);
+//! this module is that layer's consumer, with its own grammar.
 
 use std::collections::BTreeMap;
 

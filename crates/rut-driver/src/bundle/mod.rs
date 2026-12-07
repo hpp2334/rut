@@ -1,6 +1,6 @@
 //! The source-only package format — one artifact: the source tree. This
 //! module owns the manifest grammar ([`manifest`]), the entry-key
-//! helpers ([`files`]), the content identity ([`identity`]), and the
+//! helpers ([`files`]), the content identity ([`mod@identity`]), and the
 //! source-zip transport ([`srczip`]). There is no compiled container:
 //! deps ride as source trees, never as an IR artifact.
 //!
@@ -8,9 +8,6 @@
 //! bytes in, values out. Packing itself (the directory's reads, the dep
 //! closure) lives in the pack module ([`mod@crate::pack`], the Packer's
 //! own half); this module stays compiler-free and FS-free.
-//!
-//! The format, the layout law, and the load-time checks live in
-//! `docs/src/reference/bundles.md` (the rut book).
 
 pub mod files;
 pub mod identity;
