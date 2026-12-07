@@ -89,7 +89,6 @@ pub(crate) const MAX_DEP_FILES: usize = 200;
 pub(crate) struct MissingDep {
     pub url: String,
     pub sha256: Option<String>,
-    pub cache_path: String,
 }
 
 /// the walk's whole answer: the refused url rows. Mounted rows need
@@ -522,7 +521,7 @@ fn mod_edges(decls: Vec<crate::actor::wire::ModDecl>) -> Vec<(String, Vis)> {
 /// purity law holds through this crate's lanes), so the store paths
 /// it spells arrive RELATIVE and the host's env anchors them onto the
 /// real home (the extension's `resolveHostPath`, the wasm face's
-/// store-env; the `.rut/cache/…` family's sibling spelling)
+/// store-env)
 const ANCHORED_HOME: &str = ".rut";
 
 /// inside a store dep dir: the verification surface ([`EntryMeta`])
@@ -552,12 +551,7 @@ fn store_dir(name: &str, pin: &str) -> String {
 /// `rut install`; never fetched, never written, never evicted — the
 /// store owns all of that.
 fn mount_url_dep(ctx: &mut WalkCtx, state: &mut Session, row: &DepRow, depth: usize) {
-    let DepSource::Url {
-        url,
-        sha256,
-        cache_path,
-    } = &row.source
-    else {
+    let DepSource::Url { url, sha256 } = &row.source else {
         return;
     };
     let Some(pin) = sha256 else {
@@ -574,7 +568,6 @@ fn mount_url_dep(ctx: &mut WalkCtx, state: &mut Session, row: &DepRow, depth: us
         ctx.missing.push(MissingDep {
             url: url.clone(),
             sha256: None,
-            cache_path: cache_path.clone(),
         });
         return;
     };
@@ -592,7 +585,6 @@ fn mount_url_dep(ctx: &mut WalkCtx, state: &mut Session, row: &DepRow, depth: us
         ctx.missing.push(MissingDep {
             url: url.clone(),
             sha256: Some(pin.clone()),
-            cache_path: cache_path.clone(),
         });
         return;
     }
@@ -618,7 +610,6 @@ fn mount_url_dep(ctx: &mut WalkCtx, state: &mut Session, row: &DepRow, depth: us
         ctx.missing.push(MissingDep {
             url: url.clone(),
             sha256: Some(pin.clone()),
-            cache_path: cache_path.clone(),
         });
         return;
     }

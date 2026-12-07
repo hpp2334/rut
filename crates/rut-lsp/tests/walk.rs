@@ -52,16 +52,15 @@ fn store_dir(name: &str, pin: &str) -> String {
 
 /// the meta.json's byte-stable render, hand-pinned (the wire is
 /// `FileDepot`'s private format; the fixtures lay a vouching meta the
-/// walk's `EntryMeta::parse` answers)
-fn meta_json(name: &str, url: &str, sha256: &str, format: &str) -> String {
+/// walk's `EntryMeta::parse` answers — grammar v2, no artifact-kind
+/// field)
+fn meta_json(name: &str, url: &str, sha256: &str) -> String {
     let field = |v: &str| serde_json::to_string(v).unwrap_or_default();
     format!(
-        "{{\n  \"name\": {},\n  \"url\": {},\n  \"sha256\": {},\n  \"format\": {},\n  \
-         \"format_version\": 1\n}}\n",
+        "{{\n  \"name\": {},\n  \"url\": {},\n  \"sha256\": {},\n  \"format_version\": 2\n}}\n",
         field(name),
         field(url),
         field(sha256),
-        field(format),
     )
 }
 
@@ -178,17 +177,8 @@ fn lock_text(rows: Vec<(&str, &str, &str)>) -> String {
 fn store_dep(home: &Path, name: &str, pin: &str, url: &str) -> PathBuf {
     let dir = home.join("deps").join(store_dir(name, pin));
     std::fs::create_dir_all(dir.join(UNPACK_DIR)).expect("the dep dir creates");
-    std::fs::write(
-        dir.join(META_NAME),
-        meta_json(name, url, pin, format_of(url)),
-    )
-    .expect("the meta writes");
+    std::fs::write(dir.join(META_NAME), meta_json(name, url, pin)).expect("the meta writes");
     dir
-}
-
-/// the artifact kind the url declares — the meta's `format` value
-fn format_of(url: &str) -> &str {
-    url.rsplit('.').next().unwrap_or(url)
 }
 
 /// a plain lib manifest's jsonc — name + optional deps rows
@@ -541,15 +531,8 @@ fn a_missing_store_hints_once_per_dep_and_never_fetches() {
             .unwrap()
             .keys()
             .collect::<Vec<_>>(),
-        vec!["cache_path", "sha256", "url"],
+        vec!["sha256", "url"],
         "{out}"
-    );
-    assert!(
-        out["missing"][0]["cache_path"]
-            .as_str()
-            .unwrap()
-            .starts_with(".rut/cache/"),
-        "the Rust-computed cache path rides: {out}"
     );
     // ONE hint, naming the CLI alternative — and re-resolving never
     // repeats it (the once-per-reason gate lives in the core)
@@ -615,11 +598,8 @@ fn a_meta_mismatch_refuses_with_one_hint_and_never_mounts() {
     // the dir sits at the right ADDRESS but vouches a different pin —
     // corrupt by definition, refused at the door
     let dir = store_dep(&home, "kit", KIT_PIN, KIT_URL);
-    std::fs::write(
-        dir.join(META_NAME),
-        meta_json("kit", KIT_URL, OTHER_PIN, format_of(KIT_URL)),
-    )
-    .expect("the meta overwrites");
+    std::fs::write(dir.join(META_NAME), meta_json("kit", KIT_URL, OTHER_PIN))
+        .expect("the meta overwrites");
     put(
         &dir,
         &format!("{}/src/mod.rut", UNPACK_DIR),

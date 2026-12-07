@@ -17,15 +17,6 @@
       ],
       "description": "The package kind. `lib` is the ordinary rut package (a source body, deps allowed, no host rows). `host` is a pure declaration surface the embedding Rust binds at run time — no body, no deps of any kind. Absent means `lib`; a host package spells itself."
     },
-    "format": {
-      "const": "rutbundle",
-      "description": "Marks a bundle-shaped manifest (`rut pack` needs the bundle keys; directory loading ignores them)."
-    },
-    "format_version": {
-      "type": "integer",
-      "const": 13,
-      "description": "The bundle layout version — 13, the ONE wire this toolchain reads. A bundle stamped with any other version is refused on load (the refusal names the re-pack): re-pack the directory with the current toolchain; there is no compatibility ladder."
-    },
     "entry": {
       "type": "object",
       "description": "Where the module's `.d.rut` declaration surface lives — relative to this manifest's directory, resolving under the `src/` shell. The body is `src/mod.rut` (the root module; `mod NAME;` declares each `src/NAME/mod.rut` child). The repealed `entry.lib`/`entry.libs` keys are refused — rename the lib to `src/mod.rut` and drop the keys.",
@@ -39,7 +30,7 @@
     },
     "deps": {
       "$ref": "#/definitions/depTable",
-      "description": "Transitively mounted dependencies: exact specifier → descriptor. Each descriptor names exactly ONE source — `path` (a module directory) or `url` (a remote artifact; the url's own extension routes the lane: `.zip` unpacks a source-zip transport — the lane the std set ships — anything else loads as a compiled `.rutbundle`); url rows are `{ \"url\": ... }` only, the `sha256` key is retired (pins live in the sibling `rut.lock` — the pin is law at the mount door).",
+      "description": "Transitively mounted dependencies: exact specifier → descriptor. Each descriptor names exactly ONE source — `path` (a module directory) or `url` (a remote http(s) source zip ending `.zip`); url rows are `{ \"url\": ... }` only, the `sha256` key is retired (pins live in the sibling `rut.lock` — the pin is law at the mount door).",
       "propertyNames": {
         "pattern": "^[a-zA-Z0-9_]+$",
         "description": "A bare package name — the specifier a `use` path spells."
@@ -71,7 +62,7 @@
       }
     },
     "depDescriptor": {
-      "description": "Exactly one source: a `path` directory or a `url` remote artifact (`.zip` source transport or `.rutbundle` compiled, routed by the url's own extension) — never both, never neither. Url rows are `{ \"url\": ... }` only — the `sha256` key is retired from the manifest grammar; pins live in the sibling `rut.lock` (run `rut install`).",
+      "description": "Exactly one source: a `path` directory or a `url` remote http(s) source zip ending `.zip` — never both, never neither. Url rows are `{ \"url\": ... }` only — the `sha256` key is retired from the manifest grammar; pins live in the sibling `rut.lock` (run `rut install`).",
       "oneOf": [
         {
           "type": "object",
@@ -91,7 +82,7 @@
           "properties": {
             "url": {
               "type": "string",
-              "description": "The remote artifact url (http/https) — the lane routes by the url's own spelling: `.zip` is the source-zip transport (the std lane ships source zips), anything else a compiled `.rutbundle`. The pin is law at the mount door and lives in the sibling `rut.lock` — the manifest's `sha256` key is retired ('sha256' retired — pins live in rut.lock)."
+              "description": "The remote http(s) source zip url — its path (before any `?`/`#`) must end `.zip`; anything else refuses at parse. The pin is law at the mount door and lives in the sibling `rut.lock` — the manifest's `sha256` key is retired ('sha256' retired — pins live in rut.lock)."
             }
           },
           "required": [

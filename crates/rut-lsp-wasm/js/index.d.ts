@@ -197,12 +197,12 @@ export interface HostEnv {
 
 /**
  * where a dep row's bytes live: a directory beside the manifest, or a
- * remote archive with its lock-sourced sha256 pin and the
- * Rust-computed cache path (JS never hashes URLs)
+ * remote source zip with its lock-sourced sha256 pin (the editor
+ * mounts the dep store's `unpack/` tree)
  */
 export type DepSource =
   | { kind: 'path'; dir: string }
-  | { kind: 'url'; url: string; sha256: string | null; cache_path: string };
+  | { kind: 'url'; url: string; sha256: string | null };
 
 /** one dep row (`deps` / `dev-deps`) */
 export interface DepRow {
@@ -232,7 +232,6 @@ export interface ModDecls {
 export interface MissingDep {
   url: string;
   sha256: string | null;
-  cache_path: string;
 }
 
 /**

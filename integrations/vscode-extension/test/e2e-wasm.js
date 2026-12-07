@@ -427,10 +427,7 @@ async function main() {
         files.set('/ws/stdproj/src/mod.rut', 'fn main() -> nil {\n}\n');
         for (const [name, { url, sha256 }] of Object.entries(stdPins)) {
             const dir = `.rut/deps/${name}@${sha256.slice(0, 16)}`;
-            files.set(
-                `${dir}/meta.json`,
-                JSON.stringify({ name, url, sha256, format: 'zip', format_version: 1 }),
-            );
+            files.set(`${dir}/meta.json`, JSON.stringify({ name, url, sha256, format_version: 2 }));
             if (name === 'ink') {
                 // the unpack law: ink's zip carries its host dep as an
                 // embedded group under the extracted tree, and ink's own
@@ -1862,16 +1859,6 @@ async function main() {
             pin,
             'the lock pin matches the committed zip bytes',
         );
-        // the cache path is computed RUST-side — sha256 of the URL string
-        // plus the url's own artifact ext (crates/rut-lsp/src/load/manifest.rs
-        // cache_path); the binding never hashes, so the gate recomputes
-        // the SAME digest over the fixture URL and the row must equal it
-        // — derived, never a pinned constant
-        const ext = path.posix.extname(url);
-        assert.strictEqual(
-            urlRow.source.cache_path,
-            `.rut/cache/${crypto.createHash('sha256').update(url).digest('hex')}${ext}`,
-        );
         assert.deepStrictEqual(table.dev_deps, []);
         // the peer row set is gone from the wire (the retired `[peer-deps]`
         // table's client-visible removal) — the envelope spells no
@@ -2569,8 +2556,7 @@ async function main() {
                     name: 'kit',
                     url: KIT_URL,
                     sha256: PIN,
-                    format: 'zip',
-                    format_version: 1,
+                    format_version: 2,
                 }),
                 [`${KIT_DIR}/unpack/rut.jsonc`]: JSON.stringify({
                     name: 'kit',
@@ -2615,10 +2601,9 @@ async function main() {
         assert.strictEqual(out.missing.length, 1, JSON.stringify(out));
         assert.strictEqual(out.missing[0].url, GONE_URL);
         assert.strictEqual(out.missing[0].sha256, GONE_PIN);
-        assert.ok(out.missing[0].cache_path.startsWith('.rut/cache/'));
         assert.deepStrictEqual(
             Object.keys(out.missing[0]).sort(),
-            ['cache_path', 'sha256', 'url'],
+            ['sha256', 'url'],
             'the missing row carries exactly the declared keys',
         );
         // exactly ONE hint — the missing dep's `rut install` recipe —
@@ -2881,8 +2866,7 @@ async function main() {
             'path dep source',
         );
         const urlRow = table.deps.find((r) => r.source.kind === 'url');
-        if (urlRow)
-            eqKeys(urlRow.source, ['kind', 'url', 'sha256', 'cache_path'], 'url dep source');
+        if (urlRow) eqKeys(urlRow.source, ['kind', 'url', 'sha256'], 'url dep source');
         eqKeys(await core.parseManifest('{'), ['error'], 'manifest error envelope');
 
         // the dep walk's envelope — the env-less core above answers the

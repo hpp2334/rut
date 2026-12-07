@@ -1,7 +1,7 @@
 //! The deps face's gate — the manifest grammar and the pin ledger,
 //! driven through the `parse_manifest` envelope and the dep walk: the
-//! dep-table rows (path/url, the cache path's URL hash, the retired
-//! keys' loud refusals, the host shapes), the lock's pin stamping (and
+//! dep-table rows (path/url, the retired keys' loud refusals, the
+//! source-zip url law, the host shapes), the lock's pin stamping (and
 //! a missing row staying honest `null`), the dev-deps rows, and the
 //! named-dep mounts the walk lays down (impl methods riding the dep
 //! index, the host fns, the mod-path stamps).
@@ -27,16 +27,6 @@ const MYLIB_URL: &str = "https://cdn.jsdelivr.net/gh/hpp2334/rut@std-v19/dist/st
 /// a self-consistent pin row — the ledger's stamping, never a fetched value
 const MYLIB_PIN: &str = "ce5f554cdf6f6dbfe758281e598e18b46158db7be26277b662c9ed3c1a5c71a7";
 
-/// the URL string's own sha256 (the cache filename's law — the test
-/// computes the expected name independently)
-fn sha256_hex(text: &str) -> String {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(text.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
 #[test]
 fn manifest_rows_path_and_url() {
     let mut s = S::boot();
@@ -57,20 +47,13 @@ fn manifest_rows_path_and_url() {
         server["source"],
         serde_json::json!({ "kind": "path", "dir": "../server" })
     );
-    // … and the url row: UNPINNED at parse (the pin is the lock's row),
-    // the cache path computed here from the URL STRING
+    // … and the url row: UNPINNED at parse (the pin is the lock's row)
     let mylib = rows.iter().find(|r| r["name"] == "mylib").unwrap();
     assert_eq!(mylib["source"]["kind"], "url");
     assert_eq!(mylib["source"]["url"], MYLIB_URL);
     assert!(
         mylib["source"]["sha256"].is_null(),
         "no lock row ⇒ unpinned: {}",
-        mylib["source"]
-    );
-    assert_eq!(
-        mylib["source"]["cache_path"],
-        format!(".rut/cache/{}.zip", sha256_hex(MYLIB_URL)),
-        "{}",
         mylib["source"]
     );
     assert!(t["dev_deps"].as_array().unwrap().is_empty());
@@ -114,10 +97,6 @@ fn the_lock_pins_the_url_rows_and_a_missing_row_stays_none() {
         mylib["source"]["sha256"], MYLIB_PIN,
         "the pin is lock-sourced: {}",
         mylib
-    );
-    assert_eq!(
-        mylib["source"]["cache_path"],
-        format!(".rut/cache/{}.zip", sha256_hex(MYLIB_URL))
     );
     // a session that never walked: the same manifest answers unpinned
     let mut s = S::boot();
@@ -197,9 +176,25 @@ fn the_retired_keys_refuse_loudly_and_core_host_parses() {
             && err.contains("a host surface declares `pub host fn` rows only"),
         "the refusal names the law: {err}"
     );
-    // the wire pair parses on the ONE grammar — the packer stamps it
-    // and the bundle reader gates on it (legal-optional)
-    let t = s.parse_manifest(r#"{"name": "x", "format": "rutbundle", "format_version": 13}"#);
+    // the bundle wire pair RETIRED with the compiled artifact: the
+    // strict-keys law refuses `format` / `format_version` like any
+    // unknown key (no special retirement message)
+    let bad = s.parse_manifest(r#"{"name": "x", "format": "rutbundle", "format_version": 13}"#);
+    let err = bad["error"].as_str().unwrap();
+    assert!(
+        err.contains("unknown key") && err.contains("format"),
+        "{err}"
+    );
+    // the url lane is source-only: the path (before any `?`/`#`) must
+    // end `.zip`; anything else refuses at parse
+    let bad = s.parse_manifest(
+        r#"{"name": "x", "deps": {"mylib": {"url": "https://example.com/mylib.rutbundle"}}}"#,
+    );
+    let err = bad["error"].as_str().unwrap();
+    assert!(err.contains("must name a source zip ending .zip"), "{err}");
+    let t = s.parse_manifest(
+        r#"{"name": "x", "deps": {"mylib": {"url": "https://example.com/mylib.zip"}}}"#,
+    );
     assert_eq!(t["name"], "x", "{t}");
     // the retired `namespace` key refuses loudly, naming the spellings
     // that replaced it
@@ -237,32 +232,6 @@ fn a_bad_manifest_is_the_error() {
     let bad = s.parse_manifest("{\"name\": six}");
     let err = bad["error"].as_str().unwrap();
     assert!(err.starts_with("line 1: "), "{err}");
-}
-
-#[test]
-fn cache_path_hashes_the_url_not_the_bytes() {
-    // the filename is sha256 of the URL STRING — deterministic,
-    // computable before any fetch (a `.rutbundle` url carries its own
-    // extension)
-    let mut s = S::boot();
-    let t = s.parse_manifest(
-        r#"{"name": "p", "deps": {"mylib": {"url": "https://example.com/mylib.rutbundle"}}}"#,
-    );
-    let mylib = t["deps"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|r| r["name"] == "mylib")
-        .unwrap();
-    assert_eq!(
-        mylib["source"]["cache_path"],
-        format!(
-            ".rut/cache/{}.rutbundle",
-            sha256_hex("https://example.com/mylib.rutbundle")
-        ),
-        "{}",
-        mylib
-    );
 }
 
 // ---- the named-dep mounts the walk lays down ----

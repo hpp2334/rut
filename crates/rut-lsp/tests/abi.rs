@@ -12,11 +12,6 @@ mod common;
 use common::MemIo;
 use rut_lsp::Lsp;
 
-/// the CDN url's own cache filename (the URL STRING is hashed, never
-/// the bytes) — the row the BOOT-EMPTY ledger leaves unpinned
-const FLOW_CACHE: &str =
-    ".rut/cache/d02dfb4744a3165e8139e5fd68dab1655882b3fe31f64a935884b68d8a7ed562.zip";
-
 /// parse an export's JSON answer
 fn take(json: String) -> serde_json::Value {
     serde_json::from_str(&json).expect("the envelope is valid JSON")
@@ -24,8 +19,7 @@ fn take(json: String) -> serde_json::Value {
 
 /// The plugin manifest's dep shape, INLINE and unpinned: the real
 /// `examples/03-plugin/plugin/rut.jsonc` — the directory grammar's
-/// spelling (the bundle wire pair retired; the pin lives in rut.lock,
-/// never the manifest).
+/// spelling (the pin lives in rut.lock, never the manifest).
 const PLUGIN_SHAPE: &str = r#"{
   "name": "plugin",
   "deps": {
@@ -60,7 +54,6 @@ fn manifest_envelope_spells_the_dep_table() {
     );
     let flow = rows.iter().find(|r| r["name"] == "flow").unwrap();
     assert_eq!(flow["source"]["kind"], "url");
-    assert_eq!(flow["source"]["cache_path"], FLOW_CACHE);
     assert!(
         flow["source"]["sha256"].is_null(),
         "no lock row ⇒ unpinned: {}",
