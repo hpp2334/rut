@@ -48,9 +48,12 @@ the row keys stay, and every comment outside the replaced descriptor
 blocks rides. The surgery is textual and comment-aware; the result is
 re-parsed and compared against the original, and any drift refuses at
 pack (`normalize the manifest's dep rows and re-pack`). A url row the
-walk recorded as a miss keeps its `url` spelling: the zip is partial
-but coherent, and the unbound `use` fails at compile — the doors' own
-signal.
+walk *records as a miss* keeps its `url` spelling: the **driver's**
+packer stages a partial but coherent zip, and the unbound `use` fails at
+compile. The **CLI's** install-first gate is the other layer — it
+refuses before packing when a declared url dep is absent from the store
+([`rut pack`](#rut-pack)) — so the recorded-miss lane belongs to callers
+that pack over a depot seam without that gate (an embedder, a test).
 
 ### The tree flavor of the identity
 

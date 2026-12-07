@@ -122,11 +122,10 @@ end `.zip` — there is no second transport and no wire pair:
 project's `rut.lock`** from this CDN — that is the recommended import
 for everything the toolchain ships. A `path` row is for **your own
 local packages**: a sibling directory in the same project (the modules
-tutorial's `greet` app mounting `../pkg` is the shape). The tag
-advances with format changes (`std-v26` today) and is never
-re-pointed
-— a lock pin names the current cut's envelope, and an old tag's bytes
-are refused by this toolchain (re-pack, never load back).
+tutorial's `greet` app mounting `../pkg` is the shape). The tag advances
+per cut (`std-v26` today) and is never re-pointed — a lock pin names the
+current cut's envelope, and an old tag serves its own immutable commit:
+its source recompiles like any other source.
 
 **Publish your own packages as source zips.** The same recommendation
 runs in both directions: `rut pack <dir>` emits the `.zip`, and the zip
@@ -136,7 +135,7 @@ what travels ([source packages and the source zip](source-zip.md)).
 
 The std tree ships as committed per-package source zips —
 `https://cdn.jsdelivr.net/gh/hpp2334/rut@<tag>/dist/std/<pkg>.zip`
-(only the current cut is committed; old tags are refused).
+(only the current cut is committed; old tags serve their own commits).
 The manifests here keep placeholder tags; the worked manifests in the
 quick-start, the tutorial, and the examples carry the real urls, and
 their committed `rut.lock`s carry the real pins (the pin names the
@@ -283,14 +282,17 @@ identity can never collide with a bare package name
 ([source packages and the source zip](source-zip.md)).
 
 A bare `use` head stays exact while one identity spells the name;
-under several, it refuses naming them all:
+under several, it refuses naming them all (message paraphrased — its
+emitted second clause still spells the retired ledger lane; in a source
+world the escape is your own `deps` row):
 
 ```text
-cannot resolve `util` — 2 identities of that name are mounted (`util@0123…`, `util@4567…`); a bare use head is ambiguous under coexistence — mount one of them under its bare name or bind through the dep's identity
+cannot resolve `util` — 2 identities of that name are mounted (`util@0123…`, `util@4567…`);
+a bare use head is ambiguous under coexistence — mount one of them under its bare name
 ```
 
-— mount one of them under its bare name (your own `deps` row) or address
-one identity explicitly ([source packages and the source zip](source-zip.md)).
+— mount the one you mean through your own `deps` row under its bare name
+([source packages and the source zip](source-zip.md)).
 
 ## Interplay
 
