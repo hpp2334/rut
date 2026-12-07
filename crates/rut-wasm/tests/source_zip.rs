@@ -49,8 +49,8 @@ fn source_zip_mounts_from_bytes_and_runs() {
     let bundle = rut_driver::Bundle::parse(&bytes).expect("load");
     assert_eq!(bundle.root(), "app");
     // the root and its dep mounted as SOURCE bodies — the packed source
-    // is the body. The dep group mounts under its content identity, so
-    // the lookup goes by the bare name half
+    // is the body. The embedded group mounts under its ROW KEY (the
+    // declaring manifest's `deps` spelling), so the lookup goes by name
     let app = bundle
         .pkgs()
         .iter()
@@ -63,7 +63,7 @@ fn source_zip_mounts_from_bytes_and_runs() {
     let lib = bundle
         .pkgs()
         .iter()
-        .find(|p| rut_driver::bundle::parse_identity(p.name()).map(|(n, _)| n) == Some("lib"))
+        .find(|p| p.name() == "lib")
         .expect("the lib group mounted");
     assert!(lib.src().contains("fn four"), "source bodies, not binaries");
     // the ordinary pipeline takes over: compose the program and compile
