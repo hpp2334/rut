@@ -1,10 +1,11 @@
 //! The surface grammar: `.d.rut` declares the host functions/structs
 //! the runtime binds (`host fn string_len(s: str) -> i32;`,
-//! `pub host struct Location { .. }`), and `primitive <boot> { .. }`
-//! is the ambient boot vocabulary — a TOP-LEVEL item, ambient by kind,
-//! taking no visibility and no modifiers. A bodyless `pub fn` is core's
-//! compiler-lowered intrinsic surface: legal in an implementation file
-//! as well as a declaration file. `builtin`/`prelude` are gone.
+//! `pub host struct Location { .. }`), and `intrinsic primitive <boot>
+//! { .. }` is the ambient boot vocabulary — a TOP-LEVEL item, ambient
+//! by kind, taking no visibility and no modifiers. A bodyless `pub fn`
+//! is core's compiler-lowered intrinsic surface: legal in an
+//! implementation file as well as a declaration file.
+//! `builtin`/`prelude` are gone.
 
 mod common;
 
@@ -550,11 +551,15 @@ fn intrinsic_struct_refuses_fields_and_member_bodies() {
             .any(|d| d.msg.contains("layout is the engine's — declare no fields")),
         "a field must diagnose: {diags:?}"
     );
-    // the struct survives, fieldless
+    // the struct survives; the refused field is a recovery HOLE, never a
+    // real field
     let ItemRef::Struct(h) = ast.root().items(ast)[0] else {
         panic!("expected a Struct item");
     };
-    assert!(h.get(ast).fields.is_empty());
+    let s = h.get(ast);
+    assert_eq!(s.fields.len(), 1);
+    assert!(s.fields[0].is_error(), "the refused field is a fence");
+    assert!(s.fields[0].as_field().is_none());
 
     let (doc, diags) = parse(
         "intrinsic struct S { pub fn f(self) -> i32 { return 0; } }",
@@ -577,6 +582,90 @@ fn intrinsic_struct_refuses_fields_and_member_bodies() {
         .get(ast)
         .body
         .is_none());
+}
+
+#[test]
+fn intrinsic_member_body_with_statements_does_not_strand_the_struct() {
+    // the refused body is swallowed whole — a statement `;` must not
+    // strand the member's `}` and hoist the next member to module scope
+    let src = "intrinsic struct S {\n    fn a(self) -> i32 { let x = 1; return x; }\n    fn b(self) -> bool;\n}\n";
+    let (doc, diags) = parse(src, Mode::Impl);
+    let ast = doc.ast();
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.msg.contains("engine-implemented — no body")),
+        "the body must diagnose: {diags:?}"
+    );
+    let items = ast.root().items(ast);
+    assert_eq!(items.len(), 1, "no member is hoisted: {items:?}");
+    assert!(
+        !items.iter().any(|i| matches!(i, ItemRef::Fn(_))),
+        "no top-level fn: {items:?}"
+    );
+    assert!(
+        !items.iter().any(|i| matches!(i, ItemRef::Error(_))),
+        "the struct's own `}}` is not stranded: {items:?}"
+    );
+    let ItemRef::Struct(h) = items[0] else {
+        panic!("expected a Struct item, got {:?}", items[0]);
+    };
+    let s = h.get(ast);
+    assert_eq!(s.methods.len(), 2, "both members survive: {:?}", s.methods);
+    for m in &s.methods {
+        let m = m.as_method().expect("a real member");
+        assert!(m.get(ast).body.is_none(), "every member stays bodiless");
+    }
+}
+
+#[test]
+fn intrinsic_struct_field_skip_is_one_diag_and_one_fence() {
+    // a comma inside a generic type belongs to the type, not the member
+    // list — one `declare no fields` diag and one recovery hole
+    let (doc, diags) = parse("intrinsic struct S { x: map<str, i32>; }", Mode::Impl);
+    assert_eq!(
+        diags
+            .iter()
+            .filter(|d| d.msg.contains("layout is the engine's — declare no fields"))
+            .count(),
+        1,
+        "exactly one field diag: {diags:?}"
+    );
+    let ast = doc.ast();
+    let ItemRef::Struct(h) = ast.root().items(ast)[0] else {
+        panic!("expected a Struct item");
+    };
+    let s = h.get(ast);
+    assert_eq!(s.fields.len(), 1);
+    assert!(s.fields[0].is_error());
+    assert!(s.fields[0].as_field().is_none());
+}
+
+#[test]
+fn intrinsic_primitive_takes_no_visibility_or_modifiers() {
+    // the boot vocabulary is ambient by kind — `pub` (or any modifier)
+    // must not be silently dropped
+    for src in [
+        "pub intrinsic primitive str { fn len(self) -> i32; }",
+        "pub(super) intrinsic primitive str { }",
+    ] {
+        let (_, diags) = parse(src, Mode::Impl);
+        assert!(
+            diags.iter().any(|d| d
+                .msg
+                .contains("ambient by kind — it takes no visibility or modifiers")),
+            "`{src}` must be refused: {diags:?}"
+        );
+    }
+    // the one legal spelling stays clean
+    let (_, diags) = parse(
+        "intrinsic primitive str { fn len(self) -> i32; }",
+        Mode::Impl,
+    );
+    assert!(
+        diags.is_empty(),
+        "the intrinsic spelling is clean: {diags:?}"
+    );
 }
 
 #[test]

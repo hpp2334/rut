@@ -1128,6 +1128,43 @@ impl TypeBodyFrame {
         })
     }
 
+    /// skip a refused intrinsic-struct field to its terminator: a `;`
+    /// or `,` at the top level (a comma inside a generic/param list is
+    /// not the terminator). The struct's own `}` is left for the list.
+    fn skip_field(p: &mut Parser) {
+        let mut angle = 0i32;
+        let mut paren = 0i32;
+        let mut bracket = 0i32;
+        let mut brace = 0i32;
+        loop {
+            match p.tok() {
+                Tok::Eof => return,
+                Tok::Lt => angle += 1,
+                Tok::Gt => angle = (angle - 1).max(0),
+                Tok::Shr => angle = (angle - 2).max(0),
+                Tok::LParen => paren += 1,
+                Tok::RParen => paren = (paren - 1).max(0),
+                Tok::LBracket => bracket += 1,
+                Tok::RBracket => bracket = (bracket - 1).max(0),
+                Tok::LBrace => brace += 1,
+                Tok::RBrace => {
+                    if brace == 0 && angle == 0 && paren == 0 && bracket == 0 {
+                        return; // the struct's own `}` — leave it
+                    }
+                    brace = (brace - 1).max(0);
+                }
+                Tok::Semi | Tok::Comma
+                    if angle == 0 && paren == 0 && bracket == 0 && brace == 0 =>
+                {
+                    p.bump();
+                    return;
+                }
+                _ => {}
+            }
+            p.bump();
+        }
+    }
+
     fn members_top(&mut self, p: &mut Parser) -> Step {
         loop {
             let closed = p.eat_punct(Tok::RBrace);
@@ -1260,16 +1297,18 @@ impl TypeBodyFrame {
                         self.stage = TbStage::Method;
                         return Step::Push(Frame::Method(MethodFrame::intrinsic(mods, lo.lo)));
                     }
-                    // no fields: the layout belongs to the engine
+                    // no fields: the layout belongs to the engine. The
+                    // refused member is a hole in the field list (the
+                    // fence keeps its diag in-stream); the skip is
+                    // type-aware so a comma inside `map<str, i32>`
+                    // belongs to the type, not the member list.
                     p.err(
                         lo,
                         "an intrinsic struct's layout is the engine's — declare no fields",
                     );
-                    while !matches!(p.tok(), Tok::Semi | Tok::Comma | Tok::RBrace | Tok::Eof) {
-                        p.bump();
-                    }
-                    p.eat_punct(Tok::Semi);
-                    p.eat_punct(Tok::Comma);
+                    Self::skip_field(p);
+                    let (before, mark) = (self.before, self.dmark);
+                    self.fields.push(FieldRef::Error(p.fence(before, mark)));
                 }
                 BodyMode::Struct => {
                     let lo = p.span();
@@ -1619,13 +1658,36 @@ impl MethodFrame {
         if let Some(msg) = self.body_refusal {
             if matches!(p.tok(), Tok::LBrace) {
                 p.err(p.span(), msg);
-                // swallow the refused body so the member list recovers
-                p.sync_stmt();
+                // swallow the refused body's balanced `{..}` exactly —
+                // a statement `;` must not strand the member's `}`
+                Self::swallow_body(p);
                 return self.pop(p, None);
             }
         }
         p.expect(Tok::Semi);
         self.pop(p, None)
+    }
+
+    /// consume a balanced brace body, cursor on its opening `{`; the
+    /// closing `}` is consumed and the cursor lands on the token after
+    /// it (the member list's next member or the struct's `}`)
+    fn swallow_body(p: &mut Parser) {
+        let mut depth = 0i32;
+        loop {
+            match p.tok() {
+                Tok::Eof => return,
+                Tok::LBrace => depth += 1,
+                Tok::RBrace => {
+                    if depth <= 1 {
+                        p.bump();
+                        return;
+                    }
+                    depth -= 1;
+                }
+                _ => {}
+            }
+            p.bump();
+        }
     }
 
     fn pop(&mut self, p: &mut Parser, body: Option<Handle<BlockNode>>) -> Step {
@@ -1992,6 +2054,18 @@ impl SurfaceFrame {
                 )))
             }
             Tok::Ident(k) if k == "primitive" => {
+                // the boot vocabulary is ambient by kind — no visibility
+                // and no modifier may ride the `primitive` item
+                if self
+                    .modifiers
+                    .iter()
+                    .any(|m| !matches!(m.kind, ModKind::Intrinsic))
+                {
+                    p.err(
+                        Span::new(self.lo, p.span().hi),
+                        "an intrinsic primitive is ambient by kind — it takes no visibility or modifiers",
+                    );
+                }
                 self.stage = SuStage::Primitive;
                 Step::Push(Frame::Primitive(PrimitiveFrame::new(self.lo)))
             }

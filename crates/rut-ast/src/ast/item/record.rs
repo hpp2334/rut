@@ -153,8 +153,8 @@ pub fn item_is_async(modifiers: &[ModifierNode]) -> bool {
 
 /// the item modifier set. Member kinds (`static`/`const`/`marker`)
 /// land on the decls inside type bodies; the item kinds
-/// (`entry`/`host`) belong to the module-level item decls and land
-/// with them.
+/// (`entry`/`host`/`intrinsic`) belong to the module-level item decls
+/// and land with them.
 #[derive(Clone, Debug)]
 pub enum ModKind {
     /// `pub`, `pub(super)`, `pub(pkg)` — the span covers the parens
