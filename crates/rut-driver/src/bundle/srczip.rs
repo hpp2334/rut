@@ -11,9 +11,9 @@
 //!
 //! - **Placement** (`validate_grammar`): `.rut` code lives ONLY
 //!   under a `src/` shell; `rut.jsonc` only at a package root
-//!   (the archive root or `deps/<identity>/`); a `.rutbundle` is never
-//!   a source-zip payload. Everything else rides inert (README,
-//!   LICENSE, tooling droppings — nothing reads them).
+//!   (the archive root or `deps/<identity>/`); a compiled IR artifact
+//!   is never a source-zip payload. Everything else rides inert
+//!   (README, LICENSE, tooling droppings — nothing reads them).
 //! - **Slip + hygiene**: no absolute paths, no `..`, no backslashes,
 //!   no empty components, no dot entries; explicit directory entries
 //!   (trailing `/`) are skipped.
@@ -129,8 +129,8 @@ pub fn validate_grammar(entries: &[(String, Vec<u8>)]) -> Result<(), SrcZipError
 /// root (the archive root, or inside some `deps/<identity>/`) may
 /// carry `rut.jsonc`, descend into `src/` (anything legal under it),
 /// descend into `deps/<identity>/` (recursively a package root), or an
-/// inert file. A `.rutbundle` is never a source-zip payload: deps ride
-/// as source trees.
+/// inert file. A compiled IR artifact is never a source-zip payload:
+/// deps ride as source trees.
 fn check_entry(name: &str) -> Result<(), SrcZipError> {
     let comps: Vec<&str> = name.split('/').collect();
     for c in &comps {
