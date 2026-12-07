@@ -7,13 +7,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use rut_core::binary::Program;
 use rut_lexer::diag::Diag;
 
-/// `finish`'s decomposed walk: diags, pushed programs, and the
-/// linked-units index (spec → program + scope index).
-type GraphOut = (
-    Vec<Diag>,
-    Vec<Program>,
-    HashMap<String, (usize, rut_core::ScopeId)>,
-);
+/// `finish`'s decomposed walk: diags and pushed programs.
+type GraphOut = (Vec<Diag>, Vec<Program>);
 /// `validate_qualified_uses`'s ok-result: the dep heads to ensure, the
 /// validated own-uses triples, and the cross-package re-export bindings
 /// (`(importing file, leaf, the row's full path)` — law 3 hands a
@@ -52,13 +47,7 @@ pub(super) struct GraphCompiler<'a> {
     /// linked SOURCE units' exact compile inputs — the recompile a
     /// request-heavy owner gets replays them verbatim, seeds aside
     pub(super) unit_src: HashMap<String, UnitSrc>,
-    /// specs mid-`ensure` (a chain can nest several) → the scope their
-    /// unit will carry. A compiled module mounted while its CONSUMER is
-    /// still being compiled maps the consumer's packed block forward
-    /// through this — the requester's rows travel inside the owner's
-    /// binary (the seeded instantiations reference them).
-    pub(super) in_flight: HashMap<String, rut_core::ScopeId>,
-    /// how each ensured spec is mounted (source / compiled / host) —
+    /// how each ensured spec is mounted (source / host) —
     /// the request resolution reads it to pick the owner arm
     pub(super) body_kind: HashMap<String, u8>,
     /// instantiation requests routed to declaring packages, with the
@@ -83,19 +72,6 @@ pub(super) struct GraphCompiler<'a> {
     /// spec — rides the dep-rows cache so `ensure_source` and the use
     /// validation share ONE parse of the pkg
     pub(super) dep_problems: HashMap<String, Vec<String>>,
-    /// the exported generics whose templates could not lower as
-    /// instantiation-independent bodies — `(owner, decl, construct)`.
-    /// FATAL at pack (the pinned stability law).
-    pub(super) template_failures: Vec<(String, String, String)>,
-    /// the IR lane's staged scope blocks, per (owner spec, requester
-    /// scope): the requester scope number the seed args spell → the
-    /// FRESH scope the staged block lives under in the owner's table.
-    /// Fresh per staging: the requester's number may be a ghost (a
-    /// carried block from a replaced mount), may BE the owner's own
-    /// scope, and one requester's rows stage into several owners — one
-    /// coordinate system per staged block, mapped at link by the
-    /// staged-scope sweep.
-    pub(super) staged_scopes: HashMap<(String, rut_core::ScopeId), rut_core::ScopeId>,
     /// The program root's spec — the dev arm's key: only the ROOT may
     /// `use` its `dev-deps` heads (D5's allowlist reads it). From
     /// `compile_graph`/`compile_units`' `root_spec`.
@@ -125,20 +101,12 @@ pub(super) struct UnitSrc {
 }
 
 impl<'a> GraphCompiler<'a> {
-    /// Decompose the finished walk: diags, pushed programs, and the
-    /// linked-units index (spec → program + scope).
+    /// Decompose the finished walk: diags and pushed programs.
     pub(super) fn finish(self) -> GraphOut {
         let GraphCompiler {
-            diags,
-            programs,
-            done,
-            ..
+            diags, programs, ..
         } = self;
-        let mut linked = HashMap::new();
-        for (spec, unit) in done {
-            linked.insert(spec, (unit.idx, unit.scope));
-        }
-        (diags, programs, linked)
+        (diags, programs)
     }
 
     /// Compile (or mount) `spec` if needed — every module links. The
@@ -172,42 +140,15 @@ impl<'a> GraphCompiler<'a> {
             }
         };
         match &module.body {
-            // a decoded `.rutc` (a compiled bundle's payload): no
-            // compilation, no binding — ensure its deps (the pack-time
-            // scope ledger names them), assign a fresh scope, rebase
-            // the packed ids, push. `inline` is a source-shape flag and
-            // does not reach here: a compiled module already linked.
-            MountedBody::Compiled(prog) => {
-                self.body_kind.insert(spec.clone(), 1);
-                // the unit's scope is assigned BEFORE its deps ensure,
-                // same law as the source arm: a dep's carried seed rows
-                // may reference THIS unit's packed block (a requester's
-                // rows riding the owner's binary — `Vec<Shape>` with the
-                // element interface the requester declared), and the
-                // mid-compile bind needs the number now
-                let scope = self.next_scope;
-                self.next_scope += 1;
-                self.in_flight.insert(spec.clone(), scope);
-                let out = self.ensure_compiled(&spec, prog, scope, &module.bundle_scopes);
-                self.in_flight.remove(&spec);
-                out
-            }
             MountedBody::Host { .. } => {
                 self.body_kind.insert(spec.clone(), 2);
                 self.ensure_host(&spec)
             }
             MountedBody::Source { text, is_decl } => {
                 self.body_kind.insert(spec.clone(), 0);
-                // the unit's scope is assigned BEFORE its deps ensure: a
-                // compiled dep's binary may carry this unit's packed rows
-                // (the seeds it was packed with reference its consumer),
-                // and the forward mapping needs the number now
                 let scope = self.next_scope;
                 self.next_scope += 1;
-                self.in_flight.insert(spec.clone(), scope);
-                let out = self.ensure_source(&spec, module, text, *is_decl, scope);
-                self.in_flight.remove(&spec);
-                out
+                self.ensure_source(&spec, module, text, *is_decl, scope)
             }
         }
     }
@@ -350,163 +291,10 @@ impl<'a> GraphCompiler<'a> {
         }
     }
 
-    /// The compiled-bundle path: a decoded program's ids spell its
-    /// pack-time scopes — its own, and the scopes of every module its
-    /// compiled units bound (the engine host mounts it called through,
-    /// and the linked deps whose surfaces it bound). The mount must not
-    /// assume pack-time and load-time numbering agree: ensure each
-    /// referenced module (in ascending pack-scope order, which replays
-    /// the pack walk's post-order), map every scope half to its
-    /// load-time value, rebase, push. A scope naming a unit that is
-    /// being compiled RIGHT NOW (the requester whose seeded rows travel
-    /// in this binary) maps forward through `in_flight`.
-    fn ensure_compiled(
-        &mut self,
-        spec: &str,
-        prog: &Program,
-        scope: rut_core::ScopeId,
-        ledger: &[(rut_core::id::ScopeId, String)],
-    ) -> Option<Unit> {
-        let Some(own_pack) = rut_core::link::own_scope(prog) else {
-            self.diags.push(Diag::new(
-                Span::new(0, 0),
-                format!("module `{spec}` carries no scope blocks — not a compiled module binary"),
-            ));
-            return None;
-        };
-        let mut foreign = rut_core::link::foreign_scopes(prog);
-        foreign.remove(&own_pack);
-        // ascending pack-scope order: pack-time scopes were assigned in
-        // the walk's post-order, so this replays the pack walk's
-        // use order, dep before user
-        let mut mapped: Vec<(rut_core::ScopeId, rut_core::ScopeId)> = Vec::new();
-        for &pack_scope in &foreign {
-            let dep_spec = match self.session.bundle_scope(pack_scope).map(str::to_string) {
-                Some(s) => s,
-                None => {
-                    self.diags.push(Diag::new(
-                        Span::new(0, 0),
-                        format!(
-                            "module `{spec}` references scope {pack_scope}, which the bundle's scope ledger does not name — the bundle is incomplete or corrupt"
-                        ),
-                    ));
-                    return None;
-                }
-            };
-            // the requester mid-compile: its scope exists (assigned at
-            // ensure entry); bind the pack-time block to it directly
-            if let Some(&live) = self.in_flight.get(&dep_spec) {
-                mapped.push((pack_scope, live));
-                continue;
-            }
-            let dep = self.ensure(&dep_spec)?;
-            mapped.push((pack_scope, dep.scope));
-        }
-        // the bundle's OWN ledger: the pack-time module set (this root
-        // plus its groups), ascending — the same post-order replay, dep
-        // before user. v21's split-pack root carries its bodies as
-        // riding source, so the binary's foreign scan sees none of
-        // these; the ledger is the mounted bundle's own word on the
-        // closure it ships. A row mid-compile (the requester whose rows
-        // this closure carries) rides `in_flight` — nothing to ensure.
-        let mut ledger_rows: Vec<(rut_core::id::ScopeId, &str)> =
-            ledger.iter().map(|(s, sp)| (*s, sp.as_str())).collect();
-        ledger_rows.sort_by_key(|(s, _)| *s);
-        for (_, dep_spec) in &ledger_rows {
-            // the ambient prelude rides no manifest row (the source
-            // walk's own law — the prelude ride below re-ensures it when
-            // mounted); a packed graph's ledger carries its scope row
-            if *dep_spec == "core" {
-                continue;
-            }
-            if *dep_spec == spec || self.in_flight.contains_key(*dep_spec) {
-                continue;
-            }
-            self.ensure(dep_spec)?;
-        }
-        // the prelude ride, exactly as the source walk spells it: every
-        // unit binds `core`'s ambient names whether or not its ids
-        // reference core's scope
-        if spec != "core" && self.session.resolve("core").is_ok() {
-            self.ensure("core")?;
-        }
-        let map = |s: rut_core::ScopeId| -> rut_core::ScopeId {
-            if s == own_pack {
-                scope
-            } else {
-                mapped
-                    .iter()
-                    .find(|&&(p, _)| p == s)
-                    .map(|&(_, l)| l)
-                    .unwrap_or(s)
-            }
-        };
-        let mut program = rut_core::link::rebase(prog.clone(), &map);
-        // the decoded table interns with the loader's block-scan spelling
-        // (`id_for` attributes the tail to the greatest registered base ≤
-        // dense) — the IR materialization appends staged blocks and mints
-        // ABOVE the own block, so every tail row would re-attribute to the
-        // staged scope with unbounded locals and map past the merged
-        // segment. Own attribution pins the tail to this module's own
-        // scope: the mints spell (own, local), which link maps through
-        // the own segment — in bounds, and stable under later stagings.
-        program.types.own_attribution = true;
-        // THE MIRROR-SEED LAW: a packed binary carries its cross-package
-        // generic instantiations as BODYLESS mirror stubs keyed by their
-        // ledger rows — the owner is expected to materialize the body at
-        // load. Requests are the only channel an owner learns a shape
-        // through, and a compiled unit contributes none on its own (the
-        // source arm pushes `out.requests`; there is no source compile
-        // here), so every stub row must re-enter the request queue — the
-        // owner's body_kind routes it (a source owner recompiles with
-        // the seed; a packaged owner answers from its pack-time ledger
-        // or its templates; a host owner refuses). Without this sweep
-        // the stub lands unclaimed: link keeps it as "the loud trap"
-        // and the first executed call died in it.
-        let mut mirror_seeds: Vec<(String, rut_lir::check::InstRequest)> = Vec::new();
-        for row in &program.inst_fns {
-            let stub = program
-                .funcs
-                .get(row.fid as usize)
-                .is_some_and(|f| f.code.is_empty() && f.host_id.is_none());
-            if !stub {
-                continue;
-            }
-            let (is_fn, decl, methods, args) = match &row.kind {
-                rut_core::binary::InstFnKind::Free { name, subst, .. } => {
-                    (true, *name, Vec::new(), subst.clone())
-                }
-                rut_core::binary::InstFnKind::Method {
-                    data, name, subst, ..
-                } => (false, *data, vec![*name], subst.clone()),
-                // a host thunk binds at mount; it is not an instantiation
-                rut_core::binary::InstFnKind::HostThunk { .. } => continue,
-            };
-            mirror_seeds.push((
-                spec.to_string(),
-                rut_lir::check::InstRequest {
-                    owner: program.interner.name(row.owner).to_string(),
-                    decl,
-                    args,
-                    methods,
-                    is_fn,
-                },
-            ));
-        }
-        let idx = self.programs.len();
-        self.programs.push(program);
-        self.requests.extend(mirror_seeds);
-        let unit = Unit { idx, scope };
-        self.done.insert(spec.to_string(), unit.clone());
-        Some(unit)
-    }
-
     /// The compile path: parse the module's source, resolve its uses,
     /// compile the unit, link it. The unit's text is its own source —
     /// every decl's origin IS this module, so no origin map exists.
-    /// `scope` was assigned by the dispatcher
-    /// before the deps ensured (the forward mapping a mounted owner
-    /// binary needs).
+    /// `scope` was assigned by the dispatcher before the deps ensured.
     fn ensure_source(
         &mut self,
         spec: &str,
@@ -688,10 +476,6 @@ impl<'a> GraphCompiler<'a> {
         for r in &out.requests {
             self.requests.push((spec.to_string(), r.clone()));
         }
-        for (decl, construct) in &out.template_failures {
-            self.template_failures
-                .push((spec.to_string(), decl.clone(), construct.clone()));
-        }
         if !out.diags.is_empty() || out.program.is_none() {
             self.diags.extend(attribute_diags(out.diags, spec, &layout));
             if out.program.is_none() && self.diags.is_empty() {
@@ -804,6 +588,19 @@ pub(crate) fn dep_use_heads(
     layout: &rut_lir::check::ModInputs,
     ast: &Ast,
 ) -> Vec<String> {
+    // the module names this file DECLARES (`mod NAME;`): a declared edge
+    // whose module did not mount is the intra-package lane's miss — the
+    // compile names it, never the package-closure check (the source zip's
+    // child-miss policy: the unbound use is the normal NoModule diag)
+    let mod_decls: Vec<String> = ast
+        .root()
+        .items(ast)
+        .iter()
+        .filter_map(|it| match it {
+            ItemRef::ModDecl(h) => Some(ast.name(h.get(ast).name.ident).to_string()),
+            _ => None,
+        })
+        .collect();
     let mut out: Vec<String> = Vec::new();
     for it in ast.root().items(ast) {
         let ItemRef::Use(uh) = it else {
@@ -813,7 +610,7 @@ pub(crate) fn dep_use_heads(
         let head = ast.name(u.path[0].ident).to_string();
         let from = layout.file_of(it.span(ast).lo).to_string();
         if session.resolve_use(spec, &head, root).is_err()
-            && session.own_use_head(spec, &head, &from).is_some()
+            && (session.own_use_head(spec, &head, &from).is_some() || mod_decls.contains(&head))
         {
             continue; // the intra-package lane — no package behind it
         }

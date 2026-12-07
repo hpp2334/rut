@@ -2,15 +2,14 @@
 //! rut-native and rebased on the two seams. One module is one directory
 //! with ONE entry file: its `use` statements are all inter-module paths
 //! (`use <pkg>::{A, B};`), resolved by exact name — there is no
-//! intra-module include form. A `.rutbundle` is the same contract
-//! zipped; a `[deps]` row may also declare a **url**: a remote
-//! `.rutbundle` or source zip whose PINNED entry the [`Depot`] serves
+//! intra-module include form. A `[deps]` row may also declare a
+//! **url**: a remote source zip whose PINNED entry the [`Depot`] serves
 //! — the sha256 pin is LOCK law (`rut.lock` beside the root manifest;
 //! the manifest row's `sha256` is retired), read fresh on every walk
 //! and vouched at the depot door (a miss is RECORDED at the door and
-//! the walk continues — a partial but coherent world; the doors apply
-//! policy: bin refuses with the `rut install` recipe, source hands the
-//! ledger to its caller — there is no fetch lane and no temp tree).
+//! the walk continues — a partial but coherent world; the source lane
+//! hands the ledger to its caller — there is no fetch lane and no temp
+//! tree).
 //!
 //! The walk yields [`Walk`](crate::run::Walk) — pure pkgs plus the root's
 //! name. The mount order is the law:
@@ -36,74 +35,56 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rut_core::id::ScopeId;
-
 use crate::bundle::{
-    fp16_of, is_identity, parse_identity, parse_manifest, read_entry, src_rel, valid_mount_key,
-    Manifest, PkgType, DEPS_DIR, MANIFEST_NAME,
+    is_identity, parse_manifest, src_rel, valid_mount_key, Manifest, PkgType, MANIFEST_NAME,
 };
-use crate::depot::{DepBody, Depot};
+use crate::depot::Depot;
 use crate::fs::{join, normalize, Fs, FsError};
 use crate::mods::{child_dir, mount_mod_children, ChildLookup, MidMiss, ModSource};
 use crate::program::{MissWhy, MissingDep};
-use crate::run::{RunError, Walk};
+use crate::run::RunError;
 use crate::session::{Mounted, MountedBody};
 use crate::Mode;
 
-use super::staging::{
-    bundle_entry_pkg, identity_rebind_map, rebind_identity_owners, resolve_ledger_row, rows_mods,
-};
-use super::Archive;
 use super::LoadError;
 
 // ---------------------------------------------------------------------
 // the walk's world
 // ---------------------------------------------------------------------
 
-/// Where a walked pkg's files live — the pack lanes' group reads
+/// Where a walked pkg's files live — the pack lane's group reads
 /// dispatch on it: a `Dir` pkg reads from its directory, a `Staged` pkg
-/// from the entries a source-zip url dep mounted in memory (the pack
-/// lanes read them through the world's staged map), an `Archive` pkg
-/// from its archive's entries at its prefix. WALK-LOCAL bookkeeping:
-/// it never rides the [`Mounted`] (pure data).
+/// from the entries a source-zip url dep mounted in memory. WALK-LOCAL
+/// bookkeeping: it never rides the [`Mounted`] (pure data).
 #[derive(Clone, Debug)]
 pub(crate) enum Loc {
     Dir,
     Staged,
-    Archive { slot: usize, prefix: String },
 }
 
 /// The walk's world: the mounted table (first mount wins — enforced by
-/// the callers), where each pkg's files live, the pack-time scope
-/// ledger (per-archive namespacing shifts rows above everything
-/// recorded so far), the archives the url deps opened (slot-ordered),
-/// and the staged trees the source-zip url deps mounted in memory (the
-/// depot's [`DepBody::Source`] bodies — the pack lanes read them
-/// through `World::staged_trees`). The world carries the DEPOT seam:
-/// every url row resolves through it, vouched (the pin gate lives at
-/// the depot).
+/// the callers), where each pkg's files live, and the staged trees the
+/// source-zip url deps mounted in memory (the depot's entries). The
+/// world carries the DEPOT seam: every url row resolves through it,
+/// vouched (the pin gate lives at the depot).
 pub struct World<'a> {
     depot: &'a dyn Depot,
     /// The mounted pkgs, keyed by mount key — the first-mount-wins
     /// law's table (the packer's reads dispatch on it).
     pub(crate) pkgs: BTreeMap<String, Mounted>,
     pub(crate) locs: BTreeMap<String, Loc>,
-    ledger: BTreeMap<ScopeId, String>,
-    /// The archives the url deps opened (slot-ordered) — the packer's
-    /// rode-along reads dispatch on the slots.
-    pub(crate) archives: Vec<Archive>,
     /// The staged source-zip trees, keyed by the mount spec they
-    /// mounted under — the packer's `Unpacked` group reads.
+    /// mounted under.
     staged: BTreeMap<String, Vec<(String, Vec<u8>)>>,
     /// The url-dep misses, recorded at the mount door (deduped by url
     /// — the same url crossed twice records once). A miss does not
     /// abort the walk: the world stays partial but coherent, and the
-    /// DOORS apply policy (bin refuses, source carries the rows).
+    /// source lane carries the rows.
     pub(crate) missing: Vec<MissingDep>,
     /// The origins the url HITS mounted from — spec → the seam's
     /// ANSWER ([`DepEntry::origin`]: the store key the depot read the
     /// entry from, already cut). Recorded at the mount door on the
-    /// hit; the pack lanes carry it to [`super::Packed::origin_of`].
+    /// hit; the pack lane carries it to [`super::Packed::origin_of`].
     /// WALK-LOCAL bookkeeping like the locs — never rides the
     /// [`Mounted`] (pure data).
     pub(crate) origins: BTreeMap<String, String>,
@@ -118,8 +99,6 @@ impl<'a> World<'a> {
             depot,
             pkgs: BTreeMap::new(),
             locs: BTreeMap::new(),
-            ledger: BTreeMap::new(),
-            archives: Vec::new(),
             staged: BTreeMap::new(),
             missing: Vec::new(),
             origins: BTreeMap::new(),
@@ -175,50 +154,11 @@ impl<'a> World<'a> {
         self.depot
     }
 
-    /// A mounted pkg's body — the pack lane's group-kind decisions read
-    /// it.
-    pub(crate) fn pkg_body(&self, spec: &str) -> Option<&MountedBody> {
-        self.pkgs.get(spec).map(|p| &p.body)
-    }
-
-    /// The archive location a spec mounted from: `(slot, prefix)`.
-    pub(crate) fn archive_of(&self, spec: &str) -> Option<(usize, String)> {
-        match self.locs.get(spec) {
-            Some(Loc::Archive { slot, prefix }) => Some((*slot, prefix.clone())),
-            _ => None,
-        }
-    }
-
-    /// The staged entries a source-zip url dep mounted from — the
-    /// packer reads its tree like any dir dep's, in memory.
-    pub(crate) fn unpacked_of(&self, spec: &str) -> Option<&[(String, Vec<u8>)]> {
-        self.staged.get(spec).map(Vec::as_slice)
-    }
-
-    /// Every staged tree, keyed by mount spec — the packer captures
-    /// it (the world dies into [`World::into_loaded`], the staged reads
-    /// outlive it through the emission).
-    pub(crate) fn staged_trees(&self) -> &BTreeMap<String, Vec<(String, Vec<u8>)>> {
-        &self.staged
-    }
-
-    /// Every archive-mounted spec: `(slot, prefix)`, spec order.
-    pub(crate) fn archive_locs(&self) -> BTreeMap<String, (usize, String)> {
-        self.locs
-            .iter()
-            .filter_map(|(spec, loc)| match loc {
-                Loc::Archive { slot, prefix } => Some((spec.clone(), (*slot, prefix.clone()))),
-                Loc::Dir | Loc::Staged => None,
-            })
-            .collect()
-    }
-
     /// Mount a pkg under `spec` — the table keeps the last; the
     /// first-mount-wins law is the CALLERS' (they resolve-check first).
     /// The spec rides the pkg (the walk's registration IS the name —
     /// the same law the run chain's table holds). A key is a bare
-    /// package name or a content identity (`name@fp16` — the key a
-    /// bundle group mounts under).
+    /// package name or a content identity (`name@fp16`).
     fn register(&mut self, spec: &str, pkg: Mounted) -> Result<(), LoadError> {
         if !valid_mount_key(spec) {
             return Err(LoadError::law(format!(
@@ -227,70 +167,6 @@ impl<'a> World<'a> {
         }
         self.pkgs.insert(spec.to_string(), pkg.named(spec));
         Ok(())
-    }
-
-    /// The first free scope number above every recorded ledger row —
-    /// a freshly mounted archive's namespace base (`None` when the
-    /// numbering space is exhausted). Boot owns 0 and passes through
-    /// every map.
-    fn ledger_next_base(&self) -> Option<ScopeId> {
-        let max = self
-            .ledger
-            .keys()
-            .copied()
-            .max()
-            .unwrap_or(rut_core::id::BOOT_SCOPE);
-        let next = max.checked_add(1)?;
-        if next as u32 > rut_core::id::MAX_SCOPE {
-            None
-        } else {
-            Some(next)
-        }
-    }
-
-    /// Namespace one archive's scope ledger into the walk's numbering
-    /// and answer the map that rebases the archive's programs with it —
-    /// the CDN law: per-package bundles are packed INDEPENDENTLY, so
-    /// their pack-time numberings argue; each archive's rows shift
-    /// above everything already recorded (boot passes through) and its
-    /// binaries rebase BEFORE mounting, so every id resolves through
-    /// its OWN archive's rows. Fails only when the numbering space
-    /// itself is exhausted (4096 scopes; boot owns 0).
-    fn namescope_ledger(
-        &self,
-        scopes: &[(ScopeId, String)],
-    ) -> Result<impl Fn(ScopeId) -> ScopeId, LoadError> {
-        let base = self.ledger_next_base().ok_or_else(|| {
-            LoadError::law("the bundle scope numbering space is exhausted".to_string())
-        })?;
-        for &(s, _) in scopes {
-            if s != rut_core::id::BOOT_SCOPE && base as u32 + s as u32 > rut_core::id::MAX_SCOPE {
-                return Err(LoadError::law(format!(
-                    "the bundle's scope ledger reaches scope {s}, which does not fit above this program's {base} — the numbering space is exhausted"
-                )));
-            }
-        }
-        Ok(move |s: ScopeId| {
-            if s == rut_core::id::BOOT_SCOPE {
-                s
-            } else {
-                base + s
-            }
-        })
-    }
-
-    /// Record one row of a mounted archive's pack-time scope ledger.
-    fn record_scope(&mut self, scope: ScopeId, spec: &str) {
-        self.ledger.insert(scope, spec.to_string());
-    }
-
-    /// The yield: drain the pkgs (the world dies, the pkgs travel) —
-    /// [`Walk`].
-    pub(crate) fn into_loaded(self, root: String) -> Walk {
-        Walk {
-            pkgs: self.pkgs.into_values().collect(),
-            root,
-        }
     }
 }
 
@@ -331,10 +207,6 @@ pub(crate) const MANIFEST_RETIRED: &str = "rut.json";
 /// every lane: the directory door, the zip boundary, the staged tree.
 /// A directory still holding the RETIRED `rut.json` name gets the
 /// pointed cutover refusal — no fallback lane reads it.
-pub(crate) fn read_manifest(fs: &dyn Fs, dir: &str) -> Result<Manifest, RunError> {
-    read_manifest_inner(fs, dir).map_err(RunError::from)
-}
-
 fn read_manifest_inner(fs: &dyn Fs, dir: &str) -> Result<Manifest, LoadError> {
     let key = join(dir, MANIFEST_NAME);
     let text = match read_source_text(fs, &key) {
@@ -836,36 +708,6 @@ fn walk_dir_inner(
     Ok(root)
 }
 
-/// The dep dir's IR file, if it carries one instead of a package
-/// tree: exactly one `.rutbundle` entry and no manifest. `None` when
-/// the dir is an ordinary package (or empty — the manifest read
-/// diagnoses that).
-fn ir_bundle_file(fs: &dyn Fs, dep_dir: &str) -> Result<Option<String>, LoadError> {
-    let entries = match fs.list(dep_dir) {
-        Ok(e) => e,
-        Err(_) => return Ok(None),
-    };
-    let mut bundles = Vec::new();
-    for stat in entries {
-        let name = stat.name().to_string();
-        if name == MANIFEST_NAME {
-            return Ok(None); // an ordinary package tree
-        }
-        // the UNFOLLOWED type: a symlink to a bundle file is not the
-        // file (the walk never descends links)
-        if name.ends_with(".rutbundle") && !stat.is_dir() {
-            bundles.push(join(dep_dir, &name));
-        }
-    }
-    match bundles.len() {
-        0 => Ok(None),
-        1 => Ok(Some(bundles.remove(0))),
-        _ => Err(LoadError::law(format!(
-            "{dep_dir}: more than one `.rutbundle` — a dep dir carries exactly one IR file"
-        ))),
-    }
-}
-
 /// The dir prefix in manifest error texts: today's messages spell
 /// `<dir>/rut.jsonc`; a key already ends without the separator.
 fn dir_key_dir(dir: &str) -> String {
@@ -908,32 +750,6 @@ fn resolve_deps(
     resolve_table(world, fs, lock, dir, parent, &manifest.deps, visiting)
 }
 
-/// The dev-table mount — the pack lane's compile-once-per-owner pass:
-/// a DIR dep group's own `[dev-deps]` mount into the pack's world, so
-/// its unit compiles over the same closure wherever it is packed.
-/// NEVER part of a consumer's world.
-/// `parent` is the group's own spec (the first-mount edge).
-pub(crate) fn mount_dev_table(
-    world: &mut World<'_>,
-    fs: &dyn Fs,
-    dir: &str,
-    parent: &str,
-    manifest: &Manifest,
-    lock: &BTreeMap<String, (String, String)>,
-) -> Result<(), RunError> {
-    let mut visiting = Vec::new();
-    resolve_table(
-        world,
-        fs,
-        lock,
-        dir,
-        parent,
-        &manifest.dev_deps,
-        &mut visiting,
-    )
-    .map_err(RunError::from)
-}
-
 /// Walk one descriptor table — the `[deps]` walk (pass 1; pass 2 feeds
 /// it the root's `[dev-deps]`, which mounts exactly the same way).
 /// Each entry is a relative `path` to a package directory, loaded and
@@ -946,8 +762,8 @@ pub(crate) fn mount_dev_table(
 /// guards cycles; `parent` is the spec of the pkg whose table this is
 /// — the first-mount edge every pkg mounted here records
 /// ([`Mounted::mounted_by`]). Every mounted pkg's manifest and location
-/// (directory, staged tree, or archive) are recorded — the pack lanes'
-/// group reads dispatch on them.
+/// (directory or staged tree) are recorded — the pack lane's group
+/// reads dispatch on them.
 #[allow(clippy::too_many_arguments)] // the walk threads exactly this state
 fn resolve_table(
     world: &mut World<'_>,
@@ -989,28 +805,6 @@ fn resolve_table(
         if world.pkgs.contains_key(&mount_key) {
             continue; // first mount wins — per-identity exact dedup
         }
-        // an embedded IR dep: a dep directory carrying a `.rutbundle`
-        // file instead of a package tree — the dirname's identity is
-        // the bundle's own root fingerprint (the packer wrote it; a
-        // doctored dirname refuses), and the bytes mount through the
-        // wire lane verbatim (its format_version gates apply: a
-        // too-old bundle refuses loudly on a newer toolchain, by
-        // design)
-        if let Some(ir) = ir_bundle_file(fs, &dep_dir)? {
-            let bytes = fs.read(&ir).map_err(|e| LoadError::law(read_err(&ir, e)))?;
-            let parsed = crate::bundle::parse_bundle(&bytes)
-                .map_err(|e| LoadError::law(format!("{}: {e}", ir)))?;
-            let got_fp = fp16_of(&parsed, "");
-            let (iname, ifp) = parse_identity(&mount_key)
-                .ok_or_else(|| LoadError::law(format!("{}: not an identity dir", ir)))?;
-            if got_fp != ifp {
-                return Err(LoadError::law(format!(
-                    "`{iname}@{ifp}/` spells fingerprint `{ifp}`, but its bundle hashes to \
-                     `{got_fp}` — the dirname and the content disagree"
-                )));
-            }
-            return mount_bundle_bytes(world, &mount_key, &ir, parent, &bytes);
-        }
         let dm = read_manifest_inner(fs, &dep_dir)?;
         if dm.name.as_deref() != Some(crate::bundle::mount_name(&mount_key)) {
             return Err(LoadError::DepName {
@@ -1035,7 +829,7 @@ fn resolve_table(
 }
 
 /// Mount a source-zip url dep's STAGED TREE — the depot lane's hit:
-/// the tree arrives as entries ([`DepBody::Source`]) and stages in
+/// the tree arrives as entries (the pinned source zip) and stages in
 /// memory (no unpack door, no temp tree — the depot's own law). It is
 /// the ordinary dir lane from here: the name-vs-key gate, the entry
 /// mount over the entries view ([`EntryFs`]), then the dep recursion
@@ -1090,14 +884,11 @@ fn mount_zip_tree(
 ///    install-first law, structural; the flat `Depot::entry` seam
 ///    folds a vouch failure into the same miss, never a distinct
 ///    why);
-/// 2. the body's kind dispatches: a source zip's staged tree rides the
-///    in-memory dir lane, a compiled bundle the wire lane below;
-/// 3. name-vs-key, the ledger namespacing, the group loop, the closure
-///    check — the wire lane's laws (unchanged).
+/// 2. the source zip's staged tree rides the in-memory dir lane.
 ///
 /// A recorded miss mounts nothing: the world stays partial but
-/// coherent, and the DOORS apply policy (bin refuses, source carries
-/// the rows — [`Packed::missing`]).
+/// coherent, and the source lane carries the rows —
+/// [`Packed::missing`].
 fn mount_url_dep(
     world: &mut World<'_>,
     spec: &str,
@@ -1125,337 +916,27 @@ fn mount_url_dep(
     }
     // gate 1 — the depot's vouching read. THE NO-BYTES LAW: the row is
     // not in the dep depot — `rut install` fills it, nothing here
-    // fetches; the miss records and the walk continues (the doors
-    // apply policy)
+    // fetches; the miss records and the walk continues (the source
+    // lane carries the rows)
     let Some(entry) = world.depot.entry(pkg, pin, url) else {
         world.record_miss(spec, url, MissWhy::NoStore);
         return Ok(());
     };
     // THE ORIGINS LAW, the walk's half: the hit's origin — the seam's
     // answer (the store key the entry was read from, already cut) —
-    // rides the mount. The pack lanes carry it to the yield
+    // rides the mount. The pack lane carries it to the yield
     // ([`Packed::origin_of`]); no consumer ever re-derives the layout.
     world.record_origin(spec, entry.origin());
-    let r = match entry.body() {
-        DepBody::Source(entries) => {
-            mount_zip_tree(world, spec, url, parent, fetched.lock, entries.clone())
-        }
-        DepBody::Compiled(bytes) => mount_bundle_bytes(world, spec, url, parent, bytes),
-    };
+    let r = mount_zip_tree(
+        world,
+        spec,
+        url,
+        parent,
+        fetched.lock,
+        entry.tree().to_vec(),
+    );
     fetched.visiting_urls.remove(url);
     r
-}
-
-/// Mount a pinned `.rutbundle` — the COMPILED transport's lane, gates
-/// 2-7 of the url-dep mount door (the pin, gate 0, ran at the caller;
-/// the depot's vouch, gate 1, answered the entry; an embedded IR FILE
-/// rides this same lane from the dir-lane path resolution, its
-/// "origin" the file key the diagnostics spell).
-/// Gate order mirrors the driver's bundle walk:
-fn mount_bundle_bytes(
-    world: &mut World<'_>,
-    spec: &str,
-    url: &str,
-    parent: &str,
-    bytes: &[u8],
-) -> Result<(), LoadError> {
-    if world.pkgs.contains_key(spec) {
-        return Ok(()); // first mount wins — the embedder's (or an earlier) mount
-    }
-    // gate 2 — the container
-    let bundle = match crate::bundle::Bundle::parse(bytes) {
-        Ok(b) => b,
-        Err(e) => {
-            return Err(LoadError::Bundle {
-                origin: url.to_string(),
-                message: e.to_string(),
-            })
-        }
-    };
-    // gate 3 — the layout: manifest, exact version, every group decoded
-    let layout = match crate::bundle::Layout::parse(&bundle) {
-        Ok(l) => l,
-        Err(e) => {
-            return Err(LoadError::Bundle {
-                origin: url.to_string(),
-                message: e,
-            })
-        }
-    };
-    let (manifest, root, scopes, groups) = match layout {
-        crate::bundle::Layout::Compiled {
-            manifest,
-            root,
-            scopes,
-            groups,
-        } => (manifest, root, scopes, groups),
-        crate::bundle::Layout::Decl { manifest, .. } => {
-            // the decl root: a host pkg — the surface mounts as the
-            // pkg's host rows (the group lane); single-package, no
-            // ledger, no groups. The LEAF law: no fetch walk, the
-            // closure check below is trivially true.
-            let entries = bundle.entries().to_vec();
-            let root_spec = manifest
-                .name
-                .clone()
-                .ok_or_else(|| LoadError::law(format!("{url}: rut.jsonc has no `name`")))?;
-            // gate 4 — name-vs-key: the bundle's `name` must equal the
-            // `[deps]` key (an identity spelling on the key side
-            // strips to its name half; keys stay bare by grammar)
-            let want = crate::bundle::mount_name(spec);
-            if root_spec != want {
-                return Err(LoadError::law(format!(
-                    "dep `{spec}` points at {url} — the bundle names itself `{root_spec}`"
-                )));
-            }
-            let mut pkg = bundle_entry_pkg_shim(&entries, "", &manifest, url, &mut |m| {
-                world.record_mid_edit(m)
-            })?;
-            // the first-mount edge: the declaring pkg's spec pulled this archive
-            pkg.mounted_by = Some(parent.to_string());
-            world.register(&root_spec, pkg)?;
-            let slot = world.archives.len();
-            world.locs.insert(
-                root_spec,
-                Loc::Archive {
-                    slot,
-                    prefix: String::new(),
-                },
-            );
-            world.archives.push(Archive {
-                origin: url.to_string(),
-                entries,
-            });
-            return Ok(());
-        }
-    };
-    // gate 4 — name-vs-key (the identity strip covers a spelled
-    // identity; the grammar's keys are bare)
-    let root_spec = manifest
-        .name
-        .clone()
-        .ok_or_else(|| LoadError::law(format!("{url}: rut.jsonc has no `name`")))?;
-    let want = crate::bundle::mount_name(spec);
-    if root_spec != want {
-        return Err(LoadError::law(format!(
-            "dep `{spec}` points at {url} — the bundle names itself `{root_spec}`"
-        )));
-    }
-    let entries = bundle.entries().to_vec();
-    // the archive root's own content identity — the self-row's binding
-    // and the root's no-rode-file-set mount law read it
-    let root_fp = fp16_of(&entries, "");
-    // the identity rebind map: the group identities this archive
-    // carries, by bare name — the owner-name law's inputs
-    let group_idents: Vec<String> = groups
-        .iter()
-        .filter_map(|(p, _)| {
-            p.strip_prefix(DEPS_DIR)
-                .and_then(|rest| rest.strip_prefix('/'))
-                .map(str::to_string)
-        })
-        .collect();
-    let (rebind, ambiguous) = identity_rebind_map(&group_idents);
-    // gate 5 — the ledger namespacing: this archive's rows shift into a
-    // fresh range of the COMBINED world (boot passes through) and its
-    // compiled programs rebase with the same map before mounting — two
-    // archives never argue about a number, each binary's ids resolve
-    // through its OWN archive's rows. Each row's spelling resolves to
-    // its mount key (the group identity, the bare root, or the bare
-    // name).
-    let remap = world.namescope_ledger(&scopes)?;
-    let scopes: Vec<(ScopeId, String)> = scopes
-        .into_iter()
-        .map(|(s, spec)| {
-            let key = resolve_ledger_row(&entries, &root_spec, &root_fp, &spec);
-            (remap(s), key)
-        })
-        .collect();
-    for (scope, row_spec) in &scopes {
-        world.record_scope(*scope, row_spec);
-    }
-    let mut root = rut_core::link::rebase(root, &remap);
-    // the identity rebind, root flavor (the root's own module name
-    // stays bare: that IS its mount key)
-    rebind_identity_owners(&mut root, &rebind, false, &ambiguous, url).map_err(LoadError::law)?;
-    // gate 6's group reads + the generic-source marker share one entry
-    // list — cloned before the root mounts
-    // gate 7 — the root: a compiled module (the packer refuses any
-    // other); the anti-doctoring law (v22): a generic-owning unit must
-    // carry its template bodies inside the binary
-    if super::has_generic_bodies(&root) && !super::generic_surface_served(&root) {
-        return Err(LoadError::law(format!(
-            "{url}: `{root_spec}` owns an open generic surface but its binary serves none of it — no template bodies, no closed-union ledger rows — corrupt or doctored, re-pack the directory"
-        )));
-    }
-    let mods = rows_mods(&entries, "", &mut |m| world.record_mid_edit(m))
-        .map_err(|e| LoadError::law(format!("{url}: {e}")))?;
-    world.register(
-        &root_spec,
-        Mounted {
-            body: MountedBody::Compiled(root),
-            entry: manifest.entry.clone(),
-            mods,
-            // the archive's rows ride ITS ROOT — the run chain's
-            // close-of-world replays the archive from them (grouping
-            // the members, shifting the numbering); group members stay
-            // row-free, so the graph's compiled-mount arm sees exactly
-            // the pack-time shape
-            bundle_scopes: scopes.clone(),
-            manifest: manifest.clone(),
-            // the first-mount edge: the declaring pkg's spec pulled
-            // this archive
-            mounted_by: Some(parent.to_string()),
-            ..Default::default()
-        },
-    )?;
-    // gate 8 — the group loop, no gate inline. A group mounts under its
-    // CONTENT IDENTITY (the reader validated the dirname's shape, its
-    // manifest name, and its fingerprint-over-content) — two identities
-    // of one name mount side by side, the same identity mounts once.
-    let slot = world.archives.len();
-    let mut prefixes: BTreeMap<String, String> = BTreeMap::new();
-    prefixes.insert(root_spec.clone(), String::new());
-    for (prefix, kind) in &groups {
-        let dep_toml = read_entry(&entries, &format!("{prefix}/{MANIFEST_NAME}")).map_err(|e| {
-            LoadError::Bundle {
-                origin: url.to_string(),
-                message: e,
-            }
-        })?;
-        // the group manifest parses on the ONE grammar (a repacked
-        // archive's group manifests carry at most the wire pair —
-        // legal-optional)
-        let dm = parse_manifest(&dep_toml)
-            .map_err(|e| LoadError::law(format!("{url}: {prefix}/{MANIFEST_NAME}: {e}")))?;
-        let name = dm.name.clone().ok_or_else(|| {
-            LoadError::law(format!("{url}: {prefix}/{MANIFEST_NAME} has no `name`"))
-        })?;
-        let key = prefix
-            .strip_prefix(DEPS_DIR)
-            .and_then(|rest| rest.strip_prefix('/'))
-            .and_then(parse_identity)
-            .map(|(n, f)| crate::bundle::identity(n, f))
-            .unwrap_or_else(|| name.clone());
-        if world.pkgs.contains_key(&key) {
-            continue; // first mount wins — per-identity exact dedup
-        }
-        let pkg = match kind {
-            crate::bundle::GroupKind::Compiled(program) => {
-                // rebase first, THEN check own-vs-ledger — both sides
-                // shift by the same map, so the law (the row must be
-                // the scope the binary itself carries) is unchanged, and
-                // the stored binary is the namespaced one
-                let mut program = rut_core::link::rebase(program.clone(), &remap);
-                // the module rides under its MOUNT KEY and its owner
-                // rows rebind to the identities (see the loader's
-                // container walk)
-                rebind_identity_owners(&mut program, &rebind, true, &ambiguous, url)
-                    .map_err(LoadError::law)?;
-                // the ledger must name the group's identity, and the
-                // row must be the scope the binary itself carries
-                // (refuse, never guess — a mismatch is a corrupt or
-                // doctored bundle)
-                let Some(own) = rut_core::link::own_scope(&program) else {
-                    return Err(LoadError::law(format!(
-                        "{url}: {prefix}/{}: the program carries no scope blocks",
-                        name
-                    )));
-                };
-                match scopes.iter().find(|(_, s)| s == &key) {
-                    Some(&(row, _)) if row == own => {}
-                    Some(&(row, _)) => {
-                        return Err(LoadError::law(format!(
-                            "{url}: `{key}`'s ledger row says scope {row}, but its binary carries {own}"
-                        )));
-                    }
-                    None => {
-                        return Err(LoadError::law(format!(
-                            "{url}: the scope ledger does not name `{key}` — the bundle is incomplete"
-                        )));
-                    }
-                }
-                if super::has_generic_bodies(&program) && !super::generic_surface_served(&program) {
-                    return Err(LoadError::law(format!(
-                        "{url}: `{key}` owns an open generic surface but its binary serves none of it — no template bodies, no closed-union ledger rows — corrupt or doctored, re-pack the directory"
-                    )));
-                }
-                Mounted {
-                    body: MountedBody::Compiled(program),
-                    entry: dm.entry.clone(),
-                    mods: rows_mods(&entries, &format!("{prefix}/"), &mut |m| {
-                        world.record_mid_edit(m)
-                    })
-                    .map_err(|e| LoadError::law(format!("{url}: {e}")))?,
-                    manifest: dm.clone(),
-                    // the first-mount edge: the archive root pulled its groups
-                    mounted_by: Some(root_spec.clone()),
-                    ..Default::default()
-                }
-            }
-            crate::bundle::GroupKind::Source => {
-                let mut pkg =
-                    bundle_entry_pkg_shim(&entries, &format!("{prefix}/"), &dm, url, &mut |m| {
-                        world.record_mid_edit(m)
-                    })?;
-                // the first-mount edge: the archive root pulled its groups
-                pkg.mounted_by = Some(root_spec.clone());
-                pkg
-            }
-        };
-        world.register(&key, pkg)?;
-        prefixes.insert(key.clone(), format!("{prefix}/"));
-    }
-    // where this archive's mounted pkgs' files live (the packer's
-    // rode-along copies — the world holds the location)
-    for (spec, prefix) in &prefixes {
-        world.locs.entry(spec.clone()).or_insert(Loc::Archive {
-            slot,
-            prefix: prefix.clone(),
-        });
-    }
-    // the archive's rows ride ITS ROOT — the close-of-world replays the
-    // archive from them (grouping the members, shifting the numbering);
-    // group members stay row-free, so the graph's compiled-mount arm
-    // sees exactly the pack-time shape
-    world.archives.push(Archive {
-        origin: url.to_string(),
-        entries,
-    });
-    // gate 9 — the closure check, against the COMBINED world: a
-    // bundle's dep rides in-archive; if it is neither here nor mounted
-    // earlier, the bundle is incomplete (a url row inside it is inert
-    // metadata — the walk never fetches at bundle load). Deps keys stay
-    // BARE; groups mount under their identities, so the check matches
-    // by name half.
-    for dep in manifest.deps.keys() {
-        let ridden = world
-            .pkgs
-            .keys()
-            .any(|k| crate::bundle::mount_name(k) == dep.as_str());
-        if !ridden {
-            return Err(LoadError::law(format!(
-                "{url}: the bundle is missing its `{dep}` dependency group"
-            )));
-        }
-    }
-    Ok(())
-}
-
-/// Build a package's entry [`Mounted`] from bundle entries under
-/// `prefix` — the in-archive counterpart of [`load_entry_module`]; the
-/// driver's pure container lane owns the law (and the manifest's
-/// namespace/consts rows ride there). This shim just keeps the error
-/// currency local.
-fn bundle_entry_pkg_shim(
-    entries: &[(String, Vec<u8>)],
-    prefix: &str,
-    manifest: &Manifest,
-    origin: &str,
-    miss: &mut dyn FnMut(MidMiss),
-) -> Result<Mounted, LoadError> {
-    bundle_entry_pkg(entries, prefix, manifest, miss)
-        .map_err(|e| LoadError::law(format!("{origin}: {e}")))
 }
 
 // ---------------------------------------------------------------------

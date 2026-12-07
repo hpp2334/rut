@@ -102,12 +102,6 @@ pub(crate) struct ProgramOutput {
     /// packages (owner-anchored generics): `(owner, decl, args)` — the
     /// graph resolves them after the walk
     pub(crate) requests: Vec<rut_lir::check::InstRequest>,
-    /// the exported generics whose templates could not lower as
-    /// instantiation-independent bodies — `(decl text, construct)`.
-    /// FATAL at pack (the pinned stability law); an ordinary compile
-    /// runs untouched (the window drops, the unit's own diags are not
-    /// the unit's error).
-    pub(crate) template_failures: Vec<(String, String)>,
 }
 
 /// The pre lane's one entry: the caller hands a pre-parsed module (the
@@ -201,7 +195,6 @@ fn compile_program_inner(
         diags,
         program: None,
         requests: Vec::new(),
-        template_failures: Vec::new(),
     };
     // the Doc IS the unit's artifact: `text` is the NORMALIZED text
     // every span indexes (the line/col table slices it — never a
@@ -2390,7 +2383,6 @@ fn compile_program_inner(
     // the materialization re-derives them from the template bodies.
     let mut templates: Vec<rut_core::binary::TemplateRow> = Vec::new();
     let mut template_stubs: Vec<rut_core::binary::TemplateStub> = Vec::new();
-    let mut template_failures: Vec<(String, String)> = Vec::new();
     let mut template_first_fid = ctx.funcs.len() as u32;
     let mut template_end_fid = ctx.funcs.len() as u32;
     if !surface.fn_generics.is_empty()
@@ -2578,27 +2570,7 @@ fn compile_program_inner(
             // the window could not lower as placeholder-stable bodies:
             // drop it WHOLE (funcs back to the window start, the
             // window's ledger rows with it) — an ordinary directory
-            // compile is untouched, and the pack's gate refuses a
-            // generic-owning binary with no template bodies
-            // the FIRST failure's decl + construct — the pack's pinned
-            // refusal spells it; an ordinary compile hears nothing
-            let decl_text = roots
-                .first()
-                .map(|(inst, _)| match inst.key {
-                    FnKey::Free(n) => ctx.name(n).to_string(),
-                    FnKey::Method { data, name } => {
-                        format!("{}::{}", ctx.name(data), ctx.name(name))
-                    }
-                    _ => String::new(),
-                })
-                .unwrap_or_default();
-            let construct = check_template_stability(&ctx, template_first_fid)
-                .map(|(_, c)| c)
-                .or_else(|| ctx.diags.first().map(|d| d.msg.clone()))
-                .unwrap_or_else(|| {
-                    "the body failed to compile against its placeholder rows".into()
-                });
-            template_failures.push((decl_text, construct));
+            // compile is untouched
             ctx.funcs.truncate(template_first_fid as usize);
             template_end_fid = ctx.funcs.len() as u32;
             ctx.ledger_fns.truncate(pre_fns);
@@ -2823,7 +2795,6 @@ fn compile_program_inner(
         diags,
         program: Some(program),
         requests,
-        template_failures,
     }
 }
 

@@ -68,9 +68,6 @@ pub(crate) enum LoadError {
     /// the manifest grammar refused (a syntax or value law)
     #[error(transparent)]
     Manifest(#[from] ManifestError),
-    /// the container or the layout refused (CRC, version, decode)
-    #[error("{origin}: {message}")]
-    Bundle { origin: String, message: String },
     /// a dep's manifest name disagrees with its key
     #[error("dep `{spec}` points at `{location}` — the manifest there names it `{actual}`")]
     DepName {
