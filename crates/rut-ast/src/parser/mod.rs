@@ -587,6 +587,7 @@ impl Parser<'_> {
                 | "struct"
                 | "interface"
                 | "primitive"
+                | "intrinsic"
                 | "fn"
                 | "entry"
                 | "host"

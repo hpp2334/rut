@@ -199,7 +199,10 @@ fn an_unterminated_record_literal_still_returns() {
 
 #[test]
 fn primitive_map_declaration_is_an_item() {
-    let (doc, diags) = parse("primitive map<K, V> { fn len(self) -> i32; }", Mode::Impl);
+    let (doc, diags) = parse(
+        "intrinsic primitive map<K, V> { fn len(self) -> i32; }",
+        Mode::Impl,
+    );
     assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
     let ast = doc.ast();
     let ItemRef::Primitive(h) = ast.root().items(ast)[0] else {

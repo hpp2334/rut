@@ -133,6 +133,7 @@ fn linkage_text(l: Linkage) -> &'static str {
     match l {
         Linkage::Plain => "plain",
         Linkage::Host => "host",
+        Linkage::Intrinsic => "intrinsic",
     }
 }
 

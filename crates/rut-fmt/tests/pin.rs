@@ -575,9 +575,10 @@ fn short_stays_flat() {
 
 #[test]
 fn impl_mode_round_trips_a_primitive_int() {
-    // a boot primitive is a TOP-LEVEL item now — ambient by kind, no
-    // visibility or modifier prefix; the print re-derives nothing
-    let src = "primitive i32 {\n\
+    // a boot primitive is a TOP-LEVEL intrinsic item now — ambient by
+    // kind, no visibility or modifier prefix beyond the `intrinsic`
+    // linkage; the print re-derives nothing
+    let src = "intrinsic primitive i32 {\n\
                fn wrapping_add(self, y: i32) -> i32;\n\
                fn checked_add(self, y: i32) -> (i32, bool);\n\
                fn from_code(n: u32) -> str;\n\
@@ -585,7 +586,7 @@ fn impl_mode_round_trips_a_primitive_int() {
     let out = format(src, Mode::Impl, &Style::default()).unwrap();
     assert_eq!(
         out,
-        "primitive i32 {\n    fn wrapping_add(self, y: i32) -> i32;\n    fn checked_add(self, y: i32) -> (i32, bool);\n    fn from_code(n: u32) -> str;\n}\n"
+        "intrinsic primitive i32 {\n    fn wrapping_add(self, y: i32) -> i32;\n    fn checked_add(self, y: i32) -> (i32, bool);\n    fn from_code(n: u32) -> str;\n}\n"
     );
     // the round trip is exact
     assert_eq!(format(&out, Mode::Impl, &Style::default()).unwrap(), out);
@@ -594,14 +595,14 @@ fn impl_mode_round_trips_a_primitive_int() {
 #[test]
 fn impl_mode_round_trips_a_generic_primitive() {
     // the keyed primitive's head carries its two type parameters
-    let src = "primitive map<K, V> {\n\
+    let src = "intrinsic primitive map<K, V> {\n\
                fn put(self, k: K, v: V) -> bool;\n\
                fn get(self, k: K) -> ?V;\n\
                }\n";
     let out = format(src, Mode::Impl, &Style::default()).unwrap();
     assert_eq!(
         out,
-        "primitive map<K, V> {\n    fn put(self, k: K, v: V) -> bool;\n    fn get(self, k: K) -> ?V;\n}\n"
+        "intrinsic primitive map<K, V> {\n    fn put(self, k: K, v: V) -> bool;\n    fn get(self, k: K) -> ?V;\n}\n"
     );
     assert_eq!(format(&out, Mode::Impl, &Style::default()).unwrap(), out);
 }
@@ -610,7 +611,7 @@ fn impl_mode_round_trips_a_generic_primitive() {
 fn impl_mode_round_trips_a_primitive_float() {
     // the float math surface re-prints verbatim — the bodies are
     // ordinary primitive members (core's `primitives.rut` shape)
-    let src = "primitive f64 {\n\
+    let src = "intrinsic primitive f64 {\n\
                fn sqrt(self) -> f64;\n\
                fn pow(self, y: f64) -> f64;\n\
                fn atan2(self, x: f64) -> f64;\n\
@@ -620,7 +621,29 @@ fn impl_mode_round_trips_a_primitive_float() {
     let out = format(src, Mode::Impl, &Style::default()).unwrap();
     assert_eq!(
         out,
-        "primitive f64 {\n    fn sqrt(self) -> f64;\n    fn pow(self, y: f64) -> f64;\n    fn atan2(self, x: f64) -> f64;\n    fn fma(self, y: f64, z: f64) -> f64;\n    fn signum(self) -> f64;\n}\n"
+        "intrinsic primitive f64 {\n    fn sqrt(self) -> f64;\n    fn pow(self, y: f64) -> f64;\n    fn atan2(self, x: f64) -> f64;\n    fn fma(self, y: f64, z: f64) -> f64;\n    fn signum(self) -> f64;\n}\n"
+    );
+    assert_eq!(format(&out, Mode::Impl, &Style::default()).unwrap(), out);
+}
+
+#[test]
+fn impl_mode_round_trips_the_intrinsic_surface() {
+    // the engine linkage prints on fn/struct/primitive heads; the
+    // struct keeps its bodiless members, the primitive its signatures
+    let src = "pub intrinsic fn panic(msg: str) -> nil;\n\
+               \n\
+               pub intrinsic struct RunContext {\n\
+               pub fn checkpoint(self) -> u32;\n\
+               pub fn cancelled(self) -> bool;\n\
+               }\n\
+               \n\
+               intrinsic primitive str {\n\
+               fn len(self) -> i32;\n\
+               }\n";
+    let out = format(src, Mode::Impl, &Style::default()).unwrap();
+    assert_eq!(
+        out,
+        "pub intrinsic fn panic(msg: str) -> nil;\n\npub intrinsic struct RunContext {\n    pub fn checkpoint(self) -> u32;\n    pub fn cancelled(self) -> bool;\n}\n\nintrinsic primitive str {\n    fn len(self) -> i32;\n}\n"
     );
     assert_eq!(format(&out, Mode::Impl, &Style::default()).unwrap(), out);
 }

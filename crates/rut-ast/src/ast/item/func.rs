@@ -64,7 +64,8 @@ impl FnNode {
             .iter()
             .any(|m| matches!(m.kind, ModKind::Entry))
     }
-    /// the spelled linkage — `Plain` / `Host` (`host fn`)
+    /// the spelled linkage — `Plain` / `Host` / `Intrinsic`
+    /// (`host fn`, `intrinsic fn`)
     pub fn linkage(&self) -> Linkage {
         item_linkage(&self.modifiers)
     }

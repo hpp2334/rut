@@ -426,14 +426,14 @@ fn a_workspace_member_beats_the_prelude_twin() {
     let mut s = S::boot();
     s.index_file(
         "file:///t/strx/lib.rut",
-        "primitive str {\nfn len(self) -> i32;\n}\n",
+        "intrinsic primitive str {\nfn len(self) -> i32;\n}\n",
     );
     let src = "fn go(s: str) -> i32 {\n    return s.len();\n}\n";
     let hits = s.def_in("file:///t/main.rut", src, "s.len", 1, 2);
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0]["uri"], "file:///t/strx/lib.rut");
     assert_target(
-        "primitive str {\nfn len(self) -> i32;\n}\n",
+        "intrinsic primitive str {\nfn len(self) -> i32;\n}\n",
         &hits[0],
         "len(self)",
         1,

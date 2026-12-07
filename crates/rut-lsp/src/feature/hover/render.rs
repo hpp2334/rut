@@ -148,11 +148,12 @@ impl Candidate<'_> {
                 match t.form() {
                     TyForm::Struct => match t.linkage() {
                         rut_ast::Linkage::Host => "host struct",
+                        rut_ast::Linkage::Intrinsic => "intrinsic struct",
                         _ => "struct",
                     },
                     TyForm::Interface => "interface",
                     TyForm::Enum => "enum",
-                    TyForm::Primitive => "primitive",
+                    TyForm::Primitive => "intrinsic primitive",
                     TyForm::Alias => "alias",
                 }
                 .to_string(),
@@ -167,7 +168,10 @@ impl Candidate<'_> {
                 f.src(),
                 match f.owner() {
                     Some(o) => format!("fn (method of `{o}`)"),
-                    None => "fn".to_string(),
+                    None => match f.linkage() {
+                        rut_ast::Linkage::Intrinsic => "intrinsic fn".to_string(),
+                        _ => "fn".to_string(),
+                    },
                 },
                 Some((f.file.stamp.origin.clone(), f.line())),
             ),

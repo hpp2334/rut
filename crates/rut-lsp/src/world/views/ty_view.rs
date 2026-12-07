@@ -62,10 +62,14 @@ impl<'a> TyView<'a> {
         unreachable!("a type view addresses a type decl node")
     }
 
-    /// the spelled linkage — `Plain` / `Host` (`host struct`); DERIVED
-    /// from the modifier chain at read. The link-free
-    /// kinds answer `Plain` (the grammar spells no linkage on them)
+    /// the spelled linkage — `Plain` / `Host` / `Intrinsic`
+    /// (`host struct`; every boot primitive is intrinsic by law).
+    /// DERIVED from the modifier chain at read; the link-free kinds
+    /// answer `Plain` (the grammar spells no linkage on them)
     pub(crate) fn linkage(&self) -> Linkage {
+        if self.h.is::<PrimitiveNode>() {
+            return Linkage::Intrinsic;
+        }
         let ast = self.ast();
         macro_rules! lk {
             ($t:ty) => {

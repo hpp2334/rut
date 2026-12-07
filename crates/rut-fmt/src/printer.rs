@@ -795,8 +795,9 @@ impl<'a> P<'a> {
                     self.text(v);
                     self.sp();
                 }
-                if matches!(d.linkage(), Linkage::Host) {
-                    self.text("host ");
+                if let Some(l) = linkage_str(d.linkage()) {
+                    self.text(l);
+                    self.sp();
                 }
                 self.text("struct ");
                 self.ty_decl(d.name.ident, &d.generics, &d.requires);
@@ -839,7 +840,7 @@ impl<'a> P<'a> {
             }
             ItemRef::Primitive(h) => {
                 let d = h.get(self.a);
-                self.text("primitive ");
+                self.text("intrinsic primitive ");
                 self.text(self.a.name(d.name.ident));
                 if !d.generics.is_empty() {
                     self.text("<");
@@ -1034,6 +1035,7 @@ fn linkage_str(l: Linkage) -> Option<&'static str> {
     match l {
         Linkage::Plain => None,
         Linkage::Host => Some("host"),
+        Linkage::Intrinsic => Some("intrinsic"),
     }
 }
 

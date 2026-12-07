@@ -1,15 +1,15 @@
-// core/primitives.rut — the boot primitive set. `primitive <boot> { .. }`
-// is ambient by kind: a member call needs no `use`, and the name is the
-// language's own vocabulary (never a package import). The members are
-// lowered by rut-lir; the checker validates each declared member against
-// that lowering table.
+// core/primitives.rut — the boot primitive set. `intrinsic primitive
+// <boot> { .. }` is ambient by kind: a member call needs no `use`, and
+// the name is the language's own vocabulary (never a package import).
+// The members are lowered by rut-lir; the checker validates each
+// declared member against that lowering table.
 //
 // `bool`/`nil` declare no member body; the float primitives declare
 // the float math surface (`sqrt`..`signum`), engine-executed — the
 // checker validates each member against the per-width lowering table.
 // The math CONSTANTS live one module down (`math.rut`).
 
-primitive str {
+intrinsic primitive str {
     fn len(self) -> i32; // codepoints
     fn code_at(self, i: i32) -> u32; // the codepoint at codepoint index i
     fn slice(self, from: i32, to: i32) -> str; // O(1) view [from, to)
@@ -18,7 +18,7 @@ primitive str {
     fn join(parts: [str]) -> str; // type-method: join in one pass
 }
 
-primitive bytes {
+intrinsic primitive bytes {
     fn len(self) -> i32; // octets
     fn slice(self, from: i32, to: i32) -> bytes; // O(1) view [from, to)
     fn zeroed(n: i32) -> bytes; // type-method
@@ -26,11 +26,11 @@ primitive bytes {
     fn concat(a: bytes, b: bytes) -> bytes; // type-method
 }
 
-primitive opaque {
+intrinsic primitive opaque {
     fn downcast<T>(o: Self) -> ?T;
 }
 
-primitive i8 {
+intrinsic primitive i8 {
     fn wrapping_add(self, y: i8) -> i8;
     fn wrapping_sub(self, y: i8) -> i8;
     fn wrapping_mul(self, y: i8) -> i8;
@@ -43,7 +43,7 @@ primitive i8 {
     fn checked_mul(self, y: i8) -> (i8, bool);
 }
 
-primitive i16 {
+intrinsic primitive i16 {
     fn wrapping_add(self, y: i16) -> i16;
     fn wrapping_sub(self, y: i16) -> i16;
     fn wrapping_mul(self, y: i16) -> i16;
@@ -56,7 +56,7 @@ primitive i16 {
     fn checked_mul(self, y: i16) -> (i16, bool);
 }
 
-primitive i32 {
+intrinsic primitive i32 {
     fn wrapping_add(self, y: i32) -> i32;
     fn wrapping_sub(self, y: i32) -> i32;
     fn wrapping_mul(self, y: i32) -> i32;
@@ -69,7 +69,7 @@ primitive i32 {
     fn checked_mul(self, y: i32) -> (i32, bool);
 }
 
-primitive i64 {
+intrinsic primitive i64 {
     fn wrapping_add(self, y: i64) -> i64;
     fn wrapping_sub(self, y: i64) -> i64;
     fn wrapping_mul(self, y: i64) -> i64;
@@ -82,7 +82,7 @@ primitive i64 {
     fn checked_mul(self, y: i64) -> (i64, bool);
 }
 
-primitive u8 {
+intrinsic primitive u8 {
     fn wrapping_add(self, y: u8) -> u8;
     fn wrapping_sub(self, y: u8) -> u8;
     fn wrapping_mul(self, y: u8) -> u8;
@@ -95,7 +95,7 @@ primitive u8 {
     fn checked_mul(self, y: u8) -> (u8, bool);
 }
 
-primitive u16 {
+intrinsic primitive u16 {
     fn wrapping_add(self, y: u16) -> u16;
     fn wrapping_sub(self, y: u16) -> u16;
     fn wrapping_mul(self, y: u16) -> u16;
@@ -108,7 +108,7 @@ primitive u16 {
     fn checked_mul(self, y: u16) -> (u16, bool);
 }
 
-primitive u32 {
+intrinsic primitive u32 {
     fn wrapping_add(self, y: u32) -> u32;
     fn wrapping_sub(self, y: u32) -> u32;
     fn wrapping_mul(self, y: u32) -> u32;
@@ -121,7 +121,7 @@ primitive u32 {
     fn checked_mul(self, y: u32) -> (u32, bool);
 }
 
-primitive u64 {
+intrinsic primitive u64 {
     fn wrapping_add(self, y: u64) -> u64;
     fn wrapping_sub(self, y: u64) -> u64;
     fn wrapping_mul(self, y: u64) -> u64;
@@ -138,7 +138,7 @@ primitive u64 {
 // `x.sqrt()` needs no `use`, the width is the receiver's. `atan2`'s
 // receiver is the `y` of `atan2(y, x)`; `fma` is `mul_add`; `signum`
 // keeps the JS `Math.sign` law (±0 stay 0, NaN passes through).
-primitive f64 {
+intrinsic primitive f64 {
     fn sqrt(self) -> f64;
     fn floor(self) -> f64;
     fn ceil(self) -> f64;
@@ -168,7 +168,7 @@ primitive f64 {
     fn signum(self) -> f64;
 }
 
-primitive f32 {
+intrinsic primitive f32 {
     fn sqrt(self) -> f32;
     fn floor(self) -> f32;
     fn ceil(self) -> f32;
@@ -202,7 +202,7 @@ primitive f32 {
 // `map<K, nil>`; there is no set type. The compiler's lowering table
 // (`rut_core::binary::is_lowered_prim_member`) admits exactly these
 // members.
-primitive map<K, V> {
+intrinsic primitive map<K, V> {
     fn new() -> Self;
     fn with_capacity(n: i32) -> Self;
     fn put(self, k: K, v: V) -> bool;

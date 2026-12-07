@@ -101,3 +101,30 @@ fn host_struct_is_a_linked_struct_node() {
         "host struct fields carry no visibility dial"
     );
 }
+
+#[test]
+fn intrinsic_struct_is_a_linked_struct_node() {
+    // the intrinsic linkage rides the modifier chain the same way — one
+    // node per kind; it carries no fields and keeps the spelled vis
+    let (doc, diags) = parse(
+        "pub intrinsic struct Future<T> {\n    pub fn poll(self) -> bool;\n}\n",
+        Mode::Impl,
+    );
+    assert!(diags.is_empty(), "{diags:?}");
+    let ast = doc.ast();
+    let ItemRef::Struct(h) = ast.root().items(ast)[0] else {
+        panic!("expected a struct");
+    };
+    let d = h.get(ast);
+    assert_eq!(d.linkage(), Linkage::Intrinsic);
+    assert!(
+        !d.linkage().forces_pub(),
+        "the intrinsic linkage does NOT force pub"
+    );
+    assert_eq!(d.vis(), rut_ast::Vis::Pub);
+    assert_eq!(d.generics.len(), 1, "the type parameter rides the head");
+    assert!(d.fields.is_empty(), "the layout belongs to the engine");
+    assert_eq!(d.methods.len(), 1);
+    let m = d.methods[0].as_method().expect("a real member").get(ast);
+    assert!(m.body.is_none(), "every intrinsic member is bodiless");
+}

@@ -10,7 +10,7 @@ mod common;
 
 use common::parse;
 use rut_ast::parser::Mode;
-use rut_ast::{AstPrinter, FieldRef, ItemRef, MethodRef, Vis};
+use rut_ast::{AstPrinter, FieldRef, ItemRef, Linkage, MethodRef, Vis};
 
 #[test]
 fn member_pub_scopes_parse() {
@@ -472,6 +472,45 @@ fn item_modifiers_are_spanned_nodes_and_the_span_starts_at_the_first() {
     );
     assert!(sd.modifiers.is_empty());
     assert_eq!(sd.vis(), Vis::Self_, "the unannotated default");
+}
+
+#[test]
+fn intrinsic_keeps_the_spelled_vis_dial() {
+    // the intrinsic linkage is NOT a visibility: the spelled `pub` and
+    // the unannotated default both survive; only `host` forces pub
+    let src = "pub intrinsic fn open() -> nil;\nintrinsic fn closed() -> nil;\n\
+               pub intrinsic struct A { }\nintrinsic struct B { }\n";
+    let (doc, diags) = parse(src, Mode::Impl);
+    let ast = doc.ast();
+    assert!(diags.is_empty(), "expected a clean parse: {diags:?}");
+    let items = ast.root().items(ast);
+    let fn_row = |i: usize| match items[i] {
+        ItemRef::Fn(h) => (h.get(ast).linkage(), h.get(ast).vis()),
+        _ => panic!("expected a fn at {i}"),
+    };
+    assert_eq!(fn_row(0), (Linkage::Intrinsic, Vis::Pub));
+    assert_eq!(fn_row(1), (Linkage::Intrinsic, Vis::Self_));
+    let struct_row = |i: usize| match items[i] {
+        ItemRef::Struct(h) => (h.get(ast).linkage(), h.get(ast).vis()),
+        _ => panic!("expected a struct at {i}"),
+    };
+    assert_eq!(struct_row(2), (Linkage::Intrinsic, Vis::Pub));
+    assert_eq!(struct_row(3), (Linkage::Intrinsic, Vis::Self_));
+    // and the modifier node is a spanned child starting at `intrinsic`
+    let ItemRef::Fn(h) = items[1] else {
+        panic!("expected a fn");
+    };
+    let f = h.get(ast);
+    let m = f
+        .modifiers
+        .iter()
+        .find(|m| matches!(m.kind, rut_ast::ModKind::Intrinsic))
+        .expect("the intrinsic modifier");
+    assert_eq!(m.span.text(src), "intrinsic");
+    assert_eq!(
+        f.span.lo, m.span.lo,
+        "the item span starts at its first token"
+    );
 }
 
 #[test]
