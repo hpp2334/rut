@@ -731,10 +731,6 @@ pub struct Ctx<'a> {
     /// names. The call mints the mirror instantiation and requests the
     /// body from the owner. Per-file (the binding law).
     pub extern_generic_fns: std::collections::HashMap<(String, IdentId), ExternGenericFn>,
-    /// core's compiler-lowered intrinsics bound in a file (the
-    /// bodyless `pub fn` rows): `(binding file, name)` — the name is
-    /// callable only where its `use` was written.
-    pub core_intrinsics: std::collections::HashSet<(String, IdentId)>,
     /// The intrinsic table's native host rows (v36): registration name →
     /// `(params, ret)` — `compile_host_thunk` mints the bodyless
     /// `FuncCode` with `host_id` naming the engine's pre-bound row.
@@ -1150,7 +1146,6 @@ impl<'a> Ctx<'a> {
             extern_inherents: Vec::new(),
             extern_enums: std::collections::HashMap::new(),
             extern_generic_fns: std::collections::HashMap::new(),
-            core_intrinsics: std::collections::HashSet::new(),
             native_thunks: std::collections::HashMap::new(),
             extern_mods: std::collections::HashMap::new(),
             inst_data: std::collections::HashMap::new(),

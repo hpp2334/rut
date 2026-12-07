@@ -984,9 +984,16 @@ fn std_surface_parses_clean() {
         "the core source tree landed"
     );
     assert!(
-        root.join("core_host/src/core.d.rut").exists(),
-        "core_host's declaration file landed"
+        !root.join("core_host").exists(),
+        "rut/core_host is gone — the engine surface is the one `core` package"
     );
+    // the capture entry is the type method, spelled in the engine
+    // surface (the free `capture_stacktrace` fn does not exist)
+    let stacktrace = std::fs::read_to_string(root.join("core/src/stacktrace.rut")).unwrap();
+    let (doc, diags) = parse(&stacktrace, Mode::Impl);
+    assert!(diags.is_empty(), "stacktrace.rut parses clean: {diags:?}");
+    let printed = AstPrinter::text_of(doc.ast(), doc.text(doc.span()));
+    assert!(printed.contains("MethodDecl capture"), "{printed}");
 
     let mut files = Vec::new();
     let mut stack = vec![root];

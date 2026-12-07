@@ -550,8 +550,8 @@ fn ensure_host_synthesizes_the_path_qualified_surface() {
         .iter()
         .filter_map(|f| {
             let host = f.host_id?;
-            // the engine's core_host rows ride every world; this pin is
-            // the embedder's surface
+            // the engine's `core` rows ride every world; this pin is the
+            // embedder's surface
             let host = prog.interner.name(host).to_string();
             host.starts_with("myhost::")
                 .then(|| (prog.interner.name(f.name).to_string(), host))

@@ -26,10 +26,13 @@
 //! already offered is ignored.
 //!
 //! The `.compile()` law, in order:
-//! 1. auto-offer the toolchain's core tree (`core` + `core_host`) UNLESS
-//!    a pkg of that name was offered (first-pkg-wins override; the §0.14
-//!    law made literal);
-//! 2. close the world, mount rows — the offered pkgs mount into the
+//! 1. any deferred offer refusal surfaces (an archive that decoded at
+//!    `Bundle::parse` but failed its per-world mount — a scope-ledger
+//!    mismatch, an ambiguous identity rebind);
+//! 2. auto-offer the toolchain's core tree (`core`) UNLESS a pkg of that
+//!    name was offered (first-pkg-wins override; the §0.14 law made
+//!    literal);
+//! 3. close the world, mount rows — the offered pkgs mount into the
 //!    crate-internal table;
 //! 3. the host registry: every `.host(..)` pkg installs against the
 //!    rows snapshot (the context is internal now — a wiring drift is
@@ -270,21 +273,20 @@ impl RutRun {
             host_pkgs,
             entrypoint,
         } = self;
-        // 1. auto-offer the toolchain's core tree unless the embedder
-        //    offered the same names (first-pkg-wins override): `core`
-        //    is the lib compiled once per session, `core_host` the
-        //    engine's host surface it depends on
+        // 1. a deferred offer refusal — an archive that decoded at
+        //    `Bundle::parse` but failed its per-world mount — surfaces
+        //    here, the chain's first fallible step
+        if let Some(e) = deferred.pop() {
+            return Err(e);
+        }
+        // 2. auto-offer the toolchain's core tree unless the embedder
+        //    offered the same name (first-pkg-wins override): `core` is
+        //    the one engine surface compiled once per session
         let mut pkgs = pkgs;
         if !pkgs.contains_key(crate::core::CORE_PKG) {
             pkgs.insert(crate::core::CORE_PKG.to_string(), crate::core::core_pkg());
         }
-        if !pkgs.contains_key(crate::core::CORE_HOST_PKG) {
-            pkgs.insert(
-                crate::core::CORE_HOST_PKG.to_string(),
-                crate::core::core_host_pkg(),
-            );
-        }
-        // 2. close the world, mount rows
+        // 3. close the world, mount rows
         let mut session = crate::session::Session::new();
         for (name, pkg) in pkgs {
             session

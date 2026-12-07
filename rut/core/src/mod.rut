@@ -23,7 +23,7 @@ pub mod ty;
 // beside the gate.
 pub mod reflect;
 
-pub use stacktrace::{ StackTrace, capture_stacktrace };
+pub use stacktrace::{ StackTrace };
 pub use weak::{ Weak };
 pub use future::{ Future };
 pub use run_context::{ RunContext };

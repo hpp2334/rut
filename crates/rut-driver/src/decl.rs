@@ -15,9 +15,8 @@
 //! same qualified name.
 //!
 //! What is NOT lowered (yet): `host struct` records stay parse-only
-//! surface — `opaque` covers host boxes. `core` is ordinary source and
-//! `core_host` is an ordinary host pkg (both embedded, never read from
-//! disk by the compiler). An `async` host fn lowers like any other row (its
+//! surface — `opaque` covers host boxes. `core` is ordinary source
+//! (embedded, never read from disk by the compiler). An `async` host fn lowers like any other row (its
 //! `is_async` flag rides the row); the compiler weaves its call
 //! sites into the host future and the embedder registers the row
 //! family with `rut_vm::register_async!`.

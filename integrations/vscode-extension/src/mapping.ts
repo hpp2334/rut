@@ -24,8 +24,8 @@ import type {
 // absolute, or the global store's `.rut/…` spelling) resolves
 // through the same env path law (`..` collapses, the store anchors at
 // the real `$RUT_HOME`) — a core tree jump target is that file's own
-// store mirror (`.rut/core/…` / `.rut/core_host/…`, the copies `rut
-// install` writes), so the same anchoring serves it. Nowhere to
+// store mirror (`.rut/core/…`, the copies `rut install` writes), so
+// the same anchoring serves it. Nowhere to
 // resolve: dropped
 // (never a wrong jump). A FULLY dropped answer — the wasm resolved
 // the symbol but every target is unopenable (a url dep the store

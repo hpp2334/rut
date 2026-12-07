@@ -3,18 +3,8 @@
 // lowers it by name (the host declaration lane cannot spell
 // `decode_utf8`'s tuple answer). `NAN` is an ordinary declared const
 // over the `nan` float literal.
-use core_host::{ capture_stacktrace };
-
 pub intrinsic fn panic(msg: str) -> nil;
 pub intrinsic fn encode_utf8(s: str) -> bytes;
 pub intrinsic fn decode_utf8(b: bytes) -> (?str, ?str);
 pub intrinsic fn decode_utf8_lossy(b: bytes) -> str;
 pub const NAN: f64 = nan;
-
-// The capture binding's private landing: `stacktrace`'s public wrapper
-// shares the host row's name, so this module binds it and exposes the
-// raw crossing under a package-private name (`pub(pkg)`, never a surface
-// export).
-pub(pkg) fn capture_raw() -> opaque {
-    return capture_stacktrace();
-}

@@ -26,9 +26,9 @@
 //! its (module, mod_path)-stamped file indexes; a lib body composes as
 //! a `Pkg::builder` + its mod tree, a host surface (a `.d.rut` group)
 //! lowers through `Pkg::host_surface` into real host rows (so `use
-//! ink_host::{ create_logger }` binds and type-checks); `core` and its
-//! `core_host` dependency never compose (the engine compiles and
-//! auto-offers the embedded tree, and first-pkg-wins would let a
+//! ink_host::{ create_logger }` binds and type-checks); `core` never
+//! composes (the engine compiles and auto-offers the embedded tree, and
+//! first-pkg-wins would let a
 //! def-store group replace it); a group that refuses to assemble
 //! composes nothing, and its consumers' misses degrade to span-0 diags,
 //! which skip.
@@ -65,8 +65,8 @@ pub struct FileSrc {
 /// mod_path)-stamped file joins its module's group (first-wins per mod
 /// path — a re-walk or a bundle twin never doubles a file). Unstamped
 /// files (plain workspace entries, the server's scan) are nobody's
-/// package and stay out; `core` and `core_host` stay out (the engine
-/// compiles and auto-offers the embedded tree). Group order follows
+/// package and stay out; `core` stays out (the engine compiles and
+/// auto-offers the embedded tree). Group order follows
 /// first appearance — deterministic
 /// runs; pkgs mount namespace-free, always (the mechanism died — module
 /// paths and bare consts are the spellings).
@@ -78,7 +78,7 @@ pub fn groups_from_files(w: &World) -> Vec<PkgFiles> {
         let Some(module) = f.stamp.module.clone() else {
             continue;
         };
-        if module == rut_driver::CORE_PKG || module == rut_driver::CORE_HOST_PKG {
+        if module == rut_driver::CORE_PKG {
             continue;
         }
         let path = f.stamp.mod_path.clone().unwrap_or_default();

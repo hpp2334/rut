@@ -1,6 +1,7 @@
-//! `core` is a package: an ordinary lib compiled once per session over
-//! the engine's `core_host` boundary. This gate proves the compiled
-//! surface — the structs, the codec intrinsics, `NAN` — and the two
+//! `core` is a package: the engine surface compiled once per session,
+//! its rows lowered by the compiler's intrinsic table. This gate proves
+//! the compiled surface — the five intrinsic structs, the codec fns,
+//! `NAN` — the hidden-slot law, the source-literal ban, and the two
 //! runtime contracts that moved from the engine's old builtin lanes:
 //! `str::join` is a type-method and `Weak<i32>` compiles but traps in
 //! `Weak::new` (the no-bound law).
@@ -59,8 +60,8 @@ fn core_compiles_clean_and_exports_the_surface() {
     // structs, the stack snapshot pair, the codec intrinsics, and NAN
     let out = compiled(
         "app_main",
-        "use core::{ StackTrace, capture_stacktrace, Weak, Future, RunContext, \
-         DisposalContext, panic, encode_utf8, decode_utf8, decode_utf8_lossy, NAN };\n\
+        "use core::{ StackTrace, Weak, Future, RunContext, DisposalContext, \
+         panic, encode_utf8, decode_utf8, decode_utf8_lossy, NAN };\n\
          entry fn main() -> i32 { return 0; }\n",
     );
     assert!(
@@ -236,5 +237,159 @@ fn unresolved_assert_is_an_ordinary_unknown_fn() {
             .any(|d| d.msg.contains("unknown function `assert`")),
         "the bare assert miss carries the plain unknown-fn diag: {:?}",
         out.diags
+    );
+}
+
+// ---- the intrinsic engine surface (phase 4) ----
+
+use rut_core::ops::Op;
+use rut_core::types::{FieldVis, TyKind, TY_OPAQUE};
+
+fn named(p: &rut_core::binary::Program, base: &str) -> Vec<String> {
+    p.types
+        .types
+        .iter()
+        .map(|t| p.interner.name(t.name).to_string())
+        .filter(|n| n == base || n.starts_with(&format!("{base}<")))
+        .collect()
+}
+
+#[test]
+fn the_five_engine_structs_carry_one_hidden_private_opaque_slot() {
+    let out = compiled(
+        "app_main",
+        "use core::{ StackTrace, Weak, Future, RunContext, DisposalContext };\n\
+         fn probe(s: StackTrace, w: Weak<i32>, f: Future<i32>, cx: RunContext, d: DisposalContext) -> i32 {\n\
+             return 0;\n\
+         }\n\
+         entry fn main() -> i32 { return 0; }\n",
+    );
+    assert!(
+        out.diags.is_empty(),
+        "the five engine types bind: {:?}",
+        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+    );
+    let p = out.program.expect("linked program");
+    for base in [
+        "StackTrace",
+        "Weak",
+        "Future",
+        "RunContext",
+        "DisposalContext",
+    ] {
+        assert!(!named(&p, base).is_empty(), "`{base}` compiled");
+    }
+    for base in [
+        "StackTrace",
+        "Weak",
+        "Future",
+        "RunContext",
+        "DisposalContext",
+    ] {
+        let row = p
+            .types
+            .types
+            .iter()
+            .find(|t| p.interner.name(t.name) == base)
+            .or_else(|| {
+                p.types.types.iter().find(|t| {
+                    p.interner
+                        .name(t.name)
+                        .to_string()
+                        .starts_with(&format!("{base}<"))
+                })
+            })
+            .unwrap_or_else(|| panic!("`{base}` compiled"));
+        let TyKind::Data { fields } = &row.kind else {
+            panic!("`{base}` is a data row: {:?}", row.kind);
+        };
+        assert_eq!(fields.len(), 1, "`{base}` has exactly one synthesized slot");
+        assert_eq!(p.interner.name(fields[0].name).to_string(), "h");
+        assert_eq!(fields[0].ty, TY_OPAQUE);
+        assert_eq!(fields[0].vis, FieldVis::Private);
+        assert!(!fields[0].is_const);
+    }
+}
+
+#[test]
+fn the_engine_types_have_no_source_constructor() {
+    for (what, src) in [
+        ("StackTrace", "let t = StackTrace { };"),
+        ("RunContext", "let t = RunContext { };"),
+        ("Future", "let f = Future<i32> { };"),
+    ] {
+        let out = compiled(
+            "app_main",
+            &format!(
+                "use core::{{ StackTrace, RunContext, Future }};\n\
+                 entry fn main() -> i32 {{ {src} return 0; }}\n"
+            ),
+        );
+        assert!(
+            out.diags
+                .iter()
+                .any(|d| d.msg == "an intrinsic type is minted by the engine — no source literal"),
+            "`{what}` has no source constructor: {:?}",
+            out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn the_engine_types_expose_no_source_field() {
+    let out = compiled(
+        "app_main",
+        "use core::{ StackTrace };\n\
+         fn peek(s: StackTrace) -> i32 { return s.h; }\n\
+         entry fn main() -> i32 { return 0; }\n",
+    );
+    let joined = out
+        .diags
+        .iter()
+        .map(|d| d.msg.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        joined.contains("`h`") && joined.to_lowercase().contains("private"),
+        "the hidden slot is private, never a source field: {joined}"
+    );
+}
+
+#[test]
+fn stacktrace_capture_is_the_one_capture_entry_and_lowers_to_the_engine_row() {
+    let out = compiled(
+        "app_main",
+        "use core::{ StackTrace };\n\
+         fn go() -> i32 {\n\
+             let t = StackTrace::capture();\n\
+             return t.len();\n\
+         }\n\
+         entry fn main() -> i32 { return go(); }\n",
+    );
+    assert!(
+        out.diags.is_empty(),
+        "`StackTrace::capture()` compiles: {:?}",
+        out.diags.iter().map(|d| &d.msg).collect::<Vec<_>>()
+    );
+    let p = out.program.expect("linked program");
+    let go = p
+        .funcs
+        .iter()
+        .find(|f| p.interner.name(f.name) == "go")
+        .expect("go compiled");
+    let called = go.code.iter().any(|op| {
+        let Op::Call { func, .. } = op else {
+            return false;
+        };
+        p.funcs
+            .get(*func as usize)
+            .and_then(|f| f.host_id)
+            .is_some_and(|id| p.interner.name(id) == "core::capture_stacktrace")
+    });
+    assert!(called, "capture lowers to the engine row: {:?}", go.code);
+    assert!(
+        go.code.iter().any(|op| matches!(op, Op::NewCell { .. })),
+        "the returned StackTrace is minted over the hidden slot: {:?}",
+        go.code
     );
 }

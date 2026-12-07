@@ -203,11 +203,10 @@ fn template_is_fmt_clean() {
 
 #[test]
 fn install_writes_the_core_mirror() {
-    // the store writes every install performs: the two embedded trees
-    // `$RUT_HOME/core/` and `$RUT_HOME/core_host/`, byte-equal to the
-    // tree files — the copies the editor's jumps resolve against. A
-    // no-deps project proves they ride EVERY install (offline, no
-    // closure to resolve).
+    // the store writes every install performs: the one embedded tree
+    // `$RUT_HOME/core/`, byte-equal to the tree files — the copies the
+    // editor's jumps resolve against. A no-deps project proves it rides
+    // EVERY install (offline, no closure to resolve).
     let root = scratch("core-mirror");
     let home = root.join("home");
     let dir = root.join("hello");
@@ -216,11 +215,7 @@ fn install_writes_the_core_mirror() {
     std::fs::write(dir.join("src/mod.rut"), "entry fn main() {\n}\n").unwrap();
 
     let core = home.join(rut_driver::CORE_MIRROR);
-    let host = home.join(rut_driver::CORE_HOST_MIRROR);
-    assert!(
-        !core.exists() && !host.exists(),
-        "nothing writes the mirrors before install"
-    );
+    assert!(!core.exists(), "nothing writes the mirror before install");
 
     let out = rut_cmd(&home, &["install", dir.to_str().unwrap()]);
     assert!(
@@ -240,7 +235,6 @@ fn install_writes_the_core_mirror() {
         }
     };
     assert_tree(rut_driver::CORE_MIRROR, rut_driver::CORE_FILES);
-    assert_tree(rut_driver::CORE_HOST_MIRROR, rut_driver::CORE_HOST_FILES);
 
     // idempotent: every install REWRITES — a version-skewed copy heals
     // on the next install

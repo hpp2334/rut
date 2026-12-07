@@ -1,16 +1,15 @@
-//! The toolchain's ONE embedded core tree: `core` (a lib) and
-//! `core_host` (the engine's host surface). The compiler mounts both
-//! into every session, `rut install` mirrors both to the store, and the
-//! editor mounts the same bytes — a jump target and the compiled truth
-//! can never disagree.
+//! The toolchain's ONE embedded core tree: `core`, the language's engine
+//! surface (a lib whose `intrinsic` declarations the compiler lowers).
+//! The compiler mounts it into every session, `rut install` mirrors it
+//! to the store, and the editor mounts the same bytes — a jump target
+//! and the compiled truth can never disagree.
 //!
-//! Paths are store-relative to each package's own directory
+//! Paths are store-relative to the package's own directory
 //! (`rut.jsonc`, `src/mod.rut`, …): a consumer writes them under
 //! `$RUT_HOME/<pkg>/` (the LSP under `.rut/<pkg>/`).
 
 use std::collections::BTreeMap;
 
-use crate::decl::lower_decl_module;
 use crate::mods::ModSource;
 use crate::session::{Mounted, MountedBody};
 use rut_ast::Vis;
@@ -19,12 +18,8 @@ use rut_ast::Vis;
 /// [`rut_core::sym::ENGINE_PKG`]; the public driver name stays until
 /// Phase 5's rename.
 pub use rut_core::sym::ENGINE_PKG as CORE_PKG;
-/// The package name of the engine's stateful host surface.
-pub const CORE_HOST_PKG: &str = "core_host";
 /// The store-relative directory `core` mirrors under.
 pub const CORE_MIRROR: &str = "core";
-/// The store-relative directory `core_host` mirrors under.
-pub const CORE_HOST_MIRROR: &str = "core_host";
 
 const CORE_MANIFEST: &str = include_str!("../../../rut/core/rut.jsonc");
 const CORE_MOD: &str = include_str!("../../../rut/core/src/mod.rut");
@@ -38,9 +33,6 @@ const CORE_CODEC: &str = include_str!("../../../rut/core/src/codec.rut");
 const CORE_MATH: &str = include_str!("../../../rut/core/src/math.rut");
 const CORE_TY: &str = include_str!("../../../rut/core/src/ty.rut");
 const CORE_REFLECT: &str = include_str!("../../../rut/core/src/reflect.rut");
-
-const CORE_HOST_MANIFEST: &str = include_str!("../../../rut/core_host/rut.jsonc");
-const CORE_HOST_DECL: &str = include_str!("../../../rut/core_host/src/core.d.rut");
 
 /// Every embedded file of the `core` package: `(store-relative path,
 /// source)`, manifest first.
@@ -59,13 +51,6 @@ pub const CORE_FILES: &[(&str, &str)] = &[
     ("src/reflect.rut", CORE_REFLECT),
 ];
 
-/// Every embedded file of the `core_host` package: `(store-relative
-/// path, source)`, manifest first.
-pub const CORE_HOST_FILES: &[(&str, &str)] = &[
-    ("rut.jsonc", CORE_HOST_MANIFEST),
-    ("src/core.d.rut", CORE_HOST_DECL),
-];
-
 /// The embedded tree's source fingerprint — the mount law's identity
 /// key: the std cut and the store mirror carry the same bytes through
 /// other doors, and the mount ADOPTS the engine marker for them; a
@@ -82,7 +67,7 @@ pub(crate) fn source_fp(files: &[(&str, &str)]) -> String {
 }
 
 /// The mounted `core` lib: its root body, its declared child modules,
-/// and its parsed manifest (the `core_host` dep).
+/// and its parsed manifest.
 pub(crate) fn core_pkg() -> Mounted {
     let manifest =
         crate::bundle::parse_manifest(CORE_MANIFEST).expect("the embedded core manifest parses");
@@ -123,15 +108,3 @@ pub(crate) fn core_pkg() -> Mounted {
     }
 }
 
-/// The mounted `core_host` host package: its decl lowered to host rows
-/// (the engine binds the bodies; an embedder never registers them).
-pub(crate) fn core_host_pkg() -> Mounted {
-    let manifest = crate::bundle::parse_manifest(CORE_HOST_MANIFEST)
-        .expect("the embedded core_host manifest parses");
-    let mut m = lower_decl_module(CORE_HOST_DECL, &BTreeMap::new(), "core_host/src/core.d.rut")
-        .expect("the embedded core_host surface lowers");
-    m.spec = CORE_HOST_PKG.to_string();
-    m.manifest = manifest;
-    m.engine_core = true;
-    m
-}

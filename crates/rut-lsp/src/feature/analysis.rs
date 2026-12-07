@@ -225,13 +225,10 @@ pub(crate) fn merged_diags_for(
     let f = w.file(file);
     // the engine's own tree is compiled and auto-offered per session;
     // the editor's world holds it for NAVIGATION only. Checking one core
-    // file in isolation would assemble a fragment (its `mod` children /
-    // the `core_host` dep live in sibling world files), so those docs
-    // keep the parse lane alone — never a false checker squiggle.
-    if matches!(
-        f.stamp.module.as_deref(),
-        Some(rut_driver::CORE_PKG) | Some(rut_driver::CORE_HOST_PKG)
-    ) {
+    // file in isolation would assemble a fragment (its `mod` children
+    // live in sibling world files), so those docs keep the parse lane
+    // alone — never a false checker squiggle.
+    if f.stamp.module.as_deref() == Some(rut_driver::CORE_PKG) {
         return parse_diags;
     }
     let groups = if f.stamp.module.is_some() {

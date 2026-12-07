@@ -1,21 +1,40 @@
 // core/reflect.rut — core::reflect: the linked program's own tables,
 // read-only. Ordinary core source, zero magic: every door is an
-// ordinary method body, and all engine traffic rides core_host's
-// reflect_* rows (opaque + prims + str cross the boundary; composites
-// cross as opaque boxes). Minting only, no adoption — an erased box
-// never enters; `h`/`id` are private, `mint` is module-private. The
-// module is the manifest-declared gate (declare `builtin:
-// { reflect: true }` in rut.jsonc to import it): reflection reads the
-// whole table, so the capability is spelled at the import.
-use core_host::{
-    reflect_value_ty, reflect_value_kind, reflect_value_field, reflect_value_set_field,
-    reflect_value_is_nil, reflect_value_unwrap, reflect_value_enum_member, reflect_value_len,
-    reflect_value_at, reflect_value_entries, reflect_value_get, reflect_build, reflect_array,
-    reflect_map, reflect_enum_member, reflect_opt, reflect_type_kind, reflect_type_name,
-    reflect_type_field_count, reflect_type_field_name, reflect_type_field_type,
-    reflect_type_field_visible, reflect_type_member_count, reflect_type_member_name,
-    reflect_type_elem, reflect_type_key_type, reflect_type_val_type, reflect_dispatch,
-};
+// ordinary method body, and all engine traffic rides this module's
+// intrinsic `reflect_*` rows (opaque + prims + str cross the boundary;
+// composites cross as opaque boxes). Minting only, no adoption — an
+// erased box never enters; `h`/`id` are private, `mint` is
+// module-private. The module is the manifest-declared gate (declare
+// `builtin: { reflect: true }` in rut.jsonc to import it): reflection
+// reads the whole table, so the capability is spelled at the import.
+intrinsic fn reflect_value_ty(v: opaque) -> u32;
+intrinsic fn reflect_value_kind(v: opaque) -> i32;
+intrinsic fn reflect_value_field(v: opaque, i: i32) -> ?opaque;
+intrinsic fn reflect_value_set_field(v: opaque, i: i32, x: opaque) -> bool;
+intrinsic fn reflect_value_is_nil(v: opaque) -> bool;
+intrinsic fn reflect_value_unwrap(v: opaque) -> ?opaque;
+intrinsic fn reflect_value_enum_member(v: opaque) -> ?str;
+intrinsic fn reflect_value_len(v: opaque) -> ?opaque;
+intrinsic fn reflect_value_at(v: opaque, i: i32) -> ?opaque;
+intrinsic fn reflect_value_entries(v: opaque) -> ?opaque;
+intrinsic fn reflect_value_get(v: opaque, want: u32) -> ?opaque;
+intrinsic fn reflect_build(t: u32, fields: opaque) -> ?opaque;
+intrinsic fn reflect_array(t: u32, elems: opaque) -> ?opaque;
+intrinsic fn reflect_map(t: u32, pairs: opaque) -> ?opaque;
+intrinsic fn reflect_enum_member(t: u32, i: i32) -> ?opaque;
+intrinsic fn reflect_opt(t: u32, has: bool, inner: opaque) -> ?opaque;
+intrinsic fn reflect_type_kind(t: u32) -> i32;
+intrinsic fn reflect_type_name(t: u32) -> str;
+intrinsic fn reflect_type_field_count(t: u32) -> i32;
+intrinsic fn reflect_type_field_name(t: u32, i: i32) -> str;
+intrinsic fn reflect_type_field_type(t: u32, i: i32) -> ?opaque;
+intrinsic fn reflect_type_field_visible(t: u32, i: i32) -> bool;
+intrinsic fn reflect_type_member_count(t: u32) -> i32;
+intrinsic fn reflect_type_member_name(t: u32, i: i32) -> str;
+intrinsic fn reflect_type_elem(t: u32) -> ?opaque;
+intrinsic fn reflect_type_key_type(t: u32) -> ?opaque;
+intrinsic fn reflect_type_val_type(t: u32) -> ?opaque;
+intrinsic fn reflect_dispatch(t: u32, iface: u32, m: i32, args: opaque) -> ?opaque;
 
 // ---- Kind: a value's shape (one member per TyKind shape; the value
 // side never reports Interface — an interface slot stores a concrete

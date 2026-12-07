@@ -370,8 +370,8 @@ impl Vm {
                 }
             }
         }
-        // `Future<T>` is ordinary core source now, not an iface row: the
-        // weave still fills a designated vtable slot on each FRAME type
+        // `Future<T>` is the intrinsic core struct now, not an iface row:
+        // the weave still fills a designated vtable slot on each FRAME type
         // (`#frame@…`, `#hframe@…`, the engine mints). Collect every
         // filled slot on a frame-named row — a frame's vtable carries
         // exactly its `yield` fill.
@@ -390,8 +390,8 @@ impl Vm {
                 }
             }
         }
-        // the cx struct is core source (`RunContext`); the compiled type
-        // name may carry its module path
+        // the cx struct is core's intrinsic `RunContext`; the compiled
+        // type name may carry its module path
         let cx_ty: Option<TypeId> = prog
             .types
             .types
@@ -638,14 +638,12 @@ impl Vm {
         Ok(v)
     }
 
-    /// The disposal drain's `DisposalContext`: core's source struct, minted
-    /// with its private field `h` holding a fresh [`DisposeBox`] token
-    /// (the `core_host::disposal_context()` payload).
+    /// The disposal drain's `DisposalContext`: the intrinsic struct,
+    /// minted with its hidden slot 0 holding a fresh [`DisposeBox`] token
+    /// (the `core::disposal_context()` payload).
     fn mint_disposal_context(&self) -> Result<Slot, Trap> {
         let ty = self.find_class(DISPOSAL_CONTEXT_TYPE)?;
-        let token = self
-            .heap
-            .alloc_host_box(native::core_host::DisposeBox, None)?;
+        let token = self.heap.alloc_host_box(native::core::DisposeBox, None)?;
         let n = match self.prog.types.kind(ty) {
             TyKind::Data { fields } if !fields.is_empty() => fields.len(),
             _ => 1,
@@ -1237,7 +1235,7 @@ impl Vm {
         if unsafe { h.r.is_null() } {
             return Err(Trap::new(
                 TrapKind::Invalid,
-                "the `Future` struct's `h` field is nil — no frame was sealed",
+                "the `Future` struct's hidden slot is nil — no frame was sealed",
             ));
         }
         self.opaque_rut_value(h)
@@ -1245,14 +1243,14 @@ impl Vm {
             .ok_or_else(|| {
                 Trap::new(
                     TrapKind::Invalid,
-                    "the `Future` struct's `h` field holds no frame box",
+                    "the `Future` struct's hidden slot holds no frame box",
                 )
             })
     }
 
     /// Mint one core `Future<T>` struct cell over a freshly minted frame:
-    /// the struct's private `h` field takes the frame's erasure box, and
-    /// the struct cell is sealed under `future_ty` for the rut-side
+    /// the struct's hidden slot 0 takes the frame's erasure box, and the
+    /// struct cell is sealed under `future_ty` for the rut-side
     /// `opaque(f)` crossing. The frame's mint reference moves into the
     /// box (the caller passes a fresh frame).
     pub fn mint_future(
@@ -1290,8 +1288,8 @@ impl Vm {
         self.seal_opaque(inst, future_ty)
     }
 
-    /// The per-drive `RunContext`: core's source struct, minted with its
-    /// private `h` field holding the erasure box over the frame edge.
+    /// The per-drive `RunContext`: the intrinsic struct, minted with its
+    /// hidden slot 0 holding the erasure box over the frame edge.
     fn mint_run_context(&self, cx_ty: TypeId, frame: Slot, frame_ty: TypeId) -> Result<Slot, Trap> {
         self.heap.retain(frame);
         let h = match self.heap.alloc_opaque(frame, frame_ty) {
@@ -1558,7 +1556,7 @@ impl Vm {
             )
         })?;
         // the per-drive cx: core's `RunContext` struct, minted with its
-        // private `h` field holding the erasure box over the frame edge
+        // hidden slot 0 holding the erasure box over the frame edge
         let cx = self.mint_run_context(cx_ty, fut, ty)?;
         let r = if self.prog.funcs[fid as usize].host_id.is_some() {
             // the engine-backed thunk: a bodyless FuncCode

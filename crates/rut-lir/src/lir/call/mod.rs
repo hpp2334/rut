@@ -374,25 +374,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         if self.ctx.fn_is_here(name) {
             return self.compile_free_fn_call(name, generics, args, expected, sp);
         }
-        // core prelude functions: compiler-lowered, visible
-        // only when the name was used from the core surface — the
-        // prelude is used, never ambient.
-        let core_fn = self.ctx.is_core_intrinsic(name);
         // the static type question's fold rides FIRST: the bare
         // spelling answers at the site when both arguments are
         // concrete; a placeholder falls through to the ordinary
         // generic call into the body
         if let Some(r) = self.fold_is_same_type(name, &generics, sp) {
             return r;
-        }
-        // the intrinsic lowering table (v36): a bound intrinsic free fn
-        // lowers from the compiler's one home. The name-based
-        // `core_intrinsics` lane stays live until Phase 4 switches the
-        // engine sources; the surface flag is the general path.
-        if core_fn {
-            if let Some(r) = self.lower_intrinsic_free(name, &args, sp) {
-                return r;
-            }
         }
         match name {
             sym::OPAQUE => {
@@ -523,8 +510,7 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         // file whose `use` bound it.
         if let Some(ef) = self.ctx.extern_fn(name).cloned() {
             // the v36 linkage flag: a used intrinsic free fn lowers from
-            // the table (the live engine sources keep the name lane
-            // until Phase 4)
+            // the compiler's one-home table
             if ef.is_intrinsic {
                 if let Some(r) = self.lower_intrinsic_free(name, &args, sp) {
                     return r;

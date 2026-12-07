@@ -316,7 +316,7 @@ entry fn go2() -> i64 {
     // across the whole program
     let flat = rut_core::link::flatten(p);
     // two distinct functions may legitimately share a leaf name across
-    // packages (core's `capture_stacktrace` and the core_host row); a
+    // packages (core's `capture_stacktrace` and its `core` row); a
     // DUPLICATE here is one name with the same signature appearing twice
     let mut fns: Vec<(String, Vec<u32>, u32)> = flat
         .funcs

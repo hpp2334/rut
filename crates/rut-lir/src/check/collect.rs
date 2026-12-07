@@ -1397,7 +1397,7 @@ impl<'a> Ctx<'a> {
             }
         }
         // the async handle: its element rides the instantiation ledger
-        // (the struct row's `h` field erases it), so substitution must
+        // (the struct row's hidden slot erases it), so substitution must
         // re-mint the struct over the substituted element
         if let Some((decl, args)) = self.inst_data.get(&id).cloned() {
             if decl == sym::FUTURE && args.len() == 1 {

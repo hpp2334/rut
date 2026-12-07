@@ -111,7 +111,9 @@ fn the_gated_names_require_the_import() {
         // struct with it — the miss spells the exact use fix
         ("entry fn main() -> i32 { panic(\"x\"); return 0; }\n", "`panic` is not in scope — `use core::{ panic }`"),
         ("entry fn main() -> i32 { let s = string_join([\"a\", \"b\"]); return s.len() as i32; }\n", "unknown function `string_join`"),
-        ("entry fn main() -> i32 { let t = capture_stacktrace(); return t.len(); }\n", "`capture_stacktrace` is not in scope — `use core::{ capture_stacktrace }`"),
+        // the free `capture_stacktrace` fn is gone: the capture entry is
+        // the type method, so the old spelling is an unknown fn
+        ("entry fn main() -> i32 { let t = capture_stacktrace(); return t.len(); }\n", "unknown function `capture_stacktrace`"),
         ("fn f(t: StackTrace) -> i32 { return t.len(); }\nentry fn main() -> i32 { return f(nil); }\n", "`StackTrace` is not in scope — `use core::{ StackTrace }`"),
         ("entry fn main() -> i32 { let b = encode_utf8(\"\"); return b.len(); }\n", "`encode_utf8` is not in scope — `use core::{ encode_utf8 }`"),
     ] {

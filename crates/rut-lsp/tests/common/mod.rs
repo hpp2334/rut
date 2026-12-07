@@ -960,21 +960,12 @@ pub mod rut_new {
 // ---- the in-memory host env ----
 
 /// lay the toolchain's embedded core tree into the in-memory store
-/// exactly as `rut install` writes it — `$RUT_HOME/core/` and
-/// `$RUT_HOME/core_host/`, spelled `.rut/…` (the host-relative shape
-/// the locate doors vouch)
+/// exactly as `rut install` writes it — `$RUT_HOME/core/`, spelled
+/// `.rut/…` (the host-relative shape the locate doors vouch)
 pub fn put_core_tree(io: &mut MemIo) {
-    let put = |io: &mut MemIo, mirror: &str, files: &[(&str, &str)]| {
-        for (rel, src) in files {
-            io.put(&format!(".rut/{mirror}/{rel}"), src);
-        }
-    };
-    put(io, rut_driver::CORE_MIRROR, rut_driver::CORE_FILES);
-    put(
-        io,
-        rut_driver::CORE_HOST_MIRROR,
-        rut_driver::CORE_HOST_FILES,
-    );
+    for (rel, src) in rut_driver::CORE_FILES {
+        io.put(&format!(".rut/{}/{rel}", rut_driver::CORE_MIRROR), src);
+    }
 }
 
 /// the walk's whole world as a file map + dir set: a root is its

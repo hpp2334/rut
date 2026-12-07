@@ -184,7 +184,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// The canonical engine-frame view an `await` reads after unwrapping
-    /// the core `Future` struct's private `h` box. Its fields are the
+    /// the core `Future` struct's hidden slot box. Its fields are the
     /// frame's fixed prefix, in the engine's order; the answer lane
     /// carries the element (`state` is the fn's checkpoint enum at
     /// runtime — both are ref cells, so the repr law agrees).
@@ -240,11 +240,11 @@ impl<'a> Ctx<'a> {
 
     /// The `Future<T>` handle: the ONE surface spelling of every async
     /// producer's answer (`async fn` calls, `async { }` blocks, `sleep`,
-    /// the select/completer mints). It is core's ordinary generic struct
-    /// (`Future { h: opaque }`) instantiated at `elem` — the struct cell
-    /// carries the engine's frame in its private `h` box. The internal
-    /// `Future<elem>` vtable row (the frame ABI) is minted FIRST so
-    /// every frame's yield slot exists.
+    /// the select/completer mints). It is core's intrinsic generic struct
+    /// instantiated at `elem` — the struct cell carries the engine's
+    /// frame in its hidden slot 0. The internal `Future<elem>` vtable row
+    /// (the frame ABI) is minted FIRST so every frame's yield slot
+    /// exists.
     pub fn mk_future(&mut self, elem: TypeId) -> TypeId {
         self.mk_future_inst(sym::FUTURE, elem);
         let ty = match self.future_generic.clone() {
@@ -290,12 +290,13 @@ impl<'a> Ctx<'a> {
         None
     }
 
-    /// The engine-minted `RunContext` cx record: one field —
+    /// The engine-minted `RunContext` cx record: one hidden slot —
     /// the frame edge — laid out per `rut_core::async_frame`. The NAME
-    /// is core's source-struct spelling (`rut/core/src/run_context.rut`),
-    /// so the weave's injected `cx` binding and the struct's members all
-    /// land on this one type; its members
-    /// inline as field ops in the weave and in user bodies alike.
+    /// is core's intrinsic-struct spelling
+    /// (`rut/core/src/run_context.rut`), so the weave's injected `cx`
+    /// binding and the struct's members all land on this one type; its
+    /// members inline as field ops in the weave and in user bodies
+    /// alike.
     pub fn run_context_ty(&mut self) -> TypeId {
         if let Some(t) = self.run_context_ty {
             return t;
@@ -453,7 +454,7 @@ impl<'a> Ctx<'a> {
                     }
                     return TY_OPAQUE;
                 }
-                // `Future<T>` is core's source struct for the engine's
+                // `Future<T>` is core's intrinsic struct for the engine's
                 // async handle: bound through `use core::{ Future }`, the
                 // resolver instantiates the struct at the element (the
                 // weave's ABI). Exactly one parameter.

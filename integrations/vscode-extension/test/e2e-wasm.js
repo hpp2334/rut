@@ -374,8 +374,8 @@ async function main() {
     // unpack/ tree carrying the repo sources the zips pack. The urls
     // and pins derive from the CLI template's own pin table, so a std
     // re-cut moves this gate with it. The embedded core tree's mirror
-    // rows (`.rut/core/…` and `.rut/core_host/…`) join the deps rows —
-    // the store copies `rut install` writes, byte-equal to the embed. ----
+    // rows (`.rut/core/…`) join the deps rows — the store copies
+    // `rut install` writes, byte-equal to the embed. ----
     const stdZipPath = (name) => path.join(REPO, 'dist', 'std', `${name}.zip`);
     const stdPins = (() => {
         const manifestText = fs.readFileSync(
@@ -464,13 +464,13 @@ async function main() {
                 fs.readFileSync(path.join(REPO, 'rut', name, 'src', 'mod.rut'), 'utf8'),
             );
         }
-        // the embedded core tree's MIRROR rows: `rut install` writes both
-        // packages under the store root (`.rut/core/…` and
-        // `.rut/core_host/…` — the store-relative spellings every host
-        // anchors at the real rut home), and their bytes are the repo's
-        // own tree — what the locate doors vouch the embed against (any
-        // drifted copy drops the jumps, never a wrong one)
-        for (const pkg of ['core', 'core_host']) {
+        // the embedded core tree's MIRROR rows: `rut install` writes the
+        // package under the store root (`.rut/core/…` — the
+        // store-relative spelling every host anchors at the real rut
+        // home), and its bytes are the repo's own tree — what the locate
+        // doors vouch the embed against (any drifted copy drops the
+        // jumps, never a wrong one)
+        for (const pkg of ['core']) {
             const dir = path.join(REPO, 'rut', pkg);
             files.set(
                 `.rut/${pkg}/rut.jsonc`,
@@ -1076,8 +1076,8 @@ async function main() {
     // the wasm the editor loads — the native twins live in
     // crates/rut-lsp/tests/prelude.rs:
     // definition_on_a_core_name_jumps_to_the_vouched_store_mirror /
-    // a_drifted_mirror_drops_the_jump). The store fixture lays the two
-    // trees' files — the mirrors `rut install` writes, byte-equal to the
+    // a_drifted_mirror_drops_the_jump). The store fixture lays the
+    // tree's files — the mirror `rut install` writes, byte-equal to the
     // embed — so definition on a core name answers its real source file
     // with the declaring range; a skewed copy drops every core jump (the
     // vouch is the law through the shipped bytes too). ----
@@ -1098,7 +1098,7 @@ async function main() {
         }
         const want = {
             uri: CORE_MIRROR,
-            range: identAt(coreReal, /^pub struct StackTrace \{/, 'StackTrace'),
+            range: identAt(coreReal, /^pub intrinsic struct StackTrace \{/, 'StackTrace'),
             len: 'StackTrace'.length,
         };
         const locs = await std.definition(uri, ...jumpAt());

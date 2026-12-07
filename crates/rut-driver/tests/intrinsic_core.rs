@@ -1,5 +1,5 @@
-//! Phase 3 — the intrinsic type law, the surface flag, and the lowering
-//! table, proven on a test-only engine surface.
+//! The intrinsic type law, the surface flag, and the lowering table,
+//! proven on a small shadowing engine surface.
 //!
 //! `tests/data/intrinsic_core` is a package named `core` that shadows the
 //! embedded core in the test `Session`. It declares

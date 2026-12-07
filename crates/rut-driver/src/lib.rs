@@ -46,14 +46,11 @@ pub use bundle::{parse_manifest, Builtin, Manifest};
 /// [`Compiled::ir_dump`] (the record's own door; no free fn on the
 /// crate root).
 pub use compile::CompileOutput;
-/// The toolchain's ONE embedded core tree — `core` (the lib) and
-/// `core_host` (the engine's host surface): every file, the package
-/// names, and their store-relative mirror directories. The compiler
-/// mounts it, `rut install` mirrors it, the editor mounts the same
-/// bytes.
-pub use core::{
-    CORE_FILES, CORE_HOST_FILES, CORE_HOST_MIRROR, CORE_HOST_PKG, CORE_MIRROR, CORE_PKG,
-};
+/// The toolchain's ONE embedded core tree — `core`, the language's
+/// engine surface: every file, the package name, and its store-relative
+/// mirror directory. The compiler mounts it, `rut install` mirrors it,
+/// the editor mounts the same bytes.
+pub use core::{CORE_FILES, CORE_MIRROR, CORE_PKG};
 /// The dep depot contract — where deps are put and read back with
 /// their metadata: [`FileDepot`] over an [`Fs`] seam (the layout's
 /// one home, keys private), [`EntryMeta`] (the vouching record), and

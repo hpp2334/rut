@@ -879,35 +879,3 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             },
             sp.lo,
         );
-        // Only CORE's `Weak::new` consumes its argument: a package
-        // may export its own struct named `Weak`, and its `new` is an
-        // ordinary call (nulling a primitive argument's register
-        // would abort the VM). The declaring package is the identity,
-        // never the interned name text.
-        let core_weak = dname == Some(sym::WEAK)
-            && self
-                .ctx
-                .extern_origins
-                .get(&sym::WEAK)
-                .is_some_and(|owner| owner == sym::ENGINE_PKG);
-        if core_weak
-            && self.ctx.extern_inherents[ih].methods[midx].name == sym::NEW
-            && aregs.len() == 1
-        {
-            let null = self.emit_null(sp.lo);
-            self.emit(
-                Op::MovRef {
-                    dst: aregs[0],
-                    src: null,
-                },
-                sp.lo,
-            );
-            // the release's null register must not become the
-            // expression's value: restore the call's dst
-            if let Some(d) = dst {
-                self.last_reg = d;
-            }
-        }
-        Ok(proj.ret)
-    }
-}

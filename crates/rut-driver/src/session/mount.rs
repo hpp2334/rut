@@ -28,9 +28,8 @@ pub enum MountedBody {
     /// nothing to compile or run, but `rut dump` shows the AST.
     Source { text: String, is_decl: bool },
     /// a native/host module: no rut body — bodyless
-    /// functions the embedder binds at run time, and the host rows a
-    /// built-in host package binds (`core_host`).
-    /// The graph synthesizes a placeholder program from these rows.
+    /// functions the embedder binds at run time. The graph synthesizes a
+    /// placeholder program from these rows.
     Host {
         /// the declared rows — [`HostRow`] carries the mod path each
         /// row lives under (`""` = the pkg root's own surface),

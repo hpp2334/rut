@@ -2067,7 +2067,7 @@ pub(crate) fn compile_host_async_call(
 }
 
 /// Wrap a freshly minted frame in core's `Future<T>` struct cell: the
-/// private `h` field takes the erasure box over the frame, and the struct
+/// hidden slot 0 takes the erasure box over the frame, and the struct
 /// cell is the expression's value. `frame` is the register holding the
 /// frame's mint reference; the box consumes it (`Box` onto itself), so
 /// the register ends up holding the box (released with the frame's
@@ -2184,7 +2184,7 @@ impl<'a> Ctx<'a> {
             repr: self.types.repr_of(layout.ckpt_ty),
         });
         // the crossing's value is the core `Future<T>` struct over the
-        // armed frame — the private `h` box is the engine's handle
+        // armed frame — the hidden slot box is the engine's handle
         code.push(Op::Box {
             dst: frame,
             val: frame,

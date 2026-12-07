@@ -270,6 +270,26 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 let payload =
                     self.intrinsic_host_call(e.host, vec![TY_OPAQUE], TY_OPAQUE, &[boxed], sp);
                 let dst = self.intrinsic_mint(ret_ty, payload, sp);
+                // the construction consumes its argument (the old source
+                // wrapper's by-value parameter): release the caller's
+                // temporary and the erasure box that carried it, so a
+                // weak never keeps its referent alive. The caller's OWN
+                // binding (a copy into `src`) keeps its reference.
+                let null = self.emit_null(sp.lo);
+                self.emit(
+                    Op::MovRef {
+                        dst: src,
+                        src: null,
+                    },
+                    sp.lo,
+                );
+                self.emit(
+                    Op::MovRef {
+                        dst: boxed,
+                        src: null,
+                    },
+                    sp.lo,
+                );
                 self.last_reg = dst;
                 Ok(ret_ty)
             }
@@ -465,10 +485,10 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 mod tests {
     use super::*;
 
-    /// The completeness half: every intrinsic item the fixture (and the
-    /// live engine surface Phase 4 switches to) declares has exactly one
-    /// row; every row names a declared item. The two "no members" types
-    /// carry none — the weave and the VM mint them.
+    /// The completeness half: every intrinsic item the live engine
+    /// surface declares has exactly one row; every row names a declared
+    /// item. The two "no members" types carry none — the weave and the VM
+    /// mint them.
     #[test]
     fn every_intrinsic_item_has_one_lowering() {
         let items: &[(Option<&str>, &str)] = &[

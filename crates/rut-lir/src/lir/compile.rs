@@ -132,10 +132,11 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             FoundDecl::Fn(fh) => {
                 let f = fh.get(ctx.ast);
                 let Some(b) = f.body else {
-                    // a bodyless `pub fn` in core is the intrinsic
-                    // surface: keep the declared signature on the
-                    // reserved FuncCode (the surface row reads it); the
-                    // lowering arms intercept every call by origin+name
+                    // a bodyless fn in the engine package is the
+                    // intrinsic surface: keep the declared signature on
+                    // the reserved FuncCode (the surface row reads it);
+                    // the lowering table intercepts every call through
+                    // the surface linkage flag
                     let param_nodes: Vec<_> =
                         f.params.iter().filter_map(|p| ctx.param_ty(*p)).collect();
                     let params: Vec<TypeId> = param_nodes

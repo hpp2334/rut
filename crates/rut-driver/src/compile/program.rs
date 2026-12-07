@@ -708,19 +708,6 @@ fn compile_program_inner(
                     f.type_params,
                     f.linkage == rut_core::binary::SurfaceLinkage::Intrinsic,
                 );
-                // core's bodyless `pub fn` rows are compiler-lowered
-                // intrinsics, matched by the core origin + name
-                if *head == sym::ENGINE_PKG
-                    && matches!(
-                        id,
-                        i if i == rut_core::sym::PANIC
-                            || i == rut_core::sym::ENCODE_UTF8
-                            || i == rut_core::sym::DECODE_UTF8
-                            || i == rut_core::sym::DECODE_UTF8_LOSSY
-                    )
-                {
-                    ctx.add_core_intrinsic(&site, id);
-                }
                 if let Some(file) = reexport_site(head, id) {
                     // the manifest gate's origin law: a row re-laid from
                     // core's reflect module carries the gate (propagated

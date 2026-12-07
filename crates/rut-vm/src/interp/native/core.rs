@@ -1,26 +1,27 @@
-//! The `core_host` built-in host package — the engine's own host bindings.
+//! The engine surface's native rows — the host half of the intrinsic
+//! lowering table, registered under the `core` scope.
 //!
-//! `core` is ordinary rut source over this surface (`rut/core/src/*.rut`),
-//! so the prelude is a package, not a `builtin` keyword lane. The bodies
-//! live HERE, in the VM: [`HostRegistry::new`](super::host::HostRegistry)
-//! seeds the package, so an embedder never registers it, and
-//! `verify_against` treats the `core_host` scope as pre-bound.
+//! The `core` package declares the surface as `intrinsic` items
+//! (`rut/core/src/*.rut`); the bodies live HERE, in the VM:
+//! [`HostRegistry::new`](super::host::HostRegistry) seeds the rows, so an
+//! embedder never registers them, and `verify_against` treats the `core`
+//! scope as pre-bound.
 //!
-//! The payloads are the opaque boxes core's private `h` fields carry:
+//! The payloads are the opaque boxes the hidden slot carries:
 //! [`TraceBox`](super::native::trace::TraceBox) (the raw frame walk),
 //! [`WeakBox`](crate::heap::WeakBox) (a weak side cell), [`DisposeBox`]
-//! (a drain token). The async lane's `FrameBox` (`Future.h`) and
-//! `CtxBox` (`RunContext.h`) are the store's RUT-value boxes over the
-//! frame slot: `Vm::mint_future` seals the frame under its type, the cx
-//! rows recover it. `panic` and the codec family are core-source
-//! bodyless `pub fn`s (the intrinsic lane), never rows here.
+//! (a drain token). The async lane's `FrameBox` (`Future`'s slot) and
+//! `CtxBox` (`RunContext`'s slot) are the store's RUT-value boxes over
+//! the frame slot: `Vm::mint_future` seals the frame under its type, the
+//! cx rows recover it. `panic` and the codec family are intrinsic fns
+//! lowered by the compiler, never rows here.
 use super::*;
 use crate::heap::Opaque;
 use crate::interp::native::trace::{self, TraceBox};
 use rut_core::async_frame::{CANCELLED_FIELD, STATE_FIELD};
 
 /// The package's registration scope — the manifest name.
-pub(crate) const SCOPE: &str = "core_host";
+pub(crate) const SCOPE: &str = rut_core::sym::ENGINE_PKG;
 
 /// The disposal drain's opaque token: one per `[disposal]` call. The
 /// struct carries no public members; the token exists so the context can
@@ -56,7 +57,7 @@ fn trace_render_row(vm: &mut Vm, t: Opaque<TraceBox>) -> Result<String, Trap> {
 }
 
 /// `weak_new(v)` — mint the weak side cell over v's referent. `v` is the
-/// erasure box core's source minted (`opaque(v)`); a primitive referent
+/// erasure box the intrinsic lowering minted over the argument; a primitive referent
 /// traps ("weak needs a reference type" — `Weak<i32>` compiles and dies
 /// here, the no-bound contract), a nil referent traps ("weak on nil").
 fn weak_new_row(vm: &mut Vm, v: OpaqueRef) -> Result<OpaqueRef, Trap> {
@@ -101,8 +102,8 @@ fn weak_upgrade_row(vm: &mut Vm, w: OpaqueRef) -> Result<Option<OpaqueRef>, Trap
     ))
 }
 
-/// The cx token's frame: the RunContext's `h` box seals the async frame
-/// under the frame type.
+/// The cx token's frame: the RunContext's hidden slot seals the async
+/// frame under the frame type.
 fn cx_frame(cx: &OpaqueRef, vm: &Vm) -> Result<Slot, Trap> {
     vm.opaque_rut_value(Slot { r: cx.ptr() })
         .map(|(frame, _ty)| frame)
@@ -307,7 +308,7 @@ mod tests {
         let sealed = vm.mint_future(frame, frame_ty, future_ty).unwrap();
         assert!(vm.heap_usage() > base, "the struct + frame are live");
 
-        // the struct cell is the sealed payload; its private `h` field
+        // the struct cell is the sealed payload; its hidden slot
         // recovers the very frame the mint took
         let (inst, inst_ty) = vm
             .opaque_rut_value(Slot { r: sealed.ptr() })
@@ -330,10 +331,10 @@ mod tests {
         assert_eq!(vm.heap.arena_store().live(), 0, "no box survives");
     }
 
-    /// The `core_host` scope is seeded by the VM and pre-bound: an
-    /// embedder's empty surface does not make it a "surface lie".
+    /// The `core` scope is seeded by the VM and pre-bound: an embedder's
+    /// empty surface does not make it a "surface lie".
     #[test]
-    fn the_core_host_scope_is_pre_bound() {
+    fn the_core_scope_is_pre_bound() {
         let hosts = HostRegistry::new();
         hosts.verify_against(&ExpectedHostFns::new());
     }

@@ -580,19 +580,6 @@ impl<'a> Ctx<'a> {
         leaves
     }
 
-    /// Mark a used core fn as a compiler-lowered intrinsic (the
-    /// bodyless `pub fn` rows of `rut/core/src/codec.rut`) — matched by
-    /// core origin + name. `site` is the importing file.
-    pub fn add_core_intrinsic(&mut self, site: &str, name: IdentId) {
-        self.core_intrinsics.insert((site.to_string(), name));
-    }
-
-    /// Is the core intrinsic callable in the CURRENT file? A bodyless
-    /// `pub fn` is import-gated, so the per-file binding is the law.
-    pub fn is_core_intrinsic(&self, name: IdentId) -> bool {
-        self.core_intrinsics.contains(&(self.cur_mod.clone(), name))
-    }
-
     /// Bind a dep module (`use calc::{ math }`) in `site`: the
     /// module's member rows, composed off the dep's surface.
     pub fn add_extern_mod(&mut self, site: &str, name: IdentId, module: DepMod) {

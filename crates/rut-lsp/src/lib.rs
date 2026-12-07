@@ -322,10 +322,10 @@ impl Lsp {
     /// definitions at an LSP position — the doc index first, then the
     /// prelude + workspace; `null` when the doc is unknown, `[]` when nothing
     /// resolves. Targets carry the doc URI, a workspace origin, or a
-    /// prelude file's store-mirror spelling (`.rut/core/src/…` /
-    /// `.rut/core_host/src/…`, relative — the host anchors it at the real
-    /// rut home, and every copy must byte-match the embedded tree or the
-    /// row drops). The doc's file-module context is its own world entry's
+    /// prelude file's store-mirror spelling (`.rut/core/src/…`,
+    /// relative — the host anchors it at the real rut home, and every
+    /// copy must byte-match the embedded tree or the row drops). The
+    /// doc's file-module context is its own world entry's
     /// stamp — the mod-edge clicks and the own-package use lanes key on it.
     pub async fn definition(&self, uri: String, line: u32, ch: u32) -> String {
         self.text(|tx| {

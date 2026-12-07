@@ -546,7 +546,7 @@ entry fn main() -> i32 {{
 #[test]
 fn weak_of_a_primitive_compiles_and_traps_at_the_instantiation() {
     // the no-bound law: `Weak<i32>` type-checks; the engine's
-    // `core_host::weak_new` traps on a non-reference referent
+    // `core::weak_new` traps on a non-reference referent
     let src = r#"use core::{ Weak };
 entry fn main() -> i32 {
     let w = Weak::new(5);
