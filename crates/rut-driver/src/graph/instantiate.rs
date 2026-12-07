@@ -83,7 +83,7 @@ impl<'a> GraphCompiler<'a> {
     pub(super) fn resolve_requests(&mut self) {
         for _round in 0..32 {
             if self.requests.is_empty() {
-                return;
+                break;
             }
             let mut requests = std::mem::take(&mut self.requests);
             requests.sort_by_cached_key(|(requester, r)| self.request_key(requester, r));
@@ -139,6 +139,17 @@ impl<'a> GraphCompiler<'a> {
                 Span::new(0, 0),
                 "instantiation requests did not settle in 32 resolution rounds — a generic cycle the request law cannot close",
             ));
+        }
+        // THE STAGED-SCOPE FOLD: every owner the IR-serve staged rows
+        // into re-spells its staged-scope ids into the unit's own
+        // block — the archive carries no mapping for the staging
+        // scopes, so the fold is what makes the emitted binary
+        // remount-safe.
+        let mut served: Vec<String> = self.staged_scopes.keys().map(|(o, _)| o.clone()).collect();
+        served.sort();
+        served.dedup();
+        for owner in &served {
+            self.fold_staged_scopes_into_own(owner);
         }
     }
 
@@ -398,6 +409,14 @@ impl<'a> GraphCompiler<'a> {
                     if let rut_core::types::TyKind::Data { fields } = &row.kind {
                         out.extend(fields.iter().map(|f| f.name));
                     }
+                    // the enum members ride the same law: a member id is
+                    // the requester's interner slot, and the engine reads
+                    // the member NAME through it — the un-renamed ids are
+                    // why a staged enum's members spelled its neighbors'
+                    // words in the merged program
+                    if let rut_core::types::TyKind::Enum { members } = &row.kind {
+                        out.extend(members.iter().map(|(m, _)| *m));
+                    }
                     out
                 })
                 .map(|id| (id, req_interner.name(id).to_string()))
@@ -431,6 +450,13 @@ impl<'a> GraphCompiler<'a> {
                     }
                 }
             }
+            if let rut_core::types::TyKind::Enum { members } = &mut row.kind {
+                for (m, _) in members.iter_mut() {
+                    if let Some(&(_, to)) = renames.iter().find(|(from, _)| *from == *m) {
+                        *m = to;
+                    }
+                }
+            }
             // the requester-scope inner ids rewrite to the fresh scope
             for &s in &to_stage {
                 remap_kind_scope(&mut row.kind, s, stage_scope);
@@ -448,6 +474,248 @@ impl<'a> GraphCompiler<'a> {
         }
         own.types.scope_base[stage_scope as usize] = tail;
         Ok(())
+    }
+
+    /// THE STAGED-SCOPE FOLD: the IR-serve's staging registers the
+    /// served shapes' rows beneath FRESH staging scopes — scope numbers
+    /// this unit's emitted binary then bakes into its mirror-stub
+    /// subst ids, its baked consts, and its served bodies' operands.
+    /// The archive carries no mapping for those scopes (only the mount
+    /// ledger's scopes travel), so a remounting session reads them
+    /// through ITS OWN numbering — the mis-attribution that spelled a
+    /// consumer enum's members as its neighbors' words and answered a
+    /// codec's `impl` probe nil. The fold re-spells every staged-scope
+    /// id into the unit's OWN scope block (own attribution already
+    /// pins the whole tail there) and drops the staged bases, making
+    /// the emitted binary self-consistent under any remount. A dep's
+    /// mount scope never re-spells: every unit spells the mount scopes
+    /// identically and the link's ledger matching keys on that
+    /// spelling.
+    fn fold_staged_scopes_into_own(&mut self, owner: &str) {
+        let Some(unit) = self.done.get(owner) else {
+            return;
+        };
+        let idx = unit.idx;
+        let own_scope = self.programs[idx].types.scope;
+        let own_base = self.programs[idx]
+            .types
+            .scope_base
+            .get(own_scope as usize)
+            .copied()
+            .unwrap_or(0);
+        // the staged scopes: exactly the blocks THIS unit's IR-serve
+        // registered (the `staged_scopes` ledger's values for this
+        // owner)
+        let mut staged: Vec<(rut_core::id::ScopeId, u32)> = Vec::new();
+        {
+            let types = &self.programs[idx].types;
+            for ((o, _), &ss) in self.staged_scopes.iter() {
+                if o != owner {
+                    continue;
+                }
+                let b = types.scope_base.get(ss as usize).copied().unwrap_or(0);
+                if b == 0 {
+                    continue;
+                }
+                if !staged.iter().any(|&(s, _)| s == ss) {
+                    staged.push((ss, b));
+                }
+            }
+        }
+        if staged.is_empty() {
+            return;
+        }
+        // the map: (staged scope, local) -> (own scope, own offset + local)
+        let map = |t: rut_core::types::TypeId| -> rut_core::types::TypeId {
+            let s = rut_core::id::scope_of(t);
+            if s == rut_core::id::BOOT_SCOPE || s == own_scope {
+                return t;
+            }
+            for &(ss, b) in &staged {
+                if ss == s {
+                    let off = b - own_base;
+                    return rut_core::pack(own_scope, off + rut_core::id::local_of(t));
+                }
+            }
+            t
+        };
+        let prog = &mut self.programs[idx];
+        // the type table's rows: the staged blocks' rows re-spell their
+        // inner ids; the rows themselves already sit in the own block's
+        // tail (the staged base pins the block's dense region — the
+        // row's own id decodes through it)
+        for i in 0..prog.types.types.len() {
+            let d = prog.types.id_for_pub(i as u32);
+            let s = rut_core::id::scope_of(d);
+            if !staged.iter().any(|&(ss, _)| ss == s) {
+                continue;
+            }
+            let mut inner: Vec<rut_core::types::TypeId> = Vec::new();
+            match &prog.types.types[i].kind {
+                rut_core::types::TyKind::Array { elem } | rut_core::types::TyKind::Opt { elem } => {
+                    inner.push(*elem);
+                }
+                rut_core::types::TyKind::Map { key, val } => {
+                    inner.push(*key);
+                    inner.push(*val);
+                }
+                rut_core::types::TyKind::Data { fields } => {
+                    for f in fields {
+                        inner.push(f.ty);
+                    }
+                }
+                rut_core::types::TyKind::Fn { params, ret } => {
+                    inner.extend_from_slice(params);
+                    inner.push(*ret);
+                }
+                _ => {}
+            }
+            for elem in inner {
+                let mapped = map(elem);
+                if mapped == elem {
+                    continue;
+                }
+                let t = &mut prog.types.types[i];
+                match &mut t.kind {
+                    rut_core::types::TyKind::Array { elem }
+                    | rut_core::types::TyKind::Opt { elem } => {
+                        *elem = mapped;
+                    }
+                    rut_core::types::TyKind::Map { key, val } => {
+                        *key = map(*key);
+                        *val = map(*val);
+                    }
+                    rut_core::types::TyKind::Data { fields } => {
+                        for f in fields.iter_mut() {
+                            f.ty = map(f.ty);
+                        }
+                    }
+                    rut_core::types::TyKind::Fn { params, ret } => {
+                        for p in params.iter_mut() {
+                            *p = map(*p);
+                        }
+                        *ret = map(*ret);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // the staged bases drop: own attribution pins the whole tail
+        for &(ss, _) in &staged {
+            prog.types.scope_base[ss as usize] = 0;
+        }
+        // the fn bodies: ops' type operands, reg types, params/ret
+        let remap_op = |op: rut_core::ops::Op| -> rut_core::ops::Op {
+            use rut_core::ops::Op;
+            match op {
+                Op::NewCell { dst, ty } => Op::NewCell { dst, ty: map(ty) },
+                Op::MakeRecord {
+                    dst,
+                    ty,
+                    argv_off,
+                    argc,
+                } => Op::MakeRecord {
+                    dst,
+                    ty: map(ty),
+                    argv_off,
+                    argc,
+                },
+                Op::Own { dst, src, ty } => Op::Own {
+                    dst,
+                    src,
+                    ty: map(ty),
+                },
+                Op::MakeOpt { dst, src, ty } => Op::MakeOpt {
+                    dst,
+                    src,
+                    ty: map(ty),
+                },
+                Op::WeakNew { dst, src, ty } => Op::WeakNew {
+                    dst,
+                    src,
+                    ty: map(ty),
+                },
+                Op::WeakUpgrade { recv, dst, ty } => Op::WeakUpgrade {
+                    recv,
+                    dst,
+                    ty: map(ty),
+                },
+                Op::DecodeUtf8 { dst, src, ty } => Op::DecodeUtf8 {
+                    dst,
+                    src,
+                    ty: map(ty),
+                },
+                Op::ArrNew { dst, ty, len, repr } => Op::ArrNew {
+                    dst,
+                    ty: map(ty),
+                    len,
+                    repr,
+                },
+                Op::ArrLit {
+                    dst,
+                    ty,
+                    argv_off,
+                    argc,
+                } => Op::ArrLit {
+                    dst,
+                    ty: map(ty),
+                    argv_off,
+                    argc,
+                },
+                Op::EnumNew { dst, ty, member } => Op::EnumNew {
+                    dst,
+                    ty: map(ty),
+                    member,
+                },
+                Op::Unbox { dst, box_, ty } => Op::Unbox {
+                    dst,
+                    box_,
+                    ty: map(ty),
+                },
+                Op::Box { dst, val, ty } => Op::Box {
+                    dst,
+                    val,
+                    ty: map(ty),
+                },
+                other => other,
+            }
+        };
+        for f in prog.funcs.iter_mut() {
+            for r in f.regs.iter_mut() {
+                *r = map(*r);
+            }
+            for p in f.params.iter_mut() {
+                *p = map(*p);
+            }
+            f.ret = map(f.ret);
+            let code = std::mem::take(&mut f.code);
+            for op in code {
+                let owned = remap_op(op);
+                f.code.push(owned);
+            }
+        }
+        // the consts pool's type-id entries
+        for c in prog.consts.iter_mut() {
+            if let rut_core::binary::ConstVal::TypeId(t) = c {
+                *t = map(*t);
+            }
+        }
+        // the ledger rows: the staged copies' own rows re-spell onto
+        // the folded coordinates; the mirror subst ids follow
+        for r in prog.inst_types.iter_mut() {
+            r.ty = map(r.ty);
+            r.args.iter_mut().for_each(|a| *a = map(*a));
+        }
+        for r in prog.inst_fns.iter_mut() {
+            match &mut r.kind {
+                rut_core::binary::InstFnKind::Free { subst, origins, .. }
+                | rut_core::binary::InstFnKind::Method { subst, origins, .. } => {
+                    subst.iter_mut().for_each(|t| *t = map(*t));
+                    origins.iter_mut().for_each(|t| *t = map(*t));
+                }
+                _ => {}
+            }
+        }
     }
 
     /// The pack-time ledger's answer for one request — the same
