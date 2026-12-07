@@ -261,8 +261,10 @@ fn reflect_value_len_row(vm: &mut Vm, v: OpaqueRef) -> Result<Option<OpaqueRef>,
 }
 
 /// `at(i)` — an array element's sub-view; a non-array or an
-/// out-of-range index answers nil. An opt-prim backing decodes through
-/// the same mint the element ops use.
+/// out-of-range index answers nil. The bounds read comes FIRST (both
+/// backings — the plain path's `seq_get` errs, the `[?prim]` mint
+/// would trap), so the door's miss is nil on every backing. An opt-prim
+/// element decodes through the same mint the element ops use.
 fn reflect_value_at_row(vm: &mut Vm, v: OpaqueRef, i: i32) -> Result<Option<OpaqueRef>, Trap> {
     let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
     let elem = match vm.prog.types.kind(ty) {
@@ -270,6 +272,14 @@ fn reflect_value_at_row(vm: &mut Vm, v: OpaqueRef, i: i32) -> Result<Option<Opaq
         _ => return Ok(None),
     };
     let cell = cell_of(slot);
+    let len = match &cell.data {
+        CellData::Array { items, .. } => items.borrow().len as i64,
+        CellData::ArrView { len, .. } => *len as i64,
+        _ => return Ok(None),
+    };
+    if i < 0 || i as i64 >= len {
+        return Ok(None);
+    }
     if arr_elem_repr(&vm.prog.types, elem).opt_prim().is_some() {
         // a `[?prim]` backing: the mint answers the box or the flat nil
         let minted = crate::interp::util::opt_elem_get(&vm.heap, cell, i as i64, elem)?;
@@ -289,9 +299,14 @@ fn reflect_value_at_row(vm: &mut Vm, v: OpaqueRef, i: i32) -> Result<Option<Opaq
 /// boxed for the caller's downcast. The key half is a fresh cell under
 /// the map's `K` (no stored key cell exists to hand out); the value
 /// half is the stored `?V` box's own view (a set's half is the nil
-/// view).
+/// view). A non-map view answers nil (the read doors' miss is data,
+/// never a trap — the kind is read BEFORE the cell, so a primitive
+/// payload never reaches the map read).
 fn reflect_value_entries_row(vm: &mut Vm, v: OpaqueRef) -> Result<Option<OpaqueRef>, Trap> {
-    let (slot, _ty) = effective_of(vm, Slot { r: v.ptr() })?;
+    let (slot, ty) = effective_of(vm, Slot { r: v.ptr() })?;
+    if !matches!(vm.prog.types.kind(ty), rut_core::types::TyKind::Map { .. }) {
+        return Ok(None);
+    }
     let (key_ty, val_ty, table) = map_parts_of(vm, slot)?;
     let pair_ty = value_pair_ty(vm)?;
     let snapshot = table.borrow().iter_snapshot();
@@ -345,7 +360,12 @@ fn reflect_value_entries_row(vm: &mut Vm, v: OpaqueRef) -> Result<Option<OpaqueR
         return Err(e);
     }
     let arr_ty = find_array_of(vm, pair_ty)?;
-    let arr = match vm.heap.alloc_array(arr_ty, records.clone(), &vm.prog.types) {
+    // the cell is minted over the ELEMENT type (the pair record), never
+    // the array type — the release walk reads the cell's elem field
+    let arr = match vm
+        .heap
+        .alloc_array(pair_ty, records.clone(), &vm.prog.types)
+    {
         Ok(a) => a,
         Err(e) => {
             for r in records {
@@ -517,7 +537,10 @@ fn reflect_array_row(vm: &mut Vm, t: u32, elems: OpaqueRef) -> Result<Option<Opa
         }
         slots.push(payload);
     }
-    let arr = vm.heap.alloc_array(t, slots, &vm.prog.types)?;
+    // the cell is minted over the ELEMENT type (the release walk reads
+    // it to decide which slots are handles) — the array type id here
+    // would brand every raw payload a cell handle
+    let arr = vm.heap.alloc_array(elem, slots, &vm.prog.types)?;
     Ok(Some(vm.seal_opaque(arr, t)?))
 }
 
@@ -550,7 +573,7 @@ fn reflect_map_row(vm: &mut Vm, t: u32, pairs: OpaqueRef) -> Result<Option<Opaqu
         CellData::Map { table, .. } => table,
         _ => unreachable!("alloc_map builds a map cell"),
     };
-    let build = |vm: &mut Vm| -> Result<(), Trap> {
+    let build = |vm: &mut Vm| -> Result<bool, Trap> {
         for i in 0..n as i64 {
             let pair = crate::interp::util::seq_get(cell, i)?;
             // each half is a `Value` record; the box rides its field 0
@@ -566,10 +589,10 @@ fn reflect_map_row(vm: &mut Vm, t: u32, pairs: OpaqueRef) -> Result<Option<Opaqu
             let vb = half(vm, pair, 1)?;
             let (key_payload, key_from) = effective_of(vm, ka)?;
             if key_from != key_ty {
-                return Err(Trap::new(
-                    TrapKind::Invalid,
-                    "reflect: of_map key does not match the map's key type",
-                ));
+                // the matching law's refusal: a mismatched half is the
+                // nil miss (the law `of_struct`/`of_array`/`set_field`
+                // share), never a trap
+                return Ok(false);
             }
             let key = key_ref_of(key_ty, key_payload)?;
             // the value half is a view of `V` (a set's half is the nil
@@ -579,10 +602,8 @@ fn reflect_map_row(vm: &mut Vm, t: u32, pairs: OpaqueRef) -> Result<Option<Opaqu
                 Some(vty) => {
                     let (payload, payload_ty) = effective_of(vm, vb)?;
                     if payload_ty != vty {
-                        return Err(Trap::new(
-                            TrapKind::Invalid,
-                            "reflect: of_map value does not match the map's value type",
-                        ));
+                        // the matching law's refusal — nil, not a trap
+                        return Ok(false);
                     }
                     if vm.prog.types.repr_of(vty).is_ref() {
                         vm.retain(payload);
@@ -592,10 +613,8 @@ fn reflect_map_row(vm: &mut Vm, t: u32, pairs: OpaqueRef) -> Result<Option<Opaqu
                 None => {
                     let (_payload, payload_ty) = effective_of(vm, vb)?;
                     if payload_ty != TY_NIL {
-                        return Err(Trap::new(
-                            TrapKind::Invalid,
-                            "reflect: of_map on a set takes nil value views",
-                        ));
+                        // a set takes nil value views — the same refusal
+                        return Ok(false);
                     }
                     None
                 }
@@ -616,11 +635,13 @@ fn reflect_map_row(vm: &mut Vm, t: u32, pairs: OpaqueRef) -> Result<Option<Opaqu
                 }
             }
         }
-        Ok(())
+        Ok(true)
     };
-    if let Err(e) = build(vm) {
+    if !build(vm)? {
+        // a half refused the matching law: the partial map dies, the
+        // door answers nil
         vm.heap.release(map);
-        return Err(e);
+        return Ok(None);
     }
     Ok(Some(vm.seal_opaque(map, t)?))
 }

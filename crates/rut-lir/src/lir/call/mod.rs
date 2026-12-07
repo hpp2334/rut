@@ -391,39 +391,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 // a record/str/bytes binding shares its cell, a primitive
                 // is copied, and a `?T` binding stores the nullable box
                 // (the old `&v`-then-box shape, one spelling shorter).
+                // An interface object seals too — the box records the
+                // object's spelling (the reflect plan's seal amendment:
+                // `Value::of(c: J)` rides this lane, and the typed
+                // readers resolve the seal to the payload cell's exact
+                // type; the old refusal died with the only exception it
+                // kept, the engine-woven Future).
                 if args.len() != 1 {
                     self.ctx.err(sp, "opaque(v) takes one value");
                     return Err(());
                 }
                 let t = self.compile_expr(args[0], None)?;
-                // The erasure box seals concrete values; the ONE trait-object
-                // exception is the engine-woven Future (the async lane's
-                // crossings — phase 2b): `launch_future` hands the frame
-                // to the driving loop through the erasure box, and the
-                // box records the `Future<T>` object spelling so the
-                // `downcast<Future<..>>` recovery matches. Every other
-                // trait object keeps the refusal (the amendment:
-                // with `any` gone, the erasure box is the only value
-                // lane — polymorphism crosses sealed).
-                let sealed = match self.ctx.types.kind(t) {
-                    TyKind::IfaceObj { iface_id } => {
-                        let tid = *iface_id;
-                        self.ctx
-                            .iface_inst
-                            .iter()
-                            .find(|(_, &id)| id == tid)
-                            .map(|((n, _), _)| *n == sym::FUTURE)
-                            .unwrap_or(false)
-                    }
-                    _ => true,
-                };
-                if !sealed {
-                    self.ctx.err(
-                        sp,
-                        "`opaque` rejects interface objects — they are never boxed",
-                    );
-                    return Err(());
-                }
                 let src = self.last_reg;
                 let dst = self.new_reg(TY_OPAQUE);
                 self.emit(
@@ -437,17 +415,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                 return Ok(TY_OPAQUE);
             }
             sym::UNOPAQUE => {
-                // `unopaque<T>(b)`: the erasure box's inverse — the
-                // typed recovery. Where `downcast<T>` is the checked
-                // `?T` (a mismatch is `nil`), `unopaque<T>` is the
-                // bad-cast lane: a box whose runtime type is not `T`
-                // traps `BadUnbox` naming both types (`Op::Unbox` is
-                // the runtime half; the compiler guards what it can
-                // know). The seal law is knowable at compile time and
-                // enforced HERE: an interface object can never sit in
-                // a box (the ONE Future exception rides the async
-                // lane), so `unopaque<Drawable>` diagnoses without a
-                // run. Every other mismatch is a runtime fact — the
+                // `unopaque<T>(b)`: the erasure box's inverse — the typed
+                // recovery. Where `downcast<T>` is the checked `?T` (a
+                // mismatch is `nil`), `unopaque<T>` is the bad-cast lane:
+                // a box whose runtime type is not `T` traps `BadUnbox`
+                // naming both types (`Op::Unbox` is the runtime half; the
+                // compiler guards what it can know). The recovery is the
+                // seal's EXACT inversion: a box sealed as an interface
+                // object recovers by its own spelling (`unopaque<Shape>`
+                // on a `Shape`-sealed box matches; the typed readers'
+                // effective-type resolution is `get<T>`'s, not this
+                // lane's). Every other mismatch is a runtime fact — the
                 // box's content is erased statically.
                 let (want_node, args) = match generics.as_slice() {
                     [g] => (*g, args),
@@ -464,22 +442,6 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     return Err(());
                 }
                 let want = self.resolve_type_now(want_node);
-                let recoverable = match self.ctx.types.kind(want) {
-                    TyKind::IfaceObj { iface_id } => {
-                        let tid = *iface_id;
-                        self.ctx
-                            .iface_inst
-                            .iter()
-                            .find(|(_, &id)| id == tid)
-                            .map(|((n, _), _)| *n == sym::FUTURE)
-                            .unwrap_or(false)
-                    }
-                    _ => true,
-                };
-                if !recoverable {
-                    self.ctx.err(sp, "unopaque needs a CONCRETE type — interface objects are never boxed, the recovery can never match");
-                    return Err(());
-                }
                 let t = self.compile_expr(args[0], Some(TY_OPAQUE))?;
                 if t != TY_OPAQUE {
                     self.ctx.err(sp, "unopaque takes an `opaque` box");
