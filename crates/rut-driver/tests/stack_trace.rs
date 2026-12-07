@@ -486,10 +486,12 @@ fn stale_versions_reject_stale_artifacts() {
     // type-id word is `__builtin_typeof` (the `typeid` spelling died),
     // the `typeof` lane is gone, and `core::ty::is_same_type` joins
     // (the `typeid`/`typeof` WELL_KNOWN rows leave the table, the
-    // survivors renumber dense)
+    // survivors renumber dense); v38 the manifest gate's origin
+    // marker — the three re-export row kinds gain one `gated_origin`
+    // bool
     let out = compiled("app_main", "entry fn main() -> i32 { return 4; }");
     let prog = out.program.expect("program");
     let bytes = rut_core::binary::encode(&prog);
-    assert_eq!(&bytes[4..8], &37u32.to_le_bytes(), "the header carries v37");
+    assert_eq!(&bytes[4..8], &38u32.to_le_bytes(), "the header carries v38");
     assert!(rut_core::binary::decode(&bytes).is_ok());
 }

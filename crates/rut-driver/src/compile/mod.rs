@@ -11,6 +11,12 @@ pub(crate) mod material;
 pub(crate) mod program;
 pub(crate) mod seeds;
 
+/// The manifest gate's one message — the use-line gate, the checker's
+/// qualified-head gate, and the re-export origin gates (the leaf gates
+/// and the binding gates) all spell it.
+pub(crate) const REFLECT_GATE_MSG: &str =
+    "`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc";
+
 pub(crate) use program::compile_program_pre;
 pub(crate) use seeds::{SeedGroup, Seeds};
 

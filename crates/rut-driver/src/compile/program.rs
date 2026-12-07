@@ -9,6 +9,7 @@ use rut_core::ops::Op;
 use rut_core::types::{TyKind, TypeId, TY_F64, TY_I32, TY_NIL};
 use rut_core::{sym, IdentId};
 use rut_lexer::diag::Diag;
+use rut_lexer::span::Span;
 
 /// One use-binding's trait map: `(owning scope, its surface, member
 /// remap, dep spec, trait head)` — the cross-module trait plumbing.
@@ -22,6 +23,7 @@ type TraitMapRow<'a> = (
 use rut_lir::check::{Ctx, FnKey, Inst, AMBIENT_SITE};
 
 use super::seeds::Seeds;
+use super::REFLECT_GATE_MSG;
 
 /// The marker's wire code (v20; the closed set shrank to `[disposal]`
 /// at v31): the checker validates the set at collect, so an unknown
@@ -580,6 +582,15 @@ fn compile_program_inner(
     )> = Vec::new();
     let mut reexport_types: Vec<(String, rut_core::IdentId, rut_core::binary::SurfaceType)> =
         Vec::new();
+    // the manifest gate's origin key for TYPE rows: core's type rows
+    // spell BARE names (package-unique), so the reflect origin lives in
+    // the re-exporter's own use binding — the composed path
+    // (`reflect::Value`) is the legible origin at the lay
+    let reflect_type_binds: std::collections::HashSet<(String, rut_core::IdentId)> = use_bindings
+        .iter()
+        .filter(|b| b.head == crate::core::CORE_PKG && b.composed.starts_with("reflect::"))
+        .map(|b| (b.file.clone(), b.leaf))
+        .collect();
     // a re-exported struct carries its DECLARING unit's inherent rows too
     // — the methods are part of the type's usable surface (a consumer's
     // declared conformance and method calls read them), and their
@@ -656,6 +667,14 @@ fn compile_program_inner(
             let row_scope = f.scope.unwrap_or(dep_scope);
             for (site, id) in sites {
                 bound_sites.insert((site.clone(), id));
+                // the manifest gate's origin law: a row re-laid from
+                // core's reflect module IS the capability — the
+                // importing unit binds it only when its OWN manifest
+                // declares it (whatever spelling brought the row in)
+                if f.gated_origin && !builtin_reflect {
+                    diags.push(Diag::new(Span::new(0, 0), REFLECT_GATE_MSG));
+                    continue;
+                }
                 ctx.add_extern_fn(
                     &site,
                     id,
@@ -680,6 +699,11 @@ fn compile_program_inner(
                     ctx.add_core_intrinsic(&site, id);
                 }
                 if let Some(file) = reexport_site(head, id) {
+                    // the manifest gate's origin law: a row re-laid from
+                    // core's reflect module carries the gate (propagated
+                    // through a chain's own marker)
+                    let gated_origin = f.gated_origin
+                        || (*head == crate::core::CORE_PKG && text.starts_with("reflect::"));
                     reexport_fns.push((
                         file,
                         id,
@@ -694,6 +718,7 @@ fn compile_program_inner(
                             scope: Some(row_scope),
                             is_async: f.is_async,
                             type_params: f.type_params,
+                            gated_origin,
                             // the host registration name re-interns into
                             // THIS unit's surface names (only a host row
                             // carries one)
@@ -718,6 +743,12 @@ fn compile_program_inner(
             let text = surface.names.name(g.name);
             for (site, id) in binding_sites(head, text) {
                 bound_sites.insert((site.clone(), id));
+                // the manifest gate's origin law (the fns loop's twin):
+                // a reflect-origin row binds only for a declaring unit
+                if g.gated_origin && !builtin_reflect {
+                    diags.push(Diag::new(Span::new(0, 0), REFLECT_GATE_MSG));
+                    continue;
+                }
                 let params: Vec<rut_core::IdentId> = g
                     .params
                     .iter()
@@ -743,6 +774,9 @@ fn compile_program_inner(
                         .owner
                         .map(|o| ctx.intern(surface.names.name(o)))
                         .unwrap_or_else(|| ctx.intern(origin));
+                    // the manifest gate's origin law (the fns lay's twin)
+                    let gated_origin = g.gated_origin
+                        || (*head == crate::core::CORE_PKG && text.starts_with("reflect::"));
                     reexport_generic_fns.push((
                         file,
                         id,
@@ -752,6 +786,7 @@ fn compile_program_inner(
                             args: g.args.clone(),
                             ret: g.ret,
                             owner: Some(owner),
+                            gated_origin,
                         },
                     ));
                 }
@@ -851,6 +886,12 @@ fn compile_program_inner(
             }
             for (site, id) in binding_sites(head, text) {
                 bound_sites.insert((site.clone(), id));
+                // the manifest gate's origin law (the fns loop's twin):
+                // a reflect-origin row binds only for a declaring unit
+                if t.gated_origin && !builtin_reflect {
+                    diags.push(Diag::new(Span::new(0, 0), REFLECT_GATE_MSG));
+                    continue;
+                }
                 // the DECLARING package (a re-export row's owner anchor
                 // wins; an ordinary row is this exporter's)
                 let owner = t
@@ -890,6 +931,14 @@ fn compile_program_inner(
                         .iter()
                         .map(|&p| ctx.intern(surface.names.name(p)))
                         .collect();
+                    // the manifest gate's origin law for TYPE rows: the
+                    // legible origin is the re-exporter's own use
+                    // binding (the composed path names core::reflect —
+                    // core's type rows spell bare names), plus a
+                    // chain's carried marker
+                    let gated_origin = t.gated_origin
+                        || (*head == crate::core::CORE_PKG
+                            && reflect_type_binds.contains(&(file.clone(), id)));
                     reexport_types.push((
                         file.clone(),
                         id,
@@ -908,6 +957,7 @@ fn compile_program_inner(
                                 .map(|o| ctx.intern(surface.names.name(o)))
                                 .or_else(|| Some(ctx.intern(origin))),
                             impls: t.impls.clone(),
+                            gated_origin,
                         },
                     ));
                     // the declaring unit's inherent rows for this struct
@@ -1412,6 +1462,7 @@ fn compile_program_inner(
                     is_async,
                     host: None,
                     type_params: 0,
+                    gated_origin: false,
                 });
             }
         }
@@ -1639,6 +1690,7 @@ fn compile_program_inner(
                 args,
                 ret,
                 owner: None,
+                gated_origin: false,
             });
         ctx.cur_mod = saved_mod;
     }
@@ -1771,6 +1823,7 @@ fn compile_program_inner(
                 scope: None,
                 owner: None,
                 impls: d.impls_cross.clone(),
+                gated_origin: false,
             });
         }
         for (name, e) in &ctx.enums {
@@ -1782,6 +1835,7 @@ fn compile_program_inner(
                 scope: None,
                 owner: None,
                 impls: Vec::new(),
+                gated_origin: false,
             });
         }
         // type aliases: a single-target alias adds a row keyed
@@ -1800,6 +1854,7 @@ fn compile_program_inner(
                 scope: (scope == rut_core::BOOT_SCOPE).then_some(scope),
                 owner: None,
                 impls: Vec::new(),
+                gated_origin: false,
             });
         }
         // trait surface: declared ifaces with their

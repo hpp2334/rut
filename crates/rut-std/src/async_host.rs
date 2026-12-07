@@ -3,17 +3,17 @@
 //! (the async model: `docs/src/reference/async.md`):
 //!
 //! ```rut
-//! pub host fn __launch(f: opaque);            // enqueue the frame
-//! pub host fn __abort(f: opaque) -> bool;     // cancel flag + re-enqueue
-//! pub host fn __sleep(ms: u32) -> opaque;     // mint + seal the sleep future
-//! pub host fn __sleep_yield(f: opaque, cx: opaque);  // the sleep future's yield
-//! pub host fn __select2(a: opaque, b: opaque) -> opaque;      // race mint
-//! pub host fn __select2_yield(f: opaque, cx: opaque);         // arm / arbitrate
-//! pub host fn __select_all(cohort: opaque) -> opaque;         // cohort race mint
-//! pub host fn __select_all_yield(f: opaque, cx: opaque);      // arm / arbitrate
-//! pub host fn __completer<T>() -> opaque;                    // manual mint
-//! pub host fn __resolve(f: opaque, v: opaque) -> bool;        // settle + wake
-//! pub host fn __completer_yield(f: opaque, cx: opaque);       // cancelled retire
+//! pub host fn __launch(f: opaque);                       // enqueue the frame
+//! pub host fn __abort(f: opaque) -> bool;                // cancel flag + re-enqueue
+//! pub host fn __sleep(ms: u32) -> opaque;                // mint + seal the sleep future
+//! pub host fn __sleep_yield(f: opaque, cx: opaque);      // the sleep future's yield
+//! pub host fn __select2(a: opaque, b: opaque) -> opaque;          // race mint
+//! pub host fn __select2_yield(f: opaque, cx: opaque);             // arm / arbitrate
+//! pub host fn __select_all(cohort: opaque) -> opaque;             // cohort race mint
+//! pub host fn __select_all_yield(f: opaque, cx: opaque);          // arm / arbitrate
+//! pub host fn __completer<T>() -> opaque;                         // manual mint
+//! pub host fn __resolve(f: opaque, v: opaque) -> bool;            // settle + wake
+//! pub host fn __completer_yield(f: opaque, cx: opaque);           // cancelled retire
 //! ```
 //!
 //! Declared by `rut/async_host/engine.d.rut` (scope `async_host`);

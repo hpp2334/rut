@@ -1318,6 +1318,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 is_async: f.is_async,
                 host: f.host.map(nm),
                 type_params: f.type_params,
+                gated_origin: f.gated_origin,
             });
         }
         for c in &m.surface.consts {
@@ -1341,6 +1342,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 scope: Some(t.scope.unwrap_or(m.scope)),
                 owner: t.owner.map(nm),
                 impls: t.impls.clone(),
+                gated_origin: t.gated_origin,
             });
         }
         for g in &m.surface.fn_generics {
@@ -1350,6 +1352,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 args: g.args.clone(),
                 ret: g.ret,
                 owner: g.owner.map(nm),
+                gated_origin: g.gated_origin,
             });
         }
         for t in &m.surface.ifaces {

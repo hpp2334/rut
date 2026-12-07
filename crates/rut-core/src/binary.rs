@@ -103,6 +103,12 @@ pub struct SurfaceFn {
     /// so the wire `params` stay concrete (the crossing set). Zero on
     /// every value-only row.
     pub type_params: u32,
+    /// the re-export's ORIGIN is the declaring pkg's manifest-gated
+    /// surface (`core::reflect`): the importing unit binds the row
+    /// only when its OWN manifest declares the capability (the
+    /// `builtin` gate's origin law — a re-export is the declared door,
+    /// whatever spelling imports it). False on every other row.
+    pub gated_origin: bool,
 }
 
 /// One exported constant in a module's surface — core's `math::PI` and
@@ -146,6 +152,11 @@ pub struct SurfaceType {
     /// the head's crossable declared impl rows: interface-object TypeIds
     /// (the stated contract — the consumer proves nothing structurally)
     pub impls: Vec<TypeId>,
+    /// the re-export's ORIGIN is the declaring pkg's manifest-gated
+    /// surface (`core::reflect`) — the same origin law [`SurfaceFn`]'s
+    /// `gated_origin` spells; the importing unit binds the row only
+    /// when its OWN manifest declares the capability.
+    pub gated_origin: bool,
 }
 
 /// One exported trait declaration (trait impls may live in
@@ -236,6 +247,11 @@ pub struct SurfaceGenericFn {
     /// exporter owns the body (ordinary rows); `Some(name)` — the
     /// re-exporter names the unit that compiled the template.
     pub owner: Option<IdentId>,
+    /// the re-export's ORIGIN is the declaring pkg's manifest-gated
+    /// surface (`core::reflect`) — the same origin law [`SurfaceFn`]'s
+    /// `gated_origin` spells; the importing unit binds the row only
+    /// when its OWN manifest declares the capability.
+    pub gated_origin: bool,
 }
 
 /// One exported GENERIC body's template row (v22): the placeholder
@@ -958,6 +974,20 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// version error; the recipe is re-pack + re-tag + `rut install`
 /// re-pin ("stale bytes re-pack, they never load back"); std zips
 /// are source, they just re-compile.
+/// v36: the one-signature law — the wire carries ONE signature shape.
+/// `params[0]` is the receiver: every signature table (`IfaceMethod`,
+/// `FuncCode`, `SurfaceMethod`) now spells the receiver as its first
+/// parameter where the member bears `self`, and the three redundant
+/// flag bytes (`IfaceMethod.has_self`, `FuncCode.is_method`,
+/// `SurfaceMethod.has_self`) leave the wire — no second encoding. The
+/// `CallM` opcode (tag 16) is WITHDRAWN with them (`Call` is the one
+/// direct call; the old tag answers `bad opcode` now, never
+/// re-meaninged — the v32 probe precedent): `a.x(y)` and `A::x(a, y)`
+/// lower to the same `Call`, the receiver `argv[0]`. A v35 artifact's
+/// signatures exclude the receiver, so every method signature would
+/// decode one parameter short. Refused with the standard version
+/// error; the recipe is re-pack + re-tag + `rut install` re-pin; std
+/// zips are source, they just re-compile.
 /// v37: the vocabulary amendment v3 — the raw type-id word is
 /// `__builtin_typeof` (the `typeid` spelling died), the type-position
 /// `typeof` lane is gone, and `core::ty::is_same_type` joins as the
@@ -967,7 +997,16 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// would decode two rows off, so every stale artifact refuses with
 /// the standard version error; the recipe is re-pack + re-tag +
 /// `rut install` re-pin; std zips are source, they just re-compile.
-pub const VERSION: u32 = 37;
+/// v38: the manifest gate's origin marker — the three re-export row
+/// kinds (`SurfaceFn`, `SurfaceGenericFn`, `SurfaceType`) gain one
+/// bool after their last field (`gated_origin`: the row's origin is
+/// the declaring pkg's manifest-gated surface, `core::reflect` — the
+/// importing unit binds it only when its OWN manifest declares the
+/// capability). A v37 artifact's rows decode without the bit, so
+/// every stale artifact refuses with the standard version error; the
+/// recipe is re-pack + re-tag + `rut install` re-pin; std zips are
+/// source, they just re-compile.
+pub const VERSION: u32 = 38;
 
 pub fn encode(prog: &Program) -> Vec<u8> {
     let mut e = Enc::default();
@@ -1257,6 +1296,9 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
         // v37: the declared type-parameter count (the compiler's own
         // lane — the argv leads with one linked type id per parameter)
         e.u32(f.type_params);
+        // v37: the manifest gate's origin bit (a re-export of a gated
+        // surface)
+        e.u8(f.gated_origin as u8);
     }
     // consts: raw scalar payloads (`ConstRaw` materializes them)
     e.u32(s.consts.len() as u32);
@@ -1308,6 +1350,9 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
         for imp in &t.impls {
             e.u32(*imp);
         }
+        // v37: the manifest gate's origin bit (a re-export of a gated
+        // surface)
+        e.u8(t.gated_origin as u8);
     }
     // exported generic fns: names + placeholder signatures (the bodies
     // ride the request machinery)
@@ -1328,6 +1373,9 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
             }
             None => e.u8(0),
         }
+        // v37: the manifest gate's origin bit (a re-export of a gated
+        // surface)
+        e.u8(g.gated_origin as u8);
     }
     // trait decls: keyed by the exporter's trait-table index
     e.u32(s.ifaces.len() as u32);
@@ -1850,6 +1898,7 @@ fn decode_surface(
         let is_async = d.u8()? != 0;
         let host = if d.u8()? != 0 { Some(name(d)?) } else { None };
         let type_params = d.u32()?;
+        let gated_origin = d.u8()? != 0;
         s.funcs.push(SurfaceFn {
             name: fname,
             params,
@@ -1859,6 +1908,7 @@ fn decode_surface(
             is_async,
             host,
             type_params,
+            gated_origin,
         });
     }
     // consts
@@ -1909,6 +1959,7 @@ fn decode_surface(
         for _ in 0..nimpls {
             impls.push(d.u32()?);
         }
+        let gated_origin = d.u8()? != 0;
         s.type_exports.push(SurfaceType {
             name: tname,
             local,
@@ -1917,6 +1968,7 @@ fn decode_surface(
             scope,
             owner,
             impls,
+            gated_origin,
         });
     }
     // exported generic fns
@@ -1935,12 +1987,14 @@ fn decode_surface(
         }
         let ret = d.u32()?;
         let owner = if d.u8()? != 0 { Some(name(d)?) } else { None };
+        let gated_origin = d.u8()? != 0;
         s.fn_generics.push(SurfaceGenericFn {
             name: gname,
             params,
             args,
             ret,
             owner,
+            gated_origin,
         });
     }
     // trait decls
@@ -3542,6 +3596,7 @@ mod tests {
             is_async: false,
             host: None,
             type_params: 0,
+            gated_origin: false,
         });
         // a host row: the async lane + the registration name (decl and
         // native modules only)
@@ -3554,6 +3609,7 @@ mod tests {
             is_async: true,
             host: Some(p.interner.intern("rt::sleep")),
             type_params: 0,
+            gated_origin: false,
         });
         p.surface.consts.push(SurfaceConst {
             name: pi,
@@ -3571,6 +3627,7 @@ mod tests {
             scope: None,
             owner: None,
             impls: Vec::new(),
+            gated_origin: false,
         });
         p.surface.ifaces.push(SurfaceIface {
             local: 0,
@@ -3625,6 +3682,7 @@ mod tests {
             scope: None,
             owner: None,
             impls: vec![obj_packed],
+            gated_origin: false,
         });
         p.surface.ifaces.push(SurfaceIface {
             local: 0,
@@ -3665,6 +3723,7 @@ mod tests {
             is_async: false,
             host: None,
             type_params: 0,
+            gated_origin: false,
         });
         assert!(decode(&encode(&p)).is_err(), "name id outside the interner");
 
@@ -3698,6 +3757,7 @@ mod tests {
             scope: None,
             owner: None,
             impls: Vec::new(),
+            gated_origin: false,
         });
         // the producer's law: the surface's names ARE the program's
         p.surface.names = p.interner.clone();
@@ -3729,6 +3789,7 @@ mod tests {
             scope: Some(crate::id::BOOT_SCOPE),
             owner: None,
             impls: Vec::new(),
+            gated_origin: false,
         });
         p.surface.names = p.interner.clone();
         let q = decode(&encode(&p)).expect("a boot-scoped alias is a lawful type export");

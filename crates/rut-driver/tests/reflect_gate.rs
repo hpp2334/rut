@@ -351,3 +351,264 @@ entry fn main() -> i32 {
     let v: i32 = vm.call::<_, i32>("main", ()).expect("run");
     assert_eq!(v, 0, "the container ladder failed at step {v}");
 }
+
+// ---- the re-export hole: a flag-declaring dep must not leak the
+// capability to undeclared importers through its own surface ----
+
+const REEXPORT_DEP_SRC: &str = "pub use core::reflect::{ Value, type_of };\n";
+const REEXPORT_ROOT_SRC: &str = r#"
+use probe_dep::{ Value, type_of };
+
+entry fn main() -> i32 {
+    let v = Value::of<i32>(5);
+    let t = type_of<i32>();
+    if (v.get<i32>()! != 5) { return 1; }
+    if (t.name() != "i32") { return 2; }
+    return 0;
+}
+"#;
+
+/// The reviewer's probe world: `probe_dep` re-exports the whole
+/// reflect surface at its root; `app` imports THAT spelling only.
+fn reexport_world(
+    root_src: &str,
+    dep_src: &str,
+    dep_declares: bool,
+    root_declares: bool,
+) -> rut_driver::Bundle {
+    let dep_manifest = rut_driver::Manifest {
+        builtin: rut_driver::Builtin {
+            reflect: dep_declares,
+        },
+        ..rut_driver::Manifest::lib("probe_dep", &["core"])
+    };
+    let root_manifest = rut_driver::Manifest {
+        builtin: rut_driver::Builtin {
+            reflect: root_declares,
+        },
+        ..rut_driver::Manifest::lib("app", &["probe_dep"])
+    };
+    rut_driver::BundleBuilder::module("app", root_src, Mode::Impl)
+        .manifest(root_manifest)
+        .pkg(
+            rut_driver::Pkg::builder("probe_dep", dep_src, Mode::Impl)
+                .manifest(dep_manifest)
+                .build(),
+        )
+        .build()
+}
+
+fn graph_of_world(world: rut_driver::Bundle) -> rut_driver::GraphOutput {
+    match rut_driver::Session::builder()
+        .bundle(world)
+        .build()
+        .compile()
+    {
+        Ok(c) => c.graph,
+        Err(e) => rut_driver::GraphOutput {
+            diags: vec![rut_lexer::diag::Diag::new(
+                rut_lexer::span::Span::new(0, 0),
+                e.msg,
+            )],
+            program: None,
+        },
+    }
+}
+
+#[test]
+fn reexport_of_the_capability_refuses_at_the_undeclared_importer() {
+    let out = graph_of_world(reexport_world(
+        REEXPORT_ROOT_SRC,
+        REEXPORT_DEP_SRC,
+        true,
+        false,
+    ));
+    assert!(
+        out.diags.iter().all(|d| {
+            d.msg
+            == "`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"
+        }),
+        "the re-export rows answer the gate at the importer's use line: {:?}",
+        out.diags
+    );
+    assert!(
+        !out.diags.is_empty(),
+        "the undeclared importer refuses: {:?}",
+        out.diags
+    );
+}
+
+#[test]
+fn reexport_imports_answer_when_the_importer_declares() {
+    let out = graph_of_world(reexport_world(
+        REEXPORT_ROOT_SRC,
+        REEXPORT_DEP_SRC,
+        true,
+        true,
+    ));
+    assert!(out.diags.is_empty(), "{:?}", out.diags);
+    let prog = out.program.expect("linked program");
+    rut_vm::verify::verify(&prog).expect("verify");
+    let limits = rut_vm::interp::Limits {
+        fuel: Some(1_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+        interrupt_every: 1024,
+    };
+    let mut vm = rut_vm::interp::Vm::builder()
+        .program(std::rc::Rc::new(prog))
+        .limits(limits)
+        .hosts(rut_vm::interp::HostRegistry::new())
+        .build()
+        .expect("vm");
+    let v: i32 = vm.call::<_, i32>("main", ()).expect("run");
+    assert_eq!(
+        v, 0,
+        "the door ladder through the re-export failed at step {v}"
+    );
+}
+
+#[test]
+fn reexport_control_dep_without_the_flag_refuses_at_the_dep() {
+    let out = graph_of_world(reexport_world(
+        REEXPORT_ROOT_SRC,
+        REEXPORT_DEP_SRC,
+        false,
+        false,
+    ));
+    assert!(
+        out.diags.iter().any(|d| {
+            d.msg
+            == "`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"
+        }),
+        "the dep's own compile refuses first: {:?}",
+        out.diags
+    );
+}
+
+/// The compiled-lane pin (the CLI probe's shape): the packed compiled
+/// dep carries the origin marker on its surface, and the undeclared
+/// consumer's binding refuses — the gate is the binding, not the use
+/// text.
+#[test]
+fn the_compiled_dep_lane_gates_the_reexport_origin() {
+    let root = rut_testkit::Scratch::new("reflect-gate-compiled");
+    let dep = root.join("probe_dep");
+    std::fs::create_dir_all(dep.join("src")).unwrap();
+    std::fs::write(
+        dep.join("rut.jsonc"),
+        r#"{"name": "probe_dep", "builtin": { "reflect": true }}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dep.join("src/mod.rut"),
+        "pub use core::reflect::{ Value, type_of };\n",
+    )
+    .unwrap();
+    let bytes = {
+        let fs = rut_native::Disk::new();
+        rut_driver::Packer::builder(&fs, &rut_native::MemDepot::new())
+            .mode(rut_driver::PackMode::Bin)
+            .build()
+            .pack(&dep.to_string_lossy())
+            .expect("pack")
+            .bytes()
+            .to_vec()
+    };
+    let loaded = rut_driver::Bundle::parse(&bytes).expect("load");
+
+    // the undeclared consumer: the re-exported names refuse at the
+    // binding (the marker rode the compiled surface)
+    let refused = loaded
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .pkg(
+            rut_driver::Pkg::builder(
+                "consumer",
+                "use probe_dep::{ Value, type_of };\n\n\
+                 entry fn go() -> i32 {\n\
+                 \x20   return 0;\n\
+                 }\n",
+                Mode::Impl,
+            )
+            .manifest(rut_driver::Manifest::lib("consumer", &["probe_dep"]))
+            .build(),
+        )
+        .build();
+    let g = rut_driver::Session::builder()
+        .bundle(refused)
+        .entrypoint("consumer")
+        .build()
+        .compile();
+    let diags = match g {
+        Ok(c) => c.graph.diags,
+        Err(e) => vec![rut_lexer::diag::Diag::new(
+            rut_lexer::span::Span::new(0, 0),
+            e.msg,
+        )],
+    };
+    assert_eq!(
+        diags.len(),
+        2,
+        "both re-exported leaves gate (Value + type_of): {diags:?}"
+    );
+    assert!(
+        !diags.is_empty()
+            && diags.iter().all(|d| d.msg
+                == "`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"),
+        "the compiled dep's re-export refuses with the gate message alone (both leaves): {diags:?}"
+    );
+
+    // the declaring consumer: the same compiled dep answers
+    let allowed = loaded
+        .pkgs()
+        .iter()
+        .cloned()
+        .fold(rut_driver::Bundle::builder(), |b, p| b.pkg(p))
+        .pkg(
+            rut_driver::Pkg::builder(
+                "consumer",
+                "use probe_dep::{ Value, type_of };\n\n\
+                 entry fn go() -> i32 {\n\
+                 \x20   let v = Value::of<i32>(5);\n\
+                 \x20   let t = type_of<i32>();\n\
+                 \x20   if (v.get<i32>()! != 5) { return 1; }\n\
+                 \x20   if (t.name() != \"i32\") { return 2; }\n\
+                 \x20   return 0;\n\
+                 }\n",
+                Mode::Impl,
+            )
+            .manifest(rut_driver::Manifest {
+                builtin: rut_driver::Builtin { reflect: true },
+                ..rut_driver::Manifest::lib("consumer", &["probe_dep"])
+            })
+            .build(),
+        )
+        .build();
+    let g = rut_driver::Session::builder()
+        .bundle(allowed)
+        .entrypoint("consumer")
+        .build()
+        .compile()
+        .expect("compile");
+    assert!(g.graph.diags.is_empty(), "{:?}", g.graph.diags);
+    let flat = rut_core::link::flatten(g.graph.program.expect("linked"));
+    rut_vm::verify::verify(&flat).expect("verify");
+    let limits = rut_vm::interp::Limits {
+        fuel: Some(1_000_000),
+        heap_limit_bytes: Some(16 * 1024 * 1024),
+        interrupt_every: 1024,
+    };
+    let mut vm = rut_vm::interp::Vm::builder()
+        .program(std::rc::Rc::new(flat))
+        .limits(limits)
+        .hosts(rut_vm::interp::HostRegistry::new())
+        .build()
+        .expect("vm");
+    let v: i32 = vm.call::<_, i32>("go", ()).expect("run");
+    assert_eq!(
+        v, 0,
+        "the door ladder through the compiled re-export failed at step {v}"
+    );
+}

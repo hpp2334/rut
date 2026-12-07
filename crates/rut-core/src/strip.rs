@@ -465,6 +465,7 @@ mod tests {
                 is_async: true,
                 host: Some(tick),
                 type_params: 0,
+                gated_origin: false,
             }],
             ..Default::default()
         };

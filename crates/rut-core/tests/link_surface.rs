@@ -72,6 +72,7 @@ fn unit(
         is_async: false,
         host: None,
         type_params: 0,
+        gated_origin: false,
     });
     p.surface.consts.push(SurfaceConst {
         name: p.interner.intern(const_name),
@@ -88,6 +89,7 @@ fn unit(
         scope: None,
         owner: None,
         impls: Vec::new(),
+        gated_origin: false,
     });
     p
 }
@@ -108,6 +110,7 @@ fn the_merged_surface_is_the_union_of_the_units_rebased_rows() {
         is_async: false,
         host: None,
         type_params: 0,
+        gated_origin: false,
     });
 
     let out = link(vec![geo, app]).expect("link");

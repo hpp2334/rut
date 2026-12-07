@@ -628,10 +628,12 @@ fn version_gate_rejects_stale_artifacts() {
     // `core::ty::is_same_type` joins as the ungated static question
     // (the `typeid`/`typeof` WELL_KNOWN rows leave the table, the
     // survivors renumber dense — a v36 artifact's float-member ids
-    // decode two rows off)
+    // decode two rows off); v38 is the manifest gate's origin marker —
+    // the three re-export row kinds gain one bool (`gated_origin`),
+    // so a v37 artifact's rows decode without the bit
     assert_eq!(
-        VERSION, 37,
-        "the vocabulary amendment v3 owns this VERSION bump (v36 is the one-signature law's)"
+        VERSION, 38,
+        "the origin marker owns this VERSION bump (v37 is the vocabulary amendment v3's)"
     );
     let out = compiled(
         "gate",
