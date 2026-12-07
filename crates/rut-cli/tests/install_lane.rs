@@ -1,6 +1,6 @@
 //! The `rut install` lane end to end, through the `rut` binary — ONE
 //! localhost server (offline: no external network), scratch worlds,
-//! `RUT_HOME`-env'd runs against the global dep store. The nine laws:
+//! `RUT_HOME`-env'd runs against the global dep store. The laws:
 //!
 //! 1. install writes a DETERMINISTIC lock (byte-identical on re-run);
 //! 2. `--locked` passes when the lock is fresh;
@@ -10,21 +10,23 @@
 //! 5. `--locked` refuses CONTENT drift (the server re-serves different
 //!    bytes — the `~` row names the url and BOTH hashes; the lock file
 //!    stays untouched on disk);
-//! 6. install refuses a `.rutbundle` input (bundles are closed);
+//! 6. install refuses a non-directory input (a package is a directory);
 //! 7. the progress chatter rides stderr (`downloading` / `downloaded`
 //!    / `cache hit`), the summaries ride stdout — asserted strictly,
 //!    stderr loosely (wording-tweak-proof);
 //! 8. `--locked` WARMS a cold store: a miss is downloaded (verified
 //!    against the lock, published) with the lock never written — the
 //!    CI warm lane, and the later offline run hits only the store;
-//! 9. the poisoned-entry loop: a store artifact whose bytes no longer
-//!    match the pin refuses at the run's mount door (naming url and
-//!    BOTH hashes) and is EVICTED — `install --locked` re-downloads
-//!    (the heal) and the offline run passes again.
+//! 9. the heal loop: a store entry whose meta no longer vouches its pin
+//!    refuses at the run's install-first gate, and `install --locked`
+//!    re-downloads (the heal); the offline run passes again;
 //! 10. the legacy cleanup: a successful install removes a
 //!     `<project>/.rut/unpacked/` left by an older toolchain (the
 //!     walk mounts the store's trees now) — the whole `.rut` goes when
-//!     nothing else lives under it, foreign content stays and is named.
+//!     nothing else lives under it, foreign content stays and is named;
+//! 11. install validates SOURCE, not codegen: a package that parses and
+//!     mounts but fails to compile installs, and the first `rut run`
+//!     reports the diagnostic.
 //!
 //! The drift/diff LAW itself is install.rs's (phase 3); what this file
 //! proves is the wire-side behavior an editor or CI would see.
@@ -161,9 +163,9 @@ fn rut_in(home: &Path, cwd: &Path, args: &[&str]) -> (i32, String, String) {
     )
 }
 
-/// Pack one leaf pkg (`name`, `body`) into bundle bytes — the served
-/// payload.
-fn leaf_bundle(tag: &str, name: &str, body: &str) -> Vec<u8> {
+/// Pack one leaf pkg (`name`, `body`) into source-zip bytes — the
+/// served payload.
+fn leaf_zip(tag: &str, name: &str, body: &str) -> Vec<u8> {
     let root = scratch(tag);
     let dir = root.join(name);
     write(&dir, "rut.jsonc", &manifest(name, ""));
@@ -171,7 +173,6 @@ fn leaf_bundle(tag: &str, name: &str, body: &str) -> Vec<u8> {
     let fs = rut_native::Disk::new();
     let depot = rut_native::MemDepot::new();
     rut_driver::Packer::builder(&fs, &depot)
-        .mode(rut_driver::PackMode::Bin)
         .build()
         .pack(&dir.to_string_lossy())
         .expect("pack the leaf")
@@ -201,32 +202,25 @@ fn one_dep(url: &str) -> String {
 /// The store dir a pinned dep lands in
 /// (`<RUT_HOME>/deps/<spec>@<sha[:16]>/`) — the content-drift test
 /// must clear it, the fetcher is store-first.
-fn store_dir_for(home: &Path, spec: &str, url: &str, pin: &str) -> PathBuf {
+fn store_dir_for(home: &Path, spec: &str, pin: &str) -> PathBuf {
     let pin = pin.to_ascii_lowercase();
-    let dir = format!("{spec}@{}", &pin[..pin.len().min(16)]);
-    // a COMPILED artifact's address carries the module-binary wire
-    // VERSION — served only to the toolchain that wrote it
-    let dir = if rut_native::cache_ext(url).trim_start_matches('.') == "rutbundle" {
-        format!("{dir}.v{}", rut_core::binary::VERSION)
-    } else {
-        dir
-    };
-    home.join("deps").join(dir)
+    home.join("deps")
+        .join(format!("{spec}@{}", &pin[..pin.len().min(16)]))
 }
 
 // -- 1 ----------------------------------------------------------------
 
 #[test]
 fn install_writes_a_deterministic_lock() {
-    let bytes = leaf_bundle(
+    let bytes = leaf_zip(
         "det leaf",
         "util",
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
-    payloads.insert("util.rutbundle".to_string(), bytes.clone());
+    payloads.insert("util.zip".to_string(), bytes.clone());
     let server = TestServer::serve(payloads);
-    let url = server.url("util.rutbundle");
+    let url = server.url("util.zip");
     let root = consumer_world("det consumer", &one_dep(&url));
     let app = root.join("app");
     let lock = app.join("rut.lock");
@@ -269,15 +263,15 @@ fn install_writes_a_deterministic_lock() {
 /// root — same lane, same lock, `.` is the only spelling difference.
 #[test]
 fn install_defaults_to_the_working_directory() {
-    let bytes = leaf_bundle(
+    let bytes = leaf_zip(
         "cwd leaf",
         "util",
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
-    payloads.insert("util.rutbundle".to_string(), bytes);
+    payloads.insert("util.zip".to_string(), bytes);
     let server = TestServer::serve(payloads);
-    let url = server.url("util.rutbundle");
+    let url = server.url("util.zip");
     let root = consumer_world("cwd consumer", &one_dep(&url));
     let app = root.join("app");
     let home = root.join("home");
@@ -298,15 +292,15 @@ fn install_defaults_to_the_working_directory() {
 
 #[test]
 fn locked_passes_when_fresh() {
-    let bytes = leaf_bundle(
+    let bytes = leaf_zip(
         "fresh leaf",
         "util",
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
-    payloads.insert("util.rutbundle".to_string(), bytes);
+    payloads.insert("util.zip".to_string(), bytes);
     let server = TestServer::serve(payloads);
-    let url = server.url("util.rutbundle");
+    let url = server.url("util.zip");
     let root = consumer_world("fresh consumer", &one_dep(&url));
     let app = root.join("app");
     let home = root.join("home");
@@ -327,15 +321,15 @@ fn locked_passes_when_fresh() {
 
 #[test]
 fn locked_without_a_lock_names_the_fix() {
-    let bytes = leaf_bundle(
+    let bytes = leaf_zip(
         "nolock leaf",
         "util",
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
-    payloads.insert("util.rutbundle".to_string(), bytes);
+    payloads.insert("util.zip".to_string(), bytes);
     let server = TestServer::serve(payloads);
-    let url = server.url("util.rutbundle");
+    let url = server.url("util.zip");
     let root = consumer_world("nolock consumer", &one_dep(&url));
     let app = root.join("app");
     let home = root.join("home");
@@ -358,29 +352,29 @@ fn locked_without_a_lock_names_the_fix() {
 
 #[test]
 fn locked_refuses_manifest_set_drift() {
-    let util_bytes = leaf_bundle(
+    let util_bytes = leaf_zip(
         "set leaf util",
         "util",
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
-    let extra_bytes = leaf_bundle(
+    let extra_bytes = leaf_zip(
         "set leaf extra",
         "extra",
         "pub fn thrice(v: i64) -> i64 {\n    return v * 3;\n}\n",
     );
-    let more_bytes = leaf_bundle(
+    let more_bytes = leaf_zip(
         "set leaf more",
         "more",
         "pub fn quad(v: i64) -> i64 {\n    return v * 4;\n}\n",
     );
     let mut payloads = BTreeMap::new();
-    payloads.insert("util.rutbundle".to_string(), util_bytes);
-    payloads.insert("extra.rutbundle".to_string(), extra_bytes);
-    payloads.insert("more.rutbundle".to_string(), more_bytes);
+    payloads.insert("util.zip".to_string(), util_bytes);
+    payloads.insert("extra.zip".to_string(), extra_bytes);
+    payloads.insert("more.zip".to_string(), more_bytes);
     let server = TestServer::serve(payloads);
-    let util_url = server.url("util.rutbundle");
-    let extra_url = server.url("extra.rutbundle");
-    let more_url = server.url("more.rutbundle");
+    let util_url = server.url("util.zip");
+    let extra_url = server.url("extra.zip");
+    let more_url = server.url("more.zip");
 
     let root = consumer_world(
         "set consumer",
@@ -391,10 +385,8 @@ fn locked_refuses_manifest_set_drift() {
     );
     let app = root.join("app");
     let home = root.join("home");
-    // the app uses BOTH deps — the setup install validates by PACKING
-    // (the compile IS the validation), and an unused compiled url dep
-    // is the pack's own refusal (a bundled binary cannot ride
-    // unpackaged)
+    // the app uses BOTH deps — the setup install walks the closure and
+    // validates its source zips (codegen is the first run's job)
     write(
         &app,
         "src/mod.rut",
@@ -451,15 +443,15 @@ fn locked_refuses_manifest_set_drift() {
 
 #[test]
 fn locked_refuses_content_drift_and_never_touches_the_lock() {
-    let bytes = leaf_bundle(
+    let bytes = leaf_zip(
         "drift leaf a",
         "util",
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
-    payloads.insert("util.rutbundle".to_string(), bytes.clone());
+    payloads.insert("util.zip".to_string(), bytes.clone());
     let server = TestServer::serve(payloads);
-    let url = server.url("util.rutbundle");
+    let url = server.url("util.zip");
     let root = consumer_world("drift consumer", &one_dep(&url));
     let app = root.join("app");
     let home = root.join("home");
@@ -479,7 +471,7 @@ fn locked_refuses_content_drift_and_never_touches_the_lock() {
     // the CDN re-serves different bytes: swap the payload AND clear the
     // store dir (the fetcher is store-first — a warm entry would
     // never see the new bytes)
-    let fresh = leaf_bundle(
+    let fresh = leaf_zip(
         "drift leaf b",
         "util",
         "pub fn twice(v: i64) -> i64 {\n    return v * 3;\n}\n",
@@ -488,8 +480,8 @@ fn locked_refuses_content_drift_and_never_touches_the_lock() {
         .sha256()
         .to_string();
     assert_ne!(stale_pin, fresh_pin);
-    server.re_serve("util.rutbundle", fresh);
-    let entry = store_dir_for(&home, "util", &url, &stale_pin);
+    server.re_serve("util.zip", fresh);
+    let entry = store_dir_for(&home, "util", &stale_pin);
     assert!(entry.is_dir(), "the install warmed the store");
     std::fs::remove_dir_all(&entry).unwrap();
 
@@ -516,7 +508,7 @@ fn locked_refuses_content_drift_and_never_touches_the_lock() {
     // verify-then-publish atomicity: the drifted bytes entered the
     // store NOWHERE — no dir at the fresh address, no tmp siblings
     assert!(
-        !store_dir_for(&home, "util", &url, &fresh_pin).exists(),
+        !store_dir_for(&home, "util", &fresh_pin).exists(),
         "drifted bytes publish nothing"
     );
     let deps = home.join("deps");
@@ -537,12 +529,13 @@ fn locked_refuses_content_drift_and_never_touches_the_lock() {
 // -- 6 ----------------------------------------------------------------
 
 #[test]
-fn install_refuses_a_bundle() {
-    // a `.rutbundle` is CLOSED — there is nothing to install
+fn install_refuses_a_non_directory_input() {
+    // a package is a directory carrying its manifest — a loose file
+    // (a source zip included) is not install's input
     let root = scratch("refuse");
-    let bundle = root.join("x.rutbundle");
-    std::fs::write(&bundle, b"not really a bundle").unwrap();
-    let (code, _, err) = rut(&root.join("home"), &["install", bundle.to_str().unwrap()]);
+    let zip = root.join("x.zip");
+    std::fs::write(&zip, b"not really a source zip").unwrap();
+    let (code, _, err) = rut(&root.join("home"), &["install", zip.to_str().unwrap()]);
     assert_eq!(code, 2, "{err}");
     assert!(err.contains("not a module directory"), "{err}");
 }
@@ -551,16 +544,16 @@ fn install_refuses_a_bundle() {
 
 #[test]
 fn progress_on_stderr_summaries_on_stdout() {
-    let bytes = leaf_bundle(
+    let bytes = leaf_zip(
         "chatter leaf",
         "util",
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let total = bytes.len();
     let mut payloads = BTreeMap::new();
-    payloads.insert("util.rutbundle".to_string(), bytes);
+    payloads.insert("util.zip".to_string(), bytes);
     let server = TestServer::serve(payloads);
-    let url = server.url("util.rutbundle");
+    let url = server.url("util.zip");
     let root = consumer_world("chatter consumer", &one_dep(&url));
     let app = root.join("app");
     let home = root.join("home");
@@ -614,15 +607,15 @@ fn locked_warms_a_cold_store_for_the_offline_run() {
     // DOWNLOADed (verified against the lock, published) while the
     // lock itself is never written — then the offline run hits only
     // the store
-    let bytes = leaf_bundle(
+    let bytes = leaf_zip(
         "warm leaf",
         "util",
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
-    payloads.insert("util.rutbundle".to_string(), bytes);
+    payloads.insert("util.zip".to_string(), bytes);
     let server = TestServer::serve(payloads);
-    let url = server.url("util.rutbundle");
+    let url = server.url("util.zip");
     let root = consumer_world("warm consumer", &one_dep(&url));
     let app = root.join("app");
     let home = root.join("home");
@@ -636,7 +629,7 @@ fn locked_warms_a_cold_store_for_the_offline_run() {
 
     // the cold store: the entry vanishes (the CI machine's first
     // `--locked`), and the verify pass re-downloads it
-    std::fs::remove_dir_all(store_dir_for(&home, "util", &url, &pin)).unwrap();
+    std::fs::remove_dir_all(store_dir_for(&home, "util", &pin)).unwrap();
     let (code, out, err) = rut(&home, &["install", app.to_str().unwrap(), "--locked"]);
     assert_eq!(code, 0, "--locked warms a cold store: {err}");
     assert!(
@@ -646,8 +639,8 @@ fn locked_warms_a_cold_store_for_the_offline_run() {
         "the warm summary, strictly: {out}"
     );
     assert!(
-        store_dir_for(&home, "util", &url, &pin)
-            .join("artifact.rutbundle")
+        store_dir_for(&home, "util", &pin)
+            .join("artifact.zip")
             .is_file(),
         "the download published into the store"
     );
@@ -666,21 +659,21 @@ fn locked_warms_a_cold_store_for_the_offline_run() {
 // -- 9 ----------------------------------------------------------------
 
 #[test]
-fn a_poisoned_entry_refuses_evicts_and_locked_install_heals() {
-    // the healing loop around the downloading lane: a poisoned store
-    // artifact (the bytes no longer match the pin its meta vouches)
-    // refuses at the run's mount door — naming the url and BOTH
-    // hashes — and the CLI EVICTS the store dir; `install --locked`
-    // re-downloads the entry (the heal), and the offline run passes
-    let bytes = leaf_bundle(
+fn a_store_entry_that_no_longer_vouches_refuses_and_locked_install_heals() {
+    // the healing loop around the downloading lane: a store entry whose
+    // meta no longer vouches its pin is a MISS at the run's
+    // install-first gate (one aggregated refusal naming the fix), and
+    // `install --locked` re-downloads the entry (the heal), after which
+    // the offline run passes
+    let bytes = leaf_zip(
         "poison leaf",
         "util",
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
-    payloads.insert("util.rutbundle".to_string(), bytes);
+    payloads.insert("util.zip".to_string(), bytes);
     let server = TestServer::serve(payloads);
-    let url = server.url("util.rutbundle");
+    let url = server.url("util.zip");
     let root = consumer_world("poison consumer", &one_dep(&url));
     let app = root.join("app");
     let home = root.join("home");
@@ -691,28 +684,22 @@ fn a_poisoned_entry_refuses_evicts_and_locked_install_heals() {
     let pin = rut_driver::parse_lock(&lock).unwrap().deps()[0]
         .sha256
         .clone();
-    let entry = store_dir_for(&home, "util", &url, &pin);
+    let entry = store_dir_for(&home, "util", &pin);
 
     // the offline run answers from the warm store
     server.set_up(false);
     let (code, _, err) = rut(&home, &["run", app.to_str().unwrap()]);
     assert_eq!(code, 0, "the warm store answers offline: {err}");
 
-    // poisoned: the artifact bytes no longer match the pin their meta
-    // vouches — the DEPOT vouches the meta (readers never re-hash),
-    // so the poisoned bytes surface at the mount gate, which names
-    // the url — and the CLI evicts the store dir (the run key rode
-    // the entry's content, so the stale cache entry cannot serve
-    // either). The refusal rides the run's pack stage now (exit 1 —
-    // the pack lane's own failure code), the walk-stage exit 2 died
-    // with the interim doors.
-    let artifact = entry.join("artifact.rutbundle");
-    assert!(artifact.is_file(), "the store artifact must exist");
-    std::fs::write(&artifact, b"garbage").unwrap();
+    // the meta is the VOUCH: a corrupt one vouches nothing, so the
+    // entry is a store miss — the run's install-first gate refuses
+    let meta = entry.join("meta.json");
+    assert!(meta.is_file(), "the store meta must exist");
+    std::fs::write(&meta, b"not json at all").unwrap();
     let (code, _, err) = rut(&home, &["run", app.to_str().unwrap()]);
-    assert_eq!(code, 1, "a poisoned entry refuses: {err}");
-    assert!(err.contains(url.as_str()), "{err}");
-    assert!(!entry.exists(), "the poisoned store dir must be evicted");
+    assert_eq!(code, 2, "the gutted entry refuses at the gate: {err}");
+    assert!(err.contains("not in the global dep store"), "{err}");
+    assert!(err.contains("run `rut install` first"), "{err}");
 
     // healed: serve again — `install --locked` re-downloads (run
     // never does), and the run passes with the server silent
@@ -725,7 +712,10 @@ fn a_poisoned_entry_refuses_evicts_and_locked_install_heals() {
         ),
         "the heal is a download, strictly: {out}"
     );
-    assert!(artifact.is_file(), "re-fetched");
+    assert!(
+        rut_driver::EntryMeta::parse(&std::fs::read_to_string(&meta).unwrap()).is_ok(),
+        "the meta is whole again"
+    );
     server.set_up(false);
     let (code, _, err) = rut(&home, &["run", app.to_str().unwrap()]);
     assert_eq!(code, 0, "the healed store answers offline: {err}");
@@ -739,15 +729,15 @@ fn install_removes_a_legacy_unpack_area() {
     // walk mounts the store's unpack trees now, so install removes the
     // legacy area — and the `.rut` dir holding NOTHING but it goes
     // too. The removal is logged in install's output.
-    let bytes = leaf_bundle(
+    let bytes = leaf_zip(
         "legacy leaf",
         "util",
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
-    payloads.insert("util.rutbundle".to_string(), bytes);
+    payloads.insert("util.zip".to_string(), bytes);
     let server = TestServer::serve(payloads);
-    let url = server.url("util.rutbundle");
+    let url = server.url("util.zip");
     let root = consumer_world("legacy consumer", &one_dep(&url));
     let app = root.join("app");
     let legacy = app.join(".rut").join("unpacked").join("359a93a2e32f2ef0");
@@ -781,15 +771,15 @@ fn install_leaves_a_foreign_rut_dir_alone() {
     // `.rut` carrying ANYTHING besides `unpacked/` is not ours: the
     // legacy area is still removed, everything else stays untouched,
     // and one line names what was left.
-    let bytes = leaf_bundle(
+    let bytes = leaf_zip(
         "foreign leaf",
         "util",
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
-    payloads.insert("util.rutbundle".to_string(), bytes);
+    payloads.insert("util.zip".to_string(), bytes);
     let server = TestServer::serve(payloads);
-    let url = server.url("util.rutbundle");
+    let url = server.url("util.zip");
     let root = consumer_world("foreign consumer", &one_dep(&url));
     let app = root.join("app");
     let rut_dir = app.join(".rut");
@@ -798,7 +788,7 @@ fn install_leaves_a_foreign_rut_dir_alone() {
         rut_dir
             .join("unpacked")
             .join("359a93a2e32f2ef0")
-            .join("mod.rutc"),
+            .join("mod.rut"),
         b"legacy-bytes",
     )
     .unwrap();
@@ -820,5 +810,41 @@ fn install_leaves_a_foreign_rut_dir_alone() {
     assert!(
         err.contains("holds other content") && err.contains("left untouched"),
         "one line names what was left: {err}"
+    );
+}
+
+// -- 11 ---------------------------------------------------------------
+
+#[test]
+fn install_accepts_a_package_that_fails_codegen_and_the_run_reports_it() {
+    // the deliberate relaxation: install validates the manifest, the
+    // closure walk, the pin door, and the source-zip grammar — codegen
+    // is the first run's job, so a package that parses and mounts but
+    // fails compilation installs, and `rut run` reports the diagnostic
+    let root = scratch("codegen");
+    let app = root.join("app");
+    write(&app, "rut.jsonc", r#"{"name": "app"}"#);
+    write(
+        &app,
+        "src/mod.rut",
+        "entry fn main() {\n    let n: Bogus = 10;\n}\n",
+    );
+    let home = root.join("home");
+
+    let (code, _out, err) = rut(&home, &["install", app.to_str().unwrap()]);
+    assert_eq!(
+        code, 0,
+        "install no longer refuses a compile-broken package: {err}"
+    );
+    assert!(
+        app.join("rut.lock").is_file(),
+        "the (empty) pin ledger still lands"
+    );
+
+    let (code, _out, err) = rut(&home, &["run", app.to_str().unwrap()]);
+    assert_eq!(code, 1, "the first run reports the diagnostic: {err}");
+    assert!(
+        err.contains("unknown type `Bogus`"),
+        "the codegen diagnostic rides the run: {err}"
     );
 }

@@ -33,8 +33,8 @@ fn write(dir: &Path, rel: &str, text: &str) {
 }
 
 /// `rut` as a pre-configured Command: $RUT_HOME pinned to the test's
-/// scratch home, so every spawn — the run-key cache and the dep store
-/// included — stays off the real `~/.rut`.
+/// scratch home, so every spawn — the dep store included — stays off
+/// the real `~/.rut`.
 fn rut_cmd(home: &Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_rut"));
     cmd.env("RUT_HOME", home);
@@ -53,26 +53,13 @@ fn run(tag: &str, dir: &Path) -> String {
 }
 
 /// `rut pack <dir>`'s stderr through a scratch home — the pack lane's
-/// own door (a pack failure exits 2 through `pack_failed`). Bin mode:
-/// the unit-diag poison gate (err_poison.rs's `pack_bin` shape) lives
-/// on the compile-before-encode arm — a source zip carries source and
-/// packs clean.
+/// own door (a pack failure exits 2 through `pack_failed`). The source
+/// pack validates the manifest, the closure walk, the pin door, and the
+/// source-zip grammar — a type error is the run lane's, not pack's.
 fn pack(tag: &str, dir: &Path) -> String {
-    pack_mode(tag, dir, &["--mode", "bin"])
-}
-
-/// [`pack`] in the default source mode.
-fn pack_source(tag: &str, dir: &Path) -> String {
-    pack_mode(tag, dir, &[])
-}
-
-/// `rut pack <dir>` with extra args (the mode), stderr captured.
-fn pack_mode(tag: &str, dir: &Path, mode: &[&str]) -> String {
     let home = rut_testkit::Scratch::new(&format!("cli-display-paths-home-{tag}"));
     let out = rut_cmd(&home)
-        .args(["pack"])
-        .args(mode)
-        .arg(dir.to_str().unwrap())
+        .args(["pack", dir.to_str().unwrap()])
         .output()
         .expect("run rut pack <dir>");
     assert!(!out.status.success(), "the pack must refuse");
@@ -137,7 +124,7 @@ fn a_single_file_child_is_named_by_its_file_in_every_message() {
     );
     names(
         &run("single-mount", &dir),
-        "`mod gone;` in imp.rut",
+        "`mod gone;` in `app`'s imp.rut",
         "in imp/imp.rut",
     );
 }
@@ -190,7 +177,7 @@ fn a_nested_single_file_child_is_named_by_its_path() {
     );
     names(
         &run("nested-mount", &dir),
-        "`mod gone;` in m/a/b.rut",
+        "`mod gone;` in `app`'s m/a/b.rut",
         "in m/a/b/b.rut",
     );
 }
@@ -244,7 +231,7 @@ fn a_child_of_a_single_file_parent_is_named_by_its_path() {
     );
     names(
         &run("child-mount", &dir),
-        "`mod gone;` in m/b.rut",
+        "`mod gone;` in `app`'s m/b.rut",
         "in m/a/b/b.rut",
     );
 }
@@ -280,12 +267,11 @@ fn the_dep_lane_names_a_single_file_child_by_its_file() {
 }
 
 #[test]
-fn a_pack_failure_message_carries_its_prefix_once() {
-    // F74: the pack lane's refusal texts carry their own `pack: `
-    // prefix (the five unit-diag/stability sites do; review round 1
-    // completed the family — EVERY PackError Display now carries
-    // exactly one) — so the CLI's printer states nothing: exactly one
-    // prefix, never the `pack: pack: ` double.
+fn a_compile_failure_is_the_run_lanes_diagnostic() {
+    // F74's law moved with the compile door: the source pack no longer
+    // compiles, so a type error surfaces at `rut run` — the grouped
+    // diagnostic renderer, never a `pack: ` refusal (and never the
+    // `pack: pack: ` double).
     let root = scratch("pack-prefix");
     let dir = root.join("poison");
     write(&dir, "rut.jsonc", r#"{"name": "poison"}"#);
@@ -294,39 +280,30 @@ fn a_pack_failure_message_carries_its_prefix_once() {
         "src/mod.rut",
         "entry fn main() {\n    let n: Bogus = 10;\n}\n",
     );
-    let stderr = pack("pack-prefix", &dir);
+    let stderr = run("pack-prefix", &dir);
     assert!(
-        stderr.contains("pack: "),
-        "the refusal carries the lane prefix: {stderr}"
+        stderr.contains("unknown type `Bogus`"),
+        "the compile door's diagnostic: {stderr}"
     );
     assert!(
-        !stderr.contains("pack: pack: "),
-        "one prefix per message — the printer states nothing: {stderr}"
+        !stderr.contains("pack: "),
+        "a type error is no longer a pack refusal: {stderr}"
     );
 }
 
 #[test]
-fn a_nameless_manifest_refuses_with_exactly_one_prefix_in_both_modes() {
+fn a_nameless_manifest_refuses_with_exactly_one_prefix() {
     // review round 1: the PackError family is NOT wholesale
     // self-identifying — the no-`name` refusal (the cheapest bare
     // shape, refused before the walk) must still reach the user with
-    // exactly one `pack: ` prefix, in both pack modes.
+    // exactly one `pack: ` prefix.
     let root = scratch("pack-noname");
     let dir = root.join("noname");
     write(&dir, "rut.jsonc", "{}");
     let stderr = pack("pack-noname", &dir);
     assert!(
         stderr.contains("pack: ") && stderr.contains("has no `name`"),
-        "the bin-mode refusal carries one lane prefix: {stderr}"
-    );
-    assert!(
-        !stderr.contains("pack: pack: "),
-        "one prefix per message: {stderr}"
-    );
-    let stderr = pack_source("pack-noname-src", &dir);
-    assert!(
-        stderr.contains("pack: ") && stderr.contains("has no `name`"),
-        "the source-mode refusal carries one lane prefix: {stderr}"
+        "the refusal carries one lane prefix: {stderr}"
     );
     assert!(
         !stderr.contains("pack: pack: "),

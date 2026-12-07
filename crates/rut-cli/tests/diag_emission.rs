@@ -20,8 +20,8 @@ fn write(dir: &Path, rel: &str, text: &str) {
 }
 
 /// `rut` as a pre-configured Command: $RUT_HOME pinned to the test's
-/// scratch home, so every spawn — the run-key cache and the dep store
-/// included — stays off the real `~/.rut`.
+/// scratch home, so every spawn — the dep store included — stays off
+/// the real `~/.rut`.
 fn rut_cmd(home: &Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_rut"));
     cmd.env("RUT_HOME", home);
@@ -60,21 +60,19 @@ fn identical_sibling_sites_all_report_exactly_once() {
     );
     let (code, stderr) = run(&dir);
     assert_eq!(code, 1, "stderr: {stderr}");
-    // each sibling site flags, each exactly once. The run chain's
-    // answer is the pack lane's one-line flatten (the diagnostics
-    // joined with "; " — law item 10's re-pin: the per-line `-->`
-    // labels rode the walked-source gate, which the packer's
-    // homecoming sealed), so the law reads off the message count:
-    // three sites, three messages — a fourth would be a duplicate.
+    // each sibling site flags, each exactly once. The run compiles in
+    // the run lane, so the grouped rustc-style render carries one
+    // message and one `-->` position line per site: three sites,
+    // three messages — a fourth would be a duplicate.
     assert_eq!(
         count("unknown function `nope1`", &stderr),
         3,
         "all three sibling sites report; stderr:\n{stderr}"
     );
     assert_eq!(
-        count("; ", &stderr),
-        2,
-        "exactly three diagnostics (one per sibling site, none duplicated); stderr:\n{stderr}"
+        count("--> hello:", &stderr),
+        3,
+        "exactly three diagnostics (one position line per sibling site, none duplicated); stderr:\n{stderr}"
     );
 }
 
@@ -144,11 +142,10 @@ fn a_use_of_a_failed_binding_diagnoses_only_the_let() {
     );
     // exactly one diagnostic — the failed let's use stays silent (a
     // second diagnostic would read as a false error for a name the
-    // programmer plainly declared). The flatten joins diagnostics
-    // with "; ", so one diagnostic joins nothing.
+    // programmer plainly declared).
     assert_eq!(
-        count("; ", &stderr),
-        0,
+        count("error: ", &stderr),
+        1,
         "exactly one diagnostic — the failed let's use stays silent; stderr:\n{stderr}"
     );
 }

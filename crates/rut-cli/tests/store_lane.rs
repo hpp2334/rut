@@ -1,13 +1,13 @@
-//! The global dep store's binary laws — the wire-side behavior an
+//! The global dep store's wire laws — the wire-side behavior an
 //! editor or CI sees after `rut install`, ONE localhost
 //! server (offline: no external network), scratch worlds, every run
 //! `RUT_HOME`-env'd at a scratch root (never the real `~/.rut`):
 //!
 //! 1. the store LAYOUT law: a pinned dep lands at
 //!    `<RUT_HOME>/deps/<spec>@<sha[:16]>/` — the pin IS the address —
-//!    carrying the artifact bytes as downloaded, a `meta.json` that
-//!    vouches them (full sha256, url, format), and the extracted
-//!    `unpack/` tree;
+//!    carrying the artifact bytes as downloaded (`artifact.zip`), a
+//!    `meta.json` that vouches them (name, url, the full sha256,
+//!    format_version 2), and the extracted `unpack/` tree;
 //! 2. the store-FIRST law: a warm store answers a re-install and an
 //!    offline run with the server silent — the wire is never touched
 //!    on a hit;
@@ -18,13 +18,9 @@
 //!    ONE aggregated refusal at the run gate naming every dep and
 //!    the `rut install` fix — the walk's own `is not pinned`
 //!    mount-door law is rut-driver's (its url_deps tests);
-//! 5. the embedder's flat-cache shape, interim: an `at` remote over
-//!    a root caches its entry FLAT beside the store dirs (the
-//!    rootless `online` is the wire alone — nothing writes on its
-//!    path), a cache-only `at` over the same root answers offline,
-//!    and an install into the same home publishes its dir beside the
-//!    flat entry — the two address laws share the root, never
-//!    collide.
+//! 5. a generic instantiation crossing the url-dep package line runs —
+//!    the closure packs the dep's source group into the consumer's
+//!    archive and the run compiles it.
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -125,23 +121,18 @@ fn rut(home: &Path, args: &[&str]) -> (i32, String, String) {
     )
 }
 
-/// The store dir a pinned dep lands in — the pin IS the address.
-fn store_dir_for(home: &Path, spec: &str, url: &str, pin: &str) -> PathBuf {
+/// The store dir a pinned dep lands in — the pin IS the address
+/// (`<spec>@<pin16>`, no version suffix: the source zip is the only
+/// package artifact).
+fn store_dir_for(home: &Path, spec: &str, pin: &str) -> PathBuf {
     let pin = pin.to_ascii_lowercase();
-    let dir = format!("{spec}@{}", &pin[..pin.len().min(16)]);
-    // a COMPILED artifact's address carries the module-binary wire
-    // VERSION — served only to the toolchain that wrote it
-    let dir = if rut_native::cache_ext(url).trim_start_matches('.') == "rutbundle" {
-        format!("{dir}.v{}", rut_core::binary::VERSION)
-    } else {
-        dir
-    };
-    home.join("deps").join(dir)
+    home.join("deps")
+        .join(format!("{spec}@{}", &pin[..pin.len().min(16)]))
 }
 
-/// Pack one leaf pkg (`name`, `body`) into bundle bytes — the served
-/// payload.
-fn leaf_bundle(tag: &str, name: &str, body: &str) -> Vec<u8> {
+/// Pack one leaf pkg (`name`, `body`) into source-zip bytes — the
+/// served payload.
+fn leaf_zip(tag: &str, name: &str, body: &str) -> Vec<u8> {
     let root = scratch(tag);
     let dir = root.join(name);
     write(&dir, "rut.jsonc", &manifest(name, ""));
@@ -149,7 +140,6 @@ fn leaf_bundle(tag: &str, name: &str, body: &str) -> Vec<u8> {
     let fs = rut_native::Disk::new();
     let depot = rut_native::MemDepot::new();
     rut_driver::Packer::builder(&fs, &depot)
-        .mode(rut_driver::PackMode::Bin)
         .build()
         .pack(&dir.to_string_lossy())
         .expect("pack the leaf")
@@ -181,15 +171,15 @@ fn consumer_world(tag: &str, deps: &str, body: &str) -> (rut_testkit::Scratch, P
 
 #[test]
 fn install_publishes_the_store_layout_and_reruns_are_store_first() {
-    let bytes = leaf_bundle(
+    let bytes = leaf_zip(
         "layout leaf",
         "util",
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
-    payloads.insert("util.rutbundle".to_string(), bytes.clone());
+    payloads.insert("util.zip".to_string(), bytes.clone());
     let server = TestServer::serve(payloads);
-    let url = server.url("util.rutbundle");
+    let url = server.url("util.zip");
     let pin = rut_driver::EntryMeta::of("util", &url, &bytes)
         .sha256()
         .to_string();
@@ -205,8 +195,8 @@ fn install_publishes_the_store_layout_and_reruns_are_store_first() {
 
     // THE LAYOUT: `<deps>/util@<pin16>/` — the pin IS the address —
     // artifact + meta + the extracted tree
-    let dir = store_dir_for(&home, "util", &url, &pin);
-    let artifact = dir.join("artifact.rutbundle");
+    let dir = store_dir_for(&home, "util", &pin);
+    let artifact = dir.join("artifact.zip");
     assert!(artifact.is_file(), "the artifact lands: {:?}", dir);
     assert_eq!(
         std::fs::read(&artifact).unwrap(),
@@ -218,20 +208,15 @@ fn install_publishes_the_store_layout_and_reruns_are_store_first() {
     assert_eq!(meta.name(), "util");
     assert_eq!(meta.url(), url);
     assert_eq!(meta.sha256(), pin, "the FULL sha256, not the 16-hex prefix");
-    assert_eq!(meta.format(), "rutbundle");
-    assert_eq!(meta.format_version(), 1);
+    assert_eq!(meta.format_version(), 2);
     let unpack = dir.join("unpack");
-    // the extracted tree rides the bundle's entries verbatim — the
-    // compiled wire: the manifest, the scopes, the compiled root (the
-    // manifest carries the pair the pack door stamps — legal-optional
-    // on the one grammar)
+    // the extracted tree rides the source zip's entries verbatim
     let unpacked = rut_driver::bundle::parse_manifest(
         &std::fs::read_to_string(unpack.join("rut.jsonc")).unwrap(),
     )
     .expect("the extracted manifest parses");
     assert_eq!(unpacked.name.as_deref(), Some("util"));
-    assert!(unpack.join("mod.rutc").is_file(), "the compiled root rode");
-    assert!(unpack.join("rut.scopes").is_file(), "the scopes rode");
+    assert!(unpack.join("src/mod.rut").is_file(), "the source rode");
     let deps = home.join("deps");
     let tmp_leftovers: Vec<String> = std::fs::read_dir(&deps)
         .unwrap()
@@ -323,9 +308,9 @@ fn a_zip_dep_publishes_the_unpacked_tree_and_runs_offline() {
     let (code, _out, err) = rut(&home, &["install", app.to_str().unwrap()]);
     assert_eq!(code, 0, "install must publish the zip dep: {err}");
 
-    // the layout: the artifact named by the url's kind, the meta
-    // naming the SOURCE transport, the tree unpacked verbatim
-    let dir = store_dir_for(&home, "gen", &url, &pin);
+    // the layout: the artifact, the meta vouch, the tree unpacked
+    // verbatim
+    let dir = store_dir_for(&home, "gen", &pin);
     assert_eq!(
         std::fs::read(dir.join("artifact.zip")).unwrap(),
         zip,
@@ -334,7 +319,7 @@ fn a_zip_dep_publishes_the_unpacked_tree_and_runs_offline() {
     let meta =
         rut_driver::EntryMeta::parse(&std::fs::read_to_string(dir.join("meta.json")).unwrap())
             .expect("the meta parses");
-    assert_eq!(meta.format(), "zip");
+    assert_eq!(meta.format_version(), 2);
     assert_eq!(meta.sha256(), pin);
     let unpack = dir.join("unpack");
     assert!(unpack.join("rut.jsonc").is_file(), "the manifest rides");
@@ -343,7 +328,7 @@ fn a_zip_dep_publishes_the_unpacked_tree_and_runs_offline() {
         "the sources ride under the src/ shell"
     );
 
-    // and the offline run answers — the store's zip bytes mount, and
+    // and the offline run answers — the store's zip tree mounts, and
     // the project stays exactly the law's shape (no `.rut`, nothing
     // planted beside the manifest and the lock)
     server.set_up(false);
@@ -370,15 +355,15 @@ fn a_zip_dep_publishes_the_unpacked_tree_and_runs_offline() {
 
 #[test]
 fn unpinned_rows_refuse_loudly_at_the_gate() {
-    let bytes = leaf_bundle(
+    let bytes = leaf_zip(
         "unpinned leaf",
         "util",
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
-    payloads.insert("util.rutbundle".to_string(), bytes);
+    payloads.insert("util.zip".to_string(), bytes);
     let server = TestServer::serve(payloads);
-    let url = server.url("util.rutbundle");
+    let url = server.url("util.zip");
     // NO rut.lock — the manifest row is unpinned and nothing vouches it
     let (root, app) = consumer_world(
         "unpinned consumer",
@@ -403,17 +388,17 @@ fn cold_run_names_every_missing_dep_at_once() {
     // two url deps pinned by the lock, neither cached — ONE aggregated
     // refusal lists both (not a first-miss mid-walk), and the server's
     // silence proves run never even tried to GET
-    let bytes = leaf_bundle(
+    let bytes = leaf_zip(
         "agg leaf",
         "util",
         "pub fn twice(v: i64) -> i64 {\n    return v * 2;\n}\n",
     );
     let mut payloads = BTreeMap::new();
-    payloads.insert("a.rutbundle".to_string(), bytes.clone());
-    payloads.insert("b.rutbundle".to_string(), bytes);
+    payloads.insert("a.zip".to_string(), bytes.clone());
+    payloads.insert("b.zip".to_string(), bytes);
     let server = TestServer::serve(payloads);
-    let url_a = server.url("a.rutbundle");
-    let url_b = server.url("b.rutbundle");
+    let url_a = server.url("a.zip");
+    let url_b = server.url("b.zip");
     // the pins are never consulted — the store is cold, the gate
     // refuses before any mount door opens
     let pin = rut_driver::EntryMeta::sha256_of(b"same bytes, two names");
@@ -447,4 +432,98 @@ fn cold_run_names_every_missing_dep_at_once() {
     assert!(err.contains("run `rut install` first"), "{err}");
     assert!(err.contains("a — "), "{err}");
     assert!(err.contains("b — "), "{err}");
+}
+
+// -- 5 ----------------------------------------------------------------
+
+/// A generic dep world: `gen` owns a generic struct, `app` instantiates
+/// it across the package line. The manifests ride multi-line — the
+/// source-zip rewrite drops wire rows line-wise.
+fn generic_dep_world(tag: &str) -> (rut_testkit::Scratch, PathBuf, PathBuf) {
+    let root = scratch(tag);
+    let gen = root.join("gen");
+    write(&gen, "rut.jsonc", r#"{"name": "gen"}"#);
+    write(
+        &gen,
+        "src/mod.rut",
+        r#"pub struct Box<T> {
+    v: T,
+
+
+    pub fn new(v: T) -> Self {
+        return Self { v };
+    }
+
+    pub fn get(self) -> T {
+        return self.v;
+    }
+}
+
+"#,
+    );
+    let app = root.join("app");
+    write(
+        &app,
+        "src/mod.rut",
+        r#"use gen::Box;
+
+entry fn main() -> nil {
+    let b: Box<i64> = Box::new(42);
+    let n = b.get();
+    return;
+}
+"#,
+    );
+    (root, gen, app)
+}
+
+#[test]
+fn a_generic_url_dep_closure_runs() {
+    // the dep rides the url lane as a SOURCE ZIP, whose group mounts as
+    // source at load; a cross-package generic instantiation packs into
+    // the consumer's archive and compiles in the run lane
+    let (root, gen, app) = generic_dep_world("generic-url");
+    let zip = pack_srczip(&gen).expect("pack gen source zip");
+    let mut payloads = BTreeMap::new();
+    payloads.insert("gen.zip".to_string(), zip.clone());
+    let server = TestServer::serve(payloads);
+    let url = server.url("gen.zip");
+    let pin = rut_driver::EntryMeta::of("gen", &url, &zip)
+        .sha256()
+        .to_string();
+    write(
+        &app,
+        "rut.jsonc",
+        &manifest("app", &format!(r#""gen": {{"url": "{url}"}}"#)),
+    );
+    write(
+        &app,
+        "rut.lock",
+        &rut_driver::render_lock(&rut_driver::LockFile::from_rows(vec![
+            rut_driver::LockRow {
+                pkg: "gen".into(),
+                url: url.clone(),
+                sha256: pin.clone(),
+            },
+        ])),
+    );
+    let home = root.join("home");
+
+    // install first: run never downloads — the store warms instead
+    let (code, _out, err) = rut(&home, &["install", app.to_str().unwrap()]);
+    assert_eq!(code, 0, "install: {err}");
+    assert!(
+        store_dir_for(&home, "gen", &pin)
+            .join("artifact.zip")
+            .is_file(),
+        "the url dep's store artifact lands"
+    );
+
+    let (code, _out, err) = rut(&home, &["run", app.to_str().unwrap()]);
+    assert_eq!(code, 0, "the generic url dep closure runs: {err}");
+    assert_eq!(
+        std::fs::read(store_dir_for(&home, "gen", &pin).join("artifact.zip")).unwrap(),
+        zip,
+        "the run never rewrites the store artifact"
+    );
 }

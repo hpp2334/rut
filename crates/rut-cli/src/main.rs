@@ -21,7 +21,7 @@ use clap::Parser;
     arg_required_else_help = true
 )]
 enum Cli {
-    /// compile and run a package directory or a packed archive (`.rutbundle`)
+    /// compile and run a package directory or a packed source zip (`.zip`)
     Run(run::RunArgs),
     /// scaffold a hello-world module directory (the std set as deps)
     New(new::NewArgs),
@@ -29,8 +29,8 @@ enum Cli {
     Install(install::InstallArgs),
     /// the source formatter — canonical house layout, rewrite in place
     Fmt(fmt::FmtArgs),
-    /// pack a package directory into a deterministic archive — the
-    /// source zip by default, the compiled `.rutbundle` with `--mode bin`
+    /// pack a package directory into a deterministic source zip
+    /// (`<dir>.zip`)
     Pack(pack::PackArgs),
     /// the AST + IR readbacks for one file
     Dump(dump::DumpArgs),

@@ -36,9 +36,9 @@ rut-ast = { path = "../rut-ast" }
 # (`RUT_HOME`, default `~/.rut` — rut-native's `rut_home()` is the env
 # law's one home) and block_on's the READY fetch futures with a noop
 # waker.
-# the CLI's OWN hash laws dep sha2 directly — the run cache's content
-# key and the install lock's project hash (the depot's hashing door is
-# the driver's `EntryMeta::of`; these two are not deps)
+# the CLI's own hash law — the install lock's project hash (the
+# depot's hashing door is the driver's `EntryMeta::of`; this one is
+# not a dep)
 sha2 = "0.10"
 
 [dev-dependencies]
