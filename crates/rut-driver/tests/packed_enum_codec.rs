@@ -1,0 +1,234 @@
+//! The packed-remount pins for the staged-shape laws (the review
+//! round's F32 family, member-name half): a consumer whose OWN shapes
+//! cross a pack → remount boundary must decode exactly as the
+//! directory-compiled lane does.
+//!
+//! The lane under test is the tool's own temporary-run lane: the
+//! directory packs (`PackMode::Bin`), the archive remounts, a fresh
+//! session links it, verify gates it, and the entry runs. At the
+//! staged-copy rename's absence the packed enum's members spelled
+//! their neighbors' words — the consumer's own shapes mis-attributed
+//! across the boundary, and the custom codec's lanes round-trip through
+//! the consumer's own `of_json` — the encode and the decode dispatch
+//! the consumer's bodies both ways.
+
+use std::cell::RefCell;
+use std::path::Path;
+use std::rc::Rc;
+
+mod common;
+
+use common::empty;
+
+/// The repo tree's pkg directories (the same mounts the tool's own
+/// lanes use).
+fn tree_pkg(name: &str) -> String {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../rut")
+        .join(name);
+    p.canonicalize().unwrap().to_string_lossy().to_string()
+}
+
+/// The world: a consumer whose enum and custom codec ride the json
+/// pkg across a pack boundary. `extra` spells the entry body's tail.
+fn write_world(dir: &Path, body: &str) {
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let manifest = format!(
+        r#"{{"name": "app", "deps": {{"ink": {{"path": "{ink}"}}, "json": {{"path": "{json}"}}}}}}"#,
+        ink = tree_pkg("ink"),
+        json = tree_pkg("json"),
+    );
+    std::fs::write(dir.join("rut.jsonc"), manifest).unwrap();
+    std::fs::write(dir.join("src/mod.rut"), body).unwrap();
+}
+
+/// The reflect-gated world: the same shape with the manifest's
+/// `builtin: { reflect: true }` declared.
+fn write_world_reflect(dir: &Path, body: &str) {
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let manifest = format!(
+        r#"{{"name": "app", "builtin": {{"reflect": true}}, "deps": {{"ink": {{"path": "{ink}"}}, "json": {{"path": "{json}"}}}}}}"#,
+        ink = tree_pkg("ink"),
+        json = tree_pkg("json"),
+    );
+    std::fs::write(dir.join("rut.jsonc"), manifest).unwrap();
+    std::fs::write(dir.join("src/mod.rut"), body).unwrap();
+}
+
+/// Pack the directory (Bin), remount the archive, link a fresh
+/// session over it, verify, run `main`, and answer the logger sink.
+fn packed_run(dir: &Path) -> Vec<String> {
+    let bytes = common::pack_bin(dir, &empty()).expect("pack");
+    let archive = rut_driver::Bundle::parse(&bytes).expect("remount");
+    let root = archive.root().to_string();
+    let lines: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+    let sink = lines.clone();
+    let compiled = rut_driver::Session::builder()
+        .bundle(archive)
+        .entrypoint(&root)
+        .host(rut_std::logger::pkg(move |m| {
+            sink.borrow_mut().push(m.to_string());
+        }))
+        .host(rut_std::strbuild::pkg())
+        .build()
+        .compile()
+        .expect("compile the remounted archive");
+    assert!(
+        compiled.graph.diags.is_empty(),
+        "diags: {}",
+        compiled
+            .graph
+            .diags
+            .iter()
+            .map(|d| d.msg.clone())
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    let prog = compiled.graph.program.expect("linked program");
+    rut_vm::verify::verify(&prog).expect("verify");
+    let mut vm = rut_vm::interp::Vm::builder()
+        .program(Rc::new(prog))
+        .hosts(compiled.hosts)
+        .build()
+        .expect("vm");
+    vm.call::<_, ()>("main", ())
+        .unwrap_or_else(|e| panic!("run: {} — {}", e.name(), e.msg));
+    let out = lines.borrow().clone();
+    assert!(!out.is_empty(), "the entry must log");
+    out
+}
+
+/// The consumer's OWN custom codec crosses the pack boundary BOTH
+/// ways: the encode emits the consumer's `[x, y]` array spelling
+/// (never the standard record object), and the decode dispatches the
+/// consumer's own `of_json` body through the identity law's runtime
+/// fallbacks.
+#[test]
+fn packed_custom_codec_survives_remount() {
+    let dir = rut_testkit::Scratch::new("packed-codec").join("app");
+    write_world(
+        &dir,
+        r#"use json::{ encode_json, decode_json, OverriddenJsonCodec, EncodeJsonError, DecodeJsonError, JsonReader, JsonWriter };
+use ink::{ Logger };
+
+struct Point2 impl OverriddenJsonCodec {
+    pub x: i32;
+    pub y: i32;
+    pub fn new(x: i32, y: i32) -> Point2 { return Point2 { x: x, y: y }; }
+    pub fn to_json(self, w: JsonWriter) -> ?EncodeJsonError {
+        w.begin_array();
+        w.number(f"{self.x}");
+        w.number(f"{self.y}");
+        w.end_array();
+        return w.error();
+    }
+    pub fn of_json(r: JsonReader) -> (?Point2, ?DecodeJsonError) {
+        r.begin_array();
+        let more_x = r.more();
+        let x = if (more_x) { r.int() } else { 0i64 };
+        let more_y = r.more();
+        let y = if (more_y) { r.int() } else { 0i64 };
+        r.end_array();
+        if (r.error() != nil) { return (nil, r.error()!); }
+        return (Point2::new(x as i32, y as i32), nil);
+    }
+}
+
+entry fn main() {
+    let log = Logger::new("f32");
+    let (p, e) = encode_json(Point2::new(3, 4));
+    if (e != nil) { log.info("enc-failed"); return; }
+    let (back, e2) = decode_json<Point2>(p!);
+    if (e2 != nil) { log.info("dec-failed"); return; }
+    log.info(f"{p!} back={back!.x},{back!.y}");
+}
+"#,
+    );
+    let out = packed_run(&dir);
+    assert_eq!(out, vec![r#"[3,4] back=3,4"#]);
+}
+
+/// The reflect half (the F33 family): a consumer importing
+/// `core::reflect` alongside json's generic entries crosses the pack
+/// boundary without the bodyless-stub verify trap — the lane reaches
+/// the entry's own decode outcome, exactly as the one-session
+/// directory lane does.
+#[test]
+fn packed_reflect_import_survives_remount() {
+    let dir = rut_testkit::Scratch::new("packed-reflect").join("app");
+    write_world_reflect(
+        &dir,
+        r#"use core::{ panic };
+use core::reflect::{ type_of, Value };
+use ink::{ Logger };
+use json::{ encode_json, decode_json };
+
+struct P { pub x: i32; }
+
+entry fn main() {
+    let log = Logger::new("f33");
+    let t = type_of<P>();
+    let v = Value::of_struct(t, [Value::of<i32>(7)]);
+    let n = v!.field(0)!.get<i32>()!;
+    let m: map<str, i32> = map<str, i32>{ "a": n };
+    let (s, e) = encode_json(m);
+    if (e != nil) { log.info("enc-failed"); return; }
+    let (p, e2) = decode_json<P>(s!);
+    if (e2 != nil) { log.info("dec-failed"); return; }
+    log.info(f"got {p!.x}");
+}
+"#,
+    );
+    let out = packed_run(&dir);
+    assert_eq!(out, vec![r#"dec-failed"#]);
+}
+
+/// The consumer's OWN enum crosses the pack boundary: the packed
+/// members decode by their own names, never the neighbors'.
+#[test]
+fn packed_enum_members_survive_remount() {
+    let dir = rut_testkit::Scratch::new("packed-enum").join("app");
+    write_world(
+        &dir,
+        r#"use json::{ encode_json };
+use ink::{ Logger };
+
+enum Shade { Light, Dark }
+
+entry fn main() {
+    let log = Logger::new("f32");
+    let (s, e) = encode_json(Shade::Dark);
+    if (e != nil) { log.info("enc-failed"); return; }
+    log.info(f"enum={s!}");
+}
+"#,
+    );
+    let out = packed_run(&dir);
+    assert_eq!(out, vec![r#"enum="Dark""#]);
+}
+
+/// The ancestral control: a plain record (no enum, no custom codec)
+/// rode this lane correctly before the round — it still must.
+#[test]
+fn packed_plain_record_control() {
+    let dir = rut_testkit::Scratch::new("packed-plain").join("app");
+    write_world(
+        &dir,
+        r#"use json::{ encode_json, decode_json };
+use ink::{ Logger };
+
+struct P { pub x: i32; }
+
+entry fn main() {
+    let log = Logger::new("f32");
+    let (s, e) = encode_json(P { x: 1 });
+    if (e != nil) { log.info("enc-failed"); return; }
+    let (back, e2) = decode_json<P>(s!);
+    if (e2 != nil) { log.info("dec-failed"); return; }
+    log.info(f"{s!} back={back!.x}");
+}
+"#,
+    );
+    let out = packed_run(&dir);
+    assert_eq!(out, vec![r#"{"x":1} back=1"#]);
+}

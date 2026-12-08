@@ -531,17 +531,26 @@ fn an_implementation_file_still_refuses_a_decl_body() {
 // ---- host syntax, both modes ----
 
 #[test]
-fn host_fn_generics_are_rejected() {
-    // host fn signatures are concrete — a generic parameter
-    // has no shape the boundary could check
-    let (_, diags) = parse(
+fn host_fn_type_params_parse_and_value_signatures_stay_concrete() {
+    // a host row MAY declare type parameters (the compiler's own
+    // lane: each crosses as its linked id, prepended to the argv) —
+    // the parse is clean. A type parameter spelled in the VALUE
+    // signature is the crossing refusal, and that gate is the row
+    // lowering's (decl.rs), not the parser's.
+    let (doc, diags) = parse(
         "pub host fn downcast<T>(o: opaque) -> Option<T>;",
         Mode::Decl,
     );
     assert!(
-        diags.iter().any(|d| d.msg.contains("concrete")),
-        "generic host fn must be diagnosed: {diags:?}"
+        diags.is_empty(),
+        "a declared type parameter parses clean: {diags:?}"
     );
+    let ast = doc.ast();
+    let ItemRef::Fn(h) = ast.root().items(ast)[0] else {
+        panic!("expected the host fn row");
+    };
+    let d = h.get(ast);
+    assert_eq!(d.generics.len(), 1, "the type parameter rides the decl");
 }
 
 // ---- the host future lane (phase 4): `pub host async fn` ----
@@ -576,15 +585,15 @@ fn host_async_fn_parses() {
 }
 
 #[test]
-fn host_async_fn_generics_are_rejected_with_the_same_words() {
-    // the async lane crosses concretely like its sync twin — the
-    // generic refusal is the same diagnostic
-    let (_, diags) = parse("pub host async fn fetch<T>(u: T) -> T;", Mode::Decl);
+fn host_async_fn_type_params_parse_like_its_sync_twin() {
+    // the async lane declares type parameters like its sync twin (the
+    // compiler's own lane); a type parameter in the VALUE signature is
+    // the crossing refusal — the row lowering's gate, not the
+    // parser's
+    let (_, diags) = parse("pub host async fn fetch<T>(u: str) -> ?opaque;", Mode::Decl);
     assert!(
-        diags
-            .iter()
-            .any(|d| d.msg.contains("concrete") && d.msg.contains("generic parameters")),
-        "generic async host fn must be diagnosed: {diags:?}"
+        diags.is_empty(),
+        "a declared type parameter parses clean: {diags:?}"
     );
 }
 

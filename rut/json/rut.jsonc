@@ -1,24 +1,31 @@
 {
-  // json — the 9th std pkg (the rut-json batch, phase 1). The base owns
-  // every public name (interfaces, reader/writer structs, entries,
-  // errors, the scalar/optional/array wrapper families).
+  // json — the 9th std pkg (the reflection rewrite). The base owns
+  // every public name (the codec interface, reader/writer structs,
+  // entries, errors).
   //
   // Publishes COMPILED (the linkable-structs phase): the entries are
   // GENERIC FUNCTIONS, and instantiation is owner-anchored — a consumer
   // requests `decode_json<i64>` from this pkg, whose unit compiles the
   // monomorphized body (the surface exports names + signatures; the
-  // ledger carries the instantiations), so the container rows travel
+  // ledger carries the instantiations), so the walker rows travel
   // inside json's binary.
   //
+  // THE BUILTIN DECLARATION (the capability is named at the import):
+  // json is the reflection API's USER — the walker imports
+  // `core::reflect`, so this manifest declares
+  // `builtin: { reflect: true }`. A consumer of json does NOT inherit
+  // the declaration: being reflected BY json is not USING reflect, and
+  // the capability does not infect consumers.
+  //
   // BOTH LAWS HOLD HERE: the one-sequence law makes `[T]` the only
-  // sequence (the array wrapper is `JsonArr` over the builtin `[T]`);
-  // the map law makes the keyed table the ambient `map<K, V>` primitive
-  // (the `JMap*` family — json's OWN source, folded into `mod.rut`).
-  // There is no boxed-map package and no set wrapper (`JSet` retired
-  // with the nmapset experiment). `strbuild` is the one plain dep; the
-  // packed bundle is CLOSED — its `deps/` carries the strbuild group
-  // under its identity dir (the v12 wire).
+  // sequence (the walker renders `[T]` directly); the map law makes the
+  // keyed table the ambient `map<K, V>` primitive (the walker reads and
+  // builds it through the reflect doors — a set is `map<K, nil>`).
+  // `strbuild` is the one plain dep; the packed bundle is CLOSED — its
+  // `deps/` carries the strbuild group under its identity dir (the v12
+  // wire).
   "name": "json",
+  "builtin": { "reflect": true },
   "deps": {
     "strbuild": {
       "path": "../strbuild"

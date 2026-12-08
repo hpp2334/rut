@@ -197,12 +197,6 @@ impl Vm {
                 argc,
                 dst,
             } => self.op_call(func, argv_off, argc, dst),
-            Op::CallM {
-                func,
-                argv_off,
-                argc,
-                dst,
-            } => self.op_call(func, argv_off, argc, dst),
             Op::CallI {
                 slot,
                 argv_off,

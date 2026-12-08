@@ -285,7 +285,6 @@ fn ty_names(ast: &crate::Ast, t: TyRef, out: &mut Vec<(Span, IdentId)>) {
             }
         }
         // the operand expression's own names
-        TyRef::Typeof(h) => expr_names(ast, h.get(ast).expr, out),
         TyRef::Error(_) => {}
     }
 }
@@ -433,8 +432,8 @@ fn expr_names(ast: &crate::Ast, e: ExprRef, out: &mut Vec<(Span, IdentId)>) {
             expr_names(ast, d.expr, out);
             ty_names(ast, d.ty, out);
         }
-        // the type operand's own names (`typeid map<str, i32>` spells
-        // none, `typeid Vec<T>` spells T)
+        // the type operand's own names (`__builtin_typeof map<str, i32>`
+        // spells none, `__builtin_typeof Vec<T>` spells T)
         ExprRef::Typeid(h) => ty_names(ast, h.get(ast).ty, out),
         // the receiver spellings and the literals carry no name slots
         ExprRef::Self_(_) | ExprRef::Lit(_) | ExprRef::Error(_) => {}

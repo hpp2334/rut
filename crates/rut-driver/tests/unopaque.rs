@@ -1,8 +1,9 @@
 //! `unopaque<T>(b) -> T` — the erasure box's inverse: every kind's
 //! round-trip (`opaque(x)` → `unopaque<T>` → x), the alias law through
-//! the recovery, and the mismatch discipline (a compile-time refusal
-//! where the seal law already knows — interface objects are never
-//! boxed; the `BadUnbox` trap naming both types everywhere else).
+//! the recovery, and the mismatch discipline (the recovery is the
+//! seal's exact inversion — an interface spelling recovers a box
+//! sealed AS that interface, the reflect plan's seal amendment; every
+//! other mismatch is the `BadUnbox` trap naming both types).
 
 /// Compile, flatten, verify, and run a single-module `main` returning i32.
 use rut_ast::parser::Mode;
@@ -103,16 +104,58 @@ entry fn main() -> i32 {
 }
 
 #[test]
-fn an_interface_type_argument_is_a_compile_error() {
-    // knowable at compile time: interface objects are never boxed (the
-    // seal law refuses them), so the recovery can never match — the
-    // ONE sealed Future<T> exception rides the async lane
-    let src = "interface Shape { fn area(self) -> f64; }\nstruct Sq impl Shape { s: f64 ;\n pub fn area(self) -> f64 { return self.s * self.s; } }\nentry fn main() -> i32 {\n    let b = opaque(5);\n    let s: Shape = unopaque<Shape>(b);\n    return 0;\n}\n";
-    let ds = diags_of(src);
+fn an_interface_spelling_recovers_its_own_seal_at_runtime() {
+    // the seal amendment (the reflect plan's): a box may carry an
+    // interface object, and the recovery is the seal's exact inversion
+    // — `unopaque<Shape>` on a box sealed AS `Shape` recovers the
+    // object (the old Future-only exception, now general); on anything
+    // else the mismatch is the runtime BadUnbox naming both types
+    let round_trip = "\
+interface Shape { fn area(self) -> f64; }
+struct Sq impl Shape { s: f64;
+    pub fn new(s: f64) -> Sq { return Sq { s: s }; }
+    pub fn area(self) -> f64 { return self.s * self.s; }
+}
+entry fn main() -> i32 {
+    let sq: Shape = Sq::new(3.0);
+    let b = opaque(sq);
+    let back: Shape = unopaque<Shape>(b);
+    return back.area() as i32;
+}
+";
+    assert_eq!(run_main(round_trip), 9);
+    let mismatch = "\
+interface Shape { fn area(self) -> f64; }
+struct Sq impl Shape { s: f64;
+    pub fn area(self) -> f64 { return self.s * self.s; }
+}
+entry fn main() -> i32 {
+    let b = opaque(5);
+    let s: Shape = unopaque<Shape>(b);
+    return 0;
+}
+";
+    let out = compile(mismatch);
     assert!(
-        ds.iter()
-            .any(|d| d.contains("unopaque") && d.contains("CONCRETE")),
-        "the seal law refuses the type argument: {ds:?}"
+        out.diags.is_empty(),
+        "the mismatch is a runtime fact: {:?}",
+        out.diags
+    );
+    let prog = rut_core::link::flatten(out.program.expect("program"));
+    rut_vm::verify::verify(&prog).expect("verify");
+    let mut vm = rut_vm::interp::Vm::builder()
+        .program(std::rc::Rc::new(prog))
+        .hosts(rut_vm::interp::HostRegistry::new())
+        .build()
+        .expect("vm");
+    let err = vm
+        .call::<_, i32>("main", ())
+        .expect_err("the mismatch traps");
+    let msg = format!("{err:?}");
+    assert!(msg.contains("BadUnbox"), "{msg}");
+    assert!(
+        msg.contains("Shape") && msg.contains("i32"),
+        "the trap names both types: {msg}"
     );
 }
 

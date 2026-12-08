@@ -12,11 +12,13 @@ use crate::types::{FieldInfo, FieldVis, PrimTy, Repr, RutType, TyKind, TypeId, T
 #[derive(Clone, Debug, PartialEq)]
 pub struct IfaceMethod {
     pub name: IdentId,
+    /// the full signature — a receiver member's `params[0]` IS the
+    /// receiver (the interface's own object type); a static member
+    /// spells plain parameters only
     pub params: Vec<TypeId>,
     pub ret: TypeId,
-    /// the member takes a receiver (`fn m(self, ..)` vs `fn m(..)`)
-    pub has_self: bool,
-    /// the member is `async`
+    /// the member is `async` (a behavior flag — the impl-head check
+    /// reads it)
     pub is_async: bool,
 }
 
@@ -29,10 +31,9 @@ pub struct IfaceDesc {
 #[derive(Clone, Debug)]
 pub struct FuncCode {
     pub name: IdentId,
+    /// the full parameter list — a method's `params[0]` IS the receiver
     pub params: Vec<TypeId>,
     pub ret: TypeId,
-    /// method receiver type (params\[0\]) — Some for methods
-    pub is_method: bool,
     pub n_captures: u32,
     pub regs: Vec<TypeId>,
     /// operand pool: the variadic `Reg` lists the ops address
@@ -96,6 +97,18 @@ pub struct SurfaceFn {
     /// so the embedder's `register_async!` names stay the one source
     /// of truth. `None` on ordinary fn exports.
     pub host: Option<IdentId>,
+    /// the row's declared TYPE parameters (`pub host fn f<T>()`) —
+    /// the compiler's own lane: the call spelling validates their
+    /// count and the argv leads with one linked type id per parameter,
+    /// so the wire `params` stay concrete (the crossing set). Zero on
+    /// every value-only row.
+    pub type_params: u32,
+    /// the re-export's ORIGIN is the declaring pkg's manifest-gated
+    /// surface (`core::reflect`): the importing unit binds the row
+    /// only when its OWN manifest declares the capability (the
+    /// `builtin` gate's origin law — a re-export is the declared door,
+    /// whatever spelling imports it). False on every other row.
+    pub gated_origin: bool,
 }
 
 /// One exported constant in a module's surface — core's `math::PI` and
@@ -139,6 +152,11 @@ pub struct SurfaceType {
     /// the head's crossable declared impl rows: interface-object TypeIds
     /// (the stated contract — the consumer proves nothing structurally)
     pub impls: Vec<TypeId>,
+    /// the re-export's ORIGIN is the declaring pkg's manifest-gated
+    /// surface (`core::reflect`) — the same origin law [`SurfaceFn`]'s
+    /// `gated_origin` spells; the importing unit binds the row only
+    /// when its OWN manifest declares the capability.
+    pub gated_origin: bool,
 }
 
 /// One exported trait declaration (trait impls may live in
@@ -169,14 +187,15 @@ pub struct SurfaceIface {
 /// `#<param>` placeholder rows; the consumer substitutes per
 /// instantiation and REQUESTS the bodies from the owner). Struct
 /// methods (no receiver) and instance methods ride the same row list;
-/// `params` excludes the receiver, `has_self` says which call shape
-/// the site lowers to (`Call` vs `CallM`).
+/// `params` IS the full signature — a receiver member's `params[0]` IS
+/// the receiver (the struct's self row: the struct's own row, or the
+/// `#Self` placeholder for a generic).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SurfaceInherent {
     /// the struct's type id, packed in the exporter's table
     pub target: TypeId,
-    /// the methods: name, argument types (receiver excluded), return,
-    /// fn local, and whether the first parameter is a receiver
+    /// the methods: the full signature (receiver included when the
+    /// member bears `self`), return, fn local
     pub methods: Vec<SurfaceMethod>,
 }
 
@@ -184,14 +203,14 @@ pub struct SurfaceInherent {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SurfaceMethod {
     pub name: IdentId,
+    /// the full signature — a receiver member's `params[0]` IS the
+    /// receiver
     pub params: Vec<TypeId>,
     pub ret: TypeId,
     /// the exporter's module-local fn id (a plain struct: the one
     /// compiled body; a generic struct: zero — bodies are per
     /// instantiation and ride the request machinery)
     pub local: u32,
-    /// instance method (receiver) vs struct method (no receiver)
-    pub has_self: bool,
     /// a generic method's own type parameters (`store.source<T>`) —
     /// the call site substitutes and the bodies ride the request
     /// machinery; empty for plain methods
@@ -220,7 +239,7 @@ pub struct SurfaceGenericFn {
     pub name: IdentId,
     /// the generic parameters, in declaration order
     pub params: Vec<IdentId>,
-    /// argument types, receivers excluded, placeholders spelled
+    /// argument types, placeholder rows spelled
     pub args: Vec<TypeId>,
     pub ret: TypeId,
     /// the DECLARING package's mount key for a `pub use` re-export row
@@ -228,6 +247,11 @@ pub struct SurfaceGenericFn {
     /// exporter owns the body (ordinary rows); `Some(name)` — the
     /// re-exporter names the unit that compiled the template.
     pub owner: Option<IdentId>,
+    /// the re-export's ORIGIN is the declaring pkg's manifest-gated
+    /// surface (`core::reflect`) — the same origin law [`SurfaceFn`]'s
+    /// `gated_origin` spells; the importing unit binds the row only
+    /// when its OWN manifest declares the capability.
+    pub gated_origin: bool,
 }
 
 /// One exported GENERIC body's template row (v22): the placeholder
@@ -950,7 +974,39 @@ pub const MAGIC: &[u8; 4] = b"RUTC";
 /// version error; the recipe is re-pack + re-tag + `rut install`
 /// re-pin ("stale bytes re-pack, they never load back"); std zips
 /// are source, they just re-compile.
-pub const VERSION: u32 = 35;
+/// v36: the one-signature law — the wire carries ONE signature shape.
+/// `params[0]` is the receiver: every signature table (`IfaceMethod`,
+/// `FuncCode`, `SurfaceMethod`) now spells the receiver as its first
+/// parameter where the member bears `self`, and the three redundant
+/// flag bytes (`IfaceMethod.has_self`, `FuncCode.is_method`,
+/// `SurfaceMethod.has_self`) leave the wire — no second encoding. The
+/// `CallM` opcode (tag 16) is WITHDRAWN with them (`Call` is the one
+/// direct call; the old tag answers `bad opcode` now, never
+/// re-meaninged — the v32 probe precedent): `a.x(y)` and `A::x(a, y)`
+/// lower to the same `Call`, the receiver `argv[0]`. A v35 artifact's
+/// signatures exclude the receiver, so every method signature would
+/// decode one parameter short. Refused with the standard version
+/// error; the recipe is re-pack + re-tag + `rut install` re-pin; std
+/// zips are source, they just re-compile.
+/// v37: the vocabulary amendment v3 — the raw type-id word is
+/// `__builtin_typeof` (the `typeid` spelling died), the type-position
+/// `typeof` lane is gone, and `core::ty::is_same_type` joins as the
+/// ungated static question. The WELL_KNOWN rows `typeid`/`typeof`
+/// left the table and the survivors renumbered dense (the v32
+/// deletion precedent): a v36 artifact's float-member ids (97..)
+/// would decode two rows off, so every stale artifact refuses with
+/// the standard version error; the recipe is re-pack + re-tag +
+/// `rut install` re-pin; std zips are source, they just re-compile.
+/// v38: the manifest gate's origin marker — the three re-export row
+/// kinds (`SurfaceFn`, `SurfaceGenericFn`, `SurfaceType`) gain one
+/// bool after their last field (`gated_origin`: the row's origin is
+/// the declaring pkg's manifest-gated surface, `core::reflect` — the
+/// importing unit binds it only when its OWN manifest declares the
+/// capability). A v37 artifact's rows decode without the bit, so
+/// every stale artifact refuses with the standard version error; the
+/// recipe is re-pack + re-tag + `rut install` re-pin; std zips are
+/// source, they just re-compile.
+pub const VERSION: u32 = 38;
 
 pub fn encode(prog: &Program) -> Vec<u8> {
     let mut e = Enc::default();
@@ -982,7 +1038,6 @@ pub fn encode(prog: &Program) -> Vec<u8> {
             e.u32(m.name.0);
             e.tys(&m.params);
             e.u32(m.ret);
-            e.u8(m.has_self as u8);
             e.u8(m.is_async as u8);
         }
     }
@@ -1068,7 +1123,6 @@ pub fn encode(prog: &Program) -> Vec<u8> {
         e.u32(f.name.0);
         e.tys(&f.params);
         e.u32(f.ret);
-        e.u8(f.is_method as u8);
         e.u32(f.n_captures);
         e.tys(&f.regs);
         e.u16s(&f.argv);
@@ -1239,6 +1293,12 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
             }
             None => e.u8(0),
         }
+        // v37: the declared type-parameter count (the compiler's own
+        // lane — the argv leads with one linked type id per parameter)
+        e.u32(f.type_params);
+        // v38: the manifest gate's origin bit (a re-export of a gated
+        // surface)
+        e.u8(f.gated_origin as u8);
     }
     // consts: raw scalar payloads (`ConstRaw` materializes them)
     e.u32(s.consts.len() as u32);
@@ -1290,6 +1350,9 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
         for imp in &t.impls {
             e.u32(*imp);
         }
+        // v38: the manifest gate's origin bit (a re-export of a gated
+        // surface)
+        e.u8(t.gated_origin as u8);
     }
     // exported generic fns: names + placeholder signatures (the bodies
     // ride the request machinery)
@@ -1310,6 +1373,9 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
             }
             None => e.u8(0),
         }
+        // v38: the manifest gate's origin bit (a re-export of a gated
+        // surface)
+        e.u8(g.gated_origin as u8);
     }
     // trait decls: keyed by the exporter's trait-table index
     e.u32(s.ifaces.len() as u32);
@@ -1322,7 +1388,6 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
             e.u32(m.name.0);
             e.tys(&m.params);
             e.u32(m.ret);
-            e.u8(m.has_self as u8);
             e.u8(m.is_async as u8);
         }
     }
@@ -1338,7 +1403,6 @@ fn encode_surface(e: &mut Enc, s: &Surface) {
             e.tys(&m.params);
             e.u32(m.ret);
             e.u32(m.local);
-            e.u8(m.has_self as u8);
             // v20: the designated-slot marker rides the row
             e.u8(m.marker);
             e.u32(m.generics.len() as u32);
@@ -1459,13 +1523,11 @@ pub fn decode(bytes: &[u8]) -> Result<Program, String> {
             let mname = interned(&mut d)?;
             let params = d.tys()?;
             let ret = d.u32()?;
-            let has_self = d.u8()? != 0;
             let is_async = d.u8()? != 0;
             methods.push(IfaceMethod {
                 name: mname,
                 params,
                 ret,
-                has_self,
                 is_async,
             });
         }
@@ -1531,7 +1593,6 @@ pub fn decode(bytes: &[u8]) -> Result<Program, String> {
         let fname = interned(&mut d)?;
         let params = d.tys()?;
         let ret = d.u32()?;
-        let is_method = d.u8()? != 0;
         let n_captures = d.u32()?;
         let regs = d.tys()?;
         let argv = d.u16s()?;
@@ -1576,7 +1637,6 @@ pub fn decode(bytes: &[u8]) -> Result<Program, String> {
             name: fname,
             params,
             ret,
-            is_method,
             n_captures,
             regs,
             argv,
@@ -1837,6 +1897,8 @@ fn decode_surface(
         let scope = if d.u8()? != 0 { Some(d.u16()?) } else { None };
         let is_async = d.u8()? != 0;
         let host = if d.u8()? != 0 { Some(name(d)?) } else { None };
+        let type_params = d.u32()?;
+        let gated_origin = d.u8()? != 0;
         s.funcs.push(SurfaceFn {
             name: fname,
             params,
@@ -1845,6 +1907,8 @@ fn decode_surface(
             scope,
             is_async,
             host,
+            type_params,
+            gated_origin,
         });
     }
     // consts
@@ -1895,6 +1959,7 @@ fn decode_surface(
         for _ in 0..nimpls {
             impls.push(d.u32()?);
         }
+        let gated_origin = d.u8()? != 0;
         s.type_exports.push(SurfaceType {
             name: tname,
             local,
@@ -1903,6 +1968,7 @@ fn decode_surface(
             scope,
             owner,
             impls,
+            gated_origin,
         });
     }
     // exported generic fns
@@ -1921,12 +1987,14 @@ fn decode_surface(
         }
         let ret = d.u32()?;
         let owner = if d.u8()? != 0 { Some(name(d)?) } else { None };
+        let gated_origin = d.u8()? != 0;
         s.fn_generics.push(SurfaceGenericFn {
             name: gname,
             params,
             args,
             ret,
             owner,
+            gated_origin,
         });
     }
     // trait decls
@@ -1942,13 +2010,11 @@ fn decode_surface(
             let mname = name(d)?;
             let params = d.tys()?;
             let ret = d.u32()?;
-            let has_self = d.u8()? != 0;
             let is_async = d.u8()? != 0;
             methods.push(IfaceMethod {
                 name: mname,
                 params,
                 ret,
-                has_self,
                 is_async,
             });
         }
@@ -1976,7 +2042,6 @@ fn decode_surface(
             }
             let ret = d.u32()?;
             let local = d.u32()?;
-            let has_self = d.u8()? != 0;
             // v20: the designated-slot marker — {0, 1} only since v31
             // (codes 2/3 are withdrawn, never re-meaninged; an artifact
             // that forced past the version byte still dies here, the
@@ -1996,7 +2061,6 @@ fn decode_surface(
                 params,
                 ret,
                 local,
-                has_self,
                 generics,
                 marker,
             });
@@ -2497,18 +2561,6 @@ fn encode_op(e: &mut Enc, op: &Op) {
             e.u16(*argc);
             e.u16(*dst);
         }
-        Op::CallM {
-            func,
-            argv_off,
-            argc,
-            dst,
-        } => {
-            e.u8(16);
-            e.u32(*func);
-            e.u32(*argv_off);
-            e.u16(*argc);
-            e.u16(*dst);
-        }
         Op::CallI {
             slot,
             argv_off,
@@ -2809,12 +2861,9 @@ fn decode_op(d: &mut Dec) -> Result<Op, String> {
             argc: d.u16()?,
             dst: d.u16()?,
         },
-        16 => Op::CallM {
-            func: d.u32()?,
-            argv_off: d.u32()?,
-            argc: d.u16()?,
-            dst: d.u16()?,
-        },
+        // tag 16 is WITHDRAWN (v36 — the `CallM` opcode; `Call` is the
+        // one direct call): the fall-through answers `bad opcode`,
+        // never re-meaninged (the v32 probe precedent)
         17 => Op::CallI {
             slot: d.u32()?,
             argv_off: d.u32()?,
@@ -3441,7 +3490,6 @@ mod tests {
                 name: sym::ITERATE,
                 params: vec![],
                 ret: TY_NIL,
-                has_self: true,
                 is_async: false,
             }],
         });
@@ -3449,7 +3497,6 @@ mod tests {
             name: main,
             params: vec![],
             ret: TY_I32,
-            is_method: false,
             n_captures: 0,
             regs: vec![TY_I32],
             argv: vec![],
@@ -3548,6 +3595,8 @@ mod tests {
             scope: None,
             is_async: false,
             host: None,
+            type_params: 0,
+            gated_origin: false,
         });
         // a host row: the async lane + the registration name (decl and
         // native modules only)
@@ -3559,6 +3608,8 @@ mod tests {
             scope: None,
             is_async: true,
             host: Some(p.interner.intern("rt::sleep")),
+            type_params: 0,
+            gated_origin: false,
         });
         p.surface.consts.push(SurfaceConst {
             name: pi,
@@ -3576,6 +3627,7 @@ mod tests {
             scope: None,
             owner: None,
             impls: Vec::new(),
+            gated_origin: false,
         });
         p.surface.ifaces.push(SurfaceIface {
             local: 0,
@@ -3585,7 +3637,6 @@ mod tests {
                 name: area,
                 params: vec![TY_I32],
                 ret: TY_NIL,
-                has_self: true,
                 is_async: false,
             }],
         });
@@ -3605,8 +3656,8 @@ mod tests {
     #[test]
     fn wire_roundtrip_carries_impls_and_flags() {
         // v29: the surface type row carries its declared impl rows,
-        // `IfaceMethod` its receiver/async flags, and the program its
-        // `type_impls` declaration pairs.
+        // `IfaceMethod` its receiver-first signature + async flag, and
+        // the program its `type_impls` declaration pairs.
         let mut p = sample();
         let point = p.interner.lookup("Point").unwrap();
         let shape = p.interner.lookup("Vec").unwrap();
@@ -3616,7 +3667,9 @@ mod tests {
             kind: TyKind::IfaceObj { iface_id: 0 },
         });
         let obj_packed = crate::id::pack(7, obj - boot_len());
-        p.ifaces[0].methods[0].has_self = true;
+        // the receiver IS params[0]: the interface member's receiver is
+        // its own object type
+        p.ifaces[0].methods[0].params = vec![obj_packed];
         p.ifaces[0].methods[0].is_async = true;
         p.type_impls.push((crate::id::pack(7, 0), 0));
         p.surface.types = p.types.types[boot_len() as usize..].to_vec();
@@ -3629,6 +3682,7 @@ mod tests {
             scope: None,
             owner: None,
             impls: vec![obj_packed],
+            gated_origin: false,
         });
         p.surface.ifaces.push(SurfaceIface {
             local: 0,
@@ -3636,9 +3690,8 @@ mod tests {
             generics: 0,
             methods: vec![IfaceMethod {
                 name: sym::ITERATE,
-                params: vec![],
+                params: vec![obj_packed],
                 ret: TY_NIL,
-                has_self: true,
                 is_async: true,
             }],
         });
@@ -3646,7 +3699,12 @@ mod tests {
         let q = decode(&encode(&p)).expect("decode");
         assert_eq!(q.type_impls, vec![(crate::id::pack(7, 0), 0)]);
         assert_eq!(q.surface.type_exports[0].impls, vec![obj_packed]);
-        assert!(q.surface.ifaces[0].methods[0].has_self);
+        // the receiver rides the signature: params[0] is the object row
+        assert_eq!(
+            q.ifaces[0].methods[0].params,
+            vec![obj_packed],
+            "the receiver is params[0]"
+        );
         assert!(q.surface.ifaces[0].methods[0].is_async);
         assert_eq!(q.surface, p.surface);
     }
@@ -3664,6 +3722,8 @@ mod tests {
             scope: None,
             is_async: false,
             host: None,
+            type_params: 0,
+            gated_origin: false,
         });
         assert!(decode(&encode(&p)).is_err(), "name id outside the interner");
 
@@ -3697,6 +3757,7 @@ mod tests {
             scope: None,
             owner: None,
             impls: Vec::new(),
+            gated_origin: false,
         });
         // the producer's law: the surface's names ARE the program's
         p.surface.names = p.interner.clone();
@@ -3728,6 +3789,7 @@ mod tests {
             scope: Some(crate::id::BOOT_SCOPE),
             owner: None,
             impls: Vec::new(),
+            gated_origin: false,
         });
         p.surface.names = p.interner.clone();
         let q = decode(&encode(&p)).expect("a boot-scoped alias is a lawful type export");

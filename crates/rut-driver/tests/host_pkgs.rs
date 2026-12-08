@@ -429,7 +429,6 @@ fn the_vm_new_join_refuses_an_unbound_thunk() {
         name: fname,
         params: vec![TY_STR],
         ret: TY_NIL,
-        is_method: false,
         n_captures: 0,
         regs: vec![],
         argv: vec![],

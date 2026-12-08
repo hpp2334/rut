@@ -19,7 +19,6 @@ pub struct FuncCode {
     pub name: IdentId,
     pub params: Vec<TypeId>,   // methods: params[0] is the receiver
     pub ret: TypeId,
-    pub is_method: bool,
     pub n_captures: u32,       // closure environment size
     pub regs: Vec<TypeId>,     // the register file's static types
     pub argv: Vec<Reg>,        // operand pool (below)
@@ -57,7 +56,9 @@ span into its own function's pool. Consequences:
   register file holds. The emitter rejects literals beyond that bound.
 - **Method calls fold the receiver into the pool as `argv[0]`**, so the
   span *is* the callee's parameter list and one uniform copy loop
-  transfers a frame — no special-cased slot zero.
+  transfers a frame — no special-cased slot zero. The one-signature
+  law says the same on the wire: every signature spells the receiver
+  as its first parameter, and there is one direct-call op.
 - The binary format serializes the pools ahead of the code; the verifier
   bounds-checks every span before execution.
 
@@ -82,7 +83,7 @@ machine):
 | compares | `EqI`…`GeI` (+`prim`), `EqF`…`GeF` | bools and codepoints ride the int slots |
 | equality on refs | `StrCmp` (content), `ArrayCmp` (content), `RefEq` (cell identity) | the `==` law's arms — records never reach here (a check-time refusal) |
 | control | `Jmp`, `Br`, `BrTable` | `BrTable` arms in the `labels` pool |
-| calls | `Call`, `CallM`, `CallI`, `CallFn`, `CallNat`, `Ret` | see below |
+| calls | `Call`, `CallI`, `CallFn`, `CallNat`, `Ret` | see below |
 | records | `NewCell`, `MakeRecord`, `GetF`, `SetF` | `MakeRecord` allocates + initializes every field in one op; field operands bake the field's `Repr` |
 | ownership | `Own` (payload copy; `bytes::from`'s lowering) | opcode 90 (`OnDrop`) is retired — cell-death code is the `[disposal]` marker, dispatched by the release path, not an op ([the Rc heap](rc-heap.md)) |
 | nullables | `MakeOpt` | `T -> ?T`: box into a one-slot cell (shares, never copies) |
@@ -100,8 +101,7 @@ Call ops:
 
 | op | meaning |
 |---|---|
-| `Call { func, argv, dst }` | direct call — free functions, struct construction, closure entries, and host thunks |
-| `CallM { func, argv, dst }` | direct method call; receiver is `argv[0]` |
+| `Call { func, argv, dst }` | the one direct call — free functions, struct methods (`a.m(..)` and the static spelling `A::m(a, ..)` alike: the receiver is `argv[0]` and arrives as the callee's `params[0]`), struct construction, closure entries, and host thunks |
 | `CallI { slot, argv, dst }` | interface itable call — the only path for interface-typed receivers: always dynamic, even when the receiver's exact struct is statically known |
 | `CallFn { fval, argv, dst }` | call through an `fn`-typed value (closures: two consecutive registers, `{ fn_ptr, env }`) |
 | `CallNat { nat, recv, argv, dst }` | internal native, `recv == NOREG` for free functions |
@@ -132,9 +132,10 @@ There is no `strcat` op and no template op.
 An op exists for exactly one of three reasons:
 
 1. **Nothing static.** What the type table answers is a constant, never an
-   op: `typeid T` folds at compile time. An array's length is runtime
-   state, so `.len()` is a fused native, not a constant. Hence no
-   `typeid` op.
+   op: the type question (`is_same_type<T, U>()`, over
+   `__builtin_typeof`'s folded ids) folds at compile time. An array's
+   length is runtime state, so `.len()` is a fused native, not a
+   constant. Hence no type-id op.
 2. **Nothing polymorphic, nothing named.** An interface-typed receiver gets
    exactly one op (`CallI`) through its itable. Slice-view indexing and
    `len` are ordinary calls through the view's engine impl. The
@@ -152,13 +153,14 @@ An op exists for exactly one of three reasons:
 
 ### The type question's lowering
 
-- `typeid T == typeid U` with both sides static spellings: a constant
-  — the checker folded it, no op runs. Inside a template-placeholder
-  body the comparison stays a runtime compare (two `Const` rows the
+- `is_same_type<T, U>()` with both type arguments concrete: a constant
+  — the checker folded it at the call, no op runs. Inside a
+  template-placeholder body the call rides the ordinary body, whose
+  comparison stays a runtime compare (two `Const` rows the
   materialization remaps per substitution); a closed-union generic is
   enumerated per member at pack time, where the fold is honest per
   member — the closed-union dispatch's shape (each member's body asks
-  `typeid T == typeid U` for its own union arm).
+  `is_same_type<T, U>()` for its own union arm).
 - `opaque::downcast<T>(o)` (yielding `?T`): `TidOf`; branch on the
   compare against `T`'s id; `Unbox` on the hit arm, a nil box on the
   miss. The check is visible dataflow — the compiler CSEs repeated checks,

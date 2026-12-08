@@ -74,14 +74,38 @@ impl Session {
         Session::default()
     }
 
+    /// THE ARCHIVE LANE's probe: does any mounted module ride a
+    /// COMPILED body? A graph over such a session mounts compiled
+    /// archives and remounts them — the identity law's lane (see
+    /// `GraphCompiler::will_pack`).
+    pub(crate) fn mounts_compiled(&self) -> bool {
+        self.modules
+            .values()
+            .any(|m| matches!(m.body, MountedBody::Compiled(_)))
+    }
+
     /// Mount a pkg. Its `spec` is a mount key — a bare package name or
     /// a content identity (`name@fp16`, a `deps/` group's key).
-    pub(crate) fn mount(&mut self, pkg: Mounted) -> Result<(), ManifestError> {
+    pub(crate) fn mount(&mut self, mut pkg: Mounted) -> Result<(), ManifestError> {
         if !valid_mount_key(&pkg.spec) {
             return Err(ManifestError(format!(
                 "`{}` is not a package name — expected `[a-zA-Z0-9_]+` or `name@<16 hex>`",
                 pkg.spec
             )));
+        }
+        // the core-only exemptions' identity law: a pkg claiming
+        // `core`/`core_host` gains the engine marker only by carrying
+        // the ENGINE tree's own bytes (the std cut and the store
+        // mirror do; a forged variant's fingerprint diverges and the
+        // variant mounts non-exempt — the gates treat it as what it
+        // is). The claim itself is never refused: the lanes are
+        // legitimate (the cut, the CDN artifact, a path dep), the
+        // forgery just never gains the raw rows.
+        if !pkg.engine_core
+            && (pkg.spec == crate::core::CORE_PKG || pkg.spec == crate::core::CORE_HOST_PKG)
+            && pkg.is_engine_tree()
+        {
+            pkg.engine_core = true;
         }
         self.modules.insert(pkg.spec.clone(), pkg);
         Ok(())

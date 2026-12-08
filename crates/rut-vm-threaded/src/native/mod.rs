@@ -90,7 +90,6 @@ op_handler!(h_arrsetf, op_arr_set_f);
 op_handler!(h_getf, op_getf);
 op_handler!(h_setf, op_setf);
 op_handler!(h_call, op_call);
-op_handler!(h_callm, op_call_m);
 op_handler!(h_calli, op_call_i);
 op_handler!(h_callfn, op_call_fn);
 op_handler!(h_callnat, op_call_nat);
@@ -163,7 +162,6 @@ fn table<M: Machine>() -> Table<M> {
     t[T_GETF as usize] = h_getf::<M>;
     t[T_SETF as usize] = h_setf::<M>;
     t[T_CALL as usize] = h_call::<M>;
-    t[T_CALLM as usize] = h_callm::<M>;
     t[T_CALLI as usize] = h_calli::<M>;
     t[T_CALLFN as usize] = h_callfn::<M>;
     t[T_CALLNAT as usize] = h_callnat::<M>;

@@ -611,14 +611,11 @@ pub struct Ctx<'a> {
     // decl tables
     pub enums: Vec<(IdentId, EnumDecl)>,
     pub datas: Vec<(IdentId, DataDecl)>,
-    /// the demand-recorded itable fills: every (concrete type ×
-    /// interface) pair a boxing site proved (the declaration admitted
-    /// the widen). build_vtables materializes one row per pair —
-    /// each interface member slot binding the concrete type's own
-    /// inherent member. Demand-driven (finiteness: keyed by the
-    /// spelled sites), never a registration scan.
-    pub iface_fills: Vec<(TypeId, u32)>,
-    pub iface_fill_set: std::collections::HashSet<(TypeId, u32)>,
+    /// the emitted (type, interface) declaration pairs — the ONE table
+    /// the vtable fill reads (`build_vtables` walks it wholesale, so a
+    /// declared pair fills its row even when no site ever boxes the
+    /// value as that interface)
+    pub type_impls: Vec<(TypeId, u32)>,
     /// used types' crossable declared impls (consumer-side iface ids)
     pub extern_type_impls: std::collections::HashMap<TypeId, Vec<u32>>,
     /// used generic templates' declared impl rows (iface-object TypeIds)
@@ -631,8 +628,6 @@ pub struct Ctx<'a> {
     /// for every exported generic so a factory-carried instantiation can
     /// find the inherent surface without a source spelling of the name
     pub extern_generic_templates: std::collections::HashMap<IdentId, TypeId>,
-    /// the emitted (type, interface) declaration pairs
-    pub type_impls: Vec<(TypeId, u32)>,
     /// the per-type memo behind [`Ctx::declared_impls`]
     decl_impls_cache: std::collections::HashMap<TypeId, Option<Vec<u32>>>,
     /// the interface bounds in scope for THIS unit's generic items
@@ -819,6 +814,17 @@ pub struct Ctx<'a> {
     /// inputs are this spec and the bound names' exporters
     /// ([`Ctx::extern_origins`]).
     pub own_spec: String,
+    /// This unit's manifest declares `builtin: { reflect: true }` — the
+    /// manifest gate's per-pkg key (the driver reads it off the
+    /// importing pkg's own manifest and carries it here). False closes
+    /// both spellings: the use lines (the driver's gate) and the
+    /// qualified dep-module walks (`Ctx::reflect_qualified_gate`).
+    pub builtin_reflect: bool,
+    /// THIS unit is the engine-mounted core tree (the embedded
+    /// constructors' marker, carried from the mount) — the core-only
+    /// exemptions' identity key: a pkg merely NAMED `core`/`core_host`
+    /// carries no marker and never gains the exemptions.
+    pub engine_core: bool,
     /// The module inputs (phase 3): the file layout + scope tree this
     /// compilation resolves against. Flat by default — a single-file
     /// package resolves exactly as before.
@@ -924,6 +930,7 @@ pub struct Ctx<'a> {
     /// compiles as a TEMPLATE (its substitution is the placeholder
     /// rows). `u32::MAX` outside the pass — no body is a template.
     pub template_first_fid: u32,
+
     /// The instantiation span currently resolving a generic record's
     /// template fields (the map key-admission deferral): while set, a
     /// concrete `map<bad-key, V>` is MINTED without diagnosing so
@@ -943,6 +950,10 @@ pub struct ExternFn {
     pub ret: TypeId,
     pub is_async: bool,
     pub host: Option<String>,
+    /// the row's declared TYPE parameters (`pub host fn f<T>()`): the
+    /// call spelling validates their count and the argv leads with one
+    /// linked type id per parameter. `params` are the VALUE signature.
+    pub type_params: u32,
 }
 
 /// A dep module bound by a use — the module's exported member rows,
@@ -1107,8 +1118,6 @@ impl<'a> Ctx<'a> {
             extern_consts: std::collections::HashMap::new(),
             extern_types: std::collections::HashMap::new(),
             extern_iface_decls: std::collections::HashMap::new(),
-            iface_fills: Vec::new(),
-            iface_fill_set: std::collections::HashSet::new(),
             extern_type_impls: std::collections::HashMap::new(),
             extern_generic_impls: std::collections::HashMap::new(),
             extern_generic_impl_params: std::collections::HashMap::new(),
@@ -1146,6 +1155,8 @@ impl<'a> Ctx<'a> {
             frame_yield_slot: std::collections::HashMap::new(),
             allow_uses: false,
             own_spec: String::new(),
+            builtin_reflect: false,
+            engine_core: false,
             mods: ModInputs::flat(),
             cur_mod: String::new(),
             use_sites: std::collections::HashMap::new(),
@@ -1189,6 +1200,66 @@ impl<'a> Ctx<'a> {
             let name = self.name(n).to_string();
             format!("`{name}` is not in scope — `use core::{{ {name} }}`")
         })
+    }
+
+    /// The `__builtin_*` namespace law: the compiler-internal words are
+    /// spellable only inside `core` and `core_host`. `Some(msg)` when
+    /// the name is a `__builtin_*` spelling outside them — the caller
+    /// puts it in place of its ordinary miss diagnostic (the keyword's
+    /// own lowering and every name terminal check it the same way).
+    pub fn builtin_spelling_err(&self, n: IdentId) -> Option<String> {
+        // the exemption follows the engine-mounted core tree's
+        // identity (see core_host_reflect_spelling_err) — never the
+        // spec string
+        if self.engine_core {
+            return None;
+        }
+        self.name(n).starts_with("__builtin_").then(|| {
+            "`__builtin_*` is a compiler builtin — only core and core_host may spell it".to_string()
+        })
+    }
+
+    /// The core_host reflect family's namespace law (the `__builtin_*`
+    /// law's twin): the raw identity rows are engine plumbing — the
+    /// spelling is core/core_host's alone (invariant 9: the u32 is the
+    /// compiler's/engine's internal representation). The manifest gate
+    /// governs `core::reflect`; this governs `core_host`'s
+    /// `reflect_*` family — a `builtin.reflect`-declared unit still
+    /// cannot spell the rows. `head` is the use row's spelled head
+    /// (`None` on a decl claim — a user's own `reflect_*` name is an
+    /// ordinary name).
+    pub fn core_host_reflect_spelling_err(&self, head: Option<&str>, n: IdentId) -> Option<String> {
+        if self.own_spec == "core" || self.own_spec == "core_host" {
+            return None;
+        }
+        let from_core_host = head.map(|h| h == "core_host").unwrap_or(false);
+        (from_core_host && self.name(n).starts_with("reflect_")).then(|| {
+            "`core_host::reflect_*` is engine plumbing — only core and core_host may spell it"
+                .to_string()
+        })
+    }
+
+    /// The manifest gate's qualified spellings (`core::reflect::..` — a
+    /// call or value head with NO `use` line): the same per-pkg gate
+    /// the use lines answer, keyed on this unit's own manifest
+    /// ([`Ctx::builtin_reflect`]). `Some(msg)` — the gate diagnostic —
+    /// when the head names the core pkg, the path names its `reflect`
+    /// module, and the pkg has not declared the capability. Declared
+    /// (or any other path) walks as usual.
+    pub fn reflect_qualified_gate(
+        &self,
+        head: IdentId,
+        path: &[rut_ast::PathSeg],
+    ) -> Option<String> {
+        if self.builtin_reflect || self.name(head) != "core" {
+            return None;
+        }
+        path.iter()
+            .any(|s| self.name(s.name.ident) == "reflect")
+            .then(|| {
+                "`core::reflect` is not in scope — declare `builtin: { reflect: true }` in rut.jsonc"
+                    .to_string()
+            })
     }
 
     // ---- file-module resolution helpers (phase 3) ----
@@ -2103,14 +2174,15 @@ impl<'a> Ctx<'a> {
     /// placeholder call): a FuncCode with no body and no host — the
     /// stub shape the mirror law already uses — recorded for the
     /// wire's `TemplateRow`. The link-side materialization resolves the
-    /// stub against the concrete argument's own inherent surface.
+    /// stub against the concrete argument's own inherent surface. The
+    /// stub's signature IS the bound member's — receiver included (the
+    /// one-signature law).
     pub fn mint_member_stub(
         &mut self,
         param: TypeId,
         member: IdentId,
         params: Vec<TypeId>,
         ret: TypeId,
-        is_method: bool,
     ) -> u32 {
         let pname = self
             .template_params
@@ -2124,7 +2196,6 @@ impl<'a> Ctx<'a> {
             name: fname,
             params,
             ret,
-            is_method,
             n_captures: 0,
             regs: vec![],
             argv: vec![],
@@ -2260,6 +2331,32 @@ impl<'a> Ctx<'a> {
     }
     pub fn find_alias(&self, name: IdentId) -> Option<&AliasDecl> {
         self.aliases.iter().find(|a| a.name == name)
+    }
+
+    /// Does a surface inherent row's `params[0]` spell the receiver?
+    /// The one-signature law: the wire carries no flag — a receiver
+    /// member's first parameter IS the receiver, spelled as the
+    /// struct's self row (the struct's own row, or the `#Self`
+    /// placeholder for a generic). A static member spells a plain
+    /// parameter there.
+    pub fn surface_method_takes_self(
+        &self,
+        target: TypeId,
+        m: &rut_core::binary::SurfaceMethod,
+    ) -> bool {
+        let Some(&p0) = m.params.first() else {
+            return false;
+        };
+        if p0 == target {
+            return true;
+        }
+        // the generic struct's `#Self` placeholder row (the same mint
+        // `param_placeholder` spells — an empty record named `#Self`)
+        matches!(self.types.kind(p0), TyKind::Data { fields } if fields.is_empty())
+            && self
+                .interner
+                .lookup("#Self")
+                .is_some_and(|id| self.types.type_at(p0).name == id)
     }
 
     /// this unit's own pkg spec. Every definition in the unit is the
@@ -2549,18 +2646,6 @@ impl<'a> Ctx<'a> {
                 .elems
                 .iter()
                 .any(|e| self.mentions_any(*e, env)),
-            TyRef::Typeof(h) => {
-                // the operand names a decl: a path's segments (and their
-                // generic arguments) are what could rebind; any other
-                // shape diagnoses at resolution — stay env-dependent
-                match h.get(self.ast).expr {
-                    ExprRef::Path(ph) => ph.get(self.ast).segs.iter().any(|seg| {
-                        env.iter().any(|(g, _)| *g == seg.name.ident)
-                            || seg.generics.iter().any(|g| self.mentions_any(*g, env))
-                    }),
-                    _ => true,
-                }
-            }
         }
     }
 
@@ -2615,527 +2700,9 @@ impl<'a> Ctx<'a> {
                 let et = self.resolve_sig_ty_deep(h.get(self.ast).elem, env, self_ty);
                 return self.mk_array(et);
             }
-            TyRef::Typeof(h) => {
-                // the vocabulary law: `typeof e`'s operand is
-                // type-checked but never evaluated — the answer is the
-                // operand's own type under this env (generic bodies
-                // substitute per instantiation through `env`)
-                let (e, sp) = {
-                    let n = h.get(self.ast);
-                    (n.expr, n.span)
-                };
-                return self.typeof_operand_ty(e, env, sp);
-            }
             _ => {}
         }
         self.resolve_type(node, env)
-    }
-
-    // ---- the typeof vocabulary ----
-
-    /// `typeof e`'s one answer: the operand NAMES a decl and the
-    /// decl's own type (under the current env) is the answer — a
-    /// single name (a fn value, a module const), a member path
-    /// (`Point::new`, `Color::Red`), or a qualified decl path
-    /// (`layout::LIMIT`). Every door here is a read: nothing emits,
-    /// nothing runs. Anything that would compute (a call, a lambda, an
-    /// operator) diagnoses — the operand names, it never evaluates.
-    pub(crate) fn typeof_operand_ty(
-        &mut self,
-        expr: ExprRef,
-        env: &[(IdentId, TypeId)],
-        sp: Span,
-    ) -> TypeId {
-        let ExprRef::Path(ph) = expr else {
-            self.err(
-                sp,
-                "`typeof` names a decl — its operand is a name or a member path \
-                 (`typeof f`, `typeof Point::new`), never something that runs",
-            );
-            return TY_ERR;
-        };
-        let segs = ph.get(self.ast).segs.clone();
-        // the leaf's own type arguments are a call-site shape, not a
-        // name (`Vec<i64>` is a type spelling)
-        if segs.last().is_some_and(|s| !s.generics.is_empty()) {
-            self.err(
-                sp,
-                "`typeof` names a decl — its operand spells no type arguments",
-            );
-            return TY_ERR;
-        }
-        match segs.len() {
-            1 => self.typeof_name(&segs[0], env, sp),
-            _ => self.typeof_path(&segs, env, sp),
-        }
-    }
-
-    /// one bare name: the current module's fn value or const, the
-    /// own-package use binding between, then the imported fn/const —
-    /// the same doors the value path reads, minus the value's mint.
-    fn typeof_name(&mut self, seg: &PathSeg, env: &[(IdentId, TypeId)], sp: Span) -> TypeId {
-        let name = seg.name.ident;
-        let n = self.name(name).to_string();
-        // the enclosing unit's fn
-        if self.fn_is_here(name) {
-            let fnode = self
-                .fn_nodes
-                .iter()
-                .find(|(nm, _)| *nm == name)
-                .map(|(_, nd)| *nd)
-                .expect("fn_is_here answered");
-            return self.typeof_fn_value(name, fnode, sp);
-        }
-        // an own-package use binding: the TARGET module's fn or const
-        // (the crossing predicate gates)
-        if let Some(target) = self.own_use_target(name) {
-            if let Some(fnode) = self.fn_in(&target, name) {
-                let from = self.cur_mod.clone();
-                let vis = fnode.get(self.ast).vis();
-                if !self.vis_crosses(&from, &target, vis) {
-                    self.err(
-                        sp,
-                        format!(
-                            "`{target}::{n}` — {}",
-                            self.vis_hint(name, &from, &target, vis)
-                        ),
-                    );
-                    return TY_ERR;
-                }
-                return self.typeof_fn_value(name, fnode, sp);
-            }
-            if let Some((_, ty_node, _, lvis)) = self.const_in(&target, name) {
-                let from = self.cur_mod.clone();
-                if !self.vis_crosses(&from, &target, lvis) {
-                    self.err(
-                        sp,
-                        format!(
-                            "`{target}::{n}` — {}",
-                            self.vis_hint(name, &from, &target, lvis)
-                        ),
-                    );
-                    return TY_ERR;
-                }
-                return ty_node
-                    .map(|t| self.resolve_sig_ty_deep(t, env, None))
-                    .unwrap_or(TY_I32);
-            }
-        }
-        // an imported fn: the exporter's own signature
-        if let Some(ef) = self.extern_fn(name).cloned() {
-            if ef.is_async {
-                self.err(
-                    sp,
-                    format!("`{n}` is async — async fns have no value in this build"),
-                );
-                return TY_ERR;
-            }
-            return self.mk_fn_ty(ef.params, ef.ret);
-        }
-        // a used GENERIC fn has no monomorphic value (the value lane's
-        // refusal, spelled for the annotation)
-        if self.extern_generic_fn(name).is_some() {
-            self.err(
-                sp,
-                format!("`{n}` is generic — generic fns have no value without type arguments"),
-            );
-            return TY_ERR;
-        }
-        // the module's own const (a bare name resolves in the current
-        // module only — a sibling's name diagnoses with its home)
-        if let Some((_, ty_node, init, _)) = self.find_module_const(name).cloned() {
-            let home = self.mod_of(init.span(self.ast));
-            if home != self.cur_mod {
-                let q = home.replace('/', "::");
-                self.err(
-                    sp,
-                    format!(
-                        "`{n}` is declared in module `{home}` — bind it with `use {q}::{{ {n} }}` (or qualify: `{q}::{n}`)"
-                    ),
-                );
-                return TY_ERR;
-            }
-            return ty_node
-                .map(|t| self.resolve_sig_ty_deep(t, env, None))
-                .unwrap_or(TY_I32);
-        }
-        // a mounted dep's const
-        if let Some((ty, _)) = self.extern_const(name) {
-            return ty;
-        }
-        self.err(sp, format!("unknown name `{n}`"));
-        TY_ERR
-    }
-
-    /// the fn VALUE's type — `fn(params) -> ret` — read off a free-fn
-    /// decl. The fn-value lane's own answer minus the mint: `typeof f`
-    /// reads the signature, it never binds a body.
-    fn typeof_fn_value(&mut self, name: IdentId, fnode: Handle<FnNode>, sp: Span) -> TypeId {
-        let fd = fnode.get(self.ast).clone();
-        let n = self.name(name).to_string();
-        if fd.is_async() {
-            self.err(
-                sp,
-                format!("`{n}` is async — call it; async fns have no value in this build"),
-            );
-            return TY_ERR;
-        }
-        if !fd.generics.is_empty() {
-            self.err(
-                sp,
-                format!(
-                    "`{n}` is generic — call it (spelling the type arguments there); a bare fn path has none to give"
-                ),
-            );
-            return TY_ERR;
-        }
-        let mut ptys = Vec::new();
-        for p in &fd.params {
-            if let Some(t) = self.param_ty(*p) {
-                ptys.push(self.resolve_sig_ty_deep(t, &[], None));
-            }
-        }
-        let ret = fd
-            .ret
-            .map(|r| self.resolve_sig_ty_deep(r, &[], None))
-            .unwrap_or(TY_NIL);
-        self.mk_fn_ty(ptys, ret)
-    }
-
-    /// a multi-segment operand: a child-mod walk (`m::CONST`,
-    /// `m::T::member`) or a member pair in the current module
-    /// (`T::member`, `Color::Red`).
-    fn typeof_path(&mut self, segs: &[PathSeg], env: &[(IdentId, TypeId)], sp: Span) -> TypeId {
-        let from = self.cur_mod.clone();
-        // a child-mod head extends the walk (the qualified decl path)
-        if let Some(mut m) = self.resolve_mod_head(&from, segs[0].name.ident) {
-            for (i, seg) in segs.iter().enumerate().skip(1) {
-                if let Some((path, _)) = self
-                    .mods
-                    .scopes
-                    .get(&m)
-                    .and_then(|s| s.children.get(self.name(seg.name.ident)))
-                {
-                    m = path.clone();
-                    continue;
-                }
-                if i == segs.len() - 2 {
-                    return self.typeof_member_in(&m, &segs[i], &segs[i + 1], env, sp);
-                }
-                if i == segs.len() - 1 {
-                    return self.typeof_leaf_in(&m, seg, env, sp);
-                }
-                self.err(
-                    sp,
-                    format!(
-                        "`{}` is not a module under `{}` — only `mod` children extend a qualified path",
-                        self.name(seg.name.ident),
-                        m
-                    ),
-                );
-                return TY_ERR;
-            }
-            self.err(sp, "a module is not a value — `typeof` names a decl");
-            return TY_ERR;
-        }
-        // a dep module of a use binding (`math::PI`): the leaf answers
-        // among the module's exported consts (fns have no bare value)
-        if let Some(dm) = self.extern_mod(segs[0].name.ident) {
-            let mut m = dm;
-            for seg in segs.iter().take(segs.len() - 1).skip(1) {
-                match m.children.get(&seg.name.ident).cloned() {
-                    Some(child) => m = child,
-                    None => {
-                        self.err(
-                            sp,
-                            format!(
-                                "`{}` is not a module of `{}` — only `pub mod` children extend a dep module path",
-                                self.name(seg.name.ident),
-                                self.name(segs[0].name.ident)
-                            ),
-                        );
-                        return TY_ERR;
-                    }
-                }
-            }
-            let name = segs[segs.len() - 1].name.ident;
-            if let Some(&(ty, _)) = m.consts.get(&name) {
-                return ty;
-            }
-            if m.fns.contains_key(&name) {
-                self.err(
-                    sp,
-                    format!(
-                        "`{}` is a fn — call it, never name it bare (a fn's type is spelled `fn(..) -> ..`)",
-                        self.name(name)
-                    ),
-                );
-                return TY_ERR;
-            }
-            self.err(sp, format!("unknown name `{}`", self.name(name)));
-            return TY_ERR;
-        }
-        // `T::member` in the current module
-        if segs.len() == 2 {
-            return self.typeof_member_in(&from, &segs[0], &segs[1], env, sp);
-        }
-        self.err(
-            sp,
-            format!(
-                "unknown name `{}`",
-                segs.iter()
-                    .map(|s| self.name(s.name.ident).to_string())
-                    .collect::<Vec<_>>()
-                    .join("::")
-            ),
-        );
-        TY_ERR
-    }
-
-    /// the leaf of a qualified decl path in module `m`: a fn value or
-    /// a const (the crossing predicate gates); a TYPE name is not a
-    /// value — the value lane's diagnostic stands.
-    fn typeof_leaf_in(
-        &mut self,
-        m: &str,
-        seg: &PathSeg,
-        env: &[(IdentId, TypeId)],
-        sp: Span,
-    ) -> TypeId {
-        let from = self.cur_mod.clone();
-        let name = seg.name.ident;
-        let n = self.name(name).to_string();
-        if let Some(fnode) = self.fn_in(m, name) {
-            let vis = fnode.get(self.ast).vis();
-            if !self.vis_crosses(&from, m, vis) {
-                self.err(
-                    sp,
-                    format!("`{m}::{n}` — {}", self.vis_hint(name, &from, m, vis)),
-                );
-                return TY_ERR;
-            }
-            return self.typeof_fn_value(name, fnode, sp);
-        }
-        if let Some((_, ty_node, _, lvis)) = self.const_in(m, name) {
-            if !self.vis_crosses(&from, m, lvis) {
-                self.err(
-                    sp,
-                    format!("`{m}::{n}` — {}", self.vis_hint(name, &from, m, lvis)),
-                );
-                return TY_ERR;
-            }
-            return ty_node
-                .map(|t| self.resolve_sig_ty_deep(t, env, None))
-                .unwrap_or(TY_I32);
-        }
-        if self.enum_in(m, name).is_some() || self.data_in(m, name).is_some() {
-            self.err(
-                sp,
-                format!(
-                    "`{n}` is a type — a `typeof` operand names a value (`typeof {n}::new`), not a type"
-                ),
-            );
-            return TY_ERR;
-        }
-        self.err(sp, format!("unknown name `{m}::{n}`"));
-        TY_ERR
-    }
-
-    /// the member pair (`Color::Red`, `T::m` — also under a walked
-    /// module, `m::T::m`): the enum variant namespace keeps precedence
-    /// (a variant IS the enum's value), then the struct's member — the
-    /// one projection the call/value lanes share, read-only here.
-    fn typeof_member_in(
-        &mut self,
-        m: &str,
-        head: &PathSeg,
-        member: &PathSeg,
-        env: &[(IdentId, TypeId)],
-        sp: Span,
-    ) -> TypeId {
-        let from = self.cur_mod.clone();
-        let base = head.name.ident;
-        let mname = member.name.ident;
-        // the head available exactly where the value lane's is
-        if let Some(home) = self.type_home(base) {
-            if home != self.cur_mod {
-                let q = home.replace('/', "::");
-                let prefix = if q.is_empty() {
-                    String::new()
-                } else {
-                    format!("{q}::")
-                };
-                self.err(
-                    sp,
-                    format!(
-                        "`{}` is declared in module `{home}` — bind it with `use {q}::{{ {} }}` (or qualify: `{}{}::{}`)",
-                        self.name(base),
-                        self.name(base),
-                        prefix,
-                        self.name(base),
-                        self.name(mname),
-                    ),
-                );
-                return TY_ERR;
-            }
-        }
-        // the enum variant namespace first
-        let enum_hit = if m == self.cur_mod {
-            self.enum_here(base)
-        } else {
-            self.enum_in(m, base)
-        };
-        if let Some(e) = enum_hit {
-            if !head.generics.is_empty() || !member.generics.is_empty() {
-                self.err(sp, "generic paths are not supported in this build");
-                return TY_ERR;
-            }
-            if !self.vis_crosses(&from, m, e.vis) {
-                self.err(
-                    sp,
-                    format!(
-                        "`{m}::{}` — {}",
-                        self.name(base),
-                        self.vis_hint(base, &from, m, e.vis)
-                    ),
-                );
-                return TY_ERR;
-            }
-            if e.members.contains(&mname) {
-                return e.ty;
-            }
-            // NOT a variant — the member lane answers below
-        }
-        // an interface head: members are signatures, never a value
-        if self.find_iface(base).is_some() {
-            self.err(
-                sp,
-                format!(
-                    "`{}` is an interface — its members are signatures; call one on a value (`x.{}(..)`)",
-                    self.name(base),
-                    self.name(mname)
-                ),
-            );
-            return TY_ERR;
-        }
-        // the struct's member: the head's spelled generics are the
-        // instantiation, the member's own binders ride the site
-        let d = if m == self.cur_mod {
-            self.data_here(base)
-        } else {
-            self.data_in(m, base)
-        };
-        let Some(d) = d else {
-            self.err(
-                sp,
-                format!("unknown name `{}::{}`", self.name(base), self.name(mname)),
-            );
-            return TY_ERR;
-        };
-        if !self.vis_crosses(&from, m, d.vis) {
-            self.err(
-                sp,
-                format!(
-                    "`{m}::{}` — {}",
-                    self.name(base),
-                    self.vis_hint(base, &from, m, d.vis)
-                ),
-            );
-            return TY_ERR;
-        }
-        let Some((_, mnode)) = d.methods.iter().find(|(nm, _)| *nm == mname).cloned() else {
-            self.err(
-                member.name.span,
-                format!(
-                    "no member `{}` on struct `{}`",
-                    self.name(mname),
-                    self.name(base)
-                ),
-            );
-            return TY_ERR;
-        };
-        let md = mnode.get(self.ast).clone();
-        // the member dial, exactly as on a call
-        if let Some(msg) = self.member_vis_err(base, mnode.span(self.ast), mname, md.vis()) {
-            self.err(sp, msg);
-            return TY_ERR;
-        }
-        if md.is_async() {
-            self.err(
-                sp,
-                format!(
-                    "`{}::{}` is async — async methods have no value in this build",
-                    self.name(base),
-                    self.name(mname)
-                ),
-            );
-            return TY_ERR;
-        }
-        // the value grammar cannot spell member generics — a generic
-        // member has no value (the call form is the one spelling)
-        if !md.generics.is_empty() {
-            let binders = md
-                .generics
-                .iter()
-                .map(|g| self.name(*g).to_string())
-                .collect::<Vec<_>>()
-                .join(", ");
-            self.err(
-                member.name.span,
-                format!(
-                    "`{}::{}` is generic — a generic member has no value; call it with its type arguments (`{}::{}<{}>(..)`)",
-                    self.name(base),
-                    self.name(mname),
-                    self.name(base),
-                    self.name(mname),
-                    binders,
-                ),
-            );
-            return TY_ERR;
-        }
-        // the head's instantiation: the spelled generics (resolved
-        // under the current env — generic bodies substitute), the
-        // declared arity exact
-        let args: Vec<TypeId> = head
-            .generics
-            .iter()
-            .map(|&g| self.resolve_sig_ty_deep(g, env, None))
-            .collect();
-        let self_ty = if d.generics.is_empty() {
-            d.ty
-        } else {
-            if args.len() != d.generics.len() {
-                self.err(
-                    sp,
-                    format!(
-                        "`{}` takes {} type arguments — found {}",
-                        self.name(base),
-                        d.generics.len(),
-                        args.len()
-                    ),
-                );
-                return TY_ERR;
-            }
-            self.mk_data_inst(base, args.clone(), sp)
-        };
-        // the substitution IS (param -> arg); a non-generic head
-        // carries none
-        let subst: Vec<(IdentId, TypeId)> = d.generics.iter().copied().zip(args).collect();
-        let mut ptys = Vec::with_capacity(md.params.len());
-        for p in &md.params {
-            ptys.push(if self.is_self_param(*p) {
-                self_ty
-            } else {
-                self.param_ty(*p)
-                    .map(|t| self.resolve_sig_ty_deep(t, &subst, Some(self_ty)))
-                    .unwrap_or(TY_I32)
-            });
-        }
-        let ret = md
-            .ret
-            .map(|r| self.resolve_sig_ty_deep(r, &subst, Some(self_ty)))
-            .unwrap_or(TY_NIL);
-        self.mk_fn_ty(ptys, ret)
     }
 
     /// global trait-method slot id (assigned per trait

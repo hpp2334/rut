@@ -32,33 +32,12 @@ fn is_numeric_prim(s: &str) -> bool {
     )
 }
 
-/// Can this token begin a type? The `typeid` operand's gate — the
-/// anchored malformed-operand error fires when it cannot.
+/// Can this token begin a type? The `__builtin_typeof` operand's gate —
+/// the anchored malformed-operand error fires when it cannot.
 fn tok_starts_type(t: &Tok) -> bool {
     matches!(
         t,
         Tok::Ident(_) | Tok::Question | Tok::LBracket | Tok::LParen
-    )
-}
-
-/// Can this token begin an expression? The `typeof` operand's gate —
-/// the allowlist mirrors the atom frame's primaries (ident heads cover
-/// the keyword-driven atoms: `when (`, `if (`, `fn (`, `self`, `Self`,
-/// `nil`, `await`, `async {`).
-pub(crate) fn tok_starts_expr(t: &Tok) -> bool {
-    matches!(
-        t,
-        Tok::Ident(_)
-            | Tok::Int(..)
-            | Tok::Float(..)
-            | Tok::Str(_)
-            | Tok::RawStr(_)
-            | Tok::Bool(_)
-            | Tok::FStr(_)
-            | Tok::LParen
-            | Tok::LBracket
-            | Tok::Minus
-            | Tok::Bang
     )
 }
 
@@ -450,7 +429,7 @@ enum AtomStage {
     PathColons {
         segs: Vec<PathSeg>,
     },
-    /// `typeid` — waiting for its one TYPE operand
+    /// `__builtin_typeof` — waiting for its one TYPE operand
     TypeidTy {
         /// the keyword's own span — the anchored parse error's extent
         lo: Span,
@@ -666,24 +645,23 @@ impl AtomFrame {
                     self.stage = AtomStage::AsyncBody { lo };
                     return Step::Push(Frame::Block(BlockFrame::strict(p)));
                 }
-                // `typeid T` — the type-identity value: one TYPE operand
-                // (no call form; the operand is the type grammar itself)
-                if name == "typeid" {
+                // `__builtin_typeof T` — the raw type-id value (a `u32`,
+                // folded at compile time; the `__builtin_*` namespace
+                // law gates the spelling to core/core_host): one TYPE
+                // operand (no call form; the operand is the type
+                // grammar itself)
+                if name == "__builtin_typeof" {
                     p.bump();
                     if !tok_starts_type(p.tok()) {
                         let found = p.peek(0).describe();
-                        p.err(sp, format!("`typeid` needs a type operand — found {found}"));
+                        p.err(
+                            sp,
+                            format!("`__builtin_typeof` needs a type operand — found {found}"),
+                        );
                         return Step::Pop(Done::Failed);
                     }
                     self.stage = AtomStage::TypeidTy { lo: sp };
                     return Step::Push(Frame::Type(TypeFrame::new(p)));
-                }
-                // `typeof` is a type-position operator — value position
-                // is the misplacement the vocabulary law diagnoses
-                if name == "typeof" {
-                    p.err(sp, "`typeof` is a type, not a value — use `typeid`");
-                    p.bump();
-                    return Step::Pop(Done::Failed);
                 }
                 p.bump();
                 let first = PathSeg {
@@ -1343,7 +1321,7 @@ impl AtomFrame {
                     unreachable!("atom frame received an expr inside the async body")
                 }
                 AtomStage::TypeidTy { .. } => {
-                    unreachable!("atom frame received an expr inside the typeid operand")
+                    unreachable!("atom frame received an expr inside the type operand")
                 }
                 AtomStage::Paren {
                     first,
@@ -1491,8 +1469,9 @@ impl AtomFrame {
                     self.dotcall_failed_partial(p)
                 }
                 AtomStage::Record { .. } => self.struct_failed(p),
-                // a `typeid` whose type operand failed mid-parse: the
-                // child frame already diagnosed — the failure propagates
+                // a `__builtin_typeof` whose type operand failed
+                // mid-parse: the child frame already diagnosed — the
+                // failure propagates
                 AtomStage::TypeidTy { .. } => Step::Pop(Done::Failed),
                 _ => Step::Pop(Done::Failed),
             },

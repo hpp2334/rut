@@ -100,8 +100,9 @@ offset  field
   interface objects, `opaque`, fn types, `?T`, trace, `Weak<T>`.
 - **Const tags**: `0` i64, `1` f64, `2` bool, `4` str, `5` type id.
   Retired tags fail decode loudly rather than being reinterpreted.
-- **Funcs** serialize in full: name, param/ret types, `is_method`,
-  capture count, the typed register table, both operand pools, the op
+- **Funcs** serialize in full: name, param/ret types (the
+  one-signature law: a method's `params[0]` IS the receiver), capture
+  count, the typed register table, both operand pools, the op
   stream, the span table, the parallel `(line, col)` position table, and
   the host-fn binding id when the function is a bodyless thunk.
 - **Instantiation ledger**: the owner-anchored identity of every
@@ -122,7 +123,9 @@ offset  field
   exports carry their parameter names in order and their declared impl
   rows — interface-object rows the exporter could cross), interface
   declarations (`SurfaceIface` — every module publishes the interfaces
-  it declares, its members carrying receiver/`async` flags; a consumer
+  it declares, its members carrying the full signatures (the
+  one-signature law: a receiver member's `params[0]` IS the receiver —
+  the interface's own object type — plus the `async` flag; a consumer
   links them into one merged table), the
   inherent method surfaces (the linkable-classes phase's one row per
   struct with methods), and the native rows with their ambient bits.
@@ -130,7 +133,10 @@ offset  field
   a type implements an interface only by being in that table, so the
   surface's impl rows and the linked table are the declaration, never
   an interface-registration side channel. Names are ids into the name table
-  above; decode rejects any id its tables cannot resolve.
+  above; decode rejects any id its tables cannot resolve. The inherent
+  method rows spell the full signature too — a receiver member's
+  `params[0]` IS the receiver (the struct's self row, or the `#Self`
+  placeholder for a generic).
 - **Versioning policy**: the version `u32` must equal the toolchain's
   exactly — there is no migration or best-effort decode. A byte that
   changes observable behavior bumps the version; artifacts from older
@@ -172,10 +178,10 @@ the boot table — the fixed primitive prefix — is shared by
 every module, and each module's remaining types append after it. Every
 type id reachable from a type descriptor, interface signature, constant,
 function signature, or op operand is remapped at link, and
-`typeid T` constants rebase with everything else.
+`__builtin_typeof T` constants rebase with everything else.
 
-`typeid T` values are `u32`, comparable, and unique per *instantiated*
-type within a VM run: `[f32]` ≠ `[f64]`, `[?i32]` ≠ `[i32]` (the
+The raw type-id values are `u32`, comparable, and unique per
+*instantiated* type within a VM run: `[f32]` ≠ `[f64]`, `[?i32]` ≠ `[i32]` (the
 element type is part of the identity), and `Point` = `Point`
 across modules — identity is assigned at link
 ([Reified types and layout](reified-types.md)).
@@ -188,11 +194,10 @@ across modules — identity is assigned at link
   itable slot lands on the same global table.
 - Interface-member slots are a global table of `(iface, member)` pairs;
   vtables are per-type sparse maps slot → function id, merged at link.
-  The slots a type fills are decided at its boxing sites — the
-  boundaries where the declaration admitted the value — and reach every
-  call site from there. A type that never crosses an interface-typed
-  boundary fills nothing; the declared `type_impls` pairs remain the
-  conformance truth (the reflection door reads them; see
+  The slots a type fills follow its declarations — every declared
+  `(type × interface)` pair fills its row, and the linker refuses a
+  declared pair whose row is unfilled. The declared `type_impls` pairs
+  remain the conformance truth (the reflection door reads them; see
   [Reified types and layout](reified-types.md)).
 
 ## Verification (load time)
@@ -227,13 +232,13 @@ error: module `const` initializers must be load-time expressions — literals on
 ```
 
 An operator, an enum member, a record literal, an array literal,
-`typeid T`, or `[v; n]` is refused there; a call to a
+or `[v; n]` is refused there; a call to a
 user function is the same compile error — there is no deferred
 evaluation. The literal that survives becomes a constant-pool entry at
 emit.
 
-`typeid T`, wherever it is spelled, never executes: it folds to a
-constant from the type table. `debug` position folding and trace
+`__builtin_typeof T`, wherever it is spelled (core/core_host only),
+never executes: it folds to a constant from the type table. `debug` position folding and trace
 symbolication are covered in
 [Diagnostics, traces, and symbolication](diagnostics.md).
 

@@ -263,7 +263,6 @@ mod tests {
             name: IdentId(0),
             params: Vec::new(),
             ret: TY_NIL,
-            is_method: false,
             n_captures: 0,
             regs: reg_ty.to_vec(),
             argv: Vec::new(),

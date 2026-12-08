@@ -65,6 +65,12 @@ pub struct HostRow {
     pub params: Vec<rut_core::types::TypeId>,
     pub ret: rut_core::types::TypeId,
     pub is_async: bool,
+    /// the row's declared TYPE parameters (`pub host fn f<T>()`) —
+    /// the compiler's own lane. The wire `params` lead with one `u32`
+    /// per type parameter (the linked type id crosses prepended), so
+    /// the engine binding's Rust shape is unchanged; this count tells
+    /// the surface builder how many of `params` those are.
+    pub type_params: usize,
 }
 
 impl HostRow {
@@ -152,15 +158,62 @@ pub struct Mounted {
     /// or the walk's own root). Pure diagnostic data: the uses
     /// diagnostic's later "pulled by `a`" clause reads it.
     pub mounted_by: Option<String>,
+    /// This pkg IS the engine-mounted core tree — set by the embedded
+    /// constructors alone ([`crate::core::core_pkg`] /
+    /// [`crate::core::core_host_pkg`]). The core-only exemptions'
+    /// identity key: a pkg merely NAMED `core`/`core_host` carries no
+    /// marker, the mount law refuses the claim, and the gates read the
+    /// marker — never the user-controlled spec string.
+    pub engine_core: bool,
 }
 
 impl Mounted {
-    /// The same pkg under another name — the mount lanes re-key their
-    /// yield to the name they mount it under (a walked pkg by its
-    /// spec, a root by the manifest's `name`). The archive groups
-    /// ride the per-row law: a SOURCE group stages under its dep
-    /// row's own key, a COMPILED group's walked yield mounts verbatim
-    /// (the identity keys its rows already spell).
+    /// The pkg's source-tree fingerprint — the mount law's identity
+    /// key: for a lib, the root body (`src/mod.rut`) plus every
+    /// declared child's file; for a host pkg, its root surface. Files
+    /// are length-framed and sorted by [`crate::bundle::identity::
+    /// fp16_of_tree`]. The manifest is not part of the identity (its
+    /// parsed form is what rides; the gate's own flag reads it).
+    /// `None` when the body carries no source (a compiled group mounts
+    /// under its identity, never a reserved bare name).
+    pub(crate) fn source_fingerprint(&self, root: &str) -> Option<String> {
+        let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+        match &self.body {
+            MountedBody::Source {
+                text,
+                is_decl: false,
+            } => {
+                files.push((root.to_string(), text.clone().into_bytes()));
+            }
+            MountedBody::Host { root_surface, .. } => {
+                files.push((root.to_string(), root_surface.clone()?.into_bytes()));
+            }
+            _ => return None,
+        }
+        for m in self.mods.values() {
+            files.push((format!("src/{}", m.file), m.text.clone().into_bytes()));
+        }
+        Some(crate::bundle::identity::fp16_of_tree(&files))
+    }
+
+    /// Is this pkg byte-identical to the engine's embedded tree of its
+    /// own name? (the mount law's adoption key — a walk/pack/store
+    /// door carrying the REAL bytes gains the marker; a forged
+    /// variant's fingerprint diverges)
+    pub(crate) fn is_engine_tree(&self) -> bool {
+        let (files, root): (&[(&str, &str)], &str) = match self.spec.as_str() {
+            s if s == crate::core::CORE_PKG => (&crate::core::CORE_FILES[1..], "src/mod.rut"),
+            s if s == crate::core::CORE_HOST_PKG => {
+                (&crate::core::CORE_HOST_FILES[1..], "src/core.d.rut")
+            }
+            _ => return false,
+        };
+        let Some(fp) = self.source_fingerprint(root) else {
+            return false;
+        };
+        fp == crate::core::source_fp(files)
+    }
+
     pub fn named(mut self, spec: &str) -> Mounted {
         self.spec = spec.to_string();
         self
@@ -372,6 +425,7 @@ pub(crate) fn stage_srczip(
                 mods,
                 manifest: crate::bundle::Manifest::default(),
                 mounted_by: None,
+                engine_core: false,
             }
         }
     };

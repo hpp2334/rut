@@ -9,49 +9,53 @@ is VM data, not a script value.
 
 | Surface | Mechanism |
 |---|---|
-| `typeid T == typeid U` — the static type question | the compile-time type-identity constant |
+| `is_same_type<T, U>()` — the static type question | the compile-time type-identity fold (see [core::ty](#corety-the-ungated-question)) |
 | `opaque::downcast<T>` recovery | the box's recorded runtime type (see [opaque — erasure and downcast](opaque.md)) |
 | host boundary checks | every crossing is checked against the declared parameter type |
 | diagnostics | stack traces and host tooling read the same descriptors |
 
-## `typeid T`
+## `core::ty`: the ungated question
 
 ```rut
+use core::{ is_same_type };
 use ink::{ Logger };
 
 struct Point { pub x: i32; pub y: i32; }
 
 entry fn main() {
     let log = Logger::new("t");
-    let TID_POINT: u32 = typeid Point;
-    log.info(f"{TID_POINT} eq={typeid Point == TID_POINT}");
+    log.info(f"same={is_same_type<Point, Point>()} other={is_same_type<Point, str>()}");
 }
 ```
 
 ```text
-30 eq=true
+same=true other=false
 ```
 
-- `typeid T -> u32` — the identity of the **instantiated** type:
-  unique per VM run, stable across modules, comparable only.
-  `[f32]` ≠ `[f64]`; `Point` = `Point` wherever declared.
-- `T` is a type operand — a concrete type, a generic parameter, an
-  interface instantiation, a shape (`map<str, i32>`, `[T]`), or an
-  alias (expanded first). There is no parenthesized call form: the
-  operand is the type grammar itself. Every instantiation is its own
-  identity: `typeid map<str, i32>` ≠ `typeid map<str, bool>`.
-- It is a **compile-time constant** — folded from the type table at
-  compile time, never executed; inside a generic body it folds at each
-  instantiation (`T = i32` folds to i32's id) — but it is **not
-  accepted in a module-level `const`**: those initializers are literals
-  only, so `const TID: u32 = typeid Point;` refuses like any other
-  non-literal (see [Modules and visibility](modules-and-visibility.md)).
-- The static type question is a `typeid` comparison: `typeid T ==
-  typeid U` folds to a constant per instantiation, and the if's
-  dead-arm pruning takes over dispatch.
-- `typeof e` is the type-position twin: spelled where a type is
-  written, it names the operand expression's own type — checked, but
-  never run.
+- `is_same_type<T, U>() -> bool` is the static type question's one
+  public spelling. The answer is the **identity of the instantiated
+  type**: unique per VM run, stable across modules, comparable only.
+  `[f32]` ≠ `[f64]`; `Point` = `Point` wherever declared. Every
+  instantiation is its own identity: `is_same_type<map<str, i32>,
+  map<str, bool>>()` is false.
+- Both type arguments are type operands — a concrete type, a generic
+  parameter, an interface instantiation, a shape (`map<str, i32>`,
+  `[T]`), or an alias (expanded first).
+- With both arguments concrete the call **folds at the call site**,
+  and the if's dead-arm pruning takes over dispatch; a generic
+  parameter argument rides the ordinary call into the body, whose
+  comparison folds at each instantiation (the body compiles per
+  member).
+- The raw type ids live one level down: `__builtin_typeof T` is the
+  compiler's internal spelling (a `u32`), spellable only inside
+  `core` and `core_host` — user code asks the question
+  (`is_same_type`), it never reads the raw id. There is no
+  parenthesized call form on the word: the operand is the type
+  grammar itself.
+- The question is **not** accepted in a module-level `const`: those
+  initializers are literals only, so `const SAME: bool =
+  is_same_type<Point, Point>();` refuses like any other non-literal
+  (see [Modules and visibility](modules-and-visibility.md)).
 - Value size and alignment are implementation details, not a language
   surface.
 - Constructing a value *from* raw bytes is deliberately not provided:
@@ -92,11 +96,12 @@ VTable := { exact type id, dispose trampoline, interface member slots }
   with its vtable already attached.
 - Interface member ids are assigned **globally per interface
   instantiation** at compile time (`Box<Point>` ≠ `Box<str>`); a
-  type's vtable fills every slot of every interface instantiation the
-  program boxes it as — the fill is synthesized at the boxing sites the
-  type's declared `impl` row admitted, and a type that never crosses an
-  interface-typed boundary fills nothing. The fill is the dispatch
-  table, not the truth of conformance: the declaration is.
+  type's vtable fills every slot of every interface its declaration
+  names. Fill ≡ declaration: the emitted `(type × interface)` pairs
+  drive the fill, so a declared pair answers even when no site ever
+  boxes the value as that interface — and the linker refuses a
+  declared pair whose row is unfilled, so dispatch and the declaration
+  can never disagree.
 - Widening a composite to an interface `I` **reuses the same cell and
   vtable**: the interface-typed value is the handle plus the vtable
   pointer — no allocation, no copy. The vtable reserves no
@@ -115,17 +120,17 @@ Op::Call     { func: "Circle$area", recv, args }   // c.area() — inherent
 rut answers "what is this value's type?" in exactly three places, each
 with one spelling:
 
-- **Static** — `typeid T == typeid U`: the comparison folds to a
-  constant per instantiation, and the if's dead-arm pruning takes over
+- **Static** — `is_same_type<T, U>()`: the call folds to a constant
+  per instantiation, and the if's dead-arm pruning takes over
   dispatch (a closed-union generic's per-member body is the shape —
-  see the `typeid T` section above).
+  see [core::ty](#corety-the-ungated-question) above).
 - **Erased** — `opaque::downcast<T>(o) != nil`: the box's runtime type
   is checked, and the match hands the payload back (see
   [opaque — erasure and downcast](opaque.md)).
-- **Reflective** — the dynamic probe on an interface-sealed value
-  (does the sealed value's concrete type declare this interface?) is
-  the reflection plan's `get_implements<T>` door, not a language
-  keyword; this page cites it rather than spelling it.
+- **Reflective** — `core::reflect`'s `Value::get<T>()` answers on a
+  value: a concrete `T` recovers by effective type, an interface `T`
+  widens by declaration (`core::reflect` is a manifest-declared
+  gate); this page cites it rather than spelling it.
 
 There is no fourth spelling: the old `is` type test is gone —
 `is` was an ordinary identifier from its removal on.

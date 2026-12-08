@@ -98,6 +98,17 @@ pub(crate) struct Units {
 /// Compile (or mount) every module in `root_spec`'s use closure — the
 /// packer's view of [`compile_graph`].
 pub(crate) fn compile_units(session: &Session, root_spec: &str) -> Units {
+    compile_units_inner(session, root_spec, false)
+}
+
+/// The PACKER's compile: the graph feeds the archive emission — the
+/// identity law applies unconditionally (the emitted ids must decode
+/// under the mount's ledger alone).
+pub(crate) fn compile_units_for_pack(session: &Session, root_spec: &str) -> Units {
+    compile_units_inner(session, root_spec, true)
+}
+
+fn compile_units_inner(session: &Session, root_spec: &str, will_pack: bool) -> Units {
     let mut c = GraphCompiler {
         session,
         next_scope: 1,
@@ -117,7 +128,13 @@ pub(crate) fn compile_units(session: &Session, root_spec: &str) -> Units {
         root: root_spec.to_string(),
         template_failures: Vec::new(),
         staged_scopes: HashMap::new(),
+        will_pack,
     };
+    // the archive lane's gate: a session riding compiled archives (or
+    // the packer's emission lane) puts the graph on the identity law
+    // (see `GraphCompiler::will_pack`) — known BEFORE the walk, so the
+    // root's own compile claims under the same law
+    c.will_pack = will_pack || session.mounts_compiled();
     let ok = c.ensure(root_spec).is_some();
     // instantiate: resolve every consumer request against its owner —
     // template monomorphization, ledger lookups, repr refolds — before

@@ -425,15 +425,21 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     .map(|v| v.unwrap_or(TY_NIL))
             }
             ExprRef::Typeid(th) => {
-                // the vocabulary law: `typeid T` is the type-identity
-                // VALUE — one type operand, folded at compile time into
-                // one rebasable const-pool entry (link maps the
-                // module-local TypeId into the global table). Inside a
-                // generic body the fold is per-instantiation (the body
-                // compiles per member). The register is marked as the
-                // code tail's typeid constant: a `==`/`!=` whose BOTH
-                // sides are marked folds to a constant and re-marks the
-                // pruning tail (the static type question's dispatch —
+                // the `__builtin_*` namespace law: the raw type-id word
+                // is compiler-internal — only core/core_host spell it
+                if let Some(msg) = self.ctx.builtin_spelling_err(sym::BUILTIN_TYPEOF) {
+                    self.ctx.err(sp, msg);
+                    return Err(());
+                }
+                // the vocabulary law: `__builtin_typeof T` is the
+                // type-identity VALUE — one type operand, folded at
+                // compile time into one rebasable const-pool entry (link
+                // maps the module-local TypeId into the global table).
+                // Inside a generic body the fold is per-instantiation
+                // (the body compiles per member). The register is marked
+                // as the code tail's typeid constant: a `==`/`!=` whose
+                // BOTH sides are marked folds to a constant and re-marks
+                // the pruning tail (the static type question's dispatch —
                 // see compile_binary).
                 let t = self.resolve_type_now(th.get(self.ctx.ast).ty);
                 let dst = self.new_reg(TY_U32);
@@ -808,7 +814,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
             // did (no `use` statement names it)
             let msg = self
                 .ctx
-                .not_in_core_scope(name)
+                .builtin_spelling_err(name)
+                .or_else(|| self.ctx.not_in_core_scope(name))
                 .or_else(|| self.ctx.use_elsewhere_hint(name))
                 .or_else(|| self.ctx.unbound_hint(name))
                 .unwrap_or_else(|| format!("unknown name `{}`", self.ctx.name(name)));
@@ -1242,6 +1249,16 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         segs: &[PathSeg],
         sp: rut_lexer::span::Span,
     ) -> Option<TcResult<TypeId>> {
+        // the manifest gate rides FIRST (the value twin of the call
+        // lane's): a qualified `core::reflect::..` head with no `use`
+        // line is the per-pkg gate, never the walk
+        if let Some(msg) = self
+            .ctx
+            .reflect_qualified_gate(segs[0].name.ident, &segs[1..])
+        {
+            self.ctx.err(sp, msg);
+            return Some(Err(()));
+        }
         let mut m = self.ctx.extern_mod(segs[0].name.ident)?;
         let walked = |up_to: usize| -> String {
             segs[..up_to]
@@ -1665,7 +1682,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     );
                     return Err(());
                 };
-                let takes_self = self.ctx.extern_inherents[ih].methods[midx].has_self;
+                // the receiver IS params[0] (the one-signature law): the
+                // value's fn type spells it first
+                let takes_self = self.ctx.surface_method_takes_self(
+                    self.ctx.extern_inherents[ih].target,
+                    &self.ctx.extern_inherents[ih].methods[midx],
+                );
                 let args = self.struct_args(head, &[], dname, mname, takes_self, expected)?;
                 self.project_extern_member(
                     ih,
@@ -1703,7 +1725,12 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                     );
                     return Err(());
                 };
-                let takes_self = self.ctx.extern_inherents[ih].methods[midx].has_self;
+                // the receiver IS params[0] (the one-signature law): the
+                // value's fn type spells it first
+                let takes_self = self.ctx.surface_method_takes_self(
+                    self.ctx.extern_inherents[ih].target,
+                    &self.ctx.extern_inherents[ih].methods[midx],
+                );
                 let args = self.struct_args(head, &g.params, dname, mname, takes_self, expected)?;
                 let self_ty = self.ctx.mk_data_inst(dname, args.clone(), sp);
                 self.project_extern_member(

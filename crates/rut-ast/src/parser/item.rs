@@ -1858,7 +1858,11 @@ impl SurfaceFrame {
     }
 
     /// The `fn` spelling after `host` (with or without the `async`
-    /// marker): the name, the generic rejection, then the params.
+    /// marker): the name, then the params. A host row MAY declare type
+    /// parameters (the `__builtin_*`-adjacent host-row type-param law:
+    /// the values stay concrete, the type parameters are the
+    /// compiler's own lane — each crosses as its linked id, prepended
+    /// to the argv).
     fn host_fn_tail(&mut self, p: &mut Parser) -> Step {
         p.bump();
         let Some(name) = p.expect_ident("a function name") else {
@@ -1866,10 +1870,6 @@ impl SurfaceFrame {
         };
         self.name = name;
         if matches!(p.tok(), Tok::Lt) {
-            p.err(
-                p.span(),
-                "host fn signatures are concrete — generic parameters cannot cross the boundary",
-            );
             let (gens, pending) = generic_params(p, false, "host fn");
             self.generics = gens;
             debug_assert!(pending.is_none(), "rejected bounds never suspend");

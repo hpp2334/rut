@@ -29,6 +29,7 @@ pub(crate) struct SeedGroup<'a> {
     /// method names whose bodies this request needs — empty for a
     /// plain type instantiation)`
     pub(crate) insts: Vec<(String, Vec<rut_core::types::TypeId>, Vec<String>)>,
+
     /// `(fn name text, type arguments)` — the generic fn bodies whose
     /// mirrors this requester calls
     pub(crate) fns: Vec<(String, Vec<rut_core::types::TypeId>)>,
@@ -37,7 +38,6 @@ pub(crate) struct SeedGroup<'a> {
     /// seed block so the owner's mirror body can read it
     pub(crate) impls: Vec<(String, String)>,
 }
-
 impl<'a> Seeds<'a> {
     pub(crate) fn none() -> Seeds<'a> {
         Seeds { groups: &[] }

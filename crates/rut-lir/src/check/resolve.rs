@@ -108,7 +108,6 @@ impl<'a> Ctx<'a> {
                 name: tm.name,
                 params,
                 ret,
-                has_self: tm.has_self,
                 is_async: tm.is_async,
             });
         }
@@ -154,8 +153,9 @@ impl<'a> Ctx<'a> {
     /// trait per type-argument list, its single member `yield(cx)`. The
     /// engine weaves impls for async fn frames; user impls register
     /// through the same trait (launcher-drivable). Mirrors
-    /// `mk_iterator_inst` — the descriptor's params exclude the
-    /// receiver, which the vtable ABI always supplies as argv\[0\].
+    /// `mk_iterator_inst` — the descriptor spells the full signature
+    /// (no receiver: `yield` is a static contract member; the engine's
+    /// vtable ABI supplies the receiver as argv\[0\] where one applies).
     ///
     /// v20: NOT a user-visible trait anymore — the row is the internal
     /// designated-slot allocation for the closed `Future<T>` struct (the
@@ -176,7 +176,6 @@ impl<'a> Ctx<'a> {
                 name: sym::YIELD,
                 params: vec![cx],
                 ret: TY_NIL,
-                has_self: false,
                 is_async: false,
             }],
         });
@@ -366,15 +365,6 @@ impl<'a> Ctx<'a> {
                 // every lane, never checked as a real type (the
                 // TcResult law's in-table half)
                 TY_ERR
-            }
-            TyRef::Typeof(h) => {
-                // the direct resolver's door (the sig funnel answers
-                // first): the same one answer, the operand named
-                let (e, esp) = {
-                    let n = h.get(self.ast);
-                    (n.expr, n.span)
-                };
-                self.typeof_operand_ty(e, env, esp)
             }
             TyRef::Self_(_) => {
                 // the sig lane binds `Self` (resolve_sig_ty_deep); reaching
@@ -711,7 +701,8 @@ impl<'a> Ctx<'a> {
                         return TY_ERR;
                     }
                     let msg = self
-                        .not_in_core_scope(name)
+                        .builtin_spelling_err(name)
+                        .or_else(|| self.not_in_core_scope(name))
                         .or_else(|| self.use_elsewhere_hint(name))
                         .or_else(|| self.elsewhere_hint(name))
                         .unwrap_or_else(|| format!("unknown type `{}`", self.name(name)));

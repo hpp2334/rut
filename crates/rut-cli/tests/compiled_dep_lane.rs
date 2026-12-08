@@ -366,56 +366,45 @@ fn a_ink_consumer_runs_through_the_dependency_lane() {
 // ---------------------------------------------------------------------
 // json — the serde package (`docs/src/reference/stdlib.md`, the json
 // page): the generic entries `encode_json` / `decode_json` at two
-// DISTINCT type arguments each (the `JsonI64` and `JsonStr` wrappers —
-// the wrapper law: the spelled, per-call manufacture), plus the pair
+// DISTINCT type arguments each (a scalar and a str — bare types; the
+// reflection walker needs no wrapper and no bound), plus the pair
 // law's failure arms on a broken lexeme and an out-of-range integer.
-//
-// Recorded beside this row (probed before the row was written): a
-// CONSUMER type cannot ride the pkg's templates through this lane —
-//
-//   error: `json@36c839daa1a52dc7`'s template calls `Row.decode`, but no surface carries that member — corrupt or doctored, re-pack the directory
-//
-// (exit 1 — the owner unit cannot see the consumer's `Row`; the book's
-// 06-github-viewer example spells the remedy: the user type rides a
-// LOCAL generic fn in the consumer's own unit). That lane's container
-// wrappers over foreign element types verify-refuse on a load below —
-// `verify: function with_capacity (#16): op @1: arrnew repr does not
-// match the element type` — identically on the base revision it was
-// recorded against (7c7bf592, that lane's own phase base), so it is
-// not this plan's.
+// (The wrapper-era record beside this row — a consumer type refused
+// through the pkg's templates for a member the owner unit could not
+// see — retired with the wrappers: the walker calls no consumer
+// member, so consumer-typed instantiations are the link's ordinary
+// template work, pinned by the driver suite.)
 // ---------------------------------------------------------------------
 
 const JSON_CONSUMER: &str = r#"
-use json::{ JsonI64, JsonStr, encode_json, decode_json };
+use json::{ encode_json, decode_json };
 use ink::{ Logger };
 
 entry fn main() {
     let log = Logger::new("t");
-    let (num, en) = decode_json<JsonI64>("64");
+    let (num, en) = decode_json<i64>("64");
     if (en == nil) {
-        let iv: JsonI64 = num!;
-        log.info(f"i={iv.get()}");
+        log.info(f"i={num!}");
     }
-    let (word, es) = decode_json<JsonStr>("\"hi\"");
+    let (word, es) = decode_json<str>("\"hi\"");
     if (es == nil) {
-        let sv: JsonStr = word!;
-        log.info(f"s={sv.get()}");
+        log.info(f"s={word!}");
     }
-    let (j, ej) = encode_json(JsonI64::new(7));
+    let (j, ej) = encode_json(7);
     if (ej == nil) {
         let t: str = j!;
         log.info(f"enc={t}");
     }
-    let (j2, ej2) = encode_json(JsonStr::new("out"));
+    let (j2, ej2) = encode_json("out");
     if (ej2 == nil) {
         let t2: str = j2!;
         log.info(f"enc2={t2}");
     }
-    let (bad, eb) = decode_json<JsonI64>("{oops");
+    let (bad, eb) = decode_json<i64>("{oops");
     if (eb != nil) {
         log.info("bad rejected");
     }
-    let (over, eo) = decode_json<JsonI64>("99999999999999999999");
+    let (over, eo) = decode_json<i64>("99999999999999999999");
     if (eo != nil) {
         log.info("overflow rejected");
     }

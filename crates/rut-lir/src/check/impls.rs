@@ -52,13 +52,7 @@ impl<'a> Ctx<'a> {
         let ans = self.compute_declared_impls(concrete);
         if let Some(ids) = &ans {
             for &id in ids {
-                if !self
-                    .type_impls
-                    .iter()
-                    .any(|&(ty, pair)| ty == concrete && pair == id)
-                {
-                    self.type_impls.push((concrete, id));
-                }
+                self.record_type_impl(concrete, id);
             }
         }
         self.decl_impls_cache.insert(concrete, ans.clone());
@@ -242,7 +236,7 @@ impl<'a> Ctx<'a> {
         Some(Vec::new())
     }
 
-    fn impl_env(
+    pub(crate) fn impl_env(
         &self,
         generics: &[IdentId],
         args: &[TypeId],
@@ -299,13 +293,7 @@ impl<'a> Ctx<'a> {
     pub fn add_extern_impls(&mut self, ty: TypeId, rows: &[TypeId]) {
         let ids = self.iface_ids_of(rows);
         for &id in &ids {
-            if !self
-                .type_impls
-                .iter()
-                .any(|&(t, pair)| t == ty && pair == id)
-            {
-                self.type_impls.push((ty, id));
-            }
+            self.record_type_impl(ty, id);
         }
         self.extern_type_impls.insert(ty, ids.clone());
         self.decl_impls_cache.insert(ty, Some(ids));
@@ -390,11 +378,37 @@ impl<'a> Ctx<'a> {
         format!("`{tname}` cannot carry an `impl` list — implement `{iname}` on a wrapper struct")
     }
 
-    /// Record the itable fill for a proven (concrete × interface) pair —
-    /// the boxing-site demand. Idempotent per pair.
-    pub(crate) fn demand_iface_fill(&mut self, concrete: TypeId, iface_id: u32) {
-        if self.iface_fill_set.insert((concrete, iface_id)) {
-            self.iface_fills.push((concrete, iface_id));
+    /// Record one declared `(type × interface)` pair — the row seed the
+    /// declared-fill table carries. Idempotent per pair: every
+    /// collection point (the head's own clause, an instantiation's
+    /// substituted rows, a used type's surface rows, a boundary read)
+    /// may run twice for one pair, and the table keeps exactly one row.
+    /// Two rows never record: a placeholder-arg instantiation is the
+    /// TEMPLATE row (the template window's fns drop at link, so its
+    /// pair would outlive its fill), and a requester-carried seed row
+    /// is the mirror world's scaffolding (its proof rides the seed
+    /// block for the boundary checks; the OWNER's declaration —
+    /// recorded in the owner's unit — is the one truth the fill table
+    /// carries).
+    pub(crate) fn record_type_impl(&mut self, ty: TypeId, iface_id: u32) {
+        let template_row = self
+            .inst_data
+            .get(&ty)
+            .is_some_and(|(_, args)| args.iter().any(|&a| self.ty_is_placeholder(a)));
+        let dense = self.types.dense(ty);
+        let carried_row = self
+            .carried_dense
+            .iter()
+            .any(|(start, len)| dense >= *start && dense < start + len);
+        if template_row || carried_row {
+            return;
+        }
+        if !self
+            .type_impls
+            .iter()
+            .any(|&(t, id)| t == ty && id == iface_id)
+        {
+            self.type_impls.push((ty, iface_id));
         }
     }
 
@@ -606,8 +620,16 @@ impl<'a> Ctx<'a> {
         if a == b {
             return true;
         }
+        // the interface's declared Self (this interface's object type)
+        // accepts the APPLIED head (`self_ty`) or the same interface
+        // object at the leaf — bridged by the row's BASE name, the same
+        // carried-descriptor bridge the dispatch law uses: a carried
+        // descriptor's object leaf may name a FOREIGN table's row (the
+        // exporter's own base), whose id differs from this unit's
+        // registered descriptor for the same interface
         let self_obj = |t: TypeId| -> bool {
-            matches!(self.types.kind(t), TyKind::IfaceObj { iface_id: tid } if *tid == iface_id)
+            matches!(self.types.kind(t), TyKind::IfaceObj { iface_id: tid }
+                if *tid == iface_id || self.iface_base_name(*tid) == self.iface_base_name(iface_id))
         };
         if self_obj(a) {
             return b == self_ty || self_obj(b);

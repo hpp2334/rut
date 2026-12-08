@@ -54,9 +54,11 @@ Name resolution walks the AST and binds every path to a symbol:
   exactly where every field of `C` is visible, and a struct constructs
   through its struct methods (`C::new(..)`); no call form exists —
   `C(..)` refuses (see [Structs and records](structs.md)).
-- `typeid` expressions resolve their type operand to the type table's
-  identity row and fold to a constant; an unknown spelling is the one
-  diagnostic (see [Reified types and layout](reified-types.md)).
+- `is_same_type<T, U>()` resolves its type operands to the type
+  table's identity rows and folds at the call; an unknown spelling is
+  the one diagnostic (see [Reified types and layout](reified-types.md)).
+  `__builtin_typeof T` — the raw-id word under the fold — is
+  spellable only inside core/core_host.
 - `host` surface references resolve against the declaration
   surfaces of the packages the module imports, with slot ids attached to
   every member reference.
@@ -76,14 +78,16 @@ Laws enforced here:
   nullable/plain compare is the demand-`!` error (spell `p! == t`);
   struct and tuple operands are a compile error (*compare the fields
   yourself* — for a tuple, destructure the pair).
-- **The `typeid` comparison fold** — when BOTH sides of an
-  `==`/`!=` are `typeid` spellings, the comparison folds to a
-  constant per instantiation (`typeid T == typeid U`): the if
-  lowerings prune the dead arm, which then neither compiles nor
-  typechecks — the closed-union generic's per-member dispatch
-  (a `T requires A | B` body asking `typeid T == typeid A` inside
-  each of its members). A literal-true condition keeps the
-  both-arms compile (the arms-agree diagnostic stays).
+- **The type-question folds** — an `is_same_type<T, U>()` call with
+  both arguments concrete folds to a constant (the same answer the
+  linked runtime compare would give); and when BOTH sides of an
+  `==`/`!=` are `__builtin_typeof` spellings, the comparison folds
+  the same way: the if lowerings prune the dead arm, which then
+  neither compiles nor typechecks — the closed-union generic's
+  per-member dispatch (a `T requires A | B` body asking
+  `is_same_type<T, A>()` inside each of its members). A literal-true
+  condition keeps the both-arms compile (the arms-agree diagnostic
+  stays).
 - **Union bounds** — a generic parameter's `requires T1 | T2` bound is
   checked at every site that completes the substitution
   ([Type aliases and union bounds](type-aliases.md)).
@@ -109,8 +113,8 @@ Generic functions never reach a binary. The checker's instantiation queue
 compiles one concrete copy per substitution; the queue closes because
 instantiating a body can enqueue more. Instantiation names (`[i32]`,
 `JsonArr<f32>`) are synthesized into the shared interner, and
-`typeid T` folds to a constant from the type table at this point —
-it never executes at runtime.
+`is_same_type<T, U>()` folds to a constant from the type table at
+this point — it never executes at runtime.
 
 The same law fixes WHERE an instantiation compiles: where the body
 lives. `[i64]` is one type program-wide, and a generic declaration's
@@ -170,8 +174,9 @@ non-storage function boundaries.
 
 A fixed pipeline with no flags:
 
-1. **Folding** — constant arithmetic, `typeid T`,
-   folded typeid comparisons, dead branches.
+1. **Folding** — constant arithmetic, the type question's folds
+   (`is_same_type` calls, folded `__builtin_typeof` comparisons),
+   dead branches.
 2. **Inlining** — single-callee calls and small bodies (a callee op-count
    budget). Cross-module inlining after linking is future work; binaries
    carry no cross-function inlined code.

@@ -531,8 +531,9 @@ entry fn main() {
 }
 
 /// A used (packed) struct's member is a value and a direct call too: the
-/// exporter's fn binds directly for a plain struct, and `CallM` folds the
-/// receiver into argument 1.
+/// exporter's fn binds directly for a plain struct, and the receiver
+/// folds into argument 1 (the one-signature law — `params[0]` IS the
+/// receiver).
 #[test]
 fn a_used_struct_member_is_a_value_and_a_direct_call() {
     let lines = run_dep(

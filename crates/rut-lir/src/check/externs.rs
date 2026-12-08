@@ -21,6 +21,7 @@ impl<'a> Ctx<'a> {
         ret: TypeId,
         is_async: bool,
         host: Option<String>,
+        type_params: u32,
     ) {
         self.extern_fns.insert(
             (site.to_string(), name),
@@ -30,6 +31,7 @@ impl<'a> Ctx<'a> {
                 ret,
                 is_async,
                 host,
+                type_params,
             },
         );
     }
@@ -160,7 +162,6 @@ impl<'a> Ctx<'a> {
                 name: self.intern(surface_names.name(m.name)),
                 params: m.params.clone(),
                 ret: m.ret,
-                has_self: m.has_self,
                 is_async: m.is_async,
             });
         }

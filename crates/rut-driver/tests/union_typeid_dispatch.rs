@@ -1,12 +1,12 @@
-//! The closed-union dispatch: `typeid T == typeid <prim>` folds (the
-//! static type question answers at compile time), and the if lowerings
-//! prune the dead arm of a folded condition, which then neither
-//! compiles nor typechecks. The pair is the closed-union shape (the
-//! json pkg's `JsonSerialize` bounds are the living example): a
-//! generic body over `T requires f32 | f64` routes per member, and the
-//! live arm may name members the dead one could not (an f64-only fn in
-//! the f64 arm). Literal-true conditions keep today's both-arms
-//! compile (the agreement diagnostic stays — see if_expr.rs).
+//! The closed-union dispatch: `is_same_type<T, <prim>>()` folds at the
+//! call site (the static type question answers at compile time), and
+//! the if lowerings prune the dead arm of a folded condition, which
+//! then neither compiles nor typechecks. The pair IS the closed-union
+//! shape — this suite's own pins: a generic body over
+//! `T requires f32 | f64` routes per member, and the live arm may
+//! name members the dead one could not (an f64-only fn in the f64
+//! arm). Literal-true conditions keep today's both-arms compile (the
+//! agreement diagnostic stays — see if_expr.rs).
 
 use rut_driver::Mode;
 use rut_vm::interp::Vm;
@@ -55,14 +55,15 @@ fn run_main(src: &str) -> i32 {
 // ---- the fold itself ----
 
 #[test]
-fn prim_typeid_compares_folds_both_ways() {
+fn prim_is_same_type_folds_both_ways() {
     let v = run_main(
-        r#"
+        r#"use core::{ is_same_type };
+
 entry fn main() -> i32 {
-    ((typeid f32 == typeid f32) as i32) * 1000
-        + ((typeid f32 == typeid f64) as i32) * 100
-        + ((typeid f64 == typeid f64) as i32) * 10
-        + ((typeid f64 == typeid f32) as i32)
+    ((is_same_type<f32, f32>()) as i32) * 1000
+        + ((is_same_type<f32, f64>()) as i32) * 100
+        + ((is_same_type<f64, f64>()) as i32) * 10
+        + ((is_same_type<f64, f32>()) as i32)
 }
 "#,
     );
@@ -70,11 +71,12 @@ entry fn main() -> i32 {
 }
 
 #[test]
-fn prim_typeid_compares_folds_in_a_generic_body() {
+fn prim_is_same_type_folds_in_a_generic_body() {
     let v = run_main(
-        r#"
+        r#"use core::{ is_same_type };
+
 fn width<T requires f32 | f64>() -> i32 {
-    ((typeid T == typeid f32) as i32) * 10 + ((typeid T == typeid f64) as i32)
+    ((is_same_type<T, f32>()) as i32) * 10 + ((is_same_type<T, f64>()) as i32)
 }
 
 entry fn main() -> i32 {
@@ -92,11 +94,12 @@ fn folded_dispatch_prunes_the_dead_arm() {
     // `only64` takes f64 ONLY: the f32 member's else arm cannot
     // typecheck — pruning is what lets the member compile at all
     let v = run_main(
-        r#"
+        r#"use core::{ is_same_type };
+
 fn only64(v: f64) -> f64 { v + 0.0 }
 
 fn pick<T requires f32 | f64>(x: T) -> T {
-    if (typeid T == typeid f32) { x } else { only64(x) }
+    if (is_same_type<T, f32>()) { x } else { only64(x) }
 }
 
 entry fn main() -> i32 {
@@ -112,9 +115,10 @@ entry fn main() -> i32 {
 #[test]
 fn folded_dispatch_selects_through_an_else_if_chain() {
     let v = run_main(
-        r#"
+        r#"use core::{ is_same_type };
+
 fn width<T requires f32 | f64>(x: T) -> i32 {
-    if (typeid T == typeid f32) { 32 } else if (typeid T == typeid f64) { 64 } else { 0 }
+    if (is_same_type<T, f32>()) { 32 } else if (is_same_type<T, f64>()) { 64 } else { 0 }
 }
 
 entry fn main() -> i32 {
@@ -129,11 +133,12 @@ entry fn main() -> i32 {
 fn folded_dispatch_in_the_value_form() {
     // the if ATOM (expression position) prunes through the same law
     let v = run_main(
-        r#"
+        r#"use core::{ is_same_type };
+
 fn only64(v: f64) -> f64 { v * 2.0 }
 
 fn pick<T requires f32 | f64>(x: T) -> f64 {
-    if (typeid T == typeid f32) { 1.0 } else { only64(x) }
+    if (is_same_type<T, f32>()) { 1.0 } else { only64(x) }
 }
 
 entry fn main() -> i32 {
@@ -147,11 +152,12 @@ entry fn main() -> i32 {
 #[test]
 fn folded_dispatch_in_the_tail_statement_form() {
     let v = run_main(
-        r#"
+        r#"use core::{ is_same_type };
+
 fn only64(v: f64) -> f64 { v * 3.0 }
 
 fn pick<T requires f32 | f64>(x: T) -> f64 {
-    if (typeid T == typeid f32) {
+    if (is_same_type<T, f32>()) {
         2.0
     } else {
         only64(x)
@@ -169,11 +175,12 @@ entry fn main() -> i32 {
 #[test]
 fn no_else_form_runs_only_the_live_arm() {
     let v = run_main(
-        r#"
+        r#"use core::{ is_same_type };
+
 entry fn main() -> i32 {
     let n = 0;
-    if (typeid f64 == typeid f32) { n = 10; }
-    if (typeid f64 == typeid f64) { n = n + 1; }
+    if (is_same_type<f64, f32>()) { n = 10; }
+    if (is_same_type<f64, f64>()) { n = n + 1; }
     n
 }
 "#,
@@ -184,9 +191,10 @@ entry fn main() -> i32 {
 #[test]
 fn explicit_type_argument_picks_the_member() {
     let v = run_main(
-        r#"
+        r#"use core::{ is_same_type };
+
 fn width<T requires f32 | f64>(x: T) -> i32 {
-    if (typeid T == typeid f32) { 32 } else { 64 }
+    if (is_same_type<T, f32>()) { 32 } else { 64 }
 }
 
 entry fn main() -> i32 {
@@ -202,9 +210,10 @@ entry fn main() -> i32 {
 #[test]
 fn a_union_bound_rejects_out_of_union_members() {
     let msg = one_diag(
-        r#"
+        r#"use core::{ is_same_type };
+
 fn width<T requires f32 | f64>(x: T) -> i32 {
-    if (typeid T == typeid f32) { 32 } else { 64 }
+    if (is_same_type<T, f32>()) { 32 } else { 64 }
 }
 
 entry fn main() -> i32 {
@@ -217,11 +226,12 @@ entry fn main() -> i32 {
 
 #[test]
 fn literal_true_still_compiles_both_arms() {
-    // the pruning is the typeid comparison fold's dispatch, not a
+    // the pruning is the type-question fold's dispatch, not a
     // general constant-folding law: the agreement diagnostic keeps
     // firing on a literal condition (if_expr.rs's pinned shape)
     let msg = one_diag(
-        r#"
+        r#"use core::{ is_same_type };
+
 entry fn main() -> i32 {
     let x = if (true) { 1 } else { "s" };
     x

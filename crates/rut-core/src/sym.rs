@@ -254,12 +254,10 @@ pub const WELL_KNOWN: &[&str] = &[
     "has",           // HAS
     "remove",        // REMOVE
     "with_capacity", // WITH_CAPACITY
-    // the type vocabulary's two spellings (v32 — the `type_id<T>()`
-    // call died; these are grammar keywords now). Appended at the END
-    // (interner ids are wire vocabulary — append-only, never
-    // renumbered).
-    "typeid", // TYPEID
-    "typeof", // TYPEOF
+    // (v37 — the `typeid`/`typeof` spellings died with the vocabulary
+    // amendment v3: the raw id word is `__builtin_typeof` now, the
+    // type-position `typeof` lane is gone; the rows left the table,
+    // the survivors renumbered dense — the v32 deletion precedent.)
     // the float math surface — the `primitive f32`/`f64` bodies' 27
     // member names (the members the engine lowers to the per-width
     // `Nat` rows; `float_member` is the table). Well-known so every
@@ -293,6 +291,16 @@ pub const WELL_KNOWN: &[&str] = &[
     "min",      // MIN
     "max",      // MAX
     "signum",   // SIGNUM
+    // the type vocabulary's one spelling (v37 — `typeid` renamed): the
+    // raw type-id word, a grammar keyword spellable only inside
+    // core/core_host (the `__builtin_*` namespace law). Appended at the
+    // END (interner ids are wire vocabulary — append-only, never
+    // renumbered).
+    "__builtin_typeof", // BUILTIN_TYPEOF
+    // the static type question's ungated fn — `core::ty::is_same_type<T,
+    // U>()` (the lir call-site fold keys on the well-known row + the
+    // core-pkg origin). Appended at the END.
+    "is_same_type", // IS_SAME_TYPE
 ];
 
 /// The well-known symbols — ids into [`WELL_KNOWN`], meaningful in every
@@ -430,41 +438,46 @@ pub const DECODE_UTF8_LOSSY: IdentId = IdentId(84);
 pub const OPT_STR: IdentId = IdentId(85);
 pub const OPT_BYTES: IdentId = IdentId(86);
 pub const OPT_OPAQUE: IdentId = IdentId(87);
-// the type vocabulary's two spellings (v32 — the `type_id<T>()` call
-// died; these are grammar keywords now). Appended at the END (interner
-// ids are wire vocabulary).
-pub const TYPEID: IdentId = IdentId(95);
-pub const TYPEOF: IdentId = IdentId(96);
+// (v37 — the `typeid`/`typeof` spellings died with the vocabulary
+// amendment v3; the rows left the table, the survivors renumbered
+// dense.)
 // the float math surface — the `primitive f32`/`f64` bodies' member
 // names (the float members' one lowering table is
 // `crate::binary::float_member`); appended: ids are wire vocabulary
-pub const SQRT: IdentId = IdentId(97);
-pub const FLOOR: IdentId = IdentId(98);
-pub const CEIL: IdentId = IdentId(99);
-pub const ROUND: IdentId = IdentId(100);
-pub const TRUNC: IdentId = IdentId(101);
-pub const EXP: IdentId = IdentId(102);
-pub const LN: IdentId = IdentId(103);
-pub const LOG2: IdentId = IdentId(104);
-pub const LOG10: IdentId = IdentId(105);
-pub const SIN: IdentId = IdentId(106);
-pub const COS: IdentId = IdentId(107);
-pub const TAN: IdentId = IdentId(108);
-pub const ASIN: IdentId = IdentId(109);
-pub const ACOS: IdentId = IdentId(110);
-pub const ATAN: IdentId = IdentId(111);
-pub const SINH: IdentId = IdentId(112);
-pub const COSH: IdentId = IdentId(113);
-pub const TANH: IdentId = IdentId(114);
-pub const POW: IdentId = IdentId(115);
-pub const ATAN2: IdentId = IdentId(116);
-pub const HYPOT: IdentId = IdentId(117);
-pub const COPYSIGN: IdentId = IdentId(118);
-pub const FMA: IdentId = IdentId(119);
-pub const ABS: IdentId = IdentId(120);
-pub const MIN: IdentId = IdentId(121);
-pub const MAX: IdentId = IdentId(122);
-pub const SIGNUM: IdentId = IdentId(123);
+pub const SQRT: IdentId = IdentId(95);
+pub const FLOOR: IdentId = IdentId(96);
+pub const CEIL: IdentId = IdentId(97);
+pub const ROUND: IdentId = IdentId(98);
+pub const TRUNC: IdentId = IdentId(99);
+pub const EXP: IdentId = IdentId(100);
+pub const LN: IdentId = IdentId(101);
+pub const LOG2: IdentId = IdentId(102);
+pub const LOG10: IdentId = IdentId(103);
+pub const SIN: IdentId = IdentId(104);
+pub const COS: IdentId = IdentId(105);
+pub const TAN: IdentId = IdentId(106);
+pub const ASIN: IdentId = IdentId(107);
+pub const ACOS: IdentId = IdentId(108);
+pub const ATAN: IdentId = IdentId(109);
+pub const SINH: IdentId = IdentId(110);
+pub const COSH: IdentId = IdentId(111);
+pub const TANH: IdentId = IdentId(112);
+pub const POW: IdentId = IdentId(113);
+pub const ATAN2: IdentId = IdentId(114);
+pub const HYPOT: IdentId = IdentId(115);
+pub const COPYSIGN: IdentId = IdentId(116);
+pub const FMA: IdentId = IdentId(117);
+pub const ABS: IdentId = IdentId(118);
+pub const MIN: IdentId = IdentId(119);
+pub const MAX: IdentId = IdentId(120);
+pub const SIGNUM: IdentId = IdentId(121);
+// the type vocabulary's one spelling (v37 — `typeid` renamed): the
+// raw type-id word, spellable only inside core/core_host (the
+// `__builtin_*` namespace law); appended: ids are wire vocabulary
+pub const BUILTIN_TYPEOF: IdentId = IdentId(122);
+// the static type question's ungated fn (`core::ty::is_same_type`);
+// appended: ids are wire vocabulary
+pub const IS_SAME_TYPE: IdentId = IdentId(123);
 // the one-sequence law's removal member (`a.pop()`); appended: ids are
 // wire vocabulary
 pub const POP: IdentId = IdentId(88);
@@ -645,9 +658,9 @@ mod tests {
             ("has", HAS),
             ("remove", REMOVE),
             ("with_capacity", WITH_CAPACITY),
-            // the type vocabulary's two spellings
-            ("typeid", TYPEID),
-            ("typeof", TYPEOF),
+            // the type vocabulary's one spelling + the ungated question
+            ("__builtin_typeof", BUILTIN_TYPEOF),
+            ("is_same_type", IS_SAME_TYPE),
             // the float math surface
             ("sqrt", SQRT),
             ("floor", FLOOR),

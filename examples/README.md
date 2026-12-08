@@ -57,10 +57,10 @@ carries its pack closure's instantiations in its ledger and its
 generic bodies as templates inside the binaries — so the
 CDN delivers **host surfaces**, **concrete-class
 libs** (`http` — 06 rides it), **and the generic owners** (`flow`,
-`json`, `futures` — the examples' `JsonArr<Todo>` and map
+`json`, `futures` — the examples' `decode_json<[Row]>` and map
 shapes monomorphize from the templates at the link). And every
 bundle is CLOSED: a bundle-mounted json carries its `strbuild`
-group inside, so its wrappers resolve wherever it
+group inside, so its walker rows resolve wherever it
 travels ([dependency kinds](../docs/src/reference/dependency-kinds.md),
 [module bundles](../docs/src/reference/bundles.md)).
 
@@ -76,17 +76,17 @@ while building the pkg itself, never in a consumer's world, `path`
 rows only. Any other top-level key refuses naming the key — a retired
 table (`peer-deps`) or flag (`inline`) is an unknown key now.
 
-The motivating case is still json's wrapper families over other
-builtin containers: json cannot grow members on `[T]` (a bare array has
-no inherent members to extend), so the array shapes ride the WRAPPER
-family in json's own source (`JsonArr<T>`), and the map shapes ride the
-ambient `map<K, V>` primitive (`JMapStr<V>`, …); `strbuild` is the one
-plain dep riding along transitively — the pinned grammar:
+The motivating case is json's builtin declaration: json is the
+reflection API's user, so its own manifest names the capability
+(a consumer inherits nothing — being reflected BY json is not USING
+reflect); `strbuild` is the one plain dep riding along — the pinned
+grammar:
 
 ```jsonc
 // rut/json/rut.jsonc
 {
   "name": "json",
+  "builtin": { "reflect": true },
 
   "deps": {
     "strbuild": { "path": "../strbuild" }
@@ -130,24 +130,19 @@ its own head** and keeping the required members in its own body — there
 is no `impl Trait for Type` block, no pair placement rule, no orphan
 rule (the
 [interfaces reference](../docs/src/reference/interfaces.md), the
-compiler's law). 02-digest's `Json` is the cross-pkg case: json owns
-the `JsonSerialize` interface, `Json` is that file's, and `Json`'s head
-names `impl JsonSerialize` while its body spells
-`pub fn encode(self, w: JsonWriter) -> nil`.
+compiler's law). The custom-shape lane in json is the cross-pkg case:
+json owns the `OverriddenJsonCodec` interface, the shape's type is the
+consumer's file, and the type's head names `impl OverriddenJsonCodec`
+while its body spells `to_json`/`of_json` — the walker's get/dispatch
+dispatches ride the declaration.
 
-The motivating case is still json's wrapper families over other
-builtin containers: json cannot grow members on `[T]` (a bare array has
-no inherent members to extend), so the array shapes ride the WRAPPER
-family in json's own source (`JsonArr<T>`), and the map shapes ride the
-ambient `map<K, V>` primitive (`JMapStr<V>`, …); `strbuild` is the one
-plain dep riding along transitively — the pinned grammar:
 - **The bounds are load-bearing** — `fn f<T requires Shape>` /
   `struct W<T requires Shape>` admit only declared conformers at every
   instantiation, and an interface-typed value (`a: Shape`) boxes
   through a per-type itable the compiler fills at the boundary the
   declaration admitted.
-- **The declaration is auditable by grep** — "who implements
-  `JsonSerialize`" is "whose head names `JsonSerialize`", one
+- **The declaration is auditable by grep** — "who renders a custom
+  JSON shape" is "whose head names `OverriddenJsonCodec`", one
   answer in the type's own module. Conformance attaches where the
   type lives: a third-party implementation over a used type does not
   exist (the type's members and its clause live where the type was
@@ -160,23 +155,32 @@ dispatch](../docs/src/reference/interfaces.md).
 
 `rut/json/` is a std pkg — pure rut, zero host
 fns, the [stdlib rules](../docs/src/reference/stdlib.md) are its law.
-Three entries and two interfaces:
+Boundless entries, one opt-in interface, and the stream-level combos
+the codec bodies compose:
 
 ```rut
-fn encode_json<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError);
-fn decode_json<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError);
-fn decode_json_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonError);
+fn encode_json<T>(v: T) -> (?str, ?EncodeJsonError);
+fn decode_json<T>(s: str) -> (?T, ?DecodeJsonError);
+fn decode_json_bytes<T>(b: bytes) -> (?T, ?DecodeJsonError);
+fn write_json<T>(v: T, w: JsonWriter);
+fn read_json<T>(r: JsonReader) -> ?T;
 
-interface JsonSerialize   { fn encode(self, w: JsonWriter) -> nil; }
-interface JsonDeserialize { fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError); }
+interface OverriddenJsonCodec {   // the one custom lane
+    fn to_json(self, w: JsonWriter) -> ?EncodeJsonError;
+    fn of_json(r: JsonReader) -> (?Self, ?DecodeJsonError);
+}
 ```
 
-The motivating case is still json's wrapper families over other
-builtin containers: json cannot grow members on `[T]` (a bare array has
-no inherent members to extend), so the array shapes ride the WRAPPER
-family in json's own source (`JsonArr<T>`), and the map shapes ride the
-ambient `map<K, V>` primitive (`JMapStr<V>`, …); `strbuild` is the one
-plain dep riding along transitively — the pinned grammar:
+The standard shape is the reflection's kind walk (`core::reflect`'s
+pub-field, array, map/set, enum lanes — json declares
+`builtin: { reflect: true }` in its own manifest; a consumer inherits
+nothing); the custom shape is the codec declaration — a type opts in
+by naming `OverriddenJsonCodec` on its head, and both walkers dispatch
+by declaration (`get` on encode, `dispatch` on decode), so plain
+containers and any-depth nesting need zero code. Map keys: `str`
+verbatim, the integer widths and `bool` as canonical text, `bytes`
+refused; a set (`map<K, nil>`) renders and parses the keys' JSON
+array.
 
 The cursor law: a cursor speaks JSON grammar, width lives in the schema
 (the wrappers), and the entry owns the one terminal door. Both sides
@@ -189,12 +193,14 @@ The locked rulings, user-visible as spells:
 
 - **`(?T, ?E)` with EXACTLY-ONE-NIL**: success is `(value, nil)`,
   failure is `(nil, err)` — never a non-nullable `E`, never both
-  halves filled. Encode reports through the sink (`fn encode(self,
-  w: JsonWriter) -> nil`; an impl that must fail calls `w.fail(kind)`),
+  halves filled. A codec's `to_json` returns the typed error (the
+  walker re-stamps it through `w.fail` — at/path are cursor facts),
   and the entry's `finish()` owns the terminal pair: `let (s, e) =
-  encode_json(v);` then check `e == nil`.
-- **`Self`, not a `<T>` param, on `JsonDeserialize`** — you cannot
-  decode an A-reader into B; the decode member's `Self` IS the type.
+  encode_json(v);` then check `e == nil`. A top-level `?T` answers
+  JSON null as the `(nil, nil)` success.
+- **`Self`, not a `<T>` param, on `of_json`** — you cannot
+  decode an A-reader into B; the codec's `of_json` `Self` IS the
+  type, and its exactly-one-nil pair is what the walker unpacks.
 - **The streams are never nilable** (`w: JsonWriter`, `r: JsonReader`): [by-reference](../docs/src/reference/by-reference-and-nullable.md)
   sharing is the default; `?` only where
   absence is a legitimate state.
@@ -230,13 +236,13 @@ full entry).
 The run recipe:
 
 - **A module dir** (the full world): `[deps]` json by path — json's
-  own `deps` pull `strbuild` along, and the map wrapper
-  families ride the ambient `map<K, V>` primitive, so the whole serde
-  surface is always in the closure. `rut run <dir>` runs it.
+  own `deps` pull `strbuild` along, and the walker rides the ambient
+  `map<K, V>` primitive, so the whole serde surface is always in the
+  closure. `rut run <dir>` runs it.
 - **The worked example**: `cargo run -p digests`
-  ([`02-digest/`](02-digest/)) — its encode half is `Json`, whose head
-  names json's `JsonSerialize` interface (the members are in its own
-  body), golden-tested against serde_json (9/9).
+  ([`02-digest/`](02-digest/)) — its encode half is `Json`, whose own
+  member drives json's `JsonWriter`, golden-tested against serde_json
+  (9/9).
 - **The bench row**: `node benches/run.mjs --workload json-roundtrip`.
 
 ## The std `strbuild` package — the struct contract, the mut law, the row
@@ -322,12 +328,10 @@ unit map `map<K, nil>` — keys only. The literal/index/compound/pair
 forms live on
 [Primitive types](../docs/src/reference/primitive-types.md#keyed-tables--mapk-v).
 
-The JSON wrapper family rides the same table: `JMapStr<V>` /
-`JMapI64<V>` / `JMapBool<V>` / `JMapU64<V>` / `JMapBytes<V>` are
-decode-only wrappers over `map<K, V>`. A `bytes`-keyed map still answers
-the bytes-keys disclosure ("this key type has no JSON spelling") through
-`JMapBytes::decode` — the wrapper exists so the law is testable (the
-`dec_hm_bytes_key` pin holds verbatim).
+json's walker answers the same table directly: a `map<K, V>` decodes
+per K's key fold (`str` verbatim, integers, `bool`) and a `bytes`-keyed
+map answers the bytes-keys disclosure ("a str/i64/u64/bool key") — the
+law is pinned on the bare types now (the `dec_map_bytes` pin holds).
 
 Run recipe:
 

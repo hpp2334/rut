@@ -168,7 +168,8 @@ fn poisoned_closure_param_is_quiet() {
 /// fire. (The `as` grammar accepts only the ten numeric primitive
 /// names as its want — `crates/rut-ast/src/parser/expr.rs`'s
 /// `is_numeric_prim` — so a cast WANT can never itself be an unknown
-/// spelling; the unknown-want quietness is the `typeid` pin below.)
+/// spelling; the unknown-want quietness is the `is_same_type` pin
+/// below.)
 #[test]
 fn poisoned_cast_is_quiet() {
     let src = "entry fn main() {\n\
@@ -181,14 +182,14 @@ fn poisoned_cast_is_quiet() {
     assert_eq!(ms[0], "unknown type `Bogus`", "{ms:?}");
 }
 
-/// A poison `typeid` comparison: an unknown type spelling on a side
-/// folds to the quiet miss — neither the equal-width verdict nor the
-/// fold verdict fires, the want's own resolution failure is the one
-/// diag.
+/// A poison `is_same_type` comparison: an unknown type spelling on a
+/// side resolves to the quiet miss — no follow-on verdict fires, the
+/// want's own resolution failure is the one diag.
 #[test]
-fn poisoned_typeid_test_is_quiet() {
-    let src = "entry fn main() {\n\
-               \x20   if (typeid Bogus == typeid i32) {\n\
+fn poisoned_is_same_type_test_is_quiet() {
+    let src = "use core::{ is_same_type };\n\
+               entry fn main() {\n\
+               \x20   if (is_same_type<Bogus, i32>()) {\n\
                \x20       let y = 1;\n\
                \x20   }\n\
                }\n";

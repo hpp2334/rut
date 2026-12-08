@@ -1235,7 +1235,6 @@ mod return_lane_tests {
                 name: prog.interner.intern(name),
                 params: vec![],
                 ret: TY_NIL,
-                is_method: false,
                 n_captures: 0,
                 regs,
                 argv: vec![0],

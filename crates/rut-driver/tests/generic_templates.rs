@@ -82,6 +82,13 @@ fn pkg_world_from_bundles(names: &[&str]) -> Vec<Pkg> {
     for b in names {
         let bytes = if *b == "gen" {
             pack_zip(&gen_dir(), &empty()).unwrap_or_else(|e| panic!("pack gen fixture: {e}"))
+        } else if *b == "json-tree" {
+            // the LIVE tree json, packed into the same served-wire zip
+            // shape — the committed dist/std cut is a pinned snapshot
+            // (the std re-cut is its own lane), so a test riding json's
+            // CURRENT surface packs the tree pkg instead
+            pack_zip(&base.join("rut/json"), &empty())
+                .unwrap_or_else(|e| panic!("pack the tree json: {e}"))
         } else {
             std::fs::read(base.join(format!("dist/std/{b}.zip")))
                 .unwrap_or_else(|e| panic!("dist/std/{b}.zip: {e}"))
@@ -320,37 +327,38 @@ fn strip_with_a_generic_surface_is_legal_and_still_serves_shapes() {
     rut_vm::verify::verify(&flat).expect("verify");
 }
 
-/// A NON-boot-arg consumer shape (`JsonArr<JsonI64>` — the args are
-/// pkg rows, not boot prims) served from the json bundle's templates:
-/// compile, verify, and RUN. The runtime fence pins the decode path's
-/// SOpt law end-to-end through the template-served bodies: `null`
-/// decodes to a PRESENT `SOpt` whose inner is nil (the null→absent
-/// row), `5` to a present inner — and the array decode answers the
-/// document's length. (The bundle lane here is compile+verify+run;
-/// the op-count equality harnesses are the parity tests above, which
-/// cover boot-arg shapes — this test's shape spends its fence on the
+/// A NON-boot-arg consumer shape (`[i64]` — the arg is a pkg row over
+/// a boot prim, plus the optional row) served from the json bundle's
+/// templates: compile, verify, and RUN. The runtime fence pins the
+/// walker's top-level lift end-to-end through the template-served
+/// bodies: `null` decodes to the `(nil, nil)` SUCCESS (the pair's
+/// value slot holds the empty opt — err == nil disambiguates), `5` to
+/// a present inner — and the array decode answers the document's
+/// length. (The bundle lane here is compile+verify+run; the op-count
+/// equality harnesses are the parity tests above, which cover
+/// boot-arg shapes — this test's shape spends its fence on the
 /// runtime answer.)
 #[test]
 fn json_bundle_served_non_boot_arg_shapes() {
     let app = r#"
-use json::{ JsonArr, JsonI64, SOpt, decode_json };
+use json::{ decode_json };
 
 entry fn main() -> str {
-    let (v, e) = decode_json<JsonArr<JsonI64>>("[7,8,9]");
+    let (v, e) = decode_json<[i64]>("[7,8,9]");
     if (e != nil) { return "err-arr"; }
-    let a: [JsonI64] = v!.to_arr();
-    let (o, e2) = decode_json<SOpt<JsonI64>>("null");
+    let a: [i64] = v!;
+    let (o, e2) = decode_json<?i64>("null");
     if (e2 != nil) { return "err-opt"; }
     if (o == nil) { return "opt-gone"; }
-    let inner: ?JsonI64 = o!.get();
+    let inner: ?i64 = o!;
     if (inner != nil) { return "bad-null"; }
-    let (p, e3) = decode_json<SOpt<JsonI64>>("5");
+    let (p, e3) = decode_json<?i64>("5");
     if (e3 != nil) { return "err-five"; }
-    let five = if (p != nil && p!.get() != nil) { 1 } else { 0 };
+    let five = if (p != nil && p! != nil) { 1 } else { 0 };
     return f"n={a.len()}:{five}";
 }
 "#;
-    let world = pkg_world_from_bundles(&["json"]);
+    let world = pkg_world_from_bundles(&["json-tree"]);
     let ctx = program_of(&world).host_pkg_ctx();
     let graph = compile_app(world, &["json"], app);
     let flat = rut_core::link::flatten(graph.program.expect("linked"));

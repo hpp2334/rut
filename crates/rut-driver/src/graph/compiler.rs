@@ -28,7 +28,7 @@ use rut_lexer::span::Span;
 
 use rut_ast::{Ast, ItemRef, Vis};
 
-use crate::compile::Seeds;
+use crate::compile::{Seeds, CORE_HOST_ROWS_MSG, REFLECT_GATE_MSG};
 use crate::session::{MountedBody, Session};
 
 /// A resolved module: the claim ticket into the walk's tables — the
@@ -96,6 +96,13 @@ pub(super) struct GraphCompiler<'a> {
     /// coordinate system per staged block, mapped at link by the
     /// staged-scope sweep.
     pub(super) staged_scopes: HashMap<(String, rut_core::ScopeId), rut_core::ScopeId>,
+    /// THE ARCHIVE LANE's gate: the graph mounts a compiled archive or
+    /// feeds the packer's emission — the identity law (the staged-copy
+    /// claims, the seed-block fold) applies ONLY here. A one-session
+    /// source world's link maps every scope it compiles, the identity
+    /// probes stay consistent within it, and the law's redirects would
+    /// only re-arrange rows the world already spells consistently.
+    pub(super) will_pack: bool,
     /// The program root's spec — the dev arm's key: only the ROOT may
     /// `use` its `dev-deps` heads (D5's allowlist reads it). From
     /// `compile_graph`/`compile_units`' `root_spec`.
@@ -122,6 +129,12 @@ pub(super) struct UnitSrc {
     /// the cross-package re-export hand-offs (`(file, leaf, row path)`)
     /// — the replay binds the same dependency surface rows
     pub(super) foreign_uses: Vec<(String, String, Vec<String>)>,
+    /// the manifest gate's per-pkg key this unit compiled with — the
+    /// replay re-reads the same gate
+    pub(super) builtin_reflect: bool,
+    /// whether this unit IS the engine-mounted core tree — the
+    /// exemption marker replayed with the rest
+    pub(super) engine_core: bool,
 }
 
 impl<'a> GraphCompiler<'a> {
@@ -305,13 +318,20 @@ impl<'a> GraphCompiler<'a> {
                 // rows stay bare (`connect`), the flat byte-identical
                 // shape
                 let qual = row.rel_name();
+                // the checker-facing signature is the VALUE parameters:
+                // the leading `u32` per declared type parameter is the
+                // compiler's own lane (the call site prepends the ids),
+                // never a value the caller passes
+                let value_params = row.params[row.type_params..].to_vec();
                 surface.funcs.push(rut_core::binary::SurfaceFn {
                     name: surface.names.intern(&qual),
-                    params: row.params.clone(),
+                    params: value_params,
                     ret: row.ret,
                     local: i as u32,
                     scope: None,
                     is_async: row.is_async,
+                    type_params: row.type_params as u32,
+                    gated_origin: false,
                     // the registration name rides the surface: the
                     // importer derives the minted row family's host ids
                     // from it, so `register_async!`'s one literal stays
@@ -322,7 +342,6 @@ impl<'a> GraphCompiler<'a> {
                     name: surface.names.intern(&qual),
                     params: row.params.clone(),
                     ret: row.ret,
-                    is_method: false,
                     n_captures: 0,
                     regs: vec![],
                     argv: vec![],
@@ -463,8 +482,22 @@ impl<'a> GraphCompiler<'a> {
         // or its templates; a host owner refuses). Without this sweep
         // the stub lands unclaimed: link keeps it as "the loud trap"
         // and the first executed call died in it.
+        //
+        // THE TEMPLATE WINDOW'S ROWS ARE THE ONE EXCLUSION (the v22
+        // law): the placeholder compilations' stub rows spell the
+        // template's own `#<param>` rows — they are inert keys, never
+        // instantiations, and the materialization re-derives them from
+        // the template bodies (the same law the row emission applies at
+        // link, where the window's rows die). Re-queued, they route the
+        // template's own placeholder spellings at the owners as if they
+        // were real shapes: the seed law refuses the nil-kind
+        // placeholder rows, and one refused seed turns the owner's
+        // whole reseed — the REAL seeds' served rows die with it.
         let mut mirror_seeds: Vec<(String, rut_lir::check::InstRequest)> = Vec::new();
         for row in &program.inst_fns {
+            if row.fid >= program.template_first_fid && row.fid < program.template_end_fid {
+                continue;
+            }
             let stub = program
                 .funcs
                 .get(row.fid as usize)
@@ -684,6 +717,12 @@ impl<'a> GraphCompiler<'a> {
             &own_uses,
             &foreign_reexports,
             &dep_tables,
+            // the manifest gate's per-pkg key: read off THIS unit's own
+            // manifest
+            module.manifest.builtin.reflect,
+            // the exemption marker: THIS unit is the engine-mounted
+            // core tree (the identity the core-only gates key on)
+            module.engine_core,
         );
         for r in &out.requests {
             self.requests.push((spec.to_string(), r.clone()));
@@ -715,6 +754,8 @@ impl<'a> GraphCompiler<'a> {
                 layout,
                 own_uses,
                 foreign_uses: foreign_reexports,
+                builtin_reflect: module.manifest.builtin.reflect,
+                engine_core: module.engine_core,
             },
         );
         let idx = self.programs.len();
@@ -962,6 +1003,23 @@ impl GraphCompiler<'_> {
     ) -> Option<IfaceRespell> {
         let dep_heads = dep_use_heads(self.session, spec, &self.root, layout, ast);
         let mut dep_heads = dep_heads;
+        // the manifest gate's per-pkg key: THIS unit's own manifest —
+        // the re-export origin gate reads it (the row that carries the
+        // capability is the declared door, whatever spelling imports
+        // it)
+        let reflect_declared = self
+            .session
+            .resolve(spec)
+            .map(|m| m.manifest.builtin.reflect)
+            .unwrap_or(false);
+        // the core-only exemptions' identity key: THIS unit is the
+        // engine-mounted core tree (the marker the embedded
+        // constructors set — never the user-controlled spec string)
+        let engine_mounted = self
+            .session
+            .resolve(spec)
+            .map(|m| m.engine_core)
+            .unwrap_or(false);
         let mut ok = true;
         let mut own_uses: Vec<(String, String, String)> = Vec::new();
         // law 3's cross-package hand-off: an own module's `pub use` of a
@@ -1207,6 +1265,50 @@ impl GraphCompiler<'_> {
             // the dep lane: the head is a mounted, declared dep — the
             // nameability gate already answered above
             let dep_name = head_text;
+            // the manifest gate (the read-the-table capability):
+            // `core::reflect` resolves only where the importing pkg's
+            // own manifest declares `builtin.reflect` — reflection
+            // reads the linked program's whole table, so the
+            // capability is declared at the import, reviewable as one
+            // manifest diff. Source-compile only, never the wire: a
+            // compiled artifact already carries the calls, and a
+            // declaring dep's own units pass on their own manifest.
+            if dep_name == crate::core::CORE_PKG
+                && !self
+                    .session
+                    .resolve(spec)
+                    .map(|m| m.manifest.builtin.reflect)
+                    .unwrap_or(false)
+                && (path[1..].iter().any(|seg| ast.name(seg.ident) == "reflect")
+                    || names.iter().any(|n| ast.name(n.ident) == "reflect"))
+            {
+                self.diags.extend(attribute_diags(
+                    vec![Diag::new(span, REFLECT_GATE_MSG)],
+                    spec,
+                    layout,
+                ));
+                ok = false;
+                continue;
+            }
+            // the core_host reflect family's namespace law (the use
+            // line): the raw identity rows are engine plumbing — the
+            // spelling is core/core_host's alone, flag or no flag (the
+            // manifest gate governs core::reflect; this governs
+            // core_host's family)
+            if dep_name == crate::core::CORE_HOST_PKG
+                && !engine_mounted
+                && names
+                    .iter()
+                    .any(|n| ast.name(n.ident).starts_with("reflect_"))
+            {
+                self.diags.extend(attribute_diags(
+                    vec![Diag::new(span, CORE_HOST_ROWS_MSG)],
+                    spec,
+                    layout,
+                ));
+                ok = false;
+                continue;
+            }
             if path.len() < 2 {
                 // the flat spelling — each leaf must be a decl of the
                 // dep's root module: a fn/const/type/struct row binds
@@ -1222,7 +1324,12 @@ impl GraphCompiler<'_> {
                 if !self.dep_rows_readable(&dep_name) {
                     continue;
                 }
-                let bad: Vec<Diag> = {
+                let mut bad: Vec<Diag> = Vec::new();
+                // the re-export rows' leaves — the origin gate runs
+                // them OFF the table borrow (the resolution walks the
+                // dep tables through the same &mut cache)
+                let mut use_rows: Vec<(String, Vec<String>)> = Vec::new();
+                {
                     let Some(table) = self.dep_mod_table(&dep_name) else {
                         continue;
                     };
@@ -1230,24 +1337,39 @@ impl GraphCompiler<'_> {
                     // like `core` collects no root unit) — nothing
                     // validates here
                     let Some(rows) = table.get("") else { continue };
-                    names
-                        .iter()
-                        .filter_map(|n| {
-                            let text = ast.name(n.ident);
-                            match rows.iter().find(|d| d.name == text) {
-                                None if dep_name == crate::core::CORE_PKG => Some(Diag::new(
+                    for n in names {
+                        let text = ast.name(n.ident);
+                        match rows.iter().find(|d| d.name == text) {
+                            None if dep_name == crate::core::CORE_PKG => {
+                                bad.push(Diag::new(
                                     span,
                                     format!("`{text}` is not part of `core`'s exported surface"),
-                                )),
-                                None => Some(Diag::new(
-                                    span,
-                                    format!("`{dep_name}` has no `{text}` — unknown import"),
-                                )),
-                                Some(_) => None,
+                                ));
                             }
-                        })
-                        .collect()
-                };
+                            None => bad.push(Diag::new(
+                                span,
+                                format!("`{dep_name}` has no `{text}` — unknown import"),
+                            )),
+                            // a `pub use` row: the origin gate is the
+                            // law — a row whose resolved path roots in
+                            // core's reflect module IS the capability,
+                            // whatever spelling imports it
+                            Some(d) if d.kind == crate::mods::DeclKind::Use => {
+                                if let Some(p) = d.path.clone() {
+                                    use_rows.push((text.to_string(), p));
+                                }
+                            }
+                            Some(_) => {}
+                        }
+                    }
+                }
+                if !reflect_declared {
+                    for (_, p) in &use_rows {
+                        if self.row_roots_in_reflect(p, 0) {
+                            bad.push(Diag::new(span, REFLECT_GATE_MSG));
+                        }
+                    }
+                }
                 if !bad.is_empty() {
                     // the use statement's span indexes the combined text
                     // — attribute it like every compile diag (the
@@ -1312,8 +1434,12 @@ impl GraphCompiler<'_> {
             // and a host surface both carry their text; a compiled
             // unit's decls ride its binary, the binding gate answers)
             let rows_readable = self.dep_rows_readable(&dep_name);
-            // the verdicts compute under the table borrow, then diagnose
-            let verdicts: Vec<Option<String>> = {
+            // the verdicts compute under the table borrow, then diagnose;
+            // re-export leaves defer their origin gate to the same
+            // off-borrow pass
+            let mut verdicts: Vec<Option<String>> = Vec::new();
+            let mut use_rows: Vec<(String, Vec<String>)> = Vec::new();
+            {
                 let Some(table) = self.dep_mod_table(&dep_name) else {
                     continue;
                 };
@@ -1321,24 +1447,35 @@ impl GraphCompiler<'_> {
                 if rows.is_empty() && !rows_readable {
                     continue; // a compiled unit's decls are its binary's
                 }
-                names
-                    .iter()
-                    .map(|n| {
-                        let text = ast.name(n.ident);
-                        match rows.iter().find(|d| d.name == text) {
-                            None => Some(format!(
-                                "`{text}` is not declared in `{dep_name}`'s module `{at}` ({})",
-                                dep_tree.display(&at),
-                            )),
-                            Some(d) if d.vis != Vis::Pub => Some(format!(
-                                "`{text}` in `{dep_name}::{}` is not `pub` — only `pub` names cross packages",
-                                at.replace('/', "::"),
-                            )),
-                            _ => None,
+                for n in names {
+                    let text = ast.name(n.ident);
+                    match rows.iter().find(|d| d.name == text) {
+                        None => verdicts.push(Some(format!(
+                            "`{text}` is not declared in `{dep_name}`'s module `{at}` ({})",
+                            dep_tree.display(&at),
+                        ))),
+                        Some(d) if d.vis != Vis::Pub => verdicts.push(Some(format!(
+                            "`{text}` in `{dep_name}::{}` is not `pub` — only `pub` names cross packages",
+                            at.replace('/', "::"),
+                        ))),
+                        // a `pub use` row: the origin gate is the law
+                        // (same as the flat lane's)
+                        Some(d) if d.kind == crate::mods::DeclKind::Use => {
+                            if let Some(p) = d.path.clone() {
+                                use_rows.push((text.to_string(), p));
+                            }
                         }
-                    })
-                    .collect()
-            };
+                        Some(_) => verdicts.push(None),
+                    }
+                }
+            }
+            if !reflect_declared {
+                for (_, p) in &use_rows {
+                    if self.row_roots_in_reflect(p, 0) {
+                        verdicts.push(Some(REFLECT_GATE_MSG.to_string()));
+                    }
+                }
+            }
             for msg in verdicts.into_iter().flatten() {
                 self.diags.push(Diag::new(Span::new(0, 0), msg));
                 ok = false;
@@ -1348,6 +1485,37 @@ impl GraphCompiler<'_> {
             return None;
         }
         Some((dep_heads, own_uses, foreign_reexports))
+    }
+
+    /// The manifest gate's re-export half, resolved: does a `pub use`
+    /// row's spelled path root in core's `reflect` module — directly,
+    /// or through an intermediate pkg's own re-export (the head names
+    /// another pkg whose row resolves the edge one hop further; cycles
+    /// die at the dep composition, the depth cap is defensive)? The
+    /// caller keys it on the importing unit's own `builtin.reflect`.
+    fn row_roots_in_reflect(&mut self, path: &[String], depth: usize) -> bool {
+        if depth > 8 || path.len() < 2 {
+            return false;
+        }
+        if path[0] == crate::core::CORE_PKG {
+            return path[1] == "reflect";
+        }
+        let Some(table) = self.dep_mod_table(&path[0]) else {
+            return false;
+        };
+        let Some(rows) = table.get("") else {
+            return false;
+        };
+        let Some(d) = rows.iter().find(|d| d.name == path[1]) else {
+            return false;
+        };
+        if d.kind != crate::mods::DeclKind::Use {
+            return false;
+        }
+        let Some(p) = d.path.clone() else {
+            return false;
+        };
+        self.row_roots_in_reflect(&p, depth + 1)
     }
 
     /// The dep's per-module decl rows (parsed once per spec — the

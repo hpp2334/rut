@@ -98,6 +98,12 @@ pub struct Vm {
     cur_regs: Vec<Slot>,
     cur_ret_dst: Option<Reg>,
     running: bool,
+    /// the raw-root-ret capture for the dispatch lane's nested run
+    /// ([`Vm::call_fid_ret_slot`]): when set, the root `Ret` lands its
+    /// slot here (the pending reference transfers) instead of decoding
+    /// through the host `Value` row
+    root_ret_raw: bool,
+    root_ret_slot: Option<Slot>,
     fuel: Option<u64>,
     pub fuel_used: u64,
     interrupt_every: u32,
@@ -433,6 +439,8 @@ impl Vm {
             cur_regs: Vec::new(),
             cur_ret_dst: None,
             running: false,
+            root_ret_raw: false,
+            root_ret_slot: None,
             fuel: limits.fuel,
             fuel_used: 0,
             interrupt_every: limits.interrupt_every.max(1),
@@ -697,6 +705,63 @@ impl Vm {
         let r = self.run_loop();
         self.running = was_running;
         r.map(|_| ())
+    }
+
+    /// Call a compiled function id with prepared argument slots — the
+    /// nested-run door the reflect dispatch row rides ([`Vm::call_raw`]
+    /// minus the export lookup; the caller owns the arg refs, the
+    /// callee's root ret slot transfers to the caller with its pending
+    /// reference — the RAW slot, never decoded through the host
+    /// `Value` row: an honestly sealed composite would not survive the
+    /// lossy round-trip). The same cursor stash: the outer frame stays
+    /// resumable whether the callee returns or traps.
+    pub(crate) fn call_fid_ret_slot(&mut self, func: u32, args: Vec<Slot>) -> Result<Slot, Trap> {
+        let nparams = self.prog.funcs[func as usize].params.len();
+        if args.len() != nparams {
+            return Err(Trap::new(
+                TrapKind::Invalid,
+                format!("call takes {nparams} params, {} given", args.len()),
+            ));
+        }
+        let nregs = self.prog.funcs[func as usize].regs.len();
+        let mut regs = self.take_regs(nregs);
+        for (i, s) in args.into_iter().enumerate() {
+            regs[i] = s;
+        }
+        self.root_ret_raw = true;
+        if self.running {
+            // nested entry: stash the outer cursor, run the callee to its
+            // root ret on a clean frame stack, restore either way
+            let outer = InterpCursor {
+                frames: std::mem::take(&mut self.frames),
+                func: self.cur_func,
+                pc: self.cur_pc,
+                regs: std::mem::take(&mut self.cur_regs),
+                ret_dst: self.cur_ret_dst,
+            };
+            self.running = false; // enter() must not push a phantom frame
+            self.enter(func, regs, None);
+            let r = self.run_loop();
+            self.root_ret_raw = false;
+            // queued `dispose` calls run before the cursor restore —
+            // the machine is idle here
+            let r = self.drain_disposal(r);
+            self.frames = outer.frames;
+            self.cur_func = outer.func;
+            self.cur_pc = outer.pc;
+            self.cur_regs = outer.regs;
+            self.cur_ret_dst = outer.ret_dst;
+            self.running = true;
+            r?;
+        } else {
+            self.enter(func, regs, None);
+            let r = self.run_loop();
+            self.root_ret_raw = false;
+            self.drain_disposal(r)?;
+        }
+        self.root_ret_slot
+            .take()
+            .ok_or_else(|| Trap::new(TrapKind::Invalid, "call: the raw ret slot never landed"))
     }
 
     /// Host `Value` → slot under the callee's declared param type. A kind
@@ -1928,7 +1993,6 @@ mod tests {
                         regs: params.clone(),
                         params,
                         ret,
-                        is_method: false,
                         n_captures: 0,
                         argv: vec![],
                         labels: vec![],
@@ -1954,7 +2018,6 @@ mod tests {
                         ],
                         params: vec![frame_ty, cx_ty],
                         ret: TY_NIL,
-                        is_method: false,
                         n_captures: 0,
                         // the argv pool: [state] for the cancel row ·
                         // [state, sealed cx] for the yield probe ·
@@ -2062,7 +2125,6 @@ mod tests {
                         regs: vec![sleep_ty, cx_ty, TY_OPAQUE, TY_OPAQUE],
                         params: vec![sleep_ty, cx_ty],
                         ret: TY_NIL,
-                        is_method: false,
                         n_captures: 0,
                         argv: vec![2, 3],
                         labels: vec![],
@@ -2104,7 +2166,6 @@ mod tests {
                             name: s_yield,
                             params: vec![frame_ty, cx_ty],
                             ret: TY_NIL,
-                            has_self: false,
                             is_async: false,
                         }],
                     }],

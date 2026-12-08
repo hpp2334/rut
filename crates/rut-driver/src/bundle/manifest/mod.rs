@@ -117,6 +117,19 @@ pub enum PkgType {
     Host,
 }
 
+/// The `builtin` table — the manifest-declared engine capabilities.
+/// `reflect` (default false) gates `core::reflect`: the reflection
+/// surface reads the linked program's whole table, so a pkg declares
+/// the capability explicitly (one manifest diff, reviewable); the
+/// undeclared spelling is the name-resolution miss. Source-compile
+/// only — never the wire (a compiled artifact already carries the
+/// calls).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Builtin {
+    /// `builtin: { reflect: true }` — the pkg may `use core::reflect::..`
+    pub reflect: bool,
+}
+
 /// A parsed manifest — either a module manifest (`name` + `entry`) or
 /// a consumer manifest (`deps`), or both.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -159,6 +172,9 @@ pub struct Manifest {
     /// ignored (the forward-compat rule); unknown VALUES trip the
     /// formatter tool, never the loader.
     pub style: BTreeMap<String, String>,
+    /// `builtin` — the manifest-declared engine capabilities
+    /// ([`Builtin`]; absent table ⇒ every flag false)
+    pub builtin: Builtin,
 }
 
 impl Manifest {

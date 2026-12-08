@@ -495,9 +495,10 @@ impl Vm {
         Ok(())
     }
 
-    /// `Call`/`CallM` — shared by `step` and the `run_loop` fast path.
-    /// The pool span IS the callee's parameter list (for `CallM` the
-    /// receiver is `argv[0]`), so one uniform copy loop covers both.
+    /// `Call` — shared by `step` and the `run_loop` fast path.
+    /// The pool span IS the callee's parameter list (a method's
+    /// receiver is `argv[0]`), so one uniform copy loop covers every
+    /// direct call.
     #[inline(always)]
     pub(super) fn op_call(&mut self, func: u32, argv_off: u32, argc: u16, dst: Reg) {
         let prog = Rc::clone(&self.prog);
@@ -539,7 +540,7 @@ impl Vm {
                 Trap::new(
                     TrapKind::Invalid,
                     format!(
-                        "no impl for interface slot {slot} on {} — the declared-conformance probe would have said false",
+                        "no impl for interface slot {slot} on {} — the declared-fill law was violated: a declared pair shipped without its row (link checks this at boot, so this trap is unreachable in a sound build)",
                         self.prog.type_name(ty)
                     ),
                 )

@@ -266,7 +266,7 @@ pub fn foreign_scopes(prog: &Program) -> std::collections::BTreeSet<crate::id::S
     for fc in &prog.funcs {
         for op in &fc.code {
             match op {
-                Op::Call { func, .. } | Op::CallM { func, .. } | Op::MakeClosure { func, .. } => {
+                Op::Call { func, .. } | Op::MakeClosure { func, .. } => {
                     let s = crate::id::scope_of(*func);
                     if s != crate::id::BOOT_SCOPE {
                         out.insert(s);
@@ -1003,11 +1003,11 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                     // the check is count + names.
                     let prev = &out.ifaces[g as usize];
                     let same = prev.methods.len() == tr.methods.len()
-                        && prev.methods.iter().zip(tr.methods.iter()).all(|(a, b)| {
-                            a.name == nm(b.name)
-                                && a.has_self == b.has_self
-                                && a.is_async == b.is_async
-                        });
+                        && prev
+                            .methods
+                            .iter()
+                            .zip(tr.methods.iter())
+                            .all(|(a, b)| a.name == nm(b.name) && a.is_async == b.is_async);
                     if !same {
                         return Err(LinkError(format!(
                             "link: interface `{}` has different members across modules",
@@ -1025,7 +1025,6 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                             name: nm(tm.name),
                             params: tm.params.iter().map(|&p| map(p)).collect(),
                             ret: map(tm.ret),
-                            has_self: tm.has_self,
                             is_async: tm.is_async,
                         })
                         .collect();
@@ -1149,26 +1148,24 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
             out.disposal_impls[gi as usize] = Some(map_func(fid));
         }
 
-        // declared-conformance pairs: the type half follows the same
-        // dense->global path the vtable/disposal rows take; the iface
-        // half re-lays through the global interface table
+        // declared-conformance pairs: the type half follows the SAME
+        // dense->global path the vtable/disposal rows take (fill ≡
+        // declaration: the pair and its fill must land on ONE row, or
+        // the completeness check at the tail verifies a row dispatch
+        // never reads); the iface half re-lays through the global
+        // interface table
         for (ty, iface) in std::mem::take(&mut m.type_impls) {
             // a compiled module's id is packed `(scope, local)`; a
-            // decoded binary's is already its own dense index. The
-            // dense lane follows the vtable/disposal redirect path, the
-            // packed lane the ordinary packed-type map.
-            let gi = if packed {
-                let dense = m.types.dense(ty);
-                plan.ty_redirect_dense
-                    .get(&dense)
-                    .copied()
-                    .or_else(|| Some(map(ty)))
-            } else {
-                plan.ty_redirect_dense
-                    .get(&ty)
-                    .copied()
-                    .or_else(|| gi_of(ty))
-            };
+            // decoded binary's is already its own dense index. Either
+            // way the ROW's dense index resolves through the redirect
+            // (a claimed mirror lands on the claim) or the positional
+            // map — one mapping for the pair and the fill alike.
+            let dense = m.types.dense(ty);
+            let gi = plan
+                .ty_redirect_dense
+                .get(&dense)
+                .copied()
+                .or_else(|| gi_of(dense));
             let Some(gi) = gi else { continue };
             let pair = (gi, tm(iface));
             if !out.type_impls.contains(&pair) {
@@ -1197,7 +1194,6 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 name: nm(f.name),
                 params: f.params.into_iter().map(&map).collect(),
                 ret: map(f.ret),
-                is_method: f.is_method,
                 n_captures: f.n_captures,
                 regs: f.regs.into_iter().map(&map).collect(),
                 // pools are function-local: spans move verbatim, untouched
@@ -1321,6 +1317,8 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 scope: None,
                 is_async: f.is_async,
                 host: f.host.map(nm),
+                type_params: f.type_params,
+                gated_origin: f.gated_origin,
             });
         }
         for c in &m.surface.consts {
@@ -1344,6 +1342,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 scope: Some(t.scope.unwrap_or(m.scope)),
                 owner: t.owner.map(nm),
                 impls: t.impls.clone(),
+                gated_origin: t.gated_origin,
             });
         }
         for g in &m.surface.fn_generics {
@@ -1353,6 +1352,7 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                 args: g.args.clone(),
                 ret: g.ret,
                 owner: g.owner.map(nm),
+                gated_origin: g.gated_origin,
             });
         }
         for t in &m.surface.ifaces {
@@ -1372,7 +1372,6 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                         name: nm(meth.name),
                         params: meth.params.clone(),
                         ret: meth.ret,
-                        has_self: meth.has_self,
                         is_async: meth.is_async,
                     })
                     .collect(),
@@ -1389,7 +1388,6 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
                         params: meth.params.clone(),
                         ret: meth.ret,
                         local: meth.local,
-                        has_self: meth.has_self,
                         generics: meth.generics.clone(),
                         marker: meth.marker,
                     })
@@ -1410,6 +1408,50 @@ pub fn link(modules: Vec<Program>) -> Result<Program, LinkError> {
     // order)
     out.type_impls.sort_unstable();
     out.type_impls.dedup();
+
+    // the declared-fill law's completeness check: every declared
+    // (type × interface) pair answers EVERY slot of that interface.
+    // The fill is declaration-driven (build_vtables walks the same
+    // pairs), so a `None` slot under a surviving pair is drift between
+    // the declaration and the fill — it dies here at boot, loudly,
+    // never at the first dispatch.
+    for &(ty, iface) in &out.type_impls {
+        for (slot, &(row, _)) in out.iface_slots.iter().enumerate() {
+            if row != iface {
+                continue;
+            }
+            let filled = out
+                .vtables
+                .get(ty as usize)
+                .and_then(|r| r.get(slot))
+                .is_some_and(|f| f.is_some());
+            if !filled {
+                let tname = if (ty as usize) < out.types.types.len() {
+                    out.type_name(ty).to_string()
+                } else {
+                    format!("#{ty}")
+                };
+                let iname = out
+                    .ifaces
+                    .get(iface as usize)
+                    .map(|d| out.name_of(d.name).to_string())
+                    .unwrap_or_else(|| format!("#{iface}"));
+                let mname = out
+                    .iface_slots
+                    .get(slot)
+                    .and_then(|&(_, m)| {
+                        out.ifaces
+                            .get(iface as usize)
+                            .and_then(|d| d.methods.get(m as usize).map(|mm| out.name_of(mm.name)))
+                    })
+                    .unwrap_or("?");
+                return Err(LinkError(format!(
+                    "declared `{tname}` as `{iname}`, but the fill for member `{mname}` (slot {slot}) is missing — the fill and the declaration must agree; recompile the unit"
+                )));
+            }
+        }
+    }
+
     // the merged surface's name context: the producer law (the
     // compiler mounts a clone of the program interner; decode rebuilds
     // the same) — every surface id is an id into the one table
@@ -1565,17 +1607,6 @@ fn remap_op(
             argc,
             dst,
         },
-        Op::CallM {
-            func,
-            argv_off,
-            argc,
-            dst,
-        } => Op::CallM {
-            func: map_func(func),
-            argv_off,
-            argc,
-            dst,
-        },
         Op::CallI {
             slot,
             argv_off,
@@ -1637,7 +1668,6 @@ mod tests {
             name: main,
             params: vec![],
             ret: TY_I32,
-            is_method: false,
             n_captures: 0,
             regs: vec![TY_I32],
             argv: vec![],
@@ -1705,7 +1735,6 @@ mod tests {
                 name: area,
                 params: vec![],
                 ret: TY_I32,
-                has_self: true,
                 is_async: false,
             }],
         });
@@ -1715,7 +1744,6 @@ mod tests {
             name: main,
             params: vec![],
             ret: TY_I32,
-            is_method: false,
             n_captures: 0,
             regs: vec![TY_I32],
             argv: vec![],

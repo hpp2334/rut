@@ -38,7 +38,7 @@ use crate::{
     BinaryNode, BlockNode, CallNode, CastNode, FPartAst, FStrNode, FieldNode, IfExprNode,
     IndexNode, LambdaNode, LitNode, MethodNode, PatLitNode, PatPathNode, PathNode, PathSeg,
     RecordLitNode, TupleNode, TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyTupleNode,
-    TyTypeofNode, TyUnionNode, TypeidNode, UnOp, UnaryNode, WhenArmNode, WhenExprNode,
+    TyUnionNode, TypeidNode, UnOp, UnaryNode, WhenArmNode, WhenExprNode,
 };
 use rut_core::IdentId;
 
@@ -841,14 +841,6 @@ fn ty_dump(a: &Ast, r: TyRef, next: &mut u32) -> PrintNode {
                 PrintVal::Nodes(d.elems.iter().map(|e| ty_dump(a, *e, next)).collect()),
             ));
             <TyUnionNode as NodeKind>::NAME
-        }
-        TyRef::Typeof(h) => {
-            let d: &TyTypeofNode = h.get(a);
-            fields.push(field(
-                "expr",
-                PrintVal::Node(Box::new(expr_dump(a, d.expr, next))),
-            ));
-            <TyTypeofNode as NodeKind>::NAME
         }
         TyRef::Error(h) => return error_dump(a, h, next),
     };
@@ -1752,9 +1744,6 @@ fn print_node_of(a: &Ast, h: AnyHandle, next: &mut u32) -> PrintNode {
     }
     if let Some(x) = h.downcast::<TyUnionNode>() {
         return ty_dump(a, TyRef::Union(x), next);
-    }
-    if let Some(x) = h.downcast::<TyTypeofNode>() {
-        return ty_dump(a, TyRef::Typeof(x), next);
     }
     // patterns
     if let Some(x) = h.downcast::<PatLitNode>() {

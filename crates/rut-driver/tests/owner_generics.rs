@@ -1,7 +1,7 @@
 //! Owner-anchored generics: instantiation is owned by the declaring
 //! package and consumers request. `Cell<i64>` is ONE row program-wide —
 //! a linked library's `make() -> Cell<i64>` and the consumer's own
-//! `Cell<i64>` unify at link (assignment and the typeid comparison
+//! `Cell<i64>` unify at link (assignment and the type question
 //! both hold), the
 //! duplicated instantiation bodies collapse to one compiled copy, and
 //! a packaged generic's binary carries the ledger its consumers'
@@ -143,14 +143,15 @@ pub fn make() -> Cell<i64> {
 const CONSUMER_SRC: &str = "\
 use cells::{Cell};
 use maker::{make};
+use core::{ is_same_type };
 
 entry fn go() -> i64 {
     let made = make();
     let mine: Cell<i64> = Cell { v: 1 };
     // the identity law: the lib's `Cell<i64>` and the consumer's ARE one
-    // type — assignment flows both ways and the typeid comparison agrees
+    // type — assignment flows both ways and the type question agrees
     mine = made;
-    if (typeid Cell<i64> == typeid Cell<i64>) {
+    if (is_same_type<Cell<i64>, Cell<i64>>()) {
         return mine.v;
     }
     return -1;
@@ -171,20 +172,20 @@ fn cross_module_type_identity_is_one_row() {
     );
 }
 
-/// The type vocabulary's identity pin: `typeid` answers the SAME row
-/// a value crossing proves (`typeid Cell<i64>` folds true across the
-/// link — the used type's instantiated row), per-instantiation inside
-/// a generic body, and `typeof` spells a fn value's own signature
-/// type.
+/// The type vocabulary's identity pin: `is_same_type` answers the SAME
+/// row a value crossing proves (`is_same_type<Cell<i64>, Cell<i64>>()`
+/// folds true across the link — the used type's instantiated row) and
+/// per-instantiation inside a generic body.
 const TYPEID_APP_SRC: &str = "\
 use cells::{Cell};
+use core::{ is_same_type };
 
 entry fn go() -> u32 {
     let mine: Cell<i64> = Cell { v: 1 };
     // the identity law through the vocabulary: the used type's
     // instantiation and the consumer's spelling ARE one type, so the
-    // comparison folds true
-    if (typeid Cell<i64> == typeid Cell<i64>) {
+    // call folds true
+    if (is_same_type<Cell<i64>, Cell<i64>>()) {
         return 1;
     }
     return 0;
@@ -192,7 +193,7 @@ entry fn go() -> u32 {
 
 // every instantiation is its own identity: map<K,V> spellings differ
 entry fn shapes() -> u32 {
-    if (typeid map<str, i32> == typeid map<str, bool>) {
+    if (is_same_type<map<str, i32>, map<str, bool>>()) {
         return 0;
     }
     return 1;
@@ -200,10 +201,10 @@ entry fn shapes() -> u32 {
 
 // the fold substitutes per instantiation inside a generic body
 pub fn which<T>() -> u32 {
-    if (typeid T == typeid i32) {
+    if (is_same_type<T, i32>()) {
         return 32;
     }
-    if (typeid T == typeid i64) {
+    if (is_same_type<T, i64>()) {
         return 64;
     }
     return 0;
@@ -213,14 +214,14 @@ entry fn generic() -> u32 {
     return which<i32>() + which<i64>();
 }
 
-// `typeof` reads a fn value's own signature — the annotation and the
-// value are one type
+// a fn VALUE carries its own signature type — the value and the fn
+// are one type
 fn probe(x: i64) -> i64 {
     return x;
 }
 
-entry fn typeof_is_the_fns_type() -> i64 {
-    let f: typeof probe = probe;
+entry fn fn_value_is_the_fns_type() -> i64 {
+    let f = probe;
     return f(7);
 }
 ";
@@ -229,13 +230,13 @@ entry fn typeof_is_the_fns_type() -> i64 {
 fn the_type_vocabulary_answers_the_identity_law() {
     let s = session_of(&[("cells", CELLS_SRC, false), ("app", TYPEID_APP_SRC, false)]);
     let cross: u32 = run_entry(&s, "app", "go");
-    assert_eq!(cross, 1, "typeid unifies across the link");
+    assert_eq!(cross, 1, "the type question unifies across the link");
     let shapes: u32 = run_entry(&s, "app", "shapes");
-    assert_eq!(shapes, 1, "every instantiation is its own typeid");
+    assert_eq!(shapes, 1, "every instantiation is its own identity");
     let generic: u32 = run_entry(&s, "app", "generic");
-    assert_eq!(generic, 96, "the typeid fold substitutes per member");
-    let f: i64 = run_entry(&s, "app", "typeof_is_the_fns_type");
-    assert_eq!(f, 7, "typeof names the fn value's own type");
+    assert_eq!(generic, 96, "the fold substitutes per member");
+    let f: i64 = run_entry(&s, "app", "fn_value_is_the_fns_type");
+    assert_eq!(f, 7, "a fn value carries the fn's own type");
 }
 
 #[test]
@@ -382,11 +383,12 @@ fn consumer_requests_route_to_the_source_owner() {
     let pairz = "pub struct Pair<A, B> {\n    pub fst: A;\n    pub snd: B;\n}\n";
     let app = "\
 use pairz::{Pair};
+use core::{ is_same_type };
 
 entry fn go() -> i64 {
     let p = Pair<i64, str> { fst: 40, snd: \"x\" };
     let q: Pair<i64, str> = p;
-    if (typeid Pair<i64, str> == typeid Pair<i64, str>) {
+    if (is_same_type<Pair<i64, str>, Pair<i64, str>>()) {
         return q.fst + 2;
     }
     return -1;
@@ -479,16 +481,16 @@ fn packaged_generic_owner_serves_consumer_requests() {
     }
 
     // a consumer session over the bundle: its request resolves against
-    // the ledger — assignment and the typeid comparison hold across the
+    // the ledger — assignment and the type question hold across the
     // package boundary
     let session = with_extra(
         &rut_driver::Bundle::parse(&bytes).expect("load"),
         source_pkg(
             "consumer",
-            "use pairz::{ Pair };\nuse app::{ make };\n\n\
+            "use pairz::{ Pair };\nuse app::{ make };\nuse core::{ is_same_type };\n\n\
              entry fn go2() -> i64 {\n\
              \x20   let mine: Pair<i64, str> = make();\n\
-             \x20   if (typeid Pair<i64, str> == typeid Pair<i64, str>) {\n\
+             \x20   if (is_same_type<Pair<i64, str>, Pair<i64, str>>()) {\n\
              \x20       return mine.fst + 1;\n\
              \x20   }\n\
              \x20   return -1;\n\

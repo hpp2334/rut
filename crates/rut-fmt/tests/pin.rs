@@ -478,18 +478,14 @@ fn cast_keeps_its_group_before_a_less_than() {
 }
 
 #[test]
-fn the_type_vocabulary_prints_its_two_spellings() {
-    // `typeid T` — the folded identity value; `typeof e` — the
-    // type-position operator. Both spell back exactly as written (the
-    // `typeof` operand rode a UnaryOnly parse, so a plain chain
-    // re-parses whole).
+fn the_type_vocabulary_prints_its_one_spelling() {
+    // `__builtin_typeof T` — the folded identity value (the raw-id
+    // word; the type-position `typeof` lane is gone, the word is an
+    // ordinary identifier now). The spelling prints back exactly as
+    // written.
     assert_eq!(
-        fmt("fn f() -> u32 { let x = typeid map<str, f64>; x }"),
-        "fn f() -> u32 {\n    let x = typeid map<str, f64>;\n    x\n}\n"
-    );
-    assert_eq!(
-        fmt("fn f() { let g: typeof P::mk = nil; }"),
-        "fn f() {\n    let g: typeof P::mk = nil;\n}\n"
+        fmt("fn f() -> u32 { let x = __builtin_typeof map<str, f64>; x }"),
+        "fn f() -> u32 {\n    let x = __builtin_typeof map<str, f64>;\n    x\n}\n"
     );
 }
 

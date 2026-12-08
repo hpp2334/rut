@@ -616,28 +616,6 @@ impl Machine for Vm {
         }
     }
 
-    unsafe fn op_call_m(
-        &mut self,
-        op: &Op,
-        _regs: *mut Slot,
-        pc: u32,
-    ) -> Result<Flow<Value>, Trap> {
-        let Op::CallM {
-            func,
-            argv_off,
-            argc,
-            dst,
-        } = op
-        else {
-            unreachable_op!("op_call_m: unexpected op")
-        };
-        self.cur_pc = pc + 1;
-        // the receiver is `argv[0]`: the span is the callee's parameter
-        // list, so `CallM` runs the `Call` path
-        self.op_call(*func, *argv_off, *argc, *dst);
-        Ok(Flow::Redispatch)
-    }
-
     unsafe fn op_call_i(
         &mut self,
         op: &Op,

@@ -51,7 +51,6 @@ fn unit(
             name,
             params: vec![],
             ret: TY_I32,
-            is_method: false,
             n_captures: 0,
             regs: vec![TY_I32],
             argv: vec![],
@@ -72,6 +71,8 @@ fn unit(
         scope: None,
         is_async: false,
         host: None,
+        type_params: 0,
+        gated_origin: false,
     });
     p.surface.consts.push(SurfaceConst {
         name: p.interner.intern(const_name),
@@ -88,6 +89,7 @@ fn unit(
         scope: None,
         owner: None,
         impls: Vec::new(),
+        gated_origin: false,
     });
     p
 }
@@ -107,6 +109,8 @@ fn the_merged_surface_is_the_union_of_the_units_rebased_rows() {
         scope: Some(geo.scope), // the DECLARING unit's scope (v27)
         is_async: false,
         host: None,
+        type_params: 0,
+        gated_origin: false,
     });
 
     let out = link(vec![geo, app]).expect("link");
@@ -217,13 +221,20 @@ fn declared_conformance_pairs_merge_and_relay_through_the_global_iface() {
                 name: p.interner.intern("area"),
                 params: vec![],
                 ret: TY_NIL,
-                has_self: true,
                 is_async: false,
             }],
         });
         p.surface.types = p.types.types[TypeTable::boot().types.len()..].to_vec();
         p.surface.type_exports[0].impls.push(pack(scope, 1));
         p.type_impls.push((TypeTable::boot().types.len() as u32, 0));
+        // the declared pair's fill: link refuses a declared pair whose
+        // row is unfilled (the declared-fill law's completeness check),
+        // so the fixture lays the slot exactly as a compiled unit would
+        // — iface 0's member 0 binds fid 0, on the declared type's dense row
+        let boot = TypeTable::boot().types.len() as u32;
+        p.iface_slots.push((0, 0));
+        p.vtables.resize(boot as usize + 1, Vec::new());
+        p.vtables[boot as usize] = vec![Some(0)];
         p
     }
 

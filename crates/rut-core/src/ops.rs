@@ -538,17 +538,10 @@ pub enum Op {
 
     /// direct call (free fns + struct methods + closure-entry direct calls)
     /// — argument registers in the function's `argv` pool; `dst == NOREG`
-    /// discards
+    /// discards. The pool span IS the callee's parameter list: a method's
+    /// receiver is `argv[0]` and arrives as the callee's param 0 (a
+    /// uniform copy loop, no special-cased slot).
     Call {
-        func: u32,
-        argv_off: u32,
-        argc: u16,
-        dst: Reg,
-    },
-    /// direct method call — the receiver is `argv[0]`: it arrives as the
-    /// callee's param 0, so the pool entry is exactly the callee's
-    /// parameter list (a uniform copy loop, no special-cased slot)
-    CallM {
         func: u32,
         argv_off: u32,
         argc: u16,
@@ -870,7 +863,6 @@ impl Op {
     pub fn argv_span(&self) -> Option<(u32, u16)> {
         Some(match self {
             Op::Call { argv_off, argc, .. }
-            | Op::CallM { argv_off, argc, .. }
             | Op::CallI { argv_off, argc, .. }
             | Op::CallNat { argv_off, argc, .. }
             | Op::CallFn { argv_off, argc, .. }
@@ -885,7 +877,6 @@ impl Op {
     pub fn argv_span_mut(&mut self) -> Option<(&mut u32, &mut u16)> {
         Some(match self {
             Op::Call { argv_off, argc, .. }
-            | Op::CallM { argv_off, argc, .. }
             | Op::CallI { argv_off, argc, .. }
             | Op::CallNat { argv_off, argc, .. }
             | Op::CallFn { argv_off, argc, .. }

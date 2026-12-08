@@ -13,8 +13,8 @@
 //! inference's own law), so as-written types render exactly as today.
 
 use rut_ast::{
-    AnyHandle, Ast, ExprRef, SelfTyNode, TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyRef,
-    TyTupleNode, TyUnionNode,
+    AnyHandle, Ast, SelfTyNode, TyArrayNode, TyFnNode, TyOptNode, TyPathNode, TyRef, TyTupleNode,
+    TyUnionNode,
 };
 
 use crate::world::File;
@@ -541,23 +541,6 @@ fn render(ast: &Ast, t: TyRef) -> String {
             let params: Vec<Ty> = d.params.iter().map(|&p| Ty::of(ast, p)).collect();
             render_fn(&params, &Ty::of(ast, d.ret))
         }
-        // the operand spelled as written (a path is the whole grammar a
-        // clean annotation can carry); anything else spells nothing
-        TyRef::Typeof(h) => {
-            let e = h.get(ast).expr;
-            match e {
-                ExprRef::Path(ph) => format!(
-                    "typeof {}",
-                    ph.get(ast)
-                        .segs
-                        .iter()
-                        .map(|sg| ast.name(sg.name.ident).to_string())
-                        .collect::<Vec<_>>()
-                        .join("::")
-                ),
-                _ => String::new(),
-            }
-        }
         // a damaged slot spells nothing
         _ => String::new(),
     }
@@ -608,7 +591,6 @@ fn shape_of(ast: &Ast, t: TyRef) -> Shape {
         }
         // a typeof annotation is display-only — the operand's shape is
         // the decl's, not a named wrapper this renderer decomposes
-        TyRef::Typeof(_) => Shape::Opaque,
         TyRef::Error(_) => Shape::Opaque,
     }
 }

@@ -170,17 +170,18 @@ compile time as a property of the *call site*:
    - branch-merged bindings (`if` arms carrying different concretes
      into one interface-typed variable).
 
-The itable rows are synthesized at the boxing sites — the boundaries
-where the declaration admitted the value. The origin
+The itable rows are synthesized from the declarations — every declared
+`(type × interface)` pair fills its row, whether or not a site ever
+boxes the value as that interface. The origin
 analysis is conservative: any merge, indirection, or cross-function
 flow counts as multiple. Mis-analysis cannot produce wrong code — an
 uncertain origin costs one itable hop, never a wrong static bind.
 
 ## Type questions
 
-The static identity question is `typeid`'s — `typeid Circle ==
-typeid Square` folds to a constant, spelled on types. What interfaces
-add is the erased side: an interface-typed value carries a real cell
+The static identity question is `core::ty::is_same_type`'s —
+`is_same_type<Circle, Square>()` folds to a constant, spelled on
+types. What interfaces add is the erased side: an interface-typed value carries a real cell
 that still names its exact struct, and the erasure lane
 (`opaque::downcast<T>`) is the one recovery that reads it.
 

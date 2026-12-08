@@ -5,7 +5,8 @@
 //! cross-module member call binding the exporter's compiled fn. The
 //! prim-target dual-ABI machinery died with prim satisfaction (a
 //! primitive carries no members — capability rides wrapper structs),
-//! and method-inlining retired with it: methods stay real `CallM`s.
+//! and method-inlining retired with it: methods stay real calls (the
+//! one-signature law — the receiver IS `argv[0]`, one `Call`).
 
 use rut_ast::parser::Mode;
 use rut_core::ops::Op;
@@ -158,7 +159,7 @@ fn slot_path_still_binds_statically() {
 
 /// (e) the extern twin: a member call whose member lives in another
 /// module binds the exporter's compiled id through the surface — one
-/// `CallM`, linked, and correct.
+/// direct `Call` (the receiver is `argv[0]`), linked, and correct.
 #[test]
 fn cross_module_member_call_binds_the_exporters_fn() {
     let dep_src = "interface T { fn m(self) -> i32; }\n                   struct WI impl T { inner: i32; \n pub fn new(v: i32) -> Self { return Self { inner: v }; } \n pub fn m(self) -> i32 { return self.inner + 100; } }\n                   pub fn make() -> WI { return WI::new(5); }\n";
@@ -193,10 +194,10 @@ fn cross_module_member_call_binds_the_exporters_fn() {
         .code
         .iter()
         .find_map(|op| match op {
-            Op::CallM { func, .. } => Some(*func as usize),
+            Op::Call { func, .. } => Some(*func as usize),
             _ => None,
         })
-        .expect("app main dispatches with callm");
+        .expect("app main dispatches with the direct call");
     let fname = linked.name_of(linked.funcs[callee].name);
     assert!(
         fname.contains("m"),

@@ -462,30 +462,17 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
                                 return Err(());
                             }
                             let want = self.resolve_type_now(member_generics[0]);
-                            // The erasure box recovers concrete types; the ONE trait-
-                            // object exception is the engine-woven Future (the
-                            // async lane's crossings — phase 2b): the box stores
-                            // the construction site's `Future<T>` object spelling,
-                            // so `downcast<Future<nil>>` matches the sleep mint's
-                            // seal by the same id. Every other trait object keeps
-                            // the refusal (the amendment lands with the
-                            // any-removal phase).
-                            let downcastable = match self.ctx.types.kind(want) {
-                                TyKind::IfaceObj { iface_id } => {
-                                    let tid = *iface_id;
-                                    self.ctx
-                                        .iface_inst
-                                        .iter()
-                                        .find(|(_, &id)| id == tid)
-                                        .map(|((n, _), _)| *n == sym::FUTURE)
-                                        .unwrap_or(false)
-                                }
-                                _ => true,
-                            };
-                            if !downcastable {
-                                self.ctx.err(sp, "downcast needs a CONCRETE type — interface objects have no recovery path");
-                                return Err(());
-                            }
+                            // The erasure box recovers by the seal's
+                            // EXACT inversion: the box stores the
+                            // construction site's spelling (a concrete
+                            // type or an interface object's own spelling
+                            // — the reflect plan's seal amendment), and
+                            // the tid compare matches it by the same id.
+                            // An interface spelling recovers a box
+                            // sealed AS that interface; every other
+                            // content answers nil at runtime (the
+                            // recovery stays exact — the effective-type
+                            // resolution is `get<T>`'s, not this lane's).
                             let t = self.compile_expr(args[0], Some(TY_OPAQUE))?;
                             if t != TY_OPAQUE {
                                 self.ctx.err(sp, "downcast takes an `opaque` box");

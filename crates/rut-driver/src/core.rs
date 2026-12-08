@@ -34,6 +34,8 @@ const CORE_RUN_CONTEXT: &str = include_str!("../../../rut/core/src/run_context.r
 const CORE_DISPOSAL: &str = include_str!("../../../rut/core/src/disposal.rut");
 const CORE_CODEC: &str = include_str!("../../../rut/core/src/codec.rut");
 const CORE_MATH: &str = include_str!("../../../rut/core/src/math.rut");
+const CORE_TY: &str = include_str!("../../../rut/core/src/ty.rut");
+const CORE_REFLECT: &str = include_str!("../../../rut/core/src/reflect.rut");
 
 const CORE_HOST_MANIFEST: &str = include_str!("../../../rut/core_host/rut.jsonc");
 const CORE_HOST_DECL: &str = include_str!("../../../rut/core_host/src/core.d.rut");
@@ -51,6 +53,8 @@ pub const CORE_FILES: &[(&str, &str)] = &[
     ("src/disposal.rut", CORE_DISPOSAL),
     ("src/codec.rut", CORE_CODEC),
     ("src/math.rut", CORE_MATH),
+    ("src/ty.rut", CORE_TY),
+    ("src/reflect.rut", CORE_REFLECT),
 ];
 
 /// Every embedded file of the `core_host` package: `(store-relative
@@ -59,6 +63,21 @@ pub const CORE_HOST_FILES: &[(&str, &str)] = &[
     ("rut.jsonc", CORE_HOST_MANIFEST),
     ("src/core.d.rut", CORE_HOST_DECL),
 ];
+
+/// The embedded tree's source fingerprint — the mount law's identity
+/// key: the std cut and the store mirror carry the same bytes through
+/// other doors, and the mount ADOPTS the engine marker for them; a
+/// forged variant's fingerprint diverges and the variant never gains
+/// the core-only exemptions. Computed over the src files (the root
+/// body + every declared child), sorted.
+pub(crate) fn source_fp(files: &[(&str, &str)]) -> String {
+    crate::bundle::identity::fp16_of_tree(
+        &files
+            .iter()
+            .map(|(p, t)| ((*p).to_string(), (*t).as_bytes().to_vec()))
+            .collect::<Vec<_>>(),
+    )
+}
 
 /// The mounted `core` lib: its root body, its declared child modules,
 /// and its parsed manifest (the `core_host` dep).
@@ -75,6 +94,8 @@ pub(crate) fn core_pkg() -> Mounted {
         ("disposal", CORE_DISPOSAL, Vis::Pub),
         ("codec", CORE_CODEC, Vis::Pub),
         ("math", CORE_MATH, Vis::Pub),
+        ("ty", CORE_TY, Vis::Pub),
+        ("reflect", CORE_REFLECT, Vis::Pub),
     ] {
         mods.insert(
             path.to_string(),
@@ -95,6 +116,7 @@ pub(crate) fn core_pkg() -> Mounted {
         },
         mods,
         manifest,
+        engine_core: true,
         ..Default::default()
     }
 }
@@ -108,5 +130,6 @@ pub(crate) fn core_host_pkg() -> Mounted {
         .expect("the embedded core_host surface lowers");
     m.spec = CORE_HOST_PKG.to_string();
     m.manifest = manifest;
+    m.engine_core = true;
     m
 }

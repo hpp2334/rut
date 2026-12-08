@@ -376,7 +376,7 @@ entry fn main() -> nil {
 
 #[test]
 fn case6_interface_dispatch() {
-    let src = r#"
+    let src = r#"use core::{ is_same_type };
 interface Shape {
     fn area(self) -> f32;
     fn name(self) -> str;
@@ -407,7 +407,7 @@ entry fn main() -> nil {
         Logger::new("app").info(f"{s.name()} area={s.area()}");
     }
     let c = Circle { r: 1 };
-    Logger::new("app").info(f"c shape? {typeid Circle == typeid Shape}");
+    Logger::new("app").info(f"c shape? {is_same_type<Circle, Shape>()}");
 }
 "#;
     let (lines, trap, _) = run_case(src, 1_000_000);

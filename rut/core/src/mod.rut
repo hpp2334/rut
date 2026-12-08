@@ -13,6 +13,15 @@ pub mod codec;
 // qualified (`core::math::PI`) — the module path is the spelling; no
 // root re-export.
 pub mod math;
+// The static type question's home is ungated (identity comparison
+// answers at compile time, no table read): the root re-export is the
+// shortest spelling.
+pub mod ty;
+// The reflection surface is the manifest-declared gate (`builtin:
+// { reflect: true }`): the module path IS the gated spelling — every
+// door goes through `core::reflect::..`, no root re-export stands
+// beside the gate.
+pub mod reflect;
 
 pub use stacktrace::{ StackTrace, capture_stacktrace };
 pub use weak::{ Weak };
@@ -20,3 +29,4 @@ pub use future::{ Future };
 pub use run_context::{ RunContext };
 pub use disposal::{ DisposalContext };
 pub use codec::{ panic, encode_utf8, decode_utf8, decode_utf8_lossy, NAN };
+pub use ty::{ is_same_type };

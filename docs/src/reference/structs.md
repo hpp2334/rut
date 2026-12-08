@@ -617,7 +617,8 @@ engine calls `dispose` at that moment (see
 - Layout stays trivial: fields at fixed offsets — identical inside every
   cell payload (see [Reified types and layout](reified-types.md)) — no
   prefix layout, no fat pointers, and every object has exactly one
-  concrete struct forever. That keeps `typeid` a single table lookup.
+  concrete struct forever. That keeps the type question a single table
+  lookup.
 
 ## Interfaces and representation
 

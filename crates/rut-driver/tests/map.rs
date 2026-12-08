@@ -800,12 +800,13 @@ fn map_in_a_generic_fn_class_and_alias() {
 }
 
 #[test]
-fn typeid_and_the_erasure_lanes_see_the_map() {
+fn the_type_question_and_the_erasure_lanes_see_the_map() {
     let n = run_i32(
-        "entry fn main() -> i32 {\n\
+        "use core::{ is_same_type };\n\
+         entry fn main() -> i32 {\n\
          \x20   let m = map<str, i32>{ \"a\": 7 };\n\
-         \x20   if (!(typeid map<str, i32> == typeid map<str, i32>)) { return -1; }\n\
-         \x20   if (typeid map<str, i32> == typeid map<i32, i32>) { return -2; }\n\
+         \x20   if (!is_same_type<map<str, i32>, map<str, i32>>()) { return -1; }\n\
+         \x20   if (is_same_type<map<str, i32>, map<i32, i32>>()) { return -2; }\n\
          \x20   let o = opaque(m);\n\
          \x20   let d = opaque::downcast<map<str, i32>>(o)!;\n\
          \x20   return d[\"a\"]!;\n\

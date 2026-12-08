@@ -1,14 +1,16 @@
-// json — the 9th std pkg: DIRECT schema-driven JSON for rut.
+// json — the 9th std pkg: reflection-driven JSON for rut.
 //
-//   pub fn encode_json<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError);
-//   pub fn decode_json<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError);
-//   pub fn decode_json_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonError);
-//   pub interface JsonSerialize   { fn encode(self, w: JsonWriter) -> nil; }
-//   pub interface JsonDeserialize { fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError); }
+//   pub fn encode_json<T>(v: T) -> (?str, ?EncodeJsonError);
+//   pub fn decode_json<T>(s: str) -> (?T, ?DecodeJsonError);
+//   pub fn decode_json_bytes<T>(b: bytes) -> (?T, ?DecodeJsonError);
+//   pub fn write_json<T>(v: T, w: JsonWriter);
+//   pub fn read_json<T>(r: JsonReader) -> ?T;
+//   pub interface OverriddenJsonCodec { .. }   // the one custom lane
 //
 // THE LAW:
-//   A cursor speaks JSON grammar. Width lives in the schema (the
-//   wrappers). The entry owns the one terminal door.
+//   A cursor speaks JSON grammar. The shape comes from the reflection
+//   (`core::reflect`'s kind walk). The entry owns the one terminal
+//   door.
 //
 // Corollaries, all binding:
 // - One name per production, the same on both sides: begin_object,
@@ -33,33 +35,25 @@
 // - Misuse is data, not a clamp: an unbalanced stack, a close of the
 //   wrong kind, a key outside an object, or a dangling key answers
 //   `EncodeErrorKind::Misuse`.
-// - `encode` reports through the sink, not through a return: the
-//   member is `fn encode(self, w: JsonWriter) -> nil`; a member that
-//   must fail calls `w.fail(kind)`. `decode` still returns its pair —
-//   the value channel needs it.
 //
 // THE PAIR LAW: `(?T, ?E)` with the EXACTLY-ONE-NIL invariant —
 // success = (value, nil), failure = (nil, err). json polices the pair
 // on ITSELF through the pkg test suite; the engine never does.
 //
-// THE DEPENDENCY DIRECTION (the serde model): json owns the interfaces;
-// ALL container wrappers live in json (the wrapper family at the foot
-// of this file — the keyed table is the ambient `map<K, V>` primitive);
-// user types satisfy the interfaces STRUCTURALLY — by spelling the
-// members in their own bodies. No runtime reflection, no registration,
-// no containers -> json.
+// THE REFLECTION LAW: the standard shape comes from `core::reflect`
+// (the walker's kind walk over the linked program's own tables — pub
+// fields in declaration order, arrays, maps, enums, the leaf widths);
+// the custom shape is an `OverriddenJsonCodec` declaration (encode
+// rides the walker's `get` dispatch, decode rides its `dispatch`
+// dispatch — a type opts in by naming the interface on its head); the
+// main entries have no bound. No registry, no caller state, no
+// wrapper manufacture: `encode_json(64 as i64)` and
+// `decode_json<[Row]>(doc)` are the spellings.
 //
-// THE WRAPPER LAW: primitives and bare containers never satisfy
-// anything — they have no members to have. The wrapper families
-// (`JsonI64`, `JsonF64`, `SOpt`, `JsonArr`, and the foot-of-file
-// `JMap*`) are the spelled, per-call manufacture:
-// `encode_json(JsonI64::new(64))` rides the wrapper's plain
-// constructor method `new` — never `encode_json(64)` — nothing is
-// auto-inserted, forever.
-//
-// DECODE MODEL: DIRECT — every type's `decode(r)` reads its own
-// expectations straight off the cursor; there is NO DOM. A
-// `JsonArr<Row>` decode mints exactly the program's own values, once.
+// DECODE MODEL: DIRECT — the walker reads its expectations straight
+// off the cursor per the type's kind; there is NO DOM. A `[Row]`
+// decode mints exactly the program's own values, once, through the
+// reflect construction doors.
 //
 // THE NUMBER POLICY: the EXPECTED type decides the grammar. i64 takes
 // integer lexemes only (a `.`/exponent lexeme or an overflow is
@@ -76,7 +70,8 @@
 // never an engine limit. Encode enforces it on
 // begin_object/begin_array: the rc heap leaks strong cycles by law, so
 // walking a cyclic structure answers (nil, Depth-err) — the expected
-// failure. Decode enforces it on container entry.
+// failure. Decode enforces it on container entry, and the walker's
+// recursion follows it.
 //
 // THE READER: a direct cursor over the doc str. Every classify rides
 // the module's own `class_scan` loop (the `[u8]` struct tables, the
@@ -100,12 +95,13 @@
 //
 // BOTH LAWS HOLD HERE: the one-sequence law makes `[T]` the only
 // sequence (the reader/writer grow over fixed `[?T]`/`[T]` columns
-// sized by their own limits, and `JsonArr` wraps `[T]` directly); the
-// map law makes the keyed table the ambient `map<K, V>` primitive (the
-// `JMap*` family below). No container dependency: no pouch, no
-// nmapset.
+// sized by their own limits, and the walker renders `[T]` directly);
+// the map law makes the keyed table the ambient `map<K, V>` primitive
+// (the walker reads and builds it through the reflect doors). No
+// container dependency: no pouch, no nmapset.
 
 use core::{ decode_utf8 };
+use core::reflect::{ Kind, Type, Value, type_of };
 use strbuild::{ StringBuilder };
 
 // ---- errors (kind enum + fixed-field struct) ----
@@ -1675,293 +1671,662 @@ fn round_exact_scaled(hi: u64, lo: u64, shift: i32) -> f64 {
     return v;
 }
 
-// ---- the interfaces ----
+// ---- the custom lane (the one opt-in interface) ----------------------
 
-pub interface JsonSerialize {
-    fn encode(self, w: JsonWriter) -> nil;
+// The codec declaration: `struct P impl OverriddenJsonCodec`. Both
+// walkers dispatch by DECLARATION, symmetrically — encode probes
+// `v.get<OverriddenJsonCodec>()` at every node (the walker holds the
+// value, so `get`'s subject always exists; CallI runs `to_json`);
+// decode probes `t.dispatch(.., OF_JSON, ..)` (the walker holds only
+// the Type; the engine runs the static `of_json` inline). No registry,
+// no caller state, no fn-value convention, no bound on the entries —
+// `decode_json<A>(s)` works directly over plain containers.
+pub interface OverriddenJsonCodec {
+    // encode's dispatch, any depth: write the custom shape onto `w`.
+    // nil = success; non-nil = the typed error, which the walker
+    // re-stamps through `w.fail` (at/path are cursor facts — the
+    // author's struct never fills them correctly, the re-stamp is the
+    // correction). The stream's own sticky first error wins.
+    fn to_json(self, w: JsonWriter) -> ?EncodeJsonError;
+    // decode's dispatch, any depth: the exactly-one-nil pair. The
+    // walker unpacks it (`custom_result`): the error half goes home
+    // through the private `r.fail`, the payload half unwraps into the
+    // t-cast view. There is no "must fail the reader" contract — the
+    // pair carries success and failure explicitly.
+    fn of_json(r: JsonReader) -> (?Self, ?DecodeJsonError);
 }
 
-pub interface JsonDeserialize {
-    fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError);
-}
+// The interface's method order is json's own declaration knowledge:
+// to_json = 0, of_json = 1. The decode dispatch spells the slot.
+const OF_JSON: i32 = 1;
 
-// ---- the wrapper families (the scalar rows) --------------------------
-// One one-field wrapper struct per scalar shape, both members, one
-// spelled accessor, one constructor method (`new`). A primitive
-// crosses ONLY inside its wrapper: `encode_json(JsonI64::new(64))` —
-// the wrapper is the manufacture, the call site spells it (the
-// construction is the struct method; no call form exists).
+// ---- the encode walker ----------------------------------------------
+//
+// Custom shape first: EVERY node probes the codec declaration before
+// the kind walk — the walker holds a value at each node, so a codec
+// under a field, an element, or a map value dispatches right there, at
+// any depth.
 
-pub struct JsonI64 impl JsonSerialize, JsonDeserialize {
-    inner: i64;
-
-    pub fn new(v: i64) -> Self {
-        return Self { inner: v };
-    }
-
-    pub fn encode(self, w: JsonWriter) -> nil {
-        w.number(f"{self.inner}");
-    }
-    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        let v = r.int();
-        if (r.error() != nil) {
-            return (nil, r.error());
+fn write_value(v: Value, w: JsonWriter) {
+    let c = v.get<OverriddenJsonCodec>();
+    if (c != nil) {
+        let e = c!.to_json(w);
+        if (e != nil) {
+            let err: EncodeJsonError = e!;
+            // the re-stamp: `fail` is sticky, so a stream that already
+            // failed inside to_json keeps its own first error; a clean
+            // stream takes the codec's kind with the cursor's at/path
+            w.fail(err.kind);
         }
-        return (JsonI64::new(v), nil);
+        return;
     }
-    pub fn get(self) -> i64 {
-        return self.inner;
-    }
-}
-
-// f64 — shortest round-trip encode (non-finite -> NotFinite); the
-// two-tier decode (tier 1 exact, tier 2 ±1 ulp best-effort)
-pub struct JsonF64 impl JsonSerialize, JsonDeserialize {
-    inner: f64;
-
-    pub fn new(v: f64) -> Self {
-        return Self { inner: v };
-    }
-
-    pub fn encode(self, w: JsonWriter) -> nil {
-        let v = self.inner;
-        if (v != v || v > 1.7976931348623157e308f64 || v < -1.7976931348623157e308f64) {
-            w.fail(EncodeErrorKind::NotFinite);
-            return;
-        }
-        w.number(f"{v}");
-    }
-    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        let v = r.float();
-        if (r.error() != nil) {
-            return (nil, r.error());
-        }
-        return (JsonF64::new(v), nil);
-    }
-    pub fn get(self) -> f64 {
-        return self.inner;
-    }
-}
-
-// bool — `true`/`false` only; `1`/`0` are WrongType
-pub struct JsonBool impl JsonSerialize, JsonDeserialize {
-    inner: bool;
-
-    pub fn new(v: bool) -> Self {
-        return Self { inner: v };
-    }
-
-    pub fn encode(self, w: JsonWriter) -> nil {
-        w.boolean(self.inner);
-    }
-    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        let v = r.boolean();
-        if (r.error() != nil) {
-            return (nil, r.error());
-        }
-        return (JsonBool::new(v), nil);
-    }
-    pub fn get(self) -> bool {
-        return self.inner;
-    }
-}
-
-// str — escaped per RFC 8259; any JSON string decodes
-pub struct JsonStr impl JsonSerialize, JsonDeserialize {
-    inner: str;
-
-    pub fn new(v: str) -> Self {
-        return Self { inner: v };
-    }
-
-    pub fn encode(self, w: JsonWriter) -> nil {
-        w.string(self.inner);
-    }
-    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        let v = r.string();
-        if (r.error() != nil) {
-            return (nil, r.error());
-        }
-        return (JsonStr::new(v), nil);
-    }
-    pub fn get(self) -> str {
-        return self.inner;
+    when (v.kind()) {
+        Kind::Nil -> { w.null(); },
+        Kind::Optional -> {
+            if (v.is_nil()) {
+                w.null();
+                return;
+            }
+            write_value(v.unwrap()!, w);
+        },
+        Kind::Bool -> { w.boolean(v.get<bool>()!); },
+        Kind::I8 -> { w.number(f"{v.get<i8>()! as i64}"); },
+        Kind::I16 -> { w.number(f"{v.get<i16>()! as i64}"); },
+        Kind::I32 -> { w.number(f"{v.get<i32>()! as i64}"); },
+        Kind::I64 -> { w.number(f"{v.get<i64>()!}"); },
+        Kind::U8 -> { w.number(f"{v.get<u8>()! as u64}"); },
+        Kind::U16 -> { w.number(f"{v.get<u16>()! as u64}"); },
+        Kind::U32 -> { w.number(f"{v.get<u32>()! as u64}"); },
+        Kind::U64 -> { w.number(f"{v.get<u64>()!}"); },
+        Kind::F32 -> { write_float(v.get<f32>()! as f64, w); },
+        Kind::F64 -> { write_float(v.get<f64>()!, w); },
+        Kind::Str -> { w.string(v.get<str>()!); },
+        Kind::Bytes -> { w.fail(EncodeErrorKind::KeyUnsupported); },
+        Kind::Array -> {
+            w.begin_array();
+            let n = v.len()!;
+            let i: i32 = 0;
+            while (i < n) {
+                write_value(v.at(i)!, w);
+                i += 1;
+            }
+            w.end_array();
+        },
+        Kind::Map -> { write_map(v, w); },
+        Kind::Enum -> { w.string(v.get_enum_member()!); },
+        Kind::Struct -> { write_struct(v, w); },
+        // the value side never reports Interface (an interface slot
+        // stores the concrete cell — the effective type answers), so
+        // the Interface arm is the exhaustive `when`'s canary; Fn and
+        // Opaque have no JSON spelling at all
+        Kind::Interface -> { w.fail(EncodeErrorKind::KeyUnsupported); },
+        Kind::Fn -> { w.fail(EncodeErrorKind::KeyUnsupported); },
+        Kind::Opaque -> { w.fail(EncodeErrorKind::KeyUnsupported); },
     }
 }
 
-// u64 — DECODE ONLY (JSON integers beyond i64's reach ride the gnu64
-// fold below; the encode half never had a row — an out-of-i64-range
-// u64 has no JSON producer here). The wrapper family's one asymmetric
-// member set: satisfaction is per-interface, so JsonU64 satisfies
-// JsonDeserialize alone.
-pub struct JsonU64 impl JsonDeserialize {
-    inner: u64;
-
-    pub fn new(v: u64) -> Self {
-        return Self { inner: v };
+// the float render: inf/nan have no JSON spelling — NotFinite
+fn write_float(v: f64, w: JsonWriter) {
+    if (v != v || v > 1.7976931348623157e308f64 || v < -1.7976931348623157e308f64) {
+        w.fail(EncodeErrorKind::NotFinite);
+        return;
     }
-
-    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        // the lexeme's own start — captured BEFORE number() advances
-        let at = r.offset();
-        let t = r.number();
-        if (r.error() != nil) {
-            return (nil, r.error());
-        }
-        let v = gnu64(t);
-        if (v == nil) {
-            return
-                (
-                    nil,
-                    DecodeJsonError {
-                        kind: DecodeErrorKind::WrongType,
-                        at: at,
-                        got: t,
-                        expected: "a u64",
-                    }
-                );
-        }
-        return (JsonU64::new(v!), nil);
-    }
-    pub fn get(self) -> u64 {
-        return self.inner;
-    }
+    w.number(f"{v}");
 }
 
-// the u64 digit fold — pre-checks its bound (no wrapping ops)
-fn gnu64(t: str) -> ?u64 {
-    let n = t.len();
-    if (n == 0) {
-        return nil;
-    }
-    let acc: u64 = 0;
+// the standard record shape: the pub face in declaration order — the
+// reflection is the pub face (a hidden field is not a secret, it is
+// simply not on the wire)
+fn write_struct(v: Value, w: JsonWriter) {
+    let t = v.ty();
+    w.begin_object();
+    let n = t.field_count();
     let i: i32 = 0;
     while (i < n) {
-        let c = t.code_at(i) as i32;
-        if (c < 0x30 || c > 0x39) {
-            return nil;
+        if (t.field_visible(i)) {
+            w.key(t.field_name(i));
+            write_value(v.field(i)!, w);
         }
-        let (m, ok1) = acc.checked_mul(10u64);
-        let d = (c - 0x30) as u64;
-        let (a, ok2) = m.checked_add(d);
-        if (!ok1 || !ok2) {
-            return nil;
-        }
-        acc = a;
         i += 1;
     }
-    return acc;
+    w.end_object();
 }
 
-// SOpt<T> — the optional row: nil -> null, else T; null -> nil, else
-// T. THIS wrapper is what makes every optional field one `?T`. The
-// bound is the ENCODE direction (the wrapper's T must be encodable);
-// the decode member delegates to `T::decode` per instantiation, so a
-// decode-only T (JsonU64) cannot ride SOpt — spell the optional inline
-// in that shape's own decode (the struct-decode convention anyway).
-pub struct SOpt<T requires JsonSerialize | JsonDeserialize> impl JsonSerialize, JsonDeserialize {
-    inner: ?T;
-
-    pub fn new(v: ?T) -> Self {
-        return Self { inner: v };
-    }
-
-    pub fn encode(self, w: JsonWriter) -> nil {
-        if (self.inner == nil) {
-            w.null();
-            return;
-        }
-        let v: T = self.inner!;
-        v.encode(w);
-    }
-    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        if (r.null()) {
-            // success with an absent value: (nil, nil) — the pair law's
-            // ?T reading
-            let none: ?T = nil;
-            return (SOpt::new(none), nil);
-        }
-        if (r.error() != nil) {
-            return (nil, r.error());
-        }
-        let (v, e) = T::decode(r);
-        if (e != nil) {
-            return (nil, e);
-        }
-        let some: ?T = v;
-        let ok: ?Self = SOpt::new(some);
-        return (ok, nil);
-    }
-    pub fn get(self) -> ?T {
-        return self.inner;
-    }
-}
-
-// JsonArr<T> — the structural array row. Encode walks forward; decode
-// grows the builtin `[T]` in one pass with `push` — no count, no
-// rewind, no seed.
-pub struct JsonArr<T requires JsonSerialize | JsonDeserialize> impl JsonSerialize, JsonDeserialize {
-    inner: [T];
-
-    pub fn new(v: [T]) -> Self {
-        return Self { inner: v };
-    }
-
-    pub fn encode(self, w: JsonWriter) -> nil {
+// the map shape: a set (`map<K, nil>` — the value type's kind is Nil)
+// renders the KEYS' JSON array; a map renders the object, each key per
+// the key-text law, each value through the walker
+fn write_map(v: Value, w: JsonWriter) {
+    let vt = v.ty().val_type()!;
+    let ps = v.entries()!;
+    if (vt.kind() == Kind::Nil) {
         w.begin_array();
-        for (let x of self.inner) {
-            x.encode(w);
+        let i: i32 = 0;
+        while (i < ps.len()) {
+            write_key(ps[i].0, w);
+            i += 1;
         }
         w.end_array();
+        return;
     }
-    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        let a: [T] = [];
+    w.begin_object();
+    let i: i32 = 0;
+    while (i < ps.len()) {
+        let kt = key_text(ps[i].0, w);
+        if (kt == nil) {
+            // KeyUnsupported — the writer holds the sticky error and
+            // every further door is a no-op
+            return;
+        }
+        w.key(kt!);
+        write_value(ps[i].1, w);
+        i += 1;
+    }
+    w.end_object();
+}
+
+// a set key's JSON value — the same canonical text, spelled as a
+// string value in the array
+fn write_key(k: Value, w: JsonWriter) {
+    let kt = key_text(k, w);
+    if (kt == nil) {
+        return;
+    }
+    w.string(kt!);
+}
+
+// the key's canonical text: str verbatim; the integer widths as
+// decimal; bool as true/false; bytes (and any other shape) have no
+// JSON spelling — KeyUnsupported
+fn key_text(k: Value, w: JsonWriter) -> ?str {
+    return
+        when (k.kind()) {
+            Kind::Str -> k.get<str>(),
+            Kind::Bool -> if (k.get<bool>()!) {
+                "true"
+            } else {
+                "false"
+            },
+            Kind::I8 -> f"{k.get<i8>()! as i64}",
+            Kind::I16 -> f"{k.get<i16>()! as i64}",
+            Kind::I32 -> f"{k.get<i32>()! as i64}",
+            Kind::I64 -> f"{k.get<i64>()!}",
+            Kind::U8 -> f"{k.get<u8>()! as u64}",
+            Kind::U16 -> f"{k.get<u16>()! as u64}",
+            Kind::U32 -> f"{k.get<u32>()! as u64}",
+            Kind::U64 -> f"{k.get<u64>()!}",
+            else -> key_unsupported(w),
+        };
+}
+
+fn key_unsupported(w: JsonWriter) -> ?str {
+    w.fail(EncodeErrorKind::KeyUnsupported);
+    return nil;
+}
+
+// ---- the decode walker ----------------------------------------------
+//
+// Only reflection construction: the walker's invariant is that the
+// box is cast by `t` — every branch's output's effective type is
+// exactly `t` (leaf boxing, composite construction, opt boxes, the
+// custom unwrap), so the entry's `get<T>()` is total. The entry's
+// static `T` never travels — `type_of<T>()` does, and the walker is
+// table-driven from there.
+
+// name -> position is this module's own rut loop (str only ever
+// leaves the boundary, it never enters)
+fn field_index(t: Type, key: str) -> ?i32 {
+    let n = t.field_count();
+    let i: i32 = 0;
+    while (i < n) {
+        if (t.field_name(i) == key) {
+            return i;
+        }
+        i += 1;
+    }
+    return nil;
+}
+
+fn member_index(t: Type, name: str) -> ?i32 {
+    let n = t.member_count();
+    let i: i32 = 0;
+    while (i < n) {
+        if (t.member_name(i) == name) {
+            return i;
+        }
+        i += 1;
+    }
+    return nil;
+}
+
+// the decode refusal: no reflective shape for this target
+fn no_shape(r: JsonReader, t: Type) {
+    r.fail(DecodeErrorKind::WrongType, r.offset() as i32, "", f"no reflective shape: {t.name()}");
+}
+
+// the dispatch pair's unpack — `(payload: ?t, err: ?DecodeJsonError)`.
+// The tuple's field rows are pub (`"0"`/`"1"`), so the field door
+// works on it; the error half goes home through the private `r.fail`
+// (same module, sticky); the payload half unwraps into the t-cast view
+// — which is what makes the box-is-cast-by-t invariant hold on the
+// custom lane too.
+fn custom_result(pair: Value, r: JsonReader) -> ?Value {
+    let e = pair.field(1)!.unwrap();
+    if (e != nil) {
+        let err = e!.get<DecodeJsonError>()!;
+        r.fail(err.kind, err.at as i32, err.got, err.expected);
+        return nil;
+    }
+    return pair.field(0)!.unwrap();
+}
+
+fn read_value(t: Type, r: JsonReader) -> ?Value {
+    // custom first: nil = undeclared (the method never ran, the reader
+    // is untouched — the kind walk answers); non-nil = the pair box
+    let res = t.dispatch(type_of<OverriddenJsonCodec>(), OF_JSON, [Value::of<JsonReader>(r)]);
+    if (res != nil) {
+        return custom_result(res!, r);
+    }
+    return
+        when (t.kind()) {
+            Kind::Struct -> read_struct(t, r),
+            Kind::Array -> read_array(t, r),
+            Kind::Map -> read_map(t, r),
+            Kind::Optional -> read_opt(t, r),
+            Kind::Enum -> read_enum(t, r),
+            Kind::Bool -> read_bool(r),
+            Kind::Str -> read_str(r),
+            Kind::I8 -> box_i8(read_narrow(r, -128, 127, "an i8 in range")),
+            Kind::I16 -> box_i16(read_narrow(r, -32768, 32767, "an i16 in range")),
+            Kind::I32 -> box_i32(read_narrow(r, -2147483647 - 1, 2147483647, "an i32 in range")),
+            Kind::I64 -> read_i64(r),
+            Kind::U8 -> box_u8(read_narrow(r, 0, 255, "a u8 in range")),
+            Kind::U16 -> box_u16(read_narrow(r, 0, 65535, "a u16 in range")),
+            Kind::U32 -> box_u32(read_narrow(r, 0, 4294967295i64, "a u32 in range")),
+            Kind::U64 -> read_u64(r),
+            Kind::F32 -> read_f32(r),
+            Kind::F64 -> read_f64(r),
+            else -> read_no_shape(t, r),
+        };
+}
+
+// the optional lane: null answers the empty opt (of_opt is the one
+// mint), anything else recurses into the elem type and boxes
+fn read_opt(t: Type, r: JsonReader) -> ?Value {
+    if (r.null()) {
+        return Value::of_opt(t, nil);
+    }
+    let v = read_value(t.elem()!, r);
+    if (r.error() != nil) {
+        return nil;
+    }
+    return Value::of_opt(t, v);
+}
+
+// the enum lane: the member name matched against the declaration
+// (str only leaves the boundary, so the match is this module's loop)
+fn read_enum(t: Type, r: JsonReader) -> ?Value {
+    let at = r.offset() as i32; // offset is i64, fail takes i32
+    let name = r.string();
+    if (r.error() != nil) {
+        return nil;
+    }
+    let mi = member_index(t, name);
+    if (mi == nil) {
+        r.fail(DecodeErrorKind::WrongType, at, name, f"an enum member of {t.name()}");
+        return nil;
+    }
+    return Value::of_enum_member(t, mi!);
+}
+
+// the leaf lanes: read, then box at the target width — the box is
+// cast by t (the walker's invariant), so the recovery at the entry is
+// exact
+fn read_bool(r: JsonReader) -> ?Value {
+    let v = r.boolean();
+    if (r.error() != nil) {
+        return nil;
+    }
+    return Value::of<bool>(v);
+}
+
+fn read_str(r: JsonReader) -> ?Value {
+    let v = r.string();
+    if (r.error() != nil) {
+        return nil;
+    }
+    return Value::of<str>(v);
+}
+
+fn read_i64(r: JsonReader) -> ?Value {
+    let v = r.int();
+    if (r.error() != nil) {
+        return nil;
+    }
+    return Value::of<i64>(v);
+}
+
+fn read_f64(r: JsonReader) -> ?Value {
+    let v = r.float();
+    if (r.error() != nil) {
+        return nil;
+    }
+    return Value::of<f64>(v);
+}
+
+fn read_f32(r: JsonReader) -> ?Value {
+    let v = r.float();
+    if (r.error() != nil) {
+        return nil;
+    }
+    return Value::of<f32>(v as f32);
+}
+
+// the narrow lanes: read the 64-bit lane, range-check (the width is
+// honest — never a silent wrap), and let the caller box at its width
+fn read_narrow(r: JsonReader, lo: i64, hi: i64, want: str) -> ?i64 {
+    let at = r.offset() as i32;
+    let v = r.int();
+    if (r.error() != nil) {
+        return nil;
+    }
+    if (v < lo || v > hi) {
+        r.fail(DecodeErrorKind::WrongType, at, "", want);
+        return nil;
+    }
+    return v;
+}
+
+// the narrow boxes: nil passes through (the error already sits in the
+// reader's channel), a value boxes at the width
+fn box_i8(v: ?i64) -> ?Value {
+    if (v == nil) {
+        return nil;
+    }
+    return Value::of<i8>(v! as i8);
+}
+
+fn box_i16(v: ?i64) -> ?Value {
+    if (v == nil) {
+        return nil;
+    }
+    return Value::of<i16>(v! as i16);
+}
+
+fn box_i32(v: ?i64) -> ?Value {
+    if (v == nil) {
+        return nil;
+    }
+    return Value::of<i32>(v! as i32);
+}
+
+fn box_u8(v: ?i64) -> ?Value {
+    if (v == nil) {
+        return nil;
+    }
+    return Value::of<u8>(v! as u8);
+}
+
+fn box_u16(v: ?i64) -> ?Value {
+    if (v == nil) {
+        return nil;
+    }
+    return Value::of<u16>(v! as u16);
+}
+
+fn box_u32(v: ?i64) -> ?Value {
+    if (v == nil) {
+        return nil;
+    }
+    return Value::of<u32>(v! as u32);
+}
+
+// the u64 lane: JSON integers beyond i64's reach ride the number
+// lexeme + the gnu64 fold
+fn read_u64(r: JsonReader) -> ?Value {
+    // the lexeme's own start — captured BEFORE number() advances
+    let at = r.offset();
+    let lex = r.number();
+    if (r.error() != nil) {
+        return nil;
+    }
+    let v = gnu64(lex);
+    if (v == nil) {
+        r.fail(DecodeErrorKind::WrongType, at as i32, lex, "a u64");
+        return nil;
+    }
+    return Value::of<u64>(v!);
+}
+
+// the refusal lane: Nil (a bare `nil` target), Bytes, Fn, Interface,
+// Opaque — no reflective shape
+fn read_no_shape(t: Type, r: JsonReader) -> ?Value {
+    no_shape(r, t);
+    return nil;
+}
+
+// v1 strict: unknown keys are WrongType, a required field missing is
+// an error (?T missing = nil; const fields are required the same way —
+// the initializer is a compile-time lane, the reflection side has no
+// value to take); a repeated key: the later one wins (put semantics)
+fn read_struct(t: Type, r: JsonReader) -> ?Value {
+    let n = t.field_count();
+    let i: i32 = 0;
+    while (i < n) {
+        // the pub face answers first (of_struct's law)
+        if (!t.field_visible(i)) {
+            no_shape(r, t);
+            return nil;
+        }
+        i += 1;
+    }
+    // the no-zero-value law: there is no "empty Value" to placeholder
+    // with — a map<i32, Value> is the buffer
+    let got = map<i32, Value>::new();
+    r.begin_object();
+    while (true) {
+        let kt = r.key();
+        if (r.error() != nil) {
+            return nil;
+        }
+        if (kt == nil) {
+            break;
+        }
+        let fi = field_index(t, kt!);
+        if (fi == nil) {
+            // v1 strict: an unknown key
+            r.fail(DecodeErrorKind::WrongType, r.offset() as i32, kt!, "a known field");
+            return nil;
+        }
+        let v = read_value(t.field_type(fi!)!, r);
+        if (r.error() != nil) {
+            return nil;
+        }
+        let _ = got.put(fi!, v!);
+    }
+    r.end_object();
+    if (r.error() != nil) {
+        return nil;
+    }
+    // declaration order, complete (total construction)
+    let fields: [Value] = [];
+    let j: i32 = 0;
+    while (j < n) {
+        let fv = got[j];
+        let ft = t.field_type(j)!;
+        if (fv == nil) {
+            if (ft.kind() == Kind::Optional) {
+                fields.push(Value::of_opt(ft, nil)!); // ?T missing = nil (never refuses)
+            } else {
+                r.fail(
+                    DecodeErrorKind::WrongType,
+                    r.offset() as i32,
+                    "",
+                    f"field `{t.field_name(j)}`",
+                );
+                return nil;
+            }
+        } else {
+            fields.push(fv!);
+        }
+        j += 1;
+    }
+    return Value::of_struct(t, fields);
+}
+
+fn read_array(t: Type, r: JsonReader) -> ?Value {
+    let et = t.elem()!; // [E]'s E
+    let elems: [Value] = [];
+    r.begin_array();
+    while (r.more()) {
+        let v = read_value(et, r);
+        if (r.error() != nil) {
+            return nil;
+        }
+        elems.push(v!);
+    }
+    r.end_array();
+    if (r.error() != nil) {
+        return nil;
+    }
+    return Value::of_array(t, elems);
+}
+
+fn read_map(t: Type, r: JsonReader) -> ?Value {
+    let kt = t.key_type()!;
+    let vt = t.val_type()!;
+    let pairs: [(Value, Value)] = [];
+    // a set (the value type's kind is Nil): the keys' JSON array,
+    // symmetric with the encode side
+    if (vt.kind() == Kind::Nil) {
         r.begin_array();
         while (r.more()) {
-            let (x, e) = T::decode(r);
-            if (e != nil) {
-                return (nil, e);
+            let kv = read_value(kt, r); // the key IS the JSON value
+            if (r.error() != nil) {
+                return nil;
             }
-            a.push(x!);
+            pairs.push((kv!, Value::of_nil()));
         }
         r.end_array();
         if (r.error() != nil) {
-            return (nil, r.error());
+            return nil;
         }
-        let ok: ?Self = JsonArr::new(a);
-        return (ok, nil);
+        return Value::of_map(t, pairs);
     }
-    pub fn to_arr(self) -> [T] {
-        return self.inner;
+    r.begin_object();
+    while (true) {
+        let ks = r.key();
+        if (r.error() != nil) {
+            return nil;
+        }
+        if (ks == nil) {
+            break;
+        }
+        let kv = parse_key(kt, ks!, r); // the key parses per K's kind
+        if (kv == nil) {
+            return nil;
+        }
+        let v = read_value(vt, r);
+        if (r.error() != nil) {
+            return nil;
+        }
+        pairs.push((kv!, v!));
     }
+    r.end_object();
+    if (r.error() != nil) {
+        return nil;
+    }
+    return Value::of_map(t, pairs); // a repeated key: the later wins (map construction's put)
 }
 
-// ---- the entries (the pair is minted ONLY here) ----
+// the key parse: str verbatim; i64/u64/bool ride json's own key folds;
+// bytes (and any other shape) refuse — WrongType
+fn parse_key(kt: Type, s: str, r: JsonReader) -> ?Value {
+    return
+        when (kt.kind()) {
+            Kind::Str -> Value::of<str>(s),
+            Kind::I64 -> parse_key_i64(s, r),
+            Kind::U64 -> parse_key_u64(s, r),
+            Kind::Bool -> parse_key_bool(s, r),
+            else -> parse_key_refused(s, r),
+        };
+}
+
+fn parse_key_i64(s: str, r: JsonReader) -> ?Value {
+    let k = key_i64(s);
+    if (k == nil) {
+        r.fail(DecodeErrorKind::WrongType, r.offset() as i32, s, "an i64 key");
+        return nil;
+    }
+    return Value::of<i64>(k!);
+}
+
+fn parse_key_u64(s: str, r: JsonReader) -> ?Value {
+    let k = key_u64(s);
+    if (k == nil) {
+        r.fail(DecodeErrorKind::WrongType, r.offset() as i32, s, "a u64 key");
+        return nil;
+    }
+    return Value::of<u64>(k!);
+}
+
+fn parse_key_bool(s: str, r: JsonReader) -> ?Value {
+    let k = key_bool(s);
+    if (k == nil) {
+        r.fail(DecodeErrorKind::WrongType, r.offset() as i32, s, "a bool key");
+        return nil;
+    }
+    return Value::of<bool>(k!);
+}
+
+fn parse_key_refused(s: str, r: JsonReader) -> ?Value {
+    r.fail(DecodeErrorKind::WrongType, r.offset() as i32, s, "a str/i64/u64/bool key");
+    return nil;
+}
+
+// ---- the entries (the pair is minted ONLY here) ----------------------
 
 // The exactly-one-nil invariant: success (doc, nil), failure (nil, err).
-// `let (s, e) = encode_json(v);` destructures in return position.
-pub fn encode_json<T requires JsonSerialize>(v: T) -> (?str, ?EncodeJsonError) {
+// `let (s, e) = encode_json(v);` destructures in return position. No
+// bound: the standard shape is the kind walk, the custom shape is the
+// codec declaration, and a top-level `?T` answers its null as the
+// `(nil, nil)` success.
+pub fn encode_json<T>(v: T) -> (?str, ?EncodeJsonError) {
     let w = JsonWriter::new();
-    v.encode(w);
+    write_value(Value::of<T>(v), w);
     return w.finish();
+}
+
+// the stream-level combo the codec bodies compose: the same walker on
+// the CALLER's writer (a nested custom shape rides the get dispatch
+// inside, so a codec body can compose both default and custom cores);
+// errors ride the writer's own failure channel
+pub fn write_json<T>(v: T, w: JsonWriter) {
+    write_value(Value::of<T>(v), w);
 }
 
 // the shared decode tail — the ONE terminal door, shared by both
 // entries (the duplicated trailing block is gone by construction)
-fn decode_text<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError) {
+fn decode_text<T>(s: str) -> (?T, ?DecodeJsonError) {
     let r = JsonReader::new(s);
-    let (v, e) = T::decode(r);
-    if (e != nil) {
-        return (nil, e);
+    let v = read_value(type_of<T>(), r);
+    if (r.error() != nil) {
+        return (nil, r.error());
     }
     let f = r.finish();
     if (f != nil) {
         return (nil, f);
     }
-    return (v, nil);
+    // the box is cast by t (the walker's invariant), so the recovery
+    // is total; a top-level `?T0` answers null as the (nil, nil)
+    // success — err == nil disambiguates
+    let x = v!.get<T>();
+    if (x == nil) {
+        return (nil, nil); // theoretically unreachable (the defensive leg)
+    }
+    return (x!, nil);
 }
 
-pub fn decode_json<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError) {
+pub fn decode_json<T>(s: str) -> (?T, ?DecodeJsonError) {
     return decode_text<T>(s);
 }
 
@@ -1969,7 +2334,7 @@ pub fn decode_json<T requires JsonDeserialize>(s: str) -> (?T, ?DecodeJsonError)
 // `bytes::decode()` is lossy and is never trusted on unvalidated input;
 // an invalid octet answers InvalidUtf8 naming the offset and the hex
 // byte, never a silent U+FFFD. Valid bytes re-enter the SAME str cursor.
-pub fn decode_json_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonError) {
+pub fn decode_json_bytes<T>(b: bytes) -> (?T, ?DecodeJsonError) {
     let n = b.len();
     let i: i32 = 0;
     while (i < n) {
@@ -2054,6 +2419,17 @@ pub fn decode_json_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJs
     return decode_text<T>(text!);
 }
 
+// the stream-level read combo: the walker on the CALLER's reader; the
+// answer seals under T (the box-is-cast-by-t invariant makes the
+// recovery total); errors ride the reader's own failure channel
+pub fn read_json<T>(r: JsonReader) -> ?T {
+    let v = read_value(type_of<T>(), r);
+    if (r.error() != nil) {
+        return nil;
+    }
+    return v!.get<T>();
+}
+
 // a continuation octet: 0x80..=0xBF; answers the offending index (≥ 0)
 // or −1 when clean; a truncated sequence names the position it ends at
 fn utf8_cont(b: bytes, i: i32, n: i32) -> i32 {
@@ -2091,57 +2467,38 @@ fn utf8_err(byte: u32, at: i32) -> ?DecodeJsonError {
         };
 }
 
-// ---- the container wrapper family (json's own source) --------------
-//
-// The old `[peer-deps]` group files folded here when the peer key
-// retired: the wrappers are plain root-module source with NO container
-// dependency. Under the one-sequence law `[T]` is the only sequence,
-// so `JsonArr` (above) wraps it directly — there is no second array
-// wrapper; under the map law the keyed table is the ambient
-// `map<K, V>` primitive, so the `JMap*` family below needs no package.
-//
-// THE WRAPPER LAW (the structural-interfaces fork): a bare container
-// carries no members, and satisfaction is having the members on the
-// type's own body — json cannot grow members on another module's
-// struct, and a bare container never derives. The wrapper is the
-// spelled manufacture: `encode_json(JsonArr::new(rows))` at the entry,
-// `decode_json<JsonArr<DocRow>>(doc)` at the sink, `to_arr()` unwraps.
+// ---- the key folds (the map key parse's own helpers) -----------------
 
-// ---- the map wrapper family (over the ambient map primitive) -------
-//
-// One wrapper per KEY SHAPE (`JMapStr`, `JMapI64`, `JMapBool`,
-// ---- the map wrapper family (over the ambient map primitive) -------
-//
-// One wrapper per KEY SHAPE (`JMapStr`, `JMapI64`, `JMapBool`,
-// `JMapU64`, `JMapBytes`): the KEY is a primitive, and primitives
-// carry no members, so the key-text parse cannot dispatch through the
-// type — it is baked into the wrapper. The key law (the survey §2.6's
-// prim-key policy): `str` verbatim, integers decimal, `bool`
-// true/false; an unparsable key text is WrongType naming the text;
-// duplicates that normalize together ("01" and "1") are LAST WINS —
-// the table's `put` semantics. (`f64` keys have no row: the key union
-// never admits them — floats have no stable equality contract — so
-// there was never a shape to wrap.) `bytes` keys have no JSON
-// spelling: the wrapper exists so the LAW is testable — an empty
-// object `{}` is a legal empty map, and any member answers WrongType
-// with the disclosure in `expected`.
-//
-// The value lane is V's OWN `decode` dispatch, per instantiation: the
-// scalar values ride json's wrapper shapes (`JsonI64`, `JsonU64`, …)
-// — a bare primitive value cannot satisfy the bound, so
-// `JMapStr<JsonU64>` is the u64-valued spelling, `to_map()` answers
-// `map<str, JsonU64>`, and each entry reads through its own `get()`.
-//
-// THE ENCODE HALF IS NOT LANDED — the map is a for-of target (pairs),
-// so the walking encode wrappers are a follow-up; the decode half is
-// functional.
+// the u64 digit fold — pre-checks its bound (no wrapping ops); the
+// U64 decode lane and the u64 key parse share it
+fn gnu64(t: str) -> ?u64 {
+    let n = t.len();
+    if (n == 0) {
+        return nil;
+    }
+    let acc: u64 = 0;
+    let i: i32 = 0;
+    while (i < n) {
+        let c = t.code_at(i) as i32;
+        if (c < 0x30 || c > 0x39) {
+            return nil;
+        }
+        let (m, ok1) = acc.checked_mul(10u64);
+        let d = (c - 0x30) as u64;
+        let (a, ok2) = m.checked_add(d);
+        if (!ok1 || !ok2) {
+            return nil;
+        }
+        acc = a;
+        i += 1;
+    }
+    return acc;
+}
 
-// ---- the key-text folds (§2.6), one private fn per key shape ------
-
-// §2.6's key-text law is LENIENT where JSON values are strict: `"01"`
-// and `"1"` normalize together (last wins), so the fold skips no
-// grammar and accepts leading zeros — only the width bound is
-// enforced (pre-checked, never wraps)
+// the i64 key fold — LENIENT where JSON values are strict: `"01"` and
+// `"1"` normalize together (last wins), so the fold skips no grammar
+// and accepts leading zeros — only the width bound is enforced
+// (pre-checked, never wraps)
 fn key_i64(t: str) -> ?i64 {
     let n = t.len();
     if (n == 0) {
@@ -2195,206 +2552,4 @@ fn key_bool(t: str) -> ?bool {
         return false;
     }
     return nil;
-}
-
-// the WrongType mint for an unparsable key text (the failure law:
-// the text names itself; `at` rides the reader's position)
-fn map_err(at: i64, kt: str, want: str) -> DecodeJsonError {
-    return DecodeJsonError { kind: DecodeErrorKind::WrongType, at: at, got: kt, expected: want };
-}
-
-// ---- the family ----------------------------------------------------
-
-pub struct JMapStr<V requires JsonDeserialize> impl JsonDeserialize {
-    inner: map<str, V>;
-
-    pub fn new(m: map<str, V>) -> Self {
-        return Self { inner: m };
-    }
-
-    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        let m = map<str, V>::new();
-        r.begin_object();
-        while (true) {
-            let kt = r.key();
-            if (r.error() != nil) {
-                return (nil, r.error());
-            }
-            if (kt == nil) {
-                break;
-            }
-            // verbatim (escaped by the reader's string law already)
-            let kk: str = kt!;
-            let (v, e) = V::decode(r);
-            if (e != nil) {
-                return (nil, e);
-            }
-            let _ = m.put(kk, v!);
-        }
-        r.end_object();
-        if (r.error() != nil) {
-            return (nil, r.error());
-        }
-        return (JMapStr::new(m), nil);
-    }
-    pub fn to_map(self) -> map<str, V> {
-        return self.inner;
-    }
-}
-
-pub struct JMapI64<V requires JsonDeserialize> impl JsonDeserialize {
-    inner: map<i64, V>;
-
-    pub fn new(m: map<i64, V>) -> Self {
-        return Self { inner: m };
-    }
-
-    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        let m = map<i64, V>::new();
-        r.begin_object();
-        while (true) {
-            let kt = r.key();
-            if (r.error() != nil) {
-                return (nil, r.error());
-            }
-            if (kt == nil) {
-                break;
-            }
-            let k = key_i64(kt!);
-            if (k == nil) {
-                return (nil, map_err(r.offset(), kt!, "a key this map's key type can parse"));
-            }
-            let kk: i64 = k!;
-            let (v, e) = V::decode(r);
-            if (e != nil) {
-                return (nil, e);
-            }
-            let _ = m.put(kk, v!);
-        }
-        r.end_object();
-        if (r.error() != nil) {
-            return (nil, r.error());
-        }
-        return (JMapI64::new(m), nil);
-    }
-    pub fn to_map(self) -> map<i64, V> {
-        return self.inner;
-    }
-}
-
-pub struct JMapBool<V requires JsonDeserialize> impl JsonDeserialize {
-    inner: map<bool, V>;
-
-    pub fn new(m: map<bool, V>) -> Self {
-        return Self { inner: m };
-    }
-
-    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        let m = map<bool, V>::new();
-        r.begin_object();
-        while (true) {
-            let kt = r.key();
-            if (r.error() != nil) {
-                return (nil, r.error());
-            }
-            if (kt == nil) {
-                break;
-            }
-            let k = key_bool(kt!);
-            if (k == nil) {
-                return (nil, map_err(r.offset(), kt!, "a key this map's key type can parse"));
-            }
-            let kk: bool = k!;
-            let (v, e) = V::decode(r);
-            if (e != nil) {
-                return (nil, e);
-            }
-            let _ = m.put(kk, v!);
-        }
-        r.end_object();
-        if (r.error() != nil) {
-            return (nil, r.error());
-        }
-        return (JMapBool::new(m), nil);
-    }
-    pub fn to_map(self) -> map<bool, V> {
-        return self.inner;
-    }
-}
-
-pub struct JMapU64<V requires JsonDeserialize> impl JsonDeserialize {
-    inner: map<u64, V>;
-
-    pub fn new(m: map<u64, V>) -> Self {
-        return Self { inner: m };
-    }
-
-    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        let m = map<u64, V>::new();
-        r.begin_object();
-        while (true) {
-            let kt = r.key();
-            if (r.error() != nil) {
-                return (nil, r.error());
-            }
-            if (kt == nil) {
-                break;
-            }
-            let k = key_u64(kt!);
-            if (k == nil) {
-                return (nil, map_err(r.offset(), kt!, "a key this map's key type can parse"));
-            }
-            let kk: u64 = k!;
-            let (v, e) = V::decode(r);
-            if (e != nil) {
-                return (nil, e);
-            }
-            let _ = m.put(kk, v!);
-        }
-        r.end_object();
-        if (r.error() != nil) {
-            return (nil, r.error());
-        }
-        return (JMapU64::new(m), nil);
-    }
-    pub fn to_map(self) -> map<u64, V> {
-        return self.inner;
-    }
-}
-
-pub struct JMapBytes<V requires JsonDeserialize> impl JsonDeserialize {
-    inner: map<bytes, V>;
-
-    pub fn new(m: map<bytes, V>) -> Self {
-        return Self { inner: m };
-    }
-
-    pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
-        let m = map<bytes, V>::new();
-        r.begin_object();
-        let kt = r.key();
-        if (r.error() != nil) {
-            return (nil, r.error());
-        }
-        if (kt == nil) {
-            // no member ⇒ no bytes key to reject: `{}` is a legal empty map
-            r.end_object();
-            if (r.error() != nil) {
-                return (nil, r.error());
-            }
-            return (JMapBytes::new(m), nil);
-        }
-        return
-            (
-                nil,
-                map_err(
-                    r.offset(),
-                    kt!,
-                    "a key type JSON can spell (bytes keys have no JSON spelling)",
-                )
-            );
-    }
-    pub fn to_map(self) -> map<bytes, V> {
-        return self.inner;
-    }
 }

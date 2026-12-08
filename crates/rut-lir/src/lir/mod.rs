@@ -70,7 +70,7 @@ impl Pools {
     }
 
     /// `[recv] ++ args` — the callee's whole parameter list in one span
-    /// (`CallM`/`CallI`: the receiver is `argv[0]`).
+    /// (`Call`/`CallI` on a receiver member: the receiver is `argv[0]`).
     pub(crate) fn recv_args(&mut self, recv: Reg, a: &[Reg]) -> (u32, u16) {
         let mut l = Vec::with_capacity(a.len() + 1);
         l.push(recv);

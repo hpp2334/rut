@@ -434,7 +434,6 @@ mod tests {
             name: worker,
             params: vec![],
             ret: TY_NIL,
-            is_method: false,
             n_captures: 0,
             regs: vec![],
             argv: vec![],
@@ -465,6 +464,8 @@ mod tests {
                 scope: None,
                 is_async: true,
                 host: Some(tick),
+                type_params: 0,
+                gated_origin: false,
             }],
             ..Default::default()
         };

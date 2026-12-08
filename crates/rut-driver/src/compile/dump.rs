@@ -131,24 +131,6 @@ fn op_str(op: &Op, f: &rut_core::binary::FuncCode) -> String {
                 "_".into()
             }
         ),
-        Op::CallM {
-            func,
-            argv_off,
-            argc,
-            dst,
-        } => format!(
-            "callm f{func}({}) -> {}",
-            argv(*argv_off, *argc)
-                .iter()
-                .map(|r| format!("r{r}"))
-                .collect::<Vec<_>>()
-                .join(", "),
-            if *dst != NOREG {
-                format!("r{dst}")
-            } else {
-                "_".into()
-            }
-        ),
         Op::CallI {
             slot,
             argv_off,

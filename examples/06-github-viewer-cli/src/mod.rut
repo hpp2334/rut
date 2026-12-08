@@ -27,7 +27,7 @@
 // bodies) crosses the std `rut/http` lane.
 
 use core::{ decode_utf8, encode_utf8, panic };
-use json::{ DecodeErrorKind, DecodeJsonError, JsonDeserialize, JsonReader, JsonSerialize, JsonWriter };
+use json::{ DecodeErrorKind, DecodeJsonError, JsonReader, JsonWriter };
 use futures::{ launch_future };
 use http::{ HttpClient, Response };
 use rgh_host::{ out, eprint, write_file, append_file, exit };
@@ -138,7 +138,13 @@ fn usage(why: str) -> i32 {
 
 // ---------------------------------------------------------- parse -----
 
-struct Entry impl JsonDeserialize, JsonSerialize {
+// the entry shapes: PLAIN structs — the pub fields are not the wire
+// here (this brain spells its own reader/writer members: the CDN tree
+// skips unknown keys, which the reflection walker's strict v1 does
+// not — the tolerant walk is this file's own law, spelled once), so
+// the members drive the cursor directly and json's entries stay out
+// of the decode path.
+struct Entry {
     name: str;
     size: i64; // absent (jsDelivr's directories) lands as 0
     hash: ?str; // the entry's integrity hash, verbatim from the CDN
@@ -160,7 +166,7 @@ struct Entry impl JsonDeserialize, JsonSerialize {
                 "size" -> { size = r.int(); },
                 "hash" -> { hash = r.string(); },
                 "files" -> {
-                    let (v, e) = decode_entry_files<Entry>(r);
+                    let (v, e) = decode_entry_files(r);
                     if (e != nil) {
                         return (nil, e);
                     }
@@ -195,7 +201,7 @@ struct Entry impl JsonDeserialize, JsonSerialize {
         return (Entry { name: nm, size: sz, hash: hash, files: files }, nil);
     }
 
-    pub fn encode(self, w: JsonWriter) -> nil {
+    pub fn encode(self, w: JsonWriter) {
         w.begin_object();
         w.key("name");
         w.string(self.name);
@@ -209,25 +215,19 @@ struct Entry impl JsonDeserialize, JsonSerialize {
         if (self.files != nil) {
             let kids: [Entry] = self.files!;
             w.key("files");
-            encode_entry_array<Entry>(kids, w);
+            encode_entry_array(kids, w);
         }
         w.end_object();
     }
 }
 
-// The files array. A bare `[Entry]` never satisfies anything —
-// satisfaction is having the members on the type's OWN body,
-// and a builtin sequence carries none — so the array shape rides this LOCAL
-// generic fn: at T = Entry it monomorphizes in THIS unit, and
-// `T::decode(r)` dispatches Entry's own `decode` member recursively.
-// (The wrapper route exists — `decode_json<JsonArr<Entry>>` over
-// json's `JsonArr`, `.to_arr()` unwraps — but the direct reader
-// loop keeps the recursive shape in one spelled place.)
-fn decode_entry_files<T requires JsonDeserialize>(r: JsonReader) -> (?[T], ?DecodeJsonError) {
-    let v: [T] = [];
+// the files array: the recursive shape lives in one spelled place —
+// the reader loop rides the member's own decode above
+fn decode_entry_files(r: JsonReader) -> (?[Entry], ?DecodeJsonError) {
+    let v: [Entry] = [];
     r.begin_array();
     while (r.more()) {
-        let (x, e) = T::decode(r);
+        let (x, e) = Entry::decode(r);
         if (e != nil) {
             return (nil, e);
         }
@@ -240,17 +240,8 @@ fn decode_entry_files<T requires JsonDeserialize>(r: JsonReader) -> (?[T], ?Deco
     return (v, nil);
 }
 
-// the entry's decode member — spelled on Entry's OWN body, and the
-// head names json's `JsonDeserialize`: the declaration is the admission.
-
-// the serialize twin — load-bearing, not decoration. `[T]` has no
-// encode members of its own (a builtin sequence never satisfies — the
-// wrapper route is `JsonArr<Entry>::new(kids).encode(w)` over json's
-// `JsonArr`),
-// so the array row rides a LOCAL generic shim, the `decode_entry_files`
-// twin: at T = Entry it monomorphizes in THIS unit, and `x.encode(w)`
-// dispatches Entry's own `encode` member recursively.
-fn encode_entry_array<T requires JsonSerialize>(kids: [T], w: JsonWriter) -> nil {
+// the serialize twin — the writer loop over the member's own encode
+fn encode_entry_array(kids: [Entry], w: JsonWriter) {
     w.begin_array();
     for (let x of kids) {
         x.encode(w);
@@ -258,11 +249,8 @@ fn encode_entry_array<T requires JsonSerialize>(kids: [T], w: JsonWriter) -> nil
     w.end_array();
 }
 
-// the entry's encode member — Entry's own body again (the
-// structural twin of `decode` above).
-
 // the document root — only its `files` array matters here
-struct Root impl JsonDeserialize {
+struct Root {
     files: ?[Entry];
 
     pub fn decode(r: JsonReader) -> (?Self, ?DecodeJsonError) {
@@ -275,7 +263,7 @@ struct Root impl JsonDeserialize {
             }
             when (k!) {
                 "files" -> {
-                    let (v, e) = decode_entry_files<Entry>(r);
+                    let (v, e) = decode_entry_files(r);
                     if (e != nil) {
                         return (nil, e);
                     }
@@ -292,26 +280,22 @@ struct Root impl JsonDeserialize {
     }
 }
 
-// the root decode, shimmed locally. The entry `decode_json_bytes<Root>`
-// itself stays out of reach for the old CDN-bundle reason: json's
-// generic-fn bodies are owner-anchored — only what json's own pack
-// closure spells rides its compiled binary, and `decode_json_bytes<Root>`
-// could never be seeded there (this pkg's Root did not exist at json's
-// pack time). This shim is the wrapper's reader-route tail as a LOCAL
-// generic fn: it monomorphizes in THIS unit, `T::decode(r)` dispatches
-// Root's own `decode` member, and the wrapper's trailing-data check is
-// spelled
-// verbatim. The wrapper's strict UTF-8 DFA stays json-side — jsDelivr's
-// tree JSON is UTF-8, so `decode_utf8`'s error leg is unreachable here;
-// it fails LOUDLY anyway (a body that somehow carried a broken octet is
+// the root decode, spelled on the reader directly. The entry
+// `decode_json_bytes<Root>` stays out of the picture by choice: the
+// tree decode must SKIP unknown keys (the CDN's shape is open-ended —
+// "type"/"time" and whatever comes next), which is this file's own
+// tolerant law, not json's strict reflection walk. The strict UTF-8
+// DFA stays json-side — jsDelivr's tree JSON is UTF-8, so
+// `decode_utf8`'s error leg is unreachable here; it fails LOUDLY
+// anyway (a body that somehow carried a broken octet is
 // engine/grammar drift, not data — never a silent lossy substitution).
-fn decode_root_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonError) {
+fn decode_root_bytes(b: bytes) -> (?Root, ?DecodeJsonError) {
     let (text, derr) = decode_utf8(b);
     if (derr != nil) {
         panic(derr!);
     }
     let r = JsonReader::new(text!);
-    let (v, e) = T::decode(r);
+    let (v, e) = Root::decode(r);
     if (e != nil) {
         return (nil, e);
     }
@@ -321,9 +305,6 @@ fn decode_root_bytes<T requires JsonDeserialize>(b: bytes) -> (?T, ?DecodeJsonEr
     }
     return (v, nil);
 }
-
-// the root's decode member — Root's own body (the structural
-// admission again: having the member is the interface).
 
 // ------------------------------------------------------- formatting ---
 
@@ -422,7 +403,7 @@ async fn do_list(client: HttpClient, owner: str, repo: str, rf: str) -> i32 {
         eprint(why);
         return 1;
     }
-    let (tree, e) = decode_root_bytes<Root>(await resp!.body());
+    let (tree, e) = decode_root_bytes(await resp!.body());
     if (e != nil) {
         let why: DecodeJsonError = e!;
         eprint(f"rgh: the CDN's tree JSON did not parse at {why.at}: expected {why.expected}");

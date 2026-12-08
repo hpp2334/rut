@@ -19,7 +19,7 @@ Types themselves are not first-struct script values — you cannot put a
 type in a variable or write a function over types. What you get is the
 language-facing *surfaces* of reification:
 
-- **`typeid T == typeid U`** — the static type question, folded at
+- **`is_same_type<T, U>()`** — the static type question, folded at
   compile time (the identity of the instantiated type; every
   instantiation is its own).
 - **Checked erasure** — `opaque::downcast<T>(o)` reads the box's runtime
@@ -100,12 +100,14 @@ Consequences:
 ## Vtables: one per type, attached at construction
 
 A cell's vtable is filled when the value is constructed and never
-changes. It names the exact type and holds one entry per interface member
-the program boxes the type as, keyed by a global (interface
+changes. It names the exact type and holds one entry per interface
+member of every interface the type's declaration names, keyed by a
+global (interface
 instantiation, member) id
 — `Box<Point>` and `Box<str>` have separate slot sets, because they
-are separate interface instantiations. The boxing sites are the ones the
-type's declared `impl` rows admit.
+are separate interface instantiations. The fill is declaration-driven:
+each declared `(type × interface)` pair fills its row, and the linker
+refuses a declared pair whose row is unfilled.
 
 A call through an interface object is two loads and an indirect jump:
 
@@ -125,7 +127,7 @@ between the two are the subject of the next chapter,
 
 Every type question is a small, pure read, and each has its one home:
 
-- **Static** (`typeid T == typeid U`): both sides fold to constants —
+- **Static** (`is_same_type<T, U>()`): the call folds to a constant —
   the compare is compile-time, and an if's dead arm prunes.
 - **Erased** (`opaque::downcast<T>(o)`): the type-id compare, followed
   by the guarded payload extract.

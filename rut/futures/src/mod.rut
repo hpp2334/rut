@@ -117,9 +117,8 @@ pub struct Either2<A, B> {
 // type is the fn signature's `Either2<T, U>`, computed at the call
 // site, never at a member target.
 pub fn select2<T, U>(a: Future<T>, b: Future<U>) -> Future<Either2<T, U>> {
-    return opaque::downcast<Future<Either2<T, U>>>(__select2<T, U>(opaque(a), opaque(b)))!;
+    return opaque::downcast<Future<Either2<T, U>>>(__select2(opaque(a), opaque(b)))!;
 }
-
 // First-ready over a cohort: the answer is `(i, v)` — the winner's
 // index and value — and every other member is cancelled. Homogeneous:
 // every element answers the same `T`.
@@ -167,9 +166,11 @@ pub struct Completer<T> {
 }
 
 // The mint: a cold `Future<T>` plus the right that settles it. The
-// `typeid T` constant is the linked answer id the engine's frame
-// and seal names derive from.
+// type argument is the row's declared one: the call site validates it
+// and the linked answer id crosses PREPENDED to the argv (the engine
+// row's wire is unchanged) — the id the frame and seal names derive
+// from.
 pub fn completer<T>() -> (Future<T>, Completer<T>) {
-    let f = opaque::downcast<Future<T>>(__completer<T>(typeid T))!;
+    let f = opaque::downcast<Future<T>>(__completer<T>())!;
     return (f, Completer { f: f });
 }

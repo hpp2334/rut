@@ -237,8 +237,8 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
 
     /// A member call through the type name (`Circle.new(..)`,
     /// `Tally::plus(t, 2)`): project the member once, then emit the
-    /// direct call — `CallM` when the member bears `self` (argument 1 is
-    /// the receiver), `Call` when it does not.
+    /// direct call — the pool span is the callee's whole parameter list
+    /// (a receiver-bearing member's first argument is the receiver).
     #[allow(clippy::too_many_arguments)] // the arity IS the pass's shape — plumbing, not an API to nest
     pub(crate) fn compile_direct_method(
         &mut self,
@@ -335,29 +335,22 @@ impl<'a, 'b> FnCompiler<'a, 'b> {
         } else {
             Some(self.new_reg(proj.ret))
         };
-        if takes_self {
-            let (argv_off, argc) = self.pool_recv_args(aregs[0], &aregs[1..]);
-            self.emit(
-                Op::CallM {
-                    func: fid,
-                    argv_off,
-                    argc,
-                    dst: opt_reg(dst),
-                },
-                sp.lo,
-            );
+        // the pool span is the callee's whole parameter list: a
+        // receiver-bearing member's first argument IS the receiver
+        let (argv_off, argc) = if takes_self {
+            self.pool_recv_args(aregs[0], &aregs[1..])
         } else {
-            let (argv_off, argc) = self.pool_args(&(aregs));
-            self.emit(
-                Op::Call {
-                    func: fid,
-                    argv_off,
-                    argc,
-                    dst: opt_reg(dst),
-                },
-                sp.lo,
-            );
-        }
+            self.pool_args(&(aregs))
+        };
+        self.emit(
+            Op::Call {
+                func: fid,
+                argv_off,
+                argc,
+                dst: opt_reg(dst),
+            },
+            sp.lo,
+        );
         Ok(proj.ret)
     }
 }

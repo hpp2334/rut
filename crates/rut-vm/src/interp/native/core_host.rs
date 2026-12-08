@@ -205,6 +205,10 @@ pub(crate) fn pkg() -> HostPkg {
         () -> OpaqueRef,
         disposal_context_row
     );
+    // the reflect rows: `core::reflect`'s doors over the linked
+    // program's own tables (no second table — the rows read
+    // types/interner/type_name/type_impls/ifaces/vtables and the heap)
+    super::reflect::rows(&mut pkg);
     pkg.build()
 }
 

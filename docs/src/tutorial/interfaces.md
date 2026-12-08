@@ -302,9 +302,9 @@ built exactly this way (see
 rut has no type-test keyword. Two doors answer the questions that
 come up:
 
-- **`typeid T == typeid U`** — the static identity question, folded at
+- **`is_same_type<T, U>()`** — the static identity question, folded at
   compile time: every type (including an interface instantiation) is
-  its own identity row, so `typeid Circle == typeid Square` is `false`
+  its own identity row, so `is_same_type<Circle, Square>()` is `false`
   and comparing a type to itself is `true`.
 - **`opaque::downcast<T>(o) != nil`** — the erased-storage question:
   the check and the recovery in one spelling (covered in

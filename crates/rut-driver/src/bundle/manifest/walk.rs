@@ -152,6 +152,7 @@ pub(super) fn walk_top_lane(
         "deps" => walk_deps(value, m)?,
         "dev-deps" => walk_dev_table(value, m)?,
         "style" => walk_style(value, m)?,
+        "builtin" => walk_builtin(value, m)?,
         other => {
             // the strict-keys law: the manifest grammar carries no
             // unknown keys — an old or mistyped key refuses LOUDLY,
@@ -248,6 +249,34 @@ pub(super) fn walk_style(value: &Value, m: &mut Manifest) -> Result<(), Manifest
         }
         m.style
             .insert(key.clone(), expect_field_string("style", key, v)?);
+    }
+    Ok(())
+}
+
+/// The `builtin` object: the manifest-declared engine capabilities.
+/// Strict keys (the grammar carries no unknown capability — a typo
+/// refuses loudly, naming the key) and boolean values; an absent
+/// table spells the all-false default.
+pub(super) fn walk_builtin(value: &Value, m: &mut Manifest) -> Result<(), ManifestError> {
+    let table = expect_object("builtin", value)?;
+    for (key, v) in table {
+        if key.starts_with('_') {
+            return Err(underscore_refused("builtin", key));
+        }
+        match key.as_str() {
+            "reflect" => {
+                let Some(b) = v.as_bool() else {
+                    return Err(ManifestError(format!(
+                        "builtin.reflect: expected a boolean, found {}",
+                        raw(v)
+                    )));
+                };
+                m.builtin.reflect = b;
+            }
+            other => {
+                return Err(ManifestError(format!("builtin: unknown key '{other}'")));
+            }
+        }
     }
     Ok(())
 }
